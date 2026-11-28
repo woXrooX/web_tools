@@ -1,0 +1,771 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-text="title">Calendar</title>
+<meta name="description" content="A whole year on one page, with the months around it. Weeks start on Monday. Open any month to see it larger.">
+
+<link rel="icon" href="../../images/Favicon/logo.ico" sizes="32x32">
+<link rel="icon" href="../../images/Favicon/logo_96x96.png" type="image/png" sizes="96x96">
+<link rel="icon" href="../../images/Favicon/logo.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../../images/Favicon/logo_180x180.png">
+<link rel="manifest" href="../../images/Favicon/site.webmanifest">
+<meta name="theme-color" content="#0e0f12">
+
+<link rel="stylesheet" href="../../styles/core.css">
+<style>
+	.shell {
+		max-width: var(--shell);
+		margin: 0 auto;
+		padding: 26px 24px 64px;
+	}
+
+	/* The page behind an open month stays still on iPad. */
+	html.locked {
+		overflow: hidden;
+	}
+
+	.glyph {
+		flex: none;
+		width: 20px;
+		height: 20px;
+		fill: currentColor;
+	}
+
+	.icon_button {
+		display: inline-grid;
+		place-items: center;
+		width: 40px;
+		height: 40px;
+		padding: 0;
+	}
+
+	.code {
+		color: var(--ink_faint);
+		font-family: var(--mono);
+		font-size: 12px;
+		font-variant-numeric: tabular-nums;
+	}
+
+	/* ---------- toolbar ---------- */
+
+	.toolbar {
+		position: sticky;
+		top: 0;
+		z-index: 5;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 10px 16px;
+		margin: 0 -24px;
+		padding: 10px 24px;
+		background: var(--page);
+		border-bottom: 1px solid var(--line);
+	}
+
+	.year_picker {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+	}
+
+	.year_picker button {
+		min-height: 40px;
+		font-size: 14px;
+	}
+
+	#today_button {
+		padding: 0 14px;
+	}
+
+	/* 16px text keeps iOS from zooming in when the field is tapped. The previous and next buttons stand in for the spin buttons. */
+	#year {
+		width: 84px;
+		height: 40px;
+		font-family: var(--mono);
+		font-size: 16px;
+		text-align: center;
+		-moz-appearance: textfield;
+		appearance: textfield;
+	}
+
+	#year::-webkit-inner-spin-button,
+	#year::-webkit-outer-spin-button {
+		margin: 0;
+		-webkit-appearance: none;
+	}
+
+	.today_readout {
+		margin: 0 0 0 auto;
+	}
+
+	.today_readout time {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-end;
+	}
+
+	.today_long {
+		font-size: 17px;
+		font-weight: 600;
+	}
+
+	/* ---------- year ---------- */
+
+	/* 4, 2 or 1 columns, never 3: those divide 4, so the year fills whole rows between the months around it. */
+	.calendar {
+		display: grid;
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+		gap: 10px;
+		margin-top: 16px;
+	}
+
+	.month {
+		position: relative;
+		padding: 10px 12px 12px;
+		border-radius: var(--radius);
+		background: var(--surface);
+		scroll-margin: calc(var(--toolbar_height, 64px) + 10px) 0 10px;
+	}
+
+	/* The months of the year before and the year after. */
+	.month.outside {
+		opacity: 0.45;
+	}
+
+	.month_head {
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 8px;
+		margin-bottom: 6px;
+	}
+
+	.month_open,
+	.month_open:hover {
+		padding: 0;
+		background: transparent;
+		color: var(--ink);
+		font-size: 14px;
+		font-weight: 600;
+	}
+
+	/*
+		The button covers its card, so a click or tap anywhere on the card opens the month, while the keyboard reaches one button per month.
+		The browser's tap highlight would mark only the month's name, so the card shows the press instead.
+	*/
+	.month_open {
+		-webkit-tap-highlight-color: transparent;
+	}
+
+	.month_open::after {
+		content: '';
+		position: absolute;
+		inset: 0;
+		border-radius: var(--radius);
+	}
+
+	.month:has(.month_open:active) {
+		background: var(--raised);
+	}
+
+	@media (hover: hover) {
+		.month:hover {
+			box-shadow: inset 0 0 0 1px var(--line_strong);
+		}
+
+		.month.outside:hover {
+			opacity: 0.8;
+		}
+	}
+
+	.month_open:focus-visible {
+		outline: none;
+	}
+
+	.month:has(.month_open:focus-visible) {
+		outline: 2px solid var(--ink);
+		outline-offset: 2px;
+		opacity: 1;
+	}
+
+	/* ---------- days ---------- */
+
+	.days {
+		width: 100%;
+		border-collapse: separate;
+		border-spacing: 2px;
+		table-layout: fixed;
+		font-size: 12px;
+		font-variant-numeric: tabular-nums;
+		text-align: center;
+	}
+
+	.days th {
+		padding: 2px 0 4px;
+		color: var(--ink_faint);
+		font-size: 11px;
+		font-weight: 500;
+	}
+
+	.days td {
+		height: 26px;
+		padding: 0;
+		border-radius: var(--radius);
+		color: var(--ink_soft);
+	}
+
+	.days td.weekend {
+		background: var(--raised);
+	}
+
+	.days td.today {
+		background: var(--ink);
+		color: var(--page);
+		font-weight: 700;
+	}
+
+	/* ---------- month sheet ---------- */
+
+	.sheet {
+		width: min(560px, calc(100vw - 32px));
+		max-width: none;
+		max-height: calc(100vh - 32px);
+		max-height: calc(100dvh - 32px);
+		margin: auto;
+		padding: 0;
+		border: 0;
+		border-radius: var(--radius);
+		background: var(--surface);
+		box-shadow: var(--shadow_deep);
+		color: var(--ink);
+		overflow-y: auto;
+		overscroll-behavior: contain;
+	}
+
+	.sheet::backdrop {
+		background: rgba(0, 0, 0, 0.5);
+	}
+
+	.sheet_head {
+		padding: 10px 10px 0;
+	}
+
+	/* The close button has the top line to itself, on the right. */
+	.sheet_close {
+		display: grid;
+		margin-left: auto;
+		background: transparent;
+	}
+
+	/* The month and 2026.02 at either end of one line, as on a card, lined up with the outer edges of the days. */
+	.sheet .month_head {
+		margin: 6px 0 0;
+		padding: 0 8px;
+	}
+
+	.sheet .month_head h2 {
+		font-size: 22px;
+	}
+
+	.sheet .month_head .code {
+		font-size: 16px;
+	}
+
+	.sheet_body {
+		padding: 10px 14px 16px;
+	}
+
+	.sheet .days {
+		border-spacing: 4px;
+		font-size: 18px;
+	}
+
+	.sheet .days th {
+		font-size: 13px;
+	}
+
+	.sheet .days td {
+		height: 56px;
+	}
+
+	/* ---------- smaller screens ---------- */
+
+	@media (max-width: 999px) {
+		.calendar {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+
+		.days {
+			font-size: 14px;
+		}
+
+		.days td {
+			height: 34px;
+		}
+	}
+
+	@media (max-width: 540px) {
+		.shell {
+			padding: 20px 14px 48px;
+		}
+
+		.toolbar {
+			margin: 0 -14px;
+			padding: 10px 14px;
+		}
+
+		.today_readout {
+			width: 100%;
+			margin-left: 0;
+		}
+
+		.today_readout time {
+			flex-direction: row-reverse;
+			align-items: baseline;
+			justify-content: space-between;
+			gap: 12px;
+		}
+
+		.today_long {
+			font-size: 15px;
+		}
+
+		.calendar {
+			grid-template-columns: minmax(0, 1fr);
+		}
+
+		.sheet {
+			width: calc(100vw - 16px);
+			max-height: calc(100dvh - 16px);
+		}
+
+		.sheet_head {
+			padding: 8px 8px 0;
+		}
+
+		.sheet .month_head {
+			padding: 0 3px;
+		}
+
+		.sheet .month_head h2 {
+			font-size: 20px;
+		}
+
+		.sheet_body {
+			padding: 8px 8px 12px;
+		}
+
+		.sheet .days {
+			border-spacing: 3px;
+			font-size: 16px;
+		}
+
+		.sheet .days td {
+			height: 44px;
+		}
+	}
+</style>
+</head>
+<body>
+
+<nav class="site_bar">
+	<a href="../../index.html">web_tools</a>
+	<span>/</span>
+	<strong>calendar</strong>
+</nav>
+
+<!-- Icons: Material Symbols, Rounded style, filled, by Google. Apache License 2.0: https://github.com/google/material-design-icons -->
+
+<main class="shell">
+
+	<div class="toolbar" id="toolbar">
+		<div class="year_picker">
+			<button type="button" class="icon_button" id="previous_year" aria-label="Previous year" title="Previous year" data-text-aria-label="previous_year" data-text-title="previous_year"><svg class="glyph" viewBox="0 -960 960 960" aria-hidden="true"><path d="m432-480 156 156q11 11 11 28t-11 28q-11 11-28 11t-28-11L348-452q-6-6-8.5-13t-2.5-15q0-8 2.5-15t8.5-13l184-184q11-11 28-11t28 11q11 11 11 28t-11 28L432-480Z"/></svg></button>
+			<input type="number" id="year" step="1" inputmode="numeric" enterkeyhint="go" autocomplete="off" aria-label="Year" title="Go to a year" data-text-aria-label="year" data-text-title="go_to_year">
+			<button type="button" class="icon_button" id="next_year" aria-label="Next year" title="Next year" data-text-aria-label="next_year" data-text-title="next_year"><svg class="glyph" viewBox="0 -960 960 960" aria-hidden="true"><path d="M504-480 348-636q-11-11-11-28t11-28q11-11 28-11t28 11l184 184q6 6 8.5 13t2.5 15q0 8-2.5 15t-8.5 13L404-268q-11 11-28 11t-28-11q-11-11-11-28t11-28l156-156Z"/></svg></button>
+			<button type="button" id="today_button" data-text="today">Today</button>
+		</div>
+		<p class="today_readout">
+			<time id="today_time">
+				<span class="code" id="today_digital"></span>
+				<span class="today_long" id="today_long"></span>
+			</time>
+		</p>
+	</div>
+
+	<section class="calendar" id="calendar" aria-label="Months" data-text-aria-label="months_label"></section>
+
+</main>
+
+<dialog class="sheet" id="sheet">
+	<header class="sheet_head">
+		<button type="button" class="icon_button sheet_close" id="sheet_close" aria-label="Close" title="Close" data-text-aria-label="close" data-text-title="close"><svg class="glyph" viewBox="0 -960 960 960" aria-hidden="true"><path d="M480-424 284-228q-11 11-28 11t-28-11q-11-11-11-28t11-28l196-196-196-196q-11-11-11-28t11-28q11-11 28-11t28 11l196 196 196-196q11-11 28-11t28 11q11 11 11 28t-11 28L536-480l196 196q11 11 11 28t-11 28q-11 11-28 11t-28-11L480-424Z"/></svg></button>
+		<div class="month_head">
+			<h2 id="sheet_title"></h2>
+			<span class="code" id="sheet_code"></span>
+		</div>
+	</header>
+	<div class="sheet_body" id="sheet_body"></div>
+</dialog>
+
+<script src="../../Scripts/Languages/Language.js"></script>
+<script src="../../Scripts/Languages/EN.js"></script>
+<script src="../../Scripts/Languages/UZ.js"></script>
+<script src="../../Scripts/Languages/RU.js"></script>
+<script>
+	/*
+		PROTOCOL: calendar
+		Read /AGENTS.md first. This block adds the rules specific to this tool.
+		Update it in the same change whenever any of it stops being true.
+
+		MAP (classes in this script, in order)
+		Dates: calendar arithmetic (weekday, days in a month, today) and the digital forms 2026.11 and 2026.11.28
+		Month: one month as a table of days, its card in the year, its title
+		Sheet: one month, larger, in a dialog
+		App: start-up, the year shown, the toolbar, today and the change of day
+		Outside this script, in /Scripts/Languages: Language.js, the language layer shared by the site, and one file per language (EN.js, UZ.js, RU.js), whose calendar section holds this tool's texts and its month and weekday names.
+
+		INVARIANTS
+		The year view is 20 months: September to December of the year before, the 12 months of the year, January to April of the year after. Months outside the years 1 to 9999 are left out.
+		The grid has 4, 2 or 1 columns, never 3: those divide 4, so the year fills whole rows between the months around it.
+		Every month has 6 weeks (42 cells), so all cards are the same height.
+		Weeks start on Monday, and Saturday and Sunday are the weekend. Both weekday lists in the language files start on Monday too.
+		Date arithmetic goes through Dates.#utc, never new Date(year, month, day): the Date constructor and Date.UTC read the years 0 to 99 as 1900 to 1999, and local time can shift a day. Only today comes from local time (Dates.today).
+		App.today is the one source of today. It moves to the next day just after local midnight, and whenever the page is shown again, since a sleeping device delays timers. The year shown stays as it is.
+		Years reach Language as strings (String(year)), so they are never written as grouped numbers like 2,026.
+		Color: core.css tokens only. Today is the monochrome accent (white with dark text), never red: red is reserved for errors. The weekend is the raised surface.
+		A card is an article whose month button covers it (::after), so a click anywhere on it opens the month, while the keyboard reaches one button per month. The focus ring is drawn on the card.
+		The sheet's head is the close button alone on the top line, then a card's head (.month_head): the month's name and 2026.02 at either end of one line. The year is never shown twice; the dialog's aria-label holds the full title (February 2026).
+		Text: no interface text is written in this script. Each one is a key in the calendar section of EN.js, UZ.js and RU.js (App.init calls Language.start("calendar")). Month and weekday names are lists there too (months, months_in_date, weekdays, weekdays_short), so every browser shows the same names: Chrome has no Uzbek data.
+		months is a month on its own (a heading); months_in_date is a month inside a date, lowercase in Uzbek (28-noyabr) and in the genitive in Russian (28 ноября).
+		Nothing is stored. The language choice is the site's ("web_tools.language").
+
+		CHECKLIST: adding or changing a text
+		1. Change the key in the calendar section of EN.js, UZ.js and RU.js in the same change. Language.missing("uz") in the console lists the keys a language lacks.
+		2. Markup: data-text, data-text-aria-label or data-text-title, with the English equal to EN.js. Script: Language.text, or Language.value for a list.
+
+		MANUAL TESTS before finishing
+		Previous and next year; a typed year, with Enter and by leaving the field; arrow up and down in the field; an empty field (the year shown stays); 0 and 10000 (become 1 and 9999, and the field shows it).
+		Today, from another year: the year comes back and today's month scrolls into view under the toolbar.
+		Weekdays: 1 January 2026 is a Thursday, 1 January 2000 a Saturday, 1 January of the year 1 a Monday.
+		A click, a tap, Apple Pencil, and Enter or Space on a focused month open it. The close button, Escape and a press on the backdrop close it, and focus goes back to the month.
+		Widths: a phone (1 column), iPad portrait (2), iPad landscape and a laptop (4).
+		Languages: switch between English, Uzbek and Russian in the site bar; every text changes, with no reload; no console warnings.
+		Change of day: with the page open, set the device's date forward, then switch to another tab and back: today moves and the readout follows.
+
+		DECISIONS
+		Added: ported from the calendar of the owner's other project: the same 20-month year, toolbar, today readout and larger month view.
+		Changed in the port: today is white, not red, because red is reserved for errors here. The home button is gone, since the site bar links home. Tooltips became title attributes, and the icon buttons have aria-labels. Today is a text button, which needs no tooltip on touch.
+		Changed in the port: one dialog is filled when a month opens, instead of a modal built for every month. The grid follows the screen (4, 2 or 1 columns) instead of always 4.
+		Removed: the title and intro above the toolbar, which the owner did not want. The toolbar starts the page, as in the original; the tab title stays.
+		Changed: the sheet's head follows the original's layout (close button on top, then the month and 2026.02 apart on one line) instead of "March 2026" beside 2026.03, which showed the year twice.
+		Fixed in the port: the years 1 to 99 took their weekdays from 1901 to 1999; today went stale when the page stayed open past midnight; a typed year out of range was clamped but the field still showed what was typed.
+		Not built yet: week numbers, holidays, Sunday as the first day, moving between months in the sheet.
+	*/
+
+	class Dates {
+		/////////////////////////// Static
+
+		/////////// Variables
+
+		static min_year = 1;
+		static max_year = 9999;
+
+
+		/////////// APIs
+
+		// Today on this device's clock, in local time.
+		static today() {
+			const now = new Date();
+			return { year: now.getFullYear(), month: now.getMonth(), day: now.getDate() };
+		}
+
+		static same_day(a, b) {
+			return a.year === b.year && a.month === b.month && a.day === b.day;
+		}
+
+		// 0 is Monday, 6 is Sunday.
+		static weekday(year, month, day) {
+			return (this.#utc(year, month, day).getUTCDay() + 6) % 7;
+		}
+
+		// Day 0 of the next month is the last day of this one.
+		static days_in_month(year, month) {
+			return this.#utc(year, month + 1, 0).getUTCDate();
+		}
+
+		// 2026.11, or 2026.11.28 with a day. Months count from 0, as in Date.
+		static digital(year, month, day) {
+			const parts = [String(year).padStart(4, '0'), String(month + 1).padStart(2, '0')];
+			if (day !== undefined) parts.push(String(day).padStart(2, '0'));
+			return parts.join('.');
+		}
+
+
+		/////////// Helpers
+
+		/*
+			A date in UTC, so no time zone or change of clocks can move it to another day.
+			setUTCFullYear, because new Date(year, month, day) and Date.UTC read the years 0 to 99 as 1900 to 1999.
+		*/
+		static #utc(year, month, day) {
+			const date = new Date(0);
+			date.setUTCFullYear(year, month, day);
+			return date;
+		}
+	}
+
+	class Month {
+		/////////////////////////// Static
+
+		/////////// APIs
+
+		// November 2026. The year goes in as a string, so it is not written as a grouped number (2,026).
+		static title(year, month) {
+			return Language.text("month_title", { month: Language.value("months")[month], year: String(year) });
+		}
+
+		// A month in the year view. outside: a month of the year before or the year after, shown dimmed.
+		static card(year, month, outside) {
+			const card = document.createElement("article");
+			const head = document.createElement("header");
+			const heading = document.createElement("h2");
+			const button = document.createElement("button");
+			const code = document.createElement("span");
+			card.className = outside ? "month outside" : "month";
+			head.className = "month_head";
+			button.type = "button";
+			button.className = "month_open";
+			button.dataset.year = year;
+			button.dataset.month = month;
+			button.textContent = Language.value("months")[month];
+			button.setAttribute("aria-label", this.title(year, month));
+			code.className = "code";
+			code.textContent = Dates.digital(year, month);
+			heading.append(button);
+			head.append(heading, code);
+			card.append(head, this.table(year, month));
+			return card;
+		}
+
+		// The weekday names, then 6 weeks, so every month has the same height.
+		static table(year, month) {
+			const table = document.createElement("table");
+			const names = table.createTHead().insertRow();
+			const weeks = table.createTBody();
+			const weekdays = Language.value("weekdays");
+			const short_names = Language.value("weekdays_short");
+			const first = Dates.weekday(year, month, 1);
+			const length = Dates.days_in_month(year, month);
+			table.className = "days";
+			table.setAttribute("aria-label", this.title(year, month));
+			for (let weekday = 0; weekday < 7; weekday++) {
+				const name = document.createElement("th");
+				name.scope = "col";
+				name.textContent = short_names[weekday];
+				name.setAttribute("aria-label", weekdays[weekday]);
+				names.append(name);
+			}
+			for (let week = 0; week < 6; week++) {
+				const row = weeks.insertRow();
+				for (let weekday = 0; weekday < 7; weekday++) {
+					const cell = row.insertCell();
+					const day = week * 7 + weekday - first + 1;
+					if (day < 1 || day > length) continue;
+					cell.textContent = day;
+					if (weekday >= 5) cell.classList.add("weekend");
+					if (Dates.same_day({ year, month, day }, App.today)) {
+						cell.classList.add("today");
+						cell.setAttribute("aria-current", "date");
+					}
+				}
+			}
+			return table;
+		}
+	}
+
+	class Sheet {
+		/////////////////////////// Static
+
+		/////////// Variables
+
+		static #dialog = null;
+		static #shown = null;
+
+
+		/////////// APIs
+
+		static init() {
+			let pressed_backdrop = false;
+			this.#dialog = document.getElementById("sheet");
+			// A press on the backdrop closes the sheet only when it also started there, so a drag that ends outside does not.
+			this.#dialog.addEventListener("pointerdown", (event) => {
+				pressed_backdrop = event.target === this.#dialog;
+			});
+			this.#dialog.addEventListener("click", (event) => {
+				if (pressed_backdrop && event.target === this.#dialog) this.#dialog.close();
+			});
+			this.#dialog.addEventListener("close", () => {
+				this.#shown = null;
+				document.documentElement.classList.remove("locked");
+			});
+			document.getElementById("sheet_close").addEventListener("click", () => this.#dialog.close());
+		}
+
+		static open(year, month) {
+			this.#shown = { year, month };
+			this.render();
+			this.#dialog.showModal();
+			document.documentElement.classList.add("locked");
+		}
+
+		// Draws the open month again, after a change of language or of day.
+		static render() {
+			if (!this.#shown) return;
+			const { year, month } = this.#shown;
+			// The heading is the month alone, as on a card, since 2026.02 beside it already holds the year. The dialog is still named in full.
+			this.#dialog.setAttribute("aria-label", Month.title(year, month));
+			document.getElementById("sheet_title").textContent = Language.value("months")[month];
+			document.getElementById("sheet_code").textContent = Dates.digital(year, month);
+			document.getElementById("sheet_body").replaceChildren(Month.table(year, month));
+		}
+	}
+
+	class App {
+		/////////////////////////// Static
+
+		/////////// Variables
+
+		// The one source of today, in local time: { year, month, day }.
+		static today = null;
+
+		static #year = 0;
+		static #input = null;
+		static #calendar = null;
+		static #timer = 0;
+		static #reduced_motion = matchMedia("(prefers-reduced-motion: reduce)");
+
+
+		/////////// APIs
+
+		static init() {
+			Language.start("calendar");
+			this.today = Dates.today();
+			this.#year = this.today.year;
+			this.#input = document.getElementById("year");
+			this.#input.min = Dates.min_year;
+			this.#input.max = Dates.max_year;
+			this.#calendar = document.getElementById("calendar");
+			Sheet.init();
+			this.#bind();
+			this.#schedule_day();
+			this.render();
+		}
+
+		static render() {
+			this.#input.value = this.#year;
+			this.#render_today();
+			this.#render_year();
+			Sheet.render();
+		}
+
+		static set_year(year) {
+			this.#year = Math.min(Dates.max_year, Math.max(Dates.min_year, year));
+			this.render();
+		}
+
+		// Back to this year, with today's month brought into view.
+		static go_to_today() {
+			this.set_year(this.today.year);
+			const card = this.#calendar.querySelector(".today").closest(".month");
+			card.scrollIntoView({ block: "nearest", behavior: this.#reduced_motion.matches ? "auto" : "smooth" });
+		}
+
+
+		/////////// Helpers
+
+		/*
+			The year in the middle of 20 months: September to December of the year before, its own 12 months, then January to April of the year after.
+			Months outside the years 1 to 9999 are left out.
+		*/
+		static #render_year() {
+			const cards = [];
+			for (let offset = -4; offset < 16; offset++) {
+				const year = this.#year + Math.floor(offset / 12);
+				const month = (offset + 12) % 12;
+				if (year < Dates.min_year || year > Dates.max_year) continue;
+				cards.push(Month.card(year, month, year !== this.#year));
+			}
+			this.#calendar.replaceChildren(...cards);
+		}
+
+		static #render_today() {
+			const { year, month, day } = this.today;
+			const digital = Dates.digital(year, month, day);
+			document.getElementById("today_time").dateTime = digital.replaceAll('.', '-');
+			document.getElementById("today_digital").textContent = digital;
+			document.getElementById("today_long").textContent = Language.text("today_long", {
+				weekday: Language.value("weekdays")[Dates.weekday(year, month, day)],
+				month: Language.value("months_in_date")[month],
+				day: String(day)
+			});
+		}
+
+		// The year in the field, or the year shown when the field holds no number.
+		static #typed_year() {
+			const year = parseInt(this.#input.value, 10);
+			return Number.isNaN(year) ? this.#year : year;
+		}
+
+		// A timer for just after the next midnight, so a page left open moves on to the new day.
+		static #schedule_day() {
+			const now = new Date();
+			const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+			clearTimeout(this.#timer);
+			this.#timer = setTimeout(() => this.#check_day(), midnight - now + 1000);
+		}
+
+		static #check_day() {
+			const today = Dates.today();
+			if (!Dates.same_day(today, this.today)) {
+				this.today = today;
+				this.render();
+			}
+			this.#schedule_day();
+		}
+
+		static #bind() {
+			const toolbar = document.getElementById("toolbar");
+			document.getElementById("previous_year").addEventListener("click", () => this.set_year(this.#year - 1));
+			document.getElementById("next_year").addEventListener("click", () => this.set_year(this.#year + 1));
+			document.getElementById("today_button").addEventListener("click", () => this.go_to_today());
+			this.#input.addEventListener("change", () => this.set_year(this.#typed_year()));
+			// Enter goes to the typed year, and the arrow keys step the year at once, not only when the field is left.
+			this.#input.addEventListener("keydown", (event) => {
+				if (event.key === "Enter") this.set_year(this.#typed_year());
+				if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+				event.preventDefault();
+				this.set_year(this.#typed_year() + (event.key === "ArrowUp" ? 1 : -1));
+			});
+			this.#calendar.addEventListener("click", (event) => {
+				const button = event.target.closest(".month_open");
+				if (button) Sheet.open(Number(button.dataset.year), Number(button.dataset.month));
+			});
+			// A sleeping device delays timers, so the day is checked again whenever the page is shown.
+			document.addEventListener("visibilitychange", () => {
+				if (document.visibilityState === "visible") this.#check_day();
+			});
+			Language.on_change(() => this.render());
+			new ResizeObserver(() => {
+				document.documentElement.style.setProperty("--toolbar_height", `${toolbar.offsetHeight}px`);
+			}).observe(toolbar);
+		}
+	}
+
+	App.init();
+</script>
+
+</body>
+</html>

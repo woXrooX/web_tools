@@ -11,6 +11,34 @@ Language.add("ru", {
 	},
 
 	/*
+		A month on its own is in the nominative (Ноябрь 2026); inside a date it is in the genitive (28 ноября).
+		The weekday lists start with a capital, as their names stand alone: in the column headings, and first in today_long.
+	*/
+	calendar: {
+		// Page
+		title: "Календарь",
+
+		// Toolbar
+		previous_year: "Предыдущий год",
+		next_year: "Следующий год",
+		year: "Год",
+		go_to_year: "Перейти к году",
+		today: "Сегодня",
+		today_long: "{weekday}, {day} {month}",
+
+		// Months
+		months_label: "Месяцы",
+		month_title: "{month} {year}",
+		close: "Закрыть",
+
+		// Names
+		months: ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"],
+		months_in_date: ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"],
+		weekdays: ["Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"],
+		weekdays_short: ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]
+	},
+
+	/*
 		Labels go first in short status lines ("Страница 5: выучено"), which keeps every label in the nominative and spares agreement in gender and case.
 		surahs: one row per surah, in mushaf order: [name, meaning, other spellings people search for]. The third field is optional.
 		Names follow the common Russian transliteration; meanings mostly follow the translation of Elmir Kuliev.

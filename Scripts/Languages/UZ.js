@@ -20,6 +20,34 @@ Language.add("uz", {
 	},
 
 	/*
+		A month on its own starts with a capital (Noyabr, 2026); inside a date it is lowercase (28-noyabr), as in format above.
+		The weekday lists start with a capital, as their names stand alone: in the column headings, and first in today_long.
+	*/
+	calendar: {
+		// Page
+		title: "Taqvim",
+
+		// Toolbar
+		previous_year: "Oldingi yil",
+		next_year: "Keyingi yil",
+		year: "Yil",
+		go_to_year: "Yilga oʻtish",
+		today: "Bugun",
+		today_long: "{weekday}, {day}-{month}",
+
+		// Months
+		months_label: "Oylar",
+		month_title: "{month}, {year}",
+		close: "Yopish",
+
+		// Names
+		months: ["Yanvar", "Fevral", "Mart", "Aprel", "May", "Iyun", "Iyul", "Avgust", "Sentabr", "Oktabr", "Noyabr", "Dekabr"],
+		months_in_date: ["yanvar", "fevral", "mart", "aprel", "may", "iyun", "iyul", "avgust", "sentabr", "oktabr", "noyabr", "dekabr"],
+		weekdays: ["Dushanba", "Seshanba", "Chorshanba", "Payshanba", "Juma", "Shanba", "Yakshanba"],
+		weekdays_short: ["Du", "Se", "Ch", "Pa", "Ju", "Sh", "Ya"]
+	},
+
+	/*
 		Juz is "pora", as Uzbek readers call it.
 		surahs: one row per surah, in mushaf order: [name, meaning, other spellings people search for]. The third field is optional.
 		Names follow the Uzbek list of islom.uz and quranenc.com (translation of Muhammad Sodiq Muhammad Yusuf), written in Latin.

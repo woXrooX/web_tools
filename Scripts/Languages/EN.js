@@ -20,6 +20,34 @@ Language.add("en", {
 		language_picker: "Language"
 	},
 
+	/*
+		Month and weekday names are lists, so every browser shows the same names (Chrome has no Uzbek data). Both weekday lists start on Monday, as the calendar does.
+		months is a month on its own, as in a heading; months_in_date is a month inside a date. English writes both the same way; Russian and Uzbek do not.
+	*/
+	calendar: {
+		// Page
+		title: "Calendar",
+
+		// Toolbar. today_long is today's date beside it: {weekday} from weekdays, {month} from months_in_date.
+		previous_year: "Previous year",
+		next_year: "Next year",
+		year: "Year",
+		go_to_year: "Go to a year",
+		today: "Today",
+		today_long: "{weekday}, {month} {day}",
+
+		// Months
+		months_label: "Months",
+		month_title: "{month} {year}",
+		close: "Close",
+
+		// Names
+		months: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
+		months_in_date: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
+		weekdays: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+		weekdays_short: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+	},
+
 	// Surah names and meanings in English live in Quran.surahs in hifz_tracker/index.html, so this section has no surahs list.
 	hifz_tracker: {
 		// Page
