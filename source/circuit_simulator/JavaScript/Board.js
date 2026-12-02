@@ -7,6 +7,12 @@
 
 	What is drawn comes from the engine's results only (protocol: "Never fake it"): current dots move along a segment
 	at a speed proportional to the current the engine computed for it, LED glow follows the computed current.
+
+	Wires (roadmap step 2.2): junction dots come from the connection rules (Circuit.junctions, which App computes once
+	per change), also while something is dragged. A touched net is drawn over a wash, with a ring on every part end of
+	it and a label with its name and voltage (scene.net, from App). A wire being drawn is dashed, with a dot where its
+	next leg starts; a ring marks the terminal or wire it would start or end on, and a cross the keyboard's cursor
+	(scene.preview, from Editor).
 */
 class Board {
 	/////////////////////////// Static
@@ -30,6 +36,10 @@ class Board {
 	static #stroke = 1.6;
 	static #dot = 2.4;
 	static #junction = 3.2;
+	// Screen pixels: the smallest junction dot, the touched net's wash at least, and the rings that mark part ends and where a wire would start or end.
+	static #junction_screen = 2.6;
+	static #net_wash = 9;
+	static #ring = 6;
 
 
 	/////////// APIs
@@ -109,10 +119,12 @@ class Board {
 	}
 
 	/*
-		Draws a scene: { document, compiled, live, selection, hover, highlight, preview, phases, settings }.
+		Draws a scene: { document, compiled, live, selection, hover, highlight, junctions, net, preview, phases, settings }.
 		live: null, or { readings: Map(part id -> reading), voltage(node), flows: Map(segment -> { current, determined }),
 		issues: Map(part id -> list) }. highlight: { parts: Map(part id -> "danger" | "warn"), nodes: Map(node -> "danger" | "warn") },
-		from errors and warnings. A part over an absolute maximum rating is drawn in the danger colour.
+		from errors and warnings. A part over an absolute maximum rating is drawn in the danger colour. junctions:
+		Circuit.junctions of the document as it is drawn, or null. net: the touched net, or null: { wires: Set of wire
+		ids, pins: [[x, y]], at: [x, y], text }. preview: { wire, anchor, target, cursor, ghost, marquee }, each optional.
 	*/
 	static draw(scene) {
 		const context = this.context;
@@ -122,13 +134,16 @@ class Board {
 		const compiled = scene.compiled;
 		const live = scene.live;
 		const highlight = scene.highlight || { parts: new Map(), nodes: new Map() };
+		const net = scene.net || null;
 
 		this.#world(context);
+		if (net) this.#draw_net_wash(context, circuit, net);
 		// Wires.
 		for (const wire of circuit.wires) {
 			const node = compiled ? compiled.node_of.get(Circuit.key(wire.points[0][0], wire.points[0][1])) : -1;
 			let color = this.colors.ink_soft;
 			if (highlight.nodes.has(node)) color = this.colors[highlight.nodes.get(node)];
+			if (net && net.wires.has(wire.id)) color = this.colors.ink;
 			if (scene.hover === wire.id) color = this.colors.ink;
 			if (scene.selection.has(wire.id)) color = this.colors.ink;
 			context.strokeStyle = color;
@@ -144,8 +159,8 @@ class Board {
 			});
 			context.stroke();
 		}
-		// Junctions where three or more connections meet, and open terminals.
-		if (compiled) this.#draw_junctions(context, circuit, compiled);
+		// Junctions where three or more connections meet, and open terminals (these only once compiled).
+		if (scene.junctions) this.#draw_junctions(context, scene.junctions);
 
 		// Parts.
 		for (const part of circuit.parts) {
@@ -189,6 +204,8 @@ class Board {
 			const issues = live ? live.issues.get(part.id) || [] : [];
 			if (issues.length) this.#draw_badge(context, part);
 		}
+		if (net) this.#draw_net_marks(context, net);
+		this.#draw_wire_marks(context, preview);
 		if (preview.marquee) {
 			const box = preview.marquee;
 			context.strokeStyle = this.colors.ink_soft;
@@ -352,36 +369,84 @@ class Board {
 		context.restore();
 	}
 
-	static #draw_junctions(context, circuit, compiled) {
-		const degree = new Map();
-		const bump = (key, amount) => degree.set(key, (degree.get(key) || 0) + amount);
-		for (const segment of compiled.segments) {
-			bump(segment.a, 1);
-			bump(segment.b, 1);
+	// The touched net's wash, under the wires: one path, so where its wires meet the wash is no darker.
+	static #draw_net_wash(context, circuit, net) {
+		context.strokeStyle = this.colors.accent_wash;
+		context.lineWidth = Math.max(this.#stroke * 6, this.#net_wash / this.view.zoom);
+		context.lineCap = "round";
+		context.lineJoin = "round";
+		context.beginPath();
+		for (const wire of circuit.wires) {
+			if (!net.wires.has(wire.id)) continue;
+			wire.points.forEach((point, index) => {
+				if (index === 0) context.moveTo(point[0] * this.grid, point[1] * this.grid);
+				else context.lineTo(point[0] * this.grid, point[1] * this.grid);
+			});
 		}
-		const open = [];
-		for (const part of circuit.parts) {
-			for (const [x, y] of Parts.terminals(part)) bump(Circuit.key(x, y), 1);
-		}
-		context.fillStyle = this.colors.ink_soft;
-		for (const [key, count] of degree) {
-			if (count < 3) continue;
-			const [x, y] = key.split(',').map(Number);
+		context.stroke();
+	}
+
+	// A ring on every part end of the touched net, and its label: its name and voltage.
+	static #draw_net_marks(context, net) {
+		context.strokeStyle = this.colors.ink;
+		context.lineWidth = 1.5;
+		for (const [x, y] of net.pins) {
+			const point = this.to_screen({ x: x * this.grid, y: y * this.grid });
 			context.beginPath();
-			context.arc(x * this.grid, y * this.grid, this.#junction, 0, 2 * Math.PI);
+			context.arc(point.x, point.y, this.#ring, 0, 2 * Math.PI);
+			context.stroke();
+		}
+		const at = this.to_screen({ x: net.at[0] * this.grid, y: net.at[1] * this.grid });
+		context.font = "600 10.5px " + this.fonts.mono;
+		context.textAlign = "left";
+		context.textBaseline = "bottom";
+		this.#pill(context, net.text, at.x + 10, at.y - 8, this.colors.ink);
+	}
+
+	// While wiring: a dot where the next leg of the wire being drawn starts, a ring where it would start or end on a terminal or a wire, and the keyboard's cursor.
+	static #draw_wire_marks(context, preview) {
+		context.strokeStyle = this.colors.ink;
+		context.fillStyle = this.colors.ink;
+		if (preview.anchor) {
+			const point = this.to_screen({ x: preview.anchor[0] * this.grid, y: preview.anchor[1] * this.grid });
+			context.beginPath();
+			context.arc(point.x, point.y, 3, 0, 2 * Math.PI);
 			context.fill();
 		}
-		for (const part of circuit.parts) {
-			if (!compiled.open_parts.includes(part.id)) continue;
-			for (const [x, y] of Parts.terminals(part)) {
-				if ((degree.get(Circuit.key(x, y)) || 0) < 2) open.push([x, y]);
+		if (preview.target) {
+			const point = this.to_screen({ x: preview.target.point[0] * this.grid, y: preview.target.point[1] * this.grid });
+			context.lineWidth = 2;
+			context.beginPath();
+			context.arc(point.x, point.y, this.#ring + 2, 0, 2 * Math.PI);
+			context.stroke();
+		}
+		if (preview.cursor) {
+			const point = this.to_screen({ x: preview.cursor[0] * this.grid, y: preview.cursor[1] * this.grid });
+			context.lineWidth = 1.5;
+			context.beginPath();
+			for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+				context.moveTo(point.x + dx * 4, point.y + dy * 4);
+				context.lineTo(point.x + dx * 11, point.y + dy * 11);
 			}
+			context.stroke();
+		}
+	}
+
+	// Junction dots and open ends, by the connection rules (Circuit.junctions). Zoomed out, they keep a size the eye can find.
+	static #draw_junctions(context, junctions) {
+		const { dots, open } = junctions;
+		const radius = Math.max(this.#junction, this.#junction_screen / this.view.zoom);
+		context.fillStyle = this.colors.ink_soft;
+		for (const [x, y] of dots) {
+			context.beginPath();
+			context.arc(x * this.grid, y * this.grid, radius, 0, 2 * Math.PI);
+			context.fill();
 		}
 		context.strokeStyle = this.colors.warn;
 		context.lineWidth = this.#stroke;
 		for (const [x, y] of open) {
 			context.beginPath();
-			context.arc(x * this.grid, y * this.grid, this.#junction + 1, 0, 2 * Math.PI);
+			context.arc(x * this.grid, y * this.grid, radius + 1, 0, 2 * Math.PI);
 			context.stroke();
 		}
 	}

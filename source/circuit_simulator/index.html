@@ -1080,9 +1080,9 @@
 		<section>
 			<h3>Tools</h3>
 			<dl>
-				<dt><kbd>V</kbd></dt><dd>Select: move parts, draw wires from their ends, flip switches</dd>
+				<dt><kbd>V</kbd></dt><dd>Select: move parts and wire segments, draw wires from part ends, flip switches</dd>
 				<dt><kbd>H</kbd></dt><dd>Pan</dd>
-				<dt><kbd>W</kbd></dt><dd>Wire</dd>
+				<dt><kbd>W</kbd></dt><dd>Wire: draw wires by dragging or tapping</dd>
 				<dt><kbd>P</kbd></dt><dd>Probe: tap a node to show its voltage on the scope</dd>
 				<dt><kbd>/</kbd></dt><dd>Quick add: type a part and its value (r 4.7k, c 100n, led red) or a part's name on the board (R1). Then <span class="keys"><kbd>↑</kbd> <kbd>↓</kbd></span> choose, <kbd>Enter</kbd> places it at the pointer (or on a free spot in the middle of the view) or shows the part, and <kbd>Esc</kbd> closes.</dd>
 				<dt><kbd>?</kbd></dt><dd>These keys and gestures</dd>
@@ -1098,8 +1098,22 @@
 			</dl>
 		</section>
 		<section>
+			<h3>Drawing a wire (wire tool)</h3>
+			<dl>
+				<dt>Drag</dt><dd>A wire with one bend, from where you press to where you let go. With Select, drag from a part's end.</dd>
+				<dt>Tap</dt><dd>Start a wire; each tap adds a corner. A tap on a part's end or on a wire ends it there, joined.</dd>
+				<dt>The bend</dt><dd>Follows the pointer: cross the start's row and the wire runs along it first; cross its column and it runs down it first.</dd>
+				<dt><kbd>←</kbd> <kbd>↑</kbd> <kbd>→</kbd> <kbd>↓</kbd></dt><dd>Move the wire cursor one grid square; with <kbd>Shift</kbd>, four</dd>
+				<dt><kbd>Enter</kbd></dt><dd>At the cursor: start a wire, or add a corner (on a part's end or a wire, it ends there)</dd>
+				<dt><kbd>Backspace</kbd>, <kbd>Ctrl</kbd> <kbd>Z</kbd></dt><dd>Take back the last corner</dd>
+				<dt><kbd>Esc</kbd></dt><dd>Stop the wire where it is, as a tap on its last corner does; a second <kbd>Esc</kbd> leaves the wire tool</dd>
+			</dl>
+		</section>
+		<section>
 			<h3>Editing</h3>
 			<dl>
+				<dt>Drag a wire</dt><dd>Move that segment sideways; the wire stays joined to everything it touched</dd>
+				<dt><kbd>←</kbd> <kbd>↑</kbd> <kbd>→</kbd> <kbd>↓</kbd></dt><dd>Move the selection one grid square; with <kbd>Shift</kbd>, four. Its wires stay attached, as in a drag.</dd>
 				<dt><kbd>Delete</kbd> <kbd>Backspace</kbd></dt><dd>Delete the selection</dd>
 				<dt><kbd>R</kbd></dt><dd>Turn the selection a quarter turn</dd>
 				<dt><kbd>Ctrl</kbd> <kbd>Z</kbd></dt><dd>Undo</dd>
@@ -1122,6 +1136,7 @@
 			<h3>Touch and Apple Pencil</h3>
 			<dl>
 				<dt>Tap a part, then the board</dt><dd>Places it. It stays ready for the next tap until Stop, <kbd>Esc</kbd> or another tool.</dd>
+				<dt>Tap a wire</dt><dd>Selects it and shows its whole net: every wire and part end on it, with its name and voltage. The pointer over a wire, or a hovering Pencil, shows it too.</dd>
 				<dt>Pencil</dt><dd>Always uses the tool. Once it has touched the board, fingers only pan and pinch, so a resting palm never edits.</dd>
 				<dt>Two fingers</dt><dd>Pan, and pinch to zoom</dd>
 			</dl>
@@ -1151,6 +1166,7 @@
 <script src="JavaScript/Spectrum.js"></script>
 <script src="JavaScript/Parts.js"></script>
 <script src="JavaScript/Circuit.js"></script>
+<script src="JavaScript/Wiring.js"></script>
 <script src="JavaScript/Library.js"></script>
 <script src="JavaScript/Store.js"></script>
 <script src="JavaScript/Runner.js"></script>
@@ -1299,16 +1315,17 @@
 		JavaScript/Simulation.js: one running simulation: an Engine that answers commands (load, advance, switch, probes, validate) with snapshots of plain data. The same code runs in the worker and on the page.
 		JavaScript/Worker.js (not a script tag; Runner.js starts it): the background worker. It imports the engine files and Simulation.js in this order and answers Runner's commands.
 		Reference/ (never loaded by the page): the ngspice netlists and make_reference.py, which writes Reference.js (python3 make_reference.py /path/to/ngspice). Keep them: they reproduce the reference data, and new tests add netlists here.
-		Tests/ (never loaded by the page): run.js runs every test in Node (node Tests/run.js [test id ...]): the validation tests, then files.js, the tests of saved files and examples, then simulation.js, the tests of the simulation the worker runs, then library.js, the tests of the part library; bench.js times fixed circuits and shows the matrix's counts and memory (node Tests/bench.js [samples] [dense]; dense times the reference LU); load.js loads the tool's scripts for them, in the page's order, and checks Worker.js's list. Files/milestone_1.json is a file in milestone 1's format: keep it as it is. They use Validation.format (the panel's number format) and Validation.netlist (the test circuits).
+		Tests/ (never loaded by the page): run.js runs every test in Node (node Tests/run.js [test id ...]): the validation tests, then files.js, the tests of saved files and examples, then simulation.js, the tests of the simulation the worker runs, then library.js, the tests of the part library, then wires.js, the tests of wires (the connection rules on tricky geometry, drawing, moving and dragging, a seeded fuzz of edits, the example Junctions and crossings); bench.js times fixed circuits and shows the matrix's counts and memory (node Tests/bench.js [samples] [dense]; dense times the reference LU); load.js loads the tool's scripts for them, in the page's order, and checks Worker.js's list. Files/milestone_1.json is a file in milestone 1's format: keep it as it is. They use Validation.format (the panel's number format) and Validation.netlist (the test circuits).
 		Interface:
 		JavaScript/Spectrum.js: an LED's glow color from its dominant wavelength (CIE).
 		JavaScript/Parts.js: the part catalog: symbols, values, netlist elements, ratings, and for the library each part's category, search words, one-line summary, model source and quick fields.
-		JavaScript/Circuit.js: the document and its file format (each field's unit and default, versions, migrations), the loader (read, which lists its repairs), the examples, compile (document to netlist) and wire current flows.
+		JavaScript/Circuit.js: the document and its file format (each field's unit and default, versions, migrations), the loader (read, which lists its repairs), the examples, the connection rules (connections, their one implementation, and junctions, where the dots go), compile (document to netlist) and wire current flows.
+		JavaScript/Wiring.js: wires as the editor draws and changes them, without the DOM: the orthogonal route and the side of its bend, moving a selection with the wires that follow it, dragging a segment, the contacts every edit keeps (stubs), and finishing an edit (merges, wires shrunk to a point).
 		JavaScript/Library.js: the part library without the DOM: search by name, search word, part number and value; the values quick add reads; parts on the board by name; the types that can replace a part; the recent parts.
 		JavaScript/Store.js: the circuits kept in this browser (IndexedDB, or memory when storage is unavailable), and the hand-over of milestone 1's localStorage circuit.
 		JavaScript/Runner.js: runs the simulation in the background worker, or on the page when no worker can start; sends commands in order and drops the answers of older circuits.
-		JavaScript/Board.js: camera, drawing, hit testing. JavaScript/Scope.js: the scope.
-		JavaScript/Editor.js: input, tools, moving and wiring, placing (armed until Escape; from the keyboard on free spots), replacing a part, undo. JavaScript/App.js: start-up, the run loop (asks the simulation for circuit time, shows its snapshots), sidebar, the part library and quick add, statistics, the circuit menu, saving, files, toasts, validation panel, the keys and gestures sheet.
+		JavaScript/Board.js: camera, drawing (also the junction dots, the touched net and the marks of wiring), hit testing. JavaScript/Scope.js: the scope.
+		JavaScript/Editor.js: input, tools, moving (through Wiring.js, also by the arrow keys), wiring by drag, by taps and from the keyboard, dragging segments, the net a touch shows, placing (armed until Escape; from the keyboard on free spots), replacing a part, undo (while a wire is drawn, of its last corner). JavaScript/App.js: start-up, the run loop (asks the simulation for circuit time, shows its snapshots), sidebar, the part library and quick add, the touched net (its wires, part ends, name and voltage) and a wire's net in its panel, statistics, the circuit menu, saving, files, toasts, validation panel, the keys and gestures sheet.
 		index.html: the page, its styles, the keys and gestures sheet (every key Editor.js handles) and this protocol.
 
 		INVARIANTS
@@ -1333,6 +1350,11 @@
 		A replacement keeps the part's grid point and rotation, so its pins stay where they were: only types with the same pins at the same places are offered (Library.replacements).
 		Keys pressed in an open dialog stay in the dialog; they never edit the board.
 		The keys and gestures sheet in index.html lists every key Editor.js handles: change both together.
+		The connection rules have one implementation, Circuit.connections: compile, the junction dots (Circuit.junctions), the touched net (compile's group_of) and the editor's checks (Wiring.js) all use it. A part terminal, or a wire's end or corner, anywhere on a wire joins it; wires that only cross never join.
+		Wires stay simplified and orthogonal: Circuit.read simplifies them, and every drawing and edit leaves them so (Circuit.simplify, Wiring.js). No wire hides a point in a straight run that a crossing wire could join.
+		Moving loses no connection: moving a selection (by drag or the arrow keys) and dragging a segment keep every contact between conductors, with a stub wire where two that touched no longer do and nothing else connects them (Wiring.js). An edit can make a connection, where a moved part, a dragged wire or a wire that follows lands on another conductor, as anything placed there would, and its junction dot shows it. Tests/wires.js checks both, on tricky geometry and with a seeded fuzz.
+		A wire drawn by taps is not in the document until it ends, as one undo step; undo while drawing takes back its last corner, never an earlier edit.
+		Junction dots are computed once per change (App), never per frame, and also while something is dragged.
 		localStorage holds only small settings, each under its own key (web_tools.circuit_simulator.recent_parts). Circuits live in IndexedDB (Store.js); milestone 1's key, web_tools.circuit_simulator, is only read for its hand-over.
 
 		CHECKLIST: adding a part or a model
@@ -1347,6 +1369,12 @@
 		CHECKLIST: adding a device kind to the engine
 		A class in Devices.js with setup(engine), load(engine), measure(engine), and breakpoint_after(time) or sync(engine) when it needs them; its kind in Engine's #kinds; its DC path and loop rules in Topology.js; tests in Validation.js, run with node Tests/run.js. Its setup reserves every matrix entry its load can stamp, in every mode and state (engine.reserve, engine.reserve_conductance); a missing one throws at the first load. Its netlist element is plain data (it crosses to the worker). A new engine file goes into index.html, Worker.js and Tests/load.js.
 
+		CHECKLIST: changing how wires connect or move
+		1. What connects is decided in Circuit.connections only, and written down in Circuit.js's format description. A change in what connects can make an old file mean another circuit: it needs a new format version, with a migration that keeps old files' connections (see Versions in Circuit.js).
+		2. Add a geometry case to Tests/wires.js for every new rule or shape: the exact groups of connected conductors and the dots.
+		3. node Tests/run.js wires_fuzz: no connection lost, every wire orthogonal and simplified.
+		4. By hand, with all four inputs: the junction dots and the touched net in the example Junctions and crossings.
+
 		MANUAL TESTS before finishing
 		Every validation test passes in Node (node Tests/run.js) and in the browser (Validate in the footer).
 		After an engine change, node Tests/bench.js: its counts change only for a reason the change states; compare times on one machine only. node Tests/bench.js dense times the dense reference LU on the same circuits.
@@ -1355,7 +1383,7 @@
 		Library: the search finds a part by its name (LED red), a search word (cap), a value (100 nF) and a name on the board (R1). Tap a part, then the board twice, with the mouse, a finger and the Pencil: two parts, and it stays armed until Stop, Escape or another tool. The recent parts come back after a reload.
 		Quick add: /, r 4.7k, Enter places a 4.7 kΩ resistor under the pointer and keeps it ready. With the pointer off the board, the part lands on a free spot in the middle of the view and Enter places the next beside it; the arrows move the outline, R turns it, and the view follows it above the scope. r 4k7 says how to write it and places nothing; R1 shows R1, selected.
 		Replace: in the LED example, R1 becomes an inductor on the same wires and the circuit still runs; undo brings R1 back. ? shows the keys and gestures, and Delete or Space there changes nothing on the board.
-		Draw wires from a terminal and with the wire tool; a T junction connects, a crossing does not.
+		Wires, in the example Junctions and crossings: touch each wire (the pointer, a tap, a hovering Pencil): the rail's net is node 1 at 5.000 V, its three wires and three part ends; the crossing wire has only its own net, at 3.300 V; the only dot is at the T. With the wire tool, by mouse, finger and Pencil: drag (the bend flips as the pointer crosses the start's row or column), tap corners and end on a part's end or a wire (a T gets a dot), a tap on the last corner or Esc stops, Backspace takes back a corner; the same from the keyboard (W, arrows, Enter). Move a part by mouse, finger, Pencil and the arrow keys: only the segments next to it change, and a stub keeps a contact the move broke. Drag a segment sideways: collinear segments merge. Undo after each.
 		Errors: remove the ground, leave a capacitor alone on a node, short a source with a switch: each is named in the sidebar.
 		Reload: the circuit, its switch positions and the view come back. Save, then open the .json: it opens as a new circuit named after the saved one.
 		Circuit menu: New, rename, switch, Duplicate, Delete and Undo, an example; reload after each. A .json dropped on the board opens as a new circuit.
@@ -1421,6 +1449,21 @@
 		Fixed: a model's web address ran out of the sidebar in its Model text; long words now wrap.
 		Fixed: node Tests/run.js lined up its limits 12 characters after each label, so a longer value ran into the word "limit"; the column now widens to the longest value.
 		Measured for step 2.1 (headless Chromium 158 here, 55 scripted checks): mouse; the keyboard alone; a finger alone at iPad portrait width (820 by 1180); the Pencil alone (pen events, after which a finger only pans); reload; Save and Open; Validate in the worker, 20 of 20; quick add on a page opened from a file. No console errors. node Tests/bench.js gives the same counts as the baseline.
+		Added: wires that route themselves (roadmap step 2.2), in Wiring.js. A wire is drawn leg by leg, each an orthogonal path with one bend, whose side follows the pointer: the first leg runs along the anchor's row when the pointer last touched or crossed that row, down its column when it last touched or crossed that column, and before either along the longer distance.
+		Added: the wire tool draws by drag (one leg) or by taps: a tap starts a wire, each tap adds a corner, and a tap on a part's end or on a wire ends it there, joined. A tap on the last corner or Esc stops it where it is, a second Esc leaves the tool, and Backspace or undo take back the last corner. From the keyboard, the wire tool has a cursor: the arrows move it, Enter taps. With select, a drag from a part's end still draws one leg, and taps keep selecting.
+		Added: moving keeps the wires attached (Wiring.plan_move). A wire with an end on a moving terminal or wire keeps its end segment's direction, and only the segment next to it changes; a straight one gains a bend next to the moved end; a wire with both ends moving moves whole. The arrow keys move the selection the same way (Shift: four squares), one undo step each.
+		Added: dragging a wire moves its segment sideways (Wiring.plan_segment). An end that touches something stays, with a new segment up to the moved one; a free end moves with it. Collinear segments merge and zero-length pieces disappear. A wire that is part of a larger selection moves with it instead.
+		Added: moving and dragging lose no connection. Before a move or a drag, every contact of what will change is listed; after it, a contact that no longer touches, between conductors nothing else connects, gets a stub: a new wire between the nearest points of the two, its bend on the side that touches fewer other things. When the edit ends, a stub that continues a wire's end straight, where nothing else meets them, joins that wire. Measured with the seeded fuzz of Tests/wires.js on 8 seeds (24,000 random moves and drags on crowded boards): no connection lost, every wire orthogonal and simplified.
+		Kept: the connection rules themselves did not change; compile moved into Circuit.connections. compile gives the same results as on the previous commit on 402 boards (the examples and 400 seeded random boards), so every saved circuit keeps its connections.
+		Kept: an edit can join nets where a moved part, a dragged wire or a wire that follows lands on another conductor, as anything placed there would; the junction dot and the touched net show it, and undo reverses it. In 4,800 random edits of that fuzz, 86 joined nets: 47 where the moved part or the dragged wire itself landed on something, 39 where a wire that followed did, none by a stub.
+		Added: touching a wire highlights its whole net: the pointer or a hovering Pencil over it with select, a tap or click that selects it, or the part end or wire a new wire would start or end on. Every wire of the net is drawn over a wash, every part end on it gets a ring, and a label gives the net's name and voltage. A wire's panel names its net and the parts on it.
+		Kept: until net names come (step 2.4), a net is named by its node in the netlist, as SPICE numbers nodes: ground (node 0), node 1 and so on, or not connected when no simulated part touches it. The numbers follow the parts' order, so an edit can renumber them.
+		Added: junction dots come from Circuit.junctions, computed once per change, also while something is dragged, with a radius of at least 2.6 screen pixels when zoomed out.
+		Added: the example Junctions and crossings: a 5 V rail that feeds two LEDs through 150 Ω, one at a T junction and one at a corner, and a 3.3 V circuit whose wire crosses both branches. Tests/wires.js checks its nets, its one dot, and the LED currents its description gives (20.4, 20.4 and 20.0 mA at the DC operating point).
+		Kept: rotating still turns a part about its first terminal, so wires on its other terminals can come off. Roadmap step 2.3, which rotates and flips selections as a group, now also keeps their wires attached, as moving does.
+		Fixed: a drag counted its distance from where the pointer was when the press became a drag, so a part grabbed near a grid line could stay a grid square behind the pointer (checked on the previous commit: one square of pointer travel, from a press at x = 14.45 on R1, left R1 in place). It now counts from the press.
+		Fixed: a drag that ended where it began left the circuit paused until the next edit (checked on the previous commit: circuit time stopped). It now runs on, and there is nothing to undo.
+		Measured for step 2.2 (headless Chromium 158 here, 40 scripted checks): mouse; the keyboard alone; a finger alone at iPad portrait width (820 by 1180), with a pinch while drawing; the Pencil alone (pen events, hover included, after which a finger only pans); reload; Save and Open; Validate in the worker, 20 of 20; wiring on a page opened from a file. No console errors. node Tests/bench.js gives the same counts as the baseline. On the RC line example (1,022 parts), one step of a part's drag, with its stubs and the junction dots, took about 4 ms in Node and at most 15 ms in headless Chromium here.
 	*/
 
 	App.start();

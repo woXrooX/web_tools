@@ -68,8 +68,8 @@ Phase 1 · Foundation
 Phase 2 · Editing that keeps up with you
 
 - [x] 2.1 Part library and quick add · 2026-12-02
-- [ ] 2.2 Wires that route themselves · **Next**
-- [ ] 2.3 Copy, paste and flip
+- [x] 2.2 Wires that route themselves · 2026-12-02
+- [ ] 2.3 Copy, paste and flip · **Next**
 - [ ] 2.4 Net names, power symbols and notes
 - [ ] 2.5 Values as engineers write them
 - [ ] 2.6 Adjust and measure while it runs
@@ -264,6 +264,7 @@ Invisible on its own, but every later step is faster and safer because of it.
 - A paste lands one step from the original when that spot is in view, otherwise under the pointer or in the middle of the view, as in infinite_canvas.
 - Copies get fresh names (a copied R1 becomes the next free R number). Wires between copied parts come along.
 - Flip parts and selections. A selection rotates and flips as a group and stays on the grid.
+- Rotating and flipping keep wires attached, as moving does since 2.2 (Wiring.js): only the segments next to a turned part change, and no connection is lost.
 
 **Done when**
 

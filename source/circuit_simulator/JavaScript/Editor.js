@@ -6,8 +6,13 @@
 	- touch: once a pen has been seen, fingers only navigate (one pans, two pinch), so a resting palm never edits.
 	- mouse: left runs the tool, middle or space + drag pans, wheel pans, Ctrl + wheel zooms.
 	Tools: select, pan, wire, probe, place (a part type from the library or quick add, with the values quick add read).
-	With select: drag a part to move it (wires on its terminals follow), drag from a terminal to draw a wire,
-	tap a switch to flip it, hold a push button to press it, drag on empty board to select an area.
+	With select: drag a part to move it (its wires stay attached, Wiring.js), drag from a terminal to draw a wire, drag
+	a wire to move its segment sideways, tap a switch to flip it, hold a push button to press it, drag on empty board
+	to select an area. The arrow keys move the selection the same way, one grid square at a time.
+	Wires (roadmap step 2.2): a drag draws one leg; with the wire tool a tap starts a wire, each tap adds a corner, and
+	a tap on a terminal or a wire ends it there (a tap on the last corner, or Escape, stops it where it is). The bend
+	of the leg being drawn follows the pointer (Wiring.posture). From a terminal or a wire, a wire starts on its point;
+	with the keyboard, the wire tool has a cursor that the arrows move and Enter taps.
 	Place stays armed until Escape or another tool: every tap places one more, and placing selects nothing, so the
 	sidebar keeps showing the library. From the keyboard alone: Enter places the part where its outline is (under the
 	pointer, or where the arrow keys moved it), and the next outline waits beside it; the view follows the outline.
@@ -43,6 +48,12 @@ class Editor {
 	static #placing_rotation = 0;
 	// The grid point under the middle of the outline the keyboard moves, or null while the pointer leads it.
 	static #key_ghost = null;
+	// A wire being drawn by taps: { points (its start and corners), posture, previous (the last grid point that steered its bend) }, or null.
+	static #drawing = null;
+	// The wire tool's keyboard cursor, a grid point, or null while the pointer leads.
+	static #key_cursor = null;
+	// With select, the grid point of the wire under the pointer nearest to it, where its net's label goes; else null.
+	static #hover_at = null;
 
 	// Screen pixels a pointer may wander before a press becomes a drag.
 	static #slop = 6;
@@ -65,9 +76,12 @@ class Editor {
 		canvas.addEventListener("pointerleave", () => {
 			this.#last_pointer = null;
 			const ghost = this.preview.ghost && !this.#key_ghost;
-			if (this.hover || ghost) {
+			const target = this.preview.target && !this.#key_cursor && !this.#action;
+			if (this.hover || ghost || target) {
 				this.hover = null;
+				this.#hover_at = null;
 				if (ghost) this.preview.ghost = null;
+				if (target) this.preview.target = null;
 				App.request_draw();
 			}
 		});
@@ -100,6 +114,8 @@ class Editor {
 		starts with nothing selected, so the sidebar shows the library and the part being placed.
 	*/
 	static set_tool(tool, type = null, values = null) {
+		if (this.#drawing) this.#finish_drawing();
+		this.#key_cursor = null;
 		this.tool = tool;
 		this.placing = tool === "place" ? type : null;
 		this.placing_values = tool === "place" && values ? Object.assign({}, values) : null;
@@ -166,7 +182,12 @@ class Editor {
 		this.#redo = [];
 	}
 
+	// While a wire is being drawn, undo takes back its last corner (#step_back); redo waits until it is done.
 	static undo() {
+		if (this.#drawing) {
+			this.#step_back();
+			return;
+		}
 		if (!this.#undo.length) return;
 		const circuit = App.document;
 		this.#redo.push(JSON.stringify({ parts: circuit.parts, wires: circuit.wires, probes: circuit.probes }));
@@ -174,23 +195,54 @@ class Editor {
 	}
 
 	static redo() {
-		if (!this.#redo.length) return;
+		if (this.#drawing || !this.#redo.length) return;
 		const circuit = App.document;
 		this.#undo.push(JSON.stringify({ parts: circuit.parts, wires: circuit.wires, probes: circuit.probes }));
 		this.#restore(this.#redo.pop());
 	}
 
 	static can_undo() {
-		return this.#undo.length > 0;
+		return Boolean(this.#drawing) || this.#undo.length > 0;
 	}
 
 	static can_redo() {
-		return this.#redo.length > 0;
+		return !this.#drawing && this.#redo.length > 0;
 	}
 
+	// A fresh start for another circuit: no history, and no wire half drawn.
 	static clear_history() {
 		this.#undo = [];
 		this.#redo = [];
+		this.#drawing = null;
+		this.#key_cursor = null;
+		this.preview = {};
+	}
+
+	// What the readout says while a wire is being drawn by taps, or null.
+	static drawing_hint() {
+		if (!this.#drawing) return null;
+		return "drawing a wire: tap for a corner, on a part's end or a wire to finish it; the last corner again or Esc stops it";
+	}
+
+	/*
+		The net a touch shows, which App draws with its name and voltage: the terminal or wire a wire would start or end
+		on, else the wire under the pointer with select, else the one selected wire. { point: one of the net's points
+		that compile registers (a terminal, or a wire's first point), at: the grid point its label goes to }, or null.
+		None while something is being moved.
+	*/
+	static net_touch() {
+		const action = this.#action;
+		if (action && action.kind !== "wire" && action.kind !== "wire_tap" && action.kind !== "press") return null;
+		const target = this.preview.target;
+		if (target) return { point: target.net, at: target.point };
+		const circuit = App.document;
+		if (this.tool === "select" && this.hover && this.#hover_at) {
+			const wire = circuit.wires.find((item) => item.id === this.hover);
+			if (wire) return { point: wire.points[0], at: this.#hover_at };
+		}
+		if (this.selection.size !== 1) return null;
+		const wire = circuit.wires.find((item) => this.selection.has(item.id));
+		return wire ? { point: wire.points[0], at: this.#halfway(wire.points) } : null;
 	}
 
 	static select(ids) {
@@ -374,7 +426,13 @@ class Editor {
 			return;
 		}
 		if (kind === "wire") {
-			this.#action = Object.assign(base, { kind: "wire", from: Board.to_grid(world), direction: null });
+			// With a wire being drawn, a tap (or a drag) adds a corner or ends it; otherwise a drag draws a wire and a tap starts one.
+			if (this.#drawing) {
+				this.#action = Object.assign(base, { kind: "wire_tap" });
+				return;
+			}
+			const start = this.#snap(world).point;
+			this.#action = Object.assign(base, { kind: "wire", from: start, posture: null, previous: start, taps: true });
 			return;
 		}
 		if (kind === "probe") {
@@ -385,7 +443,7 @@ class Editor {
 		const terminal = Board.terminal_at(circuit, world);
 		const part = Board.part_at(circuit, world);
 		if (terminal && (!part || part.id === terminal.part.id)) {
-			this.#action = Object.assign(base, { kind: "wire", from: terminal.point, direction: null });
+			this.#action = Object.assign(base, { kind: "wire", from: terminal.point.slice(), posture: null, previous: terminal.point.slice(), taps: false });
 			return;
 		}
 		const probe = Board.probe_at(circuit, world);
@@ -400,7 +458,7 @@ class Editor {
 		}
 		const hit = Board.wire_at(circuit, world);
 		if (hit) {
-			this.#action = Object.assign(base, { kind: "press", item: hit.wire.id });
+			this.#action = Object.assign(base, { kind: "press", item: hit.wire.id, wire: hit.wire, segment: hit.segment });
 			return;
 		}
 		this.#action = Object.assign(base, { kind: "marquee", world: world });
@@ -422,20 +480,34 @@ class Editor {
 			return;
 		}
 		if (action.kind === "wire") {
-			const to = Board.to_grid(world);
-			if (!action.direction && (to[0] !== action.from[0] || to[1] !== action.from[1])) action.direction = Math.abs(to[0] - action.from[0]) >= Math.abs(to[1] - action.from[1]) ? "horizontal" : "vertical";
-			this.preview.wire = this.#path(action.from, to, action.direction);
+			const snap = this.#snap(world);
+			this.#steer(action, action.from, snap.point);
+			this.preview.wire = Wiring.route(action.from, snap.point, action.posture);
+			this.preview.target = snap.on ? snap : null;
 			App.request_draw();
 			return;
 		}
+		if (action.kind === "wire_tap") {
+			const snap = this.#snap(world);
+			this.preview.target = snap.on ? snap : null;
+			this.#follow_drawing(snap.point);
+			return;
+		}
 		if (action.kind === "press" && action.moved) {
-			// A press that moves becomes a move of the pressed item, with the selection when it is part of it.
+			// A press that moves becomes a move of the pressed item, with the selection when it is part of it; a wire on its own drags its segment.
 			if (action.part && action.part.type === "button") this.set_closed(action.part, false);
-			if (!this.selection.has(action.item)) this.select([action.item]);
-			this.#begin_move(action, world);
+			if (action.wire && !(this.selection.has(action.item) && this.selection.size > 1)) this.#begin_segment(action);
+			else {
+				if (!this.selection.has(action.item)) this.select([action.item]);
+				this.#begin_move(action);
+			}
 		}
 		if (action.kind === "move") {
 			this.#update_move(action, world);
+			return;
+		}
+		if (action.kind === "segment") {
+			this.#update_segment(action, world);
 			return;
 		}
 		if (action.kind === "marquee" && action.moved) {
@@ -463,16 +535,27 @@ class Editor {
 			return;
 		}
 		if (action.kind === "wire") {
-			const to = Board.to_grid(world);
 			this.preview.wire = null;
+			this.preview.target = null;
+			// A tap with the wire tool starts a wire drawn by taps; a drag draws one leg.
+			if (!action.moved) {
+				if (action.taps) this.#start_drawing(action.from);
+				App.request_draw();
+				return;
+			}
+			const to = this.#snap(world).point;
 			if (to[0] === action.from[0] && to[1] === action.from[1]) {
 				App.request_draw();
 				return;
 			}
+			this.#steer(action, action.from, to);
 			this.remember();
-			const wire = { id: Circuit.next_wire_id(circuit), points: this.#path(action.from, to, action.direction) };
-			circuit.wires.push(wire);
+			circuit.wires.push({ id: Circuit.next_wire_id(circuit), points: Wiring.route(action.from, to, action.posture) });
 			App.changed("edit");
+			return;
+		}
+		if (action.kind === "wire_tap") {
+			this.#drawing_step(this.#snap(world));
 			return;
 		}
 		if (action.kind === "probe") {
@@ -494,14 +577,15 @@ class Editor {
 			this.select([action.item]);
 			return;
 		}
-		if (action.kind === "move") {
+		if (action.kind === "move" || action.kind === "segment") {
 			this.preview = {};
+			// Back where it began: the document is as it was, so the circuit runs on and there is nothing to undo.
 			if (action.delta[0] === 0 && action.delta[1] === 0) {
 				this.#undo.pop();
-				App.request_draw();
+				App.changed("unchanged");
 				return;
 			}
-			App.changed("edit");
+			this.#finish_edit(action.plan);
 			return;
 		}
 		if (action.kind === "marquee") {
@@ -531,40 +615,26 @@ class Editor {
 		this.#action = null;
 		if (!action) return;
 		if (action.part && action.part.type === "button") this.set_closed(action.part, false);
-		if (action.kind === "move") {
+		if (action.kind === "move" || action.kind === "segment") {
 			const snapshot = this.#undo.pop();
 			if (snapshot) this.#restore(snapshot);
 		}
 		this.preview = {};
+		// A second finger that pinches while a wire is drawn by taps leaves the wire as it was.
+		if (this.#drawing) this.#show_drawing();
 		App.request_draw();
 	}
 
-	// An orthogonal path from one grid point to another: one bend, the first leg along the direction the drag began.
-	static #path(from, to, direction) {
-		const bend = direction === "vertical" ? [from[0], to[1]] : [to[0], from[1]];
-		return Circuit.simplify([from, bend, to]);
-	}
-
-	static #begin_move(action, world) {
-		const circuit = App.document;
+	/*
+		A move of the selection (Wiring.plan_move): parts, wires and probes move; wires on them follow; no contact is lost.
+		The distance is counted from the grid point under the press, so what was grabbed stays under the pointer.
+	*/
+	static #begin_move(action) {
 		this.remember();
 		action.kind = "move";
-		action.origin = Board.to_grid(world);
+		action.origin = Board.to_grid(Board.to_world(action.start));
 		action.delta = [0, 0];
-		action.parts = circuit.parts.filter((part) => this.selection.has(part.id)).map((part) => ({ part: part, x: part.x, y: part.y }));
-		action.wires = circuit.wires.filter((wire) => this.selection.has(wire.id)).map((wire) => ({ wire: wire, points: wire.points.map((point) => point.slice()) }));
-		action.probes = circuit.probes.filter((probe) => this.selection.has(probe.id)).map((probe) => ({ probe: probe, x: probe.x, y: probe.y }));
-		// Wire ends on a moving part's terminals follow it; other wires stay.
-		const moving = new Set();
-		for (const entry of action.parts)
-			for (const [x, y] of Parts.terminals(entry.part)) moving.add(Circuit.key(x, y));
-		action.attached = [];
-		for (const wire of circuit.wires) {
-			if (this.selection.has(wire.id)) continue;
-			const first = moving.has(Circuit.key(wire.points[0][0], wire.points[0][1]));
-			const last = moving.has(Circuit.key(wire.points[wire.points.length - 1][0], wire.points[wire.points.length - 1][1]));
-			if (first || last) action.attached.push({ wire: wire, points: wire.points.map((point) => point.slice()), first: first, last: last });
-		}
+		action.plan = Wiring.plan_move(App.document, this.selection);
 	}
 
 	static #update_move(action, world) {
@@ -572,47 +642,213 @@ class Editor {
 		const delta = [grid[0] - action.origin[0], grid[1] - action.origin[1]];
 		if (delta[0] === action.delta[0] && delta[1] === action.delta[1]) return;
 		action.delta = delta;
-		for (const entry of action.parts) {
-			entry.part.x = entry.x + delta[0];
-			entry.part.y = entry.y + delta[1];
-		}
-		for (const entry of action.wires) entry.wire.points = entry.points.map((point) => [point[0] + delta[0], point[1] + delta[1]]);
-		for (const entry of action.probes) {
-			entry.probe.x = entry.x + delta[0];
-			entry.probe.y = entry.y + delta[1];
-		}
-		for (const entry of action.attached) entry.wire.points = this.#stretch(entry.points, entry.first, entry.last, delta);
+		Wiring.apply_move(App.document, action.plan, delta);
 		App.changed("preview");
 	}
 
+	// A drag of one wire's segment, sideways (Wiring.plan_segment), counted from the press as a move is. The wire is selected.
+	static #begin_segment(action) {
+		this.select([action.item]);
+		this.remember();
+		action.kind = "segment";
+		action.origin = Board.to_grid(Board.to_world(action.start));
+		action.delta = [0, 0];
+		action.plan = Wiring.plan_segment(App.document, action.wire, action.segment);
+	}
+
+	static #update_segment(action, world) {
+		const grid = Board.to_grid(world);
+		const delta = [grid[0] - action.origin[0], grid[1] - action.origin[1]];
+		if (delta[0] === action.delta[0] && delta[1] === action.delta[1]) return;
+		action.delta = delta;
+		Wiring.apply_segment(App.document, action.plan, delta);
+		App.changed("preview");
+	}
+
+	// The end of a move or a segment drag: stubs merge, wires that shrank to a point go (Wiring.finish).
+	static #finish_edit(plan) {
+		const removed = Wiring.finish(App.document, plan);
+		if (removed.length) this.selection = new Set(Array.from(this.selection).filter((id) => !removed.includes(id)));
+		App.changed("edit");
+	}
+
+	// The arrow keys move the selection by grid squares, its wires following as in a drag. One undo step each.
+	static #nudge(delta) {
+		this.remember();
+		const plan = Wiring.plan_move(App.document, this.selection);
+		Wiring.apply_move(App.document, plan, delta);
+		this.#finish_edit(plan);
+	}
+
 	/*
-		A wire with one end (or both) moved by delta, kept orthogonal: the moved end's segment keeps its direction and the
-		segment before it stretches. A wire moved at both ends moves whole.
+		Where a wire starts or ends near a world point: a terminal within a fingertip, else the nearest grid point of a
+		wire under the pointer, else the nearest grid point. { point, on: "terminal", "wire" or null, net: a point of the
+		net it is on that compile registers (the terminal, or the wire's first point), or null }. The board rings it when
+		it is on something.
 	*/
-	static #stretch(points, first, last, delta) {
-		if (first && last) return points.map((point) => [point[0] + delta[0], point[1] + delta[1]]);
-		const result = points.map((point) => point.slice());
-		const ends = first ? [0, 1] : [result.length - 1, result.length - 2];
-		const end = result[ends[0]];
-		const neighbor = result[ends[1]];
-		const moved = [end[0] + delta[0], end[1] + delta[1]];
-		const horizontal = end[1] === neighbor[1];
-		const vertical = end[0] === neighbor[0];
-		if (result.length === 2) {
-			if (moved[0] === neighbor[0] || moved[1] === neighbor[1]) {
-				result[ends[0]] = moved;
-			}
-			else {
-				const bend = horizontal ? [moved[0], neighbor[1]] : [neighbor[0], moved[1]];
-				result.splice(ends[0], 1, moved);
-				result.splice(first ? 1 : result.length - 1, 0, bend);
-			}
-			return Circuit.simplify(result);
+	static #snap(world) {
+		const circuit = App.document;
+		const terminal = Board.terminal_at(circuit, world);
+		if (terminal) return { point: terminal.point.slice(), on: "terminal", net: terminal.point.slice() };
+		const hit = Board.wire_at(circuit, world);
+		if (hit) return { point: Wiring.point_on(hit.wire.points, hit.segment, Board.to_grid(world)), on: "wire", net: hit.wire.points[0].slice() };
+		return { point: Board.to_grid(world), on: null, net: null };
+	}
+
+	// The terminal or wire a wire would start or end on at a grid point exactly (the keyboard's cursor), as #snap gives it, or null.
+	static #target_at(grid) {
+		const circuit = App.document;
+		for (const part of circuit.parts) {
+			if (Parts.terminals(part).some((point) => point[0] === grid[0] && point[1] === grid[1])) return { point: grid.slice(), on: "terminal", net: grid.slice() };
 		}
-		if (horizontal) result[ends[1]] = [neighbor[0], moved[1]];
-		if (vertical) result[ends[1]] = [moved[0], neighbor[1]];
-		result[ends[0]] = moved;
-		return Circuit.simplify(result);
+		for (const wire of circuit.wires) {
+			for (let index = 0; index < wire.points.length - 1; index++) {
+				if (Circuit.on_segment(grid, wire.points[index], wire.points[index + 1])) return { point: grid.slice(), on: "wire", net: wire.points[0].slice() };
+			}
+		}
+		return null;
+	}
+
+	// The bend of a leg from anchor follows the way the pointer (or the cursor) moves (Wiring.posture).
+	static #steer(state, anchor, to) {
+		if (to[0] === state.previous[0] && to[1] === state.previous[1] && state.posture) return;
+		state.posture = Wiring.posture(anchor, state.previous, to, state.posture);
+		state.previous = to.slice();
+	}
+
+	static #start_drawing(point) {
+		this.#drawing = { points: [point.slice()], posture: null, previous: point.slice(), history: [] };
+		this.#show_drawing();
+		App.changed("unchanged");
+	}
+
+	// The wire drawn so far, and its last corner, where the next leg starts.
+	static #show_drawing() {
+		const points = this.#drawing.points;
+		this.preview.wire = points.length > 1 ? points : null;
+		this.preview.anchor = points[points.length - 1].slice();
+	}
+
+	/*
+		Undo, Backspace or Delete while drawing: the wire goes back to where it was before the last tap, and the next leg
+		follows the pointer (or the cursor) again. With only its start left, the wire is dropped.
+	*/
+	static #step_back() {
+		const drawing = this.#drawing;
+		if (!drawing.history.length) {
+			this.#drawing = null;
+			this.preview.wire = null;
+			this.preview.anchor = null;
+			App.changed("unchanged");
+			return;
+		}
+		drawing.points = drawing.history.pop();
+		drawing.posture = null;
+		drawing.previous = drawing.points[drawing.points.length - 1].slice();
+		this.#show_drawing();
+		const to = this.#key_cursor || this.pointer_grid();
+		if (to) this.#follow_drawing(to);
+		App.request_draw();
+	}
+
+	// The wire being drawn, with its next leg to a grid point under the pointer or the cursor.
+	static #follow_drawing(to) {
+		const drawing = this.#drawing;
+		if (!drawing) return;
+		const anchor = drawing.points[drawing.points.length - 1];
+		this.#steer(drawing, anchor, to);
+		this.preview.wire = Circuit.simplify(drawing.points.concat(Wiring.route(anchor, to, drawing.posture).slice(1)));
+		App.request_draw();
+	}
+
+	/*
+		A tap (or Enter) while drawing, at a snapped point: on the last corner it stops the wire there; on a terminal or a
+		wire it ends the wire on it; elsewhere it adds a corner, and the next leg starts there.
+	*/
+	static #drawing_step(target) {
+		const drawing = this.#drawing;
+		const anchor = drawing.points[drawing.points.length - 1];
+		if (target.point[0] === anchor[0] && target.point[1] === anchor[1]) {
+			this.#finish_drawing();
+			return;
+		}
+		this.#steer(drawing, anchor, target.point);
+		drawing.history.push(drawing.points.map((point) => point.slice()));
+		drawing.points = Circuit.simplify(drawing.points.concat(Wiring.route(anchor, target.point, drawing.posture).slice(1)));
+		drawing.posture = null;
+		drawing.previous = target.point.slice();
+		if (target.on) {
+			this.#finish_drawing();
+			return;
+		}
+		this.#show_drawing();
+		App.request_draw();
+	}
+
+	// Ends the wire being drawn: it is added when it has a segment, as one undo step.
+	static #finish_drawing() {
+		const drawing = this.#drawing;
+		this.#drawing = null;
+		this.preview.wire = null;
+		this.preview.anchor = null;
+		const points = Circuit.simplify(drawing.points);
+		if (points.length < 2) {
+			App.changed("unchanged");
+			return;
+		}
+		this.remember();
+		App.document.wires.push({ id: Circuit.next_wire_id(App.document), points: points });
+		App.changed("edit");
+	}
+
+	// The wire tool's keyboard cursor moves by grid squares, from the last corner, the pointer or the middle of the view; a wire being drawn follows it.
+	static #move_key_cursor(delta) {
+		const from = this.#key_cursor || (this.#drawing ? this.#drawing.points[this.#drawing.points.length - 1] : this.pointer_grid() || this.#view_middle());
+		this.#key_cursor = [from[0] + delta[0], from[1] + delta[1]];
+		this.preview.cursor = this.#key_cursor.slice();
+		this.preview.target = this.#target_at(this.#key_cursor);
+		if (this.#drawing) this.#follow_drawing(this.#key_cursor);
+		this.#follow_box({ left: this.#key_cursor[0], right: this.#key_cursor[0], top: this.#key_cursor[1], bottom: this.#key_cursor[1] });
+		App.request_draw();
+	}
+
+	// Enter with the wire tool: shows the cursor, then starts a wire there, or taps there while drawing.
+	static #key_wire_enter() {
+		if (!this.#key_cursor) {
+			this.#move_key_cursor([0, 0]);
+			return;
+		}
+		const target = this.#target_at(this.#key_cursor) || { point: this.#key_cursor.slice(), on: null };
+		if (this.#drawing) this.#drawing_step(target);
+		else this.#start_drawing(target.point);
+	}
+
+	// The point halfway along a wire's path, in grid units: where a selected wire's net label goes.
+	static #halfway(points) {
+		const lengths = [];
+		let total = 0;
+		for (let index = 0; index < points.length - 1; index++) {
+			lengths.push(Math.hypot(points[index + 1][0] - points[index][0], points[index + 1][1] - points[index][1]));
+			total += lengths[index];
+		}
+		let left = total / 2;
+		for (let index = 0; index < lengths.length; index++) {
+			const a = points[index];
+			const b = points[index + 1];
+			if (left <= lengths[index] && lengths[index] > 0) return [a[0] + (b[0] - a[0]) * left / lengths[index], a[1] + (b[1] - a[1]) * left / lengths[index]];
+			left -= lengths[index];
+		}
+		return points[0].slice();
+	}
+
+	// The cursor over a wire with select: a drag moves the selection when the wire is part of a larger one, else its segment sideways.
+	static #wire_cursor(hit) {
+		if (this.selection.has(hit.wire.id) && this.selection.size > 1) return "move";
+		const a = hit.wire.points[hit.segment];
+		const b = hit.wire.points[hit.segment + 1];
+		if (a[1] === b[1]) return "ns-resize";
+		if (a[0] === b[0]) return "ew-resize";
+		return "move";
 	}
 
 	static #update_hover(point) {
@@ -623,15 +859,30 @@ class Editor {
 		}
 		const world = Board.to_world(point);
 		const circuit = App.document;
+		if (this.#key_cursor) {
+			this.#key_cursor = null;
+			this.preview.cursor = null;
+		}
+		if (this.tool === "wire") {
+			const snap = this.#snap(world);
+			this.preview.target = snap.on ? snap : null;
+			if (this.#drawing) this.#follow_drawing(snap.point);
+			App.request_draw();
+		}
 		let hover = null;
+		let hover_at = null;
 		if (this.tool === "select") {
 			const part = Board.part_at(circuit, world);
-			const wire = part ? null : Board.wire_at(circuit, world);
-			hover = part ? part.id : wire ? wire.wire.id : null;
+			const hit = part ? null : Board.wire_at(circuit, world);
+			hover = part ? part.id : hit ? hit.wire.id : null;
+			if (hit) hover_at = Wiring.point_on(hit.wire.points, hit.segment, Board.to_grid(world));
 			const terminal = Board.terminal_at(circuit, world);
-			this.#canvas.style.cursor = terminal ? "crosshair" : part || wire ? "pointer" : "default";
+			this.#canvas.style.cursor = terminal ? "crosshair" : part ? "pointer" : hit ? this.#wire_cursor(hit) : "default";
 		}
-		if (hover !== this.hover) {
+		// The net's label follows the pointer along the wire.
+		const label_moved = Boolean(hover_at) !== Boolean(this.#hover_at) || (hover_at && (hover_at[0] !== this.#hover_at[0] || hover_at[1] !== this.#hover_at[1]));
+		this.#hover_at = hover_at;
+		if (hover !== this.hover || label_moved) {
 			this.hover = hover;
 			App.request_draw();
 		}
@@ -741,7 +992,11 @@ class Editor {
 
 	// Pans the view just enough to keep a part (the keyboard's outline) on the board, above the scope.
 	static #follow(part) {
-		const box = Parts.bounds(part);
+		this.#follow_box(Parts.bounds(part));
+	}
+
+	// The same for a box in grid squares.
+	static #follow_box(box) {
 		const near = Board.to_screen({ x: box.left * Board.grid, y: box.top * Board.grid });
 		const far = Board.to_screen({ x: box.right * Board.grid, y: box.bottom * Board.grid });
 		const margin = this.#follow_margin;
@@ -826,29 +1081,37 @@ class Editor {
 			App.open_shortcuts();
 			return;
 		}
-		// Placing from the keyboard: the arrows move the outline (Shift: four squares, a part's length), Enter places it.
+		// The arrows (Shift: four squares, a part's length): the outline when placing, the cursor with the wire tool, the selection with select.
 		const moves = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] };
-		if (this.tool === "place" && moves[key]) {
+		const step = event.shiftKey ? 4 : 1;
+		if (moves[key] && (this.tool === "place" || this.tool === "wire" || (this.tool === "select" && this.selection.size && !this.#action))) {
 			event.preventDefault();
-			const step = event.shiftKey ? 4 : 1;
-			this.#move_key_ghost([moves[key][0] * step, moves[key][1] * step]);
+			const delta = [moves[key][0] * step, moves[key][1] * step];
+			if (this.tool === "place") this.#move_key_ghost(delta);
+			else if (this.tool === "wire") this.#move_key_cursor(delta);
+			else this.#nudge(delta);
 			return;
 		}
 		// Only from the board: Enter on a focused button presses that button.
-		if (this.tool === "place" && key === "enter" && (target === document.body || target === this.#canvas)) {
+		const on_board = target === document.body || target === this.#canvas;
+		if (key === "enter" && on_board && (this.tool === "place" || this.tool === "wire")) {
 			event.preventDefault();
-			this.#place_from_keyboard();
+			if (this.tool === "place") this.#place_from_keyboard();
+			else this.#key_wire_enter();
 			return;
 		}
 		if (key === "escape") {
 			if (this.#action) this.#cancel_action();
-			if (this.tool !== "select") this.set_tool("select");
+			// The first Escape stops a wire being drawn, keeping what it has; the next leaves the tool.
+			if (this.#drawing) this.#finish_drawing();
+			else if (this.tool !== "select") this.set_tool("select");
 			else this.select([]);
 			return;
 		}
 		if (key === "delete" || key === "backspace") {
 			event.preventDefault();
-			this.delete_selection();
+			if (this.#drawing) this.#step_back();
+			else this.delete_selection();
 			return;
 		}
 		if (key === 'r') {

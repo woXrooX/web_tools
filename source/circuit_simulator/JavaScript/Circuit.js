@@ -27,8 +27,12 @@
 	every older file opens. A file from a newer version opens with what this version understands, and read says so.
 	read never fixes anything silently: each kind of repair it makes adds a note, which the app shows.
 
-	Connections (compile): a wire is one conductor, so all its points are one node. A part terminal or a wire's end that
-	lies anywhere on a wire joins it; two wires that only cross do not join. Terminals on the same grid point join.
+	Connections (connections, used by compile and by the editor): a wire is one conductor, so all its points are one
+	node. A part terminal or a wire's vertex (an end or a corner) that lies anywhere on a wire joins it, so a wire's end
+	on another wire's middle is a T junction; two wires that only cross do not join. Terminals on the same grid point
+	join. Wires are kept simplified (simplify, on reading and after every edit), so a vertex is always an end, a corner
+	or the tip of a wire that doubles back, never a hidden point in a straight run: a crossing never connects. Where
+	three or more connections meet, the board draws a junction dot (junctions); a crossing has none.
 	Every node touched by a ground symbol is node 0. A part with a terminal that touches nothing else carries no current
 	(Kirchhoff's current law at that open end), so it is left out of the netlist and reported, not simulated.
 
@@ -50,6 +54,7 @@ class Circuit {
 	// Example circuits. Each opens as a new circuit, so an example itself never changes. Tests/run.js opens and simulates every one.
 	static examples = [
 		{ id: "led", name: "LED and switch", about: "A 5 V source, a switch, 150 Ω and a red LED: about 20 mA when the switch is closed.", build: () => Circuit.#led_example() },
+		{ id: "junctions", name: "Junctions and crossings", about: "A 5 V rail feeds two branches of 150 Ω and a red LED, about 20.4 mA each. The first leaves the middle of the rail at a T junction, marked with a dot; the second turns down from the rail's end, a corner without one. The wire of a 3.3 V circuit crosses both branches with no dot: crossings never connect, so its LED carries about 20.0 mA from its own source alone. Touch a wire to see its whole net.", build: () => Circuit.#junctions_example() },
 		{ id: "rc_line", name: "RC line, 500 sections", about: "A 5 V square wave into 500 sections of 1 kΩ and 4 pF, like a long wire with resistance and capacitance in 500 lumped steps: each section delays and rounds the edges more. The scope shows the input and the line a quarter, half and three quarters along, and at its end. 502 unknowns, solved by the sparse LU with no fill-in.", build: () => Circuit.#rc_line_example() }
 	];
 
@@ -230,10 +235,13 @@ class Circuit {
 	}
 
 	/*
-		The netlist of a document and the maps the board needs to draw results:
-		{ netlist, node_of: key -> node (-1 when the point's node has no device), part_nodes, part_elements, open_parts, segments, components, has_ground }.
+		The connections of a document (see "Connections" above): every registered point (each part terminal and each
+		wire vertex), joined by the rules; each wire's segments, split at every registered point on them; and the part
+		terminals. find(key) gives a point's group, one for each set of connected conductors, also for wires that touch
+		no part. compile builds the netlist on it, and the editor checks with it that an edit loses no connection.
+		{ find, points: Map(key -> [x, y]), segments: [{ wire, a, b, from, to }], terminals: [{ part, index, key }] }
 	*/
-	static compile(document) {
+	static connections(document) {
 		const parent = new Map();
 		const find = (key) => {
 			let root = key;
@@ -300,6 +308,16 @@ class Circuit {
 					segments.push({ wire: wire.id, a: stops[stop].key, b: stops[stop + 1].key, from: stops[stop].point, to: stops[stop + 1].point });
 			}
 		}
+		return { find: find, points: points, segments: segments, terminals: terminals };
+	}
+
+	/*
+		The netlist of a document and the maps the board needs to draw results:
+		{ netlist, node_of: key -> node (-1 when the point's node has no device), group_of: key -> the point's group
+		(connections), part_nodes, part_elements, open_parts, segments, components, has_ground }.
+	*/
+	static compile(document) {
+		const { find, points, segments, terminals } = this.connections(document);
 
 		// Nodes: ground first, then every other connection that touches a part.
 		const ground_roots = new Set();
@@ -333,14 +351,48 @@ class Circuit {
 			elements.push(...list);
 		}
 		const node_of = new Map();
+		const group_of = new Map();
 		for (const key of points.keys()) {
 			const root = find(key);
 			node_of.set(key, node_of_root.has(root) ? node_of_root.get(root) : -1);
+			group_of.set(key, root);
 		}
 
 		// The flow graph of each node: its wire segments, with the bridges marked and a spanning tree to sum currents on.
 		const components = this.#components(segments, terminals, node_of, part_nodes);
-		return { netlist: { node_count: count, elements: elements }, node_of: node_of, part_nodes: part_nodes, part_elements: part_elements, open_parts: open_parts, segments: segments, components: components, has_ground: ground_roots.size > 0 };
+		return { netlist: { node_count: count, elements: elements }, node_of: node_of, group_of: group_of, part_nodes: part_nodes, part_elements: part_elements, open_parts: open_parts, segments: segments, components: components, has_ground: ground_roots.size > 0 };
+	}
+
+	/*
+		Where the board marks connections (see "Connections" above): a junction dot at every point where three or more
+		connections meet, counting each wire piece that leaves the point and each part terminal on it. A wire's end on
+		another wire's middle makes three, so a T junction has a dot; a corner, or a wire's end on a terminal, makes two,
+		and a crossing is no connection at all, so they have none. And open: the ends of the parts left out of the
+		netlist that touch nothing. compiled: compile's result, or null while something is dragged (the dots then come
+		from connections, and open is empty). { dots: [[x, y]], open: [[x, y]] }
+	*/
+	static junctions(document, compiled) {
+		const degree = new Map();
+		const bump = (key) => degree.set(key, (degree.get(key) || 0) + 1);
+		const segments = compiled ? compiled.segments : this.connections(document).segments;
+		for (const segment of segments) {
+			bump(segment.a);
+			bump(segment.b);
+		}
+		for (const part of document.parts)
+			for (const [x, y] of Parts.terminals(part)) bump(this.key(x, y));
+		const dots = [];
+		for (const [key, count] of degree) {
+			if (count >= 3) dots.push(key.split(',').map(Number));
+		}
+		const open = [];
+		for (const part of compiled ? document.parts : []) {
+			if (!compiled.open_parts.includes(part.id)) continue;
+			for (const [x, y] of Parts.terminals(part)) {
+				if ((degree.get(this.key(x, y)) || 0) < 2) open.push([x, y]);
+			}
+		}
+		return { dots: dots, open: open };
 	}
 
 	/*
@@ -396,6 +448,42 @@ class Circuit {
 		add("ground", 18, 8, 0);
 		document.wires = [{ id: "W1", points: [[4, 4], [6, 4]] }, { id: "W2", points: [[10, 4], [12, 4]] }, { id: "W3", points: [[16, 4], [18, 4]] }];
 		document.probes = [{ id: "P1", x: 18, y: 4 }];
+		return document;
+	}
+
+	/*
+		The connection rules on one board (roadmap step 2.2). A 5 V rail feeds two branches of 150 Ω and a red LED: the
+		first leaves the rail's middle, a T junction with a dot; the second turns down from the rail's end, a corner with
+		none. A 3.3 V circuit's wire crosses both branches on its way to a 68 Ω resistor and a third LED: crossings, which
+		never connect.
+	*/
+	static #junctions_example() {
+		const document = this.empty();
+		const add = (type, x, y, rotation, values) => {
+			const part = Parts.create(type, x, y, document.parts);
+			part.rotation = rotation;
+			Object.assign(part.values, values || {});
+			document.parts.push(part);
+		};
+		add("dc_voltage", 4, 4, 1, { voltage: 5 });
+		add("ground", 4, 8, 0);
+		add("resistor", 16, 8, 1, { resistance: 150 });
+		add("led_red", 16, 12, 1);
+		add("ground", 16, 16, 0);
+		add("resistor", 26, 8, 1, { resistance: 150 });
+		add("led_red", 26, 12, 1);
+		add("ground", 26, 16, 0);
+		add("dc_voltage", 36, 6, 1, { voltage: 3.3 });
+		add("ground", 36, 10, 0);
+		add("resistor", 8, 10, 1, { resistance: 68 });
+		add("led_red", 8, 14, 1);
+		add("ground", 8, 18, 0);
+		document.wires = [
+			{ id: "W1", points: [[4, 4], [26, 4]] },
+			{ id: "W2", points: [[16, 4], [16, 8]] },
+			{ id: "W3", points: [[26, 4], [26, 8]] },
+			{ id: "W4", points: [[36, 6], [8, 6], [8, 10]] }
+		];
 		return document;
 	}
 

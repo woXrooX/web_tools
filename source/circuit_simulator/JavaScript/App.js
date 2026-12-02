@@ -17,6 +17,12 @@
 	Failures are shown, never swallowed: storage problems stay at the top of the sidebar until storage works again, and
 	what Circuit.read repaired in the open circuit stays there until dismissed.
 
+	Nets (roadmap step 2.2): touching a wire (the pointer over it with select, a tap that selects it, or the terminal or
+	wire a new wire would start or end on, Editor.net_touch) highlights its whole net on the board, every wire and part
+	end on it, with its name and voltage (#net). Until net names come (step 2.4), a net is named by its node in the
+	netlist, as SPICE numbers nodes (#node_name): ground is node 0, and the others follow the parts' order, so an edit
+	can renumber them. A wire's panel names its net and the parts on it.
+
 	Parts (roadmap step 2.1): with nothing selected, or while a part is being placed, the sidebar shows the part library
 	(Library.js): a search field, the part being placed and how to stop, the parts placed last, and every part by
 	category. Quick add (/) opens a search box on the board: Enter places the chosen part at the pointer, or on the
@@ -96,6 +102,10 @@ class App {
 	static #library = null;
 	// Quick add: the grid point under the pointer when it opened (or null), its results, and the chosen one.
 	static #quick = { grid: null, results: [], active: 0 };
+	// The wires and part ends of the net last shown (#net), kept while the compiled circuit and the net stay the same: { compiled, group, wires, pins }.
+	static #net_members = null;
+	// The junction dots and open ends the board draws (Circuit.junctions): { compiled, marks }, or, while something is dragged, { compiled: null, marks }, until the next change.
+	static #junctions = null;
 
 	// Milliseconds of its thread's time the simulation may use per request: in the worker it never blocks the page; on the page it shares each frame with drawing.
 	static #budgets = { worker: 16, page: 12 };
@@ -138,15 +148,23 @@ class App {
 
 	/*
 		After any change. kind: "edit" (parts, wires or values: compile again and restart from the new operating point),
-		"probes" (the scope only), "preview" (a drag in progress: draw, but do not solve until it ends).
+		"probes" (the scope only), "preview" (a drag in progress: draw, but do not solve until it ends), "unchanged" (the
+		document is as it was: a drag ended where it began, or a wire drawn by taps started or was dropped, which changes
+		what undo does).
 	*/
 	static changed(kind) {
 		if (kind === "preview") {
 			this.#editing_preview = true;
+			this.#junctions = null;
 			this.request_draw();
 			return;
 		}
 		this.#editing_preview = false;
+		if (kind === "unchanged") {
+			this.#update_chrome();
+			this.request_draw();
+			return;
+		}
 		if (kind === "edit") this.#rebuild();
 		if (kind === "probes") this.#reset_scope();
 		if (kind === "edit" || kind === "probes") this.#pristine = false;
@@ -904,13 +922,18 @@ class App {
 			}
 		}
 		const editing = this.#editing_preview;
+		// Junctions change only with the document: once per compile, and once per step of a drag.
+		const compiled = editing ? null : this.compiled;
+		if (!this.#junctions || this.#junctions.compiled !== compiled) this.#junctions = { compiled: compiled, marks: editing || compiled ? Circuit.junctions(this.document, compiled) : null };
 		Board.draw({
 			document: this.document,
-			compiled: editing ? null : this.compiled,
+			compiled: compiled,
 			live: editing ? null : this.live,
 			selection: Editor.selection,
 			hover: Editor.hover,
 			highlight: editing ? null : highlight,
+			junctions: this.#junctions.marks,
+			net: editing ? null : this.#net(),
 			preview: Editor.preview,
 			phases: this.#phases,
 			settings: this.document.settings,
@@ -921,8 +944,44 @@ class App {
 		if (show_scope && !this.#elements.scope.classList.contains("folded")) Scope.draw(this.document.probes, this.#trace_colors());
 	}
 
+	/*
+		The net a touch shows (Editor.net_touch), for the board: { wires: Set of wire ids, pins: [[x, y]] (the part ends on
+		it), at: [x, y] (where its label goes), text: its name and voltage }, or null.
+	*/
+	static #net() {
+		const touch = Editor.net_touch();
+		const compiled = this.compiled;
+		if (!touch || !touch.point || !compiled) return null;
+		const key = Circuit.key(touch.point[0], touch.point[1]);
+		const group = compiled.group_of.get(key);
+		if (group === undefined) return null;
+		let members = this.#net_members;
+		if (!members || members.compiled !== compiled || members.group !== group) {
+			members = { compiled: compiled, group: group, wires: new Set(), pins: [] };
+			for (const wire of this.document.wires)
+				if (compiled.group_of.get(Circuit.key(wire.points[0][0], wire.points[0][1])) === group) members.wires.add(wire.id);
+			for (const part of this.document.parts)
+				for (const point of Parts.terminals(part))
+					if (compiled.group_of.get(Circuit.key(point[0], point[1])) === group) members.pins.push(point);
+			this.#net_members = members;
+		}
+		const node = compiled.node_of.get(key);
+		let text = this.#node_name(node);
+		if (node >= 0 && this.live) text += "  " + Units.readout(this.live.voltage(node), "volt", 4);
+		return { wires: members.wires, pins: members.pins, at: touch.at, text: text };
+	}
+
+	// A net's name until net names come (step 2.4): its node in the netlist, as SPICE numbers them.
+	static #node_name(node) {
+		if (node === undefined || node < 0) return "not connected";
+		if (node === 0) return "ground (node 0)";
+		return "node " + node;
+	}
+
 	static #update_readout() {
 		const parts = [];
+		const hint = Editor.drawing_hint();
+		if (hint) parts.push(hint);
 		const simulation = this.simulation;
 		if (simulation) parts.push("t = " + Units.readout(simulation.now, "second", 4));
 		if (this.status.failure) parts.push("stopped: see the sidebar");
@@ -1523,16 +1582,30 @@ class App {
 		panel.append(this.#make('p', { class: "context_label" }, [wire.id + "  ·  Wire"]));
 		const section = this.#make("section", {}, [this.#make("h2", {}, ["Live"])]);
 		const readings = this.#make("div", { class: "readings" }, []);
+		const key = Circuit.key(wire.points[0][0], wire.points[0][1]);
+		// Its net, by name, and the parts with an end on it (both ends, when the net joins them).
+		const net = this.#make("output", {}, ['–']);
+		readings.append(this.#make("span", {}, ["Net"]), net);
+		this.#live_fields.push({ element: net, read: () => this.compiled ? this.#node_name(this.compiled.node_of.get(key)) : '–' });
+		const names = [];
+		const group = this.compiled ? this.compiled.group_of.get(key) : undefined;
+		for (const part of group === undefined ? [] : this.document.parts) {
+			const terminals = Parts.terminals(part);
+			const count = terminals.filter((point) => this.compiled.group_of.get(Circuit.key(point[0], point[1])) === group).length;
+			if (count === 1) names.push(part.id);
+			else if (count > 1) names.push(part.id + " (" + (count < terminals.length ? count + " ends" : terminals.length === 2 ? "both ends" : "every end") + ')');
+		}
+		readings.append(this.#make("span", {}, ["Parts on it"]), this.#make("output", {}, [names.length ? names.join(", ") : "none"]));
 		const voltage = this.#make("output", {}, ['–']);
 		readings.append(this.#make("span", {}, ["Voltage"]), voltage);
 		this.#live_fields.push({ element: voltage, read: () => {
 			if (!this.compiled || !this.live) return '–';
-			const node = this.compiled.node_of.get(Circuit.key(wire.points[0][0], wire.points[0][1]));
+			const node = this.compiled.node_of.get(key);
 			if (node === undefined || node < 0) return "not connected";
 			return Units.readout(this.live.voltage(node), "volt", 4);
 		} });
 		section.append(readings);
-		section.append(this.#make('p', { class: "about" }, ["An ideal conductor: no resistance or inductance, the same voltage along its whole length. Around a loop of ideal wires the current split is not determined, so those segments show no current dots."]));
+		section.append(this.#make('p', { class: "about" }, ["An ideal conductor: no resistance or inductance, the same voltage along its whole length. Around a loop of ideal wires the current split is not determined, so those segments show no current dots. Drag it to move a segment sideways; its net stays connected."]));
 		panel.append(section);
 		panel.append(this.#make("div", { class: "row" }, [this.#button("Delete", () => Editor.delete_selection(), "Delete (Delete key)")]));
 	}

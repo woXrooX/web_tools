@@ -1,7 +1,8 @@
 /*
 	circuit_simulator: runs the tests in Node, without a browser: the validation tests of the physics (Validation.js,
 	protocol: VALIDATION), then the tests of saved files and examples (files.js), then the tests of the simulation the
-	background worker runs (simulation.js), then the tests of the part library (library.js).
+	background worker runs (simulation.js), then the tests of the part library (library.js), then the tests of wires
+	and their editing (wires.js).
 
 	Usage: node Tests/run.js [test id ...]
 	It works from any folder, since files are found from this file's place. With test ids, only those tests run.
@@ -30,10 +31,10 @@ function main() {
 	}
 	const validation = lookup("Validation");
 	const reference = lookup("Reference");
-	// Every test by id, in order: the validation tests, then the file tests, the simulation tests and the library tests.
+	// Every test by id, in order: the validation tests, then the file tests, the simulation tests, the library tests and the wire tests.
 	const runners = new Map();
 	for (const test of validation.tests) runners.set(test.id, () => validation.run(test.id));
-	for (const file of ["files.js", "simulation.js", "library.js"]) {
+	for (const file of ["files.js", "simulation.js", "library.js", "wires.js"]) {
 		for (const test of require(path.join(__dirname, file)).tests(lookup)) runners.set(test.id, () => run_test(test));
 	}
 	const known = Array.from(runners.keys());
@@ -58,7 +59,7 @@ function main() {
 	return passed === ids.length ? 0 : 1;
 }
 
-// A test from files.js, simulation.js or library.js, run the way Validation.run runs a validation test, with the same result shape.
+// A test from files.js, simulation.js, library.js or wires.js, run the way Validation.run runs a validation test, with the same result shape.
 function run_test(test) {
 	const result = { id: test.id, group: test.group, title: test.title, about: test.about, passed: false, checks: [], error: null };
 	try {
