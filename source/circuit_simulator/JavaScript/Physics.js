@@ -27,7 +27,8 @@ class Physics {
 
 	/*
 		27 °C in kelvin: the circuit temperature and the model parameter measurement temperature (TNOM) that SPICE uses
-		when none is given (ngspice user's manual, "Temperature"). Every vendor model in Models.js was extracted at TNOM.
+		when none is given (ngspice user's manual, "Temperature"). No vendor file in Models.js sets TNOM, so their
+		parameters are taken to hold at this temperature.
 	*/
 	static spice_temperature = 27 + this.zero_celsius;
 

@@ -310,7 +310,7 @@ class Parts {
 		const entry = Models.diodes[definition.model];
 		const lines = [entry.kind + ". SPICE diode model (level 1 analog) from the manufacturer: " + entry.source + '.'];
 		lines.push("Ratings: " + entry.ratings.source + '.');
-		lines.push("Valid at 27 °C, the temperature the model was extracted at. Reverse leakage is the model's, not the datasheet's.");
+		lines.push("Its parameters apply at 27 °C, SPICE's nominal temperature, since the vendor's file sets no other. Reverse leakage is the model's, not the datasheet's.");
 		if (entry.light) lines.push("Glow: brightness proportional to the current, full at the datasheet's 20 mA test current, an approximation of its intensity curve. Color: the 623 nm dominant wavelength (Spectrum.js).");
 		return lines;
 	}

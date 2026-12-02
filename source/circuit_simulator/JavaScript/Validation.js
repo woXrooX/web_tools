@@ -2,19 +2,15 @@
 	circuit_simulator: the validation tests of the analog engine (protocol: "VALIDATION").
 
 	Every test builds a circuit, runs the engine and compares it with an answer that does not come from this engine:
-	- closed form: an exact solution of the same equations (a voltage divider, the Lambert W solution of a diode and
-	  resistor, the responses of RC, RL and RLC circuits to a ramp, an RC network switched at a known instant);
+	- closed form: an exact solution of the same equations (a voltage divider, the Lambert W solution of a diode and resistor, the responses of RC, RL and RLC circuits to a ramp, an RC network switched at a known instant);
 	- reference: the same netlist run in ngspice-47 (Reference.js, made by Reference/make_reference.py);
-	- conservation: at every accepted point of every transient, Kirchhoff's current law at every node and the power
-	  balance of all devices (Tellegen's theorem), from the devices' own measurements;
+	- conservation: at every accepted point of every transient, Kirchhoff's current law at every node and the power balance of all devices (Tellegen's theorem), from the devices' own measurements;
 	- structure: circuits with no solution must be refused with the right message, and risky ones warned about.
 
 	Tolerances, each stated with its test:
-	- DC closed form and DC reference: 1e-6 of the value plus VNTOL (or ABSTOL). Newton-Raphson converges far beyond RELTOL,
-	  so a model or stamp error of a millionth shows here. ngspice prints 12 digits here.
+	- DC closed form and DC reference: 1e-6 of the value plus VNTOL (or ABSTOL). Newton-Raphson converges far beyond RELTOL, so a model or stamp error of a millionth shows here. ngspice prints 12 digits here.
 	- transient closed form: RELTOL times the largest value of the exact curve, at every one of 401 points.
-	- transient reference: two numerical solutions, each within RELTOL of the truth, so 2 RELTOL times the largest value,
-	  plus the reference's slope times TMAX: where a curve is steep, a shift in time of one maximum step is allowed.
+	- transient reference: two numerical solutions, each within RELTOL of the truth, so 2 RELTOL times the largest value, plus the reference's slope times TMAX: where a curve is steep, a shift in time of one maximum step is allowed.
 	Both engines run with the same options and the same TMAX. The time points of each are interpolated linearly.
 
 	The tests need Reference.js for the reference comparisons; the panel loads it before running them.
@@ -259,6 +255,19 @@ class Validation {
 			result.error = String(error && error.message ? error.message : error);
 		}
 		return result;
+	}
+
+	// A check's value or limit as text. The validation panel and Tests/run.js both use it, so they show the same text.
+	static format(number, unit) {
+		if (typeof number !== "number") return String(number);
+		if (unit === "none") return number.toPrecision(3);
+		return Units.readout(number, unit, 3);
+	}
+
+	// A new netlist of one of the test circuits, by its name in #netlists (Tests/bench.js times some of them).
+	static netlist(name) {
+		if (!this.#netlists[name]) throw new Error("No test circuit named " + name + '.');
+		return this.#netlists[name]();
 	}
 
 

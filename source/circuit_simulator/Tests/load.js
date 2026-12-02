@@ -1,0 +1,63 @@
+/*
+	circuit_simulator: loads the tool's scripts into Node the way the page's script tags load them into a browser.
+
+	Every file runs as its own classic script in Node's global scope, in order, so a class one file declares is visible
+	to the files after it, exactly as between script tags. Only files that never touch the DOM can load here (protocol:
+	INVARIANTS); one that does stops at once, naming its file and line.
+	The lists follow the order of index.html. load() checks that order against the page first, so this file cannot
+	silently drift from it: a new engine file goes into engine_files, in its place.
+	Used by run.js and bench.js. The page never loads this folder.
+*/
+const file_system = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+const tool_folder = path.join(__dirname, "..");
+
+// The engine (protocol: MAP), in the page's order.
+const engine_files = ["JavaScript/Physics.js", "JavaScript/Units.js", "JavaScript/Matrix.js", "JavaScript/Models.js", "JavaScript/Devices.js", "JavaScript/Topology.js", "JavaScript/Engine.js", "JavaScript/Validation.js"];
+
+// The interface files that turn a saved circuit into a netlist without the DOM, in the page's order, after the engine.
+const circuit_files = ["JavaScript/Spectrum.js", "JavaScript/Parts.js", "JavaScript/Circuit.js"];
+
+// The ngspice results. The page loads them only when the validation panel opens, so they are not in index.html.
+const reference_file = "JavaScript/Reference.js";
+
+/*
+	Runs the files in order and returns lookup(name), which gives what a loaded file declared under that name.
+	A class declared by a classic script is not a property of globalThis, so lookup evaluates the name in that scope.
+*/
+function load(files) {
+	check_order(files);
+	for (const file of files) {
+		const full_path = path.join(tool_folder, file);
+		vm.runInThisContext(file_system.readFileSync(full_path, "utf8"), { filename: full_path });
+	}
+	return (name) => vm.runInThisContext(name);
+}
+
+/*
+	Throws when index.html does not load these files, or loads them in another order. The error's code is
+	"page_order", so a caller can show its message alone: it explains itself, unlike an error inside a file.
+*/
+function check_order(files) {
+	const page = file_system.readFileSync(path.join(tool_folder, "index.html"), "utf8");
+	const sources = Array.from(page.matchAll(/<script src="([^"]+)"><\/script>/g), (match) => match[1]);
+	const fail = (message) => Object.assign(new Error(message + " Update the lists in Tests/load.js to match the page."), { code: "page_order" });
+	let previous = -1;
+	for (const file of files) {
+		if (file === reference_file) continue;
+		const position = sources.indexOf(file);
+		if (position < 0) throw fail("index.html does not load " + file + '.');
+		if (position < previous) throw fail("index.html loads " + file + " earlier than this list does.");
+		previous = position;
+	}
+}
+
+// An error from load() as text: a page-order error by its message alone, any other error by its stack, which names the file and line.
+function describe(error) {
+	if (error && error.code === "page_order") return "The scripts did not load: " + error.message;
+	return "The scripts did not load.\n" + (error && error.stack ? error.stack : String(error));
+}
+
+module.exports = { engine_files: engine_files, circuit_files: circuit_files, reference_file: reference_file, load: load, describe: describe };

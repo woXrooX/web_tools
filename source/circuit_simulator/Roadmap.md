@@ -32,7 +32,7 @@ We build it one step at a time, in order. Each step is small enough to finish, t
 
 - **No build step.** index.html runs as it is; Node runs the same engine files for tests.
 - **One command each** for the tests, the benchmarks and the reference data.
-- **Deterministic.** The same circuit and seed give the same result, bit for bit.
+- **Deterministic.** The same circuit and seed give the same result, bit for bit, in the same JavaScript engine. Engines may round Math.exp, Math.log and Math.pow differently in the last place (the JavaScript standard leaves them approximate), so between browsers nonlinear results can differ in their last digits; every tolerance stays far above that.
 - **Text-first files.** Readable JSON with a published format (Format for AI), easy to diff in git.
 - **Self-describing code.** Every file starts with a header saying what it holds, and the protocol's MAP lists every file.
 
@@ -48,7 +48,7 @@ A step is done when all of these hold:
 6. A new capability comes with an example circuit that shows it.
 7. The step is ticked in "At a glance", with the date.
 
-## Where we are: milestone 1
+## Where we started: milestone 1
 
 - **Analog engine (SPICE class).** Modified nodal analysis; Newton-Raphson with SPICE's junction limiting; DC operating point with gmin and source stepping; transient with backward Euler and trapezoidal integration, truncation-error step control and exact breakpoints; dense LU with partial pivoting; SPICE's default tolerances, visible and changeable.
 - **Parts.** Ground, resistor (with its power rating), capacitor, inductor, DC, pulse and sine voltage sources, DC current source, toggle switch, push button, 1N4148 diode (Nexperia's model), red LED (Würth 151053RS03000, glowing at its 623 nm wavelength).
@@ -60,8 +60,8 @@ A step is done when all of these hold:
 
 Phase 1 · Foundation
 
-- [ ] 1.1 Tests and benchmarks without a browser · **Next**
-- [ ] 1.2 Projects: many circuits, versioned files
+- [x] 1.1 Tests and benchmarks without a browser · 2026-12-02
+- [ ] 1.2 Projects: many circuits, versioned files · **Next**
 - [ ] 1.3 The engine in a background worker
 - [ ] 1.4 A sparse solver for large circuits
 
@@ -168,7 +168,7 @@ Invisible on its own, but every later step is faster and safer because of it.
 
 **Done when**
 
-- `node Tests/run.js` passes 17 of 17 with the same errors and limits the browser shows, in seconds.
+- `node Tests/run.js` passes 17 of 17, in seconds, with the browser's verdicts and limits. Its values match the browser's bit for bit for linear circuits. With diodes, the values of voltages and currents agree to nine or more significant digits, while the conservation ratios, which measure round-off itself, differ more and stay far below their limit (see "Deterministic" above).
 - `node Tests/bench.js` prints a stable table; its first numbers are recorded in DECISIONS as the baseline.
 
 ### 1.2 Projects: many circuits, versioned files

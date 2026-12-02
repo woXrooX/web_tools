@@ -3,12 +3,9 @@
 
 	Light of a single wavelength lies outside what an sRGB screen can show, so the drawn color keeps its hue and gives up
 	saturation, the way CIE colorimetry defines hue:
-	1. CIE 1931 2° color matching functions at the wavelength, by the multi-lobe fit of C. Wyman, P.-P. Sloan, P. Shirley,
-	   "Simple Analytic Approximations to the CIE XYZ Color Matching Functions", Journal of Computer Graphics Techniques 2(2),
-	   2013, equation 4 and table 1 (1931 observer). Its error is below the spread of the observers behind the CIE data.
+	1. CIE 1931 2° color matching functions at the wavelength, by the multi-lobe fit of C. Wyman, P.-P. Sloan, P. Shirley, "Simple Analytic Approximations to the CIE XYZ Color Matching Functions", Journal of Computer Graphics Techniques 2(2), 2013, equation 4 and table 1 (1931 observer). Its error is below the spread of the observers behind the CIE data.
 	2. Its CIELAB hue angle, with the D65 white of sRGB (CIE 15:2004, Colorimetry).
-	3. The most saturated sRGB color with that same hue: the cusp of the sRGB gamut at that hue, found by searching
-	   lightness and chroma in CIELAB. XYZ to linear sRGB with the matrix of IEC 61966-2-1, then its transfer function.
+	3. The most saturated sRGB color with that same hue: the cusp of the sRGB gamut at that hue, found by searching lightness and chroma in CIELAB. XYZ to linear sRGB with the matrix of IEC 61966-2-1, then its transfer function.
 	The drawn glow is an approximation of the light's color; its brightness comes from the computed current (Parts.js).
 	An LED datasheet gives the dominant wavelength, which is what this uses.
 */

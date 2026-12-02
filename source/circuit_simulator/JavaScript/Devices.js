@@ -3,10 +3,8 @@
 
 	Conventions shared by every device (the same as SPICE):
 	- A device's current is the current that enters its first terminal and leaves by its second.
-	- voltage is the first terminal's potential minus the second's, so voltage * current is the power the device absorbs.
-	  A source that delivers power shows a negative value.
-	- load() stamps the device, linearized at the engine's present solution, into the engine's matrix and right-hand side.
-	  A nonlinear current i(v) is stamped as its slope g plus the current source i(v0) - g v0, so at v0 the stamp gives i(v0) exactly.
+	- voltage is the first terminal's potential minus the second's, so voltage * current is the power the device absorbs. A source that delivers power shows a negative value.
+	- load() stamps the device, linearized at the engine's present solution, into the engine's matrix and right-hand side. A nonlinear current i(v) is stamped as its slope g plus the current source i(v0) - g v0, so at v0 the stamp gives i(v0) exactly.
 	- measure() reads an accepted solution. It never changes the engine.
 	The engine's helpers (stamp, integrate, voltage) are described in Engine.js.
 */

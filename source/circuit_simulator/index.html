@@ -782,6 +782,7 @@
 		Units and numbers
 		The engine works in SI units: volts, amperes, ohms, farads, henries, seconds, kelvin, watts. Convert only to show or read a value. Saved circuits store SI values, and the unit of every field is written down where the format is defined.
 		JavaScript numbers are IEEE 754 doubles. Simulation state stays in them (or in Float64Array), never in Float32Array and never rounded.
+		The JavaScript standard rounds arithmetic and Math.sqrt exactly, but leaves Math.exp, Math.log, Math.pow and the other transcendental functions approximate, and engines differ: Node 22 (V8 12.4) and Chromium 158 differed by one unit in the last place on 7 to 10 % of results. So a result repeats bit for bit only in the same JavaScript engine; across browsers, nonlinear results can differ in their last digits. Every tolerance stays far above that, and no behavior may depend on it.
 		Show no more significant digits than the model and its tolerances support.
 		Every simulation has a temperature: 27 °C (300.15 K) by default, as in SPICE, shown and changeable. Temperature-dependent parameters follow it, starting with the thermal voltage V_T = k T / q (q = e): 25.865 mV at 300.15 K.
 		Randomness (part tolerances, noise, switch bounce) comes from a seeded generator, and the seed is saved with the circuit, so every run can be repeated exactly.
@@ -840,7 +841,7 @@
 		2. Reference checks: the same circuits run in ngspice. Its results are saved with the netlist, the options and the ngspice version, and this tool must match them within a stated tolerance.
 		3. Conservation checks in every test: the current balance at every node is within tolerance, and the power delivered equals the power absorbed within tolerance.
 		4. Logic: every gate and block is tested on all input combinations where that is feasible, and its delays are compared with level 1 or the datasheet.
-		The tests run in the browser (this repo has no build step), and anyone can run them from the tool.
+		The tests run in the browser (Validate in the footer) and in Node without a browser (node Tests/run.js), with the same verdicts and limits. Values match bit for bit for linear circuits. With diodes, the values of voltages and currents agree to nine or more significant digits, while the conservation ratios, which measure round-off itself, can differ more and stay far below 1 (see "Units and numbers"). This repo has no build step: anyone can run them.
 
 		NEVER
 		Fake it: animations, glow or numbers that the solver did not compute. Current animation and LED brightness come from computed currents.
@@ -882,6 +883,7 @@
 		JavaScript/Engine.js: Newton-Raphson, DC operating point (gmin and source stepping), transient with truncation error control and breakpoints, conservation checks.
 		JavaScript/Validation.js: the tests; JavaScript/Reference.js: ngspice results, loaded only by the validation panel.
 		Reference/ (never loaded by the page): the ngspice netlists and make_reference.py, which writes Reference.js (python3 make_reference.py /path/to/ngspice). Keep them: they reproduce the reference data, and new tests add netlists here.
+		Tests/ (never loaded by the page): run.js runs the validation tests in Node (node Tests/run.js [test id ...]); bench.js times fixed circuits (node Tests/bench.js [samples]); load.js loads the tool's scripts for both, in the page's order. They use Validation.format (the panel's number format) and Validation.netlist (the test circuits).
 		Interface:
 		JavaScript/Spectrum.js: an LED's glow color from its dominant wavelength (CIE).
 		JavaScript/Parts.js: the part catalog: symbols, values, netlist elements, ratings.
@@ -891,7 +893,7 @@
 
 		INVARIANTS
 		Every rule from SCIENTIFIC ACCURACY COMES FIRST down to NEVER is an invariant.
-		The engine files never touch the DOM, so the same code runs in the browser and in Node (validation without a browser).
+		The engine files never touch the DOM, so the same code runs in the browser and in Node (validation without a browser). Tests/load.js lists them in the page's order and stops when index.html changes it: a new engine file goes into its list.
 		Every edit compiles the document again and restarts from the DC operating point (t = 0). Only switches and buttons change a running circuit, as breakpoints.
 		A part with an open end is left out of the netlist and reported, never simulated as connected.
 		Current dots exist only where the current is determined (bridges of a node's wire graph); their speed is proportional to the computed current.
@@ -909,10 +911,11 @@
 		7. Add it to Parts.types and Parts.order, with its symbol, terminals, box and values.
 
 		CHECKLIST: adding a device kind to the engine
-		A class in Devices.js with setup(engine), load(engine), measure(engine), and breakpoint_after(time) or sync(engine) when it needs them; its kind in Engine's #kinds; its DC path and loop rules in Topology.js; tests in Validation.js.
+		A class in Devices.js with setup(engine), load(engine), measure(engine), and breakpoint_after(time) or sync(engine) when it needs them; its kind in Engine's #kinds; its DC path and loop rules in Topology.js; tests in Validation.js, run with node Tests/run.js.
 
 		MANUAL TESTS before finishing
-		Every validation test passes in the browser (Validate in the footer).
+		Every validation test passes in Node (node Tests/run.js) and in the browser (Validate in the footer).
+		After an engine change, node Tests/bench.js: its counts change only for a reason the change states; compare times on one machine only.
 		The LED example: tap the switch, the LED lights, current dots move from + through the LED, the LED reads about 20.4 mA.
 		Place, move (wires follow), rotate, delete, undo and redo, with mouse, finger and Pencil; pinch and pan.
 		Draw wires from a terminal and with the wire tool; a T junction connects, a crossing does not.
@@ -931,6 +934,10 @@
 		Added: reference results come from ngspice-47 built from source here, with a one-line build fix noted in Reference.js.
 		Kept: temperature fixed at 27 °C until temperature scaling of the models is built and tested.
 		Added: Roadmap.md, the step-by-step plan from milestone 1 to a computer built from transistors. The owner takes it one step at a time. What is not built yet is listed there, not here.
+		Added: Tests/ (roadmap step 1.1): the validation tests and the benchmarks run in Node, with no packages.
+		Kept: Tests/load.js runs the files in Node's own global scope, as script tags share the page's. A separate vm context ran the same tests about twice as slowly.
+		Baseline of node Tests/bench.js with the dense LU. Counts (independent of the machine's speed, and identical in Chromium 158), as unknowns, DC iterations, accepted steps (rejected), transient iterations: LED example 6, 26, 2418 (2), 4859; half-wave rectifier 4, 10, 1029 (4), 3305; RC ladder of 100 sections 102, 2, 75 (5), 240; of 1,000 sections 1002, 2, 75 (5), 240. Transient times in the development container (Node 22.23.5, Linux x64, Intel Xeon at 2.1 GHz): 2.63 ms, 2.03 ms, 12.7 ms, 1.32 s.
+		Fixed: the models' temperature. No vendor file sets TNOM, so their parameters are taken to hold at SPICE's nominal 27 °C. The interface no longer says the vendors extracted them at 27 °C, which the vendors do not state.
 	*/
 
 	App.start();

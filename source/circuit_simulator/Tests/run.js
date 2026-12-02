@@ -1,0 +1,65 @@
+/*
+	circuit_simulator: runs the validation tests in Node, without a browser (protocol: VALIDATION).
+
+	Usage: node Tests/run.js [test id ...]
+	It works from any folder, since files are found from this file's place. With test ids, only those tests run.
+	It needs Node 18 or newer and nothing else: no packages, no network, no build.
+
+	The engine files load as the page loads them (load.js), then Reference.js, as the validation panel loads it.
+	Every check prints with its value and its limit in the panel's own format (Validation.format), so the two can be
+	compared line by line. Verdicts and limits match the browser's. Values match it bit for bit for linear circuits.
+	With diodes, the values of voltages and currents agree to nine or more significant digits, and the conservation ratios, which measure
+	round-off itself, can differ more, since JavaScript engines may round Math.exp, Math.log and Math.pow differently by
+	one unit in the last place (protocol: "Units and numbers").
+	The exit code is 0 when every test passes, 1 when a test fails or a file does not load, and 2 for an unknown test id.
+*/
+const path = require("node:path");
+const loader = require(path.join(__dirname, "load.js"));
+
+function main() {
+	let lookup = null;
+	try {
+		lookup = loader.load(loader.engine_files.concat([loader.reference_file]));
+	}
+	catch (error) {
+		console.error(loader.describe(error));
+		return 1;
+	}
+	const validation = lookup("Validation");
+	const reference = lookup("Reference");
+	const known = validation.tests.map((test) => test.id);
+	const requested = process.argv.slice(2);
+	const unknown = requested.filter((id) => !known.includes(id));
+	if (unknown.length) {
+		console.error("Unknown test id: " + unknown.join(", ") + ".\nTest ids: " + known.join(", ") + '.');
+		return 2;
+	}
+	const ids = requested.length ? requested : known;
+	console.log("circuit_simulator validation in Node " + process.version + ". References: " + reference.source.simulator + ".\n");
+	const started = performance.now();
+	let passed = 0;
+	for (const id of ids) {
+		const begun = performance.now();
+		const result = validation.run(id);
+		print_result(result, performance.now() - begun, validation);
+		if (result.passed) passed++;
+	}
+	const seconds = (performance.now() - started) / 1000;
+	console.log(passed + " of " + ids.length + " tests passed in " + seconds.toFixed(2) + " s. Every value must stay within its limit.");
+	return passed === ids.length ? 0 : 1;
+}
+
+// One test as the panel shows it: its verdict and title, then each check's value and limit. A failed check starts with !.
+function print_result(result, milliseconds, validation) {
+	console.log((result.passed ? "Passed" : "Failed") + "  ·  " + result.group + ": " + result.title + "  (" + Math.round(milliseconds) + " ms)");
+	if (!result.passed) console.log("    " + result.about);
+	if (result.error) console.log("    Error: " + result.error);
+	const width = Math.max(0, ...result.checks.map((check) => check.label.length));
+	for (const check of result.checks) {
+		const value = validation.format(check.value, check.unit);
+		console.log((check.passed ? "    " : "  ! ") + check.label.padEnd(width) + "  " + value.padEnd(12) + "limit " + validation.format(check.limit, check.unit));
+	}
+	console.log('');
+}
+
+process.exitCode = main();

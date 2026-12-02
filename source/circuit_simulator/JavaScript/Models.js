@@ -3,8 +3,9 @@
 
 	Every number here is copied from the source named next to it. Nothing is typed from memory (protocol: "Sources").
 	Parameter names follow the SPICE diode model, in lowercase: is (A), n, rs (Ω), cjo (F), vj (V), m, fc, tt (s), bv (V), ibv (A).
-	All of these models were extracted at TNOM = 27 °C (the SPICE default, none of the files sets another), and milestone 1
-	simulates at that temperature only, so no temperature scaling is applied.
+	None of these files sets TNOM, so SPICE, and this tool, take their parameters to hold at SPICE's default nominal
+	temperature, 27 °C. The vendors do not say at what temperature they fitted them. Milestone 1 simulates at 27 °C only,
+	so no temperature scaling is applied.
 
 	Adding a part: copy its model from the manufacturer's file, name the file and its revision in source, and take its
 	ratings from the manufacturer's datasheet. See "CHECKLIST: adding a part or a model" in index.html.

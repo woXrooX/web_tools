@@ -136,8 +136,7 @@ class Circuit {
 
 	/*
 		The netlist of a document and the maps the board needs to draw results:
-		{ netlist, node_of: key -> node (-1 when the point's node has no device), part_nodes, part_elements,
-		  open_parts, segments, components, has_ground }.
+		{ netlist, node_of: key -> node (-1 when the point's node has no device), part_nodes, part_elements, open_parts, segments, components, has_ground }.
 	*/
 	static compile(document) {
 		const parent = new Map();

@@ -404,7 +404,7 @@ class Board {
 		compiled.segments.forEach((segment, index) => {
 			const flow = live.flows.get(index);
 			if (!flow || !flow.determined || Math.abs(flow.current) < 1e-15) return;
-			draw_along(segment.from, segment.to, phases.get("s" + index) || 0);
+			draw_along(segment.from, segment.to, phases.get('s' + index) || 0);
 		});
 		// Through a part: on its two leads, with the phase carried across its body, so the flow reads as one.
 		for (const part of circuit.parts) {

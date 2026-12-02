@@ -3,13 +3,9 @@
 	and fills the sidebar.
 
 	Simulation lifecycle:
-	- Every edit compiles the document (Circuit.compile), checks its structure (Topology.check), then builds a new
-	  engine and solves its DC operating point: the circuit as if it had been powered forever. That is t = 0.
-	- While running, each animation frame advances circuit time by rate times the wall-clock time since the last
-	  frame, within a CPU budget. When the engine cannot keep up, circuit time falls behind and the readout says so,
-	  with the rate actually reached. The physics never depends on the frame rate (protocol).
-	- Flipping a switch is a breakpoint at the present circuit time; the circuit is checked again with the switch in
-	  its new position, as a transient (capacitors hold their charge), before the engine continues.
+	- Every edit compiles the document (Circuit.compile), checks its structure (Topology.check), then builds a new engine and solves its DC operating point: the circuit as if it had been powered forever. That is t = 0.
+	- While running, each animation frame advances circuit time by rate times the wall-clock time since the last frame, within a CPU budget. When the engine cannot keep up, circuit time falls behind and the readout says so, with the rate actually reached. The physics never depends on the frame rate (protocol).
+	- Flipping a switch is a breakpoint at the present circuit time; the circuit is checked again with the switch in its new position, as a transient (capacitors hold their charge), before the engine continues.
 	Saved in localStorage ("web_tools.circuit_simulator"): the document, with its view and switch positions.
 */
 class App {
@@ -445,7 +441,7 @@ class App {
 		const scale = this.document.settings.current_scale;
 		for (const [index, flow] of this.live.flows) {
 			if (!flow.determined) continue;
-			const key = "s" + index;
+			const key = 's' + index;
 			this.#phases.set(key, ((this.#phases.get(key) || 0) + flow.current / scale * elapsed) % 1);
 		}
 		for (const [id, reading] of this.live.readings) {
@@ -621,7 +617,7 @@ class App {
 		const add = (kind, title, items) => {
 			for (const item of items) {
 				const note = this.#make("div", { class: "status " + kind, role: kind === "error" ? "alert" : "status" }, []);
-				note.append(this.#make("strong", {}, [title]), this.#make("p", {}, [item.message]));
+				note.append(this.#make("strong", {}, [title]), this.#make('p', {}, [item.message]));
 				const names = (item.elements || item.parts || []).map((id) => String(id).split('.')[0]).filter((id, index, list) => list.indexOf(id) === index && this.document.parts.some((part) => part.id === id));
 				if (names.length) {
 					const show = this.#button("Show " + names.join(", "), () => Editor.select(names), "Select them on the board");
@@ -660,7 +656,7 @@ class App {
 		const options = Object.assign({}, Engine.defaults, settings.options);
 		const section = this.#make("section", {}, [this.#make("h2", {}, ["Simulation"])]);
 		section.append(this.#make('p', { class: "about" }, ["Analog engine, SPICE class (level 1): Modified Nodal Analysis, Newton-Raphson, trapezoidal and backward Euler integration with truncation error control. Checked by the validation tests (footer)."]));
-		section.append(this.#make('p', { class: "about" }, ["Temperature: 27 °C (300.15 K), the temperature every part model was extracted at. Temperature scaling of the models is not built yet."]));
+		section.append(this.#make('p', { class: "about" }, ["Temperature: 27 °C (300.15 K), SPICE's nominal temperature, at which every part model's parameters apply: none of the vendor files sets another. Temperature scaling of the models is not built yet."]));
 		const fields = [
 			{ key: "reltol", label: "RELTOL", unit: "none" },
 			{ key: "vntol", label: "VNTOL", unit: "volt" },
@@ -807,10 +803,8 @@ class App {
 			block.append(this.#make('p', { class: "about" }, [result.about]));
 			if (result.error) block.append(this.#make('p', { class: "field_error" }, [result.error]));
 			const table = this.#make("div", { class: "checks" }, []);
-			for (const check of result.checks) {
-				const format = (number) => typeof number !== "number" ? String(number) : check.unit === "none" ? number.toPrecision(3) : Units.readout(number, check.unit, 3);
-				table.append(this.#make("span", {}, [check.label]), this.#make("span", { class: check.passed ? '' : "bad" }, [format(check.value)]), this.#make("span", { class: "limit" }, ["limit " + format(check.limit)]));
-			}
+			for (const check of result.checks)
+				table.append(this.#make("span", {}, [check.label]), this.#make("span", { class: check.passed ? '' : "bad" }, [Validation.format(check.value, check.unit)]), this.#make("span", { class: "limit" }, ["limit " + Validation.format(check.limit, check.unit)]));
 			block.append(table);
 			body.append(block);
 		}
