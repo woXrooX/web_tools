@@ -1,0 +1,927 @@
+# circuit_simulator roadmap
+
+The plan for growing circuit_simulator from one LED into a tool where you can build a computer from transistors, on a schematic or on a breadboard, and trust every number it shows.
+
+We build it one step at a time, in order. Each step is small enough to finish, test and hand over on its own, and leaves the tool fully working.
+
+## How to use this file
+
+- **Order.** Steps run top to bottom. A step names what it needs when that is not simply the steps before it. Phases 8 and 9 can move earlier if the owner wants.
+- **Status** lives only in "At a glance": `[x]` done, with the date, and `[ ]` not done. The step marked **Next** is the one being worked on.
+- **Changing the plan.** Edit this file in the same change. A dropped or declined step also goes into the protocol's DECISIONS, so nobody adds it back by accident.
+- **The rules** are in /AGENTS.md and in the protocol block at the top of the script in index.html. This file plans the work; it never overrides them.
+
+## What "best in class" means here
+
+### Accuracy, the owner's first rule
+
+- Every number, curve, glow and animation comes from the physics, or is labeled in the interface as an approximation, with what it leaves out.
+- Every model has a source (a datasheet, a vendor SPICE model, a paper or a standard) and tests: closed forms, ngspice references and conservation checks. No step is done while a test fails.
+- A faster model is a new, labeled level, tested against the level below it. Speed never comes from quietly dropping accuracy. A speed target that turns out to be out of reach is changed here, with the measurement, never met by cutting accuracy.
+
+### UI and UX
+
+- **Direct.** Place, wire, measure and adjust on the board itself. The sidebar shows only what applies to the selection or the active tool, as in infinite_canvas.
+- **Live.** The circuit always runs. An edit shows its effect at once, and drawing never waits for the engine.
+- **Honest.** A part's model, level, valid range and source are one tap away. Errors name the parts involved, say why in plain words, and offer "Show".
+- **Every input.** Apple Pencil, finger, mouse and keyboard, and each feature is specified for all four. Pencil hover where the browser reports it. Fingertip-sized targets. iPad portrait (about 820 px wide) works.
+- **Forgiving.** Every change can be undone, everything autosaves, and old files always open.
+- **Calm and part of web_tools.** The core.css tokens, one monochrome accent, red only for errors and destructive actions, Material Symbols Rounded filled icons, plain sentence-case text. Motion only where physics moves (current dots), and it can be turned off.
+
+### DX, for people and AI agents working on the tool
+
+- **No build step.** index.html runs as it is; Node runs the same engine files for tests.
+- **One command each** for the tests, the benchmarks and the reference data.
+- **Deterministic.** The same circuit and seed give the same result, bit for bit.
+- **Text-first files.** Readable JSON with a published format (Format for AI), easy to diff in git.
+- **Self-describing code.** Every file starts with a header saying what it holds, and the protocol's MAP lists every file.
+
+## Done means
+
+A step is done when all of these hold:
+
+1. Its "Done when" list holds.
+2. Every validation test passes, in the browser (Validate) and, from step 1.1 on, in Node (`node Tests/run.js`). New behavior has its own tests.
+3. Manual tests pass with Pencil, finger, mouse and keyboard, at iPad portrait width, after a reload, and through Save and Open.
+4. No console errors. Files saved before the step still open.
+5. The protocol block is updated (MAP, INVARIANTS, CHECKLISTS, REFERENCES, DECISIONS), and so is the Format for AI text once it exists (step 2.7).
+6. A new capability comes with an example circuit that shows it.
+7. The step is ticked in "At a glance", with the date.
+
+## Where we are: milestone 1
+
+- **Analog engine (SPICE class).** Modified nodal analysis; Newton-Raphson with SPICE's junction limiting; DC operating point with gmin and source stepping; transient with backward Euler and trapezoidal integration, truncation-error step control and exact breakpoints; dense LU with partial pivoting; SPICE's default tolerances, visible and changeable.
+- **Parts.** Ground, resistor (with its power rating), capacitor, inductor, DC, pulse and sine voltage sources, DC current source, toggle switch, push button, 1N4148 diode (Nexperia's model), red LED (Würth 151053RS03000, glowing at its 623 nm wavelength).
+- **Board.** An endless canvas in the infinite_canvas layout. Place, move, rotate and delete parts; wires with T junctions; undo and redo; probes and a scope; current dots where the current is determined; live readings; errors and warnings for circuits without a unique solution; rating checks.
+- **Validation.** 17 tests (closed forms, ngspice-47 references, conservation checks), run from Validate in the browser.
+- **Files.** Save and open as .json; autosave in the browser.
+
+## At a glance
+
+Phase 1 · Foundation
+
+- [ ] 1.1 Tests and benchmarks without a browser · **Next**
+- [ ] 1.2 Projects: many circuits, versioned files
+- [ ] 1.3 The engine in a background worker
+- [ ] 1.4 A sparse solver for large circuits
+
+Phase 2 · Editing that keeps up with you
+
+- [ ] 2.1 Part library and quick add
+- [ ] 2.2 Wires that route themselves
+- [ ] 2.3 Copy, paste and flip
+- [ ] 2.4 Net names, power symbols and notes
+- [ ] 2.5 Values as engineers write them
+- [ ] 2.6 Adjust and measure while it runs
+- [ ] 2.7 Format for AI
+
+Phase 3 · Measuring like a lab bench
+
+- [ ] 3.1 Scope 2.0
+- [ ] 3.2 Bench instruments
+- [ ] 3.3 DC sweep and curve tracer
+- [ ] 3.4 Temperature
+
+Phase 4 · Real parts and transistors
+
+- [ ] 4.1 Vendor models and model cards
+- [ ] 4.2 Controlled and behavioral sources, op-amps
+- [ ] 4.3 Bipolar transistors
+- [ ] 4.4 MOSFETs
+- [ ] 4.5 More diodes and LEDs
+- [ ] 4.6 Real switches and relays
+- [ ] 4.7 Batteries and regulators
+- [ ] 4.8 The 555 timer
+
+Phase 5 · The breadboard
+
+- [ ] 5.1 Breadboard view
+- [ ] 5.2 Parts that look like the real ones
+- [ ] 5.3 Mistakes behave like the real thing
+- [ ] 5.4 Breadboard parasitics
+
+Phase 6 · From transistors to logic
+
+- [ ] 6.1 Blocks (hierarchy)
+- [ ] 6.2 Logic gates from transistors
+- [ ] 6.3 Gate-level engine
+- [ ] 6.4 Timing from transistors (characterization)
+- [ ] 6.5 Analog meets digital
+- [ ] 6.6 Switch-level engine
+- [ ] 6.7 A level per block, proven
+- [ ] 6.8 Logic analyzer and test benches
+- [ ] 6.9 74-series chips
+
+Phase 7 · A computer
+
+- [ ] 7.1 Arithmetic and memory blocks
+- [ ] 7.2 Clock and run control
+- [ ] 7.3 Memory contents, microcode and an assembler
+- [ ] 7.4 The reference computer
+- [ ] 7.5 Debugger
+- [ ] 7.6 All the way down to transistors
+
+Phase 8 · Analog in depth
+
+- [ ] 8.1 AC analysis and Bode plots
+- [ ] 8.2 Sweeps, tolerances and Monte Carlo
+- [ ] 8.3 Fourier analysis
+- [ ] 8.4 Noise analysis
+- [ ] 8.5 Coupled inductors, transformers and crystals
+- [ ] 8.6 Transmission lines
+- [ ] 8.7 Gear integration
+
+Phase 9 · Share, teach and scale
+
+- [ ] 9.1 SPICE netlists in and out
+- [ ] 9.2 Scripting
+- [ ] 9.3 ngspice in the browser (optional)
+- [ ] 9.4 Share, embed and export
+- [ ] 9.5 Explain mode and guided labs
+- [ ] 9.6 Uzbek and Russian
+- [ ] 9.7 Accessibility
+- [ ] 9.8 Performance at scale
+- [ ] 9.9 Transistors inside a chip
+
+## Decisions the owner makes along the way
+
+- **2.6** Voltage colours on wires: whether a two-sided scale (negative and positive) may add colours beyond the core.css tokens.
+- **4.4** MOSFET gate capacitance: a charge-conserving model, or ngspice's Meyer model labeled as such.
+- **5.2** Physical colours on the breadboard (resistor bands, wire insulation): an exception to "no new interface colours".
+- **6.9** Which logic family comes first: 74LS (the reference computer's) or 74HC and 74HCT.
+- **9.3** Whether an ngspice WebAssembly build fits the repo rules (size and licences).
+- **9.6** When to add Uzbek and Russian. The later it comes, the more text it must convert.
+
+## Phase 1 · Foundation
+
+Invisible on its own, but every later step is faster and safer because of it.
+
+### 1.1 Tests and benchmarks without a browser
+
+**Why.** The 17 tests run only in the browser. The Node harness used to build milestone 1 lives outside the repo. Every later step needs a one-command check that anyone can run.
+
+**Build**
+
+- `Tests/run.js`: plain Node, no packages. It loads the engine files and Reference.js the way the page does, runs every validation test, prints each result with its error and its limit, and exits with an error code if any test fails.
+- `Tests/bench.js`: times fixed circuits for the DC point and a fixed stretch of transient: the LED example, the rectifier, and RC ladders of 100 and 1,000 sections (10,000 once 1.4 is done). It prints a table for comparing before and after a change.
+- Protocol: Tests/ in the MAP; running Tests/run.js added to the manual tests.
+
+**Done when**
+
+- `node Tests/run.js` passes 17 of 17 with the same errors and limits the browser shows, in seconds.
+- `node Tests/bench.js` prints a stable table; its first numbers are recorded in DECISIONS as the baseline.
+
+### 1.2 Projects: many circuits, versioned files
+
+**Why.** Today one circuit lives in localStorage. Real work needs many circuits, and blocks (6.1) need a project to live in.
+
+**Build**
+
+- Circuits stored in IndexedDB, the way infinite_canvas stores boards; localStorage keeps only small settings. A circuit list: new, rename, duplicate, delete, switch. Autosave on every change. The milestone 1 autosave moves into the list on first start.
+- File format version 1: a `version` field, every field's unit and default written in Circuit.js's header, and a chain of migrations so every older file opens.
+- Open a .json by dropping it on the board; Save and Open stay.
+- Examples open as copies, so an example is never changed by accident.
+
+**Done when**
+
+- Circuits survive reloads and switching. A milestone 1 file and the milestone 1 autosave open unchanged (tests).
+- Every example opens and simulates in `Tests/run.js`.
+- Storage errors (a full disk, private browsing) are shown, never swallowed.
+
+### 1.3 The engine in a background worker
+
+**Why.** Large circuits must never freeze drawing or input. The engine files already avoid the DOM, so they can move.
+
+**Build**
+
+- A Web Worker runs the engine. The page sends the compiled netlist, switch events and run settings; the worker sends back readings, accepted scope points and errors.
+- The board draws the latest readings at the display's frame rate. Circuit time stays separate from wall-clock time.
+- Engine statistics in the settings panel: Newton iterations, accepted and rejected steps, the smallest step, the matrix size and the time per step (what SPICE's `acct` option reports).
+- When a worker cannot start (for example, a page opened from disk), the engine runs on the main thread and the interface says so.
+
+**Done when**
+
+- Every test gives identical results, bit for bit, in the worker and on the main thread.
+- While a slow benchmark circuit runs, panning, zooming and editing stay smooth.
+
+### 1.4 A sparse solver for large circuits
+
+**Why.** Dense LU's memory grows with the square of the node count and its time with the cube. Transistor-level logic means thousands of nodes.
+
+**Build**
+
+- A sparse LU in the style of KLU, the solver written for circuit matrices: block triangular form, a fill-reducing ordering (AMD), and left-looking LU with threshold partial pivoting. The symbolic work is done once per topology; each Newton iteration only refactors the numbers.
+- The same contract as Matrix.js today: the same pivot tolerance, singular matrices reported by unknown, iterative refinement kept where it helps.
+- Dense LU stays as the reference that the sparse solver is tested against.
+
+**Done when**
+
+- Every test matches the dense results to round-off.
+- The 10,000-section RC ladder solves. Time and memory are recorded against the 1.1 baseline.
+
+## Phase 2 · Editing that keeps up with you
+
+### 2.1 Part library and quick add
+
+**Why.** A palette works for 12 parts. With hundreds (Phase 4 on), finding and placing a part must stay fast.
+
+**Build**
+
+- A library in the sidebar: categories (sources, passives, diodes, transistors, switches, instruments, logic, chips), search with search words ("cap" finds capacitors, "1n4148" the diode), and recent parts.
+- Quick add from the keyboard: press `/`, type `r 4k7` or `led red`, and Enter places it at the pointer, ready to place again. The same box finds a part on the board by name (`R12`) and jumps to it.
+- With Pencil or finger: tap a part in the library, then tap the board; it stays armed until Escape or another tool.
+- Replace a placed part with another that has the same pins, keeping its wires.
+- A shortcut sheet (press `?`).
+- Every part carries a name, a category, search words, a one-line description and its model's source.
+
+**Done when**
+
+- Every part can be found by its name, its value or a search word (tests).
+- Placing works by keyboard alone, by Pencil alone and by finger alone.
+
+### 2.2 Wires that route themselves
+
+**Why.** Wiring is most of the work in a schematic.
+
+**Build**
+
+- Drawing from a terminal or a wire makes an orthogonal path with an automatic bend, which flips side as the pointer moves. A tap adds a corner; tapping a terminal or a wire ends the wire.
+- Moving parts keeps their wires attached and orthogonal; only the segments next to a moved part change.
+- Dragging a wire segment moves it sideways. Collinear segments merge; zero-length pieces disappear.
+- Touching a wire highlights its whole net, every wire and pin on it, with the net's name and voltage.
+- The connection rules stay explicit: wire ends and T junctions connect and show a dot; crossings never connect.
+
+**Done when**
+
+- Compile tests for tricky geometry (crossings, overlaps, collinear joins, a T junction in the middle of a segment) show no accidental connections and no lost ones.
+- Manual tests with all four inputs.
+
+### 2.3 Copy, paste and flip
+
+**Build**
+
+- Copy, cut, paste and duplicate with Ctrl + C, X, V and D, plus Copy and Paste buttons in the sidebar footer for iPad, as in infinite_canvas. Paste works across circuits and tabs through the system clipboard, falling back to an in-page copy.
+- A paste lands one step from the original when that spot is in view, otherwise under the pointer or in the middle of the view, as in infinite_canvas.
+- Copies get fresh names (a copied R1 becomes the next free R number). Wires between copied parts come along.
+- Flip parts and selections. A selection rotates and flips as a group and stays on the grid.
+
+**Done when**
+
+- Each action is one undo step. Names never collide (tests for naming and for which wires come along).
+
+### 2.4 Net names, power symbols and notes
+
+**Build**
+
+- A net label names its net, and labels with the same name connect. Net names appear in readings, scope traces, errors and exports.
+- Power symbols (+5 V, VCC, VDD and the like) only name a net. They never create a voltage: a source must drive the net, and if none does, the floating-node check says so.
+- Text notes on the board, for explaining a circuit.
+
+**Done when**
+
+- A circuit joined only by labels simulates exactly like its wired twin (test).
+- A power symbol with no source driving it is reported.
+
+### 2.5 Values as engineers write them
+
+**Build**
+
+- Edit a value on the board itself by tapping its text, or in the panel. Several selected parts of one kind can be edited together.
+- Input accepts SI prefixes, as today, and the RKM code of IEC 60062: `4k7`, `2R2`, `1M5`, `4n7`.
+- E-series values (IEC 60063, E6 to E192) as an option per part: arrow keys or a slider step through the series, and the series' tolerance is shown.
+- The simulated value is exactly the stored value. Only the display rounds.
+
+**Done when**
+
+- Parser tests pass for every notation, and bad input is rejected with a message, never guessed.
+
+### 2.6 Adjust and measure while it runs
+
+**Why.** Turning a knob and watching the circuit respond is how people learn and tune circuits.
+
+**Build**
+
+- Potentiometer, trimmer and variable resistor parts, with a wiper slider on the part and in the panel. A slider drag is one undo step.
+- Adjusting a value while the circuit runs becomes a breakpoint, as switch events are today, with the physics stated for each part. A resistor or a source steps to its new value. A variable capacitor keeps its charge, so its voltage jumps, unless the circuit holds that voltage (an ideal source across it), in which case a current impulse moves the charge, as when a switch closes onto a capacitor. A variable inductor likewise keeps its flux unless the circuit holds its current.
+- Tap to measure on the board: tap a wire for its voltage to ground, tap two wires for the voltage between them, tap a part for its current and power.
+- Wire voltages shown on the board with a scale built from core.css tokens.
+
+**Owner decision.** AGENTS.md allows no new interface colours. If a two-sided scale (negative and positive voltages) needs more than the existing tokens, ask first.
+
+**Done when**
+
+- A potentiometer divider moved during a run matches the closed form at each position (test).
+- A capacitor changed during a run keeps its charge, and one held by an ideal source moves exactly the charge the new value needs (tests).
+- Tap readings equal the panel's readings.
+
+### 2.7 Format for AI
+
+**Why.** An AI can then write circuits for the tool, the way infinite_canvas's spec lets an AI write boards. It also pins the file format down.
+
+**Build**
+
+- A "Format for AI" text in the tool: what a file holds, every part type with its fields, units and defaults, how wires connect (grid points, T junctions, crossings), and two worked examples.
+- The loader accepts drifted names where the intent is clear (type aliases) and lists what it repaired.
+- From this step on, AGENTS.md's rule applies: every change to what a file holds updates the spec in the same change.
+
+**Done when**
+
+- The spec's examples open and simulate. Sample files with drifted names open, with the repairs listed (tests).
+
+## Phase 3 · Measuring like a lab bench
+
+### 3.1 Scope 2.0
+
+**Build**
+
+- Probes for a node's voltage, the voltage between two nodes, a branch current (a current clip on a lead) and power.
+- Several traces, each with its own scale; autoscale; zoom and pan in time and value, with a pinch on iPad.
+- Two cursors showing time, values, Δt, ΔV and 1/Δt.
+- Measurements on each trace, each with its definition shown: minimum, maximum, mean, RMS, peak to peak, frequency, period, duty cycle, rise and fall time (10 % to 90 %), and the delay between two traces (at 50 % crossings).
+- A trigger for live viewing: a rising or falling edge at a level, in auto, normal or single mode.
+- Export the data as CSV (SI units, full precision) and the plot as PNG or SVG.
+- Traces draw the solver's accepted points joined by straight lines, and say so.
+
+**Done when**
+
+- Every measurement passes tests on waveforms with known answers (a sine's RMS is its amplitude over √2; a pulse's duty cycle).
+- Exported CSV, read back, equals the data.
+
+### 3.2 Bench instruments
+
+**Build**
+
+- A multimeter (volts, amps, ohms) with the input impedance and burden voltage from a named meter's datasheet, or an ideal meter labeled ideal.
+- A bench power supply with a current limit: constant voltage up to the limit, then constant current, showing which mode it is in.
+- A function generator (sine, square, triangle, pulse) with the output impedance from a named generator's datasheet.
+
+**Done when**
+
+- A meter on a high-impedance divider reads the loaded value of the closed form.
+- The supply's change from constant voltage to constant current matches the closed form.
+
+### 3.3 DC sweep and curve tracer
+
+**Build**
+
+- DC sweep: step a source or a part's value over a range, linear or logarithmic, and plot any quantity. A second, outer sweep draws a family of curves. Each point starts from the previous solution, as SPICE does.
+- Curve tracer: the I-V curve of any two-terminal part. After Phase 4, transistor families too: collector current against collector-emitter voltage for steps of base current, and drain current against drain-source voltage for steps of gate voltage.
+
+**Done when**
+
+- Diode and LED curves match ngspice `.dc` references. A nested sweep test passes.
+
+### 3.4 Temperature
+
+**Why.** The protocol promises a visible, changeable temperature. A model without temperature is right at only one temperature.
+
+**Build**
+
+- Temperature scaling for every model as ngspice does it: for diodes, the saturation current through EG and XTI, the junction potential and capacitance, and breakdown; for resistors, the coefficients TC1 and TC2.
+- The circuit temperature (default 27 °C) becomes changeable, and a part can override it.
+- Each model card states its nominal temperature (TNOM) and the datasheet's test temperature.
+- Temperature sweeps.
+
+**Done when**
+
+- Diode and LED results at several temperatures inside each datasheet's range match ngspice references. Resistor coefficients match the closed form.
+- The "temperature fixed at 27 °C" decision is retired.
+
+## Phase 4 · Real parts and transistors
+
+Every part in this phase uses its manufacturer's SPICE model or datasheet, with the source cited next to the numbers.
+
+### 4.1 Vendor models and model cards
+
+**Why.** Real parts come as vendor SPICE files: `.model` cards and `.subckt` subcircuits. Reading the files as published avoids copying errors.
+
+**Build**
+
+- A parser for the SPICE subset vendor files use: `.model` (D, NPN, PNP, NMOS, PMOS), `.subckt` with its pins, `.param` and `{expressions}`, continuation lines and comments. Differences between the ngspice, LTspice and PSpice dialects are handled or refused with a clear message. Encrypted models are refused.
+- A model library, with the original files kept in a Models/ folder of this tool. Each card records the vendor, the part, the source URL, the file's date or version, its licence and its valid range.
+- Subcircuits are flattened when the circuit compiles, and names stay traceable (X1.D2).
+- A vendor file is copied into the repo only when its licence allows it; otherwise the part is not added.
+
+**Done when**
+
+- The 1N4148 and the red LED load from their original vendor text and still match ngspice.
+- Parser tests cover the subset and every refusal.
+
+### 4.2 Controlled and behavioral sources, op-amps
+
+**Build**
+
+- The four controlled sources (E, F, G, H) and behavioral sources (B: expressions of voltages, currents and time), with exact derivatives for Newton-Raphson.
+- An ideal op-amp, labeled ideal.
+- A real op-amp from an unencrypted vendor macromodel that runs in ngspice.
+
+**Done when**
+
+- Each source type matches its closed form. An inverting amplifier's gain matches the closed form. The vendor op-amp matches ngspice.
+
+### 4.3 Bipolar transistors
+
+**Build**
+
+- The Gummel-Poon model as ngspice implements it (bjtload.c, bjttemp.c): transport currents, base charge, junction and diffusion charges, series resistances and temperature, with junction limiting on both junctions.
+- Parts: 2N3904, 2N3906 and 2N2222A from vendor models, with their absolute maximum ratings.
+
+**Done when**
+
+- Output curves, a common-emitter amplifier's operating point and a saturated switch's turn-on and turn-off times match ngspice. Conservation checks pass.
+
+### 4.4 MOSFETs
+
+**Build**
+
+- The MOSFET levels the chosen vendor models use, starting with ngspice's level 1 (Shichman-Hodges), with ngspice's limiting of gate and drain voltages.
+- Parts: N-channel 2N7000 and BS170, and a P-channel partner such as BS250, whichever have usable vendor models. Enough for CMOS gates on a breadboard.
+
+**Owner decision.** ngspice's level 1 uses Meyer's gate capacitances, which do not conserve charge, and the protocol requires charge-based capacitance. The options: a charge-conserving formulation (Ward-Dutton charge partitioning), with its known difference from ngspice stated in the tests; or Meyer's model, labeled as such. Decide before this step starts.
+
+**Done when**
+
+- Drain-current families and a CMOS inverter's transfer curve match ngspice. Switching matches within the stated tolerance. A charge-sharing test conserves charge.
+
+### 4.5 More diodes and LEDs
+
+**Build**
+
+- Zener, Schottky and rectifier diodes from vendor models (for example 1N4733A, 1N5817 and 1N4001).
+- LEDs in more colours from their datasheets, each glowing at its dominant wavelength. A white LED's light is a spectrum, not one wavelength, so its colour comes from the datasheet's chromaticity.
+- LED brightness from the datasheet's relative-intensity curve, replacing today's labeled proportional approximation, with no cap below the absolute maximum current.
+
+**Done when**
+
+- Each part matches ngspice running its vendor model, and the datasheet's curves at the points the datasheet gives.
+
+### 4.6 Real switches and relays
+
+**Build**
+
+- Switches with contact resistance and bounce from a named switch's datasheet. A datasheet bounds the bounce time but not its pattern, so the pattern comes from the seeded generator and is labeled as such.
+- A relay: coil resistance and inductance, operate and release times, and contacts.
+
+**Done when**
+
+- Bounce always stays within the datasheet's bound, for many seeds (test).
+- The coil current follows the RL closed form. Switching the coil off without a diode shows its voltage spike; with a diode across the coil, the coil's reverse voltage is clamped to about one diode drop.
+
+### 4.7 Batteries and regulators
+
+**Build**
+
+- Batteries with the open-circuit voltage and internal resistance from a named datasheet. Discharge over time comes only from the datasheet's discharge curves; until then the interface says it is not modeled.
+- A linear regulator (78xx family) from a vendor model.
+
+**Done when**
+
+- A loaded battery matches the closed form. The regulator matches ngspice, including dropout.
+
+### 4.8 The 555 timer
+
+**Why.** The clock of most breadboard computers.
+
+**Build**
+
+- A 555 from an unencrypted vendor model that runs in ngspice, with astable and monostable examples.
+
+**Done when**
+
+- Frequency, duty cycle and pulse width match ngspice. The datasheet's design formulas are shown beside the result, with the difference.
+
+## Phase 5 · The breadboard
+
+### 5.1 Breadboard view
+
+**Build**
+
+- Breadboards are parts on the same board: the BusBoard BB830 (the board in Ben Eater's computer kits) with its geometry and connectivity from its datasheet, plus smaller boards from named products. Each board shows whether its rails are split.
+- A part's leads drop into holes, each strip of connected holes is one node, and jumper wires run from hole to hole.
+- One netlist is the truth. A part exists once and has a place in each view. A connection made in one view but missing in the other shows there as a dashed line (a ratsnest line, as in Fritzing), worked out from the one netlist and never stored per view. In Fritzing, edits made in more than one view could leave the views disagreeing.
+- Switch between the schematic and the breadboard; on a wide screen, see both side by side.
+
+**Done when**
+
+- A circuit built only on a breadboard simulates exactly like its schematic twin (test). The dashed lines show exactly the missing connections (tests).
+- Placing leads into holes is precise with Pencil and finger at iPad zoom levels.
+
+### 5.2 Parts that look like the real ones
+
+**Build**
+
+- Resistors with colour bands from their value and tolerance (IEC 60062); ceramic and electrolytic capacitors, with the polarity stripe; diodes with the cathode band; 3 mm and 5 mm LEDs, flat side at the cathode; DIP chips with the pin 1 notch and dot; switches and potentiometers. Leads bend to the 2.54 mm hole pitch.
+
+**Owner decision.** These colours show physical objects, like the LED glow, not interface chrome. AGENTS.md's "no new interface colours" rule needs this exception recorded.
+
+**Done when**
+
+- Band colours are tested against IEC 60062 for every E-series value and tolerance.
+
+### 5.3 Mistakes behave like the real thing
+
+**Build**
+
+- A short is limited by whatever limits it in reality (the supply's current limit, a battery's internal resistance), never infinite and never hidden.
+- A reversed part behaves as its model says. A part past its absolute maximum ratings is shown damaged, with the reason, and can be replaced.
+- A lead that misses a hole, or two leads in one hole, is flagged. The breadboard's contact current rating comes from its datasheet.
+
+**Done when**
+
+- Each mistake has a test circuit with the expected result and message.
+
+### 5.4 Breadboard parasitics
+
+**Build**
+
+- Contact resistance and the capacitance between strips, from sourced measurements or datasheets, as an option. When it is off, the interface says they are left out. If no source can be found, this step ends with that label only.
+
+**Done when**
+
+- The values are cited in REFERENCES, and a fast-edge test shows their effect against a closed form.
+
+## Phase 6 · From transistors to logic
+
+The protocol's levels (analog, switch, gate, block) become real here, each tested against the level below.
+
+### 6.1 Blocks (hierarchy)
+
+**Why.** A computer is built from blocks inside blocks. No one draws thousands of transistors on one sheet.
+
+**Build**
+
+- Make a block from a selection. Its pins come from net labels or port parts, and an automatic symbol puts the pins on its sides by direction.
+- Open a block to edit it, with a breadcrumb back. Every instance updates. An instance can override parameters (a resistor's value, for example).
+- A project (1.2) holds the top circuit and its block definitions. Copying a block to another project carries its definition along.
+- Probes and readings work inside instances (X1.R2).
+
+**Done when**
+
+- A circuit built from blocks simulates exactly like its flat twin (test). Undo works across levels.
+
+### 6.2 Logic gates from transistors
+
+**Build**
+
+- Library blocks made from Phase 4 parts: CMOS inverter, NAND, NOR and transmission gate; resistor-transistor and diode-transistor logic from bipolar transistors.
+- Standard measurements, each with its definition: the transfer curve; input thresholds V_IL and V_IH at the points of slope −1; output levels; noise margins; propagation delays at 50 % crossings for a stated input slope and load; energy per switching event.
+
+**Done when**
+
+- Every measurement matches ngspice for the same circuits. These blocks become the ground truth for 6.4 and 6.6.
+
+### 6.3 Gate-level engine
+
+**Build**
+
+- Event-driven simulation with the IEEE 1164 values (U, X, 0, 1, Z, W, L, H, -), resolution of several drivers on one net, inertial delay (a pulse shorter than a gate's delay does not pass) and transport delay where stated, and a deterministic order of events.
+- Logic parts: gates, buffers, tri-state buffers, latches and flip-flops with setup, hold and pulse-width checks (a violation gives X and a warning), clocks, logic inputs, LEDs and 7-segment displays.
+- Buses: multi-bit wires, splitters, bus labels, and values shown in binary, hex or decimal.
+- It runs in the worker beside the analog engine. A floating CMOS input is X, never 0.
+
+**Done when**
+
+- Every part passes truth-table tests. Tests cover delays, inertial rejection, bus splitting and multiple drivers.
+- Events per second are benchmarked against a target set in 1.1.
+
+### 6.4 Timing from transistors (characterization)
+
+**Build**
+
+- Run a transistor-level block over a grid of input slopes and output loads, and record its delay and output-slope tables, input capacitance and switching energy. This is the method of the Liberty format's nonlinear delay model.
+- The gate-level model reads those tables. The measurement setup is saved with them, so they can be made again.
+
+**Done when**
+
+- For test circuits (inverter chains, NAND trees), gate-level timing matches the transistor level within a stated error.
+
+### 6.5 Analog meets digital
+
+**Build**
+
+- A digital input reads an analog voltage with the logic family's thresholds at the simulated supply voltage, from the datasheet. Between the thresholds, it reads X.
+- A digital output drives an analog node with the datasheet's output characteristics (output voltage against current, rise and fall times), so an LED on a logic output is solved as a circuit. Output current beyond the datasheet's limits is flagged.
+- Bridges go in automatically where levels meet, and the board shows them.
+
+**Done when**
+
+- Thresholds and drive match the transistor-level builds of 6.2 and the datasheet values.
+
+### 6.6 Switch-level engine
+
+**Why.** Analog simulation of thousands of transistors is too slow to run programs. Switch level keeps every transistor and runs fast; Visual6502 simulates a real processor this way, in a browser.
+
+**Build**
+
+- Bryant's model: transistors as switches with strengths, nodes that hold charge with relative sizes, and X wherever the result is unknown. Timing comes from an RC model of each switch and node, as in IRSIM, with values from characterization (6.4).
+- Transistor-level blocks run at switch level without redrawing.
+
+**Done when**
+
+- Every cell in the library gives the same logic as at the transistor level for every input pattern, charge-sharing cases included. The timing error against the transistor level is stated for each cell.
+- A few thousand transistors run at interactive speed (target set in 1.1).
+
+### 6.7 A level per block, proven
+
+**Build**
+
+- Each block instance picks its level: analog, switch, gate, or behavioral where one exists. One circuit mixes levels through the bridges of 6.5.
+- "Check levels" runs a block at two levels and compares them: every input combination for combinational blocks up to a stated size; directed and seeded random sequences for sequential ones. The result is saved with the block, and a higher level cannot be picked until its check passes.
+
+**Done when**
+
+- Every library block carries a passing check. A deliberately wrong behavioral model is caught (test).
+
+### 6.8 Logic analyzer and test benches
+
+**Build**
+
+- A logic analyzer: timing diagrams of signals and buses, cursors, the time between edges, X and Z drawn distinctly, glitches marked.
+- Test vectors for each block in a table (inputs, expected outputs, clock steps, don't-cares), as Digital's test cases work. They run from the block, from Validate, and in Node from Tests/run.js.
+
+**Done when**
+
+- A failing vector shows the first mismatch, with its time and signal. Every library block has vectors.
+
+### 6.9 74-series chips
+
+**Build**
+
+- The chips a breadboard computer needs, starting with the parts list of Ben Eater's 8-bit computer: 74LS00, 04, 08, 107, 138, 139, 157, 161, 173, 245, 273 and 283, the 74189 RAM, the 28C16 EEPROM and the 74HC595.
+- For each chip: its DIP pinout; its logic, from the datasheet's function table; a gate-level build from the datasheet's logic diagram where one is given, checked equal to the chip's model (6.7); its timing (typical and maximum propagation delays at the datasheet's supply, load and temperature); and its electrical values for the bridges (input thresholds, output levels and currents, supply current).
+
+**Owner decision.** Start with 74LS (the reference computer's family), then add 74HC and 74HCT, or the other way round.
+
+**Done when**
+
+- Every chip passes its function-table tests. Timing and pinouts are checked against each datasheet.
+
+## Phase 7 · A computer
+
+### 7.1 Arithmetic and memory blocks
+
+**Build**
+
+- Library blocks built from gates, with transistor-level twins where useful: half and full adders, ripple-carry and carry-lookahead adders, an ALU, SR and D latches, edge-triggered D flip-flops, registers with enable, counters, shift registers, a six-transistor SRAM cell and a small RAM array.
+
+**Done when**
+
+- Every block passes its vectors and its level checks. The delays of ripple-carry and carry-lookahead adders are measured and compared.
+
+### 7.2 Clock and run control
+
+**Build**
+
+- A 555 clock module: astable with a speed potentiometer, a debounced single-step button, and mode selection. The 555 is analog and the rest digital (6.5).
+- Run controls: one clock, N clocks, or run at a set frequency, with the real speed shown beside the simulated one.
+
+**Done when**
+
+- The clock frequency matches 4.8's references. A bouncing step button (4.6) gives exactly one clean clock edge.
+
+### 7.3 Memory contents, microcode and an assembler
+
+**Build**
+
+- A memory editor for ROM, EEPROM and RAM: a hex grid, import and export of .bin and Intel HEX files, and reads and writes highlighted while running.
+- A microcode table (control signals by instruction and step) that writes the EEPROM images a SAP-1-style computer needs.
+- An assembler for the reference computer: mnemonics, labels and numbers, errors with line numbers, and output straight into memory.
+
+**Done when**
+
+- Files survive a round trip (tests). Every instruction has assembler tests. The microcode output is tested.
+
+### 7.4 The reference computer
+
+**Build**
+
+- An 8-bit SAP-1-class computer: the architecture from Malvino and Brown's Digital Computer Electronics, which Ben Eater built on breadboards from 7400-series chips. Ours is our own build, drawn from the datasheets, on simulated BB830 breadboards with the chips from 6.9.
+- Modules as blocks: clock, registers, ALU, RAM and memory address register, program counter, instruction register, output display and control logic.
+- Example programs (add, count, Fibonacci) and a guided build, module by module, each module with its tests.
+
+**Done when**
+
+- The example programs give the expected output, in the browser and in Node. Every module's vectors pass.
+
+### 7.5 Debugger
+
+**Build**
+
+- Breakpoints on bus values, the program counter, memory access or any signal condition. Step by clock, microstep or instruction. Register, memory and bus views, and an execution trace.
+- Bus contention: two drivers enabled at once gives X and a warning, with the current that would flow, from the drivers' output models (6.5).
+- Energy per instruction from the characterized switching energy (6.4), labeled with its source.
+
+**Done when**
+
+- Breakpoints and contention have tests. The trace of an example program matches its expected instruction sequence.
+
+### 7.6 All the way down to transistors
+
+**Build**
+
+- Swap any module, or every gate, for its transistor-level block at switch level, and run the same programs. Levels can be mixed: for example, the ALU at switch level and the rest at gate level.
+
+**Done when**
+
+- The example programs give identical results at gate level and at switch level (tests), and the timing differences are shown.
+
+## Phase 8 · Analog in depth
+
+### 8.1 AC analysis and Bode plots
+
+**Build**
+
+- Small-signal analysis around the DC operating point: complex nodal equations over a frequency sweep (linear, per decade or per octave), and Bode plots of magnitude in dB and phase, with cursors (for the −3 dB point, for example).
+
+**Done when**
+
+- An RC low-pass filter matches its closed-form response, including f_c = 1 / (2 π R C). Amplifiers match ngspice `.ac` references.
+
+### 8.2 Sweeps, tolerances and Monte Carlo
+
+**Build**
+
+- Step any value (a list, linear or logarithmic) and overlay the results.
+- Tolerances per part, with the distribution stated, and seeded Monte Carlo runs with histograms of any measurement.
+
+**Done when**
+
+- A sweep matches separate runs exactly. The same seed repeats a Monte Carlo run bit for bit.
+
+### 8.3 Fourier analysis
+
+**Build**
+
+- The spectrum of a stretch of transient, with the window function, resampling and resolution stated, and harmonic distortion.
+
+**Done when**
+
+- Pure tones and square waves match their known spectra (a square wave's odd harmonics fall as 1/n).
+
+### 8.4 Noise analysis
+
+**Build**
+
+- Thermal noise (4 k T R), shot noise (2 q I) and flicker noise (SPICE's KF and AF parameters), carried through the small-signal circuit, referred to the output and to the input.
+
+**Done when**
+
+- A resistor's noise matches 4 k T R. Circuits match ngspice `.noise` references.
+
+### 8.5 Coupled inductors, transformers and crystals
+
+**Build**
+
+- Mutual inductance (SPICE's K element), transformers from their datasheets, and crystals as their datasheet's equivalent circuit (the Butterworth-Van Dyke model).
+
+**Done when**
+
+- Coupled-inductor and resonance closed forms match. Transformer and crystal examples match ngspice.
+
+### 8.6 Transmission lines
+
+**Build**
+
+- A lossless transmission line as in SPICE, and the protocol's warning when wiring is long compared with the wavelength of the fastest signal.
+
+**Done when**
+
+- Reflections of a step into a mismatched line match the closed form.
+
+### 8.7 Gear integration
+
+**Build**
+
+- Gear integration (BDF2) beside the trapezoidal rule, as ngspice's `method=gear`, for stiff circuits.
+
+**Done when**
+
+- The closed-form tests pass with both methods, and results match ngspice run with `method=gear`.
+
+## Phase 9 · Share, teach and scale
+
+### 9.1 SPICE netlists in and out
+
+**Build**
+
+- Export any circuit as an ngspice netlist, the same kind of text the references use. Import a SPICE netlist as a block, with pins from its ports and no drawing needed.
+
+**Done when**
+
+- Round trips through ngspice give the same results (tests).
+
+### 9.2 Scripting
+
+**Build**
+
+- A documented JavaScript interface to build circuits, run analyses, measure and check results, in the page and in Node.
+
+**Done when**
+
+- Tests/run.js uses it, and the examples in its documentation run as tests.
+
+### 9.3 ngspice in the browser (optional)
+
+**Build**
+
+- A WebAssembly build of ngspice (EEcircuit shows that ngspice runs in a browser this way), used as an on-demand cross-check of any circuit: "Compare with ngspice".
+
+**Owner decision.** Whether the build's size and licences fit the repo rules: no build step, and third-party assets copied in with a licence credit.
+
+**Done when**
+
+- The comparison agrees within the stated tolerances for every example circuit.
+
+### 9.4 Share, embed and export
+
+**Build**
+
+- Share links that carry the whole circuit in the URL itself, since the repo has no server. An embed mode for iframes, read-only with run controls. PNG and SVG of schematics and breadboards, and a print layout.
+
+**Done when**
+
+- A shared link reopens the exact circuit (test). Exports match the screen.
+
+### 9.5 Explain mode and guided labs
+
+**Build**
+
+- Explain any part or node: the equations it adds, its operating region and its Newton iterations; for small circuits, the matrix itself.
+- Guided labs, from Ohm's law up to the computer, each checked by the tests.
+
+**Done when**
+
+- Every number an explanation shows is the engine's own. Each lab passes its checks.
+
+### 9.6 Uzbek and Russian
+
+**Build**
+
+- Interface text through the shared /Scripts/Languages files, as hifz_tracker does.
+- Decide how decimals are written in each language. If one writes a decimal comma, the value parser must still read every value exactly.
+
+**Owner decision.** When to do this step. The later it comes, the more text it must convert; it can move earlier.
+
+**Done when**
+
+- Every interface string is translated. Parser tests cover both decimal marks.
+
+### 9.7 Accessibility
+
+**Build**
+
+- Every action works from the keyboard (select, move, wire, edit values). Panels, readings and errors have screen-reader labels. Reduced motion stops the current dots. Contrast is checked.
+
+**Done when**
+
+- A full session of building and measuring works by keyboard alone, and a screen reader announces readings and errors.
+
+### 9.8 Performance at scale
+
+**Build**
+
+- Partitioning, so the quiet parts of a circuit cost nothing; typed-array device storage; SPICE's device bypass as an option, with its effect measured against the tests; WebAssembly kernels only where they give identical results.
+
+**Done when**
+
+- The benchmark targets are met. Results stay within the stated tolerances, and stay bit for bit the same wherever an optimization claims to be exact.
+
+### 9.9 Transistors inside a chip
+
+**Build**
+
+- A real, open chip process for transistor-level chip design: the SkyWater SKY130 kit, whose BSIM4 models run in ngspice, as the protocol names it.
+
+**Done when**
+
+- SKY130 gates match ngspice running the kit's models.
+
+## Later, not scheduled
+
+- Time travel: scrub back through the history of a digital run.
+- Hardware description languages: export gate-level blocks as Verilog (Digital and Logisim-evolution both export HDL).
+- Microcontrollers on the breadboard.
+- Thermal simulation: self-heating and junction temperature over time. The protocol's steady-state formula comes first.
+- Photodiodes, phototransistors, optocouplers, motors and speakers.
+
+## Not planned
+
+- Anything that needs a server or third-party requests at runtime: collaborative editing, cloud storage, accounts. AGENTS.md: tools work offline and stay private.
+- A build step, a package manager or a framework (AGENTS.md).
+- PCB layout. KiCad and Fritzing do it well; 9.1's netlist export can feed them.
+- Looks without physics: decorative animation, effects, or numbers the solver did not compute (protocol: NEVER).
+- Align and distribute tools: tried in infinite_canvas and not wanted.
+
+## Prior art we learn from
+
+- **ngspice** (https://ngspice.sourceforge.io): the reference for every analog model and algorithm. Its results are our reference data.
+- **Falstad's CircuitJS** (https://falstad.com/circuit/): immediacy. Sliders that change values while the circuit runs, "View in scope" on any part, circuits shared as links, and embedding in other pages.
+- **LTspice**: the bar for professional analog analysis: its waveform viewer, measurements and parameter steps.
+- **Digital** (https://github.com/hneemann/Digital): test cases inside the circuit, measurement graphs, a single-gate mode for analyzing oscillations, and VHDL and Verilog export.
+- **Logisim-evolution** (https://github.com/logisim-evolution/logisim-evolution): hierarchical subcircuits, a chronogram of signals, and a large component library that includes TTL chips.
+- **Fritzing** (https://fritzing.org): breadboard and schematic views of one circuit, with ratsnest lines. Its view-sync bugs are why every view here comes from one netlist.
+- **Wokwi** (https://docs.wokwi.com/wokwi-ci/cli-usage): a text diagram file plus a command-line runner for automated tests. Circuits handled like code.
+- **Visual6502** (https://github.com/trebonian/visual6502): switch-level simulation of a real processor's transistors, in a browser.
+- **EEcircuit** (https://github.com/eelab-dev/EEcircuit): ngspice compiled to WebAssembly, running in a browser.
+- **SAP-1 and Ben Eater's 8-bit computer** (https://eater.net/8bit/parts): the reference computer, and a real parts list for it.
+- **KLU** (T. A. Davis, E. Palamadai Natarajan, Algorithm 907, ACM Transactions on Mathematical Software 37(3), 2010, https://doi.org/10.1145/1824801.1824814): the design of a sparse solver for circuit matrices. It is the default solver in Sandia's Xyce simulator.

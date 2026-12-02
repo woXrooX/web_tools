@@ -870,6 +870,7 @@
 		The manufacturer's datasheet of every part that is modeled.
 
 		MAP (files of this tool, in load order; each file's header explains it)
+		Roadmap.md: the plan, one step at a time. Tick a step there in the same change that finishes it.
 		Shared: /Scripts/Backgrounds/Background.js (the dot grid).
 		Engine (no DOM, also runs in Node for checks):
 		JavaScript/Physics.js: exact SI constants, thermal voltage.
@@ -880,7 +881,7 @@
 		JavaScript/Topology.js: structural checks (no ground, floating nodes, source loops, risky switches).
 		JavaScript/Engine.js: Newton-Raphson, DC operating point (gmin and source stepping), transient with truncation error control and breakpoints, conservation checks.
 		JavaScript/Validation.js: the tests; JavaScript/Reference.js: ngspice results, loaded only by the validation panel.
-		Reference/: the ngspice netlists and make_reference.py, which writes Reference.js (python3 make_reference.py /path/to/ngspice).
+		Reference/ (never loaded by the page): the ngspice netlists and make_reference.py, which writes Reference.js (python3 make_reference.py /path/to/ngspice). Keep them: they reproduce the reference data, and new tests add netlists here.
 		Interface:
 		JavaScript/Spectrum.js: an LED's glow color from its dominant wavelength (CIE).
 		JavaScript/Parts.js: the part catalog: symbols, values, netlist elements, ratings.
@@ -929,7 +930,7 @@
 		Added: two backward Euler steps after the start and after every breakpoint, where SPICE takes one. With one, a switch closing onto a capacitor showed a false current of over 100 A, alternating in sign, that never decayed. The test "Switch closes onto a capacitor" guards it.
 		Added: reference results come from ngspice-47 built from source here, with a one-line build fix noted in Reference.js.
 		Kept: temperature fixed at 27 °C until temperature scaling of the models is built and tested.
-		Not built yet: the breadboard view, transistors (BJT, MOSFET), subcircuits, the switch, gate and block levels, temperature, switch bounce, battery models.
+		Added: Roadmap.md, the step-by-step plan from milestone 1 to a computer built from transistors. The owner takes it one step at a time. What is not built yet is listed there, not here.
 	*/
 
 	App.start();
