@@ -1,11 +1,13 @@
 /*
-	circuit_simulator: the app. Starts everything, keeps the document, runs the engine against the wall clock,
+	circuit_simulator: the app. Starts everything, keeps the document, runs the simulation against the wall clock,
 	and fills the sidebar.
 
-	Simulation lifecycle:
-	- Every edit compiles the document (Circuit.compile), checks its structure (Topology.check), then builds a new engine and solves its DC operating point: the circuit as if it had been powered forever. That is t = 0.
-	- While running, each animation frame advances circuit time by rate times the wall-clock time since the last frame, within a CPU budget. When the engine cannot keep up, circuit time falls behind and the readout says so, with the rate actually reached. The physics never depends on the frame rate (protocol).
+	Simulation lifecycle. The engine runs in a background worker, or on the page when no worker can start (Runner.js), and
+	answers with snapshots of its results (Simulation.js); this file never holds the engine itself.
+	- Every edit compiles the document (Circuit.compile) and checks its structure (Topology.check), then loads the netlist into the simulation, which solves its DC operating point: the circuit as if it had been powered forever. That is t = 0. Until its snapshot arrives, the readout says it is solving.
+	- While running, the simulation is asked for rate times the wall-clock time since the last request, within a budget of its thread's time, one request at a time, once per animation frame. In the worker, an answer that fell short of its request (the budget ran out) is followed by the next request at once, so a slow circuit keeps the worker busy without waiting for frames. When the engine cannot keep up, circuit time falls behind and the readout says so, with the rate actually reached. A hidden page asks for nothing. The physics never depends on the frame rate (protocol).
 	- Flipping a switch is a breakpoint at the present circuit time; the circuit is checked again with the switch in its new position, as a transient (capacitors hold their charge), before the engine continues.
+	- Live readings, the scope and the current dots come from the latest snapshot: readings and voltages at its time point, and every accepted time point since the one before for the scope.
 
 	Circuits: the browser keeps many (Store.js), one open at a time. An edit saves the open one at once; panning, zooming
 	and typing a name save 300 ms after they stop; switching away, hiding the page or closing it saves at once. The circuit menu (its name, top left) renames, switches,
@@ -24,7 +26,8 @@ class App {
 	// The open circuit's record in Store: { id, name, created, updated, opened, circuit }. Saving writes the document into circuit.
 	static record = null;
 	static compiled = null;
-	static engine = null;
+	// The latest snapshot of the present circuit (Simulation.js): { now, stats, voltages, measurements }, or null when nothing is solved.
+	static simulation = null;
 	static live = null;
 	static running = true;
 	static status = { errors: [], warnings: [], notices: [], failure: null };
@@ -64,13 +67,21 @@ class App {
 	static #toast_timer = 0;
 	static #toast_action = null;
 	static #editing_preview = false;
+	static #page_note_dismissed = false;
 	static #achieved = null;
 	static #live_fields = [];
 	static #hover_world = null;
-	static #steps_per_frame = 0;
+	// True from a load until its snapshot arrives.
+	static #loading = false;
+	// Element id to its index in the netlist the simulation holds, for reading its measurements.
+	static #element_index = new Map();
+	// The wall-clock time (ms) of the last advance request, and { from, elapsed, until } of the request on its way.
+	static #last_request = 0;
+	static #request = null;
 
-	// Wall-clock milliseconds the engine may use per animation frame, and the longest frame gap simulated in one go.
-	static #budget = 12;
+	// Milliseconds of its thread's time the simulation may use per request: in the worker it never blocks the page; on the page it shares each frame with drawing.
+	static #budgets = { worker: 16, page: 12 };
+	// The longest wall-clock gap, in seconds, simulated in one request: after a pause or a hidden tab, time does not jump.
 	static #longest_gap = 0.1;
 	// Drawn points per wall-clock second at most: the largest time step is the rate divided by this.
 	static #points_per_second = 240;
@@ -98,6 +109,7 @@ class App {
 			this.request_draw();
 		}).observe(this.#elements.scope_canvas);
 		requestAnimationFrame((time) => this.#frame(time));
+		await Runner.start((message) => this.#answer(message));
 		await this.#open_first();
 	}
 
@@ -159,7 +171,7 @@ class App {
 	*/
 	static switch_changed(part) {
 		this.#schedule_save(true);
-		if (!this.engine) {
+		if (!this.simulation) {
 			this.#rebuild();
 			this.refresh_panel();
 			this.#update_chrome();
@@ -170,12 +182,13 @@ class App {
 		const check = Topology.check(compiled.netlist, { transient: true });
 		if (check.errors.length) {
 			this.status.errors = check.errors;
-			this.engine = null;
+			this.simulation = null;
 			this.live = null;
 			this.running = false;
+			Runner.unload();
 		}
 		else {
-			this.engine.set_switch(part.id, Boolean(part.values.closed));
+			Runner.set_switch(part.id, Boolean(part.values.closed));
 		}
 		this.refresh_panel();
 		this.#update_chrome();
@@ -188,9 +201,9 @@ class App {
 	}
 
 	static run() {
-		if (!this.engine || this.status.failure) this.#rebuild();
+		if ((!this.simulation && !this.#loading) || this.status.failure) this.#rebuild();
 		this.running = true;
-		this.#last_frame = 0;
+		this.#last_request = 0;
 		this.#achieved = null;
 		this.#update_chrome();
 	}
@@ -311,29 +324,20 @@ class App {
 	}
 
 	/*
-		The validation panel: loads the ngspice references on first use, runs every test of Validation.js in this browser,
-		and lists each check with its value and its limit.
+		The validation panel: runs every test of Validation.js where the simulation runs (Runner.validate, which loads the
+		ngspice references on first use), and lists each check with its value and its limit.
 	*/
 	static open_validation() {
 		const dialog = this.#elements.validation_dialog;
 		if (!dialog.open) dialog.showModal();
-		this.#elements.validation_summary.textContent = "Running the tests in this browser…";
+		this.#elements.validation_summary.textContent = "Running the tests in this browser, " + this.#place_text() + '…';
 		this.#elements.validation_body.replaceChildren();
-		const run = () => {
-			// Let the dialog paint before the tests take the main thread.
-			requestAnimationFrame(() => setTimeout(() => this.#show_validation(Validation.run_all()), 30));
-		};
-		if (typeof Reference !== "undefined") {
-			run();
-			return;
-		}
-		const script = document.createElement("script");
-		script.src = "JavaScript/Reference.js";
-		script.onload = run;
-		script.onerror = () => {
-			this.#elements.validation_summary.textContent = "Could not load the ngspice references (JavaScript/Reference.js).";
-		};
-		document.head.append(script);
+		// Let the dialog paint first: on the page, the tests take the main thread while they run.
+		requestAnimationFrame(() => setTimeout(() => {
+			Runner.validate().then((answer) => this.#show_validation(answer.results, answer.source), (error) => {
+				this.#elements.validation_summary.textContent = "The tests could not run: " + error.message;
+			});
+		}, 30));
 	}
 
 	/*
@@ -609,7 +613,10 @@ class App {
 		return Math.round(minutes / 60 / 24) + 'd';
 	}
 
-	// Compiles, checks, and solves the operating point. Leaves engine null when the circuit cannot be simulated.
+	/*
+		Compiles and checks the circuit, then loads it into the simulation, which solves its operating point; the
+		snapshot comes to #answer. With nothing to simulate, the simulation is unloaded.
+	*/
 	static #rebuild() {
 		const circuit = this.document;
 		this.compiled = Circuit.compile(circuit);
@@ -621,81 +628,154 @@ class App {
 			const problem = definition.valid ? definition.valid(part.values) : null;
 			if (problem) this.status.errors.push({ message: part.id + ": " + problem, nodes: [], elements: [part.id] });
 		}
-		this.engine = null;
+		this.simulation = null;
 		this.live = null;
 		this.#phases = new Map();
-		Scope.window = circuit.settings.rate * 5;
+		this.#request = null;
+		this.#set_scope_window();
 		Scope.clear();
-		if (!this.compiled.netlist.elements.length || this.status.errors.length) return;
-		const engine = new Engine(this.compiled.netlist, circuit.settings.options);
-		engine.on_sample = (time) => this.#sample(engine, time);
-		const result = engine.operating_point();
-		if (!result.ok) {
-			this.status.failure = result;
+		if (!this.compiled.netlist.elements.length || this.status.errors.length) {
+			this.#loading = false;
+			Runner.unload();
 			return;
 		}
-		engine.start_transient(circuit.settings.rate / this.#points_per_second);
-		this.engine = engine;
-		this.#update_live();
-		this.#sample(engine, 0);
+		this.#element_index = new Map(this.compiled.netlist.elements.map((element, index) => [element.id, index]));
+		this.#loading = true;
+		Runner.load(this.compiled.netlist, circuit.settings.options, circuit.settings.rate / this.#points_per_second, this.#probe_nodes());
 	}
 
-	static #reset_scope() {
-		Scope.window = this.document.settings.rate * 5;
-		Scope.clear();
-		if (this.engine) this.#sample(this.engine, this.engine.now);
-	}
-
-	// Every accepted time point: the probed voltages go to the scope.
-	static #sample(engine, time) {
-		if (!this.compiled) return;
-		const values = new Map();
-		for (const probe of this.document.probes) {
+	// Each probe with the node it touches, or -1 when the node has no device.
+	static #probe_nodes() {
+		return this.document.probes.map((probe) => {
 			const node = this.compiled.node_of.get(Circuit.key(probe.x, probe.y));
-			values.set(probe.id, node === undefined || node < 0 ? null : engine.voltage(node));
-		}
-		Scope.sample(time, values);
+			return { id: probe.id, node: node === undefined ? -1 : node };
+		});
 	}
 
+	// The probes changed: the scope starts again from the present time point, with the new probes.
+	static #reset_scope() {
+		this.#set_scope_window();
+		Scope.clear();
+		if (!this.compiled) return;
+		const probes = this.#probe_nodes();
+		Runner.set_probes(probes);
+		const simulation = this.simulation;
+		if (simulation) Scope.sample(simulation.now, new Map(probes.map((probe) => [probe.id, probe.node >= 0 ? simulation.voltages[probe.node] : null])));
+	}
+
+	/*
+		The scope's window: 5 times the rate, in circuit time, which is 5 seconds of wall-clock time while the engine keeps
+		up. Its caption gives the circuit time, which stays true when the engine falls behind.
+	*/
+	static #set_scope_window() {
+		Scope.window = this.document.settings.rate * 5;
+		this.#elements.scope_window.textContent = "Probed voltages over the last " + Units.format(Scope.window, "second") + " of circuit time";
+	}
+
+	// Every answer of the present circuit from the simulation (Runner.js): a snapshot (Simulation.js), or an error.
+	static #answer(message) {
+		const request = this.#request;
+		if (message.command === "advance") this.#request = null;
+		// The scope gets every accepted point, also those solved before a failure.
+		if (message.type === "snapshot") {
+			this.#take_samples(message);
+			Scope.prune();
+		}
+		if (message.type === "error" || message.failure) {
+			this.status.failure = message.type === "error" ? { message: "The simulation stopped: " + message.message } : message.failure;
+			if (message.command === "load" || message.type === "error") {
+				this.simulation = null;
+				this.live = null;
+			}
+			this.#loading = false;
+			this.running = false;
+			this.refresh_panel();
+			this.#update_chrome();
+			this.request_draw();
+			return;
+		}
+		this.simulation = { now: message.now, stats: message.stats, voltages: message.voltages, measurements: message.measurements };
+		this.#update_live();
+		if (message.command === "load") {
+			this.#loading = false;
+			this.#last_request = 0;
+			this.#achieved = null;
+			this.#update_chrome();
+		}
+		const answered = message.command === "advance" && request;
+		if (answered) {
+			const rate = (message.now - request.from) / request.elapsed;
+			this.#achieved = this.#achieved === null ? rate : this.#achieved * 0.9 + rate * 0.1;
+		}
+		this.request_draw();
+		// Short of its request, the engine is behind: in the worker the next stretch goes out at once, rather than at the next frame.
+		if (answered && Runner.place === "worker" && message.now < request.until) this.#pump(performance.now());
+	}
+
+	// The accepted time points since the last snapshot go to the scope, each with its probes' voltages.
+	static #take_samples(message) {
+		const ids = message.probe_ids;
+		for (let point = 0; point < message.sample_times.length; point++) {
+			const values = new Map();
+			ids.forEach((id, column) => {
+				const value = message.sample_values[point * ids.length + column];
+				values.set(id, Number.isNaN(value) ? null : value);
+			});
+			Scope.sample(message.sample_times[point], values);
+		}
+	}
+
+	/*
+		Asks for the next stretch of circuit time when nothing is on its way: rate times the wall-clock time since the
+		last request, at most longest_gap. time: now, in performance.now() milliseconds.
+	*/
+	static #pump(time) {
+		const simulation = this.simulation;
+		if (!this.running || !simulation || this.status.failure || this.#editing_preview || document.hidden || Runner.busy) return;
+		const elapsed = this.#last_request ? Math.min(this.#longest_gap, (time - this.#last_request) / 1000) : 0;
+		this.#last_request = time;
+		if (elapsed <= 0) return;
+		const until = simulation.now + this.document.settings.rate * elapsed;
+		this.#request = { from: simulation.now, elapsed: elapsed, until: until };
+		Runner.advance(until, this.#budgets[Runner.place]);
+	}
+
+	// Every part's reading, its rating checks and the wire currents, from the latest snapshot.
 	static #update_live() {
-		const engine = this.engine;
-		if (!engine) {
+		const simulation = this.simulation;
+		if (!simulation) {
 			this.live = null;
 			return;
 		}
+		const measurements = simulation.measurements;
+		const index_of = this.#element_index;
+		// What Parts.reading asks of a result: an element's voltage, current and power, by its id.
+		const results = {
+			measure: (id) => {
+				const index = index_of.get(id);
+				if (index === undefined) return null;
+				return { voltage: measurements[index * 3], current: measurements[index * 3 + 1], power: measurements[index * 3 + 2] };
+			}
+		};
 		const readings = new Map();
 		const issues = new Map();
 		for (const part of this.document.parts) {
 			const elements = this.compiled.part_elements.get(part.id);
 			if (!elements) continue;
-			const reading = Parts.reading(part, engine, elements);
+			const reading = Parts.reading(part, results, elements);
 			readings.set(part.id, reading);
 			const found = Parts.checks(part, reading);
 			if (found.length) issues.set(part.id, found);
 		}
-		this.live = { readings: readings, issues: issues, flows: Circuit.flows(this.compiled, readings), voltage: (node) => node > 0 ? engine.voltage(node) : 0 };
+		this.live = { readings: readings, issues: issues, flows: Circuit.flows(this.compiled, readings), voltage: (node) => node > 0 ? simulation.voltages[node] : 0 };
 	}
 
 	static #frame(time) {
 		const elapsed = this.#last_frame ? Math.min(this.#longest_gap, (time - this.#last_frame) / 1000) : 0;
 		this.#last_frame = time;
-		const engine = this.engine;
-		if (this.running && engine && !this.#editing_preview && elapsed > 0) {
-			const before = engine.now;
-			const steps = engine.stats.accepted;
-			const result = engine.advance(before + this.document.settings.rate * elapsed, performance.now() + this.#budget);
-			if (!result.ok) {
-				this.status.failure = result;
-				this.running = false;
-				this.refresh_panel();
-				this.#update_chrome();
-			}
-			const rate = (engine.now - before) / elapsed;
-			this.#achieved = this.#achieved === null ? rate : this.#achieved * 0.9 + rate * 0.1;
-			this.#steps_per_frame = engine.stats.accepted - steps;
-			this.#update_live();
+		this.#pump(time);
+		if (this.running && this.live && !this.status.failure && !this.#editing_preview && elapsed > 0) {
 			this.#advance_dots(elapsed);
-			Scope.prune();
 			this.#needs_draw = true;
 		}
 		if (this.#needs_draw) {
@@ -755,11 +835,12 @@ class App {
 
 	static #update_readout() {
 		const parts = [];
-		const engine = this.engine;
-		if (engine) parts.push("t = " + Units.readout(engine.now, "second", 4));
+		const simulation = this.simulation;
+		if (simulation) parts.push("t = " + Units.readout(simulation.now, "second", 4));
 		if (this.status.failure) parts.push("stopped: see the sidebar");
 		else if (this.status.errors.length) parts.push("not simulated: see the sidebar");
-		else if (!engine) parts.push("nothing to simulate");
+		else if (!simulation && this.#loading) parts.push("solving the operating point…");
+		else if (!simulation) parts.push("nothing to simulate");
 		else if (!this.running) parts.push("paused");
 		else {
 			const rate = this.document.settings.rate;
@@ -952,6 +1033,17 @@ class App {
 			}
 		};
 		if (this.#storage_problem) add("warning", "Not saved", [{ message: this.#storage_problem.message }]);
+		// Why the simulation runs on the page: once read, it can be dismissed, and Statistics still says where it runs.
+		if (Runner.place === "page" && !this.#page_note_dismissed) {
+			const note = this.#make("div", { class: "status notice", role: "status" }, [this.#make("strong", {}, ["Runs on this page"]), this.#make('p', {}, [this.#page_note()])]);
+			const dismiss = this.#button("Dismiss", () => {
+				this.#page_note_dismissed = true;
+				this.#render_status();
+			}, "Hide this note");
+			dismiss.classList.add("link");
+			note.append(dismiss);
+			box.append(note);
+		}
 		if (this.status.failure) add("error", "Stopped", [this.status.failure]);
 		add("error", "Not simulated", this.status.errors);
 		add("warning", "Warning", this.status.warnings);
@@ -1018,6 +1110,44 @@ class App {
 			this.changed("view");
 		}, "Dots move one grid square per second at this current; speed is proportional to the computed current."));
 		panel.append(section);
+		panel.append(this.#render_statistics());
+	}
+
+	// What SPICE's acct option reports, live: where the engine runs, the matrix size, time points, Newton iterations, the smallest step and the solve time.
+	static #render_statistics() {
+		const section = this.#make("section", {}, [this.#make("h2", {}, ["Statistics"])]);
+		const rows = this.#make("div", { class: "readings" }, []);
+		const stats = () => this.simulation ? this.simulation.stats : null;
+		const row = (label, read) => {
+			const output = this.#make("output", {}, ['–']);
+			rows.append(this.#make("span", {}, [label]), output);
+			this.#live_fields.push({ element: output, read: () => stats() ? read(stats()) : '–' });
+		};
+		const place = this.#make("output", {}, ['–']);
+		rows.append(this.#make("span", {}, ["Runs in"]), place);
+		this.#live_fields.push({ element: place, read: () => Runner.place === "worker" ? "a background worker" : Runner.place === "page" ? "this page" : '–' });
+		row("Unknowns", (counts) => String(counts.unknowns));
+		row("Time points", (counts) => counts.accepted + (counts.rejected ? " (" + counts.rejected + " rejected)" : ''));
+		row("Iterations", (counts) => counts.iterations + (counts.failed_newton ? " (" + counts.failed_newton + " failed)" : ''));
+		row("Smallest step", (counts) => Number.isFinite(counts.smallest_step) ? Units.readout(counts.smallest_step, "second", 3) : '–');
+		row("Per point", (counts) => counts.accepted ? Units.readout(counts.compute_ms / 1000 / counts.accepted, "second", 3) : '–');
+		section.append(rows);
+		section.append(this.#make('p', { class: "about" }, ["Counted from the operating point; Reset starts again. Unknowns: the size of the matrix. Time points: accepted, and those rejected for their truncation error. Iterations: Newton-Raphson iterations, one LU factorization each, and the solves that failed to converge. Per point: the solving time per accepted time point on this device, the operating point included."]));
+		return section;
+	}
+
+	// Where the simulation runs, in words.
+	static #place_text() {
+		return Runner.place === "worker" ? "in a background worker" : "on this page";
+	}
+
+	// Why the simulation runs on the page (Runner.failure). A browser's own error shows by its name, as storage errors do.
+	static #page_note() {
+		const stutter = ", so the simulation runs on the page itself, where a slow circuit can make drawing and input stutter.";
+		if (location.protocol === "file:") return "This browser could not start a background worker for a page opened from a file" + stutter + " Opened from its web address, the tool can usually start one.";
+		const failure = Runner.failure;
+		const reason = !failure ? '' : failure.name && failure.name !== "Error" ? failure.name : failure.message;
+		return "This browser could not start a background worker" + (reason ? " (" + reason + ')' : '') + stutter;
 	}
 
 	static #render_part(panel, part) {
@@ -1129,11 +1259,12 @@ class App {
 		return group;
 	}
 
-	static #show_validation(results) {
+	// source: the references' description (Reference.source), from wherever the tests ran.
+	static #show_validation(results, source) {
 		const body = this.#elements.validation_body;
 		body.replaceChildren();
 		const passed = results.filter((result) => result.passed).length;
-		this.#elements.validation_summary.textContent = passed + " of " + results.length + " tests passed in this browser. Every value must stay within its limit. References: " + Reference.source.simulator + '.';
+		this.#elements.validation_summary.textContent = passed + " of " + results.length + " tests passed in this browser, " + this.#place_text() + ". Every value must stay within its limit. References: " + source.simulator + '.';
 		for (const result of results) {
 			const block = this.#make("section", { class: "test " + (result.passed ? "passed" : "failed") }, []);
 			block.append(this.#make("h3", {}, [(result.passed ? "Passed" : "Failed") + "  ·  " + result.group + ": " + result.title]));
@@ -1145,9 +1276,9 @@ class App {
 			block.append(table);
 			body.append(block);
 		}
-		const source = this.#make("section", { class: "test" }, [this.#make("h3", {}, ["About the references"])]);
-		for (const key of ["build", "constants", "resampling"]) source.append(this.#make('p', { class: "about" }, [Reference.source[key]]));
-		body.append(source);
+		const about = this.#make("section", { class: "test" }, [this.#make("h3", {}, ["About the references"])]);
+		for (const key of ["build", "constants", "resampling"]) about.append(this.#make('p', { class: "about" }, [source[key]]));
+		body.append(about);
 	}
 
 	// How the first terminal of a part is called in the panel.

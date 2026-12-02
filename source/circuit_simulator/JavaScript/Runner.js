@@ -1,0 +1,202 @@
+/*
+	circuit_simulator: runs the simulation (Simulation.js) in a background worker (Worker.js), so a slow circuit never
+	freezes drawing or input; or on the page itself when a worker cannot start (some browsers refuse workers on a page
+	opened from disk). place says which, and the interface shows it (App).
+
+	Commands go out in order and their answers come back in order. Each load starts a new generation: answers from an
+	older one are dropped, so a late answer never shows results of a circuit that has changed since. busy is true while
+	an answer of the present generation is on its way; App sends the next advance only after it arrives, so the worker
+	never builds a backlog.
+	On the page, the same Simulation runs the same commands in the same order, so the results are the same, bit for bit
+	(the same JavaScript engine running the same code). Commands and answers are copied there as postMessage copies them
+	(structuredClone, the answers' arrays transferred), so the interface and the simulation never share an object, and
+	answers come back on a later task, as from a worker.
+*/
+class Runner {
+	/////////////////////////// Static
+
+	/////////// Variables
+
+	// "worker", or "page" when no worker could start. Set by start().
+	static place = null;
+	// Why the worker could not start, or null: the browser's error, or an Error whose message says what happened ("no answer within 5 s").
+	static failure = null;
+	static generation = 0;
+
+	static #worker = null;
+	static #simulation = null;
+	static #queue = [];
+	static #draining = false;
+	static #pending = 0;
+	static #on_answer = null;
+	static #validation = null;
+
+	// How long the worker may take to say it is ready before the page runs the simulation itself.
+	static #start_timeout = 5000;
+
+
+	/////////// APIs
+
+	/*
+		Starts the worker, or falls back to the page. on_answer receives every snapshot and error of the present
+		generation. Commands sent before it finishes wait, then go out in order.
+	*/
+	static async start(on_answer) {
+		this.#on_answer = on_answer;
+		try {
+			this.#worker = await this.#start_worker();
+			this.place = "worker";
+		}
+		catch (error) {
+			this.failure = error;
+			this.#simulation = new Simulation();
+			this.place = "page";
+		}
+		const waiting = this.#queue;
+		this.#queue = [];
+		for (const command of waiting) this.#send(command);
+	}
+
+	static get busy() {
+		return this.#pending > 0;
+	}
+
+	// A new circuit: a new generation, so answers about the old one are dropped. probes: [{ id, node }].
+	static load(netlist, options, max_step, probes) {
+		this.generation++;
+		this.#pending = 1;
+		this.#send({ type: "load", generation: this.generation, netlist: netlist, options: options, max_step: max_step, probes: probes });
+	}
+
+	// Solves forward to circuit time until, within budget milliseconds of the solving thread's time.
+	static advance(until, budget) {
+		this.#pending++;
+		this.#send({ type: "advance", generation: this.generation, until: until, budget: budget });
+	}
+
+	static set_switch(id, closed) {
+		this.#send({ type: "switch", generation: this.generation, id: id, closed: closed });
+	}
+
+	static set_probes(probes) {
+		this.#send({ type: "probes", generation: this.generation, probes: probes });
+	}
+
+	// Nothing to simulate any more: drops the engine and every answer still on its way.
+	static unload() {
+		this.generation++;
+		this.#pending = 0;
+		this.#send({ type: "unload", generation: this.generation });
+	}
+
+	/*
+		Runs every validation test where the simulation runs. Resolves to { results, source } (source: Reference.source).
+		While the tests run, asking again gives the same promise.
+	*/
+	static validate() {
+		if (this.#validation) return this.#validation.promise;
+		const validation = {};
+		validation.promise = new Promise((resolve, reject) => {
+			validation.resolve = resolve;
+			validation.reject = reject;
+		});
+		this.#validation = validation;
+		if (this.place === "worker") this.#send({ type: "validate" });
+		else this.#load_reference().then(() => this.#send({ type: "validate" }), (error) => this.#receive({ type: "error", command: "validate", message: error.message }));
+		return validation.promise;
+	}
+
+
+	/////////// Helpers
+
+	static #start_worker() {
+		return new Promise((resolve, reject) => {
+			let worker = null;
+			try {
+				worker = new Worker("JavaScript/Worker.js");
+			}
+			catch (error) {
+				reject(error);
+				return;
+			}
+			const timer = setTimeout(() => {
+				worker.terminate();
+				reject(new Error("no answer within " + this.#start_timeout / 1000 + " s"));
+			}, this.#start_timeout);
+			// The browser reports the error itself, in its console, with the file and line.
+			worker.onerror = () => {
+				clearTimeout(timer);
+				worker.terminate();
+				reject(new Error("its scripts did not load"));
+			};
+			worker.onmessage = (event) => {
+				if (!event.data || event.data.type !== "ready") return;
+				clearTimeout(timer);
+				worker.onmessage = (message) => this.#receive(message.data);
+				worker.onerror = (failure) => this.#crashed(failure);
+				resolve(worker);
+			};
+		});
+	}
+
+	static #send(command) {
+		if (this.#worker) {
+			this.#worker.postMessage(command);
+			return;
+		}
+		this.#queue.push(structuredClone(command));
+		if (!this.place || this.#draining) return;
+		this.#draining = true;
+		setTimeout(() => this.#drain(), 0);
+	}
+
+	// The page's stand-in for the worker: runs the commands queued so far, in order, and answers each like a message. Commands sent while answering wait for the next task, so the page can draw in between.
+	static #drain() {
+		this.#draining = false;
+		const commands = this.#queue;
+		this.#queue = [];
+		for (const command of commands) {
+			let answer = null;
+			try {
+				if (command.type === "validate" && typeof Reference === "undefined") throw new Error("Reference.js is not loaded.");
+				answer = this.#simulation.handle(command);
+			}
+			catch (error) {
+				answer = { message: { type: "error", command: command.type, generation: command.generation, message: String(error && error.message ? error.message : error) }, transfer: [] };
+			}
+			if (answer) this.#receive(structuredClone(answer.message, { transfer: answer.transfer }));
+		}
+	}
+
+	static #receive(message) {
+		if (message.type === "validation" || (message.type === "error" && message.command === "validate")) {
+			const waiting = this.#validation;
+			this.#validation = null;
+			if (!waiting) return;
+			if (message.type === "validation") waiting.resolve({ results: message.results, source: message.source });
+			else waiting.reject(new Error(message.message));
+			return;
+		}
+		if (message.generation !== this.generation) return;
+		// Only load and advance answer; an error about another command leaves the count alone.
+		if ((message.command === "load" || message.command === "advance") && this.#pending > 0) this.#pending--;
+		this.#on_answer(message);
+	}
+
+	// An error the worker did not catch: it is reported like a failed command, and the worker keeps its place.
+	static #crashed(event) {
+		this.#pending = 0;
+		this.#on_answer({ type: "error", command: null, generation: this.generation, message: "The background worker stopped: " + (event && event.message ? event.message : "unknown error") + '.' });
+	}
+
+	static #load_reference() {
+		if (typeof Reference !== "undefined") return Promise.resolve();
+		return new Promise((resolve, reject) => {
+			const script = document.createElement("script");
+			script.src = "JavaScript/Reference.js";
+			script.onload = () => resolve();
+			script.onerror = () => reject(new Error("Could not load the ngspice references (JavaScript/Reference.js)."));
+			document.head.append(script);
+		});
+	}
+}

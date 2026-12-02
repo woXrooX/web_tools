@@ -267,15 +267,29 @@ class Circuit {
 			const first = add(wire.points[0][0], wire.points[0][1]);
 			for (const point of wire.points) join(first, add(point[0], point[1]));
 		}
-		// Junctions: a registered point anywhere on a wire joins it, and splits the wire's segment for the flow graph.
+		/*
+			Junctions: a registered point anywhere on a wire joins it, and splits the wire's segment for the flow graph.
+			A level or upright segment looks only at the points of its row or column, so compiling stays fast on large
+			boards; a slanted one looks at every point.
+		*/
+		const rows = new Map();
+		const columns = new Map();
+		for (const entry of points) {
+			const [x, y] = entry[1];
+			if (!rows.has(y)) rows.set(y, []);
+			rows.get(y).push(entry);
+			if (!columns.has(x)) columns.set(x, []);
+			columns.get(x).push(entry);
+		}
 		const segments = [];
 		for (const wire of document.wires) {
 			const first = this.key(wire.points[0][0], wire.points[0][1]);
 			for (let index = 0; index < wire.points.length - 1; index++) {
 				const a = wire.points[index];
 				const b = wire.points[index + 1];
+				const candidates = a[1] === b[1] ? rows.get(a[1]) : a[0] === b[0] ? columns.get(a[0]) : points;
 				const stops = [];
-				for (const [key, point] of points) {
+				for (const [key, point] of candidates) {
 					if (!this.on_segment(point, a, b)) continue;
 					join(key, first);
 					stops.push({ key: key, point: point, along: Math.abs(point[0] - a[0]) + Math.abs(point[1] - a[1]) });

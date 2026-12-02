@@ -14,8 +14,8 @@ const vm = require("node:vm");
 
 const tool_folder = path.join(__dirname, "..");
 
-// The engine (protocol: MAP), in the page's order.
-const engine_files = ["JavaScript/Physics.js", "JavaScript/Units.js", "JavaScript/Matrix.js", "JavaScript/Models.js", "JavaScript/Devices.js", "JavaScript/Topology.js", "JavaScript/Engine.js", "JavaScript/Validation.js"];
+// The engine (protocol: MAP), in the page's order. Worker.js imports the same files in the same order.
+const engine_files = ["JavaScript/Physics.js", "JavaScript/Units.js", "JavaScript/Matrix.js", "JavaScript/Models.js", "JavaScript/Devices.js", "JavaScript/Topology.js", "JavaScript/Engine.js", "JavaScript/Validation.js", "JavaScript/Simulation.js"];
 
 // The interface files that turn a saved circuit into a netlist without the DOM, in the page's order, after the engine.
 const circuit_files = ["JavaScript/Spectrum.js", "JavaScript/Parts.js", "JavaScript/Circuit.js"];
@@ -29,6 +29,7 @@ const reference_file = "JavaScript/Reference.js";
 */
 function load(files) {
 	check_order(files);
+	check_worker();
 	for (const file of files) {
 		const full_path = path.join(tool_folder, file);
 		vm.runInThisContext(file_system.readFileSync(full_path, "utf8"), { filename: full_path });
@@ -52,6 +53,14 @@ function check_order(files) {
 		if (position < previous) throw fail("index.html loads " + file + " earlier than this list does.");
 		previous = position;
 	}
+}
+
+// Throws when Worker.js does not import exactly the engine files, in the same order.
+function check_worker() {
+	const worker = file_system.readFileSync(path.join(tool_folder, "JavaScript", "Worker.js"), "utf8");
+	const call = worker.match(/importScripts\(([^)]*)\);/);
+	const imported = call ? Array.from(call[1].matchAll(/"([^"]+)"/g), (match) => "JavaScript/" + match[1]) : [];
+	if (imported.join() !== engine_files.join()) throw Object.assign(new Error("Worker.js imports " + (imported.join(", ") || "nothing") + ", not the engine files " + engine_files.join(", ") + ". Update Worker.js or the lists in Tests/load.js."), { code: "page_order" });
 }
 
 // An error from load() as text: a page-order error by its message alone, any other error by its stack, which names the file and line.

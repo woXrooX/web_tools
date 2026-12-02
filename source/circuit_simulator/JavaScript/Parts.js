@@ -323,13 +323,16 @@ class Parts {
 		return this.types[part.type].elements(part, nodes).map((element) => Object.assign(element, { part: part.id }));
 	}
 
-	// The part's reading from the engine: voltage from terminal 0 to 1, current into terminal 0, power absorbed.
-	static reading(part, engine, elements) {
+	/*
+		The part's reading: voltage from terminal 0 to 1, current into terminal 0, power absorbed. results: anything with
+		measure(id) giving an element's { voltage, current, power }, such as App's view of a snapshot.
+	*/
+	static reading(part, results, elements) {
 		let current = 0;
 		let power = 0;
 		let voltage = 0;
 		for (const element of elements) {
-			const measured = engine.measure(element.id);
+			const measured = results.measure(element.id);
 			if (!measured) continue;
 			current += measured.current;
 			power += measured.power;

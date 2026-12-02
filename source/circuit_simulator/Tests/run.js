@@ -1,6 +1,7 @@
 /*
 	circuit_simulator: runs the tests in Node, without a browser: the validation tests of the physics (Validation.js,
-	protocol: VALIDATION), then the tests of saved files and examples (files.js).
+	protocol: VALIDATION), then the tests of saved files and examples (files.js), then the tests of the simulation the
+	background worker runs (simulation.js).
 
 	Usage: node Tests/run.js [test id ...]
 	It works from any folder, since files are found from this file's place. With test ids, only those tests run.
@@ -28,10 +29,12 @@ function main() {
 	}
 	const validation = lookup("Validation");
 	const reference = lookup("Reference");
-	// Every test by id, in order: the validation tests, then the file tests.
+	// Every test by id, in order: the validation tests, then the file tests, then the simulation tests.
 	const runners = new Map();
 	for (const test of validation.tests) runners.set(test.id, () => validation.run(test.id));
-	for (const test of require(path.join(__dirname, "files.js")).tests(lookup)) runners.set(test.id, () => run_file_test(test));
+	for (const file of ["files.js", "simulation.js"]) {
+		for (const test of require(path.join(__dirname, file)).tests(lookup)) runners.set(test.id, () => run_test(test));
+	}
 	const known = Array.from(runners.keys());
 	const requested = process.argv.slice(2);
 	const unknown = requested.filter((id) => !known.includes(id));
@@ -54,8 +57,8 @@ function main() {
 	return passed === ids.length ? 0 : 1;
 }
 
-// A test from files.js, run the way Validation.run runs a validation test, with the same result shape.
-function run_file_test(test) {
+// A test from files.js or simulation.js, run the way Validation.run runs a validation test, with the same result shape.
+function run_test(test) {
 	const result = { id: test.id, group: test.group, title: test.title, about: test.about, passed: false, checks: [], error: null };
 	try {
 		result.checks = test.run();

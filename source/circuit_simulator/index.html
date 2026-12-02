@@ -841,7 +841,7 @@
 		<section class="scope" id="scope" hidden aria-label="Scope">
 			<header>
 				<strong>Scope</strong>
-				<span id="scope_window">Probed voltages over the last 5 seconds of wall-clock time</span>
+				<span id="scope_window">Probed voltages over the last 5 ms of circuit time</span>
 				<button type="button" id="scope_toggle">Hide</button>
 			</header>
 			<canvas id="scope_canvas"></canvas>
@@ -876,10 +876,12 @@
 <script src="JavaScript/Topology.js"></script>
 <script src="JavaScript/Engine.js"></script>
 <script src="JavaScript/Validation.js"></script>
+<script src="JavaScript/Simulation.js"></script>
 <script src="JavaScript/Spectrum.js"></script>
 <script src="JavaScript/Parts.js"></script>
 <script src="JavaScript/Circuit.js"></script>
 <script src="JavaScript/Store.js"></script>
+<script src="JavaScript/Runner.js"></script>
 <script src="JavaScript/Board.js"></script>
 <script src="JavaScript/Scope.js"></script>
 <script src="JavaScript/Editor.js"></script>
@@ -968,7 +970,7 @@
 		2. Reference checks: the same circuits run in ngspice. Its results are saved with the netlist, the options and the ngspice version, and this tool must match them within a stated tolerance.
 		3. Conservation checks in every test: the current balance at every node is within tolerance, and the power delivered equals the power absorbed within tolerance.
 		4. Logic: every gate and block is tested on all input combinations where that is feasible, and its delays are compared with level 1 or the datasheet.
-		The tests run in the browser (Validate in the footer) and in Node without a browser (node Tests/run.js), with the same verdicts and limits. Values match bit for bit for linear circuits. With diodes, the values of voltages and currents agree to nine or more significant digits, while the conservation ratios, which measure round-off itself, can differ more and stay far below 1 (see "Units and numbers"). This repo has no build step: anyone can run them.
+		The tests run in the browser (Validate in the footer, where the simulation runs: the background worker or the page, with the same results bit for bit) and in Node without a browser (node Tests/run.js), with the same verdicts and limits. Values match bit for bit for linear circuits. With diodes, the values of voltages and currents agree to nine or more significant digits, while the conservation ratios, which measure round-off itself, can differ more and stay far below 1 (see "Units and numbers"). This repo has no build step: anyone can run them.
 
 		NEVER
 		Fake it: animations, glow or numbers that the solver did not compute. Current animation and LED brightness come from computed currents.
@@ -1009,19 +1011,24 @@
 		JavaScript/Topology.js: structural checks (no ground, floating nodes, source loops, risky switches).
 		JavaScript/Engine.js: Newton-Raphson, DC operating point (gmin and source stepping), transient with truncation error control and breakpoints, conservation checks.
 		JavaScript/Validation.js: the tests; JavaScript/Reference.js: ngspice results, loaded only by the validation panel.
+		JavaScript/Simulation.js: one running simulation: an Engine that answers commands (load, advance, switch, probes, validate) with snapshots of plain data. The same code runs in the worker and on the page.
+		JavaScript/Worker.js (not a script tag; Runner.js starts it): the background worker. It imports the engine files and Simulation.js in this order and answers Runner's commands.
 		Reference/ (never loaded by the page): the ngspice netlists and make_reference.py, which writes Reference.js (python3 make_reference.py /path/to/ngspice). Keep them: they reproduce the reference data, and new tests add netlists here.
-		Tests/ (never loaded by the page): run.js runs every test in Node (node Tests/run.js [test id ...]): the validation tests, then files.js, the tests of saved files and examples; bench.js times fixed circuits (node Tests/bench.js [samples]); load.js loads the tool's scripts for them, in the page's order. Files/milestone_1.json is a file in milestone 1's format: keep it as it is. They use Validation.format (the panel's number format) and Validation.netlist (the test circuits).
+		Tests/ (never loaded by the page): run.js runs every test in Node (node Tests/run.js [test id ...]): the validation tests, then files.js, the tests of saved files and examples, then simulation.js, the tests of the simulation the worker runs; bench.js times fixed circuits (node Tests/bench.js [samples]); load.js loads the tool's scripts for them, in the page's order, and checks Worker.js's list. Files/milestone_1.json is a file in milestone 1's format: keep it as it is. They use Validation.format (the panel's number format) and Validation.netlist (the test circuits).
 		Interface:
 		JavaScript/Spectrum.js: an LED's glow color from its dominant wavelength (CIE).
 		JavaScript/Parts.js: the part catalog: symbols, values, netlist elements, ratings.
 		JavaScript/Circuit.js: the document and its file format (each field's unit and default, versions, migrations), the loader (read, which lists its repairs), the examples, compile (document to netlist) and wire current flows.
 		JavaScript/Store.js: the circuits kept in this browser (IndexedDB, or memory when storage is unavailable), and the hand-over of milestone 1's localStorage circuit.
+		JavaScript/Runner.js: runs the simulation in the background worker, or on the page when no worker can start; sends commands in order and drops the answers of older circuits.
 		JavaScript/Board.js: camera, drawing, hit testing. JavaScript/Scope.js: the scope.
-		JavaScript/Editor.js: input, tools, moving and wiring, undo. JavaScript/App.js: start-up, run loop, sidebar, the circuit menu, saving, files, toasts, validation panel.
+		JavaScript/Editor.js: input, tools, moving and wiring, undo. JavaScript/App.js: start-up, the run loop (asks the simulation for circuit time, shows its snapshots), sidebar, statistics, the circuit menu, saving, files, toasts, validation panel.
 
 		INVARIANTS
 		Every rule from SCIENTIFIC ACCURACY COMES FIRST down to NEVER is an invariant.
-		The engine files never touch the DOM, so the same code runs in the browser and in Node (validation without a browser). Tests/load.js lists them in the page's order and stops when index.html changes it: a new engine file goes into its list.
+		The engine files never touch the DOM, so the same code runs in the browser, in the worker and in Node (validation without a browser). Tests/load.js lists them in the page's order and stops when index.html or Worker.js changes it: a new engine file goes into index.html, Worker.js's importScripts and load.js's list, in the same place.
+		App never holds the engine: it sends commands through Runner and draws the snapshots that come back. Commands and answers are plain data that postMessage can copy (no functions, no class instances). The worker and the page run the same Simulation code with the same commands, so their answers are the same bit for bit.
+		Where an advance stops, at its circuit time or its time budget, never changes the time points or the results (Engine.advance; Tests/simulation.js checks it). One advance is on its way at a time, and an answer about an older circuit is dropped.
 		Every edit compiles the document again and restarts from the DC operating point (t = 0). Only switches and buttons change a running circuit, as breakpoints.
 		A part with an open end is left out of the netlist and reported, never simulated as connected.
 		Current dots exist only where the current is determined (bridges of a node's wire graph); their speed is proportional to the computed current.
@@ -1041,7 +1048,7 @@
 		7. Add it to Parts.types and Parts.order, with its symbol, terminals, box and values. Its fields are part of the file format: their units and defaults are listed in Parts.types, which Circuit.js's format description points to.
 
 		CHECKLIST: adding a device kind to the engine
-		A class in Devices.js with setup(engine), load(engine), measure(engine), and breakpoint_after(time) or sync(engine) when it needs them; its kind in Engine's #kinds; its DC path and loop rules in Topology.js; tests in Validation.js, run with node Tests/run.js.
+		A class in Devices.js with setup(engine), load(engine), measure(engine), and breakpoint_after(time) or sync(engine) when it needs them; its kind in Engine's #kinds; its DC path and loop rules in Topology.js; tests in Validation.js, run with node Tests/run.js. Its netlist element is plain data (it crosses to the worker). A new engine file goes into index.html, Worker.js and Tests/load.js.
 
 		MANUAL TESTS before finishing
 		Every validation test passes in Node (node Tests/run.js) and in the browser (Validate in the footer).
@@ -1053,6 +1060,8 @@
 		Reload: the circuit, its switch positions and the view come back. Save, then open the .json: it opens as a new circuit named after the saved one.
 		Circuit menu: New, rename, switch, Duplicate, Delete and Undo, an example; reload after each. A .json dropped on the board opens as a new circuit.
 		Storage: a private window or blocked storage shows "Not saved" and still works for the page's life; iPad portrait width.
+		Worker: Statistics says "a background worker" and Validate says "in a background worker". Opened from a file (Chromium refuses it a worker), the sidebar says "Runs on this page" and why, Dismiss hides it, and everything still works.
+		A slow circuit (hundreds of branches from one node, so the matrix fills in): drawing, panning, zooming and editing stay smooth, and the readout says the rate reached.
 
 		DECISIONS
 		Added: the owner's first rule, scientific accuracy above speed, looks, ease of use and features.
@@ -1075,6 +1084,14 @@
 		Added: Save writes the circuit's name and names the file after it; Open, and a .json dropped on the board, add the file as a new circuit.
 		Kept: an edit saves at once (a save commits in about a millisecond); panning, zooming and typing a name save 300 ms after they stop.
 		Kept: two tabs that edit the same circuit both save it, and the last save wins, as in infinite_canvas.
+		Added: the engine runs in a background worker (roadmap step 1.3). Simulation.js answers commands with snapshots: voltages and readings as typed arrays, every accepted scope point, the engine's counts; their arrays are transferred, not copied. Runner.js numbers each circuit it loads and drops the answers of older ones. Compiling stays on the page: the board needs its maps, and the worker gets the netlist.
+		Added: one advance on its way at a time, within a budget of its thread's time: 16 ms in the worker, 12 ms on the page, where it shares the frame with drawing. Each asks for rate times the wall-clock time since the last (at most 0.1 s), once per frame; in the worker, an answer that fell short of its request is followed by the next at once, so a slow circuit keeps the worker busy. A hidden page asks for nothing.
+		Added: when no worker can start (Chromium refuses one to a page opened from a file), the same Simulation runs on the page, with commands and answers copied as postMessage copies them. The sidebar says so and why until dismissed; Statistics always says where it runs.
+		Added: engine statistics in the settings panel, as SPICE's acct option reports them: where it runs, unknowns, time points and rejected ones, Newton iterations and failed solves, the smallest step, solving time per point.
+		Measured for step 1.3 (Chromium 158, development container): a board of 1,203 parts and 403 unknowns whose matrix fills in, about 40 ms per time point. With the worker the page drew 56 to 59 frames per second, also while panning, zooming and deleting a part; on the page, 21 to 34. The worker and the page gave the same answers bit for bit: all 52 validation values, and 13,243 numbers of a scripted LED example run.
+		Kept: no new example for step 1.3. Every circuit shows where it runs and its statistics, and a circuit slow enough to need the worker today (hundreds of branches from one node) would stop being slow with the sparse solver (1.4), while making the examples test take minutes.
+		Fixed: the scope's caption said "the last 5 seconds of wall-clock time", which is false whenever the engine falls behind. It now gives its window in circuit time: 5 times the rate.
+		Fixed: compiling looked at every point for every wire segment; a level or upright segment now looks only at its row or column (2,403 parts: 29 ms to 12 ms in Node). The output is unchanged, compared on 302 boards.
 	*/
 
 	App.start();

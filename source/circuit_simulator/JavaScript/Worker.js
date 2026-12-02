@@ -1,0 +1,25 @@
+/*
+	circuit_simulator: the background worker. It runs the simulation (Simulation.js) away from the page, so a slow circuit
+	never stops drawing or input (roadmap step 1.3).
+	It loads the engine files in the page's order (Tests/load.js checks this list against index.html), says "ready", then
+	answers every command Runner.js sends with Simulation.handle, in the order they come. Reference.js, the ngspice
+	results, loads only when the validation tests run. An error in a command goes back as { type: "error" } instead of
+	stopping the worker.
+*/
+importScripts("Physics.js", "Units.js", "Matrix.js", "Models.js", "Devices.js", "Topology.js", "Engine.js", "Validation.js", "Simulation.js");
+
+const simulation = new Simulation();
+
+self.onmessage = (event) => {
+	const command = event.data;
+	try {
+		if (command.type === "validate" && typeof Reference === "undefined") importScripts("Reference.js");
+		const answer = simulation.handle(command);
+		if (answer) self.postMessage(answer.message, answer.transfer);
+	}
+	catch (error) {
+		self.postMessage({ type: "error", command: command.type, generation: command.generation, message: String(error && error.message ? error.message : error) });
+	}
+};
+
+self.postMessage({ type: "ready" });

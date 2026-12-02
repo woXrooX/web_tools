@@ -28,6 +28,8 @@
 	The DC operating point is the state at t = 0, as in SPICE: the circuit has been powered forever before t = 0.
 
 	Circuit time is separate from wall-clock time: advance() solves up to a circuit time within a wall-clock budget.
+	Its time points never depend on where a call stops, so a run split into many calls gives the same results, bit for
+	bit; the background worker relies on it (Simulation.js, Tests/simulation.js).
 
 	Netlist: { node_count, elements } where node 0 is ground, and elements are { id, kind, nodes, ... } as in Devices.js.
 */
@@ -84,7 +86,8 @@ class Engine {
 	unconverged = false;
 	max_step = Infinity;
 	min_step = 0;
-	stats = { accepted: 0, rejected: 0, iterations: 0, failed_newton: 0 };
+	// Counts for the statistics panel and Tests/bench.js. smallest_step: the shortest accepted time step, in seconds.
+	stats = { accepted: 0, rejected: 0, iterations: 0, failed_newton: 0, smallest_step: Infinity };
 	on_sample = null;
 	failure = null;
 
@@ -254,8 +257,9 @@ class Engine {
 	}
 
 	/*
-		Solves forward in circuit time up to until, or until the wall clock reaches deadline (performance.now() milliseconds).
-		Returns { ok, time } or { ok: false, message }.
+		Solves forward in circuit time until now reaches until (the last time point may pass it), or until the wall clock
+		passes deadline (performance.now() milliseconds), checked before each time point. The time points themselves
+		never look at until or deadline. Returns { ok, time } or { ok: false, message }.
 	*/
 	advance(until, deadline = Infinity) {
 		if (this.failure) return this.failure;
@@ -546,6 +550,7 @@ class Engine {
 		this.state1 = this.#states[1];
 		this.#saved.set(this.solution);
 		this.stats.accepted++;
+		if (step < this.stats.smallest_step) this.stats.smallest_step = step;
 		if (this.on_sample) this.on_sample(this.now);
 	}
 
