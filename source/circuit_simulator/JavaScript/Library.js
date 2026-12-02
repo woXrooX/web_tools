@@ -1,0 +1,289 @@
+/*
+	circuit_simulator: the part library. It finds part types by name, search word, part number and value, reads the
+	values quick add sets, finds parts on the board by name, lists the types that can replace a placed part, and keeps
+	the types placed last. No DOM: Node tests it (Tests/library.js), and App.js draws it.
+
+	Every part type (Parts.types) has a name (its label), a category (Parts.categories), search words, a one-line
+	summary and its model's source (Parts.source).
+
+	A query is words and values in any order: "r 4.7k", "c 100 nF", "led red", "sine 5V 1kHz", "R12".
+	- A word matches a part type's terms: the words of its name, its id prefix (R, C, GND), its category, its search
+	  words, and for a vendor part its model's part number, name and kind. Case, accents and punctuation do not matter.
+	  A word matches a term it equals or begins; a word of three or more characters also matches inside a term, so
+	  "4148" finds the 1N4148.
+	- A value is a number with an optional SI prefix and unit, read by Units.parse as the value fields read it: 4.7k,
+	  100n, 100 nF, 5 V, 1 kHz. A number and its prefix or unit may be typed apart ("4.7 kΩ"). Values set the type's
+	  quick fields (Parts.types[type].quick, or every value field in order): a value with a unit sets the first field
+	  of that unit not yet set, then each value without a unit sets the next field not yet set. So "r 4.7k" is a
+	  4.7 kΩ resistor, "r 4.7k 0.5W" one rated 0.5 W, and "sine 5V 1kHz" a sine of 5 V at 1 kHz.
+	- Every word must be one of the type's terms or one of its values, or the type is not listed.
+	- A value out of its field's range, or values the type refuses together (Parts.types[type].valid), give a result
+	  that says why and cannot be placed. When no word matched the type, only values, such a result is left out:
+	  "4.7k" lists the resistor, not a capacitor of 4.7 kF.
+	- A word that starts like a number but is neither a value nor a term ("4k7", "1meg") adds a note on how to write
+	  it. Nothing is guessed.
+	Results are ranked by how well their words matched (#scores); values add nothing. Ties keep the library's order
+	(Parts.order). A query that is the name of a part on the board (R12, in any case) lists that part first; one that
+	begins names and has a digit (R1) lists those parts after the library's results.
+*/
+class Library {
+	/////////////////////////// Static
+
+	/////////// Variables
+
+	// How many part types recent() keeps.
+	static recent_limit = 6;
+
+	// How well a word matches a part type, best first: its id prefix, a word of its name, one of its other terms, the beginning of a word of its name, of another term, the inside of a term.
+	static #scores = { prefix: 6, name: 5, word: 4, name_start: 3, word_start: 2, inside: 1 };
+
+	// How many parts on the board a beginning of names lists.
+	static #board_limit = 8;
+
+	// A number alone, with no prefix or unit.
+	static #number = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+
+	// Part ids in order, with numbers compared as numbers (R2 before R10).
+	static #names = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+
+	// The terms of each part type, made on first use; and the units of every value field but "none".
+	static #terms = new Map();
+	static #units = null;
+
+
+	/////////// APIs
+
+	// The categories that have parts, in order, each with its part types in the library's order.
+	static categories() {
+		const list = [];
+		for (const category of Parts.categories) {
+			const types = Parts.order.filter((type) => Parts.types[type].category === category.key);
+			if (types.length) list.push({ key: category.key, label: category.label, types: types });
+		}
+		return list;
+	}
+
+	/*
+		The results for a query, best first, and notes on what in it could not be read: { results, notes }. parts: the
+		parts on the board. A result is { kind: "part", type, values, problem, score }, where values are the fields the
+		query set and problem says why it cannot be placed, or null; or { kind: "board", id, type }. An empty query lists
+		every part type, the recent ones first (recent: types, newest first).
+	*/
+	static search(query, parts = [], recent = []) {
+		const text = String(query).trim();
+		if (!text) {
+			const types = this.recent(recent).concat(Parts.order);
+			return { results: types.filter((type, index) => types.indexOf(type) === index).map((type) => ({ kind: "part", type: type, values: {}, problem: null, score: 0 })), notes: [] };
+		}
+		const tokens = this.#tokens(text);
+		const library = [];
+		for (const type of tokens.length ? Parts.order : []) {
+			const result = this.#match_type(type, tokens);
+			if (result) library.push(result);
+		}
+		library.sort((a, b) => b.score - a.score || Parts.order.indexOf(a.type) - Parts.order.indexOf(b.type));
+		const name = text.toLowerCase();
+		const exact = parts.filter((part) => part.id.toLowerCase() === name);
+		const begun = /\d/.test(name) ? parts.filter((part) => part.id.toLowerCase() !== name && part.id.toLowerCase().startsWith(name)) : [];
+		begun.sort((a, b) => this.#names.compare(a.id, b.id));
+		const board = (list) => list.map((part) => ({ kind: "board", id: part.id, type: part.type }));
+		return { results: board(exact).concat(library, board(begun.slice(0, this.#board_limit))), notes: this.#notes(tokens) };
+	}
+
+	// The value fields of a type that quick add sets, in order: Parts.types[type].quick, or every value field.
+	static quick_fields(type) {
+		const definition = Parts.types[type];
+		return definition.quick || definition.values.map((field) => field.key);
+	}
+
+	// A type's values: its defaults, with the given ones over them.
+	static values(type, values = {}) {
+		const all = {};
+		for (const field of Parts.types[type].values) all[field.key] = field.initial;
+		return Object.assign(all, values);
+	}
+
+	// A part of a type with these values, off the board: what a result would place, for showing its caption.
+	static sample(type, values = {}) {
+		const part = Parts.create(type, 0, 0, []);
+		Object.assign(part.values, values);
+		return part;
+	}
+
+	// The part types that can replace a part of this type and keep its wires: those with the same pins at the same places.
+	static replacements(type) {
+		const pins = JSON.stringify(Parts.types[type].terminals);
+		return Parts.order.filter((other) => other !== type && JSON.stringify(Parts.types[other].terminals) === pins);
+	}
+
+	/*
+		A part of another type in a placed part's place: the same grid point and rotation, so its pins land where the old
+		one's were and its wires stay connected. It keeps the old id when the prefixes match (V1 stays V1), otherwise
+		takes the next free id of its own prefix. Its values are the new type's defaults. null when the pins differ.
+	*/
+	static replacement(part, type, parts) {
+		if (!this.replacements(part.type).includes(type)) return null;
+		const created = Parts.create(type, part.x, part.y, parts.filter((item) => item !== part));
+		if (Parts.types[type].prefix === Parts.types[part.type].prefix) created.id = part.id;
+		created.rotation = part.rotation;
+		return created;
+	}
+
+	// Recent part types, newest first: type first when given, then the list's known types, without repeats, at most recent_limit.
+	static recent(list, type = null) {
+		const known = Array.isArray(list) ? list.filter((item) => typeof item === "string" && Object.hasOwn(Parts.types, item)) : [];
+		const all = (type ? [type] : []).concat(known);
+		return all.filter((item, index) => all.indexOf(item) === index).slice(0, this.recent_limit);
+	}
+
+
+	/////////// Helpers
+
+	// The query's words, each { text, normal, value }. A number and the prefix or unit typed apart after it are one word.
+	static #tokens(text) {
+		const words = text.split(/[\s,;]+/).filter(Boolean);
+		const tokens = [];
+		for (let index = 0; index < words.length; index++) {
+			let word = words[index];
+			const next = words[index + 1];
+			if (next !== undefined && this.#number.test(word) && /^[^\d.+-]/.test(next) && this.#value(word + next)) {
+				word += next;
+				index++;
+			}
+			tokens.push({ text: word, normal: this.#normal(word), value: this.#value(word) });
+		}
+		return tokens.filter((token) => token.normal || token.value);
+	}
+
+	// A typed value, { number, unit } with unit null when none was typed, or null when the text is no value.
+	static #value(text) {
+		const bare = Units.parse(text, "none");
+		if (Number.isFinite(bare)) return { number: bare, unit: null };
+		for (const unit of this.#field_units()) {
+			const number = Units.parse(text, unit);
+			if (Number.isFinite(number)) return { number: number, unit: unit };
+		}
+		return null;
+	}
+
+	// The units of every type's value fields, but "none".
+	static #field_units() {
+		if (!this.#units) {
+			const units = new Set();
+			for (const type of Parts.order)
+				for (const field of Parts.types[type].values) units.add(field.unit);
+			units.delete("none");
+			this.#units = Array.from(units);
+		}
+		return this.#units;
+	}
+
+	// A word or term as it is compared: lowercase, without accents or punctuation ("Würth" is wurth, "WL-TMRW" wltmrw).
+	static #normal(text) {
+		return String(text).normalize("NFD").replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+	}
+
+	// A part type's terms: { prefix, name, words } (see the header).
+	static #terms_of(type) {
+		if (this.#terms.has(type)) return this.#terms.get(type);
+		const definition = Parts.types[type];
+		const other = [definition.words || '', definition.category || ''];
+		if (definition.model) {
+			const entry = Models.diodes[definition.model];
+			other.push(definition.model, entry.name, entry.kind);
+		}
+		const terms = { prefix: this.#normal(definition.prefix), name: this.#split(definition.label), words: this.#split(other.join(' ')) };
+		this.#terms.set(type, terms);
+		return terms;
+	}
+
+	// The terms of a text: each word whole, and its pieces between punctuation ("Small-signal" gives smallsignal, small and signal).
+	static #split(text) {
+		const terms = [];
+		for (const word of String(text).split(/\s+/)) {
+			for (const piece of [word].concat(word.split(/[^\p{L}\p{N}]+/u))) {
+				const term = this.#normal(piece);
+				if (term && !terms.includes(term)) terms.push(term);
+			}
+		}
+		return terms;
+	}
+
+	// How well a word matches a type's terms: one of #scores, or 0.
+	static #match_word(word, terms) {
+		const scores = this.#scores;
+		if (word === terms.prefix) return scores.prefix;
+		if (terms.name.includes(word)) return scores.name;
+		if (terms.words.includes(word)) return scores.word;
+		if (terms.name.some((term) => term.startsWith(word))) return scores.name_start;
+		if (terms.words.some((term) => term.startsWith(word))) return scores.word_start;
+		if (word.length >= 3 && terms.name.concat(terms.words).some((term) => term.includes(word))) return scores.inside;
+		return 0;
+	}
+
+	// The result for a type, or null when a word of the query is neither one of its terms nor one of its values.
+	static #match_type(type, tokens) {
+		const terms = this.#terms_of(type);
+		let score = 0;
+		const typed = [];
+		for (const token of tokens) {
+			const match = token.normal ? this.#match_word(token.normal, terms) : 0;
+			if (match) score += match;
+			else if (token.value) typed.push(token.value);
+			else return null;
+		}
+		const values = this.#assign(type, typed);
+		if (!values) return null;
+		const problem = this.#problem(type, values);
+		if (problem && score === 0) return null;
+		return { kind: "part", type: type, values: values, problem: problem, score: score };
+	}
+
+	// The type's quick fields set from typed values (see the header), or null when a value finds no field.
+	static #assign(type, typed) {
+		const definition = Parts.types[type];
+		const fields = this.quick_fields(type).map((key) => definition.values.find((field) => field.key === key));
+		const values = {};
+		const take = (value, fits) => {
+			const field = fields.find((item) => !Object.hasOwn(values, item.key) && fits(item));
+			if (!field) return false;
+			values[field.key] = value.number;
+			return true;
+		};
+		for (const value of typed) {
+			if (value.unit !== null && !take(value, (field) => field.unit === value.unit)) return null;
+		}
+		for (const value of typed) {
+			if (value.unit === null && !take(value, () => true)) return null;
+		}
+		return values;
+	}
+
+	// Why a part of this type cannot take these values, or null: a value outside its field's range, or the type's own rule.
+	static #problem(type, values) {
+		const definition = Parts.types[type];
+		for (const field of definition.values) {
+			if (!Object.hasOwn(values, field.key)) continue;
+			const value = values[field.key];
+			if (!(value >= field.min && value <= field.max)) return field.label + " must be from " + this.#shown(field.min, field) + " to " + this.#shown(field.max, field) + '.';
+		}
+		if (!definition.valid) return null;
+		return definition.valid(this.values(type, values));
+	}
+
+	// A field's value as the panel shows it.
+	static #shown(value, field) {
+		return field.suffix ? Units.format(value, "none").trim() + field.suffix : Units.format(value, field.unit);
+	}
+
+	// Notes on the words that start like a number but are no value and no type's term.
+	static #notes(tokens) {
+		const notes = [];
+		for (const token of tokens) {
+			if (token.value || !/^[+-]?\.?\d/.test(token.text)) continue;
+			if (Parts.order.some((type) => this.#match_word(token.normal, this.#terms_of(type)))) continue;
+			notes.push('“' + token.text + "” is not a value it can read. Write a number with an SI prefix and unit, as 4.7k, 100n or 4.7 kΩ.");
+		}
+		return notes;
+	}
+}

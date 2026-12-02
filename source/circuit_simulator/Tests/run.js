@@ -1,7 +1,7 @@
 /*
 	circuit_simulator: runs the tests in Node, without a browser: the validation tests of the physics (Validation.js,
 	protocol: VALIDATION), then the tests of saved files and examples (files.js), then the tests of the simulation the
-	background worker runs (simulation.js).
+	background worker runs (simulation.js), then the tests of the part library (library.js).
 
 	Usage: node Tests/run.js [test id ...]
 	It works from any folder, since files are found from this file's place. With test ids, only those tests run.
@@ -30,10 +30,10 @@ function main() {
 	}
 	const validation = lookup("Validation");
 	const reference = lookup("Reference");
-	// Every test by id, in order: the validation tests, then the file tests, then the simulation tests.
+	// Every test by id, in order: the validation tests, then the file tests, the simulation tests and the library tests.
 	const runners = new Map();
 	for (const test of validation.tests) runners.set(test.id, () => validation.run(test.id));
-	for (const file of ["files.js", "simulation.js"]) {
+	for (const file of ["files.js", "simulation.js", "library.js"]) {
 		for (const test of require(path.join(__dirname, file)).tests(lookup)) runners.set(test.id, () => run_test(test));
 	}
 	const known = Array.from(runners.keys());
@@ -58,7 +58,7 @@ function main() {
 	return passed === ids.length ? 0 : 1;
 }
 
-// A test from files.js or simulation.js, run the way Validation.run runs a validation test, with the same result shape.
+// A test from files.js, simulation.js or library.js, run the way Validation.run runs a validation test, with the same result shape.
 function run_test(test) {
 	const result = { id: test.id, group: test.group, title: test.title, about: test.about, passed: false, checks: [], error: null };
 	try {
@@ -77,10 +77,12 @@ function print_result(result, milliseconds, validation) {
 	if (!result.passed) console.log("    " + result.about);
 	if (result.error) console.log("    Error: " + result.error);
 	const width = Math.max(0, ...result.checks.map((check) => check.label.length));
-	for (const check of result.checks) {
-		const value = validation.format(check.value, check.unit);
-		console.log((check.passed ? "    " : "  ! ") + check.label.padEnd(width) + "  " + value.padEnd(12) + "limit " + validation.format(check.limit, check.unit));
-	}
+	const values = result.checks.map((check) => validation.format(check.value, check.unit));
+	// The limits line up after the longest value, at least 12 characters in.
+	const value_width = Math.max(12, ...values.map((value) => value.length + 2));
+	result.checks.forEach((check, index) => {
+		console.log((check.passed ? "    " : "  ! ") + check.label.padEnd(width) + "  " + values[index].padEnd(value_width) + "limit " + validation.format(check.limit, check.unit));
+	});
 	console.log('');
 }
 

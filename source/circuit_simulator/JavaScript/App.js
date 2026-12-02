@@ -16,6 +16,15 @@
 	Undo history belongs to the open circuit and starts fresh on every switch.
 	Failures are shown, never swallowed: storage problems stay at the top of the sidebar until storage works again, and
 	what Circuit.read repaired in the open circuit stays there until dismissed.
+
+	Parts (roadmap step 2.1): with nothing selected, or while a part is being placed, the sidebar shows the part library
+	(Library.js): a search field, the part being placed and how to stop, the parts placed last, and every part by
+	category. Quick add (/) opens a search box on the board: Enter places the chosen part at the pointer, or on the
+	free spot nearest the middle of the view, and keeps it ready (Editor.place_now), or jumps to a part on the board
+	named in it. ? opens the keys and gestures sheet. A part's panel offers the parts that can replace it
+	(Library.replacements).
+	The parts placed last are a small setting in localStorage (#recent_key), not part of any circuit: when localStorage
+	refuses, the list lasts for this page only.
 */
 class App {
 	/////////////////////////// Static
@@ -51,7 +60,8 @@ class App {
 		redo: "M648-560H396q-63 0-109.5 40T240-420q0 60 46.5 100T396-280h244q17 0 28.5 11.5T680-240q0 17-11.5 28.5T640-200H396q-97 0-166.5-63T160-420q0-94 69.5-157T396-640h252l-76-76q-11-11-11-28t11-28q11-11 28-11t28 11l144 144q6 6 8.5 13t2.5 15q0 8-2.5 15t-8.5 13L628-428q-11 11-28 11t-28-11q-11-11-11-28t11-28l76-76Z",
 		zoom_out: "M240-440q-17 0-28.5-11.5T200-480q0-17 11.5-28.5T240-520h480q17 0 28.5 11.5T760-480q0 17-11.5 28.5T720-440H240Z",
 		zoom_in: "M440-440H240q-17 0-28.5-11.5T200-480q0-17 11.5-28.5T240-520h200v-200q0-17 11.5-28.5T480-760q17 0 28.5 11.5T520-720v200h200q17 0 28.5 11.5T760-480q0 17-11.5 28.5T720-440H520v200q0 17-11.5 28.5T480-200q-17 0-28.5-11.5T440-240v-200Z",
-		expand: "M480-361q-8 0-15-2.5t-13-8.5L268-556q-11-11-11-28t11-28q11-11 28-11t28 11l156 156 156-156q11-11 28-11t28 11q11 11 11 28t-11 28L508-372q-6 6-13 8.5t-15 2.5Z"
+		expand: "M480-361q-8 0-15-2.5t-13-8.5L268-556q-11-11-11-28t11-28q11-11 28-11t28 11l156 156 156-156q11-11 28-11t28 11q11 11 11 28t-11 28L508-372q-6 6-13 8.5t-15 2.5Z",
+		keyboard: "M160-200q-33 0-56.5-23.5T80-280v-400q0-33 23.5-56.5T160-760h640q33 0 56.5 23.5T880-680v400q0 33-23.5 56.5T800-200H160Zm200-120h240q17 0 28.5-11.5T640-360q0-17-11.5-28.5T600-400H360q-17 0-28.5 11.5T320-360q0 17 11.5 28.5T360-320ZM240-560q17 0 28.5-11.5T280-600q0-17-11.5-28.5T240-640q-17 0-28.5 11.5T200-600q0 17 11.5 28.5T240-560Zm120 0q17 0 28.5-11.5T400-600q0-17-11.5-28.5T360-640q-17 0-28.5 11.5T320-600q0 17 11.5 28.5T360-560Zm120 0q17 0 28.5-11.5T520-600q0-17-11.5-28.5T480-640q-17 0-28.5 11.5T440-600q0 17 11.5 28.5T480-560Zm120 0q17 0 28.5-11.5T640-600q0-17-11.5-28.5T600-640q-17 0-28.5 11.5T560-600q0 17 11.5 28.5T600-560Zm120 0q17 0 28.5-11.5T760-600q0-17-11.5-28.5T720-640q-17 0-28.5 11.5T680-600q0 17 11.5 28.5T720-560ZM240-440q17 0 28.5-11.5T280-480q0-17-11.5-28.5T240-520q-17 0-28.5 11.5T200-480q0 17 11.5 28.5T240-440Zm120 0q17 0 28.5-11.5T400-480q0-17-11.5-28.5T360-520q-17 0-28.5 11.5T320-480q0 17 11.5 28.5T360-440Zm120 0q17 0 28.5-11.5T520-480q0-17-11.5-28.5T480-520q-17 0-28.5 11.5T440-480q0 17 11.5 28.5T480-440Zm120 0q17 0 28.5-11.5T640-480q0-17-11.5-28.5T600-520q-17 0-28.5 11.5T560-480q0 17 11.5 28.5T600-440Zm120 0q17 0 28.5-11.5T760-480q0-17-11.5-28.5T720-520q-17 0-28.5 11.5T680-480q0 17 11.5 28.5T720-440Z"
 	};
 
 	static #elements = {};
@@ -78,6 +88,14 @@ class App {
 	// The wall-clock time (ms) of the last advance request, and { from, elapsed, until } of the request on its way.
 	static #last_request = 0;
 	static #request = null;
+	// The part types placed last, newest first (Library.recent), kept under #recent_key.
+	static #recent = [];
+	static #recent_key = "web_tools.circuit_simulator.recent_parts";
+	// The sidebar library's search text, kept while the panel is drawn again, and the library's live parts: { armed, body }.
+	static #library_query = '';
+	static #library = null;
+	// Quick add: the grid point under the pointer when it opened (or null), its results, and the chosen one.
+	static #quick = { grid: null, results: [], active: 0 };
 
 	// Milliseconds of its thread's time the simulation may use per request: in the worker it never blocks the page; on the page it shares each frame with drawing.
 	static #budgets = { worker: 16, page: 12 };
@@ -91,9 +109,10 @@ class App {
 
 	// Builds the page, then opens the circuit that was opened last (#open_first).
 	static async start() {
-		for (const id of ["board", "viewport", "scope", "scope_canvas", "scope_window", "scope_toggle", "tool_grid", "run_button", "reset_button", "rate_select", "status_box", "context_panel", "readout", "empty", "empty_example", "undo_button", "redo_button", "zoom_out", "zoom_in", "zoom_label", "fit_button", "voltages_button", "dots_button", "open_button", "save_button", "validate_button", "clear_button", "file_input", "collapse_button", "validation_dialog", "validation_body", "validation_run", "validation_close", "validation_summary", "circuit_button", "circuit_name", "circuit_menu", "circuit_rename", "circuit_list", "circuit_new", "circuit_duplicate", "circuit_delete", "example_list", "toast", "toast_message", "toast_action"])
+		for (const id of ["board", "viewport", "scope", "scope_canvas", "scope_window", "scope_toggle", "tool_grid", "run_button", "reset_button", "rate_select", "status_box", "context_panel", "readout", "empty", "empty_example", "undo_button", "redo_button", "zoom_out", "zoom_in", "zoom_label", "fit_button", "voltages_button", "dots_button", "open_button", "save_button", "validate_button", "clear_button", "file_input", "collapse_button", "validation_dialog", "validation_body", "validation_run", "validation_close", "validation_summary", "circuit_button", "circuit_name", "circuit_menu", "circuit_rename", "circuit_list", "circuit_new", "circuit_duplicate", "circuit_delete", "example_list", "toast", "toast_message", "toast_action", "quick_add", "quick_input", "quick_results", "quick_note", "shortcuts_button", "shortcuts_dialog", "shortcuts_close"])
 			this.#elements[id] = document.getElementById(id);
 		this.document = Circuit.empty();
+		this.#recent = this.#read_recent();
 		Board.start(this.#elements.board);
 		Scope.start(this.#elements.scope_canvas);
 		Editor.start(this.#elements.board);
@@ -157,7 +176,76 @@ class App {
 			button.classList.toggle("on", on);
 			button.setAttribute("aria-pressed", String(on));
 		}
-		for (const button of this.#elements.context_panel.querySelectorAll("[data-part]")) button.classList.toggle("on", Editor.tool === "place" && Editor.placing === button.dataset.part);
+		// The library's part being placed: the same type with the same values.
+		const values = JSON.stringify(Editor.placing_values || {});
+		for (const button of this.#elements.context_panel.querySelectorAll("[data-part]")) {
+			const on = Editor.tool === "place" && Editor.placing === button.dataset.part && (button.dataset.values || "{}") === values;
+			button.classList.toggle("on", on);
+			button.setAttribute("aria-pressed", String(on));
+		}
+		this.#render_armed();
+	}
+
+	/*
+		Quick add: a search box on the board. Enter places the chosen part at the pointer as it was when the box opened
+		(or on the free spot nearest the middle of the view) and keeps it ready, or jumps to the part on the board it
+		names.
+	*/
+	static open_quick_add() {
+		const elements = this.#elements;
+		if (elements.validation_dialog.open || elements.shortcuts_dialog.open) return;
+		this.#close_menu();
+		this.#quick.grid = Editor.pointer_grid();
+		this.#quick.active = 0;
+		elements.quick_input.value = '';
+		elements.quick_add.hidden = false;
+		this.#render_quick();
+		elements.quick_input.focus();
+	}
+
+	static close_quick_add() {
+		const elements = this.#elements;
+		if (elements.quick_add.hidden) return;
+		elements.quick_add.hidden = true;
+		if (document.activeElement && elements.quick_add.contains(document.activeElement)) document.activeElement.blur();
+	}
+
+	// The keys and gestures sheet (? or the keyboard button).
+	static open_shortcuts() {
+		const elements = this.#elements;
+		this.close_quick_add();
+		this.#close_menu();
+		if (!elements.validation_dialog.open && !elements.shortcuts_dialog.open) elements.shortcuts_dialog.showModal();
+	}
+
+	// Shows a part on the board: in the middle of the view above the scope, at 100 % or closer, and selected.
+	static jump_to(id) {
+		const part = this.document.parts.find((item) => item.id === id);
+		if (!part) return;
+		const box = Parts.bounds(part);
+		const zoom = Math.max(Board.view.zoom, 1);
+		Board.view = { zoom: zoom, x: Board.width / 2 - (box.left + box.right) / 2 * Board.grid * zoom, y: (Board.height - this.covered_bottom()) / 2 - (box.top + box.bottom) / 2 * Board.grid * zoom };
+		if (Editor.tool !== "select") Editor.set_tool("select");
+		Editor.select([part.id]);
+		this.view_changed();
+	}
+
+	// Board pixels at the bottom that the scope covers (0 while it is hidden), so the keyboard's outline stays above it.
+	static covered_bottom() {
+		const scope = this.#elements.scope;
+		if (!scope || scope.hidden) return 0;
+		return Math.max(0, this.#elements.board.getBoundingClientRect().bottom - scope.getBoundingClientRect().top);
+	}
+
+	// A part was placed: it becomes the newest of the recent parts.
+	static part_placed(type) {
+		this.#recent = Library.recent(this.#recent, type);
+		try {
+			localStorage.setItem(this.#recent_key, JSON.stringify(this.#recent));
+		}
+		catch (error) {
+			// A small setting, not part of any circuit (see the header): without localStorage it lasts for this page.
+		}
 	}
 
 	static hover_changed(world) {
@@ -341,8 +429,8 @@ class App {
 	}
 
 	/*
-		The sidebar's middle: the selection's values, live readings, ratings and model; or, with nothing selected,
-		the parts palette and the simulation settings.
+		The sidebar's middle: the selection's values, live readings, ratings and model; or, with nothing selected or a
+		part being placed, the part library and the simulation settings.
 	*/
 	static refresh_panel() {
 		const panel = this.#elements.context_panel;
@@ -351,8 +439,8 @@ class App {
 		this.#render_status();
 		const circuit = this.document;
 		const selected = Array.from(Editor.selection);
-		if (!selected.length) {
-			this.#render_palette(panel);
+		if (!selected.length || Editor.tool === "place") {
+			this.#render_library(panel);
 			this.#render_settings(panel);
 			return;
 		}
@@ -448,7 +536,7 @@ class App {
 		this.#dirty = false;
 		Editor.clear_history();
 		Editor.selection = new Set();
-		Editor.set_tool(Editor.tool, Editor.placing);
+		Editor.set_tool(Editor.tool, Editor.placing, Editor.placing_values);
 		if (this.document.view) Board.view = Object.assign({}, this.document.view);
 		else {
 			Board.fit(this.document);
@@ -900,6 +988,8 @@ class App {
 		elements.zoom_in.innerHTML = this.#svg("zoom_in");
 		elements.collapse_button.innerHTML = this.#svg("collapse");
 		elements.validation_close.innerHTML = this.#svg("close");
+		elements.shortcuts_close.innerHTML = this.#svg("close");
+		elements.shortcuts_button.innerHTML = this.#svg("keyboard");
 		elements.circuit_button.insertAdjacentHTML("beforeend", this.#svg("expand"));
 		for (const example of Circuit.examples) {
 			const button = this.#make("button", { type: "button", class: "circuit_row", title: example.about }, [this.#make("span", { class: "label" }, [example.name])]);
@@ -966,8 +1056,9 @@ class App {
 				action();
 			});
 		}
-		// A press outside the menu, or Escape, closes it.
+		// A press outside the menu, or Escape, closes it; the same for quick add.
 		document.addEventListener("pointerdown", (event) => {
+			if (!elements.quick_add.hidden && !elements.quick_add.contains(event.target)) this.close_quick_add();
 			if (elements.circuit_menu.hidden || elements.circuit_menu.contains(event.target) || elements.circuit_button.contains(event.target)) return;
 			this.#close_menu();
 		}, true);
@@ -980,6 +1071,32 @@ class App {
 			elements.toast.hidden = true;
 			if (this.#toast_action) this.#toast_action();
 		});
+
+		// Quick add: typing searches, the arrows choose, Enter places or jumps, Escape closes.
+		elements.quick_input.addEventListener("input", () => {
+			this.#quick.active = 0;
+			this.#render_quick();
+		});
+		elements.quick_input.addEventListener("keydown", (event) => {
+			const count = this.#quick.results.length;
+			if ((event.key === "ArrowDown" || event.key === "ArrowUp") && count) {
+				event.preventDefault();
+				this.#quick.active = (this.#quick.active + (event.key === "ArrowDown" ? 1 : count - 1)) % count;
+				this.#mark_quick();
+				return;
+			}
+			if (event.key === "Enter") {
+				event.preventDefault();
+				this.#pick_quick(this.#quick.active);
+				return;
+			}
+			if (event.key === "Escape") {
+				event.preventDefault();
+				this.close_quick_add();
+			}
+		});
+		elements.shortcuts_button.addEventListener("click", () => this.open_shortcuts());
+		elements.shortcuts_close.addEventListener("click", () => elements.shortcuts_dialog.close());
 
 		// A .json dropped on the board opens as a new circuit, one after another.
 		elements.viewport.addEventListener("dragover", (event) => {
@@ -1062,22 +1179,202 @@ class App {
 		}
 	}
 
-	static #render_palette(panel) {
-		const section = this.#make("section", {}, [this.#make("h2", {}, ["Parts"])]);
+	/*
+		The part library (roadmap step 2.1): a search field (the same search as quick add), the part being placed, the
+		parts placed last, and every part by category. Tap a part, then the board: it stays ready until Escape, Stop or
+		another tool.
+	*/
+	static #render_library(panel) {
+		const section = this.#make("section", { class: "library" }, [this.#make("h2", {}, ["Parts"])]);
+		const search = this.#make("input", { type: "search", placeholder: "Search: led, cap, r 4.7k, R1", "aria-label": "Search the parts, or the board for a part's name", autocomplete: "off", autocapitalize: "off", spellcheck: "false", enterkeyhint: "search" }, []);
+		search.value = this.#library_query;
+		search.addEventListener("input", () => {
+			this.#library_query = search.value;
+			this.#render_library_body();
+		});
+		search.addEventListener("keydown", (event) => {
+			if (event.key === "Enter") {
+				event.preventDefault();
+				const first = Library.search(search.value, this.document.parts, this.#recent).results[0];
+				if (first && search.value.trim()) this.#pick_library(first, true);
+				return;
+			}
+			// Escape clears the search, then gives the keys back to the board.
+			if (event.key === "Escape") {
+				event.preventDefault();
+				if (!search.value) {
+					search.blur();
+					return;
+				}
+				search.value = '';
+				this.#library_query = '';
+				this.#render_library_body();
+			}
+		});
+		const armed = this.#make("div", { class: "armed", role: "status", hidden: '' }, []);
+		const body = this.#make("div", { class: "library_body" }, []);
+		section.append(search, armed, body);
+		panel.append(section);
+		this.#library = { armed: armed, body: body };
+		this.#render_library_body();
+	}
+
+	// The library below its search field: the results of the search, or the recent parts and every category.
+	static #render_library_body() {
+		const body = this.#library.body;
+		body.replaceChildren();
+		if (this.#library_query.trim()) {
+			const found = Library.search(this.#library_query, this.document.parts, this.#recent);
+			const list = this.#make("div", { class: "results" }, []);
+			for (const result of found.results) {
+				const row = this.#result_row(result);
+				row.addEventListener("click", (event) => this.#pick_library(result, event.detail === 0));
+				list.append(row);
+			}
+			body.append(list);
+			for (const note of found.notes) body.append(this.#make('p', { class: "hint" }, [note]));
+			if (!found.results.length && !found.notes.length) body.append(this.#make('p', { class: "hint" }, ["Nothing found. Try a part's name, a search word or a value, as r 4.7k."]));
+		}
+		else {
+			if (this.#recent.length) body.append(this.#make("h3", {}, ["Recent"]), this.#part_grid(this.#recent));
+			for (const category of Library.categories()) body.append(this.#make("h3", {}, [category.label]), this.#part_grid(category.types));
+		}
+		this.tool_changed();
+	}
+
+	// Library buttons for part types, with their symbols. A tap arms the part, or stops placing it when it is armed.
+	static #part_grid(types) {
 		const grid = this.#make("div", { class: "palette" }, []);
-		for (const type of Parts.order) {
+		for (const type of types) {
 			const definition = Parts.types[type];
-			const button = this.#make("button", { type: "button", "data-part": type, title: "Place a " + definition.label.toLowerCase() + ": tap the board" }, []);
+			const button = this.#make("button", { type: "button", "data-part": type, title: definition.summary + " Tap it, then tap the board." }, []);
 			button.innerHTML = Parts.icon(type) + "<span>" + definition.label + "</span>";
-			button.addEventListener("click", () => {
-				if (Editor.tool === "place" && Editor.placing === type) Editor.set_tool("select");
-				else Editor.set_tool("place", type);
-			});
+			button.addEventListener("click", (event) => this.#pick_library({ kind: "part", type: type, values: {}, problem: null }, event.detail === 0));
 			grid.append(button);
 		}
-		section.append(grid);
-		panel.append(section);
-		this.tool_changed();
+		return grid;
+	}
+
+	/*
+		A library button or result: arms a part (the same one again stops placing it), or jumps to a part on the board.
+		Focus goes back to the board, where Enter places the part and the arrows move it; on a touch screen this also
+		closes the on-screen keyboard. Picked with the keyboard (a click with no pointer, detail 0), the part's outline
+		shows at once, where Enter will place it.
+	*/
+	static #pick_library(result, from_keyboard = false) {
+		if (document.activeElement && this.#elements.context_panel.contains(document.activeElement)) document.activeElement.blur();
+		if (result.kind === "board") {
+			this.jump_to(result.id);
+			return;
+		}
+		if (result.problem) return;
+		const same = Editor.tool === "place" && Editor.placing === result.type && JSON.stringify(Editor.placing_values || {}) === JSON.stringify(result.values);
+		if (same) {
+			Editor.set_tool("select");
+			return;
+		}
+		Editor.set_tool("place", result.type, result.values);
+		if (from_keyboard) Editor.show_key_ghost();
+	}
+
+	// While a part is being placed: which one, with the value it gets, how to place it, and Stop.
+	static #render_armed() {
+		const armed = this.#library ? this.#library.armed : null;
+		if (!armed || !armed.isConnected) return;
+		armed.replaceChildren();
+		armed.hidden = Editor.tool !== "place";
+		if (armed.hidden) return;
+		const definition = Parts.types[Editor.placing];
+		const caption = definition.values.length ? Parts.caption(Library.sample(Editor.placing, Editor.placing_values || {})) : '';
+		armed.append(this.#make("strong", {}, ["Placing: " + definition.label + (caption ? ", " + caption : '')]));
+		armed.append(this.#make('p', {}, ["Tap the board for each one. With keys: Enter places it, the arrows move it, R turns it."]));
+		const stop = this.#button("Stop", () => Editor.set_tool("select"), "Stop placing (Esc)");
+		stop.classList.add("link");
+		armed.append(stop);
+	}
+
+	/*
+		A search result as a row: a part type's symbol, name and the value it gets, then its summary or why it cannot
+		be placed; or a part on the board, by name. data-part and data-values mark the part being placed (tool_changed).
+	*/
+	static #result_row(result) {
+		const row = this.#make("button", { type: "button", class: "result" }, []);
+		row.insertAdjacentHTML("afterbegin", Parts.icon(result.type));
+		const definition = Parts.types[result.type];
+		if (result.kind === "board") {
+			const part = this.document.parts.find((item) => item.id === result.id);
+			const caption = part && definition.values.length ? Parts.caption(part) : '';
+			row.append(this.#make("span", { class: "name" }, [result.id + "  ·  " + definition.label + (caption ? ", " + caption : '')]), this.#make("span", { class: "detail" }, ["On the board: show it"]));
+			return row;
+		}
+		const caption = definition.values.length ? Parts.caption(Library.sample(result.type, result.values)) : '';
+		row.dataset.part = result.type;
+		row.dataset.values = JSON.stringify(result.values);
+		row.append(this.#make("span", { class: "name" }, [definition.label + (caption ? "  ·  " + caption : '')]), this.#make("span", { class: "detail" + (result.problem ? " problem" : '') }, [result.problem || definition.summary]));
+		if (result.problem) row.setAttribute("aria-disabled", "true");
+		return row;
+	}
+
+	// Quick add's results for what is typed; with nothing typed, the recent parts, then every part.
+	static #render_quick() {
+		const elements = this.#elements;
+		const found = Library.search(elements.quick_input.value, this.document.parts, this.#recent);
+		this.#quick.results = found.results;
+		this.#quick.active = Math.min(this.#quick.active, Math.max(0, found.results.length - 1));
+		elements.quick_results.replaceChildren();
+		found.results.forEach((result, index) => {
+			const row = this.#result_row(result);
+			row.id = "quick_result_" + index;
+			row.tabIndex = -1;
+			row.setAttribute("role", "option");
+			row.addEventListener("click", () => this.#pick_quick(index));
+			elements.quick_results.append(row);
+		});
+		const notes = found.notes.slice();
+		if (!found.results.length && !notes.length) notes.push("Nothing found. Try a part's name, a search word or a value, as r 4.7k.");
+		elements.quick_note.textContent = notes.join(' ');
+		elements.quick_note.hidden = !notes.length;
+		this.#mark_quick();
+	}
+
+	// Marks quick add's chosen result, for the eye and for screen readers.
+	static #mark_quick() {
+		const elements = this.#elements;
+		const rows = Array.from(elements.quick_results.children);
+		rows.forEach((row, index) => {
+			const active = index === this.#quick.active;
+			row.classList.toggle("active", active);
+			row.setAttribute("aria-selected", String(active));
+			if (active) row.scrollIntoView({ block: "nearest" });
+		});
+		if (rows.length) elements.quick_input.setAttribute("aria-activedescendant", rows[this.#quick.active].id);
+		else elements.quick_input.removeAttribute("aria-activedescendant");
+	}
+
+	// Quick add's choice: a part is placed and stays ready (Editor.place_now); a part on the board is shown.
+	static #pick_quick(index) {
+		const result = this.#quick.results[index];
+		if (!result) return;
+		if (result.kind === "part" && result.problem) {
+			this.#quick.active = index;
+			this.#mark_quick();
+			this.#elements.quick_note.textContent = "It cannot be placed: " + result.problem;
+			this.#elements.quick_note.hidden = false;
+			return;
+		}
+		this.close_quick_add();
+		if (result.kind === "board") this.jump_to(result.id);
+		else Editor.place_now(result.type, result.values, this.#quick.grid);
+	}
+
+	// The recent parts kept in localStorage, or none when it cannot be read.
+	static #read_recent() {
+		try {
+			return Library.recent(JSON.parse(localStorage.getItem(this.#recent_key) || "[]"));
+		}
+		catch (error) {
+			return [];
+		}
 	}
 
 	static #render_settings(panel) {
@@ -1201,6 +1498,22 @@ class App {
 		const model = this.#make("section", {}, [this.#make("h2", {}, ["Model"])]);
 		for (const line of Parts.about(part)) model.append(this.#make('p', { class: "about" }, [line]));
 		panel.append(model);
+		// Another part with the same pins takes this one's place, and its wires (Library.replacement).
+		const choices = Library.replacements(part.type);
+		if (choices.length) {
+			const select = this.#make("select", { "aria-label": "Replace " + part.id + " with" }, [this.#make("option", { value: '' }, ["Replace with…"])]);
+			for (const category of Library.categories()) {
+				const types = category.types.filter((type) => choices.includes(type));
+				if (!types.length) continue;
+				const group = this.#make("optgroup", { label: category.label }, []);
+				for (const type of types) group.append(this.#make("option", { value: type }, [Parts.types[type].label]));
+				select.append(group);
+			}
+			select.addEventListener("change", () => {
+				if (select.value) Editor.replace_part(part, select.value);
+			});
+			panel.append(this.#make("section", {}, [this.#make("h2", {}, ["Replace"]), select, this.#make('p', { class: "about" }, ["With a part that has the same pins: it keeps this one's place and wires, with its own default values. Undo brings this one back."])]));
+		}
 		const row = this.#make("div", { class: "row" }, []);
 		row.append(this.#button("Rotate", () => Editor.rotate_selection(), "Rotate (R)"), this.#button("Delete", () => Editor.delete_selection(), "Delete (Delete key)"));
 		panel.append(row);

@@ -181,6 +181,8 @@ class Board {
 		// Screen-space layer: labels, probes, selection boxes, marquee.
 		this.#screen(context);
 		for (const part of circuit.parts) this.#draw_caption(context, part, scene.selection.has(part.id));
+		// The part being placed shows the name and value it will get.
+		if (preview.ghost) this.#draw_caption(context, preview.ghost, false);
 		if (compiled && live && scene.settings.voltages) this.#draw_voltages(context, circuit, compiled, live);
 		this.#draw_probes(context, circuit, compiled, live, scene);
 		for (const part of circuit.parts) {

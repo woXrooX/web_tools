@@ -3,6 +3,12 @@
 
 	A part on the board: { id, type, x, y, rotation, values }. x and y are grid squares (Background.grid world units each);
 	rotation is quarter turns clockwise. Every type lists:
+	- label: its name. prefix: the start of its ids (R for R1).
+	- category: a key of categories, where the library lists it.
+	- words: search words beyond its name, prefix, category and model (Library.js).
+	- summary: one line on what it is, shown in the library.
+	- source: where its model comes from (Parts.source). A vendor part's comes from Models.js instead.
+	- quick: the value fields quick add sets, in order (Library.js); without it, every value field in order. The first is its main value.
 	- terminals: grid points in the part's own frame, before rotation. Terminal 0 is the first node of its elements.
 	- box: the part's extent in its own frame, for hit testing.
 	- body: for two-terminal parts, the stretch of the axis the symbol covers; current dots run on the leads around it.
@@ -21,13 +27,29 @@ class Parts {
 
 	/////////// Variables
 
-	// Palette order.
+	// The library's order: within a category, and between results that match a search equally well.
 	static order = ["ground", "resistor", "capacitor", "inductor", "dc_voltage", "pulse_voltage", "sine_voltage", "dc_current", "toggle", "button", "diode_1n4148", "led_red"];
+
+	// The library's categories, in order (roadmap step 2.1). The library shows only those that have parts.
+	static categories = [
+		{ key: "sources", label: "Sources and ground" },
+		{ key: "passives", label: "Passives" },
+		{ key: "diodes", label: "Diodes" },
+		{ key: "transistors", label: "Transistors" },
+		{ key: "switches", label: "Switches" },
+		{ key: "instruments", label: "Instruments" },
+		{ key: "logic", label: "Logic" },
+		{ key: "chips", label: "Chips" }
+	];
 
 	static types = {
 		ground: {
 			label: "Ground",
 			prefix: "GND",
+			category: "sources",
+			words: "gnd earth reference common 0v",
+			summary: "The reference node, 0 V. Every voltage is measured from it.",
+			source: "Node 0, the reference node of Modified Nodal Analysis (Ho, Ruehli, Brennan, 1975), as in SPICE",
 			terminals: [[0, 0]],
 			box: [-0.8, -0.2, 0.8, 1.5],
 			values: [],
@@ -43,6 +65,10 @@ class Parts {
 		resistor: {
 			label: "Resistor",
 			prefix: 'R',
+			category: "passives",
+			words: "res ohm ohms resistance",
+			summary: "Ideal resistor, V = I R. Warns above its power rating.",
+			source: "Ohm's law, stamped as a conductance in Modified Nodal Analysis (Ho, Ruehli, Brennan, 1975), as in SPICE (Nagel, 1975)",
 			terminals: [[0, 0], [4, 0]],
 			body: [1, 3],
 			box: [0, -0.7, 4, 0.7],
@@ -63,6 +89,10 @@ class Parts {
 		capacitor: {
 			label: "Capacitor",
 			prefix: 'C',
+			category: "passives",
+			words: "cap condenser farad capacitance",
+			summary: "Ideal capacitor, i = C dv/dt.",
+			source: "i = dq/dt with q = C v, integrated by the engine's trapezoidal and backward Euler rules, as in SPICE (Nagel, 1975; ngspice-47)",
 			terminals: [[0, 0], [4, 0]],
 			body: [1.8, 2.2],
 			box: [0, -0.8, 4, 0.8],
@@ -79,6 +109,10 @@ class Parts {
 		inductor: {
 			label: "Inductor",
 			prefix: 'L',
+			category: "passives",
+			words: "coil choke henry inductance",
+			summary: "Ideal inductor, v = L di/dt.",
+			source: "v = dφ/dt with φ = L i, its current a branch unknown of Modified Nodal Analysis (Ho, Ruehli, Brennan, 1975), integrated as in SPICE (Nagel, 1975; ngspice-47)",
 			terminals: [[0, 0], [4, 0]],
 			body: [0.8, 3.2],
 			box: [0, -0.7, 4, 0.4],
@@ -97,6 +131,10 @@ class Parts {
 		dc_voltage: {
 			label: "DC voltage",
 			prefix: 'V',
+			category: "sources",
+			words: "source battery supply power constant vdc",
+			summary: "Ideal voltage source: holds its voltage at any current.",
+			source: "SPICE's independent voltage source, its current a branch unknown of Modified Nodal Analysis (Ho, Ruehli, Brennan, 1975; ngspice user's manual)",
 			rotation: 1,
 			terminals: [[0, 0], [4, 0]],
 			body: [1.2, 2.8],
@@ -109,6 +147,12 @@ class Parts {
 		pulse_voltage: {
 			label: "Pulse voltage",
 			prefix: 'V',
+			category: "sources",
+			words: "source square clock generator signal",
+			summary: "Ideal pulse source, SPICE's PULSE: square waves and clocks.",
+			source: "SPICE's PULSE waveform of an independent source (ngspice user's manual)",
+			// High first: "pulse 5" is a pulse up to 5 V.
+			quick: ["high", "low", "period", "width", "rise", "fall", "delay"],
 			rotation: 1,
 			terminals: [[0, 0], [4, 0]],
 			body: [1.2, 2.8],
@@ -130,6 +174,10 @@ class Parts {
 		sine_voltage: {
 			label: "Sine voltage",
 			prefix: 'V',
+			category: "sources",
+			words: "source ac sin sinus sinusoid sinusoidal wave generator signal",
+			summary: "Ideal sine source, SPICE's SIN.",
+			source: "SPICE's SIN waveform of an independent source (ngspice user's manual)",
 			rotation: 1,
 			terminals: [[0, 0], [4, 0]],
 			body: [1.2, 2.8],
@@ -147,6 +195,10 @@ class Parts {
 		dc_current: {
 			label: "DC current",
 			prefix: 'I',
+			category: "sources",
+			words: "source constant idc ampere amp",
+			summary: "Ideal current source: drives its current at any voltage.",
+			source: "SPICE's independent current source (ngspice user's manual)",
 			rotation: 1,
 			terminals: [[0, 0], [4, 0]],
 			body: [1.2, 2.8],
@@ -159,6 +211,10 @@ class Parts {
 		toggle: {
 			label: "Switch",
 			prefix: 'S',
+			category: "switches",
+			words: "toggle spst on off",
+			summary: "Ideal switch. Tap it on the board to flip it.",
+			source: "An ideal switch: closed, a branch held at 0 V; open, no current. Modified Nodal Analysis (Ho, Ruehli, Brennan, 1975)",
 			terminals: [[0, 0], [4, 0]],
 			body: [1.2, 2.8],
 			box: [0, -0.9, 4, 0.4],
@@ -177,6 +233,10 @@ class Parts {
 		button: {
 			label: "Push button",
 			prefix: 'S',
+			category: "switches",
+			words: "pushbutton switch momentary tactile key normally open",
+			summary: "Ideal push button, normally open: closed while you hold it.",
+			source: "An ideal switch: closed, a branch held at 0 V; open, no current. Modified Nodal Analysis (Ho, Ruehli, Brennan, 1975)",
 			terminals: [[0, 0], [4, 0]],
 			body: [1.2, 2.8],
 			box: [0, -1.2, 4, 0.4],
@@ -200,6 +260,10 @@ class Parts {
 		diode_1n4148: {
 			label: "Diode 1N4148",
 			prefix: 'D',
+			category: "diodes",
+			words: "nexperia high speed",
+			summary: "Small-signal switching diode: the manufacturer's SPICE model and ratings.",
+			source: null,
 			model: "1N4148",
 			terminals: [[0, 0], [4, 0]],
 			body: [1.4, 2.6],
@@ -213,6 +277,10 @@ class Parts {
 		led_red: {
 			label: "LED red",
 			prefix: 'D',
+			category: "diodes",
+			words: "light emitting diode 5mm",
+			summary: "Red 5 mm LED, 623 nm: the manufacturer's SPICE model and ratings. Glows with its computed current.",
+			source: null,
 			model: "151053RS03000",
 			terminals: [[0, 0], [4, 0]],
 			body: [1.4, 2.6],
@@ -303,16 +371,22 @@ class Parts {
 		return '';
 	}
 
-	// What the part is, in plain words: its own notes, or for a vendor part its model, ratings and their sources.
+	// What the part is, in plain words: its own notes and its model's source, or for a vendor part its model, ratings and their sources.
 	static about(part) {
 		const definition = this.types[part.type];
-		if (definition.about) return definition.about;
+		if (definition.about) return definition.about.concat(["Source: " + definition.source + '.']);
 		const entry = Models.diodes[definition.model];
 		const lines = [entry.kind + ". SPICE diode model (level 1 analog) from the manufacturer: " + entry.source + '.'];
 		lines.push("Ratings: " + entry.ratings.source + '.');
 		lines.push("Its parameters apply at 27 °C, SPICE's nominal temperature, since the vendor's file sets no other. Reverse leakage is the model's, not the datasheet's.");
 		if (entry.light) lines.push("Glow: brightness proportional to the current, full at the datasheet's 20 mA test current, an approximation of its intensity curve. Color: the 623 nm dominant wavelength (Spectrum.js).");
 		return lines;
+	}
+
+	// Where a type's model comes from: its own source, or a vendor part's model file (Models.js).
+	static source(type) {
+		const definition = this.types[type];
+		return definition.model ? Models.diodes[definition.model].source : definition.source;
 	}
 
 	/*
@@ -351,7 +425,7 @@ class Parts {
 		return Math.max(0, Math.min(1, current / 0.020));
 	}
 
-	// The part's symbol as a small SVG, for the palette.
+	// The part's symbol as a small SVG, for the library and quick add.
 	static icon(type) {
 		const definition = this.types[type];
 		const part = { type: type, x: 0, y: 0, rotation: 0, values: {} };

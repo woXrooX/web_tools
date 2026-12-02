@@ -360,6 +360,152 @@
 		height: 24px;
 	}
 
+	/* ---------- part library and quick add ---------- */
+
+	.sidebar .library input {
+		padding: 8px;
+		font-family: inherit;
+	}
+
+	.library h3 {
+		margin: 4px 0 0;
+		color: var(--ink_faint);
+		font-size: 11px;
+		font-weight: 500;
+	}
+
+	.library_body,
+	.results {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+	}
+
+	.results {
+		gap: 1px;
+	}
+
+	/* The part being placed, and how to stop. */
+	.armed {
+		padding: 8px 10px;
+		border-left: 3px solid var(--ink);
+		border-radius: var(--radius);
+		background: var(--well);
+		font-size: 11.5px;
+		line-height: 1.5;
+	}
+
+	.armed p {
+		margin: 2px 0 4px;
+		color: var(--ink_soft);
+	}
+
+	/* A search result, in the library and in quick add: symbol, then name and value over the summary. Fingertip height. */
+	button.result,
+	.sidebar button.result {
+		display: grid;
+		flex: none;
+		grid-template-columns: 44px minmax(0, 1fr);
+		align-items: center;
+		column-gap: 8px;
+		width: 100%;
+		height: auto;
+		min-height: 44px;
+		padding: 5px 8px 5px 4px;
+		background: transparent;
+		color: var(--ink_soft);
+		text-align: left;
+	}
+
+	.result svg {
+		grid-row: 1 / span 2;
+		width: 44px;
+		height: 22px;
+	}
+
+	.result .name,
+	.result .detail {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.result .name {
+		color: var(--ink);
+		font-size: 12.5px;
+	}
+
+	.result .detail {
+		color: var(--ink_faint);
+		font-size: 11.5px;
+	}
+
+	.result .detail.problem {
+		color: var(--danger);
+		white-space: normal;
+	}
+
+	button.result:hover,
+	button.result.active {
+		background: var(--raised);
+	}
+
+	.sidebar button.result.on {
+		background: var(--accent_wash);
+	}
+
+	/* Quick add (/): a search box over the top of the board. */
+	.quick_add {
+		position: absolute;
+		top: 10px;
+		left: 50%;
+		z-index: 5;
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+		width: min(460px, calc(100% - 20px));
+		max-height: calc(100% - 20px);
+		padding: 8px;
+		border-radius: var(--radius);
+		background: var(--surface);
+		box-shadow: var(--shadow_deep);
+		transform: translateX(-50%);
+	}
+
+	.quick_add[hidden],
+	.quick_note[hidden] {
+		display: none;
+	}
+
+	.quick_add input {
+		width: 100%;
+		padding: 9px 10px;
+	}
+
+	.quick_results {
+		display: flex;
+		flex-direction: column;
+		gap: 1px;
+		min-height: 0;
+		overflow-y: auto;
+	}
+
+	.quick_note,
+	.quick_keys {
+		margin: 0;
+		padding: 0 4px;
+		font-size: 11.5px;
+		line-height: 1.5;
+	}
+
+	.quick_note {
+		color: var(--ink_soft);
+	}
+
+	.quick_keys {
+		color: var(--ink_faint);
+	}
+
 	.field_group {
 		display: flex;
 		flex-direction: column;
@@ -393,12 +539,14 @@
 		line-height: 1.45;
 	}
 
+	/* Long words, such as a model file's web address, wrap instead of running out of the sidebar. */
 	.hint,
 	.about {
 		margin: 0;
 		color: var(--ink_faint);
 		font-size: 11.5px;
 		line-height: 1.5;
+		overflow-wrap: anywhere;
 	}
 
 	.readings {
@@ -530,6 +678,7 @@
 	body.collapsed .sidebar_body,
 	body.collapsed .sidebar_foot,
 	body.collapsed .sidebar_head .circuit_button,
+	body.collapsed #shortcuts_button,
 	body.collapsed .circuit_menu,
 	body.collapsed .speed,
 	body.collapsed #reset_button,
@@ -753,6 +902,60 @@
 	.checks .bad {
 		color: var(--danger);
 	}
+
+	/* ---------- keys and gestures dialog ---------- */
+
+	.shortcuts {
+		display: flex;
+		flex-direction: column;
+		gap: 16px;
+		padding: 14px 18px 18px;
+	}
+
+	.shortcuts h3 {
+		margin: 0 0 6px;
+		color: var(--ink_faint);
+		font-size: 12px;
+		font-weight: 500;
+	}
+
+	.shortcuts dl {
+		display: grid;
+		grid-template-columns: minmax(0, 200px) minmax(0, 1fr);
+		gap: 6px 16px;
+		margin: 0;
+		font-size: 12.5px;
+		line-height: 1.5;
+	}
+
+	.shortcuts dt {
+		color: var(--ink);
+	}
+
+	.shortcuts dd {
+		margin: 0;
+		color: var(--ink_soft);
+	}
+
+	.shortcuts .about {
+		margin: 6px 0 0;
+	}
+
+	.shortcuts .keys {
+		white-space: nowrap;
+	}
+
+	.shortcuts kbd {
+		display: inline-block;
+		min-width: 20px;
+		padding: 0 5px;
+		border-radius: 4px;
+		background: var(--raised);
+		color: var(--ink);
+		font-family: var(--mono);
+		font-size: 11.5px;
+		text-align: center;
+	}
 </style>
 </head>
 <body>
@@ -771,6 +974,7 @@
 		<section class="sidebar_top">
 			<div class="sidebar_head">
 				<button type="button" class="circuit_button" id="circuit_button" aria-haspopup="true" aria-expanded="false" title="Circuits"><span class="circuit_name" id="circuit_name">Circuit</span></button>
+				<button type="button" id="shortcuts_button" aria-label="Keys and gestures" title="Keys and gestures (?)"></button>
 				<button type="button" id="collapse_button" aria-label="Collapse sidebar" title="Collapse sidebar"></button>
 			</div>
 			<div class="circuit_menu" id="circuit_menu" hidden>
@@ -835,8 +1039,14 @@
 		<canvas id="board" aria-label="Circuit board"></canvas>
 		<div class="readout" id="readout" aria-live="off"></div>
 		<div class="empty" id="empty" hidden>
-			<p>Pick a part in the sidebar and tap the board to place it. Drag from a part's end to draw a wire, and add a ground: voltages are measured from it.</p>
+			<p>Pick a part in the sidebar and tap the board to place it, or press / and type one, as r 4.7k. Drag from a part's end to draw a wire, and add a ground: voltages are measured from it.</p>
 			<button type="button" class="primary" id="empty_example">Open the LED example</button>
+		</div>
+		<div class="quick_add" id="quick_add" role="dialog" aria-label="Quick add" hidden>
+			<input type="text" id="quick_input" role="combobox" aria-expanded="true" aria-controls="quick_results" aria-autocomplete="list" aria-label="A part and its value, or a part's name on the board" placeholder="A part and its value: r 4.7k, c 100n, led red. A name: R1" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go">
+			<div class="quick_results" id="quick_results" role="listbox" aria-label="Parts"></div>
+			<p class="quick_note" id="quick_note" role="status" hidden></p>
+			<p class="quick_keys">↑ ↓ choose · Enter places it at the pointer and keeps it ready · Esc closes</p>
 		</div>
 		<section class="scope" id="scope" hidden aria-label="Scope">
 			<header>
@@ -858,6 +1068,65 @@
 	</div>
 	<p id="validation_summary"></p>
 	<div id="validation_body"></div>
+</dialog>
+
+<!-- Every key Editor.js handles is listed here: update it with them. -->
+<dialog id="shortcuts_dialog" aria-labelledby="shortcuts_title">
+	<div class="dialog_head">
+		<h2 id="shortcuts_title">Keys and gestures</h2>
+		<button type="button" id="shortcuts_close" aria-label="Close" title="Close"></button>
+	</div>
+	<div class="shortcuts">
+		<section>
+			<h3>Tools</h3>
+			<dl>
+				<dt><kbd>V</kbd></dt><dd>Select: move parts, draw wires from their ends, flip switches</dd>
+				<dt><kbd>H</kbd></dt><dd>Pan</dd>
+				<dt><kbd>W</kbd></dt><dd>Wire</dd>
+				<dt><kbd>P</kbd></dt><dd>Probe: tap a node to show its voltage on the scope</dd>
+				<dt><kbd>/</kbd></dt><dd>Quick add: type a part and its value (r 4.7k, c 100n, led red) or a part's name on the board (R1). Then <span class="keys"><kbd>↑</kbd> <kbd>↓</kbd></span> choose, <kbd>Enter</kbd> places it at the pointer (or on a free spot in the middle of the view) or shows the part, and <kbd>Esc</kbd> closes.</dd>
+				<dt><kbd>?</kbd></dt><dd>These keys and gestures</dd>
+			</dl>
+		</section>
+		<section>
+			<h3>Placing a part (after quick add, or a part tapped in the library)</h3>
+			<dl>
+				<dt><kbd>Enter</kbd></dt><dd>Place it where its outline is: under the pointer, or where the arrows moved it. The next one waits beside it, on a free spot.</dd>
+				<dt><kbd>←</kbd> <kbd>↑</kbd> <kbd>→</kbd> <kbd>↓</kbd></dt><dd>Move the outline one grid square; with <kbd>Shift</kbd>, four</dd>
+				<dt><kbd>R</kbd></dt><dd>Turn it a quarter turn</dd>
+				<dt><kbd>Esc</kbd></dt><dd>Stop placing; so does another tool</dd>
+			</dl>
+		</section>
+		<section>
+			<h3>Editing</h3>
+			<dl>
+				<dt><kbd>Delete</kbd> <kbd>Backspace</kbd></dt><dd>Delete the selection</dd>
+				<dt><kbd>R</kbd></dt><dd>Turn the selection a quarter turn</dd>
+				<dt><kbd>Ctrl</kbd> <kbd>Z</kbd></dt><dd>Undo</dd>
+				<dt><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Z</kbd>, <kbd>Ctrl</kbd> <kbd>Y</kbd></dt><dd>Redo</dd>
+				<dt><kbd>Ctrl</kbd> <kbd>S</kbd></dt><dd>Save as .json</dd>
+				<dt><kbd>Esc</kbd></dt><dd>Select nothing</dd>
+			</dl>
+			<p class="about">On a Mac, ⌘ works as Ctrl.</p>
+		</section>
+		<section>
+			<h3>Board</h3>
+			<dl>
+				<dt><kbd>Space</kbd></dt><dd>Run or pause</dd>
+				<dt><kbd>Space</kbd> + drag, middle drag, wheel</dt><dd>Pan</dd>
+				<dt><kbd>Ctrl</kbd> + wheel, pinch</dt><dd>Zoom</dd>
+				<dt><kbd>Shift</kbd> <kbd>1</kbd></dt><dd>Fit everything</dd>
+			</dl>
+		</section>
+		<section>
+			<h3>Touch and Apple Pencil</h3>
+			<dl>
+				<dt>Tap a part, then the board</dt><dd>Places it. It stays ready for the next tap until Stop, <kbd>Esc</kbd> or another tool.</dd>
+				<dt>Pencil</dt><dd>Always uses the tool. Once it has touched the board, fingers only pan and pinch, so a resting palm never edits.</dd>
+				<dt>Two fingers</dt><dd>Pan, and pinch to zoom</dd>
+			</dl>
+		</section>
+	</div>
 </dialog>
 
 <input type="file" id="file_input" accept=".json,application/json" hidden>
@@ -882,6 +1151,7 @@
 <script src="JavaScript/Spectrum.js"></script>
 <script src="JavaScript/Parts.js"></script>
 <script src="JavaScript/Circuit.js"></script>
+<script src="JavaScript/Library.js"></script>
 <script src="JavaScript/Store.js"></script>
 <script src="JavaScript/Runner.js"></script>
 <script src="JavaScript/Board.js"></script>
@@ -1029,15 +1299,17 @@
 		JavaScript/Simulation.js: one running simulation: an Engine that answers commands (load, advance, switch, probes, validate) with snapshots of plain data. The same code runs in the worker and on the page.
 		JavaScript/Worker.js (not a script tag; Runner.js starts it): the background worker. It imports the engine files and Simulation.js in this order and answers Runner's commands.
 		Reference/ (never loaded by the page): the ngspice netlists and make_reference.py, which writes Reference.js (python3 make_reference.py /path/to/ngspice). Keep them: they reproduce the reference data, and new tests add netlists here.
-		Tests/ (never loaded by the page): run.js runs every test in Node (node Tests/run.js [test id ...]): the validation tests, then files.js, the tests of saved files and examples, then simulation.js, the tests of the simulation the worker runs; bench.js times fixed circuits and shows the matrix's counts and memory (node Tests/bench.js [samples] [dense]; dense times the reference LU); load.js loads the tool's scripts for them, in the page's order, and checks Worker.js's list. Files/milestone_1.json is a file in milestone 1's format: keep it as it is. They use Validation.format (the panel's number format) and Validation.netlist (the test circuits).
+		Tests/ (never loaded by the page): run.js runs every test in Node (node Tests/run.js [test id ...]): the validation tests, then files.js, the tests of saved files and examples, then simulation.js, the tests of the simulation the worker runs, then library.js, the tests of the part library; bench.js times fixed circuits and shows the matrix's counts and memory (node Tests/bench.js [samples] [dense]; dense times the reference LU); load.js loads the tool's scripts for them, in the page's order, and checks Worker.js's list. Files/milestone_1.json is a file in milestone 1's format: keep it as it is. They use Validation.format (the panel's number format) and Validation.netlist (the test circuits).
 		Interface:
 		JavaScript/Spectrum.js: an LED's glow color from its dominant wavelength (CIE).
-		JavaScript/Parts.js: the part catalog: symbols, values, netlist elements, ratings.
+		JavaScript/Parts.js: the part catalog: symbols, values, netlist elements, ratings, and for the library each part's category, search words, one-line summary, model source and quick fields.
 		JavaScript/Circuit.js: the document and its file format (each field's unit and default, versions, migrations), the loader (read, which lists its repairs), the examples, compile (document to netlist) and wire current flows.
+		JavaScript/Library.js: the part library without the DOM: search by name, search word, part number and value; the values quick add reads; parts on the board by name; the types that can replace a part; the recent parts.
 		JavaScript/Store.js: the circuits kept in this browser (IndexedDB, or memory when storage is unavailable), and the hand-over of milestone 1's localStorage circuit.
 		JavaScript/Runner.js: runs the simulation in the background worker, or on the page when no worker can start; sends commands in order and drops the answers of older circuits.
 		JavaScript/Board.js: camera, drawing, hit testing. JavaScript/Scope.js: the scope.
-		JavaScript/Editor.js: input, tools, moving and wiring, undo. JavaScript/App.js: start-up, the run loop (asks the simulation for circuit time, shows its snapshots), sidebar, statistics, the circuit menu, saving, files, toasts, validation panel.
+		JavaScript/Editor.js: input, tools, moving and wiring, placing (armed until Escape; from the keyboard on free spots), replacing a part, undo. JavaScript/App.js: start-up, the run loop (asks the simulation for circuit time, shows its snapshots), sidebar, the part library and quick add, statistics, the circuit menu, saving, files, toasts, validation panel, the keys and gestures sheet.
+		index.html: the page, its styles, the keys and gestures sheet (every key Editor.js handles) and this protocol.
 
 		INVARIANTS
 		Every rule from SCIENTIFIC ACCURACY COMES FIRST down to NEVER is an invariant.
@@ -1055,6 +1327,13 @@
 		A circuit in the browser and a saved file hold the same document, read by the same Circuit.read. Storage failures are shown in the sidebar until storage works again, never swallowed.
 		Opening a file or an example adds a new circuit; it never replaces one, except a pristine circuit (made by New, untouched), which has nothing to lose. Undo history starts fresh on every switch.
 		Engine options left at their defaults are not stored, so a change of default reaches old circuits.
+		Library.js has no DOM, like Parts.js and Circuit.js: Tests/load.js loads it with them. Every part type has a category, search words, a one-line summary and its model's source, and Tests/library.js finds each by its name, its value and every search word, so a part that cannot be found fails a test.
+		Quick add reads values as the value fields read them (Units.parse) and never guesses: a value a part cannot take is refused with the reason, and a word that is no value gets a note.
+		Placing never selects, and the place tool stays armed until Escape, Stop or another tool. With no pointer on the board, a part placed from the keyboard lands on a free spot (no part or wire within one grid square), never on another part, whose terminals it would join unseen.
+		A replacement keeps the part's grid point and rotation, so its pins stay where they were: only types with the same pins at the same places are offered (Library.replacements).
+		Keys pressed in an open dialog stay in the dialog; they never edit the board.
+		The keys and gestures sheet in index.html lists every key Editor.js handles: change both together.
+		localStorage holds only small settings, each under its own key (web_tools.circuit_simulator.recent_parts). Circuits live in IndexedDB (Store.js); milestone 1's key, web_tools.circuit_simulator, is only read for its hand-over.
 
 		CHECKLIST: adding a part or a model
 		1. Find its source: the part's datasheet or vendor SPICE model, or the paper or textbook for a model. Add it to REFERENCES and to Models.js with the source next to the numbers.
@@ -1063,7 +1342,7 @@
 		4. Add its absolute maximum ratings and what happens past them (checks in Parts.js).
 		5. Add tests: closed-form where possible, ngspice reference data otherwise (a netlist in Reference/, then make_reference.py), plus the conservation checks.
 		6. For a model at level 2, 3 or 4, add the test that compares it with the level below.
-		7. Add it to Parts.types and Parts.order, with its symbol, terminals, box and values. Its fields are part of the file format: their units and defaults are listed in Parts.types, which Circuit.js's format description points to.
+		7. Add it to Parts.types and Parts.order, with its symbol, terminals, box and values, and for the library its category, search words, one-line summary, source (a vendor part's comes from Models.js) and, when its main value is not its first field, quick. Tests/library.js then checks that it can be found by name, value and search word. Its fields are part of the file format: their units and defaults are listed in Parts.types, which Circuit.js's format description points to.
 
 		CHECKLIST: adding a device kind to the engine
 		A class in Devices.js with setup(engine), load(engine), measure(engine), and breakpoint_after(time) or sync(engine) when it needs them; its kind in Engine's #kinds; its DC path and loop rules in Topology.js; tests in Validation.js, run with node Tests/run.js. Its setup reserves every matrix entry its load can stamp, in every mode and state (engine.reserve, engine.reserve_conductance); a missing one throws at the first load. Its netlist element is plain data (it crosses to the worker). A new engine file goes into index.html, Worker.js and Tests/load.js.
@@ -1073,6 +1352,9 @@
 		After an engine change, node Tests/bench.js: its counts change only for a reason the change states; compare times on one machine only. node Tests/bench.js dense times the dense reference LU on the same circuits.
 		The LED example: tap the switch, the LED lights, current dots move from + through the LED, the LED reads about 20.4 mA.
 		Place, move (wires follow), rotate, delete, undo and redo, with mouse, finger and Pencil; pinch and pan.
+		Library: the search finds a part by its name (LED red), a search word (cap), a value (100 nF) and a name on the board (R1). Tap a part, then the board twice, with the mouse, a finger and the Pencil: two parts, and it stays armed until Stop, Escape or another tool. The recent parts come back after a reload.
+		Quick add: /, r 4.7k, Enter places a 4.7 kΩ resistor under the pointer and keeps it ready. With the pointer off the board, the part lands on a free spot in the middle of the view and Enter places the next beside it; the arrows move the outline, R turns it, and the view follows it above the scope. r 4k7 says how to write it and places nothing; R1 shows R1, selected.
+		Replace: in the LED example, R1 becomes an inductor on the same wires and the circuit still runs; undo brings R1 back. ? shows the keys and gestures, and Delete or Space there changes nothing on the board.
 		Draw wires from a terminal and with the wire tool; a T junction connects, a crossing does not.
 		Errors: remove the ground, leave a capacitor alone on a node, short a source with a switch: each is named in the sidebar.
 		Reload: the circuit, its switch positions and the view come back. Save, then open the .json: it opens as a new circuit named after the saved one.
@@ -1125,6 +1407,20 @@
 		Added: the RC line example (500 sections of 1 kΩ and 4 pF, 1,022 parts, 502 unknowns), the large circuit of step 1.4. In Chromium 158 here, the sparse LU kept 1 ms of circuit time per second at about 0.4 ms per time point; the dense LU reached 490 µs per second at 5 ms per point. Its far end first reads above 2.5 V at the time point of 381.3 µs. Checked independently (in Python, not by the tests): the exact solution of 500 such sections driven by an ideal step crosses 2.5 V at 379.5 µs, to which the input's 1 µs ramp adds about 0.5 µs; a continuous line crosses at 0.379 R C, 379 µs here (R and C its totals).
 		Kept: the RC line opens at 100 % on the start of the line. At Fit its thousand labels overlap, since the board draws every label at every zoom.
 		Measured: the board's drawing, not the solver, limits large boards. In headless Chromium 158 here (2 hardware threads), the RC line at Fit drew 32 frames per second while running with the sparse LU and 31.6 with the dense LU (the canvas drawing of about 1,000 parts and their labels); at 100 % it drew 56, also while panning and zooming. Drawing large boards faster is for step 9.8.
+		Added: the part library (roadmap step 2.1). Every part type has a category (Parts.categories), search words, a one-line summary and its model's source (Parts.source); Library.js finds them by name, search word, part number and value, and finds parts on the board by name. The sidebar shows it with nothing selected or while placing: a search field, the part being placed with Stop, the six parts placed last, and every category that has parts.
+		Added: quick add (/): words and values in any order, in a box over the board. A value with a unit sets the part's first field of that unit, one without it the next field (Library.js); a pulse's main value is its high level. A value a part cannot take is refused with the reason; when only values matched a part, it is left out ("4.7k" lists no capacitor of 4.7 kF). Enter places the part under the pointer as it was when the box opened, and keeps it ready; a name on the board (R12) shows that part, selected.
+		Kept: quick add reads values as the value fields read them (4.7k, 100 nF). The RKM code (4k7) comes with step 2.5, the owner's choice; until then, 4k7 gets a note saying how to write it, never a guess.
+		Added: the place tool stays armed until Escape, Stop or another tool, and placing selects nothing, so the sidebar keeps the library; tapping the armed part again also stops it. Placed parts become recent parts.
+		Added: placing from the keyboard alone. Enter places the part where its outline is: under the pointer, or where the arrows moved it (Shift: four squares, a part's length). The next outline waits beside it, two squares past its right edge, and the view follows the outline, above the scope. With no pointer, the outline starts on the free spot nearest the middle of the view: rings of two-square steps, with no part or wire within one grid square, since a part dropped on another would join their terminals unseen. A library button pressed from the keyboard shows the outline at once.
+		Added: Replace, in a part's panel: the types with the same pins at the same places (every two-terminal part, for now). The new part keeps the place, the rotation and so the wires, and the id when the prefix is the same (V1 stays V1); it takes its own default values. One undo step.
+		Added: the six parts placed last are kept in localStorage under web_tools.circuit_simulator.recent_parts. A small setting, not part of any circuit: when localStorage refuses, the list lasts for the page, with no warning.
+		Added: the keys and gestures sheet (? or the keyboard button in the sidebar's head), written in index.html.
+		Kept: ground is listed with the sources, as "Sources and ground", though it is no source. Categories with no parts yet (transistors, instruments, logic, chips) are not shown.
+		Kept: no new example for step 2.1. It adds ways to find and place parts, which every circuit shows, and changes no physics.
+		Fixed: keys pressed in an open dialog reached the board. With the validation panel open, Delete deleted the selection behind it and Space ran or paused the circuit (checked on the previous commit). Keys in a dialog now stay there.
+		Fixed: a model's web address ran out of the sidebar in its Model text; long words now wrap.
+		Fixed: node Tests/run.js lined up its limits 12 characters after each label, so a longer value ran into the word "limit"; the column now widens to the longest value.
+		Measured for step 2.1 (headless Chromium 158 here, 55 scripted checks): mouse; the keyboard alone; a finger alone at iPad portrait width (820 by 1180); the Pencil alone (pen events, after which a finger only pans); reload; Save and Open; Validate in the worker, 20 of 20; quick add on a page opened from a file. No console errors. node Tests/bench.js gives the same counts as the baseline.
 	*/
 
 	App.start();

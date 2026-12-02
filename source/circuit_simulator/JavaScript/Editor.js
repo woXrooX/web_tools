@@ -5,9 +5,14 @@
 	- pen: always runs the active tool.
 	- touch: once a pen has been seen, fingers only navigate (one pans, two pinch), so a resting palm never edits.
 	- mouse: left runs the tool, middle or space + drag pans, wheel pans, Ctrl + wheel zooms.
-	Tools: select, pan, wire, probe, place (a part type from the palette).
+	Tools: select, pan, wire, probe, place (a part type from the library or quick add, with the values quick add read).
 	With select: drag a part to move it (wires on its terminals follow), drag from a terminal to draw a wire,
 	tap a switch to flip it, hold a push button to press it, drag on empty board to select an area.
+	Place stays armed until Escape or another tool: every tap places one more, and placing selects nothing, so the
+	sidebar keeps showing the library. From the keyboard alone: Enter places the part where its outline is (under the
+	pointer, or where the arrow keys moved it), and the next outline waits beside it; the view follows the outline.
+	With no pointer on the board, the outline starts on the free spot nearest the middle of the view, never on a part
+	or a wire (#free_middle).
 
 	Every edit goes through remember() first, so undo restores the board exactly. Flipping a switch is operating the
 	circuit, not editing it, so it is not an undo step.
@@ -19,6 +24,8 @@ class Editor {
 
 	static tool = "select";
 	static placing = null;
+	// The values quick add read for the part being placed (Library.search), over its defaults; null for the defaults.
+	static placing_values = null;
 	static selection = new Set();
 	static hover = null;
 	static preview = {};
@@ -34,9 +41,13 @@ class Editor {
 	static #redo = [];
 	static #last_pointer = null;
 	static #placing_rotation = 0;
+	// The grid point under the middle of the outline the keyboard moves, or null while the pointer leads it.
+	static #key_ghost = null;
 
 	// Screen pixels a pointer may wander before a press becomes a drag.
 	static #slop = 6;
+	// Screen pixels kept between the keyboard's outline and the edge of the board when the view follows it.
+	static #follow_margin = 48;
 	static #history_limit = 200;
 
 
@@ -53,9 +64,10 @@ class Editor {
 		});
 		canvas.addEventListener("pointerleave", () => {
 			this.#last_pointer = null;
-			if (this.hover || this.preview.ghost) {
+			const ghost = this.preview.ghost && !this.#key_ghost;
+			if (this.hover || ghost) {
 				this.hover = null;
-				this.preview.ghost = null;
+				if (ghost) this.preview.ghost = null;
 				App.request_draw();
 			}
 		});
@@ -83,16 +95,67 @@ class Editor {
 		window.addEventListener("keyup", (event) => this.#key_up(event));
 	}
 
-	static set_tool(tool, type = null) {
+	/*
+		Picks a tool. place takes a part type and the values quick add read for it (or null for its defaults), and
+		starts with nothing selected, so the sidebar shows the library and the part being placed.
+	*/
+	static set_tool(tool, type = null, values = null) {
 		this.tool = tool;
 		this.placing = tool === "place" ? type : null;
-		this.#placing_rotation = type && Parts.types[type].rotation ? Parts.types[type].rotation : 0;
+		this.placing_values = tool === "place" && values ? Object.assign({}, values) : null;
+		this.#placing_rotation = this.placing && Parts.types[type].rotation ? Parts.types[type].rotation : 0;
+		this.#key_ghost = null;
 		this.preview = {};
 		this.hover = null;
 		if (this.#last_pointer && tool === "place") this.#update_ghost(this.#last_pointer);
 		this.#canvas.style.cursor = tool === "pan" ? "grab" : tool === "select" ? "default" : "crosshair";
+		if (tool === "place" && this.selection.size) this.select([]);
 		App.tool_changed();
 		App.request_draw();
+	}
+
+	// The grid point under the pointer when it is on the board, else null: where quick add places a part.
+	static pointer_grid() {
+		return this.#last_pointer ? Board.to_grid(Board.to_world(this.#last_pointer)) : null;
+	}
+
+	/*
+		Quick add: places a part at once, its middle on a grid point (the pointer's, from pointer_grid) or, without one,
+		on the free spot nearest the middle of the view, and keeps placing the same part. Without a pointer, the next
+		outline waits beside it.
+	*/
+	static place_now(type, values, grid) {
+		this.set_tool("place", type, values);
+		const part = this.#ghost_at(grid || this.#free_middle(this.#view_middle()));
+		this.#add_part(part);
+		if (grid && this.#last_pointer) this.#update_ghost(this.#last_pointer);
+		else this.#next_key_ghost(part);
+		App.request_draw();
+	}
+
+	// For a part armed from the keyboard: its outline at once, on the free spot nearest the middle of the view, unless the pointer leads.
+	static show_key_ghost() {
+		if (this.tool !== "place" || this.#last_pointer) return;
+		this.#key_ghost = this.#free_middle(this.#view_middle());
+		this.preview.ghost = this.#ghost_at(this.#key_ghost);
+		this.#follow(this.preview.ghost);
+		App.request_draw();
+	}
+
+	/*
+		Puts a part of another type with the same pins in a part's place (Library.replacement): its wires stay
+		connected. One undo step; the new part is selected.
+	*/
+	static replace_part(part, type) {
+		const circuit = App.document;
+		const index = circuit.parts.indexOf(part);
+		const replacement = index < 0 ? null : Library.replacement(part, type, circuit.parts);
+		if (!replacement) return;
+		this.remember();
+		circuit.parts[index] = replacement;
+		this.selection = new Set([replacement.id]);
+		App.part_placed(type);
+		App.changed("edit");
 	}
 
 	// Snapshot of what undo restores, taken before every edit.
@@ -150,7 +213,8 @@ class Editor {
 	static rotate_selection() {
 		if (this.tool === "place") {
 			this.#placing_rotation = (this.#placing_rotation + 1) % 4;
-			if (this.#last_pointer) this.#update_ghost(this.#last_pointer);
+			if (this.#key_ghost) this.preview.ghost = this.#ghost_at(this.#key_ghost);
+			else if (this.#last_pointer) this.#update_ghost(this.#last_pointer);
 			App.request_draw();
 			return;
 		}
@@ -392,13 +456,10 @@ class Editor {
 			return;
 		}
 		if (action.kind === "place") {
-			const part = this.#ghost(point);
-			this.preview.ghost = null;
-			this.remember();
-			circuit.parts.push(part);
-			this.selection = new Set([part.id]);
-			this.set_tool("select");
-			App.changed("edit");
+			this.#add_part(this.#ghost(point));
+			// The next outline: under a mouse at once; a pen or a finger shows it again when it hovers.
+			if (action.pointer_type === "mouse") this.#update_ghost(point);
+			else this.preview.ghost = null;
 			return;
 		}
 		if (action.kind === "wire") {
@@ -579,20 +640,123 @@ class Editor {
 
 	// The part being placed, centered under the pointer.
 	static #ghost(point) {
-		const world = Board.to_world(point);
-		const definition = Parts.types[this.placing];
+		return this.#ghost_at(Board.to_grid(Board.to_world(point)));
+	}
+
+	// The part being placed, with the values quick add read, its middle on a grid point.
+	static #ghost_at(grid) {
 		const part = Parts.create(this.placing, 0, 0, App.document.parts);
+		if (this.placing_values) Object.assign(part.values, this.placing_values);
 		part.rotation = this.#placing_rotation;
-		const center = definition.terminals.length === 2 ? Parts.place(Object.assign({}, part, { x: 0, y: 0 }), 2, 0) : [0, 0];
-		const grid = Board.to_grid(world);
-		part.x = grid[0] - Math.round(center[0]);
-		part.y = grid[1] - Math.round(center[1]);
+		const offset = this.#middle_offset(part);
+		part.x = grid[0] - offset[0];
+		part.y = grid[1] - offset[1];
 		return part;
 	}
 
+	// From a part's grid point to the grid point under its middle: half way along a two-terminal part.
+	static #middle_offset(part) {
+		if (Parts.types[part.type].terminals.length !== 2) return [0, 0];
+		const center = Parts.place(Object.assign({}, part, { x: 0, y: 0 }), 2, 0);
+		return [Math.round(center[0]), Math.round(center[1])];
+	}
+
+	static #middle_of(part) {
+		const offset = this.#middle_offset(part);
+		return [part.x + offset[0], part.y + offset[1]];
+	}
+
+	// The outline follows the pointer, which takes over from the keyboard.
 	static #update_ghost(point) {
 		if (!this.placing) return;
+		this.#key_ghost = null;
 		this.preview.ghost = this.#ghost(point);
+	}
+
+	// Adds a placed part: one undo step. It is not selected, so the sidebar keeps the library.
+	static #add_part(part) {
+		this.remember();
+		App.document.parts.push(part);
+		App.part_placed(part.type);
+		App.changed("edit");
+	}
+
+	// Enter while placing: the part goes where its outline is, or on the free spot nearest the middle of the view; the next outline waits beside it, unless the pointer leads.
+	static #place_from_keyboard() {
+		const part = this.#key_ghost ? this.#ghost_at(this.#key_ghost) : this.#last_pointer ? this.#ghost(this.#last_pointer) : this.#ghost_at(this.#free_middle(this.#view_middle()));
+		this.#add_part(part);
+		if (this.#key_ghost || !this.#last_pointer) this.#next_key_ghost(part);
+		else this.#update_ghost(this.#last_pointer);
+		App.request_draw();
+	}
+
+	// The arrow keys move the outline from where it is (or the free spot nearest the middle of the view), by grid squares.
+	static #move_key_ghost(delta) {
+		const from = this.#key_ghost || (this.preview.ghost ? this.#middle_of(this.preview.ghost) : this.#free_middle(this.#view_middle()));
+		this.#key_ghost = [from[0] + delta[0], from[1] + delta[1]];
+		this.preview.ghost = this.#ghost_at(this.#key_ghost);
+		this.#follow(this.preview.ghost);
+		App.request_draw();
+	}
+
+	// After a part placed from the keyboard, the next outline waits beside it: from two grid squares past its right edge, the nearest free spot.
+	static #next_key_ghost(part) {
+		const box = Parts.bounds(part);
+		const middle = this.#middle_of(part);
+		this.#key_ghost = this.#free_middle([middle[0] + Math.ceil(box.right - box.left) + 2, middle[1]]);
+		this.preview.ghost = this.#ghost_at(this.#key_ghost);
+		this.#follow(this.preview.ghost);
+	}
+
+	/*
+		Where the keyboard puts the part being placed when nothing points at a spot: the grid point nearest start, in
+		rings of two-square steps (right first, then down, up, left, then the corners), where the part with a margin of
+		one grid square touches no part and no wire. A part dropped on another would join their terminals unseen. When
+		no spot within ten rings is free, start.
+	*/
+	static #free_middle(start) {
+		const box = Parts.bounds(this.#ghost_at(start));
+		// What is taken: every part's box and every wire segment's, in grid units.
+		const taken = App.document.parts.map((part) => Parts.bounds(part));
+		for (const wire of App.document.wires) {
+			for (let index = 0; index < wire.points.length - 1; index++) {
+				const a = wire.points[index];
+				const b = wire.points[index + 1];
+				taken.push({ left: Math.min(a[0], b[0]), top: Math.min(a[1], b[1]), right: Math.max(a[0], b[0]), bottom: Math.max(a[1], b[1]) });
+			}
+		}
+		for (let ring = 0; ring <= 10; ring++) {
+			const offsets = [];
+			for (let dx = -ring; dx <= ring; dx++)
+				for (let dy = -ring; dy <= ring; dy++)
+					if (Math.max(Math.abs(dx), Math.abs(dy)) === ring) offsets.push([dx * 2, dy * 2]);
+			offsets.sort((a, b) => Math.hypot(a[0], a[1]) - Math.hypot(b[0], b[1]) || b[0] - a[0] || b[1] - a[1]);
+			for (const [dx, dy] of offsets) {
+				const free = taken.every((other) => other.left > box.right + dx + 1 || other.right < box.left + dx - 1 || other.top > box.bottom + dy + 1 || other.bottom < box.top + dy - 1);
+				if (free) return [start[0] + dx, start[1] + dy];
+			}
+		}
+		return start;
+	}
+
+	// Pans the view just enough to keep a part (the keyboard's outline) on the board, above the scope.
+	static #follow(part) {
+		const box = Parts.bounds(part);
+		const near = Board.to_screen({ x: box.left * Board.grid, y: box.top * Board.grid });
+		const far = Board.to_screen({ x: box.right * Board.grid, y: box.bottom * Board.grid });
+		const margin = this.#follow_margin;
+		const shift = (low, high, size) => low < margin ? margin - low : high > size - margin ? size - margin - high : 0;
+		const dx = shift(near.x, far.x, Board.width);
+		const dy = shift(near.y, far.y, Board.height - App.covered_bottom());
+		if (!dx && !dy) return;
+		Board.view.x += dx;
+		Board.view.y += dy;
+		App.view_changed();
+	}
+
+	// The grid point in the middle of the board's view, above the scope.
+	static #view_middle() {
+		return Board.to_grid(Board.to_world({ x: Board.width / 2, y: (Board.height - App.covered_bottom()) / 2 }));
 	}
 
 	// A probe lands on the nearest wire or terminal point, else on the nearest grid point.
@@ -623,6 +787,8 @@ class Editor {
 	static #key_down(event) {
 		const target = event.target;
 		if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return;
+		// An open dialog (validation, keys and gestures) keeps its keys: Delete there must not delete parts.
+		if (target && target.closest && target.closest("dialog")) return;
 		const command = event.ctrlKey || event.metaKey;
 		const key = event.key.toLowerCase();
 		if (command && key === 'z') {
@@ -650,6 +816,30 @@ class Editor {
 			}
 			return;
 		}
+		if (key === '/') {
+			event.preventDefault();
+			App.open_quick_add();
+			return;
+		}
+		if (key === '?') {
+			event.preventDefault();
+			App.open_shortcuts();
+			return;
+		}
+		// Placing from the keyboard: the arrows move the outline (Shift: four squares, a part's length), Enter places it.
+		const moves = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] };
+		if (this.tool === "place" && moves[key]) {
+			event.preventDefault();
+			const step = event.shiftKey ? 4 : 1;
+			this.#move_key_ghost([moves[key][0] * step, moves[key][1] * step]);
+			return;
+		}
+		// Only from the board: Enter on a focused button presses that button.
+		if (this.tool === "place" && key === "enter" && (target === document.body || target === this.#canvas)) {
+			event.preventDefault();
+			this.#place_from_keyboard();
+			return;
+		}
 		if (key === "escape") {
 			if (this.#action) this.#cancel_action();
 			if (this.tool !== "select") this.set_tool("select");
@@ -675,9 +865,8 @@ class Editor {
 	}
 
 	static #key_up(event) {
-		if (event.key !== ' ') return;
-		const target = event.target;
-		if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT")) return;
+		// Only a space that #key_down took: not one typed in a field or pressed in a dialog.
+		if (event.key !== ' ' || !this.#space_down) return;
 		this.#space_down = false;
 		// Space alone runs or pauses; space held while dragging pans.
 		if (!this.#space_used) App.toggle_run();

@@ -67,8 +67,8 @@ Phase 1 · Foundation
 
 Phase 2 · Editing that keeps up with you
 
-- [ ] 2.1 Part library and quick add · **Next**
-- [ ] 2.2 Wires that route themselves
+- [x] 2.1 Part library and quick add · 2026-12-02
+- [ ] 2.2 Wires that route themselves · **Next**
 - [ ] 2.3 Copy, paste and flip
 - [ ] 2.4 Net names, power symbols and notes
 - [ ] 2.5 Values as engineers write them
@@ -228,7 +228,7 @@ Invisible on its own, but every later step is faster and safer because of it.
 **Build**
 
 - A library in the sidebar: categories (sources, passives, diodes, transistors, switches, instruments, logic, chips), search with search words ("cap" finds capacitors, "1n4148" the diode), and recent parts.
-- Quick add from the keyboard: press `/`, type `r 4k7` or `led red`, and Enter places it at the pointer, ready to place again. The same box finds a part on the board by name (`R12`) and jumps to it.
+- Quick add from the keyboard: press `/`, type `r 4.7k` or `led red`, and Enter places it at the pointer, ready to place again. The same box finds a part on the board by name (`R12`) and jumps to it. The RKM form, `r 4k7`, comes with step 2.5 (the owner's choice).
 - With Pencil or finger: tap a part in the library, then tap the board; it stays armed until Escape or another tool.
 - Replace a placed part with another that has the same pins, keeping its wires.
 - A shortcut sheet (press `?`).
@@ -287,9 +287,10 @@ Invisible on its own, but every later step is faster and safer because of it.
 **Build**
 
 - Edit a value on the board itself by tapping its text, or in the panel. Several selected parts of one kind can be edited together.
-- Input accepts SI prefixes, as today, and the RKM code of IEC 60062: `4k7`, `2R2`, `1M5`, `4n7`.
+- Input accepts SI prefixes, as today, and the RKM code of IEC 60062: `4k7`, `2R2`, `1M5`, `4n7`. In value fields and in quick add (`r 4k7`).
 - E-series values (IEC 60063, E6 to E192) as an option per part: arrow keys or a slider step through the series, and the series' tolerance is shown.
 - The simulated value is exactly the stored value. Only the display rounds.
+- Read a number and its prefix as one decimal number, so the stored value is the double nearest what was typed. Today the number is multiplied by a power of ten, which can land one unit in the last place away: `100n` reads as 1.0000000000000001e-7, not 1e-7 (found in step 2.1).
 
 **Done when**
 
