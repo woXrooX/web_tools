@@ -1,0 +1,12 @@
+* Series RLC after a 1 us ramp
+V1 1 0 PULSE(0 1 0 1u 1u 1 2)
+R1 1 2 10
+L1 2 3 1m
+C1 3 0 1u
+.options reltol=1e-3 vntol=1e-6 abstol=1e-12 chgtol=1e-14 gmin=1e-12 trtol=7 temp=27 tnom=27
+.tran 2u 2m 0 2u
+.control
+run
+wrdata out.txt v(3)
+.endc
+.end

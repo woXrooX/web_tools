@@ -1,0 +1,419 @@
+/*
+	circuit_simulator: the parts a person places on the board.
+
+	A part on the board: { id, type, x, y, rotation, values }. x and y are grid squares (Background.grid world units each);
+	rotation is quarter turns clockwise. Every type lists:
+	- terminals: grid points in the part's own frame, before rotation. Terminal 0 is the first node of its elements.
+	- box: the part's extent in its own frame, for hit testing.
+	- body: for two-terminal parts, the stretch of the axis the symbol covers; current dots run on the leads around it.
+	- values: what a person can set, each with its unit and allowed range. Defaults are the part's settings, not physics.
+	- about: what the model is and what it leaves out (protocol: "Honest interface").
+	- elements(part, nodes): the netlist elements of the engine (Devices.js) for the nodes of its terminals.
+	- symbol(part, live): drawing primitives in the part's frame. live is the latest reading, or null.
+	- checks(part, reading): ratings the reading exceeds, from the part's datasheet or from the rating a person chose.
+	A vendor part takes its model and ratings from Models.js and names their sources.
+
+	Symbols follow the common schematic conventions (IEEE 315 style): zigzag resistor, two-plate capacitor, coil, circle sources.
+	Primitive kinds: line (points), arc (center, radius, start, end), circle (center, radius), text (unrotated), wave (glyph).
+*/
+class Parts {
+	/////////////////////////// Static
+
+	/////////// Variables
+
+	// Palette order.
+	static order = ["ground", "resistor", "capacitor", "inductor", "dc_voltage", "pulse_voltage", "sine_voltage", "dc_current", "toggle", "button", "diode_1n4148", "led_red"];
+
+	static types = {
+		ground: {
+			label: "Ground",
+			prefix: "GND",
+			terminals: [[0, 0]],
+			box: [-0.8, -0.2, 0.8, 1.5],
+			values: [],
+			about: ["The reference node: 0 V. Every node voltage is measured from it."],
+			elements: () => [],
+			symbol: () => [
+				{ line: [[0, 0], [0, 0.8]] },
+				{ line: [[-0.6, 0.8], [0.6, 0.8]] },
+				{ line: [[-0.38, 1.05], [0.38, 1.05]] },
+				{ line: [[-0.16, 1.3], [0.16, 1.3]] }
+			]
+		},
+		resistor: {
+			label: "Resistor",
+			prefix: 'R',
+			terminals: [[0, 0], [4, 0]],
+			body: [1, 3],
+			box: [0, -0.7, 4, 0.7],
+			values: [
+				{ key: "resistance", label: "Resistance", unit: "ohm", initial: 1000, min: 1e-3, max: 1e12 },
+				{ key: "rating", label: "Power rating", unit: "watt", initial: 0.25, min: 1e-3, max: 1e3, hint: "The rating of the resistor you picked. The tool warns when it dissipates more." }
+			],
+			about: ["Ideal resistor: Ohm's law, V = I R, at any voltage and frequency.", "Not modeled: tolerance, temperature coefficient, parasitic inductance and capacitance, noise."],
+			elements: (part, nodes) => [{ id: part.id, kind: "resistor", nodes: nodes, resistance: part.values.resistance }],
+			symbol: () => [
+				{ line: [[0, 0], [1, 0], [1 + 1 / 6, -0.35], [1.5, 0.35], [1.5 + 1 / 3, -0.35], [2 + 1 / 6, 0.35], [2.5, -0.35], [2.5 + 1 / 3, 0.35], [3, 0], [4, 0]] }
+			],
+			checks: (part, reading) => {
+				if (Math.abs(reading.power) <= part.values.rating) return [];
+				return [{ level: "rating", message: "Dissipates " + Units.format(Math.abs(reading.power), "watt", 3) + ", more than its " + Units.format(part.values.rating, "watt", 3) + " rating. Short pulses can be within a resistor's pulse rating, which is not modeled." }];
+			}
+		},
+		capacitor: {
+			label: "Capacitor",
+			prefix: 'C',
+			terminals: [[0, 0], [4, 0]],
+			body: [1.8, 2.2],
+			box: [0, -0.8, 4, 0.8],
+			values: [{ key: "capacitance", label: "Capacitance", unit: "farad", initial: 1e-6, min: 1e-15, max: 10 }],
+			about: ["Ideal capacitor: i = C dv/dt, with charge conserved.", "Not modeled: voltage rating, ESR, ESL, leakage, dielectric absorption, tolerance."],
+			elements: (part, nodes) => [{ id: part.id, kind: "capacitor", nodes: nodes, capacitance: part.values.capacitance }],
+			symbol: () => [
+				{ line: [[0, 0], [1.8, 0]] },
+				{ line: [[2.2, 0], [4, 0]] },
+				{ line: [[1.8, -0.65], [1.8, 0.65]] },
+				{ line: [[2.2, -0.65], [2.2, 0.65]] }
+			]
+		},
+		inductor: {
+			label: "Inductor",
+			prefix: 'L',
+			terminals: [[0, 0], [4, 0]],
+			body: [0.8, 3.2],
+			box: [0, -0.7, 4, 0.4],
+			values: [{ key: "inductance", label: "Inductance", unit: "henry", initial: 10e-3, min: 1e-12, max: 1e3 }],
+			about: ["Ideal inductor: v = L di/dt, a short circuit at DC.", "Not modeled: winding resistance, core saturation and losses, capacitance between turns. Add a series resistor for winding resistance."],
+			elements: (part, nodes) => [{ id: part.id, kind: "inductor", nodes: nodes, inductance: part.values.inductance }],
+			symbol: () => [
+				{ line: [[0, 0], [0.8, 0]] },
+				{ arc: [1.1, 0, 0.3, Math.PI, 2 * Math.PI] },
+				{ arc: [1.7, 0, 0.3, Math.PI, 2 * Math.PI] },
+				{ arc: [2.3, 0, 0.3, Math.PI, 2 * Math.PI] },
+				{ arc: [2.9, 0, 0.3, Math.PI, 2 * Math.PI] },
+				{ line: [[3.2, 0], [4, 0]] }
+			]
+		},
+		dc_voltage: {
+			label: "DC voltage",
+			prefix: 'V',
+			rotation: 1,
+			terminals: [[0, 0], [4, 0]],
+			body: [1.2, 2.8],
+			box: [0, -0.9, 4, 0.9],
+			values: [{ key: "voltage", label: "Voltage", unit: "volt", initial: 5, min: -1000, max: 1000 }],
+			about: ["Ideal voltage source: holds its voltage at any current. + is the first terminal.", "A real battery or bench supply has internal resistance or a current limit: add a resistor in series to model it."],
+			elements: (part, nodes) => [{ id: part.id, kind: "source", type: "voltage", nodes: nodes, waveform: { shape: "dc", value: part.values.voltage } }],
+			symbol: () => Parts.#source_symbol().concat([{ text: '+', at: [1.55, 0] }, { text: '−', at: [2.45, 0] }])
+		},
+		pulse_voltage: {
+			label: "Pulse voltage",
+			prefix: 'V',
+			rotation: 1,
+			terminals: [[0, 0], [4, 0]],
+			body: [1.2, 2.8],
+			box: [0, -0.9, 4, 0.9],
+			values: [
+				{ key: "low", label: "Low", unit: "volt", initial: 0, min: -1000, max: 1000 },
+				{ key: "high", label: "High", unit: "volt", initial: 5, min: -1000, max: 1000 },
+				{ key: "period", label: "Period", unit: "second", initial: 1e-3, min: 1e-12, max: 1e6 },
+				{ key: "width", label: "High time", unit: "second", initial: 0.5e-3, min: 0, max: 1e6 },
+				{ key: "rise", label: "Rise time", unit: "second", initial: 1e-6, min: 1e-12, max: 1e6 },
+				{ key: "fall", label: "Fall time", unit: "second", initial: 1e-6, min: 1e-12, max: 1e6 },
+				{ key: "delay", label: "Delay", unit: "second", initial: 0, min: 0, max: 1e6 }
+			],
+			about: ["Ideal pulse source, SPICE's PULSE: low, then a linear rise to high, the high time, a linear fall, repeated every period. + is the first terminal.", "Rise and fall times are settings of the generator; they must be above zero, as every real edge takes time."],
+			valid: (values) => values.rise + values.width + values.fall <= values.period ? null : "Rise time, high time and fall time must fit in one period.",
+			elements: (part, nodes) => [{ id: part.id, kind: "source", type: "voltage", nodes: nodes, waveform: { shape: "pulse", v1: part.values.low, v2: part.values.high, delay: part.values.delay, rise: part.values.rise, fall: part.values.fall, width: part.values.width, period: part.values.period } }],
+			symbol: () => Parts.#source_symbol().concat([{ wave: "pulse" }, { text: '+', at: [0.75, -0.55] }])
+		},
+		sine_voltage: {
+			label: "Sine voltage",
+			prefix: 'V',
+			rotation: 1,
+			terminals: [[0, 0], [4, 0]],
+			body: [1.2, 2.8],
+			box: [0, -0.9, 4, 0.9],
+			values: [
+				{ key: "amplitude", label: "Amplitude", unit: "volt", initial: 5, min: 0, max: 1000 },
+				{ key: "frequency", label: "Frequency", unit: "hertz", initial: 1000, min: 1e-6, max: 1e12 },
+				{ key: "offset", label: "Offset", unit: "volt", initial: 0, min: -1000, max: 1000 },
+				{ key: "phase", label: "Phase", unit: "none", suffix: '°', initial: 0, min: -360, max: 360 }
+			],
+			about: ["Ideal sine source, SPICE's SIN: offset + amplitude sin(2π f t + phase). + is the first terminal."],
+			elements: (part, nodes) => [{ id: part.id, kind: "source", type: "voltage", nodes: nodes, waveform: { shape: "sine", offset: part.values.offset, amplitude: part.values.amplitude, frequency: part.values.frequency, delay: 0, damping: 0, phase: part.values.phase } }],
+			symbol: () => Parts.#source_symbol().concat([{ wave: "sine" }, { text: '+', at: [0.75, -0.55] }])
+		},
+		dc_current: {
+			label: "DC current",
+			prefix: 'I',
+			rotation: 1,
+			terminals: [[0, 0], [4, 0]],
+			body: [1.2, 2.8],
+			box: [0, -0.9, 4, 0.9],
+			values: [{ key: "current", label: "Current", unit: "ampere", initial: 1e-3, min: -1000, max: 1000 }],
+			about: ["Ideal current source: drives its current at any voltage, from the first terminal through itself to the second (the arrow), as in SPICE."],
+			elements: (part, nodes) => [{ id: part.id, kind: "source", type: "current", nodes: nodes, waveform: { shape: "dc", value: part.values.current } }],
+			symbol: () => Parts.#source_symbol().concat([{ line: [[1.45, 0], [2.55, 0]] }, { line: [[2.25, -0.25], [2.55, 0], [2.25, 0.25]] }])
+		},
+		toggle: {
+			label: "Switch",
+			prefix: 'S',
+			terminals: [[0, 0], [4, 0]],
+			body: [1.2, 2.8],
+			box: [0, -0.9, 4, 0.4],
+			values: [],
+			state: { key: "closed", initial: false },
+			about: ["Ideal switch: 0 Ω closed, no current open. Tap it to flip it.", "Not modeled: contact resistance, contact bounce, arcing."],
+			elements: (part, nodes) => [{ id: part.id, kind: "switch", nodes: nodes, closed: Boolean(part.values.closed) }],
+			symbol: (part) => [
+				{ line: [[0, 0], [1.2, 0]] },
+				{ line: [[2.8, 0], [4, 0]] },
+				{ circle: [1.2, 0, 0.12] },
+				{ circle: [2.8, 0, 0.12] },
+				{ line: part.values.closed ? [[1.2, 0], [2.85, -0.14]] : [[1.2, 0], [2.65, -0.8]] }
+			]
+		},
+		button: {
+			label: "Push button",
+			prefix: 'S',
+			terminals: [[0, 0], [4, 0]],
+			body: [1.2, 2.8],
+			box: [0, -1.2, 4, 0.4],
+			values: [],
+			state: { key: "closed", initial: false, momentary: true },
+			about: ["Ideal push button, normally open: closed only while you hold it.", "Not modeled: contact resistance, contact bounce."],
+			elements: (part, nodes) => [{ id: part.id, kind: "switch", nodes: nodes, closed: Boolean(part.values.closed) }],
+			symbol: (part) => {
+				const bar = part.values.closed ? -0.14 : -0.6;
+				return [
+					{ line: [[0, 0], [1.2, 0]] },
+					{ line: [[2.8, 0], [4, 0]] },
+					{ circle: [1.2, 0, 0.12] },
+					{ circle: [2.8, 0, 0.12] },
+					{ line: [[1.05, bar], [2.95, bar]] },
+					{ line: [[2, bar], [2, bar - 0.45]] },
+					{ line: [[1.65, bar - 0.45], [2.35, bar - 0.45]] }
+				];
+			}
+		},
+		diode_1n4148: {
+			label: "Diode 1N4148",
+			prefix: 'D',
+			model: "1N4148",
+			terminals: [[0, 0], [4, 0]],
+			body: [1.4, 2.6],
+			box: [0, -0.7, 4, 0.7],
+			values: [],
+			about: null,
+			elements: (part, nodes) => Parts.#vendor_diode(part, nodes),
+			symbol: () => Parts.#diode_symbol(),
+			checks: (part, reading) => Parts.#diode_checks(part, reading)
+		},
+		led_red: {
+			label: "LED red",
+			prefix: 'D',
+			model: "151053RS03000",
+			terminals: [[0, 0], [4, 0]],
+			body: [1.4, 2.6],
+			box: [0, -1.3, 4, 0.7],
+			values: [],
+			about: null,
+			elements: (part, nodes) => Parts.#vendor_diode(part, nodes),
+			symbol: (part, live) => {
+				const glow = live ? Parts.glow(part, live.current) : 0;
+				const light = Models.diodes["151053RS03000"].light;
+				return [{ glow: [2, 0, 1.15], color: Spectrum.color(light.dominant_wavelength), strength: glow }].concat(Parts.#diode_symbol(), [
+					{ line: [[1.7, -0.75], [2.1, -1.15]] },
+					{ line: [[1.8, -1.15], [2.1, -1.15], [2.1, -0.85]] },
+					{ line: [[2.3, -0.75], [2.7, -1.15]] },
+					{ line: [[2.4, -1.15], [2.7, -1.15], [2.7, -0.85]] }
+				]);
+			},
+			checks: (part, reading) => Parts.#diode_checks(part, reading)
+		}
+	};
+
+
+	/////////// APIs
+
+	static type(part) {
+		return this.types[part.type];
+	}
+
+	// A new part of a type at a grid point, with the next free id among the parts.
+	static create(type, x, y, parts) {
+		const definition = this.types[type];
+		const values = {};
+		for (const field of definition.values) values[field.key] = field.initial;
+		if (definition.state) values[definition.state.key] = definition.state.initial;
+		return { id: this.next_id(definition.prefix, parts), type: type, x: x, y: y, rotation: definition.rotation || 0, values: values };
+	}
+
+	static next_id(prefix, parts) {
+		let number = 1;
+		const taken = new Set(parts.map((part) => part.id));
+		while (taken.has(prefix + number)) number++;
+		return prefix + number;
+	}
+
+	// A point of the part's frame, rotated and placed, in grid units.
+	static place(part, x, y) {
+		const turns = ((part.rotation % 4) + 4) % 4;
+		let rx = x;
+		let ry = y;
+		if (turns === 1) {
+			rx = -y;
+			ry = x;
+		}
+		if (turns === 2) {
+			rx = -x;
+			ry = -y;
+		}
+		if (turns === 3) {
+			rx = y;
+			ry = -x;
+		}
+		return [part.x + rx, part.y + ry];
+	}
+
+	static terminals(part) {
+		return this.types[part.type].terminals.map(([x, y]) => this.place(part, x, y));
+	}
+
+	// The part's extent on the board in grid units: { left, top, right, bottom }.
+	static bounds(part) {
+		const box = this.types[part.type].box;
+		const corners = [this.place(part, box[0], box[1]), this.place(part, box[2], box[3])];
+		return { left: Math.min(corners[0][0], corners[1][0]), top: Math.min(corners[0][1], corners[1][1]), right: Math.max(corners[0][0], corners[1][0]), bottom: Math.max(corners[0][1], corners[1][1]) };
+	}
+
+	// The short value shown beside the part: "1 kΩ", "5 V", "1N4148".
+	static caption(part) {
+		const definition = this.types[part.type];
+		if (definition.model) return Models.diodes[definition.model].name;
+		const values = part.values;
+		if (part.type === "resistor") return Units.format(values.resistance, "ohm");
+		if (part.type === "capacitor") return Units.format(values.capacitance, "farad");
+		if (part.type === "inductor") return Units.format(values.inductance, "henry");
+		if (part.type === "dc_voltage") return Units.format(values.voltage, "volt");
+		if (part.type === "dc_current") return Units.format(values.current, "ampere");
+		if (part.type === "pulse_voltage") return Units.format(values.low, "volt") + '…' + Units.format(values.high, "volt") + ", " + Units.format(1 / values.period, "hertz");
+		if (part.type === "sine_voltage") return Units.format(values.amplitude, "volt") + ", " + Units.format(values.frequency, "hertz");
+		return '';
+	}
+
+	// What the part is, in plain words: its own notes, or for a vendor part its model, ratings and their sources.
+	static about(part) {
+		const definition = this.types[part.type];
+		if (definition.about) return definition.about;
+		const entry = Models.diodes[definition.model];
+		const lines = [entry.kind + ". SPICE diode model (level 1 analog) from the manufacturer: " + entry.source + '.'];
+		lines.push("Ratings: " + entry.ratings.source + '.');
+		lines.push("Valid at 27 °C, the temperature the model was extracted at. Reverse leakage is the model's, not the datasheet's.");
+		if (entry.light) lines.push("Glow: brightness proportional to the current, full at the datasheet's 20 mA test current, an approximation of its intensity curve. Color: the 623 nm dominant wavelength (Spectrum.js).");
+		return lines;
+	}
+
+	/*
+		Engine elements for a part, given the node of each terminal. Their ids start with the part's id.
+		Returns null when a terminal is open, which the caller reports instead.
+	*/
+	static elements(part, nodes) {
+		return this.types[part.type].elements(part, nodes).map((element) => Object.assign(element, { part: part.id }));
+	}
+
+	// The part's reading from the engine: voltage from terminal 0 to 1, current into terminal 0, power absorbed.
+	static reading(part, engine, elements) {
+		let current = 0;
+		let power = 0;
+		let voltage = 0;
+		for (const element of elements) {
+			const measured = engine.measure(element.id);
+			if (!measured) continue;
+			current += measured.current;
+			power += measured.power;
+			voltage = measured.voltage;
+		}
+		return { voltage: voltage, current: current, power: power };
+	}
+
+	static checks(part, reading) {
+		const definition = this.types[part.type];
+		return definition.checks ? definition.checks(part, reading) : [];
+	}
+
+	// An LED's glow, 0 to 1: proportional to forward current, full at the datasheet's test current (20 mA).
+	static glow(part, current) {
+		return Math.max(0, Math.min(1, current / 0.020));
+	}
+
+	// The part's symbol as a small SVG, for the palette.
+	static icon(type) {
+		const definition = this.types[type];
+		const part = { type: type, x: 0, y: 0, rotation: 0, values: {} };
+		if (definition.state) part.values[definition.state.key] = definition.state.initial;
+		const box = definition.box;
+		const pad = 0.3;
+		const width = box[2] - box[0] + pad * 2;
+		const height = Math.max(box[3] - box[1] + pad * 2, width * 0.5);
+		const middle = (box[1] + box[3]) / 2;
+		const view = [box[0] - pad, middle - height / 2, width, height].map((value) => Number(value.toFixed(3))).join(' ');
+		let body = '';
+		for (const shape of definition.symbol(part, null)) body += this.#svg_shape(shape);
+		return "<svg viewBox=\"" + view + "\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"0.16\" stroke-linecap=\"round\" stroke-linejoin=\"round\">" + body + "</svg>";
+	}
+
+
+	/////////// Helpers
+
+	static #source_symbol() {
+		return [{ line: [[0, 0], [1.2, 0]] }, { line: [[2.8, 0], [4, 0]] }, { circle: [2, 0, 0.8] }];
+	}
+
+	static #diode_symbol() {
+		return [
+			{ line: [[0, 0], [1.4, 0]] },
+			{ line: [[2.6, 0], [4, 0]] },
+			{ line: [[1.4, -0.55], [1.4, 0.55], [2.6, 0], [1.4, -0.55]] },
+			{ line: [[2.6, -0.55], [2.6, 0.55]] }
+		];
+	}
+
+	// The vendor's subcircuit: the diode model between the terminals, plus its parallel resistor when the file has one.
+	static #vendor_diode(part, nodes) {
+		const entry = Models.diodes[this.types[part.type].model];
+		const elements = [{ id: part.id, kind: "diode", nodes: nodes, model: entry.model }];
+		if (entry.parallel_resistance) elements.push({ id: part.id + ".R1", kind: "resistor", nodes: nodes, resistance: entry.parallel_resistance });
+		return elements;
+	}
+
+	static #diode_checks(part, reading) {
+		const ratings = Models.diodes[this.types[part.type].model].ratings;
+		const issues = [];
+		const forward = reading.current;
+		const reverse = -reading.voltage;
+		if (ratings.peak_forward_current && forward > ratings.peak_forward_current) issues.push({ level: "maximum", message: "Forward current " + Units.format(forward, "ampere", 3) + " exceeds the absolute maximum peak of " + Units.format(ratings.peak_forward_current, "ampere", 3) + " (" + ratings.peak_condition + "). It may be destroyed." });
+		else if (forward > ratings.forward_current) issues.push({ level: "maximum", message: "Forward current " + Units.format(forward, "ampere", 3) + " exceeds the absolute maximum continuous " + Units.format(ratings.forward_current, "ampere", 3) + '.' + (ratings.peak_forward_current ? " Only short pulses up to " + Units.format(ratings.peak_forward_current, "ampere", 3) + " are allowed (" + ratings.peak_condition + ")." : '') });
+		if (reverse > ratings.reverse_voltage) issues.push({ level: "maximum", message: "Reverse voltage " + Units.format(reverse, "volt", 3) + " exceeds the absolute maximum of " + Units.format(ratings.reverse_voltage, "volt", 3) + '.' });
+		if (ratings.power && reading.power > ratings.power) issues.push({ level: "maximum", message: "Dissipates " + Units.format(reading.power, "watt", 3) + ", over the absolute maximum " + Units.format(ratings.power, "watt", 3) + '.' });
+		return issues;
+	}
+
+	static #svg_shape(shape) {
+		const n = (value) => Number(value.toFixed(3));
+		if (shape.line) return "<polyline points=\"" + shape.line.map((point) => n(point[0]) + ',' + n(point[1])).join(' ') + "\"/>";
+		if (shape.circle) return "<circle cx=\"" + n(shape.circle[0]) + "\" cy=\"" + n(shape.circle[1]) + "\" r=\"" + n(shape.circle[2]) + "\"/>";
+		if (shape.arc) {
+			const [cx, cy, r, start, end] = shape.arc;
+			return "<path d=\"M" + n(cx + r * Math.cos(start)) + ' ' + n(cy + r * Math.sin(start)) + 'A' + n(r) + ' ' + n(r) + " 0 0 1 " + n(cx + r * Math.cos(end)) + ' ' + n(cy + r * Math.sin(end)) + "\"/>";
+		}
+		if (shape.wave === "pulse") return "<polyline points=\"1.55,0.3 1.8,0.3 1.8,-0.3 2.2,-0.3 2.2,0.3 2.45,0.3\" stroke-width=\"0.12\"/>";
+		if (shape.wave === "sine") {
+			let points = '';
+			for (let step = 0; step <= 16; step++) points += n(1.5 + step / 16) + ',' + n(-0.3 * Math.sin(2 * Math.PI * step / 16)) + ' ';
+			return "<polyline points=\"" + points.trim() + "\" stroke-width=\"0.12\"/>";
+		}
+		return '';
+	}
+}

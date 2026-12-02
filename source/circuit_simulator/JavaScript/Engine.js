@@ -1,0 +1,595 @@
+/*
+	circuit_simulator: the analog engine (level 1), SPICE class.
+
+	Equations: Modified Nodal Analysis. C.-W. Ho, A. E. Ruehli, P. A. Brennan, "The modified nodal approach to network
+	analysis", IEEE Transactions on Circuits and Systems 22(6), 1975. Unknowns are the voltages of every node but ground,
+	then the branch currents of voltage sources, inductors and switches. Each row of a node is Kirchhoff's current law:
+	the currents leaving the node add up to zero.
+
+	Nonlinear devices: Newton-Raphson with SPICE's junction limiting (L. W. Nagel, SPICE2, ERL M520, 1975; ngspice-47).
+	A Newton solve has converged only when, at the same solution, (1) every unknown moved less than RELTOL times its size
+	plus VNTOL (voltages) or ABSTOL (currents) in the last iteration, (2) no device limited its voltage, and (3) every
+	nonlinear device's true current at the solution matches the linear prediction the solve used, within RELTOL times
+	the current plus ABSTOL: that difference is exactly the KCL imbalance the device leaves at its nodes (SPICE's
+	device convergence test, ngspice-47 dioconv.c). Linear devices satisfy their equations exactly.
+
+	DC operating point: Newton-Raphson; if it fails, dynamic gmin stepping, then Gillespie source stepping, as in
+	ngspice-47 (src/spicelib/analysis/cktop.c). If all fail, the failure is reported; no partial answer is shown.
+
+	Transient: implicit integration only. Backward Euler (order 1) for the first two steps after the start and after
+	every breakpoint, and after a failed Newton solve; the trapezoidal rule (order 2) otherwise. Explicit methods are not
+	allowed: circuits are stiff. Two backward Euler steps, where SPICE takes one: the trapezoidal rule carries each
+	charge's rate from step to step without damping it (its amplification tends to -1 for stiff parts), so an impulse at
+	a breakpoint, such as an ideal switch closing onto a capacitor, would ring as a false current of alternating sign
+	forever. The second backward Euler step computes every rate from charges alone, so the trapezoidal rule starts clean.
+	The time step follows the local truncation error of every charge and flux, landing exactly on every breakpoint.
+	The structure follows ngspice-47 (dctran.c, cktterr.c), with the true leading error coefficients of each method:
+	h^2 q''/2 for backward Euler and h^3 q'''/12 for the trapezoidal rule (SPICE's factors are looser by 2 and 6).
+	The DC operating point is the state at t = 0, as in SPICE: the circuit has been powered forever before t = 0.
+
+	Circuit time is separate from wall-clock time: advance() solves up to a circuit time within a wall-clock budget.
+
+	Netlist: { node_count, elements } where node 0 is ground, and elements are { id, kind, nodes, ... } as in Devices.js.
+*/
+class Engine {
+	/////////////////////////// Static
+
+	/////////// Variables
+
+	/*
+		Tolerances and iteration limits: the SPICE defaults that ngspice keeps (ngspice user's manual, .options).
+		reltol 1e-3, vntol 1 µV, abstol 1 pA, chgtol 1e-14 C, gmin 1e-12 S, trtol 7, itl1 100 (DC operating point),
+		itl2 50 (each gmin or source step), itl4 10 (each time point).
+	*/
+	static defaults = { reltol: 1e-3, vntol: 1e-6, abstol: 1e-12, chgtol: 1e-14, gmin: 1e-12, trtol: 7, itl1: 100, itl2: 50, itl4: 10, dc_method: "auto" };
+
+	static #kinds = { resistor: Resistor, capacitor: Capacitor, inductor: Inductor, source: Source, switch: Switch, diode: Diode };
+
+	// A step is accepted when the truncation error allows at least this fraction of it (dctran.c: 0.9).
+	static #accept_fraction = 0.9;
+
+	// The step grows at most by this factor between time points (cktrunc.c: 2).
+	static #growth = 2;
+
+	// After a failed Newton solve the step is divided by this (dctran.c: 8).
+	static #cut = 8;
+
+	// Backward Euler steps after the start and after every breakpoint (see the header; SPICE takes 1).
+	static #euler_after_breakpoint = 2;
+
+
+	/////////////////////////// Object
+
+	/////////// Variables
+
+	options = null;
+	temperature = Physics.spice_temperature;
+	devices = [];
+	netlist = null;
+	node_count = 0;
+	unknowns = 0;
+	matrix = null;
+	rhs = null;
+	solution = null;
+	state0 = null;
+	state1 = null;
+	mode = "dc";
+	time = 0;
+	now = 0;
+	step = 0;
+	order = 1;
+	source_factor = 1;
+	initial_junction = false;
+	limited = false;
+	unconverged = false;
+	max_step = Infinity;
+	min_step = 0;
+	stats = { accepted: 0, rejected: 0, iterations: 0, failed_newton: 0 };
+	on_sample = null;
+	failure = null;
+
+	#rows = [];
+	#kinds_of_unknowns = [];
+	#state_kinds = [];
+	#states = [];
+	#history = [0, 0, 0];
+	#next = null;
+	#saved = null;
+	#gshunt = 0;
+	#at_breakpoint = true;
+	#saved_step = Infinity;
+	#ready = false;
+	#scheduled = [];
+	#euler_steps = 0;
+
+
+	/////////// APIs
+
+	constructor(netlist, options = {}) {
+		this.netlist = netlist;
+		this.options = Object.assign({}, Engine.defaults, options);
+		this.node_count = netlist.node_count;
+		for (let node = 0; node < this.node_count; node++) this.#rows.push(node === 0 ? -1 : this.#allocate('v'));
+		for (const element of netlist.elements) {
+			const kind = Engine.#kinds[element.kind];
+			if (!kind) throw new Error("Unknown element kind: " + element.kind);
+			const device = new kind(element);
+			this.devices.push(device);
+		}
+		for (const device of this.devices) device.setup(this);
+		this.matrix = new Matrix(this.unknowns);
+		this.rhs = new Float64Array(this.unknowns);
+		this.solution = new Float64Array(this.unknowns);
+		this.#next = new Float64Array(this.unknowns);
+		this.#saved = new Float64Array(this.unknowns);
+		const size = Math.max(1, this.#state_kinds.length * 2);
+		this.#states = [new Float64Array(size), new Float64Array(size), new Float64Array(size), new Float64Array(size)];
+		this.state0 = this.#states[0];
+		this.state1 = this.#states[1];
+	}
+
+	// The state of the last accepted time point (or of the operating point): charges and their currents.
+	get accepted() {
+		return this.#states[1];
+	}
+
+	device(id) {
+		return this.devices.find((device) => device.id === id) || null;
+	}
+
+	// ---- helpers for devices ----
+
+	// The unknown index of a node's voltage, or -1 for ground.
+	row(node) {
+		return this.#rows[node];
+	}
+
+	// The present solution's voltage of a node; 0 for ground.
+	voltage(node) {
+		const row = this.#rows[node];
+		return row < 0 ? 0 : this.solution[row];
+	}
+
+	add_node() {
+		this.#rows.push(this.#allocate('v'));
+		return this.#rows.length - 1;
+	}
+
+	add_branch() {
+		return this.#allocate('i');
+	}
+
+	// A state slot: [amount, rate]. kind "charge" (coulombs, amperes) or "flux" (webers, volts).
+	add_state(kind = "charge") {
+		this.#state_kinds.push(kind);
+		return (this.#state_kinds.length - 1) * 2;
+	}
+
+	stamp(row, column, value) {
+		if (row < 0 || column < 0) return;
+		this.matrix.add(row, column, value);
+	}
+
+	stamp_rhs(row, value) {
+		if (row < 0) return;
+		this.rhs[row] += value;
+	}
+
+	stamp_conductance(a, b, conductance) {
+		const row_a = this.#rows[a];
+		const row_b = this.#rows[b];
+		this.stamp(row_a, row_a, conductance);
+		this.stamp(row_b, row_b, conductance);
+		this.stamp(row_a, row_b, -conductance);
+		this.stamp(row_b, row_a, -conductance);
+	}
+
+	// A current that flows from node a through the device to node b.
+	stamp_current(a, b, current) {
+		this.stamp_rhs(this.#rows[a], -current);
+		this.stamp_rhs(this.#rows[b], current);
+	}
+
+	/*
+		Applies the integration formula to the state slot whose amount the device has just put in state0, and returns
+		d(rate)/d(amount) times capacitance: the companion conductance (or resistance, for a flux). The rate goes to state0.
+		Backward Euler: rate = (q - q1) / h. Trapezoidal: rate = 2 (q - q1) / h - rate1.
+	*/
+	integrate(slot, capacitance) {
+		const q = this.state0[slot];
+		const q1 = this.state1[slot];
+		if (this.order === 1) {
+			this.state0[slot + 1] = (q - q1) / this.step;
+			return capacitance / this.step;
+		}
+		this.state0[slot + 1] = 2 * (q - q1) / this.step - this.state1[slot + 1];
+		return 2 * capacitance / this.step;
+	}
+
+	// ---- analyses ----
+
+	/*
+		Solves the DC operating point at t = 0 and makes it the starting state of the transient.
+		Returns { ok: true } or { ok: false, message, unknown }.
+	*/
+	operating_point() {
+		this.mode = "dc";
+		this.time = 0;
+		this.now = 0;
+		this.failure = null;
+		this.source_factor = 1;
+		this.#gshunt = 0;
+		this.solution.fill(0);
+		this.initial_junction = true;
+		// dc_method "gmin" or "source" forces one fallback, so the validation tests can show each reaches the same answer.
+		const method = this.options.dc_method;
+		let result = { ok: false, singular: false, unknown: -1 };
+		if (method === "auto") result = this.#newton(this.options.itl1);
+		if (!result.ok && !result.singular && method !== "source") result = this.#gmin_stepping();
+		if (!result.ok && !result.singular && method !== "gmin") result = this.#source_stepping();
+		this.initial_junction = false;
+		if (!result.ok) return this.#fail(result.singular ? this.#singular_message(result.unknown) : "No DC operating point: Newton-Raphson did not converge, even with gmin stepping and source stepping.", result.unknown);
+
+		// The operating point is a steady state: every charge is constant, so its history before t = 0 is the same charge.
+		for (let slot = 0; slot < this.state0.length; slot += 2) this.state0[slot + 1] = 0;
+		for (let index = 1; index < 4; index++) this.#states[index].set(this.state0);
+		this.#ready = true;
+		this.#at_breakpoint = true;
+		this.#saved_step = Infinity;
+		this.order = 1;
+		this.#saved.set(this.solution);
+		if (this.on_sample) this.on_sample(this.now);
+		return { ok: true };
+	}
+
+	/*
+		Sets the largest time step and the smallest one before giving up, then readies the transient.
+		max_step bounds the step for drawing; the truncation error decides it below that.
+	*/
+	start_transient(max_step) {
+		this.max_step = max_step;
+		this.min_step = max_step * 1e-9;
+		this.step = max_step / 10;
+		this.#history = [this.step, this.step, this.step];
+	}
+
+	/*
+		Solves forward in circuit time up to until, or until the wall clock reaches deadline (performance.now() milliseconds).
+		Returns { ok, time } or { ok: false, message }.
+	*/
+	advance(until, deadline = Infinity) {
+		if (this.failure) return this.failure;
+		if (!this.#ready) return this.#fail("No operating point yet.");
+		this.mode = "tran";
+		while (this.now < until) {
+			if (deadline !== Infinity && performance.now() > deadline) break;
+			const result = this.#time_point();
+			if (!result.ok) return result;
+		}
+		return { ok: true, time: this.now };
+	}
+
+	// A time the solver must land on exactly, such as a moment when a switch will change.
+	schedule(time) {
+		if (time > this.now) this.#scheduled.push(time);
+	}
+
+	// A switch changes at the present circuit time: a breakpoint, so the next step restarts at order 1 with a small step.
+	set_switch(id, closed) {
+		const device = this.device(id);
+		if (!device || device.closed === closed) return;
+		device.closed = closed;
+		const element = this.netlist.elements.find((item) => item.id === id);
+		if (element) element.closed = closed;
+		this.#at_breakpoint = true;
+		this.#saved_step = this.step;
+	}
+
+	measure(id) {
+		const device = this.device(id);
+		return device ? device.measure(this) : null;
+	}
+
+	/*
+		Conservation checks of the accepted solution, from the devices' own measurements (independent of the matrix):
+		kcl: the worst node, as its current imbalance divided by (RELTOL times the currents at the node plus ABSTOL);
+		power: the sum of every device's absorbed power (Tellegen's theorem: zero), divided by (RELTOL times the sum of
+		their magnitudes plus ABSTOL times VNTOL). Both pass at 1 or less.
+	*/
+	conservation() {
+		const sums = new Float64Array(this.node_count);
+		const scales = new Float64Array(this.node_count);
+		let power = 0;
+		let power_scale = 0;
+		for (const device of this.devices) {
+			const reading = device.measure(this);
+			sums[device.nodes[0]] += reading.current;
+			sums[device.nodes[1]] -= reading.current;
+			scales[device.nodes[0]] += Math.abs(reading.current);
+			scales[device.nodes[1]] += Math.abs(reading.current);
+			power += reading.power;
+			power_scale += Math.abs(reading.power);
+		}
+		let kcl = 0;
+		for (let node = 1; node < this.node_count; node++)
+			kcl = Math.max(kcl, Math.abs(sums[node]) / (this.options.reltol * scales[node] + this.options.abstol));
+		return { kcl: kcl, power: Math.abs(power) / (this.options.reltol * power_scale + this.options.abstol * this.options.vntol) };
+	}
+
+
+	/////////// Helpers
+
+	#allocate(kind) {
+		this.#kinds_of_unknowns.push(kind);
+		return this.unknowns++;
+	}
+
+	#fail(message, unknown = -1) {
+		this.failure = { ok: false, message: message, unknown: unknown, time: this.now };
+		return this.failure;
+	}
+
+	#singular_message(unknown) {
+		if (this.#kinds_of_unknowns[unknown] === 'v') return "The circuit's equations have no unique solution: a node's voltage is not defined by anything connected to it.";
+		return "The circuit's equations have no unique solution: a current through a source, switch or inductor is not defined.";
+	}
+
+	#load() {
+		this.matrix.clear();
+		this.rhs.fill(0);
+		this.limited = false;
+		this.unconverged = false;
+		for (const device of this.devices) device.load(this);
+		if (this.#gshunt > 0)
+			for (let row = 0; row < this.unknowns; row++)
+				if (this.#kinds_of_unknowns[row] === 'v') this.matrix.add(row, row, this.#gshunt);
+	}
+
+	// Newton-Raphson from the present solution. Returns { ok } or { ok: false, singular, unknown }.
+	#newton(limit) {
+		const options = this.options;
+		let moved_little = false;
+		for (let iteration = 0; iteration < limit; iteration++) {
+			this.#load();
+			this.stats.iterations++;
+			if (iteration > 0 && moved_little && !this.limited && !this.unconverged) return { ok: true };
+			const singular = this.matrix.solve(this.rhs, this.#next);
+			if (singular !== null) return { ok: false, singular: true, unknown: singular };
+			moved_little = true;
+			for (let row = 0; row < this.unknowns; row++) {
+				const before = this.solution[row];
+				const after = this.#next[row];
+				const floor = this.#kinds_of_unknowns[row] === 'v' ? options.vntol : options.abstol;
+				if (Math.abs(after - before) > options.reltol * Math.max(Math.abs(after), Math.abs(before)) + floor) moved_little = false;
+			}
+			this.solution.set(this.#next);
+			this.initial_junction = false;
+		}
+		return { ok: false, singular: false, unknown: -1 };
+	}
+
+	// The device memories that limiting reads, set from the present solution.
+	#sync() {
+		for (const device of this.devices)
+			if (device.sync) device.sync(this);
+	}
+
+	// ngspice-47 dynamic_gmin: a conductance from every node to ground, from 1e-3 S down to GMIN, then none.
+	#gmin_stepping() {
+		const target = this.options.gmin;
+		const limit = this.options.itl2;
+		let factor = 10;
+		let good = 1e-2;
+		let good_solution = new Float64Array(this.unknowns);
+		this.solution.fill(0);
+		this.initial_junction = true;
+		this.#gshunt = good / factor;
+		for (;;) {
+			const before = this.stats.iterations;
+			const result = this.#newton(limit);
+			const used = this.stats.iterations - before;
+			if (result.singular) {
+				this.#gshunt = 0;
+				return result;
+			}
+			if (result.ok) {
+				if (this.#gshunt <= target) break;
+				good_solution = this.solution.slice();
+				if (used <= limit / 4) factor = Math.min(factor * Math.sqrt(factor), 10);
+				if (used > 3 * limit / 4) factor = Math.max(Math.sqrt(factor), 1.00005);
+				good = this.#gshunt;
+				if (this.#gshunt < factor * target) {
+					factor = this.#gshunt / target;
+					this.#gshunt = target;
+				}
+				else this.#gshunt /= factor;
+				continue;
+			}
+			if (factor < 1.00005) {
+				this.#gshunt = 0;
+				return { ok: false, singular: false, unknown: -1 };
+			}
+			factor = Math.sqrt(Math.sqrt(factor));
+			this.#gshunt = good / factor;
+			this.solution.set(good_solution);
+			this.#sync();
+		}
+		this.#gshunt = 0;
+		return this.#newton(this.options.itl1);
+	}
+
+	// ngspice-47 gillespie_src: every independent source scaled from 0 up to its full value.
+	#source_stepping() {
+		const limit = this.options.itl2;
+		this.solution.fill(0);
+		this.source_factor = 0;
+		this.initial_junction = true;
+		let result = this.#newton(limit);
+		if (!result.ok) {
+			this.source_factor = 1;
+			return result;
+		}
+		let reached = 0;
+		let raise = 0.001;
+		let good_solution = this.solution.slice();
+		this.source_factor = raise;
+		while (raise >= 1e-7 && reached < 1) {
+			const before = this.stats.iterations;
+			result = this.#newton(limit);
+			const used = this.stats.iterations - before;
+			if (result.singular) break;
+			if (result.ok) {
+				reached = this.source_factor;
+				good_solution = this.solution.slice();
+				if (used <= limit / 4) raise *= 1.5;
+				if (used > 3 * limit / 4) raise *= 0.5;
+				this.source_factor = Math.min(1, reached + raise);
+				continue;
+			}
+			if (this.source_factor - reached < 1e-8) break;
+			raise = Math.min(raise / 10, 0.01);
+			this.source_factor = reached;
+			this.solution.set(good_solution);
+			this.#sync();
+		}
+		this.source_factor = 1;
+		if (reached === 1) return { ok: true };
+		return { ok: false, singular: Boolean(result.singular), unknown: result.unknown ?? -1 };
+	}
+
+	// The first breakpoint of any device, or scheduled time, strictly after time.
+	#breakpoint_after(time) {
+		let next = Infinity;
+		for (const device of this.devices)
+			if (device.breakpoint_after) next = Math.min(next, device.breakpoint_after(time));
+		for (const scheduled of this.#scheduled)
+			if (scheduled > time) next = Math.min(next, scheduled);
+		return next;
+	}
+
+	// Solves one time point, retrying with smaller steps as needed. Returns { ok } or a failure.
+	#time_point() {
+		const options = this.options;
+		const breakpoint = this.#breakpoint_after(this.now);
+		let step = Math.min(this.step, this.max_step);
+		if (this.#at_breakpoint) {
+			// First point after a breakpoint (dctran.c): order 1, and a tenth of the shorter of the last step and the gap ahead.
+			this.order = 1;
+			this.#euler_steps = Engine.#euler_after_breakpoint;
+			step = Math.min(step, 0.1 * Math.min(this.#saved_step, breakpoint - this.now, this.max_step));
+			step = Math.max(step, 2 * this.min_step);
+			this.#at_breakpoint = false;
+		}
+		let lands = false;
+		if (this.now + step >= breakpoint) {
+			this.#saved_step = step;
+			step = breakpoint - this.now;
+			lands = true;
+		}
+		else if (this.now + 1.9 * step > breakpoint) {
+			this.#saved_step = step;
+			step = (breakpoint - this.now) / 2;
+		}
+
+		for (;;) {
+			if (step < this.min_step) return this.#fail("Time step too small: the solver could not continue at t = " + Units.format(this.now, "second") + ". The circuit changes faster than any step it can take.");
+			this.step = step;
+			// Land on a breakpoint exactly, so an event scheduled at a time happens at that time.
+			this.time = lands ? breakpoint : this.now + step;
+			this.solution.set(this.#saved);
+			this.#sync();
+			const result = this.#newton(options.itl4);
+			if (result.singular) return this.#fail(this.#singular_message(result.unknown), result.unknown);
+			if (!result.ok) {
+				this.stats.failed_newton++;
+				step /= Engine.#cut;
+				this.order = 1;
+				lands = false;
+				continue;
+			}
+			const allowed = this.#truncation(this.order);
+			if (allowed < Engine.#accept_fraction * step) {
+				this.stats.rejected++;
+				step = allowed;
+				lands = false;
+				continue;
+			}
+			// Accepted. Try order 2 after an order 1 point, as dctran.c does, once the backward Euler steps are done.
+			let next = allowed;
+			let next_order = this.order;
+			if (this.#euler_steps > 0) this.#euler_steps--;
+			if (this.order === 1 && this.#euler_steps === 0) {
+				const second = this.#truncation(2);
+				if (second > 1.05 * step) {
+					next_order = 2;
+					next = second;
+				}
+			}
+			this.#accept(step);
+			this.order = next_order;
+			this.step = Math.min(next, Engine.#growth * step, this.max_step);
+			if (lands) this.#at_breakpoint = true;
+			return { ok: true };
+		}
+	}
+
+	#accept(step) {
+		this.now = this.time;
+		this.#history = [step, this.#history[0], this.#history[1]];
+		const oldest = this.#states[3];
+		this.#states[3] = this.#states[2];
+		this.#states[2] = this.#states[1];
+		this.#states[1] = this.#states[0];
+		this.#states[0] = oldest;
+		this.#states[0].set(this.#states[1]);
+		this.state0 = this.#states[0];
+		this.state1 = this.#states[1];
+		this.#saved.set(this.solution);
+		this.stats.accepted++;
+		if (this.on_sample) this.on_sample(this.now);
+	}
+
+	/*
+		The largest step the local truncation error allows for the step just solved, at an integration order.
+		For each state, the (order + 1)-th divided difference of its amount over the last order + 2 points estimates
+		q^(order+1) / (order+1)!, so the error of the step, per unit time, is C h^order (order+1)! times it,
+		with C = 1/2 (backward Euler) or 1/12 (trapezoidal). It must stay within TRTOL times the tolerance:
+		ABSTOL + RELTOL |rate| (VNTOL for a flux), or RELTOL max(|amount|, CHGTOL) / h, the larger.
+	*/
+	#truncation(order) {
+		const options = this.options;
+		const h0 = this.step;
+		const h1 = this.#history[0];
+		const h2 = this.#history[1];
+		const coefficient = order === 1 ? 0.5 * 2 : (1 / 12) * 6;
+		let allowed = Infinity;
+		const s0 = this.#states[0];
+		const s1 = this.#states[1];
+		const s2 = this.#states[2];
+		const s3 = this.#states[3];
+		for (let index = 0; index < this.#state_kinds.length; index++) {
+			const slot = index * 2;
+			const flux = this.#state_kinds[index] === "flux";
+			const rate_floor = flux ? options.vntol : options.abstol;
+			const amount_floor = flux ? 0 : options.chgtol;
+			const rate_tolerance = rate_floor + options.reltol * Math.max(Math.abs(s0[slot + 1]), Math.abs(s1[slot + 1]));
+			const amount_tolerance = options.reltol * Math.max(Math.abs(s0[slot]), Math.abs(s1[slot]), amount_floor) / h0;
+			const tolerance = Math.max(rate_tolerance, amount_tolerance);
+			const d1_0 = (s0[slot] - s1[slot]) / h0;
+			const d1_1 = (s1[slot] - s2[slot]) / h1;
+			const d2_0 = (d1_0 - d1_1) / (h0 + h1);
+			let divided = d2_0;
+			if (order === 2) {
+				const d1_2 = (s2[slot] - s3[slot]) / h2;
+				const d2_1 = (d1_1 - d1_2) / (h1 + h2);
+				divided = (d2_0 - d2_1) / (h0 + h1 + h2);
+			}
+			const error_rate = coefficient * Math.abs(divided);
+			if (error_rate === 0) continue;
+			// error per unit time = error_rate h^order, allowed when <= trtol tolerance.
+			const step = Math.pow(options.trtol * tolerance / error_rate, 1 / order);
+			allowed = Math.min(allowed, step);
+		}
+		return allowed;
+	}
+}

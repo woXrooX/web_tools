@@ -1,0 +1,939 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Circuit simulator</title>
+<meta name="description" content="Build electronic circuits on a schematic or a breadboard and simulate them, from a single transistor up to a whole computer.">
+
+<link rel="icon" href="../../images/Favicon/logo.ico" sizes="32x32">
+<link rel="icon" href="../../images/Favicon/logo_96x96.png" type="image/png" sizes="96x96">
+<link rel="icon" href="../../images/Favicon/logo.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../../images/Favicon/logo_180x180.png">
+<link rel="manifest" href="../../images/Favicon/site.webmanifest">
+<meta name="theme-color" content="#0e0f12">
+
+<link rel="stylesheet" href="../../styles/core.css">
+<style>
+	html,
+	body {
+		height: 100%;
+	}
+
+	body {
+		display: flex;
+		flex-direction: column;
+		overflow: hidden;
+		overscroll-behavior: none;
+	}
+
+	/* ---------- layout ---------- */
+
+	.workspace {
+		flex: 1 1 auto;
+		display: flex;
+		min-height: 0;
+	}
+
+	/* The background is painted on the board canvas (Background.js); this color only shows before the first paint. */
+	.viewport {
+		position: relative;
+		flex: 1 1 auto;
+		min-width: 0;
+		overflow: hidden;
+		background-color: var(--well);
+		touch-action: none;
+		-webkit-user-select: none;
+		user-select: none;
+		-webkit-touch-callout: none;
+	}
+
+	#board {
+		position: absolute;
+		inset: 0;
+		display: block;
+		width: 100%;
+		height: 100%;
+		touch-action: none;
+	}
+
+	/* ---------- sidebar ---------- */
+
+	.sidebar {
+		position: relative;
+		z-index: 4;
+		flex: 0 0 auto;
+		display: flex;
+		flex-direction: column;
+		width: 248px;
+		background: var(--surface);
+		box-shadow: var(--shadow);
+	}
+
+	/* Tools and run controls pinned on top, footer pinned at the bottom; only the middle scrolls. */
+	.sidebar_top {
+		flex: 0 0 auto;
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+		padding: 12px;
+		border-bottom: 1px solid var(--line);
+	}
+
+	.sidebar_body {
+		flex: 1 1 auto;
+		display: flex;
+		flex-direction: column;
+		gap: 14px;
+		min-height: 0;
+		padding: 12px;
+		overflow-y: auto;
+	}
+
+	.sidebar_foot {
+		flex: 0 0 auto;
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+		padding: 10px 12px 12px;
+		border-top: 1px solid var(--line);
+	}
+
+	.sidebar_head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+	}
+
+	.sidebar_head .title {
+		padding-left: 2px;
+		color: var(--ink);
+		font-size: 13px;
+		font-weight: 600;
+	}
+
+	.sidebar section,
+	#context_panel {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+	}
+
+	#context_panel {
+		gap: 18px;
+	}
+
+	.sidebar h2 {
+		color: var(--ink_faint);
+		font-size: 12px;
+		font-weight: 500;
+	}
+
+	.sidebar [hidden] {
+		display: none !important;
+	}
+
+	.sidebar .row {
+		display: flex;
+		gap: 2px;
+	}
+
+	.sidebar button {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 6px;
+		flex: 1 1 0;
+		min-width: 0;
+		height: 32px;
+		padding: 0 6px;
+		background: transparent;
+		color: var(--ink_soft);
+		font-size: 12px;
+	}
+
+	.sidebar button:hover {
+		background: var(--raised);
+		color: var(--ink);
+	}
+
+	.sidebar button.on {
+		background: var(--accent_wash);
+		color: var(--ink);
+	}
+
+	.sidebar button.primary {
+		background: var(--ink);
+		color: var(--page);
+		font-weight: 600;
+	}
+
+	.sidebar button.link {
+		flex: none;
+		justify-content: flex-start;
+		height: auto;
+		padding: 2px 0;
+		color: var(--ink);
+		text-decoration: underline;
+		text-decoration-color: var(--ink_faint);
+		text-underline-offset: 3px;
+	}
+
+	.sidebar button.link:hover {
+		background: transparent;
+	}
+
+	/* Every interface icon is a filled Material Symbol (Rounded). */
+	.glyph {
+		flex: none;
+		width: 22px;
+		height: 22px;
+		fill: currentColor;
+	}
+
+	.sidebar_head button {
+		flex: none;
+		width: 32px;
+	}
+
+	.tool_grid {
+		display: grid;
+		grid-template-columns: repeat(4, 1fr);
+		gap: 4px;
+	}
+
+	.tool_grid button {
+		position: relative;
+		height: 44px;
+	}
+
+	.tool_grid .glyph {
+		width: 24px;
+		height: 24px;
+	}
+
+	.tool_grid kbd {
+		position: absolute;
+		right: 4px;
+		bottom: 2px;
+		color: var(--ink_faint);
+		font-family: var(--mono);
+		font-size: 9px;
+	}
+
+	.run_row {
+		display: grid;
+		grid-template-columns: 1.4fr 1fr;
+		gap: 4px;
+	}
+
+	.run_row button {
+		height: 36px;
+	}
+
+	.sidebar .speed {
+		display: grid;
+		grid-template-columns: 52px minmax(0, 1fr);
+		align-items: center;
+		gap: 6px;
+	}
+
+	.sidebar .speed span {
+		color: var(--ink_faint);
+		font-size: 11.5px;
+	}
+
+	.sidebar select {
+		width: 100%;
+		min-width: 0;
+		padding: 6px 6px;
+		font-size: 12px;
+	}
+
+	/* ---------- context panel ---------- */
+
+	.context_label {
+		margin: 0 0 -8px;
+		overflow: hidden;
+		color: var(--ink);
+		font-size: 13px;
+		font-weight: 600;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.palette {
+		display: grid;
+		grid-template-columns: repeat(3, 1fr);
+		gap: 4px;
+	}
+
+	.sidebar .palette button {
+		flex-direction: column;
+		gap: 3px;
+		height: 62px;
+		padding: 6px 2px 4px;
+		font-size: 10.5px;
+		line-height: 1.15;
+		text-align: center;
+	}
+
+	.palette svg {
+		flex: none;
+		width: 44px;
+		height: 24px;
+	}
+
+	.field_group {
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+	}
+
+	.sidebar .field {
+		display: grid;
+		grid-template-columns: 76px minmax(0, 1fr);
+		align-items: center;
+		gap: 6px;
+	}
+
+	.sidebar .field > span {
+		color: var(--ink_faint);
+		font-size: 11.5px;
+	}
+
+	.sidebar input {
+		width: 100%;
+		min-width: 0;
+		padding: 7px 8px;
+		font-family: var(--mono);
+		font-size: 12px;
+	}
+
+	.field_error {
+		margin: 0;
+		color: var(--danger);
+		font-size: 11.5px;
+		line-height: 1.45;
+	}
+
+	.hint,
+	.about {
+		margin: 0;
+		color: var(--ink_faint);
+		font-size: 11.5px;
+		line-height: 1.5;
+	}
+
+	.readings {
+		display: grid;
+		grid-template-columns: 76px minmax(0, 1fr);
+		gap: 4px 6px;
+		font-size: 12px;
+	}
+
+	.readings span {
+		color: var(--ink_faint);
+		font-size: 11.5px;
+	}
+
+	.readings output {
+		color: var(--ink);
+		font-family: var(--mono);
+		font-size: 12px;
+	}
+
+	.issues {
+		color: var(--danger);
+		font-size: 11.5px;
+		line-height: 1.5;
+	}
+
+	.issues:empty {
+		display: none;
+	}
+
+	/* ---------- status: errors, warnings, notes ---------- */
+
+	#status_box {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+	}
+
+	#status_box:empty {
+		display: none;
+	}
+
+	.status {
+		padding: 8px 10px;
+		border-left: 3px solid var(--ink_faint);
+		border-radius: var(--radius);
+		background: var(--well);
+		font-size: 11.5px;
+		line-height: 1.5;
+	}
+
+	.status strong {
+		font-size: 11.5px;
+	}
+
+	.status p {
+		margin: 2px 0 4px;
+		color: var(--ink_soft);
+	}
+
+	.status.error {
+		border-left-color: var(--danger);
+	}
+
+	.status.error strong {
+		color: var(--danger);
+	}
+
+	.status.warning {
+		border-left-color: var(--warn);
+	}
+
+	.status.warning strong {
+		color: var(--warn);
+	}
+
+	/* ---------- footer ---------- */
+
+	.sidebar_foot .gap {
+		flex: 0 0 8px;
+	}
+
+	#zoom_label {
+		flex: 1.6 1 0;
+		font-family: var(--mono);
+	}
+
+	.file_grid {
+		display: grid;
+		grid-template-columns: repeat(4, 1fr);
+		gap: 2px;
+	}
+
+	/* Collapsed: a narrow rail with only the tools and the run button, for the most board. */
+	body.collapsed .sidebar {
+		width: 64px;
+	}
+
+	body.collapsed .sidebar_top {
+		padding: 12px 8px;
+		border-bottom: 0;
+	}
+
+	body.collapsed .sidebar_body,
+	body.collapsed .sidebar_foot,
+	body.collapsed .sidebar_head .title,
+	body.collapsed .speed,
+	body.collapsed #reset_button,
+	body.collapsed .run_row span,
+	body.collapsed .tool_grid kbd {
+		display: none !important;
+	}
+
+	body.collapsed .sidebar_head {
+		justify-content: center;
+	}
+
+	body.collapsed .tool_grid,
+	body.collapsed .run_row {
+		grid-template-columns: 1fr;
+	}
+
+	body.collapsed #collapse_button .glyph {
+		transform: rotate(180deg);
+	}
+
+	/* ---------- board overlays ---------- */
+
+	.readout {
+		position: absolute;
+		top: 10px;
+		left: 10px;
+		z-index: 2;
+		max-width: calc(100% - 20px);
+		padding: 4px 8px;
+		border-radius: var(--radius);
+		background: rgba(8, 9, 11, 0.8);
+		color: var(--ink_soft);
+		font-family: var(--mono);
+		font-size: 11.5px;
+		pointer-events: none;
+	}
+
+	.readout:empty {
+		display: none;
+	}
+
+	.empty {
+		position: absolute;
+		top: 50%;
+		left: 50%;
+		z-index: 2;
+		width: min(360px, calc(100% - 40px));
+		padding: 18px;
+		border-radius: var(--radius);
+		background: var(--surface);
+		box-shadow: var(--shadow_deep);
+		transform: translate(-50%, -50%);
+	}
+
+	.empty p {
+		margin: 0 0 12px;
+		color: var(--ink_soft);
+		font-size: 13px;
+	}
+
+	.empty[hidden] {
+		display: none;
+	}
+
+	.scope {
+		position: absolute;
+		right: 10px;
+		bottom: 10px;
+		left: 10px;
+		z-index: 3;
+		display: flex;
+		flex-direction: column;
+		height: 200px;
+		border-radius: var(--radius);
+		background: var(--surface);
+		box-shadow: var(--shadow_deep);
+	}
+
+	.scope[hidden] {
+		display: none;
+	}
+
+	.scope header {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		padding: 6px 8px 0 12px;
+		color: var(--ink_soft);
+		font-size: 12px;
+	}
+
+	.scope header strong {
+		font-weight: 600;
+	}
+
+	.scope header span {
+		flex: 1 1 auto;
+		color: var(--ink_faint);
+		font-size: 11.5px;
+	}
+
+	.scope header button {
+		height: 26px;
+		padding: 0 10px;
+		background: transparent;
+		font-size: 12px;
+	}
+
+	#scope_canvas {
+		flex: 1 1 auto;
+		display: block;
+		width: 100%;
+		min-height: 0;
+	}
+
+	.scope.folded {
+		height: auto;
+	}
+
+	.scope.folded #scope_canvas {
+		display: none;
+	}
+
+	.scope.folded header {
+		padding-bottom: 6px;
+	}
+
+	/* ---------- validation dialog ---------- */
+
+	dialog {
+		width: min(760px, calc(100% - 32px));
+		max-height: calc(100% - 48px);
+		padding: 0;
+		border: 0;
+		border-radius: var(--radius);
+		background: var(--surface);
+		color: var(--ink);
+		box-shadow: var(--shadow_deep);
+	}
+
+	dialog::backdrop {
+		background: rgba(0, 0, 0, 0.55);
+	}
+
+	.dialog_head {
+		position: sticky;
+		top: 0;
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		padding: 14px 14px 10px 18px;
+		background: var(--surface);
+		border-bottom: 1px solid var(--line);
+	}
+
+	.dialog_head h2 {
+		flex: 1 1 auto;
+		font-size: 15px;
+	}
+
+	.dialog_head button {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		height: 32px;
+	}
+
+	#validation_summary {
+		margin: 0;
+		padding: 10px 18px 0;
+		color: var(--ink_soft);
+		font-size: 12.5px;
+	}
+
+	#validation_body {
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+		padding: 12px 18px 18px;
+	}
+
+	.test {
+		padding: 10px 12px;
+		border-left: 3px solid var(--ink_faint);
+		border-radius: var(--radius);
+		background: var(--well);
+	}
+
+	.test.passed {
+		border-left-color: var(--ok);
+	}
+
+	.test.failed {
+		border-left-color: var(--danger);
+	}
+
+	.test h3 {
+		margin: 0 0 4px;
+		font-size: 12.5px;
+		font-weight: 600;
+	}
+
+	.checks {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto auto;
+		gap: 2px 14px;
+		margin-top: 6px;
+		font-family: var(--mono);
+		font-size: 11.5px;
+	}
+
+	.checks span {
+		color: var(--ink_soft);
+	}
+
+	.checks .limit {
+		color: var(--ink_faint);
+	}
+
+	.checks .bad {
+		color: var(--danger);
+	}
+</style>
+</head>
+<body>
+
+<nav class="site_bar">
+	<a href="../../index.html">web_tools</a>
+	<span>/</span>
+	<strong>circuit_simulator</strong>
+</nav>
+
+<!-- Icons: Material Symbols, Rounded style, filled, by Google. Apache License 2.0: https://github.com/google/material-design-icons -->
+
+<div class="workspace">
+
+	<aside class="sidebar" id="sidebar" aria-label="Circuit controls">
+		<section class="sidebar_top">
+			<div class="sidebar_head">
+				<span class="title">Circuit</span>
+				<button type="button" id="collapse_button" aria-label="Collapse sidebar" title="Collapse sidebar"></button>
+			</div>
+			<div class="tool_grid" id="tool_grid" role="toolbar" aria-label="Tools"></div>
+			<div class="run_row">
+				<button type="button" class="primary" id="run_button"></button>
+				<button type="button" id="reset_button" title="Back to t = 0: the DC operating point"></button>
+			</div>
+			<label class="speed">
+				<span>Speed</span>
+				<select id="rate_select" aria-label="Circuit time per second"></select>
+			</label>
+		</section>
+
+		<div class="sidebar_body">
+			<div id="status_box"></div>
+			<div id="context_panel"></div>
+		</div>
+
+		<div class="sidebar_foot">
+			<div class="row">
+				<button type="button" id="undo_button" aria-label="Undo" title="Undo (Ctrl + Z)"></button>
+				<button type="button" id="redo_button" aria-label="Redo" title="Redo (Ctrl + Shift + Z)"></button>
+				<span class="gap"></span>
+				<button type="button" id="zoom_out" aria-label="Zoom out" title="Zoom out"></button>
+				<button type="button" id="zoom_label" title="Reset to 100%">100%</button>
+				<button type="button" id="zoom_in" aria-label="Zoom in" title="Zoom in"></button>
+			</div>
+			<div class="row">
+				<button type="button" id="fit_button" title="Fit everything (Shift + 1)">Fit</button>
+				<button type="button" id="voltages_button" title="Show every node's voltage">Voltages</button>
+				<button type="button" id="dots_button" title="Show current as moving dots">Current</button>
+			</div>
+			<div class="file_grid">
+				<button type="button" id="open_button" title="Open a saved .json circuit">Open</button>
+				<button type="button" id="save_button" title="Save as .json (Ctrl + S)">Save</button>
+				<button type="button" id="validate_button" title="Run the engine's validation tests in this browser">Validate</button>
+				<button type="button" id="clear_button" title="Remove everything (undo brings it back)">Clear</button>
+			</div>
+		</div>
+	</aside>
+
+	<main class="viewport" id="viewport">
+		<canvas id="board" aria-label="Circuit board"></canvas>
+		<div class="readout" id="readout" aria-live="off"></div>
+		<div class="empty" id="empty" hidden>
+			<p>Pick a part in the sidebar and tap the board to place it. Drag from a part's end to draw a wire, and add a ground: voltages are measured from it.</p>
+			<button type="button" class="primary" id="empty_example">Load the LED example</button>
+		</div>
+		<section class="scope" id="scope" hidden aria-label="Scope">
+			<header>
+				<strong>Scope</strong>
+				<span id="scope_window">Probed voltages over the last 5 seconds of wall-clock time</span>
+				<button type="button" id="scope_toggle">Hide</button>
+			</header>
+			<canvas id="scope_canvas"></canvas>
+		</section>
+	</main>
+
+</div>
+
+<dialog id="validation_dialog" aria-labelledby="validation_title">
+	<div class="dialog_head">
+		<h2 id="validation_title">Validation</h2>
+		<button type="button" id="validation_run">Run again</button>
+		<button type="button" id="validation_close" aria-label="Close" title="Close"></button>
+	</div>
+	<p id="validation_summary"></p>
+	<div id="validation_body"></div>
+</dialog>
+
+<input type="file" id="file_input" accept=".json,application/json" hidden>
+
+<script src="../../Scripts/Backgrounds/Background.js"></script>
+<script src="JavaScript/Physics.js"></script>
+<script src="JavaScript/Units.js"></script>
+<script src="JavaScript/Matrix.js"></script>
+<script src="JavaScript/Models.js"></script>
+<script src="JavaScript/Devices.js"></script>
+<script src="JavaScript/Topology.js"></script>
+<script src="JavaScript/Engine.js"></script>
+<script src="JavaScript/Validation.js"></script>
+<script src="JavaScript/Spectrum.js"></script>
+<script src="JavaScript/Parts.js"></script>
+<script src="JavaScript/Circuit.js"></script>
+<script src="JavaScript/Board.js"></script>
+<script src="JavaScript/Scope.js"></script>
+<script src="JavaScript/Editor.js"></script>
+<script src="JavaScript/App.js"></script>
+<script>
+	/*
+		PROTOCOL: circuit_simulator
+		Read /AGENTS.md first. This block adds the rules specific to this tool.
+		Update it in the same change whenever any of it stops being true.
+
+		WHAT THIS TOOL IS
+		A circuit simulator: build electronic circuits from parts, on a schematic or on a breadboard, and simulate them, from a single transistor up to a whole computer.
+		Layout and tooling follow source/infinite_canvas: an endless board that pans and zooms, with the same kind of sidebar and tools, for mouse, keyboard, touch and Apple Pencil.
+		Big designs are built from subcircuits: a block made once (a gate, an adder, a register) and placed many times.
+
+		SCIENTIFIC ACCURACY COMES FIRST
+		This is the owner's hard rule: everything in this tool must be scientifically accurate. It outranks speed, looks, ease of use and new features.
+		Every number, curve, glow and animation on screen comes from the physics, or is marked in the interface as an approximation, with what it leaves out.
+		If a change cannot be made accurate, do not make it. Stop and tell the owner why.
+
+		Sources
+		Every equation, model and parameter has a source: a textbook, a paper, a standard, or the datasheet or vendor SPICE model of the exact part. Cite it in a comment where it is used, and add it to REFERENCES below.
+		Never invent a value, and never fill one in from memory as "typical". If no source can be found, stop and ask the owner.
+		Constants: the exact SI values, e = 1.602176634e-19 C, k = 1.380649e-23 J/K, h = 6.62607015e-34 J s, c = 299792458 m/s. Any other constant comes from the latest CODATA set (NIST), with the edition named.
+		Each constant and each part's parameter is defined once and referenced everywhere else, never typed twice.
+
+		Units and numbers
+		The engine works in SI units: volts, amperes, ohms, farads, henries, seconds, kelvin, watts. Convert only to show or read a value. Saved circuits store SI values, and the unit of every field is written down where the format is defined.
+		JavaScript numbers are IEEE 754 doubles. Simulation state stays in them (or in Float64Array), never in Float32Array and never rounded.
+		Show no more significant digits than the model and its tolerances support.
+		Every simulation has a temperature: 27 °C (300.15 K) by default, as in SPICE, shown and changeable. Temperature-dependent parameters follow it, starting with the thermal voltage V_T = k T / q (q = e): 25.865 mV at 300.15 K.
+		Randomness (part tolerances, noise, switch bounce) comes from a seeded generator, and the seed is saved with the circuit, so every run can be repeated exactly.
+
+		Honest interface
+		Each part's panel shows the model and the level that simulate it. An ideal part (an ideal source, an ideal switch) is labeled ideal.
+		Every model states its valid range. When a part leaves it (voltage, current, power, frequency, temperature), the tool warns.
+		Absolute maximum ratings come from the datasheet. A part pushed past them is shown as damaged, with the reason. It never keeps working silently.
+		Failures are shown, never hidden: no convergence; a circuit with no unique solution (a floating node, a loop of voltage sources, a shorted ideal source); a time step too small to continue. A failed step is never drawn as a result.
+		The interface says what is not modeled (for example radiation, transmission lines, noise, self-heating) wherever it changes what the user sees.
+		Circuit time is separate from wall-clock time. The frame rate never changes the physics, and the interface shows how fast circuit time runs (for example 1 µs of circuit time per second).
+		An unconnected input is never quietly 0. It does what its physics does: a floating CMOS input is undefined and shows as X.
+
+		HOW A WHOLE COMPUTER STAYS ACCURATE: LEVELS
+		Full analog simulation of thousands of transistors is far too slow to run a computer's programs. Accuracy at that size comes from levels of models, each one checked against the level below it. Chip design works the same way.
+		1. Analog (SPICE class): the voltage of every node and the current of every branch. The ground truth for every level above.
+		2. Switch level: MOS transistors as switches with strengths, and nodes that hold charge (Bryant). Values 0, 1 and X. Timing, when needed, from an RC model of each switch and node (as in IRSIM). For digital circuits drawn as transistors, such as a processor built from its transistors.
+		3. Gate level: event-driven logic with IEEE 1164 values (at least 0, 1, X and Z). Each gate's delay comes from level 1 or from the part's datasheet.
+		4. Block level: registers, ALUs and memories as behavioral models, accepted only when a test proves each one equal to its gate-level build, with timing from below.
+		A higher level summarizes the level below it; it never invents behavior. Its tests compare it with that level.
+		The user picks the level for each subcircuit, and one circuit can mix levels (mixed-level simulation).
+		Where analog meets digital, use the logic family's datasheet values at the simulated supply voltage: input thresholds V_IL and V_IH, output levels V_OL and V_OH with their currents. An input between V_IL and V_IH reads as X.
+		A setup, hold or pulse-width violation gives X and a warning. Metastability is never settled to a random 0 or 1 without a warning.
+
+		ANALOG ENGINE (level 1)
+		Equations: Modified Nodal Analysis (Ho, Ruehli, Brennan). Kirchhoff's current law at every node; voltage sources and inductors add branch equations.
+		Nonlinear parts: Newton-Raphson, with SPICE's junction voltage limiting (pnjlim, fetlim). An iteration has converged only when every unknown has stopped changing within tolerance and the current balance at every node (the KCL residual) is within tolerance.
+		Tolerances start at the SPICE defaults, which ngspice keeps: RELTOL 1e-3, VNTOL 1 µV, ABSTOL 1 pA, CHGTOL 1e-14 C, GMIN 1e-12 S, TRTOL 7. They are visible and changeable.
+		DC operating point: when Newton-Raphson fails, try gmin stepping, then source stepping, as SPICE does. If all fail, say so. Never show a partial answer.
+		Time integration: implicit methods only (backward Euler, trapezoidal, Gear / BDF2). Explicit methods such as forward Euler are not allowed: circuits are stiff, and explicit methods go unstable unless the step is impractically small.
+		Time step: adaptive, set by the local truncation error, and landing exactly on every breakpoint (pulse edges, switch events). After the start and after every breakpoint, take two backward Euler steps (SPICE takes one): the trapezoidal rule carries each charge's rate forward without damping it, so an impulse at a breakpoint (an ideal switch closing onto a capacitor) would ring as a false current of alternating sign forever.
+		Nonlinear capacitance is computed from charge, q(v), never as C(v) times dv/dt, so charge is conserved. Dynamic logic and charge sharing depend on it.
+		No hidden fixes: never add resistors the user cannot see to make a circuit solve. The only exceptions are SPICE's GMIN across junctions (a visible setting) and gmin stepping, which ends at the real circuit.
+
+		PARTS AND MODELS
+		Resistor: Ohm's law. Its power, I^2 R, is checked against its rating, and its tolerance is shown.
+		Capacitor and inductor: i = C dv/dt and v = L di/dt, plus series resistance, leakage or winding resistance when the part's datasheet gives them.
+		Diode and LED: the SPICE diode model (the Shockley equation with emission coefficient, series resistance, junction capacitance and breakdown). An LED's parameters are fitted to its datasheet, and its brightness on screen follows the computed current through the datasheet's intensity curve.
+		BJT: the Gummel-Poon model, as in SPICE. Ebers-Moll only as a labeled simplification.
+		MOSFET: SPICE level 1 (Shichman-Hodges) is a teaching model for long-channel devices. It has no subthreshold current and no velocity saturation, and the interface says so. A real part uses its vendor's SPICE model. Transistors inside a chip use a real process's models, for example the open SkyWater SKY130 kit (BSIM4, runs in ngspice).
+		Logic ICs (74HC, 74LS and so on): at gate level, thresholds, output drive and delays come from that part's datasheet at the simulated supply voltage and temperature.
+		Sources: a battery or bench supply has internal resistance or a current limit. An ideal source is labeled ideal.
+		Switches and buttons bounce, with timing from the switch's datasheet and the seeded generator. A switch without bounce is labeled ideal.
+		Heat, where shown: steady-state junction temperature T_j = T_ambient + P × θJA, with θJA from the datasheet.
+
+		BREADBOARD AND WIRES
+		The breadboard follows the real standard: holes 2.54 mm (0.1 in) apart, strips of 5 connected holes on each side of the center channel, and power rails along the long edges. Some boards split their rails in the middle, so the board shows which kind it is.
+		One netlist is the truth. The schematic and the breadboard are two views of it, never two copies.
+		Wires are ideal conductors unless their resistance and inductance are modeled, and the interface says which.
+		Every model here is lumped: it assumes the circuit is small next to the wavelength of its fastest signals. Warn when wiring is not (rule of thumb: longer than a tenth of that wavelength). For digital signals the rise time sets the fastest content, not the clock rate.
+		Breadboard parasitics (contact resistance, capacitance between strips) matter for fast edges. Model them with sourced values, or say in the interface that they are left out.
+
+		VALIDATION
+		No model or engine change is accepted without passing tests, however right it looks.
+		1. Closed-form checks: a voltage divider; an RC charge and an RL current after a ramp, v(t) = V (1 - exp(-t / RC)) once the ramp ends; a series RLC circuit's ringing, with f0 = 1 / (2 pi sqrt(L C)); a diode against the Shockley equation (its Lambert W solution); a switch closing at a known instant; an ideal switch closing onto a capacitor (the charge it moves is exact, and no false current rings afterwards).
+		2. Reference checks: the same circuits run in ngspice. Its results are saved with the netlist, the options and the ngspice version, and this tool must match them within a stated tolerance.
+		3. Conservation checks in every test: the current balance at every node is within tolerance, and the power delivered equals the power absorbed within tolerance.
+		4. Logic: every gate and block is tested on all input combinations where that is feasible, and its delays are compared with level 1 or the datasheet.
+		The tests run in the browser (this repo has no build step), and anyone can run them from the tool.
+
+		NEVER
+		Fake it: animations, glow or numbers that the solver did not compute. Current animation and LED brightness come from computed currents.
+		Fudge it: unexplained constants or factors that make a result look right.
+		Hide it: clamping results, giving unconnected parts default values, skipping a failed step.
+		Trade accuracy for speed quietly: a faster model is a new, labeled level with its own tests.
+
+		REFERENCES (cite these or better ones; add every new source here)
+		L. W. Nagel, SPICE2: A Computer Program to Simulate Semiconductor Circuits, UC Berkeley, ERL M520, 1975.
+		C.-W. Ho, A. E. Ruehli, P. A. Brennan, The modified nodal approach to network analysis, IEEE Transactions on Circuits and Systems 22(6), 1975.
+		ngspice user's manual (options, device models): https://ngspice.sourceforge.io/docs.html
+		ngspice-47 source (dioload.c, diotemp.c, devsup.c, cktop.c, dctran.c, cktterr.c): the algorithms the engine follows, read from tag ngspice-47.
+		W. Shockley, The theory of p-n junctions in semiconductors and p-n junction transistors, Bell System Technical Journal 28(3), 1949.
+		J. J. Ebers, J. L. Moll, Large-signal behavior of junction transistors, Proceedings of the IRE 42(12), 1954.
+		H. K. Gummel, H. C. Poon, An integral charge control model of bipolar transistors, Bell System Technical Journal 49(5), 1970.
+		H. Shichman, D. A. Hodges, Modeling and simulation of insulated-gate field-effect transistor switching circuits, IEEE Journal of Solid-State Circuits 3(3), 1968.
+		R. E. Bryant, A switch-level model and simulator for MOS digital systems, IEEE Transactions on Computers C-33(2), 1984.
+		A. Salz, M. Horowitz, IRSIM: an incremental MOS switch-level simulator, Proceedings of the 26th Design Automation Conference, 1989.
+		IEEE Std 1164, Multivalue Logic System for VHDL Model Interoperability (std_logic).
+		G. H. Golub, C. F. Van Loan, Matrix Computations, 4th edition, 2013 (LU with partial pivoting, iterative refinement).
+		C. Wyman, P.-P. Sloan, P. Shirley, Simple Analytic Approximations to the CIE XYZ Color Matching Functions, Journal of Computer Graphics Techniques 2(2), 2013.
+		CIE 15:2004, Colorimetry (CIELAB). IEC 61966-2-1, sRGB.
+		CODATA values of the fundamental physical constants, NIST: https://physics.nist.gov/constants
+		SkyWater SKY130 open PDK: https://skywater-pdk.readthedocs.io
+		Nexperia 1N4148 SPICE model: https://assets.nexperia.com/documents/spice-model/1N4148.txt
+		Würth Elektronik LTspice library (WL-TMRW.lib rev22a): https://github.com/WurthElektronik/LTspice-Library, and datasheet 151053RS03000.
+		The manufacturer's datasheet of every part that is modeled.
+
+		MAP (files of this tool, in load order; each file's header explains it)
+		Shared: /Scripts/Backgrounds/Background.js (the dot grid).
+		Engine (no DOM, also runs in Node for checks):
+		JavaScript/Physics.js: exact SI constants, thermal voltage.
+		JavaScript/Units.js: SI values as text and back (prefixes; M is mega, unlike SPICE).
+		JavaScript/Matrix.js: dense LU with partial pivoting and refinement.
+		JavaScript/Models.js: vendor model cards and ratings, each with its source.
+		JavaScript/Devices.js: Resistor, Capacitor, Inductor, Source (dc, pulse, sine), Switch, Diode: MNA stamps.
+		JavaScript/Topology.js: structural checks (no ground, floating nodes, source loops, risky switches).
+		JavaScript/Engine.js: Newton-Raphson, DC operating point (gmin and source stepping), transient with truncation error control and breakpoints, conservation checks.
+		JavaScript/Validation.js: the tests; JavaScript/Reference.js: ngspice results, loaded only by the validation panel.
+		Reference/: the ngspice netlists and make_reference.py, which writes Reference.js (python3 make_reference.py /path/to/ngspice).
+		Interface:
+		JavaScript/Spectrum.js: an LED's glow color from its dominant wavelength (CIE).
+		JavaScript/Parts.js: the part catalog: symbols, values, netlist elements, ratings.
+		JavaScript/Circuit.js: the document, its loader, compile (document to netlist) and wire current flows.
+		JavaScript/Board.js: camera, drawing, hit testing. JavaScript/Scope.js: the scope.
+		JavaScript/Editor.js: input, tools, moving and wiring, undo. JavaScript/App.js: start-up, run loop, sidebar, files, validation panel.
+
+		INVARIANTS
+		Every rule from SCIENTIFIC ACCURACY COMES FIRST down to NEVER is an invariant.
+		The engine files never touch the DOM, so the same code runs in the browser and in Node (validation without a browser).
+		Every edit compiles the document again and restarts from the DC operating point (t = 0). Only switches and buttons change a running circuit, as breakpoints.
+		A part with an open end is left out of the netlist and reported, never simulated as connected.
+		Current dots exist only where the current is determined (bridges of a node's wire graph); their speed is proportional to the computed current.
+		Wires and parts sit on grid points (grid units in the document); world units are Background.grid per grid square.
+		A missing or out-of-range stored value means the part's default (Circuit.complete). Old files must keep opening.
+		Engine options left at their defaults are not stored, so a change of default reaches old circuits.
+
+		CHECKLIST: adding a part or a model
+		1. Find its source: the part's datasheet or vendor SPICE model, or the paper or textbook for a model. Add it to REFERENCES and to Models.js with the source next to the numbers.
+		2. Write down the model's valid range and what it leaves out. The interface shows both (about in Parts.js).
+		3. Take every parameter from that source, in SI units, with a comment naming where it came from.
+		4. Add its absolute maximum ratings and what happens past them (checks in Parts.js).
+		5. Add tests: closed-form where possible, ngspice reference data otherwise (a netlist in Reference/, then make_reference.py), plus the conservation checks.
+		6. For a model at level 2, 3 or 4, add the test that compares it with the level below.
+		7. Add it to Parts.types and Parts.order, with its symbol, terminals, box and values.
+
+		CHECKLIST: adding a device kind to the engine
+		A class in Devices.js with setup(engine), load(engine), measure(engine), and breakpoint_after(time) or sync(engine) when it needs them; its kind in Engine's #kinds; its DC path and loop rules in Topology.js; tests in Validation.js.
+
+		MANUAL TESTS before finishing
+		Every validation test passes in the browser (Validate in the footer).
+		The LED example: tap the switch, the LED lights, current dots move from + through the LED, the LED reads about 20.4 mA.
+		Place, move (wires follow), rotate, delete, undo and redo, with mouse, finger and Pencil; pinch and pan.
+		Draw wires from a terminal and with the wire tool; a T junction connects, a crossing does not.
+		Errors: remove the ground, leave a capacitor alone on a node, short a source with a switch: each is named in the sidebar.
+		Reload: the circuit, its switch positions and the view come back. Save, then open the .json.
+
+		DECISIONS
+		Added: the owner's first rule, scientific accuracy above speed, looks, ease of use and features.
+		Added: the name circuit_simulator, the usual name for this kind of tool.
+		Added: layout and tooling follow infinite_canvas.
+		Added: this tool may be split into several files, all inside source/circuit_simulator/ (the owner's exception to the one-file rule, also in /AGENTS.md).
+		Added: milestone 1: the analog engine with its validation (closed forms and ngspice-47 references), the schematic board, parts (ground, R, C, L, DC, pulse and sine voltage, DC current, switch, push button, 1N4148, red LED), probes and scope.
+		Added: the simulation runs from the DC operating point, as SPICE does; Reset returns to it.
+		Added: the engine follows ngspice-47's algorithms, read from its source, with the true truncation error coefficients (stricter than SPICE's).
+		Added: two backward Euler steps after the start and after every breakpoint, where SPICE takes one. With one, a switch closing onto a capacitor showed a false current of over 100 A, alternating in sign, that never decayed. The test "Switch closes onto a capacitor" guards it.
+		Added: reference results come from ngspice-47 built from source here, with a one-line build fix noted in Reference.js.
+		Kept: temperature fixed at 27 °C until temperature scaling of the models is built and tested.
+		Not built yet: the breadboard view, transistors (BJT, MOSFET), subcircuits, the switch, gate and block levels, temperature, switch bounce, battery models.
+	*/
+
+	App.start();
+</script>
+
+</body>
+</html>

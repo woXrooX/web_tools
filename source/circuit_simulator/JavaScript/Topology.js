@@ -1,0 +1,169 @@
+/*
+	circuit_simulator: structural checks of a netlist, before it is solved.
+
+	Some circuits have no unique solution, whatever the numbers (the MNA matrix is singular), and some ideal circuits
+	ask for an infinite current or voltage when a switch moves. Both are facts about the circuit, not solver failures,
+	so they are found from the graph, named in plain words, and shown (protocol: "Failures are shown, never hidden").
+
+	Errors (the circuit is not simulated):
+	- no ground: node voltages need a reference node.
+	- no DC path to ground: a node reached only through capacitors, current sources or open switches has no DC solution.
+	- a loop of voltage sources and closed switches, or one that includes inductors (short circuits at DC).
+	Warnings (the circuit runs, and the warning stays visible):
+	- a switch that closes a loop of capacitors and voltage sources: an ideal switch gives an impulse of current.
+	- a switch whose opening interrupts an inductor's current with no other path: an ideal circuit gives an impulse of voltage.
+
+	With { transient: true } (after a switch moves while running), capacitors count as connections, because their
+	charge holds the node, and inductor loops are allowed, because an inductor is a short circuit only at DC.
+
+	Every check is union-find over the graph whose nodes are circuit nodes and whose edges are devices.
+	Netlist elements: { id, kind, nodes, ... } with kind resistor, capacitor, inductor, source (type voltage or current),
+	switch (closed true or false) or diode. Node 0 is ground.
+*/
+class Topology {
+	/////////////////////////// Static
+
+	/////////// APIs
+
+	// { errors, warnings }, each a list of { message, nodes, elements } where elements are element ids.
+	static check(netlist, options = {}) {
+		const transient = Boolean(options.transient);
+		const errors = [];
+		const warnings = [];
+		const elements = netlist.elements;
+		const count = netlist.node_count;
+		if (!elements.length) return { errors: errors, warnings: warnings };
+
+		if (!elements.some((element) => element.nodes.includes(0))) {
+			errors.push({ message: "No ground. Place a ground: node voltages are measured from it.", nodes: [], elements: [] });
+			return { errors: errors, warnings: warnings };
+		}
+
+		// DC paths: everything except capacitors, current sources and open switches. A diode always conducts a little (GMIN).
+		const dc = this.#sets(count);
+		for (const element of elements)
+			if (this.#dc_path(element) || (transient && element.kind === "capacitor")) this.#join(dc, element.nodes[0], element.nodes[1]);
+		const floating = new Map();
+		for (const element of elements) {
+			for (const node of element.nodes) {
+				if (this.#find(dc, node) === this.#find(dc, 0)) continue;
+				const root = this.#find(dc, node);
+				if (!floating.has(root)) floating.set(root, { nodes: new Set(), elements: new Set() });
+				floating.get(root).nodes.add(node);
+				floating.get(root).elements.add(element.id);
+			}
+		}
+		for (const group of floating.values()) {
+			const message = transient ? "These connections are cut off: nothing but open switches or current sources reaches them, so their voltage is not defined. In reality stray capacitance would hold it." : "No DC path to ground: these connections reach the rest of the circuit only through capacitors, current sources or open switches, so their DC voltage is not defined.";
+			errors.push({ message: message, nodes: Array.from(group.nodes), elements: Array.from(group.elements) });
+		}
+
+		// Loops of voltage sources and closed switches, then the same with inductors, which are short circuits at DC.
+		const loops = this.#sets(count);
+		const voltage_like = elements.filter((element) => this.#voltage_like(element));
+		for (const element of voltage_like) {
+			if (this.#find(loops, element.nodes[0]) === this.#find(loops, element.nodes[1])) {
+				const path = this.#path(voltage_like.filter((other) => other !== element), element.nodes[0], element.nodes[1]);
+				errors.push({ message: "Voltage sources and closed switches form a loop, so the voltages around it contradict each other or the current around it is not defined.", nodes: element.nodes.slice(), elements: [element.id].concat(path) });
+				continue;
+			}
+			this.#join(loops, element.nodes[0], element.nodes[1]);
+		}
+		const inductors = elements.filter((element) => element.kind === "inductor");
+		for (const element of transient ? [] : inductors) {
+			if (this.#find(loops, element.nodes[0]) === this.#find(loops, element.nodes[1])) {
+				const path = this.#path(voltage_like.concat(inductors).filter((other) => other !== element), element.nodes[0], element.nodes[1]);
+				errors.push({ message: "Inductors form a loop with voltage sources, switches or each other. An ideal inductor is a short circuit at DC, so the DC current around this loop is not defined. Real inductors have winding resistance: add it as a resistor in series.", nodes: element.nodes.slice(), elements: [element.id].concat(path) });
+				continue;
+			}
+			this.#join(loops, element.nodes[0], element.nodes[1]);
+		}
+
+		for (const toggle of elements.filter((element) => element.kind === "switch")) {
+			// Capacitor and voltage-source loops through this switch.
+			const loop = this.#sets(count);
+			for (const element of elements) {
+				if (element === toggle) continue;
+				if (element.kind === "capacitor" || this.#voltage_like(element)) this.#join(loop, element.nodes[0], element.nodes[1]);
+			}
+			if (this.#find(loop, toggle.nodes[0]) === this.#find(loop, toggle.nodes[1]))
+				warnings.push({ message: "This switch closes a loop of capacitors and voltage sources. An ideal switch then needs an infinite current for an instant; in reality only the wiring's resistance limits it. Add a resistor in the loop to model it.", nodes: toggle.nodes.slice(), elements: [toggle.id] });
+
+			// Inductor current with no other path when this switch opens.
+			const others = this.#sets(count);
+			for (const element of elements) {
+				if (element === toggle || element.kind === "inductor") continue;
+				if (element.kind === "source" && element.type === "current") continue;
+				if (element.kind === "switch" && !element.closed) continue;
+				this.#join(others, element.nodes[0], element.nodes[1]);
+			}
+			if (inductors.length && this.#find(others, toggle.nodes[0]) !== this.#find(others, toggle.nodes[1])) {
+				const series = inductors.filter((inductor) => this.#find(others, inductor.nodes[0]) !== this.#find(others, inductor.nodes[1]));
+				if (series.length)
+					warnings.push({ message: "Opening this switch interrupts an inductor's current, and the current has no other path. An ideal circuit then has an infinite voltage spike (in reality, a spark). Add a flyback diode or a resistor across the inductor.", nodes: toggle.nodes.slice(), elements: [toggle.id].concat(series.map((inductor) => inductor.id)) });
+			}
+		}
+		return { errors: errors, warnings: warnings };
+	}
+
+
+	/////////// Helpers
+
+	static #dc_path(element) {
+		if (element.kind === "capacitor") return false;
+		if (element.kind === "source" && element.type === "current") return false;
+		if (element.kind === "switch") return element.closed;
+		return true;
+	}
+
+	static #voltage_like(element) {
+		if (element.kind === "source") return element.type === "voltage";
+		if (element.kind === "switch") return element.closed;
+		return false;
+	}
+
+	static #sets(count) {
+		const parents = new Int32Array(count);
+		for (let node = 0; node < count; node++) parents[node] = node;
+		return parents;
+	}
+
+	static #find(parents, node) {
+		let root = node;
+		while (parents[root] !== root) root = parents[root];
+		while (parents[node] !== root) {
+			const next = parents[node];
+			parents[node] = root;
+			node = next;
+		}
+		return root;
+	}
+
+	static #join(parents, a, b) {
+		const root_a = this.#find(parents, a);
+		const root_b = this.#find(parents, b);
+		if (root_a !== root_b) parents[root_a] = root_b;
+	}
+
+	// Ids of the elements on a path from one node to another through the given elements (breadth first), or [].
+	static #path(elements, from, to) {
+		const previous = new Map([[from, null]]);
+		const queue = [from];
+		while (queue.length) {
+			const node = queue.shift();
+			if (node === to) break;
+			for (const element of elements) {
+				const index = element.nodes.indexOf(node);
+				if (index < 0) continue;
+				const next = element.nodes[1 - index];
+				if (previous.has(next)) continue;
+				previous.set(next, { node: node, element: element.id });
+				queue.push(next);
+			}
+		}
+		if (!previous.has(to)) return [];
+		const ids = [];
+		for (let step = previous.get(to); step; step = previous.get(step.node)) ids.push(step.element);
+		return ids;
+	}
+}

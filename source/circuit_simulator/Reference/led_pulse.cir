@@ -1,0 +1,16 @@
+* Red LED pulsed through 150 ohm
+V1 1 0 PULSE(0 5 10u 100n 100n 50u 100u)
+R1 1 2 150
+X1 2 0 LEDRED
+* Wurth Elektronik WL-TMRW.lib rev22a, subcircuit 5mm_151053RS03000, https://github.com/WurthElektronik/LTspice-Library
+.subckt LEDRED 1 2
+D1 1 2 TMRW
+.model TMRW D(IS=56.391E-12 N=3.7753 RS=.87778 CJO=1.0000E-12 M=.3333 VJ=.75 BV=5 IBV=50.00E-6 TT=5.0000E-9)
+.ends
+.options reltol=1e-3 vntol=1e-6 abstol=1e-12 chgtol=1e-14 gmin=1e-12 trtol=7 temp=27 tnom=27
+.tran 0.2u 200u 0 0.2u
+.control
+run
+wrdata out.txt v(2) i(V1)
+.endc
+.end

@@ -1,0 +1,847 @@
+/*
+	circuit_simulator: the app. Starts everything, keeps the document, runs the engine against the wall clock,
+	and fills the sidebar.
+
+	Simulation lifecycle:
+	- Every edit compiles the document (Circuit.compile), checks its structure (Topology.check), then builds a new
+	  engine and solves its DC operating point: the circuit as if it had been powered forever. That is t = 0.
+	- While running, each animation frame advances circuit time by rate times the wall-clock time since the last
+	  frame, within a CPU budget. When the engine cannot keep up, circuit time falls behind and the readout says so,
+	  with the rate actually reached. The physics never depends on the frame rate (protocol).
+	- Flipping a switch is a breakpoint at the present circuit time; the circuit is checked again with the switch in
+	  its new position, as a transient (capacitors hold their charge), before the engine continues.
+	Saved in localStorage ("web_tools.circuit_simulator"): the document, with its view and switch positions.
+*/
+class App {
+	/////////////////////////// Static
+
+	/////////// Variables
+
+	static document = null;
+	static compiled = null;
+	static engine = null;
+	static live = null;
+	static running = true;
+	static status = { errors: [], warnings: [], notices: [], failure: null };
+	static storage_key = "web_tools.circuit_simulator";
+
+	// Speeds: circuit seconds per wall-clock second.
+	static rates = [1e-9, 1e-8, 1e-7, 1e-6, 1e-5, 1e-4, 1e-3, 1e-2, 1e-1, 1];
+
+	// Material Symbols, Rounded style, filled, by Google. Apache License 2.0: https://github.com/google/material-design-icons
+	static #icons = {
+		select: "M606-105q-23 11-46 2.5T526-134L406-392l-93 130q-17 24-45 15t-28-38v-513q0-25 22.5-36t42.5 5l404 318q23 17 13.5 44T684-440H516l119 255q11 23 2.5 46T606-105Z",
+		hand: "M402-40q-30 0-56-13.5T303-92L67-438q-8-12-7-26t12-24q19-19 45-22t47 12l116 81v-383q0-17 11.5-28.5T320-840q17 0 28.5 11.5T360-800v320h80v-400q0-17 11.5-28.5T480-920q17 0 28.5 11.5T520-880v400h80v-360q0-17 11.5-28.5T640-880q17 0 28.5 11.5T680-840v360h80v-280q0-17 11.5-28.5T800-800q17 0 28.5 11.5T840-760v560q0 66-47 113T680-40H402Z",
+		wire: "M200-120q-17 0-28.5-11.5T160-160v-40q-11-11-25.5-17.5T120-240v-120q0-17 11.5-28.5T160-400h40v-280q0-66 47-113t113-47q66 0 113 47t47 113v400q0 33 23.5 56.5T600-200q33 0 56.5-23.5T680-280v-280h-40q-17 0-28.5-11.5T600-600v-120q0-16 14.5-22.5T640-760v-40q0-17 11.5-28.5T680-840h80q17 0 28.5 11.5T800-800v40q11 11 25.5 17.5T840-720v120q0 17-11.5 28.5T800-560h-40v280q0 66-47 113t-113 47q-66 0-113-47t-47-113v-400q0-33-23.5-56.5T360-760q-33 0-56.5 23.5T280-680v280h40q17 0 28.5 11.5T360-360v120q0 16-14.5 22.5T320-200v40q0 17-11.5 28.5T280-120h-80Z",
+		probe: "M110-250q-13-13-13-30t13-30l213-213q23-23 57-23t57 23l103 103 256-289q11-13 28.5-13t29.5 12q11 11 11.5 26.5T855-656L596-364q-23 26-57 27.5T480-360L380-460 170-250q-13 13-30 13t-30-13Z",
+		play: "M320-273v-414q0-17 12-28.5t28-11.5q5 0 10.5 1.5T381-721l326 207q9 6 13.5 15t4.5 19q0 10-4.5 19T707-446L381-239q-5 3-10.5 4.5T360-233q-16 0-28-11.5T320-273Z",
+		pause: "M640-200q-33 0-56.5-23.5T560-280v-400q0-33 23.5-56.5T640-760q33 0 56.5 23.5T720-680v400q0 33-23.5 56.5T640-200Zm-320 0q-33 0-56.5-23.5T240-280v-400q0-33 23.5-56.5T320-760q33 0 56.5 23.5T400-680v400q0 33-23.5 56.5T320-200Z",
+		restart: "M393-132q-103-29-168-113.5T160-440q0-57 19-108.5t54-94.5q11-12 27-12.5t29 12.5q11 11 11.5 27T290-586q-24 31-37 68t-13 78q0 81 47.5 144.5T410-209q13 4 21.5 15t8.5 24q0 20-14 31.5t-33 6.5Zm174 0q-19 5-33-7t-14-32q0-12 8.5-23t21.5-15q75-24 122.5-87T720-440q0-100-70-170t-170-70h-3l16 16q11 11 11 28t-11 28q-11 11-28 11t-28-11l-84-84q-6-6-8.5-13t-2.5-15q0-8 2.5-15t8.5-13l84-84q11-11 28-11t28 11q11 11 11 28t-11 28l-16 16h3q134 0 227 93t93 227q0 109-65 194T567-132Z",
+		verified: "m438-452-58-57q-11-11-27.5-11T324-508q-11 11-11 28t11 28l86 86q12 12 28 12t28-12l170-170q12-12 11.5-28T636-592q-12-12-28.5-12.5T579-593L438-452ZM326-90l-58-98-110-24q-15-3-24-15.5t-7-27.5l11-113-75-86q-10-11-10-26t10-26l75-86-11-113q-2-15 7-27.5t24-15.5l110-24 58-98q8-13 22-17.5t28 1.5l104 44 104-44q14-6 28-1.5t22 17.5l58 98 110 24q15 3 24 15.5t7 27.5l-11 113 75 86q10 11 10 26t-10 26l-75 86 11 113q2 15-7 27.5T802-212l-110 24-58 98q-8 13-22 17.5T584-74l-104-44-104 44q-14 6-28 1.5T326-90Z",
+		close: "M480-424 284-228q-11 11-28 11t-28-11q-11-11-11-28t11-28l196-196-196-196q-11-11-11-28t11-28q11-11 28-11t28 11l196 196 196-196q11-11 28-11t28 11q11 11 11 28t-11 28L536-480l196 196q11 11 11 28t-11 28q-11 11-28 11t-28-11L480-424Z",
+		collapse: "m432-480 156 156q11 11 11 28t-11 28q-11 11-28 11t-28-11L348-452q-6-6-8.5-13t-2.5-15q0-8 2.5-15t8.5-13l184-184q11-11 28-11t28 11q11 11 11 28t-11 28L432-480Z",
+		undo: "M320-200q-17 0-28.5-11.5T280-240q0-17 11.5-28.5T320-280h244q63 0 109.5-40T720-420q0-60-46.5-100T564-560H312l76 76q11 11 11 28t-11 28q-11 11-28 11t-28-11L188-572q-6-6-8.5-13t-2.5-15q0-8 2.5-15t8.5-13l144-144q11-11 28-11t28 11q11 11 11 28t-11 28l-76 76h252q97 0 166.5 63T800-420q0 94-69.5 157T564-200H320Z",
+		redo: "M648-560H396q-63 0-109.5 40T240-420q0 60 46.5 100T396-280h244q17 0 28.5 11.5T680-240q0 17-11.5 28.5T640-200H396q-97 0-166.5-63T160-420q0-94 69.5-157T396-640h252l-76-76q-11-11-11-28t11-28q11-11 28-11t28 11l144 144q6 6 8.5 13t2.5 15q0 8-2.5 15t-8.5 13L628-428q-11 11-28 11t-28-11q-11-11-11-28t11-28l76-76Z",
+		zoom_out: "M240-440q-17 0-28.5-11.5T200-480q0-17 11.5-28.5T240-520h480q17 0 28.5 11.5T760-480q0 17-11.5 28.5T720-440H240Z",
+		zoom_in: "M440-440H240q-17 0-28.5-11.5T200-480q0-17 11.5-28.5T240-520h200v-200q0-17 11.5-28.5T480-760q17 0 28.5 11.5T520-720v200h200q17 0 28.5 11.5T760-480q0 17-11.5 28.5T720-440H520v200q0 17-11.5 28.5T480-200q-17 0-28.5-11.5T440-240v-200Z"
+	};
+
+	static #elements = {};
+	static #phases = new Map();
+	static #last_frame = 0;
+	static #needs_draw = true;
+	static #save_timer = 0;
+	static #editing_preview = false;
+	static #achieved = null;
+	static #live_fields = [];
+	static #hover_world = null;
+	static #steps_per_frame = 0;
+
+	// Wall-clock milliseconds the engine may use per animation frame, and the longest frame gap simulated in one go.
+	static #budget = 12;
+	static #longest_gap = 0.1;
+	// Drawn points per wall-clock second at most: the largest time step is the rate divided by this.
+	static #points_per_second = 240;
+
+
+	/////////// APIs
+
+	static start() {
+		for (const id of ["board", "viewport", "scope", "scope_canvas", "scope_window", "scope_toggle", "tool_grid", "run_button", "reset_button", "rate_select", "status_box", "context_panel", "readout", "empty", "empty_example", "undo_button", "redo_button", "zoom_out", "zoom_in", "zoom_label", "fit_button", "voltages_button", "dots_button", "open_button", "save_button", "validate_button", "clear_button", "file_input", "collapse_button", "validation_dialog", "validation_body", "validation_run", "validation_close", "validation_summary"])
+			this.#elements[id] = document.getElementById(id);
+		this.document = this.#load();
+		Board.start(this.#elements.board);
+		Scope.start(this.#elements.scope_canvas);
+		Editor.start(this.#elements.board);
+		if (this.document.view) Board.view = Object.assign({}, this.document.view);
+		else Board.fit(this.document);
+		this.#build_chrome();
+		this.#bind();
+		new ResizeObserver(() => {
+			Board.resize();
+			Scope.resize();
+			this.request_draw();
+		}).observe(this.#elements.viewport);
+		new ResizeObserver(() => {
+			Scope.resize();
+			this.request_draw();
+		}).observe(this.#elements.scope_canvas);
+		this.#rebuild();
+		this.refresh_panel();
+		this.#update_chrome();
+		requestAnimationFrame((time) => this.#frame(time));
+	}
+
+	static request_draw() {
+		this.#needs_draw = true;
+	}
+
+	/*
+		After any change. kind: "edit" (parts, wires or values: compile again and restart from the new operating point),
+		"probes" (the scope only), "preview" (a drag in progress: draw, but do not solve until it ends).
+	*/
+	static changed(kind) {
+		if (kind === "preview") {
+			this.#editing_preview = true;
+			this.request_draw();
+			return;
+		}
+		this.#editing_preview = false;
+		if (kind === "edit") this.#rebuild();
+		if (kind === "probes") this.#reset_scope();
+		this.#schedule_save();
+		this.refresh_panel();
+		this.#update_chrome();
+		this.request_draw();
+	}
+
+	static view_changed() {
+		this.document.view = Object.assign({}, Board.view);
+		this.#schedule_save();
+		this.#update_chrome();
+		this.request_draw();
+	}
+
+	static selection_changed() {
+		this.refresh_panel();
+		this.#update_chrome();
+		this.request_draw();
+	}
+
+	static tool_changed() {
+		if (!this.#elements.tool_grid) return;
+		for (const button of this.#elements.tool_grid.querySelectorAll("button")) {
+			const on = button.dataset.tool === Editor.tool;
+			button.classList.toggle("on", on);
+			button.setAttribute("aria-pressed", String(on));
+		}
+		for (const button of this.#elements.context_panel.querySelectorAll("[data-part]")) button.classList.toggle("on", Editor.tool === "place" && Editor.placing === button.dataset.part);
+	}
+
+	static hover_changed(world) {
+		this.#hover_world = world;
+	}
+
+	/*
+		A switch moved (or a button was pressed or released) at the present circuit time. The circuit is checked again
+		as a transient with the switch in its new position; if it still has a solution the engine continues from its
+		present state, otherwise the error is shown and the simulation stops.
+	*/
+	static switch_changed(part) {
+		this.#schedule_save();
+		if (!this.engine) {
+			this.#rebuild();
+			this.refresh_panel();
+			this.#update_chrome();
+			this.request_draw();
+			return;
+		}
+		const compiled = Circuit.compile(this.document);
+		const check = Topology.check(compiled.netlist, { transient: true });
+		if (check.errors.length) {
+			this.status.errors = check.errors;
+			this.engine = null;
+			this.live = null;
+			this.running = false;
+		}
+		else {
+			this.engine.set_switch(part.id, Boolean(part.values.closed));
+		}
+		this.refresh_panel();
+		this.#update_chrome();
+		this.request_draw();
+	}
+
+	static toggle_run() {
+		if (this.running) this.pause();
+		else this.run();
+	}
+
+	static run() {
+		if (!this.engine || this.status.failure) this.#rebuild();
+		this.running = true;
+		this.#last_frame = 0;
+		this.#achieved = null;
+		this.#update_chrome();
+	}
+
+	static pause() {
+		this.running = false;
+		this.#update_chrome();
+	}
+
+	// Back to t = 0: the operating point again, with the scope cleared.
+	static reset() {
+		this.#rebuild();
+		this.refresh_panel();
+		this.#update_chrome();
+		this.request_draw();
+	}
+
+	static save_file() {
+		const data = Object.assign({}, this.document, { view: Object.assign({}, Board.view) });
+		const blob = new Blob([JSON.stringify(data, null, '\t')], { type: "application/json" });
+		const link = document.createElement('a');
+		link.href = URL.createObjectURL(blob);
+		link.download = "circuit.json";
+		link.click();
+		setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+	}
+
+	static open_file(file) {
+		const reader = new FileReader();
+		reader.onload = () => {
+			let data = null;
+			try {
+				data = JSON.parse(String(reader.result));
+			}
+			catch (error) {
+				this.#notify("That file is not a circuit: it is not valid JSON.");
+				return;
+			}
+			if (!data || data.format !== Circuit.format) {
+				this.#notify("That file is not a circuit_simulator circuit.");
+				return;
+			}
+			this.#replace(Circuit.complete(data));
+		};
+		reader.readAsText(file);
+	}
+
+	// Clears the board. Undo brings it back.
+	static clear() {
+		Editor.remember();
+		this.document.parts = [];
+		this.document.wires = [];
+		this.document.probes = [];
+		Editor.selection = new Set();
+		this.changed("edit");
+	}
+
+	static load_example() {
+		this.#replace(Circuit.example());
+	}
+
+	/*
+		The validation panel: loads the ngspice references on first use, runs every test of Validation.js in this browser,
+		and lists each check with its value and its limit.
+	*/
+	static open_validation() {
+		const dialog = this.#elements.validation_dialog;
+		if (!dialog.open) dialog.showModal();
+		this.#elements.validation_summary.textContent = "Running the tests in this browser…";
+		this.#elements.validation_body.replaceChildren();
+		const run = () => {
+			// Let the dialog paint before the tests take the main thread.
+			requestAnimationFrame(() => setTimeout(() => this.#show_validation(Validation.run_all()), 30));
+		};
+		if (typeof Reference !== "undefined") {
+			run();
+			return;
+		}
+		const script = document.createElement("script");
+		script.src = "JavaScript/Reference.js";
+		script.onload = run;
+		script.onerror = () => {
+			this.#elements.validation_summary.textContent = "Could not load the ngspice references (JavaScript/Reference.js).";
+		};
+		document.head.append(script);
+	}
+
+	/*
+		The sidebar's middle: the selection's values, live readings, ratings and model; or, with nothing selected,
+		the parts palette and the simulation settings.
+	*/
+	static refresh_panel() {
+		const panel = this.#elements.context_panel;
+		this.#live_fields = [];
+		panel.replaceChildren();
+		this.#render_status();
+		const circuit = this.document;
+		const selected = Array.from(Editor.selection);
+		if (!selected.length) {
+			this.#render_palette(panel);
+			this.#render_settings(panel);
+			return;
+		}
+		if (selected.length > 1) {
+			panel.append(this.#make('p', { class: "context_label" }, [selected.length + " items"]));
+			const row = this.#make("div", { class: "row" }, []);
+			row.append(this.#button("Rotate", () => Editor.rotate_selection(), "Rotate the selected parts (R)"), this.#button("Delete", () => Editor.delete_selection(), "Delete (Delete key)"));
+			panel.append(row);
+			return;
+		}
+		const id = selected[0];
+		const part = circuit.parts.find((item) => item.id === id);
+		if (part) {
+			this.#render_part(panel, part);
+			return;
+		}
+		const wire = circuit.wires.find((item) => item.id === id);
+		if (wire) {
+			this.#render_wire(panel, wire);
+			return;
+		}
+		const probe = circuit.probes.find((item) => item.id === id);
+		if (probe) this.#render_probe(panel, probe);
+	}
+
+
+	/////////// Helpers
+
+	static #load() {
+		try {
+			const stored = localStorage.getItem(this.storage_key);
+			if (stored) return Circuit.complete(JSON.parse(stored));
+		}
+		catch (error) {}
+		return Circuit.example();
+	}
+
+	static #schedule_save() {
+		clearTimeout(this.#save_timer);
+		this.#save_timer = setTimeout(() => {
+			try {
+				localStorage.setItem(this.storage_key, JSON.stringify(this.document));
+			}
+			catch (error) {}
+		}, 300);
+	}
+
+	static #replace(circuit) {
+		Editor.remember();
+		this.document.parts = circuit.parts;
+		this.document.wires = circuit.wires;
+		this.document.probes = circuit.probes;
+		this.document.settings = circuit.settings;
+		Editor.selection = new Set();
+		this.#elements.rate_select.value = String(this.document.settings.rate);
+		Board.fit(this.document);
+		this.document.view = Object.assign({}, Board.view);
+		this.changed("edit");
+	}
+
+	// Compiles, checks, and solves the operating point. Leaves engine null when the circuit cannot be simulated.
+	static #rebuild() {
+		const circuit = this.document;
+		this.compiled = Circuit.compile(circuit);
+		const check = Topology.check(this.compiled.netlist);
+		const notices = this.compiled.open_parts.map((id) => ({ message: id + " has an end that is not connected to anything, so no current flows through it. It is left out of the simulation.", parts: [id] }));
+		this.status = { errors: check.errors, warnings: check.warnings, notices: notices, failure: null };
+		for (const part of circuit.parts) {
+			const definition = Parts.types[part.type];
+			const problem = definition.valid ? definition.valid(part.values) : null;
+			if (problem) this.status.errors.push({ message: part.id + ": " + problem, nodes: [], elements: [part.id] });
+		}
+		this.engine = null;
+		this.live = null;
+		this.#phases = new Map();
+		Scope.window = circuit.settings.rate * 5;
+		Scope.clear();
+		if (!this.compiled.netlist.elements.length || this.status.errors.length) return;
+		const engine = new Engine(this.compiled.netlist, circuit.settings.options);
+		engine.on_sample = (time) => this.#sample(engine, time);
+		const result = engine.operating_point();
+		if (!result.ok) {
+			this.status.failure = result;
+			return;
+		}
+		engine.start_transient(circuit.settings.rate / this.#points_per_second);
+		this.engine = engine;
+		this.#update_live();
+		this.#sample(engine, 0);
+	}
+
+	static #reset_scope() {
+		Scope.window = this.document.settings.rate * 5;
+		Scope.clear();
+		if (this.engine) this.#sample(this.engine, this.engine.now);
+	}
+
+	// Every accepted time point: the probed voltages go to the scope.
+	static #sample(engine, time) {
+		if (!this.compiled) return;
+		const values = new Map();
+		for (const probe of this.document.probes) {
+			const node = this.compiled.node_of.get(Circuit.key(probe.x, probe.y));
+			values.set(probe.id, node === undefined || node < 0 ? null : engine.voltage(node));
+		}
+		Scope.sample(time, values);
+	}
+
+	static #update_live() {
+		const engine = this.engine;
+		if (!engine) {
+			this.live = null;
+			return;
+		}
+		const readings = new Map();
+		const issues = new Map();
+		for (const part of this.document.parts) {
+			const elements = this.compiled.part_elements.get(part.id);
+			if (!elements) continue;
+			const reading = Parts.reading(part, engine, elements);
+			readings.set(part.id, reading);
+			const found = Parts.checks(part, reading);
+			if (found.length) issues.set(part.id, found);
+		}
+		this.live = { readings: readings, issues: issues, flows: Circuit.flows(this.compiled, readings), voltage: (node) => node > 0 ? engine.voltage(node) : 0 };
+	}
+
+	static #frame(time) {
+		const elapsed = this.#last_frame ? Math.min(this.#longest_gap, (time - this.#last_frame) / 1000) : 0;
+		this.#last_frame = time;
+		const engine = this.engine;
+		if (this.running && engine && !this.#editing_preview && elapsed > 0) {
+			const before = engine.now;
+			const steps = engine.stats.accepted;
+			const result = engine.advance(before + this.document.settings.rate * elapsed, performance.now() + this.#budget);
+			if (!result.ok) {
+				this.status.failure = result;
+				this.running = false;
+				this.refresh_panel();
+				this.#update_chrome();
+			}
+			const rate = (engine.now - before) / elapsed;
+			this.#achieved = this.#achieved === null ? rate : this.#achieved * 0.9 + rate * 0.1;
+			this.#steps_per_frame = engine.stats.accepted - steps;
+			this.#update_live();
+			this.#advance_dots(elapsed);
+			Scope.prune();
+			this.#needs_draw = true;
+		}
+		if (this.#needs_draw) {
+			this.#needs_draw = false;
+			this.#draw();
+		}
+		for (const field of this.#live_fields) field.element.textContent = field.read();
+		this.#update_readout();
+		requestAnimationFrame((next) => this.#frame(next));
+	}
+
+	// Current dots move |I| / current_scale grid squares per wall-clock second (while running only).
+	static #advance_dots(elapsed) {
+		if (!this.live || !this.document.settings.dots) return;
+		const scale = this.document.settings.current_scale;
+		for (const [index, flow] of this.live.flows) {
+			if (!flow.determined) continue;
+			const key = "s" + index;
+			this.#phases.set(key, ((this.#phases.get(key) || 0) + flow.current / scale * elapsed) % 1);
+		}
+		for (const [id, reading] of this.live.readings) {
+			const key = 'p' + id;
+			this.#phases.set(key, ((this.#phases.get(key) || 0) + reading.current / scale * elapsed) % 1);
+		}
+	}
+
+	static #trace_colors() {
+		return Scope.colors.length ? Scope.colors : ["#ffffff"];
+	}
+
+	static #draw() {
+		// Parts and nodes named by a warning, then by an error: an error's colour wins where both name the same thing.
+		const highlight = { parts: new Map(), nodes: new Map() };
+		for (const [list, color] of [[this.status.warnings, "warn"], [this.status.errors, "danger"]]) {
+			for (const item of list) {
+				for (const id of item.elements || []) highlight.parts.set(String(id).split('.')[0], color);
+				for (const node of item.nodes || []) highlight.nodes.set(node, color);
+			}
+		}
+		const editing = this.#editing_preview;
+		Board.draw({
+			document: this.document,
+			compiled: editing ? null : this.compiled,
+			live: editing ? null : this.live,
+			selection: Editor.selection,
+			hover: Editor.hover,
+			highlight: editing ? null : highlight,
+			preview: Editor.preview,
+			phases: this.#phases,
+			settings: this.document.settings,
+			trace_colors: this.#trace_colors()
+		});
+		const show_scope = this.document.probes.length > 0;
+		this.#elements.scope.hidden = !show_scope;
+		if (show_scope && !this.#elements.scope.classList.contains("folded")) Scope.draw(this.document.probes, this.#trace_colors());
+	}
+
+	static #update_readout() {
+		const parts = [];
+		const engine = this.engine;
+		if (engine) parts.push("t = " + Units.readout(engine.now, "second", 4));
+		if (this.status.failure) parts.push("stopped: see the sidebar");
+		else if (this.status.errors.length) parts.push("not simulated: see the sidebar");
+		else if (!engine) parts.push("nothing to simulate");
+		else if (!this.running) parts.push("paused");
+		else {
+			const rate = this.document.settings.rate;
+			let text = Units.format(rate, "second") + " per second";
+			if (this.#achieved !== null && this.#achieved < rate * 0.95) text += ", reached " + Units.format(this.#achieved, "second", 2) + " per second: the circuit needs more steps than this device can solve in real time";
+			parts.push(text);
+		}
+		if (this.#hover_world && this.compiled && this.live) {
+			const grid = Board.to_grid(this.#hover_world);
+			const near = Math.hypot(grid[0] * Board.grid - this.#hover_world.x, grid[1] * Board.grid - this.#hover_world.y) < 8 / Board.view.zoom;
+			const node = near ? this.compiled.node_of.get(Circuit.key(grid[0], grid[1])) : undefined;
+			if (node !== undefined && node >= 0) parts.push("pointer: " + Units.readout(this.live.voltage(node), "volt", 4));
+		}
+		const text = parts.join("  ·  ");
+		if (this.#elements.readout.textContent !== text) this.#elements.readout.textContent = text;
+	}
+
+	static #update_chrome() {
+		const elements = this.#elements;
+		elements.undo_button.disabled = !Editor.can_undo();
+		elements.redo_button.disabled = !Editor.can_redo();
+		elements.zoom_label.textContent = Math.round(Board.view.zoom * 100) + '%';
+		const icon = this.running ? "pause" : "play";
+		elements.run_button.innerHTML = this.#svg(icon) + "<span>" + (this.running ? "Pause" : "Run") + "</span>";
+		elements.run_button.title = (this.running ? "Pause" : "Run") + " (Space)";
+		elements.voltages_button.classList.toggle("on", this.document.settings.voltages);
+		elements.voltages_button.setAttribute("aria-pressed", String(this.document.settings.voltages));
+		elements.dots_button.classList.toggle("on", this.document.settings.dots);
+		elements.dots_button.setAttribute("aria-pressed", String(this.document.settings.dots));
+		elements.empty.hidden = this.document.parts.length > 0 || this.document.wires.length > 0;
+		this.tool_changed();
+	}
+
+	static #build_chrome() {
+		const elements = this.#elements;
+		const tools = [
+			{ id: "select", key: 'V', label: "Select", icon: "select" },
+			{ id: "pan", key: 'H', label: "Pan", icon: "hand" },
+			{ id: "wire", key: 'W', label: "Wire", icon: "wire" },
+			{ id: "probe", key: 'P', label: "Probe", icon: "probe" }
+		];
+		for (const tool of tools) {
+			const button = this.#make("button", { type: "button", title: tool.label + " (" + tool.key + ')', "aria-label": tool.label, "data-tool": tool.id }, []);
+			button.innerHTML = this.#svg(tool.icon) + "<kbd>" + tool.key + "</kbd>";
+			button.addEventListener("click", () => Editor.set_tool(tool.id));
+			elements.tool_grid.append(button);
+		}
+		for (const rate of this.rates) {
+			const option = this.#make("option", { value: String(rate) }, [Units.format(rate, "second") + " per second"]);
+			elements.rate_select.append(option);
+		}
+		elements.rate_select.value = String(this.document.settings.rate);
+		elements.reset_button.innerHTML = this.#svg("restart") + "<span>Reset</span>";
+		elements.undo_button.innerHTML = this.#svg("undo");
+		elements.redo_button.innerHTML = this.#svg("redo");
+		elements.zoom_out.innerHTML = this.#svg("zoom_out");
+		elements.zoom_in.innerHTML = this.#svg("zoom_in");
+		elements.collapse_button.innerHTML = this.#svg("collapse");
+		elements.validation_close.innerHTML = this.#svg("close");
+	}
+
+	static #bind() {
+		const elements = this.#elements;
+		elements.run_button.addEventListener("click", () => this.toggle_run());
+		elements.reset_button.addEventListener("click", () => this.reset());
+		elements.rate_select.addEventListener("change", () => {
+			const rate = Number(elements.rate_select.value);
+			if (!(rate > 0)) return;
+			this.document.settings.rate = rate;
+			this.changed("edit");
+		});
+		elements.undo_button.addEventListener("click", () => Editor.undo());
+		elements.redo_button.addEventListener("click", () => Editor.redo());
+		elements.zoom_in.addEventListener("click", () => this.#zoom_center(1.25));
+		elements.zoom_out.addEventListener("click", () => this.#zoom_center(0.8));
+		elements.zoom_label.addEventListener("click", () => this.#zoom_center(1 / Board.view.zoom));
+		elements.fit_button.addEventListener("click", () => {
+			Board.fit(this.document);
+			this.view_changed();
+		});
+		elements.voltages_button.addEventListener("click", () => {
+			this.document.settings.voltages = !this.document.settings.voltages;
+			this.changed("view");
+		});
+		elements.dots_button.addEventListener("click", () => {
+			this.document.settings.dots = !this.document.settings.dots;
+			this.changed("view");
+		});
+		elements.save_button.addEventListener("click", () => this.save_file());
+		elements.open_button.addEventListener("click", () => elements.file_input.click());
+		elements.file_input.addEventListener("change", () => {
+			const file = elements.file_input.files[0];
+			if (file) this.open_file(file);
+			elements.file_input.value = '';
+		});
+		elements.validate_button.addEventListener("click", () => this.open_validation());
+		elements.validation_run.addEventListener("click", () => this.open_validation());
+		elements.validation_close.addEventListener("click", () => elements.validation_dialog.close());
+		elements.clear_button.addEventListener("click", () => this.clear());
+		elements.empty_example.addEventListener("click", () => this.load_example());
+		elements.collapse_button.addEventListener("click", () => {
+			document.body.classList.toggle("collapsed");
+			const collapsed = document.body.classList.contains("collapsed");
+			elements.collapse_button.setAttribute("aria-label", collapsed ? "Expand sidebar" : "Collapse sidebar");
+			elements.collapse_button.title = collapsed ? "Expand sidebar" : "Collapse sidebar";
+		});
+		elements.scope_toggle.addEventListener("click", () => {
+			const folded = elements.scope.classList.toggle("folded");
+			elements.scope_toggle.textContent = folded ? "Show" : "Hide";
+			this.request_draw();
+		});
+	}
+
+	static #zoom_center(factor) {
+		Board.zoom_at({ x: Board.width / 2, y: Board.height / 2 }, factor);
+		this.view_changed();
+	}
+
+	static #notify(message) {
+		this.status.notices = [{ message: message, parts: [] }].concat(this.status.notices);
+		this.#render_status();
+	}
+
+	static #render_status() {
+		const box = this.#elements.status_box;
+		box.replaceChildren();
+		const add = (kind, title, items) => {
+			for (const item of items) {
+				const note = this.#make("div", { class: "status " + kind, role: kind === "error" ? "alert" : "status" }, []);
+				note.append(this.#make("strong", {}, [title]), this.#make("p", {}, [item.message]));
+				const names = (item.elements || item.parts || []).map((id) => String(id).split('.')[0]).filter((id, index, list) => list.indexOf(id) === index && this.document.parts.some((part) => part.id === id));
+				if (names.length) {
+					const show = this.#button("Show " + names.join(", "), () => Editor.select(names), "Select them on the board");
+					show.classList.add("link");
+					note.append(show);
+				}
+				box.append(note);
+			}
+		};
+		if (this.status.failure) add("error", "Stopped", [this.status.failure]);
+		add("error", "Not simulated", this.status.errors);
+		add("warning", "Warning", this.status.warnings);
+		add("notice", "Note", this.status.notices);
+	}
+
+	static #render_palette(panel) {
+		const section = this.#make("section", {}, [this.#make("h2", {}, ["Parts"])]);
+		const grid = this.#make("div", { class: "palette" }, []);
+		for (const type of Parts.order) {
+			const definition = Parts.types[type];
+			const button = this.#make("button", { type: "button", "data-part": type, title: "Place a " + definition.label.toLowerCase() + ": tap the board" }, []);
+			button.innerHTML = Parts.icon(type) + "<span>" + definition.label + "</span>";
+			button.addEventListener("click", () => {
+				if (Editor.tool === "place" && Editor.placing === type) Editor.set_tool("select");
+				else Editor.set_tool("place", type);
+			});
+			grid.append(button);
+		}
+		section.append(grid);
+		panel.append(section);
+		this.tool_changed();
+	}
+
+	static #render_settings(panel) {
+		const settings = this.document.settings;
+		const options = Object.assign({}, Engine.defaults, settings.options);
+		const section = this.#make("section", {}, [this.#make("h2", {}, ["Simulation"])]);
+		section.append(this.#make('p', { class: "about" }, ["Analog engine, SPICE class (level 1): Modified Nodal Analysis, Newton-Raphson, trapezoidal and backward Euler integration with truncation error control. Checked by the validation tests (footer)."]));
+		section.append(this.#make('p', { class: "about" }, ["Temperature: 27 °C (300.15 K), the temperature every part model was extracted at. Temperature scaling of the models is not built yet."]));
+		const fields = [
+			{ key: "reltol", label: "RELTOL", unit: "none" },
+			{ key: "vntol", label: "VNTOL", unit: "volt" },
+			{ key: "abstol", label: "ABSTOL", unit: "ampere" },
+			{ key: "chgtol", label: "CHGTOL", unit: "coulomb" },
+			{ key: "gmin", label: "GMIN", unit: "siemens" },
+			{ key: "trtol", label: "TRTOL", unit: "none" }
+		];
+		for (const field of fields) {
+			section.append(this.#number_field(field.label, options[field.key], field.unit, (value) => value > 0, (value) => {
+				settings.options[field.key] = value;
+				this.changed("edit");
+			}));
+		}
+		const reset = this.#button("SPICE defaults", () => {
+			settings.options = {};
+			this.changed("edit");
+		}, "RELTOL 1e-3, VNTOL 1 µV, ABSTOL 1 pA, CHGTOL 1e-14 C, GMIN 1e-12 S, TRTOL 7");
+		section.append(this.#make("div", { class: "row" }, [reset]));
+		section.append(this.#number_field("Current dots", settings.current_scale, "ampere", (value) => value > 0, (value) => {
+			settings.current_scale = value;
+			this.changed("view");
+		}, "Dots move one grid square per second at this current; speed is proportional to the computed current."));
+		panel.append(section);
+	}
+
+	static #render_part(panel, part) {
+		const definition = Parts.types[part.type];
+		panel.append(this.#make('p', { class: "context_label" }, [part.id + "  ·  " + definition.label]));
+		if (definition.values.length || definition.state) {
+			const values = this.#make("section", {}, [this.#make("h2", {}, ["Values"])]);
+			for (const field of definition.values) {
+				values.append(this.#number_field(field.label, part.values[field.key], field.unit, (value) => value >= field.min && value <= field.max, (value) => {
+					const next = Object.assign({}, part.values, { [field.key]: value });
+					const problem = definition.valid ? definition.valid(next) : null;
+					if (problem) return problem;
+					Editor.remember();
+					part.values[field.key] = value;
+					this.changed("edit");
+					return null;
+				}, field.hint, field.suffix, "From " + Units.format(field.min, field.unit) + " to " + Units.format(field.max, field.unit)));
+			}
+			if (definition.state) {
+				const closed = Boolean(part.values.closed);
+				const label = definition.state.momentary ? "Hold the button on the board to press it." : null;
+				if (label) values.append(this.#make('p', { class: "about" }, [label]));
+				else values.append(this.#make("div", { class: "row" }, [this.#button(closed ? "Closed: open it" : "Open: close it", () => Editor.set_closed(part, !closed), "Or tap the switch on the board")]));
+			}
+			panel.append(values);
+		}
+		const reading_section = this.#make("section", {}, [this.#make("h2", {}, ["Live"])]);
+		const readings = this.#make("div", { class: "readings" }, []);
+		for (const [label, key, unit] of [["Voltage", "voltage", "volt"], ["Current", "current", "ampere"], ["Power", "power", "watt"]]) {
+			const output = this.#make("output", {}, ['–']);
+			readings.append(this.#make("span", {}, [label]), output);
+			this.#live_fields.push({ element: output, read: () => {
+				const reading = this.live ? this.live.readings.get(part.id) : null;
+				return reading ? Units.readout(reading[key], unit, 4) : '–';
+			} });
+		}
+		reading_section.append(readings);
+		const issues = this.#make("div", { class: "issues" }, []);
+		reading_section.append(issues);
+		this.#live_fields.push({ element: issues, read: () => {
+			const found = this.live ? this.live.issues.get(part.id) || [] : [];
+			return found.map((issue) => issue.message).join(' ');
+		} });
+		reading_section.append(this.#make('p', { class: "about" }, ["Voltage: " + this.#first_terminal(part) + " minus the other end. Current: into " + this.#first_terminal(part) + ". Power: absorbed (negative when the part delivers power)."]));
+		if (part.type !== "ground") panel.append(reading_section);
+		const model = this.#make("section", {}, [this.#make("h2", {}, ["Model"])]);
+		for (const line of Parts.about(part)) model.append(this.#make('p', { class: "about" }, [line]));
+		panel.append(model);
+		const row = this.#make("div", { class: "row" }, []);
+		row.append(this.#button("Rotate", () => Editor.rotate_selection(), "Rotate (R)"), this.#button("Delete", () => Editor.delete_selection(), "Delete (Delete key)"));
+		panel.append(row);
+	}
+
+	static #render_wire(panel, wire) {
+		panel.append(this.#make('p', { class: "context_label" }, [wire.id + "  ·  Wire"]));
+		const section = this.#make("section", {}, [this.#make("h2", {}, ["Live"])]);
+		const readings = this.#make("div", { class: "readings" }, []);
+		const voltage = this.#make("output", {}, ['–']);
+		readings.append(this.#make("span", {}, ["Voltage"]), voltage);
+		this.#live_fields.push({ element: voltage, read: () => {
+			if (!this.compiled || !this.live) return '–';
+			const node = this.compiled.node_of.get(Circuit.key(wire.points[0][0], wire.points[0][1]));
+			if (node === undefined || node < 0) return "not connected";
+			return Units.readout(this.live.voltage(node), "volt", 4);
+		} });
+		section.append(readings);
+		section.append(this.#make('p', { class: "about" }, ["An ideal conductor: no resistance or inductance, the same voltage along its whole length. Around a loop of ideal wires the current split is not determined, so those segments show no current dots."]));
+		panel.append(section);
+		panel.append(this.#make("div", { class: "row" }, [this.#button("Delete", () => Editor.delete_selection(), "Delete (Delete key)")]));
+	}
+
+	static #render_probe(panel, probe) {
+		panel.append(this.#make('p', { class: "context_label" }, [probe.id + "  ·  Probe"]));
+		panel.append(this.#make('p', { class: "about" }, ["Shows this node's voltage on the scope at every time point the engine solves. Tap it with the probe tool to remove it."]));
+		panel.append(this.#make("div", { class: "row" }, [this.#button("Delete", () => Editor.delete_selection(), "Delete (Delete key)")]));
+	}
+
+	/*
+		A labeled text field for a number with a unit. accept(value) says whether it is allowed; apply(value) uses it and
+		may return a problem to show instead. Typed values are read by Units.parse: "4.7k", "100 nF", "2.2u".
+	*/
+	static #number_field(label, value, unit, accept, apply, hint = null, suffix = null, range = null) {
+		const wrap = this.#make("label", { class: "field" }, [this.#make("span", {}, [label])]);
+		const shown = (number) => suffix ? Units.format(number, "none").trim() + suffix : Units.format(number, unit);
+		const input = this.#make("input", { type: "text", value: shown(value), autocomplete: "off", spellcheck: "false", enterkeyhint: "done", inputmode: "text" }, []);
+		wrap.append(input);
+		const error = this.#make('p', { class: "field_error", hidden: '' }, []);
+		const commit = () => {
+			const parsed = Units.parse(suffix ? input.value.replace(suffix, '') : input.value, unit);
+			if (!Number.isFinite(parsed) || !accept(parsed)) {
+				error.textContent = "Not a value it can take" + (range ? ": " + range : '') + '.';
+				error.hidden = false;
+				return;
+			}
+			const problem = apply(parsed);
+			if (problem) {
+				error.textContent = problem;
+				error.hidden = false;
+				return;
+			}
+			error.hidden = true;
+		};
+		input.addEventListener("change", commit);
+		input.addEventListener("keydown", (event) => {
+			if (event.key === "Enter") input.blur();
+		});
+		const group = this.#make("div", { class: "field_group" }, [wrap, error]);
+		if (hint) group.append(this.#make('p', { class: "hint" }, [hint]));
+		return group;
+	}
+
+	static #show_validation(results) {
+		const body = this.#elements.validation_body;
+		body.replaceChildren();
+		const passed = results.filter((result) => result.passed).length;
+		this.#elements.validation_summary.textContent = passed + " of " + results.length + " tests passed in this browser. Every value must stay within its limit. References: " + Reference.source.simulator + '.';
+		for (const result of results) {
+			const block = this.#make("section", { class: "test " + (result.passed ? "passed" : "failed") }, []);
+			block.append(this.#make("h3", {}, [(result.passed ? "Passed" : "Failed") + "  ·  " + result.group + ": " + result.title]));
+			block.append(this.#make('p', { class: "about" }, [result.about]));
+			if (result.error) block.append(this.#make('p', { class: "field_error" }, [result.error]));
+			const table = this.#make("div", { class: "checks" }, []);
+			for (const check of result.checks) {
+				const format = (number) => typeof number !== "number" ? String(number) : check.unit === "none" ? number.toPrecision(3) : Units.readout(number, check.unit, 3);
+				table.append(this.#make("span", {}, [check.label]), this.#make("span", { class: check.passed ? '' : "bad" }, [format(check.value)]), this.#make("span", { class: "limit" }, ["limit " + format(check.limit)]));
+			}
+			block.append(table);
+			body.append(block);
+		}
+		const source = this.#make("section", { class: "test" }, [this.#make("h3", {}, ["About the references"])]);
+		for (const key of ["build", "constants", "resampling"]) source.append(this.#make('p', { class: "about" }, [Reference.source[key]]));
+		body.append(source);
+	}
+
+	// How the first terminal of a part is called in the panel.
+	static #first_terminal(part) {
+		if (Parts.types[part.type].model) return "the anode";
+		if (part.type.endsWith("_voltage")) return "the + end";
+		if (part.type === "dc_current") return "the end the current enters";
+		return "the end that is on the left before rotating";
+	}
+
+	static #svg(name) {
+		return "<svg class=\"glyph\" viewBox=\"0 -960 960 960\" aria-hidden=\"true\"><path d=\"" + this.#icons[name] + "\"/></svg>";
+	}
+
+	static #button(label, action, title = null) {
+		const button = this.#make("button", { type: "button" }, [label]);
+		if (title) button.title = title;
+		button.addEventListener("click", action);
+		return button;
+	}
+
+	static #make(tag, attributes, children) {
+		const element = document.createElement(tag);
+		for (const name in attributes) element.setAttribute(name, attributes[name]);
+		for (const child of children) element.append(child);
+		return element;
+	}
+}

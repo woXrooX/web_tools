@@ -1,0 +1,516 @@
+/*
+	circuit_simulator: the board. Camera, drawing and hit testing on the canvas.
+
+	World units follow Background.js: one unit is one CSS pixel at 100%, and the grid square is Background.grid units.
+	Parts, wires and probes sit on grid points. The camera { x, y, zoom } puts world point p at p * zoom + x on screen.
+	Sizes in world units scale with zoom (strokes, symbols); labels and handles are in screen pixels.
+
+	What is drawn comes from the engine's results only (protocol: "Never fake it"): current dots move along a segment
+	at a speed proportional to the current the engine computed for it, LED glow follows the computed current.
+*/
+class Board {
+	/////////////////////////// Static
+
+	/////////// Variables
+
+	static grid = Background.grid;
+	static view = { x: 120, y: 120, zoom: 1 };
+	static min_zoom = 0.15;
+	static max_zoom = 6;
+	static canvas = null;
+	static context = null;
+	static width = 0;
+	static height = 0;
+	static ratio = 1;
+	static colors = {};
+	static fonts = { sans: "system-ui, sans-serif", mono: "ui-monospace, monospace" };
+	static background = Background.complete("dot_grid");
+
+	// World units: wire and symbol stroke widths, dot radius, junction radius.
+	static #stroke = 1.6;
+	static #dot = 2.4;
+	static #junction = 3.2;
+
+
+	/////////// APIs
+
+	static start(canvas) {
+		this.canvas = canvas;
+		this.context = canvas.getContext("2d");
+		this.read_colors();
+		this.resize();
+	}
+
+	// Interface colors from core.css, so the board follows the site's tokens.
+	static read_colors() {
+		const style = getComputedStyle(document.documentElement);
+		for (const name of ["ink", "ink_soft", "ink_faint", "line", "line_strong", "danger", "warn", "ok", "accent_wash", "well", "surface", "raised", "page"]) this.colors[name] = style.getPropertyValue("--" + name).trim();
+		this.fonts = { sans: style.getPropertyValue("--sans").trim(), mono: style.getPropertyValue("--mono").trim() };
+	}
+
+	static resize() {
+		const rect = this.canvas.getBoundingClientRect();
+		this.ratio = window.devicePixelRatio || 1;
+		this.width = rect.width;
+		this.height = rect.height;
+		this.canvas.width = Math.max(1, Math.round(rect.width * this.ratio));
+		this.canvas.height = Math.max(1, Math.round(rect.height * this.ratio));
+	}
+
+	static to_world(point) {
+		return { x: (point.x - this.view.x) / this.view.zoom, y: (point.y - this.view.y) / this.view.zoom };
+	}
+
+	static to_screen(world) {
+		return { x: world.x * this.view.zoom + this.view.x, y: world.y * this.view.zoom + this.view.y };
+	}
+
+	// The nearest grid point to a world point, in grid units.
+	static to_grid(world) {
+		return [Math.round(world.x / this.grid), Math.round(world.y / this.grid)];
+	}
+
+	static zoom_at(point, factor) {
+		const zoom = Math.max(this.min_zoom, Math.min(this.max_zoom, this.view.zoom * factor));
+		const world = this.to_world(point);
+		this.view.zoom = zoom;
+		this.view.x = point.x - world.x * zoom;
+		this.view.y = point.y - world.y * zoom;
+	}
+
+	// Shows every part and wire, with a margin, at no more than 200%.
+	static fit(circuit) {
+		let left = Infinity;
+		let top = Infinity;
+		let right = -Infinity;
+		let bottom = -Infinity;
+		const take = (x, y) => {
+			left = Math.min(left, x);
+			top = Math.min(top, y);
+			right = Math.max(right, x);
+			bottom = Math.max(bottom, y);
+		};
+		for (const part of circuit.parts) {
+			const box = Parts.bounds(part);
+			take(box.left, box.top);
+			take(box.right, box.bottom);
+		}
+		for (const wire of circuit.wires)
+			for (const point of wire.points) take(point[0], point[1]);
+		if (left === Infinity) {
+			this.view = { x: this.width / 2, y: this.height / 2, zoom: 1 };
+			return;
+		}
+		const margin = 3;
+		const world_width = (right - left + margin * 2) * this.grid;
+		const world_height = (bottom - top + margin * 2) * this.grid;
+		const zoom = Math.max(this.min_zoom, Math.min(2, this.width / world_width, this.height / world_height));
+		this.view = { zoom: zoom, x: this.width / 2 - ((left + right) / 2) * this.grid * zoom, y: this.height / 2 - ((top + bottom) / 2) * this.grid * zoom };
+	}
+
+	/*
+		Draws a scene: { document, compiled, live, selection, hover, highlight, preview, phases, settings }.
+		live: null, or { readings: Map(part id -> reading), voltage(node), flows: Map(segment -> { current, determined }),
+		issues: Map(part id -> list) }. highlight: { parts: Map(part id -> "danger" | "warn"), nodes: Map(node -> "danger" | "warn") },
+		from errors and warnings. A part over an absolute maximum rating is drawn in the danger colour.
+	*/
+	static draw(scene) {
+		const context = this.context;
+		context.setTransform(1, 0, 0, 1, 0, 0);
+		Background.paint(context, this.background, { x: this.view.x, y: this.view.y, zoom: this.view.zoom, ratio: this.ratio, width: this.width, height: this.height });
+		const circuit = scene.document;
+		const compiled = scene.compiled;
+		const live = scene.live;
+		const highlight = scene.highlight || { parts: new Map(), nodes: new Map() };
+
+		this.#world(context);
+		// Wires.
+		for (const wire of circuit.wires) {
+			const node = compiled ? compiled.node_of.get(Circuit.key(wire.points[0][0], wire.points[0][1])) : -1;
+			let color = this.colors.ink_soft;
+			if (highlight.nodes.has(node)) color = this.colors[highlight.nodes.get(node)];
+			if (scene.hover === wire.id) color = this.colors.ink;
+			if (scene.selection.has(wire.id)) color = this.colors.ink;
+			context.strokeStyle = color;
+			context.lineWidth = scene.selection.has(wire.id) ? this.#stroke * 1.8 : this.#stroke;
+			context.lineCap = "round";
+			context.lineJoin = "round";
+			context.beginPath();
+			wire.points.forEach((point, index) => {
+				const x = point[0] * this.grid;
+				const y = point[1] * this.grid;
+				if (index === 0) context.moveTo(x, y);
+				else context.lineTo(x, y);
+			});
+			context.stroke();
+		}
+		// Junctions where three or more connections meet, and open terminals.
+		if (compiled) this.#draw_junctions(context, circuit, compiled);
+
+		// Parts.
+		for (const part of circuit.parts) {
+			const reading = live ? live.readings.get(part.id) || null : null;
+			const issues = live ? live.issues.get(part.id) || [] : [];
+			let color = this.colors.ink_soft;
+			if (highlight.parts.has(part.id)) color = this.colors[highlight.parts.get(part.id)];
+			if (issues.length) color = this.colors.danger;
+			if (scene.hover === part.id) color = this.colors.ink;
+			if (scene.selection.has(part.id)) color = this.colors.ink;
+			this.#draw_part(context, part, reading, color, 1);
+		}
+
+		// Current dots, from the computed currents.
+		if (live && scene.settings.dots) this.#draw_dots(context, circuit, compiled, live, scene.phases, scene.settings.current_scale);
+
+		// Previews.
+		const preview = scene.preview || {};
+		if (preview.wire) {
+			context.strokeStyle = this.colors.ink;
+			context.lineWidth = this.#stroke;
+			context.setLineDash([6, 5]);
+			context.beginPath();
+			preview.wire.forEach((point, index) => {
+				if (index === 0) context.moveTo(point[0] * this.grid, point[1] * this.grid);
+				else context.lineTo(point[0] * this.grid, point[1] * this.grid);
+			});
+			context.stroke();
+			context.setLineDash([]);
+		}
+		if (preview.ghost) this.#draw_part(context, preview.ghost, null, this.colors.ink, 0.55);
+
+		// Screen-space layer: labels, probes, selection boxes, marquee.
+		this.#screen(context);
+		for (const part of circuit.parts) this.#draw_caption(context, part, scene.selection.has(part.id));
+		if (compiled && live && scene.settings.voltages) this.#draw_voltages(context, circuit, compiled, live);
+		this.#draw_probes(context, circuit, compiled, live, scene);
+		for (const part of circuit.parts) {
+			const issues = live ? live.issues.get(part.id) || [] : [];
+			if (issues.length) this.#draw_badge(context, part);
+		}
+		if (preview.marquee) {
+			const box = preview.marquee;
+			context.strokeStyle = this.colors.ink_soft;
+			context.fillStyle = this.colors.accent_wash;
+			context.lineWidth = 1;
+			context.setLineDash([4, 4]);
+			context.fillRect(box.x, box.y, box.width, box.height);
+			context.strokeRect(box.x + 0.5, box.y + 0.5, box.width, box.height);
+			context.setLineDash([]);
+		}
+	}
+
+	// ---- hit testing (world coordinates in, document items out) ----
+
+	static part_at(circuit, world) {
+		const margin = 6 / this.view.zoom;
+		for (let index = circuit.parts.length - 1; index >= 0; index--) {
+			const part = circuit.parts[index];
+			const box = Parts.bounds(part);
+			if (world.x >= box.left * this.grid - margin && world.x <= box.right * this.grid + margin && world.y >= box.top * this.grid - margin && world.y <= box.bottom * this.grid + margin) return part;
+		}
+		return null;
+	}
+
+	static wire_at(circuit, world) {
+		const reach = 7 / this.view.zoom;
+		for (let index = circuit.wires.length - 1; index >= 0; index--) {
+			const wire = circuit.wires[index];
+			for (let segment = 0; segment < wire.points.length - 1; segment++) {
+				const a = { x: wire.points[segment][0] * this.grid, y: wire.points[segment][1] * this.grid };
+				const b = { x: wire.points[segment + 1][0] * this.grid, y: wire.points[segment + 1][1] * this.grid };
+				if (this.#distance_to_segment(world, a, b) <= reach) return { wire: wire, segment: segment };
+			}
+		}
+		return null;
+	}
+
+	// The part terminal nearest to a world point, within a fingertip: { part, index, point }.
+	static terminal_at(circuit, world) {
+		const reach = 12 / this.view.zoom;
+		let best = null;
+		for (const part of circuit.parts) {
+			Parts.terminals(part).forEach((point, index) => {
+				const distance = Math.hypot(point[0] * this.grid - world.x, point[1] * this.grid - world.y);
+				if (distance <= reach && (!best || distance < best.distance)) best = { part: part, index: index, point: point, distance: distance };
+			});
+		}
+		return best;
+	}
+
+	static probe_at(circuit, world) {
+		const reach = 12 / this.view.zoom;
+		return circuit.probes.find((probe) => Math.hypot(probe.x * this.grid - world.x, probe.y * this.grid - world.y) <= reach) || null;
+	}
+
+
+	/////////// Helpers
+
+	// Context in world units (device pixels for the canvas, scaled by the camera).
+	static #world(context) {
+		const scale = this.ratio * this.view.zoom;
+		context.setTransform(scale, 0, 0, scale, this.ratio * this.view.x, this.ratio * this.view.y);
+	}
+
+	// Context in screen CSS pixels.
+	static #screen(context) {
+		context.setTransform(this.ratio, 0, 0, this.ratio, 0, 0);
+	}
+
+	// Context in the part's own frame: grid units, rotated.
+	static #part_frame(context, part) {
+		const scale = this.ratio * this.view.zoom * this.grid;
+		const turns = ((part.rotation % 4) + 4) % 4;
+		const cos = [1, 0, -1, 0][turns];
+		const sin = [0, 1, 0, -1][turns];
+		context.setTransform(scale * cos, scale * sin, -scale * sin, scale * cos, this.ratio * (this.view.x + this.view.zoom * this.grid * part.x), this.ratio * (this.view.y + this.view.zoom * this.grid * part.y));
+	}
+
+	static #draw_part(context, part, reading, color, alpha) {
+		const definition = Parts.types[part.type];
+		context.save();
+		context.globalAlpha = alpha;
+		this.#part_frame(context, part);
+		context.strokeStyle = color;
+		context.fillStyle = color;
+		context.lineWidth = this.#stroke / this.grid;
+		context.lineCap = "round";
+		context.lineJoin = "round";
+		const texts = [];
+		for (const shape of definition.symbol(part, reading)) {
+			if (shape.glow) {
+				if (shape.strength <= 0) continue;
+				const [cx, cy, radius] = shape.glow;
+				const gradient = context.createRadialGradient(cx, cy, 0, cx, cy, radius);
+				gradient.addColorStop(0, shape.color);
+				gradient.addColorStop(1, shape.color + "00");
+				context.save();
+				context.globalAlpha = alpha * shape.strength;
+				context.fillStyle = gradient;
+				context.beginPath();
+				context.arc(cx, cy, radius, 0, 2 * Math.PI);
+				context.fill();
+				context.restore();
+				continue;
+			}
+			if (shape.line) {
+				context.beginPath();
+				shape.line.forEach((point, index) => {
+					if (index === 0) context.moveTo(point[0], point[1]);
+					else context.lineTo(point[0], point[1]);
+				});
+				context.stroke();
+				continue;
+			}
+			if (shape.circle) {
+				context.beginPath();
+				context.arc(shape.circle[0], shape.circle[1], shape.circle[2], 0, 2 * Math.PI);
+				context.stroke();
+				continue;
+			}
+			if (shape.arc) {
+				context.beginPath();
+				context.arc(shape.arc[0], shape.arc[1], shape.arc[2], shape.arc[3], shape.arc[4]);
+				context.stroke();
+				continue;
+			}
+			if (shape.text || shape.wave) texts.push(shape);
+		}
+		// Text and waveform glyphs stay upright: drawn at their rotated position, unrotated.
+		for (const shape of texts) {
+			const center = shape.wave ? [2, 0] : shape.at;
+			const [gx, gy] = Parts.place(part, center[0], center[1]);
+			const scale = this.ratio * this.view.zoom;
+			context.setTransform(scale, 0, 0, scale, this.ratio * (this.view.x + this.view.zoom * this.grid * gx), this.ratio * (this.view.y + this.view.zoom * this.grid * gy));
+			context.lineWidth = this.#stroke * 0.85;
+			if (shape.text) {
+				context.font = "600 13px " + this.fonts.sans;
+				context.textAlign = "center";
+				context.textBaseline = "middle";
+				context.fillText(shape.text, 0, 0.5);
+				continue;
+			}
+			context.beginPath();
+			if (shape.wave === "pulse") {
+				const points = [[-10, 6], [-5, 6], [-5, -6], [5, -6], [5, 6], [10, 6]];
+				points.forEach((point, index) => {
+					if (index === 0) context.moveTo(point[0], point[1]);
+					else context.lineTo(point[0], point[1]);
+				});
+			}
+			if (shape.wave === "sine") {
+				for (let step = 0; step <= 24; step++) {
+					const x = -10 + 20 * step / 24;
+					const y = -6 * Math.sin(2 * Math.PI * step / 24);
+					if (step === 0) context.moveTo(x, y);
+					else context.lineTo(x, y);
+				}
+			}
+			context.stroke();
+		}
+		context.restore();
+	}
+
+	static #draw_junctions(context, circuit, compiled) {
+		const degree = new Map();
+		const bump = (key, amount) => degree.set(key, (degree.get(key) || 0) + amount);
+		for (const segment of compiled.segments) {
+			bump(segment.a, 1);
+			bump(segment.b, 1);
+		}
+		const open = [];
+		for (const part of circuit.parts) {
+			for (const [x, y] of Parts.terminals(part)) bump(Circuit.key(x, y), 1);
+		}
+		context.fillStyle = this.colors.ink_soft;
+		for (const [key, count] of degree) {
+			if (count < 3) continue;
+			const [x, y] = key.split(',').map(Number);
+			context.beginPath();
+			context.arc(x * this.grid, y * this.grid, this.#junction, 0, 2 * Math.PI);
+			context.fill();
+		}
+		for (const part of circuit.parts) {
+			if (!compiled.open_parts.includes(part.id)) continue;
+			for (const [x, y] of Parts.terminals(part)) {
+				if ((degree.get(Circuit.key(x, y)) || 0) < 2) open.push([x, y]);
+			}
+		}
+		context.strokeStyle = this.colors.warn;
+		context.lineWidth = this.#stroke;
+		for (const [x, y] of open) {
+			context.beginPath();
+			context.arc(x * this.grid, y * this.grid, this.#junction + 1, 0, 2 * Math.PI);
+			context.stroke();
+		}
+	}
+
+	/*
+		Dots one grid square apart, moving at |I| / current_scale grid squares per second of wall-clock time, in the
+		direction of conventional current. A segment whose current is not determined shows no dots.
+	*/
+	static #draw_dots(context, circuit, compiled, live, phases, scale) {
+		context.fillStyle = this.colors.ink;
+		const draw_along = (from, to, phase) => {
+			const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
+			if (length === 0) return;
+			let offset = phase - Math.floor(phase);
+			for (let distance = offset; distance <= length; distance += 1) {
+				const share = distance / length;
+				context.beginPath();
+				context.arc((from[0] + (to[0] - from[0]) * share) * this.grid, (from[1] + (to[1] - from[1]) * share) * this.grid, this.#dot, 0, 2 * Math.PI);
+				context.fill();
+			}
+		};
+		compiled.segments.forEach((segment, index) => {
+			const flow = live.flows.get(index);
+			if (!flow || !flow.determined || Math.abs(flow.current) < 1e-15) return;
+			draw_along(segment.from, segment.to, phases.get("s" + index) || 0);
+		});
+		// Through a part: on its two leads, with the phase carried across its body, so the flow reads as one.
+		for (const part of circuit.parts) {
+			const reading = live.readings.get(part.id);
+			const body = Parts.types[part.type].body;
+			if (!reading || !body || Math.abs(reading.current) < 1e-15) continue;
+			const phase = phases.get('p' + part.id) || 0;
+			draw_along(Parts.place(part, 0, 0), Parts.place(part, body[0], 0), phase);
+			draw_along(Parts.place(part, body[1], 0), Parts.place(part, 4, 0), phase - body[1]);
+		}
+	}
+
+	static #draw_caption(context, part, selected) {
+		const definition = Parts.types[part.type];
+		if (part.type === "ground") return;
+		const anchor = definition.terminals.length === 2 ? [2, -1.45] : [0, -0.8];
+		if (part.type === "button") anchor[1] = -1.75;
+		if (part.type === "led_red") anchor[1] = -1.85;
+		const [gx, gy] = Parts.place(part, anchor[0], anchor[1]);
+		const point = this.to_screen({ x: gx * this.grid, y: gy * this.grid });
+		const caption = Parts.caption(part);
+		const vertical = part.rotation % 2 === 1;
+		context.font = "11px " + this.fonts.mono;
+		context.textBaseline = "middle";
+		context.textAlign = vertical ? (part.rotation === 1 ? "left" : "right") : "center";
+		const lines = [part.id].concat(caption ? [caption] : []);
+		const height = 13;
+		lines.forEach((line, index) => {
+			context.fillStyle = index === 0 ? (selected ? this.colors.ink : this.colors.ink_soft) : this.colors.ink_faint;
+			const offset = vertical ? (index - (lines.length - 1) / 2) * height : (index - lines.length + 1) * height;
+			const x = vertical ? point.x + (part.rotation === 1 ? 6 : -6) : point.x;
+			context.fillText(line, x, point.y + offset);
+		});
+	}
+
+	static #draw_voltages(context, circuit, compiled, live) {
+		const seen = new Set();
+		context.font = "10.5px " + this.fonts.mono;
+		context.textAlign = "left";
+		context.textBaseline = "bottom";
+		for (const wire of circuit.wires) {
+			const key = Circuit.key(wire.points[0][0], wire.points[0][1]);
+			const node = compiled.node_of.get(key);
+			if (node === undefined || node < 1 || seen.has(node)) continue;
+			seen.add(node);
+			const point = this.to_screen({ x: wire.points[0][0] * this.grid, y: wire.points[0][1] * this.grid });
+			const text = Units.readout(live.voltage(node), "volt", 3);
+			this.#pill(context, text, point.x + 5, point.y - 4, this.colors.ink_soft);
+		}
+	}
+
+	static #draw_probes(context, circuit, compiled, live, scene) {
+		context.font = "600 10.5px " + this.fonts.mono;
+		context.textBaseline = "bottom";
+		context.textAlign = "left";
+		circuit.probes.forEach((probe, index) => {
+			const point = this.to_screen({ x: probe.x * this.grid, y: probe.y * this.grid });
+			const color = scene.trace_colors[index % scene.trace_colors.length];
+			context.strokeStyle = color;
+			context.fillStyle = this.colors.well;
+			context.lineWidth = 2;
+			context.beginPath();
+			context.arc(point.x, point.y, 6, 0, 2 * Math.PI);
+			context.fill();
+			context.stroke();
+			let text = probe.id;
+			if (compiled && live) {
+				const node = compiled.node_of.get(Circuit.key(probe.x, probe.y));
+				if (node === 0) text += "  0 V (ground)";
+				else if (node > 0) text += "  " + Units.readout(live.voltage(node), "volt", 3);
+				else text += "  not connected";
+			}
+			this.#pill(context, text, point.x + 9, point.y - 7, color);
+		});
+	}
+
+	static #draw_badge(context, part) {
+		const box = Parts.bounds(part);
+		const point = this.to_screen({ x: box.right * this.grid, y: box.top * this.grid });
+		context.fillStyle = this.colors.danger;
+		context.beginPath();
+		context.arc(point.x, point.y, 8, 0, 2 * Math.PI);
+		context.fill();
+		context.fillStyle = this.colors.page;
+		context.font = "700 11px " + this.fonts.sans;
+		context.textAlign = "center";
+		context.textBaseline = "middle";
+		context.fillText('!', point.x, point.y + 0.5);
+	}
+
+	static #pill(context, text, x, y, color) {
+		const width = context.measureText(text).width;
+		context.fillStyle = this.colors.well;
+		context.globalAlpha = 0.85;
+		context.fillRect(x - 3, y - 13, width + 6, 15);
+		context.globalAlpha = 1;
+		context.fillStyle = color;
+		context.fillText(text, x, y);
+	}
+
+	static #distance_to_segment(point, a, b) {
+		const dx = b.x - a.x;
+		const dy = b.y - a.y;
+		const length = dx * dx + dy * dy;
+		let share = length === 0 ? 0 : ((point.x - a.x) * dx + (point.y - a.y) * dy) / length;
+		share = Math.max(0, Math.min(1, share));
+		return Math.hypot(point.x - (a.x + dx * share), point.y - (a.y + dy * share));
+	}
+}

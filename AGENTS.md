@@ -14,7 +14,7 @@ Read this file before making any change. It is the single place for repo-wide ru
 - Static site served by GitHub Pages at https://woxroox.github.io/web_tools/. No build step, no package manager, no framework.
 - Layout: `index.html` (tool list), `styles/core.css` (shared design layer), `images/Favicon/` (shared icons), `source/<tool>/index.html` (one folder per tool).
 - Never rename a tool folder. Its URL is public and people link to it.
-- Each tool is one self-contained `index.html`: its own `<style>` and `<script>` inline, plus the shared `core.css`.
+- Each tool is one self-contained `index.html`: its own `<style>` and `<script>` inline, plus the shared `core.css`. The one exception is `circuit_simulator` (see Decisions).
 - Tools work offline and stay private: no CDNs, no external fonts, no analytics, no requests to third parties at runtime. Third-party assets (icons and the like) are copied into the file with a license credit in a comment.
 - Use relative paths such as `../../styles/core.css`. The site is served under `/web_tools/`, so root-relative paths (`/styles/...`) break on GitHub Pages.
 
@@ -87,9 +87,11 @@ A tool with enough internal structure keeps a protocol block as the first thing 
 Tools that have a protocol block:
 
 - `source/calendar/index.html`
+- `source/circuit_simulator/index.html` (scientific accuracy is its first rule: read the whole block before any change)
 - `source/hifz_tracker/index.html`
 - `source/infinite_canvas/index.html` (also publishes a spec for AI: "Format for AI" in the sidebar, built by `format_spec()`)
 
 ## Decisions (repo-wide)
 
 - `favicon_generator` was renamed to `favicon_and_OGP`. This is the one allowed exception to the no-rename rule; the old URL is handled by the owner.
+- `circuit_simulator` may be split into several files, such as `source/circuit_simulator/JavaScript/Engine.js`. Every file of the tool stays inside `source/circuit_simulator/`; shared repo files (`core.css`, `Scripts/Backgrounds/Background.js`) stay shared. This is the one allowed exception to the one-file rule.

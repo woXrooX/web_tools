@@ -1,0 +1,12 @@
+* 1N4148 junction model (no parallel resistor) and 1 k from 5 V
+V1 1 0 5
+R1 1 2 1k
+D1 2 0 D1N4148
+.model D1N4148 D(IS=4.352E-9 N=1.906 BV=110 IBV=0.0001 RS=0.6458 CJO=7.048E-13 VJ=0.869 M=0.03 FC=0.5 TT=3.48E-9)
+.options reltol=1e-3 vntol=1e-6 abstol=1e-12 chgtol=1e-14 gmin=1e-12 trtol=7 temp=27 tnom=27
+.control
+set numdgt=12
+op
+print v(2) i(V1)
+.endc
+.end
