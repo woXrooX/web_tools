@@ -49,7 +49,8 @@ class Circuit {
 
 	// Example circuits. Each opens as a new circuit, so an example itself never changes. Tests/run.js opens and simulates every one.
 	static examples = [
-		{ id: "led", name: "LED and switch", about: "A 5 V source, a switch, 150 Ω and a red LED: about 20 mA when the switch is closed.", build: () => Circuit.#led_example() }
+		{ id: "led", name: "LED and switch", about: "A 5 V source, a switch, 150 Ω and a red LED: about 20 mA when the switch is closed.", build: () => Circuit.#led_example() },
+		{ id: "rc_line", name: "RC line, 500 sections", about: "A 5 V square wave into 500 sections of 1 kΩ and 4 pF, like a long wire with resistance and capacitance in 500 lumped steps: each section delays and rounds the edges more. The scope shows the input and the line a quarter, half and three quarters along, and at its end. 502 unknowns, solved by the sparse LU with no fill-in.", build: () => Circuit.#rc_line_example() }
 	];
 
 	// #migrations[n] turns a document of version n into version n + 1. Version 1 is the first, so there are none yet.
@@ -395,6 +396,58 @@ class Circuit {
 		add("ground", 18, 8, 0);
 		document.wires = [{ id: "W1", points: [[4, 4], [6, 4]] }, { id: "W2", points: [[10, 4], [12, 4]] }, { id: "W3", points: [[16, 4], [18, 4]] }];
 		document.probes = [{ id: "P1", x: 18, y: 4 }];
+		return document;
+	}
+
+	/*
+		A large circuit for the sparse LU (roadmap step 1.4): a 0 to 5 V square wave of 4 ms into 500 sections of 1 kΩ
+		in series and 4 pF to ground. The line runs in rows of 25 sections, back and forth, each row's capacitors on a
+		ground wire, and each row joined to the next around its end. Probes: the input, and the ends of rows 5, 10, 15
+		and 20, after 125, 250, 375 and 500 sections. It opens at 100 % on the start of the line, where its parts can be
+		read; Fit shows all of it.
+	*/
+	static #rc_line_example() {
+		const document = this.empty();
+		const add = (type, x, y, rotation, values) => {
+			const part = Parts.create(type, x, y, document.parts);
+			part.rotation = rotation;
+			Object.assign(part.values, values || {});
+			document.parts.push(part);
+		};
+		const sections = 500;
+		const per_row = 25;
+		const pitch = 4;
+		const row_height = 8;
+		const left = 8;
+		const top = 4;
+		const right = left + per_row * pitch;
+		add("pulse_voltage", left - 6, top, 1, { low: 0, high: 5, period: 4e-3, width: 2e-3, rise: 1e-6, fall: 1e-6, delay: 0 });
+		add("ground", left - 6, top + 4, 0);
+		const wires = [[[left - 6, top], [left, top]]];
+		const probes = [[left, top]];
+		for (let row = 0; row < sections / per_row; row++) {
+			const y = top + row * row_height;
+			const forward = row % 2 === 0;
+			for (let index = 0; index < per_row; index++) {
+				// The resistor from the section's input to its output, then the capacitor down from its output.
+				const input = forward ? left + index * pitch : right - index * pitch;
+				const output = forward ? input + pitch : input - pitch;
+				add("resistor", Math.min(input, output), y, 0, { resistance: 1000 });
+				add("capacitor", output, y, 1, { capacitance: 4e-12 });
+			}
+			const first = forward ? left + pitch : left;
+			const last = forward ? right : right - pitch;
+			wires.push([[first, y + 4], [last, y + 4]]);
+			add("ground", first, y + 4, 0);
+			const end = forward ? right : left;
+			if (row % 5 === 4) probes.push([end, y]);
+			if (row === sections / per_row - 1) continue;
+			const side = forward ? right + 2 : left - 2;
+			wires.push([[end, y], [side, y], [side, y + row_height], [end, y + row_height]]);
+		}
+		document.wires = wires.map((points, index) => ({ id: 'W' + (index + 1), points: points }));
+		document.probes = probes.map(([x, y], index) => ({ id: 'P' + (index + 1), x: x, y: y }));
+		document.view = { x: 40, y: 40, zoom: 1 };
 		return document;
 	}
 

@@ -63,11 +63,11 @@ Phase 1 · Foundation
 - [x] 1.1 Tests and benchmarks without a browser · 2026-12-02
 - [x] 1.2 Projects: many circuits, versioned files · 2026-12-02
 - [x] 1.3 The engine in a background worker · 2026-12-02
-- [ ] 1.4 A sparse solver for large circuits · **Next**
+- [x] 1.4 A sparse solver for large circuits · 2026-12-02
 
 Phase 2 · Editing that keeps up with you
 
-- [ ] 2.1 Part library and quick add
+- [ ] 2.1 Part library and quick add · **Next**
 - [ ] 2.2 Wires that route themselves
 - [ ] 2.3 Copy, paste and flip
 - [ ] 2.4 Net names, power symbols and notes

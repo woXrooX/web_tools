@@ -56,7 +56,8 @@ function tests(lookup) {
 		return { label: label, value: same ? "same" : "different from number " + (index + 1) + " of " + expected.length, limit: "same", unit: "none", passed: same };
 	};
 	const state = (snapshot) => [snapshot.now].concat(Array.from(snapshot.voltages), Array.from(snapshot.measurements));
-	const counts = (snapshot) => ["accepted", "rejected", "iterations", "failed_newton", "smallest_step", "unknowns"].map((key) => snapshot.stats[key]);
+	// The engine's counts, and the sparse LU's: its factorizations with pivoting and those that reused the pivots, a state carried from one advance to the next.
+	const counts = (snapshot) => ["accepted", "rejected", "iterations", "failed_newton", "smallest_step", "unknowns"].map((key) => snapshot.stats[key]).concat([snapshot.stats.matrix.factors, snapshot.stats.matrix.refactors]);
 	const cut = (name, result, whole) => [
 		compare(name + ": time points", result.times, whole.times),
 		compare(name + ": probe voltages", result.values, whole.values),

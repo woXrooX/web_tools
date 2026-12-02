@@ -4,6 +4,7 @@
 	Conventions shared by every device (the same as SPICE):
 	- A device's current is the current that enters its first terminal and leaves by its second.
 	- voltage is the first terminal's potential minus the second's, so voltage * current is the power the device absorbs. A source that delivers power shows a negative value.
+	- setup() allocates the device's extra unknowns and states, and reserves every matrix entry its load() can ever stamp, in any mode or state (engine.reserve, engine.reserve_conductance), as SPICE devices allocate their matrix elements in setup. The sparse matrix's pattern is fixed when the engine is built.
 	- load() stamps the device, linearized at the engine's present solution, into the engine's matrix and right-hand side. A nonlinear current i(v) is stamped as its slope g plus the current source i(v0) - g v0, so at v0 the stamp gives i(v0) exactly.
 	- measure() reads an accepted solution. It never changes the engine.
 	The engine's helpers (stamp, integrate, voltage) are described in Engine.js.
@@ -30,7 +31,9 @@ class Resistor {
 		this.conductance = 1 / element.resistance;
 	}
 
-	setup(engine) {}
+	setup(engine) {
+		engine.reserve_conductance(this.nodes[0], this.nodes[1]);
+	}
 
 	load(engine) {
 		engine.stamp_conductance(this.nodes[0], this.nodes[1], this.conductance);
@@ -68,6 +71,8 @@ class Capacitor {
 
 	setup(engine) {
 		this.state = engine.add_state();
+		// Stamped only in a transient; reserved for the whole run.
+		engine.reserve_conductance(this.nodes[0], this.nodes[1]);
 	}
 
 	load(engine) {
@@ -114,6 +119,14 @@ class Inductor {
 	setup(engine) {
 		this.branch = engine.add_branch();
 		this.state = engine.add_state();
+		const a = engine.row(this.nodes[0]);
+		const b = engine.row(this.nodes[1]);
+		engine.reserve(a, this.branch);
+		engine.reserve(b, this.branch);
+		engine.reserve(this.branch, a);
+		engine.reserve(this.branch, b);
+		// The companion resistance, stamped only in a transient.
+		engine.reserve(this.branch, this.branch);
 	}
 
 	load(engine) {
@@ -215,7 +228,14 @@ class Source {
 	}
 
 	setup(engine) {
-		if (this.type === "voltage") this.branch = engine.add_branch();
+		if (this.type !== "voltage") return;
+		this.branch = engine.add_branch();
+		const a = engine.row(this.nodes[0]);
+		const b = engine.row(this.nodes[1]);
+		engine.reserve(a, this.branch);
+		engine.reserve(b, this.branch);
+		engine.reserve(this.branch, a);
+		engine.reserve(this.branch, b);
 	}
 
 	load(engine) {
@@ -270,6 +290,14 @@ class Switch {
 
 	setup(engine) {
 		this.branch = engine.add_branch();
+		const a = engine.row(this.nodes[0]);
+		const b = engine.row(this.nodes[1]);
+		// Both states' entries: closed stamps the branch row at a and b, open stamps its diagonal.
+		engine.reserve(a, this.branch);
+		engine.reserve(b, this.branch);
+		engine.reserve(this.branch, a);
+		engine.reserve(this.branch, b);
+		engine.reserve(this.branch, this.branch);
 	}
 
 	load(engine) {
@@ -377,6 +405,8 @@ class Diode {
 		this.#f3 = 1 - model.fc * (1 + model.m);
 		this.#depletion_limit = model.fc * model.vj;
 		if (model.bv !== null) this.#breakdown = this.#match_breakdown(engine.options.reltol);
+		if (model.rs > 0) engine.reserve_conductance(this.nodes[0], this.prime);
+		engine.reserve_conductance(this.prime, this.nodes[1]);
 	}
 
 	// Sets the limiting memory to the junction voltage of the engine's present solution.

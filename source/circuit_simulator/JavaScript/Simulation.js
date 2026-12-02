@@ -17,7 +17,7 @@
 	voltages: Float64Array, the voltage of every node, ground (node 0) first.
 	measurements: Float64Array, three numbers per netlist element, in netlist order: its voltage, current and power (Devices.js).
 	sample_times and sample_values: every accepted time point since the last snapshot, each with the voltage at every probe in probe_ids order (NaN for a probe on no node).
-	stats: the engine's counts (Engine.stats), its unknowns, and compute_ms, the milliseconds this thread has spent solving this circuit.
+	stats: the engine's counts (Engine.stats), its unknowns, matrix, the counts of its matrix (Sparse.stats), and compute_ms, the milliseconds this thread has spent solving this circuit.
 */
 class Simulation {
 	/////////////////////////// Object
@@ -117,7 +117,7 @@ class Simulation {
 		const sample_values = Float64Array.from(this.#values);
 		this.#times = [];
 		this.#values = [];
-		const stats = engine ? Object.assign({}, engine.stats, { unknowns: engine.unknowns, compute_ms: this.#compute_ms }) : null;
+		const stats = engine ? Object.assign({}, engine.stats, { unknowns: engine.unknowns, matrix: engine.matrix.stats, compute_ms: this.#compute_ms }) : null;
 		const message = { type: "snapshot", generation: command.generation, command: command.type, now: engine ? engine.now : 0, failure: this.failure, voltages: voltages, measurements: measurements, sample_times: sample_times, sample_values: sample_values, probe_ids: this.#probes.map((probe) => probe.id), stats: stats };
 		return { message: message, transfer: [voltages.buffer, measurements.buffer, sample_times.buffer, sample_values.buffer] };
 	}

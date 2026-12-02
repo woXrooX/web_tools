@@ -1,21 +1,27 @@
 /*
 	circuit_simulator: benchmarks of the analog engine in Node, for comparing the engine before and after a change.
 
-	Usage: node Tests/bench.js [samples]
-	It works from any folder and needs Node 18 or newer and nothing else.
+	Usage: node Tests/bench.js [samples] [dense]
+	It works from any folder and needs Node 18 or newer and nothing else. With dense, the engine solves with the dense
+	LU (Matrix.js), the solver of step 1.3 and before, so the baseline in the protocol's DECISIONS can be measured
+	again on any machine; circuits too large for it are skipped, with the memory they would need.
 
 	Each circuit is built, solved for its DC operating point, then run through a fixed span of transient with a fixed
 	largest step. The circuits, spans and steps never change, so the numbers of different versions of the engine can
 	be compared. A change that makes the engine more accurate may change the counts too; that change says so.
-	Counts (unknowns, Newton iterations, accepted, rejected and failed steps) depend on the engine and the circuit, not
-	on the machine's speed. Each Newton iteration is one LU factorization and solve of the matrix. Another JavaScript
-	engine can round Math.exp, Math.log and Math.pow differently in the last place (protocol: "Units and numbers"),
-	which in principle can move a count; Node 22 and Chromium 158 gave identical counts here.
+	Counts (unknowns, Newton iterations, accepted, rejected and failed steps, and the matrix's) depend on the engine and
+	the circuit, not on the machine's speed. Each Newton iteration loads the matrix, and each but the one that finds the
+	equations converged also factors and solves it; the sparse LU reuses its last pivots while they stay large enough
+	(Sparse.js), so the matrix table counts factorizations with pivoting and without. Another JavaScript engine can round
+	Math.exp, Math.log and Math.pow differently in the last place (protocol: "Units and numbers"), which in principle
+	can move a count; Node 22 and Chromium 158 gave identical counts here.
 	Times depend on the machine, so compare times from one machine only; the first line names it. Each circuit first
 	runs for at least warm_up_milliseconds, so the JIT compiler has settled. Then come [samples] samples (5 by default):
 	a sample repeats the circuit until it has lasted sample_milliseconds and keeps the mean time of one run, so a fast
 	circuit is not timed against the clock's resolution. The table shows the median sample. DC time includes building
-	the engine.
+	the engine, and with it the sparse LU's ordering.
+	Memory is what the matrix and its factors hold, in bytes (Sparse.bytes, Matrix.bytes): the sizes of their arrays,
+	exact and the same on every machine, not the process's memory, which the garbage collector blurs.
 	Every run must give the first run's counts, since the engine is deterministic; when one does not, the benchmark
 	fails. The exit code is 0, 1 when a circuit fails to simulate or a run differs, and 2 for a bad argument.
 */
@@ -26,10 +32,16 @@ const loader = require(path.join(__dirname, "load.js"));
 const warm_up_milliseconds = 300;
 const sample_milliseconds = 100;
 
+// The dense LU skips circuits with more unknowns than this: at 10,000 it would need 1.6 GB and minutes per run.
+const dense_largest = 2000;
+
 function main() {
-	const samples = process.argv[2] === undefined ? 5 : Number(process.argv[2]);
-	if (!Number.isInteger(samples) || samples < 1 || samples > 100) {
-		console.error("samples must be a whole number from 1 to 100.");
+	const options = process.argv.slice(2);
+	const solver = options.includes("dense") ? "dense" : "sparse";
+	const numbers = options.filter((option) => option !== "dense");
+	const samples = numbers.length ? Number(numbers[0]) : 5;
+	if (numbers.length > 1 || !Number.isInteger(samples) || samples < 1 || samples > 100) {
+		console.error("Usage: node Tests/bench.js [samples] [dense]. samples must be a whole number from 1 to 100.");
 		return 2;
 	}
 	let lookup = null;
@@ -41,21 +53,31 @@ function main() {
 		return 1;
 	}
 	const processor = os.cpus().length ? os.cpus()[0].model.trim() : "an unknown processor";
-	console.log("circuit_simulator benchmarks in Node " + process.version + " on " + process.platform + ' ' + process.arch + ", " + processor + '.');
+	console.log("circuit_simulator benchmarks in Node " + process.version + " on " + process.platform + ' ' + process.arch + ", " + processor + ". Solver: the " + solver + " LU.");
 	console.log("Times: the median of " + samples + (samples === 1 ? " sample" : " samples") + " after a warm-up of " + warm_up_milliseconds + " ms; a sample repeats a fast circuit until it lasts " + sample_milliseconds + " ms.\n");
 	const started = performance.now();
 	const rows = [];
+	const skipped = [];
 	let failed = false;
 	for (const benchmark of benchmarks(lookup)) {
+		if (solver === "dense") {
+			// Counted with the sparse LU, which does not allocate the dense matrix.
+			const unknowns = new (lookup("Engine"))(benchmark.netlist()).unknowns;
+			if (unknowns > dense_largest) {
+				skipped.push(benchmark.name + ": " + unknowns + " unknowns, " + bytes(2 * 8 * unknowns * unknowns) + " for the dense matrix and its factors");
+				continue;
+			}
+		}
 		try {
-			rows.push(measure(lookup("Engine"), benchmark, samples));
+			rows.push(measure(lookup("Engine"), benchmark, samples, solver));
 		}
 		catch (error) {
 			failed = true;
 			console.error(error.message);
 		}
 	}
-	print_table(rows, lookup("Units"));
+	print_tables(rows, lookup("Units"));
+	if (skipped.length) console.log("\nSkipped with the dense LU: " + skipped.join("; ") + '.');
 	console.log("\nCounts do not depend on the machine's speed; compare times from one machine only. Total " + ((performance.now() - started) / 1000).toFixed(1) + " s.");
 	return failed ? 1 : 0;
 }
@@ -73,26 +95,20 @@ function benchmarks(lookup) {
 		{ name: "LED example", netlist: () => circuit.compile(circuit.example()).netlist, max_step: 1e-3 / 240, stop: 10e-3, events: [{ time: 1e-3, act: (engine) => engine.set_switch(switch_id, true) }] },
 		// The circuit, span and largest step of its validation test.
 		{ name: "Half-wave rectifier", netlist: () => validation.netlist("rectifier"), max_step: 3e-6, stop: 3e-3, events: [] },
-		{ name: "RC ladder, 100 sections", netlist: () => ladder(100), max_step: 1e-6, stop: 20e-6, events: [] },
-		{ name: "RC ladder, 1,000 sections", netlist: () => ladder(1000), max_step: 1e-6, stop: 20e-6, events: [] }
+		// RC ladders (Validation.js): a 0 to 1 V ramp of 1 µs into sections of 1 kΩ and 1 nF. The matrix grows with sections.
+		{ name: "RC ladder, 100 sections", netlist: () => validation.netlist("ladder", 100), max_step: 1e-6, stop: 20e-6, events: [] },
+		{ name: "RC ladder, 1,000 sections", netlist: () => validation.netlist("ladder", 1000), max_step: 1e-6, stop: 20e-6, events: [] },
+		{ name: "RC ladder, 10,000 sections", netlist: () => validation.netlist("ladder", 10000), max_step: 1e-6, stop: 20e-6, events: [] },
+		// A star (Validation.js): the same ramp through 10 Ω into one node and 400 branches of 1 kΩ and 1 nF from it. A dense LU fills in completely.
+		{ name: "Star of 400 RC branches", netlist: () => validation.netlist("star", 400), max_step: 1e-6, stop: 20e-6, events: [] }
 	];
 }
 
-// An RC ladder: a 0 to 1 V ramp of 1 µs, then sections of 1 kΩ in series with 1 nF to ground. The matrix grows with sections.
-function ladder(sections) {
-	const elements = [{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "pulse", v1: 0, v2: 1, delay: 0, rise: 1e-6, fall: 1e-6, width: 1, period: 2 } }];
-	for (let index = 1; index <= sections; index++) {
-		elements.push({ id: 'R' + index, kind: "resistor", nodes: [index, index + 1], resistance: 1000 });
-		elements.push({ id: 'C' + index, kind: "capacitor", nodes: [index + 1, 0], capacitance: 1e-9 });
-	}
-	return { node_count: sections + 2, elements: elements };
-}
-
 // The warm-up, then the samples (see the header). Throws when any run's counts differ from the first run's.
-function measure(engine_class, benchmark, samples) {
-	const first = run_once(engine_class, benchmark);
+function measure(engine_class, benchmark, samples, solver) {
+	const first = run_once(engine_class, benchmark, solver);
 	const checked_run = () => {
-		const result = run_once(engine_class, benchmark);
+		const result = run_once(engine_class, benchmark, solver);
 		if (JSON.stringify(result.counts) !== JSON.stringify(first.counts)) throw new Error(benchmark.name + ": a run gave other counts than the first run, but the engine must be deterministic.");
 		return result;
 	};
@@ -117,14 +133,14 @@ function measure(engine_class, benchmark, samples) {
 		dc_times.push(dc_time / repeats);
 		transient_times.push(transient_time / repeats);
 	}
-	return { benchmark: benchmark, counts: first.counts, dc_time: median(dc_times), transient_time: median(transient_times) };
+	return { benchmark: benchmark, counts: first.counts, matrix: first.matrix, dc_time: median(dc_times), transient_time: median(transient_times) };
 }
 
 // One run: build the engine and solve its DC operating point, then the transient with its events. Times in milliseconds.
-function run_once(engine_class, benchmark) {
+function run_once(engine_class, benchmark, solver) {
 	const netlist = benchmark.netlist();
 	const dc_start = performance.now();
-	const engine = new engine_class(netlist);
+	const engine = new engine_class(netlist, { solver: solver });
 	const operating = engine.operating_point();
 	const dc_time = performance.now() - dc_start;
 	if (!operating.ok) throw new Error(benchmark.name + ": " + operating.message);
@@ -137,8 +153,9 @@ function run_once(engine_class, benchmark) {
 	}
 	advance(engine, benchmark.stop, benchmark.name);
 	const transient_time = performance.now() - transient_start;
-	const counts = { unknowns: engine.unknowns, dc_iterations: dc_iterations, accepted: engine.stats.accepted, rejected: engine.stats.rejected, failed_newton: engine.stats.failed_newton, iterations: engine.stats.iterations - dc_iterations };
-	return { counts: counts, dc_time: dc_time, transient_time: transient_time };
+	const matrix = Object.assign({ bytes: engine.matrix.bytes }, engine.matrix.stats);
+	const counts = { unknowns: engine.unknowns, dc_iterations: dc_iterations, accepted: engine.stats.accepted, rejected: engine.stats.rejected, failed_newton: engine.stats.failed_newton, iterations: engine.stats.iterations - dc_iterations, factors: matrix.factors };
+	return { counts: counts, matrix: matrix, dc_time: dc_time, transient_time: transient_time };
 }
 
 function advance(engine, until, name) {
@@ -152,11 +169,22 @@ function median(values) {
 	return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 }
 
-// The results as a table: the circuit's name, then counts and times. Per step is the transient time per accepted step.
-function print_table(rows, units) {
+// Bytes with decimal prefixes (1 kB = 1000 B), three significant digits.
+function bytes(count) {
+	for (const [size, prefix] of [[1e9, "GB"], [1e6, "MB"], [1e3, "kB"]])
+		if (count >= size) return (count / size).toPrecision(3) + ' ' + prefix;
+	return count + " B";
+}
+
+/*
+	Two tables. Times: the circuit's name, then counts and times; per step is the transient time per accepted step.
+	Matrix: its entries, the fill-ins of its factors, its blocks, the factorizations that chose pivots (the others
+	reused them), and its memory. A dense matrix stores every entry, so it has no nonzeros or fill-ins to count.
+*/
+function print_tables(rows, units) {
 	const time = (milliseconds) => units.readout(milliseconds / 1000, "second", 3);
-	const titles = ["Circuit", "Unknowns", "DC iterations", "DC time", "Span", "Steps", "Rejected", "Failed solves", "Iterations", "Transient time", "Per step"];
-	const lines = rows.map((row) => [
+	const count = (value) => value === null ? '–' : String(value);
+	print_table(["Circuit", "Unknowns", "DC iterations", "DC time", "Span", "Steps", "Rejected", "Failed solves", "Iterations", "Transient time", "Per step"], rows.map((row) => [
 		row.benchmark.name,
 		String(row.counts.unknowns),
 		String(row.counts.dc_iterations),
@@ -168,7 +196,22 @@ function print_table(rows, units) {
 		String(row.counts.iterations),
 		time(row.transient_time),
 		time(row.transient_time / row.counts.accepted)
-	]);
+	]));
+	console.log('');
+	print_table(["Matrix", "Unknowns", "Nonzeros", "Fill-ins", "Blocks", "Largest block", "Pivoting", "Reusing", "Memory"], rows.map((row) => [
+		row.benchmark.name,
+		String(row.counts.unknowns),
+		count(row.matrix.nonzeros),
+		count(row.matrix.fill_ins),
+		count(row.matrix.blocks),
+		count(row.matrix.largest_block),
+		String(row.matrix.factors),
+		String(row.matrix.refactors),
+		bytes(row.matrix.bytes)
+	]));
+}
+
+function print_table(titles, lines) {
 	const widths = titles.map((title, column) => Math.max(title.length, ...lines.map((line) => line[column].length)));
 	const join = (cells) => cells.map((cell, column) => column === 0 ? cell.padEnd(widths[column]) : cell.padStart(widths[column])).join("  ");
 	console.log(join(titles));

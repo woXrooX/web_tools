@@ -1084,7 +1084,7 @@ class App {
 		const settings = this.document.settings;
 		const options = Object.assign({}, Engine.defaults, settings.options);
 		const section = this.#make("section", {}, [this.#make("h2", {}, ["Simulation"])]);
-		section.append(this.#make('p', { class: "about" }, ["Analog engine, SPICE class (level 1): Modified Nodal Analysis, Newton-Raphson, trapezoidal and backward Euler integration with truncation error control. Checked by the validation tests (footer)."]));
+		section.append(this.#make('p', { class: "about" }, ["Analog engine, SPICE class (level 1): Modified Nodal Analysis, Newton-Raphson, trapezoidal and backward Euler integration with truncation error control, and a sparse LU in the style of KLU. Checked by the validation tests (footer)."]));
 		section.append(this.#make('p', { class: "about" }, ["Temperature: 27 °C (300.15 K), SPICE's nominal temperature, at which every part model's parameters apply: none of the vendor files sets another. Temperature scaling of the models is not built yet."]));
 		const fields = [
 			{ key: "reltol", label: "RELTOL", unit: "none" },
@@ -1113,7 +1113,7 @@ class App {
 		panel.append(this.#render_statistics());
 	}
 
-	// What SPICE's acct option reports, live: where the engine runs, the matrix size, time points, Newton iterations, the smallest step and the solve time.
+	// What SPICE's acct option reports, live: where the engine runs, the matrix and its factors, time points, Newton iterations, the smallest step and the solve time.
 	static #render_statistics() {
 		const section = this.#make("section", {}, [this.#make("h2", {}, ["Statistics"])]);
 		const rows = this.#make("div", { class: "readings" }, []);
@@ -1126,13 +1126,18 @@ class App {
 		const place = this.#make("output", {}, ['–']);
 		rows.append(this.#make("span", {}, ["Runs in"]), place);
 		this.#live_fields.push({ element: place, read: () => Runner.place === "worker" ? "a background worker" : Runner.place === "page" ? "this page" : '–' });
+		const count = (value) => value === null || value === undefined ? '–' : String(value);
 		row("Unknowns", (counts) => String(counts.unknowns));
+		row("Nonzeros", (counts) => count(counts.matrix.nonzeros));
+		row("Fill-ins", (counts) => count(counts.matrix.fill_ins));
+		row("Blocks", (counts) => counts.matrix.blocks + " (largest " + counts.matrix.largest_block + ')');
+		row("Pivoting", (counts) => counts.matrix.factors + " of " + (counts.matrix.factors + counts.matrix.refactors) + " LUs");
 		row("Time points", (counts) => counts.accepted + (counts.rejected ? " (" + counts.rejected + " rejected)" : ''));
 		row("Iterations", (counts) => counts.iterations + (counts.failed_newton ? " (" + counts.failed_newton + " failed)" : ''));
 		row("Smallest step", (counts) => Number.isFinite(counts.smallest_step) ? Units.readout(counts.smallest_step, "second", 3) : '–');
 		row("Per point", (counts) => counts.accepted ? Units.readout(counts.compute_ms / 1000 / counts.accepted, "second", 3) : '–');
 		section.append(rows);
-		section.append(this.#make('p', { class: "about" }, ["Counted from the operating point; Reset starts again. Unknowns: the size of the matrix. Time points: accepted, and those rejected for their truncation error. Iterations: Newton-Raphson iterations, one LU factorization each, and the solves that failed to converge. Per point: the solving time per accepted time point on this device, the operating point included."]));
+		section.append(this.#make('p', { class: "about" }, ["Counted from the operating point; Reset starts again. Unknowns: the size of the matrix. Nonzeros: its entries. Fill-ins: the entries its LU factors add, kept few by the ordering. Blocks: the parts of its block triangular form, each factored on its own. Pivoting: the LU factorizations that chose their pivots, of all of them; the others reused the last pivots, which must still be large enough. Time points: accepted, and those rejected for their truncation error. Iterations: Newton-Raphson iterations; each loads the equations, and each but the one that finds them converged also factors and solves them. Failed: the solves that did not converge. Per point: the solving time per accepted time point on this device, the operating point included."]));
 		return section;
 	}
 

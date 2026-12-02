@@ -871,6 +871,8 @@
 <script src="JavaScript/Physics.js"></script>
 <script src="JavaScript/Units.js"></script>
 <script src="JavaScript/Matrix.js"></script>
+<script src="JavaScript/Ordering.js"></script>
+<script src="JavaScript/Sparse.js"></script>
 <script src="JavaScript/Models.js"></script>
 <script src="JavaScript/Devices.js"></script>
 <script src="JavaScript/Topology.js"></script>
@@ -944,6 +946,7 @@
 		Time integration: implicit methods only (backward Euler, trapezoidal, Gear / BDF2). Explicit methods such as forward Euler are not allowed: circuits are stiff, and explicit methods go unstable unless the step is impractically small.
 		Time step: adaptive, set by the local truncation error, and landing exactly on every breakpoint (pulse edges, switch events). After the start and after every breakpoint, take two backward Euler steps (SPICE takes one): the trapezoidal rule carries each charge's rate forward without damping it, so an impulse at a breakpoint (an ideal switch closing onto a capacitor) would ring as a false current of alternating sign forever.
 		Nonlinear capacitance is computed from charge, q(v), never as C(v) times dv/dt, so charge is conserved. Dynamic logic and charge sharing depend on it.
+		Linear solves: a sparse LU in the style of KLU (Davis, Palamadai Natarajan). Block triangular form (maximum transversal, then strongly connected components), the approximate minimum degree ordering of each block, and left-looking LU (Gilbert, Peierls) with threshold partial pivoting: the diagonal while it is at least PIVREL (1e-3, ngspice's default) times the largest candidate, and every pivot at least PIVTOL (1e-13), else the equations have no unique solution. The orderings depend on the pattern alone and are computed once per engine; a factorization reuses the last pivots only while each passes the same threshold test. One step of iterative refinement after every solve. The dense LU with partial pivoting stays as the reference the sparse LU is tested against.
 		No hidden fixes: never add resistors the user cannot see to make a circuit solve. The only exceptions are SPICE's GMIN across junctions (a visible setting) and gmin stepping, which ends at the real circuit.
 
 		PARTS AND MODELS
@@ -970,7 +973,8 @@
 		2. Reference checks: the same circuits run in ngspice. Its results are saved with the netlist, the options and the ngspice version, and this tool must match them within a stated tolerance.
 		3. Conservation checks in every test: the current balance at every node is within tolerance, and the power delivered equals the power absorbed within tolerance.
 		4. Logic: every gate and block is tested on all input combinations where that is feasible, and its delays are compared with level 1 or the datasheet.
-		The tests run in the browser (Validate in the footer, where the simulation runs: the background worker or the page, with the same results bit for bit) and in Node without a browser (node Tests/run.js), with the same verdicts and limits. Values match bit for bit for linear circuits. With diodes, the values of voltages and currents agree to nine or more significant digits, while the conservation ratios, which measure round-off itself, can differ more and stay far below 1 (see "Units and numbers"). This repo has no build step: anyone can run them.
+		5. Solver: the sparse LU against the dense LU, on every run of the engine that the tests make (the same counts and time points, every voltage and current to nine significant digits) and on seeded random matrices (within the bound that round-off allows, from the condition number); singular matrices are reported; the orderings give block triangular forms, permutations and no fill-in where none is needed.
+		The tests run in the browser (Validate in the footer, where the simulation runs: the background worker or the page, with the same results bit for bit) and in Node without a browser (node Tests/run.js), with the same verdicts and limits. Values match bit for bit for linear circuits. With diodes, the values of voltages and currents agree to nine or more significant digits, while the values that measure round-off itself (the conservation ratios, and the sparse LU's differences from the dense LU) can differ more and stay far below their limits (see "Units and numbers"). This repo has no build step: anyone can run them.
 
 		NEVER
 		Fake it: animations, glow or numbers that the solver did not compute. Current animation and LED brightness come from computed currents.
@@ -982,7 +986,16 @@
 		L. W. Nagel, SPICE2: A Computer Program to Simulate Semiconductor Circuits, UC Berkeley, ERL M520, 1975.
 		C.-W. Ho, A. E. Ruehli, P. A. Brennan, The modified nodal approach to network analysis, IEEE Transactions on Circuits and Systems 22(6), 1975.
 		ngspice user's manual (options, device models): https://ngspice.sourceforge.io/docs.html
-		ngspice-47 source (dioload.c, diotemp.c, devsup.c, cktop.c, dctran.c, cktterr.c): the algorithms the engine follows, read from tag ngspice-47.
+		ngspice-47 source (dioload.c, diotemp.c, devsup.c, cktop.c, dctran.c, cktterr.c; for the solver, src/maths/KLU/klusmp.c, src/maths/ni/niiter.c and cktacct.c): the algorithms the engine follows, read from tag ngspice-47.
+		T. A. Davis, E. Palamadai Natarajan, Algorithm 907: KLU, a direct sparse solver for circuit simulation problems, ACM Transactions on Mathematical Software 37(3), 2010.
+		KLU 2.3.6, BTF and AMD from SuiteSparse (https://github.com/DrTimothyAldenDavis/SuiteSparse): read for the details of KLU's pivot rule (klu_kernel.c), its small blocks (klu_analyze.c), BTF and AMD. The code here is written anew from the papers; it copies none of theirs (KLU and BTF are LGPL-2.1+, AMD is BSD-3-Clause).
+		J. R. Gilbert, T. Peierls, Sparse partial pivoting in time proportional to arithmetic operations, SIAM Journal on Scientific and Statistical Computing 9(5), 1988.
+		P. R. Amestoy, T. A. Davis, I. S. Duff, An approximate minimum degree ordering algorithm, SIAM Journal on Matrix Analysis and Applications 17(4), 1996; and Algorithm 837: AMD, ACM Transactions on Mathematical Software 30(3), 2004.
+		I. S. Duff, On algorithms for obtaining a maximum transversal, ACM Transactions on Mathematical Software 7(3), 1981 (MC21).
+		C. Berge, Two theorems in graph theory, Proceedings of the National Academy of Sciences 43(9), 1957 (a matching is maximum when no augmenting path is left).
+		R. E. Tarjan, Depth-first search and linear graph algorithms, SIAM Journal on Computing 1(2), 1972.
+		I. S. Duff, J. K. Reid, An implementation of Tarjan's algorithm for the block triangularization of a matrix, ACM Transactions on Mathematical Software 4(2), 1978.
+		G. Marsaglia, Xorshift RNGs, Journal of Statistical Software 8(14), 2003 (the seeded generator of the solver tests).
 		W. Shockley, The theory of p-n junctions in semiconductors and p-n junction transistors, Bell System Technical Journal 28(3), 1949.
 		J. J. Ebers, J. L. Moll, Large-signal behavior of junction transistors, Proceedings of the IRE 42(12), 1954.
 		H. K. Gummel, H. C. Poon, An integral charge control model of bipolar transistors, Bell System Technical Journal 49(5), 1970.
@@ -990,7 +1003,7 @@
 		R. E. Bryant, A switch-level model and simulator for MOS digital systems, IEEE Transactions on Computers C-33(2), 1984.
 		A. Salz, M. Horowitz, IRSIM: an incremental MOS switch-level simulator, Proceedings of the 26th Design Automation Conference, 1989.
 		IEEE Std 1164, Multivalue Logic System for VHDL Model Interoperability (std_logic).
-		G. H. Golub, C. F. Van Loan, Matrix Computations, 4th edition, 2013 (LU with partial pivoting, iterative refinement).
+		G. H. Golub, C. F. Van Loan, Matrix Computations, 4th edition, 2013 (LU with partial pivoting, iterative refinement, the sensitivity of linear systems).
 		C. Wyman, P.-P. Sloan, P. Shirley, Simple Analytic Approximations to the CIE XYZ Color Matching Functions, Journal of Computer Graphics Techniques 2(2), 2013.
 		CIE 15:2004, Colorimetry (CIELAB). IEC 61966-2-1, sRGB.
 		CODATA values of the fundamental physical constants, NIST: https://physics.nist.gov/constants
@@ -1005,16 +1018,18 @@
 		Engine (no DOM, also runs in Node for checks):
 		JavaScript/Physics.js: exact SI constants, thermal voltage.
 		JavaScript/Units.js: SI values as text and back (prefixes; M is mega, unlike SPICE).
-		JavaScript/Matrix.js: dense LU with partial pivoting and refinement.
+		JavaScript/Matrix.js: the dense LU with partial pivoting and refinement, the reference the sparse LU is tested against.
+		JavaScript/Ordering.js: the sparse LU's orderings: maximum transversal, block triangular form (strongly connected components), approximate minimum degree.
+		JavaScript/Sparse.js: the sparse LU the engine solves with, in the style of KLU: the pattern of reserved entries, its analysis once per engine, factorization with threshold pivoting, refactorization with the same pivots, block back substitution and refinement; its statistics and memory.
 		JavaScript/Models.js: vendor model cards and ratings, each with its source.
-		JavaScript/Devices.js: Resistor, Capacitor, Inductor, Source (dc, pulse, sine), Switch, Diode: MNA stamps.
+		JavaScript/Devices.js: Resistor, Capacitor, Inductor, Source (dc, pulse, sine), Switch, Diode: the matrix entries each reserves, and its MNA stamps.
 		JavaScript/Topology.js: structural checks (no ground, floating nodes, source loops, risky switches).
-		JavaScript/Engine.js: Newton-Raphson, DC operating point (gmin and source stepping), transient with truncation error control and breakpoints, conservation checks.
+		JavaScript/Engine.js: Newton-Raphson, DC operating point (gmin and source stepping), transient with truncation error control and breakpoints, conservation checks; the reserved entries and the choice of solver (option solver: "sparse", or "dense" for the tests).
 		JavaScript/Validation.js: the tests; JavaScript/Reference.js: ngspice results, loaded only by the validation panel.
 		JavaScript/Simulation.js: one running simulation: an Engine that answers commands (load, advance, switch, probes, validate) with snapshots of plain data. The same code runs in the worker and on the page.
 		JavaScript/Worker.js (not a script tag; Runner.js starts it): the background worker. It imports the engine files and Simulation.js in this order and answers Runner's commands.
 		Reference/ (never loaded by the page): the ngspice netlists and make_reference.py, which writes Reference.js (python3 make_reference.py /path/to/ngspice). Keep them: they reproduce the reference data, and new tests add netlists here.
-		Tests/ (never loaded by the page): run.js runs every test in Node (node Tests/run.js [test id ...]): the validation tests, then files.js, the tests of saved files and examples, then simulation.js, the tests of the simulation the worker runs; bench.js times fixed circuits (node Tests/bench.js [samples]); load.js loads the tool's scripts for them, in the page's order, and checks Worker.js's list. Files/milestone_1.json is a file in milestone 1's format: keep it as it is. They use Validation.format (the panel's number format) and Validation.netlist (the test circuits).
+		Tests/ (never loaded by the page): run.js runs every test in Node (node Tests/run.js [test id ...]): the validation tests, then files.js, the tests of saved files and examples, then simulation.js, the tests of the simulation the worker runs; bench.js times fixed circuits and shows the matrix's counts and memory (node Tests/bench.js [samples] [dense]; dense times the reference LU); load.js loads the tool's scripts for them, in the page's order, and checks Worker.js's list. Files/milestone_1.json is a file in milestone 1's format: keep it as it is. They use Validation.format (the panel's number format) and Validation.netlist (the test circuits).
 		Interface:
 		JavaScript/Spectrum.js: an LED's glow color from its dominant wavelength (CIE).
 		JavaScript/Parts.js: the part catalog: symbols, values, netlist elements, ratings.
@@ -1027,6 +1042,9 @@
 		INVARIANTS
 		Every rule from SCIENTIFIC ACCURACY COMES FIRST down to NEVER is an invariant.
 		The engine files never touch the DOM, so the same code runs in the browser, in the worker and in Node (validation without a browser). Tests/load.js lists them in the page's order and stops when index.html or Worker.js changes it: a new engine file goes into index.html, Worker.js's importScripts and load.js's list, in the same place.
+		A device reserves, in its setup, every matrix entry its load can stamp, in any mode or state (a capacitor's entries even at DC, both states of a switch). The sparse matrix's pattern is fixed when the engine is built, and stamping an entry that was not reserved throws.
+		The sparse LU's orderings depend on the pattern alone, never on values, and are computed once per engine. A factorization reuses the last pivots only while every one of them passes the threshold test a fresh factorization applies (PIVREL against its column, and PIVTOL); otherwise it chooses them again.
+		The engine options dc_method and solver are for the tests: a circuit never stores them, and the app always runs the sparse LU.
 		App never holds the engine: it sends commands through Runner and draws the snapshots that come back. Commands and answers are plain data that postMessage can copy (no functions, no class instances). The worker and the page run the same Simulation code with the same commands, so their answers are the same bit for bit.
 		Where an advance stops, at its circuit time or its time budget, never changes the time points or the results (Engine.advance; Tests/simulation.js checks it). One advance is on its way at a time, and an answer about an older circuit is dropped.
 		Every edit compiles the document again and restarts from the DC operating point (t = 0). Only switches and buttons change a running circuit, as breakpoints.
@@ -1048,11 +1066,11 @@
 		7. Add it to Parts.types and Parts.order, with its symbol, terminals, box and values. Its fields are part of the file format: their units and defaults are listed in Parts.types, which Circuit.js's format description points to.
 
 		CHECKLIST: adding a device kind to the engine
-		A class in Devices.js with setup(engine), load(engine), measure(engine), and breakpoint_after(time) or sync(engine) when it needs them; its kind in Engine's #kinds; its DC path and loop rules in Topology.js; tests in Validation.js, run with node Tests/run.js. Its netlist element is plain data (it crosses to the worker). A new engine file goes into index.html, Worker.js and Tests/load.js.
+		A class in Devices.js with setup(engine), load(engine), measure(engine), and breakpoint_after(time) or sync(engine) when it needs them; its kind in Engine's #kinds; its DC path and loop rules in Topology.js; tests in Validation.js, run with node Tests/run.js. Its setup reserves every matrix entry its load can stamp, in every mode and state (engine.reserve, engine.reserve_conductance); a missing one throws at the first load. Its netlist element is plain data (it crosses to the worker). A new engine file goes into index.html, Worker.js and Tests/load.js.
 
 		MANUAL TESTS before finishing
 		Every validation test passes in Node (node Tests/run.js) and in the browser (Validate in the footer).
-		After an engine change, node Tests/bench.js: its counts change only for a reason the change states; compare times on one machine only.
+		After an engine change, node Tests/bench.js: its counts change only for a reason the change states; compare times on one machine only. node Tests/bench.js dense times the dense reference LU on the same circuits.
 		The LED example: tap the switch, the LED lights, current dots move from + through the LED, the LED reads about 20.4 mA.
 		Place, move (wires follow), rotate, delete, undo and redo, with mouse, finger and Pencil; pinch and pan.
 		Draw wires from a terminal and with the wire tool; a T junction connects, a crossing does not.
@@ -1061,7 +1079,7 @@
 		Circuit menu: New, rename, switch, Duplicate, Delete and Undo, an example; reload after each. A .json dropped on the board opens as a new circuit.
 		Storage: a private window or blocked storage shows "Not saved" and still works for the page's life; iPad portrait width.
 		Worker: Statistics says "a background worker" and Validate says "in a background worker". Opened from a file (Chromium refuses it a worker), the sidebar says "Runs on this page" and why, Dismiss hides it, and everything still works.
-		A slow circuit (hundreds of branches from one node, so the matrix fills in): drawing, panning, zooming and editing stay smooth, and the readout says the rate reached.
+		The RC line example (circuit menu): it opens at 100 % on the start of the line and runs at 1 ms per second without falling behind; the scope shows five traces, each later and rounder than the one before; Statistics shows 502 unknowns, 1503 nonzeros, 0 fill-ins and 3 blocks (largest 500); Fit shows the whole line; drawing, panning, zooming and editing stay smooth. When a circuit needs more steps than the device can solve in real time, the readout says the rate reached.
 
 		DECISIONS
 		Added: the owner's first rule, scientific accuracy above speed, looks, ease of use and features.
@@ -1092,6 +1110,21 @@
 		Kept: no new example for step 1.3. Every circuit shows where it runs and its statistics, and a circuit slow enough to need the worker today (hundreds of branches from one node) would stop being slow with the sparse solver (1.4), while making the examples test take minutes.
 		Fixed: the scope's caption said "the last 5 seconds of wall-clock time", which is false whenever the engine falls behind. It now gives its window in circuit time: 5 times the rate.
 		Fixed: compiling looked at every point for every wire segment; a level or upright segment now looks only at its row or column (2,403 parts: 29 ms to 12 ms in Node). The output is unchanged, compared on 302 boards.
+		Added: the sparse LU (roadmap step 1.4), in the style of KLU: Ordering.js and Sparse.js, written anew from the papers in REFERENCES. The engine solves with it everywhere, also for tiny circuits, so there is one solver and one set of results. The dense LU stays, as the reference: the Engine option solver: "dense", which only the tests and node Tests/bench.js dense use.
+		Added: devices reserve their matrix entries in setup, as SPICE devices allocate their matrix elements, so the pattern, and with it the orderings, is fixed per engine. Every node's diagonal is reserved for gmin stepping.
+		Added: a factorization reuses the last pivots only while each still passes the threshold test (PIVREL 1e-3 against the other candidates of its column, and PIVTOL 1e-13). ngspice-47 with KLU chooses pivots again only at MODEINITJCT, at MODEINITTRAN and on an exactly zero pivot; this test also catches pivots that have shrunk without reaching zero.
+		Added: the maximum transversal matches the existing diagonal entries first, so the block triangular form keeps an MNA matrix's own diagonal (each node's conductance sum) wherever it can; KLU's BTF takes the first free row of each column. AMD orders as if the pivots were on that diagonal.
+		Kept: no row scaling (KLU scales rows by their largest entry by default), so pivots are compared in the matrix's own units with the dense LU's absolute tolerance, as in SPICE.
+		Kept: one step of iterative refinement after every sparse solve, as the dense LU does, so both keep one contract.
+		Added: the solver tests (Validation.js, group Solver). Sparse against dense on every run of the engine the tests make: the same counts and time points, every voltage and current within 1e-9 of the largest; the worst was 1.3e-11 (pulsed LED; the linear circuits 1e-14 or less). On 302 seeded random matrices, also with new values that reused the pivots in 287 of them: the worst difference was 0.2 % of the round-off bound. Singular matrices and the four circuits with no solution are refused by both solvers.
+		Measured with the sparse LU: every value against a closed form or ngspice agrees with the dense LU's to 1e-6 relative or better, and every verdict is the same. The conservation ratios, which measure round-off itself, moved within it, both ways (the series RLC's KCL ratio from 1.4e-6 to 3.8e-6, the pulsed LED's from 1.6e-9 to 1.1e-9; limit 1).
+		Measured for step 1.4 (node Tests/bench.js, then node Tests/bench.js dense, one after the other in the development container: Node 22.23.5, Linux x64, Intel Xeon at 2.1 GHz). Every count is the same as with the dense LU and as in the baseline above. Transient time, sparse against dense: LED example 3.52 ms against 3.02 ms; half-wave rectifier 3.01 ms against 2.84 ms; RC ladder of 100 sections 3.96 ms against 14.8 ms; of 1,000 sections 41.0 ms against 1.42 s; star of 400 RC branches 9.74 ms against 3.05 s; RC ladder of 10,000 sections 389 ms, with 31.1 ms for building the engine, its ordering and its operating point (the dense LU would need 1.60 GB). Memory of the matrix and its factors: 1.31 kB against 696 B, 924 B against 336 B, 23.6 kB against 169 kB, 232 kB against 16.1 MB, 93.4 kB against 2.61 MB, and 2.32 MB for 10,000 sections. No fill-in in any of them. Circuits of a few unknowns take about 0.2 µs more per time point; the sparse LU's bookkeeping is the price of one solver for every size.
+		Added: node Tests/bench.js shows a second table, the matrix's nonzeros, fill-ins, blocks, factorizations with and without pivoting, and memory, and takes dense to time the reference. Its RC ladder moved into Validation.js unchanged, beside a new star of 400 RC branches from one node, the circuit whose dense LU fills in completely.
+		Added: Statistics shows the matrix's nonzeros, fill-ins, blocks, and how many LU factorizations chose their pivots.
+		Fixed: Statistics and Tests/bench.js said each Newton iteration is one LU factorization. The iteration that finds the equations converged loads them but does not factor them, so there are fewer factorizations than iterations.
+		Added: the RC line example (500 sections of 1 kΩ and 4 pF, 1,022 parts, 502 unknowns), the large circuit of step 1.4. In Chromium 158 here, the sparse LU kept 1 ms of circuit time per second at about 0.4 ms per time point; the dense LU reached 490 µs per second at 5 ms per point. Its far end first reads above 2.5 V at the time point of 381.3 µs. Checked independently (in Python, not by the tests): the exact solution of 500 such sections driven by an ideal step crosses 2.5 V at 379.5 µs, to which the input's 1 µs ramp adds about 0.5 µs; a continuous line crosses at 0.379 R C, 379 µs here (R and C its totals).
+		Kept: the RC line opens at 100 % on the start of the line. At Fit its thousand labels overlap, since the board draws every label at every zoom.
+		Measured: the board's drawing, not the solver, limits large boards. In headless Chromium 158 here (2 hardware threads), the RC line at Fit drew 32 frames per second while running with the sparse LU and 31.6 with the dense LU (the canvas drawing of about 1,000 parts and their labels); at 100 % it drew 56, also while panning and zooming. Drawing large boards faster is for step 9.8.
 	*/
 
 	App.start();

@@ -15,7 +15,7 @@ const vm = require("node:vm");
 const tool_folder = path.join(__dirname, "..");
 
 // The engine (protocol: MAP), in the page's order. Worker.js imports the same files in the same order.
-const engine_files = ["JavaScript/Physics.js", "JavaScript/Units.js", "JavaScript/Matrix.js", "JavaScript/Models.js", "JavaScript/Devices.js", "JavaScript/Topology.js", "JavaScript/Engine.js", "JavaScript/Validation.js", "JavaScript/Simulation.js"];
+const engine_files = ["JavaScript/Physics.js", "JavaScript/Units.js", "JavaScript/Matrix.js", "JavaScript/Ordering.js", "JavaScript/Sparse.js", "JavaScript/Models.js", "JavaScript/Devices.js", "JavaScript/Topology.js", "JavaScript/Engine.js", "JavaScript/Validation.js", "JavaScript/Simulation.js"];
 
 // The interface files that turn a saved circuit into a netlist without the DOM, in the page's order, after the engine.
 const circuit_files = ["JavaScript/Spectrum.js", "JavaScript/Parts.js", "JavaScript/Circuit.js"];

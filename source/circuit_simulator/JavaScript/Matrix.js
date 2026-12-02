@@ -8,8 +8,9 @@
 	A pivot smaller in magnitude than pivot_tolerance means the equations have no unique solution. The default is
 	ngspice's PIVTOL, 1e-13 (ngspice user's manual, .options). GMIN (1e-12 S) stays above it, as in SPICE.
 
-	Dense storage costs O(n^3) per solve, fine for the circuits of milestone 1 (tens of unknowns).
-	A sparse solver (Markowitz ordering, as SPICE uses) is the upgrade path for large circuits.
+	Dense storage costs n^2 numbers and O(n^3) operations per solve. The engine solves with the sparse LU of Sparse.js;
+	this dense LU is the reference the validation tests compare it with (Engine option solver: "dense", group "Solver"),
+	and Tests/bench.js times it with the argument dense.
 */
 class Matrix {
 	/////////////////////////// Static
@@ -25,6 +26,8 @@ class Matrix {
 
 	size = 0;
 	values = null;
+	// Factorizations, all of them with pivoting.
+	factors = 0;
 
 	#lu = null;
 	#order = null;
@@ -74,6 +77,7 @@ class Matrix {
 	solve(rhs, x) {
 		const singular = this.#factor();
 		if (singular !== null) return singular;
+		this.factors++;
 		this.#substitute(rhs, x);
 		// One step of iterative refinement: r = rhs - A x, then x += A^-1 r.
 		this.multiply(x, this.#residual);
@@ -83,6 +87,16 @@ class Matrix {
 		for (let row = 0; row < this.size; row++)
 			if (!Number.isFinite(x[row])) return row;
 		return null;
+	}
+
+	// The counts Sparse.stats gives, where a dense matrix has them: it stores every entry, in one block.
+	get stats() {
+		return { nonzeros: null, factor_nonzeros: null, fill_ins: null, blocks: 1, largest_block: this.size, factors: this.factors, refactors: 0 };
+	}
+
+	// The memory the matrix and its factors hold, in bytes.
+	get bytes() {
+		return this.values.byteLength + this.#lu.byteLength + this.#order.byteLength + this.#residual.byteLength + this.#correction.byteLength;
 	}
 
 

@@ -6,12 +6,24 @@
 	- reference: the same netlist run in ngspice-47 (Reference.js, made by Reference/make_reference.py);
 	- conservation: at every accepted point of every transient, Kirchhoff's current law at every node and the power balance of all devices (Tellegen's theorem), from the devices' own measurements;
 	- structure: circuits with no solution must be refused with the right message, and risky ones warned about.
+	- solver: the sparse LU (Sparse.js), which the engine solves with, against the dense LU (Matrix.js), the reference:
+	every run of the engine the other tests make, and seeded random matrices; and the orderings it rests on.
 
 	Tolerances, each stated with its test:
 	- DC closed form and DC reference: 1e-6 of the value plus VNTOL (or ABSTOL). Newton-Raphson converges far beyond RELTOL, so a model or stamp error of a millionth shows here. ngspice prints 12 digits here.
 	- transient closed form: RELTOL times the largest value of the exact curve, at every one of 401 points.
 	- transient reference: two numerical solutions, each within RELTOL of the truth, so 2 RELTOL times the largest value, plus the reference's slope times TMAX: where a curve is steep, a shift in time of one maximum step is allowed.
 	Both engines run with the same options and the same TMAX. The time points of each are interpolated linearly.
+	- sparse against dense, in the engine: nine significant digits, the agreement this protocol already expects where
+	only round-off differs (two JavaScript engines). Every count must be equal, every time point within 1e-9 of the
+	dense run's, relative, and every unknown, with the sparse run interpolated at the dense run's time points, within
+	1e-9 of the largest voltage (for a voltage) or current (for a current) of the dense run. That is a million times
+	below RELTOL, so any difference that is not round-off shows.
+	- sparse against dense, one matrix: each LU, refined once, is the exact solution of a system within e = (n + 1) u of
+	the given one, normwise, where u = 2^-53 and (n + 1) u bounds the rounding of one residual of n + 1 terms. Two such
+	solutions differ by at most 4 e k / (1 - e k) times the solution, where k is the condition number of A in the
+	infinity norm (G. H. Golub, C. F. Van Loan, Matrix Computations, 4th edition, section 2.6). Matrices with e k of
+	1/2 or more are too ill-conditioned for double precision to fix any digit, so they are not compared.
 
 	The tests need Reference.js for the reference comparisons; the panel loads it before running them.
 */
@@ -37,10 +49,38 @@ class Validation {
 		{ id: "tran_rectifier_ngspice", group: "ngspice", title: "Half-wave rectifier", about: "5 V 1 kHz sine, 1N4148, 10 µF and 1 kΩ." },
 		{ id: "tran_led_pulse_ngspice", group: "ngspice", title: "Pulsed LED", about: "0 to 5 V pulses through 150 Ω into the red LED." },
 		{ id: "dc_methods", group: "Solver", title: "Gmin and source stepping", about: "The LED circuit solved by each DC fallback alone must give the Newton-Raphson answer." },
-		{ id: "structure", group: "Solver", title: "Circuits with no solution", about: "No ground, a node with no DC path, a loop of voltage sources, and two risky switches." }
+		{ id: "structure", group: "Solver", title: "Circuits with no solution", about: "No ground, a node with no DC path, a loop of voltage sources, and two risky switches." },
+		{ id: "sparse_dense", group: "Solver", title: "Sparse LU against dense LU", about: "Every run of the engine that the tests above make, once with the sparse LU the engine uses and once with the dense LU: the same counts and time points, and every voltage and current agreeing to nine significant digits." },
+		{ id: "sparse_matrices", group: "Solver", title: "Sparse LU on random and singular matrices", about: "Seeded random matrices (xorshift32, seed 20261202) of 1 to 30 unknowns, with symmetric and unsymmetric patterns, missing diagonal entries and values over six decades: sparse and dense solutions agree within the bound of round-off, also when new values reuse the pivots. A pivot that becomes too small is chosen again. Singular matrices and circuits are reported." },
+		{ id: "orderings", group: "Solver", title: "Block triangular form and minimum degree", about: "A driven RC ladder splits into three blocks and factors with no fill-in, as does a star of 400 branches from one node; a 20 by 20 grid fills in less than its band; random patterns give block upper triangular forms and orderings that are permutations." }
 	];
 
 	static #grid = 401;
+
+	// u, the unit round-off of IEEE 754 double precision.
+	static #unit_roundoff = Math.pow(2, -53);
+
+	// Nine significant digits: how closely two runs that differ only by round-off agree (see the header).
+	static #same_digits = 1e-9;
+
+	// The closed-form transient tests: circuit, span, largest step, and the switch that closes and when. "Sparse LU against dense LU" runs them too.
+	static #closed_runs = {
+		tran_rc: { netlist: "rc", stop: 5e-3, max_step: 5e-6 },
+		tran_rl: { netlist: "rl", stop: 0.5e-3, max_step: 0.5e-6 },
+		tran_rlc: { netlist: "rlc", stop: 2e-3, max_step: 2e-6 },
+		tran_switch: { netlist: "switched", stop: 6e-3, max_step: 6e-6, closes: { id: "S1", at: 1e-3 } },
+		tran_impulse: { netlist: "impulse", stop: 1e-3, max_step: 1e-3 / 240, closes: { id: "S1", at: 1e-4 } }
+	};
+
+	// The ngspice transient tests: the reference in Reference.js and the circuit it ran, with the reference's span and largest step.
+	static #reference_runs = {
+		tran_rc_ngspice: { reference: "rc_ramp", netlist: "rc" },
+		tran_rl_ngspice: { reference: "rl_ramp", netlist: "rl" },
+		tran_rlc_ngspice: { reference: "rlc_ramp", netlist: "rlc" },
+		tran_recovery_ngspice: { reference: "diode_recovery", netlist: "recovery" },
+		tran_rectifier_ngspice: { reference: "rectifier", netlist: "rectifier" },
+		tran_led_pulse_ngspice: { reference: "led_pulse", netlist: "led_pulse" }
+	};
 
 	static #runners = {
 		dc_divider: () => {
@@ -58,24 +98,28 @@ class Validation {
 			return [this.#dc_check("I(D)", engine.measure("D1").current, current, 1e-6, Engine.defaults.abstol, "ampere"), this.#conservation_check(engine)];
 		},
 		tran_rc: () => {
-			const run = this.#transient(this.#netlists.rc(), 5e-3, 5e-6, { v: (engine) => engine.voltage(2) });
+			const span = this.#closed_runs.tran_rc;
+			const run = this.#transient(this.#netlists.rc(), span.stop, span.max_step, { v: (engine) => engine.voltage(2) });
 			const tau = 1e-3;
 			const rise = 1e-6;
 			const exact = (time) => 5 * this.#ramp_response(time, tau, rise);
-			return [this.#closed_curve(run, 'v', "V(C)", exact, 5e-3, "volt")].concat(this.#conservation_checks(run));
+			return [this.#closed_curve(run, 'v', "V(C)", exact, span.stop, "volt")].concat(this.#conservation_checks(run));
 		},
 		tran_rl: () => {
-			const run = this.#transient(this.#netlists.rl(), 0.5e-3, 0.5e-6, { i: (engine) => engine.measure("L1").current });
+			const span = this.#closed_runs.tran_rl;
+			const run = this.#transient(this.#netlists.rl(), span.stop, span.max_step, { i: (engine) => engine.measure("L1").current });
 			const tau = 10e-3 / 100;
 			const exact = (time) => (5 / 100) * this.#ramp_response(time, tau, 1e-6);
-			return [this.#closed_curve(run, 'i', "I(L)", exact, 0.5e-3, "ampere")].concat(this.#conservation_checks(run));
+			return [this.#closed_curve(run, 'i', "I(L)", exact, span.stop, "ampere")].concat(this.#conservation_checks(run));
 		},
 		tran_rlc: () => {
-			const run = this.#transient(this.#netlists.rlc(), 2e-3, 2e-6, { v: (engine) => engine.voltage(3) });
+			const span = this.#closed_runs.tran_rlc;
+			const run = this.#transient(this.#netlists.rlc(), span.stop, span.max_step, { v: (engine) => engine.voltage(3) });
 			const exact = (time) => this.#rlc_ramp_response(time, 10, 1e-3, 1e-6, 1e-6);
-			return [this.#closed_curve(run, 'v', "V(C)", exact, 2e-3, "volt")].concat(this.#conservation_checks(run));
+			return [this.#closed_curve(run, 'v', "V(C)", exact, span.stop, "volt")].concat(this.#conservation_checks(run));
 		},
 		tran_switch: () => {
+			const span = this.#closed_runs.tran_switch;
 			const engine = new Engine(this.#netlists.switched());
 			const samples = [];
 			const checks = [];
@@ -87,33 +131,34 @@ class Validation {
 			};
 			const operating = engine.operating_point();
 			if (!operating.ok) throw new Error(operating.message);
-			engine.start_transient(6e-6);
-			engine.schedule(1e-3);
-			let result = engine.advance(1e-3);
+			engine.start_transient(span.max_step);
+			engine.schedule(span.closes.at);
+			let result = engine.advance(span.closes.at);
 			if (!result.ok) throw new Error(result.message);
-			checks.push({ label: "Switch moves at", value: engine.now, limit: 1e-3, unit: "second", passed: engine.now === 1e-3 });
-			engine.set_switch("S1", true);
-			result = engine.advance(6e-3);
+			checks.push({ label: "Switch moves at", value: engine.now, limit: span.closes.at, unit: "second", passed: engine.now === span.closes.at });
+			engine.set_switch(span.closes.id, true);
+			result = engine.advance(span.stop);
 			if (!result.ok) throw new Error(result.message);
 			const thevenin = 5 * 10000 / 11000;
 			const tau = (1000 * 10000 / 11000) * 1e-6;
-			const exact = (time) => time <= 1e-3 ? 0 : thevenin * (1 - Math.exp(-(time - 1e-3) / tau));
-			checks.push(this.#closed_curve({ samples: samples }, 'v', "V(C)", exact, 6e-3, "volt"));
+			const exact = (time) => time <= span.closes.at ? 0 : thevenin * (1 - Math.exp(-(time - span.closes.at) / tau));
+			checks.push(this.#closed_curve({ samples: samples }, 'v', "V(C)", exact, span.stop, "volt"));
 			return checks.concat(this.#conservation_checks({ worst: worst }));
 		},
 		tran_impulse: () => {
+			const span = this.#closed_runs.tran_impulse;
 			const engine = new Engine(this.#netlists.impulse());
 			const samples = [];
 			engine.on_sample = (time) => samples.push({ time: time, current: engine.measure("C1").current, charge: engine.measure("C1").charge, v: engine.voltage(2) });
 			const operating = engine.operating_point();
 			if (!operating.ok) throw new Error(operating.message);
-			engine.start_transient(1e-3 / 240);
-			engine.schedule(1e-4);
-			let result = engine.advance(1e-4);
+			engine.start_transient(span.max_step);
+			engine.schedule(span.closes.at);
+			let result = engine.advance(span.closes.at);
 			if (!result.ok) throw new Error(result.message);
 			const before = samples.length;
-			engine.set_switch("S1", true);
-			result = engine.advance(1e-3);
+			engine.set_switch(span.closes.id, true);
+			result = engine.advance(span.stop);
 			if (!result.ok) throw new Error(result.message);
 			const after = samples.slice(before);
 			const charge = after[0].charge - samples[before - 1].charge;
@@ -141,12 +186,12 @@ class Validation {
 				this.#dc_check("I(V1)", engine.measure("V1").current, reference["i(V1)"], 1e-6, Engine.defaults.abstol, "ampere")
 			];
 		},
-		tran_rc_ngspice: () => this.#reference_test("rc_ramp", this.#netlists.rc(), { "v(2)": (engine) => engine.voltage(2) }, "volt"),
-		tran_rl_ngspice: () => this.#reference_test("rl_ramp", this.#netlists.rl(), { "l1#branch": (engine) => engine.measure("L1").current }, "ampere"),
-		tran_rlc_ngspice: () => this.#reference_test("rlc_ramp", this.#netlists.rlc(), { "v(3)": (engine) => engine.voltage(3) }, "volt"),
-		tran_recovery_ngspice: () => this.#reference_test("diode_recovery", this.#netlists.recovery(), { "v(2)": (engine) => engine.voltage(2), "i(V1)": (engine) => engine.measure("V1").current }),
-		tran_rectifier_ngspice: () => this.#reference_test("rectifier", this.#netlists.rectifier(), { "v(2)": (engine) => engine.voltage(2) }, "volt"),
-		tran_led_pulse_ngspice: () => this.#reference_test("led_pulse", this.#netlists.led_pulse(), { "v(2)": (engine) => engine.voltage(2), "i(V1)": (engine) => engine.measure("V1").current }),
+		tran_rc_ngspice: () => this.#reference_test("tran_rc_ngspice", { "v(2)": (engine) => engine.voltage(2) }, "volt"),
+		tran_rl_ngspice: () => this.#reference_test("tran_rl_ngspice", { "l1#branch": (engine) => engine.measure("L1").current }, "ampere"),
+		tran_rlc_ngspice: () => this.#reference_test("tran_rlc_ngspice", { "v(3)": (engine) => engine.voltage(3) }, "volt"),
+		tran_recovery_ngspice: () => this.#reference_test("tran_recovery_ngspice", { "v(2)": (engine) => engine.voltage(2), "i(V1)": (engine) => engine.measure("V1").current }),
+		tran_rectifier_ngspice: () => this.#reference_test("tran_rectifier_ngspice", { "v(2)": (engine) => engine.voltage(2) }, "volt"),
+		tran_led_pulse_ngspice: () => this.#reference_test("tran_led_pulse_ngspice", { "v(2)": (engine) => engine.voltage(2), "i(V1)": (engine) => engine.measure("V1").current }),
 		dc_methods: () => {
 			const newton = this.#operating_point(this.#netlists.led_dc());
 			const checks = [];
@@ -163,14 +208,218 @@ class Validation {
 				checks.push({ label: label, value: found ? "found" : "missing", limit: "found", unit: "none", passed: found });
 			};
 			const dc = (value) => ({ shape: "dc", value: value });
-			expect("No ground", { node_count: 3, elements: [{ id: "V1", kind: "source", type: "voltage", nodes: [1, 2], waveform: dc(5) }, { id: "R1", kind: "resistor", nodes: [1, 2], resistance: 1000 }] }, "errors", "No ground");
-			expect("Node with only a capacitor", { node_count: 3, elements: [{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: dc(5) }, { id: "C1", kind: "capacitor", nodes: [1, 2], capacitance: 1e-6 }, { id: "C2", kind: "capacitor", nodes: [2, 0], capacitance: 1e-6 }] }, "errors", "No DC path");
-			expect("Two sources in parallel", { node_count: 2, elements: [{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: dc(5) }, { id: "V2", kind: "source", type: "voltage", nodes: [1, 0], waveform: dc(3) }] }, "errors", "Voltage sources and closed switches form a loop");
-			expect("Inductors in parallel", { node_count: 3, elements: [{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: dc(5) }, { id: "R1", kind: "resistor", nodes: [1, 2], resistance: 10 }, { id: "L1", kind: "inductor", nodes: [2, 0], inductance: 1e-3 }, { id: "L2", kind: "inductor", nodes: [2, 0], inductance: 1e-3 }] }, "errors", "Inductors form a loop");
+			for (const [label, netlist, words] of this.#unsolvable()) expect(label, netlist, "errors", words);
 			expect("Switch onto a capacitor", { node_count: 3, elements: [{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: dc(5) }, { id: "S1", kind: "switch", nodes: [1, 2], closed: false }, { id: "C1", kind: "capacitor", nodes: [2, 0], capacitance: 1e-6 }, { id: "R1", kind: "resistor", nodes: [2, 0], resistance: 1000 }] }, "warnings", "closes a loop of capacitors");
 			expect("Switch in series with an inductor", { node_count: 4, elements: [{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: dc(5) }, { id: "R1", kind: "resistor", nodes: [1, 2], resistance: 10 }, { id: "L1", kind: "inductor", nodes: [2, 3], inductance: 1e-3 }, { id: "S1", kind: "switch", nodes: [3, 0], closed: true }] }, "warnings", "interrupts an inductor");
 			const healthy = Topology.check(this.#netlists.rc());
 			checks.push({ label: "A healthy circuit passes", value: healthy.errors.length + healthy.warnings.length, limit: 0, unit: "none", passed: healthy.errors.length + healthy.warnings.length === 0 });
+			return checks;
+		},
+		sparse_dense: () => {
+			const runs = [
+				{ label: "Voltage divider", netlist: "divider" },
+				{ label: "Diode and resistor", netlist: "diode_dc" },
+				{ label: "LED operating point", netlist: "led_dc" },
+				{ label: "LED, gmin stepping", netlist: "led_dc", options: { dc_method: "gmin" } },
+				{ label: "LED, source stepping", netlist: "led_dc", options: { dc_method: "source" } }
+			];
+			const title = (id) => {
+				const test = this.tests.find((item) => item.id === id);
+				return test.title + ", " + test.group.toLowerCase();
+			};
+			for (const id in this.#closed_runs) runs.push(Object.assign({ label: title(id) }, this.#closed_runs[id]));
+			for (const id in this.#reference_runs) {
+				const reference = Reference.data[this.#reference_runs[id].reference];
+				runs.push({ label: title(id), netlist: this.#reference_runs[id].netlist, stop: reference.stop, max_step: reference.max_step });
+			}
+			return runs.map((run) => this.#compare_solvers(run));
+		},
+		sparse_matrices: () => {
+			const random = this.#random(20261202);
+			const trials = 400;
+			let compared = 0;
+			let worst = 0;
+			let compared_again = 0;
+			let worst_again = 0;
+			let reused = 0;
+			for (let trial = 0; trial < trials; trial++) {
+				const size = 1 + Math.floor(random() * 30);
+				const symmetric = random() < 0.5;
+				const density = 0.05 + 0.3 * random();
+				const rows = [];
+				const columns = [];
+				for (let row = 0; row < size; row++) {
+					// One diagonal entry in five is missing.
+					if (random() >= 0.2) {
+						rows.push(row);
+						columns.push(row);
+					}
+					for (let column = 0; column < size; column++) {
+						if (column === row || (symmetric && column < row) || random() >= density) continue;
+						rows.push(row);
+						columns.push(column);
+						if (!symmetric) continue;
+						rows.push(column);
+						columns.push(row);
+					}
+				}
+				// Magnitudes from 1e-3 to 1e2, either sign.
+				const values = rows.map(() => (random() < 0.5 ? -1 : 1) * Math.pow(10, 5 * random() - 3));
+				const right = Float64Array.from({ length: size }, () => random() - 0.5);
+				const sparse = new Sparse(size, rows, columns);
+				const dense = new Matrix(size);
+				const fill = (numbers) => {
+					sparse.clear();
+					dense.clear();
+					numbers.forEach((value, index) => {
+						sparse.add(rows[index], columns[index], value);
+						dense.add(rows[index], columns[index], value);
+					});
+				};
+				fill(values);
+				const first = this.#solver_difference(sparse, dense, right);
+				if (first !== null) {
+					compared++;
+					worst = Math.max(worst, first);
+				}
+				const refactors = sparse.refactors;
+				fill(values.map((value) => value * (1 + 0.2 * (random() - 0.5))));
+				const second = this.#solver_difference(sparse, dense, right);
+				if (second === null) continue;
+				compared_again++;
+				worst_again = Math.max(worst_again, second);
+				if (sparse.refactors > refactors) reused++;
+			}
+
+			// A pivot that shrinks below PIVREL times its column is chosen again: [[4, 1], [1, 3]], then [[1e-9, 1], [1, 3]].
+			const shrinking = new Sparse(2, [0, 1, 0, 1], [0, 0, 1, 1]);
+			const reference = new Matrix(2);
+			const corner = (value) => {
+				for (const matrix of [shrinking, reference]) {
+					matrix.clear();
+					matrix.add(0, 0, value);
+					matrix.add(1, 0, 1);
+					matrix.add(0, 1, 1);
+					matrix.add(1, 1, 3);
+				}
+				return this.#solver_difference(shrinking, reference, Float64Array.of(1, 2));
+			};
+			corner(4);
+			const shrunk = corner(1e-9);
+
+			// Singular: an empty column, two equal rows, then the circuits with no solution, solved by each LU.
+			const empty = new Sparse(3, [0, 2, 1, 2], [0, 0, 2, 2]);
+			empty.add(0, 0, 1);
+			empty.add(2, 0, 1);
+			empty.add(1, 2, 1);
+			empty.add(2, 2, 1);
+			const empty_unknown = empty.solve(new Float64Array(3).fill(1), new Float64Array(3));
+			const equal = new Sparse(2, [0, 1, 0, 1], [0, 0, 1, 1]);
+			equal.add(0, 0, 1);
+			equal.add(1, 0, 2);
+			equal.add(0, 1, 2);
+			equal.add(1, 1, 4);
+			const equal_unknown = equal.solve(Float64Array.of(1, 1), new Float64Array(2));
+			const checks = [
+				{ label: compared + " of " + trials + " random matrices: difference / bound", value: worst, limit: 1, unit: "none", passed: compared > 0 && worst <= 1 },
+				{ label: compared_again + " with new values: difference / bound", value: worst_again, limit: 1, unit: "none", passed: compared_again > 0 && worst_again <= 1 },
+				{ label: "New values that reused the pivots", value: String(reused), limit: "more than 0", unit: "none", passed: reused > 0 },
+				{ label: "Shrunken pivot: factorizations", value: String(shrinking.factors), limit: '2', unit: "none", passed: shrinking.factors === 2 },
+				{ label: "Shrunken pivot: difference / bound", value: shrunk, limit: 1, unit: "none", passed: shrunk !== null && shrunk <= 1 },
+				{ label: "Empty column: unknown reported", value: "unknown " + empty_unknown, limit: "unknown 1", unit: "none", passed: empty_unknown === 1 },
+				{ label: "Two equal rows: reported", value: equal_unknown === null ? "not reported" : "unknown " + equal_unknown, limit: "reported", unit: "none", passed: equal_unknown !== null }
+			];
+			for (const [label, netlist] of this.#unsolvable()) {
+				const failures = ["sparse", "dense"].map((solver) => new Engine(netlist, { solver: solver }).operating_point());
+				const refused = failures.every((failure) => !failure.ok && failure.message.includes("no unique solution"));
+				checks.push({ label: label + ": both refuse it", value: refused ? "refused" : failures.map((failure) => failure.message || "solved").join(" / "), limit: "refused", unit: "none", passed: refused });
+				if (label !== "Two sources in parallel") continue;
+				// Only their sum is defined, so a maximum matching always leaves one of the two currents unmatched.
+				const kind = new Engine(netlist).unknown_kind(failures[0].unknown) === 'i' ? "a current" : "a voltage";
+				checks.push({ label: label + ": undetermined", value: kind, limit: "a current", unit: "none", passed: kind === "a current" });
+			}
+			return checks;
+		},
+		orderings: () => {
+			const checks = [];
+			const ladder = new Engine(this.#netlists.ladder(1000));
+			const star = new Engine(this.#netlists.star(400));
+			for (const engine of [ladder, star]) {
+				const result = engine.operating_point();
+				if (!result.ok) throw new Error(result.message);
+			}
+			const ladder_stats = ladder.matrix.stats;
+			checks.push({ label: "RC ladder, 1,000 sections: blocks", value: String(ladder_stats.blocks), limit: '3', unit: "none", passed: ladder_stats.blocks === 3 });
+			checks.push({ label: "RC ladder: largest block", value: String(ladder_stats.largest_block), limit: "1000", unit: "none", passed: ladder_stats.largest_block === 1000 });
+			checks.push({ label: "RC ladder: fill-ins", value: String(ladder_stats.fill_ins), limit: '0', unit: "none", passed: ladder_stats.fill_ins === 0 });
+			checks.push({ label: "Star of 400 branches: fill-ins", value: String(star.matrix.stats.fill_ins), limit: '0', unit: "none", passed: star.matrix.stats.fill_ins === 0 });
+
+			// A grid of 20 by 20 nodes, each joined to its neighbors. In its own order its LU fills the whole band of width 20.
+			const side = 20;
+			const size = side * side;
+			const rows = [];
+			const columns = [];
+			const values = [];
+			const join = (a, b, value) => {
+				rows.push(a);
+				columns.push(b);
+				values.push(value);
+			};
+			for (let node = 0; node < size; node++) {
+				const neighbors = [];
+				if (node % side) neighbors.push(node - 1);
+				if (node % side < side - 1) neighbors.push(node + 1);
+				if (node >= side) neighbors.push(node - side);
+				if (node < size - side) neighbors.push(node + side);
+				join(node, node, neighbors.length + 1);
+				for (const other of neighbors) join(node, other, -1);
+			}
+			const grid = new Sparse(size, rows, columns);
+			values.forEach((value, index) => grid.add(rows[index], columns[index], value));
+			const solved = grid.solve(new Float64Array(size).fill(1), new Float64Array(size));
+			const band = size + side * (side - 1) + 2 * (size - side) * side;
+			checks.push({ label: "Grid 20 × 20: entries of L and U", value: solved === null ? String(grid.stats.factor_nonzeros) : "singular", limit: "below " + band, unit: "none", passed: solved === null && grid.stats.factor_nonzeros < band });
+
+			// Random patterns: every entry in or above the diagonal blocks, and every ordering a permutation.
+			const random = this.#random(20261203);
+			const patterns = 200;
+			let triangular = 0;
+			let full_rank = 0;
+			let permutations = 0;
+			for (let trial = 0; trial < patterns; trial++) {
+				const count = 1 + Math.floor(random() * 60);
+				const lists = Array.from({ length: count }, () => new Set());
+				for (let column = 0; column < count; column++) {
+					if (random() < 0.97) lists[column].add(column);
+					const entries = 1 + Math.floor(random() * 4);
+					for (let entry = 0; entry < entries; entry++) lists[column].add(Math.floor(random() * count));
+				}
+				const starts = new Int32Array(count + 1);
+				const pattern = [];
+				lists.forEach((list, column) => {
+					pattern.push(...Array.from(list).sort((first, second) => first - second));
+					starts[column + 1] = pattern.length;
+				});
+				const pattern_rows = Int32Array.from(pattern);
+				const order = Ordering.minimum_degree(count, starts, pattern_rows);
+				if (new Set(order).size === count && order.every((index) => index >= 0 && index < count)) permutations++;
+				const matching = Ordering.transversal(count, starts, pattern_rows);
+				if (matching.rank < count) continue;
+				full_rank++;
+				const blocks = Ordering.components(count, starts, pattern_rows, matching.column_of_row);
+				const block_of_row = new Int32Array(count);
+				for (let block = 0; block < blocks.block_starts.length - 1; block++)
+					for (let position = blocks.block_starts[block]; position < blocks.block_starts[block + 1]; position++) block_of_row[blocks.order[position]] = block;
+				let upper = true;
+				for (let column = 0; column < count; column++) {
+					const block = block_of_row[matching.row_of_column[column]];
+					for (let entry = starts[column]; entry < starts[column + 1]; entry++)
+						if (block_of_row[pattern_rows[entry]] > block) upper = false;
+				}
+				if (upper) triangular++;
+			}
+			checks.push({ label: full_rank + " random patterns of full rank: block upper triangular", value: String(triangular), limit: String(full_rank), unit: "none", passed: full_rank > 0 && triangular === full_rank });
+			checks.push({ label: patterns + " random patterns: orderings that are permutations", value: String(permutations), limit: String(patterns), unit: "none", passed: permutations === patterns });
 			return checks;
 		}
 	};
@@ -233,7 +482,33 @@ class Validation {
 		led_pulse: () => ({ node_count: 3, elements: [
 			{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: Validation.#pulse(0, 5, 10e-6, 100e-9, 100e-9, 50e-6, 100e-6) },
 			{ id: "R1", kind: "resistor", nodes: [1, 2], resistance: 150 }
-		].concat(Validation.#vendor_diode("X1", 2, 0, "151053RS03000")) })
+		].concat(Validation.#vendor_diode("X1", 2, 0, "151053RS03000")) }),
+		// An RC ladder: a 0 to 1 V ramp of 1 µs, then sections of 1 kΩ in series with 1 nF to ground. Tests/bench.js times it: keep it as it is.
+		ladder: (sections) => {
+			const elements = [{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: Validation.#pulse(0, 1, 0, 1e-6, 1e-6, 1, 2) }];
+			for (let index = 1; index <= sections; index++) {
+				elements.push({ id: 'R' + index, kind: "resistor", nodes: [index, index + 1], resistance: 1000 });
+				elements.push({ id: 'C' + index, kind: "capacitor", nodes: [index + 1, 0], capacitance: 1e-9 });
+			}
+			return { node_count: sections + 2, elements: elements };
+		},
+		/*
+			A star: the same ramp through 10 Ω into one node, and from that node branches of 1 kΩ in series with 1 nF to
+			ground, like a clock line driving many inputs. Every branch meets at node 2, which comes early in the unknowns'
+			own order, so a dense LU fills in completely; an ordering that eliminates the center last has no fill-in.
+			Tests/bench.js times it: keep it as it is.
+		*/
+		star: (branches) => {
+			const elements = [
+				{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: Validation.#pulse(0, 1, 0, 1e-6, 1e-6, 1, 2) },
+				{ id: "R0", kind: "resistor", nodes: [1, 2], resistance: 10 }
+			];
+			for (let index = 1; index <= branches; index++) {
+				elements.push({ id: 'R' + index, kind: "resistor", nodes: [2, index + 2], resistance: 1000 });
+				elements.push({ id: 'C' + index, kind: "capacitor", nodes: [index + 2, 0], capacitance: 1e-9 });
+			}
+			return { node_count: branches + 3, elements: elements };
+		}
 	};
 
 
@@ -264,10 +539,10 @@ class Validation {
 		return Units.readout(number, unit, 3);
 	}
 
-	// A new netlist of one of the test circuits, by its name in #netlists (Tests/bench.js times some of them).
-	static netlist(name) {
+	// A new netlist of one of the test circuits, by its name in #netlists, with its size where it has one (Tests/bench.js times some of them).
+	static netlist(name, ...size) {
 		if (!this.#netlists[name]) throw new Error("No test circuit named " + name + '.');
-		return this.#netlists[name]();
+		return this.#netlists[name](...size);
 	}
 
 
@@ -275,6 +550,136 @@ class Validation {
 
 	static #pulse(v1, v2, delay, rise, fall, width, period) {
 		return { shape: "pulse", v1: v1, v2: v2, delay: delay, rise: rise, fall: fall, width: width, period: period };
+	}
+
+	// The circuits with no unique solution: [label, netlist, the words of Topology's error]. "structure" and "sparse_matrices" use them.
+	static #unsolvable() {
+		const dc = (value) => ({ shape: "dc", value: value });
+		return [
+			["No ground", { node_count: 3, elements: [{ id: "V1", kind: "source", type: "voltage", nodes: [1, 2], waveform: dc(5) }, { id: "R1", kind: "resistor", nodes: [1, 2], resistance: 1000 }] }, "No ground"],
+			["Node with only a capacitor", { node_count: 3, elements: [{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: dc(5) }, { id: "C1", kind: "capacitor", nodes: [1, 2], capacitance: 1e-6 }, { id: "C2", kind: "capacitor", nodes: [2, 0], capacitance: 1e-6 }] }, "No DC path"],
+			["Two sources in parallel", { node_count: 2, elements: [{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: dc(5) }, { id: "V2", kind: "source", type: "voltage", nodes: [1, 0], waveform: dc(3) }] }, "Voltage sources and closed switches form a loop"],
+			["Inductors in parallel", { node_count: 3, elements: [{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: dc(5) }, { id: "R1", kind: "resistor", nodes: [1, 2], resistance: 10 }, { id: "L1", kind: "inductor", nodes: [2, 0], inductance: 1e-3 }, { id: "L2", kind: "inductor", nodes: [2, 0], inductance: 1e-3 }] }, "Inductors form a loop"]
+		];
+	}
+
+	// A seeded generator of numbers in [0, 1): xorshift32, shifts 13, 17, 5 (G. Marsaglia, Xorshift RNGs, Journal of Statistical Software 8(14), 2003).
+	static #random(seed) {
+		let state = seed >>> 0;
+		return () => {
+			state ^= state << 13;
+			state ^= state >>> 17;
+			state ^= state << 5;
+			state >>>= 0;
+			return state / 4294967296;
+		};
+	}
+
+	/*
+		Solves rhs with a sparse and a dense matrix holding the same values, and returns how far apart the solutions are as
+		a fraction of the bound of round-off (see the header): |x_sparse - x_dense| / (4 e k / (1 - e k) |x_dense|), in the
+		infinity norm, with e = (n + 1) u and k the condition number, from the dense LU's columns of the inverse. Returns
+		null when either solve finds no unique solution, or e k is 1/2 or more.
+	*/
+	static #solver_difference(sparse, dense, rhs) {
+		const size = dense.size;
+		const x_sparse = new Float64Array(size);
+		const x_dense = new Float64Array(size);
+		if (sparse.solve(rhs, x_sparse) !== null || dense.solve(rhs, x_dense) !== null) return null;
+		let norm = 0;
+		for (let row = 0; row < size; row++) {
+			let sum = 0;
+			for (let column = 0; column < size; column++) sum += Math.abs(dense.get(row, column));
+			norm = Math.max(norm, sum);
+		}
+		const sums = new Float64Array(size);
+		const unit = new Float64Array(size);
+		const column_of_inverse = new Float64Array(size);
+		for (let column = 0; column < size; column++) {
+			unit.fill(0);
+			unit[column] = 1;
+			if (dense.solve(unit, column_of_inverse) !== null) return null;
+			for (let row = 0; row < size; row++) sums[row] += Math.abs(column_of_inverse[row]);
+		}
+		const condition = norm * Math.max(...sums);
+		const relative = (size + 1) * this.#unit_roundoff * condition;
+		if (!(relative < 0.5)) return null;
+		let difference = 0;
+		let largest = 0;
+		for (let row = 0; row < size; row++) {
+			difference = Math.max(difference, Math.abs(x_sparse[row] - x_dense[row]));
+			largest = Math.max(largest, Math.abs(x_dense[row]));
+		}
+		const bound = 4 * relative / (1 - relative) * largest;
+		return difference === 0 ? 0 : difference / bound;
+	}
+
+	/*
+		A run of a test circuit that keeps every accepted time point and the whole solution there: the operating point,
+		then, when the run has a stop, the transient with its largest step, and the switch that closes and when.
+	*/
+	static #record(netlist, options, run) {
+		const engine = new Engine(netlist, options);
+		const times = [];
+		const solutions = [];
+		engine.on_sample = (time) => {
+			times.push(time);
+			solutions.push(Float64Array.from(engine.solution));
+		};
+		const operating = engine.operating_point();
+		if (!operating.ok) throw new Error(operating.message);
+		if (run.stop === undefined) return { engine: engine, times: times, solutions: solutions };
+		engine.start_transient(run.max_step);
+		if (run.closes) {
+			engine.schedule(run.closes.at);
+			const result = engine.advance(run.closes.at);
+			if (!result.ok) throw new Error(result.message);
+			engine.set_switch(run.closes.id, true);
+		}
+		const result = engine.advance(run.stop);
+		if (!result.ok) throw new Error(result.message);
+		return { engine: engine, times: times, solutions: solutions };
+	}
+
+	/*
+		One run of the engine with the dense LU and with the sparse LU (see the header): every count equal, then the
+		largest difference, relative, of the time points and of every unknown, with the sparse run interpolated linearly
+		at the dense run's time points and compared with the largest voltage or current of the dense run.
+	*/
+	static #compare_solvers(run) {
+		const dense = this.#record(this.#netlists[run.netlist](), Object.assign({}, run.options, { solver: "dense" }), run);
+		const sparse = this.#record(this.#netlists[run.netlist](), Object.assign({}, run.options, { solver: "sparse" }), run);
+		const limit = this.#same_digits;
+		const counts = ["accepted", "rejected", "iterations", "failed_newton"];
+		if (dense.times.length !== sparse.times.length || counts.some((key) => dense.engine.stats[key] !== sparse.engine.stats[key]))
+			return { label: run.label, value: "other counts", limit: limit, unit: "none", passed: false };
+		let worst = 0;
+		dense.times.forEach((time, index) => {
+			if (time > 0) worst = Math.max(worst, Math.abs(sparse.times[index] - time) / time);
+		});
+		const unknowns = dense.engine.unknowns;
+		const kinds = Array.from({ length: unknowns }, (_, unknown) => dense.engine.unknown_kind(unknown));
+		const largest = { v: 0, i: 0 };
+		for (const solution of dense.solutions)
+			for (let unknown = 0; unknown < unknowns; unknown++) largest[kinds[unknown]] = Math.max(largest[kinds[unknown]], Math.abs(solution[unknown]));
+		dense.times.forEach((time, index) => {
+			// The sparse run's two time points around time.
+			let low = 0;
+			let high = sparse.times.length - 1;
+			while (high - low > 1) {
+				const middle = (low + high) >> 1;
+				if (sparse.times[middle] <= time) low = middle;
+				else high = middle;
+			}
+			const span = sparse.times[high] - sparse.times[low];
+			const weight = span > 0 ? Math.min(1, Math.max(0, (time - sparse.times[low]) / span)) : 0;
+			for (let unknown = 0; unknown < unknowns; unknown++) {
+				const value = sparse.solutions[low][unknown] + (sparse.solutions[high][unknown] - sparse.solutions[low][unknown]) * weight;
+				const difference = Math.abs(value - dense.solutions[index][unknown]);
+				if (difference > 0) worst = Math.max(worst, difference / largest[kinds[unknown]]);
+			}
+		});
+		return { label: run.label, value: worst, limit: limit, unit: "none", passed: worst <= limit };
 	}
 
 	// A vendor's diode subcircuit: the diode model, plus the parallel resistor when the vendor's file has one.
@@ -342,10 +747,10 @@ class Validation {
 		return { label: label + ", largest error", value: worst, limit: limit, unit: unit, passed: worst <= limit };
 	}
 
-	// The engine against ngspice's stored curves, with the same options and TMAX.
-	static #reference_test(name, netlist, probes, unit) {
-		const reference = Reference.data[name];
-		const run = this.#transient(netlist, reference.stop, reference.max_step, probes);
+	// The engine against ngspice's stored curves, with the same options and TMAX. id: the test's id in #reference_runs.
+	static #reference_test(id, probes, unit) {
+		const reference = Reference.data[this.#reference_runs[id].reference];
+		const run = this.#transient(this.#netlists[this.#reference_runs[id].netlist](), reference.stop, reference.max_step, probes);
 		const checks = [];
 		const step = reference.stop / (reference.points - 1);
 		for (const vector in probes) {

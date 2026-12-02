@@ -31,6 +31,11 @@
 	Its time points never depend on where a call stops, so a run split into many calls gives the same results, bit for
 	bit; the background worker relies on it (Simulation.js, Tests/simulation.js).
 
+	Linear solves: the sparse LU of Sparse.js. Every device reserves, in its setup, each matrix entry its load can
+	stamp (reserve, reserve_conductance), so the matrix's pattern is known before the first load and its ordering is
+	computed once per engine. The option solver: "dense" solves with the dense LU of Matrix.js instead, the reference
+	the validation tests compare the sparse LU with. It is not stored with a circuit.
+
 	Netlist: { node_count, elements } where node 0 is ground, and elements are { id, kind, nodes, ... } as in Devices.js.
 */
 class Engine {
@@ -42,8 +47,9 @@ class Engine {
 		Tolerances and iteration limits: the SPICE defaults that ngspice keeps (ngspice user's manual, .options).
 		reltol 1e-3, vntol 1 µV, abstol 1 pA, chgtol 1e-14 C, gmin 1e-12 S, trtol 7, itl1 100 (DC operating point),
 		itl2 50 (each gmin or source step), itl4 10 (each time point).
+		dc_method and solver are for the validation tests (see operating_point and the header).
 	*/
-	static defaults = { reltol: 1e-3, vntol: 1e-6, abstol: 1e-12, chgtol: 1e-14, gmin: 1e-12, trtol: 7, itl1: 100, itl2: 50, itl4: 10, dc_method: "auto" };
+	static defaults = { reltol: 1e-3, vntol: 1e-6, abstol: 1e-12, chgtol: 1e-14, gmin: 1e-12, trtol: 7, itl1: 100, itl2: 50, itl4: 10, dc_method: "auto", solver: "sparse" };
 
 	static #kinds = { resistor: Resistor, capacitor: Capacitor, inductor: Inductor, source: Source, switch: Switch, diode: Diode };
 
@@ -104,6 +110,8 @@ class Engine {
 	#ready = false;
 	#scheduled = [];
 	#euler_steps = 0;
+	#entry_rows = [];
+	#entry_columns = [];
 
 
 	/////////// APIs
@@ -111,6 +119,7 @@ class Engine {
 	constructor(netlist, options = {}) {
 		this.netlist = netlist;
 		this.options = Object.assign({}, Engine.defaults, options);
+		if (this.options.solver !== "sparse" && this.options.solver !== "dense") throw new Error("Unknown solver: " + this.options.solver);
 		this.node_count = netlist.node_count;
 		for (let node = 0; node < this.node_count; node++) this.#rows.push(node === 0 ? -1 : this.#allocate('v'));
 		for (const element of netlist.elements) {
@@ -120,7 +129,13 @@ class Engine {
 			this.devices.push(device);
 		}
 		for (const device of this.devices) device.setup(this);
-		this.matrix = new Matrix(this.unknowns);
+		// Gmin stepping adds a conductance to the diagonal of every node voltage (#load).
+		for (let row = 0; row < this.unknowns; row++)
+			if (this.#kinds_of_unknowns[row] === 'v') this.reserve(row, row);
+		if (this.options.solver === "dense") this.matrix = new Matrix(this.unknowns);
+		else this.matrix = new Sparse(this.unknowns, this.#entry_rows, this.#entry_columns);
+		this.#entry_rows = [];
+		this.#entry_columns = [];
 		this.rhs = new Float64Array(this.unknowns);
 		this.solution = new Float64Array(this.unknowns);
 		this.#next = new Float64Array(this.unknowns);
@@ -138,6 +153,11 @@ class Engine {
 
 	device(id) {
 		return this.devices.find((device) => device.id === id) || null;
+	}
+
+	// 'v' when an unknown is a node's voltage, 'i' when it is a branch's current.
+	unknown_kind(unknown) {
+		return this.#kinds_of_unknowns[unknown];
 	}
 
 	// ---- helpers for devices ----
@@ -166,6 +186,27 @@ class Engine {
 	add_state(kind = "charge") {
 		this.#state_kinds.push(kind);
 		return (this.#state_kinds.length - 1) * 2;
+	}
+
+	/*
+		Reserves a matrix entry that the device's load can stamp, by unknown (-1, ground, is left out). Called in setup,
+		for every entry the device may ever stamp, whatever its mode or state: the sparse matrix's pattern is fixed when
+		the engine is built, and stamping an entry that was not reserved is an error.
+	*/
+	reserve(row, column) {
+		if (row < 0 || column < 0) return;
+		this.#entry_rows.push(row);
+		this.#entry_columns.push(column);
+	}
+
+	// The four entries of a conductance between two nodes (stamp_conductance).
+	reserve_conductance(a, b) {
+		const row_a = this.#rows[a];
+		const row_b = this.#rows[b];
+		this.reserve(row_a, row_a);
+		this.reserve(row_b, row_b);
+		this.reserve(row_a, row_b);
+		this.reserve(row_b, row_a);
 	}
 
 	stamp(row, column, value) {

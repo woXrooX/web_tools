@@ -10,9 +10,10 @@
 	The engine and circuit files load as the page loads them (load.js), then Reference.js, as the validation panel loads it.
 	Every check prints with its value and its limit in the panel's own format (Validation.format), so the two can be
 	compared line by line. Verdicts and limits match the browser's. Values match it bit for bit for linear circuits.
-	With diodes, the values of voltages and currents agree to nine or more significant digits, and the conservation ratios, which measure
-	round-off itself, can differ more, since JavaScript engines may round Math.exp, Math.log and Math.pow differently by
-	one unit in the last place (protocol: "Units and numbers").
+	With diodes, the values of voltages and currents agree to nine or more significant digits, and the values that measure
+	round-off itself (the conservation ratios, and the sparse LU's differences from the dense LU) can differ more, since
+	JavaScript engines may round Math.exp, Math.log and Math.pow differently by one unit in the last place (protocol:
+	"Units and numbers").
 	The exit code is 0 when every test passes, 1 when a test fails or a file does not load, and 2 for an unknown test id.
 */
 const path = require("node:path");
