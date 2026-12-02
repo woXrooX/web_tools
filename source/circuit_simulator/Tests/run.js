@@ -1,11 +1,12 @@
 /*
-	circuit_simulator: runs the validation tests in Node, without a browser (protocol: VALIDATION).
+	circuit_simulator: runs the tests in Node, without a browser: the validation tests of the physics (Validation.js,
+	protocol: VALIDATION), then the tests of saved files and examples (files.js).
 
 	Usage: node Tests/run.js [test id ...]
 	It works from any folder, since files are found from this file's place. With test ids, only those tests run.
 	It needs Node 18 or newer and nothing else: no packages, no network, no build.
 
-	The engine files load as the page loads them (load.js), then Reference.js, as the validation panel loads it.
+	The engine and circuit files load as the page loads them (load.js), then Reference.js, as the validation panel loads it.
 	Every check prints with its value and its limit in the panel's own format (Validation.format), so the two can be
 	compared line by line. Verdicts and limits match the browser's. Values match it bit for bit for linear circuits.
 	With diodes, the values of voltages and currents agree to nine or more significant digits, and the conservation ratios, which measure
@@ -19,7 +20,7 @@ const loader = require(path.join(__dirname, "load.js"));
 function main() {
 	let lookup = null;
 	try {
-		lookup = loader.load(loader.engine_files.concat([loader.reference_file]));
+		lookup = loader.load(loader.engine_files.concat(loader.circuit_files, [loader.reference_file]));
 	}
 	catch (error) {
 		console.error(loader.describe(error));
@@ -27,7 +28,11 @@ function main() {
 	}
 	const validation = lookup("Validation");
 	const reference = lookup("Reference");
-	const known = validation.tests.map((test) => test.id);
+	// Every test by id, in order: the validation tests, then the file tests.
+	const runners = new Map();
+	for (const test of validation.tests) runners.set(test.id, () => validation.run(test.id));
+	for (const test of require(path.join(__dirname, "files.js")).tests(lookup)) runners.set(test.id, () => run_file_test(test));
+	const known = Array.from(runners.keys());
 	const requested = process.argv.slice(2);
 	const unknown = requested.filter((id) => !known.includes(id));
 	if (unknown.length) {
@@ -35,18 +40,31 @@ function main() {
 		return 2;
 	}
 	const ids = requested.length ? requested : known;
-	console.log("circuit_simulator validation in Node " + process.version + ". References: " + reference.source.simulator + ".\n");
+	console.log("circuit_simulator tests in Node " + process.version + ". References: " + reference.source.simulator + ".\n");
 	const started = performance.now();
 	let passed = 0;
 	for (const id of ids) {
 		const begun = performance.now();
-		const result = validation.run(id);
+		const result = runners.get(id)();
 		print_result(result, performance.now() - begun, validation);
 		if (result.passed) passed++;
 	}
 	const seconds = (performance.now() - started) / 1000;
 	console.log(passed + " of " + ids.length + " tests passed in " + seconds.toFixed(2) + " s. Every value must stay within its limit.");
 	return passed === ids.length ? 0 : 1;
+}
+
+// A test from files.js, run the way Validation.run runs a validation test, with the same result shape.
+function run_file_test(test) {
+	const result = { id: test.id, group: test.group, title: test.title, about: test.about, passed: false, checks: [], error: null };
+	try {
+		result.checks = test.run();
+		result.passed = result.checks.length > 0 && result.checks.every((check) => check.passed);
+	}
+	catch (error) {
+		result.error = String(error && error.stack ? error.stack : error);
+	}
+	return result;
 }
 
 // One test as the panel shows it: its verdict and title, then each check's value and limit. A failed check starts with !.

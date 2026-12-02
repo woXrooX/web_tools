@@ -105,11 +105,87 @@
 		justify-content: space-between;
 	}
 
-	.sidebar_head .title {
-		padding-left: 2px;
+	/* The open circuit's name opens the circuit menu, as the board name does in infinite_canvas. */
+	.sidebar_head .circuit_button {
+		flex: 1 1 auto;
+		justify-content: flex-start;
+		gap: 4px;
+		width: auto;
+		min-width: 0;
+		margin-left: -4px;
+		padding: 0 6px;
 		color: var(--ink);
 		font-size: 13px;
 		font-weight: 600;
+	}
+
+	.circuit_name {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.circuit_button .glyph {
+		width: 20px;
+		height: 20px;
+	}
+
+	/* The circuit menu drops down over the sidebar and spills onto the board. */
+	.circuit_menu {
+		position: absolute;
+		top: 50px;
+		left: 12px;
+		z-index: 6;
+		display: flex;
+		flex-direction: column;
+		gap: 14px;
+		width: 280px;
+		padding: 12px;
+		border-radius: var(--radius);
+		background: var(--surface);
+		box-shadow: var(--shadow_deep);
+	}
+
+	.menu_field {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+	}
+
+	.menu_field > span {
+		color: var(--ink_faint);
+		font-size: 11.5px;
+	}
+
+	.circuit_list {
+		display: flex;
+		flex-direction: column;
+		gap: 1px;
+		max-height: 280px;
+		overflow-y: auto;
+	}
+
+	.sidebar .circuit_row {
+		flex: none;
+		justify-content: space-between;
+		gap: 10px;
+		height: 32px;
+		padding: 0 8px;
+		font-size: 12.5px;
+		text-align: left;
+	}
+
+	.circuit_row .label {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.circuit_row .time {
+		flex: none;
+		color: var(--ink_faint);
+		font-family: var(--mono);
+		font-size: 11px;
 	}
 
 	.sidebar section,
@@ -399,6 +475,31 @@
 		color: var(--warn);
 	}
 
+	/* ---------- toast: a short message at the bottom, sometimes with Undo ---------- */
+
+	.toast {
+		position: fixed;
+		left: 50%;
+		bottom: 24px;
+		z-index: 10;
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		max-width: calc(100vw - 32px);
+		padding: 6px 6px 6px 12px;
+		border-radius: var(--radius);
+		background: var(--raised);
+		box-shadow: var(--shadow_deep);
+		color: var(--ink_soft);
+		font-size: 13px;
+		transform: translateX(-50%);
+	}
+
+	.toast[hidden],
+	.toast button[hidden] {
+		display: none;
+	}
+
 	/* ---------- footer ---------- */
 
 	.sidebar_foot .gap {
@@ -428,7 +529,8 @@
 
 	body.collapsed .sidebar_body,
 	body.collapsed .sidebar_foot,
-	body.collapsed .sidebar_head .title,
+	body.collapsed .sidebar_head .circuit_button,
+	body.collapsed .circuit_menu,
 	body.collapsed .speed,
 	body.collapsed #reset_button,
 	body.collapsed .run_row span,
@@ -668,8 +770,27 @@
 	<aside class="sidebar" id="sidebar" aria-label="Circuit controls">
 		<section class="sidebar_top">
 			<div class="sidebar_head">
-				<span class="title">Circuit</span>
+				<button type="button" class="circuit_button" id="circuit_button" aria-haspopup="true" aria-expanded="false" title="Circuits"><span class="circuit_name" id="circuit_name">Circuit</span></button>
 				<button type="button" id="collapse_button" aria-label="Collapse sidebar" title="Collapse sidebar"></button>
+			</div>
+			<div class="circuit_menu" id="circuit_menu" hidden>
+				<label class="menu_field">
+					<span>Circuit name</span>
+					<input type="text" id="circuit_rename" autocomplete="off" spellcheck="false" enterkeyhint="done">
+				</label>
+				<div class="menu_field">
+					<span>Circuits in this browser</span>
+					<div class="circuit_list" id="circuit_list"></div>
+				</div>
+				<div class="row">
+					<button type="button" id="circuit_new">New</button>
+					<button type="button" id="circuit_duplicate">Duplicate</button>
+					<button type="button" id="circuit_delete">Delete</button>
+				</div>
+				<div class="menu_field">
+					<span>Examples (each opens as a new circuit)</span>
+					<div class="circuit_list" id="example_list"></div>
+				</div>
 			</div>
 			<div class="tool_grid" id="tool_grid" role="toolbar" aria-label="Tools"></div>
 			<div class="run_row">
@@ -715,7 +836,7 @@
 		<div class="readout" id="readout" aria-live="off"></div>
 		<div class="empty" id="empty" hidden>
 			<p>Pick a part in the sidebar and tap the board to place it. Drag from a part's end to draw a wire, and add a ground: voltages are measured from it.</p>
-			<button type="button" class="primary" id="empty_example">Load the LED example</button>
+			<button type="button" class="primary" id="empty_example">Open the LED example</button>
 		</div>
 		<section class="scope" id="scope" hidden aria-label="Scope">
 			<header>
@@ -741,6 +862,11 @@
 
 <input type="file" id="file_input" accept=".json,application/json" hidden>
 
+<div class="toast" id="toast" role="status" aria-live="polite" hidden>
+	<span id="toast_message"></span>
+	<button type="button" id="toast_action" hidden></button>
+</div>
+
 <script src="../../Scripts/Backgrounds/Background.js"></script>
 <script src="JavaScript/Physics.js"></script>
 <script src="JavaScript/Units.js"></script>
@@ -753,6 +879,7 @@
 <script src="JavaScript/Spectrum.js"></script>
 <script src="JavaScript/Parts.js"></script>
 <script src="JavaScript/Circuit.js"></script>
+<script src="JavaScript/Store.js"></script>
 <script src="JavaScript/Board.js"></script>
 <script src="JavaScript/Scope.js"></script>
 <script src="JavaScript/Editor.js"></script>
@@ -883,13 +1010,14 @@
 		JavaScript/Engine.js: Newton-Raphson, DC operating point (gmin and source stepping), transient with truncation error control and breakpoints, conservation checks.
 		JavaScript/Validation.js: the tests; JavaScript/Reference.js: ngspice results, loaded only by the validation panel.
 		Reference/ (never loaded by the page): the ngspice netlists and make_reference.py, which writes Reference.js (python3 make_reference.py /path/to/ngspice). Keep them: they reproduce the reference data, and new tests add netlists here.
-		Tests/ (never loaded by the page): run.js runs the validation tests in Node (node Tests/run.js [test id ...]); bench.js times fixed circuits (node Tests/bench.js [samples]); load.js loads the tool's scripts for both, in the page's order. They use Validation.format (the panel's number format) and Validation.netlist (the test circuits).
+		Tests/ (never loaded by the page): run.js runs every test in Node (node Tests/run.js [test id ...]): the validation tests, then files.js, the tests of saved files and examples; bench.js times fixed circuits (node Tests/bench.js [samples]); load.js loads the tool's scripts for them, in the page's order. Files/milestone_1.json is a file in milestone 1's format: keep it as it is. They use Validation.format (the panel's number format) and Validation.netlist (the test circuits).
 		Interface:
 		JavaScript/Spectrum.js: an LED's glow color from its dominant wavelength (CIE).
 		JavaScript/Parts.js: the part catalog: symbols, values, netlist elements, ratings.
-		JavaScript/Circuit.js: the document, its loader, compile (document to netlist) and wire current flows.
+		JavaScript/Circuit.js: the document and its file format (each field's unit and default, versions, migrations), the loader (read, which lists its repairs), the examples, compile (document to netlist) and wire current flows.
+		JavaScript/Store.js: the circuits kept in this browser (IndexedDB, or memory when storage is unavailable), and the hand-over of milestone 1's localStorage circuit.
 		JavaScript/Board.js: camera, drawing, hit testing. JavaScript/Scope.js: the scope.
-		JavaScript/Editor.js: input, tools, moving and wiring, undo. JavaScript/App.js: start-up, run loop, sidebar, files, validation panel.
+		JavaScript/Editor.js: input, tools, moving and wiring, undo. JavaScript/App.js: start-up, run loop, sidebar, the circuit menu, saving, files, toasts, validation panel.
 
 		INVARIANTS
 		Every rule from SCIENTIFIC ACCURACY COMES FIRST down to NEVER is an invariant.
@@ -898,7 +1026,9 @@
 		A part with an open end is left out of the netlist and reported, never simulated as connected.
 		Current dots exist only where the current is determined (bridges of a node's wire graph); their speed is proportional to the computed current.
 		Wires and parts sit on grid points (grid units in the document); world units are Background.grid per grid square.
-		A missing or out-of-range stored value means the part's default (Circuit.complete). Old files must keep opening.
+		A missing stored value means its default; an unreadable or out-of-range one takes its default and gets a note (Circuit.read), which the sidebar shows. Old files must keep opening: a change that makes an older reader misread a file bumps Circuit.version and adds its migration.
+		A circuit in the browser and a saved file hold the same document, read by the same Circuit.read. Storage failures are shown in the sidebar until storage works again, never swallowed.
+		Opening a file or an example adds a new circuit; it never replaces one, except a pristine circuit (made by New, untouched), which has nothing to lose. Undo history starts fresh on every switch.
 		Engine options left at their defaults are not stored, so a change of default reaches old circuits.
 
 		CHECKLIST: adding a part or a model
@@ -908,7 +1038,7 @@
 		4. Add its absolute maximum ratings and what happens past them (checks in Parts.js).
 		5. Add tests: closed-form where possible, ngspice reference data otherwise (a netlist in Reference/, then make_reference.py), plus the conservation checks.
 		6. For a model at level 2, 3 or 4, add the test that compares it with the level below.
-		7. Add it to Parts.types and Parts.order, with its symbol, terminals, box and values.
+		7. Add it to Parts.types and Parts.order, with its symbol, terminals, box and values. Its fields are part of the file format: their units and defaults are listed in Parts.types, which Circuit.js's format description points to.
 
 		CHECKLIST: adding a device kind to the engine
 		A class in Devices.js with setup(engine), load(engine), measure(engine), and breakpoint_after(time) or sync(engine) when it needs them; its kind in Engine's #kinds; its DC path and loop rules in Topology.js; tests in Validation.js, run with node Tests/run.js.
@@ -920,7 +1050,9 @@
 		Place, move (wires follow), rotate, delete, undo and redo, with mouse, finger and Pencil; pinch and pan.
 		Draw wires from a terminal and with the wire tool; a T junction connects, a crossing does not.
 		Errors: remove the ground, leave a capacitor alone on a node, short a source with a switch: each is named in the sidebar.
-		Reload: the circuit, its switch positions and the view come back. Save, then open the .json.
+		Reload: the circuit, its switch positions and the view come back. Save, then open the .json: it opens as a new circuit named after the saved one.
+		Circuit menu: New, rename, switch, Duplicate, Delete and Undo, an example; reload after each. A .json dropped on the board opens as a new circuit.
+		Storage: a private window or blocked storage shows "Not saved" and still works for the page's life; iPad portrait width.
 
 		DECISIONS
 		Added: the owner's first rule, scientific accuracy above speed, looks, ease of use and features.
@@ -938,6 +1070,11 @@
 		Kept: Tests/load.js runs the files in Node's own global scope, as script tags share the page's. A separate vm context ran the same tests about twice as slowly.
 		Baseline of node Tests/bench.js with the dense LU. Counts (independent of the machine's speed, and identical in Chromium 158), as unknowns, DC iterations, accepted steps (rejected), transient iterations: LED example 6, 26, 2418 (2), 4859; half-wave rectifier 4, 10, 1029 (4), 3305; RC ladder of 100 sections 102, 2, 75 (5), 240; of 1,000 sections 1002, 2, 75 (5), 240. Transient times in the development container (Node 22.23.5, Linux x64, Intel Xeon at 2.1 GHz): 2.63 ms, 2.03 ms, 12.7 ms, 1.32 s.
 		Fixed: the models' temperature. No vendor file sets TNOM, so their parameters are taken to hold at SPICE's nominal 27 °C. The interface no longer says the vendors extracted them at 27 °C, which the vendors do not state.
+		Added: many circuits in the browser (roadmap step 1.2): IndexedDB, one record per circuit, and a circuit menu like infinite_canvas's board menu (rename, switch, New, Duplicate, Delete with Undo, examples). On the first start, milestone 1's localStorage circuit becomes Circuit 1.
+		Added: file format version 1, written down field by field in Circuit.js, with migrations for later versions. The loader lists what it repairs instead of repairing silently, and wires and probes keep their names, so saving and opening again changes nothing.
+		Added: Save writes the circuit's name and names the file after it; Open, and a .json dropped on the board, add the file as a new circuit.
+		Kept: an edit saves at once (a save commits in about a millisecond); panning, zooming and typing a name save 300 ms after they stop.
+		Kept: two tabs that edit the same circuit both save it, and the last save wins, as in infinite_canvas.
 	*/
 
 	App.start();

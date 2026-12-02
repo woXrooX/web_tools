@@ -1,0 +1,236 @@
+{
+	"format": "circuit_simulator",
+	"version": 1,
+	"parts": [
+		{
+			"id": "V1",
+			"type": "dc_voltage",
+			"x": 4,
+			"y": 4,
+			"rotation": 1,
+			"values": {
+				"voltage": 5
+			}
+		},
+		{
+			"id": "S1",
+			"type": "toggle",
+			"x": 6,
+			"y": 4,
+			"rotation": 0,
+			"values": {
+				"closed": true
+			}
+		},
+		{
+			"id": "R1",
+			"type": "resistor",
+			"x": 12,
+			"y": 4,
+			"rotation": 0,
+			"values": {
+				"resistance": 150,
+				"rating": 0.5
+			}
+		},
+		{
+			"id": "D1",
+			"type": "led_red",
+			"x": 18,
+			"y": 4,
+			"rotation": 1,
+			"values": {}
+		},
+		{
+			"id": "GND1",
+			"type": "ground",
+			"x": 4,
+			"y": 8,
+			"rotation": 0,
+			"values": {}
+		},
+		{
+			"id": "GND2",
+			"type": "ground",
+			"x": 18,
+			"y": 8,
+			"rotation": 0,
+			"values": {}
+		},
+		{
+			"id": "C1",
+			"type": "capacitor",
+			"x": 4,
+			"y": 16,
+			"rotation": 0,
+			"values": {
+				"capacitance": 0.000002
+			}
+		},
+		{
+			"id": "L1",
+			"type": "inductor",
+			"x": 10,
+			"y": 16,
+			"rotation": 1,
+			"values": {
+				"inductance": 0.02
+			}
+		},
+		{
+			"id": "V2",
+			"type": "pulse_voltage",
+			"x": 16,
+			"y": 16,
+			"rotation": 2,
+			"values": {
+				"low": 0,
+				"high": 10,
+				"period": 0.002,
+				"width": 0.001,
+				"rise": 0.000002,
+				"fall": 0.000002,
+				"delay": 0
+			}
+		},
+		{
+			"id": "V3",
+			"type": "sine_voltage",
+			"x": 22,
+			"y": 16,
+			"rotation": 3,
+			"values": {
+				"amplitude": 10,
+				"frequency": 2000,
+				"offset": 0,
+				"phase": 0
+			}
+		},
+		{
+			"id": "I1",
+			"type": "dc_current",
+			"x": 28,
+			"y": 16,
+			"rotation": 0,
+			"values": {
+				"current": 0.002
+			}
+		},
+		{
+			"id": "S2",
+			"type": "button",
+			"x": 34,
+			"y": 16,
+			"rotation": 1,
+			"values": {
+				"closed": false
+			}
+		},
+		{
+			"id": "D2",
+			"type": "diode_1n4148",
+			"x": 40,
+			"y": 16,
+			"rotation": 2,
+			"values": {}
+		}
+	],
+	"wires": [
+		{
+			"id": "W1",
+			"points": [
+				[
+					4,
+					4
+				],
+				[
+					6,
+					4
+				]
+			]
+		},
+		{
+			"id": "W2",
+			"points": [
+				[
+					10,
+					4
+				],
+				[
+					12,
+					4
+				]
+			]
+		},
+		{
+			"id": "W3",
+			"points": [
+				[
+					16,
+					4
+				],
+				[
+					18,
+					4
+				]
+			]
+		},
+		{
+			"id": "W4",
+			"points": [
+				[
+					11,
+					9
+				],
+				[
+					11,
+					4
+				]
+			]
+		},
+		{
+			"id": "W5",
+			"points": [
+				[
+					4,
+					12
+				],
+				[
+					10,
+					12
+				],
+				[
+					10,
+					14
+				]
+			]
+		}
+	],
+	"probes": [
+		{
+			"id": "P1",
+			"x": 18,
+			"y": 4
+		},
+		{
+			"id": "P2",
+			"x": 10,
+			"y": 4
+		}
+	],
+	"settings": {
+		"options": {
+			"reltol": 0.0001,
+			"gmin": 1e-13
+		},
+		"rate": 0.0001,
+		"dots": false,
+		"voltages": true,
+		"current_scale": 0.001
+	},
+	"view": {
+		"x": 132.5,
+		"y": 87.25,
+		"zoom": 1.5
+	}
+}

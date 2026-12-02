@@ -6,7 +6,14 @@
 	- Every edit compiles the document (Circuit.compile), checks its structure (Topology.check), then builds a new engine and solves its DC operating point: the circuit as if it had been powered forever. That is t = 0.
 	- While running, each animation frame advances circuit time by rate times the wall-clock time since the last frame, within a CPU budget. When the engine cannot keep up, circuit time falls behind and the readout says so, with the rate actually reached. The physics never depends on the frame rate (protocol).
 	- Flipping a switch is a breakpoint at the present circuit time; the circuit is checked again with the switch in its new position, as a transient (capacitors hold their charge), before the engine continues.
-	Saved in localStorage ("web_tools.circuit_simulator"): the document, with its view and switch positions.
+
+	Circuits: the browser keeps many (Store.js), one open at a time. An edit saves the open one at once; panning, zooming
+	and typing a name save 300 ms after they stop; switching away, hiding the page or closing it saves at once. The circuit menu (its name, top left) renames, switches,
+	makes new ones, duplicates, deletes (with undo) and opens examples. An opened file or example becomes a new circuit:
+	nothing open is replaced, except a circuit just made by New and left untouched (pristine), which has nothing to lose.
+	Undo history belongs to the open circuit and starts fresh on every switch.
+	Failures are shown, never swallowed: storage problems stay at the top of the sidebar until storage works again, and
+	what Circuit.read repaired in the open circuit stays there until dismissed.
 */
 class App {
 	/////////////////////////// Static
@@ -14,12 +21,13 @@ class App {
 	/////////// Variables
 
 	static document = null;
+	// The open circuit's record in Store: { id, name, created, updated, opened, circuit }. Saving writes the document into circuit.
+	static record = null;
 	static compiled = null;
 	static engine = null;
 	static live = null;
 	static running = true;
 	static status = { errors: [], warnings: [], notices: [], failure: null };
-	static storage_key = "web_tools.circuit_simulator";
 
 	// Speeds: circuit seconds per wall-clock second.
 	static rates = [1e-9, 1e-8, 1e-7, 1e-6, 1e-5, 1e-4, 1e-3, 1e-2, 1e-1, 1];
@@ -39,7 +47,8 @@ class App {
 		undo: "M320-200q-17 0-28.5-11.5T280-240q0-17 11.5-28.5T320-280h244q63 0 109.5-40T720-420q0-60-46.5-100T564-560H312l76 76q11 11 11 28t-11 28q-11 11-28 11t-28-11L188-572q-6-6-8.5-13t-2.5-15q0-8 2.5-15t8.5-13l144-144q11-11 28-11t28 11q11 11 11 28t-11 28l-76 76h252q97 0 166.5 63T800-420q0 94-69.5 157T564-200H320Z",
 		redo: "M648-560H396q-63 0-109.5 40T240-420q0 60 46.5 100T396-280h244q17 0 28.5 11.5T680-240q0 17-11.5 28.5T640-200H396q-97 0-166.5-63T160-420q0-94 69.5-157T396-640h252l-76-76q-11-11-11-28t11-28q11-11 28-11t28 11l144 144q6 6 8.5 13t2.5 15q0 8-2.5 15t-8.5 13L628-428q-11 11-28 11t-28-11q-11-11-11-28t11-28l76-76Z",
 		zoom_out: "M240-440q-17 0-28.5-11.5T200-480q0-17 11.5-28.5T240-520h480q17 0 28.5 11.5T760-480q0 17-11.5 28.5T720-440H240Z",
-		zoom_in: "M440-440H240q-17 0-28.5-11.5T200-480q0-17 11.5-28.5T240-520h200v-200q0-17 11.5-28.5T480-760q17 0 28.5 11.5T520-720v200h200q17 0 28.5 11.5T760-480q0 17-11.5 28.5T720-440H520v200q0 17-11.5 28.5T480-200q-17 0-28.5-11.5T440-240v-200Z"
+		zoom_in: "M440-440H240q-17 0-28.5-11.5T200-480q0-17 11.5-28.5T240-520h200v-200q0-17 11.5-28.5T480-760q17 0 28.5 11.5T520-720v200h200q17 0 28.5 11.5T760-480q0 17-11.5 28.5T720-440H520v200q0 17-11.5 28.5T480-200q-17 0-28.5-11.5T440-240v-200Z",
+		expand: "M480-361q-8 0-15-2.5t-13-8.5L268-556q-11-11-11-28t11-28q11-11 28-11t28 11l156 156 156-156q11-11 28-11t28 11q11 11 11 28t-11 28L508-372q-6 6-13 8.5t-15 2.5Z"
 	};
 
 	static #elements = {};
@@ -47,6 +56,13 @@ class App {
 	static #last_frame = 0;
 	static #needs_draw = true;
 	static #save_timer = 0;
+	static #dirty = false;
+	static #pristine = false;
+	// { kind: "unavailable" (memory only) or "failed" (a write failed), message }, or null.
+	static #storage_problem = null;
+	static #load_notes = [];
+	static #toast_timer = 0;
+	static #toast_action = null;
 	static #editing_preview = false;
 	static #achieved = null;
 	static #live_fields = [];
@@ -62,15 +78,14 @@ class App {
 
 	/////////// APIs
 
-	static start() {
-		for (const id of ["board", "viewport", "scope", "scope_canvas", "scope_window", "scope_toggle", "tool_grid", "run_button", "reset_button", "rate_select", "status_box", "context_panel", "readout", "empty", "empty_example", "undo_button", "redo_button", "zoom_out", "zoom_in", "zoom_label", "fit_button", "voltages_button", "dots_button", "open_button", "save_button", "validate_button", "clear_button", "file_input", "collapse_button", "validation_dialog", "validation_body", "validation_run", "validation_close", "validation_summary"])
+	// Builds the page, then opens the circuit that was opened last (#open_first).
+	static async start() {
+		for (const id of ["board", "viewport", "scope", "scope_canvas", "scope_window", "scope_toggle", "tool_grid", "run_button", "reset_button", "rate_select", "status_box", "context_panel", "readout", "empty", "empty_example", "undo_button", "redo_button", "zoom_out", "zoom_in", "zoom_label", "fit_button", "voltages_button", "dots_button", "open_button", "save_button", "validate_button", "clear_button", "file_input", "collapse_button", "validation_dialog", "validation_body", "validation_run", "validation_close", "validation_summary", "circuit_button", "circuit_name", "circuit_menu", "circuit_rename", "circuit_list", "circuit_new", "circuit_duplicate", "circuit_delete", "example_list", "toast", "toast_message", "toast_action"])
 			this.#elements[id] = document.getElementById(id);
-		this.document = this.#load();
+		this.document = Circuit.empty();
 		Board.start(this.#elements.board);
 		Scope.start(this.#elements.scope_canvas);
 		Editor.start(this.#elements.board);
-		if (this.document.view) Board.view = Object.assign({}, this.document.view);
-		else Board.fit(this.document);
 		this.#build_chrome();
 		this.#bind();
 		new ResizeObserver(() => {
@@ -82,10 +97,8 @@ class App {
 			Scope.resize();
 			this.request_draw();
 		}).observe(this.#elements.scope_canvas);
-		this.#rebuild();
-		this.refresh_panel();
-		this.#update_chrome();
 		requestAnimationFrame((time) => this.#frame(time));
+		await this.#open_first();
 	}
 
 	static request_draw() {
@@ -105,7 +118,8 @@ class App {
 		this.#editing_preview = false;
 		if (kind === "edit") this.#rebuild();
 		if (kind === "probes") this.#reset_scope();
-		this.#schedule_save();
+		if (kind === "edit" || kind === "probes") this.#pristine = false;
+		this.#schedule_save(true);
 		this.refresh_panel();
 		this.#update_chrome();
 		this.request_draw();
@@ -144,7 +158,7 @@ class App {
 		present state, otherwise the error is shown and the simulation stops.
 	*/
 	static switch_changed(part) {
-		this.#schedule_save();
+		this.#schedule_save(true);
 		if (!this.engine) {
 			this.#rebuild();
 			this.refresh_panel();
@@ -194,34 +208,96 @@ class App {
 		this.request_draw();
 	}
 
+	// Downloads the open circuit as .json, with its name, named after it and the date.
 	static save_file() {
-		const data = Object.assign({}, this.document, { view: Object.assign({}, Board.view) });
+		const snapshot = this.#snapshot();
+		const data = Object.assign({ format: snapshot.format, version: snapshot.version, name: this.record.name }, snapshot);
 		const blob = new Blob([JSON.stringify(data, null, '\t')], { type: "application/json" });
+		const slug = this.record.name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '_').replace(/^_+|_+$/g, '') || "circuit";
 		const link = document.createElement('a');
 		link.href = URL.createObjectURL(blob);
-		link.download = "circuit.json";
+		link.download = slug + '_' + new Date().toISOString().slice(0, 10) + ".json";
 		link.click();
 		setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 	}
 
-	static open_file(file) {
-		const reader = new FileReader();
-		reader.onload = () => {
-			let data = null;
-			try {
-				data = JSON.parse(String(reader.result));
+	// Opens a saved .json as a new circuit, named after its name field or the file. What the loader repaired shows in the sidebar.
+	static async open_file(file) {
+		let data = null;
+		try {
+			data = JSON.parse(await file.text());
+		}
+		catch (error) {
+			this.#toast('“' + file.name + "” is not a circuit: it is not valid JSON.");
+			return;
+		}
+		if (!data || data.format !== Circuit.format) {
+			this.#toast('“' + file.name + "” is not a circuit_simulator circuit.");
+			return;
+		}
+		const name = typeof data.name === "string" && data.name.trim() ? data.name.trim() : file.name.replace(/\.json$/i, '');
+		if (await this.#add(Store.make(name, data), true)) this.#toast("Opened “" + name + "” as a new circuit.");
+	}
+
+	// Opens an example (Circuit.examples) as a new circuit, so the example itself never changes.
+	static async open_example(id) {
+		const example = Circuit.examples.find((item) => item.id === id);
+		if (!example) return;
+		if (await this.#add(Store.make(example.name, example.build()), true)) this.#toast("Opened the example “" + example.name + "” as a new circuit.");
+	}
+
+	static async new_circuit() {
+		const names = await this.#names();
+		if (names === null) return;
+		if (await this.#add(Store.make(this.#next_name(names), Circuit.empty()), true)) this.#pristine = true;
+	}
+
+	static async duplicate_circuit() {
+		await this.#save();
+		await this.#add(Store.make(this.record.name + " copy", this.#snapshot()), false);
+	}
+
+	// Deletes the open circuit at once, then opens the one opened last before it, with Undo in a toast for a few seconds.
+	static async delete_circuit() {
+		await this.#save();
+		this.record.circuit = this.#snapshot();
+		const removed = structuredClone(this.record);
+		try {
+			await Store.remove(removed.id);
+			const rest = await Store.list();
+			let next = rest.reduce((latest, record) => !latest || record.opened > latest.opened ? record : latest, null);
+			if (!next) {
+				next = Store.make(this.#next_name([]), Circuit.empty());
+				await Store.put(next);
 			}
-			catch (error) {
-				this.#notify("That file is not a circuit: it is not valid JSON.");
-				return;
-			}
-			if (!data || data.format !== Circuit.format) {
-				this.#notify("That file is not a circuit_simulator circuit.");
-				return;
-			}
-			this.#replace(Circuit.complete(data));
-		};
-		reader.readAsText(file);
+			this.#show(next);
+			// A circuit made only because none was left has nothing to lose: Undo replaces it.
+			if (!rest.length) this.#pristine = true;
+		}
+		catch (error) {
+			this.#storage_failed("failed", "The circuit could not be deleted from browser storage.", error);
+			return;
+		}
+		this.#toast("Deleted “" + removed.name + "”.", "Undo", () => this.#add(removed, true));
+	}
+
+	static async switch_to(id) {
+		if (!this.record || id === this.record.id) return;
+		await this.#save();
+		try {
+			const record = await Store.get(id);
+			if (record) this.#show(record);
+		}
+		catch (error) {
+			this.#storage_failed("failed", "That circuit could not be read from browser storage.", error);
+		}
+	}
+
+	static rename(name) {
+		this.record.name = name.trim() || "Untitled circuit";
+		this.#pristine = false;
+		this.#show_name();
+		this.#schedule_save();
 	}
 
 	// Clears the board. Undo brings it back.
@@ -232,10 +308,6 @@ class App {
 		this.document.probes = [];
 		Editor.selection = new Set();
 		this.changed("edit");
-	}
-
-	static load_example() {
-		this.#replace(Circuit.example());
 	}
 
 	/*
@@ -305,36 +377,236 @@ class App {
 
 	/////////// Helpers
 
-	static #load() {
+	/*
+		Start-up: opens the store, makes the first circuit when there is none (milestone 1's autosave, or the first
+		example), and opens the circuit that was opened last.
+	*/
+	static async #open_first() {
+		const failure = await Store.start();
+		if (failure) this.#storage_failed("unavailable", "Browser storage is unavailable here, so circuits last only until this page closes. Use Save to keep a copy.", failure);
+		let records = [];
+		let notes = [];
 		try {
-			const stored = localStorage.getItem(this.storage_key);
-			if (stored) return Circuit.complete(JSON.parse(stored));
-		}
-		catch (error) {}
-		return Circuit.example();
-	}
-
-	static #schedule_save() {
-		clearTimeout(this.#save_timer);
-		this.#save_timer = setTimeout(() => {
-			try {
-				localStorage.setItem(this.storage_key, JSON.stringify(this.document));
+			records = await Store.list();
+			if (!records.length) {
+				const first = await this.#first_record();
+				records = [first.record];
+				notes = first.notes;
 			}
-			catch (error) {}
-		}, 300);
+		}
+		catch (error) {
+			this.#storage_failed("failed", "Your circuits could not be read from browser storage. Use Open to load a saved copy.", error);
+			const example = Circuit.examples[0];
+			records = [Store.make(example.name, example.build())];
+		}
+		this.#show(records.reduce((latest, record) => record.opened > latest.opened ? record : latest), notes);
 	}
 
-	static #replace(circuit) {
-		Editor.remember();
-		this.document.parts = circuit.parts;
-		this.document.wires = circuit.wires;
-		this.document.probes = circuit.probes;
-		this.document.settings = circuit.settings;
+	/*
+		The first circuit ever: the one milestone 1 kept in localStorage, when there is one, otherwise the first example.
+		Milestone 1's copy is removed only after its circuit is stored. Returns { record, notes }.
+	*/
+	static async #first_record() {
+		const legacy = Store.legacy();
+		const notes = [];
+		let record = null;
+		if (legacy !== null) {
+			try {
+				record = Store.make("Circuit 1", JSON.parse(legacy));
+			}
+			catch (error) {
+				notes.push("The circuit that the previous version of this tool kept could not be read, so it was left in browser storage as it was.");
+			}
+		}
+		if (!record) {
+			const example = Circuit.examples[0];
+			record = Store.make(example.name, example.build());
+		}
+		await Store.put(record);
+		if (legacy !== null && notes.length === 0 && Store.persistent) {
+			try {
+				Store.forget_legacy();
+			}
+			catch (error) {
+				// Harmless: the old copy stays but is never read again, since the store is no longer empty (Store.js).
+			}
+		}
+		return { record: record, notes: notes };
+	}
+
+	// Opens a record: reads its document (migrations and repairs), with a fresh undo history and the record's view.
+	static #show(record, notes = []) {
+		const read = Circuit.read(record.circuit);
+		this.record = record;
+		this.document = read.document;
+		this.#load_notes = notes.concat(read.notes);
+		this.#pristine = false;
+		this.#dirty = false;
+		Editor.clear_history();
 		Editor.selection = new Set();
+		Editor.set_tool(Editor.tool, Editor.placing);
+		if (this.document.view) Board.view = Object.assign({}, this.document.view);
+		else {
+			Board.fit(this.document);
+			this.document.view = Object.assign({}, Board.view);
+		}
 		this.#elements.rate_select.value = String(this.document.settings.rate);
-		Board.fit(this.document);
-		this.document.view = Object.assign({}, Board.view);
-		this.changed("edit");
+		this.#show_name();
+		this.#rebuild();
+		this.refresh_panel();
+		this.#update_chrome();
+		this.request_draw();
+		record.opened = Date.now();
+		this.#write(false);
+	}
+
+	/*
+		Stores a new record and opens it. With replace_pristine, a pristine open circuit is deleted first, so New, an
+		example or an opened file does not leave an empty, untouched circuit behind. Resolves to true when it worked.
+	*/
+	static async #add(record, replace_pristine) {
+		try {
+			await this.#save();
+			if (replace_pristine && this.#pristine && this.record) await Store.remove(this.record.id);
+			await Store.put(record);
+		}
+		catch (error) {
+			this.#storage_failed("failed", "The circuit could not be stored in browser storage. Use Save to keep a copy.", error);
+			return false;
+		}
+		this.#show(record);
+		return true;
+	}
+
+	// The names of every stored circuit, or null when the store cannot be read (the failure is shown).
+	static async #names() {
+		try {
+			await this.#save();
+			const names = (await Store.list()).map((record) => record.name);
+			// A pristine circuit is about to be replaced, so its name is free again.
+			return this.#pristine && this.record ? names.filter((name) => name !== this.record.name) : names;
+		}
+		catch (error) {
+			this.#storage_failed("failed", "Your circuits could not be read from browser storage.", error);
+			return null;
+		}
+	}
+
+	// Circuit 1, Circuit 2, ...: the lowest number not taken.
+	static #next_name(names) {
+		const taken = new Set(names);
+		let number = 1;
+		while (taken.has("Circuit " + number)) number++;
+		return "Circuit " + number;
+	}
+
+	static #show_name() {
+		this.#elements.circuit_name.textContent = this.record.name;
+		document.title = this.record.name + " – circuit simulator";
+	}
+
+	// The open document as it is stored and saved: plain data, with the present view.
+	static #snapshot() {
+		return JSON.parse(JSON.stringify(Object.assign({}, this.document, { view: Object.assign({}, Board.view) })));
+	}
+
+	/*
+		Marks the open circuit changed. A single action (an edit, a switch, a setting) saves at once: a save commits in
+		about a millisecond (measured in Chromium), while a write that starts as the page unloads may be dropped. A
+		continuous change (panning, zooming, typing a name) saves 300 ms after it stops.
+	*/
+	static #schedule_save(at_once = false) {
+		this.#dirty = true;
+		clearTimeout(this.#save_timer);
+		if (at_once) this.#save();
+		else this.#save_timer = setTimeout(() => this.#save(), 300);
+	}
+
+	// Writes the open circuit now when it has unsaved changes. Resolves when it is stored, or when the failure is shown.
+	static #save() {
+		clearTimeout(this.#save_timer);
+		if (!this.#dirty || !this.record) return Promise.resolve();
+		this.#dirty = false;
+		return this.#write(true);
+	}
+
+	// Writes the record with the present document; changed says whether its updated time moves.
+	static #write(changed) {
+		this.record.circuit = this.#snapshot();
+		if (changed) this.record.updated = Date.now();
+		return Store.put(this.record).then(() => this.#storage_ok(), (error) => {
+			this.#dirty = true;
+			this.#storage_failed("failed", "Autosave failed: browser storage is full or unavailable. Use Save to keep a copy.", error);
+		});
+	}
+
+	// kind: "unavailable" (memory only, for good) or "failed" (a write or read failed; cleared by the next good write).
+	static #storage_failed(kind, message, error) {
+		if (this.#storage_problem && this.#storage_problem.kind === "unavailable" && kind === "failed") return;
+		const reason = error && error.name && error.name !== "Error" ? " (" + error.name + ')' : '';
+		this.#storage_problem = { kind: kind, message: message + reason };
+		this.#render_status();
+	}
+
+	static #storage_ok() {
+		if (!this.#storage_problem || this.#storage_problem.kind !== "failed") return;
+		this.#storage_problem = null;
+		this.#render_status();
+	}
+
+	// A short message at the bottom of the page; with an action (like Undo), it stays 6 s instead of 3 s.
+	static #toast(message, label = null, action = null) {
+		const elements = this.#elements;
+		elements.toast_message.textContent = message;
+		elements.toast_action.textContent = label || '';
+		elements.toast_action.hidden = !action;
+		this.#toast_action = action;
+		elements.toast.hidden = false;
+		clearTimeout(this.#toast_timer);
+		this.#toast_timer = setTimeout(() => {
+			elements.toast.hidden = true;
+		}, action ? 6000 : 3000);
+	}
+
+	// The circuit menu: the open circuit's name, every circuit (by name), New, Duplicate, Delete, and the examples.
+	static async #open_menu() {
+		const elements = this.#elements;
+		await this.#save();
+		elements.circuit_rename.value = this.record.name;
+		let records = [this.record];
+		try {
+			records = await Store.list();
+		}
+		catch (error) {
+			this.#storage_failed("failed", "Your circuits could not be read from browser storage.", error);
+		}
+		elements.circuit_list.replaceChildren();
+		for (const record of records) {
+			const open = record.id === this.record.id;
+			const row = this.#make("button", { type: "button", class: "circuit_row" + (open ? " on" : '') }, [this.#make("span", { class: "label" }, [open ? this.record.name : record.name]), this.#make("span", { class: "time" }, [open ? "open" : this.#relative_time(record.updated)])]);
+			row.addEventListener("click", () => {
+				this.#close_menu();
+				this.switch_to(record.id);
+			});
+			elements.circuit_list.append(row);
+		}
+		elements.circuit_menu.hidden = false;
+		elements.circuit_button.setAttribute("aria-expanded", "true");
+	}
+
+	static #close_menu() {
+		const elements = this.#elements;
+		if (elements.circuit_menu.hidden) return;
+		elements.circuit_menu.hidden = true;
+		elements.circuit_button.setAttribute("aria-expanded", "false");
+	}
+
+	static #relative_time(time) {
+		const minutes = Math.round((Date.now() - time) / 60000);
+		if (minutes < 1) return "now";
+		if (minutes < 60) return minutes + 'm';
+		if (minutes < 60 * 24) return Math.round(minutes / 60) + 'h';
+		return Math.round(minutes / 60 / 24) + 'd';
 	}
 
 	// Compiles, checks, and solves the operating point. Leaves engine null when the circuit cannot be simulated.
@@ -547,6 +819,15 @@ class App {
 		elements.zoom_in.innerHTML = this.#svg("zoom_in");
 		elements.collapse_button.innerHTML = this.#svg("collapse");
 		elements.validation_close.innerHTML = this.#svg("close");
+		elements.circuit_button.insertAdjacentHTML("beforeend", this.#svg("expand"));
+		for (const example of Circuit.examples) {
+			const button = this.#make("button", { type: "button", class: "circuit_row", title: example.about }, [this.#make("span", { class: "label" }, [example.name])]);
+			button.addEventListener("click", () => {
+				this.#close_menu();
+				this.open_example(example.id);
+			});
+			elements.example_list.append(button);
+		}
 	}
 
 	static #bind() {
@@ -587,7 +868,55 @@ class App {
 		elements.validation_run.addEventListener("click", () => this.open_validation());
 		elements.validation_close.addEventListener("click", () => elements.validation_dialog.close());
 		elements.clear_button.addEventListener("click", () => this.clear());
-		elements.empty_example.addEventListener("click", () => this.load_example());
+		elements.empty_example.addEventListener("click", () => this.open_example(Circuit.examples[0].id));
+
+		// The circuit menu.
+		elements.circuit_button.addEventListener("click", () => {
+			if (elements.circuit_menu.hidden) this.#open_menu();
+			else this.#close_menu();
+		});
+		elements.circuit_rename.addEventListener("input", () => this.rename(elements.circuit_rename.value));
+		elements.circuit_rename.addEventListener("keydown", (event) => {
+			if (event.key === "Enter" || event.key === "Escape") this.#close_menu();
+		});
+		for (const [id, action] of [["circuit_new", () => this.new_circuit()], ["circuit_duplicate", () => this.duplicate_circuit()], ["circuit_delete", () => this.delete_circuit()]]) {
+			elements[id].addEventListener("click", () => {
+				this.#close_menu();
+				action();
+			});
+		}
+		// A press outside the menu, or Escape, closes it.
+		document.addEventListener("pointerdown", (event) => {
+			if (elements.circuit_menu.hidden || elements.circuit_menu.contains(event.target) || elements.circuit_button.contains(event.target)) return;
+			this.#close_menu();
+		}, true);
+		window.addEventListener("keydown", (event) => {
+			if (event.key !== "Escape" || elements.circuit_menu.hidden) return;
+			this.#close_menu();
+			event.stopPropagation();
+		}, true);
+		elements.toast_action.addEventListener("click", () => {
+			elements.toast.hidden = true;
+			if (this.#toast_action) this.#toast_action();
+		});
+
+		// A .json dropped on the board opens as a new circuit, one after another.
+		elements.viewport.addEventListener("dragover", (event) => {
+			if (!event.dataTransfer || !Array.from(event.dataTransfer.types).includes("Files")) return;
+			event.preventDefault();
+			event.dataTransfer.dropEffect = "copy";
+		});
+		elements.viewport.addEventListener("drop", async (event) => {
+			if (!event.dataTransfer || !event.dataTransfer.files.length) return;
+			event.preventDefault();
+			for (const file of Array.from(event.dataTransfer.files)) await this.open_file(file);
+		});
+
+		// Leaving or hiding the page saves at once, so a change made just before is not lost.
+		window.addEventListener("pagehide", () => this.#save());
+		document.addEventListener("visibilitychange", () => {
+			if (document.visibilityState === "hidden") this.#save();
+		});
 		elements.collapse_button.addEventListener("click", () => {
 			document.body.classList.toggle("collapsed");
 			const collapsed = document.body.classList.contains("collapsed");
@@ -606,11 +935,6 @@ class App {
 		this.view_changed();
 	}
 
-	static #notify(message) {
-		this.status.notices = [{ message: message, parts: [] }].concat(this.status.notices);
-		this.#render_status();
-	}
-
 	static #render_status() {
 		const box = this.#elements.status_box;
 		box.replaceChildren();
@@ -627,10 +951,23 @@ class App {
 				box.append(note);
 			}
 		};
+		if (this.#storage_problem) add("warning", "Not saved", [{ message: this.#storage_problem.message }]);
 		if (this.status.failure) add("error", "Stopped", [this.status.failure]);
 		add("error", "Not simulated", this.status.errors);
 		add("warning", "Warning", this.status.warnings);
 		add("notice", "Note", this.status.notices);
+		// What Circuit.read repaired in the open circuit: one note, kept until dismissed or another circuit opens.
+		if (this.#load_notes.length) {
+			const note = this.#make("div", { class: "status notice", role: "status" }, [this.#make("strong", {}, ["Repaired when opened"])]);
+			for (const line of this.#load_notes) note.append(this.#make('p', {}, [line]));
+			const dismiss = this.#button("Dismiss", () => {
+				this.#load_notes = [];
+				this.#render_status();
+			}, "Hide this note");
+			dismiss.classList.add("link");
+			note.append(dismiss);
+			box.append(note);
+		}
 	}
 
 	static #render_palette(panel) {

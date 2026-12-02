@@ -61,8 +61,8 @@ A step is done when all of these hold:
 Phase 1 · Foundation
 
 - [x] 1.1 Tests and benchmarks without a browser · 2026-12-02
-- [ ] 1.2 Projects: many circuits, versioned files · **Next**
-- [ ] 1.3 The engine in a background worker
+- [x] 1.2 Projects: many circuits, versioned files · 2026-12-02
+- [ ] 1.3 The engine in a background worker · **Next**
 - [ ] 1.4 A sparse solver for large circuits
 
 Phase 2 · Editing that keeps up with you

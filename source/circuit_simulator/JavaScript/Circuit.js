@@ -1,10 +1,31 @@
 /*
-	circuit_simulator: the circuit document, and how it becomes a netlist.
+	circuit_simulator: the circuit document, its file format, the examples, and how a document becomes a netlist.
 
-	Document: { format, version, parts, wires, probes, settings, view }.
-	- parts: see Parts.js. wires: { id, points: [[x, y], ...] } in grid units, straight segments between the points.
-	- probes: { id, x, y }: a grid point whose voltage the scope draws.
-	- settings: { rate: circuit seconds per wall-clock second, dots, voltages, options: engine tolerances }.
+	File format, version 1. A saved .json and every circuit kept in the browser (Store.js) hold the same document, read
+	by the same loader (read). Units are SI and positions are grid units. A missing field takes its default.
+	format: "circuit_simulator". A file without it is not opened.
+	version: the version of this format the file was written in (see "Versions"). Default 1.
+	name: text, optional. Save writes it; Open names the new circuit after it, or after the file when it is missing.
+	parts: a list of { id, type, x, y, rotation, values }.
+	part type: a key of Parts.types.
+	part id: text, unique. Default: the type's prefix and the next free number, as R3.
+	part x and y: integers, the grid point that the part's terminal offsets (Parts.types) start from. Default 0.
+	part rotation: quarter turns clockwise on the screen, 0 to 3. Default 0.
+	part values: one number per field of the type (Parts.types[type].values), in that field's SI unit and range. A field that is missing, unreadable or out of its range takes its default (initial). A switch also has closed, true or false, default false. A push button's state is not saved: it starts released.
+	wires: a list of { id, points }. id: text, unique; default W and the next free number. points: two or more [x, y] integers, joined by straight segments. Repeated points, and points in the middle of a straight run, are dropped.
+	probes: a list of { id, x, y }, grid points whose voltage the scope draws. id: text, unique; default P and the next free number.
+	settings: { rate, dots, voltages, current_scale, options }.
+	settings rate: circuit seconds per wall-clock second, above 0. Default 1e-3.
+	settings dots: current dots on the wires, true or false. Default true.
+	settings voltages: every node's voltage on the board, true or false. Default false.
+	settings current_scale: amperes, above 0. Dots move |I| / current_scale grid squares per wall-clock second. Default 5e-3.
+	settings options: only the engine tolerances that differ from Engine.defaults, each above 0: reltol (no unit), vntol (V), abstol (A), chgtol (C), gmin (S), trtol (no unit). Defaults are not stored, so a change of default reaches old circuits.
+	view: { x, y, zoom }, or null to fit the circuit to the screen. x and y: CSS pixels, where the world's origin is on the screen. zoom: screen pixels per world unit, above 0 (a grid square is Background.grid world units). Default null.
+
+	Versions: bump version only when an older reader would misread a newer file. An optional field with a default is
+	not a reason. Each bump adds the migration from the version before (#migrations[n] turns version n into n + 1), so
+	every older file opens. A file from a newer version opens with what this version understands, and read says so.
+	read never fixes anything silently: each kind of repair it makes adds a note, which the app shows.
 
 	Connections (compile): a wire is one conductor, so all its points are one node. A part terminal or a wire's end that
 	lies anywhere on a wire joins it; two wires that only cross do not join. Terminals on the same grid point join.
@@ -26,6 +47,17 @@ class Circuit {
 
 	static settings_defaults = { rate: 1e-3, dots: true, voltages: false, current_scale: 5e-3 };
 
+	// Example circuits. Each opens as a new circuit, so an example itself never changes. Tests/run.js opens and simulates every one.
+	static examples = [
+		{ id: "led", name: "LED and switch", about: "A 5 V source, a switch, 150 Ω and a red LED: about 20 mA when the switch is closed.", build: () => Circuit.#led_example() }
+	];
+
+	// #migrations[n] turns a document of version n into version n + 1. Version 1 is the first, so there are none yet.
+	static #migrations = {};
+
+	// The engine options a document may store (see the format above).
+	static #option_keys = ["reltol", "vntol", "abstol", "chgtol", "gmin", "trtol"];
+
 
 	/////////// APIs
 
@@ -33,71 +65,133 @@ class Circuit {
 		return { format: this.format, version: this.version, parts: [], wires: [], probes: [], settings: Object.assign({ options: {} }, this.settings_defaults), view: null };
 	}
 
-	// The first board: a 5 V source, a switch, 150 Ω and a red LED (about 20 mA when the switch is closed).
-	static example() {
-		const document = this.empty();
-		const add = (type, x, y, rotation, values) => {
-			const part = Parts.create(type, x, y, document.parts);
-			part.rotation = rotation;
-			Object.assign(part.values, values || {});
-			document.parts.push(part);
-		};
-		add("dc_voltage", 4, 4, 1, { voltage: 5 });
-		add("toggle", 6, 4, 0);
-		add("resistor", 12, 4, 0, { resistance: 150 });
-		add("led_red", 18, 4, 1);
-		add("ground", 4, 8, 0);
-		add("ground", 18, 8, 0);
-		document.wires = [{ id: "W1", points: [[4, 4], [6, 4]] }, { id: "W2", points: [[10, 4], [12, 4]] }, { id: "W3", points: [[16, 4], [18, 4]] }];
-		document.probes = [{ id: "P1", x: 18, y: 4 }];
-		return document;
+	// A new document of an example, by its id in examples. Without an id, the first example: the LED board.
+	static example(id = this.examples[0].id) {
+		const entry = this.examples.find((item) => item.id === id);
+		if (!entry) throw new Error("No example named " + id + '.');
+		return entry.build();
 	}
 
 	/*
-		A document from anywhere (storage, a file), repaired: unknown part types and broken wires are dropped,
-		values outside their range or unreadable take the part's default. Never throws.
+		A document from anywhere (the browser's store, a file), migrated to this version and repaired.
+		Returns { document, name, notes }: name is the file's name field or null; notes says, in plain words, what was
+		repaired or left out (empty when nothing was). Unknown part types and broken wires are left out; a value outside
+		its range or unreadable takes its default. Never throws.
 	*/
-	static complete(data) {
+	static read(data) {
+		const notes = [];
 		const document = this.empty();
-		if (!data || typeof data !== "object") return document;
-		const integer = (value) => Number.isFinite(value) ? Math.round(value) : 0;
-		for (const item of Array.isArray(data.parts) ? data.parts : []) {
-			if (!item || !Parts.types[item.type]) continue;
-			const part = Parts.create(item.type, integer(item.x), integer(item.y), document.parts);
-			if (typeof item.id === "string" && item.id && !document.parts.some((other) => other.id === item.id)) part.id = item.id;
-			part.rotation = ((integer(item.rotation) % 4) + 4) % 4;
+		if (!data || typeof data !== "object" || Array.isArray(data)) {
+			notes.push("It holds no circuit, so it opened empty.");
+			return { document: document, name: null, notes: notes };
+		}
+		const name = typeof data.name === "string" && data.name.trim() ? data.name.trim() : null;
+		let version = data.version === undefined ? 1 : data.version;
+		if (!Number.isInteger(version) || version < 1) {
+			notes.push("Its format version, " + String(data.version) + ", is not one this tool writes, so it was read as version 1.");
+			version = 1;
+		}
+		if (version > this.version) notes.push("It was saved by a newer version of this tool (format version " + version + "). Anything this version does not understand was left out.");
+		let source = data;
+		for (let step = version; step < this.version; step++) source = this.#migrations[step](source);
+
+		const unknown_types = new Set();
+		const rounded = new Set();
+		const unreadable = new Set();
+		const renamed = [];
+		const reset = [];
+		// A grid coordinate: kept when whole, rounded (and noted) when not, 0 (and noted) when unreadable, 0 when missing.
+		const integer = (value, owner) => {
+			if (Number.isInteger(value)) return value;
+			if (value === undefined) return 0;
+			if (Number.isFinite(value)) {
+				rounded.add(owner);
+				return Math.round(value);
+			}
+			unreadable.add(owner);
+			return 0;
+		};
+		const keep_id = (item, items, fallback) => {
+			const id = item.id;
+			if (typeof id === "string" && id && !items.some((other) => other.id === id)) return id;
+			if (id !== undefined) renamed.push(String(id) + " became " + fallback);
+			return fallback;
+		};
+
+		for (const item of Array.isArray(source.parts) ? source.parts : []) {
+			if (!item || typeof item !== "object") continue;
+			if (!Parts.types[item.type]) {
+				unknown_types.add(String(item.type));
+				continue;
+			}
 			const definition = Parts.types[item.type];
+			const label = typeof item.id === "string" && item.id ? item.id : item.type;
+			const part = Parts.create(item.type, integer(item.x, label), integer(item.y, label), document.parts);
+			part.id = keep_id(item, document.parts, part.id);
+			part.rotation = ((integer(item.rotation, label) % 4) + 4) % 4;
 			const values = item.values && typeof item.values === "object" ? item.values : {};
 			for (const field of definition.values) {
 				const value = values[field.key];
 				if (Number.isFinite(value) && value >= field.min && value <= field.max) part.values[field.key] = value;
+				else if (value !== undefined) reset.push(part.id + ' ' + field.label.toLowerCase());
 			}
 			if (definition.state && !definition.state.momentary && typeof values[definition.state.key] === "boolean") part.values[definition.state.key] = values[definition.state.key];
 			if (definition.valid && definition.valid(part.values)) {
+				reset.push(part.id + ": " + definition.valid(part.values));
 				for (const field of definition.values) part.values[field.key] = field.initial;
 			}
 			document.parts.push(part);
 		}
-		for (const item of Array.isArray(data.wires) ? data.wires : []) {
-			if (!item || !Array.isArray(item.points)) continue;
-			const points = this.simplify(item.points.filter((point) => Array.isArray(point) && point.length === 2).map((point) => [integer(point[0]), integer(point[1])]));
-			if (points.length < 2) continue;
-			document.wires.push({ id: this.#free_id('W', document.wires), points: points });
+
+		let broken_wires = 0;
+		for (const item of Array.isArray(source.wires) ? source.wires : []) {
+			if (!item || typeof item !== "object" || !Array.isArray(item.points)) {
+				broken_wires++;
+				continue;
+			}
+			const label = typeof item.id === "string" && item.id ? item.id : "a wire";
+			const points = this.simplify(item.points.filter((point) => Array.isArray(point) && point.length === 2).map((point) => [integer(point[0], label), integer(point[1], label)]));
+			if (points.length < 2) {
+				broken_wires++;
+				continue;
+			}
+			document.wires.push({ id: keep_id(item, document.wires, this.#free_id('W', document.wires)), points: points });
 		}
-		for (const item of Array.isArray(data.probes) ? data.probes : []) {
-			if (!item) continue;
-			document.probes.push({ id: this.#free_id('P', document.probes), x: integer(item.x), y: integer(item.y) });
+
+		for (const item of Array.isArray(source.probes) ? source.probes : []) {
+			if (!item || typeof item !== "object") continue;
+			const label = typeof item.id === "string" && item.id ? item.id : "a probe";
+			document.probes.push({ id: keep_id(item, document.probes, this.#free_id('P', document.probes)), x: integer(item.x, label), y: integer(item.y, label) });
 		}
-		const settings = data.settings && typeof data.settings === "object" ? data.settings : {};
-		if (Number.isFinite(settings.rate) && settings.rate > 0) document.settings.rate = settings.rate;
-		if (typeof settings.dots === "boolean") document.settings.dots = settings.dots;
-		if (typeof settings.voltages === "boolean") document.settings.voltages = settings.voltages;
-		if (Number.isFinite(settings.current_scale) && settings.current_scale > 0) document.settings.current_scale = settings.current_scale;
+
+		const settings = source.settings && typeof source.settings === "object" ? source.settings : {};
+		const ignored = [];
+		const setting = (key, accept) => {
+			if (settings[key] === undefined) return;
+			if (accept(settings[key])) document.settings[key] = settings[key];
+			else ignored.push(key);
+		};
+		setting("rate", (value) => Number.isFinite(value) && value > 0);
+		setting("dots", (value) => typeof value === "boolean");
+		setting("voltages", (value) => typeof value === "boolean");
+		setting("current_scale", (value) => Number.isFinite(value) && value > 0);
 		const options = settings.options && typeof settings.options === "object" ? settings.options : {};
-		for (const key of ["reltol", "vntol", "abstol", "chgtol", "gmin", "trtol"])
+		for (const key of this.#option_keys) {
+			if (options[key] === undefined) continue;
 			if (Number.isFinite(options[key]) && options[key] > 0) document.settings.options[key] = options[key];
-		if (data.view && Number.isFinite(data.view.x) && Number.isFinite(data.view.y) && Number.isFinite(data.view.zoom) && data.view.zoom > 0) document.view = { x: data.view.x, y: data.view.y, zoom: data.view.zoom };
-		return document;
+			else ignored.push(key);
+		}
+		const view = source.view;
+		if (view && Number.isFinite(view.x) && Number.isFinite(view.y) && Number.isFinite(view.zoom) && view.zoom > 0) document.view = { x: view.x, y: view.y, zoom: view.zoom };
+
+		if (unknown_types.size) notes.push("Parts of types this version does not know were left out: " + Array.from(unknown_types).join(", ") + '.');
+		if (broken_wires) notes.push(broken_wires + (broken_wires === 1 ? " wire had" : " wires had") + " fewer than two points and " + (broken_wires === 1 ? "was" : "were") + " left out.");
+		if (reset.length) notes.push("These values were out of range, unreadable or did not fit together, so they took their defaults: " + reset.join("; ") + '.');
+		if (rounded.size) notes.push("These were not on whole grid points and were moved to the nearest: " + Array.from(rounded).join(", ") + '.');
+		if (unreadable.size) notes.push("These had unreadable positions and were placed at 0: " + Array.from(unreadable).join(", ") + '.');
+		if (renamed.length) notes.push("These names were repeated or not text, so they were renamed: " + renamed.join(", ") + '.');
+		if (ignored.length) notes.push("These settings were unreadable and kept their defaults: " + ignored.join(", ") + '.');
+		return { document: document, name: name, notes: notes };
 	}
 
 	static key(x, y) {
@@ -269,6 +363,26 @@ class Circuit {
 
 
 	/////////// Helpers
+
+	// The first board: a 5 V source, a switch, 150 Ω and a red LED (about 20 mA when the switch is closed). Tests/bench.js times it: keep it as it is.
+	static #led_example() {
+		const document = this.empty();
+		const add = (type, x, y, rotation, values) => {
+			const part = Parts.create(type, x, y, document.parts);
+			part.rotation = rotation;
+			Object.assign(part.values, values || {});
+			document.parts.push(part);
+		};
+		add("dc_voltage", 4, 4, 1, { voltage: 5 });
+		add("toggle", 6, 4, 0);
+		add("resistor", 12, 4, 0, { resistance: 150 });
+		add("led_red", 18, 4, 1);
+		add("ground", 4, 8, 0);
+		add("ground", 18, 8, 0);
+		document.wires = [{ id: "W1", points: [[4, 4], [6, 4]] }, { id: "W2", points: [[10, 4], [12, 4]] }, { id: "W3", points: [[16, 4], [18, 4]] }];
+		document.probes = [{ id: "P1", x: 18, y: 4 }];
+		return document;
+	}
 
 	static #free_id(prefix, items) {
 		let number = 1;
