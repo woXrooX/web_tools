@@ -31,6 +31,17 @@
 	(Library.replacements).
 	The parts placed last are a small setting in localStorage (#recent_key), not part of any circuit: when localStorage
 	refuses, the list lasts for this page only.
+
+	Copy and paste (roadmap step 2.3), as in infinite_canvas. The in-page clipboard (#clipboard) is a copy ready to
+	paste (Clipboard.js); it outlives a switch to another circuit. Copy and cut also write its text, a circuit file's,
+	to the system clipboard, for other tabs. Ctrl + C, X and V work through the browser's copy, cut and paste events,
+	and the keys themselves, since some browsers skip those events when no text is selected: a key's copy or cut
+	happens at once, and a paste whose event does not come within 120 ms pastes the in-page copy. The Copy and Paste
+	buttons at the top of the sidebar's footer do the same for a touch screen with no keyboard; Paste reads the system
+	clipboard where the browser allows, else pastes the in-page copy. Pasted text that is the in-page copy's own (the
+	same text) pastes the in-page copy, which becomes the copies just pasted, so the next paste steps on from them;
+	other circuit text becomes the in-page copy, and what Circuit.read repaired in it stays in the sidebar until
+	dismissed. Text that is no circuit pastes nothing, and says so.
 */
 class App {
 	/////////////////////////// Static
@@ -106,6 +117,14 @@ class App {
 	static #net_members = null;
 	// The junction dots and open ends the board draws (Circuit.junctions): { compiled, marks }, or, while something is dragged, { compiled: null, marks }, until the next change.
 	static #junctions = null;
+	// The in-page clipboard: a copy ready to paste (Clipboard.js), or null; and its text as the system clipboard has it.
+	static #clipboard = null;
+	static #clipboard_text = null;
+	// Whether the paste event came after Ctrl + V; and the text of a cut the key just made, for the cut event that follows it.
+	static #paste_handled = false;
+	static #cut_text = null;
+	// What Circuit.read repaired in the last pasted text, kept until dismissed or another circuit opens.
+	static #paste_notes = [];
 
 	// Milliseconds of its thread's time the simulation may use per request: in the worker it never blocks the page; on the page it shares each frame with drawing.
 	static #budgets = { worker: 16, page: 12 };
@@ -119,7 +138,7 @@ class App {
 
 	// Builds the page, then opens the circuit that was opened last (#open_first).
 	static async start() {
-		for (const id of ["board", "viewport", "scope", "scope_canvas", "scope_window", "scope_toggle", "tool_grid", "run_button", "reset_button", "rate_select", "status_box", "context_panel", "readout", "empty", "empty_example", "undo_button", "redo_button", "zoom_out", "zoom_in", "zoom_label", "fit_button", "voltages_button", "dots_button", "open_button", "save_button", "validate_button", "clear_button", "file_input", "collapse_button", "validation_dialog", "validation_body", "validation_run", "validation_close", "validation_summary", "circuit_button", "circuit_name", "circuit_menu", "circuit_rename", "circuit_list", "circuit_new", "circuit_duplicate", "circuit_delete", "example_list", "toast", "toast_message", "toast_action", "quick_add", "quick_input", "quick_results", "quick_note", "shortcuts_button", "shortcuts_dialog", "shortcuts_close"])
+		for (const id of ["board", "viewport", "scope", "scope_canvas", "scope_window", "scope_toggle", "tool_grid", "run_button", "reset_button", "rate_select", "status_box", "context_panel", "readout", "empty", "empty_example", "undo_button", "redo_button", "zoom_out", "zoom_in", "zoom_label", "fit_button", "voltages_button", "dots_button", "open_button", "save_button", "validate_button", "clear_button", "file_input", "collapse_button", "validation_dialog", "validation_body", "validation_run", "validation_close", "validation_summary", "circuit_button", "circuit_name", "circuit_menu", "circuit_rename", "circuit_list", "circuit_new", "circuit_duplicate", "circuit_delete", "example_list", "toast", "toast_message", "toast_action", "quick_add", "quick_input", "quick_results", "quick_note", "shortcuts_button", "shortcuts_dialog", "shortcuts_close", "copy_button", "paste_button"])
 			this.#elements[id] = document.getElementById(id);
 		this.document = Circuit.empty();
 		this.#recent = this.#read_recent();
@@ -268,6 +287,49 @@ class App {
 
 	static hover_changed(world) {
 		this.#hover_world = world;
+	}
+
+	// A short message at the bottom of the page, such as why a turn was not made (Editor.turn_selection).
+	static notify(message) {
+		this.#toast(message);
+	}
+
+	/*
+		Copies the selection into the in-page clipboard and its text to the system clipboard. False when nothing is
+		selected. From the keys (keys true), text selected on the page wins: it is copied as text, as usual.
+	*/
+	static copy(keys = false) {
+		if (keys && this.#text_selected()) return false;
+		const copy = Editor.copy();
+		if (!copy) return false;
+		this.#clipboard = copy;
+		this.#share();
+		this.#update_chrome();
+		return true;
+	}
+
+	// Cuts the selection (Editor.cut): the same as copy, then what the copy took is removed. False when nothing is selected.
+	static cut(keys = false) {
+		if (keys && this.#text_selected()) return false;
+		const copy = Editor.cut();
+		if (!copy) return false;
+		this.#clipboard = copy;
+		this.#share();
+		// The cut event that follows the key, in the same task, puts the same text on the system clipboard.
+		this.#cut_text = this.#clipboard_text;
+		setTimeout(() => {
+			this.#cut_text = null;
+		}, 0);
+		this.#update_chrome();
+		return true;
+	}
+
+	// Ctrl + V: the paste event pastes what the system clipboard holds; when it has not come within 120 ms, the in-page copy is pasted.
+	static paste_soon() {
+		this.#paste_handled = false;
+		setTimeout(() => {
+			if (!this.#paste_handled) this.#paste_in_page();
+		}, 120);
 	}
 
 	/*
@@ -464,9 +526,8 @@ class App {
 		}
 		if (selected.length > 1) {
 			panel.append(this.#make('p', { class: "context_label" }, [selected.length + " items"]));
-			const row = this.#make("div", { class: "row" }, []);
-			row.append(this.#button("Rotate", () => Editor.rotate_selection(), "Rotate the selected parts (R)"), this.#button("Delete", () => Editor.delete_selection(), "Delete (Delete key)"));
-			panel.append(row);
+			panel.append(this.#turn_row());
+			panel.append(this.#make('p', { class: "about" }, ["They turn and flip as a group, about their middle, with their wires attached. Copy takes them with the wires between their parts."]));
 			return;
 		}
 		const id = selected[0];
@@ -550,6 +611,7 @@ class App {
 		this.record = record;
 		this.document = read.document;
 		this.#load_notes = notes.concat(read.notes);
+		this.#paste_notes = [];
 		this.#pristine = false;
 		this.#dirty = false;
 		Editor.clear_history();
@@ -676,6 +738,71 @@ class App {
 		this.#toast_timer = setTimeout(() => {
 			elements.toast.hidden = true;
 		}, action ? 6000 : 3000);
+	}
+
+	// Puts the in-page copy's text on the system clipboard as well, for Ctrl + V, the Paste button and other tabs.
+	static #share() {
+		this.#clipboard_text = Clipboard.text(this.#clipboard);
+		if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(this.#clipboard_text).catch(() => {});
+	}
+
+	// Pastes the in-page copy, which then becomes the copies just pasted, so the next paste steps on from them. False when there is none.
+	static #paste_in_page() {
+		if (!this.#clipboard) {
+			this.#toast("Nothing to paste.");
+			return false;
+		}
+		const pasted = Editor.paste(this.#clipboard);
+		if (pasted) this.#clipboard = pasted;
+		this.#update_chrome();
+		return Boolean(pasted);
+	}
+
+	/*
+		Pastes clipboard text: the in-page copy's own text pastes the in-page copy; other circuit text (Clipboard.read)
+		becomes the in-page copy and is pasted, with what was repaired in it shown; empty text pastes the in-page copy;
+		any other text pastes nothing, and says so.
+	*/
+	static #paste_text(text) {
+		if (text === this.#clipboard_text || !text.trim()) return this.#paste_in_page();
+		const read = Clipboard.read(text);
+		if (!read) {
+			this.#toast("Nothing to paste: the clipboard holds no parts or wires.");
+			return false;
+		}
+		this.#clipboard = read.fragment;
+		this.#clipboard_text = text;
+		this.#paste_notes = read.notes;
+		if (read.notes.length) this.#render_status();
+		return this.#paste_in_page();
+	}
+
+	// The Paste button reads the system clipboard where the browser allows it, else pastes the in-page copy.
+	static async #paste_from_system() {
+		if (!navigator.clipboard || !navigator.clipboard.readText) {
+			this.#paste_in_page();
+			return;
+		}
+		let text = null;
+		try {
+			text = await navigator.clipboard.readText();
+		}
+		catch (error) {
+			this.#paste_in_page();
+			return;
+		}
+		this.#paste_text(text);
+	}
+
+	// Whether a clipboard event belongs to a field or a dialog, where text is copied and pasted as usual.
+	static #editable(target) {
+		return Boolean(target && target.closest && target.closest("input, textarea, select, dialog, [contenteditable]"));
+	}
+
+	// Whether text is selected on the page (a note in the sidebar, say), which Ctrl + C then copies as text.
+	static #text_selected() {
+		const selection = window.getSelection ? window.getSelection() : null;
+		return Boolean(selection && !selection.isCollapsed && selection.toString().trim());
 	}
 
 	// The circuit menu: the open circuit's name, every circuit (by name), New, Duplicate, Delete, and the examples.
@@ -1017,6 +1144,9 @@ class App {
 		elements.voltages_button.setAttribute("aria-pressed", String(this.document.settings.voltages));
 		elements.dots_button.classList.toggle("on", this.document.settings.dots);
 		elements.dots_button.setAttribute("aria-pressed", String(this.document.settings.dots));
+		elements.copy_button.disabled = !Editor.selection.size;
+		// A browser that can read the system clipboard may find a copy from another tab.
+		elements.paste_button.disabled = !(navigator.clipboard && navigator.clipboard.readText) && !this.#clipboard;
 		elements.empty.hidden = this.document.parts.length > 0 || this.document.wires.length > 0;
 		this.tool_changed();
 	}
@@ -1131,6 +1261,32 @@ class App {
 			if (this.#toast_action) this.#toast_action();
 		});
 
+		// Copy and paste (see the header): the buttons, and the browser's clipboard events on the board and the sidebar.
+		elements.copy_button.addEventListener("click", () => {
+			if (this.copy()) this.#toast("Copied.");
+		});
+		elements.paste_button.addEventListener("click", () => this.#paste_from_system());
+		document.addEventListener("copy", (event) => {
+			if (this.#editable(event.target) || !this.copy(true)) return;
+			event.preventDefault();
+			event.clipboardData.setData("text/plain", this.#clipboard_text);
+		});
+		document.addEventListener("cut", (event) => {
+			if (this.#editable(event.target)) return;
+			// After Ctrl + X the cut is made: its text goes on the clipboard. From a menu, the cut happens here.
+			const text = this.#cut_text || (this.cut(true) ? this.#clipboard_text : null);
+			this.#cut_text = null;
+			if (!text) return;
+			event.preventDefault();
+			event.clipboardData.setData("text/plain", text);
+		});
+		document.addEventListener("paste", (event) => {
+			if (this.#editable(event.target)) return;
+			this.#paste_handled = true;
+			event.preventDefault();
+			this.#paste_text(event.clipboardData ? event.clipboardData.getData("text/plain") : '');
+		});
+
 		// Quick add: typing searches, the arrows choose, Enter places or jumps, Escape closes.
 		elements.quick_input.addEventListener("input", () => {
 			this.#quick.active = 0;
@@ -1224,12 +1380,13 @@ class App {
 		add("error", "Not simulated", this.status.errors);
 		add("warning", "Warning", this.status.warnings);
 		add("notice", "Note", this.status.notices);
-		// What Circuit.read repaired in the open circuit: one note, kept until dismissed or another circuit opens.
-		if (this.#load_notes.length) {
-			const note = this.#make("div", { class: "status notice", role: "status" }, [this.#make("strong", {}, ["Repaired when opened"])]);
-			for (const line of this.#load_notes) note.append(this.#make('p', {}, [line]));
+		// What Circuit.read repaired in the open circuit, or in the text pasted last: one note each, kept until dismissed or another circuit opens.
+		for (const [title, lines, forget] of [["Repaired when opened", this.#load_notes, () => this.#load_notes = []], ["Repaired when pasted", this.#paste_notes, () => this.#paste_notes = []]]) {
+			if (!lines.length) continue;
+			const note = this.#make("div", { class: "status notice", role: "status" }, [this.#make("strong", {}, [title])]);
+			for (const line of lines) note.append(this.#make('p', {}, [line]));
 			const dismiss = this.#button("Dismiss", () => {
-				this.#load_notes = [];
+				forget();
 				this.#render_status();
 			}, "Hide this note");
 			dismiss.classList.add("link");
@@ -1573,9 +1730,19 @@ class App {
 			});
 			panel.append(this.#make("section", {}, [this.#make("h2", {}, ["Replace"]), select, this.#make('p', { class: "about" }, ["With a part that has the same pins: it keeps this one's place and wires, with its own default values. Undo brings this one back."])]));
 		}
+		panel.append(this.#turn_row());
+	}
+
+	// Rotate, the two flips and Delete, for the selection: what R, F, Shift + F and Delete do (Editor.turn_selection).
+	static #turn_row() {
 		const row = this.#make("div", { class: "row" }, []);
-		row.append(this.#button("Rotate", () => Editor.rotate_selection(), "Rotate (R)"), this.#button("Delete", () => Editor.delete_selection(), "Delete (Delete key)"));
-		panel.append(row);
+		const flip = (label, kind, name, keys) => {
+			const button = this.#button(label, () => Editor.turn_selection(kind), name + " (" + keys + ')');
+			button.setAttribute("aria-label", name);
+			return button;
+		};
+		row.append(this.#button("Rotate", () => Editor.rotate_selection(), "Rotate a quarter turn clockwise (R)"), flip("Flip ↔", "left_right", "Flip left to right", 'F'), flip("Flip ↕", "top_bottom", "Flip top to bottom", "Shift + F"), this.#button("Delete", () => Editor.delete_selection(), "Delete (Delete key)"));
+		return row;
 	}
 
 	static #render_wire(panel, wire) {
@@ -1677,7 +1844,7 @@ class App {
 		if (Parts.types[part.type].model) return "the anode";
 		if (part.type.endsWith("_voltage")) return "the + end";
 		if (part.type === "dc_current") return "the end the current enters";
-		return "the end that is on the left before rotating";
+		return "the end that is on the left before rotating and flipping";
 	}
 
 	static #svg(name) {

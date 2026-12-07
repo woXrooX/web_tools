@@ -275,13 +275,14 @@ class Board {
 		context.setTransform(this.ratio, 0, 0, this.ratio, 0, 0);
 	}
 
-	// Context in the part's own frame: grid units, rotated.
+	// Context in the part's own frame: grid units, flipped (when the part is) and rotated, as Parts.place places a point.
 	static #part_frame(context, part) {
 		const scale = this.ratio * this.view.zoom * this.grid;
 		const turns = ((part.rotation % 4) + 4) % 4;
 		const cos = [1, 0, -1, 0][turns];
 		const sin = [0, 1, 0, -1][turns];
-		context.setTransform(scale * cos, scale * sin, -scale * sin, scale * cos, this.ratio * (this.view.x + this.view.zoom * this.grid * part.x), this.ratio * (this.view.y + this.view.zoom * this.grid * part.y));
+		const mirror = part.flip ? -1 : 1;
+		context.setTransform(scale * cos * mirror, scale * sin * mirror, -scale * sin, scale * cos, this.ratio * (this.view.x + this.view.zoom * this.grid * part.x), this.ratio * (this.view.y + this.view.zoom * this.grid * part.y));
 	}
 
 	static #draw_part(context, part, reading, color, alpha) {
@@ -334,7 +335,7 @@ class Board {
 			}
 			if (shape.text || shape.wave) texts.push(shape);
 		}
-		// Text and waveform glyphs stay upright: drawn at their rotated position, unrotated.
+		// Text and waveform glyphs stay upright and readable: drawn at their place (Parts.place), neither rotated nor mirrored.
 		for (const shape of texts) {
 			const center = shape.wave ? [2, 0] : shape.at;
 			const [gx, gy] = Parts.place(part, center[0], center[1]);

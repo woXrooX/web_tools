@@ -1,8 +1,10 @@
 /*
 	circuit_simulator: the parts a person places on the board.
 
-	A part on the board: { id, type, x, y, rotation, values }. x and y are grid squares (Background.grid world units each);
-	rotation is quarter turns clockwise. Every type lists:
+	A part on the board: { id, type, x, y, rotation, flip, values }. x and y are grid squares (Background.grid world units
+	each); rotation is quarter turns clockwise; flip, when true, mirrors the part left to right in its own frame, before
+	its rotation (roadmap step 2.3), and is left out when false. place is the one function that applies them; the board
+	draws a symbol in the same frame. Every type lists:
 	- label: its name. prefix: the start of its ids (R for R1).
 	- category: a key of categories, where the library lists it.
 	- words: search words beyond its name, prefix, category and model (Library.js).
@@ -10,7 +12,9 @@
 	- source: where its model comes from (Parts.source). A vendor part's comes from Models.js instead.
 	- quick: the value fields quick add sets, in order (Library.js); without it, every value field in order. The first is its main value.
 	- terminals: grid points in the part's own frame, before rotation. Terminal 0 is the first node of its elements.
-	- box: the part's extent in its own frame, for hit testing.
+	- box: the part's extent in its own frame, for hit testing. It covers the whole symbol: a wire that follows a turned
+	  part is routed outside every box (Wiring.path), and a terminal faces out through the side of the box nearest to it
+	  (outward).
 	- body: for two-terminal parts, the stretch of the axis the symbol covers; current dots run on the leads around it.
 	- values: what a person can set, each with its unit and allowed range. Defaults are the part's settings, not physics.
 	- about: what the model is and what it leaves out (protocol: "Honest interface").
@@ -325,9 +329,10 @@ class Parts {
 		return prefix + number;
 	}
 
-	// A point of the part's frame, rotated and placed, in grid units.
+	// A point of the part's frame, flipped (when the part is), rotated and placed, in grid units.
 	static place(part, x, y) {
 		const turns = ((part.rotation % 4) + 4) % 4;
+		if (part.flip) x = -x;
 		let rx = x;
 		let ry = y;
 		if (turns === 1) {
@@ -354,6 +359,43 @@ class Parts {
 		const box = this.types[part.type].box;
 		const corners = [this.place(part, box[0], box[1]), this.place(part, box[2], box[3])];
 		return { left: Math.min(corners[0][0], corners[1][0]), top: Math.min(corners[0][1], corners[1][1]), right: Math.max(corners[0][0], corners[1][0]), bottom: Math.max(corners[0][1], corners[1][1]) };
+	}
+
+	/*
+		A part's rotation and flip after it is turned on the board (roadmap step 2.3), as { rotation, flip }. kind:
+		"rotate", a quarter turn clockwise; "left_right", a mirror across an upright line; "top_bottom", a mirror across a
+		level one. On the board a part is R^rotation F^flip, where R turns a quarter clockwise and F mirrors its own frame
+		left to right (place). A mirror M across an upright line is F, and M R = R^-1 M, so M R^r F^f = R^-r F^(f + 1); a
+		mirror across a level line is R^2 M. Where its grid point goes is the caller's (Wiring.turn).
+	*/
+	static oriented(part, kind) {
+		const rotation = ((part.rotation % 4) + 4) % 4;
+		const flip = Boolean(part.flip);
+		if (kind === "rotate") return { rotation: (rotation + 1) % 4, flip: flip };
+		if (kind === "left_right") return { rotation: (4 - rotation) % 4, flip: !flip };
+		return { rotation: (6 - rotation) % 4, flip: !flip };
+	}
+
+	// Sets a part's rotation and flip; a part that is not flipped has no flip field (see the header).
+	static orient(part, orientation) {
+		part.rotation = orientation.rotation;
+		if (orientation.flip) part.flip = true;
+		else delete part.flip;
+	}
+
+	// The way a terminal faces out of its part on the board, [dx, dy] of length 1: toward the side of its box nearest to it.
+	static outward(part, index) {
+		const definition = this.types[part.type];
+		const [x, y] = definition.terminals[index];
+		const box = definition.box;
+		const sides = [[x - box[0], -1, 0], [box[2] - x, 1, 0], [y - box[1], 0, -1], [box[3] - y, 0, 1]];
+		let nearest = sides[0];
+		for (const side of sides) {
+			if (side[0] < nearest[0]) nearest = side;
+		}
+		const at = this.place(part, x, y);
+		const out = this.place(part, x + nearest[1], y + nearest[2]);
+		return [out[0] - at[0], out[1] - at[1]];
 	}
 
 	// The short value shown beside the part: "1 kΩ", "5 V", "1N4148".

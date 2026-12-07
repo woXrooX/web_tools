@@ -117,15 +117,15 @@ class Library {
 	}
 
 	/*
-		A part of another type in a placed part's place: the same grid point and rotation, so its pins land where the old
-		one's were and its wires stay connected. It keeps the old id when the prefixes match (V1 stays V1), otherwise
+		A part of another type in a placed part's place: the same grid point, rotation and flip, so its pins land where the
+		old one's were and its wires stay connected. It keeps the old id when the prefixes match (V1 stays V1), otherwise
 		takes the next free id of its own prefix. Its values are the new type's defaults. null when the pins differ.
 	*/
 	static replacement(part, type, parts) {
 		if (!this.replacements(part.type).includes(type)) return null;
 		const created = Parts.create(type, part.x, part.y, parts.filter((item) => item !== part));
 		if (Parts.types[type].prefix === Parts.types[part.type].prefix) created.id = part.id;
-		created.rotation = part.rotation;
+		Parts.orient(created, { rotation: part.rotation, flip: Boolean(part.flip) });
 		return created;
 	}
 

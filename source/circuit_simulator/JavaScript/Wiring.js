@@ -26,11 +26,45 @@
 	  things. So a move or a drag never loses a connection.
 	- finish merges a stub into a wire it continues in a straight line when nothing else meets them there, and removes
 	  the changed wires that shrank to a point.
+
+	Turning (turn, roadmap step 2.3) rotates a selection a quarter turn clockwise, or flips it left to right or top to
+	bottom, as a group, and changes no connection:
+	- The selection's grid points (its parts' terminals, its wires' points, its probes) turn about their middle. A
+	  flip's mirror line is always on a grid line or halfway between two, so grid points stay grid points. A quarter
+	  turn keeps them so only about a grid point or the middle of a grid square; when the middle is neither, the
+	  pivot is half a square from it, on a side set by the parity of the middle's coordinates, so that four turns bring
+	  everything back exactly (#pivot). Each part's grid point turns with the rest and its rotation and flip follow
+	  (Parts.oriented). A wire not selected with both ends on what turns turns with it.
+	- A wire with one end on what turns follows it, unless that end stays where it was. Only its last segment, the one
+	  to that end, changes: a new path (path) runs to where the end went from a point of that segment, at most as far
+	  back as the first point where something else touches the segment (keeping that contact), or from the corner
+	  before it when nothing does. The path goes around every part's body, through no terminal or wire vertex, never
+	  along another wire or turning on one, so it joins nothing on its way, and its last leg comes into a terminal along
+	  the terminal's lead when that costs no more (Parts.outward).
+	- The contacts of everything that changes are kept as a move keeps them, with stubs, and here the stubs take the
+	  same paths. Then finish.
+	- A turn that would still change the connections (a turned part landing on a conductor it did not touch, such as
+	  a flipped part's end on the ground symbol at its other end, or a path that finds no way through) is not made:
+	  turn says which two conductors it would join, and the editor leaves the board as it was and says why.
+	A path (path, A* search on grid points) costs one per grid square and #bend_cost per bend, so it takes the fewest
+	bends first, then the shortest way. It searches a box around its two ends, widened once when nothing is found.
 	A conductor is { kind: "wire", id } or { kind: "terminal", part, index }; its shape is { points, wire }, where a
 	terminal's points are its one grid point.
 */
 class Wiring {
 	/////////////////////////// Static
+
+	/////////// Variables
+
+	// A bend costs as much as this many grid squares of a path's length.
+	static #bend_cost = 3;
+	// The grid squares a path's search reaches past the box of its two ends: the first, then the second when nothing was found.
+	static #margins = [6, 20];
+	// The most grid points a path's search may look at; a larger box is not searched.
+	static #largest_area = 250000;
+	// The four ways a path moves: right, down, left, up.
+	static #directions = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+
 
 	/////////// APIs
 
@@ -189,6 +223,96 @@ class Wiring {
 		}
 		plan.stubs = [];
 		return removed;
+	}
+
+	/*
+		Turns a selection (a Set of ids of parts, wires and probes) as a group, kind "rotate", "left_right" or
+		"top_bottom" (see the header), in place, finished as a move is. Returns null when the selection holds no part and
+		no wire, else { removed, joined }: removed, the ids of the wires finish removed; joined, null when every
+		connection is as it was, else { kind: "joined" or "split", names: the ids of two parts or wires it joined or
+		split, a turned one first }. When joined is not null the document holds the turn anyway: the caller keeps it
+		only when joined is null.
+	*/
+	static turn(document, selection, kind) {
+		const parts = document.parts.filter((part) => selection.has(part.id));
+		const wires = document.wires.filter((wire) => selection.has(wire.id));
+		const probes = document.probes.filter((probe) => selection.has(probe.id));
+		if (!parts.length && !wires.length) return null;
+		const before = this.#groups(document);
+		const points = [];
+		for (const part of parts) points.push(...Parts.terminals(part));
+		for (const wire of wires) points.push(...wire.points);
+		for (const probe of probes) points.push([probe.x, probe.y]);
+		const map = this.#turning(points, kind);
+		// What turns: its parts' terminals, by grid point (with the part and the terminal, for the way it faces after), and every point of its wires.
+		const terminals = new Map();
+		for (const part of parts)
+			Parts.terminals(part).forEach(([x, y], index) => {
+				const key = Circuit.key(x, y);
+				if (!terminals.has(key)) terminals.set(key, { part: part, index: index });
+			});
+		const moving = (point) => terminals.has(Circuit.key(point[0], point[1])) || wires.some((wire) => this.#on_wire(point, wire.points));
+		const whole = wires.slice();
+		const followers = [];
+		for (const wire of document.wires) {
+			if (selection.has(wire.id)) continue;
+			const first = moving(wire.points[0]);
+			const last = moving(wire.points[wire.points.length - 1]);
+			if (first && last) whole.push(wire);
+			else if (first || last) followers.push({ wire: wire, points: this.#copy(wire.points), first: first, last: last });
+		}
+		// What turns together keeps its contacts unchanged; the contacts of everything else that changes are listed.
+		const rigid = new Set();
+		for (const part of parts)
+			Parts.terminals(part).forEach((point, index) => rigid.add(this.#name({ kind: "terminal", part: part.id, index: index })));
+		for (const wire of whole) rigid.add(this.#name({ kind: "wire", id: wire.id }));
+		const changing = new Set(rigid);
+		for (const entry of followers) changing.add(this.#name({ kind: "wire", id: entry.wire.id }));
+		const contacts = this.#contacts(document, changing, rigid);
+		for (const part of parts) {
+			const [x, y] = map([part.x, part.y]);
+			const orientation = Parts.oriented(part, kind);
+			part.x = x;
+			part.y = y;
+			Parts.orient(part, orientation);
+		}
+		for (const wire of whole) wire.points = wire.points.map(map);
+		for (const probe of probes) [probe.x, probe.y] = map([probe.x, probe.y]);
+		// Every wire that follows keeps its points up to the corner before its moving end, then each gets its path in turn.
+		for (const entry of followers) {
+			entry.ordered = entry.last ? entry.points : entry.points.slice().reverse();
+			entry.wire.points = entry.ordered.slice(0, -1);
+		}
+		for (const entry of followers) entry.wire.points = this.#follow(document, entry, map, terminals);
+		const plan = { followers: followers, contacts: contacts, stubs: [], route: true };
+		this.#keep_contacts(document, plan);
+		const removed = this.finish(document, plan);
+		return { removed: removed, joined: this.#joined(before, this.#groups(document), selection) };
+	}
+
+	/*
+		An orthogonal path between two grid points that joins nothing on its way, by the rules of Circuit.connections: it
+		passes through no part terminal, no wire vertex and no grid point inside a part's box, never runs along another
+		wire and never turns on one; it may cross a wire. Its ends may lie on anything. The fewest bends, then the
+		shortest (see the header). options: { incoming: [dx, dy], the way a wire arrives at from when the path continues
+		it, so going straight on costs no bend and going back is not allowed; arrive: [dx, dy], the way the terminal at to
+		faces out of its part, so coming in along it costs one less; end: the old end of a wire's last segment, which
+		runs level or upright from from, when the path replaces that segment: the path may then start at end (unless
+		something is there now) or at a grid point of the segment, going the segment's way, as far back as the first
+		point where something touches it (which keeps that contact), or from from when nothing does; each start costs
+		the length of segment it keeps, and the path never comes back onto the segment }. Returns the path's points,
+		simplified, from where it starts, or null when none was found.
+	*/
+	static path(document, from, to, options = {}) {
+		if (from[0] === to[0] && from[1] === to[1]) return [from.slice()];
+		const reach = options.end ? [from, to, options.end] : [from, to];
+		for (const margin of this.#margins) {
+			const box = { left: Math.min(...reach.map((point) => point[0])) - margin, right: Math.max(...reach.map((point) => point[0])) + margin, top: Math.min(...reach.map((point) => point[1])) - margin, bottom: Math.max(...reach.map((point) => point[1])) + margin };
+			if ((box.right - box.left + 1) * (box.bottom - box.top + 1) > this.#largest_area) return null;
+			const found = this.#search(document, from, to, options, box);
+			if (found) return found;
+		}
+		return null;
 	}
 
 
@@ -354,7 +478,7 @@ class Wiring {
 	/*
 		After a change: every listed contact that no longer touches, between conductors no longer connected through
 		anything else, gets a stub wire (see the header). The stubs' ids are kept from one call to the next, so a drag's
-		stub keeps its name while the pointer moves.
+		stub keeps its name while the pointer moves. With plan.route (a turn), each stub takes a path (path).
 	*/
 	static #keep_contacts(document, plan) {
 		let lookup = this.#lookup(document);
@@ -385,7 +509,8 @@ class Wiring {
 			// Both pass through that point without a vertex there, a crossing: the stub runs to the changed wire's nearest vertex.
 			if (target[0] === start[0] && target[1] === start[1]) target = this.#nearest({ points: changed.points, wire: false }, start);
 			if (target[0] === start[0] && target[1] === start[1]) continue;
-			const points = this.#stub(document, start, target, other);
+			// A turn's stubs take paths that join nothing on their way (path); a move's take one bend (#stub).
+			const points = (plan.route && this.path(document, start, target)) || this.#stub(document, start, target, other);
 			const id = ids[plan.stubs.length] || Circuit.next_wire_id(document);
 			if (!ids.includes(id)) ids.push(id);
 			document.wires.push({ id: id, points: points });
@@ -509,5 +634,314 @@ class Wiring {
 			return true;
 		}
 		return false;
+	}
+
+	// The map of a turn of a selection whose grid points are points (see the header): from a grid point to a grid point.
+	static #turning(points, kind) {
+		let left = Infinity;
+		let right = -Infinity;
+		let top = Infinity;
+		let bottom = -Infinity;
+		for (const [x, y] of points) {
+			left = Math.min(left, x);
+			right = Math.max(right, x);
+			top = Math.min(top, y);
+			bottom = Math.max(bottom, y);
+		}
+		// Twice the middle, so it stays an integer.
+		const twice = [left + right, top + bottom];
+		if (kind === "left_right") return ([x, y]) => [twice[0] - x, y];
+		if (kind === "top_bottom") return ([x, y]) => [x, twice[1] - y];
+		// A quarter turn clockwise about the pivot p: (x, y) to (p.x + p.y - y, p.y - p.x + x).
+		const pivot = this.#pivot(twice);
+		const sum = (pivot[0] + pivot[1]) / 2;
+		const difference = (pivot[1] - pivot[0]) / 2;
+		return ([x, y]) => [sum - y, difference + x];
+	}
+
+	/*
+		Twice the point a quarter turn turns about, from twice the middle of the selection. The middle itself when it is a
+		grid point or the middle of a grid square (twice its coordinates sum to an even number). Otherwise one coordinate
+		is a half, and the pivot is half a square from it along that axis: toward lower values when the middle's other
+		coordinate plus the half one's floor is even, else higher. Then the pivot's offset from the middle turns with the
+		selection, e(k + 1) = R e(k), so four turns move the middle by the sum of R e(k) - e(k), which is zero: four turns
+		bring every point back exactly (Tests/wires.js checks it).
+	*/
+	static #pivot(twice) {
+		const [x2, y2] = twice;
+		const even = (number) => ((number % 2) + 2) % 2 === 0;
+		if (even(x2 + y2)) return [x2, y2];
+		if (!even(x2)) return [x2 - (even((x2 - 1) / 2 + y2 / 2) ? 1 : -1), y2];
+		return [x2, y2 - (even(x2 / 2 + (y2 - 1) / 2) ? 1 : -1)];
+	}
+
+	/*
+		The new points of a wire that follows a turn with one end (see the header). entry.ordered: its points before the
+		turn with the moving end last; the document holds it, for now, without that end. An end that stays where it was
+		keeps the wire as it was. Otherwise a path runs to the end's new place from its last segment (path with end): from
+		the corner before the end, or from any point after the last one where something touches that segment, where the
+		wire is then cut. When no path is found, the wire is stretched as a move stretches it, and turn finds out what that
+		joined.
+	*/
+	static #follow(document, entry, map, terminals) {
+		const ordered = entry.ordered;
+		const end = ordered[ordered.length - 1];
+		const target = map(end);
+		if (target[0] === end[0] && target[1] === end[1]) return this.#copy(entry.points);
+		const kept = ordered.slice(0, -1);
+		const anchor = kept[kept.length - 1];
+		let incoming = null;
+		if (kept.length > 1) {
+			const before = kept[kept.length - 2];
+			if (before[0] === anchor[0] || before[1] === anchor[1]) incoming = [Math.sign(anchor[0] - before[0]), Math.sign(anchor[1] - before[1])];
+		}
+		const terminal = terminals.get(Circuit.key(end[0], end[1]));
+		const arrive = terminal ? Parts.outward(terminal.part, terminal.index) : null;
+		const route = this.path(document, anchor, target, { incoming: incoming, arrive: arrive, end: end });
+		const points = route ? Circuit.simplify(kept.concat(route)) : this.stretch(ordered, false, true, [target[0] - end[0], target[1] - end[1]]);
+		return entry.last ? points : points.reverse();
+	}
+
+	// Every conductor's group of connected conductors (Circuit.connections): Map(name -> the group's key).
+	static #groups(document) {
+		const connections = Circuit.connections(document);
+		const groups = new Map();
+		for (const terminal of connections.terminals) groups.set(this.#name({ kind: "terminal", part: terminal.part.id, index: terminal.index }), connections.find(terminal.key));
+		for (const wire of document.wires) groups.set(this.#name({ kind: "wire", id: wire.id }), connections.find(Circuit.key(wire.points[0][0], wire.points[0][1])));
+		return groups;
+	}
+
+	/*
+		What a change did to the connections, from the groups before and after it (#groups): null when every group is as
+		it was, else { kind: "joined" or "split", names: [a, b] }, the ids of a part or wire of each of two groups that it
+		joined (or of one group that it split). Conductors that are new (stubs) or gone (a wire shrunk to a point) are left
+		out. For the names, a turned part comes first, then a part that did not turn and is not that one, then a wire.
+	*/
+	static #joined(before, after, selection) {
+		const label = (name) => {
+			const conductor = this.#conductor(name);
+			return conductor.kind === "wire" ? conductor.id : conductor.part;
+		};
+		const rank = (name, other) => {
+			const conductor = this.#conductor(name);
+			if (conductor.kind === "wire") return 3;
+			if (other === null) return selection.has(conductor.part) ? 0 : 1;
+			if (conductor.part === other) return 4;
+			return selection.has(conductor.part) ? 2 : 1;
+		};
+		// The best name in a group of before for the message, not other when another is there.
+		const pick = (group, other) => {
+			let best = null;
+			for (const [name, key] of before) {
+				if (key !== group || !after.has(name)) continue;
+				if (best === null || rank(name, other) < rank(best, other)) best = name;
+			}
+			return label(best);
+		};
+		const into = new Map();
+		const out_of = new Map();
+		for (const [name, group] of after) {
+			if (!before.has(name)) continue;
+			const old = before.get(name);
+			if (into.has(group) && into.get(group) !== old) {
+				const first = pick(into.get(group), null);
+				return { kind: "joined", names: [first, pick(old, first)] };
+			}
+			into.set(group, old);
+			if (out_of.has(old) && out_of.get(old) !== group) {
+				const first = pick(old, null);
+				return { kind: "split", names: [first, label(name) === first ? label(out_of.get(old)) : label(name)] };
+			}
+			out_of.set(old, group);
+		}
+		return null;
+	}
+
+	/*
+		The grid points and wire runs a path may not use inside a box (see path): blocked, keys of the terminals, the wire
+		vertices and the grid points strictly inside a part's box; no_turn, keys of grid points on a slanted wire (old
+		files), where a path may cross but not turn; rows and columns, Map(row or column -> [[low, high]]) of the level
+		and upright wire segments.
+	*/
+	static #obstacles(document, box) {
+		const blocked = new Set();
+		const no_turn = new Set();
+		const rows = new Map();
+		const columns = new Map();
+		const inside = (x, y) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+		const push = (map, key, span) => {
+			if (!map.has(key)) map.set(key, []);
+			map.get(key).push(span);
+		};
+		for (const part of document.parts) {
+			const bounds = Parts.bounds(part);
+			if (bounds.right < box.left || bounds.left > box.right || bounds.bottom < box.top || bounds.top > box.bottom) continue;
+			for (const [x, y] of Parts.terminals(part)) blocked.add(Circuit.key(x, y));
+			for (let x = Math.max(Math.floor(bounds.left) + 1, box.left); x < bounds.right && x <= box.right; x++)
+				for (let y = Math.max(Math.floor(bounds.top) + 1, box.top); y < bounds.bottom && y <= box.bottom; y++) blocked.add(Circuit.key(x, y));
+		}
+		for (const wire of document.wires) {
+			const points = wire.points;
+			for (const [x, y] of points)
+				if (inside(x, y)) blocked.add(Circuit.key(x, y));
+			for (let index = 0; index < points.length - 1; index++) {
+				const a = points[index];
+				const b = points[index + 1];
+				const low = [Math.min(a[0], b[0]), Math.min(a[1], b[1])];
+				const high = [Math.max(a[0], b[0]), Math.max(a[1], b[1])];
+				if (high[0] < box.left || low[0] > box.right || high[1] < box.top || low[1] > box.bottom) continue;
+				if (a[1] === b[1]) push(rows, a[1], [low[0], high[0]]);
+				else if (a[0] === b[0]) push(columns, a[0], [low[1], high[1]]);
+				else {
+					// Its grid points, one lattice step apart.
+					const dx = b[0] - a[0];
+					const dy = b[1] - a[1];
+					const steps = this.#gcd(Math.abs(dx), Math.abs(dy));
+					for (let step = 0; step <= steps; step++) {
+						const x = a[0] + dx / steps * step;
+						const y = a[1] + dy / steps * step;
+						if (inside(x, y)) no_turn.add(Circuit.key(x, y));
+					}
+				}
+			}
+		}
+		return { blocked: blocked, no_turn: no_turn, rows: rows, columns: columns };
+	}
+
+	static #gcd(a, b) {
+		while (b) [a, b] = [b, a % b];
+		return a;
+	}
+
+	/*
+		A* over grid points in a box (see path). A state is a grid point and the way the path last moved (4 before its
+		first move); its cost is the path's length plus #bend_cost for each bend, plus one for coming into a terminal across
+		its lead. The estimate, the distance left plus one bend when the point shares neither row nor column with to, is
+		never more than the true cost, so the first path to reach to is a cheapest one. Ties go to the point nearer to,
+		then to the state found first, so the search repeats exactly.
+	*/
+	static #search(document, from, to, options, box) {
+		const { blocked, no_turn, rows, columns } = this.#obstacles(document, box);
+		const directions = this.#directions;
+		const bend = this.#bend_cost;
+		const width = box.right - box.left + 1;
+		const height = box.bottom - box.top + 1;
+		const way = (vector) => vector ? directions.findIndex(([dx, dy]) => dx === vector[0] && dy === vector[1]) : -1;
+		// Whether a run of a row or a column covers the stretch from low to high.
+		const covered = (map, line, low, high) => {
+			const spans = map.get(line);
+			return spans ? spans.some(([a, b]) => a <= low && high <= b) : false;
+		};
+		const on_wire = (x, y) => covered(rows, y, x, x) || covered(columns, x, y, y) || no_turn.has(Circuit.key(x, y));
+		const incoming = way(options.incoming);
+		// The way a path moves when it comes into to along its lead, from outside the part.
+		const along_lead = options.arrive ? way([-options.arrive[0], -options.arrive[1]]) : -1;
+		const estimate = (x, y) => Math.abs(x - to[0]) + Math.abs(y - to[1]) + (x !== to[0] && y !== to[1] ? bend : 0);
+		const state = (x, y, direction) => ((y - box.top) * width + (x - box.left)) * 5 + direction;
+		const best = new Float64Array(width * height * 5).fill(Infinity);
+		const parent = new Int32Array(width * height * 5).fill(-1);
+		// A binary heap of [cost + estimate, estimate, order, state, cost].
+		const heap = [];
+		let order = 0;
+		const before = (a, b) => a[0] !== b[0] ? a[0] < b[0] : a[1] !== b[1] ? a[1] < b[1] : a[2] < b[2];
+		const push = (entry) => {
+			heap.push(entry);
+			let index = heap.length - 1;
+			while (index > 0) {
+				const up = (index - 1) >> 1;
+				if (!before(heap[index], heap[up])) break;
+				[heap[index], heap[up]] = [heap[up], heap[index]];
+				index = up;
+			}
+		};
+		const pop = () => {
+			const top = heap[0];
+			const last = heap.pop();
+			if (heap.length) {
+				heap[0] = last;
+				let index = 0;
+				for (;;) {
+					const left = index * 2 + 1;
+					const right = left + 1;
+					let smallest = index;
+					if (left < heap.length && before(heap[left], heap[smallest])) smallest = left;
+					if (right < heap.length && before(heap[right], heap[smallest])) smallest = right;
+					if (smallest === index) break;
+					[heap[index], heap[smallest]] = [heap[smallest], heap[index]];
+					index = smallest;
+				}
+			}
+			return top;
+		};
+		/*
+			Where it may start (see path): from; or, with end, the free points of the segment from end back toward from,
+			each costing the length of segment it keeps, so the search weighs the whole new wire. That walk stops at the
+			first point where something touches the segment, which may start the path but keeps its contact; from starts
+			it only when nothing touches the segment, so no contact on it is ever dropped.
+		*/
+		const starts = [];
+		const end = options.end;
+		let reached = true;
+		if (end && (end[0] === from[0] || end[1] === from[1])) {
+			const back = [Math.sign(from[0] - end[0]), Math.sign(from[1] - end[1])];
+			const onward = way([-back[0], -back[1]]);
+			for (let point = end.slice(); point[0] !== from[0] || point[1] !== from[1]; point = [point[0] + back[0], point[1] + back[1]]) {
+				const kept = Math.abs(point[0] - from[0]) + Math.abs(point[1] - from[1]);
+				const taken = blocked.has(Circuit.key(point[0], point[1]));
+				// Something on the end now does not stop the walk: it came with the turn.
+				if (taken && point[0] === end[0] && point[1] === end[1]) continue;
+				starts.push([point, onward, kept]);
+				if (!taken) continue;
+				reached = false;
+				break;
+			}
+			// The path never comes back onto the segment it replaces, whose kept part stays.
+			for (let point = end.slice(); point[0] !== from[0] || point[1] !== from[1]; point = [point[0] + back[0], point[1] + back[1]]) blocked.add(Circuit.key(point[0], point[1]));
+		}
+		if (reached) starts.push([from, incoming < 0 ? 4 : incoming, 0]);
+		for (const [point, direction, kept] of starts) {
+			const start = state(point[0], point[1], direction);
+			if (kept >= best[start]) continue;
+			best[start] = kept;
+			push([kept + estimate(point[0], point[1]), estimate(point[0], point[1]), order++, start, kept]);
+		}
+		while (heap.length) {
+			const [, , , current, cost] = pop();
+			if (cost > best[current]) continue;
+			const direction = current % 5;
+			const cell = (current - direction) / 5;
+			const x = box.left + cell % width;
+			const y = box.top + (cell - cell % width) / width;
+			if (x === to[0] && y === to[1]) {
+				const points = [];
+				for (let at = current; at >= 0; at = parent[at]) {
+					const place = (at - at % 5) / 5;
+					points.push([box.left + place % width, box.top + (place - place % width) / width]);
+				}
+				return Circuit.simplify(points.reverse());
+			}
+			const at_start = x === from[0] && y === from[1];
+			for (let next = 0; next < 4; next++) {
+				if (direction < 4 && next === (direction + 2) % 4) continue;
+				const nx = x + directions[next][0];
+				const ny = y + directions[next][1];
+				if (nx < box.left || nx > box.right || ny < box.top || ny > box.bottom) continue;
+				const arriving = nx === to[0] && ny === to[1];
+				if (!arriving && blocked.has(Circuit.key(nx, ny))) continue;
+				// Never along another wire.
+				if (next % 2 === 0 ? covered(rows, y, Math.min(x, nx), Math.max(x, nx)) : covered(columns, x, Math.min(y, ny), Math.max(y, ny))) continue;
+				const turning = direction < 4 && next !== direction;
+				// Never a corner on another wire, which would join it.
+				if (turning && !at_start && on_wire(x, y)) continue;
+				let total = cost + 1 + (turning ? bend : 0);
+				if (arriving && along_lead >= 0 && next !== along_lead) total += 1;
+				const following = state(nx, ny, next);
+				if (total >= best[following]) continue;
+				best[following] = total;
+				parent[following] = current;
+				push([total + estimate(nx, ny), estimate(nx, ny), order++, following, total]);
+			}
+		}
+		return null;
 	}
 }

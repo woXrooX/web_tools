@@ -19,6 +19,15 @@
 	With no pointer on the board, the outline starts on the free spot nearest the middle of the view, never on a part
 	or a wire (#free_middle).
 
+	Turning (roadmap step 2.3): R rotates the selection a quarter turn clockwise, F flips it left to right and Shift + F
+	top to bottom, as a group about its middle, with its wires attached (Wiring.turn). A turn is worked out on a copy of
+	the board; when it would change a connection, the board stays as it was and a toast names what it would join. While
+	placing, R and F turn the outline instead.
+	Copy and paste (roadmap step 2.3, Clipboard.js): copy takes the selection with the wires between its parts, cut
+	removes what its copy took, paste adds copies with fresh names where they touch nothing (Clipboard.landing) and
+	selects them, and duplicate is a copy pasted at once that leaves the clipboard alone. App.js keeps the clipboard and
+	talks to the system's.
+
 	Every edit goes through remember() first, so undo restores the board exactly. Flipping a switch is operating the
 	circuit, not editing it, so it is not an undo step.
 */
@@ -46,6 +55,7 @@ class Editor {
 	static #redo = [];
 	static #last_pointer = null;
 	static #placing_rotation = 0;
+	static #placing_flip = false;
 	// The grid point under the middle of the outline the keyboard moves, or null while the pointer leads it.
 	static #key_ghost = null;
 	// A wire being drawn by taps: { points (its start and corners), posture, previous (the last grid point that steered its bend) }, or null.
@@ -120,6 +130,7 @@ class Editor {
 		this.placing = tool === "place" ? type : null;
 		this.placing_values = tool === "place" && values ? Object.assign({}, values) : null;
 		this.#placing_rotation = this.placing && Parts.types[type].rotation ? Parts.types[type].rotation : 0;
+		this.#placing_flip = false;
 		this.#key_ghost = null;
 		this.preview = {};
 		this.hover = null;
@@ -261,20 +272,87 @@ class Editor {
 		App.changed("edit");
 	}
 
-	// A quarter turn clockwise about the first selected part's first terminal, so terminals stay on grid points.
+	// A quarter turn clockwise: of the selection as a group, its wires attached (Wiring.turn); while placing, of the outline.
 	static rotate_selection() {
+		this.turn_selection("rotate");
+	}
+
+	/*
+		Turns the selection as a group, kind "rotate", "left_right" (a flip across an upright line) or "top_bottom", with
+		its wires attached (Wiring.turn): one undo step. The turn is worked out on a copy of the board, and kept only when
+		every connection stays as it was; otherwise the board is left as it was and a toast says what it would join.
+		While placing, the outline turns instead, its middle where it was.
+	*/
+	static turn_selection(kind) {
 		if (this.tool === "place") {
-			this.#placing_rotation = (this.#placing_rotation + 1) % 4;
+			const orientation = Parts.oriented({ rotation: this.#placing_rotation, flip: this.#placing_flip }, kind);
+			this.#placing_rotation = orientation.rotation;
+			this.#placing_flip = orientation.flip;
 			if (this.#key_ghost) this.preview.ghost = this.#ghost_at(this.#key_ghost);
 			else if (this.#last_pointer) this.#update_ghost(this.#last_pointer);
 			App.request_draw();
 			return;
 		}
-		const parts = App.document.parts.filter((part) => this.selection.has(part.id));
-		if (!parts.length) return;
+		if (this.#action || this.#drawing || !this.selection.size) return;
+		const circuit = App.document;
+		const draft = JSON.parse(JSON.stringify({ parts: circuit.parts, wires: circuit.wires, probes: circuit.probes }));
+		const result = Wiring.turn(draft, this.selection, kind);
+		if (!result) return;
+		if (result.joined) {
+			App.notify(this.#turn_refusal(kind, result.joined));
+			return;
+		}
 		this.remember();
-		for (const part of parts) part.rotation = (part.rotation + 1) % 4;
+		circuit.parts = draft.parts;
+		circuit.wires = draft.wires;
+		circuit.probes = draft.probes;
+		if (result.removed.length) this.selection = new Set(Array.from(this.selection).filter((id) => !result.removed.includes(id)));
 		App.changed("edit");
+	}
+
+	// What a copy of the selection takes (Clipboard.take), or null when nothing is selected.
+	static copy() {
+		if (this.#action || this.#drawing) return null;
+		return Clipboard.take(App.document, this.selection);
+	}
+
+	// Copies the selection and removes exactly what the copy took: one undo step. Returns the copy, or null.
+	static cut() {
+		const copy = this.copy();
+		if (!copy) return null;
+		const circuit = App.document;
+		const ids = new Set(Clipboard.ids(copy));
+		this.remember();
+		circuit.parts = circuit.parts.filter((part) => !ids.has(part.id));
+		circuit.wires = circuit.wires.filter((wire) => !ids.has(wire.id));
+		circuit.probes = circuit.probes.filter((probe) => !ids.has(probe.id));
+		this.selection = new Set();
+		App.changed("edit");
+		return copy;
+	}
+
+	/*
+		Pastes a copy (a fragment of Clipboard.js) where Clipboard.landing puts it, with fresh names, and selects it: one
+		undo step. The view follows it when it lands partly out of view. Returns the copies as pasted, for the next paste
+		to step on from, or null.
+	*/
+	static paste(copy) {
+		if (!copy || this.#action || !Clipboard.ids(copy).length) return null;
+		if (this.#drawing) this.#finish_drawing();
+		if (this.tool !== "select") this.set_tool("select");
+		const circuit = App.document;
+		const shift = Clipboard.landing(circuit, copy, this.#view_box(), this.pointer_grid() || this.#view_middle());
+		this.remember();
+		const pasted = Clipboard.place(circuit, copy, shift);
+		this.selection = new Set(pasted.ids);
+		this.#follow_box(Clipboard.box(pasted.copy));
+		App.changed("edit");
+		return pasted.copy;
+	}
+
+	// A copy of the selection pasted at once, one step from it (as paste lands it); the clipboard is left alone.
+	static duplicate() {
+		this.paste(this.copy());
 	}
 
 	// Flips a switch, or presses or releases a push button. Not an undo step.
@@ -898,7 +976,7 @@ class Editor {
 	static #ghost_at(grid) {
 		const part = Parts.create(this.placing, 0, 0, App.document.parts);
 		if (this.placing_values) Object.assign(part.values, this.placing_values);
-		part.rotation = this.#placing_rotation;
+		Parts.orient(part, { rotation: this.#placing_rotation, flip: this.#placing_flip });
 		const offset = this.#middle_offset(part);
 		part.x = grid[0] - offset[0];
 		part.y = grid[1] - offset[1];
@@ -1014,6 +1092,22 @@ class Editor {
 		return Board.to_grid(Board.to_world({ x: Board.width / 2, y: (Board.height - App.covered_bottom()) / 2 }));
 	}
 
+	// The area the board shows, above the scope, in grid units: { left, top, right, bottom }.
+	static #view_box() {
+		const near = Board.to_world({ x: 0, y: 0 });
+		const far = Board.to_world({ x: Board.width, y: Board.height - App.covered_bottom() });
+		return { left: near.x / Board.grid, top: near.y / Board.grid, right: far.x / Board.grid, bottom: far.y / Board.grid };
+	}
+
+	// The toast for a turn that would change a connection: Wiring.turn's joined, { kind, names }.
+	static #turn_refusal(kind, joined) {
+		const [verb, done] = kind === "rotate" ? ["rotate", "Not rotated"] : ["flip", "Not flipped"];
+		const [first, second] = joined.names;
+		if (joined.kind === "split") return done + ": it would disconnect " + first + " from " + second + '.';
+		if (first === second) return done + ": it would connect the ends of " + first + ". Move what touches them first.";
+		return done + ": it would connect " + first + " to " + second + ". Move them apart first, or select both and " + verb + " them together.";
+	}
+
 	// A probe lands on the nearest wire or terminal point, else on the nearest grid point.
 	static #probe_point(world) {
 		const circuit = App.document;
@@ -1060,6 +1154,24 @@ class Editor {
 		if (command && key === 's') {
 			event.preventDefault();
 			App.save_file();
+			return;
+		}
+		// Copy, cut and paste go on to the browser's clipboard events, which App.js also answers, so they are not prevented.
+		if (command && key === 'c') {
+			App.copy(true);
+			return;
+		}
+		if (command && key === 'x') {
+			App.cut(true);
+			return;
+		}
+		if (command && key === 'v') {
+			App.paste_soon();
+			return;
+		}
+		if (command && key === 'd') {
+			event.preventDefault();
+			this.duplicate();
 			return;
 		}
 		if (command) return;
@@ -1116,6 +1228,10 @@ class Editor {
 		}
 		if (key === 'r') {
 			this.rotate_selection();
+			return;
+		}
+		if (key === 'f') {
+			this.turn_selection(event.shiftKey ? "top_bottom" : "left_right");
 			return;
 		}
 		if (event.shiftKey && event.code === "Digit1") {

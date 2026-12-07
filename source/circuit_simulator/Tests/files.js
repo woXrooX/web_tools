@@ -2,7 +2,8 @@
 	circuit_simulator: tests of saved files and of the examples, run by run.js in Node (roadmap step 1.2).
 
 	The validation tests (Validation.js) check the physics. These check the rest of what must never break: every file
-	this tool has written still opens unchanged, the loader lists what it repairs, and every example opens and simulates.
+	this tool has written still opens unchanged (as the version this tool writes now: only its version number changes),
+	the loader lists what it repairs, and every example opens and simulates.
 	Each test returns checks in the validation tests' shape, { label, value, limit, unit, passed }, so run.js prints
 	both alike.
 	Files/milestone_1.json is a file in the format milestone 1's Save wrote: every part type, rotations, values off their
@@ -26,39 +27,45 @@ function tests(lookup) {
 	// A document as text, the way a file holds it.
 	const text = (document) => JSON.stringify(document);
 	const reopen = (document) => circuit.read(JSON.parse(text(document)));
+	// A document as this version reads it when nothing needs repair: the same, with this version's number.
+	const current = (document) => Object.assign(JSON.parse(text(document)), { version: circuit.version });
 	return [
 		{
 			id: "file_milestone_1",
 			group: "Files",
 			title: "A milestone 1 file",
-			about: "Files/milestone_1.json, saved in milestone 1's format, opens unchanged, with nothing repaired.",
+			about: "Files/milestone_1.json, saved in milestone 1's format (version 1), opens unchanged, with nothing repaired: only its version number becomes the one this tool writes.",
 			run: () => {
 				const read = circuit.read(JSON.parse(fixture_text));
-				return [same("Document", text(read.document), text(JSON.parse(fixture_text))), no_notes("Repairs", read.notes)];
+				return [same("Document, as version " + circuit.version, text(read.document), text(current(JSON.parse(fixture_text)))), no_notes("Repairs", read.notes)];
 			}
 		},
 		{
 			id: "file_autosave",
 			group: "Files",
 			title: "Milestone 1's autosave",
-			about: "The same circuit as milestone 1 kept it in localStorage (compact JSON, no name) opens unchanged. In the browser, it becomes Circuit 1 on the first start.",
+			about: "The same circuit as milestone 1 kept it in localStorage (compact JSON, no name) opens unchanged, as this version's. In the browser, it becomes Circuit 1 on the first start.",
 			run: () => {
 				const stored = text(JSON.parse(fixture_text));
 				const read = circuit.read(JSON.parse(stored));
-				return [same("Document", text(read.document), stored), same("Name", read.name, null), no_notes("Repairs", read.notes)];
+				return [same("Document, as version " + circuit.version, text(read.document), text(current(JSON.parse(stored)))), same("Name", read.name, null), no_notes("Repairs", read.notes)];
 			}
 		},
 		{
 			id: "file_round_trip",
 			group: "Files",
 			title: "Save and open again",
-			about: "Every example, and the milestone 1 file, saved and opened again: the same document, with nothing repaired.",
+			about: "Every example, the milestone 1 file and a circuit with flipped parts, saved and opened again: the same document (the milestone 1 file as this version's), with nothing repaired.",
 			run: () => {
 				const checks = [];
-				const documents = circuit.examples.map((example) => [example.name, example.build()]).concat([["milestone_1.json", JSON.parse(fixture_text)]]);
+				// The LED example with its resistor flipped left to right and its LED top to bottom, as Wiring.turn leaves parts.
+				const flipped = circuit.example("led");
+				flipped.parts.find((part) => part.id === "R1").flip = true;
+				Object.assign(flipped.parts.find((part) => part.id === "D1"), { rotation: 1, flip: true });
+				const documents = circuit.examples.map((example) => [example.name, example.build()]).concat([["milestone_1.json", JSON.parse(fixture_text)], ["Flipped parts", flipped]]);
 				for (const [name, document] of documents) {
 					const read = reopen(document);
-					checks.push(same(name, text(read.document), text(document)), no_notes(name + " repairs", read.notes));
+					checks.push(same(name, text(read.document), text(current(document))), no_notes(name + " repairs", read.notes));
 				}
 				return checks;
 			}
@@ -67,11 +74,12 @@ function tests(lookup) {
 			id: "file_versions",
 			group: "Files",
 			title: "Format versions",
-			about: "No version means version 1, with no note. A newer version opens what this version understands and says so. A version that cannot exist is read as version 1 and says so.",
+			about: "No version means version 1, with no note. Every older version opens with no note. A newer version opens what this version understands and says so. A version that cannot exist is read as version 1 and says so.",
 			run: () => {
 				const base = { format: "circuit_simulator", parts: [], wires: [] };
 				return [
 					no_notes("No version field", circuit.read(base).notes),
+					no_notes("Version 1", circuit.read(Object.assign({ version: 1 }, base)).notes),
 					no_notes("Version " + circuit.version, circuit.read(Object.assign({ version: circuit.version }, base)).notes),
 					has_note("Version " + (circuit.version + 1), circuit.read(Object.assign({ version: circuit.version + 1 }, base)).notes, "newer version"),
 					has_note("Version 0", circuit.read(Object.assign({ version: 0 }, base)).notes, "read as version 1"),
@@ -83,14 +91,14 @@ function tests(lookup) {
 			id: "file_repairs",
 			group: "Files",
 			title: "Repairs are listed",
-			about: "A file with an unknown part type, a value out of range, a position off the grid, a repeated name, a one-point wire and an unreadable setting: each repair has its note, and what can be kept is kept.",
+			about: "A file with an unknown part type, a value out of range, a position off the grid, a repeated name, an unreadable flip, a one-point wire and an unreadable setting: each repair has its note, and what can be kept is kept.",
 			run: () => {
 				const read = circuit.read({
 					format: "circuit_simulator",
 					version: 1,
 					parts: [
 						{ id: "R1", type: "resistor", x: 2.4, y: 3, rotation: 0, values: { resistance: -5 } },
-						{ id: "R1", type: "resistor", x: 8, y: 3, rotation: 0, values: { resistance: 470 } },
+						{ id: "R1", type: "resistor", x: 8, y: 3, rotation: 0, flip: "yes", values: { resistance: 470 } },
 						{ id: "Q1", type: "transistor_from_the_future", x: 0, y: 0 }
 					],
 					wires: [{ id: "W1", points: [[0, 0]] }, { id: "W2", points: [[2, 3], [8, 3]] }],
@@ -102,6 +110,8 @@ function tests(lookup) {
 					has_note("Value out of range", read.notes, "R1 resistance"),
 					has_note("Off the grid", read.notes, "nearest"),
 					has_note("Repeated name", read.notes, "R1 became R2"),
+					has_note("Unreadable flip", read.notes, "R2 flip"),
+					same("Unreadable flip: not flipped", read.document.parts[1].flip, undefined),
 					has_note("Wire with one point", read.notes, "1 wire had fewer than two points"),
 					has_note("Unreadable setting", read.notes, "rate"),
 					same("Kept parts", parts.map((part) => part.id + ' ' + part.x + ' ' + part.values.resistance).join(", "), "R1 2 1000, R2 8 470"),

@@ -1014,6 +1014,10 @@
 
 		<div class="sidebar_foot">
 			<div class="row">
+				<button type="button" id="copy_button" title="Copy the selection, with the wires between its parts (Ctrl + C)">Copy</button>
+				<button type="button" id="paste_button" title="Paste (Ctrl + V)">Paste</button>
+			</div>
+			<div class="row">
 				<button type="button" id="undo_button" aria-label="Undo" title="Undo (Ctrl + Z)"></button>
 				<button type="button" id="redo_button" aria-label="Redo" title="Redo (Ctrl + Shift + Z)"></button>
 				<span class="gap"></span>
@@ -1094,6 +1098,7 @@
 				<dt><kbd>Enter</kbd></dt><dd>Place it where its outline is: under the pointer, or where the arrows moved it. The next one waits beside it, on a free spot.</dd>
 				<dt><kbd>←</kbd> <kbd>↑</kbd> <kbd>→</kbd> <kbd>↓</kbd></dt><dd>Move the outline one grid square; with <kbd>Shift</kbd>, four</dd>
 				<dt><kbd>R</kbd></dt><dd>Turn it a quarter turn</dd>
+				<dt><kbd>F</kbd>, <kbd>Shift</kbd> <kbd>F</kbd></dt><dd>Flip it left to right, or top to bottom</dd>
 				<dt><kbd>Esc</kbd></dt><dd>Stop placing; so does another tool</dd>
 			</dl>
 		</section>
@@ -1115,7 +1120,12 @@
 				<dt>Drag a wire</dt><dd>Move that segment sideways; the wire stays joined to everything it touched</dd>
 				<dt><kbd>←</kbd> <kbd>↑</kbd> <kbd>→</kbd> <kbd>↓</kbd></dt><dd>Move the selection one grid square; with <kbd>Shift</kbd>, four. Its wires stay attached, as in a drag.</dd>
 				<dt><kbd>Delete</kbd> <kbd>Backspace</kbd></dt><dd>Delete the selection</dd>
-				<dt><kbd>R</kbd></dt><dd>Turn the selection a quarter turn</dd>
+				<dt><kbd>R</kbd></dt><dd>Turn the selection a quarter turn clockwise, as a group about its middle. Its wires stay attached; a turn that would connect anything new is not made, and says why.</dd>
+				<dt><kbd>F</kbd>, <kbd>Shift</kbd> <kbd>F</kbd></dt><dd>Flip the selection left to right, or top to bottom, the same way</dd>
+				<dt><kbd>Ctrl</kbd> <kbd>C</kbd></dt><dd>Copy the selection, with the wires between its parts</dd>
+				<dt><kbd>Ctrl</kbd> <kbd>X</kbd></dt><dd>Cut: copy, then remove what was copied</dd>
+				<dt><kbd>Ctrl</kbd> <kbd>V</kbd></dt><dd>Paste, with new names: one step from the original when that is in view, else under the pointer, and always where it touches nothing. Also in another circuit or tab.</dd>
+				<dt><kbd>Ctrl</kbd> <kbd>D</kbd></dt><dd>Duplicate: copy and paste at once, leaving the clipboard as it was</dd>
 				<dt><kbd>Ctrl</kbd> <kbd>Z</kbd></dt><dd>Undo</dd>
 				<dt><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Z</kbd>, <kbd>Ctrl</kbd> <kbd>Y</kbd></dt><dd>Redo</dd>
 				<dt><kbd>Ctrl</kbd> <kbd>S</kbd></dt><dd>Save as .json</dd>
@@ -1137,6 +1147,8 @@
 			<dl>
 				<dt>Tap a part, then the board</dt><dd>Places it. It stays ready for the next tap until Stop, <kbd>Esc</kbd> or another tool.</dd>
 				<dt>Tap a wire</dt><dd>Selects it and shows its whole net: every wire and part end on it, with its name and voltage. The pointer over a wire, or a hovering Pencil, shows it too.</dd>
+				<dt>Rotate, Flip ↔, Flip ↕</dt><dd>In the sidebar, for the selection: what <kbd>R</kbd>, <kbd>F</kbd> and <kbd>Shift</kbd> <kbd>F</kbd> do</dd>
+				<dt>Copy, Paste</dt><dd>At the bottom of the sidebar: what <kbd>Ctrl</kbd> <kbd>C</kbd> and <kbd>Ctrl</kbd> <kbd>V</kbd> do. Paste reads what another tab copied where the browser allows it.</dd>
 				<dt>Pencil</dt><dd>Always uses the tool. Once it has touched the board, fingers only pan and pinch, so a resting palm never edits.</dd>
 				<dt>Two fingers</dt><dd>Pan, and pinch to zoom</dd>
 			</dl>
@@ -1168,6 +1180,7 @@
 <script src="JavaScript/Circuit.js"></script>
 <script src="JavaScript/Wiring.js"></script>
 <script src="JavaScript/Library.js"></script>
+<script src="JavaScript/Clipboard.js"></script>
 <script src="JavaScript/Store.js"></script>
 <script src="JavaScript/Runner.js"></script>
 <script src="JavaScript/Board.js"></script>
@@ -1315,17 +1328,18 @@
 		JavaScript/Simulation.js: one running simulation: an Engine that answers commands (load, advance, switch, probes, validate) with snapshots of plain data. The same code runs in the worker and on the page.
 		JavaScript/Worker.js (not a script tag; Runner.js starts it): the background worker. It imports the engine files and Simulation.js in this order and answers Runner's commands.
 		Reference/ (never loaded by the page): the ngspice netlists and make_reference.py, which writes Reference.js (python3 make_reference.py /path/to/ngspice). Keep them: they reproduce the reference data, and new tests add netlists here.
-		Tests/ (never loaded by the page): run.js runs every test in Node (node Tests/run.js [test id ...]): the validation tests, then files.js, the tests of saved files and examples, then simulation.js, the tests of the simulation the worker runs, then library.js, the tests of the part library, then wires.js, the tests of wires (the connection rules on tricky geometry, drawing, moving and dragging, a seeded fuzz of edits, the example Junctions and crossings); bench.js times fixed circuits and shows the matrix's counts and memory (node Tests/bench.js [samples] [dense]; dense times the reference LU); load.js loads the tool's scripts for them, in the page's order, and checks Worker.js's list. Files/milestone_1.json is a file in milestone 1's format: keep it as it is. They use Validation.format (the panel's number format) and Validation.netlist (the test circuits).
+		Tests/ (never loaded by the page): run.js runs every test in Node (node Tests/run.js [test id ...]): the validation tests, then files.js, the tests of saved files and examples, then simulation.js, the tests of the simulation the worker runs, then library.js, the tests of the part library, then wires.js, the tests of wires (the connection rules on tricky geometry, drawing, moving and dragging, a seeded fuzz of edits, the example Junctions and crossings; turning parts and selections, a seeded fuzz of turns), then clipboard.js, the tests of copy and paste (what a copy takes, fresh names, where a paste lands with a seeded fuzz, the clipboard's text, a pasted circuit simulated); bench.js times fixed circuits and shows the matrix's counts and memory (node Tests/bench.js [samples] [dense]; dense times the reference LU); load.js loads the tool's scripts for them, in the page's order, and checks Worker.js's list. Files/milestone_1.json is a file in milestone 1's format: keep it as it is. They use Validation.format (the panel's number format) and Validation.netlist (the test circuits).
 		Interface:
 		JavaScript/Spectrum.js: an LED's glow color from its dominant wavelength (CIE).
-		JavaScript/Parts.js: the part catalog: symbols, values, netlist elements, ratings, and for the library each part's category, search words, one-line summary, model source and quick fields.
+		JavaScript/Parts.js: the part catalog: symbols, values, netlist elements, ratings, and for the library each part's category, search words, one-line summary, model source and quick fields; where a part's points go (place: its flip, then its rotation), its orientation after a turn (oriented) and the way each terminal faces (outward).
 		JavaScript/Circuit.js: the document and its file format (each field's unit and default, versions, migrations), the loader (read, which lists its repairs), the examples, the connection rules (connections, their one implementation, and junctions, where the dots go), compile (document to netlist) and wire current flows.
-		JavaScript/Wiring.js: wires as the editor draws and changes them, without the DOM: the orthogonal route and the side of its bend, moving a selection with the wires that follow it, dragging a segment, the contacts every edit keeps (stubs), and finishing an edit (merges, wires shrunk to a point).
+		JavaScript/Wiring.js: wires as the editor draws and changes them, without the DOM: the orthogonal route and the side of its bend, moving a selection with the wires that follow it, dragging a segment, the contacts every edit keeps (stubs), and finishing an edit (merges, wires shrunk to a point); turning a selection (rotate, flip) with the wires that follow it, paths that join nothing on their way (path, an A* search), and the check that a turn changed no connection.
 		JavaScript/Library.js: the part library without the DOM: search by name, search word, part number and value; the values quick add reads; parts on the board by name; the types that can replace a part; the recent parts.
+		JavaScript/Clipboard.js: copy and paste without the DOM: what a copy takes (the selection and the wires between its parts), the clipboard's text (a circuit file), where a paste lands (clear of everything on the board), and fresh names for the copies.
 		JavaScript/Store.js: the circuits kept in this browser (IndexedDB, or memory when storage is unavailable), and the hand-over of milestone 1's localStorage circuit.
 		JavaScript/Runner.js: runs the simulation in the background worker, or on the page when no worker can start; sends commands in order and drops the answers of older circuits.
 		JavaScript/Board.js: camera, drawing (also the junction dots, the touched net and the marks of wiring), hit testing. JavaScript/Scope.js: the scope.
-		JavaScript/Editor.js: input, tools, moving (through Wiring.js, also by the arrow keys), wiring by drag, by taps and from the keyboard, dragging segments, the net a touch shows, placing (armed until Escape; from the keyboard on free spots), replacing a part, undo (while a wire is drawn, of its last corner). JavaScript/App.js: start-up, the run loop (asks the simulation for circuit time, shows its snapshots), sidebar, the part library and quick add, the touched net (its wires, part ends, name and voltage) and a wire's net in its panel, statistics, the circuit menu, saving, files, toasts, validation panel, the keys and gestures sheet.
+		JavaScript/Editor.js: input, tools, moving (through Wiring.js, also by the arrow keys), wiring by drag, by taps and from the keyboard, dragging segments, the net a touch shows, placing (armed until Escape; from the keyboard on free spots), replacing a part, turning (R, F, Shift + F, through Wiring.turn; while placing, the outline), copy, cut, paste and duplicate (through Clipboard.js), undo (while a wire is drawn, of its last corner). JavaScript/App.js: start-up, the run loop (asks the simulation for circuit time, shows its snapshots), sidebar, the part library and quick add, the touched net (its wires, part ends, name and voltage) and a wire's net in its panel, statistics, the circuit menu, saving, files, toasts, validation panel, the keys and gestures sheet, the clipboard (the in-page copy, the system clipboard, the browser's clipboard events, the Copy and Paste buttons).
 		index.html: the page, its styles, the keys and gestures sheet (every key Editor.js handles) and this protocol.
 
 		INVARIANTS
@@ -1347,7 +1361,7 @@
 		Library.js has no DOM, like Parts.js and Circuit.js: Tests/load.js loads it with them. Every part type has a category, search words, a one-line summary and its model's source, and Tests/library.js finds each by its name, its value and every search word, so a part that cannot be found fails a test.
 		Quick add reads values as the value fields read them (Units.parse) and never guesses: a value a part cannot take is refused with the reason, and a word that is no value gets a note.
 		Placing never selects, and the place tool stays armed until Escape, Stop or another tool. With no pointer on the board, a part placed from the keyboard lands on a free spot (no part or wire within one grid square), never on another part, whose terminals it would join unseen.
-		A replacement keeps the part's grid point and rotation, so its pins stay where they were: only types with the same pins at the same places are offered (Library.replacements).
+		A replacement keeps the part's grid point, rotation and flip, so its pins stay where they were: only types with the same pins at the same places are offered (Library.replacements).
 		Keys pressed in an open dialog stay in the dialog; they never edit the board.
 		The keys and gestures sheet in index.html lists every key Editor.js handles: change both together.
 		The connection rules have one implementation, Circuit.connections: compile, the junction dots (Circuit.junctions), the touched net (compile's group_of) and the editor's checks (Wiring.js) all use it. A part terminal, or a wire's end or corner, anywhere on a wire joins it; wires that only cross never join.
@@ -1355,6 +1369,12 @@
 		Moving loses no connection: moving a selection (by drag or the arrow keys) and dragging a segment keep every contact between conductors, with a stub wire where two that touched no longer do and nothing else connects them (Wiring.js). An edit can make a connection, where a moved part, a dragged wire or a wire that follows lands on another conductor, as anything placed there would, and its junction dot shows it. Tests/wires.js checks both, on tricky geometry and with a seeded fuzz.
 		A wire drawn by taps is not in the document until it ends, as one undo step; undo while drawing takes back its last corner, never an earlier edit.
 		Junction dots are computed once per change (App), never per frame, and also while something is dragged.
+		A part's orientation is its rotation and its flip, and only Parts.place applies them: a flip mirrors the part's own frame left to right, then the rotation turns it. Everything that places a point of a part (terminals, boxes, captions, current dots) goes through it, and the board draws a symbol in the same frame; text and waveform glyphs keep their places but stay upright and unmirrored.
+		Turning changes no connection: a quarter turn or a flip of a selection keeps every group of connected conductors exactly (Wiring.turn). The selection and the wires with both ends on it turn whole; a wire with one end on it follows on a path that joins nothing on its way (Wiring.path); contacts are kept with stubs on such paths; and a turn that would still join or split a group is not made: the board stays as it was and a toast names what it would join. Tests/wires.js checks it with a seeded fuzz of turns.
+		A selection turns about the middle of its grid points (its parts' terminals, its wires' points, its probes), which keeps grid points on the grid: four quarter turns, or two flips, bring it back exactly.
+		A paste lies clear of the board: none of its conductors touches one on the board, and none of its parts lies over a part or a wire of the board, nor the board's over its own (Clipboard.landing), so a paste never joins a net unseen. Copies take fresh names (the next free of their prefix), so names never collide. Tests/clipboard.js checks both, with a seeded fuzz of pastes.
+		Copy takes the selection and the wires between its parts (Clipboard.take); cut removes exactly what its copy took. Copy, cut, paste, duplicate, rotate and flip are one undo step each; a refused turn is none.
+		The clipboard holds a circuit file's text and is read by Circuit.read, so what a paste repairs is listed, as when a file opens. Clipboard.js has no DOM, like Library.js: Tests/load.js loads it with the files that turn a saved circuit into a netlist.
 		localStorage holds only small settings, each under its own key (web_tools.circuit_simulator.recent_parts). Circuits live in IndexedDB (Store.js); milestone 1's key, web_tools.circuit_simulator, is only read for its hand-over.
 
 		CHECKLIST: adding a part or a model
@@ -1365,6 +1385,7 @@
 		5. Add tests: closed-form where possible, ngspice reference data otherwise (a netlist in Reference/, then make_reference.py), plus the conservation checks.
 		6. For a model at level 2, 3 or 4, add the test that compares it with the level below.
 		7. Add it to Parts.types and Parts.order, with its symbol, terminals, box and values, and for the library its category, search words, one-line summary, source (a vendor part's comes from Models.js) and, when its main value is not its first field, quick. Tests/library.js then checks that it can be found by name, value and search word. Its fields are part of the file format: their units and defaults are listed in Parts.types, which Circuit.js's format description points to.
+		8. Its box covers its whole symbol, and each terminal lies on the side of the box it faces out of: wires that follow a turn are routed outside every box (Wiring.path) and come into a terminal along the way it faces (Parts.outward), and a paste keeps parts' boxes apart (Clipboard.landing). node Tests/run.js wires_turn_parts turns it in every orientation.
 
 		CHECKLIST: adding a device kind to the engine
 		A class in Devices.js with setup(engine), load(engine), measure(engine), and breakpoint_after(time) or sync(engine) when it needs them; its kind in Engine's #kinds; its DC path and loop rules in Topology.js; tests in Validation.js, run with node Tests/run.js. Its setup reserves every matrix entry its load can stamp, in every mode and state (engine.reserve, engine.reserve_conductance); a missing one throws at the first load. Its netlist element is plain data (it crosses to the worker). A new engine file goes into index.html, Worker.js and Tests/load.js.
@@ -1372,7 +1393,7 @@
 		CHECKLIST: changing how wires connect or move
 		1. What connects is decided in Circuit.connections only, and written down in Circuit.js's format description. A change in what connects can make an old file mean another circuit: it needs a new format version, with a migration that keeps old files' connections (see Versions in Circuit.js).
 		2. Add a geometry case to Tests/wires.js for every new rule or shape: the exact groups of connected conductors and the dots.
-		3. node Tests/run.js wires_fuzz: no connection lost, every wire orthogonal and simplified.
+		3. node Tests/run.js wires_fuzz wires_turn wires_turn_fuzz: no connection lost by a move, none changed by a turn, every wire orthogonal and simplified.
 		4. By hand, with all four inputs: the junction dots and the touched net in the example Junctions and crossings.
 
 		MANUAL TESTS before finishing
@@ -1384,8 +1405,10 @@
 		Quick add: /, r 4.7k, Enter places a 4.7 kΩ resistor under the pointer and keeps it ready. With the pointer off the board, the part lands on a free spot in the middle of the view and Enter places the next beside it; the arrows move the outline, R turns it, and the view follows it above the scope. r 4k7 says how to write it and places nothing; R1 shows R1, selected.
 		Replace: in the LED example, R1 becomes an inductor on the same wires and the circuit still runs; undo brings R1 back. ? shows the keys and gestures, and Delete or Space there changes nothing on the board.
 		Wires, in the example Junctions and crossings: touch each wire (the pointer, a tap, a hovering Pencil): the rail's net is node 1 at 5.000 V, its three wires and three part ends; the crossing wire has only its own net, at 3.300 V; the only dot is at the T. With the wire tool, by mouse, finger and Pencil: drag (the bend flips as the pointer crosses the start's row or column), tap corners and end on a part's end or a wire (a T gets a dot), a tap on the last corner or Esc stops, Backspace takes back a corner; the same from the keyboard (W, arrows, Enter). Move a part by mouse, finger, Pencil and the arrow keys: only the segments next to it change, and a stub keeps a contact the move broke. Drag a segment sideways: collinear segments merge. Undo after each.
+		Turning, in the LED example, with the mouse, a finger, the Pencil (the panel's Rotate, Flip ↔, Flip ↕) and the keys (R, F, Shift + F): R1 turns about its middle and its wires go around it to its new ends; F on R1 crosses its wires over, around it; Shift + F on D1 is not made, and a toast names GND2; with GND2 selected too, they flip together. A marquee selection turns as a group. While placing, F flips the outline. Undo after each: one step.
+		Copy and paste: select R1, Ctrl + C, Ctrl + V: R2 lands one step away (or the nearest spot clear of everything), selected; again: R3 steps on. Ctrl + X, then Ctrl + D: one undo each. Paste in a new circuit (circuit menu) and in another tab (Ctrl + V and the Paste button); Copy and Paste with a finger and the Pencil. Copy text that is no circuit elsewhere, then paste: nothing, and a toast says so.
 		Errors: remove the ground, leave a capacitor alone on a node, short a source with a switch: each is named in the sidebar.
-		Reload: the circuit, its switch positions and the view come back. Save, then open the .json: it opens as a new circuit named after the saved one.
+		Reload: the circuit, its switch positions, its flipped parts and the view come back. Save, then open the .json: it opens as a new circuit named after the saved one, its flipped parts flipped.
 		Circuit menu: New, rename, switch, Duplicate, Delete and Undo, an example; reload after each. A .json dropped on the board opens as a new circuit.
 		Storage: a private window or blocked storage shows "Not saved" and still works for the page's life; iPad portrait width.
 		Worker: Statistics says "a background worker" and Validate says "in a background worker". Opened from a file (Chromium refuses it a worker), the sidebar says "Runs on this page" and why, Dismiss hides it, and everything still works.
@@ -1464,6 +1487,22 @@
 		Fixed: a drag counted its distance from where the pointer was when the press became a drag, so a part grabbed near a grid line could stay a grid square behind the pointer (checked on the previous commit: one square of pointer travel, from a press at x = 14.45 on R1, left R1 in place). It now counts from the press.
 		Fixed: a drag that ended where it began left the circuit paused until the next edit (checked on the previous commit: circuit time stopped). It now runs on, and there is nothing to undo.
 		Measured for step 2.2 (headless Chromium 158 here, 40 scripted checks): mouse; the keyboard alone; a finger alone at iPad portrait width (820 by 1180), with a pinch while drawing; the Pencil alone (pen events, hover included, after which a finger only pans); reload; Save and Open; Validate in the worker, 20 of 20; wiring on a page opened from a file. No console errors. node Tests/bench.js gives the same counts as the baseline. On the RC line example (1,022 parts), one step of a part's drag, with its stubs and the junction dots, took about 4 ms in Node and at most 15 ms in headless Chromium here.
+		Added: turning a selection (roadmap step 2.3): R rotates it a quarter turn clockwise, F flips it left to right and Shift + F top to bottom, as a group about the middle of its grid points (Wiring.turn). The panel's Rotate, Flip ↔ and Flip ↕ do the same for a finger or the Pencil; their names for screen readers are Flip left to right and Flip top to bottom. While placing, R and F turn the outline.
+		Added: file format version 2: a part's flip, true or left out, which Parts.place applies before the rotation. A version 1 reader would draw a flipped part unflipped, its terminals elsewhere, so the version is bumped; the migration from version 1 changes nothing, and files saved before open unchanged, as version 2 (Tests/files.js).
+		Fixed: rotating no longer turns each selected part about its own first terminal, which left the wires on its other terminals behind (kept in step 2.2). The selection turns as a group, and its wires follow.
+		Added: a wire with one end on what turns follows it on a path that joins nothing (Wiring.path): an A* search over grid points, around every part's box, through no terminal or wire vertex, never along another wire or turning on one, with the fewest bends first (a bend costs as much as 3 grid squares), then the shortest, coming into a terminal along its lead when that costs no more. It replaces only the wire's last segment, from the end back to the first point where something touches that segment, so no contact on the rest of the wire is dropped; an end that does not move leaves its wire as it was. A wire with both ends on what turns turns with it. A turn's stubs take such paths; a move's stubs are as in step 2.2.
+		Added: a turn changes no connection. It is worked out on a copy of the board, and when it would still join or split a group of connected conductors (a turned part landing on a conductor it did not touch, or no path found), the board stays as it was and a toast names what it would join and says what to do. The common case: flipping a part whose other end sits on a ground symbol; selecting both flips them together.
+		Kept: such a turn is refused, not made with the join shown. A move may join where it is dropped (step 2.2), a spot the person chose; where a turn lands is not chosen, and a join there would change the circuit unseen.
+		Added: four quarter turns bring a selection back exactly, also when the middle of its grid points is neither a grid point nor the middle of a grid square. The pivot then sits half a square from the middle, on a side set by the parity of the middle's coordinates, so the offsets cancel over four turns (Wiring.#pivot; Tests/wires.js checks every part type and orientation, and selections).
+		Added: copy, cut, paste and duplicate (roadmap step 2.3): Ctrl + C, X, V and D, and Copy and Paste at the top of the sidebar's footer, as in infinite_canvas. The clipboard holds a circuit file's text, read by Circuit.read: a copy pastes into another circuit and another tab, a saved file's text pastes too, and what a paste repaired stays in the sidebar (Repaired when pasted) until dismissed. Where the browser cannot read the system clipboard, Paste uses the in-page copy; text that is no circuit pastes nothing and says so.
+		Added: what a copy takes (Clipboard.take): the selection, and the wires of its nets whose ends all touch what is copied, a copied part's terminal, a selected wire or another wire that comes along. Wires that lead to a part left behind drop out, from that part inward, so a run of several wires between two copied parts comes along whole and nothing that reaches a part left behind does. A cut removes exactly what its copy took.
+		Added: where a paste lands: one step, two grid squares right and down, from the original when that spot is in view, else with its middle under the pointer or in the middle of the view, as in infinite_canvas. Beyond infinite_canvas's rule, it then takes the nearest spot, in rings of two-square steps, where it lies clear of the board: none of its conductors touches one on the board, and no part of either lies over the other's parts or wires. A conductor dropped on another would join them unseen, and a part over a wire would look connected. A paste then becomes the in-page copy, so the next one steps on; duplicate leaves the clipboard alone.
+		Added: copies take fresh names: a copied R1 becomes the next free R number (gaps first, as placing does), wires and probes the next free W and P.
+		Kept: Ctrl + C or X with text selected on the page copies the text, not the board's selection.
+		Kept: no buttons for Cut and Duplicate, as in infinite_canvas: on a touch screen, Copy then Delete cuts, and Copy then Paste duplicates.
+		Kept: no new example for step 2.3. Turning, copying and pasting rearrange what any circuit shows and change no physics; the tests run them on the LED example (Tests/wires.js, Tests/clipboard.js).
+		Measured for step 2.3 (Node 22.23.5, the development container): 563 random turns made and 37 refused, every refusal right, none changing a connection (seed 20261207); 300 random pastes, none touching or lying over the board; a pasted LED example carries the original's 20.39 mA. On the RC line example (1,022 parts), turning one part took 8 to 32 ms and ten parts 24 to 76 ms (refused there: they land on the line's other parts), over five runs each; copying all of it and finding where it lands, 170 to 230 ms (right of the line, the nearest clear spot). node Tests/bench.js gives the same counts as the baseline.
+		Measured for step 2.3 (headless Chrome for Testing 158 here, 39 scripted checks): mouse; the keyboard alone; a finger alone at iPad portrait width (820 by 1180); the Pencil alone (pen events); a marquee turned as a group; reload; Save and Open; paste in a new circuit and in another tab; Validate in the worker, 20 of 20. Each action is one undo step. No console errors.
 	*/
 
 	App.start();

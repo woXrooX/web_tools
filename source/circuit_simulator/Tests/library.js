@@ -163,7 +163,7 @@ function tests(lookup) {
 			id: "library_replace",
 			group: "Library",
 			title: "Replace keeps the wires",
-			about: "A part can be replaced by the types with the same pins at the same places. The replacement keeps the place, the rotation and so every pin's grid point, keeps the id when the prefix is the same, and takes its own defaults. In the LED example, each replacement of R1 leaves every node as it was.",
+			about: "A part can be replaced by the types with the same pins at the same places. The replacement keeps the place, the rotation, the flip and so every pin's grid point, keeps the id when the prefix is the same, and takes its own defaults. In the LED example, each replacement of R1 leaves every node as it was.",
 			run: () => {
 				const checks = [];
 				const two = parts.order.filter((type) => parts.types[type].terminals.length === 2);
@@ -191,6 +191,10 @@ function tests(lookup) {
 				const sine = library.replacement(source, "sine_voltage", document.parts);
 				checks.push(check("Same prefix keeps the id", sine.id === source.id && sine.rotation === source.rotation, sine.id + ", rotation " + sine.rotation, source.id + ", rotation " + source.rotation));
 				checks.push(check("Different pins", library.replacement(source, "ground", document.parts) === null, "refused", "refused"));
+				const flipped = Object.assign(structuredClone(resistor), { rotation: 3, flip: true });
+				const swapped = library.replacement(flipped, "capacitor", document.parts);
+				const kept = swapped.flip === true && swapped.rotation === 3 && JSON.stringify(parts.terminals(swapped)) === JSON.stringify(parts.terminals(flipped));
+				checks.push(check("A flipped part's replacement: flipped, its pins in place", kept, kept ? "flipped, same pins" : "rotation " + swapped.rotation + ", flip " + swapped.flip, "flipped, same pins"));
 				return checks;
 			}
 		},

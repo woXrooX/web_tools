@@ -1,16 +1,19 @@
 /*
 	circuit_simulator: the circuit document, its file format, the examples, and how a document becomes a netlist.
 
-	File format, version 1. A saved .json and every circuit kept in the browser (Store.js) hold the same document, read
-	by the same loader (read). Units are SI and positions are grid units. A missing field takes its default.
+	File format, version 2. A saved .json and every circuit kept in the browser (Store.js) hold the same document, read
+	by the same loader (read), and so does the clipboard (Clipboard.js), with only parts, wires and probes. Units are SI
+	and positions are grid units. A missing field takes its default.
 	format: "circuit_simulator". A file without it is not opened.
 	version: the version of this format the file was written in (see "Versions"). Default 1.
 	name: text, optional. Save writes it; Open names the new circuit after it, or after the file when it is missing.
-	parts: a list of { id, type, x, y, rotation, values }.
+	parts: a list of { id, type, x, y, rotation, flip, values }.
 	part type: a key of Parts.types.
 	part id: text, unique. Default: the type's prefix and the next free number, as R3.
 	part x and y: integers, the grid point that the part's terminal offsets (Parts.types) start from. Default 0.
 	part rotation: quarter turns clockwise on the screen, 0 to 3. Default 0.
+	part flip: true when the part is mirrored left to right in its own frame, before its rotation (Parts.place); left
+	out when it is not. Default false. Since version 2.
 	part values: one number per field of the type (Parts.types[type].values), in that field's SI unit and range. A field that is missing, unreadable or out of its range takes its default (initial). A switch also has closed, true or false, default false. A push button's state is not saved: it starts released.
 	wires: a list of { id, points }. id: text, unique; default W and the next free number. points: two or more [x, y] integers, joined by straight segments. Repeated points, and points in the middle of a straight run, are dropped.
 	probes: a list of { id, x, y }, grid points whose voltage the scope draws. id: text, unique; default P and the next free number.
@@ -26,6 +29,9 @@
 	not a reason. Each bump adds the migration from the version before (#migrations[n] turns version n into n + 1), so
 	every older file opens. A file from a newer version opens with what this version understands, and read says so.
 	read never fixes anything silently: each kind of repair it makes adds a note, which the app shows.
+	Version 2 (roadmap step 2.3) adds part flip. A version 1 reader would draw a flipped part unflipped, with its
+	terminals elsewhere, and so read another circuit; with version 2 it says the file is newer. A version 1 file has no
+	flipped part, so its migration changes nothing.
 
 	Connections (connections, used by compile and by the editor): a wire is one conductor, so all its points are one
 	node. A part terminal or a wire's vertex (an end or a corner) that lies anywhere on a wire joins it, so a wire's end
@@ -47,7 +53,7 @@ class Circuit {
 	/////////// Variables
 
 	static format = "circuit_simulator";
-	static version = 1;
+	static version = 2;
 
 	static settings_defaults = { rate: 1e-3, dots: true, voltages: false, current_scale: 5e-3 };
 
@@ -58,8 +64,11 @@ class Circuit {
 		{ id: "rc_line", name: "RC line, 500 sections", about: "A 5 V square wave into 500 sections of 1 kΩ and 4 pF, like a long wire with resistance and capacitance in 500 lumped steps: each section delays and rounds the edges more. The scope shows the input and the line a quarter, half and three quarters along, and at its end. 502 unknowns, solved by the sparse LU with no fill-in.", build: () => Circuit.#rc_line_example() }
 	];
 
-	// #migrations[n] turns a document of version n into version n + 1. Version 1 is the first, so there are none yet.
-	static #migrations = {};
+	// #migrations[n] turns a document of version n into version n + 1 (see "Versions").
+	static #migrations = {
+		// Version 2 adds part flip, and a version 1 file has no flipped part: nothing changes.
+		1: (data) => data
+	};
 
 	// The engine options a document may store (see the format above).
 	static #option_keys = ["reltol", "vntol", "abstol", "chgtol", "gmin", "trtol"];
@@ -135,6 +144,8 @@ class Circuit {
 			const part = Parts.create(item.type, integer(item.x, label), integer(item.y, label), document.parts);
 			part.id = keep_id(item, document.parts, part.id);
 			part.rotation = ((integer(item.rotation, label) % 4) + 4) % 4;
+			if (item.flip === true) part.flip = true;
+			else if (item.flip !== undefined && item.flip !== false) reset.push(part.id + " flip");
 			const values = item.values && typeof item.values === "object" ? item.values : {};
 			for (const field of definition.values) {
 				const value = values[field.key];

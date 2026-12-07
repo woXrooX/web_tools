@@ -69,8 +69,8 @@ Phase 2 · Editing that keeps up with you
 
 - [x] 2.1 Part library and quick add · 2026-12-02
 - [x] 2.2 Wires that route themselves · 2026-12-02
-- [ ] 2.3 Copy, paste and flip · **Next**
-- [ ] 2.4 Net names, power symbols and notes
+- [x] 2.3 Copy, paste and flip · 2026-12-07
+- [ ] 2.4 Net names, power symbols and notes · **Next**
 - [ ] 2.5 Values as engineers write them
 - [ ] 2.6 Adjust and measure while it runs
 - [ ] 2.7 Format for AI
