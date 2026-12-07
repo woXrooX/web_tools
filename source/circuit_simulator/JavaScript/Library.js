@@ -22,6 +22,14 @@
 	  "4.7k" lists the resistor, not a capacitor of 4.7 kF.
 	- A word that starts like a number but is neither a value nor a term ("4k7", "1meg") adds a note on how to write
 	  it. Nothing is guessed.
+	- Net labels and power symbols (roadmap step 2.4) take a name instead of values: when a word of the query is one of
+	  their terms exactly (a whole word, not its beginning: "label", "net", "power", "pwr") and other words are not, those
+	  other words, as typed, are the name: "label clk" is a net label named clk, "power vdd" a power symbol named VDD
+	  (a power symbol's name in capitals, as supply nets are written). A query of one word that is a supply's name
+	  (vcc, vdd, vee, vss, vbat, vbus, vin, vref, v+, v-, or a signed voltage or one with v for its point: +5v, -12v,
+	  3v3) lists a power symbol of that name. Otherwise the name is the type's default (Parts.default_name: the next free
+	  NET1, NET2 among the board's names, or VCC). A name a net cannot take is refused with the reason. When such a
+	  result is listed, no word gets a note: its words are the name.
 	Results are ranked by how well their words matched (#scores); values add nothing. Ties keep the library's order
 	(Parts.order). A query that is the name of a part on the board (R12, in any case) lists that part first; one that
 	begins names and has a digit (R1) lists those parts after the library's results.
@@ -42,6 +50,9 @@ class Library {
 
 	// A number alone, with no prefix or unit.
 	static #number = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+
+	// A word that is a supply's name on its own (see the header).
+	static #rail = /^(?:v(?:cc|dd|ee|ss|bat|bus|in|ref)|v[+-]|[+-]\d+(?:\.\d+)?v\d*|\d+v\d+)$/i;
 
 	// Part ids in order, with numbers compared as numbers (R2 before R10).
 	static #names = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
@@ -66,19 +77,20 @@ class Library {
 	/*
 		The results for a query, best first, and notes on what in it could not be read: { results, notes }. parts: the
 		parts on the board. A result is { kind: "part", type, values, problem, score }, where values are the fields the
-		query set and problem says why it cannot be placed, or null; or { kind: "board", id, type }. An empty query lists
-		every part type, the recent ones first (recent: types, newest first).
+		query set and problem says why it cannot be placed, or null, and for a named type name, the name it gets; or
+		{ kind: "board", id, type }. An empty query lists every part type, the recent ones first (recent: types, newest
+		first).
 	*/
 	static search(query, parts = [], recent = []) {
 		const text = String(query).trim();
 		if (!text) {
 			const types = this.recent(recent).concat(Parts.order);
-			return { results: types.filter((type, index) => types.indexOf(type) === index).map((type) => ({ kind: "part", type: type, values: {}, problem: null, score: 0 })), notes: [] };
+			return { results: types.filter((type, index) => types.indexOf(type) === index).map((type) => this.#named({ kind: "part", type: type, values: {}, problem: null, score: 0 }, null, parts)), notes: [] };
 		}
 		const tokens = this.#tokens(text);
 		const library = [];
 		for (const type of tokens.length ? Parts.order : []) {
-			const result = this.#match_type(type, tokens);
+			const result = Parts.types[type].named ? this.#match_named(type, tokens, parts) : this.#match_type(type, tokens);
 			if (result) library.push(result);
 		}
 		library.sort((a, b) => b.score - a.score || Parts.order.indexOf(a.type) - Parts.order.indexOf(b.type));
@@ -87,7 +99,8 @@ class Library {
 		const begun = /\d/.test(name) ? parts.filter((part) => part.id.toLowerCase() !== name && part.id.toLowerCase().startsWith(name)) : [];
 		begun.sort((a, b) => this.#names.compare(a.id, b.id));
 		const board = (list) => list.map((part) => ({ kind: "board", id: part.id, type: part.type }));
-		return { results: board(exact).concat(library, board(begun.slice(0, this.#board_limit))), notes: this.#notes(tokens) };
+		const notes = library.some((result) => Parts.types[result.type].named) ? [] : this.#notes(tokens);
+		return { results: board(exact).concat(library, board(begun.slice(0, this.#board_limit))), notes: notes };
 	}
 
 	// The value fields of a type that quick add sets, in order: Parts.types[type].quick, or every value field.
@@ -103,10 +116,11 @@ class Library {
 		return Object.assign(all, values);
 	}
 
-	// A part of a type with these values, off the board: what a result would place, for showing its caption.
-	static sample(type, values = {}) {
+	// A part of a type with these values (and name, for a named type), off the board: what a result would place, for showing its caption.
+	static sample(type, values = {}, name = null) {
 		const part = Parts.create(type, 0, 0, []);
 		Object.assign(part.values, values);
+		if (name !== null && Parts.types[type].named) part.name = name;
 		return part;
 	}
 
@@ -119,12 +133,14 @@ class Library {
 	/*
 		A part of another type in a placed part's place: the same grid point, rotation and flip, so its pins land where the
 		old one's were and its wires stay connected. It keeps the old id when the prefixes match (V1 stays V1), otherwise
-		takes the next free id of its own prefix. Its values are the new type's defaults. null when the pins differ.
+		takes the next free id of its own prefix. Its values are the new type's defaults; a named type keeps the old
+		part's name, when it had one, so the net keeps its name. null when the pins differ.
 	*/
 	static replacement(part, type, parts) {
 		if (!this.replacements(part.type).includes(type)) return null;
 		const created = Parts.create(type, part.x, part.y, parts.filter((item) => item !== part));
 		if (Parts.types[type].prefix === Parts.types[part.type].prefix) created.id = part.id;
+		if (Parts.types[type].named && Parts.net_name(part) !== null) created.name = part.name;
 		Parts.orient(created, { rotation: part.rotation, flip: Boolean(part.flip) });
 		return created;
 	}
@@ -237,6 +253,42 @@ class Library {
 		const problem = this.#problem(type, values);
 		if (problem && score === 0) return null;
 		return { kind: "part", type: type, values: values, problem: problem, score: score };
+	}
+
+	/*
+		The result for a named type (see the header), or null: every word is one of its terms (the default name); or some
+		words are its terms exactly and the others, as typed, are the name; or the query is one word that is a supply's
+		name, for a type whose names are written in capitals.
+	*/
+	static #match_named(type, tokens, parts) {
+		const terms = this.#terms_of(type);
+		const matches = tokens.map((token) => token.normal ? this.#match_word(token.normal, terms) : 0);
+		const result = { kind: "part", type: type, values: {}, problem: null, score: 0 };
+		if (matches.every((match) => match > 0)) {
+			result.score = matches.reduce((sum, match) => sum + match, 0);
+			return this.#named(result, [], parts);
+		}
+		const exact = matches.map((match) => match >= this.#scores.word);
+		if (exact.some(Boolean)) {
+			result.score = matches.reduce((sum, match, index) => sum + (exact[index] ? match : 0), 0);
+			return this.#named(result, tokens.filter((token, index) => !exact[index]).map((token) => token.text), parts);
+		}
+		if (Parts.types[type].named.capitals && tokens.length === 1 && this.#rail.test(tokens[0].text)) return this.#named(result, [tokens[0].text], parts);
+		return null;
+	}
+
+	/*
+		A result with its named type's name: the words given, joined by spaces (in capitals for a type whose names are
+		written so), or with none the type's default name among the board's parts; refused when a net cannot take it.
+		Other types' results are left as they are.
+	*/
+	static #named(result, words, parts) {
+		const named = Parts.types[result.type].named;
+		if (!named) return result;
+		const typed = words && words.length ? Parts.clean_name(words.join(' ')) : '';
+		result.name = !typed ? Parts.default_name(result.type, parts) : named.capitals ? typed.toUpperCase() : typed;
+		result.problem = Parts.name_problem(result.name);
+		return result;
 	}
 
 	// The type's quick fields set from typed values (see the header), or null when a value finds no field.

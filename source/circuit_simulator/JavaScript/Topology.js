@@ -15,6 +15,9 @@
 
 	With { transient: true } (after a switch moves while running), capacitors count as connections, because their
 	charge holds the node, and inductor loops are allowed, because an inductor is a short circuit only at DC.
+	With { names } (roadmap step 2.4), Map(node -> its name) for the nodes that have one (Circuit.node_texts), every
+	message about nodes ends with their nets when one of them has a name: "Nets: MID, node 4." Node 0 is ground. The
+	checks of names themselves, a power net that no source drives among them, are Circuit.compile's (name_warnings).
 
 	Every check is union-find over the graph whose nodes are circuit nodes and whose edges are devices.
 	Netlist elements: { id, kind, nodes, ... } with kind resistor, capacitor, inductor, source (type voltage or current),
@@ -38,6 +41,22 @@ class Topology {
 			errors.push({ message: "No ground. Place a ground: node voltages are measured from it.", nodes: [], elements: [] });
 			return { errors: errors, warnings: warnings };
 		}
+		this.#structure(elements, count, transient, errors, warnings);
+		// Net names (roadmap step 2.4): every message about nodes names their nets when one has a name.
+		const names = options.names || new Map();
+		for (const item of errors.concat(warnings)) {
+			if (!item.nodes.some((node) => names.has(node))) continue;
+			const nets = item.nodes.filter((node, index) => item.nodes.indexOf(node) === index).map((node) => names.has(node) ? names.get(node) : node === 0 ? "ground" : "node " + node);
+			item.message += " Nets: " + nets.join(", ") + '.';
+		}
+		return { errors: errors, warnings: warnings };
+	}
+
+
+	/////////// Helpers
+
+	// The checks of the header, into errors and warnings.
+	static #structure(elements, count, transient, errors, warnings) {
 
 		// DC paths: everything except capacitors, current sources and open switches. A diode always conducts a little (GMIN).
 		const dc = this.#sets(count);
@@ -103,11 +122,7 @@ class Topology {
 					warnings.push({ message: "Opening this switch interrupts an inductor's current, and the current has no other path. An ideal circuit then has an infinite voltage spike (in reality, a spark). Add a flyback diode or a resistor across the inductor.", nodes: toggle.nodes.slice(), elements: [toggle.id].concat(series.map((inductor) => inductor.id)) });
 			}
 		}
-		return { errors: errors, warnings: warnings };
 	}
-
-
-	/////////// Helpers
 
 	static #dc_path(element) {
 		if (element.kind === "capacitor") return false;

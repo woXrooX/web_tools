@@ -227,12 +227,13 @@ function tests(lookup) {
 				let facing = 0;
 				for (const type of parts.order) {
 					const definition = parts.types[type];
-					const box = definition.box;
+					const name = definition.named ? { name: "VCC" } : {};
+					const box = parts.box(Object.assign({ type: type }, name));
 					const samples = definition.terminals.concat([[box[0], box[1]], [box[2], box[3]], [box[0], box[3]], [1, 0.5], [-0.3, 0.7], [2.5, -1.25]]);
 					for (let rotation = 0; rotation < 4; rotation++) {
 						for (const flip of [false, true]) {
 							const make = () => {
-								const part = { id: "X1", type: type, x: 5, y: 7, rotation: rotation, values: {} };
+								const part = Object.assign({ id: "X1", type: type, x: 5, y: 7, rotation: rotation, values: {} }, name);
 								if (flip) part.flip = true;
 								const document = circuit.empty();
 								document.parts.push(part);

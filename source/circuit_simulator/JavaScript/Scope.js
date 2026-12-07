@@ -4,7 +4,9 @@
 	Every accepted time point of the engine is a sample (no resampling, no smoothing): the scope draws what was solved.
 	The window shows the last window seconds of circuit time. Drawing keeps the lowest and highest value of every pixel
 	column, so a fast edge between two drawn columns is never hidden.
-	Trace colors are core.css tokens (--ink and the three syntax colors), each trace also labeled by its probe's name.
+	Trace colors are core.css tokens (--ink and the three syntax colors); a probe past the fourth repeats a color with a
+	dashed line. A legend at the top right names each trace: its probe, and its net's name when it has one (roadmap step
+	2.4), as "P1 · MID".
 */
 class Scope {
 	/////////////////////////// Static
@@ -74,7 +76,8 @@ class Scope {
 		}
 	}
 
-	static draw(probes, colors) {
+	// Draws the traces of probes (each { id }) in colors, with the legend; names: Map(probe id -> its net's name), for the probes on a named net.
+	static draw(probes, colors, names = new Map()) {
 		const context = this.context;
 		const ink = getComputedStyle(document.documentElement);
 		const faint = ink.getPropertyValue("--ink_faint").trim();
@@ -185,10 +188,64 @@ class Scope {
 			context.stroke();
 			context.setLineDash([]);
 		});
+		this.#legend(probes, colors, names, left, right, top);
 	}
 
 
 	/////////// Helpers
+
+	/*
+		The legend, at the top right of the plot: for each probe, in order, a short line in its trace's color and dash,
+		then its name and its net's. Items fill rows left to right, each row set against the right edge, over a wash of
+		the well's color so the traces under them stay readable.
+	*/
+	static #legend(probes, colors, names, left, right, top) {
+		if (!probes.length) return;
+		const context = this.context;
+		const style = getComputedStyle(document.documentElement);
+		const well = style.getPropertyValue("--well").trim();
+		context.font = "10.5px " + style.getPropertyValue("--mono").trim();
+		context.textAlign = "left";
+		context.textBaseline = "middle";
+		const swatch = 14;
+		const gap = 12;
+		const row_height = 15;
+		const rows = [[]];
+		let used = 0;
+		probes.forEach((probe, index) => {
+			const text = probe.id + (names.has(probe.id) ? " · " + names.get(probe.id) : '');
+			const width = swatch + 5 + context.measureText(text).width;
+			const row = rows[rows.length - 1];
+			if (row.length && used + gap + width > right - left - 8) {
+				rows.push([]);
+				used = 0;
+			}
+			used += (rows[rows.length - 1].length ? gap : 0) + width;
+			rows[rows.length - 1].push({ text: text, width: width, index: index, used: used });
+		});
+		rows.forEach((row, number) => {
+			const y = top + 9 + number * row_height;
+			const start = right - 4 - row[row.length - 1].used;
+			context.globalAlpha = 0.85;
+			context.fillStyle = well;
+			context.fillRect(start - 4, y - row_height / 2, row[row.length - 1].used + 8, row_height);
+			context.globalAlpha = 1;
+			for (const item of row) {
+				const x = start + item.used - item.width;
+				const color = colors[item.index % colors.length];
+				context.strokeStyle = color;
+				context.lineWidth = 1.6;
+				context.setLineDash(item.index < colors.length ? [] : [5, 4]);
+				context.beginPath();
+				context.moveTo(x, y);
+				context.lineTo(x + swatch, y);
+				context.stroke();
+				context.setLineDash([]);
+				context.fillStyle = color;
+				context.fillText(item.text, x + swatch + 5, y);
+			}
+		});
+	}
 
 	// Round tick values between low and high: steps of 1, 2 or 5 times a power of ten.
 	static #ticks(low, high, count) {

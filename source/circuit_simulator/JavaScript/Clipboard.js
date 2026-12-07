@@ -2,27 +2,31 @@
 	circuit_simulator: copy, cut, paste and duplicate (roadmap step 2.3) without the DOM. Node tests it
 	(Tests/clipboard.js); Editor.js and App.js use it.
 
-	A copy is a fragment: { parts, wires, probes }, plain data in the document's format, with the grid points they had.
-	What a copy takes (take): the selected parts, wires and probes, and the wires between copied parts. Those are the
-	wires, not selected, of the nets the copied parts and wires are on (Circuit.connections) whose ends all touch what
-	is copied: a copied part's terminal, a selected wire, or another wire that comes along. So a wire that leads to a
-	part left behind stays behind, and so does every wire that only reaches the copy through it, while a run of
-	several wires from one copied part to another comes along whole. A cut removes exactly what its copy took.
+	A copy is a fragment: { parts, wires, probes, notes }, plain data in the document's format, with the grid points
+	they had. What a copy takes (take): the selected parts, wires, probes and notes, and the wires between copied parts.
+	Those are the wires, not selected, of the nets the copied parts and wires are on (Circuit.connections) whose ends
+	all touch what is copied: a copied part's terminal, a selected wire, or another wire that comes along. So a wire
+	that leads to a part left behind stays behind, and so does every wire that only reaches the copy through it, while a
+	run of several wires from one copied part to another comes along whole. A cut removes exactly what its copy took.
 
 	The clipboard holds a circuit file's text (text): Circuit.js's format, saved as Save saves it, with only parts,
-	wires and probes. So a copy pasted into a text editor is a circuit file, and the text of a saved file pastes too. It
-	reads back through Circuit.read (read), which lists what it repaired.
+	wires, probes and notes. So a copy pasted into a text editor is a circuit file, and the text of a saved file pastes
+	too. It reads back through Circuit.read (read), which lists what it repaired.
 
 	A paste (place) adds copies with fresh names: a copied R1 becomes the next free R number, as a placed part does,
-	and wires and probes take the next free W and P numbers, so names never collide. Where it lands (landing): one step,
-	two grid squares right and two down, from where it was copied when that spot is in view, as in infinite_canvas;
-	otherwise its middle goes to the grid point under the pointer, or in the middle of the view. Then it takes the
+	and wires, probes and notes take the next free W, P and N numbers, so names never collide. Net labels and power
+	symbols keep their net's name (roadmap step 2.4): a pasted VCC symbol is on the board's VCC, which is what a name is
+	for, and the editor says which names the paste joined (named_joins).
+	Where it lands (landing): one step, two grid squares right and two down, from where it was copied when that spot is
+	in view, as in infinite_canvas; otherwise its middle goes to the grid point under the pointer, or in the middle of
+	the view. Then it takes the
 	nearest spot, in rings of two-square steps, where it lies clear of the board (touches is false there): none of its
 	conductors touches one on the board by the rules of Circuit.connections (no terminal or wire vertex of either lies on
 	a terminal or wire of the other), since that would join them unseen; and no part's box of either overlaps the
 	other's parts or is crossed by its wires, so a pasted part never lies on another or on a wire, where it would look
-	connected. Wires may cross; crossings never connect. When no spot within #rings rings is clear, it lands right of
-	everything on the board.
+	connected. Wires may cross; crossings never connect. Notes are no conductors: they may lie over anything, and only
+	count for the area a paste covers (box, by Circuit.note_box). When no spot within #rings rings is clear, it lands
+	right of everything on the board.
 */
 class Clipboard {
 	/////////////////////////// Static
@@ -66,25 +70,36 @@ class Clipboard {
 		const fragment = {
 			parts: parts,
 			wires: document.wires.filter((wire) => taken.has(wire.id)),
-			probes: document.probes.filter((probe) => selection.has(probe.id))
+			probes: document.probes.filter((probe) => selection.has(probe.id)),
+			notes: document.notes.filter((note) => selection.has(note.id))
 		};
 		if (this.#empty(fragment)) return null;
 		return JSON.parse(JSON.stringify(fragment));
 	}
 
-	// The ids a fragment holds: its parts', wires' and probes'.
+	// The ids a fragment holds: its parts', wires', probes' and notes'.
 	static ids(fragment) {
-		return fragment.parts.map((part) => part.id).concat(fragment.wires.map((wire) => wire.id), fragment.probes.map((probe) => probe.id));
+		return fragment.parts.map((part) => part.id).concat(fragment.wires.map((wire) => wire.id), fragment.probes.map((probe) => probe.id), fragment.notes.map((note) => note.id));
 	}
 
 	// The clipboard text of a fragment: a circuit file holding it, as Save writes one.
 	static text(fragment) {
-		return JSON.stringify({ format: Circuit.format, version: Circuit.version, parts: fragment.parts, wires: fragment.wires, probes: fragment.probes }, null, '\t');
+		return JSON.stringify({ format: Circuit.format, version: Circuit.version, parts: fragment.parts, wires: fragment.wires, probes: fragment.probes, notes: fragment.notes }, null, '\t');
+	}
+
+	/*
+		The names that a fragment's net labels and power symbols share with the document's, which a paste of it joins
+		(see the header), in the fragment's order.
+	*/
+	static named_joins(document, fragment) {
+		const board = new Set(document.parts.map((part) => Parts.net_name(part)).filter((name) => name !== null));
+		const names = fragment.parts.map((part) => Parts.net_name(part)).filter((name) => name !== null && board.has(name));
+		return names.filter((name, index) => names.indexOf(name) === index);
 	}
 
 	/*
 		A fragment from clipboard text: { fragment, notes }, notes listing what Circuit.read repaired; null when the text
-		is no circuit (not JSON, or JSON without format "circuit_simulator") or holds no part, wire or probe.
+		is no circuit (not JSON, or JSON without format "circuit_simulator") or holds no part, wire, probe or note.
 	*/
 	static read(text) {
 		let data = null;
@@ -96,7 +111,7 @@ class Clipboard {
 		}
 		if (!data || typeof data !== "object" || data.format !== Circuit.format) return null;
 		const read = Circuit.read(data);
-		const fragment = { parts: read.document.parts, wires: read.document.wires, probes: read.document.probes };
+		const fragment = { parts: read.document.parts, wires: read.document.wires, probes: read.document.probes, notes: read.document.notes };
 		if (this.#empty(fragment)) return null;
 		return { fragment: fragment, notes: read.notes };
 	}
@@ -117,6 +132,10 @@ class Clipboard {
 		for (const wire of fragment.wires)
 			for (const [x, y] of wire.points) take(x, y, x, y);
 		for (const probe of fragment.probes) take(probe.x, probe.y, probe.x, probe.y);
+		for (const note of fragment.notes) {
+			const area = Circuit.note_box(note);
+			take(area.left, area.top, area.right, area.bottom);
+		}
 		return box;
 	}
 
@@ -180,6 +199,12 @@ class Clipboard {
 			probe.y += shift[1];
 			document.probes.push(probe);
 		}
+		for (const note of copy.notes) {
+			note.id = Circuit.next_note_id(document);
+			note.x += shift[0];
+			note.y += shift[1];
+			document.notes.push(note);
+		}
 		return { ids: this.ids(copy), copy: JSON.parse(JSON.stringify(copy)) };
 	}
 
@@ -187,7 +212,7 @@ class Clipboard {
 	/////////// Helpers
 
 	static #empty(fragment) {
-		return !fragment.parts.length && !fragment.wires.length && !fragment.probes.length;
+		return !fragment.parts.length && !fragment.wires.length && !fragment.probes.length && !fragment.notes.length;
 	}
 
 	// True when a grid point lies on a wire's path (or is its only point).

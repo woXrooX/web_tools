@@ -163,13 +163,21 @@ function tests(lookup) {
 			id: "library_replace",
 			group: "Library",
 			title: "Replace keeps the wires",
-			about: "A part can be replaced by the types with the same pins at the same places. The replacement keeps the place, the rotation, the flip and so every pin's grid point, keeps the id when the prefix is the same, and takes its own defaults. In the LED example, each replacement of R1 leaves every node as it was.",
+			about: "A part can be replaced by the types with the same pins at the same places. The replacement keeps the place, the rotation, the flip and so every pin's grid point, keeps the id when the prefix is the same, and takes its own defaults; a net label or power symbol keeps the name it replaces. In the LED example, each replacement of R1 leaves every node as it was.",
 			run: () => {
 				const checks = [];
 				const two = parts.order.filter((type) => parts.types[type].terminals.length === 2);
 				const choices = library.replacements("resistor");
 				checks.push(check("Resistor's choices", choices.length === two.length - 1 && !choices.includes("ground") && !choices.includes("resistor"), choices.length + " types", two.length - 1 + " types, not ground"));
-				checks.push(check("Ground's choices", library.replacements("ground").length === 0, library.replacements("ground").join(", ") || "none", "none"));
+				// The one-pin markers replace each other (roadmap step 2.4); a named one keeps its name.
+				const markers = library.replacements("ground").join(", ");
+				checks.push(check("Ground's choices", markers === "net_label, power", markers || "none", "net_label, power"));
+				const rail = Object.assign(parts.create("power", 3, 2, []), { name: "+5V", rotation: 2 });
+				const label = library.replacement(rail, "net_label", [rail]);
+				const named = label.name === "+5V" && label.rotation === 2 && label.x === 3 && label.y === 2;
+				checks.push(check("A power symbol to a net label: its name, place and rotation", named, label.name + ", rotation " + label.rotation + " at " + label.x + ',' + label.y, "+5V, rotation 2 at 3,2"));
+				const fresh = library.replacement(parts.create("ground", 0, 0, []), "power", []);
+				checks.push(check("Ground to a power symbol: the default name", fresh.name === "VCC", fresh.name, "VCC"));
 				const document = circuit.example("led");
 				const nodes = (doc) => {
 					const compiled = circuit.compile(doc);

@@ -1,13 +1,13 @@
 /*
 	circuit_simulator: the circuit document, its file format, the examples, and how a document becomes a netlist.
 
-	File format, version 2. A saved .json and every circuit kept in the browser (Store.js) hold the same document, read
-	by the same loader (read), and so does the clipboard (Clipboard.js), with only parts, wires and probes. Units are SI
-	and positions are grid units. A missing field takes its default.
+	File format, version 3. A saved .json and every circuit kept in the browser (Store.js) hold the same document, read
+	by the same loader (read), and so does the clipboard (Clipboard.js), with only parts, wires, probes and notes. Units
+	are SI and positions are grid units. A missing field takes its default.
 	format: "circuit_simulator". A file without it is not opened.
 	version: the version of this format the file was written in (see "Versions"). Default 1.
 	name: text, optional. Save writes it; Open names the new circuit after it, or after the file when it is missing.
-	parts: a list of { id, type, x, y, rotation, flip, values }.
+	parts: a list of { id, type, x, y, rotation, flip, values, name }.
 	part type: a key of Parts.types.
 	part id: text, unique. Default: the type's prefix and the next free number, as R3.
 	part x and y: integers, the grid point that the part's terminal offsets (Parts.types) start from. Default 0.
@@ -15,8 +15,15 @@
 	part flip: true when the part is mirrored left to right in its own frame, before its rotation (Parts.place); left
 	out when it is not. Default false. Since version 2.
 	part values: one number per field of the type (Parts.types[type].values), in that field's SI unit and range. A field that is missing, unreadable or out of its range takes its default (initial). A switch also has closed, true or false, default false. A push button's state is not saved: it starts released.
+	part name: for a net label or a power symbol only, the name of its net: text of 1 to Parts.name_limit (32)
+	characters on one line, with no spaces at its ends and no run of two. Names match exactly, case and spaces
+	included. Default: the part's id. Since version 3.
 	wires: a list of { id, points }. id: text, unique; default W and the next free number. points: two or more [x, y] integers, joined by straight segments. Repeated points, and points in the middle of a straight run, are dropped.
 	probes: a list of { id, x, y }, grid points whose voltage the scope draws. id: text, unique; default P and the next free number.
+	notes: a list of { id, x, y, text }, text on the board (roadmap step 2.4). id: text, unique; default N and the next
+	free number. x and y: integers, the grid point at the top left of its text. text: 1 to note_limit (2,000)
+	characters, lines split by \n, with no blank space at its start or end; a note without text is left out. Notes are
+	no part of the circuit. Default []. Since version 3.
 	settings: { rate, dots, voltages, current_scale, options }.
 	settings rate: circuit seconds per wall-clock second, above 0. Default 1e-3.
 	settings dots: current dots on the wires, true or false. Default true.
@@ -32,6 +39,9 @@
 	Version 2 (roadmap step 2.3) adds part flip. A version 1 reader would draw a flipped part unflipped, with its
 	terminals elsewhere, and so read another circuit; with version 2 it says the file is newer. A version 1 file has no
 	flipped part, so its migration changes nothing.
+	Version 3 (roadmap step 2.4) adds net labels and power symbols, with part name, and notes. A version 2 reader would
+	leave the labels out, with the connections they make, and drop the notes; with version 3 it says the file is newer.
+	A version 2 file has none of them, so its migration changes nothing.
 
 	Connections (connections, used by compile and by the editor): a wire is one conductor, so all its points are one
 	node. A part terminal or a wire's vertex (an end or a corner) that lies anywhere on a wire joins it, so a wire's end
@@ -39,13 +49,22 @@
 	join. Wires are kept simplified (simplify, on reading and after every edit), so a vertex is always an end, a corner
 	or the tip of a wire that doubles back, never a hidden point in a straight run: a crossing never connects. Where
 	three or more connections meet, the board draws a junction dot (junctions); a crossing has none.
-	Every node touched by a ground symbol is node 0. A part with a terminal that touches nothing else carries no current
-	(Kirchhoff's current law at that open end), so it is left out of the netlist and reported, not simulated.
+	Names (roadmap step 2.4): the terminals of every net label and power symbol with the same name join, wherever they
+	are, as if one ideal wire ran between them. Only an exact match joins: case and spaces count.
+	Every node touched by a ground symbol is node 0; a name never makes a net ground. A part with a terminal that touches
+	no other part's terminal (ground symbols, net labels and power symbols are no parts here: they carry no current) and
+	no ground carries no current (Kirchhoff's current law at that open end), so it is left out of the netlist and
+	reported, not simulated. A marker that touches nothing at all, no wire and no terminal, is lone: it connects nothing
+	there, and is reported.
 
 	Wire currents (flows): inside a node, the wires form a graph. The current a part terminal draws or gives enters it at
 	that point. On a wire segment that is a bridge of this graph, the current is fixed by Kirchhoff's current law alone.
 	Around a loop of ideal wires the split is not determined (it would depend on the wires' tiny resistances), so those
-	segments are marked undetermined and show no current dots.
+	segments are marked undetermined and show no current dots. A node's pieces of wire that are joined by a name, or by
+	the ground symbols of node 0, are joined in this graph by hidden links: from each ground symbol's point to one
+	ground hub, and from each named marker's point to the hub of its name. Current that leaves a piece through a label
+	or a ground symbol is then counted where it leaves, and the split between two of them on one piece is not
+	determined, as in a loop of wires.
 */
 class Circuit {
 	/////////////////////////// Static
@@ -53,21 +72,29 @@ class Circuit {
 	/////////// Variables
 
 	static format = "circuit_simulator";
-	static version = 2;
+	static version = 3;
 
 	static settings_defaults = { rate: 1e-3, dots: true, voltages: false, current_scale: 5e-3 };
+
+	// Notes (roadmap step 2.4): the most characters a note's text has; and, in grid squares, the size of its font and the distance between its lines on the board (Board.js draws them so, and note_box estimates their extent with them).
+	static note_limit = 2000;
+	static note_size = 0.6;
+	static note_line = 0.8;
 
 	// Example circuits. Each opens as a new circuit, so an example itself never changes. Tests/run.js opens and simulates every one.
 	static examples = [
 		{ id: "led", name: "LED and switch", about: "A 5 V source, a switch, 150 Ω and a red LED: about 20 mA when the switch is closed.", build: () => Circuit.#led_example() },
 		{ id: "junctions", name: "Junctions and crossings", about: "A 5 V rail feeds two branches of 150 Ω and a red LED, about 20.4 mA each. The first leaves the middle of the rail at a T junction, marked with a dot; the second turns down from the rail's end, a corner without one. The wire of a 3.3 V circuit crosses both branches with no dot: crossings never connect, so its LED carries about 20.0 mA from its own source alone. Touch a wire to see its whole net.", build: () => Circuit.#junctions_example() },
-		{ id: "rc_line", name: "RC line, 500 sections", about: "A 5 V square wave into 500 sections of 1 kΩ and 4 pF, like a long wire with resistance and capacitance in 500 lumped steps: each section delays and rounds the edges more. The scope shows the input and the line a quarter, half and three quarters along, and at its end. 502 unknowns, solved by the sparse LU with no fill-in.", build: () => Circuit.#rc_line_example() }
+		{ id: "rc_line", name: "RC line, 500 sections", about: "A 5 V square wave into 500 sections of 1 kΩ and 4 pF, like a long wire with resistance and capacitance in 500 lumped steps: each section delays and rounds the edges more. The scope shows the input and the line a quarter, half and three quarters along, and at its end. 502 unknowns, solved by the sparse LU with no fill-in.", build: () => Circuit.#rc_line_example() },
+		{ id: "names", name: "Net names and notes", about: "A 5 V source feeds the net +5V through switch S1. Power symbols only name that net: the LED branch and a divider of two 10 kΩ get it from symbols of the same name, with no wire, and V1 still drives it. Net labels named MID join a 100 nF capacitor to the divider's middle. Tap S1: the LED carries about 20.4 mA, and P1 shows MID charge to 2.5 V with a time constant of 0.5 ms. Notes on the board say the same.", build: () => Circuit.#names_example() }
 	];
 
 	// #migrations[n] turns a document of version n into version n + 1 (see "Versions").
 	static #migrations = {
 		// Version 2 adds part flip, and a version 1 file has no flipped part: nothing changes.
-		1: (data) => data
+		1: (data) => data,
+		// Version 3 adds net labels, power symbols and notes, and a version 2 file has none: nothing changes.
+		2: (data) => data
 	};
 
 	// The engine options a document may store (see the format above).
@@ -77,7 +104,7 @@ class Circuit {
 	/////////// APIs
 
 	static empty() {
-		return { format: this.format, version: this.version, parts: [], wires: [], probes: [], settings: Object.assign({ options: {} }, this.settings_defaults), view: null };
+		return { format: this.format, version: this.version, parts: [], wires: [], probes: [], notes: [], settings: Object.assign({ options: {} }, this.settings_defaults), view: null };
 	}
 
 	// A new document of an example, by its id in examples. Without an id, the first example: the LED board.
@@ -115,6 +142,10 @@ class Circuit {
 		const unreadable = new Set();
 		const renamed = [];
 		const reset = [];
+		// Net names: missing or empty (named after the part), cut to the longest name, or tidied (spaces).
+		const unnamed = [];
+		const long_names = [];
+		const tidied = [];
 		// A grid coordinate: kept when whole, rounded (and noted) when not, 0 (and noted) when unreadable, 0 when missing.
 		const integer = (value, owner) => {
 			if (Number.isInteger(value)) return value;
@@ -157,6 +188,21 @@ class Circuit {
 				reset.push(part.id + ": " + definition.valid(part.values));
 				for (const field of definition.values) part.values[field.key] = field.initial;
 			}
+			if (definition.named) {
+				const name = Parts.clean_name(item.name);
+				if (!name) {
+					part.name = part.id;
+					unnamed.push(part.id);
+				}
+				else if (Array.from(name).length > Parts.name_limit) {
+					part.name = Array.from(name).slice(0, Parts.name_limit).join('').trim();
+					long_names.push(part.id);
+				}
+				else {
+					part.name = name;
+					if (name !== item.name) tidied.push(part.id);
+				}
+			}
 			document.parts.push(part);
 		}
 
@@ -179,6 +225,26 @@ class Circuit {
 			if (!item || typeof item !== "object") continue;
 			const label = typeof item.id === "string" && item.id ? item.id : "a probe";
 			document.probes.push({ id: keep_id(item, document.probes, this.#free_id('P', document.probes)), x: integer(item.x, label), y: integer(item.y, label) });
+		}
+
+		let empty_notes = 0;
+		const long_notes = [];
+		const tidied_notes = [];
+		for (const item of Array.isArray(source.notes) ? source.notes : []) {
+			if (!item || typeof item !== "object") continue;
+			const text = this.clean_note(item.text);
+			if (!text) {
+				empty_notes++;
+				continue;
+			}
+			const label = typeof item.id === "string" && item.id ? item.id : "a note";
+			const note = { id: keep_id(item, document.notes, this.#free_id('N', document.notes)), x: integer(item.x, label), y: integer(item.y, label), text: text };
+			if (Array.from(text).length > this.note_limit) {
+				note.text = Array.from(text).slice(0, this.note_limit).join('').trim();
+				long_notes.push(note.id);
+			}
+			else if (text !== item.text) tidied_notes.push(note.id);
+			document.notes.push(note);
 		}
 
 		const settings = source.settings && typeof source.settings === "object" ? source.settings : {};
@@ -207,8 +273,47 @@ class Circuit {
 		if (rounded.size) notes.push("These were not on whole grid points and were moved to the nearest: " + Array.from(rounded).join(", ") + '.');
 		if (unreadable.size) notes.push("These had unreadable positions and were placed at 0: " + Array.from(unreadable).join(", ") + '.');
 		if (renamed.length) notes.push("These names were repeated or not text, so they were renamed: " + renamed.join(", ") + '.');
+		if (unnamed.length) notes.push("These net labels and power symbols had no name, so each was named after itself: " + unnamed.join(", ") + '.');
+		if (long_names.length) notes.push("These net names were longer than " + Parts.name_limit + " characters and were cut: " + long_names.join(", ") + '.');
+		if (tidied.length) notes.push("These net names had spaces at their ends, or runs of spaces or line breaks, which became single spaces: " + tidied.join(", ") + '.');
+		if (empty_notes) notes.push(empty_notes + (empty_notes === 1 ? " note had" : " notes had") + " no text and " + (empty_notes === 1 ? "was" : "were") + " left out.");
+		if (long_notes.length) notes.push("These notes were longer than " + this.note_limit + " characters and were cut: " + long_notes.join(", ") + '.');
+		if (tidied_notes.length) notes.push("These notes had blank space at their start or end, or Windows line breaks, which were tidied: " + tidied_notes.join(", ") + '.');
 		if (ignored.length) notes.push("These settings were unreadable and kept their defaults: " + ignored.join(", ") + '.');
 		return { document: document, name: name, notes: notes };
+	}
+
+	// A note's text as it is kept: lines split by \n, without blank space at its start or end; null when it is no text.
+	static clean_note(text) {
+		if (typeof text !== "string") return null;
+		return text.replace(/\r\n?/g, '\n').trim();
+	}
+
+	/*
+		The area a note's text covers, in grid units, { left, top, right, bottom }, estimated without the DOM: its lines
+		at note_size, each character at most 0.6 em wide. Where a paste lands and how a selection turns use it; the board
+		measures the text it draws instead (Board.note_box).
+	*/
+	static note_box(note) {
+		const lines = note.text.split('\n');
+		const longest = Math.max(...lines.map((line) => Array.from(line).length));
+		return { left: note.x, top: note.y, right: note.x + longest * this.note_size * 0.6, bottom: note.y + lines.length * this.note_line };
+	}
+
+	static next_note_id(document) {
+		return this.#free_id('N', document.notes);
+	}
+
+	// A net's names as one text: "MID", or "VIN / +5V" for a net with two; '' for none.
+	static name_text(names) {
+		return (names || []).join(" / ");
+	}
+
+	// The named nodes of a compiled document, Map(node -> name_text): what Topology.check names nets by.
+	static node_texts(compiled) {
+		const texts = new Map();
+		for (const [node, names] of compiled.node_names) texts.set(node, this.name_text(names));
+		return texts;
 	}
 
 	static key(x, y) {
@@ -247,10 +352,10 @@ class Circuit {
 
 	/*
 		The connections of a document (see "Connections" above): every registered point (each part terminal and each
-		wire vertex), joined by the rules; each wire's segments, split at every registered point on them; and the part
-		terminals. find(key) gives a point's group, one for each set of connected conductors, also for wires that touch
-		no part. compile builds the netlist on it, and the editor checks with it that an edit loses no connection.
-		{ find, points: Map(key -> [x, y]), segments: [{ wire, a, b, from, to }], terminals: [{ part, index, key }] }
+		wire vertex), joined by the rules, names included; each wire's segments, split at every registered point on them;
+		and the part terminals. find(key) gives a point's group, one for each set of connected conductors, also for wires
+		that touch no part. compile builds the netlist on it, and the editor checks with it that an edit loses no
+		connection. { find, points: Map(key -> [x, y]), segments: [{ wire, a, b, from, to }], terminals: [{ part, index, key }] }
 	*/
 	static connections(document) {
 		const parent = new Map();
@@ -282,6 +387,14 @@ class Circuit {
 		const terminals = [];
 		for (const part of document.parts) {
 			Parts.terminals(part).forEach(([x, y], index) => terminals.push({ part: part, index: index, key: add(x, y) }));
+		}
+		// Names: the terminals of the net labels and power symbols with one name join at that name's key, which is no grid point.
+		for (const terminal of terminals) {
+			const name = Parts.net_name(terminal.part);
+			if (name === null) continue;
+			const key = "name:" + name;
+			if (!parent.has(key)) parent.set(key, key);
+			join(terminal.key, key);
 		}
 		for (const wire of document.wires) {
 			const first = add(wire.points[0][0], wire.points[0][1]);
@@ -325,18 +438,22 @@ class Circuit {
 	/*
 		The netlist of a document and the maps the board needs to draw results:
 		{ netlist, node_of: key -> node (-1 when the point's node has no device), group_of: key -> the point's group
-		(connections), part_nodes, part_elements, open_parts, segments, components, has_ground }.
+		(connections), part_nodes, part_elements, open_parts, segments, components, has_ground }, and for names (roadmap
+		step 2.4): names, Map(group -> its names, in the parts' order); node_names, Map(node -> its names); lone, the ids
+		of the markers that touch nothing (see "Connections"); name_warnings, [{ message, nodes, elements }] in Topology's
+		shape, with the ids of the markers in elements: power nets no source drives, names that differ only in case or
+		spaces, and ground's names on a net that is not ground (see #names).
 	*/
 	static compile(document) {
 		const { find, points, segments, terminals } = this.connections(document);
 
-		// Nodes: ground first, then every other connection that touches a part.
+		// Nodes: ground first, then every other connection that touches a part. Markers' terminals are no connection to a part.
 		const ground_roots = new Set();
 		const touches = new Map();
 		for (const terminal of terminals) {
 			const root = find(terminal.key);
-			touches.set(root, (touches.get(root) || 0) + 1);
 			if (terminal.part.type === "ground") ground_roots.add(root);
+			if (!Parts.types[terminal.part.type].marker) touches.set(root, (touches.get(root) || 0) + 1);
 		}
 		const node_of_root = new Map();
 		for (const root of ground_roots) node_of_root.set(root, 0);
@@ -346,7 +463,7 @@ class Circuit {
 		const open_parts = [];
 		const elements = [];
 		for (const part of document.parts) {
-			if (part.type === "ground") continue;
+			if (Parts.types[part.type].marker) continue;
 			const roots = Parts.terminals(part).map(([x, y]) => find(this.key(x, y)));
 			if (roots.some((root) => touches.get(root) < 2 && !ground_roots.has(root))) {
 				open_parts.push(part.id);
@@ -371,7 +488,8 @@ class Circuit {
 
 		// The flow graph of each node: its wire segments, with the bridges marked and a spanning tree to sum currents on.
 		const components = this.#components(segments, terminals, node_of, part_nodes);
-		return { netlist: { node_count: count, elements: elements }, node_of: node_of, group_of: group_of, part_nodes: part_nodes, part_elements: part_elements, open_parts: open_parts, segments: segments, components: components, has_ground: ground_roots.size > 0 };
+		const names = this.#names(document, terminals, segments, find, ground_roots, node_of_root);
+		return Object.assign({ netlist: { node_count: count, elements: elements }, node_of: node_of, group_of: group_of, part_nodes: part_nodes, part_elements: part_elements, open_parts: open_parts, segments: segments, components: components, has_ground: ground_roots.size > 0 }, names);
 	}
 
 	/*
@@ -379,8 +497,8 @@ class Circuit {
 		connections meet, counting each wire piece that leaves the point and each part terminal on it. A wire's end on
 		another wire's middle makes three, so a T junction has a dot; a corner, or a wire's end on a terminal, makes two,
 		and a crossing is no connection at all, so they have none. And open: the ends of the parts left out of the
-		netlist that touch nothing. compiled: compile's result, or null while something is dragged (the dots then come
-		from connections, and open is empty). { dots: [[x, y]], open: [[x, y]] }
+		netlist that touch nothing, and the points of the lone markers. compiled: compile's result, or null while
+		something is dragged (the dots then come from connections, and open is empty). { dots: [[x, y]], open: [[x, y]] }
 	*/
 	static junctions(document, compiled) {
 		const degree = new Map();
@@ -397,8 +515,9 @@ class Circuit {
 			if (count >= 3) dots.push(key.split(',').map(Number));
 		}
 		const open = [];
+		const left_out = new Set(compiled ? compiled.open_parts.concat(compiled.lone) : []);
 		for (const part of compiled ? document.parts : []) {
-			if (!compiled.open_parts.includes(part.id)) continue;
+			if (!left_out.has(part.id)) continue;
 			for (const [x, y] of Parts.terminals(part)) {
 				if ((degree.get(this.key(x, y)) || 0) < 2) open.push([x, y]);
 			}
@@ -409,10 +528,12 @@ class Circuit {
 	/*
 		Current on every wire segment, from the part readings: Map(segment index -> { current, determined }).
 		current flows from the segment's from point to its to point. readings: Map(part id -> { current }), the current
-		entering each two-terminal part at terminal 0.
+		entering each two-terminal part at terminal 0. The hidden links (see "Wire currents") carry current too, but have
+		no segment, so they are not in the result.
 	*/
 	static flows(compiled, readings) {
 		const result = new Map();
+		const drawn = compiled.segments.length;
 		for (const component of compiled.components) {
 			const sums = new Map();
 			for (const key of component.order) sums.set(key, 0);
@@ -426,15 +547,16 @@ class Circuit {
 			for (let index = component.order.length - 1; index > 0; index--) {
 				const key = component.order[index];
 				const link = component.parent.get(key);
-				const segment = compiled.segments[link.segment];
 				// The subtree below key must send its whole sum to the parent.
 				const toward_parent = sums.get(key);
+				sums.set(link.parent, sums.get(link.parent) + toward_parent);
+				if (link.segment >= drawn) continue;
+				const segment = compiled.segments[link.segment];
 				const current = segment.a === key ? toward_parent : -toward_parent;
 				result.set(link.segment, { current: current, determined: component.bridges.has(link.segment) });
-				sums.set(link.parent, sums.get(link.parent) + toward_parent);
 			}
 			for (const index of component.edges)
-				if (!result.has(index)) result.set(index, { current: 0, determined: false });
+				if (index < drawn && !result.has(index)) result.set(index, { current: 0, determined: false });
 		}
 		return result;
 	}
@@ -550,6 +672,53 @@ class Circuit {
 		return document;
 	}
 
+	/*
+		Names on one board (roadmap step 2.4). V1 feeds the net +5V through S1, and three power symbols name it: one on
+		S1's far end, one on the LED branch and one on a divider of two 10 kΩ, joined by the name alone. Two net labels
+		named MID join a 100 nF capacitor to the divider's middle. Two notes say so. P1 probes MID at the capacitor, P2
+		+5V at the LED's resistor.
+	*/
+	static #names_example() {
+		const document = this.empty();
+		const add = (type, x, y, rotation, values, name) => {
+			const part = Parts.create(type, x, y, document.parts);
+			part.rotation = rotation;
+			Object.assign(part.values, values || {});
+			if (name) part.name = name;
+			document.parts.push(part);
+		};
+		add("dc_voltage", 4, 6, 1, { voltage: 5 });
+		add("ground", 4, 10, 0);
+		add("toggle", 6, 6, 0);
+		add("power", 10, 4, 0, null, "+5V");
+		add("power", 14, 4, 0, null, "+5V");
+		add("resistor", 14, 6, 1, { resistance: 150 });
+		add("led_red", 14, 10, 1);
+		add("ground", 14, 14, 0);
+		add("power", 20, 4, 0, null, "+5V");
+		add("resistor", 20, 6, 1, { resistance: 10e3 });
+		add("resistor", 20, 10, 1, { resistance: 10e3 });
+		add("ground", 20, 14, 0);
+		add("net_label", 23, 10, 0, null, "MID");
+		add("net_label", 28, 8, 2, null, "MID");
+		add("capacitor", 32, 8, 1, { capacitance: 100e-9 });
+		add("ground", 32, 12, 0);
+		document.wires = [
+			{ id: "W1", points: [[4, 6], [6, 6]] },
+			{ id: "W2", points: [[10, 6], [10, 4]] },
+			{ id: "W3", points: [[14, 4], [14, 6]] },
+			{ id: "W4", points: [[20, 4], [20, 6]] },
+			{ id: "W5", points: [[20, 10], [23, 10]] },
+			{ id: "W6", points: [[28, 8], [32, 8]] }
+		];
+		document.probes = [{ id: "P1", x: 32, y: 8 }, { id: "P2", x: 14, y: 6 }];
+		document.notes = [
+			{ id: "N1", x: 3, y: 17, text: "Power symbols only name a net: V1 drives +5V, through S1.\nTap S1 to switch it on." },
+			{ id: "N2", x: 3, y: 20, text: "Net labels with the same name are one net:\nMID joins C1 to the middle of R2 and R3, with no wire.\nP1 shows C1 charge through them." }
+		];
+		return document;
+	}
+
 	static #free_id(prefix, items) {
 		let number = 1;
 		const taken = new Set(items.map((item) => item.id));
@@ -557,15 +726,126 @@ class Circuit {
 		return prefix + number;
 	}
 
-	// Connected pieces of the segment graph, each with a BFS order, its tree links, its bridges and its terminals.
+	/*
+		What compile adds for names (see compile): names, node_names, lone and name_warnings. A name's group is the group
+		of its key in connections ("name:" and the name).
+		A power net is driven when an independent source (a part with an element of kind source) reaches it through the
+		parts, any of them, also those left out as open and switches open or closed, but never through ground: a power
+		symbol only names a net and never creates a voltage, so a net it names with no source on that way is reported.
+		It is checked on the board's groups rather than on the netlist, so that a power symbol on a part left out (VCC on
+		R1 alone, whose other end is grounded) is reported too. The board's lone power symbols are reported as lone only.
+	*/
+	static #names(document, terminals, segments, find, ground_roots, node_of_root) {
+		const names = new Map();
+		const node_names = new Map();
+		// Each name with the markers that carry it, in the parts' order.
+		const markers = new Map();
+		for (const terminal of terminals) {
+			const name = Parts.net_name(terminal.part);
+			if (name === null) continue;
+			const root = find(terminal.key);
+			if (!names.has(root)) names.set(root, []);
+			if (!names.get(root).includes(name)) names.get(root).push(name);
+			if (!markers.has(name)) markers.set(name, []);
+			markers.get(name).push(terminal.part);
+		}
+		for (const [root, list] of names) {
+			if (!node_of_root.has(root)) continue;
+			const node = node_of_root.get(root);
+			if (!node_names.has(node)) node_names.set(node, []);
+			for (const name of list)
+				if (!node_names.get(node).includes(name)) node_names.get(node).push(name);
+		}
+		const node_of_name = (name) => {
+			const root = find("name:" + name);
+			return node_of_root.has(root) ? node_of_root.get(root) : -1;
+		};
+
+		// Lone markers: alone on their grid point, which no wire reaches.
+		const wired = new Set();
+		for (const segment of segments) {
+			wired.add(segment.a);
+			wired.add(segment.b);
+		}
+		const sharing = new Map();
+		for (const terminal of terminals) sharing.set(terminal.key, (sharing.get(terminal.key) || 0) + 1);
+		const lone = [];
+		for (const terminal of terminals)
+			if (Parts.types[terminal.part.type].marker && sharing.get(terminal.key) === 1 && !wired.has(terminal.key)) lone.push(terminal.part.id);
+
+		// Names that differ only in case or spaces, and ground's names on a net that is not ground.
+		const name_warnings = [];
+		const folded = new Map();
+		for (const name of markers.keys()) {
+			const fold = name.toLowerCase().replace(/ /g, '');
+			if (!folded.has(fold)) folded.set(fold, []);
+			folded.get(fold).push(name);
+		}
+		for (const list of folded.values()) {
+			if (list.length < 2) continue;
+			const nodes = list.map(node_of_name).filter((node) => node >= 0);
+			name_warnings.push({ message: "The names " + this.#listed(list.map((name) => '“' + name + '”')) + " differ only in case or spaces, so they are " + (list.length === 2 ? "two" : list.length) + " nets: names connect only when they match exactly. Rename them alike to make one net.", nodes: nodes.filter((node, index) => nodes.indexOf(node) === index), elements: list.flatMap((name) => markers.get(name).map((part) => part.id)) });
+		}
+		for (const [name, parts] of markers) {
+			if (!/^(?:[adp]?gnd|ground|0)$/i.test(name.replace(/ /g, '')) || ground_roots.has(find("name:" + name))) continue;
+			if (parts.every((part) => lone.includes(part.id))) continue;
+			const node = node_of_name(name);
+			name_warnings.push({ message: '“' + name + "” is a name for ground, but its net is not ground: a name never connects to ground, so it is not held at 0 V. Wire it to a ground symbol, or use ground symbols instead.", nodes: node > 0 ? [node] : [], elements: parts.map((part) => part.id) });
+		}
+
+		// Power nets: the groups joined through every part but ground's (a union-find over groups), and those a source is on. Only when a power symbol is on the board.
+		const joined = new Map();
+		const top = (group) => {
+			if (!joined.has(group)) joined.set(group, group);
+			while (joined.get(group) !== group) group = joined.get(group);
+			return group;
+		};
+		const sources = [];
+		const powered = Array.from(markers.values()).some((parts) => parts.some((part) => part.type === "power"));
+		for (const part of powered ? document.parts : []) {
+			const definition = Parts.types[part.type];
+			if (definition.marker) continue;
+			const points = Parts.terminals(part);
+			const groups = points.map(([x, y]) => find(this.key(x, y))).filter((group) => !ground_roots.has(group));
+			for (let index = 1; index < groups.length; index++) joined.set(top(groups[index]), top(groups[0]));
+			if (groups.length && definition.elements(part, points.map(() => 0)).some((element) => element.kind === "source")) sources.push(groups[0]);
+		}
+		const driven = new Set(sources.map(top));
+		for (const [name, parts] of markers) {
+			const symbols = parts.filter((part) => part.type === "power");
+			const group = find("name:" + name);
+			if (!symbols.length || ground_roots.has(group) || driven.has(top(group)) || symbols.every((part) => lone.includes(part.id))) continue;
+			const node = node_of_name(name);
+			name_warnings.unshift({ message: "No source drives " + name + ": no voltage or current source reaches it, except through ground. A power symbol only names a net; it creates no voltage. Add a source, as DC voltage, from " + name + " to ground.", nodes: node > 0 ? [node] : [], elements: symbols.map((part) => part.id) });
+		}
+		return { names: names, node_names: node_names, lone: lone, name_warnings: name_warnings };
+	}
+
+	// Items in a sentence: "A", "A and B", "A, B and C".
+	static #listed(items) {
+		return items.length < 2 ? items.join('') : items.slice(0, -1).join(", ") + " and " + items[items.length - 1];
+	}
+
+	/*
+		Connected pieces of the flow graph, each with a BFS order, its tree links, its bridges and its terminals. The graph
+		is the wire segments and the hidden links (see "Wire currents"): each ground symbol's point to the ground hub,
+		each named marker's point to its name's hub. A link's index follows the segments', from segments.length on.
+	*/
 	static #components(segments, terminals, node_of, part_nodes) {
 		const adjacency = new Map();
-		segments.forEach((segment, index) => {
-			for (const [from, to] of [[segment.a, segment.b], [segment.b, segment.a]]) {
+		const connect = (a, b, index) => {
+			for (const [from, to] of [[a, b], [b, a]]) {
 				if (!adjacency.has(from)) adjacency.set(from, []);
 				adjacency.get(from).push({ to: to, segment: index });
 			}
-		});
+		};
+		segments.forEach((segment, index) => connect(segment.a, segment.b, index));
+		let link = segments.length;
+		for (const terminal of terminals) {
+			const name = Parts.net_name(terminal.part);
+			if (terminal.part.type === "ground") connect(terminal.key, "hub:ground", link++);
+			else if (name !== null) connect(terminal.key, "hub:name:" + name, link++);
+		}
 		const bridges = this.#bridges(adjacency);
 		const seen = new Set();
 		const components = [];
@@ -586,7 +866,8 @@ class Circuit {
 			}
 			const members = new Set(order);
 			const inside = terminals.filter((terminal) => members.has(terminal.key) && part_nodes.has(terminal.part.id)).map((terminal) => ({ part: terminal.part.id, index: terminal.index, key: terminal.key }));
-			components.push({ order: order, parent: parent, edges: edges, bridges: bridges, terminals: inside, node: node_of.get(start) });
+			// A hub is no grid point: the node is a grid point's.
+			components.push({ order: order, parent: parent, edges: edges, bridges: bridges, terminals: inside, node: node_of.get(order.find((key) => node_of.has(key))) });
 		}
 		return components;
 	}

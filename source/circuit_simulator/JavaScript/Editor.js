@@ -5,7 +5,8 @@
 	- pen: always runs the active tool.
 	- touch: once a pen has been seen, fingers only navigate (one pans, two pinch), so a resting palm never edits.
 	- mouse: left runs the tool, middle or space + drag pans, wheel pans, Ctrl + wheel zooms.
-	Tools: select, pan, wire, probe, place (a part type from the library or quick add, with the values quick add read).
+	Tools: select, pan, wire, probe, note, place (a part type from the library or quick add, with the values quick add
+	read, and for a net label or a power symbol the name: placing_name).
 	With select: drag a part to move it (its wires stay attached, Wiring.js), drag from a terminal to draw a wire, drag
 	a wire to move its segment sideways, tap a switch to flip it, hold a push button to press it, drag on empty board
 	to select an area. The arrow keys move the selection the same way, one grid square at a time.
@@ -28,6 +29,14 @@
 	selects them, and duplicate is a copy pasted at once that leaves the clipboard alone. App.js keeps the clipboard and
 	talks to the system's.
 
+	Names and notes (roadmap step 2.4): every net label placed while one is armed gets the same name, chosen when it is
+	armed (the one quick add read, or the next free NET1, NET2), so a few taps join several points into one net; a power
+	symbol's is VCC unless quick add read another. The note tool (T) adds a note where it is tapped, or with Enter at
+	the pointer or in the middle of the view, with the text Note, then goes back to select with the note selected and
+	its text ready to type in the sidebar (App.edit_note); a tap on a note with it selects that note instead. With
+	select, a note moves, turns, copies and deletes as anything else does. Changing only notes does not touch the
+	circuit, so the simulation runs on (App.changed("notes")).
+
 	Every edit goes through remember() first, so undo restores the board exactly. Flipping a switch is operating the
 	circuit, not editing it, so it is not an undo step.
 */
@@ -40,6 +49,8 @@ class Editor {
 	static placing = null;
 	// The values quick add read for the part being placed (Library.search), over its defaults; null for the defaults.
 	static placing_values = null;
+	// A net label's or power symbol's name while it is being placed (see the header), else null.
+	static placing_name = null;
 	static selection = new Set();
 	static hover = null;
 	static preview = {};
@@ -120,22 +131,24 @@ class Editor {
 	}
 
 	/*
-		Picks a tool. place takes a part type and the values quick add read for it (or null for its defaults), and
-		starts with nothing selected, so the sidebar shows the library and the part being placed.
+		Picks a tool. place takes a part type and the values quick add read for it (or null for its defaults), and for a
+		named type its name (or null for its default name, chosen now), and starts with nothing selected, so the sidebar
+		shows the library and the part being placed.
 	*/
-	static set_tool(tool, type = null, values = null) {
+	static set_tool(tool, type = null, values = null, name = null) {
 		if (this.#drawing) this.#finish_drawing();
 		this.#key_cursor = null;
 		this.tool = tool;
 		this.placing = tool === "place" ? type : null;
 		this.placing_values = tool === "place" && values ? Object.assign({}, values) : null;
+		this.placing_name = tool === "place" && Parts.types[type].named ? name || Parts.default_name(type, App.document.parts) : null;
 		this.#placing_rotation = this.placing && Parts.types[type].rotation ? Parts.types[type].rotation : 0;
 		this.#placing_flip = false;
 		this.#key_ghost = null;
 		this.preview = {};
 		this.hover = null;
 		if (this.#last_pointer && tool === "place") this.#update_ghost(this.#last_pointer);
-		this.#canvas.style.cursor = tool === "pan" ? "grab" : tool === "select" ? "default" : "crosshair";
+		this.#canvas.style.cursor = tool === "pan" ? "grab" : tool === "select" ? "default" : tool === "note" ? "text" : "crosshair";
 		if (tool === "place" && this.selection.size) this.select([]);
 		App.tool_changed();
 		App.request_draw();
@@ -151,8 +164,8 @@ class Editor {
 		on the free spot nearest the middle of the view, and keeps placing the same part. Without a pointer, the next
 		outline waits beside it.
 	*/
-	static place_now(type, values, grid) {
-		this.set_tool("place", type, values);
+	static place_now(type, values, grid, name = null) {
+		this.set_tool("place", type, values, name);
 		const part = this.#ghost_at(grid || this.#free_middle(this.#view_middle()));
 		this.#add_part(part);
 		if (grid && this.#last_pointer) this.#update_ghost(this.#last_pointer);
@@ -187,8 +200,7 @@ class Editor {
 
 	// Snapshot of what undo restores, taken before every edit.
 	static remember() {
-		const circuit = App.document;
-		this.#undo.push(JSON.stringify({ parts: circuit.parts, wires: circuit.wires, probes: circuit.probes }));
+		this.#undo.push(this.#snapshot());
 		if (this.#undo.length > this.#history_limit) this.#undo.shift();
 		this.#redo = [];
 	}
@@ -200,15 +212,13 @@ class Editor {
 			return;
 		}
 		if (!this.#undo.length) return;
-		const circuit = App.document;
-		this.#redo.push(JSON.stringify({ parts: circuit.parts, wires: circuit.wires, probes: circuit.probes }));
+		this.#redo.push(this.#snapshot());
 		this.#restore(this.#undo.pop());
 	}
 
 	static redo() {
 		if (this.#drawing || !this.#redo.length) return;
-		const circuit = App.document;
-		this.#undo.push(JSON.stringify({ parts: circuit.parts, wires: circuit.wires, probes: circuit.probes }));
+		this.#undo.push(this.#snapshot());
 		this.#restore(this.#redo.pop());
 	}
 
@@ -264,12 +274,25 @@ class Editor {
 	static delete_selection() {
 		if (!this.selection.size) return;
 		const circuit = App.document;
+		const kind = this.#kind(this.selection);
 		this.remember();
 		circuit.parts = circuit.parts.filter((part) => !this.selection.has(part.id));
 		circuit.wires = circuit.wires.filter((wire) => !this.selection.has(wire.id));
 		circuit.probes = circuit.probes.filter((probe) => !this.selection.has(probe.id));
+		circuit.notes = circuit.notes.filter((note) => !this.selection.has(note.id));
 		this.selection = new Set();
-		App.changed("edit");
+		App.changed(kind);
+	}
+
+	/*
+		Removes one note, as the last step of editing its text when it is left empty (App.js), without a step of its own:
+		the snapshot taken when the editing began brings it back.
+	*/
+	static drop_note(note) {
+		const circuit = App.document;
+		circuit.notes = circuit.notes.filter((item) => item !== note);
+		this.selection.delete(note.id);
+		App.changed("notes");
 	}
 
 	// A quarter turn clockwise: of the selection as a group, its wires attached (Wiring.turn); while placing, of the outline.
@@ -295,7 +318,7 @@ class Editor {
 		}
 		if (this.#action || this.#drawing || !this.selection.size) return;
 		const circuit = App.document;
-		const draft = JSON.parse(JSON.stringify({ parts: circuit.parts, wires: circuit.wires, probes: circuit.probes }));
+		const draft = JSON.parse(JSON.stringify({ parts: circuit.parts, wires: circuit.wires, probes: circuit.probes, notes: circuit.notes }));
 		const result = Wiring.turn(draft, this.selection, kind);
 		if (!result) return;
 		if (result.joined) {
@@ -306,6 +329,7 @@ class Editor {
 		circuit.parts = draft.parts;
 		circuit.wires = draft.wires;
 		circuit.probes = draft.probes;
+		circuit.notes = draft.notes;
 		if (result.removed.length) this.selection = new Set(Array.from(this.selection).filter((id) => !result.removed.includes(id)));
 		App.changed("edit");
 	}
@@ -322,19 +346,22 @@ class Editor {
 		if (!copy) return null;
 		const circuit = App.document;
 		const ids = new Set(Clipboard.ids(copy));
+		const kind = this.#kind(ids);
 		this.remember();
 		circuit.parts = circuit.parts.filter((part) => !ids.has(part.id));
 		circuit.wires = circuit.wires.filter((wire) => !ids.has(wire.id));
 		circuit.probes = circuit.probes.filter((probe) => !ids.has(probe.id));
+		circuit.notes = circuit.notes.filter((note) => !ids.has(note.id));
 		this.selection = new Set();
-		App.changed("edit");
+		App.changed(kind);
 		return copy;
 	}
 
 	/*
 		Pastes a copy (a fragment of Clipboard.js) where Clipboard.landing puts it, with fresh names, and selects it: one
-		undo step. The view follows it when it lands partly out of view. Returns the copies as pasted, for the next paste
-		to step on from, or null.
+		undo step. The view follows it when it lands partly out of view. A toast names the nets its net labels and power
+		symbols joined by name (Clipboard.named_joins). Returns the copies as pasted, for the next paste to step on from,
+		or null.
 	*/
 	static paste(copy) {
 		if (!copy || this.#action || !Clipboard.ids(copy).length) return null;
@@ -342,11 +369,13 @@ class Editor {
 		if (this.tool !== "select") this.set_tool("select");
 		const circuit = App.document;
 		const shift = Clipboard.landing(circuit, copy, this.#view_box(), this.pointer_grid() || this.#view_middle());
+		const joins = Clipboard.named_joins(circuit, copy);
 		this.remember();
 		const pasted = Clipboard.place(circuit, copy, shift);
 		this.selection = new Set(pasted.ids);
 		this.#follow_box(Clipboard.box(pasted.copy));
-		App.changed("edit");
+		App.changed(copy.parts.length || copy.wires.length || copy.probes.length ? "edit" : "notes");
+		if (joins.length) App.notify("Pasted. By name, it is on the board's " + joins.join(", ") + '.');
 		return pasted.copy;
 	}
 
@@ -513,8 +542,8 @@ class Editor {
 			this.#action = Object.assign(base, { kind: "wire", from: start, posture: null, previous: start, taps: true });
 			return;
 		}
-		if (kind === "probe") {
-			this.#action = Object.assign(base, { kind: "probe" });
+		if (kind === "probe" || kind === "note") {
+			this.#action = Object.assign(base, { kind: kind });
 			return;
 		}
 		// Select tool: a terminal starts a wire, a part can be moved or operated, a wire moved, empty board selects an area.
@@ -537,6 +566,11 @@ class Editor {
 		const hit = Board.wire_at(circuit, world);
 		if (hit) {
 			this.#action = Object.assign(base, { kind: "press", item: hit.wire.id, wire: hit.wire, segment: hit.segment });
+			return;
+		}
+		const note = Board.note_at(circuit, world);
+		if (note) {
+			this.#action = Object.assign(base, { kind: "press", item: note.id });
 			return;
 		}
 		this.#action = Object.assign(base, { kind: "marquee", world: world });
@@ -649,6 +683,14 @@ class Editor {
 			App.changed("probes");
 			return;
 		}
+		// A tap with the note tool: on a note it selects that note, elsewhere it adds one there. A drag does nothing.
+		if (action.kind === "note") {
+			if (action.moved) return;
+			const existing = Board.note_at(circuit, world);
+			if (existing) this.#edit_note(existing);
+			else this.#place_note(Board.to_grid(world));
+			return;
+		}
 		if (action.kind === "press") {
 			if (action.part && action.part.type === "button") this.set_closed(action.part, false);
 			if (action.part && action.part.type === "toggle") this.set_closed(action.part, !action.part.values.closed);
@@ -684,6 +726,10 @@ class Editor {
 				if (wire.points.every((point) => inside(point[0], point[1]))) ids.push(wire.id);
 			for (const probe of circuit.probes)
 				if (inside(probe.x, probe.y)) ids.push(probe.id);
+			for (const note of circuit.notes) {
+				const area = Board.note_box(note);
+				if (inside(area.left, area.top) && inside(area.right, area.bottom)) ids.push(note.id);
+			}
 			this.select(ids);
 		}
 	}
@@ -704,7 +750,7 @@ class Editor {
 	}
 
 	/*
-		A move of the selection (Wiring.plan_move): parts, wires and probes move; wires on them follow; no contact is lost.
+		A move of the selection (Wiring.plan_move): parts, wires, probes and notes move; wires on them follow; no contact is lost.
 		The distance is counted from the grid point under the press, so what was grabbed stays under the pointer.
 	*/
 	static #begin_move(action) {
@@ -743,11 +789,12 @@ class Editor {
 		App.changed("preview");
 	}
 
-	// The end of a move or a segment drag: stubs merge, wires that shrank to a point go (Wiring.finish).
+	// The end of a move or a segment drag: stubs merge, wires that shrank to a point go (Wiring.finish). A move of notes alone leaves the circuit as it was.
 	static #finish_edit(plan) {
+		const notes_only = !plan.wire && !plan.parts.length && !plan.wires.length && !plan.probes.length && !plan.followers.length && !plan.stubs.length;
 		const removed = Wiring.finish(App.document, plan);
 		if (removed.length) this.selection = new Set(Array.from(this.selection).filter((id) => !removed.includes(id)));
-		App.changed("edit");
+		App.changed(notes_only ? "notes" : "edit");
 	}
 
 	// The arrow keys move the selection by grid squares, its wires following as in a drag. One undo step each.
@@ -952,11 +999,13 @@ class Editor {
 		if (this.tool === "select") {
 			const part = Board.part_at(circuit, world);
 			const hit = part ? null : Board.wire_at(circuit, world);
-			hover = part ? part.id : hit ? hit.wire.id : null;
+			const note = part || hit ? null : Board.note_at(circuit, world);
+			hover = part ? part.id : hit ? hit.wire.id : note ? note.id : null;
 			if (hit) hover_at = Wiring.point_on(hit.wire.points, hit.segment, Board.to_grid(world));
 			const terminal = Board.terminal_at(circuit, world);
-			this.#canvas.style.cursor = terminal ? "crosshair" : part ? "pointer" : hit ? this.#wire_cursor(hit) : "default";
+			this.#canvas.style.cursor = terminal ? "crosshair" : part || note ? "pointer" : hit ? this.#wire_cursor(hit) : "default";
 		}
+		if (this.tool === "note") this.#canvas.style.cursor = Board.note_at(circuit, world) ? "pointer" : "text";
 		// The net's label follows the pointer along the wire.
 		const label_moved = Boolean(hover_at) !== Boolean(this.#hover_at) || (hover_at && (hover_at[0] !== this.#hover_at[0] || hover_at[1] !== this.#hover_at[1]));
 		this.#hover_at = hover_at;
@@ -972,10 +1021,11 @@ class Editor {
 		return this.#ghost_at(Board.to_grid(Board.to_world(point)));
 	}
 
-	// The part being placed, with the values quick add read, its middle on a grid point.
+	// The part being placed, with the values quick add read (and its name), its middle on a grid point.
 	static #ghost_at(grid) {
 		const part = Parts.create(this.placing, 0, 0, App.document.parts);
 		if (this.placing_values) Object.assign(part.values, this.placing_values);
+		if (this.placing_name !== null) part.name = this.placing_name;
 		Parts.orient(part, { rotation: this.#placing_rotation, flip: this.#placing_flip });
 		const offset = this.#middle_offset(part);
 		part.x = grid[0] - offset[0];
@@ -1122,15 +1172,49 @@ class Editor {
 		return [clamp(grid[0], a[0], b[0]), clamp(grid[1], a[1], b[1])];
 	}
 
+	// The board as a snapshot took it; only notes changing leaves the circuit running (App.changed("notes")).
 	static #restore(snapshot) {
 		const data = JSON.parse(snapshot);
 		const circuit = App.document;
+		const same = JSON.stringify({ parts: circuit.parts, wires: circuit.wires, probes: circuit.probes }) === JSON.stringify({ parts: data.parts, wires: data.wires, probes: data.probes });
 		circuit.parts = data.parts;
 		circuit.wires = data.wires;
 		circuit.probes = data.probes;
-		const ids = new Set(circuit.parts.map((part) => part.id).concat(circuit.wires.map((wire) => wire.id), circuit.probes.map((probe) => probe.id)));
+		circuit.notes = data.notes;
+		const ids = new Set(circuit.parts.map((part) => part.id).concat(circuit.wires.map((wire) => wire.id), circuit.probes.map((probe) => probe.id), circuit.notes.map((note) => note.id)));
 		this.selection = new Set(Array.from(this.selection).filter((id) => ids.has(id)));
-		App.changed("edit");
+		App.changed(same ? "notes" : "edit");
+	}
+
+	// What undo restores: the board's parts, wires, probes and notes, as text.
+	static #snapshot() {
+		const circuit = App.document;
+		return JSON.stringify({ parts: circuit.parts, wires: circuit.wires, probes: circuit.probes, notes: circuit.notes });
+	}
+
+	// The change kind for removing these ids: "notes" when they are all notes, which leaves the circuit as it was, else "edit".
+	static #kind(ids) {
+		const notes = new Set(App.document.notes.map((note) => note.id));
+		return Array.from(ids).every((id) => notes.has(id)) ? "notes" : "edit";
+	}
+
+	// A new note at a grid point, selected, with select, its text ready to type (App.edit_note): one undo step.
+	static #place_note(grid) {
+		const circuit = App.document;
+		this.remember();
+		const note = { id: Circuit.next_note_id(circuit), x: grid[0], y: grid[1], text: "Note" };
+		circuit.notes.push(note);
+		this.selection = new Set([note.id]);
+		this.set_tool("select");
+		App.changed("notes");
+		App.edit_note(note.id);
+	}
+
+	// Selects a note, with select, and readies its text to type in the sidebar.
+	static #edit_note(note) {
+		this.set_tool("select");
+		this.select([note.id]);
+		App.edit_note(note.id);
 	}
 
 	static #key_down(event) {
@@ -1206,10 +1290,11 @@ class Editor {
 		}
 		// Only from the board: Enter on a focused button presses that button.
 		const on_board = target === document.body || target === this.#canvas;
-		if (key === "enter" && on_board && (this.tool === "place" || this.tool === "wire")) {
+		if (key === "enter" && on_board && (this.tool === "place" || this.tool === "wire" || this.tool === "note")) {
 			event.preventDefault();
 			if (this.tool === "place") this.#place_from_keyboard();
-			else this.#key_wire_enter();
+			else if (this.tool === "wire") this.#key_wire_enter();
+			else this.#place_note(this.pointer_grid() || this.#view_middle());
 			return;
 		}
 		if (key === "escape") {
@@ -1235,11 +1320,11 @@ class Editor {
 			return;
 		}
 		if (event.shiftKey && event.code === "Digit1") {
-			Board.fit(App.document);
+			App.fit();
 			App.view_changed();
 			return;
 		}
-		const tools = { v: "select", h: "pan", w: "wire", p: "probe" };
+		const tools = { v: "select", h: "pan", w: "wire", p: "probe", t: "note" };
 		if (tools[key]) this.set_tool(tools[key]);
 	}
 

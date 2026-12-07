@@ -13,6 +13,12 @@
 	it and a label with its name and voltage (scene.net, from App). A wire being drawn is dashed, with a dot where its
 	next leg starts; a ring marks the terminal or wire it would start or end on, and a cross the keyboard's cursor
 	(scene.preview, from Editor).
+
+	Names and notes (roadmap step 2.4): a net label's or power symbol's name is part of its symbol, in the monospace
+	font at Parts.name_size, along the symbol and never upside down; such parts have no caption. A probe's label gives
+	its net's name when it has one. Notes are drawn first, under the circuit, in the sans font at Circuit.note_size, from
+	their grid point at the top left; their box (note_box) is measured from the text drawn, for hit testing, the
+	selection's outline and Fit.
 */
 class Board {
 	/////////////////////////// Static
@@ -40,6 +46,10 @@ class Board {
 	static #junction_screen = 2.6;
 	static #net_wash = 9;
 	static #ring = 6;
+	// World units: the space around a note's text, in its outline and its hit box.
+	static #note_pad = 4;
+	// The measured width of each line of note text in world units, by font and line; cleared when the fonts are read again.
+	static #widths = new Map();
 
 
 	/////////// APIs
@@ -56,6 +66,7 @@ class Board {
 		const style = getComputedStyle(document.documentElement);
 		for (const name of ["ink", "ink_soft", "ink_faint", "line", "line_strong", "danger", "warn", "ok", "accent_wash", "well", "surface", "raised", "page"]) this.colors[name] = style.getPropertyValue("--" + name).trim();
 		this.fonts = { sans: style.getPropertyValue("--sans").trim(), mono: style.getPropertyValue("--mono").trim() };
+		this.#widths = new Map();
 	}
 
 	static resize() {
@@ -88,8 +99,8 @@ class Board {
 		this.view.y = point.y - world.y * zoom;
 	}
 
-	// Shows every part and wire, with a margin, at no more than 200%.
-	static fit(circuit) {
+	// Shows every part, wire and note, with a margin, at no more than 200%, above the covered bottom of the board (the scope's part of it, App.covered_bottom).
+	static fit(circuit, covered = 0) {
 		let left = Infinity;
 		let top = Infinity;
 		let right = -Infinity;
@@ -107,15 +118,21 @@ class Board {
 		}
 		for (const wire of circuit.wires)
 			for (const point of wire.points) take(point[0], point[1]);
+		for (const note of circuit.notes) {
+			const box = this.note_box(note);
+			take(box.left, box.top);
+			take(box.right, box.bottom);
+		}
 		if (left === Infinity) {
 			this.view = { x: this.width / 2, y: this.height / 2, zoom: 1 };
 			return;
 		}
 		const margin = 3;
+		const height = Math.max(this.height / 3, this.height - covered);
 		const world_width = (right - left + margin * 2) * this.grid;
 		const world_height = (bottom - top + margin * 2) * this.grid;
-		const zoom = Math.max(this.min_zoom, Math.min(2, this.width / world_width, this.height / world_height));
-		this.view = { zoom: zoom, x: this.width / 2 - ((left + right) / 2) * this.grid * zoom, y: this.height / 2 - ((top + bottom) / 2) * this.grid * zoom };
+		const zoom = Math.max(this.min_zoom, Math.min(2, this.width / world_width, height / world_height));
+		this.view = { zoom: zoom, x: this.width / 2 - ((left + right) / 2) * this.grid * zoom, y: height / 2 - ((top + bottom) / 2) * this.grid * zoom };
 	}
 
 	/*
@@ -137,6 +154,7 @@ class Board {
 		const net = scene.net || null;
 
 		this.#world(context);
+		this.#draw_notes(context, circuit, scene);
 		if (net) this.#draw_net_wash(context, circuit, net);
 		// Wires.
 		for (const wire of circuit.wires) {
@@ -261,6 +279,24 @@ class Board {
 		return circuit.probes.find((probe) => Math.hypot(probe.x * this.grid - world.x, probe.y * this.grid - world.y) <= reach) || null;
 	}
 
+	// The note under a world point, within its outline and a fingertip's margin, the last drawn first; or null.
+	static note_at(circuit, world) {
+		const margin = this.#note_pad + 6 / this.view.zoom;
+		for (let index = circuit.notes.length - 1; index >= 0; index--) {
+			const box = this.note_box(circuit.notes[index]);
+			if (world.x >= box.left * this.grid - margin && world.x <= box.right * this.grid + margin && world.y >= box.top * this.grid - margin && world.y <= box.bottom * this.grid + margin) return circuit.notes[index];
+		}
+		return null;
+	}
+
+	// A note's box on the board in grid units, { left, top, right, bottom }: its text as the board draws it, measured.
+	static note_box(note) {
+		const lines = note.text.split('\n');
+		let width = 0;
+		for (const line of lines) width = Math.max(width, this.#text_width(line));
+		return { left: note.x, top: note.y, right: note.x + width / this.grid, bottom: note.y + lines.length * Circuit.note_line };
+	}
+
 
 	/////////// Helpers
 
@@ -333,14 +369,27 @@ class Board {
 				context.stroke();
 				continue;
 			}
-			if (shape.text || shape.wave) texts.push(shape);
+			if (shape.text || shape.wave || shape.name !== undefined) texts.push(shape);
 		}
 		// Text and waveform glyphs stay upright and readable: drawn at their place (Parts.place), neither rotated nor mirrored.
 		for (const shape of texts) {
 			const center = shape.wave ? [2, 0] : shape.at;
 			const [gx, gy] = Parts.place(part, center[0], center[1]);
 			const scale = this.ratio * this.view.zoom;
-			context.setTransform(scale, 0, 0, scale, this.ratio * (this.view.x + this.view.zoom * this.grid * gx), this.ratio * (this.view.y + this.view.zoom * this.grid * gy));
+			const x = this.ratio * (this.view.x + this.view.zoom * this.grid * gx);
+			const y = this.ratio * (this.view.y + this.view.zoom * this.grid * gy);
+			// A name runs along the frame's x axis: level, or turned a quarter to read upward where that axis is upright.
+			if (shape.name !== undefined) {
+				const upright = Parts.place(part, center[0] + 1, center[1])[0] === gx;
+				if (upright) context.setTransform(0, -scale, scale, 0, x, y);
+				else context.setTransform(scale, 0, 0, scale, x, y);
+				context.font = "600 " + Parts.name_size * this.grid + "px " + this.fonts.mono;
+				context.textAlign = "center";
+				context.textBaseline = "middle";
+				context.fillText(shape.name, 0, 0.5);
+				continue;
+			}
+			context.setTransform(scale, 0, 0, scale, x, y);
 			context.lineWidth = this.#stroke * 0.85;
 			if (shape.text) {
 				context.font = "600 13px " + this.fonts.sans;
@@ -485,9 +534,10 @@ class Board {
 		}
 	}
 
+	// A part's id and value beside it. Ground, net labels and power symbols have none: their symbol says it all.
 	static #draw_caption(context, part, selected) {
 		const definition = Parts.types[part.type];
-		if (part.type === "ground") return;
+		if (definition.marker) return;
 		const anchor = definition.terminals.length === 2 ? [2, -1.45] : [0, -0.8];
 		if (part.type === "button") anchor[1] = -1.75;
 		if (part.type === "led_red") anchor[1] = -1.85;
@@ -539,6 +589,8 @@ class Board {
 			context.fill();
 			context.stroke();
 			let text = probe.id;
+			const names = compiled ? compiled.names.get(compiled.group_of.get(Circuit.key(probe.x, probe.y))) : null;
+			if (names) text += " · " + Circuit.name_text(names);
 			if (compiled && live) {
 				const node = compiled.node_of.get(Circuit.key(probe.x, probe.y));
 				if (node === 0) text += "  0 V (ground)";
@@ -561,6 +613,44 @@ class Board {
 		context.textAlign = "center";
 		context.textBaseline = "middle";
 		context.fillText('!', point.x, point.y + 0.5);
+	}
+
+	// Notes, under the circuit: the selected one in ink with a dashed outline, the one under the pointer in ink.
+	static #draw_notes(context, circuit, scene) {
+		if (!circuit.notes.length) return;
+		const size = Circuit.note_size * this.grid;
+		const line = Circuit.note_line * this.grid;
+		context.font = size + "px " + this.fonts.sans;
+		context.textAlign = "left";
+		context.textBaseline = "top";
+		for (const note of circuit.notes) {
+			const selected = scene.selection.has(note.id);
+			context.fillStyle = selected || scene.hover === note.id ? this.colors.ink : this.colors.ink_soft;
+			note.text.split('\n').forEach((text, index) => context.fillText(text, note.x * this.grid, note.y * this.grid + index * line + (line - size) / 2));
+			if (!selected) continue;
+			const box = this.note_box(note);
+			const pad = this.#note_pad;
+			context.strokeStyle = this.colors.ink;
+			context.lineWidth = 1 / this.view.zoom;
+			context.setLineDash([4 / this.view.zoom, 3 / this.view.zoom]);
+			context.strokeRect(box.left * this.grid - pad, box.top * this.grid - pad, (box.right - box.left) * this.grid + pad * 2, (box.bottom - box.top) * this.grid + pad * 2);
+			context.setLineDash([]);
+		}
+	}
+
+	// A line of note text's width in world units, in the font the board draws notes with, measured once.
+	static #text_width(text) {
+		const font = Circuit.note_size * this.grid + "px " + this.fonts.sans;
+		const key = font + '\n' + text;
+		if (!this.#widths.has(key)) {
+			if (this.#widths.size > 2000) this.#widths.clear();
+			const context = this.context;
+			context.save();
+			context.font = font;
+			this.#widths.set(key, context.measureText(text).width);
+			context.restore();
+		}
+		return this.#widths.get(key);
 	}
 
 	static #pill(context, text, x, y, color) {

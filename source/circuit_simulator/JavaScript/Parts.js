@@ -1,10 +1,10 @@
 /*
 	circuit_simulator: the parts a person places on the board.
 
-	A part on the board: { id, type, x, y, rotation, flip, values }. x and y are grid squares (Background.grid world units
-	each); rotation is quarter turns clockwise; flip, when true, mirrors the part left to right in its own frame, before
-	its rotation (roadmap step 2.3), and is left out when false. place is the one function that applies them; the board
-	draws a symbol in the same frame. Every type lists:
+	A part on the board: { id, type, x, y, rotation, flip, values }, and name for a named type. x and y are grid squares
+	(Background.grid world units each); rotation is quarter turns clockwise; flip, when true, mirrors the part left to
+	right in its own frame, before its rotation (roadmap step 2.3), and is left out when false. place is the one function
+	that applies them; the board draws a symbol in the same frame. Every type lists:
 	- label: its name. prefix: the start of its ids (R for R1).
 	- category: a key of categories, where the library lists it.
 	- words: search words beyond its name, prefix, category and model (Library.js).
@@ -14,7 +14,13 @@
 	- terminals: grid points in the part's own frame, before rotation. Terminal 0 is the first node of its elements.
 	- box: the part's extent in its own frame, for hit testing. It covers the whole symbol: a wire that follows a turned
 	  part is routed outside every box (Wiring.path), and a terminal faces out through the side of the box nearest to it
-	  (outward).
+	  (outward). A named type's box is a function of the part, since it fits the name (box).
+	- marker: true for a symbol that only marks its net: ground, a net label, a power symbol. It adds no element, so
+	  nothing flows through it, and its terminal is no connection to a part (Circuit.compile).
+	- named: { initial, capitals }, for a type whose parts carry name, the name of their net (roadmap step 2.4): text of
+	  1 to name_limit characters, one line. Parts with the same name are one net (Circuit.connections). initial is a new
+	  part's name, or null for the next free NET1, NET2 (default_name); with capitals, quick add writes the names it
+	  reads in capitals, as supply nets are written (Library.js).
 	- body: for two-terminal parts, the stretch of the axis the symbol covers; current dots run on the leads around it.
 	- values: what a person can set, each with its unit and allowed range. Defaults are the part's settings, not physics.
 	- about: what the model is and what it leaves out (protocol: "Honest interface").
@@ -24,7 +30,9 @@
 	A vendor part takes its model and ratings from Models.js and names their sources.
 
 	Symbols follow the common schematic conventions (IEEE 315 style): zigzag resistor, two-plate capacitor, coil, circle sources.
-	Primitive kinds: line (points), arc (center, radius, start, end), circle (center, radius), text (unrotated), wave (glyph).
+	Primitive kinds: line (points), arc (center, radius, start, end), circle (center, radius), text (unrotated), wave
+	(glyph), name (a part's name, centered on its point: it runs along the frame's x axis, level or reading upward, never
+	upside down, in the board's monospace font at name_size grid squares, whose characters are name_advance wide).
 */
 class Parts {
 	/////////////////////////// Static
@@ -32,11 +40,12 @@ class Parts {
 	/////////// Variables
 
 	// The library's order: within a category, and between results that match a search equally well.
-	static order = ["ground", "resistor", "capacitor", "inductor", "dc_voltage", "pulse_voltage", "sine_voltage", "dc_current", "toggle", "button", "diode_1n4148", "led_red"];
+	static order = ["ground", "resistor", "capacitor", "inductor", "dc_voltage", "pulse_voltage", "sine_voltage", "dc_current", "toggle", "button", "diode_1n4148", "led_red", "net_label", "power"];
 
 	// The library's categories, in order (roadmap step 2.1). The library shows only those that have parts.
 	static categories = [
 		{ key: "sources", label: "Sources and ground" },
+		{ key: "names", label: "Net names" },
 		{ key: "passives", label: "Passives" },
 		{ key: "diodes", label: "Diodes" },
 		{ key: "transistors", label: "Transistors" },
@@ -54,6 +63,7 @@ class Parts {
 			words: "gnd earth reference common 0v",
 			summary: "The reference node, 0 V. Every voltage is measured from it.",
 			source: "Node 0, the reference node of Modified Nodal Analysis (Ho, Ruehli, Brennan, 1975), as in SPICE",
+			marker: true,
 			terminals: [[0, 0]],
 			box: [-0.8, -0.2, 0.8, 1.5],
 			values: [],
@@ -303,8 +313,61 @@ class Parts {
 				]);
 			},
 			checks: (part, reading) => Parts.#diode_checks(part, reading)
+		},
+		// Names (roadmap step 2.4): a tag whose tip is its terminal, with the name inside.
+		net_label: {
+			label: "Net label",
+			prefix: "LBL",
+			category: "names",
+			words: "name tag flag port connect",
+			summary: "Names its net. Labels with the same name are one net, as if wired.",
+			source: "A named node, as in a SPICE netlist, where every node of the same name is one node (ngspice user's manual)",
+			marker: true,
+			named: { initial: null },
+			terminals: [[0, 0]],
+			box: (part) => [0, -0.55, Parts.#label_end(part), 0.55],
+			values: [],
+			about: ["Names the net it touches. Every net label and power symbol with the same name is one net, joined as by an ideal wire; nothing is added to the netlist.", "Names match exactly: VCC and Vcc are two nets, and the tool warns about names that differ only in case or spaces."],
+			elements: () => [],
+			symbol: (part) => {
+				const end = Parts.#label_end(part);
+				return [
+					{ line: [[0, 0], [0.5, -0.55], [end, -0.55], [end, 0.55], [0.5, 0.55], [0, 0]] },
+					{ name: Parts.name_of(part), at: [(0.5 + end) / 2, 0] }
+				];
+			}
+		},
+		// A stem up from its terminal, a bar, and the name above the bar.
+		power: {
+			label: "Power symbol",
+			prefix: "PWR",
+			category: "names",
+			words: "rail supply",
+			summary: "Names a supply net, as VCC or +5V. It supplies nothing: a source must drive the net.",
+			source: "A named node, as in a SPICE netlist, where every node of the same name is one node (ngspice user's manual)",
+			marker: true,
+			named: { initial: "VCC", capitals: true },
+			terminals: [[0, 0]],
+			box: (part) => {
+				const half = Parts.#power_half(part);
+				return [-half, -2, half, 0];
+			},
+			values: [],
+			about: ["Names the net it touches, as a net label does: every power symbol and net label with the same name is one net.", "It creates no voltage. A source must drive the net: when no voltage or current source reaches it, through any parts but not through ground, the tool warns."],
+			elements: () => [],
+			symbol: (part) => [
+				{ line: [[0, 0], [0, -1]] },
+				{ line: [[-0.7, -1], [0.7, -1]] },
+				{ name: Parts.name_of(part), at: [0, -1.55] }
+			]
 		}
 	};
+
+	// Names on the board (the name primitive): the font size and the width of a character, in grid squares. The board's monospace font is 0.5 grid squares (12 world units of 24), and a monospace character is 0.6 em wide, so a name's width is known without the DOM.
+	static name_size = 0.5;
+	static name_advance = 0.3;
+	// The longest name, in characters.
+	static name_limit = 32;
 
 
 	/////////// APIs
@@ -313,13 +376,53 @@ class Parts {
 		return this.types[part.type];
 	}
 
-	// A new part of a type at a grid point, with the next free id among the parts.
+	// A new part of a type at a grid point, with the next free id among the parts, and a named type's default name (default_name).
 	static create(type, x, y, parts) {
 		const definition = this.types[type];
 		const values = {};
 		for (const field of definition.values) values[field.key] = field.initial;
 		if (definition.state) values[definition.state.key] = definition.state.initial;
-		return { id: this.next_id(definition.prefix, parts), type: type, x: x, y: y, rotation: definition.rotation || 0, values: values };
+		const part = { id: this.next_id(definition.prefix, parts), type: type, x: x, y: y, rotation: definition.rotation || 0, values: values };
+		if (definition.named) part.name = this.default_name(type, parts);
+		return part;
+	}
+
+	// A new part's name: its type's initial name, or the next free NET1, NET2 among the parts' names.
+	static default_name(type, parts) {
+		const initial = this.types[type].named.initial;
+		if (initial) return initial;
+		const taken = new Set(parts.map((part) => part.name));
+		let number = 1;
+		while (taken.has("NET" + number)) number++;
+		return "NET" + number;
+	}
+
+	// A name as it is kept: text without spaces at its ends, every run of spaces, tabs or line breaks inside it one space; null when it is no text.
+	static clean_name(text) {
+		if (typeof text !== "string") return null;
+		return text.replace(/\s+/g, ' ').trim();
+	}
+
+	// Why a cleaned name (clean_name) cannot name a net, or null.
+	static name_problem(name) {
+		if (!name) return "A name needs at least one character.";
+		if (Array.from(name).length > this.name_limit) return "A name has at most " + this.name_limit + " characters.";
+		return null;
+	}
+
+	// The name of the net a part names: a named part's name, or null for any other part (or a named one with no name).
+	static net_name(part) {
+		return this.types[part.type].named && typeof part.name === "string" && part.name ? part.name : null;
+	}
+
+	// A part's name as its symbol shows it: '' when it has none.
+	static name_of(part) {
+		return typeof part.name === "string" ? part.name : '';
+	}
+
+	// A name's width on the board, in grid squares (see name_advance).
+	static name_width(name) {
+		return Array.from(name).length * this.name_advance;
 	}
 
 	static next_id(prefix, parts) {
@@ -354,9 +457,15 @@ class Parts {
 		return this.types[part.type].terminals.map(([x, y]) => this.place(part, x, y));
 	}
 
+	// The part's box in its own frame, [left, top, right, bottom]: its type's box, or for a named type the one that fits its name.
+	static box(part) {
+		const box = this.types[part.type].box;
+		return typeof box === "function" ? box(part) : box;
+	}
+
 	// The part's extent on the board in grid units: { left, top, right, bottom }.
 	static bounds(part) {
-		const box = this.types[part.type].box;
+		const box = this.box(part);
 		const corners = [this.place(part, box[0], box[1]), this.place(part, box[2], box[3])];
 		return { left: Math.min(corners[0][0], corners[1][0]), top: Math.min(corners[0][1], corners[1][1]), right: Math.max(corners[0][0], corners[1][0]), bottom: Math.max(corners[0][1], corners[1][1]) };
 	}
@@ -387,7 +496,7 @@ class Parts {
 	static outward(part, index) {
 		const definition = this.types[part.type];
 		const [x, y] = definition.terminals[index];
-		const box = definition.box;
+		const box = this.box(part);
 		const sides = [[x - box[0], -1, 0], [box[2] - x, 1, 0], [y - box[1], 0, -1], [box[3] - y, 0, 1]];
 		let nearest = sides[0];
 		for (const side of sides) {
@@ -398,10 +507,11 @@ class Parts {
 		return [out[0] - at[0], out[1] - at[1]];
 	}
 
-	// The short value shown beside the part: "1 kΩ", "5 V", "1N4148".
+	// The short value shown beside the part: "1 kΩ", "5 V", "1N4148"; a named part's name.
 	static caption(part) {
 		const definition = this.types[part.type];
 		if (definition.model) return Models.diodes[definition.model].name;
+		if (definition.named) return this.name_of(part);
 		const values = part.values;
 		if (part.type === "resistor") return Units.format(values.resistance, "ohm");
 		if (part.type === "capacitor") return Units.format(values.capacitance, "farad");
@@ -467,12 +577,13 @@ class Parts {
 		return Math.max(0, Math.min(1, current / 0.020));
 	}
 
-	// The part's symbol as a small SVG, for the library and quick add.
+	// The part's symbol as a small SVG, for the library and quick add; a named type's shows its default name.
 	static icon(type) {
 		const definition = this.types[type];
 		const part = { type: type, x: 0, y: 0, rotation: 0, values: {} };
 		if (definition.state) part.values[definition.state.key] = definition.state.initial;
-		const box = definition.box;
+		if (definition.named) part.name = this.default_name(type, []);
+		const box = this.box(part);
 		const pad = 0.3;
 		const width = box[2] - box[0] + pad * 2;
 		const height = Math.max(box[3] - box[1] + pad * 2, width * 0.5);
@@ -488,6 +599,16 @@ class Parts {
 
 	static #source_symbol() {
 		return [{ line: [[0, 0], [1.2, 0]] }, { line: [[2.8, 0], [4, 0]] }, { circle: [2, 0, 0.8] }];
+	}
+
+	// Where a net label's tag ends along its frame's x axis: its point, then a quarter square of space each side of the name (at least one character wide).
+	static #label_end(part) {
+		return 1 + Math.max(this.name_advance, this.name_width(this.name_of(part)));
+	}
+
+	// Half the width of a power symbol's box: its bar's, or its name's with a margin when that is wider.
+	static #power_half(part) {
+		return Math.max(0.7, this.name_width(this.name_of(part)) / 2 + 0.15);
 	}
 
 	static #diode_symbol() {
@@ -526,6 +647,10 @@ class Parts {
 		if (shape.arc) {
 			const [cx, cy, r, start, end] = shape.arc;
 			return "<path d=\"M" + n(cx + r * Math.cos(start)) + ' ' + n(cy + r * Math.sin(start)) + 'A' + n(r) + ' ' + n(r) + " 0 0 1 " + n(cx + r * Math.cos(end)) + ' ' + n(cy + r * Math.sin(end)) + "\"/>";
+		}
+		if (shape.name !== undefined) {
+			const text = shape.name.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+			return "<text x=\"" + n(shape.at[0]) + "\" y=\"" + n(shape.at[1]) + "\" font-size=\"" + this.name_size + "\" font-weight=\"600\" font-family=\"ui-monospace, monospace\" text-anchor=\"middle\" dominant-baseline=\"central\" fill=\"currentColor\" stroke=\"none\">" + text + "</text>";
 		}
 		if (shape.wave === "pulse") return "<polyline points=\"1.55,0.3 1.8,0.3 1.8,-0.3 2.2,-0.3 2.2,0.3 2.45,0.3\" stroke-width=\"0.12\"/>";
 		if (shape.wave === "sine") {

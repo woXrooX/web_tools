@@ -29,8 +29,9 @@
 
 	/* ---------- layout ---------- */
 
+	/* The workspace takes the height the site bar leaves (a basis of 0): with its content's height for a basis, a tall sidebar squeezed the bar. */
 	.workspace {
-		flex: 1 1 auto;
+		flex: 1 1 0;
 		display: flex;
 		min-height: 0;
 	}
@@ -274,7 +275,7 @@
 
 	.tool_grid {
 		display: grid;
-		grid-template-columns: repeat(4, 1fr);
+		grid-template-columns: repeat(5, 1fr);
 		gap: 4px;
 	}
 
@@ -530,6 +531,15 @@
 		padding: 7px 8px;
 		font-family: var(--mono);
 		font-size: 12px;
+	}
+
+	/* A note's text (roadmap step 2.4): prose, so the sans font, as tall as the person makes it. */
+	.sidebar textarea {
+		width: 100%;
+		min-height: 88px;
+		resize: vertical;
+		font-size: 13px;
+		line-height: 1.45;
 	}
 
 	.field_error {
@@ -1088,14 +1098,15 @@
 				<dt><kbd>H</kbd></dt><dd>Pan</dd>
 				<dt><kbd>W</kbd></dt><dd>Wire: draw wires by dragging or tapping</dd>
 				<dt><kbd>P</kbd></dt><dd>Probe: tap a node to show its voltage on the scope</dd>
-				<dt><kbd>/</kbd></dt><dd>Quick add: type a part and its value (r 4.7k, c 100n, led red) or a part's name on the board (R1). Then <span class="keys"><kbd>↑</kbd> <kbd>↓</kbd></span> choose, <kbd>Enter</kbd> places it at the pointer (or on a free spot in the middle of the view) or shows the part, and <kbd>Esc</kbd> closes.</dd>
+				<dt><kbd>T</kbd></dt><dd>Note: tap the board to add a note there, or <kbd>Enter</kbd> to add one at the pointer (or in the middle of the view); type its text in the sidebar. A tap on a note selects it.</dd>
+				<dt><kbd>/</kbd></dt><dd>Quick add: type a part and its value (r 4.7k, c 100n, led red), a net label or power symbol and its name (label clk, vdd, +5v), or a part's name on the board (R1). Then <span class="keys"><kbd>↑</kbd> <kbd>↓</kbd></span> choose, <kbd>Enter</kbd> places it at the pointer (or on a free spot in the middle of the view) or shows the part, and <kbd>Esc</kbd> closes.</dd>
 				<dt><kbd>?</kbd></dt><dd>These keys and gestures</dd>
 			</dl>
 		</section>
 		<section>
 			<h3>Placing a part (after quick add, or a part tapped in the library)</h3>
 			<dl>
-				<dt><kbd>Enter</kbd></dt><dd>Place it where its outline is: under the pointer, or where the arrows moved it. The next one waits beside it, on a free spot.</dd>
+				<dt><kbd>Enter</kbd></dt><dd>Place it where its outline is: under the pointer, or where the arrows moved it. The next one waits beside it, on a free spot. Net labels placed one after another share a name, so they are one net.</dd>
 				<dt><kbd>←</kbd> <kbd>↑</kbd> <kbd>→</kbd> <kbd>↓</kbd></dt><dd>Move the outline one grid square; with <kbd>Shift</kbd>, four</dd>
 				<dt><kbd>R</kbd></dt><dd>Turn it a quarter turn</dd>
 				<dt><kbd>F</kbd>, <kbd>Shift</kbd> <kbd>F</kbd></dt><dd>Flip it left to right, or top to bottom</dd>
@@ -1124,7 +1135,7 @@
 				<dt><kbd>F</kbd>, <kbd>Shift</kbd> <kbd>F</kbd></dt><dd>Flip the selection left to right, or top to bottom, the same way</dd>
 				<dt><kbd>Ctrl</kbd> <kbd>C</kbd></dt><dd>Copy the selection, with the wires between its parts</dd>
 				<dt><kbd>Ctrl</kbd> <kbd>X</kbd></dt><dd>Cut: copy, then remove what was copied</dd>
-				<dt><kbd>Ctrl</kbd> <kbd>V</kbd></dt><dd>Paste, with new names: one step from the original when that is in view, else under the pointer, and always where it touches nothing. Also in another circuit or tab.</dd>
+				<dt><kbd>Ctrl</kbd> <kbd>V</kbd></dt><dd>Paste, with new names: one step from the original when that is in view, else under the pointer, and always where it touches nothing. Also in another circuit or tab. Net labels and power symbols keep their net's name, so they join that net; a message says which.</dd>
 				<dt><kbd>Ctrl</kbd> <kbd>D</kbd></dt><dd>Duplicate: copy and paste at once, leaving the clipboard as it was</dd>
 				<dt><kbd>Ctrl</kbd> <kbd>Z</kbd></dt><dd>Undo</dd>
 				<dt><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Z</kbd>, <kbd>Ctrl</kbd> <kbd>Y</kbd></dt><dd>Redo</dd>
@@ -1146,7 +1157,8 @@
 			<h3>Touch and Apple Pencil</h3>
 			<dl>
 				<dt>Tap a part, then the board</dt><dd>Places it. It stays ready for the next tap until Stop, <kbd>Esc</kbd> or another tool.</dd>
-				<dt>Tap a wire</dt><dd>Selects it and shows its whole net: every wire and part end on it, with its name and voltage. The pointer over a wire, or a hovering Pencil, shows it too.</dd>
+				<dt>Tap a wire</dt><dd>Selects it and shows its whole net: every wire and part end on it, also those its net labels and power symbols join by name, with its name and voltage. The pointer over a wire, or a hovering Pencil, shows it too.</dd>
+				<dt>Note tool, then tap</dt><dd>Adds a note there and opens its text in the sidebar; a tap on a note selects it. With Select, drag a note to move it.</dd>
 				<dt>Rotate, Flip ↔, Flip ↕</dt><dd>In the sidebar, for the selection: what <kbd>R</kbd>, <kbd>F</kbd> and <kbd>Shift</kbd> <kbd>F</kbd> do</dd>
 				<dt>Copy, Paste</dt><dd>At the bottom of the sidebar: what <kbd>Ctrl</kbd> <kbd>C</kbd> and <kbd>Ctrl</kbd> <kbd>V</kbd> do. Paste reads what another tab copied where the browser allows it.</dd>
 				<dt>Pencil</dt><dd>Always uses the tool. Once it has touched the board, fingers only pan and pinch, so a resting palm never edits.</dd>
@@ -1322,23 +1334,23 @@
 		JavaScript/Sparse.js: the sparse LU the engine solves with, in the style of KLU: the pattern of reserved entries, its analysis once per engine, factorization with threshold pivoting, refactorization with the same pivots, block back substitution and refinement; its statistics and memory.
 		JavaScript/Models.js: vendor model cards and ratings, each with its source.
 		JavaScript/Devices.js: Resistor, Capacitor, Inductor, Source (dc, pulse, sine), Switch, Diode: the matrix entries each reserves, and its MNA stamps.
-		JavaScript/Topology.js: structural checks (no ground, floating nodes, source loops, risky switches).
+		JavaScript/Topology.js: structural checks (no ground, floating nodes, source loops, risky switches); with names, each message about nodes ends with their nets' names.
 		JavaScript/Engine.js: Newton-Raphson, DC operating point (gmin and source stepping), transient with truncation error control and breakpoints, conservation checks; the reserved entries and the choice of solver (option solver: "sparse", or "dense" for the tests).
 		JavaScript/Validation.js: the tests; JavaScript/Reference.js: ngspice results, loaded only by the validation panel.
 		JavaScript/Simulation.js: one running simulation: an Engine that answers commands (load, advance, switch, probes, validate) with snapshots of plain data. The same code runs in the worker and on the page.
 		JavaScript/Worker.js (not a script tag; Runner.js starts it): the background worker. It imports the engine files and Simulation.js in this order and answers Runner's commands.
 		Reference/ (never loaded by the page): the ngspice netlists and make_reference.py, which writes Reference.js (python3 make_reference.py /path/to/ngspice). Keep them: they reproduce the reference data, and new tests add netlists here.
-		Tests/ (never loaded by the page): run.js runs every test in Node (node Tests/run.js [test id ...]): the validation tests, then files.js, the tests of saved files and examples, then simulation.js, the tests of the simulation the worker runs, then library.js, the tests of the part library, then wires.js, the tests of wires (the connection rules on tricky geometry, drawing, moving and dragging, a seeded fuzz of edits, the example Junctions and crossings; turning parts and selections, a seeded fuzz of turns), then clipboard.js, the tests of copy and paste (what a copy takes, fresh names, where a paste lands with a seeded fuzz, the clipboard's text, a pasted circuit simulated); bench.js times fixed circuits and shows the matrix's counts and memory (node Tests/bench.js [samples] [dense]; dense times the reference LU); load.js loads the tool's scripts for them, in the page's order, and checks Worker.js's list. Files/milestone_1.json is a file in milestone 1's format: keep it as it is. They use Validation.format (the panel's number format) and Validation.netlist (the test circuits).
+		Tests/ (never loaded by the page): run.js runs every test in Node (node Tests/run.js [test id ...]): the validation tests, then files.js, the tests of saved files and examples, then simulation.js, the tests of the simulation the worker runs, then library.js, the tests of the part library, then wires.js, the tests of wires (the connection rules on tricky geometry, drawing, moving and dragging, a seeded fuzz of edits, the example Junctions and crossings; turning parts and selections, a seeded fuzz of turns), then clipboard.js, the tests of copy and paste (what a copy takes, fresh names, where a paste lands with a seeded fuzz, the clipboard's text, a pasted circuit simulated), then names.js, the tests of net names and notes (a circuit joined by names simulated as its wired twin, bit for bit; undriven power nets; the checks of names; wire currents through names and ground symbols; names and notes in files, quick add, copy, paste, move and turn); bench.js times fixed circuits and shows the matrix's counts and memory (node Tests/bench.js [samples] [dense]; dense times the reference LU); load.js loads the tool's scripts for them, in the page's order, and checks Worker.js's list. Files/milestone_1.json is a file in milestone 1's format: keep it as it is. They use Validation.format (the panel's number format) and Validation.netlist (the test circuits).
 		Interface:
 		JavaScript/Spectrum.js: an LED's glow color from its dominant wavelength (CIE).
-		JavaScript/Parts.js: the part catalog: symbols, values, netlist elements, ratings, and for the library each part's category, search words, one-line summary, model source and quick fields; where a part's points go (place: its flip, then its rotation), its orientation after a turn (oriented) and the way each terminal faces (outward).
-		JavaScript/Circuit.js: the document and its file format (each field's unit and default, versions, migrations), the loader (read, which lists its repairs), the examples, the connection rules (connections, their one implementation, and junctions, where the dots go), compile (document to netlist) and wire current flows.
+		JavaScript/Parts.js: the part catalog: symbols, values, netlist elements, ratings, and for the library each part's category, search words, one-line summary, model source and quick fields; where a part's points go (place: its flip, then its rotation), its orientation after a turn (oriented) and the way each terminal faces (outward); the markers (ground, net label, power symbol) and the rules of a net's name (clean_name, name_problem, default_name), with boxes that fit the name.
+		JavaScript/Circuit.js: the document and its file format (each field's unit and default, versions, migrations), the loader (read, which lists its repairs), the examples, the connection rules (connections, their one implementation, names included, and junctions, where the dots go), compile (document to netlist; the nets' names, lone markers and the warnings of names, an undriven power net among them) and wire current flows; notes (clean_note, note_box).
 		JavaScript/Wiring.js: wires as the editor draws and changes them, without the DOM: the orthogonal route and the side of its bend, moving a selection with the wires that follow it, dragging a segment, the contacts every edit keeps (stubs), and finishing an edit (merges, wires shrunk to a point); turning a selection (rotate, flip) with the wires that follow it, paths that join nothing on their way (path, an A* search), and the check that a turn changed no connection.
-		JavaScript/Library.js: the part library without the DOM: search by name, search word, part number and value; the values quick add reads; parts on the board by name; the types that can replace a part; the recent parts.
-		JavaScript/Clipboard.js: copy and paste without the DOM: what a copy takes (the selection and the wires between its parts), the clipboard's text (a circuit file), where a paste lands (clear of everything on the board), and fresh names for the copies.
+		JavaScript/Library.js: the part library without the DOM: search by name, search word, part number and value; the values and the net names quick add reads; parts on the board by name; the types that can replace a part; the recent parts.
+		JavaScript/Clipboard.js: copy and paste without the DOM: what a copy takes (the selection, notes included, and the wires between its parts), the clipboard's text (a circuit file), where a paste lands (clear of everything on the board), fresh names for the copies, and the net names a paste joins (named_joins).
 		JavaScript/Store.js: the circuits kept in this browser (IndexedDB, or memory when storage is unavailable), and the hand-over of milestone 1's localStorage circuit.
 		JavaScript/Runner.js: runs the simulation in the background worker, or on the page when no worker can start; sends commands in order and drops the answers of older circuits.
-		JavaScript/Board.js: camera, drawing (also the junction dots, the touched net and the marks of wiring), hit testing. JavaScript/Scope.js: the scope.
+		JavaScript/Board.js: camera, drawing (also the junction dots, the touched net, the marks of wiring, names along their symbols, notes and the probes' net names), hit testing (notes by their measured box, note_box), Fit. JavaScript/Scope.js: the scope, with its legend of probes and their nets.
 		JavaScript/Editor.js: input, tools, moving (through Wiring.js, also by the arrow keys), wiring by drag, by taps and from the keyboard, dragging segments, the net a touch shows, placing (armed until Escape; from the keyboard on free spots), replacing a part, turning (R, F, Shift + F, through Wiring.turn; while placing, the outline), copy, cut, paste and duplicate (through Clipboard.js), undo (while a wire is drawn, of its last corner). JavaScript/App.js: start-up, the run loop (asks the simulation for circuit time, shows its snapshots), sidebar, the part library and quick add, the touched net (its wires, part ends, name and voltage) and a wire's net in its panel, statistics, the circuit menu, saving, files, toasts, validation panel, the keys and gestures sheet, the clipboard (the in-page copy, the system clipboard, the browser's clipboard events, the Copy and Paste buttons).
 		index.html: the page, its styles, the keys and gestures sheet (every key Editor.js handles) and this protocol.
 
@@ -1351,8 +1363,8 @@
 		App never holds the engine: it sends commands through Runner and draws the snapshots that come back. Commands and answers are plain data that postMessage can copy (no functions, no class instances). The worker and the page run the same Simulation code with the same commands, so their answers are the same bit for bit.
 		Where an advance stops, at its circuit time or its time budget, never changes the time points or the results (Engine.advance; Tests/simulation.js checks it). One advance is on its way at a time, and an answer about an older circuit is dropped.
 		Every edit compiles the document again and restarts from the DC operating point (t = 0). Only switches and buttons change a running circuit, as breakpoints.
-		A part with an open end is left out of the netlist and reported, never simulated as connected.
-		Current dots exist only where the current is determined (bridges of a node's wire graph); their speed is proportional to the computed current.
+		A part with an open end is left out of the netlist and reported, never simulated as connected. Ground symbols, net labels and power symbols carry no current, so they are no connection to a part: an end that reaches no other part's end and no ground is open.
+		Current dots exist only where the current is determined (bridges of a node's wire graph, in which every ground symbol links to one hidden hub and every named marker to its name's); their speed is proportional to the computed current.
 		Wires and parts sit on grid points (grid units in the document); world units are Background.grid per grid square.
 		A missing stored value means its default; an unreadable or out-of-range one takes its default and gets a note (Circuit.read), which the sidebar shows. Old files must keep opening: a change that makes an older reader misread a file bumps Circuit.version and adds its migration.
 		A circuit in the browser and a saved file hold the same document, read by the same Circuit.read. Storage failures are shown in the sidebar until storage works again, never swallowed.
@@ -1364,17 +1376,19 @@
 		A replacement keeps the part's grid point, rotation and flip, so its pins stay where they were: only types with the same pins at the same places are offered (Library.replacements).
 		Keys pressed in an open dialog stay in the dialog; they never edit the board.
 		The keys and gestures sheet in index.html lists every key Editor.js handles: change both together.
-		The connection rules have one implementation, Circuit.connections: compile, the junction dots (Circuit.junctions), the touched net (compile's group_of) and the editor's checks (Wiring.js) all use it. A part terminal, or a wire's end or corner, anywhere on a wire joins it; wires that only cross never join.
+		The connection rules have one implementation, Circuit.connections: compile, the junction dots (Circuit.junctions), the touched net (compile's group_of) and the editor's checks (Wiring.js) all use it. A part terminal, or a wire's end or corner, anywhere on a wire joins it; wires that only cross never join. Net labels and power symbols of the same name join there too, by an exact match of the whole name (case and spaces count): Tests/names.js checks that a circuit joined by names gives the same netlist and simulation, bit for bit, as its wired twin.
+		A name only names a net. It never makes a net ground and never creates a voltage: a power net that no source reaches through the parts, without passing through ground, is reported (compile's name_warnings), as are names that differ only in case or spaces and ground's names on a net that is not ground. None of them is fixed for the person.
 		Wires stay simplified and orthogonal: Circuit.read simplifies them, and every drawing and edit leaves them so (Circuit.simplify, Wiring.js). No wire hides a point in a straight run that a crossing wire could join.
 		Moving loses no connection: moving a selection (by drag or the arrow keys) and dragging a segment keep every contact between conductors, with a stub wire where two that touched no longer do and nothing else connects them (Wiring.js). An edit can make a connection, where a moved part, a dragged wire or a wire that follows lands on another conductor, as anything placed there would, and its junction dot shows it. Tests/wires.js checks both, on tricky geometry and with a seeded fuzz.
 		A wire drawn by taps is not in the document until it ends, as one undo step; undo while drawing takes back its last corner, never an earlier edit.
 		Junction dots are computed once per change (App), never per frame, and also while something is dragged.
 		A part's orientation is its rotation and its flip, and only Parts.place applies them: a flip mirrors the part's own frame left to right, then the rotation turns it. Everything that places a point of a part (terminals, boxes, captions, current dots) goes through it, and the board draws a symbol in the same frame; text and waveform glyphs keep their places but stay upright and unmirrored.
 		Turning changes no connection: a quarter turn or a flip of a selection keeps every group of connected conductors exactly (Wiring.turn). The selection and the wires with both ends on it turn whole; a wire with one end on it follows on a path that joins nothing on its way (Wiring.path); contacts are kept with stubs on such paths; and a turn that would still join or split a group is not made: the board stays as it was and a toast names what it would join. Tests/wires.js checks it with a seeded fuzz of turns.
-		A selection turns about the middle of its grid points (its parts' terminals, its wires' points, its probes), which keeps grid points on the grid: four quarter turns, or two flips, bring it back exactly.
-		A paste lies clear of the board: none of its conductors touches one on the board, and none of its parts lies over a part or a wire of the board, nor the board's over its own (Clipboard.landing), so a paste never joins a net unseen. Copies take fresh names (the next free of their prefix), so names never collide. Tests/clipboard.js checks both, with a seeded fuzz of pastes.
+		A selection turns about the middle of its grid points (its parts' terminals, its wires' points, its probes), which keeps grid points on the grid: four quarter turns, or two flips, bring it back exactly. A selected note keeps its text level: the grid point nearest its middle turns with the rest, so it comes back exactly too.
+		A paste lies clear of the board: none of its conductors touches one on the board, and none of its parts lies over a part or a wire of the board, nor the board's over its own (Clipboard.landing), so a paste never joins a net unseen, except by name: pasted net labels and power symbols keep their names, so they are on the nets of those names, and a toast names the nets they joined (Clipboard.named_joins). Copies take fresh ids (the next free of their prefix: parts, W, P, N), so ids never collide. Tests/clipboard.js checks both, with a seeded fuzz of pastes.
 		Copy takes the selection and the wires between its parts (Clipboard.take); cut removes exactly what its copy took. Copy, cut, paste, duplicate, rotate and flip are one undo step each; a refused turn is none.
 		The clipboard holds a circuit file's text and is read by Circuit.read, so what a paste repairs is listed, as when a file opens. Clipboard.js has no DOM, like Library.js: Tests/load.js loads it with the files that turn a saved circuit into a netlist.
+		Notes are no part of the circuit: changing only notes (typing, moving, deleting, pasting, undoing) never compiles the circuit again or restarts it (App.changed("notes")).
 		localStorage holds only small settings, each under its own key (web_tools.circuit_simulator.recent_parts). Circuits live in IndexedDB (Store.js); milestone 1's key, web_tools.circuit_simulator, is only read for its hand-over.
 
 		CHECKLIST: adding a part or a model
@@ -1386,6 +1400,7 @@
 		6. For a model at level 2, 3 or 4, add the test that compares it with the level below.
 		7. Add it to Parts.types and Parts.order, with its symbol, terminals, box and values, and for the library its category, search words, one-line summary, source (a vendor part's comes from Models.js) and, when its main value is not its first field, quick. Tests/library.js then checks that it can be found by name, value and search word. Its fields are part of the file format: their units and defaults are listed in Parts.types, which Circuit.js's format description points to.
 		8. Its box covers its whole symbol, and each terminal lies on the side of the box it faces out of: wires that follow a turn are routed outside every box (Wiring.path) and come into a terminal along the way it faces (Parts.outward), and a paste keeps parts' boxes apart (Clipboard.landing). node Tests/run.js wires_turn_parts turns it in every orientation.
+		9. A part that only marks its net (no element, no current: ground, a net label, a power symbol) has marker: true, so compile neither simulates it nor counts its terminal as a connection; one that carries a name has named, keeps it in part.name (checked by Circuit.read and Parts.name_problem), and fits its box to the name (box as a function of the part).
 
 		CHECKLIST: adding a device kind to the engine
 		A class in Devices.js with setup(engine), load(engine), measure(engine), and breakpoint_after(time) or sync(engine) when it needs them; its kind in Engine's #kinds; its DC path and loop rules in Topology.js; tests in Validation.js, run with node Tests/run.js. Its setup reserves every matrix entry its load can stamp, in every mode and state (engine.reserve, engine.reserve_conductance); a missing one throws at the first load. Its netlist element is plain data (it crosses to the worker). A new engine file goes into index.html, Worker.js and Tests/load.js.
@@ -1395,6 +1410,7 @@
 		2. Add a geometry case to Tests/wires.js for every new rule or shape: the exact groups of connected conductors and the dots.
 		3. node Tests/run.js wires_fuzz wires_turn wires_turn_fuzz: no connection lost by a move, none changed by a turn, every wire orthogonal and simplified.
 		4. By hand, with all four inputs: the junction dots and the touched net in the example Junctions and crossings.
+		5. node Tests/run.js names_wired_twin names_checks names_flows: names join exactly as before, and the twin joined by names still simulates as its wired twin.
 
 		MANUAL TESTS before finishing
 		Every validation test passes in Node (node Tests/run.js) and in the browser (Validate in the footer).
@@ -1408,7 +1424,8 @@
 		Turning, in the LED example, with the mouse, a finger, the Pencil (the panel's Rotate, Flip ↔, Flip ↕) and the keys (R, F, Shift + F): R1 turns about its middle and its wires go around it to its new ends; F on R1 crosses its wires over, around it; Shift + F on D1 is not made, and a toast names GND2; with GND2 selected too, they flip together. A marquee selection turns as a group. While placing, F flips the outline. Undo after each: one step.
 		Copy and paste: select R1, Ctrl + C, Ctrl + V: R2 lands one step away (or the nearest spot clear of everything), selected; again: R3 steps on. Ctrl + X, then Ctrl + D: one undo each. Paste in a new circuit (circuit menu) and in another tab (Ctrl + V and the Paste button); Copy and Paste with a finger and the Pencil. Copy text that is no circuit elsewhere, then paste: nothing, and a toast says so.
 		Errors: remove the ground, leave a capacitor alone on a node, short a source with a switch: each is named in the sidebar.
-		Reload: the circuit, its switch positions, its flipped parts and the view come back. Save, then open the .json: it opens as a new circuit named after the saved one, its flipped parts flipped.
+		Names and notes, in the example Net names and notes: it opens clean and fits above the scope; tap S1: the LED reads about 20.4 mA, P1 shows MID charge to 2.5 V, and the scope's legend reads P1 · MID and P2 · +5V; touch a +5V wire: all three +5V pieces light. With the mouse, a finger and the Pencil, place two net labels from the library: both named NET1, with open rings and notes until they touch something; rename one in its panel (a blank name is refused). Quick add vdd and label clk. A power symbol on a resistor with no source: the warning names its net, and Show selects it. The note tool (T) with every input: tap, type, tap away; Enter with T from the keyboard; drag a note, nudge it with the arrows, delete it, undo; the simulation runs on through all of it. Copy a label and paste it: it keeps its name and a toast names the net it joined.
+		Reload: the circuit, its switch positions, its flipped parts, its names and notes, and the view come back. Save, then open the .json: it opens as a new circuit named after the saved one, its flipped parts flipped, its names and notes kept.
 		Circuit menu: New, rename, switch, Duplicate, Delete and Undo, an example; reload after each. A .json dropped on the board opens as a new circuit.
 		Storage: a private window or blocked storage shows "Not saved" and still works for the page's life; iPad portrait width.
 		Worker: Statistics says "a background worker" and Validate says "in a background worker". Opened from a file (Chromium refuses it a worker), the sidebar says "Runs on this page" and why, Dismiss hides it, and everything still works.
@@ -1480,7 +1497,7 @@
 		Kept: the connection rules themselves did not change; compile moved into Circuit.connections. compile gives the same results as on the previous commit on 402 boards (the examples and 400 seeded random boards), so every saved circuit keeps its connections.
 		Kept: an edit can join nets where a moved part, a dragged wire or a wire that follows lands on another conductor, as anything placed there would; the junction dot and the touched net show it, and undo reverses it. In 4,800 random edits of that fuzz, 86 joined nets: 47 where the moved part or the dragged wire itself landed on something, 39 where a wire that followed did, none by a stub.
 		Added: touching a wire highlights its whole net: the pointer or a hovering Pencil over it with select, a tap or click that selects it, or the part end or wire a new wire would start or end on. Every wire of the net is drawn over a wash, every part end on it gets a ring, and a label gives the net's name and voltage. A wire's panel names its net and the parts on it.
-		Kept: until net names come (step 2.4), a net is named by its node in the netlist, as SPICE numbers nodes: ground (node 0), node 1 and so on, or not connected when no simulated part touches it. The numbers follow the parts' order, so an edit can renumber them.
+		Kept: until net names come (step 2.4), a net is named by its node in the netlist, as SPICE numbers nodes: ground (node 0), node 1 and so on, or not connected when no simulated part touches it. The numbers follow the parts' order, so an edit can renumber them. Since step 2.4, a net that net labels or power symbols name shows its names first, as MID (node 4).
 		Added: junction dots come from Circuit.junctions, computed once per change, also while something is dragged, with a radius of at least 2.6 screen pixels when zoomed out.
 		Added: the example Junctions and crossings: a 5 V rail that feeds two LEDs through 150 Ω, one at a T junction and one at a corner, and a 3.3 V circuit whose wire crosses both branches. Tests/wires.js checks its nets, its one dot, and the LED currents its description gives (20.4, 20.4 and 20.0 mA at the DC operating point).
 		Kept: rotating still turns a part about its first terminal, so wires on its other terminals can come off. Roadmap step 2.3, which rotates and flips selections as a group, now also keeps their wires attached, as moving does.
@@ -1497,12 +1514,30 @@
 		Added: copy, cut, paste and duplicate (roadmap step 2.3): Ctrl + C, X, V and D, and Copy and Paste at the top of the sidebar's footer, as in infinite_canvas. The clipboard holds a circuit file's text, read by Circuit.read: a copy pastes into another circuit and another tab, a saved file's text pastes too, and what a paste repaired stays in the sidebar (Repaired when pasted) until dismissed. Where the browser cannot read the system clipboard, Paste uses the in-page copy; text that is no circuit pastes nothing and says so.
 		Added: what a copy takes (Clipboard.take): the selection, and the wires of its nets whose ends all touch what is copied, a copied part's terminal, a selected wire or another wire that comes along. Wires that lead to a part left behind drop out, from that part inward, so a run of several wires between two copied parts comes along whole and nothing that reaches a part left behind does. A cut removes exactly what its copy took.
 		Added: where a paste lands: one step, two grid squares right and down, from the original when that spot is in view, else with its middle under the pointer or in the middle of the view, as in infinite_canvas. Beyond infinite_canvas's rule, it then takes the nearest spot, in rings of two-square steps, where it lies clear of the board: none of its conductors touches one on the board, and no part of either lies over the other's parts or wires. A conductor dropped on another would join them unseen, and a part over a wire would look connected. A paste then becomes the in-page copy, so the next one steps on; duplicate leaves the clipboard alone.
-		Added: copies take fresh names: a copied R1 becomes the next free R number (gaps first, as placing does), wires and probes the next free W and P.
+		Added: copies take fresh names: a copied R1 becomes the next free R number (gaps first, as placing does), wires and probes the next free W and P (and since step 2.4, notes the next free N; net labels and power symbols keep their net's name).
 		Kept: Ctrl + C or X with text selected on the page copies the text, not the board's selection.
 		Kept: no buttons for Cut and Duplicate, as in infinite_canvas: on a touch screen, Copy then Delete cuts, and Copy then Paste duplicates.
 		Kept: no new example for step 2.3. Turning, copying and pasting rearrange what any circuit shows and change no physics; the tests run them on the LED example (Tests/wires.js, Tests/clipboard.js).
 		Measured for step 2.3 (Node 22.23.5, the development container): 563 random turns made and 37 refused, every refusal right, none changing a connection (seed 20261207); 300 random pastes, none touching or lying over the board; a pasted LED example carries the original's 20.39 mA. On the RC line example (1,022 parts), turning one part took 8 to 32 ms and ten parts 24 to 76 ms (refused there: they land on the line's other parts), over five runs each; copying all of it and finding where it lands, 170 to 230 ms (right of the line, the nearest clear spot). node Tests/bench.js gives the same counts as the baseline.
 		Measured for step 2.3 (headless Chrome for Testing 158 here, 39 scripted checks): mouse; the keyboard alone; a finger alone at iPad portrait width (820 by 1180); the Pencil alone (pen events); a marquee turned as a group; reload; Save and Open; paste in a new circuit and in another tab; Validate in the worker, 20 of 20. Each action is one undo step. No console errors.
+		Added: net labels and power symbols (roadmap step 2.4), parts with a name (part name) in a new library category, Net names. A net label is a tag whose tip is its terminal; a power symbol a stem and a bar, the name beyond it. Their ids take the prefixes LBL and PWR, and they have no caption: the name is in the symbol, in the board's monospace font, running along it and never upside down (a quarter turn reads upward). Their boxes fit the name, from its length alone (0.6 em a character, Parts.name_advance), so Node and the browser agree on them.
+		Added: names join in Circuit.connections, at a key of the name's own, so the touched net, the editor's checks and compile all see the join. Names match exactly, case and spaces included, and names that differ only in case or spaces get a warning instead of joining unseen. A name is 1 to 32 characters on one line; spaces at its ends and runs of spaces are tidied, and a blank one is refused with the reason.
+		Added: a name never makes a net ground: a net label or power symbol named GND, AGND, DGND, PGND, ground or 0 on a net that no ground symbol is on gets a warning.
+		Added: a power net that no source drives is reported, as the roadmap asks: no independent source reaches it through the parts, without passing through ground. It is checked on the board's groups in compile, not on the netlist, so a power symbol whose only part is left out as open (VCC on one resistor to ground) is reported too, and every power symbol of the net is marked. A switch counts as a connection, open or closed: the check is about the wiring, not the moment. The warning tells to add a source from the net to ground; nothing is added for the person.
+		Added: markers (ground symbols, net labels, power symbols) are no connection to a part: an end that reaches only markers, and no ground, is open. For files without labels nothing changes, since the ground symbols that used to count were on ground, which is never open. A marker that touches no wire and no terminal is lone: a note says so, with an open ring.
+		Fixed: current dots where current leaves a wire through a ground symbol away from the first point of the wire's flow graph: that current was dropped, so a ground symbol in the middle of a ground wire showed no current on the half leading to it (checked on the previous commit: 0 instead of 0.5 mA, the case in Tests/names.js names_flows; no example had such a wire). Every ground symbol now links to one hidden hub of the flow graph, and every named marker to its name's, so current through a name is counted too; two such links on one wire leave the split between them undetermined, as a loop of wires does.
+		Added: net names wherever a net is named: the touched net, the panels of wires, parts (their ends' nets), probes and markers ("MID (node 4)"), the pointer's reading, the probes' labels on the board, a new legend in the scope ("P1 · MID"), and Topology's messages ("Nets: MID, node 4."). Exports: Save keeps every name in the file; the scope's CSV (step 3.1) and the netlist export (step 9.1) are to take the names from compile's node_names.
+		Added: file format version 3: part name, and notes. A version 2 reader would leave the labels and their joins out and drop the notes, so the version is bumped; the migration from version 2 changes nothing. A missing name becomes the part's id, a long one is cut, a note without text is left out, a long one cut, each with a note.
+		Added: notes (roadmap step 2.4): the Note tool (T) adds one where it is tapped, or with Enter at the pointer or the middle of the view, with the text Note selected in the sidebar, ready to type over; then the tool goes back to select. The board shows the text as it is typed, under the circuit, in the sans font at 0.6 grid squares; the first keystroke takes the undo step, leaving the field commits (Escape too), and a note left empty is removed, which undo brings back. Notes move, turn (their text level), copy, paste and delete with a selection, and never restart the simulation.
+		Kept: a note turns by the grid point nearest its middle, from an estimate of its size without the DOM (Circuit.note_box), so a turn is the same in Node and in every browser and four turns bring it back exactly; the board measures the text it draws for hit testing and the outline.
+		Kept: net labels placed one after another, while the library's Net label is armed, share one name, the next free NET1, NET2 when it was armed, so a few taps join points into one net; the panel renames them one by one. Quick add takes the words after "label" or "power" as the name, a power symbol's in capitals, and a supply's name alone (vcc, +5v, 3v3) lists a power symbol.
+		Added: a paste may join a net by name, which step 2.3's invariant ruled out: pasted net labels and power symbols keep their names, which is what a name is for, and a toast names the nets they joined.
+		Added: the example Net names and notes: V1 drives +5V through S1, and three power symbols carry it to an LED branch and a divider of two 10 kΩ; net labels named MID join a 100 nF capacitor to the divider's middle; two notes explain it. Tests/names.js checks its twin, its LED current (20.4 mA) and MID's charge to 2.5 V (τ = 0.5 ms).
+		Kept: the Note tool makes five tool buttons in one row, as infinite_canvas has them: 42 by 44 pixels each at the sidebar's width (infinite_canvas's are 37 by 44).
+		Fixed: Fit ignored the scope, so a circuit's lower part could open under it (the example's second note did). Fit, also when a circuit opens without a saved view and on Shift + 1, now fits the circuit in the part of the board the scope leaves free (App.fit).
+		Fixed: the site bar shrank when the sidebar's content was taller than the window, as with the library open (checked on the previous commit: 18.6 pixels of its 38, and 25.7 with R1 selected), so the whole workspace jumped as panels changed. The workspace now takes the height the bar leaves (a flex basis of 0).
+		Measured for step 2.4 (Node 22.23.5, the development container): the twin joined by names and its wired twin give the same netlist, and 1,219 time points, 6,095 node voltages and the final state the same bit for bit (switch closing at 1 ms, run to 5 ms); node Tests/bench.js gives the same counts as the previous commit; compiling the RC line takes no longer (4.2 to 5.0 ms against 5.0 to 6.4 ms, alternating runs on one machine).
+		Measured for step 2.4 (headless Chrome for Testing 158 here, 42 scripted checks): mouse; the keyboard alone; a finger alone at iPad portrait width (820 by 1180); the Pencil alone (pen events); reload; Save (version 3) and Open; Validate in the worker, 20 of 20; no console errors.
 	*/
 
 	App.start();

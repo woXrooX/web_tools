@@ -2,7 +2,8 @@
 	circuit_simulator: tests of saved files and of the examples, run by run.js in Node (roadmap step 1.2).
 
 	The validation tests (Validation.js) check the physics. These check the rest of what must never break: every file
-	this tool has written still opens unchanged (as the version this tool writes now: only its version number changes),
+	this tool has written still opens unchanged (as the version this tool writes now: only its version number changes,
+	and a file from before version 3 gains an empty list of notes),
 	the loader lists what it repairs, and every example opens and simulates.
 	Each test returns checks in the validation tests' shape, { label, value, limit, unit, passed }, so run.js prints
 	both alike.
@@ -27,14 +28,20 @@ function tests(lookup) {
 	// A document as text, the way a file holds it.
 	const text = (document) => JSON.stringify(document);
 	const reopen = (document) => circuit.read(JSON.parse(text(document)));
-	// A document as this version reads it when nothing needs repair: the same, with this version's number.
-	const current = (document) => Object.assign(JSON.parse(text(document)), { version: circuit.version });
+	// A document as this version reads it when nothing needs repair: the same, with this version's number and, in a file from before version 3, an empty list of notes, in the order of Circuit.empty's fields.
+	const current = (document) => {
+		const data = Object.assign(JSON.parse(text(document)), { version: circuit.version });
+		if (data.notes === undefined) data.notes = [];
+		const ordered = {};
+		for (const key of Object.keys(circuit.empty())) ordered[key] = data[key];
+		return ordered;
+	};
 	return [
 		{
 			id: "file_milestone_1",
 			group: "Files",
 			title: "A milestone 1 file",
-			about: "Files/milestone_1.json, saved in milestone 1's format (version 1), opens unchanged, with nothing repaired: only its version number becomes the one this tool writes.",
+			about: "Files/milestone_1.json, saved in milestone 1's format (version 1), opens unchanged, with nothing repaired: only its version number becomes the one this tool writes, and it gains an empty list of notes.",
 			run: () => {
 				const read = circuit.read(JSON.parse(fixture_text));
 				return [same("Document, as version " + circuit.version, text(read.document), text(current(JSON.parse(fixture_text)))), no_notes("Repairs", read.notes)];

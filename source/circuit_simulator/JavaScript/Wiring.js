@@ -10,7 +10,7 @@
 	along the longer of the two distances.
 
 	Editing keeps every connection (plan_move with apply_move, plan_segment with apply_segment, then finish):
-	- Moving a selection translates its parts, wires and probes. A wire with an end on a moving terminal or on a
+	- Moving a selection translates its parts, wires, probes and notes. A wire with an end on a moving terminal or on a
 	  moving wire follows it (stretch): its end segment keeps its direction and only the segments next to the moved
 	  end change. A wire with both ends moving moves whole.
 	- Dragging a wire segment moves it sideways, across its own direction (a slanted one, from an old file, moves by
@@ -34,7 +34,9 @@
 	  turn keeps them so only about a grid point or the middle of a grid square; when the middle is neither, the
 	  pivot is half a square from it, on a side set by the parity of the middle's coordinates, so that four turns bring
 	  everything back exactly (#pivot). Each part's grid point turns with the rest and its rotation and flip follow
-	  (Parts.oriented). A wire not selected with both ends on what turns turns with it.
+	  (Parts.oriented). A wire not selected with both ends on what turns turns with it. A selected note's text stays
+	  level and reads as before: the grid point nearest its middle turns with the rest (notes are no part of the
+	  middle).
 	- A wire with one end on what turns follows it, unless that end stays where it was. Only its last segment, the one
 	  to that end, changes: a new path (path) runs to where the end went from a point of that segment, at most as far
 	  back as the first point where something else touches the segment (keeping that contact), or from the corner
@@ -132,13 +134,14 @@ class Wiring {
 	}
 
 	/*
-		Starts moving a selection (a Set of ids of parts, wires and probes): what moves, the wires that follow it, and the
-		contacts to keep. apply_move then moves everything by a delta from where it started, as often as needed.
+		Starts moving a selection (a Set of ids of parts, wires, probes and notes): what moves, the wires that follow it,
+		and the contacts to keep. apply_move then moves everything by a delta from where it started, as often as needed.
 	*/
 	static plan_move(document, selection) {
 		const parts = document.parts.filter((part) => selection.has(part.id));
 		const wires = document.wires.filter((wire) => selection.has(wire.id));
 		const probes = document.probes.filter((probe) => selection.has(probe.id));
+		const notes = document.notes.filter((note) => selection.has(note.id));
 		const terminals = new Set();
 		for (const part of parts)
 			for (const [x, y] of Parts.terminals(part)) terminals.add(Circuit.key(x, y));
@@ -161,6 +164,7 @@ class Wiring {
 			parts: parts.map((part) => ({ part: part, x: part.x, y: part.y })),
 			wires: wires.map((wire) => ({ wire: wire, points: this.#copy(wire.points) })),
 			probes: probes.map((probe) => ({ probe: probe, x: probe.x, y: probe.y })),
+			notes: notes.map((note) => ({ note: note, x: note.x, y: note.y })),
 			followers: followers,
 			contacts: this.#contacts(document, changing, rigid),
 			stubs: [],
@@ -180,6 +184,10 @@ class Wiring {
 		for (const entry of plan.probes) {
 			entry.probe.x = entry.x + delta[0];
 			entry.probe.y = entry.y + delta[1];
+		}
+		for (const entry of plan.notes) {
+			entry.note.x = entry.x + delta[0];
+			entry.note.y = entry.y + delta[1];
 		}
 		for (const entry of plan.followers) entry.wire.points = this.stretch(entry.points, entry.first, entry.last, delta);
 		this.#keep_contacts(document, plan);
@@ -226,7 +234,7 @@ class Wiring {
 	}
 
 	/*
-		Turns a selection (a Set of ids of parts, wires and probes) as a group, kind "rotate", "left_right" or
+		Turns a selection (a Set of ids of parts, wires, probes and notes) as a group, kind "rotate", "left_right" or
 		"top_bottom" (see the header), in place, finished as a move is. Returns null when the selection holds no part and
 		no wire, else { removed, joined }: removed, the ids of the wires finish removed; joined, null when every
 		connection is as it was, else { kind: "joined" or "split", names: the ids of two parts or wires it joined or
@@ -278,6 +286,15 @@ class Wiring {
 		}
 		for (const wire of whole) wire.points = wire.points.map(map);
 		for (const probe of probes) [probe.x, probe.y] = map([probe.x, probe.y]);
+		// A note's text stays level: the grid point nearest its middle (by Circuit.note_box) turns, and the note keeps its offset from it, so four turns bring it back exactly.
+		for (const note of document.notes) {
+			if (!selection.has(note.id)) continue;
+			const box = Circuit.note_box(note);
+			const half = [Math.floor((box.right - box.left) / 2), Math.floor((box.bottom - box.top) / 2)];
+			const [x, y] = map([note.x + half[0], note.y + half[1]]);
+			note.x = x - half[0];
+			note.y = y - half[1];
+		}
 		// Every wire that follows keeps its points up to the corner before its moving end, then each gets its path in turn.
 		for (const entry of followers) {
 			entry.ordered = entry.last ? entry.points : entry.points.slice().reverse();

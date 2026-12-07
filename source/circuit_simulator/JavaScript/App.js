@@ -19,9 +19,17 @@
 
 	Nets (roadmap step 2.2): touching a wire (the pointer over it with select, a tap that selects it, or the terminal or
 	wire a new wire would start or end on, Editor.net_touch) highlights its whole net on the board, every wire and part
-	end on it, with its name and voltage (#net). Until net names come (step 2.4), a net is named by its node in the
-	netlist, as SPICE numbers nodes (#node_name): ground is node 0, and the others follow the parts' order, so an edit
-	can renumber them. A wire's panel names its net and the parts on it.
+	end on it, with its name and voltage (#net). A net is named by its node in the netlist, as SPICE numbers nodes:
+	ground is node 0, and the others follow the parts' order, so an edit can renumber them. A wire's panel names its
+	net and the parts on it.
+	Names (roadmap step 2.4): a net that net labels or power symbols name shows its names before its node, as "MID
+	(node 4)" (#net_name), wherever a net is named: the touched net, the panels of wires, parts, probes and markers, the
+	pointer's reading, the probes' labels on the board, the scope's legend, and the errors and warnings, through
+	Topology.check. A net label's or power symbol's panel edits its name. The warnings of names (Circuit.compile) join
+	Topology's; a lone marker gets a note, as a part with an open end does.
+	Notes (roadmap step 2.4): a note's panel edits its text, which the board shows as it is typed. The first keystroke
+	of an editing takes the undo step; leaving the field commits the text (Circuit.clean_note), and a note left empty is
+	removed. Notes are no part of the circuit: changing them never restarts the simulation (changed("notes")).
 
 	Parts (roadmap step 2.1): with nothing selected, or while a part is being placed, the sidebar shows the part library
 	(Library.js): a search field, the part being placed and how to stop, the parts placed last, and every part by
@@ -125,6 +133,8 @@ class App {
 	static #cut_text = null;
 	// What Circuit.read repaired in the last pasted text, kept until dismissed or another circuit opens.
 	static #paste_notes = [];
+	// Material Symbols' title icon, as infinite_canvas's text tool has it, for the note tool.
+	static #note_icon = "M420-680H260q-25 0-42.5-17.5T200-740q0-25 17.5-42.5T260-800h440q25 0 42.5 17.5T760-740q0 25-17.5 42.5T700-680H540v460q0 25-17.5 42.5T480-160q-25 0-42.5-17.5T420-220v-460Z";
 
 	// Milliseconds of its thread's time the simulation may use per request: in the worker it never blocks the page; on the page it shares each frame with drawing.
 	static #budgets = { worker: 16, page: 12 };
@@ -167,9 +177,10 @@ class App {
 
 	/*
 		After any change. kind: "edit" (parts, wires or values: compile again and restart from the new operating point),
-		"probes" (the scope only), "preview" (a drag in progress: draw, but do not solve until it ends), "unchanged" (the
-		document is as it was: a drag ended where it began, or a wire drawn by taps started or was dropped, which changes
-		what undo does).
+		"probes" (the scope only), "notes" (notes only, which are no part of the circuit: it runs on), "preview" (a drag in
+		progress: draw, but do not solve until it ends), "unchanged" (the document is as it was: a drag ended where it
+		began, or a wire drawn by taps started or was dropped, which changes what undo does). Any other kind ("view")
+		saves and draws.
 	*/
 	static changed(kind) {
 		if (kind === "preview") {
@@ -186,7 +197,7 @@ class App {
 		}
 		if (kind === "edit") this.#rebuild();
 		if (kind === "probes") this.#reset_scope();
-		if (kind === "edit" || kind === "probes") this.#pristine = false;
+		if (kind === "edit" || kind === "probes" || kind === "notes") this.#pristine = false;
 		this.#schedule_save(true);
 		this.refresh_panel();
 		this.#update_chrome();
@@ -213,10 +224,10 @@ class App {
 			button.classList.toggle("on", on);
 			button.setAttribute("aria-pressed", String(on));
 		}
-		// The library's part being placed: the same type with the same values.
+		// The library's part being placed: the same type with the same values, and the same name when a result gives one.
 		const values = JSON.stringify(Editor.placing_values || {});
 		for (const button of this.#elements.context_panel.querySelectorAll("[data-part]")) {
-			const on = Editor.tool === "place" && Editor.placing === button.dataset.part && (button.dataset.values || "{}") === values;
+			const on = Editor.tool === "place" && Editor.placing === button.dataset.part && (button.dataset.values || "{}") === values && (button.dataset.name === undefined || button.dataset.name === Editor.placing_name);
 			button.classList.toggle("on", on);
 			button.setAttribute("aria-pressed", String(on));
 		}
@@ -267,6 +278,12 @@ class App {
 		this.view_changed();
 	}
 
+	// Shows the whole circuit (Board.fit) in the part of the board the scope leaves free; the scope shows as soon as the circuit has a probe.
+	static fit() {
+		this.#elements.scope.hidden = !this.document.probes.length;
+		Board.fit(this.document, this.covered_bottom());
+	}
+
 	// Board pixels at the bottom that the scope covers (0 while it is hidden), so the keyboard's outline stays above it.
 	static covered_bottom() {
 		const scope = this.#elements.scope;
@@ -292,6 +309,18 @@ class App {
 	// A short message at the bottom of the page, such as why a turn was not made (Editor.turn_selection).
 	static notify(message) {
 		this.#toast(message);
+	}
+
+	/*
+		Readies a selected note's text to type (Editor's note tool): the sidebar opens when it is collapsed, and the note's
+		text field takes the focus with its text selected, so typing replaces it.
+	*/
+	static edit_note(id) {
+		if (document.body.classList.contains("collapsed")) this.#set_collapsed(false);
+		const area = this.#elements.context_panel.querySelector("textarea[data-note]");
+		if (!area || area.dataset.note !== id) return;
+		area.focus();
+		area.select();
 	}
 
 	/*
@@ -347,7 +376,7 @@ class App {
 			return;
 		}
 		const compiled = Circuit.compile(this.document);
-		const check = Topology.check(compiled.netlist, { transient: true });
+		const check = Topology.check(compiled.netlist, { transient: true, names: Circuit.node_texts(compiled) });
 		if (check.errors.length) {
 			this.status.errors = check.errors;
 			this.simulation = null;
@@ -481,12 +510,13 @@ class App {
 		this.#schedule_save();
 	}
 
-	// Clears the board. Undo brings it back.
+	// Clears the board, notes included. Undo brings it back.
 	static clear() {
 		Editor.remember();
 		this.document.parts = [];
 		this.document.wires = [];
 		this.document.probes = [];
+		this.document.notes = [];
 		Editor.selection = new Set();
 		this.changed("edit");
 	}
@@ -542,7 +572,12 @@ class App {
 			return;
 		}
 		const probe = circuit.probes.find((item) => item.id === id);
-		if (probe) this.#render_probe(panel, probe);
+		if (probe) {
+			this.#render_probe(panel, probe);
+			return;
+		}
+		const note = circuit.notes.find((item) => item.id === id);
+		if (note) this.#render_note(panel, note);
 	}
 
 
@@ -616,10 +651,10 @@ class App {
 		this.#dirty = false;
 		Editor.clear_history();
 		Editor.selection = new Set();
-		Editor.set_tool(Editor.tool, Editor.placing, Editor.placing_values);
+		Editor.set_tool(Editor.tool, Editor.placing, Editor.placing_values, Editor.placing_name);
 		if (this.document.view) Board.view = Object.assign({}, this.document.view);
 		else {
-			Board.fit(this.document);
+			this.fit();
 			this.document.view = Object.assign({}, Board.view);
 		}
 		this.#elements.rate_select.value = String(this.document.settings.rate);
@@ -853,9 +888,13 @@ class App {
 	static #rebuild() {
 		const circuit = this.document;
 		this.compiled = Circuit.compile(circuit);
-		const check = Topology.check(this.compiled.netlist);
-		const notices = this.compiled.open_parts.map((id) => ({ message: id + " has an end that is not connected to anything, so no current flows through it. It is left out of the simulation.", parts: [id] }));
-		this.status = { errors: check.errors, warnings: check.warnings, notices: notices, failure: null };
+		const check = Topology.check(this.compiled.netlist, { names: Circuit.node_texts(this.compiled) });
+		const notices = this.compiled.open_parts.map((id) => ({ message: id + " has an end that reaches no other part and no ground, so no current flows through it. It is left out of the simulation.", parts: [id] }));
+		for (const id of this.compiled.lone) {
+			const name = Parts.net_name(circuit.parts.find((part) => part.id === id));
+			notices.push({ message: id + (name === null ? '' : " (" + name + ')') + " touches no wire and no part's end, so it connects nothing there.", parts: [id] });
+		}
+		this.status = { errors: check.errors, warnings: check.warnings.concat(this.compiled.name_warnings), notices: notices, failure: null };
 		for (const part of circuit.parts) {
 			const definition = Parts.types[part.type];
 			const problem = definition.valid ? definition.valid(part.values) : null;
@@ -1068,7 +1107,18 @@ class App {
 		});
 		const show_scope = this.document.probes.length > 0;
 		this.#elements.scope.hidden = !show_scope;
-		if (show_scope && !this.#elements.scope.classList.contains("folded")) Scope.draw(this.document.probes, this.#trace_colors());
+		if (show_scope && !this.#elements.scope.classList.contains("folded")) Scope.draw(this.document.probes, this.#trace_colors(), this.#probe_names());
+	}
+
+	// The names of the probes' nets, Map(probe id -> name), for the probes on a named net: the scope's legend shows them.
+	static #probe_names() {
+		const names = new Map();
+		if (!this.compiled) return names;
+		for (const probe of this.document.probes) {
+			const list = this.compiled.names.get(this.compiled.group_of.get(Circuit.key(probe.x, probe.y)));
+			if (list) names.set(probe.id, Circuit.name_text(list));
+		}
+		return names;
 	}
 
 	/*
@@ -1093,16 +1143,23 @@ class App {
 			this.#net_members = members;
 		}
 		const node = compiled.node_of.get(key);
-		let text = this.#node_name(node);
+		let text = this.#net_name(key);
 		if (node >= 0 && this.live) text += "  " + Units.readout(this.live.voltage(node), "volt", 4);
 		return { wires: members.wires, pins: members.pins, at: touch.at, text: text };
 	}
 
-	// A net's name until net names come (step 2.4): its node in the netlist, as SPICE numbers them.
-	static #node_name(node) {
-		if (node === undefined || node < 0) return "not connected";
-		if (node === 0) return "ground (node 0)";
-		return "node " + node;
+	/*
+		A net's name, from a grid point on it (key): the names its net labels and power symbols give it, then its node in
+		the netlist, as SPICE numbers nodes: "MID (node 4)", "ground (node 0)", "node 3", or "not connected" when no
+		simulated part is on it.
+	*/
+	static #net_name(key) {
+		const compiled = this.compiled;
+		const node = compiled.node_of.get(key);
+		const names = Circuit.name_text(compiled.names.get(compiled.group_of.get(key)));
+		const number = node === undefined || node < 0 ? "not connected" : node === 0 ? "ground, node 0" : "node " + node;
+		if (names) return names + " (" + number + ')';
+		return node === 0 ? "ground (node 0)" : number;
 	}
 
 	static #update_readout() {
@@ -1125,8 +1182,10 @@ class App {
 		if (this.#hover_world && this.compiled && this.live) {
 			const grid = Board.to_grid(this.#hover_world);
 			const near = Math.hypot(grid[0] * Board.grid - this.#hover_world.x, grid[1] * Board.grid - this.#hover_world.y) < 8 / Board.view.zoom;
-			const node = near ? this.compiled.node_of.get(Circuit.key(grid[0], grid[1])) : undefined;
-			if (node !== undefined && node >= 0) parts.push("pointer: " + Units.readout(this.live.voltage(node), "volt", 4));
+			const key = Circuit.key(grid[0], grid[1]);
+			const node = near ? this.compiled.node_of.get(key) : undefined;
+			const names = Circuit.name_text(this.compiled.names.get(this.compiled.group_of.get(key)));
+			if (node !== undefined && node >= 0) parts.push("pointer: " + (names ? names + ", " : '') + Units.readout(this.live.voltage(node), "volt", 4));
 		}
 		const text = parts.join("  ·  ");
 		if (this.#elements.readout.textContent !== text) this.#elements.readout.textContent = text;
@@ -1157,7 +1216,8 @@ class App {
 			{ id: "select", key: 'V', label: "Select", icon: "select" },
 			{ id: "pan", key: 'H', label: "Pan", icon: "hand" },
 			{ id: "wire", key: 'W', label: "Wire", icon: "wire" },
-			{ id: "probe", key: 'P', label: "Probe", icon: "probe" }
+			{ id: "probe", key: 'P', label: "Probe", icon: "probe" },
+			{ id: "note", key: 'T', label: "Note", icon: "note" }
 		];
 		for (const tool of tools) {
 			const button = this.#make("button", { type: "button", title: tool.label + " (" + tool.key + ')', "aria-label": tool.label, "data-tool": tool.id }, []);
@@ -1206,7 +1266,7 @@ class App {
 		elements.zoom_out.addEventListener("click", () => this.#zoom_center(0.8));
 		elements.zoom_label.addEventListener("click", () => this.#zoom_center(1 / Board.view.zoom));
 		elements.fit_button.addEventListener("click", () => {
-			Board.fit(this.document);
+			this.fit();
 			this.view_changed();
 		});
 		elements.voltages_button.addEventListener("click", () => {
@@ -1330,17 +1390,20 @@ class App {
 		document.addEventListener("visibilitychange", () => {
 			if (document.visibilityState === "hidden") this.#save();
 		});
-		elements.collapse_button.addEventListener("click", () => {
-			document.body.classList.toggle("collapsed");
-			const collapsed = document.body.classList.contains("collapsed");
-			elements.collapse_button.setAttribute("aria-label", collapsed ? "Expand sidebar" : "Collapse sidebar");
-			elements.collapse_button.title = collapsed ? "Expand sidebar" : "Collapse sidebar";
-		});
+		elements.collapse_button.addEventListener("click", () => this.#set_collapsed(!document.body.classList.contains("collapsed")));
 		elements.scope_toggle.addEventListener("click", () => {
 			const folded = elements.scope.classList.toggle("folded");
 			elements.scope_toggle.textContent = folded ? "Show" : "Hide";
 			this.request_draw();
 		});
+	}
+
+	// Collapses the sidebar to its tools, or opens it again.
+	static #set_collapsed(collapsed) {
+		const button = this.#elements.collapse_button;
+		document.body.classList.toggle("collapsed", collapsed);
+		button.setAttribute("aria-label", collapsed ? "Expand sidebar" : "Collapse sidebar");
+		button.title = collapsed ? "Expand sidebar" : "Collapse sidebar";
 	}
 
 	static #zoom_center(factor) {
@@ -1484,12 +1547,12 @@ class App {
 			return;
 		}
 		if (result.problem) return;
-		const same = Editor.tool === "place" && Editor.placing === result.type && JSON.stringify(Editor.placing_values || {}) === JSON.stringify(result.values);
+		const same = Editor.tool === "place" && Editor.placing === result.type && JSON.stringify(Editor.placing_values || {}) === JSON.stringify(result.values) && (!result.name || result.name === Editor.placing_name);
 		if (same) {
 			Editor.set_tool("select");
 			return;
 		}
-		Editor.set_tool("place", result.type, result.values);
+		Editor.set_tool("place", result.type, result.values, result.name || null);
 		if (from_keyboard) Editor.show_key_ghost();
 	}
 
@@ -1501,8 +1564,9 @@ class App {
 		armed.hidden = Editor.tool !== "place";
 		if (armed.hidden) return;
 		const definition = Parts.types[Editor.placing];
-		const caption = definition.values.length ? Parts.caption(Library.sample(Editor.placing, Editor.placing_values || {})) : '';
+		const caption = definition.named ? Editor.placing_name : definition.values.length ? Parts.caption(Library.sample(Editor.placing, Editor.placing_values || {})) : '';
 		armed.append(this.#make("strong", {}, ["Placing: " + definition.label + (caption ? ", " + caption : '')]));
+		if (definition.named) armed.append(this.#make('p', {}, ["Each one placed now is named " + Editor.placing_name + ", so they are one net. Rename one in its panel."]));
 		armed.append(this.#make('p', {}, ["Tap the board for each one. With keys: Enter places it, the arrows move it, R turns it."]));
 		const stop = this.#button("Stop", () => Editor.set_tool("select"), "Stop placing (Esc)");
 		stop.classList.add("link");
@@ -1519,13 +1583,14 @@ class App {
 		const definition = Parts.types[result.type];
 		if (result.kind === "board") {
 			const part = this.document.parts.find((item) => item.id === result.id);
-			const caption = part && definition.values.length ? Parts.caption(part) : '';
+			const caption = part && (definition.values.length || definition.named) ? Parts.caption(part) : '';
 			row.append(this.#make("span", { class: "name" }, [result.id + "  ·  " + definition.label + (caption ? ", " + caption : '')]), this.#make("span", { class: "detail" }, ["On the board: show it"]));
 			return row;
 		}
-		const caption = definition.values.length ? Parts.caption(Library.sample(result.type, result.values)) : '';
+		const caption = definition.named ? result.name : definition.values.length ? Parts.caption(Library.sample(result.type, result.values)) : '';
 		row.dataset.part = result.type;
 		row.dataset.values = JSON.stringify(result.values);
+		if (definition.named) row.dataset.name = result.name;
 		row.append(this.#make("span", { class: "name" }, [definition.label + (caption ? "  ·  " + caption : '')]), this.#make("span", { class: "detail" + (result.problem ? " problem" : '') }, [result.problem || definition.summary]));
 		if (result.problem) row.setAttribute("aria-disabled", "true");
 		return row;
@@ -1580,7 +1645,7 @@ class App {
 		}
 		this.close_quick_add();
 		if (result.kind === "board") this.jump_to(result.id);
-		else Editor.place_now(result.type, result.values, this.#quick.grid);
+		else Editor.place_now(result.type, result.values, this.#quick.grid, result.name || null);
 	}
 
 	// The recent parts kept in localStorage, or none when it cannot be read.
@@ -1671,6 +1736,7 @@ class App {
 	static #render_part(panel, part) {
 		const definition = Parts.types[part.type];
 		panel.append(this.#make('p', { class: "context_label" }, [part.id + "  ·  " + definition.label]));
+		if (definition.named) panel.append(this.#name_section(part));
 		if (definition.values.length || definition.state) {
 			const values = this.#make("section", {}, [this.#make("h2", {}, ["Values"])]);
 			for (const field of definition.values) {
@@ -1694,6 +1760,10 @@ class App {
 		}
 		const reading_section = this.#make("section", {}, [this.#make("h2", {}, ["Live"])]);
 		const readings = this.#make("div", { class: "readings" }, []);
+		// The nets of its ends, in order, by name where they have one.
+		const nets = this.#make("output", {}, ['–']);
+		readings.append(this.#make("span", {}, ["Nets"]), nets);
+		this.#live_fields.push({ element: nets, read: () => this.compiled ? Parts.terminals(part).map(([x, y]) => this.#net_name(Circuit.key(x, y))).join(", ") : '–' });
 		for (const [label, key, unit] of [["Voltage", "voltage", "volt"], ["Current", "current", "ampere"], ["Power", "power", "watt"]]) {
 			const output = this.#make("output", {}, ['–']);
 			readings.append(this.#make("span", {}, [label]), output);
@@ -1709,8 +1779,10 @@ class App {
 			const found = this.live ? this.live.issues.get(part.id) || [] : [];
 			return found.map((issue) => issue.message).join(' ');
 		} });
-		reading_section.append(this.#make('p', { class: "about" }, ["Voltage: " + this.#first_terminal(part) + " minus the other end. Current: into " + this.#first_terminal(part) + ". Power: absorbed (negative when the part delivers power)."]));
-		if (part.type !== "ground") panel.append(reading_section);
+		reading_section.append(this.#make('p', { class: "about" }, ["Nets: of " + this.#first_terminal(part) + ", then of the other end. Voltage: " + this.#first_terminal(part) + " minus the other end. Current: into " + this.#first_terminal(part) + ". Power: absorbed (negative when the part delivers power)."]));
+		// Ground, net labels and power symbols carry no current: a named one shows its net instead.
+		if (definition.named) panel.append(this.#net_section(Parts.terminals(part)[0], "Every part with an end on this net, here or by its name. A name joins nets as an ideal wire does; it adds nothing to the circuit."));
+		else if (!definition.marker) panel.append(reading_section);
 		const model = this.#make("section", {}, [this.#make("h2", {}, ["Model"])]);
 		for (const line of Parts.about(part)) model.append(this.#make('p', { class: "about" }, [line]));
 		panel.append(model);
@@ -1747,18 +1819,32 @@ class App {
 
 	static #render_wire(panel, wire) {
 		panel.append(this.#make('p', { class: "context_label" }, [wire.id + "  ·  Wire"]));
+		panel.append(this.#net_section(wire.points[0], "An ideal conductor: no resistance or inductance, the same voltage along its whole length. Around a loop of ideal wires the current split is not determined, so those segments show no current dots. Drag it to move a segment sideways; its net stays connected."));
+		panel.append(this.#make("div", { class: "row" }, [this.#button("Delete", () => Editor.delete_selection(), "Delete (Delete key)")]));
+	}
+
+	static #render_probe(panel, probe) {
+		panel.append(this.#make('p', { class: "context_label" }, [probe.id + "  ·  Probe"]));
+		panel.append(this.#net_section([probe.x, probe.y], "Shows this net's voltage on the scope at every time point the engine solves. Tap it with the probe tool to remove it."));
+		panel.append(this.#make("div", { class: "row" }, [this.#button("Delete", () => Editor.delete_selection(), "Delete (Delete key)")]));
+	}
+
+	/*
+		A net's live section, from a grid point on it: its name (#net_name), the parts with an end on it (both ends, when
+		the net joins them), and its voltage; then about, a line on what was selected.
+	*/
+	static #net_section(point, about) {
 		const section = this.#make("section", {}, [this.#make("h2", {}, ["Live"])]);
 		const readings = this.#make("div", { class: "readings" }, []);
-		const key = Circuit.key(wire.points[0][0], wire.points[0][1]);
-		// Its net, by name, and the parts with an end on it (both ends, when the net joins them).
+		const key = Circuit.key(point[0], point[1]);
 		const net = this.#make("output", {}, ['–']);
 		readings.append(this.#make("span", {}, ["Net"]), net);
-		this.#live_fields.push({ element: net, read: () => this.compiled ? this.#node_name(this.compiled.node_of.get(key)) : '–' });
+		this.#live_fields.push({ element: net, read: () => this.compiled ? this.#net_name(key) : '–' });
 		const names = [];
 		const group = this.compiled ? this.compiled.group_of.get(key) : undefined;
 		for (const part of group === undefined ? [] : this.document.parts) {
 			const terminals = Parts.terminals(part);
-			const count = terminals.filter((point) => this.compiled.group_of.get(Circuit.key(point[0], point[1])) === group).length;
+			const count = terminals.filter((end) => this.compiled.group_of.get(Circuit.key(end[0], end[1])) === group).length;
 			if (count === 1) names.push(part.id);
 			else if (count > 1) names.push(part.id + " (" + (count < terminals.length ? count + " ends" : terminals.length === 2 ? "both ends" : "every end") + ')');
 		}
@@ -1772,14 +1858,66 @@ class App {
 			return Units.readout(this.live.voltage(node), "volt", 4);
 		} });
 		section.append(readings);
-		section.append(this.#make('p', { class: "about" }, ["An ideal conductor: no resistance or inductance, the same voltage along its whole length. Around a loop of ideal wires the current split is not determined, so those segments show no current dots. Drag it to move a segment sideways; its net stays connected."]));
-		panel.append(section);
-		panel.append(this.#make("div", { class: "row" }, [this.#button("Delete", () => Editor.delete_selection(), "Delete (Delete key)")]));
+		section.append(this.#make('p', { class: "about" }, [about]));
+		return section;
 	}
 
-	static #render_probe(panel, probe) {
-		panel.append(this.#make('p', { class: "context_label" }, [probe.id + "  ·  Probe"]));
-		panel.append(this.#make('p', { class: "about" }, ["Shows this node's voltage on the scope at every time point the engine solves. Tap it with the probe tool to remove it."]));
+	// A net label's or power symbol's name (roadmap step 2.4): one undo step per change, checked as Circuit.read checks it.
+	static #name_section(part) {
+		const section = this.#make("section", {}, [this.#make("h2", {}, ["Net name"])]);
+		section.append(this.#text_field("Name", part.name, (value) => {
+			const name = Parts.clean_name(value);
+			const problem = Parts.name_problem(name);
+			if (problem) return problem;
+			if (name !== part.name) {
+				Editor.remember();
+				part.name = name;
+				this.changed("edit");
+			}
+			return null;
+		}, "Every net label and power symbol of this name is one net. Names match exactly: case and spaces count."));
+		return section;
+	}
+
+	/*
+		A note's panel (roadmap step 2.4): its text, shown on the board as it is typed. The first keystroke of an editing
+		takes the undo step; leaving the field (or Escape) commits the text, tidied as Circuit.read tidies it (clean_note),
+		and a note left empty is removed. Notes are no part of the circuit, so the simulation runs on.
+	*/
+	static #render_note(panel, note) {
+		panel.append(this.#make('p', { class: "context_label" }, [note.id + "  ·  Note"]));
+		const section = this.#make("section", {}, [this.#make("h2", {}, ["Text"])]);
+		const area = this.#make("textarea", { rows: '5', maxlength: String(Circuit.note_limit), "aria-label": "Text of " + note.id, "data-note": note.id }, []);
+		area.value = note.text;
+		let editing = false;
+		area.addEventListener("input", () => {
+			if (!editing) {
+				Editor.remember();
+				editing = true;
+				this.#update_chrome();
+			}
+			note.text = Circuit.clean_note(area.value);
+			this.#schedule_save();
+			this.request_draw();
+		});
+		area.addEventListener("change", () => {
+			editing = false;
+			const text = Circuit.clean_note(area.value);
+			if (!text) {
+				Editor.drop_note(note);
+				this.#toast("The empty note was removed. Undo brings it back.");
+				return;
+			}
+			note.text = Array.from(text).slice(0, Circuit.note_limit).join('');
+			this.changed("notes");
+		});
+		area.addEventListener("keydown", (event) => {
+			if (event.key !== "Escape") return;
+			event.preventDefault();
+			area.blur();
+		});
+		section.append(area, this.#make('p', { class: "hint" }, ["Shown on the board as you type; leave the field to finish. A note is no part of the circuit: it changes nothing in the simulation."]));
+		panel.append(section);
 		panel.append(this.#make("div", { class: "row" }, [this.#button("Delete", () => Editor.delete_selection(), "Delete (Delete key)")]));
 	}
 
@@ -1809,6 +1947,25 @@ class App {
 			error.hidden = true;
 		};
 		input.addEventListener("change", commit);
+		input.addEventListener("keydown", (event) => {
+			if (event.key === "Enter") input.blur();
+		});
+		const group = this.#make("div", { class: "field_group" }, [wrap, error]);
+		if (hint) group.append(this.#make('p', { class: "hint" }, [hint]));
+		return group;
+	}
+
+	// A labeled text field, as #number_field is for numbers: apply(value) uses the text when it leaves the field, or returns a problem to show instead.
+	static #text_field(label, value, apply, hint = null) {
+		const wrap = this.#make("label", { class: "field" }, [this.#make("span", {}, [label])]);
+		const input = this.#make("input", { type: "text", value: value, autocomplete: "off", autocapitalize: "off", spellcheck: "false", enterkeyhint: "done" }, []);
+		wrap.append(input);
+		const error = this.#make('p', { class: "field_error", hidden: '' }, []);
+		input.addEventListener("change", () => {
+			const problem = apply(input.value);
+			error.textContent = problem || '';
+			error.hidden = !problem;
+		});
 		input.addEventListener("keydown", (event) => {
 			if (event.key === "Enter") input.blur();
 		});
@@ -1848,7 +2005,7 @@ class App {
 	}
 
 	static #svg(name) {
-		return "<svg class=\"glyph\" viewBox=\"0 -960 960 960\" aria-hidden=\"true\"><path d=\"" + this.#icons[name] + "\"/></svg>";
+		return "<svg class=\"glyph\" viewBox=\"0 -960 960 960\" aria-hidden=\"true\"><path d=\"" + (name === "note" ? this.#note_icon : this.#icons[name]) + "\"/></svg>";
 	}
 
 	static #button(label, action, title = null) {
