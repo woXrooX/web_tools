@@ -40,6 +40,17 @@
 	The parts placed last are a small setting in localStorage (#recent_key), not part of any circuit: when localStorage
 	refuses, the list lasts for this page only.
 
+	Values (roadmap step 2.5): a value field shows the exact stored value (Units.exact), so what it shows is what is
+	simulated, and reads what is typed as engineers write it (Units.read: SI prefixes and the RKM code), refusing what
+	it cannot read or the part cannot take, with the reason. Several selected parts of one type share their fields:
+	what is typed or chosen is set on each. A resistor's or capacitor's value can step through an E series of IEC
+	60063 (Series.js), chosen in its panel with the tolerance the standard recommends it for: − and +, ↑ ↓ in the
+	field, and a slider over the decade of the value. The value editor on the board (edit_value) does the same for one
+	value of a part's caption, tapped there or opened with Enter. A field keeps the focus while it changes values: the
+	circuit restarts and every field showing a value catches up (changed("values"), #sync_values), but the panel is not
+	built again. Everything from a field's focus to its blur, from the value editor's opening to its closing, or from
+	the slider's first move to its release, is one undo step; a tap of − or + is one.
+
 	Copy and paste (roadmap step 2.3), as in infinite_canvas. The in-page clipboard (#clipboard) is a copy ready to
 	paste (Clipboard.js); it outlives a switch to another circuit. Copy and cut also write its text, a circuit file's,
 	to the system clipboard, for other tabs. Ctrl + C, X and V work through the browser's copy, cut and paste events,
@@ -133,6 +144,9 @@ class App {
 	static #cut_text = null;
 	// What Circuit.read repaired in the last pasted text, kept until dismissed or another circuit opens.
 	static #paste_notes = [];
+	// The value fields shown now (#value_field, #series_rows), each { sync } that shows its parts' values again; and the value editor on the board while it is open: { part, field, shown (its text when nobody types), session }.
+	static #value_views = [];
+	static #value_editing = null;
 	// Material Symbols' title icon, as infinite_canvas's text tool has it, for the note tool.
 	static #note_icon = "M420-680H260q-25 0-42.5-17.5T200-740q0-25 17.5-42.5T260-800h440q25 0 42.5 17.5T760-740q0 25-17.5 42.5T700-680H540v460q0 25-17.5 42.5T480-160q-25 0-42.5-17.5T420-220v-460Z";
 
@@ -148,7 +162,7 @@ class App {
 
 	// Builds the page, then opens the circuit that was opened last (#open_first).
 	static async start() {
-		for (const id of ["board", "viewport", "scope", "scope_canvas", "scope_window", "scope_toggle", "tool_grid", "run_button", "reset_button", "rate_select", "status_box", "context_panel", "readout", "empty", "empty_example", "undo_button", "redo_button", "zoom_out", "zoom_in", "zoom_label", "fit_button", "voltages_button", "dots_button", "open_button", "save_button", "validate_button", "clear_button", "file_input", "collapse_button", "validation_dialog", "validation_body", "validation_run", "validation_close", "validation_summary", "circuit_button", "circuit_name", "circuit_menu", "circuit_rename", "circuit_list", "circuit_new", "circuit_duplicate", "circuit_delete", "example_list", "toast", "toast_message", "toast_action", "quick_add", "quick_input", "quick_results", "quick_note", "shortcuts_button", "shortcuts_dialog", "shortcuts_close", "copy_button", "paste_button"])
+		for (const id of ["board", "viewport", "scope", "scope_canvas", "scope_window", "scope_toggle", "tool_grid", "run_button", "reset_button", "rate_select", "status_box", "context_panel", "readout", "empty", "empty_example", "undo_button", "redo_button", "zoom_out", "zoom_in", "zoom_label", "fit_button", "voltages_button", "dots_button", "open_button", "save_button", "validate_button", "clear_button", "file_input", "collapse_button", "validation_dialog", "validation_body", "validation_run", "validation_close", "validation_summary", "circuit_button", "circuit_name", "circuit_menu", "circuit_rename", "circuit_list", "circuit_new", "circuit_duplicate", "circuit_delete", "example_list", "toast", "toast_message", "toast_action", "quick_add", "quick_input", "quick_results", "quick_note", "shortcuts_button", "shortcuts_dialog", "shortcuts_close", "copy_button", "paste_button", "value_editor", "value_label", "value_input", "value_error"])
 			this.#elements[id] = document.getElementById(id);
 		this.document = Circuit.empty();
 		this.#recent = this.#read_recent();
@@ -177,10 +191,12 @@ class App {
 
 	/*
 		After any change. kind: "edit" (parts, wires or values: compile again and restart from the new operating point),
-		"probes" (the scope only), "notes" (notes only, which are no part of the circuit: it runs on), "preview" (a drag in
-		progress: draw, but do not solve until it ends), "unchanged" (the document is as it was: a drag ended where it
-		began, or a wire drawn by taps started or was dropped, which changes what undo does). Any other kind ("view")
-		saves and draws.
+		"values" (values set from a value field, which keeps the focus: the same as edit, but the panel stays, and the
+		fields that show values catch up), "series" (parts' series only, from their fields: no part of the circuit, so it
+		runs on, and the panel stays), "probes" (the scope only), "notes" (notes only, or after an undo parts' series
+		only, which are no part of the circuit: it runs on), "preview" (a drag in progress: draw, but do not solve until it
+		ends), "unchanged" (the document is as it was: a drag ended where it began, or a wire drawn by taps started or was
+		dropped, which changes what undo does). Any other kind ("view") saves and draws.
 	*/
 	static changed(kind) {
 		if (kind === "preview") {
@@ -195,11 +211,15 @@ class App {
 			this.request_draw();
 			return;
 		}
-		if (kind === "edit") this.#rebuild();
+		if (kind === "edit" || kind === "values") this.#rebuild();
 		if (kind === "probes") this.#reset_scope();
-		if (kind === "edit" || kind === "probes" || kind === "notes") this.#pristine = false;
+		if (kind === "edit" || kind === "values" || kind === "series" || kind === "probes" || kind === "notes") this.#pristine = false;
 		this.#schedule_save(true);
-		this.refresh_panel();
+		if (kind === "values" || kind === "series") {
+			this.#render_status();
+			this.#sync_values();
+		}
+		else this.refresh_panel();
 		this.#update_chrome();
 		this.request_draw();
 	}
@@ -321,6 +341,39 @@ class App {
 		if (!area || area.dataset.note !== id) return;
 		area.focus();
 		area.select();
+	}
+
+	/*
+		The value editor on the board (roadmap step 2.5): a field over one value of a part's caption (Board.caption_layout),
+		opened by a tap on that value or by Enter with the part selected (Editor.js). key: the value field it edits. It
+		holds the exact value, selected, so typing replaces it. Enter, or leaving the field, sets what was typed, read as
+		the panel's fields read it; a value the part cannot take keeps it open with the reason, or, when the field was
+		left, is not set and a toast says why. Escape closes it as it is. Tab and Shift + Tab set the value and go on to
+		the caption's next or previous value; ↑ ↓ step through the part's series. One undo step per opening.
+	*/
+	static edit_value(id, key) {
+		const part = this.document.parts.find((item) => item.id === id);
+		const field = part ? Parts.types[part.type].values.find((item) => item.key === key) : null;
+		if (!field) return;
+		this.#close_value_editor(true);
+		const elements = this.#elements;
+		this.#value_editing = { part: part, field: field, shown: this.#value_text([part], field), session: { remembered: false } };
+		elements.value_label.textContent = part.id + " · " + field.label + (part.series && field.series ? " · " + part.series + ", ↑ ↓ step" : '');
+		elements.value_input.value = this.#value_editing.shown;
+		elements.value_input.setAttribute("aria-label", part.id + ' ' + field.label.toLowerCase());
+		this.#show_value_error(null);
+		this.#size_value_input();
+		elements.value_editor.hidden = false;
+		this.#place_value_editor();
+		elements.value_input.focus();
+		elements.value_input.select();
+		this.request_draw();
+	}
+
+	// The part and value field the value editor on the board edits, for the board to mark: { part, key }, or null.
+	static value_editing() {
+		const editing = this.#value_editing;
+		return editing ? { part: editing.part.id, key: editing.field.key } : null;
 	}
 
 	/*
@@ -545,6 +598,7 @@ class App {
 	static refresh_panel() {
 		const panel = this.#elements.context_panel;
 		this.#live_fields = [];
+		this.#value_views = [];
 		panel.replaceChildren();
 		this.#render_status();
 		const circuit = this.document;
@@ -556,6 +610,11 @@ class App {
 		}
 		if (selected.length > 1) {
 			panel.append(this.#make('p', { class: "context_label" }, [selected.length + " items"]));
+			// Several parts of one type (roadmap step 2.5): their values together. Wires, probes and notes in the selection do not count.
+			const chosen = circuit.parts.filter((part) => Editor.selection.has(part.id));
+			const kinds = new Set(chosen.map((part) => part.type));
+			if (chosen.length > 1 && kinds.size === 1 && Parts.types[chosen[0].type].values.length) panel.append(this.#values_section(chosen));
+			else if (kinds.size > 1 && chosen.some((part) => Parts.types[part.type].values.length)) panel.append(this.#make('p', { class: "about" }, ["Select parts of one kind, as several resistors, to set their values together."]));
 			panel.append(this.#turn_row());
 			panel.append(this.#make('p', { class: "about" }, ["They turn and flip as a group, about their middle, with their wires attached. Copy takes them with the wires between their parts."]));
 			return;
@@ -1097,6 +1156,8 @@ class App {
 			live: editing ? null : this.live,
 			selection: Editor.selection,
 			hover: Editor.hover,
+			hover_value: Editor.hover_value,
+			editing_value: this.value_editing(),
 			highlight: editing ? null : highlight,
 			junctions: this.#junctions.marks,
 			net: editing ? null : this.#net(),
@@ -1108,6 +1169,7 @@ class App {
 		const show_scope = this.document.probes.length > 0;
 		this.#elements.scope.hidden = !show_scope;
 		if (show_scope && !this.#elements.scope.classList.contains("folded")) Scope.draw(this.document.probes, this.#trace_colors(), this.#probe_names());
+		this.#place_value_editor();
 	}
 
 	// The names of the probes' nets, Map(probe id -> name), for the probes on a named net: the scope's legend shows them.
@@ -1370,6 +1432,7 @@ class App {
 				this.close_quick_add();
 			}
 		});
+		this.#bind_value_editor();
 		elements.shortcuts_button.addEventListener("click", () => this.open_shortcuts());
 		elements.shortcuts_close.addEventListener("click", () => elements.shortcuts_dialog.close());
 
@@ -1738,18 +1801,7 @@ class App {
 		panel.append(this.#make('p', { class: "context_label" }, [part.id + "  ·  " + definition.label]));
 		if (definition.named) panel.append(this.#name_section(part));
 		if (definition.values.length || definition.state) {
-			const values = this.#make("section", {}, [this.#make("h2", {}, ["Values"])]);
-			for (const field of definition.values) {
-				values.append(this.#number_field(field.label, part.values[field.key], field.unit, (value) => value >= field.min && value <= field.max, (value) => {
-					const next = Object.assign({}, part.values, { [field.key]: value });
-					const problem = definition.valid ? definition.valid(next) : null;
-					if (problem) return problem;
-					Editor.remember();
-					part.values[field.key] = value;
-					this.changed("edit");
-					return null;
-				}, field.hint, field.suffix, "From " + Units.format(field.min, field.unit) + " to " + Units.format(field.max, field.unit)));
-			}
+			const values = this.#values_section([part]);
 			if (definition.state) {
 				const closed = Boolean(part.values.closed);
 				const label = definition.state.momentary ? "Hold the button on the board to press it." : null;
@@ -1922,23 +1974,361 @@ class App {
 	}
 
 	/*
-		A labeled text field for a number with a unit. accept(value) says whether it is allowed; apply(value) uses it and
-		may return a problem to show instead. Typed values are read by Units.parse: "4.7k", "100 nF", "2.2u".
+		The values of one part, or of several parts of one type (roadmap step 2.5): a field for each value
+		(#value_field), with the series of the type's series field. With several parts, what is typed or chosen is set
+		on each of them, and a step moves each along its own series.
+	*/
+	static #values_section(parts) {
+		const title = parts.length > 1 ? "Values of " + parts.map((part) => part.id).join(", ") : "Values";
+		const section = this.#make("section", {}, [this.#make("h2", {}, [title])]);
+		for (const field of Parts.types[parts[0].type].values) section.append(this.#value_field(parts, field));
+		if (parts.length > 1) section.append(this.#make('p', { class: "about" }, ["A value typed here, or a series chosen, is set on each of them; − and + and ↑ ↓ step each along its own series."]));
+		return section;
+	}
+
+	/*
+		A value field of parts of one type (see the header): the exact value, or nothing and "Mixed" when their values
+		differ. Enter or leaving the field sets what was typed on every part, or shows why it cannot; Escape puts the
+		value back. For a series field, ↑ ↓ step each part along its own series, and the series' rows follow
+		(#series_rows). From focus to blur is one undo step (#set_values).
+	*/
+	static #value_field(parts, field) {
+		const names = parts.map((part) => part.id).join(", ");
+		const label = this.#make("label", { class: "field" }, [this.#make("span", {}, [field.label])]);
+		const input = this.#make("input", { type: "text", autocomplete: "off", autocapitalize: "off", spellcheck: "false", enterkeyhint: "done", inputmode: "text", "aria-label": field.label + " of " + names }, []);
+		label.append(input);
+		const error = this.#make('p', { class: "field_error", role: "alert", hidden: '' }, []);
+		const group = this.#make("div", { class: "field_group" }, [label, error]);
+		const show_error = (problem) => {
+			error.textContent = problem || '';
+			error.hidden = !problem;
+		};
+		// The text the field shows when nobody types, and the editing session from focus to blur.
+		let shown = '';
+		let session = null;
+		const show = () => {
+			shown = this.#value_text(parts, field);
+			input.value = shown;
+			input.placeholder = shown ? '' : "Mixed";
+		};
+		const commit = () => {
+			if (input.value === shown) return true;
+			const problem = this.#type_values(parts, field, input.value, session);
+			show_error(problem);
+			if (problem) return false;
+			show();
+			return true;
+		};
+		show();
+		input.addEventListener("focus", () => {
+			session = { remembered: false };
+		});
+		input.addEventListener("blur", () => {
+			commit();
+			session = null;
+		});
+		input.addEventListener("input", () => show_error(null));
+		input.addEventListener("keydown", (event) => {
+			if (event.key === "Enter") {
+				event.preventDefault();
+				if (commit()) input.blur();
+				return;
+			}
+			if (event.key === "Escape") {
+				event.preventDefault();
+				input.value = shown;
+				show_error(null);
+				input.blur();
+				return;
+			}
+			if (!field.series || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
+			event.preventDefault();
+			if (!commit()) return;
+			show_error(this.#step_values(parts, field, event.key === "ArrowUp" ? 1 : -1, session));
+			show();
+			input.select();
+		});
+		const series = field.series ? this.#series_rows(parts, field) : null;
+		if (series) group.append(...series.elements);
+		if (field.hint) group.append(this.#make('p', { class: "hint" }, [field.hint]));
+		this.#value_views.push({ sync: () => {
+			if (document.activeElement !== input) show();
+			if (series) series.update();
+		} });
+		return group;
+	}
+
+	/*
+		The series of a field (roadmap step 2.5): a choice of none or E6 to E192, each with the tolerance IEC 60063
+		recommends it for (Series.tolerance); while every part has one, − and + to step each to the next value of its own
+		series, and for one value a slider over its series' values in its decade (Series.decade). A drag of the slider is
+		one undo step; a tap of − or + is one. A hint says that the simulation uses the value exactly, and when a value is
+		not in its series. { elements, update } for #value_field.
+	*/
+	static #series_rows(parts, field) {
+		const names = parts.map((part) => part.id).join(", ");
+		const select = this.#make("select", { "aria-label": "Series of " + names }, []);
+		select.append(this.#make("option", { value: '' }, ["None"]));
+		for (const name of Series.names) select.append(this.#make("option", { value: name }, [name + ", " + Series.tolerance(name)]));
+		const mixed = this.#make("option", { value: "mixed", disabled: '' }, ["Mixed"]);
+		select.append(mixed);
+		const choice = this.#make("label", { class: "field" }, [this.#make("span", {}, ["Series"]), select]);
+		const minus = this.#button('−', () => this.#step_values(parts, field, -1, null), "The next lower value of the series (↓ in the value)");
+		const plus = this.#button('+', () => this.#step_values(parts, field, 1, null), "The next higher value of the series (↑ in the value)");
+		minus.setAttribute("aria-label", "Step " + names + " down its series");
+		plus.setAttribute("aria-label", "Step " + names + " up its series");
+		const slider = this.#make("input", { type: "range", min: '0', max: '1', step: '1' }, []);
+		const row = this.#make("div", { class: "series_row" }, [minus, slider, plus]);
+		const hint = this.#make('p', { class: "hint" }, []);
+		// The slider's values, the series' values of the decade within the field's range, and its drag's session.
+		let decade = [];
+		let dragging = null;
+		select.addEventListener("change", () => {
+			if (select.value === "mixed") return;
+			Editor.remember();
+			for (const part of parts) {
+				if (select.value) part.series = select.value;
+				else delete part.series;
+			}
+			this.changed("series");
+		});
+		slider.addEventListener("input", () => {
+			dragging = dragging || { remembered: false };
+			const value = decade[Number(slider.value)];
+			if (value !== undefined) this.#set_values(new Map(parts.map((part) => [part, value])), field, dragging);
+		});
+		for (const name of ["change", "blur"]) {
+			slider.addEventListener(name, () => {
+				dragging = null;
+			});
+		}
+		const update = () => {
+			const series = parts.map((part) => part.series || '');
+			const same = series.every((name) => name === series[0]);
+			mixed.hidden = same;
+			select.value = same ? series[0] : "mixed";
+			const all = parts.every((part) => part.series);
+			row.hidden = !all;
+			hint.textContent = all ? '' : "Choose a series to step through its values: − and +, ↑ ↓ in the value, and a slider.";
+			if (!all) return;
+			const next = (direction) => parts.some((part) => {
+				const value = Series.step(part.values[field.key], part.series, direction);
+				return value !== null && value >= field.min && value <= field.max;
+			});
+			minus.disabled = !next(-1);
+			plus.disabled = !next(1);
+			const values = parts.map((part) => part.values[field.key]);
+			const single = same && values.every((value) => Object.is(value, values[0]));
+			const name = series[0];
+			if (single && !dragging) {
+				decade = Series.decade(values[0], name).filter((value) => value >= field.min && value <= field.max);
+				let index = 0;
+				decade.forEach((value, place) => {
+					if (Math.abs(Math.log(value / values[0])) < Math.abs(Math.log(decade[index] / values[0]))) index = place;
+				});
+				slider.max = String(Math.max(1, decade.length - 1));
+				slider.value = String(index);
+				if (decade.length) slider.setAttribute("aria-label", field.label + " of " + names + " in " + name + ", " + Units.format(decade[0], field.unit) + " to " + Units.format(decade[decade.length - 1], field.unit));
+			}
+			slider.hidden = !single || decade.length < 2;
+			if (single) slider.setAttribute("aria-valuetext", Units.format(values[0], field.unit));
+			const outside = single ? !Series.member(values[0], name) : parts.some((part) => !Series.member(part.values[field.key], part.series));
+			const meaning = same ? name + ": the series IEC 60063 recommends for parts of " + Series.tolerance(name) + '.' : "Each steps along its own series.";
+			const off = !outside ? '' : single ? ' ' + Units.format(values[0], field.unit) + " is not a value of " + name + ": − and + step to the values beside it." : " Some values are not in their series: − and + step to the values beside them.";
+			hint.textContent = meaning + " The simulation uses the value exactly; tolerance is not modeled." + off;
+		};
+		update();
+		return { elements: [choice, row, hint], update: update };
+	}
+
+	// A field's exact value as its text field shows it (Units.exact): with its suffix, as 90°, or its unit; '' when the parts' values differ.
+	static #value_text(parts, field) {
+		const value = parts[0].values[field.key];
+		if (!parts.every((part) => Object.is(part.values[field.key], value))) return '';
+		return field.suffix ? Units.exact(value, "none") + field.suffix : Units.exact(value, field.unit);
+	}
+
+	// Sets typed text on every part (Units.read, then #set_values), or returns why it cannot be: what read could not read, or what a part cannot take, with the caution of a letter probably not meant.
+	static #type_values(parts, field, text, session) {
+		const read = Units.read(field.suffix ? text.replace(field.suffix, '') : text, field.unit);
+		if (read.problem) return read.problem;
+		const problem = this.#set_values(new Map(parts.map((part) => [part, read.value])), field, session);
+		return problem && read.caution ? problem + ' ' + read.caution : problem;
+	}
+
+	/*
+		Sets a field of parts to new values, Map(part -> value), when every part can take its value (Parts.problem, with
+		its other values): all or none. The first change of a session (a field's focus, the value editor's opening, a
+		drag of the slider) takes the undo step; with no session, each change is its own (a tap of − or +). The circuit
+		restarts and the panel stays (changed("values")). Returns why a value was refused, or null.
+	*/
+	static #set_values(values, field, session) {
+		for (const [part, value] of values) {
+			const problem = Parts.problem(part.type, Object.assign({}, part.values, { [field.key]: value }));
+			if (problem) return (values.size > 1 ? part.id + ": " : '') + problem;
+		}
+		if (Array.from(values).every(([part, value]) => Object.is(part.values[field.key], value))) return null;
+		if (!session || !session.remembered) Editor.remember();
+		if (session) session.remembered = true;
+		for (const [part, value] of values) part.values[field.key] = value;
+		this.changed("values");
+		return null;
+	}
+
+	// Steps each part to the next value of its own series (Series.step), up (1) or down (-1), within the field's range; parts with no series, or at an end of the range, stay. Returns why it was refused, or null.
+	static #step_values(parts, field, direction, session) {
+		const values = new Map();
+		for (const part of parts) {
+			const next = part.series ? Series.step(part.values[field.key], part.series, direction) : null;
+			if (next !== null && next >= field.min && next <= field.max) values.set(part, next);
+		}
+		return values.size ? this.#set_values(values, field, session) : null;
+	}
+
+	// After values or series changed from a field: every field shows its parts' values again, but the one being typed in, and so does the value editor on the board.
+	static #sync_values() {
+		for (const view of this.#value_views) view.sync();
+		const editing = this.#value_editing;
+		if (!editing) return;
+		editing.shown = this.#value_text([editing.part], editing.field);
+		if (document.activeElement !== this.#elements.value_input) this.#elements.value_input.value = editing.shown;
+	}
+
+	/*
+		The value editor's keys (edit_value): Enter sets the value and closes it, or shows why it cannot; Escape closes
+		it; Tab and Shift + Tab set the value and open the caption's next or previous value; ↑ ↓ step through the part's
+		series. Leaving it sets the value, or says in a toast why it could not.
+	*/
+	static #bind_value_editor() {
+		const elements = this.#elements;
+		const input = elements.value_input;
+		input.addEventListener("input", () => {
+			this.#show_value_error(null);
+			this.#size_value_input();
+			this.#place_value_editor();
+		});
+		input.addEventListener("keydown", (event) => {
+			const editing = this.#value_editing;
+			if (!editing) return;
+			if (event.key === "Enter") {
+				event.preventDefault();
+				const problem = this.#commit_value_editor();
+				if (problem) this.#show_value_error(problem);
+				else this.#close_value_editor(false);
+				return;
+			}
+			if (event.key === "Escape") {
+				event.preventDefault();
+				this.#close_value_editor(false);
+				return;
+			}
+			if (event.key === "Tab") {
+				event.preventDefault();
+				const problem = this.#commit_value_editor();
+				if (problem) {
+					this.#show_value_error(problem);
+					return;
+				}
+				const keys = Parts.caption_parts(editing.part).filter((piece) => piece.key).map((piece) => piece.key);
+				const next = keys[keys.indexOf(editing.field.key) + (event.shiftKey ? -1 : 1)];
+				if (next) this.edit_value(editing.part.id, next);
+				else this.#close_value_editor(false);
+				return;
+			}
+			if ((event.key !== "ArrowUp" && event.key !== "ArrowDown") || !editing.field.series) return;
+			event.preventDefault();
+			const problem = this.#commit_value_editor() || this.#step_values([editing.part], editing.field, event.key === "ArrowUp" ? 1 : -1, editing.session);
+			this.#show_value_error(problem);
+			if (problem) return;
+			input.value = editing.shown;
+			this.#size_value_input();
+			input.select();
+		});
+		input.addEventListener("blur", () => {
+			if (!this.#value_editing) return;
+			const problem = this.#commit_value_editor();
+			if (problem) this.#toast("Not changed: " + problem);
+			this.#close_value_editor(false);
+		});
+	}
+
+	// Sets what was typed in the value editor (#type_values): null when it was set or nothing was typed, else why not.
+	static #commit_value_editor() {
+		const editing = this.#value_editing;
+		const input = this.#elements.value_input;
+		if (!editing || input.value === editing.shown) return null;
+		const problem = this.#type_values([editing.part], editing.field, input.value, editing.session);
+		if (problem) return problem;
+		editing.shown = this.#value_text([editing.part], editing.field);
+		input.value = editing.shown;
+		return null;
+	}
+
+	// Closes the value editor; with commit, what was typed is set first, or dropped with a toast saying why.
+	static #close_value_editor(commit) {
+		if (!this.#value_editing) return;
+		if (commit) {
+			const problem = this.#commit_value_editor();
+			if (problem) this.#toast("Not changed: " + problem);
+		}
+		this.#value_editing = null;
+		const elements = this.#elements;
+		elements.value_editor.hidden = true;
+		if (document.activeElement === elements.value_input) elements.value_input.blur();
+		this.request_draw();
+	}
+
+	static #show_value_error(problem) {
+		const error = this.#elements.value_error;
+		error.textContent = problem || '';
+		error.hidden = !problem;
+	}
+
+	// The value editor's field fits what is typed, from 10 to 28 characters.
+	static #size_value_input() {
+		const input = this.#elements.value_input;
+		input.style.width = Math.max(10, Math.min(28, Array.from(input.value).length + 3)) + "ch";
+	}
+
+	// Keeps the value editor over its value on the board as the view moves, within the board; it closes when its part or value is gone.
+	static #place_value_editor() {
+		const editing = this.#value_editing;
+		if (!editing) return;
+		const layout = this.document.parts.includes(editing.part) ? Board.caption_layout(editing.part) : null;
+		const piece = layout && layout.value ? layout.value.pieces.find((item) => item.key === editing.field.key) : null;
+		if (!piece) {
+			this.#close_value_editor(false);
+			return;
+		}
+		const box = this.#elements.value_editor;
+		const half_width = box.offsetWidth / 2;
+		const half_height = box.offsetHeight / 2;
+		const x = Math.max(half_width + 6, Math.min(Board.width - half_width - 6, (piece.left + piece.right) / 2));
+		const y = Math.max(half_height + 24, Math.min(Board.height - App.covered_bottom() - half_height - 6, layout.value.y));
+		box.style.left = x + "px";
+		box.style.top = y + "px";
+		box.classList.toggle("end", x > Board.width / 2);
+	}
+
+	/*
+		A labeled text field for a number with a unit, for settings. accept(value) says whether it is allowed; apply(value)
+		uses it and may return a problem to show instead. It shows the exact value (Units.exact), and typed values are
+		read by Units.read, as the value fields read them: "4.7k", "100 nF", "2.2u", "4k7".
 	*/
 	static #number_field(label, value, unit, accept, apply, hint = null, suffix = null, range = null) {
 		const wrap = this.#make("label", { class: "field" }, [this.#make("span", {}, [label])]);
-		const shown = (number) => suffix ? Units.format(number, "none").trim() + suffix : Units.format(number, unit);
+		const shown = (number) => suffix ? Units.exact(number, "none") + suffix : Units.exact(number, unit);
 		const input = this.#make("input", { type: "text", value: shown(value), autocomplete: "off", spellcheck: "false", enterkeyhint: "done", inputmode: "text" }, []);
 		wrap.append(input);
 		const error = this.#make('p', { class: "field_error", hidden: '' }, []);
 		const commit = () => {
-			const parsed = Units.parse(suffix ? input.value.replace(suffix, '') : input.value, unit);
-			if (!Number.isFinite(parsed) || !accept(parsed)) {
-				error.textContent = "Not a value it can take" + (range ? ": " + range : '') + '.';
+			const read = Units.read(suffix ? input.value.replace(suffix, '') : input.value, unit);
+			if (read.problem || !accept(read.value)) {
+				error.textContent = read.problem || "Not a value it can take" + (range ? ": " + range : '') + '.';
 				error.hidden = false;
 				return;
 			}
-			const problem = apply(parsed);
+			const problem = apply(read.value);
 			if (problem) {
 				error.textContent = problem;
 				error.hidden = false;

@@ -6,6 +6,23 @@
 
 	Prefixes follow the SI Brochure (BIPM, 9th edition): m is milli and M is mega, case matters.
 	u is read as micro, as SPICE netlists write it. Unlike SPICE, M means mega here, never milli.
+
+	Values as engineers write them (roadmap step 2.5). read takes:
+	- a decimal number with an optional exponent, SI prefix and unit: 4.7k, 4.7 kΩ, 100n, 100 nF, 1e-6, 2.2u, -5 V;
+	- the RKM code of IEC 60062:2016 (amended 2019), where one letter stands in the decimal point's place and gives
+	  the multiplier: 4k7, 2R2, 1M5, 4n7, R47, 47R. The standard's letters for resistance are L (milli), R (one), K
+	  (kilo), M, G and T; for capacitance p, n, µ, m and F (one). Here every SI prefix may stand so, for every unit, as
+	  its symbol means in SI (1k5 Hz is 1.5 kHz); R and L only for ohms, F only for farads. In ohms R is always that
+	  letter, never the SI prefix ronna. Some inductor makers mark microhenries with an R (4R7 for 4.7 µH), which the
+	  standard does not define, so R is refused for henries rather than read either way.
+	The number and its prefix are read as one decimal number, Number of "4.7e3", so the value is the double nearest
+	what was typed: ECMAScript rounds a decimal of up to 20 significant digits to the nearest double (beyond that it
+	may round in the 20th digit). Multiplying the number by a power of ten, as before step 2.5, rounded twice: 100n
+	became 100 × 1e-9 = 1.0000000000000001e-7, not 1e-7.
+	Text that is none of these is refused with the reason (read's problem), never guessed. A value that reads but
+	was probably not meant (M, mega, in a capacitance; P, peta, where pico was meant) carries a caution, which callers
+	add to their message when the value is out of its range.
+	exact writes a value so that read gives it back bit for bit; format and readout round, for showing only.
 */
 class Units {
 	/////////////////////////// Static
@@ -44,7 +61,7 @@ class Units {
 
 	// Unit suffixes dropped before the prefix is read. Ω is both the Greek capital omega and the ohm sign.
 	static #unit_suffixes = {
-		ohm: ["ohms", "ohm", 'Ω', 'Ω'],
+		ohm: ["ohms", "ohm", 'Ω', 'Ω'],
 		farad: ['F'],
 		henry: ['H'],
 		volt: ['V'],
@@ -58,31 +75,74 @@ class Units {
 		none: []
 	};
 
+	// Each unit in words, for messages.
+	static #unit_names = { ohm: "ohms", farad: "farads", henry: "henries", volt: "volts", ampere: "amperes", second: "seconds", hertz: "hertz", watt: "watts", kelvin: "kelvins", siemens: "siemens", coulomb: "coulombs" };
+
+	// The space between a number and its unit: a narrow no-break space, as the SI Brochure puts a space there.
+	static #space = ' ';
+
 
 	/////////// APIs
 
 	/*
-		The number in a typed value, in SI base units, or NaN when it cannot be read.
-		"4.7k", "4.7 kΩ", "100n", "100 nF", "1e-6", "2.2u", "-5 V" all work. unit is a key of symbols:
-		a trailing symbol of that unit is dropped first, so "1F" is one farad while "1f" is one femtofarad.
+		A typed value in SI base units, with why it cannot be read: { value, problem, caution }. value is NaN when
+		problem says why; caution is null or a remark on a letter that was probably not meant (see the header). unit is
+		a key of symbols: a trailing symbol of that unit is dropped first, so "1F" is one farad while "1f" is one
+		femtofarad. A number is taken as it is.
 	*/
-	static parse(text, unit = "none") {
-		if (typeof text === "number") return text;
-		if (typeof text !== "string") return NaN;
-		let value = text.replace(/\s+/g, '');
-		for (const suffix of this.#unit_suffixes[unit] || []) {
-			const matches = suffix.length > 1 ? value.toLowerCase().endsWith(suffix.toLowerCase()) : value.endsWith(suffix);
-			if (matches && value.length > suffix.length) {
-				value = value.slice(0, value.length - suffix.length);
-				break;
-			}
+	static read(text, unit = "none") {
+		if (typeof text === "number") return { value: text, problem: null, caution: null };
+		if (typeof text !== "string") return this.#refused("Not a value.");
+		const typed = text.replace(/\s+/g, '');
+		if (!typed) return this.#refused("Type a value, as 4.7k or 4k7.");
+		const value = this.#without_unit(typed, unit);
+		// A decimal number, its exponent, then a prefix or nothing: 4.7k, 1e-6, 100n.
+		const decimal = /^([+-]?)(\d+\.?\d*|\.\d+)(?:[eE]([+-]?\d+))?(.*)$/.exec(value);
+		if (decimal) {
+			const power = this.#prefix_power(decimal[4], unit);
+			if (power !== null) return this.#number(decimal[1] + decimal[2], Number(decimal[3] || 0) + power, decimal[4], unit);
 		}
-		const match = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)(.*)$/.exec(value);
-		if (!match) return NaN;
-		const symbol = this.#prefix_aliases[match[2]] ?? match[2];
-		const prefix = this.#prefixes.find((item) => item.symbol === symbol);
-		if (!prefix) return NaN;
-		return Number(match[1]) * Math.pow(10, prefix.power);
+		// The RKM code: digits, one letter in the decimal point's place, digits: 4k7, R47, 47R.
+		const code = /^([+-]?)(\d*)([^\d.,+-])(\d*)$/u.exec(value);
+		if (code && (code[2] || code[4])) {
+			const power = this.#code_power(code[2], code[3], code[4], unit);
+			if (typeof power === "string") return this.#refused(power);
+			return this.#number(code[1] + (code[2] || '0') + '.' + (code[4] || '0'), power, code[3], unit);
+		}
+		return this.#refused(this.#problem(value, unit));
+	}
+
+	// The number in a typed value, in SI base units, or NaN when it cannot be read (read says why).
+	static parse(text, unit = "none") {
+		return this.read(text, unit).value;
+	}
+
+	/*
+		A value as text that read gives back exactly (roadmap step 2.5): the shortest decimal that is this double, as
+		JavaScript writes it (String(value)), its point moved for an SI prefix, then the unit: 4700 gives "4.7 kΩ", 1e-7
+		"100 nF", 1.0000000000000001e-7 "100.00000000000001 nF". The value fields show it, so the stored value is what
+		they show, and a field left as it was changes nothing.
+	*/
+	static exact(value, unit = "none") {
+		const symbol = this.symbols[unit] ?? '';
+		if (!Number.isFinite(value)) return String(value);
+		if (value === 0) return '0' + (symbol ? this.#space + symbol : '');
+		const [mantissa, exponent = '0'] = String(Math.abs(value)).split('e');
+		const [whole, fraction = ''] = mantissa.split('.');
+		const all = whole + fraction;
+		const first = all.search(/[1-9]/);
+		const digits = all.slice(first).replace(/0+$/, '');
+		// The power of ten of the first significant digit, and the prefix's, a multiple of three within the table.
+		const lead = whole.length - 1 - first + Number(exponent);
+		let power = Math.max(-30, Math.min(30, Math.floor(lead / 3) * 3));
+		// In ohms R is the RKM code's letter, never ronna (read), so 10^27 Ω and up take yotta's prefix instead.
+		if (unit === "ohm" && power === 27) power = 24;
+		const before = lead - power + 1;
+		let number = digits.slice(0, before) + '.' + digits.slice(before);
+		if (before <= 0) number = "0." + '0'.repeat(-before) + digits;
+		else if (before >= digits.length) number = digits + '0'.repeat(before - digits.length);
+		const prefix = this.#prefixes.find((item) => item.power === power).symbol;
+		return (value < 0 ? '-' : '') + number + (prefix || symbol ? this.#space + prefix + symbol : '');
 	}
 
 	/*
@@ -93,14 +153,14 @@ class Units {
 	static format(value, unit = "none", digits = 4) {
 		const parts = this.#split(value, digits);
 		if (!parts) return String(value);
-		return String(Number(parts.mantissa)) + ' ' + parts.prefix + (this.symbols[unit] ?? '');
+		return String(Number(parts.mantissa)) + ' ' + parts.prefix + (this.symbols[unit] ?? '');
 	}
 
 	// A computed value with exactly digits significant digits, trailing zeros kept, so live readouts keep their width.
 	static readout(value, unit = "none", digits = 3) {
 		const parts = this.#split(value, digits);
 		if (!parts) return '–';
-		return parts.mantissa + ' ' + parts.prefix + (this.symbols[unit] ?? '');
+		return parts.mantissa + ' ' + parts.prefix + (this.symbols[unit] ?? '');
 	}
 
 
@@ -119,5 +179,107 @@ class Units {
 			mantissa = (value / Math.pow(10, power)).toPrecision(digits);
 		}
 		return { mantissa: mantissa, prefix: this.#prefixes.find((item) => item.power === power).symbol };
+	}
+
+	static #refused(problem) {
+		return { value: NaN, problem: problem, caution: null };
+	}
+
+	// Typed text without a trailing symbol of the unit: "4.7kΩ" in ohms is "4.7k". The symbol alone stays.
+	static #without_unit(value, unit) {
+		for (const suffix of this.#unit_suffixes[unit] || []) {
+			const matches = suffix.length > 1 ? value.toLowerCase().endsWith(suffix.toLowerCase()) : value.endsWith(suffix);
+			if (matches && value.length > suffix.length) return value.slice(0, value.length - suffix.length);
+		}
+		return value;
+	}
+
+	// A decimal (its sign and digits, with or without a point) times ten to the power, read as one decimal number, so the result is the double nearest it.
+	static #number(digits, power, letter, unit) {
+		if (!Number.isSafeInteger(power)) return this.#refused("Its exponent is too large to read.");
+		const value = Number(digits + 'e' + power);
+		if (!Number.isFinite(value)) return this.#refused("Too large a number.");
+		return { value: value, problem: null, caution: this.#caution(letter, unit) };
+	}
+
+	// The power of ten of an SI prefix, '' for none, or null. In ohms R is the RKM code's letter, never ronna.
+	static #prefix_power(symbol, unit) {
+		if (unit === "ohm" && symbol === 'R') return null;
+		const known = this.#prefix_aliases[symbol] ?? symbol;
+		const prefix = this.#prefixes.find((item) => item.symbol === known);
+		return prefix ? prefix.power : null;
+	}
+
+	// The power of ten a letter in the decimal point's place gives (the RKM code, see the header), or, as text, why it cannot stand there. before and after: the digits around it.
+	static #code_power(before, letter, after, unit) {
+		if (unit === "ohm" && letter === 'R') return 0;
+		if (unit === "ohm" && letter === 'L') return -3;
+		if (unit === "farad" && letter === 'F') return 0;
+		// In the decimal point's place R is the code's letter for ohms, never ronna, in every unit.
+		if (letter === 'R' && unit === "henry") return "R stands for ohms in the RKM code (IEC 60062). Some inductor makers use it for microhenries, as 4R7 for 4.7 µH, which the standard does not, so it is not read here: write 4.7u or 4u7.";
+		if (letter === 'R') return "R stands for ohms in the RKM code; " + this.#in_unit(unit);
+		if (letter === 'L') return "L stands for milliohms in the RKM code; " + this.#in_unit(unit);
+		if (letter === 'F') return "F stands for farads in the RKM code; " + this.#in_unit(unit);
+		const power = this.#prefix_power(letter, unit);
+		if (power !== null) return power;
+		if ((this.#unit_suffixes[unit] || []).includes(letter)) return letter + " cannot stand in the decimal point's place: write " + (before || '0') + '.' + (after || '0') + ' ' + letter + ". Only an SI prefix can, and R for ohms and F for farads (the RKM code).";
+		if (this.#unit_of(letter)) return letter + " is not this value's unit: " + this.#in_unit(unit);
+		return '“' + letter + "” is not an SI prefix or a code letter.";
+	}
+
+	// Why text that is neither a decimal number with a prefix nor an RKM code cannot be read.
+	static #problem(value, unit) {
+		const generic = "Not a value it can read: write a number with an SI prefix, as 4.7k, or the RKM code, as 4k7.";
+		if (value.includes(',')) return "Commas are not read: write decimals with a point, as 4.7, and thousands without a separator, as 4700.";
+		if (/meg/i.test(value)) return "meg is SPICE's mega: write M, as 1M.";
+		if (!/\d/.test(value)) return "Not a number: write one, as 4.7k or 4k7.";
+		if ((value.match(/\./g) || []).length > 1) return "Only one decimal point.";
+		const decimal = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)(.+)$/.exec(value);
+		if (!decimal) return /[^\d.+-].*[^\d.+-]/u.test(value) ? "Only one prefix or code letter: as 4.7k or 4k7." : generic;
+		const number = decimal[1];
+		const rest = decimal[2];
+		// A prefix and another unit's symbol: 5kV in ohms.
+		for (const [other, suffixes] of Object.entries(this.#unit_suffixes)) {
+			if (other === unit) continue;
+			for (const suffix of suffixes) {
+				if (rest.endsWith(suffix) && this.#prefix_power(rest.slice(0, rest.length - suffix.length), unit) !== null) return suffix + " is not this value's unit: " + this.#in_unit(unit);
+			}
+		}
+		// A code letter after a number with a point: 4.7R.
+		if (rest.length === 1 && number.includes('.') && typeof this.#code_power('', rest, '', unit) === "number") return "Write either " + number + " or " + number.replace('.', rest) + ", with the letter in the decimal point's place, not both.";
+		if (/\d/.test(rest)) {
+			const letters = rest.replace(/[\d.]/g, '').length;
+			if (letters > 1) return "Only one prefix or code letter: as 4.7k or 4k7.";
+			if (letters === 1 && number.includes('.')) return "Write either a decimal point or a code letter, not both: 4.7k or 4k7.";
+			return generic;
+		}
+		return '“' + rest + "” is not an SI prefix.";
+	}
+
+	// "this value is in ohms (Ω)." for a unit, or "this value has no unit."
+	static #in_unit(unit) {
+		if (!this.#unit_names[unit]) return "this value has no unit.";
+		return "this value is in " + this.#unit_names[unit] + " (" + this.symbols[unit] + ").";
+	}
+
+	// The unit a symbol is the symbol of, or null.
+	static #unit_of(symbol) {
+		for (const [unit, suffixes] of Object.entries(this.#unit_suffixes)) {
+			if (suffixes.includes(symbol)) return unit;
+		}
+		return null;
+	}
+
+	// A remark on a letter that reads but was probably not meant (see the header), or null.
+	static #caution(letter, unit) {
+		const symbol = this.#prefix_aliases[letter] ?? letter;
+		if (symbol === 'M' && unit !== "ohm") return "M is mega (10⁶), as in SI; milli is m.";
+		if (symbol === 'P') return "P is the SI prefix peta (10¹⁵); pico is p.";
+		if (symbol === 'E') return "E is the SI prefix exa (10¹⁸).";
+		if (symbol === 'r') return "r is the SI prefix ronto (10⁻²⁷)" + (unit === "ohm" ? "; the RKM code writes ohms with R, as 4R7." : '.');
+		if (symbol === 'R' && unit !== "ohm") return "R is the SI prefix ronna (10²⁷); in the RKM code R marks ohms.";
+		if (symbol === 'Q') return "Q is the SI prefix quetta (10³⁰).";
+		if (symbol === 'q') return "q is the SI prefix quecto (10⁻³⁰).";
+		return null;
 	}
 }

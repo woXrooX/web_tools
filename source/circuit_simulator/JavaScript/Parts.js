@@ -23,6 +23,8 @@
 	  reads in capitals, as supply nets are written (Library.js).
 	- body: for two-terminal parts, the stretch of the axis the symbol covers; current dots run on the leads around it.
 	- values: what a person can set, each with its unit and allowed range. Defaults are the part's settings, not physics.
+	  A field with series: true (a resistor's resistance, a capacitor's capacitance) can step through an E series of
+	  IEC 60063 (Series.js, roadmap step 2.5): the part keeps its series' name in part.series, left out for none.
 	- about: what the model is and what it leaves out (protocol: "Honest interface").
 	- elements(part, nodes): the netlist elements of the engine (Devices.js) for the nodes of its terminals.
 	- symbol(part, live): drawing primitives in the part's frame. live is the latest reading, or null.
@@ -87,7 +89,7 @@ class Parts {
 			body: [1, 3],
 			box: [0, -0.7, 4, 0.7],
 			values: [
-				{ key: "resistance", label: "Resistance", unit: "ohm", initial: 1000, min: 1e-3, max: 1e12 },
+				{ key: "resistance", label: "Resistance", unit: "ohm", initial: 1000, min: 1e-3, max: 1e12, series: true },
 				{ key: "rating", label: "Power rating", unit: "watt", initial: 0.25, min: 1e-3, max: 1e3, hint: "The rating of the resistor you picked. The tool warns when it dissipates more." }
 			],
 			about: ["Ideal resistor: Ohm's law, V = I R, at any voltage and frequency.", "Not modeled: tolerance, temperature coefficient, parasitic inductance and capacitance, noise."],
@@ -110,7 +112,7 @@ class Parts {
 			terminals: [[0, 0], [4, 0]],
 			body: [1.8, 2.2],
 			box: [0, -0.8, 4, 0.8],
-			values: [{ key: "capacitance", label: "Capacitance", unit: "farad", initial: 1e-6, min: 1e-15, max: 10 }],
+			values: [{ key: "capacitance", label: "Capacitance", unit: "farad", initial: 1e-6, min: 1e-15, max: 10, series: true }],
 			about: ["Ideal capacitor: i = C dv/dt, with charge conserved.", "Not modeled: voltage rating, ESR, ESL, leakage, dielectric absorption, tolerance."],
 			elements: (part, nodes) => [{ id: part.id, kind: "capacitor", nodes: nodes, capacitance: part.values.capacitance }],
 			symbol: () => [
@@ -507,20 +509,54 @@ class Parts {
 		return [out[0] - at[0], out[1] - at[1]];
 	}
 
-	// The short value shown beside the part: "1 kΩ", "5 V", "1N4148"; a named part's name.
+	// The short value shown beside the part: "1 kΩ", "5 V", "1N4148"; a named part's name. Its pieces are caption_parts.
 	static caption(part) {
+		return this.caption_parts(part).map((piece) => piece.text).join('');
+	}
+
+	/*
+		The caption in pieces (roadmap step 2.5): [{ text, key }], where key is the value field a piece shows, which the
+		board edits when its text is tapped, or null. A pulse's frequency, 1 / period, is its period's piece: the field
+		it changes. Values are rounded for showing (Units.format); the stored value is exact.
+	*/
+	static caption_parts(part) {
 		const definition = this.types[part.type];
-		if (definition.model) return Models.diodes[definition.model].name;
-		if (definition.named) return this.name_of(part);
+		if (definition.model) return [{ text: Models.diodes[definition.model].name, key: null }];
+		if (definition.named) return [{ text: this.name_of(part), key: null }];
 		const values = part.values;
-		if (part.type === "resistor") return Units.format(values.resistance, "ohm");
-		if (part.type === "capacitor") return Units.format(values.capacitance, "farad");
-		if (part.type === "inductor") return Units.format(values.inductance, "henry");
-		if (part.type === "dc_voltage") return Units.format(values.voltage, "volt");
-		if (part.type === "dc_current") return Units.format(values.current, "ampere");
-		if (part.type === "pulse_voltage") return Units.format(values.low, "volt") + '…' + Units.format(values.high, "volt") + ", " + Units.format(1 / values.period, "hertz");
-		if (part.type === "sine_voltage") return Units.format(values.amplitude, "volt") + ", " + Units.format(values.frequency, "hertz");
-		return '';
+		const value = (key, unit) => ({ text: Units.format(values[key], unit), key: key });
+		const between = (text) => ({ text: text, key: null });
+		if (part.type === "resistor") return [value("resistance", "ohm")];
+		if (part.type === "capacitor") return [value("capacitance", "farad")];
+		if (part.type === "inductor") return [value("inductance", "henry")];
+		if (part.type === "dc_voltage") return [value("voltage", "volt")];
+		if (part.type === "dc_current") return [value("current", "ampere")];
+		if (part.type === "pulse_voltage") return [value("low", "volt"), between('…'), value("high", "volt"), between(", "), { text: Units.format(1 / values.period, "hertz"), key: "period" }];
+		if (part.type === "sine_voltage") return [value("amplitude", "volt"), between(", "), value("frequency", "hertz")];
+		return [];
+	}
+
+	// A type's value field that can step through an E series (roadmap step 2.5), or null.
+	static series_field(type) {
+		return this.types[type].values.find((field) => field.series) || null;
+	}
+
+	/*
+		Why a part of this type cannot take these values, or null: a value outside its field's range, or the type's own
+		rule (valid). values: every field's value. Quick add and the value fields (several parts at once too) ask it.
+	*/
+	static problem(type, values) {
+		const definition = this.types[type];
+		for (const field of definition.values) {
+			const value = values[field.key];
+			if (!(value >= field.min && value <= field.max)) return field.label + " must be from " + this.shown(field, field.min) + " to " + this.shown(field, field.max) + '.';
+		}
+		return definition.valid ? definition.valid(values) : null;
+	}
+
+	// A field's value as the panel shows a range, rounded (Units.format): with its suffix, as 90°, or its unit.
+	static shown(field, value) {
+		return field.suffix ? Units.format(value, "none").trim() + field.suffix : Units.format(value, field.unit);
 	}
 
 	// What the part is, in plain words: its own notes and its model's source, or for a vendor part its model, ratings and their sources.

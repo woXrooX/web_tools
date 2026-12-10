@@ -327,7 +327,7 @@ function tests(lookup) {
 					same("label, with NET1 on the board", first("label"), "Net label NET2"),
 					same("power", first("power"), "Power symbol VCC"),
 					same("A name too long", first("label " + 'a'.repeat(33)), "Net label " + 'a'.repeat(33) + ": A name has at most 32 characters."),
-					same("r 4k7: still a note", first("r 4k7"), "nothing, a note")
+					same("r 4,7k: still a note", first("r 4,7k"), "nothing, a note")
 				];
 			}
 		},

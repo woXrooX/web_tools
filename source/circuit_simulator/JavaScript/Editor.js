@@ -37,6 +37,12 @@
 	select, a note moves, turns, copies and deletes as anything else does. Changing only notes does not touch the
 	circuit, so the simulation runs on (App.changed("notes")).
 
+	Values (roadmap step 2.5): with select, a tap on a value in a part's caption opens the value editor on the board
+	there (App.edit_value), and a tap on its id selects the part; a drag from either moves the part. A terminal and the
+	part's own box come first where they overlap (zoomed out). The pointer or a hovering Pencil over a value marks it
+	(hover_value), with a text cursor. Enter with one part selected opens the editor on its first value. A press on the
+	board ends typing in a field first, as a mouse press does by itself; with a finger or the Pencil no focus would move.
+
 	Every edit goes through remember() first, so undo restores the board exactly. Flipping a switch is operating the
 	circuit, not editing it, so it is not an undo step.
 */
@@ -53,6 +59,8 @@ class Editor {
 	static placing_name = null;
 	static selection = new Set();
 	static hover = null;
+	// The value in a caption under the pointer with select, { part, key } (Board.caption_at), or null.
+	static hover_value = null;
 	static preview = {};
 
 	static #canvas = null;
@@ -98,8 +106,9 @@ class Editor {
 			this.#last_pointer = null;
 			const ghost = this.preview.ghost && !this.#key_ghost;
 			const target = this.preview.target && !this.#key_cursor && !this.#action;
-			if (this.hover || ghost || target) {
+			if (this.hover || this.hover_value || ghost || target) {
 				this.hover = null;
+				this.hover_value = null;
 				this.#hover_at = null;
 				if (ghost) this.preview.ghost = null;
 				if (target) this.preview.target = null;
@@ -147,6 +156,7 @@ class Editor {
 		this.#key_ghost = null;
 		this.preview = {};
 		this.hover = null;
+		this.hover_value = null;
 		if (this.#last_pointer && tool === "place") this.#update_ghost(this.#last_pointer);
 		this.#canvas.style.cursor = tool === "pan" ? "grab" : tool === "select" ? "default" : tool === "note" ? "text" : "crosshair";
 		if (tool === "place" && this.selection.size) this.select([]);
@@ -405,6 +415,9 @@ class Editor {
 
 	static #pointer_down(event) {
 		if (event.pointerType === "pen") this.#pen_seen = true;
+		// A press on the board ends typing in a field (see the header): the board's touches are prevented, so with a finger or the Pencil no mouse event would move the focus.
+		const active = document.activeElement;
+		if (active && active !== document.body && active !== this.#canvas && typeof active.blur === "function") active.blur();
 		const point = this.#local(event);
 		this.#pointers.set(event.pointerId, { type: event.pointerType, x: point.x, y: point.y });
 		try {
@@ -558,6 +571,12 @@ class Editor {
 			this.#action = Object.assign(base, { kind: "press", item: probe.id });
 			return;
 		}
+		// A part's caption (roadmap step 2.5): a tap on a value edits it on the board, on the id selects the part, a drag moves the part. Inside a part's box, the part comes first.
+		const caption = Board.caption_at(circuit, point, event.pointerType === "touch" ? 12 : 8);
+		if (caption && !Board.part_at(circuit, world, 0)) {
+			this.#action = Object.assign(base, { kind: "press", item: caption.part.id, caption: caption });
+			return;
+		}
 		if (part) {
 			if (part.type === "button") this.set_closed(part, true);
 			this.#action = Object.assign(base, { kind: "press", item: part.id, part: part });
@@ -692,6 +711,11 @@ class Editor {
 			return;
 		}
 		if (action.kind === "press") {
+			if (action.caption) {
+				this.select([action.item]);
+				if (action.caption.key) App.edit_value(action.item, action.caption.key);
+				return;
+			}
 			if (action.part && action.part.type === "button") this.set_closed(action.part, false);
 			if (action.part && action.part.type === "toggle") this.set_closed(action.part, !action.part.values.closed);
 			this.select([action.item]);
@@ -996,21 +1020,28 @@ class Editor {
 		}
 		let hover = null;
 		let hover_at = null;
+		let hover_value = null;
 		if (this.tool === "select") {
-			const part = Board.part_at(circuit, world);
+			// A caption counts as its part, and a value in it is marked, as a tap edits it (see the header).
+			const found = Board.caption_at(circuit, point);
+			const caption = found && !Board.part_at(circuit, world, 0) ? found : null;
+			const part = caption ? caption.part : Board.part_at(circuit, world);
 			const hit = part ? null : Board.wire_at(circuit, world);
 			const note = part || hit ? null : Board.note_at(circuit, world);
 			hover = part ? part.id : hit ? hit.wire.id : note ? note.id : null;
+			if (caption && caption.key) hover_value = { part: caption.part.id, key: caption.key };
 			if (hit) hover_at = Wiring.point_on(hit.wire.points, hit.segment, Board.to_grid(world));
 			const terminal = Board.terminal_at(circuit, world);
-			this.#canvas.style.cursor = terminal ? "crosshair" : part || note ? "pointer" : hit ? this.#wire_cursor(hit) : "default";
+			this.#canvas.style.cursor = terminal ? "crosshair" : hover_value ? "text" : part || note ? "pointer" : hit ? this.#wire_cursor(hit) : "default";
 		}
 		if (this.tool === "note") this.#canvas.style.cursor = Board.note_at(circuit, world) ? "pointer" : "text";
 		// The net's label follows the pointer along the wire.
 		const label_moved = Boolean(hover_at) !== Boolean(this.#hover_at) || (hover_at && (hover_at[0] !== this.#hover_at[0] || hover_at[1] !== this.#hover_at[1]));
 		this.#hover_at = hover_at;
-		if (hover !== this.hover || label_moved) {
+		const value_moved = JSON.stringify(hover_value) !== JSON.stringify(this.hover_value);
+		if (hover !== this.hover || label_moved || value_moved) {
 			this.hover = hover;
+			this.hover_value = hover_value;
 			App.request_draw();
 		}
 		App.hover_changed(world);
@@ -1172,11 +1203,13 @@ class Editor {
 		return [clamp(grid[0], a[0], b[0]), clamp(grid[1], a[1], b[1])];
 	}
 
-	// The board as a snapshot took it; only notes changing leaves the circuit running (App.changed("notes")).
+	// The board as a snapshot took it; only notes or parts' series changing leaves the circuit running (App.changed("notes")).
 	static #restore(snapshot) {
 		const data = JSON.parse(snapshot);
 		const circuit = App.document;
-		const same = JSON.stringify({ parts: circuit.parts, wires: circuit.wires, probes: circuit.probes }) === JSON.stringify({ parts: data.parts, wires: data.wires, probes: data.probes });
+		// The circuit as the simulation sees it, as text: the parts without their series (roadmap step 2.5), the wires and the probes.
+		const simulated = (board) => JSON.stringify({ parts: board.parts.map((part) => Object.assign({}, part, { series: undefined })), wires: board.wires, probes: board.probes });
+		const same = simulated(circuit) === simulated(data);
 		circuit.parts = data.parts;
 		circuit.wires = data.wires;
 		circuit.probes = data.probes;
@@ -1219,11 +1252,14 @@ class Editor {
 
 	static #key_down(event) {
 		const target = event.target;
-		if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return;
-		// An open dialog (validation, keys and gestures) keeps its keys: Delete there must not delete parts.
-		if (target && target.closest && target.closest("dialog")) return;
 		const command = event.ctrlKey || event.metaKey;
 		const key = event.key.toLowerCase();
+		// Keys in a field are the field's. A slider or a choice has no text of its own to undo, so undo and redo there undo the board, as after a slider's drag.
+		const field = target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable);
+		const textless = field && (target.tagName === "SELECT" || (target.tagName === "INPUT" && target.type === "range"));
+		if (field && !(textless && command && (key === 'z' || key === 'y'))) return;
+		// An open dialog (validation, keys and gestures) keeps its keys: Delete there must not delete parts.
+		if (target && target.closest && target.closest("dialog")) return;
 		if (command && key === 'z') {
 			event.preventDefault();
 			if (event.shiftKey) this.redo();
@@ -1295,6 +1331,16 @@ class Editor {
 			if (this.tool === "place") this.#place_from_keyboard();
 			else if (this.tool === "wire") this.#key_wire_enter();
 			else this.#place_note(this.pointer_grid() || this.#view_middle());
+			return;
+		}
+		// With select and one part selected: its first value, in the value editor on the board (roadmap step 2.5).
+		if (key === "enter" && on_board && this.tool === "select" && !this.#action && this.selection.size === 1) {
+			const part = App.document.parts.find((item) => this.selection.has(item.id));
+			const piece = part ? Parts.caption_parts(part).find((item) => item.key) : null;
+			if (piece) {
+				event.preventDefault();
+				App.edit_value(part.id, piece.key);
+			}
 			return;
 		}
 		if (key === "escape") {

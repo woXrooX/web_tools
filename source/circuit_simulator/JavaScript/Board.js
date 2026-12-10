@@ -19,6 +19,11 @@
 	its net's name when it has one. Notes are drawn first, under the circuit, in the sans font at Circuit.note_size, from
 	their grid point at the top left; their box (note_box) is measured from the text drawn, for hit testing, the
 	selection's outline and Fit.
+
+	Captions (roadmap step 2.5): a part's id and value, in screen pixels beside it, laid out by caption_layout, which
+	drawing, hit testing (caption_at) and App's value editor share. The value is in pieces (Parts.caption_parts), each
+	the value of one field: the one under the pointer or a hovering Pencil is drawn in ink and underlined, since a tap
+	edits it.
 */
 class Board {
 	/////////////////////////// Static
@@ -50,6 +55,10 @@ class Board {
 	static #note_pad = 4;
 	// The measured width of each line of note text in world units, by font and line; cleared when the fonts are read again.
 	static #widths = new Map();
+	// Captions: their font's size and line height in screen pixels, and the measured width of each text, cleared with #widths.
+	static #caption_size = 11;
+	static #caption_line = 13;
+	static #caption_widths = new Map();
 
 
 	/////////// APIs
@@ -67,6 +76,7 @@ class Board {
 		for (const name of ["ink", "ink_soft", "ink_faint", "line", "line_strong", "danger", "warn", "ok", "accent_wash", "well", "surface", "raised", "page"]) this.colors[name] = style.getPropertyValue("--" + name).trim();
 		this.fonts = { sans: style.getPropertyValue("--sans").trim(), mono: style.getPropertyValue("--mono").trim() };
 		this.#widths = new Map();
+		this.#caption_widths = new Map();
 	}
 
 	static resize() {
@@ -136,7 +146,9 @@ class Board {
 	}
 
 	/*
-		Draws a scene: { document, compiled, live, selection, hover, highlight, junctions, net, preview, phases, settings }.
+		Draws a scene: { document, compiled, live, selection, hover, hover_value, editing_value, highlight, junctions, net,
+		preview, phases, settings }. hover_value: the value under the pointer, { part, key }, or null; editing_value: the
+		value the value editor edits, { part, key }, or null (App.value_editing).
 		live: null, or { readings: Map(part id -> reading), voltage(node), flows: Map(segment -> { current, determined }),
 		issues: Map(part id -> list) }. highlight: { parts: Map(part id -> "danger" | "warn"), nodes: Map(node -> "danger" | "warn") },
 		from errors and warnings. A part over an absolute maximum rating is drawn in the danger colour. junctions:
@@ -213,7 +225,7 @@ class Board {
 
 		// Screen-space layer: labels, probes, selection boxes, marquee.
 		this.#screen(context);
-		for (const part of circuit.parts) this.#draw_caption(context, part, scene.selection.has(part.id));
+		for (const part of circuit.parts) this.#draw_caption(context, part, scene.selection.has(part.id), scene);
 		// The part being placed shows the name and value it will get.
 		if (preview.ghost) this.#draw_caption(context, preview.ghost, false);
 		if (compiled && live && scene.settings.voltages) this.#draw_voltages(context, circuit, compiled, live);
@@ -238,8 +250,9 @@ class Board {
 
 	// ---- hit testing (world coordinates in, document items out) ----
 
-	static part_at(circuit, world) {
-		const margin = 6 / this.view.zoom;
+	// The part under a world point, the last drawn first, within its box and margin screen pixels around it.
+	static part_at(circuit, world, margin_pixels = 6) {
+		const margin = margin_pixels / this.view.zoom;
 		for (let index = circuit.parts.length - 1; index >= 0; index--) {
 			const part = circuit.parts[index];
 			const box = Parts.bounds(part);
@@ -287,6 +300,67 @@ class Board {
 			if (world.x >= box.left * this.grid - margin && world.x <= box.right * this.grid + margin && world.y >= box.top * this.grid - margin && world.y <= box.bottom * this.grid + margin) return circuit.notes[index];
 		}
 		return null;
+	}
+
+	/*
+		The caption under a screen point (roadmap step 2.5), the last drawn first: { part, key }, with key the value field
+		of the piece of its value under the point (Parts.caption_parts), or null on its id or between its values; or
+		null. reach: screen pixels the point may be above or below a line's middle, more for a finger.
+	*/
+	static caption_at(circuit, point, reach = 8) {
+		for (let index = circuit.parts.length - 1; index >= 0; index--) {
+			const part = circuit.parts[index];
+			const layout = this.caption_layout(part);
+			if (!layout) continue;
+			const value = layout.value;
+			if (value && Math.abs(point.y - value.y) <= reach && point.x >= value.left - 4 && point.x <= value.right + 4) {
+				let best = null;
+				for (const piece of value.pieces) {
+					if (!piece.key) continue;
+					const distance = point.x < piece.left ? piece.left - point.x : point.x > piece.right ? point.x - piece.right : 0;
+					if (distance <= 4 && (!best || distance < best.distance)) best = { key: piece.key, distance: distance };
+				}
+				return { part: part, key: best ? best.key : null };
+			}
+			if (Math.abs(point.y - layout.id.y) <= Math.min(reach, this.#caption_line / 2) && point.x >= layout.id.left - 4 && point.x <= layout.id.right + 4) return { part: part, key: null };
+		}
+		return null;
+	}
+
+	/*
+		Where a part's caption goes on the screen, in pixels (see the header): { align, x, id: { text, y, left, right },
+		value: { text, y, left, right, pieces: [{ text, key, left, right }] } or null }, x and each y where its text is
+		drawn (its middle, aligned by align); null for a part with none (ground, net labels, power symbols). The id is
+		above the value, or beside the part when it is upright.
+	*/
+	static caption_layout(part) {
+		const definition = Parts.types[part.type];
+		if (definition.marker) return null;
+		const anchor = definition.terminals.length === 2 ? [2, -1.45] : [0, -0.8];
+		if (part.type === "button") anchor[1] = -1.75;
+		if (part.type === "led_red") anchor[1] = -1.85;
+		const [gx, gy] = Parts.place(part, anchor[0], anchor[1]);
+		const point = this.to_screen({ x: gx * this.grid, y: gy * this.grid });
+		const vertical = part.rotation % 2 === 1;
+		const align = vertical ? (part.rotation === 1 ? "left" : "right") : "center";
+		const x = vertical ? point.x + (part.rotation === 1 ? 6 : -6) : point.x;
+		const pieces = Parts.caption_parts(part);
+		const count = pieces.length ? 2 : 1;
+		const height = this.#caption_line;
+		const line = (index) => point.y + (vertical ? (index - (count - 1) / 2) * height : (index - count + 1) * height);
+		const span = (width) => align === "left" ? [x, x + width] : align === "right" ? [x - width, x] : [x - width / 2, x + width / 2];
+		const [id_left, id_right] = span(this.#caption_width(part.id));
+		const layout = { align: align, x: x, id: { text: part.id, y: line(0), left: id_left, right: id_right }, value: null };
+		if (!pieces.length) return layout;
+		const widths = pieces.map((piece) => this.#caption_width(piece.text));
+		const [left, right] = span(widths.reduce((sum, width) => sum + width, 0));
+		let at = left;
+		layout.value = { text: pieces.map((piece) => piece.text).join(''), y: line(1), left: left, right: right, pieces: pieces.map((piece, index) => {
+			const placed = { text: piece.text, key: piece.key, left: at, right: at + widths[index] };
+			at = placed.right;
+			return placed;
+		}) };
+		return layout;
 	}
 
 	// A note's box on the board in grid units, { left, top, right, bottom }: its text as the board draws it, measured.
@@ -534,28 +608,43 @@ class Board {
 		}
 	}
 
-	// A part's id and value beside it. Ground, net labels and power symbols have none: their symbol says it all.
-	static #draw_caption(context, part, selected) {
-		const definition = Parts.types[part.type];
-		if (definition.marker) return;
-		const anchor = definition.terminals.length === 2 ? [2, -1.45] : [0, -0.8];
-		if (part.type === "button") anchor[1] = -1.75;
-		if (part.type === "led_red") anchor[1] = -1.85;
-		const [gx, gy] = Parts.place(part, anchor[0], anchor[1]);
-		const point = this.to_screen({ x: gx * this.grid, y: gy * this.grid });
-		const caption = Parts.caption(part);
-		const vertical = part.rotation % 2 === 1;
-		context.font = "11px " + this.fonts.mono;
+	/*
+		A part's id and value beside it (caption_layout). Ground, net labels and power symbols have none: their symbol
+		says it all. The piece of the value under the pointer (scene.hover_value) is drawn in ink and underlined, as a
+		tap edits it; the one the value editor edits is left to the editor, which covers it.
+	*/
+	static #draw_caption(context, part, selected, scene = null) {
+		const layout = this.caption_layout(part);
+		if (!layout) return;
+		context.font = this.#caption_size + "px " + this.fonts.mono;
 		context.textBaseline = "middle";
-		context.textAlign = vertical ? (part.rotation === 1 ? "left" : "right") : "center";
-		const lines = [part.id].concat(caption ? [caption] : []);
-		const height = 13;
-		lines.forEach((line, index) => {
-			context.fillStyle = index === 0 ? (selected ? this.colors.ink : this.colors.ink_soft) : this.colors.ink_faint;
-			const offset = vertical ? (index - (lines.length - 1) / 2) * height : (index - lines.length + 1) * height;
-			const x = vertical ? point.x + (part.rotation === 1 ? 6 : -6) : point.x;
-			context.fillText(line, x, point.y + offset);
-		});
+		context.textAlign = layout.align;
+		context.fillStyle = selected ? this.colors.ink : this.colors.ink_soft;
+		context.fillText(layout.id.text, layout.x, layout.id.y);
+		const value = layout.value;
+		if (!value) return;
+		context.fillStyle = this.colors.ink_faint;
+		context.fillText(value.text, layout.x, value.y);
+		const hover = scene && scene.hover_value && scene.hover_value.part === part.id ? value.pieces.find((piece) => piece.key === scene.hover_value.key) : null;
+		const editing = scene && scene.editing_value && scene.editing_value.part === part.id;
+		if (!hover || editing) return;
+		context.textAlign = "left";
+		context.fillStyle = this.colors.ink;
+		context.fillText(hover.text, hover.left, value.y);
+		context.fillRect(hover.left, value.y + 6, hover.right - hover.left, 1);
+	}
+
+	// A caption text's width in screen pixels, in the captions' font, measured once.
+	static #caption_width(text) {
+		if (!this.#caption_widths.has(text)) {
+			if (this.#caption_widths.size > 4000) this.#caption_widths.clear();
+			const context = this.context;
+			context.save();
+			context.font = this.#caption_size + "px " + this.fonts.mono;
+			this.#caption_widths.set(text, context.measureText(text).width);
+			context.restore();
+		}
+		return this.#caption_widths.get(text);
 	}
 
 	static #draw_voltages(context, circuit, compiled, live) {

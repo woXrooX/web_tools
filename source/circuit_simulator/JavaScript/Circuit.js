@@ -7,7 +7,7 @@
 	format: "circuit_simulator". A file without it is not opened.
 	version: the version of this format the file was written in (see "Versions"). Default 1.
 	name: text, optional. Save writes it; Open names the new circuit after it, or after the file when it is missing.
-	parts: a list of { id, type, x, y, rotation, flip, values, name }.
+	parts: a list of { id, type, x, y, rotation, flip, values, name, series }.
 	part type: a key of Parts.types.
 	part id: text, unique. Default: the type's prefix and the next free number, as R3.
 	part x and y: integers, the grid point that the part's terminal offsets (Parts.types) start from. Default 0.
@@ -18,6 +18,11 @@
 	part name: for a net label or a power symbol only, the name of its net: text of 1 to Parts.name_limit (32)
 	characters on one line, with no spaces at its ends and no run of two. Names match exactly, case and spaces
 	included. Default: the part's id. Since version 3.
+	part series: for a part whose type has a series field (Parts.series_field: a resistor's resistance, a capacitor's
+	capacitance) only, the E series of IEC 60063 its value steps through in the editor (Series.js): "E6", "E12",
+	"E24", "E48", "E96" or "E192". Left out when it has none. Default none. It changes nothing in the simulation, and
+	the value need not be one of the series' values: the value is simulated exactly as stored. Since roadmap step
+	2.5, in version 3: an optional field, which an older reader drops, reading the same circuit.
 	wires: a list of { id, points }. id: text, unique; default W and the next free number. points: two or more [x, y] integers, joined by straight segments. Repeated points, and points in the middle of a straight run, are dropped.
 	probes: a list of { id, x, y }, grid points whose voltage the scope draws. id: text, unique; default P and the next free number.
 	notes: a list of { id, x, y, text }, text on the board (roadmap step 2.4). id: text, unique; default N and the next
@@ -86,7 +91,8 @@ class Circuit {
 		{ id: "led", name: "LED and switch", about: "A 5 V source, a switch, 150 Ω and a red LED: about 20 mA when the switch is closed.", build: () => Circuit.#led_example() },
 		{ id: "junctions", name: "Junctions and crossings", about: "A 5 V rail feeds two branches of 150 Ω and a red LED, about 20.4 mA each. The first leaves the middle of the rail at a T junction, marked with a dot; the second turns down from the rail's end, a corner without one. The wire of a 3.3 V circuit crosses both branches with no dot: crossings never connect, so its LED carries about 20.0 mA from its own source alone. Touch a wire to see its whole net.", build: () => Circuit.#junctions_example() },
 		{ id: "rc_line", name: "RC line, 500 sections", about: "A 5 V square wave into 500 sections of 1 kΩ and 4 pF, like a long wire with resistance and capacitance in 500 lumped steps: each section delays and rounds the edges more. The scope shows the input and the line a quarter, half and three quarters along, and at its end. 502 unknowns, solved by the sparse LU with no fill-in.", build: () => Circuit.#rc_line_example() },
-		{ id: "names", name: "Net names and notes", about: "A 5 V source feeds the net +5V through switch S1. Power symbols only name that net: the LED branch and a divider of two 10 kΩ get it from symbols of the same name, with no wire, and V1 still drives it. Net labels named MID join a 100 nF capacitor to the divider's middle. Tap S1: the LED carries about 20.4 mA, and P1 shows MID charge to 2.5 V with a time constant of 0.5 ms. Notes on the board say the same.", build: () => Circuit.#names_example() }
+		{ id: "names", name: "Net names and notes", about: "A 5 V source feeds the net +5V through switch S1. Power symbols only name that net: the LED branch and a divider of two 10 kΩ get it from symbols of the same name, with no wire, and V1 still drives it. Net labels named MID join a 100 nF capacitor to the divider's middle. Tap S1: the LED carries about 20.4 mA, and P1 shows MID charge to 2.5 V with a time constant of 0.5 ms. Notes on the board say the same.", build: () => Circuit.#names_example() },
+		{ id: "series", name: "E-series values", about: "Three red LEDs from 5 V through 150 Ω, 220 Ω and 330 Ω, values of the E12 series (IEC 60063, for ±10 % parts): about 20.4, 14.1 and 9.5 mA. Select a resistor and step it through E12 with − and +, its slider, or ↑ ↓ in its value; select all three to set or step them together. Tap a value on the board to type one: SI prefixes and the RKM code of IEC 60062 both work, as 4.7k or 4k7.", build: () => Circuit.#series_example() }
 	];
 
 	// #migrations[n] turns a document of version n into version n + 1 (see "Versions").
@@ -138,6 +144,8 @@ class Circuit {
 		for (let step = version; step < this.version; step++) source = this.#migrations[step](source);
 
 		const unknown_types = new Set();
+		// Series that are none of Series.names, or on a part whose type has no series field.
+		const unseries = [];
 		const rounded = new Set();
 		const unreadable = new Set();
 		const renamed = [];
@@ -177,6 +185,8 @@ class Circuit {
 			part.rotation = ((integer(item.rotation, label) % 4) + 4) % 4;
 			if (item.flip === true) part.flip = true;
 			else if (item.flip !== undefined && item.flip !== false) reset.push(part.id + " flip");
+			if (item.series !== undefined && Parts.series_field(item.type) && Series.known(item.series)) part.series = item.series;
+			else if (item.series !== undefined) unseries.push(part.id + " (" + String(item.series) + ')');
 			const values = item.values && typeof item.values === "object" ? item.values : {};
 			for (const field of definition.values) {
 				const value = values[field.key];
@@ -276,6 +286,7 @@ class Circuit {
 		if (unnamed.length) notes.push("These net labels and power symbols had no name, so each was named after itself: " + unnamed.join(", ") + '.');
 		if (long_names.length) notes.push("These net names were longer than " + Parts.name_limit + " characters and were cut: " + long_names.join(", ") + '.');
 		if (tidied.length) notes.push("These net names had spaces at their ends, or runs of spaces or line breaks, which became single spaces: " + tidied.join(", ") + '.');
+		if (unseries.length) notes.push("These series were not one of " + Series.names.join(", ") + ", or their part takes none, so they were left out: " + unseries.join(", ") + '.');
 		if (empty_notes) notes.push(empty_notes + (empty_notes === 1 ? " note had" : " notes had") + " no text and " + (empty_notes === 1 ? "was" : "were") + " left out.");
 		if (long_notes.length) notes.push("These notes were longer than " + this.note_limit + " characters and were cut: " + long_notes.join(", ") + '.');
 		if (tidied_notes.length) notes.push("These notes had blank space at their start or end, or Windows line breaks, which were tidied: " + tidied_notes.join(", ") + '.');
@@ -715,6 +726,34 @@ class Circuit {
 		document.notes = [
 			{ id: "N1", x: 3, y: 17, text: "Power symbols only name a net: V1 drives +5V, through S1.\nTap S1 to switch it on." },
 			{ id: "N2", x: 3, y: 20, text: "Net labels with the same name are one net:\nMID joins C1 to the middle of R2 and R3, with no wire.\nP1 shows C1 charge through them." }
+		];
+		return document;
+	}
+
+	/*
+		Values as engineers write them (roadmap step 2.5). A 5 V rail feeds three branches, each a resistor and a red LED
+		to ground: 150 Ω, 220 Ω and 330 Ω, each set to step through E12. Two notes say how to edit and step them.
+	*/
+	static #series_example() {
+		const document = this.empty();
+		const add = (type, x, y, rotation, values, series) => {
+			const part = Parts.create(type, x, y, document.parts);
+			part.rotation = rotation;
+			Object.assign(part.values, values || {});
+			if (series) part.series = series;
+			document.parts.push(part);
+		};
+		add("dc_voltage", 4, 4, 1, { voltage: 5 });
+		add("ground", 4, 8, 0);
+		for (const [x, resistance] of [[12, 150], [20, 220], [28, 330]]) {
+			add("resistor", x, 4, 1, { resistance: resistance }, "E12");
+			add("led_red", x, 8, 1);
+			add("ground", x, 12, 0);
+		}
+		document.wires = [{ id: "W1", points: [[4, 4], [28, 4]] }];
+		document.notes = [
+			{ id: "N1", x: 3, y: 15, text: "Tap a value on the board to type a new one.\nIt reads 4.7k and 100n, and the RKM code of IEC 60062:\n4k7, 2R2, 1M5, 4n7." },
+			{ id: "N2", x: 3, y: 19, text: "R1, R2 and R3 step through E12: select one,\nthen − and +, its slider, or ↑ ↓ in its value.\nSelect all three to change them together." }
 		];
 		return document;
 	}

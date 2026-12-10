@@ -11,17 +11,18 @@
 	  words, and for a vendor part its model's part number, name and kind. Case, accents and punctuation do not matter.
 	  A word matches a term it equals or begins; a word of three or more characters also matches inside a term, so
 	  "4148" finds the 1N4148.
-	- A value is a number with an optional SI prefix and unit, read by Units.parse as the value fields read it: 4.7k,
-	  100n, 100 nF, 5 V, 1 kHz. A number and its prefix or unit may be typed apart ("4.7 kΩ"). Values set the type's
+	- A value is a number with an optional SI prefix and unit, or the RKM code of IEC 60062 (roadmap step 2.5), read by
+	  Units.read as the value fields read it: 4.7k, 4k7, 100n, 4n7, 2R2, 100 nF, 5 V, 1 kHz. A trailing R is the code's
+	  (47R is 47 Ω), not the SI prefix ronna. A number and its prefix or unit may be typed apart ("4.7 kΩ"). Values set the type's
 	  quick fields (Parts.types[type].quick, or every value field in order): a value with a unit sets the first field
 	  of that unit not yet set, then each value without a unit sets the next field not yet set. So "r 4.7k" is a
 	  4.7 kΩ resistor, "r 4.7k 0.5W" one rated 0.5 W, and "sine 5V 1kHz" a sine of 5 V at 1 kHz.
 	- Every word must be one of the type's terms or one of its values, or the type is not listed.
 	- A value out of its field's range, or values the type refuses together (Parts.types[type].valid), give a result
-	  that says why and cannot be placed. When no word matched the type, only values, such a result is left out:
-	  "4.7k" lists the resistor, not a capacitor of 4.7 kF.
-	- A word that starts like a number but is neither a value nor a term ("4k7", "1meg") adds a note on how to write
-	  it. Nothing is guessed.
+	  that says why (Parts.problem, with the value's caution: "c 4M7" says M is mega) and cannot be placed. When no word
+	  matched the type, only values, such a result is left out: "4.7k" lists the resistor, not a capacitor of 4.7 kF.
+	- A word that starts like a number but is neither a value nor a term ("4,7k", "1meg", "3V3") adds a note saying
+	  why, as a value field would (Units.read). Nothing is guessed.
 	- Net labels and power symbols (roadmap step 2.4) take a name instead of values: when a word of the query is one of
 	  their terms exactly (a whole word, not its beginning: "label", "net", "power", "pwr") and other words are not, those
 	  other words, as typed, are the name: "label clk" is a net label named clk, "power vdd" a power symbol named VDD
@@ -155,9 +156,13 @@ class Library {
 
 	/////////// Helpers
 
-	// The query's words, each { text, normal, value }. A number and the prefix or unit typed apart after it are one word.
+	/*
+		The query's words, each { text, normal, value }. Spaces, semicolons and commas part words, but not a comma
+		between digits, which is a decimal comma or a thousands separator: "4,7k" stays one word, which no value reads
+		(it gets a note), rather than two values. A number and the prefix or unit typed apart after it are one word.
+	*/
 	static #tokens(text) {
-		const words = text.split(/[\s,;]+/).filter(Boolean);
+		const words = text.split(/[\s;]+|,(?!\d)|(?<!\d),/).filter(Boolean);
 		const tokens = [];
 		for (let index = 0; index < words.length; index++) {
 			let word = words[index];
@@ -171,13 +176,15 @@ class Library {
 		return tokens.filter((token) => token.normal || token.value);
 	}
 
-	// A typed value, { number, unit } with unit null when none was typed, or null when the text is no value.
+	/*
+		A typed value, { number, unit, caution }, with unit null when none was typed, or null when the text is no value
+		(Units.read). A number with a trailing R (47R) is read in ohms first, as the RKM code writes it.
+	*/
 	static #value(text) {
-		const bare = Units.parse(text, "none");
-		if (Number.isFinite(bare)) return { number: bare, unit: null };
-		for (const unit of this.#field_units()) {
-			const number = Units.parse(text, unit);
-			if (Number.isFinite(number)) return { number: number, unit: unit };
+		const units = /^[+-]?\d+R$/.test(text) ? ["ohm", "none"] : ["none"];
+		for (const unit of units.concat(this.#field_units())) {
+			const read = Units.read(text, unit);
+			if (!read.problem) return { number: read.value, unit: unit === "none" ? null : unit, caution: read.caution };
 		}
 		return null;
 	}
@@ -248,9 +255,10 @@ class Library {
 			else if (token.value) typed.push(token.value);
 			else return null;
 		}
-		const values = this.#assign(type, typed);
-		if (!values) return null;
-		const problem = this.#problem(type, values);
+		const assigned = this.#assign(type, typed);
+		if (!assigned) return null;
+		const values = assigned.values;
+		const problem = this.#problem(type, values, assigned.cautions);
 		if (problem && score === 0) return null;
 		return { kind: "part", type: type, values: values, problem: problem, score: score };
 	}
@@ -291,15 +299,17 @@ class Library {
 		return result;
 	}
 
-	// The type's quick fields set from typed values (see the header), or null when a value finds no field.
+	// The type's quick fields set from typed values (see the header), with their cautions by field: { values, cautions }, or null when a value finds no field.
 	static #assign(type, typed) {
 		const definition = Parts.types[type];
 		const fields = this.quick_fields(type).map((key) => definition.values.find((field) => field.key === key));
 		const values = {};
+		const cautions = {};
 		const take = (value, fits) => {
 			const field = fields.find((item) => !Object.hasOwn(values, item.key) && fits(item));
 			if (!field) return false;
 			values[field.key] = value.number;
+			if (value.caution) cautions[field.key] = value.caution;
 			return true;
 		};
 		for (const value of typed) {
@@ -308,24 +318,19 @@ class Library {
 		for (const value of typed) {
 			if (value.unit === null && !take(value, () => true)) return null;
 		}
-		return values;
+		return { values: values, cautions: cautions };
 	}
 
-	// Why a part of this type cannot take these values, or null: a value outside its field's range, or the type's own rule.
-	static #problem(type, values) {
-		const definition = Parts.types[type];
-		for (const field of definition.values) {
-			if (!Object.hasOwn(values, field.key)) continue;
-			const value = values[field.key];
-			if (!(value >= field.min && value <= field.max)) return field.label + " must be from " + this.#shown(field.min, field) + " to " + this.#shown(field.max, field) + '.';
-		}
-		if (!definition.valid) return null;
-		return definition.valid(this.values(type, values));
-	}
-
-	// A field's value as the panel shows it.
-	static #shown(value, field) {
-		return field.suffix ? Units.format(value, "none").trim() + field.suffix : Units.format(value, field.unit);
+	/*
+		Why a part of this type cannot take these values (Parts.problem, the others at their defaults), or null. A value
+		out of its field's range that was probably not meant gets its caution (Units.read): "c 4M7" is 4.7 MF, and M is
+		mega. cautions: the typed values' cautions, by field.
+	*/
+	static #problem(type, values, cautions) {
+		const problem = Parts.problem(type, this.values(type, values));
+		if (!problem) return null;
+		const field = Parts.types[type].values.find((item) => Object.hasOwn(values, item.key) && !(values[item.key] >= item.min && values[item.key] <= item.max));
+		return field && cautions[field.key] ? problem + ' ' + cautions[field.key] : problem;
 	}
 
 	// Notes on the words that start like a number but are no value and no type's term.
@@ -334,8 +339,14 @@ class Library {
 		for (const token of tokens) {
 			if (token.value || !/^[+-]?\.?\d/.test(token.text)) continue;
 			if (Parts.order.some((type) => this.#match_word(token.normal, this.#terms_of(type)))) continue;
-			notes.push('“' + token.text + "” is not a value it can read. Write a number with an SI prefix and unit, as 4.7k, 100n or 4.7 kΩ.");
+			notes.push('“' + token.text + "” is not a value it can read. " + this.#why(token.text));
 		}
 		return notes;
+	}
+
+	// Why a word that starts like a number is no value (Units.read): as a field of the unit whose symbol it has would say (3V3 as volts), else as a field with no unit.
+	static #why(text) {
+		const unit = this.#field_units().find((item) => text.includes(Units.symbols[item]));
+		return Units.read(text, unit || "none").problem;
 	}
 }

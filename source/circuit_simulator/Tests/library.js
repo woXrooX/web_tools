@@ -113,7 +113,7 @@ function tests(lookup) {
 			id: "library_quick_add",
 			group: "Library",
 			title: "Quick add reads values",
-			about: "Values set the part's quick fields, as the value fields read them; a value a part cannot take is refused with the reason; a word that is no value gets a note, never a guess; a value alone does not list parts it is out of range for.",
+			about: "Values set the part's quick fields, as the value fields read them, the RKM code of IEC 60062 included (roadmap step 2.5); a value a part cannot take is refused with the reason; a word that is no value gets a note saying why, never a guess; a value alone does not list parts it is out of range for.",
 			run: () => {
 				const note = (query) => library.search(query).notes.join(' ');
 				const noted = (query) => {
@@ -138,8 +138,13 @@ function tests(lookup) {
 					gives("A value alone", "4.7k", "resistor {\"resistance\":4700}"),
 					check("A value alone: “4.7k” lists no capacitor", place("4.7k", "capacitor") === 0, place("4.7k", "capacitor") ? "listed" : "not listed", "not listed"),
 					check("A word that is neither: “r 4.7k ohmz”", library.search("r 4.7k ohmz").results.length === 0, library.search("r 4.7k ohmz").results.length + " results", "0 results"),
-					noted("r 4k7"),
-					noted("1meg")
+					gives("The RKM code", "r 4k7", "resistor {\"resistance\":4700}"),
+					gives("The RKM code, R for ohms", "r 47R", "resistor {\"resistance\":47}"),
+					same("The RKM code: “c 4n7”", values("c 4n7", "capacitor"), { capacitance: 4.7e-9 }),
+					gives("Out of range, with the reason a letter gives", "c 4M7", "capacitor {\"capacitance\":4700000}, refused: Capacitance must be from " + units.format(1e-15, "farad") + " to " + units.format(10, "farad") + ". M is mega (10⁶), as in SI; milli is m."),
+					noted("r 4,7k"),
+					noted("1meg"),
+					check("Note: “1meg” says why", note("1meg").includes("SPICE's mega"), note("1meg"), "says meg is SPICE's mega")
 				];
 			}
 		},

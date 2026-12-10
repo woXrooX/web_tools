@@ -513,6 +513,83 @@
 		gap: 4px;
 	}
 
+	/* A value's series (roadmap step 2.5): − and + around a slider over the series' values in the value's decade. */
+	.sidebar .series_row {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+	}
+
+	.sidebar .series_row button {
+		flex: 0 0 44px;
+		font-size: 16px;
+	}
+
+	.sidebar .series_row input[type="range"] {
+		flex: 1 1 auto;
+		min-width: 0;
+		padding: 0;
+		background: transparent;
+		accent-color: var(--ink_soft);
+		cursor: pointer;
+	}
+
+	/* The value editor on the board (roadmap step 2.5): a field over a tapped value, its name above it and, when a value is refused, the reason below. */
+	.value_editor {
+		position: absolute;
+		z-index: 5;
+		transform: translate(-50%, -50%);
+	}
+
+	.value_editor[hidden],
+	.value_editor p[hidden] {
+		display: none;
+	}
+
+	.value_editor label {
+		position: absolute;
+		bottom: 100%;
+		left: 0;
+		padding: 1px 6px;
+		border-radius: var(--radius);
+		background: var(--surface);
+		color: var(--ink_soft);
+		font-size: 11px;
+		white-space: nowrap;
+	}
+
+	.value_editor input {
+		display: block;
+		padding: 5px 7px;
+		background: var(--surface);
+		box-shadow: var(--shadow_deep);
+		font-family: var(--mono);
+		font-size: 13px;
+	}
+
+	.value_editor p {
+		position: absolute;
+		top: 100%;
+		left: 0;
+		width: max-content;
+		max-width: min(320px, 70vw);
+		margin: 4px 0 0;
+		padding: 4px 8px;
+		border-radius: var(--radius);
+		background: var(--surface);
+		box-shadow: var(--shadow);
+		color: var(--danger);
+		font-size: 11.5px;
+		line-height: 1.45;
+	}
+
+	/* In the board's right half, the name and the reason line up with the field's right edge, so they stay on the board. */
+	.value_editor.end label,
+	.value_editor.end p {
+		right: 0;
+		left: auto;
+	}
+
 	.sidebar .field {
 		display: grid;
 		grid-template-columns: 76px minmax(0, 1fr);
@@ -1062,6 +1139,11 @@
 			<p class="quick_note" id="quick_note" role="status" hidden></p>
 			<p class="quick_keys">↑ ↓ choose · Enter places it at the pointer and keeps it ready · Esc closes</p>
 		</div>
+		<div class="value_editor" id="value_editor" hidden>
+			<label id="value_label" for="value_input"></label>
+			<input type="text" id="value_input" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done">
+			<p id="value_error" role="alert" hidden></p>
+		</div>
 		<section class="scope" id="scope" hidden aria-label="Scope">
 			<header>
 				<strong>Scope</strong>
@@ -1130,6 +1212,7 @@
 			<dl>
 				<dt>Drag a wire</dt><dd>Move that segment sideways; the wire stays joined to everything it touched</dd>
 				<dt><kbd>←</kbd> <kbd>↑</kbd> <kbd>→</kbd> <kbd>↓</kbd></dt><dd>Move the selection one grid square; with <kbd>Shift</kbd>, four. Its wires stay attached, as in a drag.</dd>
+				<dt><kbd>Enter</kbd></dt><dd>Edit the selected part's value on the board (its first value)</dd>
 				<dt><kbd>Delete</kbd> <kbd>Backspace</kbd></dt><dd>Delete the selection</dd>
 				<dt><kbd>R</kbd></dt><dd>Turn the selection a quarter turn clockwise, as a group about its middle. Its wires stay attached; a turn that would connect anything new is not made, and says why.</dd>
 				<dt><kbd>F</kbd>, <kbd>Shift</kbd> <kbd>F</kbd></dt><dd>Flip the selection left to right, or top to bottom, the same way</dd>
@@ -1143,6 +1226,18 @@
 				<dt><kbd>Esc</kbd></dt><dd>Select nothing</dd>
 			</dl>
 			<p class="about">On a Mac, ⌘ works as Ctrl.</p>
+		</section>
+		<section>
+			<h3>Values</h3>
+			<dl>
+				<dt>Tap a value</dt><dd>On the board, beside its part: edit it there. A tap on the part's name selects it.</dd>
+				<dt>Typing</dt><dd>SI prefixes, as 4.7k, 100n or 2.2u (M is mega, m milli), or the RKM code of IEC 60062, where the letter stands for the decimal point: 4k7, 2R2, R47, 1M5, 4n7. What cannot be read is refused, with the reason.</dd>
+				<dt><kbd>Enter</kbd>, <kbd>Esc</kbd></dt><dd>Set what was typed, or leave the value as it was</dd>
+				<dt><kbd>Tab</kbd>, <kbd>Shift</kbd> <kbd>Tab</kbd></dt><dd>On the board: set it and go on to the part's next or previous value</dd>
+				<dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>In a value with a series (E6 to E192, chosen in its panel): the series' next value up or down</dd>
+				<dt>−, +, the slider</dt><dd>In the panel, with a series: step through it; the slider runs through the value's decade</dd>
+				<dt>Several parts of one kind</dt><dd>Selected together, their values are edited together in the panel</dd>
+			</dl>
 		</section>
 		<section>
 			<h3>Board</h3>
@@ -1159,6 +1254,7 @@
 				<dt>Tap a part, then the board</dt><dd>Places it. It stays ready for the next tap until Stop, <kbd>Esc</kbd> or another tool.</dd>
 				<dt>Tap a wire</dt><dd>Selects it and shows its whole net: every wire and part end on it, also those its net labels and power symbols join by name, with its name and voltage. The pointer over a wire, or a hovering Pencil, shows it too.</dd>
 				<dt>Note tool, then tap</dt><dd>Adds a note there and opens its text in the sidebar; a tap on a note selects it. With Select, drag a note to move it.</dd>
+				<dt>Tap a value</dt><dd>Edits it on the board; a tap elsewhere sets it</dd>
 				<dt>Rotate, Flip ↔, Flip ↕</dt><dd>In the sidebar, for the selection: what <kbd>R</kbd>, <kbd>F</kbd> and <kbd>Shift</kbd> <kbd>F</kbd> do</dd>
 				<dt>Copy, Paste</dt><dd>At the bottom of the sidebar: what <kbd>Ctrl</kbd> <kbd>C</kbd> and <kbd>Ctrl</kbd> <kbd>V</kbd> do. Paste reads what another tab copied where the browser allows it.</dd>
 				<dt>Pencil</dt><dd>Always uses the tool. Once it has touched the board, fingers only pan and pinch, so a resting palm never edits.</dd>
@@ -1188,6 +1284,7 @@
 <script src="JavaScript/Validation.js"></script>
 <script src="JavaScript/Simulation.js"></script>
 <script src="JavaScript/Spectrum.js"></script>
+<script src="JavaScript/Series.js"></script>
 <script src="JavaScript/Parts.js"></script>
 <script src="JavaScript/Circuit.js"></script>
 <script src="JavaScript/Wiring.js"></script>
@@ -1322,13 +1419,18 @@
 		Nexperia 1N4148 SPICE model: https://assets.nexperia.com/documents/spice-model/1N4148.txt
 		Würth Elektronik LTspice library (WL-TMRW.lib rev22a): https://github.com/WurthElektronik/LTspice-Library, and datasheet 151053RS03000.
 		The manufacturer's datasheet of every part that is modeled.
+		IEC 60062:2016 (edition 6.0, amended 2019), Marking codes for resistors and capacitors: the RKM code, letters in the decimal point's place for resistance (L, R, K, M, G, T) and capacitance (p, n, µ, m, F) values (Units.read).
+		IEC 60063:2015 (edition 3.0), Preferred number series for resistors and capacitors: the E series, Tables 1 and 2, the rules they round and their exceptions, and Table 3, the tolerance each series is recommended for (Series.js).
+		Vishay Sfernice, Standard Ohmic Values, document 52022 (revision 07-Aug-13): the E series' values, checked against.
+		BIPM, The International System of Units (SI Brochure), 9th edition, 2019, and Resolution 3 of the 27th CGPM (2022): the SI prefixes, ronna, quetta, ronto and quecto included.
+		ECMA-262 (ECMAScript), StringToNumber and RoundMVResult: a decimal of up to 20 significant digits reads as the nearest double, so Units.read gives the double nearest what was typed.
 
 		MAP (files of this tool, in load order; each file's header explains it)
 		Roadmap.md: the plan, one step at a time. Tick a step there in the same change that finishes it.
 		Shared: /Scripts/Backgrounds/Background.js (the dot grid).
 		Engine (no DOM, also runs in Node for checks):
 		JavaScript/Physics.js: exact SI constants, thermal voltage.
-		JavaScript/Units.js: SI values as text and back (prefixes; M is mega, unlike SPICE).
+		JavaScript/Units.js: SI values as text and back (prefixes; M is mega, unlike SPICE): read takes SI prefixes and the RKM code of IEC 60062, as one decimal number, and says why it refuses what it cannot read; exact writes a value that reads back bit for bit; format and readout round, for showing.
 		JavaScript/Matrix.js: the dense LU with partial pivoting and refinement, the reference the sparse LU is tested against.
 		JavaScript/Ordering.js: the sparse LU's orderings: maximum transversal, block triangular form (strongly connected components), approximate minimum degree.
 		JavaScript/Sparse.js: the sparse LU the engine solves with, in the style of KLU: the pattern of reserved entries, its analysis once per engine, factorization with threshold pivoting, refactorization with the same pivots, block back substitution and refinement; its statistics and memory.
@@ -1340,18 +1442,19 @@
 		JavaScript/Simulation.js: one running simulation: an Engine that answers commands (load, advance, switch, probes, validate) with snapshots of plain data. The same code runs in the worker and on the page.
 		JavaScript/Worker.js (not a script tag; Runner.js starts it): the background worker. It imports the engine files and Simulation.js in this order and answers Runner's commands.
 		Reference/ (never loaded by the page): the ngspice netlists and make_reference.py, which writes Reference.js (python3 make_reference.py /path/to/ngspice). Keep them: they reproduce the reference data, and new tests add netlists here.
-		Tests/ (never loaded by the page): run.js runs every test in Node (node Tests/run.js [test id ...]): the validation tests, then files.js, the tests of saved files and examples, then simulation.js, the tests of the simulation the worker runs, then library.js, the tests of the part library, then wires.js, the tests of wires (the connection rules on tricky geometry, drawing, moving and dragging, a seeded fuzz of edits, the example Junctions and crossings; turning parts and selections, a seeded fuzz of turns), then clipboard.js, the tests of copy and paste (what a copy takes, fresh names, where a paste lands with a seeded fuzz, the clipboard's text, a pasted circuit simulated), then names.js, the tests of net names and notes (a circuit joined by names simulated as its wired twin, bit for bit; undriven power nets; the checks of names; wire currents through names and ground symbols; names and notes in files, quick add, copy, paste, move and turn); bench.js times fixed circuits and shows the matrix's counts and memory (node Tests/bench.js [samples] [dense]; dense times the reference LU); load.js loads the tool's scripts for them, in the page's order, and checks Worker.js's list. Files/milestone_1.json is a file in milestone 1's format: keep it as it is. They use Validation.format (the panel's number format) and Validation.netlist (the test circuits).
+		Tests/ (never loaded by the page): run.js runs every test in Node (node Tests/run.js [test id ...]): the validation tests, then files.js, the tests of saved files and examples, then simulation.js, the tests of the simulation the worker runs, then library.js, the tests of the part library, then wires.js, the tests of wires (the connection rules on tricky geometry, drawing, moving and dragging, a seeded fuzz of edits, the example Junctions and crossings; turning parts and selections, a seeded fuzz of turns), then clipboard.js, the tests of copy and paste (what a copy takes, fresh names, where a paste lands with a seeded fuzz, the clipboard's text, a pasted circuit simulated), then names.js, the tests of net names and notes (a circuit joined by names simulated as its wired twin, bit for bit; undriven power nets; the checks of names; wire currents through names and ground symbols; names and notes in files, quick add, copy, paste, move and turn), then values.js, the tests of values (every notation, read as the nearest double, with a seeded fuzz; refusals and their reasons; exact text read back bit for bit; the E series against IEC 60063's rules; steps; series in files and the clipboard; the example E-series values); bench.js times fixed circuits and shows the matrix's counts and memory (node Tests/bench.js [samples] [dense]; dense times the reference LU); load.js loads the tool's scripts for them, in the page's order, and checks Worker.js's list. Files/milestone_1.json is a file in milestone 1's format: keep it as it is. They use Validation.format (the panel's number format) and Validation.netlist (the test circuits).
 		Interface:
 		JavaScript/Spectrum.js: an LED's glow color from its dominant wavelength (CIE).
-		JavaScript/Parts.js: the part catalog: symbols, values, netlist elements, ratings, and for the library each part's category, search words, one-line summary, model source and quick fields; where a part's points go (place: its flip, then its rotation), its orientation after a turn (oriented) and the way each terminal faces (outward); the markers (ground, net label, power symbol) and the rules of a net's name (clean_name, name_problem, default_name), with boxes that fit the name.
-		JavaScript/Circuit.js: the document and its file format (each field's unit and default, versions, migrations), the loader (read, which lists its repairs), the examples, the connection rules (connections, their one implementation, names included, and junctions, where the dots go), compile (document to netlist; the nets' names, lone markers and the warnings of names, an undriven power net among them) and wire current flows; notes (clean_note, note_box).
+		JavaScript/Series.js: the E series of IEC 60063, E6 to E192 (no DOM, loaded with the circuit files): their values, the tolerance each is recommended for, whether a value is one of them, the next value up or down (step) and the values of a decade.
+		JavaScript/Parts.js: the part catalog: symbols, values, netlist elements, ratings, and for the library each part's category, search words, one-line summary, model source and quick fields; where a part's points go (place: its flip, then its rotation), its orientation after a turn (oriented) and the way each terminal faces (outward); the markers (ground, net label, power symbol) and the rules of a net's name (clean_name, name_problem, default_name), with boxes that fit the name; the caption in pieces, each naming the value field it shows (caption_parts), the field that takes a series (series_field), and why values cannot be taken (problem).
+		JavaScript/Circuit.js: the document and its file format (each field's unit and default, versions, migrations; a part's series), the loader (read, which lists its repairs), the examples, the connection rules (connections, their one implementation, names included, and junctions, where the dots go), compile (document to netlist; the nets' names, lone markers and the warnings of names, an undriven power net among them) and wire current flows; notes (clean_note, note_box).
 		JavaScript/Wiring.js: wires as the editor draws and changes them, without the DOM: the orthogonal route and the side of its bend, moving a selection with the wires that follow it, dragging a segment, the contacts every edit keeps (stubs), and finishing an edit (merges, wires shrunk to a point); turning a selection (rotate, flip) with the wires that follow it, paths that join nothing on their way (path, an A* search), and the check that a turn changed no connection.
-		JavaScript/Library.js: the part library without the DOM: search by name, search word, part number and value; the values and the net names quick add reads; parts on the board by name; the types that can replace a part; the recent parts.
+		JavaScript/Library.js: the part library without the DOM: search by name, search word, part number and value; the values (as the value fields read them, the RKM code too) and the net names quick add reads, and why it cannot read a word; parts on the board by name; the types that can replace a part; the recent parts.
 		JavaScript/Clipboard.js: copy and paste without the DOM: what a copy takes (the selection, notes included, and the wires between its parts), the clipboard's text (a circuit file), where a paste lands (clear of everything on the board), fresh names for the copies, and the net names a paste joins (named_joins).
 		JavaScript/Store.js: the circuits kept in this browser (IndexedDB, or memory when storage is unavailable), and the hand-over of milestone 1's localStorage circuit.
 		JavaScript/Runner.js: runs the simulation in the background worker, or on the page when no worker can start; sends commands in order and drops the answers of older circuits.
-		JavaScript/Board.js: camera, drawing (also the junction dots, the touched net, the marks of wiring, names along their symbols, notes and the probes' net names), hit testing (notes by their measured box, note_box), Fit. JavaScript/Scope.js: the scope, with its legend of probes and their nets.
-		JavaScript/Editor.js: input, tools, moving (through Wiring.js, also by the arrow keys), wiring by drag, by taps and from the keyboard, dragging segments, the net a touch shows, placing (armed until Escape; from the keyboard on free spots), replacing a part, turning (R, F, Shift + F, through Wiring.turn; while placing, the outline), copy, cut, paste and duplicate (through Clipboard.js), undo (while a wire is drawn, of its last corner). JavaScript/App.js: start-up, the run loop (asks the simulation for circuit time, shows its snapshots), sidebar, the part library and quick add, the touched net (its wires, part ends, name and voltage) and a wire's net in its panel, statistics, the circuit menu, saving, files, toasts, validation panel, the keys and gestures sheet, the clipboard (the in-page copy, the system clipboard, the browser's clipboard events, the Copy and Paste buttons).
+		JavaScript/Board.js: camera, drawing (also the junction dots, the touched net, the marks of wiring, names along their symbols, notes and the probes' net names), hit testing (notes by their measured box, note_box; captions and their values, caption_at), Fit; where captions go, in pieces (caption_layout). JavaScript/Scope.js: the scope, with its legend of probes and their nets.
+		JavaScript/Editor.js: input, tools, moving (through Wiring.js, also by the arrow keys), wiring by drag, by taps and from the keyboard, dragging segments, the net a touch shows, placing (armed until Escape; from the keyboard on free spots), replacing a part, turning (R, F, Shift + F, through Wiring.turn; while placing, the outline), copy, cut, paste and duplicate (through Clipboard.js), undo (while a wire is drawn, of its last corner), a tap on a caption's value or Enter opening the value editor. JavaScript/App.js: start-up, the run loop (asks the simulation for circuit time, shows its snapshots), sidebar, the part library and quick add, the touched net (its wires, part ends, name and voltage) and a wire's net in its panel, statistics, the circuit menu, saving, files, toasts, validation panel, the keys and gestures sheet, the clipboard (the in-page copy, the system clipboard, the browser's clipboard events, the Copy and Paste buttons), the value fields (exact values, several parts of one type at once, a value's series with − and +, its slider and ↑ ↓) and the value editor on the board (edit_value).
 		index.html: the page, its styles, the keys and gestures sheet (every key Editor.js handles) and this protocol.
 
 		INVARIANTS
@@ -1371,7 +1474,7 @@
 		Opening a file or an example adds a new circuit; it never replaces one, except a pristine circuit (made by New, untouched), which has nothing to lose. Undo history starts fresh on every switch.
 		Engine options left at their defaults are not stored, so a change of default reaches old circuits.
 		Library.js has no DOM, like Parts.js and Circuit.js: Tests/load.js loads it with them. Every part type has a category, search words, a one-line summary and its model's source, and Tests/library.js finds each by its name, its value and every search word, so a part that cannot be found fails a test.
-		Quick add reads values as the value fields read them (Units.parse) and never guesses: a value a part cannot take is refused with the reason, and a word that is no value gets a note.
+		Quick add reads values as the value fields read them (Units.read, the RKM code included) and never guesses: a value a part cannot take is refused with the reason, and a word that is no value gets a note saying why. A comma between digits stays in its word, which is refused: never two values.
 		Placing never selects, and the place tool stays armed until Escape, Stop or another tool. With no pointer on the board, a part placed from the keyboard lands on a free spot (no part or wire within one grid square), never on another part, whose terminals it would join unseen.
 		A replacement keeps the part's grid point, rotation and flip, so its pins stay where they were: only types with the same pins at the same places are offered (Library.replacements).
 		Keys pressed in an open dialog stay in the dialog; they never edit the board.
@@ -1389,6 +1492,10 @@
 		Copy takes the selection and the wires between its parts (Clipboard.take); cut removes exactly what its copy took. Copy, cut, paste, duplicate, rotate and flip are one undo step each; a refused turn is none.
 		The clipboard holds a circuit file's text and is read by Circuit.read, so what a paste repairs is listed, as when a file opens. Clipboard.js has no DOM, like Library.js: Tests/load.js loads it with the files that turn a saved circuit into a netlist.
 		Notes are no part of the circuit: changing only notes (typing, moving, deleting, pasting, undoing) never compiles the circuit again or restarts it (App.changed("notes")).
+		A value is kept exactly as typed (roadmap step 2.5): Units.read reads a number and its prefix or code letter as one decimal number, the double nearest it, and the netlist takes the stored value as it is. Value fields and the value editor show it exactly (Units.exact), which reads back bit for bit, so a field left as it was changes nothing; only captions, readings and messages round. Tests/values.js checks both with seeded fuzzes.
+		What cannot be read, or a part cannot take, is refused with the reason (Units.read's problem, Parts.problem), never guessed: the value stays as it was. In ohms R is the RKM code's letter, never the SI prefix ronna; R is refused for henries, where inductor makers use it for microhenries, which IEC 60062 does not.
+		A part's series (part.series) is no part of the circuit: only E6 to E192, only on a type's series field (Parts.series_field), and choosing it, or undoing only that, never restarts the simulation. A step goes to the next value of the part's own series, within the field's range. The series' tables are IEC 60063's: Tests/values.js checks them against the standard's rules and its stated exceptions.
+		Value fields keep their focus: values set from them restart the circuit without building the panel again (App.changed("values"), "series"), and every field showing a value, and the value editor, show the stored values again (#sync_values). One undo step per focus of a field, per opening of the value editor, per drag of a slider, and per tap of − or +.
 		localStorage holds only small settings, each under its own key (web_tools.circuit_simulator.recent_parts). Circuits live in IndexedDB (Store.js); milestone 1's key, web_tools.circuit_simulator, is only read for its hand-over.
 
 		CHECKLIST: adding a part or a model
@@ -1398,12 +1505,18 @@
 		4. Add its absolute maximum ratings and what happens past them (checks in Parts.js).
 		5. Add tests: closed-form where possible, ngspice reference data otherwise (a netlist in Reference/, then make_reference.py), plus the conservation checks.
 		6. For a model at level 2, 3 or 4, add the test that compares it with the level below.
-		7. Add it to Parts.types and Parts.order, with its symbol, terminals, box and values, and for the library its category, search words, one-line summary, source (a vendor part's comes from Models.js) and, when its main value is not its first field, quick. Tests/library.js then checks that it can be found by name, value and search word. Its fields are part of the file format: their units and defaults are listed in Parts.types, which Circuit.js's format description points to.
+		7. Add it to Parts.types and Parts.order, with its symbol, terminals, box and values, and for the library its category, search words, one-line summary, source (a vendor part's comes from Models.js) and, when its main value is not its first field, quick. Tests/library.js then checks that it can be found by name, value and search word. Its fields are part of the file format: their units and defaults are listed in Parts.types, which Circuit.js's format description points to. Its caption's pieces (Parts.caption_parts) name the field each shows, so the board can edit them; a field takes an E series (series: true) only where IEC 60063 or the part's maker gives one.
 		8. Its box covers its whole symbol, and each terminal lies on the side of the box it faces out of: wires that follow a turn are routed outside every box (Wiring.path) and come into a terminal along the way it faces (Parts.outward), and a paste keeps parts' boxes apart (Clipboard.landing). node Tests/run.js wires_turn_parts turns it in every orientation.
 		9. A part that only marks its net (no element, no current: ground, a net label, a power symbol) has marker: true, so compile neither simulates it nor counts its terminal as a connection; one that carries a name has named, keeps it in part.name (checked by Circuit.read and Parts.name_problem), and fits its box to the name (box as a function of the part).
 
 		CHECKLIST: adding a device kind to the engine
 		A class in Devices.js with setup(engine), load(engine), measure(engine), and breakpoint_after(time) or sync(engine) when it needs them; its kind in Engine's #kinds; its DC path and loop rules in Topology.js; tests in Validation.js, run with node Tests/run.js. Its setup reserves every matrix entry its load can stamp, in every mode and state (engine.reserve, engine.reserve_conductance); a missing one throws at the first load. Its netlist element is plain data (it crosses to the worker). A new engine file goes into index.html, Worker.js and Tests/load.js.
+
+		CHECKLIST: changing how values are read or shown
+		1. Units.read and Units.exact are the one place that reads and writes values; the fields, the value editor and quick add all use them. A new notation needs its source (a standard), and must clash with no SI prefix or unit in any field it is read in.
+		2. node Tests/run.js values_notations values_nearest values_refused values_exact: every notation, the nearest double (the fuzz), every refusal with its reason, exact text read back.
+		3. The keys and gestures sheet's Values section, the quick add header in Library.js, and Units.js's header say what is read.
+		4. By hand, with all four inputs: the value fields and the value editor in the example E-series values (MANUAL TESTS).
 
 		CHECKLIST: changing how wires connect or move
 		1. What connects is decided in Circuit.connections only, and written down in Circuit.js's format description. A change in what connects can make an old file mean another circuit: it needs a new format version, with a migration that keeps old files' connections (see Versions in Circuit.js).
@@ -1418,14 +1531,15 @@
 		The LED example: tap the switch, the LED lights, current dots move from + through the LED, the LED reads about 20.4 mA.
 		Place, move (wires follow), rotate, delete, undo and redo, with mouse, finger and Pencil; pinch and pan.
 		Library: the search finds a part by its name (LED red), a search word (cap), a value (100 nF) and a name on the board (R1). Tap a part, then the board twice, with the mouse, a finger and the Pencil: two parts, and it stays armed until Stop, Escape or another tool. The recent parts come back after a reload.
-		Quick add: /, r 4.7k, Enter places a 4.7 kΩ resistor under the pointer and keeps it ready. With the pointer off the board, the part lands on a free spot in the middle of the view and Enter places the next beside it; the arrows move the outline, R turns it, and the view follows it above the scope. r 4k7 says how to write it and places nothing; R1 shows R1, selected.
+		Quick add: /, r 4.7k, Enter places a 4.7 kΩ resistor under the pointer and keeps it ready. With the pointer off the board, the part lands on a free spot in the middle of the view and Enter places the next beside it; the arrows move the outline, R turns it, and the view follows it above the scope. r 4k7 places a 4.7 kΩ resistor, and r 4,7k says why it cannot read 4,7k and places nothing; R1 shows R1, selected.
 		Replace: in the LED example, R1 becomes an inductor on the same wires and the circuit still runs; undo brings R1 back. ? shows the keys and gestures, and Delete or Space there changes nothing on the board.
 		Wires, in the example Junctions and crossings: touch each wire (the pointer, a tap, a hovering Pencil): the rail's net is node 1 at 5.000 V, its three wires and three part ends; the crossing wire has only its own net, at 3.300 V; the only dot is at the T. With the wire tool, by mouse, finger and Pencil: drag (the bend flips as the pointer crosses the start's row or column), tap corners and end on a part's end or a wire (a T gets a dot), a tap on the last corner or Esc stops, Backspace takes back a corner; the same from the keyboard (W, arrows, Enter). Move a part by mouse, finger, Pencil and the arrow keys: only the segments next to it change, and a stub keeps a contact the move broke. Drag a segment sideways: collinear segments merge. Undo after each.
 		Turning, in the LED example, with the mouse, a finger, the Pencil (the panel's Rotate, Flip ↔, Flip ↕) and the keys (R, F, Shift + F): R1 turns about its middle and its wires go around it to its new ends; F on R1 crosses its wires over, around it; Shift + F on D1 is not made, and a toast names GND2; with GND2 selected too, they flip together. A marquee selection turns as a group. While placing, F flips the outline. Undo after each: one step.
 		Copy and paste: select R1, Ctrl + C, Ctrl + V: R2 lands one step away (or the nearest spot clear of everything), selected; again: R3 steps on. Ctrl + X, then Ctrl + D: one undo each. Paste in a new circuit (circuit menu) and in another tab (Ctrl + V and the Paste button); Copy and Paste with a finger and the Pencil. Copy text that is no circuit elsewhere, then paste: nothing, and a toast says so.
 		Errors: remove the ground, leave a capacitor alone on a node, short a source with a switch: each is named in the sidebar.
 		Names and notes, in the example Net names and notes: it opens clean and fits above the scope; tap S1: the LED reads about 20.4 mA, P1 shows MID charge to 2.5 V, and the scope's legend reads P1 · MID and P2 · +5V; touch a +5V wire: all three +5V pieces light. With the mouse, a finger and the Pencil, place two net labels from the library: both named NET1, with open rings and notes until they touch something; rename one in its panel (a blank name is refused). Quick add vdd and label clk. A power symbol on a resistor with no source: the warning names its net, and Show selects it. The note tool (T) with every input: tap, type, tap away; Enter with T from the keyboard; drag a note, nudge it with the arrows, delete it, undo; the simulation runs on through all of it. Copy a label and paste it: it keeps its name and a toast names the net it joined.
-		Reload: the circuit, its switch positions, its flipped parts, its names and notes, and the view come back. Save, then open the .json: it opens as a new circuit named after the saved one, its flipped parts flipped, its names and notes kept.
+		Values, in the example E-series values, with the mouse, a finger and the Pencil: tap R1's 150 Ω: the value editor opens over it, 150 Ω selected (a hovering pointer or Pencil underlines it first); type 4k7, Enter: 4.7 kΩ, and one undo brings 150 Ω back; ↑ ↑ there: 180 Ω, 220 Ω, the LED dims as it goes; 4,7k is refused with the reason, and a tap elsewhere leaves 150 Ω with a toast. A tap on R1's name selects it; a drag from its value moves it. Enter with R2 selected opens its value; on a pulse source Tab goes through low, high and period. In R3's panel: 330 Ω exactly, E12 with ±10 %, the hint; − and +, ↑ ↓ in the field (the focus stays), and a drag of the slider, one undo step each. Select R1, R2, R3 and the wire: one section, Mixed; + steps each; 1k sets all three. Series None, then undo: the simulation runs on through both.
+		Reload: the circuit, its switch positions, its flipped parts, its names and notes, its parts' series, and the view come back. Save, then open the .json: it opens as a new circuit named after the saved one, its flipped parts flipped, its names, notes and series kept.
 		Circuit menu: New, rename, switch, Duplicate, Delete and Undo, an example; reload after each. A .json dropped on the board opens as a new circuit.
 		Storage: a private window or blocked storage shows "Not saved" and still works for the page's life; iPad portrait width.
 		Worker: Statistics says "a background worker" and Validate says "in a background worker". Opened from a file (Chromium refuses it a worker), the sidebar says "Runs on this page" and why, Dismiss hides it, and everything still works.
@@ -1538,6 +1652,22 @@
 		Fixed: the site bar shrank when the sidebar's content was taller than the window, as with the library open (checked on the previous commit: 18.6 pixels of its 38, and 25.7 with R1 selected), so the whole workspace jumped as panels changed. The workspace now takes the height the bar leaves (a flex basis of 0).
 		Measured for step 2.4 (Node 22.23.5, the development container): the twin joined by names and its wired twin give the same netlist, and 1,219 time points, 6,095 node voltages and the final state the same bit for bit (switch closing at 1 ms, run to 5 ms); node Tests/bench.js gives the same counts as the previous commit; compiling the RC line takes no longer (4.2 to 5.0 ms against 5.0 to 6.4 ms, alternating runs on one machine).
 		Measured for step 2.4 (headless Chrome for Testing 158 here, 42 scripted checks): mouse; the keyboard alone; a finger alone at iPad portrait width (820 by 1180); the Pencil alone (pen events); reload; Save (version 3) and Open; Validate in the worker, 20 of 20; no console errors.
+		Added: values as engineers write them (roadmap step 2.5). Every value field, the value editor on the board and quick add read SI prefixes, as before, and the RKM code of IEC 60062:2016, where a letter stands in the decimal point's place: for resistance L, R, K, M, G and T, for capacitance p, n, µ (u), m and F (Units.read). Beyond the standard, any SI prefix may stand there, for any unit, as its symbol means in SI (1k5 Hz is 1.5 kHz, 2u2 s is 2.2 µs): the prefix decides, so nothing is ambiguous.
+		Kept out: the alternative letters some tables list, P, N, U and M (for milli) in capacitance, and E for R. P and M are SI's peta and mega, and read so, with a caution when out of range (4P7 F); N and U are refused; 4E7 is the decimal exponent, 4 × 10⁷. Also kept out: SPICE's meg, and a unit's own letter as the decimal mark (3V3, as supply names write it), each refused saying what to write instead.
+		Added: in ohms R is the code's letter, never the SI prefix ronna, and Units.exact never writes ronna for ohms (a seeded fuzz found that it did, for 10^27 Ω and up). R is refused for henries: some inductor makers mark microhenries with it (4R7 for 4.7 µH), which IEC 60062 does not define, so either reading would be a guess. A value that reads but was probably not meant (M, mega, outside ohms; ronna, ronto, quetta and quecto) carries a caution, added to the message when it is out of range: "c 4M7" says a capacitance must be from 1 fF to 10 F, and M is mega.
+		Fixed: a number and its prefix are read as one decimal number, Number("100e-9"), the double nearest what was typed (found in step 2.1). Measured with the seeded fuzz of Tests/values.js: the old reading, the number times a power of ten, missed the nearest double in 4,348 of 20,000 typed values, 100n among them (1.0000000000000001e-7).
+		Fixed: value fields showed four significant digits, so a value typed with more was simulated exactly but shown rounded (4.7123456k stored, 4.712 kΩ shown; checked on the previous commit), and an edit of that text started from the rounded value. Value fields, the settings' fields and the value editor now show the exact stored value (Units.exact: the shortest decimal that is the double, as String writes it, with an SI prefix), which reads back bit for bit (20,000 values in Tests/values.js). Captions, readings and messages still round.
+		Fixed: leaving a value field with Tab lost the focus, since the field's change built the panel again (checked on the previous commit: the focus went to the page's body). Values set from a field restart the circuit without building the panel again (App.changed("values")), and every field showing a value catches up, so Tab goes on to the next field.
+		Fixed: quick add split words at every comma, so r 4,7 placed a 4 Ω resistor rated 7 W (checked on the previous commit). A comma between digits stays in its word, which no value reads: a note says why. Decimal commas are for step 9.6.
+		Added: the value editor on the board. A tap on a value in a part's caption, with the mouse, a finger or the Pencil, opens a field over it with the exact value selected: Enter sets what was typed, Escape leaves it, Tab and Shift + Tab go through the caption's values, ↑ ↓ step through the part's series, and leaving it sets the value or says in a toast why it could not. A pulse's caption shows its frequency, 1 / period; that piece edits the period, the field stored, and the editor names it. A tap on the caption's id selects the part, and a drag from the caption moves it. Where a caption overlaps a terminal or a part (zoomed out), the terminal and the part's box come first. Enter with one part selected opens its first value. The value under the pointer or a hovering Pencil is underlined, with a text cursor.
+		Added: a press on the board ends typing in a field first (blur): the board's touch events are prevented, so no mouse event follows a finger or the Pencil to move the focus.
+		Added: several selected parts of one type are edited together: one section with their fields, each showing their common value or Mixed. A typed value or a series is set on each, all or none (a part that cannot take it is named); a step moves each along its own series. Wires, probes and notes in the selection do not count; parts of several types get a hint instead.
+		Added: an E series per part, for a resistor's resistance and a capacitor's capacitance, chosen in its panel with the tolerance IEC 60063's Table 3 recommends it for. IEC 60063 covers resistors and capacitors, so inductors take none until a source for their series is cited. Stored as part series, an optional field: a version 3 reader drops it and reads the same circuit, so the version stays 3. The value need not be one of the series': it is simulated as stored, and the panel says when it is not.
+		Added: stepping through a series: − and + (one undo step per tap), ↑ ↓ in the value field and in the value editor (one step per focus or opening), and a slider over the series' values in the value's decade (one step per drag), always within the field's range. The slider spans one decade so that a fingertip can reach each value (24 positions for E24 across the sidebar); − and + cross decades. The tolerance is shown, not simulated: the value is used exactly, and the hint says so. Tolerances in the simulation are for step 8.2.
+		Added: undo and redo keys reach the board from a slider or a choice (a select), which have no text of their own to undo, as after a drag of the slider.
+		Added: the example E-series values: three red LEDs from 5 V through 150, 220 and 330 Ω, each in E12, carrying 20.4, 14.1 and 9.5 mA at the operating point. Tests/values.js checks the currents, that each branch's voltages add up to the source's 5 V, and that each resistor's V / I is its stored value.
+		Measured for step 2.5 (Node 22.23.5, the development container): 64 of 64 tests; node Tests/bench.js gives the same counts as the baseline.
+		Measured for step 2.5 (headless Chrome for Testing 158 here, 85 scripted checks): mouse; the keyboard alone; a finger alone at iPad portrait width (820 by 1180); the Pencil alone (pen events, hover included, after which a finger only pans); reload; Save (version 3, with series) and Open; a file with a series it does not know; Validate in the worker, 20 of 20; no console errors.
 	*/
 
 	App.start();
