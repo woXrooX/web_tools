@@ -21,12 +21,13 @@ We build it one step at a time, in order. Each step is small enough to finish, t
 
 ### UI and UX
 
-- **Direct.** Place, wire, measure and adjust on the board itself. The sidebar shows only what applies to the selection or the active tool, as in infinite_canvas.
+- **Direct.** Place, wire, measure and adjust on the board itself. The board fills the window, and everything else opens from what it belongs to, in one fixed place (step 2.7).
+- **Form follows function.** Every control and surface is there for a task and takes the shape of its content: the scope is wide because time runs across it, and a part's panel is a column of readings and values. Nothing is there for decoration.
 - **Live.** The circuit always runs. An edit shows its effect at once, and drawing never waits for the engine.
 - **Honest.** A part's model, level, valid range and source are one tap away. Errors name the parts involved, say why in plain words, and offer "Show".
-- **Every input.** Apple Pencil, finger, mouse and keyboard, and each feature is specified for all four. Pencil hover where the browser reports it. Fingertip-sized targets. iPad portrait (about 820 px wide) works.
+- **Every input.** Apple Pencil, finger, mouse and keyboard, and each feature is specified for all four. Pencil hover where the browser reports it. Fingertip-sized targets. iPad portrait (about 820 px wide) and phones (about 390 px wide) work.
 - **Forgiving.** Every change can be undone, everything autosaves, and old files always open.
-- **Calm and part of web_tools.** The core.css tokens, one monochrome accent, red only for errors and destructive actions, Material Symbols Rounded filled icons, plain sentence-case text. Motion only where physics moves (current dots), and it can be turned off.
+- **Calm and part of web_tools.** The core.css tokens, one monochrome accent, red only for errors and destructive actions, Material Symbols Rounded filled icons, plain sentence-case text. Icons come with words: an icon that stands alone shows its name on hover and on long-press, and everywhere else a label sits beside it. Motion only where physics moves (current dots), and it can be turned off. The layout is the tool's own, not infinite_canvas's (step 2.7).
 
 ### DX, for people and AI agents working on the tool
 
@@ -42,9 +43,9 @@ A step is done when all of these hold:
 
 1. Its "Done when" list holds.
 2. Every validation test passes, in the browser (Validate) and, from step 1.1 on, in Node (`node Tests/run.js`). New behavior has its own tests.
-3. Manual tests pass with Pencil, finger, mouse and keyboard, at iPad portrait width, after a reload, and through Save and Open.
+3. Manual tests pass with Pencil, finger, mouse and keyboard, at iPad portrait width and, from step 2.7 on, at phone width, after a reload, and through Save and Open.
 4. No console errors. Files saved before the step still open.
-5. The protocol block is updated (MAP, INVARIANTS, CHECKLISTS, REFERENCES, DECISIONS), and so is the Format for AI text once it exists (step 2.7).
+5. The protocol block is updated (MAP, INVARIANTS, CHECKLISTS, REFERENCES, DECISIONS), and so is the Format for AI text once it exists (step 2.10).
 6. A new capability comes with an example circuit that shows it.
 7. The step is ticked in "At a glance", with the date.
 
@@ -73,7 +74,10 @@ Phase 2 · Editing that keeps up with you
 - [x] 2.4 Net names, power symbols and notes · 2026-12-07
 - [x] 2.5 Values as engineers write them · 2026-12-10
 - [x] 2.6 Adjust and measure while it runs · 2026-12-11
-- [ ] 2.7 Format for AI · **Next**
+- [ ] 2.7 The board fills the window · **Next**
+- [ ] 2.8 The hardware picker
+- [ ] 2.9 Readings first in the panel
+- [ ] 2.10 Format for AI
 
 Phase 3 · Measuring like a lab bench
 
@@ -146,6 +150,8 @@ Phase 9 · Share, teach and scale
 ## Decisions the owner makes along the way
 
 - **2.6** Voltage colours on wires: whether a two-sided scale (negative and positive) may add colours beyond the core.css tokens. Decided 2026-12-11: yes, green above 0 V and red below, as two new core.css tokens (voltage_positive, voltage_negative), with ink_faint at 0 V.
+- **2.7** The layout. Decided 2026-12-11: a canvas-first layout for circuit_simulator only, as each tool may have its own. The board fills the window; surfaces open in fixed places, are never dragged and do not dock for now; the site bar goes; phones are supported.
+- **3.1** Whether the scope, and the instruments after it, may dock (push the board aside) instead of floating over it.
 - **4.4** MOSFET gate capacitance: a charge-conserving model, or ngspice's Meyer model labeled as such.
 - **5.2** Physical colours on the breadboard (resistor bands, wire insulation): an exception to "no new interface colours".
 - **6.9** Which logic family comes first: 74LS (the reference computer's) or 74HC and 74HCT.
@@ -316,13 +322,91 @@ Invisible on its own, but every later step is faster and safer because of it.
 - A capacitor changed during a run keeps its charge, and one held by an ideal source moves exactly the charge the new value needs (tests).
 - Tap readings equal the panel's readings.
 
-### 2.7 Format for AI
+### 2.7 The board fills the window
+
+**Why.** Milestone 1 took infinite_canvas's layout, one sidebar for everything, and the simulator has outgrown it. Measured at step 2.6: the library and a part's panel take turns in one 248 px column; a potentiometer's live readings start 516 px down its panel, out of sight on a 1280 × 720 laptop; the scope covers 24 % of the board's height at 1440 × 900 and 31 % at 1280 × 720; and a phone is left a 142 px board. The instruments, the logic analyzer and the debugger of later phases have nowhere to go. The board is the work, so it gets the window, and the rest appears when it is needed.
+
+**Build**
+
+- The sidebar and the site bar go, and the board fills the window. The way back to web_tools moves into ⋯.
+- A few small controls are always there, each in a fixed place:
+  - top left: the circuit's name, which opens circuits and examples, then undo and redo;
+  - top middle: run or pause, reset, the time and the speed;
+  - top right: ⋯, with Open, Save, Paste, Validate, Clear, Keys and web_tools;
+  - left edge: the tools (Select, Pan, Wire, Probe, Measure, Note), and + to add parts;
+  - bottom right: zoom, Fit, Voltages, Current and the scope.
+- Everything else is a surface that opens from what it belongs to, in one fixed place for each window size (table below). Surfaces are never dragged. One surface per place: opening another in the same place replaces it, and no surface opens from another, as Apple's guidelines ask of popovers (https://developer.apple.com/design/human-interface-guidelines/popovers).
+- Transient surfaces (the library, the menus, the selection's panel) close with Escape, with a tap on empty board, or when the next surface takes their place. Sticky ones (the scope, the measurements) stay until closed, because they are watched while working. The status pill stays while there is something to report.
+- Nothing docks for now. The bottom place has two heights, normal and tall, switched by a button rather than dragged, so the scope has room. Step 3.1 decides whether it may dock.
+- An action bar above the selection: rotate, flip, copy and delete. For touch, it replaces the Copy button of the sidebar's footer (step 2.3).
+- The board knows what is covered. Fit, auto-pan and the board's own labels (the time, the voltage scale, the measurements) use only the free area between open surfaces. Selecting something under a surface pans the board just enough to show it.
+- Places follow the window's width, not the device. From 840 px wide (laptops, desktops, iPad landscape), each surface has the place the table gives it. Below 840 px (iPad portrait, phones), the left, right and bottom places become one bottom sheet with a tab for each open surface, and menus open as sheets. 840 px is where Google's window size classes put the line between medium and expanded (https://developer.android.com/develop/adaptive-apps/guides/use-window-size-classes).
+- Icons with words. The tools are icons alone, because they are used all the time and have keys; hover and long-press show each one's name and key. Everywhere else an icon has a label beside it, and actions that are hard to draw stay as words (Validate, Voltages). A label that appears only on hover fails on touch (Nielsen Norman Group, https://www.nngroup.com/articles/icon-usability/).
+- Nothing moves that is not physics. Surfaces appear at once, with no slide, fade, blur or bounce, and use the core.css tokens for surface, shadow and radius.
+- Keyboard and screen readers: opening a surface moves the focus into it, and Escape returns the focus to what opened it. Tab goes through the places in a fixed order: top left, the run controls, ⋯, the tools, then the open surfaces. Every surface is a labelled region.
+- Today's panels move as they are: the library and quick add into the left place, the selection's panel and the measure list into the right place, the scope into the bottom place, the simulation settings under the run controls, and the status box into the status pill. Steps 2.8 and 2.9 then rework the library and the panel.
+
+| Click or tap | Opens | From 840 px | Below 840 px | Closes |
+| --- | --- | --- | --- | --- |
+| + or `/` | The library and quick add, one picker from step 2.8 | Left, beside the tools | Bottom sheet | When a part is picked, or Escape |
+| A part, wire, probe or note | Its panel, and the action bar | Right | Sheet tab | When deselected |
+| Placing a probe, or the scope button | Scope | Bottom, full width | Sheet tab | Its close button |
+| Wires and parts, with the Measure tool | Readings on the board, and their list | Right | Sheet tab | Clear |
+| The circuit's name | Circuits and examples | Top left | Sheet | A choice, or Escape |
+| The time or the speed | Speed and simulation settings | Under the run controls | Sheet | A choice, or Escape |
+| ⋯ | Open, Save, Paste, Validate, Clear, Keys, web_tools | Top right | Sheet | A choice, or Escape |
+| The status pill | Errors, warnings and notices, with Show | Under the run controls | Sheet | Escape; the pill stays while there is something to report |
+
+**Owner decisions.** Decided 2026-12-11: this layout is for circuit_simulator only, and infinite_canvas keeps its own; the site bar goes, for the board's sake; phones are supported; surfaces open in fixed places, are never dragged and do not dock for now. AGENTS.md asks every tool to start with the shared site bar, so the owner adds an exception there before this step is built. When it is built, the protocol's DECISIONS retires "layout and tooling follow infinite_canvas".
+
+**Done when**
+
+- Every surface in the table opens from its trigger, in its place, and closes as the table says, at 1440 × 900, at 1280 × 720, on an iPad in landscape (1180 × 820) and portrait (820 × 1180), and on a 390 × 844 phone (browser tests).
+- Two surfaces never share a place, and after auto-pan no surface covers the selection or its action bar (tests at every size).
+- With the scope open, the board's free area is larger than at step 2.6 at every one of those sizes (measured).
+- Everything step 2.6 can do can still be done, by Pencil, finger, mouse or keyboard alone, at iPad portrait and phone widths.
+
+### 2.8 The hardware picker
+
+**Why.** Today a part comes from the library or from quick add: two ways to do one job, and neither shows what a part is before it is placed.
+
+**Build**
+
+- One surface for both, opened by + or `/`, with its search field ready. It reads what quick add reads today: `r 4.7k`, `led red`, and `R12` to find a part on the board.
+- Categories as labelled icons. Each part is a tile with its schematic symbol and its name, with recent parts first.
+- Tapping a tile selects it and shows the part before it is placed: its main values, its model and level, its valid range, its ratings and its source. The "Honest" rule's one tap starts here.
+- Place, a second tap or Enter picks the part. The picker closes, and the part stays ready until Escape, so several can be placed in a row, as today.
+- From 840 px wide, the list and the selected part's details sit side by side. Below that, the details open in place in the sheet.
+- Keyboard: the arrow keys move through the tiles, Enter picks, Escape closes.
+
+**Done when**
+
+- Every part can be found and placed from the picker by keyboard alone, by Pencil alone and by finger alone, at every window size of step 2.7.
+- Every number in a part's details comes from its definition in Parts.js, never typed in twice (test).
+
+### 2.9 Readings first in the panel
+
+**Why.** A part's panel puts its explanations before its numbers. RV1's is 423 words long and its live readings start 516 px down, so on a laptop they are out of sight while its wiper turns.
+
+**Build**
+
+- The panel's order: the part's name and type, its live readings, its values, and last its model, level, valid range and source, folded.
+- Each value's explanation moves behind an ⓘ beside the value. Nothing is cut: every word stays one tap away.
+- Live numbers change in place, without shifting anything around them.
+- The same order for wires, probes, notes and several parts selected together.
+
+**Done when**
+
+- At 1280 × 720 and at 390 × 844, every part type's live readings show without scrolling (test).
+- Every explanation the panel shows at step 2.6 is still one tap away (test).
+
+### 2.10 Format for AI
 
 **Why.** An AI can then write circuits for the tool, the way infinite_canvas's spec lets an AI write boards. It also pins the file format down.
 
 **Build**
 
-- A "Format for AI" text in the tool: what a file holds, every part type with its fields, units and defaults, how wires connect (grid points, T junctions, crossings), and two worked examples.
+- A "Format for AI" text in the tool, opened from ⋯: what a file holds, every part type with its fields, units and defaults, how wires connect (grid points, T junctions, crossings), and two worked examples.
 - The loader accepts drifted names where the intent is clear (type aliases) and lists what it repaired.
 - From this step on, AGENTS.md's rule applies: every change to what a file holds updates the spec in the same change.
 
@@ -343,6 +427,8 @@ Invisible on its own, but every later step is faster and safer because of it.
 - A trigger for live viewing: a rising or falling edge at a level, in auto, normal or single mode.
 - Export the data as CSV (SI units, full precision) and the plot as PNG or SVG.
 - Traces draw the solver's accepted points joined by straight lines, and say so.
+
+**Owner decision.** Whether the scope may dock, pushing the board aside instead of floating over it, now that it holds cursors, measurements and a trigger. Until then it floats in the bottom place of step 2.7, with its tall height.
 
 **Done when**
 
@@ -918,6 +1004,7 @@ The protocol's levels (analog, switch, gate, block) become real here, each teste
 
 - **ngspice** (https://ngspice.sourceforge.io): the reference for every analog model and algorithm. Its results are our reference data.
 - **Falstad's CircuitJS** (https://falstad.com/circuit/): immediacy. Sliders that change values while the circuit runs, "View in scope" on any part, circuits shared as links, and embedding in other pages.
+- **EveryCircuit** (https://everycircuit.com): a canvas-first simulator on phones, tablets and the web. Its controls come with the selection, and a knob turns a value while the circuit runs.
 - **LTspice**: the bar for professional analog analysis: its waveform viewer, measurements and parameter steps.
 - **Digital** (https://github.com/hneemann/Digital): test cases inside the circuit, measurement graphs, a single-gate mode for analyzing oscillations, and VHDL and Verilog export.
 - **Logisim-evolution** (https://github.com/logisim-evolution/logisim-evolution): hierarchical subcircuits, a chronogram of signals, and a large component library that includes TTL chips.
