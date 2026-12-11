@@ -78,6 +78,11 @@ class Runner {
 		this.#send({ type: "switch", generation: this.generation, id: id, closed: closed });
 	}
 
+	// New values of elements at the present circuit time, a breakpoint (roadmap step 2.6): changes as Engine.changes gives them.
+	static set_values(changes) {
+		this.#send({ type: "values", generation: this.generation, changes: changes });
+	}
+
 	static set_probes(probes) {
 		this.#send({ type: "probes", generation: this.generation, probes: probes });
 	}

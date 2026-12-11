@@ -24,14 +24,29 @@
 	- body: for two-terminal parts, the stretch of the axis the symbol covers; current dots run on the leads around it.
 	- values: what a person can set, each with its unit and allowed range. Defaults are the part's settings, not physics.
 	  A field with series: true (a resistor's resistance, a capacitor's capacitance) can step through an E series of
-	  IEC 60063 (Series.js, roadmap step 2.5): the part keeps its series' name in part.series, left out for none.
+	  IEC 60063 (Series.js, roadmap step 2.5): the part keeps its series' name in part.series, left out for none. A
+	  field with step (a wiper's position, roadmap step 2.6) steps by it with ↑ ↓ (ten times with Shift), and one with
+	  slider: true has a slider over its whole range in the panel.
 	- about: what the model is and what it leaves out (protocol: "Honest interface").
 	- elements(part, nodes): the netlist elements of the engine (Devices.js) for the nodes of its terminals.
 	- symbol(part, live): drawing primitives in the part's frame. live is the latest reading, or null.
 	- checks(part, reading): ratings the reading exceeds, from the part's datasheet or from the rating a person chose.
+	- reading(part, measure): for a part of more than two terminals, its reading from its elements' measurements
+	  (measure(id) gives an element's { voltage, current, power }, or null for one left out); see reading below.
+	- leads(part): for such a part, where current dots run: [{ terminal, points }], each from its terminal into the
+	  symbol, in the part's frame. A two-terminal part has body instead.
+	- wiper: for a part with a wiper the board can drag (roadmap step 2.6): { key, body: [from, to], tip, tail }, its
+	  value field (0 to 100 %) and its handle, upright at body[0] + (body[1] - body[0]) times the position from y tip to
+	  y tail, in the part's frame (wiper_x).
+	- caption: where its caption is anchored in its frame, when not where a two-terminal part's is.
 	A vendor part takes its model and ratings from Models.js and names their sources.
 
 	Symbols follow the common schematic conventions (IEEE 315 style): zigzag resistor, two-plate capacitor, coil, circle sources.
+	Potentiometers (roadmap step 2.6): the zigzag with the wiper's arrow at its place along it, its lead to terminal 2
+	below; a trimmer's wiper ends in a short bar instead of an arrowhead (IEC 60617, S00562, "Potentiometer with
+	movable contact and pre-set adjustment"); a variable resistor (rheostat) is drawn as a potentiometer whose wiper is
+	joined to its end 2. Terminals are numbered as Bourns numbers them: ends 1 and 3, the wiper 2 (The Potentiometer
+	Handbook, Fig. 2-1).
 	Primitive kinds: line (points), arc (center, radius, start, end), circle (center, radius), text (unrotated), wave
 	(glyph), name (a part's name, centered on its point: it runs along the frame's x axis, level or reading upward, never
 	upside down, in the board's monospace font at name_size grid squares, whose characters are name_advance wide).
@@ -42,7 +57,7 @@ class Parts {
 	/////////// Variables
 
 	// The library's order: within a category, and between results that match a search equally well.
-	static order = ["ground", "resistor", "capacitor", "inductor", "dc_voltage", "pulse_voltage", "sine_voltage", "dc_current", "toggle", "button", "diode_1n4148", "led_red", "net_label", "power"];
+	static order = ["ground", "resistor", "potentiometer", "trimmer", "variable_resistor", "capacitor", "inductor", "dc_voltage", "pulse_voltage", "sine_voltage", "dc_current", "toggle", "button", "diode_1n4148", "led_red", "net_label", "power"];
 
 	// The library's categories, in order (roadmap step 2.1). The library shows only those that have parts.
 	static categories = [
@@ -101,6 +116,62 @@ class Parts {
 				if (Math.abs(reading.power) <= part.values.rating) return [];
 				return [{ level: "rating", message: "Dissipates " + Units.format(Math.abs(reading.power), "watt", 3) + ", more than its " + Units.format(part.values.rating, "watt", 3) + " rating. Short pulses can be within a resistor's pulse rating, which is not modeled." }];
 			}
+		},
+		// Potentiometers (roadmap step 2.6): a track from end 1 to end 3, and a wiper, terminal 2, along it (see the header).
+		potentiometer: {
+			label: "Potentiometer",
+			prefix: "RV",
+			category: "passives",
+			words: "pot wiper knob divider adjustable variable",
+			summary: "Ideal linear potentiometer: a track and a wiper along it. Drag the wiper on the board, also while it runs.",
+			source: "Each stretch of the track Ohm's law in branch form, so 0 Ω at an end is exact (Modified Nodal Analysis, Ho, Ruehli, Brennan, 1975); terminals and the current limits of its rating as Bourns gives them (The Potentiometer Handbook; Trimmer Primer)",
+			terminals: [[0, 0], [2, 2], [4, 0]],
+			box: [0, -0.7, 4, 2],
+			caption: [2, -1.45],
+			wiper: { key: "position", body: [1, 3], tip: 0.42, tail: 1.3 },
+			values: Parts.#track_fields("From end 1 to end 3: the whole track.", "Where the wiper is along the track: 0 % at end 1, 100 % at end 3. Linear: from end 1 to the wiper is this share of the resistance."),
+			about: ["Ideal linear potentiometer: a track of resistance R from end 1 to end 3, and the wiper, terminal 2, a share x of the way from end 1: R x from end 1 to the wiper and R (1 − x) from the wiper to end 3, each Ohm's law. At an end of its travel that stretch is 0 Ω, exactly."].concat(Parts.#track_about()),
+			elements: (part, nodes) => Parts.#tracks(part, nodes),
+			reading: (part, measure) => Parts.#pot_reading(part, measure),
+			leads: (part) => Parts.#pot_leads(part),
+			symbol: (part) => Parts.#pot_symbol(part, "arrow"),
+			checks: (part, reading) => Parts.#track_checks(part, reading)
+		},
+		trimmer: {
+			label: "Trimmer",
+			prefix: "RV",
+			category: "passives",
+			words: "trimpot preset pot potentiometer calibration adjust wiper",
+			summary: "Ideal linear trimmer: a potentiometer set once, with a tool, to calibrate a circuit.",
+			source: "Each stretch of the track Ohm's law in branch form, so 0 Ω at an end is exact (Modified Nodal Analysis, Ho, Ruehli, Brennan, 1975); terminals and the current limits of its rating as Bourns gives them (The Potentiometer Handbook; Trimmer Primer)",
+			terminals: [[0, 0], [2, 2], [4, 0]],
+			box: [0, -0.7, 4, 2],
+			caption: [2, -1.45],
+			wiper: { key: "position", body: [1, 3], tip: 0.5, tail: 1.3 },
+			values: Parts.#track_fields("From end 1 to end 3: the whole track.", "Where the wiper is along the track: 0 % at end 1, 100 % at end 3. Linear: from end 1 to the wiper is this share of the resistance."),
+			about: ["Ideal linear trimmer, the potentiometer's model: a track of resistance R from end 1 to end 3, and the wiper, terminal 2, a share x of the way from end 1: R x from end 1 to the wiper and R (1 − x) from the wiper to end 3. The bar on its wiper marks a preset part, adjusted with a tool."].concat(Parts.#track_about()),
+			elements: (part, nodes) => Parts.#tracks(part, nodes),
+			reading: (part, measure) => Parts.#pot_reading(part, measure),
+			leads: (part) => Parts.#pot_leads(part),
+			symbol: (part) => Parts.#pot_symbol(part, "bar"),
+			checks: (part, reading) => Parts.#track_checks(part, reading)
+		},
+		variable_resistor: {
+			label: "Variable resistor",
+			prefix: "RV",
+			category: "passives",
+			words: "rheostat adjustable pot wiper dimmer",
+			summary: "Ideal variable resistor (rheostat): 0 Ω to its resistance, set by its wiper. Drag the wiper on the board.",
+			source: "A track whose wiper is joined to its end 2: Ohm's law in branch form, so 0 Ω is exact (Modified Nodal Analysis, Ho, Ruehli, Brennan, 1975); the current limits of its rating as Bourns gives them (The Potentiometer Handbook; Trimmer Primer)",
+			terminals: [[0, 0], [4, 0]],
+			body: [1, 3],
+			box: [0, -0.7, 4, 1.3],
+			wiper: { key: "position", body: [1, 3], tip: 0.42, tail: 1.1 },
+			values: Parts.#track_fields("At 100 %: the whole track.", "Where the wiper is along the track: 0 % is 0 Ω, 100 % the whole resistance. Linear."),
+			about: ["Ideal variable resistor (rheostat): a track of resistance R whose wiper is joined to its end 2, so the resistance between its ends is R x, with x the wiper's place along the track: 0 Ω at 0 %, exactly, and R at 100 %."].concat(Parts.#track_about()),
+			elements: (part, nodes) => [{ id: part.id, kind: "track", nodes: nodes, resistance: part.values.resistance * (part.values.position / 100) }],
+			symbol: (part) => Parts.#rheostat_symbol(part),
+			checks: (part, reading) => Parts.#track_checks(part, reading)
 		},
 		capacitor: {
 			label: "Capacitor",
@@ -434,6 +505,34 @@ class Parts {
 		return prefix + number;
 	}
 
+	// A point on the board in grid units, not rounded, in the part's own frame: place undone (its rotation, then its flip).
+	static frame_point(part, gx, gy) {
+		const turns = ((part.rotation % 4) + 4) % 4;
+		const rx = gx - part.x;
+		const ry = gy - part.y;
+		let x = rx;
+		let y = ry;
+		if (turns === 1) {
+			x = ry;
+			y = -rx;
+		}
+		if (turns === 2) {
+			x = -rx;
+			y = -ry;
+		}
+		if (turns === 3) {
+			x = -ry;
+			y = rx;
+		}
+		return [part.flip ? -x : x, y];
+	}
+
+	// Where a part's wiper meets its track along the frame's x axis (the type's wiper, see the header).
+	static wiper_x(part) {
+		const wiper = this.types[part.type].wiper;
+		return wiper.body[0] + (wiper.body[1] - wiper.body[0]) * part.values[wiper.key] / 100;
+	}
+
 	// A point of the part's frame, flipped (when the part is), rotated and placed, in grid units.
 	static place(part, x, y) {
 		const turns = ((part.rotation % 4) + 4) % 4;
@@ -527,6 +626,7 @@ class Parts {
 		const value = (key, unit) => ({ text: Units.format(values[key], unit), key: key });
 		const between = (text) => ({ text: text, key: null });
 		if (part.type === "resistor") return [value("resistance", "ohm")];
+		if (definition.wiper) return [value("resistance", "ohm"), between(", "), value("position", "percent")];
 		if (part.type === "capacitor") return [value("capacitance", "farad")];
 		if (part.type === "inductor") return [value("inductance", "henry")];
 		if (part.type === "dc_voltage") return [value("voltage", "volt")];
@@ -587,9 +687,13 @@ class Parts {
 
 	/*
 		The part's reading: voltage from terminal 0 to 1, current into terminal 0, power absorbed. results: anything with
-		measure(id) giving an element's { voltage, current, power }, such as App's view of a snapshot.
+		measure(id) giving an element's { voltage, current, power }, such as App's view of a snapshot. A part of more than
+		two terminals reads itself (its type's reading), adding terminals, the current into each of its terminals, in
+		order (Circuit.flows and the current dots use them); a potentiometer's is #pot_reading.
 	*/
 	static reading(part, results, elements) {
+		const definition = this.types[part.type];
+		if (definition.reading) return definition.reading(part, (id) => results.measure(id));
 		let current = 0;
 		let power = 0;
 		let voltage = 0;
@@ -608,6 +712,33 @@ class Parts {
 		return definition.checks ? definition.checks(part, reading) : [];
 	}
 
+	/*
+		The live readings a part's panel lists, in order, each { label, key, unit, index, measured }: key names a value of
+		its reading (reading), and index, when given, one of that list (a terminal's current). measured marks those a
+		tap with the measure tool pins on the board (roadmap step 2.6): every current and the power, read from the same
+		reading as the panel's, so both show the same numbers.
+	*/
+	static live_rows(part) {
+		if (this.types[part.type].terminals.length === 3) return [
+			{ label: "Across", key: "voltage", unit: "volt" },
+			{ label: "Wiper", key: "wiper", unit: "volt" },
+			{ label: "Into 1", key: "terminals", index: 0, unit: "ampere", measured: true },
+			{ label: "Into 2", key: "terminals", index: 1, unit: "ampere", measured: true },
+			{ label: "Into 3", key: "terminals", index: 2, unit: "ampere", measured: true },
+			{ label: "Power", key: "power", unit: "watt", measured: true }
+		];
+		return [
+			{ label: "Voltage", key: "voltage", unit: "volt" },
+			{ label: "Current", key: "current", unit: "ampere", measured: true },
+			{ label: "Power", key: "power", unit: "watt", measured: true }
+		];
+	}
+
+	// A live row's value in a reading (live_rows).
+	static live_value(row, reading) {
+		return row.index === undefined ? reading[row.key] : reading[row.key][row.index];
+	}
+
 	// An LED's glow, 0 to 1: proportional to forward current, full at the datasheet's test current (20 mA).
 	static glow(part, current) {
 		return Math.max(0, Math.min(1, current / 0.020));
@@ -617,6 +748,7 @@ class Parts {
 	static icon(type) {
 		const definition = this.types[type];
 		const part = { type: type, x: 0, y: 0, rotation: 0, values: {} };
+		for (const field of definition.values) part.values[field.key] = field.initial;
 		if (definition.state) part.values[definition.state.key] = definition.state.initial;
 		if (definition.named) part.name = this.default_name(type, []);
 		const box = this.box(part);
@@ -673,6 +805,100 @@ class Parts {
 		else if (forward > ratings.forward_current) issues.push({ level: "maximum", message: "Forward current " + Units.format(forward, "ampere", 3) + " exceeds the absolute maximum continuous " + Units.format(ratings.forward_current, "ampere", 3) + '.' + (ratings.peak_forward_current ? " Only short pulses up to " + Units.format(ratings.peak_forward_current, "ampere", 3) + " are allowed (" + ratings.peak_condition + ")." : '') });
 		if (reverse > ratings.reverse_voltage) issues.push({ level: "maximum", message: "Reverse voltage " + Units.format(reverse, "volt", 3) + " exceeds the absolute maximum of " + Units.format(ratings.reverse_voltage, "volt", 3) + '.' });
 		if (ratings.power && reading.power > ratings.power) issues.push({ level: "maximum", message: "Dissipates " + Units.format(reading.power, "watt", 3) + ", over the absolute maximum " + Units.format(ratings.power, "watt", 3) + '.' });
+		return issues;
+	}
+
+	// The resistor's zigzag, from terminal to terminal along the frame's x axis.
+	static #zigzag() {
+		return [[0, 0], [1, 0], [1 + 1 / 6, -0.35], [1.5, 0.35], [1.5 + 1 / 3, -0.35], [2 + 1 / 6, 0.35], [2.5, -0.35], [2.5 + 1 / 3, 0.35], [3, 0], [4, 0]];
+	}
+
+	// The value fields of a part with a track (roadmap step 2.6): its resistance, its wiper's place, its power rating and its wiper's current rating.
+	static #track_fields(resistance_hint, position_hint) {
+		return [
+			{ key: "resistance", label: "Resistance", unit: "ohm", initial: 10e3, min: 1e-3, max: 1e12, hint: resistance_hint },
+			{ key: "position", label: "Wiper", unit: "percent", initial: 50, min: 0, max: 100, step: 1, slider: true, hint: position_hint },
+			{ key: "rating", label: "Power rating", unit: "watt", initial: 0.25, min: 1e-3, max: 1e3, hint: "Of the part you picked, for its whole track (Bourns). The tool warns when a stretch of the track carries more current than the whole track carries at this power." },
+			{ key: "wiper_rating", label: "Wiper current rating", unit: "ampere", initial: 0.1, min: 1e-6, max: 100, hint: "From the datasheet of the part you picked. Bourns names 100 mA as common for wirewound and cermet parts." }
+		];
+	}
+
+	// What every part with a track says about its model (roadmap step 2.6), after its first line.
+	static #track_about() {
+		return [
+			"Turned while it runs, its wiper moves at that instant, a breakpoint: each stretch of the track steps to its new resistance, and the circuit goes on from there.",
+			"Ratings (Bourns, The Potentiometer Handbook and Trimmer Primer): the power rating is for the whole track, so no stretch of it may carry more than √(P / R), the current that dissipates P in the whole track; and the wiper carries at most its own current rating. The tool warns past either.",
+			"Not modeled: tapers other than linear (log, reverse log), the small resistance a real track keeps at the ends of its travel, resolution and wiper noise, tolerance, temperature coefficient."
+		];
+	}
+
+	// A potentiometer's two stretches of track (Track in Devices.js), for x its wiper's place: from end 1 to the wiper, R x, as part id .1; from the wiper to end 3, R (1 - x), as .3.
+	static #tracks(part, nodes) {
+		const share = part.values.position / 100;
+		return [
+			{ id: part.id + ".1", kind: "track", nodes: [nodes[0], nodes[1]], resistance: part.values.resistance * share },
+			{ id: part.id + ".3", kind: "track", nodes: [nodes[1], nodes[2]], resistance: part.values.resistance * (1 - share) }
+		];
+	}
+
+	/*
+		A potentiometer's reading, from its two stretches of track (#tracks): voltage, end 3's from end 1, and wiper, the
+		wiper's from end 1, both measured from end 1 as the wiper's place is; current into end 1 and power absorbed, as
+		a two-terminal part has them; terminals, the current into end 1, the wiper and end 3; tracks, the current along
+		each stretch, from end 1 toward the wiper and from the wiper toward end 3. A stretch left out (its two ends on
+		one net, Circuit.compile) reads 0.
+	*/
+	static #pot_reading(part, measure) {
+		const none = { voltage: 0, current: 0, power: 0 };
+		const one = measure(part.id + ".1") || none;
+		const three = measure(part.id + ".3") || none;
+		return { voltage: -(one.voltage + three.voltage), wiper: -one.voltage, current: one.current, power: one.power + three.power, terminals: [one.current, three.current - one.current, -three.current], tracks: [one.current, three.current] };
+	}
+
+	// Where a potentiometer's current dots run: in from each end along its lead to the track, and up the wiper's lead to its place along the track.
+	static #pot_leads(part) {
+		const wiper = this.types[part.type].wiper;
+		const x = this.wiper_x(part);
+		return [
+			{ terminal: 0, points: [[0, 0], [1, 0]] },
+			{ terminal: 1, points: [[2, 2], [2, wiper.tail], [x, wiper.tail], [x, wiper.tip]] },
+			{ terminal: 2, points: [[4, 0], [3, 0]] }
+		];
+	}
+
+	// A potentiometer's symbol: the zigzag, and the wiper's lead from terminal 2 to its place along the track, ending in an arrowhead, or for a trimmer a short bar (see the header).
+	static #pot_symbol(part, end) {
+		const wiper = this.types[part.type].wiper;
+		const x = this.wiper_x(part);
+		const head = end === "bar" ? [[x - 0.28, wiper.tip], [x + 0.28, wiper.tip]] : [[x - 0.2, wiper.tip + 0.36], [x, wiper.tip], [x + 0.2, wiper.tip + 0.36]];
+		return [{ line: this.#zigzag() }, { line: [[2, 2], [2, wiper.tail], [x, wiper.tail], [x, wiper.tip]] }, { line: head }];
+	}
+
+	// A variable resistor's symbol: the zigzag, and the wiper's arrow at its place along it, its lead joined to end 2 (see the header).
+	static #rheostat_symbol(part) {
+		const wiper = this.types[part.type].wiper;
+		const x = this.wiper_x(part);
+		return [
+			{ line: this.#zigzag() },
+			{ line: [[x, wiper.tip], [x, wiper.tail], [3.5, wiper.tail], [3.5, 0]] },
+			{ line: [[x - 0.2, wiper.tip + 0.36], [x, wiper.tip], [x + 0.2, wiper.tip + 0.36]] }
+		];
+	}
+
+	/*
+		A track's ratings (roadmap step 2.6), as Bourns gives them (The Potentiometer Handbook, chapter 3; Trimmer
+		Primer, "Power and Current Ratings"): the power rating is for the whole track, so a stretch of it may carry at
+		most √(P / R), the current that dissipates P in the whole track; and the wiper at most its own current rating. A
+		variable resistor's one current is both. reading: a potentiometer's (#pot_reading) or a two-terminal part's.
+	*/
+	static #track_checks(part, reading) {
+		const values = part.values;
+		const issues = [];
+		const limit = Math.sqrt(values.rating / values.resistance);
+		const along = Math.max(...(reading.tracks || [reading.current]).map((current) => Math.abs(current)));
+		if (along > limit) issues.push({ level: "rating", message: "Carries " + Units.format(along, "ampere", 3) + " along its track, more than " + Units.format(limit, "ampere", 3) + ", the current that dissipates its " + Units.format(values.rating, "watt", 3) + " rating in the whole track: the rating is for the whole track, so no stretch of it may carry more (Bourns)." });
+		const wiper = Math.abs(reading.terminals ? reading.terminals[1] : reading.current);
+		if (wiper > values.wiper_rating) issues.push({ level: "rating", message: "Its wiper carries " + Units.format(wiper, "ampere", 3) + ", more than its " + Units.format(values.wiper_rating, "ampere", 3) + " wiper current rating." });
 		return issues;
 	}
 

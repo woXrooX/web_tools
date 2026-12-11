@@ -7,6 +7,9 @@
 	- setup() allocates the device's extra unknowns and states, and reserves every matrix entry its load() can ever stamp, in any mode or state (engine.reserve, engine.reserve_conductance), as SPICE devices allocate their matrix elements in setup. The sparse matrix's pattern is fixed when the engine is built.
 	- load() stamps the device, linearized at the engine's present solution, into the engine's matrix and right-hand side. A nonlinear current i(v) is stamped as its slope g plus the current source i(v0) - g v0, so at v0 the stamp gives i(v0) exactly.
 	- measure() reads an accepted solution. It never changes the engine.
+	- update(element) takes an element's new values at the present circuit time, a breakpoint (roadmap step 2.6:
+	  Engine.set_values). It changes only values, never the matrix's pattern, and its comment states the physics of
+	  the instant: what the device keeps across it. A device without update (the diode) is never changed while running.
 	The engine's helpers (stamp, integrate, voltage) are described in Engine.js.
 */
 
@@ -39,9 +42,75 @@ class Resistor {
 		engine.stamp_conductance(this.nodes[0], this.nodes[1], this.conductance);
 	}
 
+	// A new resistance: Ohm's law holds with it from that instant. A resistor keeps nothing, so its current steps.
+	update(element) {
+		this.resistance = element.resistance;
+		this.conductance = 1 / element.resistance;
+	}
+
 	measure(engine) {
 		const voltage = engine.voltage(this.nodes[0]) - engine.voltage(this.nodes[1]);
 		const current = voltage * this.conductance;
+		return { voltage: voltage, current: current, power: voltage * current };
+	}
+}
+
+/*
+	A stretch of a potentiometer's resistive track, between one end and the wiper (roadmap step 2.6). Ohm's law in
+	branch form, v_a - v_b - R i = 0, with its current a branch unknown of the MNA system, as a voltage source's is
+	(Ho, Ruehli, Brennan, 1975). So R may be 0: a wiper at the end of its travel shorts that stretch exactly, with no
+	smallest resistance made up, and every value stamps the same entries, so turning the wiper never changes the
+	matrix's pattern. At 0 Ω it is a short, as a closed switch is, and Topology.js treats it so.
+*/
+class Track {
+	/////////////////////////// Object
+
+	/////////// Variables
+
+	id = '';
+	nodes = null;
+	resistance = 0;
+	branch = 0;
+
+
+	/////////// APIs
+
+	constructor(element) {
+		this.id = element.id;
+		this.nodes = element.nodes;
+		this.resistance = element.resistance;
+	}
+
+	setup(engine) {
+		this.branch = engine.add_branch();
+		const a = engine.row(this.nodes[0]);
+		const b = engine.row(this.nodes[1]);
+		engine.reserve(a, this.branch);
+		engine.reserve(b, this.branch);
+		engine.reserve(this.branch, a);
+		engine.reserve(this.branch, b);
+		engine.reserve(this.branch, this.branch);
+	}
+
+	load(engine) {
+		const a = engine.row(this.nodes[0]);
+		const b = engine.row(this.nodes[1]);
+		const j = this.branch;
+		engine.stamp(a, j, 1);
+		engine.stamp(b, j, -1);
+		engine.stamp(j, a, 1);
+		engine.stamp(j, b, -1);
+		engine.stamp(j, j, -this.resistance);
+	}
+
+	// A new resistance, as the wiper moves: Ohm's law holds with it from that instant, as for a resistor.
+	update(element) {
+		this.resistance = element.resistance;
+	}
+
+	measure(engine) {
+		const voltage = engine.voltage(this.nodes[0]) - engine.voltage(this.nodes[1]);
+		const current = engine.solution[this.branch];
 		return { voltage: voltage, current: current, power: voltage * current };
 	}
 }
@@ -83,6 +152,20 @@ class Capacitor {
 		const current = engine.state0[this.state + 1];
 		engine.stamp_conductance(this.nodes[0], this.nodes[1], conductance);
 		engine.stamp_current(this.nodes[0], this.nodes[1], current - conductance * voltage);
+	}
+
+	/*
+		A new capacitance. The capacitor keeps its charge: the history the integration formula reads holds charges, q,
+		never voltages, so the first point after the breakpoint has q = C_new v and a current (q - q_before) / h. Where
+		nothing holds the voltage, that current is finite, the charge moves only by it times the short step, and so the
+		voltage jumps to q / C_new. Where an ideal source holds the voltage (directly, or through a loop of sources,
+		closed switches and other capacitors), the charge must jump to C_new v instead, and that first step, backward
+		Euler, moves exactly (C_new - C_old) v as one large current, as when an ideal switch closes onto a capacitor;
+		the second backward Euler step brings the current back to what the circuit draws (Engine.js, the header).
+		Validation: "Capacitor changed while running" and "Capacitor changed across a source".
+	*/
+	update(element) {
+		this.capacitance = element.capacitance;
 	}
 
 	measure(engine) {
@@ -145,6 +228,17 @@ class Inductor {
 		const voltage = engine.state0[this.state + 1];
 		engine.stamp(j, j, -resistance);
 		engine.stamp_rhs(j, voltage - resistance * current);
+	}
+
+	/*
+		A new inductance. The inductor keeps its flux linkage, φ = L i, as a capacitor keeps its charge: where nothing
+		holds its current, the current jumps to φ / L_new. Where the circuit holds the current (an ideal current source in
+		series, with no other path), the flux must jump to L_new i instead, and the first backward Euler step after the
+		breakpoint puts exactly (L_new - L_old) i of flux across it as one large voltage. Validation: "Inductor changed
+		while running" and "Inductor changed under a current source".
+	*/
+	update(element) {
+		this.inductance = element.inductance;
 	}
 
 	measure(engine) {
@@ -258,6 +352,14 @@ class Source {
 		return Source.corner_after(this.waveform, time);
 	}
 
+	/*
+		A new waveform. A source keeps nothing: from that instant its value is the new waveform's at the circuit time, as
+		if it had always been the new one, so its value steps, and a sine's phase or a pulse train's timing jumps.
+	*/
+	update(element) {
+		this.waveform = element.waveform;
+	}
+
 	measure(engine) {
 		const voltage = engine.voltage(this.nodes[0]) - engine.voltage(this.nodes[1]);
 		const current = this.type === "voltage" ? engine.solution[this.branch] : Source.value(this.waveform, engine.time);
@@ -312,6 +414,11 @@ class Switch {
 			return;
 		}
 		engine.stamp(j, j, 1);
+	}
+
+	// A move of the switch, as set_switch makes it.
+	update(element) {
+		this.closed = Boolean(element.closed);
 	}
 
 	measure(engine) {

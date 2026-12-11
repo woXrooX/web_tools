@@ -8,7 +8,9 @@
 	version: the version of this format the file was written in (see "Versions"). Default 1.
 	name: text, optional. Save writes it; Open names the new circuit after it, or after the file when it is missing.
 	parts: a list of { id, type, x, y, rotation, flip, values, name, series }.
-	part type: a key of Parts.types.
+	part type: a key of Parts.types. Since roadmap step 2.6, potentiometer, trimmer and variable_resistor too, whose
+	values hold their wiper's place, position, in percent (0 to 100); a reader older than that leaves them out and says
+	so, as for any type it does not know, so the format stays version 3.
 	part id: text, unique. Default: the type's prefix and the next free number, as R3.
 	part x and y: integers, the grid point that the part's terminal offsets (Parts.types) start from. Default 0.
 	part rotation: quarter turns clockwise on the screen, 0 to 3. Default 0.
@@ -61,6 +63,13 @@
 	no ground carries no current (Kirchhoff's current law at that open end), so it is left out of the netlist and
 	reported, not simulated. A marker that touches nothing at all, no wire and no terminal, is lone: it connects nothing
 	there, and is reported.
+	Potentiometers (roadmap step 2.6): a part of three terminals carries current between any two of them that reach
+	something, so it is left out only when fewer than two do. An open end of it is a node of its own, which only its
+	track touches: no current flows there, and its voltage is the track's at that end, as a real open pin's is. A
+	stretch of track whose two ends are on one net (a wiper wired to the end beside it) is left out of the netlist: at
+	any resistance above 0 it carries no current, since its ends are at one voltage, and at 0 Ω, its wiper at that end,
+	ideal parts do not determine how the current divides between it and the wire, as around a loop of wires; left out,
+	the wire carries it all.
 
 	Wire currents (flows): inside a node, the wires form a graph. The current a part terminal draws or gives enters it at
 	that point. On a wire segment that is a bridge of this graph, the current is fixed by Kirchhoff's current law alone.
@@ -92,7 +101,8 @@ class Circuit {
 		{ id: "junctions", name: "Junctions and crossings", about: "A 5 V rail feeds two branches of 150 Ω and a red LED, about 20.4 mA each. The first leaves the middle of the rail at a T junction, marked with a dot; the second turns down from the rail's end, a corner without one. The wire of a 3.3 V circuit crosses both branches with no dot: crossings never connect, so its LED carries about 20.0 mA from its own source alone. Touch a wire to see its whole net.", build: () => Circuit.#junctions_example() },
 		{ id: "rc_line", name: "RC line, 500 sections", about: "A 5 V square wave into 500 sections of 1 kΩ and 4 pF, like a long wire with resistance and capacitance in 500 lumped steps: each section delays and rounds the edges more. The scope shows the input and the line a quarter, half and three quarters along, and at its end. 502 unknowns, solved by the sparse LU with no fill-in.", build: () => Circuit.#rc_line_example() },
 		{ id: "names", name: "Net names and notes", about: "A 5 V source feeds the net +5V through switch S1. Power symbols only name that net: the LED branch and a divider of two 10 kΩ get it from symbols of the same name, with no wire, and V1 still drives it. Net labels named MID join a 100 nF capacitor to the divider's middle. Tap S1: the LED carries about 20.4 mA, and P1 shows MID charge to 2.5 V with a time constant of 0.5 ms. Notes on the board say the same.", build: () => Circuit.#names_example() },
-		{ id: "series", name: "E-series values", about: "Three red LEDs from 5 V through 150 Ω, 220 Ω and 330 Ω, values of the E12 series (IEC 60063, for ±10 % parts): about 20.4, 14.1 and 9.5 mA. Select a resistor and step it through E12 with − and +, its slider, or ↑ ↓ in its value; select all three to set or step them together. Tap a value on the board to type one: SI prefixes and the RKM code of IEC 60062 both work, as 4.7k or 4k7.", build: () => Circuit.#series_example() }
+		{ id: "series", name: "E-series values", about: "Three red LEDs from 5 V through 150 Ω, 220 Ω and 330 Ω, values of the E12 series (IEC 60063, for ±10 % parts): about 20.4, 14.1 and 9.5 mA. Select a resistor and step it through E12 with − and +, its slider, or ↑ ↓ in its value; select all three to set or step them together. Tap a value on the board to type one: SI prefixes and the RKM code of IEC 60062 both work, as 4.7k or 4k7.", build: () => Circuit.#series_example() },
+		{ id: "adjust", name: "Adjust while it runs", about: "A 10 kΩ potentiometer, RV1, divides 5 V; its wiper feeds 10 µF through 10 kΩ, so P2 follows P1 with a time constant of 125 ms at the middle. A 1 kΩ variable resistor, RV2, sets a red LED's current through 150 Ω: about 4.9 mA at the middle, 20.4 mA at 0 %. Drag a wiper while it runs, and the circuit goes on from where it was; Measure (M) pins voltages and currents on the board, and Voltages colours the wires by their voltage.", build: () => Circuit.#adjust_example() }
 	];
 
 	// #migrations[n] turns a document of version n into version n + 1 (see "Versions").
@@ -476,7 +486,8 @@ class Circuit {
 		for (const part of document.parts) {
 			if (Parts.types[part.type].marker) continue;
 			const roots = Parts.terminals(part).map(([x, y]) => find(this.key(x, y)));
-			if (roots.some((root) => touches.get(root) < 2 && !ground_roots.has(root))) {
+			const open = roots.filter((root) => touches.get(root) < 2 && !ground_roots.has(root)).length;
+			if (open && roots.length - open < 2) {
 				open_parts.push(part.id);
 				continue;
 			}
@@ -485,7 +496,8 @@ class Circuit {
 				return node_of_root.get(root);
 			});
 			part_nodes.set(part.id, nodes);
-			const list = Parts.elements(part, nodes);
+			// A track whose two ends are on one net is left out (see "Potentiometers" above).
+			const list = Parts.elements(part, nodes).filter((element) => element.kind !== "track" || element.nodes[0] !== element.nodes[1]);
 			part_elements.set(part.id, list);
 			elements.push(...list);
 		}
@@ -539,8 +551,9 @@ class Circuit {
 	/*
 		Current on every wire segment, from the part readings: Map(segment index -> { current, determined }).
 		current flows from the segment's from point to its to point. readings: Map(part id -> { current }), the current
-		entering each two-terminal part at terminal 0. The hidden links (see "Wire currents") carry current too, but have
-		no segment, so they are not in the result.
+		entering each two-terminal part at terminal 0, or for a part of more terminals { terminals }, the current into
+		each (Parts.reading). The hidden links (see "Wire currents") carry current too, but have no segment, so they are
+		not in the result.
 	*/
 	static flows(compiled, readings) {
 		const result = new Map();
@@ -552,7 +565,7 @@ class Circuit {
 				const reading = readings.get(terminal.part);
 				if (!reading) continue;
 				// Current into the wires at this point: what the part gives out through this terminal.
-				const into_part = terminal.index === 0 ? reading.current : -reading.current;
+				const into_part = reading.terminals ? reading.terminals[terminal.index] : terminal.index === 0 ? reading.current : -reading.current;
 				sums.set(terminal.key, sums.get(terminal.key) - into_part);
 			}
 			for (let index = component.order.length - 1; index > 0; index--) {
@@ -755,6 +768,49 @@ class Circuit {
 			{ id: "N1", x: 3, y: 15, text: "Tap a value on the board to type a new one.\nIt reads 4.7k and 100n, and the RKM code of IEC 60062:\n4k7, 2R2, 1M5, 4n7." },
 			{ id: "N2", x: 3, y: 19, text: "R1, R2 and R3 step through E12: select one,\nthen − and +, its slider, or ↑ ↓ in its value.\nSelect all three to change them together." }
 		];
+		return document;
+	}
+
+	/*
+		Adjust and measure while it runs (roadmap step 2.6). A 5 V rail. RV1, a 10 kΩ potentiometer, from ground (end 1)
+		up to the rail (end 3, by a wire to a T), its wiper through R1, 10 kΩ, into C1, 10 µF: P1 probes the wiper, P2 C1. RV2, a 1 kΩ
+		variable resistor of 0.5 W, then R2, 150 Ω, and a red LED to ground. Both wipers at 50 %. It runs at 0.1 s of
+		circuit time per second, so C1's time constant, 125 ms at the middle, takes about a second to watch. Two notes
+		say what to drag and how to measure.
+	*/
+	static #adjust_example() {
+		const document = this.empty();
+		const add = (type, x, y, rotation, values) => {
+			const part = Parts.create(type, x, y, document.parts);
+			part.rotation = rotation;
+			Object.assign(part.values, values || {});
+			document.parts.push(part);
+		};
+		add("dc_voltage", 4, 4, 1, { voltage: 5 });
+		add("ground", 4, 8, 0);
+		add("potentiometer", 13, 10, 3, { resistance: 10e3, position: 50 });
+		add("ground", 13, 10, 0);
+		add("resistor", 17, 8, 0, { resistance: 10e3 });
+		add("capacitor", 23, 8, 1, { capacitance: 10e-6 });
+		add("ground", 23, 12, 0);
+		add("variable_resistor", 30, 4, 1, { resistance: 1000, position: 50, rating: 0.5 });
+		add("resistor", 30, 9, 1, { resistance: 150 });
+		add("led_red", 30, 14, 1);
+		add("ground", 30, 18, 0);
+		document.wires = [
+			{ id: "W1", points: [[4, 4], [30, 4]] },
+			{ id: "W2", points: [[13, 6], [13, 4]] },
+			{ id: "W3", points: [[15, 8], [17, 8]] },
+			{ id: "W4", points: [[21, 8], [23, 8]] },
+			{ id: "W5", points: [[30, 8], [30, 9]] },
+			{ id: "W6", points: [[30, 13], [30, 14]] }
+		];
+		document.probes = [{ id: "P1", x: 15, y: 8 }, { id: "P2", x: 23, y: 8 }];
+		document.notes = [
+			{ id: "N1", x: 3, y: 21, text: "Drag a wiper's arrow, even while it runs: RV1 sets the voltage C1 follows,\nRV2 dims the LED. Each drag is one undo step." },
+			{ id: "N2", x: 3, y: 24, text: "Measure (M): tap a wire for its voltage, a second wire for the voltage between them,\na part for its current and power. Voltages colours every wire by its voltage." }
+		];
+		document.settings.rate = 0.1;
 		return document;
 	}
 

@@ -5,6 +5,7 @@
 	Simulation lifecycle. The engine runs in a background worker, or on the page when no worker can start (Runner.js), and
 	answers with snapshots of its results (Simulation.js); this file never holds the engine itself.
 	- Every edit compiles the document (Circuit.compile) and checks its structure (Topology.check), then loads the netlist into the simulation, which solves its DC operating point: the circuit as if it had been powered forever. That is t = 0. Until its snapshot arrives, the readout says it is solving.
+	- Except, once circuit time has passed t = 0 (roadmap step 2.6): an edit that changes only values (Engine.changes: a wiper turned, a resistance, a capacitance, a source's voltage) is a breakpoint at the present circuit time, as a switch's move is. The circuit is checked again as a transient and goes on from its present state with the new values (Runner.set_values; each device's physics of the instant is in Devices.js). While paused, the new values, as a switch's move, act when it runs, and the readout says so. Any other edit, or one at t = 0, before any time has passed, loads the circuit again from its new operating point. Reset always does.
 	- While running, the simulation is asked for rate times the wall-clock time since the last request, within a budget of its thread's time, one request at a time, once per animation frame. In the worker, an answer that fell short of its request (the budget ran out) is followed by the next request at once, so a slow circuit keeps the worker busy without waiting for frames. When the engine cannot keep up, circuit time falls behind and the readout says so, with the rate actually reached. A hidden page asks for nothing. The physics never depends on the frame rate (protocol).
 	- Flipping a switch is a breakpoint at the present circuit time; the circuit is checked again with the switch in its new position, as a transient (capacitors hold their charge), before the engine continues.
 	- Live readings, the scope and the current dots come from the latest snapshot: readings and voltages at its time point, and every accepted time point since the one before for the scope.
@@ -51,6 +52,16 @@
 	built again. Everything from a field's focus to its blur, from the value editor's opening to its closing, or from
 	the slider's first move to its release, is one undo step; a tap of − or + is one.
 
+	Adjust and measure (roadmap step 2.6). A potentiometer's, trimmer's or variable resistor's wiper has a slider in its
+	panel and a handle on the board (Editor.js): each drag is one undo step, and while it runs each move is a
+	breakpoint. The measure tool (M) pins readings on the board: a tap on a wire or a part's end gives its net's voltage
+	to ground (A), a second the voltage between the two (B, and A − B), a tap on a part its currents and power; a tap on
+	empty board, or Escape, clears them. Every reading is formatted from the same live values as the panel's, so a tap
+	and the panel show the same text; the Measure section of the sidebar lists them. They stay while other tools are
+	used, until cleared or another circuit opens. Voltages colours every wire by its voltage, from the voltage_negative
+	token through ink_faint at 0 V to voltage_positive, on a scale of ± the largest voltage since the circuit was loaded,
+	rounded up to 1, 2 or 5 times a power of ten (#voltage_scale), with its legend on the board.
+
 	Copy and paste (roadmap step 2.3), as in infinite_canvas. The in-page clipboard (#clipboard) is a copy ready to
 	paste (Clipboard.js); it outlives a switch to another circuit. Copy and cut also write its text, a circuit file's,
 	to the system clipboard, for other tabs. Ctrl + C, X and V work through the browser's copy, cut and paste events,
@@ -86,6 +97,8 @@ class App {
 		hand: "M402-40q-30 0-56-13.5T303-92L67-438q-8-12-7-26t12-24q19-19 45-22t47 12l116 81v-383q0-17 11.5-28.5T320-840q17 0 28.5 11.5T360-800v320h80v-400q0-17 11.5-28.5T480-920q17 0 28.5 11.5T520-880v400h80v-360q0-17 11.5-28.5T640-880q17 0 28.5 11.5T680-840v360h80v-280q0-17 11.5-28.5T800-800q17 0 28.5 11.5T840-760v560q0 66-47 113T680-40H402Z",
 		wire: "M200-120q-17 0-28.5-11.5T160-160v-40q-11-11-25.5-17.5T120-240v-120q0-17 11.5-28.5T160-400h40v-280q0-66 47-113t113-47q66 0 113 47t47 113v400q0 33 23.5 56.5T600-200q33 0 56.5-23.5T680-280v-280h-40q-17 0-28.5-11.5T600-600v-120q0-16 14.5-22.5T640-760v-40q0-17 11.5-28.5T680-840h80q17 0 28.5 11.5T800-800v40q11 11 25.5 17.5T840-720v120q0 17-11.5 28.5T800-560h-40v280q0 66-47 113t-113 47q-66 0-113-47t-47-113v-400q0-33-23.5-56.5T360-760q-33 0-56.5 23.5T280-680v280h40q17 0 28.5 11.5T360-360v120q0 16-14.5 22.5T320-200v40q0 17-11.5 28.5T280-120h-80Z",
 		probe: "M110-250q-13-13-13-30t13-30l213-213q23-23 57-23t57 23l103 103 256-289q11-13 28.5-13t29.5 12q11 11 11.5 26.5T855-656L596-364q-23 26-57 27.5T480-360L380-460 170-250q-13 13-30 13t-30-13Z",
+		// "speed", for the measure tool.
+		measure: "M418-340q25 25 63 23.5t55-27.5l169-253q9-14-2.5-25.5T677-625L424-456q-26 18-28.5 54.5T418-340ZM204-160q-22 0-40.5-9.5T134-198q-26-47-40-97.5T80-400q0-83 31.5-156T197-683q54-54 127-85.5T480-800q82 0 154 31t126 84.5q54 53.5 86 125T879-406q1 55-12.5 107.5T825-198q-11 19-29.5 28.5T755-160H204Z",
 		play: "M320-273v-414q0-17 12-28.5t28-11.5q5 0 10.5 1.5T381-721l326 207q9 6 13.5 15t4.5 19q0 10-4.5 19T707-446L381-239q-5 3-10.5 4.5T360-233q-16 0-28-11.5T320-273Z",
 		pause: "M640-200q-33 0-56.5-23.5T560-280v-400q0-33 23.5-56.5T640-760q33 0 56.5 23.5T720-680v400q0 33-23.5 56.5T640-200Zm-320 0q-33 0-56.5-23.5T240-280v-400q0-33 23.5-56.5T320-760q33 0 56.5 23.5T400-680v400q0 33-23.5 56.5T320-200Z",
 		restart: "M393-132q-103-29-168-113.5T160-440q0-57 19-108.5t54-94.5q11-12 27-12.5t29 12.5q11 11 11.5 27T290-586q-24 31-37 68t-13 78q0 81 47.5 144.5T410-209q13 4 21.5 15t8.5 24q0 20-14 31.5t-33 6.5Zm174 0q-19 5-33-7t-14-32q0-12 8.5-23t21.5-15q75-24 122.5-87T720-440q0-100-70-170t-170-70h-3l16 16q11 11 11 28t-11 28q-11 11-28 11t-28-11l-84-84q-6-6-8.5-13t-2.5-15q0-8 2.5-15t8.5-13l84-84q11-11 28-11t28 11q11 11 11 28t-11 28l-16 16h3q134 0 227 93t93 227q0 109-65 194T567-132Z",
@@ -147,6 +160,14 @@ class App {
 	// The value fields shown now (#value_field, #series_rows), each { sync } that shows its parts' values again; and the value editor on the board while it is open: { part, field, shown (its text when nobody types), session }.
 	static #value_views = [];
 	static #value_editing = null;
+	// What the simulation was loaded with (roadmap step 2.6): { options, max_step }, so an edit that changes neither goes on at a breakpoint (#update); null when nothing is loaded.
+	static #loaded = null;
+	// True from values or a switch's move sent while paused until the next stretch of circuit time is solved: the readout says the change acts when it runs.
+	static #pending_values = false;
+	// The largest voltage of any node, in magnitude, since the circuit was loaded: the wire colours' scale (#voltage_scale).
+	static #voltage_peak = 0;
+	// What the measure tool pins on the board (measure_at): a and b, each { point: a grid point, key: a point of its net that compile registers } or null, and parts, part ids.
+	static #measure = { a: null, b: null, parts: [] };
 	// Material Symbols' title icon, as infinite_canvas's text tool has it, for the note tool.
 	static #note_icon = "M420-680H260q-25 0-42.5-17.5T200-740q0-25 17.5-42.5T260-800h440q25 0 42.5 17.5T760-740q0 25-17.5 42.5T700-680H540v460q0 25-17.5 42.5T480-160q-25 0-42.5-17.5T420-220v-460Z";
 
@@ -190,13 +211,14 @@ class App {
 	}
 
 	/*
-		After any change. kind: "edit" (parts, wires or values: compile again and restart from the new operating point),
-		"values" (values set from a value field, which keeps the focus: the same as edit, but the panel stays, and the
-		fields that show values catch up), "series" (parts' series only, from their fields: no part of the circuit, so it
-		runs on, and the panel stays), "probes" (the scope only), "notes" (notes only, or after an undo parts' series
-		only, which are no part of the circuit: it runs on), "preview" (a drag in progress: draw, but do not solve until it
-		ends), "unchanged" (the document is as it was: a drag ended where it began, or a wire drawn by taps started or was
-		dropped, which changes what undo does). Any other kind ("view") saves and draws.
+		After any change. kind: "edit" (parts, wires or values: compile again, then restart from the new operating point,
+		or go on at a breakpoint when only values changed while it runs: #update), "values" (values set from a value
+		field or a wiper, which keeps the focus: the same as edit, but the panel stays, and the fields that show values
+		catch up), "series" (parts' series only, from their fields: no part of the circuit, so it runs on, and the panel
+		stays), "probes" (the scope only), "notes" (notes only, or after an undo parts' series only, which are no part of
+		the circuit: it runs on), "preview" (a drag in progress: draw, but do not solve until it ends), "unchanged" (the
+		document is as it was: a drag ended where it began, or a wire drawn by taps started or was dropped, which changes
+		what undo does). Any other kind ("view") saves and draws.
 	*/
 	static changed(kind) {
 		if (kind === "preview") {
@@ -211,7 +233,7 @@ class App {
 			this.request_draw();
 			return;
 		}
-		if (kind === "edit" || kind === "values") this.#rebuild();
+		if (kind === "edit" || kind === "values") this.#update();
 		if (kind === "probes") this.#reset_scope();
 		if (kind === "edit" || kind === "values" || kind === "series" || kind === "probes" || kind === "notes") this.#pristine = false;
 		this.#schedule_save(true);
@@ -358,7 +380,7 @@ class App {
 		this.#close_value_editor(true);
 		const elements = this.#elements;
 		this.#value_editing = { part: part, field: field, shown: this.#value_text([part], field), session: { remembered: false } };
-		elements.value_label.textContent = part.id + " · " + field.label + (part.series && field.series ? " · " + part.series + ", ↑ ↓ step" : '');
+		elements.value_label.textContent = part.id + " · " + field.label + (part.series && field.series ? " · " + part.series + ", ↑ ↓ step" : '') + (field.step ? " · ↑ ↓ " + Units.format(field.step, field.unit) + ", with Shift " + Units.format(10 * field.step, field.unit) : '');
 		elements.value_input.value = this.#value_editing.shown;
 		elements.value_input.setAttribute("aria-label", part.id + ' ' + field.label.toLowerCase());
 		this.#show_value_error(null);
@@ -439,9 +461,63 @@ class App {
 		}
 		else {
 			Runner.set_switch(part.id, Boolean(part.values.closed));
+			if (!this.running) this.#pending_values = true;
+			// The netlist the simulation now runs, for the next edit's changes (#update): only the switch differs.
+			this.compiled = compiled;
 		}
 		this.refresh_panel();
 		this.#update_chrome();
+		this.request_draw();
+	}
+
+	/*
+		Sets a wiper's place, in percent, from its handle on the board (Editor.js, roadmap step 2.6), as its panel's
+		slider does: the first change of a session (a drag) takes the undo step. Returns why it was refused, or null.
+	*/
+	static set_wiper(part, position, session) {
+		const wiper = Parts.types[part.type].wiper;
+		const field = Parts.types[part.type].values.find((item) => item.key === wiper.key);
+		return this.#set_values(new Map([[part, position]]), field, session);
+	}
+
+	/*
+		A tap with the measure tool at a world point (roadmap step 2.6; see the header): on a part's end or a wire, its
+		net's voltage, A then B (a third starts again, and a tap on a mark removes it); on a part, its currents and power,
+		pinned or unpinned; on empty board, every measurement cleared.
+	*/
+	static measure_at(world) {
+		const circuit = this.document;
+		const terminal = Board.terminal_at(circuit, world);
+		// Inside a part's box, the part; then a wire, before the margin around a part's box, so a short wire beside a part can be tapped.
+		const inside = terminal ? null : Board.part_at(circuit, world, 0);
+		const hit = terminal || inside ? null : Board.wire_at(circuit, world);
+		const part = inside || (terminal || hit ? null : Board.part_at(circuit, world));
+		if (terminal) {
+			this.#measure_point(terminal.point, Circuit.key(terminal.point[0], terminal.point[1]));
+		}
+		else if (part) {
+			const parts = this.#measure.parts;
+			this.#measure.parts = parts.includes(part.id) ? parts.filter((id) => id !== part.id) : parts.concat([part.id]);
+		}
+		else if (hit) {
+			this.#measure_point(Wiring.point_on(hit.wire.points, hit.segment, Board.to_grid(world)), Circuit.key(hit.wire.points[0][0], hit.wire.points[0][1]));
+		}
+		else {
+			this.#measure = { a: null, b: null, parts: [] };
+		}
+		this.refresh_panel();
+		this.request_draw();
+	}
+
+	// Whether the measure tool has pinned anything on the board.
+	static measuring() {
+		return Boolean(this.#measure.a || this.#measure.parts.length);
+	}
+
+	// Clears every measurement.
+	static clear_measure() {
+		this.#measure = { a: null, b: null, parts: [] };
+		this.refresh_panel();
 		this.request_draw();
 	}
 
@@ -601,6 +677,7 @@ class App {
 		this.#value_views = [];
 		panel.replaceChildren();
 		this.#render_status();
+		if (Editor.tool === "measure" || this.measuring()) this.#render_measure(panel);
 		const circuit = this.document;
 		const selected = Array.from(Editor.selection);
 		if (!selected.length || Editor.tool === "place") {
@@ -717,6 +794,7 @@ class App {
 			this.document.view = Object.assign({}, Board.view);
 		}
 		this.#elements.rate_select.value = String(this.document.settings.rate);
+		this.#measure = { a: null, b: null, parts: [] };
 		this.#show_name();
 		this.#rebuild();
 		this.refresh_panel();
@@ -941,28 +1019,20 @@ class App {
 	}
 
 	/*
-		Compiles and checks the circuit, then loads it into the simulation, which solves its operating point; the
-		snapshot comes to #answer. With nothing to simulate, the simulation is unloaded.
+		Compiles and checks the circuit (or takes it compiled), then loads it into the simulation, which solves its
+		operating point; the snapshot comes to #answer. With nothing to simulate, the simulation is unloaded.
 	*/
-	static #rebuild() {
+	static #rebuild(compiled = null) {
 		const circuit = this.document;
-		this.compiled = Circuit.compile(circuit);
-		const check = Topology.check(this.compiled.netlist, { names: Circuit.node_texts(this.compiled) });
-		const notices = this.compiled.open_parts.map((id) => ({ message: id + " has an end that reaches no other part and no ground, so no current flows through it. It is left out of the simulation.", parts: [id] }));
-		for (const id of this.compiled.lone) {
-			const name = Parts.net_name(circuit.parts.find((part) => part.id === id));
-			notices.push({ message: id + (name === null ? '' : " (" + name + ')') + " touches no wire and no part's end, so it connects nothing there.", parts: [id] });
-		}
-		this.status = { errors: check.errors, warnings: check.warnings.concat(this.compiled.name_warnings), notices: notices, failure: null };
-		for (const part of circuit.parts) {
-			const definition = Parts.types[part.type];
-			const problem = definition.valid ? definition.valid(part.values) : null;
-			if (problem) this.status.errors.push({ message: part.id + ": " + problem, nodes: [], elements: [part.id] });
-		}
+		this.compiled = compiled || Circuit.compile(circuit);
+		this.status = this.#status(this.compiled, Topology.check(this.compiled.netlist, { names: Circuit.node_texts(this.compiled) }));
 		this.simulation = null;
 		this.live = null;
 		this.#phases = new Map();
 		this.#request = null;
+		this.#loaded = null;
+		this.#pending_values = false;
+		this.#voltage_peak = 0;
 		this.#set_scope_window();
 		Scope.clear();
 		if (!this.compiled.netlist.elements.length || this.status.errors.length) {
@@ -972,7 +1042,59 @@ class App {
 		}
 		this.#element_index = new Map(this.compiled.netlist.elements.map((element, index) => [element.id, index]));
 		this.#loading = true;
-		Runner.load(this.compiled.netlist, circuit.settings.options, circuit.settings.rate / this.#points_per_second, this.#probe_nodes());
+		this.#loaded = { options: JSON.stringify(circuit.settings.options), max_step: circuit.settings.rate / this.#points_per_second };
+		Runner.load(this.compiled.netlist, circuit.settings.options, this.#loaded.max_step, this.#probe_nodes());
+	}
+
+	/*
+		After an edit (see the header): when the simulation has run past t = 0 with the same engine options and largest
+		step, and the edit changed only values (Engine.changes), the circuit is checked again as a transient, as after a
+		switch's move, and goes on from its present state with the new values, a breakpoint (Runner.set_values); an
+		error the check finds is shown, and the simulation stops. Any other edit loads the circuit again (#rebuild).
+	*/
+	static #update() {
+		const circuit = this.document;
+		const compiled = Circuit.compile(circuit);
+		const simulation = this.simulation;
+		const loaded = this.#loaded;
+		const same_run = Boolean(simulation && simulation.now > 0 && !this.#loading && !this.status.failure && loaded && loaded.options === JSON.stringify(circuit.settings.options) && loaded.max_step === circuit.settings.rate / this.#points_per_second);
+		const changes = same_run ? Engine.changes(this.compiled.netlist, compiled.netlist) : null;
+		if (changes === null) {
+			this.#rebuild(compiled);
+			return;
+		}
+		this.compiled = compiled;
+		this.status = this.#status(compiled, Topology.check(compiled.netlist, { transient: true, names: Circuit.node_texts(compiled) }));
+		if (this.status.errors.length) {
+			this.simulation = null;
+			this.live = null;
+			this.running = false;
+			this.#loaded = null;
+			Runner.unload();
+			return;
+		}
+		if (changes.length) {
+			Runner.set_values(changes);
+			if (!this.running) this.#pending_values = true;
+		}
+		this.#update_live();
+	}
+
+	// The sidebar's errors, warnings and notes for a compiled circuit and its structural check: the check's and the names', the open parts and lone markers, and each part's own rule (valid).
+	static #status(compiled, check) {
+		const circuit = this.document;
+		const notices = compiled.open_parts.map((id) => ({ message: id + " has an end that reaches no other part and no ground, so no current flows through it. It is left out of the simulation.", parts: [id] }));
+		for (const id of compiled.lone) {
+			const name = Parts.net_name(circuit.parts.find((part) => part.id === id));
+			notices.push({ message: id + (name === null ? '' : " (" + name + ')') + " touches no wire and no part's end, so it connects nothing there.", parts: [id] });
+		}
+		const status = { errors: check.errors, warnings: check.warnings.concat(compiled.name_warnings), notices: notices, failure: null };
+		for (const part of circuit.parts) {
+			const definition = Parts.types[part.type];
+			const problem = definition.valid ? definition.valid(part.values) : null;
+			if (problem) status.errors.push({ message: part.id + ": " + problem, nodes: [], elements: [part.id] });
+		}
+		return status;
 	}
 
 	// Each probe with the node it touches, or -1 when the node has no device.
@@ -1026,6 +1148,8 @@ class App {
 			return;
 		}
 		this.simulation = { now: message.now, stats: message.stats, voltages: message.voltages, measurements: message.measurements };
+		for (const voltage of message.voltages) this.#voltage_peak = Math.max(this.#voltage_peak, Math.abs(voltage));
+		if (message.command === "advance") this.#pending_values = false;
 		this.#update_live();
 		if (message.command === "load") {
 			this.#loading = false;
@@ -1128,6 +1252,14 @@ class App {
 			this.#phases.set(key, ((this.#phases.get(key) || 0) + flow.current / scale * elapsed) % 1);
 		}
 		for (const [id, reading] of this.live.readings) {
+			// A part of more terminals: a phase for each lead, moving with the current into that terminal (Parts.leads).
+			if (reading.terminals) {
+				reading.terminals.forEach((current, terminal) => {
+					const key = 'p' + id + '/' + terminal;
+					this.#phases.set(key, ((this.#phases.get(key) || 0) + current / scale * elapsed) % 1);
+				});
+				continue;
+			}
 			const key = 'p' + id;
 			this.#phases.set(key, ((this.#phases.get(key) || 0) + reading.current / scale * elapsed) % 1);
 		}
@@ -1164,7 +1296,10 @@ class App {
 			preview: Editor.preview,
 			phases: this.#phases,
 			settings: this.document.settings,
-			trace_colors: this.#trace_colors()
+			trace_colors: this.#trace_colors(),
+			measure: editing ? null : this.#measure_scene(),
+			voltage_scale: this.document.settings.voltages ? this.#voltage_scale() : null,
+			covered_bottom: this.covered_bottom()
 		});
 		const show_scope = this.document.probes.length > 0;
 		this.#elements.scope.hidden = !show_scope;
@@ -1211,6 +1346,93 @@ class App {
 	}
 
 	/*
+		The measure tool's marks for the board (roadmap step 2.6; Board.draw's measure), or null when there are none:
+		{ marks: [{ point, label, text }], between: { a, b, text } or null, parts: [{ part, text }] }. Each text is the
+		measure section's (#measure_lines), read from the same live values as the panel's.
+	*/
+	static #measure_scene() {
+		const lines = this.#measure_lines();
+		if (!lines) return null;
+		const measure = this.#measure;
+		const marks = [];
+		if (measure.a) marks.push({ point: measure.a.point, label: 'A', text: lines.a });
+		if (measure.b) marks.push({ point: measure.b.point, label: 'B', text: lines.b });
+		const between = measure.a && measure.b ? { a: measure.a.point, b: measure.b.point, text: lines.between } : null;
+		return { marks: marks, between: between, parts: lines.parts };
+	}
+
+	/*
+		What the measure tool pins, as text (see the header): a and b, "A 4.995 V" with the net's voltage to ground as a
+		net's panel shows it; between, "A − B 2.497 V"; parts, [{ part, text }], each with the part's currents and power
+		as its panel shows them (Parts.live_rows, measured). null when nothing is pinned. A net with no simulated part
+		reads "not connected", and with no simulation every value reads '–'.
+	*/
+	static #measure_lines() {
+		const measure = this.#measure;
+		const parts = measure.parts.map((id) => this.document.parts.find((part) => part.id === id)).filter(Boolean);
+		if (!measure.a && !parts.length) return null;
+		const node = (mark) => this.compiled ? this.compiled.node_of.get(mark.key) : undefined;
+		const voltage = (mark) => {
+			const found = node(mark);
+			if (found === undefined || found < 0) return null;
+			return this.live ? this.live.voltage(found) : NaN;
+		};
+		const text = (mark) => {
+			const value = voltage(mark);
+			return value === null ? "not connected" : Units.readout(value, "volt", 4);
+		};
+		const lines = { a: null, b: null, between: null, parts: [] };
+		if (measure.a) lines.a = "A " + text(measure.a);
+		if (measure.b) {
+			lines.b = "B " + text(measure.b);
+			const a = voltage(measure.a);
+			const b = voltage(measure.b);
+			lines.between = "A − B " + (a === null || b === null ? "not connected" : Units.readout(a - b, "volt", 4));
+		}
+		for (const part of parts) {
+			const reading = this.live ? this.live.readings.get(part.id) : null;
+			const values = Parts.live_rows(part).filter((row) => row.measured).map((row) => row.label + ' ' + (reading ? Units.readout(Parts.live_value(row, reading), row.unit, 4) : '–'));
+			lines.parts.push({ part: part, text: part.id + "  " + values.join(", ") });
+		}
+		return lines;
+	}
+
+	// A mark of the measure tool at a grid point of a net (key: a point of the net that compile registers): A, then B; a third starts again; a tap on a mark removes it.
+	static #measure_point(point, key) {
+		const measure = this.#measure;
+		const on = (mark) => mark && mark.point[0] === point[0] && mark.point[1] === point[1];
+		if (on(measure.b)) {
+			measure.b = null;
+		}
+		else if (on(measure.a)) {
+			measure.a = measure.b;
+			measure.b = null;
+		}
+		else if (measure.a && !measure.b) {
+			measure.b = { point: point.slice(), key: key };
+		}
+		else {
+			measure.a = { point: point.slice(), key: key };
+			measure.b = null;
+		}
+	}
+
+	/*
+		The wire colours' full scale (roadmap step 2.6): the largest voltage of any node since the circuit was loaded,
+		rounded (to six digits, so round-off cannot push 5 V to the next step) up to 1, 2 or 5 times a power of ten, so
+		the colours stay put while it runs. 0 while every voltage is 0.
+	*/
+	static #voltage_scale() {
+		const peak = Number(this.#voltage_peak.toPrecision(6));
+		if (!(peak > 0)) return 0;
+		const power = Math.pow(10, Math.floor(Math.log10(peak)));
+		for (const step of [1, 2, 5]) {
+			if (peak <= step * power) return step * power;
+		}
+		return 10 * power;
+	}
+
+	/*
 		A net's name, from a grid point on it (key): the names its net labels and power symbols give it, then its node in
 		the netlist, as SPICE numbers nodes: "MID (node 4)", "ground (node 0)", "node 3", or "not connected" when no
 		simulated part is on it.
@@ -1234,7 +1456,7 @@ class App {
 		else if (this.status.errors.length) parts.push("not simulated: see the sidebar");
 		else if (!simulation && this.#loading) parts.push("solving the operating point…");
 		else if (!simulation) parts.push("nothing to simulate");
-		else if (!this.running) parts.push("paused");
+		else if (!this.running) parts.push(this.#pending_values ? "paused: the change acts when it runs" : "paused");
 		else {
 			const rate = this.document.settings.rate;
 			let text = Units.format(rate, "second") + " per second";
@@ -1279,6 +1501,7 @@ class App {
 			{ id: "pan", key: 'H', label: "Pan", icon: "hand" },
 			{ id: "wire", key: 'W', label: "Wire", icon: "wire" },
 			{ id: "probe", key: 'P', label: "Probe", icon: "probe" },
+			{ id: "measure", key: 'M', label: "Measure", icon: "measure" },
 			{ id: "note", key: 'T', label: "Note", icon: "note" }
 		];
 		for (const tool of tools) {
@@ -1816,12 +2039,13 @@ class App {
 		const nets = this.#make("output", {}, ['–']);
 		readings.append(this.#make("span", {}, ["Nets"]), nets);
 		this.#live_fields.push({ element: nets, read: () => this.compiled ? Parts.terminals(part).map(([x, y]) => this.#net_name(Circuit.key(x, y))).join(", ") : '–' });
-		for (const [label, key, unit] of [["Voltage", "voltage", "volt"], ["Current", "current", "ampere"], ["Power", "power", "watt"]]) {
+		// The same rows, read the same way, as the measure tool pins on the board (Parts.live_rows, #measure_lines).
+		for (const row of Parts.live_rows(part)) {
 			const output = this.#make("output", {}, ['–']);
-			readings.append(this.#make("span", {}, [label]), output);
+			readings.append(this.#make("span", {}, [row.label]), output);
 			this.#live_fields.push({ element: output, read: () => {
 				const reading = this.live ? this.live.readings.get(part.id) : null;
-				return reading ? Units.readout(reading[key], unit, 4) : '–';
+				return reading ? Units.readout(Parts.live_value(row, reading), row.unit, 4) : '–';
 			} });
 		}
 		reading_section.append(readings);
@@ -1831,7 +2055,8 @@ class App {
 			const found = this.live ? this.live.issues.get(part.id) || [] : [];
 			return found.map((issue) => issue.message).join(' ');
 		} });
-		reading_section.append(this.#make('p', { class: "about" }, ["Nets: of " + this.#first_terminal(part) + ", then of the other end. Voltage: " + this.#first_terminal(part) + " minus the other end. Current: into " + this.#first_terminal(part) + ". Power: absorbed (negative when the part delivers power)."]));
+		if (definition.terminals.length === 3) reading_section.append(this.#make('p', { class: "about" }, ["Nets: of end 1, the wiper (2) and end 3. Across: end 3 minus end 1. Wiper: the wiper minus end 1. Into 1, 2 and 3: the current into each terminal; they add up to zero. Power: absorbed by the whole track."]));
+		else reading_section.append(this.#make('p', { class: "about" }, ["Nets: of " + this.#first_terminal(part) + ", then of the other end. Voltage: " + this.#first_terminal(part) + " minus the other end. Current: into " + this.#first_terminal(part) + ". Power: absorbed (negative when the part delivers power)."]));
 		// Ground, net labels and power symbols carry no current: a named one shows its net instead.
 		if (definition.named) panel.append(this.#net_section(Parts.terminals(part)[0], "Every part with an end on this net, here or by its name. A name joins nets as an ideal wire does; it adds nothing to the circuit."));
 		else if (!definition.marker) panel.append(reading_section);
@@ -1855,6 +2080,26 @@ class App {
 			panel.append(this.#make("section", {}, [this.#make("h2", {}, ["Replace"]), select, this.#make('p', { class: "about" }, ["With a part that has the same pins: it keeps this one's place and wires, with its own default values. Undo brings this one back."])]));
 		}
 		panel.append(this.#turn_row());
+	}
+
+	/*
+		The measure section (roadmap step 2.6): what the measure tool pins on the board, line by line, as the board shows
+		it (#measure_lines), live; Clear; and, while the tool is picked, how to measure.
+	*/
+	static #render_measure(panel) {
+		const section = this.#make("section", { class: "measure" }, [this.#make("h2", {}, ["Measure"])]);
+		const lines = this.#make("div", { class: "measure_lines" }, []);
+		const read = () => {
+			const found = this.#measure_lines();
+			return found ? [found.a, found.b, found.between].filter(Boolean).concat(found.parts.map((item) => item.text)).join('\n') : '';
+		};
+		// Filled at once, then every frame with the others.
+		lines.textContent = read();
+		this.#live_fields.push({ element: lines, read: read });
+		section.append(lines);
+		if (this.measuring()) section.append(this.#make("div", { class: "row" }, [this.#button("Clear", () => this.clear_measure(), "Clear every measurement (Esc with the measure tool)")]));
+		if (Editor.tool === "measure") section.append(this.#make('p', { class: "hint" }, ["Tap a wire or a part's end: its voltage to ground. Tap a second: the voltage between them. Tap a part: its current and power. Readings stay on the board, live, with any tool; tap empty board, or Esc, to clear them. With keys: the arrows move the cursor, Enter taps."]));
+		panel.append(section);
 	}
 
 	// Rotate, the two flips and Delete, for the selection: what R, F, Shift + F and Delete do (Editor.turn_selection).
@@ -2041,21 +2286,67 @@ class App {
 				input.blur();
 				return;
 			}
-			if (!field.series || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
+			if ((!field.series && !field.step) || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
 			event.preventDefault();
 			if (!commit()) return;
-			show_error(this.#step_values(parts, field, event.key === "ArrowUp" ? 1 : -1, session));
+			const direction = event.key === "ArrowUp" ? 1 : -1;
+			show_error(field.series ? this.#step_values(parts, field, direction, session) : this.#nudge_values(parts, field, direction * (event.shiftKey ? 10 : 1), session));
 			show();
 			input.select();
 		});
 		const series = field.series ? this.#series_rows(parts, field) : null;
 		if (series) group.append(...series.elements);
+		const slider = field.slider ? this.#slider_row(parts, field) : null;
+		if (slider) group.append(slider.element);
 		if (field.hint) group.append(this.#make('p', { class: "hint" }, [field.hint]));
 		this.#value_views.push({ sync: () => {
 			if (document.activeElement !== input) show();
 			if (series) series.update();
+			if (slider) slider.update();
 		} });
 		return group;
+	}
+
+	/*
+		A slider over a field's whole range in tenths of its step (roadmap step 2.6: a wiper's place, 0 to 100 % in
+		0.1 %), for one part, or several while their values are the same. A drag is one undo step. { element, update }.
+	*/
+	static #slider_row(parts, field) {
+		const names = parts.map((part) => part.id).join(", ");
+		const slider = this.#make("input", { type: "range", min: String(field.min), max: String(field.max), step: String(field.step / 10), "aria-label": field.label + " of " + names }, []);
+		const row = this.#make("div", { class: "slider_row" }, [slider]);
+		let dragging = null;
+		slider.addEventListener("input", () => {
+			dragging = dragging || { remembered: false };
+			const value = Number(slider.value);
+			this.#set_values(new Map(parts.map((part) => [part, value])), field, dragging);
+		});
+		for (const name of ["change", "blur"]) {
+			slider.addEventListener(name, () => {
+				dragging = null;
+			});
+		}
+		const update = () => {
+			const values = parts.map((part) => part.values[field.key]);
+			const single = values.every((value) => Object.is(value, values[0]));
+			row.hidden = !single;
+			if (!single) return;
+			if (!dragging) slider.value = String(values[0]);
+			slider.setAttribute("aria-valuetext", Units.format(values[0], field.unit));
+		};
+		update();
+		return { element: row, update: update };
+	}
+
+	/*
+		Moves each part's value by steps times its field's step (roadmap step 2.6: ↑ ↓ in a wiper's place, ten with
+		Shift), within the field's range, rounded to a tenth of the step, so steps from a dragged value land on round
+		values. Returns why it was refused, or null.
+	*/
+	static #nudge_values(parts, field, steps, session) {
+		const tenths = 10 / field.step;
+		const values = new Map(parts.map((part) => [part, Math.max(field.min, Math.min(field.max, Math.round((part.values[field.key] + steps * field.step) * tenths) / tenths))]));
+		return this.#set_values(values, field, session);
 	}
 
 	/*
@@ -2235,9 +2526,10 @@ class App {
 				else this.#close_value_editor(false);
 				return;
 			}
-			if ((event.key !== "ArrowUp" && event.key !== "ArrowDown") || !editing.field.series) return;
+			if ((event.key !== "ArrowUp" && event.key !== "ArrowDown") || (!editing.field.series && !editing.field.step)) return;
 			event.preventDefault();
-			const problem = this.#commit_value_editor() || this.#step_values([editing.part], editing.field, event.key === "ArrowUp" ? 1 : -1, editing.session);
+			const direction = event.key === "ArrowUp" ? 1 : -1;
+			const problem = this.#commit_value_editor() || (editing.field.series ? this.#step_values([editing.part], editing.field, direction, editing.session) : this.#nudge_values([editing.part], editing.field, direction * (event.shiftKey ? 10 : 1), editing.session));
 			this.#show_value_error(problem);
 			if (problem) return;
 			input.value = editing.shown;

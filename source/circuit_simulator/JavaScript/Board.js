@@ -24,6 +24,14 @@
 	drawing, hit testing (caption_at) and App's value editor share. The value is in pieces (Parts.caption_parts), each
 	the value of one field: the one under the pointer or a hovering Pencil is drawn in ink and underlined, since a tap
 	edits it.
+
+	Adjust and measure (roadmap step 2.6): a wiper's handle is its upright line from the track to its bend, found by
+	wiper_at for a drag. With Voltages on, every wire is drawn in its net's voltage's colour (scene.voltage_scale):
+	ink_faint at 0 V, toward the voltage_positive token above and voltage_negative below, linearly in sRGB, full at ±
+	the scale; a legend at the board's bottom left shows the scale. The measure tool's marks (scene.measure): a ring and
+	a pill at A and B, a dashed line between them with the voltage between, and a pill over each measured part. A part
+	of more than two terminals carries current dots on each of its leads (Parts.types[type].leads), with the current
+	into that terminal.
 */
 class Board {
 	/////////////////////////// Static
@@ -59,6 +67,10 @@ class Board {
 	static #caption_size = 11;
 	static #caption_line = 13;
 	static #caption_widths = new Map();
+	// The voltage scale's tokens as [r, g, b], read with the colours (#voltage_color).
+	static #scale_colors = null;
+	// Screen pixels: the voltage legend's bar.
+	static #legend_width = 120;
 
 
 	/////////// APIs
@@ -73,10 +85,11 @@ class Board {
 	// Interface colors from core.css, so the board follows the site's tokens.
 	static read_colors() {
 		const style = getComputedStyle(document.documentElement);
-		for (const name of ["ink", "ink_soft", "ink_faint", "line", "line_strong", "danger", "warn", "ok", "accent_wash", "well", "surface", "raised", "page"]) this.colors[name] = style.getPropertyValue("--" + name).trim();
+		for (const name of ["ink", "ink_soft", "ink_faint", "line", "line_strong", "danger", "warn", "ok", "accent_wash", "well", "surface", "raised", "page", "voltage_positive", "voltage_negative"]) this.colors[name] = style.getPropertyValue("--" + name).trim();
 		this.fonts = { sans: style.getPropertyValue("--sans").trim(), mono: style.getPropertyValue("--mono").trim() };
 		this.#widths = new Map();
 		this.#caption_widths = new Map();
+		this.#scale_colors = { negative: this.#rgb(this.colors.voltage_negative), zero: this.#rgb(this.colors.ink_faint), positive: this.#rgb(this.colors.voltage_positive) };
 	}
 
 	static resize() {
@@ -154,6 +167,9 @@ class Board {
 		from errors and warnings. A part over an absolute maximum rating is drawn in the danger colour. junctions:
 		Circuit.junctions of the document as it is drawn, or null. net: the touched net, or null: { wires: Set of wire
 		ids, pins: [[x, y]], at: [x, y], text }. preview: { wire, anchor, target, cursor, ghost, marquee }, each optional.
+		voltage_scale: with Voltages on, the full scale of the wire colours in volts (0 while every voltage is 0), else
+		null; covered_bottom: the board's pixels at the bottom that the scope covers, where the legend goes above.
+		measure: the measure tool's marks (App's #measure_scene), or null.
 	*/
 	static draw(scene) {
 		const context = this.context;
@@ -168,10 +184,12 @@ class Board {
 		this.#world(context);
 		this.#draw_notes(context, circuit, scene);
 		if (net) this.#draw_net_wash(context, circuit, net);
-		// Wires.
+		// Wires, in their voltage's colour with Voltages on.
+		const scale = live && compiled && typeof scene.voltage_scale === "number" ? scene.voltage_scale : null;
 		for (const wire of circuit.wires) {
 			const node = compiled ? compiled.node_of.get(Circuit.key(wire.points[0][0], wire.points[0][1])) : -1;
 			let color = this.colors.ink_soft;
+			if (scale !== null && node >= 0) color = this.#voltage_color(live.voltage(node), scale);
 			if (highlight.nodes.has(node)) color = this.colors[highlight.nodes.get(node)];
 			if (net && net.wires.has(wire.id)) color = this.colors.ink;
 			if (scene.hover === wire.id) color = this.colors.ink;
@@ -234,6 +252,8 @@ class Board {
 			const issues = live ? live.issues.get(part.id) || [] : [];
 			if (issues.length) this.#draw_badge(context, part);
 		}
+		if (scene.measure) this.#draw_measure(context, scene.measure);
+		if (scale !== null) this.#draw_legend(context, scale, scene.covered_bottom || 0);
 		if (net) this.#draw_net_marks(context, net);
 		this.#draw_wire_marks(context, preview);
 		if (preview.marquee) {
@@ -287,6 +307,23 @@ class Board {
 		return best;
 	}
 
+	/*
+		The wiper handle under a world point (roadmap step 2.6), the last drawn first: { part, frame }, with frame the point
+		in the part's own frame (Parts.frame_point), or null. The handle is the wiper's upright line from the track to its
+		bend (Parts.types[type].wiper), with reach screen pixels around it, at most half a grid square.
+	*/
+	static wiper_at(circuit, world, reach_pixels = 8) {
+		const reach = Math.min(0.5, reach_pixels / (this.view.zoom * this.grid));
+		for (let index = circuit.parts.length - 1; index >= 0; index--) {
+			const part = circuit.parts[index];
+			const wiper = Parts.types[part.type].wiper;
+			if (!wiper) continue;
+			const frame = Parts.frame_point(part, world.x / this.grid, world.y / this.grid);
+			if (Math.abs(frame[0] - Parts.wiper_x(part)) <= reach && frame[1] >= wiper.tip - reach && frame[1] <= wiper.tail + reach) return { part: part, frame: frame };
+		}
+		return null;
+	}
+
 	static probe_at(circuit, world) {
 		const reach = 12 / this.view.zoom;
 		return circuit.probes.find((probe) => Math.hypot(probe.x * this.grid - world.x, probe.y * this.grid - world.y) <= reach) || null;
@@ -336,7 +373,7 @@ class Board {
 	static caption_layout(part) {
 		const definition = Parts.types[part.type];
 		if (definition.marker) return null;
-		const anchor = definition.terminals.length === 2 ? [2, -1.45] : [0, -0.8];
+		const anchor = definition.caption ? definition.caption.slice() : definition.terminals.length === 2 ? [2, -1.45] : [0, -0.8];
 		if (part.type === "button") anchor[1] = -1.75;
 		if (part.type === "led_red") anchor[1] = -1.85;
 		const [gx, gy] = Parts.place(part, anchor[0], anchor[1]);
@@ -600,11 +637,128 @@ class Board {
 		// Through a part: on its two leads, with the phase carried across its body, so the flow reads as one.
 		for (const part of circuit.parts) {
 			const reading = live.readings.get(part.id);
-			const body = Parts.types[part.type].body;
+			const definition = Parts.types[part.type];
+			// A part of more terminals: along each lead, from its terminal into the symbol, with the current into that terminal (Parts.leads).
+			if (reading && reading.terminals && definition.leads) {
+				for (const lead of definition.leads(part)) {
+					if (Math.abs(reading.terminals[lead.terminal]) < 1e-15) continue;
+					let phase = phases.get('p' + part.id + '/' + lead.terminal) || 0;
+					for (let index = 0; index < lead.points.length - 1; index++) {
+						const from = Parts.place(part, lead.points[index][0], lead.points[index][1]);
+						const to = Parts.place(part, lead.points[index + 1][0], lead.points[index + 1][1]);
+						draw_along(from, to, phase);
+						phase -= Math.hypot(to[0] - from[0], to[1] - from[1]);
+					}
+				}
+				continue;
+			}
+			const body = definition.body;
 			if (!reading || !body || Math.abs(reading.current) < 1e-15) continue;
 			const phase = phases.get('p' + part.id) || 0;
 			draw_along(Parts.place(part, 0, 0), Parts.place(part, body[0], 0), phase);
 			draw_along(Parts.place(part, body[1], 0), Parts.place(part, 4, 0), phase - body[1]);
+		}
+	}
+
+	// A voltage's colour on the scale ± scale (see the header): ink_faint at 0 V, toward voltage_positive above and voltage_negative below, linearly in sRGB, full at the scale and beyond.
+	static #voltage_color(voltage, scale) {
+		const share = scale > 0 ? Math.max(-1, Math.min(1, voltage / scale)) : 0;
+		const colors = this.#scale_colors;
+		const end = share >= 0 ? colors.positive : colors.negative;
+		const amount = Math.abs(share);
+		return "rgb(" + colors.zero.map((value, index) => Math.round(value + (end[index] - value) * amount)).join(", ") + ')';
+	}
+
+	// A colour token as [r, g, b], from its hexadecimal form (#rgb or #rrggbb, as core.css writes them).
+	static #rgb(text) {
+		let hex = text.replace('#', '');
+		if (hex.length === 3) hex = hex.split('').map((digit) => digit + digit).join('');
+		return [0, 2, 4].map((start) => parseInt(hex.slice(start, start + 2), 16));
+	}
+
+	/*
+		The voltage scale's legend (see the header), at the board's bottom left, above the scope (covered: the board's
+		pixels at the bottom that the scope covers): a bar from − the scale through 0 V to + the scale, in the wires'
+		colours, with the three values under it. With every voltage 0 it says so.
+	*/
+	static #draw_legend(context, scale, covered) {
+		const width = this.#legend_width;
+		const left = 12;
+		const bottom = this.height - covered - 10;
+		const top = bottom - 30;
+		context.fillStyle = this.colors.well;
+		context.globalAlpha = 0.85;
+		context.fillRect(left - 6, top - 6, width + 12, 36);
+		context.globalAlpha = 1;
+		context.font = "10.5px " + this.fonts.mono;
+		context.textBaseline = "alphabetic";
+		if (!(scale > 0)) {
+			context.fillStyle = this.colors.ink_soft;
+			context.textAlign = "left";
+			context.fillText("Every voltage is 0 V", left, bottom - 4);
+			return;
+		}
+		const gradient = context.createLinearGradient(left, 0, left + width, 0);
+		gradient.addColorStop(0, this.#voltage_color(-scale, scale));
+		gradient.addColorStop(0.5, this.#voltage_color(0, scale));
+		gradient.addColorStop(1, this.#voltage_color(scale, scale));
+		context.fillStyle = gradient;
+		context.fillRect(left, top, width, 8);
+		context.fillStyle = this.colors.ink_soft;
+		const labels = [[left, "left", '−' + Units.format(scale, "volt")], [left + width / 2, "center", "0 V"], [left + width, "right", '+' + Units.format(scale, "volt")]];
+		for (const [x, align, text] of labels) {
+			context.textAlign = align;
+			context.fillText(text, x, bottom - 2);
+		}
+	}
+
+	/*
+		The measure tool's marks (see the header): a dashed line from A to B with the voltage between them at its middle,
+		a ring with A or B and its voltage at each, and over each measured part its currents and power. In screen pixels.
+	*/
+	static #draw_measure(context, measure) {
+		context.font = "600 10.5px " + this.fonts.mono;
+		context.textBaseline = "bottom";
+		context.textAlign = "left";
+		const screen = (point) => this.to_screen({ x: point[0] * this.grid, y: point[1] * this.grid });
+		if (measure.between) {
+			const a = screen(measure.between.a);
+			const b = screen(measure.between.b);
+			context.strokeStyle = this.colors.ink;
+			context.lineWidth = 1;
+			context.setLineDash([4, 4]);
+			context.beginPath();
+			context.moveTo(a.x, a.y);
+			context.lineTo(b.x, b.y);
+			context.stroke();
+			context.setLineDash([]);
+			const width = context.measureText(measure.between.text).width;
+			this.#pill(context, measure.between.text, (a.x + b.x) / 2 - width / 2, (a.y + b.y) / 2 + 6, this.colors.ink);
+		}
+		for (const mark of measure.marks) {
+			const point = screen(mark.point);
+			context.strokeStyle = this.colors.ink;
+			context.fillStyle = this.colors.well;
+			context.lineWidth = 2;
+			context.beginPath();
+			context.arc(point.x, point.y, this.#ring + 1, 0, 2 * Math.PI);
+			context.fill();
+			context.stroke();
+			context.fillStyle = this.colors.ink;
+			context.textAlign = "center";
+			context.textBaseline = "middle";
+			context.font = "700 9px " + this.fonts.mono;
+			context.fillText(mark.label, point.x, point.y + 0.5);
+			context.font = "600 10.5px " + this.fonts.mono;
+			context.textAlign = "left";
+			context.textBaseline = "bottom";
+			this.#pill(context, mark.text, point.x + 11, point.y - 9, this.colors.ink);
+		}
+		for (const item of measure.parts) {
+			const box = Parts.bounds(item.part);
+			const point = screen([(box.left + box.right) / 2, box.bottom]);
+			const width = context.measureText(item.text).width;
+			this.#pill(context, item.text, point.x - width / 2, point.y + 19, this.colors.ink);
 		}
 	}
 

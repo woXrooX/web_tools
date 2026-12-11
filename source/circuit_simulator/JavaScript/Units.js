@@ -23,6 +23,10 @@
 	was probably not meant (M, mega, in a capacitance; P, peta, where pico was meant) carries a caution, which callers
 	add to their message when the value is out of its range.
 	exact writes a value so that read gives it back bit for bit; format and readout round, for showing only.
+
+	Percent (roadmap step 2.6, a potentiometer's wiper): % is a number, 0.01, not a unit, so it takes no SI prefix and
+	no code letter, and a space separates it from the number, as for a unit (SI Brochure, 9th edition, 5.4.7). read
+	takes a decimal number with an optional exponent and an optional %: 37.5, 37.5 %, 1e1; anything else is refused.
 */
 class Units {
 	/////////////////////////// Static
@@ -30,7 +34,10 @@ class Units {
 	/////////// Variables
 
 	// Symbols of the units this tool uses, by name.
-	static symbols = { ohm: 'Ω', farad: 'F', henry: 'H', volt: 'V', ampere: 'A', second: 's', hertz: "Hz", watt: 'W', kelvin: 'K', siemens: 'S', coulomb: 'C', none: '' };
+	static symbols = { ohm: 'Ω', farad: 'F', henry: 'H', volt: 'V', ampere: 'A', second: 's', hertz: "Hz", watt: 'W', kelvin: 'K', siemens: 'S', coulomb: 'C', percent: '%', none: '' };
+
+	// Units that take no SI prefix (see the header): written as plain decimals.
+	static #plain = new Set(["percent"]);
 
 	static #prefixes = [
 		{ symbol: 'Q', power: 30 },
@@ -72,11 +79,12 @@ class Units {
 		kelvin: ['K'],
 		siemens: ['S'],
 		coulomb: ['C'],
+		percent: ['%'],
 		none: []
 	};
 
 	// Each unit in words, for messages.
-	static #unit_names = { ohm: "ohms", farad: "farads", henry: "henries", volt: "volts", ampere: "amperes", second: "seconds", hertz: "hertz", watt: "watts", kelvin: "kelvins", siemens: "siemens", coulomb: "coulombs" };
+	static #unit_names = { ohm: "ohms", farad: "farads", henry: "henries", volt: "volts", ampere: "amperes", second: "seconds", hertz: "hertz", watt: "watts", kelvin: "kelvins", siemens: "siemens", coulomb: "coulombs", percent: "percent" };
 
 	// The space between a number and its unit: a narrow no-break space, as the SI Brochure puts a space there.
 	static #space = ' ';
@@ -94,8 +102,15 @@ class Units {
 		if (typeof text === "number") return { value: text, problem: null, caution: null };
 		if (typeof text !== "string") return this.#refused("Not a value.");
 		const typed = text.replace(/\s+/g, '');
-		if (!typed) return this.#refused("Type a value, as 4.7k or 4k7.");
+		if (!typed) return this.#refused(this.#plain.has(unit) ? "Type a value, as 37.5." : "Type a value, as 4.7k or 4k7.");
 		const value = this.#without_unit(typed, unit);
+		// A unit that takes no prefix (percent): a decimal number with its exponent, and nothing else.
+		if (this.#plain.has(unit)) {
+			if (!/^[+-]?(\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(value)) return this.#refused(this.#plain_problem(value, unit));
+			const number = Number(value);
+			if (!Number.isFinite(number)) return this.#refused("Too large a number.");
+			return { value: number, problem: null, caution: null };
+		}
 		// A decimal number, its exponent, then a prefix or nothing: 4.7k, 1e-6, 100n.
 		const decimal = /^([+-]?)(\d+\.?\d*|\.\d+)(?:[eE]([+-]?\d+))?(.*)$/.exec(value);
 		if (decimal) {
@@ -127,6 +142,7 @@ class Units {
 		const symbol = this.symbols[unit] ?? '';
 		if (!Number.isFinite(value)) return String(value);
 		if (value === 0) return '0' + (symbol ? this.#space + symbol : '');
+		if (this.#plain.has(unit)) return String(value) + this.#space + symbol;
 		const [mantissa, exponent = '0'] = String(Math.abs(value)).split('e');
 		const [whole, fraction = ''] = mantissa.split('.');
 		const all = whole + fraction;
@@ -151,6 +167,7 @@ class Units {
 		The space before the unit is a narrow no-break space: the SI Brochure puts a space between number and unit.
 	*/
 	static format(value, unit = "none", digits = 4) {
+		if (this.#plain.has(unit)) return Number.isFinite(value) ? String(Number(value.toPrecision(digits))) + this.#space + this.symbols[unit] : String(value);
 		const parts = this.#split(value, digits);
 		if (!parts) return String(value);
 		return String(Number(parts.mantissa)) + ' ' + parts.prefix + (this.symbols[unit] ?? '');
@@ -158,6 +175,7 @@ class Units {
 
 	// A computed value with exactly digits significant digits, trailing zeros kept, so live readouts keep their width.
 	static readout(value, unit = "none", digits = 3) {
+		if (this.#plain.has(unit)) return Number.isFinite(value) ? value.toPrecision(digits) + this.#space + this.symbols[unit] : '–';
 		const parts = this.#split(value, digits);
 		if (!parts) return '–';
 		return parts.mantissa + ' ' + parts.prefix + (this.symbols[unit] ?? '');
@@ -254,6 +272,17 @@ class Units {
 			return generic;
 		}
 		return '“' + rest + "” is not an SI prefix.";
+	}
+
+	// Why text in a unit that takes no prefix (#plain) cannot be read.
+	static #plain_problem(value, unit) {
+		if (value.includes(',')) return "Commas are not read: write decimals with a point, as 37.5.";
+		if (!/\d/.test(value)) return "Not a number: write one, as 37.5.";
+		if ((value.match(/\./g) || []).length > 1) return "Only one decimal point.";
+		const rest = value.replace(/^[+-]?(\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/, '');
+		const other = this.#unit_of(rest) || this.#unit_of(rest.slice(1));
+		if (other && other !== unit) return rest + " is not this value's unit: " + this.#in_unit(unit);
+		return "A value in " + this.#unit_names[unit] + " takes no SI prefix or code letter: write a number, as 37.5.";
 	}
 
 	// "this value is in ohms (Ω)." for a unit, or "this value has no unit."

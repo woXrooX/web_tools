@@ -6,6 +6,7 @@
 	load { netlist, options, max_step, probes }: builds the engine, solves the DC operating point and readies the transient. probes: [{ id, node }], with node -1 for a probe that touches no device.
 	advance { until, budget }: solves forward until circuit time reaches until (the last time point may pass it), or until budget milliseconds of this thread's time have passed, checked before each time point, so one long time point can overrun it. Where it stops never changes the time points (Engine.advance).
 	switch { id, closed }: a switch moves at the present circuit time, a breakpoint.
+	values { changes }: elements take new values at the present circuit time, a breakpoint (roadmap step 2.6): changes as Engine.changes gives them, applied by Engine.set_values.
 	probes { probes }: the probed nodes changed; from now on every accepted point records these.
 	validate: runs every validation test (Validation.js). Reference.js must be loaded first.
 	unload: drops the engine.
@@ -47,6 +48,10 @@ class Simulation {
 		}
 		if (command.type === "switch") {
 			if (this.engine && !this.failure) this.engine.set_switch(command.id, command.closed);
+			return null;
+		}
+		if (command.type === "values") {
+			if (this.engine && !this.failure) this.engine.set_values(command.changes);
 			return null;
 		}
 		if (command.type === "probes") {

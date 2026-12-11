@@ -72,8 +72,8 @@ Phase 2 · Editing that keeps up with you
 - [x] 2.3 Copy, paste and flip · 2026-12-07
 - [x] 2.4 Net names, power symbols and notes · 2026-12-07
 - [x] 2.5 Values as engineers write them · 2026-12-10
-- [ ] 2.6 Adjust and measure while it runs · **Next**
-- [ ] 2.7 Format for AI
+- [x] 2.6 Adjust and measure while it runs · 2026-12-11
+- [ ] 2.7 Format for AI · **Next**
 
 Phase 3 · Measuring like a lab bench
 
@@ -145,7 +145,7 @@ Phase 9 · Share, teach and scale
 
 ## Decisions the owner makes along the way
 
-- **2.6** Voltage colours on wires: whether a two-sided scale (negative and positive) may add colours beyond the core.css tokens.
+- **2.6** Voltage colours on wires: whether a two-sided scale (negative and positive) may add colours beyond the core.css tokens. Decided 2026-12-11: yes, green above 0 V and red below, as two new core.css tokens (voltage_positive, voltage_negative), with ink_faint at 0 V.
 - **4.4** MOSFET gate capacitance: a charge-conserving model, or ngspice's Meyer model labeled as such.
 - **5.2** Physical colours on the breadboard (resistor bands, wire insulation): an exception to "no new interface colours".
 - **6.9** Which logic family comes first: 74LS (the reference computer's) or 74HC and 74HCT.
@@ -308,7 +308,7 @@ Invisible on its own, but every later step is faster and safer because of it.
 - Tap to measure on the board: tap a wire for its voltage to ground, tap two wires for the voltage between them, tap a part for its current and power.
 - Wire voltages shown on the board with a scale built from core.css tokens.
 
-**Owner decision.** AGENTS.md allows no new interface colours. If a two-sided scale (negative and positive voltages) needs more than the existing tokens, ask first.
+**Owner decision.** AGENTS.md allows no new interface colours. If a two-sided scale (negative and positive voltages) needs more than the existing tokens, ask first. Decided 2026-12-11: green above 0 V and red below, two new core.css tokens, chosen over a scale from the existing tokens.
 
 **Done when**
 

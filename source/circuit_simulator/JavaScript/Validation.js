@@ -2,7 +2,7 @@
 	circuit_simulator: the validation tests of the analog engine (protocol: "VALIDATION").
 
 	Every test builds a circuit, runs the engine and compares it with an answer that does not come from this engine:
-	- closed form: an exact solution of the same equations (a voltage divider, the Lambert W solution of a diode and resistor, the responses of RC, RL and RLC circuits to a ramp, an RC network switched at a known instant);
+	- closed form: an exact solution of the same equations (a voltage divider, the Lambert W solution of a diode and resistor, the responses of RC, RL and RLC circuits to a ramp, an RC network switched at a known instant, and circuits whose values change while they run, roadmap step 2.6: a potentiometer divider turned, a capacitor and an inductor changed, free or held by an ideal source);
 	- reference: the same netlist run in ngspice-47 (Reference.js, made by Reference/make_reference.py);
 	- conservation: at every accepted point of every transient, Kirchhoff's current law at every node and the power balance of all devices (Tellegen's theorem), from the devices' own measurements;
 	- structure: circuits with no solution must be refused with the right message, and risky ones warned about.
@@ -40,6 +40,11 @@ class Validation {
 		{ id: "tran_rlc", group: "Closed form", title: "Series RLC ringing", about: "10 Ω, 1 mH, 1 µF (underdamped), driven by a 0 to 1 V ramp of 1 µs, over 2 ms." },
 		{ id: "tran_switch", group: "Closed form", title: "Switch closes at 1 ms", about: "5 V, an ideal switch, 1 kΩ into 1 µF with 10 kΩ across it: Thevenin charging after the switch closes." },
 		{ id: "tran_impulse", group: "Closed form", title: "Switch closes onto a capacitor", about: "5 V, an ideal switch, 1 µF with 1 kΩ across it: the charge C V moves in one instant, then the capacitor current is zero. No false ringing after the impulse." },
+		{ id: "tran_potentiometer", group: "Closed form", title: "Potentiometer turned while running", about: "10 V across a 10 kΩ potentiometer, its wiper loaded by 10 kΩ, turned from 50 % to 25 %, 0 %, 75 % and 100 % while it runs: at every time point the wiper's voltage is the loaded divider's. At 0 % and 100 % one stretch of the track is 0 Ω." },
+		{ id: "tran_capacitor_kept", group: "Closed form", title: "Capacitor changed while running", about: "5 V through 1 kΩ into 1 µF with 10 kΩ across it, changed to 2 µF, then to 0.5 µF, while it runs: the capacitor keeps its charge, so its voltage jumps to q / C, then settles with the new time constant." },
+		{ id: "tran_capacitor_held", group: "Closed form", title: "Capacitor changed across a source", about: "1 µF across an ideal 5 V source, with 1 kΩ, changed to 3 µF while it runs: the source moves the charge (3 µF − 1 µF) × 5 V in one instant, then the capacitor current is zero again." },
+		{ id: "tran_inductor_kept", group: "Closed form", title: "Inductor changed while running", about: "5 V through 100 Ω into 10 mH, changed to 20 mH, then to 5 mH, while it runs: the inductor keeps its flux linkage, so its current jumps to φ / L, then settles with the new time constant." },
+		{ id: "tran_inductor_held", group: "Closed form", title: "Inductor changed under a current source", about: "10 mH carrying an ideal 10 mA, changed to 30 mH while it runs: its flux linkage must rise by (30 mH − 10 mH) × 10 mA, and one voltage impulse puts it there in one instant; then its voltage is zero again." },
 		{ id: "dc_diode_ngspice", group: "ngspice", title: "Diode operating point", about: "The Lambert W circuit, run in ngspice." },
 		{ id: "dc_led_ngspice", group: "ngspice", title: "LED operating point", about: "Würth 151053RS03000 red LED and 150 Ω from 5 V." },
 		{ id: "tran_rc_ngspice", group: "ngspice", title: "RC charging", about: "The RC circuit above, run in ngspice." },
@@ -49,7 +54,7 @@ class Validation {
 		{ id: "tran_rectifier_ngspice", group: "ngspice", title: "Half-wave rectifier", about: "5 V 1 kHz sine, 1N4148, 10 µF and 1 kΩ." },
 		{ id: "tran_led_pulse_ngspice", group: "ngspice", title: "Pulsed LED", about: "0 to 5 V pulses through 150 Ω into the red LED." },
 		{ id: "dc_methods", group: "Solver", title: "Gmin and source stepping", about: "The LED circuit solved by each DC fallback alone must give the Newton-Raphson answer." },
-		{ id: "structure", group: "Solver", title: "Circuits with no solution", about: "No ground, a node with no DC path, a loop of voltage sources, and two risky switches." },
+		{ id: "structure", group: "Solver", title: "Circuits with no solution", about: "No ground, a node with no DC path, a loop of voltage sources, a loop of inductors, a source shorted by a potentiometer at the end of its travel, and two risky switches." },
 		{ id: "sparse_dense", group: "Solver", title: "Sparse LU against dense LU", about: "Every run of the engine that the tests above make, once with the sparse LU the engine uses and once with the dense LU: the same counts and time points, and every voltage and current agreeing to nine significant digits." },
 		{ id: "sparse_matrices", group: "Solver", title: "Sparse LU on random and singular matrices", about: "Seeded random matrices (xorshift32, seed 20261202) of 1 to 30 unknowns, with symmetric and unsymmetric patterns, missing diagonal entries and values over six decades: sparse and dense solutions agree within the bound of round-off, also when new values reuse the pivots. A pivot that becomes too small is chosen again. Singular matrices and circuits are reported." },
 		{ id: "orderings", group: "Solver", title: "Block triangular form and minimum degree", about: "A driven RC ladder splits into three blocks and factors with no fill-in, as does a star of 400 branches from one node; a 20 by 20 grid fills in less than its band; random patterns give block upper triangular forms and orderings that are permutations." }
@@ -63,13 +68,23 @@ class Validation {
 	// Nine significant digits: how closely two runs that differ only by round-off agree (see the header).
 	static #same_digits = 1e-9;
 
-	// The closed-form transient tests: circuit, span, largest step, and the switch that closes and when. "Sparse LU against dense LU" runs them too.
+	/*
+		The closed-form transient tests: circuit, span, largest step, the switch that closes and when, and the values that
+		change while it runs (roadmap step 2.6): changes, each { at, changes } as Engine.set_values takes them, with the
+		wiper's position for the potentiometer. "Sparse LU against dense LU" runs them too. A change falls halfway between
+		two of #closed_curve's 401 times, so no time it checks falls inside an instant's jump.
+	*/
 	static #closed_runs = {
 		tran_rc: { netlist: "rc", stop: 5e-3, max_step: 5e-6 },
 		tran_rl: { netlist: "rl", stop: 0.5e-3, max_step: 0.5e-6 },
 		tran_rlc: { netlist: "rlc", stop: 2e-3, max_step: 2e-6 },
 		tran_switch: { netlist: "switched", stop: 6e-3, max_step: 6e-6, closes: { id: "S1", at: 1e-3 } },
-		tran_impulse: { netlist: "impulse", stop: 1e-3, max_step: 1e-3 / 240, closes: { id: "S1", at: 1e-4 } }
+		tran_impulse: { netlist: "impulse", stop: 1e-3, max_step: 1e-3 / 240, closes: { id: "S1", at: 1e-4 } },
+		tran_potentiometer: { netlist: "potentiometer", stop: 5e-3, max_step: 5e-5, changes: [25, 0, 75, 100].map((position, index) => ({ at: (index + 1) * 1e-3, position: position, changes: Validation.#wiper(position) })) },
+		tran_capacitor_kept: { netlist: "capacitor_kept", stop: 8e-3, max_step: 8e-6, changes: [{ at: 1.01e-3, changes: [{ id: "C1", values: { capacitance: 2e-6 } }] }, { at: 6.01e-3, changes: [{ id: "C1", values: { capacitance: 0.5e-6 } }] }] },
+		tran_capacitor_held: { netlist: "capacitor_held", stop: 1e-3, max_step: 1e-3 / 240, changes: [{ at: 1e-4, changes: [{ id: "C1", values: { capacitance: 3e-6 } }] }] },
+		tran_inductor_kept: { netlist: "inductor_kept", stop: 1e-3, max_step: 1e-6, changes: [{ at: 0.10125e-3, changes: [{ id: "L1", values: { inductance: 20e-3 } }] }, { at: 0.60125e-3, changes: [{ id: "L1", values: { inductance: 5e-3 } }] }] },
+		tran_inductor_held: { netlist: "inductor_held", stop: 1e-3, max_step: 1e-3 / 240, changes: [{ at: 1e-4, changes: [{ id: "L1", values: { inductance: 30e-3 } }] }] }
 	};
 
 	// The ngspice transient tests: the reference in Reference.js and the circuit it ran, with the reference's span and largest step.
@@ -170,6 +185,85 @@ class Validation {
 				{ label: "Capacitor current after it", value: worst, limit: limit, unit: "ampere", passed: worst <= limit }
 			];
 		},
+		// Roadmap step 2.6: values changed while it runs, each a breakpoint (Engine.set_values).
+		tran_potentiometer: () => {
+			const span = this.#closed_runs.tran_potentiometer;
+			const run = this.#stepped(this.#netlists.potentiometer(), span, { v: (engine) => engine.voltage(2) });
+			// Each position holds from its change (a point at the change's own time is the one before it) to the next change.
+			const positions = [50].concat(span.changes.map((change) => change.position));
+			const starts = [-Infinity].concat(span.changes.map((change) => change.at));
+			const checks = positions.map((position, index) => {
+				const share = position / 100;
+				const above = 10e3 * share;
+				const below = 10e3 * (1 - share);
+				// The loaded divider: below, in parallel with the 10 kΩ load, under above.
+				const loaded = below * 10e3 / (below + 10e3);
+				const expected = 10 * loaded / (above + loaded);
+				const end = index + 1 < starts.length ? starts[index + 1] : Infinity;
+				const samples = run.samples.filter((sample) => sample.time > starts[index] && sample.time <= end);
+				const worst = Math.max(...samples.map((sample) => Math.abs(sample.v - expected)));
+				const limit = 1e-6 * Math.abs(expected) + Engine.defaults.vntol;
+				return { label: "V(wiper) at " + position + " %, " + samples.length + " points: largest error", value: worst, limit: limit, unit: "volt", passed: samples.length > 0 && worst <= limit };
+			});
+			return checks.concat(this.#conservation_checks(run));
+		},
+		tran_capacitor_kept: () => {
+			const span = this.#closed_runs.tran_capacitor_kept;
+			const run = this.#stepped(this.#netlists.capacitor_kept(), span, { v: (engine) => engine.voltage(2) });
+			const [first, second] = span.changes.map((change) => change.at);
+			// Thevenin's equivalent of 5 V, 1 kΩ and 10 kΩ. The charge each value takes over is the one before it, C v: the voltage starts again from q / C.
+			const thevenin = 5 * 10000 / 11000;
+			const resistance = 1000 * 10000 / 11000;
+			const settle = (from, start, capacitance) => (time) => thevenin + (from - thevenin) * Math.exp(-(time - start) / (resistance * capacitance));
+			const middle = settle(1e-6 * thevenin / 2e-6, first, 2e-6);
+			const last = settle(2e-6 * middle(second) / 0.5e-6, second, 0.5e-6);
+			const exact = (time) => time <= first ? thevenin : time <= second ? middle(time) : last(time);
+			return [this.#closed_curve(run, 'v', "V(C)", exact, span.stop, "volt")].concat(this.#jumps(run, span, 'v', exact, "V(C)", "volt"), this.#conservation_checks(run));
+		},
+		tran_capacitor_held: () => {
+			const span = this.#closed_runs.tran_capacitor_held;
+			const run = this.#stepped(this.#netlists.capacitor_held(), span, { charge: (engine) => engine.measure("C1").charge, current: (engine) => engine.measure("C1").current, source: (engine) => engine.measure("V1").current });
+			const mark = run.marks[0];
+			const before = run.samples[mark - 1];
+			const after = run.samples[mark];
+			// What V1 delivered in the instant, beyond the 5 mA the 1 kΩ always draws: the first point after the change is backward Euler, so its current times its step is its charge.
+			const delivered = -(after.source + 5 / 1000) * (after.time - before.time);
+			let worst = 0;
+			for (const sample of run.samples.slice(mark + 1)) worst = Math.max(worst, Math.abs(sample.current));
+			const limit = Engine.defaults.abstol + Engine.defaults.reltol * 5 / 1000;
+			return [
+				this.#dc_check("Charge moved, (C_new − C_old) V", after.charge - before.charge, 2e-6 * 5, 1e-9, Engine.defaults.chgtol, "coulomb"),
+				this.#dc_check("Charge V1 delivered in the instant", delivered, 2e-6 * 5, 1e-9, Engine.defaults.chgtol, "coulomb"),
+				{ label: "Capacitor current after it", value: worst, limit: limit, unit: "ampere", passed: worst <= limit }
+			].concat(this.#conservation_checks(run));
+		},
+		tran_inductor_kept: () => {
+			const span = this.#closed_runs.tran_inductor_kept;
+			const run = this.#stepped(this.#netlists.inductor_kept(), span, { i: (engine) => engine.measure("L1").current });
+			const [first, second] = span.changes.map((change) => change.at);
+			// The flux linkage each value takes over is the one before it, L i: the current starts again from φ / L.
+			const settle = (from, start, inductance) => (time) => 0.05 + (from - 0.05) * Math.exp(-(time - start) * 100 / inductance);
+			const middle = settle(10e-3 * 0.05 / 20e-3, first, 20e-3);
+			const last = settle(20e-3 * middle(second) / 5e-3, second, 5e-3);
+			const exact = (time) => time <= first ? 0.05 : time <= second ? middle(time) : last(time);
+			return [this.#closed_curve(run, 'i', "I(L)", exact, span.stop, "ampere")].concat(this.#jumps(run, span, 'i', exact, "I(L)", "ampere"), this.#conservation_checks(run));
+		},
+		tran_inductor_held: () => {
+			const span = this.#closed_runs.tran_inductor_held;
+			const run = this.#stepped(this.#netlists.inductor_held(), span, { flux: (engine) => engine.measure("L1").flux, v: (engine) => engine.measure("L1").voltage });
+			const mark = run.marks[0];
+			const before = run.samples[mark - 1];
+			const after = run.samples[mark];
+			// The first point after the change is backward Euler, so its voltage times its step is the flux it moved.
+			const impulse = after.v * (after.time - before.time);
+			let worst = 0;
+			for (const sample of run.samples.slice(mark + 1)) worst = Math.max(worst, Math.abs(sample.v));
+			return [
+				this.#dc_check("Flux moved (Wb), (L_new − L_old) I", after.flux - before.flux, 20e-3 * 10e-3, 1e-9, 0, "none"),
+				this.#dc_check("Voltage impulse across L1 (Wb), ∫ v dt", impulse, 20e-3 * 10e-3, 1e-9, 0, "none"),
+				{ label: "Inductor voltage after it", value: worst, limit: Engine.defaults.vntol, unit: "volt", passed: worst <= Engine.defaults.vntol }
+			].concat(this.#conservation_checks(run));
+		},
 		dc_diode_ngspice: () => {
 			const engine = this.#operating_point(this.#netlists.diode_dc());
 			const reference = Reference.data.diode_dc.values;
@@ -213,6 +307,14 @@ class Validation {
 			expect("Switch in series with an inductor", { node_count: 4, elements: [{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: dc(5) }, { id: "R1", kind: "resistor", nodes: [1, 2], resistance: 10 }, { id: "L1", kind: "inductor", nodes: [2, 3], inductance: 1e-3 }, { id: "S1", kind: "switch", nodes: [3, 0], closed: true }] }, "warnings", "interrupts an inductor");
 			const healthy = Topology.check(this.#netlists.rc());
 			checks.push({ label: "A healthy circuit passes", value: healthy.errors.length + healthy.warnings.length, limit: 0, unit: "none", passed: healthy.errors.length + healthy.warnings.length === 0 });
+			// Roadmap step 2.6: a potentiometer turned to either end closes no loop in a divider, so it passes too.
+			const ends = [0, 100].map((position) => {
+				const netlist = this.#netlists.potentiometer();
+				for (const change of this.#wiper(position)) Object.assign(netlist.elements.find((element) => element.id === change.id), change.values);
+				const check = Topology.check(netlist);
+				return check.errors.length + check.warnings.length;
+			});
+			checks.push({ label: "A potentiometer at 0 % and 100 % in a divider passes", value: ends[0] + ends[1], limit: 0, unit: "none", passed: ends[0] + ends[1] === 0 });
 			return checks;
 		},
 		sparse_dense: () => {
@@ -470,6 +572,34 @@ class Validation {
 			{ id: "C1", kind: "capacitor", nodes: [2, 0], capacitance: 1e-6 },
 			{ id: "R1", kind: "resistor", nodes: [2, 0], resistance: 1000 }
 		] }),
+		// A 10 kΩ potentiometer at 50 % as the app compiles one (Parts.js): from 10 V (end 1) to ground (end 3), its wiper, node 2, loaded by 10 kΩ.
+		potentiometer: () => ({ node_count: 3, elements: [
+			{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: 10 } },
+			{ id: "RV1.1", kind: "track", nodes: [1, 2], resistance: 10e3 * 0.5 },
+			{ id: "RV1.3", kind: "track", nodes: [2, 0], resistance: 10e3 * (1 - 0.5) },
+			{ id: "R1", kind: "resistor", nodes: [2, 0], resistance: 10e3 }
+		] }),
+		capacitor_kept: () => ({ node_count: 3, elements: [
+			{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: 5 } },
+			{ id: "R1", kind: "resistor", nodes: [1, 2], resistance: 1000 },
+			{ id: "C1", kind: "capacitor", nodes: [2, 0], capacitance: 1e-6 },
+			{ id: "R2", kind: "resistor", nodes: [2, 0], resistance: 10000 }
+		] }),
+		capacitor_held: () => ({ node_count: 2, elements: [
+			{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: 5 } },
+			{ id: "C1", kind: "capacitor", nodes: [1, 0], capacitance: 1e-6 },
+			{ id: "R1", kind: "resistor", nodes: [1, 0], resistance: 1000 }
+		] }),
+		inductor_kept: () => ({ node_count: 3, elements: [
+			{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: 5 } },
+			{ id: "R1", kind: "resistor", nodes: [1, 2], resistance: 100 },
+			{ id: "L1", kind: "inductor", nodes: [2, 0], inductance: 10e-3 }
+		] }),
+		// I1 drives 10 mA from ground into node 1 and L1 carries it back: nothing else lets the inductor's current change.
+		inductor_held: () => ({ node_count: 2, elements: [
+			{ id: "I1", kind: "source", type: "current", nodes: [0, 1], waveform: { shape: "dc", value: 10e-3 } },
+			{ id: "L1", kind: "inductor", nodes: [1, 0], inductance: 10e-3 }
+		] }),
 		recovery: () => ({ node_count: 3, elements: [
 			{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: Validation.#pulse(5, -5, 20e-9, 1e-9, 1e-9, 100e-9, 200e-9) },
 			{ id: "R1", kind: "resistor", nodes: [1, 2], resistance: 100 }
@@ -552,6 +682,56 @@ class Validation {
 		return { shape: "pulse", v1: v1, v2: v2, delay: delay, rise: rise, fall: fall, width: width, period: period };
 	}
 
+	// The test potentiometer's two stretches at a wiper position in percent, as Engine.set_values takes them: R x and R (1 - x), computed as Parts.js computes them.
+	static #wiper(position) {
+		const share = position / 100;
+		return [{ id: "RV1.1", values: { resistance: 10e3 * share } }, { id: "RV1.3", values: { resistance: 10e3 * (1 - share) } }];
+	}
+
+	/*
+		Runs a transient to span.stop with the largest step span.max_step, making each of span.changes ({ at, changes })
+		at its time, a breakpoint the engine lands on exactly (Engine.set_values), and sampling probes and the
+		conservation checks at every point. marks: for each change, the index of the first sample after it.
+	*/
+	static #stepped(netlist, span, probes) {
+		const engine = new Engine(netlist);
+		const samples = [];
+		const marks = [];
+		let worst = { kcl: 0, power: 0 };
+		engine.on_sample = (time) => {
+			const sample = { time: time };
+			for (const key in probes) sample[key] = probes[key](engine);
+			samples.push(sample);
+			const balance = engine.conservation();
+			worst = { kcl: Math.max(worst.kcl, balance.kcl), power: Math.max(worst.power, balance.power) };
+		};
+		const operating = engine.operating_point();
+		if (!operating.ok) throw new Error(operating.message);
+		engine.start_transient(span.max_step);
+		for (const change of span.changes) {
+			engine.schedule(change.at);
+			const result = engine.advance(change.at);
+			if (!result.ok) throw new Error(result.message);
+			if (engine.now !== change.at) throw new Error("The change at " + change.at + " s did not land on its time.");
+			marks.push(samples.length);
+			engine.set_values(change.changes);
+		}
+		const result = engine.advance(span.stop);
+		if (!result.ok) throw new Error(result.message);
+		return { samples: samples, worst: worst, engine: engine, marks: marks };
+	}
+
+	// The first point after each change of a stepped run against the closed form there: the jump itself, within RELTOL of its value.
+	static #jumps(run, span, key, exact, label, unit) {
+		return run.marks.map((mark, index) => {
+			const sample = run.samples[mark];
+			const expected = exact(sample.time);
+			const error = Math.abs(sample[key] - expected);
+			const limit = Engine.defaults.reltol * Math.abs(expected);
+			return { label: label + " just after the change at " + this.format(span.changes[index].at, "second") + ", error", value: error, limit: limit, unit: unit, passed: error <= limit };
+		});
+	}
+
 	// The circuits with no unique solution: [label, netlist, the words of Topology's error]. "structure" and "sparse_matrices" use them.
 	static #unsolvable() {
 		const dc = (value) => ({ shape: "dc", value: value });
@@ -559,7 +739,9 @@ class Validation {
 			["No ground", { node_count: 3, elements: [{ id: "V1", kind: "source", type: "voltage", nodes: [1, 2], waveform: dc(5) }, { id: "R1", kind: "resistor", nodes: [1, 2], resistance: 1000 }] }, "No ground"],
 			["Node with only a capacitor", { node_count: 3, elements: [{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: dc(5) }, { id: "C1", kind: "capacitor", nodes: [1, 2], capacitance: 1e-6 }, { id: "C2", kind: "capacitor", nodes: [2, 0], capacitance: 1e-6 }] }, "No DC path"],
 			["Two sources in parallel", { node_count: 2, elements: [{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: dc(5) }, { id: "V2", kind: "source", type: "voltage", nodes: [1, 0], waveform: dc(3) }] }, "Voltage sources and closed switches form a loop"],
-			["Inductors in parallel", { node_count: 3, elements: [{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: dc(5) }, { id: "R1", kind: "resistor", nodes: [1, 2], resistance: 10 }, { id: "L1", kind: "inductor", nodes: [2, 0], inductance: 1e-3 }, { id: "L2", kind: "inductor", nodes: [2, 0], inductance: 1e-3 }] }, "Inductors form a loop"]
+			["Inductors in parallel", { node_count: 3, elements: [{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: dc(5) }, { id: "R1", kind: "resistor", nodes: [1, 2], resistance: 10 }, { id: "L1", kind: "inductor", nodes: [2, 0], inductance: 1e-3 }, { id: "L2", kind: "inductor", nodes: [2, 0], inductance: 1e-3 }] }, "Inductors form a loop"],
+			// Roadmap step 2.6: a potentiometer from a source's + end to ground, its wiper grounded, turned to the end on the source: 0 Ω across it. Its other stretch has both ends on ground, so compile leaves it out.
+			["Source shorted by a potentiometer at its end", { node_count: 2, elements: [{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: dc(5) }, { id: "RV1.1", kind: "track", nodes: [1, 0], resistance: 0 }] }, "end of its travel"]
 		];
 	}
 
@@ -616,7 +798,8 @@ class Validation {
 
 	/*
 		A run of a test circuit that keeps every accepted time point and the whole solution there: the operating point,
-		then, when the run has a stop, the transient with its largest step, and the switch that closes and when.
+		then, when the run has a stop, the transient with its largest step, the switch that closes and when, and the
+		values that change and when.
 	*/
 	static #record(netlist, options, run) {
 		const engine = new Engine(netlist, options);
@@ -635,6 +818,12 @@ class Validation {
 			const result = engine.advance(run.closes.at);
 			if (!result.ok) throw new Error(result.message);
 			engine.set_switch(run.closes.id, true);
+		}
+		for (const change of run.changes || []) {
+			engine.schedule(change.at);
+			const result = engine.advance(change.at);
+			if (!result.ok) throw new Error(result.message);
+			engine.set_values(change.changes);
 		}
 		const result = engine.advance(run.stop);
 		if (!result.ok) throw new Error(result.message);

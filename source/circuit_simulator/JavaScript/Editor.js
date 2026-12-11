@@ -43,6 +43,15 @@
 	(hover_value), with a text cursor. Enter with one part selected opens the editor on its first value. A press on the
 	board ends typing in a field first, as a mouse press does by itself; with a finger or the Pencil no focus would move.
 
+	Adjust and measure (roadmap step 2.6). With select or measure, a press on a wiper's handle (Board.wiper_at: the
+	upright line from its track to its bend) drags the wiper along the track, in steps of 0.1 %, counted from where
+	the press began, so the wiper does not jump: one undo step per drag (App.set_wiper), and while it runs each move is
+	a breakpoint. With select the part is selected, so its panel follows. The measure tool (M) does not select: a tap
+	on a wire or a part's end measures its net, on a part the part's currents and power, on empty board clears every
+	measurement (App.measure_at); hovering shows the net a tap would measure, with its voltage. From the keyboard its
+	cursor moves with the arrows, as the wire tool's does, and Enter taps there; the first Escape clears the
+	measurements, the next leaves the tool.
+
 	Every edit goes through remember() first, so undo restores the board exactly. Flipping a switch is operating the
 	circuit, not editing it, so it is not an undo step.
 */
@@ -147,6 +156,7 @@ class Editor {
 	static set_tool(tool, type = null, values = null, name = null) {
 		if (this.#drawing) this.#finish_drawing();
 		this.#key_cursor = null;
+		const was = this.tool;
 		this.tool = tool;
 		this.placing = tool === "place" ? type : null;
 		this.placing_values = tool === "place" && values ? Object.assign({}, values) : null;
@@ -161,6 +171,8 @@ class Editor {
 		this.#canvas.style.cursor = tool === "pan" ? "grab" : tool === "select" ? "default" : tool === "note" ? "text" : "crosshair";
 		if (tool === "place" && this.selection.size) this.select([]);
 		App.tool_changed();
+		// The sidebar's Measure section comes and goes with the measure tool.
+		if ((was === "measure") !== (tool === "measure")) App.refresh_panel();
 		App.request_draw();
 	}
 
@@ -559,11 +571,22 @@ class Editor {
 			this.#action = Object.assign(base, { kind: kind });
 			return;
 		}
-		// Select tool: a terminal starts a wire, a part can be moved or operated, a wire moved, empty board selects an area.
+		// Roadmap step 2.6: a wiper's handle is dragged, with select or measure; the measure tool measures what a tap is on.
+		const wiper = Board.wiper_at(circuit, world, event.pointerType === "touch" ? 16 : event.pointerType === "pen" ? 10 : 8);
+		if (kind === "measure") {
+			if (wiper) this.#begin_wiper(base, wiper, false);
+			else this.#action = Object.assign(base, { kind: "measure" });
+			return;
+		}
+		// Select tool: a terminal starts a wire, a wiper is dragged, a part can be moved or operated, a wire moved, empty board selects an area.
 		const terminal = Board.terminal_at(circuit, world);
 		const part = Board.part_at(circuit, world);
 		if (terminal && (!part || part.id === terminal.part.id)) {
 			this.#action = Object.assign(base, { kind: "wire", from: terminal.point.slice(), posture: null, previous: terminal.point.slice(), taps: false });
+			return;
+		}
+		if (wiper) {
+			this.#begin_wiper(base, wiper, true);
 			return;
 		}
 		const probe = Board.probe_at(circuit, world);
@@ -622,6 +645,10 @@ class Editor {
 			const snap = this.#snap(world);
 			this.preview.target = snap.on ? snap : null;
 			this.#follow_drawing(snap.point);
+			return;
+		}
+		if (action.kind === "wiper") {
+			this.#update_wiper(action, world);
 			return;
 		}
 		if (action.kind === "press" && action.moved) {
@@ -702,6 +729,15 @@ class Editor {
 			App.changed("probes");
 			return;
 		}
+		// A tap with the measure tool measures what it is on (App.measure_at); a drag does nothing. A tap on a wiper's handle without a drag: with measure, it measures its part; with select, it selects it.
+		if (action.kind === "measure") {
+			if (!action.moved) App.measure_at(world);
+			return;
+		}
+		if (action.kind === "wiper") {
+			if (!action.moved && !action.selects) App.measure_at(world);
+			return;
+		}
 		// A tap with the note tool: on a note it selects that note, elsewhere it adds one there. A drag does nothing.
 		if (action.kind === "note") {
 			if (action.moved) return;
@@ -771,6 +807,30 @@ class Editor {
 		// A second finger that pinches while a wire is drawn by taps leaves the wire as it was.
 		if (this.#drawing) this.#show_drawing();
 		App.request_draw();
+	}
+
+	/*
+		A drag of a wiper's handle (roadmap step 2.6; see the header), from Board.wiper_at's hit. With select (selects),
+		its part is selected first, so its panel follows the drag.
+	*/
+	static #begin_wiper(base, hit, selects) {
+		const key = Parts.types[hit.part.type].wiper.key;
+		if (selects && !(this.selection.size === 1 && this.selection.has(hit.part.id))) this.select([hit.part.id]);
+		this.#action = Object.assign(base, { kind: "wiper", part: hit.part, origin: hit.frame[0], position: hit.part.values[key], selects: selects, session: { remembered: false } });
+	}
+
+	/*
+		The wiper follows the pointer along its track, in 0.1 % steps from 0 to 100 %: one undo step per drag. It starts
+		once the pointer has left the press's slop, so a tap that wavers changes nothing, and is counted from the press,
+		so from then on the handle stays under the pointer.
+	*/
+	static #update_wiper(action, world) {
+		if (!action.moved) return;
+		const wiper = Parts.types[action.part.type].wiper;
+		const frame = Parts.frame_point(action.part, world.x / Board.grid, world.y / Board.grid);
+		const moved = (frame[0] - action.origin) / (wiper.body[1] - wiper.body[0]) * 100;
+		const position = Math.max(0, Math.min(100, Math.round((action.position + moved) * 10) / 10));
+		if (position !== action.part.values[wiper.key]) App.set_wiper(action.part, position, action.session);
 	}
 
 	/*
@@ -962,6 +1022,15 @@ class Editor {
 	}
 
 	// Enter with the wire tool: shows the cursor, then starts a wire there, or taps there while drawing.
+	// Enter with the measure tool (roadmap step 2.6): shows its cursor, at the pointer or in the middle of the view; then measures what is at the cursor, as a tap there would.
+	static #key_measure_enter() {
+		if (!this.#key_cursor) {
+			this.#move_key_cursor([0, 0]);
+			return;
+		}
+		App.measure_at({ x: this.#key_cursor[0] * Board.grid, y: this.#key_cursor[1] * Board.grid });
+	}
+
 	static #key_wire_enter() {
 		if (!this.#key_cursor) {
 			this.#move_key_cursor([0, 0]);
@@ -1018,9 +1087,20 @@ class Editor {
 			if (this.#drawing) this.#follow_drawing(snap.point);
 			App.request_draw();
 		}
+		// Roadmap step 2.6: over a wiper's handle, a cursor along its track; with measure, the net or part a tap would measure.
+		const wiper = this.tool === "select" || this.tool === "measure" ? Board.wiper_at(circuit, world) : null;
+		const along = wiper ? (wiper.part.rotation % 2 === 0 ? "ew-resize" : "ns-resize") : null;
 		let hover = null;
 		let hover_at = null;
 		let hover_value = null;
+		if (this.tool === "measure") {
+			const snap = wiper ? { on: null } : this.#snap(world);
+			this.preview.target = snap.on ? snap : null;
+			const part = snap.on ? null : Board.part_at(circuit, world);
+			hover = part ? part.id : null;
+			this.#canvas.style.cursor = along || "crosshair";
+			App.request_draw();
+		}
 		if (this.tool === "select") {
 			// A caption counts as its part, and a value in it is marked, as a tap edits it (see the header).
 			const found = Board.caption_at(circuit, point);
@@ -1032,7 +1112,7 @@ class Editor {
 			if (caption && caption.key) hover_value = { part: caption.part.id, key: caption.key };
 			if (hit) hover_at = Wiring.point_on(hit.wire.points, hit.segment, Board.to_grid(world));
 			const terminal = Board.terminal_at(circuit, world);
-			this.#canvas.style.cursor = terminal ? "crosshair" : hover_value ? "text" : part || note ? "pointer" : hit ? this.#wire_cursor(hit) : "default";
+			this.#canvas.style.cursor = terminal ? "crosshair" : along || (hover_value ? "text" : part || note ? "pointer" : hit ? this.#wire_cursor(hit) : "default");
 		}
 		if (this.tool === "note") this.#canvas.style.cursor = Board.note_at(circuit, world) ? "pointer" : "text";
 		// The net's label follows the pointer along the wire.
@@ -1313,23 +1393,24 @@ class Editor {
 			App.open_shortcuts();
 			return;
 		}
-		// The arrows (Shift: four squares, a part's length): the outline when placing, the cursor with the wire tool, the selection with select.
+		// The arrows (Shift: four squares, a part's length): the outline when placing, the cursor with the wire and measure tools, the selection with select.
 		const moves = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] };
 		const step = event.shiftKey ? 4 : 1;
-		if (moves[key] && (this.tool === "place" || this.tool === "wire" || (this.tool === "select" && this.selection.size && !this.#action))) {
+		if (moves[key] && (this.tool === "place" || this.tool === "wire" || this.tool === "measure" || (this.tool === "select" && this.selection.size && !this.#action))) {
 			event.preventDefault();
 			const delta = [moves[key][0] * step, moves[key][1] * step];
 			if (this.tool === "place") this.#move_key_ghost(delta);
-			else if (this.tool === "wire") this.#move_key_cursor(delta);
+			else if (this.tool === "wire" || this.tool === "measure") this.#move_key_cursor(delta);
 			else this.#nudge(delta);
 			return;
 		}
 		// Only from the board: Enter on a focused button presses that button.
 		const on_board = target === document.body || target === this.#canvas;
-		if (key === "enter" && on_board && (this.tool === "place" || this.tool === "wire" || this.tool === "note")) {
+		if (key === "enter" && on_board && (this.tool === "place" || this.tool === "wire" || this.tool === "note" || this.tool === "measure")) {
 			event.preventDefault();
 			if (this.tool === "place") this.#place_from_keyboard();
 			else if (this.tool === "wire") this.#key_wire_enter();
+			else if (this.tool === "measure") this.#key_measure_enter();
 			else this.#place_note(this.pointer_grid() || this.#view_middle());
 			return;
 		}
@@ -1345,8 +1426,9 @@ class Editor {
 		}
 		if (key === "escape") {
 			if (this.#action) this.#cancel_action();
-			// The first Escape stops a wire being drawn, keeping what it has; the next leaves the tool.
+			// The first Escape stops a wire being drawn, keeping what it has, or clears the measurements; the next leaves the tool.
 			if (this.#drawing) this.#finish_drawing();
+			else if (this.tool === "measure" && App.measuring()) App.clear_measure();
 			else if (this.tool !== "select") this.set_tool("select");
 			else this.select([]);
 			return;
@@ -1370,7 +1452,7 @@ class Editor {
 			App.view_changed();
 			return;
 		}
-		const tools = { v: "select", h: "pan", w: "wire", p: "probe", t: "note" };
+		const tools = { v: "select", h: "pan", w: "wire", p: "probe", m: "measure", t: "note" };
 		if (tools[key]) this.set_tool(tools[key]);
 	}
 

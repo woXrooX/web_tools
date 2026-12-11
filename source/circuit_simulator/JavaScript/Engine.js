@@ -23,6 +23,11 @@
 	a breakpoint, such as an ideal switch closing onto a capacitor, would ring as a false current of alternating sign
 	forever. The second backward Euler step computes every rate from charges alone, so the trapezoidal rule starts clean.
 	The time step follows the local truncation error of every charge and flux, landing exactly on every breakpoint.
+	Values changed while it runs (set_values, roadmap step 2.6) are a breakpoint at that time, as a switch's move is:
+	each device keeps what its physics keeps across the instant (update in Devices.js), and since the integration
+	history holds charges and fluxes, never voltages or currents, a capacitor keeps its charge unless the circuit holds
+	its voltage, when the first backward Euler step moves exactly the charge its new value needs (the same for an
+	inductor's flux). changes() tells values from structure, which a breakpoint cannot change.
 	The structure follows ngspice-47 (dctran.c, cktterr.c), with the true leading error coefficients of each method:
 	h^2 q''/2 for backward Euler and h^3 q'''/12 for the trapezoidal rule (SPICE's factors are looser by 2 and 6).
 	The DC operating point is the state at t = 0, as in SPICE: the circuit has been powered forever before t = 0.
@@ -51,7 +56,10 @@ class Engine {
 	*/
 	static defaults = { reltol: 1e-3, vntol: 1e-6, abstol: 1e-12, chgtol: 1e-14, gmin: 1e-12, trtol: 7, itl1: 100, itl2: 50, itl4: 10, dc_method: "auto", solver: "sparse" };
 
-	static #kinds = { resistor: Resistor, capacitor: Capacitor, inductor: Inductor, source: Source, switch: Switch, diode: Diode };
+	static #kinds = { resistor: Resistor, track: Track, capacitor: Capacitor, inductor: Inductor, source: Source, switch: Switch, diode: Diode };
+
+	// The values of each kind of element that can change while it runs (set_values, changes); anything else about an element is its structure.
+	static #values = { resistor: ["resistance"], track: ["resistance"], capacitor: ["capacitance"], inductor: ["inductance"], source: ["waveform"], switch: ["closed"], diode: [] };
 
 	// A step is accepted when the truncation error allows at least this fraction of it (dctran.c: 0.9).
 	static #accept_fraction = 0.9;
@@ -64,6 +72,45 @@ class Engine {
 
 	// Backward Euler steps after the start and after every breakpoint (see the header; SPICE takes 1).
 	static #euler_after_breakpoint = 2;
+
+
+	/////////// APIs
+
+	/*
+		What differs between the netlist a simulation runs and a new one, as set_values takes it (roadmap step 2.6):
+		[{ id, values }], each with only the values that changed, or [] when none did; null when they differ in anything
+		but values (#values): the node count, or an element's id, kind, nodes, a source's type or a diode's model, or the
+		elements' order. Values are compared exactly, as stored.
+	*/
+	static changes(running, next) {
+		if (running.node_count !== next.node_count || running.elements.length !== next.elements.length) return null;
+		const changes = [];
+		for (let index = 0; index < next.elements.length; index++) {
+			const before = running.elements[index];
+			const after = next.elements[index];
+			if (before.id !== after.id || before.kind !== after.kind || before.nodes.length !== after.nodes.length) return null;
+			if (before.nodes.some((node, place) => node !== after.nodes[place])) return null;
+			if (before.kind === "source" && before.type !== after.type) return null;
+			if (before.kind === "diode" && JSON.stringify(before.model) !== JSON.stringify(after.model)) return null;
+			const values = {};
+			for (const key of this.#values[after.kind] || [])
+				if (!this.#same(before[key], after[key])) values[key] = after[key];
+			if (Object.keys(values).length) changes.push({ id: after.id, values: values });
+		}
+		return changes;
+	}
+
+
+	/////////// Helpers
+
+	// Two values of an element, numbers or plain objects of numbers (a waveform), equal exactly: Object.is for numbers, so 0 and -0 differ.
+	static #same(a, b) {
+		if (a && typeof a === "object" && b && typeof b === "object") {
+			const keys = Object.keys(a);
+			return keys.length === Object.keys(b).length && keys.every((key) => this.#same(a[key], b[key]));
+		}
+		return Object.is(a, b);
+	}
 
 
 	/////////////////////////// Object
@@ -326,6 +373,28 @@ class Engine {
 		device.closed = closed;
 		const element = this.netlist.elements.find((item) => item.id === id);
 		if (element) element.closed = closed;
+		this.#at_breakpoint = true;
+		this.#saved_step = this.step;
+	}
+
+	/*
+		Values of elements change at the present circuit time (roadmap step 2.6): a breakpoint, as a switch's move is, so
+		the next point starts at order 1 with a short step and lands on nothing in between. changes: [{ id, values }], as
+		changes() gives them. Each device takes its new values in update (Devices.js), whose comment states what it keeps
+		across the instant: a capacitor its charge, an inductor its flux linkage; a resistor, a track or a source steps.
+		An id that is not here, or a device that cannot change while running (the diode), is left as it was.
+	*/
+	set_values(changes) {
+		let changed = false;
+		for (const change of changes) {
+			const device = this.device(change.id);
+			const element = this.netlist.elements.find((item) => item.id === change.id);
+			if (!device || !element || !device.update) continue;
+			Object.assign(element, change.values);
+			device.update(element);
+			changed = true;
+		}
+		if (!changed) return;
 		this.#at_breakpoint = true;
 		this.#saved_step = this.step;
 	}

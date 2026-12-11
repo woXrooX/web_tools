@@ -16,7 +16,8 @@
 	  (47R is 47 Ω), not the SI prefix ronna. A number and its prefix or unit may be typed apart ("4.7 kΩ"). Values set the type's
 	  quick fields (Parts.types[type].quick, or every value field in order): a value with a unit sets the first field
 	  of that unit not yet set, then each value without a unit sets the next field not yet set. So "r 4.7k" is a
-	  4.7 kΩ resistor, "r 4.7k 0.5W" one rated 0.5 W, and "sine 5V 1kHz" a sine of 5 V at 1 kHz.
+	  4.7 kΩ resistor, "r 4.7k 0.5W" one rated 0.5 W, and "sine 5V 1kHz" a sine of 5 V at 1 kHz. A wiper's place is in
+	  percent (roadmap step 2.6): "pot 4k7 30" and "pot 30 % 4.7k" are both a 4.7 kΩ potentiometer at 30 %.
 	- Every word must be one of the type's terms or one of its values, or the type is not listed.
 	- A value out of its field's range, or values the type refuses together (Parts.types[type].valid), give a result
 	  that says why (Parts.problem, with the value's caution: "c 4M7" says M is mega) and cannot be placed. When no word

@@ -33,6 +33,11 @@
 	--warn: #c9a56b;
 	--danger: #d97e6e;
 
+	/* voltage scale, for wires drawn in their voltage's colour (circuit_simulator):
+	   positive toward green, negative toward red, --ink_faint at 0 V. The owner's choice, 2026-12-11. */
+	--voltage_positive: #58c46e;
+	--voltage_negative: #e25c50;
+
 	/* syntax, desaturated to sit under the monochrome chrome */
 	--syntax_key: #ffffff;
 	--syntax_string: #9db8a6;

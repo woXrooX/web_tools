@@ -8,7 +8,9 @@
 	Errors (the circuit is not simulated):
 	- no ground: node voltages need a reference node.
 	- no DC path to ground: a node reached only through capacitors, current sources or open switches has no DC solution.
-	- a loop of voltage sources and closed switches, or one that includes inductors (short circuits at DC).
+	- a loop of voltage sources and closed switches, or one that includes inductors (short circuits at DC). A
+	  potentiometer's track at 0 Ω, its wiper at that end of its travel (roadmap step 2.6), is a short as a closed
+	  switch is, and its loops are named so.
 	Warnings (the circuit runs, and the warning stays visible):
 	- a switch that closes a loop of capacitors and voltage sources: an ideal switch gives an impulse of current.
 	- a switch whose opening interrupts an inductor's current with no other path: an ideal circuit gives an impulse of voltage.
@@ -20,8 +22,8 @@
 	checks of names themselves, a power net that no source drives among them, are Circuit.compile's (name_warnings).
 
 	Every check is union-find over the graph whose nodes are circuit nodes and whose edges are devices.
-	Netlist elements: { id, kind, nodes, ... } with kind resistor, capacitor, inductor, source (type voltage or current),
-	switch (closed true or false) or diode. Node 0 is ground.
+	Netlist elements: { id, kind, nodes, ... } with kind resistor, track (a potentiometer's track: resistance 0 or more),
+	capacitor, inductor, source (type voltage or current), switch (closed true or false) or diode. Node 0 is ground.
 */
 class Topology {
 	/////////////////////////// Static
@@ -83,7 +85,10 @@ class Topology {
 		for (const element of voltage_like) {
 			if (this.#find(loops, element.nodes[0]) === this.#find(loops, element.nodes[1])) {
 				const path = this.#path(voltage_like.filter((other) => other !== element), element.nodes[0], element.nodes[1]);
-				errors.push({ message: "Voltage sources and closed switches form a loop, so the voltages around it contradict each other or the current around it is not defined.", nodes: element.nodes.slice(), elements: [element.id].concat(path) });
+				const loop = [element.id].concat(path);
+				const shorted = voltage_like.some((other) => other.kind === "track" && loop.includes(other.id));
+				const message = shorted ? "A potentiometer turned to the end of its travel is 0 Ω there, a short, and it closes a loop with voltage sources, closed switches or other such shorts, so the voltages around it contradict each other or the current around it is not defined." : "Voltage sources and closed switches form a loop, so the voltages around it contradict each other or the current around it is not defined.";
+				errors.push({ message: message, nodes: element.nodes.slice(), elements: loop });
 				continue;
 			}
 			this.#join(loops, element.nodes[0], element.nodes[1]);
@@ -134,6 +139,8 @@ class Topology {
 	static #voltage_like(element) {
 		if (element.kind === "source") return element.type === "voltage";
 		if (element.kind === "switch") return element.closed;
+		// A potentiometer's track at 0 Ω is a short, as a closed switch is (roadmap step 2.6).
+		if (element.kind === "track") return element.resistance === 0;
 		return false;
 	}
 
