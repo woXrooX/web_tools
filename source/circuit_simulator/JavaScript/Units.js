@@ -34,7 +34,7 @@ class Units {
 	/////////// Variables
 
 	// Symbols of the units this tool uses, by name.
-	static symbols = { ohm: 'Ω', farad: 'F', henry: 'H', volt: 'V', ampere: 'A', second: 's', hertz: "Hz", watt: 'W', kelvin: 'K', siemens: 'S', coulomb: 'C', percent: '%', none: '' };
+	static symbols = { ohm: 'Ω', farad: 'F', henry: 'H', volt: 'V', ampere: 'A', second: 's', hertz: "Hz", watt: 'W', kelvin: 'K', siemens: 'S', coulomb: 'C', meter: 'm', percent: '%', none: '' };
 
 	// Units that take no SI prefix (see the header): written as plain decimals.
 	static #plain = new Set(["percent"]);
@@ -84,7 +84,7 @@ class Units {
 	};
 
 	// Each unit in words, for messages.
-	static #unit_names = { ohm: "ohms", farad: "farads", henry: "henries", volt: "volts", ampere: "amperes", second: "seconds", hertz: "hertz", watt: "watts", kelvin: "kelvins", siemens: "siemens", coulomb: "coulombs", percent: "percent" };
+	static #unit_names = { ohm: "ohms", farad: "farads", henry: "henries", volt: "volts", ampere: "amperes", second: "seconds", hertz: "hertz", watt: "watts", kelvin: "kelvins", siemens: "siemens", coulomb: "coulombs", meter: "meters", percent: "percent" };
 
 	// The space between a number and its unit: a narrow no-break space, as the SI Brochure puts a space there.
 	static #space = ' ';

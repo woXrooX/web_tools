@@ -75,8 +75,8 @@ Phase 2 · Editing that keeps up with you
 - [x] 2.5 Values as engineers write them · 2026-12-10
 - [x] 2.6 Adjust and measure while it runs · 2026-12-11
 - [x] 2.7 The board fills the window · 2026-12-13
-- [ ] 2.8 The hardware picker · **Next**
-- [ ] 2.9 Readings first in the panel
+- [x] 2.8 The hardware picker · 2026-12-13
+- [ ] 2.9 Readings first in the panel · **Next**
 - [ ] 2.10 Format for AI
 
 Phase 3 · Measuring like a lab bench

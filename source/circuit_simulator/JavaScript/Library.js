@@ -1,7 +1,8 @@
 /*
 	circuit_simulator: the part library. It finds part types by name, search word, part number and value, reads the
-	values quick add sets, finds parts on the board by name, lists the types that can replace a placed part, and keeps
-	the types placed last. No DOM: Node tests it (Tests/library.js), and App.js draws it.
+	values a search sets, finds parts on the board by name, gives a type's details before it is placed, lists the types
+	that can replace a placed part, and keeps the types placed last. No DOM: Node tests it (Tests/library.js), and
+	App.js draws it, in the hardware picker (roadmap step 2.8).
 
 	Every part type (Parts.types) has a name (its label), a category (Parts.categories), search words, a one-line
 	summary and its model's source (Parts.source).
@@ -105,7 +106,7 @@ class Library {
 		return { results: board(exact).concat(library, board(begun.slice(0, this.#board_limit))), notes: notes };
 	}
 
-	// The value fields of a type that quick add sets, in order: Parts.types[type].quick, or every value field.
+	// The value fields of a type that a search sets (quick add's before step 2.8), in order: Parts.types[type].quick, or every value field.
 	static quick_fields(type) {
 		const definition = Parts.types[type];
 		return definition.quick || definition.values.map((field) => field.key);
@@ -116,6 +117,49 @@ class Library {
 		const all = {};
 		for (const field of Parts.types[type].values) all[field.key] = field.initial;
 		return Object.assign(all, values);
+	}
+
+	/*
+		A type's details, shown before it is placed (roadmap step 2.8, the "Honest" rule's one tap): what it is, its
+		values with their valid ranges, its ratings, its model and the level that simulates it, and their sources.
+		values: the fields a search set, over the defaults; name: a named type's name. Returns { type, label, prefix,
+		category (its label), summary, name, values, ratings, model, level, sources }:
+		- values: its value fields but the ratings, each { key, label, value, unit, suffix, min, max, hint }, value the
+		  one the part gets and min to max its valid range;
+		- ratings: its rating fields, in the same shape (the ratings a person sets from the part they picked), or for a
+		  vendor part the absolute maximum ratings of its datasheet (Models.js), each { key, label, value, unit, condition };
+		- model: its lines (Parts.model_lines); level: Parts.level, or null for a marker;
+		- sources: [{ label, text }], its model's, and a vendor part's ratings' and light's.
+		Every number in it is one of the definition's (Parts.js, a vendor part's model card in Models.js, SPICE's nominal
+		temperature in Physics.js), or of values: none is typed twice (Tests/library.js).
+	*/
+	static details(type, values = {}, name = null) {
+		const definition = Parts.types[type];
+		const all = this.values(type, values);
+		const row = (field) => ({ key: field.key, label: field.label, value: all[field.key], unit: field.unit, suffix: field.suffix || null, min: field.min, max: field.max, hint: field.hint || null });
+		const details = {
+			type: type,
+			label: definition.label,
+			prefix: definition.prefix,
+			category: Parts.categories.find((category) => category.key === definition.category).label,
+			summary: definition.summary,
+			name: definition.named ? (name === null ? Parts.default_name(type, []) : name) : null,
+			values: definition.values.filter((field) => !field.rating).map(row),
+			ratings: definition.values.filter((field) => field.rating).map(row),
+			model: Parts.model_lines(type),
+			level: Parts.level(type),
+			sources: []
+		};
+		if (!definition.model) {
+			details.sources.push({ label: "Model", text: definition.source });
+			return details;
+		}
+		const entry = Models.diodes[definition.model];
+		const ratings = entry.ratings;
+		details.ratings = Parts.diode_ratings.filter((rating) => typeof ratings[rating.key] === "number").map((rating) => ({ key: rating.key, label: rating.label, value: ratings[rating.key], unit: rating.unit, condition: rating.condition ? ratings[rating.condition] : null }));
+		details.sources.push({ label: "Model", text: entry.source }, { label: "Ratings", text: ratings.source });
+		if (entry.light) details.sources.push({ label: "Light", text: entry.light.source });
+		return details;
 	}
 
 	// A part of a type with these values (and name, for a named type), off the board: what a result would place, for showing its caption.

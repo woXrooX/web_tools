@@ -52,7 +52,9 @@ class Models {
 			},
 			light: {
 				source: "Same datasheet: dominant wavelength 623 nm at 20 mA",
-				dominant_wavelength: 623e-9
+				dominant_wavelength: 623e-9,
+				// The current of the datasheet's optical tests, at which the tool's glow is full (Parts.glow).
+				test_current: 0.020
 			}
 		}
 	};

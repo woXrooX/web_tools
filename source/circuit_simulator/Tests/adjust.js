@@ -5,7 +5,7 @@
 	at every wiper place, 0 % and 100 % included; one with an open end still carries current between the two ends that
 	reach something, and one with a single end that does is left out; a stretch with both ends on one net is left out;
 	their readings keep Kirchhoff's current law at their terminals, and their wires carry their terminals' currents.
-	Files keep a wiper's place and repair one out of range with a note; quick add and the value fields read percent.
+	Files keep a wiper's place and repair one out of range with a note; the picker's search and the value fields read percent.
 	Changes: Engine.changes finds exactly the values that changed between two compiles, and says when anything else
 	did, so the app goes on at a breakpoint only when nothing but values changed.
 	Simulation: the example Adjust while it runs, its wipers turned twice while it runs, gives the same answer, bit for
@@ -154,8 +154,8 @@ function tests(lookup) {
 		{
 			id: "adjust_values",
 			group: "Adjust",
-			title: "A wiper's place in files, captions, quick add and fields",
-			about: "A wiper's place is a value in percent: files keep it, and one out of range takes its default with a note. Its caption shows both values, each editable. Quick add reads pot 4k7 30 and pot 30 % 4.7k; the value fields read 37.5, 37.5 % and 1e1, and refuse prefixes and code letters with the reason.",
+			title: "A wiper's place in files, captions, the picker's search and fields",
+			about: "A wiper's place is a value in percent: files keep it, and one out of range takes its default with a note. Its caption shows both values, each editable. The picker's search reads pot 4k7 30 and pot 30 % 4.7k; the value fields read 37.5, 37.5 % and 1e1, and refuse prefixes and code letters with the reason.",
 			run: () => {
 				const checks = [];
 				const document = divider("potentiometer", 37.5);
@@ -173,7 +173,7 @@ function tests(lookup) {
 				for (const [query, resistance, position] of [["pot 4k7 30", 4700, 30], ["pot 30 % 4.7k", 4700, 30], ["trimmer 1k 99.5%", 1000, 99.5], ["rheostat 220 10", 220, 10]]) {
 					const result = library.search(query).results[0];
 					const values = result ? library.values(result.type, result.values) : null;
-					checks.push(same("Quick add " + query, values ? values.resistance + ' ' + values.position : "nothing", resistance + ' ' + position));
+					checks.push(same("Search " + query, values ? values.resistance + ' ' + values.position : "nothing", resistance + ' ' + position));
 				}
 				for (const [text, value] of [["37.5", 37.5], ["37.5 %", 37.5], ["37.5%", 37.5], ["1e1", 10], ['0', 0]]) checks.push(same("Reads " + text, units.read(text, "percent").value, value));
 				for (const text of ["5k", "4k7", "1,5", "5 V", '%']) checks.push(same("Refuses " + text, Boolean(units.read(text, "percent").problem), true));

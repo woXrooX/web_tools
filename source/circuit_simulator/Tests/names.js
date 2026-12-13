@@ -7,7 +7,7 @@
 	and one that a source reaches, through any parts, is not. The checks of names: lone markers, a part whose end
 	reaches only a label, names that differ only in case or spaces, ground's names on a net that is not ground, and net
 	names in Topology's messages. Wire currents through names and ground symbols. Files: names and notes are kept, and
-	what is wrong with them is repaired with a note. Quick add reads names, and copy, paste, move and turn keep names and
+	what is wrong with them is repaired with a note. The picker's search reads names, and copy, paste, move and turn keep names and
 	carry notes.
 	Each test returns checks in the validation tests' shape, { label, value, limit, unit, passed }.
 */
@@ -308,7 +308,7 @@ function tests(lookup) {
 		{
 			id: "names_quick_add",
 			group: "Names",
-			title: "Quick add reads names",
+			title: "The picker's search reads names",
 			about: "A word that is exactly one of a net label's or power symbol's terms, with other words, makes those words the name: a power symbol's in capitals. A supply's name alone lists a power symbol. Without a name, a label takes the next free NET name on the board and a power symbol VCC. A name too long is refused with the reason, and a value nobody can read is still noted when no name takes it.",
 			run: () => {
 				const board_parts = [Object.assign(parts.create("net_label", 0, 0, []), { name: "NET1" })];

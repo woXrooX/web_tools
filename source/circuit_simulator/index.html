@@ -356,6 +356,14 @@
 		display: none;
 	}
 
+	/* A tall sheet comes over the tools, below the menus: what it holds is what the person is working with. */
+	body.narrow #place_left,
+	body.narrow #place_right,
+	body.narrow #place_bottom,
+	body.narrow .sheet_tabs {
+		z-index: 7;
+	}
+
 	.sheet_tabs {
 		position: fixed;
 		right: 0;
@@ -505,29 +513,6 @@
 		font-size: 12px;
 	}
 
-	/* Three to a row in the left place; more across the sheet of a wider window. */
-	.palette {
-		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
-		gap: 4px;
-	}
-
-	.panel .palette button {
-		flex-direction: column;
-		gap: 3px;
-		height: 62px;
-		padding: 6px 2px 4px;
-		font-size: 10.5px;
-		line-height: 1.15;
-		text-align: center;
-	}
-
-	.palette svg {
-		flex: none;
-		width: 44px;
-		height: 24px;
-	}
-
 	/* ---------- menus: circuits, the run settings, ⋯ ---------- */
 
 	.menu_field {
@@ -623,39 +608,25 @@
 		background: var(--line);
 	}
 
-	/* ---------- part library and quick add ---------- */
+	/* ---------- the hardware picker (roadmap step 2.8) ---------- */
 
-	.panel .library input,
-	.quick_add input {
+	/* Its body does not scroll: the categories, the tiles and the details scroll each on their own. */
+	.surface_body.picker_body {
+		gap: 10px;
+		padding: 12px 12px 0;
+		overflow: hidden;
+	}
+
+	.picker_search {
+		flex: none;
 		width: 100%;
 		padding: 9px 10px;
 		font-family: inherit;
 	}
 
-	.library {
-		gap: 10px;
-	}
-
-	.library h3 {
-		margin: 4px 0 0;
-		color: var(--ink_faint);
-		font-size: 11px;
-		font-weight: 500;
-	}
-
-	.library_body,
-	.results {
-		display: flex;
-		flex-direction: column;
-		gap: 6px;
-	}
-
-	.results {
-		gap: 1px;
-	}
-
 	/* The part being placed, and how to stop. */
 	.armed {
+		flex: none;
 		padding: 8px 10px;
 		border-left: 3px solid var(--ink);
 		border-radius: var(--radius);
@@ -669,88 +640,252 @@
 		color: var(--ink_soft);
 	}
 
-	/* A search result, in the library and in quick add: symbol, then name and value over the summary. Fingertip height. */
-	button.result,
-	.panel button.result {
+	/* From 840 px: the categories, the tiles (three to a row) and the chosen part's details, side by side. */
+	.picker_main {
 		display: grid;
-		flex: none;
-		grid-template-columns: 44px minmax(0, 1fr);
-		align-items: center;
-		column-gap: 8px;
-		width: 100%;
-		height: auto;
-		min-height: 44px;
-		padding: 5px 8px 5px 4px;
-		background: transparent;
-		color: var(--ink_soft);
-		text-align: left;
-	}
-
-	.result svg {
-		grid-row: 1 / span 2;
-		width: 44px;
-		height: 22px;
-	}
-
-	.result .name,
-	.result .detail {
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-
-	.result .name {
-		color: var(--ink);
-		font-size: 12.5px;
-	}
-
-	.result .detail {
-		color: var(--ink_faint);
-		font-size: 11.5px;
-	}
-
-	.result .detail.problem {
-		color: var(--danger);
-		white-space: normal;
-	}
-
-	button.result:hover,
-	button.result.active {
-		background: var(--raised);
-	}
-
-	.panel button.result.on {
-		background: var(--accent_wash);
-	}
-
-	/* Quick add (/), in the left place: its field, its results and its keys. */
-	.quick_add {
-		display: flex;
-		flex-direction: column;
-		gap: 6px;
+		flex: 1 1 auto;
+		grid-template-columns: 68px minmax(0, 1fr) 272px;
+		gap: 12px;
 		min-height: 0;
 	}
 
-	.quick_results {
-		display: flex;
-		flex-direction: column;
-		gap: 1px;
+	.picker_rail,
+	.picker_list,
+	.picker_details {
+		min-height: 0;
+		padding-bottom: 14px;
+		overflow-y: auto;
 	}
 
-	.quick_note,
-	.quick_keys {
+	/* The categories: each its symbol over its name. */
+	.picker_rail {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	.panel .picker_rail button {
+		flex: none;
+		flex-direction: column;
+		gap: 3px;
+		height: auto;
+		min-height: 56px;
+		padding: 6px 2px;
+		font-size: 10.5px;
+		line-height: 1.2;
+		text-align: center;
+	}
+
+	.picker_rail svg {
+		flex: none;
+		width: 40px;
+		height: 22px;
+	}
+
+	.picker_list {
+		position: relative;
+		display: flex;
+		flex-direction: column;
+		gap: 12px;
+	}
+
+	.picker_group h3 {
+		margin: 0 0 6px;
+		color: var(--ink_faint);
+		font-size: 11px;
+		font-weight: 500;
+	}
+
+	/* A tile: the part's symbol over its name, and the value or name a search gives it. Fingertip size. */
+	.picker_tiles {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+		gap: 4px;
+	}
+
+	.panel .tile {
+		flex-direction: column;
+		gap: 3px;
+		height: auto;
+		min-height: 68px;
+		padding: 6px 2px 5px;
+		font-size: 10.5px;
+		line-height: 1.15;
+		text-align: center;
+	}
+
+	.tile svg {
+		flex: none;
+		width: 44px;
+		height: 24px;
+	}
+
+	.tile .name {
+		color: var(--ink);
+	}
+
+	.tile .detail {
+		color: var(--ink_faint);
+		font-family: var(--mono);
+		font-size: 10px;
+	}
+
+	.tile .detail.problem {
+		color: var(--danger);
+		font-family: inherit;
+	}
+
+	/* The chosen tile, and the tiles of the part being placed. */
+	.panel .tile.active {
+		background: var(--raised);
+		box-shadow: inset 0 0 0 1.5px var(--ink_soft);
+	}
+
+	.panel .tile.on {
+		background: var(--accent_wash);
+	}
+
+	/* The chosen part's details: what it is, Place, then its values, ratings, model, level and sources. */
+	.picker_details {
+		display: flex;
+		flex-direction: column;
+		gap: 12px;
+		padding-left: 12px;
+		border-left: 1px solid var(--line);
+	}
+
+	.details_head {
+		display: flex;
+		align-items: center;
+		gap: 12px;
+	}
+
+	.details_head svg {
+		flex: none;
+		width: 72px;
+		height: 40px;
+		color: var(--ink);
+	}
+
+	.details_head h3 {
 		margin: 0;
-		padding: 0 4px;
+		color: var(--ink);
+		font-size: 14px;
+		font-weight: 600;
+	}
+
+	.details_kind,
+	.details_summary,
+	.details_problem {
+		margin: 0;
 		font-size: 11.5px;
 		line-height: 1.5;
 	}
 
-	.quick_note {
+	.details_kind {
+		color: var(--ink_faint);
+	}
+
+	.details_summary {
 		color: var(--ink_soft);
 	}
 
-	.quick_keys {
+	.details_problem {
+		color: var(--danger);
+	}
+
+	.panel button.picker_action {
+		flex: none;
+		height: 40px;
+		font-size: 12.5px;
+	}
+
+	.details_section {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+	}
+
+	.details_section h4 {
+		margin: 0;
 		color: var(--ink_faint);
+		font-size: 11px;
+		font-weight: 500;
+	}
+
+	/* Each value: its name, the value the part gets, and the range it can take; a datasheet's ratings without a range. */
+	.details_rows {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto auto;
+		gap: 3px 10px;
+		color: var(--ink_soft);
+		font-size: 11.5px;
+		line-height: 1.4;
+	}
+
+	.details_rows.two {
+		grid-template-columns: minmax(0, 1fr) auto;
+	}
+
+	.details_rows .value {
+		color: var(--ink);
+		font-family: var(--mono);
+		text-align: right;
+	}
+
+	.details_rows .range {
+		color: var(--ink_faint);
+		font-family: var(--mono);
+	}
+
+	/* Below 840 px, in the sheet: the categories a row over the tiles, and a chosen part's details in their place, with a way back. */
+	body.narrow .picker_main {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+	}
+
+	body.narrow .picker_rail {
+		flex: none;
+		flex-direction: row;
+		padding-bottom: 2px;
+		overflow-x: auto;
+		overflow-y: hidden;
+	}
+
+	/* Names wrap, so a phone shows every category so far; more scroll sideways. */
+	body.narrow .panel .picker_rail button {
+		width: 72px;
+		white-space: normal;
+	}
+
+	body.narrow .picker_list {
+		flex: 1 1 auto;
+	}
+
+	body.narrow .picker_details {
+		display: none;
+		flex: 1 1 auto;
+		padding-left: 0;
+		border-left: 0;
+	}
+
+	/* A line as long as reads well across a wide sheet. */
+	body.narrow .picker_details > * {
+		max-width: 560px;
+	}
+
+	body.narrow .picker_main.details_open .picker_rail,
+	body.narrow .picker_main.details_open .picker_list {
+		display: none;
+	}
+
+	body.narrow .picker_main.details_open .picker_details {
+		display: flex;
+	}
+
+	.panel button.picker_back {
+		align-self: flex-start;
 	}
 
 	/* ---------- fields and readings ---------- */
@@ -1336,17 +1471,11 @@
 
 <div class="hint_bubble" id="hint" role="tooltip" hidden></div>
 
-<!-- What surfaces show and keep between openings: the scope's canvas and quick add. -->
+<!-- What a surface shows and keeps between openings: the scope's canvas. -->
 <div hidden>
 	<div class="scope_box" id="scope_box">
 		<p class="scope_window" id="scope_window">Probed voltages over the last 5 ms of circuit time</p>
 		<canvas id="scope_canvas"></canvas>
-	</div>
-	<div class="quick_add" id="quick_add">
-		<input type="text" id="quick_input" role="combobox" aria-expanded="true" aria-controls="quick_results" aria-autocomplete="list" aria-label="A part and its value, or a part's name on the board" placeholder="r 4.7k, c 100n, led red, or R1" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go">
-		<div class="quick_results" id="quick_results" role="listbox" aria-label="Parts"></div>
-		<p class="quick_note" id="quick_note" role="status" hidden></p>
-		<p class="quick_keys">↑ ↓ choose · Enter places it at the pointer and keeps it ready · Esc closes</p>
 	</div>
 </div>
 
@@ -1376,13 +1505,13 @@
 				<dt><kbd>P</kbd></dt><dd>Probe: tap a node to show its voltage on the scope</dd>
 				<dt><kbd>M</kbd></dt><dd>Measure: tap a wire or a part's end for its voltage to ground, a second for the voltage between them, a part for its current and power. The readings stay on the board, live, with any tool; a tap on empty board clears them. The arrows move its cursor and <kbd>Enter</kbd> taps there; <kbd>Esc</kbd> clears them, then leaves the tool.</dd>
 				<dt><kbd>T</kbd></dt><dd>Note: tap the board to add a note there, or <kbd>Enter</kbd> to add one at the pointer (or in the middle of the view); type its text in its panel. A tap on a note selects it.</dd>
-				<dt><kbd>/</kbd></dt><dd>Quick add: type a part and its value (r 4.7k, c 100n, led red), a net label or power symbol and its name (label clk, vdd, +5v), or a part's name on the board (R1). Then <span class="keys"><kbd>↑</kbd> <kbd>↓</kbd></span> choose, <kbd>Enter</kbd> places it at the pointer (or on a free spot in the middle of the view) or shows the part, and <kbd>Esc</kbd> closes.</dd>
+				<dt><kbd>/</kbd></dt><dd>The parts, ready to search: type a part and its value (r 4.7k, c 100n, led red), a net label or power symbol and its name (label clk, vdd, +5v), or a part's name on the board (R1). <span class="keys"><kbd>↑</kbd> <kbd>↓</kbd></span> choose, and the part shows beside; <kbd>Enter</kbd> picks it, and <kbd>Enter</kbd> again places it where its outline is, or shows the part on the board. <kbd>Tab</kbd> goes on to the categories and the parts, where the arrows move across and up and down. <kbd>Esc</kbd> closes.</dd>
 				<dt><kbd>?</kbd></dt><dd>These keys and gestures</dd>
 				<dt><kbd>Esc</kbd></dt><dd>With a menu or the parts open, closes it first, and the focus goes back to where it was</dd>
 			</dl>
 		</section>
 		<section>
-			<h3>Placing a part (after quick add, or a part tapped in the library)</h3>
+			<h3>Placing a part (once it is picked from the parts)</h3>
 			<dl>
 				<dt><kbd>Enter</kbd></dt><dd>Place it where its outline is: under the pointer, or where the arrows moved it. The next one waits beside it, on a free spot. Net labels placed one after another share a name, so they are one net.</dd>
 				<dt><kbd>←</kbd> <kbd>↑</kbd> <kbd>→</kbd> <kbd>↓</kbd></dt><dd>Move the outline one grid square; with <kbd>Shift</kbd>, four</dd>
@@ -1451,7 +1580,7 @@
 		<section>
 			<h3>Touch and Apple Pencil</h3>
 			<dl>
-				<dt>+, a part, then the board</dt><dd>Places it. It stays ready for the next tap, and + shows it, until <kbd>Esc</kbd>, Stop in the parts, or another tool.</dd>
+				<dt>+, a part, again, then the board</dt><dd>The first tap on a part shows it: its values, ratings, model and source; a second tap, or Place, picks it. Then each tap on the board places one. It stays ready, and + shows it, until <kbd>Esc</kbd>, Stop in the parts, or another tool.</dd>
 				<dt>Hold a tool</dt><dd>Shows its name and key, without picking it; the pointer over it does the same</dd>
 				<dt>Tap a wire</dt><dd>Selects it and shows its whole net: every wire and part end on it, also those its net labels and power symbols join by name, with its name and voltage. The pointer over a wire, or a hovering Pencil, shows it too.</dd>
 				<dt>Note tool, then tap</dt><dd>Adds a note there and opens its text in its panel; a tap on a note selects it. With Select, drag a note to move it.</dd>
@@ -1632,6 +1761,7 @@
 		Bourns, The Potentiometer Handbook, 1975 (online edition, 2008): terminals 1 and 3 and the wiper 2 (Fig. 2-1); the power rating in the voltage divider mode, the dissipation spread over the whole element; the rheostat mode, where the whole current passes the wiper, its allowed current from the power rating and the total resistance, and 100 mA as a common maximum wiper current for wirewound and cermet parts (chapter 3).
 		Bourns, Trimmer Primer, "Power and Current Ratings": the stated power rating is for the entire resistance element; in the rheostat mode, limit the wiper current to its rating, or without one to the current that would dissipate the rating in the whole element, at most 100 mA.
 		IEC 60617, graphical symbols for diagrams (the IEC's database), S00562, "Potentiometer with movable contact and pre-set adjustment": the trimmer's bar.
+		W3C, WAI-ARIA Authoring Practices Guide, the combobox pattern (https://www.w3.org/WAI/ARIA/apg/patterns/combobox/) and the listbox pattern (https://www.w3.org/WAI/ARIA/apg/patterns/listbox/): the picker's field keeps the focus while ↓ ↑ move the active option (aria-activedescendant), and in the list only the chosen tile is in the tab order.
 		ECMA-262 (ECMAScript), StringToNumber and RoundMVResult: a decimal of up to 20 significant digits reads as the nearest double, so Units.read gives the double nearest what was typed.
 
 		MAP (files of this tool, in load order; each file's header explains it)
@@ -1643,7 +1773,7 @@
 		JavaScript/Matrix.js: the dense LU with partial pivoting and refinement, the reference the sparse LU is tested against.
 		JavaScript/Ordering.js: the sparse LU's orderings: maximum transversal, block triangular form (strongly connected components), approximate minimum degree.
 		JavaScript/Sparse.js: the sparse LU the engine solves with, in the style of KLU: the pattern of reserved entries, its analysis once per engine, factorization with threshold pivoting, refactorization with the same pivots, block back substitution and refinement; its statistics and memory.
-		JavaScript/Models.js: vendor model cards and ratings, each with its source.
+		JavaScript/Models.js: vendor model cards and ratings, each with its source, and an LED's light (its wavelength and the test current its glow is full at).
 		JavaScript/Devices.js: Resistor, Track (a potentiometer's stretch of track, in branch form), Capacitor, Inductor, Source (dc, pulse, sine), Switch, Diode: the matrix entries each reserves, its MNA stamps, and update, what it keeps when its values change while it runs.
 		JavaScript/Topology.js: structural checks (no ground, floating nodes, source loops, risky switches; a potentiometer's track at 0 Ω is a short); with names, each message about nodes ends with their nets' names.
 		JavaScript/Engine.js: Newton-Raphson, DC operating point (gmin and source stepping), transient with truncation error control and breakpoints, conservation checks; the reserved entries and the choice of solver (option solver: "sparse", or "dense" for the tests); values changed while it runs (set_values) and what changed between two netlists (changes).
@@ -1655,16 +1785,16 @@
 		Interface:
 		JavaScript/Spectrum.js: an LED's glow color from its dominant wavelength (CIE).
 		JavaScript/Series.js: the E series of IEC 60063, E6 to E192 (no DOM, loaded with the circuit files): their values, the tolerance each is recommended for, whether a value is one of them, the next value up or down (step) and the values of a decade.
-		JavaScript/Parts.js: the part catalog: symbols, values, netlist elements, ratings, and for the library each part's category, search words, one-line summary, model source and quick fields; where a part's points go (place: its flip, then its rotation), its orientation after a turn (oriented) and the way each terminal faces (outward); the markers (ground, net label, power symbol) and the rules of a net's name (clean_name, name_problem, default_name), with boxes that fit the name; the caption in pieces, each naming the value field it shows (caption_parts), the field that takes a series (series_field), and why values cannot be taken (problem). Potentiometers, trimmers and variable resistors (roadmap step 2.6): their tracks, a wiper's place along them (wiper_x, and frame_point, a board point in a part's own frame), their readings of three terminals and leads for current dots, their ratings, and the live rows a panel lists and the measure tool pins (live_rows).
+		JavaScript/Parts.js: the part catalog: symbols, values, netlist elements, ratings, and for the library each part's category, search words, one-line summary, model source and quick fields; where a part's points go (place: its flip, then its rotation), its orientation after a turn (oriented) and the way each terminal faces (outward); the markers (ground, net label, power symbol) and the rules of a net's name (clean_name, name_problem, default_name), with boxes that fit the name; the caption in pieces, each naming the value field it shows (caption_parts), the field that takes a series (series_field), and why values cannot be taken (problem); the levels that simulate parts (levels, level), what a model is line by line with its numbers from the definition or the model card (model_lines, which about and the picker's details show), the names of a vendor diode's datasheet ratings (diode_ratings), and each category's icon (categories). Potentiometers, trimmers and variable resistors (roadmap step 2.6): their tracks, a wiper's place along them (wiper_x, and frame_point, a board point in a part's own frame), their readings of three terminals and leads for current dots, their ratings, and the live rows a panel lists and the measure tool pins (live_rows).
 		JavaScript/Circuit.js: the document and its file format (each field's unit and default, versions, migrations; a part's series), the loader (read, which lists its repairs), the examples, the connection rules (connections, their one implementation, names included, and junctions, where the dots go), compile (document to netlist; the nets' names, lone markers and the warnings of names, an undriven power net among them) and wire current flows; notes (clean_note, note_box). A part of three terminals is left out only when fewer than two of its ends reach anything, and a track with both ends on one net is left out (roadmap step 2.6); the example Adjust while it runs.
 		JavaScript/Wiring.js: wires as the editor draws and changes them, without the DOM: the orthogonal route and the side of its bend, moving a selection with the wires that follow it, dragging a segment, the contacts every edit keeps (stubs), and finishing an edit (merges, wires shrunk to a point); turning a selection (rotate, flip) with the wires that follow it, paths that join nothing on their way (path, an A* search), and the check that a turn changed no connection.
-		JavaScript/Library.js: the part library without the DOM: search by name, search word, part number and value; the values (as the value fields read them, the RKM code too) and the net names quick add reads, and why it cannot read a word; parts on the board by name; the types that can replace a part; the recent parts.
+		JavaScript/Library.js: the part library without the DOM: search by name, search word, part number and value; the values (as the value fields read them, the RKM code too) and the net names the picker's search reads, and why it cannot read a word; parts on the board by name; a type's details before it is placed (details, roadmap step 2.8); the types that can replace a part; the recent parts.
 		JavaScript/Clipboard.js: copy and paste without the DOM: what a copy takes (the selection, notes included, and the wires between its parts), the clipboard's text (a circuit file), where a paste lands (clear of everything on the board), fresh names for the copies, and the net names a paste joins (named_joins).
 		JavaScript/Store.js: the circuits kept in this browser (IndexedDB, or memory when storage is unavailable), and the hand-over of milestone 1's localStorage circuit.
 		JavaScript/Runner.js: runs the simulation in the background worker, or on the page when no worker can start; sends commands in order and drops the answers of older circuits.
 		JavaScript/Board.js: camera, drawing (also the junction dots, the touched net, the marks of wiring, names along their symbols, notes and the probes' net names), hit testing (notes by their measured box, note_box; captions and their values, caption_at), Fit; where captions go, in pieces (caption_layout). JavaScript/Scope.js: the scope, with its legend of probes and their nets. Roadmap step 2.6: a wiper's handle (wiper_at), wires in their voltage's colour with the scale's legend, the measure tool's marks, and current dots on the leads of a part of three terminals.
-		JavaScript/Surfaces.js: the surfaces of roadmap step 2.7: their places for each window width (wide from 840 px, compact below 600 px), one per place, opening, closing and the focus, the bottom sheet's tabs and heights, the board's free area (insets) and the hints of controls whose icon stands alone.
-		JavaScript/Editor.js: input, tools, moving (through Wiring.js, also by the arrow keys), wiring by drag, by taps and from the keyboard, dragging segments, the net a touch shows, placing (armed until Escape; from the keyboard on free spots), replacing a part, turning (R, F, Shift + F, through Wiring.turn; while placing, the outline), copy, cut, paste and duplicate (through Clipboard.js), undo (while a wire is drawn, of its last corner), a tap on a caption's value or Enter opening the value editor; dragging a wiper's handle (with select and measure) and the measure tool (M), by tap and from the keyboard (roadmap step 2.6). JavaScript/App.js: start-up, the run loop (asks the simulation for circuit time, shows its snapshots), the controls and the surfaces' contents (roadmap step 2.7: the circuits, the time's settings, ⋯, the status pill and its list, the selection's panel, the action bar, auto-pan and the free area), the part library and quick add, the touched net (its wires, part ends, name and voltage) and a wire's net in its panel, statistics, the circuits, saving, files, toasts, validation panel, the keys and gestures sheet, the clipboard (the in-page copy, the system clipboard, the browser's clipboard events, Copy in the action bar and Paste in ⋯), the value fields (exact values, several parts of one type at once, a value's series with − and +, its slider and ↑ ↓) and the value editor on the board (edit_value); roadmap step 2.6: an edit that changes only values while it runs goes on at a breakpoint (#update, Engine.changes), a wiper's slider and ↑ ↓ (set_wiper), the measure tool's readings (measure_at, the Measure section, the board's marks) and the wire colours' scale (#voltage_scale).
+		JavaScript/Surfaces.js: the surfaces of roadmap step 2.7: their places for each window width (wide from 840 px, compact below 600 px), one per place, opening, closing and the focus (which may depend on what opened it), the bottom sheet's tabs and heights, a surface's own width and tall sheet (the picker, step 2.8), the board's free area (insets) and the hints of controls whose icon stands alone.
+		JavaScript/Editor.js: input, tools, moving (through Wiring.js, also by the arrow keys), wiring by drag, by taps and from the keyboard, dragging segments, the net a touch shows, placing (armed until Escape; from the keyboard on free spots), replacing a part, turning (R, F, Shift + F, through Wiring.turn; while placing, the outline), copy, cut, paste and duplicate (through Clipboard.js), undo (while a wire is drawn, of its last corner), a tap on a caption's value or Enter opening the value editor; dragging a wiper's handle (with select and measure) and the measure tool (M), by tap and from the keyboard (roadmap step 2.6). JavaScript/App.js: start-up, the run loop (asks the simulation for circuit time, shows its snapshots), the controls and the surfaces' contents (roadmap step 2.7: the circuits, the time's settings, ⋯, the status pill and its list, the selection's panel, the action bar, auto-pan and the free area), the hardware picker (roadmap step 2.8: search, categories, tiles, the chosen part's details, picking, its keys), the touched net (its wires, part ends, name and voltage) and a wire's net in its panel, statistics, the circuits, saving, files, toasts, validation panel, the keys and gestures sheet, the clipboard (the in-page copy, the system clipboard, the browser's clipboard events, Copy in the action bar and Paste in ⋯), the value fields (exact values, several parts of one type at once, a value's series with − and +, its slider and ↑ ↓) and the value editor on the board (edit_value); roadmap step 2.6: an edit that changes only values while it runs goes on at a breakpoint (#update, Engine.changes), a wiper's slider and ↑ ↓ (set_wiper), the measure tool's readings (measure_at, the Measure section, the board's marks) and the wire colours' scale (#voltage_scale).
 		index.html: the page, its controls and places, its styles, the keys and gestures sheet (every key Editor.js handles) and this protocol.
 		Shared: /styles/core.css holds the voltage scale's tokens, voltage_positive and voltage_negative (roadmap step 2.6, the owner's decision); Board.js reads them with the others.
 
@@ -1688,7 +1818,9 @@
 		Opening a file or an example adds a new circuit; it never replaces one, except a pristine circuit (made by New, untouched), which has nothing to lose. Undo history starts fresh on every switch.
 		Engine options left at their defaults are not stored, so a change of default reaches old circuits.
 		Library.js has no DOM, like Parts.js and Circuit.js: Tests/load.js loads it with them. Every part type has a category, search words, a one-line summary and its model's source, and Tests/library.js finds each by its name, its value and every search word, so a part that cannot be found fails a test.
-		Quick add reads values as the value fields read them (Units.read, the RKM code included) and never guesses: a value a part cannot take is refused with the reason, and a word that is no value gets a note saying why. A comma between digits stays in its word, which is refused: never two values.
+		The picker's search reads values as the value fields read them (Units.read, the RKM code included) and never guesses: a value a part cannot take is refused with the reason, and a word that is no value gets a note saying why. A comma between digits stays in its word, which is refused: never two values.
+		One picker adds parts (roadmap step 2.8): + and / open the same surface. A part is seen before it is placed: a first tap shows it, and a second tap, Place or Enter picks it. A part's details (Library.details) take every number from its definition (Parts.js, its model card in Models.js, the levels, SPICE's nominal temperature in Physics.js) and type none a second time; Tests/library.js changes every such number and checks that the details follow. A part's panel shows the same model lines and level (Parts.about, from model_lines).
+		Keys pressed in the picker stay there: none reaches the board, but Escape and shortcuts. The picker's field takes the focus from a key or a mouse, not from a finger or the Pencil, so no on-screen keyboard covers the parts.
 		Placing never selects, and the place tool stays armed until Escape, Stop or another tool. With no pointer on the board, a part placed from the keyboard lands on a free spot (no part or wire within one grid square), never on another part, whose terminals it would join unseen.
 		A replacement keeps the part's grid point, rotation and flip, so its pins stay where they were: only types with the same pins at the same places are offered (Library.replacements).
 		Keys pressed in an open dialog stay in the dialog; they never edit the board.
@@ -1710,7 +1842,7 @@
 		What cannot be read, or a part cannot take, is refused with the reason (Units.read's problem, Parts.problem), never guessed: the value stays as it was. In ohms R is the RKM code's letter, never the SI prefix ronna; R is refused for henries, where inductor makers use it for microhenries, which IEC 60062 does not.
 		A part's series (part.series) is no part of the circuit: only E6 to E192, only on a type's series field (Parts.series_field), and choosing it, or undoing only that, never restarts the simulation. A step goes to the next value of the part's own series, within the field's range. The series' tables are IEC 60063's: Tests/values.js checks them against the standard's rules and its stated exceptions.
 		Value fields keep their focus: values set from them restart the circuit without building the panel again (App.changed("values"), "series"), and every field showing a value, and the value editor, show the stored values again (#sync_values). One undo step per focus of a field, per opening of the value editor, per drag of a slider, and per tap of − or +.
-		The board fills the window (roadmap step 2.7). Every other surface opens over it in its place from the roadmap's table (Surfaces.js), one surface per place, and opening a menu closes any other menu. A surface is never dragged and never docked, and nothing slides, fades or bounces: only the physics moves.
+		The board fills the window (roadmap step 2.7). Every other surface opens over it in its place from the roadmap's table (Surfaces.js), one surface per place, and opening a menu closes any other menu. A transient surface closes with Escape, when another takes its place, and with a press outside it: anywhere for a menu, on the board for the picker, so a control pressed beside the picker is never moved from under the finger (roadmap step 2.8). A surface is never dragged and never docked, and nothing slides, fades or bounces: only the physics moves.
 		The board's free area (App.free_area, Surfaces.insets) is the window less the controls that are always there (a band at the top, the tools at the left) and the open surfaces that stay (menus do not count). Fit, auto-pan, the board's own labels and legend, the value editor and the action bar use it, never the whole window, so no surface covers what they show.
 		Every surface is a labelled region, and the control it opens from says whether it is open (aria-expanded). Escape closes a menu first, then the newest transient surface, before it reaches the board; the focus goes back to where it was. A surface that opens because of the board, as the selection's panel, never takes the focus, so the board's keys keep working.
 		The action bar shows with the select tool only, over the selection and inside the free area: the other tools take taps on the board where it would sit.
@@ -1723,7 +1855,7 @@
 		4. Add its absolute maximum ratings and what happens past them (checks in Parts.js).
 		5. Add tests: closed-form where possible, ngspice reference data otherwise (a netlist in Reference/, then make_reference.py), plus the conservation checks.
 		6. For a model at level 2, 3 or 4, add the test that compares it with the level below.
-		7. Add it to Parts.types and Parts.order, with its symbol, terminals, box and values, and for the library its category, search words, one-line summary, source (a vendor part's comes from Models.js) and, when its main value is not its first field, quick. Tests/library.js then checks that it can be found by name, value and search word. Its fields are part of the file format: their units and defaults are listed in Parts.types, which Circuit.js's format description points to. Its caption's pieces (Parts.caption_parts) name the field each shows, so the board can edit them; a field takes an E series (series: true) only where IEC 60063 or the part's maker gives one. A setting turned while it runs, as a wiper's place, has step (↑ ↓) and slider; a part with a wiper names its handle (wiper) and, with more than two terminals, reads itself (reading) and names its leads (leads).
+		7. Add it to Parts.types and Parts.order, with its symbol, terminals, box and values, and for the library its category, search words, one-line summary, source (a vendor part's comes from Models.js) and, when its main value is not its first field, quick. A field that is a rating the person sets from the part they pick has rating: true; a vendor part's datasheet ratings need a name in Parts.diode_ratings (or its kind's list). The first part of a category gives the category its icon (Parts.categories). Its details in the picker then follow from all of this, with no number typed again (Tests/library.js, library_details). Tests/library.js then checks that it can be found by name, value and search word. Its fields are part of the file format: their units and defaults are listed in Parts.types, which Circuit.js's format description points to. Its caption's pieces (Parts.caption_parts) name the field each shows, so the board can edit them; a field takes an E series (series: true) only where IEC 60063 or the part's maker gives one. A setting turned while it runs, as a wiper's place, has step (↑ ↓) and slider; a part with a wiper names its handle (wiper) and, with more than two terminals, reads itself (reading) and names its leads (leads).
 		8. Its box covers its whole symbol, and each terminal lies on the side of the box it faces out of: wires that follow a turn are routed outside every box (Wiring.path) and come into a terminal along the way it faces (Parts.outward), and a paste keeps parts' boxes apart (Clipboard.landing). node Tests/run.js wires_turn_parts turns it in every orientation.
 		9. A part that only marks its net (no element, no current: ground, a net label, a power symbol) has marker: true, so compile neither simulates it nor counts its terminal as a connection; one that carries a name has named, keeps it in part.name (checked by Circuit.read and Parts.name_problem), and fits its box to the name (box as a function of the part).
 
@@ -1745,7 +1877,7 @@
 
 		CHECKLIST: adding a surface
 		1. Give it a row in the roadmap's table of step 2.7: what opens it, its place from 840 px and below, and what closes it.
-		2. Define it in App.#define_surfaces (Surfaces.define): its place, its label, escape (true for a transient one), render, and focus when a control opens it. Open it from that control (opener), so aria-expanded follows and the focus comes back.
+		2. Define it in App.#define_surfaces (Surfaces.define): its place, its label, escape (true for a transient one), render, and focus when a control opens it (which may depend on the pointer that opened it). Open it from that control (opener), so aria-expanded follows and the focus comes back. Only a surface whose content needs it asks for its own width from 840 px or a tall sheet below (width, tall), as the picker does.
 		3. One that stays counts in the free area by its place (Surfaces.insets): check Fit and auto-pan with it open.
 		4. By hand, at the five sizes of the layout test (MANUAL TESTS): in its place, inside the window, alone in its place, closing as its row says, with the mouse, a finger, the Pencil and the keyboard.
 
@@ -1754,8 +1886,8 @@
 		After an engine change, node Tests/bench.js: its counts change only for a reason the change states; compare times on one machine only. node Tests/bench.js dense times the dense reference LU on the same circuits.
 		The LED example: tap the switch, the LED lights, current dots move from + through the LED, the LED reads about 20.4 mA.
 		Place, move (wires follow), rotate, delete, undo and redo, with mouse, finger and Pencil; pinch and pan.
-		Library: the search finds a part by its name (LED red), a search word (cap), a value (100 nF) and a name on the board (R1). Tap a part, then the board twice, with the mouse, a finger and the Pencil: two parts, and it stays armed until Stop, Escape or another tool. The recent parts come back after a reload.
-		Quick add: /, r 4.7k, Enter places a 4.7 kΩ resistor under the pointer and keeps it ready. With the pointer off the board, the part lands on a free spot in the middle of the view and Enter places the next beside it; the arrows move the outline, R turns it, and the view follows it above the scope. r 4k7 places a 4.7 kΩ resistor, and r 4,7k says why it cannot read 4,7k and places nothing; R1 shows R1, selected.
+		The picker (roadmap step 2.8), at the five sizes of the layout test: + and / open it; its search finds a part by its name (LED red), a search word (cap), a value (100 nF) and a name on the board (R1). With the mouse, a finger and the Pencil: a category's icon brings its parts; a tap on a tile shows the part, its values with their ranges, ratings, model, level and sources (below 840 px in place of the tiles, with ← Parts), and a second tap or Place picks it; then two taps on the board place two, and it stays armed until Stop, Escape or another tool. A finger or the Pencil opens it without the on-screen keyboard. The recent parts come first, also after a reload.
+		The picker by keys alone: /, r 4.7k, Enter picks a 4.7 kΩ resistor and Enter places it under the pointer; it stays ready. With the pointer off the board, the outline waits on a free spot in the middle of the view and Enter places the next beside it; the arrows move the outline, R turns it, and the view follows it above the scope. r 4k7 picks a 4.7 kΩ resistor, and r 4,7k says why it cannot read 4,7k and picks nothing; R1 shows R1, selected. Tab from the field reaches the categories and the tiles, where the arrows move across and up and down and Enter picks; a letter goes back to the field; no key moves the board's selection.
 		Replace: in the LED example, R1 becomes an inductor on the same wires and the circuit still runs; undo brings R1 back. ? shows the keys and gestures, and Delete or Space there changes nothing on the board.
 		Wires, in the example Junctions and crossings: touch each wire (the pointer, a tap, a hovering Pencil): the rail's net is node 1 at 5.000 V, its three wires and three part ends; the crossing wire has only its own net, at 3.300 V; the only dot is at the T. With the wire tool, by mouse, finger and Pencil: drag (the bend flips as the pointer crosses the start's row or column), tap corners and end on a part's end or a wire (a T gets a dot), a tap on the last corner or Esc stops, Backspace takes back a corner; the same from the keyboard (W, arrows, Enter). Move a part by mouse, finger, Pencil and the arrow keys: only the segments next to it change, and a stub keeps a contact the move broke. Drag a segment sideways: collinear segments merge. Undo after each.
 		Turning, in the LED example, with the mouse, a finger, the Pencil (the action bar's Rotate, Flip ↔, Flip ↕) and the keys (R, F, Shift + F): R1 turns about its middle and its wires go around it to its new ends; F on R1 crosses its wires over, around it; Shift + F on D1 is not made, and a toast names GND2; with GND2 selected too, they flip together. A marquee selection turns as a group. While placing, F flips the outline. Undo after each: one step.
@@ -1927,6 +2059,19 @@
 		Fixed: a value or a switch's move made while paused lost its note, "the change acts when it runs", when the answer to an advance asked for before the change came after it. The note now waits for an advance asked for after the change (App.#mark_pending). The race was in step 2.6's code; its checks missed it, and this step's timing hit it on every run.
 		Measured for step 2.7 (Node 22.23.5, the development container): 74 of 74 tests.
 		Measured for step 2.7 (headless Chrome for Testing 158 here, 473 scripted checks): step 2.6's 164, rewritten for the new places, and run again at a phone's 390 × 844 with a finger, the Pencil and the keyboard (124 more); and 185 new, for the surface table at 1440 × 900, 1280 × 720, an iPad in landscape (1180 × 820) and in portrait (820 × 1180), and a 390 × 844 phone, by click or tap and by keys: each surface in its place, one per place, closing as the table says; auto-pan; the action bar clear of every surface and control; hints; the focus; Validate in the worker, 25 of 25; no console errors. With the scope open, the free area as a share of the window went from 60 to 65 % at 1440 × 900, 53 to 57 % at 1280 × 720, 55 to 62 % at 1180 × 820, 55 to 59 % at 820 × 1180 and 26 to 52 % at 390 × 844; with nothing open, from 79, 76, 75, 68 and 35 % to 89, 86, 87, 87 and 76 %. With a part's panel open as well, it went down from 840 px wide (60 to 49 %, 53 to 41 % and 55 to 43 %) and up below (55 to 56 %, 26 to 48 %): the panel now sits beside the board, where the library and the panel took turns in the sidebar, and the free area is a rectangle that leaves out the whole band of controls. The board's uncovered pixels went from 62 to 59 %, 55 to 51 % and 57 to 52 % in that case.
+		Added: the hardware picker (roadmap step 2.8), one surface for the part library and quick add, opened by + or /. Its search reads what quick add read (Library.search). Without a search it shows the parts placed last, then every category; the categories are labelled icons, beside the tiles from 840 px and a row above them below, and the chosen part's category is marked among them. Each part is a tile with its symbol and name. A category's icon is the symbol of one of its parts (Parts.categories), not a Material icon: an engineer reads a zigzag at once, and the tool's controls keep Material Symbols.
+		Added: a part is seen before it is placed, the Honest rule's one tap. A first tap on a tile shows its details (Library.details): its values with the range each can take, its ratings (those a person sets from the part they pick, rating: true, or a vendor part's absolute maximum ratings from its datasheet), its model, its level and its sources. From 840 px they sit beside the tiles, in a picker 652 px wide; below, they open in place of the tiles, with ← Parts, in a sheet that is tall while the picker shows. Place, a second tap or Enter picks the part: the picker closes, and the part stays ready as before. A part on the board is shown instead, with Show.
+		Removed: quick add's own box and its Enter that placed a part at once (Editor.place_now). Enter now picks, and Enter again places the part where its outline is, under the pointer when it is on the board: one more key, for one way to add parts. Removed too: a tap on the tile of the part being placed stopping it (step 2.1); a second tap now picks, and Stop stops.
+		Added: the picker's keys. The field keeps the focus while ↓ ↑ move the choice through the tiles (aria-activedescendant, the WAI-ARIA combobox pattern), and Enter picks it. Tab reaches the categories and the tiles, where only the chosen tile is in the tab order: the arrows move across, and up and down by where the tiles are; Home and End go to the ends; Enter or Space picks; a letter goes back to the field. Keys pressed in the picker never reach the board, so an arrow on a tile no longer moves the board's selection.
+		Kept: the picker's field takes the focus from a key or a mouse, not from a finger or the Pencil, whose on-screen keyboard would cover the parts; a tap on the field brings it. The roadmap's "search field ready" is read so.
+		Added: the levels that simulate parts (Parts.levels, Parts.level): every part so far at level 1, analog (SPICE class); a marker adds nothing to simulate. A part's panel now shows the level for every part, as the Honest interface asks; it named it only for vendor parts.
+		Fixed: numbers typed twice. The LED's 20 mA test current was in Parts.glow (0.020) and in its panel's text, its 623 nm in Models.js and in that text, and 27 °C and the level's 1 were typed into a vendor part's text. They are now taken from Models.js (light.test_current, light.dominant_wavelength), Physics.js and Parts.levels (Parts.model_lines). Units writes meters for the wavelength.
+		Added: a surface may ask for its own width from 840 px and for a tall sheet below while it shows (Surfaces.js: width, tall), and its focus may depend on the pointer that opened it. Only the picker asks.
+		Fixed: below 840 px a tall sheet went under the tools, which covered its search field and its first column at 390 × 844. A sheet now comes over the tools, and the menus over it.
+		Fixed: a tap lost beside the picker's sheet. A press outside a transient surface closed it wherever it landed (step 2.7), so at 390 × 844 the scope's button, above the sheet, closed the picker, moved down with the sheet, and the tap opened nothing. A menu still closes with a press anywhere outside it, but the picker only with a press on the board, as the roadmap's table says ("a tap on empty board"); the scope now opens in a tab beside it.
+		Kept: no new example circuit: the picker adds no capability to a circuit.
+		Measured for step 2.8 (Node 22.23.5, the development container): 75 of 75 tests, with library_details, which changes every number of each part's definition and checks that its details follow.
+		Measured for step 2.8 (headless Chrome for Testing 158 here, 593 scripted checks): every one of the 17 parts found in the picker and placed at 1440 × 900 and 1280 × 720 by the keyboard alone and by the mouse, and at 1180 × 820, 820 × 1180 and 390 × 844 by the keyboard alone, by a finger alone and by the Pencil alone, 221 placements; the picker's own behaviour at the five sizes, with each part's details checked against Library.details (99 checks); and the checks of steps 2.5 to 2.7, rewritten for the picker (468). No console errors.
 	*/
 
 	App.start();

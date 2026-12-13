@@ -10,7 +10,7 @@
 	- words: search words beyond its name, prefix, category and model (Library.js).
 	- summary: one line on what it is, shown in the library.
 	- source: where its model comes from (Parts.source). A vendor part's comes from Models.js instead.
-	- quick: the value fields quick add sets, in order (Library.js); without it, every value field in order. The first is its main value.
+	- quick: the value fields the picker's search sets, in order (Library.js); without it, every value field in order. The first is its main value.
 	- terminals: grid points in the part's own frame, before rotation. Terminal 0 is the first node of its elements.
 	- box: the part's extent in its own frame, for hit testing. It covers the whole symbol: a wire that follows a turned
 	  part is routed outside every box (Wiring.path), and a terminal faces out through the side of the box nearest to it
@@ -19,15 +19,17 @@
 	  nothing flows through it, and its terminal is no connection to a part (Circuit.compile).
 	- named: { initial, capitals }, for a type whose parts carry name, the name of their net (roadmap step 2.4): text of
 	  1 to name_limit characters, one line. Parts with the same name are one net (Circuit.connections). initial is a new
-	  part's name, or null for the next free NET1, NET2 (default_name); with capitals, quick add writes the names it
+	  part's name, or null for the next free NET1, NET2 (default_name); with capitals, the picker's search writes the names it
 	  reads in capitals, as supply nets are written (Library.js).
 	- body: for two-terminal parts, the stretch of the axis the symbol covers; current dots run on the leads around it.
 	- values: what a person can set, each with its unit and allowed range. Defaults are the part's settings, not physics.
 	  A field with series: true (a resistor's resistance, a capacitor's capacitance) can step through an E series of
 	  IEC 60063 (Series.js, roadmap step 2.5): the part keeps its series' name in part.series, left out for none. A
 	  field with step (a wiper's position, roadmap step 2.6) steps by it with ↑ ↓ (ten times with Shift), and one with
-	  slider: true has a slider over its whole range in the panel.
-	- about: what the model is and what it leaves out (protocol: "Honest interface").
+	  slider: true has a slider over its whole range in the panel. A field with rating: true is a rating a person sets
+	  from the part they picked (a resistor's power rating): the library's details list it under the part's ratings.
+	- about: what the model is and what it leaves out (protocol: "Honest interface"); a vendor part has none, as its
+	  model card says it (model_lines).
 	- elements(part, nodes): the netlist elements of the engine (Devices.js) for the nodes of its terminals.
 	- symbol(part, live): drawing primitives in the part's frame. live is the latest reading, or null.
 	- checks(part, reading): ratings the reading exceeds, from the part's datasheet or from the rating a person chose.
@@ -40,6 +42,10 @@
 	  y tail, in the part's frame (wiper_x).
 	- caption: where its caption is anchored in its frame, when not where a two-terminal part's is.
 	A vendor part takes its model and ratings from Models.js and names their sources.
+	Every part is simulated at a level (levels; protocol: "HOW A WHOLE COMPUTER STAYS ACCURATE: LEVELS"): so far all at
+	level 1, analog; a marker adds nothing to simulate. What a model is, model_lines gives line by line, its numbers
+	taken from the definition or the model card, never typed twice (roadmap step 2.8): a part's panel (about) and the
+	library's details (Library.details) show the same lines.
 
 	Symbols follow the common schematic conventions (IEEE 315 style): zigzag resistor, two-plate capacitor, coil, circle sources.
 	Potentiometers (roadmap step 2.6): the zigzag with the wiper's arrow at its place along it, its lead to terminal 2
@@ -59,17 +65,34 @@ class Parts {
 	// The library's order: within a category, and between results that match a search equally well.
 	static order = ["ground", "resistor", "potentiometer", "trimmer", "variable_resistor", "capacitor", "inductor", "dc_voltage", "pulse_voltage", "sine_voltage", "dc_current", "toggle", "button", "diode_1n4148", "led_red", "net_label", "power"];
 
-	// The library's categories, in order (roadmap step 2.1). The library shows only those that have parts.
+	/*
+		The library's categories, in order (roadmap step 2.1). The library shows only those that have parts. icon: the
+		part type whose symbol is the category's icon in the hardware picker (roadmap step 2.8); a category gets one
+		with its first part.
+	*/
 	static categories = [
-		{ key: "sources", label: "Sources and ground" },
-		{ key: "names", label: "Net names" },
-		{ key: "passives", label: "Passives" },
-		{ key: "diodes", label: "Diodes" },
+		{ key: "sources", label: "Sources and ground", icon: "dc_voltage" },
+		{ key: "names", label: "Net names", icon: "net_label" },
+		{ key: "passives", label: "Passives", icon: "resistor" },
+		{ key: "diodes", label: "Diodes", icon: "diode_1n4148" },
 		{ key: "transistors", label: "Transistors" },
-		{ key: "switches", label: "Switches" },
+		{ key: "switches", label: "Switches", icon: "toggle" },
 		{ key: "instruments", label: "Instruments" },
 		{ key: "logic", label: "Logic" },
 		{ key: "chips", label: "Chips" }
+	];
+
+	// The levels that simulate parts (protocol: "HOW A WHOLE COMPUTER STAYS ACCURATE: LEVELS"); every part so far is simulated at level 1 (level).
+	static levels = [
+		{ number: 1, label: "Analog, SPICE class", about: "Every node's voltage and every branch's current, solved together for the whole circuit." }
+	];
+
+	// What the datasheet ratings of a vendor diode (Models.js) are called, in the library's details: each key of its ratings, the unit, and the key of the condition it holds under, if any.
+	static diode_ratings = [
+		{ key: "forward_current", label: "Forward current, continuous", unit: "ampere" },
+		{ key: "peak_forward_current", label: "Forward current, peak", unit: "ampere", condition: "peak_condition" },
+		{ key: "reverse_voltage", label: "Reverse voltage", unit: "volt" },
+		{ key: "power", label: "Power", unit: "watt" }
 	];
 
 	static types = {
@@ -105,7 +128,7 @@ class Parts {
 			box: [0, -0.7, 4, 0.7],
 			values: [
 				{ key: "resistance", label: "Resistance", unit: "ohm", initial: 1000, min: 1e-3, max: 1e12, series: true },
-				{ key: "rating", label: "Power rating", unit: "watt", initial: 0.25, min: 1e-3, max: 1e3, hint: "The rating of the resistor you picked. The tool warns when it dissipates more." }
+				{ key: "rating", label: "Power rating", unit: "watt", initial: 0.25, min: 1e-3, max: 1e3, rating: true, hint: "The rating of the resistor you picked. The tool warns when it dissipates more." }
 			],
 			about: ["Ideal resistor: Ohm's law, V = I R, at any voltage and frequency.", "Not modeled: tolerance, temperature coefficient, parasitic inductance and capacitance, noise."],
 			elements: (part, nodes) => [{ id: part.id, kind: "resistor", nodes: nodes, resistance: part.values.resistance }],
@@ -643,7 +666,7 @@ class Parts {
 
 	/*
 		Why a part of this type cannot take these values, or null: a value outside its field's range, or the type's own
-		rule (valid). values: every field's value. Quick add and the value fields (several parts at once too) ask it.
+		rule (valid). values: every field's value. The picker's search and the value fields (several parts at once too) ask it.
 	*/
 	static problem(type, values) {
 		const definition = this.types[type];
@@ -659,16 +682,52 @@ class Parts {
 		return field.suffix ? Units.format(value, "none").trim() + field.suffix : Units.format(value, field.unit);
 	}
 
-	// What the part is, in plain words: its own notes and its model's source, or for a vendor part its model, ratings and their sources.
+	/*
+		What the part is, in plain words, for its panel: its model's lines (model_lines), the level that simulates it,
+		and the sources of its model and of a vendor part's ratings.
+	*/
 	static about(part) {
-		const definition = this.types[part.type];
-		if (definition.about) return definition.about.concat(["Source: " + definition.source + '.']);
+		const type = part.type;
+		const definition = this.types[type];
+		const lines = this.model_lines(type).map((line) => this.line_text(line));
+		const level = this.level(type);
+		if (level) lines.push("Level " + level.number + ": " + level.label + ". " + level.about);
+		if (!definition.model) return lines.concat(["Source: " + definition.source + '.']);
 		const entry = Models.diodes[definition.model];
-		const lines = [entry.kind + ". SPICE diode model (level 1 analog) from the manufacturer: " + entry.source + '.'];
-		lines.push("Ratings: " + entry.ratings.source + '.');
-		lines.push("Its parameters apply at 27 °C, SPICE's nominal temperature, since the vendor's file sets no other. Reverse leakage is the model's, not the datasheet's.");
-		if (entry.light) lines.push("Glow: brightness proportional to the current, full at the datasheet's 20 mA test current, an approximation of its intensity curve. Color: the 623 nm dominant wavelength (Spectrum.js).");
+		return lines.concat(["Source: " + entry.source + '.', "Ratings: " + entry.ratings.source + '.']);
+	}
+
+	/*
+		What a type's model is and what it leaves out, line by line (roadmap step 2.8): each line a list of pieces, text
+		or a number with its unit, { value, unit }, so that no number is typed twice: every one is the definition's or
+		its model card's (Models.js), or SPICE's nominal temperature (Physics.js), in kelvin, which shows in °C
+		(piece_text). The type's own about, or for a vendor part what its model card says.
+	*/
+	static model_lines(type) {
+		const definition = this.types[type];
+		if (!definition.model) return definition.about.map((line) => [line]);
+		const entry = Models.diodes[definition.model];
+		const lines = [[entry.kind, ". The manufacturer's SPICE diode model."]];
+		lines.push(["Its parameters apply at ", { value: Physics.spice_temperature, unit: "kelvin" }, ", SPICE's nominal temperature, since the vendor's file sets no other. Reverse leakage is the model's, not the datasheet's."]);
+		if (entry.light) lines.push(["Glow: brightness proportional to the current, full at the datasheet's ", { value: entry.light.test_current, unit: "ampere" }, " test current, an approximation of its intensity curve. Color: the ", { value: entry.light.dominant_wavelength, unit: "meter" }, " dominant wavelength (Spectrum.js)."]);
 		return lines;
+	}
+
+	// A line of model_lines as text.
+	static line_text(line) {
+		return line.map((piece) => this.piece_text(piece)).join('');
+	}
+
+	// A piece of a line as text: text as it is; a number rounded (Units.format), a temperature in °C.
+	static piece_text(piece) {
+		if (typeof piece === "string") return piece;
+		if (piece.unit === "kelvin") return Units.format(Physics.celsius(piece.value), "none").trim() + " °C";
+		return Units.format(piece.value, piece.unit);
+	}
+
+	// The level that simulates a type (levels): level 1 for every part so far; null for a marker, which adds nothing to simulate.
+	static level(type) {
+		return this.types[type].marker ? null : this.levels[0];
 	}
 
 	// Where a type's model comes from: its own source, or a vendor part's model file (Models.js).
@@ -739,12 +798,13 @@ class Parts {
 		return row.index === undefined ? reading[row.key] : reading[row.key][row.index];
 	}
 
-	// An LED's glow, 0 to 1: proportional to forward current, full at the datasheet's test current (20 mA).
+	// An LED's glow, 0 to 1: proportional to forward current, full at its datasheet's test current (its model card's light, Models.js).
 	static glow(part, current) {
-		return Math.max(0, Math.min(1, current / 0.020));
+		const light = Models.diodes[this.types[part.type].model].light;
+		return Math.max(0, Math.min(1, current / light.test_current));
 	}
 
-	// The part's symbol as a small SVG, for the library and quick add; a named type's shows its default name.
+	// The part's symbol as a small SVG, for the picker's tiles, its categories and its details; a named type's shows its default name.
 	static icon(type) {
 		const definition = this.types[type];
 		const part = { type: type, x: 0, y: 0, rotation: 0, values: {} };
@@ -818,8 +878,8 @@ class Parts {
 		return [
 			{ key: "resistance", label: "Resistance", unit: "ohm", initial: 10e3, min: 1e-3, max: 1e12, hint: resistance_hint },
 			{ key: "position", label: "Wiper", unit: "percent", initial: 50, min: 0, max: 100, step: 1, slider: true, hint: position_hint },
-			{ key: "rating", label: "Power rating", unit: "watt", initial: 0.25, min: 1e-3, max: 1e3, hint: "Of the part you picked, for its whole track (Bourns). The tool warns when a stretch of the track carries more current than the whole track carries at this power." },
-			{ key: "wiper_rating", label: "Wiper current rating", unit: "ampere", initial: 0.1, min: 1e-6, max: 100, hint: "From the datasheet of the part you picked. Bourns names 100 mA as common for wirewound and cermet parts." }
+			{ key: "rating", label: "Power rating", unit: "watt", initial: 0.25, min: 1e-3, max: 1e3, rating: true, hint: "Of the part you picked, for its whole track (Bourns). The tool warns when a stretch of the track carries more current than the whole track carries at this power." },
+			{ key: "wiper_rating", label: "Wiper current rating", unit: "ampere", initial: 0.1, min: 1e-6, max: 100, rating: true, hint: "From the datasheet of the part you picked. Bourns names 100 mA as common for wirewound and cermet parts." }
 		];
 	}
 

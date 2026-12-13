@@ -44,12 +44,12 @@
 	of an editing takes the undo step; leaving the field commits the text (Circuit.clean_note), and a note left empty is
 	removed. Notes are no part of the circuit: changing them never restarts the simulation (changed("notes")).
 
-	Parts (roadmap step 2.1): + opens the part library (Library.js) in the left place: a search field, the part being
-	placed and how to stop, the parts placed last, and every part by category. Picking a part arms it and closes the
-	library; + then shows that a part is being placed. Quick add (/) opens its search box in the same place: Enter
-	places the chosen part at the pointer, or on the free spot nearest the middle of the view, and keeps it ready
-	(Editor.place_now), or jumps to a part on the board named in it. ? opens the keys and gestures sheet. A part's
-	panel offers the parts that can replace it (Library.replacements).
+	Parts (roadmap steps 2.1 and 2.8): + or / opens the hardware picker (#render_picker, Library.js) in the left place:
+	a search field that reads parts and values as quick add did, the part being placed and how to stop, the parts
+	placed last, and every part by category, each a tile with its symbol and name. A tap on a tile shows the part
+	before it is placed; Place, a second tap or Enter picks it, which arms it and closes the picker; + then shows that
+	a part is being placed. A part on the board named in the search is shown instead. ? opens the keys and gestures
+	sheet. A part's panel offers the parts that can replace it (Library.replacements).
 	The parts placed last are a small setting in localStorage (#recent_key), not part of any circuit: when localStorage
 	refuses, the list lasts for this page only.
 
@@ -158,11 +158,10 @@ class App {
 	// The part types placed last, newest first (Library.recent), kept under #recent_key.
 	static #recent = [];
 	static #recent_key = "web_tools.circuit_simulator.recent_parts";
-	// The library's search text, kept while it is drawn again and between openings, and the library's live parts: { armed, body }.
-	static #library_query = '';
-	static #library = null;
-	// Quick add: the grid point under the pointer when it opened (or null), its results, and the chosen one.
-	static #quick = { grid: null, results: [], active: 0 };
+	// The hardware picker (#render_picker): its search, its tiles as drawn ({ result, element }, in order), the chosen one, the one tapped last (a second tap picks it), whether its details are open in place of the tiles (below 840 px), and its elements.
+	static #picker = { query: '', tiles: [], active: 0, tapped: null, details: false, elements: null };
+	// The type of the pointer pressed last ("mouse", "touch" or "pen"), for the picker's focus.
+	static #pointer_type = null;
 	// The wires and part ends of the net last shown (#net), kept while the compiled circuit and the net stay the same: { compiled, group, wires, pins }.
 	static #net_members = null;
 	// The junction dots and open ends the board draws (Circuit.junctions): { compiled, marks }, or, while something is dragged, { compiled: null, marks }, until the next change.
@@ -211,7 +210,7 @@ class App {
 
 	// Builds the page, then opens the circuit that was opened last (#open_first).
 	static async start() {
-		for (const id of ["board", "viewport", "scope_box", "scope_canvas", "scope_window", "tool_grid", "add_button", "run_button", "reset_button", "time_button", "time_text", "status_pill", "menu_button", "readout", "empty", "empty_example", "undo_button", "redo_button", "view_pill", "zoom_out", "zoom_in", "zoom_label", "fit_button", "voltages_button", "dots_button", "scope_button", "file_input", "validation_dialog", "validation_body", "validation_run", "validation_close", "validation_summary", "circuit_button", "circuit_name", "toast", "toast_message", "toast_action", "quick_add", "quick_input", "quick_results", "quick_note", "shortcuts_dialog", "shortcuts_close", "value_editor", "value_label", "value_input", "value_error", "action_bar", "action_rotate", "action_flip_x", "action_flip_y", "action_copy", "action_delete", "hint", "sheet_tabs", "place_left", "place_right", "place_bottom", "place_top_left", "place_top_right", "place_under_run"])
+		for (const id of ["board", "viewport", "scope_box", "scope_canvas", "scope_window", "tool_grid", "add_button", "run_button", "reset_button", "time_button", "time_text", "status_pill", "menu_button", "readout", "empty", "empty_example", "undo_button", "redo_button", "view_pill", "zoom_out", "zoom_in", "zoom_label", "fit_button", "voltages_button", "dots_button", "scope_button", "file_input", "validation_dialog", "validation_body", "validation_run", "validation_close", "validation_summary", "circuit_button", "circuit_name", "toast", "toast_message", "toast_action", "shortcuts_dialog", "shortcuts_close", "value_editor", "value_label", "value_input", "value_error", "action_bar", "action_rotate", "action_flip_x", "action_flip_y", "action_copy", "action_delete", "hint", "sheet_tabs", "place_left", "place_right", "place_bottom", "place_top_left", "place_top_right", "place_under_run"])
 			this.#elements[id] = document.getElementById(id);
 		this.document = Circuit.empty();
 		this.#recent = this.#read_recent();
@@ -221,7 +220,7 @@ class App {
 		this.#build_chrome();
 		this.#define_surfaces();
 		const elements = this.#elements;
-		Surfaces.start({ places: { left: elements.place_left, right: elements.place_right, bottom: elements.place_bottom, top_left: elements.place_top_left, top_right: elements.place_top_right, under_run: elements.place_under_run }, tabs: elements.sheet_tabs, hint: elements.hint, status: elements.status_pill, view: elements.view_pill }, () => this.#surfaces_changed(), (name) => this.#svg(name));
+		Surfaces.start({ places: { left: elements.place_left, right: elements.place_right, bottom: elements.place_bottom, top_left: elements.place_top_left, top_right: elements.place_top_right, under_run: elements.place_under_run }, tabs: elements.sheet_tabs, hint: elements.hint, status: elements.status_pill, view: elements.view_pill, board: elements.viewport }, () => this.#surfaces_changed(), (name) => this.#svg(name));
 		this.#bind();
 		new ResizeObserver(() => {
 			Board.resize();
@@ -304,35 +303,29 @@ class App {
 		const placing = Editor.tool === "place";
 		add.classList.toggle("on", placing);
 		add.dataset.hint = placing ? "Placing " + Parts.types[Editor.placing].label + " · Esc stops" : "Parts · /";
-		// The library's part being placed: the same type with the same values, and the same name when a result gives one.
+		// The picker's tiles of the part being placed: the same type with the same values, and the same name when a result gives one.
 		const values = JSON.stringify(Editor.placing_values || {});
-		const library = Surfaces.body("library");
-		for (const button of library ? library.querySelectorAll("[data-part]") : []) {
-			const on = Editor.tool === "place" && Editor.placing === button.dataset.part && (button.dataset.values || "{}") === values && (button.dataset.name === undefined || button.dataset.name === Editor.placing_name);
-			button.classList.toggle("on", on);
-			button.setAttribute("aria-pressed", String(on));
+		const picker = Surfaces.body("picker");
+		for (const tile of picker ? picker.querySelectorAll(".tile[data-part]") : []) {
+			const on = Editor.tool === "place" && Editor.placing === tile.dataset.part && (tile.dataset.values || "{}") === values && (tile.dataset.name === undefined || tile.dataset.name === Editor.placing_name);
+			tile.classList.toggle("on", on);
 		}
 		this.#render_armed();
 		// The action bar goes with the select tool, at once: the next tap may come before the next frame.
 		this.#place_action_bar();
 	}
 
-	/*
-		Quick add: a search box in the left place, where the parts open (roadmap step 2.7). Enter places the chosen part
-		at the pointer as it was when the box opened (or on the free spot nearest the middle of the view) and keeps it
-		ready, or jumps to the part on the board it names.
-	*/
-	static open_quick_add() {
+	// The hardware picker from the keyboard (/): its search field takes the focus (#render_picker).
+	static open_picker() {
 		const elements = this.#elements;
 		if (elements.validation_dialog.open || elements.shortcuts_dialog.open) return;
-		this.#quick.grid = Editor.pointer_grid();
-		this.#quick.active = 0;
-		elements.quick_input.value = '';
-		Surfaces.open("quick", { opener: elements.add_button, focus: true });
-	}
-
-	static close_quick_add() {
-		Surfaces.close("quick");
+		if (Surfaces.is_open("picker")) {
+			Surfaces.show("picker");
+			this.#picker.elements.search.focus();
+			return;
+		}
+		this.#reset_picker();
+		Surfaces.open("picker", { opener: elements.add_button, focus: true, keyboard: true });
 	}
 
 	// The keys and gestures sheet (? or Keys in ⋯).
@@ -1563,8 +1556,21 @@ class App {
 		elements.run_button.addEventListener("click", () => this.toggle_run());
 		elements.reset_button.addEventListener("click", () => this.reset());
 		// The controls that open surfaces (roadmap step 2.7): each opens its own, or closes it when it is open. Opened from the keyboard (a click with no pointer, detail 0), its first field takes the focus.
-		for (const [button, id] of [[elements.circuit_button, "circuits"], [elements.time_button, "settings"], [elements.status_pill, "status"], [elements.menu_button, "menu"], [elements.add_button, "library"]])
+		for (const [button, id] of [[elements.circuit_button, "circuits"], [elements.time_button, "settings"], [elements.status_pill, "status"], [elements.menu_button, "menu"]])
 			button.addEventListener("click", (event) => Surfaces.toggle(id, { opener: button, focus: true, keyboard: event.detail === 0, restore: true }));
+		// + opens the hardware picker afresh, or closes it, or below 840 px brings its tab forward when another shows; what pressed it decides where the focus goes (#render_picker).
+		document.addEventListener("pointerdown", (event) => {
+			this.#pointer_type = event.pointerType;
+		}, true);
+		elements.add_button.addEventListener("click", (event) => {
+			if (Surfaces.is_open("picker")) {
+				if (Surfaces.shown("picker")) Surfaces.close("picker", { restore: true });
+				else Surfaces.show("picker");
+				return;
+			}
+			this.#reset_picker();
+			Surfaces.open("picker", { opener: elements.add_button, focus: true, keyboard: event.detail === 0, pointer: this.#pointer_type });
+		});
 		elements.scope_button.addEventListener("click", () => {
 			Surfaces.toggle("scope");
 			this.#update_chrome();
@@ -1630,29 +1636,6 @@ class App {
 			this.#paste_text(event.clipboardData ? event.clipboardData.getData("text/plain") : '');
 		});
 
-		// Quick add: typing searches, the arrows choose, Enter places or jumps, Escape closes and gives the keys back to the board.
-		elements.quick_input.addEventListener("input", () => {
-			this.#quick.active = 0;
-			this.#render_quick();
-		});
-		elements.quick_input.addEventListener("keydown", (event) => {
-			const count = this.#quick.results.length;
-			if ((event.key === "ArrowDown" || event.key === "ArrowUp") && count) {
-				event.preventDefault();
-				this.#quick.active = (this.#quick.active + (event.key === "ArrowDown" ? 1 : count - 1)) % count;
-				this.#mark_quick();
-				return;
-			}
-			if (event.key === "Enter") {
-				event.preventDefault();
-				this.#pick_quick(this.#quick.active);
-				return;
-			}
-			if (event.key === "Escape") {
-				event.preventDefault();
-				Surfaces.close("quick", { restore: true });
-			}
-		});
 		this.#bind_value_editor();
 		elements.shortcuts_close.addEventListener("click", () => elements.shortcuts_dialog.close());
 
@@ -1681,11 +1664,8 @@ class App {
 	*/
 	static #define_surfaces() {
 		const field = (body, keyboard) => keyboard ? body.querySelector("input") : null;
-		Surfaces.define("library", { place: "left", label: "Parts", escape: true, render: (body) => this.#render_library(body), focus: field });
-		Surfaces.define("quick", { place: "left", label: "Quick add", escape: true, render: (body) => {
-			body.append(this.#elements.quick_add);
-			this.#render_quick();
-		}, focus: () => this.#elements.quick_input });
+		// The hardware picker: its search field takes the focus from a key or a mouse, not from a finger or the Pencil, whose on-screen keyboard would cover the parts.
+		Surfaces.define("picker", { place: "left", label: "Parts", escape: true, width: 652, tall: true, render: (body) => this.#render_picker(body), focus: (body, keyboard, pointer) => keyboard || (pointer !== "touch" && pointer !== "pen") ? body.querySelector(".picker_search") : null });
 		Surfaces.define("selection", { place: "right", label: () => this.#selection_title(), escape: false, render: (body) => this.#render_selection(body), close: () => Editor.select([]) });
 		Surfaces.define("measure", { place: "right", label: "Measure", escape: false, render: (body) => this.#render_measure(body), close: () => {
 			this.clear_measure();
@@ -2043,105 +2023,353 @@ class App {
 	}
 
 	/*
-		The part library (roadmap step 2.1), in the left place (+): a search field (the same search as quick add), the
-		part being placed, the parts placed last, and every part by category. Tap a part, then the board: it stays ready
-		until Escape, Stop or another tool.
+		The hardware picker (roadmap step 2.8): one surface for the part library and quick add, in the left place,
+		opened by + or /. Its search field reads what quick add read (Library.search: "r 4.7k", "led red", and R12 for a
+		part on the board); it takes the focus when a key or a mouse opens the picker, not a finger or the Pencil, whose
+		on-screen keyboard would cover the parts. Without a search: the parts placed last, then every category, whose
+		labelled icons (beside the tiles from 840 px, a row above them below) jump to its parts; the chosen part's
+		category is marked among them. A tile is a part's symbol and name, with the value or name a search gives it.
+		A tap on a tile chooses it and shows the part before it is placed (#render_picker_details): from 840 px beside
+		the tiles, below 840 px in their place, with a way back. Place, a second tap on the tile, or Enter picks it: the
+		picker closes and the part stays ready until Escape, Stop or another tool, so several can be placed in a row. A
+		part on the board is shown instead. Below 840 px the sheet is tall while the picker shows (Surfaces.js).
+		Keys: in the field, ↓ ↑ move the choice through the tiles in order and Enter picks it; Tab goes on to the
+		categories and the tiles, where the arrows move across and up and down, Home and End to the ends, Enter or Space
+		picks, and typing goes back to the field. Escape closes (Surfaces.js). Keys pressed in the picker never act on the
+		board.
 	*/
-	static #render_library(panel) {
-		const section = this.#make("section", { class: "library" }, []);
-		const search = this.#make("input", { type: "search", placeholder: "Search: led, cap, r 4.7k, R1", "aria-label": "Search the parts, or the board for a part's name", autocomplete: "off", autocapitalize: "off", spellcheck: "false", enterkeyhint: "search" }, []);
-		search.value = this.#library_query;
-		search.addEventListener("input", () => {
-			this.#library_query = search.value;
-			this.#render_library_body();
-		});
-		search.addEventListener("keydown", (event) => {
-			if (event.key === "Enter") {
-				event.preventDefault();
-				const first = Library.search(search.value, this.document.parts, this.#recent).results[0];
-				if (first && search.value.trim()) this.#pick_library(first, true);
-				return;
-			}
-			// Escape clears the search, then closes the parts (Surfaces.js).
-			if (event.key === "Escape" && search.value) {
-				event.preventDefault();
-				search.value = '';
-				this.#library_query = '';
-				this.#render_library_body();
-			}
-		});
+	static #render_picker(body) {
+		const picker = this.#picker;
+		body.classList.add("picker_body");
+		const search = this.#make("input", { type: "text", class: "picker_search", role: "combobox", "aria-expanded": "true", "aria-controls": "picker_list", "aria-autocomplete": "list", "aria-label": "Search the parts by name, search word or value, as r 4.7k, or the board for a part's name, as R1", placeholder: "Search: r 4.7k, c 100n, led red, R1", autocomplete: "off", autocapitalize: "off", spellcheck: "false", enterkeyhint: "go" }, []);
+		search.value = picker.query;
 		const armed = this.#make("div", { class: "armed", role: "status", hidden: '' }, []);
-		const body = this.#make("div", { class: "library_body" }, []);
-		section.append(search, armed, body);
-		panel.append(section);
-		this.#library = { armed: armed, body: body };
-		this.#render_library_body();
+		const rail = this.#make("nav", { class: "picker_rail", "aria-label": "Categories" }, []);
+		for (const category of Library.categories()) {
+			const button = this.#make("button", { type: "button", "data-category": category.key }, []);
+			button.insertAdjacentHTML("afterbegin", Parts.icon(Parts.categories.find((item) => item.key === category.key).icon));
+			button.append(this.#make("span", {}, [category.label]));
+			button.addEventListener("click", () => this.#jump_to_category(category.key));
+			rail.append(button);
+		}
+		const list = this.#make("div", { class: "picker_list", id: "picker_list", role: "listbox", "aria-label": "Parts" }, []);
+		const details = this.#make("div", { class: "picker_details", role: "region", "aria-label": "The chosen part" }, []);
+		const main = this.#make("div", { class: "picker_main" }, [rail, list, details]);
+		body.append(search, armed, main);
+		picker.elements = { search: search, armed: armed, rail: rail, list: list, details: details, main: main };
+		search.addEventListener("input", () => {
+			picker.query = search.value;
+			picker.active = 0;
+			picker.tapped = null;
+			picker.details = false;
+			this.#render_picker_tiles();
+			list.scrollTop = 0;
+		});
+		search.addEventListener("keydown", (event) => this.#picker_search_key(event));
+		list.addEventListener("keydown", (event) => this.#picker_list_key(event));
+		// Keys pressed in the picker are its own: none reaches the board (Editor.js), but Escape, which closes it (Surfaces.js), and shortcuts.
+		body.addEventListener("keydown", (event) => {
+			if (event.key !== "Escape" && !event.ctrlKey && !event.metaKey && !event.altKey) event.stopPropagation();
+		});
+		this.#render_picker_tiles();
 	}
 
-	// The library below its search field: the results of the search, or the recent parts and every category.
-	static #render_library_body() {
-		const body = this.#library.body;
-		body.replaceChildren();
-		if (this.#library_query.trim()) {
-			const found = Library.search(this.#library_query, this.document.parts, this.#recent);
-			const list = this.#make("div", { class: "results" }, []);
-			for (const result of found.results) {
-				const row = this.#result_row(result);
-				row.addEventListener("click", (event) => this.#pick_library(result, event.detail === 0));
-				list.append(row);
-			}
-			body.append(list);
-			for (const note of found.notes) body.append(this.#make('p', { class: "hint" }, [note]));
-			if (!found.results.length && !found.notes.length) body.append(this.#make('p', { class: "hint" }, ["Nothing found. Try a part's name, a search word or a value, as r 4.7k."]));
+	// A fresh picker: no search, the first tile chosen, its details closed below 840 px.
+	static #reset_picker() {
+		Object.assign(this.#picker, { query: '', active: 0, tapped: null, details: false });
+	}
+
+	// The picker's tiles: a search's results, best first, after its notes; or the parts placed last, then every category.
+	static #render_picker_tiles() {
+		const picker = this.#picker;
+		const list = picker.elements.list;
+		list.replaceChildren();
+		picker.tiles = [];
+		const group = (label, key, results) => {
+			const heading = this.#make("h3", { id: "picker_group_" + key }, [label]);
+			const tiles = this.#make("div", { class: "picker_tiles" }, []);
+			for (const result of results) tiles.append(this.#picker_tile(result));
+			list.append(this.#make("div", { class: "picker_group", role: "group", "aria-labelledby": heading.id, "data-category": key }, [heading, tiles]));
+		};
+		const query = picker.query.trim();
+		if (query) {
+			const found = Library.search(query, this.document.parts, this.#recent);
+			for (const note of found.notes) list.append(this.#make('p', { class: "hint" }, [note]));
+			if (found.results.length) group("Results", "results", found.results);
+			else if (!found.notes.length) list.append(this.#make('p', { class: "hint" }, ["Nothing found. Try a part's name, a search word or a value, as r 4.7k."]));
 		}
 		else {
-			if (this.#recent.length) body.append(this.#make("h3", {}, ["Recent"]), this.#part_grid(this.#recent));
-			for (const category of Library.categories()) body.append(this.#make("h3", {}, [category.label]), this.#part_grid(category.types));
+			// Every type as an empty search gives it: a named one with the board's next free name.
+			const every = Library.search('', this.document.parts, []).results;
+			const result = (type) => every.find((item) => item.type === type);
+			if (this.#recent.length) group("Recent", "recent", this.#recent.map(result));
+			for (const category of Library.categories()) group(category.label, category.key, category.types.map(result));
 		}
+		picker.active = Math.min(picker.active, Math.max(0, picker.tiles.length - 1));
+		this.#show_picker_choice(false);
 		this.tool_changed();
 	}
 
-	// Library buttons for part types, with their symbols. A tap arms the part, or stops placing it when it is armed.
-	static #part_grid(types) {
-		const grid = this.#make("div", { class: "palette" }, []);
-		for (const type of types) {
-			const definition = Parts.types[type];
-			const button = this.#make("button", { type: "button", "data-part": type, title: definition.summary + " Tap it, then tap the board." }, []);
-			button.innerHTML = Parts.icon(type) + "<span>" + definition.label + "</span>";
-			button.addEventListener("click", (event) => this.#pick_library({ kind: "part", type: type, values: {}, problem: null }, event.detail === 0));
-			grid.append(button);
+	// A tile: the part's symbol and name, with the value or name a search gives it; a part on the board by its name. One that cannot be placed says so.
+	static #picker_tile(result) {
+		const picker = this.#picker;
+		const index = picker.tiles.length;
+		const definition = Parts.types[result.type];
+		const tile = this.#make("button", { type: "button", class: "tile", role: "option", id: "picker_tile_" + index, tabindex: "-1", "aria-selected": "false" }, []);
+		tile.insertAdjacentHTML("afterbegin", Parts.icon(result.type));
+		let name = definition.label;
+		let detail = '';
+		if (result.kind === "board") {
+			name = result.id;
+			detail = "On the board";
 		}
-		return grid;
+		else {
+			tile.dataset.part = result.type;
+			tile.dataset.values = JSON.stringify(result.values);
+			if (definition.named) tile.dataset.name = result.name;
+			if (result.problem) detail = "Cannot be placed";
+			else if (Object.keys(result.values).length) detail = Parts.caption(Library.sample(result.type, result.values));
+			else if (definition.named && picker.query.trim()) detail = result.name;
+		}
+		tile.append(this.#make("span", { class: "name" }, [name]));
+		if (detail) tile.append(this.#make("span", { class: "detail" + (result.problem ? " problem" : '') }, [detail]));
+		tile.addEventListener("click", () => this.#tap_tile(index));
+		picker.tiles.push({ result: result, element: tile });
+		return tile;
 	}
 
 	/*
-		A library button or result: arms a part and closes the library (the same part again stops placing it), or jumps
-		to a part on the board. Focus goes back to the board, where Enter places the part and the arrows move it; on a
-		touch screen this also closes the on-screen keyboard. Picked with the keyboard (a click with no pointer, detail
-		0), the part's outline shows at once, where Enter will place it.
+		A tap on a tile chooses it and shows its details (below 840 px in place of the tiles); a second tap on it picks it.
+		A screen reader's activation counts as a tap; Enter and Space on a tile pick it at once (#picker_list_key).
 	*/
-	static #pick_library(result, from_keyboard = false) {
-		const library = Surfaces.body("library");
-		if (document.activeElement && library && library.contains(document.activeElement)) document.activeElement.blur();
+	static #tap_tile(index) {
+		const picker = this.#picker;
+		if (picker.tapped === index && picker.active === index) {
+			this.#pick_tile(index, false);
+			return;
+		}
+		picker.active = index;
+		picker.tapped = index;
+		picker.details = Surfaces.narrow;
+		this.#show_picker_choice(true);
+	}
+
+	// Marks the chosen tile for the eye, for the keys (only it is in the tab order) and for screen readers, and its category among the icons, and shows its details.
+	static #show_picker_choice(scroll) {
+		const picker = this.#picker;
+		const elements = picker.elements;
+		picker.tiles.forEach((tile, index) => {
+			const chosen = index === picker.active;
+			tile.element.classList.toggle("active", chosen);
+			tile.element.setAttribute("aria-selected", String(chosen));
+			tile.element.tabIndex = chosen ? 0 : -1;
+		});
+		const tile = picker.tiles[picker.active];
+		if (tile) elements.search.setAttribute("aria-activedescendant", tile.element.id);
+		else elements.search.removeAttribute("aria-activedescendant");
+		if (tile && scroll) tile.element.scrollIntoView({ block: "nearest" });
+		elements.main.classList.toggle("details_open", picker.details && Surfaces.narrow);
+		this.#mark_category(tile ? Parts.types[tile.result.type].category : null);
+		this.#render_picker_details();
+	}
+
+	/*
+		The chosen part's details (Library.details): its symbol, name, id prefix and category, its summary, then Place
+		(Show for a part on the board), its values with their valid ranges, its ratings, its model, its level and its
+		sources. Below 840 px they open in place of the tiles, with a way back.
+	*/
+	static #render_picker_details() {
+		const picker = this.#picker;
+		const box = picker.elements.details;
+		box.replaceChildren();
+		if (Surfaces.narrow) {
+			const back = this.#button("← Parts", () => this.#close_picker_details(), "Back to the parts");
+			back.classList.add("link", "picker_back");
+			box.append(back);
+		}
+		const tile = picker.tiles[picker.active];
+		if (!tile) return;
+		const result = tile.result;
+		const index = picker.active;
+		const definition = Parts.types[result.type];
+		const head = this.#make("div", { class: "details_head" }, []);
+		head.insertAdjacentHTML("afterbegin", Parts.icon(result.type));
+		const title = result.kind === "board" ? result.id + "  ·  " + definition.label : definition.label;
+		head.append(this.#make("div", {}, [this.#make("h3", {}, [title]), this.#make('p', { class: "details_kind" }, [definition.prefix + "  ·  " + Parts.categories.find((category) => category.key === definition.category).label])]));
+		box.append(head, this.#make('p', { class: "details_summary" }, [definition.summary]));
 		if (result.kind === "board") {
-			Surfaces.close("library");
+			const part = this.document.parts.find((item) => item.id === result.id);
+			const caption = part && (definition.values.length || definition.named) ? Parts.caption(part) : '';
+			box.append(this.#make('p', { class: "details_summary" }, ["On the board" + (caption ? ": " + caption : '') + '.']));
+			const show = this.#button("Show " + result.id, () => this.#pick_tile(index, false), "Show it on the board, selected");
+			show.classList.add("primary", "picker_action");
+			box.append(show);
+			return;
+		}
+		const details = Library.details(result.type, result.values, result.name || null);
+		if (result.problem) {
+			box.append(this.#make('p', { class: "details_problem", role: "alert" }, ["It cannot be placed: " + result.problem]));
+		}
+		else {
+			const caption = definition.named ? details.name : definition.values.length ? Parts.caption(Library.sample(result.type, result.values)) : '';
+			const place = this.#button("Place " + definition.label + (caption ? ", " + caption : ''), () => this.#pick_tile(index, false), "Pick it, then tap the board for each one (Enter)");
+			place.classList.add("primary", "picker_action");
+			box.append(place);
+		}
+		const section = (title, children) => box.append(this.#make("section", { class: "details_section" }, [this.#make("h4", {}, [title])].concat(children)));
+		if (details.name !== null) section("Name", [this.#make('p', { class: "about" }, [details.name + ": every one placed now is named so, and so they are one net."])]);
+		// A field's value and valid range, as the panel shows them (Parts.shown).
+		const rows = (fields) => {
+			const grid = this.#make("div", { class: "details_rows" }, []);
+			for (const field of fields) grid.append(this.#make("span", {}, [field.label]), this.#make("span", { class: "value" }, [Parts.shown(field, field.value)]), this.#make("span", { class: "range" }, [Parts.shown(field, field.min) + " to " + Parts.shown(field, field.max)]));
+			return grid;
+		};
+		if (details.values.length) section("Values, and the range each can take", [rows(details.values)]);
+		if (details.ratings.length && !definition.model) section("Ratings, from the part you pick", [rows(details.ratings)].concat(details.ratings.filter((field) => field.hint).map((field) => this.#make('p', { class: "about" }, [field.label + ": " + field.hint]))));
+		if (definition.model) {
+			const grid = this.#make("div", { class: "details_rows two" }, []);
+			for (const rating of details.ratings) grid.append(this.#make("span", {}, [rating.label + (rating.condition ? ", " + rating.condition : '')]), this.#make("span", { class: "value" }, [Units.format(rating.value, rating.unit)]));
+			section("Absolute maximum ratings, from its datasheet: the tool warns past them", [grid]);
+		}
+		section("Model", details.model.map((line) => this.#make('p', { class: "about" }, [Parts.line_text(line)])));
+		section("Level", [this.#make('p', { class: "about" }, [details.level ? "Level " + details.level.number + ": " + details.level.label + ". " + details.level.about : "None: it adds nothing to the circuit to simulate."])]);
+		section(details.sources.length > 1 ? "Sources" : "Source", details.sources.map((source) => this.#make('p', { class: "about" }, [(details.sources.length > 1 ? source.label + ": " : '') + source.text + '.'])));
+	}
+
+	// Below 840 px: back from the chosen part's details to the tiles, the chosen one focused.
+	static #close_picker_details() {
+		const picker = this.#picker;
+		picker.details = false;
+		picker.tapped = null;
+		this.#show_picker_choice(true);
+		const tile = picker.tiles[picker.active];
+		if (tile) tile.element.focus({ preventScroll: true });
+	}
+
+	/*
+		Picks a tile: its part is armed and the picker closes, so the focus goes back to the board, where Enter places it
+		and the arrows move it (on a touch screen this also closes the on-screen keyboard); picked from the keyboard,
+		its outline shows at once. A part on the board is shown instead. One that cannot be placed is not picked: its
+		details say why.
+	*/
+	static #pick_tile(index, from_keyboard) {
+		const picker = this.#picker;
+		const tile = picker.tiles[index];
+		if (!tile) return;
+		const result = tile.result;
+		if (result.kind === "part" && result.problem) {
+			picker.active = index;
+			picker.details = Surfaces.narrow;
+			this.#show_picker_choice(true);
+			return;
+		}
+		Surfaces.close("picker");
+		if (result.kind === "board") {
 			this.jump_to(result.id);
 			return;
 		}
-		if (result.problem) return;
-		const same = Editor.tool === "place" && Editor.placing === result.type && JSON.stringify(Editor.placing_values || {}) === JSON.stringify(result.values) && (!result.name || result.name === Editor.placing_name);
-		if (same) {
-			Editor.set_tool("select");
-			return;
-		}
 		Editor.set_tool("place", result.type, result.values, result.name || null);
-		Surfaces.close("library");
 		if (from_keyboard) Editor.show_key_ghost();
 	}
 
-	// While a part is being placed: which one, with the value it gets, how to place it, and Stop.
+	// Keys in the picker's field: ↓ ↑ move the choice through the tiles in order, and Enter picks it.
+	static #picker_search_key(event) {
+		const picker = this.#picker;
+		const count = picker.tiles.length;
+		if ((event.key === "ArrowDown" || event.key === "ArrowUp") && count) {
+			event.preventDefault();
+			picker.active = (picker.active + (event.key === "ArrowDown" ? 1 : count - 1)) % count;
+			picker.tapped = null;
+			this.#show_picker_choice(true);
+			return;
+		}
+		if (event.key === "Enter") {
+			event.preventDefault();
+			this.#pick_tile(picker.active, true);
+		}
+	}
+
+	// Keys on the tiles: the arrows move the choice across and up and down, Home and End to the first and last, Enter or Space picks it, and a character goes back to the field, which takes it.
+	static #picker_list_key(event) {
+		const picker = this.#picker;
+		const count = picker.tiles.length;
+		if (!count || !event.target.classList.contains("tile")) return;
+		if (event.key === "Enter" || event.key === ' ') {
+			event.preventDefault();
+			this.#pick_tile(picker.active, true);
+			return;
+		}
+		if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+			picker.elements.search.focus();
+			return;
+		}
+		let index = null;
+		if (event.key === "ArrowRight") index = Math.min(count - 1, picker.active + 1);
+		else if (event.key === "ArrowLeft") index = Math.max(0, picker.active - 1);
+		else if (event.key === "ArrowDown" || event.key === "ArrowUp") index = this.#tile_beside(picker.active, event.key === "ArrowDown" ? 1 : -1);
+		else if (event.key === "Home") index = 0;
+		else if (event.key === "End") index = count - 1;
+		if (index === null) return;
+		event.preventDefault();
+		picker.active = index;
+		picker.tapped = null;
+		this.#show_picker_choice(true);
+		picker.tiles[index].element.focus();
+	}
+
+	// The tile below a tile (direction 1) or above it (-1): in the nearest row that way, the one nearest across; the same tile when there is none.
+	static #tile_beside(index, direction) {
+		const rects = this.#picker.tiles.map((tile) => tile.element.getBoundingClientRect());
+		const from = rects[index];
+		const middle = (rect) => rect.left + rect.width / 2;
+		let best = index;
+		let best_row = Infinity;
+		let best_across = Infinity;
+		rects.forEach((rect, other) => {
+			const row = (rect.top - from.top) * direction;
+			if (row < 4) return;
+			const across = Math.abs(middle(rect) - middle(from));
+			if (row < best_row - 4 || (Math.abs(row - best_row) <= 4 && across < best_across)) {
+				best = other;
+				best_row = row;
+				best_across = across;
+			}
+		});
+		return best;
+	}
+
+	// A category's icon: the search is cleared, the tiles scroll to its parts (as far as they go) and the first is chosen; below 840 px the tiles come back from the details.
+	static #jump_to_category(key) {
+		const picker = this.#picker;
+		const list = picker.elements.list;
+		if (picker.query) {
+			picker.query = '';
+			picker.elements.search.value = '';
+			this.#render_picker_tiles();
+		}
+		const group = list.querySelector(".picker_group[data-category=\"" + key + "\"]");
+		if (!group) return;
+		picker.active = Math.max(0, picker.tiles.findIndex((tile) => group.contains(tile.element)));
+		picker.tapped = null;
+		picker.details = false;
+		this.#show_picker_choice(false);
+		list.scrollTop = group.offsetTop;
+	}
+
+	// The chosen part's category is marked among the icons (aria-current), so they say where the choice is.
+	static #mark_category(key) {
+		for (const button of this.#picker.elements.rail.querySelectorAll("button")) {
+			const on = button.dataset.category === key;
+			button.classList.toggle("on", on);
+			if (on) button.setAttribute("aria-current", "true");
+			else button.removeAttribute("aria-current");
+		}
+	}
+
+	// While a part is being placed, at the top of the picker: which one, with the value it gets, how to place it, and Stop.
 	static #render_armed() {
-		const armed = this.#library ? this.#library.armed : null;
+		const elements = this.#picker.elements;
+		const armed = elements ? elements.armed : null;
 		if (!armed || !armed.isConnected) return;
 		armed.replaceChildren();
 		armed.hidden = Editor.tool !== "place";
@@ -2154,81 +2382,6 @@ class App {
 		const stop = this.#button("Stop", () => Editor.set_tool("select"), "Stop placing (Esc)");
 		stop.classList.add("link");
 		armed.append(stop);
-	}
-
-	/*
-		A search result as a row: a part type's symbol, name and the value it gets, then its summary or why it cannot
-		be placed; or a part on the board, by name. data-part and data-values mark the part being placed (tool_changed).
-	*/
-	static #result_row(result) {
-		const row = this.#make("button", { type: "button", class: "result" }, []);
-		row.insertAdjacentHTML("afterbegin", Parts.icon(result.type));
-		const definition = Parts.types[result.type];
-		if (result.kind === "board") {
-			const part = this.document.parts.find((item) => item.id === result.id);
-			const caption = part && (definition.values.length || definition.named) ? Parts.caption(part) : '';
-			row.append(this.#make("span", { class: "name" }, [result.id + "  ·  " + definition.label + (caption ? ", " + caption : '')]), this.#make("span", { class: "detail" }, ["On the board: show it"]));
-			return row;
-		}
-		const caption = definition.named ? result.name : definition.values.length ? Parts.caption(Library.sample(result.type, result.values)) : '';
-		row.dataset.part = result.type;
-		row.dataset.values = JSON.stringify(result.values);
-		if (definition.named) row.dataset.name = result.name;
-		row.append(this.#make("span", { class: "name" }, [definition.label + (caption ? "  ·  " + caption : '')]), this.#make("span", { class: "detail" + (result.problem ? " problem" : '') }, [result.problem || definition.summary]));
-		if (result.problem) row.setAttribute("aria-disabled", "true");
-		return row;
-	}
-
-	// Quick add's results for what is typed; with nothing typed, the recent parts, then every part.
-	static #render_quick() {
-		const elements = this.#elements;
-		const found = Library.search(elements.quick_input.value, this.document.parts, this.#recent);
-		this.#quick.results = found.results;
-		this.#quick.active = Math.min(this.#quick.active, Math.max(0, found.results.length - 1));
-		elements.quick_results.replaceChildren();
-		found.results.forEach((result, index) => {
-			const row = this.#result_row(result);
-			row.id = "quick_result_" + index;
-			row.tabIndex = -1;
-			row.setAttribute("role", "option");
-			row.addEventListener("click", () => this.#pick_quick(index));
-			elements.quick_results.append(row);
-		});
-		const notes = found.notes.slice();
-		if (!found.results.length && !notes.length) notes.push("Nothing found. Try a part's name, a search word or a value, as r 4.7k.");
-		elements.quick_note.textContent = notes.join(' ');
-		elements.quick_note.hidden = !notes.length;
-		this.#mark_quick();
-	}
-
-	// Marks quick add's chosen result, for the eye and for screen readers.
-	static #mark_quick() {
-		const elements = this.#elements;
-		const rows = Array.from(elements.quick_results.children);
-		rows.forEach((row, index) => {
-			const active = index === this.#quick.active;
-			row.classList.toggle("active", active);
-			row.setAttribute("aria-selected", String(active));
-			if (active) row.scrollIntoView({ block: "nearest" });
-		});
-		if (rows.length) elements.quick_input.setAttribute("aria-activedescendant", rows[this.#quick.active].id);
-		else elements.quick_input.removeAttribute("aria-activedescendant");
-	}
-
-	// Quick add's choice: a part is placed and stays ready (Editor.place_now); a part on the board is shown.
-	static #pick_quick(index) {
-		const result = this.#quick.results[index];
-		if (!result) return;
-		if (result.kind === "part" && result.problem) {
-			this.#quick.active = index;
-			this.#mark_quick();
-			this.#elements.quick_note.textContent = "It cannot be placed: " + result.problem;
-			this.#elements.quick_note.hidden = false;
-			return;
-		}
-		this.close_quick_add();
-		if (result.kind === "board") this.jump_to(result.id);
-		else Editor.place_now(result.type, result.values, this.#quick.grid, result.name || null);
 	}
 
 	// The recent parts kept in localStorage, or none when it cannot be read.

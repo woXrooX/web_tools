@@ -2,9 +2,10 @@
 	circuit_simulator: tests of the part library (Library.js, roadmap step 2.1), run by run.js in Node.
 
 	Every part type must be found by its name, by its value and by each of its search words, and must carry a category,
-	a one-line summary and its model's source. Quick add must read the values it is given, refuse the ones a part cannot
+	a one-line summary and its model's source. The picker's search must read the values it is given, refuse the ones a part cannot
 	take, and never guess one it cannot read. A name on the board must find that part, and a replacement must keep a
-	part's pins, and so its wires, where they were.
+	part's pins, and so its wires, where they were. A part's details, shown before it is placed (roadmap step 2.8), must
+	take every number from its definition, never typed a second time.
 	Each test returns checks in the validation tests' shape, { label, value, limit, unit, passed }, so run.js prints
 	them alike.
 */
@@ -15,6 +16,8 @@ function tests(lookup) {
 	const library = lookup("Library");
 	const circuit = lookup("Circuit");
 	const units = lookup("Units");
+	const models = lookup("Models");
+	const physics = lookup("Physics");
 	const check = (label, passed, value, limit) => ({ label: label, value: value, limit: limit, unit: "none", passed: passed });
 	// Where a type is among a query's results: its place, from 1, or 0 when it is missing.
 	const place = (query, type, board = []) => library.search(query, board).results.findIndex((result) => result.kind === "part" && result.type === type) + 1;
@@ -112,7 +115,7 @@ function tests(lookup) {
 		{
 			id: "library_quick_add",
 			group: "Library",
-			title: "Quick add reads values",
+			title: "The picker's search reads values",
 			about: "Values set the part's quick fields, as the value fields read them, the RKM code of IEC 60062 included (roadmap step 2.5); a value a part cannot take is refused with the reason; a word that is no value gets a note saying why, never a guess; a value alone does not list parts it is out of range for.",
 			run: () => {
 				const note = (query) => library.search(query).notes.join(' ');
@@ -208,6 +211,74 @@ function tests(lookup) {
 				const swapped = library.replacement(flipped, "capacitor", document.parts);
 				const kept = swapped.flip === true && swapped.rotation === 3 && JSON.stringify(parts.terminals(swapped)) === JSON.stringify(parts.terminals(flipped));
 				checks.push(check("A flipped part's replacement: flipped, its pins in place", kept, kept ? "flipped, same pins" : "rotation " + swapped.rotation + ", flip " + swapped.flip, "flipped, same pins"));
+				return checks;
+			}
+		},
+		{
+			id: "library_details",
+			group: "Library",
+			title: "A part's details come from its definition",
+			about: "Every number in a part's details (Library.details, roadmap step 2.8) is one of its definition's: Parts.js, its model card in Models.js, the levels, or SPICE's nominal temperature in Physics.js. Every text with a digit in it is one of the definition's texts. And with every number of those changed, the details show the changed numbers and none of the old: so no number is typed a second time, not even one equal to the definition's. Values a search sets come through as they are, and every category with parts has an icon from its own parts.",
+			run: () => {
+				const checks = [];
+				// Every number and every text in a value, depth first, functions left out.
+				const collect = (value, numbers, texts) => {
+					if (typeof value === "number") numbers.add(value);
+					else if (typeof value === "string") texts.add(value);
+					else if (Array.isArray(value)) for (const item of value) collect(item, numbers, texts);
+					else if (value && typeof value === "object") for (const item of Object.values(value)) collect(item, numbers, texts);
+				};
+				// A copy with every number changed, functions kept: x becomes 1.5 x + 0.125, which no number of the tool is twice over.
+				const changed = (value) => {
+					if (typeof value === "number") return value * 1.5 + 0.125;
+					if (Array.isArray(value)) return value.map(changed);
+					if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, typeof item === "function" ? item : changed(item)]));
+					return value;
+				};
+				// The numbers and texts a details shows: a named type's name is the board's next free name, not a number of the part.
+				const shown = (details) => {
+					const numbers = new Set();
+					const texts = new Set();
+					collect(Object.assign({}, details, { name: null }), numbers, texts);
+					return { numbers: numbers, texts: texts };
+				};
+				for (const type of parts.order) {
+					const definition = parts.types[type];
+					const numbers = new Set([physics.spice_temperature]);
+					const texts = new Set();
+					collect(definition, numbers, texts);
+					if (definition.model) collect(models.diodes[definition.model], numbers, texts);
+					collect(parts.levels, numbers, texts);
+					collect(parts.diode_ratings, numbers, texts);
+					collect(parts.categories, numbers, texts);
+					const now = shown(library.details(type));
+					const typed = Array.from(now.numbers).filter((number) => !numbers.has(number)).map(String).concat(Array.from(now.texts).filter((text) => /\d/.test(text) && !texts.has(text)));
+					// The same with every number of the definition, its model card, the levels and the temperature changed.
+					const kept = { definition: definition, entry: definition.model ? models.diodes[definition.model] : null, levels: parts.levels, temperature: physics.spice_temperature };
+					let stayed = [];
+					try {
+						parts.types[type] = changed(definition);
+						if (kept.entry) models.diodes[definition.model] = changed(kept.entry);
+						parts.levels = changed(kept.levels);
+						physics.spice_temperature = changed(kept.temperature);
+						const moved = new Set(Array.from(numbers, changed));
+						stayed = Array.from(shown(library.details(type)).numbers).filter((number) => !moved.has(number));
+					}
+					finally {
+						parts.types[type] = kept.definition;
+						if (kept.entry) models.diodes[definition.model] = kept.entry;
+						parts.levels = kept.levels;
+						physics.spice_temperature = kept.temperature;
+					}
+					const problems = typed.map((item) => "typed: " + item).concat(stayed.map((number) => "did not follow: " + number));
+					checks.push(check(definition.label, problems.length === 0, problems.length ? problems.join(" | ").slice(0, 160) : now.numbers.size + " numbers, all its own", "all its own"));
+				}
+				const given = library.details("resistor", { resistance: 4700 });
+				checks.push(check("Values a search sets", given.values[0].value === 4700 && given.ratings[0].value === parts.types.resistor.values[1].initial, units.format(given.values[0].value, "ohm") + ", " + units.format(given.ratings[0].value, "watt"), "4.7 kΩ, 250 mW"));
+				const led = library.details("led_red");
+				checks.push(check("A vendor part's ratings are its datasheet's", led.ratings.length === 4 && led.ratings[0].value === models.diodes["151053RS03000"].ratings.forward_current && led.ratings[1].condition === models.diodes["151053RS03000"].ratings.peak_condition, led.ratings.map((rating) => units.format(rating.value, rating.unit)).join(", "), "30 mA, 100 mA, 5 V, 78 mW"));
+				const icons = library.categories().filter((category) => !parts.categories.find((item) => item.key === category.key).icon || parts.types[parts.categories.find((item) => item.key === category.key).icon].category !== category.key);
+				checks.push(check("Every category with parts has an icon of its own", icons.length === 0, icons.length ? icons.map((category) => category.label).join(", ") : "all", "all"));
 				return checks;
 			}
 		},

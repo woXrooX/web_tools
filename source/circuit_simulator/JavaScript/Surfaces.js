@@ -10,16 +10,21 @@
 	One surface per place: opening another in the same place replaces it. No surface opens from another: opening a menu
 	closes any other menu (Apple's guidelines for popovers).
 	A transient surface (escape: true) closes with Escape, with a press outside it and its opener, or when the next
-	surface takes its place. The others close from their own close button or when what they show goes: the selection's
+	surface takes its place. Outside means anywhere for a menu, but on the board for a surface of the left, right or
+	bottom place (the hardware picker): a control pressed beside it opens or works beside it, and is not moved from
+	under the finger as the sheet closes (roadmap step 2.8). The others close from their own close button or when what they show goes: the selection's
 	panel when nothing is selected (App.refresh_panel), the scope from its button. Escape closes a menu first, then the
 	newest transient surface, and only then reaches the board (Editor.js): this listens on the document, after a field's
 	own Escape and before Editor's, on the window.
 	Focus: a surface opened from a control or a key (options.focus) takes the focus, on what its definition names or
-	on itself; closed with Escape or its close button, it gives the focus back to where it was: the control it opened
+	on itself, which may depend on what opened it (a key, a mouse, a finger or the Pencil: options.keyboard and
+	options.pointer); closed with Escape or its close button, it gives the focus back to where it was: the control it opened
 	from, or the page when a key opened it over the board, so Space runs and pauses again. A surface that opens because
 	of the board, as the selection's panel, leaves the focus where it is, so the board's keys keep working.
 	Heights: the bottom place is 200 px, or tall (45 % of the window, at least 320 px); the sheet is 30 % of the window
 	(240 to 380 px), or tall (72 %). A button in the head of a bottom or sheet surface switches it; nothing is dragged.
+	A surface may ask for more room (roadmap step 2.8, the hardware picker): from 840 px a width of its own for its
+	place, and below 840 px the tall sheet while it is the tab that shows, without a switch.
 	The board's free area (insets) is the window less the always-there controls (a band at the top and the tools at
 	the left) and the open surfaces that stay (not the menus): Fit, auto-pan and the board's own labels use it
 	(App.free_area).
@@ -67,7 +72,7 @@ class Surfaces {
 
 	/*
 		elements: { places: { left, right, bottom, top_left, top_right, under_run } (sections), tabs (the sheet's
-		tablist), hint (the bubble), status (the status pill), view (the view controls) }. changed(): after every
+		tablist), hint (the bubble), status (the status pill), view (the view controls), board (what holds the board) }. changed(): after every
 		layout, so App draws again with the new free area. svg(name): an icon's markup.
 	*/
 	static start(elements, changed, svg) {
@@ -87,9 +92,12 @@ class Surfaces {
 
 	/*
 		A surface: { place, label (text, or a function giving it), escape (true: transient, see the header), render(body,
-		surface) (fills its body; surface.title(text) names it again), focus(body, keyboard) (what takes the focus when
-		it opens from a control, keyboard true when that was from the keyboard; null for the surface itself), close()
-		(what its close button does; Surfaces.close when absent), closed() (after it closed, however) }.
+		surface) (fills its body; surface.title(text) names it again), focus(body, keyboard, pointer) (what takes the
+		focus when it opens from a control: keyboard true when that was from the keyboard, pointer the type of the
+		pointer that pressed it, "mouse", "touch" or "pen", or null; null for the surface itself), close() (what its
+		close button does; Surfaces.close when absent), closed() (after it closed, however), width (from 840 px, its
+		place's width while it is there, in CSS pixels, instead of the place's own), tall (true: below 840 px, the
+		sheet is tall while it shows, and it has no height switch) }.
 	*/
 	static define(id, definition) {
 		this.#definitions.set(id, definition);
@@ -98,7 +106,7 @@ class Surfaces {
 	/*
 		Opens a surface in its place, replacing the one there, or renders it again when it is open. options: { opener
 		(the control it opens from, for the focus and aria-expanded), focus (true: it takes the focus), keyboard (true:
-		it was opened from the keyboard) }.
+		it was opened from the keyboard), pointer (the type of the pointer that opened it, for focus) }.
 	*/
 	static open(id, options = {}) {
 		const definition = this.#definitions.get(id);
@@ -115,7 +123,7 @@ class Surfaces {
 		this.layout();
 		if (!options.focus) return;
 		if (!entry.element.contains(document.activeElement)) entry.back = document.activeElement;
-		this.#focus_into(entry, Boolean(options.keyboard));
+		this.#focus_into(entry, Boolean(options.keyboard), options.pointer || null);
 	}
 
 	// Closes a surface. options: { restore (true: the focus goes back to where it was before the surface took it) }.
@@ -202,8 +210,8 @@ class Surfaces {
 			insets.bottom = this.#sheet_height();
 			return insets;
 		}
-		if (this.in_place("left")) insets.left += this.#widths.left + gap;
-		if (this.in_place("right")) insets.right = this.#widths.right + margin + gap;
+		if (this.in_place("left")) insets.left += this.#width("left") + gap;
+		if (this.in_place("right")) insets.right = this.#width("right") + margin + gap;
 		if (this.in_place("bottom")) insets.bottom = this.#bottom_height() + margin + gap;
 		return insets;
 	}
@@ -302,17 +310,17 @@ class Surfaces {
 		entry.label = text;
 	}
 
-	// The height switch shows for the bottom place, and for every sheet surface.
+	// The height switch shows for the bottom place, and for every sheet surface but one that is always tall there.
 	static #update_head(entry) {
 		const tall = entry.head.querySelector(".surface_tall");
 		const place = entry.definition.place;
-		tall.hidden = !(place === "bottom" || (this.narrow && this.#sheet_places.has(place)));
+		tall.hidden = !(place === "bottom" || (this.narrow && this.#sheet_places.has(place) && !entry.definition.tall));
 		tall.textContent = this.tall ? "Shorter" : "Taller";
 		tall.setAttribute("aria-pressed", String(this.tall));
 	}
 
-	static #focus_into(entry, keyboard) {
-		const target = (entry.definition.focus && entry.definition.focus(entry.body, keyboard)) || entry.body;
+	static #focus_into(entry, keyboard, pointer) {
+		const target = (entry.definition.focus && entry.definition.focus(entry.body, keyboard, pointer)) || entry.body;
 		target.focus({ preventScroll: true });
 	}
 
@@ -349,8 +357,8 @@ class Surfaces {
 		const top = margin + this.#pill + gap;
 		const rail = margin + this.#rail + gap;
 		const below = this.in_place("bottom") ? this.#bottom_height() + margin + gap : margin;
-		if (place === "left") return Object.assign(style, { left: rail + "px", top: top + "px", width: this.#widths.left + "px", bottom: below + "px" });
-		if (place === "right") return Object.assign(style, { right: margin + "px", top: top + "px", width: this.#widths.right + "px", bottom: below + this.#pill + gap + "px" });
+		if (place === "left") return Object.assign(style, { left: rail + "px", top: top + "px", width: this.#width("left") + "px", bottom: below + "px" });
+		if (place === "right") return Object.assign(style, { right: margin + "px", top: top + "px", width: this.#width("right") + "px", bottom: below + this.#pill + gap + "px" });
 		if (place === "bottom") return Object.assign(style, { left: rail + "px", right: margin + "px", bottom: margin + "px", height: this.#bottom_height() + "px" });
 		const status = this.#elements.status;
 		const from = top + (status && !status.hidden ? status.offsetHeight + 6 : 0);
@@ -361,13 +369,21 @@ class Surfaces {
 		return Object.assign(style, { left: Math.round((width - run) / 2) + "px", top: from + "px", width: run + "px", maxHeight: fit(from) });
 	}
 
+	// A place's width from 840 px: the width the surface in it asks for, or the place's own.
+	static #width(place) {
+		const entry = this.#open.find((item) => item.definition.place === place);
+		return entry && entry.definition.width ? entry.definition.width : this.#widths[place];
+	}
+
 	static #bottom_height() {
 		return Math.round(this.tall ? Math.max(320, window.innerHeight * 0.45) : 200);
 	}
 
+	// The sheet's body (narrow): tall when switched so, or while the surface that shows asks for it (definition.tall).
 	static #sheet_body_height() {
 		const height = window.innerHeight;
-		return Math.round(this.tall ? height * 0.72 : Math.max(240, Math.min(380, height * 0.3)));
+		const shown = this.#entry(this.#active);
+		return Math.round(this.tall || (shown && shown.definition.tall) ? height * 0.72 : Math.max(240, Math.min(380, height * 0.3)));
 	}
 
 	// The whole sheet (narrow): its body, and its tabs when two surfaces or more share it; 0 when nothing is in it.
@@ -389,12 +405,13 @@ class Surfaces {
 		this.close(entry.id, { restore: true });
 	}
 
-	// A press outside a transient surface and its opener closes it; the sheet's tabs, hints, toasts and dialogs do not count.
+	// A press outside a transient surface and its opener closes it: a menu's anywhere, another's on the board (see the header). The sheet's tabs, hints, toasts and dialogs do not count.
 	static #press(event) {
 		const target = event.target;
 		if (!(target instanceof Element)) return;
 		if (this.#elements.tabs.contains(target) || target.closest("dialog, .toast, .hint_bubble")) return;
-		const closing = this.#open.filter((entry) => entry.definition.escape && !entry.element.contains(target) && !(entry.opener && entry.opener.contains(target)));
+		const board = Boolean(this.#elements.board && this.#elements.board.contains(target));
+		const closing = this.#open.filter((entry) => entry.definition.escape && (board || this.#menus.has(entry.definition.place)) && !entry.element.contains(target) && !(entry.opener && entry.opener.contains(target)));
 		if (!closing.length) return;
 		for (const entry of closing) this.#remove(entry);
 		this.layout();

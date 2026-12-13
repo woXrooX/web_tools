@@ -5,7 +5,7 @@
 	- pen: always runs the active tool.
 	- touch: once a pen has been seen, fingers only navigate (one pans, two pinch), so a resting palm never edits.
 	- mouse: left runs the tool, middle or space + drag pans, wheel pans, Ctrl + wheel zooms.
-	Tools: select, pan, wire, probe, note, place (a part type from the library or quick add, with the values quick add
+	Tools: select, pan, wire, probe, note, place (a part type from the hardware picker, with the values its search
 	read, and for a net label or a power symbol the name: placing_name).
 	With select: drag a part to move it (its wires stay attached, Wiring.js), drag from a terminal to draw a wire, drag
 	a wire to move its segment sideways, tap a switch to flip it, hold a push button to press it, drag on empty board
@@ -30,8 +30,8 @@
 	talks to the system's.
 
 	Names and notes (roadmap step 2.4): every net label placed while one is armed gets the same name, chosen when it is
-	armed (the one quick add read, or the next free NET1, NET2), so a few taps join several points into one net; a power
-	symbol's is VCC unless quick add read another. The note tool (T) adds a note where it is tapped, or with Enter at
+	armed (the one the picker's search read, or the next free NET1, NET2), so a few taps join several points into one
+	net; a power symbol's is VCC unless the search read another. The note tool (T) adds a note where it is tapped, or with Enter at
 	the pointer or in the middle of the view, with the text Note, then goes back to select with the note selected and
 	its text ready to type in its panel (App.edit_note); a tap on a note with it selects that note instead. With
 	select, a note moves, turns, copies and deletes as anything else does. Changing only notes does not touch the
@@ -67,7 +67,7 @@ class Editor {
 
 	static tool = "select";
 	static placing = null;
-	// The values quick add read for the part being placed (Library.search), over its defaults; null for the defaults.
+	// The values the picker's search read for the part being placed (Library.search), over its defaults; null for the defaults.
 	static placing_values = null;
 	// A net label's or power symbol's name while it is being placed (see the header), else null.
 	static placing_name = null;
@@ -154,8 +154,8 @@ class Editor {
 	}
 
 	/*
-		Picks a tool. place takes a part type and the values quick add read for it (or null for its defaults), and for a
-		named type its name (or null for its default name, chosen now), and starts with nothing selected.
+		Picks a tool. place takes a part type and the values the picker's search read for it (or null for its defaults),
+		and for a named type its name (or null for its default name, chosen now), and starts with nothing selected.
 	*/
 	static set_tool(tool, type = null, values = null, name = null) {
 		if (this.#drawing) this.#finish_drawing();
@@ -180,23 +180,9 @@ class Editor {
 		App.request_draw();
 	}
 
-	// The grid point under the pointer when it is on the board, else null: where quick add places a part.
+	// The grid point under the pointer when it is on the board, else null: where a paste lands and a note goes.
 	static pointer_grid() {
 		return this.#last_pointer ? Board.to_grid(Board.to_world(this.#last_pointer)) : null;
-	}
-
-	/*
-		Quick add: places a part at once, its middle on a grid point (the pointer's, from pointer_grid) or, without one,
-		on the free spot nearest the middle of the view, and keeps placing the same part. Without a pointer, the next
-		outline waits beside it.
-	*/
-	static place_now(type, values, grid, name = null) {
-		this.set_tool("place", type, values, name);
-		const part = this.#ghost_at(grid || this.#free_middle(this.#view_middle()));
-		this.#add_part(part);
-		if (grid && this.#last_pointer) this.#update_ghost(this.#last_pointer);
-		else this.#next_key_ghost(part);
-		App.request_draw();
 	}
 
 	// For a part armed from the keyboard: its outline at once, on the free spot nearest the middle of the view, unless the pointer leads.
@@ -1141,7 +1127,7 @@ class Editor {
 		return this.#ghost_at(Board.to_grid(Board.to_world(point)));
 	}
 
-	// The part being placed, with the values quick add read (and its name), its middle on a grid point.
+	// The part being placed, with the values the picker's search read (and its name), its middle on a grid point.
 	static #ghost_at(grid) {
 		const part = Parts.create(this.placing, 0, 0, App.document.parts);
 		if (this.placing_values) Object.assign(part.values, this.placing_values);
@@ -1397,7 +1383,7 @@ class Editor {
 		}
 		if (key === '/') {
 			event.preventDefault();
-			App.open_quick_add();
+			App.open_picker();
 			return;
 		}
 		if (key === '?') {
