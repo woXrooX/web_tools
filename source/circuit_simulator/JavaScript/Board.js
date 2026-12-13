@@ -28,7 +28,7 @@
 	Adjust and measure (roadmap step 2.6): a wiper's handle is its upright line from the track to its bend, found by
 	wiper_at for a drag. With Voltages on, every wire is drawn in its net's voltage's colour (scene.voltage_scale):
 	ink_faint at 0 V, toward the voltage_positive token above and voltage_negative below, linearly in sRGB, full at ±
-	the scale; a legend at the board's bottom left shows the scale. The measure tool's marks (scene.measure): a ring and
+	the scale; a legend at the bottom left of the board's free area (roadmap step 2.7) shows the scale. The measure tool's marks (scene.measure): a ring and
 	a pill at A and B, a dashed line between them with the voltage between, and a pill over each measured part. A part
 	of more than two terminals carries current dots on each of its leads (Parts.types[type].leads), with the current
 	into that terminal.
@@ -122,8 +122,11 @@ class Board {
 		this.view.y = point.y - world.y * zoom;
 	}
 
-	// Shows every part, wire and note, with a margin, at no more than 200%, above the covered bottom of the board (the scope's part of it, App.covered_bottom).
-	static fit(circuit, covered = 0) {
+	/*
+		Shows every part, wire and note, with a margin, at no more than 200%, in the board's free area (roadmap step 2.7):
+		free, the pixels from each edge that the controls and the open surfaces cover (App.free_area).
+	*/
+	static fit(circuit, free = { left: 0, top: 0, right: 0, bottom: 0 }) {
 		let left = Infinity;
 		let top = Infinity;
 		let right = -Infinity;
@@ -146,16 +149,20 @@ class Board {
 			take(box.left, box.top);
 			take(box.right, box.bottom);
 		}
+		// The free area, never less than a third of the board each way.
+		const width = Math.max(this.width / 3, this.width - free.left - free.right);
+		const height = Math.max(this.height / 3, this.height - free.top - free.bottom);
+		const middle_x = Math.min(free.left, this.width - width) + width / 2;
+		const middle_y = Math.min(free.top, this.height - height) + height / 2;
 		if (left === Infinity) {
-			this.view = { x: this.width / 2, y: this.height / 2, zoom: 1 };
+			this.view = { x: middle_x, y: middle_y, zoom: 1 };
 			return;
 		}
 		const margin = 3;
-		const height = Math.max(this.height / 3, this.height - covered);
 		const world_width = (right - left + margin * 2) * this.grid;
 		const world_height = (bottom - top + margin * 2) * this.grid;
-		const zoom = Math.max(this.min_zoom, Math.min(2, this.width / world_width, height / world_height));
-		this.view = { zoom: zoom, x: this.width / 2 - ((left + right) / 2) * this.grid * zoom, y: height / 2 - ((top + bottom) / 2) * this.grid * zoom };
+		const zoom = Math.max(this.min_zoom, Math.min(2, width / world_width, height / world_height));
+		this.view = { zoom: zoom, x: middle_x - ((left + right) / 2) * this.grid * zoom, y: middle_y - ((top + bottom) / 2) * this.grid * zoom };
 	}
 
 	/*
@@ -168,7 +175,8 @@ class Board {
 		Circuit.junctions of the document as it is drawn, or null. net: the touched net, or null: { wires: Set of wire
 		ids, pins: [[x, y]], at: [x, y], text }. preview: { wire, anchor, target, cursor, ghost, marquee }, each optional.
 		voltage_scale: with Voltages on, the full scale of the wire colours in volts (0 while every voltage is 0), else
-		null; covered_bottom: the board's pixels at the bottom that the scope covers, where the legend goes above.
+		null; free: the board's free area, the pixels from each edge that the controls and the open surfaces cover (App.free_area),
+		whose bottom left takes the legend, raised by legend_lift pixels (over a phone's view controls).
 		measure: the measure tool's marks (App's #measure_scene), or null.
 	*/
 	static draw(scene) {
@@ -253,7 +261,7 @@ class Board {
 			if (issues.length) this.#draw_badge(context, part);
 		}
 		if (scene.measure) this.#draw_measure(context, scene.measure);
-		if (scale !== null) this.#draw_legend(context, scale, scene.covered_bottom || 0);
+		if (scale !== null) this.#draw_legend(context, scale, scene.free || { left: 0, bottom: 0 }, scene.legend_lift || 0);
 		if (net) this.#draw_net_marks(context, net);
 		this.#draw_wire_marks(context, preview);
 		if (preview.marquee) {
@@ -677,14 +685,14 @@ class Board {
 	}
 
 	/*
-		The voltage scale's legend (see the header), at the board's bottom left, above the scope (covered: the board's
-		pixels at the bottom that the scope covers): a bar from − the scale through 0 V to + the scale, in the wires'
-		colours, with the three values under it. With every voltage 0 it says so.
+		The voltage scale's legend (see the header), at the bottom left of the free area (free: App.free_area), raised by
+		lift pixels: a bar from − the scale through 0 V to + the scale, in the wires' colours, with the three values
+		under it. With every voltage 0 it says so.
 	*/
-	static #draw_legend(context, scale, covered) {
+	static #draw_legend(context, scale, free, lift) {
 		const width = this.#legend_width;
-		const left = 12;
-		const bottom = this.height - covered - 10;
+		const left = free.left + 12;
+		const bottom = this.height - free.bottom - lift - 10;
 		const top = bottom - 30;
 		context.fillStyle = this.colors.well;
 		context.globalAlpha = 0.85;

@@ -74,8 +74,8 @@ Phase 2 · Editing that keeps up with you
 - [x] 2.4 Net names, power symbols and notes · 2026-12-07
 - [x] 2.5 Values as engineers write them · 2026-12-10
 - [x] 2.6 Adjust and measure while it runs · 2026-12-11
-- [ ] 2.7 The board fills the window · **Next**
-- [ ] 2.8 The hardware picker
+- [x] 2.7 The board fills the window · 2026-12-13
+- [ ] 2.8 The hardware picker · **Next**
 - [ ] 2.9 Readings first in the panel
 - [ ] 2.10 Format for AI
 

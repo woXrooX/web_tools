@@ -14,8 +14,8 @@
 	a tap on a terminal or a wire ends it there (a tap on the last corner, or Escape, stops it where it is). The bend
 	of the leg being drawn follows the pointer (Wiring.posture). From a terminal or a wire, a wire starts on its point;
 	with the keyboard, the wire tool has a cursor that the arrows move and Enter taps.
-	Place stays armed until Escape or another tool: every tap places one more, and placing selects nothing, so the
-	sidebar keeps showing the library. From the keyboard alone: Enter places the part where its outline is (under the
+	Place stays armed until Escape or another tool: every tap places one more, and placing selects nothing, so no
+	panel opens over the board. From the keyboard alone: Enter places the part where its outline is (under the
 	pointer, or where the arrow keys moved it), and the next outline waits beside it; the view follows the outline.
 	With no pointer on the board, the outline starts on the free spot nearest the middle of the view, never on a part
 	or a wire (#free_middle).
@@ -33,7 +33,7 @@
 	armed (the one quick add read, or the next free NET1, NET2), so a few taps join several points into one net; a power
 	symbol's is VCC unless quick add read another. The note tool (T) adds a note where it is tapped, or with Enter at
 	the pointer or in the middle of the view, with the text Note, then goes back to select with the note selected and
-	its text ready to type in the sidebar (App.edit_note); a tap on a note with it selects that note instead. With
+	its text ready to type in its panel (App.edit_note); a tap on a note with it selects that note instead. With
 	select, a note moves, turns, copies and deletes as anything else does. Changing only notes does not touch the
 	circuit, so the simulation runs on (App.changed("notes")).
 
@@ -51,6 +51,11 @@
 	measurement (App.measure_at); hovering shows the net a tap would measure, with its voltage. From the keyboard its
 	cursor moves with the arrows, as the wire tool's does, and Enter taps there; the first Escape clears the
 	measurements, the next leaves the tool.
+
+	The board fills the window (roadmap step 2.7): the view follows the keyboard's outline inside the free area, the
+	part the always-there controls and the open surfaces leave (App.free_area). Escape reaches here after Surfaces.js
+	has closed any open menu or the parts. busy() tells App when a drag or a gesture is in progress, so it waits to
+	bring a selection into view and hides the action bar until it ends.
 
 	Every edit goes through remember() first, so undo restores the board exactly. Flipping a switch is operating the
 	circuit, not editing it, so it is not an undo step.
@@ -150,8 +155,7 @@ class Editor {
 
 	/*
 		Picks a tool. place takes a part type and the values quick add read for it (or null for its defaults), and for a
-		named type its name (or null for its default name, chosen now), and starts with nothing selected, so the sidebar
-		shows the library and the part being placed.
+		named type its name (or null for its default name, chosen now), and starts with nothing selected.
 	*/
 	static set_tool(tool, type = null, values = null, name = null) {
 		if (this.#drawing) this.#finish_drawing();
@@ -171,8 +175,8 @@ class Editor {
 		this.#canvas.style.cursor = tool === "pan" ? "grab" : tool === "select" ? "default" : tool === "note" ? "text" : "crosshair";
 		if (tool === "place" && this.selection.size) this.select([]);
 		App.tool_changed();
-		// The sidebar's Measure section comes and goes with the measure tool.
-		if ((was === "measure") !== (tool === "measure")) App.refresh_panel();
+		// The right place follows the tool (App.refresh_panel): the measure panel comes and goes with the measure tool, and a selection's panel shows again after placing.
+		if ((was === "measure") !== (tool === "measure") || (was === "place") !== (tool === "place")) App.refresh_panel();
 		App.request_draw();
 	}
 
@@ -291,6 +295,11 @@ class Editor {
 	static select(ids) {
 		this.selection = new Set(ids);
 		App.selection_changed();
+	}
+
+	// Whether a press, a drag or a gesture is in progress on the board.
+	static busy() {
+		return Boolean(this.#action || this.#gesture || this.#pointers.size);
 	}
 
 	static delete_selection() {
@@ -1163,7 +1172,7 @@ class Editor {
 		this.preview.ghost = this.#ghost(point);
 	}
 
-	// Adds a placed part: one undo step. It is not selected, so the sidebar keeps the library.
+	// Adds a placed part: one undo step. It is not selected, so no panel opens over the board.
 	static #add_part(part) {
 		this.remember();
 		App.document.parts.push(part);
@@ -1239,24 +1248,27 @@ class Editor {
 		const near = Board.to_screen({ x: box.left * Board.grid, y: box.top * Board.grid });
 		const far = Board.to_screen({ x: box.right * Board.grid, y: box.bottom * Board.grid });
 		const margin = this.#follow_margin;
-		const shift = (low, high, size) => low < margin ? margin - low : high > size - margin ? size - margin - high : 0;
-		const dx = shift(near.x, far.x, Board.width);
-		const dy = shift(near.y, far.y, Board.height - App.covered_bottom());
+		const free = App.free_area();
+		const shift = (low, high, from, to) => low < from + margin ? from + margin - low : high > to - margin ? to - margin - high : 0;
+		const dx = shift(near.x, far.x, free.left, Board.width - free.right);
+		const dy = shift(near.y, far.y, free.top, Board.height - free.bottom);
 		if (!dx && !dy) return;
 		Board.view.x += dx;
 		Board.view.y += dy;
 		App.view_changed();
 	}
 
-	// The grid point in the middle of the board's view, above the scope.
+	// The grid point in the middle of the free area.
 	static #view_middle() {
-		return Board.to_grid(Board.to_world({ x: Board.width / 2, y: (Board.height - App.covered_bottom()) / 2 }));
+		const free = App.free_area();
+		return Board.to_grid(Board.to_world({ x: (free.left + Board.width - free.right) / 2, y: (free.top + Board.height - free.bottom) / 2 }));
 	}
 
-	// The area the board shows, above the scope, in grid units: { left, top, right, bottom }.
+	// The free area, in grid units: { left, top, right, bottom }.
 	static #view_box() {
-		const near = Board.to_world({ x: 0, y: 0 });
-		const far = Board.to_world({ x: Board.width, y: Board.height - App.covered_bottom() });
+		const free = App.free_area();
+		const near = Board.to_world({ x: free.left, y: free.top });
+		const far = Board.to_world({ x: Board.width - free.right, y: Board.height - free.bottom });
 		return { left: near.x / Board.grid, top: near.y / Board.grid, right: far.x / Board.grid, bottom: far.y / Board.grid };
 	}
 
@@ -1323,7 +1335,7 @@ class Editor {
 		App.edit_note(note.id);
 	}
 
-	// Selects a note, with select, and readies its text to type in the sidebar.
+	// Selects a note, with select, and readies its text to type in its panel.
 	static #edit_note(note) {
 		this.set_tool("select");
 		this.select([note.id]);

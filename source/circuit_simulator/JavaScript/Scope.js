@@ -136,7 +136,10 @@ class Scope {
 		}
 		context.textAlign = "center";
 		context.textBaseline = "top";
-		for (const time of this.#ticks(Math.max(0, start), this.now, 5)) {
+		// At most five time labels, about 80 px apart at least, over the time drawn so far: on a phone, or early in a run, fewer.
+		const first = Math.max(0, start);
+		const labels = Math.max(1, Math.min(5, Math.floor((x_of(this.now) - x_of(first)) / 80)));
+		for (const time of this.#ticks(first, this.now, labels)) {
 			if (time < start) continue;
 			const x = Math.round(x_of(time)) + 0.5;
 			context.beginPath();

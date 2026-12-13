@@ -22,7 +22,7 @@ Read this file before making any change. It is the single place for repo-wide ru
 
 1. Create `source/<tool_name>/index.html`.
 2. Copy the `<head>` pattern from an existing tool: favicon links, `theme-color`, a `title` and a `meta description`, and `../../styles/core.css`.
-3. Start the body with the shared `site_bar` navigation.
+3. Start the body with the shared `site_bar` navigation, unless the owner has decided otherwise for the tool (see Decisions).
 4. Add the tool to the list in the root `index.html`, alphabetically and ignoring case.
 
 ## Design
@@ -31,6 +31,7 @@ Read this file before making any change. It is the single place for repo-wide ru
 - The palette follows the owner's Portfolio repo. There is one accent for the whole site, and it is monochrome. Red is reserved for errors and destructive actions.
 - Use the radius, shadow and spacing tokens rather than new values.
 - Tool-specific layout lives in the tool's own `<style>` block. Move anything that becomes shared into `core.css`.
+- A tool may have its own UI and UX, and depart from a shared pattern such as the site bar or another tool's layout, when the owner decides so. Record the exception and its reason in the tool's protocol block, and under Decisions below when it departs from a rule in this file. The tokens, the icons and the rules on input and text still apply.
 - Interface text is sentence case, in plain words.
 - Every tool must work with mouse, keyboard, touch, and Apple Pencil on iPad. Keep touch targets large enough for a fingertip.
 
@@ -95,3 +96,4 @@ Tools that have a protocol block:
 
 - `favicon_generator` was renamed to `favicon_and_OGP`. This is the one allowed exception to the no-rename rule; the old URL is handled by the owner.
 - `circuit_simulator` may be split into several files, such as `source/circuit_simulator/JavaScript/Engine.js`. Every file of the tool stays inside `source/circuit_simulator/`; shared repo files (`core.css`, `Scripts/Backgrounds/Background.js`) stay shared. This is the one allowed exception to the one-file rule.
+- `circuit_simulator` has no site bar, so its board can fill the window (its roadmap step 2.7); its ⋯ menu links back to web_tools.

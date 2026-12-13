@@ -21,26 +21,20 @@
 	}
 
 	body {
-		display: flex;
-		flex-direction: column;
 		overflow: hidden;
 		overscroll-behavior: none;
 	}
 
-	/* ---------- layout ---------- */
-
-	/* The workspace takes the height the site bar leaves (a basis of 0): with its content's height for a basis, a tall sidebar squeezed the bar. */
-	.workspace {
-		flex: 1 1 0;
-		display: flex;
-		min-height: 0;
+	[hidden] {
+		display: none !important;
 	}
+
+	/* ---------- the board fills the window (roadmap step 2.7) ---------- */
 
 	/* The background is painted on the board canvas (Background.js); this color only shows before the first paint. */
 	.viewport {
-		position: relative;
-		flex: 1 1 auto;
-		min-width: 0;
+		position: fixed;
+		inset: 0;
 		overflow: hidden;
 		background-color: var(--well);
 		touch-action: none;
@@ -58,94 +52,483 @@
 		touch-action: none;
 	}
 
-	/* ---------- sidebar ---------- */
-
-	.sidebar {
-		position: relative;
-		z-index: 4;
-		flex: 0 0 auto;
-		display: flex;
-		flex-direction: column;
-		width: 248px;
-		background: var(--surface);
-		box-shadow: var(--shadow);
+	/* Every interface icon is a filled Material Symbol (Rounded). */
+	.glyph {
+		flex: none;
+		width: 22px;
+		height: 22px;
+		fill: currentColor;
 	}
 
-	/* Tools and run controls pinned on top, footer pinned at the bottom; only the middle scrolls. */
-	.sidebar_top {
-		flex: 0 0 auto;
-		display: flex;
-		flex-direction: column;
-		gap: 8px;
-		padding: 12px;
-		border-bottom: 1px solid var(--line);
-	}
+	/* ---------- controls that are always there: small pills over the board, each in a fixed place ---------- */
 
-	.sidebar_body {
-		flex: 1 1 auto;
-		display: flex;
-		flex-direction: column;
-		gap: 14px;
-		min-height: 0;
-		padding: 12px;
-		overflow-y: auto;
-	}
-
-	.sidebar_foot {
-		flex: 0 0 auto;
-		display: flex;
-		flex-direction: column;
-		gap: 4px;
-		padding: 10px 12px 12px;
-		border-top: 1px solid var(--line);
-	}
-
-	.sidebar_head {
+	.pill {
 		display: flex;
 		align-items: center;
-		justify-content: space-between;
+		gap: 2px;
+		min-width: 0;
+		height: 44px;
+		padding: 4px;
+		border-radius: var(--radius);
+		background: var(--surface);
+		box-shadow: var(--shadow);
+		pointer-events: auto;
+		-webkit-user-select: none;
+		user-select: none;
+		-webkit-touch-callout: none;
 	}
 
-	/* The open circuit's name opens the circuit menu, as the board name does in infinite_canvas. */
-	.sidebar_head .circuit_button {
-		flex: 1 1 auto;
-		justify-content: flex-start;
-		gap: 4px;
-		width: auto;
-		min-width: 0;
-		margin-left: -4px;
-		padding: 0 6px;
-		color: var(--ink);
+	.pill button {
+		display: inline-flex;
+		flex: none;
+		align-items: center;
+		justify-content: center;
+		gap: 6px;
+		min-width: 36px;
+		height: 36px;
+		padding: 0 10px;
+		background: transparent;
+		color: var(--ink_soft);
 		font-size: 13px;
+		white-space: nowrap;
+		touch-action: manipulation;
+	}
+
+	.pill button:hover {
+		background: var(--raised);
+		color: var(--ink);
+	}
+
+	.pill button.on {
+		background: var(--accent_wash);
+		color: var(--ink);
+	}
+
+	.pill button.icon {
+		width: 36px;
+		padding: 0;
+	}
+
+	.pill button.primary {
+		background: var(--ink);
+		color: var(--page);
 		font-weight: 600;
 	}
 
+	.pill button:disabled {
+		background: transparent;
+	}
+
+	/* The top: the circuit (left), the run controls with the status pill under them (middle), the menu (right). */
+	.top_bar {
+		position: fixed;
+		top: 12px;
+		right: 12px;
+		left: 12px;
+		z-index: 6;
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+		align-items: start;
+		gap: 8px;
+		pointer-events: none;
+	}
+
+	.circuit_pill {
+		justify-self: start;
+		max-width: 100%;
+	}
+
+	.circuit_pill .circuit_button {
+		flex: 0 1 auto;
+		min-width: 0;
+		gap: 2px;
+		padding: 0 4px 0 10px;
+		color: var(--ink);
+		font-weight: 600;
+	}
+
+	.circuit_button .chevron,
+	.circuit_icon {
+		display: inline-flex;
+	}
+
 	.circuit_name {
+		min-width: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
 
-	.circuit_button .glyph {
-		width: 20px;
-		height: 20px;
-	}
-
-	/* The circuit menu drops down over the sidebar and spills onto the board. */
-	.circuit_menu {
-		position: absolute;
-		top: 50px;
-		left: 12px;
-		z-index: 6;
+	.run_stack {
 		display: flex;
 		flex-direction: column;
-		gap: 14px;
-		width: 280px;
-		padding: 12px;
+		align-items: center;
+		gap: 6px;
+		min-width: 0;
+	}
+
+	.run_pill .time_button {
+		flex: 0 1 auto;
+		min-width: 0;
+		max-width: 440px;
+		gap: 2px;
+		padding: 0 4px 0 10px;
+		font-family: var(--mono);
+		font-size: 12px;
+	}
+
+	#time_text {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	.menu_pill {
+		justify-self: end;
+	}
+
+	/* Errors, warnings and notes, counted; a tap lists them under the run controls. */
+	.status_pill {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		height: 28px;
+		padding: 0 12px;
+		border-left: 3px solid var(--ink_faint);
+		background: var(--surface);
+		box-shadow: var(--shadow);
+		color: var(--ink_soft);
+		font-size: 12px;
+		pointer-events: auto;
+		touch-action: manipulation;
+	}
+
+	.status_pill.error {
+		border-left-color: var(--danger);
+		color: var(--danger);
+	}
+
+	.status_pill.warning {
+		border-left-color: var(--warn);
+		color: var(--warn);
+	}
+
+	/* The tools, down the left edge, icons alone: hover, focus or a long press names them (Surfaces.js). */
+	.tool_bar {
+		position: fixed;
+		top: 64px;
+		left: 12px;
+		z-index: 6;
+		flex-direction: column;
+		width: 48px;
+		height: auto;
+	}
+
+	.tool_bar button {
+		width: 40px;
+		height: 40px;
+		padding: 0;
+	}
+
+	.tool_bar .glyph {
+		width: 24px;
+		height: 24px;
+	}
+
+	.tool_grid {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		padding-top: 4px;
+		border-top: 1px solid var(--line);
+	}
+
+	.tool_bar .add_button {
+		margin-bottom: 4px;
+	}
+
+	/* Zoom, Fit, Voltages, Current and the scope, at the bottom right, over the bottom place or the sheet. */
+	.view_pill {
+		position: fixed;
+		right: 12px;
+		bottom: 12px;
+		z-index: 6;
+	}
+
+	#zoom_label {
+		min-width: 52px;
+		padding: 0 6px;
+		font-family: var(--mono);
+		font-size: 12px;
+	}
+
+	/* The name of a control whose icon stands alone. */
+	.hint_bubble {
+		position: fixed;
+		z-index: 20;
+		padding: 4px 8px;
+		border-radius: var(--radius);
+		background: var(--raised);
+		box-shadow: var(--shadow);
+		color: var(--ink);
+		font-size: 12px;
+		white-space: nowrap;
+		pointer-events: none;
+	}
+
+	/* ---------- surfaces: everything else, opened from what it belongs to (Surfaces.js) ---------- */
+
+	.place {
+		position: fixed;
+		z-index: 5;
+		display: flex;
+		flex-direction: column;
+		overflow: hidden;
 		border-radius: var(--radius);
 		background: var(--surface);
 		box-shadow: var(--shadow_deep);
 	}
+
+	/* Menus come and go over the rest. */
+	#place_top_left,
+	#place_top_right,
+	#place_under_run {
+		z-index: 8;
+	}
+
+	.surface_head {
+		display: flex;
+		flex: none;
+		align-items: center;
+		gap: 4px;
+		min-height: 44px;
+		padding: 4px 4px 4px 14px;
+		border-bottom: 1px solid var(--line);
+	}
+
+	.surface_head h2 {
+		flex: 1 1 auto;
+		min-width: 0;
+		overflow: hidden;
+		color: var(--ink);
+		font-size: 13px;
+		font-weight: 600;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.surface_head button {
+		display: inline-flex;
+		flex: none;
+		align-items: center;
+		justify-content: center;
+		height: 36px;
+		padding: 0 10px;
+		background: transparent;
+		font-size: 12px;
+	}
+
+	.surface_head .surface_close {
+		width: 36px;
+		padding: 0;
+	}
+
+	.surface_body {
+		display: flex;
+		flex: 1 1 auto;
+		flex-direction: column;
+		gap: 18px;
+		min-height: 0;
+		padding: 12px 14px 14px;
+		overflow-y: auto;
+	}
+
+	.surface_body:focus {
+		outline: none;
+	}
+
+	/* Below 840 px: left, right and bottom are tabs of one bottom sheet; the menus open as a sheet over it. */
+	body.narrow .place {
+		border-radius: var(--radius) var(--radius) 0 0;
+	}
+
+	body.narrow .place.behind {
+		display: none;
+	}
+
+	.sheet_tabs {
+		position: fixed;
+		right: 0;
+		left: 0;
+		z-index: 5;
+		display: flex;
+		gap: 2px;
+		height: 40px;
+		padding: 4px 8px 0;
+		overflow-x: auto;
+		border-radius: var(--radius) var(--radius) 0 0;
+		background: var(--surface);
+		box-shadow: var(--shadow_deep);
+	}
+
+	.sheet_tabs button {
+		flex: none;
+		max-width: 180px;
+		height: 36px;
+		padding: 0 12px;
+		overflow: hidden;
+		background: transparent;
+		font-size: 12.5px;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.sheet_tabs button[aria-selected="true"] {
+		background: var(--accent_wash);
+		color: var(--ink);
+	}
+
+	/* Below 840 px, Run and Reset are icons (their hints name them) and the time takes less room. */
+	body.narrow .run_pill .label {
+		display: none;
+	}
+
+	body.narrow .run_pill button:not(.time_button) {
+		width: 36px;
+		padding: 0;
+	}
+
+	body.narrow .run_pill .time_button {
+		max-width: 220px;
+	}
+
+	/* Below 600 px: the circuits open from a folder, the run pill shows the time alone, and pinching zooms. */
+	.circuit_icon {
+		display: none;
+	}
+
+	body.compact .circuit_icon {
+		display: inline-flex;
+	}
+
+	body.compact .circuit_name,
+	body.compact .circuit_button .chevron,
+	body.compact #zoom_out,
+	body.compact #zoom_label,
+	body.compact #zoom_in {
+		display: none;
+	}
+
+	body.compact .circuit_pill .circuit_button {
+		width: 36px;
+		padding: 0;
+	}
+
+	body.compact .top_bar {
+		display: flex;
+		justify-content: space-between;
+		gap: 6px;
+	}
+
+	body.compact .run_pill .time_button {
+		max-width: 108px;
+	}
+
+	/* ---------- a surface's content ---------- */
+
+	.panel section {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+	}
+
+	.surface_body h2 {
+		color: var(--ink_faint);
+		font-size: 12px;
+		font-weight: 500;
+	}
+
+	.panel .row {
+		display: flex;
+		gap: 2px;
+	}
+
+	.panel button {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 6px;
+		flex: 1 1 0;
+		min-width: 0;
+		height: 32px;
+		padding: 0 6px;
+		background: transparent;
+		color: var(--ink_soft);
+		font-size: 12px;
+	}
+
+	.panel button:hover {
+		background: var(--raised);
+		color: var(--ink);
+	}
+
+	.panel button.on {
+		background: var(--accent_wash);
+		color: var(--ink);
+	}
+
+	.panel button.primary {
+		background: var(--ink);
+		color: var(--page);
+		font-weight: 600;
+	}
+
+	.panel button.link {
+		flex: none;
+		justify-content: flex-start;
+		height: auto;
+		padding: 2px 0;
+		color: var(--ink);
+		text-decoration: underline;
+		text-decoration-color: var(--ink_faint);
+		text-underline-offset: 3px;
+	}
+
+	.panel button.link:hover {
+		background: transparent;
+	}
+
+	.panel select {
+		width: 100%;
+		min-width: 0;
+		padding: 6px 6px;
+		font-size: 12px;
+	}
+
+	/* Three to a row in the left place; more across the sheet of a wider window. */
+	.palette {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+		gap: 4px;
+	}
+
+	.panel .palette button {
+		flex-direction: column;
+		gap: 3px;
+		height: 62px;
+		padding: 6px 2px 4px;
+		font-size: 10.5px;
+		line-height: 1.15;
+		text-align: center;
+	}
+
+	.palette svg {
+		flex: none;
+		width: 44px;
+		height: 24px;
+	}
+
+	/* ---------- menus: circuits, the run settings, ⋯ ---------- */
 
 	.menu_field {
 		display: flex;
@@ -162,15 +545,13 @@
 		display: flex;
 		flex-direction: column;
 		gap: 1px;
-		max-height: 280px;
-		overflow-y: auto;
 	}
 
-	.sidebar .circuit_row {
+	.panel .circuit_row {
 		flex: none;
 		justify-content: space-between;
 		gap: 10px;
-		height: 32px;
+		height: 36px;
 		padding: 0 8px;
 		font-size: 12.5px;
 		text-align: left;
@@ -189,183 +570,70 @@
 		font-size: 11px;
 	}
 
-	.sidebar section,
-	#context_panel {
+	/* ⋯: each action an icon with its name. */
+	.menu_list {
 		display: flex;
 		flex-direction: column;
-		gap: 8px;
+		gap: 1px;
+		margin: -4px -6px;
 	}
 
-	#context_panel {
-		gap: 18px;
-	}
-
-	.sidebar h2 {
-		color: var(--ink_faint);
-		font-size: 12px;
-		font-weight: 500;
-	}
-
-	.sidebar [hidden] {
-		display: none !important;
-	}
-
-	.sidebar .row {
+	.panel .menu_row,
+	a.menu_row {
 		display: flex;
-		gap: 2px;
-	}
-
-	.sidebar button {
-		display: inline-flex;
+		flex: none;
 		align-items: center;
-		justify-content: center;
-		gap: 6px;
-		flex: 1 1 0;
-		min-width: 0;
-		height: 32px;
-		padding: 0 6px;
-		background: transparent;
+		justify-content: flex-start;
+		gap: 12px;
+		height: 40px;
+		padding: 0 10px;
+		border-radius: var(--radius);
 		color: var(--ink_soft);
-		font-size: 12px;
+		font-size: 13px;
+		text-decoration: none;
 	}
 
-	.sidebar button:hover {
+	a.menu_row:hover {
 		background: var(--raised);
 		color: var(--ink);
 	}
 
-	.sidebar button.on {
-		background: var(--accent_wash);
-		color: var(--ink);
+	.menu_row .glyph {
+		width: 20px;
+		height: 20px;
+		color: var(--ink_faint);
 	}
 
-	.sidebar button.primary {
-		background: var(--ink);
-		color: var(--page);
-		font-weight: 600;
+	/* Red only for what destroys: Clear the board. */
+	.panel .menu_row.danger,
+	.panel .menu_row.danger .glyph {
+		color: var(--danger);
 	}
 
-	.sidebar button.link {
-		flex: none;
-		justify-content: flex-start;
-		height: auto;
-		padding: 2px 0;
-		color: var(--ink);
-		text-decoration: underline;
-		text-decoration-color: var(--ink_faint);
-		text-underline-offset: 3px;
-	}
-
-	.sidebar button.link:hover {
-		background: transparent;
-	}
-
-	/* Every interface icon is a filled Material Symbol (Rounded). */
-	.glyph {
-		flex: none;
-		width: 22px;
-		height: 22px;
-		fill: currentColor;
-	}
-
-	.sidebar_head button {
-		flex: none;
-		width: 32px;
-	}
-
-	.tool_grid {
-		display: grid;
-		grid-template-columns: repeat(3, 1fr);
-		gap: 4px;
-	}
-
-	.tool_grid button {
-		position: relative;
-		height: 44px;
-	}
-
-	.tool_grid .glyph {
-		width: 24px;
-		height: 24px;
-	}
-
-	.tool_grid kbd {
-		position: absolute;
-		right: 4px;
-		bottom: 2px;
+	.menu_row kbd {
+		margin-left: auto;
 		color: var(--ink_faint);
 		font-family: var(--mono);
-		font-size: 9px;
+		font-size: 11px;
 	}
 
-	.run_row {
-		display: grid;
-		grid-template-columns: 1.4fr 1fr;
-		gap: 4px;
-	}
-
-	.run_row button {
-		height: 36px;
-	}
-
-	.sidebar .speed {
-		display: grid;
-		grid-template-columns: 52px minmax(0, 1fr);
-		align-items: center;
-		gap: 6px;
-	}
-
-	.sidebar .speed span {
-		color: var(--ink_faint);
-		font-size: 11.5px;
-	}
-
-	.sidebar select {
-		width: 100%;
-		min-width: 0;
-		padding: 6px 6px;
-		font-size: 12px;
-	}
-
-	/* ---------- context panel ---------- */
-
-	.context_label {
-		margin: 0 0 -8px;
-		overflow: hidden;
-		color: var(--ink);
-		font-size: 13px;
-		font-weight: 600;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-
-	.palette {
-		display: grid;
-		grid-template-columns: repeat(3, 1fr);
-		gap: 4px;
-	}
-
-	.sidebar .palette button {
-		flex-direction: column;
-		gap: 3px;
-		height: 62px;
-		padding: 6px 2px 4px;
-		font-size: 10.5px;
-		line-height: 1.15;
-		text-align: center;
-	}
-
-	.palette svg {
-		flex: none;
-		width: 44px;
-		height: 24px;
+	.menu_rule {
+		height: 1px;
+		margin: 4px 0;
+		background: var(--line);
 	}
 
 	/* ---------- part library and quick add ---------- */
 
-	.sidebar .library input {
-		padding: 8px;
+	.panel .library input,
+	.quick_add input {
+		width: 100%;
+		padding: 9px 10px;
 		font-family: inherit;
+	}
+
+	.library {
+		gap: 10px;
 	}
 
 	.library h3 {
@@ -403,7 +671,7 @@
 
 	/* A search result, in the library and in quick add: symbol, then name and value over the summary. Fingertip height. */
 	button.result,
-	.sidebar button.result {
+	.panel button.result {
 		display: grid;
 		flex: none;
 		grid-template-columns: 44px minmax(0, 1fr);
@@ -451,44 +719,22 @@
 		background: var(--raised);
 	}
 
-	.sidebar button.result.on {
+	.panel button.result.on {
 		background: var(--accent_wash);
 	}
 
-	/* Quick add (/): a search box over the top of the board. */
+	/* Quick add (/), in the left place: its field, its results and its keys. */
 	.quick_add {
-		position: absolute;
-		top: 10px;
-		left: 50%;
-		z-index: 5;
 		display: flex;
 		flex-direction: column;
 		gap: 6px;
-		width: min(460px, calc(100% - 20px));
-		max-height: calc(100% - 20px);
-		padding: 8px;
-		border-radius: var(--radius);
-		background: var(--surface);
-		box-shadow: var(--shadow_deep);
-		transform: translateX(-50%);
-	}
-
-	.quick_add[hidden],
-	.quick_note[hidden] {
-		display: none;
-	}
-
-	.quick_add input {
-		width: 100%;
-		padding: 9px 10px;
+		min-height: 0;
 	}
 
 	.quick_results {
 		display: flex;
 		flex-direction: column;
 		gap: 1px;
-		min-height: 0;
-		overflow-y: auto;
 	}
 
 	.quick_note,
@@ -507,6 +753,8 @@
 		color: var(--ink_faint);
 	}
 
+	/* ---------- fields and readings ---------- */
+
 	.field_group {
 		display: flex;
 		flex-direction: column;
@@ -514,18 +762,18 @@
 	}
 
 	/* A value's series (roadmap step 2.5): − and + around a slider over the series' values in the value's decade. */
-	.sidebar .series_row {
+	.panel .series_row {
 		display: flex;
 		align-items: center;
 		gap: 6px;
 	}
 
-	.sidebar .series_row button {
+	.panel .series_row button {
 		flex: 0 0 44px;
 		font-size: 16px;
 	}
 
-	.sidebar .series_row input[type="range"] {
+	.panel .series_row input[type="range"] {
 		flex: 1 1 auto;
 		min-width: 0;
 		padding: 0;
@@ -535,7 +783,7 @@
 	}
 
 	/* A slider over a field's whole range (roadmap step 2.6: a wiper's place). */
-	.sidebar .slider_row input[type="range"] {
+	.panel .slider_row input[type="range"] {
 		width: 100%;
 		padding: 0;
 		background: transparent;
@@ -544,7 +792,7 @@
 	}
 
 	/* What the measure tool pins on the board, one reading per line (roadmap step 2.6). */
-	.sidebar .measure_lines {
+	.panel .measure_lines {
 		color: var(--ink);
 		font-family: var(--mono);
 		font-size: 12px;
@@ -552,16 +800,240 @@
 		white-space: pre-line;
 	}
 
+	.panel .measure_lines:empty {
+		display: none;
+	}
+
+	.panel .field {
+		display: grid;
+		grid-template-columns: 76px minmax(0, 1fr);
+		align-items: center;
+		gap: 6px;
+	}
+
+	.panel .field > span {
+		color: var(--ink_faint);
+		font-size: 11.5px;
+	}
+
+	.panel input {
+		width: 100%;
+		min-width: 0;
+		padding: 7px 8px;
+		font-family: var(--mono);
+		font-size: 12px;
+	}
+
+	/* A note's text (roadmap step 2.4): prose, so the sans font, as tall as the person makes it. */
+	.panel textarea {
+		width: 100%;
+		min-height: 88px;
+		resize: vertical;
+		font-size: 13px;
+		line-height: 1.45;
+	}
+
+	.field_error {
+		margin: 0;
+		color: var(--danger);
+		font-size: 11.5px;
+		line-height: 1.45;
+	}
+
+	/* Long words, such as a model file's web address, wrap instead of running out of the panel. */
+	.hint,
+	.about {
+		margin: 0;
+		color: var(--ink_faint);
+		font-size: 11.5px;
+		line-height: 1.5;
+		overflow-wrap: anywhere;
+	}
+
+	/* The time and the state, whole, at the top of the time's surface: the time button shortens it below 840 px. */
+	.time_line {
+		margin: 0;
+		color: var(--ink);
+		font-family: var(--mono);
+		font-size: 12px;
+		line-height: 1.5;
+		overflow-wrap: anywhere;
+	}
+
+	.readings {
+		display: grid;
+		grid-template-columns: 76px minmax(0, 1fr);
+		gap: 4px 6px;
+		font-size: 12px;
+	}
+
+	.readings span {
+		color: var(--ink_faint);
+		font-size: 11.5px;
+	}
+
+	.readings output {
+		color: var(--ink);
+		font-family: var(--mono);
+		font-size: 12px;
+	}
+
+	.issues {
+		color: var(--danger);
+		font-size: 11.5px;
+		line-height: 1.5;
+	}
+
+	.issues:empty {
+		display: none;
+	}
+
+	/* ---------- status: errors, warnings, notes ---------- */
+
+	.status_list {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+	}
+
+	.status {
+		padding: 8px 10px;
+		border-left: 3px solid var(--ink_faint);
+		border-radius: var(--radius);
+		background: var(--well);
+		font-size: 11.5px;
+		line-height: 1.5;
+	}
+
+	.status strong {
+		font-size: 11.5px;
+	}
+
+	.status p {
+		margin: 2px 0 4px;
+		color: var(--ink_soft);
+	}
+
+	.status.error {
+		border-left-color: var(--danger);
+	}
+
+	.status.error strong {
+		color: var(--danger);
+	}
+
+	.status.warning {
+		border-left-color: var(--warn);
+	}
+
+	.status.warning strong {
+		color: var(--warn);
+	}
+
+	/* ---------- the scope, in the bottom place ---------- */
+
+	.surface_body.scope_body {
+		gap: 0;
+		padding: 0 8px 8px;
+		overflow: hidden;
+	}
+
+	.scope_box {
+		display: flex;
+		flex: 1 1 auto;
+		flex-direction: column;
+		min-height: 0;
+	}
+
+	.scope_window {
+		margin: 0;
+		padding: 6px 6px 2px;
+		color: var(--ink_faint);
+		font-size: 11.5px;
+	}
+
+	#scope_canvas {
+		flex: 1 1 auto;
+		display: block;
+		width: 100%;
+		min-height: 0;
+	}
+
+	/* ---------- on the board: the selection's actions, hints, the value editor, the empty board ---------- */
+
+	/* Rotate, flip, copy and delete, just above the selection (or below it at the top of the board). */
+	.action_bar {
+		position: fixed;
+		z-index: 4;
+		display: flex;
+		gap: 2px;
+		padding: 4px;
+		border-radius: var(--radius);
+		background: var(--surface);
+		box-shadow: var(--shadow);
+		transform: translateX(-50%);
+	}
+
+	.action_bar button {
+		height: 36px;
+		padding: 0 10px;
+		background: transparent;
+		color: var(--ink_soft);
+		font-size: 12.5px;
+		white-space: nowrap;
+		touch-action: manipulation;
+	}
+
+	.action_bar button:hover {
+		background: var(--raised);
+		color: var(--ink);
+	}
+
+	/* What the board says: the wire being drawn, the part being placed, the pointer's voltage. Top left of the free area. */
+	.readout {
+		position: absolute;
+		top: calc(var(--free_top, 64px) + 4px);
+		left: calc(var(--free_left, 68px) + 4px);
+		z-index: 2;
+		max-width: calc(100% - var(--free_left, 68px) - var(--free_right, 0px) - 16px);
+		padding: 4px 8px;
+		border-radius: var(--radius);
+		background: rgba(8, 9, 11, 0.8);
+		color: var(--ink_soft);
+		font-family: var(--mono);
+		font-size: 11.5px;
+		pointer-events: none;
+	}
+
+	.readout:empty {
+		display: none;
+	}
+
+	/* In the middle of the free area. */
+	.empty {
+		position: absolute;
+		top: calc((100% + var(--free_top, 64px) - var(--free_bottom, 0px)) / 2);
+		left: calc((100% + var(--free_left, 68px) - var(--free_right, 0px)) / 2);
+		z-index: 2;
+		width: min(360px, calc(100% - var(--free_left, 68px) - var(--free_right, 0px) - 24px));
+		padding: 18px;
+		border-radius: var(--radius);
+		background: var(--surface);
+		box-shadow: var(--shadow_deep);
+		transform: translate(-50%, -50%);
+	}
+
+	.empty p {
+		margin: 0 0 12px;
+		color: var(--ink_soft);
+		font-size: 13px;
+	}
+
 	/* The value editor on the board (roadmap step 2.5): a field over a tapped value, its name above it and, when a value is refused, the reason below. */
 	.value_editor {
 		position: absolute;
 		z-index: 5;
 		transform: translate(-50%, -50%);
-	}
-
-	.value_editor[hidden],
-	.value_editor p[hidden] {
-		display: none;
 	}
 
 	.value_editor label {
@@ -608,311 +1080,30 @@
 		left: auto;
 	}
 
-	.sidebar .field {
-		display: grid;
-		grid-template-columns: 76px minmax(0, 1fr);
-		align-items: center;
-		gap: 6px;
-	}
+	/* ---------- toast: a short message at the bottom of the free area, sometimes with Undo ---------- */
 
-	.sidebar .field > span {
-		color: var(--ink_faint);
-		font-size: 11.5px;
-	}
-
-	.sidebar input {
-		width: 100%;
-		min-width: 0;
-		padding: 7px 8px;
-		font-family: var(--mono);
-		font-size: 12px;
-	}
-
-	/* A note's text (roadmap step 2.4): prose, so the sans font, as tall as the person makes it. */
-	.sidebar textarea {
-		width: 100%;
-		min-height: 88px;
-		resize: vertical;
-		font-size: 13px;
-		line-height: 1.45;
-	}
-
-	.field_error {
-		margin: 0;
-		color: var(--danger);
-		font-size: 11.5px;
-		line-height: 1.45;
-	}
-
-	/* Long words, such as a model file's web address, wrap instead of running out of the sidebar. */
-	.hint,
-	.about {
-		margin: 0;
-		color: var(--ink_faint);
-		font-size: 11.5px;
-		line-height: 1.5;
-		overflow-wrap: anywhere;
-	}
-
-	.readings {
-		display: grid;
-		grid-template-columns: 76px minmax(0, 1fr);
-		gap: 4px 6px;
-		font-size: 12px;
-	}
-
-	.readings span {
-		color: var(--ink_faint);
-		font-size: 11.5px;
-	}
-
-	.readings output {
-		color: var(--ink);
-		font-family: var(--mono);
-		font-size: 12px;
-	}
-
-	.issues {
-		color: var(--danger);
-		font-size: 11.5px;
-		line-height: 1.5;
-	}
-
-	.issues:empty {
-		display: none;
-	}
-
-	/* ---------- status: errors, warnings, notes ---------- */
-
-	#status_box {
-		display: flex;
-		flex-direction: column;
-		gap: 8px;
-	}
-
-	#status_box:empty {
-		display: none;
-	}
-
-	.status {
-		padding: 8px 10px;
-		border-left: 3px solid var(--ink_faint);
-		border-radius: var(--radius);
-		background: var(--well);
-		font-size: 11.5px;
-		line-height: 1.5;
-	}
-
-	.status strong {
-		font-size: 11.5px;
-	}
-
-	.status p {
-		margin: 2px 0 4px;
-		color: var(--ink_soft);
-	}
-
-	.status.error {
-		border-left-color: var(--danger);
-	}
-
-	.status.error strong {
-		color: var(--danger);
-	}
-
-	.status.warning {
-		border-left-color: var(--warn);
-	}
-
-	.status.warning strong {
-		color: var(--warn);
-	}
-
-	/* ---------- toast: a short message at the bottom, sometimes with Undo ---------- */
-
+	/* Centred in the free area, above the view controls (App.#place_toast lifts it over a menu's sheet). */
 	.toast {
 		position: fixed;
-		left: 50%;
-		bottom: 24px;
+		right: var(--free_right, 0px);
+		bottom: calc(var(--free_bottom, 0px) + 68px);
+		left: var(--free_left, 68px);
 		z-index: 10;
 		display: flex;
 		align-items: center;
 		gap: 10px;
-		max-width: calc(100vw - 32px);
+		width: max-content;
+		max-width: calc(100vw - var(--free_left, 68px) - var(--free_right, 0px) - 24px);
+		margin: 0 auto;
 		padding: 6px 6px 6px 12px;
 		border-radius: var(--radius);
 		background: var(--raised);
 		box-shadow: var(--shadow_deep);
 		color: var(--ink_soft);
 		font-size: 13px;
-		transform: translateX(-50%);
 	}
 
-	.toast[hidden],
-	.toast button[hidden] {
-		display: none;
-	}
-
-	/* ---------- footer ---------- */
-
-	.sidebar_foot .gap {
-		flex: 0 0 8px;
-	}
-
-	#zoom_label {
-		flex: 1.6 1 0;
-		font-family: var(--mono);
-	}
-
-	.file_grid {
-		display: grid;
-		grid-template-columns: repeat(4, 1fr);
-		gap: 2px;
-	}
-
-	/* Collapsed: a narrow rail with only the tools and the run button, for the most board. */
-	body.collapsed .sidebar {
-		width: 64px;
-	}
-
-	body.collapsed .sidebar_top {
-		padding: 12px 8px;
-		border-bottom: 0;
-	}
-
-	body.collapsed .sidebar_body,
-	body.collapsed .sidebar_foot,
-	body.collapsed .sidebar_head .circuit_button,
-	body.collapsed #shortcuts_button,
-	body.collapsed .circuit_menu,
-	body.collapsed .speed,
-	body.collapsed #reset_button,
-	body.collapsed .run_row span,
-	body.collapsed .tool_grid kbd {
-		display: none !important;
-	}
-
-	body.collapsed .sidebar_head {
-		justify-content: center;
-	}
-
-	body.collapsed .tool_grid,
-	body.collapsed .run_row {
-		grid-template-columns: 1fr;
-	}
-
-	body.collapsed #collapse_button .glyph {
-		transform: rotate(180deg);
-	}
-
-	/* ---------- board overlays ---------- */
-
-	.readout {
-		position: absolute;
-		top: 10px;
-		left: 10px;
-		z-index: 2;
-		max-width: calc(100% - 20px);
-		padding: 4px 8px;
-		border-radius: var(--radius);
-		background: rgba(8, 9, 11, 0.8);
-		color: var(--ink_soft);
-		font-family: var(--mono);
-		font-size: 11.5px;
-		pointer-events: none;
-	}
-
-	.readout:empty {
-		display: none;
-	}
-
-	.empty {
-		position: absolute;
-		top: 50%;
-		left: 50%;
-		z-index: 2;
-		width: min(360px, calc(100% - 40px));
-		padding: 18px;
-		border-radius: var(--radius);
-		background: var(--surface);
-		box-shadow: var(--shadow_deep);
-		transform: translate(-50%, -50%);
-	}
-
-	.empty p {
-		margin: 0 0 12px;
-		color: var(--ink_soft);
-		font-size: 13px;
-	}
-
-	.empty[hidden] {
-		display: none;
-	}
-
-	.scope {
-		position: absolute;
-		right: 10px;
-		bottom: 10px;
-		left: 10px;
-		z-index: 3;
-		display: flex;
-		flex-direction: column;
-		height: 200px;
-		border-radius: var(--radius);
-		background: var(--surface);
-		box-shadow: var(--shadow_deep);
-	}
-
-	.scope[hidden] {
-		display: none;
-	}
-
-	.scope header {
-		display: flex;
-		align-items: center;
-		gap: 10px;
-		padding: 6px 8px 0 12px;
-		color: var(--ink_soft);
-		font-size: 12px;
-	}
-
-	.scope header strong {
-		font-weight: 600;
-	}
-
-	.scope header span {
-		flex: 1 1 auto;
-		color: var(--ink_faint);
-		font-size: 11.5px;
-	}
-
-	.scope header button {
-		height: 26px;
-		padding: 0 10px;
-		background: transparent;
-		font-size: 12px;
-	}
-
-	#scope_canvas {
-		flex: 1 1 auto;
-		display: block;
-		width: 100%;
-		min-height: 0;
-	}
-
-	.scope.folded {
-		height: auto;
-	}
-
-	.scope.folded #scope_canvas {
-		display: none;
-	}
-
-	.scope.folded header {
-		padding-bottom: 6px;
-	}
-
-	/* ---------- validation dialog ---------- */
+	/* ---------- dialogs: validation, keys and gestures ---------- */
 
 	dialog {
 		width: min(760px, calc(100% - 32px));
@@ -1008,8 +1199,6 @@
 		color: var(--danger);
 	}
 
-	/* ---------- keys and gestures dialog ---------- */
-
 	.shortcuts {
 		display: flex;
 		flex-direction: column;
@@ -1061,117 +1250,104 @@
 		font-size: 11.5px;
 		text-align: center;
 	}
+
+	/* A phone: the keys sheet's two columns become one. */
+	body.compact .shortcuts dl {
+		grid-template-columns: minmax(0, 1fr);
+		gap: 2px;
+	}
+
+	body.compact .shortcuts dd {
+		margin-bottom: 6px;
+	}
 </style>
 </head>
 <body>
 
-<nav class="site_bar">
-	<a href="../../index.html">web_tools</a>
-	<span>/</span>
-	<strong>circuit_simulator</strong>
-</nav>
-
 <!-- Icons: Material Symbols, Rounded style, filled, by Google. Apache License 2.0: https://github.com/google/material-design-icons -->
 
-<div class="workspace">
+<!-- The board fills the window (roadmap step 2.7). The tool has no site bar (AGENTS.md's Decisions): ⋯ links back to web_tools. -->
+<main class="viewport" id="viewport">
+	<canvas id="board" aria-label="Circuit board"></canvas>
+	<div class="readout" id="readout" aria-live="off"></div>
+	<div class="empty" id="empty" hidden>
+		<p>Tap + and a part, then tap the board to place it, or press / and type one, as r 4.7k. Drag from a part's end to draw a wire, and add a ground: voltages are measured from it.</p>
+		<button type="button" class="primary" id="empty_example">Open the LED example</button>
+	</div>
+	<div class="value_editor" id="value_editor" hidden>
+		<label id="value_label" for="value_input"></label>
+		<input type="text" id="value_input" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done">
+		<p id="value_error" role="alert" hidden></p>
+	</div>
+</main>
 
-	<aside class="sidebar" id="sidebar" aria-label="Circuit controls">
-		<section class="sidebar_top">
-			<div class="sidebar_head">
-				<button type="button" class="circuit_button" id="circuit_button" aria-haspopup="true" aria-expanded="false" title="Circuits"><span class="circuit_name" id="circuit_name">Circuit</span></button>
-				<button type="button" id="shortcuts_button" aria-label="Keys and gestures" title="Keys and gestures (?)"></button>
-				<button type="button" id="collapse_button" aria-label="Collapse sidebar" title="Collapse sidebar"></button>
-			</div>
-			<div class="circuit_menu" id="circuit_menu" hidden>
-				<label class="menu_field">
-					<span>Circuit name</span>
-					<input type="text" id="circuit_rename" autocomplete="off" spellcheck="false" enterkeyhint="done">
-				</label>
-				<div class="menu_field">
-					<span>Circuits in this browser</span>
-					<div class="circuit_list" id="circuit_list"></div>
-				</div>
-				<div class="row">
-					<button type="button" id="circuit_new">New</button>
-					<button type="button" id="circuit_duplicate">Duplicate</button>
-					<button type="button" id="circuit_delete">Delete</button>
-				</div>
-				<div class="menu_field">
-					<span>Examples (each opens as a new circuit)</span>
-					<div class="circuit_list" id="example_list"></div>
-				</div>
-			</div>
-			<div class="tool_grid" id="tool_grid" role="toolbar" aria-label="Tools"></div>
-			<div class="run_row">
-				<button type="button" class="primary" id="run_button"></button>
-				<button type="button" id="reset_button" title="Back to t = 0: the DC operating point"></button>
-			</div>
-			<label class="speed">
-				<span>Speed</span>
-				<select id="rate_select" aria-label="Circuit time per second"></select>
-			</label>
-		</section>
+<!-- Always there, each in a fixed place. Tab goes through them in this order, then the open surfaces. -->
+<div class="top_bar">
+	<div class="pill circuit_pill">
+		<button type="button" class="circuit_button" id="circuit_button" aria-haspopup="true" aria-expanded="false" aria-controls="place_top_left" title="Circuits and examples"><span class="circuit_name" id="circuit_name">Circuit</span></button>
+		<button type="button" class="icon" id="undo_button" aria-label="Undo" data-hint="Undo · Ctrl Z"></button>
+		<button type="button" class="icon" id="redo_button" aria-label="Redo" data-hint="Redo · Ctrl Shift Z"></button>
+	</div>
+	<div class="run_stack">
+		<div class="pill run_pill">
+			<button type="button" class="primary" id="run_button"></button>
+			<button type="button" id="reset_button"></button>
+			<button type="button" class="time_button" id="time_button" aria-haspopup="true" aria-expanded="false" aria-controls="place_under_run" title="Speed and simulation settings"><span id="time_text"></span></button>
+		</div>
+		<button type="button" class="status_pill" id="status_pill" aria-haspopup="true" aria-expanded="false" aria-controls="place_under_run" hidden></button>
+	</div>
+	<div class="pill menu_pill">
+		<button type="button" class="icon" id="menu_button" aria-label="Menu" aria-haspopup="true" aria-expanded="false" aria-controls="place_top_right" data-hint="Open, save, paste, validate, keys"></button>
+	</div>
+</div>
 
-		<div class="sidebar_body">
-			<div id="status_box"></div>
-			<div id="context_panel"></div>
-		</div>
+<nav class="pill tool_bar" role="toolbar" aria-label="Tools" aria-orientation="vertical">
+	<button type="button" class="icon add_button" id="add_button" aria-label="Parts" aria-haspopup="true" aria-expanded="false" aria-controls="place_left" data-hint="Parts · /"></button>
+	<div class="tool_grid" id="tool_grid"></div>
+</nav>
 
-		<div class="sidebar_foot">
-			<div class="row">
-				<button type="button" id="copy_button" title="Copy the selection, with the wires between its parts (Ctrl + C)">Copy</button>
-				<button type="button" id="paste_button" title="Paste (Ctrl + V)">Paste</button>
-			</div>
-			<div class="row">
-				<button type="button" id="undo_button" aria-label="Undo" title="Undo (Ctrl + Z)"></button>
-				<button type="button" id="redo_button" aria-label="Redo" title="Redo (Ctrl + Shift + Z)"></button>
-				<span class="gap"></span>
-				<button type="button" id="zoom_out" aria-label="Zoom out" title="Zoom out"></button>
-				<button type="button" id="zoom_label" title="Reset to 100%">100%</button>
-				<button type="button" id="zoom_in" aria-label="Zoom in" title="Zoom in"></button>
-			</div>
-			<div class="row">
-				<button type="button" id="fit_button" title="Fit everything (Shift + 1)">Fit</button>
-				<button type="button" id="voltages_button" title="Colour every wire by its voltage, with a scale, and show every node's voltage">Voltages</button>
-				<button type="button" id="dots_button" title="Show current as moving dots">Current</button>
-			</div>
-			<div class="file_grid">
-				<button type="button" id="open_button" title="Open a saved .json circuit">Open</button>
-				<button type="button" id="save_button" title="Save as .json (Ctrl + S)">Save</button>
-				<button type="button" id="validate_button" title="Run the engine's validation tests in this browser">Validate</button>
-				<button type="button" id="clear_button" title="Remove everything (undo brings it back)">Clear</button>
-			</div>
-		</div>
-	</aside>
+<!-- Surfaces (Surfaces.js): one fixed place each; below 840 px left, right and bottom share the sheet. -->
+<section class="place" id="place_top_left" hidden></section>
+<section class="place" id="place_under_run" hidden></section>
+<section class="place" id="place_top_right" hidden></section>
+<div class="sheet_tabs" id="sheet_tabs" role="tablist" aria-label="Open panels" hidden></div>
+<section class="place" id="place_left" hidden></section>
+<section class="place" id="place_right" hidden></section>
+<section class="place" id="place_bottom" hidden></section>
 
-	<main class="viewport" id="viewport">
-		<canvas id="board" aria-label="Circuit board"></canvas>
-		<div class="readout" id="readout" aria-live="off"></div>
-		<div class="empty" id="empty" hidden>
-			<p>Pick a part in the sidebar and tap the board to place it, or press / and type one, as r 4.7k. Drag from a part's end to draw a wire, and add a ground: voltages are measured from it.</p>
-			<button type="button" class="primary" id="empty_example">Open the LED example</button>
-		</div>
-		<div class="quick_add" id="quick_add" role="dialog" aria-label="Quick add" hidden>
-			<input type="text" id="quick_input" role="combobox" aria-expanded="true" aria-controls="quick_results" aria-autocomplete="list" aria-label="A part and its value, or a part's name on the board" placeholder="A part and its value: r 4.7k, c 100n, led red. A name: R1" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go">
-			<div class="quick_results" id="quick_results" role="listbox" aria-label="Parts"></div>
-			<p class="quick_note" id="quick_note" role="status" hidden></p>
-			<p class="quick_keys">↑ ↓ choose · Enter places it at the pointer and keeps it ready · Esc closes</p>
-		</div>
-		<div class="value_editor" id="value_editor" hidden>
-			<label id="value_label" for="value_input"></label>
-			<input type="text" id="value_input" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done">
-			<p id="value_error" role="alert" hidden></p>
-		</div>
-		<section class="scope" id="scope" hidden aria-label="Scope">
-			<header>
-				<strong>Scope</strong>
-				<span id="scope_window">Probed voltages over the last 5 ms of circuit time</span>
-				<button type="button" id="scope_toggle">Hide</button>
-			</header>
-			<canvas id="scope_canvas"></canvas>
-		</section>
-	</main>
+<!-- Over the selection: rotate, flip, copy and delete. -->
+<div class="action_bar" id="action_bar" role="toolbar" aria-label="The selection" hidden>
+	<button type="button" id="action_rotate" title="Rotate a quarter turn clockwise (R)">Rotate</button>
+	<button type="button" id="action_flip_x" aria-label="Flip left to right" title="Flip left to right (F)">Flip ↔</button>
+	<button type="button" id="action_flip_y" aria-label="Flip top to bottom" title="Flip top to bottom (Shift + F)">Flip ↕</button>
+	<button type="button" id="action_copy" title="Copy, with the wires between its parts (Ctrl + C)">Copy</button>
+	<button type="button" id="action_delete" title="Delete (Delete key)">Delete</button>
+</div>
 
+<div class="pill view_pill" id="view_pill">
+	<button type="button" class="icon" id="zoom_out" aria-label="Zoom out" data-hint="Zoom out"></button>
+	<button type="button" id="zoom_label" title="Reset to 100%">100%</button>
+	<button type="button" class="icon" id="zoom_in" aria-label="Zoom in" data-hint="Zoom in"></button>
+	<button type="button" id="fit_button" title="Fit everything (Shift + 1)">Fit</button>
+	<button type="button" id="voltages_button" aria-pressed="false" title="Colour every wire by its voltage, with a scale, and show every node's voltage">Voltages</button>
+	<button type="button" id="dots_button" aria-pressed="false" title="Show current as moving dots">Current</button>
+	<button type="button" id="scope_button" aria-pressed="false" aria-controls="place_bottom" title="The scope: probed voltages over time">Scope</button>
+</div>
+
+<div class="hint_bubble" id="hint" role="tooltip" hidden></div>
+
+<!-- What surfaces show and keep between openings: the scope's canvas and quick add. -->
+<div hidden>
+	<div class="scope_box" id="scope_box">
+		<p class="scope_window" id="scope_window">Probed voltages over the last 5 ms of circuit time</p>
+		<canvas id="scope_canvas"></canvas>
+	</div>
+	<div class="quick_add" id="quick_add">
+		<input type="text" id="quick_input" role="combobox" aria-expanded="true" aria-controls="quick_results" aria-autocomplete="list" aria-label="A part and its value, or a part's name on the board" placeholder="r 4.7k, c 100n, led red, or R1" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go">
+		<div class="quick_results" id="quick_results" role="listbox" aria-label="Parts"></div>
+		<p class="quick_note" id="quick_note" role="status" hidden></p>
+		<p class="quick_keys">↑ ↓ choose · Enter places it at the pointer and keeps it ready · Esc closes</p>
+	</div>
 </div>
 
 <dialog id="validation_dialog" aria-labelledby="validation_title">
@@ -1199,9 +1375,10 @@
 				<dt><kbd>W</kbd></dt><dd>Wire: draw wires by dragging or tapping</dd>
 				<dt><kbd>P</kbd></dt><dd>Probe: tap a node to show its voltage on the scope</dd>
 				<dt><kbd>M</kbd></dt><dd>Measure: tap a wire or a part's end for its voltage to ground, a second for the voltage between them, a part for its current and power. The readings stay on the board, live, with any tool; a tap on empty board clears them. The arrows move its cursor and <kbd>Enter</kbd> taps there; <kbd>Esc</kbd> clears them, then leaves the tool.</dd>
-				<dt><kbd>T</kbd></dt><dd>Note: tap the board to add a note there, or <kbd>Enter</kbd> to add one at the pointer (or in the middle of the view); type its text in the sidebar. A tap on a note selects it.</dd>
+				<dt><kbd>T</kbd></dt><dd>Note: tap the board to add a note there, or <kbd>Enter</kbd> to add one at the pointer (or in the middle of the view); type its text in its panel. A tap on a note selects it.</dd>
 				<dt><kbd>/</kbd></dt><dd>Quick add: type a part and its value (r 4.7k, c 100n, led red), a net label or power symbol and its name (label clk, vdd, +5v), or a part's name on the board (R1). Then <span class="keys"><kbd>↑</kbd> <kbd>↓</kbd></span> choose, <kbd>Enter</kbd> places it at the pointer (or on a free spot in the middle of the view) or shows the part, and <kbd>Esc</kbd> closes.</dd>
 				<dt><kbd>?</kbd></dt><dd>These keys and gestures</dd>
+				<dt><kbd>Esc</kbd></dt><dd>With a menu or the parts open, closes it first, and the focus goes back to where it was</dd>
 			</dl>
 		</section>
 		<section>
@@ -1266,19 +1443,23 @@
 				<dt><kbd>Space</kbd> + drag, middle drag, wheel</dt><dd>Pan</dd>
 				<dt><kbd>Ctrl</kbd> + wheel, pinch</dt><dd>Zoom</dd>
 				<dt><kbd>Shift</kbd> <kbd>1</kbd></dt><dd>Fit everything</dd>
-				<dt>Voltages</dt><dd>In the sidebar's foot: every wire in its voltage's colour, green above 0 V and red below, with the scale at the bottom left, and every node's voltage</dd>
+				<dt>Voltages</dt><dd>At the bottom right: every wire in its voltage's colour, green above 0 V and red below, with the scale at the bottom left, and every node's voltage</dd>
+				<dt>Scope</dt><dd>At the bottom right: shows or hides the scope, which also opens when a probe is placed. Taller, in its head, makes it taller.</dd>
+				<dt>The time</dt><dd>At the top, after Run and Reset: the speed and the simulation's settings and statistics</dd>
 			</dl>
 		</section>
 		<section>
 			<h3>Touch and Apple Pencil</h3>
 			<dl>
-				<dt>Tap a part, then the board</dt><dd>Places it. It stays ready for the next tap until Stop, <kbd>Esc</kbd> or another tool.</dd>
+				<dt>+, a part, then the board</dt><dd>Places it. It stays ready for the next tap, and + shows it, until <kbd>Esc</kbd>, Stop in the parts, or another tool.</dd>
+				<dt>Hold a tool</dt><dd>Shows its name and key, without picking it; the pointer over it does the same</dd>
 				<dt>Tap a wire</dt><dd>Selects it and shows its whole net: every wire and part end on it, also those its net labels and power symbols join by name, with its name and voltage. The pointer over a wire, or a hovering Pencil, shows it too.</dd>
-				<dt>Note tool, then tap</dt><dd>Adds a note there and opens its text in the sidebar; a tap on a note selects it. With Select, drag a note to move it.</dd>
+				<dt>Note tool, then tap</dt><dd>Adds a note there and opens its text in its panel; a tap on a note selects it. With Select, drag a note to move it.</dd>
 				<dt>Tap a value</dt><dd>Edits it on the board; a tap elsewhere sets it</dd>
 				<dt>Drag a wiper's arrow</dt><dd>Turns a potentiometer, also while it runs. With the measure tool, tap wires and parts to pin their readings.</dd>
-				<dt>Rotate, Flip ↔, Flip ↕</dt><dd>In the sidebar, for the selection: what <kbd>R</kbd>, <kbd>F</kbd> and <kbd>Shift</kbd> <kbd>F</kbd> do</dd>
-				<dt>Copy, Paste</dt><dd>At the bottom of the sidebar: what <kbd>Ctrl</kbd> <kbd>C</kbd> and <kbd>Ctrl</kbd> <kbd>V</kbd> do. Paste reads what another tab copied where the browser allows it.</dd>
+				<dt>Rotate, Flip ↔, Flip ↕</dt><dd>In the bar above the selection: what <kbd>R</kbd>, <kbd>F</kbd> and <kbd>Shift</kbd> <kbd>F</kbd> do</dd>
+				<dt>Copy, Paste</dt><dd>Copy is in the bar above the selection, Paste in ⋯ at the top right: what <kbd>Ctrl</kbd> <kbd>C</kbd> and <kbd>Ctrl</kbd> <kbd>V</kbd> do. Paste reads what another tab copied where the browser allows it.</dd>
+				<dt>Taller</dt><dd>Below 840 px wide the panels share a sheet at the bottom, a tab for each: Taller makes the sheet taller</dd>
 				<dt>Pencil</dt><dd>Always uses the tool. Once it has touched the board, fingers only pan and pinch, so a resting palm never edits.</dd>
 				<dt>Two fingers</dt><dd>Pan, and pinch to zoom</dd>
 			</dl>
@@ -1316,6 +1497,7 @@
 <script src="JavaScript/Runner.js"></script>
 <script src="JavaScript/Board.js"></script>
 <script src="JavaScript/Scope.js"></script>
+<script src="JavaScript/Surfaces.js"></script>
 <script src="JavaScript/Editor.js"></script>
 <script src="JavaScript/App.js"></script>
 <script>
@@ -1326,7 +1508,7 @@
 
 		WHAT THIS TOOL IS
 		A circuit simulator: build electronic circuits from parts, on a schematic or on a breadboard, and simulate them, from a single transistor up to a whole computer.
-		Layout and tooling follow source/infinite_canvas: an endless board that pans and zooms, with the same kind of sidebar and tools, for mouse, keyboard, touch and Apple Pencil.
+		The board fills the window (roadmap step 2.7): an endless board that pans and zooms, for mouse, keyboard, touch and Apple Pencil, with a few small controls always in their places and everything else opened over it as a surface, from what it belongs to, in a fixed place for each window width (Surfaces.js). It has no site bar, so the board gets the whole window, the owner's exception in /AGENTS.md; ⋯ leads back to web_tools.
 		Big designs are built from subcircuits: a block made once (a gate, an adder, a register) and placed many times.
 
 		SCIENTIFIC ACCURACY COMES FIRST
@@ -1406,7 +1588,7 @@
 		3. Conservation checks in every test: the current balance at every node is within tolerance, and the power delivered equals the power absorbed within tolerance.
 		4. Logic: every gate and block is tested on all input combinations where that is feasible, and its delays are compared with level 1 or the datasheet.
 		5. Solver: the sparse LU against the dense LU, on every run of the engine that the tests make (the same counts and time points, every voltage and current to nine significant digits) and on seeded random matrices (within the bound that round-off allows, from the condition number); singular matrices are reported; the orderings give block triangular forms, permutations and no fill-in where none is needed.
-		The tests run in the browser (Validate in the footer, where the simulation runs: the background worker or the page, with the same results bit for bit) and in Node without a browser (node Tests/run.js), with the same verdicts and limits. Values match bit for bit for linear circuits. With diodes, the values of voltages and currents agree to nine or more significant digits, while the values that measure round-off itself (the conservation ratios, and the sparse LU's differences from the dense LU) can differ more and stay far below their limits (see "Units and numbers"). This repo has no build step: anyone can run them.
+		The tests run in the browser (Validate, in ⋯, where the simulation runs: the background worker or the page, with the same results bit for bit) and in Node without a browser (node Tests/run.js), with the same verdicts and limits. Values match bit for bit for linear circuits. With diodes, the values of voltages and currents agree to nine or more significant digits, while the values that measure round-off itself (the conservation ratios, and the sparse LU's differences from the dense LU) can differ more and stay far below their limits (see "Units and numbers"). This repo has no build step: anyone can run them.
 
 		NEVER
 		Fake it: animations, glow or numbers that the solver did not compute. Current animation and LED brightness come from computed currents.
@@ -1481,8 +1663,9 @@
 		JavaScript/Store.js: the circuits kept in this browser (IndexedDB, or memory when storage is unavailable), and the hand-over of milestone 1's localStorage circuit.
 		JavaScript/Runner.js: runs the simulation in the background worker, or on the page when no worker can start; sends commands in order and drops the answers of older circuits.
 		JavaScript/Board.js: camera, drawing (also the junction dots, the touched net, the marks of wiring, names along their symbols, notes and the probes' net names), hit testing (notes by their measured box, note_box; captions and their values, caption_at), Fit; where captions go, in pieces (caption_layout). JavaScript/Scope.js: the scope, with its legend of probes and their nets. Roadmap step 2.6: a wiper's handle (wiper_at), wires in their voltage's colour with the scale's legend, the measure tool's marks, and current dots on the leads of a part of three terminals.
-		JavaScript/Editor.js: input, tools, moving (through Wiring.js, also by the arrow keys), wiring by drag, by taps and from the keyboard, dragging segments, the net a touch shows, placing (armed until Escape; from the keyboard on free spots), replacing a part, turning (R, F, Shift + F, through Wiring.turn; while placing, the outline), copy, cut, paste and duplicate (through Clipboard.js), undo (while a wire is drawn, of its last corner), a tap on a caption's value or Enter opening the value editor; dragging a wiper's handle (with select and measure) and the measure tool (M), by tap and from the keyboard (roadmap step 2.6). JavaScript/App.js: start-up, the run loop (asks the simulation for circuit time, shows its snapshots), sidebar, the part library and quick add, the touched net (its wires, part ends, name and voltage) and a wire's net in its panel, statistics, the circuit menu, saving, files, toasts, validation panel, the keys and gestures sheet, the clipboard (the in-page copy, the system clipboard, the browser's clipboard events, the Copy and Paste buttons), the value fields (exact values, several parts of one type at once, a value's series with − and +, its slider and ↑ ↓) and the value editor on the board (edit_value); roadmap step 2.6: an edit that changes only values while it runs goes on at a breakpoint (#update, Engine.changes), a wiper's slider and ↑ ↓ (set_wiper), the measure tool's readings (measure_at, the Measure section, the board's marks) and the wire colours' scale (#voltage_scale).
-		index.html: the page, its styles, the keys and gestures sheet (every key Editor.js handles) and this protocol.
+		JavaScript/Surfaces.js: the surfaces of roadmap step 2.7: their places for each window width (wide from 840 px, compact below 600 px), one per place, opening, closing and the focus, the bottom sheet's tabs and heights, the board's free area (insets) and the hints of controls whose icon stands alone.
+		JavaScript/Editor.js: input, tools, moving (through Wiring.js, also by the arrow keys), wiring by drag, by taps and from the keyboard, dragging segments, the net a touch shows, placing (armed until Escape; from the keyboard on free spots), replacing a part, turning (R, F, Shift + F, through Wiring.turn; while placing, the outline), copy, cut, paste and duplicate (through Clipboard.js), undo (while a wire is drawn, of its last corner), a tap on a caption's value or Enter opening the value editor; dragging a wiper's handle (with select and measure) and the measure tool (M), by tap and from the keyboard (roadmap step 2.6). JavaScript/App.js: start-up, the run loop (asks the simulation for circuit time, shows its snapshots), the controls and the surfaces' contents (roadmap step 2.7: the circuits, the time's settings, ⋯, the status pill and its list, the selection's panel, the action bar, auto-pan and the free area), the part library and quick add, the touched net (its wires, part ends, name and voltage) and a wire's net in its panel, statistics, the circuits, saving, files, toasts, validation panel, the keys and gestures sheet, the clipboard (the in-page copy, the system clipboard, the browser's clipboard events, Copy in the action bar and Paste in ⋯), the value fields (exact values, several parts of one type at once, a value's series with − and +, its slider and ↑ ↓) and the value editor on the board (edit_value); roadmap step 2.6: an edit that changes only values while it runs goes on at a breakpoint (#update, Engine.changes), a wiper's slider and ↑ ↓ (set_wiper), the measure tool's readings (measure_at, the Measure section, the board's marks) and the wire colours' scale (#voltage_scale).
+		index.html: the page, its controls and places, its styles, the keys and gestures sheet (every key Editor.js handles) and this protocol.
 		Shared: /styles/core.css holds the voltage scale's tokens, voltage_positive and voltage_negative (roadmap step 2.6, the owner's decision); Board.js reads them with the others.
 
 		INVARIANTS
@@ -1500,8 +1683,8 @@
 		A part with an open end is left out of the netlist and reported, never simulated as connected. Ground symbols, net labels and power symbols carry no current, so they are no connection to a part: an end that reaches no other part's end and no ground is open.
 		Current dots exist only where the current is determined (bridges of a node's wire graph, in which every ground symbol links to one hidden hub and every named marker to its name's); their speed is proportional to the computed current.
 		Wires and parts sit on grid points (grid units in the document); world units are Background.grid per grid square.
-		A missing stored value means its default; an unreadable or out-of-range one takes its default and gets a note (Circuit.read), which the sidebar shows. Old files must keep opening: a change that makes an older reader misread a file bumps Circuit.version and adds its migration.
-		A circuit in the browser and a saved file hold the same document, read by the same Circuit.read. Storage failures are shown in the sidebar until storage works again, never swallowed.
+		A missing stored value means its default; an unreadable or out-of-range one takes its default and gets a note (Circuit.read), which the status pill lists. Old files must keep opening: a change that makes an older reader misread a file bumps Circuit.version and adds its migration.
+		A circuit in the browser and a saved file hold the same document, read by the same Circuit.read. Storage failures are shown in the status pill until storage works again, never swallowed.
 		Opening a file or an example adds a new circuit; it never replaces one, except a pristine circuit (made by New, untouched), which has nothing to lose. Undo history starts fresh on every switch.
 		Engine options left at their defaults are not stored, so a change of default reaches old circuits.
 		Library.js has no DOM, like Parts.js and Circuit.js: Tests/load.js loads it with them. Every part type has a category, search words, a one-line summary and its model's source, and Tests/library.js finds each by its name, its value and every search word, so a part that cannot be found fails a test.
@@ -1527,6 +1710,10 @@
 		What cannot be read, or a part cannot take, is refused with the reason (Units.read's problem, Parts.problem), never guessed: the value stays as it was. In ohms R is the RKM code's letter, never the SI prefix ronna; R is refused for henries, where inductor makers use it for microhenries, which IEC 60062 does not.
 		A part's series (part.series) is no part of the circuit: only E6 to E192, only on a type's series field (Parts.series_field), and choosing it, or undoing only that, never restarts the simulation. A step goes to the next value of the part's own series, within the field's range. The series' tables are IEC 60063's: Tests/values.js checks them against the standard's rules and its stated exceptions.
 		Value fields keep their focus: values set from them restart the circuit without building the panel again (App.changed("values"), "series"), and every field showing a value, and the value editor, show the stored values again (#sync_values). One undo step per focus of a field, per opening of the value editor, per drag of a slider, and per tap of − or +.
+		The board fills the window (roadmap step 2.7). Every other surface opens over it in its place from the roadmap's table (Surfaces.js), one surface per place, and opening a menu closes any other menu. A surface is never dragged and never docked, and nothing slides, fades or bounces: only the physics moves.
+		The board's free area (App.free_area, Surfaces.insets) is the window less the controls that are always there (a band at the top, the tools at the left) and the open surfaces that stay (menus do not count). Fit, auto-pan, the board's own labels and legend, the value editor and the action bar use it, never the whole window, so no surface covers what they show.
+		Every surface is a labelled region, and the control it opens from says whether it is open (aria-expanded). Escape closes a menu first, then the newest transient surface, before it reaches the board; the focus goes back to where it was. A surface that opens because of the board, as the selection's panel, never takes the focus, so the board's keys keep working.
+		The action bar shows with the select tool only, over the selection and inside the free area: the other tools take taps on the board where it would sit.
 		localStorage holds only small settings, each under its own key (web_tools.circuit_simulator.recent_parts). Circuits live in IndexedDB (Store.js); milestone 1's key, web_tools.circuit_simulator, is only read for its hand-over.
 
 		CHECKLIST: adding a part or a model
@@ -1556,8 +1743,14 @@
 		4. By hand, with all four inputs: the junction dots and the touched net in the example Junctions and crossings.
 		5. node Tests/run.js names_wired_twin names_checks names_flows: names join exactly as before, and the twin joined by names still simulates as its wired twin.
 
+		CHECKLIST: adding a surface
+		1. Give it a row in the roadmap's table of step 2.7: what opens it, its place from 840 px and below, and what closes it.
+		2. Define it in App.#define_surfaces (Surfaces.define): its place, its label, escape (true for a transient one), render, and focus when a control opens it. Open it from that control (opener), so aria-expanded follows and the focus comes back.
+		3. One that stays counts in the free area by its place (Surfaces.insets): check Fit and auto-pan with it open.
+		4. By hand, at the five sizes of the layout test (MANUAL TESTS): in its place, inside the window, alone in its place, closing as its row says, with the mouse, a finger, the Pencil and the keyboard.
+
 		MANUAL TESTS before finishing
-		Every validation test passes in Node (node Tests/run.js) and in the browser (Validate in the footer).
+		Every validation test passes in Node (node Tests/run.js) and in the browser (Validate, in ⋯).
 		After an engine change, node Tests/bench.js: its counts change only for a reason the change states; compare times on one machine only. node Tests/bench.js dense times the dense reference LU on the same circuits.
 		The LED example: tap the switch, the LED lights, current dots move from + through the LED, the LED reads about 20.4 mA.
 		Place, move (wires follow), rotate, delete, undo and redo, with mouse, finger and Pencil; pinch and pan.
@@ -1565,17 +1758,18 @@
 		Quick add: /, r 4.7k, Enter places a 4.7 kΩ resistor under the pointer and keeps it ready. With the pointer off the board, the part lands on a free spot in the middle of the view and Enter places the next beside it; the arrows move the outline, R turns it, and the view follows it above the scope. r 4k7 places a 4.7 kΩ resistor, and r 4,7k says why it cannot read 4,7k and places nothing; R1 shows R1, selected.
 		Replace: in the LED example, R1 becomes an inductor on the same wires and the circuit still runs; undo brings R1 back. ? shows the keys and gestures, and Delete or Space there changes nothing on the board.
 		Wires, in the example Junctions and crossings: touch each wire (the pointer, a tap, a hovering Pencil): the rail's net is node 1 at 5.000 V, its three wires and three part ends; the crossing wire has only its own net, at 3.300 V; the only dot is at the T. With the wire tool, by mouse, finger and Pencil: drag (the bend flips as the pointer crosses the start's row or column), tap corners and end on a part's end or a wire (a T gets a dot), a tap on the last corner or Esc stops, Backspace takes back a corner; the same from the keyboard (W, arrows, Enter). Move a part by mouse, finger, Pencil and the arrow keys: only the segments next to it change, and a stub keeps a contact the move broke. Drag a segment sideways: collinear segments merge. Undo after each.
-		Turning, in the LED example, with the mouse, a finger, the Pencil (the panel's Rotate, Flip ↔, Flip ↕) and the keys (R, F, Shift + F): R1 turns about its middle and its wires go around it to its new ends; F on R1 crosses its wires over, around it; Shift + F on D1 is not made, and a toast names GND2; with GND2 selected too, they flip together. A marquee selection turns as a group. While placing, F flips the outline. Undo after each: one step.
-		Copy and paste: select R1, Ctrl + C, Ctrl + V: R2 lands one step away (or the nearest spot clear of everything), selected; again: R3 steps on. Ctrl + X, then Ctrl + D: one undo each. Paste in a new circuit (circuit menu) and in another tab (Ctrl + V and the Paste button); Copy and Paste with a finger and the Pencil. Copy text that is no circuit elsewhere, then paste: nothing, and a toast says so.
-		Errors: remove the ground, leave a capacitor alone on a node, short a source with a switch: each is named in the sidebar.
+		Turning, in the LED example, with the mouse, a finger, the Pencil (the action bar's Rotate, Flip ↔, Flip ↕) and the keys (R, F, Shift + F): R1 turns about its middle and its wires go around it to its new ends; F on R1 crosses its wires over, around it; Shift + F on D1 is not made, and a toast names GND2; with GND2 selected too, they flip together. A marquee selection turns as a group. While placing, F flips the outline. Undo after each: one step.
+		Copy and paste: select R1, Ctrl + C, Ctrl + V: R2 lands one step away (or the nearest spot clear of everything), selected; again: R3 steps on. Ctrl + X, then Ctrl + D: one undo each. Paste in a new circuit (the circuits, from the circuit's name) and in another tab (Ctrl + V and Paste in ⋯); Copy (the action bar) and Paste with a finger and the Pencil. Copy text that is no circuit elsewhere, then paste: nothing, and a toast says so.
+		Errors: remove the ground, leave a capacitor alone on a node, short a source with a switch: the status pill counts each, its list names it, and Show selects what it names.
 		Names and notes, in the example Net names and notes: it opens clean and fits above the scope; tap S1: the LED reads about 20.4 mA, P1 shows MID charge to 2.5 V, and the scope's legend reads P1 · MID and P2 · +5V; touch a +5V wire: all three +5V pieces light. With the mouse, a finger and the Pencil, place two net labels from the library: both named NET1, with open rings and notes until they touch something; rename one in its panel (a blank name is refused). Quick add vdd and label clk. A power symbol on a resistor with no source: the warning names its net, and Show selects it. The note tool (T) with every input: tap, type, tap away; Enter with T from the keyboard; drag a note, nudge it with the arrows, delete it, undo; the simulation runs on through all of it. Copy a label and paste it: it keeps its name and a toast names the net it joined.
 		Values, in the example E-series values, with the mouse, a finger and the Pencil: tap R1's 150 Ω: the value editor opens over it, 150 Ω selected (a hovering pointer or Pencil underlines it first); type 4k7, Enter: 4.7 kΩ, and one undo brings 150 Ω back; ↑ ↑ there: 180 Ω, 220 Ω, the LED dims as it goes; 4,7k is refused with the reason, and a tap elsewhere leaves 150 Ω with a toast. A tap on R1's name selects it; a drag from its value moves it. Enter with R2 selected opens its value; on a pulse source Tab goes through low, high and period. In R3's panel: 330 Ω exactly, E12 with ±10 %, the hint; − and +, ↑ ↓ in the field (the focus stays), and a drag of the slider, one undo step each. Select R1, R2, R3 and the wire: one section, Mixed; + steps each; 1k sets all three. Series None, then undo: the simulation runs on through both.
 		Reload: the circuit, its switch positions, its flipped parts, its names and notes, its parts' series, and the view come back. Save, then open the .json: it opens as a new circuit named after the saved one, its flipped parts flipped, its names, notes and series kept.
-		Circuit menu: New, rename, switch, Duplicate, Delete and Undo, an example; reload after each. A .json dropped on the board opens as a new circuit.
-		Storage: a private window or blocked storage shows "Not saved" and still works for the page's life; iPad portrait width.
-		Worker: Statistics says "a background worker" and Validate says "in a background worker". Opened from a file (Chromium refuses it a worker), the sidebar says "Runs on this page" and why, Dismiss hides it, and everything still works.
-		Adjust and measure, in the example Adjust while it runs, with the mouse, a finger and the Pencil: drag RV1's arrow while it runs: P1 steps, P2 follows with its time constant, time runs on (no restart), and one undo puts it back, also while it runs; the same with RV2 (the LED dims and brightens) and with the slider in RV2's panel; ↑ ↓ and Shift ↑ ↓ in a wiper's field and in the value editor (Tab from the resistance). Pause and turn a wiper: the readout says the new values act when it runs, and they do. Measure (M): tap the rail, then C1's wire, then R2: A, B, A − B and R2's current and power appear on the board and in the Measure section, the same text as the panels of those wires and of R2; from the keyboard: M, the arrows, Enter; a tap on empty board, or Esc, clears them, and the next Esc leaves the tool. Voltages: the rail green, 0 V grey, the scale ±5 V at the bottom left. A potentiometer from a source to ground with its wiper grounded, turned to the source's end: the error names the end of its travel, and undo loads it again.
-		The RC line example (circuit menu): it opens at 100 % on the start of the line and runs at 1 ms per second without falling behind; the scope shows five traces, each later and rounder than the one before; Statistics shows 502 unknowns, 1503 nonzeros, 0 fill-ins and 3 blocks (largest 500); Fit shows the whole line; drawing, panning, zooming and editing stay smooth. When a circuit needs more steps than the device can solve in real time, the readout says the rate reached.
+		Circuits (the circuit's name): New, rename, switch, Duplicate, Delete and Undo, an example; reload after each. A .json dropped on the board opens as a new circuit.
+		Storage: a private window or blocked storage shows the warning "Not saved" in the status pill and still works for the page's life; iPad portrait width.
+		Worker: Statistics says "a background worker" and Validate says "in a background worker". Opened from a file (Chromium refuses it a worker), the status pill's list says "Runs on this page" and why, Dismiss hides it, and everything still works.
+		Adjust and measure, in the example Adjust while it runs, with the mouse, a finger and the Pencil: drag RV1's arrow while it runs: P1 steps, P2 follows with its time constant, time runs on (no restart), and one undo puts it back, also while it runs; the same with RV2 (the LED dims and brightens) and with the slider in RV2's panel; ↑ ↓ and Shift ↑ ↓ in a wiper's field and in the value editor (Tab from the resistance). Pause and turn a wiper: the time says the new values act when it runs (whole in its surface below 840 px), and they do. Measure (M): tap the rail, then C1's wire, then R2: A, B, A − B and R2's current and power appear on the board and in the Measure panel, the same text as the panels of those wires and of R2; from the keyboard: M, the arrows, Enter; a tap on empty board, or Esc, clears them, and the next Esc leaves the tool. Voltages: the rail green, 0 V grey, the scale ±5 V at the bottom left. A potentiometer from a source to ground with its wiper grounded, turned to the source's end: the error names the end of its travel, and undo loads it again.
+		Layout (roadmap step 2.7), at 1440 × 900, 1280 × 720, an iPad in landscape (1180 × 820) and portrait (820 × 1180), and a 390 × 844 phone: every surface of the roadmap's table opens from its trigger, in its place (below 840 px the sheet, with a tab for each open surface), alone in it and clear of the controls, and closes as the table says; a part tapped where its panel opens is brought into view with its action bar; a long press on a tool shows its name and key and picks nothing; the time and the controls fit, with no words cut except the time's line, which its surface shows whole.
+		The RC line example (the circuits): it opens at 100 % on the start of the line and runs at 1 ms per second without falling behind; the scope shows five traces, each later and rounder than the one before; Statistics shows 502 unknowns, 1503 nonzeros, 0 fill-ins and 3 blocks (largest 500); Fit shows the whole line; drawing, panning, zooming and editing stay smooth. When a circuit needs more steps than the device can solve in real time, the time says the rate it reached.
 
 		DECISIONS
 		Added: the owner's first rule, scientific accuracy above speed, looks, ease of use and features.
@@ -1718,6 +1912,21 @@
 		Declined for now: tapers other than linear, a track's end resistance, and E series for potentiometers (IEC 60063 names resistors and capacitors; their own standard, IEC 60393, was not read). Part leads are not coloured by voltage: the step colours wires.
 		Measured for step 2.6 (Node 22.23.5, the development container): 74 of 74 tests; node Tests/bench.js gives the same counts as the baseline.
 		Measured for step 2.6 (headless Chrome for Testing 158 here, 168 scripted checks: step 2.5's 85, and 83 new): mouse; the keyboard alone; a finger alone and the Pencil alone at iPad portrait width; wiper drags while it runs (no restart, one undo step, the field and slider following, C1 following), the value editor on a wiper, the measure tool's readings against the panels' text and the board's, Voltages' colours and legend, a change while paused, a value change at t = 0, a structural edit, a rating changed while it runs, a 0 Ω loop and its undo, reload, Save and Open, Validate in the worker, 25 of 25; no console errors. The RC line at Fit drew 44 to 49 frames per second with Voltages off and on; a value change while it runs on its 1,022 parts took about 10 ms on the page (compile, compare, check), where every edit used to restart it.
+		Added: the board fills the window (roadmap step 2.7). The sidebar and the site bar are gone. A few small controls stay in fixed places: the circuit's name with undo and redo at the top left, the run controls with the time in the middle, ⋯ at the right, the tools with + down the left edge, and the view controls at the bottom right. Everything else is a surface that opens over the board from what it belongs to, in the place the roadmap's table gives it (Surfaces.js). From 840 px wide each place is its own; below, the left, right and bottom places are tabs of one bottom sheet, and a menu opens as a sheet. Below 600 px the controls drop their words.
+		Removed (roadmap step 2.7): layout and tooling follow infinite_canvas, added at milestone 1. infinite_canvas keeps its layout, and this tool has its own: the owner's decision of 2026-12-11.
+		Removed: the site bar, so the board gets the whole window: the owner's exception in /AGENTS.md (its Decisions). ⋯ leads back to web_tools.
+		Declined for now, the owner's decision: dragging surfaces, and docking them; step 3.1 decides whether the scope may dock. Surfaces appear and go at once, with no slide, fade or bounce.
+		Added: the board's free area (App.free_area, Surfaces.insets): the window less the band of controls at the top, the tools at the left, and the open surfaces that stay (menus do not count). Fit, auto-pan, the board's labels and voltage legend, the value editor, toasts and the action bar keep to it. A selection that a surface covers is panned into it, with room for its action bar, once nothing is being dragged.
+		Added: an action bar over the selection, with the select tool only, as the other tools take taps where it would sit: Rotate, Flip ↔, Flip ↕, Copy and Delete, for a touch screen with no keys. They left the panel and the sidebar's footer; Paste moved into ⋯.
+		Added: the measure tool takes the right place while it is picked, before a selection's panel, as its taps pin readings and select nothing. At step 2.6 its section sat above the panel in the sidebar.
+		Kept: the selection's panel takes no focus when it opens, so the board's keys (R, F, Delete, the arrows) keep working, and Tab reaches it after the tools. A surface opened from a control or a key takes the focus, and Escape gives it back to where it was: the control, or the page when / opened quick add over the board, so Space runs and pauses again.
+		Added: the tools are icons alone, used all the time and each with a key; a hint gives the name and key on hover, on focus from the keyboard, and on a long press of a finger, which then presses nothing. Elsewhere a word stands beside the icon or alone (Reset, Fit, Voltages, Current, Scope), except where the window is too narrow: below 840 px Run and Reset, and below 600 px the circuit's name, are icons with hints.
+		Added: the status pill under the run controls counts errors, warnings and notes while there are any, and lists them when tapped, with Show and Dismiss, in place of the sidebar's status box. Show ends placing or measuring first, as a jump to a part does, so the part's panel shows.
+		Added: the time button gives the time and the state in words from 840 px; below, without the speed while it runs as set; below 600 px, the time alone or what stops it. The whole line is its title and the first line of its surface, which then starts with the speed.
+		Fixed: the scope's time labels overlapped on a narrow scope and early in a run; how many it draws now follows the width they are drawn on (Scope.js).
+		Fixed: a value or a switch's move made while paused lost its note, "the change acts when it runs", when the answer to an advance asked for before the change came after it. The note now waits for an advance asked for after the change (App.#mark_pending). The race was in step 2.6's code; its checks missed it, and this step's timing hit it on every run.
+		Measured for step 2.7 (Node 22.23.5, the development container): 74 of 74 tests.
+		Measured for step 2.7 (headless Chrome for Testing 158 here, 473 scripted checks): step 2.6's 164, rewritten for the new places, and run again at a phone's 390 × 844 with a finger, the Pencil and the keyboard (124 more); and 185 new, for the surface table at 1440 × 900, 1280 × 720, an iPad in landscape (1180 × 820) and in portrait (820 × 1180), and a 390 × 844 phone, by click or tap and by keys: each surface in its place, one per place, closing as the table says; auto-pan; the action bar clear of every surface and control; hints; the focus; Validate in the worker, 25 of 25; no console errors. With the scope open, the free area as a share of the window went from 60 to 65 % at 1440 × 900, 53 to 57 % at 1280 × 720, 55 to 62 % at 1180 × 820, 55 to 59 % at 820 × 1180 and 26 to 52 % at 390 × 844; with nothing open, from 79, 76, 75, 68 and 35 % to 89, 86, 87, 87 and 76 %. With a part's panel open as well, it went down from 840 px wide (60 to 49 %, 53 to 41 % and 55 to 43 %) and up below (55 to 56 %, 26 to 48 %): the panel now sits beside the board, where the library and the panel took turns in the sidebar, and the free area is a rectangle that leaves out the whole band of controls. The board's uncovered pixels went from 62 to 59 %, 55 to 51 % and 57 to 52 % in that case.
 	*/
 
 	App.start();

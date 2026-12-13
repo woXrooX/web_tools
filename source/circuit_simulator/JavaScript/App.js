@@ -1,6 +1,18 @@
 /*
 	circuit_simulator: the app. Starts everything, keeps the document, runs the simulation against the wall clock,
-	and fills the sidebar.
+	and fills the surfaces over the board.
+
+	Layout (roadmap step 2.7). The board fills the window. A few controls are always there, each in a fixed place: the
+	circuit's name with undo and redo (top left), run or pause, reset, the time and the speed (top middle, with the
+	status pill under them while there is something to report), ⋯ (top right), the tools with + for parts (left edge),
+	and zoom, Fit, Voltages, Current and the scope (bottom right). Everything else is a surface (Surfaces.js) that
+	opens from what it belongs to: + or / the parts (left), the selection the selection's panel and the measure tool
+	its readings (right), a probe or the scope button the scope (bottom), the circuit's name the circuits and examples,
+	the time the speed and the simulation's settings, the status pill the errors, warnings and notes, ⋯ Open, Save,
+	Paste, Validate, Clear, Keys and the way back to web_tools. The board's free area (free_area: the window less the
+	controls and the open surfaces) is where Fit fits, where a part shown by a jump or a selection is brought by
+	auto-pan (#reveal_selection), and where the board's own labels go. Over the selection, with the select tool, an
+	action bar rotates, flips, copies and deletes, for a touch screen with no keys.
 
 	Simulation lifecycle. The engine runs in a background worker, or on the page when no worker can start (Runner.js), and
 	answers with snapshots of its results (Simulation.js); this file never holds the engine itself.
@@ -15,7 +27,7 @@
 	makes new ones, duplicates, deletes (with undo) and opens examples. An opened file or example becomes a new circuit:
 	nothing open is replaced, except a circuit just made by New and left untouched (pristine), which has nothing to lose.
 	Undo history belongs to the open circuit and starts fresh on every switch.
-	Failures are shown, never swallowed: storage problems stay at the top of the sidebar until storage works again, and
+	Failures are shown, never swallowed: storage problems stay in the status pill's list until storage works again, and
 	what Circuit.read repaired in the open circuit stays there until dismissed.
 
 	Nets (roadmap step 2.2): touching a wire (the pointer over it with select, a tap that selects it, or the terminal or
@@ -32,12 +44,12 @@
 	of an editing takes the undo step; leaving the field commits the text (Circuit.clean_note), and a note left empty is
 	removed. Notes are no part of the circuit: changing them never restarts the simulation (changed("notes")).
 
-	Parts (roadmap step 2.1): with nothing selected, or while a part is being placed, the sidebar shows the part library
-	(Library.js): a search field, the part being placed and how to stop, the parts placed last, and every part by
-	category. Quick add (/) opens a search box on the board: Enter places the chosen part at the pointer, or on the
-	free spot nearest the middle of the view, and keeps it ready (Editor.place_now), or jumps to a part on the board
-	named in it. ? opens the keys and gestures sheet. A part's panel offers the parts that can replace it
-	(Library.replacements).
+	Parts (roadmap step 2.1): + opens the part library (Library.js) in the left place: a search field, the part being
+	placed and how to stop, the parts placed last, and every part by category. Picking a part arms it and closes the
+	library; + then shows that a part is being placed. Quick add (/) opens its search box in the same place: Enter
+	places the chosen part at the pointer, or on the free spot nearest the middle of the view, and keeps it ready
+	(Editor.place_now), or jumps to a part on the board named in it. ? opens the keys and gestures sheet. A part's
+	panel offers the parts that can replace it (Library.replacements).
 	The parts placed last are a small setting in localStorage (#recent_key), not part of any circuit: when localStorage
 	refuses, the list lasts for this page only.
 
@@ -57,7 +69,7 @@
 	breakpoint. The measure tool (M) pins readings on the board: a tap on a wire or a part's end gives its net's voltage
 	to ground (A), a second the voltage between the two (B, and A − B), a tap on a part its currents and power; a tap on
 	empty board, or Escape, clears them. Every reading is formatted from the same live values as the panel's, so a tap
-	and the panel show the same text; the Measure section of the sidebar lists them. They stay while other tools are
+	and the panel show the same text; the measure panel lists them. They stay while other tools are
 	used, until cleared or another circuit opens. Voltages colours every wire by its voltage, from the voltage_negative
 	token through ink_faint at 0 V to voltage_positive, on a scale of ± the largest voltage since the circuit was loaded,
 	rounded up to 1, 2 or 5 times a power of ten (#voltage_scale), with its legend on the board.
@@ -66,12 +78,12 @@
 	paste (Clipboard.js); it outlives a switch to another circuit. Copy and cut also write its text, a circuit file's,
 	to the system clipboard, for other tabs. Ctrl + C, X and V work through the browser's copy, cut and paste events,
 	and the keys themselves, since some browsers skip those events when no text is selected: a key's copy or cut
-	happens at once, and a paste whose event does not come within 120 ms pastes the in-page copy. The Copy and Paste
-	buttons at the top of the sidebar's footer do the same for a touch screen with no keyboard; Paste reads the system
+	happens at once, and a paste whose event does not come within 120 ms pastes the in-page copy. Copy in the action bar
+	over the selection and Paste in ⋯ do the same for a touch screen with no keyboard; Paste reads the system
 	clipboard where the browser allows, else pastes the in-page copy. Pasted text that is the in-page copy's own (the
 	same text) pastes the in-page copy, which becomes the copies just pasted, so the next paste steps on from them;
-	other circuit text becomes the in-page copy, and what Circuit.read repaired in it stays in the sidebar until
-	dismissed. Text that is no circuit pastes nothing, and says so.
+	other circuit text becomes the in-page copy, and what Circuit.read repaired in it stays in the status pill's list
+	until dismissed. Text that is no circuit pastes nothing, and says so.
 */
 class App {
 	/////////////////////////// Static
@@ -104,13 +116,19 @@ class App {
 		restart: "M393-132q-103-29-168-113.5T160-440q0-57 19-108.5t54-94.5q11-12 27-12.5t29 12.5q11 11 11.5 27T290-586q-24 31-37 68t-13 78q0 81 47.5 144.5T410-209q13 4 21.5 15t8.5 24q0 20-14 31.5t-33 6.5Zm174 0q-19 5-33-7t-14-32q0-12 8.5-23t21.5-15q75-24 122.5-87T720-440q0-100-70-170t-170-70h-3l16 16q11 11 11 28t-11 28q-11 11-28 11t-28-11l-84-84q-6-6-8.5-13t-2.5-15q0-8 2.5-15t8.5-13l84-84q11-11 28-11t28 11q11 11 11 28t-11 28l-16 16h3q134 0 227 93t93 227q0 109-65 194T567-132Z",
 		verified: "m438-452-58-57q-11-11-27.5-11T324-508q-11 11-11 28t11 28l86 86q12 12 28 12t28-12l170-170q12-12 11.5-28T636-592q-12-12-28.5-12.5T579-593L438-452ZM326-90l-58-98-110-24q-15-3-24-15.5t-7-27.5l11-113-75-86q-10-11-10-26t10-26l75-86-11-113q-2-15 7-27.5t24-15.5l110-24 58-98q8-13 22-17.5t28 1.5l104 44 104-44q14-6 28-1.5t22 17.5l58 98 110 24q15 3 24 15.5t7 27.5l-11 113 75 86q10 11 10 26t-10 26l-75 86 11 113q2 15-7 27.5T802-212l-110 24-58 98q-8 13-22 17.5T584-74l-104-44-104 44q-14 6-28 1.5T326-90Z",
 		close: "M480-424 284-228q-11 11-28 11t-28-11q-11-11-11-28t11-28l196-196-196-196q-11-11-11-28t11-28q11-11 28-11t28 11l196 196 196-196q11-11 28-11t28 11q11 11 11 28t-11 28L536-480l196 196q11 11 11 28t-11 28q-11 11-28 11t-28-11L480-424Z",
-		collapse: "m432-480 156 156q11 11 11 28t-11 28q-11 11-28 11t-28-11L348-452q-6-6-8.5-13t-2.5-15q0-8 2.5-15t8.5-13l184-184q11-11 28-11t28 11q11 11 11 28t-11 28L432-480Z",
 		undo: "M320-200q-17 0-28.5-11.5T280-240q0-17 11.5-28.5T320-280h244q63 0 109.5-40T720-420q0-60-46.5-100T564-560H312l76 76q11 11 11 28t-11 28q-11 11-28 11t-28-11L188-572q-6-6-8.5-13t-2.5-15q0-8 2.5-15t8.5-13l144-144q11-11 28-11t28 11q11 11 11 28t-11 28l-76 76h252q97 0 166.5 63T800-420q0 94-69.5 157T564-200H320Z",
 		redo: "M648-560H396q-63 0-109.5 40T240-420q0 60 46.5 100T396-280h244q17 0 28.5 11.5T680-240q0 17-11.5 28.5T640-200H396q-97 0-166.5-63T160-420q0-94 69.5-157T396-640h252l-76-76q-11-11-11-28t11-28q11-11 28-11t28 11l144 144q6 6 8.5 13t2.5 15q0 8-2.5 15t-8.5 13L628-428q-11 11-28 11t-28-11q-11-11-11-28t11-28l76-76Z",
 		zoom_out: "M240-440q-17 0-28.5-11.5T200-480q0-17 11.5-28.5T240-520h480q17 0 28.5 11.5T760-480q0 17-11.5 28.5T720-440H240Z",
 		zoom_in: "M440-440H240q-17 0-28.5-11.5T200-480q0-17 11.5-28.5T240-520h200v-200q0-17 11.5-28.5T480-760q17 0 28.5 11.5T520-720v200h200q17 0 28.5 11.5T760-480q0 17-11.5 28.5T720-440H520v200q0 17-11.5 28.5T480-200q-17 0-28.5-11.5T440-240v-200Z",
 		expand: "M480-361q-8 0-15-2.5t-13-8.5L268-556q-11-11-11-28t11-28q11-11 28-11t28 11l156 156 156-156q11-11 28-11t28 11q11 11 11 28t-11 28L508-372q-6 6-13 8.5t-15 2.5Z",
-		keyboard: "M160-200q-33 0-56.5-23.5T80-280v-400q0-33 23.5-56.5T160-760h640q33 0 56.5 23.5T880-680v400q0 33-23.5 56.5T800-200H160Zm200-120h240q17 0 28.5-11.5T640-360q0-17-11.5-28.5T600-400H360q-17 0-28.5 11.5T320-360q0 17 11.5 28.5T360-320ZM240-560q17 0 28.5-11.5T280-600q0-17-11.5-28.5T240-640q-17 0-28.5 11.5T200-600q0 17 11.5 28.5T240-560Zm120 0q17 0 28.5-11.5T400-600q0-17-11.5-28.5T360-640q-17 0-28.5 11.5T320-600q0 17 11.5 28.5T360-560Zm120 0q17 0 28.5-11.5T520-600q0-17-11.5-28.5T480-640q-17 0-28.5 11.5T440-600q0 17 11.5 28.5T480-560Zm120 0q17 0 28.5-11.5T640-600q0-17-11.5-28.5T600-640q-17 0-28.5 11.5T560-600q0 17 11.5 28.5T600-560Zm120 0q17 0 28.5-11.5T760-600q0-17-11.5-28.5T720-640q-17 0-28.5 11.5T680-600q0 17 11.5 28.5T720-560ZM240-440q17 0 28.5-11.5T280-480q0-17-11.5-28.5T240-520q-17 0-28.5 11.5T200-480q0 17 11.5 28.5T240-440Zm120 0q17 0 28.5-11.5T400-480q0-17-11.5-28.5T360-520q-17 0-28.5 11.5T320-480q0 17 11.5 28.5T360-440Zm120 0q17 0 28.5-11.5T520-480q0-17-11.5-28.5T480-520q-17 0-28.5 11.5T440-480q0 17 11.5 28.5T480-440Zm120 0q17 0 28.5-11.5T640-480q0-17-11.5-28.5T600-520q-17 0-28.5 11.5T560-480q0 17 11.5 28.5T600-440Zm120 0q17 0 28.5-11.5T760-480q0-17-11.5-28.5T720-520q-17 0-28.5 11.5T680-480q0 17 11.5 28.5T720-440Z"
+		keyboard: "M160-200q-33 0-56.5-23.5T80-280v-400q0-33 23.5-56.5T160-760h640q33 0 56.5 23.5T880-680v400q0 33-23.5 56.5T800-200H160Zm200-120h240q17 0 28.5-11.5T640-360q0-17-11.5-28.5T600-400H360q-17 0-28.5 11.5T320-360q0 17 11.5 28.5T360-320ZM240-560q17 0 28.5-11.5T280-600q0-17-11.5-28.5T240-640q-17 0-28.5 11.5T200-600q0 17 11.5 28.5T240-560Zm120 0q17 0 28.5-11.5T400-600q0-17-11.5-28.5T360-640q-17 0-28.5 11.5T320-600q0 17 11.5 28.5T360-560Zm120 0q17 0 28.5-11.5T520-600q0-17-11.5-28.5T480-640q-17 0-28.5 11.5T440-600q0 17 11.5 28.5T480-560Zm120 0q17 0 28.5-11.5T640-600q0-17-11.5-28.5T600-640q-17 0-28.5 11.5T560-600q0 17 11.5 28.5T600-560Zm120 0q17 0 28.5-11.5T760-600q0-17-11.5-28.5T720-640q-17 0-28.5 11.5T680-600q0 17 11.5 28.5T720-560ZM240-440q17 0 28.5-11.5T280-480q0-17-11.5-28.5T240-520q-17 0-28.5 11.5T200-480q0 17 11.5 28.5T240-440Zm120 0q17 0 28.5-11.5T400-480q0-17-11.5-28.5T360-520q-17 0-28.5 11.5T320-480q0 17 11.5 28.5T360-440Zm120 0q17 0 28.5-11.5T520-480q0-17-11.5-28.5T480-520q-17 0-28.5 11.5T440-480q0 17 11.5 28.5T480-440Zm120 0q17 0 28.5-11.5T640-480q0-17-11.5-28.5T600-520q-17 0-28.5 11.5T560-480q0 17 11.5 28.5T600-440Zm120 0q17 0 28.5-11.5T760-480q0-17-11.5-28.5T720-520q-17 0-28.5 11.5T680-480q0 17 11.5 28.5T720-440Z",
+		// Roadmap step 2.7: ⋯ and its actions, from the same set as infinite_canvas's.
+		more: "M240-400q-33 0-56.5-23.5T160-480q0-33 23.5-56.5T240-560q33 0 56.5 23.5T320-480q0 33-23.5 56.5T240-400Zm240 0q-33 0-56.5-23.5T400-480q0-33 23.5-56.5T480-560q33 0 56.5 23.5T560-480q0 33-23.5 56.5T480-400Zm240 0q-33 0-56.5-23.5T640-480q0-33 23.5-56.5T720-560q33 0 56.5 23.5T800-480q0 33-23.5 56.5T720-400Z",
+		open_folder: "M160-160q-33 0-56.5-23.5T80-240v-480q0-33 23.5-56.5T160-800h207q16 0 30.5 6t25.5 17l57 57h360q17 0 28.5 11.5T880-680q0 17-11.5 28.5T840-640H314q-62 0-108 39t-46 99v262l79-263q8-26 29.5-41.5T316-560h516q41 0 64.5 32.5T909-457l-72 240q-8 26-29.5 41.5T760-160H160Z",
+		save: "M200-120q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h447q16 0 30.5 6t25.5 17l114 114q11 11 17 25.5t6 30.5v447q0 33-23.5 56.5T760-120H200Zm280-120q50 0 85-35t35-85q0-50-35-85t-85-35q-50 0-85 35t-35 85q0 50 35 85t85 35ZM280-560h280q17 0 28.5-11.5T600-600v-80q0-17-11.5-28.5T560-720H280q-17 0-28.5 11.5T240-680v80q0 17 11.5 28.5T280-560Z",
+		paste: "M200-120q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h167q11-35 43-57.5t70-22.5q40 0 71.5 22.5T594-840h166q33 0 56.5 23.5T840-760v560q0 33-23.5 56.5T760-120H200Zm0-80h560v-560h-80v80q0 17-11.5 28.5T640-640H320q-17 0-28.5-11.5T280-680v-80h-80v560Zm280-560q17 0 28.5-11.5T520-800q0-17-11.5-28.5T480-840q-17 0-28.5 11.5T440-800q0 17 11.5 28.5T480-760Z",
+		trash: "M280-120q-33 0-56.5-23.5T200-200v-520q-17 0-28.5-11.5T160-760q0-17 11.5-28.5T200-800h160q0-17 11.5-28.5T400-840h160q17 0 28.5 11.5T600-800h160q17 0 28.5 11.5T800-760q0 17-11.5 28.5T760-720v520q0 33-23.5 56.5T680-120H280Zm120-160q17 0 28.5-11.5T440-320v-280q0-17-11.5-28.5T400-640q-17 0-28.5 11.5T360-600v280q0 17 11.5 28.5T400-280Zm160 0q17 0 28.5-11.5T600-320v-280q0-17-11.5-28.5T560-640q-17 0-28.5 11.5T520-600v280q0 17 11.5 28.5T560-280Z",
+		home: "M160-200v-360q0-19 8.5-36t23.5-28l240-180q21-16 48-16t48 16l240 180q15 11 23.5 28t8.5 36v360q0 33-23.5 56.5T720-120H600q-17 0-28.5-11.5T560-160v-200q0-17-11.5-28.5T520-400h-80q-17 0-28.5 11.5T400-360v200q0 17-11.5 28.5T360-120H240q-33 0-56.5-23.5T160-200Z"
 	};
 
 	static #elements = {};
@@ -140,7 +158,7 @@ class App {
 	// The part types placed last, newest first (Library.recent), kept under #recent_key.
 	static #recent = [];
 	static #recent_key = "web_tools.circuit_simulator.recent_parts";
-	// The sidebar library's search text, kept while the panel is drawn again, and the library's live parts: { armed, body }.
+	// The library's search text, kept while it is drawn again and between openings, and the library's live parts: { armed, body }.
 	static #library_query = '';
 	static #library = null;
 	// Quick add: the grid point under the pointer when it opened (or null), its results, and the chosen one.
@@ -162,10 +180,20 @@ class App {
 	static #value_editing = null;
 	// What the simulation was loaded with (roadmap step 2.6): { options, max_step }, so an edit that changes neither goes on at a breakpoint (#update); null when nothing is loaded.
 	static #loaded = null;
-	// True from values or a switch's move sent while paused until the next stretch of circuit time is solved: the readout says the change acts when it runs.
+	// True from values or a switch's move sent while paused until a stretch of circuit time asked for after it is solved: the readout says the change acts when it runs.
 	static #pending_values = false;
+	// The stretch asked for before that change and still being solved when it was sent: its answer leaves the flag (#answer).
+	static #pending_request = null;
+	// The time and the state in words, whole: the time button shows as much of it as fits (#update_readout).
+	static #time_line = '';
 	// The largest voltage of any node, in magnitude, since the circuit was loaded: the wire colours' scale (#voltage_scale).
 	static #voltage_peak = 0;
+	// The open circuit's probes as last counted: one more opens the scope (roadmap step 2.7).
+	static #probe_count = 0;
+	// A selection to bring into the free area once nothing is being dragged (#reveal_selection).
+	static #reveal_pending = false;
+	// The status pill's text as last shown, so a change of its size lays the surfaces out again.
+	static #status_text = '';
 	// What the measure tool pins on the board (measure_at): a and b, each { point: a grid point, key: a point of its net that compile registers } or null, and parts, part ids.
 	static #measure = { a: null, b: null, parts: [] };
 	// Material Symbols' title icon, as infinite_canvas's text tool has it, for the note tool.
@@ -183,7 +211,7 @@ class App {
 
 	// Builds the page, then opens the circuit that was opened last (#open_first).
 	static async start() {
-		for (const id of ["board", "viewport", "scope", "scope_canvas", "scope_window", "scope_toggle", "tool_grid", "run_button", "reset_button", "rate_select", "status_box", "context_panel", "readout", "empty", "empty_example", "undo_button", "redo_button", "zoom_out", "zoom_in", "zoom_label", "fit_button", "voltages_button", "dots_button", "open_button", "save_button", "validate_button", "clear_button", "file_input", "collapse_button", "validation_dialog", "validation_body", "validation_run", "validation_close", "validation_summary", "circuit_button", "circuit_name", "circuit_menu", "circuit_rename", "circuit_list", "circuit_new", "circuit_duplicate", "circuit_delete", "example_list", "toast", "toast_message", "toast_action", "quick_add", "quick_input", "quick_results", "quick_note", "shortcuts_button", "shortcuts_dialog", "shortcuts_close", "copy_button", "paste_button", "value_editor", "value_label", "value_input", "value_error"])
+		for (const id of ["board", "viewport", "scope_box", "scope_canvas", "scope_window", "tool_grid", "add_button", "run_button", "reset_button", "time_button", "time_text", "status_pill", "menu_button", "readout", "empty", "empty_example", "undo_button", "redo_button", "view_pill", "zoom_out", "zoom_in", "zoom_label", "fit_button", "voltages_button", "dots_button", "scope_button", "file_input", "validation_dialog", "validation_body", "validation_run", "validation_close", "validation_summary", "circuit_button", "circuit_name", "toast", "toast_message", "toast_action", "quick_add", "quick_input", "quick_results", "quick_note", "shortcuts_dialog", "shortcuts_close", "value_editor", "value_label", "value_input", "value_error", "action_bar", "action_rotate", "action_flip_x", "action_flip_y", "action_copy", "action_delete", "hint", "sheet_tabs", "place_left", "place_right", "place_bottom", "place_top_left", "place_top_right", "place_under_run"])
 			this.#elements[id] = document.getElementById(id);
 		this.document = Circuit.empty();
 		this.#recent = this.#read_recent();
@@ -191,10 +219,12 @@ class App {
 		Scope.start(this.#elements.scope_canvas);
 		Editor.start(this.#elements.board);
 		this.#build_chrome();
+		this.#define_surfaces();
+		const elements = this.#elements;
+		Surfaces.start({ places: { left: elements.place_left, right: elements.place_right, bottom: elements.place_bottom, top_left: elements.place_top_left, top_right: elements.place_top_right, under_run: elements.place_under_run }, tabs: elements.sheet_tabs, hint: elements.hint, status: elements.status_pill, view: elements.view_pill }, () => this.#surfaces_changed(), (name) => this.#svg(name));
 		this.#bind();
 		new ResizeObserver(() => {
 			Board.resize();
-			Scope.resize();
 			this.request_draw();
 		}).observe(this.#elements.viewport);
 		new ResizeObserver(() => {
@@ -235,6 +265,7 @@ class App {
 		}
 		if (kind === "edit" || kind === "values") this.#update();
 		if (kind === "probes") this.#reset_scope();
+		this.#count_probes();
 		if (kind === "edit" || kind === "values" || kind === "series" || kind === "probes" || kind === "notes") this.#pristine = false;
 		this.#schedule_save(true);
 		if (kind === "values" || kind === "series") {
@@ -253,9 +284,11 @@ class App {
 		this.request_draw();
 	}
 
+	// The selection changed: its panel follows, and once nothing is being dragged it is brought into the free area.
 	static selection_changed() {
 		this.refresh_panel();
 		this.#update_chrome();
+		this.#reveal_pending = Editor.selection.size > 0;
 		this.request_draw();
 	}
 
@@ -266,71 +299,75 @@ class App {
 			button.classList.toggle("on", on);
 			button.setAttribute("aria-pressed", String(on));
 		}
+		// + shows that a part is being placed: its hint says which, and how to stop.
+		const add = this.#elements.add_button;
+		const placing = Editor.tool === "place";
+		add.classList.toggle("on", placing);
+		add.dataset.hint = placing ? "Placing " + Parts.types[Editor.placing].label + " · Esc stops" : "Parts · /";
 		// The library's part being placed: the same type with the same values, and the same name when a result gives one.
 		const values = JSON.stringify(Editor.placing_values || {});
-		for (const button of this.#elements.context_panel.querySelectorAll("[data-part]")) {
+		const library = Surfaces.body("library");
+		for (const button of library ? library.querySelectorAll("[data-part]") : []) {
 			const on = Editor.tool === "place" && Editor.placing === button.dataset.part && (button.dataset.values || "{}") === values && (button.dataset.name === undefined || button.dataset.name === Editor.placing_name);
 			button.classList.toggle("on", on);
 			button.setAttribute("aria-pressed", String(on));
 		}
 		this.#render_armed();
+		// The action bar goes with the select tool, at once: the next tap may come before the next frame.
+		this.#place_action_bar();
 	}
 
 	/*
-		Quick add: a search box on the board. Enter places the chosen part at the pointer as it was when the box opened
-		(or on the free spot nearest the middle of the view) and keeps it ready, or jumps to the part on the board it
-		names.
+		Quick add: a search box in the left place, where the parts open (roadmap step 2.7). Enter places the chosen part
+		at the pointer as it was when the box opened (or on the free spot nearest the middle of the view) and keeps it
+		ready, or jumps to the part on the board it names.
 	*/
 	static open_quick_add() {
 		const elements = this.#elements;
 		if (elements.validation_dialog.open || elements.shortcuts_dialog.open) return;
-		this.#close_menu();
 		this.#quick.grid = Editor.pointer_grid();
 		this.#quick.active = 0;
 		elements.quick_input.value = '';
-		elements.quick_add.hidden = false;
-		this.#render_quick();
-		elements.quick_input.focus();
+		Surfaces.open("quick", { opener: elements.add_button, focus: true });
 	}
 
 	static close_quick_add() {
-		const elements = this.#elements;
-		if (elements.quick_add.hidden) return;
-		elements.quick_add.hidden = true;
-		if (document.activeElement && elements.quick_add.contains(document.activeElement)) document.activeElement.blur();
+		Surfaces.close("quick");
 	}
 
-	// The keys and gestures sheet (? or the keyboard button).
+	// The keys and gestures sheet (? or Keys in ⋯).
 	static open_shortcuts() {
 		const elements = this.#elements;
-		this.close_quick_add();
-		this.#close_menu();
+		Surfaces.close_transient();
 		if (!elements.validation_dialog.open && !elements.shortcuts_dialog.open) elements.shortcuts_dialog.showModal();
 	}
 
-	// Shows a part on the board: in the middle of the view above the scope, at 100 % or closer, and selected.
+	// Shows a part on the board: in the middle of the free area, at 100 % or closer, and selected.
 	static jump_to(id) {
 		const part = this.document.parts.find((item) => item.id === id);
 		if (!part) return;
 		const box = Parts.bounds(part);
 		const zoom = Math.max(Board.view.zoom, 1);
-		Board.view = { zoom: zoom, x: Board.width / 2 - (box.left + box.right) / 2 * Board.grid * zoom, y: (Board.height - this.covered_bottom()) / 2 - (box.top + box.bottom) / 2 * Board.grid * zoom };
+		const free = this.free_area();
+		Board.view = { zoom: zoom, x: (free.left + Board.width - free.right) / 2 - (box.left + box.right) / 2 * Board.grid * zoom, y: (free.top + Board.height - free.bottom) / 2 - (box.top + box.bottom) / 2 * Board.grid * zoom };
 		if (Editor.tool !== "select") Editor.set_tool("select");
 		Editor.select([part.id]);
+		this.#reveal_pending = false;
 		this.view_changed();
 	}
 
-	// Shows the whole circuit (Board.fit) in the part of the board the scope leaves free; the scope shows as soon as the circuit has a probe.
+	// Shows the whole circuit (Board.fit) in the free area.
 	static fit() {
-		this.#elements.scope.hidden = !this.document.probes.length;
-		Board.fit(this.document, this.covered_bottom());
+		Board.fit(this.document, this.free_area());
 	}
 
-	// Board pixels at the bottom that the scope covers (0 while it is hidden), so the keyboard's outline stays above it.
-	static covered_bottom() {
-		const scope = this.#elements.scope;
-		if (!scope || scope.hidden) return 0;
-		return Math.max(0, this.#elements.board.getBoundingClientRect().bottom - scope.getBoundingClientRect().top);
+	/*
+		The board's free area (roadmap step 2.7): board pixels from each edge that the always-there controls and the
+		open surfaces cover, { left, top, right, bottom } (Surfaces.insets; the board fills the window, so its pixels
+		are the window's). Fit, auto-pan, the keyboard's outline and the board's own labels stay inside it.
+	*/
+	static free_area() {
+		return Surfaces.insets();
 	}
 
 	// A part was placed: it becomes the newest of the recent parts.
@@ -354,13 +391,14 @@ class App {
 	}
 
 	/*
-		Readies a selected note's text to type (Editor's note tool): the sidebar opens when it is collapsed, and the note's
-		text field takes the focus with its text selected, so typing replaces it.
+		Readies a selected note's text to type (Editor's note tool): its panel shows (in the sheet, its tab), and the
+		note's text field takes the focus with its text selected, so typing replaces it.
 	*/
 	static edit_note(id) {
-		if (document.body.classList.contains("collapsed")) this.#set_collapsed(false);
-		const area = this.#elements.context_panel.querySelector("textarea[data-note]");
+		const body = Surfaces.body("selection");
+		const area = body ? body.querySelector("textarea[data-note]") : null;
 		if (!area || area.dataset.note !== id) return;
+		Surfaces.show("selection");
 		area.focus();
 		area.select();
 	}
@@ -461,7 +499,7 @@ class App {
 		}
 		else {
 			Runner.set_switch(part.id, Boolean(part.values.closed));
-			if (!this.running) this.#pending_values = true;
+			if (!this.running) this.#mark_pending();
 			// The netlist the simulation now runs, for the next edit's changes (#update): only the switch differs.
 			this.compiled = compiled;
 		}
@@ -560,7 +598,7 @@ class App {
 		setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 	}
 
-	// Opens a saved .json as a new circuit, named after its name field or the file. What the loader repaired shows in the sidebar.
+	// Opens a saved .json as a new circuit, named after its name field or the file. What the loader repaired shows in the status pill.
 	static async open_file(file) {
 		let data = null;
 		try {
@@ -668,52 +706,17 @@ class App {
 	}
 
 	/*
-		The sidebar's middle: the selection's values, live readings, ratings and model; or, with nothing selected or a
-		part being placed, the part library and the simulation settings.
+		The right place (roadmap step 2.7) follows the board: the measure panel while the measure tool is picked, as its
+		taps pin readings and select nothing; else the selection's panel (its values, live readings, ratings and model)
+		while something is selected; else the measure panel while readings stay pinned; else nothing. The status pill
+		follows too.
 	*/
 	static refresh_panel() {
-		const panel = this.#elements.context_panel;
-		this.#live_fields = [];
-		this.#value_views = [];
-		panel.replaceChildren();
 		this.#render_status();
-		if (Editor.tool === "measure" || this.measuring()) this.#render_measure(panel);
-		const circuit = this.document;
-		const selected = Array.from(Editor.selection);
-		if (!selected.length || Editor.tool === "place") {
-			this.#render_library(panel);
-			this.#render_settings(panel);
-			return;
-		}
-		if (selected.length > 1) {
-			panel.append(this.#make('p', { class: "context_label" }, [selected.length + " items"]));
-			// Several parts of one type (roadmap step 2.5): their values together. Wires, probes and notes in the selection do not count.
-			const chosen = circuit.parts.filter((part) => Editor.selection.has(part.id));
-			const kinds = new Set(chosen.map((part) => part.type));
-			if (chosen.length > 1 && kinds.size === 1 && Parts.types[chosen[0].type].values.length) panel.append(this.#values_section(chosen));
-			else if (kinds.size > 1 && chosen.some((part) => Parts.types[part.type].values.length)) panel.append(this.#make('p', { class: "about" }, ["Select parts of one kind, as several resistors, to set their values together."]));
-			panel.append(this.#turn_row());
-			panel.append(this.#make('p', { class: "about" }, ["They turn and flip as a group, about their middle, with their wires attached. Copy takes them with the wires between their parts."]));
-			return;
-		}
-		const id = selected[0];
-		const part = circuit.parts.find((item) => item.id === id);
-		if (part) {
-			this.#render_part(panel, part);
-			return;
-		}
-		const wire = circuit.wires.find((item) => item.id === id);
-		if (wire) {
-			this.#render_wire(panel, wire);
-			return;
-		}
-		const probe = circuit.probes.find((item) => item.id === id);
-		if (probe) {
-			this.#render_probe(panel, probe);
-			return;
-		}
-		const note = circuit.notes.find((item) => item.id === id);
-		if (note) this.#render_note(panel, note);
+		if (Editor.tool === "measure") Surfaces.open("measure");
+		else if (Editor.selection.size && Editor.tool !== "place") Surfaces.open("selection");
+		else if (this.measuring()) Surfaces.open("measure");
+		else Surfaces.close_place("right");
 	}
 
 
@@ -788,12 +791,16 @@ class App {
 		Editor.clear_history();
 		Editor.selection = new Set();
 		Editor.set_tool(Editor.tool, Editor.placing, Editor.placing_values, Editor.placing_name);
+		// Menus and the parts close; the scope shows when the circuit has probes, before Fit, which leaves it room.
+		Surfaces.close_transient();
+		this.#probe_count = this.document.probes.length;
+		if (this.#probe_count) Surfaces.open("scope");
+		else Surfaces.close("scope");
 		if (this.document.view) Board.view = Object.assign({}, this.document.view);
 		else {
 			this.fit();
 			this.document.view = Object.assign({}, Board.view);
 		}
-		this.#elements.rate_select.value = String(this.document.settings.rate);
 		this.#measure = { a: null, b: null, parts: [] };
 		this.#show_name();
 		this.#rebuild();
@@ -845,7 +852,10 @@ class App {
 	}
 
 	static #show_name() {
-		this.#elements.circuit_name.textContent = this.record.name;
+		const elements = this.#elements;
+		elements.circuit_name.textContent = this.record.name;
+		elements.circuit_button.setAttribute("aria-label", "Circuits: " + this.record.name);
+		elements.circuit_button.dataset.hint = "Circuits · " + this.record.name;
 		document.title = this.record.name + " – circuit simulator";
 	}
 
@@ -906,13 +916,21 @@ class App {
 		elements.toast_action.hidden = !action;
 		this.#toast_action = action;
 		elements.toast.hidden = false;
+		this.#place_toast();
 		clearTimeout(this.#toast_timer);
 		this.#toast_timer = setTimeout(() => {
 			elements.toast.hidden = true;
 		}, action ? 6000 : 3000);
 	}
 
-	// Puts the in-page copy's text on the system clipboard as well, for Ctrl + V, the Paste button and other tabs.
+	// A toast below 840 px goes above an open menu, a sheet at the bottom; elsewhere its style places it (index.html).
+	static #place_toast() {
+		const toast = this.#elements.toast;
+		const menu = Surfaces.menu_height();
+		toast.style.bottom = !toast.hidden && menu ? Math.max(this.free_area().bottom + 68, menu + 12) + "px" : '';
+	}
+
+	// Puts the in-page copy's text on the system clipboard as well, for Ctrl + V, Paste in ⋯ and other tabs.
 	static #share() {
 		this.#clipboard_text = Clipboard.text(this.#clipboard);
 		if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(this.#clipboard_text).catch(() => {});
@@ -971,43 +989,10 @@ class App {
 		return Boolean(target && target.closest && target.closest("input, textarea, select, dialog, [contenteditable]"));
 	}
 
-	// Whether text is selected on the page (a note in the sidebar, say), which Ctrl + C then copies as text.
+	// Whether text is selected on the page (a note in its panel, say), which Ctrl + C then copies as text.
 	static #text_selected() {
 		const selection = window.getSelection ? window.getSelection() : null;
 		return Boolean(selection && !selection.isCollapsed && selection.toString().trim());
-	}
-
-	// The circuit menu: the open circuit's name, every circuit (by name), New, Duplicate, Delete, and the examples.
-	static async #open_menu() {
-		const elements = this.#elements;
-		await this.#save();
-		elements.circuit_rename.value = this.record.name;
-		let records = [this.record];
-		try {
-			records = await Store.list();
-		}
-		catch (error) {
-			this.#storage_failed("failed", "Your circuits could not be read from browser storage.", error);
-		}
-		elements.circuit_list.replaceChildren();
-		for (const record of records) {
-			const open = record.id === this.record.id;
-			const row = this.#make("button", { type: "button", class: "circuit_row" + (open ? " on" : '') }, [this.#make("span", { class: "label" }, [open ? this.record.name : record.name]), this.#make("span", { class: "time" }, [open ? "open" : this.#relative_time(record.updated)])]);
-			row.addEventListener("click", () => {
-				this.#close_menu();
-				this.switch_to(record.id);
-			});
-			elements.circuit_list.append(row);
-		}
-		elements.circuit_menu.hidden = false;
-		elements.circuit_button.setAttribute("aria-expanded", "true");
-	}
-
-	static #close_menu() {
-		const elements = this.#elements;
-		if (elements.circuit_menu.hidden) return;
-		elements.circuit_menu.hidden = true;
-		elements.circuit_button.setAttribute("aria-expanded", "false");
 	}
 
 	static #relative_time(time) {
@@ -1032,6 +1017,7 @@ class App {
 		this.#request = null;
 		this.#loaded = null;
 		this.#pending_values = false;
+		this.#pending_request = null;
 		this.#voltage_peak = 0;
 		this.#set_scope_window();
 		Scope.clear();
@@ -1075,12 +1061,12 @@ class App {
 		}
 		if (changes.length) {
 			Runner.set_values(changes);
-			if (!this.running) this.#pending_values = true;
+			if (!this.running) this.#mark_pending();
 		}
 		this.#update_live();
 	}
 
-	// The sidebar's errors, warnings and notes for a compiled circuit and its structural check: the check's and the names', the open parts and lone markers, and each part's own rule (valid).
+	// The status pill's errors, warnings and notes for a compiled circuit and its structural check: the check's and the names', the open parts and lone markers, and each part's own rule (valid).
 	static #status(compiled, check) {
 		const circuit = this.document;
 		const notices = compiled.open_parts.map((id) => ({ message: id + " has an end that reaches no other part and no ground, so no current flows through it. It is left out of the simulation.", parts: [id] }));
@@ -1149,7 +1135,10 @@ class App {
 		}
 		this.simulation = { now: message.now, stats: message.stats, voltages: message.voltages, measurements: message.measurements };
 		for (const voltage of message.voltages) this.#voltage_peak = Math.max(this.#voltage_peak, Math.abs(voltage));
-		if (message.command === "advance") this.#pending_values = false;
+		if (message.command === "advance" && request !== this.#pending_request) {
+			this.#pending_values = false;
+			this.#pending_request = null;
+		}
 		this.#update_live();
 		if (message.command === "load") {
 			this.#loading = false;
@@ -1195,6 +1184,12 @@ class App {
 		Runner.advance(until, this.#budgets[Runner.place]);
 	}
 
+	// Values or a switch's move sent while paused: the readout says so until a stretch asked for after them is solved.
+	static #mark_pending() {
+		this.#pending_values = true;
+		this.#pending_request = this.#request;
+	}
+
 	// Every part's reading, its rating checks and the wire currents, from the latest snapshot.
 	static #update_live() {
 		const simulation = this.simulation;
@@ -1233,10 +1228,17 @@ class App {
 			this.#advance_dots(elapsed);
 			this.#needs_draw = true;
 		}
+		// A selection is brought into the free area once nothing is being dragged (#reveal_selection).
+		if (this.#reveal_pending && !Editor.busy()) {
+			this.#reveal_pending = false;
+			this.#reveal_selection();
+		}
 		if (this.#needs_draw) {
 			this.#needs_draw = false;
 			this.#draw();
 		}
+		// The fields of surfaces that were closed or drawn again are gone from the page: they are dropped here.
+		this.#live_fields = this.#live_fields.filter((field) => field.element.isConnected);
 		for (const field of this.#live_fields) field.element.textContent = field.read();
 		this.#update_readout();
 		requestAnimationFrame((next) => this.#frame(next));
@@ -1299,12 +1301,13 @@ class App {
 			trace_colors: this.#trace_colors(),
 			measure: editing ? null : this.#measure_scene(),
 			voltage_scale: this.document.settings.voltages ? this.#voltage_scale() : null,
-			covered_bottom: this.covered_bottom()
+			free: this.free_area(),
+			// On a phone the view controls sit at the bottom left of the free area too: the legend goes above them.
+			legend_lift: Surfaces.compact ? this.#elements.view_pill.offsetHeight + 8 : 0
 		});
-		const show_scope = this.document.probes.length > 0;
-		this.#elements.scope.hidden = !show_scope;
-		if (show_scope && !this.#elements.scope.classList.contains("folded")) Scope.draw(this.document.probes, this.#trace_colors(), this.#probe_names());
+		if (Surfaces.shown("scope")) Scope.draw(this.document.probes, this.#trace_colors(), this.#probe_names());
 		this.#place_value_editor();
+		this.#place_action_bar();
 	}
 
 	// The names of the probes' nets, Map(probe id -> name), for the probes on a named net: the scope's legend shows them.
@@ -1446,23 +1449,45 @@ class App {
 		return node === 0 ? "ground (node 0)" : number;
 	}
 
+	/*
+		The run pill's time and state (roadmap step 2.7), and the board's readout at the top left of the free area: the
+		wire being drawn, the part being placed, the pointer's voltage.
+	*/
 	static #update_readout() {
+		const simulation = this.simulation;
+		const time = [];
+		let why = '';
+		if (simulation) time.push("t = " + Units.readout(simulation.now, "second", 4));
+		if (this.status.failure) time.push("stopped");
+		else if (this.status.errors.length) time.push("not simulated");
+		else if (!simulation && this.#loading) time.push("solving the operating point…");
+		else if (!simulation) time.push("nothing to simulate");
+		else if (!this.running) time.push(this.#pending_values ? "paused: the change acts when it runs" : "paused");
+		let as_set = false;
+		if (simulation && this.running && !this.status.failure && !this.status.errors.length) {
+			const rate = this.document.settings.rate;
+			const behind = this.#achieved !== null && this.#achieved < rate * 0.95;
+			as_set = !behind;
+			time.push(behind ? "reached " + Units.format(this.#achieved, "second", 2) + " per second" : Units.format(rate, "second") + " per second");
+			if (behind) why = ", of " + Units.format(rate, "second") + " per second: the circuit needs more steps than this device can solve in real time";
+		}
+		/*
+			The whole line is the time button's title and the first line of its surface (#render_settings). The button
+			shows it from 840 px; below, without the speed while it runs as set, as the speed is that surface's first
+			field; below 600 px, the time alone, or what stops it, as the run button shows whether it runs. What does
+			not fit ends in an ellipsis.
+		*/
+		const line = time.join("  ·  ");
+		this.#time_line = line + why;
+		const text = Surfaces.compact ? (simulation ? Units.readout(simulation.now, "second", 4) : time[0]) : Surfaces.narrow && as_set ? time[0] : line;
+		const elements = this.#elements;
+		if (elements.time_text.textContent !== text) elements.time_text.textContent = text;
+		const title = this.#time_line + ". Speed and simulation settings";
+		if (elements.time_button.title !== title) elements.time_button.title = title;
 		const parts = [];
 		const hint = Editor.drawing_hint();
 		if (hint) parts.push(hint);
-		const simulation = this.simulation;
-		if (simulation) parts.push("t = " + Units.readout(simulation.now, "second", 4));
-		if (this.status.failure) parts.push("stopped: see the sidebar");
-		else if (this.status.errors.length) parts.push("not simulated: see the sidebar");
-		else if (!simulation && this.#loading) parts.push("solving the operating point…");
-		else if (!simulation) parts.push("nothing to simulate");
-		else if (!this.running) parts.push(this.#pending_values ? "paused: the change acts when it runs" : "paused");
-		else {
-			const rate = this.document.settings.rate;
-			let text = Units.format(rate, "second") + " per second";
-			if (this.#achieved !== null && this.#achieved < rate * 0.95) text += ", reached " + Units.format(this.#achieved, "second", 2) + " per second: the circuit needs more steps than this device can solve in real time";
-			parts.push(text);
-		}
+		else if (Editor.tool === "place") parts.push(this.#placing_text());
 		if (this.#hover_world && this.compiled && this.live) {
 			const grid = Board.to_grid(this.#hover_world);
 			const near = Math.hypot(grid[0] * Board.grid - this.#hover_world.x, grid[1] * Board.grid - this.#hover_world.y) < 8 / Board.view.zoom;
@@ -1471,8 +1496,15 @@ class App {
 			const names = Circuit.name_text(this.compiled.names.get(this.compiled.group_of.get(key)));
 			if (node !== undefined && node >= 0) parts.push("pointer: " + (names ? names + ", " : '') + Units.readout(this.live.voltage(node), "volt", 4));
 		}
-		const text = parts.join("  ·  ");
-		if (this.#elements.readout.textContent !== text) this.#elements.readout.textContent = text;
+		const readout = parts.join("  ·  ");
+		if (elements.readout.textContent !== readout) elements.readout.textContent = readout;
+	}
+
+	// What the readout says while a part is being placed: which part, with the value it gets, and how to stop.
+	static #placing_text() {
+		const definition = Parts.types[Editor.placing];
+		const caption = definition.named ? Editor.placing_name : definition.values.length ? Parts.caption(Library.sample(Editor.placing, Editor.placing_values || {})) : '';
+		return "placing " + definition.label + (caption ? ", " + caption : '') + ": tap the board for each one, Esc stops";
 	}
 
 	static #update_chrome() {
@@ -1480,20 +1512,19 @@ class App {
 		elements.undo_button.disabled = !Editor.can_undo();
 		elements.redo_button.disabled = !Editor.can_redo();
 		elements.zoom_label.textContent = Math.round(Board.view.zoom * 100) + '%';
-		const icon = this.running ? "pause" : "play";
-		elements.run_button.innerHTML = this.#svg(icon) + "<span>" + (this.running ? "Pause" : "Run") + "</span>";
-		elements.run_button.title = (this.running ? "Pause" : "Run") + " (Space)";
-		elements.voltages_button.classList.toggle("on", this.document.settings.voltages);
-		elements.voltages_button.setAttribute("aria-pressed", String(this.document.settings.voltages));
-		elements.dots_button.classList.toggle("on", this.document.settings.dots);
-		elements.dots_button.setAttribute("aria-pressed", String(this.document.settings.dots));
-		elements.copy_button.disabled = !Editor.selection.size;
-		// A browser that can read the system clipboard may find a copy from another tab.
-		elements.paste_button.disabled = !(navigator.clipboard && navigator.clipboard.readText) && !this.#clipboard;
+		const label = this.running ? "Pause" : "Run";
+		elements.run_button.innerHTML = this.#svg(this.running ? "pause" : "play") + "<span class=\"label\">" + label + "</span>";
+		elements.run_button.setAttribute("aria-label", label);
+		elements.run_button.dataset.hint = label + " · Space";
+		for (const [button, on] of [[elements.voltages_button, this.document.settings.voltages], [elements.dots_button, this.document.settings.dots], [elements.scope_button, Surfaces.is_open("scope")]]) {
+			button.classList.toggle("on", on);
+			button.setAttribute("aria-pressed", String(on));
+		}
 		elements.empty.hidden = this.document.parts.length > 0 || this.document.wires.length > 0;
 		this.tool_changed();
 	}
 
+	// The always-there controls (roadmap step 2.7): the tools, icons alone, named by their hints (Surfaces.js); the others' icons.
 	static #build_chrome() {
 		const elements = this.#elements;
 		const tools = [
@@ -1505,45 +1536,38 @@ class App {
 			{ id: "note", key: 'T', label: "Note", icon: "note" }
 		];
 		for (const tool of tools) {
-			const button = this.#make("button", { type: "button", title: tool.label + " (" + tool.key + ')', "aria-label": tool.label, "data-tool": tool.id }, []);
-			button.innerHTML = this.#svg(tool.icon) + "<kbd>" + tool.key + "</kbd>";
+			const button = this.#make("button", { type: "button", class: "icon", "aria-label": tool.label, "aria-pressed": "false", "aria-keyshortcuts": tool.key, "data-tool": tool.id, "data-hint": tool.label + " · " + tool.key }, []);
+			button.innerHTML = this.#svg(tool.icon);
 			button.addEventListener("click", () => Editor.set_tool(tool.id));
 			elements.tool_grid.append(button);
 		}
-		for (const rate of this.rates) {
-			const option = this.#make("option", { value: String(rate) }, [Units.format(rate, "second") + " per second"]);
-			elements.rate_select.append(option);
-		}
-		elements.rate_select.value = String(this.document.settings.rate);
-		elements.reset_button.innerHTML = this.#svg("restart") + "<span>Reset</span>";
+		elements.add_button.innerHTML = this.#svg("zoom_in");
+		elements.reset_button.innerHTML = this.#svg("restart") + "<span class=\"label\">Reset</span>";
+		elements.reset_button.setAttribute("aria-label", "Reset");
+		elements.reset_button.dataset.hint = "Reset: back to t = 0, the DC operating point";
+		elements.time_button.insertAdjacentHTML("beforeend", this.#svg("expand"));
+		// Below 600 px the circuits open from a folder, the name hidden (Surfaces.compact).
+		elements.circuit_button.insertAdjacentHTML("afterbegin", "<span class=\"circuit_icon\">" + this.#svg("open_folder") + "</span>");
+		elements.circuit_button.insertAdjacentHTML("beforeend", "<span class=\"chevron\">" + this.#svg("expand") + "</span>");
 		elements.undo_button.innerHTML = this.#svg("undo");
 		elements.redo_button.innerHTML = this.#svg("redo");
 		elements.zoom_out.innerHTML = this.#svg("zoom_out");
 		elements.zoom_in.innerHTML = this.#svg("zoom_in");
-		elements.collapse_button.innerHTML = this.#svg("collapse");
+		elements.menu_button.innerHTML = this.#svg("more");
 		elements.validation_close.innerHTML = this.#svg("close");
 		elements.shortcuts_close.innerHTML = this.#svg("close");
-		elements.shortcuts_button.innerHTML = this.#svg("keyboard");
-		elements.circuit_button.insertAdjacentHTML("beforeend", this.#svg("expand"));
-		for (const example of Circuit.examples) {
-			const button = this.#make("button", { type: "button", class: "circuit_row", title: example.about }, [this.#make("span", { class: "label" }, [example.name])]);
-			button.addEventListener("click", () => {
-				this.#close_menu();
-				this.open_example(example.id);
-			});
-			elements.example_list.append(button);
-		}
 	}
 
 	static #bind() {
 		const elements = this.#elements;
 		elements.run_button.addEventListener("click", () => this.toggle_run());
 		elements.reset_button.addEventListener("click", () => this.reset());
-		elements.rate_select.addEventListener("change", () => {
-			const rate = Number(elements.rate_select.value);
-			if (!(rate > 0)) return;
-			this.document.settings.rate = rate;
-			this.changed("edit");
+		// The controls that open surfaces (roadmap step 2.7): each opens its own, or closes it when it is open. Opened from the keyboard (a click with no pointer, detail 0), its first field takes the focus.
+		for (const [button, id] of [[elements.circuit_button, "circuits"], [elements.time_button, "settings"], [elements.status_pill, "status"], [elements.menu_button, "menu"], [elements.add_button, "library"]])
+			button.addEventListener("click", (event) => Surfaces.toggle(id, { opener: button, focus: true, keyboard: event.detail === 0, restore: true }));
+		elements.scope_button.addEventListener("click", () => {
+			Surfaces.toggle("scope");
+			this.#update_chrome();
 		});
 		elements.undo_button.addEventListener("click", () => Editor.undo());
 		elements.redo_button.addEventListener("click", () => Editor.redo());
@@ -1562,55 +1586,29 @@ class App {
 			this.document.settings.dots = !this.document.settings.dots;
 			this.changed("view");
 		});
-		elements.save_button.addEventListener("click", () => this.save_file());
-		elements.open_button.addEventListener("click", () => elements.file_input.click());
 		elements.file_input.addEventListener("change", () => {
 			const file = elements.file_input.files[0];
 			if (file) this.open_file(file);
 			elements.file_input.value = '';
 		});
-		elements.validate_button.addEventListener("click", () => this.open_validation());
 		elements.validation_run.addEventListener("click", () => this.open_validation());
 		elements.validation_close.addEventListener("click", () => elements.validation_dialog.close());
-		elements.clear_button.addEventListener("click", () => this.clear());
 		elements.empty_example.addEventListener("click", () => this.open_example(Circuit.examples[0].id));
-
-		// The circuit menu.
-		elements.circuit_button.addEventListener("click", () => {
-			if (elements.circuit_menu.hidden) this.#open_menu();
-			else this.#close_menu();
-		});
-		elements.circuit_rename.addEventListener("input", () => this.rename(elements.circuit_rename.value));
-		elements.circuit_rename.addEventListener("keydown", (event) => {
-			if (event.key === "Enter" || event.key === "Escape") this.#close_menu();
-		});
-		for (const [id, action] of [["circuit_new", () => this.new_circuit()], ["circuit_duplicate", () => this.duplicate_circuit()], ["circuit_delete", () => this.delete_circuit()]]) {
-			elements[id].addEventListener("click", () => {
-				this.#close_menu();
-				action();
-			});
-		}
-		// A press outside the menu, or Escape, closes it; the same for quick add.
-		document.addEventListener("pointerdown", (event) => {
-			if (!elements.quick_add.hidden && !elements.quick_add.contains(event.target)) this.close_quick_add();
-			if (elements.circuit_menu.hidden || elements.circuit_menu.contains(event.target) || elements.circuit_button.contains(event.target)) return;
-			this.#close_menu();
-		}, true);
-		window.addEventListener("keydown", (event) => {
-			if (event.key !== "Escape" || elements.circuit_menu.hidden) return;
-			this.#close_menu();
-			event.stopPropagation();
-		}, true);
 		elements.toast_action.addEventListener("click", () => {
 			elements.toast.hidden = true;
 			if (this.#toast_action) this.#toast_action();
 		});
 
-		// Copy and paste (see the header): the buttons, and the browser's clipboard events on the board and the sidebar.
-		elements.copy_button.addEventListener("click", () => {
+		// The action bar over the selection (roadmap step 2.7): what R, F, Shift + F, Ctrl + C and Delete do.
+		elements.action_rotate.addEventListener("click", () => Editor.rotate_selection());
+		elements.action_flip_x.addEventListener("click", () => Editor.turn_selection("left_right"));
+		elements.action_flip_y.addEventListener("click", () => Editor.turn_selection("top_bottom"));
+		elements.action_copy.addEventListener("click", () => {
 			if (this.copy()) this.#toast("Copied.");
 		});
-		elements.paste_button.addEventListener("click", () => this.#paste_from_system());
+		elements.action_delete.addEventListener("click", () => Editor.delete_selection());
+
+		// Copy and paste (see the header): the browser's clipboard events, on the board and in the surfaces.
 		document.addEventListener("copy", (event) => {
 			if (this.#editable(event.target) || !this.copy(true)) return;
 			event.preventDefault();
@@ -1632,7 +1630,7 @@ class App {
 			this.#paste_text(event.clipboardData ? event.clipboardData.getData("text/plain") : '');
 		});
 
-		// Quick add: typing searches, the arrows choose, Enter places or jumps, Escape closes.
+		// Quick add: typing searches, the arrows choose, Enter places or jumps, Escape closes and gives the keys back to the board.
 		elements.quick_input.addEventListener("input", () => {
 			this.#quick.active = 0;
 			this.#render_quick();
@@ -1652,11 +1650,10 @@ class App {
 			}
 			if (event.key === "Escape") {
 				event.preventDefault();
-				this.close_quick_add();
+				Surfaces.close("quick", { restore: true });
 			}
 		});
 		this.#bind_value_editor();
-		elements.shortcuts_button.addEventListener("click", () => this.open_shortcuts());
 		elements.shortcuts_close.addEventListener("click", () => elements.shortcuts_dialog.close());
 
 		// A .json dropped on the board opens as a new circuit, one after another.
@@ -1676,20 +1673,289 @@ class App {
 		document.addEventListener("visibilitychange", () => {
 			if (document.visibilityState === "hidden") this.#save();
 		});
-		elements.collapse_button.addEventListener("click", () => this.#set_collapsed(!document.body.classList.contains("collapsed")));
-		elements.scope_toggle.addEventListener("click", () => {
-			const folded = elements.scope.classList.toggle("folded");
-			elements.scope_toggle.textContent = folded ? "Show" : "Hide";
-			this.request_draw();
-		});
 	}
 
-	// Collapses the sidebar to its tools, or opens it again.
-	static #set_collapsed(collapsed) {
-		const button = this.#elements.collapse_button;
-		document.body.classList.toggle("collapsed", collapsed);
-		button.setAttribute("aria-label", collapsed ? "Expand sidebar" : "Collapse sidebar");
-		button.title = collapsed ? "Expand sidebar" : "Collapse sidebar";
+	/*
+		The surfaces (roadmap step 2.7, Surfaces.js) and what each holds. The right place follows the board
+		(refresh_panel); the others open from their controls (#bind), the scope also when a probe is placed.
+	*/
+	static #define_surfaces() {
+		const field = (body, keyboard) => keyboard ? body.querySelector("input") : null;
+		Surfaces.define("library", { place: "left", label: "Parts", escape: true, render: (body) => this.#render_library(body), focus: field });
+		Surfaces.define("quick", { place: "left", label: "Quick add", escape: true, render: (body) => {
+			body.append(this.#elements.quick_add);
+			this.#render_quick();
+		}, focus: () => this.#elements.quick_input });
+		Surfaces.define("selection", { place: "right", label: () => this.#selection_title(), escape: false, render: (body) => this.#render_selection(body), close: () => Editor.select([]) });
+		Surfaces.define("measure", { place: "right", label: "Measure", escape: false, render: (body) => this.#render_measure(body), close: () => {
+			this.clear_measure();
+			if (Editor.tool === "measure") Editor.set_tool("select");
+		} });
+		Surfaces.define("scope", { place: "bottom", label: "Scope", escape: false, render: (body) => {
+			body.classList.add("scope_body");
+			body.append(this.#elements.scope_box);
+		}, closed: () => this.#update_chrome() });
+		Surfaces.define("circuits", { place: "top_left", label: "Circuits", escape: true, render: (body) => this.#render_circuits(body), focus: field });
+		Surfaces.define("settings", { place: "under_run", label: "Speed and simulation", escape: true, render: (body) => this.#render_settings(body) });
+		Surfaces.define("status", { place: "under_run", label: () => this.#status_text || "Status", escape: true, render: (body) => this.#render_status_list(body) });
+		Surfaces.define("menu", { place: "top_right", label: "Menu", escape: true, render: (body) => this.#render_menu(body) });
+	}
+
+	// After the surfaces were laid out (Surfaces.layout): the free area may have moved, so the board draws again, and a toast moves above a menu.
+	static #surfaces_changed() {
+		this.#place_toast();
+		this.request_draw();
+	}
+
+	// One probe more than last counted opens the scope (roadmap step 2.7); fewer leave it as it is.
+	static #count_probes() {
+		const count = this.document.probes.length;
+		if (count > this.#probe_count && !Surfaces.is_open("scope")) Surfaces.open("scope");
+		this.#probe_count = count;
+	}
+
+	// The selection's panel's title: the part's name and type, a wire's, probe's or note's name, or how many are selected.
+	static #selection_title() {
+		const selected = Array.from(Editor.selection);
+		if (selected.length > 1) return selected.length + " items";
+		const id = selected[0];
+		const circuit = this.document;
+		const part = circuit.parts.find((item) => item.id === id);
+		if (part) return part.id + "  ·  " + Parts.types[part.type].label;
+		if (circuit.wires.some((item) => item.id === id)) return id + "  ·  Wire";
+		if (circuit.probes.some((item) => item.id === id)) return id + "  ·  Probe";
+		if (circuit.notes.some((item) => item.id === id)) return id + "  ·  Note";
+		return id || '';
+	}
+
+	/*
+		The selection's panel, in the right place: one part's values, live readings, ratings and model; a wire's or
+		probe's net; a note's text; or the values of several parts of one type. Rotate, flip, copy and delete are in the
+		action bar over the selection.
+	*/
+	static #render_selection(panel) {
+		this.#value_views = [];
+		const circuit = this.document;
+		const selected = Array.from(Editor.selection);
+		if (selected.length > 1) {
+			// Several parts of one type (roadmap step 2.5): their values together. Wires, probes and notes in the selection do not count.
+			const chosen = circuit.parts.filter((part) => Editor.selection.has(part.id));
+			const kinds = new Set(chosen.map((part) => part.type));
+			if (chosen.length > 1 && kinds.size === 1 && Parts.types[chosen[0].type].values.length) panel.append(this.#values_section(chosen));
+			else if (kinds.size > 1 && chosen.some((part) => Parts.types[part.type].values.length)) panel.append(this.#make('p', { class: "about" }, ["Select parts of one kind, as several resistors, to set their values together."]));
+			panel.append(this.#make('p', { class: "about" }, ["They turn and flip as a group, about their middle, with their wires attached, from the bar over them. Copy takes them with the wires between their parts."]));
+			return;
+		}
+		const id = selected[0];
+		const part = circuit.parts.find((item) => item.id === id);
+		if (part) {
+			this.#render_part(panel, part);
+			return;
+		}
+		const wire = circuit.wires.find((item) => item.id === id);
+		if (wire) {
+			this.#render_wire(panel, wire);
+			return;
+		}
+		const probe = circuit.probes.find((item) => item.id === id);
+		if (probe) {
+			this.#render_probe(panel, probe);
+			return;
+		}
+		const note = circuit.notes.find((item) => item.id === id);
+		if (note) this.#render_note(panel, note);
+	}
+
+	/*
+		The circuits (roadmap step 1.2), from the circuit's name at the top left: rename the open one, switch to another
+		(by name, with when it last changed), New, Duplicate, Delete (with Undo), and the examples.
+	*/
+	static #render_circuits(panel) {
+		const rename = this.#make("input", { type: "text", autocomplete: "off", spellcheck: "false", enterkeyhint: "done" }, []);
+		rename.value = this.record ? this.record.name : '';
+		rename.addEventListener("input", () => this.rename(rename.value));
+		rename.addEventListener("keydown", (event) => {
+			if (event.key !== "Enter") return;
+			event.preventDefault();
+			Surfaces.close("circuits", { restore: true });
+		});
+		panel.append(this.#make("label", { class: "menu_field" }, [this.#make("span", {}, ["Circuit name"]), rename]));
+		const list = this.#make("div", { class: "circuit_list" }, []);
+		const fill = (records) => {
+			list.replaceChildren();
+			for (const record of records) {
+				const open = record.id === this.record.id;
+				const row = this.#make("button", { type: "button", class: "circuit_row" + (open ? " on" : '') }, [this.#make("span", { class: "label" }, [open ? this.record.name : record.name]), this.#make("span", { class: "time" }, [open ? "open" : this.#relative_time(record.updated)])]);
+				row.addEventListener("click", () => {
+					Surfaces.close("circuits");
+					this.switch_to(record.id);
+				});
+				list.append(row);
+			}
+		};
+		if (this.record) fill([this.record]);
+		panel.append(this.#make("div", { class: "menu_field" }, [this.#make("span", {}, ["Circuits in this browser"]), list]));
+		(async () => {
+			try {
+				await this.#save();
+				const records = await Store.list();
+				if (!list.isConnected) return;
+				fill(records);
+				// The list grew: a toast above this menu's sheet goes higher.
+				this.#place_toast();
+			}
+			catch (error) {
+				this.#storage_failed("failed", "Your circuits could not be read from browser storage.", error);
+			}
+		})();
+		const actions = this.#make("div", { class: "row" }, []);
+		for (const [label, action] of [["New", () => this.new_circuit()], ["Duplicate", () => this.duplicate_circuit()], ["Delete", () => this.delete_circuit()]]) {
+			actions.append(this.#button(label, () => {
+				Surfaces.close("circuits");
+				action();
+			}));
+		}
+		panel.append(actions);
+		const examples = this.#make("div", { class: "circuit_list" }, []);
+		for (const example of Circuit.examples) {
+			const button = this.#make("button", { type: "button", class: "circuit_row", title: example.about }, [this.#make("span", { class: "label" }, [example.name])]);
+			button.addEventListener("click", () => {
+				Surfaces.close("circuits");
+				this.open_example(example.id);
+			});
+			examples.append(button);
+		}
+		panel.append(this.#make("div", { class: "menu_field" }, [this.#make("span", {}, ["Examples (each opens as a new circuit)"]), examples]));
+	}
+
+	/*
+		⋯ at the top right (roadmap step 2.7): Open, Save, Paste, Validate, Keys, Clear (with Undo in a toast) and the
+		way back to web_tools, each an icon with its name. A choice closes it first.
+	*/
+	static #render_menu(panel) {
+		const list = this.#make("div", { class: "menu_list" }, []);
+		const row = (icon, label, action, keys = null) => {
+			const button = this.#make("button", { type: "button", class: "menu_row" }, []);
+			button.innerHTML = this.#svg(icon);
+			button.append(this.#make("span", {}, [label]));
+			if (keys) button.append(this.#make("kbd", {}, [keys]));
+			button.addEventListener("click", () => {
+				Surfaces.close("menu");
+				action();
+			});
+			list.append(button);
+			return button;
+		};
+		const rule = () => list.append(this.#make("div", { class: "menu_rule" }, []));
+		row("open_folder", "Open…", () => this.#elements.file_input.click());
+		row("save", "Save", () => this.save_file(), "Ctrl S");
+		// A browser that can read the system clipboard may find a copy from another tab.
+		row("paste", "Paste", () => this.#paste_from_system(), "Ctrl V").disabled = !(navigator.clipboard && navigator.clipboard.readText) && !this.#clipboard;
+		rule();
+		row("verified", "Validate…", () => this.open_validation());
+		row("keyboard", "Keys and gestures", () => this.open_shortcuts(), '?');
+		rule();
+		row("trash", "Clear the board", () => {
+			this.clear();
+			this.#toast("Cleared the board.", "Undo", () => Editor.undo());
+		}).classList.add("danger");
+		rule();
+		const home = this.#make('a', { class: "menu_row", href: "../../index.html" }, []);
+		home.innerHTML = this.#svg("home");
+		home.append(this.#make("span", {}, ["web_tools"]));
+		list.append(home);
+		panel.append(list);
+	}
+
+	/*
+		The action bar over the selection (roadmap step 2.7): centred above the selection on the screen, or below it
+		when there is no room above, inside the free area. It shows with the select tool only, as the other tools take
+		taps on the board where it would sit; and it hides while something is dragged, while a value is edited on the
+		board, and while the selection is out of view. Rotate and the flips show when the selection has parts.
+	*/
+	static #place_action_bar() {
+		const elements = this.#elements;
+		const bar = elements.action_bar;
+		const box = Editor.selection.size && Editor.tool === "select" && !Editor.busy() && !this.#value_editing ? this.#selection_box() : null;
+		const free = this.free_area();
+		if (!box || box.right < free.left || box.left > Board.width - free.right || box.bottom < free.top || box.top > Board.height - free.bottom) {
+			bar.hidden = true;
+			return;
+		}
+		const parts = this.document.parts.some((part) => Editor.selection.has(part.id));
+		for (const button of [elements.action_rotate, elements.action_flip_x, elements.action_flip_y]) button.hidden = !parts;
+		bar.hidden = false;
+		const width = bar.offsetWidth;
+		const height = bar.offsetHeight;
+		const gap = 8;
+		const x = Math.max(free.left + width / 2 + 4, Math.min(Board.width - free.right - width / 2 - 4, (box.left + box.right) / 2));
+		let y = box.top - gap - height;
+		if (y < free.top + 4) y = box.bottom + gap;
+		y = Math.max(free.top + 4, Math.min(Board.height - free.bottom - height - 4, y));
+		bar.style.left = x + "px";
+		bar.style.top = y + "px";
+	}
+
+	/*
+		The selection's box on the screen, in board pixels, { left, top, right, bottom }, or null when it holds nothing
+		on the board. A part counts with its caption, whose name and value take taps (roadmap step 2.5), so the action
+		bar stays off them; a probe with a grid square around it, for its flag.
+	*/
+	static #selection_box() {
+		const circuit = this.document;
+		const selection = Editor.selection;
+		let box = null;
+		const merge = (left, top, right, bottom) => {
+			box = box ? { left: Math.min(box.left, left), top: Math.min(box.top, top), right: Math.max(box.right, right), bottom: Math.max(box.bottom, bottom) } : { left: left, top: top, right: right, bottom: bottom };
+		};
+		const take = (left, top, right, bottom) => {
+			const near = Board.to_screen({ x: left * Board.grid, y: top * Board.grid });
+			const far = Board.to_screen({ x: right * Board.grid, y: bottom * Board.grid });
+			merge(near.x, near.y, far.x, far.y);
+		};
+		for (const part of circuit.parts) {
+			if (!selection.has(part.id)) continue;
+			const bounds = Parts.bounds(part);
+			take(bounds.left, bounds.top, bounds.right, bounds.bottom);
+			const caption = Board.caption_layout(part);
+			if (!caption) continue;
+			const lines = caption.value ? [caption.id, caption.value] : [caption.id];
+			merge(Math.min(...lines.map((line) => line.left)), Math.min(...lines.map((line) => line.y)) - 8, Math.max(...lines.map((line) => line.right)), Math.max(...lines.map((line) => line.y)) + 8);
+		}
+		for (const wire of circuit.wires) {
+			if (!selection.has(wire.id)) continue;
+			const xs = wire.points.map((point) => point[0]);
+			const ys = wire.points.map((point) => point[1]);
+			take(Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys));
+		}
+		for (const probe of circuit.probes)
+			if (selection.has(probe.id)) take(probe.x - 1, probe.y - 1, probe.x + 1, probe.y + 1);
+		for (const note of circuit.notes) {
+			if (!selection.has(note.id)) continue;
+			const bounds = Board.note_box(note);
+			take(bounds.left, bounds.top, bounds.right, bounds.bottom);
+		}
+		return box;
+	}
+
+	/*
+		Auto-pan (roadmap step 2.7): after a selection, once nothing is being dragged, the board moves just enough to
+		bring the selection, and the room its action bar needs above it, into the free area, so no surface covers it.
+		A selection larger than the free area keeps its top left in view.
+	*/
+	static #reveal_selection() {
+		const box = this.#selection_box();
+		if (!box) return;
+		const free = this.free_area();
+		const margin = 12;
+		const bar = this.#elements.action_bar.offsetHeight || 44;
+		const shift = (low, high, from, to) => high - low > to - from || low < from ? from - low : high > to ? to - high : 0;
+		const dx = shift(box.left, box.right, free.left + margin, Board.width - free.right - margin);
+		const dy = shift(box.top, box.bottom, free.top + margin + bar + 8, Board.height - free.bottom - margin);
+		if (!dx && !dy) return;
+		Board.view.x += dx;
+		Board.view.y += dy;
+		this.view_changed();
 	}
 
 	static #zoom_center(factor) {
@@ -1697,60 +1963,92 @@ class App {
 		this.view_changed();
 	}
 
+	/*
+		Errors, warnings and notes (roadmap step 2.7): counted in the status pill under the run controls, which shows
+		while there is something to report, and listed in its surface when it is tapped (#render_status_list).
+	*/
 	static #render_status() {
-		const box = this.#elements.status_box;
-		box.replaceChildren();
-		const add = (kind, title, items) => {
-			for (const item of items) {
-				const note = this.#make("div", { class: "status " + kind, role: kind === "error" ? "alert" : "status" }, []);
-				note.append(this.#make("strong", {}, [title]), this.#make('p', {}, [item.message]));
-				const names = (item.elements || item.parts || []).map((id) => String(id).split('.')[0]).filter((id, index, list) => list.indexOf(id) === index && this.document.parts.some((part) => part.id === id));
-				if (names.length) {
-					const show = this.#button("Show " + names.join(", "), () => Editor.select(names), "Select them on the board");
-					show.classList.add("link");
-					note.append(show);
-				}
-				box.append(note);
-			}
+		const items = this.#status_items();
+		const count = (kind) => items.filter((item) => item.kind === kind).length;
+		const plural = (number, word) => number + ' ' + word + (number === 1 ? '' : 's');
+		const words = [];
+		if (this.status.failure) words.push("Stopped");
+		else if (count("error")) words.push(plural(count("error"), "error"));
+		if (count("warning")) words.push(plural(count("warning"), "warning"));
+		if (count("notice")) words.push(plural(count("notice"), "note"));
+		const text = words.join("  ·  ");
+		const pill = this.#elements.status_pill;
+		pill.textContent = text;
+		pill.className = "status_pill" + (count("error") ? " error" : count("warning") ? " warning" : '');
+		pill.hidden = !text;
+		// The pill's size moves the top of the free area and of the place under the run controls.
+		if (text !== this.#status_text) {
+			this.#status_text = text;
+			Surfaces.layout();
+		}
+		if (!text) Surfaces.close("status");
+		else if (Surfaces.is_open("status")) Surfaces.open("status");
+	}
+
+	/*
+		Everything the status pill counts, in order: { kind ("error", "warning" or "notice"), title, lines, names (the
+		parts it names, for Show), dismiss (for a note that can be dismissed) }.
+	*/
+	static #status_items() {
+		const items = [];
+		const named = (item) => (item.elements || item.parts || []).map((id) => String(id).split('.')[0]).filter((id, index, list) => list.indexOf(id) === index && this.document.parts.some((part) => part.id === id));
+		const add = (kind, title, list) => {
+			for (const item of list) items.push({ kind: kind, title: title, lines: [item.message], names: named(item), dismiss: null });
 		};
 		if (this.#storage_problem) add("warning", "Not saved", [{ message: this.#storage_problem.message }]);
 		// Why the simulation runs on the page: once read, it can be dismissed, and Statistics still says where it runs.
-		if (Runner.place === "page" && !this.#page_note_dismissed) {
-			const note = this.#make("div", { class: "status notice", role: "status" }, [this.#make("strong", {}, ["Runs on this page"]), this.#make('p', {}, [this.#page_note()])]);
-			const dismiss = this.#button("Dismiss", () => {
-				this.#page_note_dismissed = true;
-				this.#render_status();
-			}, "Hide this note");
-			dismiss.classList.add("link");
-			note.append(dismiss);
-			box.append(note);
-		}
+		if (Runner.place === "page" && !this.#page_note_dismissed) items.push({ kind: "notice", title: "Runs on this page", lines: [this.#page_note()], names: [], dismiss: () => this.#page_note_dismissed = true });
 		if (this.status.failure) add("error", "Stopped", [this.status.failure]);
 		add("error", "Not simulated", this.status.errors);
 		add("warning", "Warning", this.status.warnings);
 		add("notice", "Note", this.status.notices);
 		// What Circuit.read repaired in the open circuit, or in the text pasted last: one note each, kept until dismissed or another circuit opens.
-		for (const [title, lines, forget] of [["Repaired when opened", this.#load_notes, () => this.#load_notes = []], ["Repaired when pasted", this.#paste_notes, () => this.#paste_notes = []]]) {
-			if (!lines.length) continue;
-			const note = this.#make("div", { class: "status notice", role: "status" }, [this.#make("strong", {}, [title])]);
-			for (const line of lines) note.append(this.#make('p', {}, [line]));
-			const dismiss = this.#button("Dismiss", () => {
-				forget();
-				this.#render_status();
-			}, "Hide this note");
-			dismiss.classList.add("link");
-			note.append(dismiss);
-			box.append(note);
+		if (this.#load_notes.length) items.push({ kind: "notice", title: "Repaired when opened", lines: this.#load_notes, names: [], dismiss: () => this.#load_notes = [] });
+		if (this.#paste_notes.length) items.push({ kind: "notice", title: "Repaired when pasted", lines: this.#paste_notes, names: [], dismiss: () => this.#paste_notes = [] });
+		return items;
+	}
+
+	// The status pill's list: each item with its message, Show (which selects the parts it names) and, for a note, Dismiss.
+	static #render_status_list(panel) {
+		const list = this.#make("div", { class: "status_list" }, []);
+		for (const item of this.#status_items()) {
+			const note = this.#make("div", { class: "status " + item.kind, role: item.kind === "error" ? "alert" : "status" }, [this.#make("strong", {}, [item.title])]);
+			for (const line of item.lines) note.append(this.#make('p', {}, [line]));
+			if (item.names.length) {
+				// Show selects, so it ends placing or measuring first, as a jump to a part does.
+				const show = this.#button("Show " + item.names.join(", "), () => {
+					Surfaces.close("status");
+					if (Editor.tool !== "select") Editor.set_tool("select");
+					Editor.select(item.names);
+				}, "Select them on the board");
+				show.classList.add("link");
+				note.append(show);
+			}
+			if (item.dismiss) {
+				const dismiss = this.#button("Dismiss", () => {
+					item.dismiss();
+					this.#render_status();
+				}, "Hide this note");
+				dismiss.classList.add("link");
+				note.append(dismiss);
+			}
+			list.append(note);
 		}
+		panel.append(list);
 	}
 
 	/*
-		The part library (roadmap step 2.1): a search field (the same search as quick add), the part being placed, the
-		parts placed last, and every part by category. Tap a part, then the board: it stays ready until Escape, Stop or
-		another tool.
+		The part library (roadmap step 2.1), in the left place (+): a search field (the same search as quick add), the
+		part being placed, the parts placed last, and every part by category. Tap a part, then the board: it stays ready
+		until Escape, Stop or another tool.
 	*/
 	static #render_library(panel) {
-		const section = this.#make("section", { class: "library" }, [this.#make("h2", {}, ["Parts"])]);
+		const section = this.#make("section", { class: "library" }, []);
 		const search = this.#make("input", { type: "search", placeholder: "Search: led, cap, r 4.7k, R1", "aria-label": "Search the parts, or the board for a part's name", autocomplete: "off", autocapitalize: "off", spellcheck: "false", enterkeyhint: "search" }, []);
 		search.value = this.#library_query;
 		search.addEventListener("input", () => {
@@ -1764,13 +2062,9 @@ class App {
 				if (first && search.value.trim()) this.#pick_library(first, true);
 				return;
 			}
-			// Escape clears the search, then gives the keys back to the board.
-			if (event.key === "Escape") {
+			// Escape clears the search, then closes the parts (Surfaces.js).
+			if (event.key === "Escape" && search.value) {
 				event.preventDefault();
-				if (!search.value) {
-					search.blur();
-					return;
-				}
 				search.value = '';
 				this.#library_query = '';
 				this.#render_library_body();
@@ -1821,14 +2115,16 @@ class App {
 	}
 
 	/*
-		A library button or result: arms a part (the same one again stops placing it), or jumps to a part on the board.
-		Focus goes back to the board, where Enter places the part and the arrows move it; on a touch screen this also
-		closes the on-screen keyboard. Picked with the keyboard (a click with no pointer, detail 0), the part's outline
-		shows at once, where Enter will place it.
+		A library button or result: arms a part and closes the library (the same part again stops placing it), or jumps
+		to a part on the board. Focus goes back to the board, where Enter places the part and the arrows move it; on a
+		touch screen this also closes the on-screen keyboard. Picked with the keyboard (a click with no pointer, detail
+		0), the part's outline shows at once, where Enter will place it.
 	*/
 	static #pick_library(result, from_keyboard = false) {
-		if (document.activeElement && this.#elements.context_panel.contains(document.activeElement)) document.activeElement.blur();
+		const library = Surfaces.body("library");
+		if (document.activeElement && library && library.contains(document.activeElement)) document.activeElement.blur();
 		if (result.kind === "board") {
+			Surfaces.close("library");
 			this.jump_to(result.id);
 			return;
 		}
@@ -1839,6 +2135,7 @@ class App {
 			return;
 		}
 		Editor.set_tool("place", result.type, result.values, result.name || null);
+		Surfaces.close("library");
 		if (from_keyboard) Editor.show_key_ghost();
 	}
 
@@ -1944,11 +2241,26 @@ class App {
 		}
 	}
 
+	// The speed and the simulation's settings and statistics, under the run controls (the time opens them; roadmap step 2.7).
 	static #render_settings(panel) {
 		const settings = this.document.settings;
 		const options = Object.assign({}, Engine.defaults, settings.options);
+		const speed = this.#make("select", { "aria-label": "Circuit time per second" }, []);
+		for (const rate of this.rates) speed.append(this.#make("option", { value: String(rate) }, [Units.format(rate, "second") + " per second"]));
+		speed.value = String(settings.rate);
+		// The time button's whole line, which it shortens below 840 px.
+		const line = this.#make('p', { class: "time_line" }, [this.#time_line]);
+		this.#live_fields.push({ element: line, read: () => this.#time_line });
+		panel.append(line);
+		speed.addEventListener("change", () => {
+			const rate = Number(speed.value);
+			if (!(rate > 0)) return;
+			settings.rate = rate;
+			this.changed("edit");
+		});
+		panel.append(this.#make("section", {}, [this.#make("label", { class: "field" }, [this.#make("span", {}, ["Speed"]), speed]), this.#make('p', { class: "hint" }, ["Circuit time per second of yours. The scope shows five seconds of it."])]));
 		const section = this.#make("section", {}, [this.#make("h2", {}, ["Simulation"])]);
-		section.append(this.#make('p', { class: "about" }, ["Analog engine, SPICE class (level 1): Modified Nodal Analysis, Newton-Raphson, trapezoidal and backward Euler integration with truncation error control, and a sparse LU in the style of KLU. Checked by the validation tests (footer)."]));
+		section.append(this.#make('p', { class: "about" }, ["Analog engine, SPICE class (level 1): Modified Nodal Analysis, Newton-Raphson, trapezoidal and backward Euler integration with truncation error control, and a sparse LU in the style of KLU. Checked by the validation tests (Validate, in ⋯)."]));
 		section.append(this.#make('p', { class: "about" }, ["Temperature: 27 °C (300.15 K), SPICE's nominal temperature, at which every part model's parameters apply: none of the vendor files sets another. Temperature scaling of the models is not built yet."]));
 		const fields = [
 			{ key: "reltol", label: "RELTOL", unit: "none" },
@@ -2021,7 +2333,6 @@ class App {
 
 	static #render_part(panel, part) {
 		const definition = Parts.types[part.type];
-		panel.append(this.#make('p', { class: "context_label" }, [part.id + "  ·  " + definition.label]));
 		if (definition.named) panel.append(this.#name_section(part));
 		if (definition.values.length || definition.state) {
 			const values = this.#values_section([part]);
@@ -2079,7 +2390,6 @@ class App {
 			});
 			panel.append(this.#make("section", {}, [this.#make("h2", {}, ["Replace"]), select, this.#make('p', { class: "about" }, ["With a part that has the same pins: it keeps this one's place and wires, with its own default values. Undo brings this one back."])]));
 		}
-		panel.append(this.#turn_row());
 	}
 
 	/*
@@ -2087,7 +2397,7 @@ class App {
 		it (#measure_lines), live; Clear; and, while the tool is picked, how to measure.
 	*/
 	static #render_measure(panel) {
-		const section = this.#make("section", { class: "measure" }, [this.#make("h2", {}, ["Measure"])]);
+		const section = this.#make("section", { class: "measure" }, []);
 		const lines = this.#make("div", { class: "measure_lines" }, []);
 		const read = () => {
 			const found = this.#measure_lines();
@@ -2102,28 +2412,12 @@ class App {
 		panel.append(section);
 	}
 
-	// Rotate, the two flips and Delete, for the selection: what R, F, Shift + F and Delete do (Editor.turn_selection).
-	static #turn_row() {
-		const row = this.#make("div", { class: "row" }, []);
-		const flip = (label, kind, name, keys) => {
-			const button = this.#button(label, () => Editor.turn_selection(kind), name + " (" + keys + ')');
-			button.setAttribute("aria-label", name);
-			return button;
-		};
-		row.append(this.#button("Rotate", () => Editor.rotate_selection(), "Rotate a quarter turn clockwise (R)"), flip("Flip ↔", "left_right", "Flip left to right", 'F'), flip("Flip ↕", "top_bottom", "Flip top to bottom", "Shift + F"), this.#button("Delete", () => Editor.delete_selection(), "Delete (Delete key)"));
-		return row;
-	}
-
 	static #render_wire(panel, wire) {
-		panel.append(this.#make('p', { class: "context_label" }, [wire.id + "  ·  Wire"]));
 		panel.append(this.#net_section(wire.points[0], "An ideal conductor: no resistance or inductance, the same voltage along its whole length. Around a loop of ideal wires the current split is not determined, so those segments show no current dots. Drag it to move a segment sideways; its net stays connected."));
-		panel.append(this.#make("div", { class: "row" }, [this.#button("Delete", () => Editor.delete_selection(), "Delete (Delete key)")]));
 	}
 
 	static #render_probe(panel, probe) {
-		panel.append(this.#make('p', { class: "context_label" }, [probe.id + "  ·  Probe"]));
 		panel.append(this.#net_section([probe.x, probe.y], "Shows this net's voltage on the scope at every time point the engine solves. Tap it with the probe tool to remove it."));
-		panel.append(this.#make("div", { class: "row" }, [this.#button("Delete", () => Editor.delete_selection(), "Delete (Delete key)")]));
 	}
 
 	/*
@@ -2182,7 +2476,6 @@ class App {
 		and a note left empty is removed. Notes are no part of the circuit, so the simulation runs on.
 	*/
 	static #render_note(panel, note) {
-		panel.append(this.#make('p', { class: "context_label" }, [note.id + "  ·  Note"]));
 		const section = this.#make("section", {}, [this.#make("h2", {}, ["Text"])]);
 		const area = this.#make("textarea", { rows: '5', maxlength: String(Circuit.note_limit), "aria-label": "Text of " + note.id, "data-note": note.id }, []);
 		area.value = note.text;
@@ -2215,7 +2508,6 @@ class App {
 		});
 		section.append(area, this.#make('p', { class: "hint" }, ["Shown on the board as you type; leave the field to finish. A note is no part of the circuit: it changes nothing in the simulation."]));
 		panel.append(section);
-		panel.append(this.#make("div", { class: "row" }, [this.#button("Delete", () => Editor.delete_selection(), "Delete (Delete key)")]));
 	}
 
 	/*
@@ -2595,8 +2887,9 @@ class App {
 		const box = this.#elements.value_editor;
 		const half_width = box.offsetWidth / 2;
 		const half_height = box.offsetHeight / 2;
-		const x = Math.max(half_width + 6, Math.min(Board.width - half_width - 6, (piece.left + piece.right) / 2));
-		const y = Math.max(half_height + 24, Math.min(Board.height - App.covered_bottom() - half_height - 6, layout.value.y));
+		const free = this.free_area();
+		const x = Math.max(free.left + half_width + 6, Math.min(Board.width - free.right - half_width - 6, (piece.left + piece.right) / 2));
+		const y = Math.max(free.top + half_height + 24, Math.min(Board.height - free.bottom - half_height - 6, layout.value.y));
 		box.style.left = x + "px";
 		box.style.top = y + "px";
 		box.classList.toggle("end", x > Board.width / 2);
