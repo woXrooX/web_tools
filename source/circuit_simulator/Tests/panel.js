@@ -1,0 +1,272 @@
+/*
+	circuit_simulator: tests of the selection's panel (Panel.js, roadmap step 2.9), run by run.js in Node.
+
+	The order: for every part type, a wire, a probe, a note and several items, the panel lists its live readings first
+	(numbers before the nets they are of), then its values, what can replace it, and last the fold, with the same
+	readings as the measure tool pins (Parts.live_rows).
+	Every explanation one tap away: every explanation the panel gave before this step (step 2.6's, as steps 2.7 and 2.8
+	left them, copied here word for word from that version) is still there, behind an ⓘ beside what it explains, in the
+	fold, or shown; a value's explanation behind the ⓘ beside that value; and no ⓘ inside the fold, so nothing is two
+	taps away. A series' explanation reads as before, case by case.
+	The fold: what the picker shows before a part is placed (Library.details), every range from the part's definition.
+	Where the readings sit on the screen, at 1280 × 720 and 390 × 844, is a browser's to measure (MANUAL TESTS).
+	Each test returns checks in the validation tests' shape, { label, value, limit, unit, passed }.
+*/
+
+// The panel's explanations before roadmap step 2.9, word for word as App.js wrote them then.
+const before = {
+	wire: "An ideal conductor: no resistance or inductance, the same voltage along its whole length. Around a loop of ideal wires the current split is not determined, so those segments show no current dots. Drag it to move a segment sideways; its net stays connected.",
+	probe: "Shows this net's voltage on the scope at every time point the engine solves. Tap it with the probe tool to remove it.",
+	named_net: "Every part with an end on this net, here or by its name. A name joins nets as an ideal wire does; it adds nothing to the circuit.",
+	name: "Every net label and power symbol of this name is one net. Names match exactly: case and spaces count.",
+	note: "Shown on the board as you type; leave the field to finish. A note is no part of the circuit: it changes nothing in the simulation.",
+	replace: "With a part that has the same pins: it keeps this one's place and wires, with its own default values. Undo brings this one back.",
+	together: "A value typed here, or a series chosen, is set on each of them; − and + and ↑ ↓ step each along its own series.",
+	group: "They turn and flip as a group, about their middle, with their wires attached, from the bar over them. Copy takes them with the wires between their parts.",
+	one_kind: "Select parts of one kind, as several resistors, to set their values together.",
+	momentary: "Hold the button on the board to press it.",
+	three_ends: "Nets: of end 1, the wiper (2) and end 3. Across: end 3 minus end 1. Wiper: the wiper minus end 1. Into 1, 2 and 3: the current into each terminal; they add up to zero. Power: absorbed by the whole track.",
+	// A two-terminal part's readings, with what its first terminal was called.
+	two_ends: (first) => "Nets: of " + first + ", then of the other end. Voltage: " + first + " minus the other end. Current: into " + first + ". Power: absorbed (negative when the part delivers power).",
+	first: (definition, type) => definition.model ? "the anode" : type.endsWith("_voltage") ? "the + end" : type === "dc_current" ? "the end the current enters" : "the end that is on the left before rotating and flipping"
+};
+
+// The tests, given lookup (load.js) after the engine and circuit files are loaded.
+function tests(lookup) {
+	const parts = lookup("Parts");
+	const circuit = lookup("Circuit");
+	const library = lookup("Library");
+	const panel = lookup("Panel");
+	const units = lookup("Units");
+	const check = (label, passed, value, limit) => ({ label: label, value: value, limit: limit, unit: "none", passed: passed });
+	const same = (label, value, expected) => check(label, value === expected, value, expected);
+
+	// A board as a file opens it, with one part of each listed type, a step apart, and wires, probes and notes as given.
+	const board = (types, extra = {}) => {
+		const document = circuit.empty();
+		types.forEach((type, index) => document.parts.push(parts.create(type, 4 + index * 8, 4, document.parts)));
+		document.wires = extra.wires || [];
+		document.probes = extra.probes || [];
+		document.notes = extra.notes || [];
+		return circuit.read(JSON.parse(JSON.stringify(document))).document;
+	};
+	const describe = (document, ids) => panel.describe(document, new Set(ids), circuit.compile(document));
+	const kinds = (sections) => sections.map((section) => section.kind).join(", ");
+	// Where each kind of section may come, in the panel's order; a panel's ranks never go down.
+	const rank = { selected: 0, live: 0, values: 1, name: 1, text: 1, line: 1, replace: 2, fold: 3 };
+	const ordered = (sections) => sections.every((section, index) => index === 0 || rank[sections[index - 1].kind] <= rank[section.kind]);
+
+	/*
+		Every text a panel lets a person reach, and how: "shown", "info" (behind the ⓘ of a section or of a field,
+		whose key it names), "fold". A series' explanation is generated as the panel draws it (Panel.series_hint).
+	*/
+	const reachable = (sections) => {
+		const found = [];
+		for (const section of sections) {
+			if (section.kind === "line") found.push({ text: section.text, reach: "shown" });
+			if (section.info) found.push({ text: section.info.text, reach: "info", beside: section.kind });
+			if (section.kind === "values") {
+				if (section.state && section.state.line) found.push({ text: section.state.line, reach: "shown" });
+				for (const item of section.fields) {
+					if (item.info) found.push({ text: item.info.text, reach: "info", beside: "field " + item.field.key });
+					if (item.series) found.push({ text: panel.series_hint(section.parts, item.field), reach: "info", beside: "series of " + item.field.key });
+				}
+			}
+			if (section.kind === "fold") {
+				for (const text of section.model.concat([section.level], section.sources)) found.push({ text: text, reach: "fold" });
+				for (const row of section.ranges.concat(section.ratings)) found.push({ text: row.label + ": " + row.text, reach: "fold" });
+			}
+		}
+		return found;
+	};
+	// Whether an explanation is reachable as expected: the same text, behind an ⓘ beside what it explains (beside, when given), or in the fold; a source's line contains it.
+	const reaches = (found, expected) => found.some((item) => (expected.contains ? item.text.includes(expected.text) : item.text === expected.text) && item.reach === expected.reach && (!expected.beside || item.beside === expected.beside));
+
+	// A part's explanations before roadmap step 2.9: its values' hints, its readings', a named marker's, a push button's line, Replace's, and its model, level and sources (Parts.about then).
+	const before_part = (type) => {
+		const definition = parts.types[type];
+		const list = [];
+		if (definition.named) list.push({ text: before.named_net, reach: "info", beside: "live" }, { text: before.name, reach: "info" });
+		else if (!definition.marker) list.push({ text: definition.terminals.length === 3 ? before.three_ends : before.two_ends(before.first(definition, type)), reach: "info", beside: "live" });
+		for (const field of definition.values)
+			if (field.hint) list.push({ text: field.hint, reach: "info", beside: "field " + field.key });
+		if (definition.state && definition.state.momentary) list.push({ text: before.momentary, reach: "shown" });
+		if (library.replacements(type).length) list.push({ text: before.replace, reach: "info", beside: "replace" });
+		for (const line of parts.model_lines(type)) list.push({ text: parts.line_text(line), reach: "fold" });
+		const level = parts.level(type);
+		if (level) list.push({ text: "Level " + level.number + ": " + level.label + ". " + level.about, reach: "fold" });
+		// "Source: X." and a vendor part's "Ratings: Y.": the fold heads its sources "Source" or "Sources", and names each when there are several.
+		const entry = definition.model ? lookup("Models").diodes[definition.model] : null;
+		list.push({ text: (entry ? entry.source : definition.source) + '.', reach: "fold", contains: true });
+		if (entry) list.push({ text: "Ratings: " + entry.ratings.source + '.', reach: "fold" });
+		return list;
+	};
+	// Checks that every expected explanation is reachable as expected, as one check.
+	const all_reached = (label, sections, expected) => {
+		const found = reachable(sections);
+		const missing = expected.filter((item) => !reaches(found, item)).map((item) => item.text.slice(0, 48) + "… (" + item.reach + ')');
+		return check(label, missing.length === 0, missing.length ? "missing: " + missing.join(" | ") : "all " + expected.length + " one tap away", "all one tap away");
+	};
+
+	const series_board = () => circuit.example("series");
+	return [
+		{
+			id: "panel_order",
+			group: "Panel",
+			title: "The panel's order: readings first, the fold last",
+			about: "For every part type, a wire, a probe, a note and several items: its live readings first, numbers before the nets they are of, then its values (a net label's name, a note's text), what can replace it, and last its model, level, valid range and sources, folded. A part's readings are the measure tool's (Parts.live_rows). Ground carries no current, so it has no readings, as before. The title names the part and its type.",
+			run: () => {
+				const checks = [];
+				for (const type of parts.order) {
+					const definition = parts.types[type];
+					const document = board([type]);
+					const part = document.parts[0];
+					const sections = describe(document, [part.id]);
+					const expected = definition.named ? "live, name, replace, fold" : definition.marker ? "replace, fold" : ["live"].concat(definition.values.length || definition.state ? ["values"] : [], library.replacements(type).length ? ["replace"] : [], ["fold"]).join(", ");
+					const live = sections.find((section) => section.kind === "live");
+					const rows = live ? live.rows.map((row) => row.label).join(", ") : "none";
+					const expected_rows = definition.named ? "Voltage, Net, Parts on it" : definition.marker ? "none" : parts.live_rows(part).map((row) => row.label).concat(["Nets"]).join(", ");
+					const measured = !live || definition.named || live.rows.filter((row) => row.read.reading).every((row, index) => row.read.row.key === parts.live_rows(part)[index].key && row.read.row.index === parts.live_rows(part)[index].index);
+					const good = kinds(sections) === expected && ordered(sections) && rows === expected_rows && measured;
+					checks.push(check(definition.label, good, kinds(sections) + " · " + rows, expected + " · " + expected_rows));
+				}
+				const document = series_board();
+				document.probes.push({ id: "P1", x: document.wires[0].points[0][0], y: document.wires[0].points[0][1] });
+				document.notes.push({ id: "N9", x: 0, y: 0, text: "A note" });
+				const wire = document.wires[0].id;
+				// A section's rows' labels, or the text of each of its rows, by its kind.
+				const rows = (sections, kind, text = false) => {
+					const section = sections.find((item) => item.kind === kind);
+					return section ? section.rows.map((row) => text ? row.label + ' ' + row.read.text : row.label).join(text ? "; " : ", ") : "no " + kind;
+				};
+				const net = (ids) => {
+					const sections = describe(document, ids);
+					return kinds(sections) + " · " + rows(sections, "live");
+				};
+				checks.push(same("A wire", net([wire]), "live · Voltage, Net, Parts on it"));
+				checks.push(same("A probe", net(["P1"]), "live · Voltage, Net, Parts on it"));
+				checks.push(same("A note", kinds(describe(document, ["N9"])), "text"));
+				checks.push(same("Several parts of one type", kinds(describe(document, ["R1", "R2", "R3"])), "selected, values"));
+				checks.push(same("Parts of two types", kinds(describe(document, ["R1", "D1"])), "selected, line"));
+				checks.push(same("A part and a wire", kinds(describe(document, ["R1", wire])), "selected"));
+				checks.push(same("What is selected, by kind", rows(describe(document, ["R1", "R2", wire, "P1", "N9"]), "selected", true), "Parts R1, R2; Wires " + wire + "; Probes P1; Notes N9"));
+				const many = board(Array(15).fill("resistor"));
+				checks.push(same("At most " + panel.list_limit + " ids of a kind", rows(describe(many, many.parts.map((part) => part.id)), "selected", true), "Parts R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11, R12, and 3 more"));
+				const titles = [panel.title(document, new Set(["R3"])), panel.title(document, new Set([wire])), panel.title(document, new Set(["P1"])), panel.title(document, new Set(["N9"])), panel.title(document, new Set(["R1", "R2", "R3"]))].join(" | ");
+				checks.push(same("Titles", titles, "R3  ·  Resistor | " + wire + "  ·  Wire | P1  ·  Probe | N9  ·  Note | 3 items"));
+				return checks;
+			}
+		},
+		{
+			id: "panel_explanations",
+			group: "Panel",
+			title: "Every explanation is one tap away",
+			about: "Every explanation the panel gave before this step, word for word, is still one tap away: a value's behind the ⓘ beside that value, the readings' and a wire's, probe's or net's behind the ⓘ of the live readings, Replace's behind its own, a model's lines, level and sources in the fold, and a push button's line shown. No ⓘ is inside the fold, and no two in one panel share a key.",
+			run: () => {
+				const checks = [];
+				const one_tap = (sections) => {
+					const fold = sections.find((section) => section.kind === "fold");
+					const keys = [];
+					for (const section of sections) {
+						if (section.info) keys.push(section.info.key);
+						for (const item of section.fields || []) {
+							if (item.info) keys.push(item.info.key);
+							if (item.series) keys.push(item.series.key);
+						}
+					}
+					return (!fold || !("info" in fold)) && new Set(keys).size === keys.length;
+				};
+				let nested = 0;
+				for (const type of parts.order) {
+					const document = board([type]);
+					const sections = describe(document, [document.parts[0].id]);
+					if (!one_tap(sections)) nested++;
+					checks.push(all_reached(parts.types[type].label, sections, before_part(type)));
+				}
+				const document = series_board();
+				document.probes.push({ id: "P1", x: document.wires[0].points[0][0], y: document.wires[0].points[0][1] });
+				document.notes.push({ id: "N9", x: 0, y: 0, text: "A note" });
+				const wire = document.wires[0].id;
+				const panels = [
+					["A wire", [wire], [{ text: before.wire, reach: "info", beside: "live" }]],
+					["A probe", ["P1"], [{ text: before.probe, reach: "info", beside: "live" }]],
+					["A note", ["N9"], [{ text: before.note, reach: "info", beside: "text" }]],
+					["Several parts of one type", ["R1", "R2", "R3"], [{ text: before.together, reach: "info", beside: "values" }, { text: before.group, reach: "info", beside: "selected" }].concat(parts.types.resistor.values.filter((field) => field.hint).map((field) => ({ text: field.hint, reach: "info", beside: "field " + field.key })))],
+					["Parts of two types", ["R1", "D1"], [{ text: before.one_kind, reach: "shown" }, { text: before.group, reach: "info", beside: "selected" }]],
+					["A part and a wire", ["R1", wire], [{ text: before.group, reach: "info", beside: "selected" }]]
+				];
+				for (const [label, ids, expected] of panels) {
+					const sections = describe(document, ids);
+					if (!one_tap(sections)) nested++;
+					checks.push(all_reached(label, sections, expected));
+				}
+				checks.push(check("Panels with an ⓘ in the fold, or two of one key", nested === 0, String(nested), '0'));
+				return checks;
+			}
+		},
+		{
+			id: "panel_series",
+			group: "Panel",
+			title: "A series' explanation, behind its ⓘ",
+			about: "What a value's E series means, behind the ⓘ beside the series (Panel.series_hint), reads as the panel wrote it before this step, for no series, a value of its series, one that is not, several parts with one series and with two.",
+			run: () => {
+				const document = series_board();
+				const field = parts.series_field("resistor");
+				const find = (id) => document.parts.find((part) => part.id === id);
+				const hint = (ids) => panel.series_hint(ids.map(find), field);
+				// A percent's space is narrow and no-break (U+202F), as Units and Series write it.
+				const meaning = "E12: the series IEC 60063 recommends for parts of ±10\u202F%. The simulation uses the value exactly; tolerance is not modeled.";
+				const checks = [same("R3, 330 Ω in E12", hint(["R3"]), meaning)];
+				find("R2").values.resistance = 4712.3456;
+				checks.push(same("R2, 4.7123456 kΩ in E12", hint(["R2"]), meaning + " 4.712 kΩ is not a value of E12: − and + step to the values beside it."));
+				checks.push(same("R1, R2 and R3 in E12, R2 not", hint(["R1", "R2", "R3"]), meaning + " Some values are not in their series: − and + step to the values beside them."));
+				find("R3").series = "E24";
+				checks.push(same("R1 in E12, R3 in E24", hint(["R1", "R3"]), "Each steps along its own series. The simulation uses the value exactly; tolerance is not modeled."));
+				delete find("R1").series;
+				checks.push(same("R1 with no series", hint(["R1"]), "Choose a series to step through its values: − and +, ↑ ↓ in the value, and a slider."));
+				const values = describe(document, ["R1"]).find((section) => section.kind === "values");
+				const item = values.fields.find((entry) => entry.field === field);
+				checks.push(check("Its ⓘ is beside the series", Boolean(item && item.series && item.series.key === "series"), item && item.series ? "beside " + field.label : "none", "beside " + field.label));
+				return checks;
+			}
+		},
+		{
+			id: "panel_fold",
+			group: "Panel",
+			title: "The fold: model, level, valid range and sources",
+			about: "Every part's fold holds what the picker shows before it is placed (Library.details): its model's lines, its level (none for ground, net labels and power symbols), the range each value can take from its definition, or a vendor part's absolute maximum ratings from its datasheet, and its sources, each named when there are several. It is the panel's last section.",
+			run: () => {
+				const checks = [];
+				for (const type of parts.order) {
+					const definition = parts.types[type];
+					const document = board([type]);
+					const sections = describe(document, [document.parts[0].id]);
+					const fold = sections.find((section) => section.kind === "fold");
+					const details = library.details(type);
+					if (!fold || sections[sections.length - 1] !== fold) {
+						checks.push(check(definition.label, false, fold ? "not last" : "no fold", "as its details"));
+						continue;
+					}
+					const problems = [];
+					if (fold.summary !== "Model, level, valid range and source") problems.push("summary");
+					if (fold.model.join('\n') !== details.model.map((line) => parts.line_text(line)).join('\n')) problems.push("model");
+					if (fold.level !== panel.level_text(details.level) || Boolean(definition.marker) !== (details.level === null)) problems.push("level");
+					const ranges = definition.model ? [] : definition.values.map((field) => field.label + ": " + parts.shown(field, field.min) + " to " + parts.shown(field, field.max));
+					if (fold.ranges.map((row) => row.label + ": " + row.text).join('\n') !== ranges.join('\n')) problems.push("ranges");
+					const ratings = definition.model ? details.ratings.map((rating) => panel.rating_label(rating) + ": " + units.format(rating.value, rating.unit)) : [];
+					if (fold.ratings.map((row) => row.label + ": " + row.text).join('\n') !== ratings.join('\n')) problems.push("ratings");
+					const sources = details.sources.map((source) => (details.sources.length > 1 ? source.label + ": " : '') + source.text + '.');
+					if (fold.sources.join('\n') !== sources.join('\n')) problems.push("sources");
+					checks.push(check(definition.label, problems.length === 0, problems.length ? "differs: " + problems.join(", ") : fold.model.length + " lines, " + (fold.ranges.length + fold.ratings.length) + " ranges, " + fold.sources.length + " sources", "as its details"));
+				}
+				const fold_of = (type, id) => describe(board([type]), [id]).find((section) => section.kind === "fold") || { ranges: [], sources: [] };
+				const wiper = fold_of("potentiometer", "RV1").ranges.find((row) => row.label === "Wiper");
+				checks.push(same("A potentiometer's wiper", wiper ? wiper.text : "none", "0\u202F% to 100\u202F%"));
+				checks.push(same("An LED's sources", fold_of("led_red", "D1").sources.map((line) => line.split(':')[0]).join(", "), "Model, Ratings, Light"));
+				return checks;
+			}
+		}
+	];
+}
+
+module.exports = { tests: tests };

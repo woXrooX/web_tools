@@ -27,7 +27,8 @@
 	  IEC 60063 (Series.js, roadmap step 2.5): the part keeps its series' name in part.series, left out for none. A
 	  field with step (a wiper's position, roadmap step 2.6) steps by it with ↑ ↓ (ten times with Shift), and one with
 	  slider: true has a slider over its whole range in the panel. A field with rating: true is a rating a person sets
-	  from the part they picked (a resistor's power rating): the library's details list it under the part's ratings.
+	  from the part they picked (a resistor's power rating): the library's details list it under the part's ratings. A
+	  field's hint explains it: the panel shows it behind the ⓘ beside the field (Panel.js, roadmap step 2.9).
 	- about: what the model is and what it leaves out (protocol: "Honest interface"); a vendor part has none, as its
 	  model card says it (model_lines).
 	- elements(part, nodes): the netlist elements of the engine (Devices.js) for the nodes of its terminals.
@@ -44,8 +45,8 @@
 	A vendor part takes its model and ratings from Models.js and names their sources.
 	Every part is simulated at a level (levels; protocol: "HOW A WHOLE COMPUTER STAYS ACCURATE: LEVELS"): so far all at
 	level 1, analog; a marker adds nothing to simulate. What a model is, model_lines gives line by line, its numbers
-	taken from the definition or the model card, never typed twice (roadmap step 2.8): a part's panel (about) and the
-	library's details (Library.details) show the same lines.
+	taken from the definition or the model card, never typed twice (roadmap step 2.8): the library's details
+	(Library.details) show them, in the picker before a part is placed and folded last in its panel (Panel.js).
 
 	Symbols follow the common schematic conventions (IEEE 315 style): zigzag resistor, two-plate capacitor, coil, circle sources.
 	Potentiometers (roadmap step 2.6): the zigzag with the wiper's arrow at its place along it, its lead to terminal 2
@@ -680,21 +681,6 @@ class Parts {
 	// A field's value as the panel shows a range, rounded (Units.format): with its suffix, as 90°, or its unit.
 	static shown(field, value) {
 		return field.suffix ? Units.format(value, "none").trim() + field.suffix : Units.format(value, field.unit);
-	}
-
-	/*
-		What the part is, in plain words, for its panel: its model's lines (model_lines), the level that simulates it,
-		and the sources of its model and of a vendor part's ratings.
-	*/
-	static about(part) {
-		const type = part.type;
-		const definition = this.types[type];
-		const lines = this.model_lines(type).map((line) => this.line_text(line));
-		const level = this.level(type);
-		if (level) lines.push("Level " + level.number + ": " + level.label + ". " + level.about);
-		if (!definition.model) return lines.concat(["Source: " + definition.source + '.']);
-		const entry = Models.diodes[definition.model];
-		return lines.concat(["Source: " + entry.source + '.', "Ratings: " + entry.ratings.source + '.']);
 	}
 
 	/*

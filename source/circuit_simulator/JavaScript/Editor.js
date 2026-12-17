@@ -1373,6 +1373,8 @@ class Editor {
 			return;
 		}
 		if (command) return;
+		// A surface's button or the fold's summary that the keyboard reached takes Space as its own key, as Enter (roadmap step 2.9: an ⓘ is a disclosure's button); elsewhere Space runs or pauses.
+		if (key === ' ' && target.closest && target.closest(".place") && target.matches("button, summary") && target.matches(":focus-visible")) return;
 		if (key === ' ') {
 			event.preventDefault();
 			if (!event.repeat) {

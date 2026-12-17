@@ -53,6 +53,14 @@
 	The parts placed last are a small setting in localStorage (#recent_key), not part of any circuit: when localStorage
 	refuses, the list lasts for this page only.
 
+	The selection's panel (roadmap step 2.9), in the right place: Panel.js says what it holds and in which order, the
+	same for parts, wires, probes, notes and several items: the name and type (the surface's title), the live readings
+	first, so they show without scrolling, then the values, what can replace a part, and last, folded, its model,
+	level, valid range and sources, as the picker showed them before it was placed. Every explanation is behind an ⓘ
+	beside what it explains (#info), or in the fold; which are open is kept while the page lasts (#open_infos). Live
+	numbers change in place: each is written only when its text changes, on one line, and a rating warning keeps the
+	tallest height it had (#hold_height), so what follows it never moves as the circuit runs.
+
 	Values (roadmap step 2.5): a value field shows the exact stored value (Units.exact), so what it shows is what is
 	simulated, and reads what is typed as engineers write it (Units.read: SI prefixes and the RKM code), refusing what
 	it cannot read or the part cannot take, with the reason. Several selected parts of one type share their fields:
@@ -128,7 +136,9 @@ class App {
 		save: "M200-120q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h447q16 0 30.5 6t25.5 17l114 114q11 11 17 25.5t6 30.5v447q0 33-23.5 56.5T760-120H200Zm280-120q50 0 85-35t35-85q0-50-35-85t-85-35q-50 0-85 35t-35 85q0 50 35 85t85 35ZM280-560h280q17 0 28.5-11.5T600-600v-80q0-17-11.5-28.5T560-720H280q-17 0-28.5 11.5T240-680v80q0 17 11.5 28.5T280-560Z",
 		paste: "M200-120q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h167q11-35 43-57.5t70-22.5q40 0 71.5 22.5T594-840h166q33 0 56.5 23.5T840-760v560q0 33-23.5 56.5T760-120H200Zm0-80h560v-560h-80v80q0 17-11.5 28.5T640-640H320q-17 0-28.5-11.5T280-680v-80h-80v560Zm280-560q17 0 28.5-11.5T520-800q0-17-11.5-28.5T480-840q-17 0-28.5 11.5T440-800q0 17 11.5 28.5T480-760Z",
 		trash: "M280-120q-33 0-56.5-23.5T200-200v-520q-17 0-28.5-11.5T160-760q0-17 11.5-28.5T200-800h160q0-17 11.5-28.5T400-840h160q17 0 28.5 11.5T600-800h160q17 0 28.5 11.5T800-760q0 17-11.5 28.5T760-720v520q0 33-23.5 56.5T680-120H280Zm120-160q17 0 28.5-11.5T440-320v-280q0-17-11.5-28.5T400-640q-17 0-28.5 11.5T360-600v280q0 17 11.5 28.5T400-280Zm160 0q17 0 28.5-11.5T600-320v-280q0-17-11.5-28.5T560-640q-17 0-28.5 11.5T520-600v280q0 17 11.5 28.5T560-280Z",
-		home: "M160-200v-360q0-19 8.5-36t23.5-28l240-180q21-16 48-16t48 16l240 180q15 11 23.5 28t8.5 36v360q0 33-23.5 56.5T720-120H600q-17 0-28.5-11.5T560-160v-200q0-17-11.5-28.5T520-400h-80q-17 0-28.5 11.5T400-360v200q0 17-11.5 28.5T360-120H240q-33 0-56.5-23.5T160-200Z"
+		home: "M160-200v-360q0-19 8.5-36t23.5-28l240-180q21-16 48-16t48 16l240 180q15 11 23.5 28t8.5 36v360q0 33-23.5 56.5T720-120H600q-17 0-28.5-11.5T560-160v-200q0-17-11.5-28.5T520-400h-80q-17 0-28.5 11.5T400-360v200q0 17-11.5 28.5T360-120H240q-33 0-56.5-23.5T160-200Z",
+		// Roadmap step 2.9: ⓘ, beside what an explanation explains (the same "info" as infinite_canvas's).
+		info: "M480-280q17 0 28.5-11.5T520-320v-160q0-17-11.5-28.5T480-520q-17 0-28.5 11.5T440-480v160q0 17 11.5 28.5T480-280Zm0-320q17 0 28.5-11.5T520-640q0-17-11.5-28.5T480-680q-17 0-28.5 11.5T440-640q0 17 11.5 28.5T480-600Zm0 520q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Z"
 	};
 
 	static #elements = {};
@@ -174,6 +184,8 @@ class App {
 	static #cut_text = null;
 	// What Circuit.read repaired in the last pasted text, kept until dismissed or another circuit opens.
 	static #paste_notes = [];
+	// The keys of the panel's explanations that are open (Panel.js: an ⓘ's info, and the fold), kept while the page lasts, so they stay as they were when the panel is drawn again or another item is selected.
+	static #open_infos = new Set();
 	// The value fields shown now (#value_field, #series_rows), each { sync } that shows its parts' values again; and the value editor on the board while it is open: { part, field, shown (its text when nobody types), session }.
 	static #value_views = [];
 	static #value_editing = null;
@@ -1230,9 +1242,15 @@ class App {
 			this.#needs_draw = false;
 			this.#draw();
 		}
-		// The fields of surfaces that were closed or drawn again are gone from the page: they are dropped here.
+		// The fields of surfaces that were closed or drawn again are gone from the page: they are dropped here. A field is written only when its text changes (roadmap step 2.9), and one that holds its height keeps the tallest it had (#hold_height).
 		this.#live_fields = this.#live_fields.filter((field) => field.element.isConnected);
-		for (const field of this.#live_fields) field.element.textContent = field.read();
+		for (const field of this.#live_fields) {
+			const text = field.read();
+			if (text === field.text) continue;
+			field.text = text;
+			field.element.textContent = text;
+			if (field.hold && text) this.#hold_height(field.element);
+		}
 		this.#update_readout();
 		requestAnimationFrame((next) => this.#frame(next));
 	}
@@ -1666,7 +1684,7 @@ class App {
 		const field = (body, keyboard) => keyboard ? body.querySelector("input") : null;
 		// The hardware picker: its search field takes the focus from a key or a mouse, not from a finger or the Pencil, whose on-screen keyboard would cover the parts.
 		Surfaces.define("picker", { place: "left", label: "Parts", escape: true, width: 652, tall: true, render: (body) => this.#render_picker(body), focus: (body, keyboard, pointer) => keyboard || (pointer !== "touch" && pointer !== "pen") ? body.querySelector(".picker_search") : null });
-		Surfaces.define("selection", { place: "right", label: () => this.#selection_title(), escape: false, render: (body) => this.#render_selection(body), close: () => Editor.select([]) });
+		Surfaces.define("selection", { place: "right", label: () => Panel.title(this.document, Editor.selection), escape: false, render: (body) => this.#render_selection(body), close: () => Editor.select([]) });
 		Surfaces.define("measure", { place: "right", label: "Measure", escape: false, render: (body) => this.#render_measure(body), close: () => {
 			this.clear_measure();
 			if (Editor.tool === "measure") Editor.set_tool("select");
@@ -1694,56 +1712,173 @@ class App {
 		this.#probe_count = count;
 	}
 
-	// The selection's panel's title: the part's name and type, a wire's, probe's or note's name, or how many are selected.
-	static #selection_title() {
-		const selected = Array.from(Editor.selection);
-		if (selected.length > 1) return selected.length + " items";
-		const id = selected[0];
-		const circuit = this.document;
-		const part = circuit.parts.find((item) => item.id === id);
-		if (part) return part.id + "  ·  " + Parts.types[part.type].label;
-		if (circuit.wires.some((item) => item.id === id)) return id + "  ·  Wire";
-		if (circuit.probes.some((item) => item.id === id)) return id + "  ·  Probe";
-		if (circuit.notes.some((item) => item.id === id)) return id + "  ·  Note";
-		return id || '';
-	}
-
 	/*
-		The selection's panel, in the right place: one part's values, live readings, ratings and model; a wire's or
-		probe's net; a note's text; or the values of several parts of one type. Rotate, flip, copy and delete are in the
-		action bar over the selection.
+		The selection's panel, in the right place (roadmap step 2.9): the sections Panel.describe lists, in its order, the
+		same for every selection: the name and type in the surface's title (Panel.title), the live readings first, then
+		the values, what can replace a part, and last its model, level, valid range and sources, folded (#render_fold).
+		Each explanation is behind an ⓘ beside what it explains (#info), or in the fold. Rotate, flip, copy and delete
+		are in the action bar over the selection.
 	*/
 	static #render_selection(panel) {
 		this.#value_views = [];
-		const circuit = this.document;
-		const selected = Array.from(Editor.selection);
-		if (selected.length > 1) {
-			// Several parts of one type (roadmap step 2.5): their values together. Wires, probes and notes in the selection do not count.
-			const chosen = circuit.parts.filter((part) => Editor.selection.has(part.id));
-			const kinds = new Set(chosen.map((part) => part.type));
-			if (chosen.length > 1 && kinds.size === 1 && Parts.types[chosen[0].type].values.length) panel.append(this.#values_section(chosen));
-			else if (kinds.size > 1 && chosen.some((part) => Parts.types[part.type].values.length)) panel.append(this.#make('p', { class: "about" }, ["Select parts of one kind, as several resistors, to set their values together."]));
-			panel.append(this.#make('p', { class: "about" }, ["They turn and flip as a group, about their middle, with their wires attached, from the bar over them. Copy takes them with the wires between their parts."]));
-			return;
+		for (const section of Panel.describe(this.document, Editor.selection, this.compiled)) panel.append(this.#render_section(section));
+	}
+
+	static #render_section(section) {
+		if (section.kind === "live" || section.kind === "selected") return this.#render_readings(section);
+		if (section.kind === "values") return this.#render_values(section);
+		if (section.kind === "name") return this.#render_name(section);
+		if (section.kind === "text") return this.#render_text(section);
+		if (section.kind === "replace") return this.#render_replace(section);
+		if (section.kind === "fold") return this.#render_fold(section);
+		return this.#make('p', { class: "about" }, [section.text]);
+	}
+
+	/*
+		An explanation behind an ⓘ (roadmap step 2.9; the disclosure pattern of WAI-ARIA): { button, box }. The button,
+		beside what it explains, shows or hides the box, which the caller puts after what it explains, so that opening
+		it moves nothing above it. Whether it is open is kept by its key (#open_infos). A long press, or the pointer over
+		it, names it (Surfaces.js). An info without text leaves the box for the caller to fill (a series').
+	*/
+	static #info(info) {
+		const id = "panel_info_" + info.key.replace(/\W/g, '_');
+		const open = this.#open_infos.has(info.key);
+		const name = "About " + info.label;
+		const button = this.#make("button", { type: "button", class: "info", "aria-expanded": String(open), "aria-controls": id, "aria-label": name, "data-hint": name }, []);
+		button.innerHTML = this.#svg("info");
+		button.classList.toggle("on", open);
+		const box = this.#make('p', { class: "explain", id: id }, info.text ? [info.text] : []);
+		box.hidden = !open;
+		button.addEventListener("click", () => {
+			const showing = box.hidden;
+			box.hidden = !showing;
+			button.setAttribute("aria-expanded", String(showing));
+			button.classList.toggle("on", showing);
+			if (showing) this.#open_infos.add(info.key);
+			else this.#open_infos.delete(info.key);
+		});
+		return { button: button, box: box };
+	}
+
+	// A section's heading, with an ⓘ at its end for its explanation, if it has one: { head, box } (#info).
+	static #section_head(heading, info) {
+		const head = this.#make("div", { class: "section_head" }, [this.#make("h2", {}, [heading])]);
+		if (!info) return { head: head, box: null };
+		const explained = this.#info(info);
+		head.append(explained.button);
+		return { head: head, box: explained.box };
+	}
+
+	// A field's line: the field, and its ⓘ when it has an explanation (#info), in a column kept for it, so fields line up.
+	static #field_line(field, button) {
+		return this.#make("div", { class: "field_line" }, button ? [field, button] : [field]);
+	}
+
+	/*
+		A live section (Panel.js): its rows, each read again every frame (#live_fields) but written only when its text
+		changes, a number on one line in digits of one width, so it changes in place and moves nothing around it; a
+		part's rating warnings after them, keeping the tallest height they had (#hold_height); then, behind the ⓘ, what
+		the readings mean. Several selected items list their ids the same way, fixed.
+	*/
+	static #render_readings(section) {
+		const element = this.#make("section", { class: section.kind }, []);
+		const { head, box } = this.#section_head(section.heading, section.info);
+		element.append(head);
+		const grid = this.#make("div", { class: "readings" }, []);
+		for (const row of section.rows) {
+			const read = row.read;
+			const output = this.#make("output", {}, [read.text === undefined ? '–' : read.text]);
+			if (read.reading || read.voltage !== undefined) output.classList.add("number");
+			grid.append(this.#make("span", {}, [row.label]), output);
+			if (read.text === undefined) this.#live_fields.push({ element: output, read: this.#reading(read) });
 		}
-		const id = selected[0];
-		const part = circuit.parts.find((item) => item.id === id);
+		element.append(grid);
+		const part = section.part;
 		if (part) {
-			this.#render_part(panel, part);
-			return;
+			const issues = this.#make("div", { class: "issues" }, []);
+			element.append(issues);
+			this.#live_fields.push({ element: issues, hold: true, read: () => {
+				const found = this.live ? this.live.issues.get(part.id) || [] : [];
+				return found.map((issue) => issue.message).join(' ');
+			} });
 		}
-		const wire = circuit.wires.find((item) => item.id === id);
-		if (wire) {
-			this.#render_wire(panel, wire);
-			return;
+		if (box) element.append(box);
+		return element;
+	}
+
+	/*
+		What a live row reads (Panel.js), as text, from the latest compile and snapshot: the nets of a part's ends, a
+		reading of a part (Parts.live_rows, in the measure tool's format: Units.readout, four digits), a net's name or
+		its voltage.
+	*/
+	static #reading(read) {
+		if (read.nets) return () => this.compiled ? Parts.terminals(read.nets).map(([x, y]) => this.#net_name(Circuit.key(x, y))).join(", ") : '–';
+		if (read.net !== undefined) return () => this.compiled ? this.#net_name(read.net) : '–';
+		if (read.voltage !== undefined) return () => this.#net_voltage(read.voltage);
+		return () => {
+			const reading = this.live ? this.live.readings.get(read.reading.id) : null;
+			return reading ? Units.readout(Parts.live_value(read.row, reading), read.row.unit, 4) : '–';
+		};
+	}
+
+	// A net's voltage as its panel shows it, from a grid point on it (key): '–' before a snapshot, and "not connected" when no simulated part is on it.
+	static #net_voltage(key) {
+		if (!this.compiled || !this.live) return '–';
+		const node = this.compiled.node_of.get(key);
+		if (node === undefined || node < 0) return "not connected";
+		return Units.readout(this.live.voltage(node), "volt", 4);
+	}
+
+	/*
+		An element that must not move what follows it when its text gets shorter (roadmap step 2.9: a rating warning
+		that comes and goes, as a pulse crosses a rating every period): it keeps the tallest height it has had while
+		the panel shows.
+	*/
+	static #hold_height(element) {
+		element.classList.add("held");
+		const height = element.offsetHeight;
+		if (height <= (Number(element.dataset.held) || 0)) return;
+		element.dataset.held = String(height);
+		element.style.minHeight = height + "px";
+	}
+
+	/*
+		The values of one part, or of several parts of one type (roadmap step 2.5; Panel.js): a field for each value
+		(#value_field), each with its ⓘ when it has an explanation; a switch's state; and for several parts, behind the
+		heading's ⓘ, how values are set on each of them.
+	*/
+	static #render_values(section) {
+		const element = this.#make("section", {}, []);
+		const { head, box } = this.#section_head(section.heading, section.info);
+		element.append(head);
+		for (const item of section.fields) element.append(this.#value_field(section.parts, item));
+		const state = section.state;
+		if (state) {
+			const part = section.parts[0];
+			const closed = Boolean(part.values.closed);
+			if (state.line) element.append(this.#make('p', { class: "about" }, [state.line]));
+			else element.append(this.#make("div", { class: "row" }, [this.#button(closed ? "Closed: open it" : "Open: close it", () => Editor.set_closed(part, !closed), "Or tap the switch on the board")]));
 		}
-		const probe = circuit.probes.find((item) => item.id === id);
-		if (probe) {
-			this.#render_probe(panel, probe);
-			return;
-		}
-		const note = circuit.notes.find((item) => item.id === id);
-		if (note) this.#render_note(panel, note);
+		if (box) element.append(box);
+		return element;
+	}
+
+	// A net label's or power symbol's name (roadmap step 2.4): one undo step per change, checked as Circuit.read checks it.
+	static #render_name(section) {
+		const part = section.part;
+		const element = this.#make("section", {}, [this.#section_head(section.heading, null).head]);
+		element.append(this.#text_field("Name", part.name, (value) => {
+			const name = Parts.clean_name(value);
+			const problem = Parts.name_problem(name);
+			if (problem) return problem;
+			if (name !== part.name) {
+				Editor.remember();
+				part.name = name;
+				this.changed("edit");
+			}
+			return null;
+		}, section.info));
+		return element;
 	}
 
 	/*
@@ -2226,14 +2361,11 @@ class App {
 		};
 		if (details.values.length) section("Values, and the range each can take", [rows(details.values)]);
 		if (details.ratings.length && !definition.model) section("Ratings, from the part you pick", [rows(details.ratings)].concat(details.ratings.filter((field) => field.hint).map((field) => this.#make('p', { class: "about" }, [field.label + ": " + field.hint]))));
-		if (definition.model) {
-			const grid = this.#make("div", { class: "details_rows two" }, []);
-			for (const rating of details.ratings) grid.append(this.#make("span", {}, [rating.label + (rating.condition ? ", " + rating.condition : '')]), this.#make("span", { class: "value" }, [Units.format(rating.value, rating.unit)]));
-			section("Absolute maximum ratings, from its datasheet: the tool warns past them", [grid]);
-		}
+		// The ratings, model, level and sources in the words of a part's fold (Panel.js), which shows them once it is placed.
+		if (definition.model) section(Panel.ratings_heading, [this.#detail_rows(details.ratings.map((rating) => ({ label: Panel.rating_label(rating), text: Units.format(rating.value, rating.unit) })))]);
 		section("Model", details.model.map((line) => this.#make('p', { class: "about" }, [Parts.line_text(line)])));
-		section("Level", [this.#make('p', { class: "about" }, [details.level ? "Level " + details.level.number + ": " + details.level.label + ". " + details.level.about : "None: it adds nothing to the circuit to simulate."])]);
-		section(details.sources.length > 1 ? "Sources" : "Source", details.sources.map((source) => this.#make('p', { class: "about" }, [(details.sources.length > 1 ? source.label + ": " : '') + source.text + '.'])));
+		section("Level", [this.#make('p', { class: "about" }, [Panel.level_text(details.level)])]);
+		section(details.sources.length > 1 ? "Sources" : "Source", Panel.source_lines(details.sources).map((line) => this.#make('p', { class: "about" }, [line])));
 	}
 
 	// Below 840 px: back from the chosen part's details to the tiles, the chosen one focused.
@@ -2484,67 +2616,6 @@ class App {
 		return "This browser could not start a background worker" + (reason ? " (" + reason + ')' : '') + stutter;
 	}
 
-	static #render_part(panel, part) {
-		const definition = Parts.types[part.type];
-		if (definition.named) panel.append(this.#name_section(part));
-		if (definition.values.length || definition.state) {
-			const values = this.#values_section([part]);
-			if (definition.state) {
-				const closed = Boolean(part.values.closed);
-				const label = definition.state.momentary ? "Hold the button on the board to press it." : null;
-				if (label) values.append(this.#make('p', { class: "about" }, [label]));
-				else values.append(this.#make("div", { class: "row" }, [this.#button(closed ? "Closed: open it" : "Open: close it", () => Editor.set_closed(part, !closed), "Or tap the switch on the board")]));
-			}
-			panel.append(values);
-		}
-		const reading_section = this.#make("section", {}, [this.#make("h2", {}, ["Live"])]);
-		const readings = this.#make("div", { class: "readings" }, []);
-		// The nets of its ends, in order, by name where they have one.
-		const nets = this.#make("output", {}, ['–']);
-		readings.append(this.#make("span", {}, ["Nets"]), nets);
-		this.#live_fields.push({ element: nets, read: () => this.compiled ? Parts.terminals(part).map(([x, y]) => this.#net_name(Circuit.key(x, y))).join(", ") : '–' });
-		// The same rows, read the same way, as the measure tool pins on the board (Parts.live_rows, #measure_lines).
-		for (const row of Parts.live_rows(part)) {
-			const output = this.#make("output", {}, ['–']);
-			readings.append(this.#make("span", {}, [row.label]), output);
-			this.#live_fields.push({ element: output, read: () => {
-				const reading = this.live ? this.live.readings.get(part.id) : null;
-				return reading ? Units.readout(Parts.live_value(row, reading), row.unit, 4) : '–';
-			} });
-		}
-		reading_section.append(readings);
-		const issues = this.#make("div", { class: "issues" }, []);
-		reading_section.append(issues);
-		this.#live_fields.push({ element: issues, read: () => {
-			const found = this.live ? this.live.issues.get(part.id) || [] : [];
-			return found.map((issue) => issue.message).join(' ');
-		} });
-		if (definition.terminals.length === 3) reading_section.append(this.#make('p', { class: "about" }, ["Nets: of end 1, the wiper (2) and end 3. Across: end 3 minus end 1. Wiper: the wiper minus end 1. Into 1, 2 and 3: the current into each terminal; they add up to zero. Power: absorbed by the whole track."]));
-		else reading_section.append(this.#make('p', { class: "about" }, ["Nets: of " + this.#first_terminal(part) + ", then of the other end. Voltage: " + this.#first_terminal(part) + " minus the other end. Current: into " + this.#first_terminal(part) + ". Power: absorbed (negative when the part delivers power)."]));
-		// Ground, net labels and power symbols carry no current: a named one shows its net instead.
-		if (definition.named) panel.append(this.#net_section(Parts.terminals(part)[0], "Every part with an end on this net, here or by its name. A name joins nets as an ideal wire does; it adds nothing to the circuit."));
-		else if (!definition.marker) panel.append(reading_section);
-		const model = this.#make("section", {}, [this.#make("h2", {}, ["Model"])]);
-		for (const line of Parts.about(part)) model.append(this.#make('p', { class: "about" }, [line]));
-		panel.append(model);
-		// Another part with the same pins takes this one's place, and its wires (Library.replacement).
-		const choices = Library.replacements(part.type);
-		if (choices.length) {
-			const select = this.#make("select", { "aria-label": "Replace " + part.id + " with" }, [this.#make("option", { value: '' }, ["Replace with…"])]);
-			for (const category of Library.categories()) {
-				const types = category.types.filter((type) => choices.includes(type));
-				if (!types.length) continue;
-				const group = this.#make("optgroup", { label: category.label }, []);
-				for (const type of types) group.append(this.#make("option", { value: type }, [Parts.types[type].label]));
-				select.append(group);
-			}
-			select.addEventListener("change", () => {
-				if (select.value) Editor.replace_part(part, select.value);
-			});
-			panel.append(this.#make("section", {}, [this.#make("h2", {}, ["Replace"]), select, this.#make('p', { class: "about" }, ["With a part that has the same pins: it keeps this one's place and wires, with its own default values. Undo brings this one back."])]));
-		}
-	}
-
 	/*
 		The measure section (roadmap step 2.6): what the measure tool pins on the board, line by line, as the board shows
 		it (#measure_lines), live; Clear; and, while the tool is picked, how to measure.
@@ -2565,71 +2636,15 @@ class App {
 		panel.append(section);
 	}
 
-	static #render_wire(panel, wire) {
-		panel.append(this.#net_section(wire.points[0], "An ideal conductor: no resistance or inductance, the same voltage along its whole length. Around a loop of ideal wires the current split is not determined, so those segments show no current dots. Drag it to move a segment sideways; its net stays connected."));
-	}
-
-	static #render_probe(panel, probe) {
-		panel.append(this.#net_section([probe.x, probe.y], "Shows this net's voltage on the scope at every time point the engine solves. Tap it with the probe tool to remove it."));
-	}
-
 	/*
-		A net's live section, from a grid point on it: its name (#net_name), the parts with an end on it (both ends, when
-		the net joins them), and its voltage; then about, a line on what was selected.
+		A note's text (roadmap step 2.4), shown on the board as it is typed. The first keystroke of an editing takes the
+		undo step; leaving the field (or Escape) commits the text, tidied as Circuit.read tidies it (clean_note), and a
+		note left empty is removed. Notes are no part of the circuit, so the simulation runs on.
 	*/
-	static #net_section(point, about) {
-		const section = this.#make("section", {}, [this.#make("h2", {}, ["Live"])]);
-		const readings = this.#make("div", { class: "readings" }, []);
-		const key = Circuit.key(point[0], point[1]);
-		const net = this.#make("output", {}, ['–']);
-		readings.append(this.#make("span", {}, ["Net"]), net);
-		this.#live_fields.push({ element: net, read: () => this.compiled ? this.#net_name(key) : '–' });
-		const names = [];
-		const group = this.compiled ? this.compiled.group_of.get(key) : undefined;
-		for (const part of group === undefined ? [] : this.document.parts) {
-			const terminals = Parts.terminals(part);
-			const count = terminals.filter((end) => this.compiled.group_of.get(Circuit.key(end[0], end[1])) === group).length;
-			if (count === 1) names.push(part.id);
-			else if (count > 1) names.push(part.id + " (" + (count < terminals.length ? count + " ends" : terminals.length === 2 ? "both ends" : "every end") + ')');
-		}
-		readings.append(this.#make("span", {}, ["Parts on it"]), this.#make("output", {}, [names.length ? names.join(", ") : "none"]));
-		const voltage = this.#make("output", {}, ['–']);
-		readings.append(this.#make("span", {}, ["Voltage"]), voltage);
-		this.#live_fields.push({ element: voltage, read: () => {
-			if (!this.compiled || !this.live) return '–';
-			const node = this.compiled.node_of.get(key);
-			if (node === undefined || node < 0) return "not connected";
-			return Units.readout(this.live.voltage(node), "volt", 4);
-		} });
-		section.append(readings);
-		section.append(this.#make('p', { class: "about" }, [about]));
-		return section;
-	}
-
-	// A net label's or power symbol's name (roadmap step 2.4): one undo step per change, checked as Circuit.read checks it.
-	static #name_section(part) {
-		const section = this.#make("section", {}, [this.#make("h2", {}, ["Net name"])]);
-		section.append(this.#text_field("Name", part.name, (value) => {
-			const name = Parts.clean_name(value);
-			const problem = Parts.name_problem(name);
-			if (problem) return problem;
-			if (name !== part.name) {
-				Editor.remember();
-				part.name = name;
-				this.changed("edit");
-			}
-			return null;
-		}, "Every net label and power symbol of this name is one net. Names match exactly: case and spaces count."));
-		return section;
-	}
-
-	/*
-		A note's panel (roadmap step 2.4): its text, shown on the board as it is typed. The first keystroke of an editing
-		takes the undo step; leaving the field (or Escape) commits the text, tidied as Circuit.read tidies it (clean_note),
-		and a note left empty is removed. Notes are no part of the circuit, so the simulation runs on.
-	*/
-	static #render_note(panel, note) {
-		const section = this.#make("section", {}, [this.#make("h2", {}, ["Text"])]);
+	static #render_text(section) {
+		const note = section.note;
+		const { head, box } = this.#section_head(section.heading, section.info);
+		const element = this.#make("section", {}, [head]);
 		const area = this.#make("textarea", { rows: '5', maxlength: String(Circuit.note_limit), "aria-label": "Text of " + note.id, "data-note": note.id }, []);
 		area.value = note.text;
 		let editing = false;
@@ -2659,36 +2674,80 @@ class App {
 			event.preventDefault();
 			area.blur();
 		});
-		section.append(area, this.#make('p', { class: "hint" }, ["Shown on the board as you type; leave the field to finish. A note is no part of the circuit: it changes nothing in the simulation."]));
-		panel.append(section);
+		element.append(area);
+		if (box) element.append(box);
+		return element;
+	}
+
+	// Another part with the same pins takes this one's place, and its wires (Library.replacement); what that keeps is behind its ⓘ.
+	static #render_replace(section) {
+		const part = section.part;
+		const select = this.#make("select", { "aria-label": "Replace " + part.id + " with" }, [this.#make("option", { value: '' }, ["Replace with…"])]);
+		for (const category of Library.categories()) {
+			const types = category.types.filter((type) => section.types.includes(type));
+			if (!types.length) continue;
+			const group = this.#make("optgroup", { label: category.label }, []);
+			for (const type of types) group.append(this.#make("option", { value: type }, [Parts.types[type].label]));
+			select.append(group);
+		}
+		select.addEventListener("change", () => {
+			if (select.value) Editor.replace_part(part, select.value);
+		});
+		const explained = this.#info(section.info);
+		return this.#make("section", {}, [this.#section_head(section.heading, null).head, this.#field_line(select, explained.button), explained.box]);
 	}
 
 	/*
-		The values of one part, or of several parts of one type (roadmap step 2.5): a field for each value
-		(#value_field), with the series of the type's series field. With several parts, what is typed or chosen is set
-		on each of them, and a step moves each along its own series.
+		The fold (roadmap step 2.9), last: what the part is, as the picker shows it before it is placed (Panel.js, from
+		Library.details): its model, its level, the range each value can take or a vendor part's datasheet ratings, and
+		its sources. A details element: its summary opens and closes it with a tap, Enter or Space, and says whether it is
+		open; it stays as it was (#open_infos).
 	*/
-	static #values_section(parts) {
-		const title = parts.length > 1 ? "Values of " + parts.map((part) => part.id).join(", ") : "Values";
-		const section = this.#make("section", {}, [this.#make("h2", {}, [title])]);
-		for (const field of Parts.types[parts[0].type].values) section.append(this.#value_field(parts, field));
-		if (parts.length > 1) section.append(this.#make('p', { class: "about" }, ["A value typed here, or a series chosen, is set on each of them; − and + and ↑ ↓ step each along its own series."]));
-		return section;
+	static #render_fold(section) {
+		const fold = this.#make("details", { class: "fold" }, []);
+		fold.open = this.#open_infos.has(section.key);
+		const summary = this.#make("summary", {}, [this.#make("span", {}, [section.summary])]);
+		summary.insertAdjacentHTML("beforeend", this.#svg("expand"));
+		const body = this.#make("div", { class: "fold_body" }, []);
+		fold.append(summary, body);
+		fold.addEventListener("toggle", () => {
+			if (fold.open) this.#open_infos.add(section.key);
+			else this.#open_infos.delete(section.key);
+		});
+		const part = (title, children) => body.append(this.#make("section", { class: "details_section" }, [this.#make("h3", {}, [title])].concat(children)));
+		const lines = (texts) => texts.map((text) => this.#make('p', { class: "about" }, [text]));
+		part("Model", lines(section.model));
+		part("Level", lines([section.level]));
+		if (section.ranges.length) part(Panel.ranges_heading, [this.#detail_rows(section.ranges)]);
+		if (section.ratings.length) part(Panel.ratings_heading, [this.#detail_rows(section.ratings)]);
+		part(section.sources.length > 1 ? "Sources" : "Source", lines(section.sources));
+		return fold;
+	}
+
+	// Rows of a name and a value, { label, text }, as the picker's details lay them out.
+	static #detail_rows(rows) {
+		const grid = this.#make("div", { class: "details_rows two" }, []);
+		for (const row of rows) grid.append(this.#make("span", {}, [row.label]), this.#make("span", { class: "value" }, [row.text]));
+		return grid;
 	}
 
 	/*
 		A value field of parts of one type (see the header): the exact value, or nothing and "Mixed" when their values
 		differ. Enter or leaving the field sets what was typed on every part, or shows why it cannot; Escape puts the
 		value back. For a series field, ↑ ↓ step each part along its own series, and the series' rows follow
-		(#series_rows). From focus to blur is one undo step (#set_values).
+		(#series_rows). From focus to blur is one undo step (#set_values). item: Panel.js's { field, info, series }: the
+		field's explanation is behind the ⓘ beside it, and shows after its series' rows or its slider, so that opening it
+		moves neither (roadmap step 2.9).
 	*/
-	static #value_field(parts, field) {
+	static #value_field(parts, item) {
+		const field = item.field;
 		const names = parts.map((part) => part.id).join(", ");
 		const label = this.#make("label", { class: "field" }, [this.#make("span", {}, [field.label])]);
 		const input = this.#make("input", { type: "text", autocomplete: "off", autocapitalize: "off", spellcheck: "false", enterkeyhint: "done", inputmode: "text", "aria-label": field.label + " of " + names }, []);
 		label.append(input);
+		const explained = item.info ? this.#info(item.info) : null;
 		const error = this.#make('p', { class: "field_error", role: "alert", hidden: '' }, []);
-		const group = this.#make("div", { class: "field_group" }, [label, error]);
+		const group = this.#make("div", { class: "field_group" }, [this.#field_line(label, explained ? explained.button : null), error]);
 		const show_error = (problem) => {
 			error.textContent = problem || '';
 			error.hidden = !problem;
@@ -2739,11 +2798,11 @@ class App {
 			show();
 			input.select();
 		});
-		const series = field.series ? this.#series_rows(parts, field) : null;
+		const series = item.series ? this.#series_rows(parts, field, item.series) : null;
 		if (series) group.append(...series.elements);
 		const slider = field.slider ? this.#slider_row(parts, field) : null;
 		if (slider) group.append(slider.element);
-		if (field.hint) group.append(this.#make('p', { class: "hint" }, [field.hint]));
+		if (explained) group.append(explained.box);
 		this.#value_views.push({ sync: () => {
 			if (document.activeElement !== input) show();
 			if (series) series.update();
@@ -2798,24 +2857,25 @@ class App {
 		The series of a field (roadmap step 2.5): a choice of none or E6 to E192, each with the tolerance IEC 60063
 		recommends it for (Series.tolerance); while every part has one, − and + to step each to the next value of its own
 		series, and for one value a slider over its series' values in its decade (Series.decade). A drag of the slider is
-		one undo step; a tap of − or + is one. A hint says that the simulation uses the value exactly, and when a value is
-		not in its series. { elements, update } for #value_field.
+		one undo step; a tap of − or + is one. Behind the ⓘ beside the choice (info, Panel.js), and after the steps, so
+		that opening it moves neither (roadmap step 2.9), what the series means (Panel.series_hint): that the simulation
+		uses the value exactly, and when a value is not in its series. { elements, update } for #value_field.
 	*/
-	static #series_rows(parts, field) {
+	static #series_rows(parts, field, info) {
 		const names = parts.map((part) => part.id).join(", ");
 		const select = this.#make("select", { "aria-label": "Series of " + names }, []);
 		select.append(this.#make("option", { value: '' }, ["None"]));
 		for (const name of Series.names) select.append(this.#make("option", { value: name }, [name + ", " + Series.tolerance(name)]));
 		const mixed = this.#make("option", { value: "mixed", disabled: '' }, ["Mixed"]);
 		select.append(mixed);
-		const choice = this.#make("label", { class: "field" }, [this.#make("span", {}, ["Series"]), select]);
+		const explained = this.#info(info);
+		const choice = this.#field_line(this.#make("label", { class: "field" }, [this.#make("span", {}, ["Series"]), select]), explained.button);
 		const minus = this.#button('−', () => this.#step_values(parts, field, -1, null), "The next lower value of the series (↓ in the value)");
 		const plus = this.#button('+', () => this.#step_values(parts, field, 1, null), "The next higher value of the series (↑ in the value)");
 		minus.setAttribute("aria-label", "Step " + names + " down its series");
 		plus.setAttribute("aria-label", "Step " + names + " up its series");
 		const slider = this.#make("input", { type: "range", min: '0', max: '1', step: '1' }, []);
 		const row = this.#make("div", { class: "series_row" }, [minus, slider, plus]);
-		const hint = this.#make('p', { class: "hint" }, []);
 		// The slider's values, the series' values of the decade within the field's range, and its drag's session.
 		let decade = [];
 		let dragging = null;
@@ -2845,7 +2905,7 @@ class App {
 			select.value = same ? series[0] : "mixed";
 			const all = parts.every((part) => part.series);
 			row.hidden = !all;
-			hint.textContent = all ? '' : "Choose a series to step through its values: − and +, ↑ ↓ in the value, and a slider.";
+			explained.box.textContent = Panel.series_hint(parts, field);
 			if (!all) return;
 			const next = (direction) => parts.some((part) => {
 				const value = Series.step(part.values[field.key], part.series, direction);
@@ -2868,13 +2928,9 @@ class App {
 			}
 			slider.hidden = !single || decade.length < 2;
 			if (single) slider.setAttribute("aria-valuetext", Units.format(values[0], field.unit));
-			const outside = single ? !Series.member(values[0], name) : parts.some((part) => !Series.member(part.values[field.key], part.series));
-			const meaning = same ? name + ": the series IEC 60063 recommends for parts of " + Series.tolerance(name) + '.' : "Each steps along its own series.";
-			const off = !outside ? '' : single ? ' ' + Units.format(values[0], field.unit) + " is not a value of " + name + ": − and + step to the values beside it." : " Some values are not in their series: − and + step to the values beside them.";
-			hint.textContent = meaning + " The simulation uses the value exactly; tolerance is not modeled." + off;
 		};
 		update();
-		return { elements: [choice, row, hint], update: update };
+		return { elements: [choice, row, explained.box], update: update };
 	}
 
 	// A field's exact value as its text field shows it (Units.exact): with its suffix, as 90°, or its unit; '' when the parts' values differ.
@@ -3083,11 +3139,15 @@ class App {
 		return group;
 	}
 
-	// A labeled text field, as #number_field is for numbers: apply(value) uses the text when it leaves the field, or returns a problem to show instead.
-	static #text_field(label, value, apply, hint = null) {
+	/*
+		A labeled text field, as #number_field is for numbers: apply(value) uses the text when it leaves the field, or
+		returns a problem to show instead. info: its explanation, behind the ⓘ beside it (Panel.js, roadmap step 2.9).
+	*/
+	static #text_field(label, value, apply, info = null) {
 		const wrap = this.#make("label", { class: "field" }, [this.#make("span", {}, [label])]);
 		const input = this.#make("input", { type: "text", value: value, autocomplete: "off", autocapitalize: "off", spellcheck: "false", enterkeyhint: "done" }, []);
 		wrap.append(input);
+		const explained = info ? this.#info(info) : null;
 		const error = this.#make('p', { class: "field_error", hidden: '' }, []);
 		input.addEventListener("change", () => {
 			const problem = apply(input.value);
@@ -3097,8 +3157,8 @@ class App {
 		input.addEventListener("keydown", (event) => {
 			if (event.key === "Enter") input.blur();
 		});
-		const group = this.#make("div", { class: "field_group" }, [wrap, error]);
-		if (hint) group.append(this.#make('p', { class: "hint" }, [hint]));
+		const group = this.#make("div", { class: "field_group" }, [this.#field_line(wrap, explained ? explained.button : null), error]);
+		if (explained) group.append(explained.box);
 		return group;
 	}
 
@@ -3122,14 +3182,6 @@ class App {
 		const about = this.#make("section", { class: "test" }, [this.#make("h3", {}, ["About the references"])]);
 		for (const key of ["build", "constants", "resampling"]) about.append(this.#make('p', { class: "about" }, [source[key]]));
 		body.append(about);
-	}
-
-	// How the first terminal of a part is called in the panel.
-	static #first_terminal(part) {
-		if (Parts.types[part.type].model) return "the anode";
-		if (part.type.endsWith("_voltage")) return "the + end";
-		if (part.type === "dc_current") return "the end the current enters";
-		return "the end that is on the left before rotating and flipping";
 	}
 
 	static #svg(name) {
