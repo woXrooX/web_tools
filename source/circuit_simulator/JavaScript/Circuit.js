@@ -1,7 +1,7 @@
 /*
 	circuit_simulator: the circuit document, its file format, the examples, and how a document becomes a netlist.
 
-	File format, version 3. A saved .json and every circuit kept in the browser (Store.js) hold the same document, read
+	File format, version 4. A saved .json and every circuit kept in the browser (Store.js) hold the same document, read
 	by the same loader (read), and so does the clipboard (Clipboard.js), with only parts, wires, probes and notes. Units
 	are SI and positions are grid units. A missing field takes its default. The format for AI (Spec.js, roadmap step
 	2.10) explains this format to an AI, from the same definitions: change both together.
@@ -13,7 +13,7 @@
 	part type: a key of Parts.types; read also takes another name of a type that no other type has (see "Drift" below).
 	Since roadmap step 2.6, potentiometer, trimmer and variable_resistor too, whose values hold their wiper's place,
 	position, in percent (0 to 100); a reader older than that leaves them out and says so, as for any type it does not
-	know, so the format stays version 3.
+	know, so they needed no new version.
 	part id: text, unique. Default: the type's prefix and the next free number, as R3.
 	part x and y: integers, the grid point that the part's terminal offsets (Parts.types) start from. Default 0.
 	part rotation: quarter turns clockwise on the screen, 0 to 3. Default 0. A multiple of 90 outside 0 to 3 is read as
@@ -30,7 +30,17 @@
 	the value need not be one of the series' values: the value is simulated exactly as stored. Since roadmap step
 	2.5, in version 3: an optional field, which an older reader drops, reading the same circuit.
 	wires: a list of { id, points }. id: text, unique; default W and the next free number. points: two or more [x, y] integers, joined by straight segments. Repeated points, and points in the middle of a straight run, are dropped.
-	probes: a list of { id, x, y }, grid points whose voltage the scope draws. id: text, unique; default P and the next free number.
+	probes: a list of probes, each a quantity the scope draws (roadmap step 3.1). id: text, unique; default P and the
+	next free number. kind: "voltage" (the default; Save leaves it out), "current" or "power". Since version 4:
+	before it, every probe was a voltage probe.
+	A voltage probe has x and y, integers: a grid point, whose net's voltage it reads, from ground. A point on a wire
+	reads that wire's net, at its ends, its corners or anywhere along a segment (probe_key). With reference, an [x, y]
+	of integers, it reads the voltage from the net at reference to its own instead, V(x, y) - V(reference), as a
+	differential probe does. Since version 4.
+	A current probe, a clip on a part's lead, has part, the part's id, and terminal, which lead: its terminal counted
+	from 1 (default 1). It reads the current into the part at that terminal, in amperes, as the part's panel does.
+	A power probe has part: the power the part absorbs, in watts, negative while it delivers power (Devices.js).
+	A current or power probe goes with its part: one whose part is not in the circuit is left out, with a note.
 	notes: a list of { id, x, y, text }, text on the board (roadmap step 2.4). id: text, unique; default N and the next
 	free number. x and y: integers, the grid point at the top left of its text. text: 1 to note_limit (2,000)
 	characters, lines split by \n, with no blank space at its start or end; a note without text is left out. Notes are
@@ -55,13 +65,17 @@
 	a rotation in degrees; a wire's points as path, from and to, start and end, or { x, y }; a net's name under
 	label, net, net_name or text (#name_keys); parts under components. A name that several types share is never
 	guessed: the part is left out, and so is any other key of a part that names nothing here, each with a note.
-	The format stays version 3: a file written with the real names reads exactly as before.
+	Drift needs no new version: a file written with the real names reads exactly as before.
 	Version 2 (roadmap step 2.3) adds part flip. A version 1 reader would draw a flipped part unflipped, with its
 	terminals elsewhere, and so read another circuit; with version 2 it says the file is newer. A version 1 file has no
 	flipped part, so its migration changes nothing.
 	Version 3 (roadmap step 2.4) adds net labels and power symbols, with part name, and notes. A version 2 reader would
 	leave the labels out, with the connections they make, and drop the notes; with version 3 it says the file is newer.
 	A version 2 file has none of them, so its migration changes nothing.
+	Version 4 (roadmap step 3.1) adds the probes' kinds: a voltage probe's reference, current probes and power probes.
+	A version 3 reader would read each as a voltage probe, at a point a current or power probe has not got, or without
+	its reference, and so draw another quantity; with version 4 it says the file is newer. A version 3 file has voltage
+	probes only, so its migration changes nothing.
 
 	Connections (connections, used by compile and by the editor): a wire is one conductor, so all its points are one
 	node. A part terminal or a wire's vertex (an end or a corner) that lies anywhere on a wire joins it, so a wire's end
@@ -99,7 +113,11 @@ class Circuit {
 	/////////// Variables
 
 	static format = "circuit_simulator";
-	static version = 3;
+	static version = 4;
+
+	// What a probe can read (roadmap step 3.1; see the format above), and the unit of each.
+	static probe_kinds = ["voltage", "current", "power"];
+	static probe_units = { voltage: "volt", current: "ampere", power: "watt" };
 
 	static settings_defaults = { rate: 1e-3, dots: true, voltages: false, current_scale: 5e-3 };
 
@@ -115,7 +133,8 @@ class Circuit {
 		{ id: "rc_line", name: "RC line, 500 sections", about: "A 5 V square wave into 500 sections of 1 kΩ and 4 pF, like a long wire with resistance and capacitance in 500 lumped steps: each section delays and rounds the edges more. The scope shows the input and the line a quarter, half and three quarters along, and at its end. 502 unknowns, solved by the sparse LU with no fill-in.", build: () => Circuit.#rc_line_example() },
 		{ id: "names", name: "Net names and notes", about: "A 5 V source feeds the net +5V through switch S1. Power symbols only name that net: the LED branch and a divider of two 10 kΩ get it from symbols of the same name, with no wire, and V1 still drives it. Net labels named MID join a 100 nF capacitor to the divider's middle. Tap S1: the LED carries about 20.4 mA, and P1 shows MID charge to 2.5 V with a time constant of 0.5 ms. Notes on the board say the same.", build: () => Circuit.#names_example() },
 		{ id: "series", name: "E-series values", about: "Three red LEDs from 5 V through 150 Ω, 220 Ω and 330 Ω, values of the E12 series (IEC 60063, for ±10 % parts): about 20.4, 14.1 and 9.5 mA. Select a resistor and step it through E12 with − and +, its slider, or ↑ ↓ in its value; select all three to set or step them together. Tap a value on the board to type one: SI prefixes and the RKM code of IEC 60062 both work, as 4.7k or 4k7.", build: () => Circuit.#series_example() },
-		{ id: "adjust", name: "Adjust while it runs", about: "A 10 kΩ potentiometer, RV1, divides 5 V; its wiper feeds 10 µF through 10 kΩ, so P2 follows P1 with a time constant of 125 ms at the middle. A 1 kΩ variable resistor, RV2, sets a red LED's current through 150 Ω: about 4.9 mA at the middle, 20.4 mA at 0 %. Drag a wiper while it runs, and the circuit goes on from where it was; Measure (M) pins voltages and currents on the board, and Voltages colours the wires by their voltage.", build: () => Circuit.#adjust_example() }
+		{ id: "adjust", name: "Adjust while it runs", about: "A 10 kΩ potentiometer, RV1, divides 5 V; its wiper feeds 10 µF through 10 kΩ, so P2 follows P1 with a time constant of 125 ms at the middle. A 1 kΩ variable resistor, RV2, sets a red LED's current through 150 Ω: about 4.9 mA at the middle, 20.4 mA at 0 %. Drag a wiper while it runs, and the circuit goes on from where it was; Measure (M) pins voltages and currents on the board, and Voltages colours the wires by their voltage.", build: () => Circuit.#adjust_example() },
+		{ id: "scope", name: "Scope: probes and measurements", about: "A 1 kHz pulse through 1 kΩ into 100 nF with a 1 kΩ load, and a 1 V sine into 1 kΩ, probed every way the scope can: IN and OUT from ground (P1 and P2, on wires between their ends), the voltage across R1 (P3, IN − OUT), the current into C1 (P4, a clip on its lead), R1's power (P5) and the sine (P6). Pick a trace in the scope's list for its measurements, each defined behind its ⓘ: P1's duty cycle is 26 % and its rise time 8 µs; P6's RMS is 707 mV over whole periods. Zoom and pan the plot in time and value, with a pinch on iPad; Cursors, Trigger and Export are above it.", build: () => Circuit.#scope_example() }
 	];
 
 	// #migrations[n] turns a document of version n into version n + 1 (see "Versions").
@@ -123,7 +142,9 @@ class Circuit {
 		// Version 2 adds part flip, and a version 1 file has no flipped part: nothing changes.
 		1: (data) => data,
 		// Version 3 adds net labels, power symbols and notes, and a version 2 file has none: nothing changes.
-		2: (data) => data
+		2: (data) => data,
+		// Version 4 adds the probes' kinds, and a version 3 file has voltage probes only: nothing changes.
+		3: (data) => data
 	};
 
 	// The engine options a document may store (see the format above).
@@ -358,10 +379,42 @@ class Circuit {
 			document.wires.push(wire);
 		}
 
+		// Probes (roadmap step 3.1): a voltage at a point, from ground or from a reference; a current into a part at one of its terminals; a part's power.
+		const unknown_probes = [];
+		const orphan_probes = [];
+		const unreferenced = [];
+		const terminal_probes = [];
 		for (const item of Array.isArray(source.probes) ? source.probes : []) {
 			if (!item || typeof item !== "object") continue;
 			const label = typeof item.id === "string" && item.id ? item.id : "a probe";
-			document.probes.push({ id: keep_id(item, document.probes, this.#free_id('P', document.probes)), x: integer(item.x, label), y: integer(item.y, label) });
+			const kind = item.kind === undefined ? "voltage" : item.kind;
+			if (!this.probe_kinds.includes(kind)) {
+				unknown_probes.push(label + " (" + String(kind) + ')');
+				continue;
+			}
+			if (kind === "voltage") {
+				const probe = { id: keep_id(item, document.probes, this.#free_id('P', document.probes)), x: integer(item.x, label), y: integer(item.y, label) };
+				if (Array.isArray(item.reference) && item.reference.length === 2) probe.reference = [integer(item.reference[0], label), integer(item.reference[1], label)];
+				else if (item.reference !== undefined) unreferenced.push(probe.id);
+				document.probes.push(probe);
+				continue;
+			}
+			// A current or power probe goes with its part, which a file lists before it; a marker carries no current.
+			const part = document.parts.find((other) => other.id === item.part);
+			if (!part || Parts.types[part.type].marker) {
+				orphan_probes.push(label + (item.part === undefined ? '' : " (" + String(item.part) + ')'));
+				continue;
+			}
+			const probe = { id: keep_id(item, document.probes, this.#free_id('P', document.probes)), kind: kind, part: part.id };
+			if (kind === "current") {
+				const count = Parts.types[part.type].terminals.length;
+				probe.terminal = item.terminal === undefined ? 1 : item.terminal;
+				if (!Number.isInteger(probe.terminal) || probe.terminal < 1 || probe.terminal > count) {
+					terminal_probes.push(probe.id + " (" + String(item.terminal) + ')');
+					probe.terminal = 1;
+				}
+			}
+			document.probes.push(probe);
 		}
 
 		let empty_notes = 0;
@@ -414,6 +467,10 @@ class Circuit {
 		if (degrees.length) notes.push("These rotations were in degrees and became quarter turns: " + degrees.join(", ") + '.');
 		if (turned.length) notes.push("These rotations were outside 0 to 3 quarter turns and were brought within one turn: " + turned.join(", ") + '.');
 		if (name_keys.length) notes.push("These net names were under another key and were read as name: " + name_keys.join(", ") + '.');
+		if (unknown_probes.length) notes.push("Probes of kinds this version does not know were left out: " + unknown_probes.join(", ") + '.');
+		if (orphan_probes.length) notes.push("These current and power probes name no part of the circuit that carries current, so they were left out: " + orphan_probes.join(", ") + '.');
+		if (unreferenced.length) notes.push("These probes' reference points were unreadable, so they read their voltage from ground: " + unreferenced.join(", ") + '.');
+		if (terminal_probes.length) notes.push("These current probes named a terminal their part has not got, so they clip on its terminal 1: " + terminal_probes.join(", ") + '.');
 		if (wire_forms.length) notes.push("These wires gave their points another way and were read as points: " + wire_forms.join(", ") + '.');
 		if (broken_wires) notes.push(broken_wires + (broken_wires === 1 ? " wire had" : " wires had") + " fewer than two points and " + (broken_wires === 1 ? "was" : "were") + " left out.");
 		if (reset.length) notes.push("These values were out of range, unreadable or did not fit together, so they took their defaults: " + reset.join("; ") + '.');
@@ -640,6 +697,135 @@ class Circuit {
 		const components = this.#components(segments, terminals, node_of, part_nodes);
 		const names = this.#names(document, terminals, segments, find, ground_roots, node_of_root);
 		return Object.assign({ netlist: { node_count: count, elements: elements }, node_of: node_of, group_of: group_of, part_nodes: part_nodes, part_elements: part_elements, open_parts: open_parts, segments: segments, components: components, has_ground: ground_roots.size > 0 }, names);
+	}
+
+	/*
+		The key of the point a probe at x, y reads (roadmap step 3.1): its own when it is a terminal or a wire's end or
+		corner, else an end of the wire segment it lies on, as a wire is one conductor. A point on segments of two nets
+		(where wires of two nets cross) reads neither, and a point on no wire reads nothing: null. compiled: compile's.
+	*/
+	static probe_key(compiled, x, y) {
+		const key = this.key(x, y);
+		if (compiled.node_of.has(key)) return key;
+		let found = null;
+		for (const segment of compiled.segments) {
+			if (!this.on_segment([x, y], segment.from, segment.to)) continue;
+			if (found !== null && compiled.group_of.get(found) !== compiled.group_of.get(segment.a)) return null;
+			found = segment.a;
+		}
+		return found;
+	}
+
+	// The node a probe at x, y reads (probe_key), or -1 when it reads none.
+	static probe_node(compiled, x, y) {
+		const key = this.probe_key(compiled, x, y);
+		return key === null ? -1 : compiled.node_of.get(key);
+	}
+
+	// The names of the net a probe at x, y reads, in the parts' order, or null when it has none (see probe_key and names).
+	static probe_names(compiled, x, y) {
+		const key = this.probe_key(compiled, x, y);
+		return key === null ? null : compiled.names.get(compiled.group_of.get(key)) || null;
+	}
+
+	/*
+		What a probe reads, as a sum that the engine's thread (Simulation.js) and the page (probe_value) work out alike:
+		{ unit, terms }, unit as probe_units has it, and each term { node, sign } (a node's voltage) or { element,
+		quantity, sign } (an element's "current" or "power", element its index in the netlist), added in order. terms is
+		empty when the probe reads nothing: a point on no node, or a part left out of the netlist. A voltage probe: its
+		node, minus its reference's. A current probe: the current into its part at its terminal, as the part's reading
+		gives it (Parts.reading_signs). A power probe: the part's power, the same way.
+	*/
+	static probe_terms(compiled, document, probe) {
+		const kind = probe.kind || "voltage";
+		const result = { unit: this.probe_units[kind], terms: [] };
+		if (kind === "voltage") {
+			const node = this.probe_node(compiled, probe.x, probe.y);
+			const reference = probe.reference ? this.probe_node(compiled, probe.reference[0], probe.reference[1]) : 0;
+			if (node >= 0 && reference >= 0) result.terms = probe.reference ? [{ node: node, sign: 1 }, { node: reference, sign: -1 }] : [{ node: node, sign: 1 }];
+			return result;
+		}
+		const part = document.parts.find((other) => other.id === probe.part);
+		const elements = part ? compiled.part_elements.get(part.id) : undefined;
+		if (!elements) return result;
+		const signs = Parts.reading_signs(part, elements, kind, kind === "current" ? probe.terminal - 1 : 0);
+		result.terms = signs.map((entry) => ({ element: compiled.netlist.elements.indexOf(entry.element), quantity: kind, sign: entry.sign }));
+		return result;
+	}
+
+	/*
+		A probe's value from a snapshot (Simulation.js): voltages, one per node, and measurements, three per element
+		(voltage, current, power). The same sum, in the same order, as Simulation's sample, so the scope's samples and
+		the panel's readings agree to the bit. null when terms is empty.
+	*/
+	static probe_value(terms, voltages, measurements) {
+		if (!terms.length) return null;
+		const quantity = (term) => term.node !== undefined ? voltages[term.node] : measurements[term.element * 3 + (term.quantity === "current" ? 1 : 2)];
+		let value = terms[0].sign * quantity(terms[0]);
+		for (let index = 1; index < terms.length; index++) value += terms[index].sign * quantity(terms[index]);
+		return value;
+	}
+
+	/*
+		Whether a probe reads what fields describe (a probe without its id), at the same place (roadmap step 3.1): a
+		voltage at the same point, from the same reference or from ground; a part's current at the same lead; its power.
+	*/
+	static same_probe(probe, fields) {
+		const kind = probe.kind || "voltage";
+		if (kind !== (fields.kind || "voltage")) return false;
+		if (kind === "power") return probe.part === fields.part;
+		if (kind === "current") return probe.part === fields.part && probe.terminal === fields.terminal;
+		const reference = probe.reference || null;
+		const other = fields.reference || null;
+		if (probe.x !== fields.x || probe.y !== fields.y || Boolean(reference) !== Boolean(other)) return false;
+		return !reference || (reference[0] === other[0] && reference[1] === other[1]);
+	}
+
+	/*
+		A probe's name, as the scope's list of traces, the board and the panel give it (roadmap step 3.1): its id, then
+		what it reads. A voltage probe: its net's names, if it has any ("P1 · OUT"), or from its reference, both nets by
+		name or node ("P2 · OUT − IN"); a current probe: its part's current, into which terminal when it is not the
+		first of two ("P3 · R1 current", "P4 · RV1 current, into 2"); a power probe: "P5 · R1 power". compiled may be
+		null (nothing compiled yet): voltages are then named by nothing.
+	*/
+	static probe_label(compiled, document, probe) {
+		const kind = probe.kind || "voltage";
+		if (kind === "current") {
+			const part = document.parts.find((other) => other.id === probe.part);
+			const count = part ? Parts.types[part.type].terminals.length : 2;
+			return probe.id + " · " + probe.part + " current" + (count === 2 && probe.terminal === 1 ? '' : ", into " + probe.terminal);
+		}
+		if (kind === "power") return probe.id + " · " + probe.part + " power";
+		const net = (x, y) => {
+			if (!compiled) return null;
+			const names = this.probe_names(compiled, x, y);
+			if (names) return this.name_text(names);
+			const node = this.probe_node(compiled, x, y);
+			return node === 0 ? "ground" : node > 0 ? "node " + node : "nothing";
+		};
+		if (probe.reference) {
+			const from = net(probe.reference[0], probe.reference[1]);
+			const to = net(probe.x, probe.y);
+			return probe.id + (from === null ? " · between two points" : " · " + to + " − " + from);
+		}
+		const names = compiled ? this.probe_names(compiled, probe.x, probe.y) : null;
+		return probe.id + (names ? " · " + this.name_text(names) : '');
+	}
+
+	/*
+		Where a probe is on the board, in grid units (roadmap step 3.1): { point, reference, toward }. point is a voltage
+		probe's grid point, a current probe's clip on its lead (Parts.lead_clip) or a power probe's place in the middle
+		of its part; reference, a voltage probe's reference point, or null; toward, for a current probe, the direction of
+		the current it reads, into the part. null for a current or power probe whose part is gone.
+	*/
+	static probe_place(document, probe) {
+		const kind = probe.kind || "voltage";
+		if (kind === "voltage") return { point: [probe.x, probe.y], reference: probe.reference || null, toward: null };
+		const part = document.parts.find((other) => other.id === probe.part);
+		if (!part) return null;
+		if (kind === "power") return { point: Parts.middle(part), reference: null, toward: null };
+		const clip = Parts.lead_clip(part, probe.terminal - 1);
+		return { point: clip.point, reference: null, toward: clip.toward };
 	}
 
 	/*
@@ -938,6 +1124,58 @@ class Circuit {
 			{ id: "N2", x: 3, y: 24, text: "Measure (M): tap a wire for its voltage, a second wire for the voltage between them,\na part for its current and power. Voltages colours every wire by its voltage." }
 		];
 		document.settings.rate = 0.1;
+		return document;
+	}
+
+	/*
+		The scope (roadmap step 3.1): every kind of probe, and waveforms whose measurements are known. V1, a pulse from 0
+		to 5 V at 1 kHz, 250 µs high, with 10 µs ramps, feeds C1 (100 nF) through R1 (1 kΩ), with R2 (1 kΩ) across C1:
+		OUT settles at 2.5 V with a time constant of 50 µs, and R1's current differs from C1's by R2's. V1's duty cycle
+		at the 2.5 V mid level is 26 % (250 µs, and half of each ramp), its rise time 8 µs (10 % to 90 % of its ramp). V2,
+		a sine of 1 V at 1 kHz, into R3 (1 kΩ): its RMS over whole periods is 707 mV. Net labels name IN, OUT and SINE.
+		P1, P2 and P6 sit on wires between their ends; P3 reads IN − OUT, across R1; P4 clips on C1's top lead, the
+		current into it; P5 is R1's power.
+	*/
+	static #scope_example() {
+		const document = this.empty();
+		const add = (type, x, y, rotation, values, name) => {
+			const part = Parts.create(type, x, y, document.parts);
+			part.rotation = rotation;
+			Object.assign(part.values, values || {});
+			if (name) part.name = name;
+			document.parts.push(part);
+		};
+		add("pulse_voltage", 4, 4, 1, { low: 0, high: 5, period: 1e-3, width: 250e-6, rise: 10e-6, fall: 10e-6, delay: 0 });
+		add("ground", 4, 8, 0);
+		add("resistor", 12, 4, 0, { resistance: 1000 });
+		add("capacitor", 26, 4, 1, { capacitance: 100e-9 });
+		add("ground", 26, 8, 0);
+		add("resistor", 21, 4, 1, { resistance: 1000 });
+		add("ground", 21, 8, 0);
+		add("net_label", 4, 4, 2, null, "IN");
+		add("net_label", 31, 4, 0, null, "OUT");
+		add("sine_voltage", 37, 4, 1, { amplitude: 1, frequency: 1000, offset: 0, phase: 0 });
+		add("ground", 37, 8, 0);
+		add("resistor", 43, 4, 1, { resistance: 1000 });
+		add("ground", 43, 8, 0);
+		add("net_label", 47, 4, 0, null, "SINE");
+		document.wires = [
+			{ id: "W1", points: [[4, 4], [12, 4]] },
+			{ id: "W2", points: [[16, 4], [31, 4]] },
+			{ id: "W3", points: [[37, 4], [47, 4]] }
+		];
+		document.probes = [
+			{ id: "P1", x: 7, y: 4 },
+			{ id: "P2", x: 18, y: 4 },
+			{ id: "P3", x: 12, y: 4, reference: [16, 4] },
+			{ id: "P4", kind: "current", part: "C1", terminal: 1 },
+			{ id: "P5", kind: "power", part: "R1" },
+			{ id: "P6", x: 40, y: 4 }
+		];
+		document.notes = [
+			{ id: "N1", x: 3, y: 12, text: "Pick a trace in the scope's list for its measurements, each defined behind its ⓘ. P1, the pulse: duty cycle 26 %\n(250 µs high, and half of each 10 µs ramp), rise time 8 µs. P6, the sine: RMS 707 mV with A and B one period apart." },
+			{ id: "N2", x: 3, y: 15, text: "Probe tool (P): tap a wire for its voltage, drag from one point to another for the voltage between them (P3),\ntap a part for the current in that lead (P4), Alt + tap for its power (P5). Export saves the data as CSV, the plot as PNG or SVG." }
+		];
 		return document;
 	}
 

@@ -1197,18 +1197,299 @@
 		min-height: 0;
 	}
 
+	/* Roadmap step 3.1: the controls in a row, then the trigger's row while it is open. */
+	.scope_bar,
+	.scope_row {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 4px;
+		padding: 2px 0 4px;
+	}
+
+	.scope_bar {
+		position: relative;
+	}
+
+	/* Export drops over the plot, under the controls, so the plot keeps its height; a choice, Esc or a press elsewhere closes it. */
+	.scope_export {
+		position: absolute;
+		z-index: 3;
+		top: 100%;
+		left: 0;
+		right: 0;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 4px;
+		padding: 4px;
+		border-radius: var(--radius);
+		background: var(--raised);
+		box-shadow: var(--shadow);
+	}
+
+	.scope_box button {
+		display: inline-flex;
+		flex: none;
+		align-items: center;
+		justify-content: center;
+		height: 30px;
+		padding: 0 10px;
+		background: transparent;
+		color: var(--ink_soft);
+		font-size: 12.5px;
+		white-space: nowrap;
+		touch-action: manipulation;
+	}
+
+	.scope_box button:hover {
+		background: var(--raised);
+		color: var(--ink);
+	}
+
+	.scope_box button[aria-pressed="true"],
+	.scope_box button[aria-expanded="true"] {
+		background: var(--accent_wash);
+		color: var(--ink);
+	}
+
 	.scope_window {
+		flex: 1 1 220px;
 		margin: 0;
-		padding: 6px 6px 2px;
+		padding: 0 6px;
+		color: var(--ink_faint);
+		font-size: 11.5px;
+		text-align: right;
+	}
+
+	.scope_choice {
+		display: inline-flex;
+		gap: 2px;
+		padding: 2px;
+		border-radius: var(--radius);
+		background: var(--well);
+	}
+
+	.scope_box .scope_choice button {
+		height: 26px;
+	}
+
+	.scope_level {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		padding-left: 6px;
+		color: var(--ink_soft);
+		font-size: 12.5px;
+	}
+
+	.scope_level input {
+		width: 104px;
+		height: 30px;
+		font-family: var(--mono);
+		font-size: 12px;
+	}
+
+	.scope_status {
+		padding: 0 6px;
 		color: var(--ink_faint);
 		font-size: 11.5px;
 	}
 
-	#scope_canvas {
+	.scope_main {
+		display: flex;
 		flex: 1 1 auto;
+		gap: 10px;
+		min-height: 0;
+	}
+
+	/* The plot takes what is left; a finger, the Pencil and the mouse pan and zoom it, so the browser's own gestures stay off it. */
+	.scope_plot {
+		position: relative;
+		flex: 1 1 auto;
+		min-width: 0;
+		min-height: 0;
+		border-radius: var(--radius);
+		touch-action: none;
+		cursor: grab;
+	}
+
+	.scope_plot:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 1px;
+	}
+
+	#scope_canvas {
+		position: absolute;
+		inset: 0;
 		display: block;
 		width: 100%;
+		height: 100%;
+	}
+
+	/* A cursor's handle, at the top of its line: dragged, or moved by the arrows; the area a finger finds is larger than what shows. */
+	.scope_box .scope_cursor {
+		position: absolute;
+		top: 2px;
+		width: 26px;
+		height: 22px;
+		margin-left: -13px;
+		padding: 0;
+		border: 1px solid var(--line);
+		background: var(--surface);
+		color: var(--ink);
+		font: 600 11px var(--mono);
+		cursor: ew-resize;
+		touch-action: none;
+	}
+
+	.scope_box .scope_cursor::after {
+		content: '';
+		position: absolute;
+		inset: -8px -8px -10px;
+	}
+
+	.scope_side {
+		display: flex;
+		flex: 0 0 300px;
+		flex-direction: column;
+		gap: 10px;
 		min-height: 0;
+		overflow: auto;
+		font-size: 12px;
+	}
+
+	.scope_legend {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	.scope_box .scope_trace {
+		justify-content: flex-start;
+		gap: 8px;
+		height: auto;
+		min-height: 30px;
+		padding: 4px 8px;
+		text-align: left;
+		white-space: normal;
+	}
+
+	.scope_trace .swatch {
+		flex: none;
+		width: 16px;
+		height: 0;
+		border-top: 2px solid var(--trace);
+	}
+
+	.scope_trace .swatch.dashed {
+		border-top-style: dashed;
+	}
+
+	.scope_trace .trace_label {
+		flex: 1 1 auto;
+		color: var(--trace);
+		font-family: var(--mono);
+		font-size: 11.5px;
+		overflow-wrap: anywhere;
+	}
+
+	.scope_trace .trace_range {
+		flex: none;
+		color: var(--ink_faint);
+		font-family: var(--mono);
+		font-size: 11px;
+		font-variant-numeric: tabular-nums;
+	}
+
+	.scope_side h3 {
+		margin: 0;
+		padding: 2px 8px;
+		color: var(--ink_soft);
+		font-size: 12px;
+		font-weight: 600;
+	}
+
+	.scope_readout table {
+		width: 100%;
+		border-collapse: collapse;
+		font-family: var(--mono);
+		font-size: 11.5px;
+		font-variant-numeric: tabular-nums;
+	}
+
+	.scope_readout th,
+	.scope_readout td {
+		padding: 2px 8px;
+		font-weight: normal;
+		text-align: right;
+		white-space: nowrap;
+	}
+
+	.scope_readout th {
+		color: var(--ink_faint);
+	}
+
+	.scope_readout td:first-child,
+	.scope_readout th:first-child {
+		text-align: left;
+	}
+
+	.scope_measure {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto 28px;
+		align-items: center;
+		gap: 4px;
+		padding-left: 8px;
+	}
+
+	.scope_measure span {
+		color: var(--ink_soft);
+	}
+
+	.scope_measure output {
+		font-family: var(--mono);
+		font-size: 11.5px;
+		font-variant-numeric: tabular-nums;
+		white-space: nowrap;
+	}
+
+	.scope_box button.info {
+		position: relative;
+		width: 28px;
+		height: 28px;
+		padding: 0;
+		color: var(--ink_faint);
+	}
+
+	.scope_box button.info::after {
+		content: '';
+		position: absolute;
+		inset: -4px;
+	}
+
+	.scope_box button.info .glyph {
+		width: 18px;
+		height: 18px;
+	}
+
+	.scope_measurements .explain {
+		margin: 2px 8px 4px;
+	}
+
+	/* Below 840 px the scope is a tab of the bottom sheet: the plot on top, what reads it under it, all of it scrolling. */
+	body.narrow .scope_main {
+		flex-direction: column;
+		overflow: auto;
+	}
+
+	body.narrow .scope_plot {
+		flex: 0 0 max(150px, 58%);
+	}
+
+	body.narrow .scope_side {
+		flex: none;
+		overflow: visible;
 	}
 
 	/* ---------- on the board: the selection's actions, hints, the value editor, the empty board ---------- */
@@ -1629,16 +1910,57 @@
 	<button type="button" id="fit_button" title="Fit everything (Shift + 1)">Fit</button>
 	<button type="button" id="voltages_button" aria-pressed="false" title="Colour every wire by its voltage, with a scale, and show every node's voltage">Voltages</button>
 	<button type="button" id="dots_button" aria-pressed="false" title="Show current as moving dots">Current</button>
-	<button type="button" id="scope_button" aria-pressed="false" aria-controls="place_bottom" title="The scope: probed voltages over time">Scope</button>
+	<button type="button" id="scope_button" aria-pressed="false" aria-controls="place_bottom" title="The scope: what the probes read over time">Scope</button>
 </div>
 
 <div class="hint_bubble" id="hint" role="tooltip" hidden></div>
 
 <!-- What a surface shows and keeps between openings: the scope's canvas. -->
 <div hidden>
+	<!-- The scope (roadmap step 3.1, Scope.js): its controls, the plot with its cursors, the traces, the cursors' readings and the measurements. -->
 	<div class="scope_box" id="scope_box">
-		<p class="scope_window" id="scope_window">Probed voltages over the last 5 ms of circuit time</p>
-		<canvas id="scope_canvas"></canvas>
+		<div class="scope_bar" role="toolbar" aria-label="Scope">
+			<button type="button" id="scope_live" aria-pressed="true" title="Follow the present; off, the view holds still">Live</button>
+			<button type="button" id="scope_auto" aria-pressed="true" title="Fit each trace's own scale to what it shows">Autoscale</button>
+			<button type="button" id="scope_cursors" aria-pressed="false" title="Two cursors, A and B: their times and values, Δt and 1/Δt">Cursors</button>
+			<button type="button" id="scope_trigger_button" aria-expanded="false" aria-controls="scope_trigger">Trigger</button>
+			<button type="button" id="scope_export_button" aria-expanded="false" aria-controls="scope_export">Export</button>
+			<p class="scope_window" id="scope_window"></p>
+			<div class="scope_export" id="scope_export" role="group" aria-label="Export" hidden>
+				<button type="button" id="scope_csv">Data as CSV</button>
+				<button type="button" id="scope_png">Plot as PNG</button>
+				<button type="button" id="scope_svg">Plot as SVG</button>
+				<span class="scope_status">What the view shows: every accepted point in it, in SI units, or the plot with its legend.</span>
+			</div>
+		</div>
+		<div class="scope_row" id="scope_trigger" role="group" aria-label="Trigger" hidden>
+			<span class="scope_choice" role="group" aria-label="Mode">
+				<button type="button" data-mode="off" aria-pressed="true">Off</button>
+				<button type="button" data-mode="auto" aria-pressed="false">Auto</button>
+				<button type="button" data-mode="normal" aria-pressed="false">Normal</button>
+				<button type="button" data-mode="single" aria-pressed="false">Single</button>
+			</span>
+			<span class="scope_choice" role="group" aria-label="Edge">
+				<button type="button" data-edge="rising" aria-pressed="true">Rising</button>
+				<button type="button" data-edge="falling" aria-pressed="false">Falling</button>
+			</span>
+			<label class="scope_level"><span id="scope_level_label">Level</span><input id="scope_level" type="text" inputmode="decimal" spellcheck="false" autocomplete="off"></label>
+			<button type="button" id="scope_level_mid" title="The level halfway between the trace's lowest and highest values in view">50 %</button>
+			<button type="button" id="scope_arm" hidden>Arm</button>
+			<span class="scope_status" id="scope_trigger_status" role="status"></span>
+		</div>
+		<div class="scope_main">
+			<div class="scope_plot" id="scope_plot" tabindex="0" role="group" aria-roledescription="plot" aria-label="Plot. Drag or the arrows pan; a pinch, the wheel, or + and −, zoom time; Shift with the wheel, or with ↑ and ↓, zooms the values; 0 returns to live and autoscale.">
+				<canvas id="scope_canvas"></canvas>
+				<button type="button" class="scope_cursor" id="scope_cursor_a" role="slider" aria-label="Cursor A" aria-valuemin="0" aria-valuemax="100" hidden>A</button>
+				<button type="button" class="scope_cursor" id="scope_cursor_b" role="slider" aria-label="Cursor B" aria-valuemin="0" aria-valuemax="100" hidden>B</button>
+			</div>
+			<div class="scope_side" id="scope_side">
+				<div class="scope_legend" id="scope_legend" role="group" aria-label="Traces: the one picked sets the axis, the measurements and the trigger"></div>
+				<div class="scope_readout" id="scope_readout" hidden></div>
+				<div class="scope_measurements" id="scope_measurements"></div>
+			</div>
+		</div>
 	</div>
 </div>
 
@@ -1665,7 +1987,7 @@
 				<dt><kbd>V</kbd></dt><dd>Select: move parts and wire segments, draw wires from part ends, flip switches, drag wipers</dd>
 				<dt><kbd>H</kbd></dt><dd>Pan</dd>
 				<dt><kbd>W</kbd></dt><dd>Wire: draw wires by dragging or tapping</dd>
-				<dt><kbd>P</kbd></dt><dd>Probe: tap a node to show its voltage on the scope</dd>
+				<dt><kbd>P</kbd></dt><dd>Probe: tap a wire or a part's end for its voltage, drag from one point to another for the voltage between them, tap a part for its current, <kbd>Alt</kbd> + tap for its power. Each is a trace on the scope; a tap on a probe takes it off.</dd>
 				<dt><kbd>M</kbd></dt><dd>Measure: tap a wire or a part's end for its voltage to ground, a second for the voltage between them, a part for its current and power. The readings stay on the board, live, with any tool; a tap on empty board clears them. The arrows move its cursor and <kbd>Enter</kbd> taps there; <kbd>Esc</kbd> clears them, then leaves the tool.</dd>
 				<dt><kbd>T</kbd></dt><dd>Note: tap the board to add a note there, or <kbd>Enter</kbd> to add one at the pointer (or in the middle of the view); type its text in its panel. A tap on a note selects it.</dd>
 				<dt><kbd>/</kbd></dt><dd>The parts, ready to search: type a part and its value (r 4.7k, c 100n, led red), a net label or power symbol and its name (label clk, vdd, +5v), or a part's name on the board (R1). <span class="keys"><kbd>↑</kbd> <kbd>↓</kbd></span> choose, and the part shows beside; <kbd>Enter</kbd> picks it, and <kbd>Enter</kbd> again places it where its outline is, or shows the part on the board. <kbd>Tab</kbd> goes on to the categories and the parts, where the arrows move across and up and down. <kbd>Esc</kbd> closes.</dd>
@@ -1693,6 +2015,34 @@
 				<dt><kbd>Enter</kbd></dt><dd>At the cursor: start a wire, or add a corner (on a part's end or a wire, it ends there)</dd>
 				<dt><kbd>Backspace</kbd>, <kbd>Ctrl</kbd> <kbd>Z</kbd></dt><dd>Take back the last corner</dd>
 				<dt><kbd>Esc</kbd></dt><dd>Stop the wire where it is, as a tap on its last corner does; a second <kbd>Esc</kbd> leaves the wire tool</dd>
+			</dl>
+		</section>
+		<section>
+			<h3>Probes (probe tool)</h3>
+			<dl>
+				<dt>Tap a wire or a part's end</dt><dd>Its net's voltage from ground, also between a wire's corners</dd>
+				<dt>Drag from one point to another</dt><dd>The voltage between them: + where you press, − where you let go</dd>
+				<dt>Tap a part</dt><dd>The current into it at the lead nearest the tap: a clip, with an arrow the way the current counts as positive. The pointer over a part shows the clip first.</dd>
+				<dt><kbd>Alt</kbd> + tap a part</dt><dd>The power it absorbs</dd>
+				<dt>Tap a probe</dt><dd>Takes it off; so does adding one just like it. With Select, a tap on a probe selects it, even on a part's end.</dd>
+				<dt><kbd>←</kbd> <kbd>↑</kbd> <kbd>→</kbd> <kbd>↓</kbd></dt><dd>Move the probe cursor one grid square; with <kbd>Shift</kbd>, four</dd>
+				<dt><kbd>Enter</kbd>, <kbd>Alt</kbd> <kbd>Enter</kbd></dt><dd>At the cursor: what a tap does, or <kbd>Alt</kbd> + tap</dd>
+				<dt><kbd>Shift</kbd> <kbd>Enter</kbd></dt><dd>Begin a probe between two points at the cursor; <kbd>Enter</kbd> ends it at the cursor</dd>
+				<dt><kbd>Esc</kbd></dt><dd>Drop a probe between two points that was begun; a second <kbd>Esc</kbd> leaves the probe tool</dd>
+				<dt>A part's panel</dt><dd>Probe: its voltage, current and power, each pressed while it is on the scope; a current probe's panel moves its clip to another lead</dd>
+			</dl>
+		</section>
+		<section>
+			<h3>The scope</h3>
+			<dl>
+				<dt>Drag the plot</dt><dd>Pans time, or the values when the drag goes up or down first; the view then holds still until Live</dd>
+				<dt>Wheel, pinch</dt><dd>Zoom time about the pointer (while live, about the present); <kbd>Shift</kbd> + wheel, or two fingers moving apart up and down, zoom the values</dd>
+				<dt>Double tap, <kbd>0</kbd></dt><dd>Back to Live and autoscale</dd>
+				<dt><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>On the plot, once the keyboard reached it: pan time and the values; <kbd>+</kbd> and <kbd>−</kbd> zoom time, <kbd>Shift</kbd> <kbd>↑</kbd> <kbd>↓</kbd> the values. They never move the board's selection.</dd>
+				<dt>A trace in the list</dt><dd>Picks it: the axis, the measurements and the trigger follow it. Each measurement's ⓘ says how it is measured.</dd>
+				<dt>Cursors</dt><dd>A and B: drag their handles, or move them with the arrows (<kbd>Shift</kbd>: ten times as far). The times, Δt and 1/Δt, each trace's values at both and their difference; the measurements then run between them.</dd>
+				<dt>Trigger</dt><dd>Off, Auto, Normal or Single; Rising or Falling, at a level typed in the picked trace's unit, or 50 %. Arm captures again.</dd>
+				<dt>Export</dt><dd>The data in view as CSV, every accepted point in SI units; the plot as PNG or SVG</dd>
 			</dl>
 		</section>
 		<section>
@@ -1803,6 +2153,7 @@
 <script src="JavaScript/Clipboard.js"></script>
 <script src="JavaScript/Panel.js"></script>
 <script src="JavaScript/Spec.js"></script>
+<script src="JavaScript/Waveform.js"></script>
 <script src="JavaScript/Store.js"></script>
 <script src="JavaScript/Runner.js"></script>
 <script src="JavaScript/Board.js"></script>
@@ -1951,7 +2302,10 @@
 		IEC 60617, graphical symbols for diagrams (the IEC's database), S00562, "Potentiometer with movable contact and pre-set adjustment": the trimmer's bar.
 		W3C, WAI-ARIA Authoring Practices Guide, the combobox pattern (https://www.w3.org/WAI/ARIA/apg/patterns/combobox/) and the listbox pattern (https://www.w3.org/WAI/ARIA/apg/patterns/listbox/): the picker's field keeps the focus while ↓ ↑ move the active option (aria-activedescendant), and in the list only the chosen tile is in the tab order.
 		W3C, WAI-ARIA Authoring Practices Guide, the disclosure pattern (https://www.w3.org/WAI/ARIA/apg/patterns/disclosure/): an ⓘ of the selection's panel is a button that shows and hides its explanation, with aria-expanded and aria-controls, pressed by Enter or Space; the fold is HTML's own details and summary (roadmap step 2.9).
-		ECMA-262 (ECMAScript), StringToNumber and RoundMVResult: a decimal of up to 20 significant digits reads as the nearest double, so Units.read gives the double nearest what was typed.
+		ECMA-262 (ECMAScript), StringToNumber and RoundMVResult: a decimal of up to 20 significant digits reads as the nearest double, so Units.read gives the double nearest what was typed. And Number::toString: the fewest digits that read back as the same double, which the scope's CSV writes (Waveform.csv), with -0 written as such.
+		IEEE Std 181-2011 (superseded by 181-2025), Standard for Transitions, Pulses, and Related Waveforms: the terms of the scope's measurements (roadmap step 3.1): state levels, the 10 %, 50 % and 90 % reference levels, transition duration between 10 % and 90 % (rise and fall time), the mid-reference level for duty cycle and delay. Here the state levels are the trace's minimum and maximum in the time measured, and a level is crossed on the line between two points (Waveform.js).
+		RFC 4180, Common Format and MIME Type for Comma-Separated Values (CSV) Files, 2005: fields with a comma or a quote in quotes, a quote doubled, lines ending in CR LF (Waveform.csv).
+		Analog Devices, Get up and running with LTspice (Analog Dialogue, https://www.analog.com/en/analog-dialogue/articles/get-up-and-running-with-ltspice.html) and LTspice keyboard shortcuts (https://www.analog.com/en/resources/technical-articles/ltspice-keyboard-shortcuts.html): the probe tool's gestures (roadmap step 3.1): a click on a wire plots its voltage, a drag from one net to another the voltage between them, a click on a part its current, Alt and a click its instantaneous power.
 
 		MAP (files of this tool, in load order; each file's header explains it)
 		Roadmap.md: the plan, one step at a time. Tick a step there in the same change that finishes it.
@@ -1967,25 +2321,26 @@
 		JavaScript/Topology.js: structural checks (no ground, floating nodes, source loops, risky switches; a potentiometer's track at 0 Ω is a short); with names, each message about nodes ends with their nets' names.
 		JavaScript/Engine.js: Newton-Raphson, DC operating point (gmin and source stepping), transient with truncation error control and breakpoints, conservation checks; the reserved entries and the choice of solver (option solver: "sparse", or "dense" for the tests); values changed while it runs (set_values) and what changed between two netlists (changes).
 		JavaScript/Validation.js: the tests; JavaScript/Reference.js: ngspice results, loaded only by the validation panel.
-		JavaScript/Simulation.js: one running simulation: an Engine that answers commands (load, advance, switch, values, probes, validate) with snapshots of plain data. The same code runs in the worker and on the page.
+		JavaScript/Simulation.js: one running simulation: an Engine that answers commands (load, advance, switch, values, probes, validate) with snapshots of plain data. The same code runs in the worker and on the page. Each probe is a signed sum of node voltages and elements' currents or powers, read at every accepted time point (roadmap step 3.1).
 		JavaScript/Worker.js (not a script tag; Runner.js starts it): the background worker. It imports the engine files and Simulation.js in this order and answers Runner's commands.
 		Reference/ (never loaded by the page): the ngspice netlists and make_reference.py, which writes Reference.js (python3 make_reference.py /path/to/ngspice). Keep them: they reproduce the reference data, and new tests add netlists here.
-		Tests/ (never loaded by the page): run.js runs every test in Node (node Tests/run.js [test id ...]): the validation tests, then files.js, the tests of saved files and examples, then simulation.js, the tests of the simulation the worker runs, then library.js, the tests of the part library, then wires.js, the tests of wires (the connection rules on tricky geometry, drawing, moving and dragging, a seeded fuzz of edits, the example Junctions and crossings; turning parts and selections, a seeded fuzz of turns), then clipboard.js, the tests of copy and paste (what a copy takes, fresh names, where a paste lands with a seeded fuzz, the clipboard's text, a pasted circuit simulated), then names.js, the tests of net names and notes (a circuit joined by names simulated as its wired twin, bit for bit; undriven power nets; the checks of names; wire currents through names and ground symbols; names and notes in files, quick add, copy, paste, move and turn), then values.js, the tests of values (every notation, read as the nearest double, with a seeded fuzz; refusals and their reasons; exact text read back bit for bit; the E series against IEC 60063's rules; steps; series in files and the clipboard; the example E-series values), then adjust.js, the tests of adjusting while it runs (potentiometers' netlists, readings and open ends; a wiper's place in files, captions, quick add and fields; Engine.changes; a run turned twice, the same however it is cut; the example Adjust while it runs), then panel.js, the tests of the selection's panel (its order, readings first and the fold last, for every part type, wires, probes, notes and several items; every explanation the panel gave before step 2.9, word for word, one tap away; a series' explanation; the fold as the picker's details), then spec.js, the tests of the format for AI and the loader's drift (roadmap step 2.10: every part type in the spec with its terminals, and each value's unit, range and default as JSON numbers that read back exactly; its sections and skill front matter; its examples opened with no repair and simulated, the numbers their words state and the forward voltages it gives checked against the engine; each example written with drifted names opened as itself, every repair listed, and what is left out; every other name of a type or a value naming only it); bench.js times fixed circuits and shows the matrix's counts and memory (node Tests/bench.js [samples] [dense]; dense times the reference LU); load.js loads the tool's scripts for them, in the page's order, and checks Worker.js's list. Files/milestone_1.json is a file in milestone 1's format: keep it as it is. They use Validation.format (the panel's number format) and Validation.netlist (the test circuits).
+		Tests/ (never loaded by the page): run.js runs every test in Node (node Tests/run.js [test id ...]): the validation tests, then files.js, the tests of saved files and examples, then simulation.js, the tests of the simulation the worker runs, then library.js, the tests of the part library, then wires.js, the tests of wires (the connection rules on tricky geometry, drawing, moving and dragging, a seeded fuzz of edits, the example Junctions and crossings; turning parts and selections, a seeded fuzz of turns), then clipboard.js, the tests of copy and paste (what a copy takes, fresh names, where a paste lands with a seeded fuzz, the clipboard's text, a pasted circuit simulated), then names.js, the tests of net names and notes (a circuit joined by names simulated as its wired twin, bit for bit; undriven power nets; the checks of names; wire currents through names and ground symbols; names and notes in files, quick add, copy, paste, move and turn), then values.js, the tests of values (every notation, read as the nearest double, with a seeded fuzz; refusals and their reasons; exact text read back bit for bit; the E series against IEC 60063's rules; steps; series in files and the clipboard; the example E-series values), then adjust.js, the tests of adjusting while it runs (potentiometers' netlists, readings and open ends; a wiper's place in files, captions, quick add and fields; Engine.changes; a run turned twice, the same however it is cut; the example Adjust while it runs), then panel.js, the tests of the selection's panel (its order, readings first and the fold last, for every part type, wires, probes, notes and several items; every explanation the panel gave before step 2.9, word for word, one tap away; a series' explanation; the fold as the picker's details), then spec.js, the tests of the format for AI and the loader's drift (roadmap step 2.10: every part type in the spec with its terminals, and each value's unit, range and default as JSON numbers that read back exactly; its sections and skill front matter; its examples opened with no repair and simulated, the numbers their words state and the forward voltages it gives checked against the engine; each example written with drifted names opened as itself, every repair listed, and what is left out; every other name of a type or a value naming only it), then scope.js, the tests of the scope and its probes (roadmap step 3.1: measurements on waveforms with known answers, a sine's RMS and a pulse's duty cycle among them; a flat trace; the engine's own waveforms measured; CSV read back bit for bit; what each kind of probe reads, against the parts' panels and on the page against the worker; probes along wires, in files, copy and paste, moves, turns and the panel; the trigger's crossings); bench.js times fixed circuits and shows the matrix's counts and memory (node Tests/bench.js [samples] [dense]; dense times the reference LU); load.js loads the tool's scripts for them, in the page's order, and checks Worker.js's list. Files/milestone_1.json is a file in milestone 1's format: keep it as it is. They use Validation.format (the panel's number format) and Validation.netlist (the test circuits).
 		Interface:
 		JavaScript/Spectrum.js: an LED's glow color from its dominant wavelength (CIE).
 		JavaScript/Series.js: the E series of IEC 60063, E6 to E192 (no DOM, loaded with the circuit files): their values, the tolerance each is recommended for, whether a value is one of them, the next value up or down (step) and the values of a decade.
-		JavaScript/Parts.js: the part catalog: symbols, values, netlist elements, ratings, and for the library each part's category, search words, one-line summary, model source and quick fields; where a part's points go (place: its flip, then its rotation), its orientation after a turn (oriented) and the way each terminal faces (outward); the markers (ground, net label, power symbol) and the rules of a net's name (clean_name, name_problem, default_name), with boxes that fit the name; the caption in pieces, each naming the value field it shows (caption_parts), the field that takes a series (series_field), and why values cannot be taken (problem); the names a file may give a type or a value (type_named, field_named, alias_key; roadmap step 2.10), the levels that simulate parts (levels, level), what a model is line by line with its numbers from the definition or the model card (model_lines, which the library's details show, in the picker and in a part's fold), the names of a vendor diode's datasheet ratings (diode_ratings), and each category's icon (categories). Potentiometers, trimmers and variable resistors (roadmap step 2.6): their tracks, a wiper's place along them (wiper_x, and frame_point, a board point in a part's own frame), their readings of three terminals and leads for current dots, their ratings, and the live rows a panel lists and the measure tool pins (live_rows).
-		JavaScript/Circuit.js: the document and its file format (each field's unit and default, versions, migrations; a part's series), the loader (read, which lists its repairs and, since roadmap step 2.10, reads drifted names and forms where the intent is clear; recognized, the format's name for Open and Paste), the examples, the connection rules (connections, their one implementation, names included, and junctions, where the dots go), compile (document to netlist; the nets' names, lone markers and the warnings of names, an undriven power net among them) and wire current flows; notes (clean_note, note_box). A part of three terminals is left out only when fewer than two of its ends reach anything, and a track with both ends on one net is left out (roadmap step 2.6); the example Adjust while it runs.
-		JavaScript/Wiring.js: wires as the editor draws and changes them, without the DOM: the orthogonal route and the side of its bend, moving a selection with the wires that follow it, dragging a segment, the contacts every edit keeps (stubs), and finishing an edit (merges, wires shrunk to a point); turning a selection (rotate, flip) with the wires that follow it, paths that join nothing on their way (path, an A* search), and the check that a turn changed no connection.
+		JavaScript/Parts.js: the part catalog: symbols, values, netlist elements, ratings, and for the library each part's category, search words, one-line summary, model source and quick fields; where a part's points go (place: its flip, then its rotation), its orientation after a turn (oriented) and the way each terminal faces (outward); the markers (ground, net label, power symbol) and the rules of a net's name (clean_name, name_problem, default_name), with boxes that fit the name; the caption in pieces, each naming the value field it shows (caption_parts), the field that takes a series (series_field), and why values cannot be taken (problem); the names a file may give a type or a value (type_named, field_named, alias_key; roadmap step 2.10), the levels that simulate parts (levels, level), what a model is line by line with its numbers from the definition or the model card (model_lines, which the library's details show, in the picker and in a part's fold), the names of a vendor diode's datasheet ratings (diode_ratings), and each category's icon (categories). Potentiometers, trimmers and variable resistors (roadmap step 2.6): their tracks, a wiper's place along them (wiper_x, and frame_point, a board point in a part's own frame), their readings of three terminals and leads for current dots, their ratings, and the live rows a panel lists and the measure tool pins (live_rows). Probes (roadmap step 3.1): a part's middle (middle), where a current probe clips on a lead (lead_clip, lead_in), and how a part's elements make its current into a terminal or its power (reading_signs).
+		JavaScript/Circuit.js: the document and its file format (each field's unit and default, versions, migrations; a part's series), the loader (read, which lists its repairs and, since roadmap step 2.10, reads drifted names and forms where the intent is clear; recognized, the format's name for Open and Paste), the examples, the connection rules (connections, their one implementation, names included, and junctions, where the dots go), compile (document to netlist; the nets' names, lone markers and the warnings of names, an undriven power net among them) and wire current flows; notes (clean_note, note_box). A part of three terminals is left out only when fewer than two of its ends reach anything, and a track with both ends on one net is left out (roadmap step 2.6); the example Adjust while it runs. Probes (roadmap step 3.1, file version 4): their kinds and units (probe_kinds, probe_units), the net a point reads, along a wire too (probe_key, probe_node, probe_names), what a probe reads as a sum (probe_terms) and its value from a snapshot (probe_value), its name (probe_label), where it is drawn (probe_place), when two are the same (same_probe); the example Scope: probes and measurements.
+		JavaScript/Wiring.js: wires as the editor draws and changes them, without the DOM: the orthogonal route and the side of its bend, moving a selection with the wires that follow it (a voltage probe's points, its reference too; a current or power probe goes with its part), dragging a segment, the contacts every edit keeps (stubs), and finishing an edit (merges, wires shrunk to a point); turning a selection (rotate, flip) with the wires that follow it, paths that join nothing on their way (path, an A* search), and the check that a turn changed no connection.
 		JavaScript/Library.js: the part library without the DOM: search by name, search word, part number and value; the values (as the value fields read them, the RKM code too) and the net names the picker's search reads, and why it cannot read a word; parts on the board by name; a type's details before it is placed (details, roadmap step 2.8); the types that can replace a part; the recent parts.
-		JavaScript/Clipboard.js: copy and paste without the DOM: what a copy takes (the selection, notes included, and the wires between its parts), the clipboard's text (a circuit file), where a paste lands (clear of everything on the board), fresh names for the copies, and the net names a paste joins (named_joins).
-		JavaScript/Panel.js: the selection's panel without the DOM (roadmap step 2.9): its sections in their order (describe: the live readings, numbers first; the values; Replace; and last the fold, a part's model, level, valid range and sources from Library.details), its title, each explanation and where it sits (behind an ⓘ beside what it explains, or in the fold), the readings' explanation (readings_about, first_terminal), the parts on a net (parts_on), a series' explanation (series_hint), and the lines the fold and the picker's details share (level_text, source_lines, rating_label).
+		JavaScript/Clipboard.js: copy and paste without the DOM: what a copy takes (the selection, notes included, and the wires between its parts; a current or power probe only with its part, whose copy it names), the clipboard's text (a circuit file), where a paste lands (clear of everything on the board), fresh names for the copies, and the net names a paste joins (named_joins).
+		JavaScript/Panel.js: the selection's panel without the DOM (roadmap step 2.9): its sections in their order (describe: the live readings, numbers first; the values; Replace; and last the fold, a part's model, level, valid range and sources from Library.details), its title, each explanation and where it sits (behind an ⓘ beside what it explains, or in the fold), the readings' explanation (readings_about, first_terminal), the parts on a net (parts_on), a series' explanation (series_hint), and the lines the fold and the picker's details share (level_text, source_lines, rating_label). Probes (roadmap step 3.1): a probe's panel by its kind, its title, the lead a current probe clips on (lead, lead_name), and the probe buttons of a part and a wire (probes, choice_probes).
 		JavaScript/Spec.js: the format for AI without the DOM (roadmap step 2.10): the spec's text from the code (text), the same after skill front matter (skill), its two examples and how they print (examples, json), the names of each type's terminals (pins), a type's rule in words (rules), the names its loader section gives as examples (drift), and a vendor diode's forward voltage from its model card (forward_voltage). App.js shows it in the dialog Format for AI.
+		JavaScript/Waveform.js: what the scope reads off a trace, without the DOM (roadmap step 3.1): a trace's value on the line between its points (value_at), its pieces in a span (pieces), level crossings (crossings, trigger), the measurements with their definitions (measure, measurements, delay), a trace's resolution, by which it is flat (resolution), axis ticks and autoscale (ticks, step, nice_range), and CSV both ways (csv, read_csv).
 		JavaScript/Store.js: the circuits kept in this browser (IndexedDB, or memory when storage is unavailable), and the hand-over of milestone 1's localStorage circuit.
 		JavaScript/Runner.js: runs the simulation in the background worker, or on the page when no worker can start; sends commands in order and drops the answers of older circuits.
-		JavaScript/Board.js: camera, drawing (also the junction dots, the touched net, the marks of wiring, names along their symbols, notes and the probes' net names), hit testing (notes by their measured box, note_box; captions and their values, caption_at), Fit; where captions go, in pieces (caption_layout). JavaScript/Scope.js: the scope, with its legend of probes and their nets. Roadmap step 2.6: a wiper's handle (wiper_at), wires in their voltage's colour with the scale's legend, the measure tool's marks, and current dots on the leads of a part of three terminals.
+		JavaScript/Board.js: camera, drawing (also the junction dots, the touched net, the marks of wiring, names along their symbols, notes, and the probes by kind with their pills and the probe tool's previews, roadmap step 3.1), hit testing (notes by their measured box, note_box; captions and their values, caption_at; probes where they are drawn, probe_at), Fit; where captions go, in pieces (caption_layout). JavaScript/Scope.js: the scope (roadmap step 3.1): its samples and history, the view (Live, held, a trigger's), one scale per trace with autoscale, zoom and pan by drag, wheel, pinch and keys, the cursors and their readout, the picked trace's measurements, the trigger, and CSV, PNG and SVG export; the plot is one scene (#scene) that the canvas draws and SVG and PNG export. Roadmap step 2.6: a wiper's handle (wiper_at), wires in their voltage's colour with the scale's legend, the measure tool's marks, and current dots on the leads of a part of three terminals.
 		JavaScript/Surfaces.js: the surfaces of roadmap step 2.7: their places for each window width (wide from 840 px, compact below 600 px), one per place, opening, closing and the focus (which may depend on what opened it), the bottom sheet's tabs and heights, a surface's own width and tall sheet (the picker, step 2.8), the board's free area (insets) and the hints of controls whose icon stands alone.
-		JavaScript/Editor.js: input, tools, moving (through Wiring.js, also by the arrow keys), wiring by drag, by taps and from the keyboard, dragging segments, the net a touch shows, placing (armed until Escape; from the keyboard on free spots), replacing a part, turning (R, F, Shift + F, through Wiring.turn; while placing, the outline), copy, cut, paste and duplicate (through Clipboard.js), undo (while a wire is drawn, of its last corner), a tap on a caption's value or Enter opening the value editor; dragging a wiper's handle (with select and measure) and the measure tool (M), by tap and from the keyboard (roadmap step 2.6); Space on a surface's button the keyboard reached presses it (roadmap step 2.9). JavaScript/App.js: start-up, the run loop (asks the simulation for circuit time, shows its snapshots), the controls and the surfaces' contents (roadmap step 2.7: the circuits, the time's settings, ⋯, the status pill and its list, the selection's panel, the action bar, auto-pan and the free area), the hardware picker (roadmap step 2.8: search, categories, tiles, the chosen part's details, picking, its keys), the touched net (its wires, part ends, name and voltage) and a wire's net in its panel, statistics, the circuits, saving, files, toasts, validation panel, the keys and gestures sheet, the clipboard (the in-page copy, the system clipboard, the browser's clipboard events, Copy in the action bar and Paste in ⋯), the value fields (exact values, several parts of one type at once, a value's series with − and +, its slider and ↑ ↓) and the value editor on the board (edit_value); roadmap step 2.6: an edit that changes only values while it runs goes on at a breakpoint (#update, Engine.changes), a wiper's slider and ↑ ↓ (set_wiper), the measure tool's readings (measure_at, the Measure section, the board's marks) and the wire colours' scale (#voltage_scale); roadmap step 2.9: the selection's panel drawn from Panel.describe (#render_selection: the readings, an ⓘ and its explanation, #info, the fold, #render_fold), the explanations open (#open_infos), live fields written only when their text changes, and a rating warning's held height (#hold_height).
+		JavaScript/Editor.js: input, tools, moving (through Wiring.js, also by the arrow keys), wiring by drag, by taps and from the keyboard, dragging segments, the net a touch shows, placing (armed until Escape; from the keyboard on free spots), replacing a part, turning (R, F, Shift + F, through Wiring.turn; while placing, the outline), copy, cut, paste and duplicate (through Clipboard.js), undo (while a wire is drawn, of its last corner), a tap on a caption's value or Enter opening the value editor; dragging a wiper's handle (with select and measure) and the measure tool (M), by tap and from the keyboard (roadmap step 2.6); Space on a surface's button the keyboard reached presses it (roadmap step 2.9); the probe tool (roadmap step 3.1): a tap for a voltage or a current clip, a drag between two points, Alt for power, a tap again to take one off (toggle_probe), the same from the keyboard, and a part's current and power probes going with it. JavaScript/App.js: start-up, the run loop (asks the simulation for circuit time, shows its snapshots), the controls and the surfaces' contents (roadmap step 2.7: the circuits, the time's settings, ⋯, the status pill and its list, the selection's panel, the action bar, auto-pan and the free area), the hardware picker (roadmap step 2.8: search, categories, tiles, the chosen part's details, picking, its keys), the touched net (its wires, part ends, name and voltage) and a wire's net in its panel, statistics, the circuits, saving, files, toasts, validation panel, the keys and gestures sheet, the clipboard (the in-page copy, the system clipboard, the browser's clipboard events, Copy in the action bar and Paste in ⋯), the value fields (exact values, several parts of one type at once, a value's series with − and +, its slider and ↑ ↓) and the value editor on the board (edit_value); roadmap step 2.6: an edit that changes only values while it runs goes on at a breakpoint (#update, Engine.changes), a wiper's slider and ↑ ↓ (set_wiper), the measure tool's readings (measure_at, the Measure section, the board's marks) and the wire colours' scale (#voltage_scale); roadmap step 2.9: the selection's panel drawn from Panel.describe (#render_selection: the readings, an ⓘ and its explanation, #info, the fold, #render_fold), the explanations open (#open_infos), live fields written only when their text changes, and a rating warning's held height (#hold_height); roadmap step 3.1: the probes' sums for the simulation (#probe_terms) and their values from each snapshot (#probe_values), the scope's traces, its tolerances and export (#scope_traces, #export_scope), and the probe buttons and a current probe's lead in the panel (#render_probes, #render_lead).
 		index.html: the page, its controls and places, its styles, the keys and gestures sheet (every key Editor.js handles) and this protocol.
 		Shared: /styles/core.css holds the voltage scale's tokens, voltage_positive and voltage_negative (roadmap step 2.6, the owner's decision); Board.js reads them with the others.
 
@@ -2024,7 +2379,7 @@
 		Junction dots are computed once per change (App), never per frame, and also while something is dragged.
 		A part's orientation is its rotation and its flip, and only Parts.place applies them: a flip mirrors the part's own frame left to right, then the rotation turns it. Everything that places a point of a part (terminals, boxes, captions, current dots) goes through it, and the board draws a symbol in the same frame; text and waveform glyphs keep their places but stay upright and unmirrored.
 		Turning changes no connection: a quarter turn or a flip of a selection keeps every group of connected conductors exactly (Wiring.turn). The selection and the wires with both ends on it turn whole; a wire with one end on it follows on a path that joins nothing on its way (Wiring.path); contacts are kept with stubs on such paths; and a turn that would still join or split a group is not made: the board stays as it was and a toast names what it would join. Tests/wires.js checks it with a seeded fuzz of turns.
-		A selection turns about the middle of its grid points (its parts' terminals, its wires' points, its probes), which keeps grid points on the grid: four quarter turns, or two flips, bring it back exactly. A selected note keeps its text level: the grid point nearest its middle turns with the rest, so it comes back exactly too.
+		A selection turns about the middle of its grid points (its parts' terminals, its wires' points, its voltage probes' points), which keeps grid points on the grid: four quarter turns, or two flips, bring it back exactly. A selected note keeps its text level: the grid point nearest its middle turns with the rest, so it comes back exactly too.
 		A paste lies clear of the board: none of its conductors touches one on the board, and none of its parts lies over a part or a wire of the board, nor the board's over its own (Clipboard.landing), so a paste never joins a net unseen, except by name: pasted net labels and power symbols keep their names, so they are on the nets of those names, and a toast names the nets they joined (Clipboard.named_joins). Copies take fresh ids (the next free of their prefix: parts, W, P, N), so ids never collide. Tests/clipboard.js checks both, with a seeded fuzz of pastes.
 		Copy takes the selection and the wires between its parts (Clipboard.take); cut removes exactly what its copy took. Copy, cut, paste, duplicate, rotate and flip are one undo step each; a refused turn is none.
 		The clipboard holds a circuit file's text and is read by Circuit.read, so what a paste repairs is listed, as when a file opens. Clipboard.js has no DOM, like Library.js: Tests/load.js loads it with the files that turn a saved circuit into a netlist.
@@ -2040,11 +2395,18 @@
 		Every surface is a labelled region, and the control it opens from says whether it is open (aria-expanded). Escape closes a menu first, then the newest transient surface, before it reaches the board; the focus goes back to where it was. A surface that opens because of the board, as the selection's panel, never takes the focus, so the board's keys keep working.
 		The action bar shows with the select tool only, over the selection and inside the free area: the other tools take taps on the board where it would sit.
 		localStorage holds only small settings, each under its own key (web_tools.circuit_simulator.recent_parts). Circuits live in IndexedDB (Store.js); milestone 1's key, web_tools.circuit_simulator, is only read for its hand-over.
-		The selection's panel has one order for everything selected (roadmap step 2.9; Panel.describe): its name and type (the surface's title; for several items, a section naming them), its live readings, its values, what can replace a part, and last the fold: its model, level, valid range and sources. Within the readings, live numbers come before the nets they are of. App.js draws only what Panel.describe lists, in its order. Panel.js has no DOM, like Library.js and Clipboard.js: Tests/load.js loads it after them.
+		The selection's panel has one order for everything selected (roadmap step 2.9; Panel.describe): its name and type (the surface's title; for several items, a section naming them), its live readings, its values, its probes (since step 3.1: a part's voltage, current and power, a wire's voltage, a current probe's lead), what can replace a part, and last the fold: its model, level, valid range and sources. Within the readings, live numbers come before the nets they are of. App.js draws only what Panel.describe lists, in its order. Panel.js has no DOM, like Library.js and Clipboard.js: Tests/load.js loads it after them.
 		Every explanation is one tap away: behind an ⓘ beside what it explains, shown under it and after its slider or series, so opening it moves nothing above it; or in the fold, which holds no ⓘ. An explanation is moved, never cut: Tests/panel.js checks every one the panel gave before step 2.9, word for word.
 		Live numbers change in place: a live field is written only when its text changes (App.#frame); a live number keeps to one line, in digits of one width; a part's rating warnings keep the tallest height they have had while the panel shows (App.#hold_height), so once one has shown, a warning that comes and goes moves nothing after it.
 		Which explanations are open (each ⓘ's, the fold) is kept by key while the page lasts, never saved, so they stay as they were when the panel is drawn again and for the next selection.
 		Space presses a surface's button, or the fold's summary, that the keyboard reached (:focus-visible), as Enter does; anywhere else, also after a click, it runs or pauses.
+		A probe is a signed sum of node voltages and elements' currents or powers (Circuit.probe_terms, roadmap step 3.1), added in the same order with the same arithmetic in the worker (Simulation's sample) and on the page (Circuit.probe_value), so the scope's samples, a probe's pill on the board and its panel read one number. A current or power probe's sum is its part's own reading (Parts.reading_signs), so it reads what the part's panel reads, bit for bit (Tests/scope.js).
+		A voltage probe reads the net of its point: a terminal, or a wire anywhere along it (Circuit.probe_key); a point where wires of two nets cross, or off every wire, reads nothing, said as not connected, never a guess.
+		A current or power probe goes with its part: it is drawn where its part is (Circuit.probe_place), is deleted and cut with it, follows a part that replaces it, is copied only with it, and a file that names a missing part, or one that carries no current, leaves it out with a note.
+		The scope draws only the solver's accepted time points, joined by straight lines, and its caption says so; zoomed in, the points show. Every measurement reads that same line (Waveform.js): a value between points lies on it, a crossing is where it crosses, a mean or an RMS integrates it exactly. Each measurement's definition shows behind its ⓘ. Nothing is resampled or smoothed.
+		A flat trace is never blown up: a trace that varies by no more than its resolution (a thousandth of reltol times its largest magnitude, plus vntol, abstol or their product for its unit; Scope.tolerance) has no level-based measurement, and autoscale gives it the range a constant gets.
+		CSV holds every accepted point of the view, in SI units, each number the shortest text that reads back as the same double (-0 too), a probe that read nothing as an empty field: read back, it equals the data (Tests/scope.js). PNG and SVG are drawn from the canvas's own scene, with a legend.
+		Keys pressed on the scope's plot and on its cursors' handles stay there: they never move the board's selection.
 
 		CHECKLIST: adding a part or a model
 		1. Find its source: the part's datasheet or vendor SPICE model, or the paper or textbook for a model. Add it to REFERENCES and to Models.js with the source next to the numbers.
@@ -2094,6 +2456,12 @@
 		4. node Tests/run.js panel_order panel_explanations panel_series panel_fold.
 		5. By hand (MANUAL TESTS): at 1280 × 720 and 390 × 844, with the scope closed, open and tall, every part type's readings show without scrolling; each ⓘ and the fold with the mouse, a finger, the Pencil and the keyboard.
 
+		CHECKLIST: adding a kind of probe or a measurement (roadmap step 3.1)
+		1. A probe kind: its unit (Circuit.probe_units), its sum (Circuit.probe_terms; from the part's reading where it has one, so the panel and the scope agree), its name (probe_label), where it is drawn (probe_place, Board.js), its panel (Panel.js), Circuit.read with its notes, and Circuit.js's format description. A file an older reader would misread bumps the version. Say it in the format for AI (Spec.js).
+		2. A measurement: in Waveform.measurements with its definition, read off the line between points (Waveform.pieces), with what it gives for a flat trace; a test on a waveform whose answer is known (Tests/scope.js).
+		3. node Tests/run.js scope_known scope_flat scope_simulated scope_csv scope_probes scope_files scope_editing scope_trigger.
+		4. By hand (MANUAL TESTS): the scope in the example Scope: probes and measurements.
+
 		MANUAL TESTS before finishing
 		Every validation test passes in Node (node Tests/run.js) and in the browser (Validate, in ⋯).
 		After an engine change, node Tests/bench.js: its counts change only for a reason the change states; compare times on one machine only. node Tests/bench.js dense times the dense reference LU on the same circuits.
@@ -2117,6 +2485,7 @@
 		The selection's panel (roadmap step 2.9), at the five sizes of the layout test, with the scope closed, open and tall: select every part type (the examples, and Replace for the others), a wire, a probe, a note and several items. The readings show at the top without scrolling, numbers first, then the values, Replace, and last the fold. With the mouse, a finger, the Pencil and the keyboard (Tab, Enter, Space): each ⓘ shows its explanation under what it explains and hides it again, and Space there leaves the circuit running; a long press names it and opens nothing; the fold opens and closes. Opened ones stay open after R and for the next part. In Adjust while it runs, drag RV1's wiper: its readings change and nothing in the panel moves. A pulse through a resistor rated below its peak power: the warning comes and goes, and after it first comes nothing below it moves.
 		The RC line example (the circuits): it opens at 100 % on the start of the line and runs at 1 ms per second without falling behind; the scope shows five traces, each later and rounder than the one before; Statistics shows 502 unknowns, 1503 nonzeros, 0 fill-ins and 3 blocks (largest 500); Fit shows the whole line; drawing, panning, zooming and editing stay smooth. When a circuit needs more steps than the device can solve in real time, the time says the rate it reached.
 
+		The scope (roadmap step 3.1), in the example Scope: probes and measurements, at the five sizes of the layout test, short and tall: six traces, each on its own scale, the picked one's axis in its colour, and a caption that says the traces are the solver's points joined by straight lines; P1's duty cycle 26.00 %, its rise and fall times 8.000 µs and its period 1.000 ms; P6's RMS 707.1 mV over the whole periods the view shows. With the mouse, a finger, the Pencil and the keyboard: a drag pans time or the values, a pinch or the wheel zooms (Shift: the values), a double tap or 0 returns to Live and autoscale, and the plot's keys never move the board's selection. Cursors: drag A and B, and move them with the arrows; the readout gives tA, tB, Δt, 1/Δt and each trace's values, and the measurements run between them. Trigger: Normal holds P1's rising edge at 2.5 V in the middle; a level typed in volts, and one that cannot be read refused with the reason; Falling; Single captures a crossing and holds it until Arm; Auto. Export (over the plot): CSV with a column per probe and its unit, every point in view; PNG and SVG with a legend; Esc and a press elsewhere close it. The probe tool: a tap on a wire (also between its points) or a part's end, a drag between two points, a tap on a part's body (the clip shows on hover) and on its other lead, Alt + tap for its power, a tap on a probe to take it off; P, the arrows, Enter, Shift + Enter and Esc from the keyboard. A part's Probe buttons and a current probe's lead in its panel. With select, a tap on a probe at a part's end selects it, and the arrows move both ends of one between two points. Delete R1: its current and power probes go, and undo brings them back; copy R1 with its probes and paste. Reload, Save (version 4) and Open: the probes as they were; milestone 1's file opens with its probe on the scope.
 		Format for AI (roadmap step 2.10), at the five sizes of the layout test, with the mouse, a finger, the Pencil and the keyboard: ⋯, Format for AI…: the dialog shows the spec inside the window, Copy has the focus. Copy says Copied., and a chat pasted into receives the spec; where the page may not use the clipboard, the text is selected for copying. Download .md saves circuit_simulator_format.md, the spec after skill front matter. The close button and Escape close it, and keys pressed in it (Delete, ?, /) change nothing else. Save each example from the spec as a .json and Open it: it opens with no note and runs (LED and resistor: D1 about 20.4 mA; RC low-pass filter: P1 · IN and P2 · OUT on the scope, OUT 63 % of the way to 5 V 1 ms after each rising edge). Open a file with drifted names (a type as res, a value as text, a rotation in degrees, a wire by from and to): it opens as the same circuit, and the status pill lists each repair. Reload, then Save and Open it: no repair is left to list.
 
 		DECISIONS
@@ -2318,6 +2687,24 @@
 		Fixed: read threw on a part whose type is the name of a property every object has (constructor, toString, hasOwnProperty, __proto__; checked on the previous commit: "definition.values is not iterable"), so opening or pasting such a file failed. A type is now looked up among the types' own keys only (Parts.type_named).
 		Measured for step 2.10 (Node 22.23.5, the development container): 84 of 84 tests, with the five of Tests/spec.js, each also run against code broken on purpose (labels not read as types, degrees not read, text values refused, values beside values ignored, wires by from and to ignored, the format's spelling refused, a terminal's name dropped, a default printed wrong, the forward voltage without Rs, a capacitor moved off its wire, a resistor changed under its example's words, a note's number changed, a type's rule dropped, unknown keys not noted, a value given twice keeping the other name, a second LED type), which they fail.
 		Measured for step 2.10 (headless Chrome for Testing 158 here, 66 scripted checks): ⋯ and Format for AI… at 1440 × 900, 1280 × 720, 1180 × 820, 820 × 1180 and 390 × 844 with the mouse: the spec, Copy focused, the dialog inside the window with room for the text, Copy (the clipboard holds the spec), Download .md (circuit_simulator_format.md, the spec after its front matter), the close button and Escape (40); Copy with the Clipboard API refused (2); the keyboard alone: Tab to the row and Enter, Tab through the dialog, Delete, ? and / inside it change nothing else, Ctrl A and Ctrl C copy the spec, Escape (7); a finger and the Pencil at 820 × 1180 and 390 × 844 (8); the two examples opened from files with no repair, and run (D1 20.39 mA; P2 · OUT live) (4); a drifted file opened with its repairs in the status pill, after a reload with none left, through Save (version 3) and Open, and an example pasted with fresh ids (5). No console errors. Validate in the worker: 25 of 25. Step 2.9's 488 checks of the panel pass again.
+		Decided by the owner (2026-12-17): the scope keeps floating in the bottom place of step 2.7, with its normal and tall heights; it does not dock. Roadmap.md records it.
+		Added: probes of four kinds (roadmap step 3.1): a net's voltage from ground, the voltage between two points (a voltage probe with a reference), the current into a part at one of its leads (a clip) and a part's power. File format version 4: a reader of version 3 would read a current or power probe as a voltage probe at no point, and a probe between two points as one from ground, so the version goes up; the migration changes nothing, since a version 3 file holds voltage probes only.
+		Added: every probe is a sum of terms that the worker and the page add alike, and a current or power probe's terms come from its part's reading, so the scope, the board's pill and the panels read one number: P4 against C1's Current and P5 against R1's Power are equal, bit for bit, in Tests/scope.js, as are 104 probes on every lead of the examples' parts.
+		Fixed: a voltage probe between a wire's corners read not connected (found in step 2.10, the same on the previous commit), where the probe tool puts one when it taps a wire there. A point anywhere along a wire now reads its net (Circuit.probe_key), as the format for AI now says; one where wires of two nets cross reads nothing. Board, panel and scope read the same net.
+		Added: the probe tool as LTspice has it: a tap on a wire or a part's end gives its voltage; a drag from one point to another the voltage between them, + where it began and − where it ended; a tap on a part's body a clip on the lead nearest the tap, which the pointer shows first; Alt and a tap its power; a tap on a probe, or adding one just like it, takes it off. From the keyboard its cursor moves with the arrows, and Enter, Alt + Enter and Shift + Enter act at it. Probes are drawn by kind: a ring, a ring with + and one with − joined by a dashed line, a ring on the lead with an arrow the way the current counts as positive, a diamond in the part's middle.
+		Added: a part's panel has Probe buttons (its voltage, as its readings give it, its current and its power, each pressed while on the scope), a wire's panel its voltage, and a current probe's panel the lead it clips on. Every kind is reachable by every input there, Alt + tap's power too.
+		Added: with select, a tap on a probe on a part's end selects it (a drag from there still draws a wire). A probe between two points sits on two terminals, so its panel and the arrow keys were out of reach.
+		Added: Scope 2.0: each trace on its own scale, with autoscale; zoom and pan in time and in values (a drag that locks to the way it goes first, the wheel, a pinch, the keys), Live; cursors A and B with tA, tB, Δt, 1/Δt and each trace's values and differences; the picked trace's measurements over the view or between the cursors (minimum, maximum, peak to peak, mean, RMS, frequency, period, duty cycle, rise and fall time from 10 % to 90 %, and the delay from another trace at 50 %), each defined behind an ⓘ; a trigger on a rising or falling edge at a level, in auto, normal or single mode, its crossing in the middle of the view; export of the data as CSV and of the plot as PNG or SVG.
+		Removed: the legend drawn on the plot. A list beside the plot names each trace (P3 · IN − OUT, P4 · C1 current) with its range; a tap picks the trace the axis, the measurements and the trigger follow. PNG and SVG draw a legend on the image.
+		Added: the traces are the solver's accepted points joined by straight lines, and the caption says so; zoomed in, the points show as dots. The measurements read the same line, so a sine drawn from N points a period reads A/√2 × √((2 + cos(2π/N)) / 3), the line's own RMS: at the page's largest step, 240 points a period of a 1 kHz sine, 0.006 % under A/√2, which Tests/scope.js bounds.
+		Added: a flat trace. While this step was built, an LED's 1.942 V, steady but for 4 nV of numerical noise, autoscaled to fill the plot with that noise and read 120 kHz, a 50 % duty cycle and a 3.7 µs rise time. A trace that varies by no more than a thousandth of the solver's tolerance for its size (reltol times its largest magnitude, plus vntol, abstol or their product) is now flat: it autoscales as a constant, and has no period, frequency, duty cycle, edges or delay.
+		Added: Export drops over the plot, under the controls, and closes after a choice, with Esc or with a press elsewhere. As a row, with the trigger's row open, it left the short scope no plot at 1280 × 720. The trigger's row stays while it is open; under it the short scope keeps about 75 px of plot.
+		Kept: the measurements are those of the picked trace, one trace at a time, as a scope's measure menu picks a source; every trace can be picked.
+		Kept: the history: 50 windows of circuit time, at most 200,000 points; a held view and a captured trigger keep their points while they show. A current or power probe moves with its part, never on its own.
+		Kept out: resampling, smoothing and curves between points: the solver's points joined by straight lines are all the scope knows. A measurement that a trace cannot give (no two rising crossings, no complete edge, a flat trace) shows –, never an estimate.
+		Added: the example Scope: probes and measurements: a 1 kHz pulse through 1 kΩ into 100 nF with a 1 kΩ load, and a 1 V sine into 1 kΩ, probed every way: P1 and P2 on wires between their ends, P3 across R1, P4 a clip into C1, P5 R1's power, P6 the sine. Its words state P1's duty cycle (26 %) and rise time (8 µs) and P6's RMS (707 mV); Tests/scope.js checks them on the engine's own run.
+		Measured for step 3.1 (Node 22.23.5, the development container): 92 of 92 tests, with the eight of Tests/scope.js.
+		Measured for step 3.1 (headless Chrome for Testing 158 here, 99 scripted checks): the plot at 1280 × 720, 820 × 1180 and 390 × 844, tall, with the mouse, a finger, the Pencil and the keyboard (pan, values, double tap, pinch both ways, the wheel and Shift, the plot's keys leaving the board's selection where it was), the cursors by each input and by the arrows, the readout and the measurements between the cursors, a trace picked by a finger, an ⓘ by the Pencil and Enter (69); the trigger's modes, a level typed and one refused, Single and Arm, export as CSV, PNG and SVG, read back, and Export closing after a choice, with Esc and with a press elsewhere (11); the probe tool by mouse, finger, Pencil and keyboard, the panels' probe buttons and a current probe's lead, moves, deletion with undo, copy and paste, a reload, Save (version 4) and Open, and milestone 1's file (19). No console errors. Validate in the worker: 25 of 25.
 	*/
 
 	App.start();

@@ -81,8 +81,8 @@ Phase 2 · Editing that keeps up with you
 
 Phase 3 · Measuring like a lab bench
 
-- [ ] 3.1 Scope 2.0 · **Next**
-- [ ] 3.2 Bench instruments
+- [x] 3.1 Scope 2.0 · 2026-12-17
+- [ ] 3.2 Bench instruments · **Next**
 - [ ] 3.3 DC sweep and curve tracer
 - [ ] 3.4 Temperature
 
@@ -151,7 +151,7 @@ Phase 9 · Share, teach and scale
 
 - **2.6** Voltage colours on wires: whether a two-sided scale (negative and positive) may add colours beyond the core.css tokens. Decided 2026-12-11: yes, green above 0 V and red below, as two new core.css tokens (voltage_positive, voltage_negative), with ink_faint at 0 V.
 - **2.7** The layout. Decided 2026-12-11: a canvas-first layout for circuit_simulator only, as each tool may have its own. The board fills the window; surfaces open in fixed places, are never dragged and do not dock for now; the site bar goes; phones are supported.
-- **3.1** Whether the scope, and the instruments after it, may dock (push the board aside) instead of floating over it.
+- **3.1** Whether the scope, and the instruments after it, may dock (push the board aside) instead of floating over it. Decided 2026-12-17: no, the scope keeps floating in the bottom place of step 2.7, with its normal and tall heights.
 - **4.4** MOSFET gate capacitance: a charge-conserving model, or ngspice's Meyer model labeled as such.
 - **5.2** Physical colours on the breadboard (resistor bands, wire insulation): an exception to "no new interface colours".
 - **6.9** Which logic family comes first: 74LS (the reference computer's) or 74HC and 74HCT.
@@ -337,7 +337,7 @@ Invisible on its own, but every later step is faster and safer because of it.
   - bottom right: zoom, Fit, Voltages, Current and the scope.
 - Everything else is a surface that opens from what it belongs to, in one fixed place for each window size (table below). Surfaces are never dragged. One surface per place: opening another in the same place replaces it, and no surface opens from another, as Apple's guidelines ask of popovers (https://developer.apple.com/design/human-interface-guidelines/popovers).
 - Transient surfaces (the library, the menus, the selection's panel) close with Escape, with a tap on empty board, or when the next surface takes their place. Sticky ones (the scope, the measurements) stay until closed, because they are watched while working. The status pill stays while there is something to report.
-- Nothing docks for now. The bottom place has two heights, normal and tall, switched by a button rather than dragged, so the scope has room. Step 3.1 decides whether it may dock.
+- Nothing docks for now. The bottom place has two heights, normal and tall, switched by a button rather than dragged, so the scope has room. Step 3.1 decides whether it may dock (decided 2026-12-17: it floats).
 - An action bar above the selection: rotate, flip, copy and delete. For touch, it replaces the Copy button of the sidebar's footer (step 2.3).
 - The board knows what is covered. Fit, auto-pan and the board's own labels (the time, the voltage scale, the measurements) use only the free area between open surfaces. Selecting something under a surface pans the board just enough to show it.
 - Places follow the window's width, not the device. From 840 px wide (laptops, desktops, iPad landscape), each surface has the place the table gives it. Below 840 px (iPad portrait, phones), the left, right and bottom places become one bottom sheet with a tab for each open surface, and menus open as sheets. 840 px is where Google's window size classes put the line between medium and expanded (https://developer.android.com/develop/adaptive-apps/guides/use-window-size-classes).
@@ -428,7 +428,7 @@ Invisible on its own, but every later step is faster and safer because of it.
 - Export the data as CSV (SI units, full precision) and the plot as PNG or SVG.
 - Traces draw the solver's accepted points joined by straight lines, and say so.
 
-**Owner decision.** Whether the scope may dock, pushing the board aside instead of floating over it, now that it holds cursors, measurements and a trigger. Until then it floats in the bottom place of step 2.7, with its tall height.
+**Owner decision.** Whether the scope may dock, pushing the board aside instead of floating over it, now that it holds cursors, measurements and a trigger. Until then it floats in the bottom place of step 2.7, with its tall height. Decided 2026-12-17: it keeps floating.
 
 **Done when**
 

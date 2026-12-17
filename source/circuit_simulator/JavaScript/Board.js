@@ -32,6 +32,15 @@
 	a pill at A and B, a dashed line between them with the voltage between, and a pill over each measured part. A part
 	of more than two terminals carries current dots on each of its leads (Parts.types[type].leads), with the current
 	into that terminal.
+
+	Probes (roadmap step 3.1), each in its trace's colour, with a pill that gives its id, a voltage probe's net names
+	(Circuit.probe_label), and what it reads (scene.probe_values): a voltage probe is a ring on its grid point; one
+	between two points has a ring with + on its own point and one with − on its reference, joined by a dashed line; a
+	current probe is a ring on its part's lead (Parts.lead_clip) with an arrow the way the current counts as positive,
+	into the part; a power probe is a diamond in the middle of its part (Parts.middle). probe_at finds each where it is
+	drawn, either end of a probe between two points. A selected probe has a second ring. With the probe tool, the
+	editor's preview shows where a drag would put a probe between two points (between) and the lead a tap would clip a
+	current probe on (clip).
 */
 class Board {
 	/////////////////////////// Static
@@ -173,7 +182,11 @@ class Board {
 		issues: Map(part id -> list) }. highlight: { parts: Map(part id -> "danger" | "warn"), nodes: Map(node -> "danger" | "warn") },
 		from errors and warnings. A part over an absolute maximum rating is drawn in the danger colour. junctions:
 		Circuit.junctions of the document as it is drawn, or null. net: the touched net, or null: { wires: Set of wire
-		ids, pins: [[x, y]], at: [x, y], text }. preview: { wire, anchor, target, cursor, ghost, marquee }, each optional.
+		ids, pins: [[x, y]], at: [x, y], text }. preview: { wire, anchor, target, cursor, ghost, marquee, between, clip },
+		each optional: between, { from, to }, grid points, a probe between two points being drawn; clip, { point, toward },
+		where a current probe would clip on (Circuit.probe_place). probe_values: Map(probe id -> what it reads now, or null
+		when it reads nothing), or null before a snapshot; trace_colors: the scope's colours, a probe's by its place in
+		the list.
 		voltage_scale: with Voltages on, the full scale of the wire colours in volts (0 while every voltage is 0), else
 		null; free: the board's free area, the pixels from each edge that the controls and the open surfaces cover (App.free_area),
 		whose bottom left takes the legend, raised by legend_lift pixels (over a phone's view controls).
@@ -264,6 +277,7 @@ class Board {
 		if (scale !== null) this.#draw_legend(context, scale, scene.free || { left: 0, bottom: 0 }, scene.legend_lift || 0);
 		if (net) this.#draw_net_marks(context, net);
 		this.#draw_wire_marks(context, preview);
+		this.#draw_probe_preview(context, preview);
 		if (preview.marquee) {
 			const box = preview.marquee;
 			context.strokeStyle = this.colors.ink_soft;
@@ -332,9 +346,17 @@ class Board {
 		return null;
 	}
 
+	// The probe drawn at a world point (Circuit.probe_place: a probe between two points at either end), the last drawn first; or null.
 	static probe_at(circuit, world) {
 		const reach = 12 / this.view.zoom;
-		return circuit.probes.find((probe) => Math.hypot(probe.x * this.grid - world.x, probe.y * this.grid - world.y) <= reach) || null;
+		for (let index = circuit.probes.length - 1; index >= 0; index--) {
+			const place = Circuit.probe_place(circuit, circuit.probes[index]);
+			if (!place) continue;
+			for (const point of place.reference ? [place.point, place.reference] : [place.point]) {
+				if (Math.hypot(point[0] * this.grid - world.x, point[1] * this.grid - world.y) <= reach) return circuit.probes[index];
+			}
+		}
+		return null;
 	}
 
 	// The note under a world point, within its outline and a fingertip's margin, the last drawn first; or null.
@@ -825,31 +847,145 @@ class Board {
 		}
 	}
 
+	// The probes (see the header), each with its pill: its name, and once simulated what it reads.
 	static #draw_probes(context, circuit, compiled, live, scene) {
-		context.font = "600 10.5px " + this.fonts.mono;
-		context.textBaseline = "bottom";
-		context.textAlign = "left";
+		const screen = (point) => this.to_screen({ x: point[0] * this.grid, y: point[1] * this.grid });
 		circuit.probes.forEach((probe, index) => {
-			const point = this.to_screen({ x: probe.x * this.grid, y: probe.y * this.grid });
+			const place = Circuit.probe_place(circuit, probe);
+			if (!place) return;
+			const kind = probe.kind || "voltage";
 			const color = scene.trace_colors[index % scene.trace_colors.length];
-			context.strokeStyle = color;
-			context.fillStyle = this.colors.well;
-			context.lineWidth = 2;
-			context.beginPath();
-			context.arc(point.x, point.y, 6, 0, 2 * Math.PI);
-			context.fill();
-			context.stroke();
-			let text = probe.id;
-			const names = compiled ? compiled.names.get(compiled.group_of.get(Circuit.key(probe.x, probe.y))) : null;
-			if (names) text += " · " + Circuit.name_text(names);
-			if (compiled && live) {
-				const node = compiled.node_of.get(Circuit.key(probe.x, probe.y));
-				if (node === 0) text += "  0 V (ground)";
-				else if (node > 0) text += "  " + Units.readout(live.voltage(node), "volt", 3);
-				else text += "  not connected";
+			const point = screen(place.point);
+			const selected = scene.selection.has(probe.id);
+			if (place.reference) {
+				const other = screen(place.reference);
+				context.strokeStyle = color;
+				context.lineWidth = 1.5;
+				context.setLineDash([4, 4]);
+				context.beginPath();
+				context.moveTo(point.x, point.y);
+				context.lineTo(other.x, other.y);
+				context.stroke();
+				context.setLineDash([]);
+				this.#probe_ring(context, other, color, '−', selected);
 			}
-			this.#pill(context, text, point.x + 9, point.y - 7, color);
+			if (kind === "power") this.#probe_diamond(context, point, color, selected);
+			else this.#probe_ring(context, point, color, place.reference ? '+' : null, selected);
+			if (place.toward) this.#probe_arrow(context, point, place.toward, color);
+			// A voltage probe's pill names its net, as before; the others' name only the probe, as their mark and the unit of what they read say the rest.
+			let text = kind === "voltage" && !place.reference ? Circuit.probe_label(compiled, circuit, probe) : probe.id;
+			const values = live ? scene.probe_values : null;
+			if (values && values.has(probe.id)) {
+				const value = values.get(probe.id);
+				const ground = kind === "voltage" && !place.reference && compiled && Circuit.probe_node(compiled, probe.x, probe.y) === 0;
+				text += value === null ? "  " + (kind === "voltage" ? "not connected" : "not simulated") : "  " + Units.readout(value, Circuit.probe_units[kind], 3) + (ground ? " (ground)" : '');
+			}
+			context.font = "600 10.5px " + this.fonts.mono;
+			context.textBaseline = "bottom";
+			context.textAlign = "left";
+			const at = this.#probe_pill_at(context, text, point, kind, place.toward);
+			this.#pill(context, text, at.x, at.y, color);
 		});
+	}
+
+	/*
+		Where a probe's pill goes (its text's left end and baseline): beside a voltage probe's ring; for a current probe,
+		off its lead on the side away from the part, so it covers neither; under a power probe's diamond, off its part.
+	*/
+	static #probe_pill_at(context, text, point, kind, toward) {
+		if (kind === "power") return { x: point.x + 10, y: point.y + 22 };
+		if (!toward) return { x: point.x + 9, y: point.y - 7 };
+		if (Math.abs(toward[0]) >= Math.abs(toward[1])) return { x: toward[0] > 0 ? point.x - 6 - context.measureText(text).width : point.x + 6, y: point.y - 9 };
+		return { x: point.x + 11, y: toward[1] > 0 ? point.y - 4 : point.y + 14 };
+	}
+
+	// A probe's ring, with a sign in it for a probe between two points, and a second ring when it is selected.
+	static #probe_ring(context, point, color, sign, selected) {
+		context.strokeStyle = color;
+		context.fillStyle = this.colors.well;
+		context.lineWidth = 2;
+		context.beginPath();
+		context.arc(point.x, point.y, 6, 0, 2 * Math.PI);
+		context.fill();
+		context.stroke();
+		if (selected) this.#selected_ring(context, point, 10);
+		if (!sign) return;
+		context.fillStyle = color;
+		context.font = "700 10px " + this.fonts.mono;
+		context.textAlign = "center";
+		context.textBaseline = "middle";
+		context.fillText(sign, point.x, point.y + 0.5);
+	}
+
+	// A power probe's mark: a diamond in the middle of its part.
+	static #probe_diamond(context, point, color, selected) {
+		context.strokeStyle = color;
+		context.fillStyle = this.colors.well;
+		context.lineWidth = 2;
+		context.beginPath();
+		context.moveTo(point.x, point.y - 7);
+		context.lineTo(point.x + 7, point.y);
+		context.lineTo(point.x, point.y + 7);
+		context.lineTo(point.x - 7, point.y);
+		context.closePath();
+		context.fill();
+		context.stroke();
+		if (selected) this.#selected_ring(context, point, 11);
+	}
+
+	// A current probe's arrow, from its ring along toward (grid units, into the part): the way its current counts as positive.
+	static #probe_arrow(context, point, toward, color) {
+		const length = Math.hypot(toward[0], toward[1]) || 1;
+		const dx = toward[0] / length;
+		const dy = toward[1] / length;
+		const tip = { x: point.x + dx * 13, y: point.y + dy * 13 };
+		context.strokeStyle = color;
+		context.fillStyle = color;
+		context.lineWidth = 2;
+		context.beginPath();
+		context.moveTo(point.x + dx * 6, point.y + dy * 6);
+		context.lineTo(tip.x, tip.y);
+		context.stroke();
+		context.beginPath();
+		context.moveTo(tip.x + dx * 3, tip.y + dy * 3);
+		context.lineTo(tip.x - dx * 4 - dy * 4, tip.y - dy * 4 + dx * 4);
+		context.lineTo(tip.x - dx * 4 + dy * 4, tip.y - dy * 4 - dx * 4);
+		context.closePath();
+		context.fill();
+	}
+
+	static #selected_ring(context, point, radius) {
+		context.strokeStyle = this.colors.ink;
+		context.lineWidth = 1.5;
+		context.beginPath();
+		context.arc(point.x, point.y, radius, 0, 2 * Math.PI);
+		context.stroke();
+	}
+
+	// With the probe tool: a probe between two points being drawn, + where it began and − where it would end; the lead a tap would clip a current probe on.
+	static #draw_probe_preview(context, preview) {
+		const screen = (point) => this.to_screen({ x: point[0] * this.grid, y: point[1] * this.grid });
+		if (preview.between) {
+			const from = screen(preview.between.from);
+			const to = screen(preview.between.to);
+			context.strokeStyle = this.colors.ink;
+			context.lineWidth = 1.5;
+			context.setLineDash([4, 4]);
+			context.beginPath();
+			context.moveTo(from.x, from.y);
+			context.lineTo(to.x, to.y);
+			context.stroke();
+			context.setLineDash([]);
+			this.#probe_ring(context, from, this.colors.ink, '+', false);
+			this.#probe_ring(context, to, this.colors.ink, '−', false);
+		}
+		if (preview.clip) {
+			const point = screen(preview.clip.point);
+			context.globalAlpha = 0.6;
+			this.#probe_ring(context, point, this.colors.ink, null, false);
+			this.#probe_arrow(context, point, preview.clip.toward, this.colors.ink);
+			context.globalAlpha = 1;
+		}
 	}
 
 	static #draw_badge(context, part) {

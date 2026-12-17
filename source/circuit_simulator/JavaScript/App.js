@@ -37,7 +37,7 @@
 	net and the parts on it.
 	Names (roadmap step 2.4): a net that net labels or power symbols name shows its names before its node, as "MID
 	(node 4)" (#net_name), wherever a net is named: the touched net, the panels of wires, parts, probes and markers, the
-	pointer's reading, the probes' labels on the board, the scope's legend, and the errors and warnings, through
+	pointer's reading, the probes' labels on the board, the scope's list of traces, and the errors and warnings, through
 	Topology.check. A net label's or power symbol's panel edits its name. The warnings of names (Circuit.compile) join
 	Topology's; a lone marker gets a note, as a part with an open end does.
 	Notes (roadmap step 2.4): a note's panel edits its text, which the board shows as it is typed. The first keystroke
@@ -55,11 +55,19 @@
 
 	The selection's panel (roadmap step 2.9), in the right place: Panel.js says what it holds and in which order, the
 	same for parts, wires, probes, notes and several items: the name and type (the surface's title), the live readings
-	first, so they show without scrolling, then the values, what can replace a part, and last, folded, its model,
-	level, valid range and sources, as the picker showed them before it was placed. Every explanation is behind an ⓘ
+	first, so they show without scrolling, then the values, the probes (roadmap step 3.1), what can replace a part, and
+	last, folded, its model, level, valid range and sources, as the picker showed them before it was placed. Every explanation is behind an ⓘ
 	beside what it explains (#info), or in the fold; which are open is kept while the page lasts (#open_infos). Live
 	numbers change in place: each is written only when its text changes, on one line, and a rating warning keeps the
 	tallest height it had (#hold_height), so what follows it never moves as the circuit runs.
+
+	Probes and the scope (roadmap step 3.1): every probe is a sum (Circuit.probe_terms) worked out once per compile
+	(#probe_terms) and sent to the simulation; each snapshot's values, read the same way (#probe_values), feed the
+	board's pills and the probes' panels, and the accepted points feed the scope (#take_samples). The scope's traces
+	are the probes in their order with their names, units and colours (#scope_traces); its tolerances, by which a trace
+	is flat, are the run's (#set_scope_window); Export saves its CSV, PNG or SVG named after the circuit
+	(#export_scope). A part's panel and a wire's add and take off probes (#render_probes), and a current probe's panel
+	moves its clip (#render_lead).
 
 	Values (roadmap step 2.5): a value field shows the exact stored value (Units.exact), so what it shows is what is
 	simulated, and reads what is typed as engineers write it (Units.read: SI prefixes and the RKM code), refusing what
@@ -203,6 +211,9 @@ class App {
 	static #voltage_peak = 0;
 	// The open circuit's probes as last counted: one more opens the scope (roadmap step 2.7).
 	static #probe_count = 0;
+	// What the probes read (roadmap step 3.1): their sums for the latest compile, and their values in the latest snapshot (#probe_terms, #probe_values).
+	static #terms_cache = null;
+	static #values_cache = null;
 	// A selection to bring into the free area once nothing is being dragged (#reveal_selection).
 	static #reveal_pending = false;
 	// The status pill's text as last shown, so a change of its size lays the surfaces out again.
@@ -224,7 +235,7 @@ class App {
 
 	// Builds the page, then opens the circuit that was opened last (#open_first).
 	static async start() {
-		for (const id of ["board", "viewport", "scope_box", "scope_canvas", "scope_window", "tool_grid", "add_button", "run_button", "reset_button", "time_button", "time_text", "status_pill", "menu_button", "readout", "empty", "empty_example", "undo_button", "redo_button", "view_pill", "zoom_out", "zoom_in", "zoom_label", "fit_button", "voltages_button", "dots_button", "scope_button", "file_input", "validation_dialog", "validation_body", "validation_run", "validation_close", "validation_summary", "format_dialog", "format_text", "format_copy", "format_download", "format_close", "format_status", "circuit_button", "circuit_name", "toast", "toast_message", "toast_action", "shortcuts_dialog", "shortcuts_close", "value_editor", "value_label", "value_input", "value_error", "action_bar", "action_rotate", "action_flip_x", "action_flip_y", "action_copy", "action_delete", "hint", "sheet_tabs", "place_left", "place_right", "place_bottom", "place_top_left", "place_top_right", "place_under_run"])
+		for (const id of ["board", "viewport", "scope_box", "scope_canvas", "tool_grid", "add_button", "run_button", "reset_button", "time_button", "time_text", "status_pill", "menu_button", "readout", "empty", "empty_example", "undo_button", "redo_button", "view_pill", "zoom_out", "zoom_in", "zoom_label", "fit_button", "voltages_button", "dots_button", "scope_button", "file_input", "validation_dialog", "validation_body", "validation_run", "validation_close", "validation_summary", "format_dialog", "format_text", "format_copy", "format_download", "format_close", "format_status", "circuit_button", "circuit_name", "toast", "toast_message", "toast_action", "shortcuts_dialog", "shortcuts_close", "value_editor", "value_label", "value_input", "value_error", "action_bar", "action_rotate", "action_flip_x", "action_flip_y", "action_copy", "action_delete", "hint", "sheet_tabs", "place_left", "place_right", "place_bottom", "place_top_left", "place_top_right", "place_under_run"])
 			this.#elements[id] = document.getElementById(id);
 		this.document = Circuit.empty();
 		this.#recent = this.#read_recent();
@@ -247,6 +258,11 @@ class App {
 		requestAnimationFrame((time) => this.#frame(time));
 		await Runner.start((message) => this.#answer(message));
 		await this.#open_first();
+	}
+
+	// An icon's SVG markup (Material Symbols Rounded), for what draws its own controls, as the scope's ⓘ (Scope.js).
+	static icon(name) {
+		return this.#svg(name);
 	}
 
 	static request_draw() {
@@ -1042,7 +1058,7 @@ class App {
 		this.#element_index = new Map(this.compiled.netlist.elements.map((element, index) => [element.id, index]));
 		this.#loading = true;
 		this.#loaded = { options: JSON.stringify(circuit.settings.options), max_step: circuit.settings.rate / this.#points_per_second };
-		Runner.load(this.compiled.netlist, circuit.settings.options, this.#loaded.max_step, this.#probe_nodes());
+		Runner.load(this.compiled.netlist, circuit.settings.options, this.#loaded.max_step, this.#probe_terms());
 	}
 
 	/*
@@ -1096,32 +1112,77 @@ class App {
 		return status;
 	}
 
-	// Each probe with the node it touches, or -1 when the node has no device.
-	static #probe_nodes() {
-		return this.document.probes.map((probe) => {
-			const node = this.compiled.node_of.get(Circuit.key(probe.x, probe.y));
-			return { id: probe.id, node: node === undefined ? -1 : node };
-		});
+	// What each probe reads, as the simulation sums it (Circuit.probe_terms, roadmap step 3.1): [{ id, terms, unit }], worked out again when the compile or the probes change.
+	static #probe_terms() {
+		const probes = JSON.stringify(this.document.probes);
+		const cache = this.#terms_cache;
+		if (cache && cache.compiled === this.compiled && cache.probes === probes) return cache.list;
+		const list = this.document.probes.map((probe) => Object.assign({ id: probe.id }, Circuit.probe_terms(this.compiled, this.document, probe)));
+		this.#terms_cache = { compiled: this.compiled, probes: probes, list: list };
+		return list;
 	}
 
-	// The probes changed: the scope starts again from the present time point, with the new probes.
+	// What each probe reads in the latest snapshot, as the scope reads it (Circuit.probe_value): Map(probe id -> value, or null when it reads nothing), or null before a snapshot.
+	static #probe_values() {
+		const simulation = this.simulation;
+		if (!this.live || !simulation || !this.compiled) return null;
+		const list = this.#probe_terms();
+		const cache = this.#values_cache;
+		if (cache && cache.simulation === simulation && cache.list === list) return cache.values;
+		const values = new Map();
+		for (const probe of list) values.set(probe.id, Circuit.probe_value(probe.terms, simulation.voltages, simulation.measurements));
+		this.#values_cache = { simulation: simulation, list: list, values: values };
+		return values;
+	}
+
+	// What a probe reads now, as its panel shows it (Units.readout, four digits): '–' before a snapshot, and "not connected" or "not simulated" when it reads nothing.
+	static #probe_text(probe) {
+		const values = this.#probe_values();
+		if (!values || !values.has(probe.id)) return '–';
+		const kind = probe.kind || "voltage";
+		const value = values.get(probe.id);
+		if (value === null) return kind === "voltage" ? "not connected" : "not simulated";
+		return Units.readout(value, Circuit.probe_units[kind], 4);
+	}
+
+	// The probes changed: the scope starts again from the present time point, with the new probes, each read from the snapshot as the simulation reads it.
 	static #reset_scope() {
 		this.#set_scope_window();
 		Scope.clear();
 		if (!this.compiled) return;
-		const probes = this.#probe_nodes();
+		const probes = this.#probe_terms();
 		Runner.set_probes(probes);
 		const simulation = this.simulation;
-		if (simulation) Scope.sample(simulation.now, new Map(probes.map((probe) => [probe.id, probe.node >= 0 ? simulation.voltages[probe.node] : null])));
+		if (simulation && simulation.voltages.length) Scope.sample(simulation.now, new Map(probes.map((probe) => [probe.id, Circuit.probe_value(probe.terms, simulation.voltages, simulation.measurements)])));
 	}
 
 	/*
 		The scope's window: 5 times the rate, in circuit time, which is 5 seconds of wall-clock time while the engine keeps
-		up. Its caption gives the circuit time, which stays true when the engine falls behind.
+		up. Its caption gives the circuit time it shows, which stays true when the engine falls behind (Scope.js). And the
+		run's tolerances, by which a trace is flat (Scope.tolerance).
 	*/
 	static #set_scope_window() {
 		Scope.window = this.document.settings.rate * 5;
-		this.#elements.scope_window.textContent = "Probed voltages over the last " + Units.format(Scope.window, "second") + " of circuit time";
+		// The run's tolerances, for what the scope counts as flat (Scope.tolerance).
+		Scope.tolerances = Object.assign({}, Engine.defaults, this.document.settings.options);
+	}
+
+	// The scope's traces (roadmap step 3.1): each probe's name, unit and colour, in the probes' order; past the fourth colour, dashed.
+	static #scope_traces() {
+		const colors = this.#trace_colors();
+		return this.document.probes.map((probe, index) => ({ id: probe.id, label: Circuit.probe_label(this.compiled, this.document, probe), unit: Circuit.probe_units[probe.kind || "voltage"], color: colors[index % colors.length], dash: index >= colors.length }));
+	}
+
+	// The scope's data or plot as a file (Scope.js: CSV, PNG or SVG), named after the circuit.
+	static #export_scope(kind) {
+		const slug = (this.record ? this.record.name : "circuit").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '_').replace(/^_+|_+$/g, '') || "circuit";
+		const name = slug + "_scope_" + new Date().toISOString().slice(0, 10) + '.' + kind;
+		const traces = this.#scope_traces();
+		if (kind === "csv") this.#download(new Blob([Scope.csv(traces)], { type: "text/csv" }), name);
+		else if (kind === "svg") this.#download(new Blob([Scope.svg(traces)], { type: "image/svg+xml" }), name);
+		else Scope.png(traces).then((blob) => {
+			if (blob) this.#download(blob, name);
+		});
 	}
 
 	// Every answer of the present circuit from the simulation (Runner.js): a snapshot (Simulation.js), or an error.
@@ -1318,26 +1379,16 @@ class App {
 			phases: this.#phases,
 			settings: this.document.settings,
 			trace_colors: this.#trace_colors(),
+			probe_values: editing ? null : this.#probe_values(),
 			measure: editing ? null : this.#measure_scene(),
 			voltage_scale: this.document.settings.voltages ? this.#voltage_scale() : null,
 			free: this.free_area(),
 			// On a phone the view controls sit at the bottom left of the free area too: the legend goes above them.
 			legend_lift: Surfaces.compact ? this.#elements.view_pill.offsetHeight + 8 : 0
 		});
-		if (Surfaces.shown("scope")) Scope.draw(this.document.probes, this.#trace_colors(), this.#probe_names());
+		if (Surfaces.shown("scope")) Scope.draw(this.#scope_traces());
 		this.#place_value_editor();
 		this.#place_action_bar();
-	}
-
-	// The names of the probes' nets, Map(probe id -> name), for the probes on a named net: the scope's legend shows them.
-	static #probe_names() {
-		const names = new Map();
-		if (!this.compiled) return names;
-		for (const probe of this.document.probes) {
-			const list = this.compiled.names.get(this.compiled.group_of.get(Circuit.key(probe.x, probe.y)));
-			if (list) names.set(probe.id, Circuit.name_text(list));
-		}
-		return names;
 	}
 
 	/*
@@ -1666,6 +1717,7 @@ class App {
 		this.#bind_value_editor();
 		elements.shortcuts_close.addEventListener("click", () => elements.shortcuts_dialog.close());
 		elements.format_close.addEventListener("click", () => elements.format_dialog.close());
+		for (const kind of ["csv", "png", "svg"]) document.getElementById("scope_" + kind).addEventListener("click", () => this.#export_scope(kind));
 		elements.format_copy.addEventListener("click", () => this.#copy_format());
 		elements.format_download.addEventListener("click", () => this.#download(new Blob([Spec.skill()], { type: "text/markdown" }), Spec.file_name));
 
@@ -1742,6 +1794,8 @@ class App {
 		if (section.kind === "name") return this.#render_name(section);
 		if (section.kind === "text") return this.#render_text(section);
 		if (section.kind === "replace") return this.#render_replace(section);
+		if (section.kind === "probes") return this.#render_probes(section);
+		if (section.kind === "lead") return this.#render_lead(section);
 		if (section.kind === "fold") return this.#render_fold(section);
 		return this.#make('p', { class: "about" }, [section.text]);
 	}
@@ -1800,7 +1854,7 @@ class App {
 		for (const row of section.rows) {
 			const read = row.read;
 			const output = this.#make("output", {}, [read.text === undefined ? '–' : read.text]);
-			if (read.reading || read.voltage !== undefined) output.classList.add("number");
+			if (read.reading || read.probe || read.voltage !== undefined) output.classList.add("number");
 			grid.append(this.#make("span", {}, [row.label]), output);
 			if (read.text === undefined) this.#live_fields.push({ element: output, read: this.#reading(read) });
 		}
@@ -1827,6 +1881,7 @@ class App {
 		if (read.nets) return () => this.compiled ? Parts.terminals(read.nets).map(([x, y]) => this.#net_name(Circuit.key(x, y))).join(", ") : '–';
 		if (read.net !== undefined) return () => this.compiled ? this.#net_name(read.net) : '–';
 		if (read.voltage !== undefined) return () => this.#net_voltage(read.voltage);
+		if (read.probe) return () => this.#probe_text(read.probe);
 		return () => {
 			const reading = this.live ? this.live.readings.get(read.reading.id) : null;
 			return reading ? Units.readout(Parts.live_value(read.row, reading), read.row.unit, 4) : '–';
@@ -2056,8 +2111,12 @@ class App {
 			const ys = wire.points.map((point) => point[1]);
 			take(Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys));
 		}
-		for (const probe of circuit.probes)
-			if (selection.has(probe.id)) take(probe.x - 1, probe.y - 1, probe.x + 1, probe.y + 1);
+		// A probe where it is drawn (Circuit.probe_place), both ends of one between two points.
+		for (const probe of circuit.probes) {
+			const place = selection.has(probe.id) ? Circuit.probe_place(circuit, probe) : null;
+			if (!place) continue;
+			for (const point of place.reference ? [place.point, place.reference] : [place.point]) take(point[0] - 1, point[1] - 1, point[0] + 1, point[1] + 1);
+		}
 		for (const note of circuit.notes) {
 			if (!selection.has(note.id)) continue;
 			const bounds = Board.note_box(note);
@@ -2708,6 +2767,45 @@ class App {
 		});
 		const explained = this.#info(section.info);
 		return this.#make("section", {}, [this.#section_head(section.heading, null).head, this.#field_line(select, explained.button), explained.box]);
+	}
+
+	/*
+		Probe buttons (roadmap step 3.1; Panel.js): a part's voltage, current and power, or a wire's voltage. Each is
+		pressed while the probes it stands for are on the board (Panel.choice_probes); a press takes them off, or adds its
+		probe (Editor.toggle_probe): one undo step.
+	*/
+	static #render_probes(section) {
+		const { head, box } = this.#section_head(section.heading, section.info);
+		const row = this.#make("div", { class: "row" }, []);
+		for (const choice of section.choices) {
+			const on = Panel.choice_probes(this.document, choice).length > 0;
+			const button = this.#make("button", { type: "button", "aria-pressed": String(on) }, [choice.label]);
+			button.classList.toggle("on", on);
+			button.addEventListener("click", () => Editor.toggle_probe(choice.fields, Panel.choice_probes(this.document, choice)));
+			row.append(button);
+		}
+		const element = this.#make("section", {}, [head, row]);
+		if (box) element.append(box);
+		return element;
+	}
+
+	// The lead a current probe clips on (roadmap step 3.1; Panel.js): one undo step per change; its arrow on the board and its trace follow.
+	static #render_lead(section) {
+		const probe = section.probe;
+		const row = this.#make("div", { class: "row", role: "group", "aria-label": section.heading }, []);
+		for (const choice of section.choices) {
+			const on = probe.terminal === choice.terminal;
+			const button = this.#make("button", { type: "button", "aria-pressed": String(on) }, [choice.label]);
+			button.classList.toggle("on", on);
+			button.addEventListener("click", () => {
+				if (probe.terminal === choice.terminal) return;
+				Editor.remember();
+				probe.terminal = choice.terminal;
+				this.changed("probes");
+			});
+			row.append(button);
+		}
+		return this.#make("section", {}, [this.#section_head(section.heading, null).head, row]);
 	}
 
 	/*

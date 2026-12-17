@@ -3,7 +3,8 @@
 	(Tests/clipboard.js); Editor.js and App.js use it.
 
 	A copy is a fragment: { parts, wires, probes, notes }, plain data in the document's format, with the grid points
-	they had. What a copy takes (take): the selected parts, wires, probes and notes, and the wires between copied parts.
+	they had. What a copy takes (take): the selected parts, wires, probes and notes, and the wires between copied parts;
+	a current or power probe only with its part (roadmap step 3.1), and it names the part's copy once pasted.
 	Those are the wires, not selected, of the nets the copied parts and wires are on (Circuit.connections) whose ends
 	all touch what is copied: a copied part's terminal, a selected wire, or another wire that comes along. So a wire
 	that leads to a part left behind stays behind, and so does every wire that only reaches the copy through it, while a
@@ -70,7 +71,7 @@ class Clipboard {
 		const fragment = {
 			parts: parts,
 			wires: document.wires.filter((wire) => taken.has(wire.id)),
-			probes: document.probes.filter((probe) => selection.has(probe.id)),
+			probes: document.probes.filter((probe) => selection.has(probe.id) && (!probe.kind || parts.some((part) => part.id === probe.part))),
 			notes: document.notes.filter((note) => selection.has(note.id))
 		};
 		if (this.#empty(fragment)) return null;
@@ -131,7 +132,12 @@ class Clipboard {
 		}
 		for (const wire of fragment.wires)
 			for (const [x, y] of wire.points) take(x, y, x, y);
-		for (const probe of fragment.probes) take(probe.x, probe.y, probe.x, probe.y);
+		for (const probe of fragment.probes) {
+			const place = Circuit.probe_place(fragment, probe);
+			if (!place) continue;
+			take(place.point[0], place.point[1], place.point[0], place.point[1]);
+			if (place.reference) take(place.reference[0], place.reference[1], place.reference[0], place.reference[1]);
+		}
 		for (const note of fragment.notes) {
 			const area = Circuit.note_box(note);
 			take(area.left, area.top, area.right, area.bottom);
@@ -182,8 +188,12 @@ class Clipboard {
 	*/
 	static place(document, fragment, shift) {
 		const copy = JSON.parse(JSON.stringify(fragment));
+		// Each copied part's new id, for the current and power probes that name it.
+		const renamed = new Map();
 		for (const part of copy.parts) {
-			part.id = Parts.next_id(Parts.types[part.type].prefix, document.parts);
+			const id = Parts.next_id(Parts.types[part.type].prefix, document.parts);
+			renamed.set(part.id, id);
+			part.id = id;
 			part.x += shift[0];
 			part.y += shift[1];
 			document.parts.push(part);
@@ -195,8 +205,14 @@ class Clipboard {
 		}
 		for (const probe of copy.probes) {
 			probe.id = Circuit.next_probe_id(document);
-			probe.x += shift[0];
-			probe.y += shift[1];
+			if (probe.kind) {
+				probe.part = renamed.get(probe.part);
+			}
+			else {
+				probe.x += shift[0];
+				probe.y += shift[1];
+				if (probe.reference) probe.reference = [probe.reference[0] + shift[0], probe.reference[1] + shift[1]];
+			}
 			document.probes.push(probe);
 		}
 		for (const note of copy.notes) {

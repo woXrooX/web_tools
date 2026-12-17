@@ -61,7 +61,7 @@ class Runner {
 		return this.#pending > 0;
 	}
 
-	// A new circuit: a new generation, so answers about the old one are dropped. probes: [{ id, node }].
+	// A new circuit: a new generation, so answers about the old one are dropped. probes: [{ id, terms }] (Simulation.js).
 	static load(netlist, options, max_step, probes) {
 		this.generation++;
 		this.#pending = 1;

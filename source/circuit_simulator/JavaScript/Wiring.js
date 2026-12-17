@@ -10,7 +10,8 @@
 	along the longer of the two distances.
 
 	Editing keeps every connection (plan_move with apply_move, plan_segment with apply_segment, then finish):
-	- Moving a selection translates its parts, wires, probes and notes. A wire with an end on a moving terminal or on a
+	- Moving a selection translates its parts, wires, probes and notes: a voltage probe's points, its reference too (a
+	  current or power probe is drawn where its part is, so it moves with its part). A wire with an end on a moving terminal or on a
 	  moving wire follows it (stretch): its end segment keeps its direction and only the segments next to the moved
 	  end change. A wire with both ends moving moves whole.
 	- Dragging a wire segment moves it sideways, across its own direction (a slanted one, from an old file, moves by
@@ -29,7 +30,7 @@
 
 	Turning (turn, roadmap step 2.3) rotates a selection a quarter turn clockwise, or flips it left to right or top to
 	bottom, as a group, and changes no connection:
-	- The selection's grid points (its parts' terminals, its wires' points, its probes) turn about their middle. A
+	- The selection's grid points (its parts' terminals, its wires' points, its voltage probes' points) turn about their middle. A
 	  flip's mirror line is always on a grid line or halfway between two, so grid points stay grid points. A quarter
 	  turn keeps them so only about a grid point or the middle of a grid square; when the middle is neither, the
 	  pivot is half a square from it, on a side set by the parity of the middle's coordinates, so that four turns bring
@@ -140,7 +141,8 @@ class Wiring {
 	static plan_move(document, selection) {
 		const parts = document.parts.filter((part) => selection.has(part.id));
 		const wires = document.wires.filter((wire) => selection.has(wire.id));
-		const probes = document.probes.filter((probe) => selection.has(probe.id));
+		// A voltage probe moves its points; a current or power probe is drawn where its part is (Circuit.probe_place).
+		const probes = document.probes.filter((probe) => selection.has(probe.id) && !probe.kind);
 		const notes = document.notes.filter((note) => selection.has(note.id));
 		const terminals = new Set();
 		for (const part of parts)
@@ -163,7 +165,7 @@ class Wiring {
 		return {
 			parts: parts.map((part) => ({ part: part, x: part.x, y: part.y })),
 			wires: wires.map((wire) => ({ wire: wire, points: this.#copy(wire.points) })),
-			probes: probes.map((probe) => ({ probe: probe, x: probe.x, y: probe.y })),
+			probes: probes.map((probe) => ({ probe: probe, x: probe.x, y: probe.y, reference: probe.reference ? probe.reference.slice() : null })),
 			notes: notes.map((note) => ({ note: note, x: note.x, y: note.y })),
 			followers: followers,
 			contacts: this.#contacts(document, changing, rigid),
@@ -184,6 +186,7 @@ class Wiring {
 		for (const entry of plan.probes) {
 			entry.probe.x = entry.x + delta[0];
 			entry.probe.y = entry.y + delta[1];
+			if (entry.reference) entry.probe.reference = [entry.reference[0] + delta[0], entry.reference[1] + delta[1]];
 		}
 		for (const entry of plan.notes) {
 			entry.note.x = entry.x + delta[0];
@@ -244,13 +247,13 @@ class Wiring {
 	static turn(document, selection, kind) {
 		const parts = document.parts.filter((part) => selection.has(part.id));
 		const wires = document.wires.filter((wire) => selection.has(wire.id));
-		const probes = document.probes.filter((probe) => selection.has(probe.id));
+		const probes = document.probes.filter((probe) => selection.has(probe.id) && !probe.kind);
 		if (!parts.length && !wires.length) return null;
 		const before = this.#groups(document);
 		const points = [];
 		for (const part of parts) points.push(...Parts.terminals(part));
 		for (const wire of wires) points.push(...wire.points);
-		for (const probe of probes) points.push([probe.x, probe.y]);
+		for (const probe of probes) points.push([probe.x, probe.y], ...(probe.reference ? [probe.reference] : []));
 		const map = this.#turning(points, kind);
 		// What turns: its parts' terminals, by grid point (with the part and the terminal, for the way it faces after), and every point of its wires.
 		const terminals = new Map();
@@ -285,7 +288,10 @@ class Wiring {
 			Parts.orient(part, orientation);
 		}
 		for (const wire of whole) wire.points = wire.points.map(map);
-		for (const probe of probes) [probe.x, probe.y] = map([probe.x, probe.y]);
+		for (const probe of probes) {
+			[probe.x, probe.y] = map([probe.x, probe.y]);
+			if (probe.reference) probe.reference = map(probe.reference);
+		}
 		// A note's text stays level: the grid point nearest its middle (by Circuit.note_box) turns, and the note keeps its offset from it, so four turns bring it back exactly.
 		for (const note of document.notes) {
 			if (!selection.has(note.id)) continue;

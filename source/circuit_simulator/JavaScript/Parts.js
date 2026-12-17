@@ -52,6 +52,10 @@
 	  y tail, in the part's frame (wiper_x).
 	- caption: where its caption is anchored in its frame, when not where a two-terminal part's is.
 	A vendor part takes its model and ratings from Models.js and names their sources.
+	Probes (roadmap step 3.1) use a part's geometry and its reading: a power probe is drawn at the part's middle
+	(middle), a current probe clips on a lead lead_in grid squares from its terminal (lead_clip), and both read sums of
+	the part's elements' currents or powers that reading_signs finds from reading itself, so they read what the panel
+	reads.
 	Every part is simulated at a level (levels; protocol: "HOW A WHOLE COMPUTER STAYS ACCURATE: LEVELS"): so far all at
 	level 1, analog; a marker adds nothing to simulate. What a model is, model_lines gives line by line, its numbers
 	taken from the definition or the model card, never typed twice (roadmap step 2.8): the library's details
@@ -496,6 +500,9 @@ class Parts {
 	// The longest name, in characters.
 	static name_limit = 32;
 
+	// How far along a lead, in grid squares from its terminal, a current probe clips on (lead_clip, roadmap step 3.1).
+	static lead_in = 0.6;
+
 	// Every name a file may give a type (type_named), built on first use: Map(alias_key of a name -> the types it names, in order).
 	static #type_names = null;
 
@@ -675,6 +682,54 @@ class Parts {
 		const box = this.box(part);
 		const corners = [this.place(part, box[0], box[1]), this.place(part, box[2], box[3])];
 		return { left: Math.min(corners[0][0], corners[1][0]), top: Math.min(corners[0][1], corners[1][1]), right: Math.max(corners[0][0], corners[1][0]), bottom: Math.max(corners[0][1], corners[1][1]) };
+	}
+
+	// The middle of the part's box on the board, in grid units: where a power probe sits (roadmap step 3.1).
+	static middle(part) {
+		const box = this.box(part);
+		return this.place(part, (box[0] + box[2]) / 2, (box[1] + box[3]) / 2);
+	}
+
+	/*
+		Where a current probe clips onto a part's lead (roadmap step 3.1), in grid units on the board: lead_in grid
+		squares from the terminal (index from 0) toward the middle of the part's box, on the lead itself for every type,
+		since a lead runs from its terminal straight toward the body. { point, toward }: toward is the unit direction
+		into the part there, which a current into the part at that terminal flows along.
+	*/
+	static lead_clip(part, index) {
+		const [x, y] = this.types[part.type].terminals[index];
+		const box = this.box(part);
+		let dx = (box[0] + box[2]) / 2 - x;
+		let dy = (box[1] + box[3]) / 2 - y;
+		const length = Math.hypot(dx, dy) || 1;
+		dx /= length;
+		dy /= length;
+		const point = this.place(part, x + this.lead_in * dx, y + this.lead_in * dy);
+		const tip = this.place(part, x + (this.lead_in + 1) * dx, y + (this.lead_in + 1) * dy);
+		return { point: point, toward: [tip[0] - point[0], tip[1] - point[1]] };
+	}
+
+	/*
+		How a part's elements make the current into it at a terminal (index from 0), or its power (roadmap step 3.1):
+		a list of { element, sign }, element one of elements (the part's netlist elements, Circuit.compile's
+		part_elements), so that the reading is the sum of sign times each element's current (or power), in order. Found
+		by reading the part (reading) with one element's current (or power) at 1 and every other at 0: a reading is a sum
+		of its elements' currents with signs, so this gives each sign exactly. quantity: "current" or "power".
+	*/
+	static reading_signs(part, elements, quantity, index = 0) {
+		const signs = [];
+		for (const element of elements) {
+			const results = { measure: (id) => {
+				if (!elements.some((other) => other.id === id)) return null;
+				const one = id === element.id ? 1 : 0;
+				return { voltage: 0, current: quantity === "current" ? one : 0, power: quantity === "power" ? one : 0 };
+			} };
+			const reading = this.reading(part, results, elements);
+			let sign = reading.power;
+			if (quantity === "current") sign = reading.terminals ? reading.terminals[index] : index === 0 ? reading.current : -reading.current;
+			if (sign !== 0) signs.push({ element: element, sign: sign });
+		}
+		return signs;
 	}
 
 	/*

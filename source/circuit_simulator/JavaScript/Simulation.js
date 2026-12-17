@@ -3,7 +3,7 @@
 	worker can start, on the page (Runner.js), so both give the same results, bit for bit. It never touches the DOM.
 
 	It holds an Engine and answers commands, each a plain object with a type and the generation it belongs to:
-	load { netlist, options, max_step, probes }: builds the engine, solves the DC operating point and readies the transient. probes: [{ id, node }], with node -1 for a probe that touches no device.
+	load { netlist, options, max_step, probes }: builds the engine, solves the DC operating point and readies the transient. probes: [{ id, terms }], what each probe reads as Circuit.probe_terms gives it (roadmap step 3.1): a sum of node voltages and elements' currents or powers with signs, empty for a probe that reads nothing. A probe given as { id, node } reads that node's voltage, or nothing for node -1.
 	advance { until, budget }: solves forward until circuit time reaches until (the last time point may pass it), or until budget milliseconds of this thread's time have passed, checked before each time point, so one long time point can overrun it. Where it stops never changes the time points (Engine.advance).
 	switch { id, closed }: a switch moves at the present circuit time, a breakpoint.
 	values { changes }: elements take new values at the present circuit time, a breakpoint (roadmap step 2.6): changes as Engine.changes gives them, applied by Engine.set_values.
@@ -17,7 +17,7 @@
 	now: circuit time, in seconds. failure: null, or the engine's { ok: false, message, unknown, time } once it has stopped; then voltages and measurements are empty, but the points solved before the failure are still sent.
 	voltages: Float64Array, the voltage of every node, ground (node 0) first.
 	measurements: Float64Array, three numbers per netlist element, in netlist order: its voltage, current and power (Devices.js).
-	sample_times and sample_values: every accepted time point since the last snapshot, each with the voltage at every probe in probe_ids order (NaN for a probe on no node).
+	sample_times and sample_values: every accepted time point since the last snapshot, each with what every probe reads, in probe_ids order (NaN for a probe that reads nothing): the sum of its terms, in order, as Circuit.probe_value adds them from a snapshot, so the two agree to the bit.
 	stats: the engine's counts (Engine.stats), its unknowns, matrix, the counts of its matrix (Sparse.stats), and compute_ms, the milliseconds this thread has spent solving this circuit.
 */
 class Simulation {
@@ -55,7 +55,7 @@ class Simulation {
 			return null;
 		}
 		if (command.type === "probes") {
-			this.#probes = command.probes;
+			this.#probes = this.#terms(command.probes);
 			this.#times = [];
 			this.#values = [];
 			return null;
@@ -73,7 +73,7 @@ class Simulation {
 	/////////// Helpers
 
 	#load(command) {
-		this.#probes = command.probes;
+		this.#probes = this.#terms(command.probes);
 		this.#times = [];
 		this.#values = [];
 		this.#compute_ms = 0;
@@ -97,10 +97,34 @@ class Simulation {
 		this.#compute_ms += performance.now() - started;
 	}
 
-	// Every accepted time point: the voltage at each probe.
+	// Probes as sums (see load in the header): one given by its node reads that node's voltage.
+	#terms(probes) {
+		return probes.map((probe) => probe.terms ? probe : { id: probe.id, terms: probe.node >= 0 ? [{ node: probe.node, sign: 1 }] : [] });
+	}
+
+	/*
+		Every accepted time point: what each probe reads, the sum of its terms in order, each a node's voltage or an
+		element's current or power (its measure, read once per point), as Circuit.probe_value adds them.
+	*/
 	#sample(time) {
+		const engine = this.engine;
 		this.#times.push(time);
-		for (const probe of this.#probes) this.#values.push(probe.node >= 0 ? this.engine.voltage(probe.node) : NaN);
+		const measured = new Map();
+		const quantity = (term) => {
+			if (term.node !== undefined) return engine.voltage(term.node);
+			if (!measured.has(term.element)) measured.set(term.element, engine.devices[term.element].measure(engine));
+			return measured.get(term.element)[term.quantity];
+		};
+		for (const probe of this.#probes) {
+			const terms = probe.terms;
+			if (!terms.length) {
+				this.#values.push(NaN);
+				continue;
+			}
+			let value = terms[0].sign * quantity(terms[0]);
+			for (let index = 1; index < terms.length; index++) value += terms[index].sign * quantity(terms[index]);
+			this.#values.push(value);
+		}
 	}
 
 	#snapshot(command) {

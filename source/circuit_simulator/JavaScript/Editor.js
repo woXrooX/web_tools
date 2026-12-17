@@ -9,7 +9,8 @@
 	read, and for a net label or a power symbol the name: placing_name).
 	With select: drag a part to move it (its wires stay attached, Wiring.js), drag from a terminal to draw a wire, drag
 	a wire to move its segment sideways, tap a switch to flip it, hold a push button to press it, drag on empty board
-	to select an area. The arrow keys move the selection the same way, one grid square at a time.
+	to select an area. The arrow keys move the selection the same way, one grid square at a time. A tap on a probe
+	selects it, also on a terminal (roadmap step 3.1), where a drag still draws a wire.
 	Wires (roadmap step 2.2): a drag draws one leg; with the wire tool a tap starts a wire, each tap adds a corner, and
 	a tap on a terminal or a wire ends it there (a tap on the last corner, or Escape, stops it where it is). The bend
 	of the leg being drawn follows the pointer (Wiring.posture). From a terminal or a wire, a wire starts on its point;
@@ -52,6 +53,14 @@
 	cursor moves with the arrows, as the wire tool's does, and Enter taps there; the first Escape clears the
 	measurements, the next leaves the tool.
 
+	Probes (roadmap step 3.1), with the probe tool (P), as in LTspice: a tap on a wire or a terminal puts a voltage
+	probe there; a drag from one point to another, a probe of the voltage between them, + where it began and − where it
+	ends; a tap on a part's body clips a current probe on its nearest lead, with Alt a power probe on the part; a tap on
+	a probe, or what would add one just like it, takes it off (toggle_probe). Hovering shows the lead a tap would clip
+	on. From the keyboard its cursor moves with the arrows; Enter taps there (Alt + Enter: power), Shift + Enter begins a
+	probe between two points there and Enter ends it at the cursor; Escape drops it. A part's current and power probes
+	go with it: deleting or cutting the part deletes them, and they follow it when another part takes its place.
+
 	The board fills the window (roadmap step 2.7): the view follows the keyboard's outline inside the free area, the
 	part the always-there controls and the open surfaces leave (App.free_area). Escape reaches here after Surfaces.js
 	has closed any open menu or the parts. busy() tells App when a drag or a gesture is in progress, so it waits to
@@ -93,8 +102,10 @@ class Editor {
 	static #key_ghost = null;
 	// A wire being drawn by taps: { points (its start and corners), posture, previous (the last grid point that steered its bend) }, or null.
 	static #drawing = null;
-	// The wire tool's keyboard cursor, a grid point, or null while the pointer leads.
+	// The keyboard cursor of the wire, measure and probe tools, a grid point, or null while the pointer leads.
 	static #key_cursor = null;
+	// With the probe tool from the keyboard: where a probe between two points begins, a grid point, or null.
+	static #probe_from = null;
 	// With select, the grid point of the wire under the pointer nearest to it, where its net's label goes; else null.
 	static #hover_at = null;
 
@@ -160,6 +171,7 @@ class Editor {
 	static set_tool(tool, type = null, values = null, name = null) {
 		if (this.#drawing) this.#finish_drawing();
 		this.#key_cursor = null;
+		this.#probe_from = null;
 		const was = this.tool;
 		this.tool = tool;
 		this.placing = tool === "place" ? type : null;
@@ -205,6 +217,10 @@ class Editor {
 		if (!replacement) return;
 		this.remember();
 		circuit.parts[index] = replacement;
+		// Its current and power probes follow it: the new part has the same pins.
+		for (const probe of circuit.probes) {
+			if (probe.part === part.id) probe.part = replacement.id;
+		}
 		this.selection = new Set([replacement.id]);
 		App.part_placed(type);
 		App.changed("edit");
@@ -295,10 +311,30 @@ class Editor {
 		this.remember();
 		circuit.parts = circuit.parts.filter((part) => !this.selection.has(part.id));
 		circuit.wires = circuit.wires.filter((wire) => !this.selection.has(wire.id));
-		circuit.probes = circuit.probes.filter((probe) => !this.selection.has(probe.id));
+		// A part's current and power probes go with it (roadmap step 3.1).
+		circuit.probes = circuit.probes.filter((probe) => !this.selection.has(probe.id) && !this.selection.has(probe.part));
 		circuit.notes = circuit.notes.filter((note) => !this.selection.has(note.id));
 		this.selection = new Set();
 		App.changed(kind);
+	}
+
+	/*
+		Adds a probe (fields: a probe without its id, in Circuit.js's format), or, when probes that read just that at
+		that place are on the board already (Circuit.same_probe), or those given (same), takes them off: one undo step
+		either way. The probe tool and the panels' probe buttons use it.
+	*/
+	static toggle_probe(fields, same = null) {
+		const circuit = App.document;
+		if (!same) same = circuit.probes.filter((probe) => Circuit.same_probe(probe, fields));
+		this.remember();
+		if (same.length) {
+			circuit.probes = circuit.probes.filter((probe) => !same.includes(probe));
+			for (const probe of same) this.selection.delete(probe.id);
+		}
+		else {
+			circuit.probes.push(Object.assign({ id: Circuit.next_probe_id(circuit) }, JSON.parse(JSON.stringify(fields))));
+		}
+		App.changed("probes");
 	}
 
 	/*
@@ -367,7 +403,7 @@ class Editor {
 		this.remember();
 		circuit.parts = circuit.parts.filter((part) => !ids.has(part.id));
 		circuit.wires = circuit.wires.filter((wire) => !ids.has(wire.id));
-		circuit.probes = circuit.probes.filter((probe) => !ids.has(probe.id));
+		circuit.probes = circuit.probes.filter((probe) => !ids.has(probe.id) && !ids.has(probe.part));
 		circuit.notes = circuit.notes.filter((note) => !ids.has(note.id));
 		this.selection = new Set();
 		App.changed(kind);
@@ -562,8 +598,13 @@ class Editor {
 			this.#action = Object.assign(base, { kind: "wire", from: start, posture: null, previous: start, taps: true });
 			return;
 		}
-		if (kind === "probe" || kind === "note") {
-			this.#action = Object.assign(base, { kind: kind });
+		// With the probe tool, a drag draws a probe between two points from where it began (see the header).
+		if (kind === "probe") {
+			this.#action = Object.assign(base, { kind: "probe", from: this.#snap(world).point, power: event.altKey });
+			return;
+		}
+		if (kind === "note") {
+			this.#action = Object.assign(base, { kind: "note" });
 			return;
 		}
 		// Roadmap step 2.6: a wiper's handle is dragged, with select or measure; the measure tool measures what a tap is on.
@@ -646,6 +687,15 @@ class Editor {
 			this.#update_wiper(action, world);
 			return;
 		}
+		if (action.kind === "probe") {
+			if (!action.moved) return;
+			const snap = this.#snap(world);
+			this.preview.between = { from: action.from, to: snap.point };
+			this.preview.target = snap.on ? snap : null;
+			this.preview.clip = null;
+			App.request_draw();
+			return;
+		}
 		if (action.kind === "press" && action.moved) {
 			// A press that moves becomes a move of the pressed item, with the selection when it is part of it; a wire on its own drags its segment.
 			if (action.part && action.part.type === "button") this.set_closed(action.part, false);
@@ -690,9 +740,11 @@ class Editor {
 		if (action.kind === "wire") {
 			this.preview.wire = null;
 			this.preview.target = null;
-			// A tap with the wire tool starts a wire drawn by taps; a drag draws one leg.
+			// A tap with the wire tool starts a wire drawn by taps; a drag draws one leg. With select, a tap on a part's end that holds a probe selects the probe (roadmap step 3.1).
 			if (!action.moved) {
+				const probe = action.taps ? null : Board.probe_at(circuit, world);
 				if (action.taps) this.#start_drawing(action.from);
+				else if (probe) this.select([probe.id]);
 				App.request_draw();
 				return;
 			}
@@ -711,17 +763,17 @@ class Editor {
 			this.#drawing_step(this.#snap(world));
 			return;
 		}
+		// A tap with the probe tool adds or takes off a probe (#probe_tap); a drag, a probe between where it began and where it ends.
 		if (action.kind === "probe") {
-			const existing = Board.probe_at(circuit, world);
-			this.remember();
-			if (existing) {
-				circuit.probes = circuit.probes.filter((probe) => probe !== existing);
+			this.preview.between = null;
+			this.preview.target = null;
+			if (!action.moved) {
+				this.#probe_tap(world, action.power);
+				return;
 			}
-			else {
-				const grid = this.#probe_point(world);
-				circuit.probes.push({ id: Circuit.next_probe_id(circuit), x: grid[0], y: grid[1] });
-			}
-			App.changed("probes");
+			const to = this.#snap(world).point;
+			if (to[0] !== action.from[0] || to[1] !== action.from[1]) this.toggle_probe({ x: action.from[0], y: action.from[1], reference: to });
+			App.request_draw();
 			return;
 		}
 		// A tap with the measure tool measures what it is on (App.measure_at); a drag does nothing. A tap on a wiper's handle without a drag: with measure, it measures its part; with select, it selects it.
@@ -779,8 +831,11 @@ class Editor {
 			}
 			for (const wire of circuit.wires)
 				if (wire.points.every((point) => inside(point[0], point[1]))) ids.push(wire.id);
-			for (const probe of circuit.probes)
-				if (inside(probe.x, probe.y)) ids.push(probe.id);
+			// A probe by where it is drawn, both ends of one between two points (Circuit.probe_place).
+			for (const probe of circuit.probes) {
+				const place = Circuit.probe_place(circuit, probe);
+				if (place && inside(place.point[0], place.point[1]) && (!place.reference || inside(place.reference[0], place.reference[1]))) ids.push(probe.id);
+			}
 			for (const note of circuit.notes) {
 				const area = Board.note_box(note);
 				if (inside(area.left, area.top) && inside(area.right, area.bottom)) ids.push(note.id);
@@ -1012,6 +1067,7 @@ class Editor {
 		this.preview.cursor = this.#key_cursor.slice();
 		this.preview.target = this.#target_at(this.#key_cursor);
 		if (this.#drawing) this.#follow_drawing(this.#key_cursor);
+		if (this.tool === "probe") this.#probe_preview({ x: this.#key_cursor[0] * Board.grid, y: this.#key_cursor[1] * Board.grid }, this.preview.target);
 		this.#follow_box({ left: this.#key_cursor[0], right: this.#key_cursor[0], top: this.#key_cursor[1], bottom: this.#key_cursor[1] });
 		App.request_draw();
 	}
@@ -1024,6 +1080,35 @@ class Editor {
 			return;
 		}
 		App.measure_at({ x: this.#key_cursor[0] * Board.grid, y: this.#key_cursor[1] * Board.grid });
+	}
+
+	/*
+		Enter with the probe tool: shows the cursor, then taps there (Alt: a power probe). Shift + Enter begins a probe
+		between two points at the cursor; then Enter, or Shift + Enter, ends it there.
+	*/
+	static #key_probe_enter(shift, alt) {
+		if (!this.#key_cursor) {
+			this.#move_key_cursor([0, 0]);
+			return;
+		}
+		const target = this.#target_at(this.#key_cursor);
+		const point = target ? target.point : this.#key_cursor.slice();
+		const from = this.#probe_from;
+		if (from) {
+			this.#probe_from = null;
+			this.preview.between = null;
+			if (point[0] !== from[0] || point[1] !== from[1]) this.toggle_probe({ x: from[0], y: from[1], reference: point });
+			App.request_draw();
+			return;
+		}
+		if (shift) {
+			this.#probe_from = point;
+			this.preview.between = { from: point, to: point };
+			this.preview.clip = null;
+			App.request_draw();
+			return;
+		}
+		this.#probe_tap({ x: this.#key_cursor[0] * Board.grid, y: this.#key_cursor[1] * Board.grid }, alt);
 	}
 
 	static #key_wire_enter() {
@@ -1110,6 +1195,11 @@ class Editor {
 			this.#canvas.style.cursor = terminal ? "crosshair" : along || (hover_value ? "text" : part || note ? "pointer" : hit ? this.#wire_cursor(hit) : "default");
 		}
 		if (this.tool === "note") this.#canvas.style.cursor = Board.note_at(circuit, world) ? "pointer" : "text";
+		if (this.tool === "probe" && !this.#action) {
+			const snap = this.#snap(world);
+			this.#probe_preview(world, snap.on ? snap : null);
+			App.request_draw();
+		}
 		// The net's label follows the pointer along the wire.
 		const label_moved = Boolean(hover_at) !== Boolean(this.#hover_at) || (hover_at && (hover_at[0] !== this.#hover_at[0] || hover_at[1] !== this.#hover_at[1]));
 		this.#hover_at = hover_at;
@@ -1267,6 +1357,57 @@ class Editor {
 		return done + ": it would connect " + first + " to " + second + ". Move them apart first, or select both and " + verb + " them together.";
 	}
 
+	/*
+		A tap with the probe tool at a world point (see the header): on a probe, takes it off; on a part's body, clips a
+		current probe on its nearest lead, or with power a power probe on the part, or takes off the one there; on a
+		marker's body, a voltage probe on its end; elsewhere, a voltage probe on the terminal or wire there (#probe_point).
+	*/
+	static #probe_tap(world, power) {
+		const circuit = App.document;
+		const existing = Board.probe_at(circuit, world);
+		if (existing) {
+			this.remember();
+			circuit.probes = circuit.probes.filter((probe) => probe !== existing);
+			this.selection.delete(existing.id);
+			App.changed("probes");
+			return;
+		}
+		const lead = this.#lead_at(world);
+		const point = lead ? lead.point : this.#probe_point(world);
+		if (lead && lead.terminal !== null && power) this.toggle_probe({ kind: "power", part: lead.part.id });
+		else if (lead && lead.terminal !== null) this.toggle_probe({ kind: "current", part: lead.part.id, terminal: lead.terminal });
+		else this.toggle_probe({ x: point[0], y: point[1] });
+	}
+
+	/*
+		The part whose body is at a world point, not at one of its terminals or on a wire, and the lead a current probe
+		there would clip on: the one whose clip (Parts.lead_clip) is nearest. { part, terminal (counted from 1), point }:
+		for a marker, which carries no current, terminal is null and point its end. null off every part.
+	*/
+	static #lead_at(world) {
+		const circuit = App.document;
+		if (Board.terminal_at(circuit, world) || Board.wire_at(circuit, world)) return null;
+		const part = Board.part_at(circuit, world, 0);
+		if (!part) return null;
+		const ends = Parts.terminals(part);
+		if (Parts.types[part.type].marker) return { part: part, terminal: null, point: ends[0] };
+		let best = null;
+		ends.forEach((end, index) => {
+			const clip = Parts.lead_clip(part, index).point;
+			const distance = Math.hypot(clip[0] * Board.grid - world.x, clip[1] * Board.grid - world.y);
+			if (!best || distance < best.distance) best = { part: part, terminal: index + 1, point: clip, distance: distance };
+		});
+		return best;
+	}
+
+	// What a tap with the probe tool would do at a world point, for the board: the ring of a terminal or wire (target), or the lead it would clip on.
+	static #probe_preview(world, target) {
+		this.preview.target = target;
+		const lead = target || this.#probe_from ? null : this.#lead_at(world);
+		this.preview.clip = lead && lead.terminal !== null ? Circuit.probe_place(App.document, { kind: "current", part: lead.part.id, terminal: lead.terminal }) : null;
+		if (this.#probe_from) this.preview.between = { from: this.#probe_from, to: target ? target.point : Board.to_grid(world) };
+	}
+
 	// A probe lands on the nearest wire or terminal point, else on the nearest grid point.
 	static #probe_point(world) {
 		const circuit = App.document;
@@ -1393,24 +1534,25 @@ class Editor {
 			App.open_shortcuts();
 			return;
 		}
-		// The arrows (Shift: four squares, a part's length): the outline when placing, the cursor with the wire and measure tools, the selection with select.
+		// The arrows (Shift: four squares, a part's length): the outline when placing, the cursor with the wire, measure and probe tools, the selection with select.
 		const moves = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] };
 		const step = event.shiftKey ? 4 : 1;
-		if (moves[key] && (this.tool === "place" || this.tool === "wire" || this.tool === "measure" || (this.tool === "select" && this.selection.size && !this.#action))) {
+		if (moves[key] && (this.tool === "place" || this.tool === "wire" || this.tool === "measure" || this.tool === "probe" || (this.tool === "select" && this.selection.size && !this.#action))) {
 			event.preventDefault();
 			const delta = [moves[key][0] * step, moves[key][1] * step];
 			if (this.tool === "place") this.#move_key_ghost(delta);
-			else if (this.tool === "wire" || this.tool === "measure") this.#move_key_cursor(delta);
+			else if (this.tool === "wire" || this.tool === "measure" || this.tool === "probe") this.#move_key_cursor(delta);
 			else this.#nudge(delta);
 			return;
 		}
 		// Only from the board: Enter on a focused button presses that button.
 		const on_board = target === document.body || target === this.#canvas;
-		if (key === "enter" && on_board && (this.tool === "place" || this.tool === "wire" || this.tool === "note" || this.tool === "measure")) {
+		if (key === "enter" && on_board && (this.tool === "place" || this.tool === "wire" || this.tool === "note" || this.tool === "measure" || this.tool === "probe")) {
 			event.preventDefault();
 			if (this.tool === "place") this.#place_from_keyboard();
 			else if (this.tool === "wire") this.#key_wire_enter();
 			else if (this.tool === "measure") this.#key_measure_enter();
+			else if (this.tool === "probe") this.#key_probe_enter(event.shiftKey, event.altKey);
 			else this.#place_note(this.pointer_grid() || this.#view_middle());
 			return;
 		}
@@ -1426,11 +1568,24 @@ class Editor {
 		}
 		if (key === "escape") {
 			if (this.#action) this.#cancel_action();
-			// The first Escape stops a wire being drawn, keeping what it has, or clears the measurements; the next leaves the tool.
-			if (this.#drawing) this.#finish_drawing();
-			else if (this.tool === "measure" && App.measuring()) App.clear_measure();
-			else if (this.tool !== "select") this.set_tool("select");
-			else this.select([]);
+			// The first Escape stops a wire being drawn, keeping what it has, clears the measurements, or drops a probe between two points begun from the keyboard; the next leaves the tool.
+			if (this.#drawing) {
+				this.#finish_drawing();
+			}
+			else if (this.tool === "measure" && App.measuring()) {
+				App.clear_measure();
+			}
+			else if (this.tool === "probe" && this.#probe_from) {
+				this.#probe_from = null;
+				this.preview.between = null;
+				App.request_draw();
+			}
+			else if (this.tool !== "select") {
+				this.set_tool("select");
+			}
+			else {
+				this.select([]);
+			}
 			return;
 		}
 		if (key === "delete" || key === "backspace") {

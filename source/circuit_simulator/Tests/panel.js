@@ -2,8 +2,9 @@
 	circuit_simulator: tests of the selection's panel (Panel.js, roadmap step 2.9), run by run.js in Node.
 
 	The order: for every part type, a wire, a probe, a note and several items, the panel lists its live readings first
-	(numbers before the nets they are of), then its values, what can replace it, and last the fold, with the same
-	readings as the measure tool pins (Parts.live_rows).
+	(numbers before the nets they are of), then its values, its probes (roadmap step 3.1: a part's voltage, current and
+	power, a wire's voltage), what can replace it, and last the fold, with the same readings as the measure tool pins
+	(Parts.live_rows).
 	Every explanation one tap away: every explanation the panel gave before this step (step 2.6's, as steps 2.7 and 2.8
 	left them, copied here word for word from that version) is still there, behind an ⓘ beside what it explains, in the
 	fold, or shown; a value's explanation behind the ⓘ beside that value; and no ⓘ inside the fold, so nothing is two
@@ -53,7 +54,7 @@ function tests(lookup) {
 	const describe = (document, ids) => panel.describe(document, new Set(ids), circuit.compile(document));
 	const kinds = (sections) => sections.map((section) => section.kind).join(", ");
 	// Where each kind of section may come, in the panel's order; a panel's ranks never go down.
-	const rank = { selected: 0, live: 0, values: 1, name: 1, text: 1, line: 1, replace: 2, fold: 3 };
+	const rank = { selected: 0, live: 0, values: 1, name: 1, text: 1, line: 1, probes: 1, lead: 1, replace: 2, fold: 3 };
 	const ordered = (sections) => sections.every((section, index) => index === 0 || rank[sections[index - 1].kind] <= rank[section.kind]);
 
 	/*
@@ -114,7 +115,7 @@ function tests(lookup) {
 			id: "panel_order",
 			group: "Panel",
 			title: "The panel's order: readings first, the fold last",
-			about: "For every part type, a wire, a probe, a note and several items: its live readings first, numbers before the nets they are of, then its values (a net label's name, a note's text), what can replace it, and last its model, level, valid range and sources, folded. A part's readings are the measure tool's (Parts.live_rows). Ground carries no current, so it has no readings, as before. The title names the part and its type.",
+			about: "For every part type, a wire, a probe, a note and several items: its live readings first, numbers before the nets they are of, then its values (a net label's name, a note's text), its probes (since step 3.1: a part's voltage, current and power; a wire's voltage), what can replace it, and last its model, level, valid range and sources, folded. A part's readings are the measure tool's (Parts.live_rows). Ground carries no current, so it has no readings, as before, and markers no probes. The title names the part and its type, or the probe's kind.",
 			run: () => {
 				const checks = [];
 				for (const type of parts.order) {
@@ -122,7 +123,7 @@ function tests(lookup) {
 					const document = board([type]);
 					const part = document.parts[0];
 					const sections = describe(document, [part.id]);
-					const expected = definition.named ? "live, name, replace, fold" : definition.marker ? "replace, fold" : ["live"].concat(definition.values.length || definition.state ? ["values"] : [], library.replacements(type).length ? ["replace"] : [], ["fold"]).join(", ");
+					const expected = definition.named ? "live, name, replace, fold" : definition.marker ? "replace, fold" : ["live"].concat(definition.values.length || definition.state ? ["values"] : [], ["probes"], library.replacements(type).length ? ["replace"] : [], ["fold"]).join(", ");
 					const live = sections.find((section) => section.kind === "live");
 					const rows = live ? live.rows.map((row) => row.label).join(", ") : "none";
 					const expected_rows = definition.named ? "Voltage, Net, Parts on it" : definition.marker ? "none" : parts.live_rows(part).map((row) => row.label).concat(["Nets"]).join(", ");
@@ -143,7 +144,7 @@ function tests(lookup) {
 					const sections = describe(document, ids);
 					return kinds(sections) + " · " + rows(sections, "live");
 				};
-				checks.push(same("A wire", net([wire]), "live · Voltage, Net, Parts on it"));
+				checks.push(same("A wire", net([wire]), "live, probes · Voltage, Net, Parts on it"));
 				checks.push(same("A probe", net(["P1"]), "live · Voltage, Net, Parts on it"));
 				checks.push(same("A note", kinds(describe(document, ["N9"])), "text"));
 				checks.push(same("Several parts of one type", kinds(describe(document, ["R1", "R2", "R3"])), "selected, values"));
@@ -153,7 +154,7 @@ function tests(lookup) {
 				const many = board(Array(15).fill("resistor"));
 				checks.push(same("At most " + panel.list_limit + " ids of a kind", rows(describe(many, many.parts.map((part) => part.id)), "selected", true), "Parts R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11, R12, and 3 more"));
 				const titles = [panel.title(document, new Set(["R3"])), panel.title(document, new Set([wire])), panel.title(document, new Set(["P1"])), panel.title(document, new Set(["N9"])), panel.title(document, new Set(["R1", "R2", "R3"]))].join(" | ");
-				checks.push(same("Titles", titles, "R3  ·  Resistor | " + wire + "  ·  Wire | P1  ·  Probe | N9  ·  Note | 3 items"));
+				checks.push(same("Titles", titles, "R3  ·  Resistor | " + wire + "  ·  Wire | P1  ·  Voltage probe | N9  ·  Note | 3 items"));
 				return checks;
 			}
 		},
