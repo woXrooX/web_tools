@@ -9,10 +9,10 @@
 	opens from what it belongs to: + or / the parts (left), the selection the selection's panel and the measure tool
 	its readings (right), a probe or the scope button the scope (bottom), the circuit's name the circuits and examples,
 	the time the speed and the simulation's settings, the status pill the errors, warnings and notes, ⋯ Open, Save,
-	Paste, Validate, Clear, Keys and the way back to web_tools. The board's free area (free_area: the window less the
-	controls and the open surfaces) is where Fit fits, where a part shown by a jump or a selection is brought by
-	auto-pan (#reveal_selection), and where the board's own labels go. Over the selection, with the select tool, an
-	action bar rotates, flips, copies and deletes, for a touch screen with no keys.
+	Paste, Validate, Keys, the format for AI, Clear and the way back to web_tools. The board's free area (free_area:
+	the window less the controls and the open surfaces) is where Fit fits, where a part shown by a jump or a selection
+	is brought by auto-pan (#reveal_selection), and where the board's own labels go. Over the selection, with the
+	select tool, an action bar rotates, flips, copies and deletes, for a touch screen with no keys.
 
 	Simulation lifecycle. The engine runs in a background worker, or on the page when no worker can start (Runner.js), and
 	answers with snapshots of its results (Simulation.js); this file never holds the engine itself.
@@ -137,6 +137,8 @@ class App {
 		paste: "M200-120q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h167q11-35 43-57.5t70-22.5q40 0 71.5 22.5T594-840h166q33 0 56.5 23.5T840-760v560q0 33-23.5 56.5T760-120H200Zm0-80h560v-560h-80v80q0 17-11.5 28.5T640-640H320q-17 0-28.5-11.5T280-680v-80h-80v560Zm280-560q17 0 28.5-11.5T520-800q0-17-11.5-28.5T480-840q-17 0-28.5 11.5T440-800q0 17 11.5 28.5T480-760Z",
 		trash: "M280-120q-33 0-56.5-23.5T200-200v-520q-17 0-28.5-11.5T160-760q0-17 11.5-28.5T200-800h160q0-17 11.5-28.5T400-840h160q17 0 28.5 11.5T600-800h160q17 0 28.5 11.5T800-760q0 17-11.5 28.5T760-720v520q0 33-23.5 56.5T680-120H280Zm120-160q17 0 28.5-11.5T440-320v-280q0-17-11.5-28.5T400-640q-17 0-28.5 11.5T360-600v280q0 17 11.5 28.5T400-280Zm160 0q17 0 28.5-11.5T600-320v-280q0-17-11.5-28.5T560-640q-17 0-28.5 11.5T520-600v280q0 17 11.5 28.5T560-280Z",
 		home: "M160-200v-360q0-19 8.5-36t23.5-28l240-180q21-16 48-16t48 16l240 180q15 11 23.5 28t8.5 36v360q0 33-23.5 56.5T720-120H600q-17 0-28.5-11.5T560-160v-200q0-17-11.5-28.5T520-400h-80q-17 0-28.5 11.5T400-360v200q0 17-11.5 28.5T360-120H240q-33 0-56.5-23.5T160-200Z",
+		// Roadmap step 2.10: Format for AI in ⋯ (the same "code" as infinite_canvas's).
+		code: "m193-479 155 155q11 11 11 28t-11 28q-11 11-28 11t-28-11L108-452q-6-6-8.5-13T97-480q0-8 2.5-15t8.5-13l184-184q12-12 28.5-12t28.5 12q12 12 12 28.5T349-635L193-479Zm574-2L612-636q-11-11-11-28t11-28q11-11 28-11t28 11l184 184q6 6 8.5 13t2.5 15q0 8-2.5 15t-8.5 13L668-268q-12 12-28 11.5T612-269q-12-12-12-28.5t12-28.5l155-155Z",
 		// Roadmap step 2.9: ⓘ, beside what an explanation explains (the same "info" as infinite_canvas's).
 		info: "M480-280q17 0 28.5-11.5T520-320v-160q0-17-11.5-28.5T480-520q-17 0-28.5 11.5T440-480v160q0 17 11.5 28.5T480-280Zm0-320q17 0 28.5-11.5T520-640q0-17-11.5-28.5T480-680q-17 0-28.5 11.5T440-640q0 17 11.5 28.5T480-600Zm0 520q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Z"
 	};
@@ -222,7 +224,7 @@ class App {
 
 	// Builds the page, then opens the circuit that was opened last (#open_first).
 	static async start() {
-		for (const id of ["board", "viewport", "scope_box", "scope_canvas", "scope_window", "tool_grid", "add_button", "run_button", "reset_button", "time_button", "time_text", "status_pill", "menu_button", "readout", "empty", "empty_example", "undo_button", "redo_button", "view_pill", "zoom_out", "zoom_in", "zoom_label", "fit_button", "voltages_button", "dots_button", "scope_button", "file_input", "validation_dialog", "validation_body", "validation_run", "validation_close", "validation_summary", "circuit_button", "circuit_name", "toast", "toast_message", "toast_action", "shortcuts_dialog", "shortcuts_close", "value_editor", "value_label", "value_input", "value_error", "action_bar", "action_rotate", "action_flip_x", "action_flip_y", "action_copy", "action_delete", "hint", "sheet_tabs", "place_left", "place_right", "place_bottom", "place_top_left", "place_top_right", "place_under_run"])
+		for (const id of ["board", "viewport", "scope_box", "scope_canvas", "scope_window", "tool_grid", "add_button", "run_button", "reset_button", "time_button", "time_text", "status_pill", "menu_button", "readout", "empty", "empty_example", "undo_button", "redo_button", "view_pill", "zoom_out", "zoom_in", "zoom_label", "fit_button", "voltages_button", "dots_button", "scope_button", "file_input", "validation_dialog", "validation_body", "validation_run", "validation_close", "validation_summary", "format_dialog", "format_text", "format_copy", "format_download", "format_close", "format_status", "circuit_button", "circuit_name", "toast", "toast_message", "toast_action", "shortcuts_dialog", "shortcuts_close", "value_editor", "value_label", "value_input", "value_error", "action_bar", "action_rotate", "action_flip_x", "action_flip_y", "action_copy", "action_delete", "hint", "sheet_tabs", "place_left", "place_right", "place_bottom", "place_top_left", "place_top_right", "place_under_run"])
 			this.#elements[id] = document.getElementById(id);
 		this.document = Circuit.empty();
 		this.#recent = this.#read_recent();
@@ -330,7 +332,7 @@ class App {
 	// The hardware picker from the keyboard (/): its search field takes the focus (#render_picker).
 	static open_picker() {
 		const elements = this.#elements;
-		if (elements.validation_dialog.open || elements.shortcuts_dialog.open) return;
+		if (this.#dialog_open()) return;
 		if (Surfaces.is_open("picker")) {
 			Surfaces.show("picker");
 			this.#picker.elements.search.focus();
@@ -342,9 +344,20 @@ class App {
 
 	// The keys and gestures sheet (? or Keys in ⋯).
 	static open_shortcuts() {
+		Surfaces.close_transient();
+		if (!this.#dialog_open()) this.#elements.shortcuts_dialog.showModal();
+	}
+
+	// The format for AI (roadmap step 2.10; Spec.js), from ⋯: the text to give an AI, with Copy and Download .md. Copy has the focus.
+	static open_format() {
 		const elements = this.#elements;
 		Surfaces.close_transient();
-		if (!elements.validation_dialog.open && !elements.shortcuts_dialog.open) elements.shortcuts_dialog.showModal();
+		if (this.#dialog_open()) return;
+		elements.format_text.value = Spec.text();
+		elements.format_status.textContent = '';
+		elements.format_dialog.showModal();
+		elements.format_text.scrollTop = 0;
+		elements.format_copy.focus();
 	}
 
 	// Shows a part on the board: in the middle of the free area, at 100 % or closer, and selected.
@@ -594,13 +607,8 @@ class App {
 	static save_file() {
 		const snapshot = this.#snapshot();
 		const data = Object.assign({ format: snapshot.format, version: snapshot.version, name: this.record.name }, snapshot);
-		const blob = new Blob([JSON.stringify(data, null, '\t')], { type: "application/json" });
 		const slug = this.record.name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '_').replace(/^_+|_+$/g, '') || "circuit";
-		const link = document.createElement('a');
-		link.href = URL.createObjectURL(blob);
-		link.download = slug + '_' + new Date().toISOString().slice(0, 10) + ".json";
-		link.click();
-		setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+		this.#download(new Blob([JSON.stringify(data, null, '\t')], { type: "application/json" }), slug + '_' + new Date().toISOString().slice(0, 10) + ".json");
 	}
 
 	// Opens a saved .json as a new circuit, named after its name field or the file. What the loader repaired shows in the status pill.
@@ -613,7 +621,7 @@ class App {
 			this.#toast('“' + file.name + "” is not a circuit: it is not valid JSON.");
 			return;
 		}
-		if (!data || data.format !== Circuit.format) {
+		if (!Circuit.recognized(data)) {
 			this.#toast('“' + file.name + "” is not a circuit_simulator circuit.");
 			return;
 		}
@@ -1567,6 +1575,7 @@ class App {
 		elements.menu_button.innerHTML = this.#svg("more");
 		elements.validation_close.innerHTML = this.#svg("close");
 		elements.shortcuts_close.innerHTML = this.#svg("close");
+		elements.format_close.innerHTML = this.#svg("close");
 	}
 
 	static #bind() {
@@ -1656,6 +1665,9 @@ class App {
 
 		this.#bind_value_editor();
 		elements.shortcuts_close.addEventListener("click", () => elements.shortcuts_dialog.close());
+		elements.format_close.addEventListener("click", () => elements.format_dialog.close());
+		elements.format_copy.addEventListener("click", () => this.#copy_format());
+		elements.format_download.addEventListener("click", () => this.#download(new Blob([Spec.skill()], { type: "text/markdown" }), Spec.file_name));
 
 		// A .json dropped on the board opens as a new circuit, one after another.
 		elements.viewport.addEventListener("dragover", (event) => {
@@ -1944,8 +1956,8 @@ class App {
 	}
 
 	/*
-		⋯ at the top right (roadmap step 2.7): Open, Save, Paste, Validate, Keys, Clear (with Undo in a toast) and the
-		way back to web_tools, each an icon with its name. A choice closes it first.
+		⋯ at the top right (roadmap step 2.7): Open, Save, Paste, Validate, Keys, Format for AI (step 2.10), Clear (with
+		Undo in a toast) and the way back to web_tools, each an icon with its name. A choice closes it first.
 	*/
 	static #render_menu(panel) {
 		const list = this.#make("div", { class: "menu_list" }, []);
@@ -1969,6 +1981,7 @@ class App {
 		rule();
 		row("verified", "Validate…", () => this.open_validation());
 		row("keyboard", "Keys and gestures", () => this.open_shortcuts(), '?');
+		row("code", "Format for AI…", () => this.open_format());
 		rule();
 		row("trash", "Clear the board", () => {
 			this.clear();
@@ -3182,6 +3195,43 @@ class App {
 		const about = this.#make("section", { class: "test" }, [this.#make("h3", {}, ["About the references"])]);
 		for (const key of ["build", "constants", "resampling"]) about.append(this.#make('p', { class: "about" }, [source[key]]));
 		body.append(about);
+	}
+
+	// Whether a dialog is open (validation, keys and gestures, format for AI): what opens a surface or another dialog waits.
+	static #dialog_open() {
+		const elements = this.#elements;
+		return elements.validation_dialog.open || elements.shortcuts_dialog.open || elements.format_dialog.open;
+	}
+
+	/*
+		Copies the format for AI. The async Clipboard API needs a secure context and the page's permission; where it is
+		refused, the text is selected and copied with execCommand, and where that fails too, the status asks the person
+		to copy what is selected. The status is in the dialog: a toast would show under the dialog's backdrop.
+	*/
+	static #copy_format() {
+		const elements = this.#elements;
+		const done = (copied) => {
+			elements.format_status.textContent = copied ? "Copied." : "Select the text and copy it.";
+		};
+		const fallback = () => {
+			elements.format_text.focus();
+			elements.format_text.select();
+			done(Boolean(document.execCommand && document.execCommand("copy")));
+		};
+		if (!navigator.clipboard || !navigator.clipboard.writeText) {
+			fallback();
+			return;
+		}
+		navigator.clipboard.writeText(elements.format_text.value).then(() => done(true), fallback);
+	}
+
+	// Saves a file the browser's way: a link to the blob, clicked (Save, Download .md).
+	static #download(blob, name) {
+		const link = document.createElement('a');
+		link.href = URL.createObjectURL(blob);
+		link.download = name;
+		link.click();
+		setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 	}
 
 	static #svg(name) {

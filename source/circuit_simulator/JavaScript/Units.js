@@ -132,6 +132,11 @@ class Units {
 		return this.read(text, unit).value;
 	}
 
+	// A unit in words, as messages and the format for AI (Spec.js) write it: "ohms" for ohm; '' for none.
+	static name(unit) {
+		return this.#unit_names[unit] || '';
+	}
+
 	/*
 		A value as text that read gives back exactly (roadmap step 2.5): the shortest decimal that is this double, as
 		JavaScript writes it (String(value)), its point moved for an SI prefix, then the unit: 4700 gives "4.7 kΩ", 1e-7

@@ -77,11 +77,11 @@ Phase 2 · Editing that keeps up with you
 - [x] 2.7 The board fills the window · 2026-12-13
 - [x] 2.8 The hardware picker · 2026-12-13
 - [x] 2.9 Readings first in the panel · 2026-12-17
-- [ ] 2.10 Format for AI · **Next**
+- [x] 2.10 Format for AI · 2026-12-17
 
 Phase 3 · Measuring like a lab bench
 
-- [ ] 3.1 Scope 2.0
+- [ ] 3.1 Scope 2.0 · **Next**
 - [ ] 3.2 Bench instruments
 - [ ] 3.3 DC sweep and curve tracer
 - [ ] 3.4 Temperature
@@ -354,7 +354,7 @@ Invisible on its own, but every later step is faster and safer because of it.
 | Wires and parts, with the Measure tool | Readings on the board, and their list | Right | Sheet tab | Clear |
 | The circuit's name | Circuits and examples | Top left | Sheet | A choice, or Escape |
 | The time or the speed | Speed and simulation settings | Under the run controls | Sheet | A choice, or Escape |
-| ⋯ | Open, Save, Paste, Validate, Clear, Keys, web_tools | Top right | Sheet | A choice, or Escape |
+| ⋯ | Open, Save, Paste, Validate, Keys, Format for AI (step 2.10), Clear, web_tools | Top right | Sheet | A choice, or Escape |
 | The status pill | Errors, warnings and notices, with Show | Under the run controls | Sheet | Escape; the pill stays while there is something to report |
 
 **Owner decisions.** Decided 2026-12-11: this layout is for circuit_simulator only, and infinite_canvas keeps its own; the site bar goes, for the board's sake; phones are supported; surfaces open in fixed places, are never dragged and do not dock for now. AGENTS.md asks every tool to start with the shared site bar, so the owner adds an exception there before this step is built. When it is built, the protocol's DECISIONS retires "layout and tooling follow infinite_canvas".

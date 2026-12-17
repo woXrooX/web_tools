@@ -1,0 +1,380 @@
+/*
+	circuit_simulator: the format for AI (roadmap step 2.10), the text an AI reads to write circuits for this tool.
+
+	text() is the spec, in markdown: what a file holds, every part type with its terminals, values, units, ranges and
+	defaults, how wires connect (grid points, T junctions, crossings), what the loader does, and two worked examples.
+	Its lists and numbers come from the code (Parts.types, Circuit, Series, Units, Models), so they follow it; its prose
+	is written here, and changes in the same change as what a file holds or how one is read (AGENTS.md, "Working on a
+	change"; protocol: CHECKLISTS). skill() is the same text with skill front matter, for "Download .md": saved as
+	SKILL.md in a folder of its own, it works as a skill. The examples are written as an AI should write a circuit:
+	Tests/spec.js opens and simulates them, and checks the numbers their words state.
+	App.js shows the text in the dialog Format for AI, from ⋯. Nothing here touches the DOM, so Node tests it.
+*/
+class Spec {
+	/////////////////////////// Static
+
+	/////////// Variables
+
+	static url = "https://woxroox.github.io/web_tools/source/circuit_simulator/index.html";
+
+	// The downloaded file's name, and the skill front matter it carries (skill).
+	static file_name = "circuit_simulator_format.md";
+	static skill_name = "circuit-simulator-circuits";
+	static skill_description = "Write circuits for circuit_simulator, an electronic circuit simulator in the browser. Use when the user asks for a circuit, a schematic to simulate or try, or a circuit_simulator file: LED circuits, dividers, RC and RL filters and timing, sources, switches, potentiometers and diodes.";
+
+	// What each terminal of a type is, in the order of its terminals (Parts.types). A new type needs its line here: Tests/spec.js checks one name per terminal.
+	static pins = {
+		ground: ["its point"],
+		resistor: ["end 1", "end 2"],
+		potentiometer: ["end 1", "the wiper", "end 3"],
+		trimmer: ["end 1", "the wiper", "end 3"],
+		variable_resistor: ["end 1", "end 2"],
+		capacitor: ["end 1", "end 2"],
+		inductor: ["end 1", "end 2"],
+		dc_voltage: ["+", "−"],
+		pulse_voltage: ["+", "−"],
+		sine_voltage: ["+", "−"],
+		dc_current: ["in (the arrow's tail)", "out (the arrow's head)"],
+		toggle: ["end 1", "end 2"],
+		button: ["end 1", "end 2"],
+		diode_1n4148: ["the anode", "the cathode"],
+		led_red: ["the anode", "the cathode"],
+		net_label: ["the tip of its tag"],
+		power: ["the foot of its stem"]
+	};
+
+	// A type's rule on its values beyond their ranges (its valid), in words. Tests/spec.js checks that every type with a rule has its words here.
+	static rules = {
+		pulse_voltage: "rise + width + fall must not be more than period. When they are, every value of the part takes its default."
+	};
+
+	// Names the loader's section gives as examples (Parts.type_named): each is read as one type, and each shared one as several. Tests/spec.js checks both.
+	static drift = {
+		types: ["res", "cap", "pot", "LED", "diode", "switch", "label", "GND"],
+		shared: ["V", "D", "S", "RV"]
+	};
+
+	// The currents at which the spec gives a vendor diode's forward voltage, from its model (forward_voltage).
+	static currents = [1e-3, 5e-3, 10e-3, 20e-3];
+
+	// A net label's or power symbol's name that the spec measures its box with.
+	static sample_name = "OUT";
+
+	/*
+		The worked examples, written as an AI should write a circuit: every part with its rotation, values in SI units,
+		a probe on each net worth watching, a note saying what to expect, and the settings' rate. Each opens with no
+		repair and runs; Tests/spec.js checks the numbers their words and notes state.
+	*/
+	static examples = [
+		{
+			title: "LED and resistor",
+			about: "A 5 V source lights a red LED through switch S1, closed, and R1, 150 Ω, an E12 value: (5 V - 1.94 V) / 150 Ω, about 20.4 mA. The source and the LED stand upright with ground below them; the wires run along one row. P1 shows the LED's voltage, and N1 says what to expect.",
+			circuit: {
+				format: "circuit_simulator",
+				version: 3,
+				name: "LED and resistor",
+				parts: [
+					{ id: "V1", type: "dc_voltage", x: 4, y: 4, rotation: 1, values: { voltage: 5 } },
+					{ id: "S1", type: "toggle", x: 6, y: 4, rotation: 0, values: { closed: true } },
+					{ id: "R1", type: "resistor", x: 12, y: 4, rotation: 0, values: { resistance: 150, rating: 0.25 }, series: "E12" },
+					{ id: "D1", type: "led_red", x: 18, y: 4, rotation: 1 },
+					{ id: "GND1", type: "ground", x: 4, y: 8, rotation: 0 },
+					{ id: "GND2", type: "ground", x: 18, y: 8, rotation: 0 }
+				],
+				wires: [
+					{ id: "W1", points: [[4, 4], [6, 4]] },
+					{ id: "W2", points: [[10, 4], [12, 4]] },
+					{ id: "W3", points: [[16, 4], [18, 4]] }
+				],
+				probes: [{ id: "P1", x: 18, y: 4 }],
+				notes: [{ id: "N1", x: 4, y: 11, text: "S1 is closed: about 20.4 mA flows through R1 and D1.\nTap S1 to open it." }],
+				settings: { rate: 0.001 }
+			}
+		},
+		{
+			title: "RC low-pass filter",
+			about: "A square wave from 0 to 5 V, 4 ms a period, drives R1, 1 kΩ, into C1, 1 µF: a low-pass filter whose time constant R C is 1 ms. While the input is high, OUT climbs toward 5 V, closing 63 % of the gap in each 1 ms; while it is low, OUT falls toward 0 V the same way. W1 runs from the label IN past V1's +, which joins it there; W3 leaves the middle of W2 at a T junction; net labels name IN and OUT, and P1 and P2 probe them for the scope. At 1 ms of circuit time a second, each period takes 4 seconds.",
+			circuit: {
+				format: "circuit_simulator",
+				version: 3,
+				name: "RC low-pass filter",
+				parts: [
+					{ id: "V1", type: "pulse_voltage", x: 4, y: 4, rotation: 1, values: { low: 0, high: 5, period: 0.004, width: 0.002, rise: 0.000001, fall: 0.000001, delay: 0 } },
+					{ id: "R1", type: "resistor", x: 8, y: 4, rotation: 0, values: { resistance: 1000 } },
+					{ id: "C1", type: "capacitor", x: 16, y: 6, rotation: 1, values: { capacitance: 0.000001 } },
+					{ id: "GND1", type: "ground", x: 4, y: 8, rotation: 0 },
+					{ id: "GND2", type: "ground", x: 16, y: 10, rotation: 0 },
+					{ id: "LBL1", type: "net_label", x: 2, y: 4, rotation: 2, name: "IN" },
+					{ id: "LBL2", type: "net_label", x: 20, y: 4, rotation: 0, name: "OUT" }
+				],
+				wires: [
+					{ id: "W1", points: [[2, 4], [8, 4]] },
+					{ id: "W2", points: [[12, 4], [20, 4]] },
+					{ id: "W3", points: [[16, 4], [16, 6]] }
+				],
+				probes: [{ id: "P1", x: 4, y: 4 }, { id: "P2", x: 16, y: 6 }],
+				notes: [{ id: "N1", x: 4, y: 12, text: "R1 × C1 = 1 kΩ × 1 µF = 1 ms.\nAfter each rising edge, OUT climbs 63 % of the way to 5 V in 1 ms." }],
+				settings: { rate: 0.001 }
+			}
+		}
+	];
+
+
+	/////////// APIs
+
+	// The spec, in markdown, as Copy gives it: pasted into a chat, it stands on its own.
+	static text() {
+		const code = (value) => '`' + this.#inline(value) + '`';
+		const settings = Circuit.settings_defaults;
+		const keys = Object.keys(Parts.types);
+		const example_lines = [];
+		this.examples.forEach((example, index) => {
+			example_lines.push("### Example " + (index + 1) + ": " + example.title, '', example.about, '', "```json", this.json(example.circuit), "```", '');
+		});
+		const shape = { format: Circuit.format, version: Circuit.version, name: "Short circuit title", parts: [], wires: [], probes: [], notes: [], settings: { rate: settings.rate } };
+		// The other names of values that the loader reads (Parts.field_named), type by type.
+		const value_names = [];
+		for (const type of keys) {
+			const definition = Parts.types[type];
+			const pairs = [];
+			for (const field of definition.values.concat(definition.state ? [definition.state] : [])) {
+				for (const name of field.aliases ? field.aliases.split(' ') : []) pairs.push('`' + name + "` for " + field.key);
+			}
+			if (pairs.length) value_names.push("    - `" + type + "`: " + pairs.join(", "));
+		}
+		const lines = [
+			"# circuit_simulator circuit format, version " + Circuit.version,
+			'',
+			"circuit_simulator is an electronic circuit simulator in the browser: " + this.url,
+			"A circuit is a schematic on a grid: parts, the wires between them, probes whose voltages a scope draws, and notes. It runs as it is drawn, solved as SPICE solves a circuit, with every voltage and current shown live.",
+			"A circuit is a JSON document. When the user asks you for a circuit, a schematic to simulate, or a circuit_simulator file, answer with a circuit in this format.",
+			'',
+			"## How to answer",
+			'',
+			"- Put the whole circuit in a single ```json code block. Explanation can go outside the block.",
+			"- Plain JSON only: no comments, no trailing commas, double-quoted keys and strings.",
+			"- The user saves the reply as a .json file and uses Open, in ⋯ at the top right, or drops the file on the board: it opens as a new circuit. Or they copy the JSON and paste it on the board (Ctrl V), which adds its parts, wires, probes and notes to the open circuit, with fresh ids.",
+			"- Use only the part types listed here: they are all that the tool simulates. If the circuit needs a part that is not listed, say so instead of inventing a type, which the tool would leave out.",
+			'',
+			"## Document",
+			'',
+			"```json",
+			this.#inline(shape),
+			"```",
+			'',
+			"- `format`: always " + code(Circuit.format) + ". A file without it does not open.",
+			"- `version`: always " + Circuit.version + '.',
+			"- `name`: the circuit's name, shown in its list of circuits. Always set it: a short title for what the circuit does, as " + code("LED and resistor") + ". Without it the circuit is named after the file.",
+			"- `parts`, `wires`, `probes`, `notes`: lists, described below. Each item has an `id`, text unique in its list; a missing or repeated id is replaced with the next free one.",
+			"- `settings`: optional (see Settings).",
+			"- `view`: leave it out, so the circuit fits the screen when it opens.",
+			'',
+			"## Grid and coordinates",
+			'',
+			"- Everything sits on whole grid points: x grows to the right, y grows downward. The origin is arbitrary; the app fits the view to the circuit.",
+			"- A part is " + code({ id: "R1", type: "resistor", x: 10, y: 4, rotation: 0, values: { resistance: 1000 } }) + ". Its `x`, `y` is the point of its first terminal; its other terminals sit at fixed offsets from it, given under each type.",
+			"- `rotation`: quarter turns clockwise, 0 to 3, default 0. A point at offset (dx, dy) in the part's own frame lands at (x + dx, y + dy) at rotation 0, (x - dy, y + dx) at 1, (x - dx, y - dy) at 2 and (x + dy, y - dx) at 3. So a resistor at (10, 4) has its ends at (10, 4) and (14, 4) at rotation 0, and at (10, 4) and (10, 8) at rotation 1.",
+			"- `flip`: true mirrors the part left to right in its own frame, before its rotation: (dx, dy) becomes (-dx, dy). Leave it out when it is false.",
+			"- A type's box is the area its symbol covers in its own frame; it turns with the part. Keep the boxes of parts apart, and keep wires out of them except at the part's own terminals.",
+			"- Two-terminal parts are 4 grid squares long. Leave 2 or more grid squares of wire between parts, so the board reads easily.",
+			'',
+			"## Wires and connections",
+			'',
+			"- A wire is " + code({ id: "W1", points: [[4, 4], [10, 4], [10, 8]] }) + ": two or more grid points joined by straight segments. Draw each segment level or upright, as the editor does, turning at a corner point.",
+			"- A wire is one conductor: all of it is one net.",
+			"- Connections are made only at grid points:",
+			"  - A terminal anywhere on a wire joins it: at its end, at a corner, or in the middle of a segment.",
+			"  - A wire's end or corner anywhere on another wire joins that wire: a T junction. The board marks it with a dot.",
+			"  - Terminals on the same grid point join, with no wire.",
+			"  - Two wires that only cross, with no end or corner of either on the other, do not join: that is how one wire passes over another.",
+			"  - Net labels and power symbols with the same `name` join wherever they are, as an ideal wire would.",
+			"  - Every point that a ground symbol touches is ground, node 0, the reference of every voltage.",
+			"- So route a wire around a terminal or another wire that it must not join: a terminal on its segment, or its corner on another wire, joins them.",
+			"- A part terminal that reaches no other part's terminal and no ground, through wires and names, is open: a part with an open terminal carries no current, so it is left out of the simulation and reported (a potentiometer only when fewer than two of its terminals reach something). Ground symbols, net labels and power symbols carry no current, so here they are no parts.",
+			"- When a file is read, a wire's repeated points and the points in the middle of a straight run are dropped, and a wire with fewer than two points is left out.",
+			'',
+			"## Part types",
+			'',
+			"`type` is one of " + keys.map((key) => '`' + key + '`').join(", ") + ". Each type below gives what it is, its terminals at rotation 0 (the first always at (0, 0), the part's `x`, `y`), its box, and its values: each a key of the part's `values`, with its unit, range and default. A value left out takes its default.",
+			''
+		];
+		for (const type of keys) lines.push(...this.#type_lines(type), '');
+		lines.push(
+			"## Values",
+			'',
+			"- Every value is a JSON number in its SI unit, with no prefix: 4.7 kΩ is 4700, 100 nF is 1e-7, 10 mH is 0.01, 1 ms is 0.001, 2.2 µF is 0.0000022.",
+			"- A value outside its range, or of the wrong kind, takes its default, and the tool says so when the circuit opens.",
+			"- `series`: optional, on a part with a value that steps through an E series (a resistor's resistance, a capacitor's capacitance), beside `values`: one of " + Series.names.map((name) => code(name)).join(", ") + ", the series of IEC 60063 the editor steps its value through. It changes nothing in the simulation, and the value need not be one of the series'. Leave it out unless the user wants it.",
+			"- Choose values that real parts have: resistors and capacitors from the E12 series, " + Series.digits("E12").map((digits) => String(digits / 10)).join(", ") + " times a power of ten, unless the user asks for others.",
+			'',
+			"## Probes",
+			'',
+			"- A probe is " + code({ id: "P1", x: 18, y: 4 }) + ": the scope draws the voltage of the net at that grid point, measured from ground, over time.",
+			"- Put each probe on a part's terminal, or on a wire's end or corner. The scope opens when a circuit has probes.",
+			"- Probe the nets the user wants to watch, as a filter's input and output.",
+			'',
+			"## Notes",
+			'',
+			"- A note is " + code({ id: "N1", x: 4, y: 12, text: "What to try, and what to expect." }) + ": text on the board, its top left at (x, y). Notes are no part of the circuit.",
+			"- 1 to " + Circuit.note_limit + " characters; break lines with \\n. A line is " + Circuit.note_line + " grid squares high and a character about " + this.#round(Circuit.note_size * 0.6) + " wide, so a line of 40 characters is about " + this.#round(40 * Circuit.note_size * 0.6) + " grid squares wide.",
+			"- Keep notes short, beside what they explain and clear of parts and wires. A good note says what to try and what to expect, with the numbers the simulation shows.",
+			'',
+			"## Settings",
+			'',
+			"All optional; a missing one takes its default.",
+			"- `rate`: seconds of circuit time per second of wall-clock time, above 0, default " + this.#number(settings.rate) + ". Choose it so the action is visible: at " + this.#number(settings.rate) + " a 1 kHz square wave shows one period a second; a blinker of 1 Hz wants 1.",
+			"- `dots`: true or false, default " + settings.dots + ": current dots moving along the wires.",
+			"- `voltages`: true or false, default " + settings.voltages + ": colours every wire by its voltage.",
+			"- `current_scale`: amperes, above 0, default " + this.#number(settings.current_scale) + ": current dots move |I| / current_scale grid squares a second.",
+			"- `options`: the engine's tolerances. Leave them out.",
+			'',
+			"## Checks",
+			'',
+			"The tool does not simulate a circuit that has no unique solution, and says why:",
+			"- it has no ground symbol;",
+			"- a node has no DC path to ground: it is reached only through capacitors, current sources or open switches;",
+			"- a loop of voltage sources, closed switches or inductors, a short circuit at DC (a potentiometer's track at 0 Ω, its wiper at an end, counts as a closed switch).",
+			"It runs, and warns, when a switch closes onto a loop of capacitors and voltage sources or interrupts an inductor's only path, when no source drives a power symbol's net, when two names differ only in case or spaces, and when a part passes one of its ratings.",
+			'',
+			"## What the loader does",
+			'',
+			"- Fills every missing field with its default, moves positions to whole grid points, replaces missing and repeated ids, and leaves out parts of unknown types and wires with fewer than two points.",
+			"- Reads names and forms that drift from these where the intent is clear, so a slip does not lose a part:",
+			"  - a type by its label, by another of its names, or by its prefix where no other type has it, as " + this.drift.types.map((name) => code(name)).join(", ") + ';',
+			"  - a value by its label, by its unit where no other value of the part has that unit, as " + code("ohms") + ", by " + code("value") + " for the part's main value, or by these names, most of them SPICE's:",
+			...value_names,
+			"  - a value written as text, as " + code("4.7k") + ", " + code("100 nF") + " or " + code("4k7") + ", or written beside `values` instead of in it;",
+			"  - a rotation in degrees, as 90 or 270;",
+			"  - a wire given as `from` and `to`, as `path`, or with points as " + code({ x: 4, y: 4 }) + ';',
+			"  - a net label's or power symbol's name under `label`, `net`, `net_name` or `text`;",
+			"  - parts under `components`, and the format's name written another way, as " + code("Circuit Simulator") + '.',
+			"- Does not guess a name that several types share, as " + this.drift.shared.map((name) => code(name)).join(", ") + ": it leaves that part out, and a key that means nothing here too.",
+			"- Lists every repair and everything it left out when the circuit opens. Write the real names anyway.",
+			'',
+			"## Making a good circuit",
+			'',
+			"- Start from the source: upright, at rotation 1, with + at the top and a ground symbol under it. Run the signal from left to right and put ground symbols at the bottom.",
+			"- Give every circuit a ground symbol, and every node a DC path to ground.",
+			"- Leave 2 or more grid squares between parts, and run wires along grid lines, around the boxes of parts.",
+			"- Join distant points with net labels of the same name instead of long wires; name supply nets with power symbols, and drive them from a source.",
+			"- Keep currents within ratings: an LED needs a resistor in series, (supply voltage - its forward voltage) / its current.",
+			"- Probe what the user wants to see, and add a note on what to try and what to expect.",
+			'',
+			"## Examples",
+			'',
+			"Two small circuits. They show the patterns; they are not templates to copy.",
+			'',
+			...example_lines
+		);
+		// The SI Brochure's narrow no-break space (Units) as a plain space, which every reader takes.
+		return lines.join('\n').replace(/\u202F/g, ' ').trimEnd() + '\n';
+	}
+
+	// The spec with skill front matter, as Download .md saves it: saved as SKILL.md in a folder of its own, it is a skill.
+	static skill() {
+		return "---\nname: " + this.skill_name + "\ndescription: " + this.skill_description + "\n---\n\n" + this.text();
+	}
+
+	// A circuit as the examples show it: one part, wire, probe or note a line, so each reads as a pattern to copy.
+	static json(circuit) {
+		const lines = [];
+		for (const [key, value] of Object.entries(circuit)) {
+			if (Array.isArray(value) && value.length) lines.push('\t' + JSON.stringify(key) + ": [\n" + value.map((item) => "\t\t" + this.#inline(item)).join(",\n") + "\n\t]");
+			else lines.push('\t' + JSON.stringify(key) + ": " + this.#inline(value));
+		}
+		return "{\n" + lines.join(",\n") + "\n}";
+	}
+
+	/*
+		A vendor diode's forward voltage at a current, from its model card (Models.js) at SPICE's nominal temperature:
+		the model's DC current solved for the voltage, V = n Vt ln(I / Is + 1) + I Rs, the Shockley equation with the
+		series resistance. It leaves out what gmin and a parallel resistance carry, picoamperes to nanoamperes here.
+		Tests/spec.js checks it against the engine's operating point.
+	*/
+	static forward_voltage(model, current) {
+		const card = Models.diodes[model].model;
+		return card.n * Physics.thermal_voltage(Physics.spice_temperature) * Math.log(current / card.is + 1) + current * card.rs;
+	}
+
+
+	/////////// Helpers
+
+	// A type's section: what it is, its terminals and box, its values and what its model is.
+	static #type_lines(type) {
+		const definition = Parts.types[type];
+		const sample = Parts.create(type, 0, 0, []);
+		if (definition.named) sample.name = this.sample_name;
+		const pins = this.pins[type];
+		const terminals = definition.terminals.map(([x, y], index) => pins[index] + " at (" + x + ", " + y + ')');
+		const box = Parts.box(sample);
+		const lines = ["### `" + type + "`: " + definition.label, '', definition.summary, ''];
+		lines.push("- " + (terminals.length === 1 ? "Terminal" : "Terminals") + ": " + terminals.join(", ") + '.');
+		const box_text = "x " + this.#round(box[0]) + " to " + this.#round(box[2]) + ", y " + this.#round(box[1]) + " to " + this.#round(box[3]);
+		lines.push(definition.named ? "- Box, for the name " + this.sample_name + ": " + box_text + ". A longer name makes it wider." : "- Box: " + box_text + '.');
+		if (definition.rotation) {
+			sample.rotation = definition.rotation;
+			const [first, second] = Parts.terminals(sample);
+			lines.push("- The editor places it at rotation " + definition.rotation + ", its second terminal " + this.#offset(second[0] - first[0], second[1] - first[1]) + " its first. A file gives its own rotation, default 0.");
+		}
+		lines.push("- Ids: " + definition.prefix + "1, " + definition.prefix + "2, and so on.");
+		if (definition.values.length) {
+			lines.push("- `values`:");
+			for (const field of definition.values) lines.push("  - " + this.#field_text(field));
+		}
+		if (definition.state && definition.state.momentary) lines.push("- A file keeps no state for it: it starts released, and is closed only while the user holds it.");
+		else if (definition.state) lines.push("- `" + definition.state.key + "` in `values`: true or false, default " + definition.state.initial + ": whether it is closed.");
+		if (definition.named) {
+			let name = "- `name`, beside `values`: the name of its net, 1 to " + Parts.name_limit + " characters on one line. Names match exactly, case and spaces included: VCC and Vcc are two nets. Always give one: without it, the part is named after its id.";
+			if (definition.named.capitals) name += " Supply nets are named in capitals, as VCC or +5V.";
+			lines.push(name);
+		}
+		if (this.rules[type]) lines.push("- Rule: " + this.rules[type]);
+		Parts.model_lines(type).forEach((line, index) => lines.push("- " + (index === 0 && !definition.marker ? "Model: " : '') + Parts.line_text(line)));
+		if (definition.model) {
+			const volts = this.currents.map((current) => Units.format(this.forward_voltage(definition.model, current), "volt", 3) + " at " + Units.format(current, "ampere", 3));
+			lines.push("- Forward voltage, from its model at " + Parts.piece_text({ value: Physics.spice_temperature, unit: "kelvin" }) + ": " + volts.join(", ") + '.');
+			const ratings = Library.details(type).ratings.map((rating) => rating.label.toLowerCase() + ' ' + Units.format(rating.value, rating.unit, 3) + (rating.condition ? " (" + rating.condition + ')' : ''));
+			lines.push("- Absolute maximum ratings, from its datasheet, past which the tool warns: " + ratings.join("; ") + '.');
+		}
+		return lines;
+	}
+
+	// A value field as the spec lists it: "`resistance`: in ohms (Ω), 0.001 to 1e12, default 1000."
+	static #field_text(field) {
+		let unit = "in " + Units.name(field.unit) + " (" + Units.symbols[field.unit] + ')';
+		if (field.unit === "none") unit = field.suffix === '°' ? "in degrees (°)" : "a number";
+		let text = '`' + field.key + '`' + (field.label.toLowerCase() === field.key ? '' : " (" + field.label.toLowerCase() + ')') + ": " + unit + ", " + this.#number(field.min) + " to " + this.#number(field.max) + ", default " + this.#number(field.initial) + '.';
+		if (field.series) text += " It may step through an E series: see `series` under Values.";
+		if (field.hint) text += ' ' + field.hint;
+		return text;
+	}
+
+	// A number as JSON may write it, with an exponent where that is 3 or more characters shorter: 1e12, 1e-15, 0.25, 1000.
+	static #number(value) {
+		const plain = String(value);
+		const exponent = value.toExponential().replace("e+", 'e');
+		return exponent.length <= plain.length - 3 ? exponent : plain;
+	}
+
+	// A grid offset in words: "4 below", "4 to the right of".
+	static #offset(dx, dy) {
+		if (dx === 0) return Math.abs(dy) + (dy > 0 ? " below" : " above");
+		if (dy === 0) return Math.abs(dx) + (dx > 0 ? " to the right of" : " to the left of");
+		return "at (" + dx + ", " + dy + ") from";
+	}
+
+	// A grid measure without the noise of binary fractions: 0.36, not 0.36000000000000004.
+	static #round(value) {
+		return String(Math.round(value * 1000) / 1000);
+	}
+
+	// A value as JSON on one line, a space after each colon and comma, as people write it: { "id": "R1", "x": 12 }.
+	static #inline(value) {
+		if (Array.isArray(value)) return '[' + value.map((item) => this.#inline(item)).join(", ") + ']';
+		if (value && typeof value === "object") {
+			const entries = Object.entries(value);
+			return entries.length ? "{ " + entries.map(([key, item]) => JSON.stringify(key) + ": " + this.#inline(item)).join(", ") + " }" : "{}";
+		}
+		return JSON.stringify(value);
+	}
+}

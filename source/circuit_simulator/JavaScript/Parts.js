@@ -8,6 +8,10 @@
 	- label: its name. prefix: the start of its ids (R for R1).
 	- category: a key of categories, where the library lists it.
 	- words: search words beyond its name, prefix, category and model (Library.js).
+	- aliases: other names a file may give the type, each of which can mean only it (roadmap step 2.10). Circuit.read
+	  reads them as the type, with a note, and so it reads the type's label, its prefix where no other type has it, and
+	  a vendor part's part number and name (type_named). They rescue a file that drifts; the format for AI (Spec.js)
+	  teaches the real names. Search words are no aliases: they find parts, and may fit several.
 	- summary: one line on what it is, shown in the library.
 	- source: where its model comes from (Parts.source). A vendor part's comes from Models.js instead.
 	- quick: the value fields the picker's search sets, in order (Library.js); without it, every value field in order. The first is its main value.
@@ -28,7 +32,12 @@
 	  field with step (a wiper's position, roadmap step 2.6) steps by it with ↑ ↓ (ten times with Shift), and one with
 	  slider: true has a slider over its whole range in the panel. A field with rating: true is a rating a person sets
 	  from the part they picked (a resistor's power rating): the library's details list it under the part's ratings. A
-	  field's hint explains it: the panel shows it behind the ⓘ beside the field (Panel.js, roadmap step 2.9).
+	  field's hint explains it: the panel shows it behind the ⓘ beside the field (Panel.js, roadmap step 2.9). A
+	  field's aliases are other names a file may give it (roadmap step 2.10), as SPICE's names of a source's
+	  parameters; Circuit.read also reads its label, its unit where no other field of the type has that unit, and value
+	  for the type's main value (field_named).
+	- state: for a switch, { key, initial, momentary, aliases }: whether it is closed, kept in values under key. A
+	  momentary one (a push button) starts released: read takes no state for it. aliases as a field's.
 	- about: what the model is and what it leaves out (protocol: "Honest interface"); a vendor part has none, as its
 	  model card says it (model_lines).
 	- elements(part, nodes): the netlist elements of the engine (Devices.js) for the nodes of its terminals.
@@ -102,6 +111,7 @@ class Parts {
 			prefix: "GND",
 			category: "sources",
 			words: "gnd earth reference common 0v",
+			aliases: "earth ground_symbol",
 			summary: "The reference node, 0 V. Every voltage is measured from it.",
 			source: "Node 0, the reference node of Modified Nodal Analysis (Ho, Ruehli, Brennan, 1975), as in SPICE",
 			marker: true,
@@ -122,13 +132,14 @@ class Parts {
 			prefix: 'R',
 			category: "passives",
 			words: "res ohm ohms resistance",
+			aliases: "res",
 			summary: "Ideal resistor, V = I R. Warns above its power rating.",
 			source: "Ohm's law, stamped as a conductance in Modified Nodal Analysis (Ho, Ruehli, Brennan, 1975), as in SPICE (Nagel, 1975)",
 			terminals: [[0, 0], [4, 0]],
 			body: [1, 3],
 			box: [0, -0.7, 4, 0.7],
 			values: [
-				{ key: "resistance", label: "Resistance", unit: "ohm", initial: 1000, min: 1e-3, max: 1e12, series: true },
+				{ key: "resistance", label: "Resistance", unit: "ohm", initial: 1000, min: 1e-3, max: 1e12, series: true, aliases: "r" },
 				{ key: "rating", label: "Power rating", unit: "watt", initial: 0.25, min: 1e-3, max: 1e3, rating: true, hint: "The rating of the resistor you picked. The tool warns when it dissipates more." }
 			],
 			about: ["Ideal resistor: Ohm's law, V = I R, at any voltage and frequency.", "Not modeled: tolerance, temperature coefficient, parasitic inductance and capacitance, noise."],
@@ -147,6 +158,7 @@ class Parts {
 			prefix: "RV",
 			category: "passives",
 			words: "pot wiper knob divider adjustable variable",
+			aliases: "pot",
 			summary: "Ideal linear potentiometer: a track and a wiper along it. Drag the wiper on the board, also while it runs.",
 			source: "Each stretch of the track Ohm's law in branch form, so 0 Ω at an end is exact (Modified Nodal Analysis, Ho, Ruehli, Brennan, 1975); terminals and the current limits of its rating as Bourns gives them (The Potentiometer Handbook; Trimmer Primer)",
 			terminals: [[0, 0], [2, 2], [4, 0]],
@@ -166,6 +178,7 @@ class Parts {
 			prefix: "RV",
 			category: "passives",
 			words: "trimpot preset pot potentiometer calibration adjust wiper",
+			aliases: "trimpot trim_pot",
 			summary: "Ideal linear trimmer: a potentiometer set once, with a tool, to calibrate a circuit.",
 			source: "Each stretch of the track Ohm's law in branch form, so 0 Ω at an end is exact (Modified Nodal Analysis, Ho, Ruehli, Brennan, 1975); terminals and the current limits of its rating as Bourns gives them (The Potentiometer Handbook; Trimmer Primer)",
 			terminals: [[0, 0], [2, 2], [4, 0]],
@@ -185,6 +198,7 @@ class Parts {
 			prefix: "RV",
 			category: "passives",
 			words: "rheostat adjustable pot wiper dimmer",
+			aliases: "rheostat",
 			summary: "Ideal variable resistor (rheostat): 0 Ω to its resistance, set by its wiper. Drag the wiper on the board.",
 			source: "A track whose wiper is joined to its end 2: Ohm's law in branch form, so 0 Ω is exact (Modified Nodal Analysis, Ho, Ruehli, Brennan, 1975); the current limits of its rating as Bourns gives them (The Potentiometer Handbook; Trimmer Primer)",
 			terminals: [[0, 0], [4, 0]],
@@ -202,12 +216,13 @@ class Parts {
 			prefix: 'C',
 			category: "passives",
 			words: "cap condenser farad capacitance",
+			aliases: "cap",
 			summary: "Ideal capacitor, i = C dv/dt.",
 			source: "i = dq/dt with q = C v, integrated by the engine's trapezoidal and backward Euler rules, as in SPICE (Nagel, 1975; ngspice-47)",
 			terminals: [[0, 0], [4, 0]],
 			body: [1.8, 2.2],
 			box: [0, -0.8, 4, 0.8],
-			values: [{ key: "capacitance", label: "Capacitance", unit: "farad", initial: 1e-6, min: 1e-15, max: 10, series: true }],
+			values: [{ key: "capacitance", label: "Capacitance", unit: "farad", initial: 1e-6, min: 1e-15, max: 10, series: true, aliases: "c" }],
 			about: ["Ideal capacitor: i = C dv/dt, with charge conserved.", "Not modeled: voltage rating, ESR, ESL, leakage, dielectric absorption, tolerance."],
 			elements: (part, nodes) => [{ id: part.id, kind: "capacitor", nodes: nodes, capacitance: part.values.capacitance }],
 			symbol: () => [
@@ -222,12 +237,13 @@ class Parts {
 			prefix: 'L',
 			category: "passives",
 			words: "coil choke henry inductance",
+			aliases: "coil choke",
 			summary: "Ideal inductor, v = L di/dt.",
 			source: "v = dφ/dt with φ = L i, its current a branch unknown of Modified Nodal Analysis (Ho, Ruehli, Brennan, 1975), integrated as in SPICE (Nagel, 1975; ngspice-47)",
 			terminals: [[0, 0], [4, 0]],
 			body: [0.8, 3.2],
 			box: [0, -0.7, 4, 0.4],
-			values: [{ key: "inductance", label: "Inductance", unit: "henry", initial: 10e-3, min: 1e-12, max: 1e3 }],
+			values: [{ key: "inductance", label: "Inductance", unit: "henry", initial: 10e-3, min: 1e-12, max: 1e3, aliases: "l" }],
 			about: ["Ideal inductor: v = L di/dt, a short circuit at DC.", "Not modeled: winding resistance, core saturation and losses, capacitance between turns. Add a series resistor for winding resistance."],
 			elements: (part, nodes) => [{ id: part.id, kind: "inductor", nodes: nodes, inductance: part.values.inductance }],
 			symbol: () => [
@@ -244,13 +260,14 @@ class Parts {
 			prefix: 'V',
 			category: "sources",
 			words: "source battery supply power constant vdc",
+			aliases: "voltage_source dc_voltage_source dc_source vdc",
 			summary: "Ideal voltage source: holds its voltage at any current.",
 			source: "SPICE's independent voltage source, its current a branch unknown of Modified Nodal Analysis (Ho, Ruehli, Brennan, 1975; ngspice user's manual)",
 			rotation: 1,
 			terminals: [[0, 0], [4, 0]],
 			body: [1.2, 2.8],
 			box: [0, -0.9, 4, 0.9],
-			values: [{ key: "voltage", label: "Voltage", unit: "volt", initial: 5, min: -1000, max: 1000 }],
+			values: [{ key: "voltage", label: "Voltage", unit: "volt", initial: 5, min: -1000, max: 1000, aliases: "v dc" }],
 			about: ["Ideal voltage source: holds its voltage at any current. + is the first terminal.", "A real battery or bench supply has internal resistance or a current limit: add a resistor in series to model it."],
 			elements: (part, nodes) => [{ id: part.id, kind: "source", type: "voltage", nodes: nodes, waveform: { shape: "dc", value: part.values.voltage } }],
 			symbol: () => Parts.#source_symbol().concat([{ text: '+', at: [1.55, 0] }, { text: '−', at: [2.45, 0] }])
@@ -260,6 +277,7 @@ class Parts {
 			prefix: 'V',
 			category: "sources",
 			words: "source square clock generator signal",
+			aliases: "pulse pulse_source pulse_voltage_source square_wave",
 			summary: "Ideal pulse source, SPICE's PULSE: square waves and clocks.",
 			source: "SPICE's PULSE waveform of an independent source (ngspice user's manual)",
 			// High first: "pulse 5" is a pulse up to 5 V.
@@ -269,13 +287,14 @@ class Parts {
 			body: [1.2, 2.8],
 			box: [0, -0.9, 4, 0.9],
 			values: [
-				{ key: "low", label: "Low", unit: "volt", initial: 0, min: -1000, max: 1000 },
-				{ key: "high", label: "High", unit: "volt", initial: 5, min: -1000, max: 1000 },
-				{ key: "period", label: "Period", unit: "second", initial: 1e-3, min: 1e-12, max: 1e6 },
-				{ key: "width", label: "High time", unit: "second", initial: 0.5e-3, min: 0, max: 1e6 },
-				{ key: "rise", label: "Rise time", unit: "second", initial: 1e-6, min: 1e-12, max: 1e6 },
-				{ key: "fall", label: "Fall time", unit: "second", initial: 1e-6, min: 1e-12, max: 1e6 },
-				{ key: "delay", label: "Delay", unit: "second", initial: 0, min: 0, max: 1e6 }
+				// The aliases are SPICE's names of PULSE's parameters, PULSE(V1 V2 TD TR TF PW PER) (ngspice user's manual).
+				{ key: "low", label: "Low", unit: "volt", initial: 0, min: -1000, max: 1000, aliases: "v1" },
+				{ key: "high", label: "High", unit: "volt", initial: 5, min: -1000, max: 1000, aliases: "v2" },
+				{ key: "period", label: "Period", unit: "second", initial: 1e-3, min: 1e-12, max: 1e6, aliases: "per" },
+				{ key: "width", label: "High time", unit: "second", initial: 0.5e-3, min: 0, max: 1e6, aliases: "pw" },
+				{ key: "rise", label: "Rise time", unit: "second", initial: 1e-6, min: 1e-12, max: 1e6, aliases: "tr" },
+				{ key: "fall", label: "Fall time", unit: "second", initial: 1e-6, min: 1e-12, max: 1e6, aliases: "tf" },
+				{ key: "delay", label: "Delay", unit: "second", initial: 0, min: 0, max: 1e6, aliases: "td" }
 			],
 			about: ["Ideal pulse source, SPICE's PULSE: low, then a linear rise to high, the high time, a linear fall, repeated every period. + is the first terminal.", "Rise and fall times are settings of the generator; they must be above zero, as every real edge takes time."],
 			valid: (values) => values.rise + values.width + values.fall <= values.period ? null : "Rise time, high time and fall time must fit in one period.",
@@ -287,6 +306,7 @@ class Parts {
 			prefix: 'V',
 			category: "sources",
 			words: "source ac sin sinus sinusoid sinusoidal wave generator signal",
+			aliases: "sine sin sine_source sine_voltage_source ac_source ac_voltage",
 			summary: "Ideal sine source, SPICE's SIN.",
 			source: "SPICE's SIN waveform of an independent source (ngspice user's manual)",
 			rotation: 1,
@@ -294,9 +314,10 @@ class Parts {
 			body: [1.2, 2.8],
 			box: [0, -0.9, 4, 0.9],
 			values: [
-				{ key: "amplitude", label: "Amplitude", unit: "volt", initial: 5, min: 0, max: 1000 },
-				{ key: "frequency", label: "Frequency", unit: "hertz", initial: 1000, min: 1e-6, max: 1e12 },
-				{ key: "offset", label: "Offset", unit: "volt", initial: 0, min: -1000, max: 1000 },
+				// The aliases are SPICE's names of SIN's parameters, SIN(VO VA FREQ TD THETA PHASE) (ngspice user's manual); phase is its own.
+				{ key: "amplitude", label: "Amplitude", unit: "volt", initial: 5, min: 0, max: 1000, aliases: "va" },
+				{ key: "frequency", label: "Frequency", unit: "hertz", initial: 1000, min: 1e-6, max: 1e12, aliases: "freq" },
+				{ key: "offset", label: "Offset", unit: "volt", initial: 0, min: -1000, max: 1000, aliases: "vo" },
 				{ key: "phase", label: "Phase", unit: "none", suffix: '°', initial: 0, min: -360, max: 360 }
 			],
 			about: ["Ideal sine source, SPICE's SIN: offset + amplitude sin(2π f t + phase). + is the first terminal."],
@@ -308,13 +329,14 @@ class Parts {
 			prefix: 'I',
 			category: "sources",
 			words: "source constant idc ampere amp",
+			aliases: "current_source dc_current_source idc",
 			summary: "Ideal current source: drives its current at any voltage.",
 			source: "SPICE's independent current source (ngspice user's manual)",
 			rotation: 1,
 			terminals: [[0, 0], [4, 0]],
 			body: [1.2, 2.8],
 			box: [0, -0.9, 4, 0.9],
-			values: [{ key: "current", label: "Current", unit: "ampere", initial: 1e-3, min: -1000, max: 1000 }],
+			values: [{ key: "current", label: "Current", unit: "ampere", initial: 1e-3, min: -1000, max: 1000, aliases: "i dc" }],
 			about: ["Ideal current source: drives its current at any voltage, from the first terminal through itself to the second (the arrow), as in SPICE."],
 			elements: (part, nodes) => [{ id: part.id, kind: "source", type: "current", nodes: nodes, waveform: { shape: "dc", value: part.values.current } }],
 			symbol: () => Parts.#source_symbol().concat([{ line: [[1.45, 0], [2.55, 0]] }, { line: [[2.25, -0.25], [2.55, 0], [2.25, 0.25]] }])
@@ -324,13 +346,14 @@ class Parts {
 			prefix: 'S',
 			category: "switches",
 			words: "toggle spst on off",
+			aliases: "switch spst toggle_switch",
 			summary: "Ideal switch. Tap it on the board to flip it.",
 			source: "An ideal switch: closed, a branch held at 0 V; open, no current. Modified Nodal Analysis (Ho, Ruehli, Brennan, 1975)",
 			terminals: [[0, 0], [4, 0]],
 			body: [1.2, 2.8],
 			box: [0, -0.9, 4, 0.4],
 			values: [],
-			state: { key: "closed", initial: false },
+			state: { key: "closed", initial: false, aliases: "on" },
 			about: ["Ideal switch: 0 Ω closed, no current open. Tap it to flip it.", "Not modeled: contact resistance, contact bounce, arcing."],
 			elements: (part, nodes) => [{ id: part.id, kind: "switch", nodes: nodes, closed: Boolean(part.values.closed) }],
 			symbol: (part) => [
@@ -346,13 +369,14 @@ class Parts {
 			prefix: 'S',
 			category: "switches",
 			words: "pushbutton switch momentary tactile key normally open",
+			aliases: "pushbutton push_switch momentary_switch tactile_switch",
 			summary: "Ideal push button, normally open: closed while you hold it.",
 			source: "An ideal switch: closed, a branch held at 0 V; open, no current. Modified Nodal Analysis (Ho, Ruehli, Brennan, 1975)",
 			terminals: [[0, 0], [4, 0]],
 			body: [1.2, 2.8],
 			box: [0, -1.2, 4, 0.4],
 			values: [],
-			state: { key: "closed", initial: false, momentary: true },
+			state: { key: "closed", initial: false, momentary: true, aliases: "on" },
 			about: ["Ideal push button, normally open: closed only while you hold it.", "Not modeled: contact resistance, contact bounce."],
 			elements: (part, nodes) => [{ id: part.id, kind: "switch", nodes: nodes, closed: Boolean(part.values.closed) }],
 			symbol: (part) => {
@@ -373,6 +397,8 @@ class Parts {
 			prefix: 'D',
 			category: "diodes",
 			words: "nexperia high speed",
+			// diode, a generic name, names the only vendor diode that is no LED: Tests/spec.js fails when a second comes, and the name is decided again.
+			aliases: "diode",
 			summary: "Small-signal switching diode: the manufacturer's SPICE model and ratings.",
 			source: null,
 			model: "1N4148",
@@ -390,6 +416,8 @@ class Parts {
 			prefix: 'D',
 			category: "diodes",
 			words: "light emitting diode 5mm",
+			// led, a generic name, names the only LED: Tests/spec.js fails when a second comes, and the name is decided again.
+			aliases: "led red_led",
 			summary: "Red 5 mm LED, 623 nm: the manufacturer's SPICE model and ratings. Glows with its computed current.",
 			source: null,
 			model: "151053RS03000",
@@ -417,6 +445,7 @@ class Parts {
 			prefix: "LBL",
 			category: "names",
 			words: "name tag flag port connect",
+			aliases: "label netlabel net_name",
 			summary: "Names its net. Labels with the same name are one net, as if wired.",
 			source: "A named node, as in a SPICE netlist, where every node of the same name is one node (ngspice user's manual)",
 			marker: true,
@@ -440,6 +469,7 @@ class Parts {
 			prefix: "PWR",
 			category: "names",
 			words: "rail supply",
+			aliases: "power_rail",
 			summary: "Names a supply net, as VCC or +5V. It supplies nothing: a source must drive the net.",
 			source: "A named node, as in a SPICE netlist, where every node of the same name is one node (ngspice user's manual)",
 			marker: true,
@@ -466,11 +496,63 @@ class Parts {
 	// The longest name, in characters.
 	static name_limit = 32;
 
+	// Every name a file may give a type (type_named), built on first use: Map(alias_key of a name -> the types it names, in order).
+	static #type_names = null;
+
 
 	/////////// APIs
 
 	static type(part) {
 		return this.types[part.type];
+	}
+
+	/*
+		A name as type_named and field_named compare names (roadmap step 2.10): in lower case, with each run of characters
+		other than letters and digits one _, and none at its ends. "Push button", "push-button" and "PUSH_BUTTON" are all
+		push_button; "1N4148" is 1n4148.
+	*/
+	static alias_key(name) {
+		return String(name).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+	}
+
+	/*
+		The type a file's name for a type means (roadmap step 2.10): { type } for a key of types, or for a name of a
+		type that no other type has: its label, its prefix, a vendor part's part number or name, or one of its aliases,
+		compared by alias_key; { candidates }, the types in order, for a name that several have, as V or D; null for a
+		name that none has. Circuit.read reads a part's type with it, and notes each name that is not the key.
+	*/
+	static type_named(name) {
+		if (typeof name !== "string") return null;
+		if (Object.hasOwn(this.types, name)) return { type: name };
+		const types = this.#names().get(this.alias_key(name));
+		if (!types) return null;
+		return types.length === 1 ? { type: types[0] } : { candidates: types };
+	}
+
+	/*
+		The key of values that a file's name for a value of a part of this type means (roadmap step 2.10), as type_named:
+		{ key } for the key of a field or of the type's state, or for a name that only one of them has: a field's label,
+		an alias, its unit (ohm, ohms or its symbol) where no other field of the type has that unit, or value for the
+		type's main value (quick's first, or the first field); { candidates } for a name that several have; null for none.
+	*/
+	static field_named(type, name) {
+		const definition = this.types[type];
+		const words = (aliases) => aliases ? aliases.split(' ') : [];
+		const fields = definition.values.map((field) => ({ key: field.key, names: [field.label].concat(words(field.aliases)), unit: field.unit }));
+		if (definition.state) fields.push({ key: definition.state.key, names: words(definition.state.aliases), unit: "none" });
+		if (typeof name !== "string") return null;
+		if (fields.some((field) => field.key === name)) return { key: name };
+		const wanted = this.alias_key(name);
+		if (!wanted) return null;
+		const main = (definition.quick || definition.values.map((field) => field.key))[0];
+		const keys = [];
+		for (const field of fields) {
+			const unique = field.unit !== "none" && fields.filter((other) => other.unit === field.unit).length === 1;
+			const names = [field.key].concat(field.names, unique ? [field.unit, Units.name(field.unit), Units.symbols[field.unit]] : [], field.key === main ? ["value"] : []);
+			if (names.some((other) => this.alias_key(other) === wanted)) keys.push(field.key);
+		}
+		if (!keys.length) return null;
+		return keys.length === 1 ? { key: keys[0] } : { candidates: keys };
 	}
 
 	// A new part of a type at a grid point, with the next free id among the parts, and a named type's default name (default_name).
@@ -811,6 +893,27 @@ class Parts {
 
 	/////////// Helpers
 
+	// The names of every type (see type_named), built once: the types are fixed while the page runs.
+	static #names() {
+		if (this.#type_names) return this.#type_names;
+		const names = new Map();
+		const add = (name, type) => {
+			const key = this.alias_key(name);
+			if (!key) return;
+			if (!names.has(key)) names.set(key, []);
+			if (!names.get(key).includes(type)) names.get(key).push(type);
+		};
+		for (const [type, definition] of Object.entries(this.types)) {
+			for (const name of [type, definition.label, definition.prefix].concat(definition.aliases ? definition.aliases.split(' ') : [])) add(name, type);
+			if (definition.model) {
+				add(definition.model, type);
+				add(Models.diodes[definition.model].name, type);
+			}
+		}
+		this.#type_names = names;
+		return names;
+	}
+
 	static #source_symbol() {
 		return [{ line: [[0, 0], [1.2, 0]] }, { line: [[2.8, 0], [4, 0]] }, { circle: [2, 0, 0.8] }];
 	}
@@ -862,7 +965,7 @@ class Parts {
 	// The value fields of a part with a track (roadmap step 2.6): its resistance, its wiper's place, its power rating and its wiper's current rating.
 	static #track_fields(resistance_hint, position_hint) {
 		return [
-			{ key: "resistance", label: "Resistance", unit: "ohm", initial: 10e3, min: 1e-3, max: 1e12, hint: resistance_hint },
+			{ key: "resistance", label: "Resistance", unit: "ohm", initial: 10e3, min: 1e-3, max: 1e12, hint: resistance_hint, aliases: "r" },
 			{ key: "position", label: "Wiper", unit: "percent", initial: 50, min: 0, max: 100, step: 1, slider: true, hint: position_hint },
 			{ key: "rating", label: "Power rating", unit: "watt", initial: 0.25, min: 1e-3, max: 1e3, rating: true, hint: "Of the part you picked, for its whole track (Bourns). The tool warns when a stretch of the track carries more current than the whole track carries at this power." },
 			{ key: "wiper_rating", label: "Wiper current rating", unit: "ampere", initial: 0.1, min: 1e-6, max: 100, rating: true, hint: "From the datasheet of the part you picked. Bourns names 100 mA as common for wirewound and cermet parts." }

@@ -99,7 +99,7 @@ class Clipboard {
 
 	/*
 		A fragment from clipboard text: { fragment, notes }, notes listing what Circuit.read repaired; null when the text
-		is no circuit (not JSON, or JSON without format "circuit_simulator") or holds no part, wire, probe or note.
+		is no circuit (not JSON, or JSON that Circuit.recognized refuses) or holds no part, wire, probe or note.
 	*/
 	static read(text) {
 		let data = null;
@@ -109,7 +109,7 @@ class Clipboard {
 		catch (error) {
 			return null;
 		}
-		if (!data || typeof data !== "object" || data.format !== Circuit.format) return null;
+		if (!Circuit.recognized(data)) return null;
 		const read = Circuit.read(data);
 		const fragment = { parts: read.document.parts, wires: read.document.wires, probes: read.document.probes, notes: read.document.notes };
 		if (this.#empty(fragment)) return null;

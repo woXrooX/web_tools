@@ -3,17 +3,21 @@
 
 	File format, version 3. A saved .json and every circuit kept in the browser (Store.js) hold the same document, read
 	by the same loader (read), and so does the clipboard (Clipboard.js), with only parts, wires, probes and notes. Units
-	are SI and positions are grid units. A missing field takes its default.
-	format: "circuit_simulator". A file without it is not opened.
+	are SI and positions are grid units. A missing field takes its default. The format for AI (Spec.js, roadmap step
+	2.10) explains this format to an AI, from the same definitions: change both together.
+	format: "circuit_simulator". A file without it is not opened; one with that name written another way, as
+	"Circuit Simulator", is (recognized), and read notes it.
 	version: the version of this format the file was written in (see "Versions"). Default 1.
 	name: text, optional. Save writes it; Open names the new circuit after it, or after the file when it is missing.
 	parts: a list of { id, type, x, y, rotation, flip, values, name, series }.
-	part type: a key of Parts.types. Since roadmap step 2.6, potentiometer, trimmer and variable_resistor too, whose
-	values hold their wiper's place, position, in percent (0 to 100); a reader older than that leaves them out and says
-	so, as for any type it does not know, so the format stays version 3.
+	part type: a key of Parts.types; read also takes another name of a type that no other type has (see "Drift" below).
+	Since roadmap step 2.6, potentiometer, trimmer and variable_resistor too, whose values hold their wiper's place,
+	position, in percent (0 to 100); a reader older than that leaves them out and says so, as for any type it does not
+	know, so the format stays version 3.
 	part id: text, unique. Default: the type's prefix and the next free number, as R3.
 	part x and y: integers, the grid point that the part's terminal offsets (Parts.types) start from. Default 0.
-	part rotation: quarter turns clockwise on the screen, 0 to 3. Default 0.
+	part rotation: quarter turns clockwise on the screen, 0 to 3. Default 0. A multiple of 90 outside 0 to 3 is read as
+	degrees, and any other number outside them is brought within one turn, each with a note (roadmap step 2.10).
 	part flip: true when the part is mirrored left to right in its own frame, before its rotation (Parts.place); left
 	out when it is not. Default false. Since version 2.
 	part values: one number per field of the type (Parts.types[type].values), in that field's SI unit and range. A field that is missing, unreadable or out of its range takes its default (initial). A switch also has closed, true or false, default false. A push button's state is not saved: it starts released.
@@ -43,6 +47,15 @@
 	not a reason. Each bump adds the migration from the version before (#migrations[n] turns version n into n + 1), so
 	every older file opens. A file from a newer version opens with what this version understands, and read says so.
 	read never fixes anything silently: each kind of repair it makes adds a note, which the app shows.
+	Drift (roadmap step 2.10): read takes names and forms that drift from these where the intent is clear, so a slip
+	(an AI's, mostly) does not lose a part, and notes each: a type by its label, an alias, its prefix where no other
+	type has it, or a vendor part's part number or name (Parts.type_named); a value by its label, an alias (SPICE's
+	names of a source's parameters among them), its unit where no other value of the type has it, or value for the
+	main value (Parts.field_named); a value written as text (Units.read) or beside values, at the part's top level;
+	a rotation in degrees; a wire's points as path, from and to, start and end, or { x, y }; a net's name under
+	label, net, net_name or text (#name_keys); parts under components. A name that several types share is never
+	guessed: the part is left out, and so is any other key of a part that names nothing here, each with a note.
+	The format stays version 3: a file written with the real names reads exactly as before.
 	Version 2 (roadmap step 2.3) adds part flip. A version 1 reader would draw a flipped part unflipped, with its
 	terminals elsewhere, and so read another circuit; with version 2 it says the file is newer. A version 1 file has no
 	flipped part, so its migration changes nothing.
@@ -116,11 +129,26 @@ class Circuit {
 	// The engine options a document may store (see the format above).
 	static #option_keys = ["reltol", "vntol", "abstol", "chgtol", "gmin", "trtol"];
 
+	// The keys of a part in a file (see the format above). read leaves any other key out, and says so, unless it names a value.
+	static #part_keys = ["id", "type", "x", "y", "rotation", "flip", "values", "name", "series"];
+
+	// Keys a file may give a net label's or power symbol's name under (roadmap step 2.10): read, in this order, when name is missing.
+	static #name_keys = ["label", "net", "net_name", "text"];
+
 
 	/////////// APIs
 
 	static empty() {
 		return { format: this.format, version: this.version, parts: [], wires: [], probes: [], notes: [], settings: Object.assign({ options: {} }, this.settings_defaults), view: null };
+	}
+
+	/*
+		Whether data is a circuit of this tool: an object whose format is circuit_simulator, or that name written another
+		way, as "Circuit Simulator" or "circuit-simulator" (roadmap step 2.10), which read notes. Open and Paste take only
+		these (App.open_file, Clipboard.read).
+	*/
+	static recognized(data) {
+		return Boolean(data) && typeof data === "object" && !Array.isArray(data) && typeof data.format === "string" && Parts.alias_key(data.format) === this.format;
 	}
 
 	// A new document of an example, by its id in examples. Without an id, the first example: the LED board.
@@ -152,8 +180,14 @@ class Circuit {
 		if (version > this.version) notes.push("It was saved by a newer version of this tool (format version " + version + "). Anything this version does not understand was left out.");
 		let source = data;
 		for (let step = version; step < this.version; step++) source = this.#migrations[step](source);
+		// Drift (roadmap step 2.10): the format's name written another way (recognized), and parts under components.
+		if (typeof data.format === "string" && data.format !== this.format && this.recognized(data)) notes.push("Its format was written “" + data.format + "” and was read as " + this.format + '.');
+		const components = !Array.isArray(source.parts) && Array.isArray(source.components);
+		if (components) notes.push("Its parts were under “components” and were read as parts.");
 
 		const unknown_types = new Set();
+		// Names that several types have (Parts.type_named), so the part was left out: "V (DC voltage, Pulse voltage or Sine voltage)".
+		const ambiguous = new Set();
 		// Series that are none of Series.names, or on a part whose type has no series field.
 		const unseries = [];
 		const rounded = new Set();
@@ -164,6 +198,20 @@ class Circuit {
 		const unnamed = [];
 		const long_names = [];
 		const tidied = [];
+		/*
+			Drift (roadmap step 2.10), each read where the intent is clear and noted: a type or a value under another
+			name (Parts.type_named, field_named); a value beside values, at the part's top level; a value written as text;
+			a rotation in degrees, or in quarter turns outside 0 to 3; a net's name under another key. What has no meaning
+			here is left out and noted too.
+		*/
+		const type_names = [];
+		const value_names = [];
+		const moved = [];
+		const texts = [];
+		const left_out = [];
+		const degrees = [];
+		const turned = [];
+		const name_keys = [];
 		// A grid coordinate: kept when whole, rounded (and noted) when not, 0 (and noted) when unreadable, 0 when missing.
 		const integer = (value, owner) => {
 			if (Number.isInteger(value)) return value;
@@ -182,34 +230,98 @@ class Circuit {
 			return fallback;
 		};
 
-		for (const item of Array.isArray(source.parts) ? source.parts : []) {
+		for (const item of components ? source.components : Array.isArray(source.parts) ? source.parts : []) {
 			if (!item || typeof item !== "object") continue;
-			if (!Parts.types[item.type]) {
+			const found = Parts.type_named(item.type);
+			if (!found) {
 				unknown_types.add(String(item.type));
 				continue;
 			}
-			const definition = Parts.types[item.type];
-			const label = typeof item.id === "string" && item.id ? item.id : item.type;
-			const part = Parts.create(item.type, integer(item.x, label), integer(item.y, label), document.parts);
+			if (found.candidates) {
+				ambiguous.add(String(item.type) + " (" + this.#or(found.candidates.map((key) => Parts.types[key].label)) + ')');
+				continue;
+			}
+			const type = found.type;
+			const definition = Parts.types[type];
+			const label = typeof item.id === "string" && item.id ? item.id : type;
+			const part = Parts.create(type, integer(item.x, label), integer(item.y, label), document.parts);
 			part.id = keep_id(item, document.parts, part.id);
-			part.rotation = ((integer(item.rotation, label) % 4) + 4) % 4;
+			if (type !== item.type) type_names.push(part.id + " “" + item.type + "” as " + definition.label);
+			// Quarter turns clockwise; a multiple of 90 outside 0 to 3 is degrees.
+			const rotation = integer(item.rotation, label);
+			if (rotation >= 0 && rotation <= 3) {
+				part.rotation = rotation;
+			}
+			else if (rotation % 90 === 0) {
+				part.rotation = (rotation / 90 % 4 + 4) % 4;
+				degrees.push(part.id + ' ' + rotation + "° as " + part.rotation);
+			}
+			else {
+				part.rotation = (rotation % 4 + 4) % 4;
+				turned.push(part.id + ' ' + rotation + " as " + part.rotation);
+			}
 			if (item.flip === true) part.flip = true;
 			else if (item.flip !== undefined && item.flip !== false) reset.push(part.id + " flip");
-			if (item.series !== undefined && Parts.series_field(item.type) && Series.known(item.series)) part.series = item.series;
+			if (item.series !== undefined && Parts.series_field(type) && Series.known(item.series)) part.series = item.series;
 			else if (item.series !== undefined) unseries.push(part.id + " (" + String(item.series) + ')');
-			const values = item.values && typeof item.values === "object" ? item.values : {};
-			for (const field of definition.values) {
-				const value = values[field.key];
-				if (Number.isFinite(value) && value >= field.min && value <= field.max) part.values[field.key] = value;
-				else if (value !== undefined) reset.push(part.id + ' ' + field.label.toLowerCase());
+			// A net's name under another key, read when name is missing.
+			const name_key = definition.named && item.name === undefined ? this.#name_keys.find((key) => typeof item[key] === "string") : undefined;
+			const given_name = name_key ? item[name_key] : item.name;
+			if (name_key) name_keys.push(part.id + ' ' + name_key);
+
+			/*
+				Values: those in values, then any other key of the part, which may be a value written beside values. Each
+				name is read by Parts.field_named; a key's own name comes before another name of it, so a value given
+				twice keeps the one under its key.
+			*/
+			const values = item.values && typeof item.values === "object" && !Array.isArray(item.values) ? item.values : {};
+			const entries = [];
+			for (const key of Object.keys(values)) entries.push({ name: key, value: values[key], beside: false });
+			for (const key of Object.keys(item)) {
+				if (!this.#part_keys.includes(key) && key !== name_key) entries.push({ name: key, value: item[key], beside: true });
 			}
-			if (definition.state && !definition.state.momentary && typeof values[definition.state.key] === "boolean") part.values[definition.state.key] = values[definition.state.key];
+			for (const entry of entries) entry.named = Parts.field_named(type, entry.name);
+			entries.sort((a, b) => Number(!a.named || a.named.key !== a.name) - Number(!b.named || b.named.key !== b.name));
+			const taken = new Map();
+			for (const entry of entries) {
+				if (!entry.named) left_out.push(part.id + ' ' + entry.name);
+				else if (entry.named.candidates) left_out.push(part.id + ' ' + entry.name + " (" + this.#or(entry.named.candidates.map((key) => this.#value_label(type, key))) + '?)');
+				else if (taken.has(entry.named.key)) left_out.push(part.id + ' ' + entry.name + " (given twice)");
+				else taken.set(entry.named.key, entry);
+			}
+			const state = definition.state;
+			for (const [key, entry] of taken) {
+				const field = definition.values.find((other) => other.key === key);
+				const what = this.#value_label(type, key);
+				if (entry.name !== key) value_names.push(part.id + " “" + entry.name + "” as " + what);
+				if (entry.beside) moved.push(part.id + ' ' + what);
+				// A push button's state is not read: it starts released.
+				if (!field) {
+					if (state.momentary) continue;
+					if (typeof entry.value === "boolean") part.values[key] = entry.value;
+					else reset.push(part.id + ' ' + what);
+					continue;
+				}
+				let value = entry.value;
+				if (typeof value === "string") {
+					const typed = field.suffix && value.trim().endsWith(field.suffix) ? value.trim().slice(0, -field.suffix.length) : value;
+					const read = Units.read(typed, field.unit);
+					if (read.problem) {
+						reset.push(part.id + ' ' + what + " (“" + value + "”: " + read.problem.replace(/\.$/, '') + ')');
+						continue;
+					}
+					value = read.value;
+					texts.push(part.id + ' ' + what + " “" + entry.value + "” as " + Units.format(value, field.unit) + (field.suffix || ''));
+				}
+				if (Number.isFinite(value) && value >= field.min && value <= field.max) part.values[key] = value;
+				else reset.push(part.id + ' ' + what);
+			}
 			if (definition.valid && definition.valid(part.values)) {
 				reset.push(part.id + ": " + definition.valid(part.values));
 				for (const field of definition.values) part.values[field.key] = field.initial;
 			}
 			if (definition.named) {
-				const name = Parts.clean_name(item.name);
+				const name = Parts.clean_name(given_name);
 				if (!name) {
 					part.name = part.id;
 					unnamed.push(part.id);
@@ -220,25 +332,30 @@ class Circuit {
 				}
 				else {
 					part.name = name;
-					if (name !== item.name) tidied.push(part.id);
+					if (name !== given_name) tidied.push(part.id);
 				}
 			}
 			document.parts.push(part);
 		}
 
 		let broken_wires = 0;
+		// Drift (roadmap step 2.10): a wire's points given another way, as from and to, or as { x, y }.
+		const wire_forms = [];
 		for (const item of Array.isArray(source.wires) ? source.wires : []) {
-			if (!item || typeof item !== "object" || !Array.isArray(item.points)) {
+			const given = item && typeof item === "object" ? this.#wire_points(item) : null;
+			if (!given) {
 				broken_wires++;
 				continue;
 			}
 			const label = typeof item.id === "string" && item.id ? item.id : "a wire";
-			const points = this.simplify(item.points.filter((point) => Array.isArray(point) && point.length === 2).map((point) => [integer(point[0], label), integer(point[1], label)]));
+			const points = this.simplify(given.points.map((point) => [integer(point[0], label), integer(point[1], label)]));
 			if (points.length < 2) {
 				broken_wires++;
 				continue;
 			}
-			document.wires.push({ id: keep_id(item, document.wires, this.#free_id('W', document.wires)), points: points });
+			const wire = { id: keep_id(item, document.wires, this.#free_id('W', document.wires)), points: points };
+			if (given.form) wire_forms.push(wire.id + " (" + given.form + ')');
+			document.wires.push(wire);
 		}
 
 		for (const item of Array.isArray(source.probes) ? source.probes : []) {
@@ -288,6 +405,16 @@ class Circuit {
 		if (view && Number.isFinite(view.x) && Number.isFinite(view.y) && Number.isFinite(view.zoom) && view.zoom > 0) document.view = { x: view.x, y: view.y, zoom: view.zoom };
 
 		if (unknown_types.size) notes.push("Parts of types this version does not know were left out: " + Array.from(unknown_types).join(", ") + '.');
+		if (ambiguous.size) notes.push("These part types could each mean several types, so their parts were left out: " + Array.from(ambiguous).join("; ") + '.');
+		if (type_names.length) notes.push("These part types were written another way and were read as: " + type_names.join("; ") + '.');
+		if (value_names.length) notes.push("These values were under other names and were read as: " + value_names.join("; ") + '.');
+		if (moved.length) notes.push("These values were beside values, not in it, and were read as values: " + moved.join(", ") + '.');
+		if (texts.length) notes.push("These values were written as text and were read as numbers: " + texts.join("; ") + '.');
+		if (left_out.length) notes.push("These keys mean nothing here and were left out: " + left_out.join(", ") + '.');
+		if (degrees.length) notes.push("These rotations were in degrees and became quarter turns: " + degrees.join(", ") + '.');
+		if (turned.length) notes.push("These rotations were outside 0 to 3 quarter turns and were brought within one turn: " + turned.join(", ") + '.');
+		if (name_keys.length) notes.push("These net names were under another key and were read as name: " + name_keys.join(", ") + '.');
+		if (wire_forms.length) notes.push("These wires gave their points another way and were read as points: " + wire_forms.join(", ") + '.');
 		if (broken_wires) notes.push(broken_wires + (broken_wires === 1 ? " wire had" : " wires had") + " fewer than two points and " + (broken_wires === 1 ? "was" : "were") + " left out.");
 		if (reset.length) notes.push("These values were out of range, unreadable or did not fit together, so they took their defaults: " + reset.join("; ") + '.');
 		if (rounded.size) notes.push("These were not on whole grid points and were moved to the nearest: " + Array.from(rounded).join(", ") + '.');
@@ -819,6 +946,57 @@ class Circuit {
 		const taken = new Set(items.map((item) => item.id));
 		while (taken.has(prefix + number)) number++;
 		return prefix + number;
+	}
+
+	// A list in words: "a", "a or b", "a, b or c".
+	static #or(items) {
+		return items.length < 2 ? items.join('') : items.slice(0, -1).join(", ") + " or " + items[items.length - 1];
+	}
+
+	// A key of a part's values as read's notes name it: its field's label in lower case, as "high time"; a state by its key, as closed.
+	static #value_label(type, key) {
+		const field = Parts.types[type].values.find((other) => other.key === key);
+		return field ? field.label.toLowerCase() : key;
+	}
+
+	/*
+		A wire's points as read takes them: { points, form }, points the [x, y] pairs as given, form null or the other
+		way the file gave them (roadmap step 2.10): path for points, from and to, start and end, or { x, y } points.
+		A point that is none of these is left out, as before; null when the wire gives no list of points.
+	*/
+	static #wire_points(item) {
+		let given = item.points;
+		let form = null;
+		if (!Array.isArray(given)) {
+			if (Array.isArray(item.path)) {
+				given = item.path;
+				form = "path";
+			}
+			else if (item.from !== undefined && item.to !== undefined) {
+				given = [item.from, item.to];
+				form = "from and to";
+			}
+			else if (item.start !== undefined && item.end !== undefined) {
+				given = [item.start, item.end];
+				form = "start and end";
+			}
+			else {
+				return null;
+			}
+		}
+		const points = [];
+		let objects = false;
+		for (const point of given) {
+			if (Array.isArray(point) && point.length === 2) {
+				points.push(point);
+			}
+			else if (point && typeof point === "object" && point.x !== undefined && point.y !== undefined) {
+				points.push([point.x, point.y]);
+				objects = true;
+			}
+		}
+		if (objects) form = (form ? form + " with " : '') + "{ x, y } points";
+		return { points: points, form: form };
 	}
 
 	/*
