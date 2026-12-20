@@ -11,7 +11,9 @@
 	plus VNTOL (voltages) or ABSTOL (currents) in the last iteration, (2) no device limited its voltage, and (3) every
 	nonlinear device's true current at the solution matches the linear prediction the solve used, within RELTOL times
 	the current plus ABSTOL: that difference is exactly the KCL imbalance the device leaves at its nodes (SPICE's
-	device convergence test, ngspice-47 dioconv.c). Linear devices satisfy their equations exactly.
+	device convergence test, ngspice-47 dioconv.c), and no supply moved its mode (roadmap step 3.2: a bench supply's
+	constant voltage and constant current, solved as an active set, Devices.js). Linear devices satisfy their
+	equations exactly. A supply whose mode leaves the matrix singular takes another mode, and the solve goes on.
 
 	DC operating point: Newton-Raphson; if it fails, dynamic gmin stepping, then Gillespie source stepping, as in
 	ngspice-47 (src/spicelib/analysis/cktop.c). If all fail, the failure is reported; no partial answer is shown.
@@ -56,10 +58,13 @@ class Engine {
 	*/
 	static defaults = { reltol: 1e-3, vntol: 1e-6, abstol: 1e-12, chgtol: 1e-14, gmin: 1e-12, trtol: 7, itl1: 100, itl2: 50, itl4: 10, dc_method: "auto", solver: "sparse" };
 
-	static #kinds = { resistor: Resistor, track: Track, capacitor: Capacitor, inductor: Inductor, source: Source, switch: Switch, diode: Diode };
+	static #kinds = { resistor: Resistor, track: Track, capacitor: Capacitor, inductor: Inductor, source: Source, supply: Supply, switch: Switch, diode: Diode };
 
 	// The values of each kind of element that can change while it runs (set_values, changes); anything else about an element is its structure.
-	static #values = { resistor: ["resistance"], track: ["resistance"], capacitor: ["capacitance"], inductor: ["inductance"], source: ["waveform"], switch: ["closed"], diode: [] };
+	static #values = { resistor: ["resistance"], track: ["resistance"], capacitor: ["capacitance"], inductor: ["inductance"], source: ["waveform", "resistance"], supply: ["voltage", "current"], switch: ["closed"], diode: [] };
+
+	// How many times one Newton-Raphson solve lets devices relax a singular matrix (#newton): a supply may need two moves, from constant voltage to constant current and on to unregulated, and a circuit two supplies.
+	static #relax_limit = 4;
 
 	// A step is accepted when the truncation error allows at least this fraction of it (dctran.c: 0.9).
 	static #accept_fraction = 0.9;
@@ -79,8 +84,8 @@ class Engine {
 	/*
 		What differs between the netlist a simulation runs and a new one, as set_values takes it (roadmap step 2.6):
 		[{ id, values }], each with only the values that changed, or [] when none did; null when they differ in anything
-		but values (#values): the node count, or an element's id, kind, nodes, a source's type or a diode's model, or the
-		elements' order. Values are compared exactly, as stored.
+		but values (#values): the node count, or an element's id, kind, nodes, a source's type or whether it has a series
+		resistance (roadmap step 3.2), a diode's model, or the elements' order. Values are compared exactly, as stored.
 	*/
 	static changes(running, next) {
 		if (running.node_count !== next.node_count || running.elements.length !== next.elements.length) return null;
@@ -90,7 +95,7 @@ class Engine {
 			const after = next.elements[index];
 			if (before.id !== after.id || before.kind !== after.kind || before.nodes.length !== after.nodes.length) return null;
 			if (before.nodes.some((node, place) => node !== after.nodes[place])) return null;
-			if (before.kind === "source" && before.type !== after.type) return null;
+			if (before.kind === "source" && (before.type !== after.type || (typeof before.resistance === "number") !== (typeof after.resistance === "number"))) return null;
 			if (before.kind === "diode" && JSON.stringify(before.model) !== JSON.stringify(after.model)) return null;
 			const values = {};
 			for (const key of this.#values[after.kind] || [])
@@ -459,15 +464,25 @@ class Engine {
 				if (this.#kinds_of_unknowns[row] === 'v') this.matrix.add(row, row, this.#gshunt);
 	}
 
-	// Newton-Raphson from the present solution. Returns { ok } or { ok: false, singular, unknown }.
+	/*
+		Newton-Raphson from the present solution. Returns { ok } or { ok: false, singular, unknown }. A singular matrix
+		ends it, unless a device can take other equations (relax: a supply's mode, Devices.js), at most #relax_limit
+		times in a solve: then it goes on from the same solution, which no solve has moved, so it has not converged.
+	*/
 	#newton(limit) {
 		const options = this.options;
 		let moved_little = false;
+		let relaxed = 0;
 		for (let iteration = 0; iteration < limit; iteration++) {
 			this.#load();
 			this.stats.iterations++;
 			if (iteration > 0 && moved_little && !this.limited && !this.unconverged) return { ok: true };
 			const singular = this.matrix.solve(this.rhs, this.#next);
+			if (singular !== null && relaxed < Engine.#relax_limit && this.#relax()) {
+				relaxed++;
+				moved_little = false;
+				continue;
+			}
 			if (singular !== null) return { ok: false, singular: true, unknown: singular };
 			moved_little = true;
 			for (let row = 0; row < this.unknowns; row++) {
@@ -486,6 +501,14 @@ class Engine {
 	#sync() {
 		for (const device of this.devices)
 			if (device.sync) device.sync(this);
+	}
+
+	// Every device that can take other equations after a singular matrix takes them (#newton); whether any did.
+	#relax() {
+		let moved = false;
+		for (const device of this.devices)
+			if (device.relax && device.relax(this)) moved = true;
+		return moved;
 	}
 
 	// ngspice-47 dynamic_gmin: a conductance from every node to ground, from 1e-3 S down to GMIN, then none.

@@ -23,7 +23,12 @@
 
 	Every check is union-find over the graph whose nodes are circuit nodes and whose edges are devices.
 	Netlist elements: { id, kind, nodes, ... } with kind resistor, track (a potentiometer's track: resistance 0 or more),
-	capacitor, inductor, source (type voltage or current), switch (closed true or false) or diode. Node 0 is ground.
+	capacitor, inductor, source (type voltage or current), supply, switch (closed true or false) or diode. Node 0 is ground.
+	Bench instruments (roadmap step 3.2): an ideal ammeter is a 0 Ω track with ammeter set, a short, and its loops are
+	named so. A supply (a bench supply, an ohmmeter's test current) is a DC path, as its constant voltage is, but
+	closes no loop of voltage sources: across a short, an ideal source or an inductor it holds its current instead, and
+	the engine finds that mode (Devices.js). A voltage source with a series resistance (a function generator's output
+	resistance) is a DC path and no short.
 */
 class Topology {
 	/////////////////////////// Static
@@ -86,8 +91,11 @@ class Topology {
 			if (this.#find(loops, element.nodes[0]) === this.#find(loops, element.nodes[1])) {
 				const path = this.#path(voltage_like.filter((other) => other !== element), element.nodes[0], element.nodes[1]);
 				const loop = [element.id].concat(path);
-				const shorted = voltage_like.some((other) => other.kind === "track" && loop.includes(other.id));
-				const message = shorted ? "A potentiometer turned to the end of its travel is 0 Ω there, a short, and it closes a loop with voltage sources, closed switches or other such shorts, so the voltages around it contradict each other or the current around it is not defined." : "Voltage sources and closed switches form a loop, so the voltages around it contradict each other or the current around it is not defined.";
+				const ammeter = voltage_like.some((other) => other.ammeter && loop.includes(other.id));
+				const shorted = voltage_like.some((other) => other.kind === "track" && !other.ammeter && loop.includes(other.id));
+				let message = "Voltage sources and closed switches form a loop, so the voltages around it contradict each other or the current around it is not defined.";
+				if (shorted) message = "A potentiometer turned to the end of its travel is 0 Ω there, a short, and it closes a loop with voltage sources, closed switches or other such shorts, so the voltages around it contradict each other or the current around it is not defined.";
+				if (ammeter) message = "An ideal ammeter is 0 Ω, a short, and it closes a loop with voltage sources, closed switches or other such shorts: the current around it is not defined. An ammeter goes in series with what it measures; the 34461A's shunt would limit the current.";
 				errors.push({ message: message, nodes: element.nodes.slice(), elements: loop });
 				continue;
 			}
@@ -137,7 +145,7 @@ class Topology {
 	}
 
 	static #voltage_like(element) {
-		if (element.kind === "source") return element.type === "voltage";
+		if (element.kind === "source") return element.type === "voltage" && !(element.resistance > 0);
 		if (element.kind === "switch") return element.closed;
 		// A potentiometer's track at 0 Ω is a short, as a closed switch is (roadmap step 2.6).
 		if (element.kind === "track") return element.resistance === 0;

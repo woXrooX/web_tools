@@ -2,7 +2,7 @@
 	circuit_simulator: the validation tests of the analog engine (protocol: "VALIDATION").
 
 	Every test builds a circuit, runs the engine and compares it with an answer that does not come from this engine:
-	- closed form: an exact solution of the same equations (a voltage divider, the Lambert W solution of a diode and resistor, the responses of RC, RL and RLC circuits to a ramp, an RC network switched at a known instant, and circuits whose values change while they run, roadmap step 2.6: a potentiometer divider turned, a capacitor and an inductor changed, free or held by an ideal source);
+	- closed form: an exact solution of the same equations (a voltage divider, the Lambert W solution of a diode and resistor, the responses of RC, RL and RLC circuits to a ramp, an RC network switched at a known instant, and circuits whose values change while they run, roadmap step 2.6: a potentiometer divider turned, a capacitor and an inductor changed, free or held by an ideal source; and the bench instruments, roadmap step 3.2: a meter loading a high-impedance divider, its shunt and its test current, and a bench supply moving from constant voltage to constant current and back, at DC and while it runs);
 	- reference: the same netlist run in ngspice-47 (Reference.js, made by Reference/make_reference.py);
 	- conservation: at every accepted point of every transient, Kirchhoff's current law at every node and the power balance of all devices (Tellegen's theorem), from the devices' own measurements;
 	- structure: circuits with no solution must be refused with the right message, and risky ones warned about.
@@ -45,6 +45,10 @@ class Validation {
 		{ id: "tran_capacitor_held", group: "Closed form", title: "Capacitor changed across a source", about: "1 µF across an ideal 5 V source, with 1 kΩ, changed to 3 µF while it runs: the source moves the charge (3 µF − 1 µF) × 5 V in one instant, then the capacitor current is zero again." },
 		{ id: "tran_inductor_kept", group: "Closed form", title: "Inductor changed while running", about: "5 V through 100 Ω into 10 mH, changed to 20 mH, then to 5 mH, while it runs: the inductor keeps its flux linkage, so its current jumps to φ / L, then settles with the new time constant." },
 		{ id: "tran_inductor_held", group: "Closed form", title: "Inductor changed under a current source", about: "10 mH carrying an ideal 10 mA, changed to 30 mH while it runs: its flux linkage must rise by (30 mH − 10 mH) × 10 mA, and one voltage impulse puts it there in one instant; then its voltage is zero again." },
+		{ id: "dc_meter", group: "Closed form", title: "Meter on a high-impedance divider", about: "10 V across 10 MΩ and 10 MΩ, read at the middle by the Keysight 34461A's 10 MΩ input: the loaded divider's 10 V × 5 MΩ / 15 MΩ, 3.33333 V, not the 5 V it has alone. And its other inputs: 5 V through 1 kΩ and its 1 mA range, a 110 Ω shunt, carries 5 V / 1110 Ω; its 10 kΩ range drives 100 µA through 4.7 kΩ, 470 mV." },
+		{ id: "dc_supply", group: "Closed form", title: "Bench supply from constant voltage to constant current", about: "A supply of 5 V limited to 100 mA into loads from 1 kΩ to 1 Ω: V = min(5 V, 100 mA × R) and I = min(5 V / R, 100 mA), constant voltage down to 50 Ω, constant current below it, at 50 Ω itself and a millionth to either side. Shorted, by a closed switch or an inductor at DC, it holds 100 mA at 0 V; across an ideal 3 V source it pushes its 100 mA into it, and across 7 V it carries none: it sources current only." },
+		{ id: "tran_supply_step", group: "Closed form", title: "Bench supply into a step of load", about: "5 V limited to 100 mA across 100 µF and 100 Ω, whose resistance steps to 25 Ω at 1.025 ms: at once the supply moves from constant voltage to constant current, and the capacitor falls from 5 V toward 100 mA × 25 Ω = 2.5 V with a time constant of 2.5 ms." },
+		{ id: "tran_supply_charging", group: "Closed form", title: "Bench supply charging a capacitor", about: "A supply limited to 100 mA, turned from 0 V to 5 V at 0.625 ms, into 10 Ω and 1000 µF: constant current, the capacitor rising at 100 V/s, until it reaches 4 V at 40.625 ms, then constant voltage, the rest of the charge with a time constant of 10 ms." },
 		{ id: "dc_diode_ngspice", group: "ngspice", title: "Diode operating point", about: "The Lambert W circuit, run in ngspice." },
 		{ id: "dc_led_ngspice", group: "ngspice", title: "LED operating point", about: "Würth 151053RS03000 red LED and 150 Ω from 5 V." },
 		{ id: "tran_rc_ngspice", group: "ngspice", title: "RC charging", about: "The RC circuit above, run in ngspice." },
@@ -54,7 +58,7 @@ class Validation {
 		{ id: "tran_rectifier_ngspice", group: "ngspice", title: "Half-wave rectifier", about: "5 V 1 kHz sine, 1N4148, 10 µF and 1 kΩ." },
 		{ id: "tran_led_pulse_ngspice", group: "ngspice", title: "Pulsed LED", about: "0 to 5 V pulses through 150 Ω into the red LED." },
 		{ id: "dc_methods", group: "Solver", title: "Gmin and source stepping", about: "The LED circuit solved by each DC fallback alone must give the Newton-Raphson answer." },
-		{ id: "structure", group: "Solver", title: "Circuits with no solution", about: "No ground, a node with no DC path, a loop of voltage sources, a loop of inductors, a source shorted by a potentiometer at the end of its travel, and two risky switches." },
+		{ id: "structure", group: "Solver", title: "Circuits with no solution", about: "No ground, a node with no DC path, a loop of voltage sources, a loop of inductors, a source shorted by a potentiometer at the end of its travel or by an ideal ammeter, and two risky switches. A bench supply across a short and a generator's output resistance are none." },
 		{ id: "sparse_dense", group: "Solver", title: "Sparse LU against dense LU", about: "Every run of the engine that the tests above make, once with the sparse LU the engine uses and once with the dense LU: the same counts and time points, and every voltage and current agreeing to nine significant digits." },
 		{ id: "sparse_matrices", group: "Solver", title: "Sparse LU on random and singular matrices", about: "Seeded random matrices (xorshift32, seed 20261202) of 1 to 30 unknowns, with symmetric and unsymmetric patterns, missing diagonal entries and values over six decades: sparse and dense solutions agree within the bound of round-off, also when new values reuse the pivots. A pivot that becomes too small is chosen again. Singular matrices and circuits are reported." },
 		{ id: "orderings", group: "Solver", title: "Block triangular form and minimum degree", about: "A driven RC ladder splits into three blocks and factors with no fill-in, as does a star of 400 branches from one node; a 20 by 20 grid fills in less than its band; random patterns give block upper triangular forms and orderings that are permutations." }
@@ -84,7 +88,10 @@ class Validation {
 		tran_capacitor_kept: { netlist: "capacitor_kept", stop: 8e-3, max_step: 8e-6, changes: [{ at: 1.01e-3, changes: [{ id: "C1", values: { capacitance: 2e-6 } }] }, { at: 6.01e-3, changes: [{ id: "C1", values: { capacitance: 0.5e-6 } }] }] },
 		tran_capacitor_held: { netlist: "capacitor_held", stop: 1e-3, max_step: 1e-3 / 240, changes: [{ at: 1e-4, changes: [{ id: "C1", values: { capacitance: 3e-6 } }] }] },
 		tran_inductor_kept: { netlist: "inductor_kept", stop: 1e-3, max_step: 1e-6, changes: [{ at: 0.10125e-3, changes: [{ id: "L1", values: { inductance: 20e-3 } }] }, { at: 0.60125e-3, changes: [{ id: "L1", values: { inductance: 5e-3 } }] }] },
-		tran_inductor_held: { netlist: "inductor_held", stop: 1e-3, max_step: 1e-3 / 240, changes: [{ at: 1e-4, changes: [{ id: "L1", values: { inductance: 30e-3 } }] }] }
+		tran_inductor_held: { netlist: "inductor_held", stop: 1e-3, max_step: 1e-3 / 240, changes: [{ at: 1e-4, changes: [{ id: "L1", values: { inductance: 30e-3 } }] }] },
+		// Roadmap step 3.2: a bench supply's load steps, and its voltage is turned up, each halfway between two of the 401 times.
+		tran_supply_step: { netlist: "supply_step", stop: 20e-3, max_step: 20e-6, changes: [{ at: 1.025e-3, changes: [{ id: "R1", values: { resistance: 25 } }] }] },
+		tran_supply_charging: { netlist: "supply_charging", stop: 0.1, max_step: 100e-6, changes: [{ at: 0.625e-3, changes: [{ id: "PS1", values: { voltage: 5 } }] }] }
 	};
 
 	// The ngspice transient tests: the reference in Reference.js and the circuit it ran, with the reference's span and largest step.
@@ -264,6 +271,84 @@ class Validation {
 				{ label: "Inductor voltage after it", value: worst, limit: Engine.defaults.vntol, unit: "volt", passed: worst <= Engine.defaults.vntol }
 			].concat(this.#conservation_checks(run));
 		},
+		// Roadmap step 3.2: the bench instruments, a meter's loading and a supply's two modes, against their closed forms.
+		dc_meter: () => {
+			const meter = Models.meters["34461A"];
+			const divider = this.#operating_point(this.#netlists.meter_divider());
+			const loaded = 10e6 * meter.input_resistance / (10e6 + meter.input_resistance);
+			const range = meter.current_ranges.find((entry) => entry.range === 1e-3);
+			const shunt = this.#operating_point(this.#netlists.meter_shunt());
+			const ohms = meter.resistance_ranges.find((entry) => entry.range === 10e3);
+			const test = this.#operating_point(this.#netlists.meter_ohms());
+			return [
+				this.#dc_check("V(middle), the meter's reading", divider.measure("MM1").voltage, 10 * loaded / (10e6 + loaded), 1e-6, Engine.defaults.vntol, "volt"),
+				this.#dc_check("I into its input, the current it draws", divider.measure("MM1").current, 10 * loaded / (10e6 + loaded) / meter.input_resistance, 1e-6, Engine.defaults.abstol, "ampere"),
+				this.#dc_check("I through the 1 mA range's shunt", shunt.measure("MM1").current, 5 / (1000 + range.burden / range.range), 1e-6, Engine.defaults.abstol, "ampere"),
+				this.#dc_check("V across 4.7 kΩ at the 10 kΩ range's test current", test.measure("MM1").voltage, ohms.current * 4700, 1e-6, Engine.defaults.vntol, "volt"),
+				{ label: "Ohms: the test current flows", value: test.measure("MM1").mode, limit: "cc", unit: "none", passed: test.measure("MM1").mode === "cc" },
+				this.#conservation_check(divider)
+			];
+		},
+		dc_supply: () => {
+			const checks = [];
+			const limit = 0.1;
+			const set = 5;
+			const crossing = set / limit;
+			for (const load of [1000, 100, crossing * (1 + 1e-6), crossing, crossing * (1 - 1e-6), 25, 10, 1]) {
+				const engine = this.#operating_point(this.#netlists.supply_load(load));
+				const reading = engine.measure("PS1");
+				const name = Units.readout(load, "ohm", 7);
+				checks.push(this.#dc_check("V at " + name, reading.voltage, Math.min(set, limit * load), 1e-6, Engine.defaults.vntol, "volt"));
+				checks.push(this.#dc_check("I at " + name, -reading.current, Math.min(set / load, limit), 1e-6, Engine.defaults.abstol, "ampere"));
+				const mode = load >= crossing ? "cv" : "cc";
+				checks.push({ label: "Mode at " + name, value: reading.mode, limit: mode, unit: "none", passed: reading.mode === mode });
+			}
+			const dc = (value) => ({ shape: "dc", value: value });
+			const across = [
+				["shorted by a closed switch", { id: "S1", kind: "switch", nodes: [1, 0], closed: true }, 0, limit, "cc"],
+				["across an inductor at DC", { id: "L1", kind: "inductor", nodes: [1, 0], inductance: 1e-3 }, 0, limit, "cc"],
+				["across an ideal 3 V source", { id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: dc(3) }, 3, limit, "cc"],
+				["across an ideal 7 V source", { id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: dc(7) }, 7, 0, "unregulated"]
+			];
+			for (const [label, element, voltage, current, mode] of across) {
+				const engine = this.#operating_point({ node_count: 2, elements: [{ id: "PS1", kind: "supply", nodes: [1, 0], voltage: set, current: limit }, element] });
+				const reading = engine.measure("PS1");
+				checks.push(this.#dc_check("V, " + label, reading.voltage, voltage, 1e-6, Engine.defaults.vntol, "volt"));
+				checks.push(this.#dc_check("I, " + label, -reading.current, current, 1e-6, Engine.defaults.abstol, "ampere"));
+				checks.push({ label: "Mode, " + label, value: reading.mode, limit: mode, unit: "none", passed: reading.mode === mode });
+			}
+			return checks;
+		},
+		tran_supply_step: () => {
+			const span = this.#closed_runs.tran_supply_step;
+			const run = this.#stepped(this.#netlists.supply_step(), span, { v: (engine) => engine.voltage(1), mode: (engine) => engine.measure("PS1").mode });
+			const at = span.changes[0].at;
+			const exact = (time) => time <= at ? 5 : 2.5 + 2.5 * Math.exp(-(time - at) / (25 * 100e-6));
+			const after = run.samples.slice(run.marks[0]);
+			const before = run.samples.slice(0, run.marks[0]);
+			const held = after.every((sample) => sample.mode === "cc") && before.every((sample) => sample.mode === "cv");
+			return [
+				this.#closed_curve(run, 'v', "V(load)", exact, span.stop, "volt"),
+				{ label: "Constant voltage before the step, constant current from it", value: held ? "so" : "not so", limit: "so", unit: "none", passed: held }
+			].concat(this.#conservation_checks(run));
+		},
+		tran_supply_charging: () => {
+			const span = this.#closed_runs.tran_supply_charging;
+			const run = this.#stepped(this.#netlists.supply_charging(), span, { v: (engine) => engine.voltage(2), mode: (engine) => engine.measure("PS1").mode });
+			const on = span.changes[0].at;
+			// Constant current: C dv/dt = I. It ends where the supply's voltage reaches its setting: v + I R = V.
+			const changes = on + 1000e-6 * (5 - 0.1 * 10) / 0.1;
+			const exact = (time) => time <= on ? 0 : time <= changes ? 0.1 * (time - on) / 1000e-6 : 5 - 0.1 * 10 * Math.exp(-(time - changes) / (10 * 1000e-6));
+			// The first point in constant voltage, after the last in constant current: it may be at most one step past the change.
+			const index = run.samples.findIndex((sample, place) => place > run.marks[0] && sample.mode === "cv");
+			const first = index > 0 ? run.samples[index] : null;
+			const step = first ? first.time - run.samples[index - 1].time : 0;
+			const moved = first !== null && run.samples[index - 1].time <= changes && first.time >= changes;
+			return [
+				this.#closed_curve(run, 'v', "V(C)", exact, span.stop, "volt"),
+				{ label: "From constant current to constant voltage within one step of " + this.format(changes, "second"), value: first ? this.format(first.time, "second") + ", step " + this.format(step, "second") : "never", limit: "within its step", unit: "none", passed: moved }
+			].concat(this.#conservation_checks(run));
+		},
 		dc_diode_ngspice: () => {
 			const engine = this.#operating_point(this.#netlists.diode_dc());
 			const reference = Reference.data.diode_dc.values;
@@ -315,6 +400,13 @@ class Validation {
 				return check.errors.length + check.warnings.length;
 			});
 			checks.push({ label: "A potentiometer at 0 % and 100 % in a divider passes", value: ends[0] + ends[1], limit: 0, unit: "none", passed: ends[0] + ends[1] === 0 });
+			// Roadmap step 3.2: a bench supply holds its current across a short, and a source with an output resistance is none.
+			const passes = (label, netlist) => {
+				const check = Topology.check(netlist);
+				checks.push({ label: label, value: check.errors.length + check.warnings.length, limit: 0, unit: "none", passed: check.errors.length + check.warnings.length === 0 });
+			};
+			passes("A bench supply shorted by a closed switch passes", { node_count: 2, elements: [{ id: "PS1", kind: "supply", nodes: [1, 0], voltage: 5, current: 0.1 }, { id: "S1", kind: "switch", nodes: [1, 0], closed: true }] });
+			passes("A generator's 50 Ω across an ideal source passes", { node_count: 2, elements: [{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: dc(1) }, { id: "FG1", kind: "source", type: "voltage", nodes: [1, 0], waveform: dc(2), resistance: 50 }] });
 			return checks;
 		},
 		sparse_dense: () => {
@@ -600,6 +692,42 @@ class Validation {
 			{ id: "I1", kind: "source", type: "current", nodes: [0, 1], waveform: { shape: "dc", value: 10e-3 } },
 			{ id: "L1", kind: "inductor", nodes: [1, 0], inductance: 10e-3 }
 		] }),
+		// Roadmap step 3.2: the 34461A's inputs, as the multimeter part makes them (Parts.js), and a bench supply.
+		meter_divider: () => ({ node_count: 3, elements: [
+			{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: 10 } },
+			{ id: "R1", kind: "resistor", nodes: [1, 2], resistance: 10e6 },
+			{ id: "R2", kind: "resistor", nodes: [2, 0], resistance: 10e6 },
+			{ id: "MM1", kind: "resistor", nodes: [2, 0], resistance: Models.meters["34461A"].input_resistance }
+		] }),
+		meter_shunt: () => {
+			const range = Models.meters["34461A"].current_ranges.find((entry) => entry.range === 1e-3);
+			return { node_count: 3, elements: [
+				{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: 5 } },
+				{ id: "R1", kind: "resistor", nodes: [1, 2], resistance: 1000 },
+				{ id: "MM1", kind: "track", nodes: [2, 0], resistance: range.burden / range.range, ammeter: true }
+			] };
+		},
+		meter_ohms: () => {
+			const range = Models.meters["34461A"].resistance_ranges.find((entry) => entry.range === 10e3);
+			return { node_count: 2, elements: [
+				{ id: "MM1", kind: "supply", nodes: [1, 0], voltage: range.current * range.range * (1 + range.over), current: range.current },
+				{ id: "R1", kind: "resistor", nodes: [1, 0], resistance: 4700 }
+			] };
+		},
+		supply_load: (load) => ({ node_count: 2, elements: [
+			{ id: "PS1", kind: "supply", nodes: [1, 0], voltage: 5, current: 0.1 },
+			{ id: "R1", kind: "resistor", nodes: [1, 0], resistance: load }
+		] }),
+		supply_step: () => ({ node_count: 2, elements: [
+			{ id: "PS1", kind: "supply", nodes: [1, 0], voltage: 5, current: 0.1 },
+			{ id: "R1", kind: "resistor", nodes: [1, 0], resistance: 100 },
+			{ id: "C1", kind: "capacitor", nodes: [1, 0], capacitance: 100e-6 }
+		] }),
+		supply_charging: () => ({ node_count: 3, elements: [
+			{ id: "PS1", kind: "supply", nodes: [1, 0], voltage: 0, current: 0.1 },
+			{ id: "R1", kind: "resistor", nodes: [1, 2], resistance: 10 },
+			{ id: "C1", kind: "capacitor", nodes: [2, 0], capacitance: 1000e-6 }
+		] }),
 		recovery: () => ({ node_count: 3, elements: [
 			{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: Validation.#pulse(5, -5, 20e-9, 1e-9, 1e-9, 100e-9, 200e-9) },
 			{ id: "R1", kind: "resistor", nodes: [1, 2], resistance: 100 }
@@ -741,7 +869,9 @@ class Validation {
 			["Two sources in parallel", { node_count: 2, elements: [{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: dc(5) }, { id: "V2", kind: "source", type: "voltage", nodes: [1, 0], waveform: dc(3) }] }, "Voltage sources and closed switches form a loop"],
 			["Inductors in parallel", { node_count: 3, elements: [{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: dc(5) }, { id: "R1", kind: "resistor", nodes: [1, 2], resistance: 10 }, { id: "L1", kind: "inductor", nodes: [2, 0], inductance: 1e-3 }, { id: "L2", kind: "inductor", nodes: [2, 0], inductance: 1e-3 }] }, "Inductors form a loop"],
 			// Roadmap step 2.6: a potentiometer from a source's + end to ground, its wiper grounded, turned to the end on the source: 0 Ω across it. Its other stretch has both ends on ground, so compile leaves it out.
-			["Source shorted by a potentiometer at its end", { node_count: 2, elements: [{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: dc(5) }, { id: "RV1.1", kind: "track", nodes: [1, 0], resistance: 0 }] }, "end of its travel"]
+			["Source shorted by a potentiometer at its end", { node_count: 2, elements: [{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: dc(5) }, { id: "RV1.1", kind: "track", nodes: [1, 0], resistance: 0 }] }, "end of its travel"],
+			// Roadmap step 3.2: an ideal ammeter, 0 Ω, across a source, where a meter's leads in its current input short it.
+			["Source shorted by an ideal ammeter", { node_count: 2, elements: [{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: dc(5) }, { id: "MM1", kind: "track", nodes: [1, 0], resistance: 0, ammeter: true }] }, "ideal ammeter"]
 		];
 	}
 

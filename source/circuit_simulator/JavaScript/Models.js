@@ -1,5 +1,6 @@
 /*
-	circuit_simulator: model cards of real parts, each from its manufacturer.
+	circuit_simulator: model cards of real parts, each from its manufacturer, and what bench instruments' datasheets say
+	about how they load or drive a circuit (meters and generators, roadmap step 3.2).
 
 	Every number here is copied from the source named next to it. Nothing is typed from memory (protocol: "Sources").
 	Parameter names follow the SPICE diode model, in lowercase: is (A), n, rs (Ω), cjo (F), vj (V), m, fc, tt (s), bv (V), ibv (A).
@@ -56,6 +57,54 @@ class Models {
 				// The current of the datasheet's optical tests, at which the tool's glow is full (Parts.glow).
 				test_current: 0.020
 			}
+		}
+	};
+
+	/*
+		Bench instruments (roadmap step 3.2): what their makers' datasheets say about how they load or drive a circuit.
+		Each range of a meter: its full scale (range, in its unit) and the SI prefix the datasheet names it with (prefix:
+		1000 V, but 1 kΩ), how far over it it still reads (over, a fraction of it), and a current range's burden voltage
+		at full scale or a resistance range's test current.
+	*/
+	static meters = {
+		"34461A": {
+			name: "Keysight 34461A",
+			kind: "6½-digit bench multimeter",
+			source: "Keysight, Truevolt Series Digital Multimeters 34460A, 34461A, 34465A, 34470A, data sheet 5991-1983EN, specifications of the 34461A: DC current ranges and burden voltages, resistance ranges and test currents, and note 2, 20 % over range on every range but 1000 V DC and the 3 A and 10 A ranges",
+			digits: 6.5,
+			input_resistance: 10e6,
+			input_source: "Keysight, Truevolt Series Operating and Service Guide, Measurement tutorial, DC voltage: the input resistance is 10 MΩ on every DC voltage range unless the 100 mV, 1 V and 10 V ranges are set to more than 10 GΩ (10 MΩ is how the meter starts)",
+			voltage_ranges: [{ range: 0.1, prefix: 'm', over: 0.2 }, { range: 1, prefix: '', over: 0.2 }, { range: 10, prefix: '', over: 0.2 }, { range: 100, prefix: '', over: 0.2 }, { range: 1000, prefix: '', over: 0 }],
+			// The datasheet's burden voltages are bounds: "< 0.011 V" at 100 µA.
+			current_ranges: [{ range: 100e-6, prefix: 'µ', over: 0.2, burden: 0.011 }, { range: 1e-3, prefix: 'm', over: 0.2, burden: 0.11 }, { range: 10e-3, prefix: 'm', over: 0.2, burden: 0.05 }, { range: 0.1, prefix: 'm', over: 0.2, burden: 0.5 }, { range: 1, prefix: '', over: 0.2, burden: 0.7 }, { range: 3, prefix: '', over: 0, burden: 2 }],
+			resistance_ranges: [{ range: 100, prefix: '', over: 0.2, current: 1e-3 }, { range: 1e3, prefix: 'k', over: 0.2, current: 1e-3 }, { range: 10e3, prefix: 'k', over: 0.2, current: 100e-6 }, { range: 100e3, prefix: 'k', over: 0.2, current: 10e-6 }, { range: 1e6, prefix: 'M', over: 0.2, current: 5e-6 }, { range: 10e6, prefix: 'M', over: 0.2, current: 500e-9 }],
+			limits: {
+				source: "Keysight, Truevolt Series Operating and Service Guide, Safety and regulatory information, input terminal measurement limits: 1000 V DC from HI to LO, and 3 A at the 34461A's 3 A current terminal",
+				voltage: 1000,
+				current: 3
+			}
+		}
+	};
+
+	static generators = {
+		"33500B": {
+			name: "Keysight 33500B",
+			kind: "Trueform waveform generator, 20 or 30 MHz",
+			source: "Keysight, 33500B Series Trueform Waveform Generators, data sheet 5990-5914EN: output impedance 50 Ω (nominal); square rise and fall times 8.4 ns (nominal), fixed; pulse edge times 8.4 ns to 1 µs; pulse width 16 ns minimum; sine, square and pulse 1 µHz to 20 or 30 MHz by model, ramp and triangle 1 µHz to 200 kHz; amplitude 1 mVpp to 10 Vpp into 50 Ω, 2 mVpp to 20 Vpp into an open circuit; offset ± (5 V − peak AC) into 50 Ω, ± (10 V − peak AC) open",
+			output_resistance: 50,
+			square_edge: 8.4e-9,
+			edge_min: 8.4e-9,
+			edge_max: 1e-6,
+			width_min: 16e-9,
+			frequency_min: 1e-6,
+			frequency_max: 30e6,
+			triangle_max: 200e3,
+			// Into an open circuit, the voltage its source makes: amplitude peak to peak, and the peak of offset and half the amplitude.
+			open_amplitude_min: 2e-3,
+			open_amplitude_max: 20,
+			open_peak: 10,
+			load_source: "Keysight, 33500 Series help, OUTPut subsystem: OUTPut:LOAD sets the expected output termination, 1 Ω to 10 kΩ or infinite (high impedance), default 50 Ω; Keysight, EDU33210 Series user's guide: the setting does not change the output, only the amplitude and offset it shows",
+			load_default: 50
 		}
 	};
 }

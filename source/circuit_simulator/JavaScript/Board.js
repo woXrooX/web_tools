@@ -24,6 +24,10 @@
 	drawing, hit testing (caption_at) and App's value editor share. The value is in pieces (Parts.caption_parts), each
 	the value of one field: the one under the pointer or a hovering Pencil is drawn in ink and underlined, since a tap
 	edits it.
+	A bench instrument's display (roadmap step 3.2) is a line of its own under its caption (layout.display): the text
+	Parts.display gives for the latest reading (a meter's reading, a supply's voltage, current and mode), in the
+	monospace font on the well colour inside a line_strong border, as an instrument's display window. With no reading
+	(before the first snapshot, or a part left out) it shows nothing.
 
 	Adjust and measure (roadmap step 2.6): a wiper's handle is its upright line from the track to its bend, found by
 	wiper_at for a drag. With Voltages on, every wire is drawn in its net's voltage's colour (scene.voltage_scale):
@@ -396,9 +400,11 @@ class Board {
 
 	/*
 		Where a part's caption goes on the screen, in pixels (see the header): { align, x, id: { text, y, left, right },
-		value: { text, y, left, right, pieces: [{ text, key, left, right }] } or null }, x and each y where its text is
-		drawn (its middle, aligned by align); null for a part with none (ground, net labels, power symbols). The id is
-		above the value, or beside the part when it is upright.
+		value: { text, y, left, right, pieces: [{ text, key, left, right }] } or null, display: { y } or null }, x and
+		each y where its text is drawn (its middle, aligned by align); null for a part with none (ground, net labels,
+		power symbols). The id is above the value, or beside the part when it is upright. An instrument with a display
+		(roadmap step 3.2: a meter, a bench supply) has a third line for it, nearest the part, kept while it shows
+		nothing, so that its caption does not move when a simulation starts or stops.
 	*/
 	static caption_layout(part) {
 		const definition = Parts.types[part.type];
@@ -412,12 +418,13 @@ class Board {
 		const align = vertical ? (part.rotation === 1 ? "left" : "right") : "center";
 		const x = vertical ? point.x + (part.rotation === 1 ? 6 : -6) : point.x;
 		const pieces = Parts.caption_parts(part);
-		const count = pieces.length ? 2 : 1;
+		const shows = Boolean(definition.display);
+		const count = (pieces.length ? 2 : 1) + (shows ? 1 : 0);
 		const height = this.#caption_line;
 		const line = (index) => point.y + (vertical ? (index - (count - 1) / 2) * height : (index - count + 1) * height);
 		const span = (width) => align === "left" ? [x, x + width] : align === "right" ? [x - width, x] : [x - width / 2, x + width / 2];
 		const [id_left, id_right] = span(this.#caption_width(part.id));
-		const layout = { align: align, x: x, id: { text: part.id, y: line(0), left: id_left, right: id_right }, value: null };
+		const layout = { align: align, x: x, id: { text: part.id, y: line(0), left: id_left, right: id_right }, value: null, display: shows ? { y: line(count - 1) } : null };
 		if (!pieces.length) return layout;
 		const widths = pieces.map((piece) => this.#caption_width(piece.text));
 		const [left, right] = span(widths.reduce((sum, width) => sum + width, 0));
@@ -533,7 +540,7 @@ class Board {
 			context.setTransform(scale, 0, 0, scale, x, y);
 			context.lineWidth = this.#stroke * 0.85;
 			if (shape.text) {
-				context.font = "600 13px " + this.fonts.sans;
+				context.font = "600 " + (shape.size || 13) + "px " + this.fonts.sans;
 				context.textAlign = "center";
 				context.textBaseline = "middle";
 				context.fillText(shape.text, 0, 0.5);
@@ -542,6 +549,14 @@ class Board {
 			context.beginPath();
 			if (shape.wave === "pulse") {
 				const points = [[-10, 6], [-5, 6], [-5, -6], [5, -6], [5, 6], [10, 6]];
+				points.forEach((point, index) => {
+					if (index === 0) context.moveTo(point[0], point[1]);
+					else context.lineTo(point[0], point[1]);
+				});
+			}
+			// A generator's square and triangle (roadmap step 3.2): one period each, then its start again.
+			if (shape.wave === "square" || shape.wave === "triangle") {
+				const points = shape.wave === "square" ? [[-10, 6], [-10, -6], [0, -6], [0, 6], [10, 6], [10, -6]] : [[-10, 6], [-5, -6], [0, 6], [5, -6], [10, 6]];
 				points.forEach((point, index) => {
 					if (index === 0) context.moveTo(point[0], point[1]);
 					else context.lineTo(point[0], point[1]);
@@ -800,6 +815,9 @@ class Board {
 	static #draw_caption(context, part, selected, scene = null) {
 		const layout = this.caption_layout(part);
 		if (!layout) return;
+		const reading = scene && scene.live ? scene.live.readings.get(part.id) || null : null;
+		const display = layout.display ? Parts.display(part, reading) : null;
+		if (display) this.#draw_display(context, display, layout.align, layout.x, layout.display.y);
 		context.font = this.#caption_size + "px " + this.fonts.mono;
 		context.textBaseline = "middle";
 		context.textAlign = layout.align;
@@ -816,6 +834,28 @@ class Board {
 		context.fillStyle = this.colors.ink;
 		context.fillText(hover.text, hover.left, value.y);
 		context.fillRect(hover.left, value.y + 6, hover.right - hover.left, 1);
+	}
+
+	/*
+		An instrument's display (roadmap step 3.2), on its caption's third line: its text in the monospace font, in ink,
+		in a box of the well's colour with a strong line, as a display's glass, aligned as the caption is. Its digits
+		are of one width, so a changing reading keeps its box.
+	*/
+	static #draw_display(context, text, align, x, y) {
+		context.save();
+		context.font = "600 " + this.#caption_size + "px " + this.fonts.mono;
+		const width = context.measureText(text).width;
+		const left = align === "left" ? x : align === "right" ? x - width : x - width / 2;
+		context.fillStyle = this.colors.well;
+		context.fillRect(left - 4, y - 7.5, width + 8, 15);
+		context.strokeStyle = this.colors.line_strong;
+		context.lineWidth = 1;
+		context.strokeRect(left - 3.5, y - 7, width + 7, 14);
+		context.fillStyle = this.colors.ink;
+		context.textAlign = "left";
+		context.textBaseline = "middle";
+		context.fillText(text, left, y + 0.5);
+		context.restore();
 	}
 
 	// A caption text's width in screen pixels, in the captions' font, measured once.

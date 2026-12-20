@@ -82,8 +82,8 @@ Phase 2 · Editing that keeps up with you
 Phase 3 · Measuring like a lab bench
 
 - [x] 3.1 Scope 2.0 · 2026-12-17
-- [ ] 3.2 Bench instruments · **Next**
-- [ ] 3.3 DC sweep and curve tracer
+- [x] 3.2 Bench instruments · 2026-12-20
+- [ ] 3.3 DC sweep and curve tracer · **Next**
 - [ ] 3.4 Temperature
 
 Phase 4 · Real parts and transistors

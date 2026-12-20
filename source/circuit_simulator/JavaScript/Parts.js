@@ -36,10 +36,21 @@
 	  field's aliases are other names a file may give it (roadmap step 2.10), as SPICE's names of a source's
 	  parameters; Circuit.read also reads its label, its unit where no other field of the type has that unit, and value
 	  for the type's main value (field_named).
+	  Since roadmap step 3.2 a field may instead be a choice (unit "none"): choices, [{ value, label, aliases }], its
+	  values strings or numbers, shown by their labels in a list, read from a file by value, label or alias (choice).
+	  A field with when(values) applies only when it gives true (applies): the panel lists it, and a value outside it
+	  stays as it was. A field with peak_to_peak reads "2 Vpp" as 2 V (typed). A field with also(values, value) changes
+	  other values along with its own, in the same edit (chosen): a generator's load setting keeps its output.
 	- state: for a switch, { key, initial, momentary, aliases }: whether it is closed, kept in values under key. A
 	  momentary one (a push button) starts released: read takes no state for it. aliases as a field's.
 	- about: what the model is and what it leaves out (protocol: "Honest interface"); a vendor part has none, as its
-	  model card says it (model_lines).
+	  model card says it (model_lines). A line may be pieces, text and numbers with their units ({ value, unit }), and
+	  about may be a function of the type's definition, so an instrument's numbers come from its datasheet.
+	- instrument (roadmap step 3.2): a bench instrument's datasheet in Models.js (meters, generators), named in its
+	  details and panel (instrument_sources). ideal: what an ideal multimeter uses to measure, a voltage across or a
+	  current through. live_rows: the rows its panel lists live, in place of the usual voltage, current and power
+	  (live_rows); readings: what those rows mean, behind their ⓘ. display(part, reading): the text an instrument's
+	  display shows on the board, under its caption (display).
 	- elements(part, nodes): the netlist elements of the engine (Devices.js) for the nodes of its terminals.
 	- symbol(part, live): drawing primitives in the part's frame. live is the latest reading, or null.
 	- checks(part, reading): ratings the reading exceeds, from the part's datasheet or from the rating a person chose.
@@ -67,9 +78,13 @@
 	movable contact and pre-set adjustment"); a variable resistor (rheostat) is drawn as a potentiometer whose wiper is
 	joined to its end 2. Terminals are numbered as Bourns numbers them: ends 1 and 3, the wiper 2 (The Potentiometer
 	Handbook, Fig. 2-1).
-	Primitive kinds: line (points), arc (center, radius, start, end), circle (center, radius), text (unrotated), wave
-	(glyph), name (a part's name, centered on its point: it runs along the frame's x axis, level or reading upward, never
-	upside down, in the board's monospace font at name_size grid squares, whose characters are name_advance wide).
+	Bench instruments (roadmap step 3.2): a multimeter is a circle with V, A or Ω for what it measures; a bench supply
+	and a function generator are boxes, the supply's with + and −, the generator's with its waveform's glyph.
+	Primitive kinds: line (points), arc (center, radius, start, end), circle (center, radius), text (unrotated; size in
+	world units, 24 to a grid square, 13 when not given; icon: true for a glyph, as V, A, Ω, + or −, that the part's
+	icon draws too, where other text is left out), wave (glyph: sine, square, triangle or pulse), name (a part's name,
+	centered on its point: it runs along the frame's x axis, level or reading upward, never upside down, in the
+	board's monospace font at name_size grid squares, whose characters are name_advance wide).
 */
 class Parts {
 	/////////////////////////// Static
@@ -77,7 +92,7 @@ class Parts {
 	/////////// Variables
 
 	// The library's order: within a category, and between results that match a search equally well.
-	static order = ["ground", "resistor", "potentiometer", "trimmer", "variable_resistor", "capacitor", "inductor", "dc_voltage", "pulse_voltage", "sine_voltage", "dc_current", "toggle", "button", "diode_1n4148", "led_red", "net_label", "power"];
+	static order = ["ground", "resistor", "potentiometer", "trimmer", "variable_resistor", "capacitor", "inductor", "dc_voltage", "pulse_voltage", "sine_voltage", "dc_current", "toggle", "button", "diode_1n4148", "led_red", "net_label", "power", "multimeter", "bench_supply", "function_generator"];
 
 	/*
 		The library's categories, in order (roadmap step 2.1). The library shows only those that have parts. icon: the
@@ -91,7 +106,7 @@ class Parts {
 		{ key: "diodes", label: "Diodes", icon: "diode_1n4148" },
 		{ key: "transistors", label: "Transistors" },
 		{ key: "switches", label: "Switches", icon: "toggle" },
-		{ key: "instruments", label: "Instruments" },
+		{ key: "instruments", label: "Instruments", icon: "multimeter" },
 		{ key: "logic", label: "Logic" },
 		{ key: "chips", label: "Chips" }
 	];
@@ -491,6 +506,102 @@ class Parts {
 				{ line: [[-0.7, -1], [0.7, -1]] },
 				{ name: Parts.name_of(part), at: [0, -1.55] }
 			]
+		},
+		// Bench instruments (roadmap step 3.2): wired as parts are; the panel is the front panel, and a meter's or a supply's display shows on the board beside it (display).
+		multimeter: {
+			label: "Multimeter",
+			prefix: "MM",
+			category: "instruments",
+			words: "meter dmm voltmeter ammeter ohmmeter volts amps ohms bench keysight 34461a",
+			aliases: "dmm meter digital_multimeter voltmeter ammeter ohmmeter",
+			summary: "Bench multimeter: DC volts, DC amps or ohms, loading the circuit as the Keysight 34461A does, or ideal.",
+			source: "Modified Nodal Analysis, with the meter's input as its datasheet gives it: for volts its input resistance, for amps a shunt that drops its burden voltage, for ohms its test current; an ideal meter draws no current, drops no voltage and reads resistance exactly",
+			instrument: Models.meters["34461A"],
+			quick: [],
+			terminals: [[0, 0], [4, 0]],
+			body: [1.2, 2.8],
+			box: [0, -0.9, 4, 0.9],
+			values: [
+				{ key: "meter", label: "Meter", unit: "none", initial: "34461A", choices: [{ value: "34461A", label: "Keysight 34461A", aliases: "keysight agilent" }, { value: "ideal", label: "Ideal", aliases: "perfect" }], aliases: "model", hint: "Keysight 34461A: it loads the circuit as its datasheet says. Ideal: it draws no current to read volts, drops no voltage to read amps, and reads ohms exactly at any resistance." },
+				{ key: "function", label: "Measures", unit: "none", initial: "voltage", choices: [{ value: "voltage", label: "DC voltage", aliases: "volts v dcv" }, { value: "current", label: "DC current", aliases: "amps a dci" }, { value: "resistance", label: "Resistance", aliases: "ohms ohm" }], aliases: "measure mode" },
+				{ key: "current_range", label: "Current range", unit: "ampere", initial: 0.1, choices: Parts.#range_choices(Models.meters["34461A"].current_ranges, "ampere"), when: (values) => values.meter !== "ideal" && values.function === "current", hint: "Only for DC current with the 34461A, which keeps the range you set: each range has its own shunt, which drops at most the datasheet's burden voltage at the range's full scale. A higher range drops less, with fewer digits. Past its over range the display says Overload." },
+				{ key: "resistance_range", label: "Resistance range", unit: "ohm", initial: 10e3, choices: Parts.#range_choices(Models.meters["34461A"].resistance_ranges, "ohm"), when: (values) => values.meter !== "ideal" && values.function === "resistance", hint: "Only for resistance with the 34461A, which keeps the range you set: each range drives its own test current through what it measures, out of the + lead and back into COM. Past its over range the display says Overload." }
+			],
+			live_rows: (part) => Parts.#meter_rows(part),
+			readings: "Display: what the meter shows. Volts: the current it draws from the circuit, its loading. Amps: its burden, the voltage it drops. Ohms: the test current it drives and the voltage that makes. Nets: of the input, the + lead, then of COM.",
+			// The ideal meter's ohms: it drives at most this current and at most this voltage, and reads V / I exactly.
+			ideal: { voltage: 1, current: 1e-3 },
+			about: (definition) => Parts.#meter_about(definition),
+			elements: (part, nodes) => Parts.#meter_elements(part, nodes),
+			reading: (part, measure) => Parts.#meter_reading(part, measure),
+			display: (part, reading) => reading.display,
+			checks: (part, reading) => Parts.#meter_checks(part, reading),
+			symbol: (part) => [
+				{ line: [[0, 0], [1.2, 0]] },
+				{ line: [[2.8, 0], [4, 0]] },
+				{ circle: [2, 0, 0.8] },
+				{ text: { voltage: 'V', current: 'A', resistance: 'Ω' }[part.values.function] || 'V', at: [2, 0], size: 19, icon: true },
+				{ text: '+', at: [0.75, -0.55] }
+			]
+		},
+		bench_supply: {
+			label: "Bench supply",
+			prefix: "PS",
+			category: "instruments",
+			words: "power supply psu bench lab dc cv cc constant voltage current limit regulated",
+			aliases: "power_supply bench_power_supply psu lab_supply",
+			summary: "Bench power supply: holds its voltage up to its current limit, then holds the current, and shows which.",
+			source: "A bench supply's rectangular output characteristic: constant voltage up to the current limit, then constant current, sourcing current only; its mode is solved with the circuit (Devices.js, Supply)",
+			quick: ["voltage", "current_limit"],
+			rotation: 1,
+			terminals: [[0, 0], [4, 0]],
+			body: [1.1, 2.9],
+			box: [0, -0.9, 4, 0.9],
+			values: [
+				{ key: "voltage", label: "Voltage", unit: "volt", initial: 5, min: 0, max: 1000, aliases: "v vset set", hint: "The voltage it holds while its current is below the limit: constant voltage, CV." },
+				{ key: "current_limit", label: "Current limit", unit: "ampere", initial: 0.1, min: 1e-6, max: 100, aliases: "limit ilim iset current", hint: "The most current it drives. When the circuit would draw more at its voltage, it holds this current instead and lets the voltage fall: constant current, CC." }
+			],
+			live_rows: () => [
+				{ label: "Mode", key: "mode_text", unit: "text" },
+				{ label: "Voltage", key: "voltage", unit: "volt" },
+				{ label: "Current out", key: "output", unit: "ampere", measured: true },
+				{ label: "Power out", key: "delivered", unit: "watt", measured: true }
+			],
+			readings: "Mode: constant voltage (CV), constant current (CC), or unregulated: the circuit holds its output above its setting. Voltage: its + end minus its − end. Current out: out of its + end, into the circuit. Power out: what it delivers. Nets: of its + end, then of its − end.",
+			about: ["A bench supply as its front panel promises: it holds its voltage (CV) until the current reaches its limit, then holds the current (CC) and lets the voltage fall. It only sources current: when the circuit holds its output above its setting, it carries none (unregulated). Its display shows which. + is the first terminal.", "Turned while it runs, its new settings hold from that instant.", "Not modeled: output resistance and load regulation, ripple and noise, the output capacitor's current spike and the control loop's microseconds when it changes mode: it changes at once."],
+			elements: (part, nodes) => [{ id: part.id, kind: "supply", nodes: nodes, voltage: part.values.voltage, current: part.values.current_limit }],
+			reading: (part, measure) => Parts.#supply_reading(part, measure),
+			display: (part, reading) => Units.readout(reading.voltage, "volt", 4) + "  " + Units.readout(reading.output, "ampere", 4) + "  " + reading.mode_tag,
+			symbol: () => Parts.#instrument_box().concat([{ text: '+', at: [1.5, 0], icon: true }, { text: '−', at: [2.5, 0], icon: true }])
+		},
+		function_generator: {
+			label: "Function generator",
+			prefix: "FG",
+			category: "instruments",
+			words: "generator signal function waveform awg sine square triangle pulse bench keysight 33500b",
+			aliases: "signal_generator waveform_generator awg function_gen",
+			summary: "Function generator: sine, square, triangle or pulse, through the Keysight 33500B's 50 Ω output.",
+			source: "SPICE's SIN and PULSE waveforms of an independent source, with the generator's output resistance in series (Devices.js, Source)",
+			instrument: Models.generators["33500B"],
+			quick: ["frequency", "amplitude", "offset"],
+			rotation: 1,
+			terminals: [[0, 0], [4, 0]],
+			body: [1.1, 2.9],
+			box: [0, -0.9, 4, 0.9],
+			values: [
+				{ key: "shape", label: "Shape", unit: "none", initial: "sine", choices: [{ value: "sine", label: "Sine", aliases: "sin sinus" }, { value: "square", label: "Square", aliases: "rectangle" }, { value: "triangle", label: "Triangle", aliases: "tri" }, { value: "pulse", label: "Pulse" }], aliases: "function waveform wave" },
+				{ key: "frequency", label: "Frequency", unit: "hertz", initial: 1000, min: Models.generators["33500B"].frequency_min, max: Models.generators["33500B"].frequency_max, aliases: "freq f" },
+				{ key: "amplitude", label: "Amplitude, peak to peak", unit: "volt", initial: 1, min: Parts.#generator_limits().amplitude_min, max: Models.generators["33500B"].open_amplitude_max, peak_to_peak: true, aliases: "vpp amp", hint: Parts.#generator_limits().amplitude_hint },
+				{ key: "offset", label: "Offset", unit: "volt", initial: 0, min: -Models.generators["33500B"].open_peak, max: Models.generators["33500B"].open_peak, aliases: "dc vo", hint: "The middle of the waveform, as the generator shows it, for the load its load setting expects, as the amplitude." },
+				{ key: "width", label: "Pulse width", unit: "second", initial: 100e-6, min: Models.generators["33500B"].width_min, max: 1e6, when: (values) => values.shape === "pulse", aliases: "pw", hint: "From the middle of its rising edge to the middle of its falling edge." },
+				{ key: "edge", label: "Edge time", unit: "second", initial: Models.generators["33500B"].edge_min, min: Models.generators["33500B"].edge_min, max: Models.generators["33500B"].edge_max, when: (values) => values.shape === "pulse", aliases: "rise fall tr tf", hint: "Of both edges, each a linear ramp. A square wave's edges are fixed at " + Units.format(Models.generators["33500B"].square_edge, "second") + '.' },
+				{ key: "load", label: "Load setting", unit: "none", initial: "50_ohm", choices: [{ value: "50_ohm", label: "50 Ω", aliases: "50 50ohm 50_ohms" }, { value: "high_z", label: "High Z", aliases: "highz high_impedance infinite open" }], aliases: "termination output_load", also: (values, load) => Parts.#generator_shown(values, load), hint: "The load the generator assumes when it shows amplitude and offset, as the 33500B's Output Load: it changes the numbers it shows, never its output. At 50 Ω, how it starts, its source makes twice what it shows, half of which its own 50 Ω drops into a 50 Ω load; into a scope's 1 MΩ, you see twice the amplitude. At High Z it shows the open-circuit voltage." }
+			],
+			readings: "Voltage: its output minus its shield, what the load gets. Current: into its output, negative while it drives the load. Power: absorbed, negative while it delivers power. Nets: of its output, then of its shield.",
+			about: (definition) => Parts.#generator_about(definition),
+			valid: (values) => Parts.#generator_problem(values),
+			elements: (part, nodes) => [{ id: part.id, kind: "source", type: "voltage", nodes: nodes, waveform: Parts.generator_waveform(part.values), resistance: Models.generators["33500B"].output_resistance }],
+			symbol: (part) => Parts.#instrument_box().concat([{ wave: part.values.shape }, { text: '+', at: [0.75, -0.55] }])
 		}
 	};
 
@@ -794,7 +905,28 @@ class Parts {
 		if (part.type === "dc_current") return [value("current", "ampere")];
 		if (part.type === "pulse_voltage") return [value("low", "volt"), between('…'), value("high", "volt"), between(", "), { text: Units.format(1 / values.period, "hertz"), key: "period" }];
 		if (part.type === "sine_voltage") return [value("amplitude", "volt"), between(", "), value("frequency", "hertz")];
+		// Bench instruments (roadmap step 3.2): a choice is no piece a tap edits (its panel's list sets it).
+		if (part.type === "multimeter") {
+			const field = this.#field(part.type, values.function === "current" ? "current_range" : "resistance_range");
+			const ranged = values.meter !== "ideal" && values.function !== "voltage";
+			return [between(this.shown(this.#field(part.type, "meter"), values.meter).replace("Keysight ", ''))].concat(ranged ? [between(", " + this.shown(field, values[field.key]))] : []);
+		}
+		if (part.type === "bench_supply") return [value("voltage", "volt"), between(", "), value("current_limit", "ampere"), between(" limit")];
+		// A generator's shape is its symbol's glyph, as a sine source's is, so its caption gives frequency, amplitude and load setting.
+		if (part.type === "function_generator") return [value("frequency", "hertz"), between(", "), { text: Units.format(values.amplitude, "volt") + "pp", key: "amplitude" }, between(", " + this.shown(this.#field(part.type, "load"), values.load))];
 		return [];
+	}
+
+	/*
+		The values a part takes when one of its fields is set to value (roadmap step 3.2), key → value: that field's, and
+		the others its also gives, as a generator's load setting changes the amplitude and offset it shows, never its
+		output. Every edit from a field or the value editor sets them together, in one undo step (App's #set_values); a
+		file's values are read as they are written (Circuit.read).
+	*/
+	static chosen(part, field, value) {
+		const changes = field.also ? field.also(part.values, value) : {};
+		changes[field.key] = value;
+		return changes;
 	}
 
 	// A type's value field that can step through an E series (roadmap step 2.5), or null.
@@ -810,14 +942,53 @@ class Parts {
 		const definition = this.types[type];
 		for (const field of definition.values) {
 			const value = values[field.key];
+			if (field.choices) {
+				if (!field.choices.some((choice) => Object.is(choice.value, value))) return field.label + " must be " + this.#or(field.choices.map((choice) => choice.label)) + '.';
+				continue;
+			}
 			if (!(value >= field.min && value <= field.max)) return field.label + " must be from " + this.shown(field, field.min) + " to " + this.shown(field, field.max) + '.';
 		}
 		return definition.valid ? definition.valid(values) : null;
 	}
 
-	// A field's value as the panel shows a range, rounded (Units.format): with its suffix, as 90°, or its unit.
+	// A field's value as the panel shows a range, rounded (Units.format): with its suffix, as 90°, or its unit; a choice's label.
 	static shown(field, value) {
+		if (field.choices) {
+			const choice = field.choices.find((item) => Object.is(item.value, value));
+			return choice ? choice.label : String(value);
+		}
 		return field.suffix ? Units.format(value, "none").trim() + field.suffix : Units.format(value, field.unit);
+	}
+
+	// What a field can take, as the library's details and the fold list it: its choices, or its range ("1 mΩ to 1 TΩ").
+	static range_text(field) {
+		if (field.choices) return field.choices.map((choice) => choice.label).join(", ");
+		return this.shown(field, field.min) + " to " + this.shown(field, field.max);
+	}
+
+	/*
+		The choice a file's or a person's value of a field with choices means (roadmap step 3.2): a choice's value
+		itself; for text, the one whose value, label or alias it is, compared by alias_key; for a number of the field's
+		unit written as text, as "100 mA" or "1k", the one it reads as (Units.read). null for none.
+	*/
+	static choice(field, value) {
+		const exact = field.choices.find((choice) => Object.is(choice.value, value));
+		if (exact || typeof value !== "string") return exact || null;
+		const wanted = this.alias_key(value);
+		const named = field.choices.find((choice) => [String(choice.value), choice.label].concat(choice.aliases ? choice.aliases.split(' ') : []).some((name) => this.alias_key(name) === wanted));
+		if (named) return named;
+		const read = Units.read(this.typed(field, value), field.unit);
+		return read.problem ? null : field.choices.find((choice) => Object.is(choice.value, read.value)) || null;
+	}
+
+	// Typed text as a field reads it: a peak-to-peak amplitude may end in pp after its unit, as 2 Vpp (roadmap step 3.2).
+	static typed(field, text) {
+		return field.peak_to_peak ? String(text).replace(/pp\s*$/i, '') : text;
+	}
+
+	// Whether a field applies to a part with these values: one with when, as a meter's current range, only while it holds (roadmap step 3.2).
+	static applies(field, values) {
+		return !field.when || field.when(values);
 	}
 
 	/*
@@ -828,7 +999,10 @@ class Parts {
 	*/
 	static model_lines(type) {
 		const definition = this.types[type];
-		if (!definition.model) return definition.about.map((line) => [line]);
+		if (!definition.model) {
+			const about = typeof definition.about === "function" ? definition.about(definition) : definition.about;
+			return about.map((line) => Array.isArray(line) ? line : [line]);
+		}
 		const entry = Models.diodes[definition.model];
 		const lines = [[entry.kind, ". The manufacturer's SPICE diode model."]];
 		lines.push(["Its parameters apply at ", { value: Physics.spice_temperature, unit: "kelvin" }, ", SPICE's nominal temperature, since the vendor's file sets no other. Reverse leakage is the model's, not the datasheet's."]);
@@ -857,6 +1031,16 @@ class Parts {
 	static source(type) {
 		const definition = this.types[type];
 		return definition.model ? Models.diodes[definition.model].source : definition.source;
+	}
+
+	// Where an instrument's numbers come from (roadmap step 3.2), for the library's details: its datasheet, and its maker's other documents, each with what it gives.
+	static instrument_sources(type) {
+		const instrument = this.types[type].instrument;
+		const sources = [{ label: "Datasheet", text: instrument.source }];
+		if (instrument.input_source) sources.push({ label: "Input resistance", text: instrument.input_source });
+		if (instrument.limits) sources.push({ label: "Limits", text: instrument.limits.source });
+		if (instrument.load_source) sources.push({ label: "Load setting", text: instrument.load_source });
+		return sources;
 	}
 
 	/*
@@ -901,7 +1085,9 @@ class Parts {
 		reading as the panel's, so both show the same numbers.
 	*/
 	static live_rows(part) {
-		if (this.types[part.type].terminals.length === 3) return [
+		const definition = this.types[part.type];
+		if (definition.live_rows) return definition.live_rows(part);
+		if (definition.terminals.length === 3) return [
 			{ label: "Across", key: "voltage", unit: "volt" },
 			{ label: "Wiper", key: "wiper", unit: "volt" },
 			{ label: "Into 1", key: "terminals", index: 0, unit: "ampere", measured: true },
@@ -919,6 +1105,39 @@ class Parts {
 	// A live row's value in a reading (live_rows).
 	static live_value(row, reading) {
 		return row.index === undefined ? reading[row.key] : reading[row.key][row.index];
+	}
+
+	// A live row's value as the panel and the measure tool show it: a text row as it is (an instrument's display or mode); a number with four digits (Units.readout).
+	static live_text(row, reading) {
+		const value = this.live_value(row, reading);
+		return row.unit === "text" ? value : Units.readout(value, row.unit, 4);
+	}
+
+	// What an instrument's display shows beside it on the board (roadmap step 3.2), from its reading; null for a part with none, or with no reading.
+	static display(part, reading) {
+		const definition = this.types[part.type];
+		return definition.display && reading ? definition.display(part, reading) : null;
+	}
+
+	/*
+		The waveform of a generator's source, SPICE's SIN or PULSE (Devices.js, Source), in open-circuit volts
+		(#generator_scale): a sine; a square of 50 % duty cycle with the 33500B's fixed edges; a triangle, rising for half
+		a period and falling for the other; a pulse whose width is from the middle of its rising edge to the middle of its
+		falling edge. Each period starts with its rise: a sine at its middle going up, the others at their low level.
+	*/
+	static generator_waveform(values) {
+		const generator = Models.generators["33500B"];
+		const scale = this.#generator_scale(values);
+		const offset = values.offset * scale;
+		const amplitude = values.amplitude * scale;
+		const period = 1 / values.frequency;
+		const low = offset - amplitude / 2;
+		const high = offset + amplitude / 2;
+		if (values.shape === "sine") return { shape: "sine", offset: offset, amplitude: amplitude / 2, frequency: values.frequency, delay: 0, damping: 0, phase: 0 };
+		if (values.shape === "triangle") return { shape: "pulse", v1: low, v2: high, delay: 0, rise: period / 2, fall: period / 2, width: 0, period: period };
+		const edge = values.shape === "square" ? generator.square_edge : values.edge;
+		const width = values.shape === "square" ? period / 2 : values.width;
+		return { shape: "pulse", v1: low, v2: high, delay: 0, rise: edge, fall: edge, width: width - edge, period: period };
 	}
 
 	// An LED's glow, 0 to 1: proportional to forward current, full at its datasheet's test current (its model card's light, Models.js).
@@ -1106,6 +1325,214 @@ class Parts {
 		return issues;
 	}
 
+	// A type's value field by its key.
+	static #field(type, key) {
+		return this.types[type].values.find((field) => field.key === key);
+	}
+
+	// A list in words: "a", "a or b", "a, b or c".
+	static #or(items) {
+		return items.length < 2 ? items.join('') : items.slice(0, -1).join(", ") + " or " + items[items.length - 1];
+	}
+
+	// A meter's ranges as a field's choices (roadmap step 3.2), each named as its datasheet names it: 100 mA, 1000 V, 1 kΩ.
+	static #range_choices(ranges, unit) {
+		return ranges.map((entry) => ({ value: entry.range, label: Units.fixed(entry.range, unit, entry.prefix, 0) }));
+	}
+
+	// The box of a bench supply's and a generator's symbol, an instrument where an ideal source is a circle, and its leads.
+	static #instrument_box() {
+		return [{ line: [[0, 0], [1.1, 0]] }, { line: [[2.9, 0], [4, 0]] }, { line: [[1.1, -0.8], [2.9, -0.8], [2.9, 0.8], [1.1, 0.8], [1.1, -0.8]] }];
+	}
+
+	/*
+		The model of a meter, line by line (model_lines), its numbers from its definition: the datasheet's (instrument,
+		Models.js) and the ideal meter's. Its text has no digits: every number is a piece, so none is typed twice.
+	*/
+	static #meter_about(definition) {
+		const meter = definition.instrument;
+		const list = (ranges, key, unit, value_unit) => {
+			const pieces = [];
+			ranges.forEach((entry, index) => {
+				if (index > 0) pieces.push(", ");
+				pieces.push({ value: entry.range, unit: unit }, ": ", { value: entry[key], unit: value_unit });
+			});
+			return pieces;
+		};
+		const last = (ranges) => ranges[ranges.length - 1];
+		return [
+			["A bench multimeter, wired as a part: + is its input, HI for volts and ohms, its current input for amps; the other end is COM. Its display shows its reading beside it."],
+			[meter.name, ", as its datasheet says it loads the circuit. DC voltage: its ", { value: meter.input_resistance, unit: "ohm" }, " input resistance across what it measures, on every range."],
+			["DC current: for each range a shunt that drops the datasheet's burden voltage at the range's full scale, a bound, so it drops at most that: "].concat(list(meter.current_ranges, "burden", "ampere", "volt"), ['.']),
+			["Resistance: each range drives its test current out of + through what it measures into COM, held up to the voltage of the range's full scale and over range, since the datasheet gives no open-circuit voltage: "].concat(list(meter.resistance_ranges, "current", "ohm", "ampere"), ['.']),
+			["Its display shows a reading in its range's unit, with the decimals its full scale's digit places leave. Volts range themselves, as autorange does, since the input resistance is the same on every range; amps and ohms keep the range set, since each has its own shunt or test current. Past a range's over range, Overload: the ", { value: last(meter.voltage_ranges).range, unit: "volt" }, " and ", { value: last(meter.current_ranges).range, unit: "ampere" }, " ranges read to their full scale, the others past it."],
+			["Ideal: volts draw no current, amps drop no voltage, ohms read V / I exactly at any resistance, driving at most ", { value: definition.ideal.current, unit: "ampere" }, " and ", { value: definition.ideal.voltage, unit: "volt" }, ". With no current, it reads Open."],
+			["It reads the value of each instant; a real meter averages over its integration time, power line cycles long."],
+			["Not modeled: accuracy and noise, the high-impedance input the lowest voltage ranges can select (its datasheet gives only a bound), input bias current, AC volts and amps, the highest resistance range, four-wire ohms, the high-current input."]
+		];
+	}
+
+	// A meter's live rows (live_rows): its display, then what it does to the circuit for what it measures.
+	static #meter_rows(part) {
+		const display = { label: "Display", key: "display", unit: "text" };
+		if (part.values.function === "current") return [display, { label: "Burden", key: "voltage", unit: "volt" }, { label: "Current", key: "current", unit: "ampere", measured: true }];
+		if (part.values.function === "resistance") return [display, { label: "Test current", key: "test", unit: "ampere", measured: true }, { label: "Across", key: "voltage", unit: "volt" }];
+		return [display, { label: "Input current", key: "current", unit: "ampere", measured: true }, { label: "Voltage", key: "voltage", unit: "volt" }];
+	}
+
+	// What a meter in ohms drives: a range's test current, held up to the voltage of its full scale and over range; the ideal meter's at most 1 mA and 1 V.
+	static #ohms_source(part) {
+		const definition = this.types[part.type];
+		if (part.values.meter === "ideal") return { voltage: definition.ideal.voltage, current: definition.ideal.current, entry: null };
+		const entry = definition.instrument.resistance_ranges.find((item) => item.range === part.values.resistance_range);
+		return { voltage: entry.current * entry.range * (1 + entry.over), current: entry.current, entry: entry };
+	}
+
+	/*
+		A meter's element (roadmap step 3.2), between its + input and COM: for volts its input resistance, or for the
+		ideal meter a current source of 0 A, with meter set, which reads the voltage and draws nothing, and drives no net
+		(Circuit.compile's power nets); for amps a track in branch form, the range's burden voltage over its full scale,
+		or 0 Ω, with ammeter set, so the structure checks name it; for ohms a supply (Devices.js) of its test current.
+	*/
+	static #meter_elements(part, nodes) {
+		const definition = this.types[part.type];
+		const values = part.values;
+		const ideal = values.meter === "ideal";
+		if (values.function === "voltage") {
+			if (ideal) return [{ id: part.id, kind: "source", type: "current", nodes: nodes, waveform: { shape: "dc", value: 0 }, meter: true }];
+			return [{ id: part.id, kind: "resistor", nodes: nodes, resistance: definition.instrument.input_resistance }];
+		}
+		if (values.function === "current") {
+			const entry = ideal ? null : definition.instrument.current_ranges.find((item) => item.range === values.current_range);
+			return [{ id: part.id, kind: "track", nodes: nodes, resistance: entry ? entry.burden / entry.range : 0, ammeter: true }];
+		}
+		const source = this.#ohms_source(part);
+		return [{ id: part.id, kind: "supply", nodes: nodes, voltage: source.voltage, current: source.current }];
+	}
+
+	/*
+		A meter's reading: voltage, current and power as a two-terminal part's, from its one element (none when compile
+		left it out, both its ends on one net: it reads 0); test, the current it drives out of + in ohms; and display,
+		what its display shows (#meter_text).
+	*/
+	static #meter_reading(part, measure) {
+		const measured = measure(part.id) || { voltage: 0, current: 0, power: 0 };
+		const reading = { voltage: measured.voltage, current: measured.current, power: measured.power, test: -measured.current };
+		reading.display = this.#meter_text(part, reading);
+		return reading;
+	}
+
+	/*
+		What a meter's display shows: the 34461A's reading on its range (#range_text): volts on the lowest range that
+		holds it, amps and ohms on the range set, Overload past the range's over range and, in ohms, when the test
+		current cannot flow (its source is not in constant current); the ideal meter's to six digits, Open when no
+		current flows in ohms.
+	*/
+	static #meter_text(part, reading) {
+		const definition = this.types[part.type];
+		const values = part.values;
+		const meter = values.meter === "ideal" ? null : definition.instrument;
+		const fits = (value, entry) => Math.abs(value) <= entry.range * (1 + entry.over);
+		if (values.function === "voltage") {
+			if (!meter) return Units.readout(reading.voltage, "volt", 6);
+			const entry = meter.voltage_ranges.find((item) => fits(reading.voltage, item));
+			return entry ? this.#range_text(reading.voltage, "volt", entry, meter) : "Overload";
+		}
+		if (values.function === "current") {
+			if (!meter) return Units.readout(reading.current, "ampere", 6);
+			const entry = meter.current_ranges.find((item) => item.range === values.current_range);
+			return fits(reading.current, entry) ? this.#range_text(reading.current, "ampere", entry, meter) : "Overload";
+		}
+		const source = this.#ohms_source(part);
+		if (!meter) return reading.test > 0 ? Units.readout(reading.voltage / reading.test, "ohm", 6) : "Open";
+		const resistance = reading.voltage / source.current;
+		const holding = Supply.mode_of(reading.voltage, reading.test, source.voltage, source.current) === "cc";
+		return holding && fits(resistance, source.entry) ? this.#range_text(resistance, "ohm", source.entry, meter) : "Overload";
+	}
+
+	// A reading on a range, as a 6½-digit display shows it: in the range's prefix, with as many decimals as its full scale's digit places leave (10 V: 10.00000 V).
+	static #range_text(value, unit, entry, meter) {
+		const power = { 'µ': -6, m: -3, '': 0, k: 3, M: 6 }[entry.prefix];
+		const places = String(Math.round(entry.range / Math.pow(10, power))).length;
+		return Units.fixed(value, unit, entry.prefix, Math.ceil(meter.digits) - places);
+	}
+
+	// A meter's measurement limits, from its maker (Models.js): the 34461A's HI to LO, and its current input's. The ideal meter has none.
+	static #meter_checks(part, reading) {
+		const definition = this.types[part.type];
+		if (part.values.meter === "ideal") return [];
+		const limits = definition.instrument.limits;
+		if (part.values.function === "current" && Math.abs(reading.current) > limits.current) return [{ level: "maximum", message: Units.format(Math.abs(reading.current), "ampere", 3) + " through its current input, past its " + Units.format(limits.current, "ampere", 3) + " measurement limit." }];
+		if (part.values.function !== "current" && Math.abs(reading.voltage) > limits.voltage) return [{ level: "maximum", message: Units.format(Math.abs(reading.voltage), "volt", 3) + " from HI to LO, past its " + Units.format(limits.voltage, "volt", 3) + " DC measurement limit." }];
+		return [];
+	}
+
+	/*
+		A bench supply's reading: voltage, current (into +) and power (absorbed) as a two-terminal part's; output, the
+		current out of +, and delivered, the power it gives; its mode (Supply.mode_of in Devices.js, from the reading,
+		as the worker sends voltages and currents only), with its words and its display's tag.
+	*/
+	static #supply_reading(part, measure) {
+		const measured = measure(part.id) || { voltage: 0, current: 0, power: 0 };
+		const mode = Supply.mode_of(measured.voltage, -measured.current, part.values.voltage, part.values.current_limit);
+		const words = { cv: "Constant voltage (CV)", cc: "Constant current (CC)", unregulated: "Unregulated: held above its setting" };
+		const tags = { cv: "CV", cc: "CC", unregulated: "UNREG" };
+		return { voltage: measured.voltage, current: measured.current, power: measured.power, output: -measured.current, delivered: -measured.power, mode: mode, mode_text: words[mode], mode_tag: tags[mode] };
+	}
+
+	// The generator's settings as the voltage its source makes into an open circuit: what it shows times (load + R_out) / load, for the load its load setting expects.
+	static #generator_scale(values) {
+		const generator = Models.generators["33500B"];
+		return values.load === "high_z" ? 1 : (generator.load_default + generator.output_resistance) / generator.load_default;
+	}
+
+	/*
+		A generator's amplitude and offset as it shows them at another load setting, for the same output: the 33500B
+		adjusts them when its Output Load changes, doubling them from 50 Ω to High Z (the EDU33210's user's guide, Output
+		Termination). The scales are 1 and 2, so the products are exact and the output stays the same bit for bit.
+	*/
+	static #generator_shown(values, load) {
+		const ratio = this.#generator_scale(values) / this.#generator_scale(Object.assign({}, values, { load: load }));
+		return { amplitude: values.amplitude * ratio, offset: values.offset * ratio };
+	}
+
+	// The generator's limits of amplitude as its value field gives them, computed from its datasheet's open-circuit ones (Models.js): the least it shows, into the load it expects, and the hint.
+	static #generator_limits() {
+		const generator = Models.generators["33500B"];
+		const half = generator.load_default / (generator.load_default + generator.output_resistance);
+		const pp = (value) => Units.format(value, "volt") + "pp";
+		return {
+			amplitude_min: generator.open_amplitude_min * half,
+			amplitude_hint: "As the generator shows it: the voltage across the load its load setting expects. Into " + Units.format(generator.load_default, "ohm") + " it makes " + pp(generator.open_amplitude_min * half) + " to " + pp(generator.open_amplitude_max * half) + "; into an open circuit, " + pp(generator.open_amplitude_min) + " to " + pp(generator.open_amplitude_max) + '.'
+		};
+	}
+
+	// Why a generator cannot take these values together (its valid), from its datasheet (Models.js), or null.
+	static #generator_problem(values) {
+		const generator = Models.generators["33500B"];
+		const scale = this.#generator_scale(values);
+		const peak = scale * (Math.abs(values.offset) + values.amplitude / 2);
+		const amplitude = scale * values.amplitude;
+		const as_shown = (value) => Units.format(value / scale, "volt");
+		if (values.shape === "triangle" && values.frequency > generator.triangle_max) return "A triangle goes up to " + Units.format(generator.triangle_max, "hertz") + '.';
+		if (amplitude < generator.open_amplitude_min || amplitude > generator.open_amplitude_max) return "At this load setting the amplitude is " + as_shown(generator.open_amplitude_min) + "pp to " + as_shown(generator.open_amplitude_max) + "pp.";
+		if (peak > generator.open_peak) return "Offset and half the amplitude together may not pass " + as_shown(generator.open_peak) + " at this load setting.";
+		if (values.shape === "pulse" && (values.width < values.edge || values.width + values.edge > 1 / values.frequency)) return "The pulse width must be at least its edge time, and the pulse and an edge must fit in one period.";
+		return null;
+	}
+
+	// The model of a generator, line by line (model_lines), its numbers from its definition's datasheet (instrument, Models.js), each a piece of its own (#meter_about).
+	static #generator_about(definition) {
+		const generator = definition.instrument;
+		return [
+			[generator.name, ": its waveform through its ", { value: generator.output_resistance, unit: "ohm" }, " output resistance (nominal), as its datasheet gives it. + is its output's center, − its shield."],
+			["Amplitude and offset are as it shows them, for the load its load setting expects: at ", { value: generator.load_default, unit: "ohm" }, ", how it starts, its source makes twice what it shows, half of which its own output resistance drops into a matching load; at High Z it shows the open-circuit voltage. The setting never changes the output."],
+			["Sine. Square: high for half of each period, its edges fixed at ", { value: generator.square_edge, unit: "second" }, ". Triangle: a linear rise for half a period and a linear fall, up to ", { value: generator.triangle_max, unit: "hertz" }, ". Pulse: its width from the middle of one edge to the middle of the other, its edges ", { value: generator.edge_min, unit: "second" }, " to ", { value: generator.edge_max, unit: "second" }, " each. Each period starts with its rise."],
+			["Changed while it runs, it takes its new settings at that instant, as if it had always had them: its phase jumps."],
+			["Not modeled: overshoot, jitter, harmonic distortion, its filters, the load settings other than these two, and what it does into a short."]
+		];
+	}
+
 	static #svg_shape(shape) {
 		const n = (value) => Number(value.toFixed(3));
 		if (shape.line) return "<polyline points=\"" + shape.line.map((point) => n(point[0]) + ',' + n(point[1])).join(' ') + "\"/>";
@@ -1118,7 +1545,14 @@ class Parts {
 			const text = shape.name.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 			return "<text x=\"" + n(shape.at[0]) + "\" y=\"" + n(shape.at[1]) + "\" font-size=\"" + this.name_size + "\" font-weight=\"600\" font-family=\"ui-monospace, monospace\" text-anchor=\"middle\" dominant-baseline=\"central\" fill=\"currentColor\" stroke=\"none\">" + text + "</text>";
 		}
+		// A text marked for icons (roadmap step 3.2: a meter's V, A or Ω; a supply's + and −), at its size in grid squares (Board draws 24 world units to a square).
+		if (shape.text && shape.icon) {
+			const text = shape.text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+			return "<text x=\"" + n(shape.at[0]) + "\" y=\"" + n(shape.at[1]) + "\" font-size=\"" + n((shape.size || 13) / 24) + "\" font-weight=\"600\" font-family=\"system-ui, sans-serif\" text-anchor=\"middle\" dominant-baseline=\"central\" fill=\"currentColor\" stroke=\"none\">" + text + "</text>";
+		}
 		if (shape.wave === "pulse") return "<polyline points=\"1.55,0.3 1.8,0.3 1.8,-0.3 2.2,-0.3 2.2,0.3 2.45,0.3\" stroke-width=\"0.12\"/>";
+		if (shape.wave === "square") return "<polyline points=\"1.55,0.3 1.55,-0.3 2,-0.3 2,0.3 2.45,0.3 2.45,-0.3\" stroke-width=\"0.12\"/>";
+		if (shape.wave === "triangle") return "<polyline points=\"1.55,0.3 1.775,-0.3 2,0.3 2.225,-0.3 2.45,0.3\" stroke-width=\"0.12\"/>";
 		if (shape.wave === "sine") {
 			let points = '';
 			for (let step = 0; step <= 16; step++) points += n(1.5 + step / 16) + ',' + n(-0.3 * Math.sin(2 * Math.PI * step / 16)) + ' ';

@@ -253,6 +253,9 @@ class Inductor {
 	(ngspice user's manual, "Independent Sources": PULSE and SIN). Ideal: no internal resistance or current limit.
 	A voltage source's current is a branch unknown; it enters the + terminal (the first node), as in SPICE.
 	A current source drives its current from the first node through itself into the second, as in SPICE.
+	A voltage source may have a resistance in series, its output resistance (a function generator's 50 Ω, roadmap
+	step 3.2): its branch equation is then v_a - v_b - R i = e(t), Ohm's law in branch form as a Track's, so the
+	resistance needs no node of its own. Only an element that has resistance reserves the branch's diagonal.
 */
 class Source {
 	/////////////////////////// Static
@@ -309,6 +312,8 @@ class Source {
 	nodes = null;
 	type = "voltage";
 	waveform = null;
+	// The series resistance of a voltage source, or null for none (see the header).
+	resistance = null;
 	branch = -1;
 
 
@@ -319,6 +324,7 @@ class Source {
 		this.nodes = element.nodes;
 		this.type = element.type;
 		this.waveform = element.waveform;
+		this.resistance = typeof element.resistance === "number" ? element.resistance : null;
 	}
 
 	setup(engine) {
@@ -330,6 +336,7 @@ class Source {
 		engine.reserve(b, this.branch);
 		engine.reserve(this.branch, a);
 		engine.reserve(this.branch, b);
+		if (this.resistance !== null) engine.reserve(this.branch, this.branch);
 	}
 
 	load(engine) {
@@ -345,6 +352,7 @@ class Source {
 		engine.stamp(b, j, -1);
 		engine.stamp(j, a, 1);
 		engine.stamp(j, b, -1);
+		if (this.resistance !== null) engine.stamp(j, j, -this.resistance);
 		engine.stamp_rhs(j, value);
 	}
 
@@ -353,17 +361,166 @@ class Source {
 	}
 
 	/*
-		A new waveform. A source keeps nothing: from that instant its value is the new waveform's at the circuit time, as
-		if it had always been the new one, so its value steps, and a sine's phase or a pulse train's timing jumps.
+		A new waveform, or output resistance. A source keeps nothing: from that instant its value is the new waveform's
+		at the circuit time, as if it had always been the new one, so its value steps, and a sine's phase or a pulse
+		train's timing jumps.
 	*/
 	update(element) {
 		this.waveform = element.waveform;
+		if (this.resistance !== null && typeof element.resistance === "number") this.resistance = element.resistance;
 	}
 
 	measure(engine) {
 		const voltage = engine.voltage(this.nodes[0]) - engine.voltage(this.nodes[1]);
 		const current = this.type === "voltage" ? engine.solution[this.branch] : Source.value(this.waveform, engine.time);
 		return { voltage: voltage, current: current, power: voltage * current };
+	}
+}
+
+/*
+	A source with a voltage limit and a current limit (roadmap step 3.2): a bench supply, and an ohmmeter's test current.
+	Its branch current i enters its first terminal, a branch unknown as a voltage source's is; out = -i is the current
+	it drives out of its first terminal, and v = v_a - v_b. It is in one of three modes, each one equation of its row:
+	- cv, constant voltage: v = V, while 0 <= out <= I;
+	- cc, constant current: out = I, while v <= V, the voltage the load leaves;
+	- unregulated: out = 0, while v >= V: the circuit holds it above its setting, and it sources current, never sinks it.
+	Together they are the rectangular output characteristic of a bench supply, constant voltage up to the current
+	limit, then constant current, which only sources current: out falls as v rises, so a circuit of it and passive parts
+	has one solution. Newton-Raphson solves it as an active set: each load decides the mode from the present solution
+	and moves it only when the solution leaves the mode's range by more than margin times the limit, plus ABSTOL or
+	VNTOL, so that round-off cannot move it back and forth, and the limits hold to that margin. A load that moves the
+	mode marks the solve unconverged, since the solution it came from was solved in the other mode. Each mode's
+	equation is linear, so it holds exactly at a converged solution.
+	A mode whose equations leave the matrix singular (constant voltage across a short, an ideal voltage source or, at
+	DC, an inductor; constant current or unregulated into a node nothing else holds) is relaxed: the engine asks it to
+	take another mode and solves again (relax). With both ends on one node it is always cc. Source stepping scales V
+	and I. Not modeled: output resistance, ripple and noise, and a control loop's response: it changes mode at once.
+*/
+class Supply {
+	/////////////////////////// Static
+
+	/////////// Variables
+
+	// How far a solution must leave its mode's range, as a fraction of the limit, before the mode moves (see the header).
+	static margin = 1e-9;
+
+
+	/////////// APIs
+
+	/*
+		The mode whose equation a solution holds best: the one it was solved in, since that equation holds exactly and
+		the others hold only where a limit is met exactly, when constant voltage is taken. v: its voltage; out: the
+		current out of its first terminal; voltage and current: its settings. The page reads a supply's mode with it
+		from the voltages and currents the worker sends (Parts.js).
+	*/
+	static mode_of(v, out, voltage, current) {
+		const misses = { cv: Math.abs(v - voltage) / Math.max(Math.abs(voltage), 1e-12), cc: Math.abs(out - current) / Math.max(current, 1e-18), unregulated: Math.abs(out) / Math.max(current, 1e-18) };
+		let mode = "cv";
+		for (const other of ["cc", "unregulated"])
+			if (misses[other] < misses[mode]) mode = other;
+		return mode;
+	}
+
+
+	/////////////////////////// Object
+
+	/////////// Variables
+
+	id = '';
+	nodes = null;
+	voltage = 0;
+	current = 0;
+	mode = "cv";
+	branch = -1;
+	// Both ends on one node: constant current is its only mode (see the header).
+	#shorted = false;
+
+
+	/////////// APIs
+
+	constructor(element) {
+		this.id = element.id;
+		this.nodes = element.nodes;
+		this.voltage = element.voltage;
+		this.current = element.current;
+		this.#shorted = element.nodes[0] === element.nodes[1];
+		this.mode = this.#shorted ? "cc" : "cv";
+	}
+
+	setup(engine) {
+		this.branch = engine.add_branch();
+		const a = engine.row(this.nodes[0]);
+		const b = engine.row(this.nodes[1]);
+		// Every mode's entries: constant voltage stamps the branch row at a and b, the other two its diagonal.
+		engine.reserve(a, this.branch);
+		engine.reserve(b, this.branch);
+		engine.reserve(this.branch, a);
+		engine.reserve(this.branch, b);
+		engine.reserve(this.branch, this.branch);
+	}
+
+	load(engine) {
+		const voltage = this.voltage * engine.source_factor;
+		const current = this.current * engine.source_factor;
+		const mode = this.#mode(engine, voltage, current);
+		if (mode !== this.mode) engine.unconverged = true;
+		this.mode = mode;
+		const a = engine.row(this.nodes[0]);
+		const b = engine.row(this.nodes[1]);
+		const j = this.branch;
+		engine.stamp(a, j, 1);
+		engine.stamp(b, j, -1);
+		if (mode === "cv") {
+			engine.stamp(j, a, 1);
+			engine.stamp(j, b, -1);
+			engine.stamp_rhs(j, voltage);
+			return;
+		}
+		engine.stamp(j, j, 1);
+		if (mode === "cc") engine.stamp_rhs(j, -current);
+	}
+
+	/*
+		Another mode after a singular matrix (see the header): constant voltage takes constant current, or unregulated
+		where the present solution is above V; either of those takes constant voltage. Returns whether the mode moved.
+	*/
+	relax(engine) {
+		if (this.#shorted) return false;
+		if (this.mode !== "cv") this.mode = "cv";
+		else this.mode = engine.voltage(this.nodes[0]) - engine.voltage(this.nodes[1]) > this.voltage * engine.source_factor ? "unregulated" : "cc";
+		return true;
+	}
+
+	// New settings, a turn of the supply's knobs: it holds them from that instant; its mode follows at the next solve.
+	update(element) {
+		this.voltage = element.voltage;
+		this.current = element.current;
+	}
+
+	// Its reading, with its mode (mode_of).
+	measure(engine) {
+		const voltage = engine.voltage(this.nodes[0]) - engine.voltage(this.nodes[1]);
+		const current = engine.solution[this.branch];
+		return { voltage: voltage, current: current, power: voltage * current, mode: this.#shorted ? "cc" : Supply.mode_of(voltage, -current, this.voltage, this.current) };
+	}
+
+
+	/////////// Helpers
+
+	// The mode for the present solution, from the present mode (see the header), at the scaled settings.
+	#mode(engine, voltage, current) {
+		if (this.#shorted) return "cc";
+		const v = engine.voltage(this.nodes[0]) - engine.voltage(this.nodes[1]);
+		const out = -engine.solution[this.branch];
+		const over_current = current * Supply.margin + engine.options.abstol;
+		const over_voltage = Math.abs(voltage) * Supply.margin + engine.options.vntol;
+		if (this.mode === "cv") {
+			if (out > current + over_current) return "cc";
+			if (out < -over_current) return "unregulated";
+			return "cv";
+		}
+		if (this.mode === "cc") return v > voltage + over_voltage ? "cv" : "cc";
+		return v < voltage - over_voltage ? "cv" : "unregulated";
 	}
 }
 

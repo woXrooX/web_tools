@@ -88,6 +88,8 @@ function tests(lookup) {
 		const definition = parts.types[type];
 		const list = [];
 		if (definition.named) list.push({ text: before.named_net, reach: "info", beside: "live" }, { text: before.name, reach: "info" });
+		// An instrument (roadmap step 3.2) explains its readings in its own words.
+		else if (definition.readings) list.push({ text: definition.readings, reach: "info", beside: "live" });
 		else if (!definition.marker) list.push({ text: definition.terminals.length === 3 ? before.three_ends : before.two_ends(before.first(definition, type)), reach: "info", beside: "live" });
 		for (const field of definition.values)
 			if (field.hint) list.push({ text: field.hint, reach: "info", beside: "field " + field.key });
@@ -110,6 +112,15 @@ function tests(lookup) {
 	};
 
 	const series_board = () => circuit.example("series");
+	// Every setting of a type's choices that no other choice decides (fields with choices and without when), as values to set: one, {}, for a type with none.
+	const settings = (type) => {
+		let list = [{}];
+		for (const field of parts.types[type].values) {
+			if (!field.choices || field.when) continue;
+			list = list.flatMap((values) => field.choices.map((choice) => Object.assign({}, values, { [field.key]: choice.value })));
+		}
+		return list;
+	};
 	return [
 		{
 			id: "panel_order",
@@ -179,10 +190,16 @@ function tests(lookup) {
 				};
 				let nested = 0;
 				for (const type of parts.order) {
-					const document = board([type]);
-					const sections = describe(document, [document.parts[0].id]);
-					if (!one_tap(sections)) nested++;
-					checks.push(all_reached(parts.types[type].label, sections, before_part(type)));
+					// Every setting of its choices (roadmap step 3.2), so that a value that applies only in some of them, as a meter's range, is reached where it does.
+					let found = [];
+					for (const values of settings(type)) {
+						const document = board([type]);
+						Object.assign(document.parts[0].values, values);
+						const sections = describe(document, [document.parts[0].id]);
+						if (!one_tap(sections)) nested++;
+						found = found.concat(sections);
+					}
+					checks.push(all_reached(parts.types[type].label, found, before_part(type)));
 				}
 				const document = series_board();
 				document.probes.push({ id: "P1", x: document.wires[0].points[0][0], y: document.wires[0].points[0][1] });
@@ -252,7 +269,8 @@ function tests(lookup) {
 					if (fold.summary !== "Model, level, valid range and source") problems.push("summary");
 					if (fold.model.join('\n') !== details.model.map((line) => parts.line_text(line)).join('\n')) problems.push("model");
 					if (fold.level !== panel.level_text(details.level) || Boolean(definition.marker) !== (details.level === null)) problems.push("level");
-					const ranges = definition.model ? [] : definition.values.map((field) => field.label + ": " + parts.shown(field, field.min) + " to " + parts.shown(field, field.max));
+					// A field with choices (roadmap step 3.2) lists them instead of a range (Parts.range_text).
+					const ranges = definition.model ? [] : definition.values.map((field) => field.label + ": " + (field.choices ? field.choices.map((choice) => choice.label).join(", ") : parts.shown(field, field.min) + " to " + parts.shown(field, field.max)));
 					if (fold.ranges.map((row) => row.label + ": " + row.text).join('\n') !== ranges.join('\n')) problems.push("ranges");
 					const ratings = definition.model ? details.ratings.map((rating) => panel.rating_label(rating) + ": " + units.format(rating.value, rating.unit)) : [];
 					if (fold.ratings.map((row) => row.label + ": " + row.text).join('\n') !== ratings.join('\n')) problems.push("ratings");

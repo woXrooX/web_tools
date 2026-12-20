@@ -141,6 +141,11 @@ function tests(lookup) {
 					if (!body.includes("- Box") || !body.includes("- Ids: " + definition.prefix + "1, " + definition.prefix + "2")) problems.push("box or ids");
 					for (const field of definition.values) {
 						const line = field_line(body, field);
+						// A field with choices (roadmap step 3.2): every choice's value as JSON, and the default's.
+						if (field.choices) {
+							if (!line || !field.choices.every((choice) => line.line.includes('`' + JSON.stringify(choice.value) + '`')) || !line.line.includes("default `" + JSON.stringify(field.initial) + '`')) problems.push(field.key);
+							continue;
+						}
 						if (!line || line.min !== field.min || line.max !== field.max || line.initial !== field.initial) problems.push(field.key);
 						else if (field.unit !== "none" && !line.line.includes(units.name(field.unit) + " (" + units.symbols[field.unit] + ')')) problems.push(field.key + " unit");
 					}

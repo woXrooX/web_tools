@@ -20,7 +20,7 @@ class Spec {
 	// The downloaded file's name, and the skill front matter it carries (skill).
 	static file_name = "circuit_simulator_format.md";
 	static skill_name = "circuit-simulator-circuits";
-	static skill_description = "Write circuits for circuit_simulator, an electronic circuit simulator in the browser. Use when the user asks for a circuit, a schematic to simulate or try, or a circuit_simulator file: LED circuits, dividers, RC and RL filters and timing, sources, switches, potentiometers and diodes.";
+	static skill_description = "Write circuits for circuit_simulator, an electronic circuit simulator in the browser. Use when the user asks for a circuit, a schematic to simulate or try, or a circuit_simulator file: LED circuits, dividers, RC and RL filters and timing, sources, switches, potentiometers, diodes, and bench instruments: a multimeter, a bench supply and a function generator.";
 
 	// What each terminal of a type is, in the order of its terminals (Parts.types). A new type needs its line here: Tests/spec.js checks one name per terminal.
 	static pins = {
@@ -40,12 +40,16 @@ class Spec {
 		diode_1n4148: ["the anode", "the cathode"],
 		led_red: ["the anode", "the cathode"],
 		net_label: ["the tip of its tag"],
-		power: ["the foot of its stem"]
+		power: ["the foot of its stem"],
+		multimeter: ["+, its input (HI, or the current input for current)", "COM"],
+		bench_supply: ['+', '−'],
+		function_generator: ["+, its output's center", "−, its output's shield"]
 	};
 
 	// A type's rule on its values beyond their ranges (its valid), in words. Tests/spec.js checks that every type with a rule has its words here.
 	static rules = {
-		pulse_voltage: "rise + width + fall must not be more than period. When they are, every value of the part takes its default."
+		pulse_voltage: "rise + width + fall must not be more than period. When they are, every value of the part takes its default.",
+		function_generator: Spec.#generator_rule(Models.generators["33500B"])
 	};
 
 	// Names the loader's section gives as examples (Parts.type_named): each is read as one type, and each shared one as several. Tests/spec.js checks both.
@@ -203,6 +207,7 @@ class Spec {
 			"## Values",
 			'',
 			"- Every value is a JSON number in its SI unit, with no prefix: 4.7 kΩ is 4700, 100 nF is 1e-7, 10 mH is 0.01, 1 ms is 0.001, 2.2 µF is 0.0000022.",
+			"- A value with choices (an instrument's meter, function, range, shape or load setting) is one of them, exactly as listed: a JSON string, or for a range a JSON number in its SI unit.",
 			"- A value outside its range, or of the wrong kind, takes its default, and the tool says so when the circuit opens.",
 			"- `series`: optional, on a part with a value that steps through an E series (a resistor's resistance, a capacitor's capacitance), beside `values`: one of " + Series.names.map((name) => code(name)).join(", ") + ", the series of IEC 60063 the editor steps its value through. It changes nothing in the simulation, and the value need not be one of the series'. Leave it out unless the user wants it.",
 			"- Choose values that real parts have: resistors and capacitors from the E12 series, " + Series.digits("E12").map((digits) => String(digits / 10)).join(", ") + " times a power of ten, unless the user asks for others.",
@@ -343,8 +348,23 @@ class Spec {
 		return lines;
 	}
 
-	// A value field as the spec lists it: "`resistance`: in ohms (Ω), 0.001 to 1e12, default 1000."
+	// The function generator's rule in words, its numbers from its datasheet (Models.js): how a file's amplitude and offset are read, and what its valid refuses (Parts.js).
+	static #generator_rule(generator) {
+		const half = generator.load_default / (generator.load_default + generator.output_resistance);
+		const pp = (value) => Units.format(value, "volt") + "pp";
+		const scale = (generator.load_default + generator.output_resistance) / generator.load_default;
+		return "a file's `amplitude` and `offset` are what the generator shows at its `load`: what it makes into an open circuit is " + scale + " times them at `50_ohm` and them at `high_z`. As the 33500B, a triangle goes up to " + Units.format(generator.triangle_max, "hertz") + "; amplitude and offset, as the load setting reads them, stay within the voltage it makes into an open circuit, " + pp(generator.open_amplitude_min) + " to " + pp(generator.open_amplitude_max) + " and a peak of ±" + Units.format(generator.open_peak, "volt") + " (at the load setting `50_ohm` that is " + pp(generator.open_amplitude_min * half) + " to " + pp(generator.open_amplitude_max * half) + " and ±" + Units.format(generator.open_peak * half, "volt") + "); a pulse's width is at least its edge time, and the width and an edge fit in one period. When they do not, every value of the part takes its default.";
+	}
+
+	// A value field as the spec lists it: "`resistance`: in ohms (Ω), 0.001 to 1e12, default 1000."; a field with choices: "`shape`: one of "sine" (Sine), ..., default "sine"."
 	static #field_text(field) {
+		const named = '`' + field.key + '`' + (field.label.toLowerCase() === field.key ? '' : " (" + field.label.toLowerCase() + ')');
+		if (field.choices) {
+			const choices = field.choices.map((choice) => '`' + JSON.stringify(choice.value) + '`' + (String(choice.value) === choice.label ? '' : " (" + choice.label + ')'));
+			let text = named + ": one of " + choices.join(", ") + ", default `" + JSON.stringify(field.initial) + "`.";
+			if (field.hint) text += ' ' + field.hint;
+			return text;
+		}
 		let unit = "in " + Units.name(field.unit) + " (" + Units.symbols[field.unit] + ')';
 		if (field.unit === "none") unit = field.suffix === '°' ? "in degrees (°)" : "a number";
 		let text = '`' + field.key + '`' + (field.label.toLowerCase() === field.key ? '' : " (" + field.label.toLowerCase() + ')') + ": " + unit + ", " + this.#number(field.min) + " to " + this.#number(field.max) + ", default " + this.#number(field.initial) + '.';

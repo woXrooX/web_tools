@@ -186,6 +186,19 @@ class Units {
 		return parts.mantissa + ' ' + parts.prefix + (this.symbols[unit] ?? '');
 	}
 
+	/*
+		A value in a given SI prefix with a fixed number of decimals, as a meter's display shows a reading on a range
+		(roadmap step 3.2): fixed(3.333333, "volt", '', 5) gives "3.33333 V", fixed(0.0123, "volt", 'm', 4) "12.3000 mV".
+		A value that rounds to zero has no sign. prefix: a symbol of the SI prefixes, '' for none.
+	*/
+	static fixed(value, unit, prefix, decimals) {
+		if (!Number.isFinite(value)) return '–';
+		const entry = this.#prefixes.find((item) => item.symbol === prefix);
+		let text = (value / Math.pow(10, entry.power)).toFixed(decimals);
+		if (Number(text) === 0) text = text.replace('-', '');
+		return text + ' ' + prefix + (this.symbols[unit] ?? '');
+	}
+
 
 	/////////// Helpers
 

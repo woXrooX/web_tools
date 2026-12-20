@@ -31,7 +31,9 @@
 	- values: { heading, parts, fields, state, info }: the value fields of one part, or of several of one type. fields:
 	  [{ field, info, series }]: info explains the field (its hint); series, for a field that takes an E series, is the
 	  info of its series, whose text follows the part's values (series_hint). state: a switch's or push button's,
-	  { momentary, line }, else null. info: for several parts, how values are set on each.
+	  { momentary, line }, else null. info: for several parts, how values are set on each. Only the fields that apply
+	  to every selected part are listed (Parts.applies, roadmap step 3.2: a meter's current range only while it
+	  measures current with the 34461A); a field with choices is a list.
 	- name: { heading, part, info }: a net label's or power symbol's name. text: { heading, note, info }: a note's text.
 	- replace: { heading, part, types, info }: the types that can take a part's place (Library.replacements).
 	- probes: { heading, choices, info }: probes to add or take off (roadmap step 3.1), a part's voltage, current and
@@ -115,9 +117,11 @@ class Panel {
 		return [];
 	}
 
-	// What a part's readings are, behind the ⓘ of its live section: its nets, and each reading's sign.
+	// What a part's readings are, behind the ⓘ of its live section: its nets, and each reading's sign; an instrument's own words for its readings (roadmap step 3.2).
 	static readings_about(part) {
-		if (Parts.types[part.type].terminals.length === 3) return this.#texts.three_ends;
+		const definition = Parts.types[part.type];
+		if (definition.readings) return definition.readings;
+		if (definition.terminals.length === 3) return this.#texts.three_ends;
 		const first = this.first_terminal(part);
 		return "Nets: of " + first + ", then of the other end. Voltage: " + first + " minus the other end. Current: into " + first + ". Power: absorbed (negative when the part delivers power).";
 	}
@@ -145,14 +149,18 @@ class Panel {
 		const definition = Parts.types[part.type];
 		if (definition.terminals.length === 3) return ["End 1", "Wiper, 2", "End 3"][index];
 		if (definition.model) return ["Anode, 1", "Cathode, 2"][index];
-		if (part.type.endsWith("_voltage")) return ["+ end, 1", "− end, 2"][index];
+		if (part.type.endsWith("_voltage") || part.type === "bench_supply") return ["+ end, 1", "− end, 2"][index];
+		if (part.type === "multimeter") return ["+ input, 1", "COM, 2"][index];
+		if (part.type === "function_generator") return ["Output, 1", "Shield, 2"][index];
 		return "End " + (index + 1);
 	}
 
 	// How the first terminal of a two-terminal part is called in its readings' explanation.
 	static first_terminal(part) {
 		if (Parts.types[part.type].model) return "the anode";
-		if (part.type.endsWith("_voltage")) return "the + end";
+		if (part.type.endsWith("_voltage") || part.type === "bench_supply") return "the + end";
+		if (part.type === "multimeter") return "the + input";
+		if (part.type === "function_generator") return "the output";
 		if (part.type === "dc_current") return "the end the current enters";
 		return "the end that is on the left before rotating and flipping";
 	}
@@ -295,11 +303,15 @@ class Panel {
 		return { kind: "live", heading: "Live", rows: rows, part: null, info: info };
 	}
 
-	// The values of one part, or of several of one type (roadmap step 2.5): each field with the explanation of its hint, and of its series.
+	/*
+		The values of one part, or of several of one type (roadmap step 2.5): each field with the explanation of its
+		hint, and of its series. A field that applies only in some settings (roadmap step 3.2: a meter's range) is listed
+		while it applies to every part (Parts.applies).
+	*/
 	static #values(parts) {
 		const definition = Parts.types[parts[0].type];
 		const several = parts.length > 1;
-		const fields = definition.values.map((field) => ({
+		const fields = definition.values.filter((field) => parts.every((part) => Parts.applies(field, part.values))).map((field) => ({
 			field: field,
 			info: field.hint ? { key: "field." + field.key, label: field.label.toLowerCase(), text: field.hint } : null,
 			series: field.series ? { key: "series", label: "the series", text: null } : null
@@ -347,7 +359,7 @@ class Panel {
 			summary: this.fold_summary,
 			model: details.model.map((line) => Parts.line_text(line)),
 			level: this.level_text(details.level),
-			ranges: vendor ? [] : definition.values.map((field) => ({ label: field.label, text: Parts.shown(field, field.min) + " to " + Parts.shown(field, field.max) })),
+			ranges: vendor ? [] : definition.values.map((field) => ({ label: field.label, text: Parts.range_text(field) })),
 			ratings: vendor ? details.ratings.map((rating) => ({ label: this.rating_label(rating), text: Units.format(rating.value, rating.unit) })) : [],
 			sources: this.source_lines(details.sources)
 		};

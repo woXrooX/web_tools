@@ -79,6 +79,12 @@
 	circuit restarts and every field showing a value catches up (changed("values"), #sync_values), but the panel is not
 	built again. Everything from a field's focus to its blur, from the value editor's opening to its closing, or from
 	the slider's first move to its release, is one undo step; a tap of − or + is one.
+	Bench instruments (roadmap step 3.2): a field with choices (a meter's meter, function and ranges, a generator's
+	shape and load setting) is a list (#choice_field), Mixed when the selected parts differ; a choice is one undo step,
+	and the list keeps the focus while the panel is drawn again with the fields that apply (Parts.applies). A value
+	sets the others its field changes along with it (Parts.chosen, in #set_values): a generator's load setting changes
+	the amplitude and offset it shows, never its output. A live row of an instrument is its panel's (Parts.live_text),
+	and so is what the measure tool pins on it.
 
 	Adjust and measure (roadmap step 2.6). A potentiometer's, trimmer's or variable resistor's wiper has a slider in its
 	panel and a handle on the board (Editor.js): each drag is one undo step, and while it runs each move is a
@@ -1464,7 +1470,7 @@ class App {
 		}
 		for (const part of parts) {
 			const reading = this.live ? this.live.readings.get(part.id) : null;
-			const values = Parts.live_rows(part).filter((row) => row.measured).map((row) => row.label + ' ' + (reading ? Units.readout(Parts.live_value(row, reading), row.unit, 4) : '–'));
+			const values = Parts.live_rows(part).filter((row) => row.measured).map((row) => row.label + ' ' + (reading ? Parts.live_text(row, reading) : '–'));
 			lines.parts.push({ part: part, text: part.id + "  " + values.join(", ") });
 		}
 		return lines;
@@ -1874,8 +1880,8 @@ class App {
 
 	/*
 		What a live row reads (Panel.js), as text, from the latest compile and snapshot: the nets of a part's ends, a
-		reading of a part (Parts.live_rows, in the measure tool's format: Units.readout, four digits), a net's name or
-		its voltage.
+		reading of a part (Parts.live_rows, in the measure tool's format, Parts.live_text: four digits, or an
+		instrument's display or mode as it is), a net's name or its voltage.
 	*/
 	static #reading(read) {
 		if (read.nets) return () => this.compiled ? Parts.terminals(read.nets).map(([x, y]) => this.#net_name(Circuit.key(x, y))).join(", ") : '–';
@@ -1884,7 +1890,7 @@ class App {
 		if (read.probe) return () => this.#probe_text(read.probe);
 		return () => {
 			const reading = this.live ? this.live.readings.get(read.reading.id) : null;
-			return reading ? Units.readout(Parts.live_value(read.row, reading), read.row.unit, 4) : '–';
+			return reading ? Parts.live_text(read.row, reading) : '–';
 		};
 	}
 
@@ -2428,7 +2434,7 @@ class App {
 		// A field's value and valid range, as the panel shows them (Parts.shown).
 		const rows = (fields) => {
 			const grid = this.#make("div", { class: "details_rows" }, []);
-			for (const field of fields) grid.append(this.#make("span", {}, [field.label]), this.#make("span", { class: "value" }, [Parts.shown(field, field.value)]), this.#make("span", { class: "range" }, [Parts.shown(field, field.min) + " to " + Parts.shown(field, field.max)]));
+			for (const field of fields) grid.append(this.#make("span", {}, [field.label]), this.#make("span", { class: "value" }, [Parts.shown(field, field.value)]), this.#make("span", { class: "range" }, [Parts.range_text(field)]));
 			return grid;
 		};
 		if (details.values.length) section("Values, and the range each can take", [rows(details.values)]);
@@ -2852,6 +2858,7 @@ class App {
 	*/
 	static #value_field(parts, item) {
 		const field = item.field;
+		if (field.choices) return this.#choice_field(parts, item);
 		const names = parts.map((part) => part.id).join(", ");
 		const label = this.#make("label", { class: "field" }, [this.#make("span", {}, [field.label])]);
 		const input = this.#make("input", { type: "text", autocomplete: "off", autocapitalize: "off", spellcheck: "false", enterkeyhint: "done", inputmode: "text", "aria-label": field.label + " of " + names }, []);
@@ -2919,6 +2926,51 @@ class App {
 			if (series) series.update();
 			if (slider) slider.update();
 		} });
+		return group;
+	}
+
+	/*
+		A value field with choices (roadmap step 3.2: a meter's function and range, a generator's shape and load
+		setting): a list of them, Mixed when the parts' values differ. A choice sets it on every part, one undo step
+		(#set_values), and the panel is drawn again, since the fields that apply and the live rows follow it
+		(Parts.applies, Parts.live_rows); the list keeps the keyboard's focus.
+	*/
+	static #choice_field(parts, item) {
+		const field = item.field;
+		const names = parts.map((part) => part.id).join(", ");
+		const select = this.#make("select", { "aria-label": field.label + " of " + names, "data-choice": field.key }, []);
+		field.choices.forEach((choice, index) => select.append(this.#make("option", { value: String(index) }, [choice.label])));
+		const mixed = this.#make("option", { value: "mixed", disabled: '' }, ["Mixed"]);
+		select.append(mixed);
+		const label = this.#make("label", { class: "field" }, [this.#make("span", {}, [field.label]), select]);
+		const explained = item.info ? this.#info(item.info) : null;
+		const error = this.#make('p', { class: "field_error", role: "alert", hidden: '' }, []);
+		const group = this.#make("div", { class: "field_group" }, [this.#field_line(label, explained ? explained.button : null), error]);
+		const show = () => {
+			const values = parts.map((part) => part.values[field.key]);
+			const same = values.every((value) => Object.is(value, values[0]));
+			const index = field.choices.findIndex((choice) => Object.is(choice.value, values[0]));
+			mixed.hidden = same;
+			select.value = same && index >= 0 ? String(index) : "mixed";
+		};
+		select.addEventListener("change", () => {
+			const choice = field.choices[Number(select.value)];
+			if (!choice) return;
+			const problem = this.#set_values(new Map(parts.map((part) => [part, choice.value])), field, null);
+			error.textContent = problem || '';
+			error.hidden = !problem;
+			if (problem) {
+				show();
+				return;
+			}
+			const focused = document.activeElement === select;
+			this.refresh_panel();
+			const again = focused ? document.querySelector("select[data-choice=\"" + field.key + "\"]") : null;
+			if (again) again.focus({ preventScroll: true });
+		});
+		show();
+		if (explained) group.append(explained.box);
+		this.#value_views.push({ sync: show });
 		return group;
 	}
 
@@ -3053,7 +3105,7 @@ class App {
 
 	// Sets typed text on every part (Units.read, then #set_values), or returns why it cannot be: what read could not read, or what a part cannot take, with the caution of a letter probably not meant.
 	static #type_values(parts, field, text, session) {
-		const read = Units.read(field.suffix ? text.replace(field.suffix, '') : text, field.unit);
+		const read = Units.read(Parts.typed(field, field.suffix ? text.replace(field.suffix, '') : text), field.unit);
 		if (read.problem) return read.problem;
 		const problem = this.#set_values(new Map(parts.map((part) => [part, read.value])), field, session);
 		return problem && read.caution ? problem + ' ' + read.caution : problem;
@@ -3061,19 +3113,23 @@ class App {
 
 	/*
 		Sets a field of parts to new values, Map(part -> value), when every part can take its value (Parts.problem, with
-		its other values): all or none. The first change of a session (a field's focus, the value editor's opening, a
-		drag of the slider) takes the undo step; with no session, each change is its own (a tap of − or +). The circuit
-		restarts and the panel stays (changed("values")). Returns why a value was refused, or null.
+		its other values): all or none. With it go the values the field changes along with it (Parts.chosen: a
+		generator's load setting, the amplitude and offset it shows). The first change of a session (a field's focus, the
+		value editor's opening, a drag of the slider) takes the undo step; with no session, each change is its own (a tap
+		of − or +). The circuit restarts and the panel stays (changed("values")). Returns why a value was refused, or null.
 	*/
 	static #set_values(values, field, session) {
+		const changes = new Map();
 		for (const [part, value] of values) {
-			const problem = Parts.problem(part.type, Object.assign({}, part.values, { [field.key]: value }));
+			const chosen = Parts.chosen(part, field, value);
+			const problem = Parts.problem(part.type, Object.assign({}, part.values, chosen));
 			if (problem) return (values.size > 1 ? part.id + ": " : '') + problem;
+			changes.set(part, chosen);
 		}
-		if (Array.from(values).every(([part, value]) => Object.is(part.values[field.key], value))) return null;
+		if (Array.from(changes).every(([part, chosen]) => Object.keys(chosen).every((key) => Object.is(part.values[key], chosen[key])))) return null;
 		if (!session || !session.remembered) Editor.remember();
 		if (session) session.remembered = true;
-		for (const [part, value] of values) part.values[field.key] = value;
+		for (const [part, chosen] of changes) Object.assign(part.values, chosen);
 		this.changed("values");
 		return null;
 	}

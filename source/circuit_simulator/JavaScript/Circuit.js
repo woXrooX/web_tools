@@ -21,6 +21,12 @@
 	part flip: true when the part is mirrored left to right in its own frame, before its rotation (Parts.place); left
 	out when it is not. Default false. Since version 2.
 	part values: one number per field of the type (Parts.types[type].values), in that field's SI unit and range. A field that is missing, unreadable or out of its range takes its default (initial). A switch also has closed, true or false, default false. A push button's state is not saved: it starts released.
+	A field with choices (roadmap step 3.2: a multimeter's function and range, a function generator's shape) holds one
+	of its choices' values, a string or a number, as listed there; read takes a choice's label or alias too, or a
+	range's number written as text ("100 mA"), each with a note (Parts.choice). A function generator's amplitude and
+	offset are what it shows for its load setting: read as written, they make twice as much into an open circuit at
+	50_ohm, and as much at high_z (Parts.generator_waveform). The instrument types are new in that step: a reader older
+	than it leaves their parts out and says so, as for any type it does not know, so they need no new version.
 	part name: for a net label or a power symbol only, the name of its net: text of 1 to Parts.name_limit (32)
 	characters on one line, with no spaces at its ends and no run of two. Names match exactly, case and spaces
 	included. Default: the part's id. Since version 3.
@@ -134,7 +140,8 @@ class Circuit {
 		{ id: "names", name: "Net names and notes", about: "A 5 V source feeds the net +5V through switch S1. Power symbols only name that net: the LED branch and a divider of two 10 kΩ get it from symbols of the same name, with no wire, and V1 still drives it. Net labels named MID join a 100 nF capacitor to the divider's middle. Tap S1: the LED carries about 20.4 mA, and P1 shows MID charge to 2.5 V with a time constant of 0.5 ms. Notes on the board say the same.", build: () => Circuit.#names_example() },
 		{ id: "series", name: "E-series values", about: "Three red LEDs from 5 V through 150 Ω, 220 Ω and 330 Ω, values of the E12 series (IEC 60063, for ±10 % parts): about 20.4, 14.1 and 9.5 mA. Select a resistor and step it through E12 with − and +, its slider, or ↑ ↓ in its value; select all three to set or step them together. Tap a value on the board to type one: SI prefixes and the RKM code of IEC 60062 both work, as 4.7k or 4k7.", build: () => Circuit.#series_example() },
 		{ id: "adjust", name: "Adjust while it runs", about: "A 10 kΩ potentiometer, RV1, divides 5 V; its wiper feeds 10 µF through 10 kΩ, so P2 follows P1 with a time constant of 125 ms at the middle. A 1 kΩ variable resistor, RV2, sets a red LED's current through 150 Ω: about 4.9 mA at the middle, 20.4 mA at 0 %. Drag a wiper while it runs, and the circuit goes on from where it was; Measure (M) pins voltages and currents on the board, and Voltages colours the wires by their voltage.", build: () => Circuit.#adjust_example() },
-		{ id: "scope", name: "Scope: probes and measurements", about: "A 1 kHz pulse through 1 kΩ into 100 nF with a 1 kΩ load, and a 1 V sine into 1 kΩ, probed every way the scope can: IN and OUT from ground (P1 and P2, on wires between their ends), the voltage across R1 (P3, IN − OUT), the current into C1 (P4, a clip on its lead), R1's power (P5) and the sine (P6). Pick a trace in the scope's list for its measurements, each defined behind its ⓘ: P1's duty cycle is 26 % and its rise time 8 µs; P6's RMS is 707 mV over whole periods. Zoom and pan the plot in time and value, with a pinch on iPad; Cursors, Trigger and Export are above it.", build: () => Circuit.#scope_example() }
+		{ id: "scope", name: "Scope: probes and measurements", about: "A 1 kHz pulse through 1 kΩ into 100 nF with a 1 kΩ load, and a 1 V sine into 1 kΩ, probed every way the scope can: IN and OUT from ground (P1 and P2, on wires between their ends), the voltage across R1 (P3, IN − OUT), the current into C1 (P4, a clip on its lead), R1's power (P5) and the sine (P6). Pick a trace in the scope's list for its measurements, each defined behind its ⓘ: P1's duty cycle is 26 % and its rise time 8 µs; P6's RMS is 707 mV over whole periods. Zoom and pan the plot in time and value, with a pinch on iPad; Cursors, Trigger and Export are above it.", build: () => Circuit.#scope_example() },
+		{ id: "instruments", name: "Bench instruments", about: "A 10 V bench supply across two dividers of 10 MΩ and 10 MΩ: the Keysight 34461A, whose 10 MΩ input loads the middle, reads 3.33333 V, where the ideal meter reads 5.00000 V. A 5 V supply limited to 100 mA feeds a 100 Ω variable resistor through the 34461A on its 100 mA range: 58.8235 mA in constant voltage (CV); drag the wiper below 45 % and the supply holds 100 mA instead (CC). On its 10 kΩ range the 34461A reads 4.7 kΩ as 4.70000 kΩ. Two Keysight 33500B generators set to 1 Vpp for a 50 Ω load: into 50 Ω the scope shows 1 Vpp (P1), into 1 MΩ twice that (P2).", build: () => Circuit.#instruments_example() }
 	];
 
 	// #migrations[n] turns a document of version n into version n + 1 (see "Versions").
@@ -227,6 +234,7 @@ class Circuit {
 		*/
 		const type_names = [];
 		const value_names = [];
+		const chosen = [];
 		const moved = [];
 		const texts = [];
 		const left_out = [];
@@ -324,8 +332,19 @@ class Circuit {
 					continue;
 				}
 				let value = entry.value;
+				// A choice (roadmap step 3.2): one of the field's, by value, by name or as a number written as text.
+				if (field.choices) {
+					const choice = Parts.choice(field, value);
+					if (!choice) {
+						reset.push(part.id + ' ' + what + (typeof value === "string" ? " (“" + value + "”)" : ''));
+						continue;
+					}
+					if (!Object.is(choice.value, value)) chosen.push(part.id + ' ' + what + " “" + entry.value + "” as " + choice.label);
+					part.values[key] = choice.value;
+					continue;
+				}
 				if (typeof value === "string") {
-					const typed = field.suffix && value.trim().endsWith(field.suffix) ? value.trim().slice(0, -field.suffix.length) : value;
+					const typed = Parts.typed(field, field.suffix && value.trim().endsWith(field.suffix) ? value.trim().slice(0, -field.suffix.length) : value);
 					const read = Units.read(typed, field.unit);
 					if (read.problem) {
 						reset.push(part.id + ' ' + what + " (“" + value + "”: " + read.problem.replace(/\.$/, '') + ')');
@@ -463,6 +482,7 @@ class Circuit {
 		if (value_names.length) notes.push("These values were under other names and were read as: " + value_names.join("; ") + '.');
 		if (moved.length) notes.push("These values were beside values, not in it, and were read as values: " + moved.join(", ") + '.');
 		if (texts.length) notes.push("These values were written as text and were read as numbers: " + texts.join("; ") + '.');
+		if (chosen.length) notes.push("These choices were written another way and were read as: " + chosen.join("; ") + '.');
 		if (left_out.length) notes.push("These keys mean nothing here and were left out: " + left_out.join(", ") + '.');
 		if (degrees.length) notes.push("These rotations were in degrees and became quarter turns: " + degrees.join(", ") + '.');
 		if (turned.length) notes.push("These rotations were outside 0 to 3 quarter turns and were brought within one turn: " + turned.join(", ") + '.');
@@ -1179,6 +1199,71 @@ class Circuit {
 		return document;
 	}
 
+	/*
+		The bench instruments (roadmap step 3.2): a loaded divider read by the 34461A and by the ideal meter, a supply
+		whose load a variable resistor moves from constant voltage to constant current, the 34461A reading a resistor,
+		and two generators whose load setting expects 50 Ω, one into 50 Ω and one into a scope's 1 MΩ.
+	*/
+	static #instruments_example() {
+		const document = this.empty();
+		const add = (type, x, y, rotation, values) => {
+			const part = Parts.create(type, x, y, document.parts);
+			part.rotation = rotation;
+			Object.assign(part.values, values || {});
+			document.parts.push(part);
+		};
+		add("bench_supply", 2, 4, 1, { voltage: 10, current_limit: 0.1 });
+		add("ground", 2, 8, 0);
+		add("resistor", 18, 4, 1, { resistance: 10e6 });
+		add("resistor", 18, 8, 1, { resistance: 10e6 });
+		add("ground", 18, 12, 0);
+		add("multimeter", 24, 8, 1, { meter: "34461A", function: "voltage" });
+		add("ground", 24, 12, 0);
+		add("resistor", 33, 4, 1, { resistance: 10e6 });
+		add("resistor", 33, 8, 1, { resistance: 10e6 });
+		add("ground", 33, 12, 0);
+		add("multimeter", 39, 8, 1, { meter: "ideal", function: "voltage" });
+		add("ground", 39, 12, 0);
+		add("bench_supply", 48, 4, 1, { voltage: 5, current_limit: 0.1 });
+		add("ground", 48, 8, 0);
+		add("multimeter", 52, 4, 0, { meter: "34461A", function: "current", current_range: 0.1 });
+		add("variable_resistor", 62, 4, 0, { resistance: 100, position: 80, rating: 2, wiper_rating: 0.2 });
+		add("ground", 66, 6, 0);
+		add("multimeter", 2, 18, 1, { meter: "34461A", function: "resistance", resistance_range: 10e3 });
+		add("ground", 2, 22, 0);
+		add("resistor", 12, 18, 1, { resistance: 4700 });
+		add("ground", 12, 22, 0);
+		add("function_generator", 22, 18, 1, { shape: "sine", frequency: 1000, amplitude: 1, offset: 0, load: "50_ohm" });
+		add("ground", 22, 22, 0);
+		add("resistor", 38, 18, 1, { resistance: 50 });
+		add("ground", 38, 22, 0);
+		add("function_generator", 46, 18, 1, { shape: "sine", frequency: 1000, amplitude: 1, offset: 0, load: "50_ohm" });
+		add("ground", 46, 22, 0);
+		add("resistor", 62, 18, 1, { resistance: 1e6 });
+		add("ground", 62, 22, 0);
+		document.wires = [
+			{ id: "W1", points: [[2, 4], [18, 4]] },
+			{ id: "W2", points: [[18, 4], [33, 4]] },
+			{ id: "W3", points: [[18, 8], [24, 8]] },
+			{ id: "W4", points: [[33, 8], [39, 8]] },
+			{ id: "W5", points: [[48, 4], [52, 4]] },
+			{ id: "W6", points: [[56, 4], [62, 4]] },
+			{ id: "W7", points: [[66, 4], [66, 6]] },
+			{ id: "W8", points: [[2, 18], [12, 18]] },
+			{ id: "W9", points: [[22, 18], [38, 18]] },
+			{ id: "W10", points: [[46, 18], [62, 18]] }
+		];
+		document.probes = [
+			{ id: "P1", x: 34, y: 18 },
+			{ id: "P2", x: 58, y: 18 }
+		];
+		document.notes = [
+			{ id: "N1", x: 2, y: 26, text: "The 34461A's 10 MΩ input loads its divider: 3.33333 V, not 5 V. Drag RV1's wiper below 45 %, 50 Ω with MM3's 5 Ω shunt, and PS2 holds 100 mA (CC)." },
+			{ id: "N2", x: 2, y: 28, text: "Set for a 50 Ω load, each generator makes 2 Vpp behind its own 50 Ω: P1, into 50 Ω, is 1 Vpp; P2, into 1 MΩ, is 2 Vpp. High Z shows what it makes." }
+		];
+		return document;
+	}
+
 	static #free_id(prefix, items) {
 		let number = 1;
 		const taken = new Set(items.map((item) => item.id));
@@ -1319,7 +1404,8 @@ class Circuit {
 			const points = Parts.terminals(part);
 			const groups = points.map(([x, y]) => find(this.key(x, y))).filter((group) => !ground_roots.has(group));
 			for (let index = 1; index < groups.length; index++) joined.set(top(groups[index]), top(groups[0]));
-			if (groups.length && definition.elements(part, points.map(() => 0)).some((element) => element.kind === "source")) sources.push(groups[0]);
+			// A source or a supply drives a net; an ideal voltmeter's 0 A source (roadmap step 3.2) does not.
+			if (groups.length && definition.elements(part, points.map(() => 0)).some((element) => (element.kind === "source" || element.kind === "supply") && !element.meter)) sources.push(groups[0]);
 		}
 		const driven = new Set(sources.map(top));
 		for (const [name, parts] of markers) {
