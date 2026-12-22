@@ -1,0 +1,14 @@
+* 2N3906 output curves: collector voltage swept from 0.5 V to -10 V at base currents of -20 to -100 uA
+V1 2 0 0
+I1 0 1 0
+Q1 2 1 0 Q3906
+* Fairchild 2N3906 datasheet, Rev A, 2001: SPICE parameters (JavaScript/Models.js)
+.model Q3906 PNP(IS=1.41F XTI=3 EG=1.11 VAF=18.7 BF=180.7 NE=1.5 ISE=0 IKF=80M XTB=1.5 BR=4.977 NC=2 ISC=0 IKR=0 RC=2.5 CJC=9.728P MJC=.5776 VJC=.75 FC=.5 CJE=8.063P MJE=.3677 VJE=.75 TR=33.42N TF=179.3P ITF=.4 VTF=4 XTF=6 RB=10)
+.options reltol=1e-9 vntol=1e-12 abstol=1e-15 chgtol=1e-14 gmin=1e-12 trtol=7 temp=27 tnom=27
+.dc V1 0.5 -10 -0.1 I1 -20u -100u -20u
+.control
+set numdgt=12
+run
+wrdata out.txt v(1) i(V1)
+.endc
+.end

@@ -1,13 +1,14 @@
 /*
 	circuit_simulator: runs the tests in Node, without a browser: the validation tests of the physics (Validation.js,
-	protocol: VALIDATION), then the tests of saved files and examples (files.js), then the tests of the simulation the
+	protocol: VALIDATION), then the tests of vendors' model files and expressions
+	(spice.js), then the tests of saved files and examples (files.js), then the tests of the simulation the
 	background worker runs (simulation.js), then the tests of the part library (library.js), then the tests of wires
 	and their editing, turning included (wires.js), then the tests of copy and paste (clipboard.js), then the tests of
 	net names and notes (names.js), then the tests of values as engineers write them (values.js), then the tests of
 	adjusting a circuit while it runs (adjust.js), then the tests of the selection's panel (panel.js), then the tests
 	of the format for AI and the loader's drift (spec.js), then the tests of the scope and its probes (scope.js), then
 	the tests of the bench instruments (instruments.js), then the tests of DC sweeps, the curve tracer and temperatures
-	(sweep.js).
+	(sweep.js), then the tests of transistors, op-amps and controlled sources on the board (devices.js).
 
 	Usage: node Tests/run.js [test id ...]
 	It works from any folder, since files are found from this file's place. With test ids, only those tests run.
@@ -36,10 +37,10 @@ function main() {
 	}
 	const validation = lookup("Validation");
 	const reference = lookup("Reference");
-	// Every test by id, in order: the validation tests, then the file tests, the simulation tests, the library tests, the wire tests, the clipboard tests, the name tests, the value tests, the tests of adjusting while it runs, the panel's tests, the format for AI's, the scope's, the instruments' and the sweeps'.
+	// Every test by id, in order: the validation tests, then the model files' tests, the file tests, the simulation tests, the library tests, the wire tests, the clipboard tests, the name tests, the value tests, the tests of adjusting while it runs, the panel's tests, the format for AI's, the scope's, the instruments', the sweeps' and the transistors', op-amps' and controlled sources'.
 	const runners = new Map();
 	for (const test of validation.tests) runners.set(test.id, () => validation.run(test.id));
-	for (const file of ["files.js", "simulation.js", "library.js", "wires.js", "clipboard.js", "names.js", "values.js", "adjust.js", "panel.js", "spec.js", "scope.js", "instruments.js", "sweep.js"]) {
+	for (const file of ["spice.js", "files.js", "simulation.js", "library.js", "wires.js", "clipboard.js", "names.js", "values.js", "adjust.js", "panel.js", "spec.js", "scope.js", "instruments.js", "sweep.js", "devices.js"]) {
 		for (const test of require(path.join(__dirname, file)).tests(lookup)) runners.set(test.id, () => run_test(test));
 	}
 	const known = Array.from(runners.keys());
@@ -64,7 +65,7 @@ function main() {
 	return passed === ids.length ? 0 : 1;
 }
 
-// A test from files.js, simulation.js, library.js, wires.js, clipboard.js, names.js, values.js, adjust.js, panel.js, spec.js, scope.js, instruments.js or sweep.js, run the way Validation.run runs a validation test, with the same result shape.
+// A test from spice.js, files.js, simulation.js, library.js, wires.js, clipboard.js, names.js, values.js, adjust.js, panel.js, spec.js, scope.js, instruments.js, sweep.js or devices.js, run the way Validation.run runs a validation test, with the same result shape.
 function run_test(test) {
 	const result = { id: test.id, group: test.group, title: test.title, about: test.about, passed: false, checks: [], error: null };
 	try {

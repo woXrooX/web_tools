@@ -68,6 +68,11 @@
 	- wiper: for a part with a wiper the board can drag (roadmap step 2.6): { key, body: [from, to], tip, tail }, its
 	  value field (0 to 100 %) and its handle, upright at body[0] + (body[1] - body[0]) times the position from y tip to
 	  y tail, in the part's frame (wiper_x).
+	- pins, across (roadmap steps 4.2 and 4.3), for a transistor, an op-amp or a controlled source: the name of each
+	  terminal, in order, and the two pins, { pins, label, text }, between which its voltage is read. Its reading gives
+	  the current into each pin (#pin_reading), and its leads run straight from each terminal.
+	- text, for a value field: it holds text, an expression (text_problem), not a number. expression: true for the
+	  behavioral source, whose elements carry it to Circuit.compile, which finds the nets and parts it names.
 	- caption: where its caption is anchored in its frame, when not where a two-terminal part's is.
 	A vendor part takes its model and ratings from Models.js and names their sources, and the temperatures of its
 	datasheet (roadmap step 3.4): temperature_issue warns when a part's temperature leaves their range.
@@ -100,7 +105,7 @@ class Parts {
 	/////////// Variables
 
 	// The library's order: within a category, and between results that match a search equally well.
-	static order = ["ground", "resistor", "potentiometer", "trimmer", "variable_resistor", "capacitor", "inductor", "dc_voltage", "pulse_voltage", "sine_voltage", "dc_current", "toggle", "button", "diode_1n4148", "led_red", "net_label", "power", "multimeter", "bench_supply", "function_generator"];
+	static order = ["ground", "resistor", "potentiometer", "trimmer", "variable_resistor", "capacitor", "inductor", "dc_voltage", "pulse_voltage", "sine_voltage", "dc_current", "toggle", "button", "diode_1n4148", "led_red", "npn_2n3904", "npn_2n2222a", "pnp_2n3906", "opamp_ideal", "opamp_lm741", "vcvs", "vccs", "cccs", "ccvs", "behavioral", "net_label", "power", "multimeter", "bench_supply", "function_generator"];
 
 	/*
 		The library's categories, in order (roadmap step 2.1). The library shows only those that have parts. icon: the
@@ -112,9 +117,11 @@ class Parts {
 		{ key: "names", label: "Net names", icon: "net_label" },
 		{ key: "passives", label: "Passives", icon: "resistor" },
 		{ key: "diodes", label: "Diodes", icon: "diode_1n4148" },
-		{ key: "transistors", label: "Transistors" },
+		{ key: "transistors", label: "Transistors", icon: "npn_2n3904" },
 		{ key: "switches", label: "Switches", icon: "toggle" },
 		{ key: "instruments", label: "Instruments", icon: "multimeter" },
+		{ key: "opamps", label: "Op-amps", icon: "opamp_ideal" },
+		{ key: "controlled", label: "Controlled sources", icon: "vcvs" },
 		{ key: "logic", label: "Logic" },
 		{ key: "chips", label: "Chips" }
 	];
@@ -131,13 +138,23 @@ class Parts {
 		{ number: 1, label: "Analog, SPICE class", about: "Every node's voltage and every branch's current, solved together for the whole circuit." }
 	];
 
-	// What the datasheet ratings of a vendor diode (Models.js) are called, in the library's details: each key of its ratings, the unit, and the key of the condition it holds under, if any.
-	static diode_ratings = [
+	// What the datasheet ratings of a vendor part (Models.js) are called, in the library's details: each key of its ratings, the unit, and the key of the condition it holds under, if any.
+	static ratings = [
 		{ key: "forward_current", label: "Forward current, continuous", unit: "ampere" },
 		{ key: "peak_forward_current", label: "Forward current, peak", unit: "ampere", condition: "peak_condition" },
 		{ key: "reverse_voltage", label: "Reverse voltage", unit: "volt" },
+		{ key: "collector_emitter_voltage", label: "Collector-emitter voltage, base open", unit: "volt" },
+		{ key: "collector_base_voltage", label: "Collector-base voltage", unit: "volt" },
+		{ key: "emitter_base_voltage", label: "Emitter-base voltage", unit: "volt" },
+		{ key: "collector_current", label: "Collector current", unit: "ampere" },
+		{ key: "supply_voltage", label: "Supply voltage, V+ to V−", unit: "volt" },
+		{ key: "differential_voltage", label: "Voltage between the inputs", unit: "volt" },
+		{ key: "input_voltage", label: "Input voltage, from the supplies' middle", unit: "volt" },
 		{ key: "power", label: "Power", unit: "watt" }
 	];
+
+	// The most characters a text field's text has (roadmap step 4.2: a behavioral source's expression).
+	static text_limit = 1000;
 
 	static types = {
 		ground: {
@@ -479,6 +496,241 @@ class Parts {
 			checks: (part, reading) => Parts.#diode_checks(part, reading)
 		},
 		// Names (roadmap step 2.4): a tag whose tip is its terminal, with the name inside.
+		// Bipolar transistors (roadmap step 4.3): terminal 1 is the base, then the collector and the emitter.
+		npn_2n3904: {
+			label: "Transistor 2N3904",
+			prefix: 'Q',
+			category: "transistors",
+			words: "npn bjt bipolar small signal amplifier switch fairchild onsemi",
+			summary: "General-purpose NPN transistor: the manufacturer's SPICE model and ratings.",
+			source: null,
+			model: "2N3904",
+			pins: ["Base", "Collector", "Emitter"],
+			across: { pins: [1, 2], label: "C to E", text: "the collector minus the emitter" },
+			terminals: [[0, 0], [2, -2], [2, 2]],
+			box: [0, -2, 2.6, 2],
+			caption: [4.2, 0.6],
+			quick: [],
+			values: Parts.#temperature_fields(),
+			live_rows: () => Parts.#transistor_rows(),
+			readings: "C to E: the collector's voltage minus the emitter's. B to E: the base's minus the emitter's. Into B, C and E: the current into each; they add up to zero. Power: absorbed, from the collector and the base. Nets: of its base, collector and emitter. A PNP's voltages and currents are the other way round: negative while it conducts.",
+			about: null,
+			elements: (part, nodes) => [Object.assign({ id: part.id, kind: "bjt", nodes: [nodes[1], nodes[0], nodes[2]], model: Models.card(Parts.types[part.type].model).model }, Parts.#own_temperature(part))],
+			reading: (part, measure, volts) => Object.assign(Parts.#pin_reading(part, measure, volts), { vbe: volts[0] - volts[2] }),
+			leads: () => [{ terminal: 0, points: [[0, 0], [1, 0]] }, { terminal: 1, points: [[2, -2], [2, -1.05]] }, { terminal: 2, points: [[2, 2], [2, 1.05]] }],
+			symbol: (part) => Parts.#transistor_symbol(part),
+			checks: (part, reading) => Parts.#transistor_checks(part, reading)
+		},
+		npn_2n2222a: {
+			label: "Transistor 2N2222A",
+			prefix: 'Q',
+			category: "transistors",
+			words: "npn bjt bipolar switch amplifier 2n2222 national st",
+			summary: "NPN switching transistor, to 0.8 A: a manufacturer's SPICE model and ratings.",
+			source: null,
+			model: "2N2222A",
+			pins: ["Base", "Collector", "Emitter"],
+			across: { pins: [1, 2], label: "C to E", text: "the collector minus the emitter" },
+			terminals: [[0, 0], [2, -2], [2, 2]],
+			box: [0, -2, 2.6, 2],
+			caption: [4.2, 0.6],
+			quick: [],
+			values: Parts.#temperature_fields(),
+			live_rows: () => Parts.#transistor_rows(),
+			readings: "C to E: the collector's voltage minus the emitter's. B to E: the base's minus the emitter's. Into B, C and E: the current into each; they add up to zero. Power: absorbed, from the collector and the base. Nets: of its base, collector and emitter. A PNP's voltages and currents are the other way round: negative while it conducts.",
+			about: null,
+			elements: (part, nodes) => [Object.assign({ id: part.id, kind: "bjt", nodes: [nodes[1], nodes[0], nodes[2]], model: Models.card(Parts.types[part.type].model).model }, Parts.#own_temperature(part))],
+			reading: (part, measure, volts) => Object.assign(Parts.#pin_reading(part, measure, volts), { vbe: volts[0] - volts[2] }),
+			leads: () => [{ terminal: 0, points: [[0, 0], [1, 0]] }, { terminal: 1, points: [[2, -2], [2, -1.05]] }, { terminal: 2, points: [[2, 2], [2, 1.05]] }],
+			symbol: (part) => Parts.#transistor_symbol(part),
+			checks: (part, reading) => Parts.#transistor_checks(part, reading)
+		},
+		pnp_2n3906: {
+			label: "Transistor 2N3906",
+			prefix: 'Q',
+			category: "transistors",
+			words: "pnp bjt bipolar small signal amplifier switch fairchild onsemi",
+			summary: "General-purpose PNP transistor, the 2N3904's complement: the manufacturer's SPICE model and ratings.",
+			source: null,
+			model: "2N3906",
+			pins: ["Base", "Collector", "Emitter"],
+			across: { pins: [1, 2], label: "C to E", text: "the collector minus the emitter" },
+			terminals: [[0, 0], [2, -2], [2, 2]],
+			box: [0, -2, 2.6, 2],
+			caption: [4.2, 0.6],
+			quick: [],
+			values: Parts.#temperature_fields(),
+			live_rows: () => Parts.#transistor_rows(),
+			readings: "C to E: the collector's voltage minus the emitter's. B to E: the base's minus the emitter's. Into B, C and E: the current into each; they add up to zero. Power: absorbed, from the collector and the base. Nets: of its base, collector and emitter. A PNP's voltages and currents are the other way round: negative while it conducts.",
+			about: null,
+			elements: (part, nodes) => [Object.assign({ id: part.id, kind: "bjt", nodes: [nodes[1], nodes[0], nodes[2]], model: Models.card(Parts.types[part.type].model).model }, Parts.#own_temperature(part))],
+			reading: (part, measure, volts) => Object.assign(Parts.#pin_reading(part, measure, volts), { vbe: volts[0] - volts[2] }),
+			leads: () => [{ terminal: 0, points: [[0, 0], [1, 0]] }, { terminal: 1, points: [[2, -2], [2, -1.05]] }, { terminal: 2, points: [[2, 2], [2, 1.05]] }],
+			symbol: (part) => Parts.#transistor_symbol(part),
+			checks: (part, reading) => Parts.#transistor_checks(part, reading)
+		},
+		// Operational amplifiers (roadmap step 4.2).
+		opamp_ideal: {
+			label: "Op-amp, ideal",
+			prefix: 'U',
+			category: "opamps",
+			words: "operational amplifier opamp nullor infinite gain amp",
+			aliases: "opamp op_amp ideal_opamp operational_amplifier",
+			summary: "Ideal op-amp: infinite gain, no input current, no limits. It needs feedback, and no supply.",
+			source: "The nullor: its input voltage is 0 and its output carries whatever current keeps it so (B. D. H. Tellegen, On nullators and norators, IEEE Transactions on Circuit Theory 13(4), 1966), stamped in Modified Nodal Analysis",
+			pins: ["+ input", "− input", "Output"],
+			across: { pins: [0, 1], label: "Inputs", text: "the + input minus the − input" },
+			terminals: [[0, 0], [0, -2], [6, -1]],
+			box: [0, -3, 6, 1],
+			caption: [5, -3],
+			values: [],
+			live_rows: () => Parts.#opamp_rows(false),
+			readings: "Output: its voltage from ground. Inputs: the + input minus the − input, 0 V for an ideal op-amp. Into output: negative while it drives its load; that current comes from ground, since an ideal op-amp has no supply pins. Power: absorbed, negative while it delivers power. Nets: of its + input, − input and output.",
+			about: ["Ideal: no real op-amp is this good. Its gain is infinite, so with feedback its two inputs are at one voltage, exactly; its inputs carry no current; its output holds its voltage at any current.", "It finds an answer only where its output feeds back to its inputs. It cannot tell feedback to the − input from feedback to the + input: a real one latches at a limit with the second, so check which input is which.", "Not modeled: supplies and the limits they set, finite gain and bandwidth, slew rate, offset, bias current, output current limit, noise. The LM741 has them."],
+			elements: (part, nodes) => [{ id: part.id, kind: "controlled", output: "voltage", input: "voltage", ideal: true, nodes: [nodes[2], 0, nodes[0], nodes[1]] }],
+			reading: (part, measure, volts) => {
+				const reading = Parts.#pin_reading(part, measure, volts);
+				return Object.assign(reading, { output: volts[2], ground: reading.terminals[2] });
+			},
+			leads: () => [{ terminal: 0, points: [[0, 0], [1, 0]] }, { terminal: 1, points: [[0, -2], [1, -2]] }, { terminal: 2, points: [[6, -1], [5, -1]] }],
+			symbol: () => Parts.#opamp_symbol(false)
+		},
+		opamp_lm741: {
+			label: "Op-amp LM741",
+			prefix: 'U',
+			category: "opamps",
+			words: "operational amplifier opamp ua741 741 national texas instruments amp",
+			aliases: "lm741 ua741 741",
+			summary: "The classic op-amp: National Semiconductor's SPICE macromodel and ratings. It needs two supplies.",
+			source: null,
+			model: "LM741",
+			pins: ["+ input", "− input", "V+", "V−", "Output"],
+			across: { pins: [0, 1], label: "Inputs", text: "the + input minus the − input" },
+			terminals: [[0, 0], [0, -2], [3, -4], [3, 2], [6, -1]],
+			box: [0, -4, 6, 2],
+			caption: [5, -3],
+			quick: [],
+			values: Parts.#temperature_fields(),
+			live_rows: () => Parts.#opamp_rows(true),
+			readings: "Output: its voltage from ground. Inputs: the + input minus the − input. Into each input, each supply pin and the output: the current into it; they add up to zero. Power: absorbed, what the op-amp dissipates. Nets: of its + input, − input, V+, V− and output.",
+			about: null,
+			elements: (part, nodes) => Parts.#vendor_subcircuit(part, nodes),
+			reading: (part, measure, volts) => Object.assign(Parts.#pin_reading(part, measure, volts), { output: volts[4], volts: volts }),
+			leads: () => [{ terminal: 0, points: [[0, 0], [1, 0]] }, { terminal: 1, points: [[0, -2], [1, -2]] }, { terminal: 2, points: [[3, -4], [3, -2]] }, { terminal: 3, points: [[3, 2], [3, 0]] }, { terminal: 4, points: [[6, -1], [5, -1]] }],
+			symbol: () => Parts.#opamp_symbol(true),
+			checks: (part, reading) => Parts.#opamp_checks(part, reading)
+		},
+		// SPICE's controlled sources (roadmap step 4.2): terminals 1 and 2 are the control, 3 and 4 the output.
+		vcvs: {
+			label: "Voltage-controlled voltage source",
+			prefix: 'E',
+			category: "controlled",
+			words: "dependent amplifier gain e source",
+			aliases: "voltage_controlled_voltage_source",
+			summary: "A voltage that is a gain times another voltage: SPICE's E.",
+			source: "SPICE's linear voltage-controlled voltage source, E (ngspice user's manual, Linear Dependent Sources; its stamp, Ho, Ruehli, Brennan, 1975)",
+			pins: ["Control +", "Control −", "Output +", "Output −"],
+			across: { pins: [2, 3], label: "Output", text: "its output's first terminal minus its second" },
+			terminals: [[0, 0], [0, 2], [6, 0], [6, 2]],
+			box: [0, -0.3, 6, 2.3],
+			caption: [3, -0.9],
+			values: [{ key: "gain", label: "Gain", unit: "none", initial: 10, min: -1e9, max: 1e9, aliases: "mu" }],
+			live_rows: () => Parts.#controlled_rows(),
+			readings: "Output: the output's first terminal minus its second. Control: the same of the control terminals. Into control and Into output: the current into the first terminal of each pair; it leaves by the second. Power: absorbed, negative while it delivers power. Nets: of its control's two terminals, then of its output's.",
+			about: ["Ideal: the output voltage is the gain times the control voltage, at any current. Its control terminals carry no current.", "Not modeled: limits, bandwidth. For an op-amp's limits, use the LM741."],
+			elements: (part, nodes) => Parts.#controlled_elements(part, nodes, "voltage", "voltage", part.values.gain),
+			reading: (part, measure, volts) => Object.assign(Parts.#pin_reading(part, measure, volts), { control: volts[0] - volts[1] }),
+			leads: () => Parts.#controlled_leads(),
+			symbol: () => Parts.#controlled_symbol("voltage", "voltage")
+		},
+		vccs: {
+			label: "Voltage-controlled current source",
+			prefix: 'G',
+			category: "controlled",
+			words: "dependent transconductance g source",
+			aliases: "voltage_controlled_current_source",
+			summary: "A current that is a transconductance times a voltage: SPICE's G.",
+			source: "SPICE's linear voltage-controlled current source, G (ngspice user's manual, Linear Dependent Sources; its stamp, Ho, Ruehli, Brennan, 1975)",
+			pins: ["Control +", "Control −", "Output in", "Output out"],
+			across: { pins: [2, 3], label: "Output", text: "its output's first terminal minus its second" },
+			terminals: [[0, 0], [0, 2], [6, 0], [6, 2]],
+			box: [0, -0.3, 6, 2.3],
+			caption: [3, -0.9],
+			values: [{ key: "gain", label: "Transconductance", unit: "siemens", initial: 1e-3, min: -1e6, max: 1e6, aliases: "gm" }],
+			live_rows: () => Parts.#controlled_rows(),
+			readings: "Output: the output's first terminal minus its second. Control: the same of the control terminals. Into control and Into output: the current into the first terminal of each pair; it leaves by the second. Power: absorbed, negative while it delivers power. Nets: of its control's two terminals, then of its output's.",
+			about: ["Ideal: the output current, from its first output terminal through itself to its second (the arrow), is the transconductance times the control voltage, at any voltage. Its control terminals carry no current."],
+			elements: (part, nodes) => Parts.#controlled_elements(part, nodes, "current", "voltage", part.values.gain),
+			reading: (part, measure, volts) => Object.assign(Parts.#pin_reading(part, measure, volts), { control: volts[0] - volts[1] }),
+			leads: () => Parts.#controlled_leads(),
+			symbol: () => Parts.#controlled_symbol("current", "voltage")
+		},
+		cccs: {
+			label: "Current-controlled current source",
+			prefix: 'F',
+			category: "controlled",
+			words: "dependent current gain mirror f source",
+			aliases: "current_controlled_current_source",
+			summary: "A current that is a gain times another current: SPICE's F.",
+			source: "SPICE's linear current-controlled current source, F (ngspice user's manual, Linear Dependent Sources; its stamp, Ho, Ruehli, Brennan, 1975)",
+			pins: ["Control in", "Control out", "Output in", "Output out"],
+			across: { pins: [2, 3], label: "Output", text: "its output's first terminal minus its second" },
+			terminals: [[0, 0], [0, 2], [6, 0], [6, 2]],
+			box: [0, -0.3, 6, 2.3],
+			caption: [3, -0.9],
+			values: [{ key: "gain", label: "Current gain", unit: "none", initial: 10, min: -1e9, max: 1e9, aliases: "beta" }],
+			live_rows: () => Parts.#controlled_rows(),
+			readings: "Output: the output's first terminal minus its second. Control: the same of the control terminals. Into control and Into output: the current into the first terminal of each pair; it leaves by the second. Power: absorbed, negative while it delivers power. Nets: of its control's two terminals, then of its output's.",
+			about: ["Ideal: the output current, from its first output terminal through itself to its second (the arrow), is the gain times the control current, which enters its first control terminal and leaves by the second.", "Its control is a 0 V source, a short circuit, as SPICE reads a current: put it in series with what it measures."],
+			elements: (part, nodes) => Parts.#controlled_elements(part, nodes, "current", "current", part.values.gain),
+			reading: (part, measure, volts) => Object.assign(Parts.#pin_reading(part, measure, volts), { control: volts[0] - volts[1] }),
+			leads: () => Parts.#controlled_leads(),
+			symbol: () => Parts.#controlled_symbol("current", "current")
+		},
+		ccvs: {
+			label: "Current-controlled voltage source",
+			prefix: 'H',
+			category: "controlled",
+			words: "dependent transresistance h source",
+			aliases: "current_controlled_voltage_source",
+			summary: "A voltage that is a transresistance times a current: SPICE's H.",
+			source: "SPICE's linear current-controlled voltage source, H (ngspice user's manual, Linear Dependent Sources; its stamp, Ho, Ruehli, Brennan, 1975)",
+			pins: ["Control in", "Control out", "Output +", "Output −"],
+			across: { pins: [2, 3], label: "Output", text: "its output's first terminal minus its second" },
+			terminals: [[0, 0], [0, 2], [6, 0], [6, 2]],
+			box: [0, -0.3, 6, 2.3],
+			caption: [3, -0.9],
+			values: [{ key: "gain", label: "Transresistance", unit: "ohm", initial: 1000, min: -1e12, max: 1e12, aliases: "rm" }],
+			live_rows: () => Parts.#controlled_rows(),
+			readings: "Output: the output's first terminal minus its second. Control: the same of the control terminals. Into control and Into output: the current into the first terminal of each pair; it leaves by the second. Power: absorbed, negative while it delivers power. Nets: of its control's two terminals, then of its output's.",
+			about: ["Ideal: the output voltage is the transresistance times the control current, which enters its first control terminal and leaves by the second (the arrow).", "Its control is a 0 V source, a short circuit, as SPICE reads a current: put it in series with what it measures."],
+			elements: (part, nodes) => Parts.#controlled_elements(part, nodes, "voltage", "current", part.values.gain),
+			reading: (part, measure, volts) => Object.assign(Parts.#pin_reading(part, measure, volts), { control: volts[0] - volts[1] }),
+			leads: () => Parts.#controlled_leads(),
+			symbol: () => Parts.#controlled_symbol("voltage", "current")
+		},
+		behavioral: {
+			label: "Behavioral source",
+			prefix: 'B',
+			category: "controlled",
+			words: "expression formula arbitrary nonlinear function equation multiplier b source asrc",
+			aliases: "b_source bsource expression_source arbitrary_source",
+			summary: "A voltage or current that is any expression of voltages, currents and time: SPICE's B.",
+			source: "SPICE's nonlinear dependent source, B (ngspice user's manual, ASRC), linearized each iteration with the expression's exact derivatives (Expression.js)",
+			rotation: 1,
+			terminals: [[0, 0], [4, 0]],
+			body: [1.1, 2.9],
+			box: [0, -0.9, 4, 0.9],
+			expression: true,
+			quick: [],
+			values: [
+				{ key: "output", label: "Sets", unit: "none", initial: "voltage", choices: [{ value: "voltage", label: "Voltage", aliases: "v" }, { value: "current", label: "Current", aliases: "i" }], aliases: "type" },
+				{ key: "expression", label: "Expression", unit: "none", text: true, dc: false, initial: "5 * sin(2 * pi * 1k * time)", aliases: "formula value function", hint: "In volts or amperes. V(NAME): the voltage of the net a net label names; V(A, B): from B to A; I(V1): the current into the first terminal of a voltage source, an inductor or a switch; time: in seconds. + - * / ^, comparisons, a ? b : c, pi, and " + Object.keys(Expression.functions).join(", ") + ". SPICE's scale factors: 1k, 1meg, 1m; M is milli. Example: V(IN) * V(IN) / 10." }
+			],
+			about: ["Its voltage, or its current from the first terminal through itself to the second (the arrow), is the expression, at every instant. + is the first terminal.", "SPICE's B source: the simulator uses the expression's exact derivatives. A sharp corner in time is only as sharp as the time step; for edges, use a pulse source.", "Where the expression has no finite value, as a division by 0 or the logarithm of a negative number, the simulation stops and says so."],
+			elements: (part, nodes) => [{ id: part.id, kind: "behavioral", output: part.values.output, nodes: nodes, expression: part.values.expression }],
+			symbol: (part) => Parts.#diamond(2, 0).concat([{ line: [[0, 0], [1.1, 0]] }, { line: [[2.9, 0], [4, 0]] }], part.values.output === "voltage" ? [{ text: '+', at: [1.6, 0], icon: true }, { text: '−', at: [2.4, 0], icon: true }] : [{ line: [[1.5, 0], [2.5, 0]] }, { line: [[2.2, -0.22], [2.5, 0], [2.2, 0.22]] }])
+		},
 		net_label: {
 			label: "Net label",
 			prefix: "LBL",
@@ -636,6 +888,9 @@ class Parts {
 
 	// Every name a file may give a type (type_named), built on first use: Map(alias_key of a name -> the types it names, in order).
 	static #type_names = null;
+
+	// How the elements of each type with named pins carry current into them (#pin_signs), found on first use.
+	static #signs = new Map();
 
 
 	/////////// APIs
@@ -828,10 +1083,17 @@ class Parts {
 		into the part there, which a current into the part at that terminal flows along.
 	*/
 	static lead_clip(part, index) {
-		const [x, y] = this.types[part.type].terminals[index];
+		const definition = this.types[part.type];
+		const [x, y] = definition.terminals[index];
 		const box = this.box(part);
 		let dx = (box[0] + box[2]) / 2 - x;
 		let dy = (box[1] + box[3]) / 2 - y;
+		// Roadmap steps 4.2 and 4.3: a type with named pins gives each lead's way (leads).
+		if (definition.pins) {
+			const lead = definition.leads(part)[index].points;
+			dx = lead[1][0] - x;
+			dy = lead[1][1] - y;
+		}
 		const length = Math.hypot(dx, dy) || 1;
 		dx /= length;
 		dy /= length;
@@ -842,23 +1104,27 @@ class Parts {
 
 	/*
 		How a part's elements make the current into it at a terminal (index from 0), or its power (roadmap step 3.1):
-		a list of { element, sign }, element one of elements (the part's netlist elements, Circuit.compile's
+		a list of { element, quantity, sign }, element one of elements (the part's netlist elements, Circuit.compile's
 		part_elements), so that the reading is the sum of sign times each element's current (or power), in order. Found
 		by reading the part (reading) with one element's current (or power) at 1 and every other at 0: a reading is a sum
-		of its elements' currents with signs, so this gives each sign exactly. quantity: "current" or "power".
+		of its elements' currents with signs, so this gives each sign exactly. quantity: "current" or "power"; an
+		entry's is "second" for a transistor's base current.
 	*/
 	static reading_signs(part, elements, quantity, index = 0) {
 		const signs = [];
 		for (const element of elements) {
-			const results = { measure: (id) => {
-				if (!elements.some((other) => other.id === id)) return null;
-				const one = id === element.id ? 1 : 0;
-				return { voltage: 0, current: quantity === "current" ? one : 0, power: quantity === "power" ? one : 0 };
-			} };
-			const reading = this.reading(part, results, elements);
-			let sign = reading.power;
-			if (quantity === "current") sign = reading.terminals ? reading.terminals[index] : index === 0 ? reading.current : -reading.current;
-			if (sign !== 0) signs.push({ element: element, sign: sign });
+			// A transistor has a second current, its base's (roadmap step 4.3).
+			for (const kind of quantity === "power" ? ["power"] : element.kind === "bjt" ? ["current", "second"] : ["current"]) {
+				const results = { measure: (id) => {
+					if (!elements.some((other) => other.id === id)) return null;
+					const one = id === element.id ? 1 : 0;
+					return { voltage: 0, current: kind === "current" ? one : 0, second: kind === "second" ? one : 0, power: kind === "power" ? one : 0 };
+				} };
+				const reading = this.reading(part, results, elements);
+				let sign = reading.power;
+				if (quantity === "current") sign = reading.terminals ? reading.terminals[index] : index === 0 ? reading.current : -reading.current;
+				if (sign !== 0) signs.push({ element: element, quantity: kind, sign: sign });
+			}
 		}
 		return signs;
 	}
@@ -917,11 +1183,17 @@ class Parts {
 		const between = (text) => ({ text: text, key: null });
 		// A part at its own temperature (roadmap step 3.4) shows it after the rest, as it is no part of what it is.
 		const own = values.temperature === "own" ? [between(", "), value("own_temperature", "celsius")] : [];
-		if (definition.model) return [{ text: Models.diodes[definition.model].name, key: null }].concat(own);
+		if (definition.model) return [{ text: Models.card(definition.model).name, key: null }].concat(own);
 		if (definition.named) return [{ text: this.name_of(part), key: null }];
 		if (part.type === "resistor") return [value("resistance", "ohm")].concat(own);
 		if (definition.wiper) return [value("resistance", "ohm"), between(", "), value("position", "percent")];
 		if (part.type === "capacitor") return [value("capacitance", "farad")];
+		// Roadmap step 4.2: a controlled source's gain, and a behavioral source's expression, cut where it is long.
+		if (definition.category === "controlled") {
+			if (!definition.expression) return [value("gain", this.#field(part.type, "gain").unit)];
+			const text = values.expression;
+			return [{ text: text.length > 32 ? text.slice(0, 31) + '…' : text, key: "expression" }];
+		}
 		if (part.type === "inductor") return [value("inductance", "henry")];
 		if (part.type === "dc_voltage") return [value("voltage", "volt")];
 		if (part.type === "dc_current") return [value("current", "ampere")];
@@ -964,6 +1236,11 @@ class Parts {
 		const definition = this.types[type];
 		for (const field of definition.values) {
 			const value = values[field.key];
+			if (field.text) {
+				const problem = this.text_problem(field, value);
+				if (problem) return field.label + ": " + problem;
+				continue;
+			}
 			if (field.choices) {
 				if (!field.choices.some((choice) => Object.is(choice.value, value))) return field.label + " must be " + this.#or(field.choices.map((choice) => choice.label)) + '.';
 				continue;
@@ -973,8 +1250,22 @@ class Parts {
 		return definition.valid ? definition.valid(values) : null;
 	}
 
+	// Why a text field cannot take a text (roadmap step 4.2), or null: an expression that Expression.js cannot read. Whether its nets and parts are there, Circuit.compile finds.
+	static text_problem(field, text) {
+		if (typeof text !== "string") return "It must be text.";
+		if (text.trim().length > this.text_limit) return "It has more than " + this.text_limit + " characters.";
+		try {
+			Expression.parse(text);
+		}
+		catch (error) {
+			return error.message;
+		}
+		return null;
+	}
+
 	// A field's value as the panel shows a range, rounded (Units.format): with its suffix, as 90°, or its unit; a choice's label.
 	static shown(field, value) {
+		if (field.text) return value;
 		if (field.choices) {
 			const choice = field.choices.find((item) => Object.is(item.value, value));
 			return choice ? choice.label : String(value);
@@ -984,6 +1275,7 @@ class Parts {
 
 	// What a field can take, as the library's details and the fold list it: its choices, or its range ("1 mΩ to 1 TΩ").
 	static range_text(field) {
+		if (field.text) return "an expression of at most " + this.text_limit + " characters";
 		if (field.choices) return field.choices.map((choice) => choice.label).join(", ");
 		return this.shown(field, field.min) + " to " + this.shown(field, field.max);
 	}
@@ -1025,9 +1317,10 @@ class Parts {
 			const about = typeof definition.about === "function" ? definition.about(definition) : definition.about;
 			return about.map((line) => Array.isArray(line) ? line : [line]);
 		}
-		const entry = Models.diodes[definition.model];
+		const entry = Models.card(definition.model);
 		const card = Object.assign({}, Models.diode_defaults, entry.model);
 		const range = entry.temperature;
+		if (Object.hasOwn(Models.transistors, definition.model) || Object.hasOwn(Models.opamps, definition.model)) return this.#card_lines(entry);
 		const lines = [[entry.kind, ". The manufacturer's SPICE diode model."]];
 		// Roadmap step 3.4: the card's nominal temperature (TNOM), how the model follows temperature, and the datasheet's temperatures.
 		lines.push(["Its parameters hold at its nominal temperature (TNOM): ", { value: range.nominal === null ? Physics.spice_temperature : Physics.kelvin(range.nominal), unit: "kelvin" }, range.nominal === null ? ", SPICE's, as the vendor's file sets none. Reverse leakage is the model's, not the datasheet's." : ", as the vendor's file sets it. Reverse leakage is the model's, not the datasheet's."]);
@@ -1061,7 +1354,7 @@ class Parts {
 	// Where a type's model comes from: its own source, or a vendor part's model file (Models.js).
 	static source(type) {
 		const definition = this.types[type];
-		return definition.model ? Models.diodes[definition.model].source : definition.source;
+		return definition.model ? Models.card(definition.model).source : definition.source;
 	}
 
 	// Where an instrument's numbers come from (roadmap step 3.2), for the library's details: its datasheet, and its maker's other documents, each with what it gives.
@@ -1086,11 +1379,12 @@ class Parts {
 		The part's reading: voltage from terminal 0 to 1, current into terminal 0, power absorbed. results: anything with
 		measure(id) giving an element's { voltage, current, power }, such as App's view of a snapshot. A part of more than
 		two terminals reads itself (its type's reading), adding terminals, the current into each of its terminals, in
-		order (Circuit.flows and the current dots use them); a potentiometer's is #pot_reading.
+		order (Circuit.flows and the current dots use them); a potentiometer's is #pot_reading, a transistor's, an op-amp's
+		and a controlled source's #pin_reading, which takes volts, the voltage of each terminal from ground, in order.
 	*/
-	static reading(part, results, elements) {
+	static reading(part, results, elements, volts = null) {
 		const definition = this.types[part.type];
-		if (definition.reading) return definition.reading(part, (id) => results.measure(id));
+		if (definition.reading) return definition.reading(part, (id) => results.measure(id), volts || definition.terminals.map(() => 0));
 		let current = 0;
 		let power = 0;
 		let voltage = 0;
@@ -1209,7 +1503,7 @@ class Parts {
 		const definition = this.types[part.type];
 		const temperature = this.temperature_of(part, celsius);
 		if (temperature === null || !definition.model) return null;
-		const range = Models.diodes[definition.model].temperature;
+		const range = Models.card(definition.model).temperature;
 		if (temperature >= range.min && temperature <= range.max) return null;
 		const piece = (value) => this.piece_text({ value: value, unit: "celsius" });
 		return part.id + " is at " + piece(temperature) + (part.values.temperature === "own" ? " (its own temperature)" : " (the circuit's temperature)") + ", outside the " + piece(range.min) + " to " + piece(range.max) + " its datasheet allows. Its model scales there as SPICE's does, but no datasheet backs it.";
@@ -1232,7 +1526,7 @@ class Parts {
 			for (const name of [type, definition.label, definition.prefix].concat(definition.aliases ? definition.aliases.split(' ') : [])) add(name, type);
 			if (definition.model) {
 				add(definition.model, type);
-				add(Models.diodes[definition.model].name, type);
+				add(Models.card(definition.model).name, type);
 			}
 		}
 		this.#type_names = names;
@@ -1279,6 +1573,212 @@ class Parts {
 		else if (forward > ratings.forward_current) issues.push({ level: "maximum", message: "Forward current " + Units.format(forward, "ampere", 3) + " exceeds the absolute maximum continuous " + Units.format(ratings.forward_current, "ampere", 3) + '.' + (ratings.peak_forward_current ? " Only short pulses up to " + Units.format(ratings.peak_forward_current, "ampere", 3) + " are allowed (" + ratings.peak_condition + ")." : '') });
 		if (reverse > ratings.reverse_voltage) issues.push({ level: "maximum", message: "Reverse voltage " + Units.format(reverse, "volt", 3) + " exceeds the absolute maximum of " + Units.format(ratings.reverse_voltage, "volt", 3) + '.' });
 		if (ratings.power && reading.power > ratings.power) issues.push({ level: "maximum", message: "Dissipates " + Units.format(reading.power, "watt", 3) + ", over the absolute maximum " + Units.format(ratings.power, "watt", 3) + '.' });
+		return issues;
+	}
+
+	// A line of a card's temperatures, a diode's or another's: what its datasheet tests at and allows.
+	static #datasheet_line(range) {
+		return (range.test === null ? ["Its datasheet gives no temperature for its electrical tests"] : ["Its datasheet tests it at ", { value: range.test, unit: "celsius" }, range.test_of ? " (its " + range.test_of + ')' : '']).concat([" and allows ", { value: range.min, unit: "celsius" }, " to ", { value: range.max, unit: "celsius" }, "; the tool warns outside that range."]);
+	}
+
+	// What a transistor's or an op-amp's card says of its model (roadmap steps 4.2 and 4.3), as model_lines.
+	static #card_lines(entry) {
+		const range = entry.temperature;
+		const lines = [];
+		if (entry.file) {
+			lines.push([entry.kind, ". The manufacturer's SPICE macromodel, ", entry.file, ": a small circuit of transistors, diodes and controlled sources that behaves as the part does at its pins, not the part's own circuit. All of it is simulated."]);
+			lines.push(["It models gain and bandwidth, slew rate, offset voltage and current, bias current, common-mode error, supply current, and the output's voltage and current limits. Not modeled: noise, spread from part to part, and damage."]);
+		}
+		else {
+			lines.push([entry.kind, ". The Gummel-Poon model, as ngspice computes it, with the manufacturer's parameters: gain that falls at low and high current, the Early effect, saturation, junction and diffusion charge, series resistances."]);
+			lines.push(["Not modeled: breakdown (the tool warns past the ratings instead), self-heating, noise, spread from part to part, and damage. SPICE's emitter junction has no breakdown either, so past the emitter-base rating the model is too good."]);
+			lines.push(["Its parameters hold at SPICE's nominal temperature, ", { value: Physics.spice_temperature, unit: "kelvin" }, ", as its maker names none. At another, its currents scale through EG ", { value: entry.model.eg, unit: "none" }, " eV and XTI ", { value: entry.model.xti, unit: "none" }, ", and its gain through XTB ", { value: entry.model.xtb, unit: "none" }, '.']);
+		}
+		lines.push(this.#datasheet_line(range));
+		if (range.note) lines.push([range.note]);
+		return lines;
+	}
+
+	/*
+		A reading of a type with named pins (roadmap steps 4.2 and 4.3): voltage, between the pins across names; terminals,
+		the current into each pin, the sum of its elements' currents into it, in order (#pin_signs); current, the first
+		pin's; and power, the sum of what its elements absorb. volts: each terminal's voltage from ground.
+	*/
+	static #pin_reading(part, measure, volts) {
+		const definition = this.types[part.type];
+		const terminals = definition.terminals.map(() => 0);
+		let power = 0;
+		for (const entry of this.#pin_signs(part.type)) {
+			const measured = measure(part.id + entry.suffix);
+			if (!measured) continue;
+			power += measured.power;
+			for (const flow of entry.flows) terminals[flow.terminal] += flow.sign * measured[flow.quantity];
+		}
+		return { voltage: volts[definition.across.pins[0]] - volts[definition.across.pins[1]], current: terminals[0], power: power, terminals: terminals };
+	}
+
+	/*
+		How each element of a type with named pins carries current into them, found once per type from its elements with
+		each pin a node of its own: [{ suffix, flows: [{ terminal, quantity, sign }] }], suffix what the element's id adds to
+		the part's. A two-terminal element's current enters its first node and leaves by its second; a transistor's current
+		enters its collector, its second its base, and both leave by its emitter; control nodes carry none.
+	*/
+	static #pin_signs(type) {
+		if (this.#signs.has(type)) return this.#signs.get(type);
+		const definition = this.types[type];
+		const part = this.create(type, 0, 0, []);
+		const pins = [];
+		for (let index = 0; index < definition.terminals.length; index++) pins.push("pin " + index);
+		const list = [];
+		for (const element of definition.elements(part, pins)) {
+			const ways = element.kind === "bjt" ? [[0, "current", 1], [1, "second", 1], [2, "current", -1], [2, "second", -1]] : [[0, "current", 1], [1, "current", -1]];
+			const flows = [];
+			for (const [place, quantity, sign] of ways) {
+				const terminal = pins.indexOf(element.nodes[place]);
+				if (terminal >= 0) flows.push({ terminal: terminal, quantity: quantity, sign: sign });
+			}
+			list.push({ suffix: element.id.slice(part.id.length), flows: flows });
+		}
+		this.#signs.set(type, list);
+		return list;
+	}
+
+	static #transistor_rows() {
+		return [
+			{ label: "C to E", key: "voltage", unit: "volt" },
+			{ label: "B to E", key: "vbe", unit: "volt" },
+			{ label: "Into C", key: "terminals", index: 1, unit: "ampere", measured: true },
+			{ label: "Into B", key: "terminals", index: 0, unit: "ampere", measured: true },
+			{ label: "Into E", key: "terminals", index: 2, unit: "ampere", measured: true },
+			{ label: "Power", key: "power", unit: "watt", measured: true }
+		];
+	}
+
+	static #opamp_rows(supplied) {
+		const rows = [{ label: "Output", key: "output", unit: "volt" }, { label: "Inputs", key: "voltage", unit: "volt" }];
+		if (supplied) rows.push({ label: "Into +", key: "terminals", index: 0, unit: "ampere", measured: true }, { label: "Into −", key: "terminals", index: 1, unit: "ampere", measured: true }, { label: "Into V+", key: "terminals", index: 2, unit: "ampere", measured: true }, { label: "Into V−", key: "terminals", index: 3, unit: "ampere", measured: true });
+		rows.push({ label: "Into output", key: "terminals", index: supplied ? 4 : 2, unit: "ampere", measured: true }, { label: "Power", key: "power", unit: "watt", measured: true });
+		return rows;
+	}
+
+	static #controlled_rows() {
+		return [
+			{ label: "Output", key: "voltage", unit: "volt" },
+			{ label: "Control", key: "control", unit: "volt" },
+			{ label: "Into output", key: "terminals", index: 2, unit: "ampere", measured: true },
+			{ label: "Into control", key: "terminals", index: 0, unit: "ampere", measured: true },
+			{ label: "Power", key: "power", unit: "watt", measured: true }
+		];
+	}
+
+	// A controlled source's elements (roadmap step 4.2), from its control and output terminals: one that reads a current reads it through a 0 V source between its control terminals, id .S, as SPICE does.
+	static #controlled_elements(part, nodes, output, input, gain) {
+		if (input === "voltage") return [{ id: part.id, kind: "controlled", output: output, input: input, nodes: [nodes[2], nodes[3], nodes[0], nodes[1]], gain: gain }];
+		const sense = part.id + ".S";
+		return [
+			{ id: sense, kind: "source", type: "voltage", nodes: [nodes[0], nodes[1]], waveform: { shape: "dc", value: 0 } },
+			{ id: part.id, kind: "controlled", output: output, input: input, nodes: [nodes[2], nodes[3]], sense: sense, gain: gain }
+		];
+	}
+
+	// A vendor's subcircuit (roadmap steps 4.1 and 4.2) with its pins on nodes, every transistor and diode in it at the part's own temperature while it has one.
+	static #vendor_subcircuit(part, nodes) {
+		const elements = Spice.part(Models.card(this.types[part.type].model), part.id, nodes).elements;
+		const own = this.#own_temperature(part);
+		for (const element of elements)
+			if (element.kind === "bjt" || element.kind === "diode") Object.assign(element, own);
+		return elements;
+	}
+
+	// A transistor's symbol: a circle, the base's bar, and the emitter's arrow, out of an NPN and into a PNP (IEEE 315, 8.6).
+	static #transistor_symbol(part) {
+		const npn = Models.card(this.types[part.type].model).model.type === "NPN";
+		const from = npn ? [1.1, 0.35] : [2, 1.05];
+		const to = npn ? [1.86, 0.94] : [1.3, 0.505];
+		const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
+		const along = [(to[0] - from[0]) / length, (to[1] - from[1]) / length];
+		const side = (turn) => [to[0] - 0.36 * along[0] - turn * 0.17 * along[1], to[1] - 0.36 * along[1] + turn * 0.17 * along[0]];
+		return [
+			{ circle: [1.5, 0, 1.1] },
+			{ line: [[0, 0], [1.1, 0]] },
+			{ line: [[1.1, -0.7], [1.1, 0.7]] },
+			{ line: [[1.1, -0.35], [2, -1.05], [2, -2]] },
+			{ line: [[1.1, 0.35], [2, 1.05], [2, 2]] },
+			{ line: [side(1), to, side(-1), side(1)] }
+		];
+	}
+
+	// An op-amp's symbol: the triangle, its inputs marked + and −, and for one with supply pins, their leads.
+	static #opamp_symbol(supplied) {
+		const shapes = [
+			{ line: [[1, -3], [1, 1], [5, -1], [1, -3]] },
+			{ line: [[0, 0], [1, 0]] },
+			{ line: [[0, -2], [1, -2]] },
+			{ line: [[5, -1], [6, -1]] },
+			{ text: '+', at: [1.4, 0], icon: true },
+			{ text: '−', at: [1.4, -2], icon: true }
+		];
+		if (supplied) shapes.push({ line: [[3, -4], [3, -2]] }, { line: [[3, 2], [3, 0]] }, { text: "V+", at: [2.4, -3.3], size: 10 }, { text: "V−", at: [2.4, 1.3], size: 10 });
+		return shapes;
+	}
+
+	// A controlled source's diamond (IEEE 315 style), around a point.
+	static #diamond(x, y) {
+		return [{ line: [[x - 0.9, y], [x, y - 0.8], [x + 0.9, y], [x, y + 0.8], [x - 0.9, y]] }];
+	}
+
+	static #controlled_leads() {
+		return [
+			{ terminal: 0, points: [[0, 0], [1.1, 0]] },
+			{ terminal: 1, points: [[0, 2], [1.1, 2]] },
+			{ terminal: 2, points: [[6, 0], [4.5, 0]] },
+			{ terminal: 3, points: [[6, 2], [4.5, 2]] }
+		];
+	}
+
+	// A controlled source's symbol: its control on the left, two open ends for a voltage or a line with an arrow for a current; its output, a diamond, on the right.
+	static #controlled_symbol(output, input) {
+		const shapes = this.#diamond(4.5, 1).concat([{ line: [[4.5, 0.2], [4.5, 0], [6, 0]] }, { line: [[4.5, 1.8], [4.5, 2], [6, 2]] }]);
+		if (output === "voltage") shapes.push({ text: '+', at: [4.5, 0.7], icon: true }, { text: '−', at: [4.5, 1.35], icon: true });
+		else shapes.push({ line: [[4.5, 0.55], [4.5, 1.45]] }, { line: [[4.28, 1.15], [4.5, 1.45], [4.72, 1.15]] });
+		if (input === "voltage") shapes.push({ line: [[0, 0], [1, 0]] }, { line: [[0, 2], [1, 2]] }, { circle: [1.1, 0, 0.1] }, { circle: [1.1, 2, 0.1] }, { text: '+', at: [1.1, 0.5], icon: true }, { text: '−', at: [1.1, 1.5], icon: true });
+		else shapes.push({ line: [[0, 0], [1.1, 0], [1.1, 2], [0, 2]] }, { line: [[0.88, 0.85], [1.1, 1.15], [1.32, 0.85]] });
+		return shapes;
+	}
+
+	// An absolute maximum a value passes, in words, or nothing: what, how a reading names the value.
+	static #past(issues, what, value, limit, unit) {
+		if (value > limit) issues.push({ level: "maximum", message: what + ' ' + Units.format(value, unit, 3) + " exceeds the absolute maximum of " + Units.format(limit, unit, 3) + '.' });
+	}
+
+	// A transistor's ratings (roadmap step 4.3), each voltage and current the way its type counts it.
+	static #transistor_checks(part, reading) {
+		const card = Models.card(this.types[part.type].model);
+		const ratings = card.ratings;
+		const sign = card.model.type === "PNP" ? -1 : 1;
+		const vce = sign * reading.voltage;
+		const vbe = sign * reading.vbe;
+		const issues = [];
+		this.#past(issues, "Collector current", Math.abs(reading.terminals[1]), ratings.collector_current, "ampere");
+		this.#past(issues, "Collector-emitter voltage", vce, ratings.collector_emitter_voltage, "volt");
+		this.#past(issues, "Collector-base voltage", vce - vbe, ratings.collector_base_voltage, "volt");
+		this.#past(issues, "Emitter-base voltage", -vbe, ratings.emitter_base_voltage, "volt");
+		this.#past(issues, "Dissipation,", reading.power, ratings.power, "watt");
+		return issues;
+	}
+
+	// An op-amp's ratings (roadmap step 4.2): its supplies, its inputs, from each other and from the supplies' middle, where they are held to the supplies when those are lower, and its dissipation.
+	static #opamp_checks(part, reading) {
+		const ratings = Models.card(this.types[part.type].model).ratings;
+		const [plus, minus, high, low] = reading.volts;
+		const supply = high - low;
+		const middle = (high + low) / 2;
+		const issues = [];
+		if (supply < 0) issues.push({ level: "maximum", message: "Its supplies are the wrong way round: V+ is below V−. A real one would be destroyed." });
+		this.#past(issues, "Supply voltage", supply, ratings.supply_voltage, "volt");
+		this.#past(issues, "Voltage between the inputs", Math.abs(plus - minus), ratings.differential_voltage, "volt");
+		if (supply >= 0) this.#past(issues, "An input's voltage from the supplies' middle", Math.max(Math.abs(plus - middle), Math.abs(minus - middle)), Math.min(ratings.input_voltage, supply / 2), "volt");
+		this.#past(issues, "Dissipation,", reading.power, ratings.power, "watt");
 		return issues;
 	}
 

@@ -1594,7 +1594,7 @@ class App {
 			measure: (id) => {
 				const index = index_of.get(id);
 				if (index === undefined) return null;
-				return { voltage: measurements[index * 3], current: measurements[index * 3 + 1], power: measurements[index * 3 + 2] };
+				return { voltage: measurements[index * 3], current: measurements[index * 3 + 1], power: measurements[index * 3 + 2], second: measurements[measurements.length / 4 * 3 + index] };
 			}
 		};
 		const readings = new Map();
@@ -1602,7 +1602,9 @@ class App {
 		for (const part of this.document.parts) {
 			const elements = this.compiled.part_elements.get(part.id);
 			if (!elements) continue;
-			const reading = Parts.reading(part, results, elements);
+			const volts = [];
+			for (const node of this.compiled.part_nodes.get(part.id)) volts.push(node > 0 ? simulation.voltages[node] : 0);
+			const reading = Parts.reading(part, results, elements, volts);
 			readings.set(part.id, reading);
 			const found = Parts.checks(part, reading);
 			if (found.length) issues.set(part.id, found);
@@ -3212,7 +3214,8 @@ class App {
 		const field = item.field;
 		if (field.choices) return this.#choice_field(parts, item);
 		const names = parts.map((part) => part.id).join(", ");
-		const label = this.#make("label", { class: "field" }, [this.#make("span", {}, [field.label])]);
+		// An expression (roadmap step 4.2) is longer than a number: its field takes the panel's whole width, under its name.
+		const label = this.#make("label", { class: field.text ? "field wide" : "field" }, [this.#make("span", {}, [field.label])]);
 		const input = this.#make("input", { type: "text", autocomplete: "off", autocapitalize: "off", spellcheck: "false", enterkeyhint: "done", inputmode: "text", "aria-label": field.label + " of " + names }, []);
 		label.append(input);
 		const explained = item.info ? this.#info(item.info) : null;
@@ -3452,11 +3455,13 @@ class App {
 	static #value_text(parts, field) {
 		const value = parts[0].values[field.key];
 		if (!parts.every((part) => Object.is(part.values[field.key], value))) return '';
+		if (field.text) return value;
 		return field.suffix ? Units.exact(value, "none") + field.suffix : Units.exact(value, field.unit);
 	}
 
 	// Sets typed text on every part (Units.read, then #set_values), or returns why it cannot be: what read could not read, or what a part cannot take, with the caution of a letter probably not meant.
 	static #type_values(parts, field, text, session) {
+		if (field.text) return this.#set_values(new Map(parts.map((part) => [part, text.trim()])), field, session);
 		const read = Units.read(Parts.typed(field, field.suffix ? text.replace(field.suffix, '') : text), field.unit);
 		if (read.problem) return read.problem;
 		const problem = this.#set_values(new Map(parts.map((part) => [part, read.value])), field, session);
@@ -3596,10 +3601,10 @@ class App {
 		error.hidden = !problem;
 	}
 
-	// The value editor's field fits what is typed, from 10 to 28 characters.
+	// The value editor's field fits what is typed, from 10 to 28 characters, and an expression (roadmap step 4.2) to 40, where the screen has room (index.html keeps it within).
 	static #size_value_input() {
 		const input = this.#elements.value_input;
-		input.style.width = Math.max(10, Math.min(28, Array.from(input.value).length + 3)) + "ch";
+		input.style.width = Math.max(10, Math.min(this.#value_editing && this.#value_editing.field.text ? 40 : 28, Array.from(input.value).length + 3)) + "ch";
 	}
 
 	// Keeps the value editor over its value on the board as the view moves, within the board; it closes when its part or value is gone.

@@ -245,20 +245,20 @@ function tests(lookup) {
 				for (const type of parts.order) {
 					const definition = parts.types[type];
 					const numbers = new Set([physics.spice_temperature]);
-					const texts = new Set();
+					const texts = new Set([type]);
 					collect(definition, numbers, texts);
-					if (definition.model) collect([models.diodes[definition.model], models.diode_defaults], numbers, texts);
+					if (definition.model) collect([models.card(definition.model), models.diode_defaults], numbers, texts);
 					collect(parts.levels, numbers, texts);
-					collect(parts.diode_ratings, numbers, texts);
+					collect(parts.ratings, numbers, texts);
 					collect(parts.categories, numbers, texts);
 					const now = shown(library.details(type));
 					const typed = Array.from(now.numbers).filter((number) => !numbers.has(number)).map(String).concat(Array.from(now.texts).filter((text) => /\d/.test(text) && !texts.has(text)));
 					// The same with every number of the definition, its model card, the levels and the temperature changed.
-					const kept = { definition: definition, entry: definition.model ? models.diodes[definition.model] : null, defaults: models.diode_defaults, levels: parts.levels, temperature: physics.spice_temperature };
+					const kept = { definition: definition, cards: definition.model ? [models.diodes, models.transistors, models.opamps].find((cards) => cards[definition.model]) : null, entry: definition.model ? models.card(definition.model) : null, defaults: models.diode_defaults, levels: parts.levels, temperature: physics.spice_temperature };
 					let stayed = [];
 					try {
 						parts.types[type] = changed(definition);
-						if (kept.entry) models.diodes[definition.model] = changed(kept.entry);
+						if (kept.entry) kept.cards[definition.model] = changed(kept.entry);
 						models.diode_defaults = changed(kept.defaults);
 						parts.levels = changed(kept.levels);
 						physics.spice_temperature = changed(kept.temperature);
@@ -267,7 +267,7 @@ function tests(lookup) {
 					}
 					finally {
 						parts.types[type] = kept.definition;
-						if (kept.entry) models.diodes[definition.model] = kept.entry;
+						if (kept.entry) kept.cards[definition.model] = kept.entry;
 						models.diode_defaults = kept.defaults;
 						parts.levels = kept.levels;
 						physics.spice_temperature = kept.temperature;

@@ -1,0 +1,14 @@
+* 2N3904 output curves at 20 uA at -55, -15, 25, 65, 105 and 145 C
+V1 2 0 0
+I1 0 1 20u
+Q1 2 1 0 Q3904
+* Fairchild 2N3904 datasheet, Rev A, 2001: SPICE parameters (JavaScript/Models.js)
+.model Q3904 NPN(IS=6.734F XTI=3 EG=1.11 VAF=74.03 BF=416.4 NE=1.259 ISE=6.734F IKF=66.78M XTB=1.5 BR=.7371 NC=2 ISC=0 IKR=0 RC=1 CJC=3.638P MJC=.3085 VJC=.75 FC=.5 CJE=4.493P MJE=.2593 VJE=.75 TR=239.5N TF=301.2P ITF=.4 VTF=4 XTF=2 RB=10)
+.options reltol=1e-9 vntol=1e-12 abstol=1e-15 chgtol=1e-14 gmin=1e-12 trtol=7 temp=27 tnom=27
+.dc V1 0 10 0.2 temp -55 145 40
+.control
+set numdgt=12
+run
+wrdata out.txt v(1) i(V1)
+.endc
+.end

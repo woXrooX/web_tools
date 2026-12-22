@@ -88,10 +88,10 @@ Phase 3 · Measuring like a lab bench
 
 Phase 4 · Real parts and transistors
 
-- [ ] 4.1 Vendor models and model cards · **Next**
-- [ ] 4.2 Controlled and behavioral sources, op-amps
-- [ ] 4.3 Bipolar transistors
-- [ ] 4.4 MOSFETs
+- [x] 4.1 Vendor models and model cards · 2026-12-22
+- [x] 4.2 Controlled and behavioral sources, op-amps · 2026-12-22
+- [x] 4.3 Bipolar transistors · 2026-12-22
+- [ ] 4.4 MOSFETs · **Next**
 - [ ] 4.5 More diodes and LEDs
 - [ ] 4.6 Real switches and relays
 - [ ] 4.7 Batteries and regulators
@@ -492,7 +492,7 @@ Every part in this phase uses its manufacturer's SPICE model or datasheet, with 
 
 **Done when**
 
-- The 1N4148 and the red LED load from their original vendor text and still match ngspice.
+- The 1N4148 and the red LED, read by the parser from their makers' SPICE text, still match ngspice. Their makers' terms do not allow a copy of the files here, so the repo keeps the numbers with their source, and a test compares them with the originals wherever those are in Models/Local/ (ignored by git).
 - Parser tests cover the subset and every refusal.
 
 ### 4.2 Controlled and behavioral sources, op-amps

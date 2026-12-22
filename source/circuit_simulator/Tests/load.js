@@ -15,7 +15,7 @@ const vm = require("node:vm");
 const tool_folder = path.join(__dirname, "..");
 
 // The engine (protocol: MAP), in the page's order. Worker.js imports the same files in the same order.
-const engine_files = ["JavaScript/Physics.js", "JavaScript/Units.js", "JavaScript/Matrix.js", "JavaScript/Ordering.js", "JavaScript/Sparse.js", "JavaScript/Models.js", "JavaScript/Devices.js", "JavaScript/Topology.js", "JavaScript/Engine.js", "JavaScript/Sweep.js", "JavaScript/Validation.js", "JavaScript/Simulation.js"];
+const engine_files = ["JavaScript/Physics.js", "JavaScript/Units.js", "JavaScript/Expression.js", "JavaScript/Matrix.js", "JavaScript/Ordering.js", "JavaScript/Sparse.js", "JavaScript/Models.js", "JavaScript/Vendor.js", "JavaScript/Spice.js", "JavaScript/Devices.js", "JavaScript/Topology.js", "JavaScript/Engine.js", "JavaScript/Sweep.js", "JavaScript/Validation.js", "JavaScript/Simulation.js"];
 
 // The interface files without the DOM, in the page's order, after the engine: those that turn a saved circuit into a netlist (with the E series its parts can take), the wiring, the part library, the clipboard, the selection's panel, the format for AI, what the scope reads off a trace, and the sweeps' plans and curves.
 const circuit_files = ["JavaScript/Spectrum.js", "JavaScript/Series.js", "JavaScript/Parts.js", "JavaScript/Circuit.js", "JavaScript/Wiring.js", "JavaScript/Library.js", "JavaScript/Clipboard.js", "JavaScript/Panel.js", "JavaScript/Spec.js", "JavaScript/Waveform.js", "JavaScript/Curves.js"];

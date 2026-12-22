@@ -11,6 +11,10 @@
 	Diode), with EG and XTI, which none of these files sets either, at SPICE's defaults for silicon. Each card states
 	its datasheet's test temperature and the range of temperatures it allows (temperature).
 
+	Transistors (roadmap step 4.3) follow the SPICE Gummel-Poon model's names the same way (bjt_defaults). An op-amp's card
+	(roadmap step 4.2) names its file in Vendor.js and the subcircuit in it, which Spice.js reads; no number of it is here.
+	Each vendor part states its model's licence (roadmap step 4.1): a file is copied here only when its terms allow it.
+
 	Adding a part: copy its model from the manufacturer's file, name the file and its revision in source, and take its
 	ratings from the manufacturer's datasheet. See "CHECKLIST: adding a part or a model" in index.html.
 */
@@ -28,11 +32,20 @@ class Models {
 	*/
 	static diode_defaults = { is: 1e-14, n: 1, rs: 0, cjo: 0, vj: 1, m: 0.5, fc: 0.5, tt: 0, bv: null, ibv: 1e-3, eg: 1.11, xti: 3, tcv: 0, tnom: null };
 
+	/*
+		Defaults of the SPICE bipolar transistor model (Gummel-Poon) for parameters a model card leaves out.
+		Source: ngspice-47, src/spicelib/devices/bjt/bjtsetup.c and bjttemp.c. 0 for VAF, VAR, IKF, IKR, VTF or ITF means
+		the effect is left out (infinite); RBM is RB and IRB 0, a base resistance that does not follow the current, when
+		they are left out; NK, ngspice's NKF, is 0.5, the square root of the Gummel-Poon base charge.
+	*/
+	static bjt_defaults = { type: "NPN", is: 1e-16, bf: 100, nf: 1, vaf: 0, ikf: 0, ise: 0, ne: 1.5, br: 1, nr: 1, var: 0, ikr: 0, isc: 0, nc: 2, rb: 0, irb: 0, rbm: null, re: 0, rc: 0, cje: 0, vje: 0.75, mje: 0.33, tf: 0, xtf: 0, vtf: 0, itf: 0, cjc: 0, vjc: 0.75, mjc: 0.33, xcjc: 1, tr: 0, xtb: 0, eg: 1.11, xti: 3, fc: 0.5, nk: 0.5, tnom: null };
+
 	static diodes = {
 		"1N4148": {
 			name: "1N4148",
 			kind: "Small-signal switching diode",
 			source: "Nexperia SPICE model 1N4148, https://assets.nexperia.com/documents/spice-model/1N4148.txt (written for PSpice)",
+			licence: "No file is copied: these are the numbers the file gives. Nexperia's terms let its files be passed on only unmodified and for personal, non-commercial use",
 			model: { is: 4.352e-9, n: 1.906, bv: 110, ibv: 0.0001, rs: 0.6458, cjo: 7.048e-13, vj: 0.869, m: 0.03, fc: 0.5, tt: 3.48e-9 },
 			// R1 5.827E+9 Ω across the subcircuit pins. The file: it "does not reflect a physical device" and improves the reverse mode.
 			parallel_resistance: 5.827e9,
@@ -60,6 +73,7 @@ class Models {
 			name: "Red LED 5 mm",
 			kind: "Würth Elektronik WL-TMRW 151053RS03000, red, 623 nm",
 			source: "Würth Elektronik LTspice library, sub/WL-TMRW.lib rev22a (2022-02-23), subcircuit 5mm_151053RS03000, https://github.com/WurthElektronik/LTspice-Library",
+			licence: "No file is copied: these are the numbers the file gives. Würth's licence lets its library be used, not passed on",
 			model: { is: 56.391e-12, n: 3.7753, rs: 0.87778, cjo: 1.0e-12, m: 0.3333, vj: 0.75, bv: 5, ibv: 50.00e-6, tt: 5.0e-9 },
 			parallel_resistance: null,
 			ratings: {
@@ -90,6 +104,115 @@ class Models {
 				max: 85,
 				nominal: null,
 				note: "Its datasheet draws no forward voltage against temperature to check that scaling by: with silicon's defaults and its large emission coefficient, the model's forward voltage rises with temperature. Above 25 °C ambient the datasheet derates its current, which the tool does not apply."
+			}
+		}
+	};
+
+	/*
+		Bipolar transistors (roadmap step 4.3): the parameters of ngspice's Gummel-Poon model (bjt_defaults). licence: what
+		lets the card be here. Their datasheets' switching and gain limits are not part of the model; no maker states how
+		far its model follows them.
+	*/
+	static transistors = {
+		"2N3904": {
+			name: "2N3904",
+			kind: "NPN general-purpose transistor",
+			source: "Fairchild Semiconductor datasheet 2N3904/MMBT3904/PZT3904, Rev A, 2001: SPICE parameters. It prints ISE as 6.734 without its scale factor; National Semiconductor's earlier file of the same model has 6.734f, taken here",
+			licence: "No file is copied: these are the numbers its maker prints",
+			model: { type: "NPN", is: 6.734e-15, xti: 3, eg: 1.11, vaf: 74.03, bf: 416.4, ne: 1.259, ise: 6.734e-15, ikf: 66.78e-3, xtb: 1.5, br: 0.7371, nc: 2, isc: 0, ikr: 0, rc: 1, cjc: 3.638e-12, mjc: 0.3085, vjc: 0.75, fc: 0.5, cje: 4.493e-12, mje: 0.2593, vje: 0.75, tr: 239.5e-9, tf: 301.2e-12, itf: 0.4, vtf: 4, xtf: 2, rb: 10 },
+			ratings: {
+				source: "Same datasheet: absolute maximum ratings at 25 °C ambient; the power of the TO-92 part, less 5 mW per °C above",
+				collector_emitter_voltage: 40,
+				collector_base_voltage: 60,
+				emitter_base_voltage: 6,
+				collector_current: 0.2,
+				power: 0.625
+			},
+			temperature: {
+				source: "Same datasheet: electrical characteristics at 25 °C ambient unless otherwise noted; operating and storage junction temperature −55 to +150 °C",
+				test: 25,
+				test_of: "ambient",
+				min: -55,
+				max: 150,
+				nominal: null,
+				note: null
+			}
+		},
+		"2N3906": {
+			name: "2N3906",
+			kind: "PNP general-purpose transistor",
+			source: "Fairchild Semiconductor datasheet 2N3906/MMBT3906/PZT3906, Rev A, 2001: SPICE parameters",
+			licence: "No file is copied: these are the numbers its maker prints",
+			model: { type: "PNP", is: 1.41e-15, xti: 3, eg: 1.11, vaf: 18.7, bf: 180.7, ne: 1.5, ise: 0, ikf: 80e-3, xtb: 1.5, br: 4.977, nc: 2, isc: 0, ikr: 0, rc: 2.5, cjc: 9.728e-12, mjc: 0.5776, vjc: 0.75, fc: 0.5, cje: 8.063e-12, mje: 0.3677, vje: 0.75, tr: 33.42e-9, tf: 179.3e-12, itf: 0.4, vtf: 4, xtf: 6, rb: 10 },
+			ratings: {
+				source: "Same datasheet: absolute maximum ratings at 25 °C ambient; the power of the TO-92 part, less 5 mW per °C above",
+				collector_emitter_voltage: 40,
+				collector_base_voltage: 40,
+				emitter_base_voltage: 5,
+				collector_current: 0.2,
+				power: 0.625
+			},
+			temperature: {
+				source: "Same datasheet: electrical characteristics at 25 °C ambient unless otherwise noted; operating and storage junction temperature −55 to +150 °C",
+				test: 25,
+				test_of: "ambient",
+				min: -55,
+				max: 150,
+				nominal: null,
+				note: null
+			}
+		},
+		"2N2222A": {
+			name: "2N2222A",
+			kind: "NPN switching transistor, TO-18",
+			source: "National Semiconductor's SPICE model of its process 19 (2N2222A, TO-18). Fairchild prints the same numbers in its datasheet PN2222A/MMBT2222A/PZT2222A, Rev A1, August 2004, with ISE's scale factor left out",
+			licence: "No file is copied: these are the numbers its maker prints. Its model and its ratings come from different makers of the same registered part",
+			model: { type: "NPN", is: 14.34e-15, xti: 3, eg: 1.11, vaf: 74.03, bf: 255.9, ne: 1.307, ise: 14.34e-15, ikf: 0.2847, xtb: 1.5, br: 6.092, nc: 2, isc: 0, ikr: 0, rc: 1, cjc: 7.306e-12, mjc: 0.3416, vjc: 0.75, fc: 0.5, cje: 22.01e-12, mje: 0.377, vje: 0.75, tr: 46.91e-9, tf: 411.1e-12, itf: 0.6, vtf: 1.7, xtf: 3, rb: 10 },
+			ratings: {
+				source: "STMicroelectronics datasheet 2N2219A/2N2222A, June 1999: absolute maximum ratings of the 2N2222A, its power at 25 °C ambient",
+				collector_emitter_voltage: 40,
+				collector_base_voltage: 75,
+				emitter_base_voltage: 6,
+				collector_current: 0.8,
+				power: 0.5
+			},
+			temperature: {
+				source: "Same STMicroelectronics datasheet: electrical characteristics at 25 °C case unless otherwise specified; junction temperature at most 175 °C, storage −65 to +200 °C",
+				test: 25,
+				test_of: "case",
+				min: -65,
+				max: 175,
+				nominal: null,
+				note: null
+			}
+		}
+	};
+
+	// Operational amplifiers (roadmap step 4.2): a vendor's macromodel, a subcircuit of a file in Vendor.js (file, subcircuit), its pins named in the subcircuit's own order.
+	static opamps = {
+		LM741: {
+			name: "LM741",
+			kind: "Operational amplifier",
+			source: "National Semiconductor SPICE macromodel LM741.MOD, subcircuit LM741/NS (Models/LM741.MOD here)",
+			licence: "The file: \"may be copied, and distributed; however, reselling the material is illegal\"",
+			file: "LM741.MOD",
+			subcircuit: "LM741/NS",
+			pins: ["plus", "minus", "supply_plus", "supply_minus", "out"],
+			ratings: {
+				source: "National Semiconductor datasheet DS009341, LM741, August 2000: absolute maximum ratings; the input voltage is limited to the supply voltage where the supply is under ±15 V",
+				supply_voltage: 44,
+				differential_voltage: 30,
+				input_voltage: 15,
+				power: 0.5
+			},
+			temperature: {
+				source: "Same datasheet: electrical characteristics at ±15 V and 25 °C ambient unless otherwise specified; operating temperature −55 to +125 °C",
+				test: 25,
+				test_of: "ambient",
+				min: -55,
+				max: 125,
+				nominal: null,
+				note: "A macromodel is fitted at one temperature: its transistors and diodes follow temperature by SPICE's rules, but its offsets, supply current and limits do not, so a temperature sweep shows the model's drift, not the part's."
 			}
 		}
 	};
@@ -141,4 +264,14 @@ class Models {
 			load_default: 50
 		}
 	};
+
+
+	/////////// APIs
+
+	// The card of a vendor part, by the name its type gives it (Parts.js, model): a diode's, a transistor's or an op-amp's.
+	static card(name) {
+		for (const cards of [this.diodes, this.transistors, this.opamps])
+			if (Object.hasOwn(cards, name)) return cards[name];
+		throw new Error("No model card named " + name + '.');
+	}
 }

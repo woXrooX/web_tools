@@ -130,7 +130,7 @@ class Library {
 		- ratings: its rating fields, in the same shape (the ratings a person sets from the part they picked), or for a
 		  vendor part the absolute maximum ratings of its datasheet (Models.js), each { key, label, value, unit, condition };
 		- model: its lines (Parts.model_lines); level: Parts.level, or null for a marker;
-		- sources: [{ label, text }], its model's, a vendor part's ratings' and light's, and an instrument's datasheet's
+		- sources: [{ label, text }], its model's, a vendor part's ratings', licence (roadmap step 4.1) and light's, and an instrument's datasheet's
 		  and its maker's other sources (Parts.instrument_sources).
 		Every number in it is one of the definition's (Parts.js, a vendor part's model card in Models.js, SPICE's nominal
 		temperature in Physics.js), or of values: none is typed twice (Tests/library.js).
@@ -138,7 +138,7 @@ class Library {
 	static details(type, values = {}, name = null) {
 		const definition = Parts.types[type];
 		const all = this.values(type, values);
-		const row = (field) => ({ key: field.key, label: field.label, value: all[field.key], unit: field.unit, suffix: field.suffix || null, min: field.min, max: field.max, hint: field.hint || null, choices: field.choices || null });
+		const row = (field) => ({ key: field.key, label: field.label, value: all[field.key], unit: field.unit, suffix: field.suffix || null, min: field.min, max: field.max, hint: field.hint || null, choices: field.choices || null, text: Boolean(field.text) });
 		const details = {
 			type: type,
 			label: definition.label,
@@ -157,10 +157,11 @@ class Library {
 			if (definition.instrument) details.sources.push(...Parts.instrument_sources(type));
 			return details;
 		}
-		const entry = Models.diodes[definition.model];
+		const entry = Models.card(definition.model);
 		const ratings = entry.ratings;
-		details.ratings = Parts.diode_ratings.filter((rating) => typeof ratings[rating.key] === "number").map((rating) => ({ key: rating.key, label: rating.label, value: ratings[rating.key], unit: rating.unit, condition: rating.condition ? ratings[rating.condition] : null }));
+		details.ratings = Parts.ratings.filter((rating) => typeof ratings[rating.key] === "number").map((rating) => ({ key: rating.key, label: rating.label, value: ratings[rating.key], unit: rating.unit, condition: rating.condition ? ratings[rating.condition] : null }));
 		details.sources.push({ label: "Model", text: entry.source }, { label: "Ratings", text: ratings.source });
+		if (entry.licence) details.sources.push({ label: "Licence", text: entry.licence });
 		if (entry.light) details.sources.push({ label: "Light", text: entry.light.source });
 		return details;
 	}
@@ -260,7 +261,7 @@ class Library {
 		const definition = Parts.types[type];
 		const other = [definition.words || '', definition.category || ''];
 		if (definition.model) {
-			const entry = Models.diodes[definition.model];
+			const entry = Models.card(definition.model);
 			other.push(definition.model, entry.name, entry.kind);
 		}
 		const terms = { prefix: this.#normal(definition.prefix), name: this.#split(definition.label), words: this.#split(other.join(' ')) };

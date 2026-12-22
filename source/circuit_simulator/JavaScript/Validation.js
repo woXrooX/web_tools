@@ -57,6 +57,10 @@ class Validation {
 		{ id: "tran_supply_charging", group: "Closed form", title: "Bench supply charging a capacitor", about: "A supply limited to 100 mA, turned from 0 V to 5 V at 0.625 ms, into 10 Ω and 1000 µF: constant current, the capacitor rising at 100 V/s, until it reaches 4 V at 40.625 ms, then constant voltage, the rest of the charge with a time constant of 10 ms." },
 		{ id: "dc_sweep_nested", group: "Closed form", title: "Nested DC sweep", about: "Two sources, 1 kΩ and 2.2 kΩ, into a third resistor: V1 swept from −5 V to 5 V in 21 points inside the third resistor swept 100 Ω, 1 kΩ, 10 kΩ and 100 kΩ (logarithmic): every point is the closed form V = (V1 / R1 + V2 / R2) / (1 / R1 + 1 / R2 + 1 / R3)." },
 		{ id: "dc_resistor_temperature", group: "Closed form", title: "Resistor temperature coefficients", about: "1 mA through 1 kΩ with TC1 3900 ppm/K and TC2 0.6 ppm/K², swept from −55 °C to 155 °C: V = 1 V × (1 + TC1 (T − 27 °C) + TC2 (T − 27 °C)²) at every point. A second resistor with its own 100 °C keeps its voltage through the sweep." },
+		{ id: "dc_controlled", group: "Closed form", title: "Controlled sources", about: "E, F, G and H, each driven by a divider or its current and loaded by a resistor, against gain times input; and one whose gain changes." },
+		{ id: "dc_behavioral", group: "Closed form", title: "Behavioral source", about: "A source that squares its input, one that solves x = cos x by feeding back on itself, and a current of √ of a voltage; the slopes of every function against a central difference." },
+		{ id: "dc_opamp_ideal", group: "Closed form", title: "Ideal op-amp", about: "An inverting amplifier's gain is −R2 / R1 exactly, a follower's 1, a non-inverting one's 1 + R2 / R1, whatever its load." },
+		{ id: "dc_opamp_gain", group: "Closed form", title: "Inverting amplifier with finite gain", about: "An op-amp of open-loop gain A as a controlled source: −A R2 / (R1 (1 + A) + R2), for A of 10, 1000 and 100000." },
 		{ id: "dc_diode_ngspice", group: "ngspice", title: "Diode operating point", about: "The Lambert W circuit, run in ngspice." },
 		{ id: "dc_led_ngspice", group: "ngspice", title: "LED operating point", about: "Würth 151053RS03000 red LED and 150 Ω from 5 V." },
 		{ id: "dc_diode_curve_ngspice", group: "ngspice", title: "1N4148 curve", about: "The 1N4148 (Nexperia's model, with its 5.827 GΩ) swept from −1 V to 3 V through 10 Ω, as a curve tracer sweeps it: 201 points against ngspice's .dc." },
@@ -71,6 +75,19 @@ class Validation {
 		{ id: "tran_recovery_ngspice", group: "ngspice", title: "1N4148 reverse recovery", about: "From +5 V to -5 V through 100 Ω: the stored charge keeps the diode conducting, then it snaps off." },
 		{ id: "tran_rectifier_ngspice", group: "ngspice", title: "Half-wave rectifier", about: "5 V 1 kHz sine, 1N4148, 10 µF and 1 kΩ." },
 		{ id: "tran_led_pulse_ngspice", group: "ngspice", title: "Pulsed LED", about: "0 to 5 V pulses through 150 Ω into the red LED." },
+		{ id: "dc_bjt_2n3904_ngspice", group: "ngspice", title: "2N3904 output curves", about: "Collector voltage from −0.5 V, reverse active, to 10 V at base currents of 10 to 50 µA: 530 points against ngspice's nested .dc." },
+		{ id: "dc_bjt_2n3906_ngspice", group: "ngspice", title: "2N3906 output curves", about: "The PNP's, mirrored: from 0.5 V to −10 V at base currents of −20 to −100 µA, 530 points." },
+		{ id: "dc_bjt_2n2222a_ngspice", group: "ngspice", title: "2N2222A output curves", about: "From −0.5 V to 10 V at base currents of 0.1, 0.6, 1.1 and 1.6 mA, into high-level injection: 424 points." },
+		{ id: "dc_bjt_temperatures_ngspice", group: "ngspice", title: "2N3904 curves at six temperatures", about: "Collector voltage from 0 to 10 V at a base current of 20 µA, at −55, −15, 25, 65, 105 and 145 °C, within its datasheet's limits: 306 points." },
+		{ id: "dc_bjt_every_parameter_ngspice", group: "ngspice", title: "Transistor with every parameter set", about: "No real part: a model that sets each parameter of the Gummel-Poon model away from its default, a base resistance that falls with current among them, from −2 V to 10 V: 484 points." },
+		{ id: "dc_bjt_amplifier_ngspice", group: "ngspice", title: "Common-emitter operating point", about: "A 2N3904 from 12 V, biased by 47 kΩ and 10 kΩ, with 4.7 kΩ at its collector and 1 kΩ at its emitter." },
+		{ id: "tran_bjt_amplifier_ngspice", group: "ngspice", title: "Common-emitter amplifier", about: "The same with its emitter bypassed, driven by 5 mV at 10 kHz." },
+		{ id: "tran_bjt_switch_ngspice", group: "ngspice", title: "2N3904 as a switch", about: "Driven into saturation through 10 kΩ and out of it: the curves, and the delay, rise, storage and fall times read off them, each within two of ngspice's longest steps." },
+		{ id: "tran_bjt_switch_pnp_ngspice", group: "ngspice", title: "2N3906 as a switch", about: "The PNP to a 5 V rail, driven through 4.7 kΩ: its curves and the same four times." },
+		{ id: "tran_bjt_every_parameter_ngspice", group: "ngspice", title: "Switched transistor with every parameter set", about: "The model above, switched into saturation and out: every charge of the model, the collector's split by XCJC among them." },
+		{ id: "dc_opamp_inverting_ngspice", group: "ngspice", title: "LM741 inverting amplifier", about: "National's macromodel from ±15 V, 1 kΩ and 10 kΩ, into 2 kΩ, swept from −2 V to 2 V through both of its output limits: 81 points." },
+		{ id: "tran_opamp_step_ngspice", group: "ngspice", title: "LM741 follower, 10 V step", about: "Its slew rate, up and down, into 2 kΩ." },
+		{ id: "tran_behavioral_ngspice", group: "ngspice", title: "Behavioral sources", about: "Expressions of voltages, a current and time, each loading the next, with a condition, against ngspice's B sources." },
 		{ id: "dc_methods", group: "Solver", title: "Gmin and source stepping", about: "The LED circuit solved by each DC fallback alone must give the Newton-Raphson answer." },
 		{ id: "structure", group: "Solver", title: "Circuits with no solution", about: "No ground, a node with no DC path, a loop of voltage sources, a loop of inductors, a source shorted by a potentiometer at the end of its travel or by an ideal ammeter, and two risky switches. A bench supply across a short and a generator's output resistance are none." },
 		{ id: "sparse_dense", group: "Solver", title: "Sparse LU against dense LU", about: "Every run of the engine that the tests above make, once with the sparse LU the engine uses and once with the dense LU: the same counts and time points, and every voltage and current agreeing to nine significant digits." },
@@ -115,7 +132,13 @@ class Validation {
 		tran_rlc_ngspice: { reference: "rlc_ramp", netlist: "rlc" },
 		tran_recovery_ngspice: { reference: "diode_recovery", netlist: "recovery" },
 		tran_rectifier_ngspice: { reference: "rectifier", netlist: "rectifier" },
-		tran_led_pulse_ngspice: { reference: "led_pulse", netlist: "led_pulse" }
+		tran_led_pulse_ngspice: { reference: "led_pulse", netlist: "led_pulse" },
+		tran_bjt_amplifier_ngspice: { reference: "bjt_amplifier", netlist: "bjt_amplifier" },
+		tran_bjt_switch_ngspice: { reference: "bjt_switch", netlist: "bjt_switch" },
+		tran_bjt_switch_pnp_ngspice: { reference: "bjt_switch_pnp", netlist: "bjt_switch_pnp" },
+		tran_bjt_every_parameter_ngspice: { reference: "bjt_every_parameter", netlist: "bjt_every_parameter" },
+		tran_opamp_step_ngspice: { reference: "opamp_step", netlist: "opamp_step" },
+		tran_behavioral_ngspice: { reference: "behavioral", netlist: "behavioral" }
 	};
 
 	static #runners = {
@@ -428,6 +451,79 @@ class Validation {
 		tran_recovery_ngspice: () => this.#reference_test("tran_recovery_ngspice", { "v(2)": (engine) => engine.voltage(2), "i(V1)": (engine) => engine.measure("V1").current }),
 		tran_rectifier_ngspice: () => this.#reference_test("tran_rectifier_ngspice", { "v(2)": (engine) => engine.voltage(2) }, "volt"),
 		tran_led_pulse_ngspice: () => this.#reference_test("tran_led_pulse_ngspice", { "v(2)": (engine) => engine.voltage(2), "i(V1)": (engine) => engine.measure("V1").current }),
+		// Roadmap step 4.2: controlled and behavioral sources, and op-amps.
+		dc_controlled: () => {
+			const engine = this.#operating_point(this.#netlists.controlled());
+			const checks = [
+				this.#dc_check("E: 7 × 1 V", engine.voltage(4), 7, 1e-9, 1e-12, "volt"),
+				this.#dc_check("G: 2 mS × 3 V, out of its load", engine.voltage(5), -6e-3 * 470, 1e-9, 1e-12, "volt"),
+				this.#dc_check("H: 2200 Ω × 1 mA", engine.voltage(6), 2.2, 1e-9, 1e-12, "volt"),
+				this.#dc_check("F: −30 × 1 mA, into its load", engine.voltage(7), 30e-3 * 470, 1e-9, 1e-12, "volt"),
+				this.#dc_check("E delivers", engine.measure("E1").power, -49 / 470, 1e-9, 1e-12, "watt"),
+				this.#conservation_check(engine)
+			];
+			engine.set_values([{ id: "E1", values: { gain: -2 } }]);
+			const result = engine.sweep_point(true);
+			if (!result.ok) throw new Error(result.message);
+			checks.push(this.#dc_check("E at a gain of −2", engine.voltage(4), -2, 1e-9, 1e-12, "volt"));
+			return checks;
+		},
+		dc_behavioral: () => {
+			const engine = this.#operating_point(this.#netlists.behavioral_dc());
+			// The root of x = cos x, the Dottie number: OEIS A003957.
+			const checks = [
+				this.#dc_check("V(1)²", engine.voltage(2), 9, 1e-6, 1e-6, "volt"),
+				this.#dc_check("x = cos x", engine.voltage(3), 0.7390851332151607, 1e-6, 1e-6, "volt"),
+				this.#dc_check("√3 mA into 1 kΩ", engine.voltage(4), Math.sqrt(3), 1e-6, 1e-6, "volt"),
+				this.#conservation_check(engine)
+			];
+			return checks.concat(this.#slope_check());
+		},
+		dc_opamp_ideal: () => {
+			const checks = [];
+			for (const [r1, r2, load] of [[1000, 10e3, 2000], [4700, 1000, 1], [1000, 1e6, 1e9]]) {
+				const engine = this.#operating_point(this.#netlists.inverting(null, r1, r2, load));
+				checks.push(this.#dc_check("Inverting, gain −" + r2 / r1, engine.voltage(3), -0.5 * r2 / r1, 1e-12, 1e-12, "volt"));
+				checks.push(this.#conservation_check(engine));
+			}
+			const engine = this.#operating_point(this.#netlists.noninverting(1000, 9000, 50));
+			checks.push(this.#dc_check("Non-inverting, gain 10", engine.voltage(3), 5, 1e-12, 1e-12, "volt"));
+			const follower = this.#operating_point(this.#netlists.noninverting(1e12, 1, 50));
+			checks.push(this.#dc_check("Follower", follower.voltage(3), 0.5, 1e-9, 1e-12, "volt"));
+			return checks;
+		},
+		dc_opamp_gain: () => {
+			const checks = [];
+			for (const gain of [10, 1000, 100000]) {
+				const engine = this.#operating_point(this.#netlists.inverting(gain, 1000, 10e3, 2000));
+				checks.push(this.#dc_check("A = " + gain, engine.voltage(3), -0.5 * gain * 10e3 / (1000 * (1 + gain) + 10e3), 1e-9, 1e-12, "volt"));
+			}
+			return checks;
+		},
+		dc_opamp_inverting_ngspice: () => this.#sweep_reference("dc_opamp_inverting", this.#netlists.opamp_inverting()),
+		tran_opamp_step_ngspice: () => this.#reference_test("tran_opamp_step_ngspice", { "v(3)": (engine) => engine.voltage(2) }),
+		tran_behavioral_ngspice: () => this.#reference_test("tran_behavioral_ngspice", { "v(2)": (engine) => engine.voltage(2), "v(3)": (engine) => engine.voltage(3) }),
+		// Roadmap step 4.3: bipolar transistors.
+		dc_bjt_2n3904_ngspice: () => this.#sweep_reference("dc_bjt_2n3904", this.#netlists.bjt_curve("2N3904", 0)),
+		dc_bjt_2n3906_ngspice: () => this.#sweep_reference("dc_bjt_2n3906", this.#netlists.bjt_curve("2N3906", 0)),
+		dc_bjt_2n2222a_ngspice: () => this.#sweep_reference("dc_bjt_2n2222a", this.#netlists.bjt_curve("2N2222A", 0)),
+		dc_bjt_temperatures_ngspice: () => this.#sweep_reference("dc_bjt_temperatures", this.#netlists.bjt_curve("2N3904", 20e-6)),
+		dc_bjt_every_parameter_ngspice: () => this.#sweep_reference("dc_bjt_every_parameter", this.#netlists.bjt_curve(null, 0), 1e-15, 0.4e-6),
+		dc_bjt_amplifier_ngspice: () => {
+			const engine = this.#operating_point(this.#netlists.bjt_amplifier_dc(), { reltol: 1e-9, vntol: 1e-12, abstol: 1e-15 });
+			const values = Reference.data.bjt_amplifier_dc.values;
+			return [
+				this.#dc_check("V(base)", engine.voltage(1), values["v(2)"], 1e-6, 1e-6, "volt"),
+				this.#dc_check("V(collector)", engine.voltage(2), values["v(3)"], 1e-6, 1e-6, "volt"),
+				this.#dc_check("V(emitter)", engine.voltage(4), values["v(5)"], 1e-6, 1e-6, "volt"),
+				this.#dc_check("Supply current", engine.measure("VCC").current, values["i(VCC)"], 1e-6, 1e-12, "ampere"),
+				this.#conservation_check(engine)
+			];
+		},
+		tran_bjt_amplifier_ngspice: () => this.#reference_test("tran_bjt_amplifier_ngspice", { "v(3)": (engine) => engine.voltage(2), "v(5)": (engine) => engine.voltage(4) }),
+		tran_bjt_switch_ngspice: () => this.#switching_test("tran_bjt_switch_ngspice", { "v(3)": (engine) => engine.voltage(3), "v(2)": (engine) => engine.voltage(2) }, [50e-9, 452e-9]),
+		tran_bjt_switch_pnp_ngspice: () => this.#switching_test("tran_bjt_switch_pnp_ngspice", { "v(3)": (engine) => engine.voltage(3), "v(2)": (engine) => engine.voltage(2) }, [50e-9, 452e-9]),
+		tran_bjt_every_parameter_ngspice: () => this.#reference_test("tran_bjt_every_parameter_ngspice", { "v(3)": (engine) => engine.voltage(3), "v(2)": (engine) => engine.voltage(2) }),
 		dc_methods: () => {
 			const newton = this.#operating_point(this.#netlists.led_dc());
 			const checks = [];
@@ -675,6 +771,9 @@ class Validation {
 		}
 	};
 
+	// A transistor model that sets every parameter this tool takes, each away from its default: no real part (Reference/dc_bjt_every_parameter.cir).
+	static #every_parameter = { type: "NPN", is: 5e-15, bf: 150, nf: 1.02, vaf: 40, ikf: 30e-3, ise: 20e-15, ne: 1.6, br: 3, nr: 1.01, var: 12, ikr: 20e-3, isc: 50e-15, nc: 1.8, rb: 120, irb: 80e-6, rbm: 15, re: 0.8, rc: 3, cje: 6e-12, vje: 0.8, mje: 0.35, tf: 0.4e-9, xtf: 4, vtf: 3, itf: 50e-3, cjc: 4e-12, vjc: 0.6, mjc: 0.4, xcjc: 0.6, tr: 30e-9, xtb: 1.3, eg: 1.12, xti: 3.5, fc: 0.6, nk: 0.55 };
+
 	// The test circuits, built fresh for every run so no test can change another's.
 	static #netlists = {
 		divider: () => ({ node_count: 3, elements: [
@@ -707,6 +806,82 @@ class Validation {
 			{ id: "I2", kind: "source", type: "current", nodes: [0, 2], waveform: { shape: "dc", value: 1e-3 } },
 			{ id: "R2", kind: "resistor", nodes: [2, 0], resistance: 1000, tc1: 3900e-6, tc2: 0.6e-6, temperature: Physics.kelvin(100) }
 		] }),
+		// Roadmap step 4.2: each controlled source loaded by a resistor (dc_controlled). V1 and 3 kΩ, 1 kΩ put 1 V on node 2 and 1 mA through VS.
+		controlled: () => ({ node_count: 8, elements: [
+			{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: 4 } },
+			{ id: "R1", kind: "resistor", nodes: [1, 2], resistance: 3000 },
+			{ id: "R2", kind: "resistor", nodes: [2, 3], resistance: 1000 },
+			{ id: "VS", kind: "source", type: "voltage", nodes: [3, 0], waveform: { shape: "dc", value: 0 } },
+			{ id: "E1", kind: "controlled", output: "voltage", input: "voltage", nodes: [4, 0, 2, 0], gain: 7 },
+			{ id: "RE", kind: "resistor", nodes: [4, 0], resistance: 470 },
+			{ id: "G1", kind: "controlled", output: "current", input: "voltage", nodes: [5, 0, 1, 2], gain: 2e-3 },
+			{ id: "RG", kind: "resistor", nodes: [5, 0], resistance: 470 },
+			{ id: "H1", kind: "controlled", output: "voltage", input: "current", nodes: [6, 0], sense: "VS", gain: 2200 },
+			{ id: "RH", kind: "resistor", nodes: [6, 0], resistance: 470 },
+			{ id: "F1", kind: "controlled", output: "current", input: "current", nodes: [7, 0], sense: "VS", gain: -30 },
+			{ id: "RF", kind: "resistor", nodes: [7, 0], resistance: 470 }
+		] }),
+		// Roadmap step 4.2: V(2) = V(1)², V(3) = cos V(3), and √V(1) mA from ground into node 4's 1 kΩ (dc_behavioral).
+		behavioral_dc: () => ({ node_count: 5, elements: [
+			{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: 3 } },
+			this.#behavioral("B1", "voltage", [2, 0], "V(1)^2"),
+			{ id: "R2", kind: "resistor", nodes: [2, 0], resistance: 1000 },
+			this.#behavioral("B2", "voltage", [3, 0], "cos(V(3))"),
+			{ id: "R3", kind: "resistor", nodes: [3, 0], resistance: 1000 },
+			this.#behavioral("B3", "current", [0, 4], "1m * sqrt(V(1))"),
+			{ id: "R4", kind: "resistor", nodes: [4, 0], resistance: 1000 }
+		] }),
+		// Roadmap step 4.2: the circuit of Reference/behavioral.cir.
+		behavioral: () => ({ node_count: 5, elements: [
+			{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "sine", offset: 0, amplitude: 2, frequency: 1000, delay: 0, damping: 0, phase: 0 } },
+			{ id: "R1", kind: "resistor", nodes: [1, 0], resistance: 1000 },
+			this.#behavioral("B1", "voltage", [2, 0], "V(1)*abs(V(1)) + 0.5*sin(12566.370614359172*time)"),
+			{ id: "R2", kind: "resistor", nodes: [2, 0], resistance: 1000 },
+			{ id: "R3", kind: "resistor", nodes: [1, 3], resistance: 1000 },
+			this.#behavioral("B2", "current", [3, 0], "1m*tanh(V(3)) + 0.2*I(V1)"),
+			{ id: "R4", kind: "resistor", nodes: [3, 0], resistance: 2200 },
+			this.#behavioral("B3", "voltage", [4, 0], "V(2) > 1 ? exp(-V(3)) : pow(V(3),2)"),
+			{ id: "R5", kind: "resistor", nodes: [4, 0], resistance: 1000 }
+		] }),
+		// Roadmap step 4.2: an op-amp from 0.5 V, R1 to its − input and R2 from its output, into a load: gain null for the ideal one, else its open-loop gain.
+		inverting: (gain, r1, r2, load) => ({ node_count: 4, elements: [
+			{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: 0.5 } },
+			{ id: "R1", kind: "resistor", nodes: [1, 2], resistance: r1 },
+			{ id: "R2", kind: "resistor", nodes: [2, 3], resistance: r2 },
+			{ id: "RL", kind: "resistor", nodes: [3, 0], resistance: load },
+			{ id: "U1", kind: "controlled", output: "voltage", input: "voltage", nodes: [3, 0, 0, 2], ideal: gain === null, gain: gain }
+		] }),
+		noninverting: (r1, r2, load) => ({ node_count: 4, elements: [
+			{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: 0.5 } },
+			{ id: "R1", kind: "resistor", nodes: [2, 0], resistance: r1 },
+			{ id: "R2", kind: "resistor", nodes: [2, 3], resistance: r2 },
+			{ id: "RL", kind: "resistor", nodes: [3, 0], resistance: load },
+			{ id: "U1", kind: "controlled", output: "voltage", input: "voltage", nodes: [3, 0, 1, 2], ideal: true }
+		] }),
+		// Roadmap step 4.2: National's LM741 between two 15 V supplies (Reference/dc_opamp_inverting.cir and opamp_step.cir).
+		opamp_inverting: () => this.#with_opamp({ plus: 0, minus: 2, out: 3 }, 4, [
+			{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: 0 } },
+			{ id: "R1", kind: "resistor", nodes: [1, 2], resistance: 1000 },
+			{ id: "R2", kind: "resistor", nodes: [2, 3], resistance: 10e3 }
+		]),
+		opamp_step: () => this.#with_opamp({ plus: 1, minus: 2, out: 2 }, 3, [
+			{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: this.#pulse(-5, 5, 10e-6, 0.1e-6, 0.1e-6, 60e-6, 200e-6) }
+		]),
+		// Roadmap step 4.3: a transistor's output curves, its base current from I1 and its collector voltage from V1 (Reference/dc_bjt_*.cir).
+		bjt_curve: (model, base_current) => ({ node_count: 3, elements: [
+			{ id: "V1", kind: "source", type: "voltage", nodes: [2, 0], waveform: { shape: "dc", value: 0 } },
+			{ id: "I1", kind: "source", type: "current", nodes: [0, 1], waveform: { shape: "dc", value: base_current } },
+			{ id: "Q1", kind: "bjt", nodes: [2, 1, 0], model: model === null ? this.#every_parameter : Models.transistors[model].model }
+		] }),
+		bjt_amplifier_dc: () => ({ node_count: 5, elements: this.#amplifier() }),
+		bjt_amplifier: () => ({ node_count: 6, elements: this.#amplifier().concat([
+			{ id: "C1", kind: "capacitor", nodes: [5, 1], capacitance: 10e-6 },
+			{ id: "CE", kind: "capacitor", nodes: [4, 0], capacitance: 100e-6 },
+			{ id: "V1", kind: "source", type: "voltage", nodes: [5, 0], waveform: { shape: "sine", offset: 0, amplitude: 5e-3, frequency: 10e3, delay: 0, damping: 0, phase: 0 } }
+		]) }),
+		bjt_switch: () => this.#bjt_switch(this.#pulse(0, 5, 50e-9, 2e-9, 2e-9, 400e-9, 4e-6), 10e3, [4, 3], 1000, [3, 2, 0], Models.transistors["2N3904"].model),
+		bjt_switch_pnp: () => this.#bjt_switch(this.#pulse(5, 0, 50e-9, 2e-9, 2e-9, 400e-9, 4e-6), 4700, [3, 0], 470, [3, 2, 4], Models.transistors["2N3906"].model),
+		bjt_every_parameter: () => this.#bjt_switch(this.#pulse(0, 5, 20e-9, 2e-9, 2e-9, 200e-9, 4e-6), 2200, [4, 3], 470, [3, 2, 0], this.#every_parameter),
 		// A diode of Models.js swept through 10 Ω from V1, as Reference/dc_*_curve.cir: the 1N4148 with its file's parallel resistance.
 		curve: (model) => {
 			const card = Models.diodes[model];
@@ -963,7 +1138,10 @@ class Validation {
 			// Roadmap step 2.6: a potentiometer from a source's + end to ground, its wiper grounded, turned to the end on the source: 0 Ω across it. Its other stretch has both ends on ground, so compile leaves it out.
 			["Source shorted by a potentiometer at its end", { node_count: 2, elements: [{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: dc(5) }, { id: "RV1.1", kind: "track", nodes: [1, 0], resistance: 0 }] }, "end of its travel"],
 			// Roadmap step 3.2: an ideal ammeter, 0 Ω, across a source, where a meter's leads in its current input short it.
-			["Source shorted by an ideal ammeter", { node_count: 2, elements: [{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: dc(5) }, { id: "MM1", kind: "track", nodes: [1, 0], resistance: 0, ammeter: true }] }, "ideal ammeter"]
+			["Source shorted by an ideal ammeter", { node_count: 2, elements: [{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: dc(5) }, { id: "MM1", kind: "track", nodes: [1, 0], resistance: 0, ammeter: true }] }, "ideal ammeter"],
+			// Roadmap step 4.2: an ideal op-amp's output on a source, and one whose − input only a capacitor reaches.
+			["Ideal op-amp's output on a source", { node_count: 3, elements: [{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: dc(5) }, { id: "R1", kind: "resistor", nodes: [2, 0], resistance: 1000 }, { id: "U1", kind: "controlled", output: "voltage", input: "voltage", ideal: true, nodes: [1, 0, 0, 2] }] }, "op-amp's output"],
+			["Op-amp input with no DC path", { node_count: 3, elements: [{ id: "R1", kind: "resistor", nodes: [1, 0], resistance: 1000 }, { id: "C1", kind: "capacitor", nodes: [1, 2], capacitance: 1e-6 }, { id: "U1", kind: "controlled", output: "voltage", input: "voltage", ideal: true, nodes: [1, 0, 0, 2] }] }, "take no current"]
 		];
 	}
 
@@ -1101,6 +1279,90 @@ class Validation {
 		return elements;
 	}
 
+	// A behavioral source of a test circuit (roadmap step 4.2): V(n) reads node n, I(name) the element of that name.
+	static #behavioral(id, output, nodes, text) {
+		return { id: id, kind: "behavioral", output: output, nodes: nodes, program: Expression.bind(Expression.parse(text), { node: (name) => Number(name), element: (name) => name }) };
+	}
+
+	// National's LM741 (roadmap step 4.2) with its pins on nodes, its two supplies on node supply and the next, and 2 kΩ from its output; the elements given come first.
+	static #with_opamp(nodes, supply, elements) {
+		return Spice.numbered(supply + 2, elements.concat([
+			{ id: "RL", kind: "resistor", nodes: [nodes.out, 0], resistance: 2000 },
+			{ id: "VP", kind: "source", type: "voltage", nodes: [supply, 0], waveform: { shape: "dc", value: 15 } },
+			{ id: "VN", kind: "source", type: "voltage", nodes: [supply + 1, 0], waveform: { shape: "dc", value: -15 } }
+		], Spice.part(Models.opamps.LM741, "X1", [nodes.plus, nodes.minus, supply, supply + 1, nodes.out]).elements));
+	}
+
+	// The common-emitter amplifier of Reference/bjt_amplifier.cir without its capacitors (roadmap step 4.3): the base on node 1, the collector on 2, the supply on 3 and the emitter on 4.
+	static #amplifier() {
+		return [
+			{ id: "VCC", kind: "source", type: "voltage", nodes: [3, 0], waveform: { shape: "dc", value: 12 } },
+			{ id: "RB1", kind: "resistor", nodes: [3, 1], resistance: 47e3 },
+			{ id: "RB2", kind: "resistor", nodes: [1, 0], resistance: 10e3 },
+			{ id: "RC", kind: "resistor", nodes: [3, 2], resistance: 4700 },
+			{ id: "RE", kind: "resistor", nodes: [4, 0], resistance: 1000 },
+			{ id: "Q1", kind: "bjt", nodes: [2, 1, 4], model: Models.transistors["2N3904"].model }
+		];
+	}
+
+	// A transistor switched from 5 V (roadmap step 4.3): its base behind a resistor from a pulse, its load between two nodes.
+	static #bjt_switch(waveform, base_resistance, load_nodes, load, nodes, model) {
+		return { node_count: 5, elements: [
+			{ id: "V2", kind: "source", type: "voltage", nodes: [4, 0], waveform: { shape: "dc", value: 5 } },
+			{ id: "RC", kind: "resistor", nodes: load_nodes, resistance: load },
+			{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: waveform },
+			{ id: "RB", kind: "resistor", nodes: [1, 2], resistance: base_resistance },
+			{ id: "Q1", kind: "bjt", nodes: nodes, model: model }
+		] };
+	}
+
+	/*
+		A switching test (roadmap step 4.3): the curves against ngspice's (#reference_test), and the four times a switching
+		datasheet names, read off both collector curves where they cross 10 % and 90 % of their swing: the delay and rise
+		from the drive's first edge, the storage and fall from its second. Each may differ by two of ngspice's longest
+		steps, one for each of its two crossings, plus an eighth of a step of the stored curve, whose straight lines move a crossing.
+	*/
+	static #switching_test(id, probes, edges) {
+		const checks = this.#reference_test(id, probes);
+		const run = this.#reference_runs[id];
+		const reference = Reference.data[run.reference];
+		const mine = this.#transient(this.#netlists[run.netlist](), reference.stop, reference.max_step, { v: probes["v(3)"] });
+		const curve = reference.values["v(3)"];
+		const step = reference.stop / (reference.points - 1);
+		const theirs = [];
+		for (let index = 0; index < curve.length; index++) theirs.push({ time: index * step, v: curve[index] });
+		const crossing = (samples, start, share) => {
+			const from = this.#interpolate(samples, 'v', 0);
+			let far = from;
+			for (const sample of samples)
+				if (Math.abs(sample.v - from) > Math.abs(far - from)) far = sample.v;
+			const level = from + (far - from) * share;
+			for (let index = 1; index < samples.length; index++) {
+				if (samples[index].time <= start) continue;
+				const before = samples[index - 1];
+				const after = samples[index];
+				if ((before.v - level) * (after.v - level) <= 0 && before.v !== after.v) return before.time + (after.time - before.time) * (level - before.v) / (after.v - before.v);
+			}
+			return NaN;
+		};
+		const times = (samples) => {
+			const on_10 = crossing(samples, edges[0], 0.1);
+			const on_90 = crossing(samples, edges[0], 0.9);
+			const off_90 = crossing(samples, edges[1], 0.9);
+			const off_10 = crossing(samples, edges[1], 0.1);
+			return [["Delay time", on_10 - edges[0]], ["Rise time", on_90 - on_10], ["Storage time", off_90 - edges[1]], ["Fall time", off_10 - off_90]];
+		};
+		const found = times(mine.samples);
+		const expected = times(theirs);
+		for (let index = 0; index < found.length; index++) {
+			const [label, time] = expected[index];
+			const limit = 2 * reference.max_step + step / 8;
+			const error = Math.abs(found[index][1] - time);
+			checks.push({ label: label + ", " + this.format(found[index][1], "second") + " against " + this.format(time, "second") + ", error", value: error, limit: limit, unit: "second", passed: error <= limit });
+		}
+		return checks;
+	}
+
 	static #operating_point(netlist, options = {}) {
 		const engine = new Engine(netlist, options);
 		const result = engine.operating_point();
@@ -1134,7 +1396,8 @@ class Validation {
 		(see the header). Vectors: v(n), a node's voltage; i(V1), the current into V1's + end, as SPICE gives it.
 	*/
 	// abstol: the ABSTOL its netlist gives ngspice (dc_diode_breakdown.cir says why one differs), which this run takes too.
-	static #sweep_reference(key, netlist, abstol = 1e-15) {
+	// floor: how far a voltage may differ beyond that, for one that passes through 0 between two junctions: ngspice's thermal voltage is off by 3.4e-7, which moves a junction's 1 V by 0.34 µV however small their difference is.
+	static #sweep_reference(key, netlist, abstol = 1e-15, floor = 0) {
 		const reference = Reference.data[key];
 		const options = { reltol: 1e-9, vntol: 1e-12, abstol: abstol };
 		const step = (sweep, value) => sweep.name.toLowerCase() === "temp" ? { temperature: Physics.kelvin(value) } : { changes: [{ id: sweep.name, values: { waveform: { shape: "dc", value: value } } }] };
@@ -1156,7 +1419,7 @@ class Validation {
 			const found = [];
 			for (const curve of result.curves) found.push(...curve.readings[index]);
 			const unit = vector.startsWith('v') ? "volt" : "ampere";
-			checks.push(this.#sweep_check(vector + ", " + found.length + " points" + (reference.outer ? " (" + reference.outer.points + " curves of " + count + ')' : ''), found, reference.values[vector], 1e-5, unit === "volt" ? options.vntol : options.abstol, unit));
+			checks.push(this.#sweep_check(vector + ", " + found.length + " points" + (reference.outer ? " (" + reference.outer.points + " curves of " + count + ')' : ''), found, reference.values[vector], 1e-5, unit === "volt" ? options.vntol + floor : options.abstol, unit));
 		});
 		return checks;
 	}
@@ -1178,6 +1441,46 @@ class Validation {
 			}
 		}
 		return worst;
+	}
+
+	/*
+		The exact slopes of every function and operator of Expression.js against a central difference (dc_behavioral):
+		(f(x + h) − f(x − h)) / 2h with h = 1e-5 is off by h² / 6 times the third derivative and by round-off over h, both near 1e-10 here, so the
+		two agree within 1e-8 of the slope's size, or of 1 where that is larger.
+	*/
+	static #slope_check() {
+		const texts = [];
+		for (const name of Object.keys(Expression.functions)) {
+			const count = Expression.functions[name][0];
+			if (count === 1) texts.push(name + "(V(1))");
+			if (count === 2) texts.push(name + "(V(1), V(2))");
+			if (count === 3) texts.push(name === "if" ? "if(V(1) > 0, V(1) * V(2), V(2))" : "limit(V(1), V(2), 2)");
+		}
+		texts.push("V(1) + V(2)", "V(1) - V(2)", "V(1) * V(2)", "V(1) / V(2)", "V(1) ^ V(2)", "-V(1)", "V(1) < V(2)", "exp(sin(V(1)) * V(2)) / (1 + V(1) ^ 2)");
+		const at = [0.6, 0.35];
+		const width = 1e-5;
+		let worst = 0;
+		let where = texts[0];
+		for (const text of texts) {
+			const program = Expression.bind(Expression.parse(text), { node: (name) => Number(name) });
+			const inputs = [];
+			for (const input of program.inputs) inputs.push(at[input.node - 1]);
+			const slopes = Expression.evaluate(program.tree, inputs, 0).slopes;
+			for (let index = 0; index < inputs.length; index++) {
+				const above = inputs.slice();
+				const below = inputs.slice();
+				above[index] += width;
+				below[index] -= width;
+				const difference = (Expression.evaluate(program.tree, above, 0).value - Expression.evaluate(program.tree, below, 0).value) / (2 * width);
+				const slope = slopes ? slopes[index] : 0;
+				const error = Math.abs(slope - difference) / Math.max(1, Math.abs(difference));
+				if (error > worst || !Number.isFinite(error)) {
+					worst = error;
+					where = text;
+				}
+			}
+		}
+		return [{ label: "Slopes of " + texts.length + " expressions, worst " + where, value: worst, limit: 1e-8, unit: "none", passed: worst <= 1e-8 }];
 	}
 
 	static #dc_check(label, value, expected, relative, absolute, unit) {

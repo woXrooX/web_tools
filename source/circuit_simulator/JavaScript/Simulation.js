@@ -18,7 +18,7 @@
 	{ type: "snapshot", generation, command, now, failure, voltages, measurements, sample_times, sample_values, probe_ids, stats }.
 	now: circuit time, in seconds. failure: null, or the engine's { ok: false, message, unknown, time } once it has stopped; then voltages and measurements are empty, but the points solved before the failure are still sent.
 	voltages: Float64Array, the voltage of every node, ground (node 0) first.
-	measurements: Float64Array, three numbers per netlist element, in netlist order: its voltage, current and power (Devices.js).
+	measurements: Float64Array, three numbers per netlist element, in netlist order: its voltage, current and power (Devices.js); then one more per element, in the same order: second, the current into a transistor's base (roadmap step 4.3), 0 for any other.
 	sample_times and sample_values: every accepted time point since the last snapshot, each with what every probe reads, in probe_ids order (NaN for a probe that reads nothing): the sum of its terms, in order, as Circuit.probe_value adds them from a snapshot, so the two agree to the bit.
 	stats: the engine's counts (Engine.stats), its unknowns, matrix, the counts of its matrix (Sparse.stats), and compute_ms, the milliseconds this thread has spent solving this circuit.
 */
@@ -127,7 +127,7 @@ class Simulation {
 		const engine = this.engine;
 		const solved = engine && !this.failure;
 		const voltages = new Float64Array(solved ? engine.node_count : 0);
-		const measurements = new Float64Array(solved ? engine.devices.length * 3 : 0);
+		const measurements = new Float64Array(solved ? engine.devices.length * 4 : 0);
 		if (solved) {
 			for (let node = 0; node < engine.node_count; node++) voltages[node] = engine.voltage(node);
 			// Devices are in netlist order (Engine's constructor), so a device's index is its element's index.
@@ -136,6 +136,7 @@ class Simulation {
 				measurements[index * 3] = measured.voltage;
 				measurements[index * 3 + 1] = measured.current;
 				measurements[index * 3 + 2] = measured.power;
+				measurements[engine.devices.length * 3 + index] = measured.second || 0;
 			});
 		}
 		const sample_times = Float64Array.from(this.#times);

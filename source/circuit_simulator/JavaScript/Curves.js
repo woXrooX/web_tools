@@ -78,10 +78,10 @@ class Curves {
 		return variables.find((variable) => variable.key === key) || null;
 	}
 
-	// Whether the curve tracer can draw a part's I–V curve: two terminals, and no marker.
+	// Whether the curve tracer can draw a part's I–V curve: two terminals, and no marker; not a behavioral source, whose expression reads the circuit around it.
 	static traceable(part) {
 		const definition = Parts.types[part.type];
-		return !definition.marker && definition.terminals.length === 2;
+		return !definition.marker && definition.terminals.length === 2 && !definition.expression;
 	}
 
 	/*
@@ -279,7 +279,7 @@ class Curves {
 		const outer_values = setup.outer ? Sweep.steps(setup.outer.from, setup.outer.to, setup.outer.points, setup.outer.scale) : null;
 		const count = this.#count({ values: values }, outer_values ? { values: outer_values } : null);
 		if (count) return count;
-		const current = Parts.reading_signs(copy, elements, "current", 0).map((entry) => ({ element: netlist.elements.indexOf(entry.element), quantity: "current", sign: entry.sign }));
+		const current = Parts.reading_signs(copy, elements, "current", 0).map((entry) => ({ element: netlist.elements.indexOf(entry.element), quantity: entry.quantity, sign: entry.sign }));
 		const probes = [{ id: "voltage", terms: [{ node: 2, sign: 1 }] }, { id: "current", terms: current }];
 		const plan = {
 			netlist: netlist,
@@ -305,7 +305,7 @@ class Curves {
 		for (const part of parts) {
 			const definition = Parts.types[part.type];
 			if (!definition.model || (part.values.temperature === "own" && !follows)) continue;
-			const range = Models.diodes[definition.model].temperature;
+			const range = Models.card(definition.model).temperature;
 			if (low >= range.min && high <= range.max) continue;
 			const piece = (value) => Parts.piece_text({ value: value, unit: "celsius" });
 			notes.push("It takes " + part.id + " to " + [low < range.min ? piece(low) : null, high > range.max ? piece(high) : null].filter(Boolean).join(" and ") + ", past the " + piece(range.min) + " to " + piece(range.max) + " its datasheet allows: its model scales there as SPICE's does, but no datasheet backs it.");

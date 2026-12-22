@@ -21,7 +21,7 @@ class Spec {
 	// The downloaded file's name, and the skill front matter it carries (skill).
 	static file_name = "circuit_simulator_format.md";
 	static skill_name = "circuit-simulator-circuits";
-	static skill_description = "Write circuits for circuit_simulator, an electronic circuit simulator in the browser. Use when the user asks for a circuit, a schematic to simulate or try, or a circuit_simulator file: LED circuits, dividers, RC and RL filters and timing, sources, switches, potentiometers, diodes, bench instruments (a multimeter, a bench supply and a function generator), temperatures, DC sweeps and I–V curves.";
+	static skill_description = "Write circuits for circuit_simulator, an electronic circuit simulator in the browser. Use when the user asks for a circuit, a schematic to simulate or try, or a circuit_simulator file: LED circuits, dividers, RC and RL filters and timing, sources, switches, potentiometers, diodes, transistors, op-amps, controlled and behavioral sources, bench instruments (a multimeter, a bench supply and a function generator), temperatures, DC sweeps and I–V curves.";
 
 	// What each terminal of a type is, in the order of its terminals (Parts.types). A new type needs its line here: Tests/spec.js checks one name per terminal.
 	static pins = {
@@ -40,6 +40,16 @@ class Spec {
 		button: ["end 1", "end 2"],
 		diode_1n4148: ["the anode", "the cathode"],
 		led_red: ["the anode", "the cathode"],
+		npn_2n3904: ["the base", "the collector", "the emitter"],
+		npn_2n2222a: ["the base", "the collector", "the emitter"],
+		pnp_2n3906: ["the base", "the collector", "the emitter"],
+		opamp_ideal: ["the + input", "the − input", "the output"],
+		opamp_lm741: ["the + input", "the − input", "the positive supply V+", "the negative supply V−", "the output"],
+		vcvs: ["the control's +", "the control's −", "the output's +", "the output's −"],
+		vccs: ["the control's +", "the control's −", "the output current's way in", "the output current's way out"],
+		cccs: ["the control current's way in", "the control current's way out", "the output current's way in", "the output current's way out"],
+		ccvs: ["the control current's way in", "the control current's way out", "the output's +", "the output's −"],
+		behavioral: ["+, or the current's way in", "−, or the current's way out"],
 		net_label: ["the tip of its tag"],
 		power: ["the foot of its stem"],
 		multimeter: ["+, its input (HI, or the current input for current)", "COM"],
@@ -55,8 +65,8 @@ class Spec {
 
 	// Names the loader's section gives as examples (Parts.type_named): each is read as one type, and each shared one as several. Tests/spec.js checks both.
 	static drift = {
-		types: ["res", "cap", "pot", "LED", "diode", "switch", "label", "GND"],
-		shared: ["V", "D", "S", "RV"]
+		types: ["res", "cap", "pot", "LED", "diode", "switch", "label", "GND", "op-amp", "2N3904"],
+		shared: ["V", "D", "S", "RV", "Q", "U"]
 	};
 
 	// The currents at which the spec gives a vendor diode's forward voltage, from its model (forward_voltage).
@@ -253,6 +263,7 @@ class Spec {
 			"The tool does not simulate a circuit that has no unique solution, and says why:",
 			"- it has no ground symbol;",
 			"- a node has no DC path to ground: it is reached only through capacitors, current sources or open switches;",
+			"- an ideal op-amp has no feedback to its − input, or a behavioral source's expression names a net or part that is not there;",
 			"- a loop of voltage sources, closed switches or inductors, a short circuit at DC (a potentiometer's track at 0 Ω, its wiper at an end, counts as a closed switch).",
 			"It runs, and warns, when a switch closes onto a loop of capacitors and voltage sources or interrupts an inductor's only path, when no source drives a power symbol's net, when two names differ only in case or spaces, and when a part passes one of its ratings.",
 			'',
@@ -278,6 +289,8 @@ class Spec {
 			"- Start from the source: upright, at rotation 1, with + at the top and a ground symbol under it. Run the signal from left to right and put ground symbols at the bottom.",
 			"- Give every circuit a ground symbol, and every node a DC path to ground.",
 			"- Leave 2 or more grid squares between parts, and run wires along grid lines, around the boxes of parts.",
+			"- An op-amp needs feedback from its output to its − input, and the LM741 needs both supplies, as +15 V and −15 V. An ideal op-amp has no limits: its output goes as high as the feedback asks.",
+			"- A transistor needs a resistor in series with its base, and its emitter at the supply's low side for an NPN, at its high side for a PNP.",
 			"- Join distant points with net labels of the same name instead of long wires; name supply nets with power symbols, and drive them from a source.",
 			"- Keep currents within ratings: an LED needs a resistor in series, (supply voltage - its forward voltage) / its current.",
 			"- Probe what the user wants to see, and add a note on what to try and what to expect.",
@@ -352,9 +365,11 @@ class Spec {
 		}
 		if (this.rules[type]) lines.push("- Rule: " + this.rules[type]);
 		Parts.model_lines(type).forEach((line, index) => lines.push("- " + (index === 0 && !definition.marker ? "Model: " : '') + Parts.line_text(line)));
-		if (definition.model) {
+		if (definition.model && Object.hasOwn(Models.diodes, definition.model)) {
 			const volts = this.currents.map((current) => Units.format(this.forward_voltage(definition.model, current), "volt", 3) + " at " + Units.format(current, "ampere", 3));
 			lines.push("- Forward voltage, from its model at " + Parts.piece_text({ value: Physics.spice_temperature, unit: "kelvin" }) + ": " + volts.join(", ") + '.');
+		}
+		if (definition.model) {
 			const ratings = Library.details(type).ratings.map((rating) => rating.label.toLowerCase() + ' ' + Units.format(rating.value, rating.unit, 3) + (rating.condition ? " (" + rating.condition + ')' : ''));
 			lines.push("- Absolute maximum ratings, from its datasheet, past which the tool warns: " + ratings.join("; ") + '.');
 		}
@@ -372,6 +387,7 @@ class Spec {
 	// A value field as the spec lists it: "`resistance`: in ohms (Ω), 0.001 to 1e12, default 1000."; a field with choices: "`shape`: one of "sine" (Sine), ..., default "sine"."
 	static #field_text(field) {
 		const named = '`' + field.key + '`' + (field.label.toLowerCase() === field.key ? '' : " (" + field.label.toLowerCase() + ')');
+		if (field.text) return '`' + field.key + "`: text, an expression as SPICE's B source takes it, at most " + Parts.text_limit + " characters, default " + '`' + JSON.stringify(field.initial) + "`. It reads " + '`V(NAME)`, the voltage of the net a net label names, `V(A, B)`, `I(V1)`, the current into the first terminal of a DC, pulse or sine voltage source, an inductor or a switch, and `time`, in seconds; + - * / ^, comparisons, `a ? b : c`, `pi`, and ' + Object.keys(Expression.functions).map((name) => '`' + name + '`').join(", ") + ". SPICE's scale factors: 1k, 1meg, 1m.";
 		if (field.choices) {
 			const choices = field.choices.map((choice) => '`' + JSON.stringify(choice.value) + '`' + (String(choice.value) === choice.label ? '' : " (" + choice.label + ')'));
 			let text = named + ": one of " + choices.join(", ") + ", default `" + JSON.stringify(field.initial) + "`.";

@@ -11,6 +11,7 @@
 	- a loop of voltage sources and closed switches, or one that includes inductors (short circuits at DC). A
 	  potentiometer's track at 0 Ω, its wiper at that end of its travel (roadmap step 2.6), is a short as a closed
 	  switch is, and its loops are named so.
+	- a behavioral source whose expression names a net or a part that is not there (problem, Circuit.compile).
 	- a resistor whose temperature coefficients leave it no resistance at its temperature (roadmap step 3.4): R (1 +
 	  TC1 ΔT + TC2 ΔT²) at 0 or less (Resistor.factor), at its own temperature or the netlist's (temperature, in
 	  kelvin; 27 °C when left out).
@@ -26,12 +27,16 @@
 
 	Every check is union-find over the graph whose nodes are circuit nodes and whose edges are devices.
 	Netlist elements: { id, kind, nodes, ... } with kind resistor, track (a potentiometer's track: resistance 0 or more),
-	capacitor, inductor, source (type voltage or current), supply, switch (closed true or false) or diode. Node 0 is ground.
+	capacitor, inductor, source (type voltage or current), supply, switch (closed true or false), diode, controlled, behavioral or bjt. Node 0 is ground.
 	Bench instruments (roadmap step 3.2): an ideal ammeter is a 0 Ω track with ammeter set, a short, and its loops are
 	named so. A supply (a bench supply, an ohmmeter's test current) is a DC path, as its constant voltage is, but
 	closes no loop of voltage sources: across a short, an ideal source or an inductor it holds its current instead, and
 	the engine finds that mode (Devices.js). A voltage source with a series resistance (a function generator's output
 	resistance) is a DC path and no short.
+	Controlled and behavioral sources and transistors (roadmap steps 4.2 and 4.3): one that sets a voltage is a voltage
+	source between its first two nodes, an ideal op-amp's output, to ground, among them (its branch's column in the
+	matrix is a voltage source's); one that sets a current is a current source; its control nodes conduct nothing, so
+	they need a DC path of their own. A transistor conducts between all three of its terminals (GMIN).
 */
 class Topology {
 	/////////////////////////// Static
@@ -47,7 +52,8 @@ class Topology {
 		const count = netlist.node_count;
 		if (!elements.length) return { errors: errors, warnings: warnings };
 
-		if (!elements.some((element) => element.nodes.includes(0))) {
+		// An ideal op-amp's output returns to node 0, which is no ground on the board.
+		if (!elements.some((element) => (element.ideal ? [element.nodes[0]].concat(element.nodes.slice(2)) : element.nodes).includes(0))) {
 			errors.push({ message: "No ground. Place a ground: node voltages are measured from it.", nodes: [], elements: [] });
 			return { errors: errors, warnings: warnings };
 		}
@@ -59,6 +65,9 @@ class Topology {
 			if (Resistor.factor(element.tc1 || 0, element.tc2 || 0, temperature - Physics.spice_temperature) > 0) continue;
 			errors.push({ message: element.id + "'s resistance at " + Units.format(Physics.celsius(temperature), "celsius") + " is 0 or less: R (1 + TC1 ΔT + TC2 ΔT²), with its temperature coefficients, which hold only near the temperatures its datasheet gives them for.", nodes: element.nodes.slice(), elements: [element.id] });
 		}
+		// Roadmap step 4.2: a behavioral source whose expression names what the circuit has not got (Circuit.compile).
+		for (const element of elements)
+			if (element.problem) errors.push({ message: element.id + "'s expression cannot be used: " + element.problem, nodes: [], elements: [element.id] });
 		this.#structure(elements, count, transient, errors, warnings);
 		// Net names (roadmap step 2.4): every message about nodes names their nets when one has a name.
 		const names = options.names || new Map();
@@ -79,7 +88,7 @@ class Topology {
 		// DC paths: everything except capacitors, current sources and open switches. A diode always conducts a little (GMIN).
 		const dc = this.#sets(count);
 		for (const element of elements)
-			if (this.#dc_path(element) || (transient && element.kind === "capacitor")) this.#join(dc, element.nodes[0], element.nodes[1]);
+			if (this.#dc_path(element) || (transient && element.kind === "capacitor")) this.#connect(dc, element);
 		const floating = new Map();
 		for (const element of elements) {
 			for (const node of element.nodes) {
@@ -91,7 +100,8 @@ class Topology {
 			}
 		}
 		for (const group of floating.values()) {
-			const message = transient ? "These connections are cut off: nothing but open switches or current sources reaches them, so their voltage is not defined. In reality stray capacitance would hold it." : "No DC path to ground: these connections reach the rest of the circuit only through capacitors, current sources or open switches, so their DC voltage is not defined.";
+			const reads = elements.some((element) => element.kind === "controlled" && group.elements.has(element.id));
+			const message = transient ? "These connections are cut off: nothing but open switches or current sources reaches them, so their voltage is not defined. In reality stray capacitance would hold it." : "No DC path to ground: these connections reach the rest of the circuit only through capacitors, current sources or open switches, so their DC voltage is not defined." + (reads ? " The inputs of an ideal op-amp or a controlled source take no current, so they give no path." : '');
 			errors.push({ message: message, nodes: Array.from(group.nodes), elements: Array.from(group.elements) });
 		}
 
@@ -107,7 +117,8 @@ class Topology {
 				let message = "Voltage sources and closed switches form a loop, so the voltages around it contradict each other or the current around it is not defined.";
 				if (shorted) message = "A potentiometer turned to the end of its travel is 0 Ω there, a short, and it closes a loop with voltage sources, closed switches or other such shorts, so the voltages around it contradict each other or the current around it is not defined.";
 				if (ammeter) message = "An ideal ammeter is 0 Ω, a short, and it closes a loop with voltage sources, closed switches or other such shorts: the current around it is not defined. An ammeter goes in series with what it measures; the 34461A's shunt would limit the current.";
-				errors.push({ message: message, nodes: element.nodes.slice(), elements: loop });
+				if (voltage_like.some((other) => other.ideal && loop.includes(other.id))) message = "An ideal op-amp's output holds its voltage as an ideal source does, and it closes a loop with voltage sources, closed switches or other such outputs, so the current each carries is not defined. A resistor in series with the output separates them.";
+				errors.push({ message: message, nodes: element.nodes.slice(0, 2), elements: loop });
 				continue;
 			}
 			this.#join(loops, element.nodes[0], element.nodes[1]);
@@ -136,9 +147,9 @@ class Topology {
 			const others = this.#sets(count);
 			for (const element of elements) {
 				if (element === toggle || element.kind === "inductor") continue;
-				if (element.kind === "source" && element.type === "current") continue;
+				if (this.#current_like(element)) continue;
 				if (element.kind === "switch" && !element.closed) continue;
-				this.#join(others, element.nodes[0], element.nodes[1]);
+				this.#connect(others, element);
 			}
 			if (inductors.length && this.#find(others, toggle.nodes[0]) !== this.#find(others, toggle.nodes[1])) {
 				const series = inductors.filter((inductor) => this.#find(others, inductor.nodes[0]) !== this.#find(others, inductor.nodes[1]));
@@ -150,12 +161,19 @@ class Topology {
 
 	static #dc_path(element) {
 		if (element.kind === "capacitor") return false;
-		if (element.kind === "source" && element.type === "current") return false;
+		if (this.#current_like(element)) return false;
 		if (element.kind === "switch") return element.closed;
 		return true;
 	}
 
+	// It carries a current whatever its voltage: a current source, or a controlled or behavioral one that sets a current (roadmap step 4.2).
+	static #current_like(element) {
+		if (element.kind === "source") return element.type === "current";
+		return (element.kind === "controlled" || element.kind === "behavioral") && element.output === "current";
+	}
+
 	static #voltage_like(element) {
+		if (element.kind === "controlled" || element.kind === "behavioral") return element.output === "voltage";
 		if (element.kind === "source") return element.type === "voltage" && !(element.resistance > 0);
 		if (element.kind === "switch") return element.closed;
 		// A potentiometer's track at 0 Ω is a short, as a closed switch is (roadmap step 2.6).
@@ -186,6 +204,12 @@ class Topology {
 		if (root_a !== root_b) parents[root_a] = root_b;
 	}
 
+	// Joins the nodes an element conducts between: a transistor's three (roadmap step 4.3), otherwise its first two; a controlled source's other two only read a voltage.
+	static #connect(parents, element) {
+		this.#join(parents, element.nodes[0], element.nodes[1]);
+		if (element.kind === "bjt") this.#join(parents, element.nodes[1], element.nodes[2]);
+	}
+
 	// Ids of the elements on a path from one node to another through the given elements (breadth first), or [].
 	static #path(elements, from, to) {
 		const previous = new Map([[from, null]]);
@@ -194,8 +218,9 @@ class Topology {
 			const node = queue.shift();
 			if (node === to) break;
 			for (const element of elements) {
+				// Its first two nodes only: a controlled source's others read a voltage.
 				const index = element.nodes.indexOf(node);
-				if (index < 0) continue;
+				if (index < 0 || index > 1) continue;
 				const next = element.nodes[1 - index];
 				if (previous.has(next)) continue;
 				previous.set(next, { node: node, element: element.id });

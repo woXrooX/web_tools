@@ -150,8 +150,10 @@ class Panel {
 	// A lead's name, where a current probe chooses the lead it clips on: its terminal's number, and what that end is when its part says.
 	static lead_name(part, index) {
 		const definition = Parts.types[part.type];
+		if (definition.pins) return definition.pins[index] + ", " + (index + 1);
 		if (definition.terminals.length === 3) return ["End 1", "Wiper, 2", "End 3"][index];
 		if (definition.model) return ["Anode, 1", "Cathode, 2"][index];
+		if (part.type === "behavioral") return part.values.output === "voltage" ? ["+ end, 1", "− end, 2"][index] : ["In, 1", "Out, 2"][index];
 		if (part.type.endsWith("_voltage") || part.type === "bench_supply") return ["+ end, 1", "− end, 2"][index];
 		if (part.type === "multimeter") return ["+ input, 1", "COM, 2"][index];
 		if (part.type === "function_generator") return ["Output, 1", "Shield, 2"][index];
@@ -161,6 +163,7 @@ class Panel {
 	// How the first terminal of a two-terminal part is called in its readings' explanation.
 	static first_terminal(part) {
 		if (Parts.types[part.type].model) return "the anode";
+		if (part.type === "behavioral") return part.values.output === "voltage" ? "the + end" : "the end the current enters";
 		if (part.type.endsWith("_voltage") || part.type === "bench_supply") return "the + end";
 		if (part.type === "multimeter") return "the + input";
 		if (part.type === "function_generator") return "the output";
@@ -252,14 +255,17 @@ class Panel {
 	*/
 	static #part_probes(part) {
 		const ends = Parts.terminals(part);
-		const three = ends.length === 3;
-		const [plus, minus] = three ? [ends[2], ends[0]] : [ends[0], ends[1]];
+		const across = Parts.types[part.type].across;
+		const three = ends.length === 3 && !across;
+		let [plus, minus] = three ? [ends[2], ends[0]] : [ends[0], ends[1]];
+		// Roadmap steps 4.2 and 4.3: a transistor's, an op-amp's and a controlled source's voltage is between two of its pins.
+		if (across) [plus, minus] = [ends[across.pins[0]], ends[across.pins[1]]];
 		const choices = [
-			{ label: three ? "Across" : "Voltage", fields: { x: plus[0], y: plus[1], reference: minus.slice() }, matches: "same" },
+			{ label: three ? "Across" : across ? across.label : "Voltage", fields: { x: plus[0], y: plus[1], reference: minus.slice() }, matches: "same" },
 			{ label: "Current", fields: { kind: "current", part: part.id, terminal: 1 }, matches: "part" },
 			{ label: "Power", fields: { kind: "power", part: part.id }, matches: "same" }
 		];
-		const voltage = three ? "Across, end 3 minus end 1" : "Voltage, " + this.first_terminal(part) + " minus the other end";
+		const voltage = across ? across.label + ", " + across.text : three ? "Across, end 3 minus end 1" : "Voltage, " + this.first_terminal(part) + " minus the other end";
 		const text = "Each adds a trace to the scope, read as the live readings above are: " + voltage + "; Current, into the part at a clip on its lead 1, which the probe's panel moves to another lead; Power, absorbed. Press again to take it off. With the probe tool (P), a tap on a part clips a current probe on its nearest lead, and Alt + tap adds its power.";
 		return { kind: "probes", heading: "Probe", choices: choices, info: { key: "probes", label: "probing it", text: text } };
 	}

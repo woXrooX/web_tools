@@ -29,7 +29,7 @@ const before = {
 	three_ends: "Nets: of end 1, the wiper (2) and end 3. Across: end 3 minus end 1. Wiper: the wiper minus end 1. Into 1, 2 and 3: the current into each terminal; they add up to zero. Power: absorbed by the whole track.",
 	// A two-terminal part's readings, with what its first terminal was called.
 	two_ends: (first) => "Nets: of " + first + ", then of the other end. Voltage: " + first + " minus the other end. Current: into " + first + ". Power: absorbed (negative when the part delivers power).",
-	first: (definition, type) => definition.model ? "the anode" : type.endsWith("_voltage") ? "the + end" : type === "dc_current" ? "the end the current enters" : "the end that is on the left before rotating and flipping"
+	first: (definition, type) => definition.model ? "the anode" : definition.expression ? "the + end" : type.endsWith("_voltage") ? "the + end" : type === "dc_current" ? "the end the current enters" : "the end that is on the left before rotating and flipping"
 };
 
 // The tests, given lookup (load.js) after the engine and circuit files are loaded.
@@ -99,8 +99,10 @@ function tests(lookup) {
 		const level = parts.level(type);
 		if (level) list.push({ text: "Level " + level.number + ": " + level.label + ". " + level.about, reach: "fold" });
 		// "Source: X." and a vendor part's "Ratings: Y.": the fold heads its sources "Source" or "Sources", and names each when there are several.
-		const entry = definition.model ? lookup("Models").diodes[definition.model] : null;
+		const entry = definition.model ? lookup("Models").card(definition.model) : null;
 		list.push({ text: (entry ? entry.source : definition.source) + '.', reach: "fold", contains: true });
+		// Its licence, since roadmap step 4.1.
+		if (entry) list.push({ text: "Licence: " + entry.licence + '.', reach: "fold" });
 		if (entry) list.push({ text: "Ratings: " + entry.ratings.source + '.', reach: "fold" });
 		return list;
 	};
@@ -134,7 +136,7 @@ function tests(lookup) {
 					const document = board([type]);
 					const part = document.parts[0];
 					const sections = describe(document, [part.id]);
-					const expected = definition.named ? "live, name, replace, fold" : definition.marker ? "replace, fold" : ["live"].concat(definition.values.length || definition.state ? ["values"] : [], ["probes"], definition.terminals.length === 2 ? ["trace"] : [], library.replacements(type).length ? ["replace"] : [], ["fold"]).join(", ");
+					const expected = definition.named ? "live, name, replace, fold" : definition.marker ? "replace, fold" : ["live"].concat(definition.values.length || definition.state ? ["values"] : [], ["probes"], definition.terminals.length === 2 && !definition.expression ? ["trace"] : [], library.replacements(type).length ? ["replace"] : [], ["fold"]).join(", ");
 					const live = sections.find((section) => section.kind === "live");
 					const rows = live ? live.rows.map((row) => row.label).join(", ") : "none";
 					const expected_rows = definition.named ? "Voltage, Net, Parts on it" : definition.marker ? "none" : parts.live_rows(part).map((row) => row.label).concat(["Nets"]).join(", ");
@@ -270,7 +272,7 @@ function tests(lookup) {
 					if (fold.model.join('\n') !== details.model.map((line) => parts.line_text(line)).join('\n')) problems.push("model");
 					if (fold.level !== panel.level_text(details.level) || Boolean(definition.marker) !== (details.level === null)) problems.push("level");
 					// A field with choices (roadmap step 3.2) lists them instead of a range (Parts.range_text). A vendor part's values, its temperature's (roadmap step 3.4), have ranges too.
-					const ranges = definition.values.map((field) => field.label + ": " + (field.choices ? field.choices.map((choice) => choice.label).join(", ") : parts.shown(field, field.min) + " to " + parts.shown(field, field.max)));
+					const ranges = definition.values.map((field) => field.label + ": " + (field.text ? parts.range_text(field) : field.choices ? field.choices.map((choice) => choice.label).join(", ") : parts.shown(field, field.min) + " to " + parts.shown(field, field.max)));
 					if (fold.ranges.map((row) => row.label + ": " + row.text).join('\n') !== ranges.join('\n')) problems.push("ranges");
 					const ratings = definition.model ? details.ratings.map((rating) => panel.rating_label(rating) + ": " + units.format(rating.value, rating.unit)) : [];
 					if (fold.ratings.map((row) => row.label + ": " + row.text).join('\n') !== ratings.join('\n')) problems.push("ratings");
@@ -281,7 +283,7 @@ function tests(lookup) {
 				const fold_of = (type, id) => describe(board([type]), [id]).find((section) => section.kind === "fold") || { ranges: [], sources: [] };
 				const wiper = fold_of("potentiometer", "RV1").ranges.find((row) => row.label === "Wiper");
 				checks.push(same("A potentiometer's wiper", wiper ? wiper.text : "none", "0\u202F% to 100\u202F%"));
-				checks.push(same("An LED's sources", fold_of("led_red", "D1").sources.map((line) => line.split(':')[0]).join(", "), "Model, Ratings, Light"));
+				checks.push(same("An LED's sources", fold_of("led_red", "D1").sources.map((line) => line.split(':')[0]).join(", "), "Model, Ratings, Licence, Light"));
 				return checks;
 			}
 		}

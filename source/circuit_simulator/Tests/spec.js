@@ -141,6 +141,11 @@ function tests(lookup) {
 					if (!body.includes("- Box") || !body.includes("- Ids: " + definition.prefix + "1, " + definition.prefix + "2")) problems.push("box or ids");
 					for (const field of definition.values) {
 						const line = field_line(body, field);
+						// A field of text (roadmap step 4.2): its default as JSON.
+						if (field.text) {
+							if (!line || !line.line.includes("default `" + JSON.stringify(field.initial) + '`')) problems.push(field.key);
+							continue;
+						}
 						// A field with choices (roadmap step 3.2): every choice's value as JSON, and the default's.
 						if (field.choices) {
 							if (!line || !field.choices.every((choice) => line.line.includes('`' + JSON.stringify(choice.value) + '`')) || !line.line.includes("default `" + JSON.stringify(field.initial) + '`')) problems.push(field.key);
@@ -153,8 +158,8 @@ function tests(lookup) {
 					if (definition.named && !body.includes("`name`, beside `values`")) problems.push("name");
 					if (definition.valid && !(spec.rules[type] && body.includes("- Rule: " + spec.rules[type]))) problems.push("rule");
 					if (definition.model) {
-						if (!body.includes("- Model: " + models.diodes[definition.model].kind)) problems.push("model");
-						if (!body.includes("- Forward voltage, from its model") || !body.includes("- Absolute maximum ratings")) problems.push("forward voltage or ratings");
+						if (!body.includes("- Model: " + models.card(definition.model).kind)) problems.push("model");
+						if (body.includes("- Forward voltage, from its model") !== Object.hasOwn(models.diodes, definition.model) || !body.includes("- Absolute maximum ratings")) problems.push("forward voltage or ratings");
 					}
 					checks.push(check(definition.label, problems.length === 0, problems.length ? "wrong: " + problems.join(", ") : definition.terminals.length + " terminals, " + definition.values.length + " values", "as its definition"));
 				}
@@ -289,7 +294,7 @@ function tests(lookup) {
 				}
 				// The forward voltages the spec gives: a current source drives each current through the diode, and the engine's voltage across it.
 				for (const [type, definition] of Object.entries(parts.types)) {
-					if (!definition.model) continue;
+					if (!Object.hasOwn(models.diodes, definition.model || '')) continue;
 					for (const current of spec.currents) {
 						const document = circuit.empty();
 						document.parts.push({ id: "I1", type: "dc_current", x: 0, y: 4, rotation: 3, values: { current: current } });
@@ -379,7 +384,7 @@ function tests(lookup) {
 				for (const [type, definition] of Object.entries(parts.types)) {
 					const names = [type, definition.label].concat(definition.aliases ? definition.aliases.split(' ') : []);
 					if (prefixes.get(definition.prefix).length === 1) names.push(definition.prefix);
-					if (definition.model) names.push(definition.model, models.diodes[definition.model].name);
+					if (definition.model) names.push(definition.model, models.card(definition.model).name);
 					const wrong = names.filter((name) => {
 						const found = parts.type_named(name);
 						return !found || found.type !== type;
@@ -411,7 +416,7 @@ function tests(lookup) {
 					checks.push(check("The spec's shared " + name, Boolean(found && found.candidates), found && found.candidates ? found.candidates.join(", ") : "not shared", "several types"));
 				}
 				// led and diode name the only vendor part of their kind.
-				const vendors = Object.keys(parts.types).filter((type) => parts.types[type].model);
+				const vendors = Object.keys(parts.types).filter((type) => Object.hasOwn(models.diodes, parts.types[type].model || ''));
 				const lights = vendors.filter((type) => models.diodes[parts.types[type].model].light);
 				const others = vendors.filter((type) => !models.diodes[parts.types[type].model].light);
 				checks.push(same("led: the only LED", (parts.type_named("led") || {}).type + " of " + lights.join(", "), "led_red of led_red"));

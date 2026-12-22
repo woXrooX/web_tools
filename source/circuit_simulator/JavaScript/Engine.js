@@ -68,9 +68,12 @@ class Engine {
 	static defaults = { reltol: 1e-3, vntol: 1e-6, abstol: 1e-12, chgtol: 1e-14, gmin: 1e-12, trtol: 7, itl1: 100, itl2: 50, itl4: 10, dc_method: "auto", solver: "sparse" };
 
 	// The values of each kind of element that can change while it runs (set_values, changes) and between the points of a DC sweep (Curves.js); anything else about an element is its structure.
-	static value_keys = { resistor: ["resistance"], track: ["resistance"], capacitor: ["capacitance"], inductor: ["inductance"], source: ["waveform", "resistance"], supply: ["voltage", "current"], switch: ["closed"], diode: [] };
+	static value_keys = { resistor: ["resistance"], track: ["resistance"], capacitor: ["capacitance"], inductor: ["inductance"], source: ["waveform", "resistance"], supply: ["voltage", "current"], switch: ["closed"], diode: [], controlled: ["gain"], behavioral: [], bjt: [] };
 
-	static #kinds = { resistor: Resistor, track: Track, capacitor: Capacitor, inductor: Inductor, source: Source, supply: Supply, switch: Switch, diode: Diode };
+	// What else, beside its nodes, makes an element another circuit when it changes (changes): a model, and what a controlled or behavioral source reads and sets (roadmap steps 4.2 and 4.3).
+	static structure_keys = { diode: ["model"], bjt: ["model"], controlled: ["output", "input", "sense", "ideal"], behavioral: ["output", "program"] };
+
+	static #kinds = { resistor: Resistor, track: Track, capacitor: Capacitor, inductor: Inductor, source: Source, supply: Supply, switch: Switch, diode: Diode, controlled: Controlled, behavioral: Behavioral, bjt: Bjt };
 
 	// How many times one Newton-Raphson solve lets devices relax a singular matrix (#newton): a supply may need two moves, from constant voltage to constant current and on to unregulated, and a circuit two supplies.
 	static #relax_limit = 4;
@@ -108,7 +111,8 @@ class Engine {
 			if (before.id !== after.id || before.kind !== after.kind || before.nodes.length !== after.nodes.length) return null;
 			if (before.nodes.some((node, place) => node !== after.nodes[place])) return null;
 			if (before.kind === "source" && (before.type !== after.type || (typeof before.resistance === "number") !== (typeof after.resistance === "number"))) return null;
-			if (before.kind === "diode" && JSON.stringify(before.model) !== JSON.stringify(after.model)) return null;
+			for (const key of this.structure_keys[after.kind] || [])
+				if (JSON.stringify(before[key]) !== JSON.stringify(after[key])) return null;
 			if (!this.#same(before.temperature, after.temperature) || !this.#same(before.tc1, after.tc1) || !this.#same(before.tc2, after.tc2)) return null;
 			const values = {};
 			for (const key of this.value_keys[after.kind] || [])
@@ -116,6 +120,14 @@ class Engine {
 			if (Object.keys(values).length) changes.push({ id: after.id, values: values });
 		}
 		return changes;
+	}
+
+
+	// Whether an element's current is an unknown of the equations, so that another can read it (branch_of; roadmap step 4.2).
+	static has_branch(element) {
+		if (element.kind === "source") return element.type === "voltage";
+		if (element.kind === "controlled" || element.kind === "behavioral") return element.output === "voltage";
+		return ["inductor", "switch", "track", "supply"].includes(element.kind);
 	}
 
 
@@ -160,6 +172,8 @@ class Engine {
 	initial_junction = false;
 	limited = false;
 	unconverged = false;
+	// The id of a behavioral source whose expression had no finite value in the last load, or null (roadmap step 4.2).
+	undefined_source = null;
 	max_step = Infinity;
 	min_step = 0;
 	// Counts for the statistics panel and Tests/bench.js. smallest_step: the shortest accepted time step, in seconds.
@@ -200,6 +214,9 @@ class Engine {
 			this.devices.push(device);
 		}
 		for (const device of this.devices) device.setup(this);
+		// A source controlled by another element's current finds its branch once every device has one (roadmap step 4.2).
+		for (const device of this.devices)
+			if (device.link) device.link(this);
 		// Gmin stepping adds a conductance to the diagonal of every node voltage (#load).
 		for (let row = 0; row < this.unknowns; row++)
 			if (this.#kinds_of_unknowns[row] === 'v') this.reserve(row, row);
@@ -251,6 +268,13 @@ class Engine {
 
 	add_branch() {
 		return this.#allocate('i');
+	}
+
+	// The branch unknown of the element whose current another one, reader, reads (roadmap step 4.2): a voltage source, an inductor, a switch or any other that has one.
+	branch_of(id, reader) {
+		const device = this.device(id);
+		if (!device || !(device.branch >= 0)) throw new Error(reader + " reads the current of " + id + ", which has no branch current.");
+		return device.branch;
 	}
 
 	// A state slot: [amount, rate]. kind "charge" (coulombs, amperes) or "flux" (webers, volts).
@@ -343,7 +367,7 @@ class Engine {
 		if (!result.ok && !result.singular && method !== "source") result = this.#gmin_stepping();
 		if (!result.ok && !result.singular && method !== "gmin") result = this.#source_stepping();
 		this.initial_junction = false;
-		if (!result.ok) return this.#fail(result.singular ? this.#singular_message(result.unknown) : "No DC operating point: Newton-Raphson did not converge, even with gmin stepping and source stepping.", result.unknown);
+		if (!result.ok) return this.#fail(result.singular ? this.#singular_message(result.unknown) : "No DC operating point: Newton-Raphson did not converge, even with gmin stepping and source stepping." + this.#undefined(), result.unknown);
 
 		// The operating point is a steady state: every charge is constant, so its history before t = 0 is the same charge.
 		for (let slot = 0; slot < this.state0.length; slot += 2) this.state0[slot + 1] = 0;
@@ -491,10 +515,12 @@ class Engine {
 		let power_scale = 0;
 		for (const device of this.devices) {
 			const reading = device.measure(this);
-			sums[device.nodes[0]] += reading.current;
-			sums[device.nodes[1]] -= reading.current;
-			scales[device.nodes[0]] += Math.abs(reading.current);
-			scales[device.nodes[1]] += Math.abs(reading.current);
+			// Two terminals carry one current; a device of more gives the current into each (roadmap step 4.3).
+			const currents = reading.currents || [reading.current, -reading.current];
+			for (let index = 0; index < currents.length; index++) {
+				sums[device.nodes[index]] += currents[index];
+				scales[device.nodes[index]] += Math.abs(currents[index]);
+			}
 			power += reading.power;
 			power_scale += Math.abs(reading.power);
 		}
@@ -517,9 +543,14 @@ class Engine {
 		return this.failure;
 	}
 
+	// What a failed solve adds when a behavioral source's expression had no finite value (roadmap step 4.2).
+	#undefined() {
+		return this.undefined_source === null ? '' : ' ' + this.undefined_source + "'s expression has no finite value there: it divides by 0, or takes a root or a logarithm of a number that has none.";
+	}
+
 	#singular_message(unknown) {
 		if (this.#kinds_of_unknowns[unknown] === 'v') return "The circuit's equations have no unique solution: a node's voltage is not defined by anything connected to it.";
-		return "The circuit's equations have no unique solution: a current through a source, switch or inductor is not defined.";
+		return "The circuit's equations have no unique solution: a current through a source, switch or inductor is not defined. An ideal op-amp does this when no feedback from its output sets its inputs.";
 	}
 
 	#load() {
@@ -527,6 +558,7 @@ class Engine {
 		this.rhs.fill(0);
 		this.limited = false;
 		this.unconverged = false;
+		this.undefined_source = null;
 		for (const device of this.devices) device.load(this);
 		if (this.#gshunt > 0)
 			for (let row = 0; row < this.unknowns; row++)
@@ -699,7 +731,7 @@ class Engine {
 		}
 
 		for (;;) {
-			if (step < this.min_step) return this.#fail("Time step too small: the solver could not continue at t = " + Units.format(this.now, "second") + ". The circuit changes faster than any step it can take.");
+			if (step < this.min_step) return this.#fail("Time step too small: the solver could not continue at t = " + Units.format(this.now, "second") + ". The circuit changes faster than any step it can take." + this.#undefined());
 			this.step = step;
 			// Land on a breakpoint exactly, so an event scheduled at a time happens at that time.
 			this.time = lands ? breakpoint : this.now + step;

@@ -31,6 +31,9 @@
 	tc2 in ppm/K²; a resistor's, a diode's and an LED's hold temperature, "circuit" (the default) or "own", and
 	own_temperature, in °C, the part's own while temperature is "own" (Parts.js). A number given for temperature,
 	as "temperature": 85, is read as its own temperature, with a note.
+	A field of text (roadmap step 4.2: a behavioral source's expression) holds text, at most Parts.text_limit
+	characters, that Expression.js reads; text it cannot read takes the default, with a note. Transistors, op-amps and
+	controlled and behavioral sources are new types in roadmap steps 4.2 and 4.3, so they need no new version either.
 	part name: for a net label or a power symbol only, the name of its net: text of 1 to Parts.name_limit (32)
 	characters on one line, with no spaces at its ends and no run of two. Names match exactly, case and spaces
 	included. Default: the part's id. Since version 3.
@@ -169,7 +172,10 @@ class Circuit {
 		{ id: "scope", name: "Scope: probes and measurements", about: "A 1 kHz pulse through 1 kΩ into 100 nF with a 1 kΩ load, and a 1 V sine into 1 kΩ, probed every way the scope can: IN and OUT from ground (P1 and P2, on wires between their ends), the voltage across R1 (P3, IN − OUT), the current into C1 (P4, a clip on its lead), R1's power (P5) and the sine (P6). Pick a trace in the scope's list for its measurements, each defined behind its ⓘ: P1's duty cycle is 26 % and its rise time 8 µs; P6's RMS is 707 mV over whole periods. Zoom and pan the plot in time and value, with a pinch on iPad; Cursors, Trigger and Export are above it.", build: () => Circuit.#scope_example() },
 		{ id: "instruments", name: "Bench instruments", about: "A 10 V bench supply across two dividers of 10 MΩ and 10 MΩ: the Keysight 34461A, whose 10 MΩ input loads the middle, reads 3.33333 V, where the ideal meter reads 5.00000 V. A 5 V supply limited to 100 mA feeds a 100 Ω variable resistor through the 34461A on its 100 mA range: 58.8235 mA in constant voltage (CV); drag the wiper below 45 % and the supply holds 100 mA instead (CC). On its 10 kΩ range the 34461A reads 4.7 kΩ as 4.70000 kΩ. Two Keysight 33500B generators set to 1 Vpp for a 50 Ω load: into 50 Ω the scope shows 1 Vpp (P1), into 1 MΩ twice that (P2).", build: () => Circuit.#instruments_example() },
 		{ id: "sweep", name: "DC sweep and I–V curve", about: "A 5 V source through R1 into a red LED, its current (P1) and voltage (P2) probed. Sweep, at the bottom right, steps V1 from 0 to 5 V, a curve for R1 = 200, 300 and 400 Ω: below 1.4 V the LED carries less than 0.1 mA, and at 5 V 15.4, 10.4 and 7.9 mA, at 1.91, 1.87 and 1.84 V. Select D1 and press Show its I–V curve in its panel: the curve tracer draws its current against its voltage, the LED alone.", build: () => Circuit.#sweep_example() },
-		{ id: "temperature", name: "Temperature", about: "Three 1 mA sources: into a 1N4148 at the circuit's temperature (D1), into a 1N4148 held at 85 °C, its own (D2), and into 1 kΩ with a TC1 of 1000 ppm/K (R1). Sweep steps the circuit's temperature from −40 °C to 125 °C: D1's forward voltage falls about 1.9 mV/K, from 736 mV to 417 mV; D2 stays at 496 mV, which D1 reaches at 85 °C; R1's 1 V at 27 °C goes from 933 mV to 1.098 V. Set the circuit's temperature under the time, at the top.", build: () => Circuit.#temperature_example() }
+		{ id: "temperature", name: "Temperature", about: "Three 1 mA sources: into a 1N4148 at the circuit's temperature (D1), into a 1N4148 held at 85 °C, its own (D2), and into 1 kΩ with a TC1 of 1000 ppm/K (R1). Sweep steps the circuit's temperature from −40 °C to 125 °C: D1's forward voltage falls about 1.9 mV/K, from 736 mV to 417 mV; D2 stays at 496 mV, which D1 reaches at 85 °C; R1's 1 V at 27 °C goes from 933 mV to 1.098 V. Set the circuit's temperature under the time, at the top.", build: () => Circuit.#temperature_example() },
+		{ id: "transistors", name: "Transistor amplifier and switch", about: "A 2N3904 as a common-emitter amplifier: AMP rests at 5.67 V and turns 2 mV at IN into about 0.44 V each way, upside down, a gain of about 220. A 2N2222A as a switch: 5 V through 1 kΩ into its base brings its collector, SW, down to about 40 mV, and the red LED carries 20.1 mA. Select a transistor for its currents and its manufacturer's model and ratings.", build: () => Circuit.#transistor_example() },
+		{ id: "opamps", name: "Op-amps, ideal and LM741", about: "The same inverting amplifier twice, 1 kΩ and 10 kΩ, a gain of −10, fed 1 V at 20 kHz. The ideal op-amp, P2, gives 10 V each way. The LM741, P3, cannot: its output moves at most about 0.3 V in a microsecond (its slew rate), so it draws a triangle of about 3.9 V. Set V1 to 100 Hz and the two agree within 25 mV.", build: () => Circuit.#opamp_example() },
+		{ id: "sources", name: "Controlled and behavioral sources", about: "B1 squares the voltage of the net IN, by its expression V(IN) * V(IN): a 1 V sine at 1 kHz comes out as 0 to 1 V at 2 kHz. E1 gives −2 times IN. F1 doubles the 5 mA that V2 and R3 send through its control: 10 mA through R4, which drops 1 V. Tap an expression or a gain on the board to change it.", build: () => Circuit.#source_example() }
 	];
 
 	// #migrations[n] turns a document of version n into version n + 1 (see "Versions").
@@ -373,6 +379,13 @@ class Circuit {
 					continue;
 				}
 				let value = entry.value;
+				// Text (roadmap step 4.2): a behavioral source's expression, kept as it is written.
+				if (field.text) {
+					const problem = Parts.text_problem(field, value);
+					if (problem) reset.push(part.id + ' ' + what + " (“" + value + "”: " + problem.replace(/\.$/, '') + ')');
+					else part.values[key] = value.trim();
+					continue;
+				}
 				// A choice (roadmap step 3.2): one of the field's, by value, by name or as a number written as text.
 				if (field.choices) {
 					const choice = Parts.choice(field, value);
@@ -773,13 +786,19 @@ class Circuit {
 		// The flow graph of each node: its wire segments, with the bridges marked and a spanning tree to sum currents on.
 		const components = this.#components(segments, terminals, node_of, part_nodes);
 		const names = this.#names(document, terminals, segments, find, ground_roots, node_of_root);
+		this.#bind(document, elements, part_elements, names.names, node_of_root);
+		const netlist = Spice.numbered(count, elements);
+		// Each part's elements are the netlist's own, so that a probe finds them there (probe_terms).
+		let place = 0;
+		for (const list of part_elements.values())
+			for (let index = 0; index < list.length; index++) list[index] = netlist.elements[place++];
 		const celsius = document.settings.temperature;
 		const temperature_warnings = [];
 		for (const part of document.parts) {
 			const issue = part_nodes.has(part.id) ? Parts.temperature_issue(part, celsius) : null;
 			if (issue) temperature_warnings.push({ message: issue, nodes: [], elements: [part.id] });
 		}
-		return Object.assign({ netlist: { node_count: count, elements: elements, temperature: Physics.kelvin(celsius) }, node_of: node_of, group_of: group_of, part_nodes: part_nodes, part_elements: part_elements, open_parts: open_parts, segments: segments, components: components, has_ground: ground_roots.size > 0, temperature_warnings: temperature_warnings }, names);
+		return Object.assign({ netlist: { node_count: netlist.node_count, elements: netlist.elements, temperature: Physics.kelvin(celsius) }, node_of: node_of, group_of: group_of, part_nodes: part_nodes, part_elements: part_elements, open_parts: open_parts, segments: segments, components: components, has_ground: ground_roots.size > 0, temperature_warnings: temperature_warnings }, names);
 	}
 
 	/*
@@ -814,7 +833,7 @@ class Circuit {
 	/*
 		What a probe reads, as a sum that the engine's thread (Simulation.js) and the page (probe_value) work out alike:
 		{ unit, terms }, unit as probe_units has it, and each term { node, sign } (a node's voltage) or { element,
-		quantity, sign } (an element's "current" or "power", element its index in the netlist), added in order. terms is
+		quantity, sign } (an element's "current", "second" or "power", element its index in the netlist), added in order. terms is
 		empty when the probe reads nothing: a point on no node, or a part left out of the netlist. A voltage probe: its
 		node, minus its reference's. A current probe: the current into its part at its terminal, as the part's reading
 		gives it (Parts.reading_signs). A power probe: the part's power, the same way.
@@ -832,18 +851,20 @@ class Circuit {
 		const elements = part ? compiled.part_elements.get(part.id) : undefined;
 		if (!elements) return result;
 		const signs = Parts.reading_signs(part, elements, kind, kind === "current" ? probe.terminal - 1 : 0);
-		result.terms = signs.map((entry) => ({ element: compiled.netlist.elements.indexOf(entry.element), quantity: kind, sign: entry.sign }));
+		result.terms = signs.map((entry) => ({ element: compiled.netlist.elements.indexOf(entry.element), quantity: entry.quantity, sign: entry.sign }));
+		// A pin that carries no current, as an ideal op-amp's input, reads 0, not nothing (roadmap step 4.2).
+		if (!result.terms.length) result.terms.push({ element: compiled.netlist.elements.indexOf(elements[0]), quantity: "current", sign: 0 });
 		return result;
 	}
 
 	/*
 		A probe's value from a snapshot (Simulation.js): voltages, one per node, and measurements, three per element
-		(voltage, current, power). The same sum, in the same order, as Simulation's sample, so the scope's samples and
+		(voltage, current, power), then one per element (second). The same sum, in the same order, as Simulation's sample, so the scope's samples and
 		the panel's readings agree to the bit. null when terms is empty.
 	*/
 	static probe_value(terms, voltages, measurements) {
 		if (!terms.length) return null;
-		const quantity = (term) => term.node !== undefined ? voltages[term.node] : measurements[term.element * 3 + (term.quantity === "current" ? 1 : 2)];
+		const quantity = (term) => term.node !== undefined ? voltages[term.node] : measurements[term.quantity === "second" ? measurements.length / 4 * 3 + term.element : term.element * 3 + (term.quantity === "current" ? 1 : 2)];
 		let value = terms[0].sign * quantity(terms[0]);
 		for (let index = 1; index < terms.length; index++) value += terms[index].sign * quantity(terms[index]);
 		return value;
@@ -964,6 +985,10 @@ class Circuit {
 				const into_part = reading.terminals ? reading.terminals[terminal.index] : terminal.index === 0 ? reading.current : -reading.current;
 				sums.set(terminal.key, sums.get(terminal.key) - into_part);
 			}
+			// What an ideal op-amp's output carries comes from ground itself, not through a terminal (roadmap step 4.2).
+			if (sums.has("hub:ground"))
+				for (const reading of readings.values())
+					if (reading.ground) sums.set("hub:ground", sums.get("hub:ground") + reading.ground);
 			for (let index = component.order.length - 1; index > 0; index--) {
 				const key = component.order[index];
 				const link = component.parent.get(key);
@@ -1383,6 +1408,90 @@ class Circuit {
 		return document;
 	}
 
+	// A board from lists: parts as [type, x, y, rotation, values, name], wires as their points, probes as [x, y], notes as [x, y, text].
+	static #laid_out(parts, wires, probes, notes) {
+		const document = this.empty();
+		for (const [type, x, y, rotation, values, name] of parts) {
+			const part = Parts.create(type, x, y, document.parts);
+			part.rotation = rotation;
+			Object.assign(part.values, values || {});
+			if (name) part.name = name;
+			document.parts.push(part);
+		}
+		for (const points of wires) document.wires.push({ id: 'W' + (document.wires.length + 1), points: points });
+		for (const [x, y] of probes) document.probes.push({ id: 'P' + (document.probes.length + 1), x: x, y: y });
+		for (const [x, y, text] of notes) document.notes.push({ id: 'N' + (document.notes.length + 1), x: x, y: y, text: text });
+		return document;
+	}
+
+	/*
+		Bipolar transistors (roadmap step 4.3). On the left the common-emitter amplifier of the reference circuit
+		bjt_amplifier.cir, a 2N3904 biased by 47 kΩ and 10 kΩ, with a 2 mV sine at 1 kHz. On the right a 2N2222A that
+		switches a red LED from a 1 kHz pulse.
+	*/
+	static #transistor_example() {
+		return this.#laid_out([
+			["dc_voltage", 2, 4, 1, { voltage: 12 }], ["ground", 2, 8, 0], ["power", 2, 4, 0, null, "+12V"],
+			["sine_voltage", 6, 12, 1, { amplitude: 2e-3, frequency: 1000 }], ["ground", 6, 16, 0], ["net_label", 6, 12, 2, null, "IN"],
+			["capacitor", 8, 12, 0, { capacitance: 10e-6 }],
+			["resistor", 14, 6, 1, { resistance: 47e3 }], ["power", 14, 6, 0, null, "+12V"],
+			["resistor", 14, 14, 1, { resistance: 10e3 }], ["ground", 14, 18, 0],
+			["npn_2n3904", 18, 12, 0],
+			["resistor", 20, 6, 1, { resistance: 4700 }], ["power", 20, 6, 0, null, "+12V"], ["net_label", 24, 10, 0, null, "AMP"],
+			["resistor", 20, 14, 1, { resistance: 1000 }], ["ground", 20, 18, 0],
+			["capacitor", 26, 14, 1, { capacitance: 100e-6 }], ["ground", 26, 18, 0],
+			["pulse_voltage", 34, 12, 1], ["ground", 34, 16, 0],
+			["resistor", 36, 12, 0, { resistance: 1000 }],
+			["npn_2n2222a", 42, 12, 0], ["ground", 44, 14, 0],
+			["led_red", 44, 6, 1], ["resistor", 44, 2, 1, { resistance: 150 }], ["power", 44, 2, 0, null, "+5V"], ["net_label", 48, 10, 0, null, "SW"],
+			["dc_voltage", 52, 4, 1, { voltage: 5 }], ["ground", 52, 8, 0], ["power", 52, 4, 0, null, "+5V"]
+		], [
+			[[6, 12], [8, 12]], [[12, 12], [14, 12]], [[14, 12], [18, 12]], [[14, 10], [14, 14]], [[20, 10], [24, 10]], [[20, 14], [26, 14]], [[34, 12], [36, 12]], [[40, 12], [42, 12]], [[44, 10], [48, 10]]
+		], [[6, 12], [22, 10], [34, 12], [46, 10]], [
+			[2, 21, "Q1 amplifies: 47 kΩ and 10 kΩ set its base at about 2 V, so about 1.35 mA flows and AMP rests at 5.67 V.\nThe 100 µF holds the emitter still, so the 2 mV at IN come out about 220 times larger, upside down."],
+			[34, 21, "Q2 switches: 4.2 mA into its base lets its collector\ncarry all that R6 and the LED allow, about 20 mA."]
+		]);
+	}
+
+	/*
+		Op-amps (roadmap step 4.2): one inverting amplifier, 1 kΩ and 10 kΩ, with an ideal op-amp and with an LM741 on
+		±15 V, from one 1 V sine at 20 kHz, which the LM741's slew rate cannot follow at a gain of 10.
+	*/
+	static #opamp_example() {
+		const document = this.#laid_out([
+			["sine_voltage", 2, 12, 1, { amplitude: 1, frequency: 20e3 }], ["ground", 2, 16, 0],
+			["resistor", 11, 8, 0, { resistance: 1000 }], ["resistor", 17, 4, 0, { resistance: 10e3 }],
+			["opamp_ideal", 17, 10, 0], ["ground", 17, 12, 0],
+			["resistor", 11, 24, 0, { resistance: 1000 }], ["resistor", 17, 18, 0, { resistance: 10e3 }],
+			["opamp_lm741", 17, 26, 0], ["ground", 17, 28, 0], ["power", 20, 22, 0, null, "+15V"], ["power", 20, 28, 2, null, "-15V"],
+			["dc_voltage", 33, 8, 1, { voltage: 15 }], ["ground", 33, 12, 0], ["power", 33, 8, 0, null, "+15V"],
+			["dc_voltage", 33, 22, 3, { voltage: 15 }], ["ground", 33, 22, 0], ["power", 33, 18, 0, null, "-15V"]
+		], [
+			[[2, 12], [2, 8], [11, 8]], [[15, 8], [17, 8]], [[17, 8], [17, 4]], [[21, 4], [23, 4], [23, 9]], [[17, 10], [17, 12]],
+			[[9, 8], [9, 24], [11, 24]], [[15, 24], [17, 24]], [[17, 24], [17, 18]], [[21, 18], [23, 18], [23, 25]], [[17, 26], [17, 28]]
+		], [[4, 8], [23, 9], [23, 25]], [
+			[2, 33, "The same amplifier with an ideal op-amp (U1) and an LM741 (U2): −10 kΩ / 1 kΩ is a gain of −10.\nAt 20 kHz the LM741's output cannot move fast enough and draws a triangle. Set V1 to 100 Hz: the two agree."]
+		]);
+		// The scope's window shows five of the sine's periods.
+		document.settings.rate = 5e-5;
+		return document;
+	}
+
+	// Controlled and behavioral sources (roadmap step 4.2): a square by an expression, a gain of -2, and a current doubled.
+	static #source_example() {
+		return this.#laid_out([
+			["sine_voltage", 4, 4, 1, { amplitude: 1, frequency: 1000 }], ["ground", 4, 8, 0], ["net_label", 6, 4, 0, null, "IN"],
+			["behavioral", 14, 4, 1, { expression: "V(IN) * V(IN)" }], ["ground", 14, 8, 0], ["resistor", 24, 4, 1, { resistance: 1000 }], ["ground", 24, 8, 0],
+			["vcvs", 34, 4, 0, { gain: -2 }], ["net_label", 34, 4, 2, null, "IN"], ["ground", 34, 6, 0], ["ground", 40, 6, 0], ["resistor", 44, 4, 1, { resistance: 1000 }], ["ground", 44, 8, 0],
+			["dc_voltage", 4, 16, 1, { voltage: 5 }], ["ground", 4, 20, 0], ["power", 4, 16, 0, null, "+5V"], ["resistor", 8, 16, 0, { resistance: 1000 }],
+			["cccs", 14, 16, 0, { gain: 2 }], ["ground", 14, 18, 0], ["ground", 20, 18, 0], ["resistor", 20, 12, 1, { resistance: 100 }], ["power", 20, 12, 0, null, "+5V"]
+		], [
+			[[4, 4], [6, 4]], [[14, 4], [24, 4]], [[40, 4], [44, 4]], [[4, 16], [8, 16]], [[12, 16], [14, 16]]
+		], [[4, 4], [16, 4], [42, 4], [20, 16]], [
+			[2, 23, "B1 is an expression: V(IN) * V(IN), the square of the net IN. E1 is −2 times IN.\nF1 sends twice its control's 5 mA through R4: 10 mA in 100 Ω is 1 V, so P4 reads 4 V."]
+		]);
+	}
+
 	static #free_id(prefix, items) {
 		let number = 1;
 		const taken = new Set(items.map((item) => item.id));
@@ -1577,6 +1686,51 @@ class Circuit {
 	// Items in a sentence: "A", "A and B", "A, B and C".
 	static #listed(items) {
 		return items.length < 2 ? items.join('') : items.slice(0, -1).join(", ") + " and " + items[items.length - 1];
+	}
+
+	/*
+		Every behavioral source's expression (roadmap step 4.2) bound to the circuit: V(name) to the net of that name, as a
+		net label or power symbol gives it, or V(0) and V(GND) to ground; I(part) to the current into a part's first
+		terminal. A name that matches exactly wins; else one that differs only in case, if there is one, as SPICE ignores
+		case. What it cannot find is the element's problem, which Topology.check reports, so nothing is guessed.
+	*/
+	static #bind(document, elements, part_elements, names, node_of_root) {
+		const nets = new Map([['0', 0], ["GND", 0]]);
+		for (const [group, list] of names)
+			for (const name of list) nets.set(name, node_of_root.has(group) ? node_of_root.get(group) : -1);
+		const look = (keys, name) => {
+			const found = [];
+			for (const key of keys) {
+				if (key === name) return key;
+				if (key.toLowerCase() === name.toLowerCase()) found.push(key);
+			}
+			if (found.length > 1) throw new Error(name + " could be " + this.#or(found) + ": case counts here.");
+			return found.length ? found[0] : null;
+		};
+		const scope = {
+			node: (name) => {
+				const key = look(nets.keys(), name);
+				if (key === null) throw new Error("There is no net named " + name + ". Name it with a net label.");
+				if (nets.get(key) < 0) throw new Error("The net " + name + " touches no part.");
+				return nets.get(key);
+			},
+			element: (name) => {
+				const id = look(part_elements.keys(), name);
+				if (id === null) throw new Error("There is no part " + name + " that carries current.");
+				for (const element of part_elements.get(id))
+					if (element.id === id && Engine.has_branch(element)) return id;
+				throw new Error("I(" + name + ") is not a current it can read: only an ideal voltage source's, an inductor's or a switch's. Put a DC voltage source of 0 V in series and read that one.");
+			}
+		};
+		for (const element of elements) {
+			if (element.expression === undefined) continue;
+			try {
+				element.program = Expression.bind(Expression.parse(element.expression), scope);
+			}
+			catch (error) {
+				element.problem = error.message;
+			}
+		}
 	}
 
 	/*
