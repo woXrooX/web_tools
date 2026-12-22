@@ -122,6 +122,12 @@ function tests(lookup) {
 					// SPICE2's order for two inputs: constant, x, y, x², x y, y²: 1 + 2 x + 3 y + 4 x² + 5 x y + 6 y² at x 0.5, y 1.
 					close("POLY(2): six coefficients in SPICE2's order", solved(".subckt S 1 2\nV9 9 0 1\nE1 2 0 POLY(2) (1,0) (9,0) 1 2 3 4 5 6\n.ends", "S", 0.5), 1 + 1 + 3 + 1 + 2.5 + 6),
 					close("PSpice's VALUE = {…}", solved(".subckt S 1 2\nE1 2 0 VALUE = {V(1) * 3}\n.ends", "S", 0.5, { dialect: "pspice" }), 1.5),
+					// Roadmap step 4.4: a MOSFET of W/L 2 as a source follower, 1 mA/V² × 2: I = (V(1) − V(2) − 1)², the load 1 kΩ, so at 4 V in 3 − v = √(v / 1 kΩ / 1 mA/V²): v = 3 + 1/2 − √(3 + 1/4), but for the junctions' GMIN.
+					check("A MOSFET with W and L", Math.abs(solved(".subckt S 1 2\nVD 9 0 10\nM1 9 1 2 2 MX W=20u L=10u\n.model MX NMOS(VTO=1 KP=1m)\n.ends", "S", 4) - (3.5 - Math.sqrt(3.25))) < 1e-6, String(solved(".subckt S 1 2\nVD 9 0 10\nM1 9 1 2 2 MX W=20u L=10u\n.model MX NMOS(VTO=1 KP=1m)\n.ends", "S", 4)), String(3.5 - Math.sqrt(3.25))),
+					// PSpice's switch, fully on: RON, 1 kΩ, into the 1 kΩ load; and halfway, √(RON ROFF) = 10 kΩ.
+					close("A VSWITCH closed", solved(".subckt S 1 2\nS1 1 2 1 0 SX\n.model SX VSWITCH(RON=1k ROFF=100k VON=2 VOFF=1)\n.ends", "S", 3), 1.5),
+					close("A VSWITCH halfway", solved(".subckt S 1 2\nS1 1 2 1 0 SX\n.model SX VSWITCH(RON=1k ROFF=100k VON=2 VOFF=1)\n.ends", "S", 1.5), 1.5 / 11),
+					close("A resistor's TC", flat(".subckt S 1 2\nR1 1 2 1k TC=1m,2u\n.ends", "S", [1, 2]).elements[0].tc1, 1e-3),
 					close("A quoted parameter", solved(".subckt S 1 2 g='1+2'\nE1 2 0 1 0 g\n.ends", "S", 0.5), 1.5)
 				];
 			}
@@ -151,7 +157,7 @@ function tests(lookup) {
 				parse("A pin twice", ".subckt A 1 1\n.ends", "twice");
 				parse("A subcircuit twice", ".subckt A 1 2\n.ends\n.subckt a 1 2\n.ends", "twice");
 				parse("A model twice", ".model A D\n.model a D", "twice");
-				parse("A model of another type", ".model S1 VSWITCH(RON=1)", "not read");
+				parse("A model of another type", ".model S1 SW(RON=1)", "not read");
 				parse("AKO", ".model A AKO:B D(N=2)", "AKO");
 				parse("DEV tolerances", ".model A D(IS=1E-14 DEV=5%)", "DEV and LOT");
 				parse("An open bracket", ".model A D(IS=1E-14", "bracket");
@@ -162,9 +168,11 @@ function tests(lookup) {
 				card("A transistor with a substrate capacitance", ".model A NPN(CJS=1p)", "CJS");
 				card("A transistor with excess phase", ".model A NPN(PTF=30)", "PTF");
 				card("A parameter twice", ".model A D(CJO=1p CJ0=2p)", "twice");
-				card("A MOSFET", ".model A NMOS(VTO=2)", "does not simulate yet");
+				card("A MOSFET of another level", ".model A NMOS(LEVEL=3 VTO=2)", "LEVEL to 3");
+				card("A switch that turns at one voltage", ".model A VSWITCH(VON=1 VOFF=1)", "VON that is not its VOFF");
 				card("An unknown name in an expression", ".model A D(IS={x})", 'x');
-				line("A MOSFET in a subcircuit", "M1 1 2 0 0 MX", "MOSFET");
+				line("A MOSFET whose bulk is not its source", "M1 1 2 0 1 MX", "bulk is not tied");
+				line("A MOSFET's drain area", "M1 1 2 0 0 MX AD=1p", "ad is not read");
 				line("A part of no known kind", "J1 1 2 0 JX", "not read here");
 				line("A missing model", "D1 1 2 DY", "not in the file");
 				line("A model of the wrong type", "D1 1 2 QX", "type NPN");
@@ -198,11 +206,26 @@ function tests(lookup) {
 				const checks = [];
 				const quoted = (name) => file_system.readFileSync(path.join(reference_folder, name + ".cir"), "utf8");
 				const subcircuit = (name) => quoted(name).match(/\.subckt[\s\S]*?\.ends/i)[0];
+				const same_circuit = (label, name, quoted_name, card, except = /^$/) => {
+					const nodes = [1, 2, 3, 4, 5, 6, 7, 8].slice(0, spice.parse(card.circuit).subcircuits[card.subcircuit.toLowerCase()].pins.length);
+					const text = quoted(name).split(new RegExp("(?=^\\.subckt " + quoted_name + "\\b)", "im"))[1].split(/^\.ends.*$/im)[0] + ".ends";
+					// Inner nodes and ids, by their order: the names differ, the circuit may not.
+					const shape = (elements) => spice.numbered(9, elements).elements.filter((element) => element.kind !== "hold" && !except.test(element.id)).map((element) => element.kind + ' ' + element.nodes.join('-') + ' ' + sorted(Object.assign({}, element.model || element, { id: '', nodes: '' }))).join(" | ");
+					const theirs = shape(flat(text, quoted_name, nodes).elements);
+					const ours = shape(spice.part(card, "X1", nodes).elements);
+					return [check(label + "'s circuit", ours === theirs, ours, theirs)];
+				};
 				const diode = flat(subcircuit("dc_diode_curve"), "N4148", [1, 0]);
 				checks.push(alike("1N4148's diode", diode.elements[1].model, models.diodes["1N4148"].model));
 				checks.push(same("1N4148's parallel resistance", diode.elements[0].resistance, models.diodes["1N4148"].parallel_resistance));
 				checks.push(alike("The red LED", flat(subcircuit("dc_led_curve"), "LEDRED", [1, 0]).elements[0].model, models.diodes["151053RS03000"].model));
 				for (const [part, name] of [["2N3904", "dc_bjt_2n3904"], ["2N3906", "dc_bjt_2n3906"], ["2N2222A", "dc_bjt_2n2222a"]]) checks.push(alike(part, spice.card(Object.values(spice.parse(quoted(name).match(/^\.model .*$/m)[0]).models)[0]).model, models.transistors[part].model));
+				// Roadmap step 4.4: each MOSFET's circuit in Models.js against the subcircuit its ngspice netlist quotes, part by part.
+				for (const [part, name] of [["2N7000", "dc_mos_2n7000"], ["BS170", "dc_mos_bs170"], ["BS250", "dc_mos_bs250"]]) checks.push(...same_circuit(part, name, 'P' + part, models.mosfets[part]));
+				// Roadmap steps 4.7 and 4.8: the chips' circuits. ngspice has no VSWITCH, so the netlist writes the 7805's as the expression it stands for (Reference/dc_7805_line.cir): that one part is left out here, and the curves compare it.
+				checks.push(...same_circuit("LM7805", "dc_7805_line", "LM7805", models.chips.LM7805, /REF$/));
+				checks.push(...same_circuit("TLC555", "timer_astable", "TLC555", models.chips.TLC555));
+				checks.push(...same_circuit("TLC555, one pulse", "timer_monostable", "TLC555", models.chips.TLC555));
 				for (const name of Object.keys(vendor.files)) {
 					const original = file_system.readFileSync(path.join(models_folder, name), "latin1").replace(/\r\n/g, '\n');
 					checks.push(check(name + " in Vendor.js is Models/" + name, original === vendor.files[name].text, vendor.files[name].text.length + " characters", original.length + " characters, equal"));
@@ -223,9 +246,9 @@ function tests(lookup) {
 			about: "Each vendor card says where it comes from and what lets it be here; each file in Models/ has its entry in Vendor.js, with its vendor, source, version and licence, and nothing else is there but Local/.",
 			run: () => {
 				const checks = [];
-				for (const kind of ["diodes", "transistors", "opamps"])
-					for (const name of Object.keys(models[kind])) {
-						const card = models[kind][name];
+				for (const cards of models.groups())
+					for (const name of Object.keys(cards)) {
+						const card = cards[name];
 						const whole = Boolean(card.source && card.licence && card.ratings.source && card.temperature.source);
 						checks.push(check(name, whole, whole ? "complete" : "a field is missing", "source, licence, ratings, temperature"));
 					}

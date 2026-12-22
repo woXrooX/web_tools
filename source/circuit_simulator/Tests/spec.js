@@ -11,8 +11,8 @@
 	Drift: each example written with drifted names and forms opens as the same circuit, with every repair listed; names
 	several types share, unknown types and keys, unreadable text and values given twice are left out and listed; files
 	with the real names open with no note; Open and Paste recognize the format's name written another way.
-	Aliases: every name a type or a value answers to names only it, and the generic ones (led, diode) name the only
-	vendor part of their kind, so a second one makes this test fail until its name is decided again.
+	Aliases: every name a type or a value answers to names only it; the generic ones (led, diode) stay the
+	red LED's and the 1N4148's, each once the only vendor part of its kind.
 	Each test returns checks in the validation tests' shape, { label, value, limit, unit, passed }.
 */
 const file_system = require("node:fs");
@@ -159,7 +159,7 @@ function tests(lookup) {
 					if (definition.valid && !(spec.rules[type] && body.includes("- Rule: " + spec.rules[type]))) problems.push("rule");
 					if (definition.model) {
 						if (!body.includes("- Model: " + models.card(definition.model).kind)) problems.push("model");
-						if (body.includes("- Forward voltage, from its model") !== Object.hasOwn(models.diodes, definition.model) || !body.includes("- Absolute maximum ratings")) problems.push("forward voltage or ratings");
+						if (body.includes("- Forward voltage, from its model") !== Boolean(Object.hasOwn(models.diodes, definition.model) && models.diodes[definition.model].model) || !body.includes("- Absolute maximum ratings")) problems.push("forward voltage or ratings");
 					}
 					checks.push(check(definition.label, problems.length === 0, problems.length ? "wrong: " + problems.join(", ") : definition.terminals.length + " terminals, " + definition.values.length + " values", "as its definition"));
 				}
@@ -294,7 +294,7 @@ function tests(lookup) {
 				}
 				// The forward voltages the spec gives: a current source drives each current through the diode, and the engine's voltage across it.
 				for (const [type, definition] of Object.entries(parts.types)) {
-					if (!Object.hasOwn(models.diodes, definition.model || '')) continue;
+					if (!Object.hasOwn(models.diodes, definition.model || '') || !models.diodes[definition.model].model) continue;
 					for (const current of spec.currents) {
 						const document = circuit.empty();
 						document.parts.push({ id: "I1", type: "dc_current", x: 0, y: 4, rotation: 3, values: { current: current } });
@@ -373,7 +373,7 @@ function tests(lookup) {
 			id: "spec_aliases",
 			group: "Format for AI",
 			title: "Every other name names one type or one value",
-			about: "Each type answers to its key, its label, its aliases, its prefix when no other type has it, and a vendor part's part number and name, and none of them names another type; a shared prefix names every type that has it. Each value answers to its label, its aliases, its unit where it is the only value of its unit, and value for the main value. The generic names led and diode name the only LED and the only other vendor diode: a second one fails here until its name is decided again.",
+			about: "Each type answers to its key, its label, its aliases, its prefix when no other type has it, and a vendor part's part number and name, and none of them names another type; a shared prefix names every type that has it. Each value answers to its label, its aliases, its unit where it is the only value of its unit, and value for the main value. The generic names led and diode stay the red LED's and the 1N4148's, as when each was the only one (decided in roadmap step 4.5), so older files open the same.",
 			run: () => {
 				const checks = [];
 				const prefixes = new Map();
@@ -419,8 +419,8 @@ function tests(lookup) {
 				const vendors = Object.keys(parts.types).filter((type) => Object.hasOwn(models.diodes, parts.types[type].model || ''));
 				const lights = vendors.filter((type) => models.diodes[parts.types[type].model].light);
 				const others = vendors.filter((type) => !models.diodes[parts.types[type].model].light);
-				checks.push(same("led: the only LED", (parts.type_named("led") || {}).type + " of " + lights.join(", "), "led_red of led_red"));
-				checks.push(same("diode: the only other vendor diode", (parts.type_named("diode") || {}).type + " of " + others.join(", "), "diode_1n4148 of diode_1n4148"));
+				checks.push(check("led: the red LED, one of the LEDs", (parts.type_named("led") || {}).type === "led_red" && lights.includes("led_red"), (parts.type_named("led") || {}).type + " of " + lights.join(", "), "led_red"));
+				checks.push(check("diode: the 1N4148, one of the others", (parts.type_named("diode") || {}).type === "diode_1n4148" && others.includes("diode_1n4148"), (parts.type_named("diode") || {}).type + " of " + others.join(", "), "diode_1n4148"));
 				for (const name of ["constructor", "toString", "__proto__", "battery", "transistor", '', "  "])
 					checks.push(same("No type: " + JSON.stringify(name), parts.type_named(name), null));
 				return checks;

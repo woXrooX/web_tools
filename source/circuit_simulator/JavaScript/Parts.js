@@ -61,14 +61,14 @@
 	- elements(part, nodes): the netlist elements of the engine (Devices.js) for the nodes of its terminals.
 	- symbol(part, live): drawing primitives in the part's frame. live is the latest reading, or null.
 	- checks(part, reading): ratings the reading exceeds, from the part's datasheet or from the rating a person chose.
-	- reading(part, measure): for a part of more than two terminals, its reading from its elements' measurements
+	- reading(part, measure, volts, elements): for a part of more than two terminals, its reading from its elements' measurements
 	  (measure(id) gives an element's { voltage, current, power }, or null for one left out); see reading below.
 	- leads(part): for such a part, where current dots run: [{ terminal, points }], each from its terminal into the
 	  symbol, in the part's frame. A two-terminal part has body instead.
 	- wiper: for a part with a wiper the board can drag (roadmap step 2.6): { key, body: [from, to], tip, tail }, its
 	  value field (0 to 100 %) and its handle, upright at body[0] + (body[1] - body[0]) times the position from y tip to
 	  y tail, in the part's frame (wiper_x).
-	- pins, across (roadmap steps 4.2 and 4.3), for a transistor, an op-amp or a controlled source: the name of each
+	- pins, across (roadmap steps 4.2 to 4.4), for a transistor, an op-amp or a controlled source: the name of each
 	  terminal, in order, and the two pins, { pins, label, text }, between which its voltage is read. Its reading gives
 	  the current into each pin (#pin_reading), and its leads run straight from each terminal.
 	- text, for a value field: it holds text, an expression (text_problem), not a number. expression: true for the
@@ -105,7 +105,7 @@ class Parts {
 	/////////// Variables
 
 	// The library's order: within a category, and between results that match a search equally well.
-	static order = ["ground", "resistor", "potentiometer", "trimmer", "variable_resistor", "capacitor", "inductor", "dc_voltage", "pulse_voltage", "sine_voltage", "dc_current", "toggle", "button", "diode_1n4148", "led_red", "npn_2n3904", "npn_2n2222a", "pnp_2n3906", "opamp_ideal", "opamp_lm741", "vcvs", "vccs", "cccs", "ccvs", "behavioral", "net_label", "power", "multimeter", "bench_supply", "function_generator"];
+	static order = ["ground", "resistor", "potentiometer", "trimmer", "variable_resistor", "capacitor", "inductor", "dc_voltage", "pulse_voltage", "sine_voltage", "dc_current", "battery_aa", "battery_9v", "battery_cr2032", "toggle", "button", "button_b3f", "relay_g5v2", "diode_1n4148", "diode_1n4001", "diode_1n5817", "zener_1n4733a", "led_red", "led_yellow", "led_green", "led_blue", "led_white", "npn_2n3904", "npn_2n2222a", "pnp_2n3906", "nmos_2n7000", "nmos_bs170", "pmos_bs250", "opamp_ideal", "opamp_lm741", "regulator_7805", "timer_tlc555", "vcvs", "vccs", "cccs", "ccvs", "behavioral", "net_label", "power", "multimeter", "bench_supply", "function_generator"];
 
 	/*
 		The library's categories, in order (roadmap step 2.1). The library shows only those that have parts. icon: the
@@ -123,7 +123,7 @@ class Parts {
 		{ key: "opamps", label: "Op-amps", icon: "opamp_ideal" },
 		{ key: "controlled", label: "Controlled sources", icon: "vcvs" },
 		{ key: "logic", label: "Logic" },
-		{ key: "chips", label: "Chips" }
+		{ key: "chips", label: "Chips", icon: "timer_tlc555" }
 	];
 
 	/*
@@ -141,15 +141,30 @@ class Parts {
 	// What the datasheet ratings of a vendor part (Models.js) are called, in the library's details: each key of its ratings, the unit, and the key of the condition it holds under, if any.
 	static ratings = [
 		{ key: "forward_current", label: "Forward current, continuous", unit: "ampere" },
+		{ key: "average_forward_current", label: "Forward current, average over a cycle", unit: "ampere", condition: "average_condition" },
+		{ key: "surge_forward_current", label: "Forward current, one surge", unit: "ampere", condition: "surge_condition" },
+		{ key: "zener_surge_current", label: "Zener current, one surge", unit: "ampere", condition: "zener_surge_condition" },
 		{ key: "peak_forward_current", label: "Forward current, peak", unit: "ampere", condition: "peak_condition" },
 		{ key: "reverse_voltage", label: "Reverse voltage", unit: "volt" },
 		{ key: "collector_emitter_voltage", label: "Collector-emitter voltage, base open", unit: "volt" },
 		{ key: "collector_base_voltage", label: "Collector-base voltage", unit: "volt" },
 		{ key: "emitter_base_voltage", label: "Emitter-base voltage", unit: "volt" },
 		{ key: "collector_current", label: "Collector current", unit: "ampere" },
+		{ key: "drain_source_voltage", label: "Drain-source voltage", unit: "volt" },
+		{ key: "gate_source_voltage", label: "Gate-source voltage, either way", unit: "volt" },
+		{ key: "drain_current", label: "Drain current, continuous", unit: "ampere" },
+		{ key: "pulsed_drain_current", label: "Drain current, pulsed", unit: "ampere" },
 		{ key: "supply_voltage", label: "Supply voltage, V+ to V−", unit: "volt" },
 		{ key: "differential_voltage", label: "Voltage between the inputs", unit: "volt" },
 		{ key: "input_voltage", label: "Input voltage, from the supplies' middle", unit: "volt" },
+		{ key: "supply_input_voltage", label: "Input voltage", unit: "volt" },
+		{ key: "chip_supply_voltage", label: "Supply voltage", unit: "volt" },
+		{ key: "sink_current", label: "Current into the output or discharge", unit: "ampere" },
+		{ key: "source_current", label: "Current out of the output", unit: "ampere" },
+		{ key: "power_without_heat_sink", label: "Power, without a heat sink", unit: "watt" },
+		{ key: "contact_current", label: "Contact current", unit: "ampere" },
+		{ key: "contact_voltage", label: "Contact voltage, open", unit: "volt" },
+		{ key: "coil_voltage", label: "Coil voltage, continuous", unit: "volt" },
 		{ key: "power", label: "Power", unit: "watt" }
 	];
 
@@ -395,6 +410,10 @@ class Parts {
 			elements: (part, nodes) => [{ id: part.id, kind: "source", type: "current", nodes: nodes, waveform: { shape: "dc", value: part.values.current } }],
 			symbol: () => Parts.#source_symbol().concat([{ line: [[1.45, 0], [2.55, 0]] }, { line: [[2.25, -0.25], [2.55, 0], [2.25, 0.25]] }])
 		},
+		// Batteries (roadmap step 4.7).
+		battery_aa: Parts.#battery_type("AA", "E91", "aa lr6 alkaline cell 1.5v energizer", "aa_battery", "A fresh AA alkaline battery: its voltage and internal resistance. Its discharge is not modeled."),
+		battery_9v: Parts.#battery_type("9 V", "MN1604", "9v pp3 6lr61 block alkaline duracell", "9v_battery", "A fresh 9 V alkaline battery: its voltage and internal resistance. Its discharge is not modeled."),
+		battery_cr2032: Parts.#battery_type("CR2032", "CR2032", "coin button cell lithium 3v energizer", "coin_cell", "A fresh 3 V lithium coin cell: its voltage and internal resistance. Its discharge is not modeled."),
 		toggle: {
 			label: "Switch",
 			prefix: 'S',
@@ -433,25 +452,59 @@ class Parts {
 			state: { key: "closed", initial: false, momentary: true, aliases: "on" },
 			about: ["Ideal push button, normally open: closed only while you hold it.", "Not modeled: contact resistance, contact bounce."],
 			elements: (part, nodes) => [{ id: part.id, kind: "switch", nodes: nodes, closed: Boolean(part.values.closed) }],
-			symbol: (part) => {
-				const bar = part.values.closed ? -0.14 : -0.6;
-				return [
-					{ line: [[0, 0], [1.2, 0]] },
-					{ line: [[2.8, 0], [4, 0]] },
-					{ circle: [1.2, 0, 0.12] },
-					{ circle: [2.8, 0, 0.12] },
-					{ line: [[1.05, bar], [2.95, bar]] },
-					{ line: [[2, bar], [2, bar - 0.45]] },
-					{ line: [[1.65, bar - 0.45], [2.35, bar - 0.45]] }
-				];
-			}
+			symbol: (part) => Parts.#button_symbol(part.values.closed)
+		},
+		// Real switches and relays (roadmap step 4.6).
+		button_b3f: {
+			label: "Push button B3F-1000",
+			prefix: 'S',
+			category: "switches",
+			words: "pushbutton switch momentary tactile tact key normally open real bounce debounce contact omron",
+			summary: "Omron's tactile push button, with contact resistance and bounce from its datasheet: closed while you hold it.",
+			source: null,
+			model: "B3F-1000",
+			terminals: [[0, 0], [4, 0]],
+			body: [1.2, 2.8],
+			box: [0, -1.2, 4, 0.4],
+			quick: [],
+			values: Parts.#bounce_fields(),
+			state: { key: "closed", initial: false, momentary: true, aliases: "on" },
+			about: null,
+			elements: (part, nodes) => [Object.assign({ id: part.id, kind: "contact", nodes: nodes, closed: Boolean(part.values.closed), seed: part.values.pattern }, Models.switches["B3F-1000"].contact)],
+			symbol: (part) => Parts.#button_symbol(part.values.closed),
+			checks: (part, reading) => Parts.#contact_checks(part, [reading])
+		},
+		relay_g5v2: {
+			label: "Relay G5V-2",
+			prefix: 'K',
+			category: "switches",
+			words: "relay coil contact changeover dpdt spdt electromechanical 5v bounce flyback omron",
+			aliases: "relay",
+			summary: "Omron's 5 V signal relay: a coil that moves two changeover contacts, with its datasheet's times and bounce.",
+			source: null,
+			model: "G5V-2-DC5",
+			pins: ["Coil 1", "Coil 2", "Common 1", "Normally closed 1", "Normally open 1", "Common 2", "Normally closed 2", "Normally open 2"],
+			across: { pins: [0, 1], label: "Coil", text: "its first end minus its second" },
+			terminals: [[0, 0], [0, 4], [5, 4], [4, 0], [6, 0], [9, 4], [8, 0], [10, 0]],
+			box: [-0.7, 0, 10.3, 4],
+			caption: [2, -0.9],
+			quick: [],
+			values: Parts.#bounce_fields(),
+			live_rows: () => Parts.#relay_rows(),
+			readings: "Armature: whether it is operated. Coil: the voltage across it, its first end minus its second. Into coil: its current. Into common 1 and 2: the current into each changeover contact's common, which leaves by the contact it touches. Power: absorbed, the coil's and the contacts'. Nets: of the coil's two ends, then of each contact's common, normally closed and normally open.",
+			about: null,
+			elements: (part, nodes) => Coil.relay(Models.switches["G5V-2-DC5"], part.id, nodes, part.values.pattern),
+			reading: (part, measure, volts) => Parts.#relay_reading(part, measure, volts),
+			leads: () => [{ terminal: 0, points: [[0, 0], [0, 1.2]] }, { terminal: 1, points: [[0, 4], [0, 2.8]] }].concat(Parts.#pole_leads(2), Parts.#pole_leads(5)),
+			symbol: (part, live) => Parts.#relay_symbol(Boolean(live && live.operated)),
+			checks: (part, reading) => Parts.#relay_checks(part, reading)
 		},
 		diode_1n4148: {
 			label: "Diode 1N4148",
 			prefix: 'D',
 			category: "diodes",
 			words: "nexperia high speed",
-			// diode, a generic name, names the only vendor diode that is no LED: Tests/spec.js fails when a second comes, and the name is decided again.
+			// diode, a generic name, stays the small-signal diode's (decided in roadmap step 4.5, when a second diode came): files that say diode open as they did.
 			aliases: "diode",
 			summary: "Small-signal switching diode: the manufacturer's SPICE model and ratings.",
 			source: null,
@@ -466,35 +519,73 @@ class Parts {
 			symbol: () => Parts.#diode_symbol(),
 			checks: (part, reading) => Parts.#diode_checks(part, reading)
 		},
-		led_red: {
-			label: "LED red",
+		diode_1n4001: {
+			label: "Rectifier 1N4001",
 			prefix: 'D',
 			category: "diodes",
-			words: "light emitting diode 5mm",
-			// led, a generic name, names the only LED: Tests/spec.js fails when a second comes, and the name is decided again.
-			aliases: "led red_led",
-			summary: "Red 5 mm LED, 623 nm: the manufacturer's SPICE model and ratings. Glows with its computed current.",
+			words: "power supply mains silicon rectifier 1n400x diodes incorporated",
+			summary: "Rectifier diode, 50 V, 1 A: the manufacturer's SPICE model and ratings. Slow to turn off.",
 			source: null,
-			model: "151053RS03000",
+			model: "1N4001",
 			terminals: [[0, 0], [4, 0]],
 			body: [1.4, 2.6],
-			box: [0, -1.3, 4, 0.7],
+			box: [0, -0.7, 4, 0.7],
 			quick: [],
 			values: Parts.#temperature_fields(),
 			about: null,
 			elements: (part, nodes) => Parts.#vendor_diode(part, nodes),
-			symbol: (part, live) => {
-				const glow = live ? Parts.glow(part, live.current) : 0;
-				const light = Models.diodes["151053RS03000"].light;
-				return [{ glow: [2, 0, 1.15], color: Spectrum.color(light.dominant_wavelength), strength: glow }].concat(Parts.#diode_symbol(), [
-					{ line: [[1.7, -0.75], [2.1, -1.15]] },
-					{ line: [[1.8, -1.15], [2.1, -1.15], [2.1, -0.85]] },
-					{ line: [[2.3, -0.75], [2.7, -1.15]] },
-					{ line: [[2.4, -1.15], [2.7, -1.15], [2.7, -0.85]] }
-				]);
-			},
+			symbol: () => Parts.#diode_symbol(),
 			checks: (part, reading) => Parts.#diode_checks(part, reading)
 		},
+		diode_1n5817: {
+			label: "Schottky 1N5817",
+			prefix: 'D',
+			category: "diodes",
+			words: "low forward voltage drop rectifier switching supply diodes incorporated",
+			aliases: "schottky schottky_diode",
+			summary: "Schottky rectifier, 20 V, 1 A, with a low forward voltage: the manufacturer's SPICE model and ratings.",
+			source: null,
+			model: "1N5817",
+			terminals: [[0, 0], [4, 0]],
+			body: [1.4, 2.6],
+			box: [0, -0.7, 4, 0.7],
+			quick: [],
+			values: Parts.#temperature_fields(),
+			about: null,
+			elements: (part, nodes) => Parts.#vendor_diode(part, nodes),
+			symbol: () => Parts.#diode_symbol("schottky"),
+			checks: (part, reading) => Parts.#diode_checks(part, reading)
+		},
+		zener_1n4733a: {
+			label: "Zener 1N4733A",
+			prefix: 'D',
+			category: "diodes",
+			words: "reference regulator clamp 5.1v 5v1 breakdown diodes incorporated",
+			aliases: "zener zener_diode 1n4733",
+			summary: "Zener diode, 5.1 V, 1 W: the manufacturer's SPICE model and ratings. Cathode to +, it holds about 5.1 V.",
+			source: null,
+			model: "1N4733A",
+			pins: ["Anode", "Cathode"],
+			across: { pins: [0, 1], label: "Voltage", text: "the anode minus the cathode" },
+			terminals: [[0, 0], [4, 0]],
+			body: [1.4, 2.6],
+			box: [0, -0.7, 4, 0.7],
+			quick: [],
+			values: Parts.#temperature_fields(),
+			readings: "Voltage: its anode minus its cathode, so about −5.1 V where it regulates. Current: into its anode, negative there. Power: absorbed. Nets: of its anode, then of its cathode.",
+			about: null,
+			elements: (part, nodes) => Parts.#vendor_subcircuit(part, nodes),
+			reading: (part, measure, volts) => Parts.#pin_reading(part, measure, volts),
+			leads: () => [{ terminal: 0, points: [[0, 0], [1.4, 0]] }, { terminal: 1, points: [[4, 0], [2.6, 0]] }],
+			symbol: () => Parts.#diode_symbol("zener"),
+			checks: (part, reading) => Parts.#zener_checks(part, reading)
+		},
+		led_red: Parts.#led_type("red", "151053RS03000", "Red 5 mm LED, 623 nm", "5mm", "led red_led"),
+		// Roadmap step 4.5: more colors. A white LED's color is its datasheet's chromaticity.
+		led_yellow: Parts.#led_type("yellow", "151053YS04500", "Yellow 5 mm LED, 590 nm", "5mm amber", "yellow_led"),
+		led_green: Parts.#led_type("green", "151053GS03000", "Green 5 mm LED, 522 nm", "5mm", "green_led"),
+		led_blue: Parts.#led_type("blue", "151053BS04500", "Blue 5 mm LED, 465 nm", "5mm", "blue_led"),
+		led_white: Parts.#led_type("white", "150060WS75000", "White LED in a 0603 package", "smd lamp light", "white_led"),
 		// Names (roadmap step 2.4): a tag whose tip is its terminal, with the name inside.
 		// Bipolar transistors (roadmap step 4.3): terminal 1 is the base, then the collector and the emitter.
 		npn_2n3904: {
@@ -569,6 +660,10 @@ class Parts {
 			symbol: (part) => Parts.#transistor_symbol(part),
 			checks: (part, reading) => Parts.#transistor_checks(part, reading)
 		},
+		// MOSFETs (roadmap step 4.4): terminal 1 is the gate, then the drain and the source; the body is tied to the source.
+		nmos_2n7000: Parts.#mosfet_type("2N7000", "nmos n-channel small signal logic level switch fairchild zetex", null, "N-channel MOSFET, 60 V, 0.2 A: a vendor's SPICE model and ratings. Its gate switches it with a voltage, and takes no steady current."),
+		nmos_bs170: Parts.#mosfet_type("BS170", "nmos n-channel small signal switch cmos zetex diodes", "bs170p", "N-channel MOSFET, 60 V, 0.27 A, the BS250's partner for CMOS: the manufacturer's SPICE model and ratings."),
+		pmos_bs250: Parts.#mosfet_type("BS250", "pmos p-channel small signal high side switch cmos zetex diodes", "bs250p", "P-channel MOSFET, 45 V, 0.23 A: the manufacturer's SPICE model and ratings. It conducts when its gate is well below its source."),
 		// Operational amplifiers (roadmap step 4.2).
 		opamp_ideal: {
 			label: "Op-amp, ideal",
@@ -619,6 +714,84 @@ class Parts {
 			leads: () => [{ terminal: 0, points: [[0, 0], [1, 0]] }, { terminal: 1, points: [[0, -2], [1, -2]] }, { terminal: 2, points: [[3, -4], [3, -2]] }, { terminal: 3, points: [[3, 2], [3, 0]] }, { terminal: 4, points: [[6, -1], [5, -1]] }],
 			symbol: () => Parts.#opamp_symbol(true),
 			checks: (part, reading) => Parts.#opamp_checks(part, reading)
+		},
+		// Chips (roadmap steps 4.7 and 4.8).
+		regulator_7805: {
+			label: "Regulator 7805",
+			prefix: 'U',
+			category: "chips",
+			words: "voltage regulator linear 5v 78xx l7805 lm7805 mc7805 lm340 power supply ldo",
+			aliases: "7805 l7805 mc7805 voltage_regulator",
+			summary: "Holds 5 V from an input of about 7 to 35 V, up to over 1 A, with dropout, current limit and foldback.",
+			source: null,
+			model: "LM7805",
+			pins: ["Input", "Ground", "Output"],
+			across: { pins: [0, 2], label: "In to out", text: "its input minus its output" },
+			terminals: [[0, 0], [3, 2], [6, 0]],
+			box: [0, -1, 6, 2],
+			caption: [3, -1.7],
+			quick: [],
+			values: Parts.#temperature_fields(),
+			live_rows: () => [
+				{ label: "Output", key: "output", unit: "volt" },
+				{ label: "Input", key: "input", unit: "volt" },
+				{ label: "In to out", key: "voltage", unit: "volt" },
+				{ label: "Into input", key: "terminals", index: 0, unit: "ampere", measured: true },
+				{ label: "Into ground", key: "terminals", index: 1, unit: "ampere", measured: true },
+				{ label: "Into output", key: "terminals", index: 2, unit: "ampere", measured: true },
+				{ label: "Power", key: "power", unit: "watt", measured: true }
+			],
+			readings: "Output and Input: each pin's voltage from the ground pin. In to out: the voltage it drops; below about 2 V it can no longer hold its output. Into input, ground and output: the current into each; they add up to zero, and the output's is negative while it feeds a load. Power: absorbed, what it dissipates as heat. Nets: of its input, ground and output.",
+			about: null,
+			elements: (part, nodes) => Parts.#vendor_subcircuit(part, nodes),
+			reading: (part, measure, volts) => Object.assign(Parts.#pin_reading(part, measure, volts), { output: volts[2] - volts[1], input: volts[0] - volts[1] }),
+			leads: () => [{ terminal: 0, points: [[0, 0], [1, 0]] }, { terminal: 1, points: [[3, 2], [3, 1]] }, { terminal: 2, points: [[6, 0], [5, 0]] }],
+			symbol: () => [
+				{ line: [[1, -1], [5, -1], [5, 1], [1, 1], [1, -1]] },
+				{ line: [[0, 0], [1, 0]] }, { line: [[3, 2], [3, 1]] }, { line: [[6, 0], [5, 0]] },
+				{ text: "IN", at: [1.6, 0], size: 10 }, { text: "GND", at: [3, 0.6], size: 10 }, { text: "OUT", at: [4.3, 0], size: 10 }
+			],
+			checks: (part, reading) => Parts.#regulator_checks(part, reading)
+		},
+		timer_tlc555: {
+			label: "Timer TLC555",
+			prefix: 'U',
+			category: "chips",
+			words: "555 ne555 lmc555 oscillator astable monostable one-shot blink multivibrator texas instruments ti",
+			aliases: "555 ne555 tlc555 lmc555 555_timer timer",
+			summary: "The 555 timer, CMOS: TI's SPICE macromodel. Its panel shows its frequency and pulse beside the datasheet's formulas.",
+			source: null,
+			model: "TLC555",
+			pins: ["Ground", "Trigger", "Output", "Reset", "Control", "Threshold", "Discharge", "Supply"],
+			across: { pins: [7, 0], label: "Supply", text: "its supply pin minus its ground pin" },
+			terminals: [[4, 9], [0, 6], [8, 2], [5, -1], [8, 6], [0, 4], [0, 2], [3, -1]],
+			box: [0, -1, 8, 9],
+			caption: [6.8, -0.9],
+			quick: [],
+			values: Parts.#temperature_fields(),
+			live_rows: () => [
+				{ label: "Output", key: "output", unit: "volt" },
+				{ label: "Supply", key: "voltage", unit: "volt" },
+				{ label: "Frequency", key: "frequency", unit: "text" },
+				{ label: "Duty cycle", key: "duty", unit: "text" },
+				{ label: "High time", key: "high", unit: "text" },
+				{ label: "Into output", key: "terminals", index: 2, unit: "ampere", measured: true },
+				{ label: "Into discharge", key: "terminals", index: 6, unit: "ampere", measured: true },
+				{ label: "Into supply", key: "terminals", index: 7, unit: "ampere", measured: true },
+				{ label: "Power", key: "power", unit: "watt", measured: true }
+			],
+			readings: "Output: its voltage from the ground pin. Supply: its supply pin's. Frequency and Duty cycle: of the output's last whole cycle, between rises through half the supply; High time: its last pulse. After each, where the parts around it are wired as the datasheet's astable or monostable circuit, what the datasheet's formula gives and how far the simulation is from it. The formulas leave out the chip's delays and the discharge transistor's resistance. Into output, discharge and supply: the current into each. Nets: of pins 1 to 8.",
+			about: null,
+			elements: (part, nodes) => Parts.#vendor_subcircuit(part, nodes).concat([{ id: part.id + ".TIME", kind: "timing", nodes: [nodes[2], nodes[0], nodes[7]], pins: nodes }]),
+			reading: (part, measure, volts, elements) => Parts.#timer_reading(part, measure, volts, elements),
+			leads: () => [{ terminal: 0, points: [[4, 9], [4, 8]] }, { terminal: 1, points: [[0, 6], [1, 6]] }, { terminal: 2, points: [[8, 2], [7, 2]] }, { terminal: 3, points: [[5, -1], [5, 0]] }, { terminal: 4, points: [[8, 6], [7, 6]] }, { terminal: 5, points: [[0, 4], [1, 4]] }, { terminal: 6, points: [[0, 2], [1, 2]] }, { terminal: 7, points: [[3, -1], [3, 0]] }],
+			symbol: () => [
+				{ line: [[1, 0], [7, 0], [7, 8], [1, 8], [1, 0]] },
+				{ line: [[4, 9], [4, 8]] }, { line: [[0, 6], [1, 6]] }, { line: [[8, 2], [7, 2]] }, { line: [[5, -1], [5, 0]] }, { line: [[8, 6], [7, 6]] }, { line: [[0, 4], [1, 4]] }, { line: [[0, 2], [1, 2]] }, { line: [[3, -1], [3, 0]] },
+				{ text: "GND", at: [4, 7.5], size: 10 }, { text: "TRIG", at: [1.9, 6], size: 10 }, { text: "OUT", at: [6.2, 2], size: 10 }, { text: "RST", at: [5, 0.6], size: 10 }, { text: "CONT", at: [6, 6], size: 10 }, { text: "THR", at: [1.8, 4], size: 10 }, { text: "DIS", at: [1.7, 2], size: 10 }, { text: "VDD", at: [3, 0.6], size: 10 },
+				{ text: "555", at: [4, 4], size: 19, icon: true }
+			],
+			checks: (part, reading) => Parts.#timer_checks(part, reading)
 		},
 		// SPICE's controlled sources (roadmap step 4.2): terminals 1 and 2 are the control, 3 and 4 the output.
 		vcvs: {
@@ -1320,7 +1493,7 @@ class Parts {
 		const entry = Models.card(definition.model);
 		const card = Object.assign({}, Models.diode_defaults, entry.model);
 		const range = entry.temperature;
-		if (Object.hasOwn(Models.transistors, definition.model) || Object.hasOwn(Models.opamps, definition.model)) return this.#card_lines(entry);
+		if (!Object.hasOwn(Models.diodes, definition.model) || entry.about) return this.#card_lines(entry);
 		const lines = [[entry.kind, ". The manufacturer's SPICE diode model."]];
 		// Roadmap step 3.4: the card's nominal temperature (TNOM), how the model follows temperature, and the datasheet's temperatures.
 		lines.push(["Its parameters hold at its nominal temperature (TNOM): ", { value: range.nominal === null ? Physics.spice_temperature : Physics.kelvin(range.nominal), unit: "kelvin" }, range.nominal === null ? ", SPICE's, as the vendor's file sets none. Reverse leakage is the model's, not the datasheet's." : ", as the vendor's file sets it. Reverse leakage is the model's, not the datasheet's."]);
@@ -1329,7 +1502,8 @@ class Parts {
 		const allows = [" and allows ", { value: range.min, unit: "celsius" }, " to ", { value: range.max, unit: "celsius" }, "; the tool warns outside that range."];
 		lines.push((range.test === null ? ["Its datasheet gives no temperature for its electrical tests"] : ["Its datasheet tests it at ", { value: range.test, unit: "celsius" }, range.test_of ? " (its " + range.test_of + ')' : '']).concat(allows));
 		if (range.note) lines.push([range.note]);
-		if (entry.light) lines.push(["Glow: brightness proportional to the current, full at the datasheet's ", { value: entry.light.test_current, unit: "ampere" }, " test current, an approximation of its intensity curve. Color: the ", { value: entry.light.dominant_wavelength, unit: "meter" }, " dominant wavelength (Spectrum.js)."]);
+		if (card.ikf) lines.push(["Above IKF, ", { value: card.ikf, unit: "ampere" }, ", its current rises half as steeply (high-level injection), as ngspice computes it. PSpice and LTspice, for which the file is written, bend a little differently around that knee and agree well above it."]);
+		if (entry.light) lines.push(this.#light_line(entry));
 		return lines;
 	}
 
@@ -1338,10 +1512,11 @@ class Parts {
 		return line.map((piece) => this.piece_text(piece)).join('');
 	}
 
-	// A piece of a line as text: text as it is; a number rounded (Units.format), a temperature in °C, from kelvin or in it, and a number with no unit alone, its unit's words after it in the line (eV).
+	// A piece of a line as text: text as it is; a number rounded (Units.format), a temperature in °C, from kelvin or in it, and a number with no unit alone, its unit's words after it in the line (eV), one from 0.001 to 1 as a decimal: 0.3, not 300 m.
 	static piece_text(piece) {
 		if (typeof piece === "string") return piece;
 		if (piece.unit === "kelvin") return Units.format(Physics.celsius(piece.value), "none").trim() + " °C";
+		if (piece.unit === "none" && Math.abs(piece.value) >= 1e-3 && Math.abs(piece.value) < 1) return String(Number(piece.value.toPrecision(4)));
 		if (piece.unit === "celsius" || piece.unit === "none") return Units.format(piece.value, "none").trim() + (piece.unit === "celsius" ? " °C" : '');
 		return Units.format(piece.value, piece.unit);
 	}
@@ -1384,7 +1559,7 @@ class Parts {
 	*/
 	static reading(part, results, elements, volts = null) {
 		const definition = this.types[part.type];
-		if (definition.reading) return definition.reading(part, (id) => results.measure(id), volts || definition.terminals.map(() => 0));
+		if (definition.reading) return definition.reading(part, (id) => results.measure(id), volts || definition.terminals.map(() => 0), elements);
 		let current = 0;
 		let power = 0;
 		let voltage = 0;
@@ -1396,6 +1571,12 @@ class Parts {
 			voltage = measured.voltage;
 		}
 		return { voltage: voltage, current: current, power: power };
+	}
+
+	// Whether a part is a push button: closed only while it is held (state, momentary).
+	static momentary(part) {
+		const state = this.types[part.type].state;
+		return Boolean(state && state.momentary);
 	}
 
 	static checks(part, reading) {
@@ -1465,10 +1646,15 @@ class Parts {
 		return { shape: "pulse", v1: low, v2: high, delay: 0, rise: edge, fall: edge, width: width - edge, period: period };
 	}
 
-	// An LED's glow, 0 to 1: proportional to forward current, full at its datasheet's test current (its model card's light, Models.js).
+	/*
+		An LED's glow, 0 to 1 (roadmap step 4.5): its light at this current over its light at its absolute maximum
+		continuous current, so it keeps growing up to there. Its light follows its datasheet's relative-intensity curve
+		(its card's light.intensity, Models.js), or while that is null its current, an approximation model_lines names.
+	*/
 	static glow(part, current) {
-		const light = Models.diodes[this.types[part.type].model].light;
-		return Math.max(0, Math.min(1, current / light.test_current));
+		const card = Models.diodes[this.types[part.type].model];
+		const full = this.#intensity(card.light, card.ratings.forward_current);
+		return Math.max(0, Math.min(1, this.#intensity(card.light, current) / full));
 	}
 
 	// The part's symbol as a small SVG, for the picker's tiles, its categories and its details; a named type's shows its default name.
@@ -1501,12 +1687,14 @@ class Parts {
 	*/
 	static temperature_issue(part, celsius) {
 		const definition = this.types[part.type];
-		const temperature = this.temperature_of(part, celsius);
-		if (temperature === null || !definition.model) return null;
+		if (!definition.model) return null;
+		// A part whose model does not follow temperature is at the circuit's (roadmap step 4.6: a switch, a relay).
+		const follows = this.temperature_of(part, celsius) !== null;
+		const temperature = follows ? this.temperature_of(part, celsius) : celsius;
 		const range = Models.card(definition.model).temperature;
 		if (temperature >= range.min && temperature <= range.max) return null;
 		const piece = (value) => this.piece_text({ value: value, unit: "celsius" });
-		return part.id + " is at " + piece(temperature) + (part.values.temperature === "own" ? " (its own temperature)" : " (the circuit's temperature)") + ", outside the " + piece(range.min) + " to " + piece(range.max) + " its datasheet allows. Its model scales there as SPICE's does, but no datasheet backs it.";
+		return part.id + " is at " + piece(temperature) + (part.values.temperature === "own" ? " (its own temperature)" : " (the circuit's temperature)") + ", outside the " + piece(range.min) + " to " + piece(range.max) + " its datasheet allows. " + (follows ? "Its model scales there as SPICE's does, but no datasheet backs it." : "Its model does not change with temperature, so it does not show what happens there.");
 	}
 
 
@@ -1547,13 +1735,243 @@ class Parts {
 		return Math.max(0.7, this.name_width(this.name_of(part)) / 2 + 0.15);
 	}
 
-	static #diode_symbol() {
+	// A battery's type (roadmap step 4.7), from its size, its card in Models.js, its search words, its aliases and its summary.
+	static #battery_type(size, model, words, aliases, summary) {
+		return {
+			label: "Battery " + size,
+			prefix: "BT",
+			category: "sources",
+			words: "battery " + words,
+			aliases: aliases,
+			summary: summary,
+			source: null,
+			model: model,
+			rotation: 1,
+			terminals: [[0, 0], [4, 0]],
+			body: [1.4, 2.6],
+			box: [0, -0.9, 4, 0.9],
+			quick: [],
+			values: [],
+			about: null,
+			elements: (part, nodes) => [{ id: part.id, kind: "source", type: "voltage", nodes: nodes, waveform: { shape: "dc", value: Models.batteries[model].battery.voltage }, resistance: Models.batteries[model].battery.resistance }],
+			symbol: () => Parts.#battery_symbol(model === "MN1604"),
+			checks: (part, reading) => reading.current > 1e-6 ? [{ level: "rating", message: "It is being charged, with " + Units.format(reading.current, "ampere", 3) + ". This battery is not made to be charged: a real one can leak or burst." }] : []
+		};
+	}
+
+	// A battery's symbol: a long plate for + and a short one for −, two pairs of them for a battery of several cells (IEEE 315).
+	static #battery_symbol(several) {
+		const [first, last] = several ? [1.4, 2.6] : [1.8, 2.2];
+		const shapes = [
+			{ line: [[0, 0], [first, 0]] },
+			{ line: [[last, 0], [4, 0]] },
+			{ line: [[first, -0.75], [first, 0.75]] },
+			{ line: [[last, -0.4], [last, 0.4]] },
+			{ text: '+', at: [first - 0.45, -0.5], icon: true }
+		];
+		if (several) shapes.push({ line: [[1.8, -0.4], [1.8, 0.4]] }, { line: [[2.2, -0.75], [2.2, 0.75]] });
+		return shapes;
+	}
+
+	// A regulator's ratings (roadmap step 4.7): its input, and the heat it sheds without a heat sink; its own current limit bounds the rest.
+	static #regulator_checks(part, reading) {
+		const ratings = Models.card(this.types[part.type].model).ratings;
+		const issues = [];
+		this.#past(issues, "Input voltage", reading.input, ratings.supply_input_voltage, "volt");
+		if (reading.input < -0.5) issues.push({ level: "maximum", message: "Its input is below its ground: the supply is the wrong way round. A real one would be destroyed." });
+		if (reading.power > ratings.power_without_heat_sink) issues.push({ level: "rating", message: "Dissipates " + Units.format(reading.power, "watt", 3) + ". Without a heat sink it takes " + Units.format(ratings.power_without_heat_sink, "watt", 3) + " in 25 °C air; past that a real one shuts down, which is not modeled." });
+		return issues;
+	}
+
+	/*
+		A timer's reading (roadmap step 4.8): its pins', its output's voltage, and as texts its frequency, duty cycle and
+		high time as the engine timed them (Devices.js, Timing), each with, on a second line, the datasheet's
+		formula and the difference from it where Circuit.compile found the datasheet's circuit around it (design, on the element that times it).
+	*/
+	static #timer_reading(part, measure, volts, elements) {
+		const timed = measure(part.id + ".TIME");
+		const period = timed ? timed.voltage : 0;
+		const high = timed ? timed.second : 0;
+		let design = {};
+		for (const element of elements || []) {
+			if (element.id !== part.id + ".TIME") continue;
+			design = element.design || {};
+			break;
+		}
+		const text = (value, formula, unit) => {
+			const parts = [value > 0 ? Units.readout(value, unit, 4) : '–'];
+			if (formula) parts.push("formula " + Units.readout(formula, unit, 4) + (value > 0 ? " (" + (value >= formula ? '+' : '−') + (100 * Math.abs(value / formula - 1)).toFixed(2) + " %)" : ''));
+			return parts.join('\n');
+		};
+		return Object.assign(this.#pin_reading(part, measure, volts), {
+			output: volts[2] - volts[0],
+			frequency: text(period > 0 ? 1 / period : 0, design.frequency, "hertz"),
+			duty: text(period > 0 && high > 0 && high < period ? 100 * high / period : 0, design.duty, "percent"),
+			high: text(high, design.high, "second")
+		});
+	}
+
+	/*
+		A timer's ratings: its supply's voltage and its output's current, either way. Its discharge pin is left out: it
+		empties a capacitor each cycle, at a peak that the macromodel's 5 Ω sets, not the chip's own transistor.
+	*/
+	static #timer_checks(part, reading) {
+		const ratings = Models.card(this.types[part.type].model).ratings;
+		const issues = [];
+		this.#past(issues, "Supply voltage", reading.voltage, ratings.chip_supply_voltage, "volt");
+		if (reading.voltage < -0.5) issues.push({ level: "maximum", message: "Its supply is the wrong way round. A real one would be destroyed." });
+		this.#past(issues, "Current into the output", reading.terminals[2], ratings.sink_current, "ampere");
+		this.#past(issues, "Current out of the output", -reading.terminals[2], ratings.source_current, "ampere");
+		return issues;
+	}
+
+	// A push button's symbol: two contacts and a bar above them, on them while it is pressed.
+	static #button_symbol(closed) {
+		const bar = closed ? -0.14 : -0.6;
+		return [
+			{ line: [[0, 0], [1.2, 0]] },
+			{ line: [[2.8, 0], [4, 0]] },
+			{ circle: [1.2, 0, 0.12] },
+			{ circle: [2.8, 0, 0.12] },
+			{ line: [[1.05, bar], [2.95, bar]] },
+			{ line: [[2, bar], [2, bar - 0.45]] }
+		];
+	}
+
+	// The value field of a part whose contacts bounce (roadmap step 4.6): the seed of its bounces (Devices.js, Contact).
+	static #bounce_fields() {
+		return [{ key: "pattern", label: "Bounce pattern", unit: "none", initial: 1, min: 0, max: 1e6, dc: false, aliases: "seed", hint: "Any number: the seed of the generator that makes up when its contacts part and meet as they bounce. The same number gives the same bounces every run; another gives others. A datasheet gives only how long bouncing lasts, never the pattern." }];
+	}
+
+	// Contacts' ratings (roadmap step 4.6), of readings of one contact each: its current either way, and its voltage while it is open.
+	static #contact_checks(part, contacts) {
+		const ratings = Models.card(this.types[part.type].model).ratings;
+		const issues = [];
+		let current = 0;
+		let voltage = 0;
+		for (const contact of contacts) {
+			current = Math.max(current, Math.abs(contact.current));
+			voltage = Math.max(voltage, Math.abs(contact.voltage));
+		}
+		this.#past(issues, "Contact current", current, ratings.contact_current, "ampere");
+		this.#past(issues, "The voltage across an open contact", voltage, ratings.contact_voltage, "volt");
+		return issues;
+	}
+
+	static #relay_reading(part, measure, volts) {
+		const coil = measure(part.id + ".L");
+		const contacts = [];
+		for (const suffix of ["1C", "1O", "2C", "2O"]) {
+			const contact = measure(part.id + '.' + suffix);
+			if (contact) contacts.push(contact);
+		}
+		const operated = Boolean(coil && coil.second);
+		return Object.assign(this.#pin_reading(part, measure, volts), { operated: operated, armature: operated ? "Operated" : "At rest", contacts: contacts });
+	}
+
+	static #relay_rows() {
+		return [
+			{ label: "Armature", key: "armature", unit: "text" },
+			{ label: "Coil", key: "voltage", unit: "volt" },
+			{ label: "Into coil", key: "terminals", index: 0, unit: "ampere", measured: true },
+			{ label: "Into common 1", key: "terminals", index: 2, unit: "ampere", measured: true },
+			{ label: "Into common 2", key: "terminals", index: 5, unit: "ampere", measured: true },
+			{ label: "Power", key: "power", unit: "watt", measured: true }
+		];
+	}
+
+	// A relay's ratings: its contacts', and its coil's by the current that heats it, so its spike when it is cut is no fault.
+	static #relay_checks(part, reading) {
+		const card = Models.card(this.types[part.type].model);
+		const issues = this.#contact_checks(part, reading.contacts);
+		this.#past(issues, "Coil voltage", Math.abs(reading.terminals[0]) * card.coil.resistance, card.ratings.coil_voltage, "volt");
+		return issues;
+	}
+
+	// The leads of one changeover contact, from its common's terminal: its normally closed one follows it, then its normally open one.
+	static #pole_leads(common) {
+		const [x] = this.types.relay_g5v2.terminals[common];
+		return [{ terminal: common, points: [[x, 4], [x, 2.8]] }, { terminal: common + 1, points: [[x - 1, 0], [x - 1, 1.1]] }, { terminal: common + 2, points: [[x + 1, 0], [x + 1, 1.1]] }];
+	}
+
+	// A relay's symbol: its coil, a box with a stroke across it (IEC 60617), and two changeover contacts, their arms on the normally closed side at rest and on the other operated.
+	static #relay_symbol(operated) {
+		const shapes = [
+			{ line: [[0, 0], [0, 1.2]] },
+			{ line: [[0, 4], [0, 2.8]] },
+			{ line: [[-0.6, 1.2], [0.6, 1.2], [0.6, 2.8], [-0.6, 2.8], [-0.6, 1.2]] },
+			{ line: [[-0.6, 2.4], [0.6, 1.6]] }
+		];
+		for (const x of [5, 9]) {
+			shapes.push({ line: [[x, 4], [x, 2.8]] }, { circle: [x, 2.8, 0.12] }, { line: [[x - 1, 0], [x - 1, 1.1]] }, { circle: [x - 1, 1.1, 0.12] }, { line: [[x + 1, 0], [x + 1, 1.1]] }, { circle: [x + 1, 1.1, 0.12] });
+			shapes.push({ line: [[x, 2.8], [operated ? x + 0.94 : x - 0.94, 1.2]] });
+		}
+		return shapes;
+	}
+
+	// A diode's symbol; kind: "schottky", whose cathode's bar ends in hooks, or "zener", whose bar's ends are bent (IEEE 315, 8.5).
+	static #diode_symbol(kind = null) {
+		let bar = [[2.6, -0.55], [2.6, 0.55]];
+		if (kind === "schottky") bar = [[2.35, -0.35], [2.35, -0.55], [2.6, -0.55], [2.6, 0.55], [2.85, 0.55], [2.85, 0.35]];
+		if (kind === "zener") bar = [[2.35, -0.7], [2.6, -0.55], [2.6, 0.55], [2.85, 0.7]];
 		return [
 			{ line: [[0, 0], [1.4, 0]] },
 			{ line: [[2.6, 0], [4, 0]] },
 			{ line: [[1.4, -0.55], [1.4, 0.55], [2.6, 0], [1.4, -0.55]] },
-			{ line: [[2.6, -0.55], [2.6, 0.55]] }
+			{ line: bar }
 		];
+	}
+
+	// An LED's type (roadmap step 4.5), from its color's name, its card in Models.js, what it is, its search words and its aliases.
+	static #led_type(color, model, what, words, aliases) {
+		return {
+			label: "LED " + color,
+			prefix: 'D',
+			category: "diodes",
+			words: "light emitting diode " + words,
+			// led, a generic name, stays the red LED's (decided in roadmap step 4.5, when a second LED came): files that say LED open as they did.
+			aliases: aliases,
+			summary: what + ": the manufacturer's SPICE model and ratings. Glows with its computed current.",
+			source: null,
+			model: model,
+			terminals: [[0, 0], [4, 0]],
+			body: [1.4, 2.6],
+			box: [0, -1.3, 4, 0.7],
+			quick: [],
+			values: Parts.#temperature_fields(),
+			about: null,
+			elements: (part, nodes) => Parts.#vendor_diode(part, nodes),
+			symbol: (part, live) => {
+				const light = Models.diodes[model].light;
+				const shown = light.chromaticity ? Spectrum.chromaticity(light.chromaticity) : Spectrum.color(light.dominant_wavelength);
+				return [{ glow: [2, 0, 1.15], color: shown, strength: live ? Parts.glow(part, live.current) : 0 }].concat(Parts.#diode_symbol(), [
+					{ line: [[1.7, -0.75], [2.1, -1.15]] },
+					{ line: [[1.8, -1.15], [2.1, -1.15], [2.1, -0.85]] },
+					{ line: [[2.3, -0.75], [2.7, -1.15]] },
+					{ line: [[2.4, -1.15], [2.7, -1.15], [2.7, -0.85]] }
+				]);
+			},
+			checks: (part, reading) => Parts.#diode_checks(part, reading)
+		};
+	}
+
+	// An LED's light at a current, over that at its test current: along its datasheet's curve, light.intensity, [[current, light]] from 0 up, straight between its points and on past its last; proportional to the current while there is none.
+	static #intensity(light, current) {
+		const curve = light.intensity;
+		if (!curve) return current / light.test_current;
+		let index = 1;
+		while (index < curve.length - 1 && current > curve[index][0]) index++;
+		const [from, to] = [curve[index - 1], curve[index]];
+		return from[1] + (to[1] - from[1]) * (current - from[0]) / (to[0] - from[0]);
+	}
+
+	// What an LED's card says of its light, for model_lines.
+	static #light_line(entry) {
+		const light = entry.light;
+		const full = [", full at its ", { value: entry.ratings.forward_current, unit: "ampere" }, " absolute maximum. "];
+		const bright = light.intensity ? ["Glow: brightness along its datasheet's relative-intensity curve"] : ["Glow: brightness proportional to the current, an approximation of its datasheet's intensity curve"];
+		const color = light.chromaticity ? ["Color: its datasheet's chromaticity, x ", { value: light.chromaticity[0], unit: "none" }, " and y ", { value: light.chromaticity[1], unit: "none" }, " in the CIE's diagram, at every current."] : ["Color: the ", { value: light.dominant_wavelength, unit: "meter" }, " dominant wavelength (Spectrum.js)."];
+		return bright.concat(full, color);
 	}
 
 	// The vendor's subcircuit: the diode model between the terminals, plus its parallel resistor when the file has one.
@@ -1569,10 +1987,22 @@ class Parts {
 		const issues = [];
 		const forward = reading.current;
 		const reverse = -reading.voltage;
+		// A rectifier's current is rated by its average over a cycle, which one reading is not, and one surge.
+		if (forward > ratings.surge_forward_current) this.#past(issues, "Forward current, even in one surge,", forward, ratings.surge_forward_current, "ampere");
+		else if (forward > ratings.average_forward_current) issues.push({ level: "rating", message: "Carries " + Units.format(forward, "ampere", 3) + " now. Its average over a cycle must stay within " + Units.format(ratings.average_forward_current, "ampere", 3) + " (" + ratings.average_condition + ")." });
 		if (ratings.peak_forward_current && forward > ratings.peak_forward_current) issues.push({ level: "maximum", message: "Forward current " + Units.format(forward, "ampere", 3) + " exceeds the absolute maximum peak of " + Units.format(ratings.peak_forward_current, "ampere", 3) + " (" + ratings.peak_condition + "). It may be destroyed." });
 		else if (forward > ratings.forward_current) issues.push({ level: "maximum", message: "Forward current " + Units.format(forward, "ampere", 3) + " exceeds the absolute maximum continuous " + Units.format(ratings.forward_current, "ampere", 3) + '.' + (ratings.peak_forward_current ? " Only short pulses up to " + Units.format(ratings.peak_forward_current, "ampere", 3) + " are allowed (" + ratings.peak_condition + ")." : '') });
 		if (reverse > ratings.reverse_voltage) issues.push({ level: "maximum", message: "Reverse voltage " + Units.format(reverse, "volt", 3) + " exceeds the absolute maximum of " + Units.format(ratings.reverse_voltage, "volt", 3) + '.' });
 		if (ratings.power && reading.power > ratings.power) issues.push({ level: "maximum", message: "Dissipates " + Units.format(reading.power, "watt", 3) + ", over the absolute maximum " + Units.format(ratings.power, "watt", 3) + '.' });
+		return issues;
+	}
+
+	// A Zener diode's ratings (roadmap step 4.5): its dissipation either way, which bounds its Zener current to P / VZ, and one surge.
+	static #zener_checks(part, reading) {
+		const ratings = Models.diodes[this.types[part.type].model].ratings;
+		const issues = [];
+		this.#past(issues, "Zener current, even in one surge,", -reading.current, ratings.zener_surge_current, "ampere");
+		this.#past(issues, "Dissipation,", reading.power, ratings.power, "watt");
 		return issues;
 	}
 
@@ -1581,11 +2011,15 @@ class Parts {
 		return (range.test === null ? ["Its datasheet gives no temperature for its electrical tests"] : ["Its datasheet tests it at ", { value: range.test, unit: "celsius" }, range.test_of ? " (its " + range.test_of + ')' : '']).concat([" and allows ", { value: range.min, unit: "celsius" }, " to ", { value: range.max, unit: "celsius" }, "; the tool warns outside that range."]);
 	}
 
-	// What a transistor's or an op-amp's card says of its model (roadmap steps 4.2 and 4.3), as model_lines.
+	// What the card of a part other than a simple diode says of its model (roadmap steps 4.2 to 4.4), as model_lines: its own lines (about) where it has them.
 	static #card_lines(entry) {
 		const range = entry.temperature;
 		const lines = [];
-		if (entry.file) {
+		if (entry.about) {
+			lines.push([entry.kind, ". "].concat(entry.about[0]));
+			for (const line of entry.about.slice(1)) lines.push([].concat(line));
+		}
+		else if (entry.file) {
 			lines.push([entry.kind, ". The manufacturer's SPICE macromodel, ", entry.file, ": a small circuit of transistors, diodes and controlled sources that behaves as the part does at its pins, not the part's own circuit. All of it is simulated."]);
 			lines.push(["It models gain and bandwidth, slew rate, offset voltage and current, bias current, common-mode error, supply current, and the output's voltage and current limits. Not modeled: noise, spread from part to part, and damage."]);
 		}
@@ -1621,7 +2055,8 @@ class Parts {
 		How each element of a type with named pins carries current into them, found once per type from its elements with
 		each pin a node of its own: [{ suffix, flows: [{ terminal, quantity, sign }] }], suffix what the element's id adds to
 		the part's. A two-terminal element's current enters its first node and leaves by its second; a transistor's current
-		enters its collector, its second its base, and both leave by its emitter; control nodes carry none.
+		enters its collector or drain, its second its base or gate, and both leave by its emitter or by its source, to which
+		a MOSFET's bulk is tied; control nodes carry none.
 	*/
 	static #pin_signs(type) {
 		if (this.#signs.has(type)) return this.#signs.get(type);
@@ -1631,7 +2066,7 @@ class Parts {
 		for (let index = 0; index < definition.terminals.length; index++) pins.push("pin " + index);
 		const list = [];
 		for (const element of definition.elements(part, pins)) {
-			const ways = element.kind === "bjt" ? [[0, "current", 1], [1, "second", 1], [2, "current", -1], [2, "second", -1]] : [[0, "current", 1], [1, "current", -1]];
+			const ways = element.kind === "bjt" || element.kind === "mosfet" ? [[0, "current", 1], [1, "second", 1], [2, "current", -1], [2, "second", -1]] : [[0, "current", 1], [1, "current", -1]];
 			const flows = [];
 			for (const [place, quantity, sign] of ways) {
 				const terminal = pins.indexOf(element.nodes[place]);
@@ -1650,6 +2085,50 @@ class Parts {
 			{ label: "Into C", key: "terminals", index: 1, unit: "ampere", measured: true },
 			{ label: "Into B", key: "terminals", index: 0, unit: "ampere", measured: true },
 			{ label: "Into E", key: "terminals", index: 2, unit: "ampere", measured: true },
+			{ label: "Power", key: "power", unit: "watt", measured: true }
+		];
+	}
+
+	/*
+		A MOSFET's type (roadmap step 4.4), from the name of its card in Models.js, its search words, its aliases or null,
+		and its summary: they differ in nothing else.
+	*/
+	static #mosfet_type(model, words, aliases, summary) {
+		const type = {
+			label: "MOSFET " + model,
+			prefix: 'Q',
+			category: "transistors",
+			words: words + " mosfet fet transistor",
+			summary: summary,
+			source: null,
+			model: model,
+			pins: ["Gate", "Drain", "Source"],
+			across: { pins: [1, 2], label: "D to S", text: "the drain minus the source" },
+			terminals: [[0, 0], [2, -2], [2, 2]],
+			box: [0, -2, 2.6, 2],
+			caption: [4.2, 0.6],
+			quick: [],
+			values: Parts.#temperature_fields(),
+			live_rows: () => Parts.#mosfet_rows(),
+			readings: "D to S: the drain's voltage minus the source's. G to S: the gate's minus the source's. Into D, G and S: the current into each; they add up to zero. Into G flows only while its gate charges or discharges. Power: absorbed. Nets: of its gate, drain and source. A P-channel's voltages and currents are the other way round: negative while it conducts.",
+			about: null,
+			elements: (part, nodes) => Parts.#vendor_subcircuit(part, [nodes[1], nodes[0], nodes[2]]),
+			reading: (part, measure, volts) => Object.assign(Parts.#pin_reading(part, measure, volts), { vgs: volts[0] - volts[2] }),
+			leads: () => [{ terminal: 0, points: [[0, 0], [0.95, 0]] }, { terminal: 1, points: [[2, -2], [2, -0.7]] }, { terminal: 2, points: [[2, 2], [2, 0.7]] }],
+			symbol: (part) => Parts.#mosfet_symbol(part),
+			checks: (part, reading) => Parts.#mosfet_checks(part, reading)
+		};
+		if (aliases) type.aliases = aliases;
+		return type;
+	}
+
+	static #mosfet_rows() {
+		return [
+			{ label: "D to S", key: "voltage", unit: "volt" },
+			{ label: "G to S", key: "vgs", unit: "volt" },
+			{ label: "Into D", key: "terminals", index: 1, unit: "ampere", measured: true },
+			{ label: "Into G", key: "terminals", index: 0, unit: "ampere", measured: true },
+			{ label: "Into S", key: "terminals", index: 2, unit: "ampere", measured: true },
 			{ label: "Power", key: "power", unit: "watt", measured: true }
 		];
 	}
@@ -1681,12 +2160,12 @@ class Parts {
 		];
 	}
 
-	// A vendor's subcircuit (roadmap steps 4.1 and 4.2) with its pins on nodes, every transistor and diode in it at the part's own temperature while it has one.
+	// A vendor's subcircuit (roadmap steps 4.1 and 4.2) with its pins on nodes, in the order of the card's pins, every transistor and diode in it at the part's own temperature while it has one.
 	static #vendor_subcircuit(part, nodes) {
 		const elements = Spice.part(Models.card(this.types[part.type].model), part.id, nodes).elements;
 		const own = this.#own_temperature(part);
 		for (const element of elements)
-			if (element.kind === "bjt" || element.kind === "diode") Object.assign(element, own);
+			if (element.kind === "bjt" || element.kind === "mosfet" || element.kind === "diode") Object.assign(element, own);
 		return elements;
 	}
 
@@ -1705,6 +2184,24 @@ class Parts {
 			{ line: [[1.1, -0.35], [2, -1.05], [2, -2]] },
 			{ line: [[1.1, 0.35], [2, 1.05], [2, 2]] },
 			{ line: [side(1), to, side(-1), side(1)] }
+		];
+	}
+
+	// An enhancement MOSFET's symbol: a circle, the gate, a channel in three pieces, since it conducts only once the gate makes it, and the body tied to the source, its arrow into an N-channel's and out of a P-channel's (IEEE 315, 8.6).
+	static #mosfet_symbol(part) {
+		const inward = Models.card(this.types[part.type].model).channel === "NMOS";
+		const [tip, tail] = inward ? [1.3, 1.62] : [1.8, 1.48];
+		return [
+			{ circle: [1.5, 0, 1.1] },
+			{ line: [[0, 0], [0.95, 0]] },
+			{ line: [[0.95, -0.7], [0.95, 0.7]] },
+			{ line: [[1.25, -0.9], [1.25, -0.5]] },
+			{ line: [[1.25, -0.2], [1.25, 0.2]] },
+			{ line: [[1.25, 0.5], [1.25, 0.9]] },
+			{ line: [[1.25, -0.7], [2, -0.7], [2, -2]] },
+			{ line: [[1.25, 0.7], [2, 0.7], [2, 2]] },
+			{ line: [[1.25, 0], [2, 0], [2, 0.7]] },
+			{ line: [[tail, -0.17], [tip, 0], [tail, 0.17], [tail, -0.17]] }
 		];
 	}
 
@@ -1763,6 +2260,20 @@ class Parts {
 		this.#past(issues, "Collector-emitter voltage", vce, ratings.collector_emitter_voltage, "volt");
 		this.#past(issues, "Collector-base voltage", vce - vbe, ratings.collector_base_voltage, "volt");
 		this.#past(issues, "Emitter-base voltage", -vbe, ratings.emitter_base_voltage, "volt");
+		this.#past(issues, "Dissipation,", reading.power, ratings.power, "watt");
+		return issues;
+	}
+
+	// A MOSFET's ratings (roadmap step 4.4): its drain's voltage the way its channel counts it, its gate's and its current either way, the body diode's included.
+	static #mosfet_checks(part, reading) {
+		const card = Models.card(this.types[part.type].model);
+		const ratings = card.ratings;
+		const current = Math.abs(reading.terminals[1]);
+		const issues = [];
+		if (current > ratings.pulsed_drain_current) this.#past(issues, "Drain current, even pulsed,", current, ratings.pulsed_drain_current, "ampere");
+		else if (current > ratings.drain_current) issues.push({ level: "maximum", message: "Drain current " + Units.format(current, "ampere", 3) + " exceeds the absolute maximum continuous " + Units.format(ratings.drain_current, "ampere", 3) + ". Only short pulses up to " + Units.format(ratings.pulsed_drain_current, "ampere", 3) + " are allowed." });
+		this.#past(issues, "Drain-source voltage", (card.channel === "PMOS" ? -1 : 1) * reading.voltage, ratings.drain_source_voltage, "volt");
+		this.#past(issues, "Gate-source voltage", Math.abs(reading.vgs), ratings.gate_source_voltage, "volt");
 		this.#past(issues, "Dissipation,", reading.power, ratings.power, "watt");
 		return issues;
 	}

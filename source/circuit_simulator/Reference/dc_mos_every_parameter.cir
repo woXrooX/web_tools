@@ -1,0 +1,14 @@
+* No real part: level 1 with body effect, resistances and junctions, its bulk at -1.5 V, drain from -2 to 6 V, both ways through the channel
+V1 1 0 0
+V2 2 0 0
+V3 3 0 -1.5
+M1 1 2 0 3 MEV W=40u L=5u
+.model MEV NMOS(VTO=1.1 KP=3E-4 GAMMA=0.6 PHI=0.7 LAMBDA=0.02 RD=20 RS=15 CBD=4P CBS=6P IS=2E-14 PB=0.85 MJ=0.4 FC=0.45)
+.options reltol=1e-9 vntol=1e-12 abstol=1e-15 chgtol=1e-14 gmin=1e-12 trtol=7 temp=27 tnom=27
+.dc V1 -2 6 0.1 V2 1 5 1
+.control
+set numdgt=12
+run
+wrdata out.txt i(V1) i(V3)
+.endc
+.end

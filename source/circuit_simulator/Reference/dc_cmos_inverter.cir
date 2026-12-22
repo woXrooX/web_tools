@@ -1,0 +1,36 @@
+* CMOS inverter of a BS250 and a BS170 from 10 V: its transfer curve and supply current
+V1 1 0 10
+V2 2 0 0
+X1 3 2 1 PBS250
+X2 3 2 0 PBS170
+RL 3 0 1MEG
+* Diodes Incorporated, BS250P Spice Model v1.0, 19/3/03 (JavaScript/Models.js)
+.subckt PBS250 D G S
+M1 D 2 S S MBS250
+RG G 2 160
+RL D S 1.2E8
+C1 2 S 47E-12
+C2 D 2 10E-12
+D1 D S DBS250
+.model MBS250 PMOS(VTO=-3.193 RS=2.041 RD=0.697 IS=1E-15 KP=0.277 CBD=105E-12 PB=1 LAMBDA=1.2E-2)
+.model DBS250 D(IS=2E-13 RS=0.309)
+.ends
+* Diodes Incorporated, BS170P Spice Model v1.1, 3/5/00 (JavaScript/Models.js)
+.subckt PBS170 D G S
+M1 D 2 S S N3306M
+RG G 2 270
+RL D S 1.2E8
+C1 2 S 28E-12
+C2 D 2 3E-12
+D1 S D N3306D
+.model N3306M NMOS(VTO=1.824 RS=1.572 RD=1.436 IS=1E-15 KP=.1233 CBD=35E-12 PB=1)
+.model N3306D D(IS=5E-12 RS=.768)
+.ends
+.options reltol=1e-9 vntol=1e-12 abstol=1e-15 chgtol=1e-14 gmin=1e-12 trtol=7 temp=27 tnom=27
+.dc V2 0 10 0.05
+.control
+set numdgt=12
+run
+wrdata out.txt v(3) i(V1)
+.endc
+.end

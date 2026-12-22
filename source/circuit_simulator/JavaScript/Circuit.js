@@ -173,7 +173,13 @@ class Circuit {
 		{ id: "instruments", name: "Bench instruments", about: "A 10 V bench supply across two dividers of 10 MΩ and 10 MΩ: the Keysight 34461A, whose 10 MΩ input loads the middle, reads 3.33333 V, where the ideal meter reads 5.00000 V. A 5 V supply limited to 100 mA feeds a 100 Ω variable resistor through the 34461A on its 100 mA range: 58.8235 mA in constant voltage (CV); drag the wiper below 45 % and the supply holds 100 mA instead (CC). On its 10 kΩ range the 34461A reads 4.7 kΩ as 4.70000 kΩ. Two Keysight 33500B generators set to 1 Vpp for a 50 Ω load: into 50 Ω the scope shows 1 Vpp (P1), into 1 MΩ twice that (P2).", build: () => Circuit.#instruments_example() },
 		{ id: "sweep", name: "DC sweep and I–V curve", about: "A 5 V source through R1 into a red LED, its current (P1) and voltage (P2) probed. Sweep, at the bottom right, steps V1 from 0 to 5 V, a curve for R1 = 200, 300 and 400 Ω: below 1.4 V the LED carries less than 0.1 mA, and at 5 V 15.4, 10.4 and 7.9 mA, at 1.91, 1.87 and 1.84 V. Select D1 and press Show its I–V curve in its panel: the curve tracer draws its current against its voltage, the LED alone.", build: () => Circuit.#sweep_example() },
 		{ id: "temperature", name: "Temperature", about: "Three 1 mA sources: into a 1N4148 at the circuit's temperature (D1), into a 1N4148 held at 85 °C, its own (D2), and into 1 kΩ with a TC1 of 1000 ppm/K (R1). Sweep steps the circuit's temperature from −40 °C to 125 °C: D1's forward voltage falls about 1.9 mV/K, from 736 mV to 417 mV; D2 stays at 496 mV, which D1 reaches at 85 °C; R1's 1 V at 27 °C goes from 933 mV to 1.098 V. Set the circuit's temperature under the time, at the top.", build: () => Circuit.#temperature_example() },
+		{ id: "diodes", name: "Rectifiers, a Zener and LED colors", about: "One 5 V sine through a 1N4001 (P2) and a 1N5817 (P3), each into 1 kΩ: the silicon rectifier's output peaks at 4.33 V, the Schottky's at 4.91 V. A 1N4733A holds 5.05 V (P4) across 1 kΩ from 9 V through 150 Ω. Then an LED of each color from 5 V, each from its manufacturer's model: at about 20 mA red drops 1.94 V, yellow 2.10 V, green 3.38 V and blue 2.70 V.", build: () => Circuit.#diode_example() },
 		{ id: "transistors", name: "Transistor amplifier and switch", about: "A 2N3904 as a common-emitter amplifier: AMP rests at 5.67 V and turns 2 mV at IN into about 0.44 V each way, upside down, a gain of about 220. A 2N2222A as a switch: 5 V through 1 kΩ into its base brings its collector, SW, down to about 40 mV, and the red LED carries 20.1 mA. Select a transistor for its currents and its manufacturer's model and ratings.", build: () => Circuit.#transistor_example() },
+		{ id: "cmos", name: "CMOS inverter and NAND gate", about: "Logic from pairs of a P-channel BS250 and an N-channel BS170 on 5 V, fed A, 1 kHz, and B, 500 Hz. Left, an inverter: OUT (P3) is A upside down. Right, a NAND gate: P4 is low only while A and B are both high. One transistor of each pair is always off, so at rest the whole circuit draws less than 1 µA from V1; it takes current, tens of milliamperes for some nanoseconds, only when an output switches and charges its 100 pF.", build: () => Circuit.#cmos_example() },
+		{ id: "relay", name: "Relay and a bouncing button", about: "A 5 V relay, K1, whose coil a BS170 switches, with a 1N4001 across it. The coil's current (P2) takes a few milliseconds to rise, and when Q1 lets go it flows on through D1, so K1 lets go only 3.7 ms later. K1's contact lights the red LED at rest and the green one operated. S1 is a real push button, Omron's B3F-1000, with a 10 kΩ pull-up: while the circuit runs, hold it and look at P3, its net KEY: it bounces for up to 5 ms, both ways.", build: () => Circuit.#relay_example() },
+		{ id: "regulator", name: "Batteries and a 5 V regulator", about: "A fresh 9 V battery, BT1, feeds a 7805, U1. Close S1: the load takes 340 mA in place of 111 mA from the battery, whose internal resistance drops IN (P1) from 9.40 V to 8.99 V, while OUT (P2) stays at 5.00 V. On the right four AA cells give 6.31 V (P3), too little for U2, which needs about 2 V more than its 5 V: its output (P4) falls to 4.66 V. The batteries stay fresh: their discharge is not modeled.", build: () => Circuit.#regulator_example() },
+		{ id: "astable", name: "555 timer: an oscillator", about: "A TLC555 as its datasheet's astable circuit: C1 charges through R1 and R2 to 2/3 of 5 V and empties through R2 to 1/3 (P2), again and again, and the output (P1) lights D1 while it is low. Select U1 and run: its panel puts its frequency, duty cycle and high time beside what the datasheet's formulas give, 687.1 Hz, 52.38 % and 762.3 µs, with the difference.", build: () => Circuit.#astable_example() },
+		{ id: "monostable", name: "555 timer: one pulse", about: "A TLC555 as its datasheet's monostable circuit: each time V2 pulls TRIG (P1) low, C1 charges through R1 (P2) and the output (P3) stays high until it reaches 2/3 of 5 V, then U1 empties it. Select U1 and run: its high time stands beside the datasheet's 1.1 R C, 1.1 ms.", build: () => Circuit.#monostable_example() },
 		{ id: "opamps", name: "Op-amps, ideal and LM741", about: "The same inverting amplifier twice, 1 kΩ and 10 kΩ, a gain of −10, fed 1 V at 20 kHz. The ideal op-amp, P2, gives 10 V each way. The LM741, P3, cannot: its output moves at most about 0.3 V in a microsecond (its slew rate), so it draws a triangle of about 3.9 V. Set V1 to 100 Hz and the two agree within 25 mV.", build: () => Circuit.#opamp_example() },
 		{ id: "sources", name: "Controlled and behavioral sources", about: "B1 squares the voltage of the net IN, by its expression V(IN) * V(IN): a 1 V sine at 1 kHz comes out as 0 to 1 V at 2 kHz. E1 gives −2 times IN. F1 doubles the 5 mA that V2 and R3 send through its control: 10 mA through R4, which drops 1 V. Tap an expression or a gain on the board to change it.", build: () => Circuit.#source_example() }
 	];
@@ -775,6 +781,7 @@ class Circuit {
 			part_elements.set(part.id, list);
 			elements.push(...list);
 		}
+		this.#design(elements);
 		const node_of = new Map();
 		const group_of = new Map();
 		for (const key of points.keys()) {
@@ -799,6 +806,43 @@ class Circuit {
 			if (issue) temperature_warnings.push({ message: issue, nodes: [], elements: [part.id] });
 		}
 		return Object.assign({ netlist: { node_count: netlist.node_count, elements: netlist.elements, temperature: Physics.kelvin(celsius) }, node_of: node_of, group_of: group_of, part_nodes: part_nodes, part_elements: part_elements, open_parts: open_parts, segments: segments, components: components, has_ground: ground_roots.size > 0, temperature_warnings: temperature_warnings }, names);
+	}
+
+	/*
+		What the datasheet's formulas give for each 555 timer wired as its astable or its monostable circuit (roadmap step
+		4.8), put on the element that times its output (Devices.js, Timing) as design: { frequency, duty, high }, duty in
+		percent. TLC555 datasheet, Rev. K, 6.3.2: high for 0.693 (RA + RB) C and low for 0.693 RB C, with RA from the supply
+		to the discharge pin, RB from there to the threshold and trigger pins and C from them to ground; 6.3.1: high for
+		1.1 RA C, with RA from the supply to the discharge and threshold pins and C from them to ground. Another circuit, or
+		one with more than one such part in a place, gets none.
+	*/
+	static #design(elements) {
+		const joins = (element, a, b) => (element.nodes[0] === a && element.nodes[1] === b) || (element.nodes[0] === b && element.nodes[1] === a);
+		// The value of the one part of a kind between two pins, or 0.
+		const between = (owner, kind, key, a, b) => {
+			let value = 0;
+			let count = 0;
+			for (const element of elements) {
+				if (element.kind !== kind || element.part === owner || !joins(element, a, b)) continue;
+				value = element[key];
+				count++;
+			}
+			return count === 1 ? value : 0;
+		};
+		for (const element of elements) {
+			if (element.kind !== "timing") continue;
+			const [ground, trigger, , , , threshold, discharge, supply] = element.pins;
+			const capacitance = between(element.part, "capacitor", "capacitance", threshold, ground);
+			const first = between(element.part, "resistor", "resistance", supply, discharge);
+			if (!capacitance || !first) continue;
+			if (threshold === discharge) {
+				if (trigger !== threshold) element.design = { frequency: 0, duty: 0, high: 1.1 * first * capacitance };
+				continue;
+			}
+			const second = between(element.part, "resistor", "resistance", discharge, threshold);
+			if (!second || trigger !== threshold) continue;
+			element.design = { frequency: 1 / (0.693 * (first + 2 * second) * capacitance), duty: 100 * (first + second) / (first + 2 * second), high: 0.693 * (first + second) * capacitance };
+		}
 	}
 
 	/*
@@ -1408,19 +1452,47 @@ class Circuit {
 		return document;
 	}
 
-	// A board from lists: parts as [type, x, y, rotation, values, name], wires as their points, probes as [x, y], notes as [x, y, text].
+	// A board from lists: parts as [type, x, y, rotation, values, name, flip], wires as their points, probes as [x, y], notes as [x, y, text].
 	static #laid_out(parts, wires, probes, notes) {
 		const document = this.empty();
-		for (const [type, x, y, rotation, values, name] of parts) {
+		for (const [type, x, y, rotation, values, name, flip] of parts) {
 			const part = Parts.create(type, x, y, document.parts);
 			part.rotation = rotation;
 			Object.assign(part.values, values || {});
 			if (name) part.name = name;
+			if (flip) part.flip = true;
 			document.parts.push(part);
 		}
 		for (const points of wires) document.wires.push({ id: 'W' + (document.wires.length + 1), points: points });
 		for (const [x, y] of probes) document.probes.push({ id: 'P' + (document.probes.length + 1), x: x, y: y });
 		for (const [x, y, text] of notes) document.notes.push({ id: 'N' + (document.notes.length + 1), x: x, y: y, text: text });
+		return document;
+	}
+
+	/*
+		A relay and a real push button (roadmap step 4.6). On the left a pulse switches a BS170 that switches the coil
+		of a G5V-2, with a 1N4001 across the coil; its first contact lights one of two LEDs. On the right a B3F-1000
+		pulls a net down from 5 V through 10 kΩ.
+	*/
+	static #relay_example() {
+		const document = this.#laid_out([
+			["dc_voltage", 2, 4, 1, { voltage: 5 }], ["ground", 2, 8, 0], ["power", 2, 4, 0, null, "+5V"],
+			["pulse_voltage", 2, 16, 1, { period: 50e-3, width: 25e-3, delay: 5e-3 }], ["ground", 2, 20, 0],
+			["nmos_bs170", 10, 16, 0], ["ground", 12, 18, 0],
+			["diode_1n4001", 12, 14, 3], ["power", 12, 10, 0, null, "+5V"],
+			["relay_g5v2", 16, 10, 0], ["ground", 21, 14, 0],
+			["resistor", 20, 6, 1, { resistance: 150 }], ["led_red", 20, 2, 1], ["power", 20, 2, 0, null, "+5V"],
+			["resistor", 28, 4, 1, { resistance: 150 }], ["led_green", 28, 0, 1], ["power", 28, 0, 0, null, "+5V"],
+			["power", 36, 6, 0, null, "+5V"], ["resistor", 36, 6, 1, { resistance: 10e3 }], ["net_label", 38, 10, 0, null, "KEY"], ["button_b3f", 36, 10, 1], ["ground", 36, 14, 0]
+		], [
+			[[2, 16], [10, 16]], [[12, 10], [16, 10]], [[12, 14], [16, 14]], [[22, 10], [22, 9], [28, 9], [28, 8]], [[36, 10], [38, 10]]
+		], [[6, 16], [14, 14], [36, 10]], [
+			[2, 22, "Q1 switches the relay's coil. Its current (P2) rises slowly, and dips as the armature arrives; 3.9 ms after the\npulse K1's contact leaves the red LED and lights the green one. When Q1 lets go, D1 carries the coil's\ncurrent on, so K1 lets go only 3.7 ms later. Take D1 away and the coil's voltage spikes past Q1's limits."],
+			[34, 17, "Run it and hold S1: KEY (P3) falls, bouncing\nfor up to 5 ms, and bounces again when you let go."]
+		]);
+		// The coil's current in place of the voltage of its end, and 10 ms of circuit time a second, so a hand can hold the button through its bounces.
+		document.probes[1] = { id: "P2", kind: "current", part: "K1", terminal: 1 };
+		document.settings.rate = 10e-3;
 		return document;
 	}
 
@@ -1454,6 +1526,57 @@ class Circuit {
 	}
 
 	/*
+		Diodes and LEDs (roadmap step 4.5): one sine through a 1N4001 and a 1N5817, a 1N4733A that holds 5.1 V from 9 V,
+		and an LED of each color from 5 V, its resistor for about 20 mA, the white one's for less, as its rating asks.
+	*/
+	static #diode_example() {
+		const parts = [
+			["sine_voltage", 2, 4, 1, { amplitude: 5, frequency: 1000 }], ["ground", 2, 8, 0], ["net_label", 2, 4, 2, null, "IN"],
+			["diode_1n4001", 8, 4, 0], ["resistor", 12, 4, 1, { resistance: 1000 }], ["ground", 12, 8, 0],
+			["net_label", 8, 14, 2, null, "IN"], ["diode_1n5817", 8, 14, 0], ["resistor", 12, 14, 1, { resistance: 1000 }], ["ground", 12, 18, 0],
+			["dc_voltage", 22, 4, 1, { voltage: 9 }], ["ground", 22, 8, 0], ["resistor", 24, 4, 0, { resistance: 150 }],
+			["zener_1n4733a", 32, 8, 3], ["ground", 32, 8, 0], ["resistor", 38, 4, 1, { resistance: 1000 }], ["ground", 38, 8, 0],
+			["dc_voltage", 54, 4, 1, { voltage: 5 }], ["ground", 54, 8, 0], ["power", 54, 4, 0, null, "+5V"]
+		];
+		let x = 22;
+		for (const [type, resistance] of [["led_red", 150], ["led_yellow", 150], ["led_green", 82], ["led_blue", 120], ["led_white", 150]]) {
+			parts.push(["power", x, 14, 0, null, "+5V"], ["resistor", x, 14, 1, { resistance: resistance }], [type, x, 18, 1], ["ground", x, 22, 0]);
+			x += 8;
+		}
+		return this.#laid_out(parts, [
+			[[2, 4], [8, 4]], [[22, 4], [24, 4]], [[28, 4], [32, 4]], [[32, 4], [38, 4]]
+		], [[2, 4], [12, 4], [12, 14], [38, 4]], [
+			[2, 21, "The same sine through a silicon rectifier\nand a Schottky diode, which drops less."],
+			[22, 25, "D3 holds 5.1 V from 9 V, below. Five LEDs of real parts, each its datasheet's color.\nSelect one for its forward voltage: blue and white need more than red."]
+		]);
+	}
+
+	/*
+		MOSFETs (roadmap step 4.4): a CMOS inverter of a BS250 and a BS170 from 5 V into 100 pF, and a CMOS NAND gate of two of
+		each, its inputs at 1 kHz and 500 Hz, so that they pass through every combination.
+	*/
+	static #cmos_example() {
+		return this.#laid_out([
+			["dc_voltage", 2, 4, 1, { voltage: 5 }], ["ground", 2, 8, 0], ["power", 2, 4, 0, null, "+5V"],
+			["pulse_voltage", 2, 14, 1, { high: 5, period: 1e-3, width: 0.5e-3, rise: 10e-9, fall: 10e-9 }], ["ground", 2, 18, 0], ["net_label", 2, 14, 0, null, "A"],
+			["pulse_voltage", 2, 24, 1, { high: 5, period: 2e-3, width: 1e-3, rise: 10e-9, fall: 10e-9 }], ["ground", 2, 28, 0], ["net_label", 2, 24, 0, null, "B"],
+			["pmos_bs250", 14, 8, 2, null, null, true], ["power", 16, 6, 0, null, "+5V"], ["net_label", 14, 8, 2, null, "A"],
+			["nmos_bs170", 14, 14, 0], ["ground", 16, 16, 0],
+			["capacitor", 20, 12, 1, { capacitance: 100e-12 }], ["ground", 20, 16, 0], ["net_label", 20, 12, 0, null, "OUT"],
+			["pmos_bs250", 32, 8, 2, null, null, true], ["power", 34, 6, 0, null, "+5V"], ["net_label", 32, 8, 2, null, "A"],
+			["pmos_bs250", 42, 8, 2, null, null, true], ["power", 44, 6, 0, null, "+5V"], ["net_label", 42, 8, 2, null, "B"],
+			["nmos_bs170", 32, 14, 0], ["net_label", 32, 14, 2, null, "A"],
+			["nmos_bs170", 32, 20, 0], ["net_label", 32, 20, 2, null, "B"], ["ground", 34, 22, 0],
+			["capacitor", 48, 10, 1, { capacitance: 100e-12 }], ["ground", 48, 14, 0], ["net_label", 48, 10, 0, null, "NAND"]
+		], [
+			[[14, 8], [14, 14]], [[16, 10], [16, 12]], [[16, 12], [20, 12]],
+			[[34, 10], [44, 10]], [[44, 10], [48, 10]], [[34, 10], [34, 12]], [[34, 16], [34, 18]]
+		], [[2, 14], [2, 24], [20, 12], [48, 10]], [
+			[12, 26, "Left, an inverter: OUT is high when A is low. One of its two transistors is always off,\nso it draws current only while it switches. Right, a NAND gate: low only while A and B are both high."]
+		]);
+	}
+
+	/*
 		Op-amps (roadmap step 4.2): one inverting amplifier, 1 kΩ and 10 kΩ, with an ideal op-amp and with an LM741 on
 		±15 V, from one 1 V sine at 20 kHz, which the LM741's slew rate cannot follow at a gain of 10.
 	*/
@@ -1474,6 +1597,69 @@ class Circuit {
 		]);
 		// The scope's window shows five of the sine's periods.
 		document.settings.rate = 5e-5;
+		return document;
+	}
+
+	/*
+		Batteries and the 7805 (roadmap step 4.7): a 9 V battery regulated to 5 V, with the capacitors its datasheet asks
+		for and a second load on a switch, and four AA cells, whose 6.4 V are too little for it.
+	*/
+	static #regulator_example() {
+		return this.#laid_out([
+			["battery_9v", 2, 4, 1], ["ground", 2, 8, 0], ["capacitor", 10, 4, 1, { capacitance: 330e-9 }], ["ground", 10, 8, 0],
+			["regulator_7805", 12, 4, 0], ["ground", 15, 6, 0], ["capacitor", 20, 4, 1, { capacitance: 100e-9 }], ["ground", 20, 8, 0],
+			["resistor", 25, 4, 1, { resistance: 47, rating: 1 }], ["ground", 25, 8, 0], ["toggle", 27, 4, 0], ["resistor", 31, 4, 1, { resistance: 22, rating: 2 }], ["ground", 31, 8, 0],
+			["battery_aa", 38, 4, 1], ["battery_aa", 38, 8, 1], ["battery_aa", 38, 12, 1], ["battery_aa", 38, 16, 1], ["ground", 38, 20, 0],
+			["capacitor", 46, 4, 1, { capacitance: 330e-9 }], ["ground", 46, 8, 0], ["regulator_7805", 48, 4, 0], ["ground", 51, 6, 0],
+			["capacitor", 56, 4, 1, { capacitance: 100e-9 }], ["ground", 56, 8, 0], ["resistor", 61, 4, 1, { resistance: 47, rating: 1 }], ["ground", 61, 8, 0]
+		], [
+			[[2, 4], [10, 4]], [[10, 4], [12, 4]], [[18, 4], [20, 4]], [[20, 4], [25, 4]], [[25, 4], [27, 4]],
+			[[38, 4], [46, 4]], [[46, 4], [48, 4]], [[54, 4], [56, 4]], [[56, 4], [61, 4]]
+		], [[4, 4], [21, 4], [40, 4], [57, 4]], [
+			[2, 11, "The battery's internal resistance shows as the load grows: close S1 and\nIN (P1) falls by 0.41 V. U1 holds OUT (P2) at 5.00 V all the same,\nand turns the rest of the voltage into heat: 1.38 W."],
+			[46, 11, "Four AA cells, 6.31 V (P3), are not enough: a 7805 needs\nabout 2 V more at its input than it gives. It has dropped\nout, and gives 4.66 V (P4)."]
+		]);
+	}
+
+	/*
+		The TLC555 as its datasheet's astable circuit (6.3.2, roadmap step 4.8): 1 kΩ, 10 kΩ and 100 nF, its output sinking
+		a red LED's current. The design formulas and their difference from the simulation are in U1's panel.
+	*/
+	static #astable_example() {
+		const document = this.#laid_out([
+			["dc_voltage", 1, 6, 1, { voltage: 5 }], ["ground", 1, 10, 0], ["power", 1, 6, 0, null, "+5V"],
+			["power", 7, 4, 0, null, "+5V"], ["resistor", 7, 4, 1, { resistance: 1000 }], ["resistor", 7, 8, 1, { resistance: 10e3 }],
+			["capacitor", 7, 14, 1, { capacitance: 100e-9 }], ["ground", 7, 18, 0],
+			["timer_tlc555", 14, 6, 0], ["power", 17, 5, 0, null, "+5V"], ["power", 19, 5, 0, null, "+5V"], ["ground", 18, 15, 0],
+			["capacitor", 24, 12, 1, { capacitance: 10e-9 }], ["ground", 24, 16, 0],
+			["power", 26, 0, 0, null, "+5V"], ["resistor", 26, 0, 1, { resistance: 330 }], ["led_red", 26, 4, 1]
+		], [
+			[[7, 8], [14, 8]], [[7, 12], [7, 14]], [[7, 12], [12, 12]], [[14, 12], [12, 12]], [[12, 12], [12, 10], [14, 10]], [[22, 12], [24, 12]], [[22, 8], [26, 8]]
+		], [[24, 8], [9, 12]], [
+			[2, 21, "C1 (P2) swings between 1/3 and 2/3 of 5 V: up through R1 and R2, down through R2 alone. Select U1 to see its\nfrequency and duty cycle beside the datasheet's formulas. The formulas leave out the chip's delays and\nthe discharge transistor's resistance, so they differ a little: here the frequency by less than 1 %."]
+		]);
+		document.settings.rate = 2e-3;
+		return document;
+	}
+
+	/*
+		The TLC555 as its datasheet's monostable circuit (6.3.1, roadmap step 4.8): 10 kΩ and 100 nF, triggered every 3 ms
+		by 50 µs at 0 V.
+	*/
+	static #monostable_example() {
+		const document = this.#laid_out([
+			["dc_voltage", 2, 6, 1, { voltage: 5 }], ["ground", 2, 10, 0], ["power", 2, 6, 0, null, "+5V"],
+			["pulse_voltage", 6, 12, 1, { low: 5, high: 0, delay: 0.5e-3, width: 50e-6, period: 3e-3 }], ["ground", 6, 16, 0], ["net_label", 6, 12, 2, null, "TRIG"],
+			["power", 11, 4, 0, null, "+5V"], ["resistor", 11, 4, 1, { resistance: 10e3 }], ["capacitor", 11, 14, 1, { capacitance: 100e-9 }], ["ground", 11, 18, 0],
+			["timer_tlc555", 14, 6, 0], ["power", 17, 5, 0, null, "+5V"], ["power", 19, 5, 0, null, "+5V"], ["ground", 18, 15, 0],
+			["capacitor", 24, 12, 1, { capacitance: 10e-9 }], ["ground", 24, 16, 0],
+			["resistor", 30, 8, 1, { resistance: 330 }], ["led_red", 30, 12, 1], ["ground", 30, 16, 0]
+		], [
+			[[6, 12], [14, 12]], [[11, 8], [14, 8]], [[11, 8], [11, 10]], [[11, 10], [14, 10]], [[11, 10], [11, 14]], [[22, 12], [24, 12]], [[22, 8], [30, 8]]
+		], [[8, 12], [11, 10], [24, 8]], [
+			[2, 21, "V2 pulls TRIG (P1) low for 50 µs every 3 ms. Each time OUT (P3) goes high until C1 (P2) has charged to 2/3 of 5 V.\nSelect U1: its high time is 1.1 R C, 1.1 ms, however short the trigger."]
+		]);
+		document.settings.rate = 2e-3;
 		return document;
 	}
 

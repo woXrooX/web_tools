@@ -14,8 +14,10 @@
 	  coefficients, the diode's model): computes what depends on its temperature, its own (element.temperature, in
 	  kelvin) or else the circuit's (engine.temperature), from TNOM (engine.nominal_temperature), as ngspice's DEVtemp
 	  does. setup calls it, and the engine again when the circuit's temperature changes (Engine.set_temperature).
-	- sweep_start() and sweep_accept(), for a device that predicts its next DC sweep point (roadmap step 3.3: the diode, and the transistor).
+	- sweep_start() and sweep_accept(), for a device that predicts its next DC sweep point (roadmap step 3.3: the diode, and the transistors).
 	- link(engine), for a device that reads another's current (roadmap step 4.2: F, H and a behavioral source): called after every device's setup, when the engine knows each one's branch (Engine.branch_of).
+	- restart(), settle(engine, only_operate), event(engine, before) and accept(engine), for a device with a mechanical
+	  state (roadmap step 4.6: Contact and Coil): the start of a run, a DC solution found, a step solved and a step accepted.
 	The engine's helpers (stamp, integrate, voltage) are described in Engine.js.
 */
 
@@ -624,6 +626,464 @@ class Switch {
 }
 
 /*
+	A real switch's or a relay's contact (roadmap step 4.6): Ohm's law with one resistance closed (its contact
+	resistance) and another open (its insulation), so nothing it joins is ever left without a path. It carries its
+	current as a branch unknown, as an ideal switch does.
+	It is closed as set_switch or its element says, or, with coil, the id of a relay's coil, while that relay is
+	operated (when: "operated") or at rest (when: "released").
+	Bounce: when it moves, it parts and meets again a few times before it stays (pattern). bounce { longest } bounds
+	the time from the first touch to the last, a switch's datasheet's maximum; bounce { length } is that time itself, a
+	relay's datasheet's mean. The moments are made up, since a datasheet gives none: they come from a generator seeded
+	by the element's seed, its id and how many times it has moved, so the same circuit bounces the same way each time
+	it runs. Each is a breakpoint.
+*/
+class Contact {
+	/////////////////////////// Static
+
+	/////////// Variables
+
+	// The most times a contact parts again before it stays closed (or meets again before it stays open).
+	static most_bounces = 6;
+
+
+	/////////// APIs
+
+	/*
+		The moments a contact changes while it bounces, in seconds after its first change, in order; always an even
+		number of them, so it ends as it moved. random gives numbers from 0 up to 1; bounce as in the header. With
+		longest, the last is anywhere up to it, and a contact may not bounce at all; with length, the last is at length.
+	*/
+	static pattern(bounce, random) {
+		const exact = bounce.length !== undefined;
+		const pairs = exact ? 1 + Math.floor(random() * this.most_bounces) : Math.floor(random() * (this.most_bounces + 1));
+		if (!pairs) return [];
+		const last = exact ? bounce.length : bounce.longest * random();
+		const times = [last];
+		while (times.length < 2 * pairs) times.push(last * random());
+		return times.sort((a, b) => a - b);
+	}
+
+	// A generator of numbers from 0 up to 1 (xorshift32, Marsaglia, 2003), seeded by a text (FNV-1a): the same text, the same numbers, on every machine.
+	static random(text) {
+		let state = 2166136261;
+		for (let index = 0; index < text.length; index++) state = Math.imul(state ^ text.charCodeAt(index), 16777619);
+		// xorshift32 never leaves 0, so it must not start there.
+		state = state >>> 0 || 1;
+		return () => {
+			state ^= state << 13;
+			state ^= state >>> 17;
+			state ^= state << 5;
+			state >>>= 0;
+			return state / 4294967296;
+		};
+	}
+
+
+	/////////////////////////// Object
+
+	/////////// Variables
+
+	id = '';
+	nodes = null;
+	// Where it was moved to; whether it touches now, while it bounces, is touching.
+	closed = false;
+	branch = 0;
+
+	#resistance = 0;
+	#insulation = 0;
+	#bounce = null;
+	#seed = 1;
+	#coil_id = null;
+	#when = '';
+	#moves = 0;
+	// The moments it changes, in circuit time, in order, the last of them leaving it as closed says.
+	#changes = [];
+
+
+	/////////// APIs
+
+	constructor(element) {
+		this.id = element.id;
+		this.nodes = element.nodes;
+		this.#resistance = element.resistance;
+		this.#insulation = element.insulation;
+		this.#bounce = element.bounce;
+		this.#seed = element.seed;
+		this.#coil_id = element.coil || null;
+		this.#when = element.when || '';
+		this.closed = this.#coil_id ? this.#when === "released" : Boolean(element.closed);
+	}
+
+	setup(engine) {
+		this.branch = engine.add_branch();
+		const a = engine.row(this.nodes[0]);
+		const b = engine.row(this.nodes[1]);
+		engine.reserve(a, this.branch);
+		engine.reserve(b, this.branch);
+		engine.reserve(this.branch, a);
+		engine.reserve(this.branch, b);
+		engine.reserve(this.branch, this.branch);
+	}
+
+	link(engine) {
+		if (!this.#coil_id) return;
+		const coil = engine.device(this.#coil_id);
+		if (!(coil instanceof Coil)) throw new Error(this.id + " is moved by " + this.#coil_id + ", which is no relay's coil.");
+		coil.contacts.push(this);
+	}
+
+	// Whether it touches after the last accepted time: what the next step is solved with. A change nearer than the smallest step has happened, as the engine takes a breakpoint that near (#breakpoint_after).
+	touching(engine) {
+		let left = 0;
+		for (const time of this.#changes)
+			if (time > engine.now + engine.min_break) left++;
+		return left % 2 === 0 ? this.closed : !this.closed;
+	}
+
+	load(engine) {
+		const a = engine.row(this.nodes[0]);
+		const b = engine.row(this.nodes[1]);
+		const j = this.branch;
+		const conductance = 1 / (this.touching(engine) ? this.#resistance : this.#insulation);
+		engine.stamp(a, j, 1);
+		engine.stamp(b, j, -1);
+		engine.stamp(j, a, conductance);
+		engine.stamp(j, b, -conductance);
+		engine.stamp(j, j, -1);
+	}
+
+	// Moves it at once and for good, with no bounce: a DC solution's settled state.
+	settle(closed) {
+		this.closed = closed;
+		this.#changes = [];
+	}
+
+	// The start of a run (Engine.operating_point): settled, and its bounces start again from the first.
+	restart() {
+		this.#changes = [];
+		this.#moves = 0;
+		if (this.#coil_id) this.closed = this.#when === "released";
+	}
+
+	/*
+		Moves it, delay seconds after the present circuit time, then bouncing, unless clean (a relay's contact that
+		opens: its datasheet times the bounce of the contact that closes). While it still bounces from the move before,
+		the new pattern takes over from the state it is in.
+	*/
+	move(closed, engine, delay = 0, clean = false) {
+		const touching = this.touching(engine);
+		this.closed = closed;
+		this.#changes = [];
+		const start = engine.now + delay;
+		if (touching !== closed) this.#changes.push(start);
+		else if (delay > 0) return;
+		this.#moves++;
+		if (clean) return;
+		const random = Contact.random(this.#seed + ':' + this.id + ':' + this.#moves);
+		for (const time of Contact.pattern(this.#bounce, random)) this.#changes.push(start + time);
+	}
+
+	// The contact that a relay's coil moves goes where the armature goes: it opens as the armature leaves it, and closes, bouncing, delay seconds later, as it arrives.
+	follow(operated, engine, delay) {
+		const closed = operated === (this.#when === "operated");
+		this.move(closed, engine, closed ? delay : 0, !closed);
+	}
+
+	// As follow, at once and for good.
+	settle_with(operated) {
+		this.settle(operated === (this.#when === "operated"));
+	}
+
+	breakpoint_after(time) {
+		for (const change of this.#changes)
+			if (change > time) return change;
+		return Infinity;
+	}
+
+	// An edit's new state or seed, at the present circuit time: a move bounces, a new seed is for the moves to come.
+	update(element, engine) {
+		this.#seed = element.seed;
+		if (!this.#coil_id && Boolean(element.closed) !== this.closed) this.move(Boolean(element.closed), engine);
+	}
+
+	// second: 1 while it touches, 0 while it does not.
+	measure(engine) {
+		const voltage = engine.voltage(this.nodes[0]) - engine.voltage(this.nodes[1]);
+		const current = engine.solution[this.branch];
+		return { voltage: voltage, current: current, power: voltage * current, second: this.touching(engine) ? 1 : 0 };
+	}
+}
+
+/*
+	A relay's coil and its armature (roadmap step 4.6). The coil is its winding's resistance in series with its
+	inductance, v = R i + dφ/dt with φ = L i, a branch integrated as an inductor's is. Its inductance is one value with
+	the armature at rest and another with it operated, as its datasheet gives them; when the armature arrives it keeps
+	its flux linkage, so its current steps to φ / L, as Inductor's does (update).
+	The armature starts to operate when the current's size reaches operate_current, and to release when it falls to
+	release_current. The contacts it leaves open at that moment; those it goes to close operate_delay or release_delay
+	later (Contact.follow), and then bounce. Between the two currents it stays as it is.
+	The moment is found to within resolution: a step that passes it by more is solved again, shorter (event).
+*/
+class Coil {
+	/////////////////////////// Static
+
+	/////////// Variables
+
+	// How closely the moment the current reaches a threshold is found, as a part of the shorter delay that follows it.
+	static resolution = 1e-4;
+
+
+	/////////// APIs
+
+	/*
+		A relay with two changeover contacts as elements, from its card (Models.switches), its id, its nodes (the coil's
+		two ends, then each contact's common, normally closed and normally open) and the seed of its bounces: its coil,
+		id .L; for each contact, one from its common to its normally closed terminal, .1C and .2C, and one to its normally
+		open one, .1O and .2O; and the insulation from the coil to each common, .1I and .2I, so contacts that switch a
+		circuit of its own are no island.
+		The datasheet's times run from the coil's switching, so the armature's own share of the operate time is what is
+		left once the coil's current, rising from 0 at its rated voltage, has reached the current it operates at:
+		V / R (1 - e^(-t R / L)). A coil cut off has no current at once, so all of the release time is the armature's.
+	*/
+	static relay(card, id, nodes, seed) {
+		const coil = card.coil;
+		const rated = coil.voltage / coil.resistance;
+		const rise = -coil.inductance / coil.resistance * Math.log(1 - coil.operate);
+		const elements = [{ id: id + ".L", kind: "coil", nodes: [nodes[0], nodes[1]], resistance: coil.resistance, inductance: coil.inductance, inductance_operated: coil.inductance_operated, operate_current: coil.operate * rated, release_current: coil.release * rated, operate_delay: coil.operate_time - rise, release_delay: coil.release_time }];
+		for (const [pole, common] of [[1, 2], [2, 5]]) {
+			const prefix = id + '.' + pole;
+			elements.push(Object.assign({ id: prefix + 'C', kind: "contact", nodes: [nodes[common], nodes[common + 1]], coil: id + ".L", when: "released", bounce: card.bounce.release, seed: seed }, card.contact));
+			elements.push(Object.assign({ id: prefix + 'O', kind: "contact", nodes: [nodes[common], nodes[common + 2]], coil: id + ".L", when: "operated", bounce: card.bounce.operate, seed: seed }, card.contact));
+			elements.push({ id: prefix + 'I', kind: "resistor", nodes: [nodes[0], nodes[common]], resistance: card.contact.insulation, insulation: true });
+		}
+		return elements;
+	}
+
+
+	/////////////////////////// Object
+
+	/////////// Variables
+
+	id = '';
+	nodes = null;
+	branch = 0;
+	state = 0;
+	// The contacts it moves (Contact.link).
+	contacts = [];
+	// Where the armature goes or is; it is there from arrival on.
+	operated = false;
+
+	#element = null;
+	#arrival = -Infinity;
+	#resolution = 0;
+
+
+	/////////// APIs
+
+	constructor(element) {
+		this.id = element.id;
+		this.nodes = element.nodes;
+		this.#element = element;
+		this.#resolution = Coil.resolution * Math.min(element.operate_delay, element.release_delay);
+	}
+
+	setup(engine) {
+		this.branch = engine.add_branch();
+		this.state = engine.add_state("flux");
+		const a = engine.row(this.nodes[0]);
+		const b = engine.row(this.nodes[1]);
+		engine.reserve(a, this.branch);
+		engine.reserve(b, this.branch);
+		engine.reserve(this.branch, a);
+		engine.reserve(this.branch, b);
+		engine.reserve(this.branch, this.branch);
+	}
+
+	// Whether the armature is at its operated end after the last accepted time: it leaves an end only when it arrives at the other.
+	arrived(engine) {
+		return engine.now + engine.min_break >= this.#arrival ? this.operated : !this.operated;
+	}
+
+	load(engine) {
+		const a = engine.row(this.nodes[0]);
+		const b = engine.row(this.nodes[1]);
+		const j = this.branch;
+		const inductance = this.arrived(engine) ? this.#element.inductance_operated : this.#element.inductance;
+		engine.stamp(a, j, 1);
+		engine.stamp(b, j, -1);
+		engine.stamp(j, a, 1);
+		engine.stamp(j, b, -1);
+		engine.stamp(j, j, -this.#element.resistance);
+		const current = engine.solution[j];
+		engine.state0[this.state] = inductance * current;
+		if (engine.mode !== "tran") return;
+		const resistance = engine.integrate(this.state, inductance);
+		engine.stamp(j, j, -resistance);
+		engine.stamp_rhs(j, engine.state0[this.state + 1] - resistance * current);
+	}
+
+	// The start of a run (Engine.operating_point): the armature at rest, before the coil has a current.
+	restart() {
+		this.operated = false;
+		this.#arrival = -Infinity;
+	}
+
+	/*
+		A DC solution was found (Engine.#settle): whether the armature goes elsewhere at its current; then it and its
+		contacts are there at once, and the circuit is solved again. only_operate: from rest, at a run's start, it can
+		only operate, so a relay that cuts its own current (a buzzer) starts operated and releases as time goes on.
+	*/
+	settle(engine, only_operate) {
+		const operated = this.#wanted(Math.abs(engine.solution[this.branch]));
+		if (operated === this.operated || (only_operate && !operated)) return false;
+		this.operated = operated;
+		this.#arrival = -Infinity;
+		for (const contact of this.contacts) contact.settle_with(operated);
+		return true;
+	}
+
+	/*
+		The step just solved, not yet accepted, from engine.now to engine.time: if the current passes the threshold
+		that moves the armature more than resolution before its end, the time a retry should end at; else Infinity.
+	*/
+	event(engine, before) {
+		const from = Math.abs(before[this.branch]);
+		const to = Math.abs(engine.solution[this.branch]);
+		if (this.#wanted(to) === this.operated) return Infinity;
+		const threshold = this.operated ? this.#element.release_current : this.#element.operate_current;
+		const step = engine.time - engine.now;
+		const passed = from === to ? 0 : Math.max(0, Math.min(1, (threshold - from) / (to - from))) * step;
+		return step - passed > this.#resolution ? engine.now + passed + this.#resolution / 2 : Infinity;
+	}
+
+	// A time point was accepted: whether the armature started to move there, which makes it a breakpoint.
+	accept(engine) {
+		const operated = this.#wanted(Math.abs(engine.solution[this.branch]));
+		if (operated === this.operated) return false;
+		const delay = operated ? this.#element.operate_delay : this.#element.release_delay;
+		// Turned back on its way, it is still where it left.
+		const back = !(engine.now + engine.min_break >= this.#arrival);
+		this.operated = operated;
+		this.#arrival = back ? -Infinity : engine.now + delay;
+		for (const contact of this.contacts) contact.follow(operated, engine, delay);
+		return true;
+	}
+
+	breakpoint_after(time) {
+		return this.#arrival > time ? this.#arrival : Infinity;
+	}
+
+	// second: 1 with the armature at its operated end, 0 otherwise.
+	measure(engine) {
+		const voltage = engine.voltage(this.nodes[0]) - engine.voltage(this.nodes[1]);
+		const current = engine.solution[this.branch];
+		return { voltage: voltage, current: current, power: voltage * current, second: this.arrived(engine) ? 1 : 0 };
+	}
+
+
+	/////////// Helpers
+
+	// Whether the armature goes to or stays at its operated end at a current.
+	#wanted(current) {
+		return this.operated ? current > this.#element.release_current : current >= this.#element.operate_current;
+	}
+}
+
+/*
+	Where a circuit with a memory starts (roadmap step 4.8): 1 Ω between two nodes while a run's operating point is
+	solved (Engine.operating_point), nothing after it and nothing in a DC sweep. It is what SPICE's .ic does with a node's
+	voltage: a timer that would otherwise start balanced on its thresholds starts switched off, as it is before power.
+*/
+class Hold {
+	/////////////////////////// Object
+
+	/////////// Variables
+
+	id = '';
+	nodes = null;
+
+
+	/////////// APIs
+
+	constructor(element) {
+		this.id = element.id;
+		this.nodes = element.nodes;
+	}
+
+	setup(engine) {
+		engine.reserve_conductance(this.nodes[0], this.nodes[1]);
+	}
+
+	load(engine) {
+		if (engine.starting) engine.stamp_conductance(this.nodes[0], this.nodes[1], 1);
+	}
+
+	measure(engine) {
+		const voltage = engine.voltage(this.nodes[0]) - engine.voltage(this.nodes[1]);
+		const current = engine.starting ? voltage : 0;
+		return { voltage: voltage, current: current, power: voltage * current };
+	}
+}
+
+/*
+	What a timer's output does (roadmap step 4.8): nothing electrical; it takes no current. It notes when the voltage of
+	its first node from its second crosses half the supply, its third node's from the second, straight between the
+	points before and after. Its reading: voltage, the time between its last two rises, its period, in seconds, and
+	second, how long it was last high; 0 until each is known.
+*/
+class Timing {
+	/////////////////////////// Object
+
+	/////////// Variables
+
+	id = '';
+	nodes = null;
+
+	#rise = null;
+	#period = 0;
+	#high = 0;
+	#before = null;
+
+
+	/////////// APIs
+
+	constructor(element) {
+		this.id = element.id;
+		this.nodes = element.nodes;
+	}
+
+	setup() {}
+
+	load() {}
+
+	restart() {
+		this.#rise = null;
+		this.#period = 0;
+		this.#high = 0;
+		this.#before = null;
+	}
+
+	accept(engine) {
+		const low = engine.voltage(this.nodes[1]);
+		const over = engine.voltage(this.nodes[0]) - low - (engine.voltage(this.nodes[2]) - low) / 2;
+		const before = this.#before;
+		this.#before = { time: engine.now, over: over };
+		if (!before || (before.over > 0) === (over > 0)) return false;
+		const time = before.time + (engine.now - before.time) * before.over / (before.over - over);
+		if (over > 0) {
+			if (this.#rise !== null) this.#period = time - this.#rise;
+			this.#rise = time;
+		}
+		else if (this.#rise !== null) this.#high = time - this.#rise;
+		return false;
+	}
+
+	measure() {
+		return { voltage: this.#period, current: 0, power: 0, second: this.#high };
+	}
+}
+
+/*
 	The SPICE diode model (level 1) for the parameters of Models.diode_defaults: junction current with emission
 	coefficient and breakdown, series resistance, depletion capacitance and transit-time (diffusion) charge.
 	The equations, the breakdown matching and the voltage limiting are those of ngspice-47 (src/spicelib/devices/dio/
@@ -824,6 +1284,12 @@ class Diode {
 			const exponential = Math.exp(voltage / this.#emission);
 			current = saturation * (exponential - 1);
 			conductance = saturation * exponential / this.#emission;
+			// High-level injection past the knee IKF, as ngspice-47 has it: I / (1 + √(I / IKF)). PSpice divides by √(1 + I / IKF), the same far past the knee.
+			if (model.ikf && current > 1e-18) {
+				const knee = Math.sqrt(current / model.ikf);
+				conductance *= (1 + knee / 2) / ((1 + knee) * (1 + knee));
+				current /= 1 + knee;
+			}
 		}
 		else if (model.bv === null || voltage >= -this.#breakdown) {
 			// SPICE's smooth reverse region: tends to -IS, with value and slope matched at -3 N V_T.
@@ -1512,6 +1978,470 @@ class Bjt {
 		return {
 			charge: capacitance * junction.f1 + scale * (junction.f3 * (voltage - junction.limit) + (grading / (potential + potential)) * (voltage * voltage - junction.limit * junction.limit)),
 			capacitance: scale * (junction.f3 + grading * voltage / potential)
+		};
+	}
+
+	#close(engine, predicted, current) {
+		return Math.abs(predicted - current) <= engine.options.reltol * Math.max(Math.abs(predicted), Math.abs(current)) + engine.options.abstol;
+	}
+}
+
+/*
+	A MOSFET, SPICE's level 1, Shichman-Hodges (roadmap step 4.4): the drain current, junctions and temperature are
+	ngspice-47's mos1load.c and mos1temp.c, step for step. Nodes are the drain, gate, source and bulk; inside, RD and RS
+	each add a node. A PMOS is an NMOS with its voltages and currents negated.
+
+	Its gate's charge is where it departs from ngspice, by the owner's choice (index.html, DECISIONS): ngspice's level 1
+	uses Meyer's capacitances (J. E. Meyer, MOS models and circuit simulation, RCA Review 32, 1971), three capacitors
+	that follow the voltage and do not conserve charge. This one uses charges, shared between the drain and the source
+	as Ward and Dutton do (D. E. Ward, R. W. Dutton, A charge-oriented model for MOS transistor capacitances, IEEE
+	Journal of Solid-State Circuits 13(5), 1978), from the level 1 model's own channel: its inversion charge at a point
+	where the channel is at V is Cox (VGS - VTH - V). With u = VGS - VTH, a = u - VDS (0 in saturation), per Cox:
+	the channel's charge is -(2/3) (u² + u a + a²) / (u + a), the drain's part of it
+	-(4 u³ + 8 u² a + 12 u a² + 6 a³) / (15 (u + a)²), two fifths in saturation and a half at VDS = 0, and the bulk's
+	charge is -GAMMA √(PHI - VBS) above threshold, and below it the depletion and accumulation charge of the gate's voltage.
+	The four charges add up to zero at every voltage, so charge is conserved exactly. Its gate-source and gate-drain
+	capacitances, ∂QG/∂V, are Meyer's; the two models differ in how the current they carry is split. Without TOX the
+	model has no such charge at all, in ngspice and here: the vendor models here give the gate's charge as
+	capacitors beside the transistor instead, so for them the two agree.
+
+	Limiting: ngspice's DEVfetlim and DEVlimvds for the gate and the drain, DEVpnjlim for the junctions.
+*/
+class Mosfet {
+	/////////////////////////// Static
+
+	/////////// Variables
+
+	// SPICE's energy gap of silicon, as Diode's: mos1temp.c writes the same numbers.
+	static #gap = { zero: 1.16, alpha: 7.02e-4, beta: 1108, reference: 1.1150877 };
+	static #capacitance_slope = 4e-4;
+
+	// The permittivity of silicon dioxide in F/m, as mos1temp.c writes it: 3.9 times that of free space.
+	static #oxide_permittivity = 3.9 * 8.854214871e-12;
+
+
+	/////////// APIs
+
+	// How far a gate voltage may move in one iteration: ngspice-47 DEVfetlim, with threshold the voltage the channel starts at.
+	static limit_gate(voltage, previous, threshold) {
+		const high = Math.abs(2 * (previous - threshold)) + 2;
+		const low = Math.abs(previous - threshold) + 1;
+		const strong = threshold + 3.5;
+		const change = voltage - previous;
+		if (previous >= threshold) {
+			if (previous < strong) return change <= 0 ? Math.max(voltage, threshold - 0.5) : Math.min(voltage, threshold + 4);
+			if (change > 0) return change >= high ? previous + high : voltage;
+			if (voltage < strong) return Math.max(voltage, threshold + 2);
+			return -change > low ? previous - low : voltage;
+		}
+		if (change <= 0) return -change > high ? previous - high : voltage;
+		if (voltage > threshold + 0.5) return threshold + 0.5;
+		return change > low ? previous + low : voltage;
+	}
+
+	// How far a drain voltage may move in one iteration: ngspice-47 DEVlimvds.
+	static limit_drain(voltage, previous) {
+		if (previous >= 3.5) {
+			if (voltage > previous) return Math.min(voltage, 3 * previous + 2);
+			return voltage < 3.5 ? Math.max(voltage, 2) : voltage;
+		}
+		return voltage > previous ? Math.min(voltage, 4) : Math.max(voltage, -0.5);
+	}
+
+	/*
+		The charges of the gate, the drain and the bulk, per Cox, and their slopes (the class comment); the source's is
+		minus their sum. overdrive: u; drain: VDS, 0 or more; root: √(PHI - VBS) as the current's threshold has it, and
+		root_slope its slope by VBS; gamma: GAMMA. Slopes are by [VGS, VDS, VBS].
+	*/
+	static charges(overdrive, drain, root, root_slope, gamma) {
+		if (overdrive <= 0) {
+			// The gate's voltage from flat band to the bulk.
+			const band = overdrive + root * root + gamma * root;
+			const band_slope = 2 * root * root_slope;
+			if (band <= 0) return { gate: band, drain: 0, bulk: -band, gate_slopes: [1, 0, band_slope], drain_slopes: [0, 0, 0], bulk_slopes: [-1, 0, -band_slope] };
+			const square = Math.sqrt(gamma * gamma / 4 + band);
+			const charge = gamma * (square - gamma / 2);
+			const slope = gamma / (2 * square);
+			return { gate: charge, drain: 0, bulk: -charge, gate_slopes: [slope, 0, slope * band_slope], drain_slopes: [0, 0, 0], bulk_slopes: [-slope, 0, -slope * band_slope] };
+		}
+		const u = overdrive;
+		const linear = drain < u;
+		const a = linear ? u - drain : 0;
+		const sum = u + a;
+		const total = 2 / 3 * (u * u + u * a + a * a) / sum;
+		const total_u = 2 / 3 * (1 - a * a / (sum * sum));
+		const total_a = 2 / 3 * (1 - u * u / (sum * sum));
+		const cubic = 4 * u * u * u + 8 * u * u * a + 12 * u * a * a + 6 * a * a * a;
+		const share = cubic / (15 * sum * sum);
+		const share_u = (12 * u * u + 16 * u * a + 12 * a * a) / (15 * sum * sum) - 2 * share / sum;
+		const share_a = (8 * u * u + 24 * u * a + 18 * a * a) / (15 * sum * sum) - 2 * share / sum;
+		// a follows u in the linear region, and VDS there; u follows VGS, and VBS through the threshold.
+		const threshold_slope = -gamma * root_slope;
+		const by_u = total_u + (linear ? total_a : 0);
+		const by_drain = linear ? -total_a : 0;
+		const share_by_u = share_u + (linear ? share_a : 0);
+		const share_by_drain = linear ? -share_a : 0;
+		const bulk_slope = -gamma * root_slope;
+		return {
+			gate: total + gamma * root,
+			drain: -share,
+			bulk: -gamma * root,
+			gate_slopes: [by_u, by_drain, by_u * threshold_slope - bulk_slope],
+			drain_slopes: [-share_by_u, -share_by_drain, -share_by_u * threshold_slope],
+			bulk_slopes: [0, 0, bulk_slope]
+		};
+	}
+
+
+	/////////////////////////// Object
+
+	/////////// Variables
+
+	id = '';
+	nodes = null;
+	model = null;
+
+	#sign = 1;
+	#own = null;
+	// The inner drain and source, behind RD and RS; the outer node itself where there is no resistance.
+	#drain = 0;
+	#source = 0;
+	// The charges: bulk-drain, bulk-source, and the gate's, the drain's and the bulk's where the model has any.
+	#state_bd = 0;
+	#state_bs = 0;
+	#state_gate = -1;
+	#oxide = 0;
+	#thermal = 0;
+	#critical = 0;
+	#at = null;
+	// What the last load computed: the limited voltages, the threshold, the currents and their slopes.
+	#vgs = 0;
+	#vds = 0;
+	#vbs = 0;
+	#threshold = 0;
+	#cd = 0;
+	#cb = 0;
+	#gm = 0;
+	#gds = 0;
+	#gmbs = 0;
+	#gbd = 0;
+	#gbs = 0;
+	#swept = [];
+
+
+	/////////// APIs
+
+	constructor(element) {
+		this.id = element.id;
+		this.nodes = element.nodes;
+		this.model = Object.assign({}, Models.mos_defaults, element.model);
+		this.#sign = this.model.type === "PMOS" ? -1 : 1;
+		this.#own = typeof element.temperature === "number" ? element.temperature : null;
+	}
+
+	setup(engine) {
+		const [drain, gate, source, bulk] = this.nodes;
+		const model = this.model;
+		this.#drain = model.rd > 0 ? engine.add_node() : drain;
+		this.#source = model.rs > 0 ? engine.add_node() : source;
+		this.#state_bd = engine.add_state();
+		this.#state_bs = engine.add_state();
+		this.#oxide = model.tox ? Mosfet.#oxide_permittivity / model.tox * model.w * (model.l - 2 * model.ld) : 0;
+		if (this.#oxide || model.cgso || model.cgdo || model.cgbo) {
+			this.#state_gate = engine.add_state();
+			engine.add_state();
+			engine.add_state();
+		}
+		this.temperature_update(engine);
+		if (model.rd > 0) engine.reserve_conductance(drain, this.#drain);
+		if (model.rs > 0) engine.reserve_conductance(source, this.#source);
+		const inner = [this.#drain, gate, this.#source, bulk];
+		for (const from of inner)
+			for (const to of inner) engine.reserve(engine.row(from), engine.row(to));
+	}
+
+	// The model at its temperature, as ngspice-47's MOS1temp computes it (mos1temp.c). The engine calls it when the circuit's temperature changes.
+	temperature_update(engine) {
+		const model = this.model;
+		const gap = Mosfet.#gap;
+		const sign = this.#sign;
+		const kelvin = this.#own === null ? engine.temperature : this.#own;
+		const nominal = model.tnom === null ? engine.nominal_temperature : Physics.kelvin(model.tnom);
+		const reference = Physics.spice_temperature;
+		const boltzmann = Physics.boltzmann;
+		const charge = Physics.elementary_charge;
+		const thermal = Physics.thermal_voltage(kelvin);
+		const thermal_nominal = Physics.thermal_voltage(nominal);
+		const fact1 = nominal / reference;
+		const fact2 = kelvin / reference;
+		const gap_now = gap.zero - (gap.alpha * kelvin * kelvin) / (kelvin + gap.beta);
+		const gap_nominal = gap.zero - (gap.alpha * nominal * nominal) / (nominal + gap.beta);
+		const pbfact = -2 * thermal * (1.5 * Math.log(fact2) + charge * (-gap_now / (2 * boltzmann * kelvin) + gap.reference / (boltzmann * (reference + reference))));
+		const pbfact1 = -2 * thermal_nominal * (1.5 * Math.log(fact1) + charge * (-gap_nominal / (2 * boltzmann * nominal) + gap.reference / (boltzmann * (reference + reference))));
+		const ratio = kelvin / nominal;
+		const transconductance = model.kp !== null ? model.kp : model.tox ? model.uo * 1e-4 * Mosfet.#oxide_permittivity / model.tox : 2e-5;
+		const phi = fact2 * (model.phi - pbfact1) / fact1 + pbfact;
+		const built_in = model.vto - sign * model.gamma * Math.sqrt(model.phi) + 0.5 * (gap_nominal - gap_now) + sign * 0.5 * (phi - model.phi);
+		const saturation = model.is * Math.exp(-gap_now / thermal + gap_nominal / thermal_nominal);
+		const pbo = (model.pb - pbfact1) / fact1;
+		const potential = fact2 * pbo + pbfact;
+		const scale = (1 + model.mj * (Mosfet.#capacitance_slope * (kelvin - reference) - (potential - pbo) / pbo)) / (1 + model.mj * (Mosfet.#capacitance_slope * (nominal - reference) - (model.pb - pbo) / pbo));
+		const log_fc = Math.log(1 - model.fc);
+		this.#thermal = thermal;
+		this.#critical = thermal * Math.log(thermal / (Math.SQRT2 * saturation));
+		this.#at = {
+			beta: transconductance / (ratio * Math.sqrt(ratio)) * model.w / (model.l - 2 * model.ld),
+			phi: phi,
+			built_in: sign * built_in,
+			// The voltage the first iteration of an operating point starts the gate at (MODEINITJCT).
+			start: sign * (built_in + sign * model.gamma * Math.sqrt(phi)),
+			saturation: saturation,
+			cbd: model.cbd * scale,
+			cbs: model.cbs * scale,
+			potential: potential,
+			limit: model.fc * potential,
+			f1: potential * (1 - Math.exp((1 - model.mj) * log_fc)) / (1 - model.mj),
+			f2: Math.exp((1 + model.mj) * log_fc),
+			f3: 1 - model.fc * (1 + model.mj)
+		};
+		this.#threshold = this.#at.start;
+	}
+
+	sweep_accept() {
+		this.#swept = [{ vgs: this.#vgs, vds: this.#vds, vbs: this.#vbs }].concat(this.#swept.slice(0, 1));
+	}
+
+	sweep_start() {
+		this.#swept = [];
+	}
+
+	// Sets the limiting memory to the voltages of the engine's present solution.
+	sync(engine) {
+		const source = engine.voltage(this.#source);
+		this.#vgs = this.#sign * (engine.voltage(this.nodes[1]) - source);
+		this.#vds = this.#sign * (engine.voltage(this.#drain) - source);
+		this.#vbs = this.#sign * (engine.voltage(this.nodes[3]) - source);
+	}
+
+	load(engine) {
+		const model = this.model;
+		const at = this.#at;
+		const sign = this.#sign;
+		if (engine.predicting && this.#swept.length) {
+			this.#vgs = this.#swept[0].vgs;
+			this.#vds = this.#swept[0].vds;
+			this.#vbs = this.#swept[0].vbs;
+		}
+		const before = { vgs: this.#vgs, vds: this.#vds, vbs: this.#vbs, cd: this.#cd, cb: this.#cb, gm: this.#gm, gds: this.#gds, gmbs: this.#gmbs, gbd: this.#gbd, gbs: this.#gbs };
+
+		// The voltages from the inner source: MODEINITJCT at an operating point's first iteration, MODEINITPRED at a sweep's, else the solution's, limited.
+		let vgs = at.start;
+		let vds = 0;
+		let vbs = -1;
+		if (!engine.initial_junction) {
+			const source = engine.voltage(this.#source);
+			vgs = sign * (engine.voltage(this.nodes[1]) - source);
+			vds = sign * (engine.voltage(this.#drain) - source);
+			vbs = sign * (engine.voltage(this.nodes[3]) - source);
+			if (engine.predicting && this.#swept.length) {
+				const last = this.#swept[0];
+				const older = this.#swept[1] || last;
+				vgs = last.vgs + engine.prediction * (last.vgs - older.vgs);
+				vds = last.vds + engine.prediction * (last.vds - older.vds);
+				vbs = last.vbs + engine.prediction * (last.vbs - older.vbs);
+			}
+			const asked = { vgs: vgs, vds: vds };
+			let vgd = vgs - vds;
+			if (before.vds >= 0) {
+				vgs = Mosfet.limit_gate(vgs, before.vgs, this.#threshold);
+				vds = Mosfet.limit_drain(vgs - vgd, before.vds);
+			}
+			else {
+				vgd = Mosfet.limit_gate(vgd, before.vgs - before.vds, this.#threshold);
+				vds = -Mosfet.limit_drain(vgd - vgs, -before.vds);
+				vgs = vgd + vds;
+			}
+			const forward = vds >= 0;
+			const junction = Diode.limit(forward ? vbs : vbs - vds, forward ? before.vbs : before.vbs - before.vds, this.#thermal, this.#critical);
+			vbs = forward ? junction.voltage : junction.voltage + vds;
+			// Rounding in vgs - vgd is no limiting.
+			const moved = Math.abs(vgs - asked.vgs) + Math.abs(vds - asked.vds) > 1e-12 * (1 + Math.abs(vgs) + Math.abs(vds));
+			if (junction.limited || moved) engine.limited = true;
+		}
+		const vbd = vbs - vds;
+
+		// The bulk's junctions, with GMIN.
+		const to_source = this.#junction(vbs, engine.options.gmin);
+		const to_drain = this.#junction(vbd, engine.options.gmin);
+
+		// The channel's current (Shichman-Hodges), its drain and source taken by the sign of VDS.
+		const forward = vds >= 0;
+		const across = forward ? vds : -vds;
+		const gate = forward ? vgs : vgs - vds;
+		const bulk = forward ? vbs : vbd;
+		const base = Math.sqrt(at.phi);
+		const root = bulk <= 0 ? Math.sqrt(at.phi - bulk) : Math.max(0, base - bulk / (base + base));
+		const threshold = at.built_in + model.gamma * root;
+		const overdrive = gate - threshold;
+		let channel = 0;
+		let gm = 0;
+		let gds = 0;
+		let gmbs = 0;
+		if (overdrive > 0) {
+			const beta = at.beta * (1 + model.lambda * across);
+			if (overdrive <= across) {
+				channel = beta * overdrive * overdrive / 2;
+				gm = beta * overdrive;
+				gds = model.lambda * at.beta * overdrive * overdrive / 2;
+			}
+			else {
+				channel = beta * across * (overdrive - across / 2);
+				gm = beta * across;
+				gds = beta * (overdrive - across) + model.lambda * at.beta * across * (overdrive - across / 2);
+			}
+			gmbs = root > 0 ? gm * model.gamma / (root + root) : 0;
+		}
+
+		// The junctions' charges.
+		const charge_bd = this.#depletion(vbd, at.cbd);
+		const charge_bs = this.#depletion(vbs, at.cbs);
+		engine.state0[this.#state_bd] = charge_bd.charge;
+		engine.state0[this.#state_bs] = charge_bs.charge;
+		let gbd = to_drain.conductance;
+		let gbs = to_source.conductance;
+		let cbd = to_drain.current;
+		let cbs = to_source.current;
+		if (engine.mode === "tran") {
+			gbd += engine.integrate(this.#state_bd, charge_bd.capacitance);
+			gbs += engine.integrate(this.#state_bs, charge_bs.capacitance);
+			cbd += engine.state0[this.#state_bd + 1];
+			cbs += engine.state0[this.#state_bs + 1];
+		}
+		const cd = (forward ? channel : -channel) - cbd;
+
+		// Convergence, as mos1conv.c: the currents here against what the last solve assumed.
+		const moved_gs = vgs - before.vgs;
+		const moved_ds = vds - before.vds;
+		const moved_bs = vbs - before.vbs;
+		const moved_bd = moved_bs - moved_ds;
+		const slope = before.vds >= 0 ? before.gmbs * moved_bs + before.gm * moved_gs : -before.gmbs * moved_bd - before.gm * (moved_gs - moved_ds);
+		const predicted_d = before.cd - before.gbd * moved_bd + slope + before.gds * moved_ds;
+		const predicted_b = before.cb + before.gbd * moved_bd + before.gbs * moved_bs;
+		if (!this.#close(engine, predicted_d, cd) || !this.#close(engine, predicted_b, cbd + cbs)) engine.unconverged = true;
+		this.#vgs = vgs;
+		this.#vds = vds;
+		this.#vbs = vbs;
+		this.#threshold = threshold;
+		this.#cd = cd;
+		this.#cb = cbd + cbs;
+		this.#gm = gm;
+		this.#gds = gds;
+		this.#gmbs = gmbs;
+		this.#gbd = gbd;
+		this.#gbs = gbs;
+
+		if (model.rd > 0) engine.stamp_conductance(this.nodes[0], this.#drain, 1 / model.rd);
+		if (model.rs > 0) engine.stamp_conductance(this.nodes[2], this.#source, 1 / model.rs);
+		engine.stamp_conductance(this.nodes[3], this.#drain, gbd);
+		engine.stamp_conductance(this.nodes[3], this.#source, gbs);
+		engine.stamp_current(this.nodes[3], this.#drain, sign * (cbd - gbd * vbd));
+		engine.stamp_current(this.nodes[3], this.#source, sign * (cbs - gbs * vbs));
+		// The channel, from the end that is the drain now to the other.
+		const high = forward ? this.#drain : this.#source;
+		const low = forward ? this.#source : this.#drain;
+		this.#stamp_flow(engine, high, low, low, gm, gds, gmbs, high);
+		engine.stamp_current(high, low, sign * (channel - gm * gate - gds * across - gmbs * bulk));
+		if (this.#state_gate >= 0) this.#load_charges(engine, { forward: forward, high: high, low: low, gate: gate, across: across, bulk: bulk, overdrive: overdrive, root: root, base: base });
+	}
+
+	/*
+		voltage: drain minus source; current: into the drain; second: into the gate; currents: into all four; power:
+		absorbed. vgs: the outer gate-source voltage. In a part the bulk is tied to the source (Spice.js reads no other), so
+		what leaves by the two together is what current and second bring in.
+	*/
+	measure(engine) {
+		const [drain, gate, source, bulk] = this.nodes;
+		const rate = (place) => this.#state_gate >= 0 ? engine.accepted[this.#state_gate + 2 * place + 1] : 0;
+		const ig = this.#sign * rate(0);
+		const id = this.#sign * (this.#cd + rate(1));
+		const ib = this.#sign * (this.#cb + rate(2));
+		const vds = engine.voltage(drain) - engine.voltage(source);
+		const vgs = engine.voltage(gate) - engine.voltage(source);
+		const vbs = engine.voltage(bulk) - engine.voltage(source);
+		return { voltage: vds, current: id, second: ig, power: vds * id + vgs * ig + vbs * ib, currents: [id, ig, -id - ig - ib, ib], vgs: vgs };
+	}
+
+
+	/////////// Helpers
+
+	// A current from one node to another that follows the gate, the drain end and the bulk, each from the node reference: its slopes into the matrix.
+	#stamp_flow(engine, from, to, reference, by_gate, by_drain, by_bulk, drain) {
+		const places = [[this.nodes[1], by_gate], [drain, by_drain], [this.nodes[3], by_bulk], [reference, -by_gate - by_drain - by_bulk]];
+		const out = engine.row(from);
+		const into = engine.row(to);
+		for (const [node, slope] of places) {
+			engine.stamp(out, engine.row(node), slope);
+			engine.stamp(into, engine.row(node), -slope);
+		}
+	}
+
+	/*
+		The gate's charges (charges, and the overlap capacitances CGSO, CGDO and CGBO, linear), as currents into the gate,
+		the drain and the bulk, each out of the source, so that they add up to zero exactly.
+	*/
+	#load_charges(engine, state) {
+		const model = this.model;
+		const slope = state.bulk <= 0 ? -1 / (state.root + state.root) : state.root > 0 ? -1 / (state.base + state.base) : 0;
+		const inner = Mosfet.charges(state.overdrive, state.across, state.root, slope, model.gamma);
+		const cox = this.#oxide;
+		// At this end the low node is the channel's source, so its overlap is the source's only while VDS is 0 or more.
+		const at_low = (state.forward ? model.cgso : model.cgdo) * model.w;
+		const at_high = (state.forward ? model.cgdo : model.cgso) * model.w;
+		const at_bulk = model.cgbo * (model.l - 2 * model.ld);
+		const from_high = state.gate - state.across;
+		const from_bulk = state.gate - state.bulk;
+		const gate = { charge: cox * inner.gate + at_low * state.gate + at_high * from_high + at_bulk * from_bulk, slopes: [cox * inner.gate_slopes[0] + at_low + at_high + at_bulk, cox * inner.gate_slopes[1] - at_high, cox * inner.gate_slopes[2] - at_bulk] };
+		const high = { charge: cox * inner.drain - at_high * from_high, slopes: [cox * inner.drain_slopes[0] - at_high, cox * inner.drain_slopes[1] + at_high, cox * inner.drain_slopes[2]] };
+		const bulk = { charge: cox * inner.bulk - at_bulk * from_bulk, slopes: [cox * inner.bulk_slopes[0] - at_bulk, cox * inner.bulk_slopes[1], cox * inner.bulk_slopes[2] + at_bulk] };
+		// The states follow the drain's node, whichever end of the channel it is now.
+		let drain = high;
+		if (!state.forward) drain = { charge: -gate.charge - high.charge - bulk.charge, slopes: [-gate.slopes[0] - high.slopes[0] - bulk.slopes[0], -gate.slopes[1] - high.slopes[1] - bulk.slopes[1], -gate.slopes[2] - high.slopes[2] - bulk.slopes[2]] };
+		const nodes = [this.nodes[1], this.#drain, this.nodes[3]];
+		const parts = [gate, drain, bulk];
+		for (let place = 0; place < parts.length; place++) {
+			const slot = this.#state_gate + 2 * place;
+			const part = parts[place];
+			engine.state0[slot] = part.charge;
+			if (engine.mode !== "tran") continue;
+			const rate = engine.integrate(slot, 1);
+			const [by_gate, by_drain, by_bulk] = part.slopes;
+			this.#stamp_flow(engine, nodes[place], this.#source, state.low, rate * by_gate, rate * by_drain, rate * by_bulk, state.high);
+			engine.stamp_current(nodes[place], this.#source, this.#sign * (engine.state0[slot + 1] - rate * (by_gate * state.gate + by_drain * state.across + by_bulk * state.bulk)));
+		}
+	}
+
+	// A bulk junction's current and slope, with GMIN (mos1load.c): the exponential, and below -3 V_T minus the saturation current.
+	#junction(voltage, gmin) {
+		const saturation = this.#at.saturation;
+		if (voltage <= -3 * this.#thermal) return { current: gmin * voltage - saturation, conductance: gmin };
+		const exponential = Math.exp(Math.min(709, voltage / this.#thermal));
+		return { current: saturation * (exponential - 1) + gmin * voltage, conductance: saturation * exponential / this.#thermal + gmin };
+	}
+
+	// A bulk junction's depletion charge and capacitance (mos1load.c).
+	#depletion(voltage, capacitance) {
+		if (capacitance === 0) return { charge: 0, capacitance: 0 };
+		const at = this.#at;
+		const grading = this.model.mj;
+		if (voltage < at.limit) {
+			const arg = 1 - voltage / at.potential;
+			const sarg = Math.exp(-grading * Math.log(arg));
+			return { charge: at.potential * capacitance * (1 - arg * sarg) / (1 - grading), capacitance: capacitance * sarg };
+		}
+		const scale = capacitance / at.f2;
+		return {
+			charge: capacitance * at.f1 + scale * (at.f3 * (voltage - at.limit) + (grading / (at.potential + at.potential)) * (voltage * voltage - at.limit * at.limit)),
+			capacitance: scale * (at.f3 + grading * voltage / at.potential)
 		};
 	}
 

@@ -1,0 +1,48 @@
+* LM7805 with 1 V of 100 Hz ripple on 8.5 V, and a load of 0.1 A stepping to 1 A, 1 uF at its output
+V1 1 0 SIN(9 1 100)
+X1 1 0 2 LM7805
+R1 2 0 50
+C1 2 0 1u
+I1 2 0 PULSE(0 0.9 5m 10u 10u 5m 20m)
+* The simulator library's LM7805C (PSpice's x_LM78XX), its circuit written out: JavaScript/Models.js.
+* PSpice's VSWITCH is the expression it stands for; the library's node 0 is the ground pin.
+.subckt LM7805 IN GND OUT
+VREF 1 GND 7.4
+BREF 1 2 I=V(1,2)*exp(-(6.9077552789821368)-(-13.815510557964274)*(1.5*min(max((V(IN,GND)-3.35)/0.7,-0.5),0.5)-2*min(max((V(IN,GND)-3.35)/0.7,-0.5),0.5)*min(max((V(IN,GND)-3.35)/0.7,-0.5),0.5)*min(max((V(IN,GND)-3.35)/0.7,-0.5),0.5)))
+RREF 2 GND 1 tc=1.612E-5,-2.255E-6
+ELINE 3 GND IN GND 1
+RLINE 3 2 7k
+RFB OUT1 4 1MEG
+CFB 4 GND 265p
+EREF 5 15 2 GND 2250
+EFB 15 GND GND 4 1665
+RAMP 5 6 1k
+D1 6 7 DLIM
+D2 8 6 DLIM
+VHIGH 3 7 1
+VLOW 8 GND 1
+GQ IN GND IN OUT1 2E-5
+RQ OUT1 GND 1020 tc=0.001
+EIN IN 16 IN GND 1
+EDRIVE 16 9 GND 6 1
+RB 9 10 1k tc=0.003
+Q1 IN 10 11 QN
+Q2 IN 11 12 QN 10
+RE 11 12 2k
+RSC 12 OUT1 0.275 tc=1.136E-3,-7.806E-6
+ROUT OUT1 OUT 0.008
+RCL 12 13 290
+QCL 10 13 OUT1 QN
+RSOA 13 14 10k
+DSOA 14 IN DZ
+.model DLIM D(VJ=0.7)
+.model QN NPN(BF=50 IS=1E-14)
+.model DZ D(IS=0.05p RS=3 BV=7.11 IBV=0.05u)
+.ends
+.options reltol=1e-3 vntol=1e-6 abstol=1e-12 chgtol=1e-14 gmin=1e-12 trtol=7 temp=27 tnom=27
+.tran 20u 20m 0 20u
+.control
+run
+wrdata out.txt v(2) v(1)
+.endc
+.end

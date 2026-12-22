@@ -7,7 +7,7 @@
 	- conservation: at every accepted point of every transient, Kirchhoff's current law at every node and the power balance of all devices (Tellegen's theorem), from the devices' own measurements;
 	- structure: circuits with no solution must be refused with the right message, and risky ones warned about.
 	- solver: the sparse LU (Sparse.js), which the engine solves with, against the dense LU (Matrix.js), the reference:
-	every run of the engine the other tests make, and seeded random matrices; and the orderings it rests on.
+	every run of the engine the other tests make but the timer's (its latch turns round-off into other steps), and seeded random matrices; and the orderings it rests on.
 
 	Tolerances, each stated with its test:
 	- DC closed form and DC reference: 1e-6 of the value plus VNTOL (or ABSTOL). Newton-Raphson converges far beyond RELTOL, so a model or stamp error of a millionth shows here. ngspice prints 12 digits here.
@@ -87,10 +87,41 @@ class Validation {
 		{ id: "tran_bjt_every_parameter_ngspice", group: "ngspice", title: "Switched transistor with every parameter set", about: "The model above, switched into saturation and out: every charge of the model, the collector's split by XCJC among them." },
 		{ id: "dc_opamp_inverting_ngspice", group: "ngspice", title: "LM741 inverting amplifier", about: "National's macromodel from ±15 V, 1 kΩ and 10 kΩ, into 2 kΩ, swept from −2 V to 2 V through both of its output limits: 81 points." },
 		{ id: "tran_opamp_step_ngspice", group: "ngspice", title: "LM741 follower, 10 V step", about: "Its slew rate, up and down, into 2 kΩ." },
+		{ id: "dc_mos_2n7000_ngspice", group: "ngspice", title: "2N7000 output curves", about: "Zetex's model: drain voltage from −0.8 V, through its body diode, to 10 V at gate voltages of 3 to 5 V, 545 points." },
+		{ id: "dc_mos_bs170_ngspice", group: "ngspice", title: "BS170 transfer curves", about: "Gate voltage from 0 to 6 V with 0.1, 5.1 and 10.1 V at the drain, 363 points." },
+		{ id: "dc_mos_bs250_ngspice", group: "ngspice", title: "BS250 output curves", about: "The P-channel's, mirrored: from 1 V to −10 V at gate voltages of −4 to −6 V, 555 points." },
+		{ id: "dc_mos_temperatures_ngspice", group: "ngspice", title: "BS170 transfer curves at five temperatures", about: "Gate voltage from 0 to 6 V with 5 V at the drain, from −55 to 145 °C: 305 points." },
+		{ id: "dc_mos_every_parameter_ngspice", group: "ngspice", title: "MOSFET with every DC parameter set", about: "No real part: body effect, channel-length modulation, both resistances and the junctions, its bulk at −1.5 V, its drain from −2 V to 6 V, so its channel conducts both ways: 405 points." },
+		{ id: "dc_cmos_inverter_ngspice", group: "ngspice", title: "CMOS inverter transfer curve", about: "A BS250 and a BS170 from 10 V: the output voltage and the supply current for inputs from 0 to 10 V, 201 points." },
+		{ id: "tran_mos_switch_ngspice", group: "ngspice", title: "2N7000 as a switch", about: "5 V through 100 Ω, its gate driven through 1 kΩ: its drain and its gate against ngspice's, and the four switching times read off the drain's curve, each within two of ngspice's longest steps." },
+		{ id: "tran_cmos_switch_ngspice", group: "ngspice", title: "CMOS inverter switching", about: "The inverter above into 100 pF: its output and its supply current." },
+		{ id: "tran_mos_every_parameter_ngspice", group: "ngspice", title: "Switched MOSFET with junction charge", about: "The model above, switched through 10 kΩ with its bulk at −1.5 V." },
+		{ id: "mos_charge_slopes", group: "Closed form", title: "MOSFET gate charge and its slopes", about: "Ward and Dutton's charges, which ngspice does not use for level 1: every slope against a central difference, the gate's two thirds in saturation and one half at each end of an even channel, and no jump between the regions." },
+		{ id: "tran_charge_sharing", group: "Closed form", title: "Charge sharing through a MOSFET", about: "A MOSFET with an oxide and a gate charge of its own joins and parts two capacitors 20 times: C1 V1 + C2 V2 must end where it began, less only what GMIN leaks. ngspice, whose level 1 has Meyer's gate capacitances, ends the same circuit with 2.48 pC of the 3 pC." },
+		{ id: "contact_bounce", group: "Closed form", title: "A push button's bounce", about: "The B3F-1000's generated bounces for 20 000 seeds: every one within its datasheet's 5 ms, and the same seed the same bounces. Then pressed and let go in a circuit, for 60 seeds: 5 V through 1 kΩ, its two levels against Ohm's law, and the last time it was unsettled." },
+		{ id: "relay_coil", group: "Closed form", title: "A relay's coil current and times", about: "5 V on the G5V-2's coil: its current against the RL circuit's, with the inductance at rest until the armature arrives and the operated one after, its flux kept. Its contacts at the datasheet's 3.5 ms after the coil is switched on, and 0.8 ms after it is cut." },
+		{ id: "relay_spike", group: "Closed form", title: "A relay's coil cut off", about: "The current of a coil that is cut goes on through what is across it: through 1 kΩ, a spike of 100 V, 0.1 A times 1 kΩ, that dies away as the RL circuit says; through a 1N4001, about one diode drop, and the relay releases later." },
+		{ id: "dc_diode_1n4001_ngspice", group: "ngspice", title: "1N4001 curve", about: "Diodes Incorporated's model from 10 V reverse to 1 A forward: 106 points." },
+		{ id: "dc_diode_1n4001_breakdown_ngspice", group: "ngspice", title: "1N4001 into breakdown", about: "The same, swept from −51 V to −49.5 V, through its 50 V breakdown: 61 points." },
+		{ id: "dc_diode_1n5817_ngspice", group: "ngspice", title: "1N5817 curve", about: "The Schottky rectifier, from its breakdown at 20 V to 1 A forward: 125 points." },
+		{ id: "dc_diode_1n4733a_ngspice", group: "ngspice", title: "1N4733A curve", about: "The Zener diode, its maker's subcircuit, from its Zener voltage to forward: 121 points." },
+		{ id: "dc_leds_ngspice", group: "ngspice", title: "Yellow, green, blue and white LED curves", about: "Würth's models, with their high-level injection, from 5 V reverse to 5 V forward through 100 Ω: 101 points." },
+		{ id: "dc_diodes_temperatures_ngspice", group: "ngspice", title: "The new diodes from −40 to 85 °C", about: "The 1N4001, the 1N5817, the 1N4733A in breakdown and the blue LED, each from 6 V through 100 Ω: 26 temperatures." },
+		{ id: "tran_rectifier_1n4001_ngspice", group: "ngspice", title: "1N4001 reverse recovery", about: "From +5 V to −5 V through 100 Ω: a rectifier's stored charge holds it on for microseconds, a thousand times the 1N4148's." },
+		{ id: "tran_zener_clamp_ngspice", group: "ngspice", title: "1N4733A clamping a sine", about: "10 V at 1 kHz through 220 Ω, clamped to about 5.1 V one way and 0.8 V the other." },
+		{ id: "dc_battery", group: "Closed form", title: "Loaded batteries", about: "Each battery into 1 kΩ, 100 Ω and a load equal to its internal resistance, which halves its voltage: V = E R / (R + r)." },
+		{ id: "dc_7805_line_ngspice", group: "ngspice", title: "7805: input from 0 to 35 V", about: "Into 10 Ω: its start, its dropout, its line regulation and its foldback at a high input: 141 points." },
+		{ id: "dc_7805_load_ngspice", group: "ngspice", title: "7805: load from 0 to 2 A", about: "From 10 V: its load regulation and its supply current, 101 points." },
+		{ id: "dc_7805_limit_ngspice", group: "ngspice", title: "7805: its current limit", about: "From 10 V, its output held from a short circuit up to 4.9 V: 50 points." },
+		{ id: "dc_7805_temperatures_ngspice", group: "ngspice", title: "7805 from 0 to 125 °C", about: "From 10 V into 10 Ω: 26 temperatures." },
+		{ id: "tran_7805_ngspice", group: "ngspice", title: "7805: ripple and a load step", about: "1 V of 100 Hz ripple on its input and its load stepping from 0.1 A to 1 A, with 1 µF at its output." },
+		{ id: "timer_astable_ngspice", group: "ngspice", title: "TLC555 as an oscillator", about: "1 kΩ, 10 kΩ and 10 nF from 5 V: its curves, its frequency and its high time against ngspice's, from the times its output and its capacitor cross half the supply." },
+		{ id: "timer_monostable_ngspice", group: "ngspice", title: "TLC555 giving one pulse", about: "10 kΩ and 10 nF from 5 V, triggered by 5 µs: its curves and the length of its pulse against ngspice's." },
 		{ id: "tran_behavioral_ngspice", group: "ngspice", title: "Behavioral sources", about: "Expressions of voltages, a current and time, each loading the next, with a condition, against ngspice's B sources." },
 		{ id: "dc_methods", group: "Solver", title: "Gmin and source stepping", about: "The LED circuit solved by each DC fallback alone must give the Newton-Raphson answer." },
+		{ id: "breakpoints", group: "Solver", title: "Edges that meet but for rounding", about: "Two pulse sources of periods 10 µs and 20 µs, whose edges fall together at 30.01 µs but for the last bit of their sums: the solver takes them as one breakpoint, and runs on." },
 		{ id: "structure", group: "Solver", title: "Circuits with no solution", about: "No ground, a node with no DC path, a loop of voltage sources, a loop of inductors, a source shorted by a potentiometer at the end of its travel or by an ideal ammeter, and two risky switches. A bench supply across a short and a generator's output resistance are none." },
-		{ id: "sparse_dense", group: "Solver", title: "Sparse LU against dense LU", about: "Every run of the engine that the tests above make, once with the sparse LU the engine uses and once with the dense LU: the same counts and time points, and every voltage and current agreeing to nine significant digits." },
+		{ id: "sparse_dense", group: "Solver", title: "Sparse LU against dense LU", about: "Every run of the engine that the tests above make but the timer's, whose latch turns round-off into other steps, once with the sparse LU the engine uses and once with the dense LU: the same counts and time points, and every voltage and current agreeing to nine significant digits." },
 		{ id: "sparse_matrices", group: "Solver", title: "Sparse LU on random and singular matrices", about: "Seeded random matrices (xorshift32, seed 20261202) of 1 to 30 unknowns, with symmetric and unsymmetric patterns, missing diagonal entries and values over six decades: sparse and dense solutions agree within the bound of round-off, also when new values reuse the pivots. A pivot that becomes too small is chosen again. Singular matrices and circuits are reported." },
 		{ id: "orderings", group: "Solver", title: "Block triangular form and minimum degree", about: "A driven RC ladder splits into three blocks and factors with no fill-in, as does a star of 400 branches from one node; a 20 by 20 grid fills in less than its band; random patterns give block upper triangular forms and orderings that are permutations." }
 	];
@@ -138,6 +169,14 @@ class Validation {
 		tran_bjt_switch_pnp_ngspice: { reference: "bjt_switch_pnp", netlist: "bjt_switch_pnp" },
 		tran_bjt_every_parameter_ngspice: { reference: "bjt_every_parameter", netlist: "bjt_every_parameter" },
 		tran_opamp_step_ngspice: { reference: "opamp_step", netlist: "opamp_step" },
+		tran_rectifier_1n4001_ngspice: { reference: "rectifier_1n4001", netlist: "rectifier_1n4001" },
+		tran_zener_clamp_ngspice: { reference: "zener_clamp", netlist: "zener_clamp" },
+		tran_mos_switch_ngspice: { reference: "mos_switch", netlist: "mos_switch" },
+		tran_cmos_switch_ngspice: { reference: "cmos_switch", netlist: "cmos_switch" },
+		tran_mos_every_parameter_ngspice: { reference: "mos_every_parameter", netlist: "mos_every_parameter" },
+		tran_7805_ngspice: { reference: "tran_7805", netlist: "regulator_ripple" },
+		timer_astable_ngspice: { reference: "timer_astable", netlist: "timer_astable", flips: true },
+		timer_monostable_ngspice: { reference: "timer_monostable", netlist: "timer_monostable", flips: true },
 		tran_behavioral_ngspice: { reference: "behavioral", netlist: "behavioral" }
 	};
 
@@ -524,6 +563,65 @@ class Validation {
 		tran_bjt_switch_ngspice: () => this.#switching_test("tran_bjt_switch_ngspice", { "v(3)": (engine) => engine.voltage(3), "v(2)": (engine) => engine.voltage(2) }, [50e-9, 452e-9]),
 		tran_bjt_switch_pnp_ngspice: () => this.#switching_test("tran_bjt_switch_pnp_ngspice", { "v(3)": (engine) => engine.voltage(3), "v(2)": (engine) => engine.voltage(2) }, [50e-9, 452e-9]),
 		tran_bjt_every_parameter_ngspice: () => this.#reference_test("tran_bjt_every_parameter_ngspice", { "v(3)": (engine) => engine.voltage(3), "v(2)": (engine) => engine.voltage(2) }),
+		// Roadmap step 4.5: more diodes and LEDs.
+		dc_diode_1n4001_ngspice: () => this.#sweep_reference("dc_diode_1n4001", this.#netlists.curve("1N4001"), 1e-15, 0, 10 / Models.diodes["1N4001"].model.rs * Math.pow(2, -51)),
+		dc_diode_1n4001_breakdown_ngspice: () => this.#sweep_reference("dc_diode_1n4001_breakdown", this.#netlists.curve("1N4001"), 1e-13, 0, 50 / Models.diodes["1N4001"].model.rs * Math.pow(2, -51)),
+		dc_diode_1n5817_ngspice: () => this.#sweep_reference("dc_diode_1n5817", this.#netlists.curve("1N5817"), 1e-13),
+		dc_diode_1n4733a_ngspice: () => this.#sweep_reference("dc_diode_1n4733a", this.#netlists.curve("1N4733A")),
+		dc_leds_ngspice: () => this.#sweep_reference("dc_leds", this.#netlists.branches(["151053BS04500", "151053GS03000", "151053YS04500", "150060WS75000"])),
+		dc_diodes_temperatures_ngspice: () => this.#sweep_reference("dc_diodes_temperatures", this.#netlists.branches(["1N4001", "1N5817", "1N4733A", "151053BS04500"], 6)),
+		tran_rectifier_1n4001_ngspice: () => this.#reference_test("tran_rectifier_1n4001_ngspice", { "v(2)": (engine) => engine.voltage(2), "i(V1)": (engine) => engine.measure("V1").current }),
+		tran_zener_clamp_ngspice: () => this.#reference_test("tran_zener_clamp_ngspice", { "v(2)": (engine) => engine.voltage(2) }),
+		// Roadmap step 4.4: MOSFETs.
+		dc_mos_2n7000_ngspice: () => this.#sweep_reference("dc_mos_2n7000", this.#netlists.mos_curve("2N7000", 0)),
+		dc_mos_bs170_ngspice: () => this.#sweep_reference("dc_mos_bs170", this.#netlists.mos_curve("BS170", 0)),
+		dc_mos_bs250_ngspice: () => this.#sweep_reference("dc_mos_bs250", this.#netlists.mos_curve("BS250", 0)),
+		dc_mos_temperatures_ngspice: () => this.#sweep_reference("dc_mos_temperatures", this.#netlists.mos_curve("BS170", 5)),
+		dc_mos_every_parameter_ngspice: () => this.#sweep_reference("dc_mos_every_parameter", this.#netlists.mos_bulk()),
+		dc_cmos_inverter_ngspice: () => this.#sweep_reference("dc_cmos_inverter", this.#netlists.cmos_inverter()),
+		tran_mos_switch_ngspice: () => this.#switching_test("tran_mos_switch_ngspice", { "v(3)": (engine) => engine.voltage(3), "v(4)": (engine) => engine.voltage(4) }, [100e-9, 1105e-9]),
+		tran_cmos_switch_ngspice: () => this.#reference_test("tran_cmos_switch_ngspice", { "v(3)": (engine) => engine.voltage(3), "i(V1)": (engine) => engine.measure("V1").current }),
+		tran_mos_every_parameter_ngspice: () => this.#reference_test("tran_mos_every_parameter_ngspice", { "v(3)": (engine) => engine.voltage(3) }),
+		dc_battery: () => {
+			const checks = [];
+			for (const card of Object.values(Models.batteries)) {
+				const battery = card.battery;
+				for (const load of [1000, 100, battery.resistance]) {
+					const engine = this.#operating_point({ node_count: 2, elements: [
+						{ id: "BT1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: battery.voltage }, resistance: battery.resistance },
+						{ id: "R1", kind: "resistor", nodes: [1, 0], resistance: load }
+					] });
+					checks.push(this.#dc_check(card.name + " into " + this.format(load, "ohm"), engine.voltage(1), battery.voltage * load / (load + battery.resistance), 1e-9, 1e-12, "volt"));
+				}
+			}
+			return checks;
+		},
+		dc_7805_line_ngspice: () => this.#sweep_reference("dc_7805_line", this.#netlists.regulator(0, [{ id: "RL", kind: "resistor", nodes: [2, 0], resistance: 10 }]), 1e-12, 1e-10),
+		dc_7805_load_ngspice: () => this.#sweep_reference("dc_7805_load", this.#netlists.regulator(10, [{ id: "RL", kind: "resistor", nodes: [2, 0], resistance: 1000 }, { id: "I1", kind: "source", type: "current", nodes: [2, 0], waveform: { shape: "dc", value: 0 } }]), 1e-12),
+		dc_7805_limit_ngspice: () => this.#sweep_reference("dc_7805_limit", this.#netlists.regulator(10, [{ id: "VO", kind: "source", type: "voltage", nodes: [2, 0], waveform: { shape: "dc", value: 0 } }]), 1e-12),
+		dc_7805_temperatures_ngspice: () => this.#sweep_reference("dc_7805_temperatures", this.#netlists.regulator(10, [{ id: "RL", kind: "resistor", nodes: [2, 0], resistance: 10 }]), 1e-12),
+		tran_7805_ngspice: () => this.#reference_test("tran_7805_ngspice", { "v(2)": (engine) => engine.voltage(2) }),
+		timer_astable_ngspice: () => this.#timer_test("timer_astable_ngspice", { "v(3)": (engine) => engine.voltage(3), "v(5)": (engine) => engine.voltage(5) }),
+		timer_monostable_ngspice: () => this.#timer_test("timer_monostable_ngspice", { "v(2)": (engine) => engine.voltage(2), "v(5)": (engine) => engine.voltage(5) }),
+		mos_charge_slopes: () => this.#charge_slopes(),
+		tran_charge_sharing: () => {
+			const cycles = 20;
+			const period = 1e-6;
+			const run = this.#transient(this.#netlists.charge_sharing(period), cycles * period, 5e-9, { a: (engine) => engine.voltage(2), b: (engine) => engine.voltage(3) });
+			const last = run.samples[run.samples.length - 1];
+			const [c1, c2] = [1e-12, 3e-12];
+			// Just before the last pulse ends.
+			const on = (cycles - 1 + 0.6) * period;
+			// I1's pulse: 30 µA for 90 ns, with edges of 10 ns.
+			const given = 30e-6 * 100e-9;
+			const kept = c1 * last.a + c2 * last.b;
+			// GMIN joins each of the two nodes to the bulk, and neither rises above 3 V.
+			const limit = 2 * Engine.defaults.gmin * 3 * cycles * period + Engine.defaults.reltol * given;
+			return [
+				{ label: "Charge on both capacitors after " + cycles + " cycles against the " + this.format(given, "coulomb") + " given, error", value: Math.abs(kept - given), limit: limit, unit: "coulomb", passed: Math.abs(kept - given) <= limit },
+				this.#dc_check("Their voltages while the last pulse holds the channel on, difference", this.#interpolate(run.samples, 'a', on) - this.#interpolate(run.samples, 'b', on), 0, 0, Engine.defaults.reltol * 3, "volt")
+			].concat(this.#conservation_checks(run));
+		},
 		dc_methods: () => {
 			const newton = this.#operating_point(this.#netlists.led_dc());
 			const checks = [];
@@ -532,6 +630,137 @@ class Validation {
 				checks.push(this.#dc_check("V(2), " + method + " stepping", engine.voltage(2), newton.voltage(2), 1e-6, Engine.defaults.vntol, "volt"));
 			}
 			return checks;
+		},
+		contact_bounce: () => {
+			const card = Models.switches["B3F-1000"];
+			const bound = card.contact.bounce.longest;
+			let longest = 0;
+			let odd = 0;
+			let most = 0;
+			let none = 0;
+			for (let seed = 0; seed < 20000; seed++) {
+				const times = Contact.pattern(card.contact.bounce, Contact.random(seed + ":S1:1"));
+				for (const time of times) longest = Math.max(longest, time);
+				if (times.length % 2) odd++;
+				if (!times.length) none++;
+				most = Math.max(most, times.length);
+			}
+			const again = (seed) => JSON.stringify(Contact.pattern(card.contact.bounce, Contact.random(seed)));
+			const checks = [
+				this.#at_most("Longest bounce of 20 000 seeds", longest, bound, "second"),
+				this.#at_most("Patterns that would end the wrong way", odd, 0, "none"),
+				this.#at_most("Most changes in one", most, 2 * Contact.most_bounces, "none"),
+				this.#at_most("Seeds that bounce unlike themselves, or like the next", (again("7:S1:1") === again("7:S1:1") ? 0 : 1) + (again("7:S1:1") === again("8:S1:1") ? 1 : 0) + (none > 0 && longest > 0.99 * bound ? 0 : 1), 0, "none")
+			];
+			let last = 0;
+			let level = 0;
+			let worst = { kcl: 0, power: 0 };
+			for (let seed = 1; seed <= 60; seed++) {
+				const engine = this.#operating_point({ node_count: 3, elements: [
+					{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: 5 } },
+					{ id: "R1", kind: "resistor", nodes: [1, 2], resistance: 1000 },
+					Object.assign({ id: "S1", kind: "contact", nodes: [2, 0], closed: false, seed: seed }, card.contact)
+				] });
+				const open = 5 * card.contact.insulation / (card.contact.insulation + 1000);
+				const closed = 5 * card.contact.resistance / (card.contact.resistance + 1000);
+				let moved = null;
+				let pressed = false;
+				engine.on_sample = (time) => {
+					const value = engine.voltage(2);
+					const touches = value < 2.5;
+					level = Math.max(level, Math.abs(value - (touches ? closed : open)));
+					if (moved === null) return;
+					if (touches !== pressed) last = Math.max(last, time - moved);
+					const balance = engine.conservation();
+					worst = { kcl: Math.max(worst.kcl, balance.kcl), power: Math.max(worst.power, balance.power) };
+				};
+				engine.start_transient(50e-6);
+				for (const state of [true, false]) {
+					const result = engine.advance(engine.now + 1e-3);
+					if (!result.ok) throw new Error(result.message);
+					moved = engine.now;
+					pressed = state;
+					engine.set_switch("S1", state);
+					if (!engine.advance(moved + 8e-3).ok) throw new Error(engine.failure.message);
+					if ((engine.voltage(2) < 2.5) !== state) throw new Error("Seed " + seed + " did not end as it moved.");
+				}
+			}
+			checks.push(this.#at_most("In a circuit, last seen unsettled after", last, bound, "second"));
+			checks.push(this.#dc_check("Its levels, worst difference", level, 0, 0, 1e-9, "volt"));
+			return checks.concat(this.#conservation_checks({ worst: worst }));
+		},
+		relay_coil: () => {
+			const card = Models.switches["G5V-2-DC5"];
+			const coil = card.coil;
+			const on = this.#relay_run([], 10e-3, null);
+			const rated = coil.voltage / coil.resistance;
+			const tau = coil.inductance / coil.resistance;
+			const tau_operated = coil.inductance_operated / coil.resistance;
+			const arrives = coil.operate_time;
+			const kept = rated * (1 - Math.exp(-arrives / tau)) * coil.inductance / coil.inductance_operated;
+			const exact = (time) => time <= arrives ? rated * (1 - Math.exp(-time / tau)) : rated + (kept - rated) * Math.exp(-(time - arrives) / tau_operated);
+			let worst = 0;
+			for (const sample of on.samples) {
+				// At the moment itself the current steps: the sample there is the one before the step.
+				if (Math.abs(sample.time - arrives) < 1e-6) continue;
+				worst = Math.max(worst, Math.abs(sample.i - exact(sample.time)));
+			}
+			const cut = this.#relay_run([], 20e-3, 10e-3);
+			const near = (label, value, wanted) => this.#dc_check(label, value, wanted, 0, 1e-6, "second");
+			let both = 0;
+			for (const sample of on.samples.concat(cut.samples))
+				if (sample.open && sample.closed) both++;
+			return [
+				this.#at_most("I(coil), largest error", worst, 1e-3 * rated, "ampere"),
+				near("Normally open closes after", on.first(on.samples, "open", true, 0), coil.operate_time),
+				// The coil's current ends within the first step after the cut, 1 µs, so the armature starts at its end.
+				this.#dc_check("Normally closed closes after the cut", cut.first(cut.samples, "closed", true, 10e-3) - 10e-3, coil.release_time, 0, 2e-6, "second"),
+				this.#at_most("Points with both contacts touching", both, 0, "none"),
+				near("Bounce after operating, to its last edge", on.last(on.samples, "open", false) - coil.operate_time, card.bounce.operate.length),
+				near("Bounce after releasing, to its last edge", cut.last(cut.samples, "closed", false) - 10e-3 - coil.release_time, card.bounce.release.length)
+			].concat(this.#conservation_checks(on));
+		},
+		relay_spike: () => {
+			const coil = Models.switches["G5V-2-DC5"].coil;
+			const at = 20e-3;
+			const across = 1000;
+			const bare = this.#relay_run([{ id: "R1", kind: "resistor", nodes: [2, 0], resistance: across }], 25e-3, at);
+			const clamped = this.#relay_run([{ id: "D1", kind: "diode", nodes: [0, 2], model: Models.diodes["1N4001"].model }], 40e-3, at);
+			const lowest = (run) => {
+				let low = 0;
+				for (const sample of run.samples) low = Math.min(low, sample.v);
+				return low;
+			};
+			// Its 0.1 A was within e^(-(20 - 3.5) / 2.2) of 5 V / 50 Ω when it was cut.
+			let before = 0;
+			for (const sample of bare.samples) {
+				if (sample.time < at) continue;
+				before = sample.i;
+				break;
+			}
+			const tau = coil.inductance_operated / (coil.resistance + across);
+			let worst = 0;
+			for (const sample of bare.samples)
+				if (sample.time > at && sample.time < at + 0.5e-3) worst = Math.max(worst, Math.abs(sample.v + before * across * Math.exp(-(sample.time - at) / tau)));
+			const released = clamped.first(clamped.samples, "closed", true, at) - at;
+			const drop = -lowest(clamped);
+			return [
+				// Its first point is 1 µs after the cut, where a hundredth of it has gone.
+				this.#dc_check("Spike through 1 kΩ", lowest(bare), -before * across, 1e-2, 0, "volt"),
+				this.#at_most("V(coil) through 1 kΩ, largest error", worst, 1e-3 * before * across, "volt"),
+				this.#dc_check("One diode drop below ground, clamped by a 1N4001", drop, 0.75, 0, 0.25, "volt"),
+				this.#at_most("Release without a diode over release with one", coil.release_time / released, 1 / 3, "none")
+			].concat(this.#conservation_checks(clamped));
+		},
+		breakpoints: () => {
+			const first = 3 * 10e-6 + 10e-9;
+			const second = 20e-6 + (10e-9 + 10e-6);
+			const run = this.#transient(this.#netlists.two_pulses(), 100e-6, 50e-9, { v: (engine) => engine.voltage(3) });
+			const last = run.samples[run.samples.length - 1];
+			return [
+				{ label: "The two times differ by", value: Math.abs(first - second), limit: 50e-9 * 1e-9, unit: "second", passed: first !== second && Math.abs(first - second) < 50e-9 * 1e-9 },
+				{ label: "It ran to", value: last.time, limit: 100e-6, unit: "second", passed: last.time >= 100e-6 }
+			].concat(this.#conservation_checks(run));
 		},
 		structure: () => {
 			const checks = [];
@@ -576,6 +805,8 @@ class Validation {
 			};
 			for (const id in this.#closed_runs) runs.push(Object.assign({ label: title(id) }, this.#closed_runs[id]));
 			for (const id in this.#reference_runs) {
+				// The timer's comparators have a gain of 1000 and its latch none of the damping that hides round-off: as it flips, the last bits of two solvers' answers grow into other steps. Its own tests hold it to ngspice.
+				if (this.#reference_runs[id].flips) continue;
 				const reference = Reference.data[this.#reference_runs[id].reference];
 				runs.push({ label: title(id), netlist: this.#reference_runs[id].netlist, stop: reference.stop, max_step: reference.max_step });
 			}
@@ -774,6 +1005,9 @@ class Validation {
 	// A transistor model that sets every parameter this tool takes, each away from its default: no real part (Reference/dc_bjt_every_parameter.cir).
 	static #every_parameter = { type: "NPN", is: 5e-15, bf: 150, nf: 1.02, vaf: 40, ikf: 30e-3, ise: 20e-15, ne: 1.6, br: 3, nr: 1.01, var: 12, ikr: 20e-3, isc: 50e-15, nc: 1.8, rb: 120, irb: 80e-6, rbm: 15, re: 0.8, rc: 3, cje: 6e-12, vje: 0.8, mje: 0.35, tf: 0.4e-9, xtf: 4, vtf: 3, itf: 50e-3, cjc: 4e-12, vjc: 0.6, mjc: 0.4, xcjc: 0.6, tr: 30e-9, xtb: 1.3, eg: 1.12, xti: 3.5, fc: 0.6, nk: 0.55 };
 
+	// A MOSFET model that sets every DC parameter this tool takes and the junctions' charge, each away from its default: no real part (Reference/dc_mos_every_parameter.cir).
+	static #every_mos_parameter = { type: "NMOS", vto: 1.1, kp: 3e-4, gamma: 0.6, phi: 0.7, lambda: 0.02, rd: 20, rs: 15, cbd: 4e-12, cbs: 6e-12, is: 2e-14, pb: 0.85, mj: 0.4, fc: 0.45, w: 40e-6, l: 5e-6 };
+
 	// The test circuits, built fresh for every run so no test can change another's.
 	static #netlists = {
 		divider: () => ({ node_count: 3, elements: [
@@ -882,17 +1116,107 @@ class Validation {
 		bjt_switch: () => this.#bjt_switch(this.#pulse(0, 5, 50e-9, 2e-9, 2e-9, 400e-9, 4e-6), 10e3, [4, 3], 1000, [3, 2, 0], Models.transistors["2N3904"].model),
 		bjt_switch_pnp: () => this.#bjt_switch(this.#pulse(5, 0, 50e-9, 2e-9, 2e-9, 400e-9, 4e-6), 4700, [3, 0], 470, [3, 2, 4], Models.transistors["2N3906"].model),
 		bjt_every_parameter: () => this.#bjt_switch(this.#pulse(0, 5, 20e-9, 2e-9, 2e-9, 200e-9, 4e-6), 2200, [4, 3], 470, [3, 2, 0], this.#every_parameter),
+		// Roadmap step 4.4: two pulses into one RC, their edges together every 20 µs (breakpoints).
+		two_pulses: () => ({ node_count: 4, elements: [
+			{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: this.#pulse(0, 10, 0, 10e-9, 10e-9, 5e-6, 10e-6) },
+			{ id: "V2", kind: "source", type: "voltage", nodes: [2, 0], waveform: this.#pulse(0, 10, 0, 10e-9, 10e-9, 10e-6, 20e-6) },
+			{ id: "R1", kind: "resistor", nodes: [1, 3], resistance: 1000 },
+			{ id: "R2", kind: "resistor", nodes: [2, 3], resistance: 1000 },
+			{ id: "R3", kind: "resistor", nodes: [3, 0], resistance: 10e3 },
+			{ id: "C1", kind: "capacitor", nodes: [3, 0], capacitance: 100e-12 }
+		] }),
+		// Roadmap step 4.4: a MOSFET's curves, V1 at its drain, V2 at its gate and its source on ground (Reference/dc_mos_*.cir).
+		// Roadmap step 4.7: an LM7805 from V1, its output on node 2 (Reference/dc_7805_*.cir), and with ripple and a load step (tran_7805.cir).
+		regulator: (input, others) => this.#with_parts(3, [{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: input } }].concat(others), [[Models.chips.LM7805, "X1", [1, 0, 2]]]),
+		regulator_ripple: () => this.#with_parts(3, [
+			{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "sine", offset: 9, amplitude: 1, frequency: 100, delay: 0, damping: 0, phase: 0 } },
+			{ id: "R1", kind: "resistor", nodes: [2, 0], resistance: 50 },
+			{ id: "C1", kind: "capacitor", nodes: [2, 0], capacitance: 1e-6 },
+			{ id: "I1", kind: "source", type: "current", nodes: [2, 0], waveform: this.#pulse(0, 0.9, 5e-3, 10e-6, 10e-6, 5e-3, 20e-3) }
+		], [[Models.chips.LM7805, "X1", [1, 0, 2]]]),
+		// Roadmap step 4.8: the TLC555 as Reference/timer_astable.cir and timer_monostable.cir have it, its output on node 5.
+		timer_astable: () => this.#with_parts(6, [
+			{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: 5 } },
+			{ id: "R1", kind: "resistor", nodes: [1, 2], resistance: 1000 },
+			{ id: "R2", kind: "resistor", nodes: [2, 3], resistance: 10e3 },
+			{ id: "C1", kind: "capacitor", nodes: [3, 0], capacitance: 10e-9 },
+			{ id: "C2", kind: "capacitor", nodes: [4, 0], capacitance: 10e-9 },
+			{ id: "RL", kind: "resistor", nodes: [5, 0], resistance: 10e3 }
+		], [[Models.chips.TLC555, "X1", [0, 3, 5, 1, 4, 3, 2, 1]]]),
+		timer_monostable: () => this.#with_parts(6, [
+			{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: 5 } },
+			{ id: "R1", kind: "resistor", nodes: [1, 2], resistance: 10e3 },
+			{ id: "C1", kind: "capacitor", nodes: [2, 0], capacitance: 10e-9 },
+			{ id: "C2", kind: "capacitor", nodes: [4, 0], capacitance: 10e-9 },
+			{ id: "V2", kind: "source", type: "voltage", nodes: [3, 0], waveform: this.#pulse(5, 0, 20e-6, 100e-9, 100e-9, 5e-6, 1e-3) },
+			{ id: "RL", kind: "resistor", nodes: [5, 0], resistance: 10e3 }
+		], [[Models.chips.TLC555, "X1", [0, 3, 5, 1, 4, 2, 2, 1]]]),
+		mos_curve: (model, drain) => this.#with_parts(3, [
+			{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: drain } },
+			{ id: "V2", kind: "source", type: "voltage", nodes: [2, 0], waveform: { shape: "dc", value: 0 } }
+		], [[Models.mosfets[model], "X1", [1, 2, 0]]]),
+		mos_bulk: () => ({ node_count: 4, elements: [
+			{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: 0 } },
+			{ id: "V2", kind: "source", type: "voltage", nodes: [2, 0], waveform: { shape: "dc", value: 0 } },
+			{ id: "V3", kind: "source", type: "voltage", nodes: [3, 0], waveform: { shape: "dc", value: -1.5 } },
+			{ id: "M1", kind: "mosfet", nodes: [1, 2, 0, 3], model: this.#every_mos_parameter }
+		] }),
+		cmos_inverter: () => this.#cmos({ shape: "dc", value: 0 }, { id: "RL", kind: "resistor", nodes: [3, 0], resistance: 1e6 }),
+		cmos_switch: () => this.#cmos(this.#pulse(0, 10, 100e-9, 10e-9, 10e-9, 500e-9, 10e-6), { id: "C1", kind: "capacitor", nodes: [3, 0], capacitance: 100e-12 }),
+		mos_switch: () => this.#with_parts(5, [
+			{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: 5 } },
+			{ id: "R1", kind: "resistor", nodes: [1, 3], resistance: 100 },
+			{ id: "V2", kind: "source", type: "voltage", nodes: [2, 0], waveform: this.#pulse(0, 5, 100e-9, 5e-9, 5e-9, 1e-6, 10e-6) },
+			{ id: "R2", kind: "resistor", nodes: [2, 4], resistance: 1000 }
+		], [[Models.mosfets["2N7000"], "X1", [3, 4, 0]]]),
+		mos_every_parameter: () => ({ node_count: 5, elements: [
+			{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: 5 } },
+			{ id: "R1", kind: "resistor", nodes: [1, 3], resistance: 10e3 },
+			{ id: "V2", kind: "source", type: "voltage", nodes: [2, 0], waveform: this.#pulse(0, 5, 50e-9, 5e-9, 5e-9, 500e-9, 10e-6) },
+			{ id: "V3", kind: "source", type: "voltage", nodes: [4, 0], waveform: { shape: "dc", value: -1.5 } },
+			{ id: "M1", kind: "mosfet", nodes: [3, 2, 0, 4], model: this.#every_mos_parameter }
+		] }),
+		// A MOSFET with a 0.1 pF gate between 1 pF, which I1 charges to 3 V, and 3 pF at 0 V, its gate off at each period's start and end (tran_charge_sharing).
+		charge_sharing: (period) => ({ node_count: 4, elements: [
+			{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: this.#pulse(0, 8, period * 0.2, period * 0.01, period * 0.01, period * 0.4, period) },
+			{ id: "I1", kind: "source", type: "current", nodes: [0, 2], waveform: this.#pulse(0, 30e-6, 10e-9, 10e-9, 10e-9, 90e-9, 1) },
+			{ id: "C1", kind: "capacitor", nodes: [2, 0], capacitance: 1e-12 },
+			{ id: "C2", kind: "capacitor", nodes: [3, 0], capacitance: 3e-12 },
+			{ id: "M1", kind: "mosfet", nodes: [2, 1, 3, 0], model: { type: "NMOS", vto: 0.8, tox: 34.5e-9, w: 50e-6, l: 2e-6, gamma: 0.5, phi: 0.65, is: 1e-18 } }
+		] }),
 		// A diode of Models.js swept through 10 Ω from V1, as Reference/dc_*_curve.cir: the 1N4148 with its file's parallel resistance.
 		curve: (model) => {
 			const card = Models.diodes[model];
 			const elements = [
 				{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: 0 } },
-				{ id: "R1", kind: "resistor", nodes: [1, 2], resistance: 10 },
-				{ id: "X1.D1", kind: "diode", nodes: [2, 0], model: card.model }
+				{ id: "R1", kind: "resistor", nodes: [1, 2], resistance: 10 }
 			];
+			if (card.circuit) return this.#with_parts(3, elements, [[card, "X1", [2, 0]]]);
+			elements.push({ id: "X1.D1", kind: "diode", nodes: [2, 0], model: card.model });
 			if (card.parallel_resistance) elements.push({ id: "X1.R1", kind: "resistor", nodes: [2, 0], resistance: card.parallel_resistance });
 			return { node_count: 3, elements: elements };
 		},
+		// Roadmap step 4.5: diodes of Models.js, each from V1 through its own 100 Ω, the Zener diode cathode first (Reference/dc_leds.cir and dc_diodes_temperatures.cir).
+		branches: (models, voltage = 0) => {
+			const elements = [{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: voltage } }];
+			const circuits = [];
+			for (let index = 0; index < models.length; index++) {
+				const card = Models.diodes[models[index]];
+				elements.push({ id: 'R' + (index + 1), kind: "resistor", nodes: [1, index + 2], resistance: 100 });
+				if (card.circuit) circuits.push([card, 'X' + (index + 1), [0, index + 2]]);
+				else elements.push({ id: 'D' + (index + 1), kind: "diode", nodes: [index + 2, 0], model: card.model });
+			}
+			return this.#with_parts(models.length + 2, elements, circuits);
+		},
+		rectifier_1n4001: () => ({ node_count: 3, elements: [
+			{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: this.#pulse(5, -5, 5e-6, 20e-9, 20e-9, 30e-6, 60e-6) },
+			{ id: "R1", kind: "resistor", nodes: [1, 2], resistance: 100 },
+			{ id: "D1", kind: "diode", nodes: [2, 0], model: Models.diodes["1N4001"].model }
+		] }),
+		zener_clamp: () => this.#with_parts(3, [
+			{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "sine", offset: 0, amplitude: 10, frequency: 1000, delay: 0, damping: 0, phase: 0 } },
+			{ id: "R1", kind: "resistor", nodes: [1, 2], resistance: 220 }
+		], [[Models.diodes["1N4733A"], "X1", [0, 2]]]),
 		// Both diodes from 5 V, the 1N4148 through 1 kΩ and the LED through 150 Ω, as Reference/dc_temperature_sweep.cir.
 		temperature_sweep: () => ({ node_count: 4, elements: [
 			{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: 5 } },
@@ -1293,6 +1617,67 @@ class Validation {
 		], Spice.part(Models.opamps.LM741, "X1", [nodes.plus, nodes.minus, supply, supply + 1, nodes.out]).elements));
 	}
 
+	// A test circuit with vendor parts in it (roadmap step 4.4): parts, each [its card in Models.js, its id, the nodes of its pins].
+	static #with_parts(node_count, elements, parts) {
+		const all = elements.slice();
+		for (const [card, id, nodes] of parts) all.push(...Spice.part(card, id, nodes).elements);
+		return Spice.numbered(node_count, all);
+	}
+
+	// The inverter of Reference/dc_cmos_inverter.cir and cmos_switch.cir (roadmap step 4.4): its input on node 2, its output, with a load, on 3, from 10 V.
+	static #cmos(waveform, load) {
+		return this.#with_parts(4, [
+			{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: 10 } },
+			{ id: "V2", kind: "source", type: "voltage", nodes: [2, 0], waveform: waveform },
+			load
+		], [[Models.mosfets.BS250, "X1", [3, 2, 1]], [Models.mosfets.BS170, "X2", [3, 2, 0]]]);
+	}
+
+	/*
+		Mosfet.charges (roadmap step 4.4): each slope against a central difference, with h = 1e-6 and so off by about 1e-9,
+		in the bulk, inversion below threshold, saturation and the linear region; the values the theory names: per Cox, the
+		gate mirrors 2/3 of the overdrive in saturation, of which the drain has 4/15, and all of it at VDS = 0, half at each
+		end; and the regions' charges where they meet.
+	*/
+	static #charge_slopes() {
+		const [phi, gamma, zero] = [0.65, 0.5, 0.8];
+		const at = (vgs, vds, vbs) => {
+			const root = Math.sqrt(phi - vbs);
+			return Mosfet.charges(vgs - zero - gamma * root, vds, root, -1 / (2 * root), gamma);
+		};
+		const width = 1e-6;
+		let worst = 0;
+		for (const point of [[-2, 1, -0.5], [0.2, 0.7, -1], [3, 4, -0.3], [4, 0.9, -1.2], [5, 0, -0.1]]) {
+			const here = at(...point);
+			for (let place = 0; place < 3; place++) {
+				const above = point.slice();
+				const below = point.slice();
+				above[place] += width;
+				// At VDS = 0 the drain's side of the slope only.
+				if (place !== 1 || point[1] > 0) below[place] -= width;
+				const span = above[place] - below[place];
+				const upper = at(...above);
+				const lower = at(...below);
+				for (const name of ["gate", "drain", "bulk"]) worst = Math.max(worst, Math.abs((upper[name] - lower[name]) / span - here[name + "_slopes"][place]));
+			}
+		}
+		const checks = [{ label: "Every slope, at five points, worst error", value: worst, limit: 1e-6, unit: "none", passed: worst <= 1e-6 }];
+		const channel = (drain) => {
+			const found = Mosfet.charges(3, drain, 1, -0.5, 0);
+			return { gate: found.gate, drain: -found.drain };
+		};
+		checks.push(this.#dc_check("Saturation: the gate's 2/3 of the overdrive", channel(5).gate, 2, 1e-14, 0, "none"));
+		checks.push(this.#dc_check("Saturation: the drain's 4/15", channel(5).drain, 0.8, 1e-14, 0, "none"));
+		checks.push(this.#dc_check("VDS = 0: the gate's whole overdrive", channel(0).gate, 3, 1e-14, 0, "none"));
+		checks.push(this.#dc_check("VDS = 0: half of it at the drain", channel(0).drain, 1.5, 1e-14, 0, "none"));
+		let jump = 0;
+		const root = 1.1;
+		for (const [first, second] of [[Mosfet.charges(-1e-12, 1, root, -0.4, gamma), Mosfet.charges(1e-12, 1, root, -0.4, gamma)], [Mosfet.charges(2, 2 - 1e-12, root, -0.4, gamma), Mosfet.charges(2, 2 + 1e-12, root, -0.4, gamma)]])
+			for (const name of ["gate", "drain", "bulk"]) jump = Math.max(jump, Math.abs(first[name] - second[name]));
+		checks.push({ label: "Largest jump where two regions meet", value: jump, limit: 1e-11, unit: "none", passed: jump <= 1e-11 });
+		return checks;
+	}
+
 	// The common-emitter amplifier of Reference/bjt_amplifier.cir without its capacitors (roadmap step 4.3): the base on node 1, the collector on 2, the supply on 3 and the emitter on 4.
 	static #amplifier() {
 		return [
@@ -1363,6 +1748,52 @@ class Validation {
 		return checks;
 	}
 
+	/*
+		A G5V-2 relay (roadmap step 4.6) whose coil, node 2, a switch joins to 5 V at t = 0 and parts from it at cut
+		seconds (never when null), with others beside the coil and 5 V through 1 kΩ on each contact's side: { samples,
+		worst, engine, first, last }, each sample { time, i, v, open, closed }: the coil's current and voltage, and whether
+		contact 1 touches its normally open and its normally closed terminal, read from the voltages there. first: the
+		first sample from a time on where a contact is as wanted; last: the last sample where it is as given.
+	*/
+	static #relay_run(others, stop, cut) {
+		const elements = [
+			{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: 5 } },
+			{ id: "S1", kind: "switch", nodes: [1, 2], closed: false },
+			{ id: "RC", kind: "resistor", nodes: [1, 3], resistance: 1000 },
+			{ id: "RO", kind: "resistor", nodes: [1, 4], resistance: 1000 }
+		].concat(others);
+		for (const element of Coil.relay(Models.switches["G5V-2-DC5"], "K1", [2, 0, 0, 3, 4, 0, 3, 4], 1))
+			if (!element.id.startsWith("K1.2")) elements.push(element);
+		const engine = this.#operating_point({ node_count: 5, elements: elements });
+		const samples = [];
+		let worst = { kcl: 0, power: 0 };
+		engine.on_sample = (time) => {
+			samples.push({ time: time, i: engine.measure("K1.L").current, v: engine.voltage(2), open: engine.voltage(4) < 2.5, closed: engine.voltage(3) < 2.5 });
+			const balance = engine.conservation();
+			worst = { kcl: Math.max(worst.kcl, balance.kcl), power: Math.max(worst.power, balance.power) };
+		};
+		engine.start_transient(10e-6);
+		engine.set_switch("S1", true);
+		if (cut !== null) {
+			engine.schedule(cut);
+			if (!engine.advance(cut).ok) throw new Error(engine.failure.message);
+			engine.set_switch("S1", false);
+		}
+		if (!engine.advance(stop).ok) throw new Error(engine.failure.message);
+		const first = (list, key, wanted, from) => {
+			for (const sample of list)
+				if (sample.time > from && sample[key] === wanted) return sample.time;
+			return Infinity;
+		};
+		const last = (list, key, given) => {
+			let time = -Infinity;
+			for (const sample of list)
+				if (sample[key] === given) time = sample.time;
+			return time;
+		};
+		return { samples: samples, worst: worst, engine: engine, first: first, last: last };
+	}
+
 	static #operating_point(netlist, options = {}) {
 		const engine = new Engine(netlist, options);
 		const result = engine.operating_point();
@@ -1396,8 +1827,9 @@ class Validation {
 		(see the header). Vectors: v(n), a node's voltage; i(V1), the current into V1's + end, as SPICE gives it.
 	*/
 	// abstol: the ABSTOL its netlist gives ngspice (dc_diode_breakdown.cir says why one differs), which this run takes too.
+	// rounding: how far a current may differ beyond that, where a small series resistance r at a voltage V rounds it: by some V / r × 2^-52 in each engine.
 	// floor: how far a voltage may differ beyond that, for one that passes through 0 between two junctions: ngspice's thermal voltage is off by 3.4e-7, which moves a junction's 1 V by 0.34 µV however small their difference is.
-	static #sweep_reference(key, netlist, abstol = 1e-15, floor = 0) {
+	static #sweep_reference(key, netlist, abstol = 1e-15, floor = 0, rounding = 0) {
 		const reference = Reference.data[key];
 		const options = { reltol: 1e-9, vntol: 1e-12, abstol: abstol };
 		const step = (sweep, value) => sweep.name.toLowerCase() === "temp" ? { temperature: Physics.kelvin(value) } : { changes: [{ id: sweep.name, values: { waveform: { shape: "dc", value: value } } }] };
@@ -1419,7 +1851,7 @@ class Validation {
 			const found = [];
 			for (const curve of result.curves) found.push(...curve.readings[index]);
 			const unit = vector.startsWith('v') ? "volt" : "ampere";
-			checks.push(this.#sweep_check(vector + ", " + found.length + " points" + (reference.outer ? " (" + reference.outer.points + " curves of " + count + ')' : ''), found, reference.values[vector], 1e-5, unit === "volt" ? options.vntol + floor : options.abstol, unit));
+			checks.push(this.#sweep_check(vector + ", " + found.length + " points" + (reference.outer ? " (" + reference.outer.points + " curves of " + count + ')' : ''), found, reference.values[vector], 1e-5, unit === "volt" ? options.vntol + floor : options.abstol + rounding, unit));
 		});
 		return checks;
 	}
@@ -1489,6 +1921,10 @@ class Validation {
 		return { label: label + " error", value: error, limit: limit, unit: unit, passed: error <= limit, detail: { value: value, expected: expected } };
 	}
 
+	static #at_most(label, value, limit, unit) {
+		return { label: label, value: value, limit: limit, unit: unit, passed: value <= limit };
+	}
+
 	static #conservation_check(engine) {
 		const balance = engine.conservation();
 		return { label: "Conservation (KCL and power)", value: Math.max(balance.kcl, balance.power), limit: 1, unit: "none", passed: balance.kcl <= 1 && balance.power <= 1 };
@@ -1542,6 +1978,47 @@ class Validation {
 			checks.push({ label: vector + " against ngspice", value: worst_error, limit: worst_limit, unit: vector_unit, passed: worst_ratio <= 1 });
 		}
 		return checks.concat(this.#conservation_checks(run));
+	}
+
+	/*
+		A timer against ngspice (roadmap step 4.8): its curves (#reference_test), and its times, read the same way from
+		both runs' 401 points: the length of its output's first pulse, and where it swings again, the time between the
+		first two moments its capacitor rises through half of 5 V, its period. A reading of an edge is as fine as the
+		points around it: a pulse within one of their steps; a period, read on a smooth curve, within two of TMAX.
+	*/
+	static #timer_test(id, probes) {
+		const run_of = this.#reference_runs[id];
+		const reference = Reference.data[run_of.reference];
+		const run = this.#transient(this.#netlists[run_of.netlist](), reference.stop, reference.max_step, probes);
+		const checks = this.#reference_test(id, probes);
+		const step = reference.stop / (reference.points - 1);
+		const crossings = (vector, theirs) => {
+			const times = [];
+			let before = null;
+			for (let index = 0; index < reference.points; index++) {
+				const over = (theirs ? reference.values[vector][index] : this.#interpolate(run.samples, vector, index * step)) - 2.5;
+				if (before !== null && (before > 0) !== (over > 0)) times.push({ rises: over > 0, time: (index - 1 + before / (before - over)) * step });
+				before = over;
+			}
+			return times;
+		};
+		const pulse = (times) => {
+			let first = 0;
+			while (!times[first].rises) first++;
+			return times[first + 1].time - times[first].time;
+		};
+		checks.push(this.#dc_check("High time", pulse(crossings("v(5)", false)), pulse(crossings("v(5)", true)), 0, step, "second"));
+		const period = (times) => {
+			const rises = [];
+			for (const item of times)
+				if (item.rises) rises.push(item.time);
+			return rises.length > 1 ? rises[1] - rises[0] : 0;
+		};
+		if (probes["v(3)"]) {
+			const theirs = period(crossings("v(3)", true));
+			checks.push(this.#dc_check("Frequency", 1 / period(crossings("v(3)", false)), 1 / theirs, 2 * reference.max_step / theirs, 0, "hertz"));
+		}
+		return checks;
 	}
 
 	static #interpolate(samples, key, time) {

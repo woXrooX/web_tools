@@ -91,15 +91,15 @@ Phase 4 · Real parts and transistors
 - [x] 4.1 Vendor models and model cards · 2026-12-22
 - [x] 4.2 Controlled and behavioral sources, op-amps · 2026-12-22
 - [x] 4.3 Bipolar transistors · 2026-12-22
-- [ ] 4.4 MOSFETs · **Next**
-- [ ] 4.5 More diodes and LEDs
-- [ ] 4.6 Real switches and relays
-- [ ] 4.7 Batteries and regulators
-- [ ] 4.8 The 555 timer
+- [x] 4.4 MOSFETs · 2026-12-22
+- [x] 4.5 More diodes and LEDs · 2026-12-22
+- [x] 4.6 Real switches and relays · 2026-12-22
+- [x] 4.7 Batteries and regulators · 2026-12-22
+- [x] 4.8 The 555 timer · 2026-12-22
 
 Phase 5 · The breadboard
 
-- [ ] 5.1 Breadboard view
+- [ ] 5.1 Breadboard view · **Next**
 - [ ] 5.2 Parts that look like the real ones
 - [ ] 5.3 Mistakes behave like the real thing
 - [ ] 5.4 Breadboard parasitics
@@ -152,7 +152,7 @@ Phase 9 · Share, teach and scale
 - **2.6** Voltage colours on wires: whether a two-sided scale (negative and positive) may add colours beyond the core.css tokens. Decided 2026-12-11: yes, green above 0 V and red below, as two new core.css tokens (voltage_positive, voltage_negative), with ink_faint at 0 V.
 - **2.7** The layout. Decided 2026-12-11: a canvas-first layout for circuit_simulator only, as each tool may have its own. The board fills the window; surfaces open in fixed places, are never dragged and do not dock for now; the site bar goes; phones are supported.
 - **3.1** Whether the scope, and the instruments after it, may dock (push the board aside) instead of floating over it. Decided 2026-12-17: no, the scope keeps floating in the bottom place of step 2.7, with its normal and tall heights.
-- **4.4** MOSFET gate capacitance: a charge-conserving model, or ngspice's Meyer model labeled as such.
+- **4.4** MOSFET gate capacitance: a charge-conserving model, or ngspice's Meyer model labeled as such. Decided 2026-12-22: charge-conserving (Ward and Dutton), its difference from ngspice stated in the tests.
 - **5.2** Physical colours on the breadboard (resistor bands, wire insulation): an exception to "no new interface colours".
 - **6.9** Which logic family comes first: 74LS (the reference computer's) or 74HC and 74HCT.
 - **9.3** Whether an ngspice WebAssembly build fits the repo rules (size and licences).

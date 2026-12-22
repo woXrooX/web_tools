@@ -10,10 +10,11 @@
 	Each .model and each subcircuit is judged when it is used, so one part this tool cannot simulate does not keep the
 	others of its file from loading; a file that is encrypted, or has a line of no known kind, is refused whole.
 
-	The subset: .model (D, NPN, PNP, NMOS, PMOS), .subckt and .ends, with parameters and subcircuits inside
+	The subset: .model (D, NPN, PNP, NMOS, PMOS, PSpice's VSWITCH), .subckt and .ends, with parameters and subcircuits inside
 	subcircuits, .param, {expressions} and 'expressions' (Expression.js), + continuation lines, * and ; comments, and
 	$ comments after a space, as ngspice has them. In a subcircuit: R, C, L, V and I (DC), D, Q, E, F, G and H (with
-	POLY, and VALUE= or V= or I= for E and G), B, and X. MOSFETs are read as cards but not simulated before roadmap step 4.4.
+	POLY, and VALUE= or V= or I= for E and G), B, S (a PSpice VSWITCH), M (level 1, its bulk on its source, with W and L),
+	and X.
 
 	Dialects. The same words mean the same in ngspice, PSpice and LTspice except where noted here:
 	- 1A: atto in ngspice, amperes elsewhere. Refused (Expression.number).
@@ -34,22 +35,24 @@ class Spice {
 
 	// The parameters of each kind of model that Devices.js takes, by SPICE's name for each: the key it goes by here.
 	static #known = {
-		d: { is: "is", js: "is", n: 'n', rs: "rs", cjo: "cjo", cj0: "cjo", cj: "cjo", vj: "vj", pb: "vj", m: 'm', mj: 'm', fc: "fc", tt: "tt", bv: "bv", ibv: "ibv", eg: "eg", xti: "xti", tcv: "tcv", tnom: "tnom", tref: "tnom", t_measured: "tnom" },
-		bjt: { is: "is", bf: "bf", nf: "nf", vaf: "vaf", va: "vaf", ikf: "ikf", ik: "ikf", ise: "ise", ne: "ne", br: "br", nr: "nr", var: "var", vb: "var", ikr: "ikr", isc: "isc", nc: "nc", rb: "rb", irb: "irb", rbm: "rbm", re: "re", rc: "rc", cje: "cje", vje: "vje", pe: "vje", mje: "mje", me: "mje", tf: "tf", xtf: "xtf", vtf: "vtf", itf: "itf", cjc: "cjc", vjc: "vjc", pc: "vjc", mjc: "mjc", mc: "mjc", xcjc: "xcjc", tr: "tr", xtb: "xtb", eg: "eg", xti: "xti", fc: "fc", nk: "nk", nkf: "nk", tnom: "tnom", tref: "tnom", t_measured: "tnom" }
+		d: { ikf: "ikf", ik: "ikf", is: "is", js: "is", n: 'n', rs: "rs", cjo: "cjo", cj0: "cjo", cj: "cjo", vj: "vj", pb: "vj", m: 'm', mj: 'm', fc: "fc", tt: "tt", bv: "bv", ibv: "ibv", eg: "eg", xti: "xti", tcv: "tcv", tnom: "tnom", tref: "tnom", t_measured: "tnom" },
+		bjt: { is: "is", bf: "bf", nf: "nf", vaf: "vaf", va: "vaf", ikf: "ikf", ik: "ikf", ise: "ise", ne: "ne", br: "br", nr: "nr", var: "var", vb: "var", ikr: "ikr", isc: "isc", nc: "nc", rb: "rb", irb: "irb", rbm: "rbm", re: "re", rc: "rc", cje: "cje", vje: "vje", pe: "vje", mje: "mje", me: "mje", tf: "tf", xtf: "xtf", vtf: "vtf", itf: "itf", cjc: "cjc", vjc: "vjc", pc: "vjc", mjc: "mjc", mc: "mjc", xcjc: "xcjc", tr: "tr", xtb: "xtb", eg: "eg", xti: "xti", fc: "fc", nk: "nk", nkf: "nk", tnom: "tnom", tref: "tnom", t_measured: "tnom" },
+		mos: { vto: "vto", vt0: "vto", kp: "kp", gamma: "gamma", phi: "phi", lambda: "lambda", rd: "rd", rs: "rs", cbd: "cbd", cbs: "cbs", is: "is", pb: "pb", cgso: "cgso", cgdo: "cgdo", cgbo: "cgbo", mj: "mj", tox: "tox", ld: "ld", u0: "uo", uo: "uo", fc: "fc", tnom: "tnom" },
+		switch: { ron: "ron", roff: "roff", von: "von", voff: "voff" }
 	};
 
 	// Parameters that change nothing this tool computes, noise and a part's description among them: left out, with a note.
 	static #idle = { kf: "noise", af: "noise", kfn: "noise", mfg: "its maker", vceo: "a description", icrating: "a description", iave: "a description", vpk: "a description", type: "a description" };
 
 	// Parameters that change nothing only at these values, SPICE's own defaults: any other is refused.
-	static #neutral = { ptf: 0, cjs: 0, ccs: 0, mjs: null, vjs: null, ps: null, ms: null, level: 1, area: 1, ikf: 0, isr: 0, nbv: null, ikr: 0, tlev: 0, tlevc: 0 };
+	static #neutral = { ptf: 0, cjs: 0, ccs: 0, mjs: null, vjs: null, ps: null, ms: null, level: 1, area: 1, isr: 0, nbv: null, ikr: 0, tlev: 0, tlevc: 0, js: 0, cj: 0, cjsw: 0, rsh: 0, nss: null, tpg: null, mjsw: null };
 
-	static #model_types = { d: 'd', npn: "bjt", pnp: "bjt", nmos: "mos", pmos: "mos" };
+	static #model_types = { d: 'd', npn: "bjt", pnp: "bjt", nmos: "mos", pmos: "mos", vswitch: "switch" };
 
 	static #encrypted = [/^\s*\**\s*LTspice Encrypted File/im, /^\s*\$CDN(EN|CRYPT)/im, /^\s*\.prot(ect)?\b/im, /^\s*\**\$ENCRYPT/im, /^\s*\*?\s*\$?\$?ENCRYPTED(_LIB)?\b/im];
 
 
-	// The files of Vendor.js already read, by name (part).
+	// The files of Vendor.js already read, by name, and the circuits cards write out, by their text (part).
 	static #libraries = new Map();
 
 
@@ -81,11 +84,10 @@ class Spice {
 	}
 
 	/*
-		A .model line's parameters, as Devices.js takes them: { kind, model, notes }: kind "diode" or "bjt", model its
-		numbers by key, with type "NPN" or "PNP" for a transistor. scope: where its expressions' parameters are looked up.
+		A .model line's parameters, as Devices.js takes them: { kind, model, notes }: kind "diode", "bjt" or "mosfet", model its
+		numbers by key, with type "NPN", "PNP", "NMOS" or "PMOS" for a transistor. scope: where its expressions' parameters are looked up.
 	*/
 	static card(entry, scope = null) {
-		if (entry.kind === "mos") throw new Error("The model " + entry.name + " is a MOSFET's (" + entry.type + "), which this tool does not simulate yet.");
 		const known = this.#known[entry.kind];
 		const model = {};
 		const notes = [];
@@ -105,11 +107,17 @@ class Spice {
 		}
 		if (entry.kind === 'd') {
 			if (model.bv === 0) delete model.bv;
+			if (model.ikf === 0) delete model.ikf;
 			if (model.bv !== undefined && model.ibv === undefined) notes.push(entry.name + ": BV is given without IBV. ngspice's default, 1 mA, is taken; PSpice and LTspice take 1e-10 A.");
 			return { kind: "diode", model: model, notes: notes };
 		}
+		if (entry.kind === "switch") {
+			const values = Object.assign({ ron: 1, roff: 1e6, von: 1, voff: 0 }, model);
+			if (!(values.ron > 0 && values.roff > 0) || values.von === values.voff) throw new Error("The model " + entry.name + " needs RON and ROFF above 0, and a VON that is not its VOFF.");
+			return { kind: "switch", model: values, notes: notes };
+		}
 		model.type = entry.type;
-		return { kind: "bjt", model: model, notes: notes };
+		return { kind: entry.kind === "mos" ? "mosfet" : "bjt", model: model, notes: notes };
 	}
 
 	/*
@@ -125,13 +133,21 @@ class Spice {
 		return result;
 	}
 
-	// The subcircuit of a card in Models.js (card.file, card.subcircuit) as flatten gives it; nodes in the order of the card's pins. A file is read once.
+	/*
+		The subcircuit of a card in Models.js (card.subcircuit) as flatten gives it, from the vendor's file (card.file, in
+		Vendor.js) or from the circuit the card writes out (card.circuit); nodes in the order of the card's pins. Each is
+		read once.
+	*/
 	static part(card, id, nodes) {
-		if (!this.#libraries.has(card.file)) {
-			const file = Vendor.files[card.file];
-			this.#libraries.set(card.file, this.parse(file.text, { dialect: file.dialect }));
+		const text = card.file || card.circuit;
+		if (!this.#libraries.has(text)) {
+			const file = card.file ? Vendor.files[card.file] : { text: card.circuit, dialect: card.dialect };
+			this.#libraries.set(text, this.parse(file.text, { dialect: file.dialect }));
 		}
-		return this.flatten(this.#libraries.get(card.file), card.subcircuit, { id: id, nodes: nodes });
+		const part = this.flatten(this.#libraries.get(text), card.subcircuit, { id: id, nodes: nodes });
+		// Where a part with a memory starts (roadmap step 4.8): an inner node held to one of its pins at the operating point.
+		if (card.start) part.elements.push({ id: id + ".START", kind: "hold", nodes: [id + '.' + card.start[0], nodes[card.start[1]]] });
+		return part;
 	}
 
 	/*
@@ -236,7 +252,7 @@ class Spice {
 		if (/^\.model\s+\S+\s+ako\s*:/i.test(line.text)) throw new Error("AKO, a model that starts from another, is PSpice's own and is not read.");
 		if (!match) throw new Error("A .model line gives a name, a type and its parameters.");
 		const type = match[2].toLowerCase();
-		if (!Object.hasOwn(this.#model_types, type)) throw new Error("The model type " + match[2] + " is not read: only D, NPN, PNP, NMOS and PMOS.");
+		if (!Object.hasOwn(this.#model_types, type)) throw new Error("The model type " + match[2] + " is not read: only D, NPN, PNP, NMOS, PMOS and VSWITCH.");
 		let body = match[3].trim();
 		if (body[0] === '(') {
 			if (body[body.length - 1] !== ')') throw new Error("The model's bracket is not closed.");
@@ -348,11 +364,13 @@ class Spice {
 		if (letter === 'v' || letter === 'i') return this.#source(context, id, letter, words);
 		if (letter === 'd') return this.#diode(context, id, words);
 		if (letter === 'q') return this.#transistor(context, id, words);
+		if (letter === 'm') return this.#mosfet(context, id, words);
+		if (letter === 's') return this.#switch(context, id, words);
 		if (letter === 'e' || letter === 'g') return this.#by_voltage(context, id, letter, words, text);
 		if (letter === 'f' || letter === 'h') return this.#by_current(context, id, letter, words);
 		if (letter === 'b') return this.#behavioral(context, id, words, text);
 		if (letter === 'x') return this.#nested(context, id, words);
-		throw new Error(name + ": a part that starts with " + name[0].toUpperCase() + (letter === 'm' ? ", a MOSFET, is not simulated yet." : " is not read here."));
+		throw new Error(name + ": a part that starts with " + name[0].toUpperCase() + " is not read here.");
 	}
 
 	static #passive(context, id, letter, words) {
@@ -361,7 +379,15 @@ class Spice {
 		const nodes = [context.node(words[1]), context.node(words[2])];
 		const value = this.#value(words[3].replace(/^[rcl]=/i, ''), context.scope, name + "'s value");
 		const extra = {};
-		for (const [key, given] of this.#assignments(words.slice(4).join(' '))) {
+		// TC=a,b gives both of a resistor's temperature coefficients; the comma has split them (#words).
+		const rest = words.slice(4);
+		let both = 0;
+		while (both < rest.length && !/^tc=/i.test(rest[both])) both++;
+		if (letter === 'r' && both < rest.length) {
+			const second = rest[both + 1] !== undefined && !rest[both + 1].includes('=') ? ["tc2=" + rest[both + 1]] : [];
+			rest.splice(both, 1 + second.length, rest[both].replace(/^tc=/i, "tc1="), ...second);
+		}
+		for (const [key, given] of this.#assignments(rest.join(' '))) {
 			if (letter !== 'r' || (key !== "tc1" && key !== "tc2")) throw new Error(name + "'s " + key + " is not read.");
 			extra[key] = this.#value(given, context.scope, name + "'s " + key);
 		}
@@ -395,10 +421,65 @@ class Spice {
 	}
 
 	static #transistor(context, id, words) {
-		if (words.length !== 5 && words.length !== 6) throw new Error(words[0] + " is read as its collector, base and emitter, perhaps its substrate, and a model, with no area or other value.");
+		// Its last word is its area where the one before names a model.
+		let area = 1;
+		if (words.length >= 6 && this.#find(context.entry, "models", words[words.length - 2])) area = this.#value(words.pop().replace(/^area=/i, ''), context.scope, words[0] + "'s area");
+		if (words.length !== 5 && words.length !== 6) throw new Error(words[0] + " is read as its collector, base and emitter, perhaps its substrate, a model, and perhaps an area.");
+		if (!(area > 0)) throw new Error(words[0] + "'s area must be above 0, not " + area + '.');
 		// With the substrate's junction and capacitance refused (card), nothing flows into a substrate, so its node is not needed.
-		if (words.length === 6 && !this.#find(context.entry, "models", words[5])) throw new Error(words[0] + "'s model " + words[5] + " is not in the file. An area is not read.");
-		context.result.elements.push({ id: id, kind: "bjt", nodes: [context.node(words[1]), context.node(words[2]), context.node(words[3])], model: this.#card_of(context, words[words.length - 1], "bjt", words[0]) });
+		if (words.length === 6 && !this.#find(context.entry, "models", words[5])) throw new Error(words[0] + "'s model " + words[5] + " is not in the file.");
+		const model = this.#card_of(context, words[words.length - 1], "bjt", words[0]);
+		context.result.elements.push({ id: id, kind: "bjt", nodes: [context.node(words[1]), context.node(words[2]), context.node(words[3])], model: area === 1 ? model : this.#larger(model, area) });
+	}
+
+	// A transistor's model with an area, as bjttemp.c applies one: that many of the transistor side by side. What the card leaves out, SPICE's defaults give, saturation current among them.
+	static #larger(model, area) {
+		const larger = Object.assign({}, model, { is: (model.is === undefined ? Models.bjt_defaults.is : model.is) * area });
+		for (const key of ["ise", "isc", "ikf", "ikr", "irb", "itf", "cje", "cjc"])
+			if (larger[key]) larger[key] *= area;
+		for (const key of ["rb", "rbm", "re", "rc"])
+			if (larger[key]) larger[key] /= area;
+		return larger;
+	}
+
+	// M: a MOSFET, level 1, with its channel's width and length. Its bulk must be its source, as in every discrete part: a reading adds what leaves by both at one pin (Parts.js).
+	static #mosfet(context, id, words) {
+		const name = words[0];
+		if (words.length < 6) throw new Error(name + " is read as its drain, gate, source and bulk, and a model.");
+		const nodes = [];
+		for (const word of words.slice(1, 5)) nodes.push(context.node(word));
+		if (nodes[2] !== nodes[3]) throw new Error(name + "'s bulk is not tied to its source, which this tool does not read.");
+		const model = Object.assign({}, this.#card_of(context, words[5], "mos", name));
+		for (const [key, given] of this.#assignments(words.slice(6).join(' '))) {
+			if (key !== 'w' && key !== 'l') throw new Error(name + "'s " + key + " is not read.");
+			model[key] = this.#value(given, context.scope, name + "'s " + key);
+			if (!(model[key] > 0)) throw new Error(name + "'s " + key + " must be above 0.");
+		}
+		context.result.elements.push({ id: id, kind: "mosfet", nodes: nodes, model: model });
+	}
+
+	/*
+		S with PSpice's VSWITCH: a resistance between two nodes that goes smoothly from ROFF at VOFF to RON at VON, by a
+		voltage (PSpice reference guide, "Voltage-controlled switch"): ln R = ln √(RON ROFF) + LR (3 x / 2 - 2 x³), with LR =
+		ln(RON / ROFF) and x the control voltage from the middle of VON and VOFF, over VON - VOFF, held to ±1/2. It is
+		read as the behavioral current V / R.
+	*/
+	static #switch(context, id, words) {
+		const parts = this.#unbracketed(words.slice(1));
+		if (parts.length !== 5) throw new Error(words[0] + " is read as its two nodes, two nodes that control it, and a model.");
+		const [a, b, plus, minus, name] = parts;
+		const model = this.#card_of(context, name, "switch", words[0]);
+		const ratio = Math.log(model.ron / model.roff);
+		const x = "limit((V(" + plus + ',' + minus + ") - (" + (model.von + model.voff) / 2 + ")) / (" + (model.von - model.voff) + "), -0.5, 0.5)";
+		const text = "V(" + a + ',' + b + ") * exp(-(" + Math.log(model.ron * model.roff) / 2 + ") - (" + ratio + ") * (1.5 * " + x + " - 2 * " + x + " * " + x + " * " + x + "))";
+		this.#expression(context, id, "current", [words[0], a, b], text);
+	}
+
+	// Words with a pair of nodes in brackets, (16,49), taken apart, as PSpice lets one stand.
+	static #unbracketed(words) {
+		const plain = [];
+		for (const word of words) plain.push(...(word[0] === '(' ? this.#words(word.slice(1, -1)) : [word]));
+		return plain;
 	}
 
 	// E and G: a voltage or a current set by a voltage, by POLY of several, or by an expression.
@@ -408,6 +489,7 @@ class Spice {
 		if (/\b(table|laplace|freq)\b/i.test(words.slice(3).join(' '))) throw new Error(name + ": TABLE, LAPLACE and FREQ are not read.");
 		if (/^(value|v|i|vol|cur)=/i.test(words[3] || '')) return this.#expression(context, id, output, words, words.slice(3).join(' ').replace(/^\w+=/, ''));
 		if (/^value$/i.test(words[3] || '') && words.length === 5) return this.#expression(context, id, output, words, words[4]);
+		words = [name].concat(this.#unbracketed(words.slice(1, 3)), words.slice(3));
 		const nodes = [context.node(words[1]), context.node(words[2])];
 		const poly = this.#poly(words);
 		if (poly) {
@@ -419,6 +501,7 @@ class Spice {
 			}
 			return this.#polynomial(context, id, output, nodes, pairs, poly.rest, name);
 		}
+		words = [name].concat(this.#unbracketed(words.slice(1)));
 		if (words.length !== 6) throw new Error(name + " is read as its two nodes, two nodes that control it, and a gain.");
 		context.result.elements.push({ id: id, kind: "controlled", output: output, input: "voltage", nodes: nodes.concat([context.node(words[3]), context.node(words[4])]), gain: this.#value(words[5], context.scope, name + "'s gain") });
 	}
@@ -455,10 +538,7 @@ class Spice {
 		if (!/^poly/i.test(words[3] || '')) return null;
 		const joined = words.slice(3).join(' ').match(/^poly\s*\(\s*(\d+)\s*\)\s*([\s\S]*)$/i);
 		if (!joined || Number(joined[1]) < 1) throw new Error(words[0] + ": POLY is followed by how many inputs it has, as POLY(2).");
-		const rest = [];
-		// PSpice lets a pair of nodes stand in brackets: (16,49).
-		for (const word of this.#words(joined[2])) rest.push(...(word[0] === '(' ? this.#words(word.slice(1, -1)) : [word]));
-		return { count: Number(joined[1]), rest: rest };
+		return { count: Number(joined[1]), rest: this.#unbracketed(this.#words(joined[2])) };
 	}
 
 	/*

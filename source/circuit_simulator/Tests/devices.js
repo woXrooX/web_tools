@@ -48,6 +48,13 @@ function tests(lookup) {
 		return document;
 	};
 
+	// The part of a document with an id.
+	const named = (document, id) => {
+		for (const part of document.parts)
+			if (part.id === id) return part;
+		return null;
+	};
+
 	// A document solved at its operating point: { compiled, structure, engine, operating, reading(id) }, each part read as App reads it.
 	const solved = (document) => {
 		const compiled = circuit.compile(document);
@@ -73,7 +80,11 @@ function tests(lookup) {
 	*/
 	const drives = {
 		npn_2n3904: [2, 5, 0], npn_2n2222a: [2, 5, 0], pnp_2n3906: [-2, -5, 0],
+		relay_g5v2: [10, 0, 5, 1, 0, 6, 2, 0],
+		zener_1n4733a: [0, 50],
+		nmos_2n7000: [5, 5, 0], nmos_bs170: [5, 5, 0], pmos_bs250: [-6, -5, 0],
 		opamp_ideal: [1, 0, 5], opamp_lm741: [0.0005, 0, 15, -15, 1],
+		regulator_7805: [12, 0, 1], timer_tlc555: [0, 1, 2, 5, 3, 1, 3, 9],
 		vcvs: [0.3, 0.1, 1, 0], vccs: [0.3, 0.1, 1, 0], cccs: [0.3, 0.1, 1, 0], ccvs: [0.3, 0.1, 1, 0]
 	};
 	const bench = (type) => {
@@ -133,8 +144,9 @@ function tests(lookup) {
 						power += result.volts[index] * into;
 						largest = Math.max(largest, Math.abs(into));
 					}
+					// The timer's comparators carry amperes inside it: 3 kV through 1 kΩ, of which this is a billionth.
 					// An ideal op-amp's and nothing else's: the current that comes from ground.
-					if (type !== "opamp_ideal") checks.push(near(label + ": sum", sum, 0, 1e-9 * largest + 1e-15, "ampere"));
+					if (type !== "opamp_ideal") checks.push(near(label + ": sum", sum, 0, 1e-9 * largest + (type === "timer_tlc555" ? 3e-9 : 1e-15), "ampere"));
 					else checks.push(same(label + ": from ground", result.reading.ground, result.reading.terminals[2]));
 					// Newton stops when a junction's current is within reltol (1e-3) of its linearized one, plus gmin's across it: that bounds the difference.
 					checks.push(near(label + ": each pin", worst, 0, 1e-3 * largest + 1e-10, "ampere"));
@@ -148,10 +160,10 @@ function tests(lookup) {
 			id: "devices_probes",
 			group: "Devices",
 			title: "Probes on every pin read what the panel reads",
-			about: "The three examples with a current probe on every pin of each transistor, op-amp and source, and a power probe on each part, run by the worker's code for 0.2 ms: each probe's last sample, its value from the snapshot, and the part's reading are one number, bit for bit.",
+			about: "The eight examples of devices with a current probe on every pin of each transistor, op-amp, chip and source, and a power probe on each part, run by the worker's code for 0.2 ms: each probe's last sample, its value from the snapshot, and the part's reading are one number, bit for bit.",
 			run: () => {
 				const checks = [];
-				for (const id of ["transistors", "opamps", "sources"]) {
+				for (const id of ["transistors", "cmos", "relay", "regulator", "astable", "monostable", "opamps", "sources"]) {
 					const document = circuit.example(id);
 					document.probes = [];
 					for (const part of document.parts) {
@@ -305,6 +317,20 @@ function tests(lookup) {
 					one(name + "emitter-base", at(0, -1.01 * ratings.emitter_base_voltage, 0, 0), "Emitter-base voltage");
 					one(name + "power", at(1, 0.7, 0, 1.01 * ratings.power), "Dissipation");
 				}
+				for (const type of ["nmos_2n7000", "nmos_bs170", "pmos_bs250"]) {
+					const card = models.card(parts.types[type].model);
+					const ratings = card.ratings;
+					const sign = card.channel === "PMOS" ? -1 : 1;
+					const at = (vds, vgs, current, power) => messages(type, { voltage: sign * vds, vgs: sign * vgs, terminals: [0, sign * current, -sign * current], power: power });
+					const name = parts.types[type].label + ": ";
+					checks.push(same(name + "just under each", at(0.999 * ratings.drain_source_voltage, -0.999 * ratings.gate_source_voltage, 0.999 * ratings.drain_current, 0.999 * ratings.power).join(' ') || "none", "none"));
+					one(name + "drain current", at(1, 5, 1.01 * ratings.drain_current, 0), "Drain current");
+					one(name + "pulsed drain current", at(1, 5, 1.01 * ratings.pulsed_drain_current, 0), "Drain current, even pulsed,");
+					one(name + "body diode's current", at(-1, 0, -1.01 * ratings.drain_current, 0), "Drain current");
+					one(name + "drain-source", at(1.01 * ratings.drain_source_voltage, 0, 0, 0), "Drain-source voltage");
+					one(name + "gate-source, reversed", at(0, -1.01 * ratings.gate_source_voltage, 0, 0), "Gate-source voltage");
+					one(name + "power", at(1, 5, 0, 1.01 * ratings.power), "Dissipation");
+				}
 				const ratings = models.card("LM741").ratings;
 				const amplifier = (plus, minus, high, low, power = 0) => messages("opamp_lm741", { volts: [plus, minus, high, low, 0], power: power });
 				checks.push(same("LM741: within all", amplifier(14, -14, 15, -15, 0.05).join(' ') || "none", "none"));
@@ -314,6 +340,136 @@ function tests(lookup) {
 				one("LM741: between the inputs", amplifier(15, -15.1, 15.2, -15.2).filter((message) => !message.startsWith("An input's")), "Voltage between the inputs");
 				one("LM741: power", amplifier(0, 0, 15, -15, 1.01 * ratings.power), "Dissipation");
 				checks.push(check("LM741: supplies reversed", amplifier(0, 0, -15, 15).length === 1 && amplifier(0, 0, -15, 15)[0].includes("wrong way round"), amplifier(0, 0, -15, 15).join(' '), "wrong way round"));
+				return checks;
+			}
+		},
+		{
+			id: "devices_chips",
+			group: "Devices",
+			title: "Batteries, the 7805 and the 555 on the board",
+			about: "A battery warns while it is charged. The 7805 and the TLC555 warn past each rating, by name, and just under each say nothing. The timer's panel gives the datasheet's formulas where its circuit is the datasheet's, whichever way round its resistors and capacitor lie, and none where another part is in the way.",
+			run: () => {
+				const checks = [];
+				const messages = (type, reading) => {
+					const list = [];
+					for (const issue of parts.checks(parts.create(type, 0, 0, []), reading)) list.push(issue.message);
+					return list;
+				};
+				const one = (label, list, words) => checks.push(check(label, list.length === 1 && list[0].startsWith(words), list.join(' ') || "no warning", words));
+				for (const type of ["battery_aa", "battery_9v", "battery_cr2032"]) {
+					checks.push(same(parts.types[type].label + " feeding a load", messages(type, { voltage: 1, current: -0.1, power: -0.1 }).join(' ') || "none", "none"));
+					one(parts.types[type].label + " being charged", messages(type, { voltage: 1, current: 0.1, power: 0.1 }), "It is being charged");
+				}
+				const chip = models.chips.LM7805.ratings;
+				const regulator = (input, power) => messages("regulator_7805", { input: input, output: 5, voltage: input - 5, power: power, terminals: [0, 0, 0] });
+				checks.push(same("7805: just under each", regulator(0.999 * chip.supply_input_voltage, 0.999 * chip.power_without_heat_sink).join(' ') || "none", "none"));
+				one("7805: input voltage", regulator(1.01 * chip.supply_input_voltage, 0), "Input voltage");
+				one("7805: reversed", regulator(-1, 0), "Its input is below its ground");
+				one("7805: heat", regulator(10, 1.01 * chip.power_without_heat_sink), "Dissipates");
+				const limits = models.chips.TLC555.ratings;
+				const timer = (supply, output) => messages("timer_tlc555", { voltage: supply, output: 0, power: 0, terminals: [0, 0, output, 0, 0, 0, 0, 0] });
+				checks.push(same("555: just under each", timer(0.999 * limits.chip_supply_voltage, 0.999 * limits.sink_current).concat(timer(5, -0.999 * limits.source_current)).join(' ') || "none", "none"));
+				one("555: supply", timer(1.01 * limits.chip_supply_voltage, 0), "Supply voltage");
+				one("555: reversed", timer(-1, 0), "Its supply is the wrong way round");
+				one("555: current it sinks", timer(5, 1.01 * limits.sink_current), "Current into the output");
+				one("555: current it gives", timer(5, -1.01 * limits.source_current), "Current out of the output");
+				// What Circuit.compile finds around the timer of an example, after an edit.
+				const design = (id, edit) => {
+					const document = circuit.example(id);
+					if (edit) edit((name) => named(document, name), document);
+					for (const element of circuit.compile(document).netlist.elements)
+						if (element.kind === "timing" && element.design) return element.design.frequency.toPrecision(6) + ", " + element.design.duty.toPrecision(6) + ", " + element.design.high.toPrecision(6);
+					return "none";
+				};
+				// By hand: 1 / (0.693 × 21 kΩ × 100 nF), 100 × 11 / 21, 0.693 × 11 kΩ × 100 nF; and 1.1 × 10 kΩ × 100 nF.
+				const astable = "687.144, 52.3810, 0.000762300";
+				checks.push(same("The astable's formulas", design("astable"), astable));
+				const turned = (part) => {
+					part.rotation = (part.rotation + 2) % 4;
+					part.y += 4;
+				};
+				checks.push(same("With R1, R2 and C1 turned round", design("astable", (find) => {
+					turned(find("R1"));
+					turned(find("R2"));
+					turned(find("C1"));
+				}), astable));
+				checks.push(same("With R2 at 20 kΩ", design("astable", (find) => find("R2").values.resistance = 20e3), (1 / (0.693 * 41e3 * 1e-7)).toPrecision(6) + ", " + (2100 / 41).toPrecision(6) + ", " + (0.693 * 21e3 * 1e-7).toPrecision(6)));
+				checks.push(same("Without R1", design("astable", (find, document) => document.parts.splice(document.parts.indexOf(find("R1")), 1)), "none"));
+				checks.push(same("With a second resistor across R2", design("astable", (find, document) => document.parts.push(Object.assign(JSON.parse(JSON.stringify(find("R2"))), { id: "R9" }))), "none"));
+				checks.push(same("The monostable's formula", design("monostable"), "0.00000, 0.00000, 0.00110000"));
+				return checks;
+			}
+		},
+		{
+			id: "devices_contacts",
+			group: "Devices",
+			title: "A push button and a relay on the board",
+			about: "The B3F-1000 pressed by hand and by an edit bounces alike. The relay at DC: its armature follows its coil's voltage with a gap between operating and releasing in a sweep up and down; a relay that cuts its own current buzzes; contacts that switch a circuit without a ground are no fault; a coil cut with nothing across it is warned of. Every rating passed on its own is named, and a temperature past the datasheet's.",
+			run: () => {
+				const checks = [];
+				const relay = (nodes, others) => ({ node_count: 1 + Math.max(...nodes), elements: others.concat(lookup("Coil").relay(models.switches["G5V-2-DC5"], "K1", nodes, 1)) });
+				const source = (nodes, value) => ({ id: "V1", kind: "source", type: "voltage", nodes: nodes, waveform: { shape: "dc", value: value } });
+				// Pressed by set_switch, and by the values an undo gives (Engine.changes).
+				const press = (act) => {
+					const engine = new engine_class({ node_count: 3, elements: [source([1, 0], 5), { id: "R1", kind: "resistor", nodes: [1, 2], resistance: 1000 }, Object.assign({ id: "S1", kind: "contact", nodes: [2, 0], closed: false, seed: 3 }, models.switches["B3F-1000"].contact)] });
+					const edges = [];
+					engine.on_sample = (time) => edges.push(time + ' ' + engine.measure("S1").second);
+					engine.operating_point();
+					engine.start_transient(1e-4);
+					engine.advance(1e-3);
+					act(engine);
+					engine.advance(8e-3);
+					return edges.join(' ');
+				};
+				checks.push(same("Pressed by hand and by an edit", press((engine) => engine.set_switch("S1", true)) === press((engine) => engine.set_values([{ id: "S1", values: { closed: true } }])), true));
+				// A sweep of the coil's voltage: up, then down.
+				const engine = new engine_class(relay([1, 0, 0, 2, 3, 0, 2, 3], [source([1, 0], 0), { id: "R1", kind: "resistor", nodes: [1, 2], resistance: 1000 }]));
+				const state = (volts, first) => {
+					engine.set_values([{ id: "V1", values: { waveform: { shape: "dc", value: volts } } }]);
+					const result = engine.sweep_point(first);
+					return result.ok ? engine.measure("K1.L").second : -1;
+				};
+				const seen = [];
+				for (const [index, volts] of [0, 3.7, 3.8, 5, 1, 0.3, 0.2, 3.7].entries()) seen.push(state(volts, index === 0));
+				checks.push(same("Operated at 0, 3.7, 3.8, 5, 1, 0.3, 0.2 and 3.7 V", seen.join(' '), "0 0 1 1 1 1 0 0"));
+				// Its own normally closed contact feeds its coil.
+				const buzzer = new engine_class(relay([2, 0, 1, 2, 3, 0, 4, 5], [source([1, 0], 5), { id: "R1", kind: "resistor", nodes: [2, 0], resistance: 1000 }]));
+				let turns = 0;
+				let was = null;
+				buzzer.on_sample = () => {
+					const now = buzzer.device("K1.L").operated;
+					if (was !== null && now !== was) turns++;
+					was = now;
+				};
+				buzzer.operating_point();
+				buzzer.start_transient(5e-5);
+				const buzzed = buzzer.advance(0.1);
+				checks.push(check("A buzzer's armature turns, in 0.1 s", buzzed.ok && turns >= 10, buzzed.ok ? turns + " times" : buzzed.message, "10 times or more"));
+				// The LED and its source on contact 1 have no ground; contact 2 is not wired.
+				const alone = solved(board([["dc_voltage", 0, 0, 1], ["ground", 0, 4, 0], ["relay_g5v2", 4, 0, 0], ["dc_voltage", 24, 0, 1], ["resistor", 14, -4, 0, { resistance: 1000 }]], [[[0, 0], [4, 0]], [[0, 4], [4, 4]], [[24, 0], [24, -4], [18, -4]], [[14, -4], [10, -4], [10, 0]], [[9, 4], [9, 6], [24, 6], [24, 4]]]));
+				checks.push(check("Contacts with no ground of their own", alone.operating.ok, alone.operating.ok ? "solved" : alone.operating.message, "solved"));
+				if (alone.operating.ok) checks.push(near("The current they switch", Math.abs(alone.reading("K1").terminals[2]), 5e-3, 1e-6, "ampere"), same("Its armature", alone.reading("K1").armature, "Operated"));
+				const warned = (extra) => topology.check(relay([2, 0, 0, 3, 4, 0, 3, 4], [source([1, 0], 5), { id: "S1", kind: "switch", nodes: [1, 2], closed: true }, { id: "R1", kind: "resistor", nodes: [1, 3], resistance: 1000 }, { id: "R2", kind: "resistor", nodes: [1, 4], resistance: 1000 }].concat(extra))).warnings.map((item) => item.message).join(' ');
+				checks.push(check("A coil cut with nothing across it", warned([]).includes("interrupts an inductor"), warned([]) || "no warning", "warned of"));
+				checks.push(same("With a diode across it", warned([{ id: "D1", kind: "diode", nodes: [0, 2], model: models.diodes["1N4001"].model }]) || "none", "none"));
+				const messages = (type, reading) => {
+					const list = [];
+					for (const issue of parts.checks(parts.create(type, 0, 0, []), reading)) list.push(issue.message);
+					return list;
+				};
+				const one = (label, list, words) => checks.push(check(label, list.length === 1 && list[0].startsWith(words) && list[0].includes("absolute maximum"), list.join(' ') || "no warning", words));
+				const contact = (current, voltage) => ({ current: current, voltage: voltage });
+				checks.push(same("B3F-1000: 50 mA, and 24 V", messages("button_b3f", contact(0.05, 0.005)).concat(messages("button_b3f", contact(0, 24))).length, 0));
+				one("B3F-1000: 51 mA", messages("button_b3f", contact(-0.051, -0.0051)), "Contact current");
+				one("B3F-1000: 25 V", messages("button_b3f", contact(0, 25)), "The voltage across an open contact");
+				const coil = (current, contacts) => ({ terminals: [current], contacts: contacts });
+				checks.push(same("G5V-2: within all", messages("relay_g5v2", coil(-0.119, [contact(1.9, 0.095), contact(0, -124)])).length, 0));
+				one("G5V-2: its coil", messages("relay_g5v2", coil(0.121, [])), "Coil voltage");
+				one("G5V-2: a contact's current", messages("relay_g5v2", coil(0, [contact(-2.1, -0.1)])), "Contact current");
+				one("G5V-2: a contact's voltage", messages("relay_g5v2", coil(0, [contact(0, 126)])), "The voltage across an open contact");
+				const cold = parts.temperature_issue(parts.create("relay_g5v2", 0, 0, []), -30);
+				checks.push(check("G5V-2 at −30 °C", Boolean(cold) && cold.includes("does not change with temperature"), cold || "no warning", "warned of"));
+				checks.push(same("G5V-2 at 27 °C", parts.temperature_issue(parts.create("relay_g5v2", 0, 0, []), 27), null));
 				return checks;
 			}
 		},
@@ -350,7 +506,7 @@ function tests(lookup) {
 			id: "devices_examples",
 			group: "Devices",
 			title: "The examples do what their words say",
-			about: "The numbers in the notes and descriptions of the examples Transistor amplifier and switch, Op-amps, and Controlled and behavioral sources are the engine's, run with steps of at most 1 µs. Each opens with no repair and no warning, and no part passes a rating.",
+			about: "The numbers in the notes and descriptions of the examples of transistors, CMOS, the relay, the regulator, the timer, op-amps and controlled sources are the engine's, run with steps of at most 1 µs. Each opens with no repair and no warning, and no part passes a rating.",
 			run: () => {
 				const checks = [];
 				const run = (id, start, stop, step, edit = null) => {
@@ -398,6 +554,11 @@ function tests(lookup) {
 				says("SW while on", on, "about 40 mV", Math.abs(on.high[3] - 0.04) < 0.001, units.format(on.high[3], "volt", 3));
 				says("The LED while on", on, "20.1 mA", Math.abs(on.board.reading("D1").current - 20.1e-3) < 0.05e-3, units.format(on.board.reading("D1").current, "ampere", 3));
 				says("Q2's base current", on, "4.2 mA", Math.abs(on.board.reading("Q2").terminals[0] - 4.2e-3) < 0.05e-3, units.format(on.board.reading("Q2").terminals[0], "ampere", 3));
+				const quiet = run("cmos", 0.7e-3, 0.95e-3, 1e-5);
+				says("CMOS: OUT with A low", quiet, "OUT (P3) is A upside down", quiet.high[0] < 0.01 && quiet.low[2] > 4.999, units.format(quiet.low[2], "volt", 3));
+				says("CMOS: supply current at rest", quiet, "less than 1 µA from V1", Math.abs(quiet.board.reading("V1").current) < 1e-6, units.format(-quiet.board.reading("V1").current, "ampere", 3));
+				const both = run("cmos", 0.2e-3, 0.45e-3, 1e-5);
+				says("CMOS: NAND with both high", both, "low only while A and B are both high", both.high[3] < 1e-3 && quiet.low[3] > 4.999, units.format(both.high[3], "volt", 3));
 				const fast = run("opamps", 5e-4, 6e-4, 2.5e-7);
 				says("The ideal op-amp", fast, "10 V each way", Math.abs(fast.high[1] - 10) < 0.01 && Math.abs(fast.low[1] + 10) < 0.01, units.format(fast.high[1], "volt", 3));
 				says("The LM741", fast, "a triangle of about 3.9 V", Math.abs((fast.high[2] - fast.low[2]) / 2 - 3.9) < 0.05, units.format((fast.high[2] - fast.low[2]) / 2, "volt", 3));
@@ -407,6 +568,45 @@ function tests(lookup) {
 				says("B1's square", sources, "0 to 1 V at 2 kHz", Math.abs(sources.high[1] - 1) < 1e-3 && Math.abs(sources.low[1]) < 1e-3, units.format(sources.high[1], "volt", 3));
 				says("E1", sources, "−2 times IN", Math.abs(sources.high[2] - 2) < 1e-3, units.format(sources.high[2], "volt", 3));
 				says("F1's output", sources, "P4 reads 4 V", Math.abs(sources.rest[3] - 4) < 1e-6, units.format(sources.rest[3], "volt", 3));
+				const fresh = run("regulator", 0, 1e-3, 1e-5);
+				const loaded = run("regulator", 0, 1e-3, 1e-5, (document) => named(document, "S1").values.closed = true);
+				const amperes = (result) => -result.board.reading("BT1").current;
+				says("The battery's voltage", fresh, "9.40 V", Math.abs(fresh.low[0] - 9.4) < 0.005, units.format(fresh.low[0], "volt", 3));
+				says("With S1 closed", loaded, "to 8.99 V", Math.abs(loaded.low[0] - 8.99) < 0.005, units.format(loaded.low[0], "volt", 3));
+				says("From the battery", loaded, "340 mA in place of 111 mA", Math.abs(amperes(loaded) - 0.34) < 0.005 && Math.abs(amperes(fresh) - 0.111) < 0.001, units.format(amperes(loaded), "ampere", 3));
+				says("The regulator's output", loaded, "stays at 5.00 V", Math.abs(loaded.low[1] - 5) < 0.01 && Math.abs(fresh.low[1] - 5) < 0.01, units.format(loaded.low[1], "volt", 4));
+				says("Its heat", loaded, "1.38 W", Math.abs(loaded.board.reading("U1").power - 1.38) < 0.01, units.format(loaded.board.reading("U1").power, "watt", 3));
+				says("The four AA cells", fresh, "6.31 V (P3)", Math.abs(fresh.low[2] - 6.31) < 0.005, units.format(fresh.low[2], "volt", 3));
+				says("The second regulator, out of its range", fresh, "4.66 V (P4)", Math.abs(fresh.low[3] - 4.66) < 0.005, units.format(fresh.low[3], "volt", 3));
+				const astable = run("astable", 1.5e-3, 6e-3, 5e-6);
+				const oscillator = astable.board.reading("U1");
+				says("The oscillator's frequency", astable, "687.1 Hz", /formula 687\.1.Hz \(−0\.\d\d %\)$/.test(oscillator.frequency), oscillator.frequency);
+				says("Its duty cycle", astable, "52.38 %", /formula 52\.38.% \(−0\.\d\d %\)$/.test(oscillator.duty), oscillator.duty);
+				says("Its high time", astable, "762.3 µs", /formula 762\.3.µs \(\+0\.\d\d %\)$/.test(oscillator.high), oscillator.high);
+				says("Its capacitor", astable, "between 1/3 and 2/3 of 5 V", Math.abs(astable.high[1] - 10 / 3) < 0.02 && Math.abs(astable.low[1] - 5 / 3) < 0.02, units.format(astable.low[1], "volt", 3) + " to " + units.format(astable.high[1], "volt", 3));
+				const monostable = run("monostable", 0, 6e-3, 5e-6);
+				const pulse = monostable.board.reading("U1");
+				says("The pulse's length", monostable, "1.1 ms", /^1\.(100|101).ms\nformula 1\.100.ms \([+−]0\.0\d %\)$/.test(pulse.high), pulse.high);
+				// The relay's example: when K1's armature arrives after the pulse of 5 ms to 30 ms, and when it starts back.
+				const document = circuit.example("relay");
+				const relay = solved(document);
+				const issues = new Set();
+				let arrives = 0;
+				let leaves = 0;
+				relay.engine.start_transient(20e-6);
+				relay.engine.on_sample = (time) => {
+					const reading = relay.reading("K1");
+					if (reading.operated && !arrives) arrives = time - 5e-3;
+					if (time > 0.03 && !leaves && !reading.contacts[1].second) leaves = time - 0.03;
+					for (const part of document.parts)
+						if (relay.compiled.part_elements.has(part.id))
+							for (const issue of parts.checks(part, relay.reading(part.id))) issues.add(part.id + ": " + issue.message);
+				};
+				const ran = relay.engine.advance(0.05);
+				checks.push(same("relay: it runs", ran.ok ? "ran" : ran.message, "ran"), same("relay: warnings", relay.structure.warnings.length + relay.compiled.temperature_warnings.length + relay.compiled.open_parts.length, 0), same("relay: ratings passed", Array.from(issues).join(' ') || "none", "none"));
+				const result = { words: document.notes.map((note) => note.text).join(' ') + ' ' + circuit.examples.find((example) => example.id === "relay").about };
+				says("K1 operates", result, "3.9 ms after", Math.abs(arrives - 3.9e-3) < 0.05e-3, units.format(arrives, "second", 3));
+				says("K1 lets go", result, "only 3.7 ms later", Math.abs(leaves - 3.7e-3) < 0.05e-3, units.format(leaves, "second", 3));
 				return checks;
 			}
 		}

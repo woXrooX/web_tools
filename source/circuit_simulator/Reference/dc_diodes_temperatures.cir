@@ -1,0 +1,33 @@
+* 1N4001, 1N5817, 1N4733A in breakdown and a blue LED, each through 100 ohm from 6 V, from -40 to 85 C
+V1 1 0 6
+R1 1 2 100
+D1 2 0 D1N4001
+R2 1 3 100
+D2 3 0 D1N5817
+R3 1 4 100
+X3 0 4 P1N4733A
+R4 1 5 100
+D4 5 0 BLUE
+* Diodes Incorporated 1N4001 SPICE model, https://www.diodes.com/assets/Spice-Models/spicemodels-all.txt (JavaScript/Models.js)
+.model D1N4001 D(IS=76.9p RS=42.0m BV=50.0 IBV=5.00u CJO=39.8p M=0.333 N=1.45 TT=4.32u)
+* Diodes Incorporated 1N5817 SPICE model, https://www.diodes.com/assets/Spice-Models/spicemodels-all.txt (JavaScript/Models.js)
+.model D1N5817 D(IS=870u RS=81.3m BV=20.0 IBV=1.00m CJO=203p M=0.333 N=1.81 TT=4.32u)
+* Diodes Incorporated 1N4733A SPICE model, https://www.diodes.com/assets/Spice-Models/spicemodels-all.txt (JavaScript/Models.js)
+.subckt P1N4733A 1 2
+D1 1 2 DF
+DZ 3 1 DR
+VZ 2 3 3.69
+.model DF D(IS=80.8p RS=0.620 N=1.10 CJO=189p VJ=0.750 M=0.330 TT=50.1n)
+.model DR D(IS=16.2f RS=0.296 N=1.87)
+.ends
+* Wurth Elektronik WL-TMRW.lib rev22a, 151053BS04500, 151053GS03000 and 151053YS04500, and WL-SMCW.lib, 150060WS75000,
+* https://github.com/WurthElektronik/LTspice-Library (JavaScript/Models.js)
+.model BLUE D(IS=68.784E-18 N=2.7313 RS=.91252 IKF=184.29E-6 CJO=1p M=.3333 VJ=.75 BV=5 IBV=50u TT=5n)
+.options reltol=1e-9 vntol=1e-12 abstol=1e-15 chgtol=1e-14 gmin=1e-12 trtol=7 temp=27 tnom=27
+.dc temp -40 85 5
+.control
+set numdgt=12
+run
+wrdata out.txt v(2) v(3) v(4) v(5)
+.endc
+.end

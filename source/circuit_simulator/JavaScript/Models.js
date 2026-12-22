@@ -4,7 +4,7 @@
 
 	Every number here is copied from the source named next to it. Nothing is typed from memory (protocol: "Sources").
 	Parameter names follow the SPICE diode model, in lowercase: is (A), n, rs (Ω), cjo (F), vj (V), m, fc, tt (s), bv (V), ibv (A),
-	and for temperature (roadmap step 3.4) eg (eV), xti, tcv (V/K) and tnom (°C).
+	ikf (A), and for temperature (roadmap step 3.4) eg (eV), xti, tcv (V/K) and tnom (°C).
 	Temperature: a model's parameters hold at its nominal temperature, TNOM. None of these files sets TNOM, so SPICE,
 	and this tool, take them to hold at SPICE's default, 27 °C (Physics.spice_temperature); the vendors do not say at
 	what temperature they fitted them. At any other temperature the engine scales them as ngspice-47 does (Devices.js,
@@ -14,6 +14,11 @@
 	Transistors (roadmap step 4.3) follow the SPICE Gummel-Poon model's names the same way (bjt_defaults). An op-amp's card
 	(roadmap step 4.2) names its file in Vendor.js and the subcircuit in it, which Spice.js reads; no number of it is here.
 	Each vendor part states its model's licence (roadmap step 4.1): a file is copied here only when its terms allow it.
+
+	MOSFETs (roadmap step 4.4), the 7805 (step 4.7) and the TLC555 (step 4.8) are circuits written out here with their
+	numbers (circuit, subcircuit), which Spice.js reads as it reads a file. start names the inner node, and its voltage,
+	that a run's start holds. A real switch's or relay's card (step 4.6) and a battery's (step 4.7) hold only their
+	datasheet's numbers: contact, coil, battery.
 
 	Adding a part: copy its model from the manufacturer's file, name the file and its revision in source, and take its
 	ratings from the manufacturer's datasheet. See "CHECKLIST: adding a part or a model" in index.html.
@@ -27,10 +32,11 @@ class Models {
 		Defaults of the SPICE diode model for parameters a model card leaves out.
 		Source: ngspice-47, src/spicelib/devices/dio/diosetup.c (IS 1e-14 A, N 1, RS 0, CJO 0, VJ 1 V, M 0.5, FC 0.5, TT 0,
 		IBV 1e-3 A, NBV = N; for temperature, roadmap step 3.4: EG 1.11 eV, XTI 3, TCV 0, TNOM the circuit's nominal
-		temperature, 27 °C). BV has no default: without it there is no breakdown region. EG 1.11 eV and XTI 3 are
+		temperature, 27 °C). BV has no default: without it there is no breakdown region. Nor has IKF, the knee
+		of high-level injection (roadmap step 4.5): without it there is none. EG 1.11 eV and XTI 3 are
 		silicon's: a card for another material (an LED's AlInGaP) that sets neither gets them, as in SPICE.
 	*/
-	static diode_defaults = { is: 1e-14, n: 1, rs: 0, cjo: 0, vj: 1, m: 0.5, fc: 0.5, tt: 0, bv: null, ibv: 1e-3, eg: 1.11, xti: 3, tcv: 0, tnom: null };
+	static diode_defaults = { is: 1e-14, n: 1, rs: 0, cjo: 0, vj: 1, m: 0.5, fc: 0.5, tt: 0, bv: null, ibv: 1e-3, ikf: null, eg: 1.11, xti: 3, tcv: 0, tnom: null };
 
 	/*
 		Defaults of the SPICE bipolar transistor model (Gummel-Poon) for parameters a model card leaves out.
@@ -39,6 +45,15 @@ class Models {
 		they are left out; NK, ngspice's NKF, is 0.5, the square root of the Gummel-Poon base charge.
 	*/
 	static bjt_defaults = { type: "NPN", is: 1e-16, bf: 100, nf: 1, vaf: 0, ikf: 0, ise: 0, ne: 1.5, br: 1, nr: 1, var: 0, ikr: 0, isc: 0, nc: 2, rb: 0, irb: 0, rbm: null, re: 0, rc: 0, cje: 0, vje: 0.75, mje: 0.33, tf: 0, xtf: 0, vtf: 0, itf: 0, cjc: 0, vjc: 0.75, mjc: 0.33, xcjc: 1, tr: 0, xtb: 0, eg: 1.11, xti: 3, fc: 0.5, nk: 0.5, tnom: null };
+
+	/*
+		Defaults of SPICE's MOSFET model, level 1 (Shichman-Hodges, roadmap step 4.4), for parameters a model card leaves
+		out. Source: ngspice-47, src/spicelib/devices/mos1/mos1set.c and mos1temp.c; w and l, the channel's width and
+		length, are 100 µm each when neither the part nor the circuit gives them (cktinit.c). KP left out (null) is 2e-5
+		A/V², or with an oxide thickness TOX the mobility UO, 600 cm²/Vs, times the oxide's capacitance per area. CGSO,
+		CGDO and CGBO are per metre of width or length. TOX null: no charge under the gate (Devices.js, Mosfet).
+	*/
+	static mos_defaults = { type: "NMOS", vto: 0, kp: null, uo: 600, gamma: 0, phi: 0.6, lambda: 0, rd: 0, rs: 0, is: 1e-14, pb: 0.8, mj: 0.5, fc: 0.5, cbd: 0, cbs: 0, cgso: 0, cgdo: 0, cgbo: 0, tox: null, ld: 0, w: 1e-4, l: 1e-4, tnom: null };
 
 	static diodes = {
 		"1N4148": {
@@ -85,10 +100,12 @@ class Models {
 				power: 0.078
 			},
 			light: {
-				source: "Same datasheet: dominant wavelength 623 nm at 20 mA",
+				source: "Same datasheet: dominant wavelength 623 nm at 20 mA; luminous intensity against forward current",
 				dominant_wavelength: 623e-9,
-				// The current of the datasheet's optical tests, at which the tool's glow is full (Parts.glow).
-				test_current: 0.020
+				// The current of the datasheet's optical tests.
+				test_current: 0.020,
+				// Read off the drawing's own points on page 4, Luminous Intensity vs. Forward Current, over its typical 5000 mcd at 20 mA; dashed above 20 mA.
+				intensity: [[0, 0], [1e-3, 0.06], [2e-3, 0.11], [3e-3, 0.159], [4e-3, 0.209], [5e-3, 0.258], [10e-3, 0.506], [15e-3, 0.753], [20e-3, 1], [25e-3, 1.247], [30e-3, 1.493]]
 			},
 			/*
 				Its datasheet names no temperature for its electrical and optical properties (test: null), only 20 mA; its
@@ -104,6 +121,219 @@ class Models {
 				max: 85,
 				nominal: null,
 				note: "Its datasheet draws no forward voltage against temperature to check that scaling by: with silicon's defaults and its large emission coefficient, the model's forward voltage rises with temperature. Above 25 °C ambient the datasheet derates its current, which the tool does not apply."
+			}
+		},
+		// Roadmap step 4.5: more LEDs, two rectifiers and a Zener diode, which is a circuit (as the MOSFETs below).
+		"151053YS04500": {
+			name: "Yellow LED 5 mm",
+			kind: "Würth Elektronik WL-TMRW 151053YS04500, yellow, 590 nm",
+			source: "Würth Elektronik LTspice library, sub/WL-TMRW.lib rev22a, subcircuit 5mm_151053YS04500, https://github.com/WurthElektronik/LTspice-Library",
+			licence: "No file is copied: these are the numbers the file gives. Würth's licence lets its library be used, not passed on",
+			model: { is: 1.9466e-15, n: 2.3301, rs: 0.86225, ikf: 202.15e-6, cjo: 1e-12, m: 0.3333, vj: 0.75, bv: 5, ibv: 50e-6, tt: 5e-9 },
+			parallel_resistance: null,
+			ratings: {
+				source: "Würth Elektronik datasheet 151053YS04500, absolute maximum ratings at 25 °C ambient, https://www.we-online.com/components/products/datasheet/151053YS04500.pdf",
+				forward_current: 0.030,
+				peak_forward_current: 0.100,
+				peak_condition: "1/10 duty cycle at 1 kHz",
+				reverse_voltage: 5,
+				power: 0.078
+			},
+			light: {
+				source: "Same datasheet: dominant wavelength 590 nm at 20 mA; luminous intensity against forward current",
+				dominant_wavelength: 590e-9,
+				test_current: 0.020,
+				// Read off the drawing's own points on page 4, Luminous Intensity vs. Forward Current, over its typical 1500 mcd at 20 mA; dashed above 20 mA.
+				intensity: [[0, 0], [1e-3, 0.054], [2e-3, 0.104], [3e-3, 0.154], [4e-3, 0.204], [5e-3, 0.254], [10e-3, 0.504], [15e-3, 0.753], [20e-3, 1], [25e-3, 1.247], [30e-3, 1.493]]
+			},
+			temperature: {
+				source: "Same datasheet, revision 001.010 (2018-11-02): operating temperature −40 °C to +85 °C; electrical and optical properties at 20 mA, with no temperature given",
+				test: null,
+				test_of: null,
+				min: -40,
+				max: 85,
+				nominal: null,
+				note: "The tool scales its forward voltage as SPICE does, with silicon's defaults, since its file sets none; its datasheet draws no forward voltage against temperature to check that by."
+			}
+		},
+		"151053GS03000": {
+			name: "Green LED 5 mm",
+			kind: "Würth Elektronik WL-TMRW 151053GS03000, green, 522 nm",
+			source: "Würth Elektronik LTspice library, sub/WL-TMRW.lib rev22a, subcircuit 5mm_151053GS03000, https://github.com/WurthElektronik/LTspice-Library",
+			licence: "No file is copied: these are the numbers the file gives. Würth's licence lets its library be used, not passed on",
+			model: { is: 419.72e-9, n: 4.3096, rs: 7.9084, ikf: 259.74e-12, cjo: 1e-12, m: 0.3333, vj: 0.75, bv: 5, ibv: 50e-6, tt: 5e-9 },
+			parallel_resistance: null,
+			ratings: {
+				source: "Würth Elektronik datasheet 151053GS03000, absolute maximum ratings at 25 °C ambient, https://www.we-online.com/components/products/datasheet/151053GS03000.pdf",
+				forward_current: 0.030,
+				peak_forward_current: 0.100,
+				peak_condition: "1/10 duty cycle at 1 kHz",
+				reverse_voltage: 5,
+				power: 0.108
+			},
+			light: {
+				source: "Same datasheet: dominant wavelength 522 nm at 20 mA; luminous intensity against forward current",
+				dominant_wavelength: 522e-9,
+				test_current: 0.020,
+				// Read off the drawing's own points on page 4, Luminous Intensity vs. Forward Current, over its typical 10000 mcd at 20 mA; dashed above 20 mA.
+				intensity: [[0, 0], [1e-3, 0.052], [2e-3, 0.103], [3e-3, 0.155], [4e-3, 0.206], [5e-3, 0.258], [10e-3, 0.512], [15e-3, 0.761], [20e-3, 1], [25e-3, 1.228], [30e-3, 1.44]]
+			},
+			temperature: {
+				source: "Same datasheet, revision 001.010 (2018-11-02): operating temperature −40 °C to +85 °C; electrical and optical properties at 20 mA, with no temperature given",
+				test: null,
+				test_of: null,
+				min: -40,
+				max: 85,
+				nominal: null,
+				note: "The tool scales its forward voltage as SPICE does, with silicon's defaults, since its file sets none; its datasheet draws no forward voltage against temperature to check that by."
+			}
+		},
+		"151053BS04500": {
+			name: "Blue LED 5 mm",
+			kind: "Würth Elektronik WL-TMRW 151053BS04500, blue, 465 nm",
+			source: "Würth Elektronik LTspice library, sub/WL-TMRW.lib rev22a, subcircuit 5mm_151053BS04500, https://github.com/WurthElektronik/LTspice-Library",
+			licence: "No file is copied: these are the numbers the file gives. Würth's licence lets its library be used, not passed on",
+			model: { is: 68.784e-18, n: 2.7313, rs: 0.91252, ikf: 184.29e-6, cjo: 1e-12, m: 0.3333, vj: 0.75, bv: 5, ibv: 50e-6, tt: 5e-9 },
+			parallel_resistance: null,
+			ratings: {
+				source: "Würth Elektronik datasheet 151053BS04500, absolute maximum ratings at 25 °C ambient, https://www.we-online.com/components/products/datasheet/151053BS04500.pdf",
+				forward_current: 0.030,
+				peak_forward_current: 0.100,
+				peak_condition: "1/10 duty cycle at 1 kHz",
+				reverse_voltage: 5,
+				power: 0.108
+			},
+			light: {
+				source: "Same datasheet: dominant wavelength 465 nm at 20 mA; luminous intensity against forward current",
+				dominant_wavelength: 465e-9,
+				test_current: 0.020,
+				// Read off the drawing's own points on page 4, Luminous Intensity vs. Forward Current, over its typical 2000 mcd at 20 mA; dashed above 20 mA.
+				intensity: [[0, 0], [1e-3, 0.05], [2e-3, 0.1], [3e-3, 0.15], [4e-3, 0.2], [5e-3, 0.25], [10e-3, 0.5], [15e-3, 0.75], [20e-3, 1], [25e-3, 1.25], [30e-3, 1.5]]
+			},
+			temperature: {
+				source: "Same datasheet, revision 001.010 (2018-11-02): operating temperature −40 °C to +85 °C; electrical and optical properties at 20 mA, with no temperature given",
+				test: null,
+				test_of: null,
+				min: -40,
+				max: 85,
+				nominal: null,
+				note: "The tool scales its forward voltage as SPICE does, with silicon's defaults, since its file sets none; its datasheet draws no forward voltage against temperature to check that by."
+			}
+		},
+		"150060WS75000": {
+			name: "White LED 0603",
+			kind: "Würth Elektronik WL-SMCW 150060WS75000, white, 0603",
+			source: "Würth Elektronik LTspice library, sub/WL-SMCW.lib rev24b, subcircuit 0603_150060WS75000, https://github.com/WurthElektronik/LTspice-Library",
+			licence: "No file is copied: these are the numbers the file gives. Würth's licence lets its library be used, not passed on",
+			model: { is: 10e-21, n: 2.5054, rs: 4.2562, ikf: 0.27327, cjo: 1e-12, m: 0.3333, vj: 0.75, bv: 5, ibv: 1e-6, tt: 5e-9 },
+			parallel_resistance: null,
+			ratings: {
+				source: "Würth Elektronik datasheet 150060WS75000, absolute maximum ratings at 25 °C ambient, https://www.we-online.com/components/products/datasheet/150060WS75000.pdf",
+				forward_current: 0.020,
+				peak_forward_current: 0.060,
+				peak_condition: "1/10 duty cycle at 1 kHz",
+				reverse_voltage: 5,
+				power: 0.100
+			},
+			light: {
+				source: "Same datasheet: chromaticity coordinates x 0.3 and y 0.3 (CIE 1931) at 5 mA; luminous intensity against forward current",
+				chromaticity: [0.3, 0.3],
+				test_current: 0.005,
+				// Read off the drawing's own points on page 3, Luminous Intensity vs. Forward Current, over its typical 250 mcd at 5 mA.
+				intensity: [[0, 0], [1e-3, 0.194], [2e-3, 0.398], [3e-3, 0.601], [4e-3, 0.801], [5e-3, 1], [10e-3, 1.96], [15e-3, 2.875], [20e-3, 3.75]]
+			},
+			temperature: {
+				source: "Same datasheet, revision ZAn 001.000 (2024-08-21): operating temperature −40 °C to +85 °C; electrical and optical properties at 5 mA, with no temperature given",
+				test: null,
+				test_of: null,
+				min: -40,
+				max: 85,
+				nominal: null,
+				note: "The tool scales its forward voltage as SPICE does, with silicon's defaults, since its file sets none; its datasheet draws no forward voltage against temperature to check that by."
+			}
+		},
+		"1N4001": {
+			name: "1N4001",
+			kind: "General-purpose rectifier, 50 V, 1 A",
+			source: "Diodes Incorporated SPICE model DI_1N4001, https://www.diodes.com/assets/Spice-Models/spicemodels-all.txt",
+			licence: "No file is copied: these are the numbers the file gives",
+			model: { is: 76.9e-12, rs: 42e-3, bv: 50, ibv: 5e-6, cjo: 39.8e-12, m: 0.333, n: 1.45, tt: 4.32e-6 },
+			parallel_resistance: null,
+			ratings: {
+				source: "Diodes Incorporated datasheet 1N4001 to 1N4007, DS28002 Rev. 11-3, July 2024: maximum ratings at 25 °C ambient unless otherwise specified, https://www.diodes.com/assets/Datasheets/ds28002.pdf",
+				average_forward_current: 1,
+				average_condition: "half-wave, 60 Hz, resistive or inductive load, 75 °C ambient",
+				surge_forward_current: 30,
+				surge_condition: "one 8.3 ms half sine wave",
+				reverse_voltage: 50
+			},
+			temperature: {
+				source: "Same datasheet: electrical characteristics at 25 °C ambient unless otherwise specified; operating and storage temperature −65 °C to +150 °C",
+				test: 25,
+				test_of: "ambient",
+				min: -65,
+				max: 150,
+				nominal: null,
+				note: null
+			}
+		},
+		"1N5817": {
+			name: "1N5817",
+			kind: "Schottky rectifier, 20 V, 1 A",
+			source: "Diodes Incorporated SPICE model DI_1N5817, https://www.diodes.com/assets/Spice-Models/spicemodels-all.txt",
+			licence: "No file is copied: these are the numbers the file gives",
+			model: { is: 870e-6, rs: 81.3e-3, bv: 20, ibv: 1e-3, cjo: 203e-12, m: 0.333, n: 1.81, tt: 4.32e-6 },
+			parallel_resistance: null,
+			ratings: {
+				source: "Diodes Incorporated datasheet 1N5817 to 1N5819, DS23001 Rev. 10-2, April 2023: maximum ratings at 25 °C ambient unless otherwise specified, https://www.diodes.com/assets/Datasheets/ds23001.pdf",
+				average_forward_current: 1,
+				average_condition: "half-wave, 60 Hz, resistive or inductive load, leads at 90 °C",
+				surge_forward_current: 25,
+				surge_condition: "one 8.3 ms half sine wave",
+				reverse_voltage: 20
+			},
+			temperature: {
+				source: "Same datasheet: electrical characteristics at 25 °C ambient unless otherwise specified; operating and storage temperature −65 °C to +125 °C",
+				test: 25,
+				test_of: "ambient",
+				min: -65,
+				max: 125,
+				nominal: null,
+				note: "Its reverse leakage is the datasheet's maximum, 1 mA at 25 °C, not its typical one. The file gives it a stored charge (TT) as a silicon rectifier's, which a Schottky diode hardly has, so it recovers from conduction far too slowly here."
+			}
+		},
+		"1N4733A": {
+			name: "1N4733A",
+			kind: "Zener diode, 5.1 V, 1 W",
+			source: "Diodes Incorporated SPICE model DI_1N4733A, https://www.diodes.com/assets/Spice-Models/spicemodels-all.txt",
+			licence: "No file is copied: this is its circuit with its numbers",
+			circuit: `.subckt 1N4733A A K
+				D1 A K DF
+				DZ 3 A DR
+				VZ K 3 3.69
+				.model DF D(IS=80.8p RS=0.620 N=1.10 CJO=189p VJ=0.750 M=0.330 TT=50.1n)
+				.model DR D(IS=16.2f RS=0.296 N=1.87)
+				.ends`,
+			subcircuit: "1N4733A",
+			about: [
+				"Its maker's subcircuit, written out here: one diode for its forward direction, and for its Zener direction another in series with 3.69 V, which together drop 5.1 V at the datasheet's 49 mA.",
+				"So its knee is a diode's: below a milliampere it conducts less, and more steeply, than a real 5.1 V Zener, whose datasheet allows 550 Ω at 1 mA.",
+				"Its Zener voltage falls as it warms, as the second diode's does; the datasheet gives −0.01 to +0.04 %/°C, about none. Not modeled: spread (±5 %), self-heating, noise, damage."
+			],
+			ratings: {
+				source: "Diodes Incorporated datasheet 1N4728A to 1N4761A, DS18007 Rev. 20-4: maximum ratings at 25 °C ambient, https://www.diodes.com/assets/Datasheets/ds18007.pdf",
+				power: 1,
+				zener_surge_current: 0.89,
+				zener_surge_condition: "8.3 ms"
+			},
+			temperature: {
+				source: "Same datasheet: electrical characteristics at 25 °C ambient unless otherwise specified; operating and storage temperature −65 °C to +175 °C",
+				test: 25,
+				test_of: "ambient",
+				min: -65,
+				max: 175,
+				nominal: null,
+				note: null
 			}
 		}
 	};
@@ -188,6 +418,138 @@ class Models {
 		}
 	};
 
+	/*
+		MOSFETs (roadmap step 4.4): each a vendor's subcircuit, a level 1 transistor with the parts its maker drew around it:
+		the gate's resistance, the gate's charge as two fixed capacitors, the drain's leakage and the body diode. circuit is
+		that subcircuit written out here, part by part, with the vendor's numbers; Spice.js reads it as it reads a file.
+		about: what the model is and leaves out, line by line (Parts.model_lines).
+	*/
+	static mosfets = {
+		"2N7000": {
+			name: "2N7000",
+			kind: "N-channel MOSFET, 60 V, 0.2 A",
+			channel: "NMOS",
+			source: "Zetex SPICE Model Library v4.5 (June 2002; Zetex is now Diodes Incorporated), subcircuit 2N7000",
+			licence: "No file is copied: this is its circuit with its numbers. Zetex lets the file be copied only intact, for research and design",
+			circuit: `.subckt 2N7000 D G S
+				M1 D IN S S MOS
+				RG G IN 343
+				RL D S 6E6
+				C1 IN S 23.5P
+				C2 D IN 4.5P
+				D1 S D BODY
+				.model MOS NMOS(VTO=2.474 RS=1.68 RD=0.0 IS=1E-15 KP=0.296 CBD=53.5P PB=1 LAMBDA=267E-6)
+				.model BODY D(IS=1.254E-13 N=1.0207 RS=0.222)
+				.ends`,
+			subcircuit: "2N7000",
+			about: [
+				"Its maker's subcircuit, written out here: a level 1 MOSFET (Shichman and Hodges, 1968, as ngspice computes it) with its series resistances, its gate's resistance, the drain's leakage and the body diode. It has no weak inversion: below its threshold only the leakage flows.",
+				"Its gate's charge is two fixed capacitors, 23.5 pF from gate to source and 4.5 pF from drain to gate, as its maker modeled it. A real one's gate-drain capacitance falls as the drain rises, so switching times are an approximation, the datasheet's curves the truth.",
+				"Not modeled: breakdown past its drain-source voltage (the tool warns instead), a gate destroyed by its voltage or by static electricity, self-heating, noise, and spread from part to part: a real one's threshold can differ by a volt.",
+				"Its parameters hold at SPICE's nominal temperature, 27 °C, as its maker names none. At another, its transconductance falls as T^-1.5 and its threshold moves with the junctions' potentials, as ngspice scales a level 1 MOSFET."
+			],
+			ratings: {
+				source: "Zetex datasheet 2N7000, issue 2, November 1994, https://www.diodes.com/assets/Datasheets/2N7000.pdf: absolute maximum ratings, its power at 25 °C ambient",
+				drain_source_voltage: 60,
+				gate_source_voltage: 40,
+				drain_current: 0.2,
+				pulsed_drain_current: 0.5,
+				power: 0.4
+			},
+			temperature: {
+				source: "Same datasheet: electrical characteristics at 25 °C ambient unless otherwise stated; operating and storage temperature −55 to +150 °C",
+				test: 25,
+				test_of: "ambient",
+				min: -55,
+				max: 150,
+				nominal: null,
+				note: null
+			}
+		},
+		BS170: {
+			name: "BS170",
+			kind: "N-channel MOSFET, 60 V, 0.27 A",
+			channel: "NMOS",
+			source: "Diodes Incorporated (Zetex) BS170P SPICE model v1.1 (2000-03-05), https://www.diodes.com/assets/Spice-Models/spicemodels-all.txt",
+			licence: "No file is copied: this is its circuit with its numbers. Its maker lets the file be copied only intact, for research and design",
+			circuit: `.subckt BS170 D G S
+				M1 D IN S S MOS
+				RG G IN 270
+				RL D S 1.2E8
+				C1 IN S 28E-12
+				C2 D IN 3E-12
+				D1 S D BODY
+				.model MOS NMOS(VTO=1.824 RS=1.572 RD=1.436 IS=1E-15 KP=.1233 CBD=35E-12 PB=1)
+				.model BODY D(IS=5E-12 RS=.768)
+				.ends`,
+			subcircuit: "BS170",
+			about: [
+				"Its maker's subcircuit, written out here: a level 1 MOSFET (Shichman and Hodges, 1968, as ngspice computes it) with its series resistances, its gate's resistance, the drain's leakage and the body diode. It has no weak inversion: below its threshold only the leakage flows.",
+				"Its gate's charge is two fixed capacitors, 28 pF from gate to source and 3 pF from drain to gate, as its maker modeled it. A real one's gate-drain capacitance falls as the drain rises, so switching times are an approximation, the datasheet's curves the truth.",
+				"Not modeled: breakdown past its drain-source voltage (the tool warns instead), a gate destroyed by its voltage or by static electricity, self-heating, noise, and spread from part to part: a real one's threshold can differ by a volt.",
+				"Its parameters hold at SPICE's nominal temperature, 27 °C, as its maker names none. At another, its transconductance falls as T^-1.5 and its threshold moves with the junctions' potentials, as ngspice scales a level 1 MOSFET."
+			],
+			ratings: {
+				source: "Diodes Incorporated datasheet BS170P, DS37978 Rev. 1-2, May 2015: maximum ratings at 25 °C ambient",
+				drain_source_voltage: 60,
+				gate_source_voltage: 20,
+				drain_current: 0.27,
+				pulsed_drain_current: 3,
+				power: 0.625
+			},
+			temperature: {
+				source: "Same datasheet: electrical characteristics at 25 °C ambient unless otherwise specified; operating and storage temperature −55 to +150 °C",
+				test: 25,
+				test_of: "ambient",
+				min: -55,
+				max: 150,
+				nominal: null,
+				note: null
+			}
+		},
+		BS250: {
+			name: "BS250",
+			kind: "P-channel MOSFET, 45 V, 0.23 A",
+			channel: "PMOS",
+			source: "Diodes Incorporated (Zetex) BS250P SPICE model v1.0 (2003-03-19), https://www.diodes.com/assets/Spice-Models/spicemodels-all.txt",
+			licence: "No file is copied: this is its circuit with its numbers",
+			circuit: `.subckt BS250 D G S
+				M1 D IN S S MOS
+				RG G IN 160
+				RL D S 1.2E8
+				C1 IN S 47E-12
+				C2 D IN 10E-12
+				D1 D S BODY
+				.model MOS PMOS(VTO=-3.193 RS=2.041 RD=0.697 IS=1E-15 KP=0.277 CBD=105E-12 PB=1 LAMBDA=1.2E-2)
+				.model BODY D(IS=2E-13 RS=0.309)
+				.ends`,
+			subcircuit: "BS250",
+			about: [
+				"Its maker's subcircuit, written out here: a level 1 MOSFET (Shichman and Hodges, 1968, as ngspice computes it) with its series resistances, its gate's resistance, the drain's leakage and the body diode. It has no weak inversion: below its threshold only the leakage flows.",
+				"Its gate's charge is two fixed capacitors, 47 pF from gate to source and 10 pF from drain to gate, as its maker modeled it. A real one's gate-drain capacitance falls as the drain rises, so switching times are an approximation, the datasheet's curves the truth.",
+				"Not modeled: breakdown past its drain-source voltage (the tool warns instead), a gate destroyed by its voltage or by static electricity, self-heating, noise, and spread from part to part: a real one's threshold can differ by a volt.",
+				"Its parameters hold at SPICE's nominal temperature, 27 °C, as its maker names none. At another, its transconductance falls as T^-1.5 and its threshold moves with the junctions' potentials, as ngspice scales a level 1 MOSFET."
+			],
+			ratings: {
+				source: "Diodes Incorporated datasheet BS250P, DS33014 Rev. 3-2: absolute maximum ratings at 25 °C ambient",
+				drain_source_voltage: 45,
+				gate_source_voltage: 20,
+				drain_current: 0.23,
+				pulsed_drain_current: 3,
+				power: 0.7
+			},
+			temperature: {
+				source: "Same datasheet: electrical characteristics at 25 °C ambient unless otherwise specified; operating and storage temperature −55 to +150 °C",
+				test: 25,
+				test_of: "ambient",
+				min: -55,
+				max: 150,
+				nominal: null,
+				note: null
+			}
+		}
+	};
+
 	// Operational amplifiers (roadmap step 4.2): a vendor's macromodel, a subcircuit of a file in Vendor.js (file, subcircuit), its pins named in the subcircuit's own order.
 	static opamps = {
 		LM741: {
@@ -213,6 +575,300 @@ class Models {
 				max: 125,
 				nominal: null,
 				note: "A macromodel is fitted at one temperature: its transistors and diodes follow temperature by SPICE's rules, but its offsets, supply current and limits do not, so a temperature sweep shows the model's drift, not the part's."
+			}
+		}
+	};
+
+	/*
+		Switches and relays (roadmap step 4.6). There is no SPICE model of these: contact and coil are the engine's own
+		(Devices.js, Contact and Coil), with the datasheet's numbers. contact: resistance closed and insulation open, the
+		datasheet's guaranteed limits, and bounce, in seconds, its longest time or its mean lengths (Contact.pattern).
+		coil: its resistance, its inductance with the armature at rest and operated, the currents the armature moves at,
+		and its mean times from the coil's switching to the contact's first touch.
+	*/
+	static switches = {
+		"B3F-1000": {
+			name: "B3F-1000",
+			kind: "Tactile push button, normally open",
+			source: "Omron B3F datasheet, Cat. No. A070-E1-05: contact resistance 100 mΩ max. (initial value), insulation resistance 100 MΩ min., bounce time 5 ms max.",
+			licence: "No SPICE model or file: only the datasheet's numbers",
+			contact: { resistance: 0.1, insulation: 100e6, bounce: { longest: 5e-3 } },
+			about: [
+				["Closed, its contact is ", { value: 0.1, unit: "ohm" }, ", the most its datasheet allows when new; open, ", { value: 100e6, unit: "ohm" }, ", the least its insulation has. A real one is better at both."],
+				["Its contact bounces as it closes and as it opens: it parts and meets again up to ", { value: 6, unit: "none" }, " times, always within ", { value: 5e-3, unit: "second" }, ", the datasheet's longest."],
+				"The bounces are generated, not measured: the datasheet gives only their longest time. A seeded generator picks how many there are and when, so the same circuit bounces the same way every run. Another bounce pattern number gives another pattern.",
+				"Not modeled: arcing, wear, the wetting current a film of oxide needs. The part has four pins, in two joined pairs; the symbol shows one of each."
+			],
+			ratings: {
+				source: "Same datasheet: switching capacity 1 to 50 mA, 5 to 24 VDC (resistive load)",
+				contact_current: 50e-3,
+				contact_voltage: 24
+			},
+			temperature: {
+				source: "Same datasheet: ambient temperature −25 to 70 °C, with no icing; it gives no temperature for its characteristics",
+				test: null,
+				test_of: null,
+				min: -25,
+				max: 70,
+				nominal: null,
+				note: null
+			}
+		},
+		"G5V-2-DC5": {
+			name: "G5V-2 DC5",
+			kind: "Signal relay, 5 V coil, two changeover contacts",
+			source: "Omron G5V-2 datasheet, Cat. No. GC RLY7 01/00, standard type, 5 VDC: coil 50 Ω, 0.09 H armature off and 0.11 H armature on, must operate at 75 % and must release at 5 % of its rated voltage; contact resistance 50 mΩ max., insulation 1,000 MΩ min. (at 500 VDC, between coil and contacts and between contacts); mean operate time 3.5 ms, release 0.8 ms, bounce 0.5 ms operating and 3.5 ms releasing",
+			licence: "No SPICE model or file: only the datasheet's numbers",
+			contact: { resistance: 0.05, insulation: 1e9 },
+			bounce: { operate: { length: 0.5e-3 }, release: { length: 3.5e-3 } },
+			coil: { voltage: 5, resistance: 50, inductance: 0.09, inductance_operated: 0.11, operate: 0.75, release: 0.05, operate_time: 3.5e-3, release_time: 0.8e-3 },
+			about: [
+				["Its coil is ", { value: 50, unit: "ohm" }, " in series with ", { value: 0.09, unit: "henry" }, " at rest and ", { value: 0.11, unit: "henry" }, " once operated, so its current takes time to rise, and cutting it makes a voltage spike unless a diode across the coil carries it on."],
+				["Its armature operates once the coil carries ", { value: 0.075, unit: "ampere" }, " and releases when it falls to ", { value: 0.005, unit: "ampere" }, ": 75 % and 5 % of its rated current, the limits its datasheet guarantees. A real one operates at less and releases at more."],
+				["The contacts it leaves open at once. Those it goes to close ", { value: 3.5e-3, unit: "second" }, " after 5 V is switched on, or ", { value: 0.8e-3, unit: "second" }, " after the coil's current is cut, the datasheet's means. A diode across the coil makes the release later, as in a real circuit."],
+				["The contact that closes bounces for ", { value: 0.5e-3, unit: "second" }, " as it operates and ", { value: 3.5e-3, unit: "second" }, " as it releases, the datasheet's means. When it parts and meets within that time is generated, not measured, from the relay's bounce pattern number."],
+				["Closed, a contact is ", { value: 0.05, unit: "ohm" }, ", the most its datasheet allows when new; open, ", { value: 1e9, unit: "ohm" }, ", the least its insulation has, as it is between the coil and each common, so what the contacts switch needs no ground of its own. Not modeled: arcing, wear, the coil's resistance rising as it warms, the voltage the moving armature makes."]
+			],
+			ratings: {
+				source: "Same datasheet: coil 120 % of its rated voltage at most; contacts carry 2 A at most and switch 125 VDC at most (2 A at 30 VDC, resistive)",
+				coil_voltage: 6,
+				contact_current: 2,
+				contact_voltage: 125
+			},
+			temperature: {
+				source: "Same datasheet: rated current and coil resistance at a coil temperature of 23 °C, ±10 %; ambient temperature −25 to 70 °C",
+				test: 23,
+				test_of: "coil",
+				min: -25,
+				max: 70,
+				nominal: null,
+				note: null
+			}
+		}
+	};
+
+	/*
+		Batteries (roadmap step 4.7): a fresh cell's open-circuit voltage and internal resistance, from the documents each
+		names. Neither changes here as the battery is used: that needs its datasheet's discharge curves.
+	*/
+	static batteries = {
+		"E91": {
+			name: "Energizer E91",
+			kind: "AA alkaline battery, 1.5 V",
+			source: "Energizer, Alkaline Manganese Dioxide Handbook and Application Manual, its worked example of a battery's internal resistance: 1.6 V open circuit, and 0.107 V less for 500 mA more, 0.214 Ω. Its datasheet of the E91, form E91NA0323, gives 150 to 300 mΩ for a fresh one",
+			licence: "No SPICE model or file: only the maker's numbers",
+			battery: { voltage: 1.6, resistance: 0.214 },
+			about: [
+				["A fresh battery: ", { value: 1.6, unit: "volt" }, " with nothing connected, in series with its internal resistance, ", { value: 0.214, unit: "ohm" }, ". Its \"1.5 V\" is a name: a fresh one gives more, a used one less."],
+				"Its discharge is not modeled: it never runs down here, however long the simulation. A real one's voltage falls and its resistance rises as it empties, in cold, and within minutes under a heavy load."
+			],
+			ratings: { source: "Energizer datasheet E91, form E91NA0323: it gives no highest current" },
+			temperature: {
+				source: "Energizer datasheet E91, form E91NA0323: operating temperature −18 to 55 °C",
+				test: 21,
+				test_of: "ambient",
+				min: -18,
+				max: 55,
+				nominal: null,
+				note: null
+			}
+		},
+		"MN1604": {
+			name: "Duracell MN1604",
+			kind: "9 V alkaline battery, 6LR61",
+			source: "Duracell datasheet MN1604, 5/00: nominal internal impedance 1,812 mΩ at 1 kHz. It gives no open-circuit voltage: 9.6 V is the normal initial one of a battery of the same kind, GP Batteries' GP1604AUP, specification GP1604AUP-C01, Rev. C01",
+			licence: "No SPICE model or file: only the makers' numbers",
+			battery: { voltage: 9.6, resistance: 1.812 },
+			about: [
+				["A fresh battery: ", { value: 9.6, unit: "volt" }, " with nothing connected, six cells in series, with ", { value: 1.812, unit: "ohm" }, " of internal resistance. Its \"9 V\" is a name: a fresh one gives more, a used one less."],
+				"Its maker measures that resistance with a 1 kHz signal. A steady load finds it higher, so a real one sags more than this under a heavy load.",
+				"Its discharge is not modeled: it never runs down here, however long the simulation. A real one's voltage falls and its resistance rises as it empties, in cold, and within minutes under a heavy load."
+			],
+			ratings: { source: "Duracell datasheet MN1604, 5/00: it gives no highest current" },
+			temperature: {
+				source: "Same Duracell datasheet: operating temperature −20 to 54 °C",
+				test: null,
+				test_of: null,
+				min: -20,
+				max: 54,
+				nominal: null,
+				note: null
+			}
+		},
+		"CR2032": {
+			name: "Energizer CR2032",
+			kind: "3 V lithium coin cell",
+			source: "Energizer, Lithium Coin Handbook and Application Manual, Form No. 12006-A: a fresh 2032 at 3.279 V across 1 MΩ and 2.429 V across 25 Ω after 50 ms, and an internal resistance that starts near 10 Ω. 2.429 V across 25 Ω is 97.16 mA, so (3.279 − 2.429) V / 97.16 mA, 8.75 Ω",
+			licence: "No SPICE model or file: only the maker's numbers",
+			battery: { voltage: 3.279, resistance: 8.75 },
+			about: [
+				["A fresh cell: ", { value: 3.279, unit: "volt" }, " with nothing connected, in series with its internal resistance, ", { value: 8.75, unit: "ohm" }, ", from its maker's 50 ms pulse."],
+				"Its discharge is not modeled: it never runs down here, however long the simulation. A coin cell is made for microamperes and short pulses: a real one's voltage falls quickly under tens of milliamperes, and its resistance rises as it empties and in cold."
+			],
+			ratings: { source: "Same handbook: it gives no highest current for the model" },
+			temperature: {
+				source: "Same handbook: operating temperature −30 to 60 °C",
+				test: null,
+				test_of: null,
+				min: -30,
+				max: 60,
+				nominal: null,
+				note: null
+			}
+		}
+	};
+
+	/*
+		Chips (roadmap steps 4.7 and 4.8): a macromodel written out (circuit), its pins in the order of its type's
+		terminals. start: [an inner node, the place of a pin], what a run's operating point holds it to (Devices.js, Hold).
+	*/
+	static chips = {
+		LM7805: {
+			name: "LM7805",
+			kind: "Linear voltage regulator, 5 V",
+			source: "PSpice's library model LM7805C (x_LM78XX), as MicroSim shipped it: the simulator maker's model of the LM78XX series, not a chip maker's, since none publishes one that runs here. Checked against onsemi's datasheet MC7800/D, Rev. 29",
+			licence: "No file is copied: this is its circuit with its numbers",
+			circuit: `.subckt LM7805 IN GND OUT
+				VREF 1 GND 7.4
+				SREF 1 2 IN GND SW
+				RREF 2 GND 1 TC=1.612E-5,-2.255E-6
+				ELINE 3 GND IN GND 1
+				RLINE 3 2 7k
+				RFB OUT1 4 1MEG
+				CFB 4 GND 265p
+				EREF 5 15 2 GND 2250
+				EFB 15 GND GND 4 1665
+				RAMP 5 6 1k
+				D1 6 7 DLIM
+				D2 8 6 DLIM
+				VHIGH 3 7 1
+				VLOW 8 GND 1
+				GQ IN GND IN OUT1 2E-5
+				RQ OUT1 GND 1020 TC=0.001
+				EIN IN 16 IN GND 1
+				EDRIVE 16 9 GND 6 1
+				RB 9 10 1k TC=0.003
+				Q1 IN 10 11 QN
+				Q2 IN 11 12 QN 10
+				RE 11 12 2k
+				RSC 12 OUT1 0.275 TC=1.136E-3,-7.806E-6
+				ROUT OUT1 OUT 0.008
+				RCL 12 13 290
+				QCL 10 13 OUT1 QN
+				RSOA 13 14 10k
+				DSOA 14 IN DZ
+				.model SW VSWITCH(RON=1 ROFF=1MEG VON=3.7 VOFF=3)
+				.model DLIM D(VJ=0.7)
+				.model QN NPN(BF=50 IS=1E-14)
+				.model DZ D(IS=0.05p RS=3 BV=7.11 IBV=0.05u)
+				.ends`,
+			subcircuit: "LM7805",
+			about: [
+				"PSpice's library model, its circuit written out here: a reference that starts once the input passes 3 to 3.7 V, an amplifier, two output transistors, a current limit that folds back at a high input voltage, and the current of its ground pin. It is the simulator maker's, not a chip maker's.",
+				"It holds 4.99 V from about 7 V in, as the datasheet's 2 V of dropout says; below that its output follows its input. Its library returns two inner currents to the simulator's ground; here they return through the ground pin, so its pins' currents add up.",
+				["Not modeled: heat. A real one shuts itself down once its junction is too hot. The tool warns past ", { value: 1.92, unit: "watt" }, ", where a TO-220 with no heat sink reaches 150 °C in 25 °C air. Nor are noise and the oscillation of one without its capacitors."]
+			],
+			ratings: {
+				source: "onsemi datasheet MC7800/D, Rev. 29, November 2021: input voltage 35 V at most, power internally limited, junction temperature 150 °C at most, 65 °C/W from junction to air (TO-220). The power is (150 °C − 25 °C) / 65 °C/W",
+				supply_input_voltage: 35,
+				power_without_heat_sink: 1.92
+			},
+			temperature: {
+				source: "Same datasheet: electrical characteristics at 10 V in and 500 mA, output voltage at a junction of 25 °C, for junctions from 0 to 125 °C",
+				test: 25,
+				test_of: "junction",
+				min: 0,
+				max: 125,
+				nominal: null,
+				note: "Its temperature here is its junction's: a real one's rises with the power it dissipates."
+			}
+		},
+		TLC555: {
+			name: "TLC555",
+			kind: "Timer, CMOS",
+			source: "Texas Instruments SPICE macromodel TLC555, 4/1/92",
+			licence: "No file is copied: this is its circuit with its numbers",
+			circuit: `.subckt TLC555 GND TRIG OUT RESET CONT THRES DISCH VDD
+				EREF 15 GND VDD GND 0.5
+				GSOURCE VDD OUT VDD 26 12.5E-3
+				GSINK OUT GND 26 GND 67E-3
+				VHIGH VDD 27 0.8
+				VLOW 28 GND 0.85
+				VRESET 30 GND 1.2
+				C1 29 GND 700E-15
+				RREF2 30 GND 100E3
+				RREF 15 GND 100E3
+				ROUT OUT GND 100K
+				R1 THRES GND 500E9
+				R2 TRIG GND 500E9
+				R3 VDD CONT 75E3
+				R4 CONT 9 75E3
+				R5 9 GND 75E3
+				R6 10 11 1E3
+				R7 13 14 1E3
+				R8 VDD 12 150E3
+				R9 RESET VDD 500E9
+				R10 20 19 1E3
+				R11 16 17 1E3
+				R12 VDD 18 150E3
+				CSET 18 GND 0.1E-12
+				R13 VDD 21 150E3
+				CKEEP 21 GND 0.1E-12
+				R14 22 23 1E3
+				R15 VDD 26 150E3
+				R16 24 25 1E3
+				R19 DISCH GND 500E9
+				R20 29 26 1E6
+				D1 GND 11 DMOD
+				D2 12 11 DMOD
+				D3 12 14 DMOD
+				D4 GND 14 DMOD
+				D5 18 17 DMOD
+				D6 GND 17 DMOD
+				D7 18 19 DMOD
+				D8 GND 19 DMOD
+				D9 21 14 DMOD
+				D10 21 25 DMOD
+				D11 GND 23 DMOD
+				D12 18 23 DMOD
+				D13 26 25 DMOD
+				D14 GND 25 DMOD1
+				D15 OUT 27 DMOD
+				D16 28 OUT DMOD
+				E1 10 GND THRES CONT 1000
+				E2 13 GND TRIG 9 1000
+				E3 16 GND 15 12 1000
+				E4 22 GND 15 21 1000
+				E5 24 GND 15 18 1000
+				E7 20 GND RESET 30 1000
+				M1 DISCH 29 GND GND MOSMOD
+				.model MOSMOD NMOS(LEVEL=1 KP=1 VTO=1 RD=5)
+				.model DMOD D(IS=1E-14)
+				.model DMOD1 D(IS=1E-9)
+				.ends`,
+			subcircuit: "TLC555",
+			start: ["18", 0],
+			about: [
+				"Texas Instruments' macromodel, its circuit written out here: the divider of three 75 kΩ, two comparators, a latch, reset, the output and the discharge transistor, as they behave at the pins, not the chip's own circuit.",
+				"Its latch had no memory of its own, only the simulator's last answer, so a fast trigger could be lost, in ngspice too. This tool adds 0.1 pF to each of the latch's two nodes, a delay of 15 ns, and leaves out the 1 µΩ in series with its diodes, less than 3 µV.",
+				"A run starts with its output low and its discharge transistor on, as before power, where a plain operating point would leave an oscillator balanced and still.",
+				"Its discharge transistor is 5 Ω at any current, less than a real one: the brief peak as it empties a capacitor reads too high, so the tool does not hold that pin to its 150 mA.",
+				"Not modeled: the spike of supply current as it switches, noise, spread from part to part, damage, and the output's dependence on temperature."
+			],
+			ratings: {
+				source: "Texas Instruments datasheet TLC555, SLFS043, Rev. K, absolute maximum ratings: supply 18 V; output and discharge sink current 150 mA; output source current 15 mA",
+				chip_supply_voltage: 18,
+				sink_current: 0.15,
+				source_current: 0.015
+			},
+			temperature: {
+				source: "Same datasheet: electrical characteristics at 25 °C ambient; the TLC555C from 0 to 70 °C",
+				test: 25,
+				test_of: "ambient",
+				min: 0,
+				max: 70,
+				nominal: null,
+				note: null
 			}
 		}
 	};
@@ -268,9 +924,14 @@ class Models {
 
 	/////////// APIs
 
-	// The card of a vendor part, by the name its type gives it (Parts.js, model): a diode's, a transistor's or an op-amp's.
+	// The kinds of vendor parts, each its cards by name.
+	static groups() {
+		return [this.diodes, this.transistors, this.mosfets, this.opamps, this.switches, this.batteries, this.chips];
+	}
+
+	// The card of a vendor part, by the name its type gives it (Parts.js, model).
 	static card(name) {
-		for (const cards of [this.diodes, this.transistors, this.opamps])
+		for (const cards of this.groups())
 			if (Object.hasOwn(cards, name)) return cards[name];
 		throw new Error("No model card named " + name + '.');
 	}

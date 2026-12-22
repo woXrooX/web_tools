@@ -34,6 +34,11 @@
 	h^2 q''/2 for backward Euler and h^3 q'''/12 for the trapezoidal rule (SPICE's factors are looser by 2 and 6).
 	The DC operating point is the state at t = 0, as in SPICE: the circuit has been powered forever before t = 0.
 
+	Relays (roadmap step 4.6): an armature moves when its coil's current passes a threshold. A DC solution moves the
+	armatures and is solved again until none moves (#settle); in a transient, the step inside which one starts to move
+	is solved again to end there (#event), and its accept makes that a breakpoint.
+	A run's start may hold an inner node of a part (Hold in Devices.js, roadmap step 4.8), as SPICE's .ic does.
+
 	Circuit time is separate from wall-clock time: advance() solves up to a circuit time within a wall-clock budget.
 	Its time points never depend on where a call stops, so a run split into many calls gives the same results, bit for
 	bit; the background worker relies on it (Simulation.js, Tests/simulation.js).
@@ -68,12 +73,15 @@ class Engine {
 	static defaults = { reltol: 1e-3, vntol: 1e-6, abstol: 1e-12, chgtol: 1e-14, gmin: 1e-12, trtol: 7, itl1: 100, itl2: 50, itl4: 10, dc_method: "auto", solver: "sparse" };
 
 	// The values of each kind of element that can change while it runs (set_values, changes) and between the points of a DC sweep (Curves.js); anything else about an element is its structure.
-	static value_keys = { resistor: ["resistance"], track: ["resistance"], capacitor: ["capacitance"], inductor: ["inductance"], source: ["waveform", "resistance"], supply: ["voltage", "current"], switch: ["closed"], diode: [], controlled: ["gain"], behavioral: [], bjt: [] };
+	static value_keys = { resistor: ["resistance"], track: ["resistance"], capacitor: ["capacitance"], inductor: ["inductance"], source: ["waveform", "resistance"], supply: ["voltage", "current"], switch: ["closed"], contact: ["closed", "seed"], coil: [], hold: [], timing: [], diode: [], controlled: ["gain"], behavioral: [], bjt: [], mosfet: [] };
 
 	// What else, beside its nodes, makes an element another circuit when it changes (changes): a model, and what a controlled or behavioral source reads and sets (roadmap steps 4.2 and 4.3).
-	static structure_keys = { diode: ["model"], bjt: ["model"], controlled: ["output", "input", "sense", "ideal"], behavioral: ["output", "program"] };
+	static structure_keys = { coil: ["resistance", "inductance", "inductance_operated", "operate_current", "release_current", "operate_delay", "release_delay"], contact: ["resistance", "insulation", "bounce", "coil", "when"], diode: ["model"], bjt: ["model"], mosfet: ["model"], controlled: ["output", "input", "sense", "ideal"], behavioral: ["output", "program"] };
 
-	static #kinds = { resistor: Resistor, track: Track, capacitor: Capacitor, inductor: Inductor, source: Source, supply: Supply, switch: Switch, diode: Diode, controlled: Controlled, behavioral: Behavioral, bjt: Bjt };
+	static #kinds = { resistor: Resistor, track: Track, capacitor: Capacitor, inductor: Inductor, source: Source, supply: Supply, switch: Switch, contact: Contact, coil: Coil, hold: Hold, timing: Timing, diode: Diode, controlled: Controlled, behavioral: Behavioral, bjt: Bjt, mosfet: Mosfet };
+
+	// How many rounds a DC solution gives relays to settle (#settle): enough for a chain of that many, each moving the next.
+	static #settle_rounds = 20;
 
 	// How many times one Newton-Raphson solve lets devices relax a singular matrix (#newton): a supply may need two moves, from constant voltage to constant current and on to unregulated, and a circuit two supplies.
 	static #relax_limit = 4;
@@ -86,6 +94,9 @@ class Engine {
 
 	// After a failed Newton solve the step is divided by this (dctran.c: 8).
 	static #cut = 8;
+
+	// A step under this fraction of the largest is short: Newton gets ITL1 iterations there, not ITL4 (#time_point).
+	static #short_step = 1e-3;
 
 	// Backward Euler steps after the start and after every breakpoint (see the header; SPICE takes 1).
 	static #euler_after_breakpoint = 2;
@@ -127,7 +138,7 @@ class Engine {
 	static has_branch(element) {
 		if (element.kind === "source") return element.type === "voltage";
 		if (element.kind === "controlled" || element.kind === "behavioral") return element.output === "voltage";
-		return ["inductor", "switch", "track", "supply"].includes(element.kind);
+		return ["inductor", "switch", "contact", "coil", "track", "supply"].includes(element.kind);
 	}
 
 
@@ -169,6 +180,8 @@ class Engine {
 	step = 0;
 	order = 1;
 	source_factor = 1;
+	// A run's operating point is being solved, or was the last thing solved: what Hold acts in (roadmap step 4.8).
+	starting = false;
 	initial_junction = false;
 	limited = false;
 	unconverged = false;
@@ -176,6 +189,8 @@ class Engine {
 	undefined_source = null;
 	max_step = Infinity;
 	min_step = 0;
+	// Two moments closer than this are one breakpoint (#breakpoint_after).
+	min_break = 0;
 	// Counts for the statistics panel and Tests/bench.js. smallest_step: the shortest accepted time step, in seconds.
 	stats = { accepted: 0, rejected: 0, iterations: 0, failed_newton: 0, smallest_step: Infinity };
 	on_sample = null;
@@ -353,11 +368,14 @@ class Engine {
 	*/
 	operating_point() {
 		this.mode = "dc";
+		this.starting = true;
 		this.time = 0;
 		this.now = 0;
 		this.failure = null;
 		this.source_factor = 1;
 		this.#gshunt = 0;
+		for (const device of this.devices)
+			if (device.restart) device.restart();
 		this.solution.fill(0);
 		this.initial_junction = true;
 		// dc_method "gmin" or "source" forces one fallback, so the validation tests can show each reaches the same answer.
@@ -368,6 +386,8 @@ class Engine {
 		if (!result.ok && !result.singular && method !== "gmin") result = this.#source_stepping();
 		this.initial_junction = false;
 		if (!result.ok) return this.#fail(result.singular ? this.#singular_message(result.unknown) : "No DC operating point: Newton-Raphson did not converge, even with gmin stepping and source stepping." + this.#undefined(), result.unknown);
+		const settled = this.#settle(true);
+		if (!settled.ok) return settled;
 
 		// The operating point is a steady state: every charge is constant, so its history before t = 0 is the same charge.
 		for (let slot = 0; slot < this.state0.length; slot += 2) this.state0[slot + 1] = 0;
@@ -392,6 +412,7 @@ class Engine {
 	*/
 	sweep_point(first, prediction = 1) {
 		this.mode = "dc";
+		this.starting = false;
 		this.time = 0;
 		this.now = 0;
 		this.failure = null;
@@ -411,6 +432,8 @@ class Engine {
 			if (!again.ok) return again;
 		}
 		else if (!result.ok) return this.#fail(this.#singular_message(result.unknown), result.unknown);
+		const settled = this.#settle(false);
+		if (!settled.ok) return settled;
 		for (const device of this.devices)
 			if (device.sweep_accept) device.sweep_accept();
 		return { ok: true };
@@ -432,12 +455,13 @@ class Engine {
 	}
 
 	/*
-		Sets the largest time step and the smallest one before giving up, then readies the transient.
+		Sets the largest time step and the smallest one before giving up (dctran.c's delmin), then readies the transient.
 		max_step bounds the step for drawing; the truncation error decides it below that.
 	*/
 	start_transient(max_step) {
 		this.max_step = max_step;
-		this.min_step = max_step * 1e-9;
+		this.min_step = max_step * 1e-11;
+		this.min_break = max_step * 1e-9;
 		this.step = max_step / 10;
 		this.#history = [this.step, this.step, this.step];
 	}
@@ -451,6 +475,7 @@ class Engine {
 		if (this.failure) return this.failure;
 		if (!this.#ready) return this.#fail("No operating point yet.");
 		this.mode = "tran";
+		this.starting = false;
 		while (this.now < until) {
 			if (deadline !== Infinity && performance.now() > deadline) break;
 			const result = this.#time_point();
@@ -468,7 +493,8 @@ class Engine {
 	set_switch(id, closed) {
 		const device = this.device(id);
 		if (!device || device.closed === closed) return;
-		device.closed = closed;
+		if (device.move) device.move(closed, this);
+		else device.closed = closed;
 		const element = this.netlist.elements.find((item) => item.id === id);
 		if (element) element.closed = closed;
 		this.#at_breakpoint = true;
@@ -489,7 +515,7 @@ class Engine {
 			const element = this.netlist.elements.find((item) => item.id === change.id);
 			if (!device || !element || !device.update) continue;
 			Object.assign(element, change.values);
-			device.update(element);
+			device.update(element, this);
 			changed = true;
 		}
 		if (!changed) return;
@@ -506,7 +532,8 @@ class Engine {
 		Conservation checks of the accepted solution, from the devices' own measurements (independent of the matrix):
 		kcl: the worst node, as its current imbalance divided by (RELTOL times the currents at the node plus ABSTOL);
 		power: the sum of every device's absorbed power (Tellegen's theorem: zero), divided by (RELTOL times the sum of
-		their magnitudes plus ABSTOL times VNTOL). Both pass at 1 or less.
+		their magnitudes plus ABSTOL times VNTOL and the magnitudes of the node voltages, since a node whose currents
+		miss zero by ABSTOL, as kcl allows, puts that times its voltage into the sum). Both pass at 1 or less.
 	*/
 	conservation() {
 		const sums = new Float64Array(this.node_count);
@@ -525,9 +552,12 @@ class Engine {
 			power_scale += Math.abs(reading.power);
 		}
 		let kcl = 0;
-		for (let node = 1; node < this.node_count; node++)
+		let volts = this.options.vntol;
+		for (let node = 1; node < this.node_count; node++) {
+			volts += Math.abs(this.voltage(node));
 			kcl = Math.max(kcl, Math.abs(sums[node]) / (this.options.reltol * scales[node] + this.options.abstol));
-		return { kcl: kcl, power: Math.abs(power) / (this.options.reltol * power_scale + this.options.abstol * this.options.vntol) };
+		}
+		return { kcl: kcl, power: Math.abs(power) / (this.options.reltol * power_scale + this.options.abstol * volts) };
 	}
 
 
@@ -569,6 +599,8 @@ class Engine {
 		Newton-Raphson from the present solution. Returns { ok } or { ok: false, singular, unknown }. A singular matrix
 		ends it, unless a device can take other equations (relax: a supply's mode, Devices.js), at most #relax_limit
 		times in a solve: then it goes on from the same solution, which no solve has moved, so it has not converged.
+		singular: at the first iteration, so the circuit's own equations are; met later, it is the linearization Newton
+		wandered to, and the solve only failed (roadmap step 4.8). unknown names the unknown either way.
 	*/
 	#newton(limit) {
 		const options = this.options;
@@ -584,7 +616,7 @@ class Engine {
 				moved_little = false;
 				continue;
 			}
-			if (singular !== null) return { ok: false, singular: true, unknown: singular };
+			if (singular !== null) return { ok: false, singular: iteration === 0, unknown: singular };
 			moved_little = true;
 			for (let row = 0; row < this.unknowns; row++) {
 				const before = this.solution[row];
@@ -696,8 +728,39 @@ class Engine {
 		return { ok: false, singular: Boolean(result.singular), unknown: result.unknown ?? -1 };
 	}
 
-	// The first breakpoint of any device, or scheduled time, strictly after time.
+	/*
+		Relays at a DC solution (roadmap step 4.6): one whose coil's current moves its armature is moved, contacts and
+		all, and the circuit solved again, until none moves. In a sweep each starts where the point before left it, so
+		a sweep up and one down differ, as a relay's do; relays that keep moving each other stay as the last round
+		left them. only_operate: at a run's start (Coil.settle). Returns { ok: true } or a failure.
+	*/
+	#settle(only_operate) {
+		for (let round = 0; round < Engine.#settle_rounds; round++) {
+			let moved = false;
+			for (const device of this.devices)
+				if (device.settle && device instanceof Coil && device.settle(this, only_operate)) moved = true;
+			if (!moved) break;
+			const result = this.#newton(this.options.itl1);
+			if (!result.ok) return this.#fail(result.singular ? this.#singular_message(result.unknown) : "No DC operating point: Newton-Raphson did not converge after a relay moved.", result.unknown);
+		}
+		return { ok: true };
+	}
+
+	// The earliest time any device asks a retry of the step just solved to end at (event), or Infinity.
+	#event() {
+		let earliest = Infinity;
+		for (const device of this.devices)
+			if (device.event) earliest = Math.min(earliest, device.event(this, this.#saved));
+		return earliest;
+	}
+
+	/*
+		The first breakpoint of any device, or scheduled time, after time by more than the smallest step: one closer is the
+		breakpoint at time itself, as when two sources' edges meet but for the rounding of their own sums, and no step
+		could reach it (ngspice's CKTsetBreak drops such a one too, by CKTminBreak).
+	*/
 	#breakpoint_after(time) {
+		time += this.min_break;
 		let next = Infinity;
 		for (const device of this.devices)
 			if (device.breakpoint_after) next = Math.min(next, device.breakpoint_after(time));
@@ -716,7 +779,7 @@ class Engine {
 			this.order = 1;
 			this.#euler_steps = Engine.#euler_after_breakpoint;
 			step = Math.min(step, 0.1 * Math.min(this.#saved_step, breakpoint - this.now, this.max_step));
-			step = Math.max(step, 2 * this.min_step);
+			step = Math.max(step, 2 * this.min_break);
 			this.#at_breakpoint = false;
 		}
 		let lands = false;
@@ -730,16 +793,22 @@ class Engine {
 			step = (breakpoint - this.now) / 2;
 		}
 
+		let retries = 0;
+		let singular = -1;
 		for (;;) {
-			if (step < this.min_step) return this.#fail("Time step too small: the solver could not continue at t = " + Units.format(this.now, "second") + ". The circuit changes faster than any step it can take." + this.#undefined());
+			const stuck = step < this.min_step || this.now + step === this.now;
+			if (stuck && singular >= 0) return this.#fail(this.#singular_message(singular), singular);
+			if (stuck) return this.#fail("Time step too small: the solver could not continue at t = " + Units.format(this.now, "second") + ". The circuit changes faster than any step it can take." + this.#undefined());
 			this.step = step;
 			// Land on a breakpoint exactly, so an event scheduled at a time happens at that time.
 			this.time = lands ? breakpoint : this.now + step;
 			this.solution.set(this.#saved);
 			this.#sync();
-			const result = this.#newton(options.itl4);
-			if (result.singular) return this.#fail(this.#singular_message(result.unknown), result.unknown);
+			// ngspice gives a time point ITL4 iterations at any step. A short step gets as many as an operating point: what fails there is no longer the step, as at an output without capacitance that flips (roadmap step 4.8).
+			const result = this.#newton(step < Engine.#short_step * this.max_step ? options.itl1 : options.itl4);
 			if (!result.ok) {
+				// Also a singular matrix: a shorter step may lead around it, as ngspice's dctran tries; if none does, it is what the failure names.
+				if (result.singular) singular = result.unknown;
 				this.stats.failed_newton++;
 				step /= Engine.#cut;
 				this.order = 1;
@@ -750,6 +819,14 @@ class Engine {
 			if (allowed < Engine.#accept_fraction * step) {
 				this.stats.rejected++;
 				step = allowed;
+				lands = false;
+				continue;
+			}
+			// A relay's armature starts to move inside the step (roadmap step 4.6): again, to end there; by halves once that has not found it, as where the current falls all at once.
+			const event = this.#event();
+			if (event < this.time) {
+				retries++;
+				step = retries > 3 ? step / 2 : event - this.now;
 				lands = false;
 				continue;
 			}
@@ -768,6 +845,11 @@ class Engine {
 			this.order = next_order;
 			this.step = Math.min(next, Engine.#growth * step, this.max_step);
 			if (lands) this.#at_breakpoint = true;
+			for (const device of this.devices) {
+				if (!device.accept || !device.accept(this)) continue;
+				this.#at_breakpoint = true;
+				this.#saved_step = this.step;
+			}
 			return { ok: true };
 		}
 	}

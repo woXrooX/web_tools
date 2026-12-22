@@ -410,7 +410,7 @@ class Board {
 		const definition = Parts.types[part.type];
 		if (definition.marker) return null;
 		const anchor = definition.caption ? definition.caption.slice() : definition.terminals.length === 2 ? [2, -1.45] : [0, -0.8];
-		if (part.type === "button") anchor[1] = -1.75;
+		if (Parts.momentary(part)) anchor[1] = -1.75;
 		if (part.type === "led_red") anchor[1] = -1.85;
 		const [gx, gy] = Parts.place(part, anchor[0], anchor[1]);
 		const point = this.to_screen({ x: gx * this.grid, y: gy * this.grid });

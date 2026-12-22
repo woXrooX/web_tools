@@ -637,7 +637,7 @@ class Editor {
 			return;
 		}
 		if (part) {
-			if (part.type === "button") this.set_closed(part, true);
+			if (Parts.momentary(part)) this.set_closed(part, true);
 			this.#action = Object.assign(base, { kind: "press", item: part.id, part: part });
 			return;
 		}
@@ -698,7 +698,7 @@ class Editor {
 		}
 		if (action.kind === "press" && action.moved) {
 			// A press that moves becomes a move of the pressed item, with the selection when it is part of it; a wire on its own drags its segment.
-			if (action.part && action.part.type === "button") this.set_closed(action.part, false);
+			if (action.part && Parts.momentary(action.part)) this.set_closed(action.part, false);
 			if (action.wire && !(this.selection.has(action.item) && this.selection.size > 1)) this.#begin_segment(action);
 			else {
 				if (!this.selection.has(action.item)) this.select([action.item]);
@@ -799,7 +799,7 @@ class Editor {
 				if (action.caption.key) App.edit_value(action.item, action.caption.key);
 				return;
 			}
-			if (action.part && action.part.type === "button") this.set_closed(action.part, false);
+			if (action.part && Parts.momentary(action.part)) this.set_closed(action.part, false);
 			if (action.part && action.part.type === "toggle") this.set_closed(action.part, !action.part.values.closed);
 			this.select([action.item]);
 			return;
@@ -848,7 +848,7 @@ class Editor {
 		const action = this.#action;
 		this.#action = null;
 		if (!action) return;
-		if (action.part && action.part.type === "button") this.set_closed(action.part, false);
+		if (action.part && Parts.momentary(action.part)) this.set_closed(action.part, false);
 		if (action.kind === "move" || action.kind === "segment") {
 			const snapshot = this.#undo.pop();
 			if (snapshot) this.#restore(snapshot);

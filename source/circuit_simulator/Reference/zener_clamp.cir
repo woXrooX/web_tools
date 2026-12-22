@@ -1,0 +1,19 @@
+* 1N4733A clamping a 10 V 1 kHz sine through 220 ohm, both ways
+V1 1 0 SIN(0 10 1k)
+R1 1 2 220
+X1 0 2 P1N4733A
+* Diodes Incorporated 1N4733A SPICE model, https://www.diodes.com/assets/Spice-Models/spicemodels-all.txt (JavaScript/Models.js)
+.subckt P1N4733A 1 2
+D1 1 2 DF
+DZ 3 1 DR
+VZ 2 3 3.69
+.model DF D(IS=80.8p RS=0.620 N=1.10 CJO=189p VJ=0.750 M=0.330 TT=50.1n)
+.model DR D(IS=16.2f RS=0.296 N=1.87)
+.ends
+.options reltol=1e-3 vntol=1e-6 abstol=1e-12 chgtol=1e-14 gmin=1e-12 trtol=7 temp=27 tnom=27
+.tran 2u 2m 0 2u
+.control
+run
+wrdata out.txt v(2)
+.endc
+.end

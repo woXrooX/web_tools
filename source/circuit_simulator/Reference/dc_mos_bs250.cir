@@ -1,0 +1,23 @@
+* BS250 output curves: drain from 1 V, through its body diode, to -10 V at gate voltages of -4 to -6 V
+V1 1 0 0
+V2 2 0 0
+X1 1 2 0 PBS250
+* Diodes Incorporated, BS250P Spice Model v1.0, 19/3/03 (JavaScript/Models.js)
+.subckt PBS250 D G S
+M1 D 2 S S MBS250
+RG G 2 160
+RL D S 1.2E8
+C1 2 S 47E-12
+C2 D 2 10E-12
+D1 D S DBS250
+.model MBS250 PMOS(VTO=-3.193 RS=2.041 RD=0.697 IS=1E-15 KP=0.277 CBD=105E-12 PB=1 LAMBDA=1.2E-2)
+.model DBS250 D(IS=2E-13 RS=0.309)
+.ends
+.options reltol=1e-9 vntol=1e-12 abstol=1e-15 chgtol=1e-14 gmin=1e-12 trtol=7 temp=27 tnom=27
+.dc V1 1 -10 -0.1 V2 -4 -6 -0.5
+.control
+set numdgt=12
+run
+wrdata out.txt i(V1)
+.endc
+.end

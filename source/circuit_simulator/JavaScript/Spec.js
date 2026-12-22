@@ -21,7 +21,7 @@ class Spec {
 	// The downloaded file's name, and the skill front matter it carries (skill).
 	static file_name = "circuit_simulator_format.md";
 	static skill_name = "circuit-simulator-circuits";
-	static skill_description = "Write circuits for circuit_simulator, an electronic circuit simulator in the browser. Use when the user asks for a circuit, a schematic to simulate or try, or a circuit_simulator file: LED circuits, dividers, RC and RL filters and timing, sources, switches, potentiometers, diodes, transistors, op-amps, controlled and behavioral sources, bench instruments (a multimeter, a bench supply and a function generator), temperatures, DC sweeps and I–V curves.";
+	static skill_description = "Write circuits for circuit_simulator, an electronic circuit simulator in the browser. Use when the user asks for a circuit, a schematic to simulate or try, or a circuit_simulator file: LED circuits, dividers, RC and RL filters and timing, sources, switches, potentiometers, diodes, LEDs, transistors, MOSFETs and CMOS gates, op-amps, relays, batteries, a 7805 regulator, 555 timer circuits, controlled and behavioral sources, bench instruments (a multimeter, a bench supply and a function generator), temperatures, DC sweeps and I–V curves.";
 
 	// What each terminal of a type is, in the order of its terminals (Parts.types). A new type needs its line here: Tests/spec.js checks one name per terminal.
 	static pins = {
@@ -36,15 +36,32 @@ class Spec {
 		pulse_voltage: ["+", "−"],
 		sine_voltage: ["+", "−"],
 		dc_current: ["in (the arrow's tail)", "out (the arrow's head)"],
+		battery_aa: ["+", "−"],
+		battery_9v: ["+", "−"],
+		battery_cr2032: ["+", "−"],
 		toggle: ["end 1", "end 2"],
 		button: ["end 1", "end 2"],
+		button_b3f: ["end 1", "end 2"],
+		relay_g5v2: ["the coil's end 1", "the coil's end 2", "contact 1's common", "contact 1's normally closed", "contact 1's normally open", "contact 2's common", "contact 2's normally closed", "contact 2's normally open"],
 		diode_1n4148: ["the anode", "the cathode"],
+		diode_1n4001: ["the anode", "the cathode"],
+		diode_1n5817: ["the anode", "the cathode"],
+		zener_1n4733a: ["the anode", "the cathode"],
 		led_red: ["the anode", "the cathode"],
+		led_yellow: ["the anode", "the cathode"],
+		led_green: ["the anode", "the cathode"],
+		led_blue: ["the anode", "the cathode"],
+		led_white: ["the anode", "the cathode"],
 		npn_2n3904: ["the base", "the collector", "the emitter"],
 		npn_2n2222a: ["the base", "the collector", "the emitter"],
 		pnp_2n3906: ["the base", "the collector", "the emitter"],
+		nmos_2n7000: ["the gate", "the drain", "the source"],
+		nmos_bs170: ["the gate", "the drain", "the source"],
+		pmos_bs250: ["the gate", "the drain", "the source"],
 		opamp_ideal: ["the + input", "the − input", "the output"],
 		opamp_lm741: ["the + input", "the − input", "the positive supply V+", "the negative supply V−", "the output"],
+		regulator_7805: ["the input", "the ground pin", "the output"],
+		timer_tlc555: ["pin 1, ground", "pin 2, the trigger", "pin 3, the output", "pin 4, reset", "pin 5, control", "pin 6, the threshold", "pin 7, the discharge", "pin 8, the supply VDD"],
 		vcvs: ["the control's +", "the control's −", "the output's +", "the output's −"],
 		vccs: ["the control's +", "the control's −", "the output current's way in", "the output current's way out"],
 		cccs: ["the control current's way in", "the control current's way out", "the output current's way in", "the output current's way out"],
@@ -290,6 +307,7 @@ class Spec {
 			"- Give every circuit a ground symbol, and every node a DC path to ground.",
 			"- Leave 2 or more grid squares between parts, and run wires along grid lines, around the boxes of parts.",
 			"- An op-amp needs feedback from its output to its − input, and the LM741 needs both supplies, as +15 V and −15 V. An ideal op-amp has no limits: its output goes as high as the feedback asks.",
+			"- A 555 (timer_tlc555) oscillates with a resistor from the supply to discharge, one from discharge to threshold and trigger, and a capacitor from there to ground; reset goes to the supply, and 10 nF from control to ground. A 7805 needs about 2 V more at its input than the 5 V it gives. A relay's coil needs a diode across it, its cathode at the supply.",
 			"- A transistor needs a resistor in series with its base, and its emitter at the supply's low side for an NPN, at its high side for a PNP.",
 			"- Join distant points with net labels of the same name instead of long wires; name supply nets with power symbols, and drive them from a source.",
 			"- Keep currents within ratings: an LED needs a resistor in series, (supply voltage - its forward voltage) / its current.",
@@ -323,12 +341,18 @@ class Spec {
 	/*
 		A vendor diode's forward voltage at a current, from its model card (Models.js) at SPICE's nominal temperature:
 		the model's DC current solved for the voltage, V = n Vt ln(I / Is + 1) + I Rs, the Shockley equation with the
-		series resistance. It leaves out what gmin and a parallel resistance carry, picoamperes to nanoamperes here.
+		series resistance; with IKF (roadmap step 4.5) the junction's I before high-level injection cuts it to
+		I / (1 + √(I / IKF)), solved from that as a quadratic in its root. It leaves out what gmin and a parallel resistance carry, picoamperes to nanoamperes here.
 		Tests/spec.js checks it against the engine's operating point.
 	*/
 	static forward_voltage(model, current) {
 		const card = Models.diodes[model].model;
-		return card.n * Physics.thermal_voltage(Physics.spice_temperature) * Math.log(current / card.is + 1) + current * card.rs;
+		let junction = current;
+		if (card.ikf) {
+			const half = current / (2 * Math.sqrt(card.ikf));
+			junction = Math.pow(half + Math.sqrt(half * half + current), 2);
+		}
+		return card.n * Physics.thermal_voltage(Physics.spice_temperature) * Math.log(junction / card.is + 1) + current * card.rs;
 	}
 
 
@@ -365,7 +389,7 @@ class Spec {
 		}
 		if (this.rules[type]) lines.push("- Rule: " + this.rules[type]);
 		Parts.model_lines(type).forEach((line, index) => lines.push("- " + (index === 0 && !definition.marker ? "Model: " : '') + Parts.line_text(line)));
-		if (definition.model && Object.hasOwn(Models.diodes, definition.model)) {
+		if (definition.model && Object.hasOwn(Models.diodes, definition.model) && Models.diodes[definition.model].model) {
 			const volts = this.currents.map((current) => Units.format(this.forward_voltage(definition.model, current), "volt", 3) + " at " + Units.format(current, "ampere", 3));
 			lines.push("- Forward voltage, from its model at " + Parts.piece_text({ value: Physics.spice_temperature, unit: "kelvin" }) + ": " + volts.join(", ") + '.');
 		}

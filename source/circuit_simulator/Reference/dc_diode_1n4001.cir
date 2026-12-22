@@ -1,0 +1,14 @@
+* 1N4001 from 10 V reverse to forward: a source swept from -10 to 11 V through 10 ohm
+V1 1 0 0
+R1 1 2 10
+D1 2 0 D1N4001
+* Diodes Incorporated 1N4001 SPICE model, https://www.diodes.com/assets/Spice-Models/spicemodels-all.txt (JavaScript/Models.js)
+.model D1N4001 D(IS=76.9p RS=42.0m BV=50.0 IBV=5.00u CJO=39.8p M=0.333 N=1.45 TT=4.32u)
+.options reltol=1e-9 vntol=1e-12 abstol=1e-15 chgtol=1e-14 gmin=1e-12 trtol=7 temp=27 tnom=27
+.dc V1 -10 11 0.2
+.control
+set numdgt=12
+run
+wrdata out.txt v(2) i(V1)
+.endc
+.end

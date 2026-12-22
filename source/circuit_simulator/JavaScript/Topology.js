@@ -25,9 +25,13 @@
 	message about nodes ends with their nets when one of them has a name: "Nets: MID, node 4." Node 0 is ground. The
 	checks of names themselves, a power net that no source drives among them, are Circuit.compile's (name_warnings).
 
+	Hold and timing elements (roadmap step 4.8: a run's start and a timer's clock) are no part of the circuit, and are
+	left out here.
+
 	Every check is union-find over the graph whose nodes are circuit nodes and whose edges are devices.
 	Netlist elements: { id, kind, nodes, ... } with kind resistor, track (a potentiometer's track: resistance 0 or more),
-	capacitor, inductor, source (type voltage or current), supply, switch (closed true or false), diode, controlled, behavioral or bjt. Node 0 is ground.
+	capacitor, inductor, contact and coil (a real switch's or a relay's, roadmap step 4.6: always a DC path, since an
+	open contact still has its insulation and a coil its resistance, and never a short), source (type voltage or current), supply, switch (closed true or false), diode, controlled, behavioral, bjt or mosfet. Node 0 is ground.
 	Bench instruments (roadmap step 3.2): an ideal ammeter is a 0 Ω track with ammeter set, a short, and its loops are
 	named so. A supply (a bench supply, an ohmmeter's test current) is a DC path, as its constant voltage is, but
 	closes no loop of voltage sources: across a short, an ideal source or an inductor it holds its current instead, and
@@ -36,7 +40,8 @@
 	Controlled and behavioral sources and transistors (roadmap steps 4.2 and 4.3): one that sets a voltage is a voltage
 	source between its first two nodes, an ideal op-amp's output, to ground, among them (its branch's column in the
 	matrix is a voltage source's); one that sets a current is a current source; its control nodes conduct nothing, so
-	they need a DC path of their own. A transistor conducts between all three of its terminals (GMIN).
+	they need a DC path of their own. A bipolar transistor conducts between all three of its terminals (GMIN). A MOSFET
+	(roadmap step 4.4) conducts between its drain, source and bulk; its gate takes no current, so it needs a DC path too.
 */
 class Topology {
 	/////////////////////////// Static
@@ -83,7 +88,11 @@ class Topology {
 	/////////// Helpers
 
 	// The checks of the header, into errors and warnings.
-	static #structure(elements, count, transient, errors, warnings) {
+	static #structure(all, count, transient, errors, warnings) {
+		// What only starts a run or watches it (roadmap step 4.8) joins nothing.
+		const elements = [];
+		for (const element of all)
+			if (element.kind !== "hold" && element.kind !== "timing") elements.push(element);
 
 		// DC paths: everything except capacitors, current sources and open switches. A diode always conducts a little (GMIN).
 		const dc = this.#sets(count);
@@ -101,7 +110,13 @@ class Topology {
 		}
 		for (const group of floating.values()) {
 			const reads = elements.some((element) => element.kind === "controlled" && group.elements.has(element.id));
-			const message = transient ? "These connections are cut off: nothing but open switches or current sources reaches them, so their voltage is not defined. In reality stray capacitance would hold it." : "No DC path to ground: these connections reach the rest of the circuit only through capacitors, current sources or open switches, so their DC voltage is not defined." + (reads ? " The inputs of an ideal op-amp or a controlled source take no current, so they give no path." : '');
+			let gates = false;
+			for (const element of elements) {
+				if (element.kind !== "mosfet" || !group.elements.has(element.id)) continue;
+				gates = true;
+				break;
+			}
+			const message = transient ? "These connections are cut off: nothing but open switches or current sources reaches them, so their voltage is not defined. In reality stray capacitance would hold it." : "No DC path to ground: these connections reach the rest of the circuit only through capacitors, current sources or open switches, so their DC voltage is not defined." + (reads ? " The inputs of an ideal op-amp or a controlled source take no current, so they give no path." : '') + (gates ? " A MOSFET's gate takes no current, so it gives no path: it needs a resistor or a source that holds it." : '');
 			errors.push({ message: message, nodes: Array.from(group.nodes), elements: Array.from(group.elements) });
 		}
 
@@ -133,28 +148,35 @@ class Topology {
 			this.#join(loops, element.nodes[0], element.nodes[1]);
 		}
 
-		for (const toggle of elements.filter((element) => element.kind === "switch")) {
+		// A relay's coil (roadmap step 4.6) is an inductor to whatever interrupts it. A real contact's resistance bounds the current of a loop it closes.
+		const windings = inductors.slice();
+		for (const element of elements)
+			if (element.kind === "coil") windings.push(element);
+		for (const toggle of elements) {
+			if (toggle.kind !== "switch" && toggle.kind !== "contact") continue;
+			const real = toggle.kind === "contact";
 			// Capacitor and voltage-source loops through this switch.
 			const loop = this.#sets(count);
 			for (const element of elements) {
 				if (element === toggle) continue;
 				if (element.kind === "capacitor" || this.#voltage_like(element)) this.#join(loop, element.nodes[0], element.nodes[1]);
 			}
-			if (this.#find(loop, toggle.nodes[0]) === this.#find(loop, toggle.nodes[1]))
+			if (!real && this.#find(loop, toggle.nodes[0]) === this.#find(loop, toggle.nodes[1]))
 				warnings.push({ message: "This switch closes a loop of capacitors and voltage sources. An ideal switch then needs an infinite current for an instant; in reality only the wiring's resistance limits it. Add a resistor in the loop to model it.", nodes: toggle.nodes.slice(), elements: [toggle.id] });
 
 			// Inductor current with no other path when this switch opens.
 			const others = this.#sets(count);
 			for (const element of elements) {
-				if (element === toggle || element.kind === "inductor") continue;
-				if (this.#current_like(element)) continue;
-				if (element.kind === "switch" && !element.closed) continue;
+				if (element === toggle || windings.includes(element)) continue;
+				// A relay's insulation is no path to speak of.
+				if (this.#current_like(element) || (element.kind === "resistor" && element.insulation)) continue;
+				if ((element.kind === "switch" || element.kind === "contact") && !(element.coil ? element.when === "released" : element.closed)) continue;
 				this.#connect(others, element);
 			}
-			if (inductors.length && this.#find(others, toggle.nodes[0]) !== this.#find(others, toggle.nodes[1])) {
-				const series = inductors.filter((inductor) => this.#find(others, inductor.nodes[0]) !== this.#find(others, inductor.nodes[1]));
+			if (windings.length && this.#find(others, toggle.nodes[0]) !== this.#find(others, toggle.nodes[1])) {
+				const series = windings.filter((inductor) => this.#find(others, inductor.nodes[0]) !== this.#find(others, inductor.nodes[1]));
 				if (series.length)
-					warnings.push({ message: "Opening this switch interrupts an inductor's current, and the current has no other path. An ideal circuit then has an infinite voltage spike (in reality, a spark). Add a flyback diode or a resistor across the inductor.", nodes: toggle.nodes.slice(), elements: [toggle.id].concat(series.map((inductor) => inductor.id)) });
+					warnings.push({ message: "Opening this " + (real ? "contact" : "switch") + " interrupts an inductor's current, and the current has no other path. " + (real ? "Only the contact's insulation is left to carry it, so the simulated voltage spikes to millions of volts (in reality, a spark jumps long before)." : "An ideal circuit then has an infinite voltage spike (in reality, a spark).") + " Add a flyback diode or a resistor across the inductor.", nodes: toggle.nodes.slice(), elements: [toggle.id].concat(series.map((inductor) => inductor.id)) });
 			}
 		}
 	}
@@ -204,8 +226,13 @@ class Topology {
 		if (root_a !== root_b) parents[root_a] = root_b;
 	}
 
-	// Joins the nodes an element conducts between: a transistor's three (roadmap step 4.3), otherwise its first two; a controlled source's other two only read a voltage.
+	// Joins the nodes an element conducts between: a transistor's three (roadmap step 4.3), a MOSFET's drain, source and bulk (4.4), otherwise its first two; a controlled source's other two only read a voltage.
 	static #connect(parents, element) {
+		if (element.kind === "mosfet") {
+			this.#join(parents, element.nodes[0], element.nodes[2]);
+			this.#join(parents, element.nodes[0], element.nodes[3]);
+			return;
+		}
 		this.#join(parents, element.nodes[0], element.nodes[1]);
 		if (element.kind === "bjt") this.#join(parents, element.nodes[1], element.nodes[2]);
 	}

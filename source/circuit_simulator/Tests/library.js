@@ -254,7 +254,7 @@ function tests(lookup) {
 					const now = shown(library.details(type));
 					const typed = Array.from(now.numbers).filter((number) => !numbers.has(number)).map(String).concat(Array.from(now.texts).filter((text) => /\d/.test(text) && !texts.has(text)));
 					// The same with every number of the definition, its model card, the levels and the temperature changed.
-					const kept = { definition: definition, cards: definition.model ? [models.diodes, models.transistors, models.opamps].find((cards) => cards[definition.model]) : null, entry: definition.model ? models.card(definition.model) : null, defaults: models.diode_defaults, levels: parts.levels, temperature: physics.spice_temperature };
+					const kept = { definition: definition, cards: definition.model ? models.groups().find((cards) => Object.hasOwn(cards, definition.model)) : null, entry: definition.model ? models.card(definition.model) : null, defaults: models.diode_defaults, levels: parts.levels, temperature: physics.spice_temperature };
 					let stayed = [];
 					try {
 						parts.types[type] = changed(definition);

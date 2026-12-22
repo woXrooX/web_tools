@@ -55,6 +55,21 @@ class Spectrum {
 		return hex;
 	}
 
+	/*
+		"#rrggbb" for light of a chromaticity, [x, y] of CIE 1931, as bright as sRGB shows it (roadmap step 4.5: a white
+		LED's). Its XYZ at Y = 1 is (x / y, 1, (1 − x − y) / y); scaled so that its largest channel is full. One outside
+		sRGB's colors would be cut at 0; a white is inside.
+	*/
+	static chromaticity([x, y]) {
+		const xyz = [x / y, 1, (1 - x - y) / y];
+		const rgb = [];
+		for (const row of this.#matrix) rgb.push(row[0] * xyz[0] + row[1] * xyz[1] + row[2] * xyz[2]);
+		const largest = Math.max(...rgb);
+		let hex = '#';
+		for (const channel of rgb) hex += Math.round(this.#encode(Math.max(0, channel / largest)) * 255).toString(16).padStart(2, '0');
+		return hex;
+	}
+
 
 	/////////// Helpers
 
