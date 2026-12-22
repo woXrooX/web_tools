@@ -120,7 +120,7 @@ class Validation {
 		{ id: "tran_behavioral_ngspice", group: "ngspice", title: "Behavioral sources", about: "Expressions of voltages, a current and time, each loading the next, with a condition, against ngspice's B sources." },
 		{ id: "dc_methods", group: "Solver", title: "Gmin and source stepping", about: "The LED circuit solved by each DC fallback alone must give the Newton-Raphson answer." },
 		{ id: "breakpoints", group: "Solver", title: "Edges that meet but for rounding", about: "Two pulse sources of periods 10 µs and 20 µs, whose edges fall together at 30.01 µs but for the last bit of their sums: the solver takes them as one breakpoint, and runs on." },
-		{ id: "structure", group: "Solver", title: "Circuits with no solution", about: "No ground, a node with no DC path, a loop of voltage sources, a loop of inductors, a source shorted by a potentiometer at the end of its travel or by an ideal ammeter, and two risky switches. A bench supply across a short and a generator's output resistance are none." },
+		{ id: "structure", group: "Solver", title: "Circuits with no solution", about: "No ground, a node with no DC path, a loop of voltage sources, a loop of inductors, a source shorted by a closed switch, by a potentiometer at the end of its travel or by an ideal ammeter, and two risky switches. A short that a battery's own resistance or a bench supply's limit holds runs, with a warning that names its current; a generator's output resistance across a source is none." },
 		{ id: "sparse_dense", group: "Solver", title: "Sparse LU against dense LU", about: "Every run of the engine that the tests above make but the timer's, whose latch turns round-off into other steps, once with the sparse LU the engine uses and once with the dense LU: the same counts and time points, and every voltage and current agreeing to nine significant digits." },
 		{ id: "sparse_matrices", group: "Solver", title: "Sparse LU on random and singular matrices", about: "Seeded random matrices (xorshift32, seed 20261202) of 1 to 30 unknowns, with symmetric and unsymmetric patterns, missing diagonal entries and values over six decades: sparse and dense solutions agree within the bound of round-off, also when new values reuse the pivots. A pivot that becomes too small is chosen again. Singular matrices and circuits are reported." },
 		{ id: "orderings", group: "Solver", title: "Block triangular form and minimum degree", about: "A driven RC ladder splits into three blocks and factors with no fill-in, as does a star of 400 branches from one node; a 20 by 20 grid fills in less than its band; random patterns give block upper triangular forms and orderings that are permutations." }
@@ -787,7 +787,19 @@ class Validation {
 				const check = Topology.check(netlist);
 				checks.push({ label: label, value: check.errors.length + check.warnings.length, limit: 0, unit: "none", passed: check.errors.length + check.warnings.length === 0 });
 			};
-			passes("A bench supply shorted by a closed switch passes", { node_count: 2, elements: [{ id: "PS1", kind: "supply", nodes: [1, 0], voltage: 5, current: 0.1 }, { id: "S1", kind: "switch", nodes: [1, 0], closed: true }] });
+			passes("An ohmmeter's leads on a closed switch pass", { node_count: 2, elements: [{ id: "MM1", kind: "supply", nodes: [1, 0], voltage: 1, current: 1e-3, test: true }, { id: "S1", kind: "switch", nodes: [1, 0], closed: true }] });
+			// Roadmap step 5.3: a short is never hidden. One that something limits runs, with a warning that names its current: E / R of a battery's own resistance, or a supply's current limit.
+			const limited = (label, elements, words) => {
+				const check = Topology.check({ node_count: 2, elements: elements });
+				let found = "missing";
+				for (const item of check.warnings)
+					if (item.message.includes(words)) found = "found";
+				if (check.errors.length) found = "an error";
+				checks.push({ label: label, value: found, limit: "found", unit: "none", passed: found === "found" });
+			};
+			limited("A bench supply shorted by a closed switch: its limit", [{ id: "PS1", kind: "supply", nodes: [1, 0], voltage: 5, current: 0.1 }, { id: "S1", kind: "switch", nodes: [1, 0], closed: true }], "holds the current to 100 mA");
+			limited("A battery of 9 V and 2 Ω, its ends joined: E / R", [{ id: "BT1", kind: "source", type: "voltage", nodes: [0, 0], waveform: dc(9), resistance: 2 }], "at most 4.5 A");
+			limited("A battery shorted through a contact of 100 mΩ", [{ id: "BT1", kind: "source", type: "voltage", nodes: [1, 0], waveform: dc(9), resistance: 2 }, { id: "S1", kind: "contact", nodes: [1, 0], closed: true, resistance: 0.1 }], "at most 4.5 A");
 			passes("A generator's 50 Ω across an ideal source passes", { node_count: 2, elements: [{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: dc(1) }, { id: "FG1", kind: "source", type: "voltage", nodes: [1, 0], waveform: dc(2), resistance: 50 }] });
 			return checks;
 		},
@@ -1457,6 +1469,8 @@ class Validation {
 		return [
 			["No ground", { node_count: 3, elements: [{ id: "V1", kind: "source", type: "voltage", nodes: [1, 2], waveform: dc(5) }, { id: "R1", kind: "resistor", nodes: [1, 2], resistance: 1000 }] }, "No ground"],
 			["Node with only a capacitor", { node_count: 3, elements: [{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: dc(5) }, { id: "C1", kind: "capacitor", nodes: [1, 2], capacitance: 1e-6 }, { id: "C2", kind: "capacitor", nodes: [2, 0], capacitance: 1e-6 }] }, "No DC path"],
+			// Roadmap step 5.3: nothing limits the current of an ideal source whose two ends conductors join.
+			["Source shorted by a closed switch", { node_count: 2, elements: [{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: dc(5) }, { id: "S1", kind: "switch", nodes: [1, 0], closed: true }] }, "Nothing limits an ideal source's current"],
 			["Two sources in parallel", { node_count: 2, elements: [{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: dc(5) }, { id: "V2", kind: "source", type: "voltage", nodes: [1, 0], waveform: dc(3) }] }, "Voltage sources and closed switches form a loop"],
 			["Inductors in parallel", { node_count: 3, elements: [{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: dc(5) }, { id: "R1", kind: "resistor", nodes: [1, 2], resistance: 10 }, { id: "L1", kind: "inductor", nodes: [2, 0], inductance: 1e-3 }, { id: "L2", kind: "inductor", nodes: [2, 0], inductance: 1e-3 }] }, "Inductors form a loop"],
 			// Roadmap step 2.6: a potentiometer from a source's + end to ground, its wiper grounded, turned to the end on the source: 0 Ω across it. Its other stretch has both ends on ground, so compile leaves it out.

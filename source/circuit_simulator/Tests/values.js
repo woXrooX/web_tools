@@ -302,7 +302,7 @@ function tests(lookup) {
 				}
 				const pulse = parts.create("pulse_voltage", 0, 0, []);
 				return [
-					same("Series fields", fields, "resistor:resistance capacitor:capacitance"),
+					same("Series fields", fields, "resistor:resistance capacitor:capacitance capacitor_electrolytic:capacitance"),
 					same("Caption pieces", broken.join(", ") || "every type", "every type"),
 					same("The pulse's pieces", parts.caption_parts(pulse).map((piece) => piece.text + '=' + piece.key).join(" | "), "0 V=low | …=null | 5 V=high | , =null | 1 kHz=period"),
 					same("A resistance out of range", parts.problem("resistor", { resistance: 1e13, rating: 0.25 }), "Resistance must be from " + units.format(1e-3, "ohm") + " to " + units.format(1e12, "ohm") + '.'),

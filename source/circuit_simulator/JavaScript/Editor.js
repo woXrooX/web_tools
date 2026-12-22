@@ -1,11 +1,9 @@
 /*
-	circuit_simulator: editing the board with mouse, keyboard, touch and Apple Pencil.
+	circuit_simulator: editing the circuit: the tool in use, the selection and undo, which both views share, the keys, and the
+	schematic's view with mouse, keyboard, touch and Apple Pencil. Pointers.js says which pointer draws and which moves the view.
+	Editing on the breadboard is Builder.js's (roadmap step 5.1): the keys that act on what is in view go to the view Views.key_view names.
 
-	Input model, the same as infinite_canvas:
-	- pen: always runs the active tool.
-	- touch: once a pen has been seen, fingers only navigate (one pans, two pinch), so a resting palm never edits.
-	- mouse: left runs the tool, middle or space + drag pans, wheel pans, Ctrl + wheel zooms.
-	Tools: select, pan, wire, probe, note, place (a part type from the hardware picker, with the values its search
+	Tools: select, pan, wire, probe, measure, note, place (a part type from the hardware picker, with the values its search
 	read, and for a net label or a power symbol the name: placing_name).
 	With select: drag a part to move it (its wires stay attached, Wiring.js), drag from a terminal to draw a wire, drag
 	a wire to move its segment sideways, tap a switch to flip it, hold a push button to press it, drag on empty board
@@ -62,12 +60,14 @@
 	go with it: deleting or cutting the part deletes them, and they follow it when another part takes its place.
 
 	The board fills the window (roadmap step 2.7): the view follows the keyboard's outline inside the free area, the
-	part the always-there controls and the open surfaces leave (App.free_area). Escape reaches here after Surfaces.js
+	part the always-there controls and the open surfaces leave (Views.free_area). Escape reaches here after Surfaces.js
 	has closed any open menu or the parts. busy() tells App when a drag or a gesture is in progress, so it waits to
 	bring a selection into view and hides the action bar until it ends.
 
-	Every edit goes through remember() first, so undo restores the board exactly. Flipping a switch is operating the
-	circuit, not editing it, so it is not an undo step.
+	Every edit goes through remember() first, so undo restores the circuit exactly, on the board and on the breadboard. Flipping a
+	switch is operating the circuit, not editing it, so it is not an undo step.
+	Deleting a breadboard (roadmap step 5.1) leaves its parts: they go to the tray, still joined as the schematic has them
+	(Placing.remove_boards). The selection may also hold a strip of a board, "BB1:u12", which only shows its panel: nothing edits it.
 */
 class Editor {
 	/////////////////////////// Static
@@ -87,15 +87,11 @@ class Editor {
 	static preview = {};
 
 	static #canvas = null;
+	// The canvas's pointers (Pointers.js), and the press or drag in progress on it, or null.
+	static #input = null;
 	static #action = null;
-	static #gesture = null;
-	static #pointers = new Map();
-	static #pen_seen = false;
-	static #space_down = false;
-	static #space_used = false;
 	static #undo = [];
 	static #redo = [];
-	static #last_pointer = null;
 	static #placing_rotation = 0;
 	static #placing_flip = false;
 	// The grid point under the middle of the outline the keyboard moves, or null while the pointer leads it.
@@ -111,54 +107,25 @@ class Editor {
 
 	// Screen pixels a pointer may wander before a press becomes a drag.
 	static #slop = 6;
-	// Screen pixels kept between the keyboard's outline and the edge of the board when the view follows it.
-	static #follow_margin = 48;
 	static #history_limit = 200;
+	// The lists of the document that undo restores.
+	static #restored = ["parts", "wires", "probes", "notes", "boards", "jumpers"];
 
 
 	/////////// APIs
 
 	static start(canvas) {
 		this.#canvas = canvas;
-		canvas.addEventListener("pointerdown", (event) => this.#pointer_down(event));
-		canvas.addEventListener("pointermove", (event) => this.#pointer_move(event));
-		canvas.addEventListener("pointerup", (event) => this.#release(event));
-		canvas.addEventListener("pointercancel", (event) => this.#release(event, true));
-		canvas.addEventListener("lostpointercapture", (event) => {
-			if (this.#pointers.has(event.pointerId)) this.#release(event, true);
-		});
-		canvas.addEventListener("pointerleave", () => {
-			this.#last_pointer = null;
-			const ghost = this.preview.ghost && !this.#key_ghost;
-			const target = this.preview.target && !this.#key_cursor && !this.#action;
-			if (this.hover || this.hover_value || ghost || target) {
-				this.hover = null;
-				this.hover_value = null;
-				this.#hover_at = null;
-				if (ghost) this.preview.ghost = null;
-				if (target) this.preview.target = null;
-				App.request_draw();
-			}
-		});
-		// Stops the iOS long-press loupe and the context menu on the board.
-		canvas.addEventListener("touchstart", (event) => event.preventDefault(), { passive: false });
-		canvas.addEventListener("contextmenu", (event) => event.preventDefault());
-		canvas.addEventListener("wheel", (event) => this.#wheel(event), { passive: false });
-		// Safari on macOS reports trackpad pinch as gesture events.
-		let gesture_zoom = null;
-		canvas.addEventListener("gesturestart", (event) => {
-			event.preventDefault();
-			if (navigator.maxTouchPoints === 0) gesture_zoom = Board.view.zoom;
-		});
-		canvas.addEventListener("gesturechange", (event) => {
-			event.preventDefault();
-			if (gesture_zoom === null) return;
-			Board.zoom_at(this.#local(event), gesture_zoom * event.scale / Board.view.zoom);
-			App.view_changed();
-		});
-		canvas.addEventListener("gestureend", (event) => {
-			event.preventDefault();
-			gesture_zoom = null;
+		this.#input = new Pointers(canvas, Board, {
+			action: () => this.#action,
+			pans: () => this.tool === "pan",
+			start: (event, point) => this.#start_action(event, point),
+			move: (point) => this.#move_action(point),
+			end: (point) => this.#end_action(point),
+			cancel: () => this.#cancel_action(),
+			hover: (point) => this.#update_hover(point),
+			leave: () => this.#leave(),
+			cursor: () => this.cursor()
 		});
 		window.addEventListener("keydown", (event) => this.#key_down(event));
 		window.addEventListener("keyup", (event) => this.#key_up(event));
@@ -169,6 +136,10 @@ class Editor {
 		and for a named type its name (or null for its default name, chosen now), and starts with nothing selected.
 	*/
 	static set_tool(tool, type = null, values = null, name = null) {
+		if (tool === "note" && !Views.shows("schematic")) {
+			App.notify("Notes go on the schematic. Show it first.");
+			return;
+		}
 		if (this.#drawing) this.#finish_drawing();
 		this.#key_cursor = null;
 		this.#probe_from = null;
@@ -183,8 +154,9 @@ class Editor {
 		this.preview = {};
 		this.hover = null;
 		this.hover_value = null;
-		if (this.#last_pointer && tool === "place") this.#update_ghost(this.#last_pointer);
-		this.#canvas.style.cursor = tool === "pan" ? "grab" : tool === "select" ? "default" : tool === "note" ? "text" : "crosshair";
+		if (this.#input.last && tool === "place") this.#update_ghost(this.#input.last);
+		this.#canvas.style.cursor = this.cursor();
+		Builder.tool_changed();
 		if (tool === "place" && this.selection.size) this.select([]);
 		App.tool_changed();
 		// The right place follows the tool (App.refresh_panel): the measure panel comes and goes with the measure tool, and a selection's panel shows again after placing.
@@ -192,14 +164,26 @@ class Editor {
 		App.request_draw();
 	}
 
+	// The cursor of the tool in use, where nothing under the pointer asks for another.
+	static cursor() {
+		if (this.tool === "pan") return "grab";
+		if (this.tool === "select") return "default";
+		return this.tool === "note" ? "text" : "crosshair";
+	}
+
 	// The grid point under the pointer when it is on the board, else null: where a paste lands and a note goes.
 	static pointer_grid() {
-		return this.#last_pointer ? Board.to_grid(Board.to_world(this.#last_pointer)) : null;
+		return this.#input.last ? Board.to_grid(Board.to_world(this.#input.last)) : null;
 	}
 
 	// For a part armed from the keyboard: its outline at once, on the free spot nearest the middle of the view, unless the pointer leads.
 	static show_key_ghost() {
-		if (this.tool !== "place" || this.#last_pointer) return;
+		if (this.tool !== "place") return;
+		if (Views.key_view() === "breadboard") {
+			Builder.show_key_ghost();
+			return;
+		}
+		if (this.#input.last) return;
 		this.#key_ghost = this.#free_middle(this.#view_middle());
 		this.preview.ghost = this.#ghost_at(this.#key_ghost);
 		this.#follow(this.preview.ghost);
@@ -233,38 +217,62 @@ class Editor {
 		this.#redo = [];
 	}
 
-	// While a wire is being drawn, undo takes back its last corner (#step_back); redo waits until it is done.
+	// Drops the last snapshot: what it was taken for has changed nothing.
+	static forget() {
+		this.#undo.pop();
+	}
+
+	// Puts the circuit back as the last snapshot has it, and drops that: what it was taken for is called off.
+	static revert() {
+		const snapshot = this.#undo.pop();
+		if (snapshot) this.#restore(snapshot);
+	}
+
+	// While a wire is being drawn, undo takes back its last corner (#step_back), and while a jumper is, its beginning; redo waits until it is done.
 	static undo() {
 		if (this.#drawing) {
 			this.#step_back();
 			return;
 		}
+		if (Builder.drop_jumper()) return;
 		if (!this.#undo.length) return;
 		this.#redo.push(this.#snapshot());
 		this.#restore(this.#undo.pop());
 	}
 
 	static redo() {
-		if (this.#drawing || !this.#redo.length) return;
+		if (this.#drawing || Builder.drawing() || !this.#redo.length) return;
 		this.#undo.push(this.#snapshot());
 		this.#restore(this.#redo.pop());
 	}
 
 	static can_undo() {
-		return Boolean(this.#drawing) || this.#undo.length > 0;
+		return Boolean(this.#drawing) || Builder.drawing() || this.#undo.length > 0;
 	}
 
 	static can_redo() {
-		return !this.#drawing && this.#redo.length > 0;
+		return !this.#drawing && !Builder.drawing() && this.#redo.length > 0;
 	}
 
-	// A fresh start for another circuit: no history, and no wire half drawn.
+	// A fresh start for another circuit: no history, and no wire or jumper half drawn.
 	static clear_history() {
 		this.#undo = [];
 		this.#redo = [];
 		this.#drawing = null;
 		this.#key_cursor = null;
 		this.preview = {};
+		Builder.tool_changed();
+	}
+
+	// The schematic goes out of sight (Views.js): a drag is called off, a wire half drawn stays as far as it is, and the pointer is nowhere on it.
+	static out_of_sight() {
+		if (this.#action) this.#cancel_action();
+		if (this.#drawing) this.#finish_drawing();
+		this.#key_ghost = null;
+		this.#key_cursor = null;
+		this.#probe_from = null;
+		this.preview = {};
+		this.#input.away();
 	}
 
 	// What the readout says while a wire is being drawn by taps, or null.
@@ -276,22 +284,22 @@ class Editor {
 	/*
 		The net a touch shows, which App draws with its name and voltage: the terminal or wire a wire would start or end
 		on, else the wire under the pointer with select, else the one selected wire. { point: one of the net's points
-		that compile registers (a terminal, or a wire's first point), at: the grid point its label goes to }, or null.
-		None while something is being moved.
+		that compile registers (a terminal, or a wire's first point), at: the grid point its label goes to, hovered: whether
+		it is under the pointer or the keyboard's cursor rather than selected }, or null. None while something is being moved.
 	*/
 	static net_touch() {
 		const action = this.#action;
 		if (action && action.kind !== "wire" && action.kind !== "wire_tap" && action.kind !== "press") return null;
 		const target = this.preview.target;
-		if (target) return { point: target.net, at: target.point };
+		if (target) return { point: target.net, at: target.point, hovered: true };
 		const circuit = App.document;
 		if (this.tool === "select" && this.hover && this.#hover_at) {
 			const wire = circuit.wires.find((item) => item.id === this.hover);
-			if (wire) return { point: wire.points[0], at: this.#hover_at };
+			if (wire) return { point: wire.points[0], at: this.#hover_at, hovered: true };
 		}
 		if (this.selection.size !== 1) return null;
 		const wire = circuit.wires.find((item) => this.selection.has(item.id));
-		return wire ? { point: wire.points[0], at: this.#halfway(wire.points) } : null;
+		return wire ? { point: wire.points[0], at: this.#halfway(wire.points), hovered: false } : null;
 	}
 
 	static select(ids) {
@@ -301,19 +309,15 @@ class Editor {
 
 	// Whether a press, a drag or a gesture is in progress on the board.
 	static busy() {
-		return Boolean(this.#action || this.#gesture || this.#pointers.size);
+		return Boolean(this.#action) || this.#input.busy();
 	}
 
 	static delete_selection() {
-		if (!this.selection.size) return;
-		const circuit = App.document;
-		const kind = this.#kind(this.selection);
+		const ids = this.#editable(this.selection);
+		if (!ids.size) return;
+		const kind = this.#kind(ids);
 		this.remember();
-		circuit.parts = circuit.parts.filter((part) => !this.selection.has(part.id));
-		circuit.wires = circuit.wires.filter((wire) => !this.selection.has(wire.id));
-		// A part's current and power probes go with it (roadmap step 3.1).
-		circuit.probes = circuit.probes.filter((probe) => !this.selection.has(probe.id) && !this.selection.has(probe.part));
-		circuit.notes = circuit.notes.filter((note) => !this.selection.has(note.id));
+		this.#remove(ids);
 		this.selection = new Set();
 		App.changed(kind);
 	}
@@ -360,12 +364,16 @@ class Editor {
 		While placing, the outline turns instead, its middle where it was.
 	*/
 	static turn_selection(kind) {
+		if (Views.key_view() === "breadboard") {
+			Builder.turn(kind === "rotate" ? 1 : 2);
+			return;
+		}
 		if (this.tool === "place") {
 			const orientation = Parts.oriented({ rotation: this.#placing_rotation, flip: this.#placing_flip }, kind);
 			this.#placing_rotation = orientation.rotation;
 			this.#placing_flip = orientation.flip;
 			if (this.#key_ghost) this.preview.ghost = this.#ghost_at(this.#key_ghost);
-			else if (this.#last_pointer) this.#update_ghost(this.#last_pointer);
+			else if (this.#input.last) this.#update_ghost(this.#input.last);
 			App.request_draw();
 			return;
 		}
@@ -389,7 +397,7 @@ class Editor {
 
 	// What a copy of the selection takes (Clipboard.take), or null when nothing is selected.
 	static copy() {
-		if (this.#action || this.#drawing) return null;
+		if (this.#action || this.#drawing || Builder.busy()) return null;
 		return Clipboard.take(App.document, this.selection);
 	}
 
@@ -397,38 +405,48 @@ class Editor {
 	static cut() {
 		const copy = this.copy();
 		if (!copy) return null;
-		const circuit = App.document;
 		const ids = new Set(Clipboard.ids(copy));
 		const kind = this.#kind(ids);
 		this.remember();
-		circuit.parts = circuit.parts.filter((part) => !ids.has(part.id));
-		circuit.wires = circuit.wires.filter((wire) => !ids.has(wire.id));
-		circuit.probes = circuit.probes.filter((probe) => !ids.has(probe.id) && !ids.has(probe.part));
-		circuit.notes = circuit.notes.filter((note) => !ids.has(note.id));
+		this.#remove(ids);
 		this.selection = new Set();
 		App.changed(kind);
 		return copy;
 	}
 
 	/*
-		Pastes a copy (a fragment of Clipboard.js) where Clipboard.landing puts it, with fresh names, and selects it: one
-		undo step. The view follows it when it lands partly out of view. A toast names the nets its net labels and power
-		symbols joined by name (Clipboard.named_joins). Returns the copies as pasted, for the next paste to step on from,
+		Pastes a copy (a fragment of Clipboard.js) where Clipboard.landing puts it, and on the breadboard where Placing.landing
+		does, with fresh names, and selects it: one undo step. The views follow it when it lands partly out of view. A toast names the nets its net labels and power
+		symbols joined by name (Clipboard.named_joins), and says when the breadboard has no room for it. Returns the copies as pasted, for the next paste to step on from,
 		or null.
 	*/
 	static paste(copy) {
-		if (!copy || this.#action || !Clipboard.ids(copy).length) return null;
+		if (!copy || this.busy() || Builder.busy() || !Clipboard.ids(copy).length) return null;
 		if (this.#drawing) this.#finish_drawing();
 		if (this.tool !== "select") this.set_tool("select");
 		const circuit = App.document;
-		const shift = Clipboard.landing(circuit, copy, this.#view_box(), this.pointer_grid() || this.#view_middle());
+		const holes = Placing.landing(circuit, copy);
+		const only_jumpers = copy.jumpers.length === Clipboard.ids(copy).length;
+		if (!holes && only_jumpers) {
+			App.notify("The breadboard has no free holes for " + (copy.jumpers.length === 1 ? "it." : "them."));
+			return null;
+		}
+		// With the schematic out of sight, the copy goes beside the original there.
+		const everywhere = { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity };
+		const view = Views.shows("schematic") ? Board.visible(Views.free_area("schematic")) : everywhere;
+		const shift = Clipboard.landing(circuit, copy, view, this.pointer_grid() || this.#view_middle());
 		const joins = Clipboard.named_joins(circuit, copy);
+		let placed = false;
+		for (const part of copy.parts) placed = placed || part.place !== undefined;
 		this.remember();
-		const pasted = Clipboard.place(circuit, copy, shift);
+		const pasted = Clipboard.place(circuit, copy, shift, holes);
 		this.selection = new Set(pasted.ids);
-		this.#follow_box(Clipboard.box(pasted.copy));
-		App.changed(copy.parts.length || copy.wires.length || copy.probes.length ? "edit" : "notes");
+		const box = Clipboard.box(pasted.copy);
+		if (box.left !== Infinity) this.#follow_box(box);
+		Builder.follow(pasted.ids);
+		App.changed(this.#kind(this.selection));
 		if (joins.length) App.notify("Pasted. By name, it is on the board's " + joins.join(", ") + '.');
+		else if (placed && !holes) App.notify("The breadboard has no free holes for it, so it waits beside the board.");
 		return pasted.copy;
 	}
 
@@ -447,142 +465,24 @@ class Editor {
 
 	/////////// Helpers
 
-	static #local(event) {
-		const rect = this.#canvas.getBoundingClientRect();
-		return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+	// The pointer has left the board: what followed it goes, but for what the keyboard leads.
+	static #leave() {
+		const ghost = this.preview.ghost && !this.#key_ghost;
+		const target = this.preview.target && !this.#key_cursor && !this.#action;
+		if (!this.hover && !this.hover_value && !ghost && !target) return;
+		this.hover = null;
+		this.hover_value = null;
+		this.#hover_at = null;
+		if (ghost) this.preview.ghost = null;
+		if (target) this.preview.target = null;
+		App.request_draw();
 	}
 
-	static #touches() {
-		return Array.from(this.#pointers.values()).filter((pointer) => pointer.type === "touch");
-	}
-
-	static #pointer_down(event) {
-		if (event.pointerType === "pen") this.#pen_seen = true;
-		// A press on the board ends typing in a field (see the header): the board's touches are prevented, so with a finger or the Pencil no mouse event would move the focus.
-		const active = document.activeElement;
-		if (active && active !== document.body && active !== this.#canvas && typeof active.blur === "function") active.blur();
-		const point = this.#local(event);
-		this.#pointers.set(event.pointerId, { type: event.pointerType, x: point.x, y: point.y });
-		try {
-			this.#canvas.setPointerCapture(event.pointerId);
-		}
-		catch (error) {}
-
-		if (event.pointerType === "touch") {
-			// A palm on the glass while the pencil is down is ignored.
-			if (this.#action && this.#action.pointer_type === "pen") return;
-			if (this.#pen_seen || this.#touches().length >= 2) {
-				if (this.#action && this.#action.pointer_type === "touch") this.#cancel_action();
-				this.#start_gesture();
-				return;
-			}
-		}
-		if (this.#action) return;
-		const pans = event.pointerType === "mouse" && (event.button === 1 || this.#space_down);
-		if (event.pointerType === "mouse" && event.button !== 0 && !pans) return;
-		if (this.#space_down) this.#space_used = true;
-		this.#start_action(event, point, pans ? "pan" : this.tool);
-	}
-
-	static #pointer_move(event) {
-		const point = this.#local(event);
-		if (event.pointerType !== "touch") this.#last_pointer = point;
-		const tracked = this.#pointers.get(event.pointerId);
-		if (tracked) {
-			tracked.x = point.x;
-			tracked.y = point.y;
-		}
-		if (this.#gesture && tracked && tracked.type === "touch") {
-			this.#move_gesture();
-			return;
-		}
-		if (this.#action && this.#action.pointer_id === event.pointerId) {
-			this.#move_action(point);
-			return;
-		}
-		if (!this.#action) this.#update_hover(point);
-	}
-
-	static #release(event, cancelled = false) {
-		const tracked = this.#pointers.get(event.pointerId);
-		this.#pointers.delete(event.pointerId);
-		if (this.#gesture && tracked && tracked.type === "touch") {
-			if (this.#touches().length) this.#baseline_gesture();
-			else this.#gesture = null;
-			return;
-		}
-		if (this.#action && this.#action.pointer_id === event.pointerId) {
-			if (cancelled) this.#cancel_action();
-			else this.#end_action(this.#local(event));
-		}
-	}
-
-	static #start_gesture() {
-		this.#gesture = {};
-		this.#baseline_gesture();
-	}
-
-	// Re-anchors the pinch whenever a finger lands or lifts, so the view never jumps.
-	static #baseline_gesture() {
-		const touches = this.#touches();
-		const middle = this.#middle(touches);
-		this.#gesture.view = Object.assign({}, Board.view);
-		this.#gesture.middle = middle;
-		this.#gesture.distance = touches.length > 1 ? Math.hypot(touches[0].x - touches[1].x, touches[0].y - touches[1].y) : 0;
-	}
-
-	static #move_gesture() {
-		const touches = this.#touches();
-		if (!touches.length) return;
-		const middle = this.#middle(touches);
-		const start = this.#gesture.view;
-		let zoom = start.zoom;
-		if (touches.length > 1 && this.#gesture.distance > 0)
-			zoom = Math.max(Board.min_zoom, Math.min(Board.max_zoom, start.zoom * Math.hypot(touches[0].x - touches[1].x, touches[0].y - touches[1].y) / this.#gesture.distance));
-		const world_x = (this.#gesture.middle.x - start.x) / start.zoom;
-		const world_y = (this.#gesture.middle.y - start.y) / start.zoom;
-		Board.view = { zoom: zoom, x: middle.x - world_x * zoom, y: middle.y - world_y * zoom };
-		App.view_changed();
-	}
-
-	static #middle(points) {
-		let x = 0;
-		let y = 0;
-		for (const point of points) {
-			x += point.x;
-			y += point.y;
-		}
-		return { x: x / points.length, y: y / points.length };
-	}
-
-	static #wheel(event) {
-		event.preventDefault();
-		const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? Board.height : 1;
-		if (event.ctrlKey || event.metaKey) {
-			const delta = Math.max(-50, Math.min(50, event.deltaY * unit));
-			Board.zoom_at(this.#local(event), Math.exp(-delta * 0.01));
-			App.view_changed();
-			return;
-		}
-		if (event.shiftKey && !event.deltaX) {
-			Board.view.x -= event.deltaY * unit;
-		}
-		else {
-			Board.view.x -= event.deltaX * unit;
-			Board.view.y -= event.deltaY * unit;
-		}
-		App.view_changed();
-	}
-
-	static #start_action(event, point, kind) {
+	static #start_action(event, point) {
 		const world = Board.to_world(point);
 		const circuit = App.document;
+		const kind = this.tool;
 		const base = { pointer_id: event.pointerId, pointer_type: event.pointerType, start: point, moved: false };
-		if (kind === "pan") {
-			this.#action = Object.assign(base, { kind: "pan", view: Object.assign({}, Board.view) });
-			this.#canvas.style.cursor = "grabbing";
-			return;
-		}
 		if (kind === "place") {
 			this.#action = Object.assign(base, { kind: "place" });
 			this.#update_ghost(point);
@@ -658,12 +558,6 @@ class Editor {
 		const action = this.#action;
 		if (!action.moved && Math.hypot(point.x - action.start.x, point.y - action.start.y) > this.#slop) action.moved = true;
 		const world = Board.to_world(point);
-		if (action.kind === "pan") {
-			Board.view.x = action.view.x + point.x - action.start.x;
-			Board.view.y = action.view.y + point.y - action.start.y;
-			App.view_changed();
-			return;
-		}
 		if (action.kind === "place") {
 			this.#update_ghost(point);
 			App.request_draw();
@@ -726,10 +620,6 @@ class Editor {
 		this.#action = null;
 		const circuit = App.document;
 		const world = Board.to_world(point);
-		if (action.kind === "pan") {
-			this.#canvas.style.cursor = this.tool === "pan" ? "grab" : "default";
-			return;
-		}
 		if (action.kind === "place") {
 			this.#add_part(this.#ghost(point));
 			// The next outline: under a mouse at once; a pen or a finger shows it again when it hovers.
@@ -808,7 +698,7 @@ class Editor {
 			this.preview = {};
 			// Back where it began: the document is as it was, so the circuit runs on and there is nothing to undo.
 			if (action.delta[0] === 0 && action.delta[1] === 0) {
-				this.#undo.pop();
+				this.forget();
 				App.changed("unchanged");
 				return;
 			}
@@ -849,10 +739,7 @@ class Editor {
 		this.#action = null;
 		if (!action) return;
 		if (action.part && Parts.momentary(action.part)) this.set_closed(action.part, false);
-		if (action.kind === "move" || action.kind === "segment") {
-			const snapshot = this.#undo.pop();
-			if (snapshot) this.#restore(snapshot);
-		}
+		if (action.kind === "move" || action.kind === "segment") this.revert();
 		this.preview = {};
 		// A second finger that pinches while a wire is drawn by taps leaves the wire as it was.
 		if (this.#drawing) this.#show_drawing();
@@ -1258,10 +1145,11 @@ class Editor {
 
 	// Enter while placing: the part goes where its outline is, or on the free spot nearest the middle of the view; the next outline waits beside it, unless the pointer leads.
 	static #place_from_keyboard() {
-		const part = this.#key_ghost ? this.#ghost_at(this.#key_ghost) : this.#last_pointer ? this.#ghost(this.#last_pointer) : this.#ghost_at(this.#free_middle(this.#view_middle()));
+		const pointer = this.#input.last;
+		const part = this.#key_ghost ? this.#ghost_at(this.#key_ghost) : pointer ? this.#ghost(pointer) : this.#ghost_at(this.#free_middle(this.#view_middle()));
 		this.#add_part(part);
-		if (this.#key_ghost || !this.#last_pointer) this.#next_key_ghost(part);
-		else this.#update_ghost(this.#last_pointer);
+		if (this.#key_ghost || !pointer) this.#next_key_ghost(part);
+		else this.#update_ghost(pointer);
 		App.request_draw();
 	}
 
@@ -1321,31 +1209,12 @@ class Editor {
 
 	// The same for a box in grid squares.
 	static #follow_box(box) {
-		const near = Board.to_screen({ x: box.left * Board.grid, y: box.top * Board.grid });
-		const far = Board.to_screen({ x: box.right * Board.grid, y: box.bottom * Board.grid });
-		const margin = this.#follow_margin;
-		const free = App.free_area();
-		const shift = (low, high, from, to) => low < from + margin ? from + margin - low : high > to - margin ? to - margin - high : 0;
-		const dx = shift(near.x, far.x, free.left, Board.width - free.right);
-		const dy = shift(near.y, far.y, free.top, Board.height - free.bottom);
-		if (!dx && !dy) return;
-		Board.view.x += dx;
-		Board.view.y += dy;
-		App.view_changed();
+		if (Views.shows("schematic") && Board.follow_box(box, Views.free_area("schematic"))) App.view_changed();
 	}
 
 	// The grid point in the middle of the free area.
 	static #view_middle() {
-		const free = App.free_area();
-		return Board.to_grid(Board.to_world({ x: (free.left + Board.width - free.right) / 2, y: (free.top + Board.height - free.bottom) / 2 }));
-	}
-
-	// The free area, in grid units: { left, top, right, bottom }.
-	static #view_box() {
-		const free = App.free_area();
-		const near = Board.to_world({ x: free.left, y: free.top });
-		const far = Board.to_world({ x: Board.width - free.right, y: Board.height - free.bottom });
-		return { left: near.x / Board.grid, top: near.y / Board.grid, right: far.x / Board.grid, bottom: far.y / Board.grid };
+		return Board.middle(Views.free_area("schematic"));
 	}
 
 	// The toast for a turn that would change a connection: Wiring.turn's joined, { kind, names }.
@@ -1426,22 +1295,48 @@ class Editor {
 	static #restore(snapshot) {
 		const data = JSON.parse(snapshot);
 		const circuit = App.document;
-		// The circuit as the simulation sees it, as text: the parts without their series (roadmap step 2.5), the wires and the probes.
-		const simulated = (board) => JSON.stringify({ parts: board.parts.map((part) => Object.assign({}, part, { series: undefined })), wires: board.wires, probes: board.probes });
+		// The circuit as the simulation sees it, as text: the parts without their series (roadmap step 2.5), all else but the notes.
+		const simulated = (board) => {
+			const parts = [];
+			for (const part of board.parts) parts.push(Object.assign({}, part, { series: undefined }));
+			return JSON.stringify([parts, board.wires, board.probes, board.boards, board.jumpers]);
+		};
 		const same = simulated(circuit) === simulated(data);
-		circuit.parts = data.parts;
-		circuit.wires = data.wires;
-		circuit.probes = data.probes;
-		circuit.notes = data.notes;
-		const ids = new Set(circuit.parts.map((part) => part.id).concat(circuit.wires.map((wire) => wire.id), circuit.probes.map((probe) => probe.id), circuit.notes.map((note) => note.id)));
-		this.selection = new Set(Array.from(this.selection).filter((id) => ids.has(id)));
+		const ids = new Set();
+		for (const key of this.#restored) {
+			circuit[key] = data[key];
+			for (const item of circuit[key]) ids.add(item.id);
+		}
+		for (const id of Array.from(this.selection))
+			if (!ids.has(id) && !Breadboard.strip_holes(circuit, id).length) this.selection.delete(id);
 		App.changed(same ? "notes" : "edit");
 	}
 
-	// What undo restores: the board's parts, wires, probes and notes, as text.
+	// What undo restores (#restored), as text.
 	static #snapshot() {
+		const data = {};
+		for (const key of this.#restored) data[key] = App.document[key];
+		return JSON.stringify(data);
+	}
+
+	// Of these ids, those of things that can be edited: not a strip's (see the header).
+	static #editable(ids) {
+		const things = new Set();
+		for (const id of ids)
+			if (!Breadboard.strip_holes(App.document, id).length) things.add(id);
+		return things;
+	}
+
+	// Takes the things with these ids off the circuit: a part's current and power probes go with it (roadmap step 3.1).
+	static #remove(ids) {
 		const circuit = App.document;
-		return JSON.stringify({ parts: circuit.parts, wires: circuit.wires, probes: circuit.probes, notes: circuit.notes });
+		Placing.remove_boards(circuit, ids);
+		for (const key of this.#restored) {
+			const kept = [];
+			for (const item of circuit[key])
+				if (!ids.has(item.id) && !(item.part && ids.has(item.part))) kept.push(item);
+			circuit[key] = kept;
+		}
 	}
 
 	// The change kind for removing these ids: "notes" when they are all notes, which leaves the circuit as it was, else "edit".
@@ -1518,10 +1413,7 @@ class Editor {
 		if (key === ' ' && target.closest && target.closest(".place") && target.matches("button, summary") && target.matches(":focus-visible")) return;
 		if (key === ' ') {
 			event.preventDefault();
-			if (!event.repeat) {
-				this.#space_down = true;
-				this.#space_used = false;
-			}
+			if (!event.repeat) Object.assign(Pointers.space, { down: true, used: false });
 			return;
 		}
 		if (key === '/') {
@@ -1537,6 +1429,18 @@ class Editor {
 		// The arrows (Shift: four squares, a part's length): the outline when placing, the cursor with the wire, measure and probe tools, the selection with select.
 		const moves = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] };
 		const step = event.shiftKey ? 4 : 1;
+		const on_board = target === document.body || target === this.#canvas || target === Bench.canvas;
+		// On the breadboard the same keys do the same things (Builder.js).
+		if (Views.key_view() === "breadboard") {
+			if (moves[key]) {
+				if (Builder.key_move([moves[key][0] * step, moves[key][1] * step])) event.preventDefault();
+				return;
+			}
+			if (key === "enter") {
+				if (on_board && Builder.key_enter(event.shiftKey, event.altKey)) event.preventDefault();
+				return;
+			}
+		}
 		if (moves[key] && (this.tool === "place" || this.tool === "wire" || this.tool === "measure" || this.tool === "probe" || (this.tool === "select" && this.selection.size && !this.#action))) {
 			event.preventDefault();
 			const delta = [moves[key][0] * step, moves[key][1] * step];
@@ -1546,7 +1450,6 @@ class Editor {
 			return;
 		}
 		// Only from the board: Enter on a focused button presses that button.
-		const on_board = target === document.body || target === this.#canvas;
 		if (key === "enter" && on_board && (this.tool === "place" || this.tool === "wire" || this.tool === "note" || this.tool === "measure" || this.tool === "probe")) {
 			event.preventDefault();
 			if (this.tool === "place") this.#place_from_keyboard();
@@ -1567,7 +1470,9 @@ class Editor {
 			return;
 		}
 		if (key === "escape") {
+			this.#input.stop();
 			if (this.#action) this.#cancel_action();
+			if (Builder.key_escape()) return;
 			// The first Escape stops a wire being drawn, keeping what it has, clears the measurements, or drops a probe between two points begun from the keyboard; the next leaves the tool.
 			if (this.#drawing) {
 				this.#finish_drawing();
@@ -1591,7 +1496,7 @@ class Editor {
 		if (key === "delete" || key === "backspace") {
 			event.preventDefault();
 			if (this.#drawing) this.#step_back();
-			else this.delete_selection();
+			else if (!Builder.drop_jumper()) this.delete_selection();
 			return;
 		}
 		if (key === 'r') {
@@ -1607,15 +1512,21 @@ class Editor {
 			App.view_changed();
 			return;
 		}
+		// B shows the next view, Shift + B takes the other of two into use (roadmap step 5.1).
+		if (key === 'b') {
+			if (event.shiftKey) App.other_view();
+			else App.next_view();
+			return;
+		}
 		const tools = { v: "select", h: "pan", w: "wire", p: "probe", m: "measure", t: "note" };
 		if (tools[key]) this.set_tool(tools[key]);
 	}
 
 	static #key_up(event) {
 		// Only a space that #key_down took: not one typed in a field or pressed in a dialog.
-		if (event.key !== ' ' || !this.#space_down) return;
-		this.#space_down = false;
+		if (event.key !== ' ' || !Pointers.space.down) return;
+		Pointers.space.down = false;
 		// Space alone runs or pauses; space held while dragging pans.
-		if (!this.#space_used) App.toggle_run();
+		if (!Pointers.space.used) App.toggle_run();
 	}
 }

@@ -10,6 +10,8 @@
 	fold, or shown; a value's explanation behind the ⓘ beside that value; and no ⓘ inside the fold, so nothing is two
 	taps away. A series' explanation reads as before, case by case.
 	The fold: what the picker shows before a part is placed (Library.details), every range from the part's definition.
+	The breadboard (roadmap step 5.1): the holes of every part type as their names read back, the pins that go with the first one, a resistor's
+	bands; and the panels of a jumper, a breadboard and one of its strips.
 	Where the readings sit on the screen, at 1280 × 720 and 390 × 844, is a browser's to measure (MANUAL TESTS).
 	Each test returns checks in the validation tests' shape, { label, value, limit, unit, passed }.
 */
@@ -39,6 +41,8 @@ function tests(lookup) {
 	const library = lookup("Library");
 	const panel = lookup("Panel");
 	const units = lookup("Units");
+	const breadboard = lookup("Breadboard");
+	const packages = lookup("Packages");
 	const check = (label, passed, value, limit) => ({ label: label, value: value, limit: limit, unit: "none", passed: passed });
 	const same = (label, value, expected) => check(label, value === expected, value, expected);
 
@@ -54,7 +58,7 @@ function tests(lookup) {
 	const describe = (document, ids) => panel.describe(document, new Set(ids), circuit.compile(document));
 	const kinds = (sections) => sections.map((section) => section.kind).join(", ");
 	// Where each kind of section may come, in the panel's order; a panel's ranks never go down.
-	const rank = { selected: 0, live: 0, values: 1, name: 1, text: 1, line: 1, probes: 1, lead: 1, trace: 1, replace: 2, fold: 3 };
+	const rank = { damage: 0, selected: 0, live: 0, facts: 0, values: 1, name: 1, text: 1, line: 1, holes: 1, probes: 1, lead: 1, trace: 1, replace: 2, fold: 3 };
 	const ordered = (sections) => sections.every((section, index) => index === 0 || rank[sections[index - 1].kind] <= rank[section.kind]);
 
 	/*
@@ -128,7 +132,7 @@ function tests(lookup) {
 			id: "panel_order",
 			group: "Panel",
 			title: "The panel's order: readings first, the fold last",
-			about: "For every part type, a wire, a probe, a note and several items: its live readings first, numbers before the nets they are of, then its values (a net label's name, a note's text), its probes (since step 3.1: a part's voltage, current and power; a wire's voltage), what can replace it, and last its model, level, valid range and sources, folded. A part's readings are the measure tool's (Parts.live_rows). Ground carries no current, so it has no readings, as before, and markers no probes. The title names the part and its type, or the probe's kind.",
+			about: "For every part type, a wire, a probe, a note and several items: its live readings first (above them only the place where a damaged part says why, step 5.3), numbers before the nets they are of, then its values (a net label's name, a note's text), its probes (since step 3.1: a part's voltage, current and power; a wire's voltage), what can replace it, and last its model, level, valid range and sources, folded. A part's readings are the measure tool's (Parts.live_rows). Ground carries no current, so it has no readings, as before, and markers no probes. The title names the part and its type, or the probe's kind.",
 			run: () => {
 				const checks = [];
 				for (const type of parts.order) {
@@ -136,7 +140,7 @@ function tests(lookup) {
 					const document = board([type]);
 					const part = document.parts[0];
 					const sections = describe(document, [part.id]);
-					const expected = definition.named ? "live, name, replace, fold" : definition.marker ? "replace, fold" : ["live"].concat(definition.values.length || definition.state ? ["values"] : [], ["probes"], definition.terminals.length === 2 && !definition.expression ? ["trace"] : [], library.replacements(type).length ? ["replace"] : [], ["fold"]).join(", ");
+					const expected = definition.named ? "live, name, replace, fold" : definition.marker ? "replace, fold" : ["damage", "live"].concat(definition.values.length || definition.state ? ["values"] : [], ["probes"], definition.terminals.length === 2 && !definition.expression ? ["trace"] : [], library.replacements(type).length ? ["replace"] : [], ["fold"]).join(", ");
 					const live = sections.find((section) => section.kind === "live");
 					const rows = live ? live.rows.map((row) => row.label).join(", ") : "none";
 					const expected_rows = definition.named ? "Voltage, Net, Parts on it" : definition.marker ? "none" : parts.live_rows(part).map((row) => row.label).concat(["Nets"]).join(", ");
@@ -221,6 +225,111 @@ function tests(lookup) {
 					checks.push(all_reached(label, sections, expected));
 				}
 				checks.push(check("Panels with an ⓘ in the fold, or two of one key", nested === 0, String(nested), '0'));
+				return checks;
+			}
+		},
+		{
+			id: "panel_breadboard",
+			group: "Panel",
+			title: "The panel's holes, jumpers, strips and breadboards",
+			about: "Every part type on a BB830: a field for each lead that has a place of its own, or for the first pin of a rigid package and a mark, whose text reads back as the very hole the lead is in, with every other pin listed by its hole; no such section on a circuit without a breadboard; every explanation one tap away. A 150 Ω resistor's bands at ±5 % and ±1 %, by IEC 60062. Then a jumper's, a strip's and a breadboard's panel, and their titles.",
+			run: () => {
+				const checks = [];
+				const section_of = (sections, kind) => {
+					for (const section of sections)
+						if (section.kind === kind) return section;
+					return null;
+				};
+				let wrong = 0;
+				let nested = 0;
+				let shown = 0;
+				for (const type of parts.order) {
+					if (section_of(describe(board([type]), [board([type]).parts[0].id]), "holes")) shown++;
+					const document = board([type]);
+					document.boards = [{ id: "BB1", type: "bb830", x: 0, y: 0, rotation: 0 }];
+					const part = document.parts[0];
+					const entry = packages.of(part);
+					// Each kind of package in row a or across the channel, from column 10.
+					const leads = [];
+					for (let lead = 0; lead < entry.leads.length; lead++) leads.push([9 + lead * 3, 15]);
+					if (entry.mount === "rigid") part.place = { x: 9, y: 11, rotation: 0 };
+					else part.place = entry.mount === "box" ? { x: 9, y: 30, leads: leads } : { leads: leads };
+					const sections = describe(document, [part.id]);
+					const holes = section_of(sections, "holes");
+					const count = entry.mount === "rigid" ? 1 : entry.leads.length;
+					if (!holes || !ordered(sections) || holes.fields.length !== count) {
+						wrong++;
+						continue;
+					}
+					const tips = breadboard.spot(part).tips;
+					for (const field of holes.fields) {
+						const point = breadboard.read_hole(document, field.text);
+						if (!point || point[0] !== tips[field.end][0] || point[1] !== tips[field.end][1]) wrong++;
+					}
+					let listed = 0;
+					for (const row of holes.rows) {
+						if (row.label === "Bands") continue;
+						listed++;
+						const point = breadboard.read_hole(document, row.text);
+						if (!point || point[0] !== tips[listed][0] || point[1] !== tips[listed][1]) wrong++;
+					}
+					if (listed !== entry.leads.length - count) wrong++;
+					const keys = new Set();
+					let explained = 0;
+					for (const section of sections) {
+						if (!section.info) continue;
+						explained++;
+						keys.add(section.info.key);
+					}
+					if (keys.size !== explained) nested++;
+				}
+				checks.push(check("Parts whose holes read wrong, of " + parts.order.length, wrong === 0, String(wrong), '0'));
+				checks.push(check("Panels with two ⓘ of one key", nested === 0, String(nested), '0'));
+				checks.push(check("Parts with such a section and no breadboard", shown === 0, String(shown), '0'));
+
+				// An LED circuit on one breadboard: R1 from the + rail, a jumper on to D1, and D1 down to the − rail.
+				const document = board(["resistor", "led_red"]);
+				document.boards = [{ id: "BB1", type: "bb830", x: 0, y: 0, rotation: 0 }];
+				const [resistor, led] = document.parts;
+				const hole = (name) => breadboard.read_hole(document, name);
+				resistor.place = { leads: [hole("top+ 5"), hole("j10")] };
+				led.place = { leads: [hole("a20"), hole("bottom- 21")] };
+				document.jumpers = [{ id: "J1", from: hole("f10"), to: hole("e20"), color: "red" }];
+				const bands = (resistance, percent) => {
+					Object.assign(resistor.values, { resistance: resistance, tolerance: percent });
+					for (const row of section_of(describe(document, [resistor.id]), "holes").rows)
+						if (row.label === "Bands") return row.text;
+					return "none";
+				};
+				checks.push(same("Bands of 150 Ω ±5 %", bands(150, 5), "brown 1, green 5, brown ×10, gold ±5 %"));
+				checks.push(same("Bands of 150 Ω ±1 %", bands(150, 1), "brown 1, green 5, black 0, black ×1, brown ±1 %"));
+				checks.push(same("Bands of 1.234 kΩ ±1 %", bands(1234, 1), "brown 1, red 2, orange 3, brown ×10, brown ±1 %, the nearest they can say: 1.23 kΩ"));
+				const texts = (sections, kind) => {
+					const section = section_of(sections, kind);
+					const words = [];
+					for (const field of section.fields || []) words.push(field.label + ' ' + field.text);
+					for (const row of section.rows) {
+						const text = row.text || row.read && row.read.text;
+						words.push(row.label + (text ? ' ' + text : ''));
+					}
+					return words.join("; ");
+				};
+				const jumper = describe(document, ["J1"]);
+				checks.push(same("A jumper", kinds(jumper) + " · " + texts(jumper, "live") + " · " + texts(jumper, "holes"), "live, holes, probes · Voltage; Current; Net; Parts on it R1, D1 · From F10; To E20"));
+				const strip = describe(document, ["BB1:u10"]);
+				checks.push(same("A strip", kinds(strip) + " · " + texts(strip, "live"), "live, probes · Voltage; In its holes R1 (lead 2), J1; Net; Parts on it R1, D1"));
+				const empty = describe(document, ["BB1:u40"]);
+				checks.push(same("A strip with nothing in it", kinds(empty) + " · " + texts(empty, "live"), "live · Voltage; In its holes nothing; Net; Parts on it none"));
+				const facts = describe(document, ["BB1"]);
+				checks.push(same("A breadboard", kinds(facts) + " · " + texts(facts, "facts"), "facts · Holes 830; Columns 63, each two strips of five: rows A to E, F to J; Rails 4, each one strip from end to end; Rating 2 A and 36 V; Wires 0.4 to 0.7 mm thick"));
+				let left_out = '';
+				for (const line of facts[0].lines)
+					if (line.startsWith("Left out: the resistance of the breadboard's contacts")) left_out = line;
+				checks.push(check("It says the parasitics are left out", left_out !== '', left_out || "not said", "Left out: …"));
+				const titles = [];
+				for (const ids of [["BB1"], ["J1"], ["BB1:u10"], ["BB1:bottom-"], ["BB1", "J1"]]) titles.push(panel.title(document, new Set(ids)));
+				checks.push(same("Titles", titles.join(" | "), "BB1  ·  BusBoard BB830 | J1  ·  Jumper wire | Column 10, rows F to J | The bottom − rail | 2 items"));
+				checks.push(same("Several, by kind", texts(describe(document, ["R1", "BB1", "J1"]), "selected"), "Parts R1; Breadboards BB1; Jumpers J1"));
 				return checks;
 			}
 		},

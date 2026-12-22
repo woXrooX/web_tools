@@ -3,8 +3,8 @@
 
 	text() is the spec, in markdown: what a file holds, every part type with its terminals, values, units, ranges and
 	defaults, how wires connect (grid points, T junctions, crossings), temperatures and sweeps (roadmap steps 3.3 and
-	3.4), what the loader does, and two worked examples.
-	Its lists and numbers come from the code (Parts.types, Circuit, Series, Units, Models), so they follow it; its prose
+	3.4), breadboards, with their holes by the names printed on them (step 5.1), what the loader does, and three worked examples.
+	Its lists and numbers come from the code (Parts.types, Circuit, Series, Units, Models, Breadboard, Packages), so they follow it; its prose
 	is written here, and changes in the same change as what a file holds or how one is read (AGENTS.md, "Working on a
 	change"; protocol: CHECKLISTS). skill() is the same text with skill front matter, for "Download .md": saved as
 	SKILL.md in a folder of its own, it works as a skill. The examples are written as an AI should write a circuit:
@@ -21,7 +21,7 @@ class Spec {
 	// The downloaded file's name, and the skill front matter it carries (skill).
 	static file_name = "circuit_simulator_format.md";
 	static skill_name = "circuit-simulator-circuits";
-	static skill_description = "Write circuits for circuit_simulator, an electronic circuit simulator in the browser. Use when the user asks for a circuit, a schematic to simulate or try, or a circuit_simulator file: LED circuits, dividers, RC and RL filters and timing, sources, switches, potentiometers, diodes, LEDs, transistors, MOSFETs and CMOS gates, op-amps, relays, batteries, a 7805 regulator, 555 timer circuits, controlled and behavioral sources, bench instruments (a multimeter, a bench supply and a function generator), temperatures, DC sweeps and I–V curves.";
+	static skill_description = "Write circuits for circuit_simulator, an electronic circuit simulator in the browser. Use when the user asks for a circuit, a schematic to simulate or try, or a circuit_simulator file: LED circuits, dividers, RC and RL filters and timing, sources, switches, potentiometers, diodes, LEDs, transistors, MOSFETs and CMOS gates, op-amps, relays, batteries, a 7805 regulator, 555 timer circuits, controlled and behavioral sources, bench instruments (a multimeter, a bench supply and a function generator), temperatures, DC sweeps and I–V curves, and layouts on solderless breadboards.";
 
 	// What each terminal of a type is, in the order of its terminals (Parts.types). A new type needs its line here: Tests/spec.js checks one name per terminal.
 	static pins = {
@@ -31,6 +31,7 @@ class Spec {
 		trimmer: ["end 1", "the wiper", "end 3"],
 		variable_resistor: ["end 1", "end 2"],
 		capacitor: ["end 1", "end 2"],
+		capacitor_electrolytic: ["the + lead", "the − lead"],
 		inductor: ["end 1", "end 2"],
 		dc_voltage: ["+", "−"],
 		pulse_voltage: ["+", "−"],
@@ -48,6 +49,7 @@ class Spec {
 		diode_1n5817: ["the anode", "the cathode"],
 		zener_1n4733a: ["the anode", "the cathode"],
 		led_red: ["the anode", "the cathode"],
+		led_red_3mm: ["the anode", "the cathode"],
 		led_yellow: ["the anode", "the cathode"],
 		led_green: ["the anode", "the cathode"],
 		led_blue: ["the anode", "the cathode"],
@@ -148,6 +150,35 @@ class Spec {
 				notes: [{ id: "N1", x: 4, y: 12, text: "R1 × C1 = 1 kΩ × 1 µF = 1 ms.\nAfter each rising edge, OUT climbs 63 % of the way to 5 V in 1 ms." }],
 				settings: { rate: 0.001 }
 			}
+		},
+		{
+			title: "LED and push button on a breadboard",
+			about: "The first example with a 9 V battery and a push button, 470 Ω for R1, also built on a BB400. The battery feeds the top rails; J1 takes + from its rail to column 5, where S1 stands across the channel, one pair of its pins in column 5 and the other in column 7; R1 leads from column 7 to column 11, D1 from there to column 12, and J2 back to the − rail. The schematic draws the same connections, so neither view has a dashed line. The ground symbols need no place. While S1 is held, D1 carries about 16.3 mA. The rate is 1, real time, as for anything worked by hand: at 0.001 the 5 ms its contact may bounce would flicker for 5 seconds.",
+			circuit: {
+				format: "circuit_simulator",
+				version: Circuit.version,
+				name: "LED and push button on a breadboard",
+				parts: [
+					{ id: "BT1", type: "battery_9v", x: 4, y: 4, rotation: 1, place: { leads: ["top+ 1", "top- 1"] } },
+					{ id: "S1", type: "button_b3f", x: 6, y: 4, rotation: 0, place: { hole: "E5" } },
+					{ id: "R1", type: "resistor", x: 12, y: 4, rotation: 0, values: { resistance: 470 }, place: { leads: ["G7", "G11"] } },
+					{ id: "D1", type: "led_red", x: 18, y: 4, rotation: 1, place: { leads: ["H11", "H12"] } },
+					{ id: "GND1", type: "ground", x: 4, y: 8, rotation: 0 },
+					{ id: "GND2", type: "ground", x: 18, y: 8, rotation: 0 }
+				],
+				wires: [
+					{ id: "W1", points: [[4, 4], [6, 4]] },
+					{ id: "W2", points: [[10, 4], [12, 4]] },
+					{ id: "W3", points: [[16, 4], [18, 4]] }
+				],
+				boards: [{ id: "BB1", type: "bb400" }],
+				jumpers: [
+					{ id: "J1", from: "top+ 5", to: "J5", color: "red" },
+					{ id: "J2", from: "J12", to: "top- 13", color: "black" }
+				],
+				notes: [{ id: "N1", x: 4, y: 11, text: "Hold S1: about 16.3 mA flows through R1 and D1." }],
+				settings: { rate: 1, shown: "both" }
+			}
 		}
 	];
 
@@ -178,14 +209,14 @@ class Spec {
 			"# circuit_simulator circuit format, version " + Circuit.version,
 			'',
 			"circuit_simulator is an electronic circuit simulator in the browser: " + this.url,
-			"A circuit is a schematic on a grid: parts, the wires between them, probes whose voltages, currents and powers a scope draws, and notes. It runs as it is drawn, solved as SPICE solves a circuit, with every voltage and current shown live.",
+			"A circuit is a schematic on a grid: parts, the wires between them, probes whose voltages, currents and powers a scope draws, and notes. It can also be laid out on breadboards. It runs as it is drawn, solved as SPICE solves a circuit, with every voltage and current shown live.",
 			"A circuit is a JSON document. When the user asks you for a circuit, a schematic to simulate, or a circuit_simulator file, answer with a circuit in this format.",
 			'',
 			"## How to answer",
 			'',
 			"- Put the whole circuit in a single ```json code block. Explanation can go outside the block.",
 			"- Plain JSON only: no comments, no trailing commas, double-quoted keys and strings.",
-			"- The user saves the reply as a .json file and uses Open, in ⋯ at the top right, or drops the file on the board: it opens as a new circuit. Or they copy the JSON and paste it on the board (Ctrl V), which adds its parts, wires, probes and notes to the open circuit, with fresh ids.",
+			"- The user saves the reply as a .json file and uses Open, in ⋯ at the top right, or drops the file on the board: it opens as a new circuit. Or they copy the JSON and paste it on the board (Ctrl V), which adds what it holds to the open circuit, with fresh ids.",
 			"- Use only the part types listed here: they are all that the tool simulates. If the circuit needs a part that is not listed, say so instead of inventing a type, which the tool would leave out.",
 			'',
 			"## Document",
@@ -198,8 +229,9 @@ class Spec {
 			"- `version`: always " + Circuit.version + '.',
 			"- `name`: the circuit's name, shown in its list of circuits. Always set it: a short title for what the circuit does, as " + code("LED and resistor") + ". Without it the circuit is named after the file.",
 			"- `parts`, `wires`, `probes`, `notes`: lists, described below. Each item has an `id`, text unique in its list; a missing or repeated id is replaced with the next free one.",
+			"- `boards`, `jumpers`: optional, for a circuit on breadboards (see Breadboards). Leave them out unless the user asks for one.",
 			"- `settings`: optional (see Settings).",
-			"- `view`: leave it out, so the circuit fits the screen when it opens.",
+			"- `view`, `bench_view`: leave them out, so the circuit fits the screen when it opens.",
 			"- `sweep`: optional, a DC sweep or I–V curve set up for the user to run (see Sweeps). Leave it out unless they ask for one.",
 			'',
 			"## Grid and coordinates",
@@ -265,7 +297,21 @@ class Spec {
 			"- `voltages`: true or false, default " + settings.voltages + ": colours every wire by its voltage.",
 			"- `current_scale`: amperes, above 0, default " + this.#number(settings.current_scale) + ": current dots move |I| / current_scale grid squares a second.",
 			"- `temperature`: the circuit's temperature in °C, " + this.#number(Parts.temperatures.min) + " to " + this.#number(Parts.temperatures.max) + ", default " + this.#number(settings.temperature) + ", SPICE's: every part follows it, but one held at its own (see Values). Outside a part's datasheet range the tool warns.",
+			"- `shown`: which view opens, " + this.#codes(Circuit.views) + " (side by side where the screen is wide enough), default " + code(settings.shown) + '.',
+			"- `parasitics`: true or false, default " + settings.parasitics + ": whether a breadboard's contacts, rails and strips have their real resistance and capacitance (see Breadboards).",
 			"- `options`: the engine's tolerances. Leave them out.",
+			'',
+			"## Breadboards",
+			'',
+			"Only when the user asks for a breadboard, or for how to build the circuit on one.",
+			"- The breadboard is a second view of the same circuit. The circuit has the connections of both views: those the wires of the schematic draw and those the breadboard makes. A part is listed once in `parts`: `x`, `y` and `rotation` are its place in the schematic, and `place` is its place on the breadboard. Draw the whole circuit in both, as Example 3 does: a connection that only one view has works, and shows in the other as a dashed line, still to be made.",
+			"- `boards`: " + code([{ id: "BB1", type: "bb830" }]) + ". Several lie one under another; give `x`, `y` (the place of their column 1, in holes) and `rotation` (quarter turns) only to lay them out another way. `type` is one of:",
+			...this.#board_lines(),
+			"- Holes go by the names printed on the board, as " + code("A12") + ": row A, column 12. The five holes A to E of a column are one strip, joined inside the board, and F to J another; the channel between E and F separates them. A rail is one long strip for the supply: " + code("top+ 12") + ", " + code("top- 12") + ", " + code("bottom+ 12") + " and " + code("bottom- 12") + ", by the column a hole of it is at. The top rails and the bottom ones are not joined: a jumper does that. With several boards, the board's id comes first, as " + code("BB2 A12") + '.',
+			"- `place` is " + code({ leads: ["A5", "A9"] }) + " for a part with wire leads, the hole of each; " + code({ hole: "E20", rotation: 0 }) + " for one with stiff pins, the hole of its first pin and its quarter turns clockwise; " + code({ leads: ["top+ 1", "top- 1"] }) + " for a battery, a source or an instrument, which lies beside the board on wires, with null for a lead that is connected to nothing. Each type above says which. A part without `place` waits beside the board. Ground symbols, net labels and power symbols need none: one that has a place is a flag on its strip.",
+			"- `jumpers`: " + code([{ id: "J1", from: "B9", to: "B14", color: "yellow" }]) + ", wires from hole to hole. `color` is one of " + this.#codes(Breadboard.jumper_colors) + ", default " + code(Breadboard.jumper_colors[0]) + ". Use red for +, black for − and others for signals.",
+			"- One lead goes into a hole. Each lead of a part goes into a strip of its own, or the strip joins them. A chip stands across the channel, its pin 1 in row E at rotation 0, so that each pin has a strip.",
+			"- Strips, contacts and jumpers are ideal conductors by default. With the setting `parasitics` true, what real ones add is s" + Breadboard.parasitics_text(true).slice(1),
 			'',
 			"## Sweeps",
 			'',
@@ -293,11 +339,13 @@ class Spec {
 			...value_names,
 			"  - a value written as text, as " + code("4.7k") + ", " + code("100 nF") + " or " + code("4k7") + ", or written beside `values` instead of in it;",
 			"  - a rotation in degrees, as 90 or 270;",
+			"  - a hole's name in any case and spacing, as " + code("a12") + ", " + code("12A") + " or " + code("top + rail 12") + ", or as its column and row on the plane, [11, 11]; a board by another name, as " + code("BB400") + " or " + code("half-size breadboard") + ';',
 			"  - a wire given as `from` and `to`, as `path`, or with points as " + code({ x: 4, y: 4 }) + ';',
 			"  - a net label's or power symbol's name under `label`, `net`, `net_name` or `text`;",
 			"  - a number for a part's `temperature`, as 85, as its own temperature;",
 			"  - parts under `components`, and the format's name written another way, as " + code("Circuit Simulator") + '.',
 			"- Does not guess a name that several types share, as " + this.drift.shared.map((name) => code(name)).join(", ") + ": it leaves that part out, and a key that means nothing here too.",
+			"- Leaves out a part's `place`, or a jumper, that names no hole: the part then waits beside the board.",
 			"- Leaves out a probe of a kind it does not know, and a current or power probe whose part is missing or carries no current; clips a current probe on terminal 1 when its terminal is not one of its part's, and reads a probe from ground when its reference is not two integers.",
 			"- Lists every repair and everything it left out when the circuit opens. Write the real names anyway.",
 			'',
@@ -311,11 +359,12 @@ class Spec {
 			"- A transistor needs a resistor in series with its base, and its emitter at the supply's low side for an NPN, at its high side for a PNP.",
 			"- Join distant points with net labels of the same name instead of long wires; name supply nets with power symbols, and drive them from a source.",
 			"- Keep currents within ratings: an LED needs a resistor in series, (supply voltage - its forward voltage) / its current.",
+			"- On a breadboard, start with the supply on the rails, then chips across the channel, then the parts beside them, and jumpers last, short ones. Check each strip: list every lead and jumper end in it, and see that they are one net of the schematic.",
 			"- Probe what the user wants to see, and add a note on what to try and what to expect.",
 			'',
 			"## Examples",
 			'',
-			"Two small circuits. They show the patterns; they are not templates to copy.",
+			"Three small circuits. They show the patterns; they are not templates to copy.",
 			'',
 			...example_lines
 		);
@@ -388,6 +437,7 @@ class Spec {
 			lines.push(name);
 		}
 		if (this.rules[type]) lines.push("- Rule: " + this.rules[type]);
+		lines.push("- On a breadboard: " + this.#place_text(type));
 		Parts.model_lines(type).forEach((line, index) => lines.push("- " + (index === 0 && !definition.marker ? "Model: " : '') + Parts.line_text(line)));
 		if (definition.model && Object.hasOwn(Models.diodes, definition.model) && Models.diodes[definition.model].model) {
 			const volts = this.currents.map((current) => Units.format(this.forward_voltage(definition.model, current), "volt", 3) + " at " + Units.format(current, "ampere", 3));
@@ -395,7 +445,45 @@ class Spec {
 		}
 		if (definition.model) {
 			const ratings = Library.details(type).ratings.map((rating) => rating.label.toLowerCase() + ' ' + Units.format(rating.value, rating.unit, 3) + (rating.condition ? " (" + rating.condition + ')' : ''));
-			lines.push("- Absolute maximum ratings, from its datasheet, past which the tool warns: " + ratings.join("; ") + '.');
+			if (ratings.length) lines.push("- Absolute maximum ratings, from its datasheet, past which a running part is damaged: " + ratings.join("; ") + '.');
+		}
+		return lines;
+	}
+
+	// How a type's place says where it is on a breadboard (Packages.js; see Breadboards in the text).
+	static #place_text(type) {
+		const entry = Packages.types[type];
+		if (entry.mount === "flag") return "a flag on a strip, `leads` with its one hole. It needs none.";
+		if (entry.mount === "rigid") {
+			const pins = [];
+			for (let lead = 0; lead < entry.leads.length; lead++) {
+				const terminal = entry.leads[lead];
+				pins.push(entry.names[lead] + " at (" + entry.offsets[lead].join(", ") + "), " + (terminal === null ? "connected to nothing" : "terminal " + (terminal + 1)));
+			}
+			return "`hole`, its first pin's. Its pins, in holes from there at rotation 0: " + pins.join("; ") + '.';
+		}
+		const names = entry.names.slice(0, -1).join(", ") + " and " + entry.names[entry.names.length - 1];
+		if (entry.mount === "box") return "beside it, `leads`, the holes of its " + names + '.';
+		const { reach } = Packages.form(Parts.create(type, 0, 0, []));
+		return "`leads`, the holes of its " + names + (reach === null ? '' : ", at most " + Math.floor(reach / Packages.pitch) + " holes apart") + '.';
+	}
+
+	// Values as the text writes them, a list: `"red"`, `"black"`.
+	static #codes(values) {
+		const words = [];
+		for (const value of values) words.push('`' + this.#inline(value) + '`');
+		return words.join(", ");
+	}
+
+	// The breadboards, a line each: "  - `bb830`: BusBoard BB830: 63 columns, rails with holes at columns 3 to 7, 9 to 13 and so on to 57 to 61."
+	static #board_lines() {
+		const lines = [];
+		for (const type of Breadboard.order) {
+			const { label, columns, rails, rail_groups: groups, split } = Breadboard.types[type];
+			let rail_text = "no rails";
+			if (rails.length) rail_text = "rails with holes at columns " + groups[0].join(" to ") + ", " + groups[1].join(" to ") + " and so on to " + groups[groups.length - 1].join(" to ");
+			if (split !== null) rail_text += ", each split after column " + split + " until a jumper joins its halves";
+			lines.push("  - `" + type + "`: " + label.split(',')[0] + ", " + columns + " columns, " + rail_text + '.');
 		}
 		return lines;
 	}

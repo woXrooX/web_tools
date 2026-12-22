@@ -4,10 +4,11 @@
 
 	One order for everything that can be selected:
 	1. its name and type: the surface's title (title), "R1  ·  Resistor", "W3  ·  Wire"; for several items, how many,
-	   and a section that names them (selected);
+	   and a section that names them (selected); above all else, once a part is damaged, why (damage, roadmap step 5.3);
 	2. its live readings (live), first, so they show without scrolling: its live numbers first, then the nets they are
 	   of, whose names can run over several lines;
-	3. its values (values; a net label's or power symbol's name, name; a note's text, text);
+	3. its values (values; a net label's or power symbol's name, name; a note's text, text), and, when a breadboard is in use, the
+	   holes it is in (holes, roadmap step 5.1);
 	4. its probes (probes, roadmap step 3.1): a part's voltage, current and power, a wire's voltage; and a current
 	   probe's lead (lead); and for a part of two terminals, its I–V curve (trace, roadmap step 3.3), which the curve
 	   tracer draws;
@@ -29,6 +30,13 @@
 	  from a grid point on it), { voltage: key } (a net's voltage), { probe } (what a probe reads, as the scope reads it:
 	  Circuit.probe_value) or { text } (fixed while the panel shows, such as the parts on a net). part: the part whose
 	  rating warnings follow the rows, or null.
+	  For a jumper or a strip of a breadboard, { node }, a node of the breadboard (Breadboard.wiring): its voltage; { node_net }: its net's
+	  name; { jumper }, a jumper's id: its current. jumper: the jumper whose contacts' warnings follow the rows.
+	- damage: { part }: why the part is damaged (Damage.text), and a button that puts a new one in its place. It shows only then.
+	- holes: { heading, part, jumper, fields, color, rows, lines, info }: where a part's leads or a jumper's ends are on the breadboard.
+	  fields: [{ label, end, text }], a field for each end that has a place of its own, text the name of its hole (Breadboard.hole_label), or '' for one
+	  in none; color: a jumper's, a choice; rows: [{ label, text }], the pins that go with the first one, and a resistor's bands; lines: its mistakes there.
+	- facts: { heading, rows, lines, info }: what a breadboard is, rows of { label, text } and lines, texts.
 	- values: { heading, parts, fields, state, info }: the value fields of one part, or of several of one type. fields:
 	  [{ field, info, series }]: info explains the field (its hint); series, for a field that takes an E series, is the
 	  info of its series, whose text follows the part's values (series_hint). state: a switch's or push button's,
@@ -43,7 +51,8 @@
 	- lead: { heading, probe, choices, info }: the lead a current probe clips on, each choice { terminal, label }.
 	- trace: { heading, part, info }: the curve tracer's button for a part of two terminals (Curves.traceable).
 	- line: { text }: a line shown as it is.
-	- fold: { key, summary, model, level, ranges, ratings, sources }: texts, and rows of { label, text }.
+	- fold: { key, summary, model, level, ranges, ratings, sources, drawn }: texts, and rows of { label, text }. drawn: what its body on the breadboard is
+	  drawn from (Packages.about, roadmap step 5.2).
 */
 class Panel {
 	/////////////////////////// Static
@@ -55,13 +64,18 @@ class Panel {
 
 	// The headings of the fold's ranges, and of a vendor part's ratings; the picker's details use the second too.
 	static ranges_heading = "The range each value can take";
-	static ratings_heading = "Absolute maximum ratings, from its datasheet: the tool warns past them";
+	static ratings_heading = "Absolute maximum ratings, from its datasheet";
+	// Under them: when a part counts as past one, and so as damaged (roadmap step 5.3; Parts.limits).
+	static ratings_note = "A running part that passes one is damaged: at once by a voltage or a peak, and by what heats it when its average passes, over the time the datasheet gives or, where it gives none, " + Units.format(Parts.averaging, "second", 3) + '.';
 
 	// How many ids of one kind the selected section lists before it says how many more.
 	static list_limit = 12;
 
 	// What a probe of each kind is called, in its panel's title (roadmap step 3.1).
 	static probe_kinds = { voltage: "Voltage probe", current: "Current probe", power: "Power probe" };
+
+	// The heading of the fold's lines on how a part is drawn on the breadboard; the picker's details use it too.
+	static drawn_heading = "On the breadboard";
 
 	// The panel's own explanations, word for word as the panel gave them before roadmap step 2.9.
 	static #texts = {
@@ -81,7 +95,17 @@ class Panel {
 		momentary: "Hold the button on the board to press it.",
 		trace: "Opens the curve tracer at the bottom: its current against its voltage, with the part alone, driven by a test source stepped through a series resistance, as a curve tracer drives it. It keeps its values and its temperature; Then can step the temperature for a curve at each.",
 		three_ends: "Nets: of end 1, the wiper (2) and end 3. Across: end 3 minus end 1. Wiper: the wiper minus end 1. Into 1, 2 and 3: the current into each terminal; they add up to zero. Power: absorbed by the whole track.",
-		no_series: "Choose a series to step through its values: − and +, ↑ ↓ in the value, and a slider."
+		no_series: "Choose a series to step through its values: − and +, ↑ ↓ in the value, and a slider.",
+		holes: "The hole each lead is in, by its name on the board: A12, or top+ 12 on a rail. Type another to move the lead, or drag it on the breadboard. An empty field is a lead in no hole.",
+		holes_rigid: "The hole its first pin is in, by its name on the board: the others keep their places beside it. Type another to move the part, or drag it on the breadboard.",
+		holes_flag: "The hole it marks, by its name on the board: the strip there is on its net. It is no part, so a real board needs none.",
+		ends: "The holes its two ends are in, by their names on the board: A12, or top+ 12 on a rail. Type another to move an end, or drag it on the breadboard.",
+		jumper: "A wire from hole to hole: it joins the strips of its two ends. Its current counts from its first end to its second.",
+		jumper_ideal: " It is an ideal conductor, so around a loop of them the split of the current is not determined.",
+		strip: "Five holes over one metal spring: whatever is in them is joined. The channel keeps the two halves of a column apart.",
+		rail: "One metal strip under all the holes of the rail. By custom + is for the supply and − for ground, but it is joined to nothing until something in it is.",
+		board: "The holes of one strip are joined: five in a column on each side of the channel, and a rail along its length. Wires that cross touch nowhere.",
+		strip_probe: "A voltage probe on this net, from ground, its trace on the scope. It is on the schematic too, at a part of the net. Press again to take it off. With the probe tool (P), a tap on a hole does the same."
 	};
 
 
@@ -98,6 +122,14 @@ class Panel {
 		const probe = document.probes.find((item) => item.id === id);
 		if (probe) return id + "  ·  " + this.probe_kinds[probe.kind || "voltage"];
 		if (document.notes.some((item) => item.id === id)) return id + "  ·  Note";
+		for (const board of document.boards)
+			if (board.id === id) return id + "  ·  " + Breadboard.type(board).label;
+		for (const jumper of document.jumpers)
+			if (jumper.id === id) return id + "  ·  Jumper wire";
+		if (id && Breadboard.strip_holes(document, id).length) {
+			const text = Breadboard.strip_text(document, id);
+			return text[0].toUpperCase() + text.slice(1);
+		}
 		return id || '';
 	}
 
@@ -117,7 +149,11 @@ class Panel {
 		if (probe) return this.#probe(document, compiled, probe);
 		const note = document.notes.find((item) => item.id === id);
 		if (note) return [{ kind: "text", heading: "Text", note: note, info: { key: "text", label: "notes", text: this.#texts.note } }];
-		return [];
+		for (const board of document.boards)
+			if (board.id === id) return this.#board(document, board);
+		for (const jumper of document.jumpers)
+			if (jumper.id === id) return this.#jumper(document, compiled, jumper);
+		return id && Breadboard.strip_holes(document, id).length ? this.#strip(document, compiled, id) : [];
 	}
 
 	// What a part's readings are, behind the ⓘ of its live section: its nets, and each reading's sign; an instrument's own words for its readings (roadmap step 3.2).
@@ -176,15 +212,7 @@ class Panel {
 		when the net joins several of a part's ends: "R1, D1 (both ends)", or "none".
 	*/
 	static parts_on(document, compiled, key) {
-		const group = compiled ? compiled.group_of.get(key) : undefined;
-		const names = [];
-		for (const part of group === undefined ? [] : document.parts) {
-			const terminals = Parts.terminals(part);
-			const count = terminals.filter((end) => compiled.group_of.get(Circuit.key(end[0], end[1])) === group).length;
-			if (count === 1) names.push(part.id);
-			else if (count > 1) names.push(part.id + " (" + (count < terminals.length ? count + " ends" : terminals.length === 2 ? "both ends" : "every end") + ')');
-		}
-		return names.length ? names.join(", ") : "none";
+		return this.#parts_in(document, compiled, compiled ? compiled.group_of.get(key) : undefined);
 	}
 
 	/*
@@ -223,6 +251,20 @@ class Panel {
 
 	/////////// Helpers
 
+	// The parts with an end on a net, by its group (Circuit.compile's group_of), as parts_on lists them.
+	static #parts_in(document, compiled, group) {
+		const names = [];
+		for (const part of group === undefined ? [] : document.parts) {
+			const terminals = Parts.terminals(part);
+			let count = 0;
+			for (const end of terminals)
+				if (compiled.group_of.get(Circuit.key(end[0], end[1])) === group) count++;
+			if (count === 1) names.push(part.id);
+			else if (count > 1) names.push(part.id + " (" + (count < terminals.length ? count + " ends" : terminals.length === 2 ? "both ends" : "every end") + ')');
+		}
+		return names.length ? names.join(", ") : "none";
+	}
+
 	/*
 		One part: its live readings, or a named marker's net; its values, or a named marker's name; the types that can
 		replace it; and the fold. Ground carries no current and its symbols are not one net to compile (each is joined
@@ -237,15 +279,117 @@ class Panel {
 		}
 		else if (!definition.marker) {
 			const rows = Parts.live_rows(part).map((row) => ({ label: row.label, read: { reading: part, row: row } })).concat([{ label: "Nets", read: { nets: part } }]);
+			sections.push({ kind: "damage", part: part });
 			sections.push({ kind: "live", heading: "Live", rows: rows, part: part, info: { key: "live", label: "these readings", text: this.readings_about(part) } });
 		}
 		if (definition.values.length || definition.state) sections.push(this.#values([part]));
+		if (Breadboard.in_use(document)) sections.push(this.#holes(document, compiled, part));
 		if (!definition.marker) sections.push(this.#part_probes(part));
 		if (Curves.traceable(part)) sections.push({ kind: "trace", heading: "I–V curve", part: part, info: { key: "trace", label: "the I–V curve", text: this.#texts.trace } });
 		const types = Library.replacements(part.type);
 		if (types.length) sections.push({ kind: "replace", heading: "Replace", part: part, types: types, info: { key: "replace", label: "replacing", text: this.#texts.replace } });
 		sections.push(this.#fold(part));
 		return sections;
+	}
+
+	/*
+		Where a part is on the breadboard (roadmap step 5.1; see the header): a field for each lead, but for the pins of a rigid package, which keep
+		their places beside the first one: they are listed. A resistor's bands are here too, each with what it says (roadmap step 5.2).
+	*/
+	static #holes(document, compiled, part) {
+		const entry = Packages.of(part);
+		const names = [];
+		if (part.place) {
+			for (const [x, y] of Breadboard.spot(part).tips) {
+				const hole = Breadboard.hole_at(document, x, y);
+				names.push(hole ? Breadboard.hole_label(document, hole) : '');
+			}
+		}
+		const fields = [];
+		const rows = [];
+		for (let lead = 0; lead < entry.leads.length; lead++) {
+			const label = entry.names[lead][0].toUpperCase() + entry.names[lead].slice(1);
+			if (lead === 0 || entry.mount !== "rigid") fields.push({ label: entry.mount === "flag" ? "Hole" : label, end: lead, text: names[lead] || '' });
+			else if (part.place) rows.push({ label: label, text: names[lead] || "in no hole" });
+		}
+		if (entry.kind === "resistor") {
+			const tolerance = Number(part.values.tolerance);
+			const code = Bands.code(part.values.resistance, tolerance);
+			let text = "none: the code has no band for a value this " + (part.values.resistance < 1 ? "small" : "large");
+			if (code) text = Bands.meaning(code, tolerance) + (code.exact ? '' : ", the nearest they can say: " + Units.format(code.value, "ohm"));
+			rows.push({ label: "Bands", text: text });
+		}
+		const text = entry.mount === "rigid" ? this.#texts.holes_rigid : entry.mount === "flag" ? this.#texts.holes_flag : this.#texts.holes;
+		const lines = this.#mistakes(compiled, part.id);
+		const fit = Breadboard.fit(document, part);
+		if (fit) lines.push(fit);
+		return { kind: "holes", heading: "Breadboard", part: part, jumper: null, fields: fields, color: null, rows: rows, lines: lines, info: { key: "holes", label: "its holes", text: text } };
+	}
+
+	// What is wrong with a part or a jumper on the breadboard (Breadboard.mistakes), as lines.
+	static #mistakes(compiled, id) {
+		const lines = [];
+		for (const mistake of compiled && compiled.bench ? compiled.bench.mistakes : [])
+			if (mistake.elements.includes(id)) lines.push(mistake.message);
+		return lines;
+	}
+
+	// A jumper: its net's readings and its current, then the holes of its two ends and its colour.
+	static #jumper(document, compiled, jumper) {
+		const node = this.#jumper_node(compiled, jumper);
+		const rows = [{ label: "Voltage", read: { node: node } }, { label: "Current", read: { jumper: jumper.id } }].concat(this.#node_rows(document, compiled, node));
+		const about = this.#texts.jumper + (document.settings.parasitics ? '' : this.#texts.jumper_ideal);
+		const fields = [];
+		for (const [label, end, point] of [["From", 0, jumper.from], ["To", 1, jumper.to]]) {
+			const hole = Breadboard.hole_at(document, point[0], point[1]);
+			fields.push({ label: label, end: end, text: hole ? Breadboard.hole_label(document, hole) : '' });
+		}
+		const sections = [
+			{ kind: "live", heading: "Live", rows: rows, part: null, jumper: jumper, info: { key: "live", label: "this jumper", text: about } },
+			{ kind: "holes", heading: "Ends", part: null, jumper: jumper, fields: fields, color: jumper.color, rows: [], lines: this.#mistakes(compiled, jumper.id), info: { key: "holes", label: "its ends", text: this.#texts.ends } }
+		];
+		return sections.concat(this.#strip_probe(compiled, node));
+	}
+
+	// A strip of a breadboard: its net's readings, what is in its holes, and its probe.
+	static #strip(document, compiled, strip) {
+		const node = "strip:" + strip;
+		const inside = [];
+		if (compiled && compiled.bench) {
+			for (const lead of compiled.bench.leads)
+				if (lead.hole && lead.hole.strip === strip) inside.push(lead.part.id + " (" + Packages.lead_name(lead.part, lead.lead) + ')');
+			for (const { jumper, holes } of compiled.bench.jumpers)
+				if ((holes[0] && holes[0].strip === strip) || (holes[1] && holes[1].strip === strip)) inside.push(jumper.id);
+		}
+		const rows = [{ label: "Voltage", read: { node: node } }, { label: "In its holes", read: { text: inside.length ? inside.join(", ") : "nothing" } }].concat(this.#node_rows(document, compiled, node));
+		const about = /[+-]/.test(strip) ? this.#texts.rail : this.#texts.strip;
+		return [{ kind: "live", heading: "Live", rows: rows, part: null, info: { key: "live", label: "this strip", text: about } }].concat(this.#strip_probe(compiled, node));
+	}
+
+	// A breadboard: what it is and what it is rated for, what the simulation leaves out of it, and where its numbers are from.
+	static #board(document, board) {
+		const type = Breadboard.type(board);
+		return [{ kind: "facts", heading: "Breadboard", rows: Breadboard.facts(board.type), lines: [type.about, Breadboard.parasitics_text(document.settings.parasitics), "Source: " + type.source + '.'], info: { key: "board", label: "what a breadboard joins", text: this.#texts.board } }];
+	}
+
+	// The net of a node of the breadboard: its name, and the parts on it.
+	static #node_rows(document, compiled, node) {
+		const group = compiled && compiled.bench ? compiled.bench.net(node) : undefined;
+		return [{ label: "Net", read: { node_net: node } }, { label: "Parts on it", read: { text: this.#parts_in(document, compiled, group) } }];
+	}
+
+	// The node of a jumper on the breadboard: that of its first end.
+	static #jumper_node(compiled, jumper) {
+		for (const segment of compiled && compiled.bench ? compiled.bench.segments : [])
+			if (segment.lead === null && segment.id === jumper.id) return segment.a;
+		return "end:" + jumper.id + ":0";
+	}
+
+	// The voltage probe of a strip or a jumper: a probe is on the net, at a point of the schematic, so it shows in both views; none when no part is on the net.
+	static #strip_probe(compiled, node) {
+		const point = compiled && compiled.bench ? Breadboard.net_point(compiled.bench, node) : null;
+		if (!point) return [];
+		return [{ kind: "probes", heading: "Probe", choices: [{ label: "Voltage", fields: { x: point[0], y: point[1] }, matches: "same" }], info: { key: "probes", label: "probing it", text: this.#texts.strip_probe } }];
 	}
 
 	/*
@@ -343,7 +487,7 @@ class Panel {
 		};
 		const parts = document.parts.filter((part) => selection.has(part.id));
 		const rows = [];
-		for (const [label, items] of [["Parts", parts], ["Wires", document.wires], ["Probes", document.probes], ["Notes", document.notes]]) {
+		for (const [label, items] of [["Parts", parts], ["Breadboards", document.boards], ["Jumpers", document.jumpers], ["Wires", document.wires], ["Probes", document.probes], ["Notes", document.notes]]) {
 			const chosen = items.filter((item) => selection.has(item.id));
 			if (chosen.length) rows.push({ label: label, read: { text: list(chosen) } });
 		}
@@ -357,7 +501,7 @@ class Panel {
 	/*
 		The fold: the type's details as the picker shows them (Library.details), in the roadmap's order: model, level,
 		the range each value can take, a vendor part's datasheet ratings (its only values are its temperature's, roadmap
-		step 3.4), sources. Its values are not repeated: the fields above show them, live.
+		step 3.4), sources, and what its body on the breadboard is drawn from (roadmap step 5.2). Its values are not repeated: the fields above show them, live.
 	*/
 	static #fold(part) {
 		const definition = Parts.types[part.type];
@@ -371,7 +515,8 @@ class Panel {
 			level: this.level_text(details.level),
 			ranges: definition.values.map((field) => ({ label: field.label, text: Parts.range_text(field) })),
 			ratings: vendor ? details.ratings.map((rating) => ({ label: this.rating_label(rating), text: Units.format(rating.value, rating.unit) })) : [],
-			sources: this.source_lines(details.sources)
+			sources: this.source_lines(details.sources),
+			drawn: Packages.about(part)
 		};
 	}
 }

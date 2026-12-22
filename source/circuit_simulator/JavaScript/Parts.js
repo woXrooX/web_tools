@@ -61,6 +61,8 @@
 	- elements(part, nodes): the netlist elements of the engine (Devices.js) for the nodes of its terminals.
 	- symbol(part, live): drawing primitives in the part's frame. live is the latest reading, or null.
 	- checks(part, reading): ratings the reading exceeds, from the part's datasheet or from the rating a person chose.
+	- limits(part) (roadmap step 5.3): the absolute maximum ratings past which the part counts as damaged, as limits
+	  below has them. checks says what one reading passes now; these say what no part comes back from.
 	- reading(part, measure, volts, elements): for a part of more than two terminals, its reading from its elements' measurements
 	  (measure(id) gives an element's { voltage, current, power }, or null for one left out); see reading below.
 	- leads(part): for such a part, where current dots run: [{ terminal, points }], each from its terminal into the
@@ -104,8 +106,26 @@ class Parts {
 
 	/////////// Variables
 
+	/*
+		When a rating counts as passed, so the part as damaged (roadmap step 5.3, limits). A voltage and a peak or surge
+		current pass at once, at any one time point. What heats a part passes by its average over a time: the time its
+		datasheet gives, as an LED's one period of 1 kHz, a rectifier's one of 60 Hz or a resistor's 5 s, and where a
+		datasheet calls a rating continuous and gives no time, averaging, the rectifiers' 1/60 s.
+		reversal: how far below its ground a supply, or past a supply an input, must go to count, in volts: about where a
+		junction in the chip begins to conduct; below that nothing flows that could harm it.
+		overload: what a resistor stands for a short time, as a multiple of its power rating for seconds, from a carbon
+		film resistor's datasheet: 2.5 times its rated voltage √(P R) for 5 s, so 6.25 times its power (Yageo, CFR series,
+		short-time overload, https://cdn.sparkfun.com/assets/a/9/3/0/e/yageo-cfr_datasheet.pdf).
+		surge: how long an electrolytic capacitor stands more than its rated voltage, in seconds (Cornell Dubilier,
+		Aluminum Electrolytic Capacitor Application Guide, rated surge voltage: at most about 30 s).
+	*/
+	static averaging = 1 / 60;
+	static reversal = 0.5;
+	static overload = { factor: 6.25, seconds: 5 };
+	static surge = 30;
+
 	// The library's order: within a category, and between results that match a search equally well.
-	static order = ["ground", "resistor", "potentiometer", "trimmer", "variable_resistor", "capacitor", "inductor", "dc_voltage", "pulse_voltage", "sine_voltage", "dc_current", "battery_aa", "battery_9v", "battery_cr2032", "toggle", "button", "button_b3f", "relay_g5v2", "diode_1n4148", "diode_1n4001", "diode_1n5817", "zener_1n4733a", "led_red", "led_yellow", "led_green", "led_blue", "led_white", "npn_2n3904", "npn_2n2222a", "pnp_2n3906", "nmos_2n7000", "nmos_bs170", "pmos_bs250", "opamp_ideal", "opamp_lm741", "regulator_7805", "timer_tlc555", "vcvs", "vccs", "cccs", "ccvs", "behavioral", "net_label", "power", "multimeter", "bench_supply", "function_generator"];
+	static order = ["ground", "resistor", "potentiometer", "trimmer", "variable_resistor", "capacitor", "capacitor_electrolytic", "inductor", "dc_voltage", "pulse_voltage", "sine_voltage", "dc_current", "battery_aa", "battery_9v", "battery_cr2032", "toggle", "button", "button_b3f", "relay_g5v2", "diode_1n4148", "diode_1n4001", "diode_1n5817", "zener_1n4733a", "led_red", "led_red_3mm", "led_yellow", "led_green", "led_blue", "led_white", "npn_2n3904", "npn_2n2222a", "pnp_2n3906", "nmos_2n7000", "nmos_bs170", "pmos_bs250", "opamp_ideal", "opamp_lm741", "regulator_7805", "timer_tlc555", "vcvs", "vccs", "cccs", "ccvs", "behavioral", "net_label", "power", "multimeter", "bench_supply", "function_generator"];
 
 	/*
 		The library's categories, in order (roadmap step 2.1). The library shows only those that have parts. icon: the
@@ -161,7 +181,7 @@ class Parts {
 		{ key: "chip_supply_voltage", label: "Supply voltage", unit: "volt" },
 		{ key: "sink_current", label: "Current into the output or discharge", unit: "ampere" },
 		{ key: "source_current", label: "Current out of the output", unit: "ampere" },
-		{ key: "power_without_heat_sink", label: "Power, without a heat sink", unit: "watt" },
+		{ key: "power_without_heat_sink", label: "Power without a heat sink, past which it limits itself", unit: "watt" },
 		{ key: "contact_current", label: "Contact current", unit: "ampere" },
 		{ key: "contact_voltage", label: "Contact voltage, open", unit: "volt" },
 		{ key: "coil_voltage", label: "Coil voltage, continuous", unit: "volt" },
@@ -170,6 +190,9 @@ class Parts {
 
 	// The most characters a text field's text has (roadmap step 4.2: a behavioral source's expression).
 	static text_limit = 1000;
+
+	// The reverse voltage an aluminium electrolytic capacitor stands for good (roadmap step 5.2): Cornell Dubilier, "Aluminum Electrolytic Capacitor Application Guide": "While the capacitors may withstand continuous application of 1.5 V reverse voltage, exceeding that can damage the capacitor by overheating, overpressure, and dielectric breakdown."
+	static reverse_electrolytic = 1.5;
 
 	static types = {
 		ground: {
@@ -207,11 +230,12 @@ class Parts {
 			quick: ["resistance", "rating"],
 			values: [
 				{ key: "resistance", label: "Resistance", unit: "ohm", initial: 1000, min: 1e-3, max: 1e12, series: true, aliases: "r" },
-				{ key: "rating", label: "Power rating", unit: "watt", initial: 0.25, min: 1e-3, max: 1e3, rating: true, hint: "The rating of the resistor you picked. The tool warns when it dissipates more." },
+				{ key: "rating", label: "Power rating", unit: "watt", initial: 0.25, min: 1e-3, max: 1e3, rating: true, hint: "The rating of the resistor you picked. The tool warns when it dissipates more, and past " + Parts.overload.factor + " times that for " + Parts.overload.seconds + " s it is damaged. Its body on the breadboard has the size of that rating." },
+				{ key: "tolerance", label: "Tolerance", unit: "percent", initial: 5, rating: true, choices: Parts.#tolerance_choices(), hint: "How far a real one's resistance can be from its value, by its last colour band (IEC 60062). It only colours its bands: the tool simulates exactly its value." },
 				{ key: "tc1", label: "TC1", unit: "ppm_per_kelvin", initial: 0, min: -1e5, max: 1e5, aliases: "tcr tc", hint: "Its temperature coefficient, SPICE's TC1: at a temperature T its resistance is R (1 + TC1 ΔT + TC2 ΔT²), with ΔT = T − 27 °C, SPICE's nominal temperature (TNOM). From the datasheet of the part you picked, where it is called its TCR, in ppm/K. 0: its resistance does not follow temperature." },
 				{ key: "tc2", label: "TC2", unit: "ppm_per_kelvin_squared", initial: 0, min: -1e4, max: 1e4, hint: "Its second-order temperature coefficient, SPICE's TC2, in ppm/K². Few datasheets give one: 0 unless yours does." }
 			].concat(Parts.#temperature_fields()),
-			about: ["Ideal resistor: Ohm's law, V = I R, at any voltage and frequency.", ["Temperature: R (1 + TC1 ΔT + TC2 ΔT²), with ΔT from ", { value: Physics.spice_temperature, unit: "kelvin" }, ", SPICE's nominal temperature, as SPICE's resistor: at the circuit's temperature, or at its own."], "Not modeled: tolerance, self-heating, parasitic inductance and capacitance, noise."],
+			about: ["Ideal resistor: Ohm's law, V = I R, at any voltage and frequency.", ["Temperature: R (1 + TC1 ΔT + TC2 ΔT²), with ΔT from ", { value: Physics.spice_temperature, unit: "kelvin" }, ", SPICE's nominal temperature, as SPICE's resistor: at the circuit's temperature, or at its own."], "Not modeled: tolerance (its bands show it, but it is simulated at exactly its value), self-heating, parasitic inductance and capacitance, noise."],
 			elements: (part, nodes) => [Object.assign({ id: part.id, kind: "resistor", nodes: nodes, resistance: part.values.resistance, tc1: part.values.tc1 * 1e-6, tc2: part.values.tc2 * 1e-6 }, Parts.#own_temperature(part))],
 			symbol: () => [
 				{ line: [[0, 0], [1, 0], [1 + 1 / 6, -0.35], [1.5, 0.35], [1.5 + 1 / 3, -0.35], [2 + 1 / 6, 0.35], [2.5, -0.35], [2.5 + 1 / 3, 0.35], [3, 0], [4, 0]] }
@@ -219,7 +243,8 @@ class Parts {
 			checks: (part, reading) => {
 				if (Math.abs(reading.power) <= part.values.rating) return [];
 				return [{ level: "rating", message: "Dissipates " + Units.format(Math.abs(reading.power), "watt", 3) + ", more than its " + Units.format(part.values.rating, "watt", 3) + " rating. Short pulses can be within a resistor's pulse rating, which is not modeled." }];
-			}
+			},
+			limits: (part) => [{ what: "dissipation", unit: "watt", read: { power: true }, way: 1, max: Parts.overload.factor * part.values.rating, window: Parts.overload.seconds, note: Parts.overload.factor + " times its " + Units.format(part.values.rating, "watt", 3) + " rating, a carbon film resistor's short-time overload" }]
 		},
 		// Potentiometers (roadmap step 2.6): a track from end 1 to end 3, and a wiper, terminal 2, along it (see the header).
 		potentiometer: {
@@ -300,6 +325,35 @@ class Parts {
 				{ line: [[1.8, -0.65], [1.8, 0.65]] },
 				{ line: [[2.2, -0.65], [2.2, 0.65]] }
 			]
+		},
+		// Roadmap step 5.2: with a + lead, a rated voltage and a reverse one, from their sources.
+		capacitor_electrolytic: {
+			label: "Electrolytic capacitor",
+			prefix: 'C',
+			category: "passives",
+			words: "polarized polarised cap elco aluminium aluminum can farad reservoir smoothing",
+			aliases: "electrolytic polarized_capacitor capacitor_polarized elco",
+			summary: "Ideal capacitor with a + lead: warns past its rated voltage and when it is reversed.",
+			source: "i = dq/dt with q = C v, as the capacitor (Nagel, 1975; ngspice-47); its limits: the rated voltage of the part you picked, and 1.5 V reversed (Cornell Dubilier, Aluminum Electrolytic Capacitor Application Guide)",
+			terminals: [[0, 0], [4, 0]],
+			body: [1.8, 2.2],
+			box: [0, -0.8, 4, 0.8],
+			quick: ["capacitance", "rated_voltage"],
+			values: [
+				{ key: "capacitance", label: "Capacitance", unit: "farad", initial: 100e-6, min: 1e-9, max: 10, series: true, dc: false, aliases: 'c' },
+				{ key: "rated_voltage", label: "Rated voltage", unit: "volt", initial: 25, min: 1, max: 1000, rating: true, aliases: "voltage_rating working_voltage", hint: "The voltage printed on the can of the part you picked. The tool warns above it, and after " + Parts.surge + " s there it is damaged. Its can on the breadboard has the size of that voltage." }
+			],
+			about: ["An aluminium electrolytic capacitor as an ideal one: i = C dv/dt, with charge conserved. + is the first terminal.", ["Reversed, it stands up to ", { value: Parts.reverse_electrolytic, unit: "volt" }, " for good, and more can damage it (Cornell Dubilier). The tool warns above that, and above its rated voltage; it is simulated as an ideal capacitor there too."], "Not modeled: its tolerance (±20 % in Nichicon's UVR series), ESR, ESL, leakage, dielectric absorption, and the current a reversed or overloaded one lets through."],
+			elements: (part, nodes) => [{ id: part.id, kind: "capacitor", nodes: nodes, capacitance: part.values.capacitance }],
+			symbol: () => [
+				{ line: [[0, 0], [1.8, 0]] },
+				{ line: [[2.2, 0], [4, 0]] },
+				{ line: [[1.8, -0.65], [1.8, 0.65]] },
+				{ arc: [3.2, 0, 1, Math.PI - 0.7, Math.PI + 0.7] },
+				{ text: '+', at: [1.35, -0.45], icon: true }
+			],
+			checks: (part, reading) => Parts.#electrolytic_checks(part, reading),
+			limits: (part) => Parts.#electrolytic_limits(part)
 		},
 		inductor: {
 			label: "Inductor",
@@ -472,7 +526,8 @@ class Parts {
 			about: null,
 			elements: (part, nodes) => [Object.assign({ id: part.id, kind: "contact", nodes: nodes, closed: Boolean(part.values.closed), seed: part.values.pattern }, Models.switches["B3F-1000"].contact)],
 			symbol: (part) => Parts.#button_symbol(part.values.closed),
-			checks: (part, reading) => Parts.#contact_checks(part, [reading])
+			checks: (part, reading) => Parts.#contact_checks(part, [reading]),
+			limits: (part) => Parts.#contact_limits(part, [''])
 		},
 		relay_g5v2: {
 			label: "Relay G5V-2",
@@ -497,7 +552,8 @@ class Parts {
 			reading: (part, measure, volts) => Parts.#relay_reading(part, measure, volts),
 			leads: () => [{ terminal: 0, points: [[0, 0], [0, 1.2]] }, { terminal: 1, points: [[0, 4], [0, 2.8]] }].concat(Parts.#pole_leads(2), Parts.#pole_leads(5)),
 			symbol: (part, live) => Parts.#relay_symbol(Boolean(live && live.operated)),
-			checks: (part, reading) => Parts.#relay_checks(part, reading)
+			checks: (part, reading) => Parts.#relay_checks(part, reading),
+			limits: (part) => Parts.#relay_limits(part)
 		},
 		diode_1n4148: {
 			label: "Diode 1N4148",
@@ -517,7 +573,8 @@ class Parts {
 			about: null,
 			elements: (part, nodes) => Parts.#vendor_diode(part, nodes),
 			symbol: () => Parts.#diode_symbol(),
-			checks: (part, reading) => Parts.#diode_checks(part, reading)
+			checks: (part, reading) => Parts.#diode_checks(part, reading),
+			limits: (part) => Parts.#diode_limits(part)
 		},
 		diode_1n4001: {
 			label: "Rectifier 1N4001",
@@ -535,7 +592,8 @@ class Parts {
 			about: null,
 			elements: (part, nodes) => Parts.#vendor_diode(part, nodes),
 			symbol: () => Parts.#diode_symbol(),
-			checks: (part, reading) => Parts.#diode_checks(part, reading)
+			checks: (part, reading) => Parts.#diode_checks(part, reading),
+			limits: (part) => Parts.#diode_limits(part)
 		},
 		diode_1n5817: {
 			label: "Schottky 1N5817",
@@ -554,7 +612,8 @@ class Parts {
 			about: null,
 			elements: (part, nodes) => Parts.#vendor_diode(part, nodes),
 			symbol: () => Parts.#diode_symbol("schottky"),
-			checks: (part, reading) => Parts.#diode_checks(part, reading)
+			checks: (part, reading) => Parts.#diode_checks(part, reading),
+			limits: (part) => Parts.#diode_limits(part)
 		},
 		zener_1n4733a: {
 			label: "Zener 1N4733A",
@@ -578,9 +637,12 @@ class Parts {
 			reading: (part, measure, volts) => Parts.#pin_reading(part, measure, volts),
 			leads: () => [{ terminal: 0, points: [[0, 0], [1.4, 0]] }, { terminal: 1, points: [[4, 0], [2.6, 0]] }],
 			symbol: () => Parts.#diode_symbol("zener"),
-			checks: (part, reading) => Parts.#zener_checks(part, reading)
+			checks: (part, reading) => Parts.#zener_checks(part, reading),
+			limits: (part) => Parts.#diode_limits(part)
 		},
 		led_red: Parts.#led_type("red", "151053RS03000", "Red 5 mm LED, 623 nm", "5mm", "led red_led"),
+		// Roadmap step 5.2: a small one.
+		led_red_3mm: Parts.#led_type("red, 3 mm", "151031SS04000", "Red 3 mm LED, 635 nm", "3mm small", "led_3mm red_led_3mm"),
 		// Roadmap step 4.5: more colors. A white LED's color is its datasheet's chromaticity.
 		led_yellow: Parts.#led_type("yellow", "151053YS04500", "Yellow 5 mm LED, 590 nm", "5mm amber", "yellow_led"),
 		led_green: Parts.#led_type("green", "151053GS03000", "Green 5 mm LED, 522 nm", "5mm", "green_led"),
@@ -610,7 +672,8 @@ class Parts {
 			reading: (part, measure, volts) => Object.assign(Parts.#pin_reading(part, measure, volts), { vbe: volts[0] - volts[2] }),
 			leads: () => [{ terminal: 0, points: [[0, 0], [1, 0]] }, { terminal: 1, points: [[2, -2], [2, -1.05]] }, { terminal: 2, points: [[2, 2], [2, 1.05]] }],
 			symbol: (part) => Parts.#transistor_symbol(part),
-			checks: (part, reading) => Parts.#transistor_checks(part, reading)
+			checks: (part, reading) => Parts.#transistor_checks(part, reading),
+			limits: (part) => Parts.#transistor_limits(part)
 		},
 		npn_2n2222a: {
 			label: "Transistor 2N2222A",
@@ -634,7 +697,8 @@ class Parts {
 			reading: (part, measure, volts) => Object.assign(Parts.#pin_reading(part, measure, volts), { vbe: volts[0] - volts[2] }),
 			leads: () => [{ terminal: 0, points: [[0, 0], [1, 0]] }, { terminal: 1, points: [[2, -2], [2, -1.05]] }, { terminal: 2, points: [[2, 2], [2, 1.05]] }],
 			symbol: (part) => Parts.#transistor_symbol(part),
-			checks: (part, reading) => Parts.#transistor_checks(part, reading)
+			checks: (part, reading) => Parts.#transistor_checks(part, reading),
+			limits: (part) => Parts.#transistor_limits(part)
 		},
 		pnp_2n3906: {
 			label: "Transistor 2N3906",
@@ -658,7 +722,8 @@ class Parts {
 			reading: (part, measure, volts) => Object.assign(Parts.#pin_reading(part, measure, volts), { vbe: volts[0] - volts[2] }),
 			leads: () => [{ terminal: 0, points: [[0, 0], [1, 0]] }, { terminal: 1, points: [[2, -2], [2, -1.05]] }, { terminal: 2, points: [[2, 2], [2, 1.05]] }],
 			symbol: (part) => Parts.#transistor_symbol(part),
-			checks: (part, reading) => Parts.#transistor_checks(part, reading)
+			checks: (part, reading) => Parts.#transistor_checks(part, reading),
+			limits: (part) => Parts.#transistor_limits(part)
 		},
 		// MOSFETs (roadmap step 4.4): terminal 1 is the gate, then the drain and the source; the body is tied to the source.
 		nmos_2n7000: Parts.#mosfet_type("2N7000", "nmos n-channel small signal logic level switch fairchild zetex", null, "N-channel MOSFET, 60 V, 0.2 A: a vendor's SPICE model and ratings. Its gate switches it with a voltage, and takes no steady current."),
@@ -713,7 +778,8 @@ class Parts {
 			reading: (part, measure, volts) => Object.assign(Parts.#pin_reading(part, measure, volts), { output: volts[4], volts: volts }),
 			leads: () => [{ terminal: 0, points: [[0, 0], [1, 0]] }, { terminal: 1, points: [[0, -2], [1, -2]] }, { terminal: 2, points: [[3, -4], [3, -2]] }, { terminal: 3, points: [[3, 2], [3, 0]] }, { terminal: 4, points: [[6, -1], [5, -1]] }],
 			symbol: () => Parts.#opamp_symbol(true),
-			checks: (part, reading) => Parts.#opamp_checks(part, reading)
+			checks: (part, reading) => Parts.#opamp_checks(part, reading),
+			limits: (part) => Parts.#opamp_limits(part)
 		},
 		// Chips (roadmap steps 4.7 and 4.8).
 		regulator_7805: {
@@ -751,7 +817,8 @@ class Parts {
 				{ line: [[0, 0], [1, 0]] }, { line: [[3, 2], [3, 1]] }, { line: [[6, 0], [5, 0]] },
 				{ text: "IN", at: [1.6, 0], size: 10 }, { text: "GND", at: [3, 0.6], size: 10 }, { text: "OUT", at: [4.3, 0], size: 10 }
 			],
-			checks: (part, reading) => Parts.#regulator_checks(part, reading)
+			checks: (part, reading) => Parts.#regulator_checks(part, reading),
+			limits: (part) => Parts.#regulator_limits(part)
 		},
 		timer_tlc555: {
 			label: "Timer TLC555",
@@ -791,7 +858,8 @@ class Parts {
 				{ text: "GND", at: [4, 7.5], size: 10 }, { text: "TRIG", at: [1.9, 6], size: 10 }, { text: "OUT", at: [6.2, 2], size: 10 }, { text: "RST", at: [5, 0.6], size: 10 }, { text: "CONT", at: [6, 6], size: 10 }, { text: "THR", at: [1.8, 4], size: 10 }, { text: "DIS", at: [1.7, 2], size: 10 }, { text: "VDD", at: [3, 0.6], size: 10 },
 				{ text: "555", at: [4, 4], size: 19, icon: true }
 			],
-			checks: (part, reading) => Parts.#timer_checks(part, reading)
+			checks: (part, reading) => Parts.#timer_checks(part, reading),
+			limits: (part) => Parts.#timer_limits(part)
 		},
 		// SPICE's controlled sources (roadmap step 4.2): terminals 1 and 2 are the control, 3 and 4 the output.
 		vcvs: {
@@ -1361,6 +1429,7 @@ class Parts {
 		if (part.type === "resistor") return [value("resistance", "ohm")].concat(own);
 		if (definition.wiper) return [value("resistance", "ohm"), between(", "), value("position", "percent")];
 		if (part.type === "capacitor") return [value("capacitance", "farad")];
+		if (part.type === "capacitor_electrolytic") return [value("capacitance", "farad"), between(", "), value("rated_voltage", "volt")];
 		// Roadmap step 4.2: a controlled source's gain, and a behavioral source's expression, cut where it is long.
 		if (definition.category === "controlled") {
 			if (!definition.expression) return [value("gain", this.#field(part.type, "gain").unit)];
@@ -1585,6 +1654,35 @@ class Parts {
 	}
 
 	/*
+		The absolute maximum ratings the simulation watches a part for (roadmap step 5.3, Circuit.limits), and past which
+		it is damaged: a list of { what, unit, read, way, max, window, note, margin, say }. read, what is read: { volts:
+		[[terminal, factor], …] }, a sum of its terminals' voltages; { current: terminal }, the current into one; {
+		power: true }, what it dissipates; { element, quantity }, one of its elements' own, element what its id adds to
+		the part's; factor, when given, scales it. way: 1 when only more counts, -1 when only the other way does, 0 for
+		either. window: 0, passed at once, or the seconds it is averaged over (averaging). note: which rating it is,
+		where max alone does not say. margin: how far past max it must go. say(value): the sentence, where the usual one
+		(damage_text) does not fit. Not listed: what is no absolute maximum (a potentiometer's ratings, a meter's
+		measurement limits), and a 7805's dissipation, which it limits itself.
+	*/
+	static limits(part) {
+		const definition = this.types[part.type];
+		return definition.limits ? definition.limits(part) : [];
+	}
+
+	/*
+		Why a part is damaged (roadmap step 5.3), one sentence: limit, the rating (limits); value, what it reached, or its
+		average over at least the rating's window; steady, whether it was so from the start, at the operating point.
+	*/
+	static damage_text(limit, value, steady) {
+		if (limit.say) return limit.say(value);
+		const amount = Units.format(value, limit.unit, 3);
+		let how = " reached " + amount;
+		if (steady) how = " was " + amount + " from the start";
+		else if (limit.window) how = " averaged " + amount + " over " + Units.format(limit.window, "second", 3);
+		return "Its " + limit.what + how + ", past its absolute maximum of " + Units.format(limit.max, limit.unit, 3) + (limit.note ? " (" + limit.note + ')' : '') + '.';
+	}
+
+	/*
 		The live readings a part's panel lists, in order, each { label, key, unit, index, measured }: key names a value of
 		its reading (reading), and index, when given, one of that list (a terminal's current). measured marks those a
 		tap with the measure tool pins on the board (roadmap step 2.6): every current and the power, read from the same
@@ -1757,6 +1855,96 @@ class Parts {
 			symbol: () => Parts.#battery_symbol(model === "MN1604"),
 			checks: (part, reading) => reading.current > 1e-6 ? [{ level: "rating", message: "It is being charged, with " + Units.format(reading.current, "ampere", 3) + ". This battery is not made to be charged: a real one can leak or burst." }] : []
 		};
+	}
+
+	// The tolerances a resistor can have, as choices: those IEC 60062 has a band for (Bands.js), and ±20 % for none (roadmap step 5.2).
+	static #tolerance_choices() {
+		const choices = [];
+		for (const percent of [20, 10, 5, 2, 1, 0.5, 0.25, 0.1, 0.05, 0.02, 0.01]) choices.push({ value: percent, label: '±' + percent + " %", aliases: percent + "% ±" + percent + '%' });
+		return choices;
+	}
+
+	// An electrolytic capacitor's limits (roadmap step 5.2): its rated voltage, and the reverse voltage it stands.
+	static #electrolytic_checks(part, reading) {
+		const issues = [];
+		if (reading.voltage > part.values.rated_voltage) issues.push({ level: "rating", message: "Has " + Units.format(reading.voltage, "volt", 3) + " across it, more than its rated " + Units.format(part.values.rated_voltage, "volt", 3) + ". It stands a surge for about " + Units.format(this.surge, "second", 3) + "; for longer, gas builds up in it until it fails." });
+		if (-reading.voltage > this.reverse_electrolytic) issues.push({ level: "maximum", message: "It is the wrong way round, with " + Units.format(-reading.voltage, "volt", 3) + " reversed across it. An electrolytic capacitor stands at most " + Units.format(this.reverse_electrolytic, "volt", 3) + " that way: a real one heats, and its vent can burst. Turn it round." });
+		return issues;
+	}
+
+	// An electrolytic capacitor's absolute maximums (limits): its rated voltage, which a surge may pass for a time, and the reverse voltage it stands.
+	static #electrolytic_limits(part) {
+		const across = { unit: "volt", read: { volts: [[0, 1], [1, -1]] } };
+		return [
+			Object.assign({ what: "voltage", way: 1, max: part.values.rated_voltage, window: this.surge, note: "its rated voltage, continuous" }, across),
+			Object.assign({ what: "voltage", way: -1, max: this.reverse_electrolytic, window: 0, say: (value) => "It had " + Units.format(value, "volt", 3) + " across it the wrong way round. An electrolytic capacitor stands at most " + Units.format(this.reverse_electrolytic, "volt", 3) + " that way; past that it heats, and its vent can burst." }, across)
+		];
+	}
+
+	// Contacts' absolute maximums (limits): each contact's current, averaged, and the voltage across it. suffixes: what each contact's element adds to the part's id.
+	static #contact_limits(part, suffixes) {
+		const ratings = Models.card(this.types[part.type].model).ratings;
+		const limits = [];
+		for (const suffix of suffixes) limits.push(
+			{ what: "contact current", unit: "ampere", read: { element: suffix, quantity: "current" }, way: 0, max: ratings.contact_current, window: this.averaging },
+			{ what: "voltage across an open contact", unit: "volt", read: { element: suffix, quantity: "voltage" }, way: 0, max: ratings.contact_voltage, window: 0 }
+		);
+		return limits;
+	}
+
+	// A relay's absolute maximums (limits): its contacts', and its coil's voltage as the current that heats it (#relay_checks).
+	static #relay_limits(part) {
+		const card = Models.card(this.types[part.type].model);
+		const coil = { what: "coil voltage", unit: "volt", read: { current: 0, factor: card.coil.resistance }, way: 0, max: card.ratings.coil_voltage, window: this.averaging };
+		return this.#contact_limits(part, [".1C", ".1O", ".2C", ".2O"]).concat([coil]);
+	}
+
+	// The supply of a chip, between two of its terminals, the wrong way round (limits).
+	static #reversed(plus, minus) {
+		return { what: "supply", unit: "volt", read: { volts: [[plus, 1], [minus, -1]] }, way: -1, max: 0, margin: this.reversal, window: 0, say: (value) => "Its supply was the wrong way round, with " + Units.format(value, "volt", 3) + " across it." };
+	}
+
+	// A regulator's absolute maximums (limits): its input's voltage, either way round.
+	static #regulator_limits(part) {
+		const ratings = Models.card(this.types[part.type].model).ratings;
+		return [
+			{ what: "input voltage", unit: "volt", read: { volts: [[0, 1], [1, -1]] }, way: 1, max: ratings.supply_input_voltage, window: 0 },
+			this.#reversed(0, 1)
+		];
+	}
+
+	// A timer's absolute maximums (limits): its supply, either way round, and its output's current, averaged, either way.
+	static #timer_limits(part) {
+		const ratings = Models.card(this.types[part.type].model).ratings;
+		return [
+			{ what: "supply voltage", unit: "volt", read: { volts: [[7, 1], [0, -1]] }, way: 1, max: ratings.chip_supply_voltage, window: 0 },
+			this.#reversed(7, 0),
+			{ what: "current into the output", unit: "ampere", read: { current: 2 }, way: 1, max: ratings.sink_current, window: this.averaging },
+			{ what: "current out of the output", unit: "ampere", read: { current: 2 }, way: -1, max: ratings.source_current, window: this.averaging }
+		];
+	}
+
+	/*
+		An op-amp's absolute maximums (limits): its supply, either way round, the voltage between its inputs, each input's
+		from the supplies' middle, and each past a supply; and its dissipation.
+	*/
+	static #opamp_limits(part) {
+		const ratings = Models.card(this.types[part.type].model).ratings;
+		const limits = [
+			{ what: "supply voltage", unit: "volt", read: { volts: [[2, 1], [3, -1]] }, way: 1, max: ratings.supply_voltage, window: 0 },
+			this.#reversed(2, 3),
+			{ what: "voltage between the inputs", unit: "volt", read: { volts: [[0, 1], [1, -1]] }, way: 0, max: ratings.differential_voltage, window: 0 },
+			{ what: "dissipation", unit: "watt", read: { power: true }, way: 1, max: ratings.power, window: this.averaging }
+		];
+		for (const [input, name] of [[0, "+ input"], [1, "− input"]]) {
+			const past = (supply, way, text) => ({ what: name, unit: "volt", read: { volts: [[input, 1], [supply, -1]] }, way: way, max: 0, margin: this.reversal, window: 0, say: (value) => "Its " + name + " was " + Units.format(value, "volt", 3) + ' ' + text + ". Its inputs must stay between its supplies." });
+			limits.push(
+				{ what: name + "'s voltage from the supplies' middle", unit: "volt", read: { volts: [[input, 1], [2, -0.5], [3, -0.5]] }, way: 0, max: ratings.input_voltage, window: 0 },
+				past(2, 1, "above V+"),
+				past(3, -1, "below V−")
+			);
+		}
+		return limits;
 	}
 
 	// A battery's symbol: a long plate for + and a short one for −, two pairs of them for a battery of several cells (IEEE 315).
@@ -1937,6 +2125,8 @@ class Parts {
 			terminals: [[0, 0], [4, 0]],
 			body: [1.4, 2.6],
 			box: [0, -1.3, 4, 0.7],
+			// Above the arrows of its light.
+			caption: [2, -1.85],
 			quick: [],
 			values: Parts.#temperature_fields(),
 			about: null,
@@ -1951,7 +2141,8 @@ class Parts {
 					{ line: [[2.4, -1.15], [2.7, -1.15], [2.7, -0.85]] }
 				]);
 			},
-			checks: (part, reading) => Parts.#diode_checks(part, reading)
+			checks: (part, reading) => Parts.#diode_checks(part, reading),
+			limits: (part) => Parts.#diode_limits(part)
 		};
 	}
 
@@ -2006,6 +2197,26 @@ class Parts {
 		return issues;
 	}
 
+	/*
+		A diode's, a Zener diode's or an LED's absolute maximums (limits): its peak or surge current and its reverse
+		voltage, at once; its continuous or average current and its dissipation, averaged over the period its datasheet
+		gives its peak for (peak_period), else over averaging.
+	*/
+	static #diode_limits(part) {
+		const ratings = Models.diodes[this.types[part.type].model].ratings;
+		const forward = { what: "forward current", unit: "ampere", read: { current: 0 }, way: 1 };
+		const window = ratings.peak_period || this.averaging;
+		const limits = [];
+		if (ratings.surge_forward_current) limits.push(Object.assign({ max: ratings.surge_forward_current, window: 0, note: "one surge, " + ratings.surge_condition }, forward));
+		if (ratings.average_forward_current) limits.push(Object.assign({ max: ratings.average_forward_current, window: window, note: "average, " + ratings.average_condition }, forward));
+		if (ratings.peak_forward_current) limits.push(Object.assign({ max: ratings.peak_forward_current, window: 0, note: "peak, " + ratings.peak_condition }, forward));
+		if (ratings.forward_current) limits.push(Object.assign({ max: ratings.forward_current, window: window, note: "continuous" }, forward));
+		if (ratings.zener_surge_current) limits.push({ what: "Zener current", unit: "ampere", read: { current: 0 }, way: -1, max: ratings.zener_surge_current, window: 0, note: "one surge, " + ratings.zener_surge_condition });
+		if (ratings.reverse_voltage) limits.push({ what: "reverse voltage", unit: "volt", read: { volts: [[0, 1], [1, -1]] }, way: -1, max: ratings.reverse_voltage, window: 0 });
+		if (ratings.power) limits.push({ what: "dissipation", unit: "watt", read: { power: true }, way: 1, max: ratings.power, window: window });
+		return limits;
+	}
+
 	// A line of a card's temperatures, a diode's or another's: what its datasheet tests at and allows.
 	static #datasheet_line(range) {
 		return (range.test === null ? ["Its datasheet gives no temperature for its electrical tests"] : ["Its datasheet tests it at ", { value: range.test, unit: "celsius" }, range.test_of ? " (its " + range.test_of + ')' : '']).concat([" and allows ", { value: range.min, unit: "celsius" }, " to ", { value: range.max, unit: "celsius" }, "; the tool warns outside that range."]);
@@ -2021,11 +2232,11 @@ class Parts {
 		}
 		else if (entry.file) {
 			lines.push([entry.kind, ". The manufacturer's SPICE macromodel, ", entry.file, ": a small circuit of transistors, diodes and controlled sources that behaves as the part does at its pins, not the part's own circuit. All of it is simulated."]);
-			lines.push(["It models gain and bandwidth, slew rate, offset voltage and current, bias current, common-mode error, supply current, and the output's voltage and current limits. Not modeled: noise, spread from part to part, and damage."]);
+			lines.push(["It models gain and bandwidth, slew rate, offset voltage and current, bias current, common-mode error, supply current, and the output's voltage and current limits. Not modeled: noise, spread from part to part, and what a damaged one does."]);
 		}
 		else {
 			lines.push([entry.kind, ". The Gummel-Poon model, as ngspice computes it, with the manufacturer's parameters: gain that falls at low and high current, the Early effect, saturation, junction and diffusion charge, series resistances."]);
-			lines.push(["Not modeled: breakdown (the tool warns past the ratings instead), self-heating, noise, spread from part to part, and damage. SPICE's emitter junction has no breakdown either, so past the emitter-base rating the model is too good."]);
+			lines.push(["Not modeled: breakdown (past its ratings the tool shows it damaged instead), self-heating, noise, spread from part to part, and what a damaged one does. SPICE's emitter junction has no breakdown either, so past the emitter-base rating the model is too good."]);
 			lines.push(["Its parameters hold at SPICE's nominal temperature, ", { value: Physics.spice_temperature, unit: "kelvin" }, ", as its maker names none. At another, its currents scale through EG ", { value: entry.model.eg, unit: "none" }, " eV and XTI ", { value: entry.model.xti, unit: "none" }, ", and its gain through XTB ", { value: entry.model.xtb, unit: "none" }, '.']);
 		}
 		lines.push(this.#datasheet_line(range));
@@ -2116,7 +2327,8 @@ class Parts {
 			reading: (part, measure, volts) => Object.assign(Parts.#pin_reading(part, measure, volts), { vgs: volts[0] - volts[2] }),
 			leads: () => [{ terminal: 0, points: [[0, 0], [0.95, 0]] }, { terminal: 1, points: [[2, -2], [2, -0.7]] }, { terminal: 2, points: [[2, 2], [2, 0.7]] }],
 			symbol: (part) => Parts.#mosfet_symbol(part),
-			checks: (part, reading) => Parts.#mosfet_checks(part, reading)
+			checks: (part, reading) => Parts.#mosfet_checks(part, reading),
+			limits: (part) => Parts.#mosfet_limits(part)
 		};
 		if (aliases) type.aliases = aliases;
 		return type;
@@ -2262,6 +2474,33 @@ class Parts {
 		this.#past(issues, "Emitter-base voltage", -vbe, ratings.emitter_base_voltage, "volt");
 		this.#past(issues, "Dissipation,", reading.power, ratings.power, "watt");
 		return issues;
+	}
+
+	// A bipolar transistor's absolute maximums (limits): its voltages, each the way its type counts it, at once; its collector's current and its dissipation, averaged.
+	static #transistor_limits(part) {
+		const card = Models.card(this.types[part.type].model);
+		const ratings = card.ratings;
+		const way = card.model.type === "PNP" ? -1 : 1;
+		return [
+			{ what: "collector-emitter voltage", unit: "volt", read: { volts: [[1, 1], [2, -1]] }, way: way, max: ratings.collector_emitter_voltage, window: 0 },
+			{ what: "collector-base voltage", unit: "volt", read: { volts: [[1, 1], [0, -1]] }, way: way, max: ratings.collector_base_voltage, window: 0 },
+			{ what: "emitter-base voltage", unit: "volt", read: { volts: [[2, 1], [0, -1]] }, way: way, max: ratings.emitter_base_voltage, window: 0 },
+			{ what: "collector current", unit: "ampere", read: { current: 1 }, way: 0, max: ratings.collector_current, window: this.averaging, note: "continuous" },
+			{ what: "dissipation", unit: "watt", read: { power: true }, way: 1, max: ratings.power, window: this.averaging }
+		];
+	}
+
+	// A MOSFET's absolute maximums (limits): its voltages and its pulsed drain current at once, its continuous drain current and its dissipation averaged.
+	static #mosfet_limits(part) {
+		const card = Models.card(this.types[part.type].model);
+		const ratings = card.ratings;
+		return [
+			{ what: "drain-source voltage", unit: "volt", read: { volts: [[1, 1], [2, -1]] }, way: card.channel === "PMOS" ? -1 : 1, max: ratings.drain_source_voltage, window: 0 },
+			{ what: "gate-source voltage", unit: "volt", read: { volts: [[0, 1], [2, -1]] }, way: 0, max: ratings.gate_source_voltage, window: 0 },
+			{ what: "drain current", unit: "ampere", read: { current: 1 }, way: 0, max: ratings.pulsed_drain_current, window: 0, note: "pulsed" },
+			{ what: "drain current", unit: "ampere", read: { current: 1 }, way: 0, max: ratings.drain_current, window: this.averaging, note: "continuous" },
+			{ what: "dissipation", unit: "watt", read: { power: true }, way: 1, max: ratings.power, window: this.averaging }
+		];
 	}
 
 	// A MOSFET's ratings (roadmap step 4.4): its drain's voltage the way its channel counts it, its gate's and its current either way, the body diode's included.
@@ -2470,7 +2709,8 @@ class Parts {
 		A meter's element (roadmap step 3.2), between its + input and COM: for volts its input resistance, or for the
 		ideal meter a current source of 0 A, with meter set, which reads the voltage and draws nothing, and drives no net
 		(Circuit.compile's power nets); for amps a track in branch form, the range's burden voltage over its full scale,
-		or 0 Ω, with ammeter set, so the structure checks name it; for ohms a supply (Devices.js) of its test current.
+		or 0 Ω, with ammeter set, so the structure checks name it; for ohms a supply (Devices.js) of its test current, with
+		test set, as a short across it is a reading of 0 Ω and no fault (Topology.js, roadmap step 5.3).
 	*/
 	static #meter_elements(part, nodes) {
 		const definition = this.types[part.type];
@@ -2485,7 +2725,7 @@ class Parts {
 			return [{ id: part.id, kind: "track", nodes: nodes, resistance: entry ? entry.burden / entry.range : 0, ammeter: true }];
 		}
 		const source = this.#ohms_source(part);
-		return [{ id: part.id, kind: "supply", nodes: nodes, voltage: source.voltage, current: source.current }];
+		return [{ id: part.id, kind: "supply", nodes: nodes, voltage: source.voltage, current: source.current, test: true }];
 	}
 
 	/*

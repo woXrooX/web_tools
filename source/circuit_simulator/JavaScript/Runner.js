@@ -65,11 +65,11 @@ class Runner {
 		return this.#pending > 0;
 	}
 
-	// A new circuit: a new generation, so answers about the old one are dropped. probes: [{ id, terms }] (Simulation.js).
-	static load(netlist, options, max_step, probes) {
+	// A new circuit: a new generation, so answers about the old one are dropped. probes: [{ id, terms }]; limits: the ratings to watch, Circuit.limits' (Simulation.js).
+	static load(netlist, options, max_step, probes, limits) {
 		this.generation++;
 		this.#pending = 1;
-		this.#send({ type: "load", generation: this.generation, netlist: netlist, options: options, max_step: max_step, probes: probes });
+		this.#send({ type: "load", generation: this.generation, netlist: netlist, options: options, max_step: max_step, probes: probes, limits: limits });
 	}
 
 	// Solves forward to circuit time until, within budget milliseconds of the solving thread's time.
@@ -89,6 +89,11 @@ class Runner {
 
 	static set_probes(probes) {
 		this.#send({ type: "probes", generation: this.generation, probes: probes });
+	}
+
+	// The ratings to watch from now on (roadmap step 5.3): Circuit.limits', after a value they depend on changed or a damaged part was replaced.
+	static set_limits(limits) {
+		this.#send({ type: "limits", generation: this.generation, limits: limits });
 	}
 
 	// Nothing to simulate any more: drops the engine and every answer still on its way.

@@ -99,14 +99,14 @@ Phase 4 · Real parts and transistors
 
 Phase 5 · The breadboard
 
-- [ ] 5.1 Breadboard view · **Next**
-- [ ] 5.2 Parts that look like the real ones
-- [ ] 5.3 Mistakes behave like the real thing
-- [ ] 5.4 Breadboard parasitics
+- [x] 5.1 Breadboard view · 2026-12-22
+- [x] 5.2 Parts that look like the real ones · 2026-12-22
+- [x] 5.3 Mistakes behave like the real thing · 2026-12-22
+- [x] 5.4 Breadboard parasitics · 2026-12-22
 
 Phase 6 · From transistors to logic
 
-- [ ] 6.1 Blocks (hierarchy)
+- [ ] 6.1 Blocks (hierarchy) · **Next**
 - [ ] 6.2 Logic gates from transistors
 - [ ] 6.3 Gate-level engine
 - [ ] 6.4 Timing from transistors (characterization)
@@ -153,7 +153,7 @@ Phase 9 · Share, teach and scale
 - **2.7** The layout. Decided 2026-12-11: a canvas-first layout for circuit_simulator only, as each tool may have its own. The board fills the window; surfaces open in fixed places, are never dragged and do not dock for now; the site bar goes; phones are supported.
 - **3.1** Whether the scope, and the instruments after it, may dock (push the board aside) instead of floating over it. Decided 2026-12-17: no, the scope keeps floating in the bottom place of step 2.7, with its normal and tall heights.
 - **4.4** MOSFET gate capacitance: a charge-conserving model, or ngspice's Meyer model labeled as such. Decided 2026-12-22: charge-conserving (Ward and Dutton), its difference from ngspice stated in the tests.
-- **5.2** Physical colours on the breadboard (resistor bands, wire insulation): an exception to "no new interface colours".
+- **5.2** Physical colours on the breadboard (resistor bands, wire insulation): an exception to "no new interface colours". Decided 2026-12-22: yes, on physical objects only (bands, wire insulation, boards and part bodies); buttons, panels and text keep the interface's colours, and AGENTS.md records it.
 - **6.9** Which logic family comes first: 74LS (the reference computer's) or 74HC and 74HCT.
 - **9.3** Whether an ngspice WebAssembly build fits the repo rules (size and licences).
 - **9.6** When to add Uzbek and Russian. The later it comes, the more text it must convert.
@@ -600,7 +600,7 @@ Every part in this phase uses its manufacturer's SPICE model or datasheet, with 
 
 - Resistors with colour bands from their value and tolerance (IEC 60062); ceramic and electrolytic capacitors, with the polarity stripe; diodes with the cathode band; 3 mm and 5 mm LEDs, flat side at the cathode; DIP chips with the pin 1 notch and dot; switches and potentiometers. Leads bend to the 2.54 mm hole pitch.
 
-**Owner decision.** These colours show physical objects, like the LED glow, not interface chrome. AGENTS.md's "no new interface colours" rule needs this exception recorded.
+**Owner decision.** These colours show physical objects, like the LED glow, not interface chrome. AGENTS.md's "no new interface colours" rule needs this exception recorded. Decided 2026-12-22: yes, on physical objects only; AGENTS.md records it.
 
 **Done when**
 

@@ -27,7 +27,7 @@
 	place, and below 840 px the tall sheet while it is the tab that shows, without a switch.
 	The board's free area (insets) is the window less the always-there controls (a band at the top and the tools at
 	the left) and the open surfaces that stay (not the menus): Fit, auto-pan and the board's own labels use it
-	(App.free_area).
+	(Views.free_area).
 	Hints: a control whose icon stands alone (data-hint) shows its name and key in a bubble on hover, on focus from the
 	keyboard, and on a long press of a finger, which then does not press it.
 	Nothing here moves: surfaces appear and go at once (the roadmap's "motion only where physics moves").
@@ -39,6 +39,7 @@ class Surfaces {
 
 	static narrow = false;
 	static compact = false;
+	static short = false;
 	static tall = false;
 
 	static #definitions = new Map();
@@ -51,9 +52,10 @@ class Surfaces {
 	static #svg = null;
 	static #hint = { target: null, timer: 0, press: null };
 
-	// Window widths, in CSS pixels, where the places become sheets, and where the controls drop their words.
+	// Window widths, in CSS pixels, where the places become sheets, and where the controls drop their words; and the height below which the view switch has no room under the tools.
 	static #wide_from = 840;
 	static #compact_below = 600;
+	static #short_below = 520;
 	// In CSS pixels: the margin to the window's edges, the gap between controls and surfaces, a control's height, the tools' width, the sheet's tabs.
 	static #margin = 12;
 	static #gap = 8;
@@ -222,8 +224,10 @@ class Surfaces {
 		const height = window.innerHeight;
 		this.narrow = width < this.#wide_from;
 		this.compact = width < this.#compact_below;
+		this.short = height < this.#short_below;
 		document.body.classList.toggle("narrow", this.narrow);
 		document.body.classList.toggle("compact", this.compact);
+		document.body.classList.toggle("short", this.short);
 		const sheet = this.#open.filter((entry) => this.#sheet_places.has(entry.definition.place));
 		if (!sheet.some((entry) => entry.id === this.#active)) this.#active = sheet.length ? sheet[sheet.length - 1].id : null;
 		for (const element of Object.values(this.#elements.places)) element.hidden = true;
@@ -475,7 +479,7 @@ class Surfaces {
 		});
 	}
 
-	// The bubble beside a control: right of the tools, else below a control in the top half of the window or above one in the bottom half.
+	// The bubble beside a control: right of the tools and the view switch under them, else below a control in the top half of the window or above one in the bottom half.
 	static #show_hint(target) {
 		const hint = this.#elements.hint;
 		hint.textContent = target.dataset.hint;
@@ -486,7 +490,7 @@ class Surfaces {
 		const height = window.innerHeight;
 		let x = rect.left + rect.width / 2 - box.width / 2;
 		let y = rect.top + rect.height / 2 < height / 2 ? rect.bottom + 8 : rect.top - box.height - 8;
-		if (target.closest(".tool_bar")) {
+		if (target.closest(".side_bar")) {
 			x = rect.right + 8;
 			y = rect.top + rect.height / 2 - box.height / 2;
 		}

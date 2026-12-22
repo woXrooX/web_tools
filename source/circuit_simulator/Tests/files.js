@@ -3,7 +3,7 @@
 
 	The validation tests (Validation.js) check the physics. These check the rest of what must never break: every file
 	this tool has written still opens unchanged (as the version this tool writes now: only its version number changes,
-	and a file from before version 3 gains an empty list of notes),
+	a file from before version 3 gains an empty list of notes, and one from before version 6 an empty breadboard),
 	the loader lists what it repairs, and every example opens and simulates.
 	Each test returns checks in the validation tests' shape, { label, value, limit, unit, passed }, so run.js prints
 	both alike.
@@ -33,8 +33,8 @@ function tests(lookup) {
 		A document as this version reads it when nothing needs repair: the same, with this version's number, in a file
 		from before version 3 an empty list of notes, and in one from before version 5 the defaults of what that version
 		adds (roadmap steps 3.3 and 3.4): the values a part's type has gained (a resistor's temperature coefficients, a
-		part's temperature), in its fields' order, the circuit's temperature, and no sweep. In the order of
-		Circuit.empty's fields.
+		part's temperature), in its fields' order, the circuit's temperature, and no sweep; and in one from before version
+		6 no breadboard (roadmap step 5.1), the schematic shown and no parasitics. In the order of Circuit.empty's fields.
 	*/
 	const current = (document) => {
 		const data = Object.assign(JSON.parse(text(document)), { version: circuit.version });
@@ -48,6 +48,8 @@ function tests(lookup) {
 		}
 		if (data.settings.temperature === undefined) data.settings.temperature = circuit.settings_defaults.temperature;
 		if (data.sweep === undefined) data.sweep = null;
+		if (data.boards === undefined) Object.assign(data, { boards: [], jumpers: [], bench_view: null });
+		if (data.settings.shown === undefined) Object.assign(data.settings, { shown: "schematic", parasitics: false });
 		const ordered = {};
 		for (const key of Object.keys(circuit.empty())) ordered[key] = data[key];
 		return ordered;
@@ -57,7 +59,7 @@ function tests(lookup) {
 			id: "file_milestone_1",
 			group: "Files",
 			title: "A milestone 1 file",
-			about: "Files/milestone_1.json, saved in milestone 1's format (version 1), opens unchanged, with nothing repaired: only its version number becomes the one this tool writes, and it gains an empty list of notes.",
+			about: "Files/milestone_1.json, saved in milestone 1's format (version 1), opens unchanged, with nothing repaired: only its version number becomes the one this tool writes, and it gains an empty list of notes and an empty breadboard.",
 			run: () => {
 				const read = circuit.read(JSON.parse(fixture_text));
 				return [same("Document, as version " + circuit.version, text(read.document), text(current(JSON.parse(fixture_text)))), no_notes("Repairs", read.notes)];

@@ -4,15 +4,28 @@
 
 	Layout (roadmap step 2.7). The board fills the window. A few controls are always there, each in a fixed place: the
 	circuit's name with undo and redo (top left), run or pause, reset, the time and the speed (top middle, with the
-	status pill under them while there is something to report), ⋯ (top right), the tools with + for parts (left edge),
+	status pill under them while there is something to report), ⋯ (top right), the tools with + for parts and which view shows under them (left edge),
 	and zoom, Fit, Voltages, Current and the scope (bottom right). Everything else is a surface (Surfaces.js) that
 	opens from what it belongs to: + or / the parts (left), the selection the selection's panel and the measure tool
 	its readings (right), a probe or the scope button the scope (bottom), the circuit's name the circuits and examples,
 	the time the speed and the simulation's settings, the status pill the errors, warnings and notes, ⋯ Open, Save,
 	Paste, Validate, Keys, the format for AI, Clear and the way back to web_tools. The board's free area (free_area:
 	the window less the controls and the open surfaces) is where Fit fits, where a part shown by a jump or a selection
-	is brought by auto-pan (#reveal_selection), and where the board's own labels go. Over the selection, with the
+	is brought by auto-pan (Views.reveal), and where the board's own labels go. Over the selection, with the
 	select tool, an action bar rotates, flips, copies and deletes, for a touch screen with no keys.
+
+	Breadboard (roadmap phase 5). The circuit has two views (Views.js): the schematic on one canvas (Board.js, Editor.js) and the
+	breadboard on another (Bench.js, Builder.js), one or both, chosen by the three buttons under the tools or by B. There is one document,
+	one compiled circuit, one selection, one undo history and one set of readings, so an edit, a tap on a switch or a probe in one view is in
+	the other at once; draw paints each view that shows from the same scene. What is joined on the breadboard is the compiled circuit's
+	(Circuit.compile's bench); while something is dragged there, or before the first compile with it, wiring works it out for the drawing alone.
+	The panel of a part on a breadboard has a field for each lead's hole (#render_holes), and shows how its body is drawn; a jumper, a strip and a
+	board have panels too. Breadboards are placed from the hardware picker, after the parts.
+	Mistakes (step 5.3): after each snapshot the currents in the breadboard's contacts and the voltages between its strips are held against its
+	ratings (Breadboard.overloads), and what passed one stays in the status pill's list until the next edit, at its worst (#note_overloads). The
+	simulation watches the parts' ratings itself, at every time point (#watch_limits, Simulation.js), and Damage.js keeps the parts
+	that passed one, over edits and resets, until a new one takes their place (#replace_damaged).
+	Parasitics (step 5.4): the setting Breadboard, with the simulation's others under the time, turns them on; off, it says what is left out.
 
 	Simulation lifecycle. The engine runs in a background worker, or on the page when no worker can start (Runner.js), and
 	answers with snapshots of its results (Simulation.js); this file never holds the engine itself.
@@ -151,6 +164,10 @@ class App {
 		paste: "M200-120q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h167q11-35 43-57.5t70-22.5q40 0 71.5 22.5T594-840h166q33 0 56.5 23.5T840-760v560q0 33-23.5 56.5T760-120H200Zm0-80h560v-560h-80v80q0 17-11.5 28.5T640-640H320q-17 0-28.5-11.5T280-680v-80h-80v560Zm280-560q17 0 28.5-11.5T520-800q0-17-11.5-28.5T480-840q-17 0-28.5 11.5T440-800q0 17 11.5 28.5T480-760Z",
 		trash: "M280-120q-33 0-56.5-23.5T200-200v-520q-17 0-28.5-11.5T160-760q0-17 11.5-28.5T200-800h160q0-17 11.5-28.5T400-840h160q17 0 28.5 11.5T600-800h160q17 0 28.5 11.5T800-760q0 17-11.5 28.5T760-720v520q0 33-23.5 56.5T680-120H280Zm120-160q17 0 28.5-11.5T440-320v-280q0-17-11.5-28.5T400-640q-17 0-28.5 11.5T360-600v280q0 17 11.5 28.5T400-280Zm160 0q17 0 28.5-11.5T600-320v-280q0-17-11.5-28.5T560-640q-17 0-28.5 11.5T520-600v280q0 17 11.5 28.5T560-280Z",
 		home: "M160-200v-360q0-19 8.5-36t23.5-28l240-180q21-16 48-16t48 16l240 180q15 11 23.5 28t8.5 36v360q0 33-23.5 56.5T720-120H600q-17 0-28.5-11.5T560-160v-200q0-17-11.5-28.5T520-400h-80q-17 0-28.5 11.5T400-360v200q0 17-11.5 28.5T360-120H240q-33 0-56.5-23.5T160-200Z",
+		// Roadmap step 5.1: the views, "schema", "apps" (a grid of dots, as a breadboard's holes) and "view_column_2".
+		schematic: "M160-120v-80q0-33 23.5-56.5T240-280h20v-80h-20q-33 0-56.5-23.5T160-440v-80q0-33 23.5-56.5T240-600h20v-80h-20q-33 0-56.5-23.5T160-760v-80q0-33 23.5-56.5T240-920h120q33 0 56.5 23.5T440-840v80q0 33-23.5 56.5T360-680h-20v80h20q33 0 56.5 23.5T440-520h120q0-33 23.5-56.5T640-600h120q33 0 56.5 23.5T840-520v80q0 33-23.5 56.5T760-360H640q-33 0-56.5-23.5T560-440H440q0 33-23.5 56.5T360-360h-20v80h20q33 0 56.5 23.5T440-200v80q0 33-23.5 56.5T360-40H240q-33 0-56.5-23.5T160-120Z",
+		breadboard: "M240-160q-33 0-56.5-23.5T160-240q0-33 23.5-56.5T240-320q33 0 56.5 23.5T320-240q0 33-23.5 56.5T240-160Zm240 0q-33 0-56.5-23.5T400-240q0-33 23.5-56.5T480-320q33 0 56.5 23.5T560-240q0 33-23.5 56.5T480-160Zm240 0q-33 0-56.5-23.5T640-240q0-33 23.5-56.5T720-320q33 0 56.5 23.5T800-240q0 33-23.5 56.5T720-160ZM240-400q-33 0-56.5-23.5T160-480q0-33 23.5-56.5T240-560q33 0 56.5 23.5T320-480q0 33-23.5 56.5T240-400Zm240 0q-33 0-56.5-23.5T400-480q0-33 23.5-56.5T480-560q33 0 56.5 23.5T560-480q0 33-23.5 56.5T480-400Zm240 0q-33 0-56.5-23.5T640-480q0-33 23.5-56.5T720-560q33 0 56.5 23.5T800-480q0 33-23.5 56.5T720-400ZM240-640q-33 0-56.5-23.5T160-720q0-33 23.5-56.5T240-800q33 0 56.5 23.5T320-720q0 33-23.5 56.5T240-640Zm240 0q-33 0-56.5-23.5T400-720q0-33 23.5-56.5T480-800q33 0 56.5 23.5T560-720q0 33-23.5 56.5T480-640Zm240 0q-33 0-56.5-23.5T640-720q0-33 23.5-56.5T720-800q33 0 56.5 23.5T800-720q0 33-23.5 56.5T720-640Z",
+		both: "M600-120q-33 0-56.5-23.5T520-200v-560q0-33 23.5-56.5T600-840h160q33 0 56.5 23.5T840-760v560q0 33-23.5 56.5T760-120H600Zm-400 0q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h160q33 0 56.5 23.5T440-760v560q0 33-23.5 56.5T360-120H200Z",
 		// Roadmap step 2.10: Format for AI in ⋯ (the same "code" as infinite_canvas's).
 		code: "m193-479 155 155q11 11 11 28t-11 28q-11 11-28 11t-28-11L108-452q-6-6-8.5-13T97-480q0-8 2.5-15t8.5-13l184-184q12-12 28.5-12t28.5 12q12 12 12 28.5T349-635L193-479Zm574-2L612-636q-11-11-11-28t11-28q11-11 28-11t28 11l184 184q6 6 8.5 13t2.5 15q0 8-2.5 15t-8.5 13L668-268q-12 12-28 11.5T612-269q-12-12-12-28.5t12-28.5l155-155Z",
 		// Roadmap step 2.9: ⓘ, beside what an explanation explains (the same "info" as infinite_canvas's).
@@ -192,6 +209,12 @@ class App {
 	static #net_members = null;
 	// The junction dots and open ends the board draws (Circuit.junctions): { compiled, marks }, or, while something is dragged, { compiled: null, marks }, until the next change.
 	static #junctions = null;
+	// What is joined on the breadboard while the compiled circuit does not say (wiring), until the next change.
+	static #loose_wiring = null;
+	// The ratings of the breadboard that were passed since the last edit (roadmap step 5.3; Breadboard.overloads): Map(what it is -> { issue, value }), each at its worst.
+	static #overloads = new Map();
+	// The ratings the simulation watches, as text (Circuit.limits), so that it hears of them only when they change.
+	static #limits_text = '';
 	// The in-page clipboard: a copy ready to paste (Clipboard.js), or null; and its text as the system clipboard has it.
 	static #clipboard = null;
 	static #clipboard_text = null;
@@ -220,7 +243,7 @@ class App {
 	// What the probes read (roadmap step 3.1): their sums for the latest compile, and their values in the latest snapshot (#probe_terms, #probe_values).
 	static #terms_cache = null;
 	static #values_cache = null;
-	// A selection to bring into the free area once nothing is being dragged (#reveal_selection).
+	// A selection to bring into the free area once nothing is being dragged (Views.reveal).
 	static #reveal_pending = false;
 	// The status pill's text as last shown, so a change of its size lays the surfaces out again.
 	static #status_text = '';
@@ -250,21 +273,24 @@ class App {
 
 	// Builds the page, then opens the circuit that was opened last (#open_first).
 	static async start() {
-		for (const id of ["board", "viewport", "scope_box", "scope_canvas", "tool_grid", "add_button", "run_button", "reset_button", "time_button", "time_text", "status_pill", "menu_button", "readout", "empty", "empty_example", "undo_button", "redo_button", "view_pill", "zoom_out", "zoom_in", "zoom_label", "fit_button", "voltages_button", "dots_button", "scope_button", "sweep_button", "sweep_box", "sweep_setup", "sweep_plot", "sweep_canvas", "sweep_legend", "sweep_readout", "file_input", "validation_dialog", "validation_body", "validation_run", "validation_close", "validation_summary", "format_dialog", "format_text", "format_copy", "format_download", "format_close", "format_status", "circuit_button", "circuit_name", "toast", "toast_message", "toast_action", "shortcuts_dialog", "shortcuts_close", "value_editor", "value_label", "value_input", "value_error", "action_bar", "action_rotate", "action_flip_x", "action_flip_y", "action_copy", "action_delete", "hint", "sheet_tabs", "place_left", "place_right", "place_bottom", "place_top_left", "place_top_right", "place_under_run"])
+		for (const id of ["board", "bench", "viewport", "view_switch", "bench_empty", "bench_empty_text", "bench_empty_button", "bench_empty_more", "scope_box", "scope_canvas", "tool_grid", "add_button", "run_button", "reset_button", "time_button", "time_text", "status_pill", "menu_button", "readout", "empty", "empty_example", "undo_button", "redo_button", "view_pill", "zoom_out", "zoom_in", "zoom_label", "fit_button", "voltages_button", "dots_button", "scope_button", "sweep_button", "sweep_box", "sweep_setup", "sweep_plot", "sweep_canvas", "sweep_legend", "sweep_readout", "file_input", "validation_dialog", "validation_body", "validation_run", "validation_close", "validation_summary", "format_dialog", "format_text", "format_copy", "format_download", "format_close", "format_status", "circuit_button", "circuit_name", "toast", "toast_message", "toast_action", "shortcuts_dialog", "shortcuts_close", "value_editor", "value_label", "value_input", "value_error", "action_bar", "action_rotate", "action_flip_x", "action_flip_y", "action_turn", "action_off", "action_copy", "action_delete", "hint", "sheet_tabs", "place_left", "place_right", "place_bottom", "place_top_left", "place_top_right", "place_under_run"])
 			this.#elements[id] = document.getElementById(id);
 		this.document = Circuit.empty();
 		this.#recent = this.#read_recent();
 		Board.start(this.#elements.board);
+		Bench.start(this.#elements.bench);
+		Views.start(this.#elements.viewport);
 		Scope.start(this.#elements.scope_canvas);
 		Plot.start(this.#elements.sweep_canvas, { plot: this.#elements.sweep_plot, legend: this.#elements.sweep_legend, readout: this.#elements.sweep_readout });
 		Editor.start(this.#elements.board);
+		Builder.start(this.#elements.bench);
 		this.#build_chrome();
 		this.#define_surfaces();
 		const elements = this.#elements;
 		Surfaces.start({ places: { left: elements.place_left, right: elements.place_right, bottom: elements.place_bottom, top_left: elements.place_top_left, top_right: elements.place_top_right, under_run: elements.place_under_run }, tabs: elements.sheet_tabs, hint: elements.hint, status: elements.status_pill, view: elements.view_pill, board: elements.viewport }, () => this.#surfaces_changed(), (name) => this.#svg(name));
 		this.#bind();
 		new ResizeObserver(() => {
-			Board.resize();
+			Views.resize();
 			this.request_draw();
 		}).observe(this.#elements.viewport);
 		new ResizeObserver(() => {
@@ -297,6 +323,7 @@ class App {
 		what undo does). Any other kind ("view") saves and draws.
 	*/
 	static changed(kind) {
+		this.#loose_wiring = null;
 		if (kind === "preview") {
 			this.#editing_preview = true;
 			this.#junctions = null;
@@ -328,11 +355,68 @@ class App {
 		this.request_draw();
 	}
 
+	// A view moved or zoomed, or another one shows.
 	static view_changed() {
-		this.document.view = Object.assign({}, Board.view);
+		Views.store();
 		this.#schedule_save();
 		this.#update_chrome();
 		this.request_draw();
+	}
+
+	/*
+		Shows "schematic", "breadboard" or "both" of them side by side (roadmap step 5.1): a setting of the circuit, saved with it and no undo step.
+		The netlist is the same, so the simulation runs on.
+	*/
+	static show_view(shown) {
+		this.#close_value_editor(true);
+		this.document.settings.shown = shown;
+		if (shown !== "both") Views.use(shown);
+		if (Editor.tool === "note" && shown === "breadboard") Editor.set_tool("select");
+		// A circuit with nothing on a breadboard has its wiring worked out only once one shows (Circuit.compile).
+		if (shown !== "schematic" && this.compiled && !this.compiled.bench) {
+			this.compiled = Circuit.compile(this.document);
+			this.#update_live();
+		}
+		Views.layout();
+		this.view_changed();
+		this.refresh_panel();
+	}
+
+	// B: the next view, or both (Views.next).
+	static next_view() {
+		this.show_view(Views.next());
+	}
+
+	// Shift + B: the other view, in use when both are shown.
+	static other_view() {
+		const other = Views.other();
+		if (this.document.settings.shown !== "both") {
+			this.show_view(other);
+			return;
+		}
+		this.#close_value_editor(true);
+		Views.use(other);
+		// Below 840 px, where there is room for one, it is the one that shows.
+		Views.layout();
+		this.view_changed();
+	}
+
+	// A press on a canvas takes its view into use (Pointers.js).
+	static activate(camera) {
+		if (!Views.use(camera === Board ? "schematic" : "breadboard")) return;
+		this.#update_chrome();
+		this.request_draw();
+	}
+
+	/*
+		What is joined on the breadboard now (Breadboard.wiring): the compiled circuit's; or, while something is dragged and before
+		anything is compiled, what the document as it is says, with the parts in the tray where they were.
+	*/
+	static wiring() {
+		const bench = this.compiled ? this.compiled.bench : null;
+		if (bench && !this.#editing_preview) return bench;
+		if (!this.#loose_wiring) this.#loose_wiring = Breadboard.wiring(this.document, Circuit.connections(this.document), bench ? bench.spots : null);
+		return this.#loose_wiring;
 	}
 
 	// The selection changed: its panel follows, and once nothing is being dragged it is brought into the free area.
@@ -349,6 +433,8 @@ class App {
 			const on = button.dataset.tool === Editor.tool;
 			button.classList.toggle("on", on);
 			button.setAttribute("aria-pressed", String(on));
+			// Notes are the schematic's.
+			if (button.dataset.tool === "note") button.disabled = !Views.shows("schematic");
 		}
 		// + shows that a part is being placed: its hint says which, and how to stop.
 		const add = this.#elements.add_button;
@@ -398,32 +484,24 @@ class App {
 		elements.format_copy.focus();
 	}
 
-	// Shows a part on the board: in the middle of the free area, at 100 % or closer, and selected.
+	// Shows a part, a breadboard or a jumper: in the middle of the free area of each view that has it, at 100 % or closer, and selected.
 	static jump_to(id) {
-		const part = this.document.parts.find((item) => item.id === id);
-		if (!part) return;
-		const box = Parts.bounds(part);
-		const zoom = Math.max(Board.view.zoom, 1);
-		const free = this.free_area();
-		Board.view = { zoom: zoom, x: (free.left + Board.width - free.right) / 2 - (box.left + box.right) / 2 * Board.grid * zoom, y: (free.top + Board.height - free.bottom) / 2 - (box.top + box.bottom) / 2 * Board.grid * zoom };
+		let found = false;
+		for (const list of [this.document.parts, this.document.boards, this.document.jumpers])
+			for (const item of list) found = found || item.id === id;
+		if (!found) return;
+		this.#bring_in_sight([id]);
 		if (Editor.tool !== "select") Editor.set_tool("select");
-		Editor.select([part.id]);
+		Editor.select([id]);
+		Views.show_middle([id]);
 		this.#reveal_pending = false;
 		this.view_changed();
 	}
 
-	// Shows the whole circuit (Board.fit) in the free area.
+	// Shows the whole circuit in the free area of each view that shows.
 	static fit() {
-		Board.fit(this.document, this.free_area());
-	}
-
-	/*
-		The board's free area (roadmap step 2.7): board pixels from each edge that the always-there controls and the
-		open surfaces cover, { left, top, right, bottom } (Surfaces.insets; the board fills the window, so its pixels
-		are the window's). Fit, auto-pan, the keyboard's outline and the board's own labels stay inside it.
-	*/
-	static free_area() {
-		return Surfaces.insets();
+		for (const view of Views.names)
+			if (Views.shows(view)) Views.fit(view);
 	}
 
 	// A part was placed: it becomes the newest of the recent parts.
@@ -465,15 +543,16 @@ class App {
 		holds the exact value, selected, so typing replaces it. Enter, or leaving the field, sets what was typed, read as
 		the panel's fields read it; a value the part cannot take keeps it open with the reason, or, when the field was
 		left, is not set and a toast says why. Escape closes it as it is. Tab and Shift + Tab set the value and go on to
-		the caption's next or previous value; ↑ ↓ step through the part's series. One undo step per opening.
+		the caption's next or previous value; ↑ ↓ step through the part's series. One undo step per opening. view: the one
+		whose caption was tapped, the breadboard's being the same (roadmap step 5.1).
 	*/
-	static edit_value(id, key) {
+	static edit_value(id, key, view = "schematic") {
 		const part = this.document.parts.find((item) => item.id === id);
 		const field = part ? Parts.types[part.type].values.find((item) => item.key === key) : null;
 		if (!field) return;
 		this.#close_value_editor(true);
 		const elements = this.#elements;
-		this.#value_editing = { part: part, field: field, shown: this.#value_text([part], field), session: { remembered: false } };
+		this.#value_editing = { part: part, field: field, view: view, shown: this.#value_text([part], field), session: { remembered: false } };
 		elements.value_label.textContent = part.id + " · " + field.label + (part.series && field.series ? " · " + part.series + ", ↑ ↓ step" : '') + (field.step ? " · ↑ ↓ " + Units.format(field.step, field.unit) + ", with Shift " + Units.format(10 * field.step, field.unit) : '');
 		elements.value_input.value = this.#value_editing.shown;
 		elements.value_input.setAttribute("aria-label", part.id + ' ' + field.label.toLowerCase());
@@ -486,10 +565,10 @@ class App {
 		this.request_draw();
 	}
 
-	// The part and value field the value editor on the board edits, for the board to mark: { part, key }, or null.
-	static value_editing() {
+	// The part and value field the value editor edits in a view, for it to mark: { part, key }, or null.
+	static value_editing(view) {
 		const editing = this.#value_editing;
-		return editing ? { part: editing.part.id, key: editing.field.key } : null;
+		return editing && editing.view === view ? { part: editing.part.id, key: editing.field.key } : null;
 	}
 
 	/*
@@ -590,8 +669,7 @@ class App {
 			this.#measure_point(terminal.point, Circuit.key(terminal.point[0], terminal.point[1]));
 		}
 		else if (part) {
-			const parts = this.#measure.parts;
-			this.#measure.parts = parts.includes(part.id) ? parts.filter((id) => id !== part.id) : parts.concat([part.id]);
+			this.#toggle_measured(part);
 		}
 		else if (hit) {
 			this.#measure_point(Wiring.point_on(hit.wire.points, hit.segment, Board.to_grid(world)), Circuit.key(hit.wire.points[0][0], hit.wire.points[0][1]));
@@ -599,6 +677,19 @@ class App {
 		else {
 			this.#measure = { a: null, b: null, parts: [] };
 		}
+		this.refresh_panel();
+		this.request_draw();
+	}
+
+	// The same on the breadboard (roadmap step 5.1; Builder.js), which hands over its net's point on the schematic, so the mark shows in both views.
+	static measure_net(point) {
+		this.#measure_point(point, Circuit.key(point[0], point[1]));
+		this.refresh_panel();
+		this.request_draw();
+	}
+
+	static measure_part(part) {
+		this.#toggle_measured(part);
 		this.refresh_panel();
 		this.request_draw();
 	}
@@ -625,7 +716,10 @@ class App {
 		this.running = true;
 		this.#last_request = 0;
 		this.#achieved = null;
+		// What its operating point does to the parts, it does once the power is on (Damage.js).
+		if (Damage.run(this.document)) this.refresh_panel();
 		this.#update_chrome();
+		this.request_draw();
 	}
 
 	static pause() {
@@ -728,13 +822,15 @@ class App {
 		this.#schedule_save();
 	}
 
-	// Clears the board, notes included. Undo brings it back.
+	// Clears the board, notes and breadboards included. Undo brings it back.
 	static clear() {
 		Editor.remember();
 		this.document.parts = [];
 		this.document.wires = [];
 		this.document.probes = [];
 		this.document.notes = [];
+		this.document.boards = [];
+		this.document.jumpers = [];
 		Editor.selection = new Set();
 		this.changed("edit");
 	}
@@ -835,6 +931,11 @@ class App {
 		const read = Circuit.read(record.circuit);
 		this.record = record;
 		this.document = read.document;
+		// The old circuit's compile goes, so nothing reads it for this one (#rebuild compiles this one below); its parts are new ones.
+		this.compiled = null;
+		this.#loose_wiring = null;
+		this.#overloads = new Map();
+		Damage.clear();
 		this.#load_notes = notes.concat(read.notes);
 		this.#paste_notes = [];
 		this.#pristine = false;
@@ -842,8 +943,6 @@ class App {
 		Editor.clear_history();
 		Editor.selection = new Set();
 		Editor.set_tool(Editor.tool, Editor.placing, Editor.placing_values, Editor.placing_name);
-		// The old circuit's compile goes, so no surface reads it for this one (#rebuild compiles this one below).
-		this.compiled = null;
 		// Menus and the parts close; the sweep shows when the circuit has one set up, else the scope when it has probes, before Fit, which leaves it room.
 		Surfaces.close_transient();
 		this.#probe_count = this.document.probes.length;
@@ -856,11 +955,9 @@ class App {
 			Surfaces.close("scope");
 			Surfaces.close("sweep");
 		}
-		if (this.document.view) Board.view = Object.assign({}, this.document.view);
-		else {
-			this.fit();
-			this.document.view = Object.assign({}, Board.view);
-		}
+		Views.open();
+		// Notes are the schematic's.
+		if (Editor.tool === "note" && !Views.shows("schematic")) Editor.set_tool("select");
 		this.#measure = { a: null, b: null, parts: [] };
 		this.#show_name();
 		this.#rebuild();
@@ -920,9 +1017,10 @@ class App {
 		document.title = this.record.name + " – circuit simulator";
 	}
 
-	// The open document as it is stored and saved: plain data, with the present view.
+	// The open document as it is stored and saved: plain data, with its views as they are.
 	static #snapshot() {
-		return JSON.parse(JSON.stringify(Object.assign({}, this.document, { view: Object.assign({}, Board.view) })));
+		Views.store();
+		return JSON.parse(JSON.stringify(this.document));
 	}
 
 	/*
@@ -988,7 +1086,7 @@ class App {
 	static #place_toast() {
 		const toast = this.#elements.toast;
 		const menu = Surfaces.menu_height();
-		toast.style.bottom = !toast.hidden && menu ? Math.max(this.free_area().bottom + 68, menu + 12) + "px" : '';
+		toast.style.bottom = !toast.hidden && menu ? Math.max(Surfaces.insets().bottom + 68, menu + 12) + "px" : '';
 	}
 
 	// Puts the in-page copy's text on the system clipboard as well, for Ctrl + V, Paste in ⋯ and other tabs.
@@ -1080,6 +1178,8 @@ class App {
 		this.#pending_values = false;
 		this.#pending_request = null;
 		this.#voltage_peak = 0;
+		this.#overloads = new Map();
+		Damage.reload();
 		this.#set_scope_window();
 		Scope.clear();
 		if (!this.compiled.netlist.elements.length || this.status.errors.length) {
@@ -1090,7 +1190,19 @@ class App {
 		this.#element_index = new Map(this.compiled.netlist.elements.map((element, index) => [element.id, index]));
 		this.#loading = true;
 		this.#loaded = { options: JSON.stringify(circuit.settings.options), max_step: circuit.settings.rate / this.#points_per_second };
-		Runner.load(this.compiled.netlist, circuit.settings.options, this.#loaded.max_step, this.#probe_terms());
+		const limits = Circuit.limits(this.compiled, circuit);
+		this.#limits_text = JSON.stringify(limits);
+		Runner.load(this.compiled.netlist, circuit.settings.options, this.#loaded.max_step, this.#probe_terms(), limits);
+	}
+
+	// Has the simulation watch the ratings (Circuit.limits) as they are now, when they changed or afresh, for a part that is new (Damage.js).
+	static #watch_limits(fresh) {
+		if (!this.#loaded) return;
+		const limits = Circuit.limits(this.compiled, this.document);
+		const text = JSON.stringify(limits);
+		if (!fresh && text === this.#limits_text) return;
+		this.#limits_text = text;
+		Runner.set_limits(limits);
 	}
 
 	/*
@@ -1102,6 +1214,7 @@ class App {
 	static #update() {
 		const circuit = this.document;
 		const compiled = Circuit.compile(circuit);
+		const fresh = Damage.sync(circuit);
 		const simulation = this.simulation;
 		const loaded = this.#loaded;
 		const same_run = Boolean(simulation && simulation.now > 0 && !this.#loading && !this.status.failure && loaded && loaded.options === JSON.stringify(circuit.settings.options) && loaded.max_step === circuit.settings.rate / this.#points_per_second);
@@ -1124,13 +1237,21 @@ class App {
 			Runner.set_values(changes);
 			if (!this.running) this.#mark_pending();
 		}
+		this.#watch_limits(fresh);
+		this.#overloads = new Map();
 		this.#update_live();
 	}
 
 	// The status pill's errors, warnings and notes for a compiled circuit and its structural check: the check's and the names', the open parts and lone markers, and each part's own rule (valid).
 	static #status(compiled, check) {
 		const circuit = this.document;
-		const notices = compiled.open_parts.map((id) => ({ message: id + " has an end that reaches no other part and no ground, so no current flows through it. It is left out of the simulation.", parts: [id] }));
+		const notices = [];
+		for (const part of circuit.parts) {
+			if (!compiled.open_parts.includes(part.id)) continue;
+			// On a breadboard with its parasitics on, the end's strip still has a capacitance (Circuit.compile).
+			const little = part.place && circuit.settings.parasitics;
+			notices.push({ message: part.id + " has an end that reaches no other part and no ground, so " + (little ? "nothing sets its voltage. It is left out of the simulation, with the little current its strip's capacitance could carry." : "no current flows through it. It is left out of the simulation."), parts: [part.id] });
+		}
 		for (const id of compiled.lone) {
 			const name = Parts.net_name(circuit.parts.find((part) => part.id === id));
 			notices.push({ message: id + (name === null ? '' : " (" + name + ')') + " touches no wire and no part's end, so it connects nothing there.", parts: [id] });
@@ -1509,6 +1630,11 @@ class App {
 		if (message.type === "snapshot") {
 			this.#take_samples(message);
 			Scope.prune();
+			// So do the ratings that were passed (roadmap step 5.3).
+			if (Damage.take(this.document, message.passed, this.running || message.command === "advance")) {
+				this.#render_status();
+				this.request_draw();
+			}
 		}
 		if (message.type === "error" || message.failure) {
 			this.status.failure = message.type === "error" ? { message: "The simulation stopped: " + message.message } : message.failure;
@@ -1609,7 +1735,23 @@ class App {
 			const found = Parts.checks(part, reading);
 			if (found.length) issues.set(part.id, found);
 		}
-		this.live = { readings: readings, issues: issues, flows: Circuit.flows(this.compiled, readings), voltage: (node) => node > 0 ? simulation.voltages[node] : 0 };
+		const voltage = (node) => node > 0 ? simulation.voltages[node] : 0;
+		// The currents in the breadboard's leads and jumpers (roadmap step 5.1), and what they and the voltages ask of it.
+		const bench = this.compiled.bench;
+		const bench_flows = bench ? Breadboard.flows(bench, readings, results.measure) : null;
+		this.live = { readings: readings, issues: issues, flows: Circuit.flows(this.compiled, readings), bench_flows: bench_flows, voltage: voltage };
+		if (bench && this.document.boards.length) this.#note_overloads(Breadboard.overloads(this.document, bench, bench_flows, voltage));
+	}
+
+	// Keeps each rating of the breadboard that is passed, at its worst, until the next edit (#overloads). The status pill is drawn again for a new one; an open list reads the others (#render_status_list).
+	static #note_overloads(found) {
+		let fresh = false;
+		for (const issue of found) {
+			const kept = this.#overloads.get(issue.key);
+			if (!kept) fresh = true;
+			if (!kept || issue.value > kept.value) this.#overloads.set(issue.key, issue);
+		}
+		if (fresh) this.#render_status();
 	}
 
 	static #frame(time) {
@@ -1620,10 +1762,10 @@ class App {
 			this.#advance_dots(elapsed);
 			this.#needs_draw = true;
 		}
-		// A selection is brought into the free area once nothing is being dragged (#reveal_selection).
-		if (this.#reveal_pending && !Editor.busy()) {
+		// A selection is brought into the free area once nothing is being dragged (Views.reveal), with room for the action bar over it.
+		if (this.#reveal_pending && !this.#busy()) {
 			this.#reveal_pending = false;
-			this.#reveal_selection();
+			if (Views.reveal(this.#elements.action_bar.offsetHeight || 44)) this.view_changed();
 		}
 		if (this.#needs_draw) {
 			this.#needs_draw = false;
@@ -1636,19 +1778,30 @@ class App {
 			if (text === field.text) continue;
 			field.text = text;
 			field.element.textContent = text;
+			if (field.holder) field.holder.hidden = !text;
 			if (field.hold && text) this.#hold_height(field.element);
 		}
 		this.#update_readout();
 		requestAnimationFrame((next) => this.#frame(next));
 	}
 
-	// Current dots move |I| / current_scale grid squares per wall-clock second (while running only).
+	// Whether a press, a drag or a gesture is in progress in either view.
+	static #busy() {
+		return Editor.busy() || Builder.busy();
+	}
+
+	// Current dots move |I| / current_scale grid squares, or holes, per wall-clock second (while running only).
 	static #advance_dots(elapsed) {
 		if (!this.live || !this.document.settings.dots) return;
 		const scale = this.document.settings.current_scale;
 		for (const [index, flow] of this.live.flows) {
 			if (!flow.determined) continue;
 			const key = 's' + index;
+			this.#phases.set(key, ((this.#phases.get(key) || 0) + flow.current / scale * elapsed) % 1);
+		}
+		for (const [index, flow] of this.live.bench_flows || []) {
+			if (!flow.determined) continue;
+			const key = 'b' + index;
 			this.#phases.set(key, ((this.#phases.get(key) || 0) + flow.current / scale * elapsed) % 1);
 		}
 		for (const [id, reading] of this.live.readings) {
@@ -1669,6 +1822,7 @@ class App {
 		return Scope.colors.length ? Scope.colors : ["#ffffff"];
 	}
 
+	// Draws each view that shows: the same circuit, readings, touched net and selection (Board.draw, Bench.draw).
 	static #draw() {
 		// Parts and nodes named by a warning, then by an error: an error's colour wins where both name the same thing.
 		const highlight = { parts: new Map(), nodes: new Map() };
@@ -1682,44 +1836,112 @@ class App {
 		// Junctions change only with the document: once per compile, and once per step of a drag.
 		const compiled = editing ? null : this.compiled;
 		if (!this.#junctions || this.#junctions.compiled !== compiled) this.#junctions = { compiled: compiled, marks: editing || compiled ? Circuit.junctions(this.document, compiled) : null };
-		Board.draw({
+		const damaged = new Map();
+		for (const id of Damage.ids()) damaged.set(id, true);
+		const net = editing ? null : this.#net();
+		// On a phone the view controls sit at the bottom left of the free area too, and in a short window the view switch: the legend goes above them.
+		let legend_lift = 0;
+		if (Surfaces.compact) legend_lift += this.#elements.view_pill.offsetHeight + 8;
+		if (Surfaces.short) legend_lift += this.#elements.view_switch.offsetHeight + 8;
+		const scene = {
 			document: this.document,
 			compiled: compiled,
 			live: editing ? null : this.live,
 			selection: Editor.selection,
 			hover: Editor.hover,
-			hover_value: Editor.hover_value,
-			editing_value: this.value_editing(),
 			highlight: editing ? null : highlight,
-			junctions: this.#junctions.marks,
-			net: editing ? null : this.#net(),
-			preview: Editor.preview,
+			damaged: damaged,
 			phases: this.#phases,
 			settings: this.document.settings,
 			trace_colors: this.#trace_colors(),
 			probe_values: editing ? null : this.#probe_values(),
 			measure: editing ? null : this.#measure_scene(),
 			voltage_scale: this.document.settings.voltages ? this.#voltage_scale() : null,
-			free: this.free_area(),
-			// On a phone the view controls sit at the bottom left of the free area too: the legend goes above them.
-			legend_lift: Surfaces.compact ? this.#elements.view_pill.offsetHeight + 8 : 0
-		});
+			legend_lift: legend_lift
+		};
+		if (Views.shows("schematic")) {
+			Board.draw(Object.assign({}, scene, {
+				hover_value: Editor.hover_value,
+				editing_value: this.value_editing("schematic"),
+				junctions: this.#junctions.marks,
+				missing: this.#drawn_missing(),
+				net: net ? net.board : null,
+				preview: Editor.preview,
+				free: Views.free_area("schematic")
+			}));
+		}
+		if (Views.shows("breadboard")) {
+			const overloads = [];
+			for (const issue of this.#overloads.values()) overloads.push(issue);
+			Bench.draw(Object.assign({}, scene, {
+				wiring: this.wiring(),
+				hover_value: Builder.hover_value,
+				editing_value: this.value_editing("breadboard"),
+				flows: scene.live ? scene.live.bench_flows : null,
+				overloads: editing ? [] : overloads,
+				net: net ? net.bench : null,
+				strip: this.#selected_strip(),
+				preview: Builder.preview,
+				free: Views.free_area("breadboard"),
+				legend: !Views.shows("schematic")
+			}));
+		}
 		if (Surfaces.shown("scope")) Scope.draw(this.#scope_traces());
 		this.#place_value_editor();
 		this.#place_action_bar();
 	}
 
+	// The dashed lines of the schematic, the connections only the breadboard has (roadmap step 5.1), or null: with nothing on a breadboard there are none.
+	static #drawn_missing() {
+		if (!Breadboard.in_use(this.document)) return null;
+		return this.#editing_preview ? this.wiring().drawn_missing : this.compiled ? this.compiled.missing : null;
+	}
+
+	// The one strip of a breadboard that is selected, or null.
+	static #selected_strip() {
+		if (Editor.selection.size !== 1) return null;
+		const [id] = Editor.selection;
+		return Breadboard.strip_holes(this.document, id).length ? id : null;
+	}
+
 	/*
-		The net a touch shows (Editor.net_touch), for the board: { wires: Set of wire ids, pins: [[x, y]] (the part ends on
-		it), at: [x, y] (where its label goes), text: its name and voltage }, or null.
+		The net a touch shows, in both views (roadmap steps 2.2 and 5.1): the one under the pointer, of either view, else the one selected
+		(Editor.net_touch, Builder.net_touch). Its label, with its name and voltage, is where it is touched. { board, bench }, what each view draws
+		(Board.draw's and Bench.draw's net), or null.
 	*/
 	static #net() {
-		const touch = Editor.net_touch();
 		const compiled = this.compiled;
-		if (!touch || !touch.point || !compiled) return null;
-		const key = Circuit.key(touch.point[0], touch.point[1]);
-		const group = compiled.group_of.get(key);
+		if (!compiled) return null;
+		const drawn = Views.shows("schematic") ? Editor.net_touch() : null;
+		const placed = Views.shows("breadboard") && compiled.bench ? Builder.net_touch() : null;
+		const on_bench = Boolean(placed) && (!drawn || (placed.hovered && !drawn.hovered));
+		if (!on_bench && (!drawn || !drawn.point)) return null;
+		const key = on_bench ? null : Circuit.key(drawn.point[0], drawn.point[1]);
+		const group = on_bench ? compiled.bench.net(placed.node) : compiled.group_of.get(key);
 		if (group === undefined) return null;
+		const node = on_bench ? compiled.bench.node_of.get(placed.node) : compiled.node_of.get(key);
+		// A touched hole by its name; of a strip that nothing is on, only that.
+		const words = [];
+		if (on_bench && placed.name) words.push(placed.name);
+		if (node !== undefined || !words.length) words.push(this.#group_name(group, node) + this.#voltage_text(node));
+		const text = words.join("  ·  ");
+		// Every ground net is one, as the dashed lines have it.
+		const dashed = node === 0 ? "ground" : group;
+		const members = this.#net_on_board(group);
+		return {
+			board: { wires: members.wires, pins: members.pins, at: on_bench ? null : drawn.at, text: text, dashed: dashed },
+			bench: { group: group, dashed: dashed, strip: on_bench ? placed.strip : null, at: on_bench ? placed.at : null, text: text }
+		};
+	}
+
+	// A node's voltage after its net's name in a label, or nothing when it has none.
+	static #voltage_text(node) {
+		return node >= 0 && this.live ? "  " + Units.readout(this.live.voltage(node), "volt", 4) : '';
+	}
+
+	// What of the schematic is on a net: { wires: Set of wire ids, pins: [[x, y]], the part ends on it }.
+	static #net_on_board(group) {
+		const compiled = this.compiled;
 		let members = this.#net_members;
 		if (!members || members.compiled !== compiled || members.group !== group) {
 			members = { compiled: compiled, group: group, wires: new Set(), pins: [] };
@@ -1730,10 +1952,7 @@ class App {
 					if (compiled.group_of.get(Circuit.key(point[0], point[1])) === group) members.pins.push(point);
 			this.#net_members = members;
 		}
-		const node = compiled.node_of.get(key);
-		let text = this.#net_name(key);
-		if (node >= 0 && this.live) text += "  " + Units.readout(this.live.voltage(node), "volt", 4);
-		return { wires: members.wires, pins: members.pins, at: touch.at, text: text };
+		return members;
 	}
 
 	/*
@@ -1788,6 +2007,14 @@ class App {
 		return lines;
 	}
 
+	// Pins a part's currents and power, or takes them off.
+	static #toggle_measured(part) {
+		const parts = this.#measure.parts;
+		const at = parts.indexOf(part.id);
+		if (at < 0) parts.push(part.id);
+		else parts.splice(at, 1);
+	}
+
 	// A mark of the measure tool at a grid point of a net (key: a point of the net that compile registers): A, then B; a third starts again; a tap on a mark removes it.
 	static #measure_point(point, key) {
 		const measure = this.#measure;
@@ -1829,9 +2056,12 @@ class App {
 		simulated part is on it.
 	*/
 	static #net_name(key) {
-		const compiled = this.compiled;
-		const node = compiled.node_of.get(key);
-		const names = Circuit.name_text(compiled.names.get(compiled.group_of.get(key)));
+		return this.#group_name(this.compiled.group_of.get(key), this.compiled.node_of.get(key));
+	}
+
+	// The same from the net's group (Circuit.compile's group_of) and its node.
+	static #group_name(group, node) {
+		const names = Circuit.name_text(this.compiled.names.get(group));
 		const number = node === undefined || node < 0 ? "not connected" : node === 0 ? "ground, node 0" : "node " + node;
 		if (names) return names + " (" + number + ')';
 		return node === 0 ? "ground (node 0)" : number;
@@ -1874,7 +2104,7 @@ class App {
 		const title = this.#time_line + ". Speed and simulation settings";
 		if (elements.time_button.title !== title) elements.time_button.title = title;
 		const parts = [];
-		const hint = Editor.drawing_hint();
+		const hint = Editor.drawing_hint() || Builder.hint();
 		if (hint) parts.push(hint);
 		else if (Editor.tool === "place") parts.push(this.#placing_text());
 		if (this.#hover_world && this.compiled && this.live) {
@@ -1893,7 +2123,7 @@ class App {
 	static #placing_text() {
 		const definition = Parts.types[Editor.placing];
 		const caption = this.#placing_caption(Editor.placing, Editor.placing_values || {}, Editor.placing_name);
-		return "placing " + definition.label + (caption ? ", " + caption : '') + ": tap the board for each one, Esc stops";
+		return "placing " + definition.label + (caption ? ", " + caption : '') + ": tap " + (Views.shown() === "breadboard" ? "the holes" : "the board") + " for each one, Esc stops";
 	}
 
 	/*
@@ -1911,7 +2141,7 @@ class App {
 		const elements = this.#elements;
 		elements.undo_button.disabled = !Editor.can_undo();
 		elements.redo_button.disabled = !Editor.can_redo();
-		elements.zoom_label.textContent = Math.round(Board.view.zoom * 100) + '%';
+		elements.zoom_label.textContent = Math.round(Views.camera(Views.active).view.zoom * 100) + '%';
 		const label = this.running ? "Pause" : "Run";
 		elements.run_button.innerHTML = this.#svg(this.running ? "pause" : "play") + "<span class=\"label\">" + label + "</span>";
 		elements.run_button.setAttribute("aria-label", label);
@@ -1920,8 +2150,25 @@ class App {
 			button.classList.toggle("on", on);
 			button.setAttribute("aria-pressed", String(on));
 		}
-		elements.empty.hidden = this.document.parts.length > 0 || this.document.wires.length > 0;
+		for (const button of elements.view_switch.querySelectorAll("button")) {
+			const on = button.dataset.shown === Views.shown();
+			button.classList.toggle("on", on);
+			button.setAttribute("aria-pressed", String(on));
+		}
+		elements.empty.hidden = !Views.shows("schematic") || this.document.parts.length > 0 || this.document.wires.length > 0;
+		this.bench_card();
 		this.tool_changed();
+	}
+
+	// The breadboard's card, until there is a board: with parts waiting beside it, what to do with them. Its height, with a gap under it, which fitting keeps what waits out of (Views.fit); 0 when it does not show.
+	static bench_card() {
+		const elements = this.#elements;
+		const hidden = !Views.shows("breadboard") || this.document.boards.length > 0 || Editor.tool === "place";
+		if (elements.bench_empty.hidden !== hidden) elements.bench_empty.hidden = hidden;
+		if (hidden) return 0;
+		const text = "Add a breadboard, then " + (this.document.parts.length ? "drag the parts that wait below into its holes. A dashed line is a connection the schematic has and the breadboard has not." : "tap + and a part to place it in its holes, and drag from hole to hole for a jumper.");
+		if (elements.bench_empty_text.textContent !== text) elements.bench_empty_text.textContent = text;
+		return elements.bench_empty.offsetHeight + 12;
 	}
 
 	// The always-there controls (roadmap step 2.7): the tools, icons alone, named by their hints (Surfaces.js); the others' icons.
@@ -1940,6 +2187,13 @@ class App {
 			button.innerHTML = this.#svg(tool.icon);
 			button.addEventListener("click", () => Editor.set_tool(tool.id));
 			elements.tool_grid.append(button);
+		}
+		// Which view of the circuit shows (roadmap step 5.1).
+		for (const [shown, label, icon, hint] of [["schematic", "Schematic", "schematic", "Schematic · B"], ["breadboard", "Breadboard", "breadboard", "Breadboard · B"], ["both", "Both, side by side", "both", "Both, side by side · B"]]) {
+			const button = this.#make("button", { type: "button", class: "icon", "aria-label": label, "aria-pressed": "false", "aria-keyshortcuts": 'B', "data-shown": shown, "data-hint": hint }, []);
+			button.innerHTML = this.#svg(icon);
+			button.addEventListener("click", () => this.show_view(shown));
+			elements.view_switch.append(button);
 		}
 		elements.add_button.innerHTML = this.#svg("zoom_in");
 		elements.reset_button.innerHTML = this.#svg("restart") + "<span class=\"label\">Reset</span>";
@@ -1992,7 +2246,7 @@ class App {
 		elements.redo_button.addEventListener("click", () => Editor.redo());
 		elements.zoom_in.addEventListener("click", () => this.#zoom_center(1.25));
 		elements.zoom_out.addEventListener("click", () => this.#zoom_center(0.8));
-		elements.zoom_label.addEventListener("click", () => this.#zoom_center(1 / Board.view.zoom));
+		elements.zoom_label.addEventListener("click", () => this.#zoom_center(1 / Views.camera(Views.active).view.zoom));
 		elements.fit_button.addEventListener("click", () => {
 			this.fit();
 			this.view_changed();
@@ -2013,15 +2267,24 @@ class App {
 		elements.validation_run.addEventListener("click", () => this.open_validation());
 		elements.validation_close.addEventListener("click", () => elements.validation_dialog.close());
 		elements.empty_example.addEventListener("click", () => this.open_example(Circuit.examples[0].id));
+		elements.bench_empty_button.addEventListener("click", () => this.#add_board("bb830"));
+		elements.bench_empty_more.addEventListener("click", () => this.#open_breadboards());
 		elements.toast_action.addEventListener("click", () => {
 			elements.toast.hidden = true;
 			if (this.#toast_action) this.#toast_action();
 		});
 
-		// The action bar over the selection (roadmap step 2.7): what R, F, Shift + F, Ctrl + C and Delete do.
-		elements.action_rotate.addEventListener("click", () => Editor.rotate_selection());
-		elements.action_flip_x.addEventListener("click", () => Editor.turn_selection("left_right"));
-		elements.action_flip_y.addEventListener("click", () => Editor.turn_selection("top_bottom"));
+		// The action bar over the selection (roadmap step 2.7): what R, F, Shift + F, Ctrl + C and Delete do, in the view it is over.
+		const act = (button, action) => button.addEventListener("click", () => {
+			const place = Views.selection_place();
+			if (place) this.activate(Views.camera(place.view));
+			action();
+		});
+		act(elements.action_rotate, () => Editor.rotate_selection());
+		act(elements.action_flip_x, () => Editor.turn_selection("left_right"));
+		act(elements.action_flip_y, () => Editor.turn_selection("top_bottom"));
+		act(elements.action_turn, () => Builder.turn(2));
+		act(elements.action_off, () => Builder.take_off());
 		elements.action_copy.addEventListener("click", () => {
 			if (this.copy()) this.#toast("Copied.");
 		});
@@ -2106,6 +2369,8 @@ class App {
 	// After the surfaces were laid out (Surfaces.layout): the free area may have moved, so the board draws again, and a toast moves above a menu.
 	static #surfaces_changed() {
 		this.#place_toast();
+		// The window's width decides whether two views have room (Views.js).
+		if (Views.layout()) this.view_changed();
 		this.request_draw();
 	}
 
@@ -2130,6 +2395,9 @@ class App {
 
 	static #render_section(section) {
 		if (section.kind === "live" || section.kind === "selected") return this.#render_readings(section);
+		if (section.kind === "damage") return this.#render_damage(section);
+		if (section.kind === "holes") return this.#render_holes(section);
+		if (section.kind === "facts") return this.#render_facts(section);
 		if (section.kind === "values") return this.#render_values(section);
 		if (section.kind === "name") return this.#render_name(section);
 		if (section.kind === "text") return this.#render_text(section);
@@ -2195,18 +2463,22 @@ class App {
 		for (const row of section.rows) {
 			const read = row.read;
 			const output = this.#make("output", {}, [read.text === undefined ? '–' : read.text]);
-			if (read.reading || read.probe || read.voltage !== undefined) output.classList.add("number");
+			if (read.reading || read.probe || read.jumper || read.node || read.voltage !== undefined) output.classList.add("number");
 			grid.append(this.#make("span", {}, [row.label]), output);
 			if (read.text === undefined) this.#live_fields.push({ element: output, read: this.#reading(read) });
 		}
 		element.append(grid);
-		const part = section.part;
-		if (part) {
+		// A part's or a jumper's warnings: its own ratings as they are now, and the breadboard's that it passed.
+		const rated = section.part || section.jumper;
+		if (rated) {
 			const issues = this.#make("div", { class: "issues" }, []);
 			element.append(issues);
 			this.#live_fields.push({ element: issues, hold: true, read: () => {
-				const found = this.live ? this.live.issues.get(part.id) || [] : [];
-				return found.map((issue) => issue.message).join(' ');
+				const messages = [];
+				for (const issue of this.live ? this.live.issues.get(rated.id) || [] : []) messages.push(issue.message);
+				for (const issue of this.#overloads.values())
+					if (issue.elements.includes(rated.id)) messages.push(issue.message);
+				return messages.join(' ');
 			} });
 		}
 		if (box) element.append(box);
@@ -2223,6 +2495,12 @@ class App {
 		if (read.net !== undefined) return () => this.compiled ? this.#net_name(read.net) : '–';
 		if (read.voltage !== undefined) return () => this.#net_voltage(read.voltage);
 		if (read.probe) return () => this.#probe_text(read.probe);
+		if (read.node) return () => this.#node_voltage(read.node);
+		if (read.node_net) return () => {
+			const bench = this.compiled ? this.compiled.bench : null;
+			return bench ? this.#group_name(bench.net(read.node_net), bench.node_of.get(read.node_net)) : '–';
+		};
+		if (read.jumper) return () => this.#jumper_current(read.jumper);
 		return () => {
 			const reading = this.live ? this.live.readings.get(read.reading.id) : null;
 			return reading ? Parts.live_text(read.row, reading) : '–';
@@ -2235,6 +2513,116 @@ class App {
 		const node = this.compiled.node_of.get(key);
 		if (node === undefined || node < 0) return "not connected";
 		return Units.readout(this.live.voltage(node), "volt", 4);
+	}
+
+	// The voltage of a node of the breadboard (Breadboard.wiring), as a net's panel shows it.
+	static #node_voltage(name) {
+		const bench = this.compiled ? this.compiled.bench : null;
+		if (!bench || !this.live) return '–';
+		const node = bench.node_of.get(name);
+		if (node === undefined || node < 0) return "not connected";
+		return Units.readout(this.live.voltage(node), "volt", 4);
+	}
+
+	// A jumper's current, from its first end to its second; around a loop of ideal conductors there is none to give.
+	static #jumper_current(id) {
+		const bench = this.compiled ? this.compiled.bench : null;
+		if (!bench || !this.live || !this.live.bench_flows) return '–';
+		for (let index = 0; index < bench.segments.length; index++) {
+			const segment = bench.segments[index];
+			if (segment.id !== id || segment.lead !== null) continue;
+			const node = bench.node_of.get(segment.a);
+			if (node === undefined || node < 0) return "not connected";
+			const flow = this.live.bench_flows.get(index);
+			if (flow && !flow.determined) return "not determined";
+			return Units.readout(flow ? flow.current : 0, "ampere", 4);
+		}
+		return '–';
+	}
+
+	/*
+		Why a part is damaged (roadmap step 5.3; Damage.js), above its readings, and a button that puts a new one of the same kind in its place. It is
+		there from the start and shows once the part is damaged, so the panel is never drawn again while something is typed in it.
+	*/
+	static #render_damage(section) {
+		const id = section.part.id;
+		const why = this.#make('p', {}, []);
+		const element = this.#make("section", { class: "status damage", role: "status" }, [this.#make("strong", {}, ["Damaged"]), why, this.#make('p', {}, [Damage.note]), this.#replace_button(id)]);
+		element.hidden = true;
+		this.#live_fields.push({ element: why, holder: element, read: () => Damage.text(id) || '' });
+		return element;
+	}
+
+	static #replace_button(id) {
+		const button = this.#button("Replace with a new one", () => this.#replace_damaged(id), "The same part, new: its values and its place stay");
+		button.classList.add("link");
+		return button;
+	}
+
+	// A new part of the same kind in a damaged one's place: not an edit of the circuit, so no undo step. Its ratings are watched afresh.
+	static #replace_damaged(id) {
+		if (!Damage.replace(id)) return;
+		this.#watch_limits(true);
+		this.#render_status();
+		this.request_draw();
+	}
+
+	/*
+		Where a part's leads or a jumper's ends are on the breadboard (roadmap step 5.1; Panel.js): a field for each, which takes the name of a hole; a jumper's
+		colour; the pins that go with the first one and a resistor's bands, listed; and what is wrong there.
+	*/
+	static #render_holes(section) {
+		const element = this.#make("section", {}, []);
+		const { head, box } = this.#section_head(section.heading, section.info);
+		element.append(head);
+		for (const field of section.fields) element.append(this.#text_field(field.label, field.text, (value) => this.#set_hole(section, field.end, value)));
+		if (section.color) {
+			const select = this.#make("select", { "aria-label": "Colour of its insulation" }, []);
+			for (const color of Breadboard.jumper_colors) select.append(this.#make("option", { value: color }, [color[0].toUpperCase() + color.slice(1)]));
+			select.value = section.color;
+			select.addEventListener("change", () => {
+				Editor.remember();
+				section.jumper.color = select.value;
+				this.changed("notes");
+			});
+			element.append(this.#field_line(this.#make("label", { class: "field" }, [this.#make("span", {}, ["Colour"]), select]), null));
+		}
+		if (section.rows.length) element.append(this.#detail_rows(section.rows));
+		for (const line of section.lines) element.append(this.#make("div", { class: "issues" }, [line]));
+		if (box) element.append(box);
+		return element;
+	}
+
+	/*
+		Puts a part's lead or a jumper's end into the hole that was typed (Breadboard.read_hole), one undo step. A field left empty takes the lead of
+		a battery or an instrument out of its hole. Why it was refused, or null.
+	*/
+	static #set_hole(section, end, text) {
+		const circuit = this.document;
+		const { part, jumper } = section;
+		const typed = text.trim();
+		const at = typed ? Breadboard.read_hole(circuit, typed) : null;
+		if (typed && !at) return circuit.boards.length ? "No hole has that name. Type one as A12, or top+ 12 on a rail." : "There is no breadboard yet: add one first.";
+		if (!typed && (jumper || Packages.of(part).mount !== "box")) return "Type the hole it goes into, as A12." + (part && part.place ? " Take off, in the bar over the part, takes it off the breadboard." : '');
+		const spot = part ? this.wiring().spots.get(part.id) : null;
+		const now = jumper ? (end ? jumper.to : jumper.from) : spot && !spot.loose[end] ? spot.tips[end] : null;
+		if (at ? now && now[0] === at[0] && now[1] === at[1] && (jumper || spot.placed) : !now) return null;
+		Editor.remember();
+		if (jumper && end) jumper.to = at;
+		else if (jumper) jumper.from = at;
+		else if (spot) Placing.set_lead(circuit, part, end, at ? { at: at, hole: Breadboard.hole_at(circuit, at[0], at[1]) } : { at: now, hole: null }, spot);
+		else part.place = Placing.place_at(circuit, part, at[0], at[1], 0);
+		this.changed("edit");
+		return null;
+	}
+
+	// What a breadboard is (Panel.js): its facts in rows, and lines.
+	static #render_facts(section) {
+		const { head, box } = this.#section_head(section.heading, section.info);
+		const element = this.#make("section", {}, [head, this.#detail_rows(section.rows)]);
+		for (const line of section.lines) element.append(this.#make('p', { class: "about" }, [line]));
+		if (box) element.append(box);
+		return element;
 	}
 
 	/*
@@ -2395,100 +2783,77 @@ class App {
 		The action bar over the selection (roadmap step 2.7): centred above the selection on the screen, or below it
 		when there is no room above, inside the free area. It shows with the select tool only, as the other tools take
 		taps on the board where it would sit; and it hides while something is dragged, while a value is edited on the
-		board, and while the selection is out of view. Rotate and the flips show when the selection has parts.
+		board, and while the selection is out of view. With two views it is over the selection in the one in use (Views.selection_place).
+		Rotate and the flips show when the selection has parts; on the breadboard (roadmap step 5.1) Rotate also for boards and
+		jumpers, with Turn around, and Take off when a selected part is on a board. A strip has none: nothing is done to it.
 	*/
 	static #place_action_bar() {
 		const elements = this.#elements;
 		const bar = elements.action_bar;
-		const box = Editor.selection.size && Editor.tool === "select" && !Editor.busy() && !this.#value_editing ? this.#selection_box() : null;
-		const free = this.free_area();
-		if (!box || box.right < free.left || box.left > Board.width - free.right || box.bottom < free.top || box.top > Board.height - free.bottom) {
+		const shows = Editor.selection.size && Editor.tool === "select" && !this.#busy() && !this.#value_editing && !this.#selected_strip();
+		const place = shows ? Views.selection_place() : null;
+		if (!place) {
 			bar.hidden = true;
 			return;
 		}
-		const parts = this.document.parts.some((part) => Editor.selection.has(part.id));
-		for (const button of [elements.action_rotate, elements.action_flip_x, elements.action_flip_y]) button.hidden = !parts;
+		const { view, box, free } = place;
+		const camera = Views.camera(view);
+		const on_bench = view === "breadboard";
+		let parts = false;
+		let placed = false;
+		for (const part of this.document.parts) {
+			if (!Editor.selection.has(part.id)) continue;
+			parts = true;
+			placed = placed || Boolean(part.place);
+		}
+		let turns = placed;
+		for (const list of [this.document.boards, this.document.jumpers])
+			for (const item of list) turns = turns || Editor.selection.has(item.id);
+		elements.action_rotate.hidden = on_bench ? !turns : !parts;
+		elements.action_flip_x.hidden = on_bench || !parts;
+		elements.action_flip_y.hidden = on_bench || !parts;
+		elements.action_turn.hidden = !on_bench || !turns;
+		elements.action_off.hidden = !on_bench || !placed;
 		bar.hidden = false;
 		const width = bar.offsetWidth;
 		const height = bar.offsetHeight;
 		const gap = 8;
-		const x = Math.max(free.left + width / 2 + 4, Math.min(Board.width - free.right - width / 2 - 4, (box.left + box.right) / 2));
+		const x = Math.max(free.left + width / 2 + 4, Math.min(camera.width - free.right - width / 2 - 4, (box.left + box.right) / 2));
 		let y = box.top - gap - height;
 		if (y < free.top + 4) y = box.bottom + gap;
-		y = Math.max(free.top + 4, Math.min(Board.height - free.bottom - height - 4, y));
-		bar.style.left = x + "px";
+		y = Math.max(free.top + 4, Math.min(camera.height - free.bottom - height - 4, y));
+		// A bar wider than a narrow view's free area stays in the window.
+		bar.style.left = Math.max(width / 2 + 4, Math.min(window.innerWidth - width / 2 - 4, camera.left + x)) + "px";
 		bar.style.top = y + "px";
 	}
 
-	/*
-		The selection's box on the screen, in board pixels, { left, top, right, bottom }, or null when it holds nothing
-		on the board. A part counts with its caption, whose name and value take taps (roadmap step 2.5), so the action
-		bar stays off them; a probe with a grid square around it, for its flag.
-	*/
-	static #selection_box() {
-		const circuit = this.document;
-		const selection = Editor.selection;
-		let box = null;
-		const merge = (left, top, right, bottom) => {
-			box = box ? { left: Math.min(box.left, left), top: Math.min(box.top, top), right: Math.max(box.right, right), bottom: Math.max(box.bottom, bottom) } : { left: left, top: top, right: right, bottom: bottom };
-		};
-		const take = (left, top, right, bottom) => {
-			const near = Board.to_screen({ x: left * Board.grid, y: top * Board.grid });
-			const far = Board.to_screen({ x: right * Board.grid, y: bottom * Board.grid });
-			merge(near.x, near.y, far.x, far.y);
-		};
-		for (const part of circuit.parts) {
-			if (!selection.has(part.id)) continue;
-			const bounds = Parts.bounds(part);
-			take(bounds.left, bounds.top, bounds.right, bounds.bottom);
-			const caption = Board.caption_layout(part);
-			if (!caption) continue;
-			const lines = caption.value ? [caption.id, caption.value] : [caption.id];
-			merge(Math.min(...lines.map((line) => line.left)), Math.min(...lines.map((line) => line.y)) - 8, Math.max(...lines.map((line) => line.right)), Math.max(...lines.map((line) => line.y)) + 8);
-		}
-		for (const wire of circuit.wires) {
-			if (!selection.has(wire.id)) continue;
-			const xs = wire.points.map((point) => point[0]);
-			const ys = wire.points.map((point) => point[1]);
-			take(Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys));
-		}
-		// A probe where it is drawn (Circuit.probe_place), both ends of one between two points.
-		for (const probe of circuit.probes) {
-			const place = selection.has(probe.id) ? Circuit.probe_place(circuit, probe) : null;
-			if (!place) continue;
-			for (const point of place.reference ? [place.point, place.reference] : [place.point]) take(point[0] - 1, point[1] - 1, point[0] + 1, point[1] + 1);
-		}
-		for (const note of circuit.notes) {
-			if (!selection.has(note.id)) continue;
-			const bounds = Board.note_box(note);
-			take(bounds.left, bounds.top, bounds.right, bounds.bottom);
-		}
-		return box;
-	}
-
-	/*
-		Auto-pan (roadmap step 2.7): after a selection, once nothing is being dragged, the board moves just enough to
-		bring the selection, and the room its action bar needs above it, into the free area, so no surface covers it.
-		A selection larger than the free area keeps its top left in view.
-	*/
-	static #reveal_selection() {
-		const box = this.#selection_box();
-		if (!box) return;
-		const free = this.free_area();
-		const margin = 12;
-		const bar = this.#elements.action_bar.offsetHeight || 44;
-		const shift = (low, high, from, to) => high - low > to - from || low < from ? from - low : high > to ? to - high : 0;
-		const dx = shift(box.left, box.right, free.left + margin, Board.width - free.right - margin);
-		const dy = shift(box.top, box.bottom, free.top + margin + bar + 8, Board.height - free.bottom - margin);
-		if (!dx && !dy) return;
-		Board.view.x += dx;
-		Board.view.y += dy;
-		this.view_changed();
-	}
-
+	// The zoom buttons act on the view in use.
 	static #zoom_center(factor) {
-		Board.zoom_at({ x: Board.width / 2, y: Board.height / 2 }, factor);
+		const camera = Views.camera(Views.active);
+		camera.zoom_at({ x: camera.width / 2, y: camera.height / 2 }, factor);
 		this.view_changed();
+	}
+
+	// Has something in sight: when no view that shows has any of these ids, as a board on the schematic, the other view shows.
+	static #bring_in_sight(ids) {
+		if (Views.shown() === "both") return;
+		const view = Views.shown();
+		if (!Views.box(view, new Set(ids))) this.show_view(view === "schematic" ? "breadboard" : "schematic");
+	}
+
+	// Adds a breadboard (roadmap step 5.1), selected, with all that is on the breadboards in view.
+	static #add_board(type) {
+		if (!Views.shows("breadboard")) this.show_view("breadboard");
+		Builder.add_board(type);
+		Views.fit("breadboard");
+		this.#reveal_pending = false;
+		this.view_changed();
+	}
+
+	// The picker at its breadboards.
+	static #open_breadboards() {
+		this.open_picker();
+		this.#jump_to_category("breadboards");
 	}
 
 	/*
@@ -2502,12 +2867,13 @@ class App {
 		const words = [];
 		if (this.status.failure) words.push("Stopped");
 		else if (count("error")) words.push(plural(count("error"), "error"));
+		if (count("damage")) words.push(plural(count("damage"), "damaged part"));
 		if (count("warning")) words.push(plural(count("warning"), "warning"));
 		if (count("notice")) words.push(plural(count("notice"), "note"));
 		const text = words.join("  ·  ");
 		const pill = this.#elements.status_pill;
 		pill.textContent = text;
-		pill.className = "status_pill" + (count("error") ? " error" : count("warning") ? " warning" : '');
+		pill.className = "status_pill" + (count("error") || count("damage") ? " error" : count("warning") ? " warning" : '');
 		pill.hidden = !text;
 		// The pill's size moves the top of the free area and of the place under the run controls.
 		if (text !== this.#status_text) {
@@ -2519,12 +2885,23 @@ class App {
 	}
 
 	/*
-		Everything the status pill counts, in order: { kind ("error", "warning" or "notice"), title, lines, names (the
-		parts it names, for Show), dismiss (for a note that can be dismissed) }.
+		Everything the status pill counts, in order: { kind ("error", "damage", "warning" or "notice"), title, lines (texts, or functions that give one, read again
+		each frame), names (the parts, breadboards and jumpers it names, for Show), dismiss (for a note that can be dismissed), replace (a damaged
+		part's id, for a new one in its place) }.
 	*/
 	static #status_items() {
 		const items = [];
-		const named = (item) => (item.elements || item.parts || []).map((id) => String(id).split('.')[0]).filter((id, index, list) => list.indexOf(id) === index && this.document.parts.some((part) => part.id === id));
+		const known = new Set();
+		for (const list of [this.document.parts, this.document.boards, this.document.jumpers])
+			for (const item of list) known.add(item.id);
+		const named = (item) => {
+			const names = [];
+			for (const element of item.elements || item.parts || []) {
+				const id = String(element).split('.')[0];
+				if (known.has(id) && !names.includes(id)) names.push(id);
+			}
+			return names;
+		};
 		const add = (kind, title, list) => {
 			for (const item of list) items.push({ kind: kind, title: title, lines: [item.message], names: named(item), dismiss: null });
 		};
@@ -2533,7 +2910,11 @@ class App {
 		if (Runner.place === "page" && !this.#page_note_dismissed) items.push({ kind: "notice", title: "Runs on this page", lines: [this.#page_note()], names: [], dismiss: () => this.#page_note_dismissed = true });
 		if (this.status.failure) add("error", "Stopped", [this.status.failure]);
 		add("error", "Not simulated", this.status.errors);
+		for (const id of Damage.ids()) items.push({ kind: "damage", title: id + " is damaged", lines: [Damage.text(id), Damage.note], names: [id], dismiss: null, replace: id });
 		add("warning", "Warning", this.status.warnings);
+		// The breadboard's (roadmap step 5.3): its ratings that were passed, at their worst since the last edit, and the mistakes on it. Halves of a split rail may be meant to be apart, so that is a note.
+		for (const [key, issue] of this.#overloads) items.push({ kind: "warning", title: "Breadboard", lines: [() => this.#overloads.has(key) ? this.#overloads.get(key).message : issue.message], names: named(issue), dismiss: null });
+		for (const mistake of this.compiled && this.compiled.bench ? this.compiled.bench.mistakes : []) add(mistake.kind === "split" ? "notice" : "warning", "Breadboard", [mistake]);
 		add("notice", "Note", this.status.notices);
 		// What Circuit.read repaired in the open circuit, or in the text pasted last: one note each, kept until dismissed or another circuit opens.
 		if (this.#load_notes.length) items.push({ kind: "notice", title: "Repaired when opened", lines: this.#load_notes, names: [], dismiss: () => this.#load_notes = [] });
@@ -2541,22 +2922,28 @@ class App {
 		return items;
 	}
 
-	// The status pill's list: each item with its message, Show (which selects the parts it names) and, for a note, Dismiss.
+	// The status pill's list: each item with its message, Show (which selects what it names), for a damaged part a new one and, for a note, Dismiss.
 	static #render_status_list(panel) {
 		const list = this.#make("div", { class: "status_list" }, []);
 		for (const item of this.#status_items()) {
 			const note = this.#make("div", { class: "status " + item.kind, role: item.kind === "error" ? "alert" : "status" }, [this.#make("strong", {}, [item.title])]);
-			for (const line of item.lines) note.append(this.#make('p', {}, [line]));
+			for (const line of item.lines) {
+				const text = this.#make('p', {}, [typeof line === "function" ? line() : line]);
+				note.append(text);
+				if (typeof line === "function") this.#live_fields.push({ element: text, read: line, text: text.textContent });
+			}
 			if (item.names.length) {
 				// Show selects, so it ends placing or measuring first, as a jump to a part does.
 				const show = this.#button("Show " + item.names.join(", "), () => {
 					Surfaces.close("status");
 					if (Editor.tool !== "select") Editor.set_tool("select");
+					this.#bring_in_sight(item.names);
 					Editor.select(item.names);
 				}, "Select them on the board");
 				show.classList.add("link");
 				note.append(show);
 			}
+			if (item.replace) note.append(this.#replace_button(item.replace));
 			if (item.dismiss) {
 				const dismiss = this.#button("Dismiss", () => {
 					item.dismiss();
@@ -2593,13 +2980,20 @@ class App {
 		search.value = picker.query;
 		const armed = this.#make("div", { class: "armed", role: "status", hidden: '' }, []);
 		const rail = this.#make("nav", { class: "picker_rail", "aria-label": "Categories" }, []);
-		for (const category of Library.categories()) {
-			const button = this.#make("button", { type: "button", "data-category": category.key }, []);
-			button.insertAdjacentHTML("afterbegin", Parts.icon(Parts.categories.find((item) => item.key === category.key).icon));
-			button.append(this.#make("span", {}, [category.label]));
-			button.addEventListener("click", () => this.#jump_to_category(category.key));
+		const jump = (key, label, icon) => {
+			const button = this.#make("button", { type: "button", "data-category": key }, []);
+			button.insertAdjacentHTML("afterbegin", icon);
+			button.append(this.#make("span", {}, [label]));
+			button.addEventListener("click", () => this.#jump_to_category(key));
 			rail.append(button);
+		};
+		for (const category of Library.categories()) {
+			let icon = null;
+			for (const item of Parts.categories)
+				if (item.key === category.key) icon = item.icon;
+			jump(category.key, category.label, Parts.icon(icon));
 		}
+		jump("breadboards", "Breadboards", this.#svg("breadboard"));
 		const list = this.#make("div", { class: "picker_list", id: "picker_list", role: "listbox", "aria-label": "Parts" }, []);
 		const details = this.#make("div", { class: "picker_details", role: "region", "aria-label": "The chosen part" }, []);
 		const main = this.#make("div", { class: "picker_main" }, [rail, list, details]);
@@ -2652,6 +3046,9 @@ class App {
 			const result = (type) => every.find((item) => item.type === type);
 			if (this.#recent.length) group("Recent", "recent", this.#recent.map(result));
 			for (const category of Library.categories()) group(category.label, category.key, category.types.map(result));
+			const boards = [];
+			for (const type of Breadboard.order) boards.push({ kind: "breadboard", type: type });
+			group("Breadboards", "breadboards", boards);
 		}
 		picker.active = Math.min(picker.active, Math.max(0, picker.tiles.length - 1));
 		this.#show_picker_choice(false);
@@ -2662,15 +3059,17 @@ class App {
 	static #picker_tile(result) {
 		const picker = this.#picker;
 		const index = picker.tiles.length;
-		const definition = Parts.types[result.type];
+		const breadboard = result.kind === "breadboard";
+		const definition = breadboard ? Breadboard.types[result.type] : Parts.types[result.type];
 		const tile = this.#make("button", { type: "button", class: "tile", role: "option", id: "picker_tile_" + index, tabindex: "-1", "aria-selected": "false" }, []);
-		tile.insertAdjacentHTML("afterbegin", Parts.icon(result.type));
+		tile.insertAdjacentHTML("afterbegin", breadboard ? this.#svg("breadboard") : Parts.icon(result.type));
 		let name = definition.label;
 		let detail = '';
 		if (result.kind === "board") {
 			name = result.id;
 			detail = "On the board";
 		}
+		else if (breadboard) detail = definition.holes + " holes";
 		else {
 			tile.dataset.part = result.type;
 			tile.dataset.values = JSON.stringify(result.values);
@@ -2717,7 +3116,7 @@ class App {
 		else elements.search.removeAttribute("aria-activedescendant");
 		if (tile && scroll) tile.element.scrollIntoView({ block: "nearest" });
 		elements.main.classList.toggle("details_open", picker.details && Surfaces.narrow);
-		this.#mark_category(tile ? Parts.types[tile.result.type].category : null);
+		this.#mark_category(tile ? tile.result.kind === "breadboard" ? "breadboards" : Parts.types[tile.result.type].category : null);
 		this.#render_picker_details();
 	}
 
@@ -2739,6 +3138,10 @@ class App {
 		if (!tile) return;
 		const result = tile.result;
 		const index = picker.active;
+		if (result.kind === "breadboard") {
+			this.#render_board_details(box, result.type, index);
+			return;
+		}
 		const definition = Parts.types[result.type];
 		const head = this.#make("div", { class: "details_head" }, []);
 		head.insertAdjacentHTML("afterbegin", Parts.icon(result.type));
@@ -2775,10 +3178,30 @@ class App {
 		if (details.values.length) section("Values, and the range each can take", [rows(details.values)]);
 		if (details.ratings.length && !definition.model) section("Ratings, from the part you pick", [rows(details.ratings)].concat(details.ratings.filter((field) => field.hint).map((field) => this.#make('p', { class: "about" }, [field.label + ": " + field.hint]))));
 		// The ratings, model, level and sources in the words of a part's fold (Panel.js), which shows them once it is placed.
-		if (definition.model) section(Panel.ratings_heading, [this.#detail_rows(details.ratings.map((rating) => ({ label: Panel.rating_label(rating), text: Units.format(rating.value, rating.unit) })))]);
+		if (definition.model && details.ratings.length) {
+			const ratings = [];
+			for (const rating of details.ratings) ratings.push({ label: Panel.rating_label(rating), text: Units.format(rating.value, rating.unit) });
+			section(Panel.ratings_heading, [this.#detail_rows(ratings), this.#make('p', { class: "about" }, [Panel.ratings_note])]);
+		}
 		section("Model", details.model.map((line) => this.#make('p', { class: "about" }, [Parts.line_text(line)])));
 		section("Level", [this.#make('p', { class: "about" }, [Panel.level_text(details.level)])]);
 		section(details.sources.length > 1 ? "Sources" : "Source", Panel.source_lines(details.sources).map((line) => this.#make('p', { class: "about" }, [line])));
+	}
+
+	// A breadboard's details in the picker (roadmap step 5.1): what its panel says of it once it is there (Breadboard.facts), and a button that adds it.
+	static #render_board_details(box, type, index) {
+		const definition = Breadboard.types[type];
+		const head = this.#make("div", { class: "details_head" }, []);
+		head.insertAdjacentHTML("afterbegin", this.#svg("breadboard"));
+		head.append(this.#make("div", {}, [this.#make("h3", {}, [definition.label]), this.#make('p', { class: "details_kind" }, ["BB  ·  Breadboards"])]));
+		const add = this.#button("Add " + definition.label, () => this.#pick_tile(index, false), "Put it on the breadboard view (Enter)");
+		add.classList.add("primary", "picker_action");
+		box.append(head, this.#make('p', { class: "details_summary" }, [definition.about]), add);
+		for (const [title, content] of [
+			["The board", this.#detail_rows(Breadboard.facts(type))],
+			["Model", this.#make('p', { class: "about" }, ["The holes of one strip are one node. " + Breadboard.parasitics_text(this.document.settings.parasitics)])],
+			["Source", this.#make('p', { class: "about" }, [definition.source + '.'])]
+		]) box.append(this.#make("section", { class: "details_section" }, [this.#make("h4", {}, [title]), content]));
 	}
 
 	// Below 840 px: back from the chosen part's details to the tiles, the chosen one focused.
@@ -2794,7 +3217,7 @@ class App {
 	/*
 		Picks a tile: its part is armed and the picker closes, so the focus goes back to the board, where Enter places it
 		and the arrows move it (on a touch screen this also closes the on-screen keyboard); picked from the keyboard,
-		its outline shows at once. A part on the board is shown instead. One that cannot be placed is not picked: its
+		its outline shows at once. A part on the board is shown instead, and a breadboard is added. One that cannot be placed is not picked: its
 		details say why.
 	*/
 	static #pick_tile(index, from_keyboard) {
@@ -2811,6 +3234,10 @@ class App {
 		Surfaces.close("picker");
 		if (result.kind === "board") {
 			this.jump_to(result.id);
+			return;
+		}
+		if (result.kind === "breadboard") {
+			this.#add_board(result.type);
 			return;
 		}
 		Editor.set_tool("place", result.type, result.values, result.name || null);
@@ -2963,6 +3390,17 @@ class App {
 			settings.temperature = value;
 			this.changed("edit");
 		}, "The circuit's, " + range + ", as SPICE's: every part follows it, but one held at its own (in its panel). The models scale from " + Units.format(Physics.spice_celsius, "celsius") + ", their nominal temperature (TNOM), as ngspice scales them. Changed, the circuit starts again from its operating point there; a sweep can step it.", null, range)]));
+		// Roadmap step 5.4: what a breadboard adds to the circuit, and, while it is off, that it is left out.
+		const contacts = this.#make("select", { "aria-label": "The breadboard's contacts and strips" }, []);
+		for (const [value, label] of [["ideal", "Ideal"], ["real", "With resistance and capacitance"]]) contacts.append(this.#make("option", { value: value }, [label]));
+		contacts.value = settings.parasitics ? "real" : "ideal";
+		contacts.addEventListener("change", () => {
+			settings.parasitics = contacts.value === "real";
+			this.changed("edit");
+		});
+		const left_out = this.#make('p', { class: "hint" }, []);
+		this.#live_fields.push({ element: left_out, read: () => Breadboard.parasitics_text(settings.parasitics) });
+		panel.append(this.#make("section", {}, [this.#make("label", { class: "field" }, [this.#make("span", {}, ["Breadboard"]), contacts]), left_out]));
 		const section = this.#make("section", {}, [this.#make("h2", {}, ["Simulation"])]);
 		section.append(this.#make('p', { class: "about" }, ["Analog engine, SPICE class (level 1): Modified Nodal Analysis, Newton-Raphson, trapezoidal and backward Euler integration with truncation error control, and a sparse LU in the style of KLU. Checked by the validation tests (Validate, in ⋯)."]));
 		const fields = [
@@ -3190,8 +3628,9 @@ class App {
 		part("Model", lines(section.model));
 		part("Level", lines([section.level]));
 		if (section.ranges.length) part(Panel.ranges_heading, [this.#detail_rows(section.ranges)]);
-		if (section.ratings.length) part(Panel.ratings_heading, [this.#detail_rows(section.ratings)]);
+		if (section.ratings.length) part(Panel.ratings_heading, [this.#detail_rows(section.ratings)].concat(lines([Panel.ratings_note])));
 		part(section.sources.length > 1 ? "Sources" : "Source", lines(section.sources));
+		if (section.drawn.length) part(Panel.drawn_heading, lines(section.drawn));
 		return fold;
 	}
 
@@ -3547,7 +3986,7 @@ class App {
 				}
 				const keys = Parts.caption_parts(editing.part).filter((piece) => piece.key).map((piece) => piece.key);
 				const next = keys[keys.indexOf(editing.field.key) + (event.shiftKey ? -1 : 1)];
-				if (next) this.edit_value(editing.part.id, next);
+				if (next) this.edit_value(editing.part.id, next, editing.view);
 				else this.#close_value_editor(false);
 				return;
 			}
@@ -3611,7 +4050,7 @@ class App {
 	static #place_value_editor() {
 		const editing = this.#value_editing;
 		if (!editing) return;
-		const layout = this.document.parts.includes(editing.part) ? Board.caption_layout(editing.part) : null;
+		const layout = this.document.parts.includes(editing.part) && Views.shows(editing.view) ? Views.caption(editing.view, editing.part) : null;
 		const piece = layout && layout.value ? layout.value.pieces.find((item) => item.key === editing.field.key) : null;
 		if (!piece) {
 			this.#close_value_editor(false);
@@ -3620,12 +4059,13 @@ class App {
 		const box = this.#elements.value_editor;
 		const half_width = box.offsetWidth / 2;
 		const half_height = box.offsetHeight / 2;
-		const free = this.free_area();
-		const x = Math.max(free.left + half_width + 6, Math.min(Board.width - free.right - half_width - 6, (piece.left + piece.right) / 2));
-		const y = Math.max(free.top + half_height + 24, Math.min(Board.height - free.bottom - half_height - 6, layout.value.y));
-		box.style.left = x + "px";
+		const camera = Views.camera(editing.view);
+		const free = Views.free_area(editing.view);
+		const x = Math.max(free.left + half_width + 6, Math.min(camera.width - free.right - half_width - 6, (piece.left + piece.right) / 2));
+		const y = Math.max(free.top + half_height + 24, Math.min(camera.height - free.bottom - half_height - 6, layout.value.y));
+		box.style.left = camera.left + x + "px";
 		box.style.top = y + "px";
-		box.classList.toggle("end", x > Board.width / 2);
+		box.classList.toggle("end", x > camera.width / 2);
 	}
 
 	/*

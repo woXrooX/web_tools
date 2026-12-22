@@ -242,9 +242,9 @@ function tests(lookup) {
 				const read = circuit.read(JSON.parse(JSON.stringify(document)));
 				checks.push(same("Saved and opened again", JSON.stringify(read.document), JSON.stringify(document)));
 				checks.push(same("Repairs", read.notes.join(' ') || "none", "none"));
-				checks.push(same("Its version", read.document.version, 5));
+				checks.push(same("Its version: 5, or later", read.document.version >= 5 ? "5 or later" : String(read.document.version), "5 or later"));
 				const old = circuit.read({ format: "circuit_simulator", version: 4, parts: [{ id: "R1", type: "resistor", x: 0, y: 0, values: { resistance: 100 } }, { id: "D1", type: "diode_1n4148", x: 8, y: 0 }], settings: { rate: 0.001 } });
-				checks.push(same("Version 4: the defaults", JSON.stringify([old.document.parts.map((part) => part.values), old.document.settings.temperature, old.document.sweep]), JSON.stringify([[{ resistance: 100, rating: 0.25, tc1: 0, tc2: 0, temperature: "circuit", own_temperature: 27 }, { temperature: "circuit", own_temperature: 27 }], 27, null])));
+				checks.push(same("Version 4: the defaults", JSON.stringify([old.document.parts.map((part) => part.values), old.document.settings.temperature, old.document.sweep]), JSON.stringify([[{ resistance: 100, rating: 0.25, tolerance: 5, tc1: 0, tc2: 0, temperature: "circuit", own_temperature: 27 }, { temperature: "circuit", own_temperature: 27 }], 27, null])));
 				checks.push(same("Version 4: repairs", old.notes.join(' ') || "none", "none"));
 				const drift = circuit.read({ format: "circuit_simulator", version: 5, parts: [{ id: "D1", type: "diode_1n4148", x: 0, y: 0, values: { temperature: 85 } }, { id: "D2", type: "led_red", x: 8, y: 0, values: { temperature: "60 °C" } }, { id: "D3", type: "led_red", x: 16, y: 0, values: { temperature: 900 } }], settings: { temperature: 1000 }, sweep: { inner: { part: "V1", value: "voltage", from: '0', to: 5, points: 11 } } });
 				checks.push(same("A number for a part's temperature", JSON.stringify(drift.document.parts.slice(0, 2).map((part) => part.values)), JSON.stringify([{ temperature: "own", own_temperature: 85 }, { temperature: "own", own_temperature: 60 }])));

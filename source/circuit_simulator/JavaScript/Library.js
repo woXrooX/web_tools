@@ -33,8 +33,10 @@
 	  3v3) lists a power symbol of that name. Otherwise the name is the type's default (Parts.default_name: the next free
 	  NET1, NET2 among the board's names, or VCC). A name a net cannot take is refused with the reason. When such a
 	  result is listed, no word gets a note: its words are the name.
+	- Breadboards (roadmap step 5.1) are found by the words of their names and "breadboard": "breadboard", "bb830", "breadboard half". A number
+	  alone is a value, never a board: "400" finds 400 Ω, "breadboard 400" the BB400.
 	Results are ranked by how well their words matched (#scores); values add nothing. Ties keep the library's order
-	(Parts.order). A query that is the name of a part on the board (R12, in any case) lists that part first; one that
+	(Parts.order), breadboards last. A query that is the name of a part on the board (R12, in any case) lists that part first; one that
 	begins names and has a digit (R1) lists those parts after the library's results.
 */
 class Library {
@@ -81,7 +83,7 @@ class Library {
 		The results for a query, best first, and notes on what in it could not be read: { results, notes }. parts: the
 		parts on the board. A result is { kind: "part", type, values, problem, score }, where values are the fields the
 		query set and problem says why it cannot be placed, or null, and for a named type name, the name it gets; or
-		{ kind: "board", id, type }. An empty query lists every part type, the recent ones first (recent: types, newest
+		{ kind: "board", id, type }, or for a breadboard { kind: "breadboard", type }. An empty query lists every part type, the recent ones first (recent: types, newest
 		first).
 	*/
 	static search(query, parts = [], recent = []) {
@@ -97,13 +99,15 @@ class Library {
 			if (result) library.push(result);
 		}
 		library.sort((a, b) => b.score - a.score || Parts.order.indexOf(a.type) - Parts.order.indexOf(b.type));
+		// The sort is stable, so of equal ones the parts come first.
+		const found = library.concat(this.#match_boards(tokens)).sort((a, b) => b.score - a.score);
 		const name = text.toLowerCase();
 		const exact = parts.filter((part) => part.id.toLowerCase() === name);
 		const begun = /\d/.test(name) ? parts.filter((part) => part.id.toLowerCase() !== name && part.id.toLowerCase().startsWith(name)) : [];
 		begun.sort((a, b) => this.#names.compare(a.id, b.id));
 		const board = (list) => list.map((part) => ({ kind: "board", id: part.id, type: part.type }));
 		const notes = library.some((result) => Parts.types[result.type].named) ? [] : this.#notes(tokens);
-		return { results: board(exact).concat(library, board(begun.slice(0, this.#board_limit))), notes: notes };
+		return { results: board(exact).concat(found, board(begun.slice(0, this.#board_limit))), notes: notes };
 	}
 
 	// The value fields of a type that a search sets (quick add's before step 2.8), in order: Parts.types[type].quick, or every value field.
@@ -184,7 +188,8 @@ class Library {
 		A part of another type in a placed part's place: the same grid point, rotation and flip, so its pins land where the
 		old one's were and its wires stay connected. It keeps the old id when the prefixes match (V1 stays V1), otherwise
 		takes the next free id of its own prefix. Its values are the new type's defaults; a named type keeps the old
-		part's name, when it had one, so the net keeps its name. null when the pins differ.
+		part's name, when it had one, so the net keeps its name. On a breadboard (roadmap step 5.1) it takes the old one's holes when its
+		leads sit the same way in the same order (Packages.same_leads); else it waits in the tray, as its pins would join other strips. null when the pins differ.
 	*/
 	static replacement(part, type, parts) {
 		if (!this.replacements(part.type).includes(type)) return null;
@@ -192,6 +197,7 @@ class Library {
 		if (Parts.types[type].prefix === Parts.types[part.type].prefix) created.id = part.id;
 		if (Parts.types[type].named && Parts.net_name(part) !== null) created.name = part.name;
 		Parts.orient(created, { rotation: part.rotation, flip: Boolean(part.flip) });
+		if (part.place && Packages.same_leads(part.type, type)) created.place = JSON.parse(JSON.stringify(part.place));
 		return created;
 	}
 
@@ -310,6 +316,24 @@ class Library {
 		const problem = this.#problem(type, values, assigned.cautions);
 		if (problem && score === 0) return null;
 		return { kind: "part", type: type, values: values, problem: problem, score: score };
+	}
+
+	// The breadboards of which every word of a query is a term (see the header): [{ kind: "breadboard", type, score }].
+	static #match_boards(tokens) {
+		const found = [];
+		for (const type of Breadboard.order) {
+			const entry = Breadboard.types[type];
+			const terms = { prefix: "bb", name: this.#split(entry.label), words: this.#split(entry.names + " solderless breadboards") };
+			let score = 0;
+			let every = true;
+			for (const token of tokens) {
+				const match = token.normal ? this.#match_word(token.normal, terms) : 0;
+				if (!match) every = false;
+				else if (!/^\d+$/.test(token.normal)) score += match;
+			}
+			if (every && score) found.push({ kind: "breadboard", type: type, score: score });
+		}
+		return found;
 	}
 
 	/*

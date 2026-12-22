@@ -1,15 +1,16 @@
 /*
 	circuit_simulator: the circuit document, its file format, the examples, and how a document becomes a netlist.
 
-	File format, version 5. A saved .json and every circuit kept in the browser (Store.js) hold the same document, read
-	by the same loader (read), and so does the clipboard (Clipboard.js), with only parts, wires, probes and notes. Units
-	are SI and positions are grid units. A missing field takes its default. The format for AI (Spec.js, roadmap step
-	2.10) explains this format to an AI, from the same definitions: change both together.
+	File format, version 6. A saved .json and every circuit kept in the browser (Store.js) hold the same document, read
+	by the same loader (read), and so does the clipboard (Clipboard.js), with only parts, wires, probes, notes, boards and
+	jumpers. Units are SI and positions are grid units, on the breadboard holes. A missing field takes its default. The
+	format for AI (Spec.js, roadmap step 2.10) explains this format to an AI, from the same definitions: change both
+	together.
 	format: "circuit_simulator". A file without it is not opened; one with that name written another way, as
 	"Circuit Simulator", is (recognized), and read notes it.
 	version: the version of this format the file was written in (see "Versions"). Default 1.
 	name: text, optional. Save writes it; Open names the new circuit after it, or after the file when it is missing.
-	parts: a list of { id, type, x, y, rotation, flip, values, name, series }.
+	parts: a list of { id, type, x, y, rotation, flip, values, name, series, place }.
 	part type: a key of Parts.types; read also takes another name of a type that no other type has (see "Drift" below).
 	Since roadmap step 2.6, potentiometer, trimmer and variable_resistor too, whose values hold their wiper's place,
 	position, in percent (0 to 100); a reader older than that leaves them out and says so, as for any type it does not
@@ -42,6 +43,14 @@
 	"E24", "E48", "E96" or "E192". Left out when it has none. Default none. It changes nothing in the simulation, and
 	the value need not be one of the series' values: the value is simulated exactly as stored. Since roadmap step
 	2.5, in version 3: an optional field, which an older reader drops, reading the same circuit.
+	part place: where the part is on the breadboard (roadmap step 5.1), in whole holes of 2.54 mm; left out for one that is
+	not on it. x, y and rotation above are its place in the schematic, which every part has. Since version 6. What it
+	holds follows how the type sits there (Packages.js, mount): a part with bent leads, { leads }, the hole of each of its
+	leads, [x, y], in its terminals' order; a rigid package, as a transistor or a chip, { x, y, rotation }, the hole of
+	its pin 1 and its quarter turns clockwise (0 to 3, default 0); a battery, source or instrument, which lies beside the
+	board, { x, y, leads }, its corner at the top left (default: a free place beside the board its first lead is on) and each
+	lead's hole, or null for a lead that hangs free; a ground symbol, net label or power symbol, { leads } with one hole, whose strip it names. read takes a hole's name for its
+	[x, y], "BB1 A12" or "BB1 top+ 12" in any case (Breadboard.read_hole), and hole, a name, for x and y. A place it cannot read is left out, with a note.
 	wires: a list of { id, points }. id: text, unique; default W and the next free number. points: two or more [x, y] integers, joined by straight segments. Repeated points, and points in the middle of a straight run, are dropped.
 	probes: a list of probes, each a quantity the scope draws (roadmap step 3.1). id: text, unique; default P and the
 	next free number. kind: "voltage" (the default; Save leaves it out), "current" or "power". Since version 4:
@@ -58,15 +67,24 @@
 	free number. x and y: integers, the grid point at the top left of its text. text: 1 to note_limit (2,000)
 	characters, lines split by \n, with no blank space at its start or end; a note without text is left out. Notes are
 	no part of the circuit. Default []. Since version 3.
-	settings: { rate, dots, voltages, current_scale, temperature, options }.
+	boards: the breadboards, a list of { id, type, x, y, rotation } (roadmap step 5.1). type: a key of Breadboard.types, or
+	another name of one. id: text, unique; default BB and the next free number. x and y: integers, the place of its column 1
+	in its top row, in holes, by default under the boards before it; rotation: quarter turns clockwise about that hole, 0 to 3. Default []. Since version 6.
+	jumpers: the jumper wires, a list of { id, from, to, color } (roadmap step 5.1). from and to: the holes of its two ends,
+	[x, y] or a hole's name as above. color: its insulation's, one of Breadboard.jumper_colors, default the first; it
+	changes nothing in the circuit. id: text, unique; default J and the next free number. Default []. Since version 6.
+	settings: { rate, dots, voltages, current_scale, temperature, shown, parasitics, options }.
 	settings rate: circuit seconds per wall-clock second, above 0. Default 1e-3.
 	settings dots: current dots on the wires, true or false. Default true.
 	settings voltages: every node's voltage on the board, true or false. Default false.
 	settings current_scale: amperes, above 0. Dots move |I| / current_scale grid squares per wall-clock second. Default 5e-3.
 	settings temperature: the circuit's temperature in °C (roadmap step 3.4), from Parts.temperatures.min to max (-200
 	to 400), as SPICE's TEMP: every part is simulated at it but one at its own. Default 27, SPICE's. Since version 5.
+	settings shown: which view is on the screen (roadmap step 5.1), "schematic" (the default), "breadboard" or "both", side by side where the screen is wide enough. Since version 6.
+	settings parasitics: true to simulate the breadboard's contact resistance and the capacitance between its strips (roadmap step 5.4; Breadboard.parasitics), false (the default) for ideal strips. It changes nothing for what is not on a breadboard. Since version 6.
 	settings options: only the engine tolerances that differ from Engine.defaults, each above 0: reltol (no unit), vntol (V), abstol (A), chgtol (C), gmin (S), trtol (no unit). Defaults are not stored, so a change of default reaches old circuits.
 	view: { x, y, zoom }, or null to fit the circuit to the screen. x and y: CSS pixels, where the world's origin is on the screen. zoom: screen pixels per world unit, above 0 (a grid square is Background.grid world units). Default null.
+	bench_view: the same for the breadboard view (roadmap step 5.1), a hole being Bench.grid world units. Default null. Since version 6.
 	sweep: the DC sweep or curve tracer last set up for the circuit (roadmap step 3.3; Curves.js), or null for none.
 	Default null. Since version 5. { trace, inner, outer }:
 	sweep trace: absent for a DC sweep of the circuit itself; for the curve tracer, { part, resistance }: the id of a
@@ -108,6 +126,9 @@
 	temperature coefficients and the sweep. A version 4 reader would simulate every part at 27 °C with no coefficient,
 	another circuit, without a word, as it reads no setting it does not know; with version 5 it says the file is newer.
 	A version 4 file has none of them: every part at 27 °C, the default, so its migration changes nothing.
+	Version 6 (roadmap steps 5.1 and 5.4) adds the breadboard: boards, jumpers, the parts' places on it, the view shown and
+	the parasitics. A version 5 reader would leave them out, with the connections they make, and so read another
+	circuit; with version 6 it says the file is newer. A version 5 file has none of them, so its migration changes nothing.
 
 	Connections (connections, used by compile and by the editor): a wire is one conductor, so all its points are one
 	node. A part terminal or a wire's vertex (an end or a corner) that lies anywhere on a wire joins it, so a wire's end
@@ -117,10 +138,13 @@
 	three or more connections meet, the board draws a junction dot (junctions); a crossing has none.
 	Names (roadmap step 2.4): the terminals of every net label and power symbol with the same name join, wherever they
 	are, as if one ideal wire ran between them. Only an exact match joins: case and spaces count.
+	Breadboard (roadmap step 5.1): the strips and jumpers of a breadboard join what is in their holes, by the rules of
+	Breadboard.wiring. compile joins those connections and the schematic's into one netlist; connections gives the schematic's alone.
 	Every node touched by a ground symbol is node 0; a name never makes a net ground. A part with a terminal that touches
 	no other part's terminal (ground symbols, net labels and power symbols are no parts here: they carry no current) and
 	no ground carries no current (Kirchhoff's current law at that open end), so it is left out of the netlist and
-	reported, not simulated. A marker that touches nothing at all, no wire and no terminal, is lone: it connects nothing
+	reported, not simulated; with the breadboard's parasitics on, an end alone in a strip has the strip's capacitance
+	(#held_ends). A marker that touches nothing at all, no wire and no terminal, is lone: it connects nothing
 	there, and is reported.
 	Potentiometers (roadmap step 2.6): a part of three terminals carries current between any two of them that reach
 	something, so it is left out only when fewer than two do. An open end of it is a node of its own, which only its
@@ -137,7 +161,9 @@
 	the ground symbols of node 0, are joined in this graph by hidden links: from each ground symbol's point to one
 	ground hub, and from each named marker's point to the hub of its name. Current that leaves a piece through a label
 	or a ground symbol is then counted where it leaves, and the split between two of them on one piece is not
-	determined, as in a loop of wires.
+	determined, as in a loop of wires. A connection that only the other view has (its dashed line, Breadboard.js) is a
+	hidden link too, from one of its ends to the other, and the breadboard has a flow graph of its own, of its leads and
+	jumpers. With the breadboard's parasitics on, its currents are the simulated ones.
 */
 class Circuit {
 	/////////////////////////// Static
@@ -145,13 +171,16 @@ class Circuit {
 	/////////// Variables
 
 	static format = "circuit_simulator";
-	static version = 5;
+	static version = 6;
 
 	// What a probe can read (roadmap step 3.1; see the format above), and the unit of each.
 	static probe_kinds = ["voltage", "current", "power"];
 	static probe_units = { voltage: "volt", current: "ampere", power: "watt" };
 
-	static settings_defaults = { rate: 1e-3, dots: true, voltages: false, current_scale: 5e-3, temperature: Physics.spice_celsius };
+	static settings_defaults = { rate: 1e-3, dots: true, voltages: false, current_scale: 5e-3, temperature: Physics.spice_celsius, shown: "schematic", parasitics: false };
+
+	// Which views a circuit can show (roadmap step 5.1; see "settings shown" in the format), the first the default.
+	static views = ["schematic", "breadboard", "both"];
 
 	// What a sweep's scale can be (see "sweep" in the format), the first the default.
 	static sweep_scales = ["linear", "log"];
@@ -181,7 +210,11 @@ class Circuit {
 		{ id: "astable", name: "555 timer: an oscillator", about: "A TLC555 as its datasheet's astable circuit: C1 charges through R1 and R2 to 2/3 of 5 V and empties through R2 to 1/3 (P2), again and again, and the output (P1) lights D1 while it is low. Select U1 and run: its panel puts its frequency, duty cycle and high time beside what the datasheet's formulas give, 687.1 Hz, 52.38 % and 762.3 µs, with the difference.", build: () => Circuit.#astable_example() },
 		{ id: "monostable", name: "555 timer: one pulse", about: "A TLC555 as its datasheet's monostable circuit: each time V2 pulls TRIG (P1) low, C1 charges through R1 (P2) and the output (P3) stays high until it reaches 2/3 of 5 V, then U1 empties it. Select U1 and run: its high time stands beside the datasheet's 1.1 R C, 1.1 ms.", build: () => Circuit.#monostable_example() },
 		{ id: "opamps", name: "Op-amps, ideal and LM741", about: "The same inverting amplifier twice, 1 kΩ and 10 kΩ, a gain of −10, fed 1 V at 20 kHz. The ideal op-amp, P2, gives 10 V each way. The LM741, P3, cannot: its output moves at most about 0.3 V in a microsecond (its slew rate), so it draws a triangle of about 3.9 V. Set V1 to 100 Hz and the two agree within 25 mV.", build: () => Circuit.#opamp_example() },
-		{ id: "sources", name: "Controlled and behavioral sources", about: "B1 squares the voltage of the net IN, by its expression V(IN) * V(IN): a 1 V sine at 1 kHz comes out as 0 to 1 V at 2 kHz. E1 gives −2 times IN. F1 doubles the 5 mA that V2 and R3 send through its control: 10 mA through R4, which drops 1 V. Tap an expression or a gain on the board to change it.", build: () => Circuit.#source_example() }
+		{ id: "sources", name: "Controlled and behavioral sources", about: "B1 squares the voltage of the net IN, by its expression V(IN) * V(IN): a 1 V sine at 1 kHz comes out as 0 to 1 V at 2 kHz. E1 gives −2 times IN. F1 doubles the 5 mA that V2 and R3 send through its control: 10 mA through R4, which drops 1 V. Tap an expression or a gain on the board to change it.", build: () => Circuit.#source_example() },
+		{ id: "two_views", name: "Schematic and breadboard", about: "One circuit in two views: a 9 V battery, a switch, 470 Ω and a red LED, as a schematic and on a BB400 breadboard. One netlist is behind both, so a part, a value or a tap on S1 in one is the same in the other: closed, D1 carries 16.3 mA. The dashed line on the breadboard is a connection that only the schematic has yet, from R1 to D1. Draw a jumper there with the Wire tool, and it goes; delete a jumper, and another shows. B switches between the views, or shows both on a wide screen.", build: () => Circuit.#two_views_example() },
+		{ id: "flasher", name: "555 flasher on a breadboard", about: "A TLC555 on a BB830 flashes a red LED about once a second: C1 charges through R1 and R2 to 2/3 of 5 V and empties through R2 to 1/3 (P2), and the output (P1) feeds D1 through R3, 9.4 mA while it is high. The resistors' bands are their values by IEC 60062: R1, 10 kΩ ±5 %, is brown, black, orange and gold. Select U1 and run: its panel puts its 0.988 Hz and 53.4 % beside what the datasheet's formulas give.", build: () => Circuit.#flasher_example() },
+		{ id: "mistakes", name: "Mistakes on a breadboard", about: "Five mistakes, each doing what it really would; the list at the top names them. D1 is an LED with no resistor: only PS1's current limit stops it, at 100 mA, past its 30 mA, so it is damaged. C1 is the wrong way round, with 5 V where it stands 1.5 V. J5 shorts the 9 V battery, whose own resistance limits it to 5.3 A, more than the contacts' 2 A. R1's lead misses the rail's holes, so D2 stays dark, and D2 shares a hole with J3. Select D1 or C1 to read why it is damaged and to put in a new one.", build: () => Circuit.#mistakes_example() },
+		{ id: "parasitics", name: "Capacitance between a breadboard's strips", about: "A 5 V edge of 10 ns drives 1 kΩ in one strip (P1), and the strips beside it pick it up through the 2.5 pF between neighbours: P2, which 10 kΩ holds at ground, jumps 3.42 V, and P3, which 100 Ω holds, only 125 mV. This circuit has the setting Breadboard, under the time at the top, on resistance and capacitance: values measured on real boards. Set it to Ideal, and the edge reaches neither.", build: () => Circuit.#parasitics_example() }
 	];
 
 	// #migrations[n] turns a document of version n into version n + 1 (see "Versions").
@@ -193,7 +226,9 @@ class Circuit {
 		// Version 4 adds the probes' kinds, and a version 3 file has voltage probes only: nothing changes.
 		3: (data) => data,
 		// Version 5 adds temperatures, temperature coefficients and the sweep, and a version 4 file has none of them: nothing changes.
-		4: (data) => data
+		4: (data) => data,
+		// Version 6 adds the breadboard, and a version 5 file has none: nothing changes.
+		5: (data) => data
 	};
 
 	// The notes on the boards of the examples DC sweep and Temperature (roadmap steps 3.3 and 3.4), whose numbers Tests/sweep.js checks against the engine.
@@ -211,7 +246,7 @@ class Circuit {
 	static #option_keys = ["reltol", "vntol", "abstol", "chgtol", "gmin", "trtol"];
 
 	// The keys of a part in a file (see the format above). read leaves any other key out, and says so, unless it names a value.
-	static #part_keys = ["id", "type", "x", "y", "rotation", "flip", "values", "name", "series"];
+	static #part_keys = ["id", "type", 'x', 'y', "rotation", "flip", "values", "name", "series", "place"];
 
 	// Keys a file may give a net label's or power symbol's name under (roadmap step 2.10): read, in this order, when name is missing.
 	static #name_keys = ["label", "net", "net_name", "text"];
@@ -220,7 +255,7 @@ class Circuit {
 	/////////// APIs
 
 	static empty() {
-		return { format: this.format, version: this.version, parts: [], wires: [], probes: [], notes: [], settings: Object.assign({ options: {} }, this.settings_defaults), view: null, sweep: null };
+		return { format: this.format, version: this.version, parts: [], wires: [], probes: [], notes: [], boards: [], jumpers: [], settings: Object.assign({ options: {} }, this.settings_defaults), view: null, bench_view: null, sweep: null };
 	}
 
 	/*
@@ -266,6 +301,12 @@ class Circuit {
 		const components = !Array.isArray(source.parts) && Array.isArray(source.components);
 		if (components) notes.push("Its parts were under “components” and were read as parts.");
 
+		// The breadboards first (roadmap step 5.1), so that a part's place can name a hole.
+		const unknown_boards = new Set();
+		const misplaced = [];
+		const recolored = [];
+		let broken_jumpers = 0;
+
 		const unknown_types = new Set();
 		// Names that several types have (Parts.type_named), so the part was left out: "V (DC voltage, Pulse voltage or Sine voltage)".
 		const ambiguous = new Set();
@@ -305,11 +346,42 @@ class Circuit {
 			unreadable.add(owner);
 			return 0;
 		};
+		// Quarter turns clockwise, 0 to 3; a multiple of 90 outside them is degrees. Either is brought within them, and noted.
+		const quarters = (value, owner) => {
+			const rotation = integer(value, owner);
+			if (rotation >= 0 && rotation <= 3) return rotation;
+			const in_degrees = rotation % 90 === 0;
+			const kept = ((in_degrees ? rotation / 90 : rotation) % 4 + 4) % 4;
+			if (in_degrees) degrees.push(owner + ' ' + rotation + "° as " + kept);
+			else turned.push(owner + ' ' + rotation + " as " + kept);
+			return kept;
+		};
 		const keep_id = (item, items, fallback) => {
 			const id = item.id;
 			if (typeof id === "string" && id && !items.some((other) => other.id === id)) return id;
 			if (id !== undefined) renamed.push(String(id) + " became " + fallback);
 			return fallback;
+		};
+
+		for (const item of Array.isArray(source.boards) ? source.boards : []) {
+			if (!item || typeof item !== "object") continue;
+			const type = Breadboard.type_named(item.type);
+			if (!type) {
+				unknown_boards.add(String(item.type));
+				continue;
+			}
+			const id = keep_id(item, document.boards, this.next_board_id(document));
+			if (type !== item.type) type_names.push(id + " “" + item.type + "” as " + Breadboard.types[type].label);
+			// One given no place lies under the boards before it.
+			const spot = item.x === undefined && item.y === undefined ? Placing.board_spot(document, type) : { x: integer(item.x, id), y: integer(item.y, id) };
+			document.boards.push({ id: id, type: type, x: spot.x, y: spot.y, rotation: quarters(item.rotation, id) });
+		}
+		// The batteries and instruments given no place of their own: { part, leads }. They are laid out once every other part has its place.
+		const beside = [];
+		// A point of the breadboard: [x, y] or a hole's name; null when it is neither.
+		const hole = (value, owner) => {
+			if (Array.isArray(value) && value.length === 2) return [integer(value[0], owner), integer(value[1], owner)];
+			return typeof value === "string" ? Breadboard.read_hole(document, value) : null;
 		};
 
 		for (const item of components ? source.components : Array.isArray(source.parts) ? source.parts : []) {
@@ -329,19 +401,7 @@ class Circuit {
 			const part = Parts.create(type, integer(item.x, label), integer(item.y, label), document.parts);
 			part.id = keep_id(item, document.parts, part.id);
 			if (type !== item.type) type_names.push(part.id + " “" + item.type + "” as " + definition.label);
-			// Quarter turns clockwise; a multiple of 90 outside 0 to 3 is degrees.
-			const rotation = integer(item.rotation, label);
-			if (rotation >= 0 && rotation <= 3) {
-				part.rotation = rotation;
-			}
-			else if (rotation % 90 === 0) {
-				part.rotation = (rotation / 90 % 4 + 4) % 4;
-				degrees.push(part.id + ' ' + rotation + "° as " + part.rotation);
-			}
-			else {
-				part.rotation = (rotation % 4 + 4) % 4;
-				turned.push(part.id + ' ' + rotation + " as " + part.rotation);
-			}
+			part.rotation = quarters(item.rotation, part.id);
 			if (item.flip === true) part.flip = true;
 			else if (item.flip !== undefined && item.flip !== false) reset.push(part.id + " flip");
 			if (item.series !== undefined && Parts.series_field(type) && Series.known(item.series)) part.series = item.series;
@@ -443,7 +503,36 @@ class Circuit {
 					if (name !== given_name) tidied.push(part.id);
 				}
 			}
+			if (item.place !== undefined && item.place !== null) {
+				const place = this.#place(part, item.place, { hole: hole, integer: integer, quarters: quarters });
+				if (!place) misplaced.push(part.id);
+				else if (place.x === null) beside.push({ part: part, leads: place.leads });
+				else part.place = place;
+			}
 			document.parts.push(part);
+		}
+		for (const { part, leads } of beside) {
+			let point = null;
+			for (const lead of leads) {
+				const found = lead && !point ? Breadboard.hole_at(document, lead[0], lead[1]) : null;
+				if (found) point = { at: lead, hole: found };
+			}
+			// Beside the board that its first wire in a hole leads to; one with none, above the start of the plane.
+			const spot = point ? Placing.beside(document, part, point) : Placing.clear(document, part, 0, -Math.ceil(Packages.form(part).height / Packages.pitch) - 4);
+			part.place = Object.assign(spot, { leads: leads });
+		}
+		for (const item of Array.isArray(source.jumpers) ? source.jumpers : []) {
+			const label = item && typeof item === "object" && typeof item.id === "string" && item.id ? item.id : "a jumper";
+			const from = item && typeof item === "object" ? hole(item.from, label) : null;
+			const to = item && typeof item === "object" ? hole(item.to, label) : null;
+			if (!from || !to || (from[0] === to[0] && from[1] === to[1])) {
+				broken_jumpers++;
+				continue;
+			}
+			const jumper = { id: keep_id(item, document.jumpers, this.next_jumper_id(document)), from: from, to: to, color: Breadboard.jumper_colors[0] };
+			if (Breadboard.jumper_colors.includes(item.color)) jumper.color = item.color;
+			else if (item.color !== undefined) recolored.push(jumper.id);
+			document.jumpers.push(jumper);
 		}
 
 		let broken_wires = 0;
@@ -536,14 +625,18 @@ class Circuit {
 		setting("voltages", (value) => typeof value === "boolean");
 		setting("current_scale", (value) => Number.isFinite(value) && value > 0);
 		setting("temperature", (value) => Number.isFinite(value) && value >= Parts.temperatures.min && value <= Parts.temperatures.max);
+		setting("shown", (value) => this.views.includes(value));
+		setting("parasitics", (value) => typeof value === "boolean");
 		const options = settings.options && typeof settings.options === "object" ? settings.options : {};
 		for (const key of this.#option_keys) {
 			if (options[key] === undefined) continue;
 			if (Number.isFinite(options[key]) && options[key] > 0) document.settings.options[key] = options[key];
 			else ignored.push(key);
 		}
-		const view = source.view;
-		if (view && Number.isFinite(view.x) && Number.isFinite(view.y) && Number.isFinite(view.zoom) && view.zoom > 0) document.view = { x: view.x, y: view.y, zoom: view.zoom };
+		for (const key of ["view", "bench_view"]) {
+			const view = source[key];
+			if (view && Number.isFinite(view.x) && Number.isFinite(view.y) && Number.isFinite(view.zoom) && view.zoom > 0) document[key] = { x: view.x, y: view.y, zoom: view.zoom };
+		}
 		// The sweep (roadmap step 3.3): kept when its fields are of their kinds (see the format), else left out with a note.
 		const sweep = source.sweep === undefined || source.sweep === null ? null : this.#sweep(source.sweep);
 		if (sweep) document.sweep = sweep;
@@ -579,6 +672,10 @@ class Circuit {
 		if (tidied_notes.length) notes.push("These notes had blank space at their start or end, or Windows line breaks, which were tidied: " + tidied_notes.join(", ") + '.');
 		if (ignored.length) notes.push("These settings were unreadable and kept their defaults: " + ignored.join(", ") + '.');
 		if (unswept) notes.push("Its sweep was not one this tool can read, so it was left out.");
+		if (unknown_boards.size) notes.push("Breadboards of types this version does not know were left out: " + Array.from(unknown_boards).join(", ") + '.');
+		if (misplaced.length) notes.push("These parts' places on the breadboard were unreadable or named no hole of it, so they lie beside it: " + misplaced.join(", ") + '.');
+		if (broken_jumpers) notes.push(broken_jumpers + (broken_jumpers === 1 ? " jumper had" : " jumpers had") + " no two holes for its ends and " + (broken_jumpers === 1 ? "was" : "were") + " left out.");
+		if (recolored.length) notes.push("These jumpers' colors were not one of " + Breadboard.jumper_colors.join(", ") + ", so they are " + Breadboard.jumper_colors[0] + ": " + recolored.join(", ") + '.');
 		return { document: document, name: name, notes: notes };
 	}
 
@@ -625,6 +722,14 @@ class Circuit {
 
 	static next_probe_id(document) {
 		return this.#free_id('P', document.probes);
+	}
+
+	static next_board_id(document) {
+		return this.#free_id("BB", document.boards);
+	}
+
+	static next_jumper_id(document) {
+		return this.#free_id('J', document.jumpers);
 	}
 
 	// Points without repeats or points in the middle of a straight run.
@@ -744,9 +849,20 @@ class Circuit {
 		spaces, and ground's names on a net that is not ground (see #names). The netlist's temperature is the circuit's,
 		in kelvin (roadmap step 3.4), and temperature_warnings, in the same shape, names each part whose temperature is
 		outside its datasheet's range (Parts.temperature_issue).
+		Breadboards (roadmap step 5.1): the netlist joins what the schematic joins and what the breadboard does. missing is
+		the schematic's dashed lines, the connections only the breadboard has ([{ a, b, from, to }], Breadboard.wiring), and
+		bench the breadboard's own maps, or null when nothing is on it and it is not shown: wiring's, with components,
+		its flow graph; node_of, Map(a node of the breadboard -> its node in the netlist, -1 for none); mistakes
+		(Breadboard.mistakes); and contacts, with parasitics on, Map(segment index -> the ids of the elements of its contacts).
+		With parasitics on (roadmap step 5.4) each lead in a hole has a node of its own behind its contact, so the points of
+		one net differ a little in voltage: a point of the schematic shows its own lead's, and a wire that of the first part on it.
 	*/
 	static compile(document) {
-		const { find, points, segments, terminals } = this.connections(document);
+		const drawn = this.connections(document);
+		const { points, segments, terminals } = drawn;
+		const bench = Breadboard.in_use(document) || document.settings.shown !== "schematic" ? Breadboard.wiring(document, drawn) : null;
+		const real = bench && document.settings.parasitics && Breadboard.in_use(document) ? Breadboard.parasitic(document, drawn, bench) : null;
+		const find = bench ? bench.find : drawn.find;
 
 		// Nodes: ground first, then every other connection that touches a part. Markers' terminals are no connection to a part.
 		const ground_roots = new Set();
@@ -759,6 +875,14 @@ class Circuit {
 		const node_of_root = new Map();
 		for (const root of ground_roots) node_of_root.set(root, 0);
 		let count = 1;
+		// With parasitics, the nodes behind the contacts, by their roots in Breadboard.parasitic; the net's own node is then that of its first lead.
+		const own_nodes = new Map();
+		if (real && real.ground !== null) own_nodes.set(real.ground, 0);
+		const number = (root) => {
+			if (!own_nodes.has(root)) own_nodes.set(root, count++);
+			return own_nodes.get(root);
+		};
+		const held = real ? this.#held_ends(document, bench, find, touches, ground_roots) : null;
 		const part_nodes = new Map();
 		const part_elements = new Map();
 		const open_parts = [];
@@ -767,31 +891,43 @@ class Circuit {
 			if (Parts.types[part.type].marker) continue;
 			const roots = Parts.terminals(part).map(([x, y]) => find(this.key(x, y)));
 			const open = roots.filter((root) => touches.get(root) < 2 && !ground_roots.has(root)).length;
-			if (open && roots.length - open < 2) {
+			if (open && roots.length - open < 2 && !(held && held.has(part.id))) {
 				open_parts.push(part.id);
 				continue;
 			}
-			const nodes = roots.map((root) => {
-				if (!node_of_root.has(root)) node_of_root.set(root, count++);
-				return node_of_root.get(root);
-			});
+			const nodes = [];
+			for (let index = 0; index < roots.length; index++) {
+				const own = real ? number(real.pin(part.id, index)) : -1;
+				if (!node_of_root.has(roots[index])) node_of_root.set(roots[index], real ? own : count++);
+				nodes.push(real ? own : node_of_root.get(roots[index]));
+			}
 			part_nodes.set(part.id, nodes);
 			// A track whose two ends are on one net is left out (see "Potentiometers" above).
 			const list = Parts.elements(part, nodes).filter((element) => element.kind !== "track" || element.nodes[0] !== element.nodes[1]);
 			part_elements.set(part.id, list);
 			elements.push(...list);
 		}
-		this.#design(elements);
+		this.#design(elements, real ? this.#nets_of(part_nodes, terminals, find) : null);
 		const node_of = new Map();
 		const group_of = new Map();
 		for (const key of points.keys()) {
 			const root = find(key);
-			node_of.set(key, node_of_root.has(root) ? node_of_root.get(root) : -1);
+			let node = node_of_root.has(root) ? node_of_root.get(root) : -1;
+			if (real && node >= 0) {
+				const own = own_nodes.get(real.point(key));
+				if (own !== undefined) node = own;
+			}
+			node_of.set(key, node);
 			group_of.set(key, root);
 		}
+		const contacts = real ? real.elements((node) => node_of_root.has(bench.net(node)), number) : null;
+		if (contacts) elements.push(...contacts.elements);
 
 		// The flow graph of each node: its wire segments, with the bridges marked and a spanning tree to sum currents on.
-		const components = this.#components(segments, terminals, node_of, part_nodes);
+		const missing = bench ? bench.drawn_missing : [];
+		const links = this.#marker_links(terminals);
+		for (const line of missing) links.push([line.a, line.b]);
+		const components = this.#components(segments, links, terminals, node_of, part_nodes);
 		const names = this.#names(document, terminals, segments, find, ground_roots, node_of_root);
 		this.#bind(document, elements, part_elements, names.names, node_of_root);
 		const netlist = Spice.numbered(count, elements);
@@ -805,7 +941,12 @@ class Circuit {
 			const issue = part_nodes.has(part.id) ? Parts.temperature_issue(part, celsius) : null;
 			if (issue) temperature_warnings.push({ message: issue, nodes: [], elements: [part.id] });
 		}
-		return Object.assign({ netlist: { node_count: netlist.node_count, elements: netlist.elements, temperature: Physics.kelvin(celsius) }, node_of: node_of, group_of: group_of, part_nodes: part_nodes, part_elements: part_elements, open_parts: open_parts, segments: segments, components: components, has_ground: ground_roots.size > 0, temperature_warnings: temperature_warnings }, names);
+		if (bench) this.#finish_bench(document, bench, part_nodes, (node) => {
+			const own = real ? own_nodes.get(real.node(node)) : undefined;
+			if (own !== undefined) return own;
+			return node_of_root.has(bench.net(node)) ? node_of_root.get(bench.net(node)) : -1;
+		}, contacts);
+		return Object.assign({ netlist: { node_count: netlist.node_count, elements: netlist.elements, temperature: Physics.kelvin(celsius) }, node_of: node_of, group_of: group_of, part_nodes: part_nodes, part_elements: part_elements, open_parts: open_parts, segments: segments, components: components, has_ground: ground_roots.size > 0, temperature_warnings: temperature_warnings, missing: missing, bench: bench }, names);
 	}
 
 	/*
@@ -814,10 +955,12 @@ class Circuit {
 		percent. TLC555 datasheet, Rev. K, 6.3.2: high for 0.693 (RA + RB) C and low for 0.693 RB C, with RA from the supply
 		to the discharge pin, RB from there to the threshold and trigger pins and C from them to ground; 6.3.1: high for
 		1.1 RA C, with RA from the supply to the discharge and threshold pins and C from them to ground. Another circuit, or
-		one with more than one such part in a place, gets none.
+		one with more than one such part in a place, gets none. nets: with a breadboard's contacts between the nodes of one
+		net (roadmap step 5.4), Map(node -> net), and the circuit is read by its nets; else null.
 	*/
-	static #design(elements) {
-		const joins = (element, a, b) => (element.nodes[0] === a && element.nodes[1] === b) || (element.nodes[0] === b && element.nodes[1] === a);
+	static #design(elements, nets) {
+		const net = (node) => nets && nets.has(node) ? nets.get(node) : node;
+		const joins = (element, a, b) => (net(element.nodes[0]) === a && net(element.nodes[1]) === b) || (net(element.nodes[0]) === b && net(element.nodes[1]) === a);
 		// The value of the one part of a kind between two pins, or 0.
 		const between = (owner, kind, key, a, b) => {
 			let value = 0;
@@ -831,7 +974,9 @@ class Circuit {
 		};
 		for (const element of elements) {
 			if (element.kind !== "timing") continue;
-			const [ground, trigger, , , , threshold, discharge, supply] = element.pins;
+			const pins = [];
+			for (const pin of element.pins) pins.push(net(pin));
+			const [ground, trigger, , , , threshold, discharge, supply] = pins;
 			const capacitance = between(element.part, "capacitor", "capacitance", threshold, ground);
 			const first = between(element.part, "resistor", "resistance", supply, discharge);
 			if (!capacitance || !first) continue;
@@ -912,6 +1057,44 @@ class Circuit {
 		let value = terms[0].sign * quantity(terms[0]);
 		for (let index = 1; index < terms.length; index++) value += terms[index].sign * quantity(terms[index]);
 		return value;
+	}
+
+	/*
+		The absolute maximum ratings the simulation watches while it runs (roadmap step 5.3; Simulation.js), of every part
+		in the netlist that has any (Parts.limits): [{ part, index, terms, way, threshold, window }]. index: the rating's
+		place in Parts.limits(part). terms: what it reads, a sum as probe_terms gives one. way and window: as Parts.limits
+		has them. threshold: the least that passes it, the rating, its margin and the engine's own tolerance of a voltage
+		or a current that size, twice that of a power, which is their product, so that rounding never damages a part.
+	*/
+	static limits(compiled, document) {
+		const options = Object.assign({}, Engine.defaults, document.settings.options);
+		const floors = { volt: options.vntol, ampere: options.abstol, watt: 0 };
+		const place = new Map();
+		for (let index = 0; index < compiled.netlist.elements.length; index++) place.set(compiled.netlist.elements[index], index);
+		const watched = [];
+		for (const part of document.parts) {
+			const elements = compiled.part_elements.get(part.id);
+			if (!elements) continue;
+			const nodes = compiled.part_nodes.get(part.id);
+			const limits = Parts.limits(part);
+			for (let index = 0; index < limits.length; index++) {
+				const { read, unit, max, way, window, margin } = limits[index];
+				const factor = read.factor || 1;
+				const terms = [];
+				if (read.volts)
+					for (const [terminal, sign] of read.volts) terms.push({ node: nodes[terminal], sign: sign * factor });
+				else if (read.element !== undefined) {
+					for (const element of elements)
+						if (element.id === part.id + read.element) terms.push({ element: place.get(element), quantity: read.quantity, sign: factor });
+				}
+				else {
+					for (const entry of Parts.reading_signs(part, elements, read.power ? "power" : "current", read.current || 0)) terms.push({ element: place.get(entry.element), quantity: entry.quantity, sign: entry.sign * factor });
+				}
+				if (!terms.length) continue;
+				watched.push({ part: part.id, index: index, terms: terms, way: way, threshold: max * (1 + options.reltol * (unit === "watt" ? 2 : 1)) + floors[unit] + (margin || 0), window: window });
+			}
+		}
+		return watched;
 	}
 
 	/*
@@ -1010,7 +1193,8 @@ class Circuit {
 	}
 
 	/*
-		Current on every wire segment, from the part readings: Map(segment index -> { current, determined }).
+		Current on every wire segment, from the part readings: Map(segment index -> { current, determined }). compiled:
+		compile's result, or its bench, for the breadboard's leads and jumpers (roadmap step 5.1).
 		current flows from the segment's from point to its to point. readings: Map(part id -> { current }), the current
 		entering each two-terminal part at terminal 0, or for a part of more terminals { terminals }, the current into
 		each (Parts.reading). The hidden links (see "Wire currents") carry current too, but have no segment, so they are
@@ -1678,11 +1862,133 @@ class Circuit {
 		]);
 	}
 
+	/*
+		Puts a circuit on breadboards (roadmap step 5.1), the way a file does, so holes go by their names: boards as [type, x, y], places as part id: place,
+		jumpers as [from, to, colour]. shown: the view it opens in.
+	*/
+	static #on_breadboard(document, shown, boards, places, jumpers) {
+		document.settings.shown = shown;
+		for (const [type, x, y] of boards) document.boards.push({ id: "BB" + (document.boards.length + 1), type: type, x: x, y: y, rotation: 0 });
+		for (const part of document.parts)
+			if (places[part.id]) part.place = places[part.id];
+		for (const [from, to, color] of jumpers) document.jumpers.push({ id: 'J' + (document.jumpers.length + 1), from: from, to: to, color: color });
+		return this.read(document).document;
+	}
+
+	// The two views (roadmap step 5.1): the breadboard lacks one connection of the schematic, which its dashed line shows.
+	static #two_views_example() {
+		const document = this.#laid_out([
+			["battery_9v", 4, 4, 1], ["ground", 4, 8, 0], ["toggle", 6, 4, 0], ["resistor", 12, 4, 0, { resistance: 470 }], ["led_red", 18, 4, 1], ["ground", 18, 8, 0]
+		], [
+			[[4, 4], [6, 4]], [[10, 4], [12, 4]], [[16, 4], [18, 4]]
+		], [], [
+			[1, 11, "One netlist is behind both views. A connection that only\none of them has is a dashed line in the other: here the\nbreadboard lacks the jumper from R1 to D1.\nTap S1 in either view."]
+		]);
+		return this.#on_breadboard(document, "both", [["bb400", 0, 0]], {
+			BT1: { x: 0, y: 23, leads: ["bottom+ 23", "bottom- 25"] },
+			S1: { hole: "h5" },
+			R1: { leads: ["h10", "h14"] },
+			D1: { leads: ["d18", "d19"] }
+		}, [
+			["bottom+ 5", "f5", "red"], ["j6", "j10", "yellow"], ["a19", "bottom- 19", "black"]
+		]);
+	}
+
+	// The TLC555 as its datasheet's astable circuit (6.3.2), slow enough to see: 10 kΩ, 68 kΩ and 10 µF (roadmap steps 5.1 and 5.2).
+	static #flasher_example() {
+		const document = this.#laid_out([
+			["bench_supply", 1, 6, 1, { voltage: 5, current_limit: 0.1 }], ["ground", 1, 10, 0], ["power", 1, 6, 0, null, "+5V"],
+			["power", 7, 4, 0, null, "+5V"], ["resistor", 7, 4, 1, { resistance: 10e3 }], ["resistor", 7, 8, 1, { resistance: 68e3 }],
+			["capacitor_electrolytic", 7, 14, 1, { capacitance: 10e-6, rated_voltage: 16 }], ["ground", 7, 18, 0],
+			["timer_tlc555", 14, 6, 0], ["power", 17, 5, 0, null, "+5V"], ["power", 19, 5, 0, null, "+5V"], ["ground", 18, 15, 0],
+			["capacitor", 24, 12, 1, { capacitance: 10e-9 }], ["ground", 24, 16, 0],
+			["resistor", 30, 8, 1, { resistance: 330 }], ["led_red", 30, 12, 1], ["ground", 30, 16, 0]
+		], [
+			[[7, 8], [14, 8]], [[7, 12], [7, 14]], [[7, 12], [12, 12]], [[14, 12], [12, 12]], [[12, 12], [12, 10], [14, 10]], [[22, 12], [24, 12]], [[22, 8], [30, 8]]
+		], [[24, 8], [9, 12]], []);
+		document.settings.rate = 1;
+		return this.#on_breadboard(document, "breadboard", [["bb830", 0, 0]], {
+			PS1: { x: 0, y: 24, leads: ["bottom+ 4", "bottom- 9"] },
+			U1: { hole: "e21" },
+			R1: { leads: ["g13", "g18"] },
+			R2: { leads: ["f18", "c18"] },
+			C1: { leads: ["a22", "bottom- 22"] },
+			C2: { leads: ["h24", "h26"] },
+			R3: { leads: ["c23", "c28"] },
+			D1: { leads: ["d28", "d29"] }
+		}, [
+			["bottom+ 6", "top+ 6", "red"], ["bottom- 11", "top- 11", "black"], ["top+ 13", "j13", "red"], ["i18", "i22", "yellow"], ["b18", "b22", "green"], ["c22", "g23", "green"],
+			["top+ 21", "j21", "red"], ["a21", "bottom- 21", "black"], ["bottom+ 24", "a24", "red"], ["j26", "top- 27", "black"], ["a29", "bottom- 29", "black"]
+		]);
+	}
+
+	// Mistakes (roadmap step 5.3), all made on the breadboard: on the schematic the parts have only their grounds.
+	static #mistakes_example() {
+		const document = this.#laid_out([
+			["bench_supply", 4, 4, 1, { voltage: 5, current_limit: 0.1 }], ["ground", 4, 8, 0], ["led_red", 12, 4, 1], ["led_red", 18, 4, 1], ["resistor", 24, 4, 1, { resistance: 330 }],
+			["bench_supply", 32, 4, 1, { voltage: 5, current_limit: 0.1 }], ["ground", 32, 8, 0], ["capacitor_electrolytic", 40, 4, 1, { capacitance: 100e-6, rated_voltage: 16 }],
+			["battery_9v", 48, 4, 1], ["ground", 48, 8, 0]
+		], [], [], []);
+		return this.#on_breadboard(document, "breadboard", [["bb400", 0, 0]], {
+			PS1: { x: 0, y: 24, leads: ["bottom+ 3", "bottom- 9"] },
+			D1: { leads: ["d4", "d5"] },
+			D2: { leads: ["a9", "a10"] },
+			// Its second lead is over the gap between two groups of the rail's holes, column 12.
+			R1: { leads: ["b10", [11, 18]] },
+			PS2: { x: 14, y: 24, leads: ["a19", "bottom- 23"] },
+			C1: { leads: ["c20", "c19"] },
+			BT1: { x: 2, y: -13, leads: ["top+ 23", "top- 25"] }
+		}, [
+			["bottom+ 4", "a4", "red"], ["a5", "bottom- 5", "black"], ["bottom+ 10", "a9", "red"], ["a20", "bottom- 20", "black"], ["top+ 28", "top- 28", "blue"], ["top- 1", "bottom- 1", "black"]
+		]);
+	}
+
+	// A fast edge beside two quiet strips, with the breadboard's parasitics on (roadmap step 5.4).
+	static #parasitics_example() {
+		const document = this.#laid_out([
+			["pulse_voltage", 4, 4, 1, { low: 0, high: 5, delay: 50e-9, rise: 10e-9, fall: 10e-9, width: 490e-9, period: 1e-6 }], ["ground", 4, 8, 0],
+			["resistor", 12, 4, 1, { resistance: 10e3 }], ["ground", 12, 8, 0], ["resistor", 20, 4, 1, { resistance: 100 }], ["ground", 20, 8, 0],
+			["resistor", 7, 4, 1, { resistance: 1000 }], ["ground", 7, 8, 0]
+		], [[[4, 4], [7, 4]]], [[4, 4], [12, 4], [20, 4]], []);
+		document.settings.rate = 200e-9;
+		document.settings.parasitics = true;
+		return this.#on_breadboard(document, "breadboard", [["bb170", 0, 0]], {
+			V1: { x: 3, y: 14, leads: ["a8", "a13"] },
+			R1: { leads: ["c9", "c13"] },
+			R2: { leads: ["b7", "b3"] },
+			R3: { leads: ["e8", "e13"] }
+		}, [["d3", "d13", "black"]]);
+	}
+
 	static #free_id(prefix, items) {
 		let number = 1;
 		const taken = new Set(items.map((item) => item.id));
 		while (taken.has(prefix + number)) number++;
 		return prefix + number;
+	}
+
+	/*
+		A part's place on the breadboard as read keeps it (see "part place" in the format), or null when it is not one its
+		type can have. hole, integer and quarters are read's. x and y are null for a battery or an instrument that is given none.
+	*/
+	static #place(part, given, { hole, integer, quarters }) {
+		if (typeof given !== "object" || Array.isArray(given)) return null;
+		const entry = Packages.of(part);
+		if (entry.mount === "rigid") {
+			const corner = given.hole !== undefined ? hole(given.hole, part.id) : given.x !== undefined && given.y !== undefined ? [integer(given.x, part.id), integer(given.y, part.id)] : null;
+			if (!corner) return null;
+			return { x: corner[0], y: corner[1], rotation: quarters(given.rotation, part.id + "'s place") };
+		}
+		if (!Array.isArray(given.leads) || given.leads.length !== entry.leads.length) return null;
+		const leads = [];
+		for (const item of given.leads) {
+			const point = item === null && entry.mount === "box" ? null : hole(item, part.id);
+			if (!point && !(item === null && entry.mount === "box")) return null;
+			leads.push(point);
+		}
+		if (entry.mount !== "box") return { leads: leads };
+		if (given.x === undefined || given.y === undefined) return { x: null, y: null, leads: leads };
+		return { x: integer(given.x, part.id), y: integer(given.y, part.id), leads: leads };
 	}
 
 	// A list in words: "a", "a or b", "a, b or c".
@@ -1808,7 +2114,7 @@ class Circuit {
 			return node_of_root.has(root) ? node_of_root.get(root) : -1;
 		};
 
-		// Lone markers: alone on their grid point, which no wire reaches.
+		// Lone markers: alone on their grid point, which no wire reaches, and with no flag in a hole of the breadboard (roadmap step 5.1).
 		const wired = new Set();
 		for (const segment of segments) {
 			wired.add(segment.a);
@@ -1818,7 +2124,7 @@ class Circuit {
 		for (const terminal of terminals) sharing.set(terminal.key, (sharing.get(terminal.key) || 0) + 1);
 		const lone = [];
 		for (const terminal of terminals)
-			if (Parts.types[terminal.part.type].marker && sharing.get(terminal.key) === 1 && !wired.has(terminal.key)) lone.push(terminal.part.id);
+			if (Parts.types[terminal.part.type].marker && sharing.get(terminal.key) === 1 && !wired.has(terminal.key) && !(terminal.part.place && Breadboard.hole_at(document, terminal.part.place.leads[0][0], terminal.part.place.leads[0][1]))) lone.push(terminal.part.id);
 
 		// Names that differ only in case or spaces, and ground's names on a net that is not ground.
 		const name_warnings = [];
@@ -1920,11 +2226,93 @@ class Circuit {
 	}
 
 	/*
-		Connected pieces of the flow graph, each with a BFS order, its tree links, its bridges and its terminals. The graph
-		is the wire segments and the hidden links (see "Wire currents"): each ground symbol's point to the ground hub,
-		each named marker's point to its name's hub. A link's index follows the segments', from segments.length on.
+		The hidden links of the schematic's markers (see "Wire currents"), [[a, b]]: each ground symbol's point to the ground
+		hub, each named marker's point to its name's hub.
 	*/
-	static #components(segments, terminals, node_of, part_nodes) {
+	static #marker_links(terminals) {
+		const links = [];
+		for (const terminal of terminals) {
+			const name = Parts.net_name(terminal.part);
+			if (terminal.part.type === "ground") links.push([terminal.key, "hub:ground"]);
+			else if (name !== null) links.push([terminal.key, "hub:name:" + name]);
+		}
+		return links;
+	}
+
+	// The net of each node of the parts, Map(node -> its root), where one net has several nodes (roadmap step 5.4).
+	static #nets_of(part_nodes, terminals, find) {
+		const nets = new Map();
+		for (const terminal of terminals)
+			if (part_nodes.has(terminal.part.id)) nets.set(part_nodes.get(terminal.part.id)[terminal.index], find(terminal.key));
+		return nets;
+	}
+
+	/*
+		With the parasitics on (roadmap step 5.4), the ids of the parts that are simulated though an end of theirs is alone in a strip: the strip's
+		capacitance to its neighbours takes that end's little current. Each open end of such a part is in a strip of five, and each of its ends has a
+		DC path to ground through the parts (Topology.dc_pairs), so its voltage at rest is defined. A capacitor alone in a strip has none and stays out.
+	*/
+	static #held_ends(document, bench, find, touches, ground_roots) {
+		const strips = new Set();
+		for (const lead of bench.leads)
+			if (lead.terminal !== null && lead.hole && lead.hole.row.length === 1) strips.add(bench.net("pin:" + lead.part.id + ':' + lead.terminal));
+		const paths = Breadboard.sets();
+		for (const root of ground_roots) paths.join(root, "ground");
+		const candidates = [];
+		for (const part of document.parts) {
+			if (Parts.types[part.type].marker) continue;
+			const roots = [];
+			let open = 0;
+			let bare = 0;
+			for (const [x, y] of Parts.terminals(part)) {
+				const root = find(this.key(x, y));
+				roots.push(root);
+				if (touches.get(root) > 1 || ground_roots.has(root)) continue;
+				open++;
+				if (!strips.has(root)) bare++;
+			}
+			if (open && roots.length - open < 2) {
+				if (bare) continue;
+				candidates.push({ id: part.id, roots: roots });
+			}
+			for (const element of Parts.elements(part, roots))
+				for (const [a, b] of Topology.dc_pairs(element)) paths.join(a || "ground", b || "ground");
+		}
+		const held = new Set();
+		for (const { id, roots } of candidates) {
+			let grounded = true;
+			for (const root of roots)
+				if (paths.find(root) !== paths.find("ground")) grounded = false;
+			if (grounded) held.add(id);
+		}
+		return held;
+	}
+
+	/*
+		What compile adds to the breadboard's wiring (see bench there): node_of, components, mistakes and contacts. node: a
+		breadboard node's node in the netlist. The ground hub hangs on the breadboard by one link, at its reference
+		(wiring's ground), as its other ground flags are joined to it by dashed lines.
+	*/
+	static #finish_bench(document, bench, part_nodes, node, contacts) {
+		bench.node_of = new Map();
+		for (const segment of bench.segments) {
+			bench.node_of.set(segment.a, node(segment.a));
+			bench.node_of.set(segment.b, node(segment.b));
+		}
+		for (const terminal of bench.terminals) bench.node_of.set(terminal.key, node(terminal.key));
+		const links = [];
+		for (const line of bench.missing) links.push([line.a, line.b]);
+		if (bench.ground) links.push([bench.ground.node, "hub:ground"]);
+		bench.components = this.#components(bench.segments, links, bench.terminals, bench.node_of, part_nodes);
+		bench.mistakes = Breadboard.mistakes(document, bench);
+		bench.contacts = contacts ? contacts.of : null;
+	}
+
+	/*
+		Connected pieces of the flow graph, each with a BFS order, its tree links, its bridges and its terminals. The graph
+		is the wire segments and the hidden links (see "Wire currents"), [[a, b]]. A link's index follows the segments', from segments.length on.
+	*/
+	static #components(segments, links, terminals, node_of, part_nodes) {
 		const adjacency = new Map();
 		const connect = (a, b, index) => {
 			for (const [from, to] of [[a, b], [b, a]]) {
@@ -1934,11 +2322,7 @@ class Circuit {
 		};
 		segments.forEach((segment, index) => connect(segment.a, segment.b, index));
 		let link = segments.length;
-		for (const terminal of terminals) {
-			const name = Parts.net_name(terminal.part);
-			if (terminal.part.type === "ground") connect(terminal.key, "hub:ground", link++);
-			else if (name !== null) connect(terminal.key, "hub:name:" + name, link++);
-		}
+		for (const [a, b] of links) connect(a, b, link++);
 		const bridges = this.#bridges(adjacency);
 		const seen = new Set();
 		const components = [];

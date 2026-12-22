@@ -2,16 +2,19 @@
 	circuit_simulator: copy, cut, paste and duplicate (roadmap step 2.3) without the DOM. Node tests it
 	(Tests/clipboard.js); Editor.js and App.js use it.
 
-	A copy is a fragment: { parts, wires, probes, notes }, plain data in the document's format, with the grid points
-	they had. What a copy takes (take): the selected parts, wires, probes and notes, and the wires between copied parts;
+	A copy is a fragment: { parts, wires, probes, notes, boards, jumpers }, plain data in the document's format, with the grid
+	points they had. What a copy takes (take): the selected parts, wires, probes and notes, and the wires between copied parts;
 	a current or power probe only with its part (roadmap step 3.1), and it names the part's copy once pasted.
 	Those are the wires, not selected, of the nets the copied parts and wires are on (Circuit.connections) whose ends
 	all touch what is copied: a copied part's terminal, a selected wire, or another wire that comes along. So a wire
 	that leads to a part left behind stays behind, and so does every wire that only reaches the copy through it, while a
 	run of several wires from one copied part to another comes along whole. A cut removes exactly what its copy took.
+	On the breadboard (roadmap step 5.1) the same holds: the selected boards and jumpers; with a board everything that is on the
+	copied boards only (Placing.on_boards); and the jumpers whose two ends are each in a strip that a copied part, a copied jumper
+	or another jumper that comes along is in.
 
-	The clipboard holds a circuit file's text (text): Circuit.js's format, saved as Save saves it, with only parts,
-	wires, probes and notes. So a copy pasted into a text editor is a circuit file, and the text of a saved file pastes
+	The clipboard holds a circuit file's text (text): Circuit.js's format, saved as Save saves it, with only what was
+	copied. So a copy pasted into a text editor is a circuit file, and the text of a saved file pastes
 	too. It reads back through Circuit.read (read), which lists what it repaired.
 
 	A paste (place) adds copies with fresh names: a copied R1 becomes the next free R number, as a placed part does,
@@ -28,6 +31,8 @@
 	connected. Wires may cross; crossings never connect. Notes are no conductors: they may lie over anything, and only
 	count for the area a paste covers (box, by Circuit.note_box). When no spot within #rings rings is clear, it lands
 	right of everything on the board.
+	A part exists once and has a place in each view, and so has its copy: what was on a breadboard lands there too, in free holes
+	(Placing.landing gives that shift). With no room there the copies wait in the tray, and copied jumpers are left out.
 */
 class Clipboard {
 	/////////////////////////// Static
@@ -37,6 +42,8 @@ class Clipboard {
 	// How far a paste lands from what it copies, in grid squares, when that spot is in view: right and down.
 	static step = [2, 2];
 
+	// The lists of things a fragment has, as a document has them.
+	static #lists = ["parts", "wires", "probes", "notes", "boards", "jumpers"];
 	// How many rings of two-square steps a paste looks through for a clear spot.
 	static #rings = 25;
 	// The side, in grid squares, of the squares the board's part boxes are filed under for touches.
@@ -46,7 +53,8 @@ class Clipboard {
 	/////////// APIs
 
 	// What a copy of a selection (a Set of ids) takes, as a fragment (see the header), or null when it takes nothing.
-	static take(document, selection) {
+	static take(document, selected) {
+		const selection = Placing.on_boards(document, selected);
 		const parts = document.parts.filter((part) => selection.has(part.id));
 		const chosen = document.wires.filter((wire) => selection.has(wire.id));
 		const connections = Circuit.connections(document);
@@ -68,24 +76,35 @@ class Clipboard {
 			kept = next;
 		}
 		const taken = new Set(chosen.concat(kept).map((wire) => wire.id));
+		const boards = [];
+		for (const board of document.boards)
+			if (selection.has(board.id)) boards.push(board);
 		const fragment = {
 			parts: parts,
 			wires: document.wires.filter((wire) => taken.has(wire.id)),
 			probes: document.probes.filter((probe) => selection.has(probe.id) && (!probe.kind || parts.some((part) => part.id === probe.part))),
-			notes: document.notes.filter((note) => selection.has(note.id))
+			notes: document.notes.filter((note) => selection.has(note.id)),
+			boards: boards,
+			jumpers: this.#jumpers(document, parts, selection)
 		};
 		if (this.#empty(fragment)) return null;
 		return JSON.parse(JSON.stringify(fragment));
 	}
 
-	// The ids a fragment holds: its parts', wires', probes' and notes'.
+	// The ids a fragment holds: its parts', wires', probes', notes', boards' and jumpers'.
 	static ids(fragment) {
-		return fragment.parts.map((part) => part.id).concat(fragment.wires.map((wire) => wire.id), fragment.probes.map((probe) => probe.id), fragment.notes.map((note) => note.id));
+		const ids = [];
+		for (const key of this.#lists)
+			for (const item of fragment[key]) ids.push(item.id);
+		return ids;
 	}
 
-	// The clipboard text of a fragment: a circuit file holding it, as Save writes one.
+	// The clipboard text of a fragment: a circuit file holding it, as Save writes one. Boards and jumpers are in it when there are any.
 	static text(fragment) {
-		return JSON.stringify({ format: Circuit.format, version: Circuit.version, parts: fragment.parts, wires: fragment.wires, probes: fragment.probes, notes: fragment.notes }, null, '\t');
+		const file = { format: Circuit.format, version: Circuit.version, parts: fragment.parts, wires: fragment.wires, probes: fragment.probes, notes: fragment.notes };
+		if (fragment.boards.length) file.boards = fragment.boards;
+		if (fragment.jumpers.length) file.jumpers = fragment.jumpers;
+		return JSON.stringify(file, null, '\t');
 	}
 
 	/*
@@ -100,7 +119,7 @@ class Clipboard {
 
 	/*
 		A fragment from clipboard text: { fragment, notes }, notes listing what Circuit.read repaired; null when the text
-		is no circuit (not JSON, or JSON that Circuit.recognized refuses) or holds no part, wire, probe or note.
+		is no circuit (not JSON, or JSON that Circuit.recognized refuses) or holds nothing.
 	*/
 	static read(text) {
 		let data = null;
@@ -112,12 +131,13 @@ class Clipboard {
 		}
 		if (!Circuit.recognized(data)) return null;
 		const read = Circuit.read(data);
-		const fragment = { parts: read.document.parts, wires: read.document.wires, probes: read.document.probes, notes: read.document.notes };
+		const fragment = {};
+		for (const key of this.#lists) fragment[key] = read.document[key];
 		if (this.#empty(fragment)) return null;
 		return { fragment: fragment, notes: read.notes };
 	}
 
-	// The area a fragment covers on the board, in grid units: { left, top, right, bottom }.
+	// The area a fragment covers on the board, in grid units: { left, top, right, bottom }; left is Infinity for one with nothing there, as a jumper alone.
 	static box(fragment) {
 		const box = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
 		const take = (left, top, right, bottom) => {
@@ -152,6 +172,7 @@ class Clipboard {
 	*/
 	static landing(document, fragment, view, target) {
 		const box = this.box(fragment);
+		if (box.left === Infinity) return [0, 0];
 		const step = this.step;
 		const in_view = box.right + step[0] >= view.left && box.left + step[0] <= view.right && box.bottom + step[1] >= view.top && box.top + step[1] <= view.bottom;
 		const wanted = in_view ? step.slice() : [Math.round(target[0] - (box.left + box.right) / 2), Math.round(target[1] - (box.top + box.bottom) / 2)];
@@ -183,11 +204,18 @@ class Clipboard {
 	}
 
 	/*
-		Adds copies of a fragment to a document, shifted by shift, with fresh names (see the header). Returns { ids, copy }:
+		Adds copies of a fragment to a document, shifted by shift, with fresh names (see the header); holes, how far what is on a
+		breadboard is shifted there (Placing.landing), or null when it has no place there. Returns { ids, copy }:
 		the ids of the copies, and the copies as a fragment, for the next paste to step on from.
 	*/
-	static place(document, fragment, shift) {
+	static place(document, fragment, shift, holes = null) {
 		const copy = JSON.parse(JSON.stringify(fragment));
+		if (holes) Placing.shift_by(copy, holes[0], holes[1]);
+		else {
+			for (const part of copy.parts) delete part.place;
+			copy.boards = [];
+			copy.jumpers = [];
+		}
 		// Each copied part's new id, for the current and power probes that name it.
 		const renamed = new Map();
 		for (const part of copy.parts) {
@@ -221,6 +249,21 @@ class Clipboard {
 			note.y += shift[1];
 			document.notes.push(note);
 		}
+		for (const board of copy.boards) {
+			board.id = Circuit.next_board_id(document);
+			document.boards.push(board);
+		}
+		for (const jumper of copy.jumpers) {
+			jumper.id = Circuit.next_jumper_id(document);
+			document.jumpers.push(jumper);
+		}
+		// A battery or an instrument lies beside the original, not over it; a part copied without its board, beside one that was, may be in no hole now.
+		const placed = [];
+		for (const part of copy.parts) {
+			placed.push({ part: part });
+			if (part.place && Packages.of(part).mount === "box") Object.assign(part.place, Placing.clear(document, part, part.place.x, part.place.y));
+		}
+		Placing.finish(document, { parts: placed });
 		return { ids: this.ids(copy), copy: JSON.parse(JSON.stringify(copy)) };
 	}
 
@@ -228,7 +271,53 @@ class Clipboard {
 	/////////// Helpers
 
 	static #empty(fragment) {
-		return !fragment.parts.length && !fragment.wires.length && !fragment.probes.length && !fragment.notes.length;
+		return !this.ids(fragment).length;
+	}
+
+	// The jumpers a copy takes: the selected ones, and those between what is copied (see the header).
+	static #jumpers(document, parts, selection) {
+		if (!document.jumpers.length) return [];
+		const strip = (point) => {
+			const hole = Breadboard.hole_at(document, point[0], point[1]);
+			return hole ? hole.strip : null;
+		};
+		const held = new Set();
+		for (const part of parts) {
+			if (!part.place) continue;
+			const spot = Breadboard.spot(part);
+			for (let lead = 0; lead < spot.tips.length; lead++)
+				if (!spot.loose[lead]) held.add(strip(spot.tips[lead]));
+		}
+		let kept = [];
+		for (const jumper of document.jumpers) {
+			const strips = [strip(jumper.from), strip(jumper.to)];
+			if (selection.has(jumper.id)) {
+				held.add(strips[0]);
+				held.add(strips[1]);
+			}
+			else if (strips[0] && strips[1]) kept.push({ jumper: jumper, strips: strips });
+		}
+		// Each jumper with an end in a strip that nothing copied and no other jumper still kept is in goes, until none does.
+		for (let count = -1; count !== kept.length;) {
+			count = kept.length;
+			const next = [];
+			for (const each of kept) {
+				let both = true;
+				for (const own of each.strips) {
+					let found = held.has(own);
+					for (const other of kept) found = found || (other !== each && other.strips.includes(own));
+					both = both && found;
+				}
+				if (both) next.push(each);
+			}
+			kept = next;
+		}
+		const taken = new Set();
+		for (const { jumper } of kept) taken.add(jumper);
+		const jumpers = [];
+		for (const jumper of document.jumpers)
+			if (taken.has(jumper) || selection.has(jumper.id)) jumpers.push(jumper);
+		return jumpers;
 	}
 
 	// True when a grid point lies on a wire's path (or is its only point).

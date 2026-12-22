@@ -10,7 +10,8 @@
 	- no DC path to ground: a node reached only through capacitors, current sources or open switches has no DC solution.
 	- a loop of voltage sources and closed switches, or one that includes inductors (short circuits at DC). A
 	  potentiometer's track at 0 Ω, its wiper at that end of its travel (roadmap step 2.6), is a short as a closed
-	  switch is, and its loops are named so.
+	  switch is, and its loops are named so. One ideal source whose two ends only conductors join is named as what it
+	  is, a short that nothing limits (roadmap step 5.3).
 	- a behavioral source whose expression names a net or a part that is not there (problem, Circuit.compile).
 	- a resistor whose temperature coefficients leave it no resistance at its temperature (roadmap step 3.4): R (1 +
 	  TC1 ΔT + TC2 ΔT²) at 0 or less (Resistor.factor), at its own temperature or the netlist's (temperature, in
@@ -18,6 +19,10 @@
 	Warnings (the circuit runs, and the warning stays visible):
 	- a switch that closes a loop of capacitors and voltage sources: an ideal switch gives an impulse of current.
 	- a switch whose opening interrupts an inductor's current with no other path: an ideal circuit gives an impulse of voltage.
+	- a short that something limits (roadmap step 5.3): a battery, a generator or a bench supply whose two ends only
+	  conductors join: wires, closed switches and contacts, tracks at 0 Ω, a breadboard's contacts and rails (parasitic).
+	  It runs, at the current its own resistance or its current limit allows, and the message says which. An ohmmeter's
+	  test current (test) into a short is a reading, not a fault.
 
 	With { transient: true } (after a switch moves while running), capacitors count as connections, because their
 	charge holds the node, and inductor loops are allowed, because an inductor is a short circuit only at DC.
@@ -84,8 +89,69 @@ class Topology {
 		return { errors: errors, warnings: warnings };
 	}
 
+	// The pairs of nodes an element conducts between at DC (see the header), [[a, b]]: none for a capacitor, a current source or an open switch. Circuit.compile asks it too (roadmap step 5.4).
+	static dc_pairs(element) {
+		return this.#dc_path(element) ? this.#pairs(element) : [];
+	}
+
 
 	/////////// Helpers
+
+	/*
+		Shorts that something limits (see the header), into warnings: each names the current its limit allows, E / R of
+		the source's own resistance or the supply's current limit. A contact's or a breadboard's few milliohms only
+		lower it, so the message says "at most".
+	*/
+	static #shorts(elements, count, warnings) {
+		const sets = this.#sets(count);
+		const conductors = [];
+		// A breadboard's contacts and rails are no parts to name.
+		const unnamed = new Set();
+		for (const element of elements) {
+			if (!this.#conductor(element)) continue;
+			conductors.push(element);
+			if (element.parasitic) unnamed.add(element.id);
+			this.#join(sets, element.nodes[0], element.nodes[1]);
+		}
+		for (const element of elements) {
+			const supply = element.kind === "supply" && !element.test;
+			const source = element.kind === "source" && element.type === "voltage" && element.resistance > 0;
+			if ((!supply && !source) || this.#find(sets, element.nodes[0]) !== this.#find(sets, element.nodes[1])) continue;
+			const voltage = supply ? element.voltage : this.#peak(element.waveform);
+			if (!(voltage > 0)) continue;
+			const limit = supply ? "Its current limit holds the current to " + Units.format(element.current, "ampere", 3) + ", and its voltage falls to almost nothing." : "Only its own resistance, " + Units.format(element.resistance, "ohm", 3) + ", limits the current, to at most " + Units.format(voltage / element.resistance, "ampere", 3) + ", and what it drives heats itself.";
+			const ids = [element.id];
+			for (const id of this.#path(conductors, element.nodes[0], element.nodes[1]))
+				if (!unnamed.has(id)) ids.push(id);
+			warnings.push({ message: "It is shorted: conductors alone join its two ends. " + limit, nodes: element.nodes.slice(), elements: ids });
+		}
+	}
+
+	// Whether an element only conducts: a closed switch or contact, a track at 0 Ω, a breadboard's contact or rail.
+	static #conductor(element) {
+		if (element.kind === "switch") return element.closed;
+		if (element.kind === "contact") return element.coil ? element.when === "released" : element.closed;
+		if (element.kind === "track") return element.resistance === 0;
+		return element.kind === "resistor" && Boolean(element.parasitic);
+	}
+
+	// The largest voltage of a source's waveform, either way.
+	static #peak(waveform) {
+		if (waveform.shape === "sine") return Math.abs(waveform.offset) + Math.abs(waveform.amplitude);
+		if (waveform.shape === "pulse") return Math.max(Math.abs(waveform.v1), Math.abs(waveform.v2));
+		return Math.abs(waveform.value);
+	}
+
+	// Whether a loop is one ideal source and closed switches, or the source alone: its two ends are shorted (roadmap step 5.3).
+	static #one_source(elements, loop) {
+		let sources = 0;
+		for (const element of elements) {
+			if (!loop.includes(element.id)) continue;
+			if (element.kind === "source") sources++;
+			else if (element.kind !== "switch") return false;
+		}
+		return sources === 1;
+	}
 
 	// The checks of the header, into errors and warnings.
 	static #structure(all, count, transient, errors, warnings) {
@@ -131,6 +197,7 @@ class Topology {
 				const shorted = voltage_like.some((other) => other.kind === "track" && !other.ammeter && loop.includes(other.id));
 				let message = "Voltage sources and closed switches form a loop, so the voltages around it contradict each other or the current around it is not defined.";
 				if (shorted) message = "A potentiometer turned to the end of its travel is 0 Ω there, a short, and it closes a loop with voltage sources, closed switches or other such shorts, so the voltages around it contradict each other or the current around it is not defined.";
+				if (this.#one_source(voltage_like, loop)) message = "It is shorted: conductors alone join its two ends. Nothing limits an ideal source's current, so this circuit has no answer. A real source has a limit: use a battery or a bench supply, or add a resistor in series.";
 				if (ammeter) message = "An ideal ammeter is 0 Ω, a short, and it closes a loop with voltage sources, closed switches or other such shorts: the current around it is not defined. An ammeter goes in series with what it measures; the 34461A's shunt would limit the current.";
 				if (voltage_like.some((other) => other.ideal && loop.includes(other.id))) message = "An ideal op-amp's output holds its voltage as an ideal source does, and it closes a loop with voltage sources, closed switches or other such outputs, so the current each carries is not defined. A resistor in series with the output separates them.";
 				errors.push({ message: message, nodes: element.nodes.slice(0, 2), elements: loop });
@@ -138,6 +205,7 @@ class Topology {
 			}
 			this.#join(loops, element.nodes[0], element.nodes[1]);
 		}
+		this.#shorts(elements, count, warnings);
 		const inductors = elements.filter((element) => element.kind === "inductor");
 		for (const element of transient ? [] : inductors) {
 			if (this.#find(loops, element.nodes[0]) === this.#find(loops, element.nodes[1])) {
@@ -226,15 +294,16 @@ class Topology {
 		if (root_a !== root_b) parents[root_a] = root_b;
 	}
 
-	// Joins the nodes an element conducts between: a transistor's three (roadmap step 4.3), a MOSFET's drain, source and bulk (4.4), otherwise its first two; a controlled source's other two only read a voltage.
+	// The pairs of nodes an element stands between: a transistor's three (roadmap step 4.3), a MOSFET's drain, source and bulk (4.4), otherwise its first two; a controlled source's other two only read a voltage.
+	static #pairs(element) {
+		const nodes = element.nodes;
+		if (element.kind === "mosfet") return [[nodes[0], nodes[2]], [nodes[0], nodes[3]]];
+		if (element.kind === "bjt") return [[nodes[0], nodes[1]], [nodes[1], nodes[2]]];
+		return [[nodes[0], nodes[1]]];
+	}
+
 	static #connect(parents, element) {
-		if (element.kind === "mosfet") {
-			this.#join(parents, element.nodes[0], element.nodes[2]);
-			this.#join(parents, element.nodes[0], element.nodes[3]);
-			return;
-		}
-		this.#join(parents, element.nodes[0], element.nodes[1]);
-		if (element.kind === "bjt") this.#join(parents, element.nodes[1], element.nodes[2]);
+		for (const [a, b] of this.#pairs(element)) this.#join(parents, a, b);
 	}
 
 	// Ids of the elements on a path from one node to another through the given elements (breadth first), or [].

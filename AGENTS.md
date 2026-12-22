@@ -27,7 +27,7 @@ Read this file before making any change. It is the single place for repo-wide ru
 
 ## Design
 
-- Use the tokens in `styles/core.css`. Do not introduce new colors for the interface.
+- Use the tokens in `styles/core.css`. Do not introduce new colors for the interface. The one exception is the physical objects that `circuit_simulator` draws (see Decisions).
 - The palette follows the owner's Portfolio repo. There is one accent for the whole site, and it is monochrome. Red is reserved for errors and destructive actions.
 - Use the radius, shadow and spacing tokens rather than new values.
 - Tool-specific layout lives in the tool's own `<style>` block. Move anything that becomes shared into `core.css`.
@@ -97,3 +97,4 @@ Tools that have a protocol block:
 - `favicon_generator` was renamed to `favicon_and_OGP`. This is the one allowed exception to the no-rename rule; the old URL is handled by the owner.
 - `circuit_simulator` may be split into several files, such as `source/circuit_simulator/JavaScript/Engine.js`. Every file of the tool stays inside `source/circuit_simulator/`; shared repo files (`core.css`, `Scripts/Backgrounds/Background.js`) stay shared. This is the one allowed exception to the one-file rule.
 - `circuit_simulator` has no site bar, so its board can fill the window (its roadmap step 2.7); its ⋯ menu links back to web_tools.
+- `circuit_simulator` draws the physical objects on its breadboard in their real colors: resistor bands, wire insulation, boards and part bodies (its roadmap step 5.2, decided 2026-12-22). They show a thing as it is, like an LED's glow, and are not the interface: buttons, panels and text keep the `core.css` tokens and the single accent.

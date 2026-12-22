@@ -273,7 +273,7 @@ function tests(lookup) {
 				checks.push(same("Saved and read back: notes", read.notes.length, 0));
 				const kept = (list) => JSON.stringify(list.map((part) => [part.id, part.type, part.x, part.y, part.rotation, part.values]));
 				checks.push(same("Saved and read back: the same", kept(read.document.parts), kept(document.parts)));
-				checks.push(same("Its version, step 3.4's", circuit.version, 5));
+				checks.push(same("Its version: step 3.4's 5, or later", circuit.version >= 5 ? "5 or later" : String(circuit.version), "5 or later"));
 				const drift = circuit.read({ format: "circuit_simulator", version: 4, parts: [
 					{ id: "MM1", type: "multimeter", x: 0, y: 0, values: { function: "volts", current_range: "100 mA" } },
 					{ id: "FG1", type: "function_generator", x: 8, y: 0, values: { load: "High Z", amplitude: "2 Vpp", shape: "SQUARE" } },

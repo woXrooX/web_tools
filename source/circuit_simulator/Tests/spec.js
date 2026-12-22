@@ -7,7 +7,7 @@
 	changes the text); its skill front matter; its sections in order.
 	The examples: each opens with no repair, compiles with nothing open or lone, passes the structural checks with no
 	warning, and simulates; the numbers their words state are the simulation's (example 1's 20.4 mA, example 2's 63 %
-	after 1 ms); the forward voltages the spec gives are the engine's.
+	after 1 ms, example 3's 16.3 mA, whose two views draw the same connections); the forward voltages the spec gives are the engine's.
 	Drift: each example written with drifted names and forms opens as the same circuit, with every repair listed; names
 	several types share, unknown types and keys, unreadable text and values given twice are left out and listed; files
 	with the real names open with no note; Open and Paste recognize the format's name written another way.
@@ -28,13 +28,16 @@ function tests(lookup) {
 	const series = lookup("Series");
 	const topology = lookup("Topology");
 	const clipboard = lookup("Clipboard");
+	const library = lookup("Library");
+	const packages = lookup("Packages");
+	const breadboard = lookup("Breadboard");
 	const engine_class = lookup("Engine");
 	const check = (label, passed, value, limit) => ({ label: label, value: value, limit: limit, unit: "none", passed: passed });
 	const same = (label, value, expected) => check(label, value === expected, value, expected);
 	const copy = (value) => JSON.parse(JSON.stringify(value));
 	// A file's document as the board keeps it: read, then written as Save writes it.
 	const reopen = (data) => circuit.read(copy(data));
-	const kept = (document) => JSON.stringify({ parts: document.parts, wires: document.wires, probes: document.probes, notes: document.notes, settings: document.settings });
+	const kept = (document) => JSON.stringify({ parts: document.parts, wires: document.wires, probes: document.probes, notes: document.notes, boards: document.boards, jumpers: document.jumpers, settings: document.settings });
 	const has_note = (label, notes, words) => {
 		const found = notes.find((note) => note.includes(words));
 		return check(label, Boolean(found), found || "no such note", "a note with “" + words + '”');
@@ -114,6 +117,24 @@ function tests(lookup) {
 			probes: [{ id: "P1", x: 4, y: 4 }, { id: "P2", x: 16, y: 6 }],
 			notes: [{ id: "N1", x: 4, y: 12, text: "R1 × C1 = 1 kΩ × 1 µF = 1 ms.\nAfter each rising edge, OUT climbs 63 % of the way to 5 V in 1 ms." }],
 			settings: { rate: 0.001 }
+		},
+		{
+			format: "circuit_simulator",
+			version: 6,
+			name: "LED and push button on a breadboard",
+			parts: [
+				{ id: "BT1", type: "MN1604", x: 4, y: 4, rotation: 90, place: { leads: ["Top + 1", "top − rail 1"] } },
+				{ id: "S1", type: "B3F-1000", x: 6, y: 4, place: { hole: "5E", rotation: 0 } },
+				{ id: "R1", type: "res", x: 12, y: 4, ohms: "470", place: { leads: ["bb1 g7", "BB1:G11"] } },
+				{ id: "D1", type: "LED", x: 18, y: 4, rotation: 1, place: { leads: ["h 11", "h12"] } },
+				{ id: "GND1", type: "GND", x: 4, y: 8 },
+				{ id: "GND2", type: "GND", x: 18, y: 8 }
+			],
+			wires: [{ id: "W1", points: [[4, 4], [6, 4]] }, { id: "W2", points: [[10, 4], [12, 4]] }, { id: "W3", points: [[16, 4], [18, 4]] }],
+			boards: [{ type: "half-size breadboard", rotation: 360 }],
+			jumpers: [{ from: "top+ 5", to: "j5" }, { from: "J12", to: "TOP- 13", color: "black" }],
+			notes: [{ id: "N1", x: 4, y: 11, text: "Hold S1: about 16.3 mA flows through R1 and D1." }],
+			settings: { rate: 1, shown: "both" }
 		}
 	];
 
@@ -122,7 +143,7 @@ function tests(lookup) {
 			id: "spec_types",
 			group: "Format for AI",
 			title: "Every part type, with its terminals, values, units, ranges and defaults",
-			about: "The spec has a section for every type in Parts.types, with a name for each terminal at its offset, its box, its ids, and each value's key, unit, range and default as JSON numbers that read back exactly as the definition's; a switch's state, a push button's, a net's name, a type's rule on its values, and a vendor part's model, forward voltages and ratings.",
+			about: "The spec has a section for every type in Parts.types, with a name for each terminal at its offset, its box, its ids, and each value's key, unit, range and default as JSON numbers that read back exactly as the definition's; a switch's state, a push button's, a net's name, a type's rule on its values, and a vendor part's model, forward voltages and ratings; and how it sits on a breadboard, each pin at its offset with its terminal.",
 			run: () => {
 				const text = spec.text();
 				const checks = [];
@@ -159,7 +180,15 @@ function tests(lookup) {
 					if (definition.valid && !(spec.rules[type] && body.includes("- Rule: " + spec.rules[type]))) problems.push("rule");
 					if (definition.model) {
 						if (!body.includes("- Model: " + models.card(definition.model).kind)) problems.push("model");
-						if (body.includes("- Forward voltage, from its model") !== Boolean(Object.hasOwn(models.diodes, definition.model) && models.diodes[definition.model].model) || !body.includes("- Absolute maximum ratings")) problems.push("forward voltage or ratings");
+						if (body.includes("- Forward voltage, from its model") !== Boolean(Object.hasOwn(models.diodes, definition.model) && models.diodes[definition.model].model) || body.includes("- Absolute maximum ratings") !== library.details(type).ratings.length > 0) problems.push("forward voltage or ratings");
+					}
+					// Where it goes on a breadboard (roadmap step 5.1): its leads by name, or each pin's offset and terminal.
+					const entry = packages.types[type];
+					if (!body.includes("- On a breadboard: ")) problems.push("breadboard");
+					for (let lead = 0; lead < entry.leads.length; lead++) {
+						let words = entry.names[lead];
+						if (entry.mount === "rigid") words += " at (" + entry.offsets[lead].join(", ") + "), " + (entry.leads[lead] === null ? "connected to nothing" : "terminal " + (entry.leads[lead] + 1));
+						if (entry.mount !== "flag" && !body.includes(words)) problems.push(words);
 					}
 					checks.push(check(definition.label, problems.length === 0, problems.length ? "wrong: " + problems.join(", ") : definition.terminals.length + " terminals, " + definition.values.length + " values", "as its definition"));
 				}
@@ -207,15 +236,19 @@ function tests(lookup) {
 						}
 					}
 				}
+				let boards_named = text.includes("default `" + JSON.stringify(settings.shown) + '`');
+				for (const type of breadboard.order) boards_named = boards_named && text.includes("  - `" + type + "`: ") && breadboard.type_named(type) === type;
+				for (const word of breadboard.jumper_colors.concat(circuit.views)) boards_named = boards_named && text.includes('`' + JSON.stringify(word) + '`');
 				return [
 					check("Rotation and flip, in its words, are Parts.place's", text.includes(words) && text.includes("(dx, dy) becomes (-dx, dy)") && turns === 24, turns + " of 24 points", "24 of 24 points"),
-					same("Sections", headings.join(" | "), ["## How to answer", "## Document", "## Grid and coordinates", "## Wires and connections", "## Part types", "## Values", "## Probes", "## Notes", "## Settings", "## Sweeps", "## Checks", "## What the loader does", "## Making a good circuit", "## Examples"].join(" | ")),
+					same("Sections", headings.join(" | "), ["## How to answer", "## Document", "## Grid and coordinates", "## Wires and connections", "## Part types", "## Values", "## Probes", "## Notes", "## Settings", "## Breadboards", "## Sweeps", "## Checks", "## What the loader does", "## Making a good circuit", "## Examples"].join(" | ")),
 					same("Type sections", text.split('\n').filter((line) => /^### `/.test(line)).length, Object.keys(parts.types).length),
 					same("Title", text.split('\n')[0], "# circuit_simulator circuit format, version " + circuit.version),
 					check("The document's shape opens as a circuit", Boolean(shape) && circuit.recognized(shape) && circuit.read(shape).notes.length === 0, shape ? JSON.stringify(shape) : "none", "recognized, no notes"),
 					same("Format and version in it", shape ? shape.format + ' ' + shape.version : "none", circuit.format + ' ' + circuit.version),
 					check("Settings' defaults", text.includes("default " + settings.rate + '.') && text.includes("default " + settings.dots + ':') && text.includes("default " + settings.voltages + ':') && text.includes("default " + settings.current_scale + ':') && text.includes("default " + settings.temperature + ", SPICE's"), "rate, dots, voltages, current_scale, temperature", "from Circuit.settings_defaults"),
 					check("Limits", text.includes("1 to " + circuit.note_limit + " characters") && text.includes("1 to " + parts.name_limit + " characters"), circuit.note_limit + ", " + parts.name_limit, "note_limit, name_limit"),
+					check("Breadboards, and the ways they are named", boards_named, boards_named ? "all" : "missing", "every type, colour and view"),
 					check("E series", series.names.every((name) => text.includes("`\"" + name + "\"`")), series.names.join(", "), "Series.names"),
 					same("Narrow no-break spaces", (text.match(/\u202F/g) || []).length, 0),
 					check("Every drift example is in it", spec.drift.types.concat(spec.drift.shared).every((name) => text.includes("`\"" + name + "\"`")), spec.drift.types.concat(spec.drift.shared).join(", "), "Spec.drift"),
@@ -228,7 +261,7 @@ function tests(lookup) {
 			id: "spec_examples",
 			group: "Format for AI",
 			title: "The spec's examples open and simulate",
-			about: "Each example, as the spec prints it, parses back to its circuit, opens with no repair, compiles with nothing open or lone and no name warning, passes the structural checks with no warning, finds its operating point and runs 10 ms. Example 1: D1 carries about 20.4 mA at 1.94 V, as its words and note say, the current of the LED example with S1 closed; example 2: OUT reaches 63 % of 5 V 1 ms after the first rising edge, and both probes are on their named nets. The forward voltages the spec gives are the engine's.",
+			about: "Each example, as the spec prints it, parses back to its circuit, opens with no repair, compiles with nothing open or lone and no name warning, passes the structural checks with no warning, finds its operating point and runs 10 ms. Example 1: D1 carries about 20.4 mA at 1.94 V, as its words and note say, the current of the LED example with S1 closed; example 2: OUT reaches 63 % of 5 V 1 ms after the first rising edge, and both probes are on their named nets; example 3: neither view has a dashed line, and D1 carries about 16.3 mA while S1 is held, as its words and note say, also with the breadboard's connections alone. The forward voltages the spec gives are the engine's.",
 			run: () => {
 				const text = spec.text();
 				const checks = [];
@@ -288,6 +321,19 @@ function tests(lookup) {
 						checks.push(states("RC low-pass filter", example, "note", "R1 × C1 = " + units.format(resistance, "ohm") + " × " + units.format(capacitance, "farad") + " = " + constant + '.'));
 						checks.push(states("RC low-pass filter", example, "note", percent + " of the way to " + units.format(pulse.high, "volt") + " in " + constant));
 					}
+					if (example === spec.examples[2]) {
+						// Both views draw every connection: no dashed line in either, and nothing wrong on the breadboard. With the breadboard alone, its wires taken away, it is the same circuit.
+						const bench = compiled.bench;
+						checks.push(same(example.title + ": dashed lines on the breadboard, in the schematic, and mistakes", [bench.missing.length, bench.drawn_missing.length, bench.mistakes.length].join(", "), "0, 0, 0"));
+						for (const part of read.document.parts)
+							if (part.id === "S1") part.values.closed = true;
+						const held = simulate(read.document);
+						const current = held.engine.measure("D1").current;
+						checks.push(states(example.title, example, "words", "D1 carries about " + units.format(current, "ampere", 3)));
+						checks.push(states(example.title, example, "note", "about " + units.format(current, "ampere", 3)));
+						read.document.wires = [];
+						checks.push(same(example.title + ": D1's current with the breadboard's connections alone", simulate(read.document).engine.measure("D1").current, current));
+					}
 					run.engine.start_transient(10e-6);
 					const transient = run.engine.advance(10e-3);
 					checks.push(same(example.title + ": 10 ms of transient", transient.ok ? "ran" : transient.message, "ran"));
@@ -327,6 +373,10 @@ function tests(lookup) {
 				checks.push(same("RC low-pass filter, drifted: the same circuit", kept(second.document), kept(reopen(spec.examples[1].circuit).document)));
 				for (const [label, words] of [["Format", "“circuit-simulator” and was read as circuit_simulator"], ["Type", "V1 “pulse” as Pulse voltage"], ["Prefix", "R1 “R” as Resistor"], ["Type", "C1 “cap” as Capacitor"], ["Label", "GND2 “Ground” as Ground"], ["Type", "LBL1 “label” as Net label"], ["Label", "LBL2 “Net label” as Net label"], ["SPICE names", "V1 “v1” as low; V1 “v2” as high; V1 “per” as period; V1 “pw” as high time; V1 “tr” as rise time; V1 “tf” as fall time; V1 “td” as delay"], ["Main value", "R1 “value” as resistance"], ["Text", "V1 period “4m” as 4 ms"], ["Text", "C1 capacitance “1 µF” as 1 µF"], ["Beside values", "read as values: C1 capacitance"], ["Degrees", "V1 90° as 1, LBL1 180° as 2"], ["Name keys", "read as name: LBL1 label, LBL2 net"], ["Wire", "W1 (start and end with { x, y } points)"], ["Wire", "W3 (from and to)"]])
 					checks.push(has_note("RC low-pass filter, drifted: " + label, second.notes, words));
+				const third = reopen(drifted[2]);
+				checks.push(same("LED on a breadboard, drifted: the same circuit", kept(third.document), kept(reopen(spec.examples[2].circuit).document)));
+				for (const [label, words] of [["Board", "BB1 “half-size breadboard” as BusBoard BB400"], ["Rotation", "BB1 360° as 0"], ["Part number", "BT1 “MN1604” as"], ["Part number", "S1 “B3F-1000” as"]])
+					checks.push(has_note("LED on a breadboard, drifted: " + label, third.notes, words));
 				const run = simulate(second.document);
 				checks.push(same("RC low-pass filter, drifted: operating point", run.operating.ok ? "found" : run.operating.message, "found"));
 
@@ -337,7 +387,7 @@ function tests(lookup) {
 					parts: [
 						{ id: "X1", type: 'V', x: 0, y: 0 },
 						{ id: "Q1", type: "transistor", x: 0, y: 0 },
-						{ id: "R1", type: "resistor", x: 0, y: 0, tolerance: 0.05, values: { resistance: "4,7k" } },
+						{ id: "R1", type: "resistor", x: 0, y: 0, material: "carbon", values: { resistance: "4,7k" } },
 						{ id: "V2", type: "pulse_voltage", x: 10, y: 0, rotation: 45, values: { volts: 3 } },
 						{ id: "R2", type: "resistor", x: 20, y: 0, values: { r: 220, resistance: 100 } },
 						{ id: "S1", type: "toggle", x: 30, y: 0, values: { closed: "yes" } }
@@ -345,7 +395,7 @@ function tests(lookup) {
 				});
 				checks.push(has_note("Shared name: left out, with the types it could mean", refused.notes, "could each mean several types, so their parts were left out: V (DC voltage, Pulse voltage or Sine voltage)"));
 				checks.push(has_note("Unknown type: left out", refused.notes, "does not know were left out: transistor"));
-				checks.push(has_note("Unknown keys and values given twice: left out", refused.notes, "mean nothing here and were left out: R1 tolerance, V2 volts, R2 r (given twice)"));
+				checks.push(has_note("Unknown keys and values given twice: left out", refused.notes, "mean nothing here and were left out: R1 material, V2 volts, R2 r (given twice)"));
 				checks.push(has_note("Unreadable text: its default, with why", refused.notes, "R1 resistance (“4,7k”: " + units.read("4,7k", "ohm").problem.replace(/\.$/, '') + ')'));
 				checks.push(has_note("A state that is not true or false: its default", refused.notes, "S1 closed"));
 				checks.push(has_note("Quarter turns outside 0 to 3", refused.notes, "brought within one turn: V2 45 as 1"));

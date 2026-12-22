@@ -14,6 +14,8 @@
 	Transistors (roadmap step 4.3) follow the SPICE Gummel-Poon model's names the same way (bjt_defaults). An op-amp's card
 	(roadmap step 4.2) names its file in Vendor.js and the subcircuit in it, which Spice.js reads; no number of it is here.
 	Each vendor part states its model's licence (roadmap step 4.1): a file is copied here only when its terms allow it.
+	A card's ratings are its datasheet's absolute maximum ratings; a part past one is damaged (roadmap step 5.3, Parts.limits). A rating of pulses
+	names the period it holds over, peak_period in seconds, as its peak_condition says.
 
 	MOSFETs (roadmap step 4.4), the 7805 (step 4.7) and the TLC555 (step 4.8) are circuits written out here with their
 	numbers (circuit, subcircuit), which Spice.js reads as it reads a file. start names the inner node, and its voltage,
@@ -96,6 +98,7 @@ class Models {
 				forward_current: 0.030,
 				peak_forward_current: 0.100,
 				peak_condition: "1/10 duty cycle at 1 kHz",
+				peak_period: 1e-3,
 				reverse_voltage: 5,
 				power: 0.078
 			},
@@ -123,6 +126,39 @@ class Models {
 				note: "Its datasheet draws no forward voltage against temperature to check that scaling by: with silicon's defaults and its large emission coefficient, the model's forward voltage rises with temperature. Above 25 °C ambient the datasheet derates its current, which the tool does not apply."
 			}
 		},
+		// Roadmap step 5.2: a 3 mm LED.
+		"151031SS04000": {
+			name: "Red LED 3 mm",
+			kind: "Würth Elektronik WL-TMRC 151031SS04000, red, 635 nm",
+			source: "Würth Elektronik LTspice library, sub/WL-TMRC.lib rev22a (2022-02-23), subcircuit 3mm_151031SS04000, https://github.com/WurthElektronik/LTspice-Library",
+			licence: "No file is copied: these are the numbers the file gives. Würth's licence lets its library be used, not passed on",
+			model: { is: 10.010e-21, n: 1.8860, rs: 1.0e-6, ikf: 1000, cjo: 1.0e-12, m: 0.3333, vj: 0.75, bv: 5, ibv: 10.00e-6, tt: 5.0e-9 },
+			parallel_resistance: null,
+			ratings: {
+				source: "Würth Elektronik datasheet 151031SS04000, absolute maximum ratings at 25 °C, https://www.we-online.com/components/products/datasheet/151031SS04000.pdf",
+				forward_current: 0.030,
+				peak_forward_current: 0.100,
+				peak_condition: "1/10 duty cycle at 1 kHz",
+				peak_period: 1e-3,
+				reverse_voltage: 5,
+				power: 0.075
+			},
+			light: {
+				source: "Same datasheet: dominant wavelength 635 nm at 20 mA. Its graph of luminous intensity against forward current is not read here",
+				dominant_wavelength: 635e-9,
+				test_current: 0.020,
+				intensity: null
+			},
+			temperature: {
+				source: "Same datasheet, revision 002.003 (2026-06-24): operating temperature −40 °C to +85 °C; electrical and optical properties at 20 mA, with no temperature given; absolute maximum ratings at 25 °C",
+				test: null,
+				test_of: null,
+				min: -40,
+				max: 85,
+				nominal: null,
+				note: "The tool scales its forward voltage as SPICE does, with silicon's defaults, since its file sets none; its datasheet draws no forward voltage against temperature to check that by."
+			}
+		},
 		// Roadmap step 4.5: more LEDs, two rectifiers and a Zener diode, which is a circuit (as the MOSFETs below).
 		"151053YS04500": {
 			name: "Yellow LED 5 mm",
@@ -136,6 +172,7 @@ class Models {
 				forward_current: 0.030,
 				peak_forward_current: 0.100,
 				peak_condition: "1/10 duty cycle at 1 kHz",
+				peak_period: 1e-3,
 				reverse_voltage: 5,
 				power: 0.078
 			},
@@ -168,6 +205,7 @@ class Models {
 				forward_current: 0.030,
 				peak_forward_current: 0.100,
 				peak_condition: "1/10 duty cycle at 1 kHz",
+				peak_period: 1e-3,
 				reverse_voltage: 5,
 				power: 0.108
 			},
@@ -200,6 +238,7 @@ class Models {
 				forward_current: 0.030,
 				peak_forward_current: 0.100,
 				peak_condition: "1/10 duty cycle at 1 kHz",
+				peak_period: 1e-3,
 				reverse_voltage: 5,
 				power: 0.108
 			},
@@ -232,6 +271,7 @@ class Models {
 				forward_current: 0.020,
 				peak_forward_current: 0.060,
 				peak_condition: "1/10 duty cycle at 1 kHz",
+				peak_period: 1e-3,
 				reverse_voltage: 5,
 				power: 0.100
 			},
@@ -445,7 +485,7 @@ class Models {
 			about: [
 				"Its maker's subcircuit, written out here: a level 1 MOSFET (Shichman and Hodges, 1968, as ngspice computes it) with its series resistances, its gate's resistance, the drain's leakage and the body diode. It has no weak inversion: below its threshold only the leakage flows.",
 				"Its gate's charge is two fixed capacitors, 23.5 pF from gate to source and 4.5 pF from drain to gate, as its maker modeled it. A real one's gate-drain capacitance falls as the drain rises, so switching times are an approximation, the datasheet's curves the truth.",
-				"Not modeled: breakdown past its drain-source voltage (the tool warns instead), a gate destroyed by its voltage or by static electricity, self-heating, noise, and spread from part to part: a real one's threshold can differ by a volt.",
+				"Not modeled: breakdown past its drain-source voltage (the tool shows it damaged instead), a gate destroyed by its voltage or by static electricity, self-heating, noise, and spread from part to part: a real one's threshold can differ by a volt.",
 				"Its parameters hold at SPICE's nominal temperature, 27 °C, as its maker names none. At another, its transconductance falls as T^-1.5 and its threshold moves with the junctions' potentials, as ngspice scales a level 1 MOSFET."
 			],
 			ratings: {
@@ -486,7 +526,7 @@ class Models {
 			about: [
 				"Its maker's subcircuit, written out here: a level 1 MOSFET (Shichman and Hodges, 1968, as ngspice computes it) with its series resistances, its gate's resistance, the drain's leakage and the body diode. It has no weak inversion: below its threshold only the leakage flows.",
 				"Its gate's charge is two fixed capacitors, 28 pF from gate to source and 3 pF from drain to gate, as its maker modeled it. A real one's gate-drain capacitance falls as the drain rises, so switching times are an approximation, the datasheet's curves the truth.",
-				"Not modeled: breakdown past its drain-source voltage (the tool warns instead), a gate destroyed by its voltage or by static electricity, self-heating, noise, and spread from part to part: a real one's threshold can differ by a volt.",
+				"Not modeled: breakdown past its drain-source voltage (the tool shows it damaged instead), a gate destroyed by its voltage or by static electricity, self-heating, noise, and spread from part to part: a real one's threshold can differ by a volt.",
 				"Its parameters hold at SPICE's nominal temperature, 27 °C, as its maker names none. At another, its transconductance falls as T^-1.5 and its threshold moves with the junctions' potentials, as ngspice scales a level 1 MOSFET."
 			],
 			ratings: {
@@ -527,7 +567,7 @@ class Models {
 			about: [
 				"Its maker's subcircuit, written out here: a level 1 MOSFET (Shichman and Hodges, 1968, as ngspice computes it) with its series resistances, its gate's resistance, the drain's leakage and the body diode. It has no weak inversion: below its threshold only the leakage flows.",
 				"Its gate's charge is two fixed capacitors, 47 pF from gate to source and 10 pF from drain to gate, as its maker modeled it. A real one's gate-drain capacitance falls as the drain rises, so switching times are an approximation, the datasheet's curves the truth.",
-				"Not modeled: breakdown past its drain-source voltage (the tool warns instead), a gate destroyed by its voltage or by static electricity, self-heating, noise, and spread from part to part: a real one's threshold can differ by a volt.",
+				"Not modeled: breakdown past its drain-source voltage (the tool shows it damaged instead), a gate destroyed by its voltage or by static electricity, self-heating, noise, and spread from part to part: a real one's threshold can differ by a volt.",
 				"Its parameters hold at SPICE's nominal temperature, 27 °C, as its maker names none. At another, its transconductance falls as T^-1.5 and its threshold moves with the junctions' potentials, as ngspice scales a level 1 MOSFET."
 			],
 			ratings: {

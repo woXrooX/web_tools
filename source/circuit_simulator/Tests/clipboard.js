@@ -6,7 +6,7 @@
 	two things share a name. Where a paste lands: one step from the original when that spot is clear and in view, else
 	the nearest clear spot, else under the pointer; never touching or lying over anything on the board, which a seeded
 	fuzz checks against Circuit.connections and the parts' boxes. The clipboard's text is a circuit file both ways, and
-	a pasted copy of a circuit simulates exactly as the original.
+	a pasted copy of a circuit simulates exactly as the original. On a breadboard, a copy takes its jumpers and lands in free holes.
 	Each test returns checks in the validation tests' shape, { label, value, limit, unit, passed }.
 */
 
@@ -175,6 +175,103 @@ function tests(lookup) {
 				checks.push(check(pastes + " random pastes: touching the board", touching === 0, touching ? touching + " (" + worst + ')' : '0', '0'));
 				checks.push(check("A pasted part over a part of the board", over === 0, String(over), '0'));
 				checks.push(check("Connections of the board changed", changed === 0, String(changed), '0'));
+				return checks;
+			}
+		},
+		{
+			id: "clipboard_breadboard",
+			group: "Clipboard",
+			title: "Copies on a breadboard",
+			about: "A copy takes the jumpers between what is copied, over a strip in between too, and with a board everything that is only on it. Pasted, a part has a place in each view: its schematic symbol one step on, its leads in free holes on strips of their own, and the copied jumpers with it, so the copy is the same circuit beside the first. A whole board pasted lands under the boards there, and runs as the original does. Where there is no room, or the clipboard's place is not given, the parts wait in the tray and the jumpers stay out. The clipboard's text keeps it all.",
+			run: () => {
+				const placing = lookup("Placing");
+				const breadboard = lookup("Breadboard");
+				const topology = lookup("Topology");
+				const engine_class = lookup("Engine");
+				const checks = [];
+				// R1 and D1 joined over strip 9 by J1 and J2; J3 leads to R2, J4 to the rail and J5 is on its own strips.
+				const build = () => circuit.read({
+					format: circuit.format, version: circuit.version, boards: [{ id: "BB1", type: "bb400", x: 0, y: 0, rotation: 0 }],
+					parts: [
+						{ id: "R1", type: "resistor", x: 0, y: 0, place: { leads: ["a2", "a6"] } },
+						{ id: "D1", type: "led_red", x: 8, y: 0, place: { leads: ["a12", "a13"] } },
+						{ id: "R2", type: "resistor", x: 16, y: 0, place: { leads: ["a17", "a21"] } },
+						{ id: "BT1", type: "battery_9v", x: 24, y: 0, place: { x: -24, y: 2, leads: ["top+ 1", "top- 1"] } },
+						{ id: "GND1", type: "ground", x: 32, y: 0, place: { leads: ["top- 9"] } }
+					],
+					jumpers: [{ id: "J1", from: "b6", to: "b9" }, { id: "J2", from: "c9", to: "b12" }, { id: "J3", from: "b13", to: "b17" }, { id: "J4", from: "e2", to: "top+ 2" }, { id: "J5", from: "a24", to: "a26" }, { id: "J6", from: "e21", to: "top- 21" }]
+				}).document;
+				const document = build();
+				const take = (...names) => clipboard.take(document, new Set(names));
+				checks.push(
+					same("R1 and D1: the jumpers between them", ids(take("R1", "D1")), "R1 D1 J1 J2"),
+					same("R1 alone", ids(take("R1")), "R1"),
+					same("R1 and the battery: over the rail", ids(take("R1", "BT1")), "R1 BT1 J4"),
+					same("R1, J3 and R2", ids(take("R1", "J3", "R2")), "R1 R2 J3"),
+					same("The board: everything", ids(take("BB1")), "R1 D1 R2 BT1 GND1 BB1 J1 J2 J3 J4 J5 J6")
+				);
+				const paste = (fragment, holes = placing.landing(document, fragment)) => clipboard.place(document, fragment, clipboard.landing(document, fragment, everywhere, [0, 0]), holes);
+				const pair = take("R1", "D1");
+				const pasted = paste(pair);
+				const find = (id) => {
+					for (const list of [document.parts, document.jumpers, document.boards])
+						for (const item of list)
+							if (item.id === id) return item;
+					return null;
+				};
+				// The breadboard's net that a part's terminal is on.
+				const bench = circuit.compile(document).bench;
+				const net = (id, terminal) => bench.net("pin:" + id + ':' + terminal);
+				const used = new Set();
+				let held = 0;
+				for (const part of document.parts) {
+					const spot = breadboard.spot(part);
+					for (let lead = 0; lead < spot.tips.length; lead++) {
+						const [x, y] = spot.tips[lead];
+						used.add(circuit.key(x, y));
+						if (breadboard.hole_at(document, x, y)) held++;
+					}
+				}
+				checks.push(
+					same("Pasted beside it", pasted.ids.join(' '), "R3 D2 J7 J8"),
+					same("Each lead in a hole of its own", held + " in holes, " + used.size + " holes", "13 in holes, 13 holes"),
+					same("R3 leads to D2 as R1 does to D1", net("R3", 1) === net("D2", 0) && net("R1", 1) === net("D1", 0) && net("R3", 1) !== net("R1", 1), true),
+					same("and to nothing else", net("R3", 0) !== net("R1", 0) && net("D2", 1) !== net("D1", 1), true)
+				);
+				// The battery's copy lies beside the first, not on it; its leads are in the rails' next holes.
+				const battery = paste(take("BT1"));
+				const [first, second] = [find("BT1").place, find(battery.ids[0]).place];
+				checks.push(check("A battery's copy: beside it, in the same rails", Math.abs(second.x - first.x) >= 10 || Math.abs(second.y - first.y) >= 10, JSON.stringify(second), "clear of " + JSON.stringify(first)));
+
+				// A whole board, pasted: the second circuit gives the first one's currents.
+				const run = (built) => {
+					const { netlist } = circuit.compile(built);
+					const found = topology.check(netlist);
+					if (found.errors.length) throw new Error(found.errors[0].message);
+					const engine = new engine_class(netlist, {});
+					const solved = engine.operating_point();
+					if (!solved.ok) throw new Error(solved.message);
+					return (id) => engine.measure(id).current;
+				};
+				const one = build();
+				const whole = clipboard.take(one, new Set(["BB1"]));
+				const text = clipboard.text(whole);
+				const returned = clipboard.read(text);
+				checks.push(same("As text and back", JSON.stringify(returned.fragment) === JSON.stringify(whole) && !returned.notes.length, true));
+				const two = circuit.empty();
+				const shift = placing.landing(two, returned.fragment);
+				clipboard.place(two, returned.fragment, [0, 0], shift);
+				const again = clipboard.place(two, returned.fragment, clipboard.landing(two, returned.fragment, everywhere, [0, 0]), placing.landing(two, returned.fragment));
+				const [alone, both] = [run(one), run(two)];
+				checks.push(
+					same("Pasted twice into an empty circuit", again.ids.join(' '), "R3 D2 R4 BT2 GND2 BB2 J7 J8 J9 J10 J11 J12"),
+					same("Two boards, apart", two.boards.length === 2 && breadboard.board_box(two.boards[1]).top >= breadboard.board_box(two.boards[0]).bottom, true),
+					check("Its LED carries what the first one does", Math.abs(both("D1") - alone("D1")) < 1e-9 && Math.abs(both("D2") - alone("D1")) < 1e-9 && alone("D1") > 1e-3, (both("D2") * 1e3).toFixed(6) + " mA", (alone("D1") * 1e3).toFixed(6) + " mA")
+				);
+				// No room, as on the schematic alone: the parts wait in the tray, and jumpers and boards stay out.
+				const bare = circuit.empty();
+				const waiting = clipboard.place(bare, pair, [0, 0], placing.landing(bare, pair));
+				checks.push(same("Into a circuit with no breadboard", waiting.ids.join(' ') + ", " + (bare.parts[0].place === undefined) + ", " + bare.jumpers.length, "R1 D1, true, 0"));
 				return checks;
 			}
 		},

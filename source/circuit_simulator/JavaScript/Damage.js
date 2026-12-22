@@ -1,0 +1,127 @@
+/*
+	circuit_simulator: the parts of the open circuit that have passed an absolute maximum rating (roadmap step 5.3), without the DOM. App.js hands it what
+	the simulation reports (a snapshot's passed, Simulation.js); both views mark its parts, and the panel says why. Node tests it (Tests/mistakes.js).
+
+	A part is damaged by the first rating it passes while the circuit runs (Parts.limits), and stays so through edits, a pause and a reset, as a real
+	one does, until it is another part: a new one of the same kind (replace), one of another type or value, or none, as it is deleted. Turning
+	its knob, moving its switch or giving it another temperature leaves it the same part. What passes a rating at the operating point of a paused
+	circuit waits until it runs, as power that is not on harms nothing.
+
+	What a damaged part does then is not modeled, and the interface says so (note): it may open, short or drift, and its datasheet does not say which,
+	so it goes on as its model says. Damage is not part of the circuit's file: a circuit opens with new parts.
+*/
+class Damage {
+	/////////////////////////// Static
+
+	/////////// Variables
+
+	static note = "What a damaged part does is not modeled: it goes on as its model says.";
+
+	// The damaged parts: Map(id -> { identity, text, time }), text why, one sentence, time when, in circuit time, or null for one that was so from the start.
+	static #parts = new Map();
+	// What was passed while the circuit was paused at its operating point, in the same shape.
+	static #waiting = new Map();
+
+
+	/////////// APIs
+
+	// Another circuit opened: nothing in it is damaged.
+	static clear() {
+		this.#parts = new Map();
+		this.#waiting = new Map();
+	}
+
+	/*
+		Takes what a snapshot says was passed: [{ part, index, value, time, steady }]. running: whether the circuit was on; else they wait (run).
+		Whether a part is damaged by it that was not.
+	*/
+	static take(document, passed, running) {
+		let changed = false;
+		for (const { part: id, index, value, time, steady } of passed) {
+			const part = this.#part(document, id);
+			const limit = part ? Parts.limits(part)[index] : null;
+			if (!limit || this.#parts.has(id)) continue;
+			const list = running ? this.#parts : this.#waiting;
+			if (!list.has(id)) list.set(id, { identity: this.#identity(part), text: Parts.damage_text(limit, value, steady), time: steady ? null : time });
+			changed = changed || running;
+		}
+		return changed;
+	}
+
+	// The circuit runs: what waited for that is damaged now. Whether anything was.
+	static run(document) {
+		let changed = false;
+		for (const [id, entry] of this.#waiting) {
+			if (this.#parts.has(id) || !this.#same(document, id, entry)) continue;
+			this.#parts.set(id, entry);
+			changed = true;
+		}
+		this.#waiting = new Map();
+		return changed;
+	}
+
+	// The circuit is loaded again: what waited is worked out afresh.
+	static reload() {
+		this.#waiting = new Map();
+	}
+
+	// After an edit: drops the parts that are gone or are another part now (see the header). Whether there were any: their ratings are then to be watched again.
+	static sync(document) {
+		let changed = false;
+		for (const list of [this.#parts, this.#waiting]) {
+			for (const [id, entry] of Array.from(list)) {
+				if (this.#same(document, id, entry)) continue;
+				list.delete(id);
+				changed = true;
+			}
+		}
+		return changed;
+	}
+
+	// A new part of the same kind in a damaged one's place. Whether it was damaged.
+	static replace(id) {
+		this.#waiting.delete(id);
+		return this.#parts.delete(id);
+	}
+
+	static has(id) {
+		return this.#parts.has(id);
+	}
+
+	// The damaged parts' ids, in the order they were damaged.
+	static ids() {
+		return Array.from(this.#parts.keys());
+	}
+
+	// Why a part is damaged, and when: "Its power averaged 2 W over 5 s, past its absolute maximum of 1.56 W (…). That was at t = 5.01 s." null for one that is not.
+	static text(id) {
+		const entry = this.#parts.get(id);
+		if (!entry) return null;
+		return entry.text + (entry.time === null ? '' : " That was at t = " + Units.readout(entry.time, "second", 4) + '.');
+	}
+
+
+	/////////// Helpers
+
+	static #part(document, id) {
+		for (const part of document.parts)
+			if (part.id === id) return part;
+		return null;
+	}
+
+	static #same(document, id, entry) {
+		const part = this.#part(document, id);
+		return Boolean(part) && this.#identity(part) === entry.identity;
+	}
+
+	// What makes a part the part it is: its type and its values, but for what is done to it (see the header).
+	static #identity(part) {
+		const definition = Parts.types[part.type];
+		const own = Object.assign({}, part.values);
+		if (definition.state) delete own[definition.state.key];
+		if (definition.wiper) delete own[definition.wiper.key];
+		delete own.temperature;
+		delete own.own_temperature;
+		return part.type + JSON.stringify(own);
+	}
+}

@@ -5,7 +5,7 @@
 	a one-line summary and its model's source. The picker's search must read the values it is given, refuse the ones a part cannot
 	take, and never guess one it cannot read. A name on the board must find that part, and a replacement must keep a
 	part's pins, and so its wires, where they were. A part's details, shown before it is placed (roadmap step 2.8), must
-	take every number from its definition, never typed a second time.
+	take every number from its definition, never typed a second time. Breadboards (roadmap step 5.1) are found among the parts.
 	Each test returns checks in the validation tests' shape, { label, value, limit, unit, passed }, so run.js prints
 	them alike.
 */
@@ -19,6 +19,7 @@ function tests(lookup) {
 	const models = lookup("Models");
 	const physics = lookup("Physics");
 	const check = (label, passed, value, limit) => ({ label: label, value: value, limit: limit, unit: "none", passed: passed });
+	const same = (label, value, expected) => check(label, value === expected, String(value), String(expected));
 	// Where a type is among a query's results: its place, from 1, or 0 when it is missing.
 	const place = (query, type, board = []) => library.search(query, board).results.findIndex((result) => result.kind === "part" && result.type === type) + 1;
 	const found = (label, query, type) => {
@@ -211,6 +212,62 @@ function tests(lookup) {
 				const swapped = library.replacement(flipped, "capacitor", document.parts);
 				const kept = swapped.flip === true && swapped.rotation === 3 && JSON.stringify(parts.terminals(swapped)) === JSON.stringify(parts.terminals(flipped));
 				checks.push(check("A flipped part's replacement: flipped, its pins in place", kept, kept ? "flipped, same pins" : "rotation " + swapped.rotation + ", flip " + swapped.flip, "flipped, same pins"));
+				return checks;
+			}
+		},
+		{
+			id: "library_breadboards",
+			group: "Library",
+			title: "Breadboards in the library, and Replace on one",
+			about: "Breadboards are found by their names among the parts, and a number alone is a value, not a board. On a breadboard, a part that is replaced leaves its place to the new one exactly when each of the new one's terminals then stands in the hole that the same terminal of the old one stood in, for every pair of types that replace each other; else the new part waits in the tray, as its pins would join other strips.",
+			run: () => {
+				const checks = [];
+				const breadboard = lookup("Breadboard");
+				const packages = lookup("Packages");
+				const found = (query) => {
+					const names = [];
+					for (const result of library.search(query).results)
+						if (result.kind === "breadboard") names.push(result.type);
+					return names.join(' ') || "none";
+				};
+				for (const [query, expected] of [["breadboard", "bb830 prt_12615 bb400 bb300 bb170"], ["breadb", "bb830 prt_12615 bb400 bb300 bb170"], ["bb830", "bb830"], ["breadboard 400", "bb400"], ["half breadboard", "bb400"], ["mini", "bb170"], ["split rails", "prt_12615"], ["400", "none"], ["resistor", "none"]]) checks.push(same("Search “" + query + '”', found(query), expected));
+				// Where each terminal of a part stands, as "terminal: hole" for the pins that have one.
+				const board = { boards: [{ id: "BB1", type: "bb830", x: 0, y: 0, rotation: 0 }] };
+				const standing = (part) => {
+					const entry = packages.of(part);
+					const { tips } = breadboard.spot(part);
+					const words = [];
+					for (let lead = 0; lead < entry.leads.length; lead++)
+						if (entry.leads[lead] !== null) words.push(entry.leads[lead] + ": " + tips[lead].join());
+					return words.sort().join("; ");
+				};
+				let pairs = 0;
+				let kept = 0;
+				const wrong = [];
+				for (const type of parts.order) {
+					const part = parts.create(type, 0, 0, []);
+					const entry = packages.of(part);
+					if (entry.mount === "rigid") part.place = { x: 20, y: 11, rotation: 0 };
+					else {
+						const leads = [];
+						for (let lead = 0; lead < entry.leads.length; lead++) leads.push([20 + 4 * lead, 11]);
+						part.place = entry.mount === "box" ? { x: 0, y: -30, leads: leads } : { leads: leads };
+					}
+					for (const other of library.replacements(type)) {
+						const replaced = library.replacement(part, other, [part]);
+						pairs++;
+						if (replaced.place) {
+							kept++;
+							if (standing(replaced) !== standing(part)) wrong.push(type + " to " + other + " joins other strips");
+						}
+						else if (packages.types[other].mount === entry.mount && standing(Object.assign({}, replaced, { place: part.place })) === standing(part)) wrong.push(type + " to " + other + " could have stayed");
+					}
+				}
+				checks.push(same("Replacements that stay where they should, of " + pairs + " (" + kept + " keep their holes)", wrong.slice(0, 5).join("; ") || "all", "all"));
+				const placed = Object.assign(parts.create("resistor", 0, 0, []), { place: { leads: [[3, 11], [7, 11]] } });
+				const led = library.replacement(placed, "led_red", [placed]);
+				led.place.leads[0][0] = 4;
+				checks.push(same("The new part's place is its own", placed.place.leads[0][0], 3), same("and in the board's holes", breadboard.hole_at(board, 7, 11).name, "e8"));
 				return checks;
 			}
 		},

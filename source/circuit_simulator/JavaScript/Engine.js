@@ -95,6 +95,14 @@ class Engine {
 	// After a failed Newton solve the step is divided by this (dctran.c: 8).
 	static #cut = 8;
 
+	/*
+		The smallest step, as a fraction of the largest; a run that needs a shorter one fails, and says so. SPICE's is
+		1e-11 (its DELMIN), for a largest step chosen for the circuit. Here it follows the speed the circuit is watched
+		at, so at 1 s per second SPICE's would be 0.04 ps, too long for the TLC555's latch to flip in: TI's model has 1 kΩ
+		into 0.1 pF behind a gain of 1000, a time constant of 0.1 ps (roadmap step 5.4, with a breadboard's capacitance on).
+	*/
+	static #shortest_step = 1e-13;
+
 	// A step under this fraction of the largest is short: Newton gets ITL1 iterations there, not ITL4 (#time_point).
 	static #short_step = 1e-3;
 
@@ -455,12 +463,12 @@ class Engine {
 	}
 
 	/*
-		Sets the largest time step and the smallest one before giving up (dctran.c's delmin), then readies the transient.
+		Sets the largest time step and the smallest one before giving up (#shortest_step), then readies the transient.
 		max_step bounds the step for drawing; the truncation error decides it below that.
 	*/
 	start_transient(max_step) {
 		this.max_step = max_step;
-		this.min_step = max_step * 1e-11;
+		this.min_step = max_step * Engine.#shortest_step;
 		this.min_break = max_step * 1e-9;
 		this.step = max_step / 10;
 		this.#history = [this.step, this.step, this.step];
