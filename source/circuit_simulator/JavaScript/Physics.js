@@ -26,11 +26,13 @@ class Physics {
 	static zero_celsius = 273.15;
 
 	/*
-		27 °C in kelvin: the circuit temperature and the model parameter measurement temperature (TNOM) that SPICE uses
-		when none is given (ngspice user's manual, "Temperature"). No vendor file in Models.js sets TNOM, so their
-		parameters are taken to hold at this temperature.
+		27 °C: the circuit temperature and the model parameter measurement temperature (TNOM) that SPICE uses when none
+		is given (ngspice user's manual, "Temperature"), in °C and in kelvin. The circuit's temperature starts there and
+		can be changed (roadmap step 3.4); no vendor file in Models.js sets TNOM, so their parameters are taken to hold
+		at this temperature.
 	*/
-	static spice_temperature = 27 + this.zero_celsius;
+	static spice_celsius = 27;
+	static spice_temperature = this.spice_celsius + this.zero_celsius;
 
 
 	/////////// APIs

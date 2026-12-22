@@ -307,7 +307,7 @@ function tests(lookup) {
 					same("The pulse's pieces", parts.caption_parts(pulse).map((piece) => piece.text + '=' + piece.key).join(" | "), "0 V=low | …=null | 5 V=high | , =null | 1 kHz=period"),
 					same("A resistance out of range", parts.problem("resistor", { resistance: 1e13, rating: 0.25 }), "Resistance must be from " + units.format(1e-3, "ohm") + " to " + units.format(1e12, "ohm") + '.'),
 					same("A pulse that does not fit", parts.problem("pulse_voltage", library.values("pulse_voltage", { period: 1e-6 })), "Rise time, high time and fall time must fit in one period."),
-					same("Values it can take", String(parts.problem("resistor", { resistance: 4700, rating: 0.5 })), "null")
+					same("Values it can take", String(parts.problem("resistor", library.values("resistor", { resistance: 4700, rating: 0.5 }))), "null")
 				];
 			}
 		},

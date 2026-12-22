@@ -1,7 +1,7 @@
 /*
 	circuit_simulator: the circuit document, its file format, the examples, and how a document becomes a netlist.
 
-	File format, version 4. A saved .json and every circuit kept in the browser (Store.js) hold the same document, read
+	File format, version 5. A saved .json and every circuit kept in the browser (Store.js) hold the same document, read
 	by the same loader (read), and so does the clipboard (Clipboard.js), with only parts, wires, probes and notes. Units
 	are SI and positions are grid units. A missing field takes its default. The format for AI (Spec.js, roadmap step
 	2.10) explains this format to an AI, from the same definitions: change both together.
@@ -27,6 +27,10 @@
 	offset are what it shows for its load setting: read as written, they make twice as much into an open circuit at
 	50_ohm, and as much at high_z (Parts.generator_waveform). The instrument types are new in that step: a reader older
 	than it leaves their parts out and says so, as for any type it does not know, so they need no new version.
+	Temperature (roadmap step 3.4, version 5): a resistor's values hold its temperature coefficients, tc1 in ppm/K and
+	tc2 in ppm/K²; a resistor's, a diode's and an LED's hold temperature, "circuit" (the default) or "own", and
+	own_temperature, in °C, the part's own while temperature is "own" (Parts.js). A number given for temperature,
+	as "temperature": 85, is read as its own temperature, with a note.
 	part name: for a net label or a power symbol only, the name of its net: text of 1 to Parts.name_limit (32)
 	characters on one line, with no spaces at its ends and no run of two. Names match exactly, case and spaces
 	included. Default: the part's id. Since version 3.
@@ -51,13 +55,28 @@
 	free number. x and y: integers, the grid point at the top left of its text. text: 1 to note_limit (2,000)
 	characters, lines split by \n, with no blank space at its start or end; a note without text is left out. Notes are
 	no part of the circuit. Default []. Since version 3.
-	settings: { rate, dots, voltages, current_scale, options }.
+	settings: { rate, dots, voltages, current_scale, temperature, options }.
 	settings rate: circuit seconds per wall-clock second, above 0. Default 1e-3.
 	settings dots: current dots on the wires, true or false. Default true.
 	settings voltages: every node's voltage on the board, true or false. Default false.
 	settings current_scale: amperes, above 0. Dots move |I| / current_scale grid squares per wall-clock second. Default 5e-3.
+	settings temperature: the circuit's temperature in °C (roadmap step 3.4), from Parts.temperatures.min to max (-200
+	to 400), as SPICE's TEMP: every part is simulated at it but one at its own. Default 27, SPICE's. Since version 5.
 	settings options: only the engine tolerances that differ from Engine.defaults, each above 0: reltol (no unit), vntol (V), abstol (A), chgtol (C), gmin (S), trtol (no unit). Defaults are not stored, so a change of default reaches old circuits.
 	view: { x, y, zoom }, or null to fit the circuit to the screen. x and y: CSS pixels, where the world's origin is on the screen. zoom: screen pixels per world unit, above 0 (a grid square is Background.grid world units). Default null.
+	sweep: the DC sweep or curve tracer last set up for the circuit (roadmap step 3.3; Curves.js), or null for none.
+	Default null. Since version 5. { trace, inner, outer }:
+	sweep trace: absent for a DC sweep of the circuit itself; for the curve tracer, { part, resistance }: the id of a
+	two-terminal part, whose I–V curve it draws with the part alone, driven by a test source through resistance ohms
+	(above 0).
+	sweep inner: what each point steps, { part, value, from, to, points, scale }. part: a part's id, and value the key
+	of one of its value fields, which a DC sweep can step (Curves.variables); or no part, and value "temperature", the
+	circuit's temperature in °C. For the curve tracer, value "voltage", its test source's, and no part. from and to:
+	numbers in the value's unit (SI, or °C). points: an integer, 2 or more; the inner sweep's points times the outer
+	one's are at most Sweep.limit. scale: "linear" (the default) or "log" (from and to of one sign, neither 0).
+	sweep outer: null, or a second value in the same form, stepped once for each curve: a family of curves.
+	read keeps a sweep whose fields are of these kinds, and leaves out, with a note, one that is not; whether its
+	parts and values are there, Curves.problem says when it runs, as the circuit may change after it is set up.
 
 	Versions: bump version only when an older reader would misread a newer file. An optional field with a default is
 	not a reason. Each bump adds the migration from the version before (#migrations[n] turns version n into n + 1), so
@@ -82,6 +101,10 @@
 	A version 3 reader would read each as a voltage probe, at a point a current or power probe has not got, or without
 	its reference, and so draw another quantity; with version 4 it says the file is newer. A version 3 file has voltage
 	probes only, so its migration changes nothing.
+	Version 5 (roadmap steps 3.3 and 3.4) adds the circuit's temperature, a part's own temperature, a resistor's
+	temperature coefficients and the sweep. A version 4 reader would simulate every part at 27 °C with no coefficient,
+	another circuit, without a word, as it reads no setting it does not know; with version 5 it says the file is newer.
+	A version 4 file has none of them: every part at 27 °C, the default, so its migration changes nothing.
 
 	Connections (connections, used by compile and by the editor): a wire is one conductor, so all its points are one
 	node. A part terminal or a wire's vertex (an end or a corner) that lies anywhere on a wire joins it, so a wire's end
@@ -119,13 +142,16 @@ class Circuit {
 	/////////// Variables
 
 	static format = "circuit_simulator";
-	static version = 4;
+	static version = 5;
 
 	// What a probe can read (roadmap step 3.1; see the format above), and the unit of each.
 	static probe_kinds = ["voltage", "current", "power"];
 	static probe_units = { voltage: "volt", current: "ampere", power: "watt" };
 
-	static settings_defaults = { rate: 1e-3, dots: true, voltages: false, current_scale: 5e-3 };
+	static settings_defaults = { rate: 1e-3, dots: true, voltages: false, current_scale: 5e-3, temperature: Physics.spice_celsius };
+
+	// What a sweep's scale can be (see "sweep" in the format), the first the default.
+	static sweep_scales = ["linear", "log"];
 
 	// Notes (roadmap step 2.4): the most characters a note's text has; and, in grid squares, the size of its font and the distance between its lines on the board (Board.js draws them so, and note_box estimates their extent with them).
 	static note_limit = 2000;
@@ -141,7 +167,9 @@ class Circuit {
 		{ id: "series", name: "E-series values", about: "Three red LEDs from 5 V through 150 Ω, 220 Ω and 330 Ω, values of the E12 series (IEC 60063, for ±10 % parts): about 20.4, 14.1 and 9.5 mA. Select a resistor and step it through E12 with − and +, its slider, or ↑ ↓ in its value; select all three to set or step them together. Tap a value on the board to type one: SI prefixes and the RKM code of IEC 60062 both work, as 4.7k or 4k7.", build: () => Circuit.#series_example() },
 		{ id: "adjust", name: "Adjust while it runs", about: "A 10 kΩ potentiometer, RV1, divides 5 V; its wiper feeds 10 µF through 10 kΩ, so P2 follows P1 with a time constant of 125 ms at the middle. A 1 kΩ variable resistor, RV2, sets a red LED's current through 150 Ω: about 4.9 mA at the middle, 20.4 mA at 0 %. Drag a wiper while it runs, and the circuit goes on from where it was; Measure (M) pins voltages and currents on the board, and Voltages colours the wires by their voltage.", build: () => Circuit.#adjust_example() },
 		{ id: "scope", name: "Scope: probes and measurements", about: "A 1 kHz pulse through 1 kΩ into 100 nF with a 1 kΩ load, and a 1 V sine into 1 kΩ, probed every way the scope can: IN and OUT from ground (P1 and P2, on wires between their ends), the voltage across R1 (P3, IN − OUT), the current into C1 (P4, a clip on its lead), R1's power (P5) and the sine (P6). Pick a trace in the scope's list for its measurements, each defined behind its ⓘ: P1's duty cycle is 26 % and its rise time 8 µs; P6's RMS is 707 mV over whole periods. Zoom and pan the plot in time and value, with a pinch on iPad; Cursors, Trigger and Export are above it.", build: () => Circuit.#scope_example() },
-		{ id: "instruments", name: "Bench instruments", about: "A 10 V bench supply across two dividers of 10 MΩ and 10 MΩ: the Keysight 34461A, whose 10 MΩ input loads the middle, reads 3.33333 V, where the ideal meter reads 5.00000 V. A 5 V supply limited to 100 mA feeds a 100 Ω variable resistor through the 34461A on its 100 mA range: 58.8235 mA in constant voltage (CV); drag the wiper below 45 % and the supply holds 100 mA instead (CC). On its 10 kΩ range the 34461A reads 4.7 kΩ as 4.70000 kΩ. Two Keysight 33500B generators set to 1 Vpp for a 50 Ω load: into 50 Ω the scope shows 1 Vpp (P1), into 1 MΩ twice that (P2).", build: () => Circuit.#instruments_example() }
+		{ id: "instruments", name: "Bench instruments", about: "A 10 V bench supply across two dividers of 10 MΩ and 10 MΩ: the Keysight 34461A, whose 10 MΩ input loads the middle, reads 3.33333 V, where the ideal meter reads 5.00000 V. A 5 V supply limited to 100 mA feeds a 100 Ω variable resistor through the 34461A on its 100 mA range: 58.8235 mA in constant voltage (CV); drag the wiper below 45 % and the supply holds 100 mA instead (CC). On its 10 kΩ range the 34461A reads 4.7 kΩ as 4.70000 kΩ. Two Keysight 33500B generators set to 1 Vpp for a 50 Ω load: into 50 Ω the scope shows 1 Vpp (P1), into 1 MΩ twice that (P2).", build: () => Circuit.#instruments_example() },
+		{ id: "sweep", name: "DC sweep and I–V curve", about: "A 5 V source through R1 into a red LED, its current (P1) and voltage (P2) probed. Sweep, at the bottom right, steps V1 from 0 to 5 V, a curve for R1 = 200, 300 and 400 Ω: below 1.4 V the LED carries less than 0.1 mA, and at 5 V 15.4, 10.4 and 7.9 mA, at 1.91, 1.87 and 1.84 V. Select D1 and press Show its I–V curve in its panel: the curve tracer draws its current against its voltage, the LED alone.", build: () => Circuit.#sweep_example() },
+		{ id: "temperature", name: "Temperature", about: "Three 1 mA sources: into a 1N4148 at the circuit's temperature (D1), into a 1N4148 held at 85 °C, its own (D2), and into 1 kΩ with a TC1 of 1000 ppm/K (R1). Sweep steps the circuit's temperature from −40 °C to 125 °C: D1's forward voltage falls about 1.9 mV/K, from 736 mV to 417 mV; D2 stays at 496 mV, which D1 reaches at 85 °C; R1's 1 V at 27 °C goes from 933 mV to 1.098 V. Set the circuit's temperature under the time, at the top.", build: () => Circuit.#temperature_example() }
 	];
 
 	// #migrations[n] turns a document of version n into version n + 1 (see "Versions").
@@ -151,8 +179,21 @@ class Circuit {
 		// Version 3 adds net labels, power symbols and notes, and a version 2 file has none: nothing changes.
 		2: (data) => data,
 		// Version 4 adds the probes' kinds, and a version 3 file has voltage probes only: nothing changes.
-		3: (data) => data
+		3: (data) => data,
+		// Version 5 adds temperatures, temperature coefficients and the sweep, and a version 4 file has none of them: nothing changes.
+		4: (data) => data
 	};
+
+	// The notes on the boards of the examples DC sweep and Temperature (roadmap steps 3.3 and 3.4), whose numbers Tests/sweep.js checks against the engine.
+	static #sweep_notes = [
+		"Sweep, at the bottom right, steps V1 from 0 to 5 V, a curve for each R1: 200, 300 and 400 Ω.\nBelow 1.4 V the LED carries less than 0.1 mA; at 5 V, 15.4, 10.4 and 7.9 mA, at 1.91, 1.87 and 1.84 V.",
+		"Select D1 and press Show its I–V curve, in its panel: the curve tracer draws its current against its\nown voltage, the LED alone, driven from a test source through 100 Ω. Then can step its temperature."
+	];
+	static #temperature_notes = [
+		"Sweep, at the bottom right, steps the circuit's temperature from −40 °C to 125 °C. At 1 mA, D1's forward\nvoltage falls about 1.9 mV/K: 736 mV at −40 °C, 417 mV at 125 °C.",
+		"D2 is held at 85 °C, its own temperature (in its panel): it stays at 496 mV, which D1 reaches at 85 °C.\nR1's TC1, 1000 ppm/K, takes its 1 V at 27 °C to 933 mV at −40 °C and 1.098 V at 125 °C.",
+		"Set the circuit's temperature under the time, at the top: the circuit starts again from its operating point there."
+	];
 
 	// The engine options a document may store (see the format above).
 	static #option_keys = ["reltol", "vntol", "abstol", "chgtol", "gmin", "trtol"];
@@ -167,7 +208,7 @@ class Circuit {
 	/////////// APIs
 
 	static empty() {
-		return { format: this.format, version: this.version, parts: [], wires: [], probes: [], notes: [], settings: Object.assign({ options: {} }, this.settings_defaults), view: null };
+		return { format: this.format, version: this.version, parts: [], wires: [], probes: [], notes: [], settings: Object.assign({ options: {} }, this.settings_defaults), view: null, sweep: null };
 	}
 
 	/*
@@ -335,6 +376,14 @@ class Circuit {
 				// A choice (roadmap step 3.2): one of the field's, by value, by name or as a number written as text.
 				if (field.choices) {
 					const choice = Parts.choice(field, value);
+					// A number for a choice that has a number field of its own (roadmap step 3.4): "temperature": 85 is its own temperature.
+					const number = !choice && field.number ? this.#choice_number(definition, field, value) : null;
+					if (number) {
+						part.values[key] = number.choice;
+						if (!taken.has(number.field.key)) part.values[number.field.key] = number.value;
+						chosen.push(part.id + ' ' + what + " “" + entry.value + "” as " + number.label);
+						continue;
+					}
 					if (!choice) {
 						reset.push(part.id + ' ' + what + (typeof value === "string" ? " (“" + value + "”)" : ''));
 						continue;
@@ -467,6 +516,7 @@ class Circuit {
 		setting("dots", (value) => typeof value === "boolean");
 		setting("voltages", (value) => typeof value === "boolean");
 		setting("current_scale", (value) => Number.isFinite(value) && value > 0);
+		setting("temperature", (value) => Number.isFinite(value) && value >= Parts.temperatures.min && value <= Parts.temperatures.max);
 		const options = settings.options && typeof settings.options === "object" ? settings.options : {};
 		for (const key of this.#option_keys) {
 			if (options[key] === undefined) continue;
@@ -475,6 +525,10 @@ class Circuit {
 		}
 		const view = source.view;
 		if (view && Number.isFinite(view.x) && Number.isFinite(view.y) && Number.isFinite(view.zoom) && view.zoom > 0) document.view = { x: view.x, y: view.y, zoom: view.zoom };
+		// The sweep (roadmap step 3.3): kept when its fields are of their kinds (see the format), else left out with a note.
+		const sweep = source.sweep === undefined || source.sweep === null ? null : this.#sweep(source.sweep);
+		if (sweep) document.sweep = sweep;
+		const unswept = source.sweep !== undefined && source.sweep !== null && !sweep;
 
 		if (unknown_types.size) notes.push("Parts of types this version does not know were left out: " + Array.from(unknown_types).join(", ") + '.');
 		if (ambiguous.size) notes.push("These part types could each mean several types, so their parts were left out: " + Array.from(ambiguous).join("; ") + '.');
@@ -505,6 +559,7 @@ class Circuit {
 		if (long_notes.length) notes.push("These notes were longer than " + this.note_limit + " characters and were cut: " + long_notes.join(", ") + '.');
 		if (tidied_notes.length) notes.push("These notes had blank space at their start or end, or Windows line breaks, which were tidied: " + tidied_notes.join(", ") + '.');
 		if (ignored.length) notes.push("These settings were unreadable and kept their defaults: " + ignored.join(", ") + '.');
+		if (unswept) notes.push("Its sweep was not one this tool can read, so it was left out.");
 		return { document: document, name: name, notes: notes };
 	}
 
@@ -667,7 +722,9 @@ class Circuit {
 		step 2.4): names, Map(group -> its names, in the parts' order); node_names, Map(node -> its names); lone, the ids
 		of the markers that touch nothing (see "Connections"); name_warnings, [{ message, nodes, elements }] in Topology's
 		shape, with the ids of the markers in elements: power nets no source drives, names that differ only in case or
-		spaces, and ground's names on a net that is not ground (see #names).
+		spaces, and ground's names on a net that is not ground (see #names). The netlist's temperature is the circuit's,
+		in kelvin (roadmap step 3.4), and temperature_warnings, in the same shape, names each part whose temperature is
+		outside its datasheet's range (Parts.temperature_issue).
 	*/
 	static compile(document) {
 		const { find, points, segments, terminals } = this.connections(document);
@@ -716,7 +773,13 @@ class Circuit {
 		// The flow graph of each node: its wire segments, with the bridges marked and a spanning tree to sum currents on.
 		const components = this.#components(segments, terminals, node_of, part_nodes);
 		const names = this.#names(document, terminals, segments, find, ground_roots, node_of_root);
-		return Object.assign({ netlist: { node_count: count, elements: elements }, node_of: node_of, group_of: group_of, part_nodes: part_nodes, part_elements: part_elements, open_parts: open_parts, segments: segments, components: components, has_ground: ground_roots.size > 0 }, names);
+		const celsius = document.settings.temperature;
+		const temperature_warnings = [];
+		for (const part of document.parts) {
+			const issue = part_nodes.has(part.id) ? Parts.temperature_issue(part, celsius) : null;
+			if (issue) temperature_warnings.push({ message: issue, nodes: [], elements: [part.id] });
+		}
+		return Object.assign({ netlist: { node_count: count, elements: elements, temperature: Physics.kelvin(celsius) }, node_of: node_of, group_of: group_of, part_nodes: part_nodes, part_elements: part_elements, open_parts: open_parts, segments: segments, components: components, has_ground: ground_roots.size > 0, temperature_warnings: temperature_warnings }, names);
 	}
 
 	/*
@@ -1264,6 +1327,62 @@ class Circuit {
 		return document;
 	}
 
+	/*
+		A DC sweep and the curve tracer (roadmap step 3.3): a 5 V source through R1 into a red LED, its current (P1) and
+		its voltage (P2) probed. The sweep steps V1 from 0 to 5 V, a curve for each of three values of R1; D1's panel
+		opens its I–V curve, which the curve tracer draws with the LED alone.
+	*/
+	static #sweep_example() {
+		const document = this.empty();
+		const add = (type, x, y, rotation, values, series) => {
+			const part = Parts.create(type, x, y, document.parts);
+			part.rotation = rotation;
+			Object.assign(part.values, values || {});
+			if (series) part.series = series;
+			document.parts.push(part);
+		};
+		add("dc_voltage", 4, 4, 1, { voltage: 5 });
+		add("ground", 4, 8, 0);
+		add("resistor", 8, 4, 0, { resistance: 220 }, "E12");
+		add("led_red", 16, 4, 1);
+		add("ground", 16, 8, 0);
+		document.wires = [{ id: "W1", points: [[4, 4], [8, 4]] }, { id: "W2", points: [[12, 4], [16, 4]] }];
+		document.probes = [{ id: "P1", kind: "current", part: "D1", terminal: 1 }, { id: "P2", x: 16, y: 4 }];
+		document.sweep = { inner: { part: "V1", value: "voltage", from: 0, to: 5, points: 101, scale: "linear" }, outer: { part: "R1", value: "resistance", from: 200, to: 400, points: 3, scale: "linear" } };
+		document.notes = Circuit.#sweep_notes.map((text, index) => ({ id: 'N' + (index + 1), x: 3, y: 11 + index * 3, text: text }));
+		return document;
+	}
+
+	/*
+		Temperature (roadmap step 3.4): three 1 mA current sources, into a 1N4148 at the circuit's temperature (D1), into
+		a 1N4148 held at 85 °C, its own (D2), and into a 1 kΩ resistor whose TC1 is 1000 ppm/K (R1), each probed. The
+		sweep steps the circuit's temperature from -40 °C to 125 °C in 5 °C steps.
+	*/
+	static #temperature_example() {
+		const document = this.empty();
+		const add = (type, x, y, rotation, values) => {
+			const part = Parts.create(type, x, y, document.parts);
+			part.rotation = rotation;
+			Object.assign(part.values, values || {});
+			document.parts.push(part);
+		};
+		for (const x of [4, 16, 32]) {
+			add("dc_current", x, 8, 3, { current: 1e-3 });
+			add("ground", x, 8, 0);
+		}
+		add("diode_1n4148", 8, 4, 1);
+		add("ground", 8, 8, 0);
+		add("diode_1n4148", 20, 4, 1, { temperature: "own", own_temperature: 85 });
+		add("ground", 20, 8, 0);
+		add("resistor", 36, 4, 1, { resistance: 1000, tc1: 1000 });
+		add("ground", 36, 8, 0);
+		document.wires = [{ id: "W1", points: [[4, 4], [8, 4]] }, { id: "W2", points: [[16, 4], [20, 4]] }, { id: "W3", points: [[32, 4], [36, 4]] }];
+		document.probes = [{ id: "P1", x: 8, y: 4 }, { id: "P2", x: 20, y: 4 }, { id: "P3", x: 36, y: 4 }];
+		document.sweep = { inner: { value: "temperature", from: -40, to: 125, points: 34, scale: "linear" }, outer: null };
+		document.notes = Circuit.#temperature_notes.map((text, index) => ({ id: 'N' + (index + 1), x: 3, y: 11 + index * 3, text: text }));
+		return document;
+	}
+
 	static #free_id(prefix, items) {
 		let number = 1;
 		const taken = new Set(items.map((item) => item.id));
@@ -1274,6 +1393,43 @@ class Circuit {
 	// A list in words: "a", "a or b", "a, b or c".
 	static #or(items) {
 		return items.length < 2 ? items.join('') : items.slice(0, -1).join(", ") + " or " + items[items.length - 1];
+	}
+
+	/*
+		A number given for a choice that has a number field of its own (roadmap step 3.4, Parts.js: number), as
+		"temperature": 85 or "85 °C": { choice, field, value, label }, the choice that makes the field apply, the field,
+		the number, and how the note names them; null when it is no number the field takes.
+	*/
+	static #choice_number(definition, field, value) {
+		const target = definition.values.find((other) => other.key === field.number);
+		const read = Units.read(typeof value === "string" ? value : typeof value === "number" ? value : null, target.unit);
+		if (read.problem || !(read.value >= target.min && read.value <= target.max)) return null;
+		const choice = field.choices.find((item) => Parts.applies(target, { [field.key]: item.value }));
+		return { choice: choice.value, field: target, value: read.value, label: choice.label + ", " + Units.format(read.value, target.unit) };
+	}
+
+	/*
+		A sweep as read keeps it (see "sweep" in the format): { trace?, inner, outer }, every field of its kind, or null
+		when one is not. A sweep's own defaults fill what it leaves out: scale "linear", outer null.
+	*/
+	static #sweep(data) {
+		if (!data || typeof data !== "object" || Array.isArray(data)) return null;
+		const variable = (item) => {
+			if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+			const scale = item.scale === undefined ? this.sweep_scales[0] : item.scale;
+			if (typeof item.value !== "string" || !Number.isFinite(item.from) || !Number.isFinite(item.to) || !Number.isInteger(item.points) || item.points < 2 || !this.sweep_scales.includes(scale)) return null;
+			if (item.part !== undefined && typeof item.part !== "string") return null;
+			const kept = item.part === undefined ? {} : { part: item.part };
+			return Object.assign(kept, { value: item.value, from: item.from, to: item.to, points: item.points, scale: scale });
+		};
+		const inner = variable(data.inner);
+		const outer = data.outer === undefined || data.outer === null ? null : variable(data.outer);
+		if (!inner || (data.outer !== undefined && data.outer !== null && !outer)) return null;
+		const sweep = { inner: inner, outer: outer };
+		if (data.trace === undefined) return sweep;
+		const trace = data.trace;
+		if (!trace || typeof trace !== "object" || typeof trace.part !== "string" || !Number.isFinite(trace.resistance) || !(trace.resistance > 0)) return null;
+		return Object.assign({ trace: { part: trace.part, resistance: trace.resistance } }, sweep);
 	}
 
 	// A key of a part's values as read's notes name it: its field's label in lower case, as "high time"; a state by its key, as closed.

@@ -43,7 +43,16 @@
 	computed once per engine. The option solver: "dense" solves with the dense LU of Matrix.js instead, the reference
 	the validation tests compare the sparse LU with. It is not stored with a circuit.
 
-	Netlist: { node_count, elements } where node 0 is ground, and elements are { id, kind, nodes, ... } as in Devices.js.
+	Temperature (roadmap step 3.4): the circuit's temperature is the netlist's temperature, in kelvin (SPICE's TEMP,
+	27 °C when it has none), and the models' nominal temperature, TNOM, is SPICE's 27 °C. An element may have its own
+	temperature (Devices.js). set_temperature changes the circuit's between the points of a DC sweep; while a transient
+	runs it is the structure (changes).
+
+	DC sweeps (roadmap step 3.3): sweep_point solves one point from the point before, as ngspice-47's DCtrCurv does
+	(dctrcurv.c); Sweep.js steps the values and the temperature between points.
+
+	Netlist: { node_count, elements, temperature } where node 0 is ground, elements are { id, kind, nodes, ... } as in
+	Devices.js, and temperature, in kelvin, may be left out.
 */
 class Engine {
 	/////////////////////////// Static
@@ -58,10 +67,10 @@ class Engine {
 	*/
 	static defaults = { reltol: 1e-3, vntol: 1e-6, abstol: 1e-12, chgtol: 1e-14, gmin: 1e-12, trtol: 7, itl1: 100, itl2: 50, itl4: 10, dc_method: "auto", solver: "sparse" };
 
-	static #kinds = { resistor: Resistor, track: Track, capacitor: Capacitor, inductor: Inductor, source: Source, supply: Supply, switch: Switch, diode: Diode };
+	// The values of each kind of element that can change while it runs (set_values, changes) and between the points of a DC sweep (Curves.js); anything else about an element is its structure.
+	static value_keys = { resistor: ["resistance"], track: ["resistance"], capacitor: ["capacitance"], inductor: ["inductance"], source: ["waveform", "resistance"], supply: ["voltage", "current"], switch: ["closed"], diode: [] };
 
-	// The values of each kind of element that can change while it runs (set_values, changes); anything else about an element is its structure.
-	static #values = { resistor: ["resistance"], track: ["resistance"], capacitor: ["capacitance"], inductor: ["inductance"], source: ["waveform", "resistance"], supply: ["voltage", "current"], switch: ["closed"], diode: [] };
+	static #kinds = { resistor: Resistor, track: Track, capacitor: Capacitor, inductor: Inductor, source: Source, supply: Supply, switch: Switch, diode: Diode };
 
 	// How many times one Newton-Raphson solve lets devices relax a singular matrix (#newton): a supply may need two moves, from constant voltage to constant current and on to unregulated, and a circuit two supplies.
 	static #relax_limit = 4;
@@ -84,11 +93,14 @@ class Engine {
 	/*
 		What differs between the netlist a simulation runs and a new one, as set_values takes it (roadmap step 2.6):
 		[{ id, values }], each with only the values that changed, or [] when none did; null when they differ in anything
-		but values (#values): the node count, or an element's id, kind, nodes, a source's type or whether it has a series
-		resistance (roadmap step 3.2), a diode's model, or the elements' order. Values are compared exactly, as stored.
+		but values (value_keys): the node count, or an element's id, kind, nodes, a source's type or whether it has a series
+		resistance (roadmap step 3.2), a diode's model, or the elements' order; the circuit's temperature, or an
+		element's own temperature or temperature coefficients (roadmap step 3.4), since a model at a new temperature is
+		a new circuit, solved again from its operating point. Values are compared exactly, as stored.
 	*/
 	static changes(running, next) {
 		if (running.node_count !== next.node_count || running.elements.length !== next.elements.length) return null;
+		if (!this.#same(running.temperature, next.temperature)) return null;
 		const changes = [];
 		for (let index = 0; index < next.elements.length; index++) {
 			const before = running.elements[index];
@@ -97,8 +109,9 @@ class Engine {
 			if (before.nodes.some((node, place) => node !== after.nodes[place])) return null;
 			if (before.kind === "source" && (before.type !== after.type || (typeof before.resistance === "number") !== (typeof after.resistance === "number"))) return null;
 			if (before.kind === "diode" && JSON.stringify(before.model) !== JSON.stringify(after.model)) return null;
+			if (!this.#same(before.temperature, after.temperature) || !this.#same(before.tc1, after.tc1) || !this.#same(before.tc2, after.tc2)) return null;
 			const values = {};
-			for (const key of this.#values[after.kind] || [])
+			for (const key of this.value_keys[after.kind] || [])
 				if (!this.#same(before[key], after[key])) values[key] = after[key];
 			if (Object.keys(values).length) changes.push({ id: after.id, values: values });
 		}
@@ -123,7 +136,12 @@ class Engine {
 	/////////// Variables
 
 	options = null;
+	// The circuit's temperature and the models' nominal one (TNOM), in kelvin (see the header).
 	temperature = Physics.spice_temperature;
+	nominal_temperature = Physics.spice_temperature;
+	// A DC sweep's point is being predicted from the points before (sweep_point), and how far, as a multiple of the last step.
+	predicting = false;
+	prediction = 1;
 	devices = [];
 	netlist = null;
 	node_count = 0;
@@ -171,6 +189,7 @@ class Engine {
 	constructor(netlist, options = {}) {
 		this.netlist = netlist;
 		this.options = Object.assign({}, Engine.defaults, options);
+		if (typeof netlist.temperature === "number") this.temperature = netlist.temperature;
 		if (this.options.solver !== "sparse" && this.options.solver !== "dense") throw new Error("Unknown solver: " + this.options.solver);
 		this.node_count = netlist.node_count;
 		for (let node = 0; node < this.node_count; node++) this.#rows.push(node === 0 ? -1 : this.#allocate('v'));
@@ -339,6 +358,56 @@ class Engine {
 	}
 
 	/*
+		One point of a DC sweep (roadmap step 3.3), after the values or the temperature changed, as ngspice-47's DCtrCurv
+		solves each (dctrcurv.c): Newton-Raphson from the solution of the point before, for at most ITL2 iterations.
+		The first point of a curve (first) starts every junction at its critical voltage (MODEINITJCT); every later one
+		starts each junction where the last two points point (MODEINITPRED, DEVpred: the last point's voltage plus
+		prediction times its change since the one before; prediction is the last step over the one before it, 1 in a
+		linear sweep, as in ngspice). If that fails, the whole operating point from scratch (operating_point: Newton,
+		then gmin and source stepping), as DCtrCurv calls CKTop. Returns { ok: true } or the failure.
+	*/
+	sweep_point(first, prediction = 1) {
+		this.mode = "dc";
+		this.time = 0;
+		this.now = 0;
+		this.failure = null;
+		this.source_factor = 1;
+		this.#gshunt = 0;
+		if (first)
+			for (const device of this.devices)
+				if (device.sweep_start) device.sweep_start();
+		this.initial_junction = first;
+		this.predicting = !first;
+		this.prediction = prediction;
+		const result = this.#newton(this.options.itl2);
+		this.initial_junction = false;
+		this.predicting = false;
+		if (!result.ok && !result.singular) {
+			const again = this.operating_point();
+			if (!again.ok) return again;
+		}
+		else if (!result.ok) return this.#fail(this.#singular_message(result.unknown), result.unknown);
+		for (const device of this.devices)
+			if (device.sweep_accept) device.sweep_accept();
+		return { ok: true };
+	}
+
+	/*
+		The circuit's temperature changes, in kelvin (roadmap step 3.4): every device that follows temperature computes
+		its model there (temperature_update), as ngspice's CKTtemp does between the points of a temperature sweep.
+		Returns the id of a resistor whose coefficients leave it no resistance there (its factor 0 or less), or null.
+	*/
+	set_temperature(kelvin) {
+		this.temperature = kelvin;
+		let unresolved = null;
+		for (const device of this.devices) {
+			if (device.temperature_update) device.temperature_update(this);
+			if (unresolved === null && device instanceof Resistor && !(device.factor > 0)) unresolved = device.id;
+		}
+		return unresolved;
+	}
+
+	/*
 		Sets the largest time step and the smallest one before giving up, then readies the transient.
 		max_step bounds the step for drawing; the truncation error decides it below that.
 	*/
@@ -493,6 +562,7 @@ class Engine {
 			}
 			this.solution.set(this.#next);
 			this.initial_junction = false;
+			this.predicting = false;
 		}
 		return { ok: false, singular: false, unknown: -1 };
 	}

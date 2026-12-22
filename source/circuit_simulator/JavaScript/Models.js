@@ -3,10 +3,13 @@
 	about how they load or drive a circuit (meters and generators, roadmap step 3.2).
 
 	Every number here is copied from the source named next to it. Nothing is typed from memory (protocol: "Sources").
-	Parameter names follow the SPICE diode model, in lowercase: is (A), n, rs (Ω), cjo (F), vj (V), m, fc, tt (s), bv (V), ibv (A).
-	None of these files sets TNOM, so SPICE, and this tool, take their parameters to hold at SPICE's default nominal
-	temperature, 27 °C. The vendors do not say at what temperature they fitted them. Milestone 1 simulates at 27 °C only,
-	so no temperature scaling is applied.
+	Parameter names follow the SPICE diode model, in lowercase: is (A), n, rs (Ω), cjo (F), vj (V), m, fc, tt (s), bv (V), ibv (A),
+	and for temperature (roadmap step 3.4) eg (eV), xti, tcv (V/K) and tnom (°C).
+	Temperature: a model's parameters hold at its nominal temperature, TNOM. None of these files sets TNOM, so SPICE,
+	and this tool, take them to hold at SPICE's default, 27 °C (Physics.spice_temperature); the vendors do not say at
+	what temperature they fitted them. At any other temperature the engine scales them as ngspice-47 does (Devices.js,
+	Diode), with EG and XTI, which none of these files sets either, at SPICE's defaults for silicon. Each card states
+	its datasheet's test temperature and the range of temperatures it allows (temperature).
 
 	Adding a part: copy its model from the manufacturer's file, name the file and its revision in source, and take its
 	ratings from the manufacturer's datasheet. See "CHECKLIST: adding a part or a model" in index.html.
@@ -19,9 +22,11 @@ class Models {
 	/*
 		Defaults of the SPICE diode model for parameters a model card leaves out.
 		Source: ngspice-47, src/spicelib/devices/dio/diosetup.c (IS 1e-14 A, N 1, RS 0, CJO 0, VJ 1 V, M 0.5, FC 0.5, TT 0,
-		IBV 1e-3 A, NBV = N). BV has no default: without it there is no breakdown region.
+		IBV 1e-3 A, NBV = N; for temperature, roadmap step 3.4: EG 1.11 eV, XTI 3, TCV 0, TNOM the circuit's nominal
+		temperature, 27 °C). BV has no default: without it there is no breakdown region. EG 1.11 eV and XTI 3 are
+		silicon's: a card for another material (an LED's AlInGaP) that sets neither gets them, as in SPICE.
 	*/
-	static diode_defaults = { is: 1e-14, n: 1, rs: 0, cjo: 0, vj: 1, m: 0.5, fc: 0.5, tt: 0, bv: null, ibv: 1e-3 };
+	static diode_defaults = { is: 1e-14, n: 1, rs: 0, cjo: 0, vj: 1, m: 0.5, fc: 0.5, tt: 0, bv: null, ibv: 1e-3, eg: 1.11, xti: 3, tcv: 0, tnom: null };
 
 	static diodes = {
 		"1N4148": {
@@ -35,6 +40,20 @@ class Models {
 				source: "Header of the same Nexperia file: IFmax = 200 mA, VRmax = 100 V",
 				forward_current: 0.2,
 				reverse_voltage: 100
+			},
+			/*
+				Temperatures (roadmap step 3.4), in °C: the datasheet's test temperature, its junction's limits (the lowest a
+				limit names, storage's), and the file's TNOM, null where it sets none; note, what the model's lines say of its
+				temperature beyond these, or null.
+			*/
+			temperature: {
+				source: "Nexperia (formerly NXP) product data sheet 1N4148; 1N4448 High-speed diodes, 2004 Aug 10: electrical characteristics at Tj = 25 °C unless otherwise specified; limiting values Tj at most 200 °C, Tstg −65 °C to +200 °C",
+				test: 25,
+				test_of: "junction",
+				min: -65,
+				max: 200,
+				nominal: null,
+				note: null
 			}
 		},
 		"151053RS03000": {
@@ -56,6 +75,21 @@ class Models {
 				dominant_wavelength: 623e-9,
 				// The current of the datasheet's optical tests, at which the tool's glow is full (Parts.glow).
 				test_current: 0.020
+			},
+			/*
+				Its datasheet names no temperature for its electrical and optical properties (test: null), only 20 mA; its
+				absolute maximum ratings hold at 25 °C ambient. Its only graph against temperature derates its forward current;
+				none shows its forward voltage, so nothing checks how SPICE scales this model (note, which Tests/sweep.js keeps
+				true).
+			*/
+			temperature: {
+				source: "Same datasheet, revision 001.010 (2018-11-02): operating temperature −40 °C to +85 °C; electrical and optical properties at 20 mA, with no temperature given; absolute maximum ratings at 25 °C ambient; a derating curve of the forward current against ambient temperature, and no graph of the forward voltage against it",
+				test: null,
+				test_of: null,
+				min: -40,
+				max: 85,
+				nominal: null,
+				note: "Its datasheet draws no forward voltage against temperature to check that scaling by: with silicon's defaults and its large emission coefficient, the model's forward voltage rises with temperature. Above 25 °C ambient the datasheet derates its current, which the tool does not apply."
 			}
 		}
 	};

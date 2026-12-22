@@ -350,10 +350,10 @@ function tests(lookup) {
 			id: "scope_files",
 			group: "Scope",
 			title: "Probes in files: version 4, and what the loader leaves out",
-			about: "Files are version 4. The example Scope: probes and measurements saves and opens again as itself, with nothing repaired, and a voltage probe keeps no kind. A version 3 file with voltage probes opens with nothing repaired. What a file may get wrong is listed: a probe of a kind this version does not know, and a current or power probe whose part is missing or is ground, are left out; a current probe on a terminal its part has not got clips on terminal 1; an unreadable reference reads from ground; a voltage probe written with its kind reads as one.",
+			about: "Files are version 4 or later (5 since roadmap step 3.4), as the probes' kinds need. The example Scope: probes and measurements saves and opens again as itself, with nothing repaired, and a voltage probe keeps no kind. A version 3 file with voltage probes opens with nothing repaired. What a file may get wrong is listed: a probe of a kind this version does not know, and a current or power probe whose part is missing or is ground, are left out; a current probe on a terminal its part has not got clips on terminal 1; an unreadable reference reads from ground; a voltage probe written with its kind reads as one.",
 			run: () => {
 				const checks = [];
-				checks.push(same("Version", circuit.version, 4));
+				checks.push(same("Version, 4 or later", circuit.version >= 4 ? "4 or later" : String(circuit.version), "4 or later"));
 				const document = circuit.example("scope");
 				const read = circuit.read(JSON.parse(JSON.stringify(document)));
 				checks.push(same("The example: repairs", read.notes.join(' ') || "none", "none"));

@@ -218,7 +218,7 @@ function tests(lookup) {
 			id: "library_details",
 			group: "Library",
 			title: "A part's details come from its definition",
-			about: "Every number in a part's details (Library.details, roadmap step 2.8) is one of its definition's: Parts.js, its model card in Models.js, the levels, or SPICE's nominal temperature in Physics.js. Every text with a digit in it is one of the definition's texts. And with every number of those changed, the details show the changed numbers and none of the old: so no number is typed a second time, not even one equal to the definition's. Values a search sets come through as they are, and every category with parts has an icon from its own parts.",
+			about: "Every number in a part's details (Library.details, roadmap step 2.8) is one of its definition's: Parts.js, its model card in Models.js with the SPICE defaults it leaves to them (roadmap step 3.4: EG, XTI and TCV), the levels, or SPICE's nominal temperature in Physics.js. Every text with a digit in it is one of the definition's texts. And with every number of those changed, the details show the changed numbers and none of the old: so no number is typed a second time, not even one equal to the definition's. Values a search sets come through as they are, and every category with parts has an icon from its own parts.",
 			run: () => {
 				const checks = [];
 				// Every number and every text in a value, depth first, functions left out.
@@ -247,18 +247,19 @@ function tests(lookup) {
 					const numbers = new Set([physics.spice_temperature]);
 					const texts = new Set();
 					collect(definition, numbers, texts);
-					if (definition.model) collect(models.diodes[definition.model], numbers, texts);
+					if (definition.model) collect([models.diodes[definition.model], models.diode_defaults], numbers, texts);
 					collect(parts.levels, numbers, texts);
 					collect(parts.diode_ratings, numbers, texts);
 					collect(parts.categories, numbers, texts);
 					const now = shown(library.details(type));
 					const typed = Array.from(now.numbers).filter((number) => !numbers.has(number)).map(String).concat(Array.from(now.texts).filter((text) => /\d/.test(text) && !texts.has(text)));
 					// The same with every number of the definition, its model card, the levels and the temperature changed.
-					const kept = { definition: definition, entry: definition.model ? models.diodes[definition.model] : null, levels: parts.levels, temperature: physics.spice_temperature };
+					const kept = { definition: definition, entry: definition.model ? models.diodes[definition.model] : null, defaults: models.diode_defaults, levels: parts.levels, temperature: physics.spice_temperature };
 					let stayed = [];
 					try {
 						parts.types[type] = changed(definition);
 						if (kept.entry) models.diodes[definition.model] = changed(kept.entry);
+						models.diode_defaults = changed(kept.defaults);
 						parts.levels = changed(kept.levels);
 						physics.spice_temperature = changed(kept.temperature);
 						const moved = new Set(Array.from(numbers, changed));
@@ -267,6 +268,7 @@ function tests(lookup) {
 					finally {
 						parts.types[type] = kept.definition;
 						if (kept.entry) models.diodes[definition.model] = kept.entry;
+						models.diode_defaults = kept.defaults;
 						parts.levels = kept.levels;
 						physics.spice_temperature = kept.temperature;
 					}

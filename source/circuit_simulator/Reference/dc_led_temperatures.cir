@@ -1,0 +1,17 @@
+* Red LED curves at -40, -15, 10, 35, 60 and 85 C, its datasheet's operating range: a nested sweep, the source inside, the temperature outside
+V1 1 0 0
+R1 1 2 10
+X1 2 0 LEDRED
+* Wurth Elektronik WL-TMRW.lib rev22a, subcircuit 5mm_151053RS03000, https://github.com/WurthElektronik/LTspice-Library
+.subckt LEDRED 1 2
+D1 1 2 TMRW
+.model TMRW D(IS=56.391E-12 N=3.7753 RS=.87778 CJO=1.0000E-12 M=.3333 VJ=.75 BV=5 IBV=50.00E-6 TT=5.0000E-9)
+.ends
+.options reltol=1e-9 vntol=1e-12 abstol=1e-15 chgtol=1e-14 gmin=1e-12 trtol=7 temp=27 tnom=27
+.dc V1 0 3 0.05 temp -40 85 25
+.control
+set numdgt=12
+run
+wrdata out.txt v(2) i(V1)
+.endc
+.end

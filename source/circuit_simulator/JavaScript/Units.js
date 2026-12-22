@@ -27,6 +27,11 @@
 	Percent (roadmap step 2.6, a potentiometer's wiper): % is a number, 0.01, not a unit, so it takes no SI prefix and
 	no code letter, and a space separates it from the number, as for a unit (SI Brochure, 9th edition, 5.4.7). read
 	takes a decimal number with an optional exponent and an optional %: 37.5, 37.5 %, 1e1; anything else is refused.
+	Temperatures and temperature coefficients (roadmap step 3.4) take no prefix either: degrees Celsius (°C, an SI
+	derived unit, SI Brochure 2.3.4), as SPICE gives temperatures, and a resistor's coefficients in ppm/K and ppm/K²,
+	as datasheets give them (1 ppm/K is 1e-6 per kelvin; a kelvin and a degree Celsius are the same step). read takes
+	them as percent: 85, 85 °C, -40 °C; 100 ppm/K.
+	A minus sign typed as the Unicode minus (−, U+2212), as text set in type writes it, reads as the hyphen-minus.
 */
 class Units {
 	/////////////////////////// Static
@@ -34,10 +39,10 @@ class Units {
 	/////////// Variables
 
 	// Symbols of the units this tool uses, by name.
-	static symbols = { ohm: 'Ω', farad: 'F', henry: 'H', volt: 'V', ampere: 'A', second: 's', hertz: "Hz", watt: 'W', kelvin: 'K', siemens: 'S', coulomb: 'C', meter: 'm', percent: '%', none: '' };
+	static symbols = { ohm: 'Ω', farad: 'F', henry: 'H', volt: 'V', ampere: 'A', second: 's', hertz: "Hz", watt: 'W', kelvin: 'K', siemens: 'S', coulomb: 'C', meter: 'm', percent: '%', celsius: "°C", ppm_per_kelvin: "ppm/K", ppm_per_kelvin_squared: "ppm/K²", none: '' };
 
 	// Units that take no SI prefix (see the header): written as plain decimals.
-	static #plain = new Set(["percent"]);
+	static #plain = new Set(["percent", "celsius", "ppm_per_kelvin", "ppm_per_kelvin_squared"]);
 
 	static #prefixes = [
 		{ symbol: 'Q', power: 30 },
@@ -80,11 +85,14 @@ class Units {
 		siemens: ['S'],
 		coulomb: ['C'],
 		percent: ['%'],
+		celsius: ["°C", '℃', 'C'],
+		ppm_per_kelvin: ["ppm/K", "ppm/°C", "ppm"],
+		ppm_per_kelvin_squared: ["ppm/K²", "ppm/K^2", "ppm/K2", "ppm/°C²", "ppm"],
 		none: []
 	};
 
 	// Each unit in words, for messages.
-	static #unit_names = { ohm: "ohms", farad: "farads", henry: "henries", volt: "volts", ampere: "amperes", second: "seconds", hertz: "hertz", watt: "watts", kelvin: "kelvins", siemens: "siemens", coulomb: "coulombs", meter: "meters", percent: "percent" };
+	static #unit_names = { ohm: "ohms", farad: "farads", henry: "henries", volt: "volts", ampere: "amperes", second: "seconds", hertz: "hertz", watt: "watts", kelvin: "kelvins", siemens: "siemens", coulomb: "coulombs", meter: "meters", percent: "percent", celsius: "degrees Celsius", ppm_per_kelvin: "ppm per kelvin", ppm_per_kelvin_squared: "ppm per kelvin squared" };
 
 	// The space between a number and its unit: a narrow no-break space, as the SI Brochure puts a space there.
 	static #space = ' ';
@@ -101,7 +109,7 @@ class Units {
 	static read(text, unit = "none") {
 		if (typeof text === "number") return { value: text, problem: null, caution: null };
 		if (typeof text !== "string") return this.#refused("Not a value.");
-		const typed = text.replace(/\s+/g, '');
+		const typed = text.replace(/\s+/g, '').replace(/\u2212/g, '-');
 		if (!typed) return this.#refused(this.#plain.has(unit) ? "Type a value, as 37.5." : "Type a value, as 4.7k or 4k7.");
 		const value = this.#without_unit(typed, unit);
 		// A unit that takes no prefix (percent): a decimal number with its exponent, and nothing else.

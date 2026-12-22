@@ -4,7 +4,9 @@
 	opened from disk). place says which, and the interface shows it (App).
 
 	Commands go out in order and their answers come back in order. Each load starts a new generation: answers from an
-	older one are dropped, so a late answer never shows results of a circuit that has changed since. busy is true while
+	older one are dropped, so a late answer never shows results of a circuit that has changed since. A sweep (roadmap
+	step 3.3) carries its own circuit, so it has no generation: sweep resolves with its answer, and its caller keeps
+	only the answer to its latest request. busy is true while
 	an answer of the present generation is on its way; App sends the next advance only after it arrives, so the worker
 	never builds a backlog.
 	On the page, the same Simulation runs the same commands in the same order, so the results are the same, bit for bit
@@ -30,6 +32,8 @@ class Runner {
 	static #pending = 0;
 	static #on_answer = null;
 	static #validation = null;
+	static #sweeps = new Map();
+	static #sweep_count = 0;
 
 	// How long the worker may take to say it is ready before the page runs the simulation itself.
 	static #start_timeout = 5000;
@@ -112,6 +116,19 @@ class Runner {
 	}
 
 
+	/*
+		Runs a DC sweep where the simulation runs (roadmap step 3.3: Sweep.js, its plan made on the page). Resolves to its
+		result, Sweep.run's, or rejects with an error.
+	*/
+	static sweep(plan) {
+		const id = ++this.#sweep_count;
+		return new Promise((resolve, reject) => {
+			this.#sweeps.set(id, { resolve: resolve, reject: reject });
+			this.#send({ type: "sweep", id: id, plan: plan });
+		});
+	}
+
+
 	/////////// Helpers
 
 	static #start_worker() {
@@ -167,13 +184,21 @@ class Runner {
 				answer = this.#simulation.handle(command);
 			}
 			catch (error) {
-				answer = { message: { type: "error", command: command.type, generation: command.generation, message: String(error && error.message ? error.message : error) }, transfer: [] };
+				answer = { message: { type: "error", command: command.type, generation: command.generation, id: command.id, message: String(error && error.message ? error.message : error) }, transfer: [] };
 			}
 			if (answer) this.#receive(structuredClone(answer.message, { transfer: answer.transfer }));
 		}
 	}
 
 	static #receive(message) {
+		if (message.type === "sweep" || (message.type === "error" && message.command === "sweep")) {
+			const waiting = this.#sweeps.get(message.id);
+			this.#sweeps.delete(message.id);
+			if (!waiting) return;
+			if (message.type === "sweep") waiting.resolve(message.result);
+			else waiting.reject(new Error(message.message));
+			return;
+		}
 		if (message.type === "validation" || (message.type === "error" && message.command === "validate")) {
 			const waiting = this.#validation;
 			this.#validation = null;

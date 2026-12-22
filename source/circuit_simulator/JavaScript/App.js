@@ -226,6 +226,13 @@ class App {
 	static #status_text = '';
 	// What the measure tool pins on the board (measure_at): a and b, each { point: a grid point, key: a point of its net that compile registers } or null, and parts, part ids.
 	static #measure = { a: null, b: null, parts: [] };
+	/*
+		The sweep (roadmap steps 3.3 and 3.4): the view and result of the last sweep drawn (Curves.plan's view, Sweep.run's
+		result), why the setup cannot run (or null), whether one is running, the number of the latest asked for (an older
+		answer is dropped), its timer, and the setups put aside: the DC sweep's while the curve tracer shows, and the
+		curve tracer's while the DC sweep shows, so going back finds them as they were.
+	*/
+	static #sweep = { view: null, result: null, problem: null, running: false, sequence: 0, timer: 0, aside: { sweep: null, trace: null }, surface: null, status: null };
 	// Material Symbols' title icon, as infinite_canvas's text tool has it, for the note tool.
 	static #note_icon = "M420-680H260q-25 0-42.5-17.5T200-740q0-25 17.5-42.5T260-800h440q25 0 42.5 17.5T760-740q0 25-17.5 42.5T700-680H540v460q0 25-17.5 42.5T480-160q-25 0-42.5-17.5T420-220v-460Z";
 
@@ -235,18 +242,21 @@ class App {
 	static #longest_gap = 0.1;
 	// Drawn points per wall-clock second at most: the largest time step is the rate divided by this.
 	static #points_per_second = 240;
+	// How long a sweep waits after a change before it runs (milliseconds), so a burst of edits runs it once.
+	static #sweep_delay = 150;
 
 
 	/////////// APIs
 
 	// Builds the page, then opens the circuit that was opened last (#open_first).
 	static async start() {
-		for (const id of ["board", "viewport", "scope_box", "scope_canvas", "tool_grid", "add_button", "run_button", "reset_button", "time_button", "time_text", "status_pill", "menu_button", "readout", "empty", "empty_example", "undo_button", "redo_button", "view_pill", "zoom_out", "zoom_in", "zoom_label", "fit_button", "voltages_button", "dots_button", "scope_button", "file_input", "validation_dialog", "validation_body", "validation_run", "validation_close", "validation_summary", "format_dialog", "format_text", "format_copy", "format_download", "format_close", "format_status", "circuit_button", "circuit_name", "toast", "toast_message", "toast_action", "shortcuts_dialog", "shortcuts_close", "value_editor", "value_label", "value_input", "value_error", "action_bar", "action_rotate", "action_flip_x", "action_flip_y", "action_copy", "action_delete", "hint", "sheet_tabs", "place_left", "place_right", "place_bottom", "place_top_left", "place_top_right", "place_under_run"])
+		for (const id of ["board", "viewport", "scope_box", "scope_canvas", "tool_grid", "add_button", "run_button", "reset_button", "time_button", "time_text", "status_pill", "menu_button", "readout", "empty", "empty_example", "undo_button", "redo_button", "view_pill", "zoom_out", "zoom_in", "zoom_label", "fit_button", "voltages_button", "dots_button", "scope_button", "sweep_button", "sweep_box", "sweep_setup", "sweep_plot", "sweep_canvas", "sweep_legend", "sweep_readout", "file_input", "validation_dialog", "validation_body", "validation_run", "validation_close", "validation_summary", "format_dialog", "format_text", "format_copy", "format_download", "format_close", "format_status", "circuit_button", "circuit_name", "toast", "toast_message", "toast_action", "shortcuts_dialog", "shortcuts_close", "value_editor", "value_label", "value_input", "value_error", "action_bar", "action_rotate", "action_flip_x", "action_flip_y", "action_copy", "action_delete", "hint", "sheet_tabs", "place_left", "place_right", "place_bottom", "place_top_left", "place_top_right", "place_under_run"])
 			this.#elements[id] = document.getElementById(id);
 		this.document = Circuit.empty();
 		this.#recent = this.#read_recent();
 		Board.start(this.#elements.board);
 		Scope.start(this.#elements.scope_canvas);
+		Plot.start(this.#elements.sweep_canvas, { plot: this.#elements.sweep_plot, legend: this.#elements.sweep_legend, readout: this.#elements.sweep_readout });
 		Editor.start(this.#elements.board);
 		this.#build_chrome();
 		this.#define_surfaces();
@@ -261,6 +271,7 @@ class App {
 			Scope.resize();
 			this.request_draw();
 		}).observe(this.#elements.scope_canvas);
+		new ResizeObserver(() => Plot.resize()).observe(this.#elements.sweep_canvas);
 		requestAnimationFrame((time) => this.#frame(time));
 		await Runner.start((message) => this.#answer(message));
 		await this.#open_first();
@@ -280,7 +291,7 @@ class App {
 		or go on at a breakpoint when only values changed while it runs: #update), "values" (values set from a value
 		field or a wiper, which keeps the focus: the same as edit, but the panel stays, and the fields that show values
 		catch up), "series" (parts' series only, from their fields: no part of the circuit, so it runs on, and the panel
-		stays), "probes" (the scope only), "notes" (notes only, or after an undo parts' series only, which are no part of
+		stays), "probes" (the scope and the sweep only), "notes" (notes only, or after an undo parts' series only, which are no part of
 		the circuit: it runs on), "preview" (a drag in progress: draw, but do not solve until it ends), "unchanged" (the
 		document is as it was: a drag ended where it began, or a wire drawn by taps started or was dropped, which changes
 		what undo does). Any other kind ("view") saves and draws.
@@ -300,6 +311,11 @@ class App {
 		}
 		if (kind === "edit" || kind === "values") this.#update();
 		if (kind === "probes") this.#reset_scope();
+		// The sweep (roadmap step 3.3) runs again on the changed circuit, and its setup lists what it can step now.
+		if ((kind === "edit" || kind === "values" || kind === "probes") && Surfaces.is_open("sweep")) {
+			this.#render_sweep_setup();
+			this.#schedule_sweep();
+		}
 		this.#count_probes();
 		if (kind === "edit" || kind === "values" || kind === "series" || kind === "probes" || kind === "notes") this.#pristine = false;
 		this.#schedule_save(true);
@@ -826,11 +842,20 @@ class App {
 		Editor.clear_history();
 		Editor.selection = new Set();
 		Editor.set_tool(Editor.tool, Editor.placing, Editor.placing_values, Editor.placing_name);
-		// Menus and the parts close; the scope shows when the circuit has probes, before Fit, which leaves it room.
+		// The old circuit's compile goes, so no surface reads it for this one (#rebuild compiles this one below).
+		this.compiled = null;
+		// Menus and the parts close; the sweep shows when the circuit has one set up, else the scope when it has probes, before Fit, which leaves it room.
 		Surfaces.close_transient();
 		this.#probe_count = this.document.probes.length;
-		if (this.#probe_count) Surfaces.open("scope");
-		else Surfaces.close("scope");
+		clearTimeout(this.#sweep.timer);
+		this.#sweep = { view: null, result: null, problem: null, running: false, sequence: this.#sweep.sequence + 1, timer: 0, aside: { sweep: null, trace: null }, surface: this.#sweep.surface, status: null };
+		Plot.cursor = null;
+		const shows = this.document.sweep ? "sweep" : this.#probe_count ? "scope" : null;
+		if (shows) Surfaces.open(shows);
+		else {
+			Surfaces.close("scope");
+			Surfaces.close("sweep");
+		}
 		if (this.document.view) Board.view = Object.assign({}, this.document.view);
 		else {
 			this.fit();
@@ -839,6 +864,7 @@ class App {
 		this.#measure = { a: null, b: null, parts: [] };
 		this.#show_name();
 		this.#rebuild();
+		if (Surfaces.is_open("sweep")) Surfaces.open("sweep");
 		this.refresh_panel();
 		this.#update_chrome();
 		this.request_draw();
@@ -1109,7 +1135,7 @@ class App {
 			const name = Parts.net_name(circuit.parts.find((part) => part.id === id));
 			notices.push({ message: id + (name === null ? '' : " (" + name + ')') + " touches no wire and no part's end, so it connects nothing there.", parts: [id] });
 		}
-		const status = { errors: check.errors, warnings: check.warnings.concat(compiled.name_warnings), notices: notices, failure: null };
+		const status = { errors: check.errors, warnings: check.warnings.concat(compiled.name_warnings, compiled.temperature_warnings), notices: notices, failure: null };
 		for (const part of circuit.parts) {
 			const definition = Parts.types[part.type];
 			const problem = definition.valid ? definition.valid(part.values) : null;
@@ -1179,14 +1205,298 @@ class App {
 		return this.document.probes.map((probe, index) => ({ id: probe.id, label: Circuit.probe_label(this.compiled, this.document, probe), unit: Circuit.probe_units[probe.kind || "voltage"], color: colors[index % colors.length], dash: index >= colors.length }));
 	}
 
+	// An exported file's name: the circuit's, what it holds (scope, sweep) and the date, as circuit_name_scope_2026-12-21.csv.
+	static #export_name(what, kind) {
+		const slug = (this.record ? this.record.name : "circuit").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '_').replace(/^_+|_+$/g, '') || "circuit";
+		return slug + '_' + what + '_' + new Date().toISOString().slice(0, 10) + '.' + kind;
+	}
+
 	// The scope's data or plot as a file (Scope.js: CSV, PNG or SVG), named after the circuit.
 	static #export_scope(kind) {
-		const slug = (this.record ? this.record.name : "circuit").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '_').replace(/^_+|_+$/g, '') || "circuit";
-		const name = slug + "_scope_" + new Date().toISOString().slice(0, 10) + '.' + kind;
+		const name = this.#export_name("scope", kind);
 		const traces = this.#scope_traces();
 		if (kind === "csv") this.#download(new Blob([Scope.csv(traces)], { type: "text/csv" }), name);
 		else if (kind === "svg") this.#download(new Blob([Scope.svg(traces)], { type: "image/svg+xml" }), name);
 		else Scope.png(traces).then((blob) => {
+			if (blob) this.#download(blob, name);
+		});
+	}
+
+	// The sweep surface's title (roadmap step 3.3): what it sweeps.
+	static #sweep_title() {
+		const setup = this.document.sweep;
+		return setup && setup.trace ? "I–V curve of " + setup.trace.part : "Sweep";
+	}
+
+	/*
+		The sweep surface (roadmap steps 3.3 and 3.4), in the bottom place: the setup at its left (#render_sweep_setup),
+		the plot (Plot.js), its traces and what its cursor reads at its right; below 840 px the plot first. It runs when
+		it opens, after every change of its setup, and after every edit of the circuit while it is open.
+	*/
+	static #render_sweep(body, surface) {
+		body.classList.add("sweep_body");
+		body.append(this.#elements.sweep_box);
+		this.#sweep.surface = surface;
+		this.#render_sweep_setup();
+		this.#show_sweep();
+		this.#schedule_sweep(0);
+	}
+
+	/*
+		The sweep's setup (Curves.js; the circuit's sweep in its file): what is swept, the circuit (a DC sweep) or a part's
+		I–V curve (the curve tracer); what each point steps and over what range, in how many points, linear or
+		logarithmic; then the curves' value, or nothing; why it cannot run, or what it took; and Export. A circuit with
+		no sweep set up gets a DC sweep of its first source (Curves.default_sweep). A change saves the circuit and runs
+		the sweep again (#sweep_changed); as with the simulation's settings, it is no undo step. Drawn again after an
+		edit of the circuit, it keeps the focus on the control that had it.
+	*/
+	static #render_sweep_setup() {
+		const column = this.#elements.sweep_setup;
+		const compiled = this.compiled;
+		if (!compiled) {
+			column.replaceChildren();
+			return;
+		}
+		if (!this.document.sweep) {
+			this.document.sweep = Curves.default_sweep(this.document, compiled);
+			this.#schedule_save();
+		}
+		const setup = this.document.sweep;
+		const active = column.contains(document.activeElement) ? document.activeElement.dataset.sweep || null : null;
+		column.replaceChildren();
+		const traceable = this.document.parts.filter((part) => Curves.traceable(part));
+		const whats = [['', "The circuit, a DC sweep"]].concat(traceable.map((part) => [part.id, part.id + "'s I–V curve (" + Parts.types[part.type].label + ')']));
+		if (setup.trace && !traceable.some((part) => part.id === setup.trace.part)) whats.push([setup.trace.part, setup.trace.part + "'s I–V curve (not in the circuit)"]);
+		column.append(this.#sweep_select("Sweep", "what", whats, setup.trace ? setup.trace.part : '', (value) => this.#sweep_what(value)));
+		let chosen = null;
+		let outer_variables = [Curves.temperature_variable(this.document)];
+		if (setup.trace) {
+			column.append(...this.#sweep_range(setup.inner, "volt", "inner", "Test from"));
+			const through = this.#number_field("Through", setup.trace.resistance, "ohm", (value) => value > 0, (value) => {
+				setup.trace.resistance = value;
+				this.#sweep_changed(false);
+			}, "The test source drives the part through this resistance, as a curve tracer's series resistor: it limits the current, so a diode's knee and a short trace alike.");
+			through.querySelector("input").dataset.sweep = "trace.resistance";
+			column.append(through);
+		}
+		else {
+			const variables = Curves.variables(this.document, compiled);
+			chosen = Curves.variable(variables, setup.inner);
+			const options = variables.map((variable) => [variable.key, variable.label]);
+			if (!chosen) options.push(['', "Nothing it can step"]);
+			column.append(this.#sweep_select("Step", "inner", options, chosen ? chosen.key : '', (value) => {
+				const variable = variables.find((item) => item.key === value);
+				if (!variable) return;
+				setup.inner = Curves.entry(variable, Curves.points);
+				if (setup.outer && Curves.variable(variables, setup.outer) === variable) setup.outer = null;
+				this.#sweep_changed(true);
+			}));
+			column.append(...this.#sweep_range(setup.inner, chosen ? chosen.unit : "none", "inner", "From"));
+			outer_variables = variables.filter((variable) => variable !== chosen);
+		}
+		// Then: the curves' value, a curve for each of its steps.
+		const outer = setup.outer ? Curves.variable(outer_variables, setup.outer) : null;
+		const then = [['', "Nothing: one curve"]].concat(outer_variables.map((variable) => [variable.key, variable.label]));
+		if (setup.outer && !outer) then.push(["missing", "What it stepped is gone"]);
+		column.append(this.#sweep_select("Then", "outer", then, setup.outer ? (outer ? outer.key : "missing") : '', (value) => {
+			const variable = outer_variables.find((item) => item.key === value);
+			setup.outer = variable ? Curves.entry(variable, Curves.outer_points) : null;
+			this.#sweep_changed(true);
+		}));
+		if (setup.outer) column.append(...this.#sweep_range(setup.outer, outer ? outer.unit : "none", "outer", "From"));
+		const status = this.#make('p', { class: "sweep_status", role: "status" }, []);
+		this.#sweep.status = status;
+		column.append(status);
+		const again = this.#button("Sweep again", () => this.#schedule_sweep(0), "Runs the sweep again");
+		const csv = this.#button("CSV", () => this.#export_sweep("csv"), "Every point as CSV, in SI units, full precision");
+		const png = this.#button("PNG", () => this.#export_sweep("png"), "The plot as PNG, with its traces' names");
+		column.append(this.#make("div", { class: "row" }, [again, csv, png]));
+		this.#show_sweep_status();
+		const back = active ? column.querySelector("[data-sweep=\"" + active + "\"]") : null;
+		if (back) back.focus({ preventScroll: true });
+	}
+
+	// A list in the sweep's setup, with its label: options [value, text]; change(value) after a choice.
+	static #sweep_select(label, key, options, value, change) {
+		const select = this.#make("select", { "aria-label": label, "data-sweep": key }, []);
+		for (const [option, text] of options) select.append(this.#make("option", { value: option }, [text]));
+		select.value = value;
+		select.addEventListener("change", () => change(select.value));
+		return this.#make("label", { class: "field" }, [this.#make("span", {}, [label]), select]);
+	}
+
+	// An entry's range in the sweep's setup: from, to, points and scale, each change saved and run (#sweep_changed). from: the first field's label.
+	static #sweep_range(entry, unit, key, from) {
+		const number = (label, field, value, field_unit, accept, range = null) => {
+			const group = this.#number_field(label, value, field_unit, accept, (typed) => {
+				entry[field] = typed;
+				this.#sweep_changed(false);
+			}, null, null, range);
+			group.querySelector("input").dataset.sweep = key + '.' + field;
+			return group;
+		};
+		return [
+			number(from, "from", entry.from, unit, (value) => Number.isFinite(value)),
+			number("To", "to", entry.to, unit, (value) => Number.isFinite(value)),
+			number("Points", "points", entry.points, "none", (value) => Number.isInteger(value) && value >= 2 && value <= Sweep.limit, "a whole number, 2 to " + Sweep.limit),
+			this.#sweep_select("Scale", key + ".scale", [["linear", "Linear"], ["log", "Logarithmic"]], entry.scale, (value) => {
+				entry.scale = value;
+				this.#sweep_changed(false);
+			})
+		];
+	}
+
+	// After a change of the sweep's setup: saved at once, the setup drawn again when what it lists changed (structure), and run.
+	static #sweep_changed(structure) {
+		this.#pristine = false;
+		this.#schedule_save(true);
+		if (structure) {
+			this.#render_sweep_setup();
+			if (this.#sweep.surface) this.#sweep.surface.title(this.#sweep_title());
+		}
+		this.#schedule_sweep(0);
+	}
+
+	// Sweep: the circuit, or a part's I–V curve (value: its id). The setup left is put aside, so going back finds it as it was.
+	static #sweep_what(value) {
+		const part = value ? this.document.parts.find((item) => item.id === value) : null;
+		if (value && !part) return;
+		this.#put_sweep_aside();
+		const aside = this.#sweep.aside;
+		this.document.sweep = part ? (aside.trace && aside.trace.trace.part === part.id ? aside.trace : Curves.default_trace(part)) : aside.sweep || Curves.default_sweep(this.document, this.compiled);
+		Plot.cursor = null;
+		this.#sweep_changed(true);
+		this.#mark_trace_buttons();
+	}
+
+	// The open setup, put aside for its kind: the DC sweep's or the curve tracer's.
+	static #put_sweep_aside() {
+		const setup = this.document.sweep;
+		if (!setup) return;
+		if (setup.trace) this.#sweep.aside.trace = setup;
+		else this.#sweep.aside.sweep = setup;
+	}
+
+	// A part's I–V curve, from its panel (Panel.js, roadmap step 3.3): the curve tracer for it, in the sweep surface.
+	static #open_trace(part) {
+		const setup = this.document.sweep;
+		if (!(setup && setup.trace && setup.trace.part === part.id)) {
+			this.#put_sweep_aside();
+			const aside = this.#sweep.aside;
+			this.document.sweep = aside.trace && aside.trace.trace.part === part.id ? aside.trace : Curves.default_trace(part);
+			this.#pristine = false;
+			this.#schedule_save(true);
+			Plot.cursor = null;
+		}
+		Surfaces.open("sweep");
+		this.#update_chrome();
+		this.#mark_trace_buttons();
+	}
+
+	/*
+		The I–V curve buttons in the selection's panel (#render_trace), pressed while the sweep shows that part's curve:
+		marked in place, as drawing the panel again would bring its tab forward below 840 px.
+	*/
+	static #mark_trace_buttons() {
+		const body = Surfaces.body("selection");
+		const setup = this.document.sweep;
+		for (const button of body ? body.querySelectorAll("button[data-trace]") : []) {
+			const on = Surfaces.is_open("sweep") && Boolean(setup && setup.trace && setup.trace.part === button.dataset.trace);
+			button.setAttribute("aria-pressed", String(on));
+			button.classList.toggle("on", on);
+			button.textContent = on ? "Shown in the sweep" : "Show its I–V curve";
+		}
+	}
+
+	static #schedule_sweep(delay = this.#sweep_delay) {
+		clearTimeout(this.#sweep.timer);
+		this.#sweep.timer = setTimeout(() => this.#run_sweep(), delay);
+	}
+
+	/*
+		Runs the sweep where the simulation runs (Runner.sweep), when the setup can run (Curves.plan), and a DC sweep of
+		the circuit only while the circuit has no error. Only the answer to the latest request is drawn.
+	*/
+	static #run_sweep() {
+		const state = this.#sweep;
+		const setup = this.document.sweep;
+		if (!Surfaces.is_open("sweep") || !setup || !this.compiled) return;
+		const sequence = ++state.sequence;
+		const planned = !setup.trace && this.status.errors.length ? { problem: "The circuit is not simulated, so it cannot be swept: " + this.status.errors[0].message } : Curves.plan(this.document, this.compiled, setup);
+		if (planned.problem) {
+			Object.assign(state, { problem: planned.problem, view: null, result: null, running: false });
+			this.#show_sweep();
+			return;
+		}
+		Object.assign(state, { problem: null, running: true });
+		this.#show_sweep_status();
+		Runner.sweep(planned.plan).then((result) => {
+			if (sequence !== state.sequence) return;
+			Object.assign(state, { running: false, view: planned.view, result: result });
+			this.#show_sweep();
+		}, (error) => {
+			if (sequence !== state.sequence) return;
+			Object.assign(state, { running: false, view: null, result: null, problem: "The sweep could not run: " + (error && error.message ? error.message : String(error)) });
+			this.#show_sweep();
+		});
+	}
+
+	// The sweep's curves to the plot, in the colours its probes have on the scope (the curve tracer's in the first), and its status.
+	static #show_sweep() {
+		const state = this.#sweep;
+		this.#show_sweep_status();
+		if (!state.view || !state.result) {
+			Plot.show({ x: { label: '', unit: "none", log: false }, traces: [], curves: [], note: state.running ? "Sweeping…" : state.problem ? "Nothing swept: see the setup." : '' });
+			return;
+		}
+		const colors = this.#trace_colors();
+		const view = state.view;
+		const traces = view.traces.map((trace) => {
+			const index = view.trace ? 0 : Math.max(0, this.document.probes.findIndex((probe) => probe.id === trace.id));
+			return { id: trace.id, label: trace.label, unit: trace.unit, color: colors[index % colors.length], dash: index >= colors.length };
+		});
+		Plot.show({ x: view.x, traces: traces, curves: Curves.curves(view, state.result), note: '' });
+	}
+
+	// What the sweep took, or why it cannot run or where it stopped, under its setup.
+	static #show_sweep_status() {
+		const state = this.#sweep;
+		const element = state.status;
+		if (!element || !element.isConnected) return;
+		let text = '';
+		let problem = false;
+		if (state.running) text = "Sweeping…";
+		else if (state.problem) {
+			text = state.problem;
+			problem = true;
+		}
+		else if (state.result) {
+			const result = state.result;
+			const view = state.view;
+			const failure = result.failure;
+			if (failure) {
+				const at = view.inner.label + ' ' + Units.format(result.values[failure.point], view.inner.unit) + (view.outer ? " on the curve at " + view.outer.label.toLowerCase() + ' ' + Units.format(result.curves[failure.curve].value, view.outer.unit) : '');
+				text = "Stopped at " + at + ": " + failure.message + " The points before it are drawn, as ngspice keeps them.";
+				problem = true;
+			}
+			else text = result.stats.points + " points in " + Units.format(result.stats.ms / 1000, "second", 2) + ", each solved from the one before, as SPICE's .dc does.";
+			// Roadmap step 3.4: a part the sweep takes past its datasheet's temperatures (Curves.plan's notes).
+			if (view.notes.length) text += ' ' + view.notes.join(' ');
+		}
+		if (element.textContent !== text) element.textContent = text;
+		element.classList.toggle("problem", problem);
+	}
+
+	// The sweep's curves as a file: CSV (Curves.csv) or the plot as PNG (Plot.png), named after the circuit.
+	static #export_sweep(kind) {
+		const state = this.#sweep;
+		if (!state.view || !state.result) {
+			this.#toast("Nothing swept to export yet.");
+			return;
+		}
+		const name = this.#export_name("sweep", kind);
+		if (kind === "csv") this.#download(new Blob([Curves.csv(state.view, state.result)], { type: "text/csv" }), name);
+		else Plot.png().then((blob) => {
 			if (blob) this.#download(blob, name);
 		});
 	}
@@ -1548,14 +1858,15 @@ class App {
 			if (behind) why = ", of " + Units.format(rate, "second") + " per second: the circuit needs more steps than this device can solve in real time";
 		}
 		/*
-			The whole line is the time button's title and the first line of its surface (#render_settings). The button
-			shows it from 840 px; below, without the speed while it runs as set, as the speed is that surface's first
-			field; below 600 px, the time alone, or what stops it, as the run button shows whether it runs. What does
-			not fit ends in an ellipsis.
+			The whole line is the time button's title and the first line of its surface (#render_settings), the circuit's
+			temperature last (roadmap step 3.4). The button shows it from 840 px; below, without the speed and the
+			temperature while it runs as set, as they are that surface's first fields; below 600 px, the time alone, or
+			what stops it, as the run button shows whether it runs. What does not fit ends in an ellipsis.
 		*/
+		const temperature = "  ·  " + Units.format(this.document.settings.temperature, "celsius");
 		const line = time.join("  ·  ");
-		this.#time_line = line + why;
-		const text = Surfaces.compact ? (simulation ? Units.readout(simulation.now, "second", 4) : time[0]) : Surfaces.narrow && as_set ? time[0] : line;
+		this.#time_line = line + why + temperature;
+		const text = Surfaces.compact ? (simulation ? Units.readout(simulation.now, "second", 4) : time[0]) : Surfaces.narrow && as_set ? time[0] : line + temperature;
 		const elements = this.#elements;
 		if (elements.time_text.textContent !== text) elements.time_text.textContent = text;
 		const title = this.#time_line + ". Speed and simulation settings";
@@ -1579,8 +1890,19 @@ class App {
 	// What the readout says while a part is being placed: which part, with the value it gets, and how to stop.
 	static #placing_text() {
 		const definition = Parts.types[Editor.placing];
-		const caption = definition.named ? Editor.placing_name : definition.values.length ? Parts.caption(Library.sample(Editor.placing, Editor.placing_values || {})) : '';
+		const caption = this.#placing_caption(Editor.placing, Editor.placing_values || {}, Editor.placing_name);
 		return "placing " + definition.label + (caption ? ", " + caption : '') + ": tap the board for each one, Esc stops";
+	}
+
+	/*
+		What follows a part's label where it is picked or placed: a named part's name, or the caption of the values it
+		gets. A model's caption is its name, which its label already gives: a search sets none of its values, so it is
+		at the circuit's temperature (roadmap step 3.4).
+	*/
+	static #placing_caption(type, values, name) {
+		const definition = Parts.types[type];
+		if (definition.named) return name;
+		return definition.values.length && !definition.model ? Parts.caption(Library.sample(type, values)) : '';
 	}
 
 	static #update_chrome() {
@@ -1592,7 +1914,7 @@ class App {
 		elements.run_button.innerHTML = this.#svg(this.running ? "pause" : "play") + "<span class=\"label\">" + label + "</span>";
 		elements.run_button.setAttribute("aria-label", label);
 		elements.run_button.dataset.hint = label + " · Space";
-		for (const [button, on] of [[elements.voltages_button, this.document.settings.voltages], [elements.dots_button, this.document.settings.dots], [elements.scope_button, Surfaces.is_open("scope")]]) {
+		for (const [button, on] of [[elements.voltages_button, this.document.settings.voltages], [elements.dots_button, this.document.settings.dots], [elements.scope_button, Surfaces.is_open("scope")], [elements.sweep_button, Surfaces.is_open("sweep")]]) {
 			button.classList.toggle("on", on);
 			button.setAttribute("aria-pressed", String(on));
 		}
@@ -1658,6 +1980,11 @@ class App {
 		elements.scope_button.addEventListener("click", () => {
 			Surfaces.toggle("scope");
 			this.#update_chrome();
+		});
+		elements.sweep_button.addEventListener("click", () => {
+			Surfaces.toggle("sweep");
+			this.#update_chrome();
+			this.#mark_trace_buttons();
 		});
 		elements.undo_button.addEventListener("click", () => Editor.undo());
 		elements.redo_button.addEventListener("click", () => Editor.redo());
@@ -1763,6 +2090,11 @@ class App {
 			body.classList.add("scope_body");
 			body.append(this.#elements.scope_box);
 		}, closed: () => this.#update_chrome() });
+		Surfaces.define("sweep", { place: "bottom", label: () => this.#sweep_title(), escape: false, render: (body, surface) => this.#render_sweep(body, surface), closed: () => {
+			clearTimeout(this.#sweep.timer);
+			this.#update_chrome();
+			this.#mark_trace_buttons();
+		} });
 		Surfaces.define("circuits", { place: "top_left", label: "Circuits", escape: true, render: (body) => this.#render_circuits(body), focus: field });
 		Surfaces.define("settings", { place: "under_run", label: "Speed and simulation", escape: true, render: (body) => this.#render_settings(body) });
 		Surfaces.define("status", { place: "under_run", label: () => this.#status_text || "Status", escape: true, render: (body) => this.#render_status_list(body) });
@@ -1802,6 +2134,7 @@ class App {
 		if (section.kind === "replace") return this.#render_replace(section);
 		if (section.kind === "probes") return this.#render_probes(section);
 		if (section.kind === "lead") return this.#render_lead(section);
+		if (section.kind === "trace") return this.#render_trace(section);
 		if (section.kind === "fold") return this.#render_fold(section);
 		return this.#make('p', { class: "about" }, [section.text]);
 	}
@@ -2424,7 +2757,7 @@ class App {
 			box.append(this.#make('p', { class: "details_problem", role: "alert" }, ["It cannot be placed: " + result.problem]));
 		}
 		else {
-			const caption = definition.named ? details.name : definition.values.length ? Parts.caption(Library.sample(result.type, result.values)) : '';
+			const caption = this.#placing_caption(result.type, result.values, details.name);
 			const place = this.#button("Place " + definition.label + (caption ? ", " + caption : ''), () => this.#pick_tile(index, false), "Pick it, then tap the board for each one (Enter)");
 			place.classList.add("primary", "picker_action");
 			box.append(place);
@@ -2585,7 +2918,7 @@ class App {
 		armed.hidden = Editor.tool !== "place";
 		if (armed.hidden) return;
 		const definition = Parts.types[Editor.placing];
-		const caption = definition.named ? Editor.placing_name : definition.values.length ? Parts.caption(Library.sample(Editor.placing, Editor.placing_values || {})) : '';
+		const caption = this.#placing_caption(Editor.placing, Editor.placing_values || {}, Editor.placing_name);
 		armed.append(this.#make("strong", {}, ["Placing: " + definition.label + (caption ? ", " + caption : '')]));
 		if (definition.named) armed.append(this.#make('p', {}, ["Each one placed now is named " + Editor.placing_name + ", so they are one net. Rename one in its panel."]));
 		armed.append(this.#make('p', {}, ["Tap the board for each one. With keys: Enter places it, the arrows move it, R turns it."]));
@@ -2622,9 +2955,14 @@ class App {
 			this.changed("edit");
 		});
 		panel.append(this.#make("section", {}, [this.#make("label", { class: "field" }, [this.#make("span", {}, ["Speed"]), speed]), this.#make('p', { class: "hint" }, ["Circuit time per second of yours. The scope shows five seconds of it."])]));
+		// Roadmap step 3.4: the circuit's temperature, as SPICE's TEMP; a change solves the circuit again from its operating point there.
+		const range = Units.format(Parts.temperatures.min, "celsius") + " to " + Units.format(Parts.temperatures.max, "celsius");
+		panel.append(this.#make("section", {}, [this.#number_field("Temperature", settings.temperature, "celsius", (value) => value >= Parts.temperatures.min && value <= Parts.temperatures.max, (value) => {
+			settings.temperature = value;
+			this.changed("edit");
+		}, "The circuit's, " + range + ", as SPICE's: every part follows it, but one held at its own (in its panel). The models scale from " + Units.format(Physics.spice_celsius, "celsius") + ", their nominal temperature (TNOM), as ngspice scales them. Changed, the circuit starts again from its operating point there; a sweep can step it.", null, range)]));
 		const section = this.#make("section", {}, [this.#make("h2", {}, ["Simulation"])]);
 		section.append(this.#make('p', { class: "about" }, ["Analog engine, SPICE class (level 1): Modified Nodal Analysis, Newton-Raphson, trapezoidal and backward Euler integration with truncation error control, and a sparse LU in the style of KLU. Checked by the validation tests (Validate, in ⋯)."]));
-		section.append(this.#make('p', { class: "about" }, ["Temperature: 27 °C (300.15 K), SPICE's nominal temperature, at which every part model's parameters apply: none of the vendor files sets another. Temperature scaling of the models is not built yet."]));
 		const fields = [
 			{ key: "reltol", label: "RELTOL", unit: "none" },
 			{ key: "vntol", label: "VNTOL", unit: "volt" },
@@ -2795,6 +3133,20 @@ class App {
 		return element;
 	}
 
+	// A part's I–V curve (roadmap step 3.3; Panel.js): pressed while the sweep shows it; a press opens the curve tracer for it (#open_trace).
+	static #render_trace(section) {
+		const { head, box } = this.#section_head(section.heading, section.info);
+		const part = section.part;
+		const setup = this.document.sweep;
+		const on = Surfaces.is_open("sweep") && Boolean(setup && setup.trace && setup.trace.part === part.id);
+		const button = this.#make("button", { type: "button", "aria-pressed": String(on), "data-trace": part.id }, [on ? "Shown in the sweep" : "Show its I–V curve"]);
+		button.classList.toggle("on", on);
+		button.addEventListener("click", () => this.#open_trace(part));
+		const element = this.#make("section", {}, [head, this.#make("div", { class: "row" }, [button])]);
+		if (box) element.append(box);
+		return element;
+	}
+
 	// The lead a current probe clips on (roadmap step 3.1; Panel.js): one undo step per change; its arrow on the board and its trace follow.
 	static #render_lead(section) {
 		const probe = section.probe;
@@ -2816,7 +3168,7 @@ class App {
 
 	/*
 		The fold (roadmap step 2.9), last: what the part is, as the picker shows it before it is placed (Panel.js, from
-		Library.details): its model, its level, the range each value can take or a vendor part's datasheet ratings, and
+		Library.details): its model, its level, the range each value can take, a vendor part's datasheet ratings, and
 		its sources. A details element: its summary opens and closes it with a tap, Enter or Space, and says whether it is
 		open; it stays as it was (#open_infos).
 	*/

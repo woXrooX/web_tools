@@ -11,6 +11,9 @@
 	- a loop of voltage sources and closed switches, or one that includes inductors (short circuits at DC). A
 	  potentiometer's track at 0 Ω, its wiper at that end of its travel (roadmap step 2.6), is a short as a closed
 	  switch is, and its loops are named so.
+	- a resistor whose temperature coefficients leave it no resistance at its temperature (roadmap step 3.4): R (1 +
+	  TC1 ΔT + TC2 ΔT²) at 0 or less (Resistor.factor), at its own temperature or the netlist's (temperature, in
+	  kelvin; 27 °C when left out).
 	Warnings (the circuit runs, and the warning stays visible):
 	- a switch that closes a loop of capacitors and voltage sources: an ideal switch gives an impulse of current.
 	- a switch whose opening interrupts an inductor's current with no other path: an ideal circuit gives an impulse of voltage.
@@ -47,6 +50,14 @@ class Topology {
 		if (!elements.some((element) => element.nodes.includes(0))) {
 			errors.push({ message: "No ground. Place a ground: node voltages are measured from it.", nodes: [], elements: [] });
 			return { errors: errors, warnings: warnings };
+		}
+		// Temperature (roadmap step 3.4): a resistor whose coefficients leave it no resistance at its temperature.
+		const kelvin = typeof netlist.temperature === "number" ? netlist.temperature : Physics.spice_temperature;
+		for (const element of elements) {
+			if (element.kind !== "resistor" || !(element.tc1 || element.tc2)) continue;
+			const temperature = typeof element.temperature === "number" ? element.temperature : kelvin;
+			if (Resistor.factor(element.tc1 || 0, element.tc2 || 0, temperature - Physics.spice_temperature) > 0) continue;
+			errors.push({ message: element.id + "'s resistance at " + Units.format(Physics.celsius(temperature), "celsius") + " is 0 or less: R (1 + TC1 ΔT + TC2 ΔT²), with its temperature coefficients, which hold only near the temperatures its datasheet gives them for.", nodes: element.nodes.slice(), elements: [element.id] });
 		}
 		this.#structure(elements, count, transient, errors, warnings);
 		// Net names (roadmap step 2.4): every message about nodes names their nets when one has a name.

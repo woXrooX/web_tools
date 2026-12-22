@@ -83,12 +83,12 @@ Phase 3 · Measuring like a lab bench
 
 - [x] 3.1 Scope 2.0 · 2026-12-17
 - [x] 3.2 Bench instruments · 2026-12-20
-- [ ] 3.3 DC sweep and curve tracer · **Next**
-- [ ] 3.4 Temperature
+- [x] 3.3 DC sweep and curve tracer · 2026-12-22
+- [x] 3.4 Temperature · 2026-12-22
 
 Phase 4 · Real parts and transistors
 
-- [ ] 4.1 Vendor models and model cards
+- [ ] 4.1 Vendor models and model cards · **Next**
 - [ ] 4.2 Controlled and behavioral sources, op-amps
 - [ ] 4.3 Bipolar transistors
 - [ ] 4.4 MOSFETs

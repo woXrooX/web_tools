@@ -41,6 +41,13 @@
 	  A field with when(values) applies only when it gives true (applies): the panel lists it, and a value outside it
 	  stays as it was. A field with peak_to_peak reads "2 Vpp" as 2 V (typed). A field with also(values, value) changes
 	  other values along with its own, in the same edit (chosen): a generator's load setting keeps its output.
+	  Since roadmap step 3.3 a field with dc: false changes nothing at DC (a capacitance, a pulse's period): a DC sweep
+	  (Curves.js) does not step it. Since roadmap step 3.4 a part whose model follows temperature (a resistor, a
+	  diode, an LED) has temperature fields (#temperature_fields): temperature, a choice of the circuit's temperature or
+	  its own, and own_temperature, in °C, which applies while it is its own. A choice with number names such a field
+	  of its own: a number given for the choice in a file is read as that field, with the choice that makes it apply
+	  (Circuit.read: "temperature": 85 is its own temperature, 85 °C). A resistor has SPICE's temperature coefficients,
+	  tc1 and tc2, in ppm/K and ppm/K² as datasheets give them; its element takes them per kelvin.
 	- state: for a switch, { key, initial, momentary, aliases }: whether it is closed, kept in values under key. A
 	  momentary one (a push button) starts released: read takes no state for it. aliases as a field's.
 	- about: what the model is and what it leaves out (protocol: "Honest interface"); a vendor part has none, as its
@@ -62,7 +69,8 @@
 	  value field (0 to 100 %) and its handle, upright at body[0] + (body[1] - body[0]) times the position from y tip to
 	  y tail, in the part's frame (wiper_x).
 	- caption: where its caption is anchored in its frame, when not where a two-terminal part's is.
-	A vendor part takes its model and ratings from Models.js and names their sources.
+	A vendor part takes its model and ratings from Models.js and names their sources, and the temperatures of its
+	datasheet (roadmap step 3.4): temperature_issue warns when a part's temperature leaves their range.
 	Probes (roadmap step 3.1) use a part's geometry and its reading: a power probe is drawn at the part's middle
 	(middle), a current probe clips on a lead lead_in grid squares from its terminal (lead_clip), and both read sums of
 	the part's elements' currents or powers that reading_signs finds from reading itself, so they read what the panel
@@ -111,6 +119,13 @@ class Parts {
 		{ key: "chips", label: "Chips" }
 	];
 
+	/*
+		The temperatures the tool takes, in °C (roadmap step 3.4): the circuit's (Circuit.js, settings) and a part's
+		own. From liquid nitrogen's −196 °C to above solder's melting point: SPICE's models are what is simulated there,
+		and each part's datasheet gives the range it allows, past which the tool warns (temperature_issue).
+	*/
+	static temperatures = { min: -200, max: 400 };
+
 	// The levels that simulate parts (protocol: "HOW A WHOLE COMPUTER STAYS ACCURATE: LEVELS"); every part so far is simulated at level 1 (level).
 	static levels = [
 		{ number: 1, label: "Analog, SPICE class", about: "Every node's voltage and every branch's current, solved together for the whole circuit." }
@@ -152,17 +167,20 @@ class Parts {
 			category: "passives",
 			words: "res ohm ohms resistance",
 			aliases: "res",
-			summary: "Ideal resistor, V = I R. Warns above its power rating.",
-			source: "Ohm's law, stamped as a conductance in Modified Nodal Analysis (Ho, Ruehli, Brennan, 1975), as in SPICE (Nagel, 1975)",
+			summary: "Ideal resistor, V = I R, with SPICE's temperature coefficients. Warns above its power rating.",
+			source: "Ohm's law, stamped as a conductance in Modified Nodal Analysis (Ho, Ruehli, Brennan, 1975), as in SPICE (Nagel, 1975); its temperature coefficients as ngspice-47's resistor scales them (restemp.c)",
 			terminals: [[0, 0], [4, 0]],
 			body: [1, 3],
 			box: [0, -0.7, 4, 0.7],
+			quick: ["resistance", "rating"],
 			values: [
 				{ key: "resistance", label: "Resistance", unit: "ohm", initial: 1000, min: 1e-3, max: 1e12, series: true, aliases: "r" },
-				{ key: "rating", label: "Power rating", unit: "watt", initial: 0.25, min: 1e-3, max: 1e3, rating: true, hint: "The rating of the resistor you picked. The tool warns when it dissipates more." }
-			],
-			about: ["Ideal resistor: Ohm's law, V = I R, at any voltage and frequency.", "Not modeled: tolerance, temperature coefficient, parasitic inductance and capacitance, noise."],
-			elements: (part, nodes) => [{ id: part.id, kind: "resistor", nodes: nodes, resistance: part.values.resistance }],
+				{ key: "rating", label: "Power rating", unit: "watt", initial: 0.25, min: 1e-3, max: 1e3, rating: true, hint: "The rating of the resistor you picked. The tool warns when it dissipates more." },
+				{ key: "tc1", label: "TC1", unit: "ppm_per_kelvin", initial: 0, min: -1e5, max: 1e5, aliases: "tcr tc", hint: "Its temperature coefficient, SPICE's TC1: at a temperature T its resistance is R (1 + TC1 ΔT + TC2 ΔT²), with ΔT = T − 27 °C, SPICE's nominal temperature (TNOM). From the datasheet of the part you picked, where it is called its TCR, in ppm/K. 0: its resistance does not follow temperature." },
+				{ key: "tc2", label: "TC2", unit: "ppm_per_kelvin_squared", initial: 0, min: -1e4, max: 1e4, hint: "Its second-order temperature coefficient, SPICE's TC2, in ppm/K². Few datasheets give one: 0 unless yours does." }
+			].concat(Parts.#temperature_fields()),
+			about: ["Ideal resistor: Ohm's law, V = I R, at any voltage and frequency.", ["Temperature: R (1 + TC1 ΔT + TC2 ΔT²), with ΔT from ", { value: Physics.spice_temperature, unit: "kelvin" }, ", SPICE's nominal temperature, as SPICE's resistor: at the circuit's temperature, or at its own."], "Not modeled: tolerance, self-heating, parasitic inductance and capacitance, noise."],
+			elements: (part, nodes) => [Object.assign({ id: part.id, kind: "resistor", nodes: nodes, resistance: part.values.resistance, tc1: part.values.tc1 * 1e-6, tc2: part.values.tc2 * 1e-6 }, Parts.#own_temperature(part))],
 			symbol: () => [
 				{ line: [[0, 0], [1, 0], [1 + 1 / 6, -0.35], [1.5, 0.35], [1.5 + 1 / 3, -0.35], [2 + 1 / 6, 0.35], [2.5, -0.35], [2.5 + 1 / 3, 0.35], [3, 0], [4, 0]] }
 			],
@@ -241,7 +259,7 @@ class Parts {
 			terminals: [[0, 0], [4, 0]],
 			body: [1.8, 2.2],
 			box: [0, -0.8, 4, 0.8],
-			values: [{ key: "capacitance", label: "Capacitance", unit: "farad", initial: 1e-6, min: 1e-15, max: 10, series: true, aliases: "c" }],
+			values: [{ key: "capacitance", label: "Capacitance", unit: "farad", initial: 1e-6, min: 1e-15, max: 10, series: true, dc: false, aliases: 'c' }],
 			about: ["Ideal capacitor: i = C dv/dt, with charge conserved.", "Not modeled: voltage rating, ESR, ESL, leakage, dielectric absorption, tolerance."],
 			elements: (part, nodes) => [{ id: part.id, kind: "capacitor", nodes: nodes, capacitance: part.values.capacitance }],
 			symbol: () => [
@@ -262,7 +280,7 @@ class Parts {
 			terminals: [[0, 0], [4, 0]],
 			body: [0.8, 3.2],
 			box: [0, -0.7, 4, 0.4],
-			values: [{ key: "inductance", label: "Inductance", unit: "henry", initial: 10e-3, min: 1e-12, max: 1e3, aliases: "l" }],
+			values: [{ key: "inductance", label: "Inductance", unit: "henry", initial: 10e-3, min: 1e-12, max: 1e3, dc: false, aliases: 'l' }],
 			about: ["Ideal inductor: v = L di/dt, a short circuit at DC.", "Not modeled: winding resistance, core saturation and losses, capacitance between turns. Add a series resistor for winding resistance."],
 			elements: (part, nodes) => [{ id: part.id, kind: "inductor", nodes: nodes, inductance: part.values.inductance }],
 			symbol: () => [
@@ -308,12 +326,12 @@ class Parts {
 			values: [
 				// The aliases are SPICE's names of PULSE's parameters, PULSE(V1 V2 TD TR TF PW PER) (ngspice user's manual).
 				{ key: "low", label: "Low", unit: "volt", initial: 0, min: -1000, max: 1000, aliases: "v1" },
-				{ key: "high", label: "High", unit: "volt", initial: 5, min: -1000, max: 1000, aliases: "v2" },
-				{ key: "period", label: "Period", unit: "second", initial: 1e-3, min: 1e-12, max: 1e6, aliases: "per" },
-				{ key: "width", label: "High time", unit: "second", initial: 0.5e-3, min: 0, max: 1e6, aliases: "pw" },
-				{ key: "rise", label: "Rise time", unit: "second", initial: 1e-6, min: 1e-12, max: 1e6, aliases: "tr" },
-				{ key: "fall", label: "Fall time", unit: "second", initial: 1e-6, min: 1e-12, max: 1e6, aliases: "tf" },
-				{ key: "delay", label: "Delay", unit: "second", initial: 0, min: 0, max: 1e6, aliases: "td" }
+				{ key: "high", label: "High", unit: "volt", initial: 5, min: -1000, max: 1000, dc: false, aliases: "v2" },
+				{ key: "period", label: "Period", unit: "second", initial: 1e-3, min: 1e-12, max: 1e6, dc: false, aliases: "per" },
+				{ key: "width", label: "High time", unit: "second", initial: 0.5e-3, min: 0, max: 1e6, dc: false, aliases: "pw" },
+				{ key: "rise", label: "Rise time", unit: "second", initial: 1e-6, min: 1e-12, max: 1e6, dc: false, aliases: "tr" },
+				{ key: "fall", label: "Fall time", unit: "second", initial: 1e-6, min: 1e-12, max: 1e6, dc: false, aliases: "tf" },
+				{ key: "delay", label: "Delay", unit: "second", initial: 0, min: 0, max: 1e6, dc: false, aliases: "td" }
 			],
 			about: ["Ideal pulse source, SPICE's PULSE: low, then a linear rise to high, the high time, a linear fall, repeated every period. + is the first terminal.", "Rise and fall times are settings of the generator; they must be above zero, as every real edge takes time."],
 			valid: (values) => values.rise + values.width + values.fall <= values.period ? null : "Rise time, high time and fall time must fit in one period.",
@@ -335,7 +353,7 @@ class Parts {
 			values: [
 				// The aliases are SPICE's names of SIN's parameters, SIN(VO VA FREQ TD THETA PHASE) (ngspice user's manual); phase is its own.
 				{ key: "amplitude", label: "Amplitude", unit: "volt", initial: 5, min: 0, max: 1000, aliases: "va" },
-				{ key: "frequency", label: "Frequency", unit: "hertz", initial: 1000, min: 1e-6, max: 1e12, aliases: "freq" },
+				{ key: "frequency", label: "Frequency", unit: "hertz", initial: 1000, min: 1e-6, max: 1e12, dc: false, aliases: "freq" },
 				{ key: "offset", label: "Offset", unit: "volt", initial: 0, min: -1000, max: 1000, aliases: "vo" },
 				{ key: "phase", label: "Phase", unit: "none", suffix: '°', initial: 0, min: -360, max: 360 }
 			],
@@ -424,7 +442,8 @@ class Parts {
 			terminals: [[0, 0], [4, 0]],
 			body: [1.4, 2.6],
 			box: [0, -0.7, 4, 0.7],
-			values: [],
+			quick: [],
+			values: Parts.#temperature_fields(),
 			about: null,
 			elements: (part, nodes) => Parts.#vendor_diode(part, nodes),
 			symbol: () => Parts.#diode_symbol(),
@@ -443,7 +462,8 @@ class Parts {
 			terminals: [[0, 0], [4, 0]],
 			body: [1.4, 2.6],
 			box: [0, -1.3, 4, 0.7],
-			values: [],
+			quick: [],
+			values: Parts.#temperature_fields(),
 			about: null,
 			elements: (part, nodes) => Parts.#vendor_diode(part, nodes),
 			symbol: (part, live) => {
@@ -590,11 +610,11 @@ class Parts {
 			box: [0, -0.9, 4, 0.9],
 			values: [
 				{ key: "shape", label: "Shape", unit: "none", initial: "sine", choices: [{ value: "sine", label: "Sine", aliases: "sin sinus" }, { value: "square", label: "Square", aliases: "rectangle" }, { value: "triangle", label: "Triangle", aliases: "tri" }, { value: "pulse", label: "Pulse" }], aliases: "function waveform wave" },
-				{ key: "frequency", label: "Frequency", unit: "hertz", initial: 1000, min: Models.generators["33500B"].frequency_min, max: Models.generators["33500B"].frequency_max, aliases: "freq f" },
+				{ key: "frequency", label: "Frequency", unit: "hertz", initial: 1000, min: Models.generators["33500B"].frequency_min, max: Models.generators["33500B"].frequency_max, dc: false, aliases: "freq f" },
 				{ key: "amplitude", label: "Amplitude, peak to peak", unit: "volt", initial: 1, min: Parts.#generator_limits().amplitude_min, max: Models.generators["33500B"].open_amplitude_max, peak_to_peak: true, aliases: "vpp amp", hint: Parts.#generator_limits().amplitude_hint },
 				{ key: "offset", label: "Offset", unit: "volt", initial: 0, min: -Models.generators["33500B"].open_peak, max: Models.generators["33500B"].open_peak, aliases: "dc vo", hint: "The middle of the waveform, as the generator shows it, for the load its load setting expects, as the amplitude." },
-				{ key: "width", label: "Pulse width", unit: "second", initial: 100e-6, min: Models.generators["33500B"].width_min, max: 1e6, when: (values) => values.shape === "pulse", aliases: "pw", hint: "From the middle of its rising edge to the middle of its falling edge." },
-				{ key: "edge", label: "Edge time", unit: "second", initial: Models.generators["33500B"].edge_min, min: Models.generators["33500B"].edge_min, max: Models.generators["33500B"].edge_max, when: (values) => values.shape === "pulse", aliases: "rise fall tr tf", hint: "Of both edges, each a linear ramp. A square wave's edges are fixed at " + Units.format(Models.generators["33500B"].square_edge, "second") + '.' },
+				{ key: "width", label: "Pulse width", unit: "second", initial: 100e-6, min: Models.generators["33500B"].width_min, max: 1e6, dc: false, when: (values) => values.shape === "pulse", aliases: "pw", hint: "From the middle of its rising edge to the middle of its falling edge." },
+				{ key: "edge", label: "Edge time", unit: "second", initial: Models.generators["33500B"].edge_min, min: Models.generators["33500B"].edge_min, max: Models.generators["33500B"].edge_max, dc: false, when: (values) => values.shape === "pulse", aliases: "rise fall tr tf", hint: "Of both edges, each a linear ramp. A square wave's edges are fixed at " + Units.format(Models.generators["33500B"].square_edge, "second") + '.' },
 				{ key: "load", label: "Load setting", unit: "none", initial: "50_ohm", choices: [{ value: "50_ohm", label: "50 Ω", aliases: "50 50ohm 50_ohms" }, { value: "high_z", label: "High Z", aliases: "highz high_impedance infinite open" }], aliases: "termination output_load", also: (values, load) => Parts.#generator_shown(values, load), hint: "The load the generator assumes when it shows amplitude and offset, as the 33500B's Output Load: it changes the numbers it shows, never its output. At 50 Ω, how it starts, its source makes twice what it shows, half of which its own 50 Ω drops into a 50 Ω load; into a scope's 1 MΩ, you see twice the amplitude. At High Z it shows the open-circuit voltage." }
 			],
 			readings: "Voltage: its output minus its shield, what the load gets. Current: into its output, negative while it drives the load. Power: absorbed, negative while it delivers power. Nets: of its output, then of its shield.",
@@ -892,12 +912,14 @@ class Parts {
 	*/
 	static caption_parts(part) {
 		const definition = this.types[part.type];
-		if (definition.model) return [{ text: Models.diodes[definition.model].name, key: null }];
-		if (definition.named) return [{ text: this.name_of(part), key: null }];
 		const values = part.values;
 		const value = (key, unit) => ({ text: Units.format(values[key], unit), key: key });
 		const between = (text) => ({ text: text, key: null });
-		if (part.type === "resistor") return [value("resistance", "ohm")];
+		// A part at its own temperature (roadmap step 3.4) shows it after the rest, as it is no part of what it is.
+		const own = values.temperature === "own" ? [between(", "), value("own_temperature", "celsius")] : [];
+		if (definition.model) return [{ text: Models.diodes[definition.model].name, key: null }].concat(own);
+		if (definition.named) return [{ text: this.name_of(part), key: null }];
+		if (part.type === "resistor") return [value("resistance", "ohm")].concat(own);
 		if (definition.wiper) return [value("resistance", "ohm"), between(", "), value("position", "percent")];
 		if (part.type === "capacitor") return [value("capacitance", "farad")];
 		if (part.type === "inductor") return [value("inductance", "henry")];
@@ -1004,8 +1026,16 @@ class Parts {
 			return about.map((line) => Array.isArray(line) ? line : [line]);
 		}
 		const entry = Models.diodes[definition.model];
+		const card = Object.assign({}, Models.diode_defaults, entry.model);
+		const range = entry.temperature;
 		const lines = [[entry.kind, ". The manufacturer's SPICE diode model."]];
-		lines.push(["Its parameters apply at ", { value: Physics.spice_temperature, unit: "kelvin" }, ", SPICE's nominal temperature, since the vendor's file sets no other. Reverse leakage is the model's, not the datasheet's."]);
+		// Roadmap step 3.4: the card's nominal temperature (TNOM), how the model follows temperature, and the datasheet's temperatures.
+		lines.push(["Its parameters hold at its nominal temperature (TNOM): ", { value: range.nominal === null ? Physics.spice_temperature : Physics.kelvin(range.nominal), unit: "kelvin" }, range.nominal === null ? ", SPICE's, as the vendor's file sets none. Reverse leakage is the model's, not the datasheet's." : ", as the vendor's file sets it. Reverse leakage is the model's, not the datasheet's."]);
+		const defaults = ["eg", "xti", "tcv"].every((key) => entry.model[key] === undefined);
+		lines.push(["At another temperature, as ngspice scales a diode: its saturation current through EG ", { value: card.eg, unit: "none" }, " eV and XTI ", { value: card.xti, unit: "none" }, ", its junction potential and capacitance through the energy gap of silicon, which SPICE takes for every diode, and its breakdown through TCV ", { value: card.tcv, unit: "none" }, " V/K." + (defaults ? " The file sets none of these, so they are SPICE's defaults." : '')]);
+		const allows = [" and allows ", { value: range.min, unit: "celsius" }, " to ", { value: range.max, unit: "celsius" }, "; the tool warns outside that range."];
+		lines.push((range.test === null ? ["Its datasheet gives no temperature for its electrical tests"] : ["Its datasheet tests it at ", { value: range.test, unit: "celsius" }, range.test_of ? " (its " + range.test_of + ')' : '']).concat(allows));
+		if (range.note) lines.push([range.note]);
 		if (entry.light) lines.push(["Glow: brightness proportional to the current, full at the datasheet's ", { value: entry.light.test_current, unit: "ampere" }, " test current, an approximation of its intensity curve. Color: the ", { value: entry.light.dominant_wavelength, unit: "meter" }, " dominant wavelength (Spectrum.js)."]);
 		return lines;
 	}
@@ -1015,10 +1045,11 @@ class Parts {
 		return line.map((piece) => this.piece_text(piece)).join('');
 	}
 
-	// A piece of a line as text: text as it is; a number rounded (Units.format), a temperature in °C.
+	// A piece of a line as text: text as it is; a number rounded (Units.format), a temperature in °C, from kelvin or in it, and a number with no unit alone, its unit's words after it in the line (eV).
 	static piece_text(piece) {
 		if (typeof piece === "string") return piece;
 		if (piece.unit === "kelvin") return Units.format(Physics.celsius(piece.value), "none").trim() + " °C";
+		if (piece.unit === "celsius" || piece.unit === "none") return Units.format(piece.value, "none").trim() + (piece.unit === "celsius" ? " °C" : '');
 		return Units.format(piece.value, piece.unit);
 	}
 
@@ -1164,6 +1195,26 @@ class Parts {
 		return "<svg viewBox=\"" + view + "\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"0.16\" stroke-linecap=\"round\" stroke-linejoin=\"round\">" + body + "</svg>";
 	}
 
+	// The temperature a part is simulated at, in °C (roadmap step 3.4): its own while it has one, else the circuit's (celsius); null for a part whose model has none.
+	static temperature_of(part, celsius) {
+		if (!this.types[part.type].values.some((field) => field.key === "own_temperature")) return null;
+		return part.values.temperature === "own" ? part.values.own_temperature : celsius;
+	}
+
+	/*
+		Why a part's temperature is past what its datasheet allows (roadmap step 3.4), at the circuit's temperature
+		celsius, or null: a vendor part's model card names the range (Models.js, temperature). An ideal part has none.
+	*/
+	static temperature_issue(part, celsius) {
+		const definition = this.types[part.type];
+		const temperature = this.temperature_of(part, celsius);
+		if (temperature === null || !definition.model) return null;
+		const range = Models.diodes[definition.model].temperature;
+		if (temperature >= range.min && temperature <= range.max) return null;
+		const piece = (value) => this.piece_text({ value: value, unit: "celsius" });
+		return part.id + " is at " + piece(temperature) + (part.values.temperature === "own" ? " (its own temperature)" : " (the circuit's temperature)") + ", outside the " + piece(range.min) + " to " + piece(range.max) + " its datasheet allows. Its model scales there as SPICE's does, but no datasheet backs it.";
+	}
+
 
 	/////////// Helpers
 
@@ -1214,7 +1265,7 @@ class Parts {
 	// The vendor's subcircuit: the diode model between the terminals, plus its parallel resistor when the file has one.
 	static #vendor_diode(part, nodes) {
 		const entry = Models.diodes[this.types[part.type].model];
-		const elements = [{ id: part.id, kind: "diode", nodes: nodes, model: entry.model }];
+		const elements = [Object.assign({ id: part.id, kind: "diode", nodes: nodes, model: entry.model }, this.#own_temperature(part))];
 		if (entry.parallel_resistance) elements.push({ id: part.id + ".R1", kind: "resistor", nodes: nodes, resistance: entry.parallel_resistance });
 		return elements;
 	}
@@ -1234,6 +1285,22 @@ class Parts {
 	// The resistor's zigzag, from terminal to terminal along the frame's x axis.
 	static #zigzag() {
 		return [[0, 0], [1, 0], [1 + 1 / 6, -0.35], [1.5, 0.35], [1.5 + 1 / 3, -0.35], [2 + 1 / 6, 0.35], [2.5, -0.35], [2.5 + 1 / 3, 0.35], [3, 0], [4, 0]];
+	}
+
+	/*
+		The temperature fields of a part whose model follows temperature (roadmap step 3.4; see the header): whether it is
+		at the circuit's temperature or its own, and its own, in °C, while it is.
+	*/
+	static #temperature_fields() {
+		return [
+			{ key: "temperature", label: "Temperature", unit: "none", initial: "circuit", choices: [{ value: "circuit", label: "The circuit's", aliases: "circuit ambient" }, { value: "own", label: "Its own", aliases: "own part" }], number: "own_temperature", hint: "The circuit's: the temperature in the simulation's settings, which a sweep can step. Its own: held at a temperature of its own whatever the circuit's, as a part on a heat sink or in an oven." },
+			{ key: "own_temperature", label: "Its temperature", unit: "celsius", initial: Physics.spice_celsius, min: Parts.temperatures.min, max: Parts.temperatures.max, when: (values) => values.temperature === "own", hint: "Only while its temperature is its own: the temperature it is held at, in °C." }
+		];
+	}
+
+	// A part's own temperature in kelvin, as its elements take it (Devices.js), or nothing while it is at the circuit's.
+	static #own_temperature(part) {
+		return part.values.temperature === "own" ? { temperature: Physics.kelvin(part.values.own_temperature) } : {};
 	}
 
 	// The value fields of a part with a track (roadmap step 2.6): its resistance, its wiper's place, its power rating and its wiper's current rating.

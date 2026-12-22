@@ -8,6 +8,10 @@ A transient netlist ends with "wrdata out.txt <vectors>". Its results are resamp
 grid_points equal steps from 0 to TSTOP. Each netlist sets TMAX (the 4th .tran field) to TSTOP / 1000 or less,
 so ngspice's own points are dense and the linear resampling error is far below the test tolerances.
 An operating-point netlist prints its vectors with "set numdgt=12" and "print".
+A DC sweep netlist (roadmap steps 3.3 and 3.4) ends with "wrdata out.txt <vectors>" after "set numdgt=12": every
+point is kept as ngspice wrote it, 13 significant digits, with the swept value, for one source or temperature or
+for two, the first inside the second (".dc V1 0 3 0.05 temp -40 85 25"): its rows run through the inner values once
+for each outer one.
 The netlist text, the ngspice version line and the vectors go into Reference.js, so every reference states
 exactly what produced it (protocol: "VALIDATION").
 """
@@ -87,6 +91,23 @@ def main():
 			netlist = file.read()
 		key = name[:-4]
 		data, output = run(binary, path)
+		sweep = re.search(r"^\.dc[ \t]+(\S+)[ \t]+(\S+)[ \t]+(\S+)[ \t]+(\S+)(?:[ \t]+(\S+)[ \t]+(\S+)[ \t]+(\S+)[ \t]+(\S+))?[ \t]*$", netlist, re.MULTILINE | re.IGNORECASE)
+		if sweep:
+			vectors = re.search(r"^wrdata\s+\S+\s+(.+)$", netlist, re.MULTILINE).group(1).split()
+			def sweep_of(name, start, stop, step):
+				start, stop, step = spice_number(start), spice_number(stop), spice_number(step)
+				return {"name": name, "start": start, "stop": stop, "step": step, "points": int(round((stop - start) / step)) + 1}
+			inner = sweep_of(*sweep.group(1, 2, 3, 4))
+			outer = sweep_of(*sweep.group(5, 6, 7, 8)) if sweep.group(5) else None
+			expected = inner["points"] * (outer["points"] if outer else 1)
+			if len(data) != expected:
+				raise SystemExit(name + ": " + str(len(data)) + " rows, not " + str(expected))
+			# wrdata writes the swept value before every vector.
+			columns = {}
+			for position, vector in enumerate(vectors):
+				columns[vector] = [row[2 * position + 1] for row in data]
+			references[key] = {"analysis": "dc", "inner": inner, "outer": outer, "swept": [row[0] for row in data], "values": columns, "netlist": netlist}
+			continue
 		transient = re.search(r"^\.tran\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)", netlist, re.MULTILINE | re.IGNORECASE)
 		if transient:
 			vectors = re.search(r"^wrdata\s+\S+\s+(.+)$", netlist, re.MULTILINE).group(1).split()
@@ -112,6 +133,7 @@ def main():
 		"build": "ngspice-47 (git tag ngspice-47, commit a80f6e3e95d51534905b1f23410a951802666656), built from source with XSPICE, CIDER and OSDI disabled. One local build fix: without XSPICE, src/include/ngspice/optdefs.h lacks OPT_ENH_RSHUNT, which cktsopt.c names only to print a warning for the rshunt option; it is declared for the build. It does not touch any analysis.",
 		"constants": "ngspice-47 uses CODATA 2014 values (k = 1.38064852e-23 J/K, q = 1.6021766208e-19 C, src/include/ngspice/const.h). Its thermal voltage differs from the exact SI value by 3.4e-7 relative, far below every tolerance here.",
 		"resampling": "Transient vectors are resampled linearly onto " + str(grid_points) + " equal steps from 0 to TSTOP. TMAX is at most TSTOP / 1000.",
+		"sweeps": "DC sweeps are kept point for point, as ngspice wrote them with numdgt 12, with tolerances of RELTOL 1e-9, VNTOL 1e-12 V and ABSTOL 1e-15 A, so its points are converged far beyond the comparison: at SPICE's default RELTOL, ngspice's .dc points can sit 3e-4 of their value from the exact answer.",
 		"generated": datetime.date.today().isoformat()
 	}
 	lines = []

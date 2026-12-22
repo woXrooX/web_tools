@@ -814,10 +814,10 @@
 		font-weight: 500;
 	}
 
-	/* Each value: its name, the value the part gets, and the range it can take; a datasheet's ratings without a range. */
+	/* Each value: its name, the value the part gets, and the range it can take; a datasheet's ratings without a range. The name's column keeps its longest word, so a long value or choice wraps beside it instead of covering it. */
 	.details_rows {
 		display: grid;
-		grid-template-columns: minmax(0, 1fr) auto auto;
+		grid-template-columns: minmax(min-content, 1fr) auto auto;
 		gap: 3px 10px;
 		color: var(--ink_soft);
 		font-size: 11.5px;
@@ -825,7 +825,7 @@
 	}
 
 	.details_rows.two {
-		grid-template-columns: minmax(0, 1fr) auto;
+		grid-template-columns: minmax(min-content, 1fr) auto;
 	}
 
 	.details_rows .value {
@@ -1492,6 +1492,162 @@
 		overflow: visible;
 	}
 
+	/* ---------- the sweep, in the bottom place (roadmap steps 3.3 and 3.4) ---------- */
+
+	.surface_body.sweep_body {
+		gap: 0;
+		padding: 0 8px 8px;
+		overflow: hidden;
+	}
+
+	/* The setup at the left, as narrow as a panel, the traces and what the cursor reads at the right, as the scope's; the plot takes what is left. */
+	.sweep_box {
+		display: flex;
+		flex: 1 1 auto;
+		gap: 12px;
+		min-height: 0;
+	}
+
+	.sweep_setup {
+		display: flex;
+		flex: 0 0 300px;
+		flex-direction: column;
+		gap: 8px;
+		min-height: 0;
+		padding: 4px 2px 4px 0;
+		overflow: auto;
+	}
+
+	.sweep_status {
+		margin: 0;
+		color: var(--ink_faint);
+		font-size: 11.5px;
+		line-height: 1.5;
+		overflow-wrap: anywhere;
+	}
+
+	.sweep_status.problem {
+		color: var(--danger);
+	}
+
+	/* A finger, the Pencil and the mouse put the cursor on it, so the browser's own gestures stay off it. */
+	.sweep_plot {
+		position: relative;
+		flex: 1 1 auto;
+		min-width: 0;
+		min-height: 0;
+		border-radius: var(--radius);
+		touch-action: none;
+		cursor: crosshair;
+	}
+
+	.sweep_side {
+		display: flex;
+		flex: 0 0 220px;
+		flex-direction: column;
+		gap: 8px;
+		min-height: 0;
+		padding-top: 4px;
+		overflow: auto;
+	}
+
+	.sweep_plot:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 1px;
+	}
+
+	#sweep_canvas {
+		position: absolute;
+		inset: 0;
+		display: block;
+		width: 100%;
+		height: 100%;
+	}
+
+	/* One reading a line: the curve's value, then across, then each trace. */
+	.sweep_readout {
+		margin: 0;
+		padding: 0 8px;
+		color: var(--ink_soft);
+		font-family: var(--mono);
+		font-size: 11.5px;
+		line-height: 1.5;
+		white-space: pre-line;
+		overflow-wrap: anywhere;
+	}
+
+	.sweep_legend {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	.sweep_legend button {
+		display: inline-flex;
+		flex: none;
+		align-items: center;
+		gap: 8px;
+		min-height: 30px;
+		padding: 4px 8px;
+		background: transparent;
+		color: var(--ink_soft);
+		text-align: left;
+		touch-action: manipulation;
+	}
+
+	.sweep_legend button:hover {
+		background: var(--raised);
+	}
+
+	.sweep_legend button[aria-pressed="true"] {
+		background: var(--accent_wash);
+	}
+
+	.sweep_legend .swatch {
+		flex: none;
+		width: 16px;
+		height: 0;
+		border-top: 2px solid var(--trace);
+	}
+
+	.sweep_legend .swatch.dashed {
+		border-top-style: dashed;
+	}
+
+	.sweep_legend .trace_label {
+		color: var(--trace);
+		font-family: var(--mono);
+		font-size: 11.5px;
+		overflow-wrap: anywhere;
+	}
+
+	/* Below 840 px the sweep is a tab of the bottom sheet: the plot first, then its traces and what it reads, then the setup, all of it scrolling. */
+	body.narrow .sweep_box {
+		flex-direction: column;
+		overflow: auto;
+	}
+
+	body.narrow .sweep_plot {
+		flex: none;
+		height: 200px;
+	}
+
+	body.narrow .sweep_side {
+		flex: none;
+		overflow: visible;
+	}
+
+	body.narrow .sweep_legend {
+		flex-direction: row;
+		flex-wrap: wrap;
+	}
+
+	body.narrow .sweep_setup {
+		flex: none;
+		order: 1;
+		overflow: visible;
+	}
+
 	/* ---------- on the board: the selection's actions, hints, the value editor, the empty board ---------- */
 
 	/* Rotate, flip, copy and delete, just above the selection (or below it at the top of the board). */
@@ -1911,6 +2067,7 @@
 	<button type="button" id="voltages_button" aria-pressed="false" title="Colour every wire by its voltage, with a scale, and show every node's voltage">Voltages</button>
 	<button type="button" id="dots_button" aria-pressed="false" title="Show current as moving dots">Current</button>
 	<button type="button" id="scope_button" aria-pressed="false" aria-controls="place_bottom" title="The scope: what the probes read over time">Scope</button>
+	<button type="button" id="sweep_button" aria-pressed="false" aria-controls="place_bottom" title="DC sweeps and I–V curves: a value stepped, and what the probes read at each step">Sweep</button>
 </div>
 
 <div class="hint_bubble" id="hint" role="tooltip" hidden></div>
@@ -1960,6 +2117,20 @@
 				<div class="scope_readout" id="scope_readout" hidden></div>
 				<div class="scope_measurements" id="scope_measurements"></div>
 			</div>
+		</div>
+	</div>
+</div>
+
+<!-- What the sweep surface keeps between openings (roadmap steps 3.3 and 3.4): its setup's column (App.js), the plot (Plot.js), what its cursor reads and its traces. -->
+<div hidden>
+	<div class="sweep_box" id="sweep_box">
+		<div class="sweep_setup" id="sweep_setup"></div>
+		<div class="sweep_plot" id="sweep_plot" tabindex="0" role="group" aria-roledescription="plot" aria-label="Plot. Point at a curve, or press it, to read it; with the plot focused, ← and → move along a curve, ↑ and ↓ to another, Esc takes the cursor off.">
+			<canvas id="sweep_canvas"></canvas>
+		</div>
+		<div class="sweep_side">
+			<div class="sweep_legend" id="sweep_legend" role="group" aria-label="Traces: the one picked sets the axis"></div>
+			<p class="sweep_readout" id="sweep_readout" aria-live="polite"></p>
 		</div>
 	</div>
 </div>
@@ -2043,6 +2214,17 @@
 				<dt>Cursors</dt><dd>A and B: drag their handles, or move them with the arrows (<kbd>Shift</kbd>: ten times as far). The times, Δt and 1/Δt, each trace's values at both and their difference; the measurements then run between them.</dd>
 				<dt>Trigger</dt><dd>Off, Auto, Normal or Single; Rising or Falling, at a level typed in the picked trace's unit, or 50 %. Arm captures again.</dd>
 				<dt>Export</dt><dd>The data in view as CSV, every accepted point in SI units; the plot as PNG or SVG</dd>
+			</dl>
+		</section>
+		<section>
+			<h3>The sweep and the curve tracer</h3>
+			<dl>
+				<dt>Sweep</dt><dd>At the bottom right: a value stepped (a source, a resistance, a wiper, the temperature), each probe a curve; Then draws a curve for each step of a second value</dd>
+				<dt>A part's I–V curve</dt><dd>Show its I–V curve, in its panel: its current against its voltage, the part alone, from a test source through a resistance</dd>
+				<dt>Point, tap or drag on the plot</dt><dd>The cursor goes to the nearest point of the picked trace; what it reads shows beside the plot</dd>
+				<dt><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>On the plot, once the keyboard reached it: along a curve (<kbd>Shift</kbd>: ten points) and to the next curve; <kbd>Home</kbd> and <kbd>End</kbd> to its ends; <kbd>Esc</kbd> takes the cursor off</dd>
+				<dt>A trace in the list</dt><dd>Picks it: the axis and the cursor follow it</dd>
+				<dt>CSV, PNG</dt><dd>Every point in SI units, full precision; the plot with its traces' names</dd>
 			</dl>
 		</section>
 		<section>
@@ -2142,6 +2324,7 @@
 <script src="JavaScript/Devices.js"></script>
 <script src="JavaScript/Topology.js"></script>
 <script src="JavaScript/Engine.js"></script>
+<script src="JavaScript/Sweep.js"></script>
 <script src="JavaScript/Validation.js"></script>
 <script src="JavaScript/Simulation.js"></script>
 <script src="JavaScript/Spectrum.js"></script>
@@ -2154,10 +2337,12 @@
 <script src="JavaScript/Panel.js"></script>
 <script src="JavaScript/Spec.js"></script>
 <script src="JavaScript/Waveform.js"></script>
+<script src="JavaScript/Curves.js"></script>
 <script src="JavaScript/Store.js"></script>
 <script src="JavaScript/Runner.js"></script>
 <script src="JavaScript/Board.js"></script>
 <script src="JavaScript/Scope.js"></script>
+<script src="JavaScript/Plot.js"></script>
 <script src="JavaScript/Surfaces.js"></script>
 <script src="JavaScript/Editor.js"></script>
 <script src="JavaScript/App.js"></script>
@@ -2270,7 +2455,7 @@
 		L. W. Nagel, SPICE2: A Computer Program to Simulate Semiconductor Circuits, UC Berkeley, ERL M520, 1975.
 		C.-W. Ho, A. E. Ruehli, P. A. Brennan, The modified nodal approach to network analysis, IEEE Transactions on Circuits and Systems 22(6), 1975.
 		ngspice user's manual (options, device models; the independent sources' PULSE(V1 V2 TD TR TF PW PER) and SIN(VO VA FREQ TD THETA PHASE), whose parameters' names the loader reads, roadmap step 2.10): https://ngspice.sourceforge.io/docs.html
-		ngspice-47 source (dioload.c, diotemp.c, devsup.c, cktop.c, dctran.c, cktterr.c; for the solver, src/maths/KLU/klusmp.c, src/maths/ni/niiter.c and cktacct.c): the algorithms the engine follows, read from tag ngspice-47.
+		ngspice-47 source (dioload.c, diotemp.c, dioconv.c, restemp.c, devsup.c, cktop.c, dctran.c, dctrcurv.c, cktterr.c; for the solver, src/maths/KLU/klusmp.c, src/maths/ni/niiter.c and cktacct.c): the algorithms the engine follows, read from tag ngspice-47. Roadmap steps 3.3 and 3.4: a DC sweep's points, each from the one before, the first of a sweep from MODEINITJCT and the rest by MODEINITPRED's prediction (dctrcurv.c); a diode's and a resistor's temperature (diotemp.c, restemp.c); and why a sweep's references set ABSTOL as they do (dioconv.c, and cktop.c's gillespie_src, which leaves CKTdiagGmin at CKTgmin).
 		T. A. Davis, E. Palamadai Natarajan, Algorithm 907: KLU, a direct sparse solver for circuit simulation problems, ACM Transactions on Mathematical Software 37(3), 2010.
 		KLU 2.3.6, BTF and AMD from SuiteSparse (https://github.com/DrTimothyAldenDavis/SuiteSparse): read for the details of KLU's pivot rule (klu_kernel.c), its small blocks (klu_analyze.c), BTF and AMD. The code here is written anew from the papers; it copies none of theirs (KLU and BTF are LGPL-2.1+, AMD is BSD-3-Clause).
 		J. R. Gilbert, T. Peierls, Sparse partial pivoting in time proportional to arithmetic operations, SIAM Journal on Scientific and Statistical Computing 9(5), 1988.
@@ -2293,12 +2478,14 @@
 		CODATA values of the fundamental physical constants, NIST: https://physics.nist.gov/constants
 		SkyWater SKY130 open PDK: https://skywater-pdk.readthedocs.io
 		Nexperia 1N4148 SPICE model: https://assets.nexperia.com/documents/spice-model/1N4148.txt
+		Nexperia (formerly NXP), 1N4148; 1N4448 High-speed diodes, product data sheet, 2004 Aug 10 (roadmap step 3.4): electrical characteristics at Tj = 25 °C, Tj at most 200 °C, Tstg −65 °C to +200 °C.
+		Würth Elektronik, 151053RS03000 datasheet, revision 001.010, 2018-11-02 (roadmap step 3.4): operating temperature −40 °C to +85 °C; its electrical and optical properties at 20 mA, with no temperature given; absolute maximum ratings at 25 °C ambient; a derating curve of its forward current against ambient temperature, and no graph of its forward voltage against temperature.
 		Würth Elektronik LTspice library (WL-TMRW.lib rev22a): https://github.com/WurthElektronik/LTspice-Library, and datasheet 151053RS03000.
 		The manufacturer's datasheet of every part that is modeled.
 		IEC 60062:2016 (edition 6.0, amended 2019), Marking codes for resistors and capacitors: the RKM code, letters in the decimal point's place for resistance (L, R, K, M, G, T) and capacitance (p, n, µ, m, F) values (Units.read).
 		IEC 60063:2015 (edition 3.0), Preferred number series for resistors and capacitors: the E series, Tables 1 and 2, the rules they round and their exceptions, and Table 3, the tolerance each series is recommended for (Series.js).
 		Vishay Sfernice, Standard Ohmic Values, document 52022 (revision 07-Aug-13): the E series' values, checked against.
-		BIPM, The International System of Units (SI Brochure), 9th edition, 2019, and Resolution 3 of the 27th CGPM (2022): the SI prefixes, ronna, quetta, ronto and quecto included; and 5.4.7, the percent sign: a number, written after a space, with no prefix (a wiper's place, Units.read).
+		BIPM, The International System of Units (SI Brochure), 9th edition, 2019, and Resolution 3 of the 27th CGPM (2022): the SI prefixes, ronna, quetta, ronto and quecto included; and 5.4.7, the percent sign: a number, written after a space, with no prefix (a wiper's place, Units.read); and 2.3.4, the degree Celsius, an SI unit whose step is the kelvin's, which temperatures are given in (roadmap step 3.4).
 		Bourns, The Potentiometer Handbook, 1975 (online edition, 2008): terminals 1 and 3 and the wiper 2 (Fig. 2-1); the power rating in the voltage divider mode, the dissipation spread over the whole element; the rheostat mode, where the whole current passes the wiper, its allowed current from the power rating and the total resistance, and 100 mA as a common maximum wiper current for wirewound and cermet parts (chapter 3).
 		Keysight, Truevolt Series Digital Multimeters 34460A, 34461A, 34465A, 34470A, data sheet 5991-1983EN (roadmap step 3.2): the 34461A's ranges, its DC current ranges' burden voltages and its resistance ranges' test currents, and the over range of every range (note 2: 20 %, but 1000 V DC and the 3 A and 10 A ranges).
 		Keysight, Truevolt Series Operating and Service Guide: the 10 MΩ input resistance on every DC voltage range (more than 10 GΩ selectable on the 100 mV, 1 V and 10 V ranges, not modeled), and the input terminals' measurement limits, 1000 V DC and 3 A.
@@ -2317,37 +2504,39 @@
 		Roadmap.md: the plan, one step at a time. Tick a step there in the same change that finishes it.
 		Shared: /Scripts/Backgrounds/Background.js (the dot grid).
 		Engine (no DOM, also runs in Node for checks):
-		JavaScript/Physics.js: exact SI constants, thermal voltage.
-		JavaScript/Units.js: SI values as text and back (prefixes; M is mega, unlike SPICE): read takes SI prefixes and the RKM code of IEC 60062, as one decimal number, and says why it refuses what it cannot read; exact writes a value that reads back bit for bit; format and readout round, for showing; fixed, a number in a given prefix with given decimals (an instrument's display, roadmap step 3.2); percent, a unit with no prefix (a wiper's place); name, a unit in words.
+		JavaScript/Physics.js: exact SI constants, thermal voltage; SPICE's nominal temperature, 27 °C, in °C and in kelvin (spice_celsius, spice_temperature).
+		JavaScript/Units.js: SI values as text and back (prefixes; M is mega, unlike SPICE): read takes SI prefixes and the RKM code of IEC 60062, as one decimal number, and says why it refuses what it cannot read; exact writes a value that reads back bit for bit; format and readout round, for showing; fixed, a number in a given prefix with given decimals (an instrument's display, roadmap step 3.2); percent, a unit with no prefix (a wiper's place); name, a unit in words. Roadmap step 3.4: temperatures in °C and a resistor's coefficients in ppm/K and ppm/K², with no prefix, as percent; a Unicode minus reads as the hyphen-minus.
 		JavaScript/Matrix.js: the dense LU with partial pivoting and refinement, the reference the sparse LU is tested against.
 		JavaScript/Ordering.js: the sparse LU's orderings: maximum transversal, block triangular form (strongly connected components), approximate minimum degree.
 		JavaScript/Sparse.js: the sparse LU the engine solves with, in the style of KLU: the pattern of reserved entries, its analysis once per engine, factorization with threshold pivoting, refactorization with the same pivots, block back substitution and refinement; its statistics and memory.
-		JavaScript/Models.js: vendor model cards and ratings, each with its source, and an LED's light (its wavelength and the test current its glow is full at); the bench instruments' datasheets (roadmap step 3.2): a meter's input resistance and ranges, each with its over range, burden voltage or test current, and its limits (meters); a generator's output resistance, edges, widths, frequencies, amplitudes and load setting (generators).
-		JavaScript/Devices.js: Resistor, Track (a potentiometer's stretch of track, in branch form), Capacitor, Inductor, Source (dc, pulse, sine; with a series resistance, a generator's output, roadmap step 3.2), Supply (a bench supply's modes: CV, CC, unregulated; mode_of, relax), Switch, Diode: the matrix entries each reserves, its MNA stamps, and update, what it keeps when its values change while it runs.
-		JavaScript/Topology.js: structural checks (no ground, floating nodes, source loops, risky switches; a potentiometer's track at 0 Ω is a short, as is an ideal ammeter, and a source with a series resistance is none; a supply is a DC path but closes no loop of voltage sources, since across one it holds its current); with names, each message about nodes ends with their nets' names.
-		JavaScript/Engine.js: Newton-Raphson, DC operating point (gmin and source stepping), transient with truncation error control and breakpoints, conservation checks; the reserved entries and the choice of solver (option solver: "sparse", or "dense" for the tests); values changed while it runs (set_values) and what changed between two netlists (changes); a supply's mode tried again when the matrix is singular (#relax, roadmap step 3.2).
-		JavaScript/Validation.js: the tests; JavaScript/Reference.js: ngspice results, loaded only by the validation panel.
-		JavaScript/Simulation.js: one running simulation: an Engine that answers commands (load, advance, switch, values, probes, validate) with snapshots of plain data. The same code runs in the worker and on the page. Each probe is a signed sum of node voltages and elements' currents or powers, read at every accepted time point (roadmap step 3.1).
+		JavaScript/Models.js: vendor model cards and ratings, each with its source, and an LED's light (its wavelength and the test current its glow is full at); the bench instruments' datasheets (roadmap step 3.2): a meter's input resistance and ranges, each with its over range, burden voltage or test current, and its limits (meters); a generator's output resistance, edges, widths, frequencies, amplitudes and load setting (generators). Roadmap step 3.4: a diode card's temperature parameters and their SPICE defaults (diode_defaults: EG, XTI, TCV, TNOM), and each vendor diode's datasheet temperatures: its test temperature, the range it allows, its file's TNOM, and a note on what nothing checks (temperature).
+		JavaScript/Devices.js: Resistor, Track (a potentiometer's stretch of track, in branch form), Capacitor, Inductor, Source (dc, pulse, sine; with a series resistance, a generator's output, roadmap step 3.2), Supply (a bench supply's modes: CV, CC, unregulated; mode_of, relax), Switch, Diode: the matrix entries each reserves, its MNA stamps, and update, what it keeps when its values change while it runs. Roadmap step 3.4: a resistor's temperature coefficients (Resistor.factor, as restemp.c) and a diode's temperature scaling (as diotemp.c), each at the circuit's temperature or its own, computed again when the temperature changes (temperature_update). Roadmap step 3.3: a diode's prediction between the points of a DC sweep (sweep_start, sweep_accept), as dctrcurv.c's MODEINITPRED.
+		JavaScript/Topology.js: structural checks (no ground, floating nodes, source loops, risky switches; a potentiometer's track at 0 Ω is a short, as is an ideal ammeter, and a source with a series resistance is none; a supply is a DC path but closes no loop of voltage sources, since across one it holds its current); with names, each message about nodes ends with their nets' names. Roadmap step 3.4: a resistor whose temperature coefficients leave it no resistance at its temperature.
+		JavaScript/Engine.js: Newton-Raphson, DC operating point (gmin and source stepping), transient with truncation error control and breakpoints, conservation checks; the reserved entries and the choice of solver (option solver: "sparse", or "dense" for the tests); values changed while it runs (set_values) and what changed between two netlists (changes); a supply's mode tried again when the matrix is singular (#relax, roadmap step 3.2). Roadmap steps 3.3 and 3.4: the circuit's temperature (temperature, from the netlist, and set_temperature, which names a resistor left with no resistance), a new temperature in changes being a new circuit; one point of a DC sweep (sweep_point: the first from MODEINITJCT, the next ones predicted from the two before, a failed one from a fresh operating point); the values a point can set (value_keys).
+		JavaScript/Sweep.js: DC sweeps (roadmap steps 3.3 and 3.4), with no DOM: a plan run on an engine of its own, point by point, each from the one before, an outer sweep for a family of curves, every probe read at every point, and where and why it stopped (run); a sweep's values on a linear or log scale (steps) and why they cannot be (problem); a probe's value from its terms (probe_value, which Simulation.js shares).
+		JavaScript/Validation.js: the tests; JavaScript/Reference.js: ngspice results, loaded only by the validation panel. Roadmap steps 3.3 and 3.4: DC sweeps against ngspice's .dc (a 1N4148 and the LED forward, reverse and in breakdown, and at several temperatures), a nested sweep and a resistor's coefficients against their closed forms.
+		JavaScript/Simulation.js: one running simulation: an Engine that answers commands (load, advance, switch, values, probes, validate) with snapshots of plain data. The same code runs in the worker and on the page. Each probe is a signed sum of node voltages and elements' currents or powers, read at every accepted time point (roadmap step 3.1). A sweep command runs a DC sweep on an engine of its own (Sweep.run, roadmap step 3.3), so the running simulation goes on as it was.
 		JavaScript/Worker.js (not a script tag; Runner.js starts it): the background worker. It imports the engine files and Simulation.js in this order and answers Runner's commands.
-		Reference/ (never loaded by the page): the ngspice netlists and make_reference.py, which writes Reference.js (python3 make_reference.py /path/to/ngspice). Keep them: they reproduce the reference data, and new tests add netlists here.
-		Tests/ (never loaded by the page): run.js runs every test in Node (node Tests/run.js [test id ...]): the validation tests, then files.js, the tests of saved files and examples, then simulation.js, the tests of the simulation the worker runs, then library.js, the tests of the part library, then wires.js, the tests of wires (the connection rules on tricky geometry, drawing, moving and dragging, a seeded fuzz of edits, the example Junctions and crossings; turning parts and selections, a seeded fuzz of turns), then clipboard.js, the tests of copy and paste (what a copy takes, fresh names, where a paste lands with a seeded fuzz, the clipboard's text, a pasted circuit simulated), then names.js, the tests of net names and notes (a circuit joined by names simulated as its wired twin, bit for bit; undriven power nets; the checks of names; wire currents through names and ground symbols; names and notes in files, quick add, copy, paste, move and turn), then values.js, the tests of values (every notation, read as the nearest double, with a seeded fuzz; refusals and their reasons; exact text read back bit for bit; the E series against IEC 60063's rules; steps; series in files and the clipboard; the example E-series values), then adjust.js, the tests of adjusting while it runs (potentiometers' netlists, readings and open ends; a wiper's place in files, captions, quick add and fields; Engine.changes; a run turned twice, the same however it is cut; the example Adjust while it runs), then panel.js, the tests of the selection's panel (its order, readings first and the fold last, for every part type, wires, probes, notes and several items; every explanation the panel gave before step 2.9, word for word, one tap away; a series' explanation; the fold as the picker's details), then spec.js, the tests of the format for AI and the loader's drift (roadmap step 2.10: every part type in the spec with its terminals, and each value's unit, range and default as JSON numbers that read back exactly; its sections and skill front matter; its examples opened with no repair and simulated, the numbers their words state and the forward voltages it gives checked against the engine; each example written with drifted names opened as itself, every repair listed, and what is left out; every other name of a type or a value naming only it), then scope.js, the tests of the scope and its probes (roadmap step 3.1: measurements on waveforms with known answers, a sine's RMS and a pulse's duty cycle among them; a flat trace; the engine's own waveforms measured; CSV read back bit for bit; what each kind of probe reads, against the parts' panels and on the page against the worker; probes along wires, in files, copy and paste, moves, turns and the panel; the trigger's crossings), then instruments.js, the tests of the bench instruments (roadmap step 3.2: a meter on a high-impedance divider against the loaded closed form; every function on its ranges as its display shows them, Overload and Open; the supply's modes and its change from CV to CC, also in the example Bench instruments; the generator's output resistance, load setting and shapes against their closed forms; choices in files; what is a value and what is structure while it runs; the panel's fields that apply); bench.js times fixed circuits and shows the matrix's counts and memory (node Tests/bench.js [samples] [dense]; dense times the reference LU); load.js loads the tool's scripts for them, in the page's order, and checks Worker.js's list. Files/milestone_1.json is a file in milestone 1's format: keep it as it is. They use Validation.format (the panel's number format) and Validation.netlist (the test circuits).
+		Reference/ (never loaded by the page): the ngspice netlists and make_reference.py, which writes Reference.js (python3 make_reference.py /path/to/ngspice). Keep them: they reproduce the reference data, and new tests add netlists here. The DC sweeps' netlists (dc_*.cir, roadmap steps 3.3 and 3.4) run ngspice with tight tolerances, RELTOL 1e-9, as at SPICE's default RELTOL its .dc points are off by up to 3e-4; the breakdown netlist's ABSTOL is 1e-13 A, and its comment says why.
+		Tests/ (never loaded by the page): run.js runs every test in Node (node Tests/run.js [test id ...]): the validation tests, then files.js, the tests of saved files and examples, then simulation.js, the tests of the simulation the worker runs, then library.js, the tests of the part library, then wires.js, the tests of wires (the connection rules on tricky geometry, drawing, moving and dragging, a seeded fuzz of edits, the example Junctions and crossings; turning parts and selections, a seeded fuzz of turns), then clipboard.js, the tests of copy and paste (what a copy takes, fresh names, where a paste lands with a seeded fuzz, the clipboard's text, a pasted circuit simulated), then names.js, the tests of net names and notes (a circuit joined by names simulated as its wired twin, bit for bit; undriven power nets; the checks of names; wire currents through names and ground symbols; names and notes in files, quick add, copy, paste, move and turn), then values.js, the tests of values (every notation, read as the nearest double, with a seeded fuzz; refusals and their reasons; exact text read back bit for bit; the E series against IEC 60063's rules; steps; series in files and the clipboard; the example E-series values), then adjust.js, the tests of adjusting while it runs (potentiometers' netlists, readings and open ends; a wiper's place in files, captions, quick add and fields; Engine.changes; a run turned twice, the same however it is cut; the example Adjust while it runs), then panel.js, the tests of the selection's panel (its order, readings first and the fold last, for every part type, wires, probes, notes and several items; every explanation the panel gave before step 2.9, word for word, one tap away; a series' explanation; the fold as the picker's details), then spec.js, the tests of the format for AI and the loader's drift (roadmap step 2.10: every part type in the spec with its terminals, and each value's unit, range and default as JSON numbers that read back exactly; its sections and skill front matter; its examples opened with no repair and simulated, the numbers their words state and the forward voltages it gives checked against the engine; each example written with drifted names opened as itself, every repair listed, and what is left out; every other name of a type or a value naming only it), then scope.js, the tests of the scope and its probes (roadmap step 3.1: measurements on waveforms with known answers, a sine's RMS and a pulse's duty cycle among them; a flat trace; the engine's own waveforms measured; CSV read back bit for bit; what each kind of probe reads, against the parts' panels and on the page against the worker; probes along wires, in files, copy and paste, moves, turns and the panel; the trigger's crossings), then instruments.js, the tests of the bench instruments (roadmap step 3.2: a meter on a high-impedance divider against the loaded closed form; every function on its ranges as its display shows them, Overload and Open; the supply's modes and its change from CV to CC, also in the example Bench instruments; the generator's output resistance, load setting and shapes against their closed forms; choices in files; what is a value and what is structure while it runs; the panel's fields that apply), then sweep.js, the tests of DC sweeps, the curve tracer and temperatures (roadmap steps 3.3 and 3.4: what a circuit can step; every point of a sweep the operating point a fresh engine finds at its value; the curve tracer against closed forms and a circuit built by hand; temperatures in the netlist and in files, version 5 and the defaults of version 4, a number for a part's temperature; the warnings and notes past a datasheet's range, and the error and the stop where a resistor has no resistance left; the CSV read back to the bit; why a setup cannot run, in words; the examples' numbers; the LED card's note); bench.js times fixed circuits and shows the matrix's counts and memory (node Tests/bench.js [samples] [dense]; dense times the reference LU); load.js loads the tool's scripts for them, in the page's order, and checks Worker.js's list. Files/milestone_1.json is a file in milestone 1's format: keep it as it is. They use Validation.format (the panel's number format) and Validation.netlist (the test circuits).
 		Interface:
 		JavaScript/Spectrum.js: an LED's glow color from its dominant wavelength (CIE).
 		JavaScript/Series.js: the E series of IEC 60063, E6 to E192 (no DOM, loaded with the circuit files): their values, the tolerance each is recommended for, whether a value is one of them, the next value up or down (step) and the values of a decade.
-		JavaScript/Parts.js: the part catalog: symbols, values, netlist elements, ratings, and for the library each part's category, search words, one-line summary, model source and quick fields; where a part's points go (place: its flip, then its rotation), its orientation after a turn (oriented) and the way each terminal faces (outward); the markers (ground, net label, power symbol) and the rules of a net's name (clean_name, name_problem, default_name), with boxes that fit the name; the caption in pieces, each naming the value field it shows (caption_parts), the field that takes a series (series_field), and why values cannot be taken (problem); the names a file may give a type or a value (type_named, field_named, alias_key; roadmap step 2.10), the levels that simulate parts (levels, level), what a model is line by line with its numbers from the definition or the model card (model_lines, which the library's details show, in the picker and in a part's fold), the names of a vendor diode's datasheet ratings (diode_ratings), and each category's icon (categories). Potentiometers, trimmers and variable resistors (roadmap step 2.6): their tracks, a wiper's place along them (wiper_x, and frame_point, a board point in a part's own frame), their readings of three terminals and leads for current dots, their ratings, and the live rows a panel lists and the measure tool pins (live_rows). Probes (roadmap step 3.1): a part's middle (middle), where a current probe clips on a lead (lead_clip, lead_in), and how a part's elements make its current into a terminal or its power (reading_signs). Bench instruments (roadmap step 3.2): the multimeter, the bench supply and the function generator, each with its datasheet (instrument) and its elements (a meter's by its function, ideal or not; a supply's; a generator's source with its output resistance, generator_waveform); fields with choices, read by value, label or alias (choice), shown by label (shown), with their ranges' text (range_text); fields that apply only to some values (applies); what a value typed as peak to peak means (typed); the values a field changes along with its own (chosen: a generator's load setting keeps its output); a part's display (display), its live rows' text (live_text) and its datasheet's sources (instrument_sources).
-		JavaScript/Circuit.js: the document and its file format (each field's unit and default, versions, migrations; a part's series), the loader (read, which lists its repairs and, since roadmap step 2.10, reads drifted names and forms where the intent is clear; recognized, the format's name for Open and Paste), the examples, the connection rules (connections, their one implementation, names included, and junctions, where the dots go), compile (document to netlist; the nets' names, lone markers and the warnings of names, an undriven power net among them) and wire current flows; notes (clean_note, note_box). A part of three terminals is left out only when fewer than two of its ends reach anything, and a track with both ends on one net is left out (roadmap step 2.6); the example Adjust while it runs. Probes (roadmap step 3.1, file version 4): their kinds and units (probe_kinds, probe_units), the net a point reads, along a wire too (probe_key, probe_node, probe_names), what a probe reads as a sum (probe_terms) and its value from a snapshot (probe_value), its name (probe_label), where it is drawn (probe_place), when two are the same (same_probe); the example Scope: probes and measurements. Bench instruments (roadmap step 3.2, still version 4: an older reader leaves the instruments out and says so): a choice is read by its value, label or alias, with a note when written another way, and one that is none of the field's takes its default; a supply drives a power net (compile's name_warnings), a meter's elements do not; the example Bench instruments.
+		JavaScript/Parts.js: the part catalog: symbols, values, netlist elements, ratings, and for the library each part's category, search words, one-line summary, model source and quick fields; where a part's points go (place: its flip, then its rotation), its orientation after a turn (oriented) and the way each terminal faces (outward); the markers (ground, net label, power symbol) and the rules of a net's name (clean_name, name_problem, default_name), with boxes that fit the name; the caption in pieces, each naming the value field it shows (caption_parts), the field that takes a series (series_field), and why values cannot be taken (problem); the names a file may give a type or a value (type_named, field_named, alias_key; roadmap step 2.10), the levels that simulate parts (levels, level), what a model is line by line with its numbers from the definition or the model card (model_lines, which the library's details show, in the picker and in a part's fold), the names of a vendor diode's datasheet ratings (diode_ratings), and each category's icon (categories). Potentiometers, trimmers and variable resistors (roadmap step 2.6): their tracks, a wiper's place along them (wiper_x, and frame_point, a board point in a part's own frame), their readings of three terminals and leads for current dots, their ratings, and the live rows a panel lists and the measure tool pins (live_rows). Probes (roadmap step 3.1): a part's middle (middle), where a current probe clips on a lead (lead_clip, lead_in), and how a part's elements make its current into a terminal or its power (reading_signs). Bench instruments (roadmap step 3.2): the multimeter, the bench supply and the function generator, each with its datasheet (instrument) and its elements (a meter's by its function, ideal or not; a supply's; a generator's source with its output resistance, generator_waveform); fields with choices, read by value, label or alias (choice), shown by label (shown), with their ranges' text (range_text); fields that apply only to some values (applies); what a value typed as peak to peak means (typed); the values a field changes along with its own (chosen: a generator's load setting keeps its output); a part's display (display), its live rows' text (live_text) and its datasheet's sources (instrument_sources). Roadmap step 3.3: dc: false on a field that changes nothing at DC, which a sweep does not step. Roadmap step 3.4: the temperature fields of a part whose model follows temperature (temperature, a choice with a number of its own, and own_temperature), a resistor's TC1 and TC2 in ppm/K, a part's own temperature in its elements and its caption, the temperature a part is at (temperature_of) and the warning past its datasheet's range (temperature_issue), and the model card's lines on its TNOM, its scaling and its datasheet's temperatures.
+		JavaScript/Circuit.js: the document and its file format (each field's unit and default, versions, migrations; a part's series), the loader (read, which lists its repairs and, since roadmap step 2.10, reads drifted names and forms where the intent is clear; recognized, the format's name for Open and Paste), the examples, the connection rules (connections, their one implementation, names included, and junctions, where the dots go), compile (document to netlist; the nets' names, lone markers and the warnings of names, an undriven power net among them) and wire current flows; notes (clean_note, note_box). A part of three terminals is left out only when fewer than two of its ends reach anything, and a track with both ends on one net is left out (roadmap step 2.6); the example Adjust while it runs. Probes (roadmap step 3.1, file version 4): their kinds and units (probe_kinds, probe_units), the net a point reads, along a wire too (probe_key, probe_node, probe_names), what a probe reads as a sum (probe_terms) and its value from a snapshot (probe_value), its name (probe_label), where it is drawn (probe_place), when two are the same (same_probe); the example Scope: probes and measurements. Bench instruments (roadmap step 3.2, still version 4: an older reader leaves the instruments out and says so): a choice is read by its value, label or alias, with a note when written another way, and one that is none of the field's takes its default; a supply drives a power net (compile's name_warnings), a meter's elements do not; the example Bench instruments. File version 5 (roadmap steps 3.3 and 3.4): the circuit's temperature (settings), a part's own temperature and a resistor's coefficients (values), a number given for a part's temperature read as its own (#choice_number), and the sweep's setup (sweep, #sweep); compile puts the circuit's temperature in the netlist and names the parts past their datasheet's range (temperature_warnings); the examples DC sweep and I–V curve, and Temperature.
+		JavaScript/Curves.js: DC sweeps and the curve tracer on the page's side, without the DOM (roadmap steps 3.3 and 3.4): what a circuit can step (variables), a new setup (default_sweep, default_trace, entry), a setup's plan for the worker and what its plot shows (plan), the curve tracer's circuit, the notes of a temperature sweep past a datasheet's range, the curves as drawn (curves) and their CSV (csv).
 		JavaScript/Wiring.js: wires as the editor draws and changes them, without the DOM: the orthogonal route and the side of its bend, moving a selection with the wires that follow it (a voltage probe's points, its reference too; a current or power probe goes with its part), dragging a segment, the contacts every edit keeps (stubs), and finishing an edit (merges, wires shrunk to a point); turning a selection (rotate, flip) with the wires that follow it, paths that join nothing on their way (path, an A* search), and the check that a turn changed no connection.
 		JavaScript/Library.js: the part library without the DOM: search by name, search word, part number and value; the values (as the value fields read them, the RKM code too) and the net names the picker's search reads, and why it cannot read a word; parts on the board by name; a type's details before it is placed (details, roadmap step 2.8; an instrument's datasheet among its sources, and a choice's labels as its range, roadmap step 3.2); the types that can replace a part; the recent parts.
 		JavaScript/Clipboard.js: copy and paste without the DOM: what a copy takes (the selection, notes included, and the wires between its parts; a current or power probe only with its part, whose copy it names), the clipboard's text (a circuit file), where a paste lands (clear of everything on the board), fresh names for the copies, and the net names a paste joins (named_joins).
-		JavaScript/Panel.js: the selection's panel without the DOM (roadmap step 2.9): its sections in their order (describe: the live readings, numbers first; the values; Replace; and last the fold, a part's model, level, valid range and sources from Library.details), its title, each explanation and where it sits (behind an ⓘ beside what it explains, or in the fold), the readings' explanation (readings_about, first_terminal), the parts on a net (parts_on), a series' explanation (series_hint), and the lines the fold and the picker's details share (level_text, source_lines, rating_label). Probes (roadmap step 3.1): a probe's panel by its kind, its title, the lead a current probe clips on (lead, lead_name), and the probe buttons of a part and a wire (probes, choice_probes). Bench instruments (roadmap step 3.2): only the value fields that apply to every selected part, an instrument's live rows, and its terminals named as its front panel names them (lead_name, first_terminal).
-		JavaScript/Spec.js: the format for AI without the DOM (roadmap step 2.10): the spec's text from the code (text), the same after skill front matter (skill), its two examples and how they print (examples, json), the names of each type's terminals (pins), a type's rule in words (rules), the names its loader section gives as examples (drift), and a vendor diode's forward voltage from its model card (forward_voltage); a value with choices as the JSON values it takes, and the function generator's rule from its datasheet (roadmap step 3.2). App.js shows it in the dialog Format for AI.
+		JavaScript/Panel.js: the selection's panel without the DOM (roadmap step 2.9): its sections in their order (describe: the live readings, numbers first; the values; Replace; and last the fold, a part's model, level, valid range and sources from Library.details), its title, each explanation and where it sits (behind an ⓘ beside what it explains, or in the fold), the readings' explanation (readings_about, first_terminal), the parts on a net (parts_on), a series' explanation (series_hint), and the lines the fold and the picker's details share (level_text, source_lines, rating_label). Probes (roadmap step 3.1): a probe's panel by its kind, its title, the lead a current probe clips on (lead, lead_name), and the probe buttons of a part and a wire (probes, choice_probes). Bench instruments (roadmap step 3.2): only the value fields that apply to every selected part, an instrument's live rows, and its terminals named as its front panel names them (lead_name, first_terminal). Roadmap step 3.3: a two-terminal part's I–V curve (trace), which the curve tracer draws.
+		JavaScript/Spec.js: the format for AI without the DOM (roadmap step 2.10): the spec's text from the code (text), the same after skill front matter (skill), its two examples and how they print (examples, json), the names of each type's terminals (pins), a type's rule in words (rules), the names its loader section gives as examples (drift), and a vendor diode's forward voltage from its model card (forward_voltage); a value with choices as the JSON values it takes, and the function generator's rule from its datasheet (roadmap step 3.2). App.js shows it in the dialog Format for AI. Roadmap steps 3.3 and 3.4: temperatures, a resistor's coefficients and the sweep's setup.
 		JavaScript/Waveform.js: what the scope reads off a trace, without the DOM (roadmap step 3.1): a trace's value on the line between its points (value_at), its pieces in a span (pieces), level crossings (crossings, trigger), the measurements with their definitions (measure, measurements, delay), a trace's resolution, by which it is flat (resolution), axis ticks and autoscale (ticks, step, nice_range), and CSV both ways (csv, read_csv).
 		JavaScript/Store.js: the circuits kept in this browser (IndexedDB, or memory when storage is unavailable), and the hand-over of milestone 1's localStorage circuit.
-		JavaScript/Runner.js: runs the simulation in the background worker, or on the page when no worker can start; sends commands in order and drops the answers of older circuits.
-		JavaScript/Board.js: camera, drawing (also the junction dots, the touched net, the marks of wiring, names along their symbols, notes, and the probes by kind with their pills and the probe tool's previews, roadmap step 3.1), hit testing (notes by their measured box, note_box; captions and their values, caption_at; probes where they are drawn, probe_at), Fit; where captions go, in pieces (caption_layout). JavaScript/Scope.js: the scope (roadmap step 3.1): its samples and history, the view (Live, held, a trigger's), one scale per trace with autoscale, zoom and pan by drag, wheel, pinch and keys, the cursors and their readout, the picked trace's measurements, the trigger, and CSV, PNG and SVG export; the plot is one scene (#scene) that the canvas draws and SVG and PNG export. Roadmap step 2.6: a wiper's handle (wiper_at), wires in their voltage's colour with the scale's legend, the measure tool's marks, and current dots on the leads of a part of three terminals. Roadmap step 3.2: an instrument's display, a line under its caption (caption_layout's display).
+		JavaScript/Runner.js: runs the simulation in the background worker, or on the page when no worker can start; sends commands in order and drops the answers of older circuits. A DC sweep (sweep, roadmap step 3.3) is a command of its own, answered by its number.
+		JavaScript/Board.js: camera, drawing (also the junction dots, the touched net, the marks of wiring, names along their symbols, notes, and the probes by kind with their pills and the probe tool's previews, roadmap step 3.1), hit testing (notes by their measured box, note_box; captions and their values, caption_at; probes where they are drawn, probe_at), Fit; where captions go, in pieces (caption_layout). JavaScript/Scope.js: the scope (roadmap step 3.1): its samples and history, the view (Live, held, a trigger's), one scale per trace with autoscale, zoom and pan by drag, wheel, pinch and keys, the cursors and their readout, the picked trace's measurements, the trigger, and CSV, PNG and SVG export; the plot is one scene (#scene) that the canvas draws and SVG and PNG export. Roadmap step 2.6: a wiper's handle (wiper_at), wires in their voltage's colour with the scale's legend, the measure tool's marks, and current dots on the leads of a part of three terminals. Roadmap step 3.2: an instrument's display, a line under its caption (caption_layout's display). JavaScript/Plot.js: the sweep's plot (roadmap steps 3.3 and 3.4): a family of curves, each trace on its own scale and the picked one's axis, a log axis for a log sweep, each curve named at its end, the cursor by pointer, touch, the Pencil and keys, what it reads, and PNG.
 		JavaScript/Surfaces.js: the surfaces of roadmap step 2.7: their places for each window width (wide from 840 px, compact below 600 px), one per place, opening, closing and the focus (which may depend on what opened it), the bottom sheet's tabs and heights, a surface's own width and tall sheet (the picker, step 2.8), the board's free area (insets) and the hints of controls whose icon stands alone.
-		JavaScript/Editor.js: input, tools, moving (through Wiring.js, also by the arrow keys), wiring by drag, by taps and from the keyboard, dragging segments, the net a touch shows, placing (armed until Escape; from the keyboard on free spots), replacing a part, turning (R, F, Shift + F, through Wiring.turn; while placing, the outline), copy, cut, paste and duplicate (through Clipboard.js), undo (while a wire is drawn, of its last corner), a tap on a caption's value or Enter opening the value editor; dragging a wiper's handle (with select and measure) and the measure tool (M), by tap and from the keyboard (roadmap step 2.6); Space on a surface's button the keyboard reached presses it (roadmap step 2.9); the probe tool (roadmap step 3.1): a tap for a voltage or a current clip, a drag between two points, Alt for power, a tap again to take one off (toggle_probe), the same from the keyboard, and a part's current and power probes going with it. JavaScript/App.js: start-up, the run loop (asks the simulation for circuit time, shows its snapshots), the controls and the surfaces' contents (roadmap step 2.7: the circuits, the time's settings, ⋯, the status pill and its list, the selection's panel, the action bar, auto-pan and the free area), the hardware picker (roadmap step 2.8: search, categories, tiles, the chosen part's details, picking, its keys), the touched net (its wires, part ends, name and voltage) and a wire's net in its panel, statistics, the circuits, saving, files, toasts, validation panel, the keys and gestures sheet, the clipboard (the in-page copy, the system clipboard, the browser's clipboard events, Copy in the action bar and Paste in ⋯), the value fields (exact values, several parts of one type at once, a value's series with − and +, its slider and ↑ ↓) and the value editor on the board (edit_value); roadmap step 2.6: an edit that changes only values while it runs goes on at a breakpoint (#update, Engine.changes), a wiper's slider and ↑ ↓ (set_wiper), the measure tool's readings (measure_at, the Measure section, the board's marks) and the wire colours' scale (#voltage_scale); roadmap step 2.9: the selection's panel drawn from Panel.describe (#render_selection: the readings, an ⓘ and its explanation, #info, the fold, #render_fold), the explanations open (#open_infos), live fields written only when their text changes, and a rating warning's held height (#hold_height); roadmap step 3.1: the probes' sums for the simulation (#probe_terms) and their values from each snapshot (#probe_values), the scope's traces, its tolerances and export (#scope_traces, #export_scope), and the probe buttons and a current probe's lead in the panel (#render_probes, #render_lead); roadmap step 3.2: a field with choices as a list (#choice_field), the values a field changes along with its own (#set_values, Parts.chosen), and an instrument's live rows as its panel and the measure tool show them (Parts.live_text).
-		index.html: the page, its controls and places, its styles, the keys and gestures sheet (every key Editor.js handles) and this protocol.
+		JavaScript/Editor.js: input, tools, moving (through Wiring.js, also by the arrow keys), wiring by drag, by taps and from the keyboard, dragging segments, the net a touch shows, placing (armed until Escape; from the keyboard on free spots), replacing a part, turning (R, F, Shift + F, through Wiring.turn; while placing, the outline), copy, cut, paste and duplicate (through Clipboard.js), undo (while a wire is drawn, of its last corner), a tap on a caption's value or Enter opening the value editor; dragging a wiper's handle (with select and measure) and the measure tool (M), by tap and from the keyboard (roadmap step 2.6); Space on a surface's button the keyboard reached presses it (roadmap step 2.9); the probe tool (roadmap step 3.1): a tap for a voltage or a current clip, a drag between two points, Alt for power, a tap again to take one off (toggle_probe), the same from the keyboard, and a part's current and power probes going with it. JavaScript/App.js: start-up, the run loop (asks the simulation for circuit time, shows its snapshots), the controls and the surfaces' contents (roadmap step 2.7: the circuits, the time's settings, ⋯, the status pill and its list, the selection's panel, the action bar, auto-pan and the free area), the hardware picker (roadmap step 2.8: search, categories, tiles, the chosen part's details, picking, its keys), the touched net (its wires, part ends, name and voltage) and a wire's net in its panel, statistics, the circuits, saving, files, toasts, validation panel, the keys and gestures sheet, the clipboard (the in-page copy, the system clipboard, the browser's clipboard events, Copy in the action bar and Paste in ⋯), the value fields (exact values, several parts of one type at once, a value's series with − and +, its slider and ↑ ↓) and the value editor on the board (edit_value); roadmap step 2.6: an edit that changes only values while it runs goes on at a breakpoint (#update, Engine.changes), a wiper's slider and ↑ ↓ (set_wiper), the measure tool's readings (measure_at, the Measure section, the board's marks) and the wire colours' scale (#voltage_scale); roadmap step 2.9: the selection's panel drawn from Panel.describe (#render_selection: the readings, an ⓘ and its explanation, #info, the fold, #render_fold), the explanations open (#open_infos), live fields written only when their text changes, and a rating warning's held height (#hold_height); roadmap step 3.1: the probes' sums for the simulation (#probe_terms) and their values from each snapshot (#probe_values), the scope's traces, its tolerances and export (#scope_traces, #export_scope), and the probe buttons and a current probe's lead in the panel (#render_probes, #render_lead); roadmap step 3.2: a field with choices as a list (#choice_field), the values a field changes along with its own (#set_values, Parts.chosen), and an instrument's live rows as its panel and the measure tool show them (Parts.live_text). Roadmap steps 3.3 and 3.4: the sweep surface (#render_sweep, its setup in #render_sweep_setup, #run_sweep through Runner.sweep, #show_sweep, #export_sweep), the curve tracer from a part's panel (#render_trace, #open_trace), the circuit's temperature in the time's settings and at the end of the time's line.
+		index.html: the page, its controls and places, its styles, the keys and gestures sheet (every key Editor.js handles; the scope's and the sweep's plots' keys too) and this protocol; the sweep's box (roadmap step 3.3), as the scope's.
 		Shared: /styles/core.css holds the voltage scale's tokens, voltage_positive and voltage_negative (roadmap step 2.6, the owner's decision); Board.js reads them with the others.
 
 		INVARIANTS
@@ -2417,6 +2606,10 @@
 		An instrument's display and live rows are read from the latest snapshot, as every reading is: a supply's mode from the voltage and current the worker sends, by the same rule the engine's modes keep (Supply.mode_of), so the page never shows a mode the engine did not solve. A display shows no more digits than its range has; past the over range it says Overload, never a number.
 		A choice is stored as its value (a JSON string, or a number for a range), never its label. A field that does not apply (Parts.applies) keeps its value, in the part and in the file; the panel only leaves it out.
 		A generator's load setting changes what it shows, never its output: every edit from a field or the value editor sets the amplitude and offset with it (Parts.chosen), in one undo step, and its source stays the same bit for bit. A file's values are read as written, for the load setting it gives.
+		A point of a DC sweep (roadmap step 3.3) is the operating point at its value: it starts from the point before, as SPICE's .dc does, and sets every value its part's elements can change (Engine.value_keys), so the order of the points changes only where Newton starts (Tests/sweep.js). A sweep runs on an engine of its own, from a copy of the netlist (Curves.plan): it never changes the running simulation or the page's netlist. A point that cannot be solved stops the sweep there, and says where and why; the points before it stay drawn.
+		The sweep's plot draws only the solved points, joined by straight lines, as the scope does, and its CSV holds every point, read back to the bit. Its setup is the document's (sweep), saved with it; as the simulation's settings, a change of it is no undo step.
+		Temperatures (roadmap step 3.4): every model that follows temperature does so as ngspice-47 scales it (diotemp.c, restemp.c), checked against ngspice at several temperatures in each datasheet's range, and from its TNOM, SPICE's 27 °C, as no vendor file sets another. The page and the files give temperatures in °C and coefficients in ppm/K; the netlist and the engine take kelvin and per kelvin. A new temperature, the circuit's or a part's own, is a new circuit (Engine.changes), solved again from its operating point.
+		A part past the temperatures its datasheet allows is warned of (compile's temperature_warnings; a sweep's notes, Curves.plan), never refused: its model scales there as SPICE's does, but no datasheet backs it. A resistor whose coefficients leave it no resistance at its temperature is an error (Topology.check), and a temperature sweep stops there.
 
 		CHECKLIST: adding a part or a model
 		1. Find its source: the part's datasheet or vendor SPICE model, or the paper or textbook for a model. Add it to REFERENCES and to Models.js with the source next to the numbers.
@@ -2439,7 +2632,7 @@
 		5. By hand (MANUAL TESTS): Format for AI, its examples opened from files, a file with drifted names.
 
 		CHECKLIST: adding a device kind to the engine
-		A class in Devices.js with setup(engine), load(engine), measure(engine), and breakpoint_after(time) or sync(engine) when it needs them, and update(element) when its values may change while it runs, with the physics of that instant in its comment and the values in Engine's #values (anything else about it is structure, which restarts); its kind in Engine's #kinds; its DC path and loop rules in Topology.js; tests in Validation.js, run with node Tests/run.js. Its setup reserves every matrix entry its load can stamp, in every mode and state (engine.reserve, engine.reserve_conductance); a missing one throws at the first load. Its netlist element is plain data (it crosses to the worker). A new engine file goes into index.html, Worker.js and Tests/load.js. A device with modes (Supply, roadmap step 3.2) reserves every mode's entries, moves its mode only past a margin and marks the iteration unconverged when it does, and says what it tries when the matrix is singular (relax); its page reads its mode from its voltage and current by the same rule.
+		A class in Devices.js with setup(engine), load(engine), measure(engine), and breakpoint_after(time) or sync(engine) when it needs them, and update(element) when its values may change while it runs, with the physics of that instant in its comment and the values in Engine.value_keys (anything else about it is structure, which restarts), temperature_update(engine) when its model follows temperature (roadmap step 3.4), and sweep_start and sweep_accept when it predicts its junctions between a DC sweep's points (roadmap step 3.3); its kind in Engine's #kinds; its DC path and loop rules in Topology.js; tests in Validation.js, run with node Tests/run.js. Its setup reserves every matrix entry its load can stamp, in every mode and state (engine.reserve, engine.reserve_conductance); a missing one throws at the first load. Its netlist element is plain data (it crosses to the worker). A new engine file goes into index.html, Worker.js and Tests/load.js. A device with modes (Supply, roadmap step 3.2) reserves every mode's entries, moves its mode only past a margin and marks the iteration unconverged when it does, and says what it tries when the matrix is singular (relax); its page reads its mode from its voltage and current by the same rule.
 
 		CHECKLIST: changing how values are read or shown
 		1. Units.read and Units.exact are the one place that reads and writes values; the fields, the value editor and quick add all use them. A new notation needs its source (a standard), and must clash with no SI prefix or unit in any field it is read in.
@@ -2473,6 +2666,13 @@
 		3. node Tests/run.js scope_known scope_flat scope_simulated scope_csv scope_probes scope_files scope_editing scope_trigger.
 		4. By hand (MANUAL TESTS): the scope in the example Scope: probes and measurements.
 
+		CHECKLIST: a model that follows temperature (roadmap step 3.4)
+		1. Its scaling as ngspice-47's xxxtemp.c computes it, read from the source and named in the device's header, with every default of its temperature parameters (as Models.diode_defaults).
+		2. Its card in Models.js states its TNOM (null where the file sets none: SPICE's 27 °C) and its datasheet's test temperature and range (temperature), with their source; what nothing checks goes in its note.
+		3. ngspice references at several temperatures inside the datasheet's range: a .dc netlist with a temp sweep in Reference/, with the tight tolerances of the others, then make_reference.py; a closed form where there is one.
+		4. node Tests/run.js; the warnings past its range follow from its card (Parts.temperature_issue).
+		5. By hand (MANUAL TESTS): the example Temperature, its part at the circuit's temperature and at its own.
+
 		MANUAL TESTS before finishing
 		Every validation test passes in Node (node Tests/run.js) and in the browser (Validate, in ⋯).
 		After an engine change, node Tests/bench.js: its counts change only for a reason the change states; compare times on one machine only. node Tests/bench.js dense times the dense reference LU on the same circuits.
@@ -2499,6 +2699,8 @@
 
 		The scope (roadmap step 3.1), in the example Scope: probes and measurements, at the five sizes of the layout test, short and tall: six traces, each on its own scale, the picked one's axis in its colour, and a caption that says the traces are the solver's points joined by straight lines; P1's duty cycle 26.00 %, its rise and fall times 8.000 µs and its period 1.000 ms; P6's RMS 707.1 mV over the whole periods the view shows. With the mouse, a finger, the Pencil and the keyboard: a drag pans time or the values, a pinch or the wheel zooms (Shift: the values), a double tap or 0 returns to Live and autoscale, and the plot's keys never move the board's selection. Cursors: drag A and B, and move them with the arrows; the readout gives tA, tB, Δt, 1/Δt and each trace's values, and the measurements run between them. Trigger: Normal holds P1's rising edge at 2.5 V in the middle; a level typed in volts, and one that cannot be read refused with the reason; Falling; Single captures a crossing and holds it until Arm; Auto. Export (over the plot): CSV with a column per probe and its unit, every point in view; PNG and SVG with a legend; Esc and a press elsewhere close it. The probe tool: a tap on a wire (also between its points) or a part's end, a drag between two points, a tap on a part's body (the clip shows on hover) and on its other lead, Alt + tap for its power, a tap on a probe to take it off; P, the arrows, Enter, Shift + Enter and Esc from the keyboard. A part's Probe buttons and a current probe's lead in its panel. With select, a tap on a probe at a part's end selects it, and the arrows move both ends of one between two points. Delete R1: its current and power probes go, and undo brings them back; copy R1 with its probes and paste. Reload, Save (version 4) and Open: the probes as they were; milestone 1's file opens with its probe on the scope.
 		Format for AI (roadmap step 2.10), at the five sizes of the layout test, with the mouse, a finger, the Pencil and the keyboard: ⋯, Format for AI…: the dialog shows the spec inside the window, Copy has the focus. Copy says Copied., and a chat pasted into receives the spec; where the page may not use the clipboard, the text is selected for copying. Download .md saves circuit_simulator_format.md, the spec after skill front matter. The close button and Escape close it, and keys pressed in it (Delete, ?, /) change nothing else. Save each example from the spec as a .json and Open it: it opens with no note and runs (LED and resistor: D1 about 20.4 mA; RC low-pass filter: P1 · IN and P2 · OUT on the scope, OUT 63 % of the way to 5 V 1 ms after each rising edge). Open a file with drifted names (a type as res, a value as text, a rotation in degrees, a wire by from and to): it opens as the same circuit, and the status pill lists each repair. Reload, then Save and Open it: no repair is left to list.
+		DC sweep and curve tracer (roadmap step 3.3), in the example DC sweep and I–V curve, at the five sizes of the layout test, short and tall: it opens with its sweep, three curves of P1 with 200 Ω, 300 Ω and 400 Ω at their ends, and the setup beside it (below 840 px under the plot): Step V1 voltage, from 0 V to 5 V, 101 points, Linear; Then R1 resistance. With the mouse, a finger, the Pencil and the keyboard: a pointer or a hovering Pencil over the plot, or a tap, puts the cursor on the nearest point and its readings beside the plot; ← → ↑ ↓, Home, End and Esc on the plot move it and never the board's selection; a trace in the list picks the axis. Step R1 resistance: from 22 Ω to 2.2 kΩ, Logarithmic, a log axis. Type a range past V1's: the reason, in red, and nothing swept; 1 point is refused in its field. Select D1, Show its I–V curve: the surface becomes I–V curve of D1, the LED's knee near 1.8 V; Then Temperature draws six curves, -40 °C to 85 °C; Through 1k; back to The circuit, a DC sweep, as it was, and to D1's curve, as it was. CSV and PNG download. Edit the circuit with the sweep open (R1's value, a probe added): it runs again. Reload, Save and Open: the setup comes back, and the sweep shows.
+		Temperature (roadmap step 3.4), in the example Temperature, at the five sizes of the layout test: the time's line ends in 27 °C; Sweep steps the temperature from -40 °C to 125 °C: P1 falls, P2 holds 496 mV, P3 rises. In the time's settings, type 90 into Temperature: the line says 90 °C, the circuit starts again, P1 reads lower; in DC sweep and I–V curve, 90 °C warns of D1, past its datasheet's 85 °C. In D2's panel, Temperature The circuit's, then Its own and its temperature typed: its caption ends in that temperature, and undo puts each back. In R1's panel TC1 and TC2 change P3 as R (1 + TC1 ΔT + TC2 ΔT²) says; a TC1 that leaves no resistance at the temperature is an error in the status pill. Reload, Save and Open: the temperature, D2's own and R1's coefficients come back.
 
 		DECISIONS
 		Added: the owner's first rule, scientific accuracy above speed, looks, ease of use and features.
@@ -2731,6 +2933,20 @@
 		Added: the example Bench instruments: the 34461A on a 10 MΩ divider reads 3.33333 V where the ideal meter reads 5.00000 V; a 5 V, 100 mA supply through the 34461A's 100 mA range into a 100 Ω variable resistor, which turned below 45 % sends it into CC; the 34461A's ohms on 4.7 kΩ; two generators set for 50 Ω, one into 50 Ω (1 Vpp) and one into 1 MΩ (2 Vpp). It is laid out so that nothing overlaps at 1440 × 900, 1280 × 720, 1180 × 820 and 820 × 1180; on a phone, as every example, it opens whole and small, to be zoomed into.
 		Measured for step 3.2 (Node 22.23.5, the development container): 103 of 103 tests, with the four new closed-form tests and the seven of Tests/instruments.js. The meter on the divider and the supply's change of mode agree with their closed forms bit for bit at DC, all 28 values; in time, the supply into a step of load within 18.1 µV, and charging 1000 µF at its limit within 22.9 µV, changing to CV within the step of 100 µs that holds the closed form's instant, 40.625 ms.
 		Measured for step 3.2 (headless Chrome for Testing 158 here): 49 scripted checks of the instruments (the example's displays at the five sizes of the layout test, every part in view, MM1's panel by a tap, the picker's category and search; at 1280 × 720 by mouse, 820 × 1180 and 390 × 844 by finger and 1180 × 820 by the Pencil: RV1's wiper dragged into CC while time runs on and undone, a meter's function and range from its lists and undone; by the keyboard: FG2's load setting by ↓ with its output unchanged and the focus kept, PS2's voltage typed while it runs, a meter placed from the picker; a reload, Save (version 4) and Open with nothing repaired, and milestone 1's file); step 2.9's checks of the panel with six instruments' panels added: 578 of 578. No console errors. Validate in the worker: 29 of 29.
+		Removed: "Kept: temperature fixed at 27 °C", above (roadmap step 3.4). The circuit's temperature is a setting, 27 °C by default, shown at the end of the time's line and changed in its settings; a resistor, a diode and an LED can be held at their own. Every model that follows temperature does so as ngspice-47 scales it, from its TNOM, checked against ngspice at several temperatures inside each datasheet's range.
+		Added: DC sweeps and the curve tracer (roadmap step 3.3) as one surface in the bottom place, beside the scope, which it replaces there while it shows: Sweep in the view controls opens it, and a two-terminal part's panel opens its I–V curve. The probes are the sweep's curves, so any quantity a probe reads can be swept, with the scope's colours, and nothing new to place.
+		Added: a sweep runs in the worker, on an engine of its own (Sweep.js), so the running circuit goes on, and again after every edit and every change of its setup, as the circuit does. Each point starts from the one before, a junction predicted from the two before as ngspice's dctrcurv.c does (MODEINITPRED); a point that fails is solved from scratch (gmin and source stepping), as ngspice's sweep does.
+		Added: the curve tracer drives the part alone from a test source through a series resistance (100 Ω, from -5 V to 5 V, by default), as a curve tracer drives a part through its series resistor, and draws the part's current against its own voltage, read as its panel reads them. The resistance makes every two-terminal part traceable: a short, an inductor, a voltage source or a supply too. The part keeps its values and its own temperature, but follows Then's temperature steps.
+		Added: file format version 5 (roadmap steps 3.3 and 3.4): the circuit's temperature, a part's own temperature, a resistor's TC1 and TC2, and the sweep's setup, which a version 4 reader would drop without a word and so simulate another circuit. A version 4 file migrates as it is: every part at 27 °C. Temperatures are in °C and coefficients in ppm/K and ppm/K², as SPICE and datasheets give them; the engine takes kelvin.
+		Added: a part's own temperature is a choice and a number (temperature, the circuit's or its own; own_temperature, in °C), not one number that could mean either, and a file that gives a number for temperature has it read as the part's own, with a note. They are a vendor diode's only values: its panel and the picker show them, and their ranges beside its datasheet's ratings, and its caption gives its own temperature after its name; its label alone names it where it is picked and placed, as before.
+		Added: the DC sweep references (Reference/dc_*.cir) are made with tight tolerances (RELTOL 1e-9, VNTOL 1e-12 V, ABSTOL 1e-15 A): at SPICE's default RELTOL, ngspice's own .dc points are off by up to 3e-4, more than the tolerance a reference is for. Compared within 1e-5 of each value, not 1e-6, as ngspice's thermal voltage differs from the SI one by 3.4e-7 (its CODATA 2014 constants), which a saturation current's exponent multiplies by up to 7 far from TNOM.
+		Added: the breakdown reference runs ngspice with ABSTOL 1e-13 A. With 1e-15 A or 1e-14 A, ngspice-47 cannot converge at -109.8 V however many iterations it is given (rounding moves the junction voltage by some 1e-9 V, against the 8e-11 V its diode convergence test asks), and its fallback, source stepping, ends by setting CKTdiagGmin to CKTgmin, a 1e-12 S conductance from every node to ground for the rest of the sweep: 2e-12 A per volt that the circuit does not draw. The engine runs that test with the same ABSTOL, and the comparison takes it as its floor.
+		Added: a temperature sweep can take a part past its datasheet's range, which the sweep's status says, as the circuit's warnings do for its own temperature: the model scales there as SPICE's does, but no datasheet backs it. The circuit's temperature runs from -200 °C to 400 °C; the datasheets' ranges are narrower, and warn.
+		Added: the LED's card notes that its datasheet draws no forward voltage against temperature, so nothing checks SPICE's scaling of its model, which, with silicon's EG and XTI and its emission coefficient of 3.78, raises its forward voltage with temperature. Tests/sweep.js keeps the note true; the tool shows the model's behaviour and says it is unchecked, rather than changing a vendor's card.
+		Added: the examples DC sweep and I–V curve (an LED's current for three resistors, and its curve from its panel) and Temperature (a 1N4148 at the circuit's temperature and one held at its own 85 °C, and a resistor with a TC1 of 1000 ppm/K, swept from -40 °C to 125 °C); their notes' numbers are checked against the engine (Tests/sweep.js).
+		Fixed: in the picker's details and a part's fold, a value's name no longer sits under a long value or choice (a meter's Meter and Measures since step 3.2, and now Temperature): the names' column keeps its longest word, and the value and its range wrap beside it.
+		Measured for steps 3.3 and 3.4 (Node 22.23.5, the development container): 120 of 120 tests, with the eight new validation tests and the nine of Tests/sweep.js. Against ngspice-47's .dc, every point of the 1N4148's curve and of its breakdown, of the LED's curve, of the 1N4148 at -40, 10, 60, 110 and 160 °C and the LED at -40 to 85 °C in steps of 25 °C (inside their datasheets' ranges), and of a temperature sweep of both is within 1e-5 of its value plus VNTOL or ABSTOL; the closest comes to 0.56 of its limit (the LED's current near 0 V, 888 aA against 1.60 fA). The nested sweep and the resistor's TC1 and TC2 agree with their closed forms to rounding: 888 aV at their worst points.
+		Measured for steps 3.3 and 3.4 (headless Chrome for Testing 158 here, 112 scripted checks): at 1440 × 900, 1280 × 720, 1180 × 820, 820 × 1180 and 390 × 844, the example DC sweep and I–V curve opens with its sweep run and every part in the free area; the cursor by mouse, finger, Pencil and keys, and Esc; a trace in the list picks the axis; the setup by its fields (R1 a decade each way on a log scale; Then R1, three curves, then four; a range past the value's refused with its reason, one point refused in its field); D1's I–V curve from its panel, Then the temperature for six curves, through 1 kΩ from -6 V, and back to the sweep and to the tracer as they were; 90 °C typed in the settings, on the time's line, and the LED warned of; D1 at its own 150 °C, its caption and its warning, and undo. The example Temperature after a reload and through Save (version 5) and Open, nothing repaired, its sweep shown; CSV and PNG; Validate in the worker, 37 of 37. Run again: step 3.1's checks of the scope, 98 of 99, and step 3.2's of the instruments, 48 of 49, milestone 1's file opening with nothing repaired, each failing only on the version Save writes, now 5; step 2.9's checks of the panel against the commit before it, 567 of 578, every reading without scrolling (420 of 420), the eleven others the lines these steps change (a resistor's Not modeled and Source, now with its coefficients, and a vendor diode's line on 27 °C, in its panel and in the picker). No console errors.
 	*/
 
 	App.start();

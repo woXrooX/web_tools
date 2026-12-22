@@ -54,7 +54,7 @@ function tests(lookup) {
 	const describe = (document, ids) => panel.describe(document, new Set(ids), circuit.compile(document));
 	const kinds = (sections) => sections.map((section) => section.kind).join(", ");
 	// Where each kind of section may come, in the panel's order; a panel's ranks never go down.
-	const rank = { selected: 0, live: 0, values: 1, name: 1, text: 1, line: 1, probes: 1, lead: 1, replace: 2, fold: 3 };
+	const rank = { selected: 0, live: 0, values: 1, name: 1, text: 1, line: 1, probes: 1, lead: 1, trace: 1, replace: 2, fold: 3 };
 	const ordered = (sections) => sections.every((section, index) => index === 0 || rank[sections[index - 1].kind] <= rank[section.kind]);
 
 	/*
@@ -134,7 +134,7 @@ function tests(lookup) {
 					const document = board([type]);
 					const part = document.parts[0];
 					const sections = describe(document, [part.id]);
-					const expected = definition.named ? "live, name, replace, fold" : definition.marker ? "replace, fold" : ["live"].concat(definition.values.length || definition.state ? ["values"] : [], ["probes"], library.replacements(type).length ? ["replace"] : [], ["fold"]).join(", ");
+					const expected = definition.named ? "live, name, replace, fold" : definition.marker ? "replace, fold" : ["live"].concat(definition.values.length || definition.state ? ["values"] : [], ["probes"], definition.terminals.length === 2 ? ["trace"] : [], library.replacements(type).length ? ["replace"] : [], ["fold"]).join(", ");
 					const live = sections.find((section) => section.kind === "live");
 					const rows = live ? live.rows.map((row) => row.label).join(", ") : "none";
 					const expected_rows = definition.named ? "Voltage, Net, Parts on it" : definition.marker ? "none" : parts.live_rows(part).map((row) => row.label).concat(["Nets"]).join(", ");
@@ -209,7 +209,7 @@ function tests(lookup) {
 					["A wire", [wire], [{ text: before.wire, reach: "info", beside: "live" }]],
 					["A probe", ["P1"], [{ text: before.probe, reach: "info", beside: "live" }]],
 					["A note", ["N9"], [{ text: before.note, reach: "info", beside: "text" }]],
-					["Several parts of one type", ["R1", "R2", "R3"], [{ text: before.together, reach: "info", beside: "values" }, { text: before.group, reach: "info", beside: "selected" }].concat(parts.types.resistor.values.filter((field) => field.hint).map((field) => ({ text: field.hint, reach: "info", beside: "field " + field.key })))],
+					["Several parts of one type", ["R1", "R2", "R3"], [{ text: before.together, reach: "info", beside: "values" }, { text: before.group, reach: "info", beside: "selected" }].concat(parts.types.resistor.values.filter((field) => field.hint && parts.applies(field, document.parts.find((part) => part.id === "R1").values)).map((field) => ({ text: field.hint, reach: "info", beside: "field " + field.key })))],
 					["Parts of two types", ["R1", "D1"], [{ text: before.one_kind, reach: "shown" }, { text: before.group, reach: "info", beside: "selected" }]],
 					["A part and a wire", ["R1", wire], [{ text: before.group, reach: "info", beside: "selected" }]]
 				];
@@ -252,7 +252,7 @@ function tests(lookup) {
 			id: "panel_fold",
 			group: "Panel",
 			title: "The fold: model, level, valid range and sources",
-			about: "Every part's fold holds what the picker shows before it is placed (Library.details): its model's lines, its level (none for ground, net labels and power symbols), the range each value can take from its definition, or a vendor part's absolute maximum ratings from its datasheet, and its sources, each named when there are several. It is the panel's last section.",
+			about: "Every part's fold holds what the picker shows before it is placed (Library.details): its model's lines, its level (none for ground, net labels and power symbols), the range each value can take from its definition, a vendor part's absolute maximum ratings from its datasheet, and its sources, each named when there are several. It is the panel's last section.",
 			run: () => {
 				const checks = [];
 				for (const type of parts.order) {
@@ -269,8 +269,8 @@ function tests(lookup) {
 					if (fold.summary !== "Model, level, valid range and source") problems.push("summary");
 					if (fold.model.join('\n') !== details.model.map((line) => parts.line_text(line)).join('\n')) problems.push("model");
 					if (fold.level !== panel.level_text(details.level) || Boolean(definition.marker) !== (details.level === null)) problems.push("level");
-					// A field with choices (roadmap step 3.2) lists them instead of a range (Parts.range_text).
-					const ranges = definition.model ? [] : definition.values.map((field) => field.label + ": " + (field.choices ? field.choices.map((choice) => choice.label).join(", ") : parts.shown(field, field.min) + " to " + parts.shown(field, field.max)));
+					// A field with choices (roadmap step 3.2) lists them instead of a range (Parts.range_text). A vendor part's values, its temperature's (roadmap step 3.4), have ranges too.
+					const ranges = definition.values.map((field) => field.label + ": " + (field.choices ? field.choices.map((choice) => choice.label).join(", ") : parts.shown(field, field.min) + " to " + parts.shown(field, field.max)));
 					if (fold.ranges.map((row) => row.label + ": " + row.text).join('\n') !== ranges.join('\n')) problems.push("ranges");
 					const ratings = definition.model ? details.ratings.map((rating) => panel.rating_label(rating) + ": " + units.format(rating.value, rating.unit)) : [];
 					if (fold.ratings.map((row) => row.label + ": " + row.text).join('\n') !== ratings.join('\n')) problems.push("ratings");

@@ -11,6 +11,12 @@
 
 	Tolerances, each stated with its test:
 	- DC closed form and DC reference: 1e-6 of the value plus VNTOL (or ABSTOL). Newton-Raphson converges far beyond RELTOL, so a model or stamp error of a millionth shows here. ngspice prints 12 digits here.
+	- DC sweep reference (roadmap steps 3.3 and 3.4): every point of the sweep. At SPICE's default RELTOL, ngspice's .dc
+	points sit up to 3e-4 of their value from the exact answer (its bypass and its convergence test stop it there), so
+	both engines run with RELTOL 1e-9, VNTOL 1e-12 V and ABSTOL 1e-15 A (1e-13 A into breakdown, where ngspice cannot
+	converge that tightly: dc_diode_breakdown.cir), and every point is compared within 1e-5 of its value plus those
+	floors. Not 1e-6: ngspice's thermal voltage differs from the SI one by 3.4e-7 (its CODATA 2014 constants), and a
+	saturation current's exponent at a temperature far from TNOM multiplies that by up to 7.
 	- transient closed form: RELTOL times the largest value of the exact curve, at every one of 401 points.
 	- transient reference: two numerical solutions, each within RELTOL of the truth, so 2 RELTOL times the largest value, plus the reference's slope times TMAX: where a curve is steep, a shift in time of one maximum step is allowed.
 	Both engines run with the same options and the same TMAX. The time points of each are interpolated linearly.
@@ -49,8 +55,16 @@ class Validation {
 		{ id: "dc_supply", group: "Closed form", title: "Bench supply from constant voltage to constant current", about: "A supply of 5 V limited to 100 mA into loads from 1 kΩ to 1 Ω: V = min(5 V, 100 mA × R) and I = min(5 V / R, 100 mA), constant voltage down to 50 Ω, constant current below it, at 50 Ω itself and a millionth to either side. Shorted, by a closed switch or an inductor at DC, it holds 100 mA at 0 V; across an ideal 3 V source it pushes its 100 mA into it, and across 7 V it carries none: it sources current only." },
 		{ id: "tran_supply_step", group: "Closed form", title: "Bench supply into a step of load", about: "5 V limited to 100 mA across 100 µF and 100 Ω, whose resistance steps to 25 Ω at 1.025 ms: at once the supply moves from constant voltage to constant current, and the capacitor falls from 5 V toward 100 mA × 25 Ω = 2.5 V with a time constant of 2.5 ms." },
 		{ id: "tran_supply_charging", group: "Closed form", title: "Bench supply charging a capacitor", about: "A supply limited to 100 mA, turned from 0 V to 5 V at 0.625 ms, into 10 Ω and 1000 µF: constant current, the capacitor rising at 100 V/s, until it reaches 4 V at 40.625 ms, then constant voltage, the rest of the charge with a time constant of 10 ms." },
+		{ id: "dc_sweep_nested", group: "Closed form", title: "Nested DC sweep", about: "Two sources, 1 kΩ and 2.2 kΩ, into a third resistor: V1 swept from −5 V to 5 V in 21 points inside the third resistor swept 100 Ω, 1 kΩ, 10 kΩ and 100 kΩ (logarithmic): every point is the closed form V = (V1 / R1 + V2 / R2) / (1 / R1 + 1 / R2 + 1 / R3)." },
+		{ id: "dc_resistor_temperature", group: "Closed form", title: "Resistor temperature coefficients", about: "1 mA through 1 kΩ with TC1 3900 ppm/K and TC2 0.6 ppm/K², swept from −55 °C to 155 °C: V = 1 V × (1 + TC1 (T − 27 °C) + TC2 (T − 27 °C)²) at every point. A second resistor with its own 100 °C keeps its voltage through the sweep." },
 		{ id: "dc_diode_ngspice", group: "ngspice", title: "Diode operating point", about: "The Lambert W circuit, run in ngspice." },
 		{ id: "dc_led_ngspice", group: "ngspice", title: "LED operating point", about: "Würth 151053RS03000 red LED and 150 Ω from 5 V." },
+		{ id: "dc_diode_curve_ngspice", group: "ngspice", title: "1N4148 curve", about: "The 1N4148 (Nexperia's model, with its 5.827 GΩ) swept from −1 V to 3 V through 10 Ω, as a curve tracer sweeps it: 201 points against ngspice's .dc." },
+		{ id: "dc_diode_breakdown_ngspice", group: "ngspice", title: "1N4148 into breakdown", about: "The same, swept from −116 V to −104 V: through its 110 V breakdown, 121 points." },
+		{ id: "dc_led_curve_ngspice", group: "ngspice", title: "LED curve", about: "The red LED swept from −6 V to 3 V through 10 Ω, through its 5 V breakdown and its forward voltage: 181 points." },
+		{ id: "dc_diode_temperatures_ngspice", group: "ngspice", title: "1N4148 curves at five temperatures", about: "A nested sweep: 0 to 3 V through 10 Ω inside the temperature at −40, 10, 60, 110 and 160 °C, within its datasheet's limits: 305 points." },
+		{ id: "dc_led_temperatures_ngspice", group: "ngspice", title: "LED curves at six temperatures", about: "A nested sweep: 0 to 3 V through 10 Ω inside the temperature at −40, −15, 10, 35, 60 and 85 °C, its datasheet's operating range: 366 points." },
+		{ id: "dc_temperature_sweep_ngspice", group: "ngspice", title: "Temperature sweep", about: "The 1N4148 with 1 kΩ and the LED with 150 Ω, both from 5 V, swept from −40 °C to 85 °C in steps of 5 °C." },
 		{ id: "tran_rc_ngspice", group: "ngspice", title: "RC charging", about: "The RC circuit above, run in ngspice." },
 		{ id: "tran_rl_ngspice", group: "ngspice", title: "RL current", about: "The RL circuit above, run in ngspice." },
 		{ id: "tran_rlc_ngspice", group: "ngspice", title: "Series RLC ringing", about: "The RLC circuit above, run in ngspice." },
@@ -349,6 +363,49 @@ class Validation {
 				{ label: "From constant current to constant voltage within one step of " + this.format(changes, "second"), value: first ? this.format(first.time, "second") + ", step " + this.format(step, "second") : "never", limit: "within its step", unit: "none", passed: moved }
 			].concat(this.#conservation_checks(run));
 		},
+		// Roadmap step 3.3: a nested sweep, a source inside a part's value (logarithmic), against the closed form.
+		dc_sweep_nested: () => {
+			const values = Sweep.steps(-5, 5, 21, "linear");
+			const loads = Sweep.steps(100, 100e3, 4, "log");
+			const source = (value) => ({ shape: "dc", value: value });
+			const plan = {
+				netlist: this.#netlists.nested(), options: {}, probes: [{ id: "out", terms: [{ node: 3, sign: 1 }] }],
+				inner: { values: values, steps: values.map((value) => ({ changes: [{ id: "V1", values: { waveform: source(value) } }] })) },
+				outer: { values: loads, steps: loads.map((load) => ({ changes: [{ id: "R3", values: { resistance: load } }] })) }
+			};
+			const result = Sweep.run(plan);
+			const checks = [this.#sweep_failure(result)];
+			result.curves.forEach((curve) => {
+				const exact = values.map((value) => (value / 1000 + 3 / 2200) / (1 / 1000 + 1 / 2200 + 1 / curve.value));
+				checks.push(this.#sweep_check("V(out), R3 " + this.format(curve.value, "ohm"), curve.readings[0], exact, 1e-6, Engine.defaults.vntol, "volt"));
+			});
+			return checks;
+		},
+		// Roadmap step 3.4: a temperature sweep of resistors with coefficients, one at its own temperature, against the closed form.
+		dc_resistor_temperature: () => {
+			const temperatures = Sweep.steps(-55, 155, 22, "linear");
+			const plan = {
+				netlist: this.#netlists.resistor_temperature(), options: {}, probes: [{ id: 'a', terms: [{ node: 1, sign: 1 }] }, { id: 'b', terms: [{ node: 2, sign: 1 }] }],
+				inner: { values: temperatures, steps: temperatures.map((celsius) => ({ temperature: Physics.kelvin(celsius) })) },
+				outer: null
+			};
+			const result = Sweep.run(plan);
+			const factor = (difference) => 1 + 3900e-6 * difference + 0.6e-6 * difference * difference;
+			const exact = temperatures.map((celsius) => 1e-3 * 1000 * factor(Physics.kelvin(celsius) - Physics.spice_temperature));
+			const own = temperatures.map(() => 1e-3 * 1000 * factor(Physics.kelvin(100) - Physics.spice_temperature));
+			return [
+				this.#sweep_failure(result),
+				this.#sweep_check("V(R1), at the circuit's temperature", result.curves[0].readings[0], exact, 1e-6, Engine.defaults.vntol, "volt"),
+				this.#sweep_check("V(R2), at its own 100 °C", result.curves[0].readings[1], own, 1e-6, Engine.defaults.vntol, "volt")
+			];
+		},
+		// Roadmap steps 3.3 and 3.4: sweeps against ngspice's .dc (see the header's tolerances).
+		dc_diode_curve_ngspice: () => this.#sweep_reference("dc_diode_curve", this.#netlists.curve("1N4148")),
+		dc_diode_breakdown_ngspice: () => this.#sweep_reference("dc_diode_breakdown", this.#netlists.curve("1N4148"), 1e-13),
+		dc_led_curve_ngspice: () => this.#sweep_reference("dc_led_curve", this.#netlists.curve("151053RS03000")),
+		dc_diode_temperatures_ngspice: () => this.#sweep_reference("dc_diode_temperatures", this.#netlists.curve("1N4148")),
+		dc_led_temperatures_ngspice: () => this.#sweep_reference("dc_led_temperatures", this.#netlists.curve("151053RS03000")),
+		dc_temperature_sweep_ngspice: () => this.#sweep_reference("dc_temperature_sweep", this.#netlists.temperature_sweep()),
 		dc_diode_ngspice: () => {
 			const engine = this.#operating_point(this.#netlists.diode_dc());
 			const reference = Reference.data.diode_dc.values;
@@ -634,6 +691,41 @@ class Validation {
 			{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: 5 } },
 			{ id: "R1", kind: "resistor", nodes: [1, 2], resistance: 150 },
 			{ id: "X1", kind: "diode", nodes: [2, 0], model: Models.diodes["151053RS03000"].model }
+		] }),
+		// Roadmap step 3.3: two sources into a third resistor (dc_sweep_nested).
+		nested: () => ({ node_count: 4, elements: [
+			{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: -5 } },
+			{ id: "V2", kind: "source", type: "voltage", nodes: [2, 0], waveform: { shape: "dc", value: 3 } },
+			{ id: "R1", kind: "resistor", nodes: [1, 3], resistance: 1000 },
+			{ id: "R2", kind: "resistor", nodes: [2, 3], resistance: 2200 },
+			{ id: "R3", kind: "resistor", nodes: [3, 0], resistance: 100 }
+		] }),
+		// Roadmap step 3.4: 1 mA into each of two resistors with coefficients, the second at its own 100 °C.
+		resistor_temperature: () => ({ node_count: 3, elements: [
+			{ id: "I1", kind: "source", type: "current", nodes: [0, 1], waveform: { shape: "dc", value: 1e-3 } },
+			{ id: "R1", kind: "resistor", nodes: [1, 0], resistance: 1000, tc1: 3900e-6, tc2: 0.6e-6 },
+			{ id: "I2", kind: "source", type: "current", nodes: [0, 2], waveform: { shape: "dc", value: 1e-3 } },
+			{ id: "R2", kind: "resistor", nodes: [2, 0], resistance: 1000, tc1: 3900e-6, tc2: 0.6e-6, temperature: Physics.kelvin(100) }
+		] }),
+		// A diode of Models.js swept through 10 Ω from V1, as Reference/dc_*_curve.cir: the 1N4148 with its file's parallel resistance.
+		curve: (model) => {
+			const card = Models.diodes[model];
+			const elements = [
+				{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: 0 } },
+				{ id: "R1", kind: "resistor", nodes: [1, 2], resistance: 10 },
+				{ id: "X1.D1", kind: "diode", nodes: [2, 0], model: card.model }
+			];
+			if (card.parallel_resistance) elements.push({ id: "X1.R1", kind: "resistor", nodes: [2, 0], resistance: card.parallel_resistance });
+			return { node_count: 3, elements: elements };
+		},
+		// Both diodes from 5 V, the 1N4148 through 1 kΩ and the LED through 150 Ω, as Reference/dc_temperature_sweep.cir.
+		temperature_sweep: () => ({ node_count: 4, elements: [
+			{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: 5 } },
+			{ id: "R1", kind: "resistor", nodes: [1, 2], resistance: 1000 },
+			{ id: "X1.D1", kind: "diode", nodes: [2, 0], model: Models.diodes["1N4148"].model },
+			{ id: "X1.R1", kind: "resistor", nodes: [2, 0], resistance: Models.diodes["1N4148"].parallel_resistance },
+			{ id: "R2", kind: "resistor", nodes: [1, 3], resistance: 150 },
+			{ id: "X2.D1", kind: "diode", nodes: [3, 0], model: Models.diodes["151053RS03000"].model }
 		] }),
 		rc: () => ({ node_count: 3, elements: [
 			{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: Validation.#pulse(0, 5, 0, 1e-6, 1e-6, 1, 2) },
@@ -1034,6 +1126,58 @@ class Validation {
 		const result = engine.advance(stop);
 		if (!result.ok) throw new Error(result.message);
 		return { samples: samples, worst: worst, engine: engine };
+	}
+
+	/*
+		A DC sweep against ngspice's (roadmap steps 3.3 and 3.4): the reference's sweeps (Reference.js: a source by its
+		name, or temp) made into a plan, run with the reference's tight tolerances, and every point of each vector compared
+		(see the header). Vectors: v(n), a node's voltage; i(V1), the current into V1's + end, as SPICE gives it.
+	*/
+	// abstol: the ABSTOL its netlist gives ngspice (dc_diode_breakdown.cir says why one differs), which this run takes too.
+	static #sweep_reference(key, netlist, abstol = 1e-15) {
+		const reference = Reference.data[key];
+		const options = { reltol: 1e-9, vntol: 1e-12, abstol: abstol };
+		const step = (sweep, value) => sweep.name.toLowerCase() === "temp" ? { temperature: Physics.kelvin(value) } : { changes: [{ id: sweep.name, values: { waveform: { shape: "dc", value: value } } }] };
+		const sweep_of = (sweep) => {
+			const values = Sweep.steps(sweep.start, sweep.stop, sweep.points, "linear");
+			return { values: values, steps: values.map((value) => step(sweep, value)) };
+		};
+		const vectors = Object.keys(reference.values);
+		const probes = vectors.map((vector) => {
+			const node = /^v\((\d+)\)$/i.exec(vector);
+			if (node) return { id: vector, terms: [{ node: Number(node[1]), sign: 1 }] };
+			const index = netlist.elements.findIndex((element) => "i(" + element.id.toLowerCase() + ')' === vector.toLowerCase());
+			return { id: vector, terms: [{ element: index, quantity: "current", sign: 1 }] };
+		});
+		const result = Sweep.run({ netlist: netlist, options: options, inner: sweep_of(reference.inner), outer: reference.outer ? sweep_of(reference.outer) : null, probes: probes });
+		const checks = [this.#sweep_failure(result)];
+		const count = reference.inner.points;
+		vectors.forEach((vector, index) => {
+			const found = [];
+			for (const curve of result.curves) found.push(...curve.readings[index]);
+			const unit = vector.startsWith('v') ? "volt" : "ampere";
+			checks.push(this.#sweep_check(vector + ", " + found.length + " points" + (reference.outer ? " (" + reference.outer.points + " curves of " + count + ')' : ''), found, reference.values[vector], 1e-5, unit === "volt" ? options.vntol : options.abstol, unit));
+		});
+		return checks;
+	}
+
+	// That a sweep ran to its end.
+	static #sweep_failure(result) {
+		const failure = result.failure;
+		return { label: "Every point solved", value: failure ? "stopped at curve " + (failure.curve + 1) + ", point " + (failure.point + 1) + ": " + failure.message : "all " + result.stats.points, limit: "all", unit: "none", passed: !failure };
+	}
+
+	// The worst point of a sweep against the expected values, each within relative of its value plus absolute: the one closest to, or furthest past, its limit.
+	static #sweep_check(label, values, expected, relative, absolute, unit) {
+		let worst = null;
+		for (let index = 0; index < expected.length; index++) {
+			const check = this.#dc_check(label, values[index], expected[index], relative, absolute, unit);
+			if (!Number.isFinite(values[index])) check.passed = false;
+			if (!worst || !check.passed || check.value / check.limit > worst.value / worst.limit) {
+				if (!worst || worst.passed) worst = check;
+			}
+		}
+		return worst;
 	}
 
 	static #dc_check(label, value, expected, relative, absolute, unit) {

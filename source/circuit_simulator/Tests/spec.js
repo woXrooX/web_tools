@@ -204,12 +204,12 @@ function tests(lookup) {
 				}
 				return [
 					check("Rotation and flip, in its words, are Parts.place's", text.includes(words) && text.includes("(dx, dy) becomes (-dx, dy)") && turns === 24, turns + " of 24 points", "24 of 24 points"),
-					same("Sections", headings.join(" | "), ["## How to answer", "## Document", "## Grid and coordinates", "## Wires and connections", "## Part types", "## Values", "## Probes", "## Notes", "## Settings", "## Checks", "## What the loader does", "## Making a good circuit", "## Examples"].join(" | ")),
+					same("Sections", headings.join(" | "), ["## How to answer", "## Document", "## Grid and coordinates", "## Wires and connections", "## Part types", "## Values", "## Probes", "## Notes", "## Settings", "## Sweeps", "## Checks", "## What the loader does", "## Making a good circuit", "## Examples"].join(" | ")),
 					same("Type sections", text.split('\n').filter((line) => /^### `/.test(line)).length, Object.keys(parts.types).length),
 					same("Title", text.split('\n')[0], "# circuit_simulator circuit format, version " + circuit.version),
 					check("The document's shape opens as a circuit", Boolean(shape) && circuit.recognized(shape) && circuit.read(shape).notes.length === 0, shape ? JSON.stringify(shape) : "none", "recognized, no notes"),
 					same("Format and version in it", shape ? shape.format + ' ' + shape.version : "none", circuit.format + ' ' + circuit.version),
-					check("Settings' defaults", text.includes("default " + settings.rate + '.') && text.includes("default " + settings.dots + ':') && text.includes("default " + settings.voltages + ':') && text.includes("default " + settings.current_scale + ':'), "rate, dots, voltages, current_scale", "from Circuit.settings_defaults"),
+					check("Settings' defaults", text.includes("default " + settings.rate + '.') && text.includes("default " + settings.dots + ':') && text.includes("default " + settings.voltages + ':') && text.includes("default " + settings.current_scale + ':') && text.includes("default " + settings.temperature + ", SPICE's"), "rate, dots, voltages, current_scale, temperature", "from Circuit.settings_defaults"),
 					check("Limits", text.includes("1 to " + circuit.note_limit + " characters") && text.includes("1 to " + parts.name_limit + " characters"), circuit.note_limit + ", " + parts.name_limit, "note_limit, name_limit"),
 					check("E series", series.names.every((name) => text.includes("`\"" + name + "\"`")), series.names.join(", "), "Series.names"),
 					same("Narrow no-break spaces", (text.match(/\u202F/g) || []).length, 0),
@@ -344,7 +344,8 @@ function tests(lookup) {
 				checks.push(has_note("Unreadable text: its default, with why", refused.notes, "R1 resistance (“4,7k”: " + units.read("4,7k", "ohm").problem.replace(/\.$/, '') + ')'));
 				checks.push(has_note("A state that is not true or false: its default", refused.notes, "S1 closed"));
 				checks.push(has_note("Quarter turns outside 0 to 3", refused.notes, "brought within one turn: V2 45 as 1"));
-				checks.push(same("Kept parts", refused.document.parts.map((part) => part.id + ' ' + JSON.stringify(part.values)).join(", "), "R1 {\"resistance\":1000,\"rating\":0.25}, V2 " + JSON.stringify(parts.create("pulse_voltage", 0, 0, []).values) + ", R2 {\"resistance\":100,\"rating\":0.25}, S1 {\"closed\":false}"));
+				const resistor = (resistance) => JSON.stringify(Object.assign(parts.create("resistor", 0, 0, []).values, { resistance: resistance }));
+				checks.push(same("Kept parts", refused.document.parts.map((part) => part.id + ' ' + JSON.stringify(part.values)).join(", "), "R1 " + resistor(1000) + ", V2 " + JSON.stringify(parts.create("pulse_voltage", 0, 0, []).values) + ", R2 " + resistor(100) + ", S1 {\"closed\":false}"));
 
 				// Files with the real names open with no note.
 				const fixture = JSON.parse(file_system.readFileSync(path.join(__dirname, "Files", "milestone_1.json"), "utf8"));

@@ -6,7 +6,7 @@
 	results, loads only when the validation tests run. An error in a command goes back as { type: "error" } instead of
 	stopping the worker.
 */
-importScripts("Physics.js", "Units.js", "Matrix.js", "Ordering.js", "Sparse.js", "Models.js", "Devices.js", "Topology.js", "Engine.js", "Validation.js", "Simulation.js");
+importScripts("Physics.js", "Units.js", "Matrix.js", "Ordering.js", "Sparse.js", "Models.js", "Devices.js", "Topology.js", "Engine.js", "Sweep.js", "Validation.js", "Simulation.js");
 
 const simulation = new Simulation();
 
@@ -18,7 +18,7 @@ self.onmessage = (event) => {
 		if (answer) self.postMessage(answer.message, answer.transfer);
 	}
 	catch (error) {
-		self.postMessage({ type: "error", command: command.type, generation: command.generation, message: String(error && error.message ? error.message : error) });
+		self.postMessage({ type: "error", command: command.type, generation: command.generation, id: command.id, message: String(error && error.message ? error.message : error) });
 	}
 };
 

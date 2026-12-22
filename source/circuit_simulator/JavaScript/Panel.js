@@ -9,7 +9,8 @@
 	   of, whose names can run over several lines;
 	3. its values (values; a net label's or power symbol's name, name; a note's text, text);
 	4. its probes (probes, roadmap step 3.1): a part's voltage, current and power, a wire's voltage; and a current
-	   probe's lead (lead);
+	   probe's lead (lead); and for a part of two terminals, its I–V curve (trace, roadmap step 3.3), which the curve
+	   tracer draws;
 	5. what can replace it (replace);
 	6. last, folded (fold): what it is. Its model, its level, the range each value can take (for a vendor part, the
 	   absolute maximum ratings of its datasheet) and its sources: the details the picker shows before it is placed
@@ -40,6 +41,7 @@
 	  power or a wire's voltage: each choice { label, fields, matches }, fields the probe a press adds (Circuit.js's
 	  format, without its id), matches which probes on the board it stands for (choice_probes), a press taking them off.
 	- lead: { heading, probe, choices, info }: the lead a current probe clips on, each choice { terminal, label }.
+	- trace: { heading, part, info }: the curve tracer's button for a part of two terminals (Curves.traceable).
 	- line: { text }: a line shown as it is.
 	- fold: { key, summary, model, level, ranges, ratings, sources }: texts, and rows of { label, text }.
 */
@@ -77,6 +79,7 @@ class Panel {
 		group: "They turn and flip as a group, about their middle, with their wires attached, from the bar over them. Copy takes them with the wires between their parts.",
 		one_kind: "Select parts of one kind, as several resistors, to set their values together.",
 		momentary: "Hold the button on the board to press it.",
+		trace: "Opens the curve tracer at the bottom: its current against its voltage, with the part alone, driven by a test source stepped through a series resistance, as a curve tracer drives it. It keeps its values and its temperature; Then can step the temperature for a curve at each.",
 		three_ends: "Nets: of end 1, the wiper (2) and end 3. Across: end 3 minus end 1. Wiper: the wiper minus end 1. Into 1, 2 and 3: the current into each terminal; they add up to zero. Power: absorbed by the whole track.",
 		no_series: "Choose a series to step through its values: − and +, ↑ ↓ in the value, and a slider."
 	};
@@ -235,6 +238,7 @@ class Panel {
 		}
 		if (definition.values.length || definition.state) sections.push(this.#values([part]));
 		if (!definition.marker) sections.push(this.#part_probes(part));
+		if (Curves.traceable(part)) sections.push({ kind: "trace", heading: "I–V curve", part: part, info: { key: "trace", label: "the I–V curve", text: this.#texts.trace } });
 		const types = Library.replacements(part.type);
 		if (types.length) sections.push({ kind: "replace", heading: "Replace", part: part, types: types, info: { key: "replace", label: "replacing", text: this.#texts.replace } });
 		sections.push(this.#fold(part));
@@ -346,8 +350,8 @@ class Panel {
 
 	/*
 		The fold: the type's details as the picker shows them (Library.details), in the roadmap's order: model, level,
-		the range each value can take or a vendor part's datasheet ratings, sources. Its values are not repeated: the
-		fields above show them, live.
+		the range each value can take, a vendor part's datasheet ratings (its only values are its temperature's, roadmap
+		step 3.4), sources. Its values are not repeated: the fields above show them, live.
 	*/
 	static #fold(part) {
 		const definition = Parts.types[part.type];
@@ -359,7 +363,7 @@ class Panel {
 			summary: this.fold_summary,
 			model: details.model.map((line) => Parts.line_text(line)),
 			level: this.level_text(details.level),
-			ranges: vendor ? [] : definition.values.map((field) => ({ label: field.label, text: Parts.range_text(field) })),
+			ranges: definition.values.map((field) => ({ label: field.label, text: Parts.range_text(field) })),
 			ratings: vendor ? details.ratings.map((rating) => ({ label: this.rating_label(rating), text: Units.format(rating.value, rating.unit) })) : [],
 			sources: this.source_lines(details.sources)
 		};

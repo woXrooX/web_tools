@@ -264,7 +264,7 @@ function tests(lookup) {
 			id: "instruments_files",
 			group: "Instruments",
 			title: "Choices in files",
-			about: "A circuit with every instrument and every choice saved and read back is the same, with no notes, and stays version 4: a reader older than this step leaves the instruments out and says so. A choice written another way is read with a note: \"volts\" as DC voltage, \"100 mA\" as the 100 mA range, \"High Z\" as High Z, a peak-to-peak amplitude typed as \"2 Vpp\". A choice none of the field's takes its default, with a note.",
+			about: "A circuit with every instrument and every choice saved and read back is the same, with no notes. The instruments needed no new version: a reader older than step 3.2 leaves them out and says so, so files stayed version 4 until roadmap step 3.4 made them 5. A choice written another way is read with a note: \"volts\" as DC voltage, \"100 mA\" as the 100 mA range, \"High Z\" as High Z, a peak-to-peak amplitude typed as \"2 Vpp\". A choice none of the field's takes its default, with a note.",
 			run: () => {
 				const checks = [];
 				const document = circuit.example("instruments");
@@ -273,7 +273,7 @@ function tests(lookup) {
 				checks.push(same("Saved and read back: notes", read.notes.length, 0));
 				const kept = (list) => JSON.stringify(list.map((part) => [part.id, part.type, part.x, part.y, part.rotation, part.values]));
 				checks.push(same("Saved and read back: the same", kept(read.document.parts), kept(document.parts)));
-				checks.push(same("Its version", circuit.version, 4));
+				checks.push(same("Its version, step 3.4's", circuit.version, 5));
 				const drift = circuit.read({ format: "circuit_simulator", version: 4, parts: [
 					{ id: "MM1", type: "multimeter", x: 0, y: 0, values: { function: "volts", current_range: "100 mA" } },
 					{ id: "FG1", type: "function_generator", x: 8, y: 0, values: { load: "High Z", amplitude: "2 Vpp", shape: "SQUARE" } },

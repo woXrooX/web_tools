@@ -2,7 +2,8 @@
 	circuit_simulator: the format for AI (roadmap step 2.10), the text an AI reads to write circuits for this tool.
 
 	text() is the spec, in markdown: what a file holds, every part type with its terminals, values, units, ranges and
-	defaults, how wires connect (grid points, T junctions, crossings), what the loader does, and two worked examples.
+	defaults, how wires connect (grid points, T junctions, crossings), temperatures and sweeps (roadmap steps 3.3 and
+	3.4), what the loader does, and two worked examples.
 	Its lists and numbers come from the code (Parts.types, Circuit, Series, Units, Models), so they follow it; its prose
 	is written here, and changes in the same change as what a file holds or how one is read (AGENTS.md, "Working on a
 	change"; protocol: CHECKLISTS). skill() is the same text with skill front matter, for "Download .md": saved as
@@ -20,7 +21,7 @@ class Spec {
 	// The downloaded file's name, and the skill front matter it carries (skill).
 	static file_name = "circuit_simulator_format.md";
 	static skill_name = "circuit-simulator-circuits";
-	static skill_description = "Write circuits for circuit_simulator, an electronic circuit simulator in the browser. Use when the user asks for a circuit, a schematic to simulate or try, or a circuit_simulator file: LED circuits, dividers, RC and RL filters and timing, sources, switches, potentiometers, diodes, and bench instruments: a multimeter, a bench supply and a function generator.";
+	static skill_description = "Write circuits for circuit_simulator, an electronic circuit simulator in the browser. Use when the user asks for a circuit, a schematic to simulate or try, or a circuit_simulator file: LED circuits, dividers, RC and RL filters and timing, sources, switches, potentiometers, diodes, bench instruments (a multimeter, a bench supply and a function generator), temperatures, DC sweeps and I–V curves.";
 
 	// What each terminal of a type is, in the order of its terminals (Parts.types). A new type needs its line here: Tests/spec.js checks one name per terminal.
 	static pins = {
@@ -172,6 +173,7 @@ class Spec {
 			"- `parts`, `wires`, `probes`, `notes`: lists, described below. Each item has an `id`, text unique in its list; a missing or repeated id is replaced with the next free one.",
 			"- `settings`: optional (see Settings).",
 			"- `view`: leave it out, so the circuit fits the screen when it opens.",
+			"- `sweep`: optional, a DC sweep or I–V curve set up for the user to run (see Sweeps). Leave it out unless they ask for one.",
 			'',
 			"## Grid and coordinates",
 			'',
@@ -206,7 +208,8 @@ class Spec {
 		lines.push(
 			"## Values",
 			'',
-			"- Every value is a JSON number in its SI unit, with no prefix: 4.7 kΩ is 4700, 100 nF is 1e-7, 10 mH is 0.01, 1 ms is 0.001, 2.2 µF is 0.0000022.",
+			"- Every value is a JSON number in its unit as listed, with no prefix: SI units, so 4.7 kΩ is 4700, 100 nF is 1e-7, 10 mH is 0.01, 1 ms is 0.001, 2.2 µF is 0.0000022; temperatures in °C and a resistor's temperature coefficients in ppm/K, as datasheets give them.",
+			"- Temperature: every part is at the circuit's temperature (`temperature` under Settings), unless its `temperature` value is " + code("own") + ": then it is held at its `own_temperature`, in °C, as a part on a heat sink. A resistor's resistance at a temperature T is R (1 + TC1 ΔT + TC2 ΔT²), ΔT = T − " + this.#number(Physics.spice_celsius) + " °C, with `tc1` and `tc2` from its datasheet. Leave them all out unless the user asks for temperatures.",
 			"- A value with choices (an instrument's meter, function, range, shape or load setting) is one of them, exactly as listed: a JSON string, or for a range a JSON number in its SI unit.",
 			"- A value outside its range, or of the wrong kind, takes its default, and the tool says so when the circuit opens.",
 			"- `series`: optional, on a part with a value that steps through an E series (a resistor's resistance, a capacitor's capacitance), beside `values`: one of " + Series.names.map((name) => code(name)).join(", ") + ", the series of IEC 60063 the editor steps its value through. It changes nothing in the simulation, and the value need not be one of the series'. Leave it out unless the user wants it.",
@@ -234,7 +237,16 @@ class Spec {
 			"- `dots`: true or false, default " + settings.dots + ": current dots moving along the wires.",
 			"- `voltages`: true or false, default " + settings.voltages + ": colours every wire by its voltage.",
 			"- `current_scale`: amperes, above 0, default " + this.#number(settings.current_scale) + ": current dots move |I| / current_scale grid squares a second.",
+			"- `temperature`: the circuit's temperature in °C, " + this.#number(Parts.temperatures.min) + " to " + this.#number(Parts.temperatures.max) + ", default " + this.#number(settings.temperature) + ", SPICE's: every part follows it, but one held at its own (see Values). Outside a part's datasheet range the tool warns.",
 			"- `options`: the engine's tolerances. Leave them out.",
+			'',
+			"## Sweeps",
+			'',
+			"- A DC sweep steps one value and solves the circuit's DC operating point at each step, each from the one before, as SPICE's `.dc` does. Each probe is a curve: what it reads against the value stepped. The user runs it from Sweep, at the bottom right.",
+			"- " + code({ inner: { part: "V1", value: "voltage", from: 0, to: 5, points: 101, scale: "linear" }, outer: { part: "R1", value: "resistance", from: 100, to: 300, points: 3, scale: "linear" } }) + ": `inner` steps V1's `voltage` from 0 to 5 V in 101 points; `outer` steps R1's resistance in 3, a curve for each: a family of curves.",
+			"- `value`: the key of a value of the part that changes its DC solution: a source's voltage, current, low level, amplitude or offset, a resistance, a wiper's position, a supply's voltage or current limit. Not a capacitance, an inductance, a frequency, a time, a rating, a choice, a temperature coefficient or a part's own temperature. Without `part`, " + code("temperature") + " steps the circuit's temperature, in °C.",
+			"- `from` and `to`: in the value's unit, within its range. `points`: 2 or more; inner times outer at most " + Sweep.limit + ". `scale`: " + Circuit.sweep_scales.map((scale) => code(scale)).join(" or ") + " (from and to of one sign, neither 0). `outer`: null or left out for one curve.",
+			"- The curve tracer draws the I–V curve of a two-terminal part alone: " + code({ trace: { part: "D1", resistance: 100 }, inner: { value: "voltage", from: -5, to: 5, points: 201 }, outer: { value: "temperature", from: -40, to: 85, points: 6 } }) + " drives D1 from a test source stepped from −5 V to 5 V through 100 Ω, at six temperatures, and draws its current against its own voltage.",
 			'',
 			"## Checks",
 			'',
@@ -255,6 +267,7 @@ class Spec {
 			"  - a rotation in degrees, as 90 or 270;",
 			"  - a wire given as `from` and `to`, as `path`, or with points as " + code({ x: 4, y: 4 }) + ';',
 			"  - a net label's or power symbol's name under `label`, `net`, `net_name` or `text`;",
+			"  - a number for a part's `temperature`, as 85, as its own temperature;",
 			"  - parts under `components`, and the format's name written another way, as " + code("Circuit Simulator") + '.',
 			"- Does not guess a name that several types share, as " + this.drift.shared.map((name) => code(name)).join(", ") + ": it leaves that part out, and a key that means nothing here too.",
 			"- Leaves out a probe of a kind it does not know, and a current or power probe whose part is missing or carries no current; clips a current probe on terminal 1 when its terminal is not one of its part's, and reads a probe from ground when its reference is not two integers.",

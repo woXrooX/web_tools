@@ -10,11 +10,32 @@
 	- update(element) takes an element's new values at the present circuit time, a breakpoint (roadmap step 2.6:
 	  Engine.set_values). It changes only values, never the matrix's pattern, and its comment states the physics of
 	  the instant: what the device keeps across it. A device without update (the diode) is never changed while running.
+	- temperature_update(engine), for a device whose model follows temperature (roadmap step 3.4: the resistor's
+	  coefficients, the diode's model): computes what depends on its temperature, its own (element.temperature, in
+	  kelvin) or else the circuit's (engine.temperature), from TNOM (engine.nominal_temperature), as ngspice's DEVtemp
+	  does. setup calls it, and the engine again when the circuit's temperature changes (Engine.set_temperature).
+	- sweep_start() and sweep_accept(), for a device that predicts its next DC sweep point (roadmap step 3.3: the diode).
 	The engine's helpers (stamp, integrate, voltage) are described in Engine.js.
 */
 
-// Ohm's law.
+/*
+	Ohm's law, with the resistance at its temperature (roadmap step 3.4), as ngspice-47's RESupdate_conduct sets it
+	(restemp.c): R (1 + TC1 (T - TNOM) + TC2 (T - TNOM)^2), with tc1 in 1/K and tc2 in 1/K^2 (0 when left out), T its
+	own temperature (element.temperature, in kelvin) or else the circuit's, and TNOM the circuit's nominal temperature.
+	With no coefficient the factor is exactly 1, so its conductance is 1 / R as before. A factor of 0 or less has no
+	resistance to stamp: Topology.check refuses such a circuit, and a temperature sweep stops there (Engine.set_temperature).
+*/
 class Resistor {
+	/////////////////////////// Static
+
+	/////////// APIs
+
+	// restemp.c's factor, written as ngspice writes it, at a temperature difference from TNOM in kelvin: Topology.js checks it before a circuit is solved.
+	static factor(tc1, tc2, difference) {
+		return (((tc2 * difference) + tc1) * difference) + 1;
+	}
+
+
 	/////////////////////////// Object
 
 	/////////// Variables
@@ -23,6 +44,12 @@ class Resistor {
 	nodes = null;
 	resistance = 0;
 	conductance = 0;
+	// What the temperature makes of its resistance: R (1 + TC1 dT + TC2 dT^2) is resistance times factor.
+	factor = 1;
+
+	#tc1 = 0;
+	#tc2 = 0;
+	#own = null;
 
 
 	/////////// APIs
@@ -31,11 +58,21 @@ class Resistor {
 		this.id = element.id;
 		this.nodes = element.nodes;
 		this.resistance = element.resistance;
+		this.#tc1 = element.tc1 || 0;
+		this.#tc2 = element.tc2 || 0;
+		this.#own = typeof element.temperature === "number" ? element.temperature : null;
 		this.conductance = 1 / element.resistance;
 	}
 
 	setup(engine) {
+		this.temperature_update(engine);
 		engine.reserve_conductance(this.nodes[0], this.nodes[1]);
+	}
+
+	// The resistance at its temperature (factor). The engine calls it when the circuit's temperature changes.
+	temperature_update(engine) {
+		this.factor = Resistor.factor(this.#tc1, this.#tc2, (this.#own === null ? engine.temperature : this.#own) - engine.nominal_temperature);
+		this.conductance = 1 / (this.resistance * this.factor);
 	}
 
 	load(engine) {
@@ -45,7 +82,7 @@ class Resistor {
 	// A new resistance: Ohm's law holds with it from that instant. A resistor keeps nothing, so its current steps.
 	update(element) {
 		this.resistance = element.resistance;
-		this.conductance = 1 / element.resistance;
+		this.conductance = 1 / (element.resistance * this.factor);
 	}
 
 	measure(engine) {
@@ -592,10 +629,30 @@ class Switch {
 	dioload.c and diotemp.c; src/spicelib/devices/devsup.c, DEVpnjlim), so vendor parameters fitted in SPICE behave as fitted.
 	Sources: W. Shockley, Bell System Technical Journal 28(3), 1949 (junction current); L. W. Nagel, SPICE2, ERL M520, 1975.
 	Valid range: the model's own. Reverse current below breakdown is the model's (the vendor fit), not the datasheet's leakage.
-	The device is evaluated at TNOM (27 °C); temperature scaling is not built yet.
+	Temperature (roadmap step 3.4): the diode is evaluated at its own temperature, element.temperature in kelvin, or
+	else the circuit's (Engine's temperature), with its parameters scaled from TNOM as ngspice-47's DIOtempUpdate scales
+	them (diotemp.c, TLEV 0 and TLEVC 0, area and multiplier 1): the saturation current through EG and XTI, the junction
+	potential and capacitance through silicon's energy gap, the critical voltage, and the breakdown voltage through
+	TCV, matched again to IBV. TT, RS and M keep their values: their temperature coefficients (TTT1, TTT2, TRS1, TRS2,
+	TM1, TM2) are zero, as no card here sets them. At TNOM every scaled value is the model's own.
+	DC sweeps (roadmap step 3.3): from the third point of a curve on, the first iteration of a point starts the
+	junction where its last two points point (sweep_accept, the engine's predicting), as ngspice's MODEINITPRED does.
 */
 class Diode {
 	/////////////////////////// Static
+
+	/////////// Variables
+
+	/*
+		SPICE's energy gap of silicon against temperature, in eV (L. W. Nagel, SPICE2; ngspice-47 diotemp.c, TLEV 0):
+		E_g(T) = 1.16 - 7.02e-4 T^2 / (T + 1108), with T in kelvin, and its value at REFTEMP (300.15 K) as ngspice
+		writes it, 1.1150877.
+	*/
+	static #gap = { zero: 1.16, alpha: 7.02e-4, beta: 1108, reference: 1.1150877 };
+
+	// How the junction capacitance's grading term follows temperature, per kelvin (diotemp.c, TLEVC 0: 400e-6).
+	static #capacitance_slope = 400e-6;
+
 
 	/////////// APIs
 
@@ -629,7 +686,13 @@ class Diode {
 	model = null;
 	prime = 0;
 	state = 0;
+	// Its temperature in kelvin, and the model's at that temperature (temperature_update): IS, VJ and CJO there.
+	kelvin = Physics.spice_temperature;
+	saturation = 0;
+	junction_potential = 0;
+	junction_capacitance = 0;
 
+	#own = null;
 	#thermal = 0;
 	#emission = 0;
 	#breakdown_emission = 0;
@@ -643,6 +706,8 @@ class Diode {
 	#voltage = 0;
 	#current = 0;
 	#conductance = 0;
+	// The junction voltage at the last two points of a DC sweep, the last first (sweep_accept).
+	#swept = [];
 
 
 	/////////// APIs
@@ -651,6 +716,7 @@ class Diode {
 		this.id = element.id;
 		this.nodes = element.nodes;
 		this.model = Object.assign({}, Models.diode_defaults, element.model);
+		this.#own = typeof element.temperature === "number" ? element.temperature : null;
 	}
 
 	setup(engine) {
@@ -658,19 +724,67 @@ class Diode {
 		this.prime = model.rs > 0 ? engine.add_node() : this.nodes[0];
 		this.#series = model.rs > 0 ? 1 / model.rs : 0;
 		this.state = engine.add_state();
-		// At TNOM every temperature-scaled value equals its model value (diotemp.c), so these are the model's own.
-		this.#thermal = Physics.thermal_voltage(engine.temperature);
-		this.#emission = model.n * this.#thermal;
-		this.#breakdown_emission = model.n * this.#thermal;
-		this.#critical = this.#emission * Math.log(this.#emission / (Math.SQRT2 * model.is));
-		const log_fc = Math.log(1 - model.fc);
-		this.#f1 = model.vj * (1 - Math.exp((1 - model.m) * log_fc)) / (1 - model.m);
-		this.#f2 = Math.exp((1 + model.m) * log_fc);
-		this.#f3 = 1 - model.fc * (1 + model.m);
-		this.#depletion_limit = model.fc * model.vj;
-		if (model.bv !== null) this.#breakdown = this.#match_breakdown(engine.options.reltol);
+		this.temperature_update(engine);
 		if (model.rs > 0) engine.reserve_conductance(this.nodes[0], this.prime);
 		engine.reserve_conductance(this.prime, this.nodes[1]);
+	}
+
+	/*
+		The model at the diode's temperature, as ngspice-47's DIOtempUpdate computes it (diotemp.c, TLEV 0, TLEVC 0),
+		step for step: the junction potential and capacitance through the energy gap at the temperature and at TNOM
+		(pbfact, pbo, gmaold, gmanew), the saturation current IS (T / TNOM)^(XTI / N) exp((T / TNOM - 1) EG / (N V_T)),
+		the critical voltage, and the breakdown voltage BV - TCV (T - TNOM), matched to IBV at that temperature.
+		The engine calls it when the circuit's temperature changes (set_temperature).
+	*/
+	temperature_update(engine) {
+		const model = this.model;
+		const gap = Diode.#gap;
+		const kelvin = this.#own === null ? engine.temperature : this.#own;
+		const nominal = model.tnom === null ? engine.nominal_temperature : Physics.kelvin(model.tnom);
+		const reference = Physics.spice_temperature;
+		const boltzmann = Physics.boltzmann;
+		const charge = Physics.elementary_charge;
+		const thermal = Physics.thermal_voltage(kelvin);
+		const thermal_nominal = Physics.thermal_voltage(nominal);
+		const gap_now = gap.zero - (gap.alpha * kelvin * kelvin) / (kelvin + gap.beta);
+		const gap_nominal = gap.zero - (gap.alpha * nominal * nominal) / (nominal + gap.beta);
+		const ratio = kelvin / reference;
+		const arg = -gap_now / (2 * boltzmann * kelvin) + gap.reference / (boltzmann * (reference + reference));
+		const pbfact = -2 * thermal * (1.5 * Math.log(ratio) + charge * arg);
+		const arg_nominal = -gap_nominal / (boltzmann * 2 * nominal) + gap.reference / (2 * boltzmann * reference);
+		const ratio_nominal = nominal / reference;
+		const pbfact_nominal = -2 * thermal_nominal * (1.5 * Math.log(ratio_nominal) + charge * arg_nominal);
+		const pbo = (model.vj - pbfact_nominal) / ratio_nominal;
+		const gmaold = (model.vj - pbo) / pbo;
+		let capacitance = model.cjo / (1 + model.m * (Diode.#capacitance_slope * (nominal - reference) - gmaold));
+		const potential = pbfact + ratio * pbo;
+		const gmanew = (potential - pbo) / pbo;
+		capacitance *= 1 + model.m * (Diode.#capacitance_slope * (kelvin - reference) - gmanew);
+		this.kelvin = kelvin;
+		this.junction_potential = potential;
+		this.junction_capacitance = capacitance;
+		this.#thermal = thermal;
+		this.#emission = model.n * thermal;
+		this.#breakdown_emission = model.n * thermal;
+		const exponent = ((kelvin / nominal) - 1) * model.eg / this.#emission;
+		const power = model.xti / model.n * Math.log(kelvin / nominal);
+		this.saturation = model.is * Math.exp(exponent + power);
+		const log_fc = Math.log(1 - model.fc);
+		this.#f1 = potential * (1 - Math.exp((1 - model.m) * log_fc)) / (1 - model.m);
+		this.#depletion_limit = model.fc * potential;
+		this.#critical = this.#emission * Math.log(this.#emission / (Math.SQRT2 * this.saturation));
+		if (model.bv !== null) this.#breakdown = this.#match_breakdown(model.bv - model.tcv * (kelvin - nominal), engine.options.reltol);
+		this.#f2 = Math.exp((1 + model.m) * log_fc);
+		this.#f3 = 1 - model.fc * (1 + model.m);
+	}
+
+	// A DC sweep's point was accepted (Engine's sweep_point): its junction voltage, for the next point's prediction. A new curve forgets them (sweep_start).
+	sweep_accept() {
+		this.#swept = [this.#voltage].concat(this.#swept.slice(0, 1));
+	}
+
+	sweep_start() {
+		this.#swept = [];
 	}
 
 	// Sets the limiting memory to the junction voltage of the engine's present solution.
@@ -681,11 +795,14 @@ class Diode {
 	load(engine) {
 		const model = this.model;
 		const gmin = engine.options.gmin;
+		// The first iteration of a DC sweep's point: the junction where its last two points point, limited against the last (MODEINITPRED, DEVpred).
+		if (engine.predicting && this.#swept.length) this.#voltage = this.#swept[0];
 		const previous = { voltage: this.#voltage, current: this.#current, conductance: this.#conductance };
 		// The first iteration of an operating point starts every junction at its critical voltage, as SPICE does (MODEINITJCT).
 		let voltage = this.#critical;
 		if (!engine.initial_junction) {
 			voltage = engine.voltage(this.prime) - engine.voltage(this.nodes[1]);
+			if (engine.predicting && this.#swept.length) voltage = this.#swept.length > 1 ? this.#swept[0] + engine.prediction * (this.#swept[0] - this.#swept[1]) : this.#swept[0];
 			let limited;
 			if (model.bv !== null && voltage < Math.min(0, -this.#breakdown + 10 * this.#breakdown_emission)) {
 				limited = Diode.limit(-(voltage + this.#breakdown), -(this.#voltage + this.#breakdown), this.#breakdown_emission, this.#critical);
@@ -699,40 +816,43 @@ class Diode {
 		}
 		this.#voltage = voltage;
 
+		const saturation = this.saturation;
 		let current;
 		let conductance;
 		if (voltage >= -3 * this.#emission) {
 			const exponential = Math.exp(voltage / this.#emission);
-			current = model.is * (exponential - 1);
-			conductance = model.is * exponential / this.#emission;
+			current = saturation * (exponential - 1);
+			conductance = saturation * exponential / this.#emission;
 		}
 		else if (model.bv === null || voltage >= -this.#breakdown) {
 			// SPICE's smooth reverse region: tends to -IS, with value and slope matched at -3 N V_T.
 			const ratio = Math.pow(3 * this.#emission / (voltage * Math.E), 3);
-			current = -model.is * (1 + ratio);
-			conductance = model.is * 3 * ratio / voltage;
+			current = -saturation * (1 + ratio);
+			conductance = saturation * 3 * ratio / voltage;
 		}
 		else {
 			const exponential = Math.exp(-(this.#breakdown + voltage) / this.#breakdown_emission);
-			current = -model.is * exponential;
-			conductance = model.is * exponential / this.#breakdown_emission;
+			current = -saturation * exponential;
+			conductance = saturation * exponential / this.#breakdown_emission;
 		}
 		current += gmin * voltage;
 		conductance += gmin;
 
-		// Junction charge: depletion (CJO, VJ, M, FC) plus diffusion (TT times the junction current), as in dioload.c.
+		// Junction charge: depletion (CJO, VJ, M, FC, at its temperature) plus diffusion (TT times the junction current), as in dioload.c.
+		const potential = this.junction_potential;
+		const junction = this.junction_capacitance;
 		let charge;
 		let capacitance;
 		if (voltage < this.#depletion_limit) {
-			const arg = 1 - voltage / model.vj;
+			const arg = 1 - voltage / potential;
 			const sarg = Math.exp(-model.m * Math.log(arg));
-			charge = model.vj * model.cjo * (1 - arg * sarg) / (1 - model.m);
-			capacitance = model.cjo * sarg;
+			charge = potential * junction * (1 - arg * sarg) / (1 - model.m);
+			capacitance = junction * sarg;
 		}
 		else {
-			const scale = model.cjo / this.#f2;
-			charge = model.cjo * this.#f1 + scale * (this.#f3 * (voltage - this.#depletion_limit) + (model.m / (model.vj + model.vj)) * (voltage * voltage - this.#depletion_limit * this.#depletion_limit));
-			capacitance = scale * (this.#f3 + model.m * voltage / model.vj);
+			const scale = junction / this.#f2;
+			charge = junction * this.#f1 + scale * (this.#f3 * (voltage - this.#depletion_limit) + (model.m / (potential + potential)) * (voltage * voltage - this.#depletion_limit * this.#depletion_limit));
+			capacitance = scale * (this.#f3 + model.m * voltage / potential);
 		}
 		charge += model.tt * current;
 		capacitance += model.tt * conductance;
@@ -768,20 +888,22 @@ class Diode {
 	/////////// Helpers
 
 	/*
-		The breakdown voltage used in the equations, matched so the reverse current at BV is IBV (diotemp.c, level 1 with
-		area 1 and multiplier 1). Iterates as ngspice does, up to 25 times, to a tolerance of RELTOL times IBV.
+		The breakdown voltage used in the equations, matched so the reverse current at the breakdown voltage bv (at its
+		temperature) is IBV (diotemp.c, level 1 with area 1 and multiplier 1), with the saturation current and V_T at
+		that temperature. Iterates as ngspice does, up to 25 times, to a tolerance of RELTOL times IBV.
 	*/
-	#match_breakdown(reltol) {
+	#match_breakdown(bv, reltol) {
 		const model = this.model;
 		const thermal = this.#thermal;
 		const emission = this.#breakdown_emission;
-		let current = model.ibv;
-		if (current < model.is * model.bv / thermal) return model.bv;
+		const saturation = this.saturation;
+		const current = model.ibv;
+		if (current < saturation * bv / thermal) return bv;
 		const tolerance = reltol * current;
-		let breakdown = model.bv - emission * Math.log(1 + current / model.is);
+		let breakdown = bv - emission * Math.log(1 + current / saturation);
 		for (let iteration = 0; iteration < 25; iteration++) {
-			breakdown = model.bv - emission * Math.log(current / model.is + 1 - breakdown / thermal);
-			const matched = model.is * (Math.exp((model.bv - breakdown) / emission) - 1 + breakdown / thermal);
+			breakdown = bv - emission * Math.log(current / saturation + 1 - breakdown / thermal);
+			const matched = saturation * (Math.exp((bv - breakdown) / emission) - 1 + breakdown / thermal);
 			if (Math.abs(matched - current) <= tolerance) break;
 		}
 		return breakdown;

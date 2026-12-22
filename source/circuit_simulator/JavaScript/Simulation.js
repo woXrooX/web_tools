@@ -8,6 +8,8 @@
 	switch { id, closed }: a switch moves at the present circuit time, a breakpoint.
 	values { changes }: elements take new values at the present circuit time, a breakpoint (roadmap step 2.6): changes as Engine.changes gives them, applied by Engine.set_values.
 	probes { probes }: the probed nodes changed; from now on every accepted point records these.
+	sweep { id, plan }: runs a DC sweep (roadmap step 3.3, Sweep.run) on an engine of its own, leaving the running one
+	as it is; answers { type: "sweep", id, result }, the readings' arrays transferred.
 	validate: runs every validation test (Validation.js). Reference.js must be loaded first.
 	unload: drops the engine.
 	load and advance answer with a snapshot, validate with its results, the others with nothing.
@@ -60,6 +62,13 @@ class Simulation {
 			this.#values = [];
 			return null;
 		}
+		if (command.type === "sweep") {
+			const result = Sweep.run(command.plan);
+			const transfer = [];
+			for (const curve of result.curves)
+				for (const readings of curve.readings) transfer.push(readings.buffer);
+			return { message: { type: "sweep", id: command.id, result: result }, transfer: transfer };
+		}
 		if (command.type === "validate") return { message: { type: "validation", generation: command.generation, results: Validation.run_all(), source: Reference.source }, transfer: [] };
 		if (command.type === "unload") {
 			this.engine = null;
@@ -104,27 +113,14 @@ class Simulation {
 
 	/*
 		Every accepted time point: what each probe reads, the sum of its terms in order, each a node's voltage or an
-		element's current or power (its measure, read once per point), as Circuit.probe_value adds them.
+		element's current or power (its measure, read once per point), as Circuit.probe_value adds them; a sweep's
+		points read the same way (Sweep.probe_value).
 	*/
 	#sample(time) {
 		const engine = this.engine;
 		this.#times.push(time);
 		const measured = new Map();
-		const quantity = (term) => {
-			if (term.node !== undefined) return engine.voltage(term.node);
-			if (!measured.has(term.element)) measured.set(term.element, engine.devices[term.element].measure(engine));
-			return measured.get(term.element)[term.quantity];
-		};
-		for (const probe of this.#probes) {
-			const terms = probe.terms;
-			if (!terms.length) {
-				this.#values.push(NaN);
-				continue;
-			}
-			let value = terms[0].sign * quantity(terms[0]);
-			for (let index = 1; index < terms.length; index++) value += terms[index].sign * quantity(terms[index]);
-			this.#values.push(value);
-		}
+		for (const probe of this.#probes) this.#values.push(Sweep.probe_value(engine, probe.terms, measured));
 	}
 
 	#snapshot(command) {

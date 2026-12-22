@@ -16,6 +16,7 @@ const path = require("node:path");
 // The tests, given lookup (load.js) after the engine and circuit files are loaded.
 function tests(lookup) {
 	const circuit = lookup("Circuit");
+	const parts = lookup("Parts");
 	const engine_class = lookup("Engine");
 	const topology = lookup("Topology");
 	const fixture_text = file_system.readFileSync(path.join(__dirname, "Files", "milestone_1.json"), "utf8");
@@ -28,10 +29,25 @@ function tests(lookup) {
 	// A document as text, the way a file holds it.
 	const text = (document) => JSON.stringify(document);
 	const reopen = (document) => circuit.read(JSON.parse(text(document)));
-	// A document as this version reads it when nothing needs repair: the same, with this version's number and, in a file from before version 3, an empty list of notes, in the order of Circuit.empty's fields.
+	/*
+		A document as this version reads it when nothing needs repair: the same, with this version's number, in a file
+		from before version 3 an empty list of notes, and in one from before version 5 the defaults of what that version
+		adds (roadmap steps 3.3 and 3.4): the values a part's type has gained (a resistor's temperature coefficients, a
+		part's temperature), in its fields' order, the circuit's temperature, and no sweep. In the order of
+		Circuit.empty's fields.
+	*/
 	const current = (document) => {
 		const data = Object.assign(JSON.parse(text(document)), { version: circuit.version });
 		if (data.notes === undefined) data.notes = [];
+		for (const part of data.parts) {
+			const definition = parts.types[part.type];
+			const values = {};
+			for (const field of definition.values) values[field.key] = field.key in part.values ? part.values[field.key] : field.initial;
+			if (definition.state) values[definition.state.key] = definition.state.key in part.values ? part.values[definition.state.key] : definition.state.initial;
+			part.values = values;
+		}
+		if (data.settings.temperature === undefined) data.settings.temperature = circuit.settings_defaults.temperature;
+		if (data.sweep === undefined) data.sweep = null;
 		const ordered = {};
 		for (const key of Object.keys(circuit.empty())) ordered[key] = data[key];
 		return ordered;
