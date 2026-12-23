@@ -143,8 +143,8 @@ class Library {
 		- ratings: its rating fields, in the same shape (the ratings a person sets from the part they picked), or for a
 		  vendor part the absolute maximum ratings of its datasheet (Models.js), each { key, label, value, unit, condition };
 		- model: its lines (Parts.model_lines); level: Parts.level, or null for a marker;
-		- sources: [{ label, text }], its model's, a vendor part's ratings', licence (roadmap step 4.1) and light's, and an instrument's datasheet's
-		  and its maker's other sources (Parts.instrument_sources).
+		- sources: [{ label, text }], its model's, a vendor part's ratings', licence (roadmap step 4.1) and light's, an instrument's datasheet's
+		  and its maker's other sources (Parts.instrument_sources), and for a block with a behavior its logic family's (roadmap step 6.9).
 		Every number in it is one of the definition's (Parts.js, a vendor part's model card in Models.js, SPICE's nominal
 		temperature in Physics.js), or of values: none is typed twice (Tests/library.js).
 	*/
@@ -168,6 +168,7 @@ class Library {
 		if (!definition.model) {
 			details.sources.push({ label: "Model", text: definition.source });
 			if (definition.instrument) details.sources.push(...Parts.instrument_sources(type));
+			if (definition.behaving) details.sources.push({ label: "Its pins, running from its behavior", text: Families.source(definition.behaving.family) });
 			return details;
 		}
 		const entry = Models.card(definition.model);
@@ -187,13 +188,13 @@ class Library {
 		return part;
 	}
 
-	// The part types that can replace a part of this type and keep its wires: those with the same pins at the same places and of the same level, a marker for a marker.
+	// The part types that can replace a part of this type and keep its wires: those with the same pins at the same places and of the same level, a marker for a marker. An instance of a block runs at several, so any other block will do.
 	static replacements(type) {
 		const pins = JSON.stringify(Parts.offsets(this.sample(type)));
-		const level = Parts.level(type);
+		const level = (one) => Parts.types[one].block ? Parts.levels[0] : Parts.level(one);
 		const found = [];
 		for (const other of this.types())
-			if (other !== type && Parts.level(other) === level && JSON.stringify(Parts.offsets(this.sample(other))) === pins) found.push(other);
+			if (other !== type && level(other) === level(type) && JSON.stringify(Parts.offsets(this.sample(other))) === pins) found.push(other);
 		return found;
 	}
 

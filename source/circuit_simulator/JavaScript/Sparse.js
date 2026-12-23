@@ -21,7 +21,7 @@
 	otherwise the largest candidate is. PIVREL is 1e-3, ngspice's default, which ngspice-47 gives KLU as its pivot
 	tolerance (src/maths/KLU/klusmp.c, SMPreorder), and KLU's own default. A pivot must also be at least
 	Matrix.pivot_tolerance (PIVTOL, 1e-13) in magnitude, the dense LU's absolute tolerance; when no candidate is, the
-	equations have no unique solution there.
+	equations have no unique solution there, unless the caller allows small pivots and this one is real (Matrix.js).
 	refactor, every other iteration: the same pivots and the same patterns of L and U, with new values. Each reused pivot
 	must still pass the same threshold test against the other candidates of its column; when one fails, the matrix is
 	factored again with pivoting. ngspice-47 factors again with pivoting only at the first iteration of an operating
@@ -32,7 +32,7 @@
 	above it. One step of iterative refinement follows, as in Matrix.js (G. H. Golub, C. F. Van Loan, Matrix
 	Computations, 4th edition, 2013, section 3.5.3): r = rhs - A x, then x += A^-1 r.
 
-	The contract is Matrix.js's: add adds a value to an entry, clear zeroes every value, and solve(rhs, x) returns null,
+	The contract is Matrix.js's: add adds a value to an entry, clear zeroes every value, and solve(rhs, x, small) returns null,
 	or the unknown (column) where the equations have no unique solution. An unknown that the pattern alone leaves
 	undetermined (structural rank below n) is reported without factoring. The dense LU can name another unknown, since
 	the two meet the singularity in different orders; both name an unknown that the equations do not determine.
@@ -149,12 +149,12 @@ class Sparse {
 
 	/*
 		Solves A x = rhs into x. Returns null on success, or the unknown whose equations have no unique solution.
-		A is left unchanged.
+		A is left unchanged. small: take small pivots that are real (Matrix.js).
 	*/
-	solve(rhs, x) {
+	solve(rhs, x, small = false) {
 		if (this.#undetermined >= 0) return this.#undetermined;
 		if (!this.#factored || !this.#refactor()) {
-			const singular = this.#factor();
+			const singular = this.#factor(small);
 			if (singular !== null) return singular;
 		}
 		this.#substitute(rhs, x);
@@ -319,7 +319,7 @@ class Sparse {
 		LU with threshold partial pivoting of every diagonal block (see the header). Returns null, or the unknown whose
 		column has no acceptable pivot.
 	*/
-	#factor() {
+	#factor(small) {
 		const size = this.size;
 		const rows = this.#rows;
 		const values = this.values;
@@ -365,7 +365,7 @@ class Sparse {
 				if (row === diagonal) diagonal_size = magnitude;
 			}
 			const pivot_row = diagonal_size >= tolerance && diagonal_size >= relative * largest ? diagonal : largest_row;
-			if (pivot_row < 0 || !(Math.abs(work[pivot_row]) >= tolerance)) {
+			if (pivot_row < 0 || (!(Math.abs(work[pivot_row]) >= tolerance) && !(small && Math.abs(work[pivot_row]) > Matrix.small_pivot * this.#terms(pivot_row, position, top)))) {
 				for (let index = top; index < size; index++) work[reached[index]] = 0;
 				return this.#column_at[position];
 			}
@@ -433,6 +433,23 @@ class Sparse {
 			depth--;
 		}
 		return top;
+	}
+
+	// The sum of the magnitudes of the terms that a candidate for a position's pivot is made of, while #factor works on its column.
+	#terms(pivot_row, position, top) {
+		let sum = 0;
+		for (let entry = this.#inside_starts[position]; entry < this.#inside_starts[position + 1]; entry++) {
+			const slot = this.#inside_slots[entry];
+			if (this.#rows[slot] === pivot_row) sum += Math.abs(this.values[slot]);
+		}
+		for (let index = top; index < this.size; index++) {
+			const row = this.#reached[index];
+			const earlier = this.#pivot_of_row[row];
+			if (earlier < 0) continue;
+			for (let entry = this.#l_starts[earlier]; entry < this.#l_starts[earlier + 1]; entry++)
+				if (this.#l_rows[entry] === pivot_row) sum += Math.abs(this.#l_values[entry] * this.#work[row]);
+		}
+		return sum;
 	}
 
 	/*

@@ -133,7 +133,7 @@ function tests(lookup) {
 				const project = circuit.empty();
 				const type = blocks.import(project, "library:cmos_nand");
 				checks.push(same("Placed twice", blocks.import(project, "library:cmos_nand") + ", " + project.blocks.length, type + ", 1"));
-				checks.push(same("Its fields", Object.keys(project.blocks[0]).sort().join(), "about,id,name,notes,parts,source,timing,view,wires"));
+				checks.push(same("Its fields", Object.keys(project.blocks[0]).sort().join(), "about,id,name,notes,parts,source,timing,vectors,view,wires"));
 				const opened = circuit.read(copy(project));
 				checks.push(same("Notes when it is read again", opened.notes.join(' ') || "none", "none"));
 				checks.push(same("Read again it is the same", JSON.stringify(opened.document.blocks), JSON.stringify(project.blocks)));

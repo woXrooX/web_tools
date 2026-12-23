@@ -19,11 +19,13 @@
 	ngspice-47 (src/spicelib/analysis/cktop.c). If all fail, the failure is reported; no partial answer is shown.
 
 	Transient: implicit integration only. Backward Euler (order 1) for the first two steps after the start and after
-	every breakpoint, and after a failed Newton solve; the trapezoidal rule (order 2) otherwise. Explicit methods are not
+	every breakpoint, after a failed Newton solve and where a rate rings; the trapezoidal rule (order 2) otherwise. Explicit methods are not
 	allowed: circuits are stiff. Two backward Euler steps, where SPICE takes one: the trapezoidal rule carries each
 	charge's rate from step to step without damping it (its amplification tends to -1 for stiff parts), so an impulse at
 	a breakpoint, such as an ideal switch closing onto a capacitor, would ring as a false current of alternating sign
 	forever. The second backward Euler step computes every rate from charges alone, so the trapezoidal rule starts clean.
+	An edge that a latch or a clamping diode makes has no breakpoint and rings in the same way (roadmap step 6.9: a timer's
+	output left ±20 mA in a chip's input of 5 pF), so a rate that keeps changing its sign gets a backward Euler step too (#rings).
 	The time step follows the local truncation error of every charge and flux, landing exactly on every breakpoint.
 	Values changed while it runs (set_values, roadmap step 2.6) are a breakpoint at that time, as a switch's move is:
 	each device keeps what its physics keeps across the instant (update in Devices.js), and since the integration
@@ -211,7 +213,7 @@ class Engine {
 	// Two moments closer than this are one breakpoint (#breakpoint_after).
 	min_break = 0;
 	// Counts for the statistics panel and Tests/bench.js. smallest_step: the shortest accepted time step, in seconds.
-	stats = { accepted: 0, rejected: 0, iterations: 0, failed_newton: 0, smallest_step: Infinity };
+	stats = { accepted: 0, rejected: 0, iterations: 0, failed_newton: 0, rings: 0, smallest_step: Infinity };
 	on_sample = null;
 	failure = null;
 	// The logic beside it, with its bridges (Coupling in Bridges.js), or null.
@@ -508,9 +510,13 @@ class Engine {
 		return { ok: true, time: this.now };
 	}
 
-	// A time the solver must land on exactly, such as a moment when a switch will change.
+	// A time the solver must land on exactly, such as a moment when a switch will change. Those that have passed are forgotten.
 	schedule(time) {
-		if (time > this.now) this.#scheduled.push(time);
+		const ahead = [];
+		for (const scheduled of this.#scheduled)
+			if (scheduled > this.now && scheduled !== time) ahead.push(scheduled);
+		if (time > this.now) ahead.push(time);
+		this.#scheduled = ahead;
 	}
 
 	// A switch changes at the present circuit time: a breakpoint, so the next step restarts at order 1 with a small step.
@@ -643,7 +649,8 @@ class Engine {
 			this.#load();
 			this.stats.iterations++;
 			if (iteration > 0 && moved_little && !this.limited && !this.unconverged) return { ok: true };
-			const singular = this.matrix.solve(this.rhs, this.#next);
+			// An operating point starts from the circuit's own equations, whose pivots must reach PIVTOL. After that, a small one can be a gain's (Matrix.js); refused, it cuts the time step at every edge of a timer.
+			const singular = this.matrix.solve(this.rhs, this.#next, iteration > 0 || this.mode === "tran");
 			if (singular !== null && relaxed < Engine.#relax_limit && this.#relax()) {
 				relaxed++;
 				moved_little = false;
@@ -891,6 +898,11 @@ class Engine {
 					next = second;
 				}
 			}
+			else if (this.order === 2 && this.#rings()) {
+				next_order = 1;
+				this.#euler_steps = 1;
+				this.stats.rings++;
+			}
 			this.#accept(step);
 			this.order = next_order;
 			this.step = Math.min(next, Engine.#growth * step, this.max_step);
@@ -924,6 +936,33 @@ class Engine {
 		this.stats.accepted++;
 		if (step < this.stats.smallest_step) this.stats.smallest_step = step;
 		if (this.on_sample) this.on_sample(this.now);
+	}
+
+	/*
+		Whether the trapezoidal rule rings. It gives a rate r = 2 (q - q1) / h - r1, so once a charge stays as it is while its
+		rate is not 0, the rate only changes its sign with every step: a false current that never fades where the steps are
+		longer than the circuit's time constants, and that the truncation error, made from the charge, does not see. An edge
+		that starts at a breakpoint ends in backward Euler steps; one that a latch or a comparator makes inside the circuit
+		does not. A smooth signal never turns twice in two steps. One backward Euler step ends it: its rate is (q - q1) / h.
+		A rate below RELTOL times the circuit's largest of its kind is left alone.
+	*/
+	#rings() {
+		const { abstol, vntol, reltol } = this.options;
+		const [now, before, earlier] = this.#states;
+		let current = abstol;
+		let voltage = vntol;
+		for (let index = 0; index < this.#state_kinds.length; index++) {
+			const rate = reltol * Math.abs(before[index * 2 + 1]);
+			if (this.#state_kinds[index] === "flux") voltage = Math.max(voltage, rate);
+			else current = Math.max(current, rate);
+		}
+		for (let index = 0; index < this.#state_kinds.length; index++) {
+			const slot = index * 2 + 1;
+			const rate = before[slot];
+			if (Math.abs(rate) <= (this.#state_kinds[index] === "flux" ? voltage : current)) continue;
+			if (now[slot] * rate < 0 && earlier[slot] * rate < 0 && Math.min(Math.abs(now[slot]), Math.abs(earlier[slot])) > 0.5 * Math.abs(rate)) return true;
+		}
+		return false;
 	}
 
 	/*

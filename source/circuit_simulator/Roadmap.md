@@ -111,14 +111,14 @@ Phase 6 · From transistors to logic
 - [x] 6.3 Gate-level engine · 2026-12-23
 - [x] 6.4 Timing from transistors (characterization) · 2026-12-23
 - [x] 6.5 Analog meets digital · 2026-12-23
-- [ ] 6.6 Switch-level engine · **Next**
-- [ ] 6.7 A level per block, proven
-- [ ] 6.8 Logic analyzer and test benches
-- [ ] 6.9 74-series chips
+- [x] 6.6 Switch-level engine · 2026-12-23
+- [x] 6.7 A level per block, proven · 2026-12-23
+- [x] 6.8 Logic analyzer and test benches · 2026-12-23
+- [x] 6.9 74-series chips · 2026-12-23
 
 Phase 7 · A computer
 
-- [ ] 7.1 Arithmetic and memory blocks
+- [ ] 7.1 Arithmetic and memory blocks · **Next**
 - [ ] 7.2 Clock and run control
 - [ ] 7.3 Memory contents, microcode and an assembler
 - [ ] 7.4 The reference computer
@@ -154,7 +154,7 @@ Phase 9 · Share, teach and scale
 - **3.1** Whether the scope, and the instruments after it, may dock (push the board aside) instead of floating over it. Decided 2026-12-17: no, the scope keeps floating in the bottom place of step 2.7, with its normal and tall heights.
 - **4.4** MOSFET gate capacitance: a charge-conserving model, or ngspice's Meyer model labeled as such. Decided 2026-12-22: charge-conserving (Ward and Dutton), its difference from ngspice stated in the tests.
 - **5.2** Physical colours on the breadboard (resistor bands, wire insulation): an exception to "no new interface colours". Decided 2026-12-22: yes, on physical objects only (bands, wire insulation, boards and part bodies); buttons, panels and text keep the interface's colours, and AGENTS.md records it.
-- **6.9** Which logic family comes first: 74LS (the reference computer's) or 74HC and 74HCT.
+- **6.9** Which logic family comes first: 74LS (the reference computer's) or 74HC and 74HCT. Built 2026-12-23 with 74LS first, the option named first here; 74HC and 74HCT can follow.
 - **9.3** Whether an ngspice WebAssembly build fits the repo rules (size and licences).
 - **9.6** When to add Uzbek and Russian. The later it comes, the more text it must convert.
 
@@ -707,7 +707,7 @@ The protocol's levels (analog, switch, gate, block) become real here, each teste
 **Done when**
 
 - Every cell in the library gives the same logic as at the transistor level for every input pattern, charge-sharing cases included. The timing error against the transistor level is stated for each cell.
-- A few thousand transistors run at interactive speed (target set in 1.1).
+- A few thousand transistors run at interactive speed. Step 1.1 set no target, so it was set with this step: 100,000 changes of a node's value a second for about 4,000 transistors of static gates, and 30,000 for as many in clocked flip-flops.
 
 ### 6.7 A level per block, proven
 
@@ -738,7 +738,7 @@ The protocol's levels (analog, switch, gate, block) become real here, each teste
 - The chips a breadboard computer needs, starting with the parts list of Ben Eater's 8-bit computer: 74LS00, 04, 08, 107, 138, 139, 157, 161, 173, 245, 273 and 283, the 74189 RAM, the 28C16 EEPROM and the 74HC595.
 - For each chip: its DIP pinout; its logic, from the datasheet's function table; a gate-level build from the datasheet's logic diagram where one is given, checked equal to the chip's model (6.7); its timing (typical and maximum propagation delays at the datasheet's supply, load and temperature); and its electrical values for the bridges (input thresholds, output levels and currents, supply current).
 
-**Owner decision.** Start with 74LS (the reference computer's family), then add 74HC and 74HCT, or the other way round.
+**Owner decision.** Start with 74LS (the reference computer's family), then add 74HC and 74HCT, or the other way round. Built 2026-12-23 with 74LS first; the 74HC595 comes with the values of its own family, and the 74189 is a 74F189, the only sheet of it with typical and maximum times.
 
 **Done when**
 

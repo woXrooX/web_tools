@@ -584,6 +584,15 @@ function tests(lookup) {
 				says("Its duty cycle", astable, "52.38 %", /formula 52\.38.% \(−0\.\d\d %\)$/.test(oscillator.duty), oscillator.duty);
 				says("Its high time", astable, "762.3 µs", /formula 762\.3.µs \(\+0\.\d\d %\)$/.test(oscillator.high), oscillator.high);
 				says("Its capacitor", astable, "between 1/3 and 2/3 of 5 V", Math.abs(astable.high[1] - 10 / 3) < 0.02 && Math.abs(astable.low[1] - 5 / 3) < 0.02, units.format(astable.low[1], "volt", 3) + " to " + units.format(astable.high[1], "volt", 3));
+				// The wire colours' scale goes by the nets: what is inside a 555's model has kilovolts.
+				let [on_nets, inside] = [0, 0];
+				const nets = circuit.net_nodes(astable.board.compiled.whole);
+				for (let node = 1; node < astable.board.compiled.netlist.node_count; node++) {
+					const volts = Math.abs(astable.board.engine.voltage(node));
+					if (nets.has(node)) on_nets = Math.max(on_nets, volts);
+					else inside = Math.max(inside, volts);
+				}
+				checks.push(check("The largest voltage of a net, and of what is inside the 555", Math.abs(on_nets - 5) < 1e-6 && inside > 1000, units.format(on_nets, "volt", 3) + ", " + units.format(inside, "volt", 3), "5 V, over 1 kV"));
 				const monostable = run("monostable", 0, 6e-3, 5e-6);
 				const pulse = monostable.board.reading("U1");
 				says("The pulse's length", monostable, "1.1 ms", /^1\.(100|101).ms\nformula 1\.100.ms \([+−]0\.0\d %\)$/.test(pulse.high), pulse.high);

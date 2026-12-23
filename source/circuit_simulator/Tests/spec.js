@@ -8,8 +8,10 @@
 	The examples: each opens with no repair, compiles with nothing open or lone, passes the structural checks with no
 	warning, and simulates; the numbers their words state are the simulation's (example 1's 20.4 mA, example 2's 63 %
 	after 1 ms, example 3's 16.3 mA, whose two views draw the same connections, example 4's sums and its gates' 8.2 ns, example
-	5's 5 V, 7.5 V and 2.5 mA); the forward voltages the spec gives are the engine's.
-	Blocks (roadmap step 6.1): where its words put a block's pins, the tool does; its own gates open by the types it lists.
+	5's 5 V, 7.5 V and 2.5 mA, example 6's count from 0 to 9, a step each 500 ms); the forward voltages the spec gives are the engine's.
+	Blocks (roadmap step 6.1): where its words put a block's pins, the tool does; its own gates and chips open by the types it lists, with
+	their pins where it says, on the grid and on a breadboard.
+	Behavior and test vectors (steps 6.7 to 6.9): each line its words give is one that the tool reads, and does what they say.
 	Drift: each example written with drifted names and forms opens as the same circuit, with every repair listed; names
 	several types share, unknown types and keys, unreadable text and values given twice are left out and listed; files
 	with the real names open with no note; Open and Paste recognize the format's name written another way.
@@ -36,6 +38,10 @@ function tests(lookup) {
 	const engine_class = lookup("Engine");
 	const blocks = lookup("Blocks");
 	const logic_class = lookup("Logic");
+	const levels = lookup("Levels");
+	const behavior = lookup("Behavior");
+	const vectors = lookup("Vectors");
+	const families = lookup("Families");
 	const check = (label, passed, value, limit) => ({ label: label, value: value, limit: limit, unit: "none", passed: passed });
 	const same = (label, value, expected) => check(label, value === expected, value, expected);
 	const copy = (value) => JSON.parse(JSON.stringify(value));
@@ -201,6 +207,12 @@ function tests(lookup) {
 			settings: { rate: 0.001 }
 		}
 	];
+	// The sixth, its chip and its block by their names, and the parts around them by others: the rest of it as it is.
+	const counter = copy(spec.examples[5].circuit);
+	const other_names = { U1: { type: "74LS161A" }, X1: { type: "nine" }, IN1: { type: "Logic button" }, U2: { type: "inverter" }, CLK1: { type: "clk", values: { freq: "2 Hz" } } };
+	for (const part of counter.parts)
+		if (Object.hasOwn(other_names, part.id)) Object.assign(part, other_names[part.id]);
+	drifted.push(counter);
 
 	return [
 		{
@@ -309,9 +321,13 @@ function tests(lookup) {
 				let boards_named = text.includes("default `" + JSON.stringify(settings.shown) + '`');
 				for (const type of breadboard.order) boards_named = boards_named && text.includes("  - `" + type + "`: ") && breadboard.type_named(type) === type;
 				for (const word of breadboard.jumper_colors.concat(circuit.views)) boards_named = boards_named && text.includes('`' + JSON.stringify(word) + '`');
+				const drifted = spec.drift.types.concat(spec.drift.blocks, spec.drift.shared);
+				const missing = [];
+				for (const name of drifted)
+					if (!text.includes('`' + JSON.stringify(name) + '`')) missing.push(name);
 				return [
 					check("Rotation and flip, in its words, are Parts.place's", text.includes(words) && text.includes("(dx, dy) becomes (-dx, dy)") && turns === 24, turns + " of 24 points", "24 of 24 points"),
-					same("Sections", headings.join(" | "), ["## How to answer", "## Document", "## Grid and coordinates", "## Wires and connections", "## Part types", "## Values", "## Logic", "## Blocks", "## Probes", "## Notes", "## Settings", "## Breadboards", "## Sweeps", "## Checks", "## What the loader does", "## Making a good circuit", "## Examples"].join(" | ")),
+					same("Sections", headings.join(" | "), ["## How to answer", "## Document", "## Grid and coordinates", "## Wires and connections", "## Part types", "## Values", "## Logic", "## Blocks", "## Behavior and test vectors", "## Probes", "## Notes", "## Settings", "## Breadboards", "## Sweeps", "## Checks", "## What the loader does", "## Making a good circuit", "## Examples"].join(" | ")),
 					same("Type sections", text.split('\n').filter((line) => /^### `/.test(line)).length, Object.keys(parts.types).length),
 					same("Title", text.split('\n')[0], "# circuit_simulator circuit format, version " + circuit.version),
 					check("The document's shape opens as a circuit", Boolean(shape) && circuit.recognized(shape) && circuit.read(shape).notes.length === 0, shape ? JSON.stringify(shape) : "none", "recognized, no notes"),
@@ -321,7 +337,8 @@ function tests(lookup) {
 					check("Breadboards, and the ways they are named", boards_named, boards_named ? "all" : "missing", "every type, colour and view"),
 					check("E series", series.names.every((name) => text.includes("`\"" + name + "\"`")), series.names.join(", "), "Series.names"),
 					same("Narrow no-break spaces", (text.match(/\u202F/g) || []).length, 0),
-					check("Every drift example is in it", spec.drift.types.concat(spec.drift.shared).every((name) => text.includes("`\"" + name + "\"`")), spec.drift.types.concat(spec.drift.shared).join(", "), "Spec.drift"),
+					check("Every drift example is in it", drifted.length > 0 && !missing.length, missing.length ? "not there: " + missing.join(", ") : drifted.join(", "), "Spec.drift"),
+					check("As many examples as it says", text.includes(["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight"][spec.examples.length] + " small circuits."), spec.examples.length, "in words, before them"),
 					same("Download .md: front matter, then the spec", skill, front + text),
 					check("The skill's name and description", /^[a-z0-9-]+$/.test(spec.skill_name) && spec.skill_description.length <= 1024 && !/[<>]/.test(spec.skill_description), spec.skill_name, "kebab-case, a description under 1024 characters")
 				];
@@ -446,6 +463,47 @@ function tests(lookup) {
 						checks.push(states(example.title, example, "note", "X1 gives " + units.format(volts[0], "volt", 3) + " and X2, whose R2 is 3 kΩ, " + units.format(volts[1], "volt", 3)));
 						continue;
 					}
+					if (example === spec.examples[5]) {
+						const { logic } = run.engine.coupling;
+						// The number on DS1's wire, X while a bit of it is no 0 or 1. Its bits come lowest first.
+						const shown = () => {
+							let number = 0;
+							let weight = 1;
+							for (const { net } of circuit.probe_terms(compiled, { x: 38, y: 6 }).bits) {
+								const level = logic_class.values[logic.nets[net]];
+								if (level !== '0' && level !== '1') return 'X';
+								number += Number(level) * weight;
+								weight *= 2;
+							}
+							return String(number);
+						};
+						const wait = (seconds) => logic.advance(logic.now + logic_class.to_ticks(seconds));
+						let period = NaN;
+						for (const part of read.document.parts)
+							if (part.id === "CLK1") period = 1 / part.values.frequency;
+						wait(4 * period);
+						checks.push(same(example.title + ": before the clear", shown(), 'X'));
+						logic.set_input("IN1", '1');
+						wait(period / 5);
+						checks.push(same(example.title + ": while IN1 is held", shown(), '0'));
+						logic.set_input("IN1", '0');
+						const counted = [];
+						const low_at = [];
+						for (let step = 0; step < 21; step++) {
+							wait(period);
+							counted.push(shown());
+							if (logic_at(run, 38, 12) !== '0') continue;
+							if (!low_at.includes(shown())) low_at.push(shown());
+						}
+						checks.push(same(example.title + ": a period later, and so on", counted.join(' '), "1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1"));
+						checks.push(states(example.title, example, "words", "from 0 to 9 and round again, a step each " + units.format(period, "second")));
+						checks.push(states(example.title, example, "note", "from 0 to 9, twice a second"));
+						checks.push(states(example.title, example, "words", "while that number is " + low_at.join(", ") + " its nNINE is 0"));
+						blocks.bind(read.document.blocks);
+						const { result } = levels.finish(levels.test(read.document, "block:B1", "behavior"));
+						checks.push(same(example.title + ": rows of B1's vectors, and those that fail", result ? result.rows.length + ", " + result.failed : "none", "16, 0"));
+						continue;
+					}
 					run.engine.start_transient(10e-6);
 					const transient = run.engine.advance(10e-3);
 					checks.push(same(example.title + ": 10 ms of transient", transient.ok ? "ran" : transient.message, "ran"));
@@ -497,6 +555,10 @@ function tests(lookup) {
 				checks.push(same("Divider, drifted: the same circuit", kept(fifth.document), kept(reopen(spec.examples[4].circuit).document)));
 				for (const [label, words] of [["Block by its name", "X1 “Divider” as Divider"], ["Block by its id", "X2 “block” as Divider"], ["In the block", "Divider: R1 “res” as Resistor"], ["A port's name", "Divider: PORT1"]])
 					checks.push(has_note("Divider, drifted: " + label, fifth.notes, words));
+				const sixth = reopen(drifted[5]);
+				checks.push(same("Counter chip, drifted: the same circuit", kept(sixth.document), kept(reopen(spec.examples[5].circuit).document)));
+				for (const [label, words] of [["A chip by its name", "U1 “74LS161A” as library:74ls161"], ["A block by its name", "X1 “nine” as Nine"], ["Value name", "CLK1 “freq” as frequency"]])
+					checks.push(has_note("Counter chip, drifted: " + label, sixth.notes, words));
 				const run = simulate(second.document);
 				checks.push(same("RC low-pass filter, drifted: operating point", run.operating.ok ? "found" : run.operating.message, "found"));
 
@@ -519,6 +581,19 @@ function tests(lookup) {
 				checks.push(has_note("Unreadable text: its default, with why", refused.notes, "R1 resistance (“4,7k”: " + units.read("4,7k", "ohm").problem.replace(/\.$/, '') + ')'));
 				checks.push(has_note("A state that is not true or false: its default", refused.notes, "S1 closed"));
 				checks.push(has_note("Quarter turns outside 0 to 3", refused.notes, "brought within one turn: V2 45 as 1"));
+				// One of the tool's own blocks by a name, as some file might write it, and what it may not be.
+				for (const [given, wanted] of [["74ls00", "library:74ls00"], ["74LS161", "library:74ls161"], ["library:74LS00", "library:74ls00"], ["CMOS inverter", "library:cmos_inverter"], ["74LS999", "none"]]) {
+					const { document: read, notes } = reopen({ format: circuit.format, version: circuit.version, parts: [{ id: "X1", type: given, x: 0, y: 0 }] });
+					const [part] = read.parts;
+					const found = part ? blocks.library(wanted) : null;
+					checks.push(check("One of the tool's own, by “" + given + '”', part ? Boolean(found) && blocks.find(read, blocks.id_of(part.type)).name === found.name : wanted === "none", notes.join(' ') || "no note", wanted === "none" ? "left out" : wanted));
+				}
+				// A level that is none, and a pin of a package that has the name of no port.
+				const block = { id: "B1", name: "Test", parts: [{ id: "PORT1", type: "port", x: 0, y: 2, rotation: 2, name: 'A', values: { direction: "input", slot: 1 } }], wires: [], package: { pins: ['A', 'Q', null, null], rows: 3 } };
+				const odd = reopen({ format: circuit.format, version: circuit.version, parts: [{ id: "X1", type: "block:B1", x: 0, y: 0, level: "fast" }], blocks: [Object.assign({ level: "quick" }, block)] });
+				checks.push(has_note("Levels that are none", odd.notes, "mean nothing here and were left out: Test level, X1 level"));
+				checks.push(has_note("A package's pin with the name of no port", odd.notes, "connected to nothing: Test Q."));
+				checks.push(same("They run as drawn", JSON.stringify([odd.document.blocks[0].level, odd.document.parts[0].level]), "[null,null]"));
 				const resistor = (resistance) => JSON.stringify(Object.assign(parts.create("resistor", 0, 0, []).values, { resistance: resistance }));
 				checks.push(same("Kept parts", refused.document.parts.map((part) => part.id + ' ' + JSON.stringify(part.values)).join(", "), "R1 " + resistor(1000) + ", V2 " + JSON.stringify(parts.create("pulse_voltage", 0, 0, []).values) + ", R2 " + resistor(100) + ", S1 {\"closed\":false}"));
 
@@ -623,6 +698,117 @@ function tests(lookup) {
 					}
 					checks.push(same("The inverter" + (level ? " from its tables" : '') + ": out, for 0 V and 5 V in", outputs.join(", "), "5, 0"));
 				}
+				return checks;
+			}
+		},
+		{
+			id: "spec_chips",
+			group: "Format for AI",
+			title: "The chips are as the spec's words have them",
+			about: "The spec has a line for each of the tool's 74-series chips, with its pins in the order of their numbers. Each opens by the type and the name in its line, with no more to say, its pins on the grid where the line says; and on a breadboard they are in the holes that the words on breadboards give: the first half to the right along row E, the second back along row F, those of the 28C16 from row B and in row F.",
+			run: () => {
+				const checks = [];
+				const text = spec.text();
+				const listed = new Map();
+				for (const line of text.split('\n')) {
+					const found = /^ {2}- `"(library:[a-z0-9]+)"`, (\S+): (.*) Pins 1 to (\d+): (.*)\.$/.exec(line);
+					if (found) listed.set(found[1], { name: found[2], about: found[3], count: Number(found[4]), pins: found[5] });
+				}
+				const chips = [];
+				for (const type of blocks.library_types())
+					if (blocks.library(type).package) chips.push(type);
+				checks.push(same("Chips listed", Array.from(listed.keys()).join(", "), chips.join(", ")));
+				checks.push(check("Where they go on a breadboard", text.includes("the first half of its pins goes right along row E, and the second half comes back along row F.") && text.includes("with its pin 1 in row B, its pin 24 is in row F."), "in its words", "in its words"));
+				for (const [type, { name, about, count, pins }] of listed) {
+					const wide = type === "library:28c16";
+					const wrong = [];
+					if (about !== blocks.library(type).about.replaceAll('\n', ' ')) wrong.push("what it does");
+					const { document, notes } = reopen({ format: circuit.format, version: circuit.version, name: name, boards: [{ id: "BB1", type: "bb830" }], parts: [{ id: "U1", type: type, x: 10, y: 10, place: { hole: wide ? "B20" : "E20" } }] });
+					const by_name = reopen({ format: circuit.format, version: circuit.version, name: name, parts: [{ id: "U1", type: name, x: 10, y: 10 }] });
+					if (notes.length) wrong.push(notes.join(' '));
+					if (by_name.document.parts.length !== 1 || by_name.document.parts[0].type !== document.parts[0].type) wrong.push("another by its name");
+					blocks.aside(() => {
+						blocks.bind(document.blocks);
+						const [part] = document.parts;
+						const names = parts.pin_names(part);
+						const places = parts.terminals(part);
+						const holes = [];
+						for (const { lead, terminal, hole } of circuit.compile(document).bench.leads) {
+							const [x, y] = terminal === null ? [NaN, NaN] : places[terminal];
+							const along = lead < count / 2 ? lead : count - 1 - lead;
+							const wanted = (lead < count / 2 ? wide ? 'B' : 'E' : 'F') + (20 + along);
+							const found = hole ? breadboard.hole_label(document, hole) : "no hole";
+							if (found !== wanted) wrong.push("pin " + (lead + 1) + " in " + found + ", not " + wanted);
+							holes[lead] = names[terminal] + " (" + (x - 10) + ", " + (y - 10) + ')';
+						}
+						if (holes.join(", ") !== pins || holes.length !== count) wrong.push(holes.join(", "));
+					});
+					checks.push(check(name + ", " + count + " pins", !wrong.length, wrong[0] || "as its line says", "as its line says"));
+				}
+				return checks;
+			}
+		},
+		{
+			id: "spec_behavior",
+			group: "Format for AI",
+			title: "Behavior and test vectors are as the spec's words have them",
+			about: "The behavior it prints is the 74LS161A's own, and each line that its words give reads for a block with pins of those names. What they say of them holds: a sum keeps its carry, an output without a value is unknown, one that lets go is Z, a clear below an edge wins, and an output without a delay changes at once. Its vectors use each thing that its words name for a row; one that is wrong fails. The limits, families and numbers of bits are the code's.",
+			run: () => {
+				const checks = [];
+				const text = spec.text();
+				const words = text.slice(text.indexOf("\n## Behavior and test vectors\n"), text.indexOf("\n## Probes\n"));
+				checks.push(check("The text of the 74LS161A", words.includes("\n```\n" + blocks.library("library:74ls161").behavior.trim() + "\n```\n"), "in it", "in it"));
+				checks.push(check("Limits", words.includes("at most " + behavior.text_limit + " characters, with") && words.includes("at most " + vectors.text_limit + " characters. Its first line") && words.includes("at most " + behavior.most_bits + " bits and a memory at most " + behavior.most_words + " words"), [behavior.text_limit, vectors.text_limit, behavior.most_bits, behavior.most_words].join(", "), "the code's"));
+				const quoted = [];
+				for (const name of families.names()) quoted.push('`' + name + '`');
+				checks.push(check("Families", words.includes("`family` says what its pins are to a voltage: " + quoted.join(", ") + ", the first without this line."), quoted.join(", "), "Families.names"));
+				// Each line that its words give, in a text, for a block with pins of those names.
+				const [IN, OUT, BOTH] = ["input", "output", "both"];
+				const reads = (given, pins, around = given) => {
+					const list = [];
+					for (const [name, direction, width = 1] of pins) list.push({ name: name, width: width, direction: direction });
+					const { problem } = behavior.read(around, list);
+					checks.push(check('`' + given.split('\n')[0] + '`', words.includes('`' + given + '`') && !problem, problem || (words.includes('`' + given + '`') ? "in it, and it reads" : "not in it"), "in it, and it reads"));
+				};
+				reads("register Q[3..0]", [["CLK", IN], ['Y', OUT, 4]], "register Q[3..0]\non rising CLK: Q = Q + 1\nY = Q");
+				reads("register Q[3..0] = 0", [["CLK", IN], ['Y', OUT, 4]], "register Q[3..0] = 0\non falling CLK: Q = Q + 1\nY = Q");
+				reads("memory M[16][7..0]", [['A', IN, 4], ['D', IN, 8], ["nWE", IN], ['Y', OUT, 8]], "memory M[16][7..0]\nif !nWE: M[A] = D\nY = M[A]");
+				reads("Y = nOE ? Z : Q", [["nOE", IN], ['Q', IN], ['Y', OUT]]);
+				reads("{CO, S} = A + B + CI", [['A', IN, 4], ['B', IN, 4], ["CI", IN], ["CO", OUT], ['S', OUT, 4]]);
+				reads("sum = A + B", [['A', IN, 4], ['B', IN, 4], ['Y', OUT]], "sum = A + B\nY = sum == 5 | sum == 0b0101 | sum > 0x0F");
+				reads("delay CLK to QA, QB: tPLH 13 ns 24 ns, tPHL 18 ns 27 ns", [["CLK", IN], ["QA", OUT], ["QB", OUT]], "register Q[1..0]\non rising CLK: Q = Q + 1\n{QB, QA} = Q\ndelay CLK to QA, QB: tPLH 13 ns 24 ns, tPHL 18 ns 27 ns");
+				reads("output QA: VOH 3.4 V at 0.4 mA, VOL 0.35 V at 8 mA, IOS 60 mA", [['A', IN], ["QA", OUT]], "family 74LS\nQA = A\noutput QA: VOH 3.4 V at 0.4 mA, VOL 0.35 V at 8 mA, IOS 60 mA");
+				for (const operator of ['!', '~', '&', '|', '^', '+', '-', "<<", ">>", '<', "<=", '>', ">=", "==", "!=", "&&", "||"]) {
+					const alone = operator === '!' || operator === '~';
+					reads(operator, [['A', IN, 4], ['B', IN, 4], ['Y', OUT, 8]], alone ? "Y = " + operator + 'A' : "Y = A " + operator + " B");
+				}
+				// A block of a behavior alone, with ports of those names, and what its test vectors say.
+				const test = (given, pins, table) => {
+					const project = circuit.empty();
+					const ports = [];
+					for (const [name, direction, width = 1] of pins) {
+						const port = parts.create("port", 0, 2 * ports.length, ports);
+						port.name = width > 1 ? name + '[' + (width - 1) + "..0]" : name;
+						Object.assign(port.values, { direction: direction, slot: ports.length + 1 });
+						ports.push(port);
+					}
+					project.blocks.push({ id: "B1", name: "Test", parts: ports, wires: [], behavior: given, vectors: table, level: "behavior" });
+					const { document, notes } = reopen(Object.assign({ format: circuit.format, version: circuit.version }, project));
+					blocks.bind(document.blocks);
+					const { result, problem } = levels.finish(levels.test(document, "block:B1", "behavior"));
+					return notes.concat(problem || []).join(' ') || result.rows.length + " rows, " + result.failed + " wrong";
+				};
+				checks.push(same("A sum keeps its carry", test("{CO, S} = A + B + CI", [['A', IN, 4], ['B', IN, 4], ["CI", IN], ["CO", OUT], ['S', OUT, 4]], "A B CI CO S\n15 1 0 1 0\n15 15 1 1 15\n7 8 0 0 15"), "3 rows, 0 wrong"));
+				// An output without a value where A is 0 is X there, which no 0 or 1 of a table is.
+				checks.push(same("An output without a value is unknown", [test("if A: Y = 1", [['A', IN], ['Y', OUT]], "A Y\n1 1\n0 0"), test("if A: Y = 1", [['A', IN], ['Y', OUT]], "A Y\n1 1\n0 1"), test("if A: Y = 1", [['A', IN], ['Y', OUT]], "A Y\n1 1\n0 X")].join("; "), "2 rows, 1 wrong; 2 rows, 1 wrong; 2 rows, 0 wrong"));
+				const counting = "register Q[3..0]\non rising CLK: Q = Q + 1\nif !nCLR: Q = 0\nY = nOE ? Z : Q";
+				const pins = [["CLK", IN], ["nCLR", IN], ["nOE", IN], ['Y', OUT, 4]];
+				// What its words name for a row: a pulse, X at an input, which makes two rows of the first, and at an output, Z, a calculation, repeat and loop.
+				const table = "CLK nCLR nOE Y\nC X 0 X\nC 0 0 0\nrepeat(16) C 1 0 ((n + 1) % 16)\n0 1 1 Z\nloop(n, 3)\nC 1 0 (n + 1)\nend loop";
+				checks.push(same("Everything that a row may have", test(counting, pins, table), "23 rows, 0 wrong"));
+				checks.push(same("The same with a 7 for the Z", test(counting, pins, table.replace("0 1 1 Z", "0 1 1 7")), "23 rows, 1 wrong"));
+				checks.push(same("bits(4, n), the highest first", test("Y = {D, C, B, A}", [['D', IN], ['C', IN], ['B', IN], ['A', IN], ['Y', OUT, 4]], "D C B A Y\nloop(n, 16)\nbits(4, n) (n)\nend loop"), "16 rows, 0 wrong"));
+				checks.push(same("A pin that works both ways", test("B = OE ? A : Z\nY = B", [["OE", IN], ['A', IN], ['B', BOTH], ['Y', OUT]], "OE A B B_out Y\n1 0 Z 0 0\n1 1 Z 1 1\n0 0 1 1 1\n0 1 0 0 0"), "4 rows, 0 wrong"));
 				return checks;
 			}
 		},

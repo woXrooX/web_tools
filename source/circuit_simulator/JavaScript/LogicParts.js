@@ -4,9 +4,9 @@
 
 	They are types as Parts.js lists them, added to Parts.types, Parts.order and Packages.types here. What is theirs:
 	- level: 3. pins, leads, terminals, box and caption are functions of the part, since some follow its values.
-	- logic: { roles(part), parts(part, nets) }. roles: what each pin is to the logic, "in", "out", "pull" (a weak driver)
-	  or null for one that only joins wires. parts: the part as Logic.js takes it, one or more, from the logic nets of
-	  each pin's bits, the least significant first.
+	- logic: { roles(part), parts(part, nets, heard) }. roles: what each pin is to the logic, "in", "out", "pull" (a weak driver),
+	  "both" for one of a block that works either way, or null for one that only joins wires. parts: the part as Logic.js takes it, one or more, from the logic nets of
+	  each pin's bits, the least significant first; heard: the nets that its inputs are on, which differ from those where a pin works both ways.
 	- widths(part): how many bits each pin has, 0 for any; joins(part): what a splitter joins, [[pin, bit, other pin, its
 	  bit]] (both in Buses.js).
 	- card: whose times it has, a key of Models.logic.parts.
@@ -102,13 +102,16 @@ class LogicParts {
 	}
 
 	// What a timing rule that was broken says (Logic.warnings): part, the part as simulated.
-	static warning_text(part, { rule, pin, value, limit, time }) {
+	static warning_text(part, warning) {
+		if (BehaviorBlocks.runs(part)) return BehaviorBlocks.warning_text(part, warning);
+		const { rule, pin, value, limit, time } = warning;
 		const names = Parts.pin_names(part);
 		// The inputs of the logic part and the pins of the drawn one: set and reset come after the outputs (#define_storage), and stand at 1 inside where they are not drawn.
 		const inputs = [];
 		for (const [index, role] of Parts.types[part.type].logic.roles(part).entries())
 			if (role === "in") inputs.push(names[index]);
-		const name = inputs[pin];
+		// One with R̅ alone has it in the place after S̅'s.
+		const name = inputs[Math.min(pin, inputs.length - 1)];
 		const clock = part.type === "logic_d_latch" ? "E's falling edge" : "the clock's edge";
 		const pulse = name === "Clock" ? "its clock" : "its " + name;
 		const lasted = Units.format(value, "second", 3);
@@ -119,24 +122,27 @@ class LogicParts {
 		if (rule === "hold") return part.id + ": " + name + " changed " + lasted + " after " + clock + ", at t = " + Units.format(time, "second", 6) + ". It must stay for " + least + " after it (hold time)." + after;
 		if (rule === "removal") return part.id + ": " + name + " was let go " + lasted + " before " + clock + when + ". It must be at 1 for " + least + " before it (removal time)." + after;
 		if (rule === "width") return part.id + ": a pulse of " + lasted + " on " + pulse + " ended" + when + ". The shortest it takes is " + least + '.' + after;
+		if (rule === "between") return part.id + ": " + name + " changed while its clock was unknown (X), on its way to the edge" + when + ". Nobody knows whether the edge took it as it was before or after." + after;
 		return part.id + ": S̅ and R̅ were let go together" + when + ", so nobody knows which state it keeps." + after;
 	}
 
 	/*
 		The logic of a compiled circuit (Circuit.compile), as Logic.js takes it, and the bridges between it and the voltages.
 		given: { parts, the gate-level ones; pins: Map(part id -> for each pin the nets of its bits, by their roots);
-		node(part, pin, root): the node at that pin, or -1 where the net has no voltage; ground: Set(roots); supply(part):
-		the root of the net that supplies it, or null; driven(root): whether a source drives that net; add_node(root): a new
-		node, for a net or for none }.
+		node(part, pin, root): the node at that pin, or -1 where the net has no voltage; ground: Set(roots); supply(part): { root,
+		name }, the net that supplies it, root null when there is none, name null for one on a pin; driven(root): whether a source drives that net; add_node(root): a new
+		node, for a net or for none; temperature, in kelvin; switches: what runs as switches (roadmap step 6.6), as SwitchNetwork takes it, or null }.
 		Returns null without such parts, else { netlist, elements, sources, pins, nets, supplies, supply_of, undriven }: netlist, Logic.js's;
 		elements: Map(part id -> its bridges, elements of the analog engine), each on a net of the logic of its own; sources:
 		the ideal supplies that had to go in, as elements; pins: Map(part id -> for each pin { role, nets, nodes, bridges },
 		a list by its bits each, -1 or null for none); nets: Map(root -> its logic net); supplies: [{ name, root, node, implied,
 		drawn }], implied when no source drives it, drawn when parts with voltages are on it; supply_of: Map(part id -> its supply); undriven: [{ part, pin, name }],
-		the inputs of gates and latches on a wire that nothing drives.
+		the inputs of gates and latches on a wire that nothing drives; unsupplied: Set(the instances that run as switches and have no supply);
+		pinned: Set(the ids of the instances that a pin of theirs supplies, which carries what their bridges take); levels: Map(node -> the levels that its net is read by,
+		those of a part on it whose family is not 74HC).
 	*/
 	static netlist(given) {
-		if (!given.parts.length) return null;
+		if (!given.parts.length && !given.switches) return null;
 		const nets = new Map();
 		let count = 0;
 		const net_of = (root) => {
@@ -147,25 +153,52 @@ class LogicParts {
 		const constant = (name, value, net) => parts.push({ id: name, kind: "constant", inputs: [], outputs: [net], values: value });
 		let zero = -1;
 		const supplies = [];
-		const supply_of = this.#supplies(given, supplies);
+		const supply_at = this.#supplies(given, supplies);
+		const supply_of = new Map();
+		// A chip that nothing supplies gets an ideal supply. A block that stands for transistors has its supply on a pin, or from a power symbol inside it, and without one there it is dead, as they would be.
+		const pinned = new Set();
+		for (const part of given.parts) {
+			const { supply: pin } = Parts.logic_of(part);
+			const { root, name } = given.supply(part);
+			if (pin >= 0) {
+				pinned.add(part.id);
+				supply_of.set(part, supply_at(root, "of " + part.id, false, given.node(part, pin, root)));
+			}
+			else supply_of.set(part, supply_at(root, name || BehaviorBlocks.supply_name, !GateBlocks.runs(part)));
+		}
+		const switches = given.switches ? new SwitchNetwork(given, supply_at) : null;
+		// The supply of what drives each net.
+		const driven_by = new Map();
 		// A supply's net without a voltage is a 1 to what is wired to it.
 		for (const supply of supplies)
 			if (supply.root !== null && supply.node < 0 && !supply.dead) constant("supply " + supply.name, '1', net_of(supply.root));
 		const bridged = new Map();
 		const pins = new Map();
-		// For the blocks that run from their tables (GateBlocks.js): what else is on each net.
+		// For the blocks that run from their tables (GateBlocks.js): what else is on each net. And those that run from their behavior.
 		const blocks = [];
+		const behaving = [];
 		const on_nets = { card: new Set(), loads: new Map(), bridged: new Set() };
+		const levels = new Map();
 		for (const part of given.parts) {
 			const definition = Parts.types[part.type];
-			const roles = definition.logic.roles(part);
+			const runs = Parts.logic_of(part);
+			const roles = runs.roles(part);
 			const names = Parts.pin_names(part);
 			const supply = supply_of.get(part);
+			const behaves = BehaviorBlocks.runs(part);
+			// What its inputs weigh on a net, whether its times count from the middle of the supply, as a 74HC part's, and the levels it reads by, where they are not 74HC's.
+			const weighs = behaves ? BehaviorBlocks.load(part) : definition.card ? { capacitance: Models.logic.levels.input_capacitance, card: true, levels: null } : null;
 			const bridges = [];
 			const list = [];
+			// What the part itself is wired to: its nets, but for an output on a node of the switches, which has one of its own; and what it reads, which is another one where a pin works both ways.
+			const wired = [];
+			const heard = [];
 			for (let index = 0; index < roles.length; index++) {
 				const role = roles[index];
-				const pin = { role: role, nets: [], nodes: [], bridges: [] };
+				const both = role === "both";
+				const pin = { role: role, nets: [], nodes: [], bridges: [], levels: weighs ? weighs.levels : null };
+				const own = [];
+				const reads = [];
 				const roots = given.pins.get(part.id)[index];
 				for (let bit = 0; bit < roots.length; bit++) {
 					const root = roots[bit];
@@ -173,7 +206,19 @@ class LogicParts {
 					const node = ground ? 0 : given.node(part, index, root, roots.length > 1);
 					let net = -1;
 					let id = null;
-					if (node < 0) net = net_of(root);
+					let inner = -1;
+					let read = -1;
+					if (node < 0) {
+						net = net_of(root);
+						if (role && switches && switches.holds(root)) {
+							if (role === "in" || both) switches.reads(root, Bridges.weight(part, index));
+							if (role !== "in") {
+								inner = count++;
+								switches.drives(root, inner, Object.assign({ supply: supply }, Bridges.way(part, index, this.supply_voltage)));
+							}
+						}
+						else if (role === "out" || both) driven_by.set(net, supply);
+					}
 					else if (role === "in" && ground) {
 						if (zero < 0) {
 							zero = count++;
@@ -186,34 +231,43 @@ class LogicParts {
 						id = part.id + '.' + names[index] + (roots.length > 1 ? bit : '');
 						net = count++;
 						supply.used = true;
-						bridges.push({ id: id, role: role, pin: index, net: net, node: node, supply: supply });
+						bridges.push({ id: id, role: both ? "out" : role, pin: index, bit: bit, net: net, node: node, supply: supply });
 						if (role === "in") parts.push({ id: id, kind: "outside", inputs: [], outputs: [net] });
-						else if (role === "out") on_nets.bridged.add(net);
+						else if (role !== "pull") on_nets.bridged.add(net);
+						if (both) {
+							read = count++;
+							bridges.push({ id: id + SwitchNetwork.read, role: "in", pin: index, bit: bit, net: read, node: node, supply: supply });
+							parts.push({ id: id + SwitchNetwork.read, kind: "outside", inputs: [], outputs: [read] });
+						}
 					}
-					if (definition.card && role) {
-						on_nets.card.add(net);
-						if (role === "in") on_nets.loads.set(net, (on_nets.loads.get(net) || 0) + Models.logic.levels.input_capacitance);
+					if (weighs && role) {
+						if (weighs.levels && node > 0) levels.set(node, weighs.levels);
+						if (weighs.card) on_nets.card.add(net);
+						if (role === "in" || both) on_nets.loads.set(net, (on_nets.loads.get(net) || 0) + weighs.capacitance);
 					}
 					pin.nodes.push(node);
-					pin.nets.push(net);
+					// One that works both ways has what is on its net, whichever way that comes.
+					pin.nets.push(both && node >= 0 ? -1 : net);
 					pin.bridges.push(id);
+					own.push(inner < 0 ? net : inner);
+					reads.push(read < 0 ? net : read);
 				}
 				list.push(pin);
+				wired.push(own);
+				heard.push(reads);
 			}
 			pins.set(part.id, list);
 			bridged.set(part, bridges);
-			const nets_of_pins = [];
-			for (const pin of list) nets_of_pins.push(pin.nets);
 			const outputs = new Set();
 			for (const bridge of bridges)
 				if (bridge.role === "out") outputs.add(bridge.net);
-			for (const element of definition.logic.parts(part, nets_of_pins)) {
+			for (const element of runs.parts(part, wired, heard)) {
 				element.supply = supply.index;
-				if (GateBlocks.runs(part)) {
-					blocks.push({ part: part, element: element, supply: supply, grounded: definition.logic.ground < 0 || given.ground.has(given.pins.get(part.id)[definition.logic.ground][0]) });
+				if (behaves || GateBlocks.runs(part)) {
+					(behaves ? behaving : blocks).push({ part: part, element: element, supply: supply, grounded: runs.ground < 0 || given.ground.has(given.pins.get(part.id)[runs.ground][0]) });
 					const leads = [];
 					for (const output of element.outputs) leads.push(outputs.has(output));
-					if (outputs.size) element.leads = GateBlocks.leads(part, leads);
+					if (outputs.size) element.leads = behaves ? BehaviorBlocks.leads(part, leads) : GateBlocks.leads(part, leads);
 				}
 				else if (definition.card && outputs.size) {
 					const leads = [];
@@ -222,6 +276,10 @@ class LogicParts {
 				}
 				parts.push(element);
 			}
+		}
+		if (switches) {
+			parts.push(...switches.finish(net_of, () => count++, driven_by));
+			for (const [net, farads] of switches.loads()) on_nets.loads.set(net, (on_nets.loads.get(net) || 0) + farads);
 		}
 		if (blocks.length) GateBlocks.connect(blocks, on_nets);
 		// A supply that bridges read or take current from has a node, and an ideal source where nothing drives it.
@@ -234,52 +292,79 @@ class LogicParts {
 		}
 		const supply_ids = new Map();
 		for (const [part, supply] of supply_of) supply_ids.set(part.id, supply);
-		const elements = new Map();
+		if (switches) switches.show(pins, supply_ids, (root) => nets.has(root) ? nets.get(root) : -1);
+		const elements = switches ? switches.elements() : new Map();
 		for (const [part, bridges] of bridged) {
 			const made = [];
-			for (const bridge of bridges) made.push(Object.assign(Bridges.element(part, bridge), { part: part.id }));
+			for (const bridge of bridges) {
+				if (!Parts.types[part.type].card) bridge.levels = levels.get(bridge.node) || null;
+				made.push(Object.assign(Bridges.element(part, bridge), { part: part.id }));
+			}
 			elements.set(part.id, made);
+		}
+		for (const { part } of behaving) {
+			const { supply } = Parts.logic_of(part);
+			const [root] = supply < 0 ? [] : given.pins.get(part.id)[supply];
+			const draw = supply < 0 || given.ground.has(root) ? null : BehaviorBlocks.draw(part, given.node(part, supply, root));
+			if (draw) elements.get(part.id).push(Object.assign(draw, { part: part.id }));
 		}
 		const driven = new Set();
 		for (const element of parts)
 			for (const output of element.outputs) driven.add(output);
 		const undriven = [];
 		for (const part of given.parts) {
-			if (!Parts.types[part.type].card) continue;
+			if (!Parts.types[part.type].card && !BehaviorBlocks.runs(part)) continue;
 			const names = Parts.pin_names(part);
-			for (const [index, { role, nets: bits }] of pins.get(part.id).entries())
-				if (role === "in" && !driven.has(bits[0])) undriven.push({ part: part.id, pin: index, name: names[index] });
+			for (const [index, { role, nets: bits }] of pins.get(part.id).entries()) {
+				let open = false;
+				for (const net of role === "in" ? bits : []) open = open || !driven.has(net);
+				if (open) undriven.push({ part: part.id, pin: index, name: names[index] });
+			}
 		}
-		return { netlist: { nets: count, supplies: listed, parts: parts }, elements: elements, sources: sources, pins: pins, nets: nets, supplies: supplies, supply_of: supply_ids, undriven: undriven, blocks: blocks, on_nets: on_nets };
+		if (switches) {
+			undriven.push(...switches.undriven(driven));
+			for (const id of switches.supplied()) pinned.add(id);
+		}
+		return { netlist: { nets: count, supplies: listed, parts: parts }, elements: elements, sources: sources, pins: pins, nets: nets, supplies: supplies, supply_of: supply_ids, undriven: undriven, blocks: blocks, behaving: behaving, on_nets: on_nets, unsupplied: switches ? switches.unsupplied : new Set(), pinned: pinned, levels: levels };
+	}
+
+	/*
+		The pins of a block that supply it, by their places, -1 for none: what its bridges take from the supply (taken) goes in at the one, and what they send to ground
+		(reading.ground) out at the other, so that a chip's currents add up to nothing. One whose ground pin is not on ground sends it there all the same.
+	*/
+	static through_pins(reading, supply, ground, taken) {
+		if (supply >= 0) reading.terminals[supply] += taken;
+		if (ground < 0 || (reading.volts && reading.volts[ground] !== 0)) return;
+		reading.terminals[ground] -= reading.ground;
+		reading.ground = 0;
 	}
 
 
 	/////////// Helpers
 
-	// Each part's supply among a list of them that it fills (netlist): Map(part -> supply).
+	/*
+		The supplies of a netlist, which it lists in supplies: a function (root, name, ideal, pin) that gives the one of a net, by its root, or by its name for one without a net.
+		ideal: whether it is there though nothing drives it. pin: the node of the pin that a part is supplied by, which on a breadboard with parasitics is not the net's.
+	*/
 	static #supplies(given, supplies) {
-		const of_part = new Map();
 		const known = new Map();
-		for (const part of given.parts) {
-			const block = GateBlocks.runs(part);
-			const name = block ? "of " + part.id : part.values.supply || "VCC";
-			const root = given.supply(part);
-			const key = root === null ? "name:" + name : root;
+		return (root, name, ideal = false, pin = -1) => {
+			const at_net = root === null ? -1 : given.ground.has(root) ? 0 : given.node(null, -1, root);
+			const own = at_net > 0 && pin > 0 && pin !== at_net;
+			const key = root === null ? "name:" + name : own ? "pin:" + pin : root;
 			if (!known.has(key)) {
-				const node = root === null ? -1 : given.ground.has(root) ? 0 : given.node(null, -1, root);
+				const node = own ? pin : at_net;
 				const supply = { index: supplies.length, name: name, root: root, node: node, implied: false, dead: node < 1, drawn: node > 0, used: false, terms: [] };
 				known.set(key, supply);
 				supplies.push(supply);
 			}
-			// A chip that nothing supplies gets an ideal supply. A block has its supply on a pin of its own, and without one it is dead, as its transistors would be.
 			const supply = known.get(key);
-			if (!block && supply.node !== 0) {
+			if (ideal && supply.node !== 0) {
 				supply.implied = supply.node < 0 || !given.driven(root);
 				supply.dead = false;
 			}
-			of_part.set(part, known.get(key));
-		}
-		return of_part;
+			return supply;
+		};
 	}
 
 	// ---- what every part has ----
@@ -290,34 +375,50 @@ class LogicParts {
 		answer: each pin's bits, what its supply gives it and the bridges whose wire nothing holds, or null. ground: the current that leaves it to ground (Circuit.flows).
 	*/
 	static reading(part, measure, volts, logic = null) {
-		const roles = Parts.types[part.type].logic.roles(part);
+		const { roles: roles_of, supply = -1, ground = -1 } = Parts.logic_of(part);
+		const roles = roles_of(part);
 		const names = Parts.pin_names(part);
 		const reading = { voltage: 0, current: 0, power: 0, terminals: [], texts: [], values: logic ? logic.values : null, volts: volts, supply: logic ? logic.supply : null, ground: 0 };
+		// Which pins have a bridge, and what the bridges take from the supply.
+		const bridged = [];
+		let taken = 0;
 		for (let index = 0; index < roles.length; index++) {
 			let current = 0;
-			let bridged = false;
+			bridged.push(false);
 			const id = part.id + '.' + names[index];
 			const bits = logic ? logic.values[index].length : 1;
 			for (let bit = 0; bit < bits; bit++) {
-				const measured = measure(bits > 1 ? id + bit : id);
-				if (!measured) continue;
-				bridged = true;
-				current += measured.current;
-				reading.power += measured.power;
-				// What goes in at a pin and from the supply goes out to ground; a pull-up's goes to the supply.
-				if (part.values.way !== "up") reading.ground += measured.current + (measured.second || 0);
+				const name = bits > 1 ? id + bit : id;
+				// A pin that works both ways has a second bridge, which reads.
+				for (const one of roles[index] === "both" ? [name, name + SwitchNetwork.read] : [name]) {
+					const measured = measure(one);
+					if (!measured) continue;
+					bridged[index] = true;
+					current += measured.current;
+					taken += measured.second || 0;
+					reading.power += measured.power;
+					// What goes in at a pin and from the supply goes out to ground; a pull-up's goes to the supply.
+					if (part.values.way !== "up") reading.ground += measured.current + (measured.second || 0);
+				}
 			}
 			reading.terminals.push(current);
+		}
+		this.through_pins(reading, supply, ground, taken);
+		for (const index of [supply, ground])
+			if (index >= 0 && reading.terminals[index] !== 0) bridged[index] = true;
+		for (let index = 0; index < roles.length; index++) {
+			const id = part.id + '.' + names[index];
+			const current = reading.terminals[index];
 			let text = logic ? Buses.format(logic.values[index]) : '–';
 			// Below the solver's own floors a voltage or a current is no number to show.
-			if (bridged && bits === 1) text += logic && logic.floating.includes(id) ? ", floats" : ", " + Units.readout(Math.abs(volts[index]) < Engine.defaults.vntol ? 0 : volts[index], "volt", 3) + (roles[index] === "in" ? '' : ", " + Units.readout(Math.abs(current) < Engine.defaults.abstol ? 0 : current, "ampere", 3));
+			if (bridged[index] && (!logic || logic.values[index].length === 1)) text += logic && (logic.floating.includes(id) || logic.floating.includes(id + SwitchNetwork.read)) ? ", floats" : ", " + Units.readout(Math.abs(volts[index]) < Engine.defaults.vntol ? 0 : volts[index], "volt", 3) + (roles[index] === "in" ? '' : ", " + Units.readout(Math.abs(current) < Engine.defaults.abstol ? 0 : current, "ampere", 3));
 			reading.texts.push(text);
 		}
 		return reading;
 	}
 
 	static live_rows(part) {
-		const roles = Parts.types[part.type].logic.roles(part);
+		const roles = Parts.logic_of(part).roles(part);
 		const names = Parts.pin_names(part);
 		const rows = [];
 		for (let index = 0; index < roles.length; index++) rows.push({ label: names[index], key: "texts", index: index, unit: "text", measured: true });
@@ -413,7 +514,7 @@ class LogicParts {
 				card: card,
 				source: this.#source(card),
 				quick: ["inputs"],
-				values: [{ key: "inputs", label: "Inputs", unit: "none", initial: 2, choices: [{ value: 2, label: '2' }, { value: 3, label: '3' }, { value: 4, label: '4' }, { value: 8, label: '8' }] }].concat(this.#timing_fields()),
+				values: [{ key: "inputs", label: "Inputs", unit: "none", initial: 2, choices: [{ value: 2, label: '2' }, { value: 3, label: '3' }, { value: 4, label: '4' }, { value: 5, label: '5' }, { value: 8, label: '8' }] }].concat(this.#timing_fields()),
 				terminals: (part) => this.#gate_terminals(part.values.inputs),
 				pins: (part) => this.#letters.slice(0, part.values.inputs).concat(['Y']),
 				box: (part) => [0, -this.#gate_half(part.values.inputs), 6, this.#gate_half(part.values.inputs)],
@@ -594,7 +695,7 @@ class LogicParts {
 
 	static #define_storage() {
 		const start = { key: "start", label: "Starts as", unit: "none", initial: 'U', choices: [{ value: 'U', label: "Unknown", aliases: "x unset undefined" }, { value: '0', label: '0', aliases: "low reset" }, { value: '1', label: '1', aliases: "high set" }], hint: "What it holds when the power comes on. A real one starts either way, so a circuit must set or reset it first: Unknown shows whether yours does." };
-		const controls = { key: "controls", label: "Set and reset pins", unit: "none", initial: "none", choices: [{ value: "none", label: "None", aliases: "hidden" }, { value: "pins", label: "S̅ and R̅", aliases: "shown both" }], hint: "Both act at 0, at once, whatever the clock does: S̅ makes Q 1, R̅ makes it 0. Without the pins they stay at 1 inside, where they do nothing." };
+		const controls = { key: "controls", label: "Set and reset pins", unit: "none", initial: "none", choices: [{ value: "none", label: "None", aliases: "hidden" }, { value: "reset", label: "R̅", aliases: "clear" }, { value: "pins", label: "S̅ and R̅", aliases: "shown both" }], hint: "Both act at 0, at once, whatever the clock does: S̅ makes Q 1, R̅ makes it 0. A pin that is not there stays at 1 inside, where it does nothing." };
 		const initial = (part) => part.values.start;
 		const base = { prefix: 'U', category: "logic", quick: [] };
 		this.types.logic_sr_latch = Object.assign({
@@ -621,12 +722,17 @@ class LogicParts {
 		}, base, this.#box_shape({ left: [['D', 0], ['E', 2]], right: [['Q', 0], ["Q̅", 2]] }));
 		const flipflop = (kind, data, more) => {
 			const inputs = data + 1;
-			const roles = (part) => this.#roles(inputs, 2).concat(part.values.controls === "pins" ? ["in", "in"] : []);
+			const roles = (part) => {
+				const all = this.#roles(inputs, 2);
+				while (all.length < inputs + 2 + this.#controls(part).length) all.push("in");
+				return all;
+			};
 			const parts = (part, nets) => {
 				const pins = [];
 				for (let index = 0; index < inputs; index++) pins.push(nets[index][0]);
-				const shown = part.values.controls === "pins";
-				return [this.#element(part, kind, pins.concat(shown ? [nets[inputs + 2][0], nets[inputs + 3][0]] : [-1, -1]), [nets[inputs][0], nets[inputs + 1][0]], { initial: initial(part) })];
+				const shown = this.#controls(part);
+				for (const name of ["S̅", "R̅"]) pins.push(shown.includes(name) ? nets[inputs + 2 + shown.indexOf(name)][0] : -1);
+				return [this.#element(part, kind, pins, [nets[inputs][0], nets[inputs + 1][0]], { initial: initial(part) })];
 			};
 			return Object.assign({ card: kind, source: this.#source(kind), values: [controls, start].concat(this.#timing_fields(true)), logic: { roles: roles, parts: parts } }, base, more);
 		};
@@ -649,32 +755,32 @@ class LogicParts {
 	/*
 		A box with its pins at its sides: what its type needs of it. left and right: [name, row, edge], edge "rising" or "falling" for
 		a clock, which has a triangle inside, and a circle outside where it acts on the falling edge; the pins are in that
-		order. controls: whether S̅ at the top and R̅ at the bottom follow a part's value (controls).
+		order. controls: whether S̅ at the top and R̅ at the bottom follow, as a part's value says (#controls).
 	*/
 	static #box_shape({ left, right, controls = false }) {
 		let rows = 0;
 		for (const [, row] of left.concat(right)) rows = Math.max(rows, row);
 		const top = -1;
 		const bottom = rows + 1;
-		const shown = (part) => controls && part.values.controls === "pins";
+		const shown = (part) => controls ? this.#controls(part) : [];
 		const terminals = (part) => {
 			const list = [];
 			for (const [, row] of left) list.push([0, row]);
 			for (const [, row] of right) list.push([6, row]);
-			if (shown(part)) list.push([3, top - 1], [3, bottom + 1]);
+			for (const name of shown(part)) list.push([3, name === "S̅" ? top - 1 : bottom + 1]);
 			return list;
 		};
 		const pins = (part) => {
 			const names = [];
 			for (const [name] of left.concat(right)) names.push(name);
-			return shown(part) ? names.concat(["S̅", "R̅"]) : names;
+			return names.concat(shown(part));
 		};
 		const bubble = 2 * this.#bubble;
 		const leads = (part) => {
 			const list = [];
 			for (const [, row, edge] of left) list.push({ terminal: list.length, points: [[0, row], [edge === "falling" ? 1 - bubble : 1, row]] });
 			for (const [, row] of right) list.push({ terminal: list.length, points: [[6, row], [5, row]] });
-			if (shown(part)) list.push({ terminal: list.length, points: [[3, top - 1], [3, top - bubble]] }, { terminal: list.length + 1, points: [[3, bottom + 1], [3, bottom + bubble]] });
+			for (const name of shown(part)) list.push({ terminal: list.length, points: name === "S̅" ? [[3, top - 1], [3, top - bubble]] : [[3, bottom + 1], [3, bottom + bubble]] });
 			return list;
 		};
 		const symbol = (part) => {
@@ -689,10 +795,17 @@ class LogicParts {
 				if (edge === "falling") shapes.push({ circle: [1 - this.#bubble, row, this.#bubble] });
 			}
 			for (const [name, row] of right) shapes.push({ text: name, at: [4.5, row], size: 12, icon: true });
-			if (shown(part)) shapes.push({ circle: [3, top - this.#bubble, this.#bubble] }, { circle: [3, bottom + this.#bubble, this.#bubble] }, { text: 'S', at: [3, top + 0.5], size: 12 }, { text: 'R', at: [3, bottom - 0.5], size: 12 });
+			for (const name of shown(part)) shapes.push({ circle: [3, name === "S̅" ? top - this.#bubble : bottom + this.#bubble, this.#bubble] }, { text: name[0], at: [3, name === "S̅" ? top + 0.5 : bottom - 0.5], size: 12 });
 			return shapes;
 		};
-		return { terminals: terminals, pins: pins, leads: leads, symbol: symbol, box: (part) => [0, shown(part) ? top - 1 : top, 6, shown(part) ? bottom + 1 : bottom], caption: (part) => [shown(part) ? 1.8 : 3, top - 0.45] };
+		const set = (part) => shown(part).includes("S̅");
+		return { terminals: terminals, pins: pins, leads: leads, symbol: symbol, box: (part) => [0, set(part) ? top - 1 : top, 6, shown(part).length ? bottom + 1 : bottom], caption: (part) => [set(part) ? 1.8 : 3, top - 0.45] };
+	}
+
+	// The set and reset pins that a flip-flop shows, by its value controls.
+	static #controls(part) {
+		const { controls } = part.values;
+		return controls === "pins" ? ["S̅", "R̅"] : controls === "reset" ? ["R̅"] : [];
 	}
 
 	// ---- inputs, clocks, pulls and buses ----

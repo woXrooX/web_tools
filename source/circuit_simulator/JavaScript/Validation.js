@@ -6,6 +6,7 @@
 	- reference: the same netlist run in ngspice-47 (Reference.js, made by Reference/make_reference.py);
 	- conservation: at every accepted point of every transient, Kirchhoff's current law at every node and the power balance of all devices (Tellegen's theorem), from the devices' own measurements;
 	- structure: circuits with no solution must be refused with the right message, and risky ones warned about.
+	- level below: the switch level (Switches.js) against the analog engine, and against Bryant's own examples;
 	- standard and datasheet: the gate-level engine (Logic.js) against the tables of IEEE Std 1164, as its working group
 	publishes them, and where it meets voltages (Bridges.js) against the 74HC datasheets' numbers.
 	- solver: the sparse LU (Sparse.js), which the engine solves with, against the dense LU (Matrix.js), the reference:
@@ -30,6 +31,9 @@
 	within the 0.2 % of the supply by which a step may end past it (Bridges.slack), and a time that follows from one within
 	what that is at the voltage's slope there; an LED on an output against the same circuit without logic within 1e-6, both
 	solved with RELTOL 1e-9, as they reach the solution from different sides.
+	- switch level (roadmap step 6.6, SwitchTest.js): the same transistors through the same changes in the analog engine. Every 0 and
+	1 must be theirs; the times are an RC model's, and theirs may differ by 12 % on the mean. A voltage may lie 0.12 V outside of the
+	range that the switches have for its node before it counts.
 	- sparse against dense, in the engine: nine significant digits, the agreement this protocol already expects where
 	only round-off differs (two JavaScript engines). Every count must be equal, every time point within 1e-9 of the
 	dense run's, relative, and every unknown, with the sparse run interpolated at the dense run's time points, within
@@ -142,11 +146,16 @@ class Validation {
 		{ id: "bridge_datasheet", group: "Analog meets digital", title: "An inverter between voltages, as the 74HC04's datasheet has it", about: "Its input is a voltage and its output drives one, at 2 V, 4.5 V and 6 V: the delays from middle to middle and the output's transition times into 50 pF, typical and slowest; the output voltages at the rated currents; and the voltages at which its input reads 0, 1 or neither, between those supplies too." },
 		{ id: "bridge_led", group: "Analog meets digital", title: "An LED on a logic output is solved as a circuit", about: "A red LED and 330 Ω on an inverter's output, from the output to ground and from the supply to it, against the same circuit with the output's resistance as a resistor. What the LED takes comes from the supply's net." },
 		{ id: "bridge_rc", group: "Analog meets digital", title: "Two inverters with a resistor and a capacitor between", about: "The second one's input rises as V (1 − e^(−t / R C)), so it reads neither from R C ln(V / (V − V_IL)) on and 1 from R C ln(V / (V − V_IH)) on: both times against the ones it changes at, and the curve against the closed form." },
+		{ id: "switch_transistors", group: "Switch level", title: "Transistors as switches, against the analog engine", about: "Six inverters in a row, a NAND and a NOR gate, N-channel transistors with pull-up resistors, one that passes a signal, and a D latch of transmission gates, through the same changes of their inputs at both levels: every 0 and 1 is that of the transistors, and the times until each node passes the switching point differ by 12 % at most on the mean." },
+		{ id: "switch_charge", group: "Switch level", title: "Charge shared through a switch", about: "Two capacitors of 10 nF to 100 nF, one at 5 V and one at 0 V, joined by a transmission gate, come to V C1 / (C1 + C2). That voltage must be in the range that the switch level has for it, and the range at most 0.6 V wide: how much charge the transistors themselves push into it is not known better." },
+		{ id: "switch_unknown", group: "Switch level", title: "What an unknown gate makes unknown", about: "R. E. Bryant's four examples (A Switch-Level Model and Simulator for MOS Digital Systems, Caltech 5065:TR:83, 1983, figures 5-1 and 5-2) and gates of the library: an unknown input leaves known what does not depend on it, as a multiplexer's output between two equal inputs." },
 		{ id: "dc_methods", group: "Solver", title: "Gmin and source stepping", about: "The LED circuit solved by each DC fallback alone must give the Newton-Raphson answer." },
 		{ id: "breakpoints", group: "Solver", title: "Edges that meet but for rounding", about: "Two pulse sources of periods 10 µs and 20 µs, whose edges fall together at 30.01 µs but for the last bit of their sums: the solver takes them as one breakpoint, and runs on." },
+		{ id: "ringing", group: "Solver", title: "An edge that no breakpoint ends", about: "1 mA charges 5 pF until a diode to 3 V takes it over. No breakpoint marks that moment, and after it the steps grow far past the circuit's time constants, where the trapezoidal rule would keep a false current of a quarter of a milliampere in the capacitor, of the other sign with every step. The solver sees it and takes a backward Euler step: from 1 µs on the diode has all of the current that the 1 MΩ leaves." },
 		{ id: "structure", group: "Solver", title: "Circuits with no solution", about: "No ground, a node with no DC path, a loop of voltage sources, a loop of inductors, a source shorted by a closed switch, by a potentiometer at the end of its travel or by an ideal ammeter, and two risky switches. A short that a battery's own resistance or a bench supply's limit holds runs, with a warning that names its current; a generator's output resistance across a source is none." },
 		{ id: "sparse_dense", group: "Solver", title: "Sparse LU against dense LU", about: "Every run of the engine that the tests above make but the timer's, whose latch turns round-off into other steps, once with the sparse LU the engine uses and once with the dense LU: the same counts and time points, and every voltage and current agreeing to nine significant digits." },
 		{ id: "sparse_matrices", group: "Solver", title: "Sparse LU on random and singular matrices", about: "Seeded random matrices (xorshift32, seed 20261202) of 1 to 30 unknowns, with symmetric and unsymmetric patterns, missing diagonal entries and values over six decades: sparse and dense solutions agree within the bound of round-off, also when new values reuse the pivots. A pivot that becomes too small is chosen again. Singular matrices and circuits are reported." },
+		{ id: "small_pivots", group: "Solver", title: "Small pivots that are real", about: "Two equations whose second pivot is 1e-14, less than PIVTOL, as gains in a circuit make: an operating point's first equations refuse it, and every other solve takes it, with the solution to 12 digits. Two that are one, of which only rounding is left, 1e-29, are refused both ways. Sparse and dense LU." },
 		{ id: "orderings", group: "Solver", title: "Block triangular form and minimum degree", about: "A driven RC ladder splits into three blocks and factors with no fill-in, as does a star of 400 branches from one node; a 20 by 20 grid fills in less than its band; random patterns give block upper triangular forms and orderings that are permutations." }
 	];
 
@@ -673,6 +682,9 @@ class Validation {
 		bridge_datasheet: () => this.#bridged_datasheet(),
 		bridge_led: () => this.#bridged_led(),
 		bridge_rc: () => this.#bridged_delay(),
+		switch_transistors: () => this.#switched_circuits(),
+		switch_charge: () => this.#shared_charge(),
+		switch_unknown: () => this.#unknown_gates(),
 		dc_methods: () => {
 			const newton = this.#operating_point(this.#netlists.led_dc());
 			const checks = [];
@@ -812,6 +824,61 @@ class Validation {
 				{ label: "The two times differ by", value: Math.abs(first - second), limit: 50e-9 * 1e-9, unit: "second", passed: first !== second && Math.abs(first - second) < 50e-9 * 1e-9 },
 				{ label: "It ran to", value: last.time, limit: 100e-6, unit: "second", passed: last.time >= 100e-6 }
 			].concat(this.#conservation_checks(run));
+		},
+		ringing: () => {
+			const engine = new Engine({ node_count: 3, elements: [
+				{ id: "V1", kind: "source", type: "voltage", nodes: [2, 0], waveform: { shape: "dc", value: 3 } },
+				{ id: "I1", kind: "source", type: "current", nodes: [0, 1], waveform: { shape: "pulse", v1: 0, v2: 1e-3, delay: 1e-6, rise: 1e-9, fall: 1e-9, width: 1, period: 2 } },
+				{ id: "C1", kind: "capacitor", nodes: [1, 0], capacitance: 5e-12 },
+				{ id: "R1", kind: "resistor", nodes: [1, 0], resistance: 1e6 },
+				{ id: "D1", kind: "diode", nodes: [1, 2], model: Models.diodes["1N4148"].model }
+			] });
+			let points = 0;
+			let ringing = 0;
+			let difference = 0;
+			engine.on_sample = (time) => {
+				if (time < 2e-6) return;
+				points++;
+				ringing = Math.max(ringing, Math.abs(engine.measure("C1").current));
+				difference = Math.max(difference, Math.abs(engine.measure("D1").current - (1e-3 - engine.voltage(1) / 1e6)));
+			};
+			let result = engine.operating_point();
+			if (!result.ok) throw new Error(result.message);
+			engine.start_transient(10e-6);
+			result = engine.advance(1e-3);
+			if (!result.ok) throw new Error(result.message);
+			return [
+				{ label: "Time points from 1 µs after the edge", value: String(points), limit: "more than 90", unit: "none", passed: points > 90 },
+				{ label: "The capacitor's current there: largest", value: ringing, limit: 1e-9, unit: "ampere", passed: ringing <= 1e-9 },
+				{ label: "The diode's, from 1 mA less the resistor's", value: difference, limit: 1e-9, unit: "ampere", passed: difference <= 1e-9 },
+				{ label: "Backward Euler steps that ended a ringing", value: String(engine.stats.rings), limit: "more than 0", unit: "none", passed: engine.stats.rings > 0 }
+			];
+		},
+		small_pivots: () => {
+			const checks = [];
+			// By columns. The first: 1.1e-13 - 1e-16 * 1000 = 1e-14, and x = (1, 1). In the second, one row is 7e-13 times the other.
+			const real = [1, 1e-16, 1000, 1.1e-13];
+			const equal = [0.1, 7e-14, 0.3, 2.1e-13];
+			for (const [name, make] of [["Sparse", () => new Sparse(2, [0, 1, 0, 1], [0, 0, 1, 1])], ["Dense", () => new Matrix(2)]]) {
+				const solve = (values, rhs, small) => {
+					const matrix = make();
+					for (const [index, value] of values.entries()) matrix.add(index % 2, Math.floor(index / 2), value);
+					const x = new Float64Array(2);
+					const refused = matrix.solve(Float64Array.from(rhs), x, small);
+					return { refused: refused, error: refused === null ? Math.max(Math.abs(x[0] - 1), Math.abs(x[1] - 1)) : null };
+				};
+				const strict = solve(real, [1001, 1.101e-13], false);
+				const lenient = solve(real, [1001, 1.101e-13], true);
+				const same = solve(equal, [equal[0] + equal[2], equal[1] + equal[3]], true);
+				const told = (result) => result.refused === null ? "solved" : "unknown " + result.refused + " refused";
+				checks.push(
+					{ label: name + ": the first equations", value: told(strict), limit: "unknown 1 refused", unit: "none", passed: strict.refused === 1 },
+					{ label: name + ": any other solve, error", value: lenient.error === null ? "refused" : lenient.error, limit: 1e-12, unit: "none", passed: lenient.error !== null && lenient.error <= 1e-12 },
+					{ label: name + ": two equal equations", value: told(same), limit: "unknown 1 refused", unit: "none", passed: same.refused === 1 }
+				);
+			}
+			checks.push({ label: "What rounding leaves of the second's pivot", value: String(equal[3] - equal[1] / equal[0] * equal[2]), limit: "not 0", unit: "none", passed: equal[3] - equal[1] / equal[0] * equal[2] !== 0 });
+			return checks;
 		},
 		structure: () => {
 			const checks = [];
@@ -1982,6 +2049,113 @@ class Validation {
 			const [low, high] = [at(levels.input_low), at(levels.input_high)];
 			for (const [name, place, expected] of [["V_IL, rising", 0, low], ["V_IH, rising", 1, high], ["V_IH, falling", 2, high], ["V_IL, falling", 3, low]])
 				checks.push(this.#dc_check(voltage + " V: " + name, seen[place].a, expected, 0, Bridges.slack * voltage, "volt"));
+		}
+		return checks;
+	}
+
+	// Circuits of transistors at both levels (roadmap step 6.6). Each cell's inputs come from inverters, as in a circuit.
+	static #switched_circuits() {
+		const cells = SwitchTest;
+		const behind = (...names) => {
+			const parts = [];
+			for (const name of names) parts.push(...cells.inverter(name, name + '1'), ...cells.inverter(name + '1', name + '2'));
+			return parts;
+		};
+		const row = [];
+		for (let index = 1; index <= 6; index++) row.push(...cells.inverter(index > 1 ? 'Y' + (index - 1) : 'A', 'Y' + index));
+		const resistors = [];
+		for (const [from, to] of [['A', "Y1"], ["Y1", "Y2"], ["Y2", "Y3"]]) resistors.push(["BS170", to, from, '0'], ['R', "VDD", to, 1000]);
+		const after = cells.inverter('Y', "Y1").concat(cells.inverter("Y1", "Y2"));
+		const pairs = [{ A: 0, B: 0 }, { A: 1 }, { B: 1 }, { A: 0 }, { A: 1 }, { B: 0 }, { A: 0 }, { B: 1 }, { B: 0 }];
+		const held = [{ D: 0, G: 1 }, { D: 1 }, { G: 0 }, { D: 0 }, { G: 1 }, { G: 0 }, { D: 1 }, { G: 1 }];
+		const runs = [
+			["Six inverters", { parts: row, inputs: ['A'] }, [{ A: 0 }, { A: 1 }, { A: 0 }]],
+			["NAND gate", { parts: behind('A', 'B').concat(cells.nand("A2", "B2", 'Y'), after), inputs: ['A', 'B'] }, pairs],
+			["NOR gate", { parts: behind('A', 'B').concat(cells.nor("A2", "B2", 'Y'), after), inputs: ['A', 'B'] }, pairs],
+			["Pull-up resistors", { parts: resistors, inputs: ['A'] }, [{ A: 0 }, { A: 1 }, { A: 0 }], { interval: 4e-6 }],
+			["Pass transistor", { parts: behind('D', 'G').concat([["BS170", "D2", "G2", 'Y'], ['C', 'Y', 1e-10]], after), inputs: ['D', 'G'] }, held],
+			["D latch", { parts: behind('D', 'G').concat(cells.transmission_gate("D2", 'Y', "G2", "G1", "in"), after, cells.transmission_gate("Y2", 'Y', "G1", "G2", "back")), inputs: ['D', 'G'] }, held]
+		];
+		const checks = [];
+		for (const [label, circuit, steps, options] of runs) {
+			const { compared, wrong, unknown, times, mean } = cells.told(cells.twin(circuit, steps, options));
+			checks.push(
+				{ label: label + ": values that differ, of " + compared, value: wrong, limit: 0, unit: "none", passed: wrong === 0 },
+				{ label: label + ": unknown ones", value: unknown, limit: 0, unit: "none", passed: unknown === 0 },
+				{ label: label + ": mean difference of " + times + " times", value: (100 * mean).toFixed(1) + " %", limit: "12 %", unit: "none", passed: times > 5 && mean <= 0.12 }
+			);
+		}
+		return checks;
+	}
+
+	// Two capacitors, each charged through a transmission gate of its own that then opens, joined by a third one.
+	static #shared_charge() {
+		const supply = 5;
+		const unit = 1e-8;
+		const cells = SwitchTest;
+		const checks = [];
+		for (const [first, second] of [[1, 1], [2, 1], [3, 1], [10, 1], [1, 2], [1, 3], [1, 10]]) {
+			const parts = [['C', 'P', first * unit], ['C', 'Q', second * unit]];
+			parts.push(...cells.transmission_gate('A', 'P', "CHARGE", "HOLD", 'a'), ...cells.transmission_gate('B', 'Q', "CHARGE", "HOLD", 'b'), ...cells.transmission_gate('P', 'Q', "JOIN", "PART", 'c'));
+			const network = new cells({ parts: parts, inputs: ['A', 'B', "CHARGE", "HOLD", "JOIN", "PART"], supply: supply });
+			network.start({ A: '1', B: '0', CHARGE: '1', HOLD: '0', JOIN: '0', PART: '1' });
+			for (const step of [{ CHARGE: '0', HOLD: '1' }, { JOIN: '1', PART: '0' }]) {
+				network.run(1e-3);
+				for (const name in step) network.set(name, step[name]);
+			}
+			network.run(1e-3);
+			const expected = supply * first / (first + second);
+			const [least, most] = network.range('Q');
+			const told = Units.format(first * unit, "farad") + " at 5 V and " + Units.format(second * unit, "farad") + " at 0 V";
+			checks.push(
+				{ label: told, value: Units.readout(least, "volt", 3) + " to " + Units.readout(most, "volt", 3), limit: "around " + Units.readout(expected, "volt", 3), unit: "none", passed: least <= expected && expected <= most },
+				{ label: told + ": how wide", value: most - least, limit: 0.6, unit: "volt", passed: most - least <= 0.6 }
+			);
+		}
+		return checks;
+	}
+
+	/*
+		What is known of a node when a gate is not. The first ones are Bryant's, on an inverter of an N-channel transistor and a pull-up
+		resistor, whose output A a second transistor joins to a node B that holds charge. That one has its source at A, so that its
+		body diode, which his transistors do not have, keeps B from being discharged through it. An H is a 1 that nothing drives.
+	*/
+	static #unknown_gates() {
+		const cells = SwitchTest;
+		const inverter = { parts: [["BS170", 'A', "IN", '0'], ['R', "VDD", 'A', 10000], ["BS170", 'B', "PASS", 'A'], ['C', 'B', 1e-9]], inputs: ["IN", "PASS"] };
+		const rails = { parts: [["BS170", 'A', "IN", '0'], ["BS250", 'A', "UP", "VDD"], ["BS170", 'B', "IN", '0']], inputs: ["IN", "UP"] };
+		const multiplexer = { parts: cells.inverter("SELECT", 'S').concat(cells.transmission_gate('A', 'Y', "SELECT", 'S', 'a'), cells.transmission_gate('B', 'Y', 'S', "SELECT", 'b')), inputs: ['A', 'B', "SELECT"] };
+		const nand = { parts: cells.nand('A', 'B', 'Y'), inputs: ['A', 'B'] };
+		const nor = { parts: cells.nor('A', 'B', 'Y'), inputs: ['A', 'B'] };
+		const runs = [
+			["Figure 5-1 A: B, tied to ground beside a node that two transistors pull both ways", rails, [{ IN: '1', UP: '0' }], 'B', '0'],
+			["That other node", rails, [{ IN: '1', UP: '0' }], 'A', 'X'],
+			["Figure 5-1 B: B, joined to a node that a transistor holds at 0 against a resistor", inverter, [{ IN: '1', PASS: '1' }], 'B', '0'],
+			["Figure 5-2 A: B, joined to the output of an inverter whose input is unknown", inverter, [{ IN: 'X', PASS: '1' }], 'B', 'X'],
+			["Figure 5-2 B: B, that was 0, joined to a 0 or not", inverter, [{ IN: '1', PASS: '1' }, { PASS: 'X' }], 'B', '0'],
+			["The same: B, that was 1", inverter, [{ IN: '0', PASS: '1' }, { PASS: '0' }, { IN: '1' }, { PASS: 'X' }], 'B', 'X'],
+			["B before that, held", inverter, [{ IN: '0', PASS: '1' }, { PASS: '0' }, { IN: '1' }], 'B', 'H'],
+			["A multiplexer whose select is unknown, between 1 and 1", multiplexer, [{ A: '1', B: '1', SELECT: 'X' }], 'Y', '1'],
+			["Between 1 and 0", multiplexer, [{ A: '1', B: '0', SELECT: 'X' }], 'Y', 'X'],
+			// Its select and what an inverter makes of that count as unknown each on its own, and P-channels alone pull a node down to 3.2 V.
+			["Between 0 and 0, where only P-channels may be on", multiplexer, [{ A: '0', B: '0', SELECT: 'X' }], 'Y', 'X'],
+			["A NAND of 0 and X", nand, [{ A: '0', B: 'X' }], 'Y', '1'],
+			["A NAND of 1 and X", nand, [{ A: '1', B: 'X' }], 'Y', 'X'],
+			["A NOR of 1 and X", nor, [{ A: '1', B: 'X' }], 'Y', '0'],
+			["A NOR of 0 and X", nor, [{ A: '0', B: 'X' }], 'Y', 'X']
+		];
+		const checks = [];
+		for (const [label, circuit, steps, node, expected] of runs) {
+			const network = new cells(circuit);
+			const [first, ...rest] = steps;
+			network.start(first);
+			network.run(1e-4);
+			for (const step of rest) {
+				for (const name in step) network.set(name, step[name]);
+				network.run(1e-4);
+			}
+			const value = network.value(node);
+			checks.push({ label: label, value: value, limit: expected, unit: "none", passed: value === expected });
 		}
 		return checks;
 	}

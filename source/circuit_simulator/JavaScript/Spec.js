@@ -4,8 +4,8 @@
 	text() is the spec, in markdown: what a file holds, every part type with its terminals, values, units, ranges and
 	defaults, how wires connect (grid points, T junctions, crossings), temperatures and sweeps (roadmap steps 3.3 and
 	3.4), breadboards, with their holes by the names printed on them (step 5.1), blocks (step 6.1) with the tool's own gates
-	(6.2) and the level they run at (6.4), gate-level logic and where it meets voltages (6.3 and 6.5), what the loader does,
-	and five worked examples.
+	and 74-series chips (6.2 and 6.9), the levels they run at (6.4, 6.6 and 6.7), the language of behaviors and that of test vectors
+	(6.7 and 6.8), gate-level logic and where it meets voltages (6.3 and 6.5), what the loader does, and six worked examples.
 	Its lists and numbers come from the code (Parts.types, Circuit, Series, Units, Models, Breadboard, Packages), so they follow it; its prose
 	is written here, and changes in the same change as what a file holds or how one is read (AGENTS.md, "Working on a
 	change"; protocol: CHECKLISTS). skill() is the same text with skill front matter, for "Download .md": saved as
@@ -23,7 +23,7 @@ class Spec {
 	// The downloaded file's name, and the skill front matter it carries (skill).
 	static file_name = "circuit_simulator_format.md";
 	static skill_name = "circuit-simulator-circuits";
-	static skill_description = "Write circuits for circuit_simulator, an electronic circuit simulator in the browser. Use when the user asks for a circuit, a schematic to simulate or try, or a circuit_simulator file: LED circuits, dividers, RC and RL filters and timing, sources, switches, potentiometers, diodes, LEDs, transistors, MOSFETs and CMOS gates, op-amps, relays, batteries, a 7805 regulator, 555 timer circuits, digital logic (gates, latches, flip-flops, counters, clocks, buses and displays), circuits used as blocks inside others, controlled and behavioral sources, bench instruments (a multimeter, a bench supply and a function generator), temperatures, DC sweeps and I–V curves, and layouts on solderless breadboards.";
+	static skill_description = "Write circuits for circuit_simulator, an electronic circuit simulator in the browser. Use when the user asks for a circuit, a schematic to simulate or try, or a circuit_simulator file: LED circuits, dividers, RC and RL filters and timing, sources, switches, potentiometers, diodes, LEDs, transistors, MOSFETs and CMOS gates, op-amps, relays, batteries, a 7805 regulator, 555 timer circuits, digital logic (gates, latches, flip-flops, counters, clocks, buses and displays), 74-series chips (74LS00 to 74LS283, a 74189 RAM, a 28C16 EEPROM, a 74HC595), other digital chips from their function tables, with test vectors, circuits used as blocks inside others, controlled and behavioral sources, bench instruments (a multimeter, a bench supply and a function generator), temperatures, DC sweeps and I–V curves, and layouts on solderless breadboards.";
 
 	// What each terminal of a type is, in the order of its terminals (Parts.types). A new type needs its line here: Tests/spec.js checks one name per terminal.
 	static pins = {
@@ -94,9 +94,10 @@ class Spec {
 		bus_splitter: "each is smaller than width."
 	};
 
-	// Names the loader's section gives as examples (Parts.type_named): each is read as one type, and each shared one as several. Tests/spec.js checks both.
+	// Names the loader's section gives as examples (Parts.type_named, and Blocks.library_named for the tool's own blocks): each is read as one type, and each shared one as several. Tests/spec.js checks them.
 	static drift = {
 		types: ["res", "cap", "pot", "LED", "diode", "switch", "label", "GND", "op-amp", "2N3904"],
+		blocks: ["74LS161A", "CMOS inverter"],
 		shared: ["V", "D", "S", "RV", "Q", "U"]
 	};
 
@@ -254,6 +255,67 @@ class Spec {
 				notes: [{ id: "N1", x: 4, y: 17, text: "X1 gives 5 V and X2, whose R2 is 3 kΩ, 7.5 V.\nDouble-tap X1 to open its block: a change there changes both." }],
 				settings: { rate: 0.001 }
 			}
+		},
+		{
+			title: "A counter chip, and a block that says what it does",
+			about: "U1, a 74LS161A, counts the rising edges of CLK1. X1 is block B1, which has only ports inside: its `behavior` says what it does, so its `level` is `\"behavior\"`. It makes one number of U1's four bits for DS1, and while that number is 9 its nNINE is 0. A net label takes that to nLOAD, so the next edge loads the 0 at A to D in place of a 10. U1 starts unknown, as the real chip does: everything is X until the user holds IN1, which U2 turns into a 0 at nCLR. From then on the display goes from 0 to 9 and round again, a step each 500 ms. The power symbols name a net that no source drives, so it is an ideal 5 V. RCO is left open: it is an output. B1's `vectors` go through all 16 numbers.",
+			circuit: {
+				format: "circuit_simulator",
+				version: Circuit.version,
+				name: "A 74LS161A that counts to nine",
+				parts: [
+					{ id: "U1", type: "library:74ls161", x: 14, y: 4, rotation: 0 },
+					{ id: "X1", type: "block:B1", x: 28, y: 4, rotation: 0 },
+					{ id: "DS1", type: "logic_hex_display", x: 42, y: 6, rotation: 0 },
+					{ id: "IN1", type: "logic_button", x: 0, y: 22, rotation: 0 },
+					{ id: "U2", type: "logic_not", x: 6, y: 22, rotation: 0 },
+					{ id: "CLK1", type: "logic_clock", x: 0, y: 28, rotation: 0, values: { frequency: 2 } },
+					{ id: "PWR1", type: "power", x: 18, y: 3, rotation: 0, name: "VCC" },
+					{ id: "PWR2", type: "power", x: 8, y: 16, rotation: 0, name: "VCC" },
+					{ id: "GND1", type: "ground", x: 18, y: 27, rotation: 0 },
+					{ id: "GND2", type: "ground", x: 12, y: 13, rotation: 0 },
+					{ id: "LBL1", type: "net_label", x: 12, y: 20, rotation: 2, name: "nLOAD" },
+					{ id: "LBL2", type: "net_label", x: 38, y: 12, rotation: 0, name: "nLOAD" }
+				],
+				wires: [
+					{ id: "W1", points: [[14, 6], [12, 6], [12, 13]] },
+					{ id: "W2", points: [[12, 8], [14, 8]] },
+					{ id: "W3", points: [[12, 10], [14, 10]] },
+					{ id: "W4", points: [[12, 12], [14, 12]] },
+					{ id: "W5", points: [[8, 16], [14, 16]] },
+					{ id: "W6", points: [[10, 16], [10, 18], [14, 18]] },
+					{ id: "W7", points: [[12, 20], [14, 20]] },
+					{ id: "W8", points: [[4, 22], [6, 22]] },
+					{ id: "W9", points: [[10, 22], [14, 22]] },
+					{ id: "W10", points: [[4, 28], [12, 28], [12, 24], [14, 24]] },
+					{ id: "W11", points: [[22, 6], [28, 6]] },
+					{ id: "W12", points: [[22, 8], [28, 8]] },
+					{ id: "W13", points: [[22, 10], [28, 10]] },
+					{ id: "W14", points: [[22, 12], [28, 12]] },
+					{ id: "W15", points: [[36, 6], [42, 6]] },
+					{ id: "W16", points: [[36, 12], [38, 12]] }
+				],
+				blocks: [{
+					id: "B1",
+					name: "Nine",
+					about: "Makes one number of four bits, with a 0 at nNINE while it is 9.",
+					parts: [
+						{ id: "PORT1", type: "port", x: 0, y: 2, rotation: 2, name: 'A', values: { direction: "input", slot: 1 } },
+						{ id: "PORT2", type: "port", x: 0, y: 4, rotation: 2, name: 'B', values: { direction: "input", slot: 2 } },
+						{ id: "PORT3", type: "port", x: 0, y: 6, rotation: 2, name: 'C', values: { direction: "input", slot: 3 } },
+						{ id: "PORT4", type: "port", x: 0, y: 8, rotation: 2, name: 'D', values: { direction: "input", slot: 4 } },
+						{ id: "PORT5", type: "port", x: 8, y: 2, rotation: 0, name: "Q[3..0]", values: { direction: "output", slot: 1 } },
+						{ id: "PORT6", type: "port", x: 8, y: 8, rotation: 0, name: "nNINE", values: { direction: "output", slot: 4 } }
+					],
+					wires: [],
+					behavior: "number = {D, C, B, A}\nQ = number\nnNINE = number != 9\ndelay A, B, C, D to Q, nNINE: 10 ns",
+					vectors: "D C B A Q nNINE\nloop(n, 16)\nbits(4, n) (n) (n != 9)\nend loop",
+					level: "behavior"
+				}],
+				probes: [{ id: "P1", x: 4, y: 28 }, { id: "P2", x: 38, y: 6 }, { id: "P3", x: 38, y: 12 }],
+				notes: [{ id: "N1", x: 0, y: 33, text: "Hold IN1 for a moment to clear U1. It then counts from 0 to 9, twice a second:\nat 9, X1 puts a 0 on nLOAD, and the next rising edge loads the 0 from A to D." }],
+				settings: { rate: 1 }
+			}
 		}
 	];
 
@@ -300,7 +362,7 @@ class Spec {
 			"- Put the whole circuit in a single ```json code block. Explanation can go outside the block.",
 			"- Plain JSON only: no comments, no trailing commas, double-quoted keys and strings.",
 			"- The user saves the reply as a .json file and uses Open, in ⋯ at the top right, or drops the file on the board: it opens as a new circuit. Or they copy the JSON and paste it on the board (Ctrl V), which adds what it holds to the open circuit, with fresh ids.",
-			"- Use only the part types listed here: they are all that the tool simulates. If the circuit needs a part that is not listed, say so instead of inventing a type, which the tool would leave out.",
+			"- Use only the part types listed here: they are all that the tool simulates. If the circuit needs a part that is not listed, say so instead of inventing a type, which the tool would leave out. A digital chip that is not listed can be a block of your own that does what its datasheet says (see Behavior and test vectors).",
 			'',
 			"## Document",
 			'',
@@ -368,7 +430,7 @@ class Spec {
 			"- Latches and flip-flops start unknown, and a counter or a divider that follows from its own state then stays X forever. Give each " + code({ start: '0' }) + " in its `values`, or " + code({ controls: "pins" }) + " and a reset from a `logic_button` through a `logic_not`.",
 			"- Time: gates take nanoseconds. To watch a circuit count, use a clock of 1 to 4 Hz at a `rate` of 1. To see the delays, use one of some 10 MHz at a `rate` near 1e-8.",
 			"- Buses: a wire carries several bits where the pins on it have several, as those of `logic_bus_input` and `logic_hex_display` and the bus of a `bus_splitter`; all of them must have the same number. A net label named " + code("D[7..0]") + " on it names its bits D7 to D0, D7 the most significant, and a label named " + code("D3") + " elsewhere is on that bit with no wire between them.",
-			"- A voltage probe on a net without a voltage draws its value, and on a bus its number. A current or power probe on a gate-level part reads something only where a pin of it is on a net with a voltage.",
+			"- A voltage probe on a net without a voltage draws its value, and on a bus its number. The scope's other view, Logic, shows the same probes as a timing diagram, a row for each, with the time between edges and glitches marked. A current or power probe on a gate-level part reads something only where a pin of it is on a net with a voltage.",
 			"- Values that several of the types have, their meanings and defaults the same in each:",
 			...shared.fields,
 			"- `rise`, `fall`, `setup`, `hold` and the shortest pulse count only while `timing` is " + code("own") + "; leave them out otherwise.",
@@ -387,7 +449,32 @@ class Spec {
 			"- A probe reads inside an instance with `path`: " + code({ id: "P1", x: 12, y: 4, path: "X1" }) + " is a point on that block's grid. A current or power probe names the part by its path, " + code({ id: "P2", kind: "current", part: "X1.R1" }) + ". One instance inside another is " + code("X1.X2") + '.',
 			"- The tool's own gates made of transistors are blocks that need no definition in the file, only their type. Give each its supply and ground, and a voltage at every input:",
 			...this.#gate_lines(),
-			"- `level`, on an instance: " + code("gate") + " runs it from timing tables measured from its transistors, as one gate-level part, 20 to 80 times faster. The gates above come with their tables, all but the transmission gate, and the user makes those of another block in the app: never write a definition's `timing`. Leave `level` out unless a circuit has many such gates.",
+			"- So are the 74-series chips of a breadboard computer. Each does what its datasheet's function table says, after its datasheet's delays, " + code("typical") + " or, with " + code({ timing: "maximum" }) + " in its `values`, the slowest it guarantees. On a net with a voltage its pins have the datasheet's thresholds, voltages and currents, elsewhere they have values, as the gate-level parts' (see Logic). Give each VCC, by a power symbol named " + code("VCC") + " (an ideal " + Units.format(LogicParts.supply_voltage, "volt") + " while no source drives it) or by a source, a ground symbol at GND, and something at every input that counts: one that nothing drives is X. Their registers start unknown, as the real ones do, so begin with a clear or a load. A small n before a name marks a pin that is active while it is low. Here with their pins in the order of their numbers, each where it is from the instance's `x`, `y`:",
+			...this.#chip_lines(),
+			"- `level`, on an instance: how it is simulated. " + code("drawn") + ": every part inside it as what it is. " + code("switch") + ": its MOS transistors as switches with resistances, for hundreds of them. " + code("gate") + ": as one part, from the timing tables measured on its transistors, 20 to 80 times faster; the gates above come with theirs, all but the transmission gate. " + code("behavior") + ": as one part that does what its block's `behavior` says. Without it an instance runs at its definition's own `level`, which a definition may have, the chips above " + code("behavior") + ", and at " + code("drawn") + " where that has none. Leave it out unless a circuit has many transistors.",
+			"- `package`, on a definition, makes it a chip on a breadboard: " + code({ pins: ["1A", "1B", "1Y", "GND", null, "2Y", "2A", "VCC"], rows: 3 }) + " has the names of its pins in the order of their numbers, null for one that is connected to nothing, and how many holes its two rows are apart, 3 or 6.",
+			"- Never write a definition's `timing` or `checks`: the app makes them, when the user has it measure a block, or compare a level with the circuit in the block (Check levels, in its panel).",
+			'',
+			"## Behavior and test vectors",
+			'',
+			"A block of digital circuits can say what it does instead of showing how: `behavior`, on its definition, a text that its instances run from where its `level` is " + code("behavior") + ". It then needs nothing inside but its ports, as in Example 6. Use it for a digital chip that is not listed, from its datasheet's function table; where the user wants to see how something works, draw it. In the file it is one string, at most " + Behavior.text_limit + " characters, with \\n between its lines and \\t before one that is further in. This is the text of the 74LS161A above:",
+			'',
+			"```",
+			Blocks.library("library:74ls161").behavior.trim(),
+			"```",
+			'',
+			"- One statement in a line. `//` or `#` starts a comment. What belongs to a line that ends in a colon stands after the colon, or below it and further in.",
+			"- `register Q[3..0]` remembers four bits, unknown until something sets them; `register Q[3..0] = 0` starts at 0. `memory M[16][7..0]` is 16 words of 8 bits, `M[A]` one of them. A value has at most " + Behavior.most_bits + " bits and a memory at most " + Behavior.most_words + " words.",
+			"- `on rising CLK:` and `on falling CLK:` hold what happens at an edge of a pin: there each right side reads the registers as they were before it. All other statements hold at all times, from the top down, and act after the edges: a clear below an `on` wins.",
+			"- `if`, `else if`, `else`. An output that gets no value is unknown, so give each one a value in every case. `Z` lets an output's wire go: `Y = nOE ? Z : Q`.",
+			"- Operators as in Verilog: `!` `~` `&` `|` `^` before a value, `+` `-`, `<<` `>>`, `<` `<=` `>` `>=`, `==` `!=`, `&`, `^`, `|`, `&&`, `||`, `? :`. `{A, B}` puts bits side by side, the first on the left. A sum has one bit more than the wider of its sides, so `{CO, S} = A + B + CI` keeps the carry. Numbers: 5, 0b0101, 0x0F.",
+			"- Names: a port's, that of a port named `D[7..0]` without its brackets, `D`; `D[3]` and `D[3..0]` are some of its bits. A name that is no plain word stands in double quotes. Any other, as in `sum = A + B`, is one of your own, for the lines below.",
+			"- Times, from the datasheet: `delay CLK to QA, QB: tPLH 13 ns 24 ns, tPHL 18 ns 27 ns`, typical and then slowest, or one number for both; without a symbol, for every change. tPZH, tPZL, tPHZ and tPLZ are for an output that lets go. Give each output a delay from every pin that it follows: one without any changes at once. `setup`, `hold`, `removal` and `width` are what the inputs must keep to: what breaks one gives X, and a warning.",
+			"- `family` says what its pins are to a voltage: " + '`' + Families.names().join("`, `") + '`' + ", the first without this line. `input` and `supply`, as above, and `output QA: VOH 3.4 V at 0.4 mA, VOL 0.35 V at 8 mA, IOS 60 mA` give a datasheet's own currents: leave them out where you have not got them.",
+			"- Supply: a port with the direction " + code("power") + " and one with " + code("ground") + " are its supply pins. Without the first it takes the net of the power symbol inside it, or, with none there, the net named " + code(BehaviorBlocks.supply_name) + ", as the gate-level parts do.",
+			"- `vectors`, on a definition: its test vectors, a table that shows whether the text is right, and that the user runs with Test it, in the block's panel. Write one with every `behavior`, one string too, at most " + Vectors.text_limit + " characters. Its first line names the columns, a pin each, every input among them; each line below is a row, what goes in and what must come out, one after the other on the same block, so start one that remembers with a clear.",
+			"  - In a row: a number; `C`, for an input, a pulse to 1 and back once the rest of the row is set; `X`, for an output, anything will do, and for an input, the row runs with 0 and with 1; `Z`, for an output, nothing drives it; `bits(4, n)`, the four bits of n in four columns, the highest first; a calculation in brackets, `(n != 9)`.",
+			"  - `repeat(16)` before a row runs it with n from 0 to 15, `loop(n, 16)` and `end loop` the rows between them. A pin that works both ways has a second column, its name with `_out`, for what must be there.",
 			'',
 			"## Probes",
 			'',
@@ -425,7 +512,7 @@ class Spec {
 			"- Holes go by the names printed on the board, as " + code("A12") + ": row A, column 12. The five holes A to E of a column are one strip, joined inside the board, and F to J another; the channel between E and F separates them. A rail is one long strip for the supply: " + code("top+ 12") + ", " + code("top- 12") + ", " + code("bottom+ 12") + " and " + code("bottom- 12") + ", by the column a hole of it is at. The top rails and the bottom ones are not joined: a jumper does that. With several boards, the board's id comes first, as " + code("BB2 A12") + '.',
 			"- `place` is " + code({ leads: ["A5", "A9"] }) + " for a part with wire leads, the hole of each; " + code({ hole: "E20", rotation: 0 }) + " for one with stiff pins, the hole of its first pin and its quarter turns clockwise; " + code({ leads: ["top+ 1", "top- 1"] }) + " for a battery, a source or an instrument, which lies beside the board on wires, with null for a lead that is connected to nothing. Each type above says which. A part without `place` waits beside the board. Ground symbols, net labels and power symbols need none: one that has a place is a flag on its strip.",
 			"- `jumpers`: " + code([{ id: "J1", from: "B9", to: "B14", color: "yellow" }]) + ", wires from hole to hole. `color` is one of " + this.#codes(Breadboard.jumper_colors) + ", default " + code(Breadboard.jumper_colors[0]) + ". Use red for +, black for − and others for signals.",
-			"- One lead goes into a hole. Each lead of a part goes into a strip of its own, or the strip joins them. A chip stands across the channel, its pin 1 in row E at rotation 0, so that each pin has a strip.",
+			"- One lead goes into a hole. Each lead of a part goes into a strip of its own, or the strip joins them. A chip stands across the channel, its pin 1 in row E at rotation 0, so that each pin has a strip: from there the first half of its pins goes right along row E, and the second half comes back along row F. The 28C16 is twice as wide: with its pin 1 in row B, its pin 24 is in row F.",
 			"- Strips, contacts and jumpers are ideal conductors by default. With the setting `parasitics` true, what real ones add is s" + Breadboard.parasitics_text(true).slice(1),
 			'',
 			"## Sweeps",
@@ -443,7 +530,7 @@ class Spec {
 			"- a node has no DC path to ground: it is reached only through capacitors, current sources or open switches;",
 			"- an ideal op-amp has no feedback to its − input, or a behavioral source's expression names a net or part that is not there;",
 			"- a loop of voltage sources, closed switches or inductors, a short circuit at DC (a potentiometer's track at 0 Ω, its wiper at an end, counts as a closed switch).",
-			"It runs, and warns, when a switch closes onto a loop of capacitors and voltage sources or interrupts an inductor's only path, when no source drives a power symbol's net, when two names differ only in case or spaces, when a part passes one of its ratings, when nothing drives a gate-level input, when pins with different numbers of bits are on one wire, and when data changes too close to a clock's edge.",
+			"It runs, and warns, when a switch closes onto a loop of capacitors and voltage sources or interrupts an inductor's only path, when no source drives a power symbol's net, when two names differ only in case or spaces, when a part passes one of its ratings, when nothing drives a gate-level input, when pins with different numbers of bits are on one wire, when data changes too close to a clock's edge, when a block's `behavior` has a line that cannot be read, or a block has one and nothing drawn in it but runs as drawn, and when an instance runs at a level that Check levels has not compared with what is drawn in the block, or found to differ from it.",
 			'',
 			"## What the loader does",
 			'',
@@ -458,12 +545,12 @@ class Spec {
 			"  - a wire given as `from` and `to`, as `path`, or with points as " + code({ x: 4, y: 4 }) + ';',
 			"  - a net label's or power symbol's name under `label`, `net`, `net_name` or `text`;",
 			"  - a number for a part's `temperature`, as 85, as its own temperature;",
-			"  - an instance of a block by the block's name, as " + code({ type: "Divider" }) + " or " + code({ type: "block", block: "Divider" }) + ';',
+			"  - an instance of a block by the block's name, as " + code({ type: "Divider" }) + " or " + code({ type: "block", block: "Divider" }) + ", and one of the tool's own blocks by its own, as " + this.#codes(this.drift.blocks) + ';',
 			"  - parts under `components`, and the format's name written another way, as " + code("Circuit Simulator") + '.',
 			"- Does not guess a name that several types share, as " + this.drift.shared.map((name) => code(name)).join(", ") + ": it leaves that part out, and a key that means nothing here too.",
 			"- Leaves out a part's `place`, or a jumper, that names no hole: the part then waits beside the board.",
 			"- Leaves out a probe of a kind it does not know, and a current or power probe whose part is missing or carries no current; clips a current probe on terminal 1 when its terminal is not one of its part's, and reads a probe from ground when its reference is not two integers.",
-			"- Leaves out an instance of a block that is not in `blocks` or that would put a block inside itself, an override that names no value in its instance, and a probe whose `path` names no instance.",
+			"- Leaves out an instance of a block that is not in `blocks` or that would put a block inside itself, an override that names no value in its instance, a `level` that is none of the four, a `package` that it cannot read, and a probe whose `path` names no instance.",
 			"- Lists every repair and everything it left out when the circuit opens. Write the real names anyway.",
 			'',
 			"## Making a good circuit",
@@ -476,13 +563,13 @@ class Spec {
 			"- A transistor needs a resistor in series with its base, and its emitter at the supply's low side for an NPN, at its high side for a PNP.",
 			"- Join distant points with net labels of the same name instead of long wires; name supply nets with power symbols, and drive them from a source.",
 			"- Keep currents within ratings: an LED needs a resistor in series, (supply voltage - its forward voltage) / its current.",
-			"- Build a digital circuit from the gate-level parts: `logic_input` or `logic_button` for what the user sets, `logic_clock` for time, `logic_led`, `logic_hex_display` or `logic_readout` for what it shows, and a start or a reset for every flip-flop.",
+			"- Build a digital circuit from the gate-level parts, or from the 74-series chips where it is to be built on a breadboard: `logic_input` or `logic_button` for what the user sets, `logic_clock` for time, `logic_led`, `logic_hex_display` or `logic_readout` for what it shows, and a start or a reset for every flip-flop. Tie an input that is not used to ground or to the supply, whichever leaves the rest working.",
 			"- On a breadboard, start with the supply on the rails, then chips across the channel, then the parts beside them, and jumpers last, short ones. Check each strip: list every lead and jumper end in it, and see that they are one net of the schematic.",
 			"- Probe what the user wants to see, and add a note on what to try and what to expect.",
 			'',
 			"## Examples",
 			'',
-			"Five small circuits. They show the patterns; they are not templates to copy.",
+			"Six small circuits. They show the patterns; they are not templates to copy.",
 			'',
 			...example_lines
 		);
@@ -570,6 +657,21 @@ class Spec {
 			const pins = [];
 			for (const { name, at } of Blocks.pins(block)) pins.push(name + " at (" + at.join(", ") + ')');
 			lines.push("  - " + this.#codes([type]) + ", " + block.name + ", for " + Units.format(Gates.setup([], block).supply, "volt") + ": " + pins.join(", ") + '.');
+		}
+		return lines;
+	}
+
+	// The 74-series chips (Chips.js), a line each: the type that places one, what it does, and its pins in the order of their numbers, each with its place.
+	static #chip_lines() {
+		const lines = [];
+		for (const type of Blocks.library_types()) {
+			const block = Blocks.library(type);
+			if (!block.package) continue;
+			const places = new Map();
+			for (const { name, at } of Blocks.pins(block)) places.set(name, at.join(", "));
+			const pins = [];
+			for (const name of block.package.pins) pins.push(name === null ? "none" : name + " (" + places.get(name) + ')');
+			lines.push("  - " + this.#codes([type]) + ", " + block.name + ": " + block.about.replaceAll('\n', ' ') + " Pins 1 to " + pins.length + ": " + pins.join(", ") + '.');
 		}
 		return lines;
 	}

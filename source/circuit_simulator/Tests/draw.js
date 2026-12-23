@@ -10,6 +10,8 @@ function tools(lookup) {
 	const buses = lookup("Buses");
 	const blocks = lookup("Blocks");
 	const engine_class = lookup("Engine");
+	const logic_class = lookup("Logic");
+	const logic_parts = lookup("LogicParts");
 	const simulation_class = lookup("Simulation");
 
 	const check = (label, passed, value, limit) => ({ label: label, value: value, limit: limit, unit: "none", passed: passed });
@@ -92,7 +94,7 @@ function tools(lookup) {
 			const volts = [];
 			// A part of logic alone has none.
 			for (const node of whole.part_nodes.get(id) || []) volts.push(node < 0 ? 0 : voltages[node]);
-			return { part: part, reading: parts.reading(part, results, whole.part_elements.get(id) || [], volts, part && parts.is_logic(part) ? circuit.logic_values(whole, id, message) : null) };
+			return { part: part, reading: parts.reading(part, results, whole.part_elements.get(id) || [], volts, part && whole.logic && whole.logic.pins.has(id) ? circuit.logic_values(whole, id, message) : null) };
 		};
 		return { rows: rows, message: message, compiled: compiled, warnings: warnings, passed: passed, reading: reading };
 	};
@@ -163,6 +165,108 @@ function tools(lookup) {
 		return blocks.type_of(id);
 	};
 
+	/*
+		A block alone in the gate-level engine, each pin but the supply's and the ground's on a signal that the test sets: { set, run, value, since, warnings }.
+		type: one of the library, or of the document. level and values: the instance's; first: what its pins have from the start, { pin: letters }, else 0 for an input and Z,
+		let go, for the rest. set(changes): { pin: letters }, all in one moment, a bus's highest bit first; run(seconds): goes on; value(pin): what its net has;
+		since(pin): how long after the last set it last changed, in seconds, or null when it did not; warnings(): the sentences about broken rules since it was last asked.
+	*/
+	const stand = (type, { level = null, values = {}, supply = 5, first = {} } = {}, document = circuit.empty()) => {
+		const own = blocks.library(type) ? blocks.import(document, type) : type;
+		blocks.bind(document.blocks);
+		const put = (kind, x, y, name = null) => {
+			const part = parts.create(kind, x, y, document.parts);
+			if (name) part.name = name;
+			document.parts.push(part);
+			return part;
+		};
+		const instance = put(own, 0, 0);
+		Object.assign(instance.values, values);
+		if (level) instance.level = level;
+		// For each pin its signals, the lowest bit's first: the ids of the inputs that set them, and then their nets.
+		const signals = new Map();
+		let column = 0;
+		for (const [index, { name, direction }] of blocks.pins(blocks.find(document, blocks.id_of(own))).entries()) {
+			const [x, y] = parts.terminals(instance)[index];
+			if (direction === "ground" || direction === "power") {
+				put(direction === "ground" ? "ground" : "net_label", x, y, direction === "ground" ? null : "VCC");
+				continue;
+			}
+			const bus = buses.parse(name);
+			const stem = 'N' + index + '_';
+			put("net_label", x, y, bus ? stem + '[' + (bus.width - 1) + "..0]" : stem);
+			const signal = { ids: [], nets: [], letters: first[name] || (direction === "input" ? '0' : 'Z').repeat(bus ? bus.width : 1) };
+			for (let bit = 0; bit < (bus ? bus.width : 1); bit++) {
+				const source = put("logic_input", 1000 + 20 * column++, 0);
+				const [[at_x, at_y]] = parts.terminals(source);
+				put("net_label", at_x, at_y, bus ? stem + bit : stem);
+				signal.ids.push(source.id);
+			}
+			signals.set(name, signal);
+		}
+		const battery = put("dc_voltage", 1000, 100);
+		label(document, battery, ["VCC"]);
+		put("ground", ...parts.terminals(battery)[1]);
+		const compiled = circuit.compile(document);
+		const netlist = compiled.netlist.logic;
+		const logic = new logic_class(netlist);
+		for (const [index, { node }] of netlist.supplies.entries())
+			if (node > 0) logic.set_supply(index, supply);
+		const net_of = new Map();
+		for (const { id, outputs } of netlist.parts) net_of.set(id, outputs[0]);
+		const nets = [];
+		const set = (changes) => {
+			for (const [name, letters] of Object.entries(changes)) {
+				const { ids } = signals.get(name);
+				const text = String(letters);
+				for (const [bit, id] of ids.entries()) logic.set_input(id, text[text.length - 1 - bit]);
+			}
+		};
+		for (const [name, signal] of signals) {
+			for (const id of signal.ids) signal.nets.push(net_of.get(id));
+			nets.push(...signal.nets);
+			set({ [name]: signal.letters });
+		}
+		logic.watch(nets);
+		const done = (result) => {
+			if (!result.ok) throw new Error(result.message);
+		};
+		done(logic.start(null));
+		// What each net has, and when it last changed.
+		const last = new Map();
+		for (const net of nets) last.set(net, { value: logic.nets[net], at: -1 });
+		let moment = 0;
+		logic.on_change = (tick, before) => {
+			for (const [net, state] of before ? [] : last) {
+				if (logic.nets[net] === state.value) continue;
+				state.value = logic.nets[net];
+				state.at = tick;
+			}
+		};
+		return {
+			set: (changes) => {
+				moment = logic.now;
+				set(changes);
+			},
+			run: (seconds) => done(logic.advance(logic.now + logic_class.to_ticks(seconds))),
+			value: (name) => {
+				let letters = '';
+				for (const net of signals.get(name).nets) letters = logic_class.values[logic.nets[net]] + letters;
+				return letters;
+			},
+			since: (name) => {
+				let latest = -1;
+				for (const net of signals.get(name).nets) latest = Math.max(latest, last.get(net).at);
+				return latest < moment ? null : (latest - moment) / logic_class.ticks;
+			},
+			warnings: () => {
+				const sentences = [];
+				for (const warning of logic.take_warnings()) sentences.push(logic_parts.warning_text(compiled.whole.simulated.get(warning.part), warning));
+				return sentences;
+			}
+		};
+	};
+
 	// An example by its id, opened: { document, words }, words what its description and its notes say.
 	const example = (id) => {
 		for (const one of circuit.examples) {
@@ -176,7 +280,7 @@ function tools(lookup) {
 		throw new Error("There is no example " + id + '.');
 	};
 
-	return { check: check, same: same, near: near, says: says, board: board, label: label, simulate: simulate, value_at: value_at, volts_at: volts_at, drawn: drawn, define: define, example: example };
+	return { check: check, same: same, near: near, says: says, board: board, label: label, simulate: simulate, value_at: value_at, volts_at: volts_at, drawn: drawn, define: define, stand: stand, example: example };
 }
 
 // The ports of a gate with two inputs, and a transistor from its gate, drain and source, for define.

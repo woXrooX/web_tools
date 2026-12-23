@@ -341,6 +341,18 @@ function tests(lookup) {
 					const problems = typed.map((item) => "typed: " + item).concat(stayed.map((number) => "did not follow: " + number));
 					checks.push(check(definition.label, problems.length === 0, problems.length ? problems.join(" | ").slice(0, 160) : now.numbers.size + " numbers, all its own", "all its own"));
 				}
+				// The tool's own blocks, before the circuit has one of them: the level that an instance starts at.
+				const blocks = lookup("Blocks");
+				const starts = [];
+				blocks.aside(() => {
+					blocks.bind([]);
+					for (const type of blocks.library_types()) {
+						const { level } = library.details(type);
+						const wanted = blocks.library(type).package ? 4 : 1;
+						if (!level || level.number !== wanted) starts.push(parts.types[type].label + ": " + (level ? "level " + level.number : "none") + ", not " + wanted);
+					}
+				});
+				checks.push(check("The level of each of the tool's blocks", !starts.length, starts.join("; ") || "transistors 1, chips 4", "transistors 1, chips 4"));
 				const given = library.details("resistor", { resistance: 4700 });
 				checks.push(check("Values a search sets", given.values[0].value === 4700 && given.ratings[0].value === parts.types.resistor.values[1].initial, units.format(given.values[0].value, "ohm") + ", " + units.format(given.ratings[0].value, "watt"), "4.7 kΩ, 250 mW"));
 				const led = library.details("led_red");

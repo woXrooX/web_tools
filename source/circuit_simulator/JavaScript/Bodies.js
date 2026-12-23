@@ -404,7 +404,7 @@ class Bodies {
 		context.arc(-form.width / 2 + 1.1, form.height / 2 - 1.1, 0.42, 0, 2 * Math.PI);
 		context.fillStyle = this.#paint.print;
 		context.fill();
-		this.#print(context, this.#marking(part), 0.4, 0, 1.7, state);
+		this.#print(context, this.#marking(part), 0.4, 0, 1.7, state, this.#paint.print, form.width - 3.5);
 	}
 
 	static #relay(context, form, part, state) {
@@ -600,9 +600,10 @@ class Bodies {
 
 	// ---- shared ----
 
-	// What is printed on a chip or a transistor: the name of its type, from its label.
+	// What is printed on a chip or a transistor: the name of its type, from its label, a block's in full.
 	static #marking(part) {
-		return Parts.types[part.type].label.split(' ').pop();
+		const { label, block } = Parts.types[part.type];
+		return block ? label : label.split(' ').pop();
 	}
 
 	// An LED's light, from its symbol's glow (Parts.js): { color, strength }.

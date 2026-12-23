@@ -271,6 +271,15 @@ class Editor {
 		return this.selection.size === 1 && this.selection.has(last.item) ? this.#instance(last.item) : null;
 	}
 
+	/*
+		A part is about to be put on the board or the breadboard: if it is one of the tool's own blocks, that first becomes a block of the circuit
+		(roadmap step 6.1; Blocks.import), and this part, as what is placed next, is an instance of that one.
+	*/
+	static adopt(part) {
+		part.type = this.#imported(part.type);
+		if (this.placing !== null) this.placing = part.type;
+	}
+
 	// Snapshot of what undo restores, taken before every edit.
 	static remember() {
 		this.#keep(this.#snapshot());
@@ -1253,8 +1262,7 @@ class Editor {
 		}
 		this.remember();
 		App.part_placed(part.type);
-		part.type = this.#imported(part.type);
-		if (this.placing !== null) this.placing = part.type;
+		this.adopt(part);
 		App.document.parts.push(part);
 		App.changed("edit");
 	}

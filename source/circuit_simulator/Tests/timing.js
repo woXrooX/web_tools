@@ -374,6 +374,44 @@ const list = [
 		}
 	},
 	{
+		id: "timing_stages",
+		group: "Timing from transistors",
+		title: "A buffer: two stages in a row, whose output goes from one end to the other within microvolts of its input",
+		source: "the same circuit with its transistors; the inverter that both of its stages are",
+		run() {
+			const { check, same, near } = tool;
+			const checks = [];
+			const { copies, load_parts } = gate_timing;
+			gate_timing.copies = [0, 1, 2];
+			gate_timing.load_parts = [0, 0.3, 2];
+			try {
+				const project = circuit.empty();
+				const buffer = define(project, "B1", "Buffer", [['A', "input"], ['Y', "output"], ["VDD", "power"], ["GND", "ground"]], [pmos('A', 'N', "VDD"), nmos('A', 'N', "GND"), pmos('N', 'Y', "VDD"), nmos('N', 'Y', "GND")]);
+				const { timing, problem } = characterize(project, buffer, 5);
+				if (problem) return [check("The buffer", false, problem, "tables")];
+				checks.push(same("Its output for A at 0 and at 1", timing.rows.join(''), "01"));
+				// An inverter gives back its own switching point there, so two of them in a row have the same one. Tables keep five digits.
+				const { timing: single } = blocks.library("library:cmos_inverter");
+				checks.push(near("Its switching point, the inverter's", timing.level, single.level, 5e-5, "volt"));
+				const [{ low, high }] = timing.inputs;
+				checks.push(check("Its thresholds lie around that, and closer together than an inverter's", low <= timing.level && high >= timing.level && high - low < (single.inputs[0].high - single.inputs[0].low) / 100, (high - low).toExponential(1) + " V", "less than " + ((single.inputs[0].high - single.inputs[0].low) / 100).toExponential(1) + " V"));
+				const draw = (way) => {
+					const document = circuit.empty();
+					document.blocks.push(Object.assign(structuredClone(blocks.find(project, "B1")), { timing: timing }));
+					blocks.bind(document.blocks);
+					const list = [];
+					for (let index = 0; index < 4; index++) list.push({ nets: { A: 'n' + index, Y: 'n' + (index + 1) }, level: way });
+					return drawn(buffer, 5, list, { n0: pulse(5, 2e-6) }, [], document);
+				};
+				checks.push(...both_ways("A row of buffers", draw, ["n2", "n3"], timing.level, 2e-6, stated.cmos).checks);
+			}
+			finally {
+				Object.assign(gate_timing, { copies: copies, load_parts: load_parts });
+			}
+			return checks;
+		}
+	},
+	{
 		id: "timing_refused",
 		group: "Timing from transistors",
 		title: "Blocks that tables cannot hold say why",
@@ -392,6 +430,7 @@ const list = [
 			refused("A latch", define(project, "B1", "Latch", gate_ports, nor('A', 'Q', 'Y', "P1").concat(nor('B', 'Y', 'Q', "P2"))), project, "it has a memory");
 			refused("A divider", define(project, "B2", "Divider", [['A', "input"], ['Y', "output"], ["GND", "ground"]], [["resistor", ['A', 'Y'], { resistance: 1000 }], ["resistor", ['Y', "GND"], { resistance: 1000 }]]), project, "It has no gain from A to Y");
 			refused("An input that moves nothing", define(project, "B3", "Tied", gate_ports, inverter("VDD", 'Y').concat([["resistor", ['A', 'B'], { resistance: 1e6 }]])), project, "None of its inputs moves its output Y");
+			refused("A gate with an enable", define(project, "B8", "Three-state", [['A', "input"], ["nOE", "input"]].concat(gate_ports.slice(2)), inverter("nOE", "OE").concat([pmos("nOE", 'P', "VDD"), pmos('A', 'Y', 'P'), nmos("OE", 'Y', 'N'), nmos('A', 'N', "GND")])), project, "It lets its output Y go at some levels of its inputs");
 			refused("A bus", define(project, "B4", "Bus", [["A[1..0]", "input"], ['Y', "output"], ["VDD", "power"], ["GND", "ground"]], inverter("A0", 'Y')), project, "is a bus");
 			refused("A gate of the gate level inside", define(project, "B5", "Mixed", gate_ports, [["logic_not", ['A', 'Y']]]), project, "times of their own");
 			const many = [];
@@ -440,7 +479,7 @@ const list = [
 
 			// Each damage: the tables are left out, a note says so, and the instance runs as its transistors.
 			let kept = '';
-			const damages = [(timing) => delete timing.level, (timing) => timing.supply = "5 V", (timing) => timing.by = "speed", (timing) => timing.rows.pop(), (timing) => timing.rows[0] = 'Q', (timing) => timing.arcs = [], (timing) => timing.arcs[0].delays[0].pop(), (timing) => timing.arcs[0].delays[1][1] = null, (timing) => timing.arcs[0].slopes.reverse(), (timing) => timing.arcs[0].input = 1, (timing) => timing.inputs[0].port = "nothing", (timing) => timing.inputs[0].weighs = null, (timing) => timing.outputs[0].at_low.volts.pop(), (timing) => timing.outputs[0].falling.times[2] = -1, (timing) => timing.outputs[0].capacitance = -1, (timing) => timing.outputs = {}, () => 7, () => []];
+			const damages = [(timing) => delete timing.level, (timing) => timing.supply = "5 V", (timing) => timing.by = "speed", (timing) => timing.rows.pop(), (timing) => timing.rows[0] = 'Q', (timing) => timing.rows[0] = 'Z', (timing) => timing.arcs = [], (timing) => timing.arcs[0].delays[0].pop(), (timing) => timing.arcs[0].delays[1][1] = null, (timing) => timing.arcs[0].slopes.reverse(), (timing) => timing.arcs[0].input = 1, (timing) => timing.inputs[0].port = "nothing", (timing) => timing.inputs[0].weighs = null, (timing) => timing.outputs[0].at_low.volts.pop(), (timing) => timing.outputs[0].falling.times[2] = -1, (timing) => timing.outputs[0].capacitance = -1, (timing) => timing.outputs = {}, () => 7, () => []];
 			for (const [index, damage] of damages.entries()) {
 				const file = copy(document);
 				const given = damage(file.blocks[0].timing);

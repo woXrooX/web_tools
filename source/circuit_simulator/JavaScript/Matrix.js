@@ -7,6 +7,11 @@
 
 	A pivot smaller in magnitude than pivot_tolerance means the equations have no unique solution. The default is
 	ngspice's PIVTOL, 1e-13 (ngspice user's manual, .options). GMIN (1e-12 S) stays above it, as in SPICE.
+	A gain in the circuit can make a pivot that small and still real: two comparators of gain 1000, as the TLC555's model
+	has, scale the last one by a millionth. ngspice takes it then (Sparse 1.3, spfactor.c, SearchEntireMatrix:
+	spSMALL_PIVOT, a warning; KLU refuses only an exact zero). solve does too when its caller allows small pivots: one is
+	real when it is more than small_pivot times the terms it is the sum of. In double precision, what is left of terms that
+	cancel is near 1e-16 of them, so such a pivot has at least six digits.
 
 	Dense storage costs n^2 numbers and O(n^3) operations per solve. The engine solves with the sparse LU of Sparse.js;
 	this dense LU is the reference the validation tests compare it with (Engine option solver: "dense", group "Solver"),
@@ -18,6 +23,7 @@ class Matrix {
 	/////////// Variables
 
 	static pivot_tolerance = 1e-13;
+	static small_pivot = 1e-10;
 
 
 	/////////////////////////// Object
@@ -72,10 +78,11 @@ class Matrix {
 
 	/*
 		Solves A x = rhs into x. Returns null on success, or the index of the unknown whose pivot was too small
-		(the equations have no unique solution there). A is left unchanged.
+		(the equations have no unique solution there). A is left unchanged. small: take small pivots that are real (see
+		the header).
 	*/
-	solve(rhs, x) {
-		const singular = this.#factor();
+	solve(rhs, x, small = false) {
+		const singular = this.#factor(small);
 		if (singular !== null) return singular;
 		this.factors++;
 		this.#substitute(rhs, x);
@@ -103,7 +110,7 @@ class Matrix {
 	/////////// Helpers
 
 	// LU with partial pivoting into #lu, row order into #order. Returns null, or the column whose pivot is too small.
-	#factor() {
+	#factor(small) {
 		const size = this.size;
 		const lu = this.#lu;
 		lu.set(this.values);
@@ -118,7 +125,7 @@ class Matrix {
 					best_value = value;
 				}
 			}
-			if (!(best_value >= Matrix.pivot_tolerance)) return column;
+			if (!(best_value >= Matrix.pivot_tolerance) && !(small && best_value > Matrix.small_pivot * this.#terms(best, column))) return column;
 			if (best !== column) {
 				for (let k = 0; k < size; k++) {
 					const swap = lu[column * size + k];
@@ -138,6 +145,14 @@ class Matrix {
 			}
 		}
 		return null;
+	}
+
+	// The sum of the magnitudes of the terms that a candidate for a column's pivot is made of.
+	#terms(row, column) {
+		const size = this.size;
+		let sum = Math.abs(this.values[this.#order[row] * size + column]);
+		for (let k = 0; k < column; k++) sum += Math.abs(this.#lu[row * size + k] * this.#lu[k * size + column]);
+		return sum;
 	}
 
 	// Forward and back substitution with the stored factors: L U x = P rhs.

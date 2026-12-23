@@ -79,13 +79,14 @@ class Runner {
 		this.#send({ type: "advance", generation: this.generation, until: until, budget: budget });
 	}
 
-	static set_switch(id, closed) {
-		this.#send({ type: "switch", generation: this.generation, id: id, closed: closed });
+	// A switch moves, a breakpoint. waits: at the circuit time that the next advance asks for, as while the circuit runs, else at the present one (Simulation.js).
+	static set_switch(id, closed, waits) {
+		this.#send({ type: "switch", generation: this.generation, id: id, closed: closed, waits: waits });
 	}
 
-	// New values of elements at the present circuit time, a breakpoint (roadmap step 2.6): changes as Engine.changes gives them.
-	static set_values(changes) {
-		this.#send({ type: "values", generation: this.generation, changes: changes });
+	// New values of elements, a breakpoint at the same moment (roadmap step 2.6): changes as Engine.changes gives them.
+	static set_values(changes, waits) {
+		this.#send({ type: "values", generation: this.generation, changes: changes, waits: waits });
 	}
 
 	static set_probes(probes) {
@@ -124,9 +125,10 @@ class Runner {
 
 	/*
 		Runs a job with a circuit of its own where the simulation runs, its plan made on the page: "sweep", a DC sweep
-		(roadmap step 3.3, Sweep.run), "measure", a gate's measurements (roadmap step 6.2, GateTest.measure), or "timing", one
-		step of making a gate's timing tables (roadmap step 6.4, GateTiming.run). Resolves to its result, or rejects with an
-		error.
+		(roadmap step 3.3, Sweep.run), "measure", a gate's measurements (roadmap step 6.2, GateTest.measure), "timing", one
+		step of making a gate's timing tables (roadmap step 6.4, GateTiming.run), "levels", one run of a check of a block's levels
+		(roadmap step 6.7, LevelTest.run), or "vectors", a stretch of its test vectors (roadmap step 6.8, LevelTest.play). Resolves to its
+		result, or rejects with an error.
 	*/
 	static run(job, plan) {
 		const id = ++this.#job_count;

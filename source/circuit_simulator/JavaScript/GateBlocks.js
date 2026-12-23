@@ -17,7 +17,8 @@
 	at_low, at_high: { volts, currents }, the current out of it at each voltage it is held at while it is low, and while it is high;
 	falling, rising: { delay, times, high, low }, for each edge how much of either it delivers at each time since its input passed
 	the switching point, and the tables' delay of the edge this was measured with (GateTiming.js).
-	rows: the outputs' values for each combination of the inputs, the first input the lowest bit, letters as in Logic.js.
+	rows: the outputs' values for each combination of the inputs, the first input the lowest bit, letters as in Logic.js, but never Z: a gate that lets
+	its output go has no tables.
 	arcs: [{ input, output, from, to, others, slopes, loads, delays, transitions, energies }]: input and output by their place; from: what
 	the input goes to, to: what the output then goes to, '0' or '1'; others: the other inputs' levels while it was measured;
 	delays and the rest: for each slope a list with one number for each load, in seconds and joules.
@@ -33,12 +34,16 @@
 	is high and while it is low, and a wave for each edge says how much of either flows at each moment: the way of IBIS models
 	(S. Huq, "An Introduction to IBIS Modeling", National Semiconductor AN-1111, now TI SNLA046), whose pull-up and pull-down tables
 	and waveforms these are. A wave starts as long before the tables' delay into one load is over (GateTiming.bridge_load) as it did
-	when it was measured, but not before the edge at the input that causes it, which the logic does not know sooner.
+	when it was measured, but not before the edge at the input that causes it, which the logic does not know sooner. Its supply is
+	at its supply pin, or, without one, on the net of the power symbol inside it, as for its transistors.
 
 	How close the times and voltages come to the transistors' is stated in GateTiming.js and checked in Tests/timing.js.
 
-	Not modeled: what the block draws from its supply, two inputs that change at nearly the same time, and the supply's and the
-	temperature's effect on the times. An instance is warned about where one of these is known to matter (problems, checks).
+	Not modeled: what the block draws from its supply for itself (its panel has at the supply pin what its outputs give, and at the
+	ground pin what they take), two inputs that change at nearly the same time, and the supply's and the temperature's effect on the times. An instance is warned about where one of these is known to matter (problems, checks).
+	Nor, where a voltage is: that each input makes its own wave at an output. The first of them stands for all, so an edge from one with a much shorter
+	delay comes late (30 ns for 17 ns in an AND-OR-invert gate, from the input that is alone). And an edge at an input that is faster than such a gate makes itself
+	lies outside of the tables (12 ns for 16 ns there, at 6 ns from a source). Check levels says for each block how far its delays are off.
 */
 class GateBlocks {
 	/////////////////////////// Static
@@ -58,7 +63,11 @@ class GateBlocks {
 		return part.level === "gate" && Boolean(Parts.types[part.type].block && Parts.types[part.type].logic);
 	}
 
-	// What makes a block's type one of the gate level (Parts.is_logic): { roles, parts, timing, supply, ground }, or null for a block without tables or whose ports are not theirs. supply and ground: the places of those pins, -1 for none.
+	/*
+		What makes a block's type one of the gate level (Parts.is_logic): { roles, parts, timing, supply, ground, inner, inputs, outputs }, or null for a
+		block without tables, or whose ports are not theirs, or that has no supply from outside. supply and ground: the places of those pins, -1 for none; inner: the
+		net that supplies one without such a pin (Blocks.inner_supply).
+	*/
 	static logic(block, pins) {
 		const { timing } = block;
 		if (!timing) return null;
@@ -81,6 +90,8 @@ class GateBlocks {
 			else if (pins[index].direction === "ground") ground = index;
 			else if (!roles[index]) return null;
 		}
+		const inner = supply < 0 ? Blocks.inner_supply(block) : null;
+		if (supply < 0 && inner === null) return null;
 		const parts = (part, nets) => {
 			const inputs = [];
 			const outputs = [];
@@ -88,7 +99,7 @@ class GateBlocks {
 			for (const place of places.out) outputs.push(nets[place][0]);
 			return [{ id: part.id, kind: "table", inputs: inputs, outputs: outputs, rows: timing.rows, arcs: [], loads: new Array(outputs.length).fill(0), timing: { range: this.range(timing) } }];
 		};
-		return { roles: () => roles, parts: parts, timing: timing, supply: supply, ground: ground, inputs: places.in, outputs: places.out };
+		return { roles: () => roles, parts: parts, timing: timing, supply: supply, ground: ground, inner: inner, inputs: places.in, outputs: places.out };
 	}
 
 	// The supply voltages that tables hold for, [least, most].
@@ -145,7 +156,8 @@ class GateBlocks {
 			const [inputs, outputs] = [timing.inputs.length, timing.outputs.length];
 			if (!inputs || !outputs || inputs > GateTiming.most_inputs) wrong();
 			timing.rows = list(given.rows, 1 << inputs, (row) => {
-				for (const letter of row) one_of(letter, ['0', '1', 'X', 'Z']);
+				// No Z: earlier versions made tables of three-state gates too, whose enable they had no levels and no times for.
+				for (const letter of row) one_of(letter, ['0', '1', 'X']);
 				return row.length === outputs ? row : wrong();
 			});
 			timing.arcs = list(given.arcs, null, (item) => {
@@ -193,11 +205,16 @@ class GateBlocks {
 			// A port is a pin of the block, whatever it is called; a power symbol's name is its net.
 			list.push([inner ? this.print(project, inner, known) : part.type, part.type === "port" ? part.values.direction : part.values, part.type === "power" ? part.name : null, part.overrides || null, part.level || null, joined]);
 		}
-		let hash = 0x811c9dc5;
-		for (const letter of JSON.stringify(list)) hash = Math.imul(hash ^ letter.codePointAt(0), 0x01000193) >>> 0;
-		const text = hash.toString(16).padStart(8, '0');
+		const text = this.hash(JSON.stringify(list));
 		known.set(block.id, text);
 		return text;
+	}
+
+	// A text's 32-bit FNV-1a hash over its characters, as eight hexadecimal digits (http://www.isthe.com/chongo/tech/comp/fnv/).
+	static hash(text) {
+		let hash = 0x811c9dc5;
+		for (const letter of text) hash = Math.imul(hash ^ letter.codePointAt(0), 0x01000193) >>> 0;
+		return hash.toString(16).padStart(8, '0');
 	}
 
 	/*
@@ -279,7 +296,7 @@ class GateBlocks {
 			if (this.print(project, block, prints) !== timing.print) say(part, "print " + block.id, "The circuit in " + block.name + " was changed after its timing tables were made, and at the gate level it still runs from them. Make them again.");
 			if (Math.abs(project.settings.temperature - timing.temperature) > 1) say(part, "temperature " + block.id, block.name + "'s timing tables were made at " + Units.format(timing.temperature, "celsius") + " and the circuit is at " + Units.format(project.settings.temperature, "celsius") + ": at the gate level its times are still those.");
 			if (part.overrides) say(part, "values " + part.id, part.id + " has values of its own inside, which its block's timing tables do not know: it runs from the tables as they are.");
-			if (supply.dead) say(part, "supply " + part.id, part.id + " has no supply, so its outputs are unknown (X): put " + Units.format(timing.supply, "volt") + " on it.");
+			if (supply.dead) say(part, "supply " + part.id, part.id + " has no supply, so its outputs are unknown (X): put " + Units.format(timing.supply, "volt") + " on " + (logic.inner === null ? "it" : logic.inner + ", the net of the power symbol inside it") + '.');
 			if (!grounded) say(part, "ground " + part.id, part.id + "'s ground pin is not on ground. At the gate level a block counts its voltages from ground.");
 			// A gate whose output other inputs than its own kind's hang on, where each input's current matters.
 			for (const net of timing.by === "copies" ? element.outputs : [])
@@ -315,6 +332,20 @@ class GateBlocks {
 			return { id: bridge.id, kind: "logic_input", nodes: nodes, capacitance: input.capacitance, levels: levels, curve: input.volts.length ? { volts: input.volts, currents: input.currents } : null };
 		}
 		return { id: bridge.id, kind: "logic_output", nodes: nodes, net: bridge.net, output: this.#output(timing, outputs.indexOf(bridge.pin)) };
+	}
+
+	// What an instance's input is to a node of a network of switches, and what its output drives one through (Bridges.weight, Bridges.way): the mean of its two curves' resistances at rest.
+	static weight(part, pin) {
+		const { timing, inputs } = Parts.types[part.type].logic;
+		const { low, high, capacitance } = timing.inputs[inputs.indexOf(pin)];
+		return { low: low / timing.supply, high: high / timing.supply, capacitance: capacitance };
+	}
+
+	static way(part, pin) {
+		const { timing, outputs } = Parts.types[part.type].logic;
+		const { at_low, at_high, low, high } = timing.outputs[outputs.indexOf(pin)];
+		const resistance = -(1 / Bridges.along(at_low, low).conductance + 1 / Bridges.along(at_high, high).conductance) / 2;
+		return { resistance: resistance, weak: resistance };
 	}
 
 	// The leads of an instance's outputs (Logic.js): one for each that is on a bridge, null for the others.

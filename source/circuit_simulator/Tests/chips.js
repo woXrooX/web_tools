@@ -1,0 +1,946 @@
+/*
+	circuit_simulator: tests of the 74-series chips (roadmap step 6.9, Chips.js), run by run.js in Node.
+
+	What a datasheet says of a chip is typed here a second time, apart from Chips.js: its pins' numbers, compared with KiCad's symbols when they were typed; what it does, as
+	a few lines of code; its delays; the times that its inputs must keep; its currents and voltages. A chip goes through every combination of its inputs, or through thousands of random changes, once
+	with its typical and once with its longest times, and once on its gates, and every value and every delay is compared with those. Then its package in the holes of a breadboard, and the example.
+	Each test returns checks in the validation tests' shape, { label, value, limit, unit, passed }.
+*/
+const path = require("node:path");
+const { tools } = require(path.join(__dirname, "draw.js"));
+
+/*
+	What the datasheets say; Chips.js names each. A list of names is one string, and # in it stands for the number of each of a chip's equal parts, 1 to count.
+	- pins: [names, their numbers], all of them.
+	- model: makes a function of the inputs, { name: 0 or 1 }, now and before the last change, that returns the outputs, { name: 0, 1, 'Z' or, while nobody knows, null }.
+	- random: how many random changes there are, instead of every combination, more of them on the pins in busy; those in rest soon go back to the value given there.
+	- delays: [from, to, { rise, fall, on_high, on_low, off_high, off_low }, when], ns, typical and maximum, by what the output does, the last four from Z and to Z; when: the inputs for which
+	  the line holds. silent: [from, to], what the datasheet has no time for.
+	- rules: [rule, pins, [clock, the level it goes to], ns, first, move]: setup, hold and removal, and width, whose move says the level that must last that long. first: changes of the inputs, one after
+	  the other, that lead to where the pin matters. move: [from, to], where only one way of the pin counts.
+	- gates: how far off the gates' delays may be, ns.
+	- inputs: [names, the current out of one at 0.4 V in mA, the one into it at 2.7 V in µA], for those that differ from the 0.4 mA and 20 µA of 74LS; low: another voltage than those 0.4 V. current: from the
+	  supply, mA, typical.
+	- outputs: [name, the changes that make it 1 or 0, its value, volts, mA], where the datasheet's numbers are not those of a plain 74LS output.
+*/
+const sheets = {};
+
+// Chips with four gates of two inputs.
+const four_gates = (gate, rise, fall, current, pins) => ({
+	count: 4,
+	pins: pins || [["1A 1B 1Y", "1 2 3"], ["2A 2B 2Y", "4 5 6"], ["3A 3B 3Y", "9 10 8"], ["4A 4B 4Y", "12 13 11"], ["GND VCC", "7 14"]],
+	model: () => (now) => {
+		const outputs = {};
+		for (const n of "1234") outputs[n + 'Y'] = Number(gate(now[n + 'A'], now[n + 'B']));
+		return outputs;
+	},
+	delays: [["#A #B", "#Y", { rise: rise, fall: fall }]],
+	current: current
+});
+sheets["74ls00"] = four_gates((a, b) => !(a && b), [9, 15], [10, 15], 1.6);
+sheets["74ls02"] = four_gates((a, b) => !(a || b), [10, 15], [10, 15], 2.2, [["1A 1B 1Y", "2 3 1"], ["2A 2B 2Y", "5 6 4"], ["3A 3B 3Y", "8 9 10"], ["4A 4B 4Y", "11 12 13"], ["GND VCC", "7 14"]]);
+sheets["74ls08"] = four_gates((a, b) => a && b, [8, 15], [10, 20], 3.4);
+sheets["74ls32"] = four_gates((a, b) => a || b, [14, 22], [14, 22], 4);
+sheets["74ls86"] = Object.assign(four_gates((a, b) => a !== b, null, null, 7.55), {
+	delays: [
+		["#A", "#Y", { rise: [12, 23], fall: [10, 17] }, { "#B": 0 }], ["#A", "#Y", { rise: [20, 30], fall: [13, 22] }, { "#B": 1 }],
+		["#B", "#Y", { rise: [12, 23], fall: [10, 17] }, { "#A": 0 }], ["#B", "#Y", { rise: [20, 30], fall: [13, 22] }, { "#A": 1 }]
+	],
+	gates: 8,
+	inputs: [["#A #B", 0.8, 40]]
+});
+sheets["74ls04"] = {
+	count: 6,
+	pins: [["1A 2A 3A 4A 5A 6A", "1 3 5 9 11 13"], ["1Y 2Y 3Y 4Y 5Y 6Y", "2 4 6 8 10 12"], ["GND VCC", "7 14"]],
+	model: () => (now) => {
+		const outputs = {};
+		for (const n of "123456") outputs[n + 'Y'] = 1 - now[n + 'A'];
+		return outputs;
+	},
+	delays: [["#A", "#Y", { rise: [9, 15], fall: [10, 15] }]],
+	current: 2.4
+};
+sheets["74ls107"] = {
+	count: 2,
+	pins: [["1J 1K 1CLK 1nCLR 1Q 1nQ", "1 4 12 13 3 2"], ["2J 2K 2CLK 2nCLR 2Q 2nQ", "8 11 9 10 5 6"], ["GND VCC", "7 14"]],
+	model: () => {
+		const kept = { 1: null, 2: null };
+		return (now, before) => {
+			const outputs = {};
+			for (const n of "12") {
+				if (!now[n + "nCLR"]) kept[n] = 0;
+				else if (before[n + "CLK"] && !now[n + "CLK"]) {
+					if (now[n + 'J'] && now[n + 'K']) kept[n] = kept[n] === null ? null : 1 - kept[n];
+					else if (now[n + 'J'] || now[n + 'K']) kept[n] = now[n + 'J'];
+				}
+				outputs[n + 'Q'] = kept[n];
+				outputs[n + "nQ"] = kept[n] === null ? null : 1 - kept[n];
+			}
+			return outputs;
+		};
+	},
+	random: 3000,
+	busy: ["1CLK", "2CLK"],
+	rest: { "1nCLR": 1, "2nCLR": 1 },
+	delays: [["#CLK", "#Q #nQ", { rise: [15, 20], fall: [15, 20] }], ["#nCLR", "#Q", { fall: [15, 20] }], ["#nCLR", "#nQ", { rise: [15, 20] }]],
+	rules: [
+		["setup", "#J", ["#CLK", 0], 20, [{ "#nCLR": 0 }, { "#nCLR": 1 }]],
+		["setup", "#K", ["#CLK", 0], 20, [{ "#nCLR": 0 }, { "#nCLR": 1, "#J": 1 }, { "#CLK": 1 }, { "#CLK": 0 }, { "#J": 0 }]],
+		["width", "#CLK", null, 20, [{ "#nCLR": 0 }, { "#nCLR": 1, "#J": 1 }], [0, 1]],
+		["width", "#nCLR", null, 25, [{ "#nCLR": 0 }, { "#nCLR": 1, "#J": 1 }, { "#CLK": 1 }, { "#CLK": 0 }], [1, 0]]
+	],
+	inputs: [["#CLK", 0.8, 80], ["#nCLR", 0.8, 60]],
+	current: 4
+};
+sheets["74ls138"] = {
+	pins: [["A B C G1 nG2A nG2B", "1 2 3 6 4 5"], ["Y0 Y1 Y2 Y3 Y4 Y5 Y6 Y7", "15 14 13 12 11 10 9 7"], ["GND VCC", "8 16"]],
+	model: () => (now) => {
+		const outputs = {};
+		const on = now.G1 && !now.nG2A && !now.nG2B;
+		for (let line = 0; line < 8; line++) outputs['Y' + line] = on && now.A + 2 * now.B + 4 * now.C === line ? 0 : 1;
+		return outputs;
+	},
+	// A select goes through two gates to the outputs that want it low, and through three to those that want it high.
+	delays: [
+		['A', "Y0 Y2 Y4 Y6", { rise: [11, 20], fall: [18, 41] }], ['A', "Y1 Y3 Y5 Y7", { rise: [21, 27], fall: [20, 39] }],
+		['B', "Y0 Y1 Y4 Y5", { rise: [11, 20], fall: [18, 41] }], ['B', "Y2 Y3 Y6 Y7", { rise: [21, 27], fall: [20, 39] }],
+		['C', "Y0 Y1 Y2 Y3", { rise: [11, 20], fall: [18, 41] }], ['C', "Y4 Y5 Y6 Y7", { rise: [21, 27], fall: [20, 39] }],
+		["nG2A nG2B", "Y0 Y1 Y2 Y3 Y4 Y5 Y6 Y7", { rise: [12, 18], fall: [20, 32] }], ["G1", "Y0 Y1 Y2 Y3 Y4 Y5 Y6 Y7", { rise: [14, 26], fall: [13, 38] }]
+	],
+	gates: 7,
+	inputs: [["A B C", 0.2, 20]],
+	current: 6.3
+};
+sheets["74ls139"] = {
+	count: 2,
+	pins: [["1nG 1A 1B", "1 2 3"], ["1Y0 1Y1 1Y2 1Y3", "4 5 6 7"], ["2nG 2A 2B", "15 14 13"], ["2Y0 2Y1 2Y2 2Y3", "12 11 10 9"], ["GND VCC", "8 16"]],
+	model: () => (now) => {
+		const outputs = {};
+		for (const n of "12")
+			for (let line = 0; line < 4; line++) outputs[n + 'Y' + line] = !now[n + "nG"] && now[n + 'A'] + 2 * now[n + 'B'] === line ? 0 : 1;
+		return outputs;
+	},
+	delays: [
+		["#A", "#Y0 #Y2", { rise: [13, 20], fall: [22, 33] }], ["#A", "#Y1 #Y3", { rise: [18, 29], fall: [25, 38] }],
+		["#B", "#Y0 #Y1", { rise: [13, 20], fall: [22, 33] }], ["#B", "#Y2 #Y3", { rise: [18, 29], fall: [25, 38] }],
+		["#nG", "#Y0 #Y1 #Y2 #Y3", { rise: [16, 24], fall: [21, 32] }]
+	],
+	current: 6.8
+};
+sheets["74ls157"] = {
+	count: 4,
+	pins: [["S nG", "1 15"], ["1A 1B 1Y", "2 3 4"], ["2A 2B 2Y", "5 6 7"], ["3A 3B 3Y", "11 10 9"], ["4A 4B 4Y", "14 13 12"], ["GND VCC", "8 16"]],
+	model: () => (now) => {
+		const outputs = {};
+		for (const n of "1234") outputs[n + 'Y'] = now.nG ? 0 : now[n + (now.S ? 'B' : 'A')];
+		return outputs;
+	},
+	delays: [["#A #B", "#Y", { rise: [9, 14], fall: [9, 14] }], ["nG", "#Y", { rise: [13, 20], fall: [14, 21] }], ['S', "#Y", { rise: [15, 23], fall: [18, 27] }]],
+	gates: 4,
+	inputs: [["S nG", 0.8, 40]],
+	current: 9.7
+};
+sheets["74ls161"] = {
+	pins: [["nCLR CLK nLOAD ENP ENT", "1 2 9 7 10"], ["A B C D", "3 4 5 6"], ["QA QB QC QD RCO", "14 13 12 11 15"], ["GND VCC", "8 16"]],
+	model: () => {
+		let count = null;
+		return (now, before) => {
+			if (!now.nCLR) count = 0;
+			else if (!before.CLK && now.CLK) {
+				if (!now.nLOAD) count = now.A + 2 * now.B + 4 * now.C + 8 * now.D;
+				else if (now.ENP && now.ENT && count !== null) count = (count + 1) % 16;
+			}
+			const outputs = { RCO: !now.ENT ? 0 : count === null ? null : Number(count === 15) };
+			for (const [bit, name] of ["QA", "QB", "QC", "QD"].entries()) outputs[name] = count === null ? null : count >> bit & 1;
+			return outputs;
+		};
+	},
+	random: 6000,
+	busy: ["CLK"],
+	rest: { nCLR: 1, nLOAD: 1, ENP: 1, ENT: 1 },
+	delays: [["CLK", "RCO", { rise: [20, 35], fall: [18, 35] }], ["CLK", "QA QB QC QD", { rise: [13, 24], fall: [18, 27] }], ["ENT", "RCO", { rise: [9, 14], fall: [9, 14] }], ["nCLR", "QA QB QC QD", { fall: [20, 28] }]],
+	silent: [["nCLR", "RCO"]],
+	rules: [
+		["setup", "A B C D", ["CLK", 1], 20, [{ nCLR: 0 }, { nCLR: 1, nLOAD: 0 }]], ["hold", "A B C D", ["CLK", 1], 3, [{ nCLR: 0 }, { nCLR: 1, nLOAD: 0 }]],
+		["setup", "ENP ENT nLOAD", ["CLK", 1], 20, [{ nCLR: 0 }, { nCLR: 1, nLOAD: 1, ENP: 1, ENT: 1 }]], ["hold", "ENP ENT nLOAD", ["CLK", 1], 3, [{ nCLR: 0 }, { nCLR: 1, nLOAD: 1, ENP: 1, ENT: 1 }]],
+		["removal", "nCLR", ["CLK", 1], 25, [{ nLOAD: 1, ENP: 1, ENT: 1 }], [0, 1]],
+		["width", "CLK", null, 25, [{ nCLR: 0 }, { nCLR: 1, nLOAD: 1, ENP: 1, ENT: 1 }], [0, 1]], ["width", "nCLR", null, 20, [{ nCLR: 1, A: 1, B: 1, C: 1, D: 1 }, { CLK: 1 }, { CLK: 0 }], [1, 0]]
+	],
+	gates: 7,
+	inputs: [["nLOAD CLK ENT", 0.8, 40]],
+	current: 18.5
+};
+sheets["74ls173"] = {
+	count: 4,
+	pins: [["M N nG1 nG2 CLK CLR", "1 2 9 10 7 15"], ["1D 2D 3D 4D", "14 13 12 11"], ["1Q 2Q 3Q 4Q", "3 4 5 6"], ["GND VCC", "8 16"]],
+	model: () => {
+		const kept = { 1: null, 2: null, 3: null, 4: null };
+		return (now, before) => {
+			const outputs = {};
+			for (const n of "1234") {
+				if (now.CLR) kept[n] = 0;
+				else if (!before.CLK && now.CLK && !now.nG1 && !now.nG2) kept[n] = now[n + 'D'];
+				outputs[n + 'Q'] = now.M || now.N ? 'Z' : kept[n];
+			}
+			return outputs;
+		};
+	},
+	random: 6000,
+	busy: ["CLK"],
+	rest: { CLR: 0, nG1: 0, nG2: 0, M: 0, N: 0 },
+	delays: [["CLR", "#Q", { fall: [26, 35] }], ["CLK", "#Q", { rise: [17, 25], fall: [22, 30] }], ["M N", "#Q", { on_high: [15, 23], on_low: [18, 27], off_high: [11, 20], off_low: [11, 17] }]],
+	rules: [
+		["setup", "nG1 nG2", ["CLK", 1], 35, [{ CLR: 1 }, { CLR: 0, "1D": 1 }]],
+		["setup", "1D 2D 3D 4D", ["CLK", 1], 17, [{ CLR: 1 }, { CLR: 0 }]], ["hold", "1D 2D 3D 4D", ["CLK", 1], 3, [{ CLR: 1 }, { CLR: 0 }]],
+		["removal", "CLR", ["CLK", 1], 10, [{ CLR: 1, "1D": 1 }], [1, 0]],
+		["width", "CLK", null, 25, [{ CLR: 1 }, { CLR: 0, "1D": 1 }], [0, 1]], ["width", "CLR", null, 25, [{ "1D": 1 }, { CLK: 1 }, { CLK: 0 }], [0, 1]]
+	],
+	gates: 1,
+	current: 19,
+	outputs: [["1Q", [{ "1D": 1 }, { CLK: 1 }], 1, 3.1, 2.6], ["1Q", [{ "1D": 0 }, { CLK: 1 }], 0, 0.25, 12], ["1Q", [{ "1D": 0 }, { CLK: 1 }], 0, 0.35, 24]]
+};
+sheets["74ls245"] = {
+	count: 8,
+	pins: [["DIR nOE", "1 19"], ["A1 A2 A3 A4 A5 A6 A7 A8", "2 3 4 5 6 7 8 9"], ["B1 B2 B3 B4 B5 B6 B7 B8", "18 17 16 15 14 13 12 11"], ["GND VCC", "10 20"]],
+	delays: [["A#", "B#", { rise: [8, 12], fall: [8, 12] }], ["B#", "A#", { rise: [8, 12], fall: [8, 12] }], ["nOE", "A# B#", { on_high: [25, 40], on_low: [27, 40], off_high: [15, 28], off_low: [15, 25] }]],
+	gates: 4,
+	inputs: [["A# B# DIR nOE", 0.2, 20]],
+	current: 58,
+	outputs: [["B1", [{ DIR: 1, A1: 1 }], 1, 3.4, 3], ["B1", [{ DIR: 1, A1: 0 }], 0, 0.4, 12], ["B1", [{ DIR: 1, A1: 0 }], 0, 0.5, 24], ["A1", [{ DIR: 0, B1: 1 }], 1, 3.4, 3]]
+};
+sheets["74ls273"] = {
+	count: 8,
+	pins: [["nCLR CLK", "1 11"], ["1D 2D 3D 4D 5D 6D 7D 8D", "3 4 7 8 13 14 17 18"], ["1Q 2Q 3Q 4Q 5Q 6Q 7Q 8Q", "2 5 6 9 12 15 16 19"], ["GND VCC", "10 20"]],
+	model: () => {
+		const kept = {};
+		return (now, before) => {
+			const outputs = {};
+			for (const n of "12345678") {
+				if (!now.nCLR) kept[n] = 0;
+				else if (!before.CLK && now.CLK) kept[n] = now[n + 'D'];
+				outputs[n + 'Q'] = kept[n] === undefined ? null : kept[n];
+			}
+			return outputs;
+		};
+	},
+	random: 4000,
+	busy: ["CLK"],
+	rest: { nCLR: 1 },
+	delays: [["nCLR", "#Q", { fall: [18, 27] }], ["CLK", "#Q", { rise: [17, 27], fall: [18, 27] }]],
+	rules: [
+		["setup", "1D 2D 3D 4D 5D 6D 7D 8D", ["CLK", 1], 20, [{ nCLR: 0 }, { nCLR: 1 }]], ["hold", "1D 2D 3D 4D 5D 6D 7D 8D", ["CLK", 1], 5, [{ nCLR: 0 }, { nCLR: 1 }]],
+		["removal", "nCLR", ["CLK", 1], 25, [{ "1D": 1 }], [0, 1]],
+		["width", "CLK", null, 20, [{ nCLR: 0 }, { nCLR: 1, "1D": 1 }], [0, 1]], ["width", "nCLR", null, 20, [{ nCLR: 1, "1D": 1 }, { CLK: 1 }, { CLK: 0 }], [1, 0]]
+	],
+	current: 17
+};
+sheets["74ls283"] = {
+	pins: [["A1 A2 A3 A4", "5 3 14 12"], ["B1 B2 B3 B4", "6 2 15 11"], ["C0 C4", "7 9"], ["S1 S2 S3 S4", "4 1 13 10"], ["GND VCC", "8 16"]],
+	model: () => (now) => {
+		let sum = now.C0;
+		for (let bit = 0; bit < 4; bit++) sum += now['A' + (bit + 1)] + now['B' + (bit + 1)] << bit;
+		return { S1: sum & 1, S2: sum >> 1 & 1, S3: sum >> 2 & 1, S4: sum >> 3 & 1, C4: sum >> 4 };
+	},
+	delays: [
+		["C0", "S1 S2 S3 S4", { rise: [16, 24], fall: [15, 24] }], ["C0", "C4", { rise: [11, 17], fall: [11, 22] }], ["A1 A2 A3 A4 B1 B2 B3 B4", "C4", { rise: [11, 17], fall: [12, 17] }],
+		["A1 B1", "S1", { rise: [15, 24], fall: [15, 24] }], ["A2 B2", "S2", { rise: [15, 24], fall: [15, 24] }], ["A3 B3", "S3", { rise: [15, 24], fall: [15, 24] }], ["A4 B4", "S4", { rise: [15, 24], fall: [15, 24] }]
+	],
+	silent: [["A1 B1", "S2 S3 S4"], ["A2 B2", "S3 S4"], ["A3 B3", "S4"]],
+	gates: 4,
+	inputs: [["A1 A2 A3 A4 B1 B2 B3 B4", 0.8, 40]],
+	current: 19
+};
+// Words of a 74F189 written with zeros, so that what a broken rule makes unknown was known.
+const cleared = [];
+for (const address of [0, 1, 2, 4, 8]) {
+	const pins = {};
+	for (let bit = 0; bit < 4; bit++) Object.assign(pins, { ['A' + bit]: address >> bit & 1, ['D' + (bit + 1)]: 0 });
+	cleared.push(pins, { nWE: 0 }, { nWE: 1 });
+}
+sheets["74f189"] = {
+	pins: [["A0 A1 A2 A3", "1 15 14 13"], ["nCS nWE", "2 3"], ["D1 D2 D3 D4", "4 6 10 12"], ["nO1 nO2 nO3 nO4", "5 7 9 11"], ["GND VCC", "8 16"]],
+	delays: [
+		["A0 A1 A2 A3", "nO1 nO2 nO3 nO4", { rise: [18.5, 26], fall: [13.5, 19] }], ["nCS", "nO1 nO2 nO3 nO4", { on_high: [6, 8.5], on_low: [9, 13], off_high: [4, 6], off_low: [5.5, 8] }],
+		["nWE", "nO1 nO2 nO3 nO4", { on_high: [15, 28], on_low: [11, 15.5], off_high: [7, 10], off_low: [9, 13] }]
+	],
+	rules: [
+		["setup", "D1 D2 D3 D4", ["nWE", 1], 10, cleared], ["hold", "A0 A1 A2 A3", ["nWE", 1], 2, cleared.concat({ D1: 1, A3: 0 })], ["width", "nWE", null, 6, cleared.concat({ D1: 1 }), [1, 0]]
+	],
+	inputs: [["A0 A1 A2 A3 nWE D1 D2 D3 D4", 0.6, 5], ["nCS", 1.2, 5]],
+	low: 0.5,
+	current: 37
+};
+sheets["28c16"] = {
+	pins: [["A0 A1 A2 A3 A4 A5 A6 A7", "8 7 6 5 4 3 2 1"], ["A8 A9 A10", "23 22 19"], ["IO0 IO1 IO2 IO3 IO4 IO5 IO6 IO7", "9 10 11 13 14 15 16 17"], ["nCE nOE nWE", "18 20 21"], ["GND VCC", "12 24"]],
+	// The datasheet has only the longest times.
+	delays: [
+		["A0 A1 A2 A3 A4 A5 A6 A7 A8 A9 A10", "IO0 IO1 IO2 IO3 IO4 IO5 IO6 IO7", { rise: [150, 150], fall: [150, 150] }],
+		["nCE", "IO0 IO1 IO2 IO3 IO4 IO5 IO6 IO7", { on_high: [150, 150], on_low: [150, 150], off_high: [50, 50], off_low: [50, 50] }],
+		["nOE", "IO0 IO1 IO2 IO3 IO4 IO5 IO6 IO7", { on_high: [70, 70], on_low: [70, 70], off_high: [50, 50], off_low: [50, 50] }]
+	],
+	rules: [
+		["setup", "A0 A5 A10 nOE", ["nWE", 0], 10, [{ nOE: 1, nWE: 1 }]], ["hold", "A0 A5 A10", ["nWE", 0], 50, [{ nOE: 1, nWE: 1 }]],
+		["setup", "IO0 IO7", ["nWE", 1], 50, [{ nOE: 1, nWE: 1, IO0: 0, IO7: 0 }, { nWE: 0 }]], ["hold", "IO0 IO7", ["nWE", 1], 10, [{ nOE: 1, nWE: 1, IO0: 0, IO7: 0 }, { nWE: 0 }]],
+		["width", "nWE", null, 100, [{ nOE: 1, nWE: 1 }], [1, 0]]
+	],
+	inputs: [["A0 A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 nCE nOE nWE", 0, 0]],
+	current: 30,
+	outputs: [["IO0", [{ nWE: 1 }], 1, 2.4, 0.4]]
+};
+sheets["74hc595"] = {
+	pins: [["SER SCK RCK nSCLR nG", "14 11 12 10 13"], ["QA QB QC QD QE QF QG QH QH'", "15 1 2 3 4 5 6 7 9"], ["GND VCC", "8 16"]],
+	model: () => {
+		const shift = [null, null, null, null, null, null, null, null];
+		let kept = shift.slice();
+		return (now, before) => {
+			if (!before.RCK && now.RCK) kept = shift.slice();
+			if (!now.nSCLR) shift.fill(0);
+			else if (!before.SCK && now.SCK) {
+				shift.pop();
+				shift.unshift(now.SER);
+			}
+			const outputs = { "QH'": shift[7] };
+			for (const [bit, value] of kept.entries()) outputs['Q' + "ABCDEFGH"[bit]] = now.nG ? 'Z' : value;
+			return outputs;
+		};
+	},
+	random: 6000,
+	busy: ["SCK", "SCK", "RCK"],
+	rest: { nSCLR: 1, nG: 0 },
+	supply: 4.5,
+	// Of the clear the datasheet has only the longest time.
+	delays: [
+		["SCK", "QH'", { rise: [14, 42], fall: [14, 42] }], ["RCK", "QA QB QC QD QE QF QG QH", { rise: [21, 35], fall: [21, 35] }], ["nSCLR", "QH'", { fall: [35, 35] }],
+		["nG", "QA QB QC QD QE QF QG QH", { on_high: [15, 35], on_low: [15, 35], off_high: [15, 35], off_low: [15, 35] }]
+	],
+	rules: [
+		["setup", "SER", ["SCK", 1], 20, [{ nSCLR: 0 }, { nSCLR: 1 }]], ["hold", "SER", ["SCK", 1], 5, [{ nSCLR: 0 }, { nSCLR: 1 }]], ["removal", "nSCLR", ["SCK", 1], 10, [{ SER: 1 }], [0, 1]],
+		["setup", "SCK", ["RCK", 1], 20, [{ nSCLR: 0 }, { nSCLR: 1, SER: 1 }], [0, 1]], ["width", "SCK", null, 16, [{ nSCLR: 0 }, { nSCLR: 1, SER: 1 }], [0, 1]],
+		["width", "RCK", null, 16, [{ RCK: 1 }, { RCK: 0 }, { nSCLR: 1, SER: 1 }, { SCK: 1 }, { SCK: 0 }], [0, 1]], ["width", "nSCLR", null, 16, [{ nSCLR: 1, SER: 1 }, { SCK: 1 }, { SCK: 0 }], [1, 0]]
+	],
+	gates: 21,
+	inputs: [["SER SCK RCK nSCLR nG", 0, 0]],
+	// 8 µA at 6 V, and that part of it at 4.5 V.
+	current: 0.008 * 4.5 / 6,
+	outputs: [["QA", [{ nSCLR: 1, SER: 1 }, { SCK: 1 }, { RCK: 1 }], 1, 4.2, 6], ["QA", [{ nSCLR: 0 }, { RCK: 1 }], 0, 0.2, 6], ["QH'", [{ nSCLR: 0 }], 0, 0.2, 4]]
+};
+
+// The tests, given lookup (load.js) after the engine and circuit files are loaded.
+function tests(lookup) {
+	const blocks = lookup("Blocks");
+	const chips = lookup("Chips");
+	const circuit = lookup("Circuit");
+	const logic = lookup("Logic");
+	const simulation_class = lookup("Simulation");
+	const parts = lookup("Parts");
+	const breadboard = lookup("Breadboard");
+	const topology = lookup("Topology");
+	const vectors = lookup("Vectors");
+	const { check, same, near, stand, drawn, simulate, value_at, example } = tools(lookup);
+
+	// Generates numbers from 0 to 1, the same ones every time (Park and Miller's minimal standard).
+	const seeded = (seed) => {
+		let state = seed;
+		return () => {
+			state = state * 16807 % 2147483647;
+			return state / 2147483647;
+		};
+	};
+	// A list of names, # written out for one of the chip's equal parts, or for all of them.
+	const names_in = (text, count, number = null) => {
+		const names = [];
+		for (const name of text.split(' ')) {
+			if (!name.includes('#')) names.push(name);
+			else for (let n = number || 1; n <= (number || count); n++) names.push(name.replace('#', n));
+		}
+		return names;
+	};
+	const numbered = (values, number) => {
+		const result = {};
+		for (const [name, value] of Object.entries(values || {})) result[name.replace('#', number)] = value;
+		return result;
+	};
+	// The lines of delays, one for each of the chip's equal parts: [{ from, to, times, when, line }].
+	const lines_of = ({ delays, count = 1 }) => {
+		const lines = [];
+		for (const [line, [from, to, times, when]] of delays.entries())
+			for (let n = 1; n <= count; n++) lines.push({ from: names_in(from, count, n), to: names_in(to, count, n), times: times, when: numbered(when, n), line: line });
+		return lines;
+	};
+	// What an output did.
+	const turned = (old, value) => value === 'Z' ? (old === '1' ? "off_high" : "off_low") : old === 'Z' ? (value === '1' ? "on_high" : "on_low") : value === '1' ? "rise" : "fall";
+
+	/*
+		A chip on its stand, with a tally: { step, tally }. step(changes, expected): changes some inputs, all in one moment, waits until all is over, and compares each output with expected,
+		{ name: 0, 1, 'Z' or null }, and when it moved with the datasheet's time from the pin that was changed. which: 0 for the typical times, 1 for the maximum, null for the
+		gates, whose times are only measured. tally: { steps, compared, wrong, delays, off, late, seen }: wrong and late: what differed first, in words; off: how far the
+		gates' delays were off at most, ns; seen: what was measured, "line and way".
+	*/
+	const trial = (id, which, first = {}) => {
+		const sheet = sheets[id];
+		const chip = stand("library:" + id, { level: which === null ? "drawn" : "behavior", values: { timing: which ? "maximum" : "typical" }, supply: sheet.supply || 5, first: first });
+		const lines = lines_of(sheet);
+		const tally = { steps: 0, compared: 0, wrong: null, delays: 0, off: 0, late: null, seen: new Set() };
+		const last = {};
+		const now = Object.assign({}, first);
+		// The time that the datasheet gives, { line, time }, or null.
+		const given = (from, to, way) => {
+			for (const line of lines) {
+				if (!line.from.includes(from) || !line.to.includes(to) || !line.times[way]) continue;
+				let holds = true;
+				for (const [name, value] of Object.entries(line.when)) holds = holds && Number(now[name] || 0) === value;
+				if (holds) return { line: line.line, time: line.times[way][which || 0] };
+			}
+			return null;
+		};
+		chip.run(2e-6);
+		return {
+			tally: tally,
+			step: (changes, expected) => {
+				Object.assign(now, changes);
+				tally.steps++;
+				chip.set(changes);
+				chip.run(2e-6);
+				const [from] = Object.keys(changes);
+				for (const [name, value] of Object.entries(expected)) {
+					const letter = chip.value(name);
+					const old = last[name];
+					last[name] = letter;
+					if (value === null) continue;
+					tally.compared++;
+					if (letter !== String(value) && !tally.wrong) tally.wrong = "step " + tally.steps + ", " + JSON.stringify(changes) + ": " + name + " is " + letter + " and not " + value;
+					const since = chip.since(name);
+					// Nothing to time: what the test itself put there, and what was unknown.
+					if (since === null || old === undefined || old === letter || name in changes || !"01Z".includes(old) || !"01Z".includes(letter)) continue;
+					const way = turned(old, letter);
+					const line = given(from, name, way);
+					let silent = false;
+					for (const [sources, outputs] of sheet.silent || []) silent = silent || (sources.split(' ').includes(from) && outputs.split(' ').includes(name));
+					if (silent) continue;
+					const words = from + " to " + name + ", " + way + ": " + (since * 1e9).toFixed(3) + " ns";
+					tally.delays++;
+					if (!line) {
+						tally.late = tally.late || words + ", which the datasheet does not have";
+						continue;
+					}
+					tally.seen.add(line.line + ' ' + way);
+					const off = Math.abs(since * 1e9 - line.time);
+					if (which === null) tally.off = Math.max(tally.off, off);
+					else if (off > 2e-3 && !tally.late) tally.late = words + " and not " + line.time;
+				}
+			}
+		};
+	};
+
+	// Every combination of a chip's inputs, each one input away from the one before (a Gray code), and then random changes of one; or random ones alone, as its sheet says.
+	const walk = (id, which) => {
+		const sheet = sheets[id];
+		const inputs = [];
+		for (const { name, direction } of blocks.pins(blocks.library("library:" + id)))
+			if (direction === "input") inputs.push(name);
+		const model = sheet.model();
+		const random = seeded(7);
+		const { step, tally } = trial(id, which);
+		let now = {};
+		for (const name of inputs) now[name] = 0;
+		step(now, model(now, now));
+		const every = sheet.random ? 0 : 2 ** inputs.length - 1;
+		for (let count = 1; count <= every + (sheet.random || 1000); count++) {
+			let name = inputs[Math.floor(random() * inputs.length)];
+			if (count <= every) name = inputs[31 - Math.clz32(count & -count)];
+			else if (sheet.random) {
+				const away = [];
+				for (const [pin, value] of Object.entries(sheet.rest))
+					if (now[pin] !== value) away.push(pin);
+				if (away.length && random() < 0.4) name = away[Math.floor(random() * away.length)];
+				else if (random() < 0.5) name = sheet.busy[Math.floor(random() * sheet.busy.length)];
+				else if (name in sheet.rest && random() < 0.6) continue;
+			}
+			const before = now;
+			now = Object.assign({}, before, { [name]: 1 - before[name] });
+			step({ [name]: now[name] }, model(now, before));
+		}
+		return tally;
+	};
+	// The bus driver: words from one side to the other, both ways, and neither side driven while it is off. Whoever drives a side lets it go before the chip does.
+	const walk_245 = (id, which) => {
+		const start = { DIR: 0, nOE: 1 };
+		for (const side of "AB")
+			for (let bit = 1; bit <= 8; bit++) start[side + bit] = 'Z';
+		const { step, tally } = trial(id, which, start);
+		const side_of = (side, letters) => {
+			const pins = {};
+			for (let bit = 1; bit <= 8; bit++) pins[side + bit] = typeof letters === "string" ? letters : letters >> bit - 1 & 1;
+			return pins;
+		};
+		for (const [way, from, to] of [[0, 'B', 'A'], [1, 'A', 'B']]) {
+			step(Object.assign({ nOE: 1, DIR: way }, side_of(to, 'Z'), side_of(from, 0)), side_of(to, 'Z'));
+			for (let count = 0; count < 256; count++) {
+				const word = count ^ count >> 1;
+				if (count) {
+					const bit = 32 - Math.clz32(count & -count);
+					step({ [from + bit]: word >> bit - 1 & 1 }, side_of(to, word));
+				}
+				if (count % 5) continue;
+				step({ nOE: 1 }, side_of(to, 'Z'));
+				step({ nOE: 0 }, side_of(to, word));
+			}
+			step({ nOE: 1 }, side_of(to, 'Z'));
+		}
+		return tally;
+	};
+	// The RAM, each word once and then in a random order: a word written and still there while the chip is selected, a write while it is not, or words read one address after the other.
+	const walk_189 = (id, which) => {
+		const { step, tally } = trial(id, which, { nCS: 1, nWE: 1 });
+		const random = seeded(3);
+		const words = new Array(16).fill(null);
+		const pins_of = (stem, from, count, value) => {
+			const pins = {};
+			for (let bit = 0; bit < count; bit++) pins[stem + (from + bit)] = value === null || value === 'Z' ? value : value >> bit & 1;
+			return pins;
+		};
+		const shown = (value) => pins_of("nO", 1, 4, value === null || value === 'Z' ? value : ~value);
+		step({ nCS: 1 }, shown('Z'));
+		for (let turn = 0; turn < 600; turn++) {
+			let at = turn < 16 ? turn : Math.floor(random() * 16);
+			step(pins_of('A', 0, 4, at), shown('Z'));
+			const deed = turn < 16 ? 0 : Math.floor(random() * 3);
+			if (deed === 0) {
+				const value = Math.floor(random() * 16);
+				step(pins_of('D', 1, 4, value), shown('Z'));
+				step({ nCS: 0 }, shown(words[at]));
+				step({ nWE: 0 }, shown('Z'));
+				words[at] = value;
+				step({ nWE: 1 }, shown(value));
+			}
+			else if (deed === 1) {
+				// Not selected, it does not write.
+				step({ nWE: 0 }, shown('Z'));
+				step({ nWE: 1 }, shown('Z'));
+				step({ nCS: 0 }, shown(words[at]));
+			}
+			else {
+				step({ nCS: 0 }, shown(words[at]));
+				for (let count = 0; count < 4; count++) {
+					at = Math.floor(random() * 16);
+					step(pins_of('A', 0, 4, at), shown(words[at]));
+				}
+			}
+			step({ nCS: 1 }, shown('Z'));
+		}
+		return tally;
+	};
+	// The EEPROM, in a random order: a word written by either of the two inputs that start a write, or none, then read back, and another by its address alone, the outputs let go between them.
+	const walk_28c16 = (id, which) => {
+		const start = { nCE: 0, nOE: 1, nWE: 1 };
+		const { step, tally } = trial(id, which, start);
+		const random = seeded(5);
+		const words = new Map();
+		const word = (at) => words.has(at) ? words.get(at) : 0xFF;
+		const address = (at) => {
+			const pins = {};
+			for (let bit = 0; bit < 11; bit++) pins['A' + bit] = at >> bit & 1;
+			return pins;
+		};
+		const data = (value) => {
+			const pins = {};
+			for (let bit = 0; bit < 8; bit++) pins["IO" + bit] = value === 'Z' ? 'Z' : value >> bit & 1;
+			return pins;
+		};
+		step({ nOE: 1 }, data('Z'));
+		for (let turn = 0; turn < 400; turn++) {
+			const at = turn < 200 ? Math.floor(random() * 2048) : Array.from(words.keys())[Math.floor(random() * words.size)];
+			step(address(at), data('Z'));
+			if (random() < 0.5) {
+				// Written by nWE or by nCE, whichever is the later to fall and the first to rise.
+				const [early, late] = random() < 0.5 ? ["nCE", "nWE"] : ["nWE", "nCE"];
+				const value = Math.floor(random() * 256);
+				step({ nCE: 1 }, data('Z'));
+				step(data(value), data(value));
+				step({ [early]: 0 }, data(value));
+				step({ [late]: 0 }, data(value));
+				step({ [late]: 1 }, data(value));
+				words.set(at, value);
+				step({ [early]: 1 }, data(value));
+				step(data('Z'), data('Z'));
+				step({ nCE: 0 }, data('Z'));
+			}
+			step({ nOE: 0 }, data(word(at)));
+			const other = Math.floor(random() * 2048);
+			step(address(other), data(word(other)));
+			step({ nCE: 1 }, data('Z'));
+			step({ nCE: 0 }, data(word(other)));
+			step({ nOE: 1 }, data('Z'));
+		}
+		return tally;
+	};
+	const walks = { "74ls245": walk_245, "74f189": walk_189, "28c16": walk_28c16 };
+
+	/*
+		Whether a rule is broken when a pin moves so long before or after the clock, or lasts so long, ns, as its chip says it: a line of rules, for the part n of the chip.
+	*/
+	const breaks = (id, [rule, , edge, , first], n, pin, [from, to], time) => {
+		const chip = stand("library:" + id, { level: "behavior", supply: sheets[id].supply || 5 });
+		const clock = edge ? edge[0].replace('#', n) : null;
+		chip.run(1e-6);
+		for (const changes of first) {
+			chip.set(numbered(changes, n));
+			chip.run(1e-6);
+		}
+		chip.set(Object.assign(edge ? { [clock]: 1 - edge[1] } : {}, { [pin]: from }));
+		chip.run(1e-6);
+		chip.warnings();
+		const moves = [{ [pin]: to }, edge ? { [clock]: edge[1] } : { [pin]: from }];
+		if (rule === "hold") moves.reverse();
+		chip.set(moves[0]);
+		chip.run(time * 1e-9);
+		chip.set(moves[1]);
+		chip.run(1e-6);
+		for (const sentence of chip.warnings())
+			if (sentence.includes({ setup: "(setup time)", hold: "(hold time)", removal: "(removal time)", width: "a pulse of" }[rule]) && sentence.includes(' ' + pin)) return true;
+		return false;
+	};
+
+	/*
+		A chip between voltages: sources: { pin: volts }; more: other parts, as drawn takes them, the net of a pin being its name. steps: changes of the sources, one after the other. Returns the
+		simulation, with into(name): the current into the chip at a source's net, or from its supply.
+	*/
+	const wired = (id, sources, more = [], steps = []) => {
+		const nets = {};
+		for (const { name, direction } of blocks.pins(blocks.library("library:" + id)))
+			if (direction !== "ground" && direction !== "power") nets[name] = name;
+		const document = drawn("library:" + id, sheets[id].supply || 5, [{ nets: nets }], sources, more);
+		const ids = new Map();
+		for (const part of document.parts)
+			if (part.type === "dc_voltage") ids.set(["supply"].concat(Object.keys(sources))[ids.size], part.id);
+		const run = simulate(document, [], [{ run: 1e-6 }].concat(later(steps, ids)), 1e-7);
+		return Object.assign(run, { into: (name) => -run.reading(ids.get(name)).reading.current });
+	};
+	const later = (steps, ids) => {
+		const list = [];
+		for (const changes of steps) {
+			const set = (document) => {
+				for (const part of document.parts)
+					for (const [name, volts] of Object.entries(changes))
+						if (part.id === ids.get(name)) part.values.voltage = volts;
+			};
+			list.push({ set: set, run: 1e-6 });
+		}
+		return list;
+	};
+	// Every input's current at a low and a high voltage, µA, and the supply's, mA: [{ label, value, … }]. A pin that works both ways is measured while the chip lets it go.
+	const current_checks = (id) => {
+		const sheet = sheets[id];
+		const { low = 0.4, count = 1, inputs = [] } = sheet;
+		const plain = [];
+		const both = [];
+		for (const { name, direction } of blocks.pins(blocks.library("library:" + id))) {
+			if (direction === "input") plain.push(name);
+			if (direction === "both") both.push(name);
+		}
+		const all = (names, volts) => {
+			const sources = {};
+			for (const name of names) sources[name] = volts;
+			return sources;
+		};
+		const given = new Map();
+		for (const [names, out, into] of inputs)
+			for (const name of names_in(names, count)) given.set(name, [-out * 1e3, into]);
+		const wrong = [];
+		let supply = 0;
+		for (const [index, volts] of [low, 2.7].entries()) {
+			const runs = [[plain, wired(id, all(plain, volts))]];
+			if (both.length && given.has(both[0])) runs.push([both, wired(id, Object.assign(all(plain, 2.7), all(both, volts)))]);
+			for (const [names, run] of runs)
+				for (const name of names) {
+					const expected = given.has(name) ? given.get(name)[index] : [-400, 20][index];
+					const found = run.into(name) * 1e6;
+					if (Math.abs(found - expected) > 0.01) wrong.push(name + " at " + volts + " V: " + found.toFixed(2) + " µA and not " + expected);
+				}
+			supply = runs[0][1].into("supply");
+		}
+		return [
+			check("The current into every input at " + low + " V and at 2.7 V", !wrong.length, wrong[0] || "the datasheet's", "the datasheet's"),
+			near("From its supply, typically " + sheet.current + " mA", supply, sheet.current * 1e-3, sheet.current * 1e-6, "ampere")
+		];
+	};
+	// An output with the load that takes the datasheet's current at the datasheet's voltage. A pin that works both ways takes its input's 20 µA beside it.
+	const output_check = (id, [name, steps, value, volts, amperes]) => {
+		const supply = sheets[id].supply || 5;
+		const sources = {};
+		for (const { name: pin, direction } of blocks.pins(blocks.library("library:" + id)))
+			if (direction === "input" || steps[steps.length - 1][pin] !== undefined) sources[pin] = 0;
+		const levels = [];
+		for (const changes of steps) {
+			const volts_of = {};
+			for (const [pin, bit] of Object.entries(changes)) volts_of[pin] = bit * supply;
+			levels.push(volts_of);
+		}
+		const resistance = (value ? volts : supply - volts) / (amperes * 1e-3);
+		const run = wired(id, sources, [["resistor", { resistance: resistance, rating: 10 }, [name, value ? "ground" : "supply"]]], levels);
+		const drop = Math.abs(run.reading("R1").reading.voltage);
+		return near(name + " at " + value + " with " + amperes + " mA: " + volts + " V", value ? drop : supply - drop, volts, 2e-3, "volt");
+	};
+
+	// Every chip against its sheet.
+	const chip_test = (type) => {
+		const block = blocks.library(type);
+		const { id, name } = block;
+		const sheet = sheets[id];
+		return {
+			id: "chip_" + id,
+			group: "74-series chips",
+			title: name + " against its datasheet",
+			about: "Its pins by number, what its outputs do" + (sheet.random ? " while its inputs change at random, " + sheet.random + " times," : '') + " and when, the times that its inputs must keep, and its currents, each against numbers typed from the datasheet for this test alone" + (sheet.model || id === "74ls245" ? "; and what its gates do." : '.'),
+			run: () => {
+				const checks = [];
+				const { count = 1 } = sheet;
+				const pins = [];
+				for (const [names, numbers] of sheet.pins)
+					for (const [index, number] of numbers.split(' ').entries()) pins[number - 1] = names.split(' ')[index];
+				checks.push(same("Its pins, 1 to " + pins.length, block.package.pins.join(' '), pins.join(' ')));
+				const go = walks[id] || walk;
+				const listed = new Set();
+				for (const [line, [, , times]] of sheet.delays.entries())
+					for (const way of Object.keys(times)) listed.add(line + ' ' + way);
+				for (const [which, words] of [[0, "typical"], [1, "longest"]]) {
+					const { steps, compared, wrong, delays, late, seen } = go(id, which);
+					checks.push(check("With its " + words + " times, " + steps + " steps: " + compared + " values", !wrong, wrong || "as the function table", "as the function table"));
+					checks.push(check(delays + " delays, for " + listed.size + " numbers of the datasheet", !late && seen.size === listed.size, late || seen.size + " seen, all equal", listed.size + " seen, all equal"));
+				}
+				if (block.parts.length > pins.length + 2) {
+					const { steps, wrong, off } = go(id, null);
+					checks.push(check("On its gates, " + steps + " steps", !wrong, wrong || "as the function table", "as the function table"));
+					checks.push({ label: "Their delays, off the typical ones by at most", value: off * 1e-9, limit: (sheet.gates || 0) * 1e-9 + 5e-12, unit: "second", passed: off <= (sheet.gates || 0) + 5e-3 });
+				}
+				for (const rule of sheet.rules || []) {
+					const [kind, text, , time, , move] = rule;
+					const wrong = [];
+					let tried = 0;
+					for (let n = 1; n <= (text.includes('#') ? count : 1); n++)
+						for (const pin of names_in(text, count, n))
+							for (const way of move ? [move] : [[0, 1], [1, 0]]) {
+								tried++;
+								if (!breaks(id, rule, n, pin, way, time - 0.01)) wrong.push(pin + " to " + way[1] + ": nothing is said at " + (time - 0.01) + " ns");
+								if (breaks(id, rule, n, pin, way, time)) wrong.push(pin + " to " + way[1] + ": still wrong at " + time + " ns");
+							}
+					checks.push(check(kind + ", " + text + ": " + time + " ns, " + tried + " edges", !wrong.length, wrong[0] || "told below it alone", "told below it alone"));
+				}
+				checks.push(...current_checks(id));
+				for (const output of sheet.outputs || []) checks.push(output_check(id, output));
+				return checks;
+			}
+		};
+	};
+
+	const list = [];
+	for (const type of chips.types()) list.push(chip_test(type));
+	list.push(
+		{
+			id: "chips_board",
+			group: "74-series chips",
+			title: "Chips in a breadboard's holes",
+			about: "Every chip across the channel of a BB830, first with its pin 1 at the lower left, then turned around: the pins count along the lower row to the right and back along the upper one, 0.3 inch apart, those of the 28C16 0.6 inch. Which pin is in which hole is worked out here from the datasheet's numbers.",
+			run: () => {
+				const checks = [];
+				for (const type of chips.types()) {
+					const { id, name } = blocks.library(type);
+					const names = [];
+					for (const [pins, numbers] of sheets[id].pins)
+						for (const [index, number] of numbers.split(' ').entries()) names[number - 1] = pins.split(' ')[index];
+					const wide = id === "28c16";
+					const wrong = [];
+					let mistakes = 0;
+					for (const turned of [false, true]) {
+						const document = circuit.empty();
+						document.boards.push({ id: "BB1", type: "bb830", x: 0, y: 0, rotation: 0 });
+						const own = blocks.import(document, type);
+						blocks.bind(document.blocks);
+						const part = parts.create(own, 0, 0, []);
+						const [near_row, far_row] = turned ? [wide ? 'H' : 'F', wide ? 'D' : 'E'] : [wide ? 'D' : 'E', wide ? 'H' : 'F'];
+						const [x, y] = breadboard.read_hole(document, near_row + (turned ? 30 : 10));
+						part.place = { x: x, y: y, rotation: turned ? 2 : 0 };
+						document.parts.push(part);
+						const { bench } = circuit.compile(document);
+						mistakes += bench.mistakes.length;
+						const strips = new Set();
+						for (const { lead, terminal, hole } of bench.leads) {
+							const count = names.length;
+							const along = lead < count / 2 ? lead : count - 1 - lead;
+							const expected = names[lead] + " in " + (lead < count / 2 ? near_row : far_row) + (turned ? 30 - along : 10 + along);
+							const found = parts.pin_names(part)[terminal] + " in " + (hole ? breadboard.hole_label(document, hole) : "no hole");
+							if (found !== expected) wrong.push("pin " + (lead + 1) + ": " + found + " and not " + expected);
+							if (hole) strips.add(hole.strip);
+						}
+						if (strips.size !== names.length) wrong.push(strips.size + " strips for " + names.length + " pins");
+					}
+					checks.push(check(name + ", " + names.length + " pins, " + mistakes + " mistakes", !wrong.length && !mistakes, wrong[0] || "each in its hole", "each in its hole"));
+				}
+				return checks;
+			}
+		},
+		{
+			id: "chips_files",
+			group: "74-series chips",
+			title: "A chip in a file",
+			about: "Every chip that is saved and opened again is the same block, so placing it once more adds none. It has its pins, its texts and its place on the breadboard, with nothing to say. A package that is none, with an odd number of pins, a pin named twice or no such width, is left out with a note, and the chip lies beside the board as a box; a text of a block that is too long is cut, and one that is no text left out.",
+			run: () => {
+				const checks = [];
+				let same_block = 0;
+				for (const type of chips.types()) {
+					const project = circuit.empty();
+					blocks.import(project, type);
+					const { document: read, notes } = circuit.read(JSON.parse(JSON.stringify(project)));
+					blocks.import(read, type);
+					if (!notes.length && read.blocks.length === 1 && JSON.stringify(read.blocks) === JSON.stringify(project.blocks)) same_block++;
+				}
+				checks.push(same("Chips that are the same block after it", same_block, chips.types().length));
+				const document = circuit.empty();
+				document.boards.push({ id: "BB1", type: "bb830", x: 0, y: 0, rotation: 0 });
+				const own = blocks.import(document, "library:74ls161");
+				blocks.bind(document.blocks);
+				const part = parts.create(own, 0, 0, []);
+				const [x, y] = breadboard.read_hole(document, "E10");
+				part.place = { x: x, y: y, rotation: 0 };
+				document.parts.push(part);
+				const copy = () => JSON.parse(JSON.stringify(document));
+				const again = circuit.read(copy());
+				checks.push(same("Notes", again.notes.join(' ') || "none", "none"));
+				checks.push(same("Its place", JSON.stringify(again.document.parts[0].place), JSON.stringify(part.place)));
+				const [{ package: chip }] = document.blocks;
+				const twice = chip.pins.slice();
+				twice[1] = twice[0];
+				for (const [label, given] of [["15 pins", { pins: chip.pins.slice(1), rows: 3 }], ["A pin named twice", { pins: twice, rows: 3 }], ["Rows 0.5 inch apart", { pins: chip.pins, rows: 5 }], ["Text", "DIP-16"]]) {
+					const damaged = copy();
+					damaged.blocks[0].package = given;
+					const { document: read, notes } = circuit.read(damaged);
+					blocks.bind(read.blocks);
+					const { bench } = circuit.compile(read);
+					checks.push(check(label, read.blocks[0].package === undefined && notes.join(' ').includes("packages of these blocks could not be read and were left out, so on a breadboard they are boxes with wires: 74LS161A.") && bench.mistakes.length === 0, notes.join(' ') || "nothing is said", "left out, with a note"));
+				}
+				const long = copy();
+				long.blocks[0].vectors += '#'.repeat(vectors.text_limit);
+				long.blocks[0].behavior = 161;
+				const { document: cut, notes } = circuit.read(long);
+				checks.push(check("Texts too long, or none", cut.blocks[0].vectors.length === vectors.text_limit && cut.blocks[0].behavior === undefined && notes.join(' ').includes("74LS161A behavior, 74LS161A vectors"), notes.join(' '), "cut or left out, with a note"));
+				return checks;
+			}
+		},
+		{
+			id: "chips_press",
+			group: "74-series chips",
+			title: "A button let go where the solver stands inside a clock's edge",
+			about: "The example with chips. An edge of its clock takes the solver a hundred time points, and the page's requests end between any two of them. S1, which clears the counter, is let go at the first six time points of the 80 ns before a rising edge. At once, the 74LS161A's clear is at some of them still on its way up, neither low nor high, when the clock rises, and the count is unknown from then on. Where it waits for the time that the page asks for next, a frame later, as it does while the circuit runs, the count is known every time.",
+			run: () => {
+				const checks = [];
+				const { document } = example("chips");
+				const compiled = circuit.compile(document);
+				const probes = [];
+				for (const probe of document.probes) probes.push(Object.assign({ id: probe.id }, circuit.probe_terms(compiled, probe)));
+				// A run with S1 pressed from 0.1 s on, at 0.7 s: { send, now, clock, nets }, clock being the clock's voltage and nets the nets' values, both as last answered.
+				const begin = () => {
+					const simulation = new simulation_class();
+					const run = { send: null, now: 0, clock: 0, nets: null };
+					run.send = (command) => {
+						const answer = simulation.handle(structuredClone(Object.assign({ generation: 1 }, command)));
+						if (!answer) return;
+						const { now, sample_values, probe_ids, logic: { nets } } = answer.message;
+						Object.assign(run, { now: now, nets: nets });
+						if (sample_values.length) run.clock = sample_values[sample_values.length - probe_ids.length];
+					};
+					run.send({ type: "load", netlist: compiled.netlist, options: document.settings.options, max_step: 1 / 240, probes: probes, limits: [] });
+					run.send({ type: "advance", until: 0.1, budget: Infinity });
+					run.send({ type: "switch", id: "S1", closed: true });
+					run.send({ type: "advance", until: 0.7, budget: Infinity });
+					return run;
+				};
+				const step = (run) => run.send({ type: "advance", until: run.now * (1 + 1e-15), budget: Infinity });
+				const watched = begin();
+				const times = [];
+				while (watched.now < 0.8 && watched.clock < 1.3) {
+					step(watched);
+					times.push(watched.now);
+				}
+				const edge = watched.now;
+				const near = [];
+				for (const time of times)
+					if (time > edge - 80e-9 && near.length < 6) near.push(time);
+				for (const waits of [false, true]) {
+					let unknown = 0;
+					const counts = [];
+					for (const time of near) {
+						const run = begin();
+						while (run.now < time) step(run);
+						run.send({ type: "switch", id: "S1", closed: false, waits: waits });
+						for (let frame = 0; frame < 4; frame++) run.send({ type: "advance", until: run.now + 1 / 60, budget: Infinity });
+						let count = '';
+						for (const { bits } of probes.slice(1)) count = logic.values[run.nets[bits[0].net]] + count;
+						counts.push(count);
+						if (count.includes('X')) unknown++;
+					}
+					if (waits) checks.push(check("Let go when the page asks for time again: unknown counts", counts.length === 6 && unknown === 0, counts.join(' '), "none"));
+					else checks.push(check("Let go at once: unknown counts", unknown > 0, counts.join(' '), "some"));
+				}
+				return checks;
+			}
+		},
+		{
+			id: "chips_example",
+			group: "74-series chips",
+			title: "The example with chips on a breadboard",
+			about: "A TLC555 clocks a 74LS161A, whose bits a 74LS245 shows on four LEDs. Its breadboard makes every connection of its schematic, the other way round too. The count is unknown until S1 is pressed, and then goes up by one at each rising edge of the clock; each LED that is lit has 2 to 4 mA. The analog engine needs few steps for it: it is an example that runs in real time.",
+			run: () => {
+				const checks = [];
+				const { document, words } = example("chips");
+				const compiled = circuit.compile(document);
+				const { errors } = topology.check(compiled.netlist);
+				checks.push(same("What is wrong with it", errors.length + compiled.bench.mistakes.length, 0));
+				checks.push(same("Connections that one view has and the other lacks", compiled.missing.length + compiled.bench.missing.length, 0));
+				const press = (closed) => (document) => {
+					for (const part of document.parts)
+						if (part.id === "S1") part.values.closed = closed;
+				};
+				const points = [];
+				for (const probe of document.probes) points.push([probe.x, probe.y]);
+				const count_of = (run) => {
+					let bits = '';
+					for (const [x, y] of points.slice(1)) bits = value_at(run, x, y) + bits;
+					return bits;
+				};
+				const before = simulate(document, points, [{ run: 1.2 }], 5e-3, 0.05);
+				checks.push(same("Before S1 is pressed", count_of(before), "XXXX"));
+				const after = simulate(example("chips").document, points, [{ run: 0.1 }, { set: press(true), run: 0.05 }, { set: press(false), run: 10 }], 5e-3, 0.05);
+				// The count, read just before each rising edge of the clock and at the end.
+				const counts = [];
+				let clock = null;
+				let last = null;
+				for (const row of after.rows) {
+					const high = row[1] > 2.5;
+					if (row[0] > 0.15 && clock === false && high) counts.push(last);
+					clock = high;
+					last = 0;
+					for (const [bit, volts] of row.slice(2).entries()) last += volts > 0.75 ? 2 ** bit : 0;
+				}
+				counts.push(last);
+				let steady = true;
+				for (const [index, count] of counts.entries()) steady = steady && count === index % 16;
+				checks.push(check(counts.length + " counts after it", steady && counts.length > 17, counts.join(' '), "0, 1, 2 … 15, 0, 1 …"));
+				const currents = [];
+				for (const id of ["D1", "D2", "D3", "D4"]) currents.push(after.reading(id).reading.current * 1e3);
+				const shown = count_of(after);
+				let right = true;
+				for (const [bit, current] of currents.entries()) right = right && (shown[3 - bit] === '1' ? current > 2 && current < 4 : Math.abs(current) < 0.01);
+				checks.push(check("The LEDs at " + shown + ", mA", right, currents.join(' '), "2 to 4 where the bit is 1"));
+				let said = 0;
+				for (const id of ["U1", "X1", "X2"]) said += (after.reading(id).reading.warnings || []).length;
+				checks.push(same("Warnings of the three chips", said + after.warnings.length, 0));
+				checks.push(check("Time steps for 10 s", after.rows.length < 12000, String(after.rows.length), "below 12000"));
+				checks.push(check("What it says of itself", words.includes("press S1") && words.includes("starts unknown"), words.includes("press S1") ? "to press S1" : words, "to press S1"));
+				return checks;
+			}
+		}
+	);
+	return list;
+}
+
+module.exports = { tests: tests };

@@ -22,6 +22,8 @@
 	- note: what is drawn otherwise than the real part, or null.
 
 	An entry may be a function of the part, for a type whose leads follow its values (roadmap step 6.3): of gives it either way.
+	A block with a package of its own (roadmap step 6.9; Circuit.js, the format) has the entry that chip makes of it: { pins, rows }, the
+	names of its ports by pin number, null for a pin joined to nothing, and how many holes lie from one row of pins to the other, 3 or 6.
 
 	A part with bent leads that is longer than the distance between its holes stands on end over one of them, its other lead folded over,
 	as it does on a real board (lies_flat).
@@ -80,6 +82,17 @@ class Packages {
 		tactile: "Omron, B3F series: 6 mm by 6 mm; its pins stand 4.5 mm by 6.5 mm apart, the pair 6.5 mm apart joined inside",
 		knob: "Bourns, 3386 series: body 9.53 mm by 9.53 mm, a wiper that turns 280° from end to end; three pins in one row, 2.54 mm apart, as SparkFun's COM-09806"
 	};
+	/*
+		The largest plastic body of a dual in-line package, [length, width] in mm, by the holes from row to row and the number of pins.
+		Of another number it is drawn as long as its pins need.
+	*/
+	static #dips = {
+		3: { source: "Texas Instruments, plastic dual in-line package (N), drawing 4040049, which gives limits", width: 6.6, lengths: { 14: 19.69, 16: 19.69, 18: 23.37, 20: 26.92 } },
+		6: { source: "Renesas, drawing E24.6 of a 24-pin plastic dual in-line package (JEDEC MS-011 AA), which gives limits", width: 14.73, lengths: { 24: 32.7 } }
+	};
+	// The most pins of a package.
+	static #most_pins = 64;
+
 	static #knob_note = "Which way it turns toward its last pin the datasheet does not say: here that is clockwise.";
 
 	static types = {
@@ -143,6 +156,36 @@ class Packages {
 		const leads = [];
 		for (const name of names) leads.push(name + " lead");
 		return this.#box_type(leads, terminals);
+	}
+
+	// The entry of a block that has a package (see the header): the chip as it sits on a breadboard, by the names of the block's pins.
+	static chip({ pins, rows }, names) {
+		const leads = [];
+		const called = [];
+		for (const [index, name] of pins.entries()) {
+			const terminal = name === null ? -1 : names.indexOf(name);
+			leads.push(terminal < 0 ? null : terminal);
+			called.push("pin " + (index + 1) + (name === null ? '' : " (" + name + ')'));
+		}
+		const { source, width, lengths } = this.#dips[rows];
+		const length = lengths[pins.length];
+		const form = { width: length || pins.length / 2 * this.pitch, height: width, lead: null, reach: null };
+		return { mount: "rigid", kind: "dip", leads: leads, names: called, offsets: this.#dip(pins.length / 2, rows), source: length ? source : null, note: length ? null : "Its body is drawn as long as its pins need.", form: () => form };
+	}
+
+	// A block's package from anywhere, as a file has it: { pins, rows }, or null for one that cannot be read.
+	static clean(given) {
+		if (!given || typeof given !== "object" || !Array.isArray(given.pins)) return null;
+		const { pins, rows = 3 } = given;
+		if (pins.length < 4 || pins.length > this.#most_pins || pins.length % 2 || !Object.hasOwn(this.#dips, rows)) return null;
+		const names = [];
+		for (const pin of pins) {
+			const name = typeof pin === "string" ? pin.trim() : '';
+			if (pin !== null && !name) return null;
+			if (name && names.includes(name)) return null;
+			names.push(name || null);
+		}
+		return { pins: names, rows: Number(rows) };
 	}
 
 	// A part's entry in types.
@@ -272,11 +315,11 @@ class Packages {
 		return { mount: "flag", kind: "flag", leads: [0], names: ["flag"], source: null, note: "A mark on a hole: it names the strip there. It is no part, so the board needs none.", form: () => ({ width: 0, height: 0, lead: null, reach: null }) };
 	}
 
-	// The pins of a dual in-line package of two rows of count pins, 7.62 mm apart: from pin 1 right along the lower row, then back along the upper one, as its pins are numbered seen from above with the notch at the left.
-	static #dip(count) {
+	// The pins of a dual in-line package of two rows of count pins, 7.62 mm apart unless rows says otherwise, in holes: from pin 1 right along the lower row, then back along the upper one, as its pins are numbered seen from above with the notch at the left.
+	static #dip(count, rows = 3) {
 		const offsets = [];
 		for (let pin = 0; pin < count; pin++) offsets.push([pin, 0]);
-		for (let pin = count - 1; pin >= 0; pin--) offsets.push([pin, -3]);
+		for (let pin = count - 1; pin >= 0; pin--) offsets.push([pin, -rows]);
 		return offsets;
 	}
 }

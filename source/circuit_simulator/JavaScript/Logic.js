@@ -65,7 +65,14 @@
 	  slopes, loads, delays, transitions }], what a change of an input to from ('0' or '1') that makes an output change to to
 	  takes: the delay from middle to middle and the output's transition, 10 % to 90 %, each a list for every input
 	  slope and in it one number for every load, in seconds; loads: what hangs on each output, in farads.
-	Each but the last five has timing: { points, range, delays, limits, slope }. points: the supply voltages its numbers are for, or
+	- behavior { text, pins, timing }: a block by what it does (roadmap step 6.7), a text that Behavior.js reads for these pins; inputs
+	  and outputs are the nets of their bits, in the program's order. timing: { range, which, slope, delays }: which of its delays count, 0 the
+	  typical and 1 the maximum ones; slope: how long its outputs' changes take, in seconds; delays: for a text without any, those that
+	  its check measured, as a program has them, or null.
+	- switches { ... }: MOS transistors as switches (roadmap step 6.6), all of a circuit's in one part: Switches.js has the
+	  rest of it and works out what they do. It alone drives the nets that are its outputs. Its last output is on no net:
+	  a transaction there wakes it.
+	Each but the last seven has timing: { points, range, delays, limits, slope }. points: the supply voltages its numbers are for, or
 	null when they hold at any; range: the least and most supply. delays: { data, enable, disable, clock, control },
 	each { rise, fall }, a list with one time in seconds for each point, and with _not after its name the one of a
 	complement where it differs; limits: { setup, hold, width, removal }, the same way; slope: how long its output's change
@@ -85,6 +92,8 @@ class Logic {
 	static low = 2;
 	static high = 3;
 	static open = 4;
+	// From X, 0 and 1 to their weak ones, W, L and H.
+	static weaker = 4;
 
 	// How many ticks a second has, and the most a number counts exactly.
 	static ticks = 1e12;
@@ -116,7 +125,7 @@ class Logic {
 	// The resolution table by 9 a + b.
 	static #resolution = new Uint8Array(81);
 
-	static #kinds = { gate: 0, tristate: 1, latch_sr: 2, latch_d: 3, flipflop_d: 4, flipflop_jk: 5, clock: 6, input: 7, constant: 8, outside: 9, table: 10 };
+	static #kinds = { gate: 0, tristate: 1, latch_sr: 2, latch_d: 3, flipflop_d: 4, flipflop_jk: 5, clock: 6, input: 7, constant: 8, outside: 9, table: 10, switches: 11, behavior: 12 };
 
 	// No transaction is waiting at a driver.
 	static #none = 255;
@@ -190,11 +199,12 @@ class Logic {
 		both between the four entries around the point, and on from the nearest four outside the grid, never below 0.
 	*/
 	static read_table(slopes, loads, rows, slope, load) {
-		const [row, down] = this.#place_in(slopes, slope);
-		const [column, along] = this.#place_in(loads, load);
-		const across = (list) => loads.length < 2 ? list[0] : list[column] + along * (list[column + 1] - list[column]);
-		const first = across(rows[row]);
-		return Math.max(0, slopes.length < 2 ? first : first + down * (across(rows[row + 1]) - first));
+		const row = this.#place_in(slopes, slope);
+		const column = this.#place_in(loads, load);
+		const along = this.#part_of(loads, column, load);
+		const first = this.#part_way(rows[row], column, along);
+		if (slopes.length < 2) return Math.max(0, first);
+		return Math.max(0, first + this.#part_of(slopes, row, slope) * (this.#part_way(rows[row + 1], column, along) - first));
 	}
 
 	/*
@@ -224,11 +234,36 @@ class Logic {
 
 	/////////// Helpers
 
-	// Between which two of a list's rising numbers a number is: the first one's place, and how far to the next as a part of their distance.
+	// How long an output takes from one value to another by a pin's times (Behavior.js), or null where they say nothing of such a change.
+	static #wait(times, from, to) {
+		const first = (...keys) => {
+			for (const key of keys)
+				if (times[key] !== undefined) return times[key];
+			return null;
+		};
+		if (to === Logic.high) return from === Logic.open ? first("on_high", "rise") : first("rise", "on_high");
+		if (to === Logic.low) return from === Logic.open ? first("on_low", "fall") : first("fall", "on_low");
+		if (to === Logic.open && from !== Logic.unknown) return from === Logic.high ? first("off_high", "off_low") : first("off_low", "off_high");
+		// To X, or from it to Z: as soon as it can be.
+		let shortest = null;
+		for (const key of to === Logic.open ? ["off_high", "off_low"] : from === Logic.open ? ["on_high", "on_low", "rise", "fall"] : Object.keys(times))
+			if (times[key] !== undefined && !(times[key] >= shortest && shortest !== null)) shortest = times[key];
+		return shortest;
+	}
+
+	// Between which two of a list's rising numbers a number is, the first one's place; how far it is from there to the next, as a part of their distance; and what another list has so far between the same two.
 	static #place_in(list, number) {
 		let place = 0;
 		while (place < list.length - 2 && number > list[place + 1]) place++;
-		return list.length < 2 ? [0, 0] : [place, (number - list[place]) / (list[place + 1] - list[place])];
+		return place;
+	}
+
+	static #part_of(list, place, number) {
+		return list.length < 2 ? 0 : (number - list[place]) / (list[place + 1] - list[place]);
+	}
+
+	static #part_way(list, place, part) {
+		return list.length < 2 ? list[0] : list[place] + part * (list[place + 1] - list[place]);
 	}
 
 	/*
@@ -247,6 +282,11 @@ class Logic {
 		if (found === 1) return this.low;
 		if (found === 2) return this.high;
 		return inputs.includes(this.unset) ? this.unset : this.unknown;
+	}
+
+	// The state that set and reset, both active low, leave a flip-flop in: inputs, [set, reset, the state before].
+	static #held(inputs) {
+		return this.#possible(inputs, (set, reset, now) => set ? reset & now : 1);
 	}
 
 
@@ -289,6 +329,9 @@ class Logic {
 	// By driver, null for most: a transport driver's transactions that wait, in order; and the clock that is one, whose next edge follows each.
 	#lines = [];
 	#clocks = [];
+	// The network that a driver without a net wakes, by driver; and all of them.
+	#wakes = [];
+	#networks = [];
 	// The queue, a binary heap by time.
 	#heap_time = new Float64Array(256);
 	#heap_driver = new Int32Array(256);
@@ -334,15 +377,24 @@ class Logic {
 		for (const given of netlist.parts) {
 			const kind = Logic.#kinds[given.kind];
 			if (kind === undefined) throw new Error("Unknown kind of logic part: " + given.kind);
-			const part = { index: this.#parts.length, id: given.id, kind: kind, element: given, inputs: Int32Array.from(given.inputs), first: driver, count: given.outputs.length, op: 0, invert: Boolean(given.invert), supply: this.#supplies[given.supply] || null, stamp: 0, times: null, leads: null, slope: 0, powered: true, since: -Infinity, mark: false, seen: new Uint8Array(given.inputs.length), state: null };
+			const part = { index: this.#parts.length, id: given.id, kind: kind, element: given, inputs: Int32Array.from(given.inputs), first: driver, count: given.outputs.length, op: 0, invert: Boolean(given.invert), supply: this.#supplies[given.supply] || null, stamp: 0, times: null, leads: null, slope: 0, powered: true, since: -Infinity, mark: false, seen: new Uint8Array(given.inputs.length), state: null, network: null, signals: null, behaving: null };
 			if (kind === 0) part.op = ["and", "or", "xor"].indexOf(given.op);
 			for (const net of given.outputs) {
 				this.#driver_net[driver] = net;
 				if (net >= 0) this.#net_drivers[net].push(driver);
 				this.#lines.push(given.transport ? [] : null);
 				this.#clocks.push(kind === 6 ? part : null);
+				this.#wakes.push(kind === 11 && net < 0 ? part : null);
 				driver++;
 			}
+			if (kind === 11) {
+				part.network = new Switches(given, this.#supplies, (output, value, time, slope) => this.#switched(part, output, value, time, slope));
+				// Each net's signal there.
+				part.signals = new Int32Array(netlist.nets).fill(-1);
+				for (const [index, net] of given.inputs.entries()) part.signals[net] = given.reads[index];
+				this.#networks.push(part);
+			}
+			if (kind === 12) part.behaving = this.#behaving(part);
 			const read = new Set();
 			for (const net of given.inputs) {
 				if (net < 0 || read.has(net)) continue;
@@ -366,10 +418,14 @@ class Logic {
 			for (let output = 0; output < part.count; output++) this.#force(part.first + output, this.#given(part, output, outside));
 		}
 		for (let net = 0; net < this.nets.length; net++) this.nets[net] = this.#resolved(net);
+		for (const { network, element } of this.#networks) {
+			network.restart();
+			for (const [index, net] of element.inputs.entries()) network.touch(element.reads[index], this.nets[net], -Infinity, 0);
+		}
 		for (const part of this.#parts) this.#activate(part);
-		// Every value leaves U once at most, so this ends (see the header); a table's row may name one more change of each output.
+		// Every value leaves U once at most, so this ends (see the header); a table's row may name one more change of each output, a network's node others as its transistors turn on.
 		for (let round = 0; this.#active.length; round++) {
-			if (round > 4 * this.#parts.length + 100) {
+			if (round > 4 * this.#driver_net.length + 100) {
 				this.#fail("The logic does not settle at the start: parts without a stable value form a loop.");
 				break;
 			}
@@ -398,6 +454,14 @@ class Logic {
 		return this.#heap_size ? this.#heap_time[0] : Infinity;
 	}
 
+	// When the next change of a net is due, in ticks, or Infinity: next without the moments at which held charge may be gone (Switches.js).
+	get due() {
+		let first = Infinity;
+		for (let place = 0; place < this.#heap_size; place++)
+			if (this.#heap_time[place] < first && !this.#wakes[this.#heap_driver[place]] && !this.#stale(place)) first = this.#heap_time[place];
+		return first;
+	}
+
 	/*
 		Runs every cycle up to and with a time in ticks. It stops sooner, with now at the last cycle, right after one in
 		which a bound net changed (crossed), and between two times once it has evaluated work parts, so that one call
@@ -410,7 +474,10 @@ class Logic {
 		while (!this.crossed.length) {
 			const time = this.next;
 			if (time > until) {
-				this.now = Math.max(this.now, until);
+				if (until > this.now) {
+					this.now = until;
+					this.#cycles = 0;
+				}
 				break;
 			}
 			if (time > this.now) {
@@ -451,9 +518,12 @@ class Logic {
 			const ran = part.powered;
 			this.#timed(part);
 			if (part.powered === ran) continue;
-			if (part.powered && part.state) this.#power_up(part);
+			if (part.powered && part.behaving) part.behaving.fresh = true;
+			else if (part.powered && part.state) this.#power_up(part);
 			this.#activate(part);
 		}
+		for (const part of this.#networks)
+			if (part.network.supply_moved()) this.#activate(part);
 		if (this.#active.length) this.#evaluate_active(this.now);
 	}
 
@@ -492,6 +562,24 @@ class Logic {
 	// How long the last change of a net took, 10 % to 90 %, in seconds.
 	slope(net) {
 		return this.#slopes[net];
+	}
+
+	// How a network of switches drives one of its outputs now (Switches.strength), what one that it lets go weighs (Switches.weight), and what one of its signals is to a bridge (Switches.load).
+	strength(id, output) {
+		return this.#by_id.get(id).network.strength(output);
+	}
+
+	weight(id, output, voltage) {
+		return this.#by_id.get(id).network.weight(output, voltage);
+	}
+
+	load(id, signal) {
+		return this.#by_id.get(id).network.load(signal);
+	}
+
+	// The voltage of one of its signals now, [least, most].
+	voltage(id, signal) {
+		return this.#by_id.get(id).network.voltage(signal, this.now);
 	}
 
 
@@ -659,6 +747,7 @@ class Logic {
 				this.#pending_value[driver] = Logic.#none;
 			}
 			if (this.#clocks[driver]) this.#next_edge(this.#clocks[driver], time);
+			if (this.#wakes[driver]) this.#activate(this.#wakes[driver]);
 			if (net < 0) continue;
 			this.#touch(net);
 			this.#slopes[net] = slope;
@@ -695,6 +784,7 @@ class Logic {
 			for (let place = 0; place < fanout.length; place++) {
 				const part = fanout[place];
 				if (this.#since[net] > part.since) part.since = this.#since[net];
+				if (part.network) part.network.touch(part.signals[net], value, this.#since[net], this.#slopes[net]);
 				if (part.mark) continue;
 				part.mark = true;
 				this.#active.push(part);
@@ -740,11 +830,12 @@ class Logic {
 		const voltage = part.supply ? part.supply.voltage : 0;
 		part.powered = !part.supply || !timing || !timing.range || Logic.within(timing.range, voltage);
 		const times = {};
-		if (timing) {
+		if (timing && !part.behaving) {
 			for (const [key, delay] of Object.entries(timing.delays || {})) times[key] = [Logic.to_ticks(Logic.at(timing.points, delay.rise, voltage)), Logic.to_ticks(Logic.at(timing.points, delay.fall, voltage))];
 			for (const [key, limit] of Object.entries(timing.limits || {})) times[key] = Logic.to_ticks(Logic.at(timing.points, limit, voltage));
 		}
-		part.slope = timing && timing.slope ? Logic.at(timing.points, timing.slope, voltage) : 0;
+		if (part.behaving) this.#behaving_times(part, times, voltage);
+		else part.slope = timing && timing.slope ? Logic.at(timing.points, timing.slope, voltage) : 0;
 		part.leads = null;
 		if (part.element.leads) {
 			part.leads = [];
@@ -782,9 +873,10 @@ class Logic {
 		this.stats.evaluations++;
 		const times = this.#timed(part);
 		if (this.#settling && part.state) part.state.q = part.state.initial;
-		if (!part.powered && (part.kind < 6 || part.kind === 10)) {
+		if (!part.powered && (part.kind < 6 || part.kind === 10 || part.kind === 12)) {
 			for (let output = 0; output < part.count; output++) this.#output(part, output, Logic.unknown, null, time);
 			if (part.state) part.state.q = Logic.unknown;
+			if (part.behaving) part.behaving.given.fill(Logic.unknown);
 		}
 		else if (part.kind === 0) this.#output(part, 0, this.#gate(part), times.data, time);
 		else if (part.kind === 1) this.#tristate(part, times, time);
@@ -792,7 +884,22 @@ class Logic {
 		else if (part.kind === 3) this.#latch_d(part, times, time);
 		else if (part.kind === 4 || part.kind === 5) this.#flipflop(part, times, time);
 		else if (part.kind === 10) this.#table(part, time);
+		else if (part.kind === 12) this.#behave(part, time);
+		else if (part.kind === 11) {
+			// Each group of nodes is as much work as a gate.
+			const before = part.network.stats.groups;
+			part.network.evaluate(time, this.#settling);
+			this.stats.evaluations += part.network.stats.groups - before;
+		}
 		part.since = -Infinity;
+	}
+
+	// An output of a network of switches takes a value at a time that the network worked out; its last one only wakes it then.
+	#switched(part, output, value, time, slope) {
+		const driver = part.first + output;
+		if (this.#wakes[driver]) this.#post(driver, this.#driver_value[driver] === Logic.low ? Logic.high : Logic.low, time, 0);
+		else if (this.#settling) this.#force(driver, value);
+		else this.#post(driver, value, time, slope);
 	}
 
 	/*
@@ -915,16 +1022,99 @@ class Logic {
 		}
 	}
 
+	// ---- behaviors ----
+
+	/*
+		What a block that runs from a text has here: its program and its machine (Behavior.js); its input bits' levels and when each last changed, in ticks; given:
+		what its outputs were last asked for; fresh: its power has just come on; warn, which its machine tells of a broken rule.
+	*/
+	#behaving(part) {
+		const { id, text, pins, inputs, outputs } = part.element;
+		const { program, problem } = Behavior.read(text, pins);
+		if (problem) throw new Error(id + "'s behavior cannot be read. " + problem);
+		return { program: program, machine: new BehaviorMachine(program), levels: new Uint8Array(inputs.length), moments: new Float64Array(inputs.length), given: new Uint8Array(outputs.length), fresh: false, warn: (rule, input, value, limit, clock) => this.#warn(part, rule, input, value, limit, this.now, clock) };
+	}
+
+	// Its times at its supply's voltage, in ticks: arcs, for each output the inputs that have a delay to it, [{ input, times, when }], when the place of its condition or null, and its program's limits in their order.
+	#behaving_times(part, times, voltage) {
+		const { program } = part.behaving;
+		const { timing } = part.element;
+		const at = (list) => Logic.to_ticks(program.supplies.length ? Logic.at(program.supplies, list, voltage) : list[0]);
+		times.arcs = [];
+		times.limits = [];
+		for (let output = 0; output < part.count; output++) times.arcs.push([]);
+		for (const { from, to, list, when = null } of program.delays.length ? program.delays : timing.delays || []) {
+			const ticks = {};
+			for (const key of Object.keys(list[0])) {
+				const values = [];
+				for (const one of list) values.push(one[key][timing.which]);
+				ticks[key] = at(values);
+			}
+			for (const output of to)
+				for (const input of from) times.arcs[output].push({ input: input, times: ticks, when: when });
+		}
+		for (const { list } of program.limits) times.limits.push(at(list));
+		part.slope = timing.slope;
+	}
+
+	// What a block does now that its pins moved: each output that is to change waits as long as the pins that moved make it (Behavior.js).
+	#behave(part, time) {
+		const { inputs, times } = part;
+		const { machine, levels, moments, given, warn } = part.behaving;
+		for (let input = 0; input < inputs.length; input++) {
+			const net = inputs[input];
+			levels[input] = this.#reads(part, input);
+			moments[input] = net < 0 || this.#since[net] === -Infinity ? time : this.#since[net];
+		}
+		if (this.#settling || part.behaving.fresh) {
+			machine.start();
+			machine.settle(levels);
+			machine.stirred.length = 0;
+			part.behaving.fresh = false;
+		}
+		else if (!machine.run(levels, moments, times.limits, warn)) return;
+		for (let output = 0; output < part.count; output++) {
+			const value = machine.output(output);
+			const driver = part.first + output;
+			if (this.#settling) {
+				given[output] = value;
+				this.#force(driver, value);
+				continue;
+			}
+			if (value === given[output]) continue;
+			const from = this.#driver_value[driver] === Logic.open ? Logic.open : given[output];
+			given[output] = value;
+			let due = -Infinity;
+			let longest = 0;
+			// Of a pin that moved before, whose delay is not over.
+			let earlier = -Infinity;
+			for (const { input, times: ticks, when } of times.arcs[output]) {
+				const wait = Logic.#wait(ticks, from, value);
+				if (wait === null || (when !== null && !machine.holds(when))) continue;
+				longest = Math.max(longest, wait);
+				if (!machine.stirred.includes(input)) {
+					if (from === Logic.open && value !== Logic.unknown && inputs[input] >= 0 && this.#since[inputs[input]] > -Infinity) earlier = Math.max(earlier, moments[input] + wait);
+					continue;
+				}
+				const at = this.#due(part, output, value, moments[input], wait, time);
+				due = due === -Infinity ? at : value === Logic.unknown ? Math.min(due, at) : Math.max(due, at);
+			}
+			if (due === -Infinity) due = this.#due(part, output, value, part.since, longest, time);
+			due = Math.max(due, earlier);
+			this.#post(driver, value, due, part.slope);
+		}
+	}
+
 	/*
 		What a part remembers, at the start, or null for one without memory. q: Q; initial: what it starts as; clock: the
 		last level that its clock or enable surely had; kept: Q when the clock was last surely low. Times in ticks: edge,
-		the last one it was clocked or closed by; rose and fell, its clock's; changed, its data inputs'; held and freed,
-		when set and reset were last pulled low and let go. both: set and reset were low together.
+		the last one it was clocked or closed by; rose and fell, its clock's, and left, when that last went from a sure level to an
+		unknown one; changed, its data inputs'; held and freed, when set and reset were last pulled low and let go, and gone, as left. both: set and reset were low together.
 	*/
 	#memory(part) {
 		if (part.kind < 2 || part.kind > 5) return null;
 		const initial = part.element.initial === '0' ? Logic.low : part.element.initial === '1' ? Logic.high : Logic.unset;
-		return { q: initial, initial: initial, clock: Logic.unset, kept: initial, edge: -Infinity, rose: -Infinity, fell: -Infinity, changed: [-Infinity, -Infinity], held: [-Infinity, -Infinity], freed: [-Infinity, -Infinity], both: false };
+		return { q: initial, initial: initial, clock: Logic.unset, kept: initial, edge: -Infinity, rose: -Infinity, fell: -Infinity, left: -Infinity, changed: [-Infinity, -Infinity], held: [-Infinity, -Infinity], freed: [-Infinity, -Infinity], gone: [-Infinity, -Infinity], both: false };
 	}
 
 	// The power of a part with a memory comes on: it holds what it starts with, unless its set, reset or enable say otherwise.
@@ -935,7 +1125,8 @@ class Logic {
 		const last = part.inputs.length - 1;
 		const set = part.inputs[last - 1] < 0 ? 3 : this.#reads(part, last - 1);
 		const reset = part.inputs[last] < 0 ? 3 : this.#reads(part, last);
-		this.#controlled(part, part.state.q, set, reset, part.times, this.now);
+		this.#controlled(part, part.state.q, set, reset, "control", part.times, this.now);
+		part.state.kept = part.state.q;
 	}
 
 	// After the start has settled: the inputs as they are, from which edges are told.
@@ -947,11 +1138,12 @@ class Logic {
 		part.state.clock = part.kind === 5 ? Logic.#not[part.seen[2]] : part.seen[1];
 	}
 
-	#warn(part, rule, pin, value, limit, time) {
+	// A rule that a part's inputs broke, told once for each input. clock: the place of the clock that it was about, where the part can have several, a block that runs from a text.
+	#warn(part, rule, pin, value, limit, time, clock = null) {
 		const key = part.id + ' ' + rule + ' ' + pin;
 		if (this.#warned.has(key)) return;
 		this.#warned.add(key);
-		this.warnings.push({ part: part.id, rule: rule, pin: pin, value: value / Logic.ticks, limit: limit / Logic.ticks, time: time / Logic.ticks });
+		this.warnings.push({ part: part.id, rule: rule, pin: pin, value: value / Logic.ticks, limit: limit / Logic.ticks, time: time / Logic.ticks, clock: clock });
 	}
 
 	/*
@@ -963,7 +1155,7 @@ class Logic {
 		const set = this.#reads(part, 0);
 		const reset = this.#reads(part, 1);
 		const inputs = [set, reset, state.q];
-		let q = Logic.#possible(inputs, (s, r, now) => s ? r & now : 1);
+		let q = Logic.#held(inputs);
 		let not = Logic.#possible(inputs, (s, r, now) => r ? s & 1 - now : 1);
 		if (state.both && set === 3 && reset === 3) {
 			[q, not] = [Logic.unknown, Logic.unknown];
@@ -1004,13 +1196,15 @@ class Logic {
 		else if (!this.#settling && switched) {
 			if (before === 3) q = data;
 			else if (data !== q && state.clock !== 3) q = Logic.unknown;
-			if (state.clock === 3 && at - state.changed[0] < times.setup) {
+			// An enable that was unknown on its way may have closed it ever since it became so; data that moved meanwhile has made Q unknown already.
+			const since = before < 2 ? state.left : at;
+			if (state.clock === 3 && since >= state.changed[0] && since - state.changed[0] < times.setup) {
 				q = Logic.unknown;
-				this.#warn(part, "setup", 0, at - state.changed[0], times.setup, time);
+				this.#warn(part, "setup", 0, since - state.changed[0], times.setup, before < 2 ? since : time);
 			}
-			if (state.clock === 3 && at - state.rose < times.width) {
+			if (state.clock === 3 && since - state.rose < times.width) {
 				q = Logic.unknown;
-				this.#warn(part, "width", 1, at - state.rose, times.width, time);
+				this.#warn(part, "width", 1, since - state.rose, times.width, before < 2 ? since : time);
 			}
 			state.edge = at;
 		}
@@ -1019,6 +1213,7 @@ class Logic {
 			this.#warn(part, "hold", 0, at - state.edge, times.hold, time);
 		}
 		if (enable > 1) state.clock = enable;
+		else if (before > 1) state.left = at;
 		state.q = q;
 		this.#both(part, q, Logic.#not[q], delay, times, time);
 	}
@@ -1026,6 +1221,9 @@ class Logic {
 	/*
 		A D or a JK flip-flop with set and reset, both active low (-1 without them: high). Set or reset decides at once;
 		both, both outputs high (74HC74's function table). Else its clock's edge, rising for D and falling for JK.
+		A clock that is unknown after its level before the edge may have the edge at any moment, so Q is known only where every
+		moment since then gives the same: a data input that moved meanwhile may have had either value, and set or reset may have been
+		let go before the edge or after it. The rules count from the earliest edge that there may have been.
 	*/
 	#flipflop(part, times, time) {
 		const { state, seen, inputs } = part;
@@ -1036,7 +1234,7 @@ class Logic {
 		const set = inputs[datas + 1] < 0 ? 3 : this.#reads(part, datas + 1);
 		const reset = inputs[datas + 2] < 0 ? 3 : this.#reads(part, datas + 2);
 		if (this.#settling) {
-			this.#controlled(part, state.q, set, reset, times, time);
+			this.#controlled(part, state.q, set, reset, "control", times, time);
 			return;
 		}
 		const at = part.since === -Infinity ? time : part.since;
@@ -1063,46 +1261,62 @@ class Logic {
 				this.#warn(part, "release", 0, 0, 0, time);
 			}
 		}
-		if (set !== 3 || reset !== 3) {
-			this.#controlled(part, q, set, reset, times, time);
+		if (set === 2 || reset === 2) {
+			this.#controlled(part, q, set, reset, "control", times, time);
+			state.kept = state.q;
 			this.#clock_moved(state, before, clock, at);
 			return;
 		}
-		if (clock !== before) {
+		if (clock !== before || (clock < 2 && (moved || delay))) {
+			// When the edge was at the earliest, and what the data inputs may have had at it.
+			const since = before < 2 ? state.left : at;
+			const data = [];
+			for (let input = 0; input < datas; input++) data.push(state.changed[input] > since ? Logic.unknown : seen[input]);
 			// What it held before the edge, which a clock on its way through X may already have made unknown.
-			const held = clock === 3 && before < 2 ? state.kept : q;
-			const next = jk ? Logic.#possible([seen[0], seen[1], held], (j, k, now) => now ? 1 - k : j) : seen[0];
+			const held = before < 2 && state.clock !== 3 ? state.kept : q;
+			const next = jk ? Logic.#possible([data[0], data[1], held], (j, k, now) => now ? 1 - k : j) : data[0];
 			if (clock === 3 && state.clock === 2) {
-				q = next;
+				const sure = next > 1;
+				let freed = false;
+				for (let control = 0; control < 2; control++) {
+					if (!(state.freed[control] > since)) continue;
+					freed = true;
+					if (next !== q) this.#warn(part, "between", datas + 1 + control, 0, 0, time);
+				}
+				q = freed && next !== q ? Logic.unknown : next;
+				const earliest = before < 2 ? since : time;
 				for (let input = 0; input < datas; input++) {
-					if (!(at - state.changed[input] < times.setup)) continue;
+					const lasted = since - state.changed[input];
+					if (lasted < 0 && !sure) this.#warn(part, "between", input, 0, 0, time);
+					if (!(lasted >= 0 && lasted < times.setup)) continue;
 					q = Logic.unknown;
-					this.#warn(part, "setup", input, at - state.changed[input], times.setup, time);
+					this.#warn(part, "setup", input, lasted, times.setup, earliest);
 				}
 				for (let control = 0; control < 2; control++) {
-					if (!(at - state.freed[control] < times.removal)) continue;
+					const lasted = since - state.freed[control];
+					if (!(lasted >= 0 && lasted < times.removal)) continue;
 					q = Logic.unknown;
-					this.#warn(part, "removal", datas + 1 + control, at - state.freed[control], times.removal, time);
+					this.#warn(part, "removal", datas + 1 + control, lasted, times.removal, earliest);
 				}
-				if (at - state.fell < times.width) {
+				if (since - state.fell < times.width) {
 					q = Logic.unknown;
-					this.#warn(part, "width", datas, at - state.fell, times.width, time);
+					this.#warn(part, "width", datas, since - state.fell, times.width, earliest);
 				}
 				state.edge = at;
 				delay = "clock";
 			}
-			// From 0 to X, from X back to 0, or to 1 from X after a 1 or from the start: an edge may have been.
-			else if (next !== q && ((clock < 2 && state.clock !== 3) || (clock === 2 && before < 2 && state.clock === 2) || (clock === 3 && before < 2))) {
+			// Unknown after a 0, back to 0 from there, or at 1 from X after a 1 or from the start: an edge may have been.
+			else if (next !== q && (clock < 2 ? state.clock !== 3 : before < 2 && (clock === 3 || state.clock === 2))) {
 				q = Logic.unknown;
 				delay = "clock";
 			}
 			// The pulse that clocked it was too short to be sure of.
-			if (clock === 2 && state.clock === 3 && at - state.rose < times.width) {
+			if (clock === 2 && state.clock === 3 && since - state.rose < times.width) {
 				if (state.kept !== q) {
 					q = Logic.unknown;
 					delay = "clock";
 				}
-				this.#warn(part, "width", datas, at - state.rose, times.width, time);
+				this.#warn(part, "width", datas, since - state.rose, times.width, before < 2 ? since : time);
 			}
 		}
 		if (moved && at - state.edge < times.hold) {
@@ -1111,8 +1325,15 @@ class Logic {
 			q = Logic.unknown;
 			delay = "clock";
 		}
-		if (clock === 2) state.kept = q;
 		this.#clock_moved(state, before, clock, at);
+		// Set or reset may be low: what it would then have is as possible as what the clock gave it.
+		if (set < 2 || reset < 2) {
+			state.kept = Logic.#held([set, reset, state.kept]);
+			this.#controlled(part, q, set, reset, delay || "control", times, time);
+			if (clock === 2) state.kept = state.q;
+			return;
+		}
+		if (clock === 2) state.kept = q;
 		if (!delay) return;
 		state.q = q;
 		this.#both(part, q, Logic.#not[q], delay, times, time);
@@ -1123,28 +1344,29 @@ class Logic {
 		const { state } = part;
 		if (level === before) return false;
 		if (level === 2) state.held[control] = at;
+		if (before > 1 && level < 2) state.gone[control] = at;
 		if (level !== 3) return false;
 		state.freed[control] = at;
-		if (!(at - state.held[control] < times.width)) return false;
-		this.#warn(part, "width", part.inputs.length - 2 + control, at - state.held[control], times.width, time);
+		const until = before < 2 ? state.gone[control] : at;
+		if (!(until - state.held[control] < times.width)) return false;
+		this.#warn(part, "width", part.inputs.length - 2 + control, until - state.held[control], times.width, before < 2 ? until : time);
 		return true;
 	}
 
-	// The last level a flip-flop's clock surely had, and when it last rose and fell.
+	// The last level a flip-flop's clock surely had, when it last rose and fell, and when it left a sure level.
 	#clock_moved(state, before, clock, at) {
+		if (before > 1 && clock < 2) state.left = at;
 		if (clock < 2 || clock === before) return;
 		if (clock === 3 && state.clock !== 3) state.rose = at;
 		if (clock === 2 && state.clock !== 2) state.fell = at;
 		state.clock = clock;
 	}
 
-	// What set and reset, both active low, make of a flip-flop: its state, and both outputs high while both are low.
-	#controlled(part, q, set, reset, times, time) {
-		const inputs = [set, reset, q];
+	// What set and reset, both active low, make of a flip-flop that has q: its state, and both outputs high while both are low.
+	#controlled(part, q, set, reset, delay, times, time) {
 		const { state } = part;
-		state.q = Logic.#possible(inputs, (s, r, now) => s ? r & now : 1);
-		state.kept = state.q;
-		this.#both(part, state.q, Logic.#possible(inputs, (s, r, now) => r ? s & 1 - now : 1), "control", times, time);
+		state.q = Logic.#held([set, reset, q]);
+		this.#both(part, state.q, Logic.#possible([set, reset, q], (s, r, now) => r ? s & 1 - now : 1), delay, times, time);
 	}
 
 	// ---- sources ----

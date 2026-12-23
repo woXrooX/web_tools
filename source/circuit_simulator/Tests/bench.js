@@ -24,8 +24,10 @@
 	Memory is what the matrix and its factors hold, in bytes (Sparse.bytes, Matrix.bytes): the sizes of their arrays,
 	exact and the same on every machine, not the process's memory, which the garbage collector blurs.
 	The gate level (roadmap step 6.3) runs circuits of its own (logic_benchmarks), without the analog engine: an event is a net
-	that takes another value, an evaluation a part that works out its outputs. Its target is events_target a second, and the
+	that takes another value, an evaluation a part that works out its outputs, or a group of nodes of a network of switches. Its target is events_target a second, and the
 	table says which circuits reach it. Two of them are 74HC logic, one the same row of gates on timing tables (step 6.4).
+	Transistors as switches (step 6.6) have targets of their own (switch_targets), for some 4,000 of them: gates, and flip-flops, whose
+	transmission gates take more work for each event.
 	Every run must give the first run's counts, since the engine is deterministic; when one does not, the benchmark
 	fails. The exit code is 0, 1 when a circuit fails to simulate or a run differs, and 2 for a bad argument. A missed target
 	is no failure: it depends on the machine.
@@ -40,8 +42,9 @@ const sample_milliseconds = 100;
 // The dense LU skips circuits with more unknowns than this: at 10,000 it would need 1.6 GB and minutes per run.
 const dense_largest = 2000;
 
-// The gate level's target, events a second (protocol: DECISIONS).
+// The gate level's target, events a second, and those of transistors as switches: gates', and flip-flops', where all of them move at every edge of the clock: a period of it is some 2,700 events, so 11 periods a second (protocol: DECISIONS).
 const events_target = 1e6;
+const switch_targets = { gates: 1e5, flipflops: 3e4 };
 
 function main() {
 	const options = process.argv.slice(2);
@@ -178,13 +181,13 @@ function run_once(engine_class, benchmark, solver) {
 }
 
 /*
-	The circuits of the gate level, each its netlist (Logic.js) and the span it runs for. They must never change either. The parts
-	have the 74HC datasheet's typical times at 5 V, as the board gives them, but the last one's.
+	The circuits of the gate level, each its netlist (Logic.js), the span it runs for, its target, and the voltage of its supply where its parts look
+	at that. They must never change either. The parts have the 74HC datasheet's typical times at 5 V, as the board gives them, but those of transistors.
 */
 function logic_benchmarks(lookup) {
 	const circuit = lookup("Circuit");
 	const blocks = lookup("Blocks");
-	const { board, label, drawn } = require(path.join(__dirname, "draw.js")).tools(lookup);
+	const { board, label, drawn, define } = require(path.join(__dirname, "draw.js")).tools(lookup);
 	const parts = lookup("Parts");
 	// Parts from [type, values, their pins' nets], joined by net labels.
 	const netlist = (list) => {
@@ -218,10 +221,55 @@ function logic_benchmarks(lookup) {
 		label(document, document.parts[document.parts.length - 1], ["n0"]);
 		return circuit.compile(document).netlist.logic;
 	});
+	// Clocks of logic on a drawn circuit: [net, frequency].
+	const clocked = (document, clocks) => {
+		for (const [index, [net, frequency]] of clocks.entries()) {
+			const clock = parts.create("logic_clock", 0, -200 - 20 * index, document.parts);
+			clock.values.frequency = frequency;
+			document.parts.push(clock);
+			label(document, clock, [net]);
+		}
+		return circuit.compile(document).netlist.logic;
+	};
+	// Nine NAND gates a bit, 36 transistors, on one input and its slower twin, so that a carry runs through all of it.
+	const switched_adder = () => blocks.aside(() => {
+		const gates = [];
+		for (let bit = 0; bit < 110; bit++) {
+			const [a, b, c, s] = [bit % 2 ? 'b' : 'a', bit % 2 ? 'a' : 'b', 'c' + bit, 'k' + bit + '_'];
+			for (const [A, B, Y] of [[a, b, s + 1], [a, s + 1, s + 2], [b, s + 1, s + 3], [s + 2, s + 3, s + 4], [s + 4, c, s + 5], [s + 4, s + 5, s + 6], [c, s + 5, s + 7], [s + 6, s + 7, 's' + bit], [s + 5, s + 1, 'c' + (bit + 1)]])
+				gates.push({ nets: { A: A, B: B, Y: Y }, level: "switch" });
+		}
+		return clocked(drawn("library:cmos_nand", 5, gates, {}), [['a', 2e4], ['b', 1e4], ["c0", 5e3]]);
+	});
+	// Each flip-flop four transmission gates and six inverters, 28 transistors, two of the inverters its clock's.
+	const flipflops = () => blocks.aside(() => {
+		const document = circuit.empty();
+		const [gate, inverter] = [blocks.import(document, "library:cmos_transmission"), blocks.import(document, "library:cmos_inverter")];
+		blocks.bind(document.blocks);
+		const list = [];
+		const pass = (a, b, on, off) => list.push([gate, [a, b, on, off]]);
+		const invert = (from, to) => list.push([inverter, [from, "VDD", "GND", to]]);
+		invert('C', 'n');
+		invert('n', 'p');
+		pass('D', "m1", 'n', 'p');
+		invert("m1", "m2");
+		invert("m2", "m3");
+		pass("m3", "m1", 'p', 'n');
+		pass("m2", "s1", 'p', 'n');
+		invert("s1", 'Q');
+		invert('Q', "s3");
+		pass("s3", "s1", 'n', 'p');
+		const type = define(document, "flipflop", "D flip-flop", [['D', "input"], ['C', "input"], ['Q', "output"], ["VDD", "power"], ["GND", "ground"]], list);
+		const instances = [];
+		for (let index = 0; index < 140; index++) instances.push({ nets: { D: 'd', C: 'c', Q: 'q' + index }, level: "switch" });
+		return clocked(drawn(type, 5, instances, {}, [], document), [['c', 1e6], ['d', 0.25e6]]);
+	});
 	return [
-		{ name: "Ripple counter, 32 flip-flops at 20 MHz", netlist: counter, stop: 2e-3 },
-		{ name: "Ripple-carry adder, 64 bits on 128 clocks", netlist: adder, stop: 50e-6 },
-		{ name: "100 NAND gates on timing tables", netlist: measured, stop: 100e-6 }
+		{ name: "Ripple counter, 32 flip-flops at 20 MHz", netlist: counter, stop: 2e-3, target: events_target },
+		{ name: "Ripple-carry adder, 64 bits on 128 clocks", netlist: adder, stop: 50e-6, target: events_target },
+		{ name: "100 NAND gates on timing tables", netlist: measured, stop: 100e-6, target: events_target },
+		{ name: "Ripple-carry adder, 3,960 transistors as switches", netlist: switched_adder, stop: 1e-3, supply: 5, target: switch_targets.gates },
+		{ name: "140 flip-flops, 3,920 transistors as switches", netlist: flipflops, stop: 6e-6, supply: 5, target: switch_targets.flipflops }
 	];
 }
 
@@ -230,6 +278,8 @@ function measure_logic(logic_class, benchmark, samples) {
 	const netlist = benchmark.netlist();
 	const run = () => {
 		const logic = new logic_class(netlist);
+		for (const [index, { node }] of benchmark.supply ? netlist.supplies.entries() : [])
+			if (node > 0) logic.set_supply(index, benchmark.supply);
 		const started = performance.now();
 		logic.start();
 		const { ok, message } = logic.advance(benchmark.stop * logic_class.ticks);
@@ -259,10 +309,10 @@ function print_logic(rows, units) {
 	const lines = [];
 	for (const { benchmark, parts, counts, time } of rows) {
 		const rate = counts.events / (time / 1000);
-		lines.push([benchmark.name, String(parts), units.format(benchmark.stop, "second"), String(counts.events), String(counts.evaluations), String(counts.swallowed), units.readout(time / 1000, "second", 3), (rate / 1e6).toFixed(2) + " million", rate >= events_target ? "yes" : "no"]);
+		lines.push([benchmark.name, String(parts), units.format(benchmark.stop, "second"), String(counts.events), String(counts.evaluations), String(counts.swallowed), units.readout(time / 1000, "second", 3), (rate / 1e6).toFixed(3) + " million", benchmark.target / 1e6 + " million, " + (rate >= benchmark.target ? "yes" : "no")]);
 	}
 	console.log('');
-	print_table(["Gate level", "Parts", "Span", "Events", "Evaluations", "Swallowed", "Time", "Events a second", "At least " + events_target / 1e6 + " million"], lines);
+	print_table(["Gate level", "Parts", "Span", "Events", "Evaluations", "Swallowed", "Time", "Events a second", "At least"], lines);
 }
 
 function advance(engine, until, name) {

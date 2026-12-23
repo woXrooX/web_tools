@@ -2,7 +2,7 @@
 	circuit_simulator: tests of the gate level (roadmap step 6.3), run by run.js in Node. Validation.js holds its engine against
 	the tables of IEEE Std 1164 and times worked out by hand; bridges.js tests where it meets voltages.
 
-	- Every gate as drawn, with 2, 3, 4 and 8 inputs, for every combination of 0 and 1, and for every pair of 0, 1, X and Z,
+	- Every gate as drawn, with 2, 3, 4, 5 and 8 inputs, for every combination of 0 and 1, and for every pair of 0, 1, X and Z,
 	  against the truth table worked out here; every latch and flip-flop against its datasheet's function table.
 	- Random networks of gates against an evaluation in the order of their depth, which this file does itself.
 	- Delays: those of every part at the supplies its datasheet names and between them; a pulse shorter than the delay does not
@@ -118,13 +118,13 @@ function tests(lookup) {
 			id: "logic_gates",
 			group: "Gate level",
 			title: "Every gate's truth table",
-			about: "Each gate as drawn on the board, with 2, 3, 4 and 8 inputs, for every combination of 0 and 1 on them; and with two inputs for every pair of 0, 1, X and Z, where an unknown or open input leaves the output unknown unless the other one decides it. The inverter, the buffer and the tri-state buffer the same way, its enable active at 1 and at 0.",
+			about: "Each gate as drawn on the board, with 2, 3, 4, 5 and 8 inputs, for every combination of 0 and 1 on them; and with two inputs for every pair of 0, 1, X and Z, where an unknown or open input leaves the output unknown unless the other one decides it. The inverter, the buffer and the tri-state buffer the same way, its enable active at 1 and at 0.",
 			run: () => {
 				const checks = [];
 				for (const type of gates) {
 					let cases = 0;
 					const wrong = [];
-					for (const count of [2, 3, 4, 8]) {
+					for (const count of [2, 3, 4, 5, 8]) {
 						const gate = bench(type, { inputs: count });
 						gate.start();
 						for (let row = 0; row < 2 ** count; row++) {
@@ -217,6 +217,12 @@ function tests(lookup) {
 				follow("D flip-flop, set and reset", "logic_d_flipflop", { controls: "pins" }, { D: 0, Clock: 0, "S̅": 1, "R̅": 1 }, [
 					[{}, 'X', 'X'], [{ "S̅": 0 }, '1', '0'], [{ Clock: 1 }, '1', '0'], [{ Clock: 0 }, '1', '0'], [{ "S̅": 1 }, '1', '0'], [{ "R̅": 0 }, '0', '1'], [{ D: 1 }, '0', '1'], [{ Clock: 1 }, '0', '1'], [{ Clock: 0 }, '0', '1'],
 					[{ "S̅": 0 }, '1', '1'], [{ "R̅": 1 }, '1', '0'], [{ "S̅": 1 }, '1', '0'], [{ D: 0 }, '1', '0'], [{ Clock: 1 }, '0', '1']
+				]);
+				follow("D flip-flop with a reset alone", "logic_d_flipflop", { controls: "reset" }, { D: 1, Clock: 0, "R̅": 0 }, [
+					[{}, '0', '1'], [{ Clock: 1 }, '0', '1'], [{ "R̅": 1 }, '0', '1'], [{ Clock: 0 }, '0', '1'], [{ Clock: 1 }, '1', '0'], [{ "R̅": 0 }, '0', '1'], [{ "R̅": 1 }, '0', '1']
+				]);
+				follow("JK flip-flop with a reset alone", "logic_jk_flipflop", { controls: "reset" }, { J: 1, K: 1, Clock: 1, "R̅": 0 }, [
+					[{}, '0', '1'], [{ Clock: 0 }, '0', '1'], [{ "R̅": 1 }, '0', '1'], [{ Clock: 1 }, '0', '1'], [{ Clock: 0 }, '1', '0'], [{ "R̅": 0 }, '0', '1'], [{ "R̅": 1 }, '0', '1']
 				]);
 				follow("JK flip-flop", "logic_jk_flipflop", { controls: "pins" }, { J: 0, K: 0, Clock: 1, "S̅": 1, "R̅": 0 }, [
 					[{}, '0', '1'], [{ "R̅": 1 }, '0', '1'], [{ Clock: 0 }, '0', '1'], [{ J: 1, Clock: 1 }, '0', '1'], [{ Clock: 0 }, '1', '0'], [{ Clock: 1 }, '1', '0'], [{ J: 0 }, '1', '0'], [{ Clock: 0 }, '1', '0'], [{ Clock: 1, K: 1 }, '1', '0'], [{ Clock: 0 }, '0', '1'],
@@ -635,7 +641,7 @@ function tests(lookup) {
 			id: "logic_loops",
 			group: "Gate level",
 			title: "Loops",
-			about: "A ring of inverters without a known value stays unknown, as nothing says how it starts. With a NAND to start it, it oscillates with a period of twice the delays around it. A loop without any delay never settles: the simulation stops and says so instead of hanging.",
+			about: "A ring of inverters without a known value stays unknown, as nothing says how it starts. With a NAND to start it, it oscillates with a period of twice the delays around it. A loop without any delay never settles: the simulation stops and says so instead of hanging. And an input that moves more often than such a loop may go round, with nothing else that ever moves, is none.",
 			run: () => {
 				const checks = [];
 				const ring = (values) => board([["logic_input", 0, 0], ["logic_nand", 8, 1, values], ["logic_not", 18, 1, values], ["logic_not", 26, 1, values]], [[[4, 0], [8, 0]], [[14, 1], [18, 1]], [[22, 1], [26, 1]], [[30, 1], [32, 1], [32, 6], [6, 6], [6, 2], [8, 2]]]);
@@ -653,6 +659,15 @@ function tests(lookup) {
 				const zero = simulate(ring({ timing: "own", rise: 0, fall: 0 }), [], [{ run: 1e-6 }, { set: on, run: 1e-6 }]);
 				checks.push(check("Without delays", Boolean(zero.message.failure), zero.message.failure ? "stopped" : "went on", "stopped"));
 				checks.push(says("What it says", zero.message.failure ? zero.message.failure.message : '', "parts without delay form a loop"));
+				const still = bench("logic_and");
+				still.set('B', 0);
+				still.start();
+				let going = { ok: true };
+				for (let edge = 0; going.ok && edge < logic_class.most_cycles + 100; edge++) {
+					still.set('A', edge % 2);
+					going = still.run(1e-6);
+				}
+				checks.push(check("An input's " + (logic_class.most_cycles + 100) + " edges, a microsecond apart, that no other change follows", going.ok, going.ok ? "went on" : going.message, "went on"));
 				return checks;
 			}
 		},

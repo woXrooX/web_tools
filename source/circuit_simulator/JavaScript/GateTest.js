@@ -219,7 +219,11 @@ class GateTest {
 
 	/////////// Helpers
 
-	// The gate at rest, for one input voltage after another: { set(index, voltage), at(voltage, draw) → { output, supply, drive }, held(voltage) }, held: whether the gate itself holds its output, by its resistance.
+	/*
+		The gate at rest, for one input voltage after another: { set(index, voltage), at(voltage, draw) → { output, supply, drive }, attempt(voltage), inside(from, to),
+		held(voltage) }: attempt: at without a draw, or null where no solution is found (#static_levels); inside: the same in the middle between two voltages, or beside
+		that where there is none just there, with input, its voltage; held: whether the gate itself holds its output, by its resistance.
+	*/
 	static #bench(plan) {
 		const engine = new Engine(structuredClone(plan.netlist), Object.assign({}, plan.options, this.curve_options));
 		const input = plan.inputs[plan.input];
@@ -234,8 +238,26 @@ class GateTest {
 			first = false;
 			return { output: engine.voltage(plan.output.node), supply: this.#delivered(engine, plan.supply.source), drive: this.#delivered(engine, input.source) };
 		};
+		const attempt = (voltage) => {
+			try {
+				return at(voltage);
+			}
+			catch (error) {
+				if (!(error instanceof GateTest.Stopped)) throw error;
+				first = true;
+				return null;
+			}
+		};
+		const inside = (from, to) => {
+			for (const part of [0.5, 0.4, 0.6]) {
+				const input = from * (1 - part) + to * part;
+				const found = attempt(input);
+				if (found) return Object.assign({ input: input }, found);
+			}
+			return null;
+		};
 		const held = (voltage) => Math.abs(at(voltage, this.#test_current).output - at(voltage).output) < this.#test_current * this.#held;
-		return { set: set, at: at, held: held };
+		return { set: set, at: at, attempt: attempt, inside: inside, held: held };
 	}
 
 	static #level(input, voltage) {
@@ -300,14 +322,18 @@ class GateTest {
 			const at = voltage * index / (this.#first_points - 1);
 			points.push(Object.assign({ input: at }, bench.at(at)));
 		}
-		// Halved where the output moves by more than a hundredth of its swing.
+		/*
+			Halved where the output moves by more than a hundredth of its swing. The gains of two stages in a row multiply: the output of a CMOS buffer goes from one
+			end to the other within some microvolts of its input, and in a few places there, within less than one, the numbers of the solver no longer tell a solution. A
+			stretch with nothing else inside stays as it is.
+		*/
 		const move = Math.abs(levels.v_max - levels.v_min) / 100;
 		for (let round = 0; round < 20 && points.length < this.#most_points; round++) {
 			const added = [];
 			for (let index = 1; index < points.length; index++) {
 				if (Math.abs(points[index].output - points[index - 1].output) <= move) continue;
-				const middle = (points[index].input + points[index - 1].input) / 2;
-				added.push(Object.assign({ input: middle }, bench.at(middle)));
+				const middle = bench.inside(points[index - 1].input, points[index].input);
+				if (middle) added.push(middle);
 			}
 			if (!added.length) break;
 			points.push(...added);
@@ -344,9 +370,10 @@ class GateTest {
 			if (before < 0 || after > 0 || Math.abs(points[index].output - points[index - 1].output) < points[index].input - points[index - 1].input) continue;
 			let [low, high] = [points[index - 1].input, points[index].input];
 			for (let round = 0; round < 40; round++) {
-				const middle = (low + high) / 2;
-				if (ahead * (bench.at(middle).output - middle) > 0) low = middle;
-				else high = middle;
+				const middle = bench.inside(low, high);
+				if (!middle) break;
+				if (ahead * (middle.output - middle.input) > 0) low = middle.input;
+				else high = middle.input;
 			}
 			levels.v_m = (low + high) / 2;
 			break;
@@ -355,7 +382,7 @@ class GateTest {
 
 	/*
 		The first input voltage at which the curve is as steep as 1, or the last. The curve's slope at a voltage is that of the
-		two points half a millionth of the supply beside it. A stretch over which the output moves as much as the input holds
+		two points half a millionth of the supply beside it, and where one of them has no solution it is steep. A stretch over which the output moves as much as the input holds
 		such a voltage: its near end is as steep already, and then the one looked for is before it, or it is inside. Then
 		halves between a gentle voltage and a steep one, to a ten-millionth of the supply.
 	*/
@@ -364,7 +391,10 @@ class GateTest {
 		const point = (index) => points[first ? index : last - index];
 		const whole = points[last].input - points[0].input;
 		const beside = whole * 5e-7;
-		const steep = (at) => Math.abs(bench.at(at + beside).output - bench.at(at - beside).output) >= 2 * beside;
+		const steep = (at) => {
+			const [above, below] = [bench.attempt(at + beside), bench.attempt(at - beside)];
+			return !above || !below || Math.abs(above.output - below.output) >= 2 * beside;
+		};
 		const moves = (a, b) => Math.abs(a.output - b.output) >= Math.abs(a.input - b.input);
 		let index = 0;
 		while (!moves(point(index), point(index + 1))) index++;
@@ -378,8 +408,9 @@ class GateTest {
 		// Where neither end is steep, the middle of ever shorter stretches over which the output moves as much as the input.
 		while (Math.abs(far.input - near.input) > 2 * beside && !steep(far.input)) {
 			const at = (near.input + far.input) / 2;
-			const middle = Object.assign({ input: at }, bench.at(at));
-			if (moves(near, middle)) far = middle;
+			const found_there = bench.attempt(at);
+			const middle = Object.assign({ input: at }, found_there);
+			if (!found_there || moves(near, middle)) far = middle;
 			else near = middle;
 		}
 		let gentle = near.input;

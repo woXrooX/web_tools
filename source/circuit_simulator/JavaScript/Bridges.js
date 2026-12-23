@@ -20,8 +20,15 @@
 	A block of transistors that runs from its timing tables (roadmap step 6.4, GateBlocks.js) has the same two kinds of bridge
 	with numbers of its own: an input's thresholds, capacitance and current, and an output that is two measured curves, a
 	wave for each edge that says how much of either flows, and its own capacitance, in place of the resistance and the ramp.
-	Z: nothing but GMIN's halves. X, unknown: half the supply's voltage, as ngspice's dac_bridge has it (its out_undef), so
-	an input that reads it reads X too. What a 1 delivers comes from the supply's net, what a 0 takes in goes to ground.
+	A block that runs from its behavior (roadmap step 6.7, BehaviorBlocks.js) has those of the logic family that its text names
+	(Families.js): for another family than 74HC an output is two such curves, drawn through the datasheet's points, and a straight ramp from one to the other.
+	Transistors as switches (roadmap step 6.6, Switches.js) have them too, with the numbers that the network works out while it runs:
+	an input's thresholds and capacitance are those of the gates on it at the present supply, and an output is the
+	resistance of its way to what drives it now, behind the voltage that gives it, which is no rail's where a channel stops at its threshold.
+	Z: nothing but GMIN's halves, and for an output of switches the capacitance of its node. X, unknown: a voltage between the two, as
+	ngspice's dac_bridge has it (its out_undef): half the supply's, or, for an output of transistors, the one where an inverter of them switches.
+	It only stands for not knowing, so an input there reads X, even where its thresholds are so close together that a small load
+	takes the net past one of them (LogicOutput.leaves_unknown). What a 1 delivers comes from the supply's net, what a 0 takes in goes to ground.
 
 	Not modeled: the output transistors' saturation far beyond the rated current (a shorted output's current is an upper
 	bound, and is flagged long before), the protection diodes, and the chip's own supply current (its C_PD).
@@ -77,13 +84,13 @@ class Bridges {
 	}
 
 	/*
-		The value of one bit of a net, as Circuit.probe_terms gives it ({ net, node, supply }): its logic net's, or, where it has a
-		voltage, what an input on that supply reads. nets: the logic nets' values; voltage(node): a node's voltage.
+		The value of one bit of a net, as Circuit.probe_terms gives it ({ net, node, supply, levels }): its logic net's, or, where it has a
+		voltage, what an input on that supply reads, by levels where they are not the 74HC family's. nets: the logic nets' values; voltage(node): a node's voltage.
 	*/
-	static bit({ net, node, supply }, nets, voltage) {
+	static bit({ net, node, supply, levels }, nets, voltage) {
 		if (node < 0) return net < 0 ? Logic.open : nets[net];
 		if (node === 0) return Logic.low;
-		return supply < 0 ? Logic.unknown : this.read(voltage(node), voltage(supply));
+		return supply < 0 ? Logic.unknown : this.read(voltage(node), voltage(supply), levels);
 	}
 
 	// The family's input levels, as read takes them; unsure: how long an edge of its own may be, 10 % to 90 %, at most (LogicInput).
@@ -95,10 +102,11 @@ class Bridges {
 	/*
 		An output as its element takes it, from a card of Models.logic.parts and its "typical" or "maximum" transition:
 		{ points, high, low, rise, fall, leads }, each a list for the card's supplies: the resistance at 1 and at 0, how long the
-		ramp to 1 and to 0 takes, and leads: { points, rise, fall } (see the header).
+		ramp to 1 and to 0 takes, and leads: { points, rise, fall } (see the header). scale: { high, low }, how many times the family's
+		resistances those of this output are.
 	*/
-	static output(card, which) {
-		const name = card + ' ' + which;
+	static output(card, which, scale = { high: 1, low: 1 }) {
+		const name = card + ' ' + which + ' ' + scale.high + ' ' + scale.low;
 		if (this.#outputs.has(name)) return this.#outputs.get(name);
 		const { points, load, levels, parts } = Models.logic;
 		const { transition } = parts[card];
@@ -106,8 +114,8 @@ class Bridges {
 		for (let index = 0; index < points.length; index++) {
 			const alone = transition.typical[index] / (Math.log(9) * load);
 			const { output_high, output_low } = levels;
-			output.high.push(output_high.current[index] === null ? alone : (points[index] - output_high.voltage[index]) / output_high.current[index]);
-			output.low.push(output_low.current[index] === null ? alone : output_low.voltage[index] / output_low.current[index]);
+			output.high.push(scale.high * (output_high.current[index] === null ? alone : (points[index] - output_high.voltage[index]) / output_high.current[index]));
+			output.low.push(scale.low * (output_low.current[index] === null ? alone : output_low.voltage[index] / output_low.current[index]));
 			for (const [side, resistance] of [["rise", output.high[index]], ["fall", output.low[index]]]) {
 				const constant = resistance * load;
 				const ramp = this.ramp(transition[which][index], constant);
@@ -160,15 +168,35 @@ class Bridges {
 		return (short + long) / 2;
 	}
 
+	// What a gate-level part's input is to a node of a network of switches (Switches.js): what it weighs, and its thresholds as parts of the supply's voltage: { low, high, capacitance }.
+	static weight(part, pin) {
+		if (GateBlocks.runs(part)) return GateBlocks.weight(part, pin);
+		if (BehaviorBlocks.runs(part)) return BehaviorBlocks.weight(part);
+		const { points, levels } = Models.logic;
+		return { low: levels.input_low[1] / points[1], high: levels.input_high[1] / points[1], capacitance: Parts.types[part.type].card ? levels.input_capacitance : 0 };
+	}
+
+	// What drives such a node through a gate-level part's output or a pull resistor, at a supply's voltage: { resistance, weak }, weak the one behind a weak value.
+	static way(part, pin, supply) {
+		if (part.values.resistance) return { resistance: part.values.resistance, weak: part.values.resistance };
+		if (GateBlocks.runs(part)) return GateBlocks.way(part, pin);
+		if (BehaviorBlocks.runs(part)) return BehaviorBlocks.way(part, pin, supply);
+		const { points, high, low } = this.output(Parts.types[part.type].card || "nand", part.values.timing === "maximum" ? "maximum" : "typical");
+		const resistance = (this.between(points, high, supply) + this.between(points, low, supply)) / 2;
+		return { resistance: resistance, weak: resistance };
+	}
+
 	/*
-		The element between a pin of a logic part and its node (LogicParts.netlist). bridge: { id, role, pin, net, node, supply }, pin its
-		place, supply with the node of the net that supplies the part. A pull is a resistor to the supply or to ground.
+		The element between a pin of a logic part and its node (LogicParts.netlist). bridge: { id, role, pin, bit, net, node, supply, levels }, pin its
+		place, bit the one of a bus, supply with the node of the net that supplies the part, levels those a display there reads by, where another family's part is on
+		that node (LogicParts.netlist). A pull is a resistor to the supply or to ground.
 	*/
 	static element(part, bridge) {
 		if (GateBlocks.runs(part)) return GateBlocks.bridge(part, bridge);
+		if (BehaviorBlocks.runs(part)) return BehaviorBlocks.bridge(part, bridge);
 		const nodes = [bridge.node, bridge.supply.node, 0];
 		if (bridge.role === "pull") return { id: bridge.id, kind: "resistor", nodes: [bridge.node, part.values.way === "up" ? bridge.supply.node : 0], resistance: part.values.resistance, pull: true };
-		if (bridge.role === "in") return { id: bridge.id, kind: "logic_input", nodes: nodes, capacitance: Models.logic.levels.input_capacitance, levels: this.levels };
+		if (bridge.role === "in") return { id: bridge.id, kind: "logic_input", nodes: nodes, capacitance: Models.logic.levels.input_capacitance, levels: bridge.levels || this.levels };
 		return { id: bridge.id, kind: "logic_output", nodes: nodes, net: bridge.net, output: this.output(Parts.types[part.type].card || "nand", part.values.timing === "maximum" ? "maximum" : "typical") };
 	}
 }
@@ -176,7 +204,9 @@ class Bridges {
 /*
 	A logic input on a node (see the header). Element: { id, kind: "logic_input", nodes: [pin, supply, 0], capacitance, levels, curve },
 	levels as Bridges.read takes them, with middle, the voltage a delay counts from, where that is not half the supply (roadmap
-	step 6.4); curve: the current it takes at each voltage, as Bridges.along reads it, where it takes any (a bipolar input).
+	step 6.4); curve: the current into it at each voltage, as Bridges.along reads it, where it takes any (a bipolar input): what goes
+	in goes on to ground, and what comes out comes from the supply.
+	One of a network of switches has network and signal in place of its numbers, the network's id and which of its signals this is (adapt).
 	Coupling reads it after every time point.
 */
 class LogicInput {
@@ -190,10 +220,14 @@ class LogicInput {
 	// What it reads, a value of Logic.js, and whether nothing defines its voltage (Coupling).
 	level = 1;
 	floating = false;
+	// The outputs on its net (Coupling.ready).
+	beside = [];
 
 	#capacitance = 0;
 	#levels = null;
 	#curve = null;
+	#network = null;
+	#signal = -1;
 	// The voltage and the time of the last accepted point; when the voltage last passed the middle of the supply; when the level last changed, at which voltage, and what it was before.
 	#voltage = 0;
 	#time = 0;
@@ -210,9 +244,12 @@ class LogicInput {
 	constructor(element) {
 		this.id = element.id;
 		this.nodes = element.nodes;
-		this.#capacitance = element.capacitance;
+		this.#capacitance = element.capacitance || 0;
 		this.#levels = element.levels;
 		this.#curve = element.curve || null;
+		if (element.network === undefined) return;
+		this.#network = element.network;
+		this.#signal = element.signal;
 	}
 
 	setup(engine) {
@@ -230,6 +267,14 @@ class LogicInput {
 		this.floating = false;
 	}
 
+	// The supplies were read: a network's numbers are those at the present ones. Returns whether its capacitance is another now.
+	adapt(logic) {
+		if (this.#network === null) return false;
+		const before = this.#capacitance;
+		({ levels: this.#levels, capacitance: this.#capacitance } = logic.load(this.#network, this.#signal));
+		return this.#capacitance !== before;
+	}
+
 	load(engine) {
 		const [pin, supply, ground] = this.nodes;
 		engine.stamp_conductance(pin, supply, engine.options.gmin / 2);
@@ -238,8 +283,9 @@ class LogicInput {
 		engine.state0[this.state] = this.#capacitance * voltage;
 		if (this.#curve) {
 			const { current, conductance } = Bridges.along(this.#curve, voltage);
-			engine.stamp_conductance(pin, ground, conductance);
-			engine.stamp_current(pin, ground, current - conductance * voltage);
+			const rail = current < 0 ? supply : ground;
+			engine.stamp_conductance(pin, rail, conductance);
+			engine.stamp_current(pin, rail, current - conductance * (voltage - engine.voltage(rail)));
 		}
 		if (engine.mode !== "tran") return;
 		const conductance = engine.integrate(this.state, this.#capacitance);
@@ -247,9 +293,13 @@ class LogicInput {
 		engine.stamp_current(pin, ground, engine.state0[this.state + 1] - conductance * voltage);
 	}
 
-	// What it reads at the present solution.
+	// What it reads at the present solution: its voltage, or nothing that is known where an unknown output sets that.
 	reads(engine) {
-		return this.floating ? Logic.unknown : Bridges.read(engine.voltage(this.nodes[0]), engine.voltage(this.nodes[1]), this.#levels);
+		if (this.floating) return Logic.unknown;
+		const level = Bridges.read(engine.voltage(this.nodes[0]), engine.voltage(this.nodes[1]), this.#levels);
+		for (const output of this.beside)
+			if (output.leaves_unknown(engine, level)) return Logic.unknown;
+		return level;
 	}
 
 	// A run starts from the present solution (Coupling.begin).
@@ -276,7 +326,7 @@ class LogicInput {
 		const supply = engine.voltage(this.nodes[1]);
 		const { points, low, high, range } = this.#levels;
 		if (from === to || !Logic.within(range, supply)) return Infinity;
-		const level = Bridges.read(to, supply, this.#levels);
+		const level = this.reads(engine);
 		if (level === this.level) return Infinity;
 		const rising = to > from;
 		// The first threshold on the way from the level it had: out of a level by its own, out of the middle by the one ahead.
@@ -334,8 +384,9 @@ class LogicInput {
 		const voltage = engine.voltage(this.nodes[0]);
 		const supply = engine.voltage(this.nodes[1]);
 		const half = engine.options.gmin / 2;
-		const current = half * (2 * voltage - supply) + (this.#curve ? Bridges.along(this.#curve, voltage).current : 0) + (engine.mode === "tran" ? engine.accepted[this.state + 1] : 0);
-		const second = half * (supply - voltage);
+		const curved = this.#curve ? Bridges.along(this.#curve, voltage).current : 0;
+		const current = half * (2 * voltage - supply) + curved + (engine.mode === "tran" ? engine.accepted[this.state + 1] : 0);
+		const second = half * (supply - voltage) - Math.min(0, curved);
 		return { voltage: voltage, current: current, power: voltage * current + supply * second, second: second, currents: [current, second, -current - second] };
 	}
 }
@@ -343,10 +394,29 @@ class LogicInput {
 /*
 	A logic output on a node (see the header). Element: { id, kind: "logic_output", nodes: [pin, supply, 0], net, output }: net, the
 	logic's net it takes its value from; output, as Bridges.output gives it, or, for a block that was measured, curves in
-	place of high and low, waves in place of the ramps, and a capacitance (GateBlocks.js). drive gives it a value at the
-	present time.
+	place of high and low, waves in place of the ramps, and a capacitance (GateBlocks.js). One of a network of switches has
+	network and place instead, the network's id and which of its outputs net is, and asks it for its numbers (#take_way).
+	drive gives it a value at the present time.
+
+	A network's output. While its edge lasts it is a resistance that makes a load on its net as much later as it makes an inverter of the
+	same transistors, whose gates are still on their way then. After that it is the resistance of its way at rest, as far as the current
+	lasts that their dynamic resistances charge a load with, on a parabola from the one to the other as a MOSFET's own. Unknown, it has the resistance of
+	the weakest transistor that may drive it, without that limit. Z: the capacitance of its node and of those that go
+	along with it, from the voltage that its net has at that moment.
 */
 class LogicOutput {
+	/////////////////////////// Static
+
+	/////////// Variables
+
+	// A network's output before the network was asked: 1 kΩ, so that the first solution has something to solve.
+	static #unmeasured = { still: 1e-3, moving: 1e-3, most: Infinity, ramp: 0 };
+	// The capacitance, in farads, whose charge stands for that of a network's node, whatever that weighs.
+	static #reference = 1e-10;
+	// How far a load may take the net of an unknown output from where that puts it, as a part of the supply: further off, something stronger sets it.
+	static #loaded = 0.1;
+
+
 	/////////////////////////// Object
 
 	/////////// Variables
@@ -359,7 +429,20 @@ class LogicOutput {
 	// The slot of its own capacitance's charge, -1 for an output without one.
 	state = -1;
 
+	// Whether it was unknown before it had its present value; and for a network's, whether it was asked for its numbers since the start.
+	#came_from_unknown = false;
+	#asked = false;
+
 	#output = null;
+	#network = null;
+	#place = 0;
+	#logic = null;
+	// How the network drives it (#take_way): the conductance at rest and that while its edge lasts, in siemens, the most current, in amperes, and an edge's time from one end to the other, in seconds.
+	#way = LogicOutput.#unmeasured;
+	// While the network lets it go: what its node weighs, in reference capacitances, and the voltage its charge counts from; while it does not, the charge it had then.
+	#weight = 0;
+	#zero = 0;
+	#kept = 0;
 	// The voltage behind its resistance, as a part of the supply's: from where and when, to where and until when.
 	#from = 0.5;
 	#to = 0.5;
@@ -367,7 +450,7 @@ class LogicOutput {
 	#until = 0;
 	// A measured output's instead (GateBlocks.js): the wave it is on, from which time of it on, how far off it the output was then, and how much of each curve it ends with.
 	#wave = null;
-	#place = 0;
+	#entry = 0;
 	#off = { high: 0, low: 0 };
 	#rest = { high: 0.5, low: 0.5 };
 	// What the last solve took it for (load): a value it is given at an accepted time point counts from the next one on.
@@ -381,16 +464,21 @@ class LogicOutput {
 		this.nodes = element.nodes;
 		this.net = element.net;
 		this.#output = element.output;
+		if (element.network === undefined) return;
+		this.#network = element.network;
+		this.#place = element.place;
 	}
 
 	setup(engine) {
-		if (this.#output.capacitance) this.state = engine.add_state();
+		if (this.#network !== null || this.#output.capacitance) this.state = engine.add_state();
 		engine.reserve_conductance(this.nodes[0], this.nodes[1]);
 		engine.reserve_conductance(this.nodes[0], this.nodes[2]);
 	}
 
 	link(engine) {
-		if (engine.coupling) engine.coupling.outputs.push(this);
+		if (!engine.coupling) return;
+		engine.coupling.outputs.push(this);
+		this.#logic = engine.coupling.logic;
 	}
 
 	restart() {
@@ -400,11 +488,30 @@ class LogicOutput {
 		this.#since = 0;
 		this.#until = 0;
 		this.#rest = { high: 0.5, low: 0.5 };
+		this.#way = LogicOutput.#unmeasured;
+		this.#came_from_unknown = false;
+		this.#asked = false;
+		this.#weight = 0;
+		this.#zero = 0;
+		this.#kept = 0;
 	}
 
 	// Whether it drives its node at all.
 	get driving() {
 		return this.value !== Logic.open;
+	}
+
+	/*
+		Whether it leaves its net unknown to an input there, whatever voltage that has: while it is unknown itself, as its voltage stands for a 0
+		or a 1, and a gate may well take it for one of them; and then until its edge has brought the net to its new value. level: what the input reads.
+		Not where something stronger than a load sets the net, as a switch to a supply does.
+	*/
+	leaves_unknown(engine, level) {
+		if (!this.driving) return false;
+		if (this.value !== Logic.unknown) return this.#came_from_unknown && engine.now < this.#until && level !== this.value;
+		const supply = engine.voltage(this.nodes[1]);
+		const middle = this.#output && this.#output.curves ? this.#output.middle : this.#to * supply;
+		return Math.abs(engine.voltage(this.nodes[0]) - middle) < LogicOutput.#loaded * supply;
 	}
 
 	/*
@@ -416,9 +523,12 @@ class LogicOutput {
 	drive(value, engine, at_once) {
 		const read = value === Logic.open ? value : Logic.read(value);
 		const known = read === Logic.unset ? Logic.unknown : read;
-		if (known === this.value) return false;
+		if (known === this.value && (this.#network === null || this.#asked)) return false;
+		this.#asked = true;
+		this.#came_from_unknown = this.value === Logic.unknown;
 		const supply = engine.voltage(this.nodes[1]);
 		const pin = supply > 0 ? Math.max(0, Math.min(1, engine.voltage(this.nodes[0]) / supply)) : 0.5;
+		if (this.#network !== null) return this.#drive_way(known, pin, engine, at_once);
 		if (this.#output.curves) {
 			const parts = this.driving ? this.#parts(engine.now) : { high: pin, low: 1 - pin };
 			this.value = known;
@@ -429,11 +539,22 @@ class LogicOutput {
 		this.value = known;
 		if (!this.driving) return true;
 		this.#to = known === Logic.high ? 1 : known === Logic.low ? 0 : 0.5;
-		this.#from = at_once ? this.#to : present;
-		this.#since = engine.now;
 		const { points, rise, fall } = this.#output;
-		this.#until = engine.now + (at_once ? 0 : Math.abs(this.#to - present) * Logic.at(points, this.#to > present ? rise : fall, supply));
+		this.#ramp(present, Logic.at(points, this.#to > present ? rise : fall, supply), engine.now, at_once);
 		return true;
+	}
+
+	// Another way may drive the same value now, as when a second transistor turns on beside the first: its resistance and its voltage count from here on. And more or less may hang on one that is let go.
+	refresh(engine) {
+		if (this.#network === null || (this.driving && engine.now < this.#until)) return;
+		if (!this.driving) {
+			this.#weigh(engine);
+			return;
+		}
+		const way = this.#logic.strength(this.#network, this.#place);
+		if (way.moves) return;
+		this.#take_way(way, engine.voltage(this.nodes[1]));
+		this.#from = this.#to;
 	}
 
 	breakpoint_after(time) {
@@ -449,7 +570,8 @@ class LogicOutput {
 		const [pin, supply, ground] = this.nodes;
 		const at = this.driving ? this.#at(engine) : null;
 		this.#solved = at;
-		if (this.state >= 0) {
+		if (this.#network !== null) this.#load_weight(engine, pin, ground);
+		else if (this.state >= 0) {
 			const { capacitance } = this.#output;
 			const voltage = engine.voltage(pin);
 			engine.state0[this.state] = capacitance * voltage;
@@ -477,7 +599,7 @@ class LogicOutput {
 
 	// Another card's times, at the present circuit time: a ramp on its way ends as it began.
 	update(element) {
-		this.#output = element.output;
+		if (this.#network === null) this.#output = element.output;
 	}
 
 	// voltage: the pin's; current: into the pin; second: from the supply; currents: into the pin, the supply's side and ground's.
@@ -488,13 +610,64 @@ class LogicOutput {
 		const half = engine.options.gmin / 2;
 		// As the last solve had it, at the voltages it gave.
 		const now = ({ current, by_pin, by_supply }) => current + by_pin * (pin - at.pin) + by_supply * (supply - at.supply);
-		const current = (at ? -now(at.out) : half * (2 * pin - supply)) + (this.state >= 0 && engine.mode === "tran" ? engine.accepted[this.state + 1] : 0);
+		const charging = this.state >= 0 && engine.mode === "tran" ? engine.accepted[this.state + 1] * (this.#network === null ? 1 : this.#weight) : 0;
+		const current = (at ? -now(at.out) : half * (2 * pin - supply)) + charging;
 		const second = at ? now(at.taken) : half * (supply - pin);
 		return { voltage: pin, current: current, power: pin * current + supply * second, second: second, currents: [current, second, -current - second] };
 	}
 
 
 	/////////// Helpers
+
+	// A ramp from a part of the supply to where it goes, so long for the whole way.
+	#ramp(from, whole, now, at_once) {
+		this.#from = at_once ? this.#to : from;
+		this.#since = now;
+		this.#until = now + (at_once ? 0 : Math.abs(this.#to - from) * whole);
+	}
+
+	// A network's output takes a value: drives, or lets go.
+	#drive_way(value, pin, engine, at_once) {
+		const present = this.driving ? this.#behind(engine.now) : pin;
+		const voltage = engine.voltage(this.nodes[0]);
+		if (this.driving && value === Logic.open) this.#zero = voltage - this.#kept / LogicOutput.#reference;
+		else if (!this.driving) this.#kept = LogicOutput.#reference * (voltage - this.#zero);
+		this.value = value;
+		if (!this.driving) {
+			this.#weigh(engine);
+			return true;
+		}
+		this.#weight = 0;
+		this.#to = value === Logic.high ? 1 : value === Logic.low ? 0 : 0.5;
+		this.#take_way(this.#logic.strength(this.#network, this.#place), engine.voltage(this.nodes[1]));
+		this.#ramp(present, this.#way.ramp, engine.now, at_once);
+		return true;
+	}
+
+	// How the network drives it now (Switches.strength), and where that ends, as a part of the supply's voltage.
+	#take_way({ resistance, lag, most, ramp, voltage }, supply) {
+		if (resistance > 0 && resistance < Infinity) this.#way = { still: 1 / resistance, moving: 1 / lag, most: this.value === Logic.unknown ? Infinity : most, ramp: ramp };
+		if (supply > 0) this.#to = Math.max(0, Math.min(1, voltage / supply));
+	}
+
+	#weigh(engine) {
+		this.#weight = this.#logic.weight(this.#network, this.#place, engine.voltage(this.nodes[0])) / LogicOutput.#reference;
+	}
+
+	// The charge of a network's node: it takes current only while nothing drives it, and stays as it is while something does.
+	#load_weight(engine, pin, ground) {
+		if (this.driving) {
+			engine.state0[this.state] = this.#kept;
+			engine.state0[this.state + 1] = 0;
+			return;
+		}
+		const voltage = engine.voltage(pin);
+		engine.state0[this.state] = LogicOutput.#reference * (voltage - this.#zero);
+		if (engine.mode !== "tran") return;
+		const conductance = engine.integrate(this.state, LogicOutput.#reference);
+		engine.stamp_conductance(pin, ground, this.#weight * conductance);
+		engine.stamp_current(pin, ground, this.#weight * (engine.state0[this.state + 1] - conductance * voltage));
+	}
 
 	// The voltage behind its resistance at a time, as a part of the supply's.
 	#behind(time) {
@@ -516,17 +689,17 @@ class LogicOutput {
 			const away = Math.abs(more_high) + Math.abs(more_low);
 			if (away >= nearest) continue;
 			nearest = away;
-			this.#place = wave.times[index];
+			this.#entry = wave.times[index];
 			this.#off = { high: more_high, low: more_low };
 		}
-		this.#until = now + Math.max(0, wave.times[wave.times.length - 1] - this.#place);
+		this.#until = now + Math.max(0, wave.times[wave.times.length - 1] - this.#entry);
 	}
 
 	// How much of each of its curves a measured output delivers at a time, { high, low }: its wave's, and what it was off it at first, less and less.
 	#parts(time) {
 		if (time >= this.#until) return this.#rest;
 		const passed = Math.max(0, time - this.#since);
-		const { high, low } = Bridges.ride(this.#wave, this.#place + passed);
+		const { high, low } = Bridges.ride(this.#wave, this.#entry + passed);
 		const left = 1 - passed / (this.#until - this.#since);
 		return { high: high + left * this.#off.high, low: low + left * this.#off.low };
 	}
@@ -538,6 +711,7 @@ class LogicOutput {
 	#at(engine) {
 		const pin = engine.voltage(this.nodes[0]);
 		const supply = engine.voltage(this.nodes[1]);
+		if (this.#network !== null) return this.#switched(pin, supply, engine);
 		if (this.#output.curves) return this.#curved(pin, supply, engine.mode === "tran" ? this.#parts(engine.time) : this.#rest);
 		const place = engine.mode === "tran" ? this.#behind(engine.time) : this.#to;
 		// g (a V_supply - V_pin), a the ramp's place; g follows the supply's voltage, straight between the datasheet's. The supply gives all of it for a 1, none for a 0, half while unknown.
@@ -556,16 +730,31 @@ class LogicOutput {
 		return { pin: pin, supply: supply, out: out, taken: { current: share * out.current, by_pin: share * out.by_pin, by_supply: share * out.by_supply } };
 	}
 
+	// The same of a network's output (see the header above).
+	#switched(pin, supply, engine) {
+		const moves = engine.mode === "tran" && engine.time < this.#until;
+		const place = engine.mode === "tran" ? this.#behind(engine.time) : this.#to;
+		const across = place * supply - pin;
+		const { still, moving, most } = this.#way;
+		// The parabola that starts at its conductance and ends at its most current: where, and how much of that way it is on.
+		const part = Math.min(1, Math.abs(across) * still / (2 * most));
+		const conductance = moves ? moving : still * Math.max(1 - part, 1e-6);
+		const current = moves ? moving * across : part < 1 ? still * across * (1 - part / 2) : Math.sign(across) * most;
+		const out = { current: current, by_pin: -conductance, by_supply: conductance * place };
+		const share = this.value === Logic.high ? 1 : this.value === Logic.low ? 0 : 0.5;
+		return { pin: pin, supply: supply, out: out, taken: { current: share * out.current, by_pin: share * out.by_pin, by_supply: share * out.by_supply } };
+	}
+
 	/*
 		The same from two measured curves (roadmap step 6.4): so much of what the output delivers while it is high, which goes with
 		the voltage below the supply, and so much of what it delivers while it is low. Unknown, it is the switching point behind
-		the weaker of the two resistances at rest, half of the current from the supply: an input like it reads X there.
+		the weaker of the two resistances at rest (or weakest, where a curve ends without current, Families.js), half of the current from the supply: an input like it reads X there.
 	*/
 	#curved(pin, supply, parts) {
 		const { curves, middle } = this.#output;
 		const { high, low } = curves;
 		if (this.value === Logic.unknown) {
-			const conductance = Math.min(-Bridges.along(high, high.volts[high.volts.length - 1]).conductance, -Bridges.along(low, low.volts[0]).conductance);
+			const conductance = this.#output.weakest || Math.min(-Bridges.along(high, high.volts[high.volts.length - 1]).conductance, -Bridges.along(low, low.volts[0]).conductance);
 			const out = { current: conductance * (middle - pin), by_pin: -conductance, by_supply: 0 };
 			return { pin: pin, supply: supply, out: out, taken: { current: out.current / 2, by_pin: out.by_pin / 2, by_supply: 0 } };
 		}
@@ -650,21 +839,28 @@ class Coupling {
 				for (const [a, b] of pairs) this.#group[this.#find(a)] = this.#find(b);
 			}
 		}
-		for (const input of this.inputs)
+		for (const input of this.inputs) {
 			if (this.#find(input.nodes[0]) !== this.#find(0)) this.#loose.push(input);
+			for (const output of this.outputs)
+				if (output.nodes[0] === input.nodes[0]) input.beside.push(output);
+		}
 	}
 
 	/*
 		A DC solution was found: the logic starts anew from what the inputs read there, and the outputs take their values at once.
-		Returns whether one changed, so that the circuit must be solved again.
+		Returns whether one changed, or what an input weighs, so that the circuit must be solved again.
 	*/
 	settle(engine) {
 		this.#read_supplies(engine, true);
+		// The charge on an input is that of the solution: with another capacitance there is another.
+		let changed = false;
+		for (const input of this.inputs)
+			if (input.adapt(this.logic)) changed = true;
 		this.#cut_off();
 		const read = new Map();
 		for (const input of this.inputs) read.set(input.id, input.reads(engine));
 		this.logic.start(read);
-		return this.#take(engine, true);
+		return this.#take(engine, true) || changed;
 	}
 
 	// The run starts at the operating point just found.
@@ -711,10 +907,13 @@ class Coupling {
 
 	// A time point was accepted: the inputs' new levels go to the logic, and its changes up to now to the outputs. Returns whether an output changed, which is a breakpoint.
 	accept(engine) {
-		this.#read_supplies(engine, false);
+		if (this.#read_supplies(engine, false))
+			for (const input of this.inputs) input.adapt(this.logic);
 		this.#cut_off();
 		this.#read_inputs(engine);
-		return this.run(engine);
+		const changed = this.run(engine);
+		for (const output of this.outputs) output.refresh(engine);
+		return changed;
 	}
 
 	// What the logic does at the present time, as after a new value of an input: whether an output changed.
@@ -759,7 +958,9 @@ class Coupling {
 		}
 	}
 
+	// Whether one moved so far that it was read anew.
 	#read_supplies(engine, exact) {
+		let moved = false;
 		for (const [index, supply] of this.#supplies.entries()) {
 			if (supply.node < 0) continue;
 			const voltage = engine.voltage(supply.node);
@@ -769,7 +970,9 @@ class Coupling {
 			if (!passed && Math.abs(voltage - supply.voltage) <= (exact ? 0 : Coupling.#supply_step)) continue;
 			supply.voltage = voltage;
 			this.logic.set_supply(index, voltage);
+			moved = true;
 		}
+		return moved;
 	}
 
 	// Which inputs nothing holds now: those whose group no link that conducts leads to ground's. Returns whether that changed for one.

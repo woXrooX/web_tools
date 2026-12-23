@@ -171,7 +171,9 @@ class Parts {
 	// The levels that simulate parts (protocol: "HOW A WHOLE COMPUTER STAYS ACCURATE: LEVELS"), as far as they are built (level).
 	static levels = [
 		{ number: 1, label: "Analog, SPICE class", about: "Every node's voltage and every branch's current, solved together for the whole circuit." },
-		{ number: 3, label: "Gate level", about: "Each wire is 0, 1, X (unknown) or Z (not driven), and changes at exact times, by its gate's delay. Where such a part meets a voltage, it reads it by its datasheet's thresholds and drives it with its datasheet's resistance." }
+		{ number: 2, label: "Switch level", about: "Each MOS transistor is a switch, on, off or unknown, with a resistance while it is on. Each net is 0, 1 or X (unknown), and keeps its charge while nothing drives it. Times come from the resistances and capacitances." },
+		{ number: 3, label: "Gate level", about: "Each wire is 0, 1, X (unknown) or Z (not driven), and changes at exact times, by its gate's delay. Where such a part meets a voltage, it reads it by its datasheet's thresholds and drives it with its datasheet's resistance." },
+		{ number: 4, label: "Block level", about: "A block does what its behavior says, a text with the delays of its datasheet, or those of the circuit in it. It counts only where a check found the same values as that circuit gives." }
 	];
 
 	// What the datasheet ratings of a vendor part (Models.js) are called, in the library's details: each key of its ratings, the unit, and the key of the condition it holds under, if any.
@@ -1271,6 +1273,8 @@ class Parts {
 		if (definition.state) values[definition.state.key] = definition.state.initial;
 		const part = { id: this.next_id(definition.prefix, parts), type: type, x: x, y: y, rotation: definition.rotation || 0, values: values };
 		if (definition.named) part.name = this.default_name(type, parts);
+		// The level that a block's instances start at (roadmap step 6.7).
+		if (definition.block && definition.definition.level) part.level = definition.definition.level;
 		return part;
 	}
 
@@ -1387,16 +1391,22 @@ class Parts {
 		return typeof pins === "function" ? pins(part) : pins;
 	}
 
-	// Whether a part carries current through elements of its own: neither a marker nor an instance of a block, whose current its inner parts carry, nor a part of the gate level (roadmap step 6.3).
+	// Whether a part carries current through elements of its own: neither a marker nor an instance of a block, whose current its inner parts carry, nor a part of the gate level (roadmap step 6.3) or a copy that runs as a switch (roadmap step 6.6, SwitchBlocks.js).
 	static carries(part) {
 		const definition = this.types[part.type];
-		return !definition.marker && !definition.block && !definition.logic;
+		return !definition.marker && !definition.block && !definition.logic && !part.switched;
 	}
 
-	// Whether the gate-level engine simulates a part (roadmap step 6.3, LogicParts.js): of a block that has timing tables, only an instance that is set to run from them (roadmap step 6.4, GateBlocks.js).
+	// Whether the gate-level engine simulates a part (roadmap step 6.3, LogicParts.js): of a block, only an instance that is set to run from its timing tables or its behavior (logic_of).
 	static is_logic(part) {
+		return Boolean(this.logic_of(part));
+	}
+
+	// What a part is to the gate-level engine, { roles, parts }, as it runs now, or null: a gate-level part's own; an instance's that runs from its block's timing tables (GateBlocks.js) or from its behavior (BehaviorBlocks.js).
+	static logic_of(part) {
 		const definition = this.types[part.type];
-		return Boolean(definition.logic) && (!definition.block || GateBlocks.runs(part));
+		if (!definition.block) return definition.logic || null;
+		return (part.level === "gate" ? definition.logic : part.level === "behavior" ? definition.behaving : null) || null;
 	}
 
 	// The part's box in its own frame, [left, top, right, bottom]: its type's box, or for a named type the one that fits its name.
@@ -1455,8 +1465,8 @@ class Parts {
 	static reading_signs(part, elements, quantity, index = 0) {
 		const signs = [];
 		for (const element of elements) {
-			// A transistor has a second current, its base's (roadmap step 4.3).
-			for (const kind of quantity === "power" ? ["power"] : element.kind === "bjt" ? ["current", "second"] : ["current"]) {
+			// A transistor has a second current, its base's (roadmap step 4.3), and a bridge of logic one from its supply (roadmap step 6.5).
+			for (const kind of quantity === "power" ? ["power"] : ["bjt", "logic_input", "logic_output"].includes(element.kind) ? ["current", "second"] : ["current"]) {
 				const results = { measure: (id) => {
 					if (!elements.some((other) => other.id === id)) return null;
 					const one = id === element.id ? 1 : 0;
@@ -1527,8 +1537,11 @@ class Parts {
 		const own = values.temperature === "own" ? [between(", "), value("own_temperature", "celsius")] : [];
 		if (definition.model) return [{ text: Models.card(definition.model).name, key: null }].concat(own);
 		if (definition.named) return [{ text: this.name_of(part), key: null }];
-		// A block's name is in the middle of its symbol. What stands beside it is the level it runs at, where that is not its transistors'.
-		if (definition.block) return GateBlocks.runs(part) ? [{ text: "gate level", key: null }] : [];
+		// A block's name is in the middle of its symbol. What stands beside it is the level it runs at, where that is not the one its instances start at (Levels.js).
+		if (definition.block) {
+			const level = Levels.caption(part);
+			return level ? [between(level)] : [];
+		}
 		if (part.type === "resistor") return [value("resistance", "ohm")].concat(own);
 		if (definition.wiper) return [value("resistance", "ohm"), between(", "), value("position", "percent")];
 		if (part.type === "capacitor") return [value("capacitance", "farad")];
@@ -1694,12 +1707,22 @@ class Parts {
 		return Units.format(piece.value, piece.unit);
 	}
 
-	// The level that simulates a type (levels); null for a marker, which adds nothing to simulate.
+	// The level that simulates a type (levels), of a block the one its instances start at; null for a marker, which adds nothing to simulate.
 	static level(type) {
 		const definition = this.types[type];
 		if (definition.marker) return null;
+		const number = definition.block ? Levels.number(Blocks.bound(), { type: type, level: definition.definition.level }) : definition.level || 1;
 		for (const level of this.levels)
-			if (level.number === (definition.level || 1)) return level;
+			if (level.number === number) return level;
+		return null;
+	}
+
+	// The level that simulates a part: that of its type, and of an instance of a block the one it runs at.
+	static level_of(part) {
+		if (!Blocks.is(part)) return this.level(part.type);
+		const number = Levels.number(Blocks.bound(), part);
+		for (const level of this.levels)
+			if (level.number === number) return level;
 		return null;
 	}
 
@@ -1737,6 +1760,7 @@ class Parts {
 	*/
 	static reading(part, results, elements, volts = null, logic = null) {
 		const definition = this.types[part.type];
+		if (part.switched && !definition.block) return SwitchBlocks.reading(part, (id) => results.measure(id), volts, logic);
 		if (definition.reading) return definition.reading(part, (id) => results.measure(id), volts || new Array(this.offsets(part).length).fill(0), elements, logic);
 		let current = 0;
 		let power = 0;
@@ -1763,7 +1787,9 @@ class Parts {
 		return Boolean(state && !state.momentary);
 	}
 
+	// The ratings that a reading exceeds (checks); a transistor that runs as a switch has none to exceed, only a supply that its numbers are for (roadmap step 6.6).
 	static checks(part, reading) {
+		if (part.switched) return SwitchBlocks.checks(part, reading);
 		const definition = this.types[part.type];
 		return definition.checks ? definition.checks(part, reading) : [];
 	}
@@ -1801,11 +1827,12 @@ class Parts {
 		The live readings a part's panel lists, in order, each { label, key, unit, index, measured }: key names a value of
 		its reading (reading), and index, when given, one of that list (a terminal's current). measured marks those a
 		tap with the measure tool pins on the board (roadmap step 2.6): every current and the power, read from the same
-		reading as the panel's, so both show the same numbers.
+		reading as the panel's, so both show the same numbers. switched: whether it runs as a switch (roadmap step 6.6, Circuit.switched).
 	*/
-	static live_rows(part) {
+	static live_rows(part, switched = false) {
 		const definition = this.types[part.type];
-		if (definition.live_rows) return definition.live_rows(part);
+		if (switched && !definition.block) return SwitchBlocks.live_rows(part);
+		if (definition.live_rows) return definition.live_rows(part, switched);
 		if (this.offsets(part).length === 3) return [
 			{ label: "Across", key: "voltage", unit: "volt" },
 			{ label: "Wiper", key: "wiper", unit: "volt" },

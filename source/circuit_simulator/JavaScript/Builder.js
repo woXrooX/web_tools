@@ -833,10 +833,11 @@ class Builder {
 			return;
 		}
 		Editor.remember();
+		App.part_placed(part.type);
+		Editor.adopt(part);
 		[part.x, part.y] = Placing.schematic_spot(document, part);
 		document.parts.push(part);
 		Placing.finish(document, { parts: [{ part: part }] });
-		App.part_placed(part.type);
 		App.changed("edit");
 	}
 

@@ -35,14 +35,16 @@ class Gates {
 	static most_inputs = 10;
 
 	/*
-		The gates: { id, name, words, about, source, supply, parts, wires }, the lists as Circuit.sheet takes them: parts
-		[type, x, y, rotation, values, name, flip], wires as their points. supply: the voltage they are made for.
+		The gates: { id, name, words, about, source, supply, vectors, parts, wires }, the lists as Circuit.sheet takes them: parts
+		[type, x, y, rotation, values, name, flip], wires as their points. supply: the voltage they are made for. vectors: their
+		test vectors (Vectors.js).
 	*/
 	static #list = [
 		{
 			id: "cmos_inverter", name: "CMOS inverter", words: "not inverter cmos gate logic bs170 bs250", supply: 5,
 			about: "Y is high while A is low: a P-channel BS250 joins Y to VDD, or an N-channel BS170 joins it to GND.\nOne of the two is always off, so it draws current only while it switches.",
 			source: "A BS170 and a BS250, each by Diodes' own model (Parts.js, Models.js)",
+			vectors: "A Y\n0 1\n1 0\n",
 			parts: [
 				["port", 0, 8, 2, { direction: "input" }, 'A'], ["pmos_bs250", 6, 5, 2, null, null, true], ["nmos_bs170", 6, 11, 0],
 				["port", 8, 1, 3, { direction: "power" }, "VDD"], ["port", 8, 15, 1, { direction: "ground" }, "GND"], ["port", 14, 8, 0, { direction: "output" }, 'Y']
@@ -53,6 +55,7 @@ class Gates {
 			id: "cmos_nand", name: "CMOS NAND gate", words: "nand cmos gate logic bs170 bs250", supply: 5,
 			about: "Y is low only while A and B are both high: two N-channel BS170 in series join it to GND, and two P-channel BS250 side by side join it to VDD.",
 			source: "BS170 and BS250, each by Diodes' own model (Parts.js, Models.js)",
+			vectors: "A B Y\n0 0 1\n0 1 1\n1 0 1\n1 1 0\n",
 			parts: [
 				["port", 0, 9, 2, { direction: "input" }, 'A'], ["port", 0, 19, 2, { direction: "input" }, 'B'],
 				["pmos_bs250", 8, 5, 2, null, null, true], ["pmos_bs250", 18, 5, 2, null, null, true], ["nmos_bs170", 8, 13, 0], ["nmos_bs170", 8, 19, 0],
@@ -64,6 +67,7 @@ class Gates {
 			id: "cmos_nor", name: "CMOS NOR gate", words: "nor cmos gate logic bs170 bs250", supply: 5,
 			about: "Y is high only while A and B are both low: two P-channel BS250 in series join it to VDD, and two N-channel BS170 side by side join it to GND.",
 			source: "BS170 and BS250, each by Diodes' own model (Parts.js, Models.js)",
+			vectors: "A B Y\n0 0 1\n0 1 0\n1 0 0\n1 1 0\n",
 			parts: [
 				["port", 0, 5, 2, { direction: "input" }, 'A'], ["port", 0, 11, 2, { direction: "input" }, 'B'],
 				["pmos_bs250", 8, 5, 2, null, null, true], ["pmos_bs250", 8, 11, 2, null, null, true], ["nmos_bs170", 8, 19, 0], ["nmos_bs170", 18, 19, 0],
@@ -76,6 +80,7 @@ class Gates {
 			id: "cmos_transmission", name: "CMOS transmission gate", words: "transmission pass gate analog switch bilateral cmos logic bs170 bs250 4066", supply: 5,
 			about: "It joins A and B, both ways, while EN is high and nEN is low, and leaves them apart while EN is low and nEN is high.\nTwo BS170 pass low voltages and two BS250 high ones. Each pair stands source to source, since a diode conducts from source to drain in every one, or the other way: one alone would never be off both ways.\nWith 5 V at EN neither pair conducts well near 3.2 V, where its resistance is highest.",
 			source: "BS170 and BS250, each by Diodes' own model (Parts.js, Models.js)",
+			vectors: "# Z lets go of a pin; A_out and B_out are what is on it then.\nEN nEN A B A_out B_out\n1 0 0 Z 0 0\n1 0 1 Z 1 1\n1 0 Z 0 0 0\n1 0 Z 1 1 1\n0 1 1 Z 1 Z\n0 1 0 Z 0 Z\n0 1 Z 1 Z 1\n0 1 Z Z Z Z\n",
 			parts: [
 				["port", 0, 10, 2, { direction: "both", side: "left" }, 'A'], ["port", 22, 10, 0, { direction: "both", side: "right" }, 'B'],
 				["port", 0, 2, 2, { direction: "input", side: "left" }, "EN"], ["port", 0, 18, 2, { direction: "input", side: "left" }, "nEN"],
@@ -90,6 +95,7 @@ class Gates {
 			id: "rtl_nor", name: "RTL NOR gate", words: "nor rtl resistor transistor logic bipolar 2n3904 ul914", supply: 3.6,
 			about: "Y is low while A or B is high: each input turns on a 2N3904 through 450 Ω, and either one pulls Y down against 640 Ω.\nThe circuit of Fairchild's RTµL gates of the 1960s, for 3.6 V. A high output feeds the base currents of the gates after it, so it falls with every one that is added.",
 			source: "The resistors: Fairchild Semiconductor Integrated Circuits Catalogue 1966 (RTµL, R1 = 450 Ω and R2 = 640 Ω, 3.6 V ±10 %). The transistors are 2N3904, not the chip's",
+			vectors: "A B Y\n0 0 1\n0 1 0\n1 0 0\n1 1 0\n",
 			parts: [
 				["port", 0, 8, 2, { direction: "input" }, 'A'], ["port", 0, 18, 2, { direction: "input" }, 'B'],
 				["resistor", 2, 8, 0, { resistance: 450 }], ["resistor", 2, 18, 0, { resistance: 450 }], ["npn_2n3904", 8, 8, 0], ["npn_2n3904", 8, 18, 0],
@@ -104,6 +110,7 @@ class Gates {
 			id: "dtl_nand", name: "DTL NAND gate", words: "nand dtl diode transistor logic bipolar 2n3904 1n4148 930 946", supply: 5,
 			about: "Y is low only while A and B are both high: a low input takes the current of 3.75 kΩ through its diode, away from the bases.\nThe circuit of Fairchild's DTµL 930 series, for 5 V. The first transistor and the diode after it put the input's threshold at about two diode drops, 1.2 V, so noise of some tenths of a volt does not reach the output.",
 			source: "The resistors: 930 series DTL (J. E. Ayers, Diode-Transistor Logic; DeMassa and Ciccone, Digital Integrated Circuits), 5.0 V ±10 % (Fairchild Semiconductor Integrated Circuits Catalogue 1966). The transistors are 2N3904 and the diodes 1N4148, not the chip's",
+			vectors: "A B Y\n0 0 1\n0 1 1\n1 0 1\n1 1 0\n",
 			parts: [
 				["port", 0, 8, 2, { direction: "input" }, 'A'], ["port", 0, 12, 2, { direction: "input" }, 'B'], ["diode_1n4148", 8, 8, 2], ["diode_1n4148", 8, 12, 2],
 				["resistor", 14, -3, 1, { resistance: 1750 }], ["resistor", 10, 3, 1, { resistance: 2000 }], ["npn_2n3904", 12, 8, 0], ["diode_1n4148", 14, 10, 1], ["resistor", 16, 14, 1, { resistance: 5000 }], ["npn_2n3904", 20, 14, 0],
@@ -124,7 +131,7 @@ class Gates {
 		for (const gate of this.#list) {
 			const sheet = Circuit.sheet(gate.parts, gate.wires);
 			Blocks.settle_ports(sheet.parts);
-			const block = { id: gate.id, name: gate.name, about: gate.about, words: gate.words, source: gate.source, category: "logic", parts: sheet.parts, wires: sheet.wires, notes: [], view: null };
+			const block = { id: gate.id, name: gate.name, about: gate.about, words: gate.words, source: gate.source, category: "logic", vectors: gate.vectors, parts: sheet.parts, wires: sheet.wires, notes: [], view: null };
 			if (GateTables.tables[gate.id]) block.timing = GateTables.tables[gate.id];
 			Blocks.offer(block);
 		}
@@ -146,7 +153,7 @@ class Gates {
 		pins, as a transmission gate's, the first is an input and the others are outputs. blocks: the definitions there are.
 	*/
 	static roles(blocks, block) {
-		const roles = { inputs: [], outputs: [], supplies: [], grounds: [], powers: [] };
+		const roles = { inputs: [], outputs: [], supplies: [], grounds: [], powers: Blocks.powers(blocks, block) };
 		let both = 0;
 		for (const { name, direction } of Blocks.pins(block)) {
 			if (direction === "power") roles.supplies.push(name);
@@ -154,18 +161,6 @@ class Gates {
 			else if (direction === "input" || (direction === "both" && both++ === 0)) roles.inputs.push(name);
 			else roles.outputs.push(name);
 		}
-		const seen = new Set();
-		const look = (sheet) => {
-			for (const part of sheet.parts) {
-				if (part.type === "power" && !roles.powers.includes(part.name)) roles.powers.push(part.name);
-				const id = Blocks.id_of(part.type);
-				if (id === null || seen.has(id)) continue;
-				seen.add(id);
-				const inner = Blocks.find({ blocks: blocks }, id);
-				if (inner) look(inner);
-			}
-		};
-		look(block);
 		return roles;
 	}
 
@@ -244,6 +239,9 @@ class Gates {
 			const { roles, ports, print } = alone;
 			const truth = yield* ask(alone.truth, "Its outputs for every combination of its inputs");
 			if (truth.memory) throw new Gates.Stopped("Its output depends on what its inputs were before: it has a memory, and tables hold none.");
+			for (const held of truth.held)
+				for (const [index, name] of roles.outputs.entries())
+					if (!held[index]) throw new Gates.Stopped("It lets its output " + name + " go at some levels of its inputs, as a gate with an enable does, and tables have no times for that.");
 			const arcs = this.#arcs(truth, roles, supply);
 			for (const [index, name] of roles.outputs.entries()) {
 				let moved = false;
@@ -546,7 +544,7 @@ class Gates {
 				const best = [null, null];
 				for (let bits = 0; bits < 1 << count; bits++) {
 					const other = bits | 1 << input;
-					if (bits === other || !truth.held[bits][output] || !truth.held[other][output]) continue;
+					if (bits === other) continue;
 					const moved = truth.volts[other][output] - truth.volts[bits][output];
 					if (Math.abs(moved) < supply / 4) continue;
 					const others = [];
@@ -702,7 +700,7 @@ class Gates {
 		const rows = [];
 		for (let bits = 0; bits < truth.volts.length; bits++) {
 			let row = '';
-			for (let output = 0; output < outputs.length; output++) row += !truth.held[bits][output] ? 'Z' : truth.volts[bits][output] <= low ? '0' : truth.volts[bits][output] >= high ? '1' : 'X';
+			for (let output = 0; output < outputs.length; output++) row += truth.volts[bits][output] <= low ? '0' : truth.volts[bits][output] >= high ? '1' : 'X';
 			rows.push(row);
 		}
 		return { supply: supply, temperature: project.settings.temperature, by: by, level: level, inputs: inputs, outputs: outputs, rows: rows, arcs: table_arcs };

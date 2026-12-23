@@ -62,7 +62,8 @@
 	delays of an XOR gate with inverters of its own were up to 9 % off when it was tried.
 
 	Not in the tables: two inputs that change at nearly the same time (as in Liberty), what the supply's voltage and the
-	temperature do (they are for the ones they were made at), glitches that do not reach the switching point, and wires.
+	temperature do (they are for the ones they were made at), glitches that do not reach the switching point, and wires. A gate
+	that lets its output go, as one with an enable does, has none (Gates.characterize).
 */
 class GateTiming {
 	/////////////////////////// Static

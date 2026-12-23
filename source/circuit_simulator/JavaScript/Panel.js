@@ -51,11 +51,15 @@
 	- lead: { heading, probe, choices, info }: the lead a current probe clips on, each choice { terminal, label }.
 	- trace: { heading, part, info }: the curve tracer's button for a part of two terminals (Curves.traceable).
 	- gate: { heading, part, info }: the gate measurements' button for an instance of a block with an input and an output (roadmap step 6.2, Gates.problem).
-	- level: { heading, part, block, info }: whether that instance is simulated as its transistors or as one gate, from its block's timing tables (roadmap step 6.4, GateBlocks).
+	- level: { heading, part, block, choices, checks, info }: the level that instance is simulated at (roadmap step 6.7, Levels.js). choices: [{ key, label, on, ready }], the drawn
+	  circuit first; ready, whether it can be picked: once its check has passed. checks: [{ key, label, state, text, info }], how each level above the drawn circuit stands:
+	  Levels.told's, or "problem" with why the block cannot run at it.
+	- behavior: { heading, part, block, text, problem, info }: the text that says what the block does (roadmap step 6.7, Behavior.js), '' for none, and why it cannot be read, or null.
+	- vectors: { heading, part, block, text, problem, info }: the button that opens the block's test vectors (roadmap step 6.8, Vectors.js); text, how many rows they have, or why they cannot be read.
 	- line: { text }: a line shown as it is.
 	- block: { heading, part, block, text, info }: an instance's block (roadmap step 6.1): its name, a button that opens it, and text, how many
 	  instances an edit changes, or null.
-	- inside: { heading, part, fields, more, info }: the values of the parts inside an instance, fields as values has them, each with
+	- inside: { heading, part, fields, more, info }: the values of the parts inside an instance that does not run from its behavior, fields as values has them, each with
 	  { label, part, key, own, main, block_text }: part, a stand-in for the part inside, { id: its path, type, values: the instance's, instance,
 	  prefix }, whose values are set as the instance's own (App's #set_values); key, Blocks.parameters'; own, whether the instance gives it;
 	  main, whether it shows before the rest is asked for; block_text, the block's value; more, a line on those left out, or null.
@@ -120,7 +124,9 @@ class Panel {
 		board: "The holes of one strip are joined: five in a column on each side of the channel, and a rail along its length. Wires that cross touch nowhere.",
 		block: "A circuit inside this one, drawn on a sheet of its own. It is simulated as the parts inside it, joined at its pins: a port on its sheet is a pin here. The name is the block's, so every instance has it.",
 		inside: "The values of the parts inside. One changed here is this instance's own: the block and its other instances keep theirs. To change it for all of them, open the block.",
-		level: "Transistors: every part inside is simulated. Gate level: the block runs as one logic part, from the timing tables that were measured from those parts, 20 to 80 times faster. It still reads and drives voltages, with its transistors' thresholds and output currents. What it leaves out: what it draws from its supply, and two inputs that change at nearly the same time.",
+		level: "The same block with less detail and more speed. As drawn, every part inside is simulated. As switches, each MOS transistor conducts or not, with a resistance, and a net keeps its charge while nothing drives it. At the gate level it is one logic part, from the timing tables measured on its transistors. From its behavior it is one logic part too, from a text that says what it does. All of them read and drive voltages, with the block's own thresholds and output currents. Check levels runs the block at each of them and as drawn, on the same changes of its inputs, and compares what comes out. A level can be picked once its check has passed; a change of the block asks for a new check.",
+		behavior: "What the block does, in a text: Y = !(A & B), or registers that change on rising CLK:, with the delays, setup times and family of a datasheet. One text for all instances of the block. Check levels then compares it with what is drawn. Format for AI, in ⋯, has the whole language.",
+		vectors: "A table of what goes in and what must come out, a row for each case, as Digital's test cases have it. It runs on a bench of its own at the bottom, at the level you choose, and shows the first output that differs. It belongs to the block, so every instance has it, and Check levels goes through it too.",
 		block_probes: "Each adds a trace to the scope: Current, into the block at its first pin, which the probe's panel moves to another; Power, what the parts inside absorb together. Press again to take it off. Open the block to probe what is inside this instance.",
 		logic_probes: "Each adds a trace of that pin's net to the scope: 0 or 1, halfway while it is X or Z, a bus's as a number. Press again to take it off. With the probe tool (P), a tap on the wire does the same.",
 		strip_probe: "A voltage probe on this net, from ground, its trace on the scope. It is on the schematic too, at a part of the net. Press again to take it off. With the probe tool (P), a tap on a hole does the same."
@@ -297,7 +303,9 @@ class Panel {
 			sections.push({ kind: "name", heading: "Net name", part: part, info: { key: "name", label: "the name", text: this.#texts.name } });
 		}
 		else if (!definition.marker) {
-			const rows = Parts.live_rows(part).map((row) => ({ label: row.label, read: { reading: part, row: row } })).concat([{ label: "Nets", read: { nets: part } }]);
+			const rows = [];
+			for (const row of Parts.live_rows(part, compiled ? Circuit.switched(compiled, part.id) : false)) rows.push({ label: row.label, read: { reading: part, row: row } });
+			rows.push({ label: "Nets", read: { nets: part } });
 			sections.push({ kind: "damage", part: part });
 			sections.push({ kind: "live", heading: "Live", rows: rows, part: part, info: { key: "live", label: "these readings", text: this.readings_about(part) } });
 		}
@@ -306,19 +314,41 @@ class Panel {
 		const given = this.#given(document, part, compiled);
 		if (given) sections.push(given);
 		if (Breadboard.in_use(document)) sections.push(this.#holes(document, compiled, part));
-		if (!definition.marker) sections.push(Blocks.is(part) && !GateBlocks.runs(part) ? this.#block_probes(part) : this.#part_probes(part));
+		if (!definition.marker) sections.push(Blocks.is(part) && !Parts.is_logic(part) ? this.#block_probes(part) : this.#part_probes(part));
 		if (Curves.traceable(part)) sections.push({ kind: "trace", heading: "I–V curve", part: part, info: { key: "trace", label: "the I–V curve", text: this.#texts.trace } });
-		if (Blocks.is(part)) {
-			const project = Blocks.project_of(document);
-			const block = Blocks.of(project, part);
-			if (block && !Gates.problem(project.blocks, block)) sections.push(
-				{ kind: "gate", heading: "As a logic gate", part: part, info: { key: "gate", label: "measuring a gate", text: this.#texts.gate } },
-				{ kind: "level", heading: "Runs as", part: part, block: block, info: { key: "level", label: "what it runs as", text: this.#texts.level } }
-			);
-		}
+		if (Blocks.is(part)) sections.push(...this.#levels(document, part));
 		const types = Library.replacements(part.type);
 		if (types.length) sections.push({ kind: "replace", heading: "Replace", part: part, types: types, info: { key: "replace", label: "replacing", text: this.#texts.replace } });
 		sections.push(this.#fold(part));
+		return sections;
+	}
+
+	// What an instance of a block is measured, simulated and tested as (roadmap steps 6.2, 6.7 and 6.8; see the header): for a block with an input and an output.
+	static #levels(document, part) {
+		const project = Blocks.project_of(document);
+		const block = Blocks.of(project, part);
+		const { inputs, outputs } = Gates.roles(project.blocks, block);
+		const sections = [];
+		if (!inputs.length || !outputs.length) return sections;
+		const drawn = Levels.is_drawn(project, block);
+		if (drawn && !Gates.problem(project.blocks, block)) sections.push({ kind: "gate", heading: "As a logic gate", part: part, info: { key: "gate", label: "measuring a gate", text: this.#texts.gate } });
+		const running = Levels.running(part);
+		const choices = [];
+		const checks = [];
+		const known = new Map();
+		if (drawn) choices.push({ key: Levels.drawn, label: Levels.drawn_label(project, block), on: running === null, ready: true });
+		for (const { key, label, problem } of Levels.of(project, block)) {
+			const told = problem ? { state: "problem", text: problem, info: null } : Levels.told(project, block, key, known);
+			checks.push(Object.assign({ key: key, label: label }, told));
+			choices.push({ key: key, label: label, on: running === key, ready: told.state === "passed" || told.state === "only" });
+		}
+		if (checks.length) sections.push({ kind: "level", heading: "Runs as", part: part, block: block, choices: choices, checks: checks, info: { key: "level", label: "what it runs as", text: this.#texts.level } });
+		const wrong = block.behavior ? BehaviorBlocks.problem(block) : null;
+		sections.push({ kind: "behavior", heading: "Behavior", part: part, block: block, text: block.behavior || '', problem: wrong ? wrong.text : null, info: { key: "behavior", label: "its behavior", text: this.#texts.behavior } });
+		const table = block.vectors ? Vectors.read(block.vectors, Blocks.pins(block)) : null;
+		let text = "None yet.";
+		if (table) text = table.problem || (table.rows.length === 1 ? "1 row." : table.rows.length + " rows.");
+		sections.push({ kind: "vectors", heading: "Test vectors", part: part, block: block, text: text, problem: table && table.problem ? table.problem : null, info: { key: "vectors", label: "test vectors", text: this.#texts.vectors } });
 		return sections;
 	}
 
@@ -346,7 +376,8 @@ class Panel {
 			const stand_in = inner.get(parameter.id);
 			if (stand_in) stand_in.values = Object.assign({}, parameter.part.values, stand_in.values);
 		}
-		if (fields.length) sections.push({ kind: "inside", heading: "Values inside", part: part, fields: fields, more: parameters.length > fields.length ? "And " + (parameters.length - fields.length) + " more: open the block for those." : null, info: { key: "inside", label: "values inside", text: this.#texts.inside } });
+		// They do nothing while the instance runs from its behavior.
+		if (fields.length && !BehaviorBlocks.runs(part)) sections.push({ kind: "inside", heading: "Values inside", part: part, fields: fields, more: parameters.length > fields.length ? "And " + (parameters.length - fields.length) + " more: open the block for those." : null, info: { key: "inside", label: "values inside", text: this.#texts.inside } });
 		return sections;
 	}
 
@@ -413,7 +444,7 @@ class Panel {
 	// A jumper: its net's readings and its current, then the holes of its two ends and its colour.
 	static #jumper(document, compiled, jumper) {
 		const node = this.#jumper_node(compiled, jumper);
-		const rows = [{ label: "Voltage", read: { node: node } }, { label: "Current", read: { jumper: jumper.id } }].concat(this.#node_rows(document, compiled, node));
+		const rows = [{ label: this.#reads(compiled, node), read: { node: node } }, { label: "Current", read: { jumper: jumper.id } }].concat(this.#node_rows(document, compiled, node));
 		const about = this.#texts.jumper + (document.settings.parasitics ? '' : this.#texts.jumper_ideal);
 		const fields = [];
 		for (const [label, end, point] of [["From", 0, jumper.from], ["To", 1, jumper.to]]) {
@@ -427,6 +458,13 @@ class Panel {
 		return sections.concat(this.#strip_probe(compiled, node));
 	}
 
+	// What a net has: a net of logic a value and no voltage (roadmap step 6.3). node: a node of the breadboard; or, with point, the key of a grid point.
+	static #reads(compiled, node, point = null) {
+		if (!compiled) return "Voltage";
+		const group = point !== null ? compiled.group_of.get(point) : compiled.bench ? compiled.bench.net(node) : undefined;
+		return compiled.signals.has(group) ? "Value" : "Voltage";
+	}
+
 	// A strip of a breadboard: its net's readings, what is in its holes, and its probe.
 	static #strip(document, compiled, strip) {
 		const node = "strip:" + strip;
@@ -437,7 +475,7 @@ class Panel {
 			for (const { jumper, holes } of compiled.bench.jumpers)
 				if ((holes[0] && holes[0].strip === strip) || (holes[1] && holes[1].strip === strip)) inside.push(jumper.id);
 		}
-		const rows = [{ label: "Voltage", read: { node: node } }, { label: "In its holes", read: { text: inside.length ? inside.join(", ") : "nothing" } }].concat(this.#node_rows(document, compiled, node));
+		const rows = [{ label: this.#reads(compiled, node), read: { node: node } }, { label: "In its holes", read: { text: inside.length ? inside.join(", ") : "nothing" } }].concat(this.#node_rows(document, compiled, node));
 		const about = /[+-]/.test(strip) ? this.#texts.rail : this.#texts.strip;
 		return [{ kind: "live", heading: "Live", rows: rows, part: null, info: { key: "live", label: "this strip", text: about } }].concat(this.#strip_probe(compiled, node));
 	}
@@ -524,6 +562,7 @@ class Panel {
 		}
 		if (kind === "voltage") {
 			const point = key([probe.x, probe.y]);
+			rows[0].label = this.#reads(compiled, null, point);
 			rows.push({ label: "Net", read: { net: point } }, { label: "Parts on it", read: { text: this.parts_on(document, compiled, point) } });
 			return [{ kind: "live", heading: "Live", rows: rows, part: null, info: info(this.#texts.probe) }];
 		}
@@ -538,7 +577,7 @@ class Panel {
 	static #net(document, compiled, point, info) {
 		const key = Circuit.key(point[0], point[1]);
 		const rows = [
-			{ label: "Voltage", read: { voltage: key } },
+			{ label: this.#reads(compiled, null, key), read: { voltage: key } },
 			{ label: "Net", read: { net: key } },
 			{ label: "Parts on it", read: { text: this.parts_on(document, compiled, key) } }
 		];
@@ -601,7 +640,7 @@ class Panel {
 			key: "fold",
 			summary: this.fold_summary,
 			model: details.model.map((line) => Parts.line_text(line)),
-			level: this.level_text(details.level),
+			level: this.level_text(Parts.level_of(part)),
 			ranges: definition.values.map((field) => ({ label: field.label, text: Parts.range_text(field) })),
 			ratings: vendor ? details.ratings.map((rating) => ({ label: this.rating_label(rating), text: Units.format(rating.value, rating.unit) })) : [],
 			sources: this.source_lines(details.sources),

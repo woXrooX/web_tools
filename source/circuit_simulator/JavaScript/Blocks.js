@@ -2,8 +2,10 @@
 	circuit_simulator: blocks, a circuit inside a circuit (roadmap step 6.1), without the DOM. Tests/blocks.js tests it.
 
 	A project (Circuit.js, the format) holds its top circuit and blocks, a list of definitions: { id, name, about, parts, wires,
-	notes, view, timing }, each a circuit of its own, drawn on its own sheet; timing, where it was measured, are the tables that
-	an instance can run from in place of its parts (roadmap step 6.4, GateBlocks.js). An instance of one is a part whose type is prefix and
+	notes, view }, each a circuit of its own, drawn on its own sheet. What else one may have, for an instance to run from in place of
+	its parts (Levels.js): timing, the tables that were measured on it (roadmap step 6.4, GateBlocks.js); behavior, what it does in words
+	(step 6.7, BehaviorBlocks.js); vectors, its test vectors (step 6.8, Vectors.js); checks, how its levels compared; and level, the
+	one that a new instance gets. An instance of one is a part whose type is prefix and
 	the definition's id, "block:B1", so it is placed, wired, turned, copied and read as any other part. Definitions may hold
 	instances of other ones, never of themselves (holds).
 
@@ -13,13 +15,17 @@
 	place on its side is its port's slot, so the pins that are there keep their places when one is added or removed. Pins
 	that move all the same, as when the box grows, take the wires of the instances along (refresh).
 
+	A package, optional, { pins, rows } (roadmap step 6.9): the ports' names by the numbers of a chip's pins, and how many holes its two
+	rows are apart. Such a block is that DIP on a breadboard (Packages.chip), and its symbol has the numbers; any other is a box with a wire
+	for each pin there. A chip of the tool's own library has one (Chips.js), and a file can give any block one.
+
 	Names. A net label inside a block names a net of that block alone, one for each instance: MID inside X1 is the net
 	X1.MID, as SPICE names the nodes of a subcircuit, and that name reaches it from outside. Ground is ground everywhere,
 	and a power symbol names one net everywhere, as a supply does. On one sheet, equal names are one net, whatever marks
 	them: a label with the name of a power symbol beside it is on the power symbol's net.
 
 	The type of a definition. Parts.types is looked up all over the tool, so bind puts each definition of the open project
-	there as a type, and in Packages.types as a box, as properties that no list of the types shows (Object.keys, Parts.order):
+	there as a type, and in Packages.types as a box or a chip, as properties that no list of the types shows (Object.keys, Parts.order):
 	the picker asks listed for them. Whoever opens another project binds its definitions; Circuit.read and Circuit.compile
 	do so for the document they are given.
 
@@ -54,7 +60,11 @@ class Blocks {
 	// The largest size of the text inside a symbol, in world units (24 to a grid square), and how wide a character is, as a part of the size.
 	static #name_size = 11;
 	static #pin_size = 10;
+	static #number_size = 7;
 	static #advance = 0.58;
+
+	// What a definition has that is measured of the circuit in it, or tests it: no part of what the block is (#merged).
+	static #measured = ["timing", "checks", "vectors"];
 
 	// The sides that directions put a pin on (see the header).
 	static #sides = { input: "left", output: "right", both: "right", power: "top", ground: "bottom" };
@@ -136,6 +146,35 @@ class Blocks {
 		return gone;
 	}
 
+	// A project of the definitions that are bound, for what looks into a type of block without its circuit.
+	static bound() {
+		return { blocks: this.#definitions, parts: [] };
+	}
+
+	// The names of the power symbols in a block and in those inside it, at any depth, each once: what supplies it besides its pins. blocks: the definitions there are.
+	static powers(blocks, block) {
+		const names = [];
+		const seen = new Set();
+		const look = (sheet) => {
+			for (const part of sheet.parts) {
+				if (part.type === "power" && !names.includes(part.name)) names.push(part.name);
+				const id = this.id_of(part.type);
+				if (id === null || seen.has(id)) continue;
+				seen.add(id);
+				const inner = this.find({ blocks: blocks }, id);
+				if (inner) look(inner);
+			}
+		};
+		look(block);
+		return names;
+	}
+
+	// The net that supplies a block which is bound and has no supply pin, by the name of the power symbols inside it, or null where they have none or several.
+	static inner_supply(block) {
+		const names = this.powers(this.#definitions, block);
+		return names.length === 1 ? names[0] : null;
+	}
+
 	// Runs work, which binds another project's definitions, then binds the ones that were: for a circuit that is read or built, not opened. Returns what work does.
 	static aside(work) {
 		const before = this.#definitions;
@@ -159,6 +198,21 @@ class Blocks {
 	// The definition in the tool's own library that a type of it names, or null.
 	static library(type) {
 		return Object.hasOwn(Parts.types, type) && Parts.types[type].library ? Parts.types[type].definition : null;
+	}
+
+	// The type of the one in the tool's own library that has a name, by its block's name or id, as Parts.alias_key compares names; or null.
+	static library_named(name) {
+		const key = Parts.alias_key(name.startsWith(this.library_prefix) ? name.slice(this.library_prefix.length) : name);
+		for (const type of this.#library) {
+			const { definition } = Parts.types[type];
+			if (key === Parts.alias_key(definition.name) || key === Parts.alias_key(definition.id)) return type;
+		}
+		return null;
+	}
+
+	// The types of the tool's own library, in the picker's order.
+	static library_types() {
+		return this.#library.slice();
 	}
 
 	// Every block type the picker can place: the library's that the project has not got yet, then the project's own.
@@ -463,28 +517,30 @@ class Blocks {
 		return id === open.id ? open.name + " is the block that is open, and a block cannot contain itself." : this.find(document.project, id).name + " holds " + open.name + ", the block that is open, and a block cannot contain itself.";
 	}
 
-	// The definition whose parts stand for an instance when the circuit is simulated: null for one that runs from its timing tables, which is a part of its own then (GateBlocks.js), and for any other part.
+	// The definition whose parts stand for an instance when the circuit is simulated: null for one that runs from its timing tables or its behavior, which is a part of its own then (GateBlocks.js, BehaviorBlocks.js), and for any other part.
 	static laid(project, part) {
-		return GateBlocks.runs(part) ? null : this.of(project, part);
+		return Parts.is_logic(part) ? null : this.of(project, part);
 	}
 
 	/*
 		The project as one circuit without blocks (see the header), or null when it has no such instance (laid): { project, parts, wires,
-		joins, sheets, instances, paths, repeats }. parts and wires: copies with their paths as ids, those of the top circuit
+		joins, sheets, instances, paths, repeats, switched }. parts and wires: copies with their paths as ids, those of the top circuit
 		as they are; the instances stay among the parts, as things with terminals that carry nothing (Parts.carries). joins:
 		[[a, b]], the points, as keys of Circuit.key, that an instance's pins join, the outer one first. sheets: Map(path ->
 		{ path, block, shift, parts, wires, copies }), shift the [x, y] its points are moved by, parts and wires the sheet's
 		own, copies Map(a part's id there -> its copy in parts). instances: Map(path -> { part, block, ports, first, last }),
 		part its copy, ports the keys of its pins inside, in the pins' order, and parts from first to before last what is in
 		it. paths: Map(a copy's id -> the path of its sheet). repeats: the ids of what is in a further instance of a block
-		and simulated as in the first one, so that a warning about it is given once.
+		and simulated as in the first one, so that a warning about it is given once. switched: Map(path -> { part, block, reason })
+		of the instances that are set to run as switches (roadmap step 6.6) and are in no other such one, with why its circuit cannot, or null;
+		the copies of what is in one that can have its path as switched (SwitchBlocks.js).
 	*/
 	static flatten(project) {
 		let any = false;
 		for (const part of project.parts)
 			if (this.laid(project, part)) any = true;
 		if (!any) return null;
-		const flat = { project: project, parts: [], wires: [], joins: [], sheets: new Map(), instances: new Map(), paths: new Map(), repeats: new Set(), seen: new Set() };
+		const flat = { project: project, parts: [], wires: [], joins: [], sheets: new Map(), instances: new Map(), paths: new Map(), repeats: new Set(), seen: new Set(), switched: new Map(), problems: new Map() };
 		// Every sheet is moved by a multiple of more than twice the farthest any point can be, so two of them never meet.
 		let reach = 0;
 		const measure = (sheet) => {
@@ -611,7 +667,10 @@ class Blocks {
 			names.push(definition.pins[index]);
 			terminals.push(index);
 		}
-		Object.defineProperty(Packages.types, type, { value: Packages.box(names, terminals), configurable: true, enumerable: false, writable: true });
+		// One with a package is a chip there (roadmap step 6.9).
+		const chip = [];
+		for (const [index, name] of definition.pins.entries()) chip.push(terminals.includes(index) ? name : null);
+		Object.defineProperty(Packages.types, type, { value: block.package ? Packages.chip(block.package, chip) : Packages.box(names, terminals), configurable: true, enumerable: false, writable: true });
 	}
 
 	// The least box that has room for the pins: its whole width with the leads at its sides, and its height.
@@ -629,8 +688,9 @@ class Blocks {
 	static #type(block) {
 		const pins = this.pins(block);
 		const size = this.#size(pins);
-		// An instance that runs from the block's timing tables is a part of the gate level (roadmap step 6.4, GateBlocks.js).
+		// An instance that runs from the block's timing tables is a part of the gate level (roadmap step 6.4, GateBlocks.js), and so is one that runs from its behavior (roadmap step 6.7, BehaviorBlocks.js).
 		const logic = GateBlocks.logic(block, pins);
+		const behaving = BehaviorBlocks.logic(block, pins);
 		const terminals = [];
 		const names = [];
 		let top = 0;
@@ -641,6 +701,7 @@ class Blocks {
 			if (pin.side === "top") top = -1;
 			if (pin.side === "bottom") bottom = size.height + 1;
 		}
+		const order = this.#by_number(block, names);
 		return {
 			label: block.name,
 			prefix: 'X',
@@ -654,17 +715,20 @@ class Blocks {
 			rotation: 0,
 			terminals: terminals,
 			pins: names,
+			order: order,
 			box: [0, top, size.width, bottom],
 			caption: [1, -0.75],
 			caption_side: "left",
-			values: [],
+			values: BehaviorBlocks.fields(behaving),
 			about: this.#about(block),
 			elements: () => [],
 			logic: logic,
-			live_rows: (part) => GateBlocks.runs(part) ? LogicParts.live_rows(part) : this.#live_rows(names),
+			behaving: behaving,
+			live_rows: (part, switched) => this.#numbered(block, order, Parts.is_logic(part) ? LogicParts.live_rows(part) : switched ? SwitchBlocks.live_rows(part) : this.#live_rows(names)),
 			readings: "Each pin: its voltage from ground, and the current into the block there. Power: what the parts inside absorb together, negative while they deliver power. A current is not determined where the net inside has another way out, as ground or a second pin.",
-			reading: (part, measure, volts, elements, values) => GateBlocks.runs(part) ? LogicParts.reading(part, measure, volts, values) : { voltage: 0, current: 0, power: 0, terminals: new Array(terminals.length).fill(0), volts: new Array(terminals.length).fill(0) },
-			checks: (part, reading) => GateBlocks.runs(part) ? GateBlocks.checks(part, reading) : [],
+			reading: (part, measure, volts, elements, values) => Parts.is_logic(part) ? LogicParts.reading(part, measure, volts, values) : values || elements.length ? SwitchBlocks.reading(part, measure, volts, values) : { voltage: 0, current: 0, power: 0, terminals: new Array(terminals.length).fill(0), volts: new Array(terminals.length).fill(0) },
+			checks: (part, reading) => GateBlocks.runs(part) ? GateBlocks.checks(part, reading) : BehaviorBlocks.runs(part) ? BehaviorBlocks.checks(part, reading) : [],
+			limits: (part) => BehaviorBlocks.runs(part) ? BehaviorBlocks.limits(part) : [],
 			leads: () => this.#leads(pins, size),
 			symbol: () => this.#symbol(block, pins, size)
 		};
@@ -685,6 +749,33 @@ class Blocks {
 		for (const [label, count] of counts) pieces.push(count + " × " + label);
 		lines.push(pieces.length ? "Inside: " + pieces.join(", ") + '.' : "It is empty: open it and draw a circuit, with a port for each pin.");
 		return lines;
+	}
+
+	// The pins of a block with a package, as indices into its terminals, by their numbers there; null without one.
+	static #by_number(block, names) {
+		if (!block.package) return null;
+		const order = [];
+		for (const name of block.package.pins)
+			if (names.includes(name)) order.push(names.indexOf(name));
+		return order;
+	}
+
+	// A chip's live rows as its datasheet lists its pins: by their numbers, which stand before their names. Rows of one kind stay together.
+	static #numbered(block, order, rows) {
+		if (!order) return rows;
+		const listed = [];
+		for (let start = 0; start < rows.length; start += order.length) {
+			const kind = rows.slice(start, start + order.length);
+			if (kind.length < order.length) {
+				listed.push(...kind);
+				continue;
+			}
+			for (const index of order) {
+				const name = this.pins(block)[index].name;
+				listed.push(Object.assign({}, kind[index], { label: kind[index].label.replace(name, () => block.package.pins.indexOf(name) + 1 + ' ' + name) }));
+			}
+		}
+		return listed;
 	}
 
 	static #live_rows(names) {
@@ -721,7 +812,7 @@ class Blocks {
 		return Array.from(text).length * size * this.#advance / 24;
 	}
 
-	// The box, a lead and a name for each pin, and the block's name in the middle, as large as it fits.
+	// The box, a lead and a name for each pin, and the block's name in the middle, as large as it fits. One with a package has each pin's number there beside its lead.
 	static #symbol(block, pins, size) {
 		const left = 1;
 		const right = size.width - 1;
@@ -732,6 +823,11 @@ class Blocks {
 			const root = this.#root(pin, size);
 			shapes.push({ line: [pin.at, root] });
 			const across = pin.side === "left" || pin.side === "right";
+			const number = block.package ? block.package.pins.indexOf(pin.name) + 1 : 0;
+			if (number) {
+				const [x, y] = [(pin.at[0] + root[0]) / 2, (pin.at[1] + root[1]) / 2];
+				shapes.push({ text: String(number), at: across ? [x, y - 0.42] : [x + 0.3, y], size: this.#number_size });
+			}
 			const text = this.#fit(pin.name, across ? (right - left) / 2 - 0.4 : this.#pitch - 0.2, this.#pin_size);
 			if (!text) continue;
 			const half = this.#text_width(text, this.#pin_size) / 2 + 0.25;
@@ -823,9 +919,10 @@ class Blocks {
 	/*
 		Lays a sheet's parts and wires in flat (see flatten), then, at each instance's place among the parts, those of its
 		definition. overrides: those that reach this sheet, by paths from the top. A definition inside itself, which no
-		editor makes and Circuit.read leaves out, would never end, so an instance of one that is open is left empty.
+		editor makes and Circuit.read leaves out, would never end, so an instance of one that is open is left empty. switched: the
+		path of the instance around it that runs as switches, or null.
 	*/
-	static #lay(flat, project, sheet, path, overrides, spacing, open = []) {
+	static #lay(flat, project, sheet, path, overrides, spacing, open = [], switched = null) {
 		const shift = [flat.sheets.size * spacing, 0];
 		const prefix = path ? path + '.' : '';
 		const copies = new Map();
@@ -845,11 +942,14 @@ class Blocks {
 			const values = this.is(part) ? part.values : this.overridden(part, overrides, prefix);
 			if (values !== part.values) copy = Object.assign({}, copy, { values: values });
 			else if (again) flat.repeats.add(copy.id);
+			if (switched !== null && (block || SwitchBlocks.takes(part))) copy.switched = switched;
 			flat.parts.push(copy);
 			flat.paths.set(copy.id, path);
 			copies.set(part.id, copy);
 			if (!block) continue;
 			const id = prefix + part.id;
+			if (switched === null && SwitchBlocks.runs(part)) flat.switched.set(id, { part: copy, block: block, reason: SwitchBlocks.problem(project, block, flat.problems) });
+			const runs = flat.switched.has(id) && !flat.switched.get(id).reason ? id : switched;
 			if (open.includes(block.id)) continue;
 			const next = flat.sheets.size * spacing;
 			const ports = [];
@@ -865,7 +965,7 @@ class Blocks {
 			}
 			const instance = { part: copy, block: block, ports: ports, first: flat.parts.length, last: 0 };
 			flat.instances.set(id, instance);
-			this.#lay(flat, project, block, id, this.#passed(part.overrides, id + '.', overrides), spacing, open.concat([block.id]));
+			this.#lay(flat, project, block, id, this.#passed(part.overrides, id + '.', overrides), spacing, open.concat([block.id]), runs);
 			instance.last = flat.parts.length;
 		}
 		for (const wire of sheet.wires) {
@@ -882,7 +982,7 @@ class Blocks {
 	// What a project keeps of a definition (Circuit.js, the format), in the order in which a file is read: so not what only the library's has, its category and its words for the picker (Gates.js).
 	static #plain(block) {
 		const plain = { id: block.id, name: block.name, parts: block.parts, wires: block.wires, notes: block.notes, view: block.view };
-		for (const key of ["about", "source", "timing"])
+		for (const key of ["about", "source", "behavior", "vectors", "level", "package", "checks", "timing"])
 			if (block[key]) plain[key] = block[key];
 		return plain;
 	}
@@ -890,10 +990,10 @@ class Blocks {
 	// Adds definitions to a project (see merge).
 	static #merged(project, blocks) {
 		const ids = new Map();
-		// The timing tables (roadmap step 6.4) are no content: they are measured from it.
-		const content = (block, renamed) => JSON.stringify(Object.assign(this.#plain(block), { timing: undefined }), (key, value) => {
+		// What was measured of it, and what tests it, is no content.
+		const content = (block, renamed) => JSON.stringify(this.#plain(block), (key, value) => {
 			if (key === "id" && value === block.id) return null;
-			if (key === "view") return undefined;
+			if (key === "view" || this.#measured.includes(key)) return undefined;
 			if (key === "type" && this.id_of(value) !== null && renamed) return this.type_of(renamed.get(this.id_of(value)) || this.id_of(value));
 			return value;
 		});
@@ -908,10 +1008,11 @@ class Blocks {
 			}
 			const text = content(block, ids);
 			const there = this.find(project, block.id);
-			// The same block is there already: it only takes the tables along, where it has none.
+			// The same block is there already: it only takes those along, where it has none.
 			const is_there = (other) => {
 				ids.set(block.id, other.id);
-				if (block.timing && !other.timing) other.timing = JSON.parse(JSON.stringify(block.timing));
+				for (const key of this.#measured)
+					if (block[key] && !other[key]) other[key] = JSON.parse(JSON.stringify(block[key]));
 			};
 			if (there && content(there, null) === text) return is_there(there);
 			if (there) {

@@ -12,6 +12,8 @@
 	The fold: what the picker shows before a part is placed (Library.details), every range from the part's definition.
 	The breadboard (roadmap step 5.1): the holes of every part type as their names read back, the pins that go with the first one, a resistor's
 	bands; and the panels of a jumper, a breadboard and one of its strips.
+	An instance of a block (roadmap steps 6.7 to 6.9): the levels it can run at and how each stands, its behavior, its test vectors, and a chip's
+	pins by number.
 	Where the readings sit on the screen, at 1280 × 720 and 390 × 844, is a browser's to measure (MANUAL TESTS).
 	Each test returns checks in the validation tests' shape, { label, value, limit, unit, passed }.
 */
@@ -43,6 +45,7 @@ function tests(lookup) {
 	const units = lookup("Units");
 	const breadboard = lookup("Breadboard");
 	const packages = lookup("Packages");
+	const blocks = lookup("Blocks");
 	const check = (label, passed, value, limit) => ({ label: label, value: value, limit: limit, unit: "none", passed: passed });
 	const same = (label, value, expected) => check(label, value === expected, value, expected);
 
@@ -163,6 +166,19 @@ function tests(lookup) {
 				};
 				checks.push(same("A wire", net([wire]), "live, probes · Voltage, Net, Parts on it"));
 				checks.push(same("A probe", net(["P1"]), "live · Voltage, Net, Parts on it"));
+				// Nets of logic have a value: in the example with chips, wires, jumpers and probes between two of them.
+				const chips = circuit.example("chips");
+				blocks.bind(chips.blocks);
+				const compiled = circuit.compile(chips);
+				const { signals, group_of, bench } = compiled;
+				const told = { wire: new Set(), jumper: new Set(), probe: new Set() };
+				const of = (kind, id, logic) => told[kind].add((logic ? "logic " : "volts ") + rows(describe(chips, [id]), "live").split(", ")[0]);
+				for (const { id, points } of chips.wires) of("wire", id, signals.has(group_of.get(circuit.key(...points[0]))));
+				for (const { id } of chips.jumpers)
+					for (const segment of bench.segments)
+						if (segment.id === id && segment.lead === null) of("jumper", id, signals.has(bench.net(segment.a)));
+				for (const { id, x, y } of chips.probes) of("probe", id, signals.has(group_of.get(circuit.probe_key(compiled, x, y))));
+				for (const [kind, words] of Object.entries(told)) checks.push(same("What a " + kind + " has with logic and with voltages", Array.from(words).sort().join(", "), "logic Value, volts Voltage"));
 				checks.push(same("A note", kinds(describe(document, ["N9"])), "text"));
 				checks.push(same("Several parts of one type", kinds(describe(document, ["R1", "R2", "R3"])), "selected, values"));
 				checks.push(same("Parts of two types", kinds(describe(document, ["R1", "D1"])), "selected, line"));
@@ -330,6 +346,94 @@ function tests(lookup) {
 				for (const ids of [["BB1"], ["J1"], ["BB1:u10"], ["BB1:bottom-"], ["BB1", "J1"]]) titles.push(panel.title(document, new Set(ids)));
 				checks.push(same("Titles", titles.join(" | "), "BB1  ·  BusBoard BB830 | J1  ·  Jumper wire | Column 10, rows F to J | The bottom − rail | 2 items"));
 				checks.push(same("Several, by kind", texts(describe(document, ["R1", "BB1", "J1"]), "selected"), "Parts R1; Breadboards BB1; Jumpers J1"));
+				return checks;
+			}
+		},
+		{
+			id: "panel_levels",
+			group: "Panel",
+			title: "What an instance runs as, its behavior and its test vectors",
+			about: "Every block of the library, placed: what it can run as, with the level it starts at and none that its check has not passed; a level it cannot have says why; a chip's pins stand by their numbers, and the values inside it only while what is inside runs. A block without an output has none of these sections. A behavior or a table that cannot be read says so, and the level that needs it cannot be picked.",
+			run: () => {
+				const checks = [];
+				const placed = (document, type) => {
+					blocks.bind(document.blocks);
+					const part = parts.create(type, 0, 0, document.parts);
+					document.parts.push(part);
+					return part;
+				};
+				const by_kind = (document, part) => {
+					const found = {};
+					for (const section of describe(document, [part.id])) found[section.kind] = section;
+					return found;
+				};
+				// Its levels in a line: * the one it runs at, ! one that cannot be picked.
+				const levels = ({ level }) => {
+					const words = [];
+					for (const { label, on, ready } of level ? level.choices : []) words.push(label + (on ? '*' : '') + (ready ? '' : '!'));
+					return words.join(", ") || "none";
+				};
+				const expected = { cmos_transmission: "Transistors*, Switches, Gate level!", rtl_nor: "Transistors*, Gate level", dtl_nand: "Transistors*, Gate level", "74f189": "Behavior*", "28c16": "Behavior*" };
+				let chips = 0;
+				const wrong = [];
+				for (const type of blocks.library_types()) {
+					const document = circuit.empty();
+					const part = placed(document, blocks.import(document, type));
+					const block = document.blocks[0];
+					const sections = by_kind(document, part);
+					const chip = Boolean(block.package);
+					const wanted = expected[blocks.library(type).id] || (chip ? "Gates, Behavior*" : "Transistors*, Switches, Gate level");
+					if (levels(sections) !== wanted) wrong.push(block.name + " runs as " + levels(sections) + ", not " + wanted);
+					if (chip) {
+						chips++;
+						for (const [index, name] of block.package.pins.entries())
+							if (sections.live.rows[index].label !== (index + 1) + ' ' + name) wrong.push(block.name + ": " + sections.live.rows[index].label + " is not pin " + (index + 1) + ", " + name);
+						if (sections.inside) wrong.push(block.name + " shows values inside it");
+					}
+					else if (!sections.inside) wrong.push(block.name + " shows no values inside it");
+					if (Boolean(sections.behavior.text) !== chip || sections.behavior.problem) wrong.push(block.name + ": its behavior");
+					if (!/^\d+ rows\.$/.test(sections.vectors.text) || sections.vectors.problem) wrong.push(block.name + ": " + sections.vectors.text);
+				}
+				checks.push(check(blocks.library_types().length + " blocks, " + chips + " of them chips", !wrong.length, wrong[0] || "all as they should be", "all as they should be"));
+
+				const document = circuit.empty();
+				const gate = placed(document, blocks.import(document, "library:cmos_transmission"));
+				const { level } = by_kind(document, gate);
+				checks.push(same("Why a transmission gate has no gate level", level.checks[1].state + ": " + level.checks[1].text, "problem: It has a pin that works both ways, and timing tables hold one way only."));
+				const inverter = placed(document, blocks.import(document, "library:cmos_inverter"));
+				const own = blocks.of(document, inverter);
+				own.behavior = "Y = !A\ndelay A to Y: tPLH 20 ns, tPHL 20 ns";
+				own.vectors = "A Y\n0 1";
+				let sections = by_kind(document, inverter);
+				checks.push(same("With a behavior of its own, unchecked", levels(sections) + " · " + sections.level.checks[2].text, "Transistors*, Switches, Gate level, Behavior! · not checked yet."));
+				checks.push(same("One row of test vectors", sections.vectors.text, "1 row."));
+				own.behavior = "Y = !(A";
+				own.vectors = "A Q\n0 1";
+				sections = by_kind(document, inverter);
+				checks.push(check("A behavior that cannot be read", sections.behavior.problem && sections.level.checks[2].state === "problem", sections.behavior.problem || "nothing", "says why"));
+				checks.push(check("Test vectors for a pin that it does not have", sections.vectors.problem && sections.vectors.text === sections.vectors.problem, sections.vectors.text, "says why"));
+				delete own.behavior;
+				delete own.vectors;
+				sections = by_kind(document, inverter);
+				checks.push(same("With neither", levels(sections) + " · " + sections.vectors.text, "Transistors*, Switches, Gate level · None yet."));
+
+				// A resistor between two inputs: a load.
+				const plain = circuit.empty();
+				const inside = [];
+				for (const [name, x] of [['A', 0], ['B', 8]]) {
+					const port = parts.create("port", x, 0, inside);
+					port.name = name;
+					inside.push(port);
+				}
+				inside.push(parts.create("resistor", 2, 0, inside));
+				plain.blocks = [{ id: "B1", name: "Load", about: '', parts: inside, wires: [], notes: [], view: null }];
+				const { document: read, notes } = circuit.read(JSON.parse(JSON.stringify(plain)));
+				checks.push(same("Reading it", notes.join(' ') || "nothing to say", "nothing to say"));
+				const passive = placed(read, blocks.type_of("B1"));
+				const kinds_of = [];
+				for (const kind of Object.keys(by_kind(read, passive)))
+					if (["gate", "level", "behavior", "vectors"].includes(kind)) kinds_of.push(kind);
+				checks.push(same("A block without an output", kinds_of.join(", ") || "none of these", "none of these"));
 				return checks;
 			}
 		},
