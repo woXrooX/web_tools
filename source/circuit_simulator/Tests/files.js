@@ -49,6 +49,8 @@ function tests(lookup) {
 		if (data.settings.temperature === undefined) data.settings.temperature = circuit.settings_defaults.temperature;
 		if (data.sweep === undefined) data.sweep = null;
 		if (data.boards === undefined) Object.assign(data, { boards: [], jumpers: [], bench_view: null });
+		// Version 7 (roadmap step 6.1) adds the blocks.
+		if (data.blocks === undefined) data.blocks = [];
 		if (data.settings.shown === undefined) Object.assign(data.settings, { shown: "schematic", parasitics: false });
 		const ordered = {};
 		for (const key of Object.keys(circuit.empty())) ordered[key] = data[key];
@@ -149,7 +151,7 @@ function tests(lookup) {
 			id: "examples",
 			group: "Examples",
 			title: "Every example opens and simulates",
-			about: "Each example in Circuit.examples, opened as a file is: no structural error, a DC operating point, then 10 ms of transient with steps of at most 10 µs, with KCL and the power balance holding at the end.",
+			about: "Each example in Circuit.examples, opened as a file is: no structural error, a DC operating point, then what it simulates in ten seconds on the screen, at the speed it opens with and in a thousand steps or more (10 ms at 1 ms a second), at most 10 ms, with KCL and the power balance holding at the end.",
 			run: () => {
 				const checks = [];
 				for (const example of circuit.examples) {
@@ -161,9 +163,10 @@ function tests(lookup) {
 					const operating = engine.operating_point();
 					checks.push({ label: example.name + ": DC operating point", value: operating.ok ? "found" : operating.message, limit: "found", unit: "none", passed: operating.ok });
 					if (!operating.ok) continue;
-					engine.start_transient(10e-6);
-					const transient = engine.advance(10e-3);
-					checks.push({ label: example.name + ": 10 ms of transient", value: transient.ok ? "ran" : transient.message, limit: "ran", unit: "none", passed: transient.ok });
+					const span = Math.min(10e-3, 10 * read.document.settings.rate);
+					engine.start_transient(span / 1000);
+					const transient = engine.advance(span);
+					checks.push({ label: example.name + ": " + Number((span * 1e6).toPrecision(3)) + " µs of transient", value: transient.ok ? "ran" : transient.message, limit: "ran", unit: "none", passed: transient.ok });
 					const balance = engine.conservation();
 					const worst = Math.max(balance.kcl, balance.power);
 					checks.push({ label: example.name + ": conservation", value: worst, limit: 1, unit: "none", passed: worst <= 1 });

@@ -580,7 +580,7 @@ class Bodies {
 		this.#print(context, '−', half - 8.5, 6.35, 6, state);
 	}
 
-	// A source or an instrument: its name, and on its screen what it shows (Parts.display) or its value.
+	// A source or an instrument: its name, and on its screen what it shows (Parts.display; screen, LogicParts.js) or its value.
 	static #box(context, form, part, state) {
 		const [half, down] = [form.width / 2, form.height / 2];
 		this.#rounded(context, -half, -down, form.width, form.height, 1.2);
@@ -594,7 +594,7 @@ class Bodies {
 		this.#rounded(context, -half + 2, -down + 4.6, form.width - 4, form.height - 6.8, 0.5);
 		context.fillStyle = this.#paint.screen;
 		context.fill();
-		const shows = (definition.display ? Parts.display(part, state.reading) : null) || Parts.caption(part);
+		const shows = (definition.display ? Parts.display(part, state.reading) : definition.screen ? definition.screen(part, state.reading) : null) || Parts.caption(part);
 		if (shows) this.#print(context, shows, 0, -down + 4.6 + (form.height - 6.8) / 2, 2.6, state, "#f2f4f6", form.width - 5.4);
 	}
 

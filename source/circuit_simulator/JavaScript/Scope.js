@@ -187,7 +187,8 @@ class Scope {
 		const first = Waveform.index_at(this.times, view.start);
 		const last = Waveform.index_at(this.times, view.end + Number.EPSILON * Math.abs(view.end));
 		const times = this.times.slice(first, last);
-		const columns = traces.map((trace) => ({ label: trace.label + " (" + Units.symbols[trace.unit] + ')', values: (this.values.get(trace.id) || []).slice(first, last) }));
+		const columns = [];
+		for (const trace of traces) columns.push({ label: this.#named(trace), values: (this.values.get(trace.id) || []).slice(first, last) });
 		return Waveform.csv(times, columns);
 	}
 
@@ -240,6 +241,12 @@ class Scope {
 
 
 	/////////// Helpers
+
+	// A trace's name with its unit in brackets, for a legend and a CSV's header: a value of logic has none.
+	static #named(trace) {
+		const symbol = Units.symbols[trace.unit];
+		return symbol ? trace.label + " (" + symbol + ')' : trace.label;
+	}
 
 	// The time shown: the zoomed span, or the window.
 	static #span() {
@@ -493,7 +500,7 @@ class Scope {
 			const x = scene.plot.left + (index % per_row) * column;
 			const y = 12 + Math.floor(index / per_row) * 15;
 			scene.items.push({ kind: "line", points: [[x, y], [x + 14, y]], color: trace.color, width: 1.6, dash: trace.dash ? [5, 4] : null, clip: false });
-			scene.items.push({ kind: "text", x: x + 19, y: y, text: trace.label + " (" + Units.symbols[trace.unit] + ')', color: trace.color, align: "left", baseline: "middle", weight: 400 });
+			scene.items.push({ kind: "text", x: x + 19, y: y, text: this.#named(trace), color: trace.color, align: "left", baseline: "middle", weight: 400 });
 		});
 	}
 
@@ -751,6 +758,8 @@ class Scope {
 		if (now - this.#measured.at >= this.measure_ms) {
 			this.#measured.at = now;
 			this.#measured.result = Waveform.measure(this.trace(picked.id), start, end, this.tolerance(picked.unit));
+			// A value of logic changes at one time (roadmap step 6.3): what its trace takes for it is the picosecond between its two points.
+			if (picked.unit === "logic") Object.assign(this.#measured.result, { rise: null, fall: null });
 			this.#measured.delay = other ? Waveform.delay(this.trace(other.id), this.trace(picked.id), start, end, this.tolerance(other.unit), this.tolerance(picked.unit)) : null;
 		}
 		const result = this.#measured.result;

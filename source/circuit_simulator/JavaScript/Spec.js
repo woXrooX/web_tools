@@ -3,7 +3,9 @@
 
 	text() is the spec, in markdown: what a file holds, every part type with its terminals, values, units, ranges and
 	defaults, how wires connect (grid points, T junctions, crossings), temperatures and sweeps (roadmap steps 3.3 and
-	3.4), breadboards, with their holes by the names printed on them (step 5.1), what the loader does, and three worked examples.
+	3.4), breadboards, with their holes by the names printed on them (step 5.1), blocks (step 6.1) with the tool's own gates
+	(6.2) and the level they run at (6.4), gate-level logic and where it meets voltages (6.3 and 6.5), what the loader does,
+	and five worked examples.
 	Its lists and numbers come from the code (Parts.types, Circuit, Series, Units, Models, Breadboard, Packages), so they follow it; its prose
 	is written here, and changes in the same change as what a file holds or how one is read (AGENTS.md, "Working on a
 	change"; protocol: CHECKLISTS). skill() is the same text with skill front matter, for "Download .md": saved as
@@ -21,7 +23,7 @@ class Spec {
 	// The downloaded file's name, and the skill front matter it carries (skill).
 	static file_name = "circuit_simulator_format.md";
 	static skill_name = "circuit-simulator-circuits";
-	static skill_description = "Write circuits for circuit_simulator, an electronic circuit simulator in the browser. Use when the user asks for a circuit, a schematic to simulate or try, or a circuit_simulator file: LED circuits, dividers, RC and RL filters and timing, sources, switches, potentiometers, diodes, LEDs, transistors, MOSFETs and CMOS gates, op-amps, relays, batteries, a 7805 regulator, 555 timer circuits, controlled and behavioral sources, bench instruments (a multimeter, a bench supply and a function generator), temperatures, DC sweeps and I–V curves, and layouts on solderless breadboards.";
+	static skill_description = "Write circuits for circuit_simulator, an electronic circuit simulator in the browser. Use when the user asks for a circuit, a schematic to simulate or try, or a circuit_simulator file: LED circuits, dividers, RC and RL filters and timing, sources, switches, potentiometers, diodes, LEDs, transistors, MOSFETs and CMOS gates, op-amps, relays, batteries, a 7805 regulator, 555 timer circuits, digital logic (gates, latches, flip-flops, counters, clocks, buses and displays), circuits used as blocks inside others, controlled and behavioral sources, bench instruments (a multimeter, a bench supply and a function generator), temperatures, DC sweeps and I–V curves, and layouts on solderless breadboards.";
 
 	// What each terminal of a type is, in the order of its terminals (Parts.types). A new type needs its line here: Tests/spec.js checks one name per terminal.
 	static pins = {
@@ -71,15 +73,25 @@ class Spec {
 		behavioral: ["+, or the current's way in", "−, or the current's way out"],
 		net_label: ["the tip of its tag"],
 		power: ["the foot of its stem"],
+		port: ["the end of its lead"],
 		multimeter: ["+, its input (HI, or the current input for current)", "COM"],
 		bench_supply: ['+', '−'],
 		function_generator: ["+, its output's center", "−, its output's shield"]
 	};
 
+	// Where a type's terminals are, for one whose number of them follows its values in too many ways to list (see #layout_lines).
+	static layouts = {
+		bus_splitter: "It has `width` / `each` pins beside the bus, 2 grid squares apart: the first, with the bus's lowest bits, at (4, 0), the next at (4, 2), then (4, 4), and so on."
+	};
+
 	// A type's rule on its values beyond their ranges (its valid), in words. Tests/spec.js checks that every type with a rule has its words here.
 	static rules = {
 		pulse_voltage: "rise + width + fall must not be more than period. When they are, every value of the part takes its default.",
-		function_generator: Spec.#generator_rule(Models.generators["33500B"])
+		port: "slot is a whole number.",
+		function_generator: Spec.#generator_rule(Models.generators["33500B"]),
+		logic_clock: "each half of its period, by its duty cycle, is 1 ps or longer.",
+		logic_bus_input: "value and width are whole numbers, and value is below 2 to the power of width.",
+		bus_splitter: "each is smaller than width."
 	};
 
 	// Names the loader's section gives as examples (Parts.type_named): each is read as one type, and each shared one as several. Tests/spec.js checks both.
@@ -179,17 +191,87 @@ class Spec {
 				notes: [{ id: "N1", x: 4, y: 11, text: "Hold S1: about 16.3 mA flows through R1 and D1." }],
 				settings: { rate: 1, shown: "both" }
 			}
+		},
+		{
+			title: "Half adder of logic gates",
+			about: "Two bits, set by hand at IN1 and IN2, are added by gate-level parts: U1, an XOR gate, gives the sum at DS1, and U2, an AND gate, the carry at DS2. With IN1 at 1 and IN2 at 0 the sum is 1 and the carry 0. Each gate answers 8.2 ns after an input changes, a 74HC86's and a 74HC08's typical delay at 5 V. Only logic is in it, so it needs no source and no ground symbol. W2 leaves W1 at a T junction, (10, 3), and crosses W4 at (10, 5) without joining it. P1 and P2 draw values, not voltages.",
+			circuit: {
+				format: "circuit_simulator",
+				version: Circuit.version,
+				name: "Half adder of logic gates",
+				parts: [
+					{ id: "IN1", type: "logic_input", x: 2, y: 3, rotation: 0, values: { on: true } },
+					{ id: "IN2", type: "logic_input", x: 2, y: 11, rotation: 0, values: { on: false } },
+					{ id: "U1", type: "logic_xor", x: 14, y: 4, rotation: 0 },
+					{ id: "U2", type: "logic_and", x: 14, y: 10, rotation: 0 },
+					{ id: "DS1", type: "logic_led", x: 24, y: 4, rotation: 0 },
+					{ id: "DS2", type: "logic_led", x: 24, y: 10, rotation: 0 }
+				],
+				wires: [
+					{ id: "W1", points: [[6, 3], [14, 3]] },
+					{ id: "W2", points: [[10, 3], [10, 9], [14, 9]] },
+					{ id: "W3", points: [[6, 11], [14, 11]] },
+					{ id: "W4", points: [[8, 11], [8, 5], [14, 5]] },
+					{ id: "W5", points: [[20, 4], [24, 4]] },
+					{ id: "W6", points: [[20, 10], [24, 10]] }
+				],
+				probes: [{ id: "P1", x: 24, y: 4 }, { id: "P2", x: 24, y: 10 }],
+				notes: [{ id: "N1", x: 2, y: 14, text: "Tap IN1 or IN2 to flip it: DS1 is their sum, DS2 the carry.\nBoth at 1: the sum is 0 and the carry 1." }],
+				settings: { rate: 1 }
+			}
+		},
+		{
+			title: "A divider as a block",
+			about: "Block B1, Divider, is drawn once: R1 from its port IN to its port OUT, R2 from there to ground. IN is an input, so its pin is on the left of the symbol, OUT on the right, each in slot 1: at (0, 2) and (8, 2) from an instance's `x`, `y`. X1 halves V1's 10 V to 5 V. X2 is the same block with a value of its own, 3 kΩ for R2, and gives 7.5 V. P3 is the current of R1 inside X2, 2.5 mA.",
+			circuit: {
+				format: "circuit_simulator",
+				version: Circuit.version,
+				name: "A divider as a block",
+				parts: [
+					{ id: "V1", type: "dc_voltage", x: 4, y: 4, rotation: 1, values: { voltage: 10 } },
+					{ id: "GND1", type: "ground", x: 4, y: 8, rotation: 0 },
+					{ id: "X1", type: "block:B1", x: 12, y: 2, rotation: 0 },
+					{ id: "X2", type: "block:B1", x: 12, y: 10, rotation: 0, overrides: { "R2.resistance": 3000 } }
+				],
+				wires: [
+					{ id: "W1", points: [[4, 4], [12, 4]] },
+					{ id: "W2", points: [[8, 4], [8, 12], [12, 12]] }
+				],
+				blocks: [{
+					id: "B1",
+					name: "Divider",
+					about: "Divides the voltage at IN by R1 and R2.",
+					parts: [
+						{ id: "PORT1", type: "port", x: 4, y: 4, rotation: 2, name: "IN", values: { direction: "input", slot: 1 } },
+						{ id: "PORT2", type: "port", x: 16, y: 4, rotation: 0, name: "OUT", values: { direction: "output", slot: 1 } },
+						{ id: "R1", type: "resistor", x: 6, y: 4, rotation: 0, values: { resistance: 1000 } },
+						{ id: "R2", type: "resistor", x: 12, y: 4, rotation: 1, values: { resistance: 1000 } },
+						{ id: "GND1", type: "ground", x: 12, y: 8, rotation: 0 }
+					],
+					wires: [{ id: "W1", points: [[4, 4], [6, 4]] }, { id: "W2", points: [[10, 4], [16, 4]] }]
+				}],
+				probes: [{ id: "P1", x: 20, y: 4 }, { id: "P2", x: 20, y: 12 }, { id: "P3", kind: "current", part: "X2.R1" }],
+				notes: [{ id: "N1", x: 4, y: 17, text: "X1 gives 5 V and X2, whose R2 is 3 kΩ, 7.5 V.\nDouble-tap X1 to open its block: a change there changes both." }],
+				settings: { rate: 0.001 }
+			}
 		}
 	];
 
 
 	/////////// APIs
 
+	// What the text calls each of a part's terminals, in order: pins, or, for a part of the gate level, the pins' own names.
+	static pin_names(part) {
+		return this.pins[part.type] || Parts.pin_names(part);
+	}
+
 	// The spec, in markdown, as Copy gives it: pasted into a chat, it stands on its own.
 	static text() {
 		const code = (value) => '`' + this.#inline(value) + '`';
 		const settings = Circuit.settings_defaults;
 		const keys = Object.keys(Parts.types);
+		const listed = [];
+		for (const key of keys) listed.push('`' + key + '`');
 		const example_lines = [];
 		this.examples.forEach((example, index) => {
 			example_lines.push("### Example " + (index + 1) + ": " + example.title, '', example.about, '', "```json", this.json(example.circuit), "```", '');
@@ -205,11 +287,12 @@ class Spec {
 			}
 			if (pairs.length) value_names.push("    - `" + type + "`: " + pairs.join(", "));
 		}
+		const shared = this.#shared();
 		const lines = [
 			"# circuit_simulator circuit format, version " + Circuit.version,
 			'',
 			"circuit_simulator is an electronic circuit simulator in the browser: " + this.url,
-			"A circuit is a schematic on a grid: parts, the wires between them, probes whose voltages, currents and powers a scope draws, and notes. It can also be laid out on breadboards. It runs as it is drawn, solved as SPICE solves a circuit, with every voltage and current shown live.",
+			"A circuit is a schematic on a grid: parts, the wires between them, probes whose voltages, currents and powers a scope draws, and notes. It can also be laid out on breadboards. It runs as it is drawn, solved as SPICE solves a circuit, with every voltage and current shown live. Digital parts run beside it with logic values, and a circuit can be a block inside another.",
 			"A circuit is a JSON document. When the user asks you for a circuit, a schematic to simulate, or a circuit_simulator file, answer with a circuit in this format.",
 			'',
 			"## How to answer",
@@ -229,6 +312,7 @@ class Spec {
 			"- `version`: always " + Circuit.version + '.',
 			"- `name`: the circuit's name, shown in its list of circuits. Always set it: a short title for what the circuit does, as " + code("LED and resistor") + ". Without it the circuit is named after the file.",
 			"- `parts`, `wires`, `probes`, `notes`: lists, described below. Each item has an `id`, text unique in its list; a missing or repeated id is replaced with the next free one.",
+			"- `blocks`: optional, circuits used as parts in this one (see Blocks).",
 			"- `boards`, `jumpers`: optional, for a circuit on breadboards (see Breadboards). Leave them out unless the user asks for one.",
 			"- `settings`: optional (see Settings).",
 			"- `view`, `bench_view`: leave them out, so the circuit fits the screen when it opens.",
@@ -237,7 +321,7 @@ class Spec {
 			"## Grid and coordinates",
 			'',
 			"- Everything sits on whole grid points: x grows to the right, y grows downward. The origin is arbitrary; the app fits the view to the circuit.",
-			"- A part is " + code({ id: "R1", type: "resistor", x: 10, y: 4, rotation: 0, values: { resistance: 1000 } }) + ". Its `x`, `y` is the point of its first terminal; its other terminals sit at fixed offsets from it, given under each type.",
+			"- A part is " + code({ id: "R1", type: "resistor", x: 10, y: 4, rotation: 0, values: { resistance: 1000 } }) + ". Its terminals sit at fixed offsets from its `x`, `y`, given under each type; for most types the first one is at `x`, `y` itself.",
 			"- `rotation`: quarter turns clockwise, 0 to 3, default 0. A point at offset (dx, dy) in the part's own frame lands at (x + dx, y + dy) at rotation 0, (x - dy, y + dx) at 1, (x - dx, y - dy) at 2 and (x + dy, y - dx) at 3. So a resistor at (10, 4) has its ends at (10, 4) and (14, 4) at rotation 0, and at (10, 4) and (10, 8) at rotation 1.",
 			"- `flip`: true mirrors the part left to right in its own frame, before its rotation: (dx, dy) becomes (-dx, dy). Leave it out when it is false.",
 			"- A type's box is the area its symbol covers in its own frame; it turns with the part. Keep the boxes of parts apart, and keep wires out of them except at the part's own terminals.",
@@ -246,13 +330,13 @@ class Spec {
 			"## Wires and connections",
 			'',
 			"- A wire is " + code({ id: "W1", points: [[4, 4], [10, 4], [10, 8]] }) + ": two or more grid points joined by straight segments. Draw each segment level or upright, as the editor does, turning at a corner point.",
-			"- A wire is one conductor: all of it is one net.",
+			"- A wire is one conductor: all of it is one net. Between pins of several bits it is a bus, a net for each bit (see Logic).",
 			"- Connections are made only at grid points:",
 			"  - A terminal anywhere on a wire joins it: at its end, at a corner, or in the middle of a segment.",
 			"  - A wire's end or corner anywhere on another wire joins that wire: a T junction. The board marks it with a dot.",
 			"  - Terminals on the same grid point join, with no wire.",
 			"  - Two wires that only cross, with no end or corner of either on the other, do not join: that is how one wire passes over another.",
-			"  - Net labels and power symbols with the same `name` join wherever they are, as an ideal wire would.",
+			"  - Net labels and power symbols with the same `name` join wherever they are, as an ideal wire would; in a block, as Blocks says.",
 			"  - Every point that a ground symbol touches is ground, node 0, the reference of every voltage.",
 			"- So route a wire around a terminal or another wire that it must not join: a terminal on its segment, or its corner on another wire, joins them.",
 			"- A part terminal that reaches no other part's terminal and no ground, through wires and names, is open: a part with an open terminal carries no current, so it is left out of the simulation and reported (a potentiometer only when fewer than two of its terminals reach something). Ground symbols, net labels and power symbols carry no current, so here they are no parts.",
@@ -260,10 +344,10 @@ class Spec {
 			'',
 			"## Part types",
 			'',
-			"`type` is one of " + keys.map((key) => '`' + key + '`').join(", ") + ". Each type below gives what it is, its terminals at rotation 0 (the first always at (0, 0), the part's `x`, `y`), its box, and its values: each a key of the part's `values`, with its unit, range and default. A value left out takes its default.",
+			"`type` is one of " + listed.join(", ") + ", or an instance of a block, as " + code("block:B1") + " (see Blocks). Each type below gives what it is, its terminals at rotation 0, as offsets from the part's `x`, `y`, its box, and its values: each a key of the part's `values`, with its unit, range and default. A value left out takes its default.",
 			''
 		];
-		for (const type of keys) lines.push(...this.#type_lines(type), '');
+		for (const type of keys) lines.push(...this.#type_lines(type, shared), '');
 		lines.push(
 			"## Values",
 			'',
@@ -273,6 +357,37 @@ class Spec {
 			"- A value outside its range, or of the wrong kind, takes its default, and the tool says so when the circuit opens.",
 			"- `series`: optional, on a part with a value that steps through an E series (a resistor's resistance, a capacitor's capacitance), beside `values`: one of " + Series.names.map((name) => code(name)).join(", ") + ", the series of IEC 60063 the editor steps its value through. It changes nothing in the simulation, and the value need not be one of the series'. Leave it out unless the user wants it.",
 			"- Choose values that real parts have: resistors and capacitors from the E12 series, " + Series.digits("E12").map((digits) => String(digits / 10)).join(", ") + " times a power of ten, unless the user asks for others.",
+			'',
+			"## Logic",
+			'',
+			"The gate-level parts, `logic_not` to `logic_readout` in the list of types, work with values instead of voltages, as a digital simulator does: 0, 1, X for unknown, Z for a wire that nothing drives, and L and H, the weak 0 and 1 of a pull-down and a pull-up. Use them for digital circuits, from gates to counters. Where the voltages inside a gate matter, build it from transistors, or use the tool's own such gates (see Blocks).",
+			"- A net with only gate-level parts and labels on it has a value and no voltage. One that any other part is on as well has a voltage, and there each gate-level pin works as a 74HC chip's: an input reads the voltage by the thresholds for its supply, and X between them; an output drives it through its own resistance. Nothing is placed for that: an LED goes straight on a gate's output, with its resistor, to ground. Such a circuit needs a ground symbol; one of logic alone needs none.",
+			"- Supply: the parts have no supply pins. `supply` names the net that supplies them, " + code("VCC") + " when it is left out. While no source drives a net of that name it is an ideal " + Units.format(LogicParts.supply_voltage, "volt") + ", so a circuit of logic alone needs no source. For another voltage put a power symbol of that name on a source: 74HC works from " + Units.format(Models.logic.range[0], "volt") + " to " + Units.format(Models.logic.range[1], "volt") + ", and outside that everything reads X.",
+			"- An input that nothing drives is X, never 0, and so is what follows from it. Drive every input, a spare one from a `logic_input` or a `logic_pull`.",
+			"- One output drives a net at a time: two that disagree give X. Where several share a wire they are `logic_tristate`, one enabled at a time, with a `logic_pull` for when none is.",
+			"- Latches and flip-flops start unknown, and a counter or a divider that follows from its own state then stays X forever. Give each " + code({ start: '0' }) + " in its `values`, or " + code({ controls: "pins" }) + " and a reset from a `logic_button` through a `logic_not`.",
+			"- Time: gates take nanoseconds. To watch a circuit count, use a clock of 1 to 4 Hz at a `rate` of 1. To see the delays, use one of some 10 MHz at a `rate` near 1e-8.",
+			"- Buses: a wire carries several bits where the pins on it have several, as those of `logic_bus_input` and `logic_hex_display` and the bus of a `bus_splitter`; all of them must have the same number. A net label named " + code("D[7..0]") + " on it names its bits D7 to D0, D7 the most significant, and a label named " + code("D3") + " elsewhere is on that bit with no wire between them.",
+			"- A voltage probe on a net without a voltage draws its value, and on a bus its number. A current or power probe on a gate-level part reads something only where a pin of it is on a net with a voltage.",
+			"- Values that several of the types have, their meanings and defaults the same in each:",
+			...shared.fields,
+			"- `rise`, `fall`, `setup`, `hold` and the shortest pulse count only while `timing` is " + code("own") + "; leave them out otherwise.",
+			"- What several of the types share:",
+			...shared.words,
+			'',
+			"## Blocks",
+			'',
+			"A block is a circuit drawn once and used as a part, as often as the circuit needs it. Use one where the same few parts repeat, or where the user asks; a small circuit needs none.",
+			"- `blocks` lists the definitions, each " + code({ id: "B1", name: "Divider", about: "What it is for.", parts: [], wires: [], notes: [] }) + ". A definition has a grid of its own, and its `parts`, `wires` and `notes` are written there as a circuit's. It has no probes, boards or settings. `name`: 1 to " + Blocks.name_limit + " characters.",
+			"- Its pins are the `port` parts on its grid. A port joins the net it touches inside to the net that the pin of the same name is on, at every instance. Its `direction` puts the pin on a side of the symbol: inputs left, outputs and two-way pins right, supplies at the top, grounds at the bottom. Give every port a `slot`, its place on that side: 1, 2 and so on.",
+			"- A definition's id makes a part type: " + code({ id: "X1", type: "block:B1", x: 12, y: 2, rotation: 0 }) + " is an instance of block B1. Its `x`, `y` is the top left corner of its symbol, where no pin is. With n a pin's slot, a pin on the left is at (0, 2n) from there, on the right at (W, 2n), at the top at (2n + 2, -1) and at the bottom at (2n + 2, H + 1). H is 2 more than twice the largest slot on the left and the right; W is 4 more than twice the largest slot at the top and the bottom, and at least 8.",
+			"- `overrides`, on an instance: values that parts inside it have in this instance alone, as " + code({ "R2.resistance": 3000 }) + ": the part's id, a dot and the key of its value, with an inner instance's id before them for a part inside that, " + code("X2.R1.resistance") + '.',
+			"- Names: a net label inside a block names a net of each instance alone. A power symbol names one net everywhere and ground is ground everywhere, so a block may take both without ports.",
+			"- A block may hold instances of other blocks, never of itself.",
+			"- A probe reads inside an instance with `path`: " + code({ id: "P1", x: 12, y: 4, path: "X1" }) + " is a point on that block's grid. A current or power probe names the part by its path, " + code({ id: "P2", kind: "current", part: "X1.R1" }) + ". One instance inside another is " + code("X1.X2") + '.',
+			"- The tool's own gates made of transistors are blocks that need no definition in the file, only their type. Give each its supply and ground, and a voltage at every input:",
+			...this.#gate_lines(),
+			"- `level`, on an instance: " + code("gate") + " runs it from timing tables measured from its transistors, as one gate-level part, 20 to 80 times faster. The gates above come with their tables, all but the transmission gate, and the user makes those of another block in the app: never write a definition's `timing`. Leave `level` out unless a circuit has many such gates.",
 			'',
 			"## Probes",
 			'',
@@ -328,7 +443,7 @@ class Spec {
 			"- a node has no DC path to ground: it is reached only through capacitors, current sources or open switches;",
 			"- an ideal op-amp has no feedback to its − input, or a behavioral source's expression names a net or part that is not there;",
 			"- a loop of voltage sources, closed switches or inductors, a short circuit at DC (a potentiometer's track at 0 Ω, its wiper at an end, counts as a closed switch).",
-			"It runs, and warns, when a switch closes onto a loop of capacitors and voltage sources or interrupts an inductor's only path, when no source drives a power symbol's net, when two names differ only in case or spaces, and when a part passes one of its ratings.",
+			"It runs, and warns, when a switch closes onto a loop of capacitors and voltage sources or interrupts an inductor's only path, when no source drives a power symbol's net, when two names differ only in case or spaces, when a part passes one of its ratings, when nothing drives a gate-level input, when pins with different numbers of bits are on one wire, and when data changes too close to a clock's edge.",
 			'',
 			"## What the loader does",
 			'',
@@ -343,10 +458,12 @@ class Spec {
 			"  - a wire given as `from` and `to`, as `path`, or with points as " + code({ x: 4, y: 4 }) + ';',
 			"  - a net label's or power symbol's name under `label`, `net`, `net_name` or `text`;",
 			"  - a number for a part's `temperature`, as 85, as its own temperature;",
+			"  - an instance of a block by the block's name, as " + code({ type: "Divider" }) + " or " + code({ type: "block", block: "Divider" }) + ';',
 			"  - parts under `components`, and the format's name written another way, as " + code("Circuit Simulator") + '.',
 			"- Does not guess a name that several types share, as " + this.drift.shared.map((name) => code(name)).join(", ") + ": it leaves that part out, and a key that means nothing here too.",
 			"- Leaves out a part's `place`, or a jumper, that names no hole: the part then waits beside the board.",
 			"- Leaves out a probe of a kind it does not know, and a current or power probe whose part is missing or carries no current; clips a current probe on terminal 1 when its terminal is not one of its part's, and reads a probe from ground when its reference is not two integers.",
+			"- Leaves out an instance of a block that is not in `blocks` or that would put a block inside itself, an override that names no value in its instance, and a probe whose `path` names no instance.",
 			"- Lists every repair and everything it left out when the circuit opens. Write the real names anyway.",
 			'',
 			"## Making a good circuit",
@@ -359,12 +476,13 @@ class Spec {
 			"- A transistor needs a resistor in series with its base, and its emitter at the supply's low side for an NPN, at its high side for a PNP.",
 			"- Join distant points with net labels of the same name instead of long wires; name supply nets with power symbols, and drive them from a source.",
 			"- Keep currents within ratings: an LED needs a resistor in series, (supply voltage - its forward voltage) / its current.",
+			"- Build a digital circuit from the gate-level parts: `logic_input` or `logic_button` for what the user sets, `logic_clock` for time, `logic_led`, `logic_hex_display` or `logic_readout` for what it shows, and a start or a reset for every flip-flop.",
 			"- On a breadboard, start with the supply on the rails, then chips across the channel, then the parts beside them, and jumpers last, short ones. Check each strip: list every lead and jumper end in it, and see that they are one net of the schematic.",
 			"- Probe what the user wants to see, and add a note on what to try and what to expect.",
 			'',
 			"## Examples",
 			'',
-			"Three small circuits. They show the patterns; they are not templates to copy.",
+			"Five small circuits. They show the patterns; they are not templates to copy.",
 			'',
 			...example_lines
 		);
@@ -377,14 +495,22 @@ class Spec {
 		return "---\nname: " + this.skill_name + "\ndescription: " + this.skill_description + "\n---\n\n" + this.text();
 	}
 
-	// A circuit as the examples show it: one part, wire, probe or note a line, so each reads as a pattern to copy.
-	static json(circuit) {
+	// A circuit as the examples show it: one part, wire, probe or note a line, so each reads as a pattern to copy. indent: what stands before each line but the first.
+	static json(circuit, indent = '') {
+		const inner = indent + '\t';
 		const lines = [];
 		for (const [key, value] of Object.entries(circuit)) {
-			if (Array.isArray(value) && value.length) lines.push('\t' + JSON.stringify(key) + ": [\n" + value.map((item) => "\t\t" + this.#inline(item)).join(",\n") + "\n\t]");
-			else lines.push('\t' + JSON.stringify(key) + ": " + this.#inline(value));
+			const start = inner + JSON.stringify(key) + ": ";
+			if (!Array.isArray(value) || !value.length) {
+				lines.push(start + this.#inline(value));
+				continue;
+			}
+			const items = [];
+			// A block's definition is written as the circuit is.
+			for (const item of value) items.push(inner + '\t' + (key === "blocks" ? this.json(item, inner + '\t') : this.#inline(item)));
+			lines.push(start + "[\n" + items.join(",\n") + '\n' + inner + ']');
 		}
-		return "{\n" + lines.join(",\n") + "\n}";
+		return "{\n" + lines.join(",\n") + '\n' + indent + '}';
 	}
 
 	/*
@@ -407,30 +533,78 @@ class Spec {
 
 	/////////// Helpers
 
-	// A type's section: what it is, its terminals and box, its values and what its model is.
-	static #type_lines(type) {
+	/*
+		What gate-level types say in the same words, three of them or more, said once under Logic instead of in each one's
+		section: { lines, fields, words }: lines, Map(a line -> its value's key, or null for one that is no value's); fields and
+		words, the lines as Logic lists them, each of words with the types it holds for.
+	*/
+	static #shared() {
+		const types = new Map();
+		const keys = new Map();
+		const add = (line, key, type) => {
+			if (!types.has(line)) types.set(line, []);
+			types.get(line).push(type);
+			keys.set(line, key);
+		};
+		for (const type of LogicParts.order) {
+			for (const field of Parts.types[type].values) add(this.#field_text(field), field.key, type);
+			for (const line of Parts.model_lines(type)) add(Parts.line_text(line), null, type);
+		}
+		const shared = { lines: new Map(), fields: [], words: [] };
+		for (const [line, key] of keys) {
+			if (types.get(line).length < 3) continue;
+			shared.lines.set(line, key);
+			const names = [];
+			for (const type of types.get(line)) names.push('`' + type + '`');
+			if (key !== null) shared.fields.push("  - " + line);
+			else shared.words.push("  - " + names.join(", ") + ": " + line);
+		}
+		return shared;
+	}
+
+	// The tool's own gates made of transistors (Gates.js), a line each: the type that places one, the supply it is made for and where its pins are.
+	static #gate_lines() {
+		const lines = [];
+		for (const type of Gates.types()) {
+			const block = Blocks.library(type);
+			const pins = [];
+			for (const { name, at } of Blocks.pins(block)) pins.push(name + " at (" + at.join(", ") + ')');
+			lines.push("  - " + this.#codes([type]) + ", " + block.name + ", for " + Units.format(Gates.setup([], block).supply, "volt") + ": " + pins.join(", ") + '.');
+		}
+		return lines;
+	}
+
+	// A type's section: what it is, its terminals and box, its values and what its model is. shared: what Logic says for it (#shared).
+	static #type_lines(type, shared) {
 		const definition = Parts.types[type];
 		const sample = Parts.create(type, 0, 0, []);
 		if (definition.named) sample.name = this.sample_name;
-		const pins = this.pins[type];
-		const terminals = definition.terminals.map(([x, y], index) => pins[index] + " at (" + x + ", " + y + ')');
+		const terminals = this.#terminal_texts(sample);
 		const box = Parts.box(sample);
 		const lines = ["### `" + type + "`: " + definition.label, '', definition.summary, ''];
 		lines.push("- " + (terminals.length === 1 ? "Terminal" : "Terminals") + ": " + terminals.join(", ") + '.');
+		lines.push(...this.#layout_lines(type));
 		const box_text = "x " + this.#round(box[0]) + " to " + this.#round(box[2]) + ", y " + this.#round(box[1]) + " to " + this.#round(box[3]);
 		lines.push(definition.named ? "- Box, for the name " + this.sample_name + ": " + box_text + ". A longer name makes it wider." : "- Box: " + box_text + '.');
 		if (definition.rotation) {
 			sample.rotation = definition.rotation;
 			const [first, second] = Parts.terminals(sample);
-			lines.push("- The editor places it at rotation " + definition.rotation + ", its second terminal " + this.#offset(second[0] - first[0], second[1] - first[1]) + " its first. A file gives its own rotation, default 0.");
+			if (second) lines.push("- The editor places it at rotation " + definition.rotation + ", its second terminal " + this.#offset(second[0] - first[0], second[1] - first[1]) + " its first. A file gives its own rotation, default 0.");
+			else lines.push("- The editor places it at rotation " + definition.rotation + ", its tag on the left of its point. A file gives its own rotation, default 0.");
 		}
 		lines.push("- Ids: " + definition.prefix + "1, " + definition.prefix + "2, and so on.");
 		if (definition.values.length) {
 			lines.push("- `values`:");
-			for (const field of definition.values) lines.push("  - " + this.#field_text(field));
+			const elsewhere = [];
+			for (const field of definition.values) {
+				const line = this.#field_text(field);
+				if (definition.level === 3 && shared.lines.has(line)) elsewhere.push('`' + field.key + '`');
+				else lines.push("  - " + line);
+			}
+			if (elsewhere.length) lines.push("  - " + elsewhere.join(", ") + ": as under Logic.");
 		}
-		if (definition.state && definition.state.momentary) lines.push("- A file keeps no state for it: it starts released, and is closed only while the user holds it.");
-		else if (definition.state) lines.push("- `" + definition.state.key + "` in `values`: true or false, default " + definition.state.initial + ": whether it is closed.");
+		if (definition.state && definition.state.momentary) lines.push("- A file keeps no state for it: it starts released, and " + (definition.state.meaning || "is closed only while the user holds it") + '.');
+		else if (definition.state) lines.push("- `" + definition.state.key + "` in `values`: true or false, default " + definition.state.initial + ": " + (definition.state.meaning || "whether it is closed") + '.');
 		if (definition.named) {
 			let name = "- `name`, beside `values`: the name of its net, 1 to " + Parts.name_limit + " characters on one line. Names match exactly, case and spaces included: VCC and Vcc are two nets. Always give one: without it, the part is named after its id.";
 			if (definition.named.capitals) name += " Supply nets are named in capitals, as VCC or +5V.";
@@ -438,7 +612,13 @@ class Spec {
 		}
 		if (this.rules[type]) lines.push("- Rule: " + this.rules[type]);
 		lines.push("- On a breadboard: " + this.#place_text(type));
-		Parts.model_lines(type).forEach((line, index) => lines.push("- " + (index === 0 && !definition.marker ? "Model: " : '') + Parts.line_text(line)));
+		let first = true;
+		for (const line of Parts.model_lines(type)) {
+			const text = Parts.line_text(line);
+			if (definition.level === 3 && shared.lines.has(text)) continue;
+			lines.push("- " + (first && !definition.marker ? "Model: " : '') + text);
+			first = false;
+		}
 		if (definition.model && Object.hasOwn(Models.diodes, definition.model) && Models.diodes[definition.model].model) {
 			const volts = this.currents.map((current) => Units.format(this.forward_voltage(definition.model, current), "volt", 3) + " at " + Units.format(current, "ampere", 3));
 			lines.push("- Forward voltage, from its model at " + Parts.piece_text({ value: Physics.spice_temperature, unit: "kelvin" }) + ": " + volts.join(", ") + '.');
@@ -450,9 +630,47 @@ class Spec {
 		return lines;
 	}
 
+	// Each terminal of a part and its offset: "A at (0, -1)".
+	static #terminal_texts(part) {
+		const names = this.pin_names(part);
+		const texts = [];
+		for (const [index, [x, y]] of Parts.offsets(part).entries()) texts.push(names[index] + " at (" + x + ", " + y + ')');
+		return texts;
+	}
+
+	// Where a type's terminals are for each other choice of a value that moves them (a gate's number of inputs): its own words (layouts), or, for a type with the same ones as an earlier type, that type's name.
+	static #layout_lines(type) {
+		if (this.layouts[type]) return ["- " + this.layouts[type]];
+		const variants = this.#variants(type);
+		if (!variants.length) return [];
+		for (const other of Object.keys(Parts.types)) {
+			if (other === type) break;
+			if (!this.layouts[other] && JSON.stringify(this.#variants(other)) === JSON.stringify(variants)) return ["- With other values they are where `" + other + "`'s are."];
+		}
+		const lines = [];
+		for (const variant of variants) lines.push("- With `" + variant.key + "` " + JSON.stringify(variant.value) + ": " + variant.terminals.join(", ") + '.');
+		return lines;
+	}
+
+	// The choices of a type's values that move its terminals: [{ key, value, terminals }].
+	static #variants(type) {
+		const variants = [];
+		const plain = this.#terminal_texts(Parts.create(type, 0, 0, [])).join(", ");
+		for (const field of Parts.types[type].values) {
+			if (!field.choices) continue;
+			for (const { value } of field.choices) {
+				const part = Parts.create(type, 0, 0, []);
+				part.values[field.key] = value;
+				const terminals = this.#terminal_texts(part);
+				if (terminals.join(", ") !== plain) variants.push({ key: field.key, value: value, terminals: terminals });
+			}
+		}
+		return variants;
+	}
+
 	// How a type's place says where it is on a breadboard (Packages.js; see Breadboards in the text).
 	static #place_text(type) {
-		const entry = Packages.types[type];
+		const entry = Packages.of(Parts.create(type, 0, 0, []));
 		if (entry.mount === "flag") return "a flag on a strip, `leads` with its one hole. It needs none.";
 		if (entry.mount === "rigid") {
 			const pins = [];
@@ -462,10 +680,12 @@ class Spec {
 			}
 			return "`hole`, its first pin's. Its pins, in holes from there at rotation 0: " + pins.join("; ") + '.';
 		}
-		const names = entry.names.slice(0, -1).join(", ") + " and " + entry.names[entry.names.length - 1];
-		if (entry.mount === "box") return "beside it, `leads`, the holes of its " + names + '.';
+		if (!entry.names.length) return "it has no leads: a bus is wired in the schematic alone.";
+		let names = "hole of its " + entry.names[0];
+		if (entry.names.length > 1) names = "holes of its " + entry.names.slice(0, -1).join(", ") + " and " + entry.names[entry.names.length - 1];
+		if (entry.mount === "box") return "beside it, `leads`, the " + names + '.';
 		const { reach } = Packages.form(Parts.create(type, 0, 0, []));
-		return "`leads`, the holes of its " + names + (reach === null ? '' : ", at most " + Math.floor(reach / Packages.pitch) + " holes apart") + '.';
+		return "`leads`, the " + names + (reach === null ? '' : ", at most " + Math.floor(reach / Packages.pitch) + " holes apart") + '.';
 	}
 
 	// Values as the text writes them, a list: `"red"`, `"black"`.
@@ -499,6 +719,7 @@ class Spec {
 	// A value field as the spec lists it: "`resistance`: in ohms (Ω), 0.001 to 1e12, default 1000."; a field with choices: "`shape`: one of "sine" (Sine), ..., default "sine"."
 	static #field_text(field) {
 		const named = '`' + field.key + '`' + (field.label.toLowerCase() === field.key ? '' : " (" + field.label.toLowerCase() + ')');
+		if (field.net) return named + ": text, a net's name, 1 to " + Parts.name_limit + " characters on one line, default `" + JSON.stringify(field.initial) + "`. " + field.hint;
 		if (field.text) return '`' + field.key + "`: text, an expression as SPICE's B source takes it, at most " + Parts.text_limit + " characters, default " + '`' + JSON.stringify(field.initial) + "`. It reads " + '`V(NAME)`, the voltage of the net a net label names, `V(A, B)`, `I(V1)`, the current into the first terminal of a DC, pulse or sine voltage source, an inductor or a switch, and `time`, in seconds; + - * / ^, comparisons, `a ? b : c`, `pi`, and ' + Object.keys(Expression.functions).map((name) => '`' + name + '`').join(", ") + ". SPICE's scale factors: 1k, 1meg, 1m.";
 		if (field.choices) {
 			const choices = field.choices.map((choice) => '`' + JSON.stringify(choice.value) + '`' + (String(choice.value) === choice.label ? '' : " (" + choice.label + ')'));
@@ -506,8 +727,8 @@ class Spec {
 			if (field.hint) text += ' ' + field.hint;
 			return text;
 		}
-		let unit = "in " + Units.name(field.unit) + " (" + Units.symbols[field.unit] + ')';
-		if (field.unit === "none") unit = field.suffix === '°' ? "in degrees (°)" : "a number";
+		const called = Units.name(field.unit);
+		const unit = called ? "in " + called + " (" + Units.symbols[field.unit] + ')' : field.suffix === '°' ? "in degrees (°)" : "a number";
 		let text = '`' + field.key + '`' + (field.label.toLowerCase() === field.key ? '' : " (" + field.label.toLowerCase() + ')') + ": " + unit + ", " + this.#number(field.min) + " to " + this.#number(field.max) + ", default " + this.#number(field.initial) + '.';
 		if (field.series) text += " It may step through an E series: see `series` under Values.";
 		if (field.hint) text += ' ' + field.hint;

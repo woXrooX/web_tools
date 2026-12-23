@@ -20,7 +20,7 @@
 	"voltage"); each point reads the part's voltage (x) and the current into its terminal 1 (y), as its panel reads
 	them. The part keeps its values and its own temperature, unless the outer sweep steps the temperature: then it
 	follows the steps. Any part of two terminals but a marker can be traced (traceable).
-	plan(document, compiled, setup) gives { plan, view } for Runner.sweep (Sweep.js's plan) and for drawing, or
+	plan(document, compiled, setup) gives { plan, view } for Runner.run (Sweep.js's plan) and for drawing, or
 	{ problem } with why it cannot run, in plain words. view: { trace, x, traces, inner, outer, notes }: x, what runs across,
 	{ label, unit, log, probe } (probe: the reading that gives it, or null for the inner sweep's values); traces, what
 	is drawn up, [{ id, label, unit, probe }] (the circuit's probes, or the part's current); inner and outer, the
@@ -52,11 +52,12 @@ class Curves {
 	// What a DC sweep of the circuit can step (see the header): the temperature first, then each part's values in the parts' order.
 	static variables(document, compiled) {
 		const variables = [this.temperature_variable(document)];
-		for (const part of document.parts) {
+		const { whole } = compiled;
+		for (const part of whole.parts) {
 			const definition = Parts.types[part.type];
-			const nodes = compiled.part_nodes.get(part.id);
-			if (definition.marker || !nodes) continue;
-			const base = compiled.part_elements.get(part.id);
+			const nodes = whole.part_nodes.get(part.id);
+			if (!nodes) continue;
+			const base = whole.part_elements.get(part.id);
 			for (const field of definition.values) {
 				if (field.choices || field.rating || field.dc === false || field.unit === "none" || !Parts.applies(field, part.values)) continue;
 				const other = Object.is(field.initial, part.values[field.key]) ? (Object.is(field.min, field.initial) ? field.max : field.min) : field.initial;
@@ -81,7 +82,7 @@ class Curves {
 	// Whether the curve tracer can draw a part's I–V curve: two terminals, and no marker; not a behavioral source, whose expression reads the circuit around it.
 	static traceable(part) {
 		const definition = Parts.types[part.type];
-		return !definition.marker && definition.terminals.length === 2 && !definition.expression;
+		return Parts.carries(part) && Parts.offsets(part).length === 2 && !definition.expression;
 	}
 
 	/*
@@ -90,7 +91,11 @@ class Curves {
 	*/
 	static default_sweep(document, compiled) {
 		const variables = this.variables(document, compiled);
-		const first = (test) => variables.find((variable) => variable.part !== null && test(document.parts.find((part) => part.id === variable.part), variable));
+		const first = (test) => {
+			for (const variable of variables)
+				if (variable.part !== null && test(compiled.whole.simulated.get(variable.part), variable)) return variable;
+			return null;
+		};
 		const chosen = first((part, variable) => part.type === "dc_voltage") || first((part, variable) => part.type === "dc_current" || (part.type === "bench_supply" && variable.value === "voltage")) || variables[1] || variables[0];
 		return { inner: this.entry(chosen, this.points), outer: null };
 	}
@@ -129,7 +134,7 @@ class Curves {
 		knows (Topology.check), and the curve tracer's circuit is checked here.
 	*/
 	static plan(document, compiled, setup) {
-		if (setup.trace) return this.#trace_plan(document, setup);
+		if (setup.trace) return this.#trace_plan(document, compiled, setup);
 		const variables = this.variables(document, compiled);
 		const inner = this.#steps(document, compiled, variables, setup.inner, "The sweep");
 		if (inner.problem) return inner;
@@ -141,7 +146,7 @@ class Curves {
 		const probes = [];
 		const traces = [];
 		for (const probe of document.probes) {
-			const read = Circuit.probe_terms(compiled, document, probe);
+			const read = Circuit.probe_terms(compiled, probe);
 			if (!read.terms.length) continue;
 			traces.push({ id: probe.id, label: Circuit.probe_label(compiled, document, probe), unit: read.unit, probe: probes.length });
 			probes.push({ id: probe.id, terms: read.terms });
@@ -150,7 +155,11 @@ class Curves {
 		const netlist = structuredClone(compiled.netlist);
 		const plan = { netlist: netlist, options: Object.assign({}, document.settings.options), inner: { values: inner.values, steps: inner.steps }, outer: outer ? { values: outer.values, steps: outer.steps } : null, probes: probes };
 		const stepped = [inner, outer].filter((axis) => axis && axis.variable.part === null);
-		const notes = stepped.length ? this.#temperature_notes(document.parts.filter((part) => compiled.part_nodes.has(part.id)), stepped[0].values, false) : [];
+		const { whole } = compiled;
+		const swept = [];
+		for (const part of whole.parts)
+			if (whole.part_nodes.has(part.id) && !(whole.flat && whole.flat.repeats.has(part.id))) swept.push(part);
+		const notes = stepped.length ? this.#temperature_notes(swept, stepped[0].values, false) : [];
 		const view = { trace: null, x: { label: inner.variable.label, unit: inner.variable.unit, log: setup.inner.scale === "log", probe: null }, traces: traces, inner: inner.variable, outer: outer ? outer.variable : null, notes: notes };
 		return { plan: plan, view: view };
 	}
@@ -218,20 +227,21 @@ class Curves {
 		if (problem) return { problem: what + ": " + problem };
 		const values = Sweep.steps(entry.from, entry.to, entry.points, entry.scale);
 		if (variable.part === null) return { variable: variable, values: values, steps: values.map((value) => ({ temperature: Physics.kelvin(value) })) };
-		const part = document.parts.find((item) => item.id === variable.part);
-		const nodes = compiled.part_nodes.get(part.id);
+		const part = compiled.whole.simulated.get(variable.part);
+		const nodes = compiled.whole.part_nodes.get(part.id);
 		return { variable: variable, values: values, steps: values.map((value) => ({ changes: this.#changes(this.#stepped(part, variable.value, value, nodes)) })) };
 	}
 
 	// Why an entry names no variable, in plain words.
 	static #unknown(document, entry, what) {
-		const part = entry.part === undefined || entry.part === null ? null : document.parts.find((item) => item.id === entry.part);
+		const place = entry.part === undefined || entry.part === null ? null : Blocks.locate(document, entry.part);
+		const part = place ? place.part : null;
 		if (entry.part !== undefined && entry.part !== null && !part) return what + ": " + entry.part + " is not in the circuit. Pick what to step.";
 		if (!part) return what + ": " + entry.value + " is not a value a sweep can step. Pick what to step.";
 		const field = Parts.types[part.type].values.find((item) => item.key === entry.value);
-		if (!field) return what + ": " + part.id + " has no value " + entry.value + ". Pick what to step.";
-		if (field.dc === false) return what + ": " + part.id + "'s " + field.label.toLowerCase() + " changes nothing at DC. Pick what to step.";
-		return what + ": " + part.id + "'s " + field.label.toLowerCase() + " cannot be stepped from point to point: it makes another circuit, or " + part.id + " is left out of the simulation. Pick what to step.";
+		if (!field) return what + ": " + entry.part + " has no value " + entry.value + ". Pick what to step.";
+		if (field.dc === false) return what + ": " + entry.part + "'s " + field.label.toLowerCase() + " changes nothing at DC. Pick what to step.";
+		return what + ": " + entry.part + "'s " + field.label.toLowerCase() + " cannot be stepped from point to point: it makes another circuit, or " + entry.part + " is left out of the simulation. Pick what to step.";
 	}
 
 	// Why from, to, points and scale do not fit a variable, or null.
@@ -249,8 +259,8 @@ class Curves {
 	}
 
 	// The curve tracer's plan (see the header), or { problem }.
-	static #trace_plan(document, setup) {
-		const part = document.parts.find((item) => item.id === setup.trace.part);
+	static #trace_plan(document, compiled, setup) {
+		const part = compiled.whole.simulated.get(setup.trace.part);
 		if (!part) return { problem: "The curve tracer's part, " + setup.trace.part + ", is not in the circuit: open another part's I–V curve from its panel." };
 		if (!this.traceable(part)) return { problem: part.id + " has not got two terminals, so the curve tracer cannot draw its I–V curve." };
 		const source_variable = { key: "voltage", part: null, value: "voltage", label: "Test voltage", unit: "volt", min: -1000, max: 1000, now: 0 };

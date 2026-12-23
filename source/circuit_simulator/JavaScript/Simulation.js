@@ -3,24 +3,27 @@
 	worker can start, on the page (Runner.js), so both give the same results, bit for bit. It never touches the DOM.
 
 	It holds an Engine and answers commands, each a plain object with a type and the generation it belongs to:
-	load { netlist, options, max_step, probes, limits }: builds the engine, solves the DC operating point and readies the transient. limits: the ratings to watch (roadmap step 5.3), as Circuit.limits gives them, or none. probes: [{ id, terms }], what each probe reads as Circuit.probe_terms gives it (roadmap step 3.1): a sum of node voltages and elements' currents or powers with signs, empty for a probe that reads nothing. A probe given as { id, node } reads that node's voltage, or nothing for node -1.
+	load { netlist, options, max_step, probes, limits }: builds the engine, solves the DC operating point and readies the transient. limits: the ratings to watch (roadmap step 5.3), as Circuit.limits gives them, or none. probes: [{ id, terms }], what each probe reads as Circuit.probe_terms gives it (roadmap step 3.1): a sum of node voltages and elements' currents or powers with signs, empty for a probe that reads nothing; or { id, bits }, the bits of a net of logic or of a bus, whose value it reads (roadmap step 6.3). A probe given as { id, node } reads that node's voltage, or nothing for node -1.
 	advance { until, budget }: solves forward until circuit time reaches until (the last time point may pass it), or until budget milliseconds of this thread's time have passed, checked before each time point, so one long time point can overrun it. Where it stops never changes the time points (Engine.advance).
 	switch { id, closed }: a switch moves at the present circuit time, a breakpoint.
 	values { changes }: elements take new values at the present circuit time, a breakpoint (roadmap step 2.6): changes as Engine.changes gives them, applied by Engine.set_values.
 	probes { probes }: the probed nodes changed; from now on every accepted point records these.
 	limits { limits }: other ratings to watch, or the same ones again after a damaged part was replaced: each starts afresh from the next time point (#watch).
-	sweep { id, plan }: runs a DC sweep (roadmap step 3.3, Sweep.run) on an engine of its own, leaving the running one
-	as it is; answers { type: "sweep", id, result }, the readings' arrays transferred.
+	sweep { id, plan }, measure { id, plan } and timing { id, plan }: a DC sweep (roadmap step 3.3, Sweep.run), a gate's
+	measurements (roadmap step 6.2, GateTest.measure) and one step of making its timing tables (roadmap step 6.4,
+	GateTiming.run), on engines of their own, leaving the running one as it is; each answers { type: "result", id, result },
+	the arrays of the first two transferred.
 	validate: runs every validation test (Validation.js). Reference.js must be loaded first.
 	unload: drops the engine.
 	load and advance answer with a snapshot, validate with its results, the others with nothing.
 
 	A snapshot is plain data, cheap to send between threads, since its arrays are transferred rather than copied:
-	{ type: "snapshot", generation, command, now, failure, voltages, measurements, sample_times, sample_values, probe_ids, passed, stats }.
+	{ type: "snapshot", generation, command, now, failure, voltages, measurements, logic, sample_times, sample_values, probe_ids, passed, stats }.
 	now: circuit time, in seconds. failure: null, or the engine's { ok: false, message, unknown, time } once it has stopped; then voltages and measurements are empty, but the points solved before the failure are still sent.
 	voltages: Float64Array, the voltage of every node, ground (node 0) first.
 	measurements: Float64Array, three numbers per netlist element, in netlist order: its voltage, current and power (Devices.js); then one more per element, in the same order: second, the current into a transistor's base (roadmap step 4.3), 0 for any other.
-	sample_times and sample_values: every accepted time point since the last snapshot, each with what every probe reads, in probe_ids order (NaN for a probe that reads nothing): the sum of its terms, in order, as Circuit.probe_value adds them from a snapshot, so the two agree to the bit.
+	logic: null, or, for a circuit with gate-level parts (roadmap step 6.3), { nets, warnings, floating, stats }: nets, Uint8Array, the value of every logic net (Logic.values); warnings, the timing rules broken since the last snapshot (Logic.warnings); floating, the bridges' ids whose wire nothing holds (Bridges.js); stats, Logic.stats.
+	sample_times and sample_values: every accepted time point since the last snapshot, each with what every probe reads, in probe_ids order (NaN for a probe that reads nothing): the sum of its terms, in order, as Circuit.probe_value adds them from a snapshot, so the two agree to the bit. A probe of logic reads 0, 1, or 0.5 while it is neither, and a bus its number, NaN while a bit is neither. Its changes have points of their own, two each: the old value one picosecond before, and the new one at the change's exact time; there the other probes are on the line between the analog engine's points.
 	passed: the ratings passed since the last snapshot (roadmap step 5.3), each once: [{ part, index, value, time, steady }], part and index as in limits, value what was reached, or its average over the rating's window, steady when it was so at the operating point.
 	stats: the engine's counts (Engine.stats), its unknowns, matrix, the counts of its matrix (Sparse.stats), and compute_ms, the milliseconds this thread has spent solving this circuit.
 */
@@ -35,6 +38,11 @@ class Simulation {
 	#probes = [];
 	#times = [];
 	#values = [];
+	// The probes of logic (roadmap step 6.3): every bit they read, one after the other (as Circuit.probe_terms gives it), their values at the last point, the logic's changes that wait for the analog engine's next one ({ time, values, before }), and the last point: { time, values }.
+	#bits = [];
+	#levels = new Uint8Array(0);
+	#held = [];
+	#last = null;
 	#compute_ms = 0;
 	// The ratings watched (roadmap step 5.3), each with its state (#armed), and those passed since the last snapshot.
 	#limits = [];
@@ -62,9 +70,7 @@ class Simulation {
 			return null;
 		}
 		if (command.type === "probes") {
-			this.#probes = this.#terms(command.probes);
-			this.#times = [];
-			this.#values = [];
+			this.#probe(command.probes);
 			return null;
 		}
 		if (command.type === "limits") {
@@ -76,8 +82,16 @@ class Simulation {
 			const transfer = [];
 			for (const curve of result.curves)
 				for (const readings of curve.readings) transfer.push(readings.buffer);
-			return { message: { type: "sweep", id: command.id, result: result }, transfer: transfer };
+			return { message: { type: "result", id: command.id, result: result }, transfer: transfer };
 		}
+		if (command.type === "measure") {
+			const result = GateTest.measure(command.plan);
+			const transfer = [];
+			for (const waves of [result.curve, result.edges.rise, result.edges.fall])
+				if (waves) for (const key of Object.keys(waves)) transfer.push(waves[key].buffer);
+			return { message: { type: "result", id: command.id, result: result }, transfer: transfer };
+		}
+		if (command.type === "timing") return { message: { type: "result", id: command.id, result: GateTiming.run(command.plan) }, transfer: [] };
 		if (command.type === "validate") return { message: { type: "validation", generation: command.generation, results: Validation.run_all(), source: Reference.source }, transfer: [] };
 		if (command.type === "unload") {
 			this.engine = null;
@@ -93,9 +107,6 @@ class Simulation {
 	/////////// Helpers
 
 	#load(command) {
-		this.#probes = this.#terms(command.probes);
-		this.#times = [];
-		this.#values = [];
 		this.#compute_ms = 0;
 		this.#limits = this.#armed(command.limits || [], true);
 		this.#passed = [];
@@ -105,6 +116,8 @@ class Simulation {
 		const engine = new Engine(command.netlist, command.options);
 		engine.on_sample = (time) => this.#sample(time);
 		this.engine = engine;
+		this.#probe(command.probes);
+		if (engine.coupling) engine.coupling.logic.on_change = (tick, before) => this.#changed(tick, before);
 		const result = engine.operating_point();
 		if (result.ok) engine.start_transient(command.max_step);
 		else this.failure = result;
@@ -119,9 +132,69 @@ class Simulation {
 		this.#compute_ms += performance.now() - started;
 	}
 
-	// Probes as sums (see load in the header): one given by its node reads that node's voltage.
-	#terms(probes) {
-		return probes.map((probe) => probe.terms ? probe : { id: probe.id, terms: probe.node >= 0 ? [{ node: probe.node, sign: 1 }] : [] });
+	// The probes from now on, without points yet: each a sum (see load in the header), one given by its node reads that node's voltage; or bits, whose nets the logic watches.
+	#probe(probes) {
+		this.#times = [];
+		this.#values = [];
+		this.#probes = [];
+		this.#bits = [];
+		this.#held = [];
+		this.#last = null;
+		const nets = [];
+		for (const probe of probes) {
+			if (probe.bits) {
+				this.#probes.push({ id: probe.id, first: this.#bits.length, count: probe.bits.length });
+				for (const bit of probe.bits) {
+					this.#bits.push(bit);
+					if (bit.node < 0) nets.push(bit.net);
+				}
+			}
+			else this.#probes.push({ id: probe.id, terms: probe.terms || (probe.node >= 0 ? [{ node: probe.node, sign: 1 }] : []) });
+		}
+		const { engine } = this;
+		this.#levels = new Uint8Array(this.#bits.length);
+		if (!engine || !engine.coupling || this.failure) return;
+		engine.coupling.logic.watch(nets);
+		this.#read_bits(true);
+	}
+
+	// The bits' values as they are now: those of voltages, or all of them.
+	#read_bits(all) {
+		const { engine } = this;
+		for (let bit = 0; bit < this.#bits.length; bit++)
+			if (all || this.#bits[bit].node >= 0) this.#levels[bit] = Bridges.bit(this.#bits[bit], engine.coupling ? engine.coupling.logic.nets : [], (node) => engine.voltage(node));
+	}
+
+	// The logic changes a net that a probe reads (Logic.on_change), called just before and after: the values wait for the analog engine's next time point, which may come sooner than this one when its step is cut.
+	#changed(tick, before) {
+		const { nets } = this.engine.coupling.logic;
+		const values = new Uint8Array(this.#bits.length);
+		for (let bit = 0; bit < values.length; bit++) values[bit] = this.#bits[bit].net < 0 ? Logic.open : nets[this.#bits[bit].net];
+		this.#held.push({ time: (before ? tick - 1 : tick) / Logic.ticks, values: values, before: before });
+	}
+
+	// The logic's changes up to a time point of the analog engine become points of their own (see sample_times in the header): time and values, that point's.
+	#release(time, values) {
+		const last = this.#last;
+		let taken = 0;
+		for (const { time: changed, values: levels, before } of this.#held) {
+			if (changed > time) break;
+			taken++;
+			const previous = this.#times.length ? this.#times[this.#times.length - 1] : last ? last.time : -Infinity;
+			// Values just before a change that the point before it already has.
+			if (before && changed <= previous) continue;
+			const at = Math.max(changed, previous + 1 / Logic.ticks);
+			for (let bit = 0; bit < levels.length; bit++)
+				if (this.#bits[bit].node < 0) this.#levels[bit] = levels[bit];
+			if (!last || at >= time) continue;
+			this.#times.push(at);
+			for (const [index, probe] of this.#probes.entries()) this.#values.push(probe.terms ? last.values[index] + (values[index] - last.values[index]) * (at - last.time) / (time - last.time) : this.#number(probe));
+		}
+		if (taken) this.#held.splice(0, taken);
+	}
+
+	#number(probe) {
+		return Logic.number(this.#levels.subarray(probe.first, probe.first + probe.count));
 	}
 
 	/*
@@ -131,9 +204,19 @@ class Simulation {
 	*/
 	#sample(time) {
 		const engine = this.engine;
-		this.#times.push(time);
 		const measured = new Map();
-		for (const probe of this.#probes) this.#values.push(Sweep.probe_value(engine, probe.terms, measured));
+		const values = [];
+		for (const probe of this.#probes) values.push(probe.terms ? Sweep.probe_value(engine, probe.terms, measured) : NaN);
+		if (this.#bits.length) {
+			this.#release(time, values);
+			// The operating point's sample, at time 0, is the first: the logic has just started.
+			this.#read_bits(time === 0);
+			for (const [index, probe] of this.#probes.entries())
+				if (!probe.terms) values[index] = this.#number(probe);
+			this.#last = { time: time, values: values };
+		}
+		this.#times.push(time);
+		for (const value of values) this.#values.push(value);
 		if (this.#limits.length) this.#watch(time, measured);
 	}
 
@@ -201,6 +284,14 @@ class Simulation {
 				measurements[engine.devices.length * 3 + index] = measured.second || 0;
 			});
 		}
+		let logic = null;
+		if (solved && engine.coupling) {
+			const floating = [];
+			for (const input of engine.coupling.inputs)
+				if (input.floating) floating.push(input.id);
+			const gates = engine.coupling.logic;
+			logic = { nets: Uint8Array.from(gates.nets), warnings: gates.take_warnings(), floating: floating, stats: Object.assign({}, gates.stats) };
+		}
 		const sample_times = Float64Array.from(this.#times);
 		const sample_values = Float64Array.from(this.#values);
 		this.#times = [];
@@ -208,8 +299,10 @@ class Simulation {
 		const stats = engine ? Object.assign({}, engine.stats, { unknowns: engine.unknowns, matrix: engine.matrix.stats, compute_ms: this.#compute_ms }) : null;
 		const probe_ids = [];
 		for (const probe of this.#probes) probe_ids.push(probe.id);
-		const message = { type: "snapshot", generation: command.generation, command: command.type, now: engine ? engine.now : 0, failure: this.failure, voltages: voltages, measurements: measurements, sample_times: sample_times, sample_values: sample_values, probe_ids: probe_ids, passed: this.#passed, stats: stats };
+		const message = { type: "snapshot", generation: command.generation, command: command.type, now: engine ? engine.now : 0, failure: this.failure, voltages: voltages, measurements: measurements, logic: logic, sample_times: sample_times, sample_values: sample_values, probe_ids: probe_ids, passed: this.#passed, stats: stats };
 		this.#passed = [];
-		return { message: message, transfer: [voltages.buffer, measurements.buffer, sample_times.buffer, sample_values.buffer] };
+		const transfer = [voltages.buffer, measurements.buffer, sample_times.buffer, sample_values.buffer];
+		if (logic) transfer.push(logic.nets.buffer);
+		return { message: message, transfer: transfer };
 	}
 }

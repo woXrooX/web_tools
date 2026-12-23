@@ -1,8 +1,9 @@
 /*
-	circuit_simulator: the sweep's plot (roadmap steps 3.3 and 3.4): the curves of a DC sweep or of the curve tracer
-	(Curves.js), drawn on a canvas in the sweep surface, beside its setup (App.js).
+	circuit_simulator: a plot of curves: a DC sweep's or the curve tracer's in the sweep surface (roadmap steps 3.3 and
+	3.4, Curves.js), and a gate's in the gate measurements (roadmap step 6.2, Gates.js), each a Plot of its own on
+	its canvas (App.js).
 
-	What it draws (show): { x, traces, curves, note }. x: what runs across, { label, unit, log, probe }: the value
+	What it draws (show): { x, traces, curves, note, marks }. x: what runs across, { label, unit, log, probe }: the value
 	stepped, from its first value to its last, on a logarithmic axis when the sweep is; or a reading (probe not null),
 	the curve tracer's part voltage, on a round range that holds it (Waveform.nice_range). traces: what runs up, [{ id, label, unit,
 	color, dash }], each with its own scale, as on the scope (Scope.js): autoscale fits each to all its curves
@@ -12,6 +13,7 @@
 	nothing was solved: the points are joined by straight lines, broken there, and each point is a solution, so a
 	curve is exact at its points and drawn straight between them. A family's curves share their trace's colour, and
 	each is named by its outer value at its last point. note: what the plot says while it has no curves.
+	marks: points named on a trace, [{ trace, x, y, label }], or left out: drawn while their trace is the picked one.
 	The cursor: a point of the picked trace, its x and every trace's value there read out under the plot, with its
 	curve's value. A pointer over the plot (a mouse, or a Pencil hovering where the browser reports it) or a press of
 	a finger, the Pencil or the mouse puts it on the point nearest to it, and a drag moves it; with the plot focused,
@@ -24,29 +26,35 @@ class Plot {
 
 	/////////// Variables
 
-	static canvas = null;
-	static context = null;
-	static width = 0;
-	static height = 0;
-	static ratio = 1;
-	static data = null;
-	// The picked trace's index, and the cursor: null, or { curve, index }.
-	static picked = 0;
-	static cursor = null;
-
 	// The plot's margins on the canvas, in CSS pixels: the values' labels at the left, and below, the x values and what runs across.
 	static #margin = { left: 64, right: 14, top: 10, bottom: 34 };
-	static #elements = {};
-	static #legend_key = '';
+
+
+	/////////////////////////// Object
+
+	/////////// Variables
+
+	canvas = null;
+	context = null;
+	width = 0;
+	height = 0;
+	ratio = 1;
+	data = null;
+	// The picked trace's index, and the cursor: null, or { curve, index }.
+	picked = 0;
+	cursor = null;
+
+	#elements = {};
+	#legend_key = '';
 	// The plot's last layout, for finding the point nearest a pointer: { plot, x_of, y_of } per trace.
-	static #layout = null;
-	static #pointer = null;
+	#layout = null;
+	#pointer = null;
 
 
 	/////////// APIs
 
-	// Finds the plot's elements (index.html) and listens to them: the canvas's box, the list of traces and the readout.
-	static start(canvas, elements) {
+	// Its elements (index.html), which it listens to: { plot, legend, readout }, the canvas's box, the list of traces and the readout.
+	constructor(canvas, elements) {
 		this.canvas = canvas;
 		this.context = canvas.getContext("2d");
 		this.#elements = elements;
@@ -54,7 +62,7 @@ class Plot {
 		this.resize();
 	}
 
-	static resize() {
+	resize() {
 		const rect = this.canvas.getBoundingClientRect();
 		this.ratio = window.devicePixelRatio || 1;
 		this.width = rect.width;
@@ -65,14 +73,14 @@ class Plot {
 	}
 
 	// New curves to draw (see the header). The picked trace stays while there is one of its index; the cursor, while its point is there.
-	static show(data) {
+	show(data) {
 		this.data = data;
 		if (this.picked >= data.traces.length) this.picked = 0;
 		if (this.cursor && !(data.curves[this.cursor.curve] && this.cursor.index < data.curves[this.cursor.curve].x.length)) this.cursor = null;
 		this.draw();
 	}
 
-	static draw() {
+	draw() {
 		if (!this.context || !this.width) return;
 		const context = this.context;
 		context.setTransform(this.ratio, 0, 0, this.ratio, 0, 0);
@@ -84,7 +92,7 @@ class Plot {
 	}
 
 	// The plot as a PNG image (a Promise of its Blob), at twice the canvas's size, with its traces' names over it.
-	static png() {
+	png() {
 		const width = Math.max(480, Math.round(this.width));
 		const height = Math.max(240, Math.round(this.height));
 		const scene = this.#scene(width, height, true);
@@ -98,7 +106,7 @@ class Plot {
 	}
 
 	// The readout's text, for the tests and the readers of the page.
-	static readout() {
+	readout() {
 		return this.#elements.readout ? this.#elements.readout.textContent : '';
 	}
 
@@ -106,7 +114,7 @@ class Plot {
 	/////////// Helpers
 
 	// Pointers and keys on the plot, and the list of traces (see the header).
-	static #bind() {
+	#bind() {
 		const plot = this.#elements.plot;
 		plot.addEventListener("pointermove", (event) => {
 			if (this.#pointer !== null && this.#pointer !== event.pointerId) return;
@@ -133,7 +141,7 @@ class Plot {
 	}
 
 	// The cursor on the point of the picked trace nearest a pointer.
-	static #put_cursor(event) {
+	#put_cursor(event) {
 		const layout = this.#layout;
 		if (!layout || !this.data || !this.data.traces.length) return;
 		const rect = this.canvas.getBoundingClientRect();
@@ -155,7 +163,7 @@ class Plot {
 	}
 
 	// The plot's keys (see the header).
-	static #key(event) {
+	#key(event) {
 		const data = this.data;
 		if (!data || !data.curves.length) return;
 		const cursor = this.cursor || { curve: 0, index: 0 };
@@ -177,7 +185,7 @@ class Plot {
 	}
 
 	// The lowest and highest finite values of lists, or null when there is none.
-	static #extent(lists, test = () => true) {
+	#extent(lists, test = () => true) {
 		let low = Infinity;
 		let high = -Infinity;
 		for (const list of lists) {
@@ -196,7 +204,7 @@ class Plot {
 		color, align, baseline, weight } and dots { kind: "dot", x, y, color }. legend: true for the PNG, which names its
 		traces over the plot and fills its background.
 	*/
-	static #scene(width, height, legend) {
+	#scene(width, height, legend) {
 		const style = getComputedStyle(document.documentElement);
 		const token = (name) => style.getPropertyValue(name).trim();
 		const faint = token("--ink_faint");
@@ -205,8 +213,8 @@ class Plot {
 		const data = this.data;
 		const items = [];
 		const traces = data ? data.traces : [];
-		const top = legend ? 16 + 15 * Math.ceil(traces.length / 3) : this.#margin.top;
-		const plot = { left: this.#margin.left, right: width - this.#margin.right, top: top, bottom: height - this.#margin.bottom };
+		const top = legend ? 16 + 15 * Math.ceil(traces.length / 3) : Plot.#margin.top;
+		const plot = { left: Plot.#margin.left, right: width - Plot.#margin.right, top: top, bottom: height - Plot.#margin.bottom };
 		const scene = { width: width, height: height, plot: plot, items: items, font: token("--mono"), background: legend ? token("--surface") : null };
 		this.#layout = null;
 		if (plot.right - plot.left < 40 || plot.bottom - plot.top < 20) return scene;
@@ -286,6 +294,15 @@ class Plot {
 			for (const name of names) name.y = Math.max(name.y, plot.top + 11);
 		}
 		items.push(...names);
+		for (const mark of data.marks || []) {
+			if (mark.trace !== picked.id || !Number.isFinite(mark.x) || !Number.isFinite(mark.y)) continue;
+			const x = x_of(mark.x);
+			const y = y_ofs[this.picked](mark.y);
+			const right = x > (plot.left + plot.right) / 2;
+			const under = y < plot.top + 16;
+			items.push({ kind: "dot", x: x, y: y, color: picked.color });
+			items.push({ kind: "text", x: x + (right ? 6 : -6), y: under ? y + 5 : y - 5, text: mark.label, color: soft, align: right ? "left" : "right", baseline: under ? "top" : "bottom", weight: 400 });
+		}
 		// The cursor: an upright line, and a dot on each trace's curve there.
 		const cursor = this.cursor;
 		if (cursor && data.curves[cursor.curve]) {
@@ -314,7 +331,7 @@ class Plot {
 	}
 
 	// A log axis's ticks, as the values' sizes: every decade in the span, and 2 and 5 times each while they fit.
-	static #log_ticks(span, columns) {
+	#log_ticks(span, columns) {
 		const ticks = [];
 		const first = Math.floor(span.low);
 		const last = Math.ceil(span.high);
@@ -332,7 +349,7 @@ class Plot {
 	}
 
 	// How many significant digits tell a range's ticks apart.
-	static #digits(low, high, count) {
+	#digits(low, high, count) {
 		const step = Waveform.step((high - low) / count);
 		const size = Math.max(Math.abs(low), Math.abs(high));
 		if (!(step > 0) || !(size > 0)) return 3;
@@ -340,7 +357,7 @@ class Plot {
 	}
 
 	// Draws a scene on a canvas's context, set to CSS pixels.
-	static #paint(context, scene) {
+	#paint(context, scene) {
 		if (scene.background) {
 			context.fillStyle = scene.background;
 			context.fillRect(0, 0, scene.width, scene.height);
@@ -380,7 +397,7 @@ class Plot {
 	}
 
 	// The list of traces under the plot: rebuilt when the traces change; the picked one pressed.
-	static #update_legend() {
+	#update_legend() {
 		const legend = this.#elements.legend;
 		const traces = this.data ? this.data.traces : [];
 		const key = JSON.stringify(traces.map((trace) => [trace.id, trace.label, trace.color, trace.dash]));
@@ -409,7 +426,7 @@ class Plot {
 	}
 
 	// What the cursor reads: its curve's value, its x, and each trace's value there; or how to place it.
-	static #update_readout() {
+	#update_readout() {
 		const element = this.#elements.readout;
 		const data = this.data;
 		let text = '';

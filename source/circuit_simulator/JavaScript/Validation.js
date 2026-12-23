@@ -1,11 +1,13 @@
 /*
-	circuit_simulator: the validation tests of the analog engine (protocol: "VALIDATION").
+	circuit_simulator: the validation tests of the analog engine and of the gate-level engine beside it (protocol: "VALIDATION").
 
 	Every test builds a circuit, runs the engine and compares it with an answer that does not come from this engine:
 	- closed form: an exact solution of the same equations (a voltage divider, the Lambert W solution of a diode and resistor, the responses of RC, RL and RLC circuits to a ramp, an RC network switched at a known instant, and circuits whose values change while they run, roadmap step 2.6: a potentiometer divider turned, a capacitor and an inductor changed, free or held by an ideal source; and the bench instruments, roadmap step 3.2: a meter loading a high-impedance divider, its shunt and its test current, and a bench supply moving from constant voltage to constant current and back, at DC and while it runs);
 	- reference: the same netlist run in ngspice-47 (Reference.js, made by Reference/make_reference.py);
 	- conservation: at every accepted point of every transient, Kirchhoff's current law at every node and the power balance of all devices (Tellegen's theorem), from the devices' own measurements;
 	- structure: circuits with no solution must be refused with the right message, and risky ones warned about.
+	- standard and datasheet: the gate-level engine (Logic.js) against the tables of IEEE Std 1164, as its working group
+	publishes them, and where it meets voltages (Bridges.js) against the 74HC datasheets' numbers.
 	- solver: the sparse LU (Sparse.js), which the engine solves with, against the dense LU (Matrix.js), the reference:
 	every run of the engine the other tests make but the timer's (its latch turns round-off into other steps), and seeded random matrices; and the orderings it rests on.
 
@@ -20,6 +22,14 @@
 	- transient closed form: RELTOL times the largest value of the exact curve, at every one of 401 points.
 	- transient reference: two numerical solutions, each within RELTOL of the truth, so 2 RELTOL times the largest value, plus the reference's slope times TMAX: where a curve is steep, a shift in time of one maximum step is allowed.
 	Both engines run with the same options and the same TMAX. The time points of each are interpolated linearly.
+	- gate measurements (roadmap step 6.2): ngspice finds the points of slope −1 on a grid of 1 µV, so voltages agree within
+	2 µV; times within 5e-4 of their value, energies and charges within 1e-3 of C V² and C V, with steps of at most a
+	hundredth of the input's edge and of the output's swing here and of 20 ps there.
+	- gate level (roadmap step 6.3): values and times are compared exactly, since Logic.js counts whole picoseconds. Between logic
+	and voltages (step 6.5): times against the datasheet's within 20 ps, a fifth of the longest time step there; a threshold
+	within the 0.2 % of the supply by which a step may end past it (Bridges.slack), and a time that follows from one within
+	what that is at the voltage's slope there; an LED on an output against the same circuit without logic within 1e-6, both
+	solved with RELTOL 1e-9, as they reach the solution from different sides.
 	- sparse against dense, in the engine: nine significant digits, the agreement this protocol already expects where
 	only round-off differs (two JavaScript engines). Every count must be equal, every time point within 1e-9 of the
 	dense run's, relative, and every unknown, with the sparse run interpolated at the dense run's time points, within
@@ -118,6 +128,20 @@ class Validation {
 		{ id: "timer_astable_ngspice", group: "ngspice", title: "TLC555 as an oscillator", about: "1 kΩ, 10 kΩ and 10 nF from 5 V: its curves, its frequency and its high time against ngspice's, from the times its output and its capacitor cross half the supply." },
 		{ id: "timer_monostable_ngspice", group: "ngspice", title: "TLC555 giving one pulse", about: "10 kΩ and 10 nF from 5 V, triggered by 5 µs: its curves and the length of its pulse against ngspice's." },
 		{ id: "tran_behavioral_ngspice", group: "ngspice", title: "Behavioral sources", about: "Expressions of voltages, a current and time, each loading the next, with a condition, against ngspice's B sources." },
+		{ id: "gate_closed_form", group: "Closed form", title: "Gate measurements of two ideal inverters", about: "The transfer curve V/2 (1 − tanh k(V_in − V/2)) has slope −1 where cosh² = V k / 2: its thresholds, output levels and noise margins. Two perfect switches of 100 Ω into 50 pF, which turn over at the input's 50 %: delays R C ln 2, transitions R C ln 9, C V² from the supply for a rising output and nothing for a falling one, and the input's own 7 pF." },
+		{ id: "gate_cmos_inverter_ngspice", group: "ngspice", title: "CMOS inverter: its measurements", about: "A BS250 and a BS170 from 5 V: thresholds at slope −1, output levels, switching point, delays, transition times, energy and input capacitance, for an input edge of 6 ns and 50 pF, against ngspice's meas command." },
+		{ id: "gate_cmos_nand_a_ngspice", group: "ngspice", title: "CMOS NAND gate: input A", about: "The same, two of each transistor, with the upper of the two in series switching." },
+		{ id: "gate_cmos_nand_b_ngspice", group: "ngspice", title: "CMOS NAND gate: input B", about: "The same, with the lower one switching." },
+		{ id: "gate_cmos_nor_a_ngspice", group: "ngspice", title: "CMOS NOR gate: input A", about: "The same, with the P-channel transistors in series, and the upper one switching." },
+		{ id: "gate_cmos_nor_b_ngspice", group: "ngspice", title: "CMOS NOR gate: input B", about: "The same, with the lower one switching." },
+		{ id: "gate_cmos_transmission_ngspice", group: "ngspice", title: "CMOS transmission gate: its delays", about: "Two BS170 and two BS250, switched on, from an ideal 5 V edge into 50 pF. It has no gain, so no thresholds." },
+		{ id: "gate_rtl_nor_ngspice", group: "ngspice", title: "RTL NOR gate: its measurements", about: "Two 2N3904 with 450 Ω and 640 Ω from 3.6 V: the delay of a rising output is the transistor's stored charge." },
+		{ id: "gate_dtl_nand_ngspice", group: "ngspice", title: "DTL NAND gate: its measurements", about: "The 930 series' circuit with 2N3904 and 1N4148 from 5 V." },
+		{ id: "logic_ieee", group: "Gate level", title: "The tables of IEEE 1164", about: "Resolution of two drivers on one net, and the functions and, or and xor of two inputs, for all 81 pairs of the nine values U X 0 1 Z W L H -, against the tables of the package STD_LOGIC_1164 as IEEE publishes it." },
+		{ id: "logic_closed_form", group: "Gate level", title: "Delays, pulses, a ring and a shift register", about: "1000 inverters of 9 ns and 7 ns: an edge arrives after exactly 8 µs, and a pulse shorter than a delay never does. A ring's period is the sum of its delays. A shift register of ten D flip-flops with a feedback of XOR goes through all 1023 states of its polynomial x¹⁰ + x⁷ + 1, in the order whole numbers give." },
+		{ id: "bridge_datasheet", group: "Analog meets digital", title: "An inverter between voltages, as the 74HC04's datasheet has it", about: "Its input is a voltage and its output drives one, at 2 V, 4.5 V and 6 V: the delays from middle to middle and the output's transition times into 50 pF, typical and slowest; the output voltages at the rated currents; and the voltages at which its input reads 0, 1 or neither, between those supplies too." },
+		{ id: "bridge_led", group: "Analog meets digital", title: "An LED on a logic output is solved as a circuit", about: "A red LED and 330 Ω on an inverter's output, from the output to ground and from the supply to it, against the same circuit with the output's resistance as a resistor. What the LED takes comes from the supply's net." },
+		{ id: "bridge_rc", group: "Analog meets digital", title: "Two inverters with a resistor and a capacitor between", about: "The second one's input rises as V (1 − e^(−t / R C)), so it reads neither from R C ln(V / (V − V_IL)) on and 1 from R C ln(V / (V − V_IH)) on: both times against the ones it changes at, and the curve against the closed form." },
 		{ id: "dc_methods", group: "Solver", title: "Gmin and source stepping", about: "The LED circuit solved by each DC fallback alone must give the Newton-Raphson answer." },
 		{ id: "breakpoints", group: "Solver", title: "Edges that meet but for rounding", about: "Two pulse sources of periods 10 µs and 20 µs, whose edges fall together at 30.01 µs but for the last bit of their sums: the solver takes them as one breakpoint, and runs on." },
 		{ id: "structure", group: "Solver", title: "Circuits with no solution", about: "No ground, a node with no DC path, a loop of voltage sources, a loop of inductors, a source shorted by a closed switch, by a potentiometer at the end of its travel or by an ideal ammeter, and two risky switches. A short that a battery's own resistance or a bench supply's limit holds runs, with a warning that names its current; a generator's output resistance across a source is none." },
@@ -622,6 +646,33 @@ class Validation {
 				this.#dc_check("Their voltages while the last pulse holds the channel on, difference", this.#interpolate(run.samples, 'a', on) - this.#interpolate(run.samples, 'b', on), 0, 0, Engine.defaults.reltol * 3, "volt")
 			].concat(this.#conservation_checks(run));
 		},
+		gate_closed_form: () => this.#ideal_gates(),
+		gate_cmos_inverter_ngspice: () => this.#gate_test("gate_cmos_inverter", 5, [], [], [["BS250", "X1", [3, 2, 1]], ["BS170", "X2", [3, 2, 0]]]),
+		gate_cmos_nand_a_ngspice: () => this.#gate_test("gate_cmos_nand_a", 5, [1], [], [["BS250", "X1", [3, 2, 1]], ["BS250", "X2", [3, 4, 1]], ["BS170", "X3", [3, 2, 5]], ["BS170", "X4", [5, 4, 0]]]),
+		gate_cmos_nand_b_ngspice: () => this.#gate_test("gate_cmos_nand_b", 5, [1], [], [["BS250", "X1", [3, 4, 1]], ["BS250", "X2", [3, 2, 1]], ["BS170", "X3", [3, 4, 5]], ["BS170", "X4", [5, 2, 0]]]),
+		gate_cmos_nor_a_ngspice: () => this.#gate_test("gate_cmos_nor_a", 5, [0], [], [["BS250", "X1", [5, 2, 1]], ["BS250", "X2", [3, 4, 5]], ["BS170", "X3", [3, 2, 0]], ["BS170", "X4", [3, 4, 0]]]),
+		gate_cmos_nor_b_ngspice: () => this.#gate_test("gate_cmos_nor_b", 5, [0], [], [["BS250", "X1", [5, 4, 1]], ["BS250", "X2", [3, 2, 5]], ["BS170", "X3", [3, 4, 0]], ["BS170", "X4", [3, 2, 0]]]),
+		gate_cmos_transmission_ngspice: () => this.#gate_test("gate_cmos_transmission", 5, [1, 0], [], [["BS170", "X1", [2, 4, 6]], ["BS170", "X2", [3, 4, 6]], ["BS250", "X3", [2, 5, 7]], ["BS250", "X4", [3, 5, 7]]]),
+		gate_rtl_nor_ngspice: () => {
+			const model = Models.transistors["2N3904"].model;
+			return this.#gate_test("gate_rtl_nor", 3.6, [0], [
+				{ id: "RA", kind: "resistor", nodes: [2, 5], resistance: 450 }, { id: "RB", kind: "resistor", nodes: [4, 6], resistance: 450 }, { id: "RC", kind: "resistor", nodes: [1, 3], resistance: 640 },
+				{ id: "Q1", kind: "bjt", nodes: [3, 5, 0], model: model }, { id: "Q2", kind: "bjt", nodes: [3, 6, 0], model: model }
+			], []);
+		},
+		gate_dtl_nand_ngspice: () => {
+			const model = Models.transistors["2N3904"].model;
+			return this.#gate_test("gate_dtl_nand", 5, [1], [
+				...this.#vendor_diode("X1", 5, 2, "1N4148"), ...this.#vendor_diode("X2", 5, 4, "1N4148"), ...this.#vendor_diode("X3", 7, 8, "1N4148"),
+				{ id: "R1", kind: "resistor", nodes: [1, 6], resistance: 1750 }, { id: "R2", kind: "resistor", nodes: [6, 5], resistance: 2000 }, { id: "R3", kind: "resistor", nodes: [8, 0], resistance: 5000 }, { id: "R4", kind: "resistor", nodes: [1, 3], resistance: 6000 },
+				{ id: "Q1", kind: "bjt", nodes: [6, 5, 7], model: model }, { id: "Q2", kind: "bjt", nodes: [3, 8, 0], model: model }
+			], []);
+		},
+		logic_ieee: () => this.#ieee_tables(),
+		logic_closed_form: () => this.#exact_logic(),
+		bridge_datasheet: () => this.#bridged_datasheet(),
+		bridge_led: () => this.#bridged_led(),
+		bridge_rc: () => this.#bridged_delay(),
 		dc_methods: () => {
 			const newton = this.#operating_point(this.#netlists.led_dc());
 			const checks = [];
@@ -1645,6 +1696,353 @@ class Validation {
 			{ id: "V2", kind: "source", type: "voltage", nodes: [2, 0], waveform: waveform },
 			load
 		], [[Models.mosfets.BS250, "X1", [3, 2, 1]], [Models.mosfets.BS170, "X2", [3, 2, 0]]]);
+	}
+
+	/*
+		A plan of GateTest (roadmap step 6.2) for a gate of a netlist in Reference/: its supply on node 1, the input that
+		switches on 2, its output on 3 and its other inputs, at the levels given, on 4 and on; its elements and vendor parts.
+	*/
+	static #gate_plan(supply, others, elements, parts) {
+		const source = (id, node, value) => ({ id: id, kind: "source", type: "voltage", nodes: [node, 0], waveform: { shape: "dc", value: value } });
+		const all = [source("V1", 1, supply), source("V2", 2, 0), { id: "CL", kind: "capacitor", nodes: [3, 0], capacitance: 50e-12 }, { id: "ID", kind: "source", type: "current", nodes: [3, 0], waveform: { shape: "dc", value: 0 } }];
+		const inputs = [{ name: "in", source: "V2", node: 2 }];
+		let nodes = 4;
+		for (let index = 0; index < others.length; index++) {
+			all.push(source("VO" + index, 4 + index, others[index] * supply));
+			inputs.push({ name: "other " + (index + 1), source: "VO" + index, node: 4 + index });
+		}
+		const cards = [];
+		for (const [name, id, pins] of parts) cards.push([Models.mosfets[name], id, pins]);
+		for (const element of elements.concat(all))
+			for (const node of element.nodes) nodes = Math.max(nodes, node + 1);
+		for (const [, , pins] of cards)
+			for (const node of pins) nodes = Math.max(nodes, node + 1);
+		return { netlist: this.#with_parts(nodes, all.concat(elements), cards), options: {}, supply: { source: "V1", voltage: supply }, inputs: inputs, input: 0, output: { name: "out", node: 3 }, load: { element: "CL", capacitance: 50e-12, draw: "ID" }, slope: 6e-9 };
+	}
+
+	// Every measurement of a gate against ngspice's of Reference/<key>.cir, which takes them with its own meas command (see the header).
+	static #gate_test(key, supply, others, elements, parts) {
+		const { values } = Reference.data[key];
+		const found = GateTest.measure(this.#gate_plan(supply, others, elements, parts));
+		const { levels } = found;
+		const checks = [{ label: "Measured to its end", value: found.failure || "everything", limit: "everything", unit: "none", passed: !found.failure }];
+		for (let index = 0; index < others.length; index++)
+			checks.push({ label: "Its other input " + (index + 1), value: found.others ? found.others[index + 1] : null, limit: others[index], unit: "none", passed: Boolean(found.others) && found.others[index + 1] === others[index] });
+		const rest = [Math.min(values.out0, values.out1), Math.max(values.out0, values.out1)];
+		const voltages = [["V_MIN", levels.v_min, rest[0]], ["V_MAX", levels.v_max, rest[1]]];
+		if ("v_il" in values) voltages.unshift(["V_IL", levels.v_il, values.v_il], ["V_IH", levels.v_ih, values.v_ih], ["V_OL", levels.v_ol, values.v_ol], ["V_OH", levels.v_oh, values.v_oh], ["V_M", levels.v_m, values.v_m]);
+		else checks.push({ label: "V_IL of a gate without gain", value: levels.v_il, limit: "none", unit: "none", passed: levels.v_il === null });
+		for (const [label, value, expected] of voltages) checks.push(this.#dc_check(label, value, expected, 0, 2e-6, "volt"));
+		const capacitance = 50e-12;
+		const falls = values.out1 < values.out0;
+		for (const [edge, falling] of [["up", falls], ["down", !falls]]) {
+			const way = falling ? "falling" : "rising";
+			checks.push(this.#dc_check("Delay, output " + way, falling ? levels.t_phl : levels.t_plh, values["delay_" + edge], 5e-4, 0, "second"));
+			checks.push(this.#dc_check("Transition time, output " + way, falling ? levels.t_thl : levels.t_tlh, values["transition_" + edge], 5e-4, 0, "second"));
+			checks.push(this.#dc_check("Energy, output " + way, falling ? levels.e_fall : levels.e_rise, values["energy_" + edge], 0, 1e-3 * capacitance * supply * supply, "joule"));
+		}
+		checks.push(this.#dc_check("Input capacitance", levels.c_in, (values.capacitance_up + values.capacitance_down) / 2, 0, 1e-3 * capacitance, "farad"));
+		// ngspice's bipolar transistor has a GMIN from its collector to its substrate too, which is ground here: twice what two of them take at the supply's voltage.
+		const leak = 4 * Engine.defaults.gmin * supply * supply;
+		checks.push(this.#dc_check("Power at rest, output low", levels.p_low, supply * (falls ? values.sup1 : values.sup0), 1e-5, leak, "watt"));
+		checks.push(this.#dc_check("Power at rest, output high", levels.p_high, supply * (falls ? values.sup0 : values.sup1), 1e-5, leak, "watt"));
+		return checks;
+	}
+
+	/*
+		Two inverters whose measurements have exact answers (roadmap step 6.2). One's output is V/2 (1 − tanh k(v − V/2)),
+		whose slope is −1 where cosh²(k(v − V/2)) = V k / 2, and its output there V/2 (1 ± sqrt(1 − 2 / (V k))). The other
+		joins its output through R to the supply or to ground, by whether its input is below half the supply: from then on
+		its output is an RC circuit's, and the supply gives the load C V².
+	*/
+	static #ideal_gates() {
+		const supply = 5;
+		const steepness = 8;
+		const curved = this.#gate_plan(supply, [], [this.#behavioral("B1", "voltage", [3, 0], "2.5 * (1 - tanh(8 * (V(2) - 2.5)))")], []);
+		const curve = GateTest.measure(curved).levels;
+		const from_middle = Math.acosh(Math.sqrt(supply * steepness / 2)) / steepness;
+		const from_rail = supply / 2 * (1 - Math.sqrt(1 - 2 / (supply * steepness)));
+		// The curve's slope is taken over a millionth of the supply (GateTest.#steep), and halves end at a ten-millionth.
+		const near = 1e-6 * supply;
+		const checks = [
+			this.#dc_check("V_IL", curve.v_il, supply / 2 - from_middle, 0, near, "volt"),
+			this.#dc_check("V_IH", curve.v_ih, supply / 2 + from_middle, 0, near, "volt"),
+			this.#dc_check("V_OH", curve.v_oh, supply - from_rail, 0, near, "volt"),
+			this.#dc_check("V_OL", curve.v_ol, from_rail, 0, near, "volt"),
+			this.#dc_check("NM_L", curve.nm_l, supply / 2 - from_middle - from_rail, 0, 2 * near, "volt"),
+			this.#dc_check("NM_H", curve.nm_h, supply / 2 - from_middle - from_rail, 0, 2 * near, "volt"),
+			this.#dc_check("V_M", curve.v_m, supply / 2, 0, near, "volt")
+		];
+		const [resistance, capacitance, gate] = [100, 50e-12, 7e-12];
+		const switched = this.#gate_plan(supply, [], [
+			this.#behavioral("B1", "current", [1, 3], "if(V(2) < 2.5, (V(1) - V(3)) / 100, 0)"),
+			this.#behavioral("B2", "current", [3, 0], "if(V(2) < 2.5, 0, V(3) / 100)"),
+			{ id: "CG", kind: "capacitor", nodes: [2, 0], capacitance: gate }
+		], []);
+		const times = GateTest.measure(switched).levels;
+		const time = resistance * capacitance;
+		for (const [label, value, expected] of [["t_PHL", times.t_phl, time * Math.LN2], ["t_PLH", times.t_plh, time * Math.LN2], ["t_THL", times.t_thl, time * Math.log(9)], ["t_TLH", times.t_tlh, time * Math.log(9)]])
+			checks.push(this.#dc_check(label, value, expected, 2e-3, 0, "second"));
+		const energy = capacitance * supply * supply;
+		checks.push(this.#dc_check("E_LH, C V²", times.e_rise, energy, 1e-3, 0, "joule"));
+		checks.push(this.#dc_check("E_HL, nothing", times.e_fall, 0, 0, 1e-3 * energy, "joule"));
+		checks.push(this.#dc_check("C_IN", times.c_in, gate, 1e-3, 0, "farad"));
+		return checks;
+	}
+
+	/*
+		Logic's resolution and functions (roadmap step 6.3) against the tables of package STD_LOGIC_1164, IEEE Std 1076-2008: each
+		row a value of the first operand in the order U X 0 1 Z W L H -, each letter one of the second. The tables are copied from
+		the package body as the IEEE P1076 working group publishes it (Apache License 2.0):
+		https://github.com/ghdl/ghdl/blob/master/libraries/ieee2008/std_logic_1164-body.vhdl
+	*/
+	static #ieee_tables() {
+		const tables = {
+			resolution: ["UUUUUUUUU", "UXXXXXXXX", "UX0X0000X", "UXX11111X", "UX01ZWLHX", "UX01WWWWX", "UX01LWLWX", "UX01HWWHX", "UXXXXXXXX"],
+			and: ["UU0UUU0UU", "UX0XXX0XX", "000000000", "UX01XX01X", "UX0XXX0XX", "UX0XXX0XX", "000000000", "UX01XX01X", "UX0XXX0XX"],
+			or: ["UUU1UUU1U", "UXX1XXX1X", "UX01XX01X", "111111111", "UXX1XXX1X", "UXX1XXX1X", "UX01XX01X", "111111111", "UXX1XXX1X"],
+			xor: ["UUUUUUUUU", "UXXXXXXXX", "UX01XX01X", "UX10XX10X", "UXXXXXXXX", "UXXXXXXXX", "UX01XX01X", "UX10XX10X", "UXXXXXXXX"]
+		};
+		const letters = Logic.values;
+		const checks = [];
+		for (const [name, rows] of Object.entries(tables)) {
+			const wrong = [];
+			const together = name === "resolution";
+			for (let a = 0; a < letters.length; a++) {
+				for (let b = 0; b < letters.length; b++) {
+					const parts = [{ id: 'A', kind: "input", inputs: [], outputs: [0], values: letters[a] }, { id: 'B', kind: "input", inputs: [], outputs: [together ? 0 : 1], values: letters[b] }];
+					if (!together) parts.push({ id: 'G', kind: "gate", op: name, inputs: [0, 1], outputs: [2] });
+					const logic = new Logic({ nets: 3, supplies: [], parts: parts });
+					logic.start();
+					const value = letters[logic.nets[together ? 0 : 2]];
+					if (value !== rows[a][b]) wrong.push(letters[a] + " and " + letters[b] + " give " + value + ", not " + rows[a][b]);
+				}
+			}
+			checks.push({ label: name[0].toUpperCase() + name.slice(1) + ", 81 pairs", value: wrong.length ? wrong.length + " wrong: " + wrong[0] : "all equal", limit: "all equal", unit: "none", passed: wrong.length === 0 });
+		}
+		return checks;
+	}
+
+	// The gate-level engine against times and states worked out by hand (roadmap step 6.3).
+	static #exact_logic() {
+		const [rise, fall] = [9000, 7000];
+		const timing = { points: null, range: null, delays: { data: { rise: [rise / Logic.ticks], fall: [fall / Logic.ticks] } }, limits: {} };
+		const inverter = (id, from, to) => ({ id: id, kind: "gate", op: "and", invert: true, inputs: [from], outputs: [to], timing: timing });
+		const changes_of = (logic, net) => {
+			const times = [];
+			logic.watch([net]);
+			logic.on_change = (time, before) => {
+				if (!before) times.push(time);
+			};
+			return times;
+		};
+		const exact = (label, value, expected) => ({ label: label, value: value, limit: expected, unit: "none", passed: value === expected });
+		const checks = [];
+		const count = 1000;
+		const parts = [{ id: 'A', kind: "input", inputs: [], outputs: [0], values: '0' }];
+		for (let index = 0; index < count; index++) parts.push(inverter('U' + index, index, index + 1));
+		const chain = new Logic({ nets: count + 1, supplies: [], parts: parts });
+		chain.start();
+		const times = changes_of(chain, count);
+		chain.advance(1000);
+		chain.set_input('A', '1');
+		chain.advance(1000 + 20000);
+		chain.set_input('A', '0');
+		// Shorter than the first inverter's 7 ns to 0: it never leaves its input.
+		chain.advance(9e6);
+		chain.set_input('A', '1');
+		chain.advance(9e6 + 6999);
+		chain.set_input('A', '0');
+		chain.advance(3e7);
+		checks.push(exact("An edge after " + count + " inverters, ps", times[0], 1000 + count / 2 * (rise + fall)));
+		checks.push(exact("The edge 20 ns after it, ps", times[1], 21000 + count / 2 * (rise + fall)));
+		checks.push(exact("Edges in all, those of a pulse of 6.999 ns left out", times.length, 2));
+		const ring_parts = [{ id: 'A', kind: "input", inputs: [], outputs: [0], values: '0' }, { id: "U0", kind: "gate", op: "and", invert: true, inputs: [0, 5], outputs: [1], timing: timing }];
+		for (let index = 1; index < 5; index++) ring_parts.push(inverter('U' + index, index, index + 1));
+		const ring = new Logic({ nets: 6, supplies: [], parts: ring_parts });
+		ring.start();
+		const turns = changes_of(ring, 5);
+		ring.set_input('A', '1');
+		ring.advance(1e7);
+		const last = turns.length - 1;
+		checks.push(exact("A ring of five: its period, ps", (turns[last] - turns[last - 100]) / 50, 5 * (rise + fall)));
+		// The register: bit 1 takes the XOR of bits 10 and 7. Its first state has only bit 1 set.
+		const stages = 10;
+		const quick = { points: null, range: null, delays: { clock: { rise: [5e-9], fall: [5e-9] }, control: { rise: [5e-9], fall: [5e-9] } }, limits: { setup: [2e-9], hold: [1e-9], width: [2e-9] } };
+		const [clock, feedback, one] = [stages, stages + 1, stages + 2];
+		const register_parts = [
+			{ id: "CLK", kind: "clock", inputs: [], outputs: [clock], period: 1e-7, high: 5e-8, delay: 5e-8 },
+			{ id: "ONE", kind: "constant", inputs: [], outputs: [one], values: '1' },
+			{ id: "FB", kind: "gate", op: "xor", invert: false, inputs: [stages - 1, 6], outputs: [feedback], timing: timing }
+		];
+		for (let stage = 0; stage < stages; stage++) register_parts.push({ id: "FF" + stage, kind: "flipflop_d", inputs: [stage ? stage - 1 : feedback, clock, one, one], outputs: [stage, stages + 3 + stage], initial: stage ? '0' : '1', timing: quick });
+		const register = new Logic({ nets: 2 * stages + 3, supplies: [], parts: register_parts });
+		register.start();
+		let state = 1;
+		let wrong = 0;
+		let period = 0;
+		for (let edge = 1; edge <= 1100; edge++) {
+			// The nth rising edge is at n periods less half of one, 50 ns before.
+			register.advance(edge * 1e5);
+			state = (state << 1 | (state >> stages - 1 ^ state >> 6) & 1) & 2 ** stages - 1;
+			let found = 0;
+			for (let stage = 0; stage < stages; stage++) found += register.nets[stage] === Logic.high ? 2 ** stage : 0;
+			if (found !== state) wrong++;
+			if (!period && state === 1) period = edge;
+		}
+		checks.push(exact("States of the shift register that differ, of 1100", wrong, 0));
+		checks.push(exact("Its period, all states but 0", period, 2 ** stages - 1));
+		checks.push(exact("Its broken timing rules", register.take_warnings().length, 0));
+		return checks;
+	}
+
+	/*
+		One inverter of Models.logic between voltages (roadmap step 6.5): node 1 its supply, node 2 its input, node 3 its output;
+		others: the elements around it. more: another inverter from node 4 to node 5. which: "typical" or "maximum" times.
+	*/
+	static #bridged_inverter(which, others, more = false) {
+		const card = Models.logic.parts.not;
+		const output = Bridges.output("not", which);
+		const timing = { points: Models.logic.points, range: Models.logic.range, delays: { data: { rise: card[which].data, fall: card[which].data } }, limits: {}, slope: card.transition[which] };
+		const netlist = { node_count: 4, elements: others.slice(), logic: { nets: 2, supplies: [{ voltage: 5, node: 1 }], parts: [] } };
+		const add = (name, from, to, net) => {
+			netlist.elements.push(
+				{ id: name + ".A", kind: "logic_input", nodes: [from, 1, 0], capacitance: Models.logic.levels.input_capacitance, levels: Bridges.levels },
+				{ id: name + ".Y", kind: "logic_output", nodes: [to, 1, 0], net: net + 1, output: output }
+			);
+			netlist.logic.parts.push(
+				{ id: name + ".A", kind: "outside", inputs: [], outputs: [net] },
+				{ id: name, kind: "gate", op: "and", invert: true, inputs: [net], outputs: [net + 1], supply: 0, leads: [output.leads], timing: timing }
+			);
+		};
+		add("U1", 2, 3, 0);
+		if (more) {
+			netlist.logic.nets = 4;
+			add("U2", 4, 5, 2);
+		}
+		for (const { nodes } of netlist.elements) netlist.node_count = Math.max(netlist.node_count, Math.max(...nodes) + 1);
+		return netlist;
+	}
+
+	static #bridged_datasheet() {
+		const { points, levels, load, edge, parts } = Models.logic;
+		const card = parts.not;
+		const checks = [];
+		const supply = (voltage) => ({ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: voltage } });
+		// When a curve passes a voltage, after a time, rising or falling.
+		const passes = (samples, key, voltage, rising, after) => {
+			for (let index = 1; index < samples.length; index++) {
+				const [first, second] = [samples[index - 1], samples[index]];
+				if (second.time < after || (rising ? first[key] >= voltage || second[key] < voltage : first[key] <= voltage || second[key] > voltage)) continue;
+				return first.time + (second.time - first.time) * (voltage - first[key]) / (second[key] - first[key]);
+			}
+			return NaN;
+		};
+		for (const [index, voltage] of points.entries()) {
+			for (const which of ["typical", "maximum"]) {
+				const [up, down] = [50e-9, 450e-9];
+				const run = this.#transient(this.#bridged_inverter(which, [
+					supply(voltage),
+					{ id: "V2", kind: "source", type: "voltage", nodes: [2, 0], waveform: { shape: "pulse", v1: 0, v2: voltage, delay: up - edge / 2, rise: edge, fall: edge, width: down - up - edge, period: 1e-3 } },
+					{ id: "CL", kind: "capacitor", nodes: [3, 0], capacitance: load }
+				]), 900e-9, 1e-10, { y: (engine) => engine.voltage(3) });
+				const named = voltage + " V, " + (which === "typical" ? which : "slowest") + ": ";
+				const { samples } = run;
+				checks.push(this.#dc_check(named + "t_PHL", passes(samples, 'y', voltage / 2, false, up) - up, card[which].data[index], 0, 2e-11, "second"));
+				checks.push(this.#dc_check(named + "t_PLH", passes(samples, 'y', voltage / 2, true, down) - down, card[which].data[index], 0, 2e-11, "second"));
+				checks.push(this.#dc_check(named + "t_THL", passes(samples, 'y', 0.1 * voltage, false, up) - passes(samples, 'y', 0.9 * voltage, false, up), card.transition[which][index], 0, 2e-11, "second"));
+				checks.push(this.#dc_check(named + "t_TLH", passes(samples, 'y', 0.9 * voltage, true, down) - passes(samples, 'y', 0.1 * voltage, true, down), card.transition[which][index], 0, 2e-11, "second"));
+				if (which === "typical") checks.push(...this.#conservation_checks(run));
+			}
+			for (const [name, given, input] of [["V_OH", levels.output_high, 0], ["V_OL", levels.output_low, voltage]]) {
+				if (given.current[index] === null) continue;
+				const nodes = input ? [0, 3] : [3, 0];
+				const engine = this.#operating_point(this.#bridged_inverter("typical", [supply(voltage), { id: "V2", kind: "source", type: "voltage", nodes: [2, 0], waveform: { shape: "dc", value: input } }, { id: "I1", kind: "source", type: "current", nodes: nodes, waveform: { shape: "dc", value: given.current[index] } }]));
+				checks.push(this.#dc_check(voltage + " V: " + name + " at " + this.format(given.current[index], "ampere"), engine.voltage(3), given.voltage[index], 1e-6, 1e-6, "volt"));
+			}
+		}
+		// The input's thresholds, from a voltage that rises for 1 ms and falls again: straight between the datasheet's supplies.
+		for (const voltage of [2, 3, 4.5, 5, 6]) {
+			const at = (list) => {
+				const index = voltage <= points[1] ? 1 : 2;
+				return list[index - 1] + (list[index] - list[index - 1]) * (voltage - points[index - 1]) / (points[index] - points[index - 1]);
+			};
+			const wave = { shape: "pulse", v1: 0, v2: voltage, delay: 0, rise: 1e-3, fall: 1e-3, width: 1e-4, period: 1 };
+			const run = this.#transient(this.#bridged_inverter("typical", [supply(voltage), { id: "V2", kind: "source", type: "voltage", nodes: [2, 0], waveform: wave }]), 2.1e-3, 2e-5, { level: (engine) => engine.coupling.inputs[0].level, a: (engine) => engine.voltage(2) });
+			const seen = [];
+			const levels_seen = [];
+			// A point is sampled before the input reads it, so a level that is new at a point was read at the one before.
+			for (let index = 1; index < run.samples.length; index++) {
+				if (run.samples[index].level === run.samples[index - 1].level) continue;
+				seen.push(run.samples[index - 1]);
+				levels_seen.push(Logic.values[run.samples[index].level]);
+			}
+			checks.push({ label: voltage + " V: what a slow ramp reads", value: "0 " + levels_seen.join(' '), limit: "0 X 1 X 0", unit: "none", passed: levels_seen.join('') === "X1X0" });
+			if (seen.length !== 4) continue;
+			const [low, high] = [at(levels.input_low), at(levels.input_high)];
+			for (const [name, place, expected] of [["V_IL, rising", 0, low], ["V_IH, rising", 1, high], ["V_IH, falling", 2, high], ["V_IL, falling", 3, low]])
+				checks.push(this.#dc_check(voltage + " V: " + name, seen[place].a, expected, 0, Bridges.slack * voltage, "volt"));
+		}
+		return checks;
+	}
+
+	static #bridged_led() {
+		const supply = 5;
+		const { model } = Models.diodes["151053RS03000"];
+		const card = Bridges.output("not", "typical");
+		// The two reach their solutions from different places, so both go on until Newton-Raphson has nothing left to change.
+		const tight = { reltol: 1e-9 };
+		const checks = [];
+		for (const [title, input, nodes, side] of [["From the output to ground", 0, [3, 0], "high"], ["From the supply to the output", supply, [1, 3], "low"]]) {
+			const around = (from) => [
+				{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: supply } },
+				{ id: "R1", kind: "resistor", nodes: [nodes[0], from], resistance: 330 },
+				{ id: "D1", kind: "diode", nodes: [from, nodes[1]], model: model }
+			];
+			const driver = { id: "V2", kind: "source", type: "voltage", nodes: [2, 0], waveform: { shape: "dc", value: input } };
+			const engine = this.#operating_point(this.#bridged_inverter("typical", around(4).concat([driver])), tight);
+			// The twin: the output's resistance at 5 V, to the supply or to ground: its conductance goes straight between the datasheet's 4.5 V and 6 V.
+			const resistance = 1 / (1 / card[side][1] + (1 / card[side][2] - 1 / card[side][1]) * (supply - 4.5) / 1.5);
+			const twin = this.#operating_point({ node_count: 5, elements: around(4).concat([driver, { id: "RO", kind: "resistor", nodes: [side === "high" ? 1 : 3, side === "high" ? 3 : 0], resistance: resistance }]) }, tight);
+			checks.push(this.#dc_check(title + ": the output's voltage", engine.voltage(3), twin.voltage(3), 1e-6, 1e-6, "volt"));
+			checks.push(this.#dc_check(title + ": the LED's current", engine.measure("D1").current, twin.measure("D1").current, 1e-6, 1e-12, "ampere"));
+			checks.push(this.#dc_check(title + ": the supply's current", engine.measure("V1").current, twin.measure("V1").current, 1e-6, 2e-10, "ampere"));
+			checks.push(this.#conservation_check(engine));
+		}
+		return checks;
+	}
+
+	static #bridged_delay() {
+		const [supply, resistance, capacitance] = [5, 10e3, 10e-9];
+		const { input_low, input_high, input_capacitance } = Models.logic.levels;
+		const card = Bridges.output("not", "typical");
+		const start = 1e-5;
+		const run = this.#transient(this.#bridged_inverter("typical", [
+			{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: supply } },
+			{ id: "V2", kind: "source", type: "voltage", nodes: [2, 0], waveform: { shape: "pulse", v1: supply, v2: 0, delay: start, rise: 1e-9, fall: 1e-9, width: 1, period: 2 } },
+			{ id: "R1", kind: "resistor", nodes: [3, 4], resistance: resistance },
+			{ id: "C1", kind: "capacitor", nodes: [4, 0], capacitance: capacitance }
+		], true), 6e-4, 2e-7, { v: (engine) => engine.voltage(4), level: (engine) => engine.coupling.inputs[1].level });
+		// The output's own resistance and the input's capacitance are part of it; its delay and its ramp, 12 ns in all, are not.
+		const own = (list) => list[1] + (list[2] - list[1]) * (supply - 4.5) / 1.5;
+		const conductance = 1 / card.high[1] + (1 / card.high[2] - 1 / card.high[1]) * (supply - 4.5) / 1.5;
+		const constant = (resistance + 1 / conductance) * (capacitance + input_capacitance);
+		const checks = [];
+		const seen = [];
+		for (let index = 1; index < run.samples.length; index++)
+			if (run.samples[index].level !== run.samples[index - 1].level) seen.push(run.samples[index - 1].time);
+		checks.push({ label: "Changes of what it reads", value: seen.length, limit: 2, unit: "none", passed: seen.length === 2 });
+		for (const [name, place, list] of [["Neither from", 0, input_low], ["1 from", 1, input_high]]) {
+			const threshold = own(list);
+			// A voltage found within the slack is found within the slack over its slope there.
+			const slope = (supply - threshold) / constant;
+			checks.push(this.#dc_check(name, seen[place] - start, constant * Math.log(supply / (supply - threshold)), 0, Bridges.slack * supply / slope + 2e-8, "second"));
+		}
+		let worst = 0;
+		for (const { time, v } of run.samples)
+			if (time > start + 1e-7) worst = Math.max(worst, Math.abs(v - supply * -Math.expm1(-(time - start - 1.2e-8) / constant)));
+		checks.push({ label: "The curve against the closed form, at most", value: worst, limit: Engine.defaults.reltol * supply, unit: "volt", passed: worst <= Engine.defaults.reltol * supply });
+		return checks.concat(this.#conservation_checks(run));
 	}
 
 	/*

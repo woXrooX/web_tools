@@ -73,7 +73,8 @@ function tests(lookup) {
 	const example = () => {
 		const document = circuit.read(JSON.parse(JSON.stringify(circuit.example("scope")))).document;
 		const compiled = circuit.compile(document);
-		const probes = document.probes.map((probe) => Object.assign({ id: probe.id }, circuit.probe_terms(compiled, document, probe)));
+		const probes = [];
+		for (const probe of document.probes) probes.push(Object.assign({ id: probe.id }, circuit.probe_terms(compiled, probe)));
 		return { document: document, compiled: compiled, probes: probes };
 	};
 	/*
@@ -293,18 +294,18 @@ function tests(lookup) {
 							const elements = compiled.part_elements.get(part.id);
 							if (!elements) continue;
 							const reading = parts.reading(part, results(compiled, snapshot.measurements), elements);
-							const count = parts.types[part.type].terminals.length;
+							const count = parts.offsets(part).length;
 							let total = 0;
 							for (let terminal = 1; terminal <= count; terminal++) {
 								const probe = { id: 'P', kind: "current", part: part.id, terminal: terminal };
-								const value = circuit.probe_value(circuit.probe_terms(compiled, document, probe).terms, snapshot.voltages, snapshot.measurements);
+								const value = circuit.probe_value(circuit.probe_terms(compiled, probe).terms, snapshot.voltages, snapshot.measurements);
 								const expected = reading.terminals ? reading.terminals[terminal - 1] : terminal === 1 ? reading.current : -reading.current;
 								compared++;
 								if (value !== expected) differences.push(id + ' ' + part.id + " into " + terminal);
 								total += value;
 							}
 							if (count === 2 && total !== 0) unbalanced++;
-							const power = circuit.probe_value(circuit.probe_terms(compiled, document, { id: 'P', kind: "power", part: part.id }).terms, snapshot.voltages, snapshot.measurements);
+							const power = circuit.probe_value(circuit.probe_terms(compiled, { id: 'P', kind: "power", part: part.id }).terms, snapshot.voltages, snapshot.measurements);
 							compared++;
 							if (power !== reading.power) differences.push(id + ' ' + part.id + " power");
 						}

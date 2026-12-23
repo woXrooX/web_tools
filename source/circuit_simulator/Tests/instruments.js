@@ -81,7 +81,8 @@ function tests(lookup) {
 	*/
 	const simulate = (document, stop) => {
 		const compiled = circuit.compile(document);
-		const probes = document.probes.map((probe) => Object.assign({ id: probe.id }, circuit.probe_terms(compiled, document, probe)));
+		const probes = [];
+		for (const probe of document.probes) probes.push(Object.assign({ id: probe.id }, circuit.probe_terms(compiled, probe)));
 		const simulation = new simulation_class();
 		const send = (command) => {
 			const answer = simulation.handle(structuredClone(Object.assign({ generation: 1 }, command)));

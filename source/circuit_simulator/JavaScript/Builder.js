@@ -415,7 +415,7 @@ class Builder {
 	// ---- a press, a drag and a release ----
 
 	static #start(event, point) {
-		const action = { pointer_id: event.pointerId, pointer_type: event.pointerType, start: point, moved: false, kind: "none" };
+		const action = { pointer_id: event.pointerId, pointer_type: event.pointerType, start: point, client: [event.clientX, event.clientY], moved: false, kind: "none" };
 		this.#action = action;
 		this.#touch = null;
 		const tool = Editor.tool;
@@ -457,7 +457,10 @@ class Builder {
 			App.request_draw();
 			return;
 		}
-		this.#take(action, this.#hit(point, event.pointerType));
+		const hit = this.#hit(point, event.pointerType);
+		// The second tap of a double tap on an instance of a block, where the board has moved under it since the first.
+		const again = Editor.tapped_again(event);
+		this.#take(action, again && !(hit.part && hit.part.id === again.id) ? { kind: "body", part: again } : hit);
 	}
 
 	// With select, what a press takes hold of (#hit) says what the release or a drag will do.
@@ -470,7 +473,7 @@ class Builder {
 		else if (hit.kind === "caption") Object.assign(action, { kind: "press", item: hit.part.id, caption: hit });
 		else if (hit.kind === "body") {
 			Object.assign(action, { kind: "press", item: hit.part.id, part: hit.part });
-			if (Parts.momentary(hit.part)) Editor.set_closed(hit.part, true);
+			if (Parts.momentary(hit.part)) Editor.set_state(hit.part, true);
 		}
 		else if (hit.kind === "hole") Object.assign(action, { kind: "hole", hole: hit.hole, item: hit.hole.board.id });
 		else if (hit.kind === "board") Object.assign(action, { kind: "board", item: hit.board.id });
@@ -518,7 +521,7 @@ class Builder {
 			this.#take(action, this.#hit(action.start, action.pointer_type, false));
 		}
 		if (action.kind === "press") {
-			if (action.part && Parts.momentary(action.part)) Editor.set_closed(action.part, false);
+			if (action.part && Parts.momentary(action.part)) Editor.set_state(action.part, false);
 			if (!Editor.selection.has(action.item)) Editor.select([action.item]);
 			this.#begin_move(action);
 		}
@@ -621,14 +624,15 @@ class Builder {
 			App.changed("edit");
 			return;
 		}
+		if (action.kind === "press" && Editor.tap_opens(action.item, action.client)) return;
 		if (action.caption) {
 			Editor.select([action.item]);
 			if (action.caption.key) App.edit_value(action.item, action.caption.key, "breadboard");
 			return;
 		}
 		if (part && action.kind === "press") {
-			if (Parts.momentary(part)) Editor.set_closed(part, false);
-			if (part.type === "toggle") Editor.set_closed(part, !part.values.closed);
+			if (Parts.momentary(part)) Editor.set_state(part, false);
+			if (Parts.toggles(part)) Editor.flip(part);
 		}
 		Editor.select([action.item]);
 	}
@@ -637,7 +641,7 @@ class Builder {
 		const action = this.#action;
 		this.#action = null;
 		if (!action) return;
-		if (action.part && action.kind === "press" && Parts.momentary(action.part)) Editor.set_closed(action.part, false);
+		if (action.part && action.kind === "press" && Parts.momentary(action.part)) Editor.set_state(action.part, false);
 		this.preview = {};
 		if (action.kind === "move" || ((action.kind === "lead" || action.kind === "end") && action.moved)) Editor.revert();
 		if (this.#jumper_from) this.#show_jumper(this.#jumper_from, null);

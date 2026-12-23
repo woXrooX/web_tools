@@ -85,10 +85,14 @@ class Clipboard {
 			probes: document.probes.filter((probe) => selection.has(probe.id) && (!probe.kind || parts.some((part) => part.id === probe.part))),
 			notes: document.notes.filter((note) => selection.has(note.id)),
 			boards: boards,
-			jumpers: this.#jumpers(document, parts, selection)
+			jumpers: this.#jumpers(document, parts, selection),
+			blocks: Blocks.needed(document, parts)
 		};
 		if (this.#empty(fragment)) return null;
-		return JSON.parse(JSON.stringify(fragment));
+		const copy = JSON.parse(JSON.stringify(fragment));
+		// Where a probe is, is where it is pasted.
+		for (const probe of copy.probes) delete probe.path;
+		return copy;
 	}
 
 	// The ids a fragment holds: its parts', wires', probes', notes', boards' and jumpers'.
@@ -104,6 +108,7 @@ class Clipboard {
 		const file = { format: Circuit.format, version: Circuit.version, parts: fragment.parts, wires: fragment.wires, probes: fragment.probes, notes: fragment.notes };
 		if (fragment.boards.length) file.boards = fragment.boards;
 		if (fragment.jumpers.length) file.jumpers = fragment.jumpers;
+		if (fragment.blocks.length) file.blocks = fragment.blocks;
 		return JSON.stringify(file, null, '\t');
 	}
 
@@ -119,7 +124,8 @@ class Clipboard {
 
 	/*
 		A fragment from clipboard text: { fragment, notes }, notes listing what Circuit.read repaired; null when the text
-		is no circuit (not JSON, or JSON that Circuit.recognized refuses) or holds nothing.
+		is no circuit (not JSON, or JSON that Circuit.recognized refuses) or holds nothing. Its blocks are no types yet: the
+		circuit it is pasted into binds them (adopt).
 	*/
 	static read(text) {
 		let data = null;
@@ -130,9 +136,15 @@ class Clipboard {
 			return null;
 		}
 		if (!Circuit.recognized(data)) return null;
-		const read = Circuit.read(data);
+		const read = Blocks.aside(() => Circuit.read(data));
 		const fragment = {};
 		for (const key of this.#lists) fragment[key] = read.document[key];
+		fragment.blocks = read.document.blocks;
+		// A probe inside a block of another circuit reads nothing here.
+		const probes = [];
+		for (const probe of fragment.probes)
+			if (!probe.path) probes.push(probe);
+		fragment.probes = probes;
 		if (this.#empty(fragment)) return null;
 		return { fragment: fragment, notes: read.notes };
 	}
@@ -200,13 +212,59 @@ class Clipboard {
 
 	// Whether a fragment, shifted by shift, would not lie clear of the document's parts and wires (see the header).
 	static touches(document, fragment, shift) {
-		return this.#touches(this.#index(document), this.#shape(fragment), shift);
+		return this.toucher(document, fragment)(shift);
+	}
+
+	// touches for many shifts of one fragment over a document that stays as it is: a function of the shift, the board looked through once.
+	static toucher(document, fragment) {
+		const index = this.#index(document);
+		const shape = this.#shape(fragment);
+		return (shift) => this.#touches(index, shape, shift);
+	}
+
+	// A fragment without what only a breadboard has, for a block's sheet (roadmap step 6.1): its boards, its jumpers and its parts' places.
+	static off_boards(fragment) {
+		const parts = [];
+		for (const part of fragment.parts) {
+			const copy = Object.assign({}, part);
+			delete copy.place;
+			parts.push(copy);
+		}
+		return Object.assign({}, fragment, { parts: parts, boards: [], jumpers: [] });
+	}
+
+	/*
+		What a paste of a fragment brings with it (roadmap step 6.1; Blocks.merge): { fragment, blocks }, the fragment with
+		its instances named as in this project, for landing and place, and the project's definitions with those that it
+		needs, which are the types there are from now on; or { problem } when the document is a sheet of one of those
+		blocks, which cannot contain itself. The project is left as it is.
+	*/
+	static adopt(document, fragment) {
+		const project = Blocks.project_of(document);
+		if (!fragment.blocks || !fragment.blocks.length) return { fragment: fragment, blocks: project.blocks };
+		const draft = { blocks: JSON.parse(JSON.stringify(project.blocks)) };
+		const ids = Blocks.merge(draft, fragment.blocks);
+		const parts = [];
+		for (const part of fragment.parts) {
+			const id = Blocks.id_of(part.type);
+			if (id === null || !ids.has(id)) {
+				parts.push(part);
+				continue;
+			}
+			const own = document.path ? Blocks.at(project, document.path) : null;
+			if (own && Blocks.holds(draft, ids.get(id), own.id)) return { problem: "Not pasted: it holds " + own.name + ", the block that is open, and a block cannot contain itself." };
+			parts.push(Object.assign({}, part, { type: Blocks.type_of(ids.get(id)) }));
+		}
+		const blocks = project.blocks.concat(draft.blocks.slice(project.blocks.length));
+		Blocks.bind(blocks);
+		return { fragment: Object.assign({}, fragment, { parts: parts, blocks: Blocks.needed({ blocks: blocks }, parts) }), blocks: blocks };
 	}
 
 	/*
 		Adds copies of a fragment to a document, shifted by shift, with fresh names (see the header); holes, how far what is on a
 		breadboard is shifted there (Placing.landing), or null when it has no place there. Returns { ids, copy }:
-		the ids of the copies, and the copies as a fragment, for the next paste to step on from.
+		the ids of the copies, and the copies as a fragment, for the next paste to step on from. The document has the
+		blocks of the fragment's instances (adopt).
 	*/
 	static place(document, fragment, shift, holes = null) {
 		const copy = JSON.parse(JSON.stringify(fragment));
@@ -231,8 +289,14 @@ class Clipboard {
 			wire.points = wire.points.map(([x, y]) => [x + shift[0], y + shift[1]]);
 			document.wires.push(wire);
 		}
+		const probes = [];
+		const taken = new Set();
+		for (const probe of Blocks.project_of(document).probes) taken.add(probe.id);
 		for (const probe of copy.probes) {
-			probe.id = Circuit.next_probe_id(document);
+			let number = 1;
+			while (taken.has('P' + number)) number++;
+			probe.id = 'P' + number;
+			taken.add(probe.id);
 			if (probe.kind) {
 				probe.part = renamed.get(probe.part);
 			}
@@ -241,8 +305,9 @@ class Clipboard {
 				probe.y += shift[1];
 				if (probe.reference) probe.reference = [probe.reference[0] + shift[0], probe.reference[1] + shift[1]];
 			}
-			document.probes.push(probe);
+			probes.push(probe);
 		}
+		if (probes.length) document.probes = document.probes.concat(probes);
 		for (const note of copy.notes) {
 			note.id = Circuit.next_note_id(document);
 			note.x += shift[0];

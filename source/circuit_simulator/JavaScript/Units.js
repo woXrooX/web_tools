@@ -31,6 +31,9 @@
 	derived unit, SI Brochure 2.3.4), as SPICE gives temperatures, and a resistor's coefficients in ppm/K and ppm/K²,
 	as datasheets give them (1 ppm/K is 1e-6 per kelvin; a kelvin and a degree Celsius are the same step). read takes
 	them as percent: 85, 85 °C, -40 °C; 100 ppm/K.
+	A number on a bus (roadmap step 6.3; word) takes none either and is written out in full, 65535 and not 65.535 k. read
+	takes it in decimal, in hexadecimal after 0x and in binary after 0b, as JavaScript writes them (ECMA-262, Numeric
+	Literals): 165, 0xA5, 0b10100101.
 	A minus sign typed as the Unicode minus (−, U+2212), as text set in type writes it, reads as the hyphen-minus.
 */
 class Units {
@@ -39,10 +42,10 @@ class Units {
 	/////////// Variables
 
 	// Symbols of the units this tool uses, by name.
-	static symbols = { ohm: 'Ω', farad: 'F', henry: 'H', volt: 'V', ampere: 'A', second: 's', hertz: "Hz", watt: 'W', kelvin: 'K', siemens: 'S', coulomb: 'C', meter: 'm', percent: '%', celsius: "°C", ppm_per_kelvin: "ppm/K", ppm_per_kelvin_squared: "ppm/K²", none: '' };
+	static symbols = { ohm: 'Ω', farad: 'F', henry: 'H', volt: 'V', ampere: 'A', second: 's', hertz: "Hz", watt: 'W', kelvin: 'K', siemens: 'S', coulomb: 'C', joule: 'J', meter: 'm', percent: '%', celsius: "°C", ppm_per_kelvin: "ppm/K", ppm_per_kelvin_squared: "ppm/K²", none: '', logic: '', word: '' };
 
 	// Units that take no SI prefix (see the header): written as plain decimals.
-	static #plain = new Set(["percent", "celsius", "ppm_per_kelvin", "ppm_per_kelvin_squared"]);
+	static #plain = new Set(["percent", "celsius", "ppm_per_kelvin", "ppm_per_kelvin_squared", "logic", "word"]);
 
 	static #prefixes = [
 		{ symbol: 'Q', power: 30 },
@@ -110,11 +113,12 @@ class Units {
 		if (typeof text === "number") return { value: text, problem: null, caution: null };
 		if (typeof text !== "string") return this.#refused("Not a value.");
 		const typed = text.replace(/\s+/g, '').replace(/\u2212/g, '-');
-		if (!typed) return this.#refused(this.#plain.has(unit) ? "Type a value, as 37.5." : "Type a value, as 4.7k or 4k7.");
+		if (!typed) return this.#refused(unit === "word" ? "Type a number, as 165 or 0xA5." : this.#plain.has(unit) ? "Type a value, as 37.5." : "Type a value, as 4.7k or 4k7.");
 		const value = this.#without_unit(typed, unit);
 		// A unit that takes no prefix (percent): a decimal number with its exponent, and nothing else.
 		if (this.#plain.has(unit)) {
-			if (!/^[+-]?(\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(value)) return this.#refused(this.#plain_problem(value, unit));
+			const coded = unit === "word" && /^0(?:x[\da-f]+|b[01]+)$/i.test(value);
+			if (!coded && !/^[+-]?(\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(value)) return this.#refused(this.#plain_problem(value, unit));
 			const number = Number(value);
 			if (!Number.isFinite(number)) return this.#refused("Too large a number.");
 			return { value: number, problem: null, caution: null };
@@ -155,7 +159,7 @@ class Units {
 		const symbol = this.symbols[unit] ?? '';
 		if (!Number.isFinite(value)) return String(value);
 		if (value === 0) return '0' + (symbol ? this.#space + symbol : '');
-		if (this.#plain.has(unit)) return String(value) + this.#space + symbol;
+		if (this.#plain.has(unit)) return String(value) + (symbol ? this.#space + symbol : '');
 		const [mantissa, exponent = '0'] = String(Math.abs(value)).split('e');
 		const [whole, fraction = ''] = mantissa.split('.');
 		const all = whole + fraction;
@@ -180,6 +184,7 @@ class Units {
 		The space before the unit is a narrow no-break space: the SI Brochure puts a space between number and unit.
 	*/
 	static format(value, unit = "none", digits = 4) {
+		if (unit === "word") return String(value);
 		if (this.#plain.has(unit)) return Number.isFinite(value) ? String(Number(value.toPrecision(digits))) + this.#space + this.symbols[unit] : String(value);
 		const parts = this.#split(value, digits);
 		if (!parts) return String(value);
@@ -213,7 +218,8 @@ class Units {
 	// The mantissa as text (1 to 999.x) and the prefix symbol for a value, or null when the value is not finite.
 	static #split(value, digits) {
 		if (!Number.isFinite(value)) return null;
-		if (value === 0) return { mantissa: (0).toPrecision(digits), prefix: '' };
+		// Less than the smallest prefix has is what decays to nothing, as a capacitor's voltage in the end: no number to read.
+		if (Math.abs(value) < 1e-30) return { mantissa: (0).toPrecision(digits), prefix: '' };
 		let power = Math.floor(Math.log10(Math.abs(value)) / 3) * 3;
 		power = Math.max(-30, Math.min(30, power));
 		let mantissa = (value / Math.pow(10, power)).toPrecision(digits);
@@ -302,6 +308,7 @@ class Units {
 
 	// Why text in a unit that takes no prefix (#plain) cannot be read.
 	static #plain_problem(value, unit) {
+		if (unit === "word") return "Not a number on a bus: write it in decimal, hexadecimal or binary, as 165, 0xA5 or 0b10100101.";
 		if (value.includes(',')) return "Commas are not read: write decimals with a point, as 37.5.";
 		if (!/\d/.test(value)) return "Not a number: write one, as 37.5.";
 		if ((value.match(/\./g) || []).length > 1) return "Only one decimal point.";

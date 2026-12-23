@@ -106,12 +106,12 @@ Phase 5 · The breadboard
 
 Phase 6 · From transistors to logic
 
-- [ ] 6.1 Blocks (hierarchy) · **Next**
-- [ ] 6.2 Logic gates from transistors
-- [ ] 6.3 Gate-level engine
-- [ ] 6.4 Timing from transistors (characterization)
-- [ ] 6.5 Analog meets digital
-- [ ] 6.6 Switch-level engine
+- [x] 6.1 Blocks (hierarchy) · 2026-12-23
+- [x] 6.2 Logic gates from transistors · 2026-12-23
+- [x] 6.3 Gate-level engine · 2026-12-23
+- [x] 6.4 Timing from transistors (characterization) · 2026-12-23
+- [x] 6.5 Analog meets digital · 2026-12-23
+- [ ] 6.6 Switch-level engine · **Next**
 - [ ] 6.7 A level per block, proven
 - [ ] 6.8 Logic analyzer and test benches
 - [ ] 6.9 74-series chips
@@ -670,7 +670,7 @@ The protocol's levels (analog, switch, gate, block) become real here, each teste
 **Done when**
 
 - Every part passes truth-table tests. Tests cover delays, inertial rejection, bus splitting and multiple drivers.
-- Events per second are benchmarked against a target set in 1.1.
+- Events per second are benchmarked against a target. Step 1.1 set none, so it was set with this step: 1,000,000 a second.
 
 ### 6.4 Timing from transistors (characterization)
 

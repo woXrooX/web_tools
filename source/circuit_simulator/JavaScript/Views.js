@@ -9,6 +9,7 @@
 	A view that gets another size, as the other one comes or goes, keeps what it showed: all of the circuit when all of it was
 	in view, else the same point in the middle at the same zoom.
 	Where each view is belongs to the circuit (its view and bench_view), so it opens as it was left; a view that has none yet shows all there is.
+	A block's sheet (roadmap step 6.1) is drawn on the schematic alone, whatever the setting is, and keeps a view of its own.
 
 	The free area of a view (free_area): the pixels from each of its canvas's edges that the always-there controls and the open surfaces cover
 	(Surfaces.insets, which are the window's). Fit, auto-pan, the keyboard's outline and a view's own labels stay inside it.
@@ -119,7 +120,7 @@ class Views {
 	static open() {
 		const document = App.document;
 		this.#document = document;
-		this.use(document.settings.shown === "schematic" ? "schematic" : "breadboard");
+		this.use(App.path || document.settings.shown === "schematic" ? "schematic" : "breadboard");
 		this.#last = { schematic: null, breadboard: null };
 		this.#viewport.dataset.shown = this.#wanted();
 		this.#split();
@@ -276,6 +277,7 @@ class Views {
 	/////////// Helpers
 
 	static #wanted() {
+		if (App.path) return "schematic";
 		const shown = App.document.settings.shown;
 		return shown === "both" && Surfaces.narrow ? this.active : shown;
 	}

@@ -34,6 +34,11 @@
 	end of a probe between two points. With the probe tool, the editor's preview shows where a drag would put a probe
 	between two points (between) and the lead a tap would clip a current probe on (clip).
 
+	Logic (roadmap steps 6.3 and 6.5): a bus is thicker, and with Voltages on, a wire of logic has the color above 0 V while it
+	is 1 and 0 V's while it is 0, is dashed while it is unknown (X) and dotted while nothing drives it (Z), and its pill
+	gives its value, a bus's in hexadecimal. A small diamond on a gate's lead marks a bridge, where a net's voltage is read as
+	logic or driven by it.
+
 	The breadboard (roadmap step 5.1): a connection that only the breadboard has is a dashed line here too (scene.missing),
 	in the soft ink, thinner than a wire; a part that is damaged (step 5.3; scene.damaged) has a × beside it.
 */
@@ -51,6 +56,14 @@ class Board extends Camera {
 	// Screen pixels: the smallest junction dot, and the touched net's wash at least.
 	static #junction_screen = 2.6;
 	static #net_wash = 9;
+	// Wires of logic (roadmap step 6.3): how much thicker a bus is, and the dashes, in world units, of a wire that is unknown and of one that nothing drives. A symbol's dots, in grid squares, and half the width of a bridge's diamond (roadmap step 6.5).
+	static #bus_weight = 2.2;
+	static #dashes = { unknown: [7, 5], open: [0.1, 5] };
+	static #dots = [0.01, 0.2];
+	static #bridge = 0.2;
+	// The wires that are buses, by the compile they were found in.
+	static #buses = new Set();
+	static #buses_of = null;
 	// World units: the space around a note's text, in its outline and its hit box.
 	static #note_pad = 4;
 	// The measured width of each line of note text in world units, by font and line; cleared when the fonts are read again.
@@ -155,18 +168,27 @@ class Board extends Camera {
 		if (net) this.#draw_net_wash(context, circuit, net);
 		// Wires, in their voltage's colour with Voltages on.
 		const scale = live && compiled && typeof scene.voltage_scale === "number" ? scene.voltage_scale : null;
+		if (compiled) this.#note_buses(circuit, compiled);
 		for (const wire of circuit.wires) {
-			const node = compiled ? compiled.node_of.get(Circuit.key(wire.points[0][0], wire.points[0][1])) : -1;
+			const key = Circuit.key(wire.points[0][0], wire.points[0][1]);
+			const node = compiled ? compiled.node_of.get(key) : -1;
 			let color = this.colors.ink_soft;
-			if (scale !== null && node >= 0) color = this.voltage_color(live.voltage(node), scale);
+			// A wire of logic (roadmap step 6.3) with Voltages on: 1 in the color above 0 V, 0 in 0 V's, dashed while it is unknown and dotted while nothing drives it.
+			const bits = scale !== null ? live.signal(compiled.group_of.get(key)) : null;
+			// A wire that nothing holds, at an input that floats, is drawn as one that nothing drives.
+			const floats = scale !== null && live.floating.has(node);
+			const state = bits ? this.#signal_state(bits) : floats ? 'Z' : null;
+			if (bits && bits.length === 1 && (state === '0' || state === '1')) color = state === '1' ? this.colors.voltage_positive : this.colors.ink_faint;
+			if (scale !== null && node >= 0 && !bits && !floats) color = this.voltage_color(live.voltage(node), scale);
 			if (highlight.nodes.has(node)) color = this.colors[highlight.nodes.get(node)];
 			if (net && net.wires.has(wire.id)) color = this.colors.ink;
 			if (scene.hover === wire.id) color = this.colors.ink;
 			if (scene.selection.has(wire.id)) color = this.colors.ink;
 			context.strokeStyle = color;
-			context.lineWidth = scene.selection.has(wire.id) ? this.#stroke * 1.8 : this.#stroke;
+			context.lineWidth = (scene.selection.has(wire.id) ? this.#stroke * 1.8 : this.#stroke) * (this.#buses.has(wire.id) ? this.#bus_weight : 1);
 			context.lineCap = "round";
 			context.lineJoin = "round";
+			context.setLineDash(state === 'X' ? this.#dashes.unknown : state === 'Z' ? this.#dashes.open : []);
 			context.beginPath();
 			wire.points.forEach((point, index) => {
 				const x = point[0] * this.grid;
@@ -175,6 +197,7 @@ class Board extends Camera {
 				else context.lineTo(x, y);
 			});
 			context.stroke();
+			context.setLineDash([]);
 		}
 		// Junctions where three or more connections meet, and open terminals (these only once compiled).
 		if (scene.junctions) this.#draw_junctions(context, scene.junctions);
@@ -189,6 +212,7 @@ class Board extends Camera {
 			if (scene.hover === part.id) color = this.colors.ink;
 			if (scene.selection.has(part.id)) color = this.colors.ink;
 			this.#draw_part(context, part, reading, color, 1);
+			if (compiled && compiled.logic) this.#draw_bridges(context, part, compiled, color);
 		}
 
 		// Current dots, from the computed currents.
@@ -338,7 +362,7 @@ class Board extends Camera {
 	static caption_layout(part) {
 		const definition = Parts.types[part.type];
 		if (definition.marker) return null;
-		const anchor = definition.caption ? definition.caption.slice() : definition.terminals.length === 2 ? [2, -1.45] : [0, -0.8];
+		const anchor = typeof definition.caption === "function" ? definition.caption(part) : definition.caption ? definition.caption.slice() : Parts.offsets(part).length === 2 ? [2, -1.45] : [0, -0.8];
 		if (Parts.momentary(part)) anchor[1] = -1.75;
 		const point = this.at(Parts.place(part, anchor[0], anchor[1]));
 		const upright = part.rotation % 2 === 1;
@@ -383,9 +407,11 @@ class Board extends Camera {
 			if (shape.glow) {
 				if (shape.strength <= 0) continue;
 				const [cx, cy, radius] = shape.glow;
+				// A light's own color, or a token's name (a logic LED's).
+				const light = this.colors[shape.color] || shape.color;
 				const gradient = context.createRadialGradient(cx, cy, 0, cx, cy, radius);
-				gradient.addColorStop(0, shape.color);
-				gradient.addColorStop(1, shape.color + "00");
+				gradient.addColorStop(0, light);
+				gradient.addColorStop(1, light + "00");
 				context.save();
 				context.globalAlpha = alpha * shape.strength;
 				context.fillStyle = gradient;
@@ -395,6 +421,9 @@ class Board extends Camera {
 				context.restore();
 				continue;
 			}
+			context.strokeStyle = shape.tone ? this.colors[shape.tone] : color;
+			context.lineWidth = this.#stroke / this.grid * (shape.weight || 1);
+			context.setLineDash(shape.dotted ? this.#dots : []);
 			if (shape.line) {
 				context.beginPath();
 				shape.line.forEach((point, index) => {
@@ -418,6 +447,8 @@ class Board extends Camera {
 			}
 			if (shape.text || shape.wave || shape.name !== undefined) texts.push(shape);
 		}
+		context.strokeStyle = color;
+		context.setLineDash([]);
 		// Text and waveform glyphs stay upright and readable: drawn at their place (Parts.place), neither rotated nor mirrored.
 		for (const shape of texts) {
 			const center = shape.wave ? [2, 0] : shape.at;
@@ -439,10 +470,12 @@ class Board extends Camera {
 			context.setTransform(scale, 0, 0, scale, x, y);
 			context.lineWidth = this.#stroke * 0.85;
 			if (shape.text) {
-				context.font = "600 " + (shape.size || 13) + "px " + this.fonts.sans;
+				context.font = "600 " + (shape.size || 13) + "px " + (shape.mono ? this.fonts.mono : this.fonts.sans);
 				context.textAlign = "center";
 				context.textBaseline = "middle";
+				context.fillStyle = shape.tone ? this.colors[shape.tone] : color;
 				context.fillText(shape.text, 0, 0.5);
+				context.fillStyle = color;
 				continue;
 			}
 			context.beginPath();
@@ -472,6 +505,57 @@ class Board extends Camera {
 			context.stroke();
 		}
 		context.restore();
+	}
+
+	// Which wires are buses, kept through a drag, when nothing is compiled.
+	static #note_buses(circuit, compiled) {
+		if (this.#buses_of === compiled) return;
+		this.#buses_of = compiled;
+		this.#buses = new Set();
+		for (const wire of circuit.wires) {
+			const signal = compiled.signals.get(compiled.group_of.get(Circuit.key(wire.points[0][0], wire.points[0][1])));
+			if (signal && signal.width > 1) this.#buses.add(wire.id);
+		}
+	}
+
+	// How a wire of logic is drawn, by its bits: 'Z' when nothing drives any of them, 'X' when one is unknown, else its value, '0', '1' or, for a bus, "known".
+	static #signal_state(bits) {
+		let open = 0;
+		let unknown = false;
+		for (const bit of bits) {
+			const digit = Buses.digit(bit);
+			if (digit === 'Z') open++;
+			if (digit === 'X' || digit === 'Z') unknown = true;
+			else if (bits.length === 1) return digit;
+		}
+		return open === bits.length ? 'Z' : unknown ? 'X' : "known";
+	}
+
+	// Where a gate-level part's pin meets a net with a voltage (roadmap step 6.5): a small diamond on its lead, for the bridge there that reads the voltage or drives it.
+	static #draw_bridges(context, part, compiled, color) {
+		const pins = compiled.logic.pins.get(part.id);
+		if (!pins) return;
+		const size = this.#bridge * this.grid;
+		for (const lead of Parts.types[part.type].leads(part)) {
+			const pin = pins[lead.terminal];
+			let bridged = false;
+			for (const id of pin.bridges)
+				if (id !== null) bridged = true;
+			if (!bridged) continue;
+			const [from, to] = [lead.points[0], lead.points[1]];
+			const [x, y] = Parts.place(part, (from[0] + to[0]) / 2, (from[1] + to[1]) / 2);
+			context.beginPath();
+			context.moveTo(x * this.grid - size, y * this.grid);
+			context.lineTo(x * this.grid, y * this.grid - size);
+			context.lineTo(x * this.grid + size, y * this.grid);
+			context.lineTo(x * this.grid, y * this.grid + size);
+			context.closePath();
+			context.fillStyle = this.colors.well;
+			context.fill();
+			context.strokeStyle = color;
+			context.lineWidth = this.#stroke * 0.8;
+			context.stroke();
+		}
 	}
 
 	// The touched net's wash, under the wires: one path, so where its wires meet the wash is no darker.
@@ -592,10 +676,14 @@ class Board extends Camera {
 		for (const wire of circuit.wires) {
 			const key = Circuit.key(wire.points[0][0], wire.points[0][1]);
 			const node = compiled.node_of.get(key);
-			if (node === undefined || node < 1 || seen.has(node)) continue;
-			seen.add(node);
+			const group = compiled.group_of.get(key);
+			// A net of logic or a bus has its value (roadmap step 6.3).
+			const bits = live.signal(group);
+			const net = bits ? group : node;
+			if (net === undefined || (!bits && net < 1) || seen.has(net)) continue;
+			seen.add(net);
 			const point = this.to_screen({ x: wire.points[0][0] * this.grid, y: wire.points[0][1] * this.grid });
-			const text = Units.readout(live.voltage(node), "volt", 3);
+			const text = bits ? Buses.format(bits) : live.floating.has(node) ? "floats" : Units.readout(live.voltage(node), "volt", 3);
 			this.pill(context, text, point.x + 5, point.y - 4, this.colors.ink_soft);
 		}
 	}

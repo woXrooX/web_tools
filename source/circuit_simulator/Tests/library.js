@@ -18,6 +18,8 @@ function tests(lookup) {
 	const units = lookup("Units");
 	const models = lookup("Models");
 	const physics = lookup("Physics");
+	// Every type the library lists: the parts, then the tool's own blocks (roadmap step 6.2).
+	const every = parts.order.concat(lookup("Blocks").listed());
 	const check = (label, passed, value, limit) => ({ label: label, value: value, limit: limit, unit: "none", passed: passed });
 	const same = (label, value, expected) => check(label, value === expected, String(value), String(expected));
 	// Where a type is among a query's results: its place, from 1, or 0 when it is missing.
@@ -46,11 +48,11 @@ function tests(lookup) {
 			id: "library_parts",
 			group: "Library",
 			title: "Every part is in the library",
-			about: "Every part type has a category of Parts.categories, search words, a one-line summary, its model's source, and quick fields among its value fields. The library's categories list every type once.",
+			about: "Every part type, and every block of the tool's own, has a category of Parts.categories, search words, a one-line summary, its model's source, and quick fields among its value fields. The library's categories list every type once.",
 			run: () => {
 				const checks = [];
 				const categories = new Set(parts.categories.map((category) => category.key));
-				for (const type of parts.order) {
+				for (const type of every) {
 					const definition = parts.types[type];
 					const missing = [];
 					if (!categories.has(definition.category)) missing.push("category");
@@ -62,7 +64,8 @@ function tests(lookup) {
 					checks.push(check(definition.label, missing.length === 0, missing.length ? "no " + missing.join(", ") : "complete", "complete"));
 				}
 				const listed = library.categories().flatMap((category) => category.types);
-				const once = listed.length === parts.order.length && parts.order.every((type) => listed.includes(type));
+				let once = listed.length === every.length;
+				for (const type of every) once = once && listed.includes(type);
 				checks.push(check("Categories", once, once ? "every type once" : listed.join(", "), "every type once"));
 				return checks;
 			}
@@ -72,7 +75,11 @@ function tests(lookup) {
 			group: "Library",
 			title: "Found by name",
 			about: "Each part's name, as the library shows it, lists that part first.",
-			run: () => parts.order.map((type) => first(parts.types[type].label, parts.types[type].label, type))
+			run: () => {
+				const checks = [];
+				for (const type of every) checks.push(first(parts.types[type].label, parts.types[type].label, type));
+				return checks;
+			}
 		},
 		{
 			id: "library_words",
@@ -81,7 +88,7 @@ function tests(lookup) {
 			about: "Each of a part's search words lists it, and so do the part number and the maker of a vendor part.",
 			run: () => {
 				const checks = [];
-				for (const type of parts.order) {
+				for (const type of every) {
 					const definition = parts.types[type];
 					const words = definition.words.split(/\s+/).filter(Boolean);
 					if (definition.model) words.push(definition.model);
@@ -172,15 +179,17 @@ function tests(lookup) {
 			id: "library_replace",
 			group: "Library",
 			title: "Replace keeps the wires",
-			about: "A part can be replaced by the types with the same pins at the same places. The replacement keeps the place, the rotation, the flip and so every pin's grid point, keeps the id when the prefix is the same, and takes its own defaults; a net label or power symbol keeps the name it replaces. In the LED example, each replacement of R1 leaves every node as it was.",
+			about: "A part can be replaced by the types of its level with the same pins at the same places. The replacement keeps the place, the rotation, the flip and so every pin's grid point, keeps the id when the prefix is the same, and takes its own defaults; a net label or power symbol keeps the name it replaces. In the LED example, each replacement of R1 leaves every node as it was.",
 			run: () => {
 				const checks = [];
-				const two = parts.order.filter((type) => parts.types[type].terminals.length === 2);
+				const two = [];
+				for (const type of parts.order)
+					if (parts.offsets(parts.create(type, 0, 0, [])).length === 2 && parts.level(type) === parts.level("resistor")) two.push(type);
 				const choices = library.replacements("resistor");
 				checks.push(check("Resistor's choices", choices.length === two.length - 1 && !choices.includes("ground") && !choices.includes("resistor"), choices.length + " types", two.length - 1 + " types, not ground"));
 				// The one-pin markers replace each other (roadmap step 2.4); a named one keeps its name.
 				const markers = library.replacements("ground").join(", ");
-				checks.push(check("Ground's choices", markers === "net_label, power", markers || "none", "net_label, power"));
+				checks.push(check("Ground's choices", markers === "net_label, power, port", markers || "none", "net_label, power, port"));
 				const rail = Object.assign(parts.create("power", 3, 2, []), { name: "+5V", rotation: 2 });
 				const label = library.replacement(rail, "net_label", [rail]);
 				const named = label.name === "+5V" && label.rotation === 2 && label.x === 3 && label.y === 2;
@@ -354,7 +363,7 @@ function tests(lookup) {
 					check("Newest first, no repeats", list.join() === "resistor,capacitor", list.join(", "), "resistor, capacitor"),
 					check("At most six", full.length === 6 && full[0] === "led_red", full.length + ", " + full[0] + " first", "6, led_red first"),
 					check("Not a list", library.recent("resistor").length === 0, String(library.recent("resistor").length), '0'),
-					check("Empty query", listed.slice(0, 3).join() === "led_red,resistor,ground" && listed.length === parts.order.length, listed.slice(0, 3).join(", ") + " … (" + listed.length + ')', "led_red, resistor, ground … (" + parts.order.length + ')')
+					check("Empty query", listed.slice(0, 3).join() === "led_red,resistor,ground" && listed.length === every.length, listed.slice(0, 3).join(", ") + " … (" + listed.length + ')', "led_red, resistor, ground … (" + every.length + ')')
 				];
 			}
 		}

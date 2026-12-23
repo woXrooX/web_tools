@@ -32,7 +32,7 @@ function tests(lookup) {
 	// The types with named pins, which all these tests are of.
 	const pinned = [];
 	for (const type of parts.order)
-		if (parts.types[type].pins) pinned.push(type);
+		if (parts.types[type].pins && !parts.types[type].logic) pinned.push(type);
 
 	// A board from parts as [type, x, y, rotation, values, name] and wires as point lists.
 	const board = (list, wires = []) => {
@@ -169,12 +169,12 @@ function tests(lookup) {
 					for (const part of document.parts) {
 						const definition = parts.types[part.type];
 						if (!definition.pins && !definition.expression) continue;
-						for (let index = 0; index < definition.terminals.length; index++) document.probes.push({ id: 'P' + (document.probes.length + 1), kind: "current", part: part.id, terminal: index + 1 });
+						for (let index = 0; index < parts.offsets(part).length; index++) document.probes.push({ id: 'P' + (document.probes.length + 1), kind: "current", part: part.id, terminal: index + 1 });
 						document.probes.push({ id: 'P' + (document.probes.length + 1), kind: "power", part: part.id });
 					}
 					const compiled = circuit.compile(document);
 					const probes = [];
-					for (const probe of document.probes) probes.push(Object.assign({ id: probe.id }, circuit.probe_terms(compiled, document, probe)));
+					for (const probe of document.probes) probes.push(Object.assign({ id: probe.id }, circuit.probe_terms(compiled, probe)));
 					const simulation = new simulation_class();
 					const send = (command) => structuredClone(simulation.handle(structuredClone(Object.assign({ generation: 1 }, command))).message);
 					let last = send({ type: "load", netlist: compiled.netlist, options: document.settings.options, max_step: 1e-6, probes: probes });

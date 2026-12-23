@@ -7,8 +7,8 @@
 	   and a section that names them (selected); above all else, once a part is damaged, why (damage, roadmap step 5.3);
 	2. its live readings (live), first, so they show without scrolling: its live numbers first, then the nets they are
 	   of, whose names can run over several lines;
-	3. its values (values; a net label's or power symbol's name, name; a note's text, text), and, when a breadboard is in use, the
-	   holes it is in (holes, roadmap step 5.1);
+	3. its values (values; a net label's or power symbol's name, name; a note's text, text; a block's name and the values inside it, block
+	   and inside, roadmap step 6.1), and, when a breadboard is in use, the holes it is in (holes, roadmap step 5.1);
 	4. its probes (probes, roadmap step 3.1): a part's voltage, current and power, a wire's voltage; and a current
 	   probe's lead (lead); and for a part of two terminals, its I–V curve (trace, roadmap step 3.3), which the curve
 	   tracer draws;
@@ -40,7 +40,7 @@
 	- values: { heading, parts, fields, state, info }: the value fields of one part, or of several of one type. fields:
 	  [{ field, info, series }]: info explains the field (its hint); series, for a field that takes an E series, is the
 	  info of its series, whose text follows the part's values (series_hint). state: a switch's or push button's,
-	  { momentary, line }, else null. info: for several parts, how values are set on each. Only the fields that apply
+	  { key, momentary, line, words }, words its button's while it is open and while it is closed, else null. info: for several parts, how values are set on each. Only the fields that apply
 	  to every selected part are listed (Parts.applies, roadmap step 3.2: a meter's current range only while it
 	  measures current with the 34461A); a field with choices is a list.
 	- name: { heading, part, info }: a net label's or power symbol's name. text: { heading, note, info }: a note's text.
@@ -50,7 +50,15 @@
 	  format, without its id), matches which probes on the board it stands for (choice_probes), a press taking them off.
 	- lead: { heading, probe, choices, info }: the lead a current probe clips on, each choice { terminal, label }.
 	- trace: { heading, part, info }: the curve tracer's button for a part of two terminals (Curves.traceable).
+	- gate: { heading, part, info }: the gate measurements' button for an instance of a block with an input and an output (roadmap step 6.2, Gates.problem).
+	- level: { heading, part, block, info }: whether that instance is simulated as its transistors or as one gate, from its block's timing tables (roadmap step 6.4, GateBlocks).
 	- line: { text }: a line shown as it is.
+	- block: { heading, part, block, text, info }: an instance's block (roadmap step 6.1): its name, a button that opens it, and text, how many
+	  instances an edit changes, or null.
+	- inside: { heading, part, fields, more, info }: the values of the parts inside an instance, fields as values has them, each with
+	  { label, part, key, own, main, block_text }: part, a stand-in for the part inside, { id: its path, type, values: the instance's, instance,
+	  prefix }, whose values are set as the instance's own (App's #set_values); key, Blocks.parameters'; own, whether the instance gives it;
+	  main, whether it shows before the rest is asked for; block_text, the block's value; more, a line on those left out, or null.
 	- fold: { key, summary, model, level, ranges, ratings, sources, drawn }: texts, and rows of { label, text }. drawn: what its body on the breadboard is
 	  drawn from (Packages.about, roadmap step 5.2).
 */
@@ -68,8 +76,12 @@ class Panel {
 	// Under them: when a part counts as past one, and so as damaged (roadmap step 5.3; Parts.limits).
 	static ratings_note = "A running part that passes one is damaged: at once by a voltage or a peak, and by what heats it when its average passes, over the time the datasheet gives or, where it gives none, " + Units.format(Parts.averaging, "second", 3) + '.';
 
-	// How many ids of one kind the selected section lists before it says how many more.
+	// How many ids of one kind the selected section lists before it says how many more; and how many of the values inside a block its instance's panel has fields for.
 	static list_limit = 12;
+	static inside_limit = 200;
+
+	// How many pins of a gate-level part have a probe button (roadmap step 6.3): of a part with more, a bus splitter's, only the first, its bus.
+	static pins_limit = 12;
 
 	// What a probe of each kind is called, in its panel's title (roadmap step 3.1).
 	static probe_kinds = { voltage: "Voltage probe", current: "Current probe", power: "Power probe" };
@@ -94,6 +106,7 @@ class Panel {
 		one_kind: "Select parts of one kind, as several resistors, to set their values together.",
 		momentary: "Hold the button on the board to press it.",
 		trace: "Opens the curve tracer at the bottom: its current against its voltage, with the part alone, driven by a test source stepped through a series resistance, as a curve tracer drives it. It keeps its values and its temperature; Then can step the temperature for a curve at each.",
+		gate: "Measures it on a bench of its own at the bottom, with a source on each input and the supply and a capacitor on the output: its transfer curve, input thresholds, output levels, noise margins, delays, transition times, switching energy and input capacitance, each with its definition. The circuit runs on.",
 		three_ends: "Nets: of end 1, the wiper (2) and end 3. Across: end 3 minus end 1. Wiper: the wiper minus end 1. Into 1, 2 and 3: the current into each terminal; they add up to zero. Power: absorbed by the whole track.",
 		no_series: "Choose a series to step through its values: − and +, ↑ ↓ in the value, and a slider.",
 		holes: "The hole each lead is in, by its name on the board: A12, or top+ 12 on a rail. Type another to move the lead, or drag it on the breadboard. An empty field is a lead in no hole.",
@@ -105,6 +118,11 @@ class Panel {
 		strip: "Five holes over one metal spring: whatever is in them is joined. The channel keeps the two halves of a column apart.",
 		rail: "One metal strip under all the holes of the rail. By custom + is for the supply and − for ground, but it is joined to nothing until something in it is.",
 		board: "The holes of one strip are joined: five in a column on each side of the channel, and a rail along its length. Wires that cross touch nowhere.",
+		block: "A circuit inside this one, drawn on a sheet of its own. It is simulated as the parts inside it, joined at its pins: a port on its sheet is a pin here. The name is the block's, so every instance has it.",
+		inside: "The values of the parts inside. One changed here is this instance's own: the block and its other instances keep theirs. To change it for all of them, open the block.",
+		level: "Transistors: every part inside is simulated. Gate level: the block runs as one logic part, from the timing tables that were measured from those parts, 20 to 80 times faster. It still reads and drives voltages, with its transistors' thresholds and output currents. What it leaves out: what it draws from its supply, and two inputs that change at nearly the same time.",
+		block_probes: "Each adds a trace to the scope: Current, into the block at its first pin, which the probe's panel moves to another; Power, what the parts inside absorb together. Press again to take it off. Open the block to probe what is inside this instance.",
+		logic_probes: "Each adds a trace of that pin's net to the scope: 0 or 1, halfway while it is X or Z, a bus's as a number. Press again to take it off. With the probe tool (P), a tap on the wire does the same.",
 		strip_probe: "A voltage probe on this net, from ground, its trace on the scope. It is on the schematic too, at a part of the net. Press again to take it off. With the probe tool (P), a tap on a hole does the same."
 	};
 
@@ -160,7 +178,7 @@ class Panel {
 	static readings_about(part) {
 		const definition = Parts.types[part.type];
 		if (definition.readings) return definition.readings;
-		if (definition.terminals.length === 3) return this.#texts.three_ends;
+		if (Parts.offsets(part).length === 3) return this.#texts.three_ends;
 		const first = this.first_terminal(part);
 		return "Nets: of " + first + ", then of the other end. Voltage: " + first + " minus the other end. Current: into " + first + ". Power: absorbed (negative when the part delivers power).";
 	}
@@ -186,8 +204,9 @@ class Panel {
 	// A lead's name, where a current probe chooses the lead it clips on: its terminal's number, and what that end is when its part says.
 	static lead_name(part, index) {
 		const definition = Parts.types[part.type];
-		if (definition.pins) return definition.pins[index] + ", " + (index + 1);
-		if (definition.terminals.length === 3) return ["End 1", "Wiper, 2", "End 3"][index];
+		const pins = Parts.pin_names(part);
+		if (pins) return pins[index] + ", " + (index + 1);
+		if (Parts.offsets(part).length === 3) return ["End 1", "Wiper, 2", "End 3"][index];
 		if (definition.model) return ["Anode, 1", "Cathode, 2"][index];
 		if (part.type === "behavioral") return part.values.output === "voltage" ? ["+ end, 1", "− end, 2"][index] : ["In, 1", "Out, 2"][index];
 		if (part.type.endsWith("_voltage") || part.type === "bench_supply") return ["+ end, 1", "− end, 2"][index];
@@ -282,14 +301,71 @@ class Panel {
 			sections.push({ kind: "damage", part: part });
 			sections.push({ kind: "live", heading: "Live", rows: rows, part: part, info: { key: "live", label: "these readings", text: this.readings_about(part) } });
 		}
+		if (Blocks.is(part)) sections.push(...this.#block(document, part));
 		if (definition.values.length || definition.state) sections.push(this.#values([part]));
+		const given = this.#given(document, part, compiled);
+		if (given) sections.push(given);
 		if (Breadboard.in_use(document)) sections.push(this.#holes(document, compiled, part));
-		if (!definition.marker) sections.push(this.#part_probes(part));
+		if (!definition.marker) sections.push(Blocks.is(part) && !GateBlocks.runs(part) ? this.#block_probes(part) : this.#part_probes(part));
 		if (Curves.traceable(part)) sections.push({ kind: "trace", heading: "I–V curve", part: part, info: { key: "trace", label: "the I–V curve", text: this.#texts.trace } });
+		if (Blocks.is(part)) {
+			const project = Blocks.project_of(document);
+			const block = Blocks.of(project, part);
+			if (block && !Gates.problem(project.blocks, block)) sections.push(
+				{ kind: "gate", heading: "As a logic gate", part: part, info: { key: "gate", label: "measuring a gate", text: this.#texts.gate } },
+				{ kind: "level", heading: "Runs as", part: part, block: block, info: { key: "level", label: "what it runs as", text: this.#texts.level } }
+			);
+		}
 		const types = Library.replacements(part.type);
 		if (types.length) sections.push({ kind: "replace", heading: "Replace", part: part, types: types, info: { key: "replace", label: "replacing", text: this.#texts.replace } });
 		sections.push(this.#fold(part));
 		return sections;
+	}
+
+	// An instance of a block (roadmap step 6.1; see the header): its block, then the values inside it.
+	static #block(document, part) {
+		const project = Blocks.project_of(document);
+		const block = Blocks.of(project, part);
+		const count = Blocks.copies(project, block.id);
+		const sections = [{ kind: "block", heading: "Block", part: part, block: block, text: count > 1 ? "It has " + count + " instances in this circuit: what is changed inside changes in each of them." : null, info: { key: "block", label: "blocks", text: this.#texts.block } }];
+		// One stand-in for each part inside, whose values are the instance's.
+		const inner = new Map();
+		const fields = [];
+		const parameters = Blocks.parameters(project, part);
+		// The block's own, without the instance's.
+		const plain = new Map();
+		for (const parameter of Blocks.parameters(project, Object.assign({}, part, { overrides: undefined }))) plain.set(parameter.key, parameter.value);
+		for (const { key, id, part: given, field, value, own, main } of parameters.slice(0, this.inside_limit)) {
+			if (!inner.has(id)) inner.set(id, { id: part.id + '.' + id, type: given.type, values: {}, instance: part, prefix: id + '.' });
+			const stand_in = inner.get(id);
+			stand_in.values[field.key] = value;
+			fields.push({ field: field, info: null, series: null, label: id + ' ' + field.label.toLowerCase(), part: stand_in, key: key, own: own, main: main, block_text: Parts.shown(field, plain.get(key)) });
+		}
+		// Every value of a part, as setting one is checked with the others (Parts.problem).
+		for (const parameter of parameters) {
+			const stand_in = inner.get(parameter.id);
+			if (stand_in) stand_in.values = Object.assign({}, parameter.part.values, stand_in.values);
+		}
+		if (fields.length) sections.push({ kind: "inside", heading: "Values inside", part: part, fields: fields, more: parameters.length > fields.length ? "And " + (parameters.length - fields.length) + " more: open the block for those." : null, info: { key: "inside", label: "values inside", text: this.#texts.inside } });
+		return sections;
+	}
+
+	// Inside an instance that gives this part values of its own: which, as its readings are with those; or null.
+	static #given(document, part, compiled) {
+		const simulated = document.path && compiled ? compiled.simulated.get(part.id) : null;
+		if (!simulated || simulated.type !== part.type) return null;
+		const values = [];
+		for (const field of Parts.types[part.type].values)
+			if (!Object.is(simulated.values[field.key], part.values[field.key])) values.push(field.label.toLowerCase() + ' ' + Parts.shown(field, simulated.values[field.key]));
+		return values.length ? { kind: "line", text: document.path + " has its own: " + values.join(", ") + ". Its readings are with that; the values above are the block's, for its other instances." } : null;
+	}
+
+	// An instance's probes: the current into a pin, and its power.
+	static #block_probes(part) {
+		const choices = [];
+		if (Parts.offsets(part).length) choices.push({ label: "Current", fields: { kind: "current", part: part.id, terminal: 1 }, matches: "part" });
+		choices.push({ label: "Power", fields: { kind: "power", part: part.id }, matches: "same" });
+		return { kind: "probes", heading: "Probe", choices: choices, info: { key: "probes", label: "probing it", text: this.#texts.block_probes } };
 	}
 
 	/*
@@ -398,6 +474,7 @@ class Panel {
 		its power. Each is pressed while such a probe is on the board.
 	*/
 	static #part_probes(part) {
+		if (Parts.is_logic(part)) return this.#logic_probes(part);
 		const ends = Parts.terminals(part);
 		const across = Parts.types[part.type].across;
 		const three = ends.length === 3 && !across;
@@ -412,6 +489,17 @@ class Panel {
 		const voltage = across ? across.label + ", " + across.text : three ? "Across, end 3 minus end 1" : "Voltage, " + this.first_terminal(part) + " minus the other end";
 		const text = "Each adds a trace to the scope, read as the live readings above are: " + voltage + "; Current, into the part at a clip on its lead 1, which the probe's panel moves to another lead; Power, absorbed. Press again to take it off. With the probe tool (P), a tap on a part clips a current probe on its nearest lead, and Alt + tap adds its power.";
 		return { kind: "probes", heading: "Probe", choices: choices, info: { key: "probes", label: "probing it", text: text } };
+	}
+
+	// A gate-level part's probes (roadmap step 6.3): each pin's net, by the pin's name; of a part with many, such as a splitter, its first.
+	static #logic_probes(part) {
+		const names = Parts.pin_names(part);
+		const choices = [];
+		for (const [index, [x, y]] of Parts.terminals(part).entries()) {
+			if (index > 0 && names.length > this.pins_limit) break;
+			choices.push({ label: names[index], fields: { x: x, y: y }, matches: "same" });
+		}
+		return { kind: "probes", heading: "Probe", choices: choices, info: { key: "probes", label: "probing it", text: this.#texts.logic_probes } };
 	}
 
 	// A wire's probe (roadmap step 3.1): its net's voltage, from ground, at the wire's first point.
@@ -470,7 +558,8 @@ class Panel {
 			info: field.hint ? { key: "field." + field.key, label: field.label.toLowerCase(), text: field.hint } : null,
 			series: field.series ? { key: "series", label: "the series", text: null } : null
 		}));
-		const state = definition.state && !several ? { momentary: Boolean(definition.state.momentary), line: definition.state.momentary ? this.#texts.momentary : null } : null;
+		const { state: given } = definition;
+		const state = given && !several ? { key: given.key, momentary: Boolean(given.momentary), line: given.momentary ? given.line || this.#texts.momentary : null, words: given.words || ["Open: close it", "Closed: open it"] } : null;
 		return { kind: "values", heading: several ? "Values of " + parts.map((part) => part.id).join(", ") : "Values", parts: parts, fields: fields, state: state, info: several ? { key: "values", label: "values set together", text: this.#texts.together } : null };
 	}
 

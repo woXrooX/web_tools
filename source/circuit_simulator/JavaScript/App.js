@@ -125,9 +125,13 @@ class App {
 
 	/////////// Variables
 
+	// The open circuit (Circuit.js); the path of the sheet that is open in it (roadmap step 6.1, Blocks.js), '' for the circuit itself or "X1.X2" for the block of X2 inside X1; and that sheet as a document (Blocks.sheet), which the editor changes and the views draw.
+	static project = null;
+	static path = '';
 	static document = null;
-	// The open circuit's record in Store: { id, name, created, updated, opened, circuit }. Saving writes the document into circuit.
+	// The open circuit's record in Store: { id, name, created, updated, opened, circuit }. Saving writes the project into circuit.
 	static record = null;
+	// The open circuit's netlist and its maps, as the open sheet has them (Circuit.compile, Circuit.at).
 	static compiled = null;
 	// The latest snapshot of the present circuit (Simulation.js): { now, stats, voltages, measurements }, or null when nothing is solved.
 	static simulation = null;
@@ -140,6 +144,8 @@ class App {
 
 	// Material Symbols, Rounded style, filled, by Google. Apache License 2.0: https://github.com/google/material-design-icons
 	static #icons = {
+		// "arrow_back", for the way up from a block's sheet.
+		back: "m313-440 196 196q12 12 11.5 28T508-188q-12 11-28 11.5T452-188L188-452q-6-6-8.5-13t-2.5-15q0-8 2.5-15t8.5-13l264-264q11-11 27.5-11t28.5 11q12 12 12 28.5T508-715L313-520h447q17 0 28.5 11.5T800-480q0 17-11.5 28.5T760-440H313Z",
 		select: "M606-105q-23 11-46 2.5T526-134L406-392l-93 130q-17 24-45 15t-28-38v-513q0-25 22.5-36t42.5 5l404 318q23 17 13.5 44T684-440H516l119 255q11 23 2.5 46T606-105Z",
 		hand: "M402-40q-30 0-56-13.5T303-92L67-438q-8-12-7-26t12-24q19-19 45-22t47 12l116 81v-383q0-17 11.5-28.5T320-840q17 0 28.5 11.5T360-800v320h80v-400q0-17 11.5-28.5T480-920q17 0 28.5 11.5T520-880v400h80v-360q0-17 11.5-28.5T640-880q17 0 28.5 11.5T680-840v360h80v-280q0-17 11.5-28.5T800-800q17 0 28.5 11.5T840-760v560q0 66-47 113T680-40H402Z",
 		wire: "M200-120q-17 0-28.5-11.5T160-160v-40q-11-11-25.5-17.5T120-240v-120q0-17 11.5-28.5T160-400h40v-280q0-66 47-113t113-47q66 0 113 47t47 113v400q0 33 23.5 56.5T600-200q33 0 56.5-23.5T680-280v-280h-40q-17 0-28.5-11.5T600-600v-120q0-16 14.5-22.5T640-760v-40q0-17 11.5-28.5T680-840h80q17 0 28.5 11.5T800-800v40q11 11 25.5 17.5T840-720v120q0 17-11.5 28.5T800-560h-40v280q0 66-47 113t-113 47q-66 0-113-47t-47-113v-400q0-33-23.5-56.5T360-760q-33 0-56.5 23.5T280-680v280h40q17 0 28.5 11.5T360-360v120q0 16-14.5 22.5T320-200v40q0 17-11.5 28.5T280-120h-80Z",
@@ -213,8 +219,12 @@ class App {
 	static #loose_wiring = null;
 	// The ratings of the breadboard that were passed since the last edit (roadmap step 5.3; Breadboard.overloads): Map(what it is -> { issue, value }), each at its worst.
 	static #overloads = new Map();
+	// What the gate-level engine found since the last edit (roadmap step 6.3), each once: Map(what it is -> { title, message, elements }), a timing rule that was broken or an input whose wire nothing held.
+	static #logic_notes = new Map();
 	// The ratings the simulation watches, as text (Circuit.limits), so that it hears of them only when they change.
 	static #limits_text = '';
+	// What the path of the open sheet was drawn from, so that it is drawn again only when that changes (#render_path).
+	static #path_text = null;
 	// The in-page clipboard: a copy ready to paste (Clipboard.js), or null; and its text as the system clipboard has it.
 	static #clipboard = null;
 	static #clipboard_text = null;
@@ -256,6 +266,16 @@ class App {
 		curve tracer's while the DC sweep shows, so going back finds them as they were.
 	*/
 	static #sweep = { view: null, result: null, problem: null, running: false, sequence: 0, timer: 0, aside: { sweep: null, trace: null }, surface: null, status: null };
+	static #sweep_plot = null;
+	/*
+		The gate measurements (roadmap step 6.2; Gates.js): the instance measured, by its path; the setups used, by their
+		blocks' ids, for as long as the page is open; the plan and the result of the last measurement, or its problem;
+		whether one runs, its sequence number (an older answer is dropped) and its timer; and what the plot shows. making:
+		while a block's timing tables are made (roadmap step 6.4), { block, about, done, total }, else null; unmade: why the
+		last could not be; tables: the lines about them under the setup.
+	*/
+	static #gate = { part: null, setups: new Map(), plan: null, result: null, problem: null, running: false, sequence: 0, timer: 0, show: "curve", surface: null, making: null, unmade: null, tables: null };
+	static #gate_plot = null;
 	// Material Symbols' title icon, as infinite_canvas's text tool has it, for the note tool.
 	static #note_icon = "M420-680H260q-25 0-42.5-17.5T200-740q0-25 17.5-42.5T260-800h440q25 0 42.5 17.5T760-740q0 25-17.5 42.5T700-680H540v460q0 25-17.5 42.5T480-160q-25 0-42.5-17.5T420-220v-460Z";
 
@@ -273,21 +293,23 @@ class App {
 
 	// Builds the page, then opens the circuit that was opened last (#open_first).
 	static async start() {
-		for (const id of ["board", "bench", "viewport", "view_switch", "bench_empty", "bench_empty_text", "bench_empty_button", "bench_empty_more", "scope_box", "scope_canvas", "tool_grid", "add_button", "run_button", "reset_button", "time_button", "time_text", "status_pill", "menu_button", "readout", "empty", "empty_example", "undo_button", "redo_button", "view_pill", "zoom_out", "zoom_in", "zoom_label", "fit_button", "voltages_button", "dots_button", "scope_button", "sweep_button", "sweep_box", "sweep_setup", "sweep_plot", "sweep_canvas", "sweep_legend", "sweep_readout", "file_input", "validation_dialog", "validation_body", "validation_run", "validation_close", "validation_summary", "format_dialog", "format_text", "format_copy", "format_download", "format_close", "format_status", "circuit_button", "circuit_name", "toast", "toast_message", "toast_action", "shortcuts_dialog", "shortcuts_close", "value_editor", "value_label", "value_input", "value_error", "action_bar", "action_rotate", "action_flip_x", "action_flip_y", "action_turn", "action_off", "action_copy", "action_delete", "hint", "sheet_tabs", "place_left", "place_right", "place_bottom", "place_top_left", "place_top_right", "place_under_run"])
+		for (const id of ["board", "bench", "viewport", "view_switch", "bench_empty", "bench_empty_text", "bench_empty_button", "bench_empty_more", "scope_box", "scope_canvas", "tool_grid", "add_button", "run_button", "reset_button", "time_button", "time_text", "status_pill", "menu_button", "readout", "empty", "empty_example", "undo_button", "redo_button", "view_pill", "zoom_out", "zoom_in", "zoom_label", "fit_button", "voltages_button", "dots_button", "scope_button", "sweep_button", "sweep_box", "sweep_setup", "sweep_plot", "sweep_canvas", "sweep_legend", "sweep_readout", "file_input", "validation_dialog", "validation_body", "validation_run", "validation_close", "validation_summary", "format_dialog", "format_text", "format_copy", "format_download", "format_close", "format_status", "circuit_button", "circuit_name", "toast", "toast_message", "toast_action", "shortcuts_dialog", "shortcuts_close", "value_editor", "value_label", "value_input", "value_error", "action_bar", "action_rotate", "action_flip_x", "action_flip_y", "action_turn", "action_off", "action_copy", "action_delete", "hint", "sheet_tabs", "place_left", "place_right", "place_bottom", "place_top_left", "place_top_right", "place_under_run", "sheet_path", "action_block", "action_open", "gate_box", "gate_setup", "gate_plot", "gate_canvas", "gate_legend", "gate_readout", "gate_results"])
 			this.#elements[id] = document.getElementById(id);
-		this.document = Circuit.empty();
+		this.project = Circuit.empty();
+		this.document = Blocks.sheet(this.project, '');
 		this.#recent = this.#read_recent();
 		Board.start(this.#elements.board);
 		Bench.start(this.#elements.bench);
 		Views.start(this.#elements.viewport);
 		Scope.start(this.#elements.scope_canvas);
-		Plot.start(this.#elements.sweep_canvas, { plot: this.#elements.sweep_plot, legend: this.#elements.sweep_legend, readout: this.#elements.sweep_readout });
+		this.#sweep_plot = new Plot(this.#elements.sweep_canvas, { plot: this.#elements.sweep_plot, legend: this.#elements.sweep_legend, readout: this.#elements.sweep_readout });
+		this.#gate_plot = new Plot(this.#elements.gate_canvas, { plot: this.#elements.gate_plot, legend: this.#elements.gate_legend, readout: this.#elements.gate_readout });
 		Editor.start(this.#elements.board);
 		Builder.start(this.#elements.bench);
 		this.#build_chrome();
 		this.#define_surfaces();
 		const elements = this.#elements;
-		Surfaces.start({ places: { left: elements.place_left, right: elements.place_right, bottom: elements.place_bottom, top_left: elements.place_top_left, top_right: elements.place_top_right, under_run: elements.place_under_run }, tabs: elements.sheet_tabs, hint: elements.hint, status: elements.status_pill, view: elements.view_pill, board: elements.viewport }, () => this.#surfaces_changed(), (name) => this.#svg(name));
+		Surfaces.start({ places: { left: elements.place_left, right: elements.place_right, bottom: elements.place_bottom, top_left: elements.place_top_left, top_right: elements.place_top_right, under_run: elements.place_under_run }, tabs: elements.sheet_tabs, hint: elements.hint, status: elements.status_pill, path: elements.sheet_path, view: elements.view_pill, board: elements.viewport }, () => this.#surfaces_changed(), (name) => this.#svg(name));
 		this.#bind();
 		new ResizeObserver(() => {
 			Views.resize();
@@ -297,7 +319,8 @@ class App {
 			Scope.resize();
 			this.request_draw();
 		}).observe(this.#elements.scope_canvas);
-		new ResizeObserver(() => Plot.resize()).observe(this.#elements.sweep_canvas);
+		new ResizeObserver(() => this.#sweep_plot.resize()).observe(this.#elements.sweep_canvas);
+		new ResizeObserver(() => this.#gate_plot.resize()).observe(this.#elements.gate_canvas);
 		requestAnimationFrame((time) => this.#frame(time));
 		await Runner.start((message) => this.#answer(message));
 		await this.#open_first();
@@ -343,6 +366,7 @@ class App {
 			this.#render_sweep_setup();
 			this.#schedule_sweep();
 		}
+		if ((kind === "edit" || kind === "values") && Surfaces.is_open("gate")) this.#render_gate();
 		this.#count_probes();
 		if (kind === "edit" || kind === "values" || kind === "series" || kind === "probes" || kind === "notes") this.#pristine = false;
 		this.#schedule_save(true);
@@ -368,18 +392,66 @@ class App {
 		The netlist is the same, so the simulation runs on.
 	*/
 	static show_view(shown) {
+		if (this.path && shown !== "schematic") {
+			this.#toast("A block is drawn on the schematic alone. Go up to the circuit to see its breadboard.");
+			return;
+		}
 		this.#close_value_editor(true);
 		this.document.settings.shown = shown;
 		if (shown !== "both") Views.use(shown);
 		if (Editor.tool === "note" && shown === "breadboard") Editor.set_tool("select");
 		// A circuit with nothing on a breadboard has its wiring worked out only once one shows (Circuit.compile).
 		if (shown !== "schematic" && this.compiled && !this.compiled.bench) {
-			this.compiled = Circuit.compile(this.document);
+			this.compiled = Circuit.compile(this.project, this.path);
 			this.#update_live();
 		}
 		Views.layout();
 		this.view_changed();
 		this.refresh_panel();
+	}
+
+	/*
+		Opens the sheet of an instance (roadmap step 6.1; Blocks.js), by its path, or the circuit itself for ''. The simulation
+		runs on, and what shows is that instance's: an edit there changes its block, and so every instance of it. select: the
+		ids to select there. Whether it is open.
+	*/
+	static open_sheet(path, select = []) {
+		if (path && !Blocks.at(this.project, path)) return false;
+		if (path !== this.path) {
+			this.#close_value_editor(true);
+			this.#leave_sheet();
+			Views.store();
+			this.#enter(path);
+			this.#update_live();
+			Views.open();
+			this.#schedule_save();
+		}
+		if (Editor.tool !== "select" && select.length) Editor.set_tool("select");
+		Editor.select(select);
+		this.#render_status();
+		if (path && this.compiled && this.compiled.idle) this.#toast("Nothing in here is simulated: " + path + " runs from timing tables, at the gate level.");
+		return true;
+	}
+
+	// The sheet around the open one: Escape with nothing selected, and the path's first button. Its instance is selected there. Whether there is one.
+	static close_sheet() {
+		if (!this.path) return false;
+		const trail = Blocks.trail(this.project, this.path);
+		return this.open_sheet(Blocks.outside(this.project, this.path), trail ? [trail[trail.length - 1].part.id] : []);
+	}
+
+	// After undo or redo (Editor.js): the sheet the edit was made on shows, or the nearest one around it that there is.
+	static restored(path) {
+		let there = path;
+		while (there && !Blocks.at(this.project, there)) there = there.slice(0, Math.max(0, there.lastIndexOf('.')));
+		if (there === this.path && (!there || Blocks.at(this.project, there).id === this.document.block)) return;
+		// The sheet that was open may be gone, and with it its view.
+		if (!this.path || Blocks.find(this.project, this.document.block)) {
+			this.#leave_sheet();
+			Views.store();
+		}
+		this.#enter(there);
+		Views.open();
 	}
 
 	// B: the next view, or both (Views.next).
@@ -439,6 +511,8 @@ class App {
 		// + shows that a part is being placed: its hint says which, and how to stop.
 		const add = this.#elements.add_button;
 		const placing = Editor.tool === "place";
+		// An empty circuit's card makes way for the first part, which may go where it is.
+		this.#elements.empty.hidden = placing || Boolean(this.path) || !Views.shows("schematic") || this.document.parts.length > 0 || this.document.wires.length > 0;
 		add.classList.toggle("on", placing);
 		add.dataset.hint = placing ? "Placing " + Parts.types[Editor.placing].label + " · Esc stops" : "Parts · /";
 		// The picker's tiles of the part being placed: the same type with the same values, and the same name when a result gives one.
@@ -484,8 +558,11 @@ class App {
 		elements.format_copy.focus();
 	}
 
-	// Shows a part, a breadboard or a jumper: in the middle of the free area of each view that has it, at 100 % or closer, and selected.
-	static jump_to(id) {
+	// Shows a part, by its path when it is inside a block (roadmap step 6.1), a breadboard or a jumper: in the middle of the free area of each view that has it, at 100 % or closer, and selected.
+	static jump_to(name) {
+		const place = Blocks.locate(this.project, name);
+		if (!this.open_sheet(place ? place.path : '')) return;
+		const id = place ? place.part.id : name;
 		let found = false;
 		for (const list of [this.document.parts, this.document.boards, this.document.jumpers])
 			for (const item of list) found = found || item.id === id;
@@ -506,6 +583,8 @@ class App {
 
 	// A part was placed: it becomes the newest of the recent parts.
 	static part_placed(type) {
+		// A block is one circuit's own, but one of the tool's library is there in every one (Blocks.placeable).
+		if (Blocks.id_of(type) !== null) return;
 		this.#recent = Library.recent(this.#recent, type);
 		try {
 			localStorage.setItem(this.#recent_key, JSON.stringify(this.#recent));
@@ -550,6 +629,11 @@ class App {
 		const part = this.document.parts.find((item) => item.id === id);
 		const field = part ? Parts.types[part.type].values.find((item) => item.key === key) : null;
 		if (!field) return;
+		// What shows inside an instance that gives this value its own is that one, set from outside (roadmap step 6.1).
+		if (this.#own_value(part, key)) {
+			this.#toast(this.path + " gives " + id + " its own " + field.label.toLowerCase() + ". Set it in " + this.path + "'s panel, one level up.");
+			return;
+		}
 		this.#close_value_editor(true);
 		const elements = this.#elements;
 		this.#value_editing = { part: part, field: field, view: view, shown: this.#value_text([part], field), session: { remembered: false } };
@@ -623,8 +707,8 @@ class App {
 			this.request_draw();
 			return;
 		}
-		const compiled = Circuit.compile(this.document);
-		const check = Topology.check(compiled.netlist, { transient: true, names: Circuit.node_texts(compiled) });
+		const compiled = Circuit.compile(this.project, this.path);
+		const check = Topology.check(compiled.netlist, { transient: true, names: Circuit.node_texts(compiled.whole) });
 		if (check.errors.length) {
 			this.status.errors = check.errors;
 			this.simulation = null;
@@ -633,7 +717,9 @@ class App {
 			Runner.unload();
 		}
 		else {
-			Runner.set_switch(part.id, Boolean(part.values.closed));
+			// A switch in a block is one in each of its instances (roadmap step 6.1); a logic input is a value of the logic (roadmap step 6.3).
+			if (Parts.is_logic(part)) Runner.set_values(Engine.changes(this.compiled.netlist, compiled.netlist) || []);
+			else for (const id of Circuit.copies(compiled, part)) Runner.set_switch(id, Boolean(part.values.closed));
 			if (!this.running) this.#mark_pending();
 			// The netlist the simulation now runs, for the next edit's changes (#update): only the switch differs.
 			this.compiled = compiled;
@@ -717,7 +803,7 @@ class App {
 		this.#last_request = 0;
 		this.#achieved = null;
 		// What its operating point does to the parts, it does once the power is on (Damage.js).
-		if (Damage.run(this.document)) this.refresh_panel();
+		if (this.compiled && Damage.run(this.compiled)) this.refresh_panel();
 		this.#update_chrome();
 		this.request_draw();
 	}
@@ -822,7 +908,7 @@ class App {
 		this.#schedule_save();
 	}
 
-	// Clears the board, notes and breadboards included. Undo brings it back.
+	// Clears the board, notes and breadboards included; while a block is open, its sheet alone. Undo brings it back.
 	static clear() {
 		Editor.remember();
 		this.document.parts = [];
@@ -832,6 +918,18 @@ class App {
 		this.document.boards = [];
 		this.document.jumpers = [];
 		Editor.selection = new Set();
+		this.changed("edit");
+	}
+
+	// Takes a block no instance uses out of the circuit (roadmap step 6.1), from the picker: one undo step.
+	static delete_block(id) {
+		if (Blocks.count(this.project, id)) return;
+		Editor.remember();
+		const kept = [];
+		for (const block of this.project.blocks)
+			if (block.id !== id) kept.push(block);
+		this.project.blocks = kept;
+		if (Editor.tool === "place" && Editor.placing === Blocks.type_of(id)) Editor.set_tool("select");
 		this.changed("edit");
 	}
 
@@ -930,9 +1028,13 @@ class App {
 	static #show(record, notes = []) {
 		const read = Circuit.read(record.circuit);
 		this.record = record;
-		this.document = read.document;
+		this.project = read.document;
+		this.path = '';
+		this.document = Blocks.sheet(this.project, '');
 		// The old circuit's compile goes, so nothing reads it for this one (#rebuild compiles this one below); its parts are new ones.
 		this.compiled = null;
+		// A block of the circuit before is no type of this one.
+		if (Editor.tool === "place" && !Object.hasOwn(Parts.types, Editor.placing)) Editor.set_tool("select");
 		this.#loose_wiring = null;
 		this.#overloads = new Map();
 		Damage.clear();
@@ -945,10 +1047,13 @@ class App {
 		Editor.set_tool(Editor.tool, Editor.placing, Editor.placing_values, Editor.placing_name);
 		// Menus and the parts close; the sweep shows when the circuit has one set up, else the scope when it has probes, before Fit, which leaves it room.
 		Surfaces.close_transient();
-		this.#probe_count = this.document.probes.length;
+		this.#probe_count = this.project.probes.length;
 		clearTimeout(this.#sweep.timer);
 		this.#sweep = { view: null, result: null, problem: null, running: false, sequence: this.#sweep.sequence + 1, timer: 0, aside: { sweep: null, trace: null }, surface: this.#sweep.surface, status: null };
-		Plot.cursor = null;
+		this.#sweep_plot.cursor = null;
+		Surfaces.close("gate");
+		clearTimeout(this.#gate.timer);
+		Object.assign(this.#gate, { part: null, setups: new Map(), plan: null, result: null, problem: null, running: false, sequence: this.#gate.sequence + 1, making: null, unmade: null });
 		const shows = this.document.sweep ? "sweep" : this.#probe_count ? "scope" : null;
 		if (shows) Surfaces.open(shows);
 		else {
@@ -1020,7 +1125,32 @@ class App {
 	// The open document as it is stored and saved: plain data, with its views as they are.
 	static #snapshot() {
 		Views.store();
-		return JSON.parse(JSON.stringify(this.document));
+		return JSON.parse(JSON.stringify(this.project));
+	}
+
+	// What the open sheet leaves unfinished ends, as another one opens: a wire half drawn, what the pointer was on, and what is measured.
+	static #leave_sheet() {
+		Editor.out_of_sight();
+		Builder.out_of_sight();
+		Editor.selection = new Set();
+		this.#measure = { a: null, b: null, parts: [] };
+	}
+
+	// Takes the sheet at a path as the open one, its maps from the last compile (Circuit.at).
+	static #enter(path) {
+		this.path = path;
+		this.document = Blocks.sheet(this.project, path);
+		this.#loose_wiring = null;
+		this.#junctions = null;
+		this.#net_members = null;
+		this.#phases = new Map();
+		if (this.compiled) this.compiled = Circuit.at(this.compiled, path) || this.compiled;
+	}
+
+	// Whether the open instance, or one around it, gives a part's value its own (roadmap step 6.1; Blocks.js, overrides).
+	static #own_value(part, key) {
+		const simulated = this.path && this.compiled ? this.compiled.simulated.get(part.id) : null;
+		return Boolean(simulated) && !Object.is(simulated.values[key], part.values[key]);
 	}
 
 	/*
@@ -1168,8 +1298,8 @@ class App {
 	*/
 	static #rebuild(compiled = null) {
 		const circuit = this.document;
-		this.compiled = compiled || Circuit.compile(circuit);
-		this.status = this.#status(this.compiled, Topology.check(this.compiled.netlist, { names: Circuit.node_texts(this.compiled) }));
+		this.compiled = compiled || Circuit.compile(this.project, this.path);
+		this.status = this.#status(this.compiled, Topology.check(this.compiled.netlist, { names: Circuit.node_texts(this.compiled.whole) }));
 		this.simulation = null;
 		this.live = null;
 		this.#phases = new Map();
@@ -1179,10 +1309,12 @@ class App {
 		this.#pending_request = null;
 		this.#voltage_peak = 0;
 		this.#overloads = new Map();
+		this.#logic_notes = new Map();
 		Damage.reload();
 		this.#set_scope_window();
 		Scope.clear();
-		if (!this.compiled.netlist.elements.length || this.status.errors.length) {
+		const { netlist } = this.compiled;
+		if ((!netlist.elements.length && !netlist.logic) || this.status.errors.length) {
 			this.#loading = false;
 			Runner.unload();
 			return;
@@ -1213,8 +1345,9 @@ class App {
 	*/
 	static #update() {
 		const circuit = this.document;
-		const compiled = Circuit.compile(circuit);
-		const fresh = Damage.sync(circuit);
+		Blocks.refresh(this.project);
+		const compiled = Circuit.compile(this.project, this.path);
+		const fresh = Damage.sync(compiled);
 		const simulation = this.simulation;
 		const loaded = this.#loaded;
 		const same_run = Boolean(simulation && simulation.now > 0 && !this.#loading && !this.status.failure && loaded && loaded.options === JSON.stringify(circuit.settings.options) && loaded.max_step === circuit.settings.rate / this.#points_per_second);
@@ -1224,7 +1357,7 @@ class App {
 			return;
 		}
 		this.compiled = compiled;
-		this.status = this.#status(compiled, Topology.check(compiled.netlist, { transient: true, names: Circuit.node_texts(compiled) }));
+		this.status = this.#status(compiled, Topology.check(compiled.netlist, { transient: true, names: Circuit.node_texts(compiled.whole) }));
 		if (this.status.errors.length) {
 			this.simulation = null;
 			this.live = null;
@@ -1239,27 +1372,33 @@ class App {
 		}
 		this.#watch_limits(fresh);
 		this.#overloads = new Map();
+		this.#logic_notes = new Map();
 		this.#update_live();
 	}
 
-	// The status pill's errors, warnings and notes for a compiled circuit and its structural check: the check's and the names', the open parts and lone markers, and each part's own rule (valid).
+	// The status pill's errors, warnings and notes for a compiled circuit and its structural check: the check's and the names', the open parts and lone markers, and each part's own rule (valid). What is so in every instance of a block is said of the first (Blocks.flatten, repeats).
 	static #status(compiled, check) {
-		const circuit = this.document;
+		const { whole } = compiled;
+		const again = whole.flat ? whole.flat.repeats : new Set();
+		const open = new Set(whole.open_parts);
 		const notices = [];
-		for (const part of circuit.parts) {
-			if (!compiled.open_parts.includes(part.id)) continue;
+		for (const part of whole.parts) {
+			if (!open.has(part.id) || again.has(part.id)) continue;
 			// On a breadboard with its parasitics on, the end's strip still has a capacitance (Circuit.compile).
-			const little = part.place && circuit.settings.parasitics;
+			const little = part.place && this.project.settings.parasitics;
 			notices.push({ message: part.id + " has an end that reaches no other part and no ground, so " + (little ? "nothing sets its voltage. It is left out of the simulation, with the little current its strip's capacitance could carry." : "no current flows through it. It is left out of the simulation."), parts: [part.id] });
 		}
-		for (const id of compiled.lone) {
-			const name = Parts.net_name(circuit.parts.find((part) => part.id === id));
+		for (const id of whole.lone) {
+			if (again.has(id)) continue;
+			const name = Parts.net_name(whole.simulated.get(id));
 			notices.push({ message: id + (name === null ? '' : " (" + name + ')') + " touches no wire and no part's end, so it connects nothing there.", parts: [id] });
 		}
-		const status = { errors: check.errors, warnings: check.warnings.concat(compiled.name_warnings, compiled.temperature_warnings), notices: notices, failure: null };
-		for (const part of circuit.parts) {
+		const status = { errors: check.errors.concat(whole.bus_problems), warnings: check.warnings.concat(whole.name_warnings, whole.temperature_warnings, whole.block_warnings), notices: notices, failure: null };
+		const undriven = Circuit.undriven_warning(whole);
+		if (undriven) status.warnings.push(undriven);
+		for (const part of whole.simulated.values()) {
 			const definition = Parts.types[part.type];
-			const problem = definition.valid ? definition.valid(part.values) : null;
+			const problem = definition.valid && !again.has(part.id) ? definition.valid(part.values) : null;
 			if (problem) status.errors.push({ message: part.id + ": " + problem, nodes: [], elements: [part.id] });
 		}
 		return status;
@@ -1267,15 +1406,17 @@ class App {
 
 	// What each probe reads, as the simulation sums it (Circuit.probe_terms, roadmap step 3.1): [{ id, terms, unit }], worked out again when the compile or the probes change.
 	static #probe_terms() {
-		const probes = JSON.stringify(this.document.probes);
+		const probes = JSON.stringify(this.project.probes);
+		const { whole } = this.compiled;
 		const cache = this.#terms_cache;
-		if (cache && cache.compiled === this.compiled && cache.probes === probes) return cache.list;
-		const list = this.document.probes.map((probe) => Object.assign({ id: probe.id }, Circuit.probe_terms(this.compiled, this.document, probe)));
-		this.#terms_cache = { compiled: this.compiled, probes: probes, list: list };
+		if (cache && cache.compiled === whole && cache.probes === probes) return cache.list;
+		const list = [];
+		for (const probe of this.project.probes) list.push(Object.assign({ id: probe.id }, Circuit.probe_terms(this.compiled, probe)));
+		this.#terms_cache = { compiled: whole, probes: probes, list: list };
 		return list;
 	}
 
-	// What each probe reads in the latest snapshot, as the scope reads it (Circuit.probe_value): Map(probe id -> value, or null when it reads nothing), or null before a snapshot.
+	// What each probe reads in the latest snapshot, as the scope reads it (Circuit.probe_value): Map(probe id -> value, or null when it reads nothing; of a net of logic or a bus the text of its value, Buses.format), or null before a snapshot.
 	static #probe_values() {
 		const simulation = this.simulation;
 		if (!this.live || !simulation || !this.compiled) return null;
@@ -1283,7 +1424,7 @@ class App {
 		const cache = this.#values_cache;
 		if (cache && cache.simulation === simulation && cache.list === list) return cache.values;
 		const values = new Map();
-		for (const probe of list) values.set(probe.id, Circuit.probe_value(probe.terms, simulation.voltages, simulation.measurements));
+		for (const probe of list) values.set(probe.id, probe.bits ? Buses.format(Circuit.bit_values(probe.bits, simulation)) : Circuit.probe_value(probe.terms, simulation.voltages, simulation.measurements));
 		this.#values_cache = { simulation: simulation, list: list, values: values };
 		return values;
 	}
@@ -1295,7 +1436,7 @@ class App {
 		const kind = probe.kind || "voltage";
 		const value = values.get(probe.id);
 		if (value === null) return kind === "voltage" ? "not connected" : "not simulated";
-		return Units.readout(value, Circuit.probe_units[kind], 4);
+		return typeof value === "string" ? value : Units.readout(value, Circuit.probe_units[kind], 4);
 	}
 
 	// The probes changed: the scope starts again from the present time point, with the new probes, each read from the snapshot as the simulation reads it.
@@ -1306,7 +1447,13 @@ class App {
 		const probes = this.#probe_terms();
 		Runner.set_probes(probes);
 		const simulation = this.simulation;
-		if (simulation && simulation.voltages.length) Scope.sample(simulation.now, new Map(probes.map((probe) => [probe.id, Circuit.probe_value(probe.terms, simulation.voltages, simulation.measurements)])));
+		if (!simulation || !simulation.voltages.length) return;
+		const values = new Map();
+		for (const probe of probes) {
+			const number = probe.bits ? Logic.number(Circuit.bit_values(probe.bits, simulation)) : Circuit.probe_value(probe.terms, simulation.voltages, simulation.measurements);
+			values.set(probe.id, Number.isNaN(number) ? null : number);
+		}
+		Scope.sample(simulation.now, values);
 	}
 
 	/*
@@ -1323,7 +1470,10 @@ class App {
 	// The scope's traces (roadmap step 3.1): each probe's name, unit and colour, in the probes' order; past the fourth colour, dashed.
 	static #scope_traces() {
 		const colors = this.#trace_colors();
-		return this.document.probes.map((probe, index) => ({ id: probe.id, label: Circuit.probe_label(this.compiled, this.document, probe), unit: Circuit.probe_units[probe.kind || "voltage"], color: colors[index % colors.length], dash: index >= colors.length }));
+		const terms = this.compiled ? this.#probe_terms() : [];
+		const traces = [];
+		for (const [index, probe] of this.project.probes.entries()) traces.push({ id: probe.id, label: Circuit.probe_label(this.compiled, this.project, probe), unit: terms.length ? terms[index].unit : Circuit.probe_units[probe.kind || "voltage"], color: colors[index % colors.length], dash: index >= colors.length });
+		return traces;
 	}
 
 	// An exported file's name: the circuit's, what it holds (scope, sweep) and the date, as circuit_name_scope_2026-12-21.csv.
@@ -1385,7 +1535,9 @@ class App {
 		const setup = this.document.sweep;
 		const active = column.contains(document.activeElement) ? document.activeElement.dataset.sweep || null : null;
 		column.replaceChildren();
-		const traceable = this.document.parts.filter((part) => Curves.traceable(part));
+		const traceable = [];
+		for (const part of compiled.whole.parts)
+			if (Curves.traceable(part)) traceable.push(part);
 		const whats = [['', "The circuit, a DC sweep"]].concat(traceable.map((part) => [part.id, part.id + "'s I–V curve (" + Parts.types[part.type].label + ')']));
 		if (setup.trace && !traceable.some((part) => part.id === setup.trace.part)) whats.push([setup.trace.part, setup.trace.part + "'s I–V curve (not in the circuit)"]);
 		column.append(this.#sweep_select("Sweep", "what", whats, setup.trace ? setup.trace.part : '', (value) => this.#sweep_what(value)));
@@ -1480,12 +1632,12 @@ class App {
 
 	// Sweep: the circuit, or a part's I–V curve (value: its id). The setup left is put aside, so going back finds it as it was.
 	static #sweep_what(value) {
-		const part = value ? this.document.parts.find((item) => item.id === value) : null;
+		const part = value ? this.compiled.whole.simulated.get(value) : null;
 		if (value && !part) return;
 		this.#put_sweep_aside();
 		const aside = this.#sweep.aside;
 		this.document.sweep = part ? (aside.trace && aside.trace.trace.part === part.id ? aside.trace : Curves.default_trace(part)) : aside.sweep || Curves.default_sweep(this.document, this.compiled);
-		Plot.cursor = null;
+		this.#sweep_plot.cursor = null;
 		this.#sweep_changed(true);
 		this.#mark_trace_buttons();
 	}
@@ -1498,8 +1650,10 @@ class App {
 		else this.#sweep.aside.sweep = setup;
 	}
 
-	// A part's I–V curve, from its panel (Panel.js, roadmap step 3.3): the curve tracer for it, in the sweep surface.
-	static #open_trace(part) {
+	// A part's I–V curve, from its panel (Panel.js, roadmap step 3.3): the curve tracer for it, in the sweep surface; inside a block, for the one of the instance that is open.
+	static #open_trace(chosen) {
+		const part = this.compiled && this.compiled.simulated.get(chosen.id);
+		if (!part) return;
 		const setup = this.document.sweep;
 		if (!(setup && setup.trace && setup.trace.part === part.id)) {
 			this.#put_sweep_aside();
@@ -1507,7 +1661,7 @@ class App {
 			this.document.sweep = aside.trace && aside.trace.trace.part === part.id ? aside.trace : Curves.default_trace(part);
 			this.#pristine = false;
 			this.#schedule_save(true);
-			Plot.cursor = null;
+			this.#sweep_plot.cursor = null;
 		}
 		Surfaces.open("sweep");
 		this.#update_chrome();
@@ -1535,7 +1689,7 @@ class App {
 	}
 
 	/*
-		Runs the sweep where the simulation runs (Runner.sweep), when the setup can run (Curves.plan), and a DC sweep of
+		Runs the sweep where the simulation runs (Runner.run), when the setup can run (Curves.plan), and a DC sweep of
 		the circuit only while the circuit has no error. Only the answer to the latest request is drawn.
 	*/
 	static #run_sweep() {
@@ -1551,7 +1705,7 @@ class App {
 		}
 		Object.assign(state, { problem: null, running: true });
 		this.#show_sweep_status();
-		Runner.sweep(planned.plan).then((result) => {
+		Runner.run("sweep", planned.plan).then((result) => {
 			if (sequence !== state.sequence) return;
 			Object.assign(state, { running: false, view: planned.view, result: result });
 			this.#show_sweep();
@@ -1567,16 +1721,22 @@ class App {
 		const state = this.#sweep;
 		this.#show_sweep_status();
 		if (!state.view || !state.result) {
-			Plot.show({ x: { label: '', unit: "none", log: false }, traces: [], curves: [], note: state.running ? "Sweeping…" : state.problem ? "Nothing swept: see the setup." : '' });
+			this.#sweep_plot.show({ x: { label: '', unit: "none", log: false }, traces: [], curves: [], note: state.running ? "Sweeping…" : state.problem ? "Nothing swept: see the setup." : '' });
 			return;
 		}
 		const colors = this.#trace_colors();
 		const view = state.view;
-		const traces = view.traces.map((trace) => {
-			const index = view.trace ? 0 : Math.max(0, this.document.probes.findIndex((probe) => probe.id === trace.id));
-			return { id: trace.id, label: trace.label, unit: trace.unit, color: colors[index % colors.length], dash: index >= colors.length };
-		});
-		Plot.show({ x: view.x, traces: traces, curves: Curves.curves(view, state.result), note: '' });
+		const traces = [];
+		for (const trace of view.traces) {
+			let index = 0;
+			for (const [place, probe] of this.project.probes.entries()) {
+				if (view.trace || probe.id !== trace.id) continue;
+				index = place;
+				break;
+			}
+			traces.push({ id: trace.id, label: trace.label, unit: trace.unit, color: colors[index % colors.length], dash: index >= colors.length });
+		}
+		this.#sweep_plot.show({ x: view.x, traces: traces, curves: Curves.curves(view, state.result), note: '' });
 	}
 
 	// What the sweep took, or why it cannot run or where it stopped, under its setup.
@@ -1617,9 +1777,296 @@ class App {
 		}
 		const name = this.#export_name("sweep", kind);
 		if (kind === "csv") this.#download(new Blob([Curves.csv(state.view, state.result)], { type: "text/csv" }), name);
-		else Plot.png().then((blob) => {
+		else this.#sweep_plot.png().then((blob) => {
 			if (blob) this.#download(blob, name);
 		});
+	}
+
+	/*
+		The gate measurements' surface (roadmap step 6.2; Gates.js, GateTest.js), in the bottom place, as the sweep's: the
+		setup at its left, the plot, and at its right its traces, what its cursor reads and the results, each with its
+		definition behind an ⓘ. It measures when it opens, after every change of its setup and after every edit of the
+		circuit while it is open. Its setup is a test bench's, no part of the circuit, so it is not saved with it.
+	*/
+	static #open_gate(part) {
+		this.#gate.part = Blocks.full(this.path, part.id);
+		Object.assign(this.#gate, { plan: null, result: null, problem: null, unmade: null });
+		this.#gate_plot.cursor = null;
+		Surfaces.open("gate");
+		this.#update_chrome();
+		this.#mark_gate_buttons();
+	}
+
+	static #gate_title() {
+		const found = this.#gate_instance();
+		return found ? found.block.name + ", " + this.#gate.part : "Gate measurements";
+	}
+
+	// The instance measured, as it is now: { block, type, overrides }, the values it is given from around it too, or null once it is gone or is no gate any more.
+	static #gate_instance() {
+		const place = this.#gate.part ? Blocks.locate(this.project, this.#gate.part) : null;
+		const block = place && Blocks.is(place.part) ? Blocks.of(this.project, place.part) : null;
+		if (!block || Gates.problem(this.project.blocks, block)) return null;
+		return { block: block, type: place.part.type, overrides: Blocks.overrides(this.project, this.#gate.part) };
+	}
+
+	// The setup of the instance's block, as left before or as Gates.setup gives it, its pins those the block still has. One object for each block, which the setup's fields change.
+	static #gate_conditions(block) {
+		const { setups } = this.#gate;
+		const setup = setups.get(block.id) || Gates.setup(this.project.blocks, block);
+		const { inputs, outputs } = Gates.roles(this.project.blocks, block);
+		if (!inputs.includes(setup.input)) setup.input = inputs[0];
+		if (!outputs.includes(setup.output)) setup.output = outputs[0];
+		setups.set(block.id, setup);
+		return setup;
+	}
+
+	// Its setup, drawn again and measured.
+	static #render_gate(body = null, surface = null) {
+		const state = this.#gate;
+		if (body) {
+			body.classList.add("sweep_body");
+			body.append(this.#elements.gate_box);
+			state.surface = surface;
+		}
+		if (state.surface) state.surface.title(this.#gate_title());
+		const column = this.#elements.gate_setup;
+		const found = this.#gate_instance();
+		const active = column.contains(document.activeElement) ? document.activeElement.dataset.sweep || null : null;
+		column.replaceChildren();
+		if (!found) {
+			state.sequence++;
+			Object.assign(state, { running: false, plan: null, result: null, problem: state.part ? state.part + " is not in this circuit as a block with an input and an output any more." : "Select a block with an input and an output, and press Measure in its panel." });
+			this.#show_gate();
+			return;
+		}
+		const setup = this.#gate_conditions(found.block);
+		const roles = Gates.roles(this.project.blocks, found.block);
+		const changed = (key) => (value) => {
+			setup[key] = value;
+			this.#schedule_gate(0);
+		};
+		const pins = (names) => {
+			const options = [];
+			for (const name of names) options.push([name, name]);
+			return options;
+		};
+		const number = (label, key, unit, info) => {
+			const field = this.#number_field(label, setup[key], unit, (value) => value > 0, changed(key), info);
+			field.querySelector("input").dataset.sweep = "gate." + key;
+			return field;
+		};
+		column.append(
+			this.#sweep_select("Switching", "gate.input", pins(roles.inputs), setup.input, changed("input")),
+			this.#sweep_select("Output", "gate.output", pins(roles.outputs), setup.output, changed("output")),
+			number("Supply", "supply", "volt", "The supply's voltage, and a high input's."),
+			number("Input edge", "slope", "second", "The time the input takes from 10 % to 90 % of the supply. 6 ns is what the 74HC family's datasheets test with."),
+			number("Load", "load", "farad", "A capacitor from the output to ground, the inputs and wires it drives. 50 pF is what the 74HC family's datasheets test with."),
+			this.#sweep_select("Show", "gate.show", [["curve", "Transfer curve"], ["fall", "Output falling"], ["rise", "Output rising"], ["table_fall", "Delay table, falling"], ["table_rise", "Delay table, rising"]], state.show, (value) => {
+				state.show = value;
+				this.#gate_plot.cursor = null;
+				this.#show_gate();
+			})
+		);
+		const status = this.#make('p', { class: "sweep_status", role: "status" }, []);
+		state.status = status;
+		const again = this.#button("Measure again", () => this.#schedule_gate(0), "Runs the measurements again");
+		const csv = this.#button("CSV", () => this.#export_gate("csv"), "The results, the transfer curve, both edges and the timing tables as CSV, in SI units, full precision");
+		const png = this.#button("PNG", () => this.#export_gate("png"), "The plot as PNG, with its traces' names");
+		column.append(status, this.#make("div", { class: "row" }, [again, csv, png]), ...this.#render_tables());
+		const back = active ? column.querySelector("[data-sweep=\"" + active + "\"]") : null;
+		if (back) back.focus({ preventScroll: true });
+		this.#show_gate();
+		this.#schedule_gate(body ? 0 : undefined);
+	}
+
+	static #schedule_gate(delay = this.#sweep_delay) {
+		clearTimeout(this.#gate.timer);
+		this.#gate.timer = setTimeout(() => this.#run_gate(), delay);
+	}
+
+	// Measures where the simulation runs (Runner.run). Only the answer to the latest request is shown.
+	static #run_gate() {
+		const state = this.#gate;
+		const found = this.#gate_instance();
+		if (!Surfaces.is_open("gate") || !found) return;
+		const setup = this.#gate_conditions(found.block);
+		const sequence = ++state.sequence;
+		const made = Gates.plan(this.project, found, setup);
+		if (made.problem) {
+			Object.assign(state, { problem: made.problem, plan: null, result: null, running: false });
+			this.#show_gate();
+			return;
+		}
+		Object.assign(state, { problem: null, running: true });
+		this.#show_gate_status();
+		Runner.run("measure", made.plan).then((result) => {
+			if (sequence !== state.sequence) return;
+			Object.assign(state, { running: false, plan: made.plan, result: result, setup: Object.assign({}, setup) });
+			this.#show_gate();
+		}, (error) => {
+			if (sequence !== state.sequence) return;
+			Object.assign(state, { running: false, plan: null, result: null, problem: "It could not be measured: " + (error && error.message ? error.message : String(error)) });
+			this.#show_gate();
+		});
+	}
+
+	// The plot, the results and the status of the last measurement.
+	static #show_gate() {
+		const state = this.#gate;
+		this.#show_gate_status();
+		this.#show_tables();
+		const list = this.#elements.gate_results;
+		list.replaceChildren();
+		const found = state.show.startsWith("table") ? this.#gate_instance() : null;
+		let view = null;
+		if (found) view = found.block.timing ? Gates.table_view(found.block.timing, this.#gate_conditions(found.block), state.show) : { x: { label: '', unit: "none", log: false }, traces: [], curves: [], note: "No timing tables yet: make them under the setup." };
+		else if (state.result) view = Gates.view(state.setup, state.result, state.show);
+		else view = { x: { label: '', unit: "none", log: false }, traces: [], curves: [], note: state.running ? "Measuring…" : state.problem ? "Nothing measured: see the setup." : '' };
+		const colors = this.#trace_colors();
+		// A trace keeps its colour whatever else shows.
+		for (const trace of view.traces) trace.color = colors[{ output: 0, input: 1, supply: 2, delay: 0, transition: 1 }[trace.id]];
+		this.#gate_plot.show(view);
+		if (!state.result) return;
+		const { groups, note } = Gates.rows(state.result);
+		for (const { heading, rows } of groups) {
+			if (!rows.length) continue;
+			list.append(this.#make("h3", {}, [heading]));
+			for (const row of rows) {
+				const explained = this.#info({ key: "gate." + row.key, label: row.label.toLowerCase(), text: row.info });
+				list.append(this.#make("div", { class: "scope_measure" }, [this.#make("span", {}, [this.#subscripted(row.symbol), ' ' + row.label.toLowerCase()]), this.#make("output", {}, [row.text]), explained.button]), explained.box);
+			}
+		}
+		if (note) list.append(this.#make('p', { class: "sweep_status" }, [note]));
+	}
+
+	// A quantity's symbol with what follows its underscore set below the line: V_IL.
+	static #subscripted(symbol) {
+		const at = symbol.indexOf('_');
+		if (at < 0) return this.#make("var", {}, [symbol]);
+		return this.#make("var", {}, [symbol.slice(0, at), this.#make("sub", {}, [symbol.slice(at + 1)])]);
+	}
+
+	// Under the setup: what the other inputs are held at, or why nothing could be measured or where it stopped.
+	static #show_gate_status() {
+		const state = this.#gate;
+		const element = state.status;
+		if (!element) return;
+		let text = '';
+		if (state.running) text = "Measuring…";
+		else if (state.problem) text = state.problem;
+		else if (state.result) {
+			const held = Gates.held(state.plan, state.result);
+			text = state.result.failure || "Measured" + (held ? " with " + held : '') + ", " + (state.result.inverting ? "inverting" : "not inverting") + '.';
+		}
+		if (element.textContent !== text) element.textContent = text;
+		element.classList.toggle("problem", Boolean(!state.running && (state.problem || (state.result && state.result.failure))));
+	}
+
+	/*
+		Under the setup, a block's timing tables (roadmap step 6.4): what they are for, and the button that makes them, which is
+		the one that stops while they are made. The lines stay the same elements, so a press or the focus on the button outlasts a step.
+	*/
+	static #render_tables() {
+		const explained = this.#info({ key: "gate.tables", label: "timing tables", text: "Making them measures the block over a grid of input edges and loads, each input on its own, at the supply above and the circuit's temperature. The block keeps them, one undo step, and saved files have them. An instance whose panel says Runs as: Gate level then runs from them, 20 to 80 times faster than its transistors, with delays within 3 % for CMOS and 5 % for bipolar gates while one input changes at a time." });
+		const head = this.#make("div", { class: "section_head" }, [this.#make("h2", {}, ["Timing tables"]), explained.button]);
+		const status = this.#make('p', { class: "sweep_status", role: "status" }, []);
+		const button = this.#button("Make timing tables", () => this.#press_tables());
+		this.#gate.tables = { status: status, button: button };
+		return [head, explained.box, status, this.#make("div", { class: "row" }, [button])];
+	}
+
+	static #show_tables() {
+		const { tables, making, unmade } = this.#gate;
+		const found = this.#gate_instance();
+		if (!tables || !found) return;
+		const { timing } = found.block;
+		let text = "None yet, so it runs as its transistors.";
+		if (making) text = (making.done + 1) + " of " + making.total + ": " + making.about.charAt(0).toLowerCase() + making.about.slice(1) + '.';
+		else if (unmade) text = unmade;
+		else if (timing && GateBlocks.print(this.project, found.block) !== timing.print) text = "Made before the circuit in the block was changed: make them again.";
+		else if (timing) text = "Made at " + Units.format(timing.supply, "volt") + " and " + Units.format(timing.temperature, "celsius") + '.';
+		if (tables.status.textContent !== text) tables.status.textContent = text;
+		tables.status.classList.toggle("problem", Boolean(!making && unmade));
+		tables.button.textContent = making ? "Stop" : timing ? "Make them again" : "Make timing tables";
+	}
+
+	static #press_tables() {
+		const state = this.#gate;
+		if (!state.making) {
+			this.#make_tables();
+			return;
+		}
+		state.making = null;
+		state.unmade = null;
+		this.#show_tables();
+	}
+
+	// Makes the timing tables of the block that is measured (Gates.characterize), each step where the simulation runs, which goes on between them; then the block has them, one undo step, unless it was stopped, the block has changed or another circuit is open by then.
+	static async #make_tables() {
+		const state = this.#gate;
+		const found = this.#gate_instance();
+		if (!found) return;
+		const { id } = found.block;
+		const making = { block: id, about: "The first step", done: 0, total: 1 };
+		Object.assign(state, { making: making, unmade: null });
+		this.#show_tables();
+		const work = Gates.characterize(this.project, found.type, this.#gate_conditions(found.block).supply);
+		let turn = null;
+		try {
+			turn = work.next();
+			while (!turn.done) {
+				const { step, about, done, total } = turn.value;
+				Object.assign(making, { about: about, done: done, total: total });
+				this.#show_tables();
+				const answer = await Runner.run("timing", step);
+				if (state.making !== making) return;
+				turn = work.next(answer);
+			}
+			// Not under a finger that drags something.
+			while (this.#busy()) await new Promise((resolve) => setTimeout(resolve, 100));
+		}
+		catch (error) {
+			turn = { value: { problem: "The tables could not be made: " + (error && error.message ? error.message : String(error)) } };
+		}
+		if (state.making !== making) return;
+		state.making = null;
+		const { timing, problem } = turn.value;
+		const block = Blocks.find(this.project, id);
+		if (problem) state.unmade = "No tables. " + problem;
+		else if (!block || GateBlocks.print(this.project, block) !== timing.print) state.unmade = "The circuit in the block was changed while its tables were made: make them again.";
+		else {
+			Editor.remember();
+			block.timing = timing;
+			this.changed("edit");
+		}
+		this.#show_gate();
+	}
+
+	// The results as a file: CSV (Gates.csv) or the plot as PNG, named after the circuit.
+	static #export_gate(kind) {
+		const state = this.#gate;
+		if (!state.result) {
+			this.#toast("Nothing measured to export yet.");
+			return;
+		}
+		const name = this.#export_name("gate", kind);
+		const found = this.#gate_instance();
+		if (kind === "csv") this.#download(new Blob([Gates.csv(this.#gate_title(), state.setup, state.plan, state.result, found ? found.block.timing : null)], { type: "text/csv" }), name);
+		else this.#gate_plot.png().then((blob) => {
+			if (blob) this.#download(blob, name);
+		});
+	}
+
+	// The panel's button, pressed while its instance is the one measured: marked in place, as the I–V curve's (#mark_trace_buttons).
+	static #mark_gate_buttons() {
+		const body = Surfaces.body("selection");
+		for (const button of body ? body.querySelectorAll("button[data-gate]") : []) {
+			const on = Surfaces.is_open("gate") && this.#gate.part === button.dataset.gate;
+			button.setAttribute("aria-pressed", String(on));
+			button.classList.toggle("on", on);
+			button.textContent = on ? "Shown in the measurements" : "Measure it";
+		}
 	}
 
 	// Every answer of the present circuit from the simulation (Runner.js): a snapshot (Simulation.js), or an error.
@@ -1631,7 +2078,7 @@ class App {
 			this.#take_samples(message);
 			Scope.prune();
 			// So do the ratings that were passed (roadmap step 5.3).
-			if (Damage.take(this.document, message.passed, this.running || message.command === "advance")) {
+			if (this.compiled && Damage.take(this.compiled, message.passed, this.running || message.command === "advance")) {
 				this.#render_status();
 				this.request_draw();
 			}
@@ -1649,7 +2096,8 @@ class App {
 			this.request_draw();
 			return;
 		}
-		this.simulation = { now: message.now, stats: message.stats, voltages: message.voltages, measurements: message.measurements };
+		this.simulation = { now: message.now, stats: message.stats, voltages: message.voltages, measurements: message.measurements, logic: message.logic };
+		this.#note_logic(message.logic);
 		for (const voltage of message.voltages) this.#voltage_peak = Math.max(this.#voltage_peak, Math.abs(voltage));
 		if (message.command === "advance" && request !== this.#pending_request) {
 			this.#pending_values = false;
@@ -1706,7 +2154,10 @@ class App {
 		this.#pending_request = this.#request;
 	}
 
-	// Every part's reading, its rating checks and the wire currents, from the latest snapshot.
+	/*
+		Every part's reading, its rating checks and the wire currents, from the latest snapshot: the readings and issues of the
+		open sheet, by its own ids (#sheet_readings). The breadboard's ratings are watched whatever sheet is open.
+	*/
 	static #update_live() {
 		const simulation = this.simulation;
 		if (!simulation) {
@@ -1723,24 +2174,62 @@ class App {
 				return { voltage: measurements[index * 3], current: measurements[index * 3 + 1], power: measurements[index * 3 + 2], second: measurements[measurements.length / 4 * 3 + index] };
 			}
 		};
+		const { whole } = this.compiled;
 		const readings = new Map();
 		const issues = new Map();
-		for (const part of this.document.parts) {
-			const elements = this.compiled.part_elements.get(part.id);
-			if (!elements) continue;
+		for (const part of whole.parts) {
+			const digital = Parts.is_logic(part);
+			const elements = whole.part_elements.get(part.id) || [];
+			if (!elements.length && !digital) continue;
 			const volts = [];
-			for (const node of this.compiled.part_nodes.get(part.id)) volts.push(node > 0 ? simulation.voltages[node] : 0);
-			const reading = Parts.reading(part, results, elements, volts);
+			for (const node of whole.part_nodes.get(part.id) || []) volts.push(node > 0 ? simulation.voltages[node] : 0);
+			const reading = Parts.reading(part, results, elements, volts, digital ? Circuit.logic_values(whole, part.id, simulation) : null);
 			readings.set(part.id, reading);
 			const found = Parts.checks(part, reading);
 			if (found.length) issues.set(part.id, found);
 		}
 		const voltage = (node) => node > 0 ? simulation.voltages[node] : 0;
+		const sheet = this.#sheet_readings(this.compiled, readings, issues, voltage);
 		// The currents in the breadboard's leads and jumpers (roadmap step 5.1), and what they and the voltages ask of it.
-		const bench = this.compiled.bench;
-		const bench_flows = bench ? Breadboard.flows(bench, readings, results.measure) : null;
-		this.live = { readings: readings, issues: issues, flows: Circuit.flows(this.compiled, readings), bench_flows: bench_flows, voltage: voltage };
-		if (bench && this.document.boards.length) this.#note_overloads(Breadboard.overloads(this.document, bench, bench_flows, voltage));
+		const bench = whole.bench;
+		const outside = this.path && bench ? this.#sheet_readings(Circuit.at(whole, ''), readings, issues, voltage) : sheet;
+		const bench_flows = bench ? Breadboard.flows(bench, outside.readings, results.measure) : null;
+		// The value of a net of logic or a bus (roadmap step 6.3), its bits' from the lowest, by its group; null for any other net.
+		const signals = new Map();
+		const signal = (group) => {
+			if (!whole.signals.has(group)) return null;
+			if (!signals.has(group)) signals.set(group, Circuit.bit_values(whole.signals.get(group).bits, simulation));
+			return signals.get(group);
+		};
+		this.live = { readings: sheet.readings, issues: sheet.issues, flows: Circuit.flows(this.compiled, sheet.readings, Circuit.supply_currents(whole, simulation)), bench_flows: this.path ? null : bench_flows, voltage: voltage, signal: signal, floating: Circuit.floating_nodes(whole, simulation) };
+		if (bench && this.project.boards.length) this.#note_overloads(Breadboard.overloads(this.project, bench, bench_flows, voltage));
+	}
+
+	/*
+		The readings on a sheet (compiled: Circuit.at's), by the ids there (roadmap step 6.1): its parts', from those of every
+		simulated part by their paths; and its instances', { volts, terminals, power }: each pin's voltage, the current into it,
+		null where it is not determined, and the power that the parts inside absorb together. issues the same way, an instance
+		with those of all that is inside it.
+	*/
+	static #sheet_readings(compiled, all, all_issues, voltage) {
+		if (!compiled.whole.flat) return { readings: all, issues: all_issues };
+		const { voltages, measurements } = this.simulation;
+		const readings = new Map();
+		const issues = new Map();
+		for (const [id, part] of compiled.simulated)
+			if (all.has(part.id)) readings.set(id, all.get(part.id));
+		for (const [id, { pins, power }] of compiled.instances) {
+			const volts = [];
+			for (const node of compiled.part_nodes.get(id)) volts.push(node < 0 ? null : voltage(node));
+			const terminals = [];
+			for (const terms of pins) terminals.push(terms ? Circuit.probe_value(terms, voltages, measurements) || 0 : null);
+			readings.set(id, { voltage: 0, current: terminals.length ? terminals[0] : 0, power: Circuit.probe_value(power, voltages, measurements) || 0, terminals: terminals, volts: volts });
+		}
+		for (const [name, list] of all_issues) {
+			const id = Circuit.on_sheet(compiled, name);
+			if (id !== null) issues.set(id, (issues.get(id) || []).concat(list));
+		}
+		return { readings: readings, issues: issues };
 	}
 
 	// Keeps each rating of the breadboard that is passed, at its worst, until the next edit (#overloads). The status pill is drawn again for a new one; an open list reads the others (#render_status_list).
@@ -1750,6 +2239,21 @@ class App {
 			const kept = this.#overloads.get(issue.key);
 			if (!kept) fresh = true;
 			if (!kept || issue.value > kept.value) this.#overloads.set(issue.key, issue);
+		}
+		if (fresh) this.#render_status();
+	}
+
+	// Keeps what a snapshot of the gate-level engine tells (Simulation.js's logic), and draws the status pill again for something new.
+	static #note_logic(logic) {
+		if (!logic) return;
+		const found = [];
+		for (const warning of logic.warnings) found.push([warning.part + ' ' + warning.rule + ' ' + warning.pin, { title: "Timing", message: LogicParts.warning_text(this.compiled.whole.simulated.get(warning.part), warning), elements: [warning.part] }]);
+		for (const id of logic.floating) found.push(["floats " + id, { title: "Floating input", message: "Nothing holds the wire at " + id + ", so it floats and the input reads X, never 0 or 1. Give it a pull-up or a pull-down resistor.", elements: [id] }]);
+		let fresh = false;
+		for (const [key, note] of found) {
+			if (this.#logic_notes.has(key)) continue;
+			this.#logic_notes.set(key, note);
+			fresh = true;
 		}
 		if (fresh) this.#render_status();
 	}
@@ -1808,6 +2312,7 @@ class App {
 			// A part of more terminals: a phase for each lead, moving with the current into that terminal (Parts.leads).
 			if (reading.terminals) {
 				reading.terminals.forEach((current, terminal) => {
+					if (current === null) return;
 					const key = 'p' + id + '/' + terminal;
 					this.#phases.set(key, ((this.#phases.get(key) || 0) + current / scale * elapsed) % 1);
 				});
@@ -1828,7 +2333,10 @@ class App {
 		const highlight = { parts: new Map(), nodes: new Map() };
 		for (const [list, color] of [[this.status.warnings, "warn"], [this.status.errors, "danger"]]) {
 			for (const item of list) {
-				for (const id of item.elements || []) highlight.parts.set(String(id).split('.')[0], color);
+				for (const element of item.elements || []) {
+					const id = this.compiled ? Circuit.on_sheet(this.compiled, element) : null;
+					if (id !== null) highlight.parts.set(id, color);
+				}
 				for (const node of item.nodes || []) highlight.nodes.set(node, color);
 			}
 		}
@@ -1837,14 +2345,17 @@ class App {
 		const compiled = editing ? null : this.compiled;
 		if (!this.#junctions || this.#junctions.compiled !== compiled) this.#junctions = { compiled: compiled, marks: editing || compiled ? Circuit.junctions(this.document, compiled) : null };
 		const damaged = new Map();
-		for (const id of Damage.ids()) damaged.set(id, true);
+		for (const name of Damage.ids()) {
+			const id = this.compiled ? Circuit.on_sheet(this.compiled, name) : null;
+			if (id !== null) damaged.set(id, true);
+		}
 		const net = editing ? null : this.#net();
 		// On a phone the view controls sit at the bottom left of the free area too, and in a short window the view switch: the legend goes above them.
 		let legend_lift = 0;
 		if (Surfaces.compact) legend_lift += this.#elements.view_pill.offsetHeight + 8;
 		if (Surfaces.short) legend_lift += this.#elements.view_switch.offsetHeight + 8;
 		const scene = {
-			document: this.document,
+			document: this.#drawn(),
 			compiled: compiled,
 			live: editing ? null : this.live,
 			selection: Editor.selection,
@@ -1891,6 +2402,21 @@ class App {
 		this.#place_action_bar();
 	}
 
+	// The open sheet as it is drawn: a part that the open instance gives values of its own shows them, as its readings are with them (roadmap step 6.1).
+	static #drawn() {
+		const sheet = this.document;
+		if (!this.path || !this.compiled) return sheet;
+		let parts = null;
+		for (let index = 0; index < sheet.parts.length; index++) {
+			const part = sheet.parts[index];
+			const simulated = this.compiled.simulated.get(part.id);
+			if (!simulated || simulated.type !== part.type || JSON.stringify(simulated.values) === JSON.stringify(part.values)) continue;
+			parts = parts || sheet.parts.slice();
+			parts[index] = Object.assign({}, part, { values: simulated.values });
+		}
+		return parts ? Object.create(sheet, { parts: { value: parts } }) : sheet;
+	}
+
 	// The dashed lines of the schematic, the connections only the breadboard has (roadmap step 5.1), or null: with nothing on a breadboard there are none.
 	static #drawn_missing() {
 		if (!Breadboard.in_use(this.document)) return null;
@@ -1923,7 +2449,7 @@ class App {
 		// A touched hole by its name; of a strip that nothing is on, only that.
 		const words = [];
 		if (on_bench && placed.name) words.push(placed.name);
-		if (node !== undefined || !words.length) words.push(this.#group_name(group, node) + this.#voltage_text(node));
+		if (node !== undefined || !words.length) words.push(this.#group_name(group, node) + this.#net_value(group, node));
 		const text = words.join("  ·  ");
 		// Every ground net is one, as the dashed lines have it.
 		const dashed = node === 0 ? "ground" : group;
@@ -1934,9 +2460,13 @@ class App {
 		};
 	}
 
-	// A node's voltage after its net's name in a label, or nothing when it has none.
-	static #voltage_text(node) {
-		return node >= 0 && this.live ? "  " + Units.readout(this.live.voltage(node), "volt", 4) : '';
+	// What a net has, after its name in a label: a node's voltage, the value of a net of logic or a bus (roadmap step 6.3), or nothing.
+	static #net_value(group, node) {
+		if (!this.live) return '';
+		const bits = this.live.signal(group);
+		if (bits) return "  " + Buses.format(bits);
+		if (this.live.floating.has(node)) return "  floats";
+		return node >= 0 ? "  " + Units.readout(this.live.voltage(node), "volt", 4) : '';
 	}
 
 	// What of the schematic is on a net: { wires: Set of wire ids, pins: [[x, y]], the part ends on it }.
@@ -1987,7 +2517,11 @@ class App {
 			if (found === undefined || found < 0) return null;
 			return this.live ? this.live.voltage(found) : NaN;
 		};
+		// A net of logic has a value and no voltage (roadmap step 6.3).
+		const signal = (mark) => this.live && this.compiled ? this.live.signal(this.compiled.group_of.get(mark.key)) : null;
 		const text = (mark) => {
+			const bits = signal(mark);
+			if (bits) return Buses.format(bits);
 			const value = voltage(mark);
 			return value === null ? "not connected" : Units.readout(value, "volt", 4);
 		};
@@ -1997,7 +2531,7 @@ class App {
 			lines.b = "B " + text(measure.b);
 			const a = voltage(measure.a);
 			const b = voltage(measure.b);
-			lines.between = "A − B " + (a === null || b === null ? "not connected" : Units.readout(a - b, "volt", 4));
+			lines.between = "A − B " + (signal(measure.a) || signal(measure.b) ? "has no voltage" : a === null || b === null ? "not connected" : Units.readout(a - b, "volt", 4));
 		}
 		for (const part of parts) {
 			const reading = this.live ? this.live.readings.get(part.id) : null;
@@ -2062,9 +2596,15 @@ class App {
 	// The same from the net's group (Circuit.compile's group_of) and its node.
 	static #group_name(group, node) {
 		const names = Circuit.name_text(this.compiled.names.get(group));
-		const number = node === undefined || node < 0 ? "not connected" : node === 0 ? "ground, node 0" : "node " + node;
+		const signal = this.compiled.signals.get(group);
+		const number = signal ? this.#signal_name(signal) : node === undefined || node < 0 ? "not connected" : node === 0 ? "ground, node 0" : "node " + node;
 		if (names) return names + " (" + number + ')';
 		return node === 0 ? "ground (node 0)" : number;
+	}
+
+	// A net of logic by its number in the gate-level engine, as nodes are, or a bus by its width.
+	static #signal_name({ width, bits }) {
+		return width > 1 ? width + "-bit bus" : "logic net " + bits[0].net;
 	}
 
 	/*
@@ -2112,8 +2652,10 @@ class App {
 			const near = Math.hypot(grid[0] * Board.grid - this.#hover_world.x, grid[1] * Board.grid - this.#hover_world.y) < 8 / Board.view.zoom;
 			const key = Circuit.key(grid[0], grid[1]);
 			const node = near ? this.compiled.node_of.get(key) : undefined;
-			const names = Circuit.name_text(this.compiled.names.get(this.compiled.group_of.get(key)));
-			if (node !== undefined && node >= 0) parts.push("pointer: " + (names ? names + ", " : '') + Units.readout(this.live.voltage(node), "volt", 4));
+			const group = this.compiled.group_of.get(key);
+			const names = Circuit.name_text(this.compiled.names.get(group));
+			const value = node === undefined ? '' : this.#net_value(group, node).trim();
+			if (value) parts.push("pointer: " + (names ? names + ", " : '') + value);
 		}
 		const readout = parts.join("  ·  ");
 		if (elements.readout.textContent !== readout) elements.readout.textContent = readout;
@@ -2155,9 +2697,47 @@ class App {
 			button.classList.toggle("on", on);
 			button.setAttribute("aria-pressed", String(on));
 		}
-		elements.empty.hidden = !Views.shows("schematic") || this.document.parts.length > 0 || this.document.wires.length > 0;
+		this.#render_path();
 		this.bench_card();
 		this.tool_changed();
+	}
+
+	/*
+		Where the open sheet is (roadmap step 6.1), under the circuit's name while a block is open: a way back up, the circuit, then
+		each instance on the way with its block, each a button but the last, which says how many instances an edit changes.
+	*/
+	static #render_path() {
+		const bar = this.#elements.sheet_path;
+		const trail = this.path ? Blocks.trail(this.project, this.path) || [] : [];
+		const last = trail.length ? trail[trail.length - 1] : null;
+		const count = last ? Blocks.copies(this.project, last.block.id) : 0;
+		const steps = [];
+		for (const step of trail) steps.push([step.path, step.block.name]);
+		const idle = Boolean(last && this.compiled && this.compiled.idle);
+		const text = JSON.stringify([this.record ? this.record.name : '', steps, count, idle]);
+		if (text === this.#path_text) return;
+		this.#path_text = text;
+		bar.replaceChildren();
+		bar.hidden = !last;
+		// No breadboard for a block: the view switch comes back with the circuit.
+		this.#elements.view_switch.hidden = Boolean(last);
+		if (last) {
+			const up = this.#make("button", { type: "button", class: "icon", "aria-label": "Up one level", "data-hint": "Up one level · Esc" }, []);
+			up.innerHTML = this.#svg("back");
+			up.addEventListener("click", () => this.close_sheet());
+			bar.append(up);
+			const step = (label, path) => {
+				const button = this.#button(label, () => this.open_sheet(path));
+				button.classList.add("around");
+				bar.append(button, this.#make("span", { class: "around", "aria-hidden": "true" }, ['›']));
+			};
+			step(this.record ? this.record.name : "Circuit", '');
+			for (const { path, part, block } of trail.slice(0, -1)) step(part.id + "  ·  " + block.name, path);
+			const about = count === 1 ? "One instance of this block is in the circuit" : count + " instances of this block are in the circuit: an edit here changes each of them";
+			bar.append(this.#make("span", { class: "open_sheet", "aria-current": "page", title: about }, [last.part.id + "  ·  " + last.block.name + (count > 1 ? "  ×" + count : '')]));
+			if (idle) bar.append(this.#make("span", { class: "idle_sheet", title: "It runs at the gate level, from its block's timing tables, in place of these parts" }, ["not simulated"]));
+		}
+		Surfaces.layout();
 	}
 
 	// The breadboard's card, until there is a board: with parts waiting beside it, what to do with them. Its height, with a gap under it, which fitting keeps what waits out of (Views.fit); 0 when it does not show.
@@ -2285,6 +2865,9 @@ class App {
 		act(elements.action_flip_y, () => Editor.turn_selection("top_bottom"));
 		act(elements.action_turn, () => Builder.turn(2));
 		act(elements.action_off, () => Builder.take_off());
+		// Blocks (roadmap step 6.1): the selection becomes one, or the selected instance's opens.
+		elements.action_block.addEventListener("click", () => Editor.make_block());
+		elements.action_open.addEventListener("click", () => Editor.open_block());
 		elements.action_copy.addEventListener("click", () => {
 			if (this.copy()) this.#toast("Copied.");
 		});
@@ -2360,6 +2943,11 @@ class App {
 			this.#update_chrome();
 			this.#mark_trace_buttons();
 		} });
+		Surfaces.define("gate", { place: "bottom", label: () => this.#gate_title(), escape: false, render: (body, surface) => this.#render_gate(body, surface), closed: () => {
+			clearTimeout(this.#gate.timer);
+			this.#update_chrome();
+			this.#mark_gate_buttons();
+		} });
 		Surfaces.define("circuits", { place: "top_left", label: "Circuits", escape: true, render: (body) => this.#render_circuits(body), focus: field });
 		Surfaces.define("settings", { place: "under_run", label: "Speed and simulation", escape: true, render: (body) => this.#render_settings(body) });
 		Surfaces.define("status", { place: "under_run", label: () => this.#status_text || "Status", escape: true, render: (body) => this.#render_status_list(body) });
@@ -2376,7 +2964,7 @@ class App {
 
 	// One probe more than last counted opens the scope (roadmap step 2.7); fewer leave it as it is.
 	static #count_probes() {
-		const count = this.document.probes.length;
+		const count = this.project.probes.length;
 		if (count > this.#probe_count && !Surfaces.is_open("scope")) Surfaces.open("scope");
 		this.#probe_count = count;
 	}
@@ -2405,6 +2993,10 @@ class App {
 		if (section.kind === "probes") return this.#render_probes(section);
 		if (section.kind === "lead") return this.#render_lead(section);
 		if (section.kind === "trace") return this.#render_trace(section);
+		if (section.kind === "block") return this.#render_block(section);
+		if (section.kind === "gate") return this.#render_gate_button(section);
+		if (section.kind === "level") return this.#render_level(section);
+		if (section.kind === "inside") return this.#render_inside(section);
 		if (section.kind === "fold") return this.#render_fold(section);
 		return this.#make('p', { class: "about" }, [section.text]);
 	}
@@ -2542,10 +3134,23 @@ class App {
 
 	/*
 		Why a part is damaged (roadmap step 5.3; Damage.js), above its readings, and a button that puts a new one of the same kind in its place. It is
-		there from the start and shows once the part is damaged, so the panel is never drawn again while something is typed in it.
+		there from the start and shows once the part is damaged, so the panel is never drawn again while something is typed in it. An instance of a
+		block (roadmap step 6.1) says which parts inside it are.
 	*/
 	static #render_damage(section) {
-		const id = section.part.id;
+		const id = Blocks.full(this.path, section.part.id);
+		if (Blocks.is(section.part)) {
+			const which = this.#make('p', {}, []);
+			const note = this.#make("section", { class: "status damage", role: "status" }, [this.#make("strong", {}, ["Damaged inside"]), which]);
+			note.hidden = true;
+			this.#live_fields.push({ element: which, holder: note, read: () => {
+				const names = [];
+				for (const name of Damage.ids())
+					if (name.startsWith(id + '.')) names.push(name);
+				return names.length ? names.join(", ") + ". Open the block to see why." : '';
+			} });
+			return note;
+		}
 		const why = this.#make('p', {}, []);
 		const element = this.#make("section", { class: "status damage", role: "status" }, [this.#make("strong", {}, ["Damaged"]), why, this.#make('p', {}, [Damage.note]), this.#replace_button(id)]);
 		element.hidden = true;
@@ -2651,9 +3256,9 @@ class App {
 		const state = section.state;
 		if (state) {
 			const part = section.parts[0];
-			const closed = Boolean(part.values.closed);
+			const on = Boolean(part.values[state.key]);
 			if (state.line) element.append(this.#make('p', { class: "about" }, [state.line]));
-			else element.append(this.#make("div", { class: "row" }, [this.#button(closed ? "Closed: open it" : "Open: close it", () => Editor.set_closed(part, !closed), "Or tap the switch on the board")]));
+			else element.append(this.#make("div", { class: "row" }, [this.#button(state.words[on ? 1 : 0], () => Editor.flip(part), "Or tap it on the board")]));
 		}
 		if (box) element.append(box);
 		return element;
@@ -2809,6 +3414,16 @@ class App {
 		let turns = placed;
 		for (const list of [this.document.boards, this.document.jumpers])
 			for (const item of list) turns = turns || Editor.selection.has(item.id);
+		// Blocks (roadmap step 6.1): of parts, one is made; a single instance opens.
+		let single = null;
+		let carries = false;
+		for (const part of parts && !on_bench ? this.document.parts : []) {
+			if (!Editor.selection.has(part.id)) continue;
+			single = Editor.selection.size === 1 && Blocks.is(part) ? part : single;
+			carries = carries || !Parts.types[part.type].marker;
+		}
+		elements.action_open.hidden = !single;
+		elements.action_block.hidden = !carries || Boolean(single) || Editor.selection.size < 2;
 		elements.action_rotate.hidden = on_bench ? !turns : !parts;
 		elements.action_flip_x.hidden = on_bench || !parts;
 		elements.action_flip_y.hidden = on_bench || !parts;
@@ -2836,13 +3451,14 @@ class App {
 
 	// Has something in sight: when no view that shows has any of these ids, as a board on the schematic, the other view shows.
 	static #bring_in_sight(ids) {
-		if (Views.shown() === "both") return;
+		if (this.path || Views.shown() === "both") return;
 		const view = Views.shown();
 		if (!Views.box(view, new Set(ids))) this.show_view(view === "schematic" ? "breadboard" : "schematic");
 	}
 
 	// Adds a breadboard (roadmap step 5.1), selected, with all that is on the breadboards in view.
 	static #add_board(type) {
+		this.open_sheet('');
 		if (!Views.shows("breadboard")) this.show_view("breadboard");
 		Builder.add_board(type);
 		Views.fit("breadboard");
@@ -2892,13 +3508,15 @@ class App {
 	static #status_items() {
 		const items = [];
 		const known = new Set();
-		for (const list of [this.document.parts, this.document.boards, this.document.jumpers])
+		for (const list of [this.project.boards, this.project.jumpers])
 			for (const item of list) known.add(item.id);
+		// By their paths, those inside blocks (roadmap step 6.1).
 		const named = (item) => {
 			const names = [];
 			for (const element of item.elements || item.parts || []) {
-				const id = String(element).split('.')[0];
-				if (known.has(id) && !names.includes(id)) names.push(id);
+				const owner = this.compiled ? Circuit.owner(this.compiled, element) : null;
+				const name = owner ? Blocks.full(owner.path, owner.id) : known.has(element) ? element : null;
+				if (name !== null && !names.includes(name)) names.push(name);
 			}
 			return names;
 		};
@@ -2912,9 +3530,10 @@ class App {
 		add("error", "Not simulated", this.status.errors);
 		for (const id of Damage.ids()) items.push({ kind: "damage", title: id + " is damaged", lines: [Damage.text(id), Damage.note], names: [id], dismiss: null, replace: id });
 		add("warning", "Warning", this.status.warnings);
+		for (const note of this.#logic_notes.values()) add("warning", note.title, [note]);
 		// The breadboard's (roadmap step 5.3): its ratings that were passed, at their worst since the last edit, and the mistakes on it. Halves of a split rail may be meant to be apart, so that is a note.
 		for (const [key, issue] of this.#overloads) items.push({ kind: "warning", title: "Breadboard", lines: [() => this.#overloads.has(key) ? this.#overloads.get(key).message : issue.message], names: named(issue), dismiss: null });
-		for (const mistake of this.compiled && this.compiled.bench ? this.compiled.bench.mistakes : []) add(mistake.kind === "split" ? "notice" : "warning", "Breadboard", [mistake]);
+		for (const mistake of this.compiled && this.compiled.whole.bench ? this.compiled.whole.bench.mistakes : []) add(mistake.kind === "split" ? "notice" : "warning", "Breadboard", [mistake]);
 		add("notice", "Note", this.status.notices);
 		// What Circuit.read repaired in the open circuit, or in the text pasted last: one note each, kept until dismissed or another circuit opens.
 		if (this.#load_notes.length) items.push({ kind: "notice", title: "Repaired when opened", lines: this.#load_notes, names: [], dismiss: () => this.#load_notes = [] });
@@ -2937,8 +3556,7 @@ class App {
 				const show = this.#button("Show " + item.names.join(", "), () => {
 					Surfaces.close("status");
 					if (Editor.tool !== "select") Editor.set_tool("select");
-					this.#bring_in_sight(item.names);
-					Editor.select(item.names);
+					this.#show_things(item.names);
 				}, "Select them on the board");
 				show.classList.add("link");
 				note.append(show);
@@ -2955,6 +3573,22 @@ class App {
 			list.append(note);
 		}
 		panel.append(list);
+	}
+
+	// Selects things by their names, those inside blocks by their paths (roadmap step 6.1): on the sheet the first is on, which opens, those that are on it.
+	static #show_things(names) {
+		const places = [];
+		for (const name of names) {
+			const place = Blocks.locate(this.project, name);
+			places.push({ path: place ? place.path : '', id: place ? place.part.id : name });
+		}
+		const { path } = places[0];
+		const ids = [];
+		for (const place of places)
+			if (place.path === path) ids.push(place.id);
+		this.open_sheet(path);
+		this.#bring_in_sight(ids);
+		Editor.select(ids);
 	}
 
 	/*
@@ -3027,10 +3661,15 @@ class App {
 		const list = picker.elements.list;
 		list.replaceChildren();
 		picker.tiles = [];
+		// A block cannot go inside itself (roadmap step 6.1).
+		const checked = (result) => {
+			const refusal = result.kind === "part" ? Blocks.refusal(this.document, result.type) : null;
+			return refusal ? Object.assign({}, result, { problem: refusal }) : result;
+		};
 		const group = (label, key, results) => {
 			const heading = this.#make("h3", { id: "picker_group_" + key }, [label]);
 			const tiles = this.#make("div", { class: "picker_tiles" }, []);
-			for (const result of results) tiles.append(this.#picker_tile(result));
+			for (const result of results) tiles.append(this.#picker_tile(checked(result)));
 			list.append(this.#make("div", { class: "picker_group", role: "group", "aria-labelledby": heading.id, "data-category": key }, [heading, tiles]));
 		};
 		const query = picker.query.trim();
@@ -3042,10 +3681,19 @@ class App {
 		}
 		else {
 			// Every type as an empty search gives it: a named one with the board's next free name.
-			const every = Library.search('', this.document.parts, []).results;
-			const result = (type) => every.find((item) => item.type === type);
-			if (this.#recent.length) group("Recent", "recent", this.#recent.map(result));
-			for (const category of Library.categories()) group(category.label, category.key, category.types.map(result));
+			const every = new Map();
+			for (const item of Library.search('', this.document.parts, []).results) every.set(item.type, item);
+			const recent = [];
+			for (const type of this.#recent) {
+				const there = Blocks.placeable(type);
+				if (there !== null) recent.push(every.get(there));
+			}
+			if (recent.length) group("Recent", "recent", recent);
+			for (const category of Library.categories()) {
+				const results = [];
+				for (const type of category.types) results.push(every.get(type));
+				group(category.label, category.key, results);
+			}
 			const boards = [];
 			for (const type of Breadboard.order) boards.push({ kind: "breadboard", type: type });
 			group("Breadboards", "breadboards", boards);
@@ -3167,6 +3815,17 @@ class App {
 			place.classList.add("primary", "picker_action");
 			box.append(place);
 		}
+		// A block of this circuit that nothing uses can go (roadmap step 6.1).
+		const block = Blocks.id_of(result.type);
+		if (block !== null && !Blocks.count(this.project, block)) {
+			const remove = this.#button("Delete this block", () => {
+				this.delete_block(block);
+				this.#toast("Deleted the block “" + definition.label + "”.", "Undo", () => Editor.undo());
+				this.#render_picker_tiles();
+			}, "Nothing in the circuit uses it");
+			remove.classList.add("link");
+			box.append(remove);
+		}
 		const section = (title, children) => box.append(this.#make("section", { class: "details_section" }, [this.#make("h4", {}, [title])].concat(children)));
 		if (details.name !== null) section("Name", [this.#make('p', { class: "about" }, [details.name + ": every one placed now is named so, and so they are one net."])]);
 		// A field's value and valid range, as the panel shows them (Parts.shown).
@@ -3183,7 +3842,11 @@ class App {
 			for (const rating of details.ratings) ratings.push({ label: Panel.rating_label(rating), text: Units.format(rating.value, rating.unit) });
 			section(Panel.ratings_heading, [this.#detail_rows(ratings), this.#make('p', { class: "about" }, [Panel.ratings_note])]);
 		}
-		section("Model", details.model.map((line) => this.#make('p', { class: "about" }, [Parts.line_text(line)])));
+		// A block's first line is its summary, which is above already (roadmap step 6.2).
+		const model = [];
+		for (const line of details.model)
+			if (Parts.line_text(line) !== definition.summary) model.push(this.#make('p', { class: "about" }, [Parts.line_text(line)]));
+		section("Model", model);
 		section("Level", [this.#make('p', { class: "about" }, [Panel.level_text(details.level)])]);
 		section(details.sources.length > 1 ? "Sources" : "Source", Panel.source_lines(details.sources).map((line) => this.#make('p', { class: "about" }, [line])));
 	}
@@ -3453,8 +4116,19 @@ class App {
 		row("Iterations", (counts) => counts.iterations + (counts.failed_newton ? " (" + counts.failed_newton + " failed)" : ''));
 		row("Smallest step", (counts) => Number.isFinite(counts.smallest_step) ? Units.readout(counts.smallest_step, "second", 3) : '–');
 		row("Per point", (counts) => counts.accepted ? Units.readout(counts.compute_ms / 1000 / counts.accepted, "second", 3) : '–');
+		// The gate level's own work (roadmap step 6.3), where the circuit has logic.
+		if (this.compiled && this.compiled.netlist && this.compiled.netlist.logic) {
+			const logic = (label, read) => {
+				const output = this.#make("output", {}, ['–']);
+				rows.append(this.#make("span", {}, [label]), output);
+				this.#live_fields.push({ element: output, read: () => this.simulation && this.simulation.logic ? read(this.simulation.logic.stats) : '–' });
+			};
+			logic("Logic events", (counts) => String(counts.events));
+			logic("Gates worked out", (counts) => String(counts.evaluations));
+			logic("Pulses stopped", (counts) => String(counts.swallowed));
+		}
 		section.append(rows);
-		section.append(this.#make('p', { class: "about" }, ["Counted from the operating point; Reset starts again. Unknowns: the size of the matrix. Nonzeros: its entries. Fill-ins: the entries its LU factors add, kept few by the ordering. Blocks: the parts of its block triangular form, each factored on its own. Pivoting: the LU factorizations that chose their pivots, of all of them; the others reused the last pivots, which must still be large enough. Time points: accepted, and those rejected for their truncation error. Iterations: Newton-Raphson iterations; each loads the equations, and each but the one that finds them converged also factors and solves them. Failed: the solves that did not converge. Per point: the solving time per accepted time point on this device, the operating point included."]));
+		section.append(this.#make('p', { class: "about" }, ["Counted from the operating point; Reset starts again. Unknowns: the size of the matrix. Nonzeros: its entries. Fill-ins: the entries its LU factors add, kept few by the ordering. Blocks: the parts of its block triangular form, each factored on its own. Pivoting: the LU factorizations that chose their pivots, of all of them; the others reused the last pivots, which must still be large enough. Time points: accepted, and those rejected for their truncation error. Iterations: Newton-Raphson iterations; each loads the equations, and each but the one that finds them converged also factors and solves them. Failed: the solves that did not converge. Per point: the solving time per accepted time point on this device, the operating point included." + (this.compiled && this.compiled.netlist && this.compiled.netlist.logic ? " Logic events: wires whose value changed. Gates worked out: once for each change of an input. Pulses stopped: those shorter than the delay of the gate they came to." : '')]));
 		return section;
 	}
 
@@ -3554,6 +4228,69 @@ class App {
 	}
 
 	/*
+		An instance's block (roadmap step 6.1; Panel.js): its name, which is the block's, so every instance's, and a button that
+		opens its sheet.
+	*/
+	static #render_block(section) {
+		const { part, block } = section;
+		const { head, box } = this.#section_head(section.heading, section.info);
+		const element = this.#make("section", {}, [head]);
+		element.append(this.#text_field("Name", block.name, (value) => {
+			const name = Blocks.clean_name(value);
+			if (!name) return "Type a name.";
+			if (name === block.name) return null;
+			Editor.remember();
+			block.name = name;
+			this.changed("edit");
+			return null;
+		}));
+		element.append(this.#make("div", { class: "row" }, [this.#button("Open", () => this.open_sheet(Blocks.full(this.path, part.id)), "Its circuit, to edit: also a double tap on it, or Enter")]));
+		if (section.text) element.append(this.#make('p', { class: "about" }, [section.text]));
+		if (box) element.append(box);
+		return element;
+	}
+
+	/*
+		The values inside an instance (roadmap step 6.1; Panel.js): a field for each, as the part's own panel has it (#value_field),
+		which gives this instance a value of its own (#set_values, Blocks.override), and a way back to the block's for one that
+		has it. The first ones, those its parts are picked by, until the rest is asked for.
+	*/
+	static #render_inside(section) {
+		const { head, box } = this.#section_head(section.heading, section.info);
+		const element = this.#make("section", {}, [head]);
+		const { part } = section;
+		const key = "inside." + Blocks.full(this.path, part.id);
+		const fields = [];
+		for (const item of section.fields)
+			if (item.main || item.own || this.#open_infos.has(key)) fields.push(item);
+		for (const item of fields) {
+			const field = this.#value_field([item.part], item);
+			element.append(field);
+			if (!item.own) continue;
+			const back = this.#button("Use the block's: " + item.block_text, () => {
+				Editor.remember();
+				Blocks.override(part, item.key, null);
+				this.changed("edit");
+			}, "This instance's own value goes");
+			back.classList.add("link");
+			field.append(back);
+		}
+		if (fields.length < section.fields.length || this.#open_infos.has(key)) {
+			const all = this.#open_infos.has(key);
+			const more = this.#button(all ? "Fewer values" : "All " + section.fields.length + " values", () => {
+				if (all) this.#open_infos.delete(key);
+				else this.#open_infos.add(key);
+				this.refresh_panel();
+			});
+			more.classList.add("link");
+			element.append(more);
+		}
+		if (section.more) element.append(this.#make('p', { class: "about" }, [section.more]));
+		if (box) element.append(box);
+		return element;
+	}
+
+	/*
 		Probe buttons (roadmap step 3.1; Panel.js): a part's voltage, current and power, or a wire's voltage. Each is
 		pressed while the probes it stands for are on the board (Panel.choice_probes); a press takes them off, or adds its
 		probe (Editor.toggle_probe): one undo step.
@@ -3578,12 +4315,50 @@ class App {
 		const { head, box } = this.#section_head(section.heading, section.info);
 		const part = section.part;
 		const setup = this.document.sweep;
-		const on = Surfaces.is_open("sweep") && Boolean(setup && setup.trace && setup.trace.part === part.id);
-		const button = this.#make("button", { type: "button", "aria-pressed": String(on), "data-trace": part.id }, [on ? "Shown in the sweep" : "Show its I–V curve"]);
+		const id = Blocks.full(this.path, part.id);
+		const on = Surfaces.is_open("sweep") && Boolean(setup && setup.trace && setup.trace.part === id);
+		const button = this.#make("button", { type: "button", "aria-pressed": String(on), "data-trace": id }, [on ? "Shown in the sweep" : "Show its I–V curve"]);
 		button.classList.toggle("on", on);
 		button.addEventListener("click", () => this.#open_trace(part));
 		const element = this.#make("section", {}, [head, this.#make("div", { class: "row" }, [button])]);
 		if (box) element.append(box);
+		return element;
+	}
+
+	// A gate's measurements (roadmap step 6.2; Panel.js): pressed while their surface shows this instance's; a press opens it (#open_gate).
+	static #render_gate_button(section) {
+		const { head, box } = this.#section_head(section.heading, section.info);
+		const id = Blocks.full(this.path, section.part.id);
+		const on = Surfaces.is_open("gate") && this.#gate.part === id;
+		const button = this.#make("button", { type: "button", "aria-pressed": String(on), "data-gate": id }, [on ? "Shown in the measurements" : "Measure it"]);
+		button.classList.toggle("on", on);
+		button.addEventListener("click", () => this.#open_gate(section.part));
+		return this.#make("section", {}, [head, this.#make("div", { class: "row" }, [button]), box]);
+	}
+
+	// What an instance is simulated as (roadmap step 6.4; Panel.js): the parts inside it, or one gate that runs from its block's timing tables, once it has some; one undo step.
+	static #render_level(section) {
+		const { part, block } = section;
+		const { head, box } = this.#section_head(section.heading, section.info);
+		const running = GateBlocks.runs(part);
+		const row = this.#make("div", { class: "row", role: "group", "aria-label": section.heading }, []);
+		for (const [level, label] of [[null, "Transistors"], ["gate", "Gate level"]]) {
+			const on = running === Boolean(level);
+			const button = this.#make("button", { type: "button", "aria-pressed": String(on) }, [label]);
+			button.classList.toggle("on", on);
+			button.disabled = Boolean(level) && !block.timing;
+			button.addEventListener("click", () => {
+				if (on) return;
+				Editor.remember();
+				if (level) part.level = level;
+				else delete part.level;
+				this.changed("edit");
+			});
+			row.append(button);
+		}
+		const element = this.#make("section", {}, [head, row]);
+		if (!block.timing) element.append(this.#make('p', { class: "about" }, ["The gate level runs from timing tables, and this block has none yet: press Measure it, then Make timing tables."]));
+		element.append(box);
 		return element;
 	}
 
@@ -3654,7 +4429,7 @@ class App {
 		if (field.choices) return this.#choice_field(parts, item);
 		const names = parts.map((part) => part.id).join(", ");
 		// An expression (roadmap step 4.2) is longer than a number: its field takes the panel's whole width, under its name.
-		const label = this.#make("label", { class: field.text ? "field wide" : "field" }, [this.#make("span", {}, [field.label])]);
+		const label = this.#make("label", { class: field.text ? "field wide" : "field" }, [this.#make("span", {}, [item.label || field.label])]);
 		const input = this.#make("input", { type: "text", autocomplete: "off", autocapitalize: "off", spellcheck: "false", enterkeyhint: "done", inputmode: "text", "aria-label": field.label + " of " + names }, []);
 		label.append(input);
 		const explained = item.info ? this.#info(item.info) : null;
@@ -3686,7 +4461,10 @@ class App {
 		});
 		input.addEventListener("blur", () => {
 			commit();
+			const set = session && session.remembered;
 			session = null;
+			// An instance's own value (roadmap step 6.1) is then listed with its way back, once the focus has moved on.
+			if (set && parts[0].instance) setTimeout(() => this.refresh_panel(), 0);
 		});
 		input.addEventListener("input", () => show_error(null));
 		input.addEventListener("keydown", (event) => {
@@ -3736,7 +4514,7 @@ class App {
 		field.choices.forEach((choice, index) => select.append(this.#make("option", { value: String(index) }, [choice.label])));
 		const mixed = this.#make("option", { value: "mixed", disabled: '' }, ["Mixed"]);
 		select.append(mixed);
-		const label = this.#make("label", { class: "field" }, [this.#make("span", {}, [field.label]), select]);
+		const label = this.#make("label", { class: "field" }, [this.#make("span", {}, [item.label || field.label]), select]);
 		const explained = item.info ? this.#info(item.info) : null;
 		const error = this.#make('p', { class: "field_error", role: "alert", hidden: '' }, []);
 		const group = this.#make("div", { class: "field_group" }, [this.#field_line(label, explained ? explained.button : null), error]);
@@ -3913,6 +4691,8 @@ class App {
 		generator's load setting, the amplitude and offset it shows). The first change of a session (a field's focus, the
 		value editor's opening, a drag of the slider) takes the undo step; with no session, each change is its own (a tap
 		of − or +). The circuit restarts and the panel stays (changed("values")). Returns why a value was refused, or null.
+		A part inside an instance, as that instance's panel lists it (Panel.js, inside; roadmap step 6.1), has instance and
+		prefix: its values become the instance's own (Blocks.override).
 	*/
 	static #set_values(values, field, session) {
 		const changes = new Map();
@@ -3925,8 +4705,26 @@ class App {
 		if (Array.from(changes).every(([part, chosen]) => Object.keys(chosen).every((key) => Object.is(part.values[key], chosen[key])))) return null;
 		if (!session || !session.remembered) Editor.remember();
 		if (session) session.remembered = true;
-		for (const [part, chosen] of changes) Object.assign(part.values, chosen);
+		let given = false;
+		// The wires of pins that the values move go with them (roadmap step 6.3).
+		const moved = [];
+		for (const [part, chosen] of changes)
+			if (!part.instance) moved.push(...Wiring.moved_pins(part, chosen));
+		const plan = moved.length ? Wiring.plan_pins(this.document, moved) : null;
+		for (const [part, chosen] of changes) {
+			const before = Parts.is_logic(part) && !part.instance ? Circuit.pins_of(part) : null;
+			for (const [key, value] of Object.entries(part.instance ? chosen : {})) {
+				if (Object.is(part.values[key], value)) continue;
+				Blocks.override(part.instance, part.prefix + key, value);
+				given = true;
+			}
+			Object.assign(part.values, chosen);
+			if (before) Circuit.keep_pins(this.project, this.path, part, before);
+		}
+		if (plan) Wiring.apply_pins(this.document, plan);
 		this.changed("values");
+		// What an instance has of its own is listed with its way back, once nobody types in it.
+		if (given && !session) this.refresh_panel();
 		return null;
 	}
 

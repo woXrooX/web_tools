@@ -6,7 +6,7 @@
 	results, loads only when the validation tests run. An error in a command goes back as { type: "error" } instead of
 	stopping the worker.
 */
-importScripts("Physics.js", "Units.js", "Expression.js", "Matrix.js", "Ordering.js", "Sparse.js", "Models.js", "Vendor.js", "Spice.js", "Devices.js", "Topology.js", "Engine.js", "Sweep.js", "Validation.js", "Simulation.js");
+importScripts("Physics.js", "Units.js", "Expression.js", "Matrix.js", "Ordering.js", "Sparse.js", "Models.js", "Vendor.js", "Spice.js", "Devices.js", "Topology.js", "Logic.js", "Bridges.js", "Engine.js", "Sweep.js", "GateTest.js", "GateTiming.js", "Validation.js", "Simulation.js");
 
 const simulation = new Simulation();
 

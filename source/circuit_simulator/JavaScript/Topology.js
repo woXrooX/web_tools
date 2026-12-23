@@ -47,6 +47,7 @@
 	matrix is a voltage source's); one that sets a current is a current source; its control nodes conduct nothing, so
 	they need a DC path of their own. A bipolar transistor conducts between all three of its terminals (GMIN). A MOSFET
 	(roadmap step 4.4) conducts between its drain, source and bulk; its gate takes no current, so it needs a DC path too.
+	A logic input and a logic output (roadmap step 6.5) each conduct to ground and to the net that supplies them, if only GMIN.
 */
 class Topology {
 	/////////////////////////// Static
@@ -62,8 +63,13 @@ class Topology {
 		const count = netlist.node_count;
 		if (!elements.length) return { errors: errors, warnings: warnings };
 
-		// An ideal op-amp's output returns to node 0, which is no ground on the board.
-		if (!elements.some((element) => (element.ideal ? [element.nodes[0]].concat(element.nodes.slice(2)) : element.nodes).includes(0))) {
+		// An ideal op-amp's output returns to node 0, which is no ground on the board; nor is what the logic's bridges and its own supply return to (roadmap step 6.5).
+		let grounded = false;
+		for (const element of elements) {
+			if (element.kind === "logic_input" || element.kind === "logic_output" || element.implied) continue;
+			if ((element.ideal ? [element.nodes[0]].concat(element.nodes.slice(2)) : element.nodes).includes(0)) grounded = true;
+		}
+		if (!grounded) {
 			errors.push({ message: "No ground. Place a ground: node voltages are measured from it.", nodes: [], elements: [] });
 			return { errors: errors, warnings: warnings };
 		}
@@ -299,6 +305,7 @@ class Topology {
 		const nodes = element.nodes;
 		if (element.kind === "mosfet") return [[nodes[0], nodes[2]], [nodes[0], nodes[3]]];
 		if (element.kind === "bjt") return [[nodes[0], nodes[1]], [nodes[1], nodes[2]]];
+		if (element.kind === "logic_input" || element.kind === "logic_output") return [[nodes[0], nodes[1]], [nodes[0], nodes[2]]];
 		return [[nodes[0], nodes[1]]];
 	}
 

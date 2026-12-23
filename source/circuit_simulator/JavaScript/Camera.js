@@ -447,7 +447,7 @@ class Camera {
 			const found = place(probe);
 			if (!found) continue;
 			const kind = probe.kind || "voltage";
-			const color = scene.trace_colors[index % scene.trace_colors.length];
+			const color = scene.trace_colors[Blocks.project_of(document).probes.indexOf(probe) % scene.trace_colors.length];
 			const point = this.at(found.point);
 			const selected = scene.selection.has(probe.id);
 			if (found.reference) {
@@ -464,7 +464,7 @@ class Camera {
 			if (values && values.has(probe.id)) {
 				const value = values.get(probe.id);
 				const ground = kind === "voltage" && !probe.reference && compiled && Circuit.probe_node(compiled, probe.x, probe.y) === 0;
-				text += value === null ? "  " + (kind === "voltage" ? "not connected" : "not simulated") : "  " + Units.readout(value, Circuit.probe_units[kind], 3) + (ground ? " (ground)" : '');
+				text += value === null ? "  " + (kind === "voltage" ? "not connected" : "not simulated") : "  " + (typeof value === "string" ? value : Units.readout(value, Circuit.probe_units[kind], 3)) + (ground ? " (ground)" : '');
 			}
 			context.font = "600 10.5px " + this.fonts.mono;
 			context.textBaseline = "bottom";

@@ -1,0 +1,294 @@
+/*
+	circuit_simulator: tests of where logic meets voltages (roadmap step 6.5), run by run.js in Node, on circuits as drawn.
+	Validation.js holds one inverter against its datasheet and an LED on its output against the same circuit without logic.
+
+	- A bridge stands exactly where a logic pin's net has a voltage, and nowhere else, whatever is on the net.
+	- What people build first: an LED on an output, a push button with and without its pull-up resistor, two outputs on one
+	  wire, a bus line that holds its charge, a supply that comes up slowly.
+	- An output past its datasheet's absolute maximum is said, and is damaged after a while.
+	- A ring of three inverters loaded as the datasheet loads them has the period its delays add up to.
+	- The points of a run are the same bit for bit however it is cut into commands.
+*/
+
+const path = require("node:path");
+const { tools } = require(path.join(__dirname, "draw.js"));
+
+// The tests, given lookup (load.js) after the engine and circuit files are loaded.
+function tests(lookup) {
+	const { check, same, near, says, board, simulate, value_at, volts_at, example } = tools(lookup);
+	const circuit = lookup("Circuit");
+	const parts = lookup("Parts");
+	const bridges = lookup("Bridges");
+	const models = lookup("Models");
+
+	// A source of a voltage from VCC to ground, away from the rest.
+	const supply = (voltage) => [["dc_voltage", -20, 0, { voltage: voltage }, 1], ["ground", -20, 4], ["power", -20, 0, {}, 0, "VCC"]];
+	// The bridges of a circuit, as pins in order.
+	const bridged = (document) => {
+		const found = [];
+		for (const element of circuit.compile(document).netlist.elements)
+			if (element.kind === "logic_input" || element.kind === "logic_output" || element.pull) found.push(element.id);
+		return found.length ? found.sort().join(' ') : "none";
+	};
+	// The first message of a part's checks, or "none".
+	const said = ({ part, reading }) => {
+		const found = parts.checks(part, reading);
+		return found.length ? found[0].message : "none";
+	};
+	// The conductance of an inverter's output at 5 V, to its supply or to ground: straight between the datasheet's 4.5 V and 6 V.
+	const conductance = (side) => {
+		const list = bridges.output("not", "typical")[side];
+		return 1 / list[1] + (1 / list[2] - 1 / list[1]) * (5 - 4.5) / 1.5;
+	};
+
+	return [
+		{
+			id: "bridge_places",
+			group: "Analog meets digital",
+			title: "A bridge stands where a logic pin meets a voltage, and nowhere else",
+			about: "Two inverters in a row, fed by a logic input: no bridge, and none for a probe or a net's name on their wire. A resistor, a multimeter, a capacitor or an LED on the wire between them puts one on each pin on that wire, and on no other. A bus with a resistor on one of its bits has bridges for that bit alone.",
+			run: () => {
+				const checks = [];
+				const row = [["logic_input", 0, 0], ["logic_not", 8, 0], ["logic_not", 16, 0], ["logic_led", 24, 0]];
+				const wires = [[[4, 0], [8, 0]], [[12, 0], [16, 0]], [[20, 0], [24, 0]]];
+				const on = (extra, more = []) => bridged(board(row.concat(extra), wires.concat(more)));
+				checks.push(same("Logic alone", on([]), "none"));
+				checks.push(same("With a net's name on it", on([["net_label", 14, 0, {}, 0, 'a']]), "none"));
+				const probed = board(row, wires);
+				probed.probes.push({ id: "P1", x: 14, y: 0 });
+				checks.push(same("With a probe on it", bridged(probed), "none"));
+				checks.push(same("A resistor to ground", on([["resistor", 14, 0, {}, 1], ["ground", 14, 4]]), "U1.Y U2.A"));
+				checks.push(same("A capacitor to ground", on([["capacitor", 14, 0, {}, 1], ["ground", 14, 4]]), "U1.Y U2.A"));
+				checks.push(same("An LED to ground", on([["led_red", 14, 0, {}, 1], ["ground", 14, 4]]), "U1.Y U2.A"));
+				checks.push(same("A multimeter to ground", on([["multimeter", 14, 0, {}, 1], ["ground", 14, 4]]), "U1.Y U2.A"));
+				checks.push(same("A source on the input", bridged(board([["dc_voltage", 0, 0, {}, 1], ["ground", 0, 4], ["logic_not", 8, 0], ["logic_led", 16, 0]], [[[0, 0], [8, 0]], [[12, 0], [16, 0]]])), "U1.A"));
+				// A 4-bit bus input, its bit D2 named and pulled down by a resistor, read by a display.
+				const bus = board([["logic_bus_input", 0, 0, { width: 4, value: 5 }], ["logic_hex_display", 12, 0], ["net_label", 9, 0, {}, 0, "D[3..0]"], ["net_label", 30, 0, {}, 2, "D2"], ["resistor", 30, 0, {}, 1], ["ground", 30, 4]], [[[6, 0], [12, 0]]]);
+				const found = bridged(bus).split(' ');
+				checks.push(check("A bus with a resistor on one bit", found.length === 2, found.join(' '), "two bridges"));
+				const solved = simulate(bus, [], [{ run: 1e-6 }]);
+				checks.push(same("and the bus still reads", value_at(solved, 12, 0), "0x5"));
+				checks.push(near("with bit 2 at 5 V through its output's resistance", volts_at(solved, 30, 0), 5 * 1000 / (1000 + 1 / conductance("high")), 1e-3, "volt"));
+				return checks;
+			}
+		},
+		{
+			id: "bridge_indicator",
+			group: "Analog meets digital",
+			title: "An LED on a gate, with its resistor and without",
+			about: "A NAND gate's output lights a red LED through 330 Ω: its voltage falls from 5 V by its output's resistance times the current, which its supply gives, and nothing is wrong. Without the resistor the LED takes more than 25 mA, 74HC's absolute maximum: the gate says so, names the way out, and is damaged.",
+			run: () => {
+				const checks = [];
+				const draw = (resistance) => board(supply(5).concat([["logic_input", 0, 0], ["logic_not", 8, 0], ["resistor", 12, 0, { resistance: resistance }], ["led_red", 16, 0, {}, 1], ["ground", 16, 4]]), [[[4, 0], [8, 0]]]);
+				const lit = simulate(draw(330), [], [{ run: 1e-3 }], 1e-5);
+				const gate = lit.reading("U1");
+				const led = lit.reading("D1").reading;
+				const current = led.current;
+				checks.push(near("The LED's current, (5 V − V) g", current, (5 - volts_at(lit, 12, 0)) * conductance("high"), 1e-9, "ampere"));
+				checks.push(check("between 8 and 9 mA", current > 8e-3 && current < 9e-3, (current * 1e3).toFixed(3) + " mA", "8 to 9 mA"));
+				// The source also gives the halves of GMIN that hang on the supply.
+				checks.push(near("The supply's current is the LED's", -lit.reading("V1").reading.current, current, 1e-9, "ampere"));
+				checks.push(same("What the gate says", said(gate), "none"));
+				checks.push(same("Its damage", lit.passed.length, 0));
+				const bare = simulate(draw(1e-3), [], [{ run: 0.2 }], 1e-3);
+				checks.push(says("Without the resistor", said(bare.reading("U1")), "past 74HC's absolute maximum of 25 mA. Put a resistor in series"));
+				checks.push(check("and it is damaged", bare.passed.length > 0 && bare.passed[0].part === "U1", bare.passed.length ? bare.passed[0].part + " after " + bare.passed[0].time.toFixed(3) + " s" : "nothing", "U1"));
+				return checks;
+			}
+		},
+		{
+			id: "bridge_button",
+			group: "Analog meets digital",
+			title: "A push button needs its pull-up resistor",
+			about: "A button from an inverter's input to ground. Without a resistor the input floats while the button is open: it reads X, not 1 and not 0, even just after the button was closed, and the panel says that it floats. With 10 kΩ to the supply it reads 1, and 0 while the button is held. With 1 MΩ and a slow edge it passes through X on the way.",
+			run: () => {
+				const checks = [];
+				const press = (on) => (document) => {
+					for (const part of document.parts)
+						if (part.type === "button") part.values.closed = on;
+				};
+				const draw = (pull) => board(supply(5).concat([["button", 4, 0, {}, 1], ["ground", 4, 4], ["logic_not", 8, 0], ["logic_led", 14, 0]], pull ? [["resistor", 4, -4, { resistance: pull }, 1], ["power", 4, -4, {}, 0, "VCC"]] : []), [[[4, 0], [8, 0]], [[12, 0], [14, 0]]]);
+				const three = (pull) => {
+					const seen = [];
+					for (const steps of [[{ run: 1e-3 }], [{ run: 1e-3 }, { set: press(true), run: 1e-3 }], [{ run: 1e-3 }, { set: press(true), run: 1e-3 }, { set: press(false), run: 1e-3 }]]) {
+						const result = simulate(draw(pull), [], steps, 1e-5);
+						seen.push(value_at(result, 14, 0));
+					}
+					return seen.join(' ');
+				};
+				checks.push(same("Without a resistor: open, held, let go", three(0), "X 1 X"));
+				checks.push(same("With 10 kΩ to the supply", three(10e3), "0 1 0"));
+				const open = simulate(draw(0), [], [{ run: 1e-3 }], 1e-5).reading("U1");
+				checks.push(same("What the panel says of the open input", open.reading.texts[0], "X, floats"));
+				// 1 MΩ into the input's 4 pF: from V_IL to V_IH, 1.5 V to 3.5 V at 5 V, in R C ln(3.5 / 1.5) = 3.4 µs, on which the output is X.
+				const slow = simulate(draw(1e6), [[12, 0]], [{ run: 1e-4 }, { set: press(true), run: 1e-4 }, { set: press(false), run: 1e-4 }], 1e-7);
+				let unknown = 0;
+				for (let row = 1; row < slow.rows.length; row++)
+					if (slow.rows[row - 1][1] === 0.5 && slow.rows[row][0] > 2e-4) unknown += slow.rows[row][0] - slow.rows[row - 1][0];
+				checks.push(near("With 1 MΩ, the time it is unknown after it was let go", unknown, 1e6 * models.logic.levels.input_capacitance * Math.log(3.5 / 1.5), 4e-8, "second"));
+				return checks;
+			}
+		},
+		{
+			id: "bridge_fight",
+			group: "Analog meets digital",
+			title: "Two outputs on one wire",
+			about: "One drives 1 and the other 0: the wire's voltage is what their two resistances divide the supply into, 2.24 V, which a third gate reads as X; each carries 65 mA, which both say. The same two driving 1 share the load.",
+			run: () => {
+				const checks = [];
+				const draw = (a, b) => board(supply(5).concat([["logic_input", 0, 0, { on: a }], ["logic_not", 8, 0], ["logic_input", 0, 6, { on: b }], ["logic_not", 8, 6], ["resistor", 14, 6, { resistance: 1e6 }, 1], ["ground", 14, 10], ["logic_not", 20, 0], ["logic_led", 26, 0]]), [[[4, 0], [8, 0]], [[4, 6], [8, 6]], [[12, 0], [14, 0], [14, 6]], [[12, 6], [14, 6]], [[14, 0], [20, 0]], [[24, 0], [26, 0]]]);
+				const fight = simulate(draw(false, true), [], [{ run: 1e-3 }], 1e-5);
+				const [high, low] = [conductance("high"), conductance("low")];
+				checks.push(near("The wire's voltage", volts_at(fight, 14, 0), 5 * high / (high + low + 1e-6), 1e-4, "volt"));
+				checks.push(same("A gate on it gives", value_at(fight, 26, 0), 'X'));
+				checks.push(says("The one at 1", said(fight.reading("U1")), "past 74HC's absolute maximum of 25 mA"));
+				checks.push(says("The one at 0", said(fight.reading("U2")), "past 74HC's absolute maximum of 25 mA"));
+				const together = simulate(draw(false, false), [], [{ run: 1e-3 }], 1e-5);
+				checks.push(near("Both at 1", volts_at(together, 14, 0), 5 * 2 * high / (2 * high + 1e-6), 1e-4, "volt"));
+				checks.push(same("and the gate on it gives", value_at(together, 26, 0), '0'));
+				return checks;
+			}
+		},
+		{
+			id: "bridge_hold",
+			group: "Analog meets digital",
+			title: "A tri-state output lets go of its wire",
+			about: "A tri-state buffer charges 1 nF to 5 V and lets go. The capacitor keeps its charge but for what GMIN takes, so the gate that reads it goes on reading 1. With nothing on the wire but a switch that has opened, the same gate reads X: a wire that floats has no value.",
+			run: () => {
+				const checks = [];
+				const draw = (held) => board(supply(5).concat([["logic_input", 0, 0, { on: true }], ["logic_input", 0, 4, { on: true }], ["logic_tristate", 8, 0], ["logic_not", 20, 0], ["logic_led", 26, 0]], held ? [["capacitor", 16, 0, { capacitance: 1e-9 }, 1], ["ground", 16, 4]] : [["toggle", 16, 0, { closed: false }, 1], ["ground", 16, 4]]), [[[4, 0], [8, 0]], [[4, 4], [10, 4], [10, 2]], [[12, 0], [20, 0]], [[24, 0], [26, 0]]]);
+				const release = (document) => document.parts[4].values.on = false;
+				const held = simulate(draw(true), [], [{ run: 1e-5 }, { set: release, run: 1e-3 }], 1e-5);
+				checks.push(same("Before: the gate on it gives", value_at(simulate(draw(true), [], [{ run: 1e-5 }], 1e-7), 26, 0), '0'));
+				// Two halves of GMIN for each of its two bridges: to the supply and to ground.
+				const leak = 2 * 1e-12;
+				checks.push(near("The capacitor's voltage 1 ms after it was let go", volts_at(held, 16, 0), 2.5 + 2.5 * Math.exp(-1e-3 * leak / 1e-9), 5e-3, "volt"));
+				checks.push(same("The gate on it gives", value_at(held, 26, 0), '0'));
+				const loose = simulate(draw(false), [], [{ run: 1e-5 }, { set: release, run: 1e-3 }], 1e-5);
+				checks.push(same("With an open switch in its place", value_at(loose, 26, 0), 'X'));
+				return checks;
+			}
+		},
+		{
+			id: "bridge_supply",
+			group: "Analog meets digital",
+			title: "A supply that comes up slowly, and one that is wrong",
+			about: "VCC rises from 0 to 5 V in 1 ms. Below 2 V, where 74HC is not specified, an inverter's output is half its supply, neither 0 nor 1; above it follows its supply as a 1. At 7.5 V the gate says that its supply is out of its range, and it is damaged past 7 V; so is one whose supply is the wrong way round.",
+			run: () => {
+				const checks = [];
+				const rise = (peak) => [["pulse_voltage", -20, 0, { low: 0, high: peak, delay: 0, rise: 1e-3, fall: 1e-3, width: 1e-3, period: 1 }, 1], ["ground", -20, 4], ["power", -20, 0, {}, 0, "VCC"]];
+				const rest = [["logic_input", 0, 0], ["logic_not", 8, 0], ["resistor", 14, 0, { resistance: 1e6 }, 1], ["ground", 14, 4]];
+				const wires = [[[4, 0], [8, 0]], [[12, 0], [14, 0]]];
+				const { rows } = simulate(board(rise(5).concat(rest), wires), [[14, 0], [-20, 0]], [{ run: 2e-3 }], 1e-6);
+				let below = 0;
+				let above = 0;
+				let first = Infinity;
+				for (const [, output, volts] of rows) {
+					// Where the output is a 1 already: past the first point above 2 V and the inverter's 25 ns there.
+					if (volts < 1.99) below = Math.max(below, Math.abs(output - volts / 2));
+					if (volts > 2.05) above = Math.max(above, Math.abs(output - volts));
+					if (output > 0.9 * volts && volts > 0.1) first = Math.min(first, volts);
+				}
+				checks.push({ label: "Below 2 V: from half the supply, at most", value: below, limit: 1e-3, unit: "volt", passed: below <= 1e-3 });
+				checks.push({ label: "Above it: from the supply, at most", value: above, limit: 1e-3, unit: "volt", passed: above <= 1e-3 });
+				checks.push(near("The supply at which it becomes a 1", first, 2, 0.01, "volt"));
+				const high = simulate(board(supply(7.5).concat(rest), wires), [], [{ run: 1e-3 }], 1e-5);
+				checks.push(says("At 7.5 V", said(high.reading("U1")), "74HC is specified from 2 V to 6 V"));
+				checks.push(check("Its damage", high.passed.length > 0 && high.passed[0].part === "U1", high.passed.length ? high.passed[0].part : "none", "U1"));
+				const wrong = simulate(board(supply(-5).concat(rest), wires), [], [{ run: 1e-3 }], 1e-5);
+				checks.push(check("The wrong way round, damaged", wrong.passed.length > 0 && wrong.passed[0].part === "U1", wrong.passed.length ? wrong.passed[0].part : "none", "U1"));
+				return checks;
+			}
+		},
+		{
+			id: "bridge_ring",
+			group: "Analog meets digital",
+			title: "A ring of three loaded inverters",
+			about: "Three 74HC04 inverters at 4.5 V, each with 46 pF beside the 4 pF of the next one's input, 50 pF in all, as the datasheet loads them: an edge takes 9 ns through each, so the ring's period is six of them, 54 ns. With 96 pF, 100 pF in all, each output's resistance takes longer to bring its wire to the middle: by what the output's own curve into its load says.",
+			run: () => {
+				const checks = [];
+				const draw = (capacitance) => board(supply(4.5).concat([["logic_input", 0, 0], ["logic_nand", 8, 1], ["logic_not", 18, 1], ["logic_not", 26, 1], ["capacitor", 16, 1, { capacitance: capacitance }, 1], ["ground", 16, 5], ["capacitor", 24, 1, { capacitance: capacitance }, 1], ["ground", 24, 5], ["capacitor", 34, 1, { capacitance: capacitance }, 1], ["ground", 34, 5]]), [[[4, 0], [8, 0]], [[14, 1], [18, 1]], [[22, 1], [26, 1]], [[30, 1], [34, 1]], [[34, 1], [34, -4], [6, -4], [6, 2], [8, 2]]]);
+				const start = (document) => {
+					for (const part of document.parts)
+						if (part.type === "logic_input") part.values.on = true;
+				};
+				const period = (capacitance) => {
+					const { rows } = simulate(draw(capacitance), [[14, 1]], [{ run: 1e-6 }, { set: start, run: 2e-6 }], 1e-10);
+					const rises = [];
+					for (let row = 1; row < rows.length; row++) {
+						const [first, second] = [rows[row - 1], rows[row]];
+						if (first[0] > 1.5e-6 && first[1] < 2.25 && second[1] >= 2.25) rises.push(first[0] + (second[0] - first[0]) * (2.25 - first[1]) / (second[1] - first[1]));
+					}
+					return (rises[rises.length - 1] - rises[0]) / (rises.length - 1);
+				};
+				const { points } = models.logic;
+				const at = points.indexOf(4.5);
+				checks.push(near("With 50 pF on each: 6 × 9 ns", period(46e-12), 54e-9, 5e-11, "second"));
+				// Each edge starts its lead before the datasheet's delay ends and passes the middle when its curve into the load does.
+				let expected = 0;
+				for (const card of ["nand", "not", "not"]) {
+					const output = bridges.output(card, "typical");
+					for (const [side, ramp] of [["high", "rise"], ["low", "fall"]]) expected += 9e-9 - output.leads[ramp][at] + bridges.passes(0.5, output[ramp][at], output[side][at] * 100e-12);
+				}
+				checks.push(near("With 100 pF on each: " + (expected * 1e9).toFixed(2) + " ns", period(96e-12), expected, 5e-11, "second"));
+				return checks;
+			}
+		},
+		{
+			id: "bridge_slices",
+			group: "Analog meets digital",
+			title: "A run is the same however it is cut",
+			about: "A clock through an inverter into 1 kΩ and 1 nF, read by another gate that lights an LED, run for 30 µs in one command and in commands of 37 ns, 1.3 µs and 10 µs: every point the same, bit for bit, time, voltages and values. So what a person sees does not depend on how fast the computer is.",
+			run: () => {
+				const checks = [];
+				const draw = () => board(supply(5).concat([["logic_clock", 0, 0, { frequency: 2.3e5 }], ["logic_not", 8, 0], ["resistor", 12, 0, { resistance: 1000 }], ["capacitor", 16, 0, { capacitance: 1e-9 }, 1], ["ground", 16, 4], ["logic_not", 20, 0], ["resistor", 24, 0, { resistance: 330 }], ["led_red", 28, 0, {}, 1], ["ground", 28, 4]]), [[[4, 0], [8, 0]], [[16, 0], [20, 0]]]);
+				const points = [[4, 0], [12, 0], [16, 0], [24, 0]];
+				const whole = simulate(draw(), points, [{ run: 3e-5 }], 2e-7).rows;
+				checks.push(check("Points of the run in one", whole.length > 200, whole.length, "over 200"));
+				for (const slice of [3.7e-8, 1.3e-6, 1e-5]) {
+					const cut = simulate(draw(), points, [{ run: 3e-5 }], 2e-7, slice).rows;
+					let different = 0;
+					const count = Math.min(whole.length, cut.length);
+					for (let row = 0; row < count; row++)
+						for (let column = 0; column < whole[row].length; column++)
+							if (!Object.is(whole[row][column], cut[row][column])) different++;
+					checks.push(check("In commands of " + slice * 1e9 + " ns", different === 0 && count >= whole.length - 1, different ? different + " numbers differ" : count + " points the same", "the same"));
+				}
+				return checks;
+			}
+		},
+		{
+			id: "bridge_example",
+			group: "Analog meets digital",
+			title: "The example Where analog meets digital does what its words say",
+			about: "The button held: the inverter's output and the LED's current. The clock's edges through 1 kΩ into 100 pF: where the capacitor's voltage stands when the inverter after it goes to X and out of it, and for how long it is X.",
+			run: () => {
+				const checks = [];
+				const { document, words } = example("mixed_signal");
+				const press = (changed) => {
+					for (const part of changed.parts)
+						if (part.type === "button") part.values.closed = true;
+				};
+				const run = simulate(document, [[26, 16], [37, 16]], [{ run: 2.2e-6 }, { set: press, run: 2e-6 }], 2e-9);
+				checks.push(same("Failures and warnings", (run.message.failure ? 1 : 0) + run.warnings.length, 0));
+				const { current } = run.reading("D1").reading;
+				checks.push(says("The LED's current", words, (current * 1e3).toFixed(1) + " mA"));
+				checks.push(says("The output's voltage", words, volts_at(run, 20, 4).toFixed(2) + " V"));
+				const changes = [];
+				for (let row = 1; row < run.rows.length; row++)
+					if (run.rows[row][2] !== run.rows[row - 1][2]) changes.push({ time: run.rows[row][0], volts: run.rows[row][1], to: run.rows[row][2] });
+				const ways = [];
+				for (const { to } of changes) ways.push(to === 0.5 ? 'X' : to);
+				checks.push(same("What the second inverter gives", ways.slice(0, 8).join(' '), "X 0 X 1 X 0 X 1"));
+				// Out of X at the thresholds of 5 V, V_IH 3.5 V and V_IL 1.5 V: the delay from the middle has passed by then.
+				checks.push(near("The capacitor's voltage when it goes to 0", changes[1].volts, 3.5, 0.012, "volt"));
+				checks.push(near("When it goes to 1", changes[3].volts, 1.5, 0.012, "volt"));
+				const spans = [changes[1].time - changes[0].time, changes[3].time - changes[2].time];
+				checks.push(says("How long it is X", words, "about " + Math.round((spans[0] + spans[1]) / 2 * 1e9) + " ns"));
+				return checks;
+			}
+		}
+	];
+}
+
+module.exports = { tests: tests };

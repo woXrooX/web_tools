@@ -12,6 +12,8 @@ A DC sweep netlist (roadmap steps 3.3 and 3.4) ends with "wrdata out.txt <vector
 point is kept as ngspice wrote it, 13 significant digits, with the swept value, for one source or temperature or
 for two, the first inside the second (".dc V1 0 3 0.05 temp -40 85 25"): its rows run through the inner values once
 for each outer one.
+A netlist with "meas" lines (roadmap step 6.2) runs its own analyses in its .control section, and every name that it
+measures or prints is kept with the value that ngspice printed for it.
 The netlist text, the ngspice version line and the vectors go into Reference.js, so every reference states
 exactly what produced it (protocol: "VALIDATION").
 """
@@ -107,6 +109,18 @@ def main():
 			for position, vector in enumerate(vectors):
 				columns[vector] = [row[2 * position + 1] for row in data]
 			references[key] = {"analysis": "dc", "inner": inner, "outer": outer, "swept": [row[0] for row in data], "values": columns, "netlist": netlist}
+			continue
+		measured = re.findall(r"^meas\s+\S+\s+(\S+)", netlist, re.MULTILINE)
+		if measured:
+			for printed in re.findall(r"^print\s+(.+)$", netlist, re.MULTILINE):
+				measured += printed.split()
+			values = {}
+			for vector in measured:
+				match = re.search(r"^" + re.escape(vector) + r"\s*=\s*(\S+)", output, re.MULTILINE | re.IGNORECASE)
+				if not match:
+					raise SystemExit(name + ": no value for " + vector)
+				values[vector.replace("const.", '')] = float(match.group(1))
+			references[key] = {"analysis": "meas", "values": values, "netlist": netlist}
 			continue
 		transient = re.search(r"^\.tran\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)", netlist, re.MULTILINE | re.IGNORECASE)
 		if transient:

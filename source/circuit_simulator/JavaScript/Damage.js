@@ -35,10 +35,10 @@ class Damage {
 		Takes what a snapshot says was passed: [{ part, index, value, time, steady }]. running: whether the circuit was on; else they wait (run).
 		Whether a part is damaged by it that was not.
 	*/
-	static take(document, passed, running) {
+	static take(compiled, passed, running) {
 		let changed = false;
 		for (const { part: id, index, value, time, steady } of passed) {
-			const part = this.#part(document, id);
+			const part = compiled.whole.simulated.get(id);
 			const limit = part ? Parts.limits(part)[index] : null;
 			if (!limit || this.#parts.has(id)) continue;
 			const list = running ? this.#parts : this.#waiting;
@@ -49,10 +49,10 @@ class Damage {
 	}
 
 	// The circuit runs: what waited for that is damaged now. Whether anything was.
-	static run(document) {
+	static run(compiled) {
 		let changed = false;
 		for (const [id, entry] of this.#waiting) {
-			if (this.#parts.has(id) || !this.#same(document, id, entry)) continue;
+			if (this.#parts.has(id) || !this.#same(compiled, id, entry)) continue;
 			this.#parts.set(id, entry);
 			changed = true;
 		}
@@ -66,11 +66,11 @@ class Damage {
 	}
 
 	// After an edit: drops the parts that are gone or are another part now (see the header). Whether there were any: their ratings are then to be watched again.
-	static sync(document) {
+	static sync(compiled) {
 		let changed = false;
 		for (const list of [this.#parts, this.#waiting]) {
 			for (const [id, entry] of Array.from(list)) {
-				if (this.#same(document, id, entry)) continue;
+				if (this.#same(compiled, id, entry)) continue;
 				list.delete(id);
 				changed = true;
 			}
@@ -103,14 +103,8 @@ class Damage {
 
 	/////////// Helpers
 
-	static #part(document, id) {
-		for (const part of document.parts)
-			if (part.id === id) return part;
-		return null;
-	}
-
-	static #same(document, id, entry) {
-		const part = this.#part(document, id);
+	static #same(compiled, id, entry) {
+		const part = compiled.whole.simulated.get(id);
 		return Boolean(part) && this.#identity(part) === entry.identity;
 	}
 

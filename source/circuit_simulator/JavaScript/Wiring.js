@@ -314,6 +314,67 @@ class Wiring {
 	}
 
 	/*
+		The pins of parts are about to move, an instance's as its block changes (roadmap step 6.1; Blocks.refresh) or a gate's
+		as it gets more inputs (moved_pins): what goes with them, for apply_pins, which follows once the parts have their new
+		pins. pins: [{ part, index, from, to }], the pin's index among the part's terminals then, and the grid points where it
+		is and will be.
+	*/
+	static plan_pins(document, pins) {
+		const terminals = new Map();
+		for (const pin of pins) terminals.set(Circuit.key(pin.from[0], pin.from[1]), pin);
+		const moving = (point) => terminals.has(Circuit.key(point[0], point[1]));
+		const followers = [];
+		for (const wire of document.wires) {
+			const first = moving(wire.points[0]);
+			const last = moving(wire.points[wire.points.length - 1]);
+			// A wire between two such pins follows with one end; the other keeps its contact by a stub.
+			if (first || last) followers.push({ wire: wire, points: this.#copy(wire.points), first: first && !last, last: last });
+		}
+		const changing = new Set();
+		for (const part of document.parts) {
+			for (const [index, [x, y]] of Parts.terminals(part).entries()) {
+				const pin = terminals.get(Circuit.key(x, y));
+				if (pin && pin.part.id === part.id) changing.add(this.#name({ kind: "terminal", part: part.id, index: index }));
+			}
+		}
+		for (const entry of followers) changing.add(this.#name({ kind: "wire", id: entry.wire.id }));
+		return { terminals: terminals, followers: followers, contacts: this.#contacts(document, changing, new Set()), stubs: [], route: true };
+	}
+
+	// The pins that new values of a part move, by their names, as plan_pins takes them: a gate's with another number of inputs (roadmap step 6.3).
+	static moved_pins(part, values) {
+		const pins = [];
+		if (typeof Parts.types[part.type].terminals !== "function") return pins;
+		const next = Object.assign({}, part, { values: Object.assign({}, part.values, values) });
+		const names = Parts.pin_names(next);
+		const places = Parts.terminals(next);
+		const before = Parts.pin_names(part);
+		for (const [index, from] of Parts.terminals(part).entries()) {
+			const place = names.indexOf(before[index]);
+			if (place < 0) continue;
+			const to = places[place];
+			if (from[0] !== to[0] || from[1] !== to[1]) pins.push({ part: part, index: place, from: from, to: to });
+		}
+		return pins;
+	}
+
+	// The wires follow the pins that plan_pins was told of, each along a path that joins nothing on its way, and what touched a pin directly gets a wire to it.
+	static apply_pins(document, plan) {
+		const { terminals, followers } = plan;
+		const map = (point) => {
+			const pin = terminals.get(Circuit.key(point[0], point[1]));
+			return pin ? pin.to.slice() : point;
+		};
+		for (const entry of followers) {
+			entry.ordered = entry.last ? entry.points : entry.points.slice().reverse();
+			entry.wire.points = entry.ordered.slice(0, -1);
+		}
+		for (const entry of followers) entry.wire.points = this.#follow(document, entry, map, terminals);
+		this.#keep_contacts(document, plan);
+		this.finish(document, plan);
+	}
+
+	/*
 		An orthogonal path between two grid points that joins nothing on its way, by the rules of Circuit.connections: it
 		passes through no part terminal, no wire vertex and no grid point inside a part's box, never runs along another
 		wire and never turns on one; it may cross a wire. Its ends may lie on anything. The fewest bends, then the
@@ -323,8 +384,9 @@ class Wiring {
 		runs level or upright from from, when the path replaces that segment: the path may then start at end (unless
 		something is there now) or at a grid point of the segment, going the segment's way, as far back as the first
 		point where something touches it (which keeps that contact), or from from when nothing does; each start costs
-		the length of segment it keeps, and the path never comes back onto the segment }. Returns the path's points,
-		simplified, from where it starts, or null when none was found.
+		the length of segment it keeps, and the path never comes back onto the segment; avoid: [[x, y]], other grid
+		points it keeps off, where something will be put }. Returns the path's points, simplified, from where it starts,
+		or null when none was found.
 	*/
 	static path(document, from, to, options = {}) {
 		if (from[0] === to[0] && from[1] === to[1]) return [from.slice()];
@@ -845,6 +907,7 @@ class Wiring {
 	*/
 	static #search(document, from, to, options, box) {
 		const { blocked, no_turn, rows, columns } = this.#obstacles(document, box);
+		for (const [x, y] of options.avoid || []) blocked.add(Circuit.key(x, y));
 		const directions = this.#directions;
 		const bend = this.#bend_cost;
 		const width = box.right - box.left + 1;

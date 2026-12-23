@@ -124,6 +124,24 @@ class Expression {
 		return { tree: walk(tree), inputs: inputs };
 	}
 
+	// The names a tree reads: { nets, elements }, those of V() and those of I(), each once, as they are written.
+	static names(tree) {
+		const nets = new Set();
+		const elements = new Set();
+		const walk = (part) => {
+			if (part.op === "voltage") {
+				for (const name of part.nodes)
+					if (name !== null) nets.add(name);
+			}
+			else if (part.op === "current") elements.add(part.element);
+			for (const key of ['a', 'b', "test", "yes", "no"])
+				if (part[key]) walk(part[key]);
+			for (const item of part.items || []) walk(item);
+		};
+		walk(tree);
+		return { nets: Array.from(nets), elements: Array.from(elements) };
+	}
+
 	// A constant expression's value with these parameters (scope as in bind). Throws when it reads a voltage, a current or time.
 	static constant(tree, scope) {
 		if (this.uses_time(tree)) throw new Error("time has no value in a parameter.");

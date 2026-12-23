@@ -249,10 +249,12 @@ class Bench extends Camera {
 		const pins = entry.kind === "dip" || entry.kind === "tactile" ? 0.4 : 0;
 		const across = (Math.abs(Math.cos(body.angle)) * body.width + Math.abs(Math.sin(body.angle)) * (body.height + 2 * pins)) / 2;
 		const down = (Math.abs(Math.sin(body.angle)) * body.width + Math.abs(Math.cos(body.angle)) * (body.height + 2 * pins)) / 2;
-		const point = this.at(upright ? [body.x + across, body.y] : [body.x, body.y - down]);
+		// A box with a wire in its middle has its caption at its corner, clear of the wire.
+		const corner = !upright && entry.mount === "box" && entry.leads.length % 2 === 1;
+		const point = this.at(upright ? [body.x + across, body.y] : [corner ? body.x - across : body.x, body.y - down]);
 		if (upright) point.x += 6;
 		else point.y -= 8;
-		return this.lay_caption(part, point, upright ? "left" : "center", upright, false);
+		return this.lay_caption(part, point, upright || corner ? "left" : "center", upright, false);
 	}
 
 	// ---- hit testing (world coordinates in, but where it says pixels; document items out) ----

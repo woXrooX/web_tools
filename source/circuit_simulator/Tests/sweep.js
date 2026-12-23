@@ -122,7 +122,7 @@ function tests(lookup) {
 							copy.parts.find((part) => part.id === setup.inner.part).values[setup.inner.value] = value;
 							if (setup.outer) copy.parts.find((part) => part.id === setup.outer.part).values[setup.outer.value] = curve.value;
 							const alone = operate(copy);
-							const terms = circuit.probe_terms(alone.compiled, copy, copy.probes[0]).terms;
+							const terms = circuit.probe_terms(alone.compiled, copy.probes[0]).terms;
 							expected.push(read(alone.engine, terms));
 							found.push(curve.readings[0][index]);
 						});

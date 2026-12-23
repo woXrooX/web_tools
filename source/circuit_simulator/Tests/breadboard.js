@@ -16,6 +16,7 @@ function tests(lookup) {
 	const parts = lookup("Parts");
 	const breadboard = lookup("Breadboard");
 	const packages = lookup("Packages");
+	const buses = lookup("Buses");
 	const engine_class = lookup("Engine");
 	const topology = lookup("Topology");
 	const bands = lookup("Bands");
@@ -112,11 +113,16 @@ function tests(lookup) {
 	};
 	// A netlist as text, its elements in order with their nodes and numbers.
 	const netlist_text = (compiled) => JSON.stringify([compiled.netlist.node_count, compiled.netlist.elements]);
+	// The examples drawn on the schematic alone, but those with blocks (roadmap step 6.1) or logic parts (step 6.3), which have no package to put in holes.
 	const examples = () => {
 		const list = [];
 		for (const example of circuit.examples) {
 			const document = example.build();
-			if (!breadboard.in_use(document)) list.push([example.name, document]);
+			if (breadboard.in_use(document) || document.blocks.length) continue;
+			let real = true;
+			for (const part of document.parts)
+				if (parts.is_logic(part)) real = false;
+			if (real) list.push([example.name, document]);
 		}
 		return list;
 	};
@@ -576,7 +582,7 @@ function tests(lookup) {
 						const all = sets();
 						const leads = [];
 						for (const part of document.parts) {
-							for (let index = 0; index < parts.types[part.type].terminals.length; index++) {
+							for (let index = 0; index < parts.offsets(part).length; index++) {
 								const pin = "pin:" + part.id + ':' + index;
 								leads.push({ pin: pin, marker: Boolean(parts.types[part.type].marker), placed: Boolean(part.place) });
 								all.join(pin, "schematic:" + own.schematic.find(pin));
@@ -740,17 +746,19 @@ function tests(lookup) {
 				const checks = [];
 				const wrong = [];
 				for (const type of parts.order) {
-					const entry = packages.types[type];
+					const part = parts.create(type, 0, 0, []);
+					const entry = packages.of(part);
 					if (!entry) {
 						wrong.push(type + ": no body");
 						continue;
 					}
-					const part = parts.create(type, 0, 0, []);
 					const form = packages.form(part);
 					if (entry.names.length !== entry.leads.length) wrong.push(type + ": names");
 					if (entry.mount === "rigid" && entry.offsets.length !== entry.leads.length) wrong.push(type + ": pins");
-					for (let index = 0; index < parts.types[type].terminals.length; index++)
-						if (!entry.leads.includes(index)) wrong.push(type + ": terminal " + index + " has no lead");
+					// A bus has no lead: a hole takes one wire (roadmap step 6.3).
+					const widths = parts.is_logic(part) ? buses.widths(part) : [];
+					for (let index = 0; index < parts.offsets(part).length; index++)
+						if (entry.leads.includes(index) === (widths.length > 0 && widths[index] !== 1)) wrong.push(type + ": terminal " + index + (entry.leads.includes(index) ? " is a bus with a lead" : " has no lead"));
 					if (!(form.width > 0 || form.length > 0 || entry.mount === "flag")) wrong.push(type + ": no size");
 					// Each lead's name holds a word of what Spec.js calls its terminal.
 					for (let lead = 0; lead < entry.leads.length; lead++) {

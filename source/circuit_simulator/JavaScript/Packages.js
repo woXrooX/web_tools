@@ -21,6 +21,8 @@
 	- source: where the body, the leads and the order of the pins come from.
 	- note: what is drawn otherwise than the real part, or null.
 
+	An entry may be a function of the part, for a type whose leads follow its values (roadmap step 6.3): of gives it either way.
+
 	A part with bent leads that is longer than the distance between its holes stands on end over one of them, its other lead folded over,
 	as it does on a real board (lies_flat).
 	Pin orders are read from above, with the flat or printed side toward the bottom of the screen: the drawing's own view is said where it is another one.
@@ -129,20 +131,29 @@ class Packages {
 		function_generator: Packages.#box_type(["+ lead", "− lead"]),
 		ground: Packages.#flag_type(),
 		net_label: Packages.#flag_type(),
-		power: Packages.#flag_type()
+		power: Packages.#flag_type(),
+		port: Packages.#flag_type()
 	};
 
 
 	/////////// APIs
 
+	// The entry of a type that is no real part on its own, as a block (roadmap step 6.1) or a gate (6.3), by the names of its leads and the terminals they are on, all of them in order when left out: a box beside the board with a wire for each.
+	static box(names, terminals = null) {
+		const leads = [];
+		for (const name of names) leads.push(name + " lead");
+		return this.#box_type(leads, terminals);
+	}
+
 	// A part's entry in types.
 	static of(part) {
-		return this.types[part.type];
+		const entry = this.types[part.type];
+		return typeof entry === "function" ? entry(part) : entry;
 	}
 
 	// A part's sizes in mm (see form in the header).
 	static form(part) {
-		return this.types[part.type].form(part);
+		return this.of(part).form(part);
 	}
 
 	// How many holes apart a bent part's leads are when it is placed: its own span, or the least at which it lies flat, with half a hole for each bend.
@@ -157,9 +168,9 @@ class Packages {
 		return distance * this.pitch >= this.form(part).length;
 	}
 
-	// Whether a part of one type goes into the holes of another's with every lead on the same terminal, so that it joins what the other did.
-	static same_leads(type, other) {
-		const [one, two] = [this.types[type], this.types[other]];
+	// Whether a part goes into another's holes with every lead on the same terminal, so that it joins what the other did.
+	static same_leads(part, other) {
+		const [one, two] = [this.of(part), this.of(other)];
 		return one.mount === two.mount && JSON.stringify([one.leads, one.offsets]) === JSON.stringify([two.leads, two.offsets]);
 	}
 
@@ -251,9 +262,9 @@ class Packages {
 	}
 
 	// A source or an instrument: a box beside the board with a wire for each terminal, not drawn to scale.
-	static #box_type(names) {
+	static #box_type(names, terminals = null) {
 		const leads = [];
-		for (let index = 0; index < names.length; index++) leads.push(index);
+		for (let index = 0; index < names.length; index++) leads.push(terminals ? terminals[index] : index);
 		return { mount: "box", kind: "box", leads: leads, names: names, source: null, note: "Drawn as a box with wires, not to scale: it is no part that sits on a breadboard.", form: () => ({ width: 30.48, height: 15.24, lead: null, reach: null }) };
 	}
 

@@ -66,6 +66,11 @@
 
 	Every edit goes through remember() first, so undo restores the circuit exactly, on the board and on the breadboard. Flipping a
 	switch is operating the circuit, not editing it, so it is not an undo step.
+
+	Blocks (roadmap step 6.1, Blocks.js). The editor works on the sheet that is open (App.document), the circuit's or a block's. A
+	double tap on an instance, or Enter with it selected, opens its block (open_block); Escape with nothing selected goes back up
+	(App.close_sheet). The selection becomes a block with an instance in its place (make_block). Undo restores the whole circuit,
+	its blocks included, and shows the sheet that the edit was made on (App.restored), so it works across levels.
 	Deleting a breadboard (roadmap step 5.1) leaves its parts: they go to the tray, still joined as the schematic has them
 	(Placing.remove_boards). The selection may also hold a strip of a board, "BB1:u12", which only shows its panel: nothing edits it.
 */
@@ -104,12 +109,19 @@ class Editor {
 	static #probe_from = null;
 	// With select, the grid point of the wire under the pointer nearest to it, where its net's label goes; else null.
 	static #hover_at = null;
+	// The last tap on an instance of a block, { item, time, client }, client its place in the window, for a double tap, which opens it; else null.
+	static #tapped = null;
 
 	// Screen pixels a pointer may wander before a press becomes a drag.
 	static #slop = 6;
+	// Two taps on an instance within this many milliseconds open its block, the double-click time that Windows starts with (SetDoubleClickTime, Microsoft Learn).
+	static #double_tap = 500;
+	// And how far apart they may be, in screen pixels by pointer, where the instance is no longer under the second: the first one's panel may have moved the board, or cover the place.
+	static #double_reach = { mouse: 6, pen: 14, touch: 26 };
 	static #history_limit = 200;
-	// The lists of the document that undo restores.
-	static #restored = ["parts", "wires", "probes", "notes", "boards", "jumpers"];
+	// The lists of the circuit that undo restores; and those of a sheet, which a removal takes things off.
+	static #restored = ["parts", "wires", "probes", "notes", "boards", "jumpers", "blocks"];
+	static #lists = ["parts", "wires", "probes", "notes", "boards", "jumpers"];
 
 
 	/////////// APIs
@@ -129,6 +141,7 @@ class Editor {
 		});
 		window.addEventListener("keydown", (event) => this.#key_down(event));
 		window.addEventListener("keyup", (event) => this.#key_up(event));
+		window.addEventListener("pointerdown", (event) => this.#covered_tap(event), true);
 	}
 
 	/*
@@ -198,23 +211,69 @@ class Editor {
 		const circuit = App.document;
 		const index = circuit.parts.indexOf(part);
 		const replacement = index < 0 ? null : Library.replacement(part, type, circuit.parts);
-		if (!replacement) return;
+		const refusal = Blocks.refusal(circuit, type);
+		if (refusal) App.notify("Not replaced: " + refusal);
+		if (!replacement || refusal) return;
 		this.remember();
+		replacement.type = this.#imported(type);
 		circuit.parts[index] = replacement;
-		// Its current and power probes follow it: the new part has the same pins.
-		for (const probe of circuit.probes) {
-			if (probe.part === part.id) probe.part = replacement.id;
+		// Its current and power probes follow it: the new part has the same pins. Those in the other instances of an open block too.
+		for (const probe of App.project.probes) {
+			if (probe.part !== part.id) continue;
+			const block = probe.path ? Blocks.at(App.project, probe.path) : null;
+			if ((block ? block.id : null) === circuit.block) probe.part = replacement.id;
 		}
 		this.selection = new Set([replacement.id]);
 		App.part_placed(type);
 		App.changed("edit");
 	}
 
+	/*
+		Makes a block of the selection (roadmap step 6.1; Blocks.make), with an instance of it in its place, which is then
+		selected: one undo step. When it cannot, nothing changes and a toast says why.
+	*/
+	static make_block() {
+		if (this.#action || this.#drawing || !this.selection.size) return;
+		const before = this.#snapshot();
+		const made = Blocks.make(App.project, App.document, App.path, this.selection);
+		if (made.problem) {
+			App.notify(made.problem);
+			return;
+		}
+		this.#keep(before);
+		this.selection = new Set([made.part.id]);
+		App.changed("edit");
+	}
+
+	// Opens the block of the selected instance (App.open_sheet). Whether one was selected.
+	static open_block() {
+		if (this.#action || this.#drawing || this.selection.size !== 1) return false;
+		for (const part of App.document.parts)
+			if (this.selection.has(part.id) && Blocks.is(part)) return App.open_sheet(Blocks.full(App.path, part.id));
+		return false;
+	}
+
+	// A tap on an item, by its id and its place in the window, on either board: the second on an instance of a block within #double_tap opens the block. Whether it did.
+	static tap_opens(id, client) {
+		const last = this.#tapped;
+		const now = performance.now();
+		const instance = this.#instance(id);
+		const twice = Boolean(instance && last) && last.item === id && now - last.time <= this.#double_tap && this.selection.size === 1 && this.selection.has(id);
+		this.#tapped = instance && !twice ? { item: id, time: now, client: client } : null;
+		return twice && this.open_block();
+	}
+
+	// The instance that a press may be the second tap on, by its time and its place in the window, whatever is there now (#double_reach); else null.
+	static tapped_again(event) {
+		const last = this.#tapped;
+		if (!last || this.tool !== "select" || performance.now() - last.time > this.#double_tap) return null;
+		if (Math.hypot(event.clientX - last.client[0], event.clientY - last.client[1]) > (this.#double_reach[event.pointerType] || this.#double_reach.mouse)) return null;
+		return this.selection.size === 1 && this.selection.has(last.item) ? this.#instance(last.item) : null;
+	}
+
 	// Snapshot of what undo restores, taken before every edit.
 	static remember() {
-		this.#undo.push(this.#snapshot());
-		if (this.#undo.length > this.#history_limit) this.#undo.shift();
-		this.#redo = [];
+		this.#keep(this.#snapshot());
 	}
 
 	// Drops the last snapshot: what it was taken for has changed nothing.
@@ -236,14 +295,16 @@ class Editor {
 		}
 		if (Builder.drop_jumper()) return;
 		if (!this.#undo.length) return;
-		this.#redo.push(this.#snapshot());
-		this.#restore(this.#undo.pop());
+		const step = this.#undo.pop();
+		this.#redo.push(this.#snapshot(step.path));
+		this.#restore(step);
 	}
 
 	static redo() {
 		if (this.#drawing || Builder.drawing() || !this.#redo.length) return;
-		this.#undo.push(this.#snapshot());
-		this.#restore(this.#redo.pop());
+		const step = this.#redo.pop();
+		this.#undo.push(this.#snapshot(step.path));
+		this.#restore(step);
 	}
 
 	static can_undo() {
@@ -336,7 +397,7 @@ class Editor {
 			for (const probe of same) this.selection.delete(probe.id);
 		}
 		else {
-			circuit.probes.push(Object.assign({ id: Circuit.next_probe_id(circuit) }, JSON.parse(JSON.stringify(fields))));
+			circuit.probes = circuit.probes.concat([Object.assign({ id: Circuit.next_probe_id(circuit) }, JSON.parse(JSON.stringify(fields)))]);
 		}
 		App.changed("probes");
 	}
@@ -418,19 +479,26 @@ class Editor {
 		Pastes a copy (a fragment of Clipboard.js) where Clipboard.landing puts it, and on the breadboard where Placing.landing
 		does, with fresh names, and selects it: one undo step. The views follow it when it lands partly out of view. A toast names the nets its net labels and power
 		symbols joined by name (Clipboard.named_joins), and says when the breadboard has no room for it. Returns the copies as pasted, for the next paste to step on from,
-		or null.
+		or null. The blocks its instances need come with it (Clipboard.adopt); on a block's sheet, what is on a breadboard does not.
 	*/
-	static paste(copy) {
-		if (!copy || this.busy() || Builder.busy() || !Clipboard.ids(copy).length) return null;
+	static paste(fragment) {
+		if (!fragment || this.busy() || Builder.busy() || !Clipboard.ids(fragment).length) return null;
 		if (this.#drawing) this.#finish_drawing();
 		if (this.tool !== "select") this.set_tool("select");
 		const circuit = App.document;
+		const adopted = Clipboard.adopt(circuit, App.path ? Clipboard.off_boards(fragment) : fragment);
+		// What cannot be pasted leaves the types as they were.
+		const refuse = (message) => {
+			Blocks.bind(App.project.blocks);
+			App.notify(message);
+			return null;
+		};
+		if (adopted.problem) return refuse(adopted.problem);
+		const copy = adopted.fragment;
+		if (!Clipboard.ids(copy).length) return refuse("A block is drawn on the schematic alone, so nothing was pasted.");
 		const holes = Placing.landing(circuit, copy);
 		const only_jumpers = copy.jumpers.length === Clipboard.ids(copy).length;
-		if (!holes && only_jumpers) {
-			App.notify("The breadboard has no free holes for " + (copy.jumpers.length === 1 ? "it." : "them."));
-			return null;
-		}
+		if (!holes && only_jumpers) return refuse("The breadboard has no free holes for " + (copy.jumpers.length === 1 ? "it." : "them."));
 		// With the schematic out of sight, the copy goes beside the original there.
 		const everywhere = { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity };
 		const view = Views.shows("schematic") ? Board.visible(Views.free_area("schematic")) : everywhere;
@@ -439,6 +507,7 @@ class Editor {
 		let placed = false;
 		for (const part of copy.parts) placed = placed || part.place !== undefined;
 		this.remember();
+		App.project.blocks = adopted.blocks;
 		const pasted = Clipboard.place(circuit, copy, shift, holes);
 		this.selection = new Set(pasted.ids);
 		const box = Clipboard.box(pasted.copy);
@@ -455,11 +524,17 @@ class Editor {
 		this.paste(this.copy());
 	}
 
-	// Flips a switch, or presses or releases a push button. Not an undo step.
-	static set_closed(part, closed) {
-		if (Boolean(part.values.closed) === closed) return;
-		part.values.closed = closed;
+	// Flips a switch or a logic input, or presses or releases a button: on, whether it is closed, or 1. Not an undo step.
+	static set_state(part, on) {
+		const { key } = Parts.types[part.type].state;
+		if (Boolean(part.values[key]) === on) return;
+		part.values[key] = on;
 		App.switch_changed(part);
+	}
+
+	// Flips a switch or a logic input.
+	static flip(part) {
+		this.set_state(part, !part.values[Parts.types[part.type].state.key]);
 	}
 
 
@@ -482,7 +557,7 @@ class Editor {
 		const world = Board.to_world(point);
 		const circuit = App.document;
 		const kind = this.tool;
-		const base = { pointer_id: event.pointerId, pointer_type: event.pointerType, start: point, moved: false };
+		const base = { pointer_id: event.pointerId, pointer_type: event.pointerType, start: point, client: [event.clientX, event.clientY], moved: false };
 		if (kind === "place") {
 			this.#action = Object.assign(base, { kind: "place" });
 			this.#update_ghost(point);
@@ -517,6 +592,12 @@ class Editor {
 		// Select tool: a terminal starts a wire, a wiper is dragged, a part can be moved or operated, a wire moved, empty board selects an area.
 		const terminal = Board.terminal_at(circuit, world);
 		const part = Board.part_at(circuit, world);
+		// The second tap of a double tap, where the board has moved under it since the first.
+		const again = this.tapped_again(event);
+		if (again && !(part && part.id === again.id) && !(terminal && terminal.part.id === again.id)) {
+			this.#action = Object.assign(base, { kind: "press", item: again.id, part: again });
+			return;
+		}
 		if (terminal && (!part || part.id === terminal.part.id)) {
 			this.#action = Object.assign(base, { kind: "wire", from: terminal.point.slice(), posture: null, previous: terminal.point.slice(), taps: false });
 			return;
@@ -537,7 +618,7 @@ class Editor {
 			return;
 		}
 		if (part) {
-			if (Parts.momentary(part)) this.set_closed(part, true);
+			if (Parts.momentary(part)) this.set_state(part, true);
 			this.#action = Object.assign(base, { kind: "press", item: part.id, part: part });
 			return;
 		}
@@ -592,7 +673,7 @@ class Editor {
 		}
 		if (action.kind === "press" && action.moved) {
 			// A press that moves becomes a move of the pressed item, with the selection when it is part of it; a wire on its own drags its segment.
-			if (action.part && Parts.momentary(action.part)) this.set_closed(action.part, false);
+			if (action.part && Parts.momentary(action.part)) this.set_state(action.part, false);
 			if (action.wire && !(this.selection.has(action.item) && this.selection.size > 1)) this.#begin_segment(action);
 			else {
 				if (!this.selection.has(action.item)) this.select([action.item]);
@@ -684,13 +765,14 @@ class Editor {
 			return;
 		}
 		if (action.kind === "press") {
+			if (this.tap_opens(action.item, action.client)) return;
 			if (action.caption) {
 				this.select([action.item]);
 				if (action.caption.key) App.edit_value(action.item, action.caption.key);
 				return;
 			}
-			if (action.part && Parts.momentary(action.part)) this.set_closed(action.part, false);
-			if (action.part && action.part.type === "toggle") this.set_closed(action.part, !action.part.values.closed);
+			if (action.part && Parts.momentary(action.part)) this.set_state(action.part, false);
+			if (action.part && Parts.toggles(action.part)) this.flip(action.part);
 			this.select([action.item]);
 			return;
 		}
@@ -734,11 +816,34 @@ class Editor {
 		}
 	}
 
+	// The instance of a block with this id on the open sheet, or null.
+	static #instance(id) {
+		for (const part of App.document.parts)
+			if (part.id === id && Blocks.is(part)) return part;
+		return null;
+	}
+
+	// The second tap of a double tap where the instance's panel has come over its place: it opens the block, and nothing in the panel feels it, nor the click that a browser makes of it.
+	static #covered_tap(event) {
+		if (event.target.parentElement === this.#canvas.parentElement && event.target.tagName === "CANVAS") return;
+		if (!this.tapped_again(event)) return;
+		event.preventDefault();
+		event.stopPropagation();
+		const swallow = (click) => {
+			click.preventDefault();
+			click.stopPropagation();
+		};
+		window.addEventListener("click", swallow, { capture: true, once: true });
+		setTimeout(() => window.removeEventListener("click", swallow, true), this.#double_tap);
+		this.#tapped = null;
+		this.open_block();
+	}
+
 	static #cancel_action() {
 		const action = this.#action;
 		this.#action = null;
 		if (!action) return;
-		if (action.part && Parts.momentary(action.part)) this.set_closed(action.part, false);
+		if (action.part && Parts.momentary(action.part)) this.set_state(action.part, false);
 		if (action.kind === "move" || action.kind === "segment") this.revert();
 		this.preview = {};
 		// A second finger that pinches while a wire is drawn by taps leaves the wire as it was.
@@ -1116,9 +1221,13 @@ class Editor {
 		return part;
 	}
 
-	// From a part's grid point to the grid point under its middle: half way along a two-terminal part.
+	// From a part's grid point to the grid point under its middle: half way along a two-terminal part, the middle of a block's box.
 	static #middle_offset(part) {
-		if (Parts.types[part.type].terminals.length !== 2) return [0, 0];
+		if (Parts.types[part.type].definition) {
+			const box = Parts.bounds(Object.assign({}, part, { x: 0, y: 0 }));
+			return [Math.round((box.left + box.right) / 2), Math.round((box.top + box.bottom) / 2)];
+		}
+		if (Parts.offsets(part).length !== 2) return [0, 0];
 		const center = Parts.place(Object.assign({}, part, { x: 0, y: 0 }), 2, 0);
 		return [Math.round(center[0]), Math.round(center[1])];
 	}
@@ -1137,10 +1246,24 @@ class Editor {
 
 	// Adds a placed part: one undo step. It is not selected, so no panel opens over the board.
 	static #add_part(part) {
+		const refusal = Blocks.refusal(App.document, part.type);
+		if (refusal) {
+			App.notify("Not placed: " + refusal);
+			return;
+		}
 		this.remember();
-		App.document.parts.push(part);
 		App.part_placed(part.type);
+		part.type = this.#imported(part.type);
+		if (this.placing !== null) this.placing = part.type;
+		App.document.parts.push(part);
 		App.changed("edit");
+	}
+
+	// A type to put on the board: one of the tool's own blocks first becomes a block of the circuit (roadmap step 6.1; Blocks.import), and its type is then that one's.
+	static #imported(type) {
+		const there = Blocks.import(App.project, type);
+		if (there !== type) Blocks.bind(App.project.blocks);
+		return there;
 	}
 
 	// Enter while placing: the part goes where its outline is, or on the free spot nearest the middle of the view; the next outline waits beside it, unless the pointer leads.
@@ -1291,32 +1414,57 @@ class Editor {
 		return [clamp(grid[0], a[0], b[0]), clamp(grid[1], a[1], b[1])];
 	}
 
-	// The board as a snapshot took it; only notes or parts' series changing leaves the circuit running (App.changed("notes")).
+	// The circuit as a snapshot took it, on the sheet it was taken for; only notes or parts' series changing leaves the circuit running (App.changed("notes")).
 	static #restore(snapshot) {
-		const data = JSON.parse(snapshot);
-		const circuit = App.document;
+		const data = JSON.parse(snapshot.text);
+		const { project } = App;
 		// The circuit as the simulation sees it, as text: the parts without their series (roadmap step 2.5), all else but the notes.
 		const simulated = (board) => {
-			const parts = [];
-			for (const part of board.parts) parts.push(Object.assign({}, part, { series: undefined }));
-			return JSON.stringify([parts, board.wires, board.probes, board.boards, board.jumpers]);
+			const sheet = ({ parts, wires }) => {
+				const list = [];
+				for (const part of parts) list.push(Object.assign({}, part, { series: undefined }));
+				return [list, wires];
+			};
+			const blocks = [];
+			for (const block of board.blocks) blocks.push([block.id, block.name, sheet(block)]);
+			return JSON.stringify([sheet(board), board.probes, board.boards, board.jumpers, blocks]);
 		};
-		const same = simulated(circuit) === simulated(data);
-		const ids = new Set();
-		for (const key of this.#restored) {
-			circuit[key] = data[key];
-			for (const item of circuit[key]) ids.add(item.id);
+		const same = simulated(project) === simulated(data);
+		// Where the view of a block's sheet is belongs to no edit.
+		for (const block of data.blocks) {
+			const now = Blocks.find(project, block.id);
+			if (now) block.view = now.view;
 		}
+		for (const key of this.#restored) project[key] = data[key];
+		Blocks.bind(project.blocks);
+		App.restored(snapshot.path);
+		// A block that is gone cannot be placed; one of the tool's own is there again to be.
+		if (this.tool === "place" && !Object.hasOwn(Parts.types, this.placing)) {
+			const library = Blocks.library_prefix + Blocks.id_of(this.placing);
+			if (Object.hasOwn(Parts.types, library)) this.placing = library;
+			else this.set_tool("select");
+		}
+		const circuit = App.document;
+		const ids = new Set();
+		for (const key of this.#lists)
+			for (const item of circuit[key]) ids.add(item.id);
 		for (const id of Array.from(this.selection))
 			if (!ids.has(id) && !Breadboard.strip_holes(circuit, id).length) this.selection.delete(id);
 		App.changed(same ? "notes" : "edit");
 	}
 
-	// What undo restores (#restored), as text.
-	static #snapshot() {
+	// What undo restores (#restored), as text, and the sheet that the edit is on: { path, text }.
+	static #snapshot(path = App.path) {
 		const data = {};
-		for (const key of this.#restored) data[key] = App.document[key];
-		return JSON.stringify(data);
+		for (const key of this.#restored) data[key] = App.project[key];
+		return { path: path, text: JSON.stringify(data) };
+	}
+
+	// A new undo step: the circuit as it was before it. What was undone cannot be done again after it.
+	static #keep(snapshot) {
+		this.#undo.push(snapshot);
+		if (this.#undo.length > this.#history_limit) this.#undo.shift();
+		this.#redo = [];
 	}
 
 	// Of these ids, those of things that can be edited: not a strip's (see the header).
@@ -1331,7 +1479,7 @@ class Editor {
 	static #remove(ids) {
 		const circuit = App.document;
 		Placing.remove_boards(circuit, ids);
-		for (const key of this.#restored) {
+		for (const key of this.#lists) {
 			const kept = [];
 			for (const item of circuit[key])
 				if (!ids.has(item.id) && !(item.part && ids.has(item.part))) kept.push(item);
@@ -1459,8 +1607,12 @@ class Editor {
 			else this.#place_note(this.pointer_grid() || this.#view_middle());
 			return;
 		}
-		// With select and one part selected: its first value, in the value editor on the board (roadmap step 2.5).
+		// With select and one part selected: its first value, in the value editor on the board (roadmap step 2.5); a block opens (roadmap step 6.1).
 		if (key === "enter" && on_board && this.tool === "select" && !this.#action && this.selection.size === 1) {
+			if (this.open_block()) {
+				event.preventDefault();
+				return;
+			}
 			const part = App.document.parts.find((item) => this.selection.has(item.id));
 			const piece = part ? Parts.caption_parts(part).find((item) => item.key) : null;
 			if (piece) {
@@ -1488,9 +1640,10 @@ class Editor {
 			else if (this.tool !== "select") {
 				this.set_tool("select");
 			}
-			else {
+			else if (this.selection.size) {
 				this.select([]);
 			}
+			else App.close_sheet();
 			return;
 		}
 		if (key === "delete" || key === "backspace") {

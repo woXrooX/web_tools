@@ -637,7 +637,7 @@ class Breadboard {
 		and the number of a root; of, Map(index of a segment of the wiring -> the ids of its contacts' elements, a jumper's in the order of its ends)
 		}. drawn: Circuit.connections'; wiring: wiring's.
 	*/
-	static parasitic(document, drawn, wiring) {
+	static parasitic(document, drawn, wiring, insides = null) {
 		const sets = this.sets();
 		// Where a spring is met: a strip of five holes is one point, a rail one for each column that something is in.
 		const met = (hole) => "strip:" + hole.strip + (hole.row.length > 1 ? '@' + hole.column : '');
@@ -670,10 +670,19 @@ class Breadboard {
 		const at_point = new Map();
 		const at_group = new Map();
 		for (const terminal of drawn.terminals) {
-			if (Parts.types[terminal.part.type].marker) continue;
+			// What is inside a block (roadmap step 6.1) is on no breadboard: its instance is, and leads there.
+			if (Parts.types[terminal.part.type].marker || !wiring.spots.has(terminal.part.id)) continue;
 			const pin = "pin:" + terminal.part.id + ':' + terminal.index;
 			if (!at_point.has(terminal.key)) at_point.set(terminal.key, pin);
 			if (!at_group.has(drawn.find(terminal.key))) at_group.set(drawn.find(terminal.key), pin);
+		}
+		if (insides) {
+			for (const [a, b] of insides.joins) sets.join(a, b);
+			for (const [inner, name] of insides.nets) {
+				const pin = at_group.get(drawn.find(name));
+				if (pin) sets.join(inner, pin);
+			}
+			if (wiring.ground) sets.join("ground", end(wiring.ground.node, wiring.ground.at));
 		}
 		return {
 			pin: (id, terminal) => sets.find("pin:" + id + ':' + terminal),
@@ -682,7 +691,7 @@ class Breadboard {
 				const pin = at_point.get(key) || at_group.get(drawn.find(key));
 				return pin ? sets.find(pin) : null;
 			},
-			ground: wiring.ground ? sets.find(end(wiring.ground.node, wiring.ground.at)) : null,
+			ground: wiring.ground ? sets.find(end(wiring.ground.node, wiring.ground.at)) : insides ? sets.find("ground") : null,
 			elements: (live, number) => {
 				const elements = [];
 				const of = new Map();

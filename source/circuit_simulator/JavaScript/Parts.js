@@ -15,15 +15,19 @@
 	- summary: one line on what it is, shown in the library.
 	- source: where its model comes from (Parts.source). A vendor part's comes from Models.js instead.
 	- quick: the value fields the picker's search sets, in order (Library.js); without it, every value field in order. The first is its main value.
-	- terminals: grid points in the part's own frame, before rotation. Terminal 0 is the first node of its elements.
+	- terminals: grid points in the part's own frame, before rotation. Terminal 0 is the first node of its elements. A function
+	  of the part for a type whose terminals follow its values (roadmap step 6.3: a gate's number of inputs); offsets gives them either way.
 	- box: the part's extent in its own frame, for hit testing. It covers the whole symbol: a wire that follows a turned
 	  part is routed outside every box (Wiring.path), and a terminal faces out through the side of the box nearest to it
 	  (outward). A named type's box is a function of the part, since it fits the name (box).
-	- marker: true for a symbol that only marks its net: ground, a net label, a power symbol. It adds no element, so
+	- marker: true for a symbol that only marks its net: ground, a net label, a power symbol, a port. It adds no element, so
 	  nothing flows through it, and its terminal is no connection to a part (Circuit.compile).
-	- named: { initial, capitals }, for a type whose parts carry name, the name of their net (roadmap step 2.4): text of
+	- block: for an instance of a block (roadmap step 6.1), the block's id: a circuit of its own, which Blocks.js describes as
+	  a type. It adds no element itself: the parts inside it do, so its terminals join the net inside each of its pins to
+	  the net outside (carries).
+	- named: { initial, stem, capitals }, for a type whose parts carry name, the name of their net (roadmap step 2.4): text of
 	  1 to name_limit characters, one line. Parts with the same name are one net (Circuit.connections). initial is a new
-	  part's name, or null for the next free NET1, NET2 (default_name); with capitals, the picker's search writes the names it
+	  part's name, or null for the next free NET1, NET2, or PIN1, PIN2 with the stem PIN (default_name); with capitals, the picker's search writes the names it
 	  reads in capitals, as supply nets are written (Library.js).
 	- body: for two-terminal parts, the stretch of the axis the symbol covers; current dots run on the leads around it.
 	- values: what a person can set, each with its unit and allowed range. Defaults are the part's settings, not physics.
@@ -49,7 +53,9 @@
 	  (Circuit.read: "temperature": 85 is its own temperature, 85 °C). A resistor has SPICE's temperature coefficients,
 	  tc1 and tc2, in ppm/K and ppm/K² as datasheets give them; its element takes them per kelvin.
 	- state: for a switch, { key, initial, momentary, aliases }: whether it is closed, kept in values under key. A
-	  momentary one (a push button) starts released: read takes no state for it. aliases as a field's.
+	  momentary one (a push button) starts released: read takes no state for it. aliases as a field's. Since roadmap
+	  step 6.3 an input of logic has one too, 0 or 1 in place of open or closed: meaning says so for the format for AI,
+	  words are what its button says for false and for true, and line is what a momentary one's panel says.
 	- about: what the model is and what it leaves out (protocol: "Honest interface"); a vendor part has none, as its
 	  model card says it (model_lines). A line may be pieces, text and numbers with their units ({ value, unit }), and
 	  about may be a function of the type's definition, so an instrument's numbers come from its datasheet.
@@ -58,6 +64,9 @@
 	  current through. live_rows: the rows its panel lists live, in place of the usual voltage, current and power
 	  (live_rows); readings: what those rows mean, behind their ⓘ. display(part, reading): the text an instrument's
 	  display shows on the board, under its caption (display).
+	- level: the number of the level that simulates it (levels), 1 when left out. A part of level 3, a gate or anything else of
+	  the gate-level engine, has logic, widths, joins and card instead of elements: LogicParts.js, which adds those types,
+	  says what they are.
 	- elements(part, nodes): the netlist elements of the engine (Devices.js) for the nodes of its terminals.
 	- symbol(part, live): drawing primitives in the part's frame. live is the latest reading, or null.
 	- checks(part, reading): ratings the reading exceeds, from the part's datasheet or from the rating a person chose.
@@ -75,15 +84,17 @@
 	  the current into each pin (#pin_reading), and its leads run straight from each terminal.
 	- text, for a value field: it holds text, an expression (text_problem), not a number. expression: true for the
 	  behavioral source, whose elements carry it to Circuit.compile, which finds the nets and parts it names.
-	- caption: where its caption is anchored in its frame, when not where a two-terminal part's is.
+	  net: true for one that holds the name of a net instead (text_problem).
+	- caption: where its caption is anchored in its frame, when not where a two-terminal part's is; a function of the part for
+	  a type whose size follows its values. caption_parts(part): what it says, for a type that knows best itself.
 	A vendor part takes its model and ratings from Models.js and names their sources, and the temperatures of its
 	datasheet (roadmap step 3.4): temperature_issue warns when a part's temperature leaves their range.
 	Probes (roadmap step 3.1) use a part's geometry and its reading: a power probe is drawn at the part's middle
 	(middle), a current probe clips on a lead lead_in grid squares from its terminal (lead_clip), and both read sums of
 	the part's elements' currents or powers that reading_signs finds from reading itself, so they read what the panel
 	reads.
-	Every part is simulated at a level (levels; protocol: "HOW A WHOLE COMPUTER STAYS ACCURATE: LEVELS"): so far all at
-	level 1, analog; a marker adds nothing to simulate. What a model is, model_lines gives line by line, its numbers
+	Every part is simulated at a level (levels; protocol: "HOW A WHOLE COMPUTER STAYS ACCURATE: LEVELS"): level 1,
+	analog, or level 3, gates (LogicParts.js); a marker adds nothing to simulate. What a model is, model_lines gives line by line, its numbers
 	taken from the definition or the model card, never typed twice (roadmap step 2.8): the library's details
 	(Library.details) show them, in the picker before a part is placed and folded last in its panel (Panel.js).
 
@@ -99,7 +110,9 @@
 	world units, 24 to a grid square, 13 when not given; icon: true for a glyph, as V, A, Ω, + or −, that the part's
 	icon draws too, where other text is left out), wave (glyph: sine, square, triangle or pulse), name (a part's name,
 	centered on its point: it runs along the frame's x axis, level or reading upward, never upside down, in the
-	board's monospace font at name_size grid squares, whose characters are name_advance wide).
+	board's monospace font at name_size grid squares, whose characters are name_advance wide), glow (center, radius: a light
+	of strength 0 to 1 in the color it names, a token of core.css). A line or a circle may have a weight, as a multiple of
+	the usual line's, a tone, the token of another color, and dotted; a text a tone, and mono for the board's monospace font.
 */
 class Parts {
 	/////////////////////////// Static
@@ -125,7 +138,7 @@ class Parts {
 	static surge = 30;
 
 	// The library's order: within a category, and between results that match a search equally well.
-	static order = ["ground", "resistor", "potentiometer", "trimmer", "variable_resistor", "capacitor", "capacitor_electrolytic", "inductor", "dc_voltage", "pulse_voltage", "sine_voltage", "dc_current", "battery_aa", "battery_9v", "battery_cr2032", "toggle", "button", "button_b3f", "relay_g5v2", "diode_1n4148", "diode_1n4001", "diode_1n5817", "zener_1n4733a", "led_red", "led_red_3mm", "led_yellow", "led_green", "led_blue", "led_white", "npn_2n3904", "npn_2n2222a", "pnp_2n3906", "nmos_2n7000", "nmos_bs170", "pmos_bs250", "opamp_ideal", "opamp_lm741", "regulator_7805", "timer_tlc555", "vcvs", "vccs", "cccs", "ccvs", "behavioral", "net_label", "power", "multimeter", "bench_supply", "function_generator"];
+	static order = ["ground", "resistor", "potentiometer", "trimmer", "variable_resistor", "capacitor", "capacitor_electrolytic", "inductor", "dc_voltage", "pulse_voltage", "sine_voltage", "dc_current", "battery_aa", "battery_9v", "battery_cr2032", "toggle", "button", "button_b3f", "relay_g5v2", "diode_1n4148", "diode_1n4001", "diode_1n5817", "zener_1n4733a", "led_red", "led_red_3mm", "led_yellow", "led_green", "led_blue", "led_white", "npn_2n3904", "npn_2n2222a", "pnp_2n3906", "nmos_2n7000", "nmos_bs170", "pmos_bs250", "opamp_ideal", "opamp_lm741", "regulator_7805", "timer_tlc555", "vcvs", "vccs", "cccs", "ccvs", "behavioral", "net_label", "power", "port", "multimeter", "bench_supply", "function_generator"];
 
 	/*
 		The library's categories, in order (roadmap step 2.1). The library shows only those that have parts. icon: the
@@ -142,7 +155,9 @@ class Parts {
 		{ key: "instruments", label: "Instruments", icon: "multimeter" },
 		{ key: "opamps", label: "Op-amps", icon: "opamp_ideal" },
 		{ key: "controlled", label: "Controlled sources", icon: "vcvs" },
-		{ key: "logic", label: "Logic" },
+		{ key: "blocks", label: "Blocks", icon: "port" },
+		{ key: "logic", label: "Logic", icon: "logic_nand" },
+		{ key: "signals", label: "Logic inputs and displays", icon: "logic_input" },
 		{ key: "chips", label: "Chips", icon: "timer_tlc555" }
 	];
 
@@ -153,9 +168,10 @@ class Parts {
 	*/
 	static temperatures = { min: -200, max: 400 };
 
-	// The levels that simulate parts (protocol: "HOW A WHOLE COMPUTER STAYS ACCURATE: LEVELS"); every part so far is simulated at level 1 (level).
+	// The levels that simulate parts (protocol: "HOW A WHOLE COMPUTER STAYS ACCURATE: LEVELS"), as far as they are built (level).
 	static levels = [
-		{ number: 1, label: "Analog, SPICE class", about: "Every node's voltage and every branch's current, solved together for the whole circuit." }
+		{ number: 1, label: "Analog, SPICE class", about: "Every node's voltage and every branch's current, solved together for the whole circuit." },
+		{ number: 3, label: "Gate level", about: "Each wire is 0, 1, X (unknown) or Z (not driven), and changes at exact times, by its gate's delay. Where such a part meets a voltage, it reads it by its datasheet's thresholds and drives it with its datasheet's resistance." }
 	];
 
 	// What the datasheet ratings of a vendor part (Models.js) are called, in the library's details: each key of its ratings, the unit, and the key of the condition it holds under, if any.
@@ -1020,6 +1036,33 @@ class Parts {
 				{ name: Parts.name_of(part), at: [0, -1.55] }
 			]
 		},
+		/*
+			A port (roadmap step 6.1): a pin of the block whose circuit it is drawn in. The net it touches inside is joined to
+			the net at that pin of each instance outside (Blocks.js), and it names its net inside, as a net label does.
+		*/
+		port: {
+			label: "Port",
+			prefix: "PORT",
+			category: "blocks",
+			words: "pin terminal block hierarchical sheet subcircuit input output",
+			aliases: "pin block_pin block_port hierarchical_label",
+			summary: "A pin of a block: where the circuit inside it meets the circuit outside.",
+			source: "A node of a subcircuit's interface, as the nodes after the name in SPICE's .SUBCKT (ngspice user's manual)",
+			marker: true,
+			named: { initial: null, stem: "PIN" },
+			rotation: 2,
+			terminals: [[0, 0]],
+			box: (part) => [0, -0.55, Parts.#port_end(part), 0.55],
+			values: [
+				{ key: "direction", label: "Direction", unit: "none", initial: "input", choices: [{ value: "input", label: "Input", aliases: "in" }, { value: "output", label: "Output", aliases: "out" }, { value: "both", label: "Two-way", aliases: "inout io bidirectional bidir" }, { value: "power", label: "Supply", aliases: "supply vcc vdd" }, { value: "ground", label: "Ground", aliases: "gnd vss" }], hint: "Which way its signal goes. The block's symbol puts inputs on its left, outputs and two-way pins on its right, supplies at its top and grounds at its bottom, and the gate measurements read what each pin is from it. It changes nothing in the simulation." },
+				{ key: "side", label: "Side", unit: "none", initial: "auto", choices: [{ value: "auto", label: "By its direction", aliases: "automatic" }, { value: "left", label: "Left" }, { value: "right", label: "Right" }, { value: "top", label: "Top" }, { value: "bottom", label: "Bottom" }], hint: "The side of the block's symbol its pin is on." },
+				{ key: "slot", label: "Place on its side", unit: "none", initial: 0, min: 0, max: 99, step: 1, aliases: "place order", hint: "From 1, the first from the top or the left. The pins that are there already keep their places when a pin is added or removed, so the wires of the block's instances stay on them. 0: the next free one." }
+			],
+			valid: (values) => Number.isInteger(values.slot) ? null : "The place on its side must be a whole number.",
+			about: ["A pin of the block it is drawn in: the net it touches is joined to whatever each instance's pin is wired to, as by an ideal wire.", "Inside, it names its net, as a net label does. On the top circuit, which is no block, it only names its net."],
+			elements: () => [],
+			symbol: (part) => Parts.#port_symbol(part)
+		},
 		// Bench instruments (roadmap step 3.2): wired as parts are; the panel is the front panel, and a meter's or a supply's display shows on the board beside it (display).
 		multimeter: {
 			label: "Multimeter",
@@ -1134,6 +1177,10 @@ class Parts {
 	static #signs = new Map();
 
 
+	// Other ways to write a state, and whether each means closed, or 1 (read_state).
+	static #state_words = { true: true, false: false, 1: true, 0: false, closed: true, open: false, on: true, off: false, high: true, low: false };
+
+
 	/////////// APIs
 
 	static type(part) {
@@ -1161,6 +1208,33 @@ class Parts {
 		const types = this.#names().get(this.alias_key(name));
 		if (!types) return null;
 		return types.length === 1 ? { type: types[0] } : { candidates: types };
+	}
+
+	// A state (state above) as a file gives it: true or false, or since roadmap step 6.3 also 1 or 0 and the words of #state_words. null for any other.
+	static read_state(value) {
+		if (typeof value === "boolean") return value;
+		if (typeof value !== "number" && typeof value !== "string") return null;
+		const word = String(value).trim().toLowerCase();
+		return Object.hasOwn(this.#state_words, word) ? this.#state_words[word] : null;
+	}
+
+	/*
+		A value as a field keeps it, from how a file or a person gives it: a number within its range, or text that reads as
+		one, "4.7k"; one of its choices, by its value or a name of it; text that its field can read. null for any other.
+	*/
+	static read_value(field, value) {
+		if (field.text) return this.text_problem(field, value) ? null : value.trim();
+		if (field.choices) {
+			const choice = this.choice(field, value);
+			return choice ? choice.value : null;
+		}
+		let number = value;
+		if (typeof value === "string") {
+			const read = Units.read(this.typed(field, field.suffix && value.trim().endsWith(field.suffix) ? value.trim().slice(0, -field.suffix.length) : value), field.unit);
+			if (read.problem) return null;
+			number = read.value;
+		}
+		return Number.isFinite(number) && number >= field.min && number <= field.max ? number : null;
 	}
 
 	/*
@@ -1200,14 +1274,14 @@ class Parts {
 		return part;
 	}
 
-	// A new part's name: its type's initial name, or the next free NET1, NET2 among the parts' names.
+	// A new part's name: its type's initial name, or the next free NET1, NET2 (or the type's own stem) among the parts' names.
 	static default_name(type, parts) {
-		const initial = this.types[type].named.initial;
+		const { initial, stem = "NET" } = this.types[type].named;
 		if (initial) return initial;
 		const taken = new Set(parts.map((part) => part.name));
 		let number = 1;
-		while (taken.has("NET" + number)) number++;
-		return "NET" + number;
+		while (taken.has(stem + number)) number++;
+		return stem + number;
 	}
 
 	// A name as it is kept: text without spaces at its ends, every run of spaces, tabs or line breaks inside it one space; null when it is no text.
@@ -1294,8 +1368,35 @@ class Parts {
 		return [part.x + rx, part.y + ry];
 	}
 
+	// The grid points of a part's terminals in its own frame, in order.
+	static offsets(part) {
+		const terminals = this.types[part.type].terminals;
+		return typeof terminals === "function" ? terminals(part) : terminals;
+	}
+
 	static terminals(part) {
-		return this.types[part.type].terminals.map(([x, y]) => this.place(part, x, y));
+		const points = [];
+		for (const [x, y] of this.offsets(part)) points.push(this.place(part, x, y));
+		return points;
+	}
+
+	// The name of each of a part's terminals, in order, for a type with named pins; or null.
+	static pin_names(part) {
+		const pins = this.types[part.type].pins;
+		if (!pins) return null;
+		return typeof pins === "function" ? pins(part) : pins;
+	}
+
+	// Whether a part carries current through elements of its own: neither a marker nor an instance of a block, whose current its inner parts carry, nor a part of the gate level (roadmap step 6.3).
+	static carries(part) {
+		const definition = this.types[part.type];
+		return !definition.marker && !definition.block && !definition.logic;
+	}
+
+	// Whether the gate-level engine simulates a part (roadmap step 6.3, LogicParts.js): of a block that has timing tables, only an instance that is set to run from them (roadmap step 6.4, GateBlocks.js).
+	static is_logic(part) {
+		const definition = this.types[part.type];
+		return Boolean(definition.logic) && (!definition.block || GateBlocks.runs(part));
 	}
 
 	// The part's box in its own frame, [left, top, right, bottom]: its type's box, or for a named type the one that fits its name.
@@ -1325,7 +1426,7 @@ class Parts {
 	*/
 	static lead_clip(part, index) {
 		const definition = this.types[part.type];
-		const [x, y] = definition.terminals[index];
+		const [x, y] = this.offsets(part)[index];
 		const box = this.box(part);
 		let dx = (box[0] + box[2]) / 2 - x;
 		let dy = (box[1] + box[3]) / 2 - y;
@@ -1394,8 +1495,7 @@ class Parts {
 
 	// The way a terminal faces out of its part on the board, [dx, dy] of length 1: toward the side of its box nearest to it.
 	static outward(part, index) {
-		const definition = this.types[part.type];
-		const [x, y] = definition.terminals[index];
+		const [x, y] = this.offsets(part)[index];
 		const box = this.box(part);
 		const sides = [[x - box[0], -1, 0], [box[2] - x, 1, 0], [y - box[1], 0, -1], [box[3] - y, 0, 1]];
 		let nearest = sides[0];
@@ -1422,10 +1522,13 @@ class Parts {
 		const values = part.values;
 		const value = (key, unit) => ({ text: Units.format(values[key], unit), key: key });
 		const between = (text) => ({ text: text, key: null });
+		if (definition.caption_parts) return definition.caption_parts(part);
 		// A part at its own temperature (roadmap step 3.4) shows it after the rest, as it is no part of what it is.
 		const own = values.temperature === "own" ? [between(", "), value("own_temperature", "celsius")] : [];
 		if (definition.model) return [{ text: Models.card(definition.model).name, key: null }].concat(own);
 		if (definition.named) return [{ text: this.name_of(part), key: null }];
+		// A block's name is in the middle of its symbol. What stands beside it is the level it runs at, where that is not its transistors'.
+		if (definition.block) return GateBlocks.runs(part) ? [{ text: "gate level", key: null }] : [];
 		if (part.type === "resistor") return [value("resistance", "ohm")].concat(own);
 		if (definition.wiper) return [value("resistance", "ohm"), between(", "), value("position", "percent")];
 		if (part.type === "capacitor") return [value("capacitance", "farad")];
@@ -1492,9 +1595,10 @@ class Parts {
 		return definition.valid ? definition.valid(values) : null;
 	}
 
-	// Why a text field cannot take a text (roadmap step 4.2), or null: an expression that Expression.js cannot read. Whether its nets and parts are there, Circuit.compile finds.
+	// Why a text field cannot take a text (roadmap step 4.2), or null: an expression that Expression.js cannot read, or a net's name that is none (roadmap step 6.3). Whether its nets and parts are there, Circuit.compile finds.
 	static text_problem(field, text) {
 		if (typeof text !== "string") return "It must be text.";
+		if (field.net) return this.name_problem(this.clean_name(text));
 		if (text.trim().length > this.text_limit) return "It has more than " + this.text_limit + " characters.";
 		try {
 			Expression.parse(text);
@@ -1590,9 +1694,13 @@ class Parts {
 		return Units.format(piece.value, piece.unit);
 	}
 
-	// The level that simulates a type (levels): level 1 for every part so far; null for a marker, which adds nothing to simulate.
+	// The level that simulates a type (levels); null for a marker, which adds nothing to simulate.
 	static level(type) {
-		return this.types[type].marker ? null : this.levels[0];
+		const definition = this.types[type];
+		if (definition.marker) return null;
+		for (const level of this.levels)
+			if (level.number === (definition.level || 1)) return level;
+		return null;
 	}
 
 	// Where a type's model comes from: its own source, or a vendor part's model file (Models.js).
@@ -1624,11 +1732,12 @@ class Parts {
 		measure(id) giving an element's { voltage, current, power }, such as App's view of a snapshot. A part of more than
 		two terminals reads itself (its type's reading), adding terminals, the current into each of its terminals, in
 		order (Circuit.flows and the current dots use them); a potentiometer's is #pot_reading, a transistor's, an op-amp's
-		and a controlled source's #pin_reading, which takes volts, the voltage of each terminal from ground, in order.
+		and a controlled source's #pin_reading, which takes volts, the voltage of each terminal from ground, in order. A
+		gate-level part (roadmap step 6.3) takes logic too, what its pins have (Circuit.logic_values).
 	*/
-	static reading(part, results, elements, volts = null) {
+	static reading(part, results, elements, volts = null, logic = null) {
 		const definition = this.types[part.type];
-		if (definition.reading) return definition.reading(part, (id) => results.measure(id), volts || definition.terminals.map(() => 0), elements);
+		if (definition.reading) return definition.reading(part, (id) => results.measure(id), volts || new Array(this.offsets(part).length).fill(0), elements, logic);
 		let current = 0;
 		let power = 0;
 		let voltage = 0;
@@ -1648,6 +1757,12 @@ class Parts {
 		return Boolean(state && state.momentary);
 	}
 
+	// Whether a tap on a part changes its state and leaves it so: a switch, or a logic input (roadmap step 6.3).
+	static toggles(part) {
+		const state = this.types[part.type].state;
+		return Boolean(state && !state.momentary);
+	}
+
 	static checks(part, reading) {
 		const definition = this.types[part.type];
 		return definition.checks ? definition.checks(part, reading) : [];
@@ -1658,7 +1773,7 @@ class Parts {
 		it is damaged: a list of { what, unit, read, way, max, window, note, margin, say }. read, what is read: { volts:
 		[[terminal, factor], …] }, a sum of its terminals' voltages; { current: terminal }, the current into one; {
 		power: true }, what it dissipates; { element, quantity }, one of its elements' own, element what its id adds to
-		the part's; factor, when given, scales it. way: 1 when only more counts, -1 when only the other way does, 0 for
+		the part's; { supply: true }, the voltage that supplies a gate (roadmap step 6.5); factor, when given, scales it. way: 1 when only more counts, -1 when only the other way does, 0 for
 		either. window: 0, passed at once, or the seconds it is averaged over (averaging). note: which rating it is,
 		where max alone does not say. margin: how far past max it must go. say(value): the sentence, where the usual one
 		(damage_text) does not fit. Not listed: what is no absolute maximum (a potentiometer's ratings, a meter's
@@ -1691,7 +1806,7 @@ class Parts {
 	static live_rows(part) {
 		const definition = this.types[part.type];
 		if (definition.live_rows) return definition.live_rows(part);
-		if (definition.terminals.length === 3) return [
+		if (this.offsets(part).length === 3) return [
 			{ label: "Across", key: "voltage", unit: "volt" },
 			{ label: "Wiper", key: "wiper", unit: "volt" },
 			{ label: "Into 1", key: "terminals", index: 0, unit: "ampere", measured: true },
@@ -1714,6 +1829,8 @@ class Parts {
 	// A live row's value as the panel and the measure tool show it: a text row as it is (an instrument's display or mode); a number with four digits (Units.readout).
 	static live_text(row, reading) {
 		const value = this.live_value(row, reading);
+		// A block's pin whose current Kirchhoff's law alone does not give (roadmap step 6.1, Circuit.compile).
+		if (value === null) return "not determined";
 		return row.unit === "text" ? value : Units.readout(value, row.unit, 4);
 	}
 
@@ -1826,6 +1943,28 @@ class Parts {
 	// Where a net label's tag ends along its frame's x axis: its point, then a quarter square of space each side of the name (at least one character wide).
 	static #label_end(part) {
 		return 1 + Math.max(this.name_advance, this.name_width(this.name_of(part)));
+	}
+
+	// Where a port's tag ends along its frame's x axis: a lead, its point, its name and its other end (#port_symbol).
+	static #port_end(part) {
+		return 1.6 + Math.max(this.name_advance, this.name_width(this.name_of(part)));
+	}
+
+	/*
+		A port's tag on a short lead (roadmap step 6.1): an arrow toward its net for an input, away from it for an output, both
+		ways for a two-way port, and square ends for a supply or a ground.
+	*/
+	static #port_symbol(part) {
+		const end = this.#port_end(part);
+		const direction = part.values.direction;
+		const outline = [[0.9, -0.55], [end - 0.4, -0.55]];
+		if (direction === "output" || direction === "both") outline.push([end, 0]);
+		else outline.push([end, -0.55], [end, 0.55]);
+		outline.push([end - 0.4, 0.55], [0.9, 0.55]);
+		if (direction === "input" || direction === "both") outline.push([0.5, 0]);
+		else outline.push([0.5, 0.55], [0.5, -0.55]);
+		outline.push([0.9, -0.55]);
+		return [{ line: [[0, 0], [0.5, 0]] }, { line: outline }, { name: this.name_of(part), at: [(0.5 + end) / 2, 0] }];
 	}
 
 	// Half the width of a power symbol's box: its bar's, or its name's with a margin when that is wider.
@@ -2853,8 +2992,14 @@ class Parts {
 
 	static #svg_shape(shape) {
 		const n = (value) => Number(value.toFixed(3));
-		if (shape.line) return "<polyline points=\"" + shape.line.map((point) => n(point[0]) + ',' + n(point[1])).join(' ') + "\"/>";
-		if (shape.circle) return "<circle cx=\"" + n(shape.circle[0]) + "\" cy=\"" + n(shape.circle[1]) + "\" r=\"" + n(shape.circle[2]) + "\"/>";
+		// A line's or a circle's own weight, and a fainter tone (a display's unlit segments), as opacity.
+		const own = (shape.weight ? ` stroke-width="${n(0.16 * shape.weight)}"` : '') + (shape.tone && shape.tone !== "voltage_positive" ? ` opacity="0.4"` : '');
+		if (shape.line) {
+			const points = [];
+			for (const [x, y] of shape.line) points.push(n(x) + ',' + n(y));
+			return `<polyline points="${points.join(' ')}"${own}/>`;
+		}
+		if (shape.circle) return `<circle cx="${n(shape.circle[0])}" cy="${n(shape.circle[1])}" r="${n(shape.circle[2])}"${own}/>`;
 		if (shape.arc) {
 			const [cx, cy, r, start, end] = shape.arc;
 			return "<path d=\"M" + n(cx + r * Math.cos(start)) + ' ' + n(cy + r * Math.sin(start)) + 'A' + n(r) + ' ' + n(r) + " 0 0 1 " + n(cx + r * Math.cos(end)) + ' ' + n(cy + r * Math.sin(end)) + "\"/>";

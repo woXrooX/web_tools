@@ -62,18 +62,26 @@ class Library {
 	// Part ids in order, with numbers compared as numbers (R2 before R10).
 	static #names = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
-	// The terms of each part type, made on first use; and the units of every value field but "none".
-	static #terms = new Map();
+	// The terms of each part type, by its definition, made on first use: a block's is another one after an edit of it. And the units of every value field but "none".
+	static #terms = new WeakMap();
 	static #units = null;
 
 
 	/////////// APIs
 
+	// Every type there is to place, in order: the part types, then the library's blocks and the open circuit's (Blocks.listed).
+	static types() {
+		return Parts.order.concat(Blocks.listed());
+	}
+
 	// The categories that have parts, in order, each with its part types in the library's order.
 	static categories() {
 		const list = [];
+		const all = this.types();
 		for (const category of Parts.categories) {
-			const types = Parts.order.filter((type) => Parts.types[type].category === category.key);
+			const types = [];
+			for (const type of all)
+				if (Parts.types[type].category === category.key) types.push(type);
 			if (types.length) list.push({ key: category.key, label: category.label, types: types });
 		}
 		return list;
@@ -88,17 +96,18 @@ class Library {
 	*/
 	static search(query, parts = [], recent = []) {
 		const text = String(query).trim();
+		const all = this.types();
 		if (!text) {
-			const types = this.recent(recent).concat(Parts.order);
+			const types = this.recent(recent).concat(all);
 			return { results: types.filter((type, index) => types.indexOf(type) === index).map((type) => this.#named({ kind: "part", type: type, values: {}, problem: null, score: 0 }, null, parts)), notes: [] };
 		}
 		const tokens = this.#tokens(text);
 		const library = [];
-		for (const type of tokens.length ? Parts.order : []) {
+		for (const type of tokens.length ? all : []) {
 			const result = Parts.types[type].named ? this.#match_named(type, tokens, parts) : this.#match_type(type, tokens);
 			if (result) library.push(result);
 		}
-		library.sort((a, b) => b.score - a.score || Parts.order.indexOf(a.type) - Parts.order.indexOf(b.type));
+		library.sort((a, b) => b.score - a.score || all.indexOf(a.type) - all.indexOf(b.type));
 		// The sort is stable, so of equal ones the parts come first.
 		const found = library.concat(this.#match_boards(tokens)).sort((a, b) => b.score - a.score);
 		const name = text.toLowerCase();
@@ -178,10 +187,14 @@ class Library {
 		return part;
 	}
 
-	// The part types that can replace a part of this type and keep its wires: those with the same pins at the same places.
+	// The part types that can replace a part of this type and keep its wires: those with the same pins at the same places and of the same level, a marker for a marker.
 	static replacements(type) {
-		const pins = JSON.stringify(Parts.types[type].terminals);
-		return Parts.order.filter((other) => other !== type && JSON.stringify(Parts.types[other].terminals) === pins);
+		const pins = JSON.stringify(Parts.offsets(this.sample(type)));
+		const level = Parts.level(type);
+		const found = [];
+		for (const other of this.types())
+			if (other !== type && Parts.level(other) === level && JSON.stringify(Parts.offsets(this.sample(other))) === pins) found.push(other);
+		return found;
 	}
 
 	/*
@@ -197,7 +210,7 @@ class Library {
 		if (Parts.types[type].prefix === Parts.types[part.type].prefix) created.id = part.id;
 		if (Parts.types[type].named && Parts.net_name(part) !== null) created.name = part.name;
 		Parts.orient(created, { rotation: part.rotation, flip: Boolean(part.flip) });
-		if (part.place && Packages.same_leads(part.type, type)) created.place = JSON.parse(JSON.stringify(part.place));
+		if (part.place && Packages.same_leads(part, created)) created.place = JSON.parse(JSON.stringify(part.place));
 		return created;
 	}
 
@@ -263,15 +276,15 @@ class Library {
 
 	// A part type's terms: { prefix, name, words } (see the header).
 	static #terms_of(type) {
-		if (this.#terms.has(type)) return this.#terms.get(type);
 		const definition = Parts.types[type];
+		if (this.#terms.has(definition)) return this.#terms.get(definition);
 		const other = [definition.words || '', definition.category || ''];
 		if (definition.model) {
 			const entry = Models.card(definition.model);
 			other.push(definition.model, entry.name, entry.kind);
 		}
 		const terms = { prefix: this.#normal(definition.prefix), name: this.#split(definition.label), words: this.#split(other.join(' ')) };
-		this.#terms.set(type, terms);
+		this.#terms.set(definition, terms);
 		return terms;
 	}
 
@@ -411,7 +424,12 @@ class Library {
 		const notes = [];
 		for (const token of tokens) {
 			if (token.value || !/^[+-]?\.?\d/.test(token.text)) continue;
-			if (Parts.order.some((type) => this.#match_word(token.normal, this.#terms_of(type)))) continue;
+			let known = false;
+			for (const type of this.types()) {
+				known = this.#match_word(token.normal, this.#terms_of(type));
+				if (known) break;
+			}
+			if (known) continue;
 			notes.push('“' + token.text + "” is not a value it can read. " + this.#why(token.text));
 		}
 		return notes;
@@ -419,7 +437,12 @@ class Library {
 
 	// Why a word that starts like a number is no value (Units.read): as a field of the unit whose symbol it has would say (3V3 as volts), else as a field with no unit.
 	static #why(text) {
-		const unit = this.#field_units().find((item) => text.includes(Units.symbols[item]));
-		return Units.read(text, unit || "none").problem;
+		let unit = "none";
+		for (const item of this.#field_units()) {
+			if (!Units.symbols[item] || !text.includes(Units.symbols[item])) continue;
+			unit = item;
+			break;
+		}
+		return Units.read(text, unit).problem;
 	}
 }

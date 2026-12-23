@@ -228,12 +228,13 @@ function tests(lookup) {
 				for (const type of parts.order) {
 					const definition = parts.types[type];
 					const name = definition.named ? { name: "VCC" } : {};
-					const box = parts.box(Object.assign({ type: type }, name));
-					const samples = definition.terminals.concat([[box[0], box[1]], [box[2], box[3]], [box[0], box[3]], [1, 0.5], [-0.3, 0.7], [2.5, -1.25]]);
+					const { values } = parts.create(type, 0, 0, []);
+					const box = parts.box(Object.assign({ type: type, values: values }, name));
+					const samples = parts.offsets(parts.create(type, 0, 0, [])).concat([[box[0], box[1]], [box[2], box[3]], [box[0], box[3]], [1, 0.5], [-0.3, 0.7], [2.5, -1.25]]);
 					for (let rotation = 0; rotation < 4; rotation++) {
 						for (const flip of [false, true]) {
 							const make = () => {
-								const part = Object.assign({ id: "X1", type: type, x: 5, y: 7, rotation: rotation, values: {} }, name);
+								const part = Object.assign({ id: "X1", type: type, x: 5, y: 7, rotation: rotation, values: Object.assign({}, values) }, name);
 								if (flip) part.flip = true;
 								const document = circuit.empty();
 								document.parts.push(part);
@@ -265,13 +266,13 @@ function tests(lookup) {
 								for (let step = 0; step < (kind === "rotate" ? 4 : 2); step++) wiring.turn(again, new Set(["X1"]), kind);
 								if (JSON.stringify(again) !== JSON.stringify(document)) back++;
 								// Each terminal faces out through the side of its box nearest to it, in the part's own frame.
-								definition.terminals.forEach(([x, y], index) => {
+								for (const [index, [x, y]] of parts.offsets(after).entries()) {
 									const sides = [[x - box[0], -1, 0], [box[2] - x, 1, 0], [y - box[1], 0, -1], [box[3] - y, 0, 1]].sort((a, b) => a[0] - b[0]);
 									const at = parts.place(after, x, y);
 									const out = parts.place(after, x + sides[0][1], y + sides[0][2]);
 									const way = parts.outward(after, index);
 									if (way[0] !== out[0] - at[0] || way[1] !== out[1] - at[1]) facing++;
-								});
+								}
 							}
 						}
 					}

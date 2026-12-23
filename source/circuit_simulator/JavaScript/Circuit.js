@@ -1,17 +1,21 @@
 /*
 	circuit_simulator: the circuit document, its file format, the examples, and how a document becomes a netlist.
 
-	File format, version 6. A saved .json and every circuit kept in the browser (Store.js) hold the same document, read
-	by the same loader (read), and so does the clipboard (Clipboard.js), with only parts, wires, probes, notes, boards and
-	jumpers. Units are SI and positions are grid units, on the breadboard holes. A missing field takes its default. The
+	File format, version 7. A saved .json and every circuit kept in the browser (Store.js) hold the same document, read
+	by the same loader (read), and so does the clipboard (Clipboard.js), with only parts, wires, probes, notes, boards,
+	jumpers and blocks. Units are SI and positions are grid units, on the breadboard holes. A missing field takes its default. The
 	format for AI (Spec.js, roadmap step 2.10) explains this format to an AI, from the same definitions: change both
 	together.
 	format: "circuit_simulator". A file without it is not opened; one with that name written another way, as
 	"Circuit Simulator", is (recognized), and read notes it.
 	version: the version of this format the file was written in (see "Versions"). Default 1.
 	name: text, optional. Save writes it; Open names the new circuit after it, or after the file when it is missing.
-	parts: a list of { id, type, x, y, rotation, flip, values, name, series, place }.
+	parts: a list of { id, type, x, y, rotation, flip, values, name, series, place, overrides, level }.
 	part type: a key of Parts.types; read also takes another name of a type that no other type has (see "Drift" below).
+	For an instance of a block (roadmap step 6.1), "block:" and the block's id, "block:B1"; read also takes "block" with the
+	id or the name under block, and the block's name as the type where no other type has it. For one of the tool's own gates
+	made of transistors (roadmap step 6.2, Gates.js), read takes "library:" and its id, "library:cmos_nand", and brings its
+	definition in with it; Save writes "block:" and the definition.
 	Since roadmap step 2.6, potentiometer, trimmer and variable_resistor too, whose values hold their wiper's place,
 	position, in percent (0 to 100); a reader older than that leaves them out and says so, as for any type it does not
 	know, so they needed no new version.
@@ -35,7 +39,7 @@
 	A field of text (roadmap step 4.2: a behavioral source's expression) holds text, at most Parts.text_limit
 	characters, that Expression.js reads; text it cannot read takes the default, with a note. Transistors, op-amps and
 	controlled and behavioral sources are new types in roadmap steps 4.2 and 4.3, so they need no new version either.
-	part name: for a net label or a power symbol only, the name of its net: text of 1 to Parts.name_limit (32)
+	part name: for a net label, a power symbol or a port only, the name of its net: text of 1 to Parts.name_limit (32)
 	characters on one line, with no spaces at its ends and no run of two. Names match exactly, case and spaces
 	included. Default: the part's id. Since version 3.
 	part series: for a part whose type has a series field (Parts.series_field: a resistor's resistance, a capacitor's
@@ -51,6 +55,26 @@
 	board, { x, y, leads }, its corner at the top left (default: a free place beside the board its first lead is on) and each
 	lead's hole, or null for a lead that hangs free; a ground symbol, net label or power symbol, { leads } with one hole, whose strip it names. read takes a hole's name for its
 	[x, y], "BB1 A12" or "BB1 top+ 12" in any case (Breadboard.read_hole), and hole, a name, for x and y. A place it cannot read is left out, with a note.
+	part overrides: for an instance of a block only, the values that it gives the parts inside it for itself (roadmap step
+	6.1), { "R1.resistance": 2200, "X2.R1.resistance": 100 }: each key is a part's path from the instance, a dot and the
+	key of one of its values, and each value one that the field takes. One that names no value inside is left out, with a
+	note. Left out when it has none. Since version 7.
+	part level: for an instance of a block only, "gate" when it is simulated as one gate-level part, from its block's timing
+	tables (roadmap step 6.4, GateBlocks.js). Left out, the default, when the parts inside it are simulated, as those of a
+	block without tables always are. Since version 7.
+	Gate-level parts (roadmap step 6.3, LogicParts.js) are types like any other, so they need no new version. Their value
+	supply is text, the name of the net that supplies them, and a net's name can be a bus's, several nets on one wire,
+	"D[7..0]" (Buses.js).
+	blocks: the block definitions, a list of { id, name, about, source, parts, wires, notes, view, timing } (roadmap step 6.1;
+	Blocks.js says what a block is and how its ports make its pins). id: text, unique; default B and the next free number.
+	name: text of 1 to Blocks.name_limit (40) characters on one line, default "Block" and a number. about, optional: what
+	it is for, its first line shown in the picker; source, optional: where its design comes from. parts, wires, notes and
+	view: as the circuit's own, but no part has a place. A port's values: direction ("input", the default, "output",
+	"both", "power" or "ground"), side ("auto", the default, "left", "right", "top" or "bottom") and slot, its place on
+	that side from 1, or 0 for the next free one, which read then gives it. A block that would contain itself is left
+	without that instance, with a note. timing, optional: the timing tables measured from the circuit in the block (roadmap
+	step 6.4), as GateBlocks.js describes them; tables that are damaged, or that name ports the block has not got, are left
+	out, with a note. Default []. Since version 7.
 	wires: a list of { id, points }. id: text, unique; default W and the next free number. points: two or more [x, y] integers, joined by straight segments. Repeated points, and points in the middle of a straight run, are dropped.
 	probes: a list of probes, each a quantity the scope draws (roadmap step 3.1). id: text, unique; default P and the
 	next free number. kind: "voltage" (the default; Save leaves it out), "current" or "power". Since version 4:
@@ -63,6 +87,10 @@
 	from 1 (default 1). It reads the current into the part at that terminal, in amperes, as the part's panel does.
 	A power probe has part: the power the part absorbs, in watts, negative while it delivers power (Devices.js).
 	A current or power probe goes with its part: one whose part is not in the circuit is left out, with a note.
+	A probe inside an instance of a block (roadmap step 6.1) has path, the instance's id, or for one inside another their
+	ids joined by dots, "X1.X2": its x and y are then on that block's sheet, and its part is there. read also takes the
+	path before the part's id, "part": "X1.R2". A probe whose path names no instance is left out, with a note. Left out
+	for one on the circuit itself. Since version 7.
 	notes: a list of { id, x, y, text }, text on the board (roadmap step 2.4). id: text, unique; default N and the next
 	free number. x and y: integers, the grid point at the top left of its text. text: 1 to note_limit (2,000)
 	characters, lines split by \n, with no blank space at its start or end; a note without text is left out. Notes are
@@ -90,7 +118,8 @@
 	sweep trace: absent for a DC sweep of the circuit itself; for the curve tracer, { part, resistance }: the id of a
 	two-terminal part, whose I–V curve it draws with the part alone, driven by a test source through resistance ohms
 	(above 0).
-	sweep inner: what each point steps, { part, value, from, to, points, scale }. part: a part's id, and value the key
+	sweep inner: what each point steps, { part, value, from, to, points, scale }. part: a part's id, or its path inside an
+	instance of a block, "X1.R2", and value the key
 	of one of its value fields, which a DC sweep can step (Curves.variables); or no part, and value "temperature", the
 	circuit's temperature in °C. For the curve tracer, value "voltage", its test source's, and no part. from and to:
 	numbers in the value's unit (SI, or °C). points: an integer, 2 or more; the inner sweep's points times the outer
@@ -129,6 +158,10 @@
 	Version 6 (roadmap steps 5.1 and 5.4) adds the breadboard: boards, jumpers, the parts' places on it, the view shown and
 	the parasitics. A version 5 reader would leave them out, with the connections they make, and so read another
 	circuit; with version 6 it says the file is newer. A version 5 file has none of them, so its migration changes nothing.
+	Version 7 (roadmap steps 6.1 and 6.4) adds blocks: their definitions, ports, timing tables, instances with their overrides
+	and their level, and the probes' path. A version 6 reader would leave the instances out, with everything inside them, and read a probe inside one as
+	one on the circuit itself; with version 7 it says the file is newer. A version 6 file has none of them, so its
+	migration changes nothing.
 
 	Connections (connections, used by compile and by the editor): a wire is one conductor, so all its points are one
 	node. A part terminal or a wire's vertex (an end or a corner) that lies anywhere on a wire joins it, so a wire's end
@@ -164,6 +197,22 @@
 	determined, as in a loop of wires. A connection that only the other view has (its dashed line, Breadboard.js) is a
 	hidden link too, from one of its ends to the other, and the breadboard has a flow graph of its own, of its leads and
 	jumpers. With the breadboard's parasitics on, its currents are the simulated ones.
+
+	Blocks (roadmap step 6.1). compile makes one netlist of a circuit and everything inside its blocks (Blocks.flatten), and
+	gives the maps of the sheet that is open: what it returns for a path is as if that sheet were the whole circuit, with
+	points, parts and wires under their own names there, but the voltages and currents of that one instance. whole is the
+	circuit without sheets, every part under its path, and at gives the maps of any other sheet, for a probe there. An
+	instance counts as a part of the sheet it is on: the current into each of its pins is what its inner parts take from
+	that net (Blocks.pin_flows), its power theirs together. Where a net leaves the open sheet, by a port, by ground, by a
+	power symbol that another sheet has too, or by a pin whose current is not determined, the way out is a hidden link to one
+	hub for that net, which takes whatever is left over by Kirchhoff's current law.
+
+	Gate level (roadmap steps 6.3 to 6.5). A pin of a gate-level part joins nets as any terminal does, and each bit of a bus is a
+	net of its own (Buses.js). What else is on a net says what the net is. One that only gate-level parts are on has a value
+	and no voltage, and is a net of netlist.logic, which Logic.js simulates. One that anything else is on is a node, and each
+	gate-level pin on it gets a bridge between the two, an element of the netlist (Bridges.js). Nobody places a bridge, and the
+	board marks where one is. An instance of a block that runs from its timing tables is such a part, and nothing on its sheet
+	is simulated then: at gives that sheet with idle set.
 */
 class Circuit {
 	/////////////////////////// Static
@@ -171,11 +220,14 @@ class Circuit {
 	/////////// Variables
 
 	static format = "circuit_simulator";
-	static version = 6;
+	static version = 7;
 
 	// What a probe can read (roadmap step 3.1; see the format above), and the unit of each.
 	static probe_kinds = ["voltage", "current", "power"];
 	static probe_units = { voltage: "volt", current: "ampere", power: "watt" };
+
+	// How many parts a warning names one by one (undriven_warning).
+	static #listed_limit = 5;
 
 	static settings_defaults = { rate: 1e-3, dots: true, voltages: false, current_scale: 5e-3, temperature: Physics.spice_celsius, shown: "schematic", parasitics: false };
 
@@ -213,6 +265,11 @@ class Circuit {
 		{ id: "sources", name: "Controlled and behavioral sources", about: "B1 squares the voltage of the net IN, by its expression V(IN) * V(IN): a 1 V sine at 1 kHz comes out as 0 to 1 V at 2 kHz. E1 gives −2 times IN. F1 doubles the 5 mA that V2 and R3 send through its control: 10 mA through R4, which drops 1 V. Tap an expression or a gain on the board to change it.", build: () => Circuit.#source_example() },
 		{ id: "two_views", name: "Schematic and breadboard", about: "One circuit in two views: a 9 V battery, a switch, 470 Ω and a red LED, as a schematic and on a BB400 breadboard. One netlist is behind both, so a part, a value or a tap on S1 in one is the same in the other: closed, D1 carries 16.3 mA. The dashed line on the breadboard is a connection that only the schematic has yet, from R1 to D1. Draw a jumper there with the Wire tool, and it goes; delete a jumper, and another shows. B switches between the views, or shows both on a wide screen.", build: () => Circuit.#two_views_example() },
 		{ id: "flasher", name: "555 flasher on a breadboard", about: "A TLC555 on a BB830 flashes a red LED about once a second: C1 charges through R1 and R2 to 2/3 of 5 V and empties through R2 to 1/3 (P2), and the output (P1) feeds D1 through R3, 9.4 mA while it is high. The resistors' bands are their values by IEC 60062: R1, 10 kΩ ±5 %, is brown, black, orange and gold. Select U1 and run: its panel puts its 0.988 Hz and 53.4 % beside what the datasheet's formulas give.", build: () => Circuit.#flasher_example() },
+		{ id: "blocks", name: "Blocks inside blocks", about: "A 500 Hz square wave through three stages, each one block, Stage, which holds another, Low-pass (1 kΩ and 100 nF), and a follower. In 100 µs, one time constant, P2 rises to 63.2 % of the 5 V, 3.16 V, and P3, behind two stages, to 26.4 %, 1.32 V. The third stage has a capacitor of its own, 220 nF, so P4 is slower. P5 is the current of a resistor two levels down, X3.X1.R1. Double-tap a stage to open it: what you change inside changes in all three.", build: () => Circuit.#blocks_example() },
+		{ id: "half_adder", name: "Half adder of NAND gates", about: "Two switches, A and B, and five CMOS NAND gates, each a block of two BS250 and two BS170: twenty MOSFETs in all, every one simulated. The red LED is the sum, 9.4 mA through it while exactly one switch is closed; the green one is the carry, 6.0 mA while both are. Tap S1 and S2. Select a gate and press Measure it for what a datasheet says of one: X1's thresholds are 1.81 V and 1.83 V, and its delays into 50 pF 13.5 ns falling and 20.4 ns rising.", build: () => Circuit.#half_adder_example() },
+		{ id: "counter", name: "Four-bit counter", about: "Four JK flip-flops with J and K at 1, so that each toggles when the one before it falls: a clock of 2 Hz makes Q0 change at 1 Hz, Q1 at 0.5 Hz and so on. Their outputs are the bus Q[3..0], on a hexadecimal and a binary display. The change ripples from one to the next, so between 7 and 8 the bus is 6, 4 and 0, each for 18.4 ns, the delay of one 74HC flip-flop at 5 V: a circuit that reads it then reads a wrong number. Hold IN1 to clear it.", build: () => Circuit.#counter_example() },
+		{ id: "levels", name: "Transistors and gate level, side by side", about: "One pulse goes through two equal rows of four CMOS inverters into 50 pF. The upper row is simulated as its eight MOSFETs; the lower one at the gate level, each gate from the timing tables that were measured from those MOSFETs. From P1 to the end of the row an edge takes 60.8 ns through the transistors, either way; through the tables it takes 61.3 ns rising and 60.6 ns falling. Select a gate: Runs as, in its panel, switches it between the two, and Measure it shows its tables.", build: () => Circuit.#levels_example() },
+		{ id: "mixed_signal", name: "Where analog meets digital", about: "Hold S1: U1 reads 0 V as a 0, and its output goes to 4.65 V and sends 8.5 mA through D1, by the 74HC datasheet's output voltage under load. Below, U2 charges C1 through R3 at 1 MHz (P2), and U3 reads the voltage: a 0 up to 1.5 V, a 1 from 3.5 V, the 74HC family's thresholds at 5 V, and unknown, X, between them, for about 83 ns each way (P3). A small diamond marks each pin where a voltage meets a logic value.", build: () => Circuit.#mixed_signal_example() },
 		{ id: "mistakes", name: "Mistakes on a breadboard", about: "Five mistakes, each doing what it really would; the list at the top names them. D1 is an LED with no resistor: only PS1's current limit stops it, at 100 mA, past its 30 mA, so it is damaged. C1 is the wrong way round, with 5 V where it stands 1.5 V. J5 shorts the 9 V battery, whose own resistance limits it to 5.3 A, more than the contacts' 2 A. R1's lead misses the rail's holes, so D2 stays dark, and D2 shares a hole with J3. Select D1 or C1 to read why it is damaged and to put in a new one.", build: () => Circuit.#mistakes_example() },
 		{ id: "parasitics", name: "Capacitance between a breadboard's strips", about: "A 5 V edge of 10 ns drives 1 kΩ in one strip (P1), and the strips beside it pick it up through the 2.5 pF between neighbours: P2, which 10 kΩ holds at ground, jumps 3.42 V, and P3, which 100 Ω holds, only 125 mV. This circuit has the setting Breadboard, under the time at the top, on resistance and capacitance: values measured on real boards. Set it to Ideal, and the edge reaches neither.", build: () => Circuit.#parasitics_example() }
 	];
@@ -228,7 +285,9 @@ class Circuit {
 		// Version 5 adds temperatures, temperature coefficients and the sweep, and a version 4 file has none of them: nothing changes.
 		4: (data) => data,
 		// Version 6 adds the breadboard, and a version 5 file has none: nothing changes.
-		5: (data) => data
+		5: (data) => data,
+		// Version 7 adds blocks, and a version 6 file has none: nothing changes.
+		6: (data) => data
 	};
 
 	// The notes on the boards of the examples DC sweep and Temperature (roadmap steps 3.3 and 3.4), whose numbers Tests/sweep.js checks against the engine.
@@ -247,6 +306,8 @@ class Circuit {
 
 	// The keys of a part in a file (see the format above). read leaves any other key out, and says so, unless it names a value.
 	static #part_keys = ["id", "type", 'x', 'y', "rotation", "flip", "values", "name", "series", "place"];
+	// Those that only an instance of a block has besides: level, on any other part, may be a value's name, as a logic input's.
+	static #instance_keys = ["block", "overrides", "level"];
 
 	// Keys a file may give a net label's or power symbol's name under (roadmap step 2.10): read, in this order, when name is missing.
 	static #name_keys = ["label", "net", "net_name", "text"];
@@ -255,7 +316,7 @@ class Circuit {
 	/////////// APIs
 
 	static empty() {
-		return { format: this.format, version: this.version, parts: [], wires: [], probes: [], notes: [], boards: [], jumpers: [], settings: Object.assign({ options: {} }, this.settings_defaults), view: null, bench_view: null, sweep: null };
+		return { format: this.format, version: this.version, parts: [], wires: [], probes: [], notes: [], boards: [], jumpers: [], blocks: [], settings: Object.assign({ options: {} }, this.settings_defaults), view: null, bench_view: null, sweep: null };
 	}
 
 	/*
@@ -265,6 +326,11 @@ class Circuit {
 	*/
 	static recognized(data) {
 		return Boolean(data) && typeof data === "object" && !Array.isArray(data) && typeof data.format === "string" && Parts.alias_key(data.format) === this.format;
+	}
+
+	// A sheet from lists, as the tool's own blocks are written (Gates.js): parts [type, x, y, rotation, values, name, flip], wires as their points. A document with nothing else in it.
+	static sheet(parts, wires) {
+		return this.#laid_out(parts, wires, [], []);
 	}
 
 	// A new document of an example, by its id in examples. Without an id, the first example: the LED board.
@@ -376,150 +442,294 @@ class Circuit {
 			const spot = item.x === undefined && item.y === undefined ? Placing.board_spot(document, type) : { x: integer(item.x, id), y: integer(item.y, id) };
 			document.boards.push({ id: id, type: type, x: spot.x, y: spot.y, rotation: quarters(item.rotation, id) });
 		}
-		// The batteries and instruments given no place of their own: { part, leads }. They are laid out once every other part has its place.
-		const beside = [];
 		// A point of the breadboard: [x, y] or a hole's name; null when it is neither.
 		const hole = (value, owner) => {
 			if (Array.isArray(value) && value.length === 2) return [integer(value[0], owner), integer(value[1], owner)];
 			return typeof value === "string" ? Breadboard.read_hole(document, value) : null;
 		};
 
-		for (const item of components ? source.components : Array.isArray(source.parts) ? source.parts : []) {
-			if (!item || typeof item !== "object") continue;
-			const found = Parts.type_named(item.type);
-			if (!found) {
-				unknown_types.add(String(item.type));
-				continue;
-			}
-			if (found.candidates) {
-				ambiguous.add(String(item.type) + " (" + this.#or(found.candidates.map((key) => Parts.types[key].label)) + ')');
-				continue;
-			}
-			const type = found.type;
-			const definition = Parts.types[type];
-			const label = typeof item.id === "string" && item.id ? item.id : type;
-			const part = Parts.create(type, integer(item.x, label), integer(item.y, label), document.parts);
-			part.id = keep_id(item, document.parts, part.id);
-			if (type !== item.type) type_names.push(part.id + " “" + item.type + "” as " + definition.label);
-			part.rotation = quarters(item.rotation, part.id);
-			if (item.flip === true) part.flip = true;
-			else if (item.flip !== undefined && item.flip !== false) reset.push(part.id + " flip");
-			if (item.series !== undefined && Parts.series_field(type) && Series.known(item.series)) part.series = item.series;
-			else if (item.series !== undefined) unseries.push(part.id + " (" + String(item.series) + ')');
-			// A net's name under another key, read when name is missing.
-			const name_key = definition.named && item.name === undefined ? this.#name_keys.find((key) => typeof item[key] === "string") : undefined;
-			const given_name = name_key ? item[name_key] : item.name;
-			if (name_key) name_keys.push(part.id + ' ' + name_key);
+		// What an instance of a block gives values of its own (roadmap step 6.1): { part, given, own }, read once every block is.
+		const overriding = [];
+		let broken_wires = 0;
+		// Drift (roadmap step 2.10): a wire's points given another way, as from and to, or as { x, y }.
+		const wire_forms = [];
+		let empty_notes = 0;
+		const long_notes = [];
+		const tidied_notes = [];
+		/*
+			The parts, wires and notes of one sheet (roadmap step 6.1), the top circuit's or a block's, from given into sheet.
+			where: what stands before their names in the notes, "Block 1: " for those of a block.
+		*/
+		const read_sheet = (given, sheet, where) => {
+			// The batteries and instruments given no place of their own: { part, leads }. They are laid out once every other part has its place.
+			const beside = [];
+			for (const item of Array.isArray(given.parts) ? given.parts : Array.isArray(given.components) ? given.components : []) {
+				if (!item || typeof item !== "object") continue;
+				const found = this.#block_type(document, item) || Parts.type_named(item.type);
+				if (!found) {
+					unknown_types.add(String(item.type) + (item.type === "block" && item.block !== undefined ? ' ' + String(item.block) : ''));
+					continue;
+				}
+				if (found.candidates) {
+					const labels = [];
+					for (const key of found.candidates) labels.push(Parts.types[key].label);
+					ambiguous.add(String(item.type) + " (" + this.#or(labels) + ')');
+					continue;
+				}
+				const type = found.type;
+				const definition = Parts.types[type];
+				const label = where + (typeof item.id === "string" && item.id ? item.id : type);
+				const part = Parts.create(type, integer(item.x, label), integer(item.y, label), sheet.parts);
+				part.id = keep_id(item, sheet.parts, part.id);
+				const own = where + part.id;
+				if (type !== item.type && !Blocks.library(item.type)) type_names.push(own + " “" + item.type + "” as " + definition.label);
+				part.rotation = quarters(item.rotation, own);
+				if (item.flip === true) part.flip = true;
+				else if (item.flip !== undefined && item.flip !== false) reset.push(own + " flip");
+				if (item.series !== undefined && Parts.series_field(type) && Series.known(item.series)) part.series = item.series;
+				else if (item.series !== undefined) unseries.push(own + " (" + String(item.series) + ')');
+				// A net's name under another key, read when name is missing.
+				let name_key = null;
+				if (definition.named && item.name === undefined)
+					for (const key of this.#name_keys) {
+						if (typeof item[key] !== "string") continue;
+						name_key = key;
+						break;
+					}
+				const given_name = name_key ? item[name_key] : item.name;
+				if (name_key) name_keys.push(own + ' ' + name_key);
 
-			/*
-				Values: those in values, then any other key of the part, which may be a value written beside values. Each
-				name is read by Parts.field_named; a key's own name comes before another name of it, so a value given
-				twice keeps the one under its key.
-			*/
-			const values = item.values && typeof item.values === "object" && !Array.isArray(item.values) ? item.values : {};
-			const entries = [];
-			for (const key of Object.keys(values)) entries.push({ name: key, value: values[key], beside: false });
-			for (const key of Object.keys(item)) {
-				if (!this.#part_keys.includes(key) && key !== name_key) entries.push({ name: key, value: item[key], beside: true });
-			}
-			for (const entry of entries) entry.named = Parts.field_named(type, entry.name);
-			entries.sort((a, b) => Number(!a.named || a.named.key !== a.name) - Number(!b.named || b.named.key !== b.name));
-			const taken = new Map();
-			for (const entry of entries) {
-				if (!entry.named) left_out.push(part.id + ' ' + entry.name);
-				else if (entry.named.candidates) left_out.push(part.id + ' ' + entry.name + " (" + this.#or(entry.named.candidates.map((key) => this.#value_label(type, key))) + '?)');
-				else if (taken.has(entry.named.key)) left_out.push(part.id + ' ' + entry.name + " (given twice)");
-				else taken.set(entry.named.key, entry);
-			}
-			const state = definition.state;
-			for (const [key, entry] of taken) {
-				const field = definition.values.find((other) => other.key === key);
-				const what = this.#value_label(type, key);
-				if (entry.name !== key) value_names.push(part.id + " “" + entry.name + "” as " + what);
-				if (entry.beside) moved.push(part.id + ' ' + what);
-				// A push button's state is not read: it starts released.
-				if (!field) {
-					if (state.momentary) continue;
-					if (typeof entry.value === "boolean") part.values[key] = entry.value;
-					else reset.push(part.id + ' ' + what);
-					continue;
+				/*
+					Values: those in values, then any other key of the part, which may be a value written beside values. Each
+					name is read by Parts.field_named; a key's own name comes before another name of it, so a value given
+					twice keeps the one under its key.
+				*/
+				const values = item.values && typeof item.values === "object" && !Array.isArray(item.values) ? item.values : {};
+				const entries = [];
+				for (const key of Object.keys(values)) entries.push({ name: key, value: values[key], beside: false });
+				for (const key of Object.keys(item)) {
+					if (this.#part_keys.includes(key) || key === name_key || (definition.block && this.#instance_keys.includes(key))) continue;
+					entries.push({ name: key, value: item[key], beside: true });
 				}
-				let value = entry.value;
-				// Text (roadmap step 4.2): a behavioral source's expression, kept as it is written.
-				if (field.text) {
-					const problem = Parts.text_problem(field, value);
-					if (problem) reset.push(part.id + ' ' + what + " (“" + value + "”: " + problem.replace(/\.$/, '') + ')');
-					else part.values[key] = value.trim();
-					continue;
+				for (const entry of entries) entry.named = Parts.field_named(type, entry.name);
+				entries.sort((a, b) => Number(!a.named || a.named.key !== a.name) - Number(!b.named || b.named.key !== b.name));
+				const taken = new Map();
+				for (const entry of entries) {
+					if (!entry.named) left_out.push(own + ' ' + entry.name);
+					else if (entry.named.candidates) {
+						const labels = [];
+						for (const key of entry.named.candidates) labels.push(this.#value_label(type, key));
+						left_out.push(own + ' ' + entry.name + " (" + this.#or(labels) + "?)");
+					}
+					else if (taken.has(entry.named.key)) left_out.push(own + ' ' + entry.name + " (given twice)");
+					else taken.set(entry.named.key, entry);
 				}
-				// A choice (roadmap step 3.2): one of the field's, by value, by name or as a number written as text.
-				if (field.choices) {
-					const choice = Parts.choice(field, value);
-					// A number for a choice that has a number field of its own (roadmap step 3.4): "temperature": 85 is its own temperature.
-					const number = !choice && field.number ? this.#choice_number(definition, field, value) : null;
-					if (number) {
-						part.values[key] = number.choice;
-						if (!taken.has(number.field.key)) part.values[number.field.key] = number.value;
-						chosen.push(part.id + ' ' + what + " “" + entry.value + "” as " + number.label);
+				const state = definition.state;
+				for (const [key, entry] of taken) {
+					let field = null;
+					for (const other of definition.values) {
+						if (other.key !== key) continue;
+						field = other;
+						break;
+					}
+					const what = this.#value_label(type, key);
+					if (entry.name !== key) value_names.push(own + " “" + entry.name + "” as " + what);
+					if (entry.beside) moved.push(own + ' ' + what);
+					// A push button's state is not read: it starts released.
+					if (!field) {
+						if (state.momentary) continue;
+						const on = Parts.read_state(entry.value);
+						if (on === null) reset.push(own + ' ' + what);
+						else {
+							part.values[key] = on;
+							if (on !== entry.value) chosen.push(own + ' ' + what + " “" + entry.value + "” as " + on);
+						}
 						continue;
 					}
-					if (!choice) {
-						reset.push(part.id + ' ' + what + (typeof value === "string" ? " (“" + value + "”)" : ''));
+					let value = entry.value;
+					// Text (roadmap step 4.2): a behavioral source's expression, kept as it is written.
+					if (field.text) {
+						const problem = Parts.text_problem(field, value);
+						if (problem) reset.push(own + ' ' + what + " (“" + value + "”: " + problem.replace(/\.$/, '') + ')');
+						else part.values[key] = value.trim();
 						continue;
 					}
-					if (!Object.is(choice.value, value)) chosen.push(part.id + ' ' + what + " “" + entry.value + "” as " + choice.label);
-					part.values[key] = choice.value;
+					// A choice (roadmap step 3.2): one of the field's, by value, by name or as a number written as text.
+					if (field.choices) {
+						const choice = Parts.choice(field, value);
+						// A number for a choice that has a number field of its own (roadmap step 3.4): "temperature": 85 is its own temperature.
+						const number = !choice && field.number ? this.#choice_number(definition, field, value) : null;
+						if (number) {
+							part.values[key] = number.choice;
+							if (!taken.has(number.field.key)) part.values[number.field.key] = number.value;
+							chosen.push(own + ' ' + what + " “" + entry.value + "” as " + number.label);
+							continue;
+						}
+						if (!choice) {
+							reset.push(own + ' ' + what + (typeof value === "string" ? " (“" + value + "”)" : ''));
+							continue;
+						}
+						if (!Object.is(choice.value, value)) chosen.push(own + ' ' + what + " “" + entry.value + "” as " + choice.label);
+						part.values[key] = choice.value;
+						continue;
+					}
+					if (typeof value === "string") {
+						const typed = Parts.typed(field, field.suffix && value.trim().endsWith(field.suffix) ? value.trim().slice(0, -field.suffix.length) : value);
+						const read = Units.read(typed, field.unit);
+						if (read.problem) {
+							reset.push(own + ' ' + what + " (“" + value + "”: " + read.problem.replace(/\.$/, '') + ')');
+							continue;
+						}
+						value = read.value;
+						texts.push(own + ' ' + what + " “" + entry.value + "” as " + Units.format(value, field.unit) + (field.suffix || ''));
+					}
+					if (Number.isFinite(value) && value >= field.min && value <= field.max) part.values[key] = value;
+					else reset.push(own + ' ' + what);
+				}
+				if (definition.valid && definition.valid(part.values)) {
+					reset.push(own + ": " + definition.valid(part.values));
+					for (const field of definition.values) part.values[field.key] = field.initial;
+				}
+				if (definition.named) {
+					const name = Parts.clean_name(given_name);
+					if (!name) {
+						part.name = part.id;
+						unnamed.push(own);
+					}
+					else if (Array.from(name).length > Parts.name_limit) {
+						part.name = Array.from(name).slice(0, Parts.name_limit).join('').trim();
+						long_names.push(own);
+					}
+					else {
+						part.name = name;
+						if (name !== given_name) tidied.push(own);
+					}
+				}
+				// The level an instance is simulated at (roadmap step 6.4): from its block's timing tables, or, without a level, as the parts inside.
+				if (definition.block && item.level !== undefined) {
+					if (item.level === "gate") part.level = "gate";
+					else left_out.push(own + " level");
+				}
+				if (definition.block && item.overrides !== undefined) {
+					if (item.overrides && typeof item.overrides === "object" && !Array.isArray(item.overrides)) overriding.push({ part: part, given: item.overrides, own: own });
+					else left_out.push(own + " overrides");
+				}
+				if (item.place !== undefined && item.place !== null && sheet !== document) left_out.push(own + " place");
+				else if (item.place !== undefined && item.place !== null) {
+					const place = this.#place(part, item.place, { hole: hole, integer: integer, quarters: quarters });
+					if (!place) misplaced.push(own);
+					else if (place.x === null) beside.push({ part: part, leads: place.leads });
+					else part.place = place;
+				}
+				sheet.parts.push(part);
+			}
+			for (const { part, leads } of beside) {
+				let point = null;
+				for (const lead of leads) {
+					const found = lead && !point ? Breadboard.hole_at(document, lead[0], lead[1]) : null;
+					if (found) point = { at: lead, hole: found };
+				}
+				// Beside the board that its first wire in a hole leads to; one with none, above the start of the plane.
+				const spot = point ? Placing.beside(document, part, point) : Placing.clear(document, part, 0, -Math.ceil(Packages.form(part).height / Packages.pitch) - 4);
+				part.place = Object.assign(spot, { leads: leads });
+			}
+			for (const item of Array.isArray(given.wires) ? given.wires : []) {
+				const path = item && typeof item === "object" ? this.#wire_points(item) : null;
+				if (!path) {
+					broken_wires++;
 					continue;
 				}
-				if (typeof value === "string") {
-					const typed = Parts.typed(field, field.suffix && value.trim().endsWith(field.suffix) ? value.trim().slice(0, -field.suffix.length) : value);
-					const read = Units.read(typed, field.unit);
-					if (read.problem) {
-						reset.push(part.id + ' ' + what + " (“" + value + "”: " + read.problem.replace(/\.$/, '') + ')');
-						continue;
-					}
-					value = read.value;
-					texts.push(part.id + ' ' + what + " “" + entry.value + "” as " + Units.format(value, field.unit) + (field.suffix || ''));
+				const label = where + (typeof item.id === "string" && item.id ? item.id : "a wire");
+				const corners = [];
+				for (const point of path.points) corners.push([integer(point[0], label), integer(point[1], label)]);
+				const points = this.simplify(corners);
+				if (points.length < 2) {
+					broken_wires++;
+					continue;
 				}
-				if (Number.isFinite(value) && value >= field.min && value <= field.max) part.values[key] = value;
-				else reset.push(part.id + ' ' + what);
+				const wire = { id: keep_id(item, sheet.wires, this.#free_id('W', sheet.wires)), points: points };
+				if (path.form) wire_forms.push(where + wire.id + " (" + path.form + ')');
+				sheet.wires.push(wire);
 			}
-			if (definition.valid && definition.valid(part.values)) {
-				reset.push(part.id + ": " + definition.valid(part.values));
-				for (const field of definition.values) part.values[field.key] = field.initial;
-			}
-			if (definition.named) {
-				const name = Parts.clean_name(given_name);
-				if (!name) {
-					part.name = part.id;
-					unnamed.push(part.id);
+
+			for (const item of Array.isArray(given.notes) ? given.notes : []) {
+				if (!item || typeof item !== "object") continue;
+				const text = this.clean_note(item.text);
+				if (!text) {
+					empty_notes++;
+					continue;
 				}
-				else if (Array.from(name).length > Parts.name_limit) {
-					part.name = Array.from(name).slice(0, Parts.name_limit).join('').trim();
-					long_names.push(part.id);
+				const label = where + (typeof item.id === "string" && item.id ? item.id : "a note");
+				const note = { id: keep_id(item, sheet.notes, this.#free_id('N', sheet.notes)), x: integer(item.x, label), y: integer(item.y, label), text: text };
+				if (Array.from(text).length > this.note_limit) {
+					note.text = Array.from(text).slice(0, this.note_limit).join('').trim();
+					long_notes.push(where + note.id);
 				}
-				else {
-					part.name = name;
-					if (name !== given_name) tidied.push(part.id);
-				}
+				else if (text !== item.text) tidied_notes.push(where + note.id);
+				sheet.notes.push(note);
 			}
-			if (item.place !== undefined && item.place !== null) {
-				const place = this.#place(part, item.place, { hole: hole, integer: integer, quarters: quarters });
-				if (!place) misplaced.push(part.id);
-				else if (place.x === null) beside.push({ part: part, leads: place.leads });
-				else part.place = place;
+		};
+
+		// The blocks (roadmap step 6.1) before the circuit that uses them: first every one's id and name, as they may hold one another, then their sheets.
+		const sheets = [];
+		const unnamed_blocks = [];
+		// Those whose timing tables are damaged (roadmap step 6.4).
+		const untimed = [];
+		for (const item of Array.isArray(source.blocks) ? source.blocks : []) {
+			if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+			const id = keep_id(item, document.blocks, Blocks.next_id(document));
+			const block = { id: id, name: Blocks.clean_name(item.name), parts: [], wires: [], notes: [], view: null };
+			if (!block.name) {
+				block.name = Blocks.next_name(document);
+				unnamed_blocks.push(block.name);
 			}
-			document.parts.push(part);
+			for (const key of ["about", "source"]) {
+				const text = this.clean_note(item[key]);
+				if (text) block[key] = Array.from(text).slice(0, this.note_limit).join('');
+			}
+			if (this.#is_view(item.view)) block.view = { x: item.view.x, y: item.view.y, zoom: item.view.zoom };
+			document.blocks.push(block);
+			sheets.push({ item: item, block: block });
 		}
-		for (const { part, leads } of beside) {
-			let point = null;
-			for (const lead of leads) {
-				const found = lead && !point ? Breadboard.hole_at(document, lead[0], lead[1]) : null;
-				if (found) point = { at: lead, hole: found };
+		Blocks.bind(document.blocks);
+		for (const { item, block } of sheets) {
+			read_sheet(item, block, block.name + ": ");
+			Blocks.settle_ports(block.parts);
+			if (item.timing === undefined || item.timing === null) continue;
+			const timing = GateBlocks.clean(item.timing, block);
+			if (timing) block.timing = timing;
+			else untimed.push(block.name);
+		}
+		// A block inside itself would never end.
+		const endless = [];
+		for (const { block } of sheets) {
+			for (const part of block.parts.slice()) {
+				const inner = Blocks.id_of(part.type);
+				if (inner === null || !Blocks.holds(document, inner, block.id)) continue;
+				endless.push(block.name + ": " + part.id);
+				block.parts.splice(block.parts.indexOf(part), 1);
 			}
-			// Beside the board that its first wire in a hole leads to; one with none, above the start of the plane.
-			const spot = point ? Placing.beside(document, part, point) : Placing.clear(document, part, 0, -Math.ceil(Packages.form(part).height / Packages.pitch) - 4);
-			part.place = Object.assign(spot, { leads: leads });
+		}
+		Blocks.bind(document.blocks);
+		read_sheet(source, document, '');
+		Blocks.bind(document.blocks);
+		// Every part has its path as its name in the netlist, so X1.R2 can be no part beside X1.
+		for (const sheet of [document].concat(document.blocks)) {
+			for (const instance of sheet.parts) {
+				if (!Blocks.is(instance)) continue;
+				for (const part of sheet.parts) {
+					if (!part.id.startsWith(instance.id + '.')) continue;
+					const id = Parts.next_id(Parts.types[part.type].prefix, sheet.parts);
+					renamed.push(part.id + " became " + id);
+					part.id = id;
+				}
+			}
+		}
+		for (const { part, given, own } of overriding) {
+			const { overrides, lost, unread } = this.#overrides(document, part, given);
+			if (Object.keys(overrides).length) part.overrides = overrides;
+			for (const key of lost) left_out.push(own + " overrides " + key);
+			for (const key of unread) reset.push(own + " overrides " + key);
 		}
 		for (const item of Array.isArray(source.jumpers) ? source.jumpers : []) {
 			const label = item && typeof item === "object" && typeof item.id === "string" && item.id ? item.id : "a jumper";
@@ -535,31 +745,13 @@ class Circuit {
 			document.jumpers.push(jumper);
 		}
 
-		let broken_wires = 0;
-		// Drift (roadmap step 2.10): a wire's points given another way, as from and to, or as { x, y }.
-		const wire_forms = [];
-		for (const item of Array.isArray(source.wires) ? source.wires : []) {
-			const given = item && typeof item === "object" ? this.#wire_points(item) : null;
-			if (!given) {
-				broken_wires++;
-				continue;
-			}
-			const label = typeof item.id === "string" && item.id ? item.id : "a wire";
-			const points = this.simplify(given.points.map((point) => [integer(point[0], label), integer(point[1], label)]));
-			if (points.length < 2) {
-				broken_wires++;
-				continue;
-			}
-			const wire = { id: keep_id(item, document.wires, this.#free_id('W', document.wires)), points: points };
-			if (given.form) wire_forms.push(wire.id + " (" + given.form + ')');
-			document.wires.push(wire);
-		}
-
 		// Probes (roadmap step 3.1): a voltage at a point, from ground or from a reference; a current into a part at one of its terminals; a part's power.
 		const unknown_probes = [];
 		const orphan_probes = [];
 		const unreferenced = [];
 		const terminal_probes = [];
+		// Inside an instance that is not there (roadmap step 6.1).
+		const lost_probes = [];
 		for (const item of Array.isArray(source.probes) ? source.probes : []) {
 			if (!item || typeof item !== "object") continue;
 			const label = typeof item.id === "string" && item.id ? item.id : "a probe";
@@ -568,22 +760,30 @@ class Circuit {
 				unknown_probes.push(label + " (" + String(kind) + ')');
 				continue;
 			}
+			const path = item.path === undefined || item.path === null ? '' : String(item.path);
+			if (path && !Blocks.at(document, path)) {
+				lost_probes.push(label + " (" + path + ')');
+				continue;
+			}
 			if (kind === "voltage") {
 				const probe = { id: keep_id(item, document.probes, this.#free_id('P', document.probes)), x: integer(item.x, label), y: integer(item.y, label) };
+				if (path) probe.path = path;
 				if (Array.isArray(item.reference) && item.reference.length === 2) probe.reference = [integer(item.reference[0], label), integer(item.reference[1], label)];
 				else if (item.reference !== undefined) unreferenced.push(probe.id);
 				document.probes.push(probe);
 				continue;
 			}
 			// A current or power probe goes with its part, which a file lists before it; a marker carries no current.
-			const part = document.parts.find((other) => other.id === item.part);
-			if (!part || Parts.types[part.type].marker) {
-				orphan_probes.push(label + (item.part === undefined ? '' : " (" + String(item.part) + ')'));
+			const place = Blocks.locate(document, item.part, path);
+			if (!place || Parts.types[place.part.type].marker) {
+				orphan_probes.push(label + (item.part === undefined ? '' : " (" + (path ? path + '.' : '') + String(item.part) + ')'));
 				continue;
 			}
+			const { part } = place;
 			const probe = { id: keep_id(item, document.probes, this.#free_id('P', document.probes)), kind: kind, part: part.id };
+			if (place.path) probe.path = place.path;
 			if (kind === "current") {
-				const count = Parts.types[part.type].terminals.length;
+				const count = Parts.offsets(part).length;
 				probe.terminal = item.terminal === undefined ? 1 : item.terminal;
 				if (!Number.isInteger(probe.terminal) || probe.terminal < 1 || probe.terminal > count) {
 					terminal_probes.push(probe.id + " (" + String(item.terminal) + ')');
@@ -591,26 +791,6 @@ class Circuit {
 				}
 			}
 			document.probes.push(probe);
-		}
-
-		let empty_notes = 0;
-		const long_notes = [];
-		const tidied_notes = [];
-		for (const item of Array.isArray(source.notes) ? source.notes : []) {
-			if (!item || typeof item !== "object") continue;
-			const text = this.clean_note(item.text);
-			if (!text) {
-				empty_notes++;
-				continue;
-			}
-			const label = typeof item.id === "string" && item.id ? item.id : "a note";
-			const note = { id: keep_id(item, document.notes, this.#free_id('N', document.notes)), x: integer(item.x, label), y: integer(item.y, label), text: text };
-			if (Array.from(text).length > this.note_limit) {
-				note.text = Array.from(text).slice(0, this.note_limit).join('').trim();
-				long_notes.push(note.id);
-			}
-			else if (text !== item.text) tidied_notes.push(note.id);
-			document.notes.push(note);
 		}
 
 		const settings = source.settings && typeof source.settings === "object" ? source.settings : {};
@@ -635,7 +815,7 @@ class Circuit {
 		}
 		for (const key of ["view", "bench_view"]) {
 			const view = source[key];
-			if (view && Number.isFinite(view.x) && Number.isFinite(view.y) && Number.isFinite(view.zoom) && view.zoom > 0) document[key] = { x: view.x, y: view.y, zoom: view.zoom };
+			if (this.#is_view(view)) document[key] = { x: view.x, y: view.y, zoom: view.zoom };
 		}
 		// The sweep (roadmap step 3.3): kept when its fields are of their kinds (see the format), else left out with a note.
 		const sweep = source.sweep === undefined || source.sweep === null ? null : this.#sweep(source.sweep);
@@ -655,6 +835,7 @@ class Circuit {
 		if (name_keys.length) notes.push("These net names were under another key and were read as name: " + name_keys.join(", ") + '.');
 		if (unknown_probes.length) notes.push("Probes of kinds this version does not know were left out: " + unknown_probes.join(", ") + '.');
 		if (orphan_probes.length) notes.push("These current and power probes name no part of the circuit that carries current, so they were left out: " + orphan_probes.join(", ") + '.');
+		if (lost_probes.length) notes.push("These probes are inside a block that is not in the circuit, so they were left out: " + lost_probes.join(", ") + '.');
 		if (unreferenced.length) notes.push("These probes' reference points were unreadable, so they read their voltage from ground: " + unreferenced.join(", ") + '.');
 		if (terminal_probes.length) notes.push("These current probes named a terminal their part has not got, so they clip on its terminal 1: " + terminal_probes.join(", ") + '.');
 		if (wire_forms.length) notes.push("These wires gave their points another way and were read as points: " + wire_forms.join(", ") + '.');
@@ -663,7 +844,7 @@ class Circuit {
 		if (rounded.size) notes.push("These were not on whole grid points and were moved to the nearest: " + Array.from(rounded).join(", ") + '.');
 		if (unreadable.size) notes.push("These had unreadable positions and were placed at 0: " + Array.from(unreadable).join(", ") + '.');
 		if (renamed.length) notes.push("These names were repeated or not text, so they were renamed: " + renamed.join(", ") + '.');
-		if (unnamed.length) notes.push("These net labels and power symbols had no name, so each was named after itself: " + unnamed.join(", ") + '.');
+		if (unnamed.length) notes.push("These net labels, power symbols and ports had no name, so each was named after itself: " + unnamed.join(", ") + '.');
 		if (long_names.length) notes.push("These net names were longer than " + Parts.name_limit + " characters and were cut: " + long_names.join(", ") + '.');
 		if (tidied.length) notes.push("These net names had spaces at their ends, or runs of spaces or line breaks, which became single spaces: " + tidied.join(", ") + '.');
 		if (unseries.length) notes.push("These series were not one of " + Series.names.join(", ") + ", or their part takes none, so they were left out: " + unseries.join(", ") + '.');
@@ -675,6 +856,9 @@ class Circuit {
 		if (unknown_boards.size) notes.push("Breadboards of types this version does not know were left out: " + Array.from(unknown_boards).join(", ") + '.');
 		if (misplaced.length) notes.push("These parts' places on the breadboard were unreadable or named no hole of it, so they lie beside it: " + misplaced.join(", ") + '.');
 		if (broken_jumpers) notes.push(broken_jumpers + (broken_jumpers === 1 ? " jumper had" : " jumpers had") + " no two holes for its ends and " + (broken_jumpers === 1 ? "was" : "were") + " left out.");
+		if (untimed.length) notes.push("The timing tables of these blocks could not be read and were left out, so they run as transistors: " + untimed.join(", ") + ". They can be made again.");
+		if (unnamed_blocks.length) notes.push("These blocks had no name, so each was given one: " + unnamed_blocks.join(", ") + '.');
+		if (endless.length) notes.push("A block cannot contain itself, so these were left out: " + endless.join(", ") + '.');
 		if (recolored.length) notes.push("These jumpers' colors were not one of " + Breadboard.jumper_colors.join(", ") + ", so they are " + Breadboard.jumper_colors[0] + ": " + recolored.join(", ") + '.');
 		return { document: document, name: name, notes: notes };
 	}
@@ -721,7 +905,7 @@ class Circuit {
 	}
 
 	static next_probe_id(document) {
-		return this.#free_id('P', document.probes);
+		return this.#free_id('P', Blocks.project_of(document).probes);
 	}
 
 	static next_board_id(document) {
@@ -759,7 +943,9 @@ class Circuit {
 		wire vertex), joined by the rules, names included; each wire's segments, split at every registered point on them;
 		and the part terminals. find(key) gives a point's group, one for each set of connected conductors, also for wires
 		that touch no part. compile builds the netlist on it, and the editor checks with it that an edit loses no
-		connection. { find, points: Map(key -> [x, y]), segments: [{ wire, a, b, from, to }], terminals: [{ part, index, key }] }
+		connection. { find, has(key), points: Map(key -> [x, y]), segments: [{ wire, a, b, from, to }], terminals: [{ part, index, key }], buses }
+		buses: the nets of several bits, as Buses.join gives them (roadmap step 6.3).
+		joins, of a circuit whose blocks are laid flat (Blocks.flatten): pairs of points that are one, a pin's and its port's.
 	*/
 	static connections(document) {
 		const parent = new Map();
@@ -800,6 +986,7 @@ class Circuit {
 			if (!parent.has(key)) parent.set(key, key);
 			join(terminal.key, key);
 		}
+		for (const [outer, inner] of document.joins || []) join(outer, inner);
 		for (const wire of document.wires) {
 			const first = add(wire.points[0][0], wire.points[0][1]);
 			for (const point of wire.points) join(first, add(point[0], point[1]));
@@ -836,7 +1023,11 @@ class Circuit {
 					segments.push({ wire: wire.id, a: stops[stop].key, b: stops[stop + 1].key, from: stops[stop].point, to: stops[stop + 1].point });
 			}
 		}
-		return { find: find, points: points, segments: segments, terminals: terminals };
+		const known = (key) => {
+			if (!parent.has(key)) parent.set(key, key);
+		};
+		const buses = Buses.join(terminals, { add: known, find: find, join: join });
+		return { find: find, has: (key) => parent.has(key), points: points, segments: segments, terminals: terminals, buses: buses };
 	}
 
 	/*
@@ -856,12 +1047,81 @@ class Circuit {
 		(Breadboard.mistakes); and contacts, with parasitics on, Map(segment index -> the ids of the elements of its contacts).
 		With parasitics on (roadmap step 5.4) each lead in a hole has a node of its own behind its contact, so the points of
 		one net differ a little in voltage: a point of the schematic shows its own lead's, and a wire that of the first part on it.
+		Blocks (roadmap step 6.1; see "Blocks" above): path, the sheet the maps are for, '' for the circuit itself; the
+		circuit's own when the path names no instance. whole: the whole circuit's, or itself where it has no instance;
+		path; parts, every part simulated, those inside blocks under their paths; simulated, Map(a part's id on this sheet
+		-> the part as it is simulated, one of parts, with its overrides); instances, Map(an instance's id on this sheet ->
+		{ pins, power }), each a sum as probe_terms gives one, pins one for each pin, null where it is not determined.
+		Logic (roadmap steps 6.3 and 6.5): bus_problems, [{ message, elements }], the wires whose pins want different widths,
+		which are errors; signals, Map(group -> { width, bits: [{ net, node, supply }] }) for every net that is a bus or that
+		only logic is on: for each bit its net of the logic, or its node, with the node of a supply to read it by, where
+		it has a voltage; and logic, null without logic parts, else what LogicParts.netlist found of the whole circuit but its
+		netlist, which is the netlist's logic: { pins, nets, supplies, undriven }, each supply with terms, a sum as probe_terms
+		gives one: the current it puts into the wires at its name.
 	*/
-	static compile(document) {
-		const drawn = this.connections(document);
+	static compile(document, path = '') {
+		Blocks.bind(document.blocks);
+		const flat = Blocks.flatten(document);
+		const whole = this.#compile(document, flat);
+		return this.at(whole, path) || this.at(whole, '');
+	}
+
+	// A compiled circuit as the sheet at another path shows it (see compile), or null when the path names no instance.
+	static at(compiled, path) {
+		const { whole } = compiled;
+		if (!whole.flat && !path) return whole;
+		if (!whole.views.has(path)) whole.views.set(path, (whole.flat ? this.#view(whole, path) : null) || this.#idle_view(whole, path));
+		return whole.views.get(path);
+	}
+
+	/*
+		Where a thing of the netlist is, by its path, as an element's or a part's id in a message (roadmap step 6.1): { path,
+		id }, the sheet and the part's id there; the part itself for an element inside a part, as a vendor model's X1.D2. For a
+		sheet around it, on names the instance there that it is in (Circuit.on_sheet). null when nothing has that id.
+	*/
+	static owner(compiled, id) {
+		const { whole } = compiled;
+		let name = String(id);
+		while (name) {
+			if (whole.places.has(name)) return whole.places.get(name);
+			const dot = name.lastIndexOf('.');
+			name = dot < 0 ? '' : name.slice(0, dot);
+		}
+		return null;
+	}
+
+	// The id, on the open sheet, of the part that is or holds the thing with this id (owner); null when that is on no part of this sheet.
+	static on_sheet(compiled, id) {
+		const owner = this.owner(compiled, id);
+		if (!owner) return null;
+		const prefix = compiled.path ? compiled.path + '.' : '';
+		const full = (owner.path ? owner.path + '.' : '') + owner.id;
+		if (!full.startsWith(prefix)) return null;
+		if (owner.path === compiled.path) return owner.id;
+		// Inside an instance of this sheet: the instance whose path it starts with.
+		for (const instance of compiled.instances.keys())
+			if (full.startsWith(prefix + instance + '.')) return instance;
+		return null;
+	}
+
+	// The ids that a part of the open sheet is simulated under: its own, or one for each instance of the block it is in.
+	static copies(compiled, part) {
+		const { flat } = compiled.whole;
+		if (!flat) return [part.id];
+		const ids = [];
+		for (const { parts, copies } of flat.sheets.values())
+			if (parts.includes(part)) ids.push(copies.get(part.id).id);
+		return ids;
+	}
+
+	// compile's netlist, and its maps for the circuit as a whole. flat: Blocks.flatten's, or null for a circuit without blocks.
+	static #compile(document, flat) {
+		const sheet = flat || document;
+		const { parts } = sheet;
+		const drawn = this.connections(sheet);
 		const { points, segments, terminals } = drawn;
 		const bench = Breadboard.in_use(document) || document.settings.shown !== "schematic" ? Breadboard.wiring(document, drawn) : null;
-		const real = bench && document.settings.parasitics && Breadboard.in_use(document) ? Breadboard.parasitic(document, drawn, bench) : null;
+		const real = bench && document.settings.parasitics && Breadboard.in_use(document) ? Breadboard.parasitic(document, drawn, bench, flat ? this.#insides(flat) : null) : null;
 		const find = bench ? bench.find : drawn.find;
 
 		// Nodes: ground first, then every other connection that touches a part. Markers' terminals are no connection to a part.
@@ -870,7 +1130,28 @@ class Circuit {
 		for (const terminal of terminals) {
 			const root = find(terminal.key);
 			if (terminal.part.type === "ground") ground_roots.add(root);
-			if (!Parts.types[terminal.part.type].marker) touches.set(root, (touches.get(root) || 0) + 1);
+			if (Parts.carries(terminal.part)) touches.set(root, (touches.get(root) || 0) + 1);
+		}
+		// Gate-level parts (roadmap step 6.3): the nets of the bits of each of their pins. A pin that reads or drives is a connection to an analog part on its net.
+		const logic_parts = [];
+		const logic_pins = new Map();
+		for (const part of parts) {
+			if (!Parts.is_logic(part)) continue;
+			logic_parts.push(part);
+			logic_pins.set(part.id, []);
+		}
+		for (const { part, index, key } of logic_parts.length ? terminals : []) {
+			if (!logic_pins.has(part.id)) continue;
+			const roots = [];
+			for (const bit of drawn.buses.bits(drawn.find(key))) roots.push(find(bit));
+			logic_pins.get(part.id)[index] = roots;
+			if (!Parts.types[part.type].logic.roles(part)[index]) continue;
+			for (const root of roots) touches.set(root, (touches.get(root) || 0) + 1);
+		}
+		// So is what it takes its power from (roadmap step 6.5): a source on VCC and nothing else is not open.
+		for (const part of logic_parts) {
+			const root = this.#supply_root(part, drawn, find, flat);
+			if (root !== null) touches.set(root, (touches.get(root) || 0) + 1);
 		}
 		const node_of_root = new Map();
 		for (const root of ground_roots) node_of_root.set(root, 0);
@@ -882,13 +1163,13 @@ class Circuit {
 			if (!own_nodes.has(root)) own_nodes.set(root, count++);
 			return own_nodes.get(root);
 		};
-		const held = real ? this.#held_ends(document, bench, find, touches, ground_roots) : null;
+		const held = real ? this.#held_ends(parts, bench, find, touches, ground_roots) : null;
 		const part_nodes = new Map();
 		const part_elements = new Map();
 		const open_parts = [];
 		const elements = [];
-		for (const part of document.parts) {
-			if (Parts.types[part.type].marker) continue;
+		for (const part of parts) {
+			if (!Parts.carries(part)) continue;
 			const roots = Parts.terminals(part).map(([x, y]) => find(this.key(x, y)));
 			const open = roots.filter((root) => touches.get(root) < 2 && !ground_roots.has(root)).length;
 			if (open && roots.length - open < 2 && !(held && held.has(part.id))) {
@@ -907,6 +1188,31 @@ class Circuit {
 			part_elements.set(part.id, list);
 			elements.push(...list);
 		}
+		// The logic, and its bridges to the nets that have a node by now (roadmap step 6.5).
+		const driven = this.#driven(parts, find, ground_roots);
+		const logic = LogicParts.netlist({
+			parts: logic_parts,
+			pins: logic_pins,
+			ground: ground_roots,
+			driven: driven,
+			supply: (part) => this.#supply_root(part, drawn, find, flat),
+			node: (part, index, root, bus) => {
+				if (!node_of_root.has(root)) return -1;
+				return real && part && !bus ? number(real.pin(part.id, index)) : node_of_root.get(root);
+			},
+			add_node: (root) => {
+				if (root !== null && !real) node_of_root.set(root, count);
+				return count++;
+			}
+		});
+		for (const [id, list] of logic ? logic.elements : []) {
+			if (!list.length) continue;
+			const nodes = [];
+			for (const pin of logic.pins.get(id)) nodes.push(pin.nodes[0]);
+			part_nodes.set(id, nodes);
+			part_elements.set(id, list);
+			elements.push(...list);
+		}
 		this.#design(elements, real ? this.#nets_of(part_nodes, terminals, find) : null);
 		const node_of = new Map();
 		const group_of = new Map();
@@ -920,33 +1226,226 @@ class Circuit {
 			node_of.set(key, node);
 			group_of.set(key, root);
 		}
+		const signals = this.#signals(drawn, find, logic, node_of_root);
 		const contacts = real ? real.elements((node) => node_of_root.has(bench.net(node)), number) : null;
 		if (contacts) elements.push(...contacts.elements);
+		if (logic) elements.push(...logic.sources);
+		// The nodes of an instance's pins (roadmap step 6.1), -1 for one that no part inside or outside is on.
+		const instance_nodes = new Map();
+		for (const [id, instance] of flat ? flat.instances : []) {
+			const nodes = [];
+			for (const [index, [x, y]] of Parts.terminals(instance.part).entries()) {
+				const root = find(this.key(x, y));
+				const own = real ? own_nodes.get(real.pin(id, index)) : undefined;
+				nodes.push(own !== undefined ? own : node_of_root.has(root) ? node_of_root.get(root) : -1);
+			}
+			instance_nodes.set(id, nodes);
+		}
 
-		// The flow graph of each node: its wire segments, with the bridges marked and a spanning tree to sum currents on.
+		// The flow graph of each node: its wire segments, with the bridges marked and a spanning tree to sum currents on. With blocks, each sheet has its own (#view).
 		const missing = bench ? bench.drawn_missing : [];
-		const links = this.#marker_links(terminals);
-		for (const line of missing) links.push([line.a, line.b]);
-		const components = this.#components(segments, links, terminals, node_of, part_nodes);
-		const names = this.#names(document, terminals, segments, find, ground_roots, node_of_root);
-		this.#bind(document, elements, part_elements, names.names, node_of_root);
+		const links = flat ? [] : this.#marker_links(terminals);
+		for (const line of flat ? [] : missing) links.push([line.a, line.b]);
+		const components = flat ? [] : this.#components(segments, links, terminals, node_of, part_nodes);
+		const names = this.#names(document, sheet, terminals, segments, find, ground_roots, node_of_root, driven, logic);
+		this.#bind(elements, part_elements, names, flat, node_of_root, logic);
 		const netlist = Spice.numbered(count, elements);
 		// Each part's elements are the netlist's own, so that a probe finds them there (probe_terms).
 		let place = 0;
 		for (const list of part_elements.values())
 			for (let index = 0; index < list.length; index++) list[index] = netlist.elements[place++];
+		for (const supply of logic ? logic.supplies : []) supply.terms = this.#supply_terms(supply, netlist.elements);
 		const celsius = document.settings.temperature;
 		const temperature_warnings = [];
-		for (const part of document.parts) {
-			const issue = part_nodes.has(part.id) ? Parts.temperature_issue(part, celsius) : null;
+		const simulated = new Map();
+		const places = new Map();
+		for (const part of parts) {
+			simulated.set(part.id, part);
+			if (!flat) places.set(part.id, { path: '', id: part.id });
+			const issue = part_nodes.has(part.id) && !(flat && flat.repeats.has(part.id)) ? Parts.temperature_issue(part, celsius) : null;
 			if (issue) temperature_warnings.push({ message: issue, nodes: [], elements: [part.id] });
 		}
-		if (bench) this.#finish_bench(document, bench, part_nodes, (node) => {
+		for (const [path, { copies }] of flat ? flat.sheets : [])
+			for (const [id, copy] of copies) places.set(copy.id, { path: path, id: id });
+		if (bench) this.#finish_bench(document, bench, flat ? new Map([...part_nodes, ...instance_nodes]) : part_nodes, (node) => {
 			const own = real ? own_nodes.get(real.node(node)) : undefined;
 			if (own !== undefined) return own;
 			return node_of_root.has(bench.net(node)) ? node_of_root.get(bench.net(node)) : -1;
 		}, contacts);
-		return Object.assign({ netlist: { node_count: netlist.node_count, elements: netlist.elements, temperature: Physics.kelvin(celsius) }, node_of: node_of, group_of: group_of, part_nodes: part_nodes, part_elements: part_elements, open_parts: open_parts, segments: segments, components: components, has_ground: ground_roots.size > 0, temperature_warnings: temperature_warnings, missing: missing, bench: bench }, names);
+		const carrying = [];
+		for (const part of parts)
+			if (Parts.carries(part) || Parts.is_logic(part)) carrying.push(part);
+		const solved = { node_count: netlist.node_count, elements: netlist.elements, temperature: Physics.kelvin(celsius) };
+		if (logic) solved.logic = logic.netlist;
+		const compiled = Object.assign({ netlist: solved, logic: logic ? { pins: logic.pins, nets: logic.nets, supplies: logic.supplies, supply_of: logic.supply_of, undriven: logic.undriven } : null, signals: signals, bus_problems: drawn.buses.problems, node_of: node_of, group_of: group_of, part_nodes: part_nodes, part_elements: part_elements, open_parts: open_parts, segments: segments, components: components, has_ground: ground_roots.size > 0, temperature_warnings: temperature_warnings, missing: missing, bench: bench, path: '', parts: carrying, simulated: simulated, places: places, instances: new Map(), instance_nodes: instance_nodes, flat: flat, views: new Map(), project: document, block_warnings: logic && logic.blocks.length ? GateBlocks.problems(document, logic.blocks, logic.on_nets) : [] }, names);
+		compiled.whole = compiled;
+		return compiled;
+	}
+
+	/*
+		A whole circuit's maps for the sheet at a path (see compile and "Blocks" above): as compile gives them for a circuit
+		without blocks, with this sheet's own points, wires and ids; null when the path names no instance.
+	*/
+	static #view(whole, path) {
+		const { flat } = whole;
+		const sheet = flat.sheets.get(path);
+		if (!sheet) return null;
+		const prefix = path ? path + '.' : '';
+		const local = this.connections(sheet);
+		const node_of = new Map();
+		const group_of = new Map();
+		for (const [key, [x, y]] of local.points) {
+			const there = this.key(x + sheet.shift[0], y + sheet.shift[1]);
+			node_of.set(key, whole.node_of.get(there));
+			group_of.set(key, whole.group_of.get(there));
+		}
+		const part_nodes = new Map();
+		const part_elements = new Map();
+		const simulated = new Map();
+		const instances = new Map();
+		const pins = new Map();
+		const open_parts = [];
+		const lone = [];
+		for (const part of sheet.parts) {
+			const id = prefix + part.id;
+			simulated.set(part.id, sheet.copies.get(part.id));
+			if (whole.logic && whole.logic.pins.has(id)) pins.set(part.id, whole.logic.pins.get(id));
+			if (whole.part_nodes.has(id)) {
+				part_nodes.set(part.id, whole.part_nodes.get(id));
+				part_elements.set(part.id, whole.part_elements.get(id));
+			}
+			else if (flat.instances.has(id)) {
+				part_nodes.set(part.id, whole.instance_nodes.get(id));
+				instances.set(part.id, this.#instance_terms(whole, id));
+			}
+			else if (whole.open_parts.includes(id)) open_parts.push(part.id);
+			if (whole.lone.includes(id)) lone.push(part.id);
+		}
+
+		// The ways a net leaves this sheet, each a hidden link to the net's one hub outside: Map(where on this sheet -> its hub).
+		const exits = new Map();
+		const names = new Map();
+		const node_names = new Map();
+		const counted = [];
+		for (const terminal of local.terminals) {
+			const { part, index, key } = terminal;
+			const root = group_of.get(key);
+			const name = Parts.net_name(part);
+			if (part.type === "ground") exits.set("hub:ground", "hub:net:ground");
+			if (name !== null) {
+				const shared = whole.name_sheets.get(part.type === "power" ? name : prefix + name) > 1;
+				if (shared || (path && part.type === "port")) exits.set("hub:name:" + name, "hub:net:" + root);
+				if (!names.has(root)) names.set(root, []);
+				if (!names.get(root).includes(name)) names.get(root).push(name);
+			}
+			if (instances.has(part.id) && instances.get(part.id).pins[index] === null) exits.set(key, "hub:net:" + root);
+			else counted.push(terminal);
+		}
+		for (const [root, list] of names) {
+			const node = whole.node_of_root.has(root) ? whole.node_of_root.get(root) : -1;
+			if (node < 0) continue;
+			if (!node_names.has(node)) node_names.set(node, []);
+			for (const name of list)
+				if (!node_names.get(node).includes(name)) node_names.get(node).push(name);
+		}
+		const links = this.#marker_links(local.terminals);
+		if (!path)
+			for (const line of whole.missing) links.push([line.a, line.b]);
+		for (const [from, hub] of exits) links.push([from, hub]);
+		const components = this.#components(local.segments, links, counted, node_of, part_nodes);
+		return Object.assign({}, whole, {
+			path: path, node_of: node_of, group_of: group_of, part_nodes: part_nodes, part_elements: part_elements, open_parts: open_parts, segments: local.segments, components: components,
+			names: names, node_names: node_names, lone: lone, simulated: simulated, instances: instances, missing: path ? [] : whole.missing, bench: path ? null : whole.bench,
+			logic: whole.logic ? Object.assign({}, whole.logic, { pins: pins }) : null
+		});
+	}
+
+	/*
+		The maps of a sheet that is not simulated (at), of an instance that runs from its block's timing tables (roadmap step
+		6.4) or inside one: its wires and points without a node, and idle: true. null when the path names no instance.
+	*/
+	static #idle_view(whole, path) {
+		const block = path ? Blocks.at(whole.project, path) : null;
+		if (!block) return null;
+		const local = this.connections(block);
+		const node_of = new Map();
+		const group_of = new Map();
+		for (const key of local.points.keys()) {
+			node_of.set(key, -1);
+			group_of.set(key, "idle:" + local.find(key));
+		}
+		return Object.assign({}, whole, {
+			path: path, idle: true, node_of: node_of, group_of: group_of, part_nodes: new Map(), part_elements: new Map(), open_parts: [], segments: local.segments, components: this.#components(local.segments, this.#marker_links(local.terminals), local.terminals, node_of, new Map()),
+			names: new Map(), node_names: new Map(), lone: [], simulated: new Map(), instances: new Map(), missing: [], bench: null, logic: null
+		});
+	}
+
+	/*
+		What an instance takes at each of its pins and in all (see compile): { pins, power }, sums as probe_terms gives them, of
+		the elements inside it, each by its index in the netlist; a pin whose current is not determined has null.
+	*/
+	static #instance_terms(whole, id) {
+		if (!whole.element_index) {
+			whole.element_index = new Map();
+			whole.flows = new Map();
+			for (let index = 0; index < whole.netlist.elements.length; index++) whole.element_index.set(whole.netlist.elements[index], index);
+		}
+		const { flat } = whole;
+		const { block, first, last } = flat.instances.get(id);
+		const add = (terms, part, quantity, index) => {
+			const elements = whole.part_elements.get(part);
+			if (!elements) return;
+			if (index === "supply") {
+				for (const element of elements) terms.push({ element: whole.element_index.get(element), quantity: "second", sign: 1 });
+				return;
+			}
+			for (const entry of Parts.reading_signs(whole.simulated.get(part), elements, quantity, index)) terms.push({ element: whole.element_index.get(entry.element), quantity: entry.quantity, sign: entry.sign });
+		};
+		const pins = [];
+		for (const flow of Blocks.pin_flows(flat.project, block, whole.flows)) {
+			const terms = flow ? [] : null;
+			for (const { part, index } of flow || []) add(terms, id + '.' + part, "current", index);
+			pins.push(terms);
+		}
+		const power = [];
+		for (let place = first; place < last; place++) add(power, flat.parts[place].id, "power", 0);
+		return { pins: pins, power: power };
+	}
+
+	/*
+		The insides of the blocks for a breadboard with its contacts (Breadboard.parasitic): { joins, nets }. joins: [[a, b]], a
+		and b names of one node, "pin:" with a part's path and its terminal's index, or "ground"; nets: [[a, name]], a a name
+		of a node on the net with that name on the circuit itself. Inside a block every connection is ideal: its pins are where
+		its leads are.
+	*/
+	static #insides(flat) {
+		const parts = [];
+		const wires = [];
+		for (const part of flat.parts)
+			if (!flat.sheets.get('').copies.has(part.id)) parts.push(part);
+		for (const wire of flat.wires)
+			if (!flat.sheets.get('').wires.includes(wire)) wires.push(wire);
+		// The pins of the circuit's own instances are the ways in, so only the joins between two insides count here.
+		const own = new Set();
+		for (const part of flat.sheets.get('').parts)
+			for (const [x, y] of Parts.terminals(part)) own.add(this.key(x, y));
+		const between = [];
+		for (const join of flat.joins)
+			if (!own.has(join[0])) between.push(join);
+		const inner = this.connections({ parts: parts, wires: wires, joins: between });
+		const joins = [];
+		const nets = [];
+		for (const { part, index, key } of inner.terminals) {
+			const root = "in:" + inner.find(key);
+			joins.push(["pin:" + part.id + ':' + index, root]);
+			if (part.type === "ground") joins.push([root, "ground"]);
+			if (part.type === "power") nets.push([root, "name:" + part.name]);
+		}
+		for (const part of flat.sheets.get('').parts) {
+			if (!flat.instances.has(part.id)) continue;
+			for (const [index, key] of flat.instances.get(part.id).ports.entries()) joins.push(["pin:" + part.id + ':' + index, "in:" + inner.find(key)]);
+		}
+		return { joins: joins, nets: nets };
 	}
 
 	/*
@@ -1025,19 +1524,34 @@ class Circuit {
 		quantity, sign } (an element's "current", "second" or "power", element its index in the netlist), added in order. terms is
 		empty when the probe reads nothing: a point on no node, or a part left out of the netlist. A voltage probe: its
 		node, minus its reference's. A current probe: the current into its part at its terminal, as the part's reading
-		gives it (Parts.reading_signs). A power probe: the part's power, the same way.
+		gives it (Parts.reading_signs). A power probe: the part's power, the same way. A probe inside an instance of a block
+		(roadmap step 6.1) reads that sheet, whichever is open; on an instance, a pin's current is what its inner parts
+		take from the net there, and reads nothing where that is not determined.
+		A voltage probe on a net that only logic is on, or on a bus, reads its value (roadmap step 6.3): unit "logic", and
+		bits as signals has them; it takes no reference.
 	*/
-	static probe_terms(compiled, document, probe) {
+	static probe_terms(compiled, probe) {
 		const kind = probe.kind || "voltage";
 		const result = { unit: this.probe_units[kind], terms: [] };
+		const view = this.at(compiled, probe.path || '');
+		if (!view) return result;
 		if (kind === "voltage") {
-			const node = this.probe_node(compiled, probe.x, probe.y);
-			const reference = probe.reference ? this.probe_node(compiled, probe.reference[0], probe.reference[1]) : 0;
+			const key = this.probe_key(view, probe.x, probe.y);
+			const signal = key === null ? undefined : view.signals.get(view.group_of.get(key));
+			if (signal) return { unit: "logic", terms: [], bits: signal.bits };
+			const node = this.probe_node(view, probe.x, probe.y);
+			const reference = probe.reference ? this.probe_node(view, probe.reference[0], probe.reference[1]) : 0;
 			if (node >= 0 && reference >= 0) result.terms = probe.reference ? [{ node: node, sign: 1 }, { node: reference, sign: -1 }] : [{ node: node, sign: 1 }];
 			return result;
 		}
-		const part = document.parts.find((other) => other.id === probe.part);
-		const elements = part ? compiled.part_elements.get(part.id) : undefined;
+		const instance = view.instances.get(probe.part);
+		if (instance) {
+			result.terms = (kind === "current" ? instance.pins[probe.terminal - 1] : instance.power) || [];
+			if (!result.terms.length && (kind === "power" || instance.pins[probe.terminal - 1])) result.terms = [{ element: 0, quantity: "current", sign: 0 }];
+			return result;
+		}
+		const part = view.simulated.get(probe.part);
+		const elements = part ? view.part_elements.get(probe.part) : undefined;
 		if (!elements) return result;
 		const signs = Parts.reading_signs(part, elements, kind, kind === "current" ? probe.terminal - 1 : 0);
 		result.terms = signs.map((entry) => ({ element: compiled.netlist.elements.indexOf(entry.element), quantity: entry.quantity, sign: entry.sign }));
@@ -1060,8 +1574,104 @@ class Circuit {
 	}
 
 	/*
+		The values of the bits that a probe on logic reads (probe_terms), or of a net of logic or a bus (signals), in a snapshot
+		of Simulation.js's, the lowest first, as places in Logic.values; null before one.
+	*/
+	static bit_values(bits, { logic, voltages }) {
+		if (!logic) return null;
+		const values = [];
+		for (const bit of bits) values.push(Bridges.bit(bit, logic.nets, (node) => voltages[node]));
+		return values;
+	}
+
+	/*
+		What a gate-level part has in a snapshot, for Parts.reading (roadmap step 6.3): { values, supply, floating }: the values of each
+		pin's bits, the lowest first, and its supply's voltage, and the bridges whose wire nothing holds; null before one.
+		compiled: compile's; id: the part's path.
+	*/
+	static logic_values(compiled, id, { logic, voltages }) {
+		if (!logic) return null;
+		const { pins, supply_of } = compiled.whole.logic;
+		const { node } = supply_of.get(id);
+		const values = [];
+		for (const { nets, nodes } of pins.get(id)) {
+			const bits = [];
+			for (let bit = 0; bit < nets.length; bit++) bits.push(nets[bit] >= 0 ? logic.nets[nets[bit]] : Bridges.bit({ net: -1, node: nodes[bit], supply: node }, logic.nets, (at) => voltages[at]));
+			values.push(bits);
+		}
+		return { values: values, supply: node < 0 ? LogicParts.supply_voltage : voltages[node], floating: logic.floating };
+	}
+
+	// The nodes that nothing holds in a snapshot, where an input floats (roadmap step 6.5): their voltages mean nothing.
+	static floating_nodes(compiled, { logic }) {
+		const nodes = new Set();
+		if (!logic || !logic.floating.length) return nodes;
+		for (const pins of compiled.whole.logic.pins.values())
+			for (const { bridges, nodes: at } of pins)
+				for (const [bit, id] of bridges.entries())
+					if (id !== null && logic.floating.includes(id)) nodes.add(at[bit]);
+		return nodes;
+	}
+
+	// The current that each supply of logic puts into the wires at its name, for flows, in a snapshot: [{ name, node, current }].
+	static supply_currents(compiled, { voltages, measurements }) {
+		const currents = [];
+		for (const { name, node, terms } of compiled.whole.logic ? compiled.whole.logic.supplies : [])
+			if (terms.length) currents.push({ name: name, node: node, current: this.probe_value(terms, voltages, measurements) });
+		return currents;
+	}
+
+	// A part's pins and its leads on a breadboard, by name, for keep_pins.
+	static pins_of(part) {
+		return { pins: Parts.pin_names(part) || [], leads: Packages.of(part).names };
+	}
+
+	/*
+		New values gave a part other pins (roadmap step 6.3): the current probes on it stay with their pins, or go with them, and
+		a lead on a breadboard keeps its hole, a new one waiting for its own. before: what pins_of gave; path: the sheet it is on.
+	*/
+	static keep_pins(project, path, part, before) {
+		const { pins, leads } = this.pins_of(part);
+		const probes = [];
+		for (const probe of project.probes) {
+			if (probe.kind === "current" && probe.part === part.id && (probe.path || '') === path) {
+				const place = pins.indexOf(before.pins[probe.terminal - 1]);
+				if (place < 0) continue;
+				probe.terminal = place + 1;
+			}
+			probes.push(probe);
+		}
+		if (probes.length !== project.probes.length) project.probes = probes;
+		if (!part.place || !part.place.leads) return;
+		const holes = [];
+		for (const name of leads) holes.push(before.leads.includes(name) ? part.place.leads[before.leads.indexOf(name)] : null);
+		part.place.leads = holes;
+	}
+
+	// The one warning for all the inputs of gate-level parts on a wire that nothing drives (roadmap step 6.3), those in further instances of a block left out; or null.
+	static undriven_warning(compiled) {
+		const { whole } = compiled;
+		const pins = new Map();
+		for (const { part, name } of whole.logic ? whole.logic.undriven : []) {
+			if (whole.flat && whole.flat.repeats.has(part)) continue;
+			if (!pins.has(part)) pins.set(part, []);
+			pins.get(part).push(name);
+		}
+		if (!pins.size) return null;
+		const texts = [];
+		let count = 0;
+		for (const [part, names] of pins) {
+			count += names.length;
+			if (texts.length < this.#listed_limit) texts.push(part + "'s " + (names.length === 1 ? "input " : "inputs ") + this.#listed(names));
+		}
+		const more = pins.size - texts.length;
+		if (more) texts.push("those of " + more + " more part" + (more === 1 ? '' : 's'));
+		return { message: "Nothing drives " + this.#listed(texts) + ", so " + (count === 1 ? "it reads" : "they read") + " X, never 0: a floating CMOS input has no level of its own. Connect " + (count === 1 ? "it" : "each") + " to an output, a logic input or a pull-up.", nodes: [], elements: Array.from(pins.keys()) };
+	}
+
+	/*
 		The absolute maximum ratings the simulation watches while it runs (roadmap step 5.3; Simulation.js), of every part
-		in the netlist that has any (Parts.limits): [{ part, index, terms, way, threshold, window }]. index: the rating's
+		in the netlist that has any (Parts.limits), those inside blocks under their paths: [{ part, index, terms, way, threshold, window }]. index: the rating's
 		place in Parts.limits(part). terms: what it reads, a sum as probe_terms gives one. way and window: as Parts.limits
 		has them. threshold: the least that passes it, the rating, its margin and the engine's own tolerance of a voltage
 		or a current that size, twice that of a power, which is their product, so that rounding never damages a part.
@@ -1072,16 +1682,22 @@ class Circuit {
 		const place = new Map();
 		for (let index = 0; index < compiled.netlist.elements.length; index++) place.set(compiled.netlist.elements[index], index);
 		const watched = [];
-		for (const part of document.parts) {
-			const elements = compiled.part_elements.get(part.id);
+		const { whole } = compiled;
+		for (const part of whole.parts) {
+			const elements = whole.part_elements.get(part.id);
 			if (!elements) continue;
-			const nodes = compiled.part_nodes.get(part.id);
+			const nodes = whole.part_nodes.get(part.id);
 			const limits = Parts.limits(part);
 			for (let index = 0; index < limits.length; index++) {
 				const { read, unit, max, way, window, margin } = limits[index];
 				const factor = read.factor || 1;
 				const terms = [];
-				if (read.volts)
+				if (read.supply) {
+					// The nodes of a bridge are its pin's, its supply's and ground's.
+					for (const element of elements.slice(0, 1))
+						if (element.nodes.length > 2) terms.push({ node: element.nodes[1], sign: factor });
+				}
+				else if (read.volts)
 					for (const [terminal, sign] of read.volts) terms.push({ node: nodes[terminal], sign: sign * factor });
 				else if (read.element !== undefined) {
 					for (const element of elements)
@@ -1100,6 +1716,7 @@ class Circuit {
 	/*
 		Whether a probe reads what fields describe (a probe without its id), at the same place (roadmap step 3.1): a
 		voltage at the same point, from the same reference or from ground; a part's current at the same lead; its power.
+		Both on one sheet.
 	*/
 	static same_probe(probe, fields) {
 		const kind = probe.kind || "voltage";
@@ -1117,21 +1734,31 @@ class Circuit {
 		what it reads. A voltage probe: its net's names, if it has any ("P1 · OUT"), or from its reference, both nets by
 		name or node ("P2 · OUT − IN"); a current probe: its part's current, into which terminal when it is not the
 		first of two ("P3 · R1 current", "P4 · RV1 current, into 2"); a power probe: "P5 · R1 power". compiled may be
-		null (nothing compiled yet): voltages are then named by nothing.
+		null (nothing compiled yet): voltages are then named by nothing. A probe inside an instance of a block (roadmap step
+		6.1) names it first: "P6 · X1.OUT", "P7 · X1.R2 current"; an instance's pin has its name: "P8 · X1 current, into OUT".
+		document: the project.
 	*/
 	static probe_label(compiled, document, probe) {
 		const kind = probe.kind || "voltage";
+		const prefix = probe.path ? probe.path + '.' : '';
 		if (kind === "current") {
-			const part = document.parts.find((other) => other.id === probe.part);
-			const count = part ? Parts.types[part.type].terminals.length : 2;
-			return probe.id + " · " + probe.part + " current" + (count === 2 && probe.terminal === 1 ? '' : ", into " + probe.terminal);
+			let part = null;
+			for (const other of Blocks.parts_at(document, probe.path || '') || []) {
+				if (other.id !== probe.part) continue;
+				part = other;
+				break;
+			}
+			const count = part ? Parts.offsets(part).length : 2;
+			const pin = part && Blocks.is(part) ? Parts.pin_names(part)[probe.terminal - 1] : probe.terminal;
+			return probe.id + " · " + prefix + probe.part + " current" + (count === 2 && probe.terminal === 1 && pin === 1 ? '' : ", into " + pin);
 		}
-		if (kind === "power") return probe.id + " · " + probe.part + " power";
+		if (kind === "power") return probe.id + " · " + prefix + probe.part + " power";
+		const view = compiled ? this.at(compiled, probe.path || '') : null;
 		const net = (x, y) => {
-			if (!compiled) return null;
-			const names = this.probe_names(compiled, x, y);
-			if (names) return this.name_text(names);
-			const node = this.probe_node(compiled, x, y);
+			if (!view) return null;
+			const names = this.probe_names(view, x, y);
+			if (names) return prefix + this.name_text(names);
+			const node = this.probe_node(view, x, y);
 			return node === 0 ? "ground" : node > 0 ? "node " + node : "nothing";
 		};
 		if (probe.reference) {
@@ -1139,15 +1766,15 @@ class Circuit {
 			const to = net(probe.x, probe.y);
 			return probe.id + (from === null ? " · between two points" : " · " + to + " − " + from);
 		}
-		const names = compiled ? this.probe_names(compiled, probe.x, probe.y) : null;
-		return probe.id + (names ? " · " + this.name_text(names) : '');
+		const names = view ? this.probe_names(view, probe.x, probe.y) : null;
+		return probe.id + (names ? " · " + prefix + this.name_text(names) : prefix ? " · in " + probe.path : '');
 	}
 
 	/*
 		Where a probe is on the board, in grid units (roadmap step 3.1): { point, reference, toward }. point is a voltage
 		probe's grid point, a current probe's clip on its lead (Parts.lead_clip) or a power probe's place in the middle
 		of its part; reference, a voltage probe's reference point, or null; toward, for a current probe, the direction of
-		the current it reads, into the part. null for a current or power probe whose part is gone.
+		the current it reads, into the part. null for a current or power probe whose part is gone. document: the sheet it is on.
 	*/
 	static probe_place(document, probe) {
 		const kind = probe.kind || "voltage";
@@ -1197,26 +1824,41 @@ class Circuit {
 		compile's result, or its bench, for the breadboard's leads and jumpers (roadmap step 5.1).
 		current flows from the segment's from point to its to point. readings: Map(part id -> { current }), the current
 		entering each two-terminal part at terminal 0, or for a part of more terminals { terminals }, the current into
-		each (Parts.reading). The hidden links (see "Wire currents") carry current too, but have no segment, so they are
-		not in the result.
+		each (Parts.reading), null for one that is not determined, which leaves its net's undetermined. The hidden links
+		(see "Wire currents") carry current too, but have no segment, so they are not in the result. What a net has left over
+		goes out by its hub outside the sheet, if it has one (see "Blocks").
+		supplies: what supplies logic (roadmap step 6.5), [{ name, node, current }], current into the wires at that name's hub;
+		where the net has no such hub, as on a breadboard, whose gates have no supply pins, its currents are not determined.
 	*/
-	static flows(compiled, readings) {
+	static flows(compiled, readings, supplies = []) {
 		const result = new Map();
 		const drawn = compiled.segments.length;
 		for (const component of compiled.components) {
 			const sums = new Map();
+			let known = true;
 			for (const key of component.order) sums.set(key, 0);
 			for (const terminal of component.terminals) {
 				const reading = readings.get(terminal.part);
 				if (!reading) continue;
 				// Current into the wires at this point: what the part gives out through this terminal.
 				const into_part = reading.terminals ? reading.terminals[terminal.index] : terminal.index === 0 ? reading.current : -reading.current;
-				sums.set(terminal.key, sums.get(terminal.key) - into_part);
+				if (into_part === null) known = false;
+				else sums.set(terminal.key, sums.get(terminal.key) - into_part);
 			}
 			// What an ideal op-amp's output carries comes from ground itself, not through a terminal (roadmap step 4.2).
 			if (sums.has("hub:ground"))
 				for (const reading of readings.values())
 					if (reading.ground) sums.set("hub:ground", sums.get("hub:ground") + reading.ground);
+			for (const { name, node, current } of supplies) {
+				const hub = "hub:name:" + name;
+				if (sums.has(hub)) sums.set(hub, sums.get(hub) + current);
+				else if (current && component.node === node && !component.outside) known = false;
+			}
+			if (component.outside) {
+				let left = 0;
+				for (const sum of sums.values()) left += sum;
+				sums.set(component.outside, -left);
+			}
 			for (let index = component.order.length - 1; index > 0; index--) {
 				const key = component.order[index];
 				const link = component.parent.get(key);
@@ -1226,7 +1868,7 @@ class Circuit {
 				if (link.segment >= drawn) continue;
 				const segment = compiled.segments[link.segment];
 				const current = segment.a === key ? toward_parent : -toward_parent;
-				result.set(link.segment, { current: current, determined: component.bridges.has(link.segment) });
+				result.set(link.segment, { current: current, determined: known && component.bridges.has(link.segment) });
 			}
 			for (const index of component.edges)
 				if (index < drawn && !result.has(index)) result.set(index, { current: 0, determined: false });
@@ -1653,6 +2295,152 @@ class Circuit {
 		return document;
 	}
 
+	// Adds a block to a document from the lists that #laid_out takes: its type is "block:" and id. The caller leaves the types as they were (Blocks.aside).
+	static #with_block(document, id, name, about, parts, wires, notes) {
+		const sheet = this.#laid_out(parts, wires, [], notes);
+		Blocks.settle_ports(sheet.parts);
+		document.blocks.push({ id: id, name: name, parts: sheet.parts, wires: sheet.wires, notes: sheet.notes, view: null, about: about });
+		Blocks.bind(document.blocks);
+	}
+
+	// Adds a block of the tool's own library to a document. Returns its type there. The caller leaves the types as they were (Blocks.aside).
+	static #with_library(document, type) {
+		const own = Blocks.import(document, type);
+		Blocks.bind(document.blocks);
+		return own;
+	}
+
+	/*
+		Blocks inside a block (roadmap step 6.1): a low-pass of 1 kΩ and 100 nF, a stage of one with an ideal op-amp as its
+		follower, and three stages in a row behind a square wave. The follower keeps the next stage from loading the low-pass, so
+		each output is its input through one time constant. The last stage has a capacitor of its own.
+	*/
+	static #blocks_example() {
+		return Blocks.aside(() => {
+			const document = this.empty();
+			this.#with_block(document, "B1", "Low-pass", "A resistor and a capacitor: OUT follows IN with a time constant of R1 times C1.", [
+				["port", 0, 4, 2, { direction: "input" }, "IN"], ["resistor", 2, 4, 0, { resistance: 1000 }], ["port", 14, 4, 0, { direction: "output" }, "OUT"],
+				["capacitor", 10, 6, 1, { capacitance: 100e-9 }], ["port", 10, 14, 1, { direction: "ground" }, "GND"]
+			], [[[0, 4], [2, 4]], [[6, 4], [14, 4]], [[10, 4], [10, 6]], [[10, 10], [10, 14]]], []);
+			this.#with_block(document, "B2", "Stage", "A low-pass and a follower: whatever is at OUT, it does not load the low-pass.", [
+				["port", 0, 4, 2, { direction: "input" }, "IN"], ["block:B1", 2, 2, 0], ["ground", 6, 7, 0],
+				["opamp_ideal", 16, 4, 0], ["port", 26, 3, 0, { direction: "output" }, "OUT"]
+			], [[[0, 4], [2, 4]], [[10, 4], [16, 4]], [[16, 2], [16, -1], [23, -1], [23, 3]], [[22, 3], [26, 3]]], []);
+			const drawn = this.#laid_out([
+				["pulse_voltage", 2, 4, 1, { low: 0, high: 5, period: 2e-3, width: 1e-3, rise: 1e-6, fall: 1e-6, delay: 0 }], ["ground", 2, 8, 0],
+				["block:B2", 8, 2, 0], ["block:B2", 20, 2, 0], ["block:B2", 32, 2, 0], ["resistor", 46, 4, 1, { resistance: 10000 }], ["ground", 46, 8, 0]
+			], [[[2, 4], [8, 4]], [[16, 4], [20, 4]], [[28, 4], [32, 4]], [[40, 4], [46, 4]]], [[5, 4], [18, 4], [30, 4], [43, 4]], [
+				[2, 12, "Each box is a Stage: a low-pass and a follower. Double-tap one, or select it and press Open, to see inside it."],
+				[2, 14, "The third one's capacitor is its own, 220 nF: select X3 and look at Values inside."]
+			]);
+			drawn.parts[4].overrides = { "X1.C1.capacitance": 220e-9 };
+			for (const key of ["parts", "wires", "probes", "notes"]) document[key] = drawn[key];
+			document.probes.push({ id: "P5", kind: "current", part: "R1", path: "X3.X1", terminal: 1 });
+			return document;
+		});
+	}
+
+	/*
+		A half adder of five CMOS NAND gates (roadmap step 6.2), each one block of four MOSFETs, with two switches in front and
+		an LED behind each output: the sum, 1 when exactly one input is, and the carry, 1 when both are.
+	*/
+	static #half_adder_example() {
+		return Blocks.aside(() => {
+			const document = this.empty();
+			const nand = this.#with_library(document, "library:cmos_nand");
+			const parts = [["dc_voltage", 2, 28, 1, { voltage: 5 }], ["ground", 2, 32, 0], ["power", 2, 28, 0, null, "+5V"]];
+			for (const [name, y, closed] of [['A', 4, true], ['B', 20, false]]) parts.push(["power", 2, y, 0, null, "+5V"], ["toggle", 2, y, 0, { closed: closed }], ["resistor", 8, y, 1, { resistance: 10e3 }], ["ground", 8, y + 4, 0], ["net_label", 10, y, 3, null, name]);
+			for (const [x, y] of [[16, 9], [30, 2], [30, 16], [44, 9], [30, 29]]) parts.push([nand, x, y, 0], ["power", x + 4, y - 1, 0, null, "+5V"], ["ground", x + 4, y + 7, 0]);
+			for (const [name, y, led] of [["SUM", 11, "led_red"], ["CARRY", 31, "led_green"]]) parts.push(["net_label", 54, y, 3, null, name], ["resistor", 56, y, 0, { resistance: 330 }], [led, 60, y, 1], ["ground", 60, y + 4, 0]);
+			const drawn = this.#laid_out(parts, [
+				[[6, 4], [30, 4]], [[12, 4], [12, 11], [16, 11]], [[6, 20], [30, 20]], [[12, 20], [12, 13], [16, 13]],
+				[[24, 11], [26, 11]], [[26, 11], [26, 6], [30, 6]], [[26, 11], [26, 18], [30, 18]], [[26, 18], [26, 31], [30, 31]], [[28, 31], [28, 33], [30, 33]],
+				[[38, 4], [41, 4], [41, 11], [44, 11]], [[38, 18], [41, 18], [41, 13], [44, 13]], [[52, 11], [56, 11]], [[38, 31], [56, 31]]
+			], [], [
+				[2, 37, "Each box is a CMOS NAND gate, two BS250 and two BS170. Double-tap one to see them; the current dots show which conduct."],
+				[2, 39, "Select a gate and press Measure it: its transfer curve, thresholds, noise margins, delays and energy, from its transistors."]
+			]);
+			for (const key of ["parts", "wires", "notes"]) document[key] = drawn[key];
+			return document;
+		});
+	}
+
+	/*
+		A four-bit ripple counter (roadmap step 6.3): four JK flip-flops that toggle, each clocked by the one before it, and
+		their outputs as the bus Q[3..0] on a hexadecimal and a binary display. The button clears it.
+	*/
+	static #counter_example() {
+		const parts = [["logic_clock", 0, 2, 0, { frequency: 2 }], ["logic_button", 0, 12, 0], ["logic_not", 6, 12, 0], ["logic_pull", 0, -6, 0], ["net_label", 2, -6, 0, null, "ONE"]];
+		const wires = [[[4, 2], [10, 2]], [[4, 12], [6, 12]], [[10, 12], [55, 12]], [[0, -6], [2, -6]]];
+		for (let bit = 0; bit < 4; bit++) {
+			const x = 10 + 14 * bit;
+			parts.push(["logic_jk_flipflop", x, 0, 0, { controls: "pins", start: '0' }], ["net_label", x - 1, 0, 2, null, "ONE"], ["net_label", x - 1, 4, 2, null, "ONE"], ["net_label", x + 3, -4, 3, null, "ONE"], ["net_label", x + 7, -2, 0, null, 'Q' + bit]);
+			wires.push([[x - 1, 0], [x, 0]], [[x - 1, 4], [x, 4]], [[x + 3, -4], [x + 3, -2]], [[x + 3, 6], [x + 3, 12]], [[x + 6, 0], [x + 7, 0], [x + 7, -2]]);
+			if (bit < 3) wires.push([[x + 7, 0], [x + 9, 0], [x + 9, 2], [x + 14, 2]]);
+		}
+		parts.push(["net_label", 24, 18, 2, null, "Q[3..0]"], ["logic_hex_display", 28, 18, 0], ["logic_readout", 36, 18, 0, { base: "binary" }]);
+		wires.push([[24, 18], [28, 18]], [[26, 18], [26, 23], [35, 23], [35, 18], [36, 18]]);
+		const document = this.#laid_out(parts, wires, [], [
+			[0, 24, "Each flip-flop toggles when the one before it falls, so a change ripples through\nfrom Q0 to Q3. Hold the button to clear them."]
+		]);
+		// Two counts a second, as a clock's hands go.
+		document.settings.rate = 1;
+		return document;
+	}
+
+	/*
+		One circuit at two levels (roadmap step 6.4): two inverters shape a pulse, and it goes through two equal rows of four
+		CMOS inverters into 50 pF. The upper row is simulated as its eight MOSFETs, the lower one runs from its timing tables.
+	*/
+	static #levels_example() {
+		return Blocks.aside(() => {
+			const document = this.empty();
+			const inverter = this.#with_library(document, "library:cmos_inverter");
+			const parts = [["dc_voltage", 0, 24, 1, { voltage: 5 }], ["ground", 0, 28, 0], ["power", 0, 24, 0, null, "+5V"], ["pulse_voltage", 0, 14, 1, { low: 0, high: 5, delay: 50e-9, rise: 10e-9, fall: 10e-9, width: 200e-9, period: 400e-9 }], ["ground", 0, 18, 0]];
+			const places = [[6, 12], [18, 12]];
+			for (const y of [2, 22]) for (let step = 0; step < 4; step++) places.push([32 + 12 * step, y]);
+			for (const [x, y] of places) parts.push([inverter, x, y, 0], ["power", x + 4, y - 1, 0, null, "+5V"], ["ground", x + 4, y + 5, 0]);
+			const wires = [[[0, 14], [6, 14]], [[14, 14], [18, 14]], [[26, 14], [29, 14]], [[29, 14], [29, 4], [32, 4]], [[29, 14], [29, 24], [32, 24]]];
+			for (const y of [4, 24]) {
+				for (let step = 0; step < 3; step++) wires.push([[40 + 12 * step, y], [44 + 12 * step, y]]);
+				wires.push([[76, y], [81, y]]);
+				parts.push(["capacitor", 81, y, 1, { capacitance: 50e-12 }], ["ground", 81, y + 4, 0]);
+			}
+			const drawn = this.#laid_out(parts, wires, [[27, 14], [79, 4], [79, 24]], [
+				[32, 10, "Eight MOSFETs, solved as an analog circuit"],
+				[32, 30, "The same four gates at the gate level: each runs from its timing tables"]
+			]);
+			for (const part of drawn.parts) if (part.type === inverter && part.y === 22) part.level = "gate";
+			for (const key of ["parts", "wires", "probes", "notes"]) document[key] = drawn[key];
+			// 100 ns a second: the scope shows one pulse and a quarter.
+			document.settings.rate = 100e-9;
+			return document;
+		});
+	}
+
+	/*
+		Logic and voltages in one circuit (roadmap step 6.5). Above, a button pulls an inverter's input down, and the inverter's
+		output lights an LED through a resistor. Below, a clock charges a capacitor through a resistor, and an inverter reads
+		its voltage.
+	*/
+	static #mixed_signal_example() {
+		const document = this.#laid_out([
+			["dc_voltage", 0, 4, 1, { voltage: 5 }], ["ground", 0, 8, 0], ["power", 0, 4, 0, null, "VCC"],
+			["power", 8, 0, 0, null, "VCC"], ["resistor", 8, 0, 1, { resistance: 10e3 }], ["button", 8, 6, 1], ["ground", 8, 10, 0],
+			["logic_not", 14, 4, 0], ["resistor", 22, 4, 0, { resistance: 330 }], ["led_red", 28, 4, 1], ["ground", 28, 8, 0],
+			["logic_clock", 0, 16, 0, { frequency: 1e6 }], ["logic_buffer", 8, 16, 0], ["resistor", 18, 16, 0, { resistance: 1000 }],
+			["capacitor", 24, 16, 1, { capacitance: 100e-12 }], ["ground", 24, 20, 0], ["logic_not", 32, 16, 0], ["logic_led", 41, 16, 0]
+		], [
+			[[8, 4], [14, 4]], [[8, 4], [8, 6]], [[18, 4], [22, 4]], [[26, 4], [28, 4]],
+			[[4, 16], [8, 16]], [[12, 16], [18, 16]], [[22, 16], [32, 16]], [[36, 16], [41, 16]]
+		], [[13, 16], [26, 16], [37, 16]], [
+			[0, 24, "Hold the button: U1's output rises and lights D1. The logic parts take their supply from VCC: change V1, and\ntheir thresholds, delays and output voltages follow."]
+		]);
+		// A microsecond a second: the scope shows five turns of the clock.
+		document.settings.rate = 1e-6;
+		return document;
+	}
+
 	/*
 		A relay and a real push button (roadmap step 4.6). On the left a pulse switches a BS170 that switches the coil
 		of a G5V-2, with a 1N4001 across the coil; its first contact lights one of two LEDs. On the right a B3F-1000
@@ -1960,6 +2748,70 @@ class Circuit {
 		}, [["d3", "d13", "black"]]);
 	}
 
+	static #is_view(view) {
+		return Boolean(view) && Number.isFinite(view.x) && Number.isFinite(view.y) && Number.isFinite(view.zoom) && view.zoom > 0;
+	}
+
+	/*
+		The type of a file's part that is an instance of a block (roadmap step 6.1; see "part type" in the format), as
+		Parts.type_named gives one: { type }, { candidates } where several blocks have the name, or null for a part of
+		another type, or of a block that is not there. One of the tool's own library comes in with the part (Blocks.import).
+	*/
+	static #block_type(document, item) {
+		if (typeof item.type !== "string") return null;
+		if (Blocks.library(item.type)) {
+			const type = Blocks.import(document, item.type);
+			Blocks.bind(document.blocks);
+			return { type: type };
+		}
+		let wanted = null;
+		if (item.type === "block") wanted = item.block;
+		else if (Blocks.id_of(item.type) !== null) wanted = Blocks.id_of(item.type);
+		else if (!Parts.type_named(item.type)) wanted = item.type;
+		if (typeof wanted !== "string") return null;
+		if (Blocks.find(document, wanted)) return { type: Blocks.type_of(wanted) };
+		const found = [];
+		for (const block of document.blocks)
+			if (Parts.alias_key(block.name) === Parts.alias_key(wanted)) found.push(Blocks.type_of(block.id));
+		if (!found.length) return null;
+		return found.length === 1 ? { type: found[0] } : { candidates: found };
+	}
+
+	/*
+		An instance's overrides as read keeps them (roadmap step 6.1; see "part overrides" in the format): { overrides, lost,
+		unread }: lost, the keys that name no value inside the block; unread, those whose value the field does not take, or that
+		do not fit together with the part's other values.
+	*/
+	static #overrides(document, part, given) {
+		const overrides = {};
+		const lost = [];
+		const unread = [];
+		const parameters = new Map();
+		// With what is given in place, a value that applies only beside another one is there too, as an own temperature is.
+		for (const parameter of Blocks.parameters(document, Object.assign({}, part, { overrides: given }))) parameters.set(parameter.key, parameter);
+		for (const [key, value] of Object.entries(given)) {
+			const parameter = parameters.get(key);
+			if (!parameter) {
+				lost.push(key);
+				continue;
+			}
+			const read = Parts.read_value(parameter.field, value);
+			if (read === null) unread.push(key);
+			else overrides[key] = read;
+		}
+		for (const { part: inner, id } of parameters.values()) {
+			const { valid } = Parts.types[inner.type];
+			const prefix = id.slice(0, id.length - inner.id.length);
+			if (!valid || !valid(Blocks.overridden(inner, overrides, prefix))) continue;
+			for (const key of Object.keys(overrides)) {
+				if (!key.startsWith(id + '.')) continue;
+				unread.push(key);
+				delete overrides[key];
+			}
+		}
+		return { overrides: overrides, lost: lost, unread: unread };
+	}
+
 	static #free_id(prefix, items) {
 		let number = 1;
 		const taken = new Set(items.map((item) => item.id));
@@ -2087,12 +2939,17 @@ class Circuit {
 		symbol only names a net and never creates a voltage, so a net it names with no source on that way is reported.
 		It is checked on the board's groups rather than on the netlist, so that a power symbol on a part left out (VCC on
 		R1 alone, whose other end is grounded) is reported too. The board's lone power symbols are reported as lone only.
+		driven: #driven's answer. A net that supplies logic (roadmap step 6.5) has an ideal supply while no source drives it,
+		which is no mistake unless parts with voltages are on it too: then it says so.
 	*/
-	static #names(document, terminals, segments, find, ground_roots, node_of_root) {
+	static #names(document, sheet, terminals, segments, find, ground_roots, node_of_root, driven, logic) {
 		const names = new Map();
 		const node_names = new Map();
 		// Each name with the markers that carry it, in the parts' order.
 		const markers = new Map();
+		// With blocks: the net names of the circuit itself and the power symbols', which every block sees; and how many sheets have each name.
+		const top_names = new Set();
+		const name_sheets = new Map();
 		for (const terminal of terminals) {
 			const name = Parts.net_name(terminal.part);
 			if (name === null) continue;
@@ -2102,11 +2959,27 @@ class Circuit {
 			if (!markers.has(name)) markers.set(name, []);
 			markers.get(name).push(terminal.part);
 		}
+		if (sheet !== document) {
+			for (const { copies } of sheet.sheets.values()) {
+				const here = new Set();
+				for (const part of copies.values()) {
+					const name = Parts.net_name(part);
+					if (name === null) continue;
+					here.add(name);
+					if (part.type === "power" || copies === sheet.sheets.get('').copies) top_names.add(name);
+				}
+				for (const name of here) name_sheets.set(name, (name_sheets.get(name) || 0) + 1);
+			}
+		}
 		for (const [root, list] of names) {
 			if (!node_of_root.has(root)) continue;
 			const node = node_of_root.get(root);
 			if (!node_names.has(node)) node_names.set(node, []);
+			// A net that the circuit itself names is called that; one that only a block names, by its path there.
+			const outer = [];
 			for (const name of list)
+				if (top_names.has(name)) outer.push(name);
+			for (const name of outer.length ? outer : list.slice(0, sheet === document ? list.length : 1))
 				if (!node_names.get(node).includes(name)) node_names.get(node).push(name);
 		}
 		const node_of_name = (name) => {
@@ -2140,39 +3013,143 @@ class Circuit {
 			name_warnings.push({ message: "The names " + this.#listed(list.map((name) => '“' + name + '”')) + " differ only in case or spaces, so they are " + (list.length === 2 ? "two" : list.length) + " nets: names connect only when they match exactly. Rename them alike to make one net.", nodes: nodes.filter((node, index) => nodes.indexOf(node) === index), elements: list.flatMap((name) => markers.get(name).map((part) => part.id)) });
 		}
 		for (const [name, parts] of markers) {
-			if (!/^(?:[adp]?gnd|ground|0)$/i.test(name.replace(/ /g, '')) || ground_roots.has(find("name:" + name))) continue;
-			if (parts.every((part) => lone.includes(part.id))) continue;
+			// Inside a block the name is what follows the instance's path, and a port's is what its pin is called.
+			const plain = sheet !== document && !top_names.has(name) ? name.slice(sheet.paths.get(parts[0].id).length + 1) : name;
+			if (!/^(?:[adp]?gnd|ground|0)$/i.test(plain.replace(/ /g, '')) || ground_roots.has(find("name:" + name))) continue;
+			let on_a_net = false;
+			for (const part of parts) {
+				on_a_net = part.type !== "port" && !lone.includes(part.id);
+				if (on_a_net) break;
+			}
+			if (!on_a_net) continue;
 			const node = node_of_name(name);
 			name_warnings.push({ message: '“' + name + "” is a name for ground, but its net is not ground: a name never connects to ground, so it is not held at 0 V. Wire it to a ground symbol, or use ground symbols instead.", nodes: node > 0 ? [node] : [], elements: parts.map((part) => part.id) });
 		}
 
-		// Power nets: the groups joined through every part but ground's (a union-find over groups), and those a source is on. Only when a power symbol is on the board.
+		// Power nets that no source drives. What supplies logic has an ideal source then.
+		const supplying = new Map();
+		for (const supply of logic ? logic.supplies : []) supplying.set(supply.root, supply);
+		for (const [name, parts] of markers) {
+			const ids = [];
+			const symbols = [];
+			let on_a_net = false;
+			for (const part of parts) {
+				ids.push(part.id);
+				if (part.type !== "power") continue;
+				symbols.push(part.id);
+				if (!lone.includes(part.id)) on_a_net = true;
+			}
+			const group = find("name:" + name);
+			const supply = supplying.get(group);
+			if (supply && supply.implied && supply.drawn) name_warnings.unshift({ message: "No source drives " + name + ", so an ideal supply of " + Units.format(LogicParts.supply_voltage, "volt") + " does: the logic on this board takes its power from the net of that name. For another voltage, or a real supply's limits, add a source from " + name + " to ground.", nodes: supply.node > 0 ? [supply.node] : [], elements: ids });
+			if (supply || !on_a_net || ground_roots.has(group) || driven(group)) continue;
+			const node = node_of_name(name);
+			name_warnings.unshift({ message: "No source drives " + name + ": no voltage or current source reaches it, except through ground. A power symbol only names a net; it creates no voltage. Add a source, as DC voltage, from " + name + " to ground.", nodes: node > 0 ? [node] : [], elements: symbols });
+		}
+		// What is said of a block is said once, not again for each further instance of it.
+		const said = [];
+		for (const warning of name_warnings) {
+			let again = sheet !== document;
+			for (const id of warning.elements)
+				if (again && !sheet.repeats.has(id)) again = false;
+			if (!again) said.push(warning);
+		}
+		return { names: names, node_names: node_names, lone: lone, name_warnings: said, name_sheets: name_sheets, node_of_root: node_of_root };
+	}
+
+	/*
+		Whether a source drives a net (#names): driven(root). A net is, when a voltage or a current source reaches it through
+		parts, any of them, but never through ground: a union-find over the board's groups, made when it is first asked.
+	*/
+	static #driven(parts, find, ground_roots) {
 		const joined = new Map();
 		const top = (group) => {
 			if (!joined.has(group)) joined.set(group, group);
 			while (joined.get(group) !== group) group = joined.get(group);
 			return group;
 		};
-		const sources = [];
-		const powered = Array.from(markers.values()).some((parts) => parts.some((part) => part.type === "power"));
-		for (const part of powered ? document.parts : []) {
-			const definition = Parts.types[part.type];
-			if (definition.marker) continue;
-			const points = Parts.terminals(part);
-			const groups = points.map(([x, y]) => find(this.key(x, y))).filter((group) => !ground_roots.has(group));
-			for (let index = 1; index < groups.length; index++) joined.set(top(groups[index]), top(groups[0]));
-			// A source or a supply drives a net; an ideal voltmeter's 0 A source (roadmap step 3.2) does not.
-			if (groups.length && definition.elements(part, points.map(() => 0)).some((element) => (element.kind === "source" || element.kind === "supply") && !element.meter)) sources.push(groups[0]);
+		let driven = null;
+		return (root) => {
+			if (driven) return driven.has(top(root));
+			const sources = [];
+			for (const part of parts) {
+				if (!Parts.carries(part)) continue;
+				const groups = [];
+				const nodes = [];
+				for (const [x, y] of Parts.terminals(part)) {
+					const group = find(this.key(x, y));
+					nodes.push(0);
+					if (!ground_roots.has(group)) groups.push(group);
+				}
+				for (let index = 1; index < groups.length; index++) joined.set(top(groups[index]), top(groups[0]));
+				// A source or a supply drives a net; an ideal voltmeter's 0 A source (roadmap step 3.2) does not.
+				let drives = false;
+				for (const element of Parts.types[part.type].elements(part, nodes))
+					if ((element.kind === "source" || element.kind === "supply") && !element.meter) drives = true;
+				if (groups.length && drives) sources.push(groups[0]);
+			}
+			driven = new Set();
+			for (const group of sources) driven.add(top(group));
+			return driven.has(top(root));
+		};
+	}
+
+	/*
+		The net that supplies a gate-level part (roadmap step 6.5), by the name its value supply gives: its own sheet's, else a
+		power symbol's, which every sheet sees; null when nothing has that name.
+	*/
+	static #supply_root(part, drawn, find, flat) {
+		if (GateBlocks.runs(part)) {
+			const { supply } = Parts.types[part.type].logic;
+			if (supply < 0) return null;
+			const [x, y] = Parts.terminals(part)[supply];
+			return find(this.key(x, y));
 		}
-		const driven = new Set(sources.map(top));
-		for (const [name, parts] of markers) {
-			const symbols = parts.filter((part) => part.type === "power");
-			const group = find("name:" + name);
-			if (!symbols.length || ground_roots.has(group) || driven.has(top(group)) || symbols.every((part) => lone.includes(part.id))) continue;
-			const node = node_of_name(name);
-			name_warnings.unshift({ message: "No source drives " + name + ": no voltage or current source reaches it, except through ground. A power symbol only names a net; it creates no voltage. Add a source, as DC voltage, from " + name + " to ground.", nodes: node > 0 ? [node] : [], elements: symbols.map((part) => part.id) });
+		const path = flat ? flat.paths.get(part.id) : '';
+		const own = "name:" + (path ? path + '.' : '') + part.values.supply;
+		if (drawn.has(own)) return find(own);
+		if (!path) return null;
+		for (const terminal of drawn.terminals)
+			if (terminal.part.type === "power" && terminal.part.name === part.values.supply) return find(terminal.key);
+		return null;
+	}
+
+	// The current that a supply of logic puts into the wires at its name (compile), a sum as probe_terms gives one: an ideal one's own, less what every bridge on it takes.
+	static #supply_terms(supply, elements) {
+		const terms = [];
+		if (!(supply.node > 0)) return terms;
+		for (const [index, element] of elements.entries()) {
+			if (element.implied && element.nodes[0] === supply.node) terms.push({ element: index, quantity: "current", sign: -1 });
+			else if ((element.kind === "logic_input" || element.kind === "logic_output") && element.nodes[1] === supply.node) terms.push({ element: index, quantity: "second", sign: -1 });
+			else if (element.pull && element.nodes[1] === supply.node) terms.push({ element: index, quantity: "current", sign: 1 });
 		}
-		return { names: names, node_names: node_names, lone: lone, name_warnings: name_warnings };
+		return terms;
+	}
+
+	// The nets of logic and the buses, as the board and the probes read them (signals of compile).
+	static #signals(drawn, find, logic, node_of_root) {
+		const signals = new Map();
+		// A bit with a voltage is read by the first supply that has a node, or by none.
+		let supply = -1;
+		for (const { node } of logic ? logic.supplies : [])
+			if (supply < 0 && node > 0) supply = node;
+		const seen = new Set();
+		for (const key of drawn.points.keys()) {
+			const root = drawn.find(key);
+			if (seen.has(root)) continue;
+			seen.add(root);
+			const width = drawn.buses.width(root);
+			const group = find(root);
+			if (width === 1 && (node_of_root.has(group) || !logic || !logic.nets.has(group))) continue;
+			const bits = [];
+			for (const bit of drawn.buses.bits(root)) {
+				const net = find(bit);
+				if (node_of_root.has(net)) bits.push({ net: -1, node: node_of_root.get(net), supply: supply });
+				else bits.push({ net: logic && logic.nets.has(net) ? logic.nets.get(net) : -1, node: -1, supply: -1 });
+			}
+			signals.set(group, { width: width, bits: bits });
+		}
+		return signals;
 	}
 
 	// Items in a sentence: "A", "A and B", "A, B and C".
@@ -2184,40 +3161,59 @@ class Circuit {
 		Every behavioral source's expression (roadmap step 4.2) bound to the circuit: V(name) to the net of that name, as a
 		net label or power symbol gives it, or V(0) and V(GND) to ground; I(part) to the current into a part's first
 		terminal. A name that matches exactly wins; else one that differs only in case, if there is one, as SPICE ignores
-		case. What it cannot find is the element's problem, which Topology.check reports, so nothing is guessed.
+		case. What it cannot find is the element's problem, which Topology.check reports, so nothing is guessed. Inside a
+		block (roadmap step 6.1) the names are the block's own, those of its labels, ports and parts, and the power symbols',
+		as in a subcircuit of SPICE.
 	*/
-	static #bind(document, elements, part_elements, names, node_of_root) {
+	static #bind(elements, part_elements, { names }, flat, node_of_root, logic) {
 		const nets = new Map([['0', 0], ["GND", 0]]);
-		for (const [group, list] of names)
-			for (const name of list) nets.set(name, node_of_root.has(group) ? node_of_root.get(group) : -1);
-		const look = (keys, name) => {
-			const found = [];
-			for (const key of keys) {
-				if (key === name) return key;
-				if (key.toLowerCase() === name.toLowerCase()) found.push(key);
+		const everywhere = new Set(['0', "GND"]);
+		// The names of nets that only logic is on.
+		const digital = new Set();
+		for (const [group, list] of names) {
+			for (const name of list) {
+				nets.set(name, node_of_root.has(group) ? node_of_root.get(group) : -1);
+				if (logic && logic.nets.has(group)) digital.add(name);
 			}
+		}
+		for (const part of flat ? flat.parts : [])
+			if (part.type === "power") everywhere.add(part.name);
+		// The key that a name means in the sheet with a prefix: exactly, its own before one that is everywhere, or but for its case where that is one key alone.
+		const look = (keys, name, prefix, shared) => {
+			const found = [];
+			let common = null;
+			for (const key of keys) {
+				const inside = key.startsWith(prefix);
+				if (!inside && !(shared && shared.has(key))) continue;
+				const own = inside ? key.slice(prefix.length) : key;
+				if (own === name && inside) return key;
+				if (own === name) common = key;
+				else if (own.toLowerCase() === name.toLowerCase()) found.push(key);
+			}
+			if (common !== null) return common;
 			if (found.length > 1) throw new Error(name + " could be " + this.#or(found) + ": case counts here.");
 			return found.length ? found[0] : null;
 		};
-		const scope = {
+		const scope = (prefix) => ({
 			node: (name) => {
-				const key = look(nets.keys(), name);
-				if (key === null) throw new Error("There is no net named " + name + ". Name it with a net label.");
-				if (nets.get(key) < 0) throw new Error("The net " + name + " touches no part.");
+				const key = look(nets.keys(), name, prefix, everywhere);
+				if (key === null) throw new Error("There is no net named " + name + (prefix ? " in this block" : '') + ". Name it with a net label.");
+				if (nets.get(key) < 0) throw new Error("The net " + name + (digital.has(key) ? " has no voltage: only logic parts are on it, which give it a value, 0 or 1. Put a resistor from it to ground to give it one." : " touches no part."));
 				return nets.get(key);
 			},
 			element: (name) => {
-				const id = look(part_elements.keys(), name);
-				if (id === null) throw new Error("There is no part " + name + " that carries current.");
+				const id = look(part_elements.keys(), name, prefix, null);
+				if (id === null) throw new Error("There is no part " + name + (prefix ? " in this block" : '') + " that carries current.");
 				for (const element of part_elements.get(id))
 					if (element.id === id && Engine.has_branch(element)) return id;
 				throw new Error("I(" + name + ") is not a current it can read: only an ideal voltage source's, an inductor's or a switch's. Put a DC voltage source of 0 V in series and read that one.");
 			}
-		};
+		});
 		for (const element of elements) {
 			if (element.expression === undefined) continue;
+			const path = flat ? flat.paths.get(element.id) || '' : '';
 			try {
-				element.program = Expression.bind(Expression.parse(element.expression), scope);
+				element.program = Expression.bind(Expression.parse(element.expression), scope(path ? path + '.' : ''));
 			}
 			catch (error) {
 				element.problem = error.message;
@@ -2252,15 +3248,15 @@ class Circuit {
 		capacitance to its neighbours takes that end's little current. Each open end of such a part is in a strip of five, and each of its ends has a
 		DC path to ground through the parts (Topology.dc_pairs), so its voltage at rest is defined. A capacitor alone in a strip has none and stays out.
 	*/
-	static #held_ends(document, bench, find, touches, ground_roots) {
+	static #held_ends(parts, bench, find, touches, ground_roots) {
 		const strips = new Set();
 		for (const lead of bench.leads)
 			if (lead.terminal !== null && lead.hole && lead.hole.row.length === 1) strips.add(bench.net("pin:" + lead.part.id + ':' + lead.terminal));
 		const paths = Breadboard.sets();
 		for (const root of ground_roots) paths.join(root, "ground");
 		const candidates = [];
-		for (const part of document.parts) {
-			if (Parts.types[part.type].marker) continue;
+		for (const part of parts) {
+			if (!Parts.carries(part)) continue;
 			const roots = [];
 			let open = 0;
 			let bare = 0;
@@ -2344,7 +3340,13 @@ class Circuit {
 			const members = new Set(order);
 			const inside = terminals.filter((terminal) => members.has(terminal.key) && part_nodes.has(terminal.part.id)).map((terminal) => ({ part: terminal.part.id, index: terminal.index, key: terminal.key }));
 			// A hub is no grid point: the node is a grid point's.
-			components.push({ order: order, parent: parent, edges: edges, bridges: bridges, terminals: inside, node: node_of.get(order.find((key) => node_of.has(key))) });
+			let node;
+			let outside = null;
+			for (const key of order) {
+				if (node === undefined) node = node_of.get(key);
+				if (outside === null && key.startsWith("hub:net:")) outside = key;
+			}
+			components.push({ order: order, parent: parent, edges: edges, bridges: bridges, terminals: inside, node: node, outside: outside });
 		}
 		return components;
 	}

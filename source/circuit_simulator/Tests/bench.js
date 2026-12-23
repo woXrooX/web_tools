@@ -1,5 +1,6 @@
 /*
-	circuit_simulator: benchmarks of the analog engine in Node, for comparing the engine before and after a change.
+	circuit_simulator: benchmarks of the analog engine and of the gate-level engine in Node, for comparing an engine before
+	and after a change.
 
 	Usage: node Tests/bench.js [samples] [dense]
 	It works from any folder and needs Node 18 or newer and nothing else. With dense, the engine solves with the dense
@@ -22,8 +23,12 @@
 	the engine, and with it the sparse LU's ordering.
 	Memory is what the matrix and its factors hold, in bytes (Sparse.bytes, Matrix.bytes): the sizes of their arrays,
 	exact and the same on every machine, not the process's memory, which the garbage collector blurs.
+	The gate level (roadmap step 6.3) runs circuits of its own (logic_benchmarks), without the analog engine: an event is a net
+	that takes another value, an evaluation a part that works out its outputs. Its target is events_target a second, and the
+	table says which circuits reach it. Two of them are 74HC logic, one the same row of gates on timing tables (step 6.4).
 	Every run must give the first run's counts, since the engine is deterministic; when one does not, the benchmark
-	fails. The exit code is 0, 1 when a circuit fails to simulate or a run differs, and 2 for a bad argument.
+	fails. The exit code is 0, 1 when a circuit fails to simulate or a run differs, and 2 for a bad argument. A missed target
+	is no failure: it depends on the machine.
 */
 const os = require("node:os");
 const path = require("node:path");
@@ -34,6 +39,9 @@ const sample_milliseconds = 100;
 
 // The dense LU skips circuits with more unknowns than this: at 10,000 it would need 1.6 GB and minutes per run.
 const dense_largest = 2000;
+
+// The gate level's target, events a second (protocol: DECISIONS).
+const events_target = 1e6;
 
 function main() {
 	const options = process.argv.slice(2);
@@ -77,6 +85,17 @@ function main() {
 		}
 	}
 	print_tables(rows, lookup("Units"));
+	const logic_rows = [];
+	for (const benchmark of solver === "dense" ? [] : logic_benchmarks(lookup)) {
+		try {
+			logic_rows.push(measure_logic(lookup("Logic"), benchmark, samples));
+		}
+		catch (error) {
+			failed = true;
+			console.error(error.message);
+		}
+	}
+	if (logic_rows.length) print_logic(logic_rows, lookup("Units"));
 	if (skipped.length) console.log("\nSkipped with the dense LU: " + skipped.join("; ") + '.');
 	console.log("\nCounts do not depend on the machine's speed; compare times from one machine only. Total " + ((performance.now() - started) / 1000).toFixed(1) + " s.");
 	return failed ? 1 : 0;
@@ -156,6 +175,94 @@ function run_once(engine_class, benchmark, solver) {
 	const matrix = Object.assign({ bytes: engine.matrix.bytes }, engine.matrix.stats);
 	const counts = { unknowns: engine.unknowns, dc_iterations: dc_iterations, accepted: engine.stats.accepted, rejected: engine.stats.rejected, failed_newton: engine.stats.failed_newton, iterations: engine.stats.iterations - dc_iterations, factors: matrix.factors };
 	return { counts: counts, matrix: matrix, dc_time: dc_time, transient_time: transient_time };
+}
+
+/*
+	The circuits of the gate level, each its netlist (Logic.js) and the span it runs for. They must never change either. The parts
+	have the 74HC datasheet's typical times at 5 V, as the board gives them, but the last one's.
+*/
+function logic_benchmarks(lookup) {
+	const circuit = lookup("Circuit");
+	const blocks = lookup("Blocks");
+	const { board, label, drawn } = require(path.join(__dirname, "draw.js")).tools(lookup);
+	const parts = lookup("Parts");
+	// Parts from [type, values, their pins' nets], joined by net labels.
+	const netlist = (list) => {
+		const placed = [];
+		for (const [index, [type, values]] of list.entries()) placed.push([type, 20 * index, 0, values]);
+		const document = board(placed);
+		for (const [index, [, , nets]] of list.entries()) label(document, document.parts[index], nets);
+		return circuit.compile(document).netlist.logic;
+	};
+	const counter = () => {
+		const list = [["logic_clock", { frequency: 20e6 }, ["q0"]], ["logic_pull", {}, ["one"]]];
+		for (let bit = 0; bit < 32; bit++) list.push(["logic_jk_flipflop", { start: '0' }, ["one", "one", 'q' + bit, 'q' + (bit + 1), null]]);
+		return netlist(list);
+	};
+	const adder = () => {
+		const list = [["logic_input", {}, ["c0"]]];
+		for (let bit = 0; bit < 64; bit++) {
+			// Every input a clock of its own, from 1 MHz up, so that sums change all the time and carries run along.
+			for (const [name, frequency] of [['a', 1e6 + 13e3 * bit], ['b', 1.5e6 + 17e3 * bit]]) list.push(["logic_clock", { frequency: frequency }, [name + bit]]);
+			list.push(["logic_xor", {}, ['a' + bit, 'b' + bit, 'p' + bit]], ["logic_xor", {}, ['p' + bit, 'c' + bit, 's' + bit]]);
+			list.push(["logic_nand", {}, ['a' + bit, 'b' + bit, 'g' + bit]], ["logic_nand", {}, ['p' + bit, 'c' + bit, 'h' + bit]], ["logic_nand", {}, ['g' + bit, 'h' + bit, 'c' + (bit + 1)]]);
+		}
+		return netlist(list);
+	};
+	const measured = () => blocks.aside(() => {
+		const gates = [];
+		for (let index = 0; index < 100; index++) gates.push({ nets: { A: 'n' + index, B: index ? 'n' + (index - 1) : "n0", Y: 'n' + (index + 1) }, level: "gate" });
+		const document = drawn("library:cmos_nand", 5, gates, {});
+		const [x, y] = [0, -200];
+		document.parts.push(Object.assign(parts.create("logic_clock", x, y, document.parts), { values: Object.assign(parts.create("logic_clock", x, y, []).values, { frequency: 5e6 }) }));
+		label(document, document.parts[document.parts.length - 1], ["n0"]);
+		return circuit.compile(document).netlist.logic;
+	});
+	return [
+		{ name: "Ripple counter, 32 flip-flops at 20 MHz", netlist: counter, stop: 2e-3 },
+		{ name: "Ripple-carry adder, 64 bits on 128 clocks", netlist: adder, stop: 50e-6 },
+		{ name: "100 NAND gates on timing tables", netlist: measured, stop: 100e-6 }
+	];
+}
+
+// As measure, for the gate level: { benchmark, parts, counts, time }, the median time of a run in milliseconds.
+function measure_logic(logic_class, benchmark, samples) {
+	const netlist = benchmark.netlist();
+	const run = () => {
+		const logic = new logic_class(netlist);
+		const started = performance.now();
+		logic.start();
+		const { ok, message } = logic.advance(benchmark.stop * logic_class.ticks);
+		if (ok === false) throw new Error(benchmark.name + ": " + message);
+		return { counts: Object.assign({}, logic.stats), time: performance.now() - started };
+	};
+	const first = run();
+	const checked_run = () => {
+		const result = run();
+		if (JSON.stringify(result.counts) !== JSON.stringify(first.counts)) throw new Error(benchmark.name + ": a run gave other counts than the first run, but the engine must be deterministic.");
+		return result.time;
+	};
+	let last = first.time;
+	for (let spent = last; spent < warm_up_milliseconds; spent += last) last = checked_run();
+	const repeats = Math.max(1, Math.ceil(sample_milliseconds / last));
+	const times = [];
+	for (let sample = 0; sample < samples; sample++) {
+		let time = 0;
+		for (let repeat = 0; repeat < repeats; repeat++) time += checked_run();
+		times.push(time / repeats);
+	}
+	return { benchmark: benchmark, parts: netlist.parts.length, counts: first.counts, time: median(times) };
+}
+
+// The gate level's table: events a second against the target.
+function print_logic(rows, units) {
+	const lines = [];
+	for (const { benchmark, parts, counts, time } of rows) {
+		const rate = counts.events / (time / 1000);
+		lines.push([benchmark.name, String(parts), units.format(benchmark.stop, "second"), String(counts.events), String(counts.evaluations), String(counts.swallowed), units.readout(time / 1000, "second", 3), (rate / 1e6).toFixed(2) + " million", rate >= events_target ? "yes" : "no"]);
+	}
+	console.log('');
+	print_table(["Gate level", "Parts", "Span", "Events", "Evaluations", "Swallowed", "Time", "Events a second", "At least " + events_target / 1e6 + " million"], lines);
 }
 
 function advance(engine, until, name) {

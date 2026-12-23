@@ -27,7 +27,8 @@
 	place, and below 840 px the tall sheet while it is the tab that shows, without a switch.
 	The board's free area (insets) is the window less the always-there controls (a band at the top and the tools at
 	the left) and the open surfaces that stay (not the menus): Fit, auto-pan and the board's own labels use it
-	(Views.free_area).
+	(Views.free_area). While a block is open (roadmap step 6.1) its path is part of that band, at its left: beside the
+	status pill from 840 px, under it below.
 	Hints: a control whose icon stands alone (data-hint) shows its name and key in a bubble on hover, on focus from the
 	keyboard, and on a long press of a finger, which then does not press it.
 	Nothing here moves: surfaces appear and go at once (the roadmap's "motion only where physics moves").
@@ -206,8 +207,10 @@ class Surfaces {
 	static insets() {
 		const margin = this.#margin;
 		const gap = this.#gap;
-		const status = this.#elements.status;
-		const insets = { left: margin + this.#rail + gap, top: margin + this.#pill + gap + (status && !status.hidden ? status.offsetHeight + 6 : 0), right: 0, bottom: 0 };
+		const { status, path } = this.#elements;
+		const band = status && !status.hidden ? status.offsetHeight + 6 : 0;
+		const trail = path && !path.hidden ? path.offsetHeight + 6 : 0;
+		const insets = { left: margin + this.#rail + gap, top: margin + this.#pill + gap + (this.narrow ? band + trail : Math.max(band, trail)), right: 0, bottom: 0 };
 		if (this.narrow) {
 			insets.bottom = this.#sheet_height();
 			return insets;
@@ -242,6 +245,8 @@ class Surfaces {
 		const insets = this.insets();
 		const root = document.documentElement.style;
 		for (const side of ["left", "top", "right", "bottom"]) root.setProperty("--free_" + side, insets[side] + "px");
+		const { status, path } = this.#elements;
+		if (path) path.style.top = this.#margin + this.#pill + this.#gap + (this.narrow && status && !status.hidden ? status.offsetHeight + 6 : 0) + "px";
 		// The view controls sit at the right, over the bottom place or the sheet.
 		const view = this.#elements.view;
 		if (view) view.style.bottom = (insets.bottom ? insets.bottom + (this.narrow ? this.#gap : 0) : this.#margin) + "px";

@@ -20,7 +20,8 @@
 	MOSFETs (roadmap step 4.4), the 7805 (step 4.7) and the TLC555 (step 4.8) are circuits written out here with their
 	numbers (circuit, subcircuit), which Spice.js reads as it reads a file. start names the inner node, and its voltage,
 	that a run's start holds. A real switch's or relay's card (step 4.6) and a battery's (step 4.7) hold only their
-	datasheet's numbers: contact, coil, battery.
+	datasheet's numbers: contact, coil, battery. Gate-level parts (steps 6.3 and 6.5) share one card, logic, of the 74HC family:
+	the times, levels, output voltages and ratings of its chips' datasheets, each with the chip it is from.
 
 	Adding a part: copy its model from the manufacturer's file, name the file and its revision in source, and take its
 	ratings from the manufacturer's datasheet. See "CHECKLIST: adding a part or a model" in index.html.
@@ -909,6 +910,141 @@ class Models {
 				max: 70,
 				nominal: null,
 				note: null
+			}
+		}
+	};
+
+	/*
+		Gate-level parts (roadmap step 6.3): one logic family, 74HC, in CMOS, as its chips' datasheets give it at 25 °C.
+		points: the supply voltages every list below has its numbers for, in volts; range: the supplies the family is
+		specified for. A time is from the middle of the input's edge to the middle of the output's, in seconds, into load
+		and with input edges that take edge from 10 % to 90 %.
+		parts: a card for each kind of part, with the chip its times are from. typical and maximum: each of its delays,
+		by what the output follows: data; enable and disable, a tri-state buffer's; clock, a latch's enable or a
+		flip-flop's clock; control, its set and reset. Where rising and falling outputs differ, { rise, fall }, and
+		where the inverted output does, a list of its own, named with _not. transition: how long an output's edge takes,
+		10 % to 90 %. limits: what an input must keep to, always the guaranteed least: setup, hold, width (a pulse), and
+		removal, from set or reset let go to the clock's edge.
+		levels: what an input takes for 0 and 1, and an output's voltage at a current (roadmap step 6.5).
+	*/
+	static logic = {
+		name: "74HC",
+		kind: "High-speed CMOS logic",
+		points: [2, 4.5, 6],
+		range: [2, 6],
+		load: 50e-12,
+		edge: 6e-9,
+		levels: {
+			source: "Diodes Incorporated, 74HC164 datasheet DS36279 Rev. 2-2 (March 2015), electrical characteristics at 25 °C, https://www.diodes.com/assets/Datasheets/74HC164.pdf: the family's guaranteed input levels, the same in every datasheet here, and typical output voltages",
+			// The least that is surely 1 and the most that is surely 0, guaranteed; between them an input reads X.
+			input_high: [1.5, 3.15, 4.2],
+			input_low: [0.5, 1.35, 1.8],
+			// An output's voltage, typical, while it delivers (high) or takes in (low) current, in amperes, at the last two of points. At 2 V the datasheet gives it only at 20 µA.
+			output_high: { current: [null, 4e-3, 5.2e-3], voltage: [null, 4.32, 5.81] },
+			output_low: { current: [null, 4e-3, 5.2e-3], voltage: [null, 0.15, 0.15] },
+			// Each input's capacitance, typical (74HC00, below).
+			input_capacitance: 4e-12
+		},
+		ratings: {
+			source: "Diodes Incorporated, 74HC00 datasheet DS35319 Rev. 3-2 (January 2013), absolute maximum ratings",
+			supply_voltage: 7,
+			reverse_supply: 0.5,
+			output_current: 25e-3
+		},
+		parts: {
+			not: {
+				name: "74HC04",
+				source: "Diodes Incorporated, 74HC04 datasheet DS35320, switching characteristics, https://www.diodes.com/assets/Datasheets/74HC04.pdf",
+				typical: { data: [25e-9, 9e-9, 7e-9] },
+				maximum: { data: [90e-9, 18e-9, 15e-9] },
+				transition: { typical: [19e-9, 7e-9, 6e-9], maximum: [75e-9, 15e-9, 13e-9] }
+			},
+			buffer: {
+				name: "74HC126",
+				source: "Diodes Incorporated, 74HC126 datasheet DS35327, switching characteristics, from its data input, as when it is always enabled, https://www.diodes.com/assets/Datasheets/74HC126.pdf",
+				typical: { data: [30e-9, 11e-9, 9e-9] },
+				maximum: { data: [100e-9, 20e-9, 17e-9] },
+				transition: { typical: [14e-9, 5e-9, 4e-9], maximum: [60e-9, 12e-9, 10e-9] }
+			},
+			and: {
+				name: "74HC08",
+				source: "Diodes Incorporated, 74HC08 datasheet DS35322, switching characteristics, https://www.diodes.com/assets/Datasheets/74HC08.pdf",
+				typical: { data: [25e-9, 9e-9, 7e-9] },
+				maximum: { data: [90e-9, 18e-9, 15e-9] },
+				transition: { typical: [19e-9, 7e-9, 6e-9], maximum: [75e-9, 15e-9, 13e-9] }
+			},
+			nand: {
+				name: "74HC00",
+				source: "Diodes Incorporated, 74HC00 datasheet DS35319 Rev. 3-2 (January 2013), switching characteristics, https://www.diodes.com/assets/Datasheets/74HC00.pdf",
+				typical: { data: [25e-9, 9e-9, 7e-9] },
+				maximum: { data: [90e-9, 18e-9, 15e-9] },
+				transition: { typical: [19e-9, 7e-9, 6e-9], maximum: [75e-9, 15e-9, 13e-9] }
+			},
+			or: {
+				name: "74HC32",
+				source: "Diodes Incorporated, 74HC32 datasheet DS35324, switching characteristics, https://www.diodes.com/assets/Datasheets/74HC32.pdf",
+				typical: { data: [25e-9, 9e-9, 7e-9] },
+				maximum: { data: [90e-9, 18e-9, 15e-9] },
+				transition: { typical: [19e-9, 7e-9, 6e-9], maximum: [75e-9, 15e-9, 13e-9] }
+			},
+			nor: {
+				name: "SN74HC02",
+				source: "Texas Instruments, SN54HC02, SN74HC02 datasheet SCLS076E (August 2003), switching characteristics",
+				typical: { data: [45e-9, 9e-9, 8e-9] },
+				maximum: { data: [90e-9, 18e-9, 15e-9] },
+				transition: { typical: [38e-9, 8e-9, 6e-9], maximum: [75e-9, 15e-9, 13e-9] }
+			},
+			xor: {
+				name: "74HC86",
+				source: "Diodes Incorporated, 74HC86 datasheet DS35325, switching characteristics, https://www.diodes.com/assets/Datasheets/74HC86.pdf",
+				typical: { data: [25e-9, 9e-9, 7e-9] },
+				maximum: { data: [90e-9, 18e-9, 15e-9] },
+				transition: { typical: [19e-9, 7e-9, 6e-9], maximum: [75e-9, 15e-9, 13e-9] }
+			},
+			xnor: {
+				name: "74HC7266",
+				source: "Philips Semiconductors, 74HC/HCT7266 datasheet (December 1990), AC characteristics",
+				typical: { data: [39e-9, 14e-9, 11e-9] },
+				maximum: { data: [115e-9, 23e-9, 20e-9] },
+				transition: { typical: [19e-9, 7e-9, 6e-9], maximum: [75e-9, 15e-9, 13e-9] }
+			},
+			tristate: {
+				name: "74HC126 and 74HC125",
+				source: "Diodes Incorporated, 74HC126 datasheet DS35327 (enabled by 1) and 74HC125 datasheet DS35326 (enabled by 0), switching characteristics, the same in both, https://www.diodes.com/assets/Datasheets/74HC126.pdf",
+				typical: { data: [30e-9, 11e-9, 9e-9], enable: [41e-9, 15e-9, 12e-9], disable: [41e-9, 15e-9, 12e-9] },
+				maximum: { data: [100e-9, 20e-9, 17e-9], enable: [125e-9, 25e-9, 21e-9], disable: [125e-9, 25e-9, 21e-9] },
+				transition: { typical: [14e-9, 5e-9, 4e-9], maximum: [60e-9, 12e-9, 10e-9] }
+			},
+			latch_sr: {
+				name: "M74HC279",
+				source: "SGS-Thomson Microelectronics, M54/74HC279 datasheet (March 1993), AC electrical characteristics; its inverted output, which the chip has not, with the same times",
+				typical: { data: { rise: [38e-9, 12e-9, 10e-9], fall: [42e-9, 14e-9, 12e-9] } },
+				maximum: { data: { rise: [100e-9, 20e-9, 17e-9], fall: [120e-9, 24e-9, 20e-9] } },
+				transition: { typical: [30e-9, 8e-9, 7e-9], maximum: [75e-9, 15e-9, 13e-9] }
+			},
+			latch_d: {
+				name: "74HC75",
+				source: "Nexperia, 74HC75 datasheet Rev. 6 (17 January 2024), dynamic characteristics, https://assets.nexperia.com/documents/data_sheet/74HC75.pdf",
+				typical: { data: [33e-9, 12e-9, 10e-9], data_not: [39e-9, 14e-9, 11e-9], clock: [33e-9, 12e-9, 10e-9], clock_not: [39e-9, 14e-9, 11e-9] },
+				maximum: { data: [110e-9, 22e-9, 19e-9], data_not: [120e-9, 24e-9, 20e-9], clock: [120e-9, 24e-9, 20e-9], clock_not: [125e-9, 25e-9, 21e-9] },
+				transition: { typical: [19e-9, 7e-9, 6e-9], maximum: [75e-9, 15e-9, 13e-9] },
+				limits: { setup: [60e-9, 12e-9, 10e-9], hold: [3e-9, 3e-9, 3e-9], width: [80e-9, 16e-9, 14e-9] }
+			},
+			flipflop_d: {
+				name: "MM74HC74A",
+				source: "onsemi, MM74HC74A/D Rev. 4, AC electrical characteristics, https://www.onsemi.com/pdf/datasheet/mm74hc74a-d.pdf",
+				typical: { clock: [34e-9, 12e-9, 10e-9], control: [66e-9, 20e-9, 16e-9] },
+				maximum: { clock: [110e-9, 22e-9, 19e-9], control: [150e-9, 30e-9, 26e-9] },
+				transition: { typical: [25e-9, 7e-9, 6e-9], maximum: [75e-9, 15e-9, 13e-9] },
+				limits: { setup: [80e-9, 16e-9, 14e-9], hold: [0, 0, 0], width: [80e-9, 16e-9, 14e-9], removal: [50e-9, 10e-9, 9e-9] }
+			},
+			flipflop_jk: {
+				name: "74HC112",
+				source: "Philips Semiconductors, 74HC/HCT112 datasheet (10 June 1998), AC characteristics",
+				typical: { clock: [55e-9, 20e-9, 16e-9], control: { rise: [50e-9, 18e-9, 14e-9], fall: [58e-9, 21e-9, 17e-9] }, control_not: { rise: [58e-9, 21e-9, 17e-9], fall: [50e-9, 18e-9, 14e-9] } },
+				maximum: { clock: [175e-9, 35e-9, 30e-9], control: { rise: [155e-9, 31e-9, 26e-9], fall: [180e-9, 36e-9, 31e-9] }, control_not: { rise: [180e-9, 36e-9, 31e-9], fall: [155e-9, 31e-9, 26e-9] } },
+				transition: { typical: [19e-9, 7e-9, 6e-9], maximum: [75e-9, 15e-9, 13e-9] },
+				limits: { setup: [80e-9, 16e-9, 14e-9], hold: [0, 0, 0], width: [80e-9, 16e-9, 14e-9], removal: [80e-9, 16e-9, 14e-9] }
 			}
 		}
 	};

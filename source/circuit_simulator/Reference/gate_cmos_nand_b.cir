@@ -1,0 +1,116 @@
+* CMOS NAND gate, its input B switching with A high: the lower transistor of the two in series, from 5 V into 50 pF: its measurements (JavaScript/GateTest.js)
+V1 1 0 5
+V2 2 0 0
+VA 4 0 5
+X1 3 4 1 PBS250
+X2 3 2 1 PBS250
+X3 3 4 5 PBS170
+X4 5 2 0 PBS170
+CL 3 0 50P
+* Diodes Incorporated, BS250P Spice Model v1.0, 19/3/03 (JavaScript/Models.js)
+.subckt PBS250 D G S
+M1 D 2 S S MBS250
+RG G 2 160
+RL D S 1.2E8
+C1 2 S 47E-12
+C2 D 2 10E-12
+D1 D S DBS250
+.model MBS250 PMOS(VTO=-3.193 RS=2.041 RD=0.697 IS=1E-15 KP=0.277 CBD=105E-12 PB=1 LAMBDA=1.2E-2)
+.model DBS250 D(IS=2E-13 RS=0.309)
+.ends
+* Diodes Incorporated, BS170P Spice Model v1.1, 3/5/00 (JavaScript/Models.js)
+.subckt PBS170 D G S
+M1 D 2 S S N3306M
+RG G 2 270
+RL D S 1.2E8
+C1 2 S 28E-12
+C2 D 2 3E-12
+D1 S D N3306D
+.model N3306M NMOS(VTO=1.824 RS=1.572 RD=1.436 IS=1E-15 KP=.1233 CBD=35E-12 PB=1)
+.model N3306D D(IS=5E-12 RS=.768)
+.ends
+.options reltol=1e-7 vntol=1e-9 abstol=1e-12 chgtol=1e-16 gmin=1e-12 trtol=7 temp=27 tnom=27
+.control
+set numdgt=12
+set measureprec=12
+* The points of slope -1, and where output and input are equal, on a grid of 1 mV, then around each on one of 1 uV
+dc V2 0 5 1m
+let slope = deriv(v(3))
+meas dc near_il when slope=-1 cross=1
+meas dc near_ih when slope=-1 cross=last
+meas dc near_m when v(3)=v(2)
+let const.il_from = near_il - 4m
+let const.il_to = near_il + 4m
+let const.ih_from = near_ih - 4m
+let const.ih_to = near_ih + 4m
+let const.m_from = near_m - 2m
+let const.m_to = near_m + 2m
+dc V2 $&const.il_from $&const.il_to 1u
+let slope = deriv(v(3))
+meas dc v_il when slope=-1 cross=1
+meas dc v_oh find v(3) at=v_il
+dc V2 $&const.ih_from $&const.ih_to 1u
+let slope = deriv(v(3))
+meas dc v_ih when slope=-1 cross=last
+meas dc v_ol find v(3) at=v_ih
+dc V2 $&const.m_from $&const.m_to 1u
+meas dc v_m when v(3)=v(2)
+* The two states at rest: output, supply current, input current
+op
+let const.out0 = v(3)
+let const.sup0 = -i(V1)
+let const.inp0 = -i(V2)
+alter V2 dc = 5
+op
+let const.out1 = v(3)
+let const.sup1 = -i(V1)
+let const.inp1 = -i(V2)
+print const.out0 const.out1 const.sup0 const.sup1
+* Switching: in a short step a capacitor conducts so well that the currents beside it carry its rounding errors, so ABSTOL is not SPICE's 1 pA
+option reltol=1e-6 vntol=1e-6 abstol=1e-9
+* The input's edge up, 6 ns from 10 % to 90 %
+alter @V2[pulse] = [ 0 5 1.875n 7.5n 7.5n 1 2 ]
+tran 20p 400n 0 20p
+let half = (const.out0 + const.out1) / 2
+let swing = const.out1 - const.out0
+let part = (v(3) - const.out0) / swing
+meas tran in_up when v(2)=2.5 cross=1
+meas tran half_up when part=0.5 cross=last
+meas tran t10_up when part=0.1 cross=last
+meas tran t90_up when part=0.9 cross=last
+let supply = -i(V1)
+let drive = -i(V2)
+meas tran s1_up integ supply from=1.875n to=half_up
+meas tran s2_up integ supply from=half_up to=400n
+meas tran d1_up integ drive from=1.875n to=half_up
+meas tran d2_up integ drive from=half_up to=400n
+let delay_up = half_up - in_up
+let transition_up = t90_up - t10_up
+let energy_up = 5 * (s1_up + s2_up - const.sup0 * (half_up - 1.875n) - const.sup1 * (400n - half_up))
+let charge_up = d1_up + d2_up - const.inp0 * (half_up - 1.875n) - const.inp1 * (400n - half_up)
+let capacitance_up = charge_up / 5
+print delay_up transition_up energy_up capacitance_up
+* The input's edge down, 6 ns from 10 % to 90 %
+alter @V2[pulse] = [ 5 0 1.875n 7.5n 7.5n 1 2 ]
+tran 20p 400n 0 20p
+let half = (const.out0 + const.out1) / 2
+let swing = const.out0 - const.out1
+let part = (v(3) - const.out1) / swing
+meas tran in_down when v(2)=2.5 cross=1
+meas tran half_down when part=0.5 cross=last
+meas tran t10_down when part=0.1 cross=last
+meas tran t90_down when part=0.9 cross=last
+let supply = -i(V1)
+let drive = -i(V2)
+meas tran s1_down integ supply from=1.875n to=half_down
+meas tran s2_down integ supply from=half_down to=400n
+meas tran d1_down integ drive from=1.875n to=half_down
+meas tran d2_down integ drive from=half_down to=400n
+let delay_down = half_down - in_down
+let transition_down = t90_down - t10_down
+let energy_down = 5 * (s1_down + s2_down - const.sup1 * (half_down - 1.875n) - const.sup0 * (400n - half_down))
+let charge_down = d1_down + d2_down - const.inp1 * (half_down - 1.875n) - const.inp0 * (400n - half_down)
+let capacitance_down = charge_down / -5
+print delay_down transition_down energy_down capacitance_down
+.endc
+.end

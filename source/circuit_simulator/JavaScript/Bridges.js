@@ -1,0 +1,804 @@
+/*
+	circuit_simulator: where analog meets digital (roadmap step 6.5): the elements of the analog engine that stand between a
+	voltage and a value of the gate-level engine (Logic.js), and what makes the two run as one (Coupling below). Without the
+	DOM. LogicParts.js puts them in, wherever a logic part's pin is on a net that has a voltage.
+
+	An input (LogicInput) reads 1 at the family's guaranteed V_IH or more, 0 at its V_IL or less, and X between them, at the
+	voltage that supplies it now; the datasheet gives both at three supplies, and between those they go straight with the
+	supply. It loads its net with the input capacitance. It takes no other current but GMIN's, half of it to each supply rail,
+	so an input that nothing else is on floats to the middle and reads X. It reads X at once, whatever charge is left on its
+	net, when open switches, open contacts and outputs at Z have cut that net off from ground and from every capacitor: a
+	floating CMOS input has no value, though its own few picofarads would keep one for a while in a quiet world.
+
+	An output (LogicOutput) is a voltage behind a resistance. The resistance is the datasheet's typical output voltage under
+	load, (V_CC - V_OH) / I_OH for a 1 and V_OL / I_OL for a 0. At 2 V the datasheets give no such voltage for a load to
+	speak of, so there it is the one that alone gives the datasheet's transition time into 50 pF, t / (ln 9 C). The voltage
+	behind it goes between 0 and the supply in a straight ramp, whose length gives the datasheet's output transition time,
+	10 % to 90 %, into 50 pF (transition below). So a heavier load is slower and a lighter one faster, as with a real chip.
+	The time from the ramp's start until the output into 50 pF passes the middle is its lead: the gate-level engine starts
+	the ramp that much sooner than the datasheet's delay, which ends there.
+	A block of transistors that runs from its timing tables (roadmap step 6.4, GateBlocks.js) has the same two kinds of bridge
+	with numbers of its own: an input's thresholds, capacitance and current, and an output that is two measured curves, a
+	wave for each edge that says how much of either flows, and its own capacitance, in place of the resistance and the ramp.
+	Z: nothing but GMIN's halves. X, unknown: half the supply's voltage, as ngspice's dac_bridge has it (its out_undef), so
+	an input that reads it reads X too. What a 1 delivers comes from the supply's net, what a 0 takes in goes to ground.
+
+	Not modeled: the output transistors' saturation far beyond the rated current (a shorted output's current is an upper
+	bound, and is flagged long before), the protection diodes, and the chip's own supply current (its C_PD).
+
+	How the two engines run together. Before a time step of the analog engine is accepted, the values its voltages drive are
+	known to stay as they are up to its end: a crossing of a threshold inside it is found first, and the step solved again
+	to end there (LogicInput.event). So the logic can run up to the step's end (Coupling.meet). If an output on a bridge
+	changes on the way, the step is solved again to end at that change, exactly, and the ramp starts from there. No time
+	point depends on how the work is cut into calls: a step's share of the logic is bounded by a count, not by a clock.
+	At the operating point the two take turns, from every input unknown, until no value changes (Coupling.settle).
+	Sources: the datasheets in Models.logic; ngspice user's manual, "Digital-to-Analog Node Bridge" (dac_bridge).
+*/
+class Bridges {
+	/////////////////////////// Static
+
+	/////////// Variables
+
+	// How far past a threshold a step may end, as a part of the supply: 10 mV at 5 V.
+	static slack = 0.002;
+
+	// The outputs of each card (output), by its name and which of its times.
+	static #outputs = new Map();
+
+
+	/////////// APIs
+
+	// A list with one number for each supply voltage of points, at another voltage: straight between two, and the end's own beyond them.
+	static between(points, list, voltage) {
+		if (!(voltage > points[0])) return list[0];
+		for (let index = 1; index < points.length; index++)
+			if (voltage <= points[index]) return list[index - 1] + (list[index] - list[index - 1]) * (voltage - points[index - 1]) / (points[index] - points[index - 1]);
+		return list[list.length - 1];
+	}
+
+	// A curve's current at a voltage, { current, conductance }, on the straight line between two of its points, and on from the last two: { volts, currents }.
+	static along({ volts, currents }, voltage) {
+		let index = 1;
+		while (index < volts.length - 1 && voltage > volts[index]) index++;
+		const conductance = (currents[index] - currents[index - 1]) / (volts[index] - volts[index - 1]);
+		return { current: currents[index] + conductance * (voltage - volts[index]), conductance: conductance };
+	}
+
+	// The two parts of a measured output's curves at a time of its wave (GateBlocks.js), { high, low }: straight between its points, and the end's own beyond them.
+	static ride({ times, high, low }, time) {
+		return { high: this.between(times, high, time), low: this.between(times, low, time) };
+	}
+
+	// What an input reads at a voltage and a supply's: Logic's value for 0, 1 or X. levels: { points, low, high, range }, by default the family's.
+	static read(voltage, supply, levels = this.levels) {
+		if (!Logic.within(levels.range, supply)) return Logic.unknown;
+		if (voltage >= this.between(levels.points, levels.high, supply)) return Logic.high;
+		return voltage <= this.between(levels.points, levels.low, supply) ? Logic.low : Logic.unknown;
+	}
+
+	/*
+		The value of one bit of a net, as Circuit.probe_terms gives it ({ net, node, supply }): its logic net's, or, where it has a
+		voltage, what an input on that supply reads. nets: the logic nets' values; voltage(node): a node's voltage.
+	*/
+	static bit({ net, node, supply }, nets, voltage) {
+		if (node < 0) return net < 0 ? Logic.open : nets[net];
+		if (node === 0) return Logic.low;
+		return supply < 0 ? Logic.unknown : this.read(voltage(node), voltage(supply));
+	}
+
+	// The family's input levels, as read takes them; unsure: how long an edge of its own may be, 10 % to 90 %, at most (LogicInput).
+	static get levels() {
+		const { points, range, levels, parts } = Models.logic;
+		return { points: points, range: range, low: levels.input_low, high: levels.input_high, unsure: parts.nand.transition.maximum };
+	}
+
+	/*
+		An output as its element takes it, from a card of Models.logic.parts and its "typical" or "maximum" transition:
+		{ points, high, low, rise, fall, leads }, each a list for the card's supplies: the resistance at 1 and at 0, how long the
+		ramp to 1 and to 0 takes, and leads: { points, rise, fall } (see the header).
+	*/
+	static output(card, which) {
+		const name = card + ' ' + which;
+		if (this.#outputs.has(name)) return this.#outputs.get(name);
+		const { points, load, levels, parts } = Models.logic;
+		const { transition } = parts[card];
+		const output = { points: points, high: [], low: [], rise: [], fall: [], leads: { points: points, rise: [], fall: [] } };
+		for (let index = 0; index < points.length; index++) {
+			const alone = transition.typical[index] / (Math.log(9) * load);
+			const { output_high, output_low } = levels;
+			output.high.push(output_high.current[index] === null ? alone : (points[index] - output_high.voltage[index]) / output_high.current[index]);
+			output.low.push(output_low.current[index] === null ? alone : output_low.voltage[index] / output_low.current[index]);
+			for (const [side, resistance] of [["rise", output.high[index]], ["fall", output.low[index]]]) {
+				const constant = resistance * load;
+				const ramp = this.ramp(transition[which][index], constant);
+				output[side].push(ramp);
+				output.leads[side].push(this.passes(0.5, ramp, constant));
+			}
+		}
+		this.#outputs.set(name, output);
+		return output;
+	}
+
+	// The leads of a part's outputs (Logic.js): one for each that is on a bridge, null for the others.
+	static leads(card, which, bridged) {
+		const leads = [];
+		for (const one of bridged) leads.push(one ? this.output(card, which).leads : null);
+		return leads;
+	}
+
+	/*
+		When the output of a resistance and a capacitance, of time constant tau, passes a part (0 to 1) of the way, after a
+		straight ramp of the given length started at its other end: from the ramp's response, t - tau (1 - e^(-t / tau)) over the
+		length while it lasts, then an exponential to the end.
+	*/
+	static passes(part, ramp, tau) {
+		if (ramp < 1e-6 * tau) return -tau * Math.log(1 - part);
+		const reached = (time) => time <= ramp ? (time + tau * Math.expm1(-time / tau)) / ramp : 1 + tau / ramp * (Math.exp(-time / tau) - Math.exp((ramp - time) / tau));
+		let [early, late] = [0, ramp + 40 * tau];
+		for (let turn = 0; turn < 100; turn++) {
+			const middle = (early + late) / 2;
+			if (reached(middle) < part) early = middle;
+			else late = middle;
+		}
+		return (early + late) / 2;
+	}
+
+	// The transition time of that output, 10 % to 90 %.
+	static transition(ramp, tau) {
+		return this.passes(0.9, ramp, tau) - this.passes(0.1, ramp, tau);
+	}
+
+	// The length of the ramp that gives a transition time into tau; 0 when tau alone takes that long or longer.
+	static ramp(transition, tau) {
+		let [short, long] = [0, transition / 0.8];
+		if (this.transition(0, tau) >= transition) return 0;
+		for (let turn = 0; turn < 100; turn++) {
+			const middle = (short + long) / 2;
+			if (this.transition(middle, tau) < transition) short = middle;
+			else long = middle;
+		}
+		return (short + long) / 2;
+	}
+
+	/*
+		The element between a pin of a logic part and its node (LogicParts.netlist). bridge: { id, role, pin, net, node, supply }, pin its
+		place, supply with the node of the net that supplies the part. A pull is a resistor to the supply or to ground.
+	*/
+	static element(part, bridge) {
+		if (GateBlocks.runs(part)) return GateBlocks.bridge(part, bridge);
+		const nodes = [bridge.node, bridge.supply.node, 0];
+		if (bridge.role === "pull") return { id: bridge.id, kind: "resistor", nodes: [bridge.node, part.values.way === "up" ? bridge.supply.node : 0], resistance: part.values.resistance, pull: true };
+		if (bridge.role === "in") return { id: bridge.id, kind: "logic_input", nodes: nodes, capacitance: Models.logic.levels.input_capacitance, levels: this.levels };
+		return { id: bridge.id, kind: "logic_output", nodes: nodes, net: bridge.net, output: this.output(Parts.types[part.type].card || "nand", part.values.timing === "maximum" ? "maximum" : "typical") };
+	}
+}
+
+/*
+	A logic input on a node (see the header). Element: { id, kind: "logic_input", nodes: [pin, supply, 0], capacitance, levels, curve },
+	levels as Bridges.read takes them, with middle, the voltage a delay counts from, where that is not half the supply (roadmap
+	step 6.4); curve: the current it takes at each voltage, as Bridges.along reads it, where it takes any (a bipolar input).
+	Coupling reads it after every time point.
+*/
+class LogicInput {
+	/////////////////////////// Object
+
+	/////////// Variables
+
+	id = '';
+	nodes = null;
+	state = 0;
+	// What it reads, a value of Logic.js, and whether nothing defines its voltage (Coupling).
+	level = 1;
+	floating = false;
+
+	#capacitance = 0;
+	#levels = null;
+	#curve = null;
+	// The voltage and the time of the last accepted point; when the voltage last passed the middle of the supply; when the level last changed, at which voltage, and what it was before.
+	#voltage = 0;
+	#time = 0;
+	#middle = -Infinity;
+	#changed = -Infinity;
+	#entered = 0;
+	#before = 1;
+	// The start of the step that was last asked to end sooner, and where its voltage got to (event).
+	#tried = { from: -1, voltage: 0, step: 0 };
+
+
+	/////////// APIs
+
+	constructor(element) {
+		this.id = element.id;
+		this.nodes = element.nodes;
+		this.#capacitance = element.capacitance;
+		this.#levels = element.levels;
+		this.#curve = element.curve || null;
+	}
+
+	setup(engine) {
+		this.state = engine.add_state();
+		engine.reserve_conductance(this.nodes[0], this.nodes[1]);
+		engine.reserve_conductance(this.nodes[0], this.nodes[2]);
+	}
+
+	link(engine) {
+		if (engine.coupling) engine.coupling.inputs.push(this);
+	}
+
+	restart() {
+		this.level = Logic.unknown;
+		this.floating = false;
+	}
+
+	load(engine) {
+		const [pin, supply, ground] = this.nodes;
+		engine.stamp_conductance(pin, supply, engine.options.gmin / 2);
+		engine.stamp_conductance(pin, ground, engine.options.gmin / 2);
+		const voltage = engine.voltage(pin);
+		engine.state0[this.state] = this.#capacitance * voltage;
+		if (this.#curve) {
+			const { current, conductance } = Bridges.along(this.#curve, voltage);
+			engine.stamp_conductance(pin, ground, conductance);
+			engine.stamp_current(pin, ground, current - conductance * voltage);
+		}
+		if (engine.mode !== "tran") return;
+		const conductance = engine.integrate(this.state, this.#capacitance);
+		engine.stamp_conductance(pin, ground, conductance);
+		engine.stamp_current(pin, ground, engine.state0[this.state + 1] - conductance * voltage);
+	}
+
+	// What it reads at the present solution.
+	reads(engine) {
+		return this.floating ? Logic.unknown : Bridges.read(engine.voltage(this.nodes[0]), engine.voltage(this.nodes[1]), this.#levels);
+	}
+
+	// A run starts from the present solution (Coupling.begin).
+	begin(engine) {
+		this.level = this.reads(engine);
+		this.#voltage = engine.voltage(this.nodes[0]);
+		this.#time = engine.now;
+		this.#middle = -Infinity;
+		this.#changed = -Infinity;
+		this.#before = Logic.unknown;
+		this.#tried.from = -1;
+	}
+
+	/*
+		The step just solved, not yet accepted: when a retry should end, if the voltage passes a threshold inside it by more
+		than the slack; else Infinity. A voltage that is as far again after a much shorter step jumped at the step's start,
+		as behind a switch that closed: then there is nothing to look for.
+	*/
+	event(engine, before) {
+		if (this.floating) return Infinity;
+		const row = engine.row(this.nodes[0]);
+		const from = row < 0 ? 0 : before[row];
+		const to = engine.voltage(this.nodes[0]);
+		const supply = engine.voltage(this.nodes[1]);
+		const { points, low, high, range } = this.#levels;
+		if (from === to || !Logic.within(range, supply)) return Infinity;
+		const level = Bridges.read(to, supply, this.#levels);
+		if (level === this.level) return Infinity;
+		const rising = to > from;
+		// The first threshold on the way from the level it had: out of a level by its own, out of the middle by the one ahead.
+		const threshold = Bridges.between(points, this.level === Logic.low || (this.level === Logic.unknown && !rising) ? low : high, supply);
+		const slack = Bridges.slack * supply;
+		const passed = rising ? to - threshold : threshold - to;
+		const step = engine.time - engine.now;
+		const again = this.#tried.from === engine.now && step < 0.7 * this.#tried.step && Math.abs(to - this.#tried.voltage) < slack;
+		this.#tried = { from: engine.now, voltage: to, step: step };
+		if (passed <= slack || again || (rising ? from >= threshold : from <= threshold)) return Infinity;
+		const aim = threshold + (rising ? slack : -slack) / 2;
+		const until = step * (aim - from) / (to - from);
+		return until > 2 / Logic.ticks && until < step ? engine.now + until : Infinity;
+	}
+
+	/*
+		A time point was accepted: { value, since, slope } when it reads another level now, as Logic.drive takes them; else null.
+		since: when the voltage passed the middle; on the way into the middle, when it will at its present speed, unless it is
+		slower than the family's own slowest edge: then the input is unknown from now on.
+	*/
+	notice(engine) {
+		const voltage = engine.voltage(this.nodes[0]);
+		const supply = engine.voltage(this.nodes[1]);
+		const middle = this.#levels.middle ? Bridges.between(this.#levels.points, this.#levels.middle, supply) : supply / 2;
+		const step = engine.now - this.#time;
+		const rate = step > 0 ? (voltage - this.#voltage) / step : 0;
+		if ((this.#voltage - middle) * (voltage - middle) <= 0 && rate !== 0) this.#middle = this.#time + (middle - this.#voltage) / rate;
+		this.#voltage = voltage;
+		this.#time = engine.now;
+		const level = this.reads(engine);
+		if (level === this.level) return null;
+		const { points, unsure } = this.#levels;
+		let since = engine.now;
+		let slope = 0;
+		if (level === Logic.unknown) {
+			const ahead = this.floating || rate === 0 ? -1 : (middle - voltage) / rate;
+			if (ahead > 0 && ahead <= Bridges.between(points, unsure, supply) / 2) since += ahead;
+		}
+		else {
+			if (this.#middle >= this.#changed) since = this.#middle;
+			// How long an edge takes from one threshold to the other says how long it takes from 10 % to 90 %; one that passed both in a step, by its speed.
+			if (this.level !== Logic.unknown && rate !== 0) slope = 0.8 * supply / Math.abs(rate);
+			else if (this.level === Logic.unknown && this.#before !== level && this.#before !== Logic.unknown && voltage !== this.#entered) slope = 0.8 * supply * (engine.now - this.#changed) / Math.abs(voltage - this.#entered);
+			this.#middle = -Infinity;
+		}
+		this.#before = this.level;
+		this.level = level;
+		this.#changed = engine.now;
+		this.#entered = voltage;
+		return { value: level, since: Math.round(since * Logic.ticks), slope: slope };
+	}
+
+	// currents: into its pin, its supply and ground; second: into its supply.
+	measure(engine) {
+		const voltage = engine.voltage(this.nodes[0]);
+		const supply = engine.voltage(this.nodes[1]);
+		const half = engine.options.gmin / 2;
+		const current = half * (2 * voltage - supply) + (this.#curve ? Bridges.along(this.#curve, voltage).current : 0) + (engine.mode === "tran" ? engine.accepted[this.state + 1] : 0);
+		const second = half * (supply - voltage);
+		return { voltage: voltage, current: current, power: voltage * current + supply * second, second: second, currents: [current, second, -current - second] };
+	}
+}
+
+/*
+	A logic output on a node (see the header). Element: { id, kind: "logic_output", nodes: [pin, supply, 0], net, output }: net, the
+	logic's net it takes its value from; output, as Bridges.output gives it, or, for a block that was measured, curves in
+	place of high and low, waves in place of the ramps, and a capacitance (GateBlocks.js). drive gives it a value at the
+	present time.
+*/
+class LogicOutput {
+	/////////////////////////// Object
+
+	/////////// Variables
+
+	id = '';
+	nodes = null;
+	net = 0;
+	// The value it drives, one of Logic.js.
+	value = 1;
+	// The slot of its own capacitance's charge, -1 for an output without one.
+	state = -1;
+
+	#output = null;
+	// The voltage behind its resistance, as a part of the supply's: from where and when, to where and until when.
+	#from = 0.5;
+	#to = 0.5;
+	#since = 0;
+	#until = 0;
+	// A measured output's instead (GateBlocks.js): the wave it is on, from which time of it on, how far off it the output was then, and how much of each curve it ends with.
+	#wave = null;
+	#place = 0;
+	#off = { high: 0, low: 0 };
+	#rest = { high: 0.5, low: 0.5 };
+	// What the last solve took it for (load): a value it is given at an accepted time point counts from the next one on.
+	#solved = null;
+
+
+	/////////// APIs
+
+	constructor(element) {
+		this.id = element.id;
+		this.nodes = element.nodes;
+		this.net = element.net;
+		this.#output = element.output;
+	}
+
+	setup(engine) {
+		if (this.#output.capacitance) this.state = engine.add_state();
+		engine.reserve_conductance(this.nodes[0], this.nodes[1]);
+		engine.reserve_conductance(this.nodes[0], this.nodes[2]);
+	}
+
+	link(engine) {
+		if (engine.coupling) engine.coupling.outputs.push(this);
+	}
+
+	restart() {
+		this.value = Logic.unknown;
+		this.#from = 0.5;
+		this.#to = 0.5;
+		this.#since = 0;
+		this.#until = 0;
+		this.#rest = { high: 0.5, low: 0.5 };
+	}
+
+	// Whether it drives its node at all.
+	get driving() {
+		return this.value !== Logic.open;
+	}
+
+	/*
+		It takes a value: at once, for a DC solution, or in a ramp from the present time on. A ramp that is turned back goes back
+		from where it is, as fast as a whole one; one that starts from Z starts at the voltage its pin has. A measured output
+		does the same on the wave of its new value: it enters it where that is closest to what it delivers. Returns whether it
+		changed.
+	*/
+	drive(value, engine, at_once) {
+		const read = value === Logic.open ? value : Logic.read(value);
+		const known = read === Logic.unset ? Logic.unknown : read;
+		if (known === this.value) return false;
+		const supply = engine.voltage(this.nodes[1]);
+		const pin = supply > 0 ? Math.max(0, Math.min(1, engine.voltage(this.nodes[0]) / supply)) : 0.5;
+		if (this.#output.curves) {
+			const parts = this.driving ? this.#parts(engine.now) : { high: pin, low: 1 - pin };
+			this.value = known;
+			if (this.driving) this.#enter(parts, engine.now, at_once);
+			return true;
+		}
+		const present = this.driving ? this.#behind(engine.now) : pin;
+		this.value = known;
+		if (!this.driving) return true;
+		this.#to = known === Logic.high ? 1 : known === Logic.low ? 0 : 0.5;
+		this.#from = at_once ? this.#to : present;
+		this.#since = engine.now;
+		const { points, rise, fall } = this.#output;
+		this.#until = engine.now + (at_once ? 0 : Math.abs(this.#to - present) * Logic.at(points, this.#to > present ? rise : fall, supply));
+		return true;
+	}
+
+	breakpoint_after(time) {
+		return this.driving && this.#until > time ? this.#until : Infinity;
+	}
+
+	/*
+		The current out of the pin and what it takes of it from the supply (#at), each with how it changes with the pin's and
+		the supply's voltage, for Newton-Raphson. Both are so close to straight that the solve's own test of the voltages is
+		enough.
+	*/
+	load(engine) {
+		const [pin, supply, ground] = this.nodes;
+		const at = this.driving ? this.#at(engine) : null;
+		this.#solved = at;
+		if (this.state >= 0) {
+			const { capacitance } = this.#output;
+			const voltage = engine.voltage(pin);
+			engine.state0[this.state] = capacitance * voltage;
+			if (engine.mode === "tran") {
+				const conductance = engine.integrate(this.state, capacitance);
+				engine.stamp_conductance(pin, ground, conductance);
+				engine.stamp_current(pin, ground, engine.state0[this.state + 1] - conductance * voltage);
+			}
+		}
+		if (!at) {
+			engine.stamp_conductance(pin, supply, engine.options.gmin / 2);
+			engine.stamp_conductance(pin, ground, engine.options.gmin / 2);
+			return;
+		}
+		const row = engine.row(pin);
+		const source = engine.row(supply);
+		const { out, taken } = at;
+		engine.stamp(row, row, -out.by_pin);
+		engine.stamp(row, source, -out.by_supply);
+		engine.stamp_rhs(row, out.current - out.by_pin * at.pin - out.by_supply * at.supply);
+		engine.stamp(source, source, taken.by_supply);
+		engine.stamp(source, row, taken.by_pin);
+		engine.stamp_rhs(source, taken.by_pin * at.pin + taken.by_supply * at.supply - taken.current);
+	}
+
+	// Another card's times, at the present circuit time: a ramp on its way ends as it began.
+	update(element) {
+		this.#output = element.output;
+	}
+
+	// voltage: the pin's; current: into the pin; second: from the supply; currents: into the pin, the supply's side and ground's.
+	measure(engine) {
+		const pin = engine.voltage(this.nodes[0]);
+		const supply = engine.voltage(this.nodes[1]);
+		const at = this.#solved;
+		const half = engine.options.gmin / 2;
+		// As the last solve had it, at the voltages it gave.
+		const now = ({ current, by_pin, by_supply }) => current + by_pin * (pin - at.pin) + by_supply * (supply - at.supply);
+		const current = (at ? -now(at.out) : half * (2 * pin - supply)) + (this.state >= 0 && engine.mode === "tran" ? engine.accepted[this.state + 1] : 0);
+		const second = at ? now(at.taken) : half * (supply - pin);
+		return { voltage: pin, current: current, power: pin * current + supply * second, second: second, currents: [current, second, -current - second] };
+	}
+
+
+	/////////// Helpers
+
+	// The voltage behind its resistance at a time, as a part of the supply's.
+	#behind(time) {
+		if (time >= this.#until) return this.#to;
+		return this.#from + (this.#to - this.#from) * Math.max(0, time - this.#since) / (this.#until - this.#since);
+	}
+
+	// A measured output enters the wave of its new value, from what it delivers now.
+	#enter({ high, low }, now, at_once) {
+		const wave = this.value === Logic.high ? this.#output.waves.rise : this.value === Logic.low ? this.#output.waves.fall : null;
+		this.#rest = { high: this.value === Logic.high ? 1 : wave ? 0 : 0.5, low: this.value === Logic.low ? 1 : wave ? 0 : 0.5 };
+		this.#wave = wave;
+		this.#since = now;
+		this.#until = now;
+		if (at_once || !wave) return;
+		let nearest = Infinity;
+		for (let index = 0; index < wave.times.length; index++) {
+			const [more_high, more_low] = [high - wave.high[index], low - wave.low[index]];
+			const away = Math.abs(more_high) + Math.abs(more_low);
+			if (away >= nearest) continue;
+			nearest = away;
+			this.#place = wave.times[index];
+			this.#off = { high: more_high, low: more_low };
+		}
+		this.#until = now + Math.max(0, wave.times[wave.times.length - 1] - this.#place);
+	}
+
+	// How much of each of its curves a measured output delivers at a time, { high, low }: its wave's, and what it was off it at first, less and less.
+	#parts(time) {
+		if (time >= this.#until) return this.#rest;
+		const passed = Math.max(0, time - this.#since);
+		const { high, low } = Bridges.ride(this.#wave, this.#place + passed);
+		const left = 1 - passed / (this.#until - this.#since);
+		return { high: high + left * this.#off.high, low: low + left * this.#off.low };
+	}
+
+	/*
+		At the present solution: { pin, supply, out, taken }: the two voltages, the current out of the pin and the current it takes
+		from the supply, each { current, by_pin, by_supply }, the last two how it changes with each voltage.
+	*/
+	#at(engine) {
+		const pin = engine.voltage(this.nodes[0]);
+		const supply = engine.voltage(this.nodes[1]);
+		if (this.#output.curves) return this.#curved(pin, supply, engine.mode === "tran" ? this.#parts(engine.time) : this.#rest);
+		const place = engine.mode === "tran" ? this.#behind(engine.time) : this.#to;
+		// g (a V_supply - V_pin), a the ramp's place; g follows the supply's voltage, straight between the datasheet's. The supply gives all of it for a 1, none for a 0, half while unknown.
+		const { points, high, low } = this.#output;
+		const conductance = (voltage) => {
+			const one = Bridges.between(points, this.#inverse(high), voltage);
+			const zero = Bridges.between(points, this.#inverse(low), voltage);
+			return this.value === Logic.high ? one : this.value === Logic.low ? zero : Math.min(one, zero);
+		};
+		const small = 1e-6;
+		const present = conductance(supply);
+		const change = supply > points[0] && supply < points[points.length - 1] ? (conductance(supply + small) - present) / small : 0;
+		const open = place * supply - pin;
+		const out = { current: present * open, by_pin: -present, by_supply: present * place + change * open };
+		const share = this.value === Logic.high ? 1 : this.value === Logic.low ? 0 : 0.5;
+		return { pin: pin, supply: supply, out: out, taken: { current: share * out.current, by_pin: share * out.by_pin, by_supply: share * out.by_supply } };
+	}
+
+	/*
+		The same from two measured curves (roadmap step 6.4): so much of what the output delivers while it is high, which goes with
+		the voltage below the supply, and so much of what it delivers while it is low. Unknown, it is the switching point behind
+		the weaker of the two resistances at rest, half of the current from the supply: an input like it reads X there.
+	*/
+	#curved(pin, supply, parts) {
+		const { curves, middle } = this.#output;
+		const { high, low } = curves;
+		if (this.value === Logic.unknown) {
+			const conductance = Math.min(-Bridges.along(high, high.volts[high.volts.length - 1]).conductance, -Bridges.along(low, low.volts[0]).conductance);
+			const out = { current: conductance * (middle - pin), by_pin: -conductance, by_supply: 0 };
+			return { pin: pin, supply: supply, out: out, taken: { current: out.current / 2, by_pin: out.by_pin / 2, by_supply: 0 } };
+		}
+		const up = Bridges.along(high, pin + this.#output.supply - supply);
+		const down = Bridges.along(low, pin);
+		const taken = { current: parts.high * up.current, by_pin: parts.high * up.conductance, by_supply: -parts.high * up.conductance };
+		return { pin: pin, supply: supply, out: { current: taken.current + parts.low * down.current, by_pin: taken.by_pin + parts.low * down.conductance, by_supply: taken.by_supply }, taken: taken };
+	}
+
+	#inverse(resistances) {
+		const list = [];
+		for (const resistance of resistances) list.push(1 / resistance);
+		return list;
+	}
+}
+
+/*
+	The gate-level engine beside the analog one (see the header): an Engine whose netlist has logic builds one, and it asks it at
+	an operating point (settle, begin), before a step is accepted (event, meet) and after (accept). Its bridges put
+	themselves into inputs and outputs. A circuit of logic alone runs the same way, beside an engine that has nothing to
+	solve and only keeps the time.
+*/
+class Coupling {
+	/////////////////////////// Static
+
+	/////////// Variables
+
+	// How many parts the logic evaluates in one time step at most, some milliseconds of work: then the step ends there.
+	static work = 20000;
+
+	// How far a supply's voltage moves before the logic takes its times anew, in volts.
+	static #supply_step = 1e-3;
+
+
+	/////////////////////////// Object
+
+	/////////// Variables
+
+	logic = null;
+	inputs = [];
+	outputs = [];
+	// Whether the time meet gave is a change of an output on a bridge, a breakpoint.
+	breaks = false;
+
+	// The circuit's supplies: { node, voltage, borders }, borders the voltages at which a part on it starts or stops working.
+	#supplies = [];
+	// What a node of an input can be cut off by (ready): each node's group, joined by everything that always conducts or holds, the links that come and go, and the inputs in a group without ground.
+	#group = null;
+	#links = [];
+	#loose = [];
+
+
+	/////////// APIs
+
+	constructor(netlist) {
+		this.logic = new Logic(netlist.logic);
+		for (const { node, voltage } of netlist.logic.supplies) this.#supplies.push({ node: node, voltage: voltage, borders: new Set() });
+		for (const part of netlist.logic.parts)
+			if (part.timing && part.timing.range && this.#supplies[part.supply])
+				for (const border of part.timing.range) this.#supplies[part.supply].borders.add(border);
+	}
+
+	get failure() {
+		return this.logic.failure;
+	}
+
+	// Every bridge is in: what each output reads, and which inputs a switch or an output at Z can cut off.
+	ready(engine) {
+		const nets = [];
+		for (const output of this.outputs) nets.push(output.net);
+		this.logic.bind(nets);
+		this.#group = new Int32Array(engine.node_count);
+		for (let node = 0; node < engine.node_count; node++) this.#group[node] = node;
+		for (const [index, device] of engine.devices.entries()) {
+			const element = engine.netlist.elements[index];
+			if (device instanceof LogicInput || element.kind === "hold" || element.kind === "timing") continue;
+			if (device instanceof LogicOutput) this.#links.push({ a: element.nodes[0], b: 0, closed: () => device.driving });
+			else if (element.kind === "switch") this.#links.push({ a: element.nodes[0], b: element.nodes[1], closed: () => device.closed });
+			else if (element.kind === "contact") this.#links.push({ a: element.nodes[0], b: element.nodes[1], closed: () => device.touching(engine) });
+			else {
+				const pairs = element.kind === "capacitor" ? [element.nodes] : Topology.dc_pairs(element);
+				for (const [a, b] of pairs) this.#group[this.#find(a)] = this.#find(b);
+			}
+		}
+		for (const input of this.inputs)
+			if (this.#find(input.nodes[0]) !== this.#find(0)) this.#loose.push(input);
+	}
+
+	/*
+		A DC solution was found: the logic starts anew from what the inputs read there, and the outputs take their values at once.
+		Returns whether one changed, so that the circuit must be solved again.
+	*/
+	settle(engine) {
+		this.#read_supplies(engine, true);
+		this.#cut_off();
+		const read = new Map();
+		for (const input of this.inputs) read.set(input.id, input.reads(engine));
+		this.logic.start(read);
+		return this.#take(engine, true);
+	}
+
+	// The run starts at the operating point just found.
+	begin(engine) {
+		for (const input of this.inputs) input.begin(engine);
+	}
+
+	// The step just solved: when a retry should end because a supply passes a voltage at which its parts start or stop working; else Infinity.
+	event(engine, before) {
+		let earliest = Infinity;
+		for (const { node, borders } of this.#supplies) {
+			const row = node > 0 ? engine.row(node) : -1;
+			if (row < 0) continue;
+			const from = before[row];
+			const to = engine.voltage(node);
+			for (const border of borders) {
+				const slack = Bridges.slack * border;
+				if ((from - border) * (to - border) >= 0 || Math.abs(to - border) <= slack) continue;
+				const until = (engine.time - engine.now) * (border + Math.sign(to - from) * slack / 2 - from) / (to - from);
+				if (until > 2 / Logic.ticks) earliest = Math.min(earliest, engine.now + until);
+			}
+		}
+		return earliest;
+	}
+
+	/*
+		The step just solved can be accepted: the logic runs up to its end. Returns when the step should end instead, at the
+		first change of an output on a bridge (breaks) or where the work of one step is done, or Infinity.
+	*/
+	meet(engine) {
+		const { logic } = this;
+		const until = this.#ticks(engine.time);
+		if (!logic.crossed.length && logic.now < until) logic.advance(until, Coupling.work);
+		this.breaks = logic.crossed.length > 0;
+		if (logic.failure || (!this.breaks && logic.now >= until)) return Infinity;
+		return Math.max(logic.now / Logic.ticks, engine.now + 2 * engine.min_break);
+	}
+
+	// When an output on a bridge changes that the logic has already come to, if that is after a time.
+	breakpoint_after(time) {
+		const due = this.logic.now / Logic.ticks;
+		return this.logic.crossed.length && due > time ? due : Infinity;
+	}
+
+	// A time point was accepted: the inputs' new levels go to the logic, and its changes up to now to the outputs. Returns whether an output changed, which is a breakpoint.
+	accept(engine) {
+		this.#read_supplies(engine, false);
+		this.#cut_off();
+		this.#read_inputs(engine);
+		return this.run(engine);
+	}
+
+	// What the logic does at the present time, as after a new value of an input: whether an output changed.
+	run(engine) {
+		const { logic } = this;
+		const horizon = this.#ticks(engine.now + engine.min_break);
+		let changed = false;
+		while (!logic.failure && logic.now <= horizon) {
+			if (logic.crossed.length && this.#take(engine, false)) {
+				changed = true;
+				// An output that came or went may have joined an input to something, or cut it off.
+				if (this.#cut_off()) this.#read_inputs(engine);
+			}
+			if (logic.next > horizon) break;
+			logic.advance(horizon);
+		}
+		return changed;
+	}
+
+
+	/////////// Helpers
+
+	// The last tick not after a time in seconds.
+	#ticks(time) {
+		const nearest = Math.round(time * Logic.ticks);
+		return nearest / Logic.ticks <= time ? nearest : nearest - 1;
+	}
+
+	// The outputs take the values of their nets: whether one changed.
+	#take(engine, at_once) {
+		let changed = false;
+		for (const output of this.outputs)
+			if (output.drive(this.logic.nets[output.net], engine, at_once)) changed = true;
+		this.logic.crossed = [];
+		return changed;
+	}
+
+	#read_inputs(engine) {
+		for (const input of this.inputs) {
+			const change = input.notice(engine);
+			if (change) this.logic.drive(input.id, change.value, change.since, change.slope);
+		}
+	}
+
+	#read_supplies(engine, exact) {
+		for (const [index, supply] of this.#supplies.entries()) {
+			if (supply.node < 0) continue;
+			const voltage = engine.voltage(supply.node);
+			let passed = false;
+			for (const border of supply.borders)
+				if ((voltage < border) !== (supply.voltage < border) || (voltage > border) !== (supply.voltage > border)) passed = true;
+			if (!passed && Math.abs(voltage - supply.voltage) <= (exact ? 0 : Coupling.#supply_step)) continue;
+			supply.voltage = voltage;
+			this.logic.set_supply(index, voltage);
+		}
+	}
+
+	// Which inputs nothing holds now: those whose group no link that conducts leads to ground's. Returns whether that changed for one.
+	#cut_off() {
+		if (!this.#loose.length) return false;
+		const reached = new Set([this.#find(0)]);
+		const closed = [];
+		for (const link of this.#links)
+			if (link.closed()) closed.push(link);
+		for (let grew = true; grew;) {
+			grew = false;
+			for (const { a, b } of closed) {
+				const [from, to] = [this.#find(a), this.#find(b)];
+				if (reached.has(from) === reached.has(to)) continue;
+				reached.add(from).add(to);
+				grew = true;
+			}
+		}
+		let changed = false;
+		for (const input of this.#loose) {
+			const floating = !reached.has(this.#find(input.nodes[0]));
+			if (floating !== input.floating) changed = true;
+			input.floating = floating;
+		}
+		return changed;
+	}
+
+	#find(node) {
+		while (this.#group[node] !== node) node = this.#group[node];
+		return node;
+	}
+}

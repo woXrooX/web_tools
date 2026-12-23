@@ -64,13 +64,15 @@ function tests(lookup) {
 		} };
 		const readings = new Map();
 		const part_of = new Map();
-		for (const part of document.parts) {
+		// Every part, those inside blocks under their paths (roadmap step 6.1).
+		const { whole } = compiled;
+		for (const part of whole.parts) {
 			part_of.set(part.id, part);
-			const nodes = compiled.part_nodes.get(part.id);
+			const nodes = whole.part_nodes.get(part.id);
 			if (!nodes) continue;
 			const volts = [];
-			for (const node of nodes) volts.push(voltages[node]);
-			readings.set(part.id, parts.reading(part, results, compiled.part_elements.get(part.id), volts));
+			for (const node of nodes) volts.push(node < 0 ? 0 : voltages[node]);
+			readings.set(part.id, parts.reading(part, results, whole.part_elements.get(part.id), volts, parts.is_logic(part) ? circuit.logic_values(whole, part.id, result.snapshot) : null));
 		}
 		result.part = (id) => part_of.get(id);
 		result.reading = (id) => readings.get(id);
@@ -276,6 +278,7 @@ function tests(lookup) {
 			run: () => {
 				const checks = [];
 				const damage = lookup("Damage");
+				const compiled = (circuit) => lookup("Circuit").compile(circuit);
 				const bare = run(across({ type: "battery_9v" }, [{ id: "LED1", type: "led_red" }, { id: "LED2", type: "led_green" }]));
 				const document = bare.document;
 				const now = () => damage.ids().join(' ') || "none";
@@ -283,20 +286,20 @@ function tests(lookup) {
 				for (const item of bare.passed) steady.push(item.part);
 				damage.clear();
 				checks.push(check("What the operating point reports", steady.includes("LED1") && steady.includes("LED2"), steady.join(' '), "LED1 and LED2"));
-				checks.push(same("Paused: nothing is damaged", damage.take(document, bare.passed, false) + ", " + now(), "false, none"));
+				checks.push(same("Paused: nothing is damaged", damage.take(compiled(document), bare.passed, false) + ", " + now(), "false, none"));
 				damage.reload();
-				checks.push(same("Loaded again, then run: what waited is worked out afresh", damage.run(document) + ", " + now(), "false, none"));
-				damage.take(document, bare.passed, false);
+				checks.push(same("Loaded again, then run: what waited is worked out afresh", damage.run(compiled(document)) + ", " + now(), "false, none"));
+				damage.take(compiled(document), bare.passed, false);
 				bare.part("LED2").values.temperature = "own";
-				checks.push(same("Run: both", damage.run(document) + ", " + now(), "true, LED1 LED2"), same("It says why, once", damage.text("LED1"), bare.damage[0].text));
+				checks.push(same("Run: both", damage.run(compiled(document)) + ", " + now(), "true, LED1 LED2"), same("It says why, once", damage.text("LED1"), bare.damage[0].text));
 				damage.reload();
-				checks.push(same("Taken again: no change", damage.take(document, bare.passed, true) + ", " + now(), "false, LED1 LED2"));
+				checks.push(same("Taken again: no change", damage.take(compiled(document), bare.passed, true) + ", " + now(), "false, LED1 LED2"));
 				Object.assign(bare.part("LED1"), { x: 40, rotation: 2, place: { leads: [[0, 0], [1, 0]] } });
 				bare.part("LED1").values.temperature = 85;
-				checks.push(same("Moved, turned and warmer: still damaged", damage.sync(document) + ", " + now(), "false, LED1 LED2"));
+				checks.push(same("Moved, turned and warmer: still damaged", damage.sync(compiled(document)) + ", " + now(), "false, LED1 LED2"));
 				checks.push(same("LED1 replaced", damage.replace("LED1") + ", " + now() + ", " + damage.has("LED1") + ", " + damage.text("LED1"), "true, LED2, false, null"), same("Replaced once more", damage.replace("LED1"), false));
 				bare.part("LED2").type = "led_blue";
-				checks.push(same("LED2 of another type", damage.sync(document) + ", " + now(), "true, none"));
+				checks.push(same("LED2 of another type", damage.sync(compiled(document)) + ", " + now(), "true, none"));
 
 				// A resistor, by its value and its rating; and a push button, by what is done to it. Each with its first rating passed at 2.5 ms.
 				const other = read({ parts: [{ id: "R1", type: "resistor", x: 0, y: 0 }, { id: "S1", type: "button_b3f", x: 8, y: 0 }] });
@@ -304,18 +307,18 @@ function tests(lookup) {
 				const states = [];
 				const sync = (edit) => {
 					edit();
-					damage.sync(other);
+					damage.sync(compiled(other));
 					states.push(now());
 				};
-				damage.take(other, late, true);
+				damage.take(compiled(other), late, true);
 				checks.push(says("When", damage.text("R1"), "That was at t = 2.500 ms."), says("The first rating passed, not the second", damage.text("S1"), "Its contact current"));
 				sync(() => { other.parts[1].values.closed = true; });
 				sync(() => { other.parts[0].values.resistance = 2000; });
-				damage.take(other, late, true);
+				damage.take(compiled(other), late, true);
 				states.push(now());
 				sync(() => { other.parts.shift(); });
 				checks.push(same("S1 pressed; R1 of 2 kΩ; R1 damaged again; R1 deleted", states.join(", "), "R1 S1, S1, S1 R1, S1"));
-				checks.push(same("A rating of a part that is gone", damage.take(other, late, true), false));
+				checks.push(same("A rating of a part that is gone", damage.take(compiled(other), late, true), false));
 				damage.clear();
 				checks.push(same("Another circuit", now(), "none"));
 				return checks;
@@ -343,7 +346,7 @@ function tests(lookup) {
 					for (const watched of circuit.limits(result.compiled, document)) {
 						const limit = parts.limits(result.part(watched.part))[watched.index];
 						const reading = result.reading(watched.part);
-						const nodes = result.compiled.part_nodes.get(watched.part);
+						const nodes = result.compiled.whole.part_nodes.get(watched.part);
 						let value = 0;
 						let expected = 0;
 						for (const term of watched.terms) {
@@ -353,6 +356,7 @@ function tests(lookup) {
 						if (limit.read.volts)
 							for (const [terminal, factor] of limit.read.volts) expected += factor * voltages[nodes[terminal]];
 						else if (limit.read.power) expected = reading.power;
+						else if (limit.read.supply) expected = reading.supply;
 						else if (limit.read.element !== undefined) expected = value;
 						else expected = (limit.read.factor || 1) * (reading.terminals ? reading.terminals[limit.read.current] : reading.current);
 						compared++;

@@ -15,6 +15,7 @@ function tests(lookup) {
 	const breadboard = lookup("Breadboard");
 	const packages = lookup("Packages");
 	const placing = lookup("Placing");
+	const blocks = lookup("Blocks");
 	const check = (label, passed, value, limit) => ({ label: label, value: value, limit: limit, unit: "none", passed: passed });
 	const same = (label, value, expected) => check(label, value === expected, String(value), String(expected));
 	const copy = (value) => JSON.parse(JSON.stringify(value));
@@ -318,11 +319,14 @@ function tests(lookup) {
 			let overlapping = 0;
 			for (const example of circuit.examples) {
 				const document = example.build();
+				blocks.bind(document.blocks);
 				const before = circuit.connections(document);
 				const groups = new Set();
 				for (const terminal of before.terminals) groups.add(before.find(terminal.key));
 				for (const type of Object.keys(parts.types)) {
 					const part = parts.create(type, 0, 0, document.parts);
+					// A name of its own: a power symbol's first one, VCC, joins the net of that name wherever it stands.
+					if (parts.types[type].named) part.name = "OWN_" + added;
 					[part.x, part.y] = placing.schematic_spot(document, part);
 					added++;
 					const own = parts.bounds(part);

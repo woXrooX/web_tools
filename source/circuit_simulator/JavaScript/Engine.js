@@ -39,6 +39,10 @@
 	is solved again to end there (#event), and its accept makes that a breakpoint.
 	A run's start may hold an inner node of a part (Hold in Devices.js, roadmap step 4.8), as SPICE's .ic does.
 
+	Logic (roadmap steps 6.3 and 6.5): a netlist with logic has the gate-level engine run beside this one, joined by the
+	bridges among its elements (Bridges.js, whose header says how the two keep one time). A circuit of logic alone has no
+	element: this engine then solves nothing, and its time points only carry the logic along.
+
 	Circuit time is separate from wall-clock time: advance() solves up to a circuit time within a wall-clock budget.
 	Its time points never depend on where a call stops, so a run split into many calls gives the same results, bit for
 	bit; the background worker relies on it (Simulation.js, Tests/simulation.js).
@@ -56,8 +60,9 @@
 	DC sweeps (roadmap step 3.3): sweep_point solves one point from the point before, as ngspice-47's DCtrCurv does
 	(dctrcurv.c); Sweep.js steps the values and the temperature between points.
 
-	Netlist: { node_count, elements, temperature } where node 0 is ground, elements are { id, kind, nodes, ... } as in
-	Devices.js, and temperature, in kelvin, may be left out.
+	Netlist: { node_count, elements, temperature, logic } where node 0 is ground, elements are { id, kind, nodes, ... } as in
+	Devices.js and Bridges.js; temperature, in kelvin, and logic, a netlist of Logic.js whose supplies have a node each (-1
+	for one without), may be left out.
 */
 class Engine {
 	/////////////////////////// Static
@@ -73,15 +78,17 @@ class Engine {
 	static defaults = { reltol: 1e-3, vntol: 1e-6, abstol: 1e-12, chgtol: 1e-14, gmin: 1e-12, trtol: 7, itl1: 100, itl2: 50, itl4: 10, dc_method: "auto", solver: "sparse" };
 
 	// The values of each kind of element that can change while it runs (set_values, changes) and between the points of a DC sweep (Curves.js); anything else about an element is its structure.
-	static value_keys = { resistor: ["resistance"], track: ["resistance"], capacitor: ["capacitance"], inductor: ["inductance"], source: ["waveform", "resistance"], supply: ["voltage", "current"], switch: ["closed"], contact: ["closed", "seed"], coil: [], hold: [], timing: [], diode: [], controlled: ["gain"], behavioral: [], bjt: [], mosfet: [] };
+	static value_keys = { resistor: ["resistance"], track: ["resistance"], capacitor: ["capacitance"], inductor: ["inductance"], source: ["waveform", "resistance"], supply: ["voltage", "current"], switch: ["closed"], contact: ["closed", "seed"], coil: [], hold: [], timing: [], diode: [], controlled: ["gain"], behavioral: [], bjt: [], mosfet: [], logic_input: [], logic_output: ["output"] };
 
 	// What else, beside its nodes, makes an element another circuit when it changes (changes): a model, and what a controlled or behavioral source reads and sets (roadmap steps 4.2 and 4.3).
-	static structure_keys = { coil: ["resistance", "inductance", "inductance_operated", "operate_current", "release_current", "operate_delay", "release_delay"], contact: ["resistance", "insulation", "bounce", "coil", "when"], diode: ["model"], bjt: ["model"], mosfet: ["model"], controlled: ["output", "input", "sense", "ideal"], behavioral: ["output", "program"] };
+	static structure_keys = { coil: ["resistance", "inductance", "inductance_operated", "operate_current", "release_current", "operate_delay", "release_delay"], contact: ["resistance", "insulation", "bounce", "coil", "when"], diode: ["model"], bjt: ["model"], mosfet: ["model"], controlled: ["output", "input", "sense", "ideal"], behavioral: ["output", "program"], logic_input: ["capacitance", "levels"], logic_output: ["net"] };
 
-	static #kinds = { resistor: Resistor, track: Track, capacitor: Capacitor, inductor: Inductor, source: Source, supply: Supply, switch: Switch, contact: Contact, coil: Coil, hold: Hold, timing: Timing, diode: Diode, controlled: Controlled, behavioral: Behavioral, bjt: Bjt, mosfet: Mosfet };
+	static #kinds = { resistor: Resistor, track: Track, capacitor: Capacitor, inductor: Inductor, source: Source, supply: Supply, switch: Switch, contact: Contact, coil: Coil, hold: Hold, timing: Timing, diode: Diode, controlled: Controlled, behavioral: Behavioral, bjt: Bjt, mosfet: Mosfet, logic_input: LogicInput, logic_output: LogicOutput };
 
 	// How many rounds a DC solution gives relays to settle (#settle): enough for a chain of that many, each moving the next.
 	static #settle_rounds = 20;
+	// And with logic: a value may pass from gate to gate over as many nets with a voltage, one in each round.
+	static #logic_rounds = 500;
 
 	// How many times one Newton-Raphson solve lets devices relax a singular matrix (#newton): a supply may need two moves, from constant voltage to constant current and on to unregulated, and a circuit two supplies.
 	static #relax_limit = 4;
@@ -118,12 +125,16 @@ class Engine {
 		but values (value_keys): the node count, or an element's id, kind, nodes, a source's type or whether it has a series
 		resistance (roadmap step 3.2), a diode's model, or the elements' order; the circuit's temperature, or an
 		element's own temperature or temperature coefficients (roadmap step 3.4), since a model at a new temperature is
-		a new circuit, solved again from its operating point. Values are compared exactly, as stored.
+		a new circuit, solved again from its operating point. Values are compared exactly, as stored. Changes of the logic's
+		parts (Logic.changes) come with logic: true.
 	*/
 	static changes(running, next) {
 		if (running.node_count !== next.node_count || running.elements.length !== next.elements.length) return null;
 		if (!this.#same(running.temperature, next.temperature)) return null;
 		const changes = [];
+		const logic = Logic.changes(running.logic || null, next.logic || null);
+		if (!logic) return null;
+		for (const change of logic) changes.push({ id: change.id, values: change.values, logic: true });
 		for (let index = 0; index < next.elements.length; index++) {
 			const before = running.elements[index];
 			const after = next.elements[index];
@@ -203,6 +214,8 @@ class Engine {
 	stats = { accepted: 0, rejected: 0, iterations: 0, failed_newton: 0, smallest_step: Infinity };
 	on_sample = null;
 	failure = null;
+	// The logic beside it, with its bridges (Coupling in Bridges.js), or null.
+	coupling = null;
 
 	#rows = [];
 	#kinds_of_unknowns = [];
@@ -237,9 +250,11 @@ class Engine {
 			this.devices.push(device);
 		}
 		for (const device of this.devices) device.setup(this);
+		if (netlist.logic) this.coupling = new Coupling(netlist);
 		// A source controlled by another element's current finds its branch once every device has one (roadmap step 4.2).
 		for (const device of this.devices)
 			if (device.link) device.link(this);
+		if (this.coupling) this.coupling.ready(this);
 		// Gmin stepping adds a conductance to the diagonal of every node voltage (#load).
 		for (let row = 0; row < this.unknowns; row++)
 			if (this.#kinds_of_unknowns[row] === 'v') this.reserve(row, row);
@@ -405,6 +420,7 @@ class Engine {
 		this.#saved_step = Infinity;
 		this.order = 1;
 		this.#saved.set(this.solution);
+		if (this.coupling) this.coupling.begin(this);
 		if (this.on_sample) this.on_sample(this.now);
 		return { ok: true };
 	}
@@ -518,13 +534,22 @@ class Engine {
 	*/
 	set_values(changes) {
 		let changed = false;
+		const logic = [];
 		for (const change of changes) {
+			if (change.logic) {
+				logic.push(change);
+				continue;
+			}
 			const device = this.device(change.id);
 			const element = this.netlist.elements.find((item) => item.id === change.id);
 			if (!device || !element || !device.update) continue;
 			Object.assign(element, change.values);
 			device.update(element, this);
 			changed = true;
+		}
+		if (logic.length && this.coupling) {
+			this.coupling.logic.set_values(logic);
+			changed = this.coupling.run(this) || changed;
 		}
 		if (!changed) return;
 		this.#at_breakpoint = true;
@@ -740,16 +765,22 @@ class Engine {
 		Relays at a DC solution (roadmap step 4.6): one whose coil's current moves its armature is moved, contacts and
 		all, and the circuit solved again, until none moves. In a sweep each starts where the point before left it, so
 		a sweep up and one down differ, as a relay's do; relays that keep moving each other stay as the last round
-		left them. only_operate: at a run's start (Coil.settle). Returns { ok: true } or a failure.
+		left them. only_operate: at a run's start (Coil.settle). The logic takes its turns the same way (Coupling.settle),
+		afresh at every point of a sweep. Returns { ok: true } or a failure.
 	*/
 	#settle(only_operate) {
-		for (let round = 0; round < Engine.#settle_rounds; round++) {
+		const rounds = this.coupling ? Engine.#logic_rounds : Engine.#settle_rounds;
+		for (let round = 0; round < rounds; round++) {
 			let moved = false;
-			for (const device of this.devices)
-				if (device.settle && device instanceof Coil && device.settle(this, only_operate)) moved = true;
+			for (const device of round < Engine.#settle_rounds ? this.devices : [])
+				if (device instanceof Coil && device.settle(this, only_operate)) moved = true;
+			if (this.coupling && this.coupling.settle(this)) moved = true;
+			if (this.coupling && this.coupling.failure) return this.#fail(this.coupling.failure.message);
 			if (!moved) break;
-			const result = this.#newton(this.options.itl1);
-			if (!result.ok) return this.#fail(result.singular ? this.#singular_message(result.unknown) : "No DC operating point: Newton-Raphson did not converge after a relay moved.", result.unknown);
+			let result = this.#newton(this.options.itl1);
+			if (!result.ok && !result.singular) result = this.#gmin_stepping();
+			if (!result.ok && !result.singular) result = this.#source_stepping();
+			if (!result.ok) return this.#fail(result.singular ? this.#singular_message(result.unknown) : "No DC operating point: Newton-Raphson did not converge after " + (this.coupling ? "a relay moved or an output of the logic changed." : "a relay moved."), result.unknown);
 		}
 		return { ok: true };
 	}
@@ -759,6 +790,7 @@ class Engine {
 		let earliest = Infinity;
 		for (const device of this.devices)
 			if (device.event) earliest = Math.min(earliest, device.event(this, this.#saved));
+		if (this.coupling) earliest = Math.min(earliest, this.coupling.event(this, this.#saved));
 		return earliest;
 	}
 
@@ -774,13 +806,14 @@ class Engine {
 			if (device.breakpoint_after) next = Math.min(next, device.breakpoint_after(time));
 		for (const scheduled of this.#scheduled)
 			if (scheduled > time) next = Math.min(next, scheduled);
+		if (this.coupling) next = Math.min(next, this.coupling.breakpoint_after(time));
 		return next;
 	}
 
 	// Solves one time point, retrying with smaller steps as needed. Returns { ok } or a failure.
 	#time_point() {
 		const options = this.options;
-		const breakpoint = this.#breakpoint_after(this.now);
+		let breakpoint = this.#breakpoint_after(this.now);
 		let step = Math.min(this.step, this.max_step);
 		if (this.#at_breakpoint) {
 			// First point after a breakpoint (dctran.c): order 1, and a tenth of the shorter of the last step and the gap ahead.
@@ -838,6 +871,15 @@ class Engine {
 				lands = false;
 				continue;
 			}
+			// An output of the logic changes inside the step: again, to end there, a breakpoint (roadmap step 6.5).
+			const met = this.coupling ? this.coupling.meet(this) : Infinity;
+			if (this.coupling && this.coupling.failure) return this.#fail(this.coupling.failure.message);
+			if (met < this.time) {
+				step = met - this.now;
+				lands = this.coupling.breaks;
+				if (lands) breakpoint = met;
+				continue;
+			}
 			// Accepted. Try order 2 after an order 1 point, as dctran.c does, once the backward Euler steps are done.
 			let next = allowed;
 			let next_order = this.order;
@@ -858,6 +900,11 @@ class Engine {
 				this.#at_breakpoint = true;
 				this.#saved_step = this.step;
 			}
+			if (this.coupling && this.coupling.accept(this)) {
+				this.#at_breakpoint = true;
+				this.#saved_step = this.step;
+			}
+			if (this.coupling && this.coupling.failure) return this.#fail(this.coupling.failure.message);
 			return { ok: true };
 		}
 	}
