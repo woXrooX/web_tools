@@ -651,7 +651,7 @@ function tests(lookup) {
 				// The gates by the types and the places in the text.
 				const listed = [];
 				for (const line of text.split('\n')) {
-					const found = /^ {2}- `"(library:[a-z_]+)"`, .*?: (.*)\.$/.exec(line);
+					const found = /^ {2}- `"(library:[a-z_]+)"`, [^:]*, for [^:]*: (.*)\.$/.exec(line);
 					if (!found) continue;
 					const places = [];
 					for (const [, name, x, y] of found[2].matchAll(/([A-Za-z]+) at \((-?\d+), (-?\d+)\)/g)) places.push([name, Number(x), Number(y)]);
@@ -745,6 +745,68 @@ function tests(lookup) {
 					});
 					checks.push(check(name + ", " + count + " pins", !wrong.length, wrong[0] || "as its line says", "as its line says"));
 				}
+				return checks;
+			}
+		},
+		{
+			id: "spec_modules",
+			group: "Format for AI",
+			title: "The blocks of a computer and its clock are as the spec's words have them",
+			about: "The spec has a line for each of the tool's arithmetic and memory blocks and for the clock module, with what the block says of itself and its pins. Each opens by the type in its line, with no more to say, and by its name, which is said; its pins are on the grid where the line says, and it brings the blocks that it holds. All but the two that it names have a behavior. Each form of the setting clock that its words give is read as it is, and its limits are the code's.",
+			run: () => {
+				const checks = [];
+				const text = spec.text();
+				const listed = new Map();
+				for (const line of text.split('\n')) {
+					const found = /^ {2}- `"(library:[a-z0-9_]+)"`, (.*?): (.*) Pins: (.*)\.$/.exec(line);
+					if (found) listed.set(found[1], { name: found[2], about: found[3], pins: found[4] });
+				}
+				const modules = [];
+				const silent = [];
+				const gates = lookup("Gates").types();
+				for (const type of blocks.library_types()) {
+					const block = blocks.library(type);
+					if (block.package || gates.includes(type)) continue;
+					modules.push(type);
+					if (!block.behavior) silent.push(block.name);
+				}
+				checks.push(same("Blocks listed", Array.from(listed.keys()).join(", "), modules.join(", ")));
+				checks.push(check("Without a behavior", silent.join(", ") === "SRAM cell, Clock module" && text.includes("which all but the SRAM cell and the clock module have"), silent.join(", "), "as its words say"));
+				for (const [type, { name, about, pins }] of listed) {
+					const wrong = [];
+					if (about !== blocks.library(type).about.replaceAll('\n', ' ')) wrong.push("what it does");
+					for (const given of [type, name]) {
+						const { document, notes } = reopen({ format: circuit.format, version: circuit.version, name: name, parts: [{ id: "X1", type: given, x: 10, y: 10 }] });
+						const told = given === type ? '' : "These part types were written another way and were read as: X1 “" + name + "” as " + type + '.';
+						if (notes.join(' ') !== told) wrong.push(notes.join(' ') || "no note");
+						const [held, wanted] = [[], []];
+						for (const { id } of document.blocks) held.push(id);
+						for (const { id } of blocks.library_blocks(type)) wanted.push(id);
+						if (held.sort().join() !== wanted.sort().join()) wrong.push("it holds " + held.join(", "));
+						if (document.parts.length !== 1) {
+							wrong.push("nothing by " + given);
+							continue;
+						}
+						blocks.aside(() => {
+							blocks.bind(document.blocks);
+							const [part] = document.parts;
+							const names = parts.pin_names(part);
+							const places = [];
+							for (const [index, [x, y]] of parts.terminals(part).entries()) places.push(names[index] + " (" + (x - 10) + ", " + (y - 10) + ')');
+							if (places.join(", ") !== pins) wrong.push(places.join(", "));
+						});
+					}
+					checks.push(check(name, !wrong.length, wrong[0] || "as its line says", "as its line says"));
+				}
+				const words = text.slice(text.indexOf("- `clock`: which net"), text.indexOf("- `options`: the engine's tolerances."));
+				const clocks = lookup("Clocks");
+				let read = 0;
+				for (const [, form] of words.matchAll(/`(\{ [^`]* \})`/g)) {
+					const { document, notes } = reopen({ format: circuit.format, version: circuit.version, name: "Clock", parts: [], settings: { clock: JSON.parse(form) } });
+					if (!notes.length && JSON.stringify(document.settings.clock) === JSON.stringify(JSON.parse(form))) read++;
+				}
+				checks.push(same("Forms of the setting clock that are read", read, 3));
+				checks.push(check("How many clocks", clocks.counts(clocks.most) && !clocks.counts(clocks.most + 1) && words.includes("1 to 1e9, default " + clocks.count + ','), "1 to " + clocks.most + ", " + clocks.count, "Clocks.most, Clocks.count"));
 				return checks;
 			}
 		},

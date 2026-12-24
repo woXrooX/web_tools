@@ -463,6 +463,29 @@ function tests(lookup) {
 			}
 		},
 		{
+			id: "blocks_make_probes",
+			group: "Blocks",
+			title: "Probes go into a block with what they are on",
+			about: "The three stages of the example Blocks inside blocks become one block, X4. The probe on the current of a resistor two levels down, X3.X1.R1, is on the same resistor after it, three levels down; the two on the wires between the stages go in too, and those on the wires that reach outside stay there. Read again from its file, the circuit needs no repair.",
+			run: () => {
+				const project = circuit.example("blocks");
+				blocks.bind(project.blocks);
+				const names = () => {
+					const compiled = circuit.compile(project);
+					const list = [];
+					for (const probe of project.probes) list.push(circuit.probe_label(compiled, project, probe) + (circuit.probe_terms(compiled, probe).terms.length ? '' : ", on nothing"));
+					return list.join("; ");
+				};
+				const before = names();
+				blocks.make(project, blocks.sheet(project, ''), '', new Set(["X1", "X2", "X3"]));
+				return [
+					same("Before", before, "P1; P2; P3; P4; P5 · X3.X1.R1 current"),
+					same("After", names(), "P1; P2 · in X4; P3 · in X4; P4; P5 · X4.X3.X1.R1 current"),
+					same("Repairs when read again", circuit.read(copy(project)).notes.join(' ') || "none", "none")
+				];
+			}
+		},
+		{
 			id: "blocks_overrides",
 			group: "Blocks",
 			title: "An instance has values of its own",
@@ -677,6 +700,18 @@ function tests(lookup) {
 				const ids = [];
 				for (const block of told.document.blocks) ids.push(block.id);
 				checks.push(same("Blocks with one id", new Set(ids).size, 3));
+				// A chip has its times by its pins, which are known once its own block is read, so the block that holds it may stand first in the file.
+				const chip = circuit.empty();
+				const gate = blocks.import(chip, "library:74ls00");
+				blocks.bind(chip.blocks);
+				define(chip, "B1", "Holder", (sheet) => {
+					add(sheet, gate, 0, 0, 0, { values: { timing: "maximum" } });
+				});
+				for (const order of [chip.blocks.slice(), chip.blocks.slice().reverse()]) {
+					const { document: held, notes: said } = circuit.read(copy(Object.assign({}, chip, { blocks: order })));
+					const [inside] = blocks.find(held, "B1").parts;
+					checks.push(same("A chip's times in a block, " + order[0].name + " first", inside.values.timing + ", " + (said.join(' ') || "no notes"), "maximum, no notes"));
+				}
 				const outside = nested();
 				port(outside, "LOST", "input", 90, 0);
 				checks.push(same("A port on the circuit itself is kept, and joins nothing", topology.check(circuit.compile(circuit.read(copy(outside)).document).netlist).errors.length, 0));
@@ -833,6 +868,90 @@ function tests(lookup) {
 					checks.push(same("Pins of a block made with " + label + " in it", problem || pins.join() || "none", names));
 					if (block) checks.push(near("Its resistor's voltage", solve(circuit.read(copy(sheet)).document).voltage("X1.R1", 0), 5, 1e-9, "volt"));
 				}
+				return checks;
+			}
+		},
+		{
+			id: "blocks_open",
+			group: "Blocks",
+			title: "An open input of a block is said of the block's own pin",
+			about: "An input that nothing drives reads X, and the page says which one. For an input inside a block it names the pin where the wire comes out, of the outermost block that has one, in every instance, since that is where it can be connected. What stays inside a block is its definition's own and is said once. So for a block in a block, for a bus with some of its bits driven, for a pin that is an output, and for a block that runs as switches.",
+			run: () => {
+				const checks = [];
+				const told = (project) => {
+					const { document } = circuit.read(copy(project));
+					const warning = circuit.undriven_warning(circuit.compile(document));
+					if (!warning) return "nothing";
+					const [, named] = /^Nothing drives (.*), so (?:it reads|they read) X, never 0/.exec(warning.message) || ['', warning.message];
+					return named + ", shows " + warning.elements.join(' ');
+				};
+				const drive = (sheet, instance, name) => {
+					const [x, y] = pin(instance, name);
+					add(sheet, "logic_input", x - 4, y);
+				};
+
+				const project = circuit.empty();
+				const pair = define(project, "B1", "Pair", (sheet) => {
+					const [a, b, y] = parts.terminals(add(sheet, "logic_and", 10, 0));
+					port(sheet, 'A', "input", ...a);
+					port(sheet, 'B', "input", ...b);
+					port(sheet, 'Y', "output", ...y);
+				});
+				const first = add(project, pair, 20, 0);
+				checks.push(same("One instance", told(project), "X1's inputs A and B, shows X1"));
+				drive(project, first, 'A');
+				drive(project, first, 'B');
+				checks.push(same("With both driven", told(project), "nothing"));
+				add(project, pair, 40, 0);
+				checks.push(same("And a second instance, open", told(project), "X2's inputs A and B, shows X2"));
+
+				// In a block around it, A comes out as P and B does not; an OR there has one input on B's wire and one on nothing.
+				const nest = define(project, "B2", "Nest", (sheet) => {
+					const inner = add(sheet, pair, 20, 0);
+					port(sheet, 'P', "input", ...pin(inner, 'A'));
+					join(sheet, "INSIDE", pin(inner, 'B'), parts.terminals(add(sheet, "logic_or", 20, 20))[0]);
+				});
+				project.parts.splice(0, project.parts.length);
+				add(project, nest, 0, 0);
+				add(project, nest, 20, 0);
+				checks.push(same("Two instances of a block with a block in it", told(project), "X1's input P, X1.X1's input B, X1.U1's inputs A and B and X2's input P, shows X1 X1.X1 X1.U1 X2"));
+
+				// A memory that runs as its behavior is one part: of the two bits of its address, A0 is driven outside.
+				const some = circuit.empty();
+				const split = define(some, "B1", "Split", (sheet) => {
+					const memory = add(sheet, "library:ram", 40, 0);
+					memory.level = "behavior";
+					const [bus, low, high] = parts.terminals(add(sheet, "bus_splitter", 0, 0, 0, { values: { width: 2 } }));
+					join(sheet, "ADDRESS[1..0]", bus, pin(memory, "A[1..0]"));
+					port(sheet, "A0", "input", ...low);
+					port(sheet, "A1", "input", ...high);
+				});
+				drive(some, add(some, split, 0, 0), "A0");
+				checks.push(same("One bit of two driven", told(some), "X1's input A1 and X1.X1's inputs WE and D[3..0], shows X1 X1.X1"));
+
+				// Y only shows what is on that wire, so nothing outside is told to drive it.
+				const other = circuit.empty();
+				const blind = define(other, "B1", "Blind", (sheet) => {
+					const [a, , y] = parts.terminals(add(sheet, "logic_and", 10, 0));
+					port(sheet, 'Y', "output", ...a);
+					port(sheet, 'Q', "output", ...y);
+				});
+				add(other, blind, 0, 0);
+				checks.push(same("A wire that comes out at an output", told(other), "X1.U1's inputs A and B, shows X1.U1"));
+
+				const switched = circuit.empty();
+				add(switched, "dc_voltage", 0, 0, 1, { values: { voltage: 5 } });
+				add(switched, "ground", 0, 4);
+				add(switched, "power", 0, 0, 0, { name: "VCC" });
+				const shell = define(switched, "B1", "Shell", (sheet) => {
+					const gate = add(sheet, "library:cmos_nand", 20, 0);
+					gate.level = "switch";
+					port(sheet, 'P', "input", ...pin(gate, 'A'));
+					add(sheet, "power", ...pin(gate, "VDD"), 0, { name: "VCC" });
+					add(sheet, "ground", ...pin(gate, "GND"));
+				});
+				add(switched, shell, 20, 0);
+				checks.push(same("Transistors that run as switches", told(switched), "X1's input P and X1.X1's input B, shows X1 X1.X1"));
 				return checks;
 			}
 		},

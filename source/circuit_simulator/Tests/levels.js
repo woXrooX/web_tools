@@ -63,6 +63,8 @@ function tests(lookup) {
 				for (const type of blocks.library_types()) {
 					const project = circuit.empty();
 					const block = blocks.library(type);
+					project.blocks = blocks.library_blocks(type);
+					blocks.bind(project.blocks);
 					for (const { key, label, problem } of levels.of(project, block)) {
 						const { state } = problem ? { state: problem } : levels.state(project, block, key);
 						if (state === "passed") passed++;
@@ -70,10 +72,12 @@ function tests(lookup) {
 						else found.push(block.name + ", " + label.toLowerCase() + ": " + state);
 					}
 				}
-				checks.push(same("Levels that passed", passed, 25));
+				checks.push(same("Levels that passed", passed, 52));
 				checks.push(same("Chips with nothing to compare", memories.join(", "), "74F189, 28C16"));
-				checks.push(same("The rest", found.join(' '), "CMOS transmission gate, gate level: It has a pin that works both ways, and timing tables hold one way only."));
-				const again = [["cmos_inverter", "switch"], ["cmos_inverter", "gate"], ["74ls00", "behavior"], ["74ls161", "behavior"], ["74ls283", "behavior"], ["74hc595", "behavior"]];
+				const both = "It has a pin that works both ways, and timing tables hold one way only.";
+				const none = "It runs from timing tables, and this block has none yet: press Measure it, then Make timing tables.";
+				checks.push(same("The rest", found.join(' '), "CMOS transmission gate, gate level: " + both + " CMOS full adder, gate level: " + none + " CMOS D latch, gate level: " + none + " CMOS D flip-flop, gate level: " + none + " SRAM cell, gate level: " + both + " Clock module, gate level: It holds parts of the gate level, which have times of their own: timing tables are made of transistors."));
+				const again = [["cmos_inverter", "switch"], ["cmos_inverter", "gate"], ["74ls00", "behavior"], ["74ls161", "behavior"], ["74ls283", "behavior"], ["74hc595", "behavior"], ["full_adder", "behavior"], ["counter", "behavior"], ["ram", "behavior"]];
 				for (const [id, key] of again) {
 					const kept = shipped.checks[id][key];
 					const { check: made } = levels.finish(levels.check(circuit.empty(), "library:" + id, key));
@@ -81,7 +85,9 @@ function tests(lookup) {
 					const counts = ({ print, steps, compared, unknown, open, passed: right }) => [print, steps, compared, unknown, open, right].join(' ');
 					checks.push(same(label, counts(made), counts(kept)));
 					const difference = ({ delay }) => delay.above - delay.below;
-					checks.push(near(label + ": its largest difference in delay", difference(made), difference(kept), 1e-11, "second"));
+					if (kept.delay) checks.push(near(label + ": its largest difference in delay", difference(made), difference(kept), 1e-11, "second"));
+					// A text without times runs with those that the check measured.
+					else checks.push(same(label + ": the delays that it measured", JSON.stringify(made.delays) === JSON.stringify(kept.delays) ? "the same" : "others", "the same"));
 				}
 				return checks;
 			}

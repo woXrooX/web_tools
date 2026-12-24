@@ -66,7 +66,7 @@ class Levels {
 		}
 	};
 
-	// What the circuit in a block is called when there is nothing in it.
+	// What the circuit in a block is called where there is nothing in it, or both transistors and gates.
 	static #as_drawn = "As drawn";
 
 	// The most inputs with which every change of one is tried in every state of the others, with voltages and without.
@@ -88,6 +88,8 @@ class Levels {
 
 	// Delays that differ by less, in seconds, are called the same: the logic counts in picoseconds (Logic.js).
 	static #same = 1e-11;
+	// What an output's change is called among the delays of a program (Behavior.js), in the order in which they are written.
+	static #changes = ["rise", "fall", "off_high", "off_low"];
 
 	// Goes up when the engines change what a level does, so that checks made before no longer count.
 	static #version = 1;
@@ -103,7 +105,7 @@ class Levels {
 	// What the page calls the circuit as it is drawn: by what is in it.
 	static drawn_label(project, block) {
 		const { analog, logic } = this.#parts_in(project, block);
-		return analog ? "Transistors" : logic ? "Gates" : this.#as_drawn;
+		return analog === logic ? this.#as_drawn : analog ? "Transistors" : "Gates";
 	}
 
 	static label(key) {
@@ -121,7 +123,8 @@ class Levels {
 	static number(project, part) {
 		const running = this.running(part);
 		if (running) return { switch: 2, gate: 3, behavior: 4 }[running];
-		const { analog, logic } = this.#parts_in(project, Blocks.of(project, part) || Blocks.library(part.type));
+		const own = Blocks.of(project, part);
+		const { analog, logic } = own ? this.#parts_in(project, own) : this.#parts_in({ blocks: Blocks.library_blocks(part.type) }, Blocks.library(part.type));
 		return logic && !analog ? 3 : 1;
 	}
 
@@ -309,7 +312,7 @@ class Levels {
 			}
 			if (!check.compared) return { problem: "None of its outputs ever had a value, so there was nothing to compare." };
 			check.passed = true;
-			if (!work.timed) check.delays = Array.from(measured.values());
+			if (!work.timed) check.delays = this.#listed(measured);
 			return { check: check };
 		}
 		catch (error) {
@@ -381,9 +384,17 @@ class Levels {
 		const checks = [];
 		for (const type of Blocks.library_types()) {
 			const project = Circuit.empty();
+			project.blocks = Blocks.library_blocks(type);
 			const block = Blocks.library(type);
+			// The clock module's: nothing outside sets an oscillator (Modules.js).
+			if (!block.vectors) continue;
 			const levels = this.is_drawn(project, block) ? [{ key: null, label: this.drawn_label(project, block) }] : [];
-			for (const level of this.of(project, block))
+			// The page's own definitions stay bound between two steps.
+			const all = Blocks.aside(() => {
+				Blocks.bind(project.blocks);
+				return this.of(project, block);
+			});
+			for (const level of all)
 				if (!level.problem) levels.push(level);
 			for (const { key, label } of levels) {
 				const { result, problem } = yield* this.test(project, type, key);
@@ -519,6 +530,18 @@ class Levels {
 		}
 	}
 
+	// The measured delays as a file gives them back (#clean_check): each entry's times in one order, whichever was seen first.
+	static #listed(measured) {
+		const listed = [];
+		for (const { from, to, list } of measured.values()) {
+			const times = {};
+			for (const way of this.#changes)
+				if (list[0][way]) times[way] = list[0][way];
+			listed.push({ from: from, to: to, list: [times] });
+		}
+		return listed;
+	}
+
 	static #clean_check(given) {
 		const whole = (value) => Number.isSafeInteger(value) && value >= 0 ? value : 0;
 		const number = (value) => Number.isFinite(value) ? value : null;
@@ -534,7 +557,7 @@ class Levels {
 			for (const item of delays) {
 				if (!item || !Array.isArray(item.from) || !Array.isArray(item.to) || !Array.isArray(item.list) || !item.list[0]) return null;
 				const entry = { from: [whole(item.from[0])], to: [whole(item.to[0])], list: [{}] };
-				for (const way of ["rise", "fall", "off_high", "off_low"]) {
+				for (const way of this.#changes) {
 					const times = item.list[0][way];
 					if (Array.isArray(times) && Number.isFinite(times[0]) && times[0] >= 0) entry.list[0][way] = [times[0], times[0]];
 				}

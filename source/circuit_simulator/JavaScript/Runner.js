@@ -66,17 +66,17 @@ class Runner {
 		return this.#pending > 0;
 	}
 
-	// A new circuit: a new generation, so answers about the old one are dropped. probes: [{ id, terms }]; limits: the ratings to watch, Circuit.limits' (Simulation.js).
-	static load(netlist, options, max_step, probes, limits) {
+	// A new circuit: a new generation, so answers about the old one are dropped. probes: [{ id, terms }]; limits: the ratings to watch, Circuit.limits'; clock: the clock to count, as Clocks.source gives it, or null (Simulation.js).
+	static load(netlist, options, max_step, probes, limits, clock) {
 		this.generation++;
 		this.#pending = 1;
-		this.#send({ type: "load", generation: this.generation, netlist: netlist, options: options, max_step: max_step, probes: probes, limits: limits });
+		this.#send({ type: "load", generation: this.generation, netlist: netlist, options: options, max_step: max_step, probes: probes, limits: limits, clock: clock });
 	}
 
-	// Solves forward to circuit time until, within budget milliseconds of the solving thread's time.
-	static advance(until, budget) {
+	// Solves forward to circuit time until, within budget milliseconds of the solving thread's time, with this largest step; clocks: the clock's count at which it ends (roadmap step 7.2), or null.
+	static advance(until, budget, max_step, clocks = null) {
 		this.#pending++;
-		this.#send({ type: "advance", generation: this.generation, until: until, budget: budget });
+		this.#send({ type: "advance", generation: this.generation, until: until, budget: budget, max_step: max_step, clocks: clocks });
 	}
 
 	// A switch moves, a breakpoint. waits: at the circuit time that the next advance asks for, as while the circuit runs, else at the present one (Simulation.js).
@@ -96,6 +96,11 @@ class Runner {
 	// The ratings to watch from now on (roadmap step 5.3): Circuit.limits', after a value they depend on changed or a damaged part was replaced.
 	static set_limits(limits) {
 		this.#send({ type: "limits", generation: this.generation, limits: limits });
+	}
+
+	// The clock whose edges are counted from now on (roadmap step 7.2), as Clocks.source gives it, or null for none.
+	static set_clock(source) {
+		this.#send({ type: "clock", generation: this.generation, source: source });
 	}
 
 	// Nothing to simulate any more: drops the engine and every answer still on its way.

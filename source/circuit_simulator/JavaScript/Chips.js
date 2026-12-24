@@ -30,7 +30,7 @@ class Chips {
 	/*
 		The chips: { id, name, words, about, source, pins, rows, left, right, draw, note, behavior, vectors }. pins: the ports in the order
 		of the package's pins, NC for one that is joined to nothing; rows: the distance of its two rows, in holes. left, right: the pins on each side of
-		the symbol from the top, a dot for a place that stays free. draw: draws its gates with a pen (#Pen), or null for one without a
+		the symbol from the top, a dot for a place that stays free. draw: draws its gates with a pen (Pen.js), or null for one without a
 		logic diagram; note: what is said beside them.
 	*/
 	static #list = [
@@ -873,131 +873,13 @@ class Chips {
 	// What a chip's ports do whose datasheet has no logic diagram: the note on its empty sheet.
 	static #undrawn = "The datasheet has a block diagram and no logic diagram,\nso the chip is what its behavior says, and nothing is drawn here.";
 
-	/*
-		A sheet while it is drawn: its parts and its wires, as Circuit.sheet takes them. A gate's times are in nanoseconds. What draws
-		one with an output returns the point where that is.
-	*/
-	static #Pen = class {
-		/////////////////////////// Object
-
-		/////////// Variables
-
-		parts = [];
-		wires = [];
-
-
-		/////////// APIs
-
-		// Ports, their points at (x, y): one that something comes in by at the left, with a wire to the right as far as an x, one that something goes out by at the right, with a wire from a point.
-		input(name, x, y, to = null) {
-			this.parts.push(["port", x, y, 2, { direction: "input" }, name]);
-			if (to !== null) this.wire([x, y], [to, y]);
-		}
-
-		output(name, x, y, from = null) {
-			this.parts.push(["port", x, y, 0, { direction: "output" }, name]);
-			if (from) this.wire(from, [x, y]);
-		}
-
-		both(name, x, y, rotation) {
-			this.parts.push(["port", x, y, rotation, { direction: "both" }, name]);
-		}
-
-		supply(x, y) {
-			this.parts.push(["port", x, y, 3, { direction: "power" }, "VCC"], ["port", x, y + 4, 1, { direction: "ground" }, "GND"]);
-		}
-
-		// A net's name at a point, written to its left (2), to its right (0) or below it (1).
-		label(name, x, y, rotation = 2) {
-			this.parts.push(["net_label", x, y, rotation, null, name]);
-		}
-
-		wire(...points) {
-			this.wires.push(points);
-		}
-
-		// A wire straight down past each of some heights.
-		rail(x, ...heights) {
-			this.wire([x, Math.min(...heights)], [x, Math.max(...heights)]);
-		}
-
-		// Gates: and, nand, or, nor, xor, with their inputs two apart around y.
-		gate(kind, inputs, x, y, rise, fall) {
-			this.#part("logic_" + kind, x, y, { inputs: inputs }, { rise: rise, fall: fall });
-			return [x + 6, y];
-		}
-
-		not(x, y, rise, fall) {
-			this.#part("logic_not", x, y, {}, { rise: rise, fall: fall });
-			return [x + 4, y];
-		}
-
-		buffer(x, y, rise, fall) {
-			this.#part("logic_buffer", x, y, {}, { rise: rise, fall: fall });
-			return [x + 4, y];
-		}
-
-		// A buffer that drives while the net enable is 1.
-		tristate(x, y, enable, rise, fall) {
-			this.#part("logic_tristate", x, y, {}, { rise: rise, fall: fall });
-			this.label(enable, x + 2, y + 2, 1);
-			return [x + 4, y];
-		}
-
-		// The same the other way round, from right to left, its input at (x + 4, y).
-		tristate_back(x, y, enable, rise, fall) {
-			this.#part("logic_tristate", x + 4, y, {}, { rise: rise, fall: fall }, true);
-			this.label(enable, x + 2, y + 2, 1);
-			return [x, y];
-		}
-
-		// Flip-flops. clock and reset: the nets that these pins are on, by their names; reset is null for one without. Returns where Q and its complement are.
-		d_flipflop(x, y, clock, reset, times) {
-			this.#part("logic_d_flipflop", x, y, { controls: reset ? "reset" : "none" }, times);
-			this.label(clock, x, y + 2);
-			if (reset) this.label(reset, x + 3, y + 4, 1);
-			return { q: [x + 6, y], nq: [x + 6, y + 2] };
-		}
-
-		jk_flipflop(x, y, times) {
-			this.#part("logic_jk_flipflop", x, y, { controls: "reset" }, times);
-			return { q: [x + 6, y], nq: [x + 6, y + 4] };
-		}
-
-		/*
-			Wires from some points, one below the other, to the inputs of a gate at (x, y), as many: each with one step, so that none lies on
-			another. The outermost ones step last.
-		*/
-		gather(points, x, y) {
-			for (const [index, [from, height]] of points.entries()) {
-				const to = y + 2 * index - points.length + 1;
-				if (height === to) {
-					this.wire([from, height], [x, to]);
-					continue;
-				}
-				const step = x - 1 - (height < to ? index : points.length - 1 - index);
-				this.wire([from, height], [step, height], [step, to], [x, to]);
-			}
-		}
-
-
-		/////////// Helpers
-
-		#part(type, x, y, values, times, flip = false) {
-			const seconds = { timing: "own" };
-			// 9 ns is 9e-9, and not 9 times 1e-9, which is a little more.
-			for (const [key, value] of Object.entries(times)) seconds[key] = Number(value + "e-9");
-			this.parts.push([type, x, y, 0, Object.assign(seconds, values), null, flip]);
-		}
-	};
-
 
 	//// Static initialization blocks
 
 	// The picker's chips, once, with the checks of their behaviors (LevelChecks.js).
 	static {
 		for (const chip of this.#list) {
-			const pen = new this.#Pen();
+			const pen = new Pen();
 			const [left, right] = [chip.left.split(' '), chip.right.split(' ')];
 			if (chip.draw) chip.draw(pen);
 			else this.#draw_ports(pen, left, right);

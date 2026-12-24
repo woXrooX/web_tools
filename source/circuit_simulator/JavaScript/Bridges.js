@@ -181,7 +181,7 @@ class Bridges {
 		if (part.values.resistance) return { resistance: part.values.resistance, weak: part.values.resistance };
 		if (GateBlocks.runs(part)) return GateBlocks.way(part, pin);
 		if (BehaviorBlocks.runs(part)) return BehaviorBlocks.way(part, pin, supply);
-		const { points, high, low } = this.output(Parts.types[part.type].card || "nand", part.values.timing === "maximum" ? "maximum" : "typical");
+		const { points, high, low } = this.output(LogicParts.card(part) || "nand", part.values.timing === "maximum" ? "maximum" : "typical");
 		const resistance = (this.between(points, high, supply) + this.between(points, low, supply)) / 2;
 		return { resistance: resistance, weak: resistance };
 	}
@@ -197,7 +197,7 @@ class Bridges {
 		const nodes = [bridge.node, bridge.supply.node, 0];
 		if (bridge.role === "pull") return { id: bridge.id, kind: "resistor", nodes: [bridge.node, part.values.way === "up" ? bridge.supply.node : 0], resistance: part.values.resistance, pull: true };
 		if (bridge.role === "in") return { id: bridge.id, kind: "logic_input", nodes: nodes, capacitance: Models.logic.levels.input_capacitance, levels: bridge.levels || this.levels };
-		return { id: bridge.id, kind: "logic_output", nodes: nodes, net: bridge.net, output: this.output(Parts.types[part.type].card || "nand", part.values.timing === "maximum" ? "maximum" : "typical") };
+		return { id: bridge.id, kind: "logic_output", nodes: nodes, net: bridge.net, output: this.output(LogicParts.card(part) || "nand", part.values.timing === "maximum" ? "maximum" : "typical") };
 	}
 }
 

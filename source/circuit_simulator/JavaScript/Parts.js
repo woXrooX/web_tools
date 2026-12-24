@@ -74,6 +74,9 @@
 	  below has them. checks says what one reading passes now; these say what no part comes back from.
 	- reading(part, measure, volts, elements): for a part of more than two terminals, its reading from its elements' measurements
 	  (measure(id) gives an element's { voltage, current, power }, or null for one left out); see reading below.
+	- clock(part, elements): for a part that can be the circuit's clock (roadmap step 7.2, Clocks.js), from its values and its elements in the netlist, { terminal, ground, supply, swing, period, automatic }: the terminal that is its output, and,
+	  where that has a voltage, the terminals of its ground and of its supply, or its swing's two voltages; its period in seconds, or null for one that only a run shows; and
+	  whether the tool takes it by itself.
 	- leads(part): for such a part, where current dots run: [{ terminal, points }], each from its terminal into the
 	  symbol, in the part's frame. A two-terminal part has body instead.
 	- wiper: for a part with a wiper the board can drag (roadmap step 2.6): { key, body: [from, to], tip, tail }, its
@@ -157,6 +160,8 @@ class Parts {
 		{ key: "controlled", label: "Controlled sources", icon: "vcvs" },
 		{ key: "blocks", label: "Blocks", icon: "port" },
 		{ key: "logic", label: "Logic", icon: "logic_nand" },
+		{ key: "arithmetic", label: "Arithmetic and selection", icon: "logic_xor" },
+		{ key: "memory", label: "Memory and counters", icon: "logic_d_flipflop" },
 		{ key: "signals", label: "Logic inputs and displays", icon: "logic_input" },
 		{ key: "chips", label: "Chips", icon: "timer_tlc555" }
 	];
@@ -439,6 +444,7 @@ class Parts {
 			],
 			about: ["Ideal pulse source, SPICE's PULSE: low, then a linear rise to high, the high time, a linear fall, repeated every period. + is the first terminal.", "Rise and fall times are settings of the generator; they must be above zero, as every real edge takes time."],
 			valid: (values) => values.rise + values.width + values.fall <= values.period ? null : "Rise time, high time and fall time must fit in one period.",
+			clock: (part) => ({ terminal: 0, ground: 1, swing: [Math.min(part.values.low, part.values.high), Math.max(part.values.low, part.values.high)], period: part.values.period, automatic: false }),
 			elements: (part, nodes) => [{ id: part.id, kind: "source", type: "voltage", nodes: nodes, waveform: { shape: "pulse", v1: part.values.low, v2: part.values.high, delay: part.values.delay, rise: part.values.rise, fall: part.values.fall, width: part.values.width, period: part.values.period } }],
 			symbol: () => Parts.#source_symbol().concat([{ wave: "pulse" }, { text: '+', at: [0.75, -0.55] }])
 		},
@@ -849,6 +855,13 @@ class Parts {
 			model: "TLC555",
 			pins: ["Ground", "Trigger", "Output", "Reset", "Control", "Threshold", "Discharge", "Supply"],
 			across: { pins: [7, 0], label: "Supply", text: "its supply pin minus its ground pin" },
+			clock: (part, elements) => {
+				// Only as an oscillator, which its formulas tell (Circuit.js): as a one-shot it gives a pulse when something else asks for one.
+				let repeats = false;
+				for (const { design } of elements)
+					if (design && design.frequency > 0) repeats = true;
+				return { terminal: 2, ground: 0, supply: 7, period: null, automatic: repeats };
+			},
 			terminals: [[4, 9], [0, 6], [8, 2], [5, -1], [8, 6], [0, 4], [0, 2], [3, -1]],
 			box: [0, -1, 8, 9],
 			caption: [6.8, -0.9],

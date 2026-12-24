@@ -212,6 +212,8 @@ class Engine {
 	min_step = 0;
 	// Two moments closer than this are one breakpoint (#breakpoint_after).
 	min_break = 0;
+	// Where advance ends at the latest, landing on it exactly: a circuit time, or Infinity. It may be set from on_sample, as run control does at a clock's edge (Simulation.js, roadmap step 7.2).
+	stop = Infinity;
 	// Counts for the statistics panel and Tests/bench.js. smallest_step: the shortest accepted time step, in seconds.
 	stats = { accepted: 0, rejected: 0, iterations: 0, failed_newton: 0, rings: 0, smallest_step: Infinity };
 	on_sample = null;
@@ -485,16 +487,21 @@ class Engine {
 		max_step bounds the step for drawing; the truncation error decides it below that.
 	*/
 	start_transient(max_step) {
-		this.max_step = max_step;
-		this.min_step = max_step * Engine.#shortest_step;
-		this.min_break = max_step * 1e-9;
+		this.set_max_step(max_step);
 		this.step = max_step / 10;
 		this.#history = [this.step, this.step, this.step];
 	}
 
+	// Another largest step from the next time point on, as where the speed changes while it runs (roadmap step 7.2): what was solved so far stays as it is.
+	set_max_step(max_step) {
+		this.max_step = max_step;
+		this.min_step = max_step * Engine.#shortest_step;
+		this.min_break = max_step * 1e-9;
+	}
+
 	/*
-		Solves forward in circuit time until now reaches until (the last time point may pass it), or until the wall clock
-		passes deadline (performance.now() milliseconds), checked before each time point. The time points themselves
+		Solves forward in circuit time until now reaches until (the last time point may pass it) or stop, or until the wall
+		clock passes deadline (performance.now() milliseconds), checked before each time point. The time points themselves
 		never look at until or deadline. Returns { ok, time } or { ok: false, message }.
 	*/
 	advance(until, deadline = Infinity) {
@@ -502,7 +509,7 @@ class Engine {
 		if (!this.#ready) return this.#fail("No operating point yet.");
 		this.mode = "tran";
 		this.starting = false;
-		while (this.now < until) {
+		while (this.now < until && this.now < this.stop) {
 			if (deadline !== Infinity && performance.now() > deadline) break;
 			const result = this.#time_point();
 			if (!result.ok) return result;
@@ -813,6 +820,7 @@ class Engine {
 			if (device.breakpoint_after) next = Math.min(next, device.breakpoint_after(time));
 		for (const scheduled of this.#scheduled)
 			if (scheduled > time) next = Math.min(next, scheduled);
+		if (this.stop > time) next = Math.min(next, this.stop);
 		if (this.coupling) next = Math.min(next, this.coupling.breakpoint_after(time));
 		return next;
 	}

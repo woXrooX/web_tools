@@ -624,7 +624,8 @@ class Builder {
 			App.changed("edit");
 			return;
 		}
-		if (action.kind === "press" && Editor.tap_opens(action.item, action.client)) return;
+		// A tap on a lead selects its part, so it is one on the part, and a second one opens an instance of a block.
+		if ((action.kind === "press" || action.kind === "lead") && Editor.tap_opens(action.item, action.client)) return;
 		if (action.caption) {
 			Editor.select([action.item]);
 			if (action.caption.key) App.edit_value(action.item, action.caption.key, "breadboard");

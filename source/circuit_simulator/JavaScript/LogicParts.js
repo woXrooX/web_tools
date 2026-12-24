@@ -9,7 +9,7 @@
 	  each pin's bits, the least significant first; heard: the nets that its inputs are on, which differ from those where a pin works both ways.
 	- widths(part): how many bits each pin has, 0 for any; joins(part): what a splitter joins, [[pin, bit, other pin, its
 	  bit]] (both in Buses.js).
-	- card: whose times it has, a key of Models.logic.parts.
+	- card: whose times it has, a key of Models.logic.parts; a gate with more than two inputs has others (card).
 	- screen(part, live): what an input or a display shows on the breadboard, where it is a box (Bodies.js).
 	They add nothing to the analog engine by themselves. Where a pin meets a net with a voltage, Circuit.compile puts a
 	bridge between the two (Bridges.js, roadmap step 6.5; netlist below).
@@ -75,12 +75,25 @@ class LogicParts {
 	/////////// APIs
 
 	/*
+		Whose times a part has, a key of Models.logic.parts: its type's, and for a gate with more than two inputs, which is slower, those of the smallest chip that
+		has as many (Models.logic.wide), or of the largest where none has.
+	*/
+	static card(part) {
+		let { card } = Parts.types[part.type];
+		const { inputs = 2 } = part.values;
+		for (const [most, wide] of inputs > 2 ? Models.logic.wide[card] || [] : []) {
+			card = wide;
+			if (most >= inputs) break;
+		}
+		return card;
+	}
+
+	/*
 		A part's times as Logic.js takes them ({ points, range, delays, limits, slope }), from the values it is set to: its card's,
 		at the supply voltages the datasheet gives them for, or its own, the same at any voltage.
 	*/
 	static timing(part) {
-		const definition = Parts.types[part.type];
-		const card = Models.logic.parts[definition.card];
+		const card = Models.logic.parts[this.card(part)];
 		const { values } = part;
 		const own = values.timing === "own";
 		const delays = {};
@@ -136,8 +149,8 @@ class LogicParts {
 		elements: Map(part id -> its bridges, elements of the analog engine), each on a net of the logic of its own; sources:
 		the ideal supplies that had to go in, as elements; pins: Map(part id -> for each pin { role, nets, nodes, bridges },
 		a list by its bits each, -1 or null for none); nets: Map(root -> its logic net); supplies: [{ name, root, node, implied,
-		drawn }], implied when no source drives it, drawn when parts with voltages are on it; supply_of: Map(part id -> its supply); undriven: [{ part, pin, name }],
-		the inputs of gates and latches on a wire that nothing drives; unsupplied: Set(the instances that run as switches and have no supply);
+		drawn }], implied when no source drives it, drawn when parts with voltages are on it; supply_of: Map(part id -> its supply); undriven: [{ part, pin, name, nets }],
+		the inputs of gates and latches on a wire that nothing drives, nets those of its bits that are; unsupplied: Set(the instances that run as switches and have no supply);
 		pinned: Set(the ids of the instances that a pin of theirs supplies, which carries what their bridges take); levels: Map(node -> the levels that its net is read by,
 		those of a part on it whose family is not 74HC).
 	*/
@@ -272,7 +285,7 @@ class LogicParts {
 				else if (definition.card && outputs.size) {
 					const leads = [];
 					for (const output of element.outputs) leads.push(outputs.has(output));
-					element.leads = Bridges.leads(definition.card, part.values.timing === "maximum" ? "maximum" : "typical", leads);
+					element.leads = Bridges.leads(this.card(part), part.values.timing === "maximum" ? "maximum" : "typical", leads);
 				}
 				parts.push(element);
 			}
@@ -316,9 +329,10 @@ class LogicParts {
 			if (!Parts.types[part.type].card && !BehaviorBlocks.runs(part)) continue;
 			const names = Parts.pin_names(part);
 			for (const [index, { role, nets: bits }] of pins.get(part.id).entries()) {
-				let open = false;
-				for (const net of role === "in" ? bits : []) open = open || !driven.has(net);
-				if (open) undriven.push({ part: part.id, pin: index, name: names[index] });
+				const open = [];
+				for (const net of role === "in" ? bits : [])
+					if (!driven.has(net)) open.push(net);
+				if (open.length) undriven.push({ part: part.id, pin: index, name: names[index], nets: open });
 			}
 		}
 		if (switches) {
@@ -587,7 +601,9 @@ class LogicParts {
 	}
 
 	static #source(card) {
-		return "The tables of IEEE Std 1164 (package STD_LOGIC_1164 of IEEE Std 1076-2008). Times: " + Models.logic.parts[card].source;
+		let text = "The tables of IEEE Std 1164 (package STD_LOGIC_1164 of IEEE Std 1076-2008). Times: " + Models.logic.parts[card].source;
+		for (const [inputs, wide] of Models.logic.wide[card] || []) text += "; with " + inputs + " inputs, " + Models.logic.parts[wide].source;
+		return text;
 	}
 
 	// What a gate-level part is and leaves out: its function, then its times and what no gate-level model has.
@@ -596,8 +612,19 @@ class LogicParts {
 			text,
 			"Its values are IEEE 1164's: 0, 1, X for unknown and Z for not driven. An input on a wire that nothing drives reads X, never 0: a floating CMOS input has no level of its own.",
 			this.timing_text(card),
+			...this.#wide_lines(card),
 			"Not modeled at the gate level: how a delay follows the load and the input's slope (characterize a block of transistors for that), temperature, supply current, glitches shorter than the delay."
 		];
+	}
+
+	// Whose times a gate has with more than two inputs, a line, where chips have such gates.
+	static #wide_lines(card) {
+		const { parts, points, wide } = Models.logic;
+		if (!wide[card]) return [];
+		const line = [];
+		for (const [inputs, key] of wide[card]) line.push((line.length ? ", with " : "With ") + inputs + " inputs they are those of the " + parts[key].name + ", ", { value: parts[key].typical.data[1], unit: "second" });
+		line.push(" at ", { value: points[1], unit: "volt" }, ". Where no chip has as many, those of the next one that has more, or else of the one with the most: made of several chips it is slower.");
+		return [line];
 	}
 
 	static #roles(inputs, outputs) {
@@ -855,6 +882,7 @@ class LogicParts {
 			valid: (values) => 1 / values.frequency * Math.min(values.duty, 100 - values.duty) / 100 < 1e-12 ? "Each half of its period must be 1 ps or longer." : null,
 			terminals: () => [[4, 0]],
 			pins: () => ['Y'],
+			clock: (part) => ({ terminal: 0, period: 1 / part.values.frequency, automatic: true }),
 			box: [0.8, -1, 4, 1],
 			caption: [2, -1.45],
 			caption_parts: (part) => [{ text: Units.format(part.values.frequency, "hertz"), key: "frequency" }],

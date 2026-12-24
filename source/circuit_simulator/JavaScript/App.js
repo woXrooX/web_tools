@@ -3,7 +3,7 @@
 	and fills the surfaces over the board.
 
 	Layout (roadmap step 2.7). The board fills the window. A few controls are always there, each in a fixed place: the
-	circuit's name with undo and redo (top left), run or pause, reset, the time and the speed (top middle, with the
+	circuit's name with undo and redo (top left), run or pause, reset, one clock where the circuit has a clock, the time and the speed (top middle, with the
 	status pill under them while there is something to report), ⋯ (top right), the tools with + for parts and which view shows under them (left edge),
 	and zoom, Fit, Voltages, Current and the scope (bottom right). Everything else is a surface (Surfaces.js) that
 	opens from what it belongs to: + or / the parts (left), the selection the selection's panel and the measure tool
@@ -30,10 +30,11 @@
 	Simulation lifecycle. The engine runs in a background worker, or on the page when no worker can start (Runner.js), and
 	answers with snapshots of its results (Simulation.js); this file never holds the engine itself.
 	- Every edit compiles the document (Circuit.compile) and checks its structure (Topology.check), then loads the netlist into the simulation, which solves its DC operating point: the circuit as if it had been powered forever. That is t = 0. Until its snapshot arrives, the readout says it is solving.
-	- Except, once circuit time has passed t = 0 (roadmap step 2.6): an edit that changes only values (Engine.changes: a wiper turned, a resistance, a capacitance, a source's voltage) is a breakpoint, as a switch's move is. The circuit is checked again as a transient and goes on from its present state with the new values (Runner.set_values; each device's physics of the instant is in Devices.js). While paused, the new values, as a switch's move, act when it runs, and the readout says so. Any other edit, or one at t = 0, before any time has passed, loads the circuit again from its new operating point. Reset always does.
-	- While running, the simulation is asked for rate times the wall-clock time since the last request, within a budget of its thread's time, one request at a time, once per animation frame. In the worker, an answer that fell short of its request (the budget ran out) is followed by the next request at once, so a slow circuit keeps the worker busy without waiting for frames. When the engine cannot keep up, circuit time falls behind and the readout says so, with the rate actually reached. A hidden page asks for nothing. The physics never depends on the frame rate (protocol).
+	- Except, once circuit time has passed t = 0 (roadmap step 2.6): an edit that changes only values (Engine.changes: a wiper turned, a resistance, a capacitance, a source's voltage) is a breakpoint, as a switch's move is. The circuit is checked again as a transient and goes on from its present state with the new values (Runner.set_values; each device's physics of the instant is in Devices.js). While paused, the new values, as a switch's move, act when it runs, and the readout says so. Any other edit, or one at t = 0, before any time has passed, loads the circuit again from its new operating point. Reset always does. Another speed is no edit of the circuit: it goes on, with the largest time step that goes with it.
+	- While running, circuit time follows a line that goes on by rate times the wall-clock time (Pace.js): the simulation is asked for what is missing up to it (#pump), within a budget of its thread's time, one request at a time, once per animation frame. In the worker, an answer that fell short of its request (the budget ran out) is followed by the next request at once, so a slow circuit keeps the worker busy without waiting for frames. A stretch that takes longer than its time is made up for by those after it; when the engine cannot keep up, circuit time falls behind the wall clock for good, and the readout says so, with the rate actually reached. A hidden page asks for nothing. The physics never depends on the frame rate (protocol).
 	- Flipping a switch is a breakpoint; the circuit is checked again with the switch in its new position, as a transient (capacitors hold their charge), before the engine continues. While running, it moves at the circuit time that the next request asks for, not where the solver stands: an edge takes it longer than the quiet beside it, so presses would fall into edges far more often than a finger's do. Where the engine is far behind, it moves after a tenth of a second at the latest (Simulation.js). While paused it moves at the time shown.
 	- Live readings, the scope and the current dots come from the latest snapshot: readings and voltages at its time point, and every accepted time point since the one before for the scope.
+	- Run control (roadmap step 7.2): after every compile #find_clock finds the circuit's clock (Clocks.js), and the simulation counts its edges. One of them (run_clocks) or as many as the settings say (run_many_clocks) run as fast as this device can, not at the speed that is set, and it pauses there: #pump asks for the whole run, stretch after stretch, Simulation.js says where such a run ends, and #check_clock_run pauses it, also where no clock comes any more. A run that is over within #brief_run shows no Pause. The readout has the clocks so far while it is paused, and while it runs the clock's frequency in the circuit and beside it the real one (#real_clock). It keeps the room of its longest text (#keep_time_room), so that no button beside it moves while a circuit runs. The time's surface has the rest (#render_clock): which clock it is, which of its edges count, how many a second, which is another way to set the speed, and how many at once.
 
 	Circuits: the browser keeps many (Store.js), one open at a time. An edit saves the open one at once; panning, zooming
 	and typing a name save 300 ms after they stop; switching away, hiding the page or closing it saves at once. The circuit menu (its name, top left) renames, switches,
@@ -162,6 +163,8 @@ class App {
 		measure: "M418-340q25 25 63 23.5t55-27.5l169-253q9-14-2.5-25.5T677-625L424-456q-26 18-28.5 54.5T418-340ZM204-160q-22 0-40.5-9.5T134-198q-26-47-40-97.5T80-400q0-83 31.5-156T197-683q54-54 127-85.5T480-800q82 0 154 31t126 84.5q54 53.5 86 125T879-406q1 55-12.5 107.5T825-198q-11 19-29.5 28.5T755-160H204Z",
 		play: "M320-273v-414q0-17 12-28.5t28-11.5q5 0 10.5 1.5T381-721l326 207q9 6 13.5 15t4.5 19q0 10-4.5 19T707-446L381-239q-5 3-10.5 4.5T360-233q-16 0-28-11.5T320-273Z",
 		pause: "M640-200q-33 0-56.5-23.5T560-280v-400q0-33 23.5-56.5T640-760q33 0 56.5 23.5T720-680v400q0 33-23.5 56.5T640-200Zm-320 0q-33 0-56.5-23.5T240-280v-400q0-33 23.5-56.5T320-760q33 0 56.5 23.5T400-680v400q0 33-23.5 56.5T320-200Z",
+		// "step", for a run of one clock.
+		step: "M760-360q-51 0-85.5-34.5T640-480q0-51 34.5-85.5T760-600q51 0 85.5 34.5T880-480q0 51-34.5 85.5T760-360Zm-353-80H120q-17 0-28.5-11.5T80-480q0-17 11.5-28.5T120-520h287l-75-76q-11-11-11.5-27.5T332-652q11-11 28-11t28 11l144 144q12 12 12 28t-12 28L388-308q-12 12-28 11.5T332-309q-11-12-11.5-28t11.5-28l75-75Z",
 		restart: "M393-132q-103-29-168-113.5T160-440q0-57 19-108.5t54-94.5q11-12 27-12.5t29 12.5q11 11 11.5 27T290-586q-24 31-37 68t-13 78q0 81 47.5 144.5T410-209q13 4 21.5 15t8.5 24q0 20-14 31.5t-33 6.5Zm174 0q-19 5-33-7t-14-32q0-12 8.5-23t21.5-15q75-24 122.5-87T720-440q0-100-70-170t-170-70h-3l16 16q11 11 11 28t-11 28q-11 11-28 11t-28-11l-84-84q-6-6-8.5-13t-2.5-15q0-8 2.5-15t8.5-13l84-84q11-11 28-11t28 11q11 11 11 28t-11 28l-16 16h3q134 0 227 93t93 227q0 109-65 194T567-132Z",
 		verified: "m438-452-58-57q-11-11-27.5-11T324-508q-11 11-11 28t11 28l86 86q12 12 28 12t28-12l170-170q12-12 11.5-28T636-592q-12-12-28.5-12.5T579-593L438-452ZM326-90l-58-98-110-24q-15-3-24-15.5t-7-27.5l11-113-75-86q-10-11-10-26t10-26l75-86-11-113q-2-15 7-27.5t24-15.5l110-24 58-98q8-13 22-17.5t28 1.5l104 44 104-44q14-6 28-1.5t22 17.5l58 98 110 24q15 3 24 15.5t7 27.5l-11 113 75 86q10 11 10 26t-10 26l-75 86 11 113q2 15-7 27.5T802-212l-110 24-58 98q-8 13-22 17.5T584-74l-104-44-104 44q-14 6-28 1.5T326-90Z",
 		close: "M480-424 284-228q-11 11-28 11t-28-11q-11-11-11-28t11-28l196-196-196-196q-11-11-11-28t11-28q11-11 28-11t28 11l196 196 196-196q11-11 28-11t28 11q11 11 11 28t-11 28L536-480l196 196q11 11 11 28t-11 28q-11 11-28 11t-28-11L480-424Z",
@@ -202,16 +205,33 @@ class App {
 	static #toast_action = null;
 	static #editing_preview = false;
 	static #page_note_dismissed = false;
-	static #achieved = null;
+	// How a run at the set speed goes on, and the speed that it reaches (Pace.js), or null before its first frame.
+	static #pace = null;
+	// The time's longest text so far beside the run buttons, in letters (#keep_time_room), and where: the circuit, and the page's layout.
+	static #time_room = { place: '', letters: 0 };
 	static #live_fields = [];
 	static #hover_world = null;
 	// True from a load until its snapshot arrives.
 	static #loading = false;
 	// Element id to its index in the netlist the simulation holds, for reading its measurements.
 	static #element_index = new Map();
-	// The wall-clock time (ms) of the last advance request, and { from, elapsed, until } of the request on its way.
-	static #last_request = 0;
+	// The advance request on its way, { until, sent }: until which circuit time, and when it went out, in performance.now() milliseconds; or null.
 	static #request = null;
+	/*
+		Run control (roadmap step 7.2, Clocks.js): the circuit's clock, or null; what can be it; how it is counted, as text, as the simulation has it; and the request that was on its
+		way when that changed, whose answer still counts the clock before it.
+	*/
+	static clock = null;
+	static #clocks = [];
+	static #clock_text = "null";
+	static #clock_request = null;
+	/*
+		The run of a number of clocks that is on its way, or null: { count, target, begun, started, seen, waited, max_step }: how many clocks; the clock's count at which it ends, null
+		until it is asked for; the circuit time and the time of yours (ms) at which it began; the count when it was last looked at, and how many ms were solved since it grew; and its
+		largest time step. And the last one that took long enough to time: { count, seconds }.
+	*/
+	static #clock_run = null;
+	static #clock_ran = null;
 	// The part types placed last, newest first (Library.recent), kept under #recent_key.
 	static #recent = [];
 	static #recent_key = "web_tools.circuit_simulator.recent_parts";
@@ -246,7 +266,7 @@ class App {
 	// The value fields shown now (#value_field, #series_rows), each { sync } that shows its parts' values again; and the value editor on the board while it is open: { part, field, shown (its text when nobody types), session }.
 	static #value_views = [];
 	static #value_editing = null;
-	// What the simulation was loaded with (roadmap step 2.6): { options, max_step }, so an edit that changes neither goes on at a breakpoint (#update); null when nothing is loaded.
+	// What the simulation was loaded with (roadmap step 2.6), its engine options as text, so an edit that does not change them goes on at a breakpoint (#update), and its speed since; null when nothing is loaded.
 	static #loaded = null;
 	// True from values or a switch's move sent while paused until a stretch of circuit time asked for after it is solved: the readout says the change acts when it runs.
 	static #pending_values = false;
@@ -306,10 +326,12 @@ class App {
 
 	// Milliseconds of its thread's time the simulation may use per request: in the worker it never blocks the page; on the page it shares each frame with drawing.
 	static #budgets = { worker: 16, page: 12 };
-	// The longest wall-clock gap, in seconds, simulated in one request: after a pause or a hidden tab, time does not jump.
+	// The most seconds that the dots of the currents go on in one frame: after a hidden page they do not jump.
 	static #longest_gap = 0.1;
 	// Drawn points per wall-clock second at most: the largest time step is the rate divided by this.
 	static #points_per_second = 240;
+	// How long a run of a number of clocks may take before the controls show it, in milliseconds: one clock is over in a frame or two, and Run must not flash.
+	static #brief_run = 200;
 	// A snapshot whose last time step is less than this part of the circuit time of a second is inside an edge; the most milliseconds without a look at the ratings; and when that last was, with the warnings it gave, by part (#to_judge).
 	static #edge_step = 1e-4;
 	static #judge_gap = 1000;
@@ -324,7 +346,7 @@ class App {
 
 	// Builds the page, then opens the circuit that was opened last (#open_first).
 	static async start() {
-		for (const id of ["board", "bench", "viewport", "view_switch", "bench_empty", "bench_empty_text", "bench_empty_button", "bench_empty_more", "scope_box", "scope_canvas", "analyzer_box", "analyzer_canvas", "tool_grid", "add_button", "run_button", "reset_button", "time_button", "time_text", "status_pill", "menu_button", "readout", "empty", "empty_example", "undo_button", "redo_button", "view_pill", "zoom_out", "zoom_in", "zoom_label", "fit_button", "voltages_button", "dots_button", "scope_button", "sweep_button", "sweep_box", "sweep_setup", "sweep_plot", "sweep_canvas", "sweep_legend", "sweep_readout", "file_input", "validation_dialog", "validation_body", "validation_run", "validation_close", "validation_summary", "format_dialog", "format_text", "format_copy", "format_download", "format_close", "format_status", "circuit_button", "circuit_name", "toast", "toast_message", "toast_action", "shortcuts_dialog", "shortcuts_close", "value_editor", "value_label", "value_input", "value_error", "action_bar", "action_rotate", "action_flip_x", "action_flip_y", "action_turn", "action_off", "action_copy", "action_delete", "hint", "sheet_tabs", "place_left", "place_right", "place_bottom", "place_top_left", "place_top_right", "place_under_run", "sheet_path", "action_block", "action_open", "gate_box", "gate_setup", "gate_plot", "gate_canvas", "gate_legend", "gate_readout", "gate_results", "test_box", "test_text", "test_bar", "test_rows"])
+		for (const id of ["board", "bench", "viewport", "view_switch", "bench_empty", "bench_empty_text", "bench_empty_button", "bench_empty_more", "scope_box", "scope_canvas", "analyzer_box", "analyzer_canvas", "tool_grid", "add_button", "run_button", "reset_button", "clock_button", "time_button", "time_text", "status_pill", "menu_button", "readout", "empty", "empty_example", "undo_button", "redo_button", "view_pill", "zoom_out", "zoom_in", "zoom_label", "fit_button", "voltages_button", "dots_button", "scope_button", "sweep_button", "sweep_box", "sweep_setup", "sweep_plot", "sweep_canvas", "sweep_legend", "sweep_readout", "file_input", "validation_dialog", "validation_body", "validation_run", "validation_close", "validation_summary", "format_dialog", "format_text", "format_copy", "format_download", "format_close", "format_status", "circuit_button", "circuit_name", "toast", "toast_message", "toast_action", "shortcuts_dialog", "shortcuts_close", "value_editor", "value_label", "value_input", "value_error", "action_bar", "action_rotate", "action_flip_x", "action_flip_y", "action_turn", "action_off", "action_copy", "action_delete", "hint", "sheet_tabs", "place_left", "place_right", "place_bottom", "place_top_left", "place_top_right", "place_under_run", "sheet_path", "action_block", "action_open", "gate_box", "gate_setup", "gate_plot", "gate_canvas", "gate_legend", "gate_readout", "gate_results", "test_box", "test_text", "test_bar", "test_rows"])
 			this.#elements[id] = document.getElementById(id);
 		this.project = Circuit.empty();
 		this.document = Blocks.sheet(this.project, '');
@@ -385,6 +407,7 @@ class App {
 		this.#loose_wiring = null;
 		if (kind === "preview") {
 			this.#editing_preview = true;
+			this.#pace = null;
 			this.#junctions = null;
 			this.request_draw();
 			return;
@@ -839,8 +862,7 @@ class App {
 	static run() {
 		if ((!this.simulation && !this.#loading) || this.status.failure) this.#rebuild();
 		this.running = true;
-		this.#last_request = 0;
-		this.#achieved = null;
+		this.#pace = null;
 		// What its operating point does to the parts, it does once the power is on (Damage.js).
 		if (this.compiled && Damage.run(this.compiled)) this.refresh_panel();
 		this.#update_chrome();
@@ -849,7 +871,37 @@ class App {
 
 	static pause() {
 		this.running = false;
+		this.#clock_run = null;
 		this.#update_chrome();
+	}
+
+	/*
+		Runs so many clocks, as fast as this device can, and pauses there (roadmap step 7.2); where such a run ends is in Simulation.js. While one is on its way it goes on
+		for as many more.
+	*/
+	static run_clocks(count) {
+		if (!this.clock || this.status.errors.length) return;
+		const run = this.#clock_run;
+		if (run) {
+			run.count += count;
+			if (run.target !== null) run.target += count;
+			return;
+		}
+		if ((!this.simulation && !this.#loading) || this.status.failure) this.#rebuild();
+		this.#clock_run = { count: count, target: null, begun: 0, started: performance.now(), seen: 0, waited: 0, max_step: 0 };
+		this.run();
+		setTimeout(() => this.#update_chrome(), this.#brief_run + 1);
+		this.#pump(performance.now());
+	}
+
+	// As many clocks as the circuit's settings say.
+	static run_many_clocks() {
+		this.run_clocks(this.#clock_count());
+	}
+
+	// Whether a run of a number of clocks is on its way.
+	static clocks_run() {
+		return Boolean(this.#clock_run);
 	}
 
 	// Back to t = 0: the operating point again, with the scope cleared.
@@ -1355,6 +1407,11 @@ class App {
 		this.#net_nodes = Circuit.net_nodes(this.compiled.whole);
 		this.#overloads = new Map();
 		this.#logic_notes = new Map();
+		// The clocks that were still to come were those of the circuit as it was.
+		if (this.#clock_run) this.running = false;
+		this.#clock_run = null;
+		this.#clock_ran = null;
+		this.#find_clock();
 		Damage.reload();
 		this.#set_scope_window();
 		Scope.clear();
@@ -1367,10 +1424,38 @@ class App {
 		}
 		this.#element_index = new Map(this.compiled.netlist.elements.map((element, index) => [element.id, index]));
 		this.#loading = true;
-		this.#loaded = { options: JSON.stringify(circuit.settings.options), max_step: circuit.settings.rate / this.#points_per_second };
+		this.#loaded = { options: JSON.stringify(circuit.settings.options), rate: circuit.settings.rate };
 		const limits = Circuit.limits(this.compiled, circuit);
 		this.#limits_text = JSON.stringify(limits);
-		Runner.load(this.compiled.netlist, circuit.settings.options, this.#loaded.max_step, this.#probe_terms(), limits);
+		Runner.load(this.compiled.netlist, circuit.settings.options, this.#max_step(), this.#probe_terms(), limits, JSON.parse(this.#clock_text));
+	}
+
+	// The largest time step at the present speed.
+	static #max_step() {
+		return this.document.settings.rate / this.#points_per_second;
+	}
+
+	/*
+		The circuit's clock (roadmap step 7.2, Clocks.js), after a compile or a choice. One that is counted in another way than before is counted from now on, and a run of a number of
+		clocks ends there.
+	*/
+	static #find_clock() {
+		this.#clocks = Clocks.list(this.project, this.compiled);
+		this.clock = Clocks.chosen(this.project, this.#clocks);
+		const text = JSON.stringify(Clocks.source(this.project, this.clock));
+		if (text === this.#clock_text) return;
+		this.#clock_text = text;
+		this.#clock_ran = null;
+		if (this.#clock_run) this.pause();
+		if (!this.#loaded) return;
+		Runner.set_clock(JSON.parse(text));
+		this.#clock_request = this.#request;
+		if (this.simulation) this.simulation.clock = this.clock ? this.#uncounted() : null;
+	}
+
+	// The state of a clock whose counting has just begun, as a snapshot has it (Simulation.js).
+	static #uncounted() {
+		return { level: null, count: 0, last: null, period: null, rested: false };
 	}
 
 	// Has the simulation watch the ratings (Circuit.limits) as they are now, when they changed or afresh, for a part that is new (Damage.js).
@@ -1384,10 +1469,11 @@ class App {
 	}
 
 	/*
-		After an edit (see the header): when the simulation has run past t = 0 with the same engine options and largest
-		step, and the edit changed only values (Engine.changes), the circuit is checked again as a transient, as after a
-		switch's move, and goes on from its present state with the new values, a breakpoint (Runner.set_values); an
-		error the check finds is shown, and the simulation stops. Any other edit loads the circuit again (#rebuild).
+		After an edit (see the header): when the simulation has run past t = 0 with the same engine options, and the edit
+		changed only values (Engine.changes), the circuit is checked again as a transient, as after a switch's move, and
+		goes on from its present state with the new values, a breakpoint (Runner.set_values); an error the check finds is
+		shown, and the simulation stops. Another speed goes on too, with the largest step that goes with it from the next
+		request on (roadmap step 7.2, #pump). Any other edit loads the circuit again (#rebuild).
 	*/
 	static #update() {
 		const circuit = this.document;
@@ -1396,7 +1482,7 @@ class App {
 		const fresh = Damage.sync(compiled);
 		const simulation = this.simulation;
 		const loaded = this.#loaded;
-		const same_run = Boolean(simulation && simulation.now > 0 && !this.#loading && !this.status.failure && loaded && loaded.options === JSON.stringify(circuit.settings.options) && loaded.max_step === circuit.settings.rate / this.#points_per_second);
+		const same_run = Boolean(simulation && simulation.now > 0 && !this.#loading && !this.status.failure && loaded && loaded.options === JSON.stringify(circuit.settings.options));
 		const changes = same_run ? Engine.changes(this.compiled.netlist, compiled.netlist) : null;
 		if (changes === null) {
 			this.#rebuild(compiled);
@@ -1408,9 +1494,16 @@ class App {
 			this.simulation = null;
 			this.live = null;
 			this.running = false;
+			this.#clock_run = null;
 			this.#loaded = null;
 			Runner.unload();
 			return;
+		}
+		this.#find_clock();
+		if (loaded.rate !== circuit.settings.rate) {
+			loaded.rate = circuit.settings.rate;
+			this.#pace = null;
+			this.#set_scope_window();
 		}
 		if (changes.length) {
 			Runner.set_values(changes, this.running);
@@ -2452,6 +2545,7 @@ class App {
 			}
 			this.#loading = false;
 			this.running = false;
+			this.#clock_run = null;
 			this.refresh_panel();
 			this.#update_chrome();
 			this.request_draw();
@@ -2460,7 +2554,7 @@ class App {
 		const times = message.sample_times;
 		const before = times.length > 1 ? times[times.length - 2] : this.simulation ? this.simulation.now : 0;
 		// step: the solver's last time step (#to_judge).
-		this.simulation = { now: message.now, step: message.now - before, stats: message.stats, voltages: message.voltages, measurements: message.measurements, logic: message.logic };
+		this.simulation = { now: message.now, step: message.now - before, stats: message.stats, voltages: message.voltages, measurements: message.measurements, logic: message.logic, clock: message.clock && request && request === this.#clock_request ? this.#uncounted() : message.clock };
 		// It was on its way when the probes changed.
 		if (!current) this.#start_analyzer(this.simulation);
 		this.#note_logic(message.logic);
@@ -2472,15 +2566,11 @@ class App {
 		this.#update_live();
 		if (message.command === "load") {
 			this.#loading = false;
-			this.#last_request = 0;
-			this.#achieved = null;
+			this.#pace = null;
 			this.#update_chrome();
 		}
 		const answered = message.command === "advance" && request;
-		if (answered) {
-			const rate = (message.now - request.from) / request.elapsed;
-			this.#achieved = this.#achieved === null ? rate : this.#achieved * 0.9 + rate * 0.1;
-		}
+		if (this.#clock_run && message.command === "advance") this.#check_clock_run(request);
 		this.request_draw();
 		// Short of its request, the engine is behind: in the worker the next stretch goes out at once, rather than at the next frame.
 		if (answered && Runner.place === "worker" && message.now < request.until) this.#pump(performance.now());
@@ -2500,18 +2590,74 @@ class App {
 	}
 
 	/*
-		Asks for the next stretch of circuit time when nothing is on its way: rate times the wall-clock time since the
-		last request, at most longest_gap. time: now, in performance.now() milliseconds.
+		Asks for the next stretch of circuit time when nothing is on its way: as much as the set speed asks for by now (Pace.js); or, in a run of a number of clocks, as much as this device
+		can solve until its end. time: now, in performance.now() milliseconds.
 	*/
 	static #pump(time) {
-		const simulation = this.simulation;
+		const { simulation } = this;
 		if (!this.running || !simulation || this.status.failure || this.#editing_preview || document.hidden || Runner.busy) return;
-		const elapsed = this.#last_request ? Math.min(this.#longest_gap, (time - this.#last_request) / 1000) : 0;
-		this.#last_request = time;
-		if (elapsed <= 0) return;
-		const until = simulation.now + this.document.settings.rate * elapsed;
-		this.#request = { from: simulation.now, elapsed: elapsed, until: until };
-		Runner.advance(until, this.#budgets[Runner.place]);
+		const run = this.#clock_run;
+		if (run) {
+			// A clock that is slower than the speed on the screen gets its points from its own period.
+			if (run.target === null) Object.assign(run, { target: simulation.clock.count + run.count, begun: simulation.now, seen: simulation.clock.count, max_step: Math.max(this.#max_step(), (this.#clock_period() || 0) / this.#points_per_second) });
+			this.#request = { until: Infinity, sent: time };
+			Runner.advance(Infinity, this.#budgets[Runner.place], run.max_step, run.target);
+			return;
+		}
+		if (!this.#pace) this.#pace = new Pace(this.document.settings.rate);
+		const until = this.#pace.next(simulation.now, time);
+		if (until === null) return;
+		this.#request = { until: until, sent: time };
+		Runner.advance(until, this.#budgets[Runner.place], this.#max_step());
+	}
+
+	// A run of a number of clocks after a stretch of it, a request: it pauses once they have all come, or when no clock comes any more (Clocks.stopped).
+	static #check_clock_run(request) {
+		const run = this.#clock_run;
+		const { now, clock } = this.simulation;
+		if (run.target === null || !clock || !request) return;
+		const time = performance.now();
+		if (clock.rested && clock.count >= run.target) {
+			this.#clock_ran = run.count > 1 && time - run.started > this.#brief_run ? { count: run.count, seconds: (time - run.started) / 1000 } : null;
+			this.pause();
+			return;
+		}
+		run.waited = clock.count === run.seen ? run.waited + time - request.sent : 0;
+		run.seen = clock.count;
+		const problem = Clocks.stopped({ label: this.clock.label, period: this.#clock_period(), since: now - Math.max(run.begun, clock.last || 0), seconds: run.waited / 1000 });
+		if (!problem) return;
+		this.pause();
+		this.#toast(problem + " It is paused.");
+	}
+
+	// The clock's period in the circuit, in seconds: between its last two counted edges, or, before there were two, what its part says; null while nobody knows.
+	static #clock_period() {
+		const counted = this.simulation ? this.simulation.clock : null;
+		if (counted && counted.period !== null) return counted.period;
+		return this.clock ? this.clock.period : null;
+	}
+
+	// How many clocks a run of a number of them has.
+	static #clock_count() {
+		const { clock } = this.project.settings;
+		return clock && clock.count ? clock.count : Clocks.count;
+	}
+
+	// How many clocks go by in a second of yours, or null while none do: at the speed that is reached, or, in a run of a number of clocks, as they are counted.
+	static #real_clock() {
+		const run = this.#clock_run;
+		if (!this.running || !this.simulation) return null;
+		if (run) {
+			const seconds = (performance.now() - run.started) / 1000;
+			return run.target === null || seconds * 1000 < this.#brief_run ? null : (run.count - run.target + this.simulation.clock.count) / seconds;
+		}
+		const period = this.#clock_period();
+		return period === null ? null : this.#speed() / period;
+	}
+
+	// The circuit time per second of yours that a run reaches, the set speed as long as nothing else is known.
+	static #speed() {
+		return this.#pace && this.#pace.reached !== null ? this.#pace.reached : this.document.settings.rate;
 	}
 
 	// Values or a switch's move sent while paused: the readout says so until a stretch asked for after them is solved.
@@ -2668,10 +2814,13 @@ class App {
 		// The fields of surfaces that were closed or drawn again are gone from the page: they are dropped here. A field is written only when its text changes (roadmap step 2.9), and one that holds its height keeps the tallest it had (#hold_height).
 		this.#live_fields = this.#live_fields.filter((field) => field.element.isConnected);
 		for (const field of this.#live_fields) {
+			// What is typed in an input stays until it is set.
+			if (field.input && document.activeElement === field.element) continue;
 			const text = field.read();
 			if (text === field.text) continue;
 			field.text = text;
-			field.element.textContent = text;
+			if (field.input) field.element.value = text;
+			else field.element.textContent = text;
 			if (field.holder) field.holder.hidden = !text;
 			if (field.hold && text) this.#hold_height(field.element);
 		}
@@ -3012,14 +3161,24 @@ class App {
 		else if (this.status.errors.length) time.push("not simulated");
 		else if (!simulation && this.#loading) time.push("solving the operating point…");
 		else if (!simulation) time.push("nothing to simulate");
-		else if (!this.running) time.push(this.#pending_values ? "paused: the change acts when it runs" : "paused");
+		else if (!this.#runs()) {
+			// The clocks so far, which one clock at a time counts on (roadmap step 7.2).
+			if (simulation.clock) time.push("clock " + simulation.clock.count);
+			time.push(this.#pending_values ? "paused: the change acts when it runs" : "paused");
+		}
 		let as_set = false;
-		if (simulation && this.running && !this.status.failure && !this.status.errors.length) {
+		if (simulation && this.#runs() && !this.status.failure && !this.status.errors.length) {
 			const rate = this.document.settings.rate;
-			const behind = this.#achieved !== null && this.#achieved < rate * 0.95;
-			as_set = !behind;
-			time.push(behind ? "reached " + Units.format(this.#achieved, "second", 2) + " per second" : Units.format(rate, "second") + " per second");
-			if (behind) why = ", of " + Units.format(rate, "second") + " per second: the circuit needs more steps than this device can solve in real time";
+			const run = this.#clock_run;
+			const behind = !run && this.#pace !== null && this.#pace.behind;
+			as_set = !behind && !run;
+			const speed = behind ? "reached " + Units.format(this.#speed(), "second", 2) + " per second" : Units.format(rate, "second") + " per second";
+			const real = this.#real_clock();
+			if (run) time.push("clock " + simulation.clock.count + " of " + (run.target === null ? simulation.clock.count + run.count : run.target));
+			// In a circuit with a clock its two speeds say more: how fast it is in the circuit, and here.
+			else if (real !== null) time.push("clock " + Units.format(1 / this.#clock_period(), "hertz", 3) + ", real " + Units.format(real, "hertz", behind ? 2 : 3));
+			else time.push(speed);
+			if (behind) why = ": " + speed + ", of " + Units.format(rate, "second") + " per second: the circuit needs more steps than this device can solve in real time";
 		}
 		/*
 			The whole line is the time button's title and the first line of its surface (#render_settings), the circuit's
@@ -3032,7 +3191,10 @@ class App {
 		this.#time_line = line + why + temperature;
 		const text = Surfaces.compact ? (simulation ? Units.readout(simulation.now, "second", 4) : time[0]) : Surfaces.narrow && as_set ? time[0] : line + temperature;
 		const elements = this.#elements;
-		if (elements.time_text.textContent !== text) elements.time_text.textContent = text;
+		if (elements.time_text.textContent !== text) {
+			elements.time_text.textContent = text;
+			this.#keep_time_room(text);
+		}
 		const title = this.#time_line + ". Speed and simulation settings";
 		if (elements.time_button.title !== title) elements.time_button.title = title;
 		const parts = [];
@@ -3053,6 +3215,21 @@ class App {
 		if (elements.readout.textContent !== readout) elements.readout.textContent = readout;
 	}
 
+	/*
+		The run buttons stay where they are while the time beside them changes (roadmap step 7.2): in one circuit and one layout of the page, its button keeps the room of its longest
+		text so far. Its letters are all as wide, so their number says the room (--letters, index.html), and nothing is measured. A text that stands only for a moment, before
+		there is a time or while a change waits, has its room only as long as it stands.
+	*/
+	static #keep_time_room(text) {
+		const room = this.#time_room;
+		const place = [this.record ? this.record.id : '', Surfaces.narrow, Surfaces.compact].join(' ');
+		let letters = room.place === place ? room.letters : 0;
+		// Two spaces are drawn as one.
+		if (this.simulation && !this.#pending_values) letters = Math.max(letters, text.replaceAll("  ", ' ').length);
+		if (room.place !== place || letters !== room.letters) this.#elements.time_button.style.setProperty("--letters", String(letters));
+		Object.assign(room, { place: place, letters: letters });
+	}
+
 	// What the readout says while a part is being placed: which part, with the value it gets, and how to stop.
 	static #placing_text() {
 		const definition = Parts.types[Editor.placing];
@@ -3071,15 +3248,23 @@ class App {
 		return definition.values.length && !definition.model ? Parts.caption(Library.sample(type, values)) : '';
 	}
 
+	// Whether the controls show that it runs: not for a run of a clock or a few that is over at once.
+	static #runs() {
+		return this.running && !(this.#clock_run && performance.now() - this.#clock_run.started < this.#brief_run);
+	}
+
 	static #update_chrome() {
 		const elements = this.#elements;
 		elements.undo_button.disabled = !Editor.can_undo();
 		elements.redo_button.disabled = !Editor.can_redo();
 		elements.zoom_label.textContent = Math.round(Views.camera(Views.active).view.zoom * 100) + '%';
-		const label = this.running ? "Pause" : "Run";
-		elements.run_button.innerHTML = this.#svg(this.running ? "pause" : "play") + "<span class=\"label\">" + label + "</span>";
+		const label = this.#runs() ? "Pause" : "Run";
+		elements.run_button.innerHTML = this.#svg(this.#runs() ? "pause" : "play") + "<span class=\"label\">" + label + "</span>";
 		elements.run_button.setAttribute("aria-label", label);
 		elements.run_button.dataset.hint = label + " · Space";
+		// Only a circuit with a clock has the step by one (roadmap step 7.2).
+		elements.clock_button.hidden = !this.clock;
+		elements.clock_button.dataset.hint = this.clock ? "One clock of " + this.clock.label + " · N" : '';
 		for (const [button, on] of [[elements.voltages_button, this.document.settings.voltages], [elements.dots_button, this.document.settings.dots], [elements.scope_button, Surfaces.is_open("scope")], [elements.sweep_button, Surfaces.is_open("sweep")]]) {
 			button.classList.toggle("on", on);
 			button.setAttribute("aria-pressed", String(on));
@@ -3172,6 +3357,8 @@ class App {
 		elements.reset_button.innerHTML = this.#svg("restart") + "<span class=\"label\">Reset</span>";
 		elements.reset_button.setAttribute("aria-label", "Reset");
 		elements.reset_button.dataset.hint = "Reset: back to t = 0, the DC operating point";
+		elements.clock_button.innerHTML = this.#svg("step") + "<span class=\"label\">One clock</span>";
+		elements.clock_button.setAttribute("aria-label", "One clock");
 		elements.time_button.insertAdjacentHTML("beforeend", this.#svg("expand"));
 		// Below 600 px the circuits open from a folder, the name hidden (Surfaces.compact).
 		elements.circuit_button.insertAdjacentHTML("afterbegin", "<span class=\"circuit_icon\">" + this.#svg("open_folder") + "</span>");
@@ -3190,6 +3377,7 @@ class App {
 		const elements = this.#elements;
 		elements.run_button.addEventListener("click", () => this.toggle_run());
 		elements.reset_button.addEventListener("click", () => this.reset());
+		elements.clock_button.addEventListener("click", () => this.run_clocks(1));
 		// The controls that open surfaces (roadmap step 2.7): each opens its own, or closes it when it is open. Opened from the keyboard (a click with no pointer, detail 0), its first field takes the focus.
 		for (const [button, id] of [[elements.circuit_button, "circuits"], [elements.time_button, "settings"], [elements.status_pill, "status"], [elements.menu_button, "menu"]])
 			button.addEventListener("click", (event) => Surfaces.toggle(id, { opener: button, focus: true, keyboard: event.detail === 0, restore: true }));
@@ -3316,6 +3504,7 @@ class App {
 		window.addEventListener("pagehide", () => this.#save());
 		document.addEventListener("visibilitychange", () => {
 			if (document.visibilityState === "hidden") this.#save();
+			else this.#pace = null;
 		});
 	}
 
@@ -4451,8 +4640,14 @@ class App {
 		const settings = this.document.settings;
 		const options = Object.assign({}, Engine.defaults, settings.options);
 		const speed = this.#make("select", { "aria-label": "Circuit time per second" }, []);
-		for (const rate of this.rates) speed.append(this.#make("option", { value: String(rate) }, [Units.format(rate, "second") + " per second"]));
-		speed.value = String(settings.rate);
+		const show_speed = () => {
+			// One between them, or beyond, as so many clocks a second ask for, has its place among the others.
+			const rates = this.rates.includes(settings.rate) ? this.rates : this.rates.concat(settings.rate).sort((one, other) => one - other);
+			speed.replaceChildren();
+			for (const rate of rates) speed.append(this.#make("option", { value: String(rate) }, [Units.format(rate, "second", 3) + " per second"]));
+			speed.value = String(settings.rate);
+		};
+		show_speed();
 		// The time button's whole line, which it shortens below 840 px.
 		const line = this.#make('p', { class: "time_line" }, [this.#time_line]);
 		this.#live_fields.push({ element: line, read: () => this.#time_line });
@@ -4464,6 +4659,7 @@ class App {
 			this.changed("edit");
 		});
 		panel.append(this.#make("section", {}, [this.#make("label", { class: "field" }, [this.#make("span", {}, ["Speed"]), speed]), this.#make('p', { class: "hint" }, ["Circuit time per second of yours. The scope shows five seconds of it."])]));
+		if (this.#clocks.length) panel.append(this.#render_clock(show_speed));
 		// Roadmap step 3.4: the circuit's temperature, as SPICE's TEMP; a change solves the circuit again from its operating point there.
 		const range = Units.format(Parts.temperatures.min, "celsius") + " to " + Units.format(Parts.temperatures.max, "celsius");
 		panel.append(this.#make("section", {}, [this.#number_field("Temperature", settings.temperature, "celsius", (value) => value >= Parts.temperatures.min && value <= Parts.temperatures.max, (value) => {
@@ -4508,6 +4704,102 @@ class App {
 		}, "Dots move one grid square per second at this current; speed is proportional to the computed current."));
 		panel.append(section);
 		panel.append(this.#render_statistics());
+	}
+
+	/*
+		The clock (roadmap step 7.2, Clocks.js): which one the run controls count and which of its edges; how fast it is in the circuit, and beside it here; the speed as so many of its
+		clocks a second; and a run of one of them or of a number. show_speed: has the speed's own field show it again.
+	*/
+	static #render_clock(show_speed) {
+		const { settings } = this.project;
+		const { clock } = this;
+		const section = this.#make("section", {}, [this.#make("h2", {}, ["Clock"])]);
+		const pick = this.#make("select", { "aria-label": "The circuit's clock" }, []);
+		let automatic = null;
+		for (const one of this.#clocks)
+			if (one.automatic && !automatic) automatic = one;
+		pick.append(this.#make("option", { value: '' }, ["Automatic: " + (automatic ? automatic.label : "none")]));
+		const { net, part } = settings.clock || {};
+		for (const [index, one] of this.#clocks.entries()) pick.append(this.#make("option", { value: String(index) }, [one.label + (one.kind === "net" ? '' : "  ·  " + one.kind)]));
+		pick.value = clock && (net || part) ? String(this.#clocks.indexOf(clock)) : '';
+		// The section again, for the clock it now has, with the focus where it was.
+		const choose = (control, values) => {
+			this.#set_clock(values);
+			const fresh = this.#render_clock(show_speed);
+			section.replaceWith(fresh);
+			for (const other of fresh.querySelectorAll("select"))
+				if (other.getAttribute("aria-label") === control.getAttribute("aria-label")) other.focus();
+		};
+		pick.addEventListener("change", () => choose(pick, pick.value === '' ? {} : this.#clocks[Number(pick.value)].ways[0]));
+		section.append(this.#make("label", { class: "field" }, [this.#make("span", {}, ["Source"]), pick]));
+		if (!clock) {
+			section.append(this.#make('p', { class: "hint" }, ["Pick what drives this circuit, or name its net CLK: then it can run by clocks."]));
+			return section;
+		}
+		const edge = this.#make("select", { "aria-label": "Which of its edges count" }, []);
+		for (const [value, label] of [["rising", "Its rises"], ["falling", "Its falls"]]) edge.append(this.#make("option", { value: value }, [label]));
+		edge.value = settings.clock && settings.clock.edge ? settings.clock.edge : "rising";
+		edge.addEventListener("change", () => choose(edge, { edge: edge.value }));
+		section.append(this.#make("label", { class: "field" }, [this.#make("span", {}, ["Counts"]), edge]));
+
+		const rows = this.#make("div", { class: "readings" }, []);
+		const row = (label, read) => {
+			const output = this.#make("output", {}, ['–']);
+			rows.append(this.#make("span", {}, [label]), output);
+			this.#live_fields.push({ element: output, read: read });
+		};
+		const counted = () => this.simulation ? this.simulation.clock : null;
+		row("In the circuit", () => this.#clock_text_of_speed());
+		row("In real time", () => {
+			const real = this.#real_clock();
+			if (real !== null) return Units.format(real, "hertz", 3);
+			const ran = this.#clock_ran;
+			return ran ? Units.format(ran.count / ran.seconds, "hertz", 3) + ", the last " + ran.count : '–';
+		});
+		row("So far", () => counted() ? String(counted().count) : '–');
+		section.append(rows);
+
+		const pace = this.#number_field("Per second", 1, "hertz", (value) => value > 0, (value) => {
+			const period = this.#clock_period();
+			if (period === null) return "Its speed in the circuit is not known before two clocks have come. Run it first.";
+			settings.rate = value * period;
+			this.changed("edit");
+			show_speed();
+			return null;
+		}, "How many clocks go by in a second of yours: another way to set the speed.");
+		this.#live_fields.push({ element: pace.querySelector("input"), input: true, read: () => this.#clock_period() === null ? '' : Units.format(settings.rate / this.#clock_period(), "hertz", 3) });
+		section.append(pace);
+
+		const many = this.#button("Run " + this.#clock_count(), () => this.run_many_clocks(), "As many clocks at once (Shift N)");
+		section.append(this.#number_field("At once", this.#clock_count(), "none", (value) => Clocks.counts(value), (value) => {
+			this.#set_clock({ count: value });
+			many.textContent = "Run " + value;
+			return null;
+		}, "So many clocks run as fast as this device can. They pause after the last one has ended, before the next begins.", null, "a whole number from 1 to " + Clocks.most));
+		section.append(this.#make("div", { class: "row" }, [this.#button("One clock", () => this.run_clocks(1), "One clock (N)"), many]));
+		return section;
+	}
+
+	// How fast the clock is in the circuit, in words.
+	static #clock_text_of_speed() {
+		const period = this.#clock_period();
+		const { simulation } = this;
+		if (period === null) return '–';
+		const { clock } = simulation || {};
+		if (clock && Clocks.stands(clock, simulation.now)) return "stopped";
+		return Units.format(1 / period, "hertz", 4);
+	}
+
+	// Other settings of the clock: another one ({ net } or { part, pin }, or {} for the one that the tool takes), another edge, or another number of clocks at once.
+	static #set_clock(values) {
+		const { settings } = this.project;
+		const { net, part, pin, edge, count } = settings.clock || {};
+		const kept = "edge" in values || "count" in values ? { net: net, part: part, pin: pin } : {};
+		const clock = Clocks.read(Object.assign({ edge: edge, count: count }, kept, values));
+		if (clock) settings.clock = clock;
+		else delete settings.clock;
+		this.#find_clock();
+		this.changed("view");
 	}
 
 	// What SPICE's acct option reports, live: where the engine runs, the matrix and its factors, time points, Newton iterations, the smallest step and the solve time.

@@ -223,7 +223,7 @@ function tests(lookup) {
 			id: "vectors_library",
 			group: "Test vectors",
 			title: "Every block of the library",
-			about: "Each has a table, and passes it at every level it has: as drawn, as switches, at the gate level and from its behavior. The page's Validate runs the same.",
+			about: "Each has a table, but for the clock module, whose oscillator has no input to set, and passes it at every level it has: as drawn, as switches, at the gate level and from its behavior. The page's Validate runs the same.",
 			run: () => {
 				const checks = [];
 				let without = '';
@@ -233,7 +233,7 @@ function tests(lookup) {
 					const { name, vectors: text } = blocks.library(type);
 					if (!text) without += name + ' ';
 				}
-				checks.push(same("Blocks without test vectors, of " + count, without, ''));
+				checks.push(same("Blocks without test vectors, of " + count, without, "Clock module "));
 				const result = levels.finish(levels.validate());
 				checks.push(check("Their runs", result.checks.length > count, String(result.checks.length), "more than " + count));
 				return checks.concat(result.checks);

@@ -17,7 +17,9 @@
 	transistors as switches (switches.js), then the tests of the language for behavioral models (behavior.js), then the tests
 	of the levels that a block can run at and of what proves them (levels.js), then the tests of the logic analyzer's signals
 	(signals.js), then the tests of test vectors (vectors.js), then the tests of the logic families' voltages and currents
-	(families.js), then the tests of the 74-series chips (chips.js). From gates.js on they draw their circuits with draw.js.
+	(families.js), then the tests of the 74-series chips (chips.js), then the tests of the arithmetic and memory blocks
+	(modules.js), then the tests of the clock module and of the run controls (clock.js). From gates.js on they draw their
+	circuits with draw.js.
 
 	Usage: node Tests/run.js [test id ...]
 	It works from any folder, since files are found from this file's place. With test ids, only those tests run.
@@ -47,10 +49,10 @@ function main() {
 	const validation = lookup("Validation");
 	const reference = lookup("Reference");
 	const blocks = lookup("Blocks");
-	// Every test by id, in order: the validation tests, then the model files' tests, the file tests, the simulation tests, the library tests, the wire tests, the clipboard tests, the name tests, the value tests, the tests of adjusting while it runs, the panel's tests, the format for AI's, the scope's, the instruments', the sweeps', the transistors', op-amps' and controlled sources', the diodes' and LEDs', the breadboards', the breadboard's moves, the mistakes', the blocks', the transistor gates', the gate level's, the bridges', the timing tables', the switches', the behaviors', the levels', the logic analyzer's, the test vectors', the families' and the chips'.
+	// Every test by id, in order: the validation tests, then the model files' tests, the file tests, the simulation tests, the library tests, the wire tests, the clipboard tests, the name tests, the value tests, the tests of adjusting while it runs, the panel's tests, the format for AI's, the scope's, the instruments', the sweeps', the transistors', op-amps' and controlled sources', the diodes' and LEDs', the breadboards', the breadboard's moves, the mistakes', the blocks', the transistor gates', the gate level's, the bridges', the timing tables', the switches', the behaviors', the levels', the logic analyzer's, the test vectors', the families', the chips', the arithmetic and memory blocks', and the clock's and the run controls'.
 	const runners = new Map();
 	for (const test of validation.tests) runners.set(test.id, () => validation.run(test.id));
-	for (const file of ["spice.js", "files.js", "simulation.js", "library.js", "wires.js", "clipboard.js", "names.js", "values.js", "adjust.js", "panel.js", "spec.js", "scope.js", "instruments.js", "sweep.js", "devices.js", "diodes.js", "breadboard.js", "placing.js", "mistakes.js", "blocks.js", "gates.js", "logic.js", "bridges.js", "timing.js", "switches.js", "behavior.js", "levels.js", "signals.js", "vectors.js", "families.js", "chips.js"]) {
+	for (const file of ["spice.js", "files.js", "simulation.js", "library.js", "wires.js", "clipboard.js", "names.js", "values.js", "adjust.js", "panel.js", "spec.js", "scope.js", "instruments.js", "sweep.js", "devices.js", "diodes.js", "breadboard.js", "placing.js", "mistakes.js", "blocks.js", "gates.js", "logic.js", "bridges.js", "timing.js", "switches.js", "behavior.js", "levels.js", "signals.js", "vectors.js", "families.js", "chips.js", "modules.js", "clock.js"]) {
 		for (const test of require(path.join(__dirname, file)).tests(lookup)) runners.set(test.id, () => run_test(test));
 	}
 	const known = Array.from(runners.keys());

@@ -118,9 +118,9 @@ Phase 6 · From transistors to logic
 
 Phase 7 · A computer
 
-- [ ] 7.1 Arithmetic and memory blocks · **Next**
-- [ ] 7.2 Clock and run control
-- [ ] 7.3 Memory contents, microcode and an assembler
+- [x] 7.1 Arithmetic and memory blocks · 2026-12-23
+- [x] 7.2 Clock and run control · 2026-12-23
+- [ ] 7.3 Memory contents, microcode and an assembler · **Next**
 - [ ] 7.4 The reference computer
 - [ ] 7.5 Debugger
 - [ ] 7.6 All the way down to transistors

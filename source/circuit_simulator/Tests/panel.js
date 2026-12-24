@@ -373,16 +373,18 @@ function tests(lookup) {
 					for (const { label, on, ready } of level ? level.choices : []) words.push(label + (on ? '*' : '') + (ready ? '' : '!'));
 					return words.join(", ") || "none";
 				};
-				const expected = { cmos_transmission: "Transistors*, Switches, Gate level!", rtl_nor: "Transistors*, Gate level", dtl_nand: "Transistors*, Gate level", "74f189": "Behavior*", "28c16": "Behavior*" };
+				const expected = { cmos_transmission: "Transistors*, Switches, Gate level!", rtl_nor: "Transistors*, Gate level", dtl_nand: "Transistors*, Gate level", "74f189": "Behavior*", "28c16": "Behavior*", sram_cell: "Transistors*, Switches, Gate level!", clock_module: "As drawn*, Gate level!" };
+				for (const id of ["cmos_full_adder", "cmos_d_latch", "cmos_d_flipflop"]) expected[id] = "Transistors*, Switches, Gate level!, Behavior";
+				const modules = lookup("Modules").types();
 				let chips = 0;
 				const wrong = [];
 				for (const type of blocks.library_types()) {
 					const document = circuit.empty();
 					const part = placed(document, blocks.import(document, type));
-					const block = document.blocks[0];
+					const block = blocks.of(document, part);
 					const sections = by_kind(document, part);
 					const chip = Boolean(block.package);
-					const wanted = expected[blocks.library(type).id] || (chip ? "Gates, Behavior*" : "Transistors*, Switches, Gate level");
+					const wanted = expected[blocks.library(type).id] || (chip ? "Gates, Behavior*" : modules.includes(type) ? "Gates*, Behavior" : "Transistors*, Switches, Gate level");
 					if (levels(sections) !== wanted) wrong.push(block.name + " runs as " + levels(sections) + ", not " + wanted);
 					if (chip) {
 						chips++;
@@ -391,10 +393,10 @@ function tests(lookup) {
 						if (sections.inside) wrong.push(block.name + " shows values inside it");
 					}
 					else if (!sections.inside) wrong.push(block.name + " shows no values inside it");
-					if (Boolean(sections.behavior.text) !== chip || sections.behavior.problem) wrong.push(block.name + ": its behavior");
-					if (!/^\d+ rows\.$/.test(sections.vectors.text) || sections.vectors.problem) wrong.push(block.name + ": " + sections.vectors.text);
+					if (Boolean(sections.behavior.text) !== wanted.includes("Behavior") || sections.behavior.problem) wrong.push(block.name + ": its behavior");
+					if (!(block.vectors ? /^\d+ rows\.$/ : /^None yet\.$/).test(sections.vectors.text) || sections.vectors.problem) wrong.push(block.name + ": " + sections.vectors.text);
 				}
-				checks.push(check(blocks.library_types().length + " blocks, " + chips + " of them chips", !wrong.length, wrong[0] || "all as they should be", "all as they should be"));
+				checks.push(check(blocks.library_types().length + " blocks, " + chips + " of them chips, and " + modules.length + " for arithmetic, memory and clocks", !wrong.length, wrong[0] || "all as they should be", "all as they should be"));
 
 				const document = circuit.empty();
 				const gate = placed(document, blocks.import(document, "library:cmos_transmission"));

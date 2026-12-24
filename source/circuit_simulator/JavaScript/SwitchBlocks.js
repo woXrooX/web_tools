@@ -419,12 +419,12 @@ class SwitchNetwork {
 		return loads;
 	}
 
-	// The pins of outer instances that lead to a gate on a net that nothing drives, given the nets that something does: [{ part, pin, name }].
+	// The pins of outer instances that lead to a gate on a net that nothing drives, given the nets that something does: [{ part, pin, name, nets }].
 	undriven(driven) {
 		const found = [];
 		for (const { net, root, bridge } of this.#inputs) {
 			if (bridge || driven.has(net)) continue;
-			for (const { instance, pin } of this.#pins_on.get(root) || []) found.push({ part: instance, pin: pin, name: Blocks.pins(this.#given.switches.instances.get(instance).block)[pin].name });
+			for (const { instance, pin } of this.#pins_on.get(root) || []) found.push({ part: instance, pin: pin, name: Blocks.pins(this.#given.switches.instances.get(instance).block)[pin].name, nets: [net] });
 		}
 		return found;
 	}

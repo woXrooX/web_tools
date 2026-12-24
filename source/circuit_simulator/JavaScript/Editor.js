@@ -65,7 +65,8 @@
 	bring a selection into view and hides the action bar until it ends.
 
 	Every edit goes through remember() first, so undo restores the circuit exactly, on the board and on the breadboard. Flipping a
-	switch is operating the circuit, not editing it, so it is not an undo step.
+	switch is operating the circuit, not editing it, so it is not an undo step. Nor is running it: Space runs or pauses, N runs one
+	clock, and Shift + N as many as the settings say (roadmap step 7.2, App.run_clocks).
 
 	Blocks (roadmap step 6.1, Blocks.js). The editor works on the sheet that is open (App.document), the circuit's or a block's. A
 	double tap on an instance, or Enter with it selected, opens its block (open_block); Escape with nothing selected goes back up
@@ -608,7 +609,8 @@ class Editor {
 			return;
 		}
 		if (terminal && (!part || part.id === terminal.part.id)) {
-			this.#action = Object.assign(base, { kind: "wire", from: terminal.point.slice(), posture: null, previous: terminal.point.slice(), taps: false });
+			// The second tap of a double tap may come down on a pin of the instance, as the board moved: a drag from there draws a wire, and a tap opens the block (#end_action).
+			this.#action = Object.assign(base, { kind: "wire", from: terminal.point.slice(), posture: null, previous: terminal.point.slice(), taps: false, again: again });
 			return;
 		}
 		if (wiper) {
@@ -722,6 +724,7 @@ class Editor {
 			this.preview.target = null;
 			// A tap with the wire tool starts a wire drawn by taps; a drag draws one leg. With select, a tap on a part's end that holds a probe selects the probe (roadmap step 3.1).
 			if (!action.moved) {
+				if (action.again && this.tap_opens(action.again.id, action.client)) return;
 				const probe = action.taps ? null : Board.probe_at(circuit, world);
 				if (action.taps) this.#start_drawing(action.from);
 				else if (probe) this.select([probe.id]);
@@ -1671,6 +1674,13 @@ class Editor {
 		if (event.shiftKey && event.code === "Digit1") {
 			App.fit();
 			App.view_changed();
+			return;
+		}
+		// N runs one clock, held down one after another, and Shift + N as many as the circuit's settings say (roadmap step 7.2).
+		if (key === 'n') {
+			if (event.repeat && App.clocks_run()) return;
+			if (event.shiftKey) App.run_many_clocks();
+			else App.run_clocks(1);
 			return;
 		}
 		// B shows the next view, Shift + B takes the other of two into use (roadmap step 5.1).

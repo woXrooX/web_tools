@@ -110,7 +110,7 @@
 	jumpers: the jumper wires, a list of { id, from, to, color } (roadmap step 5.1). from and to: the holes of its two ends,
 	[x, y] or a hole's name as above. color: its insulation's, one of Breadboard.jumper_colors, default the first; it
 	changes nothing in the circuit. id: text, unique; default J and the next free number. Default []. Since version 6.
-	settings: { rate, dots, voltages, current_scale, temperature, shown, parasitics, options }.
+	settings: { rate, dots, voltages, current_scale, temperature, shown, parasitics, clock, options }.
 	settings rate: circuit seconds per wall-clock second, above 0. Default 1e-3.
 	settings dots: current dots on the wires, true or false. Default true.
 	settings voltages: every node's voltage on the board, true or false. Default false.
@@ -119,6 +119,9 @@
 	to 400), as SPICE's TEMP: every part is simulated at it but one at its own. Default 27, SPICE's. Since version 5.
 	settings shown: which view is on the screen (roadmap step 5.1), "schematic" (the default), "breadboard" or "both", side by side where the screen is wide enough. Since version 6.
 	settings parasitics: true to simulate the breadboard's contact resistance and the capacitance between its strips (roadmap step 5.4; Breadboard.parasitics), false (the default) for ideal strips. It changes nothing for what is not on a breadboard. Since version 6.
+	settings clock: which clock the run controls count (roadmap step 7.2; Clocks.js), { net, part, pin, edge, count }, only what differs from what the tool does by itself. net: a net's name on the
+	circuit's own sheet; or part: the id of a clock, a 555 timer or a pulse source there, or of an instance of a block, with pin, the name of its pin. Without either the tool takes one.
+	edge: "falling" to count its falls and not its rises. count: how many clocks a run of a number of them has, an integer of 1 to Clocks.most, by default Clocks.count. It changes nothing in the circuit. Left out when it has none.
 	settings options: only the engine tolerances that differ from Engine.defaults, each above 0: reltol (no unit), vntol (V), abstol (A), chgtol (C), gmin (S), trtol (no unit). Defaults are not stored, so a change of default reaches old circuits.
 	view: { x, y, zoom }, or null to fit the circuit to the screen. x and y: CSS pixels, where the world's origin is on the screen. zoom: screen pixels per world unit, above 0 (a grid square is Background.grid world units). Default null.
 	bench_view: the same for the breadboard view (roadmap step 5.1), a hole being Bench.grid world units. Default null. Since version 6.
@@ -281,6 +284,8 @@ class Circuit {
 		{ id: "half_adder", name: "Half adder of NAND gates", about: "Two switches, A and B, and five CMOS NAND gates, each a block of two BS250 and two BS170: twenty MOSFETs in all, every one simulated. The red LED is the sum, 9.4 mA through it while exactly one switch is closed; the green one is the carry, 6.0 mA while both are. Tap S1 and S2. Select a gate and press Measure it for what a datasheet says of one: X1's thresholds are 1.81 V and 1.83 V, and its delays into 50 pF 13.5 ns falling and 20.4 ns rising.", build: () => Circuit.#half_adder_example() },
 		{ id: "counter", name: "Four-bit counter", about: "Four JK flip-flops with J and K at 1, so that each toggles when the one before it falls: a clock of 2 Hz makes Q0 change at 1 Hz, Q1 at 0.5 Hz and so on. Their outputs are the bus Q[3..0], on a hexadecimal and a binary display. The change ripples from one to the next, so between 7 and 8 the bus is 6, 4 and 0, each for 18.4 ns, the delay of one 74HC flip-flop at 5 V: a circuit that reads it then reads a wrong number. Hold IN1 to clear it.", build: () => Circuit.#counter_example() },
 		{ id: "glitches", name: "Logic analyzer: glitches", about: "A ripple counter at 1 MHz. Its probes are all on logic, so the scope's place shows them as a timing diagram. U5 is high while all four bits are 0. A change ripples through the counter at 18.4 ns a bit, so on its way from 1 to 2, from 3 to 4 and from 7 to 8 the counter is at 0 for 18.4 ns, and U5 gives a pulse as long: a glitch, marked over its row. U6 takes U5's output when the clock rises, half a period after the counter's step, and has none. Tap P3's row, then Next glitch, to see one near; ‹ and › go from change to change.", build: () => Circuit.#glitches_example() },
+		{ id: "adders", name: "Two adders race", about: "Two adders of 16 bits, each made of four blocks of four, add FFFF, 0 and a carry that comes and goes. On the left the carry ripples through every full adder, 16.4 ns a bit, so its carry out follows 262.4 ns after the carry in. On the right each block looks its carry ahead, and only passes it on: 65.6 ns. The timing diagram shows both sums on their way: the left one goes through FFFE, FFFC, FFF8 and so on, a wrong number for each bit. Double-tap a block to see its gates, and one in it to go on.", build: () => Circuit.#adders_example() },
+		{ id: "clock", name: "Clock module and an adding machine", about: "The clock module X1 drives an accumulator: at each clock the register X3 takes the sum that the adder X2 makes of what it holds and 3. IN2 is 1 at first, which clears it: tap IN2, and it counts 3, 6, 9, C, F, 2 and on. RV1 sets the speed, 2 Hz here and from 0.7 to 480 Hz. Close S2, and the oscillator stops: then each press of S1 gives one clock, however its contact bounces. One clock, at the top, runs to the next clock and pauses after it (N); a tap on the time beside it says how fast the clock is, and runs any number of them.", build: () => Circuit.#clock_example() },
 		{ id: "chips", name: "74-series chips on a breadboard", about: "A TLC555 clocks a 74LS161A counter twice a second, and a 74LS245 bus driver lights the LEDs of its bits, the lowest on the right. The counter starts unknown, X, as a real one does: press S1 to clear it, and it counts. The chips run from their datasheets' function tables, times and currents, the timer from its circuit.", build: () => Circuit.#chips_example() },
 		{ id: "levels", name: "Transistors and gate level, side by side", about: "One pulse goes through two equal rows of four CMOS inverters into 50 pF. The upper row is simulated as its eight MOSFETs; the lower one at the gate level, each gate from the timing tables that were measured from those MOSFETs. From P1 to the end of the row an edge takes 60.8 ns through the transistors, either way; through the tables it takes 61.3 ns rising and 60.6 ns falling. Select a gate: Runs as, in its panel, switches it between the two, and Measure it shows its tables.", build: () => Circuit.#levels_example() },
 		{ id: "flipflop", name: "Flip-flop of MOSFETs as switches", about: "A D flip-flop of four transmission gates and six inverters: 28 MOSFETs, which run as switches, each on with a resistance of its own, or off. Hold S1 to make D a 1: when the clock (P2) next rises, twice a second, Q (P3) takes it, 71 ns after the edge, and lights the LED with 9.4 mA. Let go, and at the next rise Q falls, after 52 ns. As transistors it takes 72 ns and 53 ns: Runs as, in X1's panel, switches between the two. Until the clock's first rise nothing says what Q is, so it is X. Double-tap X1 and then an inverter in it: a transistor's panel says whether its channel is on.", build: () => Circuit.#flipflop_example() },
@@ -734,17 +739,28 @@ class Circuit {
 			sheets.push({ item: item, block: block });
 		}
 		Blocks.bind(document.blocks);
-		for (const { item, block } of sheets) {
+		const read_block = ({ item, block }) => {
 			read_sheet(item, block, block.name + ": ");
 			Blocks.settle_ports(block.parts);
 			const names = [];
 			for (const { name } of Blocks.pins(block)) names.push(name);
 			for (const name of block.package ? block.package.pins : [])
 				if (name !== null && !names.includes(name)) strange_pins.push(block.name + ' ' + name);
-			if (item.timing === undefined || item.timing === null) continue;
+			if (item.timing === undefined || item.timing === null) return;
 			const timing = GateBlocks.clean(item.timing, block);
 			if (timing) block.timing = timing;
 			else untimed.push(block.name);
+		};
+		// Those that hold others come after them: what an instance can have values of, as a chip its times (roadmap step 6.9), is known once its own block is read.
+		let left = sheets;
+		while (left.length) {
+			const ready = [];
+			const later = [];
+			for (const sheet of left) (this.#holds_one(sheet.item, left) ? later : ready).push(sheet);
+			for (const sheet of ready.length ? ready : later) read_block(sheet);
+			Blocks.bind(document.blocks);
+			// Those that are inside each other, which is told below, are read as they stand.
+			left = ready.length ? later : [];
 		}
 		// A block inside itself would never end.
 		const endless = [];
@@ -853,6 +869,11 @@ class Circuit {
 		setting("temperature", (value) => Number.isFinite(value) && value >= Parts.temperatures.min && value <= Parts.temperatures.max);
 		setting("shown", (value) => this.views.includes(value));
 		setting("parasitics", (value) => typeof value === "boolean");
+		if (settings.clock !== undefined && settings.clock !== null) {
+			const clock = Clocks.read(settings.clock);
+			if (clock) document.settings.clock = clock;
+			else if (clock === undefined) ignored.push("clock");
+		}
 		const options = settings.options && typeof settings.options === "object" ? settings.options : {};
 		for (const key of this.#option_keys) {
 			if (options[key] === undefined) continue;
@@ -1117,7 +1138,7 @@ class Circuit {
 		which are errors; signals, Map(group -> { width, bits: [{ net, node, supply }] }) for every net that is a bus or that
 		only logic is on: for each bit its net of the logic, or its node, with the node of a supply to read it by, where
 		it has a voltage; and logic, null without logic parts, else what LogicParts.netlist found of the whole circuit but its
-		netlist, which is the netlist's logic: { pins, nets, supplies, undriven }, each supply with terms, a sum as probe_terms
+		netlist, which is the netlist's logic: { pins, nets, supplies, levels, undriven }, each supply with terms, a sum as probe_terms
 		gives one: the current it puts into the wires at its name.
 	*/
 	static compile(document, path = '') {
@@ -1350,7 +1371,7 @@ class Circuit {
 		if (logic) block_warnings.push(...BehaviorBlocks.problems(logic.behaving));
 		if (flat) block_warnings.push(...SwitchBlocks.problems(flat.switched, logic ? logic.unsupplied : new Set()));
 		block_warnings.push(...Levels.problems(document, parts));
-		const compiled = Object.assign({ netlist: solved, logic: logic ? { pins: logic.pins, nets: logic.nets, supplies: logic.supplies, supply_of: logic.supply_of, undriven: logic.undriven } : null, signals: signals, bus_problems: drawn.buses.problems, node_of: node_of, group_of: group_of, part_nodes: part_nodes, part_elements: part_elements, open_parts: open_parts, segments: segments, components: components, has_ground: ground_roots.size > 0, temperature_warnings: temperature_warnings, missing: missing, bench: bench, path: '', parts: carrying, simulated: simulated, places: places, instances: new Map(), instance_nodes: instance_nodes, flat: flat, views: new Map(), project: document, block_warnings: block_warnings }, names);
+		const compiled = Object.assign({ netlist: solved, logic: logic ? { pins: logic.pins, nets: logic.nets, supplies: logic.supplies, supply_of: logic.supply_of, levels: logic.levels, undriven: logic.undriven } : null, signals: signals, bus_problems: drawn.buses.problems, node_of: node_of, group_of: group_of, part_nodes: part_nodes, part_elements: part_elements, open_parts: open_parts, segments: segments, components: components, has_ground: ground_roots.size > 0, temperature_warnings: temperature_warnings, missing: missing, bench: bench, path: '', parts: carrying, simulated: simulated, places: places, instances: new Map(), instance_nodes: instance_nodes, flat: flat, views: new Map(), project: document, block_warnings: block_warnings }, names);
 		compiled.whole = compiled;
 		return compiled;
 	}
@@ -1526,20 +1547,70 @@ class Circuit {
 		4.8), put on the element that times its output (Devices.js, Timing) as design: { frequency, duty, high }, duty in
 		percent. TLC555 datasheet, Rev. K, 6.3.2: high for 0.693 (RA + RB) C and low for 0.693 RB C, with RA from the supply
 		to the discharge pin, RB from there to the threshold and trigger pins and C from them to ground; 6.3.1: high for
-		1.1 RA C, with RA from the supply to the discharge and threshold pins and C from them to ground. Another circuit, or
-		one with more than one such part in a place, gets none. nets: with a breadboard's contacts between the nodes of one
+		1.1 RA C, with RA from the supply to the discharge and threshold pins and C from them to ground. RA and RB may be several
+		resistors in a row, a potentiometer that is wired as one too (roadmap step 7.2). Another circuit, or one with more than one
+		way or capacitor in a place, gets none. nets: with a breadboard's contacts between the nodes of one
 		net (roadmap step 5.4), Map(node -> net), and the circuit is read by its nets; else null.
 	*/
 	static #design(elements, nets) {
+		let timed = false;
+		for (const element of elements)
+			if (element.kind === "timing") timed = true;
+		if (!timed) return;
 		const net = (node) => nets && nets.has(node) ? nets.get(node) : node;
-		const joins = (element, a, b) => (net(element.nodes[0]) === a && net(element.nodes[1]) === b) || (net(element.nodes[0]) === b && net(element.nodes[1]) === a);
-		// The value of the one part of a kind between two pins, or 0.
-		const between = (owner, kind, key, a, b) => {
+		// The one capacitor between two nets: its capacitance, or 0.
+		const capacitor = (owner, a, b) => {
 			let value = 0;
 			let count = 0;
 			for (const element of elements) {
-				if (element.kind !== kind || element.part === owner || !joins(element, a, b)) continue;
-				value = element[key];
+				if (element.kind !== "capacitor" || element.part === owner || element.parasitic) continue;
+				const [one, other] = [net(element.nodes[0]), net(element.nodes[1])];
+				if ((one !== a || other !== b) && (one !== b || other !== a)) continue;
+				value = element.capacitance;
+				count++;
+			}
+			return count === 1 ? value : 0;
+		};
+		// The elements that each net has an end of, but those with both ends on one net.
+		const ends = new Map();
+		for (const element of elements) {
+			const on = new Set();
+			for (const node of element.parasitic ? [] : element.nodes) on.add(net(node));
+			for (const one of on.size > 1 ? on : []) {
+				if (!ends.has(one)) ends.set(one, []);
+				ends.get(one).push(element);
+			}
+		}
+		const resists = (element) => element.kind === "resistor" || element.kind === "track";
+		const across = (element, from) => net(element.nodes[0]) === from ? net(element.nodes[1]) : net(element.nodes[0]);
+		// The resistors that go on from a net, but the one that led there and those that end on a net of their own, as the end of a track that is left open: these carry no current. null when anything else is on it.
+		const onward = (at, last) => {
+			const found = [];
+			for (const element of ends.get(at)) {
+				if (element === last) continue;
+				if (!resists(element)) return null;
+				if (ends.get(across(element, at)).length > 1) found.push(element);
+			}
+			return found;
+		};
+		// The one way through resistors in a row between two nets: its resistance, or 0.
+		const resistance = (owner, from, to) => {
+			let value = 0;
+			let count = 0;
+			for (const first of ends.get(from) || []) {
+				if (!resists(first) || first.part === owner) continue;
+				let sum = first.resistance;
+				let last = first;
+				let at = across(first, from);
+				while (at !== to && at !== from) {
+					const next = onward(at, last);
+					if (!next || next.length !== 1) break;
+					[last] = next;
+					sum += last.resistance;
+					at = across(last, at);
+				}
+				if (at !== to) continue;
+				value = sum;
 				count++;
 			}
 			return count === 1 ? value : 0;
@@ -1549,14 +1620,14 @@ class Circuit {
 			const pins = [];
 			for (const pin of element.pins) pins.push(net(pin));
 			const [ground, trigger, , , , threshold, discharge, supply] = pins;
-			const capacitance = between(element.part, "capacitor", "capacitance", threshold, ground);
-			const first = between(element.part, "resistor", "resistance", supply, discharge);
+			const capacitance = capacitor(element.part, threshold, ground);
+			const first = resistance(element.part, discharge, supply);
 			if (!capacitance || !first) continue;
 			if (threshold === discharge) {
 				if (trigger !== threshold) element.design = { frequency: 0, duty: 0, high: 1.1 * first * capacitance };
 				continue;
 			}
-			const second = between(element.part, "resistor", "resistance", discharge, threshold);
+			const second = resistance(element.part, discharge, threshold);
 			if (!second || trigger !== threshold) continue;
 			element.design = { frequency: 1 / (0.693 * (first + 2 * second) * capacitance), duty: 100 * (first + second) / (first + 2 * second), high: 0.693 * (first + second) * capacitance };
 		}
@@ -1647,6 +1718,21 @@ class Circuit {
 	}
 
 	/*
+		How one point's net is read as a 0 or a 1, as Bridges.bit takes it: a net of logic by its value, and one with a voltage, in a circuit with logic, by the levels
+		of what is on it. null for a bus, for ground, and for a net in a circuit without logic, where nothing says what a 1 is.
+	*/
+	static net_bit(compiled, key) {
+		const signal = compiled.signals.get(compiled.group_of.get(key));
+		if (signal) return signal.width === 1 ? signal.bits[0] : null;
+		const node = compiled.node_of.get(key);
+		const { logic } = compiled.whole;
+		if (!logic || !(node > 0)) return null;
+		for (const supply of logic.supplies)
+			if (supply.node > 0) return this.#volts_bit(node, supply.node, logic.levels.get(node));
+		return null;
+	}
+
+	/*
 		The values of the bits that a probe on logic reads (probe_terms), or of a net of logic or a bus (signals), in a snapshot
 		of Simulation.js's, the lowest first, as places in Logic.values; null before one.
 	*/
@@ -1726,19 +1812,28 @@ class Circuit {
 		part.place.leads = holes;
 	}
 
-	// The one warning for all the inputs of gate-level parts on a wire that nothing drives (roadmap step 6.3), those in further instances of a block left out; or null.
+	/*
+		The one warning for all the inputs of gate-level parts on a wire that nothing drives (roadmap step 6.3), or null. An input whose wire comes out of its block is
+		said of the pin where it does, the outermost one (step 7.1): that is where it can be driven, in each instance. What stays inside a block is the
+		definition's own, and further instances of it are left out.
+	*/
 	static undriven_warning(compiled) {
 		const { whole } = compiled;
 		const pins = new Map();
-		for (const { part, name } of whole.logic ? whole.logic.undriven : []) {
-			if (whole.flat && whole.flat.repeats.has(part)) continue;
-			if (!pins.has(part)) pins.set(part, []);
-			pins.get(part).push(name);
-		}
+		const known = new Map();
+		for (const { part, pin, name, nets } of whole.logic ? whole.logic.undriven : [])
+			for (const net of nets) {
+				const place = whole.flat ? this.#outermost(whole, { part: part, pin: pin, name: name }, net, known) : { part: part, pin: pin, name: name };
+				if (whole.flat && whole.flat.repeats.has(place.part)) continue;
+				if (!pins.has(place.part)) pins.set(place.part, new Map());
+				pins.get(place.part).set(place.pin, place.name);
+			}
 		if (!pins.size) return null;
 		const texts = [];
 		let count = 0;
-		for (const [part, names] of pins) {
+		for (const [part, found] of pins) {
+			const names = [];
+			for (const pin of Array.from(found.keys()).sort((a, b) => a - b)) names.push(found.get(pin));
 			count += names.length;
 			if (texts.length < this.#listed_limit) texts.push(part + "'s " + (names.length === 1 ? "input " : "inputs ") + this.#listed(names));
 		}
@@ -2510,6 +2605,72 @@ class Circuit {
 	}
 
 	/*
+		The clock module (roadmap step 7.2) and what it drives: an accumulator, a register that takes the sum of itself and a number at each clock, as a computer's
+		A register does when it adds. The clear is 1 at first, so that the first clock makes the register's word known.
+	*/
+	static #clock_example() {
+		return Blocks.aside(() => {
+			const document = this.empty();
+			const types = [];
+			for (const id of ["clock_module", "ripple_adder", "register"]) types.push(this.#with_library(document, "library:" + id));
+			const [clock, adder, register] = types;
+			const drawn = this.#laid_out([
+				["dc_voltage", -18, 2, 1, { voltage: 5 }], ["ground", -18, 6, 0], ["power", -18, 2, 0, null, "VCC"],
+				[clock, 0, 0, 0], ["power", 4, -1, 0, null, "VCC"], ["ground", 4, 13, 0],
+				["variable_resistor", -9, -2, 1, { resistance: 1e6, position: 36 }], ["button_b3f", -11, 6, 1], ["ground", -11, 10, 0], ["toggle", -4, 8, 1], ["ground", -4, 12, 0],
+				["net_label", 12, 2, 0, null, "CLK"], ["resistor", 14, 10, 1, { resistance: 1000 }], ["led_red", 14, 14, 1], ["ground", 14, 18, 0],
+				["logic_bus_input", 16, 4, 0, { width: 4, value: 3 }], [adder, 24, 0, 0], ["ground", 32, -3, 0],
+				["net_label", 41, 4, 2, null, "VCC"], ["logic_input", 35, 6, 0, { on: true }], [register, 42, 0, 0],
+				["net_label", 53, -5, 0, null, "Q[3..0]"], ["logic_hex_display", 57, 2, 0]
+			], [
+				[[0, 2], [-2, 2], [-2, -2], [-9, -2]], [[0, 4], [-9, 4], [-9, 2]], [[0, 6], [-11, 6]], [[0, 8], [-4, 8]],
+				[[8, 2], [12, 2], [12, 10], [40, 10], [40, 8], [42, 8]],
+				[[22, 4], [24, 4]], [[28, -1], [28, -3], [32, -3]], [[32, 2], [42, 2]], [[41, 4], [42, 4]], [[39, 6], [42, 6]],
+				[[50, 2], [57, 2]], [[53, 2], [53, -5], [22, -5], [22, 2], [24, 2]]
+			], [[-7, 4], [12, 7]], [
+				[-18, 22, "At each clock X3 takes the sum, 3 more than it has. IN2 clears it: tap it to let it count.\nClose S2 to stop the clock: then each press of S1 gives one. Or press One clock, at the top (N)."]
+			]);
+			for (const key of ["parts", "wires", "probes", "notes"]) document[key] = drawn[key];
+			document.settings.rate = 1;
+			return document;
+		});
+	}
+
+	/*
+		Blocks for arithmetic (roadmap step 7.1): two adders of 16 bits, each four blocks of four bits below each other, the carry of one into the next: full
+		adders in a row on the left, and the carry looked ahead on the right. A clock is the carry in, and FFFF the number that lets it through every bit.
+	*/
+	static #adders_example() {
+		return Blocks.aside(() => {
+			const document = this.empty();
+			const parts = [
+				["logic_clock", -6, -6, 0, { frequency: 1e6 }], ["net_label", 4, -6, 3, null, "CIN"],
+				["logic_bus_input", -8, 14, 0, { width: 16, value: 0xFFFF }], ["net_label", 2, 14, 0, null, "A[15..0]"], ["logic_bus_input", -8, 20, 0, { width: 16, value: 0 }], ["net_label", 2, 20, 0, null, "B[15..0]"]
+			];
+			const wires = [[[-2, -6], [45, -6], [45, -1]], [[18, -6], [18, -1]], [[-2, 14], [2, 14]], [[-2, 20], [2, 20]]];
+			for (const [id, x, sum, carry, height] of [["ripple_adder", 14, 'R', "RIPPLED", 12], ["lookahead_adder", 41, 'L', "AHEAD", 22]]) {
+				const type = this.#with_library(document, "library:" + id);
+				for (let word = 0; word < 4; word++) {
+					const y = 12 * word;
+					const bits = '[' + (4 * word + 3) + ".." + 4 * word + ']';
+					parts.push([type, x, y, 0], ["net_label", x - 2, y + 2, 2, null, 'A' + bits], ["net_label", x - 2, y + 4, 2, null, 'B' + bits], ["net_label", x + 10, y + 2, 0, null, sum + bits]);
+					wires.push([[x - 2, y + 2], [x, y + 2]], [[x - 2, y + 4], [x, y + 4]], [[x + 8, y + 2], [x + 10, y + 2]]);
+					if (word < 3) wires.push([[x + 4, y + 7], [x + 4, y + 11]]);
+				}
+				parts.push(["net_label", x + 6, 46, 0, null, carry], ["net_label", 61, height, 2, null, sum + "[15..0]"], ["logic_readout", 67, height, 0]);
+				wires.push([[x + 4, 43], [x + 4, 46], [x + 6, 46]], [[61, height], [67, height]], [[64, height], [64, height + 4]]);
+			}
+			const drawn = this.#laid_out(parts, wires, [[0, -6], [19, 46], [46, 46], [64, 16], [64, 26]], [
+				[-8, 52, "Both add FFFF, 0 and the carry CIN. On the left the carry goes through every bit, 262 ns for all 16.\nOn the right each block works out its own carry at once, and only passes on the one that comes in: 66 ns."]
+			]);
+			for (const key of ["parts", "wires", "probes", "notes"]) document[key] = drawn[key];
+			// 400 ns a second: the view shows two of the carry's periods.
+			document.settings.rate = 400e-9;
+			return document;
+		});
+	}
+
+	/*
 		74-series chips (roadmap step 6.9): a TLC555 as an oscillator of 1.9 Hz, a 74LS161A that counts its rising edges, and a
 		74LS245 that drives an LED and 560 Ω from each bit, 2.9 mA: its high level is given at 3 mA. Both views have the whole
 		circuit.
@@ -3007,11 +3168,8 @@ class Circuit {
 			return { type: type, library: own };
 		};
 		if (Blocks.library(item.type)) return brought(item.type);
-		let wanted = null;
-		if (item.type === "block") wanted = item.block;
-		else if (Blocks.id_of(item.type) !== null) wanted = Blocks.id_of(item.type);
-		else if (!Parts.type_named(item.type)) wanted = item.type;
-		if (typeof wanted !== "string") return null;
+		const wanted = this.#block_wanted(item);
+		if (wanted === null) return null;
 		if (Blocks.find(document, wanted)) return { type: Blocks.type_of(wanted) };
 		const found = [];
 		for (const block of document.blocks)
@@ -3021,6 +3179,27 @@ class Circuit {
 			return own ? brought(own) : null;
 		}
 		return found.length === 1 ? { type: found[0] } : { candidates: found };
+	}
+
+	// The block that a part of a file is an instance of, by its id or its name (see #block_type), or null for a part of another type.
+	static #block_wanted(item) {
+		let wanted = null;
+		if (item.type === "block") wanted = item.block;
+		else if (Blocks.id_of(item.type) !== null) wanted = Blocks.id_of(item.type);
+		else if (!Parts.type_named(item.type)) wanted = item.type;
+		return typeof wanted === "string" ? wanted : null;
+	}
+
+	// Whether a block as a file has it, item, holds an instance of one of others: [{ item, block }], as read has them.
+	static #holds_one(item, others) {
+		for (const part of Array.isArray(item.parts) ? item.parts : Array.isArray(item.components) ? item.components : []) {
+			if (!part || typeof part.type !== "string") continue;
+			const wanted = this.#block_wanted(part);
+			if (wanted === null) continue;
+			for (const { block } of others)
+				if (block.id === wanted || Parts.alias_key(block.name) === Parts.alias_key(wanted)) return true;
+		}
+		return false;
 	}
 
 	/*
@@ -3407,6 +3586,31 @@ class Circuit {
 	// A bit of a net with a voltage, as Bridges.bit reads it.
 	static #volts_bit(node, supply, levels) {
 		return levels ? { net: -1, node: node, supply: supply, levels: levels } : { net: -1, node: node, supply: supply };
+	}
+
+	/*
+		Where a net of an input inside blocks comes out furthest (undriven_warning): that pin of the outermost block around it, reached from block to block, as { part, pin, name }, or
+		the input itself, given as one. Pins that are outputs do not count: nothing outside drives those. known: what each instance has on its pins, kept from one call to the next.
+	*/
+	static #outermost(whole, input, net, known) {
+		let found = input;
+		for (let path = whole.flat.paths.get(input.part); path; path = whole.flat.paths.get(path)) {
+			if (!known.has(path)) {
+				const { part, block } = whole.flat.instances.get(path);
+				const pins = Blocks.pins(block);
+				const at = new Map();
+				for (const [pin, [x, y]] of Parts.terminals(part).entries()) {
+					const signal = pins[pin].direction === "output" ? null : whole.signals.get(whole.group_of.get(this.key(x, y)));
+					for (const bit of signal ? signal.bits : [])
+						if (!at.has(bit.net)) at.set(bit.net, { part: path, pin: pin, name: pins[pin].name });
+				}
+				known.set(path, at);
+			}
+			const place = known.get(path).get(net);
+			if (!place) break;
+			found = place;
+		}
+		return found;
 	}
 
 	// Items in a sentence: "A", "A and B", "A, B and C".

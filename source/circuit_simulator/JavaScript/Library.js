@@ -35,8 +35,8 @@
 	  result is listed, no word gets a note: its words are the name.
 	- Breadboards (roadmap step 5.1) are found by the words of their names and "breadboard": "breadboard", "bb830", "breadboard half". A number
 	  alone is a value, never a board: "400" finds 400 Ω, "breadboard 400" the BB400.
-	Results are ranked by how well their words matched (#scores); values add nothing. Ties keep the library's order
-	(Parts.order), breadboards last. A query that is the name of a part on the board (R12, in any case) lists that part first; one that
+	Results are ranked by how well their words matched (#scores); values add nothing. Of equal ones, one whose whole name was
+	typed comes first ("register" before "register bit"), and the others keep the library's order (Parts.order), breadboards last. A query that is the name of a part on the board (R12, in any case) lists that part first; one that
 	begins names and has a digit (R1) lists those parts after the library's results.
 */
 class Library {
@@ -107,7 +107,8 @@ class Library {
 			const result = Parts.types[type].named ? this.#match_named(type, tokens, parts) : this.#match_type(type, tokens);
 			if (result) library.push(result);
 		}
-		library.sort((a, b) => b.score - a.score || all.indexOf(a.type) - all.indexOf(b.type));
+		const is_whole = (type) => Parts.types[type].label.toLowerCase() === text.toLowerCase();
+		library.sort((a, b) => b.score - a.score || is_whole(b.type) - is_whole(a.type) || all.indexOf(a.type) - all.indexOf(b.type));
 		// The sort is stable, so of equal ones the parts come first.
 		const found = library.concat(this.#match_boards(tokens)).sort((a, b) => b.score - a.score);
 		const name = text.toLowerCase();

@@ -3,8 +3,8 @@
 
 	text() is the spec, in markdown: what a file holds, every part type with its terminals, values, units, ranges and
 	defaults, how wires connect (grid points, T junctions, crossings), temperatures and sweeps (roadmap steps 3.3 and
-	3.4), breadboards, with their holes by the names printed on them (step 5.1), blocks (step 6.1) with the tool's own gates
-	and 74-series chips (6.2 and 6.9), the levels they run at (6.4, 6.6 and 6.7), the language of behaviors and that of test vectors
+	3.4), breadboards, with their holes by the names printed on them (step 5.1), blocks (step 6.1) with the tool's own gates,
+	74-series chips, and arithmetic, memory and clock modules (6.2, 6.9, 7.1 and 7.2), the levels they run at (6.4, 6.6 and 6.7), the language of behaviors and that of test vectors
 	(6.7 and 6.8), gate-level logic and where it meets voltages (6.3 and 6.5), what the loader does, and six worked examples.
 	Its lists and numbers come from the code (Parts.types, Circuit, Series, Units, Models, Breadboard, Packages), so they follow it; its prose
 	is written here, and changes in the same change as what a file holds or how one is read (AGENTS.md, "Working on a
@@ -23,7 +23,7 @@ class Spec {
 	// The downloaded file's name, and the skill front matter it carries (skill).
 	static file_name = "circuit_simulator_format.md";
 	static skill_name = "circuit-simulator-circuits";
-	static skill_description = "Write circuits for circuit_simulator, an electronic circuit simulator in the browser. Use when the user asks for a circuit, a schematic to simulate or try, or a circuit_simulator file: LED circuits, dividers, RC and RL filters and timing, sources, switches, potentiometers, diodes, LEDs, transistors, MOSFETs and CMOS gates, op-amps, relays, batteries, a 7805 regulator, 555 timer circuits, digital logic (gates, latches, flip-flops, counters, clocks, buses and displays), 74-series chips (74LS00 to 74LS283, a 74189 RAM, a 28C16 EEPROM, a 74HC595), other digital chips from their function tables, with test vectors, circuits used as blocks inside others, controlled and behavioral sources, bench instruments (a multimeter, a bench supply and a function generator), temperatures, DC sweeps and I–V curves, and layouts on solderless breadboards.";
+	static skill_description = "Write circuits for circuit_simulator, an electronic circuit simulator in the browser. Use when the user asks for a circuit, a schematic to simulate or try, or a circuit_simulator file: LED circuits, dividers, RC and RL filters and timing, sources, switches, potentiometers, diodes, LEDs, transistors, MOSFETs and CMOS gates, op-amps, relays, batteries, a 7805 regulator, 555 timer circuits, digital logic (gates, latches, flip-flops, counters, clocks, buses and displays), the blocks of a computer (adders, an ALU, registers, a small memory, a clock module), 74-series chips (74LS00 to 74LS283, a 74189 RAM, a 28C16 EEPROM, a 74HC595), other digital chips from their function tables, with test vectors, circuits used as blocks inside others, controlled and behavioral sources, bench instruments (a multimeter, a bench supply and a function generator), temperatures, DC sweeps and I–V curves, and layouts on solderless breadboards.";
 
 	// What each terminal of a type is, in the order of its terminals (Parts.types). A new type needs its line here: Tests/spec.js checks one name per terminal.
 	static pins = {
@@ -429,6 +429,7 @@ class Spec {
 			"- One output drives a net at a time: two that disagree give X. Where several share a wire they are `logic_tristate`, one enabled at a time, with a `logic_pull` for when none is.",
 			"- Latches and flip-flops start unknown, and a counter or a divider that follows from its own state then stays X forever. Give each " + code({ start: '0' }) + " in its `values`, or " + code({ controls: "pins" }) + " and a reset from a `logic_button` through a `logic_not`.",
 			"- Time: gates take nanoseconds. To watch a circuit count, use a clock of 1 to 4 Hz at a `rate` of 1. To see the delays, use one of some 10 MHz at a `rate` near 1e-8.",
+			"- The clock: name its net " + code("CLK") + ". The tool then counts its clocks, and the user can run one of them at a time, or a number of them (`clock` under Settings).",
 			"- Buses: a wire carries several bits where the pins on it have several, as those of `logic_bus_input` and `logic_hex_display` and the bus of a `bus_splitter`; all of them must have the same number. A net label named " + code("D[7..0]") + " on it names its bits D7 to D0, D7 the most significant, and a label named " + code("D3") + " elsewhere is on that bit with no wire between them.",
 			"- A voltage probe on a net without a voltage draws its value, and on a bus its number. The scope's other view, Logic, shows the same probes as a timing diagram, a row for each, with the time between edges and glitches marked. A current or power probe on a gate-level part reads something only where a pin of it is on a net with a voltage.",
 			"- Values that several of the types have, their meanings and defaults the same in each:",
@@ -451,7 +452,9 @@ class Spec {
 			...this.#gate_lines(),
 			"- So are the 74-series chips of a breadboard computer. Each does what its datasheet's function table says, after its datasheet's delays, " + code("typical") + " or, with " + code({ timing: "maximum" }) + " in its `values`, the slowest it guarantees. On a net with a voltage its pins have the datasheet's thresholds, voltages and currents, elsewhere they have values, as the gate-level parts' (see Logic). Give each VCC, by a power symbol named " + code("VCC") + " (an ideal " + Units.format(LogicParts.supply_voltage, "volt") + " while no source drives it) or by a source, a ground symbol at GND, and something at every input that counts: one that nothing drives is X. Their registers start unknown, as the real ones do, so begin with a clear or a load. A small n before a name marks a pin that is active while it is low. Here with their pins in the order of their numbers, each where it is from the instance's `x`, `y`:",
 			...this.#chip_lines(),
-			"- `level`, on an instance: how it is simulated. " + code("drawn") + ": every part inside it as what it is. " + code("switch") + ": its MOS transistors as switches with resistances, for hundreds of them. " + code("gate") + ": as one part, from the timing tables measured on its transistors, 20 to 80 times faster; the gates above come with theirs, all but the transmission gate. " + code("behavior") + ": as one part that does what its block's `behavior` says. Without it an instance runs at its definition's own `level`, which a definition may have, the chips above " + code("behavior") + ", and at " + code("drawn") + " where that has none. Leave it out unless a circuit has many transistors.",
+			"- So are the blocks that a computer is made of, drawn from gates: adders, an ALU, registers, counters and a memory; and a clock module. They take " + code("VCC") + " as the gate-level parts do, except where a supply pin is listed. A pin named " + code("A[3..0]") + " is a bus of four bits. For more bits several stand in a row, the carry out of one on the carry in of the next. They run as the gates in them, with the typical delays of 74HC chips, or, with the `level` " + code("behavior") + ", which all but the SRAM cell and the clock module have, as one part that does the same, faster, with the longest delay measured on its gates. What remembers starts unknown: begin with a clear or a load. The CMOS full adder, latch and flip-flop and the SRAM cell are of transistors: give them a supply and ground as the gates above, and a voltage at every input. Here with their pins, each where it is from the instance's `x`, `y`:",
+			...this.#module_lines(),
+			"- `level`, on an instance: how it is simulated. " + code("drawn") + ": every part inside it as what it is. " + code("switch") + ": its MOS transistors as switches with resistances, for hundreds of them. " + code("gate") + ": as one part, from the timing tables measured on its transistors, 20 to 80 times faster; the tool's own gates come with theirs, all but the transmission gate. " + code("behavior") + ": as one part that does what its block's `behavior` says. Without it an instance runs at its definition's own `level`, which a definition may have, the chips above " + code("behavior") + ", and at " + code("drawn") + " where that has none. Leave it out unless a circuit has many transistors.",
 			"- `package`, on a definition, makes it a chip on a breadboard: " + code({ pins: ["1A", "1B", "1Y", "GND", null, "2Y", "2A", "VCC"], rows: 3 }) + " has the names of its pins in the order of their numbers, null for one that is connected to nothing, and how many holes its two rows are apart, 3 or 6.",
 			"- Never write a definition's `timing` or `checks`: the app makes them, when the user has it measure a block, or compare a level with the circuit in the block (Check levels, in its panel).",
 			'',
@@ -501,6 +504,7 @@ class Spec {
 			"- `temperature`: the circuit's temperature in °C, " + this.#number(Parts.temperatures.min) + " to " + this.#number(Parts.temperatures.max) + ", default " + this.#number(settings.temperature) + ", SPICE's: every part follows it, but one held at its own (see Values). Outside a part's datasheet range the tool warns.",
 			"- `shown`: which view opens, " + this.#codes(Circuit.views) + " (side by side where the screen is wide enough), default " + code(settings.shown) + '.',
 			"- `parasitics`: true or false, default " + settings.parasitics + ": whether a breadboard's contacts, rails and strips have their real resistance and capacitance (see Breadboards).",
+			"- `clock`: which net the user's run controls count as the circuit's clock. Leave it out where that net is named " + code("CLK") + ", or where one " + code("logic_clock") + " or a 555 timer drives the circuit: the tool finds these. Else " + code({ net: "PHI" }) + ", a net's name on the circuit's own grid, or " + code({ part: "X1", pin: 'Q' }) + ", the output of a clock, a timer or a pulse source, or of an instance of a block, with the name of its pin. " + code({ edge: "falling" }) + " counts its falls and not its rises, and `count`, 1 to " + this.#number(Clocks.most) + ", default " + this.#number(Clocks.count) + ", is how many clocks run at once.",
 			"- `options`: the engine's tolerances. Leave them out.",
 			'',
 			"## Breadboards",
@@ -672,6 +676,20 @@ class Spec {
 			const pins = [];
 			for (const name of block.package.pins) pins.push(name === null ? "none" : name + " (" + places.get(name) + ')');
 			lines.push("  - " + this.#codes([type]) + ", " + block.name + ": " + block.about.replaceAll('\n', ' ') + " Pins 1 to " + pins.length + ": " + pins.join(", ") + '.');
+		}
+		return lines;
+	}
+
+	// The blocks of gates, their twins in transistors and the clock module (Modules.js), a line each: the type that places one, what it does, and its pins, each with its place.
+	static #module_lines() {
+		const lines = [];
+		const gates = Gates.types();
+		for (const type of Blocks.library_types()) {
+			const block = Blocks.library(type);
+			if (block.package || gates.includes(type)) continue;
+			const pins = [];
+			for (const { name, at } of Blocks.pins(block)) pins.push(name + " (" + at.join(", ") + ')');
+			lines.push("  - " + this.#codes([type]) + ", " + block.name + ": " + block.about.replaceAll('\n', ' ') + " Pins: " + pins.join(", ") + '.');
 		}
 		return lines;
 	}

@@ -307,6 +307,8 @@ class Logic {
 	on_change = null;
 	// The bound nets that changed since the list was last emptied (bind).
 	crossed = [];
+	// Whether advance stops right after a cycle in which the followed net changed (follow).
+	halts = false;
 
 	#parts = [];
 	#by_id = new Map();
@@ -318,6 +320,10 @@ class Logic {
 	#net_drivers = [];
 	#watched = null;
 	#bound = null;
+	// The net that is followed, -1 for none, and who is told; and whether advance has to stop for it.
+	#followed = -1;
+	#follower = null;
+	#halted = false;
 	// Drivers: the net each is on, the value it has, the one waiting and when, and the token that says whether an event of the queue is still meant.
 	#driver_net = null;
 	#driver_value = null;
@@ -464,14 +470,16 @@ class Logic {
 
 	/*
 		Runs every cycle up to and with a time in ticks. It stops sooner, with now at the last cycle, right after one in
-		which a bound net changed (crossed), and between two times once it has evaluated work parts, so that one call
-		never takes long, whatever the clock's speed. Returns { ok: true } or the failure.
+		which a bound net changed (crossed) or, where it halts, the followed one, and between two times once it has
+		evaluated work parts, so that one call never takes long, whatever the clock's speed. Returns { ok: true } or the
+		failure.
 	*/
 	advance(until, work = Infinity) {
 		if (this.failure) return this.failure;
 		if (until > Logic.last_tick) return this.#fail("The gate-level engine counts circuit time in picoseconds, exactly up to 2 h 30 min. Reset to go on.");
 		const enough = this.stats.evaluations + work;
-		while (!this.crossed.length) {
+		this.#halted = false;
+		while (!this.crossed.length && !this.#halted) {
 			const time = this.next;
 			if (time > until) {
 				if (until > this.now) {
@@ -551,6 +559,12 @@ class Logic {
 	bind(nets) {
 		this.#bound.fill(0);
 		for (const net of nets) this.#bound[net] = 1;
+	}
+
+	// Has told called at each change of a net, with the time in ticks and its new value: run control counts a clock's edges so (Simulation.js, roadmap step 7.2). A net of -1 is none.
+	follow(net, told) {
+		this.#followed = net;
+		this.#follower = told;
 	}
 
 	take_warnings() {
@@ -780,6 +794,10 @@ class Logic {
 			this.nets[net] = value;
 			this.stats.events++;
 			if (this.#bound[net]) this.crossed.push(net);
+			if (net === this.#followed) {
+				this.#halted = this.halts;
+				this.#follower(this.now, value);
+			}
 			const fanout = this.#fanout[net];
 			for (let place = 0; place < fanout.length; place++) {
 				const part = fanout[place];

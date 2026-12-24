@@ -46,7 +46,7 @@ class Blocks {
 
 	/////////// Variables
 
-	// What the type of an instance starts with, before its definition's id; and what the type of one from the tool's own library does (Gates.js, roadmap step 6.2), which becomes a definition of the project when it is placed.
+	// What the type of an instance starts with, before its definition's id; and what the type of one from the tool's own library does (Gates.js, roadmap step 6.2), which becomes a definition of the project when it is placed. One of the library may hold others of it (Modules.js, step 7.1), as "block:" types.
 	static prefix = "block:";
 	static library_prefix = "library:";
 
@@ -200,6 +200,25 @@ class Blocks {
 		return Object.hasOwn(Parts.types, type) && Parts.types[type].library ? Parts.types[type].definition : null;
 	}
 
+	/*
+		The definitions of the tool's own library that a type of it needs, each once: those it holds, at any depth, and it itself last. [] for any other type.
+		They name each other as a project's do, so this is what a project needs, or one of its own, to know what is in such a block.
+	*/
+	static library_blocks(type) {
+		const blocks = [];
+		const add = (one) => {
+			const block = this.library(one);
+			if (!block || blocks.includes(block)) return;
+			for (const part of block.parts) {
+				const inner = this.id_of(part.type);
+				if (inner !== null) add(this.library_prefix + inner);
+			}
+			blocks.push(block);
+		};
+		add(type);
+		return blocks;
+	}
+
 	// The type of the one in the tool's own library that has a name, by its block's name or id, as Parts.alias_key compares names; or null.
 	static library_named(name) {
 		const key = Parts.alias_key(name.startsWith(this.library_prefix) ? name.slice(this.library_prefix.length) : name);
@@ -224,14 +243,14 @@ class Blocks {
 	}
 
 	/*
-		The type to place for one of the library (see offer): that of a definition in the project, added when it is not there.
-		One the project has changed since is another block: the library's comes in beside it, under an id of its own. Any other
-		type is returned as it is. The definitions must be bound again after it.
+		The type to place for one of the library (see offer): that of a definition in the project, added when it is not there, with
+		those that it holds. One the project has changed since is another block: the library's comes in beside it, under an id of its
+		own. Any other type is returned as it is. The definitions must be bound again after it.
 	*/
 	static import(project, type) {
 		const block = this.library(type);
 		if (!block) return type;
-		const added = this.#merged(project, [block]);
+		const added = this.#merged(project, this.library_blocks(type));
 		return this.type_of(added.get(block.id));
 	}
 
@@ -646,7 +665,7 @@ class Blocks {
 			sheet.notes = made.notes;
 			project.blocks.push(made.block);
 			this.bind(project.blocks);
-			this.#move_probes(project, sheet, path, taken, made.part.id);
+			this.#move_probes(project, path, taken, made.part.id);
 			return { block: made.block, part: made.part };
 		}
 		return { problem: "It would change how the circuit is connected, so nothing was changed. Select whole groups of parts, with the wires between them." };
@@ -741,8 +760,10 @@ class Blocks {
 			if (line) lines.push(line);
 		const counts = new Map();
 		for (const part of block.parts) {
-			const definition = Parts.types[part.type];
-			if (!definition || definition.marker) continue;
+			// One of the library, which is there before any project, holds others of it.
+			const definition = Parts.types[part.type] || Parts.types[this.library_prefix + this.id_of(part.type)];
+			// What only names or joins wires is no part to count.
+			if (!definition || definition.marker || definition.joins) continue;
 			counts.set(definition.label, (counts.get(definition.label) || 0) + 1);
 		}
 		const pieces = [];
@@ -1447,10 +1468,11 @@ class Blocks {
 		return true;
 	}
 
-	// Probes on what went into a new instance go with it (see make): those of its parts, and those at a point that nothing outside is on now.
-	static #move_probes(project, sheet, path, taken, id) {
-		const inner = (path ? path + '.' : '') + id;
-		const outside = Circuit.connections(sheet);
+	// Probes on what went into a new instance go with it (see make): those of its parts, those inside an instance among them, and those at a point that nothing is on which stayed outside. A new wire may cross such a point, but it is of another net.
+	static #move_probes(project, path, taken, id) {
+		const outer = path ? path + '.' : '';
+		const inner = outer + id;
+		const outside = Circuit.connections(taken.outer);
 		const on = (connections, point) => {
 			if (connections.points.has(Circuit.key(point[0], point[1]))) return true;
 			for (const segment of connections.segments)
@@ -1459,7 +1481,11 @@ class Blocks {
 		};
 		const inside = Circuit.connections({ parts: taken.parts, wires: taken.wires });
 		for (const probe of project.probes) {
-			if ((probe.path || '') !== path) continue;
+			const place = probe.path || '';
+			if (place !== path) {
+				if (place.startsWith(outer) && taken.ids.has(place.slice(outer.length).split('.')[0])) probe.path = inner + '.' + place.slice(outer.length);
+				continue;
+			}
 			if (probe.kind) {
 				if (taken.ids.has(probe.part)) probe.path = inner;
 				continue;

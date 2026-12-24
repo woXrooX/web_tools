@@ -343,22 +343,31 @@ function tests(lookup) {
 				}
 				// The tool's own blocks, before the circuit has one of them: the level that an instance starts at.
 				const blocks = lookup("Blocks");
+				const analog = lookup("Gates").types().concat(["library:cmos_full_adder", "library:cmos_d_latch", "library:cmos_d_flipflop", "library:sram_cell", "library:clock_module"]);
 				const starts = [];
 				blocks.aside(() => {
 					blocks.bind([]);
 					for (const type of blocks.library_types()) {
 						const { level } = library.details(type);
-						const wanted = blocks.library(type).package ? 4 : 1;
+						const wanted = blocks.library(type).package ? 4 : analog.includes(type) ? 1 : 3;
 						if (!level || level.number !== wanted) starts.push(parts.types[type].label + ": " + (level ? "level " + level.number : "none") + ", not " + wanted);
 					}
 				});
-				checks.push(check("The level of each of the tool's blocks", !starts.length, starts.join("; ") || "transistors 1, chips 4", "transistors 1, chips 4"));
+				checks.push(check("The level of each of the tool's blocks", !starts.length, starts.join("; ") || "analog 1, gates 3, chips 4", "analog 1, gates 3, chips 4"));
 				const given = library.details("resistor", { resistance: 4700 });
 				checks.push(check("Values a search sets", given.values[0].value === 4700 && given.ratings[0].value === parts.types.resistor.values[1].initial, units.format(given.values[0].value, "ohm") + ", " + units.format(given.ratings[0].value, "watt"), "4.7 kΩ, 250 mW"));
 				const led = library.details("led_red");
 				checks.push(check("A vendor part's ratings are its datasheet's", led.ratings.length === 4 && led.ratings[0].value === models.diodes["151053RS03000"].ratings.forward_current && led.ratings[1].condition === models.diodes["151053RS03000"].ratings.peak_condition, led.ratings.map((rating) => units.format(rating.value, rating.unit)).join(", "), "30 mA, 100 mA, 5 V, 78 mW"));
-				const icons = library.categories().filter((category) => !parts.categories.find((item) => item.key === category.key).icon || parts.types[parts.categories.find((item) => item.key === category.key).icon].category !== category.key);
-				checks.push(check("Every category with parts has an icon of its own", icons.length === 0, icons.length ? icons.map((category) => category.label).join(", ") : "all", "all"));
+				const used = new Set();
+				for (const { key } of library.categories()) used.add(key);
+				const icons = new Set();
+				const without = [];
+				for (const { key, label, icon } of parts.categories) {
+					if (!used.has(key)) continue;
+					if (!parts.types[icon] || icons.has(icon)) without.push(label);
+					icons.add(icon);
+				}
+				checks.push(check("Every category with parts has an icon of its own", !without.length, without.join(", ") || "all", "all"));
 				return checks;
 			}
 		},

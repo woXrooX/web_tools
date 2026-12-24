@@ -1008,6 +1008,70 @@ class Models {
 				maximum: { data: [115e-9, 23e-9, 20e-9] },
 				transition: { typical: [19e-9, 7e-9, 6e-9], maximum: [75e-9, 15e-9, 13e-9] }
 			},
+			// Gates with more inputs, which are slower: one for each number of inputs that a chip has (wide).
+			and_3: {
+				name: "SN74HC11",
+				source: "Texas Instruments, SN54HC11, SN74HC11 datasheet SCLS084E (April 2021), switching characteristics, https://www.ti.com/lit/gpn/sn74hc11",
+				typical: { data: [35e-9, 10e-9, 8e-9] },
+				maximum: { data: [100e-9, 20e-9, 17e-9] },
+				transition: { typical: [25e-9, 7e-9, 5e-9], maximum: [75e-9, 15e-9, 13e-9] }
+			},
+			and_4: {
+				name: "SN74HC21",
+				source: "Texas Instruments, SN54HC21, SN74HC21 datasheet SCLS087F (June 2021), switching characteristics, https://www.ti.com/lit/gpn/sn74hc21",
+				typical: { data: [44e-9, 14e-9, 11e-9] },
+				maximum: { data: [110e-9, 22e-9, 19e-9] },
+				transition: { typical: [29e-9, 10e-9, 8e-9], maximum: [75e-9, 15e-9, 13e-9] }
+			},
+			nand_3: {
+				name: "SN74HC10",
+				source: "Texas Instruments, SN54HC10, SN74HC10 datasheet SCLS083E (April 2021), switching characteristics, https://www.ti.com/lit/gpn/sn74hc10",
+				typical: { data: [35e-9, 10e-9, 9e-9] },
+				maximum: { data: [95e-9, 19e-9, 16e-9] },
+				transition: { typical: [23e-9, 6e-9, 5e-9], maximum: [75e-9, 15e-9, 13e-9] }
+			},
+			nand_4: {
+				name: "SN74HC20",
+				source: "Texas Instruments, SN54HC20, SN74HC20 datasheet SCLS086G (April 2021), switching characteristics, https://www.ti.com/lit/gpn/sn74hc20",
+				typical: { data: [45e-9, 14e-9, 11e-9] },
+				maximum: { data: [110e-9, 22e-9, 19e-9] },
+				transition: { typical: [27e-9, 9e-9, 7e-9], maximum: [75e-9, 15e-9, 13e-9] }
+			},
+			nand_8: {
+				name: "74HC30",
+				source: "Philips Semiconductors, 74HC/HCT30 datasheet (December 1990), AC characteristics",
+				typical: { data: [41e-9, 15e-9, 12e-9] },
+				maximum: { data: [130e-9, 26e-9, 22e-9] },
+				transition: { typical: [19e-9, 7e-9, 6e-9], maximum: [75e-9, 15e-9, 13e-9] }
+			},
+			or_3: {
+				name: "74HC4075",
+				source: "Philips Semiconductors, 74HC/HCT4075 datasheet (December 1990), AC characteristics",
+				typical: { data: [28e-9, 10e-9, 8e-9] },
+				maximum: { data: [100e-9, 20e-9, 17e-9] },
+				transition: { typical: [19e-9, 7e-9, 6e-9], maximum: [75e-9, 15e-9, 13e-9] }
+			},
+			or_4: {
+				name: "M74HC4072",
+				source: "STMicroelectronics, M74HC4072 datasheet (August 2001), AC electrical characteristics",
+				typical: { data: [36e-9, 12e-9, 10e-9] },
+				maximum: { data: [100e-9, 20e-9, 17e-9] },
+				transition: { typical: [30e-9, 8e-9, 7e-9], maximum: [75e-9, 15e-9, 13e-9] }
+			},
+			nor_3: {
+				name: "SN74HC27",
+				source: "Texas Instruments, SN54HC27, SN74HC27 datasheet SCLS088E (June 2021), switching characteristics, https://www.ti.com/lit/gpn/sn74hc27",
+				typical: { data: [35e-9, 10e-9, 9e-9] },
+				maximum: { data: [90e-9, 18e-9, 15e-9] },
+				transition: { typical: [27e-9, 7e-9, 6e-9], maximum: [75e-9, 15e-9, 13e-9] }
+			},
+			nor_4: {
+				name: "74HC4002",
+				source: "Philips Semiconductors, 74HC/HCT4002 datasheet (December 1990), AC characteristics",
+				typical: { data: [30e-9, 11e-9, 9e-9] },
+				maximum: { data: [100e-9, 20e-9, 17e-9] },
+				transition: { typical: [19e-9, 7e-9, 6e-9], maximum: [75e-9, 15e-9, 13e-9] }
+			},
 			tristate: {
 				name: "74HC126 and 74HC125",
 				source: "Diodes Incorporated, 74HC126 datasheet DS35327 (enabled by 1) and 74HC125 datasheet DS35326 (enabled by 0), switching characteristics, the same in both, https://www.diodes.com/assets/Datasheets/74HC126.pdf",
@@ -1046,7 +1110,9 @@ class Models {
 				transition: { typical: [19e-9, 7e-9, 6e-9], maximum: [75e-9, 15e-9, 13e-9] },
 				limits: { setup: [80e-9, 16e-9, 14e-9], hold: [0, 0, 0], width: [80e-9, 16e-9, 14e-9], removal: [80e-9, 16e-9, 14e-9] }
 			}
-		}
+		},
+		// The chips whose gates have more than two inputs, [inputs, key of parts], by the kind of gate, from the fewest inputs.
+		wide: { and: [[3, "and_3"], [4, "and_4"]], nand: [[3, "nand_3"], [4, "nand_4"], [8, "nand_8"]], or: [[3, "or_3"], [4, "or_4"]], nor: [[3, "nor_3"], [4, "nor_4"]] }
 	};
 
 	/*

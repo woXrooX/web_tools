@@ -299,12 +299,20 @@ function tests(lookup) {
 			about: "Each way through every part, from an input's edge to each output's, at 2, 4.5 and 6 V with typical and slowest timing: the time is the one its datasheet's table gives, to the picosecond. Between two supplies a time goes straight with 1/V: at 5 V, 8.2 ns for a NAND of 9 ns at 4.5 V and 7 ns at 6 V.",
 			run: () => {
 				const checks = [];
-				// For each part: values, the inputs before, what then changes, and the card's delay for each output that follows.
+				// For each part: values, the inputs before, what then changes, the card's delay for each output that follows, and which card, where it is not the type's own.
 				const ways = [];
 				for (const type of gates) {
 					const invert = truth[type]([0, 0]) === 1;
 					const other = type === "logic_and" || type === "logic_nand" ? 1 : 0;
 					ways.push([type, {}, { A: 0, B: other }, { A: 1 }, { Y: ["data", invert ? "fall" : "rise"] }], [type, {}, { A: 1, B: other }, { A: 0 }, { Y: ["data", invert ? "rise" : "fall"] }]);
+				}
+				// A gate with more inputs takes the time of the smallest chip that has as many, or of the largest that there is.
+				for (const [type, inputs, own] of [["logic_and", 3, "and_3"], ["logic_and", 4, "and_4"], ["logic_and", 8, "and_4"], ["logic_nand", 3, "nand_3"], ["logic_nand", 4, "nand_4"], ["logic_nand", 5, "nand_8"], ["logic_nand", 8, "nand_8"], ["logic_or", 3, "or_3"], ["logic_or", 4, "or_4"], ["logic_nor", 3, "nor_3"], ["logic_nor", 4, "nor_4"]]) {
+					const all = type === "logic_and" || type === "logic_nand";
+					const invert = type === "logic_nand" || type === "logic_nor";
+					const before = {};
+					for (const name of "ABCDEFGH".slice(0, inputs)) before[name] = all ? 1 : 0;
+					ways.push([type, { inputs: inputs }, Object.assign({}, before, { A: 0 }), { A: 1 }, { Y: ["data", invert ? "fall" : "rise"] }, own], [type, { inputs: inputs }, Object.assign({}, before, { A: 1 }), { A: 0 }, { Y: ["data", invert ? "rise" : "fall"] }, own]);
 				}
 				ways.push(["logic_not", {}, { A: 0 }, { A: 1 }, { Y: ["data", "fall"] }], ["logic_not", {}, { A: 1 }, { A: 0 }, { Y: ["data", "rise"] }]);
 				ways.push(["logic_buffer", {}, { A: 0 }, { A: 1 }, { Y: ["data", "rise"] }], ["logic_buffer", {}, { A: 1 }, { A: 0 }, { Y: ["data", "fall"] }]);
@@ -316,8 +324,8 @@ function tests(lookup) {
 				const { points } = models.logic;
 				let measured = 0;
 				const wrong = [];
-				for (const [type, values, before, after, outputs] of ways) {
-					const card = models.logic.parts[parts.types[type].card];
+				for (const [type, values, before, after, outputs, own] of ways) {
+					const card = models.logic.parts[own || parts.types[type].card];
 					for (const timing of ["typical", "maximum"]) {
 						for (const [place, voltage] of points.entries()) {
 							const part = bench(type, Object.assign({ timing: timing }, values));
