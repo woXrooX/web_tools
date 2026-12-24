@@ -72,7 +72,7 @@ function tests(lookup) {
 						else found.push(block.name + ", " + label.toLowerCase() + ": " + state);
 					}
 				}
-				checks.push(same("Levels that passed", passed, 52));
+				checks.push(same("Levels that passed", passed, 61));
 				checks.push(same("Chips with nothing to compare", memories.join(", "), "74F189, 28C16"));
 				const both = "It has a pin that works both ways, and timing tables hold one way only.";
 				const none = "It runs from timing tables, and this block has none yet: press Measure it, then Make timing tables.";

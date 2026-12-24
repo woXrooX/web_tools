@@ -162,6 +162,7 @@ class Parts {
 		{ key: "logic", label: "Logic", icon: "logic_nand" },
 		{ key: "arithmetic", label: "Arithmetic and selection", icon: "logic_xor" },
 		{ key: "memory", label: "Memory and counters", icon: "logic_d_flipflop" },
+		{ key: "computer", label: "The reference computer", icon: "logic_hex_display" },
 		{ key: "signals", label: "Logic inputs and displays", icon: "logic_input" },
 		{ key: "chips", label: "Chips", icon: "timer_tlc555" }
 	];

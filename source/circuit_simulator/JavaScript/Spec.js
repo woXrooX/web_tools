@@ -5,7 +5,8 @@
 	defaults, how wires connect (grid points, T junctions, crossings), temperatures and sweeps (roadmap steps 3.3 and
 	3.4), breadboards, with their holes by the names printed on them (step 5.1), blocks (step 6.1) with the tool's own gates,
 	74-series chips, and arithmetic, memory and clock modules (6.2, 6.9, 7.1 and 7.2), the levels they run at (6.4, 6.6 and 6.7), the language of behaviors and that of test vectors
-	(6.7 and 6.8), gate-level logic and where it meets voltages (6.3 and 6.5), what the loader does, and six worked examples.
+	(6.7 and 6.8), what memories hold, the languages of programs and of microcode, and the reference computer's instructions and blocks (7.3 and 7.4), gate-level logic and where it meets voltages
+	(6.3 and 6.5), what the loader does, and six worked examples.
 	Its lists and numbers come from the code (Parts.types, Circuit, Series, Units, Models, Breadboard, Packages), so they follow it; its prose
 	is written here, and changes in the same change as what a file holds or how one is read (AGENTS.md, "Working on a
 	change"; protocol: CHECKLISTS). skill() is the same text with skill front matter, for "Download .md": saved as
@@ -23,7 +24,7 @@ class Spec {
 	// The downloaded file's name, and the skill front matter it carries (skill).
 	static file_name = "circuit_simulator_format.md";
 	static skill_name = "circuit-simulator-circuits";
-	static skill_description = "Write circuits for circuit_simulator, an electronic circuit simulator in the browser. Use when the user asks for a circuit, a schematic to simulate or try, or a circuit_simulator file: LED circuits, dividers, RC and RL filters and timing, sources, switches, potentiometers, diodes, LEDs, transistors, MOSFETs and CMOS gates, op-amps, relays, batteries, a 7805 regulator, 555 timer circuits, digital logic (gates, latches, flip-flops, counters, clocks, buses and displays), the blocks of a computer (adders, an ALU, registers, a small memory, a clock module), 74-series chips (74LS00 to 74LS283, a 74189 RAM, a 28C16 EEPROM, a 74HC595), other digital chips from their function tables, with test vectors, circuits used as blocks inside others, controlled and behavioral sources, bench instruments (a multimeter, a bench supply and a function generator), temperatures, DC sweeps and I–V curves, and layouts on solderless breadboards.";
+	static skill_description = "Write circuits for circuit_simulator, an electronic circuit simulator in the browser. Use when the user asks for a circuit, a schematic to simulate or try, or a circuit_simulator file: LED circuits, dividers, RC and RL filters and timing, sources, switches, potentiometers, diodes, LEDs, transistors, MOSFETs and CMOS gates, op-amps, relays, batteries, a 7805 regulator, 555 timer circuits, digital logic (gates, latches, flip-flops, counters, clocks, buses and displays), the blocks of a computer (adders, an ALU, registers, a small memory, a clock module), an 8-bit computer like SAP-1, its microcode and assembly programs, RAM and EEPROM contents, 74-series chips (74LS00 to 74LS283, a 74189 RAM, a 28C16 EEPROM, a 74HC595), other digital chips from their function tables, with test vectors, circuits used as blocks inside others, controlled and behavioral sources, bench instruments (a multimeter, a bench supply and a function generator), temperatures, DC sweeps and I–V curves, and layouts on solderless breadboards.";
 
 	// What each terminal of a type is, in the order of its terminals (Parts.types). A new type needs its line here: Tests/spec.js checks one name per terminal.
 	static pins = {
@@ -99,6 +100,21 @@ class Spec {
 		types: ["res", "cap", "pot", "LED", "diode", "switch", "label", "GND", "op-amp", "2N3904"],
 		blocks: ["74LS161A", "CMOS inverter"],
 		shared: ["V", "D", "S", "RV", "Q", "U"]
+	};
+
+	// What each instruction of the reference computer does (Computer.js), in the order of their opcodes. Tests/spec.js checks that each has its words here, and runs what they say.
+	static instructions = {
+		NOP: "does nothing.",
+		LDA: "loads A with the word at an address.",
+		ADD: "adds the word at an address to A. CARRY is 1 after it where the sum is above 255, and ZERO where its eight bits are 0.",
+		SUB: "takes the word at an address off A. CARRY is 1 after it unless the result is below 0, and ZERO where it is 0.",
+		STA: "stores A at an address.",
+		LDI: "loads A with a number, 0 to 15.",
+		JMP: "goes on at an address.",
+		JC: "goes on there if CARRY is 1, else with the next instruction.",
+		JZ: "goes on there if ZERO is 1, else with the next instruction.",
+		OUT: "shows A on the display.",
+		HLT: "stops the clock. End a program with it, or with a jump back."
 	};
 
 	// The currents at which the spec gives a vendor diode's forward voltage, from its model (forward_voltage).
@@ -379,6 +395,7 @@ class Spec {
 			"- `settings`: optional (see Settings).",
 			"- `view`, `bench_view`: leave them out, so the circuit fits the screen when it opens.",
 			"- `sweep`: optional, a DC sweep or I–V curve set up for the user to run (see Sweeps). Leave it out unless they ask for one.",
+			"- `computer`: optional, the microcode and the program that go into the circuit's memories (see Memories, microcode and programs).",
 			'',
 			"## Grid and coordinates",
 			'',
@@ -445,6 +462,7 @@ class Spec {
 			"- Its pins are the `port` parts on its grid. A port joins the net it touches inside to the net that the pin of the same name is on, at every instance. Its `direction` puts the pin on a side of the symbol: inputs left, outputs and two-way pins right, supplies at the top, grounds at the bottom. Give every port a `slot`, its place on that side: 1, 2 and so on.",
 			"- A definition's id makes a part type: " + code({ id: "X1", type: "block:B1", x: 12, y: 2, rotation: 0 }) + " is an instance of block B1. Its `x`, `y` is the top left corner of its symbol, where no pin is. With n a pin's slot, a pin on the left is at (0, 2n) from there, on the right at (W, 2n), at the top at (2n + 2, -1) and at the bottom at (2n + 2, H + 1). H is 2 more than twice the largest slot on the left and the right; W is 4 more than twice the largest slot at the top and the bottom, and at least 8.",
 			"- `overrides`, on an instance: values that parts inside it have in this instance alone, as " + code({ "R2.resistance": 3000 }) + ": the part's id, a dot and the key of its value, with an inner instance's id before them for a part inside that, " + code("X2.R1.resistance") + '.',
+			"- `contents`, on an instance: what its memories hold (see Memories, microcode and programs).",
 			"- Names: a net label inside a block names a net of each instance alone. A power symbol names one net everywhere and ground is ground everywhere, so a block may take both without ports.",
 			"- A block may hold instances of other blocks, never of itself.",
 			"- A probe reads inside an instance with `path`: " + code({ id: "P1", x: 12, y: 4, path: "X1" }) + " is a point on that block's grid. A current or power probe names the part by its path, " + code({ id: "P2", kind: "current", part: "X1.R1" }) + ". One instance inside another is " + code("X1.X2") + '.',
@@ -478,6 +496,31 @@ class Spec {
 			"- `vectors`, on a definition: its test vectors, a table that shows whether the text is right, and that the user runs with Test it, in the block's panel. Write one with every `behavior`, one string too, at most " + Vectors.text_limit + " characters. Its first line names the columns, a pin each, every input among them; each line below is a row, what goes in and what must come out, one after the other on the same block, so start one that remembers with a clear.",
 			"  - In a row: a number; `C`, for an input, a pulse to 1 and back once the rest of the row is set; `X`, for an output, anything will do, and for an input, the row runs with 0 and with 1; `Z`, for an output, nothing drives it; `bits(4, n)`, the four bits of n in four columns, the highest first; a calculation in brackets, `(n != 9)`.",
 			"  - `repeat(16)` before a row runs it with n from 0 to 15, `loop(n, 16)` and `end loop` the rows between them. A pin that works both ways has a second column, its name with `_out`, for what must be there.",
+			'',
+			"## Memories, microcode and programs",
+			'',
+			"- `contents`, on an instance of a block that has a memory, says what is in it when the power comes on: " + code({ id: "U1", type: "library:28c16", x: 0, y: 0, contents: { M: "000: 3F 06 5B 4F\n010: 7F" } }) + ". The key is the memory's name in the block's `behavior`, " + code('M') + " in the 74F189 and the 28C16, or, for one of an instance inside the block, the path to it, " + code("X2.M") + ". The value is one string, its words in hexadecimal: an address, a colon and the words from there on, as many as there are, and \\n before the next address. A list of numbers is read too, as the words from address 0 on. A word that is left out is what the memory starts with by itself: unknown in a RAM, FF in an erased EEPROM.",
+			"- `memories`, on a definition, makes one memory of several inside it, side by side, the upper bits first: " + code({ M: ["U2.M", "U1.M"] }) + ". `contents` then says " + code('M') + " for both.",
+			"- `computer`, beside `parts`, has two texts that the user sees and changes under Microcode and Program, in ⋯, each optional: " + code({ microcode: { text: '…', memory: ["U3.M", "U2.M"], write: true }, program: { text: "\tLDI 5\n\tOUT\n\tHLT\n", memory: ["U1.M"], write: true } }) + ". `memory` names the memories that a text goes into, side by side, the upper bits first: the id of the instance, a dot and the memory's name. Always give each `\"write\": true`: the loader then works out the words and puts them there, so leave their `contents` out. A text with a mistake changes no memory, and the note names its line.",
+			"- A program is a text with one instruction in a line: its name and, where it has one, its operand. `;`, `//` or `#` starts a comment. `start:` names the address of what follows it, and `step = 3` a number. An operand is a number, a name, or a sum or a difference of these: `ADD table + 1`. Data stands as `.byte 1, 7`, and `.org 14` goes on at address 14. Numbers: 42, 0x2A or $2A, 0b101010 or %101010, 'A'. Names of instructions are read in any case, others are not. At most " + this.#number(Assembler.text_limit) + " characters.",
+			"- A program's instructions are those of the circuit's own microcode, or, where it has none, the reference computer's. There an instruction is one word of 8 bits, its opcode in the upper four and an address or a number, 0 to 15, in the lower four. The program and its numbers have 16 words together. It begins at address 0, with A at 0. A is the one register that it works on, eight bits; only ADD and SUB change the flags CARRY and ZERO:",
+			...this.#instruction_lines(),
+			'',
+			"This program multiplies 6 by 7:",
+			'',
+			"```",
+			this.#program("multiply"),
+			"```",
+			'',
+			"- To write only a program for the reference computer, answer with the text alone: the user opens the example Reference computer, in the list of circuits at the top, then Program, in ⋯, pastes it there and presses Write into memory.",
+			"- A microcode says which control signals are on at each step of each instruction. `signals:` has the bits of a ROM word, the highest first, with ! before one that is on while it is 0; `address:` what is on the ROMs' address lines, the highest first: OPCODE and STEP, and flags of one bit each; `steps:` how many steps there are; `fetch:`, the steps with which every instruction begins. Then the instructions: `LDA address = 1:` is a name, a word for its operand, if it has one, and its opcode. Below each stands a line for every step: the signals that are on, or `-` for none, after `if CARRY:` or `if !CARRY:` where it hangs on a flag. This is the reference computer's:",
+			'',
+			"```",
+			Computer.microcode.trim(),
+			"```",
+			'',
+			"- The reference computer is an 8-bit computer in nine blocks, each made of 74-series chips. Its architecture is that of SAP-1, by Malvino and Brown. Pins of the same name belong together: put a net label with the pin's name on each, so " + code("BUS[7..0]") + " on every one of the bus. The rest are inputs from outside: OSC, a " + code("logic_clock") + " of up to " + Units.format(ComputerModules.frequency, "hertz") + "; RUN and nCLEAR, 1 while it runs, with nCLEAR at 0 for the first moment, as a " + code("pulse_voltage") + " that starts low; STEP, PROGRAM and STORE at 0, and HAND and DATA from a " + code("logic_bus_input") + ". HUNDREDS, TENS and ONES are the segments of the display's digits, and OUT its number. The memory of the block `library:computer_memory` is `M`, where a program goes, and so is that of `library:computer_control`, which has the microcode above already. Each block, with its pins where they are from the instance's `x`, `y`:",
+			...this.#computer_lines(),
 			'',
 			"## Probes",
 			'',
@@ -680,18 +723,42 @@ class Spec {
 		return lines;
 	}
 
-	// The blocks of gates, their twins in transistors and the clock module (Modules.js), a line each: the type that places one, what it does, and its pins, each with its place.
+	// The blocks of gates, their twins in transistors and the clock module (Modules.js), a line each (#block_line).
 	static #module_lines() {
 		const lines = [];
-		const gates = Gates.types();
-		for (const type of Blocks.library_types()) {
-			const block = Blocks.library(type);
-			if (block.package || gates.includes(type)) continue;
-			const pins = [];
-			for (const { name, at } of Blocks.pins(block)) pins.push(name + " (" + at.join(", ") + ')');
-			lines.push("  - " + this.#codes([type]) + ", " + block.name + ": " + block.about.replaceAll('\n', ' ') + " Pins: " + pins.join(", ") + '.');
-		}
+		const others = Gates.types().concat(ComputerModules.types());
+		for (const type of Blocks.library_types())
+			if (!Blocks.library(type).package && !others.includes(type)) lines.push(this.#block_line(type));
 		return lines;
+	}
+
+	// The reference computer's modules (ComputerModules.js), a line each (#block_line).
+	static #computer_lines() {
+		const lines = [];
+		for (const type of ComputerModules.types()) lines.push(this.#block_line(type));
+		return lines;
+	}
+
+	// A block of the library's line: the type that places one, what it does, and its pins, each with its place.
+	static #block_line(type) {
+		const block = Blocks.library(type);
+		const pins = [];
+		for (const { name, at } of Blocks.pins(block)) pins.push(name + " (" + at.join(", ") + ')');
+		return "  - " + this.#codes([type]) + ", " + block.name + ": " + block.about.replaceAll('\n', ' ') + " Pins: " + pins.join(", ") + '.';
+	}
+
+	// The reference computer's instructions, a line each: its name, a word for its operand, its opcode, and what it does.
+	static #instruction_lines() {
+		const lines = [];
+		for (const { name, operand, opcode } of Microcode.read(Computer.microcode).instructions) lines.push("  - `" + name + (operand ? ' ' + operand : '') + "`, opcode " + opcode + ": " + this.instructions[name]);
+		return lines;
+	}
+
+	// One of its example programs, by its id.
+	static #program(id) {
+		for (const program of Computer.programs)
+			if (program.id === id) return program.text.trimEnd();
+		throw new Error("There is no program " + id + '.');
 	}
 
 	// A type's section: what it is, its terminals and box, its values and what its model is. shared: what Logic says for it (#shared).

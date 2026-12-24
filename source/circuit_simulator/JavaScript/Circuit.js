@@ -1,7 +1,7 @@
 /*
 	circuit_simulator: the circuit document, its file format, the examples, and how a document becomes a netlist.
 
-	File format, version 7. A saved .json and every circuit kept in the browser (Store.js) hold the same document, read
+	File format, version 8. A saved .json and every circuit kept in the browser (Store.js) hold the same document, read
 	by the same loader (read), and so does the clipboard (Clipboard.js), with only parts, wires, probes, notes, boards,
 	jumpers and blocks. Units are SI and positions are grid units, on the breadboard holes. A missing field takes its default. The
 	format for AI (Spec.js, roadmap step 2.10) explains this format to an AI, from the same definitions: change both
@@ -10,7 +10,7 @@
 	"Circuit Simulator", is (recognized), and read notes it.
 	version: the version of this format the file was written in (see "Versions"). Default 1.
 	name: text, optional. Save writes it; Open names the new circuit after it, or after the file when it is missing.
-	parts: a list of { id, type, x, y, rotation, flip, values, name, series, place, overrides, level }.
+	parts: a list of { id, type, x, y, rotation, flip, values, name, series, place, overrides, level, contents }.
 	part type: a key of Parts.types; read also takes another name of a type that no other type has (see "Drift" below).
 	For an instance of a block (roadmap step 6.1), "block:" and the block's id, "block:B1"; read also takes "block" with the
 	id or the name under block, and the block's name as the type where no other type has it. For one of the tool's own gates
@@ -64,10 +64,14 @@
 	step 6.4, GateBlocks.js); "behavior", as one that does what its block's behavior says (roadmap step 6.7, BehaviorBlocks.js); "drawn", the parts
 	inside it, each as it is, as those of a block that cannot run so always are. Default: the block's own level, below, or "drawn" for a
 	block without one, which Save leaves out. Since version 7.
+	part contents: for an instance of a block only, what its memories hold when the power comes on (roadmap step 7.3), { "M": "000: 1E 2F E0 F0" }: each key is the name of a memory
+	of its block's behavior, or the path to that of an instance inside, "X1.M", and each value the words, as text in hexadecimal; Memories.js says how both are written, and what
+	an instance around it changes. Words that are left out are as the behavior's own text has them. read also takes a list of numbers, from address 0 on. A key that names no memory
+	is left out, with a note, and so is a word that cannot be read. Left out when it gives none. Since version 8.
 	Gate-level parts (roadmap step 6.3, LogicParts.js) are types like any other, so they need no new version. Their value
 	supply is text, the name of the net that supplies them, and a net's name can be a bus's, several nets on one wire,
 	"D[7..0]" (Buses.js).
-	blocks: the block definitions, a list of { id, name, about, source, parts, wires, notes, view, package, timing, behavior, vectors, checks, level } (roadmap step 6.1;
+	blocks: the block definitions, a list of { id, name, about, source, parts, wires, notes, view, package, memories, timing, behavior, vectors, checks, level } (roadmap step 6.1;
 	Blocks.js says what a block is and how its ports make its pins). id: text, unique; default B and the next free number.
 	name: text of 1 to Blocks.name_limit (40) characters on one line, default "Block" and a number. about, optional: what
 	it is for, its first line shown in the picker; source, optional: where its design comes from. parts, wires, notes and
@@ -83,6 +87,8 @@
 	package, optional: { pins, rows }, the chip that it is on a breadboard (roadmap step 6.9; Packages.js): pins, an even number of 4 to 64 names of its
 	ports, by pin number, null for a pin joined to nothing; rows, how many holes its two rows of pins are apart, 3 (the default) or 6. A port
 	that has no pin there has no lead on a breadboard. A damaged one is left out, with a note, and a block without one is a box there.
+	memories, optional: the memories inside that make up one of its own (roadmap step 7.3; Memories.js), { "M": ["U2.M", "U1.M"] }, the upper bits first: its instances' contents then
+	name M alone, however they run. One that names a memory that is not there, or that is not as wide as the behavior's of that name, is left out, with a note. Since version 8.
 	Default []. Since version 7.
 	wires: a list of { id, points }. id: text, unique; default W and the next free number. points: two or more [x, y] integers, joined by straight segments. Repeated points, and points in the middle of a straight run, are dropped.
 	probes: a list of probes, each a quantity the scope draws (roadmap step 3.1). id: text, unique; default P and the
@@ -139,6 +145,11 @@
 	sweep outer: null, or a second value in the same form, stepped once for each curve: a family of curves.
 	read keeps a sweep whose fields are of these kinds, and leaves out, with a note, one that is not; whether its
 	parts and values are there, Curves.problem says when it runs, as the circuit may change after it is set up.
+	computer: the texts that the tool writes into the circuit's memories (roadmap step 7.3), { microcode, program }, or null for none, the default. Since version 8. Each of the two, optional, is { text, memory }:
+	text, as written, up to text_limit characters of its class, also while it cannot be read: control signals by instruction and step (Microcode.js), and a program in the mnemonics of that microcode
+	(Assembler.js). memory: the memories that it is written into, the upper bits first, ["U18.M", "U17.M"], each a key as in contents, from the circuit itself; one that names no memory
+	is left out, with a note. The memories themselves have what was written last: the text can be newer. In a file that is written by hand, or by an AI, write: true beside them has read write the
+	text into those memories, as the buttons for it do, or say in a note why it cannot be; Save has no such key.
 
 	Versions: bump version only when an older reader would misread a newer file. An optional field with a default is
 	not a reason. Each bump adds the migration from the version before (#migrations[n] turns version n into n + 1), so
@@ -174,6 +185,8 @@
 	and their level, and the probes' path. A version 6 reader would leave the instances out, with everything inside them, and read a probe inside one as
 	one on the circuit itself; with version 7 it says the file is newer. A version 6 file has none of them, so its
 	migration changes nothing.
+	Version 8 (roadmap step 7.3) adds what memories hold: an instance's contents, a definition's memories, and the computer's texts. A version 7 reader would start every memory
+	as its behavior has it, another circuit; with version 8 it says the file is newer. A version 7 file has none of them, so its migration changes nothing.
 
 	Connections (connections, used by compile and by the editor): a wire is one conductor, so all its points are one
 	node. A part terminal or a wire's vertex (an end or a corner) that lies anywhere on a wire joins it, so a wire's end
@@ -232,7 +245,7 @@ class Circuit {
 	/////////// Variables
 
 	static format = "circuit_simulator";
-	static version = 7;
+	static version = 8;
 
 	// What a probe can read (roadmap step 3.1; see the format above), and the unit of each.
 	static probe_kinds = ["voltage", "current", "power"];
@@ -287,6 +300,9 @@ class Circuit {
 		{ id: "adders", name: "Two adders race", about: "Two adders of 16 bits, each made of four blocks of four, add FFFF, 0 and a carry that comes and goes. On the left the carry ripples through every full adder, 16.4 ns a bit, so its carry out follows 262.4 ns after the carry in. On the right each block looks its carry ahead, and only passes it on: 65.6 ns. The timing diagram shows both sums on their way: the left one goes through FFFE, FFFC, FFF8 and so on, a wrong number for each bit. Double-tap a block to see its gates, and one in it to go on.", build: () => Circuit.#adders_example() },
 		{ id: "clock", name: "Clock module and an adding machine", about: "The clock module X1 drives an accumulator: at each clock the register X3 takes the sum that the adder X2 makes of what it holds and 3. IN2 is 1 at first, which clears it: tap IN2, and it counts 3, 6, 9, C, F, 2 and on. RV1 sets the speed, 2 Hz here and from 0.7 to 480 Hz. Close S2, and the oscillator stops: then each press of S1 gives one clock, however its contact bounces. One clock, at the top, runs to the next clock and pauses after it (N); a tap on the time beside it says how fast the clock is, and runs any number of them.", build: () => Circuit.#clock_example() },
 		{ id: "chips", name: "74-series chips on a breadboard", about: "A TLC555 clocks a 74LS161A counter twice a second, and a 74LS245 bus driver lights the LEDs of its bits, the lowest on the right. The counter starts unknown, X, as a real one does: press S1 to clear it, and it counts. The chips run from their datasheets' function tables, times and currents, the timer from its circuit.", build: () => Circuit.#chips_example() },
+		{ id: "eeprom", name: "Digits in an EEPROM", about: "A 74LS161A counts, and its count is the address of a 28C16 EEPROM, whose words light the segments of a display: at address 3 is 4F, the 3. Select X2 and press Open it, under Memory: a hex grid shows its words, with a frame around the one that it reads. Type another over one, and the display follows.", build: () => Circuit.#eeprom_example() },
+		{ id: "computer", name: "Reference computer", about: "An 8-bit computer of nine modules, each a block of 74-series chips: SAP-1's architecture, by Malvino and Brown. Its memory holds a program that shows the Fibonacci numbers; Program, under ⋯, has others.", build: () => ComputerCircuits.blocks() },
+		{ id: "computer_boards", name: "Reference computer on breadboards", about: "The same computer as you would build it: its chips on 15 BB830 breadboards, with every jumper.", build: () => ComputerBoards.build() },
 		{ id: "levels", name: "Transistors and gate level, side by side", about: "One pulse goes through two equal rows of four CMOS inverters into 50 pF. The upper row is simulated as its eight MOSFETs; the lower one at the gate level, each gate from the timing tables that were measured from those MOSFETs. From P1 to the end of the row an edge takes 60.8 ns through the transistors, either way; through the tables it takes 61.3 ns rising and 60.6 ns falling. Select a gate: Runs as, in its panel, switches it between the two, and Measure it shows its tables.", build: () => Circuit.#levels_example() },
 		{ id: "flipflop", name: "Flip-flop of MOSFETs as switches", about: "A D flip-flop of four transmission gates and six inverters: 28 MOSFETs, which run as switches, each on with a resistance of its own, or off. Hold S1 to make D a 1: when the clock (P2) next rises, twice a second, Q (P3) takes it, 71 ns after the edge, and lights the LED with 9.4 mA. Let go, and at the next rise Q falls, after 52 ns. As transistors it takes 72 ns and 53 ns: Runs as, in X1's panel, switches between the two. Until the clock's first rise nothing says what Q is, so it is X. Double-tap X1 and then an inverter in it: a transistor's panel says whether its channel is on.", build: () => Circuit.#flipflop_example() },
 		{ id: "mixed_signal", name: "Where analog meets digital", about: "Hold S1: U1 reads 0 V as a 0, and its output goes to 4.65 V and sends 8.5 mA through D1, by the 74HC datasheet's output voltage under load. Below, U2 charges C1 through R3 at 1 MHz (P2), and U3 reads the voltage: a 0 up to 1.5 V, a 1 from 3.5 V, the 74HC family's thresholds at 5 V, and unknown, X, between them, for about 83 ns each way (P3). A small diamond marks each pin where a voltage meets a logic value.", build: () => Circuit.#mixed_signal_example() },
@@ -307,7 +323,9 @@ class Circuit {
 		// Version 6 adds the breadboard, and a version 5 file has none: nothing changes.
 		5: (data) => data,
 		// Version 7 adds blocks, and a version 6 file has none: nothing changes.
-		6: (data) => data
+		6: (data) => data,
+		// Version 8 adds what memories hold, and a version 7 file has none: nothing changes.
+		7: (data) => data
 	};
 
 	// The notes on the boards of the examples DC sweep and Temperature (roadmap steps 3.3 and 3.4), whose numbers Tests/sweep.js checks against the engine.
@@ -327,10 +345,13 @@ class Circuit {
 	// The keys of a part in a file (see the format above). read leaves any other key out, and says so, unless it names a value.
 	static #part_keys = ["id", "type", 'x', 'y', "rotation", "flip", "values", "name", "series", "place"];
 	// Those that only an instance of a block has besides: level, on any other part, may be a value's name, as a logic input's.
-	static #instance_keys = ["block", "overrides", "level"];
+	static #instance_keys = ["block", "overrides", "level", "contents"];
 
 	// The texts of a block that are kept as they are written, each with the class that reads it and says how long it can be.
 	static #block_texts = [["behavior", Behavior], ["vectors", Vectors]];
+
+	// The texts of the computer's tools (see "computer" in the format), each with the class that reads it and says how long it can be.
+	static #computer_texts = [["microcode", Microcode], ["program", Assembler]];
 
 	// Keys a file may give a net label's or power symbol's name under (roadmap step 2.10): read, in this order, when name is missing.
 	static #name_keys = ["label", "net", "net_name", "text"];
@@ -339,7 +360,7 @@ class Circuit {
 	/////////// APIs
 
 	static empty() {
-		return { format: this.format, version: this.version, parts: [], wires: [], probes: [], notes: [], boards: [], jumpers: [], blocks: [], settings: Object.assign({ options: {} }, this.settings_defaults), view: null, bench_view: null, sweep: null };
+		return { format: this.format, version: this.version, parts: [], wires: [], probes: [], notes: [], boards: [], jumpers: [], blocks: [], settings: Object.assign({ options: {} }, this.settings_defaults), view: null, bench_view: null, sweep: null, computer: null };
 	}
 
 	/*
@@ -351,9 +372,9 @@ class Circuit {
 		return Boolean(data) && typeof data === "object" && !Array.isArray(data) && typeof data.format === "string" && Parts.alias_key(data.format) === this.format;
 	}
 
-	// A sheet from lists, as the tool's own blocks are written (Gates.js): parts [type, x, y, rotation, values, name, flip], wires as their points. A document with nothing else in it.
-	static sheet(parts, wires) {
-		return this.#laid_out(parts, wires, [], []);
+	// A sheet from lists, as the tool's own blocks are written (Gates.js): parts [type, x, y, rotation, values, name, flip, id], wires as their points, probes [x, y] and notes [x, y, text]. A document with nothing else in it.
+	static sheet(parts, wires, probes = [], notes = []) {
+		return this.#laid_out(parts, wires, probes, notes);
 	}
 
 	// A new document of an example, by its id in examples. Without an id, the first example: the LED board.
@@ -471,8 +492,9 @@ class Circuit {
 			return typeof value === "string" ? Breadboard.read_hole(document, value) : null;
 		};
 
-		// What an instance of a block gives values of its own (roadmap step 6.1): { part, given, own }, read once every block is.
+		// What an instance of a block gives values of its own (roadmap step 6.1): { part, given, own }, read once every block is; and the same for its memories (step 7.3).
 		const overriding = [];
+		const filling = [];
 		let broken_wires = 0;
 		// Drift (roadmap step 2.10): a wire's points given another way, as from and to, or as { x, y }.
 		const wire_forms = [];
@@ -637,6 +659,10 @@ class Circuit {
 					if (item.overrides && typeof item.overrides === "object" && !Array.isArray(item.overrides)) overriding.push({ part: part, given: item.overrides, own: own });
 					else left_out.push(own + " overrides");
 				}
+				if (definition.block && item.contents !== undefined && item.contents !== null) {
+					if (typeof item.contents === "object" && !Array.isArray(item.contents)) filling.push({ part: part, given: item.contents, own: own });
+					else left_out.push(own + " contents");
+				}
 				if (item.place !== undefined && item.place !== null && sheet !== document) left_out.push(own + " place");
 				else if (item.place !== undefined && item.place !== null) {
 					const place = this.#place(part, item.place, { hole: hole, integer: integer, quarters: quarters });
@@ -704,6 +730,8 @@ class Circuit {
 		// Those whose package is damaged, and the pins of one that no port has the name of (roadmap step 6.9).
 		const unpacked = [];
 		const strange_pins = [];
+		// The memories that they make up of those inside (roadmap step 7.3): { block, given }, the inner blocks' first.
+		const joining = [];
 		for (const item of Array.isArray(source.blocks) ? source.blocks : []) {
 			if (!item || typeof item !== "object" || Array.isArray(item)) continue;
 			const id = keep_id(item, document.blocks, Blocks.next_id(document));
@@ -746,6 +774,8 @@ class Circuit {
 			for (const { name } of Blocks.pins(block)) names.push(name);
 			for (const name of block.package ? block.package.pins : [])
 				if (name !== null && !names.includes(name)) strange_pins.push(block.name + ' ' + name);
+			if (item.memories && typeof item.memories === "object" && !Array.isArray(item.memories)) joining.push({ block: block, given: item.memories });
+			else if (item.memories !== undefined && item.memories !== null) left_out.push(block.name + " memories");
 			if (item.timing === undefined || item.timing === null) return;
 			const timing = GateBlocks.clean(item.timing, block);
 			if (timing) block.timing = timing;
@@ -792,6 +822,20 @@ class Circuit {
 			if (Object.keys(overrides).length) part.overrides = overrides;
 			for (const key of lost) left_out.push(own + " overrides " + key);
 			for (const key of unread) reset.push(own + " overrides " + key);
+		}
+		// The memories (roadmap step 7.3): which make up another, then what is in them.
+		const unfilled = [];
+		for (const { block, given } of joining) {
+			const { memories, lost } = Memories.clean_lanes(document, block, given);
+			if (memories) block.memories = memories;
+			for (const key of lost) left_out.push(block.name + " memories " + key);
+		}
+		for (const { part, given, own } of filling) {
+			const { contents, lost, unread, forms } = Memories.clean(document, part, given);
+			if (Object.keys(contents).length) part.contents = contents;
+			for (const key of lost) left_out.push(own + " contents " + key);
+			for (const key of unread) unfilled.push(own + ' ' + key);
+			for (const key of forms) chosen.push(own + " contents " + key + ", a list of numbers, as words from address 0");
 		}
 		for (const item of Array.isArray(source.jumpers) ? source.jumpers : []) {
 			const label = item && typeof item === "object" && typeof item.id === "string" && item.id ? item.id : "a jumper";
@@ -888,6 +932,28 @@ class Circuit {
 		const sweep = source.sweep === undefined || source.sweep === null ? null : this.#sweep(source.sweep);
 		if (sweep) document.sweep = sweep;
 		const unswept = source.sweep !== undefined && source.sweep !== null && !sweep;
+		// The computer's texts (roadmap step 7.3), each with the memories that it goes into.
+		const computer = source.computer && typeof source.computer === "object" ? source.computer : {};
+		const writing = [];
+		const unwritten = [];
+		for (const [key, { text_limit }] of this.#computer_texts) {
+			const given = computer[key];
+			if (!given || typeof given !== "object") continue;
+			const text = typeof given.text === "string" ? given.text.replace(/\r\n?/g, '\n') : '';
+			if (text.length > text_limit || typeof given.text !== "string") long_texts.push("the computer's " + key);
+			const memory = [];
+			for (const place of Array.isArray(given.memory) ? given.memory : []) {
+				if (typeof place === "string" && Memories.shape(document, document.parts, place)) memory.push(place);
+				else left_out.push("computer " + key + " memory " + String(place));
+			}
+			if (text.trim() || memory.length) document.computer = Object.assign(document.computer || {}, { [key]: { text: text.slice(0, text_limit), memory: memory } });
+			if (given.write === true) writing.push(key);
+		}
+		// The microcode first, as a program is in its instructions.
+		for (const key of writing) {
+			const problem = Computer.write(document, key);
+			if (problem) unwritten.push("Its " + key + " was not written into a memory. " + problem);
+		}
 
 		if (unknown_types.size) notes.push("Parts of types this version does not know were left out: " + Array.from(unknown_types).join(", ") + '.');
 		if (ambiguous.size) notes.push("These part types could each mean several types, so their parts were left out: " + Array.from(ambiguous).join("; ") + '.');
@@ -927,7 +993,9 @@ class Circuit {
 		if (unchecked.length) notes.push("The checks of these blocks' levels could not be read and were left out: " + unchecked.join(", ") + ". Check levels, in a block's panel, makes them again.");
 		if (strange_pins.length) notes.push("These pins of blocks' packages have the name of no port, so on a breadboard they are connected to nothing: " + strange_pins.join(", ") + '.');
 		if (unpacked.length) notes.push("The packages of these blocks could not be read and were left out, so on a breadboard they are boxes with wires: " + unpacked.join(", ") + '.');
-		if (long_texts.length) notes.push("These texts of blocks were no text, or too long, and were cut: " + long_texts.join(", ") + '.');
+		if (long_texts.length) notes.push("These texts were no text, or too long, and were cut: " + long_texts.join(", ") + '.');
+		if (unfilled.length) notes.push("Some words of these memories could not be read and were left out: " + unfilled.join("; ") + '.');
+		notes.push(...unwritten);
 		if (unnamed_blocks.length) notes.push("These blocks had no name, so each was given one: " + unnamed_blocks.join(", ") + '.');
 		if (endless.length) notes.push("A block cannot contain itself, so these were left out: " + endless.join(", ") + '.');
 		if (recolored.length) notes.push("These jumpers' colors were not one of " + Breadboard.jumper_colors.join(", ") + ", so they are " + Breadboard.jumper_colors[0] + ": " + recolored.join(", ") + '.');
@@ -1367,6 +1435,11 @@ class Circuit {
 			if (Parts.carries(part) || (logic && logic.pins.has(part.id))) carrying.push(part);
 		const solved = { node_count: netlist.node_count, elements: netlist.elements, temperature: Physics.kelvin(celsius) };
 		if (logic) solved.logic = logic.netlist;
+		// What the memories hold when the power comes on (roadmap step 7.3).
+		for (const element of logic ? logic.netlist.parts : []) {
+			const contents = element.kind === "behavior" ? Memories.netlist(document, element.id) : null;
+			if (contents) element.contents = contents;
+		}
 		const block_warnings = logic && logic.blocks.length ? GateBlocks.problems(document, logic.blocks, logic.on_nets) : [];
 		if (logic) block_warnings.push(...BehaviorBlocks.problems(logic.behaving));
 		if (flat) block_warnings.push(...SwitchBlocks.problems(flat.switched, logic ? logic.unsupplied : new Set()));
@@ -1764,6 +1837,23 @@ class Circuit {
 	// Whether a part of the open sheet runs as switches, or is an instance that does (roadmap step 6.6): it has values at its pins, and is no part of the gate level.
 	static switched(compiled, id) {
 		return Boolean(compiled.logic) && compiled.logic.pins.has(id) && !Parts.is_logic(compiled.simulated.get(id));
+	}
+
+	/*
+		A part's live rows (Parts.live_rows) as it is connected. A pin of a drawn instance that is on a net of logic, or on a bus, has that net's value (texts, in its reading) in place of a voltage, and no
+		current, as the net has neither (roadmap step 7.4). compiled: compile's or at's, or null before one.
+	*/
+	static live_rows(compiled, part) {
+		const rows = Parts.live_rows(part, compiled ? this.switched(compiled, part.id) : false);
+		if (!compiled || !compiled.instances.has(part.id)) return rows;
+		const terminals = Parts.terminals(part);
+		const list = [];
+		for (const row of rows) {
+			const signal = row.index !== undefined && compiled.signals.has(compiled.group_of.get(this.key(...terminals[row.index])));
+			if (signal && row.key === "terminals") continue;
+			list.push(signal && row.key === "volts" ? { label: row.label, key: "texts", index: row.index, unit: "text", measured: true } : row);
+		}
+		return list;
 	}
 
 	// The nodes that nothing holds in a snapshot, where an input floats (roadmap step 6.5): their voltages mean nothing.
@@ -2474,8 +2564,9 @@ class Circuit {
 	// A board from lists: parts as [type, x, y, rotation, values, name, flip], wires as their points, probes as [x, y], notes as [x, y, text].
 	static #laid_out(parts, wires, probes, notes) {
 		const document = this.empty();
-		for (const [type, x, y, rotation, values, name, flip] of parts) {
+		for (const [type, x, y, rotation, values, name, flip, id] of parts) {
 			const part = Parts.create(type, x, y, document.parts);
+			if (id) part.id = id;
 			part.rotation = rotation;
 			Object.assign(part.values, values || {});
 			if (name) part.name = name;
@@ -2739,6 +2830,37 @@ class Circuit {
 				["j37", "top+ 37", "red"], ["a37", "bottom+ 37", "red"], ["j38", "top- 39", "black"], ["a42", "bottom- 42", "black"], ["a43", "bottom- 43", "black"], ["b44", "b45", "black"], ["a45", "bottom- 45", "black"], ["a46", "bottom- 46", "black"],
 				["j39", "j60", "green"], ["i40", "i57", "green"], ["h41", "h54", "green"], ["g42", "g51", "green"]
 			]);
+		});
+	}
+
+	/*
+		What a memory holds (roadmap step 7.3): a 74LS161A counts through the first 16 words of a 28C16, and bits 0 to 6 of each light the segments a to g of a display, the digits 0 to F.
+		A pulse holds the counter at 0 for the first tenth of a second, as nobody knows what it starts with.
+	*/
+	static #eeprom_example() {
+		return Blocks.aside(() => {
+			const document = this.empty();
+			const [counter, eeprom] = [this.#with_library(document, "library:74ls161"), this.#with_library(document, "library:28c16")];
+			const parts = [
+				["dc_voltage", -22, 2, 1, { voltage: 5 }], ["ground", -22, 6, 0], ["net_label", -22, 2, 3, null, "VCC"],
+				["pulse_voltage", -14, 18, 1, { low: 0, high: 5, delay: 0.1, rise: 1e-6, fall: 1e-6, width: 9e5, period: 1e6 }], ["ground", -14, 22, 0], ["logic_clock", -8, 26, 0, { frequency: 2 }],
+				[counter, 0, 0, 0], ["power", 4, -1, 0, null, "VCC"], ["ground", 4, 23, 0], ["ground", -4, 8, 0], ["net_label", -2, 12, 2, null, "VCC"],
+				[eeprom, 18, 0, 0], ["power", 22, -1, 0, null, "VCC"], ["ground", 22, 33, 0], ["ground", 12, 28, 0], ["net_label", 17, 30, 2, null, "VCC"],
+				["logic_seven_segment", 32, 2, 0]
+			];
+			const wires = [[[-14, 18], [0, 18]], [[-4, 26], [-2, 26], [-2, 20], [0, 20]], [[-4, 2], [-4, 8]], [[-2, 12], [-2, 16], [0, 16]], [[16, 10], [16, 28]], [[12, 28], [18, 28]], [[17, 30], [18, 30]]];
+			for (const y of [2, 4, 6, 8]) wires.push([[-4, y], [0, y]], [[8, y], [18, y]]);
+			for (const y of [12, 14]) wires.push([[-2, y], [0, y]]);
+			for (const y of [10, 12, 14, 16, 18, 20, 22, 26]) wires.push([[16, y], [18, y]]);
+			for (let y = 2; y <= 16; y += 2) wires.push([[26, y], [32, y]]);
+			const drawn = this.#laid_out(parts, wires, [], [
+				[-22, 38, "Each word of the EEPROM lights the segments of a digit: bit 0 is the one at the top, bit 6 the one in the middle.\nSelect X2 and press Open it, under Memory, to see its words and to change them."]
+			]);
+			for (const part of drawn.parts)
+				if (part.type === eeprom) part.contents = { M: "000: 3F 06 5B 4F 66 6D 7D 07 7F 6F 77 7C 39 5E 79 71" };
+			for (const key of ["parts", "wires", "notes"]) document[key] = drawn[key];
+			document.settings.rate = 1;
+			return document;
 		});
 	}
 
@@ -3054,7 +3176,8 @@ class Circuit {
 
 	/*
 		Puts a circuit on breadboards (roadmap step 5.1), the way a file does, so holes go by their names: boards as [type, x, y], places as part id: place,
-		jumpers as [from, to, colour]. shown: the view it opens in.
+		jumpers as [from, to, colour]. shown: the view it opens in. The circuit that is open is drawn until this one is
+		stored, so its types stay (Blocks.aside).
 	*/
 	static #on_breadboard(document, shown, boards, places, jumpers) {
 		document.settings.shown = shown;
@@ -3062,7 +3185,7 @@ class Circuit {
 		for (const part of document.parts)
 			if (places[part.id]) part.place = places[part.id];
 		for (const [from, to, color] of jumpers) document.jumpers.push({ id: 'J' + (document.jumpers.length + 1), from: from, to: to, color: color });
-		return this.read(document).document;
+		return Blocks.aside(() => this.read(document).document);
 	}
 
 	// The two views (roadmap step 5.1): the breadboard lacks one connection of the schematic, which its dashed line shows.
@@ -3420,9 +3543,21 @@ class Circuit {
 		}
 		const sharing = new Map();
 		for (const terminal of terminals) sharing.set(terminal.key, (sharing.get(terminal.key) || 0) + 1);
+		const touching = new Set();
+		for (const { key, part } of terminals)
+			if (Parts.types[part.type].marker && (sharing.get(key) > 1 || wired.has(key) || (part.place && Breadboard.hole_at(document, part.place.leads[0][0], part.place.leads[0][1])))) touching.add(part);
+		// A port is the end of a net outside its block, so one with the name of a net in its sheet, or of a bit of its bus there, joins that.
+		const joins = (part) => {
+			const name = Parts.net_name(part);
+			const bus = Buses.parse(name);
+			for (const one of bus ? [name].concat(Buses.members(bus)) : [name])
+				for (const other of markers.get(one) || [])
+					if (touching.has(other)) return true;
+			return false;
+		};
 		const lone = [];
-		for (const terminal of terminals)
-			if (Parts.types[terminal.part.type].marker && sharing.get(terminal.key) === 1 && !wired.has(terminal.key) && !(terminal.part.place && Breadboard.hole_at(document, terminal.part.place.leads[0][0], terminal.part.place.leads[0][1]))) lone.push(terminal.part.id);
+		for (const { part } of terminals)
+			if (Parts.types[part.type].marker && !touching.has(part) && !(part.type === "port" && joins(part))) lone.push(part.id);
 
 		// Names that differ only in case or spaces, and ground's names on a net that is not ground.
 		const name_warnings = [];

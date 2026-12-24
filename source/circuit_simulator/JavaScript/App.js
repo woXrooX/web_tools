@@ -9,7 +9,8 @@
 	opens from what it belongs to: + or / the parts (left), the selection the selection's panel and the measure tool
 	its readings (right), a probe or the scope button the scope (bottom), the circuit's name the circuits and examples,
 	the time the speed and the simulation's settings, the status pill the errors, warnings and notes, ⋯ Open, Save,
-	Paste, Validate, Keys, the format for AI, Clear and the way back to web_tools. The board's free area (free_area:
+	Paste, the memories, the microcode, the program and the guided build, Validate, Keys, the format for AI, Clear and
+	the way back to web_tools. The board's free area (free_area:
 	the window less the controls and the open surfaces) is where Fit fits, where a part shown by a jump or a selection
 	is brought by auto-pan (Views.reveal), and where the board's own labels go. Over the selection, with the
 	select tool, an action bar rotates, flips, copies and deletes, for a touch screen with no keys.
@@ -90,6 +91,13 @@
 	at the bottom, has the table and what came out for each row (#open_test). A check and a run of vectors are jobs beside the
 	running circuit, one step after the other (Runner.run), and can be stopped. The vectors run again after an edit of the block; a
 	check of a block that was changed meanwhile is dropped, and says so.
+
+	Memories, microcode and programs (roadmap step 7.3): each has a surface at the bottom, from ⋯ or from the panel of a part with a
+	memory, and a file of its own that draws it (MemoryView.js, MicrocodeView.js, ProgramView.js); the guided build of the reference
+	computer (step 7.4, GuideView.js) has one at the left. This file gives them what they need of the page (#page), so none of them knows
+	it, and tells them when the circuit changed, when something happened in the memory that they show and when a frame passed. New words
+	go into the document and into the running simulation in one undo step (#write_memory). The simulation watches one memory at a time,
+	that of the view that is open (#watch_memory), and its snapshots tell what changed in it (#take_memory).
 
 	Values (roadmap step 2.5): a value field shows the exact stored value (Units.exact), so what it shows is what is
 	simulated, and reads what is typed as engineers write it (Units.read: SI prefixes and the RKM code), refusing what
@@ -187,6 +195,12 @@ class App {
 		both: "M600-120q-33 0-56.5-23.5T520-200v-560q0-33 23.5-56.5T600-840h160q33 0 56.5 23.5T840-760v560q0 33-23.5 56.5T760-120H600Zm-400 0q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h160q33 0 56.5 23.5T440-760v560q0 33-23.5 56.5T360-120H200Z",
 		// Roadmap step 2.10: Format for AI in ⋯ (the same "code" as infinite_canvas's).
 		code: "m193-479 155 155q11 11 11 28t-11 28q-11 11-28 11t-28-11L108-452q-6-6-8.5-13T97-480q0-8 2.5-15t8.5-13l184-184q12-12 28.5-12t28.5 12q12 12 12 28.5T349-635L193-479Zm574-2L612-636q-11-11-11-28t11-28q11-11 28-11t28 11l184 184q6 6 8.5 13t2.5 15q0 8-2.5 15t-8.5 13L668-268q-12 12-28 11.5T612-269q-12-12-12-28.5t12-28.5l155-155Z",
+		// Roadmap step 7.3: the memories, the microcode and the program: "memory", "table_rows" and "terminal".
+		memory: "M360-400v-160q0-17 11.5-28.5T400-600h160q17 0 28.5 11.5T600-560v160q0 17-11.5 28.5T560-360H400q-17 0-28.5-11.5T360-400Zm0 240v-40h-80q-33 0-56.5-23.5T200-280v-80h-40q-17 0-28.5-11.5T120-400q0-17 11.5-28.5T160-440h40v-80h-40q-17 0-28.5-11.5T120-560q0-17 11.5-28.5T160-600h40v-80q0-33 23.5-56.5T280-760h80v-40q0-17 11.5-28.5T400-840q17 0 28.5 11.5T440-800v40h80v-40q0-17 11.5-28.5T560-840q17 0 28.5 11.5T600-800v40h80q33 0 56.5 23.5T760-680v80h40q17 0 28.5 11.5T840-560q0 17-11.5 28.5T800-520h-40v80h40q17 0 28.5 11.5T840-400q0 17-11.5 28.5T800-360h-40v80q0 33-23.5 56.5T680-200h-80v40q0 17-11.5 28.5T560-120q-17 0-28.5-11.5T520-160v-40h-80v40q0 17-11.5 28.5T400-120q-17 0-28.5-11.5T360-160Zm320-120v-400H280v400h400Z",
+		microcode: "M160-120q-17 0-28.5-11.5T120-160v-106q0-17 11.5-28.5T160-306h640q17 0 28.5 11.5T840-266v106q0 17-11.5 28.5T800-120H160Zm0-266q-17 0-28.5-11.5T120-426v-109q0-17 11.5-28.5T160-575h640q17 0 28.5 11.5T840-535v109q0 17-11.5 28.5T800-386H160Zm0-269q-17 0-28.5-11.5T120-695v-105q0-17 11.5-28.5T160-840h640q17 0 28.5 11.5T840-800v105q0 17-11.5 28.5T800-655H160Z",
+		program: "M160-160q-33 0-56.5-23.5T80-240v-480q0-33 23.5-56.5T160-800h640q33 0 56.5 23.5T880-720v480q0 33-23.5 56.5T800-160H160Zm0-80h640v-400H160v400Zm187-200-76-76q-12-12-11.5-28t12.5-28q12-11 28-11.5t28 11.5l104 104q12 12 12 28t-12 28L328-308q-11 11-27.5 11.5T272-308q-11-11-11-28t11-28l75-76Zm173 160q-17 0-28.5-11.5T480-320q0-17 11.5-28.5T520-360h160q17 0 28.5 11.5T720-320q0 17-11.5 28.5T680-280H520Z",
+		// The guided build (roadmap step 7.4): "developer_board".
+		guide: "M160-120q-33 0-56.5-23.5T80-200v-560q0-33 23.5-56.5T160-840h560q33 0 56.5 23.5T800-760v80h40q17 0 28.5 11.5T880-640q0 17-11.5 28.5T840-600h-40v80h40q17 0 28.5 11.5T880-480q0 17-11.5 28.5T840-440h-40v80h40q17 0 28.5 11.5T880-320q0 17-11.5 28.5T840-280h-40v80q0 33-23.5 56.5T720-120H160Zm120-160h120q17 0 28.5-11.5T440-320v-80q0-17-11.5-28.5T400-440H280q-17 0-28.5 11.5T240-400v80q0 17 11.5 28.5T280-280Zm240-280h80q17 0 28.5-11.5T640-600v-40q0-17-11.5-28.5T600-680h-80q-17 0-28.5 11.5T480-640v40q0 17 11.5 28.5T520-560Zm-240 80h120q17 0 28.5-11.5T440-520v-120q0-17-11.5-28.5T400-680H280q-17 0-28.5 11.5T240-640v120q0 17 11.5 28.5T280-480Zm240 200h80q17 0 28.5-11.5T640-320v-160q0-17-11.5-28.5T600-520h-80q-17 0-28.5 11.5T480-480v160q0 17 11.5 28.5T520-280Z",
 		// Roadmap step 2.9: ⓘ, beside what an explanation explains (the same "info" as infinite_canvas's).
 		info: "M480-280q17 0 28.5-11.5T520-320v-160q0-17-11.5-28.5T480-520q-17 0-28.5 11.5T440-480v160q0 17 11.5 28.5T480-280Zm0-320q17 0 28.5-11.5T520-640q0-17-11.5-28.5T480-680q-17 0-28.5 11.5T440-640q0 17 11.5 28.5T480-600Zm0 520q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Z"
 	};
@@ -291,6 +305,8 @@ class App {
 	static #status_text = '';
 	// What the measure tool pins on the board (measure_at): a and b, each { point: a grid point, key: a point of its net that compile registers } or null, and parts, part ids.
 	static #measure = { a: null, b: null, parts: [] };
+	// What the right place showed last: its surface, with the ids of the selection (refresh_panel).
+	static #panel_shows = null;
 	/*
 		The sweep (roadmap steps 3.3 and 3.4): the view and result of the last sweep drawn (Curves.plan's view, Sweep.run's
 		result), why the setup cannot run (or null), whether one is running, the number of the latest asked for (an older
@@ -321,6 +337,13 @@ class App {
 	static #test = { part: null, levels: new Map(), result: null, problem: null, running: false, done: 0, total: 1, sequence: 0, timer: 0, ran: null, editing: false, surface: null, elements: null };
 	// The most rows of a test that show at once.
 	static #most_test_rows = 500;
+	/*
+		The memories, the microcode and the program (roadmap step 7.3): their views, by the ids of their surfaces, one place for all of them; and the memory that the open one shows, which the simulation
+		watches: its lanes (Memories.js), as text, too; live, its words now (LiveMemory), or null while nobody tells them; how many answers are on their way that say which it is, before which a snapshot
+		tells of another one; and how many runs there were, so that a run's marks go when the next begins.
+	*/
+	static #computer_views = { memory: MemoryView, microcode: MicrocodeView, program: ProgramView };
+	static #memory = { lanes: [], text: "[]", live: null, waiting: 0, runs: 0 };
 	// Material Symbols' title icon, as infinite_canvas's text tool has it, for the note tool.
 	static #note_icon = "M420-680H260q-25 0-42.5-17.5T200-740q0-25 17.5-42.5T260-800h440q25 0 42.5 17.5T760-740q0 25-17.5 42.5T700-680H540v460q0 25-17.5 42.5T480-160q-25 0-42.5-17.5T420-220v-460Z";
 
@@ -362,6 +385,9 @@ class App {
 		Builder.start(this.#elements.bench);
 		this.#build_chrome();
 		this.#define_surfaces();
+		const page = this.#page();
+		for (const view of Object.values(this.#computer_views)) view.start(page);
+		GuideView.start(page);
 		const elements = this.#elements;
 		Surfaces.start({ places: { left: elements.place_left, right: elements.place_right, bottom: elements.place_bottom, top_left: elements.place_top_left, top_right: elements.place_top_right, under_run: elements.place_under_run }, tabs: elements.sheet_tabs, hint: elements.hint, status: elements.status_pill, path: elements.sheet_path, view: elements.view_pill, board: elements.viewport }, () => this.#surfaces_changed(), (name) => this.#svg(name));
 		this.#bind();
@@ -428,6 +454,13 @@ class App {
 		if ((kind === "edit" || kind === "values") && Surfaces.is_open("gate")) this.#render_gate();
 		// The test vectors too, whose text an undo changes as it does a note's.
 		if ((kind === "edit" || kind === "values" || kind === "notes") && Surfaces.is_open("test")) this.#render_test();
+		const view = this.#computer_view();
+		if (view && (kind === "edit" || kind === "values" || kind === "notes")) {
+			view.refresh();
+			// While it is paused, no snapshot tells what the change did to it.
+			this.#watch_memory(!this.running);
+		}
+		if (Surfaces.is_open("guide") && (kind === "edit" || kind === "values" || kind === "notes")) GuideView.refresh();
 		this.#count_probes();
 		if (kind === "edit" || kind === "values" || kind === "series" || kind === "probes" || kind === "notes") this.#pristine = false;
 		this.#schedule_save(true);
@@ -555,7 +588,7 @@ class App {
 
 	// The selection changed: its panel follows, and once nothing is being dragged it is brought into the free area.
 	static selection_changed() {
-		this.refresh_panel();
+		this.refresh_panel(true);
 		this.#update_chrome();
 		this.#reveal_pending = Editor.selection.size > 0;
 		this.request_draw();
@@ -825,20 +858,20 @@ class App {
 		else {
 			this.#measure = { a: null, b: null, parts: [] };
 		}
-		this.refresh_panel();
+		this.refresh_panel(true);
 		this.request_draw();
 	}
 
 	// The same on the breadboard (roadmap step 5.1; Builder.js), which hands over its net's point on the schematic, so the mark shows in both views.
 	static measure_net(point) {
 		this.#measure_point(point, Circuit.key(point[0], point[1]));
-		this.refresh_panel();
+		this.refresh_panel(true);
 		this.request_draw();
 	}
 
 	static measure_part(part) {
 		this.#toggle_measured(part);
-		this.refresh_panel();
+		this.refresh_panel(true);
 		this.request_draw();
 	}
 
@@ -863,6 +896,7 @@ class App {
 		if ((!this.simulation && !this.#loading) || this.status.failure) this.#rebuild();
 		this.running = true;
 		this.#pace = null;
+		this.#memory.runs++;
 		// What its operating point does to the parts, it does once the power is on (Damage.js).
 		if (this.compiled && Damage.run(this.compiled)) this.refresh_panel();
 		this.#update_chrome();
@@ -1045,14 +1079,17 @@ class App {
 		The right place (roadmap step 2.7) follows the board: the measure panel while the measure tool is picked, as its
 		taps pin readings and select nothing; else the selection's panel (its values, live readings, ratings and model)
 		while something is selected; else the measure panel while readings stay pinned; else nothing. The status pill
-		follows too.
+		follows too. In the sheet of a narrow window its tab comes to the front with another selection, or when front says
+		so, after a press on the board; after any other change the tab that shows stays, as the change may have been made
+		there (roadmap step 7.3: the memory grid, the microcode, the program and the guided build).
 	*/
-	static refresh_panel() {
+	static refresh_panel(front = false) {
 		this.#render_status();
-		if (Editor.tool === "measure") Surfaces.open("measure");
-		else if (Editor.selection.size && Editor.tool !== "place") Surfaces.open("selection");
-		else if (this.measuring()) Surfaces.open("measure");
+		const id = Editor.tool === "measure" ? "measure" : Editor.selection.size && Editor.tool !== "place" ? "selection" : this.measuring() ? "measure" : null;
+		const shows = id === "selection" ? id + ' ' + Array.from(Editor.selection).join(' ') : id;
+		if (id) Surfaces.open(id, { behind: !front && shows === this.#panel_shows });
 		else Surfaces.close_place("right");
+		this.#panel_shows = shows;
 	}
 
 
@@ -1118,6 +1155,10 @@ class App {
 	// Opens a record: reads its document (migrations and repairs), with a fresh undo history and the record's view.
 	static #show(record, notes = []) {
 		const read = Circuit.read(record.circuit);
+		// While the circuit before is still there, so that nothing typed for it goes into this one.
+		MemoryView.forget();
+		GuideView.forget();
+		for (const id of Object.keys(this.#computer_views)) Surfaces.close(id);
 		this.record = record;
 		this.project = read.document;
 		this.path = '';
@@ -1136,7 +1177,7 @@ class App {
 		Editor.clear_history();
 		Editor.selection = new Set();
 		Editor.set_tool(Editor.tool, Editor.placing, Editor.placing_values, Editor.placing_name);
-		// Menus and the parts close; the sweep shows when the circuit has one set up, else the scope when it has probes, before Fit, which leaves it room.
+		// Menus and the parts close; the sweep shows when the circuit has one set up, else the scope when it has probes, else its program when it has one, unless its breadboards show, which need the room; before Fit, which leaves it room.
 		Surfaces.close_transient();
 		this.#probe_count = this.project.probes.length;
 		this.#scope_mode = null;
@@ -1150,7 +1191,7 @@ class App {
 		clearTimeout(this.#test.timer);
 		Object.assign(this.#test, { part: null, levels: new Map(), result: null, problem: null, running: false, sequence: this.#test.sequence + 1, ran: null, editing: false });
 		Object.assign(this.#checking, { work: null, problems: new Map() });
-		const shows = this.document.sweep ? "sweep" : this.#probe_count ? "scope" : null;
+		const shows = this.document.sweep ? "sweep" : this.#probe_count ? "scope" : Computer.given(this.project, "program").text.trim() && this.document.settings.shown !== "breadboard" ? "program" : null;
 		if (shows) Surfaces.open(shows);
 		else {
 			Surfaces.close("scope");
@@ -1163,6 +1204,7 @@ class App {
 		this.#show_name();
 		this.#rebuild();
 		if (Surfaces.is_open("sweep")) Surfaces.open("sweep");
+		if (Surfaces.is_open("guide")) GuideView.refresh();
 		this.refresh_panel();
 		this.#update_chrome();
 		this.request_draw();
@@ -1419,6 +1461,7 @@ class App {
 		const { netlist } = this.compiled;
 		if ((!netlist.elements.length && !netlist.logic) || this.status.errors.length) {
 			this.#loading = false;
+			this.#forget_memory();
 			Runner.unload();
 			return;
 		}
@@ -1428,6 +1471,9 @@ class App {
 		const limits = Circuit.limits(this.compiled, circuit);
 		this.#limits_text = JSON.stringify(limits);
 		Runner.load(this.compiled.netlist, circuit.settings.options, this.#max_step(), this.#probe_terms(), limits, JSON.parse(this.#clock_text));
+		// A load forgets which memory is watched, and what was still to come of it.
+		this.#memory.waiting = 0;
+		this.#watch_memory(true);
 	}
 
 	// The largest time step at the present speed.
@@ -1496,6 +1542,7 @@ class App {
 			this.running = false;
 			this.#clock_run = null;
 			this.#loaded = null;
+			this.#forget_memory();
 			Runner.unload();
 			return;
 		}
@@ -2521,8 +2568,172 @@ class App {
 		button.textContent = on ? "Shown in the tests" : "Test it";
 	}
 
-	// Every answer of the present circuit from the simulation (Runner.js): a snapshot (Simulation.js), or an error.
+	// ---- the memories, the microcode and the program (roadmap step 7.3) ----
+
+	// The view of these that is open, or null.
+	static #computer_view() {
+		for (const [id, view] of Object.entries(this.#computer_views))
+			if (Surfaces.is_open(id)) return view;
+		return null;
+	}
+
+	/*
+		What these views have of the page (MemoryView.js, MicrocodeView.js, ProgramView.js): how it makes its elements; the project; live(), the words of the memory they show, or null;
+		solved(), whether there is a circuit that runs, and started(), whether time has passed in it; watch(), after another memory was picked; write(keys, words, addresses), new words for a
+		memory, one undo step (#write_memory); remember() and noted(), before the first and after the last of the changes to the circuit's texts that are one undo step, with save() after each;
+		and reset(), to begin again and run. For the guided build (GuideView.js): open(name, circuit), as a new circuit; build(action), a change to the project that is one undo step, with everything in view after it; and
+		work(work, going), a generator of jobs (Levels.test) that runs where the simulation does, for as long as going(done, total) says so: what it returns, or null.
+	*/
+	static #page() {
+		return {
+			make: (tag, attributes, children) => this.#make(tag, attributes, children),
+			button: (label, action, title) => this.#button(label, action, title),
+			info: (info) => this.#info(info),
+			code_area: (label, text, limit, example, typed, left) => this.#code_area(label, text, limit, example, typed, left),
+			toast: (message, label, action) => this.#toast(message, label, action),
+			download: (blob, name) => this.#download(blob, name),
+			export_name: (what, kind) => this.#export_name(what, kind),
+			project: () => this.project,
+			live: () => this.#memory.live,
+			solved: () => Boolean(this.simulation),
+			started: () => Boolean(this.simulation && this.simulation.now > 0),
+			watch: () => {
+				this.#watch_memory();
+				this.#mark_memory_buttons();
+			},
+			write: (keys, words, addresses) => this.#write_memory(keys, words, addresses),
+			remember: () => {
+				Editor.remember();
+				this.#update_chrome();
+			},
+			noted: () => this.changed("notes"),
+			save: () => this.#schedule_save(),
+			undo: () => Editor.undo(),
+			reset: () => {
+				this.reset();
+				this.run();
+			},
+			open: async (name, circuit) => {
+				if (await this.#add(Store.make(name, circuit), true)) this.#toast("Opened “" + name + "” as a new circuit.");
+			},
+			build: (action) => {
+				Editor.remember();
+				action(this.project);
+				this.changed("edit");
+				this.fit();
+			},
+			work: async (work, going) => {
+				let turn = work.next();
+				while (!turn.done) {
+					const { job, plan, done, total } = turn.value;
+					if (!going(done, total)) return null;
+					turn = work.next(await Runner.run(job, plan));
+				}
+				return turn.value;
+			}
+		};
+	}
+
+	// The memory editor, the microcode or the program, from ⋯.
+	static #open_computer(id) {
+		Surfaces.open(id, { focus: true });
+		this.#update_chrome();
+		this.#mark_memory_buttons();
+	}
+
+	// Opens the memory editor on one of an instance's memories, by its key from there.
+	static #open_memory(part, key) {
+		MemoryView.show([Blocks.full(this.path, part.id) + '.' + key]);
+		Surfaces.open("memory");
+		this.#watch_memory();
+		this.#update_chrome();
+		this.#mark_memory_buttons();
+	}
+
+	// The parts of the netlist that hold several memories side by side, the upper bits first (Memories.lanes); [] while one of them has none, as one that runs as it is drawn.
+	static #lanes(keys) {
+		const lanes = [];
+		for (const key of keys) {
+			const found = Memories.lanes(this.project, key);
+			if (!found.length) return [];
+			lanes.push(...found);
+		}
+		return lanes;
+	}
+
+	/*
+		Has the simulation watch the memory that the open view shows, when it is another one than before; or again, which it answers with every word there is: after a load, and after a change by hand
+		while the circuit is paused, when no snapshot would tell of it.
+	*/
+	static #watch_memory(again = false) {
+		const state = this.#memory;
+		const view = this.#computer_view();
+		const lanes = view ? this.#lanes(view.keys()) : [];
+		const text = JSON.stringify(lanes);
+		if (text === state.text && !again) return;
+		if (text !== state.text) Object.assign(state, { lanes: lanes, text: text, live: null });
+		if (!this.#loaded || (!lanes.length && again)) return;
+		const watched = [];
+		for (const { id, name } of lanes) watched.push({ id: id, name: name });
+		state.waiting++;
+		Runner.watch_memory(watched.length ? watched : null);
+	}
+
+	// Nothing runs any more, so nobody tells what is in it.
+	static #forget_memory() {
+		Object.assign(this.#memory, { lanes: [], text: "[]", live: null, waiting: 0 });
+	}
+
+	// What the simulation tells of the watched memory: with a snapshot, or as the answer to which one it is, which has every word.
+	static #take_memory(memory, answer) {
+		const state = this.#memory;
+		if (answer) state.waiting--;
+		if (state.waiting) return;
+		const view = this.#computer_view();
+		if (!memory || !memory.length || !view) {
+			if (answer) state.live = null;
+			return;
+		}
+		if (!state.live && !answer) return;
+		if (!state.live) state.live = new LiveMemory(state.lanes, Memories.together(this.project, this.project.parts, view.keys()).words);
+		view.take(state.live.take(memory), state.runs);
+	}
+
+	/*
+		New words for several memories side by side, { values, known }, the upper bits first: what they hold when the power comes on, and at these addresses also now, where the circuit runs. One undo step.
+	*/
+	static #write_memory(keys, words, addresses) {
+		Editor.remember();
+		Memories.write_together(this.project, this.path, keys, words);
+		this.changed("edit");
+		// Before any time has passed, or without a circuit that runs, it was loaded with them.
+		if (!this.simulation || this.#loading || !(this.simulation.now > 0)) return;
+		const lanes = this.#lanes(keys);
+		if (lanes.length && addresses.length) {
+			Runner.set_values(Memories.pokes(lanes, words, addresses), this.running);
+			if (!this.running) this.#mark_pending();
+		}
+		if (!this.running) this.#watch_memory(true);
+	}
+
+	// The panel's buttons, pressed while theirs is the memory that shows: marked in place, as the tests' (#mark_test_buttons).
+	static #mark_memory_buttons() {
+		const body = Surfaces.body("selection");
+		for (const button of body ? body.querySelectorAll("button[data-memory]") : []) this.#mark_memory_button(button);
+	}
+
+	static #mark_memory_button(button) {
+		const on = Surfaces.is_open("memory") && MemoryView.shows(button.dataset.memory);
+		button.setAttribute("aria-pressed", String(on));
+		button.classList.toggle("on", on);
+	}
+
+	// Every answer of the present circuit from the simulation (Runner.js): a snapshot (Simulation.js), what is in the memory that is watched, or an error.
 	static #answer(message) {
+		if (message.type === "memory") {
+			this.#take_memory(message.memory, true);
+			return;
+		}
 		const request = this.#request;
 		if (message.command === "advance") this.#request = null;
 		// The scope gets every accepted point, and the logic analyzer every change, also those before a failure.
@@ -2555,6 +2766,7 @@ class App {
 		const before = times.length > 1 ? times[times.length - 2] : this.simulation ? this.simulation.now : 0;
 		// step: the solver's last time step (#to_judge).
 		this.simulation = { now: message.now, step: message.now - before, stats: message.stats, voltages: message.voltages, measurements: message.measurements, logic: message.logic, clock: message.clock && request && request === this.#clock_request ? this.#uncounted() : message.clock };
+		if (message.memory) this.#take_memory(message.memory, false);
 		// It was on its way when the probes changed.
 		if (!current) this.#start_analyzer(this.simulation);
 		this.#note_logic(message.logic);
@@ -2716,11 +2928,6 @@ class App {
 		}
 		if (judging) this.#judged = { at: performance.now(), issues: issues };
 		const voltage = (node) => node > 0 ? simulation.voltages[node] : 0;
-		const sheet = this.#sheet_readings(this.compiled, readings, issues, voltage);
-		// The currents in the breadboard's leads and jumpers (roadmap step 5.1), and what they and the voltages ask of it.
-		const bench = whole.bench;
-		const outside = this.path && bench ? this.#sheet_readings(Circuit.at(whole, ''), readings, issues, voltage) : sheet;
-		const bench_flows = bench ? Breadboard.flows(bench, outside.readings, results.measure) : null;
 		// The value of a net of logic or a bus (roadmap step 6.3), its bits' from the lowest, by its group; null for any other net.
 		const signals = new Map();
 		const signal = (group) => {
@@ -2728,29 +2935,42 @@ class App {
 			if (!signals.has(group)) signals.set(group, Circuit.bit_values(whole.signals.get(group).bits, simulation));
 			return signals.get(group);
 		};
+		const sheet = this.#sheet_readings(this.compiled, this.document.parts, readings, issues, voltage, signal);
+		// The currents in the breadboard's leads and jumpers (roadmap step 5.1), and what they and the voltages ask of it.
+		const bench = whole.bench;
+		const outside = this.path && bench ? this.#sheet_readings(Circuit.at(whole, ''), this.project.parts, readings, issues, voltage, signal) : sheet;
+		const bench_flows = bench ? Breadboard.flows(bench, outside.readings, results.measure) : null;
 		this.live = { readings: sheet.readings, issues: sheet.issues, flows: Circuit.flows(this.compiled, sheet.readings, Circuit.supply_currents(whole, simulation)), bench_flows: this.path ? null : bench_flows, voltage: voltage, signal: signal, floating: Circuit.floating_nodes(whole, simulation) };
 		if (bench && this.project.boards.length) this.#note_overloads(Breadboard.overloads(this.project, bench, bench_flows, voltage));
 	}
 
 	/*
-		The readings on a sheet (compiled: Circuit.at's), by the ids there (roadmap step 6.1): its parts', from those of every
-		simulated part by their paths; and its instances', { volts, terminals, power }: each pin's voltage, the current into it,
-		null where it is not determined, and the power that the parts inside absorb together. issues the same way, an instance
-		with those of all that is inside it.
+		The readings on a sheet (compiled: Circuit.at's; parts: what is on it), by the ids there (roadmap step 6.1): its parts', from those of every
+		simulated part by their paths; and its instances', { volts, terminals, power, texts }: each pin's voltage, the current into it,
+		null where it is not determined, the power that the parts inside absorb together, and the value of each pin's net, as text, null where it is
+		none of logic (signal: that of a group; roadmap step 7.4). issues the same way, an instance with those of all that is inside it.
 	*/
-	static #sheet_readings(compiled, all, all_issues, voltage) {
+	static #sheet_readings(compiled, parts, all, all_issues, voltage, signal) {
 		if (!compiled.whole.flat) return { readings: all, issues: all_issues };
 		const { voltages, measurements } = this.simulation;
 		const readings = new Map();
 		const issues = new Map();
 		for (const [id, part] of compiled.simulated)
 			if (all.has(part.id)) readings.set(id, all.get(part.id));
+		const own = new Map();
+		for (const part of parts)
+			if (compiled.instances.has(part.id)) own.set(part.id, part);
 		for (const [id, { pins, power }] of compiled.instances) {
+			const texts = [];
+			for (const [x, y] of own.has(id) ? Parts.terminals(own.get(id)) : []) {
+				const bits = signal(compiled.group_of.get(Circuit.key(x, y)));
+				texts.push(bits ? Buses.format(bits) : null);
+			}
 			const volts = [];
 			for (const node of compiled.part_nodes.get(id)) volts.push(node < 0 ? null : voltage(node));
 			const terminals = [];
 			for (const terms of pins) terminals.push(terms ? Circuit.probe_value(terms, voltages, measurements) || 0 : null);
-			readings.set(id, { voltage: 0, current: terminals.length ? terminals[0] : 0, power: Circuit.probe_value(power, voltages, measurements) || 0, terminals: terminals, volts: volts });
+			readings.set(id, { voltage: 0, current: terminals.length ? terminals[0] : 0, power: Circuit.probe_value(power, voltages, measurements) || 0, terminals: terminals, volts: volts, texts: texts });
 		}
 		for (const [name, list] of all_issues) {
 			const id = Circuit.on_sheet(compiled, name);
@@ -2811,6 +3031,8 @@ class App {
 			this.#needs_draw = false;
 			this.#draw();
 		}
+		for (const [id, view] of Object.entries(this.#computer_views))
+			if (Surfaces.shown(id)) view.frame(this.running && this.live ? elapsed : 0);
 		// The fields of surfaces that were closed or drawn again are gone from the page: they are dropped here. A field is written only when its text changes (roadmap step 2.9), and one that holds its height keeps the tallest it had (#hold_height).
 		this.#live_fields = this.#live_fields.filter((field) => field.element.isConnected);
 		for (const field of this.#live_fields) {
@@ -3043,7 +3265,7 @@ class App {
 	/*
 		What the measure tool pins, as text (see the header): a and b, "A 4.995 V" with the net's voltage to ground as a
 		net's panel shows it; between, "A − B 2.497 V"; parts, [{ part, text }], each with the part's currents and power
-		as its panel shows them (Parts.live_rows, measured). null when nothing is pinned. A net with no simulated part
+		as its panel shows them (Circuit.live_rows, measured). null when nothing is pinned. A net with no simulated part
 		reads "not connected", and with no simulation every value reads '–'.
 	*/
 	static #measure_lines() {
@@ -3075,7 +3297,7 @@ class App {
 		for (const part of parts) {
 			const reading = this.live ? this.live.readings.get(part.id) : null;
 			const values = [];
-			for (const row of Parts.live_rows(part, Circuit.switched(this.compiled, part.id)))
+			for (const row of Circuit.live_rows(this.compiled, part))
 				if (row.measured) values.push(row.label + ' ' + (reading ? Parts.live_text(row, reading) : '–'));
 			lines.parts.push({ part: part, text: part.id + "  " + values.join(", ") });
 		}
@@ -3542,6 +3764,16 @@ class App {
 			this.#update_chrome();
 			this.#mark_test_buttons();
 		} });
+		for (const [id, view] of Object.entries(this.#computer_views))
+			Surfaces.define(id, { place: "bottom", label: () => view.title(), escape: false, roomy: id !== "memory", render: (body, surface) => {
+				view.render(body, surface);
+				this.#watch_memory();
+			}, closed: () => {
+				this.#watch_memory();
+				this.#update_chrome();
+				this.#mark_memory_buttons();
+			} });
+		Surfaces.define("guide", { place: "left", label: "Build a computer", escape: false, width: 340, render: (body) => GuideView.render(body), closed: () => this.#update_chrome() });
 		Surfaces.define("circuits", { place: "top_left", label: "Circuits", escape: true, render: (body) => this.#render_circuits(body), focus: field });
 		Surfaces.define("settings", { place: "under_run", label: "Speed and simulation", escape: true, render: (body) => this.#render_settings(body) });
 		Surfaces.define("status", { place: "under_run", label: () => this.#status_text || "Status", escape: true, render: (body) => this.#render_status_list(body) });
@@ -3592,6 +3824,7 @@ class App {
 		if (section.kind === "level") return this.#render_level(section);
 		if (section.kind === "behavior") return this.#render_behavior(section);
 		if (section.kind === "vectors") return this.#render_vectors(section);
+		if (section.kind === "memory") return this.#render_memory(section);
 		if (section.kind === "inside") return this.#render_inside(section);
 		if (section.kind === "fold") return this.#render_fold(section);
 		return this.#make('p', { class: "about" }, [section.text]);
@@ -3675,7 +3908,7 @@ class App {
 
 	/*
 		What a live row reads (Panel.js), as text, from the latest compile and snapshot: the nets of a part's ends, a
-		reading of a part (Parts.live_rows, in the measure tool's format, Parts.live_text: four digits, or an
+		reading of a part (Circuit.live_rows, in the measure tool's format, Parts.live_text: four digits, or an
 		instrument's display or mode as it is), a net's name or its voltage.
 	*/
 	static #reading(read) {
@@ -3973,6 +4206,15 @@ class App {
 		row("save", "Save", () => this.save_file(), "Ctrl S");
 		// A browser that can read the system clipboard may find a copy from another tab.
 		row("paste", "Paste", () => this.#paste_from_system(), "Ctrl V").disabled = !(navigator.clipboard && navigator.clipboard.readText) && !this.#clipboard;
+		rule();
+		// Roadmap step 7.3: what a computer has in it.
+		row("memory", "Memory", () => this.#open_computer("memory"));
+		row("microcode", "Microcode", () => this.#open_computer("microcode"));
+		row("program", "Program", () => this.#open_computer("program"));
+		row("guide", "Build a computer", () => {
+			Surfaces.open("guide", { focus: true });
+			this.#update_chrome();
+		});
 		rule();
 		row("verified", "Validate…", () => this.open_validation());
 		row("keyboard", "Keys and gestures", () => this.open_shortcuts(), '?');
@@ -5210,6 +5452,20 @@ class App {
 		return element;
 	}
 
+	// What an instance has of memory (roadmap step 7.3; Panel.js): a button for each, with its size, pressed while the memory editor shows it.
+	static #render_memory(section) {
+		const { head, box } = this.#section_head(section.heading, section.info);
+		const element = this.#make("section", {}, [head]);
+		for (const { key, label, text } of section.memories) {
+			const button = this.#make("button", { type: "button", "data-memory": Blocks.full(this.path, section.part.id) + '.' + key }, [label]);
+			this.#mark_memory_button(button);
+			button.addEventListener("click", () => this.#open_memory(section.part, key));
+			element.append(this.#make("div", { class: "memory_line" }, [button, this.#make("span", { class: "about" }, [text])]));
+		}
+		element.append(box);
+		return element;
+	}
+
 	// A block's test vectors (roadmap step 6.8; Panel.js): pressed while their surface shows this instance's; a press opens it (#open_test).
 	static #render_vectors(section) {
 		const { head, box } = this.#section_head(section.heading, section.info);
@@ -5820,12 +6076,15 @@ class App {
 		return group;
 	}
 
-	// The library's test vectors (roadmap step 6.8; Levels.validate): their plans are made here, and each runs where the simulation runs.
+	// The library's test vectors (roadmap step 6.8; Levels.validate) and the reference computer's programs (step 7.4; ComputerCircuits.validate): their plans are made here, and each runs where the simulation runs.
 	static async #validate_vectors() {
-		const work = Levels.validate();
-		let turn = work.next();
-		while (!turn.done) turn = work.next(await Runner.run(turn.value.job, turn.value.plan));
-		return [turn.value];
+		const results = [];
+		for (const work of [Levels.validate(), ComputerCircuits.validate()]) {
+			let turn = work.next();
+			while (!turn.done) turn = work.next(await Runner.run(turn.value.job, turn.value.plan));
+			results.push(turn.value);
+		}
+		return results;
 	}
 
 	// source: the references' description (Reference.source), from wherever the tests ran.

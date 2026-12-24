@@ -17,6 +17,7 @@ const path = require("node:path");
 function tests(lookup) {
 	const circuit = lookup("Circuit");
 	const parts = lookup("Parts");
+	const blocks = lookup("Blocks");
 	const engine_class = lookup("Engine");
 	const topology = lookup("Topology");
 	const fixture_text = file_system.readFileSync(path.join(__dirname, "Files", "milestone_1.json"), "utf8");
@@ -34,7 +35,8 @@ function tests(lookup) {
 		from before version 3 an empty list of notes, and in one from before version 5 the defaults of what that version
 		adds (roadmap steps 3.3 and 3.4): the values a part's type has gained (a resistor's temperature coefficients, a
 		part's temperature), in its fields' order, the circuit's temperature, and no sweep; and in one from before version
-		6 no breadboard (roadmap step 5.1), the schematic shown and no parasitics. In the order of Circuit.empty's fields.
+		6 no breadboard (roadmap step 5.1), the schematic shown and no parasitics; and in one from before version 8 no
+		microcode and no program (roadmap step 7.3). In the order of Circuit.empty's fields.
 	*/
 	const current = (document) => {
 		const data = Object.assign(JSON.parse(text(document)), { version: circuit.version });
@@ -51,6 +53,7 @@ function tests(lookup) {
 		if (data.boards === undefined) Object.assign(data, { boards: [], jumpers: [], bench_view: null });
 		// Version 7 (roadmap step 6.1) adds the blocks.
 		if (data.blocks === undefined) data.blocks = [];
+		if (data.computer === undefined) data.computer = null;
 		if (data.settings.shown === undefined) Object.assign(data.settings, { shown: "schematic", parasitics: false });
 		const ordered = {};
 		for (const key of Object.keys(circuit.empty())) ordered[key] = data[key];
@@ -151,9 +154,17 @@ function tests(lookup) {
 			id: "examples",
 			group: "Examples",
 			title: "Every example opens and simulates",
-			about: "Each example in Circuit.examples, opened as a file is: no structural error, a DC operating point, then what it simulates in ten seconds on the screen, at the speed it opens with and in a thousand steps or more (10 ms at 1 ms a second), at most 10 ms, with KCL and the power balance holding at the end.",
+			about: "Each example in Circuit.examples, opened as a file is: no structural error, a DC operating point, then what it simulates in ten seconds on the screen, at the speed it opens with and in a thousand steps or more (10 ms at 1 ms a second), at most 10 ms, with KCL and the power balance holding at the end. Building one leaves the open circuit's blocks as they are: that circuit is drawn until the new one is stored.",
 			run: () => {
 				const checks = [];
+				const open = circuit.example("adders");
+				const changing = [];
+				for (const example of circuit.examples) {
+					blocks.bind(open.blocks);
+					example.build();
+					if (blocks.bound().blocks !== open.blocks) changing.push(example.id);
+				}
+				checks.push({ label: "Examples that take the open circuit's blocks away", value: changing.join(", ") || "none", limit: "none", unit: "none", passed: changing.length === 0 });
 				for (const example of circuit.examples) {
 					const read = reopen(example.build());
 					const compiled = circuit.compile(read.document);

@@ -124,9 +124,9 @@ class Pen {
 		return { q: [x + 6, y], nq: [x + 6, y + 4] };
 	}
 
-	// An instance of another block of the library, its box's top left corner at (x, y). Returns where its pins are, by their names.
-	block(id, x, y) {
-		this.parts.push([Blocks.type_of(id), x, y, 0, null, null]);
+	// An instance of another block of the library, its box's top left corner at (x, y), under a name of its own or, without one, the next free one. Returns where its pins are, by their names.
+	block(id, x, y, name = null) {
+		this.parts.push([Blocks.type_of(id), x, y, 0, null, null, false, name]);
 		const points = {};
 		for (const { name, at } of Blocks.pins(Blocks.library(Blocks.library_prefix + id))) points[name] = [x + at[0], y + at[1]];
 		return points;

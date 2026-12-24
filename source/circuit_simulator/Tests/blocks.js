@@ -545,7 +545,7 @@ function tests(lookup) {
 			id: "blocks_readings",
 			group: "Blocks",
 			title: "Probes and readings inside an instance",
-			about: "The nested low-passes at rest at 5 V. A voltage probe on a wire inside X2.X1, a current probe on X2.X1.R1 and a power probe on X1.D1 read what the same parts read in the flat twin; so do the pins of an instance: the current into its IN is that of the resistor inside, its currents add up to zero with what its grounds take, and its power is the sum of its parts'. Each probe is named by its path, V(X1.MID) reads a net inside from an expression outside, and a message about a part inside finds the instance on the sheet that is open.",
+			about: "The nested low-passes at rest at 5 V. A voltage probe on a wire inside X2.X1, a current probe on X2.X1.R1 and a power probe on X1.D1 read what the same parts read in the flat twin; so do the pins of an instance: the current into its IN is that of the resistor inside, its currents add up to zero with what its grounds take, and its power is the sum of its parts'. Each probe is named by its path, V(X1.MID) reads a net inside from an expression outside, and a message about a part inside finds the instance on the sheet that is open. The panel lists a voltage and a current for each pin, or for one on a net of logic its value.",
 			run: () => {
 				const checks = [];
 				const project = nested();
@@ -593,6 +593,21 @@ function tests(lookup) {
 				let sum = 0;
 				for (let terminal = 1; terminal <= 3; terminal++) sum += probed(pins, { id: "P1", kind: "current", part: "X1", terminal: terminal });
 				checks.push(near("Currents into the three pins of a block, added", sum, 0, 1e-12, "ampere"));
+				// What the panel lists of an instance (Circuit.live_rows): on a net of logic a pin has a value, in place of a voltage and a current.
+				const rows = (compiled, parts_there, id) => {
+					const list = [];
+					for (const part of parts_there)
+						if (part.id === id)
+							for (const row of circuit.live_rows(compiled, part)) list.push(row.label + ' ' + row.key);
+					return list.join(", ");
+				};
+				checks.push(same("What the panel lists of X1", rows(pins.compiled, three.parts, "X1"), "IN volts, OUT volts, GND volts, Into IN terminals, Into OUT terminals, Into GND terminals, Power power"));
+				let adders = null;
+				for (const example of circuit.examples)
+					if (example.id === "adders") adders = example.build();
+				const summing = circuit.compile(adders);
+				checks.push(same("What it lists of an adder, its pins on buses and nets of logic", rows(summing, adders.parts, "X1"), "A[3..0] texts, B[3..0] texts, S[3..0] texts, CIN texts, COUT texts, Power power"));
+				checks.push(same("And of an adder inside that one, on its sheet", rows(circuit.at(summing, "X1"), blocks.sheet(adders, "X1").parts, "X1"), "A texts, B texts, CIN texts, S texts, COUT texts, Power power"));
 				return checks;
 			}
 		},

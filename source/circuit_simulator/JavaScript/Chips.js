@@ -20,7 +20,9 @@
 	gives typical and maximum times and which that parts list links to. The 74LS189 is about twice as slow.
 
 	Not modeled: in all of them what Behavior.js says of behaviors; in the 74LS245 the hysteresis of its inputs, typically 0.4 V;
-	in the 28C16 the time its cells take to be written.
+	in the 28C16 the time its cells take to be written, and what its outputs do from the moment that its address moves until the new
+	word is there: the datasheet does not say, and here they keep the old one. Tests/computer.js runs the reference computer with
+	28C16s that give nothing sure until then.
 */
 class Chips {
 	/////////////////////////// Static
@@ -721,7 +723,7 @@ class Chips {
 		},
 		{
 			id: "28c16", name: "28C16", words: "at28c16 eeprom rom memory 16k 2048 words 8 bits 2k x 8",
-			about: "An EEPROM of 2048 words of eight bits, which keep what is in them without power. While nCE and nOE are low and nWE is high it reads the word at A10 to A0.\nA write takes the address when the later of nCE and nWE falls and the data when the first of them rises, with nOE high.\nHere a word is written at once; the chip needs up to 1 ms for it, in which it cannot be read. It starts erased, every bit 1.",
+			about: "An EEPROM of 2048 words of eight bits, which keep what is in them without power. While nCE and nOE are low and nWE is high it reads the word at A10 to A0.\nA write takes the address when the later of nCE and nWE falls and the data when the first of them rises, with nOE high.\nHere a word is written at once; the chip needs up to 1 ms for it, in which it cannot be read. After its address moves, its outputs keep the old word here until the new one is there; the datasheet does not say what they do meanwhile. It starts erased, every bit 1, but for the words given to it under Memory.",
 			source: "Atmel, AT28C16 datasheet 0540B (October 1998, https://eater.net/datasheets/28c16.pdf): operating modes, pins, times of the AT28C16-15, currents. It has a block diagram and no logic diagram",
 			pins: "A7 A6 A5 A4 A3 A2 A1 A0 IO0 IO1 IO2 GND IO3 IO4 IO5 IO6 IO7 nCE A10 nOE nWE A9 A8 VCC", rows: 6,
 			left: "A0 A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 . nCE nOE nWE", right: "IO0 IO1 IO2 IO3 IO4 IO5 IO6 IO7",

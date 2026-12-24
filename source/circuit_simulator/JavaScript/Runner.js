@@ -103,6 +103,11 @@ class Runner {
 		this.#send({ type: "clock", generation: this.generation, source: source });
 	}
 
+	// The memory whose words are watched from now on (roadmap step 7.3), by its lanes, [{ id, name }], or null for none. It is answered with every word, and each snapshot after that has what happened to it (Simulation.js).
+	static watch_memory(lanes) {
+		this.#send({ type: "memory", generation: this.generation, lanes: lanes });
+	}
+
 	// Nothing to simulate any more: drops the engine and every answer still on its way.
 	static unload() {
 		this.generation++;

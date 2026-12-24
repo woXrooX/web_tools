@@ -36,6 +36,8 @@
 
 	Overrides. An instance may give values of the parts inside it its own: overrides, { "R1.resistance": 2200 }, with a
 	path for a part further in, "X2.R1.resistance". What an instance says wins over what the instances inside it say.
+	So it is with contents, what an instance's memories hold when the power comes on, and memories, the ones inside that make up one of a
+	definition's own (roadmap step 7.3; Memories.js).
 
 	The sheet that is open. The editor works on one sheet: the top circuit, or a definition reached through the instances
 	named by a path (sheet), whose lists it changes in place. So an edit inside X1 changes every instance of its block,
@@ -443,7 +445,7 @@ class Blocks {
 					source()[key] = value;
 				} });
 		};
-		share(() => project, ["format", "version", "settings", "sweep", "blocks"]);
+		share(() => project, ["format", "version", "settings", "sweep", "computer", "blocks"]);
 		share(() => id === null ? project : this.find(project, id), ["parts", "wires", "notes", "view"]);
 		if (!path) share(() => project, ["boards", "jumpers", "bench_view"]);
 		Object.defineProperty(sheet, "probes", { enumerable: true, get: () => {
@@ -489,7 +491,7 @@ class Blocks {
 		return trail && trail.length > 1 ? trail[trail.length - 2].path : '';
 	}
 
-	// Drops what names a thing that is gone: probes inside or on it, and the values an instance gives to parts inside it.
+	// Drops what names a thing that is gone: probes inside or on it, the memories that the computer's texts go into, and the values and memory contents an instance gives to parts inside it.
 	static prune(project) {
 		const kept = [];
 		for (const probe of project.probes) {
@@ -499,8 +501,10 @@ class Blocks {
 			if (found) kept.push(probe);
 		}
 		if (kept.length !== project.probes.length) project.probes = kept;
+		Computer.prune(project);
 		for (const sheet of [project].concat(project.blocks)) {
 			for (const part of sheet.parts) {
+				Memories.prune(project, part);
 				if (!part.overrides) continue;
 				const named = {};
 				for (const { key, own, value } of this.parameters(project, part))
@@ -666,6 +670,7 @@ class Blocks {
 			project.blocks.push(made.block);
 			this.bind(project.blocks);
 			this.#move_probes(project, path, taken, made.part.id);
+			this.#move_keys(project, this.parts_at(project, path), taken.ids, made.part.id);
 			return { block: made.block, part: made.part };
 		}
 		return { problem: "It would change how the circuit is connected, so nothing was changed. Select whole groups of parts, with the wires between them." };
@@ -744,7 +749,7 @@ class Blocks {
 			logic: logic,
 			behaving: behaving,
 			live_rows: (part, switched) => this.#numbered(block, order, Parts.is_logic(part) ? LogicParts.live_rows(part) : switched ? SwitchBlocks.live_rows(part) : this.#live_rows(names)),
-			readings: "Each pin: its voltage from ground, and the current into the block there. Power: what the parts inside absorb together, negative while they deliver power. A current is not determined where the net inside has another way out, as ground or a second pin.",
+			readings: "Each pin: its voltage from ground, and the current into the block there; on a net of logic its value, which stands for both. Power: what the parts inside absorb together, negative while they deliver power. A current is not determined where the net inside has another way out, as ground or a second pin.",
 			reading: (part, measure, volts, elements, values) => Parts.is_logic(part) ? LogicParts.reading(part, measure, volts, values) : values || elements.length ? SwitchBlocks.reading(part, measure, volts, values) : { voltage: 0, current: 0, power: 0, terminals: new Array(terminals.length).fill(0), volts: new Array(terminals.length).fill(0) },
 			checks: (part, reading) => GateBlocks.runs(part) ? GateBlocks.checks(part, reading) : BehaviorBlocks.runs(part) ? BehaviorBlocks.checks(part, reading) : [],
 			limits: (part) => BehaviorBlocks.runs(part) ? BehaviorBlocks.limits(part) : [],
@@ -1003,7 +1008,7 @@ class Blocks {
 	// What a project keeps of a definition (Circuit.js, the format), in the order in which a file is read: so not what only the library's has, its category and its words for the picker (Gates.js).
 	static #plain(block) {
 		const plain = { id: block.id, name: block.name, parts: block.parts, wires: block.wires, notes: block.notes, view: block.view };
-		for (const key of ["about", "source", "behavior", "vectors", "level", "package", "checks", "timing"])
+		for (const key of ["about", "source", "behavior", "vectors", "level", "package", "checks", "timing", "memories"])
 			if (block[key]) plain[key] = block[key];
 		return plain;
 	}
@@ -1404,7 +1409,7 @@ class Blocks {
 		this.settle_ports(block.parts);
 	}
 
-	// The free spot for a new instance nearest to a place: nothing of the sheet touches it there, and a square around it is free too for its wires.
+	// The free spot for a new instance nearest to a place: nothing of the sheet touches it there, and a square around it is free too for its wires. Where none is near, right of everything.
 	static #clear_spot(outer, part, middle) {
 		const own = Object.assign({}, part, { x: middle[0], y: middle[1] });
 		const touches = Clipboard.toucher(outer, { parts: [own], wires: [] });
@@ -1425,7 +1430,7 @@ class Blocks {
 			}
 			if (best) return best.at;
 		}
-		return middle;
+		return [Math.ceil(Clipboard.box(Object.assign({}, outer, { probes: [] })).right + part.x - Parts.bounds(part).left) + 10, middle[1]];
 	}
 
 	/*
@@ -1498,6 +1503,51 @@ class Blocks {
 				if (!on(outside, point)) lost = true;
 			}
 			if (whole && lost) probe.path = inner;
+		}
+	}
+
+	/*
+		What names a part that went into a new instance names it there now (see make): the memories that the circuit's microcode and program go into (Computer.js), and what instances and definitions say of the
+		parts inside them. sheet: the parts that are on it now; ids: those that went into its instance id.
+	*/
+	static #move_keys(project, sheet, ids, id) {
+		const { parts, blocks, computer } = this.project_of(project);
+		const moved = (from, keys) => {
+			const list = [];
+			for (const key of keys) list.push(this.#moved_key(project, from, key, sheet, ids, id));
+			return list;
+		};
+		for (const text of Object.values(computer || {})) text.memory = moved(parts, text.memory);
+		for (const block of blocks)
+			for (const [name, keys] of Object.entries(block.memories || {})) block.memories[name] = moved(block.parts, keys);
+		for (const { parts: list } of [{ parts: parts }].concat(blocks))
+			for (const part of list) {
+				const block = this.of(project, part);
+				for (const field of block ? ["overrides", "contents"] : []) {
+					if (!part[field]) continue;
+					const keys = moved(block.parts, Object.keys(part[field]));
+					const given = {};
+					for (const [place, value] of Object.values(part[field]).entries()) given[keys[place]] = value;
+					part[field] = given;
+				}
+			}
+	}
+
+	// A key from a list of parts, "X1.R2.resistance", as #move_keys has it.
+	static #moved_key(project, parts, key, sheet, ids, id) {
+		let before = '';
+		let rest = key;
+		for (;;) {
+			for (const taken of parts === sheet ? ids : [])
+				if (rest.startsWith(taken + '.')) return before + id + '.' + rest;
+			let found = null;
+			for (const part of parts)
+				if (this.is(part) && rest.startsWith(part.id + '.') && (!found || part.id.length > found.id.length)) found = part;
+			const block = found ? this.of(project, found) : null;
+			if (!block) return key;
+			before += found.id + '.';
+			rest = rest.slice(found.id.length + 1);
+			({ parts } = block);
 		}
 	}
 }

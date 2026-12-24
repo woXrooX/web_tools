@@ -18,7 +18,9 @@
 	selection's outline and Fit.
 
 	Captions (roadmap step 2.5): a part's id and value beside it (Camera.js), its place given by caption_layout, which
-	drawing, hit testing (caption_at) and App's value editor share.
+	drawing, hit testing (caption_at) and App's value editor share. Its letters keep their size at any zoom, so below
+	#crowded_zoom, where those of a large circuit would lie over each other, one shows only where it has room (#leave_out),
+	and so does a net's voltage.
 	A bench instrument's display (roadmap step 3.2) is a line of its own under its caption (layout.display): the text
 	Parts.display gives for the latest reading (a meter's reading, a supply's voltage, current and mode), in the
 	monospace font on the well colour inside a line_strong border, as an instrument's display window. With no reading
@@ -56,6 +58,10 @@ class Board extends Camera {
 	// Screen pixels: the smallest junction dot, and the touched net's wash at least.
 	static #junction_screen = 2.6;
 	static #net_wash = 9;
+	// The zoom below which a caption shows only where it has room; the captions that have none, by their part's id: "caption", or "value" when only that is left out; and the boxes on the screen that texts have taken (#take_room).
+	static #crowded_zoom = 0.5;
+	static #left_out = new Map();
+	static #taken = [];
 	// Wires of logic (roadmap step 6.3): how much thicker a bus is, and the dashes, in world units, of a wire that is unknown and of one that nothing drives. A symbol's dots, in grid squares, and half the width of a bridge's diamond (roadmap step 6.5).
 	static #bus_weight = 2.2;
 	static #dashes = { unknown: [7, 5], open: [0.1, 5] };
@@ -238,6 +244,7 @@ class Board extends Camera {
 		this.use_screen(context);
 		// The connections only the breadboard has.
 		for (const line of scene.missing || []) this.dashed(context, this.at(line.from), this.at(line.to), net && net.dashed === line.net ? this.colors.ink : this.colors.ink_soft, 1.2);
+		this.#leave_out(circuit.parts, scene);
 		for (const part of circuit.parts) this.#draw_caption(context, part, scene.selection.has(part.id), scene);
 		// The part being placed shows the name and value it will get.
 		if (preview.ghost) this.#draw_caption(context, preview.ghost, false);
@@ -346,7 +353,7 @@ class Board extends Camera {
 	*/
 	static caption_at(circuit, point, reach = 8) {
 		for (let index = circuit.parts.length - 1; index >= 0; index--) {
-			const layout = this.caption_layout(circuit.parts[index]);
+			const layout = this.#caption(circuit.parts[index]);
 			const found = layout ? this.caption_in(layout, point, reach) : null;
 			if (found) return { part: circuit.parts[index], key: found.key };
 		}
@@ -653,12 +660,72 @@ class Board extends Camera {
 	}
 
 	/*
-		A part's id and value beside it (caption_layout). Ground, net labels and power symbols have none: their symbol
+		Finds the captions that have no room among the others (see the header). The names take theirs first, in this order: that
+		of the value being edited, the selected parts', the one under the pointer, the instruments' with their displays, those
+		that a person gave, then the ones like R1; among equals the larger part's first. Then the values do, but those of the
+		first three with their names.
+	*/
+	static #leave_out(parts, scene) {
+		this.#left_out = new Map();
+		this.#taken = [];
+		if (this.view.zoom >= this.#crowded_zoom) return;
+		const captions = [];
+		for (const part of parts) {
+			const layout = this.caption_layout(part);
+			if (!layout) continue;
+			const { prefix } = Parts.types[part.type];
+			const numbered = part.id.startsWith(prefix) && /^\d+$/.test(part.id.slice(prefix.length));
+			let turn = layout.display ? 3 : numbered ? 5 : 4;
+			if (scene.editing_value && scene.editing_value.part === part.id) turn = 0;
+			else if (scene.selection.has(part.id)) turn = 1;
+			else if (scene.hover === part.id) turn = 2;
+			const box = Parts.bounds(part);
+			captions.push({ part: part, layout: layout, turn: turn, area: (box.right - box.left) * (box.bottom - box.top) });
+		}
+		captions.sort((one, other) => one.turn - other.turn || other.area - one.area);
+		const half = this.caption_size / 2;
+		const box_of = ({ left, right, y }) => ({ left: left - 2, top: y - half, right: right + 2, bottom: y + half });
+		for (const { part, layout, turn } of captions) {
+			const boxes = [box_of(layout.id)];
+			if (turn < 3 && layout.value) boxes.push(box_of(layout.value));
+			const display = layout.display ? Parts.display(part, scene.live ? scene.live.readings.get(part.id) || null : null) : null;
+			if (display) {
+				// Every letter of the captions' font is as wide as the id's.
+				const width = display.length * (layout.id.right - layout.id.left) / layout.id.text.length + 8;
+				const left = layout.align === "left" ? layout.x - 4 : layout.align === "right" ? layout.x + 4 - width : layout.x - width / 2;
+				boxes.push({ left: left, top: layout.display.y - 7.5, right: left + width, bottom: layout.display.y + 7.5 });
+			}
+			if (!this.#take_room(boxes)) this.#left_out.set(part.id, "caption");
+		}
+		for (const { part, layout, turn } of captions)
+			if (turn > 2 && layout.value && !this.#left_out.has(part.id) && !this.#take_room([box_of(layout.value)])) this.#left_out.set(part.id, "value");
+	}
+
+	// Takes the room of boxes on the screen, { left, top, right, bottom }, unless a part of it was taken before; returns whether it did.
+	static #take_room(boxes) {
+		for (const box of boxes)
+			for (const other of this.#taken)
+				if (box.left < other.right && box.right > other.left && box.top < other.bottom && box.bottom > other.top) return false;
+		this.#taken.push(...boxes);
+		return true;
+	}
+
+	// A part's caption as it shows: caption_layout's without what has no room, or null where nothing of it shows.
+	static #caption(part) {
+		const left_out = this.#left_out.get(part.id);
+		if (left_out === "caption") return null;
+		const layout = this.caption_layout(part);
+		if (left_out === "value") layout.value = null;
+		return layout;
+	}
+
+	/*
+		A part's id and value beside it (#caption). Ground, net labels and power symbols have none: their symbol
 		says it all. The piece of the value under the pointer (scene.hover_value) is drawn in ink and underlined, as a
 		tap edits it; the one the value editor edits is left to the editor, which covers it.
 	*/
 	static #draw_caption(context, part, selected, scene = null) {
-		const layout = this.caption_layout(part);
+		const layout = this.#caption(part);
 		if (!layout) return;
 		const reading = scene && scene.live ? scene.live.readings.get(part.id) || null : null;
 		const display = layout.display ? Parts.display(part, reading) : null;
@@ -684,6 +751,11 @@ class Board extends Camera {
 			seen.add(net);
 			const point = this.to_screen({ x: wire.points[0][0] * this.grid, y: wire.points[0][1] * this.grid });
 			const text = bits ? Buses.format(bits) : live.floating.has(node) ? "floats" : Units.readout(live.voltage(node), "volt", 3);
+			if (this.view.zoom < this.#crowded_zoom) {
+				// A voltage takes the room of the longest one, so that its neighbours do not come and go as it changes.
+				const { width } = context.measureText(bits ? text : "−0.00 mV");
+				if (!this.#take_room([{ left: point.x + 2, top: point.y - 17, right: point.x + width + 8, bottom: point.y - 2 }])) continue;
+			}
 			this.pill(context, text, point.x + 5, point.y - 4, this.colors.ink_soft);
 		}
 	}

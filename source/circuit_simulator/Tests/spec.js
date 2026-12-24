@@ -12,6 +12,8 @@
 	Blocks (roadmap step 6.1): where its words put a block's pins, the tool does; its own gates and chips open by the types it lists, with
 	their pins where it says, on the grid and on a breadboard.
 	Behavior and test vectors (steps 6.7 to 6.9): each line its words give is one that the tool reads, and does what they say.
+	Memories, microcode and programs (steps 7.3 and 7.4): each form it gives opens and fills the memory that it names; the reference
+	computer, put together from its words alone, runs a program for each thing that they say of an instruction.
 	Drift: each example written with drifted names and forms opens as the same circuit, with every repair listed; names
 	several types share, unknown types and keys, unreadable text and values given twice are left out and listed; files
 	with the real names open with no note; Open and Paste recognize the format's name written another way.
@@ -21,6 +23,7 @@
 */
 const file_system = require("node:fs");
 const path = require("node:path");
+const { tools } = require("./draw.js");
 
 // The tests, given lookup (load.js) after the engine and circuit files are loaded.
 function tests(lookup) {
@@ -42,6 +45,12 @@ function tests(lookup) {
 	const behavior = lookup("Behavior");
 	const vectors = lookup("Vectors");
 	const families = lookup("Families");
+	const memories = lookup("Memories");
+	const microcode = lookup("Microcode");
+	const assembler = lookup("Assembler");
+	const computer = lookup("Computer");
+	const modules = lookup("ComputerModules");
+	const { session } = tools(lookup);
 	const check = (label, passed, value, limit) => ({ label: label, value: value, limit: limit, unit: "none", passed: passed });
 	const same = (label, value, expected) => check(label, value === expected, value, expected);
 	const copy = (value) => JSON.parse(JSON.stringify(value));
@@ -160,7 +169,7 @@ function tests(lookup) {
 		},
 		{
 			format: "circuit_simulator",
-			version: 7,
+			version: 8,
 			name: "Half adder of logic gates",
 			parts: [
 				{ id: "IN1", type: "Logic input", x: 2, y: 3, values: { state: true } },
@@ -180,7 +189,7 @@ function tests(lookup) {
 		},
 		{
 			format: "circuit_simulator",
-			version: 7,
+			version: 8,
 			name: "A divider as a block",
 			parts: [
 				{ id: "V1", type: "voltage_source", x: 4, y: 4, rotation: 90, values: { v: 10 } },
@@ -327,7 +336,7 @@ function tests(lookup) {
 					if (!text.includes('`' + JSON.stringify(name) + '`')) missing.push(name);
 				return [
 					check("Rotation and flip, in its words, are Parts.place's", text.includes(words) && text.includes("(dx, dy) becomes (-dx, dy)") && turns === 24, turns + " of 24 points", "24 of 24 points"),
-					same("Sections", headings.join(" | "), ["## How to answer", "## Document", "## Grid and coordinates", "## Wires and connections", "## Part types", "## Values", "## Logic", "## Blocks", "## Behavior and test vectors", "## Probes", "## Notes", "## Settings", "## Breadboards", "## Sweeps", "## Checks", "## What the loader does", "## Making a good circuit", "## Examples"].join(" | ")),
+					same("Sections", headings.join(" | "), ["## How to answer", "## Document", "## Grid and coordinates", "## Wires and connections", "## Part types", "## Values", "## Logic", "## Blocks", "## Behavior and test vectors", "## Memories, microcode and programs", "## Probes", "## Notes", "## Settings", "## Breadboards", "## Sweeps", "## Checks", "## What the loader does", "## Making a good circuit", "## Examples"].join(" | ")),
 					same("Type sections", text.split('\n').filter((line) => /^### `/.test(line)).length, Object.keys(parts.types).length),
 					same("Title", text.split('\n')[0], "# circuit_simulator circuit format, version " + circuit.version),
 					check("The document's shape opens as a circuit", Boolean(shape) && circuit.recognized(shape) && circuit.read(shape).notes.length === 0, shape ? JSON.stringify(shape) : "none", "recognized, no notes"),
@@ -752,7 +761,7 @@ function tests(lookup) {
 			id: "spec_modules",
 			group: "Format for AI",
 			title: "The blocks of a computer and its clock are as the spec's words have them",
-			about: "The spec has a line for each of the tool's arithmetic and memory blocks and for the clock module, with what the block says of itself and its pins. Each opens by the type in its line, with no more to say, and by its name, which is said; its pins are on the grid where the line says, and it brings the blocks that it holds. All but the two that it names have a behavior. Each form of the setting clock that its words give is read as it is, and its limits are the code's.",
+			about: "The spec has a line for each of the tool's arithmetic and memory blocks, for the clock module and for the nine modules of the reference computer, with what the block says of itself and its pins. Each opens by the type in its line, with no more to say, and by its name, which is said; its pins are on the grid where the line says, and it brings the blocks that it holds. All but the two that it names have a behavior. Each form of the setting clock that its words give is read as it is, and its limits are the code's.",
 			run: () => {
 				const checks = [];
 				const text = spec.text();
@@ -761,16 +770,16 @@ function tests(lookup) {
 					const found = /^ {2}- `"(library:[a-z0-9_]+)"`, (.*?): (.*) Pins: (.*)\.$/.exec(line);
 					if (found) listed.set(found[1], { name: found[2], about: found[3], pins: found[4] });
 				}
-				const modules = [];
+				const expected = [];
 				const silent = [];
 				const gates = lookup("Gates").types();
 				for (const type of blocks.library_types()) {
 					const block = blocks.library(type);
 					if (block.package || gates.includes(type)) continue;
-					modules.push(type);
+					expected.push(type);
 					if (!block.behavior) silent.push(block.name);
 				}
-				checks.push(same("Blocks listed", Array.from(listed.keys()).join(", "), modules.join(", ")));
+				checks.push(same("Blocks listed", Array.from(listed.keys()).join(", "), expected.join(", ")));
 				checks.push(check("Without a behavior", silent.join(", ") === "SRAM cell, Clock module" && text.includes("which all but the SRAM cell and the clock module have"), silent.join(", "), "as its words say"));
 				for (const [type, { name, about, pins }] of listed) {
 					const wrong = [];
@@ -871,6 +880,169 @@ function tests(lookup) {
 				checks.push(same("The same with a 7 for the Z", test(counting, pins, table.replace("0 1 1 Z", "0 1 1 7")), "23 rows, 1 wrong"));
 				checks.push(same("bits(4, n), the highest first", test("Y = {D, C, B, A}", [['D', IN], ['C', IN], ['B', IN], ['A', IN], ['Y', OUT, 4]], "D C B A Y\nloop(n, 16)\nbits(4, n) (n)\nend loop"), "16 rows, 0 wrong"));
 				checks.push(same("A pin that works both ways", test("B = OE ? A : Z\nY = B", [["OE", IN], ['A', IN], ['B', BOTH], ['Y', OUT]], "OE A B B_out Y\n1 0 Z 0 0\n1 1 Z 1 1\n0 0 1 1 1\n0 1 0 0 0"), "4 rows, 0 wrong"));
+				return checks;
+			}
+		},
+		{
+			id: "spec_computer",
+			group: "Format for AI",
+			title: "Memories, microcode and programs are as the spec's words have them",
+			about: "The microcode and the program that it prints are the tool's own. Each form that its words give, for what a memory holds and for a circuit's two texts, opens and puts the words where they say; a text with a mistake changes nothing. Each piece of a program or a microcode that they give is read, and makes the words that it should. The reference computer is then put together from the words alone: its nine blocks, a net label on each pin where its line has it, and the inputs that they name. It runs a program for each thing that they say of an instruction, on the fastest clock that they allow.",
+			run: () => {
+				const checks = [];
+				const text = spec.text();
+				const words = text.slice(text.indexOf("\n## Memories, microcode and programs\n"), text.indexOf("\n## Probes\n"));
+				const says = (label, phrase) => checks.push(check(label, words.includes(phrase), words.includes(phrase) ? "in it" : "not in it", "in it"));
+				// A circuit as a file has it, opened, and what one of its memories has from an address on, in hexadecimal, ? for a word that nobody knows. What the loader has to say of it comes in place of that.
+				const open = (list, more = {}) => {
+					const { document, notes } = reopen(Object.assign({ format: circuit.format, version: circuit.version, name: "Memories", parts: list }, more));
+					blocks.bind(document.blocks);
+					return { document: document, notes: notes };
+				};
+				const held = ({ document, notes }, key, count, from = 0) => {
+					if (notes.length) return notes.join(' ');
+					const { width } = memories.shape(document, document.parts, key);
+					const { values, known } = memories.held(document, key);
+					const list = [];
+					for (let word = from; word < from + count; word++) list.push(known[word] ? memories.hex(values[word], memories.digits(width)) : '?');
+					return list.join(' ');
+				};
+
+				// What it prints.
+				says("The microcode of the reference computer", "\n```\n" + computer.microcode.trimEnd() + "\n```\n");
+				for (const { id, text: program } of computer.programs)
+					if (id === "multiply") says("The program that multiplies", "\n```\n" + program.trimEnd() + "\n```\n");
+				says("The clock's limit", "a `\"logic_clock\"` of up to " + units.format(modules.frequency, "hertz") + ';');
+				says("The limit of a program's text", "At most " + assembler.text_limit + " characters.");
+				const names = [];
+				for (const example of circuit.examples) names.push(example.name);
+				checks.push(check("The example that it names", names.includes("Reference computer") && words.includes("the user opens the example Reference computer,"), "Reference computer", "one of the examples"));
+
+				// The three forms that it gives: a chip with its contents, a block's memories side by side, and a circuit's two texts.
+				const forms = [];
+				for (const [, form] of words.matchAll(/`(\{ [^`]* \})`/g)) forms.push(JSON.parse(form));
+				checks.push(same("Forms", forms.length, 3));
+				const [chip, lanes, texts] = forms;
+				const opened = open([chip]);
+				checks.push(same("`contents`: words 0 to 4", held(opened, "U1.M", 5), "3F 06 5B 4F FF"));
+				checks.push(same("`contents`: words 16 and 17", held(opened, "U1.M", 2, 16), "7F FF"));
+				const listed = open([Object.assign({}, chip, { contents: { M: [63, 6] } })]);
+				checks.push(same("`contents`, a list of numbers", held({ document: listed.document, notes: [] }, "U1.M", 3), "3F 06 FF"));
+				checks.push(has_note("A list of numbers is told of", listed.notes, "U1 contents M"));
+				checks.push(same("`contents` of a RAM", held(open([Object.assign({}, chip, { type: "library:74f189", contents: { M: "3: 5 A" } })]), "U1.M", 6), "? ? ? 5 A ?"));
+				const pair = { id: "B1", name: "Pair", parts: [{ id: "U1", type: "library:28c16", x: 0, y: 0 }, { id: "U2", type: "library:28c16", x: 0, y: 40 }], wires: [] };
+				checks.push(same("`contents` by the path to an instance inside", held(open([{ id: "X1", type: "block:B1", x: 0, y: 0, contents: { "U2.M": "000: 12" } }], { blocks: [pair] }), "X1.U2.M", 2), "12 FF"));
+				const beside = open([{ id: "X1", type: "block:B1", x: 0, y: 0, contents: { M: "000: 1234" } }], { blocks: [Object.assign({}, pair, { memories: lanes })] });
+				checks.push(same("`memories`, the upper bits first", held(beside, "X1.U2.M", 2) + ", " + held(beside, "X1.U1.M", 2), "12 FF, 34 FF"));
+				const chips = [];
+				for (const [index, id] of ["U1", "U2", "U3"].entries()) chips.push({ id: id, type: "library:28c16", x: 0, y: 40 * index });
+				texts.microcode.text = computer.microcode;
+				const written = open(chips, { computer: texts });
+				checks.push(same("`computer`: the program's words", held(written, "U1.M", 4), "55 E0 F0 FF"));
+				const { values: image } = microcode.image(microcode.read(computer.microcode));
+				const [upper, lower] = [held(written, "U3.M", image.length).split(' '), held(written, "U2.M", image.length).split(' ')];
+				let other = 0;
+				for (const [word, value] of image.entries())
+					if (upper[word] + lower[word] !== memories.hex(value, 4)) other++;
+				checks.push(same("`computer`: words of the microcode that are others", other, 0));
+				texts.program.text = "\tLDI 5\n\tOUTT\n";
+				const refused = open(chips, { computer: texts });
+				checks.push(has_note("A mistake in a text, with its line", refused.notes, "Line 2"));
+				checks.push(same("A mistake in a text changes no memory", held({ document: refused.document, notes: [] }, "U1.M", 3), "FF FF FF"));
+
+				// Each piece of a program that it gives, in one that uses it, and the words that this makes, or the line of its first mistake.
+				const pieces = [
+					["`;`, `//` or `#` starts a comment.", "\tLDI 1 ; one\n\tLDI 2 // two\n\tLDI 3 # three", "51 52 53"],
+					["`start:` names the address", "\tLDI 1\nstart:\n\tJMP start", "51 61"],
+					["`step = 3` a number", "step = 3\n\tLDI step", "53"],
+					["`ADD table + 1`", "\tADD table + 1\n\tHLT\ntable: .byte 1, 7", "23 F0 01 07"],
+					["`.byte 1, 7`", ".byte 1, 7", "01 07"],
+					["`.org 14` goes on at address 14", "\tLDA here\n.org 14\nhere: .byte 7", "1E 07"],
+					["Numbers: 42, 0x2A or $2A, 0b101010 or %101010, 'A'.", ".byte 42, 0x2A, $2A, 0b101010, %101010, 'A'", "2A 2A 2A 2A 2A 41"],
+					["Names of instructions are read in any case, others are not.", "One = 1\n\tldi One\n\tLDI one", "line 3"]
+				];
+				for (const [piece, program, expected] of pieces) {
+					const { values, known, problems } = assembler.assemble(program, computer.model(circuit.empty()), { words: 16, width: 8 });
+					const list = [];
+					for (const [word, value] of values.entries())
+						if (known[word]) list.push(memories.hex(value, 2));
+					checks.push(same(piece, words.includes(piece) ? (problems.length ? "line " + problems[0].line : list.join(' ')) : "not in it", expected));
+				}
+
+				// Each piece of a microcode, in one of two signals, a flag and three steps. Its words, for the four steps of each of four opcodes, first without a carry: ONE is the upper bit, and TWO the lower one, 0 while it is on.
+				for (const piece of ["`signals:`", "`address:`", "`steps:`", "`fetch:`", "`LDA address = 1:`", "`-` for none", "`if CARRY:`", "`if !CARRY:`"]) says(piece, piece);
+				const { problems, ...model } = microcode.read("signals: ONE !TWO\naddress: CARRY OPCODE[1..0] STEP[1..0]\nsteps: 3\nfetch:\n\tONE\nWAIT = 0:\n\t-\n\tif !CARRY: TWO\nLDA address = 1:\n\tif CARRY: ONE TWO");
+				checks.push(same("A microcode of these pieces", problems.length ? problems[0].message : Array.from(microcode.image(model).values).join(''), "3101" + "3111" + "3111" + "3111" + "3111" + "3211" + "3111" + "3111"));
+
+				// The reference computer from its words alone.
+				const modules_said = new Map();
+				const instructions_said = new Map();
+				for (const line of words.split('\n')) {
+					const block = /^ {2}- `"(library:computer_[a-z]+)"`, .* Pins: (.*)\.$/.exec(line);
+					if (block) modules_said.set(block[1], block[2]);
+					const instruction = /^ {2}- `([A-Z]+(?: [a-z]+)?)`, opcode (\d+): (.*)$/.exec(line);
+					if (instruction) instructions_said.set(instruction[1] + " = " + instruction[2], instruction[3]);
+				}
+				const machine = (program) => {
+					const list = [];
+					const label = (name, x, y) => list.push({ id: 'N' + list.length, type: "net_label", x: x, y: y, name: name });
+					let height = -60;
+					const give = (name, type, width, more = {}) => {
+						list.push({ id: 'S' + list.length, type: type, x: -width, y: height, values: more });
+						label(name, 0, height);
+						height += 4;
+					};
+					give("OSC", "logic_clock", 4, { frequency: modules.frequency });
+					give("RUN", "logic_input", 4, { on: true });
+					for (const name of ["STEP", "PROGRAM", "STORE"]) give(name, "logic_input", 4);
+					give("HAND[3..0]", "logic_bus_input", 6, { width: 4 });
+					give("DATA[7..0]", "logic_bus_input", 6, { width: 8 });
+					give("nCLEAR", "pulse_voltage", 0, { low: 0, high: 5, delay: 2e-6, rise: 1e-9, fall: 1e-9, width: 1, period: 2 });
+					list.push({ id: "G1", type: "ground", x: 4, y: height - 4 });
+					const memory = [];
+					for (const [type, pins] of modules_said) {
+						const x = 60 * (memory.length + 1);
+						memory.push(type === "library:computer_memory" ? "M1" : 'X' + x);
+						list.push({ id: memory[memory.length - 1], type: type, x: x, y: 0 });
+						for (const [, name, right, down] of pins.matchAll(/([^ ]+) \((-?\d+), (-?\d+)\)/g)) label(name, x + Number(right), Number(down));
+					}
+					const { document, notes } = open(list, { computer: { program: { text: program, memory: ["M1.M"], write: true } } });
+					if (notes.length) return notes.join(' ');
+					const run = session(document, null, 0.5 / modules.frequency);
+					const shown = [];
+					for (let clock = 0; clock < 80; clock++) {
+						run.go(1 / modules.frequency);
+						const number = run.value("OUT[7..0]", "decimal");
+						if (number !== shown[shown.length - 1]) shown.push(number);
+					}
+					return shown.join(' ');
+				};
+				const opcodes = [];
+				for (const { name, operand, opcode } of computer.model(circuit.empty()).instructions) opcodes.push(name + (operand ? ' ' + operand : '') + " = " + opcode);
+				checks.push(same("Instructions", Array.from(instructions_said.keys()).join(", "), opcodes.join(", ")));
+				// What its words say of each instruction, or of all of them, and a program that needs it to be so for the numbers that it shows, after the 0 of the reset.
+				const claims = [
+					["NOP = 0", "does nothing.", "\tLDI 3\n\tNOP\n\tOUT\n\tHLT", "0 3"],
+					["LDA address = 1", "loads A with the word at an address.", "\tLDA x\n\tOUT\n\tHLT\nx: .byte 200", "0 200"],
+					["ADD address = 2", "adds the word at an address to A. CARRY is 1 after it where the sum is above 255, and ZERO where its eight bits are 0.", "\tLDA x\n\tADD y\n\tJC end\n\tJZ end\n\tOUT\n\tADD one\n\tJC more\nend: HLT\nmore: JZ zero\n\tHLT\nzero: OUT\n\tHLT\nx: .byte 200\ny: .byte 55\none: .byte 1", "0 255 0"],
+					["SUB address = 3", "takes the word at an address off A. CARRY is 1 after it unless the result is below 0, and ZERO where it is 0.", "\tLDI 5\n\tSUB five\n\tJZ zero\n\tHLT\nzero: JC below\n\tHLT\nbelow: SUB one\n\tJC end\n\tJZ end\n\tOUT\nend: HLT\nfive: .byte 5\none: .byte 1", "0 255"],
+					["STA address = 4", "stores A at an address.", "\tLDI 9\n\tSTA x\n\tLDI 0\n\tLDA x\n\tOUT\n\tHLT\nx: .byte 1", "0 9"],
+					["LDI number = 5", "loads A with a number, 0 to 15.", "\tLDI 15\n\tOUT\n\tHLT", "0 15"],
+					["JMP address = 6", "goes on at an address.", "\tLDI 1\n\tJMP over\n\tLDI 2\nover: OUT\n\tHLT", "0 1"],
+					["JC address = 7", "goes on there if CARRY is 1, else with the next instruction.", "\tLDA x\n\tJC end\n\tADD one\n\tJC over\nend: HLT\nover: LDI 7\n\tOUT\n\tHLT\nx: .byte 255\none: .byte 1", "0 7"],
+					["JZ address = 8", "goes on there if ZERO is 1, else with the next instruction.", "\tLDI 1\n\tJZ end\n\tSUB one\n\tJZ over\nend: HLT\nover: LDI 7\n\tOUT\n\tHLT\none: .byte 1", "0 7"],
+					["OUT = 14", "shows A on the display.", "\tLDI 6\n\tOUT\n\tLDI 7\n\tHLT", "0 6"],
+					["HLT = 15", "stops the clock. End a program with it, or with a jump back.", "\tLDI 1\n\tOUT\n\tHLT\n\tLDI 2\n\tOUT\n\tHLT", "0 1"],
+					[null, "It begins at address 0, with A at 0.", "\tADD x\n\tOUT\n\tHLT\nx: .byte 5", "0 5"],
+					[null, "only ADD and SUB change the flags CARRY and ZERO", "\tLDA x\n\tADD one\n\tLDI 3\n\tSTA x\n\tLDA x\n\tOUT\n\tNOP\n\tJC over\n\tHLT\nover: JZ last\n\tHLT\nlast: LDI 4\n\tOUT\n\tHLT\nx: .byte 255\none: .byte 1", "0 3 4"]
+				];
+				const tried = [];
+				for (const [name, phrase, program, shown] of claims) {
+					if (name) tried.push(name);
+					const there = name ? instructions_said.get(name) === phrase : words.includes(phrase);
+					checks.push(same((name ? name + ": " : '') + phrase, there ? machine(program) : "not in it", shown));
+				}
+				checks.push(same("Instructions that a program tries", tried.join(", "), opcodes.join(", ")));
 				return checks;
 			}
 		},

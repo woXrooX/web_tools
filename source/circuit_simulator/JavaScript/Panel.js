@@ -7,8 +7,8 @@
 	   and a section that names them (selected); above all else, once a part is damaged, why (damage, roadmap step 5.3);
 	2. its live readings (live), first, so they show without scrolling: its live numbers first, then the nets they are
 	   of, whose names can run over several lines;
-	3. its values (values; a net label's or power symbol's name, name; a note's text, text; a block's name and the values inside it, block
-	   and inside, roadmap step 6.1), and, when a breadboard is in use, the holes it is in (holes, roadmap step 5.1);
+	3. its values (values; a net label's or power symbol's name, name; a note's text, text; a block's name, its memories and the values inside it, block,
+	   memory and inside, roadmap steps 6.1 and 7.3), and, when a breadboard is in use, the holes it is in (holes, roadmap step 5.1);
 	4. its probes (probes, roadmap step 3.1): a part's voltage, current and power, a wire's voltage; and a current
 	   probe's lead (lead); and for a part of two terminals, its I–V curve (trace, roadmap step 3.3), which the curve
 	   tracer draws;
@@ -26,7 +26,7 @@
 	- selected: { heading, rows, info }, for several items: rows of { label, read: { text } }, each kind with its ids
 	  in the board's order, at most list_limit, then how many more.
 	- live: { heading, rows, part, info }: rows of { label, read }. read is { nets: part } (the nets of its ends),
-	  { reading: part, row } (a row of Parts.live_rows, the values the measure tool pins), { net: key } (a net's name,
+	  { reading: part, row } (a row of Circuit.live_rows, the values the measure tool pins), { net: key } (a net's name,
 	  from a grid point on it), { voltage: key } (a net's voltage), { probe } (what a probe reads, as the scope reads it:
 	  Circuit.probe_value) or { text } (fixed while the panel shows, such as the parts on a net). part: the part whose
 	  rating warnings follow the rows, or null.
@@ -59,6 +59,7 @@
 	- line: { text }: a line shown as it is.
 	- block: { heading, part, block, text, info }: an instance's block (roadmap step 6.1): its name, a button that opens it, and text, how many
 	  instances an edit changes, or null.
+	- memory: { heading, part, memories, info }: what an instance has of memory (roadmap step 7.3, Memories.js), memories [{ key, label, text }]: its key from the instance, what its button says, and its size.
 	- inside: { heading, part, fields, more, info }: the values of the parts inside an instance that does not run from its behavior, fields as values has them, each with
 	  { label, part, key, own, main, block_text }: part, a stand-in for the part inside, { id: its path, type, values: the instance's, instance,
 	  prefix }, whose values are set as the instance's own (App's #set_values); key, Blocks.parameters'; own, whether the instance gives it;
@@ -123,6 +124,7 @@ class Panel {
 		rail: "One metal strip under all the holes of the rail. By custom + is for the supply and − for ground, but it is joined to nothing until something in it is.",
 		board: "The holes of one strip are joined: five in a column on each side of the channel, and a rail along its length. Wires that cross touch nowhere.",
 		block: "A circuit inside this one, drawn on a sheet of its own. It is simulated as the parts inside it, joined at its pins: a port on its sheet is a pin here. The name is the block's, so every instance has it.",
+		memory: "Its words in a hex grid at the bottom, with what is read and written marked while the circuit runs. What is typed or imported there is what the memory holds when the power comes on, and it goes into the running circuit at once. It is this instance's own: others of the same block have theirs.",
 		inside: "The values of the parts inside. One changed here is this instance's own: the block and its other instances keep theirs. To change it for all of them, open the block.",
 		level: "The same block with less detail and more speed. As drawn, every part inside is simulated. As switches, each MOS transistor conducts or not, with a resistance, and a net keeps its charge while nothing drives it. At the gate level it is one logic part, from the timing tables measured on its transistors. From its behavior it is one logic part too, from a text that says what it does. All of them read and drive voltages, with the block's own thresholds and output currents. Check levels runs the block at each of them and as drawn, on the same changes of its inputs, and compares what comes out. A level can be picked once its check has passed; a change of the block asks for a new check.",
 		behavior: "What the block does, in a text: Y = !(A & B), or registers that change on rising CLK:, with the delays, setup times and family of a datasheet. One text for all instances of the block. Check levels then compares it with what is drawn. Format for AI, in ⋯, has the whole language.",
@@ -304,7 +306,7 @@ class Panel {
 		}
 		else if (!definition.marker) {
 			const rows = [];
-			for (const row of Parts.live_rows(part, compiled ? Circuit.switched(compiled, part.id) : false)) rows.push({ label: row.label, read: { reading: part, row: row } });
+			for (const row of Circuit.live_rows(compiled, part)) rows.push({ label: row.label, read: { reading: part, row: row } });
 			rows.push({ label: "Nets", read: { nets: part } });
 			sections.push({ kind: "damage", part: part });
 			sections.push({ kind: "live", heading: "Live", rows: rows, part: part, info: { key: "live", label: "these readings", text: this.readings_about(part) } });
@@ -358,6 +360,10 @@ class Panel {
 		const block = Blocks.of(project, part);
 		const count = Blocks.copies(project, block.id);
 		const sections = [{ kind: "block", heading: "Block", part: part, block: block, text: count > 1 ? "It has " + count + " instances in this circuit: what is changed inside changes in each of them." : null, info: { key: "block", label: "blocks", text: this.#texts.block } }];
+		const memories = [];
+		for (const { key, words, width } of Memories.of(project, part)) memories.push({ key: key, label: key, text: Memories.size_text({ words: words, width: width }) + '.' });
+		if (memories.length === 1) memories[0].label = "Open it";
+		if (memories.length) sections.push({ kind: "memory", heading: memories.length === 1 ? "Memory" : "Memories", part: part, memories: memories, info: { key: "memory", label: "its memory", text: this.#texts.memory } });
 		// One stand-in for each part inside, whose values are the instance's.
 		const inner = new Map();
 		const fields = [];

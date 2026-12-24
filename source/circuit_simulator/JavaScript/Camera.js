@@ -33,7 +33,7 @@ class Camera {
 
 	static grid = Background.grid;
 	static view = { x: 120, y: 120, zoom: 1 };
-	static min_zoom = 0.15;
+	static min_zoom = 0.03;
 	static max_zoom = 6;
 	static canvas = null;
 	static context = null;

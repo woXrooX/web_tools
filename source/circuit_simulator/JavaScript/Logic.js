@@ -68,7 +68,8 @@
 	- behavior { text, pins, timing }: a block by what it does (roadmap step 6.7), a text that Behavior.js reads for these pins; inputs
 	  and outputs are the nets of their bits, in the program's order. timing: { range, which, slope, delays }: which of its delays count, 0 the
 	  typical and 1 the maximum ones; slope: how long its outputs' changes take, in seconds; delays: for a text without any, those that
-	  its check measured, as a program has them, or null.
+	  its check measured, as a program has them, or null. contents, only where the instance gives some (roadmap step 7.3): what is in its memories when the
+	  power comes on, { a memory's name: [[address, values]] } (Behavior.js).
 	- switches { ... }: MOS transistors as switches (roadmap step 6.6), all of a circuit's in one part: Switches.js has the
 	  rest of it and works out what they do. It alone drives the nets that are its outputs. Its last output is on no net:
 	  a transaction there wakes it.
@@ -131,7 +132,7 @@ class Logic {
 	static #none = 255;
 
 	// What of a part can change while it runs (changes).
-	static value_keys = ["timing", "transport", "values", "period", "high", "delay", "leads"];
+	static value_keys = ["timing", "transport", "values", "period", "high", "delay", "leads", "contents"];
 
 
 	//// Static initialization blocks
@@ -535,17 +536,66 @@ class Logic {
 		if (this.#active.length) this.#evaluate_active(this.now);
 	}
 
-	// New values of parts at the present time: changes, as changes() gives them. A flip-flop keeps what it holds, and an edge that waits keeps its time. A rule broken from here on is reported again.
+	/*
+		New values of parts at the present time: changes, as changes() gives them. A flip-flop keeps what it holds, and an edge that waits keeps its time. A memory
+		keeps its words but those that its new contents have otherwise, and those in poke, [[a memory's name, address, value]], which are written by hand (roadmap step 7.3; BehaviorMachine.poke).
+		A rule broken from here on is reported again.
+	*/
 	set_values(changes) {
 		this.#warned.clear();
 		for (const { id, values } of changes) {
 			const part = this.#by_id.get(id);
 			if (!part) continue;
+			const { contents } = part.element;
+			if (values.poke) {
+				if (part.behaving) this.#refilled(part, (machine) => machine.poke(values.poke));
+				continue;
+			}
 			part.element = Object.assign({}, part.element, values);
 			part.stamp = 0;
 			if (part.kind === 7 && values.values) this.set_input(id, values.values);
 			if (part.kind === 6) this.#next_edge(part, this.now);
+			if (part.behaving && Object.hasOwn(values, "contents")) this.#refilled(part, (machine) => machine.refill(values.contents, contents));
 		}
+		if (this.#active.length) this.#evaluate_active(this.now);
+	}
+
+	/*
+		The memory whose words are watched from now on (roadmap step 7.3), by its block's id and its own name, or none for null: { width, words }, or null where there is no such one. Only one of a block's
+		at a time is.
+	*/
+	watch_memory(id, name) {
+		const part = this.#by_id.get(id);
+		if (!part || !part.behaving) return null;
+		const { machine, program } = part.behaving;
+		machine.watched = name === null ? -1 : machine.place(name);
+		machine.reading.clear();
+		machine.fetched.clear();
+		machine.written.clear();
+		part.behaving.access = { words: [], since: this.now, wait: 0 };
+		part.behaving.read.clear();
+		if (machine.watched < 0) return null;
+		// Which words it reads now, it finds out by working out its outputs once more, as they are.
+		this.#refilled(part, () => machine.poke([]));
+		this.#evaluate_active(this.now);
+		const { width, words } = program.memories[machine.watched];
+		return { width: width, words: words };
+	}
+
+	/*
+		What is in the watched memory of a block and what happened to it since this was last asked: { values, unknowns, written, read, reading }. values and unknowns: every word's bits (BehaviorMachine.memory),
+		to be read only; written: the addresses that something was written to; read: those whose word stood at its outputs, or was taken at an edge; reading: those that it reads now.
+		An address that was there for a shorter time than the memory takes to answer, as while the lines change one after another, was not read.
+	*/
+	take_memory(id) {
+		const { machine, read, access } = this.#by_id.get(id).behaving;
+		if (this.now - access.since >= access.wait)
+			for (const word of access.words) read.add(word);
+		const { values, unknowns } = machine.memory(machine.watched);
+		const taken = { values: values, unknowns: unknowns, written: Uint32Array.from(machine.written), read: Uint32Array.from(read), reading: Uint32Array.from(access.words) };
+		machine.written.clear();
+		read.clear();
+		return taken;
 	}
 
 	// The nets whose changes on_change is told of.
@@ -1044,13 +1094,39 @@ class Logic {
 
 	/*
 		What a block that runs from a text has here: its program and its machine (Behavior.js); its input bits' levels and when each last changed, in ticks; given:
-		what its outputs were last asked for; fresh: its power has just come on; warn, which its machine tells of a broken rule.
+		what its outputs were last asked for; fresh: its power has just come on; refilled: words of its memories were changed by hand; warn, which its machine tells of a broken rule.
+		For a memory that is watched (watch_memory), read: the words that were read since they were last told; access: { words, since, wait }, those that it reads now, from
+		when on, and how long its outputs take to follow, in ticks.
 	*/
 	#behaving(part) {
 		const { id, text, pins, inputs, outputs } = part.element;
 		const { program, problem } = Behavior.read(text, pins);
 		if (problem) throw new Error(id + "'s behavior cannot be read. " + problem);
-		return { program: program, machine: new BehaviorMachine(program), levels: new Uint8Array(inputs.length), moments: new Float64Array(inputs.length), given: new Uint8Array(outputs.length), fresh: false, warn: (rule, input, value, limit, clock) => this.#warn(part, rule, input, value, limit, this.now, clock) };
+		return { program: program, machine: new BehaviorMachine(program), levels: new Uint8Array(inputs.length), moments: new Float64Array(inputs.length), given: new Uint8Array(outputs.length), fresh: false, refilled: false, read: new Set(), access: { words: [], since: 0, wait: 0 }, warn: (rule, input, value, limit, clock) => this.#warn(part, rule, input, value, limit, this.now, clock) };
+	}
+
+	// Words of a block's memories change by hand: change does it to its machine, and what depends on them follows in this same moment.
+	#refilled(part, change) {
+		change(part.behaving.machine);
+		part.behaving.refilled = true;
+		this.#activate(part);
+	}
+
+	// The reads of a watched memory (take_memory): which words it reads from this moment on, and those that it read until now, where they stood long enough.
+	#note_reads(part, time) {
+		const { machine, access, read } = part.behaving;
+		for (const word of machine.fetched) read.add(word);
+		machine.fetched.clear();
+		const words = Array.from(machine.reading);
+		if (words.join() === access.words.join()) return;
+		if (time - access.since >= access.wait)
+			for (const word of access.words) read.add(word);
+		// How long the outputs take to follow the pins that moved.
+		let wait = 0;
+		for (const arcs of part.times.arcs)
+			for (const { input, times } of arcs)
+				if (machine.stirred.includes(input)) wait = Math.max(wait, times.rise || 0, times.fall || 0, times.on_high || 0, times.on_low || 0);
+		part.behaving.access = { words: words, since: time, wait: wait };
 	}
 
 	// Its times at its supply's voltage, in ticks: arcs, for each output the inputs that have a delay to it, [{ input, times, when }], when the place of its condition or null, and its program's limits in their order.
@@ -1085,12 +1161,14 @@ class Logic {
 			moments[input] = net < 0 || this.#since[net] === -Infinity ? time : this.#since[net];
 		}
 		if (this.#settling || part.behaving.fresh) {
-			machine.start();
+			machine.start(part.element.contents);
 			machine.settle(levels);
 			machine.stirred.length = 0;
 			part.behaving.fresh = false;
 		}
-		else if (!machine.run(levels, moments, times.limits, warn)) return;
+		else if (!machine.run(levels, moments, times.limits, warn) && !part.behaving.refilled) return;
+		part.behaving.refilled = false;
+		if (machine.watched >= 0) this.#note_reads(part, time);
 		for (let output = 0; output < part.count; output++) {
 			const value = machine.output(output);
 			const driver = part.first + output;

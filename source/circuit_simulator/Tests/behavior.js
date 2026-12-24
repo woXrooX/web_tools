@@ -625,6 +625,199 @@ function tests(lookup) {
 			}
 		},
 		{
+			id: "behavior_write_end",
+			group: "Behaviors",
+			title: "The end of a write, with its address and data",
+			about: "A memory of four words that writes while nWE is low. Its address has a hold time of 2 ns after that, and its data a setup time of 10 ns before it. An address that moves sooner, or in the same moment, may have written each word on its way: those are unknown where they had something else, and the one that was written before is right. With only one line that moves, no other word is touched. Data that moves at the end or 1 ns later is not written, whatever the address does then.",
+			run: () => {
+				const checks = [];
+				const text = "memory M[4][3..0]\nif !nWE: M[A] = D\nQ = M[A]\nhold A after rising nWE: 2 ns\nsetup D before rising nWE: 10 ns";
+				// Words 0 to 3 are 0000, then 1010 goes into the word at 1 and the write ends: changes, each with its moment after that in ns.
+				const trial = (...changes) => {
+					const chip = running(text, { in: "A[1..0] D[3..0] nWE", out: "Q[3..0]" }, { first: { nWE: 1, A: 0, D: 0 } });
+					chip.run(1e-6);
+					const write = (address, data) => {
+						chip.set({ "A[1..0]": address, "D[3..0]": data });
+						chip.run(1e-6);
+						chip.set({ nWE: 0 });
+						chip.run(1e-6);
+					};
+					for (const address of ["00", "01", "10", "11"]) {
+						write(address, "0000");
+						chip.set({ nWE: 1 });
+						chip.run(1e-6);
+					}
+					write("01", "1010");
+					chip.warnings();
+					let now = 0;
+					for (const [at, change] of changes) {
+						if (at > now) chip.run((at - now) * 1e-9);
+						now = at;
+						chip.set(change);
+					}
+					chip.run(1e-6);
+					const said = chip.warnings();
+					const words = [];
+					for (const address of ["00", "01", "10", "11"]) {
+						chip.set({ "A[1..0]": address });
+						chip.run(1e-6);
+						words.push(chip.value("Q[3..0]"));
+					}
+					return words.join(' ') + (said.length ? ", said: " + said.join(" | ") : '');
+				};
+				const [kept, late] = ["0000 1010 0000 0000", "0000 1010 0000 X0X0"];
+				checks.push(same("The address moves 2 ns after the end", trial([0, { nWE: 1 }], [2, { "A[1..0]": "11" }]), kept));
+				for (const [label, at] of [["1 ns after it", 1], ["0.01 ns after it", 0.01]]) checks.push(says(label, trial([0, { nWE: 1 }], [at, { "A[1..0]": "11" }]), late + ", said: "));
+				checks.push(says("In the same moment", trial([0, { nWE: 1, "A[1..0]": "11" }]), late + ", said: "));
+				checks.push(says("what is said", trial([0, { nWE: 1, "A[1..0]": "11" }]), "changed 0 s after nWE's rising edge"));
+				checks.push(says("Both lines of the address, in the same moment", trial([0, { nWE: 1, "A[1..0]": "10" }]), "X0X0 1010 X0X0 X0X0, said: "));
+				checks.push(same("The data 1 ns after the end", trial([0, { nWE: 1 }], [1, { "D[3..0]": "0101" }]), kept));
+				checks.push(says("The data 1 ns after it, then the address after 1.5 ns", trial([0, { nWE: 1 }], [1, { "D[3..0]": "0101" }], [1.5, { "A[1..0]": "11" }]), late + ", said: "));
+				return checks;
+			}
+		},
+		{
+			id: "behavior_close",
+			group: "Behaviors",
+			title: "Pins that move close to an edge, against every way it may see them",
+			about: "Pins that move once or twice at random moments around an edge, for the end of a memory's write, a latch that closes and a register's clock, as their setup and hold times ask it. Then every way is worked out that the edge may have seen: each pin that moved within its times at each of the levels that it had there. A bit that the behavior shows as 0 or 1 must be so in all of them, and one that is so in all of them is no X. A broken time is told of exactly where something depends on it.",
+			run: () => {
+				const checks = [];
+				const random = seeded(24);
+				const below = (count) => Math.floor(random() * count);
+				/*
+					What the logic does: state, the words of the memory, or the register alone; levels, 0 or 1 for each input. open: whether the edge's other side writes all the time, as a latch does.
+					first: the inputs before it all; setup and hold: which pins have such a time, in ns.
+				*/
+				const write = (state, [a0, a1, d0, d1]) => state[a0 + 2 * a1] = d0 + 2 * d1;
+				const load = (state, [enable, d0, d1]) => {
+					if (enable) state[0] = d0 + 2 * d1;
+				};
+				const kinds = [
+					{ name: "The end of a write, address and data with both times", text: "memory S[4][1..0]\nif !nWE: S[A] = D\nQ = S[A]\nsetup A, D before rising nWE: 10 ns\nhold A, D after rising nWE: 5 ns", inputs: { A: 2, D: 2, nWE: 1 }, words: 4, open: true, does: write, edge: 1, setup: [10, 10, 10, 10], hold: [5, 5, 5, 5] },
+					{ name: "As the 74F189 has them", text: "memory S[4][1..0]\nif !nWE: S[A] = D\nQ = S[A]\nsetup D before rising nWE: 10 ns\nhold A after rising nWE: 2 ns", inputs: { A: 2, D: 2, nWE: 1 }, words: 4, open: true, does: write, edge: 1, setup: [0, 0, 10, 10], hold: [2, 2, 0, 0], after: 2 },
+					{ name: "A latch that closes", text: "register R[1..0]\nif LE & EN: R = D\nQ = R\nsetup EN, D before falling LE: 10 ns\nhold EN, D after falling LE: 5 ns", inputs: { EN: 1, D: 2, LE: 1 }, words: 1, open: true, does: load, edge: 0, setup: [10, 10, 10], hold: [5, 5, 5] },
+					{ name: "A register's clock", text: "register R[1..0]\non rising CLK:\n\tif EN: R = D\nQ = R\nsetup EN, D before rising CLK: 10 ns\nhold EN, D after rising CLK: 5 ns", inputs: { EN: 1, D: 2, CLK: 1 }, words: 1, open: false, does: load, edge: 1, setup: [10, 10, 10], hold: [5, 5, 5] }
+				];
+				for (const { name, text, inputs, words, open, does, edge, setup, hold, after = 0 } of kinds) {
+					const { program, problem } = behavior.read(text, pins_of(inputs, { Q: 2 }));
+					if (problem) throw new Error(problem);
+					const count = program.inputs.length - 1;
+					const limits = [];
+					for (const { list } of program.limits) limits.push(Math.round(list[0] * 1e12));
+					let [sure_wrong, too_unknown, wrongly_told, unknown_bits] = [0, 0, 0, 0];
+					for (let round = 0; round < 3000; round++) {
+						// The pins before it all, and their moves, in ps from the edge.
+						const levels = [];
+						for (let input = 0; input < count; input++) levels.push(below(2));
+						const moves = [];
+						for (let input = 0; input < count; input++) {
+							const moments = new Set();
+							for (let times = below(3); times > 0; times--) moments.add((input < after ? 0 : -16000) + 500 * below(input < after ? 8 : 46));
+							for (const at of moments) moves.push({ input: input, at: at });
+						}
+						moves.sort((one, other) => one.at - other.at);
+						const start = [];
+						for (let word = 0; word < words; word++) start.push(below(4));
+
+						// The machine: a level that is known is 2 or 3 to it.
+						const machine = new machine_class(program);
+						let told = 0;
+						const seen = [];
+						for (const level of levels) seen.push(level + 2);
+						seen.push(3 - edge);
+						const moments = new Array(count + 1).fill(-100000);
+						machine.start({ S: [[0, start]] });
+						const now = levels.slice();
+						// A register gets its first value from the pins themselves.
+						const state = words > 1 ? start.slice() : [levels[1] + 2 * levels[2]];
+						const step = (time, changes) => {
+							for (const [input, level] of changes) {
+								seen[input] = level;
+								moments[input] = time;
+							}
+							machine.run(Uint8Array.from(seen), Float64Array.from(moments), limits, () => told++);
+						};
+						if (words === 1) {
+							const keep = seen[0];
+							seen[0] = 3;
+							machine.settle(Uint8Array.from(seen));
+							if (!open) {
+								step(-90000, [[count, 2 + edge]]);
+								step(-80000, [[count, 3 - edge]]);
+							}
+							step(-70000, [[0, keep]]);
+						}
+						else machine.settle(Uint8Array.from(seen));
+						if (open) does(state, now);
+
+						// What happens, moment by moment: moves of the same one together, with the edge if it is then.
+						const events = new Map([[0, []]]);
+						for (const { input, at } of moves) {
+							if (!events.has(at)) events.set(at, []);
+							events.get(at).push(input);
+						}
+						const windows = [];
+						for (let input = 0; input < count; input++) windows.push(new Set());
+						const trusted = { state: state.slice(), open: true };
+						const order = Array.from(events.keys()).sort((one, other) => one - other);
+						for (const at of order) {
+							// What a pin was at when its times began counts too.
+							const changes = [];
+							for (const input of events.get(at)) {
+								const inside = at > -1000 * setup[input] && at < 1000 * hold[input] || at === 0 && setup[input] + hold[input] > 0;
+								if (inside) windows[input].add(now[input]);
+								if (inside || at <= 0) now[input] = 1 - now[input];
+								if (inside) windows[input].add(now[input]);
+								if (inside) trusted.open = false;
+								changes.push([input, 5 - seen[input]]);
+							}
+							if (open && at < 0 && trusted.open) does(trusted.state, now);
+							if (at === 0) {
+								changes.push([count, 2 + edge]);
+								for (let input = 0; input < count; input++)
+									if (!windows[input].size) windows[input].add(now[input]);
+							}
+							if (changes.length) step(at, changes);
+						}
+						// Every way that the edge may have seen the pins.
+						let ways = [[]];
+						for (const window of windows) {
+							const more = [];
+							for (const way of ways)
+								for (const level of window) more.push([...way, level]);
+							ways = more;
+						}
+						const [ones, zeros] = [new Array(words).fill(0), new Array(words).fill(0)];
+						for (const way of ways) {
+							const result = trusted.state.slice();
+							does(result, way);
+							for (const [word, value] of result.entries()) {
+								ones[word] |= value;
+								zeros[word] |= ~value & 3;
+							}
+						}
+						let differs = false;
+						for (let word = 0; word < words; word++) {
+							const { values, unknowns } = words > 1 ? machine.memory(0) : { values: [0], unknowns: [0] };
+							for (const bit of [0, 1]) {
+								const there = words > 1 ? (unknowns[word] >>> bit & 1 ? 1 : 2 + (values[word] >>> bit & 1)) : machine.output(bit);
+								const [one, zero] = [ones[word] >>> bit & 1, zeros[word] >>> bit & 1];
+								if (one && zero) differs = true;
+								if (there === 1) unknown_bits++;
+								if (there === 1 && !(one && zero)) too_unknown++;
+								if (there !== 1 && (one && zero || there !== 2 + one)) sure_wrong++;
+							}
+						}
+						if (differs !== told > 0) wrongly_told++;
+					}
+					checks.push(same(name + ": wrong, more X than there is, told wrongly", [sure_wrong, too_unknown, wrongly_told].join(' '), "0 0 0"));
+					checks.push(check(name + ": bits that are unknown", unknown_bits > 1000, String(unknown_bits), "over 1000"));
+				}
+				return checks;
+			}
+		},
+		{
 			id: "behavior_two_clocks",
 			group: "Behaviors",
 			title: "Two clocks, one after the other or tied together",

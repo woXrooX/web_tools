@@ -24,7 +24,8 @@
 	Heights: the bottom place is 200 px, or tall (45 % of the window, at least 320 px); the sheet is 30 % of the window
 	(240 to 380 px), or tall (72 %). A button in the head of a bottom or sheet surface switches it; nothing is dragged.
 	A surface may ask for more room (roadmap step 2.8, the hardware picker): from 840 px a width of its own for its
-	place, and below 840 px the tall sheet while it is the tab that shows, without a switch.
+	place, and below 840 px the tall sheet while it is the tab that shows, without a switch; or, from 840 px, the
+	bottom place at its tall height, without a switch (roadmap step 7.3, the microcode and the program).
 	The board's free area (insets) is the window less the always-there controls (a band at the top and the tools at
 	the left) and the open surfaces that stay (not the menus): Fit, auto-pan and the board's own labels use it
 	(Views.free_area). While a block is open (roadmap step 6.1) its path is part of that band, at its left: beside the
@@ -100,7 +101,7 @@ class Surfaces {
 		pointer that pressed it, "mouse", "touch" or "pen", or null; null for the surface itself), close() (what its
 		close button does; Surfaces.close when absent), closed() (after it closed, however), width (from 840 px, its
 		place's width while it is there, in CSS pixels, instead of the place's own), tall (true: below 840 px, the
-		sheet is tall while it shows, and it has no height switch) }.
+		sheet is tall while it shows, and it has no height switch), roomy (true: the same for the bottom place from 840 px) }.
 	*/
 	static define(id, definition) {
 		this.#definitions.set(id, definition);
@@ -109,11 +110,13 @@ class Surfaces {
 	/*
 		Opens a surface in its place, replacing the one there, or renders it again when it is open. options: { opener
 		(the control it opens from, for the focus and aria-expanded), focus (true: it takes the focus), keyboard (true:
-		it was opened from the keyboard), pointer (the type of the pointer that opened it, for focus) }.
+		it was opened from the keyboard), pointer (the type of the pointer that opened it, for focus), behind (true: one
+		that is open is rendered where it is, and in the sheet the tab that shows stays) }.
 	*/
 	static open(id, options = {}) {
 		const definition = this.#definitions.get(id);
 		let entry = this.#entry(id);
+		const behind = Boolean(entry) && Boolean(options.behind);
 		if (!entry) {
 			const menu = this.#menus.has(definition.place);
 			for (const other of this.#open.filter((item) => item.definition.place === definition.place || (menu && this.#menus.has(item.definition.place)))) this.#remove(other);
@@ -122,7 +125,7 @@ class Surfaces {
 		}
 		if (options.opener) entry.opener = options.opener;
 		this.#render(entry);
-		if (this.#sheet_places.has(definition.place)) this.#active = id;
+		if (this.#sheet_places.has(definition.place) && !behind) this.#active = id;
 		this.layout();
 		if (!options.focus) return;
 		if (!entry.element.contains(document.activeElement)) entry.back = document.activeElement;
@@ -319,11 +322,12 @@ class Surfaces {
 		entry.label = text;
 	}
 
-	// The height switch shows for the bottom place, and for every sheet surface but one that is always tall there.
+	// The height switch shows for the bottom place, and for every sheet surface, but not for one that is always tall there.
 	static #update_head(entry) {
 		const tall = entry.head.querySelector(".surface_tall");
 		const place = entry.definition.place;
-		tall.hidden = !(place === "bottom" || (this.narrow && this.#sheet_places.has(place) && !entry.definition.tall));
+		const always = this.narrow ? entry.definition.tall : entry.definition.roomy;
+		tall.hidden = always || !(place === "bottom" || (this.narrow && this.#sheet_places.has(place)));
 		tall.textContent = this.tall ? "Shorter" : "Taller";
 		tall.setAttribute("aria-pressed", String(this.tall));
 	}
@@ -384,8 +388,10 @@ class Surfaces {
 		return entry && entry.definition.width ? entry.definition.width : this.#widths[place];
 	}
 
+	// The bottom place: tall when switched so, or while the surface in it asks for it (definition.roomy).
 	static #bottom_height() {
-		return Math.round(this.tall ? Math.max(320, window.innerHeight * 0.45) : 200);
+		const entry = this.#entry(this.in_place("bottom"));
+		return Math.round(this.tall || (entry && entry.definition.roomy) ? Math.max(320, window.innerHeight * 0.45) : 200);
 	}
 
 	// The sheet's body (narrow): tall when switched so, or while the surface that shows asks for it (definition.tall).

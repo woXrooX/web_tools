@@ -13,6 +13,8 @@ function tools(lookup) {
 	const logic_class = lookup("Logic");
 	const logic_parts = lookup("LogicParts");
 	const simulation_class = lookup("Simulation");
+	const memories = lookup("Memories");
+	const live_class = lookup("LiveMemory");
 
 	const check = (label, passed, value, limit) => ({ label: label, value: value, limit: limit, unit: "none", passed: passed });
 	const same = (label, value, limit) => check(label, value === limit, String(value), String(limit));
@@ -267,6 +269,97 @@ function tools(lookup) {
 		};
 	};
 
+	const part_of = (document, id) => {
+		for (const part of document.parts)
+			if (part.id === id) return part;
+		return null;
+	};
+	// The part that sets a net by hand, by the part's id or by the net's name.
+	const input_of = (document, name) => {
+		const named = part_of(document, name);
+		if (named && /^logic_(bus_input|input|button)$/.test(named.type)) return named;
+		for (const part of document.parts) {
+			if (part.type !== "net_label" || part.name !== name) continue;
+			for (const other of document.parts)
+				if (/^logic_(bus_)?input$/.test(other.type) && parts.terminals(other)[0].join() === part.x + ',' + part.y) return other;
+		}
+		return null;
+	};
+
+	/*
+		A circuit that runs as the page has it run, with one of its memories watched where key names it from the circuit (Memories.js): { document, message, warnings, live, written, read, lanes, answer, set(changes),
+		changes(changes), change(work), apply(list), poke(word, value), go(seconds), value(net), value_at(x, y) }. live: the words as they are (LiveMemory); written and read: every address that it told of since the last
+		go; warnings: every one of the logic's since the start. set: inputs by their nets or their ids, { A: 3, nWE: 0 }; changes: what set would send, for apply, which sends it without
+		compiling the circuit; change: work(document), the values that differ sent as the page sends them; poke: a word by hand, null for what the memory's text starts it with. The engine's last step can go past the time asked for, by up to max_step.
+	*/
+	const session = (document, key, max_step = 1e-7) => {
+		blocks.bind(document.blocks);
+		let compiled = circuit.compile(document);
+		const simulation = new simulation_class();
+		const lanes = key ? memories.lanes(document, key) : null;
+		const self = { document: document, message: null, warnings: [], live: lanes ? new live_class(lanes, memories.shape(document, document.parts, key).words) : null, written: new Set(), read: new Set(), lanes: lanes };
+		const send = (command) => {
+			const answer = simulation.handle(structuredClone(Object.assign({ generation: 1 }, command)));
+			if (!answer) return null;
+			const { message } = answer;
+			if (message.logic) self.warnings.push(...message.logic.warnings);
+			if (message.memory) {
+				const { written, read } = self.live.take(message.memory);
+				for (const word of written) self.written.add(word);
+				for (const word of read) self.read.add(word);
+			}
+			return message;
+		};
+		const compared = () => {
+			const next = circuit.compile(document);
+			const changes = engine_class.changes(compiled.netlist, next.netlist);
+			if (!changes) throw new Error("It differs in more than values.");
+			return { next: next, changes: changes };
+		};
+		const put = (changes) => {
+			for (const [name, value] of Object.entries(changes)) {
+				const part = input_of(document, name);
+				if (part.type === "logic_bus_input") part.values.value = value;
+				else part.values.on = Boolean(value);
+			}
+		};
+		self.apply = (list) => send({ type: "values", changes: list });
+		self.change = (work) => {
+			work(document);
+			const { next, changes } = compared();
+			self.apply(changes);
+			compiled = next;
+		};
+		self.set = (changes) => self.change(() => put(changes));
+		self.changes = (changes) => {
+			put(changes);
+			const { next, changes: list } = compared();
+			compiled = next;
+			return list;
+		};
+		self.poke = (word, value) => {
+			const words = memories.blank({ words: word + 1, start: null });
+			if (value !== null) [words.values[word], words.known[word]] = [value, 1];
+			self.apply(memories.pokes(lanes, words, [word]));
+		};
+		self.go = (seconds, slice = Infinity) => {
+			self.written.clear();
+			self.read.clear();
+			const until = self.message.now + seconds;
+			do self.message = send({ type: "advance", until: Math.min(until, self.message.now + slice), budget: Infinity });
+			while (self.message.now < until && !self.message.failure);
+		};
+		self.value_at = (x, y, base = "hex") => buses.format(circuit.bit_values(circuit.probe_terms(compiled, { id: 'P', x: x, y: y }).bits, self.message), base);
+		self.value = (net, base) => {
+			for (const part of document.parts)
+				if (part.type === "net_label" && part.name === net) return self.value_at(part.x, part.y, base);
+			return null;
+		};
+		self.message = send({ type: "load", netlist: compiled.netlist, options: document.settings.options, max_step: max_step, probes: [], limits: [] });
+		self.answer = lanes ? send({ type: "memory", lanes: lanes }) : null;
+		return self;
+	};
+
 	// An example by its id, opened: { document, words }, words what its description and its notes say.
 	const example = (id) => {
 		for (const one of circuit.examples) {
@@ -280,7 +373,7 @@ function tools(lookup) {
 		throw new Error("There is no example " + id + '.');
 	};
 
-	return { check: check, same: same, near: near, says: says, board: board, label: label, simulate: simulate, value_at: value_at, volts_at: volts_at, drawn: drawn, define: define, stand: stand, example: example };
+	return { check: check, same: same, near: near, says: says, board: board, label: label, simulate: simulate, value_at: value_at, volts_at: volts_at, drawn: drawn, define: define, stand: stand, session: session, part_of: part_of, example: example };
 }
 
 // The ports of a gate with two inputs, and a transistor from its gate, drain and source, for define.

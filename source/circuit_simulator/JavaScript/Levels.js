@@ -218,6 +218,8 @@ class Levels {
 			const ports = [];
 			for (const { port, name } of Blocks.pins(block)) ports.push([port, name]);
 			from = [block.behavior || '', ports];
+			// So does what is in its memories, where those inside it have it.
+			if (block.memories) from.push(block.memories);
 		}
 		return GateBlocks.hash(JSON.stringify([this.#version, GateBlocks.print(project, block, known), key, from]));
 	}

@@ -64,12 +64,16 @@
 	VOL while that one goes in, and IOS into a short circuit to ground. What an output gives and what the supply draws hold at the supply that a
 	line "at" above them says, else at the family's usual one (Families.js).
 
+	What is in a memory when the power comes on is the text's, or what the instance gives it (roadmap step 7.3; Memories.js): contents, { a memory's name: [[address, values]] },
+	runs of words, each at its first address; the others are as the text has them. New contents while it runs (refill) are written into the words where they differ from those before,
+	as if a programmer had them for a moment. One memory of a machine can be watched: then it lists the words that are read and written.
+
 	A program (read): { slots, inputs, outputs, registers, memories, edges, level, delays, conditions, limits, supplies, family, loads,
 	drives, current, names }, closures and plain data, the same for all instances. slots: [{ name, kind, width, high, start }], kind "in", "out", "register" or "name"; a
 	pin that works both ways has two. inputs and outputs: [{ slot, bit, pin, name }], one for each bit of the pins, in the pins' order, the
 	lowest bit first. edges: the pins that some on waits for, [{ slot, rising, body, writes }], writes: Map(a register's slot -> the bits of it that the on can give a value). delays: [{ from, to, when, list }], the places of inputs and
 	outputs, that of its condition in conditions, [{ text, run }], or null, and for each supply (supplies; one entry without any) { rise, fall,
-	on_high, on_low, off_high, off_low }, those that are given, each [typical, maximum]. limits: [{ rule, pins, at, level, list }]. loads: [{ pins, points }], the current into those inputs at some voltages,
+	on_high, on_low, off_high, off_low }, those that are given, each [typical, maximum]. limits: [{ rule, pins, at, level, list, alone }], alone: those of a hold time's pins that have no setup time before that edge. loads: [{ pins, points }], the current into those inputs at some voltages,
 	[[volts, amperes]]; drives: [{ pins, high, low, short, supply, line }], the current out of those outputs while they are high, and into them while they are low;
 	current: { typical, maximum, supply }; supply: the voltage it is for, or null. names: whether an on uses a name of its own.
 */
@@ -1024,6 +1028,20 @@ class Behavior {
 			for (const { list: given, line } of program[list])
 				if (given.includes(null)) this.#wrong(line, "This time is not given at each of the supplies: " + this.#volts(program.supplies) + '.');
 		}
+		for (const limit of program.limits)
+			if (limit.rule === "hold") limit.alone = this.#without_setup(program.limits, limit);
+	}
+
+	// The pins of a hold time that have no setup time before the same edge.
+	static #without_setup(limits, { pins, at }) {
+		const early = new Set();
+		for (const { rule, pins: others, at: edge } of limits)
+			if (rule === "setup" && edge.input === at.input && edge.rising === at.rising)
+				for (const pin of others) early.add(pin);
+		const alone = [];
+		for (const pin of pins)
+			if (!early.has(pin)) alone.push(pin);
+		return alone;
 	}
 
 	static #volts(supplies) {
@@ -1106,6 +1124,13 @@ class BehaviorMachine {
 
 	/////////// Helpers
 
+	// The first of a setup time's moves (#pulses) after a moment that an input had a part in, or null.
+	static #first_move(moves, input, since) {
+		for (const move of moves || [])
+			if (move.at > since && move.inputs.includes(input)) return move;
+		return null;
+	}
+
 	// The pins of a list of rules that they broke.
 	static #pins_of(broken) {
 		const pins = [];
@@ -1133,6 +1158,11 @@ class BehaviorMachine {
 	moved = false;
 	// The input bits that moved, of the last run.
 	stirred = [];
+	// The memory that is watched, by its place in the program, or -1 for none; of its words, those that what holds at all times reads now, those that an edge has read, and those that something was written into, each once.
+	watched = -1;
+	reading = new Set();
+	fetched = new Set();
+	written = new Set();
 
 	#program = null;
 	#memories = [];
@@ -1155,8 +1185,16 @@ class BehaviorMachine {
 	#clocked = [];
 	// Whether the registers are only tried out, and no word is written.
 	#trial = false;
-	// For each limit that is a pulse's: the registers before it began, and the words written since, [memory, word, value, unknown].
+	/*
+		For each limit that is a pulse's: the registers before it began, and the words written since, as they were before, [memory, word, value, unknown].
+		For each hold time: when its edge was, the levels before that, the pins that moved too shortly before it (run, late), and those that moved too soon after it.
+		For each setup time before an edge that no on waits for: the moves of its pins, as long as such an edge could come too soon after them, each as a pulse, [{ at, inputs, registers, undone }].
+	*/
 	#pulses = [];
+	// For each slot, the bits that no on gives a value.
+	#latched = null;
+	// Whether the on of an edge runs.
+	#on_edge = false;
 
 
 	/////////// APIs
@@ -1177,11 +1215,14 @@ class BehaviorMachine {
 			while (program.inputs[clock].slot !== slot) clock++;
 			this.#clock.push(clock);
 		}
+		this.#latched = new Int32Array(count).fill(-1);
+		for (const { writes } of program.edges)
+			for (const [slot, mask] of writes) this.#latched[slot] &= ~mask;
 	}
 
-	// The power comes on: the registers and the memories have what they start with, or nothing known.
-	start() {
-		const { slots, registers, memories, edges, limits } = this.#program;
+	// The power comes on: the registers and the memories have what they start with, or nothing known. contents: what the instance gives its memories (see the header of this file), or null.
+	start(contents = null) {
+		const { slots, registers, edges, limits } = this.#program;
 		this.values.fill(0);
 		this.opens.fill(0);
 		for (const [slot, { width }] of slots.entries()) this.unknowns[slot] = Behavior.mask(width);
@@ -1191,11 +1232,7 @@ class BehaviorMachine {
 			this.values[slot] = start & Behavior.mask(width);
 			this.unknowns[slot] = 0;
 		}
-		for (const [index, { values, unknowns }] of this.#memories.entries()) {
-			const { width, start } = memories[index];
-			values.fill(start === null ? 0 : start & Behavior.mask(width));
-			unknowns.fill(start === null ? Behavior.mask(width) : 0);
-		}
+		for (const [index, memory] of this.#memories.entries()) this.#fill(index, contents, memory);
 		this.#levels.fill(0);
 		this.#sure.fill(0);
 		this.#changed.fill(-Infinity);
@@ -1208,7 +1245,11 @@ class BehaviorMachine {
 			this.#clocked.push({ registers: null, levels: null, at: -Infinity });
 		}
 		this.#pulses = [];
-		for (const { rule } of limits) this.#pulses.push(rule === "width" ? { registers: null, undone: [] } : { at: -Infinity });
+		for (const { rule, at } of limits) {
+			if (rule === "width") this.#pulses.push({ registers: null, undone: [] });
+			else if (rule === "hold") this.#pulses.push({ at: -Infinity, past: null, late: null, moved: [] });
+			else this.#pulses.push({ moves: rule === "setup" && !this.#clocks(at.input, at.rising ? 3 : 2) ? [] : null });
+		}
 	}
 
 	// The pins as the logic starts with them, from which edges are told: none has been one yet.
@@ -1218,6 +1259,51 @@ class BehaviorMachine {
 		for (const [input, level] of levels.entries()) this.#sure[input] = level > 1 ? level : 0;
 		this.#hold();
 		for (let index = 0; index < this.#kept.length; index++) this.#kept[index] = { registers: this.#registers(), given: levels[this.#clock[index]] < 2 ? this.#edge(index, levels, [], true) : null };
+	}
+
+	// Its memories get other contents while it runs, those before being before: the words where the two differ, and what reads them is worked out again. Every other word keeps what it has.
+	refill(contents, before) {
+		for (const [index, { values, unknowns }] of this.#memories.entries()) {
+			const count = values.length;
+			const then = { values: new Int32Array(count), unknowns: new Int32Array(count) };
+			const now = { values: new Int32Array(count), unknowns: new Int32Array(count) };
+			this.#fill(index, before, then);
+			this.#fill(index, contents, now);
+			for (let word = 0; word < count; word++) {
+				if (then.values[word] === now.values[word] && then.unknowns[word] === now.unknowns[word]) continue;
+				values[word] = now.values[word];
+				unknowns[word] = now.unknowns[word];
+				if (index === this.watched) this.written.add(word);
+			}
+		}
+		this.#hold();
+	}
+
+	// Single words get a value by hand while it runs, whatever is in them: [[a memory's name, address, value]], null for what the text starts them with; and what reads them is worked out again.
+	poke(words) {
+		for (const [name, word, value] of words) {
+			const index = this.place(name);
+			if (index < 0 || !(word >= 0 && word < this.#memories[index].values.length)) continue;
+			const { width, start } = this.#program.memories[index];
+			const given = value === null ? start : value;
+			this.#memories[index].values[word] = given & Behavior.mask(width);
+			this.#memories[index].unknowns[word] = given === null ? Behavior.mask(width) : 0;
+			if (index === this.watched) this.written.add(word);
+		}
+		this.#hold();
+	}
+
+	// The place of a memory in the program, by its name, or -1.
+	place(name) {
+		const { memories } = this.#program;
+		for (const [index, memory] of memories.entries())
+			if (memory.name === name) return index;
+		return -1;
+	}
+
+	// What is in a memory, by its place: { values, unknowns }, the bits of each word that are 1 and those that nobody knows. The machine's own arrays, to be read only.
+	memory(index) {
+		return this.#memories[index];
 	}
 
 	/*
@@ -1246,7 +1332,7 @@ class BehaviorMachine {
 		}
 		// When a pin that is at a sure level now left the one before it, at the earliest: one that was unknown on its way may have done so ever since.
 		const earliest = (input) => past[input] < 2 ? this.#left[input] : times[input];
-		for (const [index, { rule, pins, at, level }] of rules.entries()) {
+		for (const [index, { rule, pins, at, level, alone }] of rules.entries()) {
 			const limit = limits[index];
 			if (rule === "width") {
 				for (const input of pins) {
@@ -1261,17 +1347,21 @@ class BehaviorMachine {
 			}
 			const [there, was] = [levels[at.input], sure[at.input]];
 			const edge = this.stirred.includes(at.input) && there === (at.rising ? 3 : 2) && was === (at.rising ? 2 : 3);
-			if (edge) this.#pulses[index].at = times[at.input];
 			if (rule === "hold") {
-				// The edge that it holds after may be older, or this very moment, when the setup time says it.
-				if (edge) continue;
-				const since = this.#pulses[index].at;
-				for (const input of pins) {
-					if (!this.stirred.includes(input) || !(times[input] - since < limit)) continue;
-					doubted.push({ at: at, input: input, told: [rule, input, times[input] - since, limit] });
+				const pulse = this.#pulses[index];
+				if (edge) {
+					Object.assign(pulse, { at: times[at.input], past: past, late: late });
+					pulse.moved.length = 0;
+				}
+				// The edge that it holds after may be older, or this very moment, when a setup time says it where there is one.
+				for (const input of edge ? alone : pins) {
+					if (!this.stirred.includes(input) || !(times[input] - pulse.at < limit)) continue;
+					doubted.push({ at: at, input: input, moved: pulse.moved, told: [rule, input, times[input] - pulse.at, limit] });
 				}
 				continue;
 			}
+			const { moves } = this.#pulses[index];
+			if (moves) this.#note_move(moves, pins, times, limit, before);
 			if (!edge) continue;
 			for (const input of pins) {
 				if (level !== null && levels[input] !== level + 2) continue;
@@ -1282,7 +1372,7 @@ class BehaviorMachine {
 				if (rule === "setup" && lasted === 0 && this.#clocks(input, levels[input])) continue;
 				const list = rule === "removal" ? unsure : late;
 				if (!list.has(at.input)) list.set(at.input, []);
-				list.get(at.input).push({ input: input, told: [rule, input, lasted, limit] });
+				list.get(at.input).push({ input: input, move: BehaviorMachine.#first_move(moves, input, earliest(at.input) - limit), told: [rule, input, lasted, limit] });
 			}
 		}
 		for (const input of this.stirred) {
@@ -1291,12 +1381,20 @@ class BehaviorMachine {
 			this.#sure[input] = levels[input];
 		}
 		this.#levels.set(levels);
-		// A pin that moved too close to an edge that no on waits for, as a memory's write: what the edge ends or begins is unknown.
+		// A pin that moved too close to an edge that no on waits for, as a memory's write: what the edge ends or begins is unknown, and whether the move did anything before it.
 		for (const [clock, found] of late) {
 			if (this.#clocks(clock, levels[clock])) continue;
-			for (const { input, told } of found)
-				if (this.#blur(levels, past, clock, [input])) warn(...told);
-			if (found.length > 1) this.#blur(levels, past, clock, BehaviorMachine.#pins_of(found));
+			let alone = false;
+			for (const { input, move, told } of found) {
+				const blurred = this.#blur([past, [input]], [levels, [input]]);
+				if (!(move && this.#either_way(move, this.#latched)) && !blurred) continue;
+				alone = true;
+				warn(...told);
+			}
+			const all = BehaviorMachine.#pins_of(found);
+			if (all.length < 2 || !this.#blur([past, all], [levels, all]) || alone) continue;
+			// Only together do they matter.
+			for (const { told } of found) warn(...told);
 		}
 		this.#put_levels(levels);
 		// What each edge gives is worked out for all that are at this moment, before any register gets it.
@@ -1326,6 +1424,11 @@ class BehaviorMachine {
 						found = true;
 						warn(...told);
 					}
+					if (!found && pins.length > 1 && this.#differs(steady, this.#edge(index, levels, BehaviorMachine.#pins_of(pins), false, from))) {
+						// Only together do they matter.
+						found = true;
+						for (const { told } of pins) warn(...told);
+					}
 					// What the edge did not read may have undone it, as a clear that was let go meanwhile.
 					for (const { input, told } of found ? [] : pins)
 						if (told[0] === "between" && this.#undoes(levels, input, steady)) warn(...told);
@@ -1347,8 +1450,10 @@ class BehaviorMachine {
 		this.#hold();
 		if (doubted.length || short.length) {
 			const [, sure_before] = this.#registers();
-			for (const { at, input, told } of doubted)
+			for (const { at, input, moved, told } of doubted) {
+				moved.push(input);
 				if (this.#moved_after(levels, at, input)) warn(...told);
+			}
 			for (const { pulse, told } of short)
 				if (this.#either_way(pulse)) warn(...told);
 			this.#doubted(sure_before);
@@ -1419,6 +1524,7 @@ class BehaviorMachine {
 		const all = Behavior.mask(this.#program.memories[memory].width);
 		if (!at_unknown) {
 			const known = at >>> 0 < values.length;
+			if (known && memory === this.watched && !this.dry && !this.#trial) (this.#on_edge ? this.fetched : this.reading).add(at);
 			this.value = known ? values[at] : 0;
 			this.unknown = known ? unknowns[at] : all;
 			return;
@@ -1442,6 +1548,19 @@ class BehaviorMachine {
 
 
 	/////////// Helpers
+
+	// Puts into { values, unknowns } what a memory has when the power comes on: what the text gives each word, or nothing known, and the contents over it.
+	#fill(index, contents, { values, unknowns }) {
+		const { name, width, start } = this.#program.memories[index];
+		const all = Behavior.mask(width);
+		values.fill(start === null ? 0 : start & all);
+		unknowns.fill(start === null ? all : 0);
+		for (const [first, words] of contents && contents[name] || [])
+			for (let place = 0; place < words.length && first + place < values.length; place++) {
+				values[first + place] = words[place] & all;
+				unknowns[first + place] = 0;
+			}
+	}
 
 	#registers() {
 		return [this.values.slice(), this.unknowns.slice()];
@@ -1488,6 +1607,7 @@ class BehaviorMachine {
 		const { slots, registers, level } = this.#program;
 		for (let round = 0; ; round++) {
 			this.moved = false;
+			if (this.watched >= 0 && !this.dry && !this.#trial) this.reading.clear();
 			for (let slot = 0; slot < slots.length; slot++) {
 				const { kind, width } = slots[slot];
 				if (kind !== "out" && kind !== "name") continue;
@@ -1701,21 +1821,33 @@ class BehaviorMachine {
 		this.next_values.set(this.values);
 		this.next_unknowns.set(this.unknowns);
 		this.#writes = [];
+		this.#on_edge = true;
 		edges[index].body(this);
+		this.#on_edge = false;
 		if (late.length) this.#put_levels(levels);
 	}
 
-	// A pin moved too close to an edge of another that no on waits for: what holds on either side of it is worked out with the first one unknown. Returns whether that made anything unknown.
-	#blur(levels, past, clock, pins) {
+	/*
+		Pins moved too close to an edge of another that no on waits for: what holds on either side of it, each [the levels there, those pins], is worked out with them unknown.
+		All that this gives a value has it perhaps, or else what it has now: what surely has one, the edge's own two sides say. Returns whether that made anything unknown.
+	*/
+	#blur(...sides) {
 		const [, before] = this.#registers();
 		this.#blurred = false;
-		const seen = levels.slice();
-		for (const input of pins) seen[input] = Logic.unknown;
-		for (const level of [past[clock], levels[clock]]) {
-			seen[clock] = level;
+		this.#doubt++;
+		for (const [levels, pins] of sides) {
+			const [values, unknowns] = this.#registers();
+			const seen = levels.slice();
+			for (const input of pins) seen[input] = Logic.unknown;
 			this.#put_levels(seen);
 			this.#hold();
+			for (const slot of this.#program.registers) {
+				const doubt = unknowns[slot] | this.unknowns[slot] | values[slot] ^ this.values[slot];
+				this.values[slot] &= ~doubt;
+				this.unknowns[slot] = doubt;
+			}
 		}
+		this.#doubt--;
 		return this.#blurred || this.#more_unknown(before);
 	}
 
@@ -1726,9 +1858,22 @@ class BehaviorMachine {
 		return false;
 	}
 
-	// A pin moved in the hold time after an edge: what that edge did is worked out again with it unknown, and what depends on it is unknown now. Returns whether anything did.
+	/*
+		A pin moved in the hold time after an edge: what that edge did is worked out again with it unknown, and with it every other one that moved too close to that edge.
+		What depends on them is unknown now. Returns whether anything more is.
+	*/
 	#moved_after(levels, { input: clock, rising }, input) {
-		const { edges, inputs } = this.#program;
+		const { edges, inputs, limits } = this.#program;
+		const pins = new Set([input]);
+		let past = null;
+		for (const [index, { rule, at }] of limits.entries()) {
+			if (rule !== "hold" || at.input !== clock || at.rising !== rising) continue;
+			const { past: levels_then, late, moved } = this.#pulses[index];
+			past = levels_then;
+			for (const one of moved) pins.add(one);
+			for (const { input: one } of late.get(clock) || []) pins.add(one);
+		}
+		const close = Array.from(pins);
 		let found = false;
 		const [, was] = this.#registers();
 		this.#blurred = false;
@@ -1739,7 +1884,7 @@ class BehaviorMachine {
 			const { registers: before, levels: then } = this.#clocked[index];
 			this.#put_registers(before);
 			this.#put_levels(then);
-			this.#work_out(index, then, [input]);
+			this.#work_out(index, then, close);
 			this.#put_levels(levels);
 			this.#put_registers(now);
 			for (const [slot, mask] of edge.writes) {
@@ -1750,20 +1895,29 @@ class BehaviorMachine {
 			this.#writes = [];
 		}
 		if (found) return this.#blurred || this.#more_unknown(was);
-		const past = levels.slice();
-		past[clock] = rising ? 2 : 3;
-		const mattered = this.#blur(levels, past, clock, [input]);
+		const mattered = this.#blur([past, close], [levels, [input]]);
 		this.#put_levels(levels);
 		return mattered;
 	}
 
-	// Nobody knows whether a pulse counted: the registers and the words are as before it, or as now. Returns whether they differ.
-	#either_way({ registers, undone }) {
+	// Keeps what there was before pins of a setup time moved, and drops what is older than that time (#pulses).
+	#note_move(moves, pins, times, limit, before) {
+		const inputs = [];
+		for (const input of pins)
+			if (this.stirred.includes(input)) inputs.push(input);
+		if (!inputs.length) return;
+		const at = times[inputs[0]];
+		while (moves.length && !(at - moves[0].at < limit)) moves.shift();
+		moves.push({ at: at, inputs: inputs, registers: before, undone: [] });
+	}
+
+	// Nobody knows whether a pulse counted: the registers and the words are as before it, or as now. bits: of each register, those that this is about, or null for all. Returns whether they differ.
+	#either_way({ registers, undone }, bits = null) {
 		const [, before] = this.#registers();
 		this.#blurred = false;
 		if (registers) {
 			for (const slot of this.#program.registers) {
-				const doubt = this.unknowns[slot] | registers[1][slot] | this.values[slot] ^ registers[0][slot];
+				const doubt = this.unknowns[slot] | (registers[1][slot] | this.values[slot] ^ registers[0][slot]) & (bits ? bits[slot] : -1);
 				this.values[slot] &= ~doubt;
 				this.unknowns[slot] = doubt;
 			}
@@ -1779,12 +1933,14 @@ class BehaviorMachine {
 		for (let part = at_unknown; ; part = part - 1 & at_unknown) {
 			const word = (at | part) >>> 0;
 			if (word < values.length) {
+				if (memory === this.watched) this.written.add(word);
 				const hidden = (unsure ? unknown | unknowns[word] | value ^ values[word] : unknown) & all;
 				const next = value & ~hidden & all;
 				if (next !== values[word] || hidden !== unknowns[word]) {
 					if (hidden & ~unknowns[word]) this.#blurred = true;
 					for (const pulse of this.#pulses)
-						if (pulse.undone && pulse.undone.length < BehaviorMachine.#most_undone) pulse.undone.push([memory, word, values[word], unknowns[word]]);
+						for (const { undone } of pulse.moves || [pulse])
+							if (undone && undone.length < BehaviorMachine.#most_undone) undone.push([memory, word, values[word], unknowns[word]]);
 					values[word] = next;
 					unknowns[word] = hidden;
 					this.moved = true;

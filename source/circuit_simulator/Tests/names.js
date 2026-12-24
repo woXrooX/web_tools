@@ -172,7 +172,7 @@ function tests(lookup) {
 			id: "names_checks",
 			group: "Names",
 			title: "Checks of names, and names in messages",
-			about: "A marker that touches nothing is lone, and marked open; a part whose end reaches only a net label is left out, as open; labels of one name join two ends. Names that differ only in case or spaces, and ground's names on a net that is not ground, are warned about. A net's names show in compile's maps and at the end of Topology's messages.",
+			about: "A marker that touches nothing is lone, and marked open, but for a port with the name of a net or of a bit of its bus; a part whose end reaches only a net label is left out, as open; labels of one name join two ends. Names that differ only in case or spaces, and ground's names on a net that is not ground, are warned about. A net's names show in compile's maps and at the end of Topology's messages.",
 			run: () => {
 				const compile = (items) => circuit.compile(board(items));
 				const lone = compile([
@@ -208,6 +208,11 @@ function tests(lookup) {
 					{ id: "PWR1", type: "power", x: 0, y: 0, name: "+5V" }, { id: "LBL1", type: "net_label", x: 0, y: 0, rotation: 2, name: "VIN" }, { id: "R1", type: "resistor", x: 0, y: 0, rotation: 0 }, { id: "GND2", type: "ground", x: 4, y: 0 }
 				]);
 				const node_texts = circuit.node_texts(two);
+				// The sheet of a block: port A beside a net of that name, D[1..0] beside a net named D0, and Y beside none.
+				const ports = compile([
+					{ id: "PORT1", type: "port", x: 40, y: 0, name: 'A' }, { id: "PORT2", type: "port", x: 40, y: 4, name: "D[1..0]" }, { id: "PORT3", type: "port", x: 40, y: 8, name: 'Y' }, { id: "LBL3", type: "net_label", x: 50, y: 8, name: 'Y' },
+					{ id: "R1", type: "resistor", x: 0, y: 0 }, { id: "LBL1", type: "net_label", x: 0, y: 0, rotation: 2, name: 'A' }, { id: "LBL2", type: "net_label", x: 4, y: 0, name: "D0" }
+				]);
 				const floating = board([
 					{ id: "V1", type: "dc_voltage", x: 0, y: 0, rotation: 1 }, { id: "GND1", type: "ground", x: 0, y: 4 },
 					{ id: "C1", type: "capacitor", x: 0, y: 0 }, { id: "LBL1", type: "net_label", x: 4, y: 0, name: "MID" },
@@ -217,6 +222,7 @@ function tests(lookup) {
 				return [
 					same("Lone markers: touching nothing", lone.lone.join(' '), "LBL1 GND1 PWR1"),
 					same("A lone label's open mark", open, "0,0"),
+					same("A port that a net has the name of, and one that none has", ports.lone.join(' '), "PORT3 LBL3"),
 					same("R1 and R2 ending on labels A and B: both left out", apart.open_parts.join(' '), "R1 R2"),
 					same("Labels both named A: R1 and R2 on one node", joined.open_parts.join(' ') || "none", "none"),
 					check("Labels both named A: the same node", joined.node_of.get(circuit.key(4, 0)) > 0 && joined.node_of.get(circuit.key(4, 0)) === joined.node_of.get(circuit.key(10, 0)), joined.node_of.get(circuit.key(4, 0)) + " and " + joined.node_of.get(circuit.key(10, 0)), "the same node"),

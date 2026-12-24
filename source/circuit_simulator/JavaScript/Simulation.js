@@ -9,6 +9,7 @@
 	values { changes, waits }: elements take new values, a breakpoint at the same moment (roadmap step 2.6): changes as Engine.changes gives them, applied by Engine.set_values.
 	probes { probes }: the probed nodes changed; from now on every accepted point records these.
 	clock { source }: which clock's edges are counted from now on (roadmap step 7.2), as Clocks.source gives one, or null for none: { edge, bit } or { edge, terms, supply, low, high }. edge: 1 to count its rises, 0 its falls. bit: a net of logic or one with a voltage, as Bridges.bit reads it. terms: a voltage, a sum as a probe's; it is 1 from high and 0 up to low, parts of the voltage that supply sums up, or volts where supply is null. Between the two it is what it was.
+	memory { lanes }: the memory to watch from now on (roadmap step 7.3), or null for none: [{ id, name }], the blocks that hold it, by their ids in the netlist, and the name that it has in each one's behavior. It is answered with { type: "memory", generation, memory }, memory as in a snapshot, with every word; so the same one again asks for all of them.
 	limits { limits }: other ratings to watch, or the same ones again after a damaged part was replaced: each starts afresh from the next time point (#watch), after the changes that wait.
 	sweep { id, plan }, measure { id, plan } and timing { id, plan }: a DC sweep (roadmap step 3.3, Sweep.run), a gate's
 	measurements (roadmap step 6.2, GateTest.measure) and one step of making its timing tables (roadmap step 6.4,
@@ -17,15 +18,16 @@
 	LevelTest.run), and a stretch of a block's test vectors (roadmap step 6.8, LevelTest.play), the same way.
 	validate: runs every validation test (Validation.js). Reference.js must be loaded first.
 	unload: drops the engine.
-	load and advance answer with a snapshot, validate with its results, the others with nothing.
+	load and advance answer with a snapshot, memory with what is in it, validate with its results, the others with nothing.
 
 	A snapshot is plain data, cheap to send between threads, since its arrays are transferred rather than copied:
-	{ type: "snapshot", generation, command, now, failure, voltages, measurements, logic, clock, sample_times, sample_values, probe_ids, changes, passed, stats }.
+	{ type: "snapshot", generation, command, now, failure, voltages, measurements, logic, clock, memory, sample_times, sample_values, probe_ids, changes, passed, stats }.
 	now: circuit time, in seconds. failure: null, or the engine's { ok: false, message, unknown, time } once it has stopped; then voltages and measurements are empty, but the points solved before the failure are still sent.
 	voltages: Float64Array, the voltage of every node, ground (node 0) first.
 	measurements: Float64Array, three numbers per netlist element, in netlist order: its voltage, current and power (Devices.js); then one more per element, in the same order: second, the current into a transistor's base (roadmap step 4.3), 0 for any other.
 	logic: null, or, for a circuit with gate-level parts (roadmap step 6.3), { nets, warnings, floating, stats }: nets, Uint8Array, the value of every logic net (Logic.values); warnings, the timing rules broken since the last snapshot (Logic.warnings); floating, the bridges' ids whose wire nothing holds (Bridges.js); stats, Logic.stats.
 	clock: null, or { level, count, last, period, rested }: the clock's level, 1, 0 or null for one that is not known; the edges counted since the operating point, or since the clock was chosen, but for one at now itself, which has done nothing yet and is counted from the next snapshot on; the time of the last one and the time between the last two, in seconds, each null before there is one; rested, whether a run of a number of clocks has ended.
+	memory: null, or the watched memory, for each of its lanes { whole, values, unknowns, written, read, reading }: written, read and reading, the addresses that something was written to and that were read since the last snapshot, and those that are being read (Logic.take_memory); values and unknowns, the bits that are 1 and those that nobody knows, of every word where whole is true, else of those in written, in its order.
 	sample_times and sample_values: every accepted time point since the last snapshot, each with what every probe reads, in probe_ids order (NaN for a probe that reads nothing): the sum of its terms, in order, as Circuit.probe_value adds them from a snapshot, so the two agree to the bit. A probe of logic reads 0, 1, or 0.5 while it is neither, and a bus its number, NaN while a bit is neither. Its changes have points of their own, two each: the old value one picosecond before, and the new one at the change's exact time; there the other probes are on the line between the analog engine's points.
 	changes: every change of the logic that the probes read since the last snapshot (roadmap step 6.8, Signals.js), and first the value each bit had to begin with, as four lists of one length: times, in seconds, as the logic gave them, which may be a little past now; probes, places in probe_ids; bits, a bus's bit from 0, the least significant; values, places in Logic.values.
 	passed: the ratings passed since the last snapshot (roadmap step 5.3), each once: [{ part, index, value, time, steady }], part and index as in limits, value what was reached, or its average over the rating's window, steady when it was so at the operating point.
@@ -41,6 +43,13 @@ class Simulation {
 
 
 	/////////// Helpers
+
+	// The arrays of a watched memory's lanes, to be transferred.
+	static #buffers(memory) {
+		const buffers = [];
+		for (const { values, unknowns, written, read, reading } of memory || []) buffers.push(values.buffer, unknowns.buffer, written.buffer, read.buffer, reading.buffer);
+		return buffers;
+	}
 
 	// A value of the logic as a clock's level.
 	static #known(value) {
@@ -86,6 +95,8 @@ class Simulation {
 	// The ratings watched (roadmap step 5.3), each with its state (#armed), and those passed since the last snapshot.
 	#limits = [];
 	#passed = [];
+	// The lanes of the memory that is watched (roadmap step 7.3), or null.
+	#memory = null;
 
 
 	/////////// APIs
@@ -111,6 +122,12 @@ class Simulation {
 		if (command.type === "clock") {
 			this.#follow(command.source);
 			return null;
+		}
+		if (command.type === "memory") {
+			// The one that is watched already goes on being so, and what happened to it since the last snapshot is told.
+			if (JSON.stringify(command.lanes) !== JSON.stringify(this.#memory)) this.#watch_memory(command.lanes);
+			const memory = this.#words(true);
+			return { message: { type: "memory", generation: command.generation, memory: memory }, transfer: Simulation.#buffers(memory) };
 		}
 		if (command.type === "limits") {
 			if (this.#waiting.length) this.#waiting.push(Object.assign({}, this.#waiting[this.#waiting.length - 1], { command: command }));
@@ -142,6 +159,7 @@ class Simulation {
 			this.#limits = [];
 			this.#passed = [];
 			this.#clock = null;
+			this.#memory = null;
 			return null;
 		}
 		throw new Error("Unknown command: " + command.type + '.');
@@ -157,6 +175,7 @@ class Simulation {
 		this.#waiting = [];
 		this.#clock = null;
 		this.#target = null;
+		this.#memory = null;
 		this.failure = null;
 		this.engine = null;
 		const started = performance.now();
@@ -295,6 +314,36 @@ class Simulation {
 
 	get #rested() {
 		return this.engine.now >= this.engine.stop;
+	}
+
+	// ---- the memory (roadmap step 7.3) ----
+
+	// Watches these lanes from now on, and none of those before. One that is not in the circuit any more leaves nothing to watch.
+	#watch_memory(lanes) {
+		const { engine } = this;
+		const logic = engine && engine.coupling && !this.failure ? engine.coupling.logic : null;
+		for (const { id } of logic && this.#memory ? this.#memory : []) logic.watch_memory(id, null);
+		this.#memory = null;
+		if (!logic || !lanes) return;
+		for (const { id, name } of lanes)
+			if (!logic.watch_memory(id, name)) return;
+		this.#memory = lanes;
+	}
+
+	// The watched memory as a snapshot has it (see the header), with every word or those that were written; null for none.
+	#words(whole) {
+		if (!this.#memory || this.failure) return null;
+		const lanes = [];
+		for (const { id } of this.#memory) {
+			const { values, unknowns, written, read, reading } = this.engine.coupling.logic.take_memory(id);
+			const lane = { whole: whole, values: whole ? values.slice() : new Int32Array(written.length), unknowns: whole ? unknowns.slice() : new Int32Array(written.length), written: written, read: read, reading: reading };
+			for (let index = 0; index < (whole ? 0 : written.length); index++) {
+				lane.values[index] = values[written[index]];
+				lane.unknowns[index] = unknowns[written[index]];
+			}
+			lanes.push(lane);
+		}
+		return lanes;
 	}
 
 	// The probes from now on, without points yet, running once the circuit has its operating point: each a sum (see load in the header), one given by its node reads that node's voltage; or bits, whose nets the logic watches.
@@ -492,10 +541,12 @@ class Simulation {
 		const stats = engine ? Object.assign({}, engine.stats, { unknowns: engine.unknowns, matrix: engine.matrix.stats, compute_ms: this.#compute_ms }) : null;
 		const probe_ids = [];
 		for (const probe of this.#probes) probe_ids.push(probe.id);
-		const message = { type: "snapshot", generation: command.generation, command: command.type, now: engine ? engine.now : 0, failure: this.failure, voltages: voltages, measurements: measurements, logic: logic, clock: clock, sample_times: sample_times, sample_values: sample_values, probe_ids: probe_ids, changes: changes, passed: this.#passed, stats: stats };
+		const memory = this.#words(false);
+		const message = { type: "snapshot", generation: command.generation, command: command.type, now: engine ? engine.now : 0, failure: this.failure, voltages: voltages, measurements: measurements, logic: logic, clock: clock, memory: memory, sample_times: sample_times, sample_values: sample_values, probe_ids: probe_ids, changes: changes, passed: this.#passed, stats: stats };
 		this.#passed = [];
 		const transfer = [voltages.buffer, measurements.buffer, sample_times.buffer, sample_values.buffer, changes.times.buffer, changes.probes.buffer, changes.bits.buffer, changes.values.buffer];
 		if (logic) transfer.push(logic.nets.buffer);
+		transfer.push(...Simulation.#buffers(memory));
 		return { message: message, transfer: transfer };
 	}
 }

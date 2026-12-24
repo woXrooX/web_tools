@@ -13,7 +13,7 @@
 	The breadboard (roadmap step 5.1): the holes of every part type as their names read back, the pins that go with the first one, a resistor's
 	bands; and the panels of a jumper, a breadboard and one of its strips.
 	An instance of a block (roadmap steps 6.7 to 6.9): the levels it can run at and how each stands, its behavior, its test vectors, and a chip's
-	pins by number.
+	pins by number; since step 7.3 its memories, as it runs them now.
 	Where the readings sit on the screen, at 1280 × 720 and 390 × 844, is a browser's to measure (MANUAL TESTS).
 	Each test returns checks in the validation tests' shape, { label, value, limit, unit, passed }.
 */
@@ -61,7 +61,7 @@ function tests(lookup) {
 	const describe = (document, ids) => panel.describe(document, new Set(ids), circuit.compile(document));
 	const kinds = (sections) => sections.map((section) => section.kind).join(", ");
 	// Where each kind of section may come, in the panel's order; a panel's ranks never go down.
-	const rank = { damage: 0, selected: 0, live: 0, facts: 0, values: 1, name: 1, text: 1, line: 1, holes: 1, probes: 1, lead: 1, trace: 1, replace: 2, fold: 3 };
+	const rank = { damage: 0, selected: 0, live: 0, facts: 0, values: 1, name: 1, text: 1, line: 1, holes: 1, probes: 1, lead: 1, trace: 1, block: 1, gate: 1, level: 1, behavior: 1, vectors: 1, memory: 1, inside: 1, replace: 2, fold: 3 };
 	const ordered = (sections) => sections.every((section, index) => index === 0 || rank[sections[index - 1].kind] <= rank[section.kind]);
 
 	/*
@@ -375,7 +375,7 @@ function tests(lookup) {
 				};
 				const expected = { cmos_transmission: "Transistors*, Switches, Gate level!", rtl_nor: "Transistors*, Gate level", dtl_nand: "Transistors*, Gate level", "74f189": "Behavior*", "28c16": "Behavior*", sram_cell: "Transistors*, Switches, Gate level!", clock_module: "As drawn*, Gate level!" };
 				for (const id of ["cmos_full_adder", "cmos_d_latch", "cmos_d_flipflop"]) expected[id] = "Transistors*, Switches, Gate level!, Behavior";
-				const modules = lookup("Modules").types();
+				const modules = lookup("Modules").types().concat(lookup("ComputerModules").types());
 				let chips = 0;
 				const wrong = [];
 				for (const type of blocks.library_types()) {
@@ -396,7 +396,7 @@ function tests(lookup) {
 					if (Boolean(sections.behavior.text) !== wanted.includes("Behavior") || sections.behavior.problem) wrong.push(block.name + ": its behavior");
 					if (!(block.vectors ? /^\d+ rows\.$/ : /^None yet\.$/).test(sections.vectors.text) || sections.vectors.problem) wrong.push(block.name + ": " + sections.vectors.text);
 				}
-				checks.push(check(blocks.library_types().length + " blocks, " + chips + " of them chips, and " + modules.length + " for arithmetic, memory and clocks", !wrong.length, wrong[0] || "all as they should be", "all as they should be"));
+				checks.push(check(blocks.library_types().length + " blocks, " + chips + " of them chips, and " + modules.length + " of gates or chips", !wrong.length, wrong[0] || "all as they should be", "all as they should be"));
 
 				const document = circuit.empty();
 				const gate = placed(document, blocks.import(document, "library:cmos_transmission"));
@@ -436,6 +436,56 @@ function tests(lookup) {
 				for (const kind of Object.keys(by_kind(read, passive)))
 					if (["gate", "level", "behavior", "vectors"].includes(kind)) kinds_of.push(kind);
 				checks.push(same("A block without an output", kinds_of.join(", ") || "none of these", "none of these"));
+				return checks;
+			}
+		},
+		{
+			id: "panel_memories",
+			group: "Panel",
+			title: "An instance's memories, as it runs them now",
+			about: "Which memories the panel of an instance opens, and how it names them: the one of a chip, a block's own while it runs from its behavior and those of the chips inside while these run, chips side by side as the one that they make, and each by its path where there are several. A block without a memory has no such section. Its explanation is behind the ⓘ of the section, and it stands after the readings and before what the panel says of the block.",
+			run: () => {
+				const checks = [];
+				const shown = (document, part) => {
+					blocks.bind(document.blocks);
+					const sections = describe(document, [part.id]);
+					for (const section of sections) {
+						if (section.kind !== "memory") continue;
+						const rows = [];
+						for (const { key, label, text } of section.memories) rows.push(key + ": " + label + ", " + text);
+						return { sections: sections, section: section, text: section.heading + ": " + rows.join(' ') };
+					}
+					return { sections: sections, section: null, text: "none" };
+				};
+				const placed = (type) => {
+					const document = circuit.empty();
+					const given = blocks.import(document, "library:" + type);
+					blocks.bind(document.blocks);
+					const part = parts.create(given, 0, 0, document.parts);
+					document.parts.push(part);
+					return { document: document, part: part };
+				};
+				const expected = [
+					["28c16", null, "Memory: M: Open it, 2,048 words of 8 bits."],
+					["74f189", null, "Memory: M: Open it, 16 words of 4 bits."],
+					["ram", "behavior", "Memory: M: Open it, 4 words of 4 bits."],
+					["ram", null, "none"],
+					["computer_memory", null, "Memory: M: Open it, 16 words of 8 bits."],
+					["computer_memory", "behavior", "Memory: M: Open it, 16 words of 8 bits."],
+					["computer_control", null, "Memory: M: Open it, 2,048 words of 16 bits."],
+					["computer_output", null, "Memories: HUNDREDS_ROM: HUNDREDS_ROM, 2,048 words of 8 bits. TENS_ROM: TENS_ROM, 2,048 words of 8 bits. ONES_ROM: ONES_ROM, 2,048 words of 8 bits."],
+					["computer_alu", null, "none"],
+					["half_adder", null, "none"]
+				];
+				for (const [type, level, words] of expected) {
+					const { document, part } = placed(type);
+					if (level) part.level = level;
+					checks.push(same(blocks.library("library:" + type).name + (level ? ", from its " + level : ''), shown(document, part).text, words));
+				}
+				const { document, part } = placed("28c16");
+				const { sections, section } = shown(document, part);
+				checks.push(check("Where it stands", ordered(sections), kinds(sections), "after the readings"));
+				checks.push(check("Its explanation", section.info.key === "memory" && section.info.text.includes("when the power comes on") && section.info.text.includes("others of the same block have theirs"), section.info.text, "what is typed there, and whose it is"));
 				return checks;
 			}
 		},

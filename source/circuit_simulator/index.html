@@ -2006,6 +2006,529 @@
 		overflow: auto hidden;
 	}
 
+	/* ---------- the memories, the microcode and the program, in the bottom place (roadmap step 7.3) ---------- */
+
+	/* The setup at the left, the words at the right: the head with the columns' numbers stays, and each row has its place in the height of all of them (MemoryView.js). */
+	.memory_box .sweep_setup {
+		gap: 4px;
+	}
+
+	.memory_box .field_line select {
+		flex: 1 1 auto;
+		min-width: 0;
+	}
+
+	.panel .memory_places .field {
+		flex: 1 1 0;
+		grid-template-columns: 52px minmax(0, 1fr);
+	}
+
+	.panel .memory_now {
+		color: var(--ink);
+		font-variant-numeric: tabular-nums;
+	}
+
+	.memory_box button:disabled,
+	.computer_box button:disabled {
+		opacity: 0.4;
+		pointer-events: none;
+	}
+
+	.memory_grid {
+		position: relative;
+		flex: 1 1 auto;
+		min-width: 0;
+		min-height: 0;
+		overflow: hidden auto;
+		color: var(--ink_faint);
+		font-family: var(--mono);
+		font-size: 12.5px;
+		line-height: var(--row);
+	}
+
+	.memory_head {
+		position: sticky;
+		top: 0;
+		z-index: 2;
+		display: flex;
+		background: var(--surface);
+		font-size: 11.5px;
+	}
+
+	.memory_rows {
+		position: relative;
+	}
+
+	.memory_row {
+		position: absolute;
+		left: 0;
+		display: flex;
+		height: var(--row);
+	}
+
+	.memory_head > span,
+	.memory_row > span {
+		flex: none;
+		box-sizing: border-box;
+		width: var(--cell);
+		border-radius: var(--radius);
+		text-align: center;
+	}
+
+	.memory_head > .memory_address,
+	.memory_row > .memory_address {
+		width: var(--names);
+		color: var(--ink_faint);
+		font-size: 11.5px;
+		text-align: left;
+	}
+
+	.memory_head > .after_gap,
+	.memory_row > [data-gap] {
+		margin-left: var(--gap);
+	}
+
+	.memory_row > [data-word] {
+		cursor: text;
+	}
+
+	.memory_row > .given {
+		color: var(--ink_soft);
+	}
+
+	.memory_row > .changed {
+		color: var(--ink);
+		font-weight: 600;
+	}
+
+	.memory_row > .read {
+		box-shadow: inset 0 0 0 1px var(--line_strong);
+	}
+
+	.memory_row > .reading {
+		box-shadow: inset 0 0 0 1px var(--accent);
+	}
+
+	.memory_row > .written {
+		background: var(--accent);
+		color: var(--page);
+	}
+
+	/* The field over the word that is picked, of the same size. */
+	.panel input.memory_field {
+		position: absolute;
+		z-index: 1;
+		width: var(--cell);
+		height: var(--row);
+		padding: 0;
+		border: 0;
+		background: var(--raised);
+		color: var(--ink);
+		font-size: 12.5px;
+		text-align: center;
+	}
+
+	.panel input.memory_field:focus-visible {
+		outline-offset: -2px;
+	}
+
+	.panel input.memory_field[aria-invalid="true"] {
+		color: var(--danger);
+	}
+
+	.memory_line {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+	}
+
+	.panel .memory_line button {
+		flex: 0 1 auto;
+		padding: 0 10px;
+		background: var(--raised);
+	}
+
+	.panel .memory_line button.on {
+		background: var(--accent_wash);
+	}
+
+	/* The guided build: its steps, each with where it stands, and the one that is picked under them. Below 840 px the steps are a list to pick from, which leaves the sheet its room. */
+	.guide_box {
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+	}
+
+	.guide_steps {
+		display: flex;
+		flex-direction: column;
+		gap: 1px;
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+
+	body.narrow .guide_steps,
+	body:not(.narrow) .guide_pick {
+		display: none;
+	}
+
+	.panel .guide_step {
+		flex: none;
+		justify-content: flex-start;
+		gap: 8px;
+		width: 100%;
+		padding: 0 8px;
+		color: var(--ink_faint);
+		text-align: left;
+	}
+
+	.panel .guide_step.there {
+		color: var(--ink_soft);
+	}
+
+	.panel .guide_step[aria-current] {
+		background: var(--accent_wash);
+		color: var(--ink);
+	}
+
+	.guide_number {
+		width: 12px;
+		font-family: var(--mono);
+	}
+
+	.guide_step .label {
+		flex: 1 1 auto;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.guide_mark {
+		color: var(--ink_faint);
+		font-size: 11px;
+	}
+
+	.guide_head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+	}
+
+	.guide_head h3 {
+		margin: 0;
+		font-size: 14px;
+		font-weight: 600;
+	}
+
+	.guide_box p {
+		margin: 0;
+		color: var(--ink_soft);
+		font-size: 12.5px;
+		line-height: 1.5;
+	}
+
+	.guide_box .explain {
+		white-space: pre-line;
+	}
+
+	.guide_box .guide_parts {
+		color: var(--ink_faint);
+	}
+
+	.guide_box p.problem {
+		color: var(--danger);
+	}
+
+	.guide_actions {
+		flex-wrap: wrap;
+	}
+
+	/* In the sheet, what there is to do comes before what there is to read. */
+	body.narrow .guide_pick {
+		order: -3;
+	}
+
+	body.narrow .guide_actions {
+		order: -2;
+	}
+
+	body.narrow .guide_state {
+		order: -1;
+	}
+
+	.panel .guide_actions button {
+		flex: none;
+		padding: 0 12px;
+	}
+
+	/* The microcode and the program: the text at the left, each line with its number, what is made of it at the right. */
+	.computer_text {
+		display: flex;
+		flex: 0 0 40%;
+		min-width: 0;
+		min-height: 0;
+		padding: 4px 0;
+	}
+
+	.numbered_text {
+		display: flex;
+		flex: 1 1 auto;
+		min-width: 0;
+		min-height: 0;
+	}
+
+	.line_numbers {
+		display: flex;
+		flex: none;
+		flex-direction: column;
+		min-width: 34px;
+		padding: 7px 8px 24px 0;
+		overflow: hidden;
+		color: var(--ink_faint);
+		font-family: var(--mono);
+		font-size: 11px;
+		line-height: 18px;
+		text-align: right;
+	}
+
+	.line_numbers span {
+		flex: none;
+		padding-right: 4px;
+		border-radius: var(--radius);
+	}
+
+	.line_numbers .wrong {
+		color: var(--danger);
+		font-weight: 700;
+	}
+
+	.line_numbers .current {
+		background: var(--accent);
+		color: var(--page);
+	}
+
+	.panel .numbered_text textarea.code {
+		flex: 1 1 auto;
+		min-width: 0;
+		min-height: 0;
+		padding: 7px 8px;
+		line-height: 18px;
+		resize: none;
+	}
+
+	.computer_places {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 4px;
+	}
+
+	.computer_places select,
+	.computer_box .test_bar > select {
+		width: auto;
+		max-width: 240px;
+	}
+
+	.computer_box .test_bar > select {
+		max-width: 124px;
+	}
+
+	.bar_label {
+		color: var(--ink_faint);
+		font-size: 11.5px;
+	}
+
+	.panel .computer_box .test_bar button:not(.info) {
+		padding: 0 10px;
+	}
+
+	.computer_now {
+		color: var(--ink);
+		font-size: 11.5px;
+		font-variant-numeric: tabular-nums;
+	}
+
+	.computer_box .test_bar > div {
+		flex: 1 1 100%;
+	}
+
+	.computer_box .test_bar > div:empty {
+		display: none;
+	}
+
+	.computer_mistakes {
+		display: flex;
+		flex-direction: column;
+		max-height: 96px;
+		overflow: auto;
+	}
+
+	.panel .computer_box .computer_mistakes button.link {
+		padding: 2px 0;
+		color: var(--danger);
+		font-size: 11.5px;
+		text-align: left;
+	}
+
+	/* The signals' names stand on end over their columns; the instructions' stay at the left as the table goes sideways. */
+	.microcode_table table {
+		border-collapse: separate;
+		border-spacing: 0;
+	}
+
+	.microcode_table .signal {
+		z-index: 1;
+		height: 96px;
+		padding: 4px 0;
+		vertical-align: bottom;
+	}
+
+	.microcode_table .signal span {
+		display: inline-block;
+		font-size: 10.5px;
+		transform: rotate(180deg);
+		writing-mode: vertical-rl;
+	}
+
+	.microcode_table th {
+		text-align: left;
+		vertical-align: bottom;
+	}
+
+	.microcode_table tbody th {
+		top: auto;
+		vertical-align: middle;
+	}
+
+	.microcode_table .name {
+		left: 0;
+		z-index: 1;
+		min-width: 152px;
+		color: var(--ink);
+	}
+
+	.microcode_table thead .name {
+		z-index: 2;
+		color: var(--ink_faint);
+	}
+
+	.microcode_table tbody .step {
+		color: var(--ink_soft);
+	}
+
+	.microcode_table td {
+		min-width: 30px;
+		height: 28px;
+		padding: 0;
+		border: 1px solid var(--surface);
+		border-radius: var(--radius);
+		background: var(--page);
+		cursor: pointer;
+		text-align: center;
+	}
+
+	.microcode_table td.on {
+		background: var(--ink_faint);
+	}
+
+	.microcode_table td.none {
+		background: transparent;
+		color: var(--ink_faint);
+		cursor: auto;
+		text-align: left;
+	}
+
+	.microcode_table td:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: -2px;
+	}
+
+	.microcode_table tbody::before {
+		display: block;
+		height: 5px;
+		content: '';
+	}
+
+	.microcode_table .current > .step {
+		background: var(--accent);
+		color: var(--page);
+	}
+
+	.microcode_table .current > td {
+		background: var(--accent_wash);
+	}
+
+	.microcode_table .current > td.on {
+		background: var(--accent);
+	}
+
+	.step_buttons {
+		display: inline-flex;
+		float: right;
+	}
+
+	.panel .microcode_table .step_buttons button {
+		width: 26px;
+		height: 24px;
+		padding: 0;
+		color: var(--ink_faint);
+		font-size: 14px;
+	}
+
+	.program_table th {
+		color: var(--ink_faint);
+	}
+
+	.program_table .word {
+		color: var(--ink_soft);
+	}
+
+	.program_table .source {
+		color: var(--ink_soft);
+		text-align: left;
+	}
+
+	.program_table .changed .now {
+		color: var(--ink);
+		font-weight: 600;
+	}
+
+	.program_table .written .now {
+		background: var(--accent);
+		color: var(--page);
+	}
+
+	.program_table .current > * {
+		background: var(--accent_wash);
+		color: var(--ink);
+	}
+
+	/* Below 840 px all of it scrolls, the setup or the text first; a memory's rows have as many words as fit, and the microcode's table goes sideways. */
+	body.narrow .memory_box .sweep_setup {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
+		gap: 4px 12px;
+		order: 0;
+	}
+
+	body.narrow .memory_box .sweep_setup > p {
+		grid-column: 1 / -1;
+	}
+
+	body.narrow .memory_grid {
+		flex: none;
+		overflow: visible;
+	}
+
+	body.narrow .computer_text {
+		flex: none;
+		height: 168px;
+	}
+
+	body.narrow .microcode_table {
+		overflow: auto hidden;
+	}
+
 	/* ---------- on the board: the selection's actions, hints, the value editor, the empty board ---------- */
 
 	/* Rotate, flip (on the breadboard, turn around and take off), copy and delete, just above the selection (or below it at the top of the board). */
@@ -2768,6 +3291,18 @@
 			</dl>
 		</section>
 		<section>
+			<h3>Memory, microcode and programs</h3>
+			<dl>
+				<dt>Memory</dt><dd>Under ⋯, or Open it in the panel of a part that has one: its words in hexadecimal. What you type is what it holds when the power comes on, and a running circuit gets it at once. A frame marks a word that was read; a filled one was written.</dd>
+				<dt><kbd>0</kbd> to <kbd>9</kbd>, <kbd>A</kbd> to <kbd>F</kbd></dt><dd>In the grid, on the word that a tap picked: a whole word goes on to the next one. A paste of several words fills as many.</dd>
+				<dt><kbd>←</kbd> <kbd>↑</kbd> <kbd>→</kbd> <kbd>↓</kbd></dt><dd>In the grid: to the word beside it; <kbd>Enter</kbd> to the next one, <kbd>Shift</kbd> <kbd>Enter</kbd> back, <kbd>Page Up</kbd> and <kbd>Page Down</kbd> a page, <kbd>Home</kbd> and <kbd>End</kbd> to the ends of the row, with <kbd>Ctrl</kbd> of the memory. <kbd>Esc</kbd> takes back what was typed, or leaves the word.</dd>
+				<dt>Import, Export</dt><dd>A .bin or an Intel HEX file, as an EEPROM programmer reads and writes them</dd>
+				<dt>Microcode</dt><dd>Under ⋯: the control signals of each instruction, step by step, as a text and as a table. A tap on a cell turns its signal on or off in that step; so does <kbd>Space</kbd>, once the keyboard reached the table, where the arrows go from cell to cell. Write into the ROMs works out their words and puts them there.</dd>
+				<dt>Program</dt><dd>Under ⋯: instructions, labels and numbers as a text, each mistake with its line. Write into memory puts its words there. While it runs, the line at work is marked.</dd>
+				<dt>Build a computer</dt><dd>Under ⋯: the reference computer on breadboards, module by module. Each step puts the module's parts into their holes; lay its jumpers yourself, or have them added, and run the module's test.</dd>
+			</dl>
+		</section>
+		<section>
 			<h3>Values</h3>
 			<dl>
 				<dt>Tap a value</dt><dd>On the board, beside its part: edit it there. A tap on the part's name selects it.</dd>
@@ -2869,6 +3404,8 @@
 <script src="JavaScript/Packages.js"></script>
 <script src="JavaScript/Buses.js"></script>
 <script src="JavaScript/Vectors.js"></script>
+<script src="JavaScript/Microcode.js"></script>
+<script src="JavaScript/Assembler.js"></script>
 <script src="JavaScript/Signals.js"></script>
 <script src="JavaScript/LogicParts.js"></script>
 <script src="JavaScript/Breadboard.js"></script>
@@ -2880,12 +3417,19 @@
 <script src="JavaScript/SwitchBlocks.js"></script>
 <script src="JavaScript/Families.js"></script>
 <script src="JavaScript/BehaviorBlocks.js"></script>
+<script src="JavaScript/Memories.js"></script>
+<script src="JavaScript/HexFiles.js"></script>
 <script src="JavaScript/GateTables.js"></script>
 <script src="JavaScript/Gates.js"></script>
 <script src="JavaScript/LevelChecks.js"></script>
 <script src="JavaScript/Pen.js"></script>
 <script src="JavaScript/Chips.js"></script>
 <script src="JavaScript/Modules.js"></script>
+<script src="JavaScript/Computer.js"></script>
+<script src="JavaScript/ComputerModules.js"></script>
+<script src="JavaScript/ComputerCircuits.js"></script>
+<script src="JavaScript/Jumpers.js"></script>
+<script src="JavaScript/ComputerBoards.js"></script>
 <script src="JavaScript/Levels.js"></script>
 <script src="JavaScript/Clocks.js"></script>
 <script src="JavaScript/Pace.js"></script>
@@ -2910,6 +3454,12 @@
 <script src="JavaScript/Pointers.js"></script>
 <script src="JavaScript/Editor.js"></script>
 <script src="JavaScript/Builder.js"></script>
+<script src="JavaScript/NumberedText.js"></script>
+<script src="JavaScript/ComputerText.js"></script>
+<script src="JavaScript/MemoryView.js"></script>
+<script src="JavaScript/MicrocodeView.js"></script>
+<script src="JavaScript/ProgramView.js"></script>
+<script src="JavaScript/GuideView.js"></script>
 <script src="JavaScript/App.js"></script>
 <script>
 	/*
@@ -3000,6 +3550,8 @@
 		Regulator (roadmap step 4.7): the LM7805, PSpice's library model of the LM78XX, written out as a circuit with its numbers: the simulator maker's, as no chip maker publishes one that runs here, checked against onsemi's datasheet. Dropout, line and load regulation, current limit and foldback; no thermal shutdown.
 		555 timer (roadmap step 4.8): Texas Instruments' TLC555 macromodel, written out as a circuit with its numbers and three changes that the part states: 0.1 pF on each of the latch's two nodes, as the latch had no memory but the solver's last answer and lost fast triggers in ngspice too; no 1 µΩ in series with its diodes; and a start with the output low. Its panel shows the frequency, duty cycle and high time that the engine measured (Timing in Devices.js, which carries no current) beside the datasheet's formulas, with the difference, where the circuit around it is the datasheet's (Circuit's #design).
 		Clock module (roadmap step 7.2; Modules.js): two TLC555, one an oscillator by the datasheet's formulas, the other a Schmitt trigger behind the step button's resistors and capacitor, and gates: a latch each for RUN and for HLT, open only while the clock behind it is low, so that neither cuts a pulse short. Its analog part runs in the analog engine and its gates beside it (step 6.5).
+		Memories (roadmap step 7.3; Memories.js): what is in a memory when the power comes on is what its behavior says, or, word for word, what the circuit gives it: an instance's contents. A word that nobody gives is X in a RAM, as its datasheet promises nothing, and FF in an erased EEPROM. New words that come while the circuit runs are there at once, as if a programmer had had the chip for a moment, and nothing else of the circuit changes.
+		Reference computer (roadmap step 7.4; ComputerModules.js): the architecture is SAP-1's, by Malvino and Brown, and its circuit, its control signals and its microcode are the tool's own, worked out from the datasheets of the chips of step 6.9: nine modules of 40 chips, each a block of the library whose chips and whose behavior pass the same test vectors. Where it is another than one on a desk, it says so: a run starts as if the supply had been on forever, so a pulse source resets it and no capacitor does; no chip takes the short currents of its edges, for which a real one has a capacitor of 100 nF beside it; and a 28C16's outputs keep the old word until the new one is there, of which its datasheet says nothing. The programs run right with outputs that are unknown for all of those 150 ns too (Tests/computer.js).
 		Heat, where shown: steady-state junction temperature T_j = T_ambient + P × θJA, with θJA from the datasheet.
 		Damage (roadmap step 5.3): a part that passes an absolute maximum rating while the circuit runs is damaged, with the reason, until it is replaced (Damage.js). When a rating counts as passed is in Parts.js, with its sources: a voltage, a peak or a surge current at once, at any one time point; what heats a part by its average over the time its datasheet names (an LED's 1 ms, a resistor's 5 s at 6.25 times its power, a surge's 30 s), or over 1/60 s, the rectifiers' own, where a datasheet calls a rating continuous and names no time. What a damaged part does then no datasheet says, open, short or drift, so it goes on as its model says, and the interface says that it does.
 
@@ -3009,6 +3561,7 @@
 		One netlist is the truth. The schematic and the breadboard are two views of it, never two copies. A part exists once and has a place in each view. What the wires of one join and what the strips and jumpers of the other join are joined together when the circuit compiles (Breadboard.wiring), so a circuit can be drawn in one view, built in the other, or part in each.
 		Blocks (roadmap step 6.1) are no exception: a definition is drawn once, and every instance is its parts laid out beside the top circuit's as the circuit compiles (Blocks.flatten). An instance and a gate-level part stand beside a breadboard as a box with a wire for each pin; one of a block with a package (its definition's package, roadmap step 6.9) stands in the holes as that chip. What is inside a block is on no breadboard. A bus has no lead there.
 		A connection of the netlist that a view has not got is a dashed line there, as a ratsnest line in Fritzing: for each net, the pieces that the view's own conductors leave apart, joined by the shortest lines from piece to piece (a minimum spanning tree, by Prim's method). It is worked out from the netlist and never stored, so the views cannot disagree.
+		Jumpers that the tool lays (roadmap step 7.4; Jumpers.js) are the shortest ones that make one net of its pieces, each from a free hole to a free hole, with nothing over it. A net whose strips are full stays in pieces, and the tool says how many. No list of the reference computer's jumpers is kept anywhere: they follow from its nets and from where its chips are.
 		What stands on a breadboard looks like the real part, at the size its datasheet gives (Packages.js) and in its own colours (Bodies.js): the owner's exception to the rule on interface colours, for physical objects only (/AGENTS.md, roadmap step 5.2). What is drawn otherwise than the real part says so. The standard names a band's colour and gives no shade, so the shades are the tool's.
 		Mistakes behave like the real thing (roadmap step 5.3): a lead in no hole is not connected, two leads in one hole touch, and a strip joins two leads of one part, each reported and simulated as it is. A short is limited by what limits it in reality, a battery's own resistance or a supply's current limit, and the message names the current; an ideal source, which has no limit, is refused. A contact past its board's rated current is warned of.
 		Wires are ideal conductors unless their resistance and inductance are modeled, and the interface says which.
@@ -3030,6 +3583,8 @@
 		Roadmap step 6.9: each chip's datasheet is typed a second time in Tests/chips.js, apart from Chips.js: its pins, its function, its delays, its setup, hold and removal times and pulse widths, its currents and voltages. The chip goes through every combination of its inputs or thousands of random changes, from its behavior and on its gates, and every value and delay is compared. The pins were compared with KiCad's symbols as well.
 		Roadmap step 7.1: every arithmetic and memory block passes its test vectors and its check at every level it has (Validate, LevelChecks.js). Tests/modules.js holds the two adders' longest delays to the sums of their gates' datasheet times, in every state of their inputs, puts blocks in a row for more bits, and holds the memories of transistors to what their nodes must keep.
 		Roadmap step 7.2: with the values of step 4.8 the clock module is within 9 Hz of ngspice's 6739 Hz (measured: 2 Hz), and with its own, from one end of its potentiometer to the other, within 1 % of the datasheet's formulas (measured: 0.6 to 0.7 %, the chip's own delays); one clean edge for each press of a button that bounces, for twelve of its patterns; no pulse cut short by RUN or HLT, switched at random; and the end of a run of clocks to the picosecond (Tests/clock.js).
+		Roadmap step 7.3: the words of a memory, made at random for every width, come back the same from a .bin and from an Intel HEX file; files that GNU objcopy wrote are read as they are, and each rule of Intel's specification that is broken is named with its line (Tests/memories.js). The control signals of the reference computer and the numbers of its instructions are typed a second time in the tests. Every word of the ROMs is worked out from those again, and 400 random programs run on a machine of a few lines that does what the words' bits say, with the same registers, flags, memory and display after every instruction as when each is carried out at once (Tests/microcode.js). Every instruction is assembled with every operand, and every mistake is told with its line (Tests/assembler.js).
+		Roadmap step 7.4: the vectors of each module pass on its chips and on its behavior, as those of every block of the library do. The four example programs show what they must on the computer's chips, in Node and in Validate (ComputerCircuits.validate), and read from the segments of its three digits. They do so with EEPROMs that are unknown until they have settled, with a program typed in by the switches, after RESET at any moment, at 1 MHz with the chips' longest times, and on the breadboards with a 555 for a clock. No output has to drive more than its datasheet allows; and a jumper that is missing, or in a wrong hole, shows in the test of its module (Tests/computer.js).
 		4. Logic: every gate and block is tested on all input combinations where that is feasible, and its delays are compared with level 1 or the datasheet. Roadmap step 6.3: the resolution table and the four functions against package STD_LOGIC_1164 in every pair of values, every gate with 2, 3, 4 and 8 inputs, random circuits against a second, plain evaluation, and times to the picosecond (Tests/logic.js, Validation.js). Step 6.5: a bridged inverter against the 74HC datasheets' delays, transition times, output voltages and thresholds, and an LED on an output against the same circuit without logic. Step 6.7: what a clock, an enable or a reset that is unknown for a while leaves unknown, against every way that it may have gone, for the gate-level parts and the behaviors.
 		5. Solver: the sparse LU against the dense LU, on every run of the engine that the tests make but the 555's, whose latch turns the last bits of two solvers' answers into other steps (the same counts and time points, every voltage and current to nine significant digits) and on seeded random matrices (within the bound that round-off allows, from the condition number); singular matrices are reported; the orderings give block triangular forms, permutations and no fill-in where none is needed.
 		The tests run in the browser (Validate, in ⋯, where the simulation runs: the background worker or the page, with the same results bit for bit) and in Node without a browser (node Tests/run.js), with the same verdicts and limits. Values match bit for bit for linear circuits. With diodes, the values of voltages and currents agree to nine or more significant digits, while the values that measure round-off itself (the conservation ratios, and the sparse LU's differences from the dense LU) can differ more and stay far below their limits (see "Units and numbers"). This repo has no build step: anyone can run them.
@@ -3048,6 +3603,7 @@
 		Breadboards (roadmap step 5.1): the spec teaches holes by the names printed on the board, as A12 and top+ 12, since an AI, like a person, counts rows and columns and not grid units; the loader turns them into places. The boards, their rows, columns and rails, and each part's leads and pins in their order come from Breadboard.types and Packages.types, so they follow the code.
 		Logic and blocks (roadmap steps 6.1 to 6.5): what several gate-level types say in the same words, their values too, stands once, under Logic (Spec.#shared finds it), and their sections name it: a text that is pasted into a chat pays for every repetition. Where a block's pins are, the spec gives as a rule, since an AI must work them out for its own blocks: a change of Blocks.pins changes those words (Tests/spec.js spec_blocks). The tool's own gates are placed by their type alone, library:cmos_nand, and the loader brings the definition in.
 		Behaviors, test vectors and chips (roadmap steps 6.7 to 6.9): the spec has the whole language in a few rules around the 74LS161A's own text, since an AI knows Verilog and needs what differs; the chips have a line each, with their pins in the order of their numbers, made from Chips.js. The loader also takes one of the tool's own blocks by its name, 74LS161A (Blocks.library_named). The spec tells an AI never to write a definition's timing or checks: they are measurements.
+		Memories, microcode and programs (roadmap steps 7.3 and 7.4): the spec has the languages of the two texts in a few rules, and the reference computer's microcode and one of its programs in full, both printed from Computer.js. An AI writes such a text and marks it with "write": true, and the loader works out the words, so that no AI has to make hexadecimal words by hand; what cannot be read is said with its line, and nothing is written. The computer itself is given as its nine blocks and the net on each of their pins, printed from ComputerModules.js. Tests/spec.js builds it from these words alone and runs a program for each thing that they say of an instruction.
 		The copied text is the spec alone, to paste into a chat; the downloaded .md (Spec.skill()) is the same after skill front matter, to save as SKILL.md. Both stand on their own.
 
 		REFERENCES (cite these or better ones; add every new source here)
@@ -3126,6 +3682,9 @@
 		Gates with more than two inputs (roadmap step 7.1), at the same supplies, each beside its numbers in Models.js: Texas Instruments, SN74HC10 (SCLS083E), SN74HC11 (SCLS084E), SN74HC20 (SCLS086G), SN74HC21 (SCLS087F) and SN74HC27 (SCLS088E); Philips Semiconductors, 74HC30, 74HC4002 and 74HC4075 (December 1990); STMicroelectronics, M74HC4072 (August 2001).
 		Arithmetic and memory blocks (roadmap step 7.1), each block's sections in Modules.js: D. M. Harris and S. L. Harris, Digital Design and Computer Architecture, 2nd edition, 2013 (https://oreilly.com/library/view/digital-design-and/9780123944245): 2.8 (multiplexers and decoders), 3.2 (latches and flip-flops), 5.2 (adders and the ALU), 5.4 (counters and shift registers), 5.5 (memory arrays). N. H. E. Weste and D. M. Harris, CMOS VLSI Design, 4th edition, 2011 (https://pages.hmc.edu/harris/cmosvlsi/4e/): 10.3 (latches and flip-flops of clocked inverters), 11.2.1 (the mirror adder), 11.2.2 (carry look-ahead), 12.2.1 (the six-transistor cell).
 		A clock from a button and an oscillator (roadmap step 7.2): J. G. Ganssle, A Guide to Debouncing, Rev. 3, June 2008 (https://my.eng.utah.edu/~cs5780/debouncing.pdf): how long buttons bounce, and an RC before a gate with hysteresis. R. Mahmud, Techniques to make clock switching glitch free, EEdesign, June 2003 (https://us.design-reuse.com/articles/5827/techniques-to-make-clock-switching-glitch-free.html): an enable that changes only while the clock behind it is low.
+		The files of a memory (roadmap step 7.3): Intel, Hexadecimal Object File Format Specification, Revision A, January 6, 1988 (a copy: https://forums.parallax.com/uploads/attachments/50666/94054.pdf): the records, their bases and checksums (HexFiles.js). GNU objcopy 2.42 (https://man7.org/linux/man-pages/man1/objcopy.1.html), format ihex, wrote the files that Tests/memories.js reads.
+		The reference computer (roadmap steps 7.3 and 7.4): A. P. Malvino, J. A. Brown, Digital Computer Electronics, 3rd edition, Glencoe, 1993, ISBN 0-02-800594-5 (https://ci.nii.ac.jp/ncid/BA70549102): SAP-1. The book was not at hand: its modules, its bus and its control by microcode are taken from Simon Fraser University's lecture notes on it (https://www2.cs.sfu.ca/CourseCentral/150/dbg/overheads/w7_sap-1-notes.pdf). B. Eater, Build an 8-bit computer from scratch (https://eater.net/8bit; its parts, https://eater.net/8bit/parts; its control logic, https://eater.net/8bit/control): 7400-series chips on breadboards, with the microcode in two EEPROMs. His schematics state no licence, and nothing is copied from them.
+		W3C, WAI-ARIA Authoring Practices Guide, the grid pattern (https://www.w3.org/WAI/ARIA/apg/patterns/grid/): the keys that go from cell to cell in the memory's grid and in the microcode's table, with one stop of Tab for each (roadmap step 7.3).
 		74-series chips (roadmap step 6.9), each datasheet beside its numbers in Chips.js: the parts list of Ben Eater's 8-bit computer (https://eater.net/8bit/parts); Texas Instruments, SDLS025D, SDLS027, SDLS029C, SDLS033, SDLS100, SDLS014, SDLS013A, SDLS058, SDLS067A, SDLS146B, SDLS090 and, for the 74LS161A and the 74LS283, The TTL Data Book; Motorola, FAST and LS TTL Data, 5th edition, 1992 (https://faculty-web.msoe.edu/johnsontimoj/CE3101/files3101/MotorolaTTL_Manual.pdf): the 74LS86 and the 74LS107A; Fairchild, 74F189 (DS009493, https://eater.net/datasheets/74189.pdf) and MM74HC595 (DS005342); Atmel, AT28C16 (0540B, https://eater.net/datasheets/28c16.pdf). KiCad's symbols (https://gitlab.com/kicad/libraries/kicad-symbols): the pins, compared with the datasheets'. Renesas, drawing E24.6 (https://www.renesas.com/en-us/package-image/pdf/outdrawing/e24.6.pdf): the body of the 28C16.
 		Logic families between voltages (roadmap step 6.9, Families.js): Texas Instruments, Designing With Logic, SDYA009 (https://www.ti.com/lit/pdf/SDYA009): input levels, open inputs, capacitances and typical short-circuit currents; SN74F00, SDFS035A; National Semiconductor, Comparison of MM74HC to 74LS, 74S and 74ALS Logic, AN-319, figure 9: the current into a low output.
 		ANSI/IEEE Std 91a-1991, Graphic Symbols for Logic Functions: the distinctive shapes of the gates (roadmap step 6.3). Texas Instruments, SN74LS247 (https://www.ti.com/product/SN74LS247): the shapes of the digits 0 to 9, its 6 and 9 with tails. KiCad, Schematic Editor manual, "Buses" (https://docs.kicad.org/9.0/en/eeschema/eeschema.html): a bus's name, D[7..0], and its bits', D7 to D0.
@@ -3150,8 +3709,8 @@
 		JavaScript/Devices.js: Resistor, Track (a potentiometer's stretch of track, in branch form), Capacitor, Inductor, Source (dc, pulse, sine; with a series resistance, a generator's output, roadmap step 3.2), Supply (a bench supply's modes: CV, CC, unregulated; mode_of, relax), Switch, Diode: the matrix entries each reserves, its MNA stamps, and update, what it keeps when its values change while it runs. Roadmap step 3.4: a resistor's temperature coefficients (Resistor.factor, as restemp.c) and a diode's temperature scaling (as diotemp.c), each at the circuit's temperature or its own, computed again when the temperature changes (temperature_update). Roadmap step 3.3: a diode's prediction between the points of a DC sweep (sweep_start, sweep_accept), as dctrcurv.c's MODEINITPRED. Roadmap steps 4.2 and 4.3: Controlled (E, F, G, H and the ideal op-amp), Behavioral (B) and Bjt (Gummel-Poon); link, by which one finds the element whose current it reads. Roadmap steps 4.4 to 4.8: Mosfet, Contact (a real contact and its bounces), Coil (a relay's coil and armature; relay builds one's elements), Hold (a run's start) and Timing (a period and a high time, read off a voltage).
 		JavaScript/Topology.js: structural checks (no ground, floating nodes, source loops, risky switches; a potentiometer's track at 0 Ω is a short, as is an ideal ammeter, and a source with a series resistance is none; a supply is a DC path but closes no loop of voltage sources, since across one it holds its current); with names, each message about nodes ends with their nets' names. Roadmap step 3.4: a resistor whose temperature coefficients leave it no resistance at its temperature. Roadmap step 4.2: an ideal op-amp or a voltage output in a loop of sources, and a behavioral source whose expression names what is not there. Roadmap step 4.6: real contacts and coils, always DC paths, and a coil whose current a switch cuts with nothing across it. Roadmap step 5.3: a source whose two ends only conductors join: a warning with its current where its resistance or its limit holds it (#shorts), an error for an ideal one. dc_pairs: what conducts at DC, which Circuit.js asks too (roadmap step 5.4).
 		JavaScript/Switches.js: the switch-level engine (level 2, roadmap step 6.6), one part of the gate-level engine: Bryant's network of nodes and transistors, solved with their currents and capacitances where his has strengths and sizes; the range of voltages of every node, charge that is shared, pushed along and lost, and the times of an RC model. What an output pin's node gives a net with a voltage (strength, weight).
-		JavaScript/Behavior.js: what a block does, in words of its own (level 4, roadmap step 6.7): its header is the language. Behavior reads a text and makes a program of it (read); BehaviorMachine runs one instance, with unknown bits, delays, and setup, hold, removal and pulse rules.
-		JavaScript/Logic.js: the gate-level engine (level 3, roadmap step 6.3): IEEE 1164's values and their resolution, time in whole picoseconds, VHDL's order of events, inertial and transport delay, gates, latches and flip-flops with their setup, hold, removal and pulse rules, clocks, inputs, and parts that run from measured tables (kind table, step 6.4). Its header describes its netlist. Roadmap steps 6.6 and 6.7: networks of switches and blocks that run from a behavior are parts of it too, and what a clock, an enable or a reset that is unknown for a while leaves unknown. Roadmap step 7.2: a net that is followed (follow), whose every change is told, and after which a stretch can end (halts).
+		JavaScript/Behavior.js: what a block does, in words of its own (level 4, roadmap step 6.7): its header is the language. Behavior reads a text and makes a program of it (read); BehaviorMachine runs one instance, with unknown bits, delays, and setup, hold, removal and pulse rules. Roadmap step 7.3: what a memory holds when the power comes on, from the instance (contents), other contents or single words while it runs (refill, poke), and one memory watched, with the words that are read and written. Step 7.4: pins that move too close to an edge leave X wherever the ways that the edge may have seen them differ, also at the end of a write and as a latch closes, and an address with a hold time and no setup time, as a memory's, is held to it at the edge itself.
+		JavaScript/Logic.js: the gate-level engine (level 3, roadmap step 6.3): IEEE 1164's values and their resolution, time in whole picoseconds, VHDL's order of events, inertial and transport delay, gates, latches and flip-flops with their setup, hold, removal and pulse rules, clocks, inputs, and parts that run from measured tables (kind table, step 6.4). Its header describes its netlist. Roadmap steps 6.6 and 6.7: networks of switches and blocks that run from a behavior are parts of it too, and what a clock, an enable or a reset that is unknown for a while leaves unknown. Roadmap step 7.2: a net that is followed (follow), whose every change is told, and after which a stretch can end (halts). Roadmap step 7.3: the memories of its machines (watch_memory, set_contents, poke).
 		JavaScript/Bridges.js: where analog meets digital (roadmap step 6.5): an input that reads a voltage by its thresholds (LogicInput), an output that drives one (LogicOutput), by the 74HC datasheets or by a block's measured curves and waves (Bridges.ride), and what runs both engines as one (Coupling): the logic up to the end of each time step, a step that ends where a threshold is crossed or an output changes, and the operating point of the two together. Roadmap steps 6.6 to 6.9: an output of switches, with its transistors' currents and with the resistance that an edge has (lag); one of another logic family, by its curves; and an unknown output, at the voltage where nobody can say, with every input on that net at X (leaves_unknown).
 		JavaScript/Engine.js: Newton-Raphson, DC operating point (gmin and source stepping), transient with truncation error control and breakpoints, conservation checks; the reserved entries and the choice of solver (option solver: "sparse", or "dense" for the tests); values changed while it runs (set_values) and what changed between two netlists (changes); a supply's mode tried again when the matrix is singular (#relax, roadmap step 3.2). Roadmap steps 3.3 and 3.4: the circuit's temperature (temperature, from the netlist, and set_temperature, which names a resistor left with no resistance), a new temperature in changes being a new circuit; one point of a DC sweep (sweep_point: the first from MODEINITJCT, the next ones predicted from the two before, a failed one from a fresh operating point); the values a point can set (value_keys). Roadmap step 4.6: relays settle at DC (#settle), a step ends where an armature starts to move (#event), and a device can end a stretch between breakpoints (accept). Roadmap step 5.4: the smallest step, 1e-13 of the largest, and why it is not SPICE's 1e-11 (#shortest_step). Roadmap steps 6.3 and 6.5: a netlist with logic has the gate-level engine run beside this one (coupling); a circuit of logic alone has no unknown, and its time points only carry the logic along. Roadmap step 6.9: the backward Euler step that ends a ringing rate (#rings), and an operating point solved again where an input's capacitance is known only with the supplies. Roadmap step 7.2: where a stretch ends at the latest, on a time point of its own (stop), and another largest step while it runs (set_max_step).
 		JavaScript/Sweep.js: DC sweeps (roadmap steps 3.3 and 3.4), with no DOM: a plan run on an engine of its own, point by point, each from the one before, an outer sweep for a family of curves, every probe read at every point, and where and why it stopped (run); a sweep's values on a linear or log scale (steps) and why they cannot be (problem); a probe's value from its terms (probe_value, which Simulation.js shares).
@@ -3161,60 +3720,73 @@
 		JavaScript/LevelTest.js: one block at two levels through the same changes, compared value by value and edge by edge (run, roadmap step 6.7), or one level through a table of test vectors (play, step 6.8).
 		JavaScript/SwitchTest.js: a list of MOS transistors as switches and in the analog engine, through the same changes (roadmap step 6.6), for the tests: LevelTest.js does it for a block as it is drawn.
 		JavaScript/Validation.js: the tests; JavaScript/Reference.js: ngspice results, loaded only by the validation panel. Roadmap steps 3.3 and 3.4: DC sweeps against ngspice's .dc (a 1N4148 and the LED forward, reverse and in breakdown, and at several temperatures), a nested sweep and a resistor's coefficients against their closed forms. Roadmap steps 6.2 to 6.5: the gates' measurements against ngspice and against two gates with exact answers, the logic's tables against IEEE Std 1164's, times worked out by hand, and a bridged inverter against its datasheet. Roadmap steps 6.6 to 6.9: transistors as switches against the analog engine, Bryant's own examples, two solver rules (ringing, small pivots); and the page adds the blocks' test vectors to them (Levels.validate).
-		JavaScript/Simulation.js: one running simulation: an Engine that answers commands (load, advance, switch, values, probes, validate) with snapshots of plain data. The same code runs in the worker and on the page. Each probe is a signed sum of node voltages and elements' currents or powers, read at every accepted time point (roadmap step 3.1). A sweep command runs a DC sweep on an engine of its own (Sweep.run, roadmap step 3.3), so the running simulation goes on as it was. A snapshot's measurements hold each element's voltage, current and power, then each one's second current (a transistor's base, roadmap step 4.3). Roadmap step 5.3: it watches ratings at every accepted time point (limits, #watch), at once or by their average over a time, and a snapshot names those passed since the last one (passed). Roadmap steps 6.2 to 6.4: sweep, measure and timing are jobs with a circuit of their own, each answered with its result. Roadmap step 6.3: a snapshot's logic has the value of every net of logic, the rules that were broken and the inputs that float; a probe's bits are sampled at each change's exact time. Roadmap steps 6.7 and 6.8: levels and vectors, two more such jobs (LevelTest.js); and a snapshot's changes, every change of a probed net of logic at its exact time, for the logic analyzer (#tell). A switch's move and new values that come while the circuit runs wait for the time that the next advance asks for (#waiting). Roadmap step 7.2: it counts the edges of the circuit's clock (#follow, #clocked), of logic at their exact times, says where a run of a number of clocks ends (#set_stop), and a snapshot has its count and its last period (clock).
+		JavaScript/Simulation.js: one running simulation: an Engine that answers commands (load, advance, switch, values, probes, validate) with snapshots of plain data. The same code runs in the worker and on the page. Each probe is a signed sum of node voltages and elements' currents or powers, read at every accepted time point (roadmap step 3.1). A sweep command runs a DC sweep on an engine of its own (Sweep.run, roadmap step 3.3), so the running simulation goes on as it was. A snapshot's measurements hold each element's voltage, current and power, then each one's second current (a transistor's base, roadmap step 4.3). Roadmap step 5.3: it watches ratings at every accepted time point (limits, #watch), at once or by their average over a time, and a snapshot names those passed since the last one (passed). Roadmap steps 6.2 to 6.4: sweep, measure and timing are jobs with a circuit of their own, each answered with its result. Roadmap step 6.3: a snapshot's logic has the value of every net of logic, the rules that were broken and the inputs that float; a probe's bits are sampled at each change's exact time. Roadmap steps 6.7 and 6.8: levels and vectors, two more such jobs (LevelTest.js); and a snapshot's changes, every change of a probed net of logic at its exact time, for the logic analyzer (#tell). A switch's move and new values that come while the circuit runs wait for the time that the next advance asks for (#waiting). Roadmap step 7.2: it counts the edges of the circuit's clock (#follow, #clocked), of logic at their exact times, says where a run of a number of clocks ends (#set_stop), and a snapshot has its count and its last period (clock). Roadmap step 7.3: the commands memory, which has the chips of one memory watched, contents and poke; and a snapshot tells the words of it that changed, that are read now, and that were read or written since the last one (memory).
 		JavaScript/Worker.js (not a script tag; Runner.js starts it): the background worker. It imports the engine files and Simulation.js in this order and answers Runner's commands.
 		Reference/ (never loaded by the page): the ngspice netlists and make_reference.py, which writes Reference.js (python3 make_reference.py /path/to/ngspice). Keep them: they reproduce the reference data, and new tests add netlists here. The DC sweeps' netlists (dc_*.cir, roadmap steps 3.3 and 3.4) run ngspice with tight tolerances, RELTOL 1e-9, as at SPICE's default RELTOL its .dc points are off by up to 3e-4; the breakdown netlist's ABSTOL is 1e-13 A, and its comment says why. check_opamp.py checks the LM741's netlists against National's file, in an ngspice built with XSPICE. Roadmap step 6.2: gate_*.cir, the six gates, each input on its own, measured by ngspice's meas; its tolerances are tight, as the sweeps' are. Roadmap step 6.4: make_gate_tables.js, which writes JavaScript/GateTables.js in about 20 s (node Reference/make_gate_tables.js). Roadmap steps 6.6 and 6.7: make_switch_tables.js, which writes JavaScript/SwitchTables.js in about 30 s, and make_level_checks.js, which writes JavaScript/LevelChecks.js in about 35 s on four cores; the order of the three is under CHECKLISTS.
 		Models/ (never loaded by the page): the vendors' original files whose licences allow a copy. Models/Local/ is for originals that may not be shared, ignored by git.
-		Tests/ (never loaded by the page): run.js runs every test in Node (node Tests/run.js [test id ...]): the validation tests, then files.js, the tests of saved files and examples, then simulation.js, the tests of the simulation the worker runs, then library.js, the tests of the part library, then wires.js, the tests of wires (the connection rules on tricky geometry, drawing, moving and dragging, a seeded fuzz of edits, the example Junctions and crossings; turning parts and selections, a seeded fuzz of turns), then clipboard.js, the tests of copy and paste (what a copy takes, fresh names, where a paste lands with a seeded fuzz, the clipboard's text, a pasted circuit simulated), then names.js, the tests of net names and notes (a circuit joined by names simulated as its wired twin, bit for bit; undriven power nets; the checks of names; wire currents through names and ground symbols; names and notes in files, quick add, copy, paste, move and turn), then values.js, the tests of values (every notation, read as the nearest double, with a seeded fuzz; refusals and their reasons; exact text read back bit for bit; the E series against IEC 60063's rules; steps; series in files and the clipboard; the example E-series values), then adjust.js, the tests of adjusting while it runs (potentiometers' netlists, readings and open ends; a wiper's place in files, captions, quick add and fields; Engine.changes; a run turned twice, the same however it is cut; the example Adjust while it runs), then panel.js, the tests of the selection's panel (its order, readings first and the fold last, for every part type, wires, probes, notes and several items; every explanation the panel gave before step 2.9, word for word, one tap away; a series' explanation; the fold as the picker's details), then spec.js, the tests of the format for AI and the loader's drift (roadmap step 2.10: every part type in the spec with its terminals, and each value's unit, range and default as JSON numbers that read back exactly; its sections and skill front matter; its examples opened with no repair and simulated, the numbers their words state and the forward voltages it gives checked against the engine; each example written with drifted names opened as itself, every repair listed, and what is left out; every other name of a type or a value naming only it), then scope.js, the tests of the scope and its probes (roadmap step 3.1: measurements on waveforms with known answers, a sine's RMS and a pulse's duty cycle among them; a flat trace; the engine's own waveforms measured; CSV read back bit for bit; what each kind of probe reads, against the parts' panels and on the page against the worker; probes along wires, in files, copy and paste, moves, turns and the panel; the trigger's crossings), then instruments.js, the tests of the bench instruments (roadmap step 3.2: a meter on a high-impedance divider against the loaded closed form; every function on its ranges as its display shows them, Overload and Open; the supply's modes and its change from CV to CC, also in the example Bench instruments; the generator's output resistance, load setting and shapes against their closed forms; choices in files; what is a value and what is structure while it runs; the panel's fields that apply), then sweep.js, the tests of DC sweeps, the curve tracer and temperatures (roadmap steps 3.3 and 3.4: what a circuit can step; every point of a sweep the operating point a fresh engine finds at its value; the curve tracer against closed forms and a circuit built by hand; temperatures in the netlist and in files, version 5 and the defaults of version 4, a number for a part's temperature; the warnings and notes past a datasheet's range, and the error and the stop where a resistor has no resistance left; the CSV read back to the bit; why a setup cannot run, in words; the examples' numbers; the LED card's note); bench.js times fixed circuits and shows the matrix's counts and memory (node Tests/bench.js [samples] [dense]; dense times the reference LU); load.js loads the tool's scripts for them, in the page's order, and checks Worker.js's list. Files/milestone_1.json is a file in milestone 1's format: keep it as it is. They use Validation.format (the panel's number format) and Validation.netlist (the test circuits). Roadmap steps 4.1 to 4.3: spice.js, the tests of expressions and vendors' files (the subset, every refusal, the texts here against the originals, the licences), and devices.js, the tests of transistors, op-amps and controlled sources on the board (the current into every pin, probes, expressions, files, ratings, their examples). devices.js also tests the MOSFETs, contacts, the relay, batteries and chips on the board, and diodes.js the diodes and LEDs against their datasheets' points (roadmap steps 4.4 to 4.8). Roadmap phase 5: breadboard.js, the tests of breadboards (each board against its maker's numbers; every example built again on breadboards alone, against its schematic twin; the dashed lines of both views, on seeded random circuits; breadboards in files; where a net's probe shows; what a lead alone in a strip does; colour bands for every value of every E series at every tolerance; every part's leads and pins; the parasitics against closed forms, and every example with them; the examples' own words), placing.js, the tests of what moves on a breadboard (the hole a lead goes into; boards moved, turned and taken off with everything in them; pins across the channel; where a copy lands; the arrow keys' steps), and mistakes.js, the tests of mistakes (shorts, reversed parts, damage and its instant, a part replaced, each mistake on a breadboard and the example of them). Roadmap steps 6.1 to 6.5: blocks.js, the tests of blocks (against flat twins, blocks made of random selections, files, copies, names, pins that move); gates.js, the gates made of transistors and what the page shows of their measurements; logic.js, the gate level (truth tables, every delay, inertial rejection, the flip-flops' rules, buses, drivers, loops, the scope's points); bridges.js, logic between voltages; timing.js, blocks that run from their tables against their transistors; and draw.js, no tests, what these and the next draw their circuits with. Roadmap steps 6.6 to 6.9: switches.js, transistors as switches beside themselves in the analog engine; behavior.js, the language of behaviors, what is unknown and when an output changes; levels.js, Check levels, with levels broken on purpose; vectors.js, tables of test vectors; signals.js, what the logic analyzer keeps, measures and writes; families.js, the logic families between voltages; chips.js, every chip against its datasheet, typed there a second time. bench.js has a table of the gate level and one of the switch level: events a second against their targets. Roadmap phase 7: modules.js, the arithmetic and memory blocks (each block's own circuit, of gates or transistors, against what it must do; the two adders' delays measured and compared; blocks inside blocks in files; the example Two adders race); clock.js, the clock module (its frequency and duty cycle against the formulas and against ngspice's timer, twelve ways to bounce, RUN and HLT at any moment) and the run controls (a run of one clock or of many, an uneven clock, a clock with a voltage, which clock is taken, a changed speed, the example).
+		Tests/ (never loaded by the page): run.js runs every test in Node (node Tests/run.js [test id ...]): the validation tests, then files.js, the tests of saved files and examples, then simulation.js, the tests of the simulation the worker runs, then library.js, the tests of the part library, then wires.js, the tests of wires (the connection rules on tricky geometry, drawing, moving and dragging, a seeded fuzz of edits, the example Junctions and crossings; turning parts and selections, a seeded fuzz of turns), then clipboard.js, the tests of copy and paste (what a copy takes, fresh names, where a paste lands with a seeded fuzz, the clipboard's text, a pasted circuit simulated), then names.js, the tests of net names and notes (a circuit joined by names simulated as its wired twin, bit for bit; undriven power nets; the checks of names; wire currents through names and ground symbols; names and notes in files, quick add, copy, paste, move and turn), then values.js, the tests of values (every notation, read as the nearest double, with a seeded fuzz; refusals and their reasons; exact text read back bit for bit; the E series against IEC 60063's rules; steps; series in files and the clipboard; the example E-series values), then adjust.js, the tests of adjusting while it runs (potentiometers' netlists, readings and open ends; a wiper's place in files, captions, quick add and fields; Engine.changes; a run turned twice, the same however it is cut; the example Adjust while it runs), then panel.js, the tests of the selection's panel (its order, readings first and the fold last, for every part type, wires, probes, notes and several items; every explanation the panel gave before step 2.9, word for word, one tap away; a series' explanation; the fold as the picker's details), then spec.js, the tests of the format for AI and the loader's drift (roadmap step 2.10: every part type in the spec with its terminals, and each value's unit, range and default as JSON numbers that read back exactly; its sections and skill front matter; its examples opened with no repair and simulated, the numbers their words state and the forward voltages it gives checked against the engine; each example written with drifted names opened as itself, every repair listed, and what is left out; every other name of a type or a value naming only it), then scope.js, the tests of the scope and its probes (roadmap step 3.1: measurements on waveforms with known answers, a sine's RMS and a pulse's duty cycle among them; a flat trace; the engine's own waveforms measured; CSV read back bit for bit; what each kind of probe reads, against the parts' panels and on the page against the worker; probes along wires, in files, copy and paste, moves, turns and the panel; the trigger's crossings), then instruments.js, the tests of the bench instruments (roadmap step 3.2: a meter on a high-impedance divider against the loaded closed form; every function on its ranges as its display shows them, Overload and Open; the supply's modes and its change from CV to CC, also in the example Bench instruments; the generator's output resistance, load setting and shapes against their closed forms; choices in files; what is a value and what is structure while it runs; the panel's fields that apply), then sweep.js, the tests of DC sweeps, the curve tracer and temperatures (roadmap steps 3.3 and 3.4: what a circuit can step; every point of a sweep the operating point a fresh engine finds at its value; the curve tracer against closed forms and a circuit built by hand; temperatures in the netlist and in files, version 5 and the defaults of version 4, a number for a part's temperature; the warnings and notes past a datasheet's range, and the error and the stop where a resistor has no resistance left; the CSV read back to the bit; why a setup cannot run, in words; the examples' numbers; the LED card's note); bench.js times fixed circuits and shows the matrix's counts and memory (node Tests/bench.js [samples] [dense]; dense times the reference LU); load.js loads the tool's scripts for them, in the page's order, and checks Worker.js's list. Files/milestone_1.json is a file in milestone 1's format: keep it as it is. They use Validation.format (the panel's number format) and Validation.netlist (the test circuits). Roadmap steps 4.1 to 4.3: spice.js, the tests of expressions and vendors' files (the subset, every refusal, the texts here against the originals, the licences), and devices.js, the tests of transistors, op-amps and controlled sources on the board (the current into every pin, probes, expressions, files, ratings, their examples). devices.js also tests the MOSFETs, contacts, the relay, batteries and chips on the board, and diodes.js the diodes and LEDs against their datasheets' points (roadmap steps 4.4 to 4.8). Roadmap phase 5: breadboard.js, the tests of breadboards (each board against its maker's numbers; every example built again on breadboards alone, against its schematic twin; the dashed lines of both views, on seeded random circuits; breadboards in files; where a net's probe shows; what a lead alone in a strip does; colour bands for every value of every E series at every tolerance; every part's leads and pins; the parasitics against closed forms, and every example with them; the examples' own words), placing.js, the tests of what moves on a breadboard (the hole a lead goes into; boards moved, turned and taken off with everything in them; pins across the channel; where a copy lands; the arrow keys' steps), and mistakes.js, the tests of mistakes (shorts, reversed parts, damage and its instant, a part replaced, each mistake on a breadboard and the example of them). Roadmap steps 6.1 to 6.5: blocks.js, the tests of blocks (against flat twins, blocks made of random selections, files, copies, names, pins that move); gates.js, the gates made of transistors and what the page shows of their measurements; logic.js, the gate level (truth tables, every delay, inertial rejection, the flip-flops' rules, buses, drivers, loops, the scope's points); bridges.js, logic between voltages; timing.js, blocks that run from their tables against their transistors; and draw.js, no tests, what these and the next draw their circuits with. Roadmap steps 6.6 to 6.9: switches.js, transistors as switches beside themselves in the analog engine; behavior.js, the language of behaviors, what is unknown and when an output changes; levels.js, Check levels, with levels broken on purpose; vectors.js, tables of test vectors; signals.js, what the logic analyzer keeps, measures and writes; families.js, the logic families between voltages; chips.js, every chip against its datasheet, typed there a second time. bench.js has a table of the gate level and one of the switch level: events a second against their targets. Roadmap phase 7: modules.js, the arithmetic and memory blocks (each block's own circuit, of gates or transistors, against what it must do; the two adders' delays measured and compared; blocks inside blocks in files; the example Two adders race); clock.js, the clock module (its frequency and duty cycle against the formulas and against ngspice's timer, twelve ways to bounce, RUN and HLT at any moment) and the run controls (a run of one clock or of many, an uneven clock, a clock with a voltage, which clock is taken, a changed speed, the example). memories.js, what is in the memories (the texts and the files there and back, who gives a memory its words, new words while it runs, what is told of reads and writes, circuits in files, memories that go into a block, the example Digits in an EEPROM); microcode.js, the microcode table (every word of the ROMs, a machine of a few lines that they run, each mistake, the changes that the table makes to its text); assembler.js, the assembler (every instruction, programs made at random, each mistake); computer.js, the reference computer (its programs, the switches, EEPROMs that have not settled, RESET at any moment, what each output drives, the breadboards, the guided build and what its tests find, the jumpers, a circuit's two texts).
 		Interface:
 		JavaScript/Spectrum.js: an LED's glow color from its dominant wavelength (CIE). A white LED's color from its chromaticity (chromaticity, roadmap step 4.5).
 		JavaScript/Series.js: the E series of IEC 60063, E6 to E192 (no DOM, loaded with the circuit files): their values, the tolerance each is recommended for, whether a value is one of them, the next value up or down (step) and the values of a decade.
-		JavaScript/Parts.js: the part catalog: symbols, values, netlist elements, ratings, and for the library each part's category, search words, one-line summary, model source and quick fields; where a part's points go (place: its flip, then its rotation), its orientation after a turn (oriented) and the way each terminal faces (outward); the markers (ground, net label, power symbol) and the rules of a net's name (clean_name, name_problem, default_name), with boxes that fit the name; the caption in pieces, each naming the value field it shows (caption_parts), the field that takes a series (series_field), and why values cannot be taken (problem); the names a file may give a type or a value (type_named, field_named, alias_key; roadmap step 2.10), the levels that simulate parts (levels, level), what a model is line by line with its numbers from the definition or the model card (model_lines, which the library's details show, in the picker and in a part's fold), the names of a vendor diode's datasheet ratings (ratings), and each category's icon (categories). Potentiometers, trimmers and variable resistors (roadmap step 2.6): their tracks, a wiper's place along them (wiper_x, and frame_point, a board point in a part's own frame), their readings of three terminals and leads for current dots, their ratings, and the live rows a panel lists and the measure tool pins (live_rows). Probes (roadmap step 3.1): a part's middle (middle), where a current probe clips on a lead (lead_clip, lead_in), and how a part's elements make its current into a terminal or its power (reading_signs). Bench instruments (roadmap step 3.2): the multimeter, the bench supply and the function generator, each with its datasheet (instrument) and its elements (a meter's by its function, ideal or not; a supply's; a generator's source with its output resistance, generator_waveform); fields with choices, read by value, label or alias (choice), shown by label (shown), with their ranges' text (range_text); fields that apply only to some values (applies); what a value typed as peak to peak means (typed); the values a field changes along with its own (chosen: a generator's load setting keeps its output); a part's display (display), its live rows' text (live_text) and its datasheet's sources (instrument_sources). Roadmap step 3.3: dc: false on a field that changes nothing at DC, which a sweep does not step. Roadmap step 3.4: the temperature fields of a part whose model follows temperature (temperature, a choice with a number of its own, and own_temperature), a resistor's TC1 and TC2 in ppm/K, a part's own temperature in its elements and its caption, the temperature a part is at (temperature_of) and the warning past its datasheet's range (temperature_issue), and the model card's lines on its TNOM, its scaling and its datasheet's temperatures. Roadmap steps 4.2 and 4.3: transistors, op-amps, controlled and behavioral sources: named pins (pins, across), the current into each from the type's elements (#pin_reading, #pin_signs), their ratings, and text fields (text_problem). Roadmap step 4.6: momentary, whether a part closes while it is held. Its reading may take the part's elements (step 4.8: a timer's formulas). Roadmap phase 5: a resistor's tolerance, the electrolytic capacitor and the 3 mm LED; the absolute maximum ratings the simulation watches a part for (limits), when each counts as passed (averaging, reversal, overload, surge) and the sentence that says so (damage_text). Roadmap steps 6.1 to 6.5: the port; terminals, pins and leads that follow a part's values (offsets, pin_names); whether a part carries current or is the gate level's (carries, is_logic); 0 and 1 as a state (read_state); a value of a file's override (read_value); and readings of values as well as voltages (reading, with logic). Roadmap steps 6.6 to 6.9: whether an instance's pins have values (logic_of) and its level (level_of). Roadmap steps 7.1 and 7.2: the headings of the blocks of gates, and how a part can be the circuit's clock (clock).
+		JavaScript/Parts.js: the part catalog: symbols, values, netlist elements, ratings, and for the library each part's category, search words, one-line summary, model source and quick fields; where a part's points go (place: its flip, then its rotation), its orientation after a turn (oriented) and the way each terminal faces (outward); the markers (ground, net label, power symbol) and the rules of a net's name (clean_name, name_problem, default_name), with boxes that fit the name; the caption in pieces, each naming the value field it shows (caption_parts), the field that takes a series (series_field), and why values cannot be taken (problem); the names a file may give a type or a value (type_named, field_named, alias_key; roadmap step 2.10), the levels that simulate parts (levels, level), what a model is line by line with its numbers from the definition or the model card (model_lines, which the library's details show, in the picker and in a part's fold), the names of a vendor diode's datasheet ratings (ratings), and each category's icon (categories). Potentiometers, trimmers and variable resistors (roadmap step 2.6): their tracks, a wiper's place along them (wiper_x, and frame_point, a board point in a part's own frame), their readings of three terminals and leads for current dots, their ratings, and the live rows a panel lists and the measure tool pins (live_rows). Probes (roadmap step 3.1): a part's middle (middle), where a current probe clips on a lead (lead_clip, lead_in), and how a part's elements make its current into a terminal or its power (reading_signs). Bench instruments (roadmap step 3.2): the multimeter, the bench supply and the function generator, each with its datasheet (instrument) and its elements (a meter's by its function, ideal or not; a supply's; a generator's source with its output resistance, generator_waveform); fields with choices, read by value, label or alias (choice), shown by label (shown), with their ranges' text (range_text); fields that apply only to some values (applies); what a value typed as peak to peak means (typed); the values a field changes along with its own (chosen: a generator's load setting keeps its output); a part's display (display), its live rows' text (live_text) and its datasheet's sources (instrument_sources). Roadmap step 3.3: dc: false on a field that changes nothing at DC, which a sweep does not step. Roadmap step 3.4: the temperature fields of a part whose model follows temperature (temperature, a choice with a number of its own, and own_temperature), a resistor's TC1 and TC2 in ppm/K, a part's own temperature in its elements and its caption, the temperature a part is at (temperature_of) and the warning past its datasheet's range (temperature_issue), and the model card's lines on its TNOM, its scaling and its datasheet's temperatures. Roadmap steps 4.2 and 4.3: transistors, op-amps, controlled and behavioral sources: named pins (pins, across), the current into each from the type's elements (#pin_reading, #pin_signs), their ratings, and text fields (text_problem). Roadmap step 4.6: momentary, whether a part closes while it is held. Its reading may take the part's elements (step 4.8: a timer's formulas). Roadmap phase 5: a resistor's tolerance, the electrolytic capacitor and the 3 mm LED; the absolute maximum ratings the simulation watches a part for (limits), when each counts as passed (averaging, reversal, overload, surge) and the sentence that says so (damage_text). Roadmap steps 6.1 to 6.5: the port; terminals, pins and leads that follow a part's values (offsets, pin_names); whether a part carries current or is the gate level's (carries, is_logic); 0 and 1 as a state (read_state); a value of a file's override (read_value); and readings of values as well as voltages (reading, with logic). Roadmap steps 6.6 to 6.9: whether an instance's pins have values (logic_of) and its level (level_of). Roadmap steps 7.1 and 7.2: the headings of the blocks of gates, and how a part can be the circuit's clock (clock). Roadmap step 7.4: the heading of the computer's modules.
 		JavaScript/Bands.js: a resistor's colour bands by IEC 60062 (roadmap step 5.2), without the DOM: the bands of a value and a tolerance (code), what value they say, in words (text, meaning).
 		JavaScript/Packages.js: how every part type sits on a breadboard (roadmap steps 5.1 and 5.2), without the DOM: on bent leads, as a package with pins at fixed holes, as a box beside the board on wires, or as a flag; which terminal each lead is, in the package's own order, and its name; its sizes in mm, their source, and what is drawn otherwise than the real part. Roadmap steps 6.1 and 6.3: a block and a gate-level part as a box with a wire for each pin of one bit (box, of). Roadmap step 6.9: a block with a package as a dual in-line chip of 4 to 64 pins, its rows 0.3 or 0.6 inch apart (chip, clean).
 		JavaScript/Buses.js: nets of several bits, without the DOM (roadmap step 6.3): a bus's name (parse, members), how many bits each pin has (widths), which bits are one net (join), widths that do not fit (problems), and a value as text in hexadecimal, decimal or binary (format).
 		JavaScript/Vectors.js: a block's test vectors (roadmap step 6.8): its header is the language, Digital's. The table a text makes (read), what the bench does for it (steps), and whether a row is as it says (compare).
+		JavaScript/Microcode.js: a computer's control signals by instruction and step, without the DOM (roadmap step 7.3): its header is the language. A text read as a model with every mistake in it (read), the words of the ROMs (image), what an address of them stands for (at), and the text with one line changed (with_signals, with_step, without_step).
+		JavaScript/Assembler.js: the assembler, without the DOM (roadmap step 7.3): its header is the language. A program in the instructions of a microcode, as the words of a memory, with a listing, its labels, and every mistake with its line (assemble).
 		JavaScript/Signals.js: what probed nets of logic did over time (roadmap step 6.8): every change at its time, how long a value lasts, glitches, periods and duty cycles (measure), and the changes as CSV and as a value change dump.
 		JavaScript/LogicParts.js: the gate-level parts (roadmap step 6.3), without the DOM: gates, a tri-state buffer, latches, flip-flops, inputs, a clock, a pull, displays and the bus splitter, added to Parts.types; the logic's netlist of a circuit, with its supplies and the bridges it needs (netlist); their readings, warnings, ratings and checks. Roadmap steps 6.6 and 6.7: that netlist takes the networks of switches and the blocks that run from a behavior too. Roadmap step 7.1: whose times a gate has with more than two inputs (card).
 		JavaScript/Breadboard.js: breadboards without the DOM (roadmap step 5.1): the boards (types), their holes, strips and printed names (hole_at, read_hole, hole_label); where each part's leads are (spots, the tray's too); what is joined on them, and with the schematic's connections the one netlist and the dashed lines each view has (wiring); the mistakes there (mistakes, step 5.3), the current along each jumper, wire and lead (flows), what passes a board's ratings (overloads); and the parasitics with their sources (parasitics, parasitic, step 5.4).
-		JavaScript/Circuit.js: the document and its file format (each field's unit and default, versions, migrations; a part's series), the loader (read, which lists its repairs and, since roadmap step 2.10, reads drifted names and forms where the intent is clear; recognized, the format's name for Open and Paste), the examples, the connection rules (connections, their one implementation, names included, and junctions, where the dots go), compile (document to netlist; the nets' names, lone markers and the warnings of names, an undriven power net among them) and wire current flows; notes (clean_note, note_box). A part of three terminals is left out only when fewer than two of its ends reach anything, and a track with both ends on one net is left out (roadmap step 2.6); the example Adjust while it runs. Probes (roadmap step 3.1, file version 4): their kinds and units (probe_kinds, probe_units), the net a point reads, along a wire too (probe_key, probe_node, probe_names), what a probe reads as a sum (probe_terms) and its value from a snapshot (probe_value), its name (probe_label), where it is drawn (probe_place), when two are the same (same_probe); the example Scope: probes and measurements. Bench instruments (roadmap step 3.2, still version 4: an older reader leaves the instruments out and says so): a choice is read by its value, label or alias, with a note when written another way, and one that is none of the field's takes its default; a supply drives a power net (compile's name_warnings), a meter's elements do not; the example Bench instruments. File version 5 (roadmap steps 3.3 and 3.4): the circuit's temperature (settings), a part's own temperature and a resistor's coefficients (values), a number given for a part's temperature read as its own (#choice_number), and the sweep's setup (sweep, #sweep); compile puts the circuit's temperature in the netlist and names the parts past their datasheet's range (temperature_warnings); the examples DC sweep and I–V curve, and Temperature. Roadmap steps 4.2 and 4.3: a behavioral source's expression bound to the board's nets and parts (#bind), what an ideal op-amp takes from ground in the wire currents (flows), and the examples Transistor amplifier and switch, Op-amps, and Controlled and behavioral sources. Roadmap step 4.8: the datasheet's formulas for a 555 wired as its circuits (#design); the examples of steps 4.4 to 4.8: cmos, diodes, relay, regulator, astable and monostable. Roadmap phase 5, file version 6: boards, jumpers, a part's place on the breadboard, which view shows, the parasitics setting and the breadboard's view, read with their notes; holes given by name or by place; a part built on a breadboard with no place on the schematic gets one (Placing.schematic_spot); compile joins what both views connect (Breadboard.wiring) and gives each view's dashed lines (missing) and the breadboard's own results (bench); the ratings to watch as sums (limits); the examples Schematic and breadboard, 555 flasher on a breadboard, Mistakes on a breadboard, and Capacitance between a breadboard's strips. Roadmap steps 6.1 to 6.5 (file version 7): blocks, ports, overrides, levels and timing tables in the format; compile makes one netlist of the circuit and all its instances and at gives any sheet's view of it; which nets have a value and which a voltage (signals, logic), a probe's bits (bit_values), what a gate-level part's pins have (logic_values), wires whose widths differ and inputs that nothing drives, those inside blocks by the blocks' own pins; and five examples: Blocks inside blocks, Half adder of NAND gates, Four-bit counter, Transistors and gate level, side by side, and Where analog meets digital. Roadmap steps 6.6 to 6.9: an instance's four levels (levels), a definition's behavior, vectors, checks, package and level in files; which of an instance's nets run as switches (switched); the nodes of nets, without those inside parts, which the voltage colours go by (net_nodes); and three examples: Flip-flop of MOSFETs as switches, Logic analyzer: glitches, and 74-series chips on a breadboard. Roadmap phase 7: a file's blocks read from the innermost out, so that what an instance inside another has values of is known; a 555's formulas with several resistors in a row (#design); how a net is read as a 0 or a 1 (net_bit); the setting clock; and two examples: Two adders race, and Clock module and an adding machine.
+		JavaScript/Circuit.js: the document and its file format (each field's unit and default, versions, migrations; a part's series), the loader (read, which lists its repairs and, since roadmap step 2.10, reads drifted names and forms where the intent is clear; recognized, the format's name for Open and Paste), the examples, the connection rules (connections, their one implementation, names included, and junctions, where the dots go), compile (document to netlist; the nets' names, lone markers and the warnings of names, an undriven power net among them) and wire current flows; notes (clean_note, note_box). A part of three terminals is left out only when fewer than two of its ends reach anything, and a track with both ends on one net is left out (roadmap step 2.6); the example Adjust while it runs. Probes (roadmap step 3.1, file version 4): their kinds and units (probe_kinds, probe_units), the net a point reads, along a wire too (probe_key, probe_node, probe_names), what a probe reads as a sum (probe_terms) and its value from a snapshot (probe_value), its name (probe_label), where it is drawn (probe_place), when two are the same (same_probe); the example Scope: probes and measurements. Bench instruments (roadmap step 3.2, still version 4: an older reader leaves the instruments out and says so): a choice is read by its value, label or alias, with a note when written another way, and one that is none of the field's takes its default; a supply drives a power net (compile's name_warnings), a meter's elements do not; the example Bench instruments. File version 5 (roadmap steps 3.3 and 3.4): the circuit's temperature (settings), a part's own temperature and a resistor's coefficients (values), a number given for a part's temperature read as its own (#choice_number), and the sweep's setup (sweep, #sweep); compile puts the circuit's temperature in the netlist and names the parts past their datasheet's range (temperature_warnings); the examples DC sweep and I–V curve, and Temperature. Roadmap steps 4.2 and 4.3: a behavioral source's expression bound to the board's nets and parts (#bind), what an ideal op-amp takes from ground in the wire currents (flows), and the examples Transistor amplifier and switch, Op-amps, and Controlled and behavioral sources. Roadmap step 4.8: the datasheet's formulas for a 555 wired as its circuits (#design); the examples of steps 4.4 to 4.8: cmos, diodes, relay, regulator, astable and monostable. Roadmap phase 5, file version 6: boards, jumpers, a part's place on the breadboard, which view shows, the parasitics setting and the breadboard's view, read with their notes; holes given by name or by place; a part built on a breadboard with no place on the schematic gets one (Placing.schematic_spot); compile joins what both views connect (Breadboard.wiring) and gives each view's dashed lines (missing) and the breadboard's own results (bench); the ratings to watch as sums (limits); the examples Schematic and breadboard, 555 flasher on a breadboard, Mistakes on a breadboard, and Capacitance between a breadboard's strips. Roadmap steps 6.1 to 6.5 (file version 7): blocks, ports, overrides, levels and timing tables in the format; compile makes one netlist of the circuit and all its instances and at gives any sheet's view of it; which nets have a value and which a voltage (signals, logic), a probe's bits (bit_values), what a gate-level part's pins have (logic_values), wires whose widths differ and inputs that nothing drives, those inside blocks by the blocks' own pins; and five examples: Blocks inside blocks, Half adder of NAND gates, Four-bit counter, Transistors and gate level, side by side, and Where analog meets digital. Roadmap steps 6.6 to 6.9: an instance's four levels (levels), a definition's behavior, vectors, checks, package and level in files; which of an instance's nets run as switches (switched); the nodes of nets, without those inside parts, which the voltage colours go by (net_nodes); and three examples: Flip-flop of MOSFETs as switches, Logic analyzer: glitches, and 74-series chips on a breadboard. Roadmap phase 7: a file's blocks read from the innermost out, so that what an instance inside another has values of is known; a 555's formulas with several resistors in a row (#design); how a net is read as a 0 or a 1 (net_bit); the setting clock; and two examples: Two adders race, and Clock module and an adding machine. Roadmap steps 7.3 and 7.4 (file version 8): contents, what an instance's memories hold when the power comes on; a definition's memories, several inside it side by side; the circuit's microcode and program (computer), which a file may ask to be written into the memories (write); the memories' words in the netlist; a pin of an instance that is on a net of logic, with its value (live_rows); a port that has the name of a net beside it is not lone; and three examples: Digits in an EEPROM, Reference computer, and Reference computer on breadboards.
 		JavaScript/Placing.js: how boards, parts, leads and jumpers move on the breadboard, without the DOM (roadmap step 5.1), as Wiring.js is for the schematic: the hole an end goes into (snap), a move planned, applied and finished (plan, apply, finish), a board with everything in it, turning (turn), where a new part, a copy or a board lands, the arrow keys' next place (steps), and a new part's place on the schematic (schematic_spot).
 		JavaScript/Curves.js: DC sweeps and the curve tracer on the page's side, without the DOM (roadmap steps 3.3 and 3.4): what a circuit can step (variables), a new setup (default_sweep, default_trace, entry), a setup's plan for the worker and what its plot shows (plan), the curve tracer's circuit, the notes of a temperature sweep past a datasheet's range, the curves as drawn (curves) and their CSV (csv). Roadmap step 6.1: a value inside an instance, by its path, X1.R2, and the curve tracer for a part inside one.
 		JavaScript/Wiring.js: wires as the editor draws and changes them, without the DOM: the orthogonal route and the side of its bend, moving a selection with the wires that follow it (a voltage probe's points, its reference too; a current or power probe goes with its part), dragging a segment, the contacts every edit keeps (stubs), and finishing an edit (merges, wires shrunk to a point); turning a selection (rotate, flip) with the wires that follow it, paths that join nothing on their way (path, an A* search), and the check that a turn changed no connection.
-		JavaScript/Blocks.js: blocks, circuits inside a circuit, without the DOM (roadmap step 6.1): a definition as a part type (bind, offer, library, import, merge), its pins from its ports (pins, settle_ports, refresh), the circuit and every instance's parts on one plane (flatten), the sheet at a path as a document (sheet, at, trail, locate), an instance's own values (parameters, override, overridden), and a block made of a selection (make). Roadmap steps 6.6 to 6.9: parts inside that run as switches (#lay), the ports by the pins' numbers for a block with a package (#numbered), and the tool's own blocks by their names (library_named). Roadmap step 7.1: a block of the library with those that it holds (library_blocks), which come with it (import); and probes inside an instance that goes into a new block go with it (#move_probes).
+		JavaScript/Blocks.js: blocks, circuits inside a circuit, without the DOM (roadmap step 6.1): a definition as a part type (bind, offer, library, import, merge), its pins from its ports (pins, settle_ports, refresh), the circuit and every instance's parts on one plane (flatten), the sheet at a path as a document (sheet, at, trail, locate), an instance's own values (parameters, override, overridden), and a block made of a selection (make). Roadmap steps 6.6 to 6.9: parts inside that run as switches (#lay), the ports by the pins' numbers for a block with a package (#numbered), and the tool's own blocks by their names (library_named). Roadmap step 7.1: a block of the library with those that it holds (library_blocks), which come with it (import); and probes inside an instance that goes into a new block go with it (#move_probes). Roadmap step 7.3: what names a part that goes into a new block names it there afterwards (#move_keys): the memories of the circuit's two texts, and the values and contents that instances give to parts inside.
 		JavaScript/GateBlocks.js: a block of transistors at the gate level, without the DOM (roadmap steps 6.4 and 6.5): the form of its timing tables (its header), what is read of a file's (clean), whether they are still its circuit's (print), an instance's part in the logic's netlist with each delay worked out for what hangs on its output (logic, connect), its bridges (bridge), and what its tables do not hold for (problems, checks).
 		JavaScript/SwitchBlocks.js: instances whose MOSFETs run as switches, without the DOM (roadmap step 6.6): the network of a drawn circuit (its header says what is a node, a rail and an input), its outputs and inputs on nets with voltages, and why a block cannot run so (problem).
 		JavaScript/Families.js: what the pins of a logic family are to a voltage, without the DOM (roadmap step 6.9): 74LS, 74F and TTL levels, with their sources; 74HC's numbers are Models.js's.
 		JavaScript/BehaviorBlocks.js: instances that run from their block's behavior, without the DOM (roadmap step 6.7): the text read for the block's ports, the instance in the logic's netlist, its supply, its bridges, and what a circuit says of it.
+		JavaScript/Memories.js: what a circuit's memories hold when the power comes on, without the DOM (roadmap step 7.3): the text of the words, read and written (read, print), the memories of an instance and those on a sheet, by their paths (of, on), what one holds, whoever gives it that (held), several side by side as one (together, held_together, write_together), an edit that goes where the words come from (write), the parts of the netlist that hold one (lanes), what files say of them (clean, clean_lanes), and what is in one while it runs (LiveMemory).
+		JavaScript/HexFiles.js: .bin and Intel HEX files of a memory's words, both ways, without the DOM (roadmap step 7.3).
 		JavaScript/GateTables.js: the timing tables that the tool's own gates come with, written by Reference/make_gate_tables.js, never by hand.
 		JavaScript/Gates.js: the tool's own gates made of transistors, as blocks of the library, without the DOM (roadmap step 6.2), and measuring any block as a gate: what each pin is for (roles), why it cannot be measured (problem), the plan for GateTest.js (plan), what the page shows of a result (rows, view, csv), and the steps that make its timing tables (characterize, step 6.4).
 		JavaScript/LevelChecks.js: the checks that the library's blocks passed at each of their levels, written by Reference/make_level_checks.js, never by hand.
-		JavaScript/Pen.js: draws the sheets of the tool's own blocks, without the DOM (roadmap steps 6.9 and 7.1): ports, gates, parts and wires, each call returning the point where the next one starts.
+		JavaScript/Pen.js: draws the sheets of the tool's own blocks, without the DOM (roadmap steps 6.9 and 7.1): ports, gates, parts and wires, each call returning the point where the next one starts. Roadmap step 7.4: an instance under a name of its own (block).
 		JavaScript/Chips.js: the 74-series chips, blocks of the library (roadmap step 6.9): each one's pins, behavior, test vectors and, drawn by a pen (Pen.js), the gates of its datasheet's logic diagram.
 		JavaScript/Modules.js: the arithmetic and memory blocks of the library, without the DOM (roadmap step 7.1): each one's sheet, drawn with the pen from gates, from smaller blocks or from transistors, its behavior and its test vectors; and the clock module (step 7.2), two 555 timers and gates.
-		JavaScript/Levels.js: which levels a block has and may run at, without the DOM (roadmap step 6.7): the test circuits and the changes of a check (check), its standing and its words (state, told, text), the test vectors on a level (test), the prints that say what a check was made with (print), and the vectors of the whole library for Validate (validate). Roadmap step 7.1: a block of the library is checked and tested with the blocks that it holds.
+		JavaScript/Computer.js: the reference computer's microcode and its example programs, and a circuit's own two texts, without the DOM (roadmap steps 7.3 and 7.4): which instructions there are (model), a text taken from the circuit or given to it (given, give), written into its memories (write), and whether a display showed a program's numbers (wrong).
+		JavaScript/ComputerModules.js: the nine modules of the reference computer, blocks of the library, without the DOM (roadmap step 7.4): each one a list of chips with the net on each of their pins (chips), from which its sheet is drawn (block), with its behavior, its test vectors, its memories (memories, contents) and the fastest clock that it is proven with (frequency).
+		JavaScript/ComputerCircuits.js: the example Reference computer, its modules wired with a bus (blocks), the same as one block for a test (machine), and its programs for Validate (validate), without the DOM (roadmap step 7.4).
+		JavaScript/Jumpers.js: lays the jumpers that a circuit's breadboards lack, without the DOM (roadmap step 7.4): the shortest from free hole to free hole (lay).
+		JavaScript/ComputerBoards.js: the reference computer on fifteen breadboards and its guided build, without the DOM (roadmap step 7.4): where each part goes, the next module put into a circuit (add), its jumpers (wire), which modules a circuit has (there), and a module as it is really wired, for its test (nets, wired).
+		JavaScript/Levels.js: which levels a block has and may run at, without the DOM (roadmap step 6.7): the test circuits and the changes of a check (check), its standing and its words (state, told, text), the test vectors on a level (test), the prints that say what a check was made with (print), and the vectors of the whole library for Validate (validate). Roadmap step 7.1: a block of the library is checked and tested with the blocks that it holds. Roadmap step 7.4: Validate runs the reference computer's programs after them (ComputerCircuits.validate).
 		JavaScript/Clocks.js: the circuit's clock, without the DOM (roadmap step 7.2): what can be one (list), which one is counted (chosen), how the simulation reads its level (source), the setting in files (read), and when a run no longer waits for a clock (stopped).
 		JavaScript/Pace.js: the pace of a run at a set speed, without the DOM (roadmap step 7.2): up to which circuit time the simulation is asked to solve at each moment of yours (next), what is made up for and what is lost where a stretch takes longer than its time, and the speed that is reached (reached, behind).
 		JavaScript/Library.js: the part library without the DOM: search by name, search word, part number and value; the values (as the value fields read them, the RKM code too) and the net names the picker's search reads, and why it cannot read a word; parts on the board by name; a type's details before it is placed (details, roadmap step 2.8; an instrument's datasheet among its sources, and a choice's labels as its range, roadmap step 3.2); the types that can replace a part; the recent parts. Roadmap step 5.1: the breadboards, found by their names (#match_boards); and a replacement takes the old part's holes when its leads are the same, else it waits in the tray. Roadmap steps 6.1 and 6.2: the blocks of the circuit and the tool's own gates among the types (types), and replacements only within a level. Roadmap step 6.9: the chips, under a heading of their own, found by their numbers without the family too, as 7400. Roadmap step 7.1: of equal results, the one whose whole name was typed first.
 		JavaScript/Clipboard.js: copy and paste without the DOM: what a copy takes (the selection, notes included, and the wires between its parts; a current or power probe only with its part, whose copy it names), the clipboard's text (a circuit file), where a paste lands (clear of everything on the board), fresh names for the copies, and the net names a paste joins (named_joins). Roadmap step 5.1: jumpers, boards and the parts' places on the breadboard go with a copy, and land in free holes. Roadmap step 6.1: an instance brings its block's definition along (adopt), and a block's sheet takes nothing of a breadboard (off_boards).
 		JavaScript/Damage.js: the damaged parts of the open circuit and why (roadmap step 5.3), without the DOM: what a snapshot reports as passed (note, take), kept through edits, a pause and Reset (sync, run, reload), until the part is replaced (replace) or is another one. Roadmap step 6.1: a part inside an instance is damaged there alone, by its path.
-		JavaScript/Panel.js: the selection's panel without the DOM (roadmap step 2.9): its sections in their order (describe: the live readings, numbers first; the values; Replace; and last the fold, a part's model, level, valid range and sources from Library.details), its title, each explanation and where it sits (behind an ⓘ beside what it explains, or in the fold), the readings' explanation (readings_about, first_terminal), the parts on a net (parts_on), a series' explanation (series_hint), and the lines the fold and the picker's details share (level_text, source_lines, rating_label). Probes (roadmap step 3.1): a probe's panel by its kind, its title, the lead a current probe clips on (lead, lead_name), and the probe buttons of a part and a wire (probes, choice_probes). Bench instruments (roadmap step 3.2): only the value fields that apply to every selected part, an instrument's live rows, and its terminals named as its front panel names them (lead_name, first_terminal). Roadmap step 3.3: a two-terminal part's I–V curve (trace), which the curve tracer draws. Roadmap phase 5: a part's leads by hole, its bands and how it is drawn, a jumper, a strip and a board, and the mistakes at each (#holes, #jumper, #strip, #board). Roadmap steps 6.1 to 6.4: an instance's block (its name, how many instances it has), the values inside it, its pins' and a gate-level part's probes, measuring it as a gate, and what it runs as (level). Roadmap steps 6.7 and 6.8: the levels it can be given and how each one's check stands (level), its behavior and its test vectors.
-		JavaScript/Spec.js: the format for AI without the DOM (roadmap step 2.10): the spec's text from the code (text), the same after skill front matter (skill), its six examples and how they print (examples, json), the names of each type's terminals (pins), a type's rule in words (rules), the names its loader section gives as examples (drift), and a vendor diode's forward voltage from its model card (forward_voltage); a value with choices as the JSON values it takes, and the function generator's rule from its datasheet (roadmap step 3.2). App.js shows it in the dialog Format for AI. Roadmap steps 3.3 and 3.4: temperatures, a resistor's coefficients and the sweep's setup. Roadmap step 5.1: breadboards, holes by their printed names, and each part's leads and pins there. Roadmap steps 6.1 to 6.5: logic and blocks, what several gate-level types share, said once (#shared), the terminals that a value moves (#layout_lines, layouts), and the tool's own gates with their pins (#gate_lines). Roadmap steps 7.1 and 7.2: the arithmetic and memory blocks, their twins in transistors and the clock module, each with what it does and its pins (#module_lines), and the setting clock.
+		JavaScript/Panel.js: the selection's panel without the DOM (roadmap step 2.9): its sections in their order (describe: the live readings, numbers first; the values; Replace; and last the fold, a part's model, level, valid range and sources from Library.details), its title, each explanation and where it sits (behind an ⓘ beside what it explains, or in the fold), the readings' explanation (readings_about, first_terminal), the parts on a net (parts_on), a series' explanation (series_hint), and the lines the fold and the picker's details share (level_text, source_lines, rating_label). Probes (roadmap step 3.1): a probe's panel by its kind, its title, the lead a current probe clips on (lead, lead_name), and the probe buttons of a part and a wire (probes, choice_probes). Bench instruments (roadmap step 3.2): only the value fields that apply to every selected part, an instrument's live rows, and its terminals named as its front panel names them (lead_name, first_terminal). Roadmap step 3.3: a two-terminal part's I–V curve (trace), which the curve tracer draws. Roadmap phase 5: a part's leads by hole, its bands and how it is drawn, a jumper, a strip and a board, and the mistakes at each (#holes, #jumper, #strip, #board). Roadmap steps 6.1 to 6.4: an instance's block (its name, how many instances it has), the values inside it, its pins' and a gate-level part's probes, measuring it as a gate, and what it runs as (level). Roadmap steps 6.7 and 6.8: the levels it can be given and how each one's check stands (level), its behavior and its test vectors. Roadmap step 7.3: an instance's memories, each with what opens it in the grid (memory).
+		JavaScript/Spec.js: the format for AI without the DOM (roadmap step 2.10): the spec's text from the code (text), the same after skill front matter (skill), its six examples and how they print (examples, json), the names of each type's terminals (pins), a type's rule in words (rules), the names its loader section gives as examples (drift), and a vendor diode's forward voltage from its model card (forward_voltage); a value with choices as the JSON values it takes, and the function generator's rule from its datasheet (roadmap step 3.2). App.js shows it in the dialog Format for AI. Roadmap steps 3.3 and 3.4: temperatures, a resistor's coefficients and the sweep's setup. Roadmap step 5.1: breadboards, holes by their printed names, and each part's leads and pins there. Roadmap steps 6.1 to 6.5: logic and blocks, what several gate-level types share, said once (#shared), the terminals that a value moves (#layout_lines, layouts), and the tool's own gates with their pins (#gate_lines). Roadmap steps 7.1 and 7.2: the arithmetic and memory blocks, their twins in transistors and the clock module, each with what it does and its pins (#module_lines), and the setting clock. Roadmap steps 7.3 and 7.4: what memories hold, the languages of the microcode and of a program, both of the reference computer's texts, and the computer as its blocks with the net on each pin.
 		JavaScript/Waveform.js: what the scope reads off a trace, without the DOM (roadmap step 3.1): a trace's value on the line between its points (value_at), its pieces in a span (pieces), level crossings (crossings, trigger), the measurements with their definitions (measure, measurements, delay), a trace's resolution, by which it is flat (resolution), axis ticks and autoscale (ticks, step, nice_range), and CSV both ways (csv, read_csv).
 		JavaScript/Store.js: the circuits kept in this browser (IndexedDB, or memory when storage is unavailable), and the hand-over of milestone 1's localStorage circuit.
-		JavaScript/Runner.js: runs the simulation in the background worker, or on the page when no worker can start; sends commands in order and drops the answers of older circuits. A job with a circuit of its own, a DC sweep (roadmap step 3.3), a gate's measurement (6.2), one step of its timing tables (6.4) or of a level's check (6.7) or a piece of a run of test vectors (6.8), goes by run and is answered by its number. The ratings to watch go with a circuit, or alone (set_limits, roadmap step 5.3). Roadmap step 7.2: the clock to count goes with a circuit, or alone (set_clock), and a stretch has its largest step and the count at which it ends (advance).
-		JavaScript/Camera.js: what the two views share (roadmap step 5.1): a camera on a canvas that zooms, pans, fits and follows, and the marks drawn alike in both: captions in pieces, probes with their pills, the measure tool's marks, a voltage's colour and the scale's legend. Board.js and Bench.js extend it.
-		JavaScript/Board.js: the schematic's view, a Camera: drawing (also the junction dots, the touched net, the marks of wiring, names along their symbols, notes, where each probe is with the probe tool's previews, roadmap step 3.1, and the connections only the breadboard has, as dashed lines), hit testing (notes by their measured box, note_box; captions and their values, caption_at; probes where they are drawn, probe_at), Fit, with room for the captions; where captions go, in pieces (caption_layout). JavaScript/Scope.js: the scope (roadmap step 3.1): its samples and history, the view (Live, held, a trigger's), one scale per trace with autoscale, zoom and pan by drag, wheel, pinch and keys, the cursors and their readout, the picked trace's measurements, the trigger, and CSV, PNG and SVG export; the plot is one scene (#scene) that the canvas draws and SVG and PNG export. Roadmap step 2.6: a wiper's handle (wiper_at), wires in their voltage's colour with the scale's legend, the measure tool's marks, and current dots on the leads of a part of three terminals. Roadmap step 3.2: an instrument's display, a line under its caption (caption_layout's display). JavaScript/Plot.js: the sweep's plot (roadmap steps 3.3 and 3.4): a family of curves, each trace on its own scale and the picked one's axis, a log axis for a log sweep, each curve named at its end, the cursor by pointer, touch, the Pencil and keys, what it reads, and PNG. Roadmap steps 6.1 to 6.5: Board.js draws a bus thicker, a wire of logic by its value with Voltages on, a diamond where a bridge is, and values beside the touched net and the probes; Scope.js, a value of logic as a step at its exact time, with X and Z halfway, and a bus as its number; Plot.js is one object for each plot, the sweep's and the gate measurements'.
+		JavaScript/Runner.js: runs the simulation in the background worker, or on the page when no worker can start; sends commands in order and drops the answers of older circuits. A job with a circuit of its own, a DC sweep (roadmap step 3.3), a gate's measurement (6.2), one step of its timing tables (6.4) or of a level's check (6.7) or a piece of a run of test vectors (6.8), goes by run and is answered by its number. The ratings to watch go with a circuit, or alone (set_limits, roadmap step 5.3). Roadmap step 7.2: the clock to count goes with a circuit, or alone (set_clock), and a stretch has its largest step and the count at which it ends (advance). Roadmap step 7.3: the memory to watch, new contents, and single words (watch_memory, set_contents, poke).
+		JavaScript/Camera.js: what the two views share (roadmap step 5.1): a camera on a canvas that zooms, pans, fits and follows, and the marks drawn alike in both: captions in pieces, probes with their pills, the measure tool's marks, a voltage's colour and the scale's legend. Board.js and Bench.js extend it. Roadmap step 7.4: it zooms out to 3 %, so that the whole computer fits into a phone.
+		JavaScript/Board.js: the schematic's view, a Camera: drawing (also the junction dots, the touched net, the marks of wiring, names along their symbols, notes, where each probe is with the probe tool's previews, roadmap step 3.1, and the connections only the breadboard has, as dashed lines), hit testing (notes by their measured box, note_box; captions and their values, caption_at; probes where they are drawn, probe_at), Fit, with room for the captions; where captions go, in pieces (caption_layout), and which of them have room when the circuit is small on the screen (roadmap step 7.4). JavaScript/Scope.js: the scope (roadmap step 3.1): its samples and history, the view (Live, held, a trigger's), one scale per trace with autoscale, zoom and pan by drag, wheel, pinch and keys, the cursors and their readout, the picked trace's measurements, the trigger, and CSV, PNG and SVG export; the plot is one scene (#scene) that the canvas draws and SVG and PNG export. Roadmap step 2.6: a wiper's handle (wiper_at), wires in their voltage's colour with the scale's legend, the measure tool's marks, and current dots on the leads of a part of three terminals. Roadmap step 3.2: an instrument's display, a line under its caption (caption_layout's display). JavaScript/Plot.js: the sweep's plot (roadmap steps 3.3 and 3.4): a family of curves, each trace on its own scale and the picked one's axis, a log axis for a log sweep, each curve named at its end, the cursor by pointer, touch, the Pencil and keys, what it reads, and PNG. Roadmap steps 6.1 to 6.5: Board.js draws a bus thicker, a wire of logic by its value with Voltages on, a diamond where a bridge is, and values beside the touched net and the probes; Scope.js, a value of logic as a step at its exact time, with X and Z halfway, and a bus as its number; Plot.js is one object for each plot, the sweep's and the gate measurements'.
 		JavaScript/Bodies.js: the body of every part as the real one looks from above, in its own colours (roadmap step 5.2), in millimetres: bands, stripes, notches and dots, what moves (a plunger, an actuator, a knob), an LED's glow, and damage.
 		JavaScript/Bench.js: the breadboard's view, a Camera (roadmap step 5.1): the boards, jumpers, leads and bodies to scale, the dashed lines of connections only the schematic has, current dots, tinted strips, the marks of mistakes and damage; hit testing (a part, a lead's tip, a jumper and its ends, a hole, a knob, a flag); Fit; and the tray of parts that wait under the boards.
 		JavaScript/Analyzer.js: the logic analyzer (roadmap step 6.8), in the scope's place: a timing diagram with a row for each probed net or bus, the view, picking a signal, cursors that snap to changes, glitches, the measurements, and PNG. What it keeps and measures is Signals.js's.
-		JavaScript/Surfaces.js: the surfaces of roadmap step 2.7: their places for each window width (wide from 840 px, compact below 600 px), one per place, opening, closing and the focus (which may depend on what opened it), the bottom sheet's tabs and heights, a surface's own width and tall sheet (the picker, step 2.8), the board's free area (insets) and the hints of controls whose icon stands alone. Roadmap steps 6.1 and 6.2: the path of the open block in the top band, and the gate measurements' surface.
+		JavaScript/Surfaces.js: the surfaces of roadmap step 2.7: their places for each window width (wide from 840 px, compact below 600 px), one per place, opening, closing and the focus (which may depend on what opened it), the bottom sheet's tabs and heights, a surface's own width and tall sheet (the picker, step 2.8), the board's free area (insets) and the hints of controls whose icon stands alone. Roadmap steps 6.1 and 6.2: the path of the open block in the top band, and the gate measurements' surface. Roadmap step 7.3: a surface of the bottom place that is always tall (roomy), and one that is drawn again behind the tab that shows (open's behind).
 		JavaScript/Views.js: which view shows, the schematic, the breadboard or both side by side from 840 px (roadmap step 5.1), which one is in use for the keys and the controls, each one's free area, and bringing things into view. Roadmap step 6.1: a block's sheet shows on the schematic alone and keeps a view of its own.
 		JavaScript/Pointers.js: mouse, touch and Pencil on one canvas, for Editor.js and Builder.js: panning, pinching, the wheel, and the rule that once a pen was seen, on either canvas, fingers only navigate.
-		JavaScript/Editor.js: input, tools, moving (through Wiring.js, also by the arrow keys), wiring by drag, by taps and from the keyboard, dragging segments, the net a touch shows, placing (armed until Escape; from the keyboard on free spots), replacing a part, turning (R, F, Shift + F, through Wiring.turn; while placing, the outline), copy, cut, paste and duplicate (through Clipboard.js), undo (while a wire is drawn, of its last corner), a tap on a caption's value or Enter opening the value editor; dragging a wiper's handle (with select and measure) and the measure tool (M), by tap and from the keyboard (roadmap step 2.6); Space on a surface's button the keyboard reached presses it (roadmap step 2.9); the probe tool (roadmap step 3.1): a tap for a voltage or a current clip, a drag between two points, Alt for power, a tap again to take one off (toggle_probe), the same from the keyboard, and a part's current and power probes going with it. Its tool, selection and undo are both views' (roadmap step 5.1). Roadmap steps 6.1 and 6.3: a block made of the selection (make_block) and opened by a double tap or Enter (open_block), Escape one sheet up, undo that goes back to the sheet its edit was made on, a logic input flipped by a tap and a logic button held. Roadmap step 6.9: a part of the library that is placed, in either view, brings its definition (adopt). Roadmap step 7.2: N, one clock, and Shift + N, as many as the settings say.
+		JavaScript/Editor.js: input, tools, moving (through Wiring.js, also by the arrow keys), wiring by drag, by taps and from the keyboard, dragging segments, the net a touch shows, placing (armed until Escape; from the keyboard on free spots), replacing a part, turning (R, F, Shift + F, through Wiring.turn; while placing, the outline), copy, cut, paste and duplicate (through Clipboard.js), undo (while a wire is drawn, of its last corner), a tap on a caption's value or Enter opening the value editor; dragging a wiper's handle (with select and measure) and the measure tool (M), by tap and from the keyboard (roadmap step 2.6); Space on a surface's button the keyboard reached presses it (roadmap step 2.9); the probe tool (roadmap step 3.1): a tap for a voltage or a current clip, a drag between two points, Alt for power, a tap again to take one off (toggle_probe), the same from the keyboard, and a part's current and power probes going with it. Its tool, selection and undo are both views' (roadmap step 5.1). Roadmap steps 6.1 and 6.3: a block made of the selection (make_block) and opened by a double tap or Enter (open_block), Escape one sheet up, undo that goes back to the sheet its edit was made on, a logic input flipped by a tap and a logic button held. Roadmap step 6.9: a part of the library that is placed, in either view, brings its definition (adopt). Roadmap step 7.2: N, one clock, and Shift + N, as many as the settings say. Roadmap step 7.3: undo takes the microcode and the program back too, and where they go.
 		JavaScript/Builder.js: input on the breadboard (roadmap step 5.1): parts, leads, jumpers and boards dragged into holes, with a ring on each hole they would go into; jumpers by a drag or two taps; switches, buttons and knobs; probes and measurements on strips; and the same from the keyboard, hole by hole.
-		JavaScript/App.js: start-up, the run loop (asks the simulation for circuit time, shows its snapshots), the controls and the surfaces' contents (roadmap step 2.7: the circuits, the time's settings, ⋯, the status pill and its list, the selection's panel, the action bar, auto-pan and the free area), the hardware picker (roadmap step 2.8: search, categories, tiles, the chosen part's details, picking, its keys), the touched net (its wires, part ends, name and voltage) and a wire's net in its panel, statistics, the circuits, saving, files, toasts, validation panel, the keys and gestures sheet, the clipboard (the in-page copy, the system clipboard, the browser's clipboard events, Copy in the action bar and Paste in ⋯), the value fields (exact values, several parts of one type at once, a value's series with − and +, its slider and ↑ ↓) and the value editor on the board (edit_value); roadmap step 2.6: an edit that changes only values while it runs goes on at a breakpoint (#update, Engine.changes), a wiper's slider and ↑ ↓ (set_wiper), the measure tool's readings (measure_at, the Measure section, the board's marks) and the wire colours' scale (#voltage_scale); roadmap step 2.9: the selection's panel drawn from Panel.describe (#render_selection: the readings, an ⓘ and its explanation, #info, the fold, #render_fold), the explanations open (#open_infos), live fields written only when their text changes, and a rating warning's held height (#hold_height); roadmap step 3.1: the probes' sums for the simulation (#probe_terms) and their values from each snapshot (#probe_values), the scope's traces, its tolerances and export (#scope_traces, #export_scope), and the probe buttons and a current probe's lead in the panel (#render_probes, #render_lead); roadmap step 3.2: a field with choices as a list (#choice_field), the values a field changes along with its own (#set_values, Parts.chosen), and an instrument's live rows as its panel and the measure tool show them (Parts.live_text). Roadmap steps 3.3 and 3.4: the sweep surface (#render_sweep, its setup in #render_sweep_setup, #run_sweep through Runner.run, #show_sweep, #export_sweep), the curve tracer from a part's panel (#render_trace, #open_trace), the circuit's temperature in the time's settings and at the end of the time's line. Roadmap phase 5: the view switch (show_view), the breadboard's scene and its card, a part's leads and a jumper's ends as fields that take a hole's name (#render_holes), a board's facts, breadboards in the picker, damage with Replace with a new one (#render_damage, #replace_damaged), mistakes and passed ratings of a breadboard in the status list, and the contact resistance and capacitance setting. Roadmap steps 6.1 to 6.5: the open sheet and its path (open_sheet, #render_path), an instance's panel (#render_block and its values inside), the gate measurements' surface (open_gate, its setup, results, timing tables and files), what an instance runs as, values in place of voltages, and what the logic reports, each once. Roadmap steps 6.7 and 6.8: Check levels (#render_level), the behavior's editor (#render_behavior), the test vectors' surface with their table and its results (#open_test), and the switch between the scope and the logic analyzer. Roadmap step 7.2: run control: the clock found after every compile (#find_clock), a run of one clock or of a number of them (run_clocks, #check_clock_run), the clock in the readout, simulated and real (#real_clock), and the Clock part of the time's surface (#render_clock).
-		index.html: the page, its two canvases (the schematic and, since roadmap step 5.1, the breadboard), its controls and places, its styles, the keys and gestures sheet (every key Editor.js and Builder.js handle; the scope's and the sweep's plots' keys too) and this protocol; the sweep's box (roadmap step 3.3), as the scope's. Roadmap steps 6.1 and 6.2: the open block's path, the action bar's Make block and Open, and the gate measurements' box. Roadmap step 6.8: the logic analyzer's box and the test vectors'. Roadmap step 7.2: the button One clock, beside Reset.
+		JavaScript/NumberedText.js: a text with its lines' numbers beside it, each with what there is to say of its line, a mistake or that it is the one at work (roadmap step 7.3). JavaScript/ComputerText.js: one of the circuit's two texts as its view shows it: the field, the memories that it goes into, and its mistakes, each a press away from its line.
+		JavaScript/MemoryView.js: the memory editor (roadmap step 7.3): a memory's words in a hex grid whose rows are made as they come into sight, typing, pasting, files, and what is read and written while the circuit runs.
+		JavaScript/MicrocodeView.js and JavaScript/ProgramView.js: the microcode as a text and as a table, and the program with its words (roadmap step 7.3), each with the step or the word that is at work while the circuit runs.
+		JavaScript/GuideView.js: the guided build of the reference computer (roadmap step 7.4): its steps, what each one needs and what there is to do, its jumpers and its test.
+		JavaScript/App.js: start-up, the run loop (asks the simulation for circuit time, shows its snapshots), the controls and the surfaces' contents (roadmap step 2.7: the circuits, the time's settings, ⋯, the status pill and its list, the selection's panel, the action bar, auto-pan and the free area), the hardware picker (roadmap step 2.8: search, categories, tiles, the chosen part's details, picking, its keys), the touched net (its wires, part ends, name and voltage) and a wire's net in its panel, statistics, the circuits, saving, files, toasts, validation panel, the keys and gestures sheet, the clipboard (the in-page copy, the system clipboard, the browser's clipboard events, Copy in the action bar and Paste in ⋯), the value fields (exact values, several parts of one type at once, a value's series with − and +, its slider and ↑ ↓) and the value editor on the board (edit_value); roadmap step 2.6: an edit that changes only values while it runs goes on at a breakpoint (#update, Engine.changes), a wiper's slider and ↑ ↓ (set_wiper), the measure tool's readings (measure_at, the Measure section, the board's marks) and the wire colours' scale (#voltage_scale); roadmap step 2.9: the selection's panel drawn from Panel.describe (#render_selection: the readings, an ⓘ and its explanation, #info, the fold, #render_fold), the explanations open (#open_infos), live fields written only when their text changes, and a rating warning's held height (#hold_height); roadmap step 3.1: the probes' sums for the simulation (#probe_terms) and their values from each snapshot (#probe_values), the scope's traces, its tolerances and export (#scope_traces, #export_scope), and the probe buttons and a current probe's lead in the panel (#render_probes, #render_lead); roadmap step 3.2: a field with choices as a list (#choice_field), the values a field changes along with its own (#set_values, Parts.chosen), and an instrument's live rows as its panel and the measure tool show them (Parts.live_text). Roadmap steps 3.3 and 3.4: the sweep surface (#render_sweep, its setup in #render_sweep_setup, #run_sweep through Runner.run, #show_sweep, #export_sweep), the curve tracer from a part's panel (#render_trace, #open_trace), the circuit's temperature in the time's settings and at the end of the time's line. Roadmap phase 5: the view switch (show_view), the breadboard's scene and its card, a part's leads and a jumper's ends as fields that take a hole's name (#render_holes), a board's facts, breadboards in the picker, damage with Replace with a new one (#render_damage, #replace_damaged), mistakes and passed ratings of a breadboard in the status list, and the contact resistance and capacitance setting. Roadmap steps 6.1 to 6.5: the open sheet and its path (open_sheet, #render_path), an instance's panel (#render_block and its values inside), the gate measurements' surface (open_gate, its setup, results, timing tables and files), what an instance runs as, values in place of voltages, and what the logic reports, each once. Roadmap steps 6.7 and 6.8: Check levels (#render_level), the behavior's editor (#render_behavior), the test vectors' surface with their table and its results (#open_test), and the switch between the scope and the logic analyzer. Roadmap step 7.2: run control: the clock found after every compile (#find_clock), a run of one clock or of a number of them (run_clocks, #check_clock_run), the clock in the readout, simulated and real (#real_clock), and the Clock part of the time's surface (#render_clock). Roadmap step 7.3: the surfaces Memory, Microcode and Program (#computer_views), what they have of the page (#page), new words for a memory as one undo step (#write_memory), the memory that the simulation watches (#watch_memory, #take_memory), and an instance's memories in its panel (#render_memory). Step 7.4: the surface of the guided build, and the computer's programs in Validate. On a narrow window an edit leaves the tab in front that it was made in (refresh_panel).
+		index.html: the page, its two canvases (the schematic and, since roadmap step 5.1, the breadboard), its controls and places, its styles, the keys and gestures sheet (every key Editor.js and Builder.js handle; the scope's and the sweep's plots' keys too) and this protocol; the sweep's box (roadmap step 3.3), as the scope's. Roadmap steps 6.1 and 6.2: the open block's path, the action bar's Make block and Open, and the gate measurements' box. Roadmap step 6.8: the logic analyzer's box and the test vectors'. Roadmap step 7.2: the button One clock, beside Reset. Roadmap steps 7.3 and 7.4: Memory, Microcode, Program and Build a computer in ⋯, their styles, and their keys in the sheet.
 		Shared: /styles/core.css holds the voltage scale's tokens, voltage_positive and voltage_negative (roadmap step 2.6, the owner's decision); Board.js reads them with the others.
 
 		INVARIANTS
@@ -3227,14 +3799,14 @@
 		Where an advance stops, at its circuit time or its time budget, never changes the time points or the results (Engine.advance; Tests/simulation.js checks it, and when what a person changes acts). One advance is on its way at a time, and an answer about an older circuit is dropped. A run of a number of clocks is no exception to that, but it ends on a time point of its own, a breakpoint that a run at a set speed has not got (Engine.stop), so the points after it are others, within the solver's tolerances (Tests/clock.js).
 		Every edit compiles the document again. At t = 0, or when anything but values changed (Engine.changes: the node count, an element's id, kind or nodes, a source's type, a diode's model, or the engine options), it restarts from the DC operating point. Once circuit time has passed t = 0, an edit that changes only values, and a switch's or button's move, change the running circuit as breakpoints (Engine.set_values, set_switch), checked again as a transient: at the circuit time that the next request asks for, not where the solver happens to stand, which is inside an edge far more often than a finger's press would be, and after 0.1 s of solving at the latest, in a circuit that the engine is far behind with (Simulation.js); while paused they act at the time shown, when it runs, and time never moves while paused. Reset always restarts. Another speed changes nothing in the circuit, so it goes on from where it was, with the largest step that goes with it (Engine.set_max_step, roadmap step 7.2). A change of values never changes the matrix's pattern: update changes values only.
 		A potentiometer's tracks are in branch form (Track): any resistance from 0 up, 0 Ω exact, never a smallest resistance made up. A track at 0 Ω is a short in Topology.check, as a closed switch is. compile leaves out a track with both ends on one net, and a part of three terminals only when fewer than two of its ends reach anything.
-		The measure tool computes nothing of its own: its readings, on the board and in the Measure section, are the panel's values (live, Parts.live_rows) formatted as the panel formats them (Units.readout, four digits), so a tap and the panel always show the same text.
+		The measure tool computes nothing of its own: its readings, on the board and in the Measure section, are the panel's values (live, Circuit.live_rows) formatted as the panel formats them (Units.readout, four digits), so a tap and the panel always show the same text.
 		Wire colours appear only with Voltages on, from the latest snapshot, on a scale of ± the largest voltage that a net had since the circuit was loaded (Circuit.net_nodes: a node inside a part's model, as those of a 555 that reach kilovolts, is no net), rounded up to 1, 2 or 5 times a power of ten, so they do not flicker; the scale's colours are core.css tokens (voltage_negative, ink_faint at 0 V, voltage_positive), never colours of this file.
 		A part with an open end is left out of the netlist and reported, never simulated as connected. Ground symbols, net labels and power symbols carry no current, so they are no connection to a part: an end that reaches no other part's end and no ground is open.
 		Current dots exist only where the current is determined (bridges of a node's wire graph, in which every ground symbol links to one hidden hub and every named marker to its name's); their speed is proportional to the computed current.
 		Wires and parts sit on grid points (grid units in the document); world units are Background.grid per grid square.
 		A missing stored value means its default; an unreadable or out-of-range one takes its default and gets a note (Circuit.read), which the status pill lists. Old files must keep opening: a change that makes an older reader misread a file bumps Circuit.version and adds its migration.
 		A circuit in the browser and a saved file hold the same document, read by the same Circuit.read. Storage failures are shown in the status pill until storage works again, never swallowed.
-		Opening a file or an example adds a new circuit; it never replaces one, except a pristine circuit (made by New, untouched), which has nothing to lose. Undo history starts fresh on every switch.
+		Opening a file or an example adds a new circuit; it never replaces one, except a pristine circuit (made by New, untouched), which has nothing to lose. Undo history starts fresh on every switch. What builds or reads a circuit other than the open one runs in Blocks.aside: the open one, whose blocks are part types, is drawn at any time meanwhile.
 		Engine options left at their defaults are not stored, so a change of default reaches old circuits.
 		Library.js has no DOM, like Parts.js and Circuit.js: Tests/load.js loads it with them. Every part type has a category, search words, a one-line summary and its model's source, and Tests/library.js finds each by its name, its value and every search word, so a part that cannot be found fails a test.
 		The picker's search reads values as the value fields read them (Units.read, the RKM code included) and never guesses: a value a part cannot take is refused with the reason, and a word that is no value gets a note saying why. A comma between digits stays in its word, which is refused: never two values.
@@ -3331,6 +3903,14 @@
 		The buttons of the run's bar stay where they are while a circuit runs, as a finger may be on its way to one: the time's button keeps the room of the longest text that it has had in this circuit and this layout (App.js, #keep_time_room). What it says may change at every frame, its width may not.
 		The logic analyzer draws every change at the time the logic gave it (step 6.8): nothing is sampled, no pulse is too short to be seen, and X and Z are never drawn as a value. Its CSV and VCD hold the same changes (Tests/signals.js).
 		With logic beside the analog engine, no result depends on how a run is cut into calls either: a step's share of the logic is bounded by a count of events, never by the clock on the wall (Tests/bridges.js: bridge_slices).
+		What a memory holds when the power comes on is given in one place, for the whole memory: by the outermost instance that says something of it, else by its behavior (step 7.3; Memories.js). An edit goes to that place. The text of the words leaves out what the memory has by itself, so a file holds what a person put there and nothing else; and the words of several chips side by side are one memory only where a definition, or one of the circuit's texts, says so.
+		New words for a memory go into the running circuit at once, without a restart (step 7.3): only those that the edit changed, so what the circuit wrote itself stays. A start, and Reset, begin with what the memory holds when the power comes on. The grid shows what the simulation tells and guesses nothing: a word was read when it has stood at the memory's outputs, and written when a write reached it, also one that left it as it was; what nobody knows is X there too.
+		The circuit's microcode and its program are texts beside the words, never in place of them (step 7.3): the simulation goes by what the memories hold, and the memories by what was written into them. A text that has a mistake is saved as it is and writes nothing. The step and the line at work are marked only while the memories held this very text's words when the power came on.
+		Nothing that is typed or imported into a memory is cut to fit: a number that is too large, a program that is too long, a file that is damaged or has more words than the memory is refused, with the line and the reason; a microcode's and a program's mistakes are told all at once.
+		A module of the reference computer is written down once, as a list of chips with the net on each of their pins (step 7.4; ComputerModules.js). Its sheet, its place on the breadboards, the parts that it takes and its jumpers follow from that list, and the control signals from the one microcode (Computer.js). Where a guided build stands is read from the circuit, and nothing about it is saved.
+		The test in the guided build is of what the holes, the strips and the jumpers join, and of nothing else (step 7.4; ComputerBoards.wired). The simulation joins what either view connects, so a jumper that was forgotten would show in no run. A test that passed counts for as long as the module stays wired as it was.
+		Nothing in the reference computer listens to a control signal while an EEPROM that it comes from may be settling: the step, the opcode and the flags change as the clock falls, and what they lead to is taken as it rises. Its programs run right with outputs that are unknown for all of the datasheet's 150 ns, at 1 MHz with the chips' longest times, and after a reset at any moment (Tests/computer.js): a change to a module or to the microcode keeps to that.
+		In the sheet of a narrow window the tab that shows is the one that a person went to last: a surface that opened, another selection, or a press on the board brings its own to the front; an edit, made in whichever tab, brings none (App.refresh_panel).
 
 		CHECKLIST: adding a part or a model
 		1. Find its source: the part's datasheet or vendor SPICE model, or the paper or textbook for a model. Add it to REFERENCES and to Models.js with the source next to the numbers.
@@ -3412,6 +3992,21 @@
 		3. node Tests/run.js clock_one clock_many clock_rhythm clock_analog clock_changes clock_pace clock_choice clock_example simulation_cuts bridge_slices.
 		4. By hand (MANUAL TESTS): the example Clock module and an adding machine, at the five sizes, with the mouse, a finger, the Pencil and the keyboard.
 
+		CHECKLIST: changing what memories hold, or the languages of microcode and programs (roadmap step 7.3)
+		1. The text of a memory's words is in the header of Memories.js, the microcode's language in that of Microcode.js, the program's in that of Assembler.js: change it with the code, the words behind the ⓘ of its view, the keys sheet and the format for AI (Spec.js, under Memories, microcode and programs).
+		2. A text in a file must go on meaning what it meant: what becomes an error, or another word, needs a new format version. A new instruction form or number form gets its words, worked out by hand, in Tests/assembler.js or Tests/microcode.js, and each new mistake its sentence with the line.
+		3. A change to how a memory starts, is written or is watched is in the behaviors' engine (Behavior.js) and shows in Tests/memories.js and in Tests/computer.js. Then node Reference/make_level_checks.js, as after any change there.
+		4. node Tests/run.js, with the ids that begin with memories_, microcode_, assembler_, computer_ and behavior_, and panel_memories spec_text spec_computer file_round_trip file_versions file_repairs.
+		5. By hand (MANUAL TESTS): the examples Digits in an EEPROM and Reference computer, at the five sizes, with the mouse, a finger, the Pencil and the keyboard.
+
+		CHECKLIST: changing the reference computer (roadmap step 7.4)
+		1. A module's chips and nets are in ComputerModules.js alone, with its behavior and its test vectors beside them: change the three together. Where its chips go, and what stands around them, is in ComputerBoards.js; where its pins are wired as a block, in ComputerCircuits.js, if it has a new one.
+		2. The control signals and the instructions are in the microcode (Computer.js). They are typed a second time in Tests/microcode.js and Tests/assembler.js, and the words of the example programs, worked out by hand, in the latter. What the programs show is beside them (shows).
+		3. Before anything listens to a control signal, half a clock must have passed since the step, the opcode or a flag moved. An output that drives more inputs than before: computer_loads adds up their currents from the datasheets.
+		4. node Reference/make_level_checks.js ID, ID the module's own, and commit what it writes. Then node Tests/run.js, with the ids that begin with computer_, microcode_, assembler_ and jumpers_, and levels_library levels_wrong vectors_library library_parts panel_levels spec_computer spec_modules examples clock_choice.
+		5. The format for AI prints the modules' pins and the microcode by itself; what it says of the instructions in words is in Spec.js.
+		6. By hand (MANUAL TESTS): both examples of the computer, and the guided build from its first step to its last, at the five sizes.
+
 		CHECKLIST: changing blocks (roadmap step 6.1)
 		1. Where a pin stands follows from the ports (Blocks.pins), and the format for AI gives the rule, since a file's wires meet the pins there. Another rule is another meaning for old files: a new format version, with a migration that moves their wires. spec_blocks compares the rule with the code.
 		2. What works on parts works on the open sheet's (App.document), and what is inside an instance is found by its path (Blocks.at, Blocks.locate). Try it on the circuit, on a block's sheet and on the sheet of a block inside a block.
@@ -3432,7 +4027,7 @@
 
 		CHECKLIST: adding a surface
 		1. Give it a row in the roadmap's table of step 2.7: what opens it, its place from 840 px and below, and what closes it.
-		2. Define it in App.#define_surfaces (Surfaces.define): its place, its label, escape (true for a transient one), render, and focus when a control opens it (which may depend on the pointer that opened it). Open it from that control (opener), so aria-expanded follows and the focus comes back. Only a surface whose content needs it asks for its own width from 840 px or a tall sheet below (width, tall), as the picker does.
+		2. Define it in App.#define_surfaces (Surfaces.define): its place, its label, escape (true for a transient one), render, and focus when a control opens it (which may depend on the pointer that opened it). Open it from that control (opener), so aria-expanded follows and the focus comes back. Only a surface whose content needs it asks for its own width from 840 px or a tall sheet below (width, tall), or for the tall bottom place (roomy), as the picker does.
 		3. One that stays counts in the free area by its place (Surfaces.insets): check Fit and auto-pan with it open.
 		4. By hand, at the five sizes of the layout test (MANUAL TESTS): in its place, inside the window, alone in its place, closing as its row says, with the mouse, a finger, the Pencil and the keyboard.
 
@@ -3505,6 +4100,8 @@
 		A chip and a behavior from an AI (roadmap steps 6.7 to 6.9): the sixth example of the format for AI, saved as a .json and opened: X everywhere until IN1 is held, then 0 to 9 and round again.
 		Arithmetic and memory blocks (roadmap step 7.1), in the example Two adders race, at the five sizes, with the mouse, a finger, the Pencil and the keyboard: in the logic analyzer P2 follows each edge of P1 by 262.4 ns and P3 by 65.6 ns, between two cursors; P4 goes through FFFE, FFFC, FFF8 and on, P5 takes four at a time. A double tap on X1 shows its full adders, one there its half adders, and one there their gates; Escape comes back up. At 1180 × 820 the first tap of a double tap on X1 moves the board, which makes room for the selection's bar, and the second one opens X1 all the same. From the picker, under Arithmetic and selection and under Memory and counters, an adder, an ALU, a counter and a RAM: every name on them is whole; a second one adds no block to the circuit; with nothing connected, the warning names the pins of each (X3's inputs A[3..0], B[3..0]) and Show selects it; Runs as Behavior and back, one undo each; Check levels and Test it pass. The CMOS D flip-flop runs as transistors and as switches. Save and Open: nothing to repair, and the same blocks.
 		The clock and run control (roadmap step 7.2), in the example Clock module and an adding machine, at the five sizes, with the mouse, a finger, the Pencil and the keyboard: it runs at 2 Hz, D1 blinks and DS1 has 0; beside a watch, a minute of the circuit takes a minute, there and in the LED example, where a second is a millisecond; a tap on IN2, and it counts 3, 6, 9, C, F, 2. Pause, then One clock or N: 3 more each time, and the time says which clock it was; N held goes on one after another. While it runs, no button of the run's bar moves, at 820 × 1180 either, where the time's text changes most. S2 closed: the clock stops, One clock says after some seconds that none came, and each press of S1 gives one. RV1's wiper, dragged while it runs, changes the pace. In the time's surface, under Clock: Its falls count from then on, and in the example Four-bit counter Q0 as the source comes half as often as CLK1; 20 per second sets the speed, and the circuit goes on from where it was; 1000 at once, Run 1000 and Pause on its way; what cannot be is refused, with the reason. Reload, Save and Open: the source, the edge and the number are as they were. In the LED example there is no One clock, and N does nothing.
+		Memories, microcode and programs (roadmap step 7.3), at the five sizes, with the mouse, a finger, the Pencil and the keyboard. In the example Digits in an EEPROM, X2, Open it: sixteen words, then FF; while it runs a frame goes from word to word with the digit. 7F typed at the address that is read lights all seven segments at once, and one undo brings the digit back. A whole word goes on to the next one, Enter and the arrows go from word to word, Esc takes back what was typed, and a letter that is no digit does nothing. A paste of several words; Export .bin and Export .hex, and each of them imported again; Clear, and its Undo; an address typed under Address. In the example Reference computer, Program: its line and its word are marked while it runs; a mistake says its line, and a press on it goes there; an example, Write into memory, and Reset in the message. Microcode: the step at work is marked; a press on a cell changes one line of the text and one undo takes it back; Write into the ROMs. A program that wrote into the memory, paused: bright words, and Keep as it is now. At 820 × 1180 and 390 × 844 with a part selected: an edit leaves its own tab in front, a tap on another part brings the part's. Reload, Save and Open: the words, both texts and the memories that they go into are as they were.
+		The reference computer (roadmap step 7.4), at the five sizes (on a phone, zoomed in on what is tapped), with the mouse, a finger, the Pencil and the keyboard. In the example Reference computer: after Fit no name lies over another, and a tap on a part that has none shows it. Its digits show 1, 2, 3, 5, 8 and on to 233, and begin again. RUN tapped, the clock stands, and each press on STEP is one clock; with PROGRAM at 1, HAND and DATA set, a press on STORE writes the word, which the memory's grid shows. Multiply, Write into memory, Reset: 42, and it stops. A double tap on ALU shows its eight chips, and Esc goes back; a module's panel has the value at each pin, its levels and its test vectors, which pass. The example on breadboards: the same in both views, its clock at 10 Hz, faster and slower with SPEED, and a light for each line of the bus. Build a computer: Start here opens the clock's parts in their holes, with dashed lines; one jumper laid by hand takes one dashed line away; Test it fails and says at which pin; Add the jumpers, and it passes; Next, and so on to the last, where the display shows what its program puts out. Start here at a later step wires the modules before it.
 
 		DECISIONS
 		Added: the owner's first rule, scientific accuracy above speed, looks, ease of use and features.
@@ -3854,6 +4451,33 @@
 		Measured for roadmap steps 7.1 and 7.2 (Node 22.24.0, the development container, Xeon at 2.10 GHz): 388 of 388 tests, 22 of them new, most in Tests/modules.js and clock.js. The longest delay of an adder, from its gates' typical datasheet times: 73.8 ns for the ripple-carry adder of 4 bits and 40.4 ns with look-ahead, 270.6 and 105.4 ns for four of them in a row, 16 bits; from the first carry in to the last carry out 262.4 and 65.6 ns. The clock module with 4.8's values: 6740.7 Hz, ngspice's 6738.7 Hz; over its potentiometer 0.716 to 477.5 Hz, within 0.59 to 0.72 % of the datasheet's formulas, the duty cycle within 0.31 %; one clock for each press with twelve patterns of bounces; and 32 pulses of its oscillator, while RUN and HLT were switched 60 times at random moments, are all 8.326 ms long, within 272 ns.
 		Measured for roadmap steps 7.1 and 7.2, speed (node Tests/bench.js): 3.2 million events a second in the ripple counter, 2.7 million in the adder of 64 bits, 1.26 million in 100 NAND gates on timing tables; 237,000 node changes a second with 3,960 transistors of gates as switches and 33,000 with 3,920 of flip-flops: as the version before, within the noise of this machine. A run of a number of clocks counts about 7,000 a second in the example Four-bit counter, in the browser.
 		Measured for roadmap steps 7.1 and 7.2 (headless Chrome for Testing 159 here, touch emulated): the manual tests of the two steps above, 74 checks at each of the five sizes, with no console error; a real finger and a real Pencil were not tried, and nobody held a watch beside it: by the page's own clock six examples keep to the set speed within 0.8 %, one frame of the two seconds that were measured, where the version before was 4 to 16 % too fast, and the clock module's example does within 0.2 % over four seconds, computing for 30 % of the time. Both new examples draw at 60 frames a second. Validate passes 105 of 105 in the page's worker, in about 18 s. Against the version before: 30 of its 31 examples give the same netlists and the same results, to the last bit; in the other, glitches, a NOR gate with four inputs has its own chip's times now. All 31 draw the same pixels at 1440 × 900 and 390 × 844.
+		Changed: the format's version is 8 (roadmap step 7.3): what an instance's memories hold (contents), which memories inside a definition are one of its own (memories), and the circuit's microcode and program (computer). An older reader would open such a circuit with its memories empty and run something else, and say nothing. A file of version 7 opens as it was.
+		Decided (roadmap step 7.3): what a memory holds is the instance's and not the block's, as two EEPROMs of one type hold different words; and what an instance says wins over what is inside it, as its values do (step 6.1).
+		Decided: the words of a memory are a text in the file, as a hex dump has them, without those that the memory has by itself. So a file stays short, and a person or an AI can read it.
+		Decided: what is typed in the grid is what the memory holds when the power comes on, and it goes into the running circuit at once. One rule for both: what is seen is what is saved. What the circuit wrote itself is lost with Reset, as a RAM's words with the power, unless Keep as it is now takes it over.
+		Decided: the microcode and the program are texts beside the memories, and Write puts their words there, as an EEPROM programmer or a row of switches does. A text that wrote by itself would change a running computer at every key, and a mistake in it would leave half a program. A file may ask for it once (write: true), so that an AI need not work out a word.
+		Decided: the microcode is a text first and a table of it second. A text can be copied, commented and compared; the table shows it as the roadmap asks, by instruction and step, and a press in it changes one line of the text.
+		Decided: the assembler has no list of instructions. It takes them from the circuit's microcode, so a person who adds one there can use it in the next line of the program.
+		Decided (roadmap step 7.4): the circuit is our own. B. Eater's schematics state no licence, so nothing was copied from them: the chips are those of step 6.9, and each connection was worked out from their datasheets. What differs from SAP-1 (flags and jumps, a memory that a program can write to, numbers in an instruction, a decimal display) is said in ComputerModules.js.
+		Decided: a module is one list of chips and nets, from which its sheet, its breadboards and its jumpers are made. Drawn three times, they would differ some day.
+		Decided: the step, the opcode and the flags reach the EEPROMs together, as the clock falls: the step counter counts then, and a register of its own (HOLD) takes the opcode and the flags. The 28C16's datasheet promises nothing of the outputs for 150 ns after an address moves; with the opcode straight from the instruction register, a wrong control signal could have come while the clock is 1.
+		Decided: SUBTRACT goes through an AND gate of the ALU that was free, as nine inputs hear it that take 6.8 mA together, and an EEPROM's output sinks 2.1 mA.
+		Decided: one switch, PROGRAM, gives the memory's address, its data and its write to the switches together, through multiplexers whose select it is. Moving it writes nothing, whatever the switches and the clock are at. And a reset takes the memory's chips off, since it is the one thing that can move the address while the clock is 1.
+		Decided: a pulse source resets the computer at the start. On a desk a capacitor does, as the supply comes on; here a run starts as if it had been on forever, with every capacitor charged.
+		Decided: fifteen breadboards of the type BB830, whose rails run through: two columns for the modules and four upright ones between them, whose eight long rails are the bus. So every module reaches each line of it, and the lights show it.
+		Decided: the tool puts a module's parts into their holes, and the jumpers are the person's to lay, as that is where one learns what goes where; Add the jumpers lays them all. The test of a step is of the breadboards alone.
+		Kept out: the time that a 28C16 takes to write, as before; in the assembler macros, instructions of more than one word and other machines' mnemonics, as none of its instructions needs them; and in the microcode a step that waits for something, or a jump within an instruction. What a debugger needs is roadmap step 7.5's.
+		Fixed: where a pin moves too close to an edge, a behavior could still show a 0 or a 1 that the edge need not have seen: at the end of a memory's write, as a latch closes, or where two pins move together. And an address that has a hold time and no setup time was not held to it at the edge itself. Held against every way that an edge may have seen its pins, 6,000 random cases had 746 wrong bits, and in 496 of them the warning was wrong; now 12,000 have none (Tests/behavior.js, behavior_close).
+		Fixed: values that an instance gave to parts inside it, a resistance or a chip's timing, were lost when those parts went into a new block (Make block).
+		Fixed: a port on a block's sheet was called lone where the net of its name lies beside it, as its label or as a bit of its bus.
+		Fixed: a pin of a drawn block on a net of logic was not determined in its panel and with Measure, with 0 A into it. It shows the net's value now.
+		Fixed: on a narrow window, a change made in one tab of the sheet brought the selection's tab to the front, so that nothing could be typed in another one while a part was selected.
+		Fixed: the page could stop for good, with nothing drawn or simulated until it was loaded again, when one of four examples on breadboards was opened while a circuit with blocks was open: building it took the types of the open circuit's blocks away, and a frame drawn before the new circuit was stored found none (8 of 32 openings on the version before, in headless Chrome). An example is built aside now, as one with blocks was, and Tests/files.js holds every one to it.
+		Changed: both views zoom out to 3 %, from 15 %, so that Fit shows the whole computer on a phone too.
+		Added: on the schematic below 50 %, a name, a value or, with Voltages on, a net's voltage that would lie over another is left out (Board.js), as their letters keep their size. The names have their room before the values: first what is edited, selected or under the pointer, then the instruments, the names that a person gave and those like R1, of larger parts first. A tap on a part shows its name and its value. A probe's label always shows, on its patch. From 50 % on nothing changed, and the breadboard left captions out before.
+		Measured for roadmap steps 7.3 and 7.4 (Node 22.24.0, the development container, Xeon at 2.10 GHz): 429 of 429 tests, 41 of them new: 37 in Tests/memories.js, microcode.js, assembler.js and computer.js, two of the engine's fix in behavior.js. The computer has 40 chips. With a clock that is 1 for half of its time, the programs Fibonacci and Multiply give the right numbers and no warning up to 1.95 MHz with its chips' typical times and up to 1.58 MHz with their longest, with the 28C16's longest, 150 ns, in both, and with wires that take no time. On its breadboards 608 jumpers join 886 parts: with any one of the B register's 23 taken out, that module's test fails, and so does the test of a module for 21 of 22 others, one in 25 of all; the 22nd is a second ground.
+		Measured for roadmap steps 7.3 and 7.4, speed (node Tests/bench.js): as the version before, within 3 %: 4.7, 4.4 and 1.8 million events a second on the gate level's three circuits, 473,000 and 51,000 node changes a second with transistors as switches. The same version before gave 1.4 to 2 times less when steps 7.1 and 7.2 were measured, so only numbers of one day compare. The computer at gate level runs some 4,300 clocks a second in Node. On breadboards the 555 at 10 Hz takes some 330 solver steps a clock, most of them at its edges, and that computer runs at 0.87 of real time in Node and at about half of it in the browser here; the run controls show the real speed beside the set one.
+		Measured for roadmap steps 7.3 and 7.4 (headless Chrome for Testing 159 here, touch emulated, no graphics card): the manual tests of the two steps, 208 checks at each of the five sizes, with no console error; a real finger and a real Pencil were not tried. The reference computer's example draws at 60 frames a second, the one on breadboards at 20 to 60. Validate passes 106 of 106 in the page's worker, in about 12 s. Against the version before: its 33 examples give the same netlists and, over two seconds each at their own speed, the same results, to the last bit; and they draw the same pixels at 1440 × 900 and 390 × 844, but for what is left out below 50 % and for four that are larger than 15 % could show and that Fit shows whole now.
 	*/
 
 	App.start();

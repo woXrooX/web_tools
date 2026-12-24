@@ -121,7 +121,7 @@ class Editor {
 	static #double_reach = { mouse: 6, pen: 14, touch: 26 };
 	static #history_limit = 200;
 	// The lists of the circuit that undo restores; and those of a sheet, which a removal takes things off.
-	static #restored = ["parts", "wires", "probes", "notes", "boards", "jumpers", "blocks"];
+	static #restored = ["parts", "wires", "probes", "notes", "boards", "jumpers", "blocks", "computer"];
 	static #lists = ["parts", "wires", "probes", "notes", "boards", "jumpers"];
 
 
@@ -1437,7 +1437,7 @@ class Editor {
 				return [list, wires];
 			};
 			const blocks = [];
-			for (const block of board.blocks) blocks.push([block.id, block.name, sheet(block)]);
+			for (const block of board.blocks) blocks.push([block.id, block.name, sheet(block), block.behavior, block.level, block.timing, block.memories]);
 			return JSON.stringify([sheet(board), board.probes, board.boards, board.jumpers, blocks]);
 		};
 		const same = simulated(project) === simulated(data);

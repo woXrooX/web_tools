@@ -203,7 +203,9 @@ class GateBlocks {
 				joined.push(nets.get(root));
 			}
 			// A port is a pin of the block, whatever it is called; a power symbol's name is its net.
-			list.push([inner ? this.print(project, inner, known) : part.type, part.type === "port" ? part.values.direction : part.values, part.type === "power" ? part.name : null, part.overrides || null, part.level || null, joined]);
+			const one = [inner ? this.print(project, inner, known) : part.type, part.type === "port" ? part.values.direction : part.values, part.type === "power" ? part.name : null, part.overrides || null, part.level || null, joined];
+			if (part.contents) one.push(part.contents);
+			list.push(one);
 		}
 		const text = this.hash(JSON.stringify(list));
 		known.set(block.id, text);
