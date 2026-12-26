@@ -6,7 +6,7 @@ We build it one step at a time, in order. Each step is small enough to finish, t
 
 ## How to use this file
 
-- **Order.** Steps run top to bottom. A step names what it needs when that is not simply the steps before it. Phases 8 and 9 can move earlier if the owner wants.
+- **Order.** Steps run top to bottom. A step names what it needs when that is not simply the steps before it. Phases 8 and 9 can move earlier if the owner wants. The motors (steps 4.9 to 4.11) were added on 2026-12-26, during Phase 7: they come after 7.6, or sooner if the owner wants, since everything they need is built.
 - **Status** lives only in "At a glance": `[x]` done, with the date, and `[ ]` not done. The step marked **Next** is the one being worked on.
 - **Changing the plan.** Edit this file in the same change. A dropped or declined step also goes into the protocol's DECISIONS, so nobody adds it back by accident.
 - **The rules** are in /AGENTS.md and in the protocol block at the top of the script in index.html. This file plans the work; it never overrides them.
@@ -96,6 +96,9 @@ Phase 4 · Real parts and transistors
 - [x] 4.6 Real switches and relays · 2026-12-22
 - [x] 4.7 Batteries and regulators · 2026-12-22
 - [x] 4.8 The 555 timer · 2026-12-22
+- [ ] 4.9 DC motors
+- [ ] 4.10 Motor drivers
+- [ ] 4.11 Stepper motors
 
 Phase 5 · The breadboard
 
@@ -584,6 +587,58 @@ Every part in this phase uses its manufacturer's SPICE model or datasheet, with 
 
 - Frequency, duty cycle and pulse width match ngspice. The datasheet's design formulas are shown beside the result, with the difference.
 
+### 4.9 DC motors
+
+**Why.** A motor joins the circuit to something that moves. It draws far more current standing still than turning, makes a voltage of its own as it turns, and gives a spike when it is switched off.
+
+**Build**
+
+- A brushed DC motor from its datasheet: winding resistance R and inductance L, torque constant k, rotor inertia J, and the friction that its no-load current overcomes. In SI units, v = R i + L di/dt + k ω and J dω/dt = k i − friction − load, where k ω is the voltage it makes as it turns (its back-EMF).
+- Parts: a motor small enough for a 2N2222A to start, whose datasheet gives all five values, such as Faulhaber's 1524 SR or maxon's A-max 16. The FA-130RA of hobby kits follows only if a source is found for its inductance and inertia, which its datasheet leaves out.
+- A load on the shaft: a wheel's inertia, and a torque that can change while it runs (2.6), up to holding the shaft still, which takes the current past its continuous rating (5.3). Standing and turning are states that change at an accepted time point, as a relay's armature does (4.6).
+- Live readings of speed, torque and where the power goes, and probes for speed and torque, so the scope shows them beside the current (3.1).
+- The shaft turns on the board by the angle the engine computed. Where that is too fast for the screen to follow, the board says so and never shows a false slow turn. The switch that stops the current dots stops it too.
+- On the breadboard (5.2), it lies beside the board on two wires, at its datasheet's size.
+- Not modeled, and said so: the ripple and sparks of the brushes, friction that changes with speed, and the winding's warming, which raises its resistance.
+
+**Done when**
+
+- A start, a change of load and the steady speed match the closed form.
+- The datasheet's no-load speed, stall torque and mechanical time constant come out within the rounding of its numbers, and a sweep of the load (3.3) draws its line of speed against torque.
+- At every time point, the power taken in equals the heat, the friction, the load's work and what goes into the winding and the rotor.
+- Switched off, it gives a voltage spike without a diode and about one diode drop with one. Then it coasts, and its voltage falls with its speed as the closed form says.
+
+### 4.10 Motor drivers
+
+**Why.** One transistor only turns a motor on. Four turn it either way, and switching them fast sets its speed.
+
+**Build**
+
+- An H-bridge of the catalog's transistors, as an example: forwards, backwards, coasting and braking. Both transistors of one side on is a short across the supply, limited by what limits it in reality (5.3).
+- Driver chips for breadboards: the L293D, four half-bridges with clamp diodes, and the ULN2003A, seven Darlington switches. From each datasheet: package and pins (as in 6.9), inputs (as in 6.5), the outputs' voltage drop against current, delays, diodes and ratings.
+- Speed set by pulse-width modulation, from the function generator (3.2) or the TLC555 (4.8).
+
+**Done when**
+
+- Each chip matches its datasheet's function table, voltage drops and delays at the points the datasheet gives.
+- Under pulse-width modulation, the motor's mean current and its ripple match the closed form. A braked motor and a coasting one each stop in the time their closed forms give.
+
+### 4.11 Stepper motors
+
+**Why.** A stepper turns in steps of a known size, so logic can place a shaft and a program can move something.
+
+**Build**
+
+- A two-phase stepper motor from its datasheet: each winding's resistance, inductance and back-EMF, the holding torque, the detent torque it has with no current, and the rotor's inertia. Each winding's torque and back-EMF follow the rotor's angle as a sine. Faulhaber's AM1524 gives all of these. The 28BYJ-48 of hobby kits follows only if a source is found for its inductance, back-EMF and inertia, which its datasheet leaves out.
+- Full and half steps, from the driver chips of 4.10 and a sequence made by 74-series flip-flops (6.9).
+- The rotor swings into each step, and loses steps when it is driven too fast or loaded too much. Its panel shows the angle the currents ask for beside the angle it has.
+- An example in which the reference computer (7.4) turns the motor: a program of nine words, LDI and OUT for each of four steps, then JMP.
+
+**Done when**
+
+- The holding torque that its back-EMF gives is the datasheet's, within the rounding of its numbers. Small swings about a step have the frequency that the torque's slope and the inertia give.
+- A load raised slowly pulls the rotor out of step at the holding torque, and not before. A run of steps matches ngspice solving the same equations.
+
 ## Phase 5 · The breadboard
 
 ### 5.1 Breadboard view
@@ -996,7 +1051,8 @@ The protocol's levels (analog, switch, gate, block) become real here, each teste
 - Hardware description languages: export gate-level blocks as Verilog (Digital and Logisim-evolution both export HDL).
 - Microcontrollers on the breadboard.
 - Thermal simulation: self-heating and junction temperature over time. The protocol's steady-state formula comes first.
-- Photodiodes, phototransistors, optocouplers, motors and speakers.
+- Photodiodes, phototransistors, optocouplers and speakers.
+- Hobby servos, such as the SG90. Its datasheet gives a speed and a torque but nothing of the motor and the control circuit inside, so a source has to come first.
 
 ## Not planned
 
