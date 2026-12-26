@@ -30,13 +30,13 @@
 	message about nodes ends with their nets when one of them has a name: "Nets: MID, node 4." Node 0 is ground. The
 	checks of names themselves, a power net that no source drives among them, are Circuit.compile's (name_warnings).
 
-	Hold and timing elements (roadmap step 4.8: a run's start and a timer's clock) are no part of the circuit, and are
-	left out here.
+	Hold and timing elements (roadmap step 4.8: a run's start and a timer's clock) and a motor's rotor and field (steps 4.9
+	and 4.11), which have no terminals, are no part of the circuit, and are left out here (apart).
 
 	Every check is union-find over the graph whose nodes are circuit nodes and whose edges are devices.
 	Netlist elements: { id, kind, nodes, ... } with kind resistor, track (a potentiometer's track: resistance 0 or more),
-	capacitor, inductor, contact and coil (a real switch's or a relay's, roadmap step 4.6: always a DC path, since an
-	open contact still has its insulation and a coil its resistance, and never a short), source (type voltage or current), supply, switch (closed true or false), diode, controlled, behavioral, bjt or mosfet. Node 0 is ground.
+	capacitor, inductor, contact, coil and winding (a real switch's, a relay's or a motor's, roadmap steps 4.6 and 4.9: always
+	a DC path, since an open contact still has its insulation and a coil or a winding its resistance, and never a short), source (type voltage or current), supply, switch (closed true or false), diode, controlled, behavioral, bjt or mosfet. Node 0 is ground.
 	Bench instruments (roadmap step 3.2): an ideal ammeter is a 0 Ω track with ammeter set, a short, and its loops are
 	named so. A supply (a bench supply, an ohmmeter's test current) is a DC path, as its constant voltage is, but
 	closes no loop of voltage sources: across a short, an ideal source or an inductor it holds its current instead, and
@@ -47,10 +47,17 @@
 	matrix is a voltage source's); one that sets a current is a current source; its control nodes conduct nothing, so
 	they need a DC path of their own. A bipolar transistor conducts between all three of its terminals (GMIN). A MOSFET
 	(roadmap step 4.4) conducts between its drain, source and bulk; its gate takes no current, so it needs a DC path too.
-	A logic input and a logic output (roadmap step 6.5) each conduct to ground and to the net that supplies them, if only GMIN.
+	A logic input and a logic output (roadmap step 6.5), and an input and a half-bridge of a motor driver (step 4.10), each conduct to
+	ground and to the net that supplies them, if only GMIN.
 */
 class Topology {
 	/////////////////////////// Static
+
+	/////////// Variables
+
+	// The kinds of element that join nothing: what only starts a run or watches it, and what only turns.
+	static apart = ["hold", "timing", "rotor", "field"];
+
 
 	/////////// APIs
 
@@ -161,10 +168,9 @@ class Topology {
 
 	// The checks of the header, into errors and warnings.
 	static #structure(all, count, transient, errors, warnings) {
-		// What only starts a run or watches it (roadmap step 4.8) joins nothing.
 		const elements = [];
 		for (const element of all)
-			if (element.kind !== "hold" && element.kind !== "timing") elements.push(element);
+			if (!this.apart.includes(element.kind)) elements.push(element);
 
 		// DC paths: everything except capacitors, current sources and open switches. A diode always conducts a little (GMIN).
 		const dc = this.#sets(count);
@@ -188,7 +194,11 @@ class Topology {
 				gates = true;
 				break;
 			}
-			const message = transient ? "These connections are cut off: nothing but open switches or current sources reaches them, so their voltage is not defined. In reality stray capacitance would hold it." : "No DC path to ground: these connections reach the rest of the circuit only through capacitors, current sources or open switches, so their DC voltage is not defined." + (reads ? " The inputs of an ideal op-amp or a controlled source take no current, so they give no path." : '') + (gates ? " A MOSFET's gate takes no current, so it gives no path: it needs a resistor or a source that holds it." : '');
+			// A stepper motor's two windings are apart from each other, as a real one's are (roadmap step 4.11).
+			let wound = null;
+			for (const element of elements)
+				if (element.kind === "winding" && typeof element.phase === "number" && group.elements.has(element.id)) wound = element.rotor.slice(0, element.rotor.lastIndexOf('.'));
+			const message = transient ? "These connections are cut off: nothing but open switches or current sources reaches them, so their voltage is not defined. In reality stray capacitance would hold it." : "No DC path to ground: these connections reach the rest of the circuit only through capacitors, current sources or open switches, so their DC voltage is not defined." + (reads ? " The inputs of an ideal op-amp or a controlled source take no current, so they give no path." : '') + (gates ? " A MOSFET's gate takes no current, so it gives no path: it needs a resistor or a source that holds it." : '') + (wound === null ? '' : ' ' + wound + "'s two windings do not touch each other, so each needs a path of its own: one that is not used needs one of its ends on ground.");
 			errors.push({ message: message, nodes: Array.from(group.nodes), elements: Array.from(group.elements) });
 		}
 
@@ -222,10 +232,10 @@ class Topology {
 			this.#join(loops, element.nodes[0], element.nodes[1]);
 		}
 
-		// A relay's coil (roadmap step 4.6) is an inductor to whatever interrupts it. A real contact's resistance bounds the current of a loop it closes.
+		// A relay's coil (roadmap step 4.6) and a motor's winding (step 4.9) are inductors to whatever interrupts them. A real contact's resistance bounds the current of a loop it closes.
 		const windings = inductors.slice();
 		for (const element of elements)
-			if (element.kind === "coil") windings.push(element);
+			if (element.kind === "coil" || element.kind === "winding") windings.push(element);
 		for (const toggle of elements) {
 			if (toggle.kind !== "switch" && toggle.kind !== "contact") continue;
 			const real = toggle.kind === "contact";
@@ -305,7 +315,7 @@ class Topology {
 		const nodes = element.nodes;
 		if (element.kind === "mosfet") return [[nodes[0], nodes[2]], [nodes[0], nodes[3]]];
 		if (element.kind === "bjt") return [[nodes[0], nodes[1]], [nodes[1], nodes[2]]];
-		if (element.kind === "logic_input" || element.kind === "logic_output") return [[nodes[0], nodes[1]], [nodes[0], nodes[2]]];
+		if (["logic_input", "logic_output", "driver_input", "half_bridge"].includes(element.kind)) return [[nodes[0], nodes[1]], [nodes[0], nodes[2]]];
 		return [[nodes[0], nodes[1]]];
 	}
 

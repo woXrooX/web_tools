@@ -4,7 +4,7 @@
 
 	A part is damaged by the first rating it passes while the circuit runs (Parts.limits), and stays so through edits, a pause and a reset, as a real
 	one does, until it is another part: a new one of the same kind (replace), one of another type or value, or none, as it is deleted. Turning
-	its knob, moving its switch or giving it another temperature leaves it the same part. What passes a rating at the operating point of a paused
+	its knob, moving its switch, putting another load on its shaft or giving it another temperature leaves it the same part. What passes a rating at the operating point of a paused
 	circuit waits until it runs, as power that is not on harms nothing.
 
 	What a damaged part does then is not modeled, and the interface says so (note): it may open, short or drift, and its datasheet does not say which,
@@ -114,6 +114,8 @@ class Damage {
 		const own = Object.assign({}, part.values);
 		if (definition.state) delete own[definition.state.key];
 		if (definition.wiper) delete own[definition.wiper.key];
+		for (const field of definition.values)
+			if (field.load) delete own[field.key];
 		delete own.temperature;
 		delete own.own_temperature;
 		return part.type + JSON.stringify(own);

@@ -5,7 +5,7 @@
 	A type's entry (types):
 	- mount: how it sits. "bent": a part on wires that bend to any holes, so each lead has its own place. "rigid": a
 	  package whose pins stand at fixed holes from each other, so the part has one place and a rotation. "box": a part that is
-	  no part of the board, as a battery or an instrument, and reaches it with wires. "flag": a mark on a hole
+	  no part of the board, as a battery, a motor or an instrument, and reaches it with wires. "flag": a mark on a hole
 	  that names its strip (ground, a net's name), and no physical thing.
 	- kind: the body Bench.js draws.
 	- leads: each lead's or pin's terminal (an index into Parts.types[type].terminals), in the package's own order,
@@ -114,6 +114,8 @@ class Packages {
 		button: { mount: "rigid", kind: "tactile", leads: [0, 0, 1, 1], names: ["pin 1", "pin 2", "pin 3", "pin 4"], offsets: [[0, 0], [0, -3], [2, 0], [2, -3]], source: Packages.#sources.tactile, form: () => ({ width: 6, height: 6, lead: null, reach: null }) },
 		button_b3f: { mount: "rigid", kind: "tactile", leads: [0, 0, 1, 1], names: ["pin 1", "pin 2", "pin 3", "pin 4"], offsets: [[0, 0], [0, -3], [2, 0], [2, -3]], source: Packages.#sources.tactile, form: () => ({ width: 6, height: 6, lead: null, reach: null }) },
 		relay_g5v2: { mount: "rigid", kind: "relay", leads: [0, 2, 3, 4, 7, 6, 5, 1], names: ["pin 1 (coil)", "pin 4 (common 1)", "pin 6 (normally closed 1)", "pin 8 (normally open 1)", "pin 9 (normally open 2)", "pin 11 (normally closed 2)", "pin 13 (common 2)", "pin 16 (coil)"], offsets: [[0, 0], [3, 0], [5, 0], [7, 0], [7, -3], [5, -3], [3, -3], [0, -3]], source: "Omron, G5V-2: 20.3 mm by 10.1 mm, eight pins at places 1, 4, 6, 8, 9, 11, 13 and 16 of a 16-pin dual in-line package", form: () => ({ width: 20.3, height: 10.1, lead: null, reach: null }) },
+		motor_amax16: Packages.#motor_type(16, 1.5, "maxon, A-max 16: 16 mm across, as its name says; 25.4 mm long, with a shaft 1.5 mm across, as RS Components' page of the 110048, a motor of the same series, gives them"),
+		stepper_am1524: Packages.#motor_type(15, 1.5, "Faulhaber, AM1524 datasheet, 2020: 15 mm across, with a shaft 1.5 mm across; 16.4 mm long, as RS Components' page of the AM1524-2R-V-12-150-05 says", ["A+ lead", "A− lead", "B+ lead", "B− lead"]),
 		diode_1n4148: { mount: "bent", kind: "glass_diode", leads: [0, 1], names: ["anode", "cathode"], source: "NXP, SOD27 (DO-35) outline: body at most 4.25 mm by 1.85 mm, leads at most 0.56 mm thick and at least 25.4 mm long, the band at the cathode", form: () => ({ length: 4.25, diameter: 1.85, lead: [0.5, 0.56], reach: 54.6 }) },
 		diode_1n4001: { mount: "bent", kind: "plastic_diode", leads: [0, 1], names: ["anode", "cathode"], source: Packages.#sources.do_41, form: () => ({ length: 5.21, diameter: 2.72, lead: [0.71, 0.864], reach: 54.8 }) },
 		diode_1n5817: { mount: "bent", kind: "plastic_diode", leads: [0, 1], names: ["anode", "cathode"], source: Packages.#sources.do_41, form: () => ({ length: 5.21, diameter: 2.72, lead: [0.71, 0.864], reach: 54.8 }) },
@@ -134,6 +136,8 @@ class Packages {
 		opamp_lm741: { mount: "rigid", kind: "dip", leads: [null, 1, 0, 3, null, 4, 2, null], names: ["pin 1 (offset null)", "pin 2 (− input)", "pin 3 (+ input)", "pin 4 (V−)", "pin 5 (offset null)", "pin 6 (output)", "pin 7 (V+)", "pin 8"], offsets: Packages.#dip(4), source: Packages.#sources.dip_8 + "; pins by TI's LM741 datasheet, whose offset null pins are left open here", form: () => ({ width: 9.81, height: 6.35, lead: null, reach: null }) },
 		regulator_7805: { mount: "rigid", kind: "to_220", leads: [0, 1, 2], names: ["input pin", "ground pin", "output pin"], offsets: [[0, 0], [1, 0], [2, 0]], source: "onsemi, MC7800/D (TO-220: pin 1 input, 2 ground, 3 output, the tab joined to pin 2): 10.28 mm by 4.82 mm, leads 0.46 to 0.88 mm, 2.42 to 2.66 mm apart", form: () => ({ width: 10.28, height: 4.82, lead: [0.46, 0.88], reach: null }) },
 		timer_tlc555: { mount: "rigid", kind: "dip", leads: [0, 1, 2, 3, 4, 5, 6, 7], names: ["pin 1 (ground)", "pin 2 (trigger)", "pin 3 (output)", "pin 4 (reset)", "pin 5 (control)", "pin 6 (threshold)", "pin 7 (discharge)", "pin 8 (supply)"], offsets: Packages.#dip(4), source: Packages.#sources.dip_8 + "; pins by TI's TLC555 datasheet", form: () => ({ width: 9.81, height: 6.35, lead: null, reach: null }) },
+		driver_l293d: { mount: "rigid", kind: "dip", leads: [0, 1, 2, 3, 3, 4, 5, 6, 7, 8, 9, 3, 3, 10, 11, 12], names: ["pin 1 (1,2EN, enable)", "pin 2 (1A)", "pin 3 (1Y)", "pin 4 (ground)", "pin 5 (ground)", "pin 6 (2Y)", "pin 7 (2A)", "pin 8 (VCC2)", "pin 9 (3,4EN, enable)", "pin 10 (3A)", "pin 11 (3Y)", "pin 12 (ground)", "pin 13 (ground)", "pin 14 (4Y)", "pin 15 (4A)", "pin 16 (VCC1)"], offsets: Packages.#dip(8), source: "Texas Instruments, L293x, SLRS008D: a 16-pin plastic dual in-line package (NE), 19.80 mm by 6.35 mm, and its pins; pins 4, 5, 12 and 13 are joined inside", form: () => ({ width: 19.8, height: 6.35, lead: null, reach: null }) },
+		driver_uln2003a: { mount: "rigid", kind: "dip", leads: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], names: ["pin 1 (1B)", "pin 2 (2B)", "pin 3 (3B)", "pin 4 (4B)", "pin 5 (5B)", "pin 6 (6B)", "pin 7 (7B)", "pin 8 (E, ground)", "pin 9 (COM)", "pin 10 (7C)", "pin 11 (6C)", "pin 12 (5C)", "pin 13 (4C)", "pin 14 (3C)", "pin 15 (2C)", "pin 16 (1C)"], offsets: Packages.#dip(8), source: Packages.#dips[3].source + "; pins by the ULN2003A datasheets of Texas Instruments (SLRS027T) and Diodes Incorporated (DS35313)", form: () => ({ width: Packages.#dips[3].lengths[16], height: Packages.#dips[3].width, lead: null, reach: null }) },
 		vcvs: Packages.#box_type(["control + lead", "control − lead", "output + lead", "output − lead"]),
 		vccs: Packages.#box_type(["control + lead", "control − lead", "incoming output lead", "outgoing output lead"]),
 		cccs: Packages.#box_type(["incoming control lead", "outgoing control lead", "incoming output lead", "outgoing output lead"]),
@@ -302,6 +306,13 @@ class Packages {
 	// A battery, at its real size, lying beside the board with two wires.
 	static #battery_type(look, width, height, source) {
 		return { mount: "box", kind: "battery", look: look, leads: [0, 1], names: ["+ lead", "− lead"], source: source, form: () => ({ width: width, height: height, lead: null, reach: null }) };
+	}
+
+	// A motor (roadmap step 4.9), at its real size, standing on its back beside the board with a wire for each of its names, seen from its shaft's end; across and shaft, how thick it and its shaft are.
+	static #motor_type(across, shaft, source, names = ["+ lead", "− lead"]) {
+		const leads = [];
+		for (let index = 0; index < names.length; index++) leads.push(index);
+		return { mount: "box", kind: "motor", leads: leads, names: names, source: source, note: "It stands on its back, so you look at its shaft's end. The strip of tape on the shaft, which the real one has not got, shows it turning; the ring in its place says that it turns too fast to be drawn.", form: () => ({ width: across, height: across, shaft: shaft, lead: null, reach: null }) };
 	}
 
 	// A source or an instrument: a box beside the board with a wire for each terminal, not drawn to scale.

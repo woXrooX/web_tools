@@ -821,7 +821,7 @@ function tests(lookup) {
 			id: "behavior_two_clocks",
 			group: "Behaviors",
 			title: "Two clocks, one after the other or tied together",
-			about: "A shift register of three bits with a second register behind it, as a 74HC595 has. With both clocks joined, the second one takes what stood there before the shift, whatever the order of the text; with 10 ns between them, where 20 ns are asked for, the bits that the shift moved are unknown; with 30 ns it takes the shifted ones. A clear while a clock is unknown clears; once it is let go the clock's edge may still come.",
+			about: "A shift register of three bits with a second register behind it, as a 74HC595 has. With both clocks joined, the second one takes what stood there before the shift, whatever the order of the text; with 10 ns between them, where 20 ns are asked for, the bits that the shift moved are unknown; with 30 ns it takes the shifted ones. Two counters whose clocks pass an unknown level together count as each would alone. A clear while a clock is unknown clears; once it is let go the clock's edge may still come.",
 			run: () => {
 				const checks = [];
 				for (const swapped of [false, true]) {
@@ -850,6 +850,11 @@ function tests(lookup) {
 					checks.push(same("30 ns apart", pulse(30), "100"));
 					checks.push(same("and nothing is said", chip.warnings().join(" | "), ''));
 				}
+				const counters = running("register P = 0\nregister Q[1..0] = 2\non falling A: P = !P\non falling B: Q = Q + 1\nY = P\nW = Q", { in: "A B", out: "Y W[1..0]" }, { first: { A: 1, B: 1 } });
+				checks.push(same("Two counters whose clocks are unknown at the same moment", ...sequence(counters, [
+					[{ A: 'X', B: 'X' }, { Y: 'X', "W[1..0]": "1X" }], [{ A: 0, B: 0 }, { Y: '1', "W[1..0]": "11" }], [{ A: 'X', B: 'X' }, { Y: '1', "W[1..0]": "11" }], [{ A: 1, B: 1 }, { Y: '1', "W[1..0]": "11" }],
+					[{ A: 'X', B: 'X' }, { Y: 'X', "W[1..0]": "XX" }], [{ A: 0, B: 0 }, { Y: '0', "W[1..0]": "00" }]
+				])));
 				const cleared = running("register Q\non rising CLK: Q = D\nif !nCLR: Q = 0\nY = Q", { in: "CLK D nCLR", out: 'Y' }, { first: { D: 1, nCLR: 1 } });
 				checks.push(same("A clear while the clock is unknown", ...sequence(cleared, [[{ CLK: 'X' }, { Y: 'X' }], [{ nCLR: 0 }, { Y: '0' }], [{ nCLR: 1 }, { Y: 'X' }], [{ CLK: 0 }, { Y: 'X' }], [{ CLK: 1 }, { Y: '1' }]])));
 				return checks;

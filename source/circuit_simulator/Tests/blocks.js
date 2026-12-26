@@ -308,7 +308,7 @@ function tests(lookup) {
 			id: "blocks_make_examples",
 			group: "Blocks",
 			title: "Making a block of a selection changes no connection",
-			about: "Every example but the largest, eight random boxes of parts from each, always the same ones: the parts inside a box become a block (Blocks.make), the circuit is written and read again, and solved at rest. Each part that carries current is still there once, on the circuit or in the block, with the voltages it had, within 1 µV: a changed connection would show as volts. The simulation adds the parts in another order, so its rounding differs.",
+			about: "Every example but the largest, eight random boxes of parts from each, always the same ones: the parts inside a box become a block (Blocks.make), the circuit is written and read again, and solved at rest, the H-bridge with two switches closed. Each part that carries current is still there once, on the circuit or in the block, with the voltages it had, within 1 µV: a changed connection would show as volts. The simulation adds the parts in another order, so its rounding differs.",
 			run: () => {
 				let seed = 7;
 				const random = () => {
@@ -329,6 +329,10 @@ function tests(lookup) {
 						for (const part of document.parts) delete part.place;
 						Object.assign(document, { boards: [], jumpers: [] });
 						Object.assign(document.settings, { shown: "schematic", parasitics: false });
+						// With its four switches open the H-bridge's motor hangs on the leakage of parts that are off, and a solve's rounding alone moves its ends by a millivolt.
+						if (example.id === "h_bridge")
+							for (const part of document.parts)
+								if (part.id === "S1" || part.id === "S4") part.values.closed = true;
 						const before = solve(document);
 						if (before.errors.length) continue;
 						const box = clipboard.box({ parts: document.parts, wires: [], probes: [], notes: [] });

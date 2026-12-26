@@ -16,7 +16,8 @@
 	With Voltages on, each strip in use is tinted in its voltage's colour (Camera.js). A touched net's strips are darker, with a ring on
 	each lead in them. Mistakes (roadmap step 5.3) have a ring in the warning colour where they are; a part past a rating a !, a
 	damaged one scorch marks and a ×.
-	Captions: none below #caption_zoom, but for what is selected or under the pointer; the id alone below #value_zoom.
+	Captions: none below #caption_zoom, but for what is selected or under the pointer; the id alone below #value_zoom. A motor's display
+	(roadmap step 4.9: its speed, or a stepper's angle and lost steps) is under its caption, as on the schematic.
 */
 class Bench extends Camera {
 	/////////////////////////// Static
@@ -207,12 +208,17 @@ class Bench extends Camera {
 
 	// Where a probe is drawn, in Circuit.probe_place's shape, { point, reference, toward }, in holes; null when it is not on the breadboard.
 	static probe_place(document, compiled, wiring, probe) {
-		if (probe.kind === "current" || probe.kind === "power") {
+		if (probe.kind && probe.kind !== "voltage") {
 			const part = this.#part(document, probe.part);
 			const spot = part ? wiring.spots.get(part.id) : null;
 			if (!spot) return null;
 			const body = Breadboard.body(part, spot);
-			if (probe.kind === "power") return { point: [body.x, body.y], reference: null, toward: null };
+			if (probe.kind !== "current") {
+				const aside = Circuit.shaft_place(part, probe.kind);
+				if (!aside) return { point: [body.x, body.y], reference: null, toward: null };
+				// On the motor's rim, which has a radius of 0.9 on the schematic.
+				return { point: [body.x + aside[0] * body.width / 1.8, body.y + aside[1] * body.height / 1.8], reference: null, toward: null, aside: aside };
+			}
 			const lead = Packages.of(part).leads.indexOf(probe.terminal - 1);
 			return lead < 0 ? null : this.clip(part, spot, lead);
 		}
@@ -238,13 +244,14 @@ class Bench extends Camera {
 	}
 
 	/*
-		Where a part's caption goes on the canvas (Camera.lay_caption): above its body, or at its right when it is upright; null for a flag, whose name is all it has.
+		Where a part's caption goes on the canvas (Camera.lay_caption): above its body, or at its right when it is upright, and a motor's, whose wires
+		leave above it; null for a flag, whose name is all it has.
 	*/
 	static caption_layout(part, spot) {
 		const entry = Packages.of(part);
 		if (entry.mount === "flag") return null;
 		const body = Breadboard.body(part, spot);
-		const upright = Math.abs(Math.sin(body.angle)) > 0.71;
+		const upright = Math.abs(Math.sin(body.angle)) > 0.71 || entry.kind === "motor";
 		// A chip's pins stand out of its body.
 		const pins = entry.kind === "dip" || entry.kind === "tactile" ? 0.4 : 0;
 		const across = (Math.abs(Math.cos(body.angle)) * body.width + Math.abs(Math.sin(body.angle)) * (body.height + 2 * pins)) / 2;
@@ -254,7 +261,8 @@ class Bench extends Camera {
 		const point = this.at(upright ? [body.x + across, body.y] : [corner ? body.x - across : body.x, body.y - down]);
 		if (upright) point.x += 6;
 		else point.y -= 8;
-		return this.lay_caption(part, point, upright || corner ? "left" : "center", upright, false);
+		// A motor's display (Parts.display) is under its name, as on the schematic; a box has its own.
+		return this.lay_caption(part, point, upright || corner ? "left" : "center", upright, entry.kind === "motor");
 	}
 
 	// ---- hit testing (world coordinates in, but where it says pixels; document items out) ----
@@ -430,7 +438,7 @@ class Bench extends Camera {
 		const [across, down] = this.#into_body(body, point);
 		const kind = Packages.of(part).kind;
 		if (!body.flat) return Math.hypot(across, down) <= body.height / 2 + margin;
-		if (["can", "drum", "led", "to_18"].includes(kind) || Packages.of(part).look === "coin") return Math.hypot(across, down) <= body.width / 2 + margin;
+		if (["can", "drum", "led", "to_18", "motor"].includes(kind) || Packages.of(part).look === "coin") return Math.hypot(across, down) <= body.width / 2 + margin;
 		const [width, height] = kind === "led_adapter" ? [5 / Packages.pitch, 3.4 / Packages.pitch] : [body.width, body.height];
 		return Math.abs(across) <= width / 2 + margin && Math.abs(down) <= height / 2 + margin;
 	}
@@ -859,6 +867,8 @@ class Bench extends Camera {
 		const dark = { id: this.colors.page, value: "#3d4046", hover: this.colors.page };
 		const light = { id: shown ? this.colors.ink : this.colors.ink_soft, value: this.colors.ink_faint, hover: this.colors.ink };
 		this.draw_caption_lines(context, layout, on_board ? dark : light, editing ? null : hover);
+		const display = layout.display ? Parts.display(state.part, state.reading) : null;
+		if (display) this.draw_display(context, display, layout.align, layout.x, layout.display.y);
 	}
 
 	// A line under the tray that says what lies there.

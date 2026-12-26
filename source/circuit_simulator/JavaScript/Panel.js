@@ -89,10 +89,13 @@ class Panel {
 	static pins_limit = 12;
 
 	// What a probe of each kind is called, in its panel's title (roadmap step 3.1).
-	static probe_kinds = { voltage: "Voltage probe", current: "Current probe", power: "Power probe" };
+	static probe_kinds = { voltage: "Voltage probe", current: "Current probe", power: "Power probe", speed: "Speed probe", torque: "Torque probe", angle: "Angle probe", asked_angle: "Asked angle probe" };
 
 	// The heading of the fold's lines on how a part is drawn on the breadboard; the picker's details use it too.
 	static drawn_heading = "On the breadboard";
+
+	// What a motor's probes are called in the list of what can be probed and in a probe's own panel (roadmap steps 4.9 and 4.11).
+	static #shaft_names = { speed: "Speed", torque: "Torque", angle: "Angle", asked_angle: "Asked for" };
 
 	// The panel's own explanations, word for word as the panel gave them before roadmap step 2.9.
 	static #texts = {
@@ -101,6 +104,10 @@ class Panel {
 		probe_between: "Shows the voltage of the + net (where the drag began) from the − net, on the scope at every time point the engine solves: what a differential probe reads. Tap either end with the probe tool to remove it.",
 		probe_current: "Shows the current into the part at the lead it clips on, on the scope at every time point the engine solves, as the part's panel reads it: the arrow on the board points the way it counts as positive. Tap it with the probe tool to remove it.",
 		probe_power: "Shows the power the part absorbs, on the scope at every time point the engine solves, as the part's panel reads it: negative while it delivers power. Tap it with the probe tool to remove it.",
+		probe_speed: "Shows how fast the motor's shaft turns, on the scope at every time point the engine solves, as the motor's panel reads it: positive the way a current into its + turns it. Tap it with the probe tool to remove it.",
+		probe_torque: "Shows the torque that the motor's current makes, before its friction and its load, on the scope at every time point the engine solves, as the motor's panel reads it: positive the way a current into its + turns it. Tap it with the probe tool to remove it.",
+		probe_angle: "Shows how far the motor's shaft has turned since the start of the run, whole turns included, on the scope at every time point the engine solves: positive the way a current into its + turns it, and a stepper's the way that a current moved from its winding A to B does. Tap it with the probe tool to remove it.",
+		probe_asked_angle: "Shows the angle that the currents in the stepper's two windings ask for, at which they alone would hold its shaft, counted from the start of the run as its angle is. Beside an Angle probe it shows how the shaft swings into each step, and the steps that it loses. Tap it with the probe tool to remove it.",
 		wire_probe: "A voltage probe on this wire, from ground, its trace on the scope. Press again to take it off. With the probe tool (P), a tap on a wire does the same, and a drag from one point to another probes the voltage between them.",
 		named_net: "Every part with an end on this net, here or by its name. A name joins nets as an ideal wire does; it adds nothing to the circuit.",
 		name: "Every net label and power symbol of this name is one net. Names match exactly: case and spaces count.",
@@ -277,6 +284,11 @@ class Panel {
 
 
 	/////////// Helpers
+
+	// A type's label within a line: its first letter small, unless an abbreviation begins it, as in DC motor.
+	static #in_a_line(label) {
+		return /^[A-Z][a-z]/.test(label) ? label.charAt(0).toLowerCase() + label.slice(1) : label;
+	}
 
 	// The parts with an end on a net, by its group (Circuit.compile's group_of), as parts_on lists them.
 	static #parts_in(document, compiled, group) {
@@ -515,7 +527,7 @@ class Panel {
 	/*
 		A part's probes (roadmap step 3.1): its voltage, as its readings give it (Voltage, the first end from the other;
 		for three ends, Across, end 3 from end 1), its current, on its first lead (the probe's panel moves the clip), and
-		its power. Each is pressed while such a probe is on the board.
+		its power; and a motor's speed, torque and angle (roadmap step 4.9). Each is pressed while such a probe is on the board.
 	*/
 	static #part_probes(part) {
 		if (Parts.is_logic(part)) return this.#logic_probes(part);
@@ -530,8 +542,14 @@ class Panel {
 			{ label: "Current", fields: { kind: "current", part: part.id, terminal: 1 }, matches: "part" },
 			{ label: "Power", fields: { kind: "power", part: part.id }, matches: "same" }
 		];
+		const { motor } = Parts.types[part.type];
+		const names = [];
+		for (const kind of motor || []) {
+			names.push(this.#shaft_names[kind]);
+			choices.push({ label: this.#shaft_names[kind], fields: { kind: kind, part: part.id }, matches: "same" });
+		}
 		const voltage = across ? across.label + ", " + across.text : three ? "Across, end 3 minus end 1" : "Voltage, " + this.first_terminal(part) + " minus the other end";
-		const text = "Each adds a trace to the scope, read as the live readings above are: " + voltage + "; Current, into the part at a clip on its lead 1, which the probe's panel moves to another lead; Power, absorbed. Press again to take it off. With the probe tool (P), a tap on a part clips a current probe on its nearest lead, and Alt + tap adds its power.";
+		const text = "Each adds a trace to the scope, read as the live readings above are: " + voltage + "; Current, into the part at a clip on its lead 1, which the probe's panel moves to another lead; Power, absorbed" + (motor ? "; " + names.slice(0, -1).join(", ") + " and " + names[names.length - 1] + ", its shaft's" : '') + ". Press again to take it off. With the probe tool (P), a tap on a part clips a current probe on its nearest lead, and Alt + tap adds its power.";
 		return { kind: "probes", heading: "Probe", choices: choices, info: { key: "probes", label: "probing it", text: text } };
 	}
 
@@ -554,13 +572,13 @@ class Panel {
 
 	/*
 		A probe (roadmap step 3.1): what it reads, as the scope reads it, then where: a voltage probe's net and the parts
-		on it, or both nets of one between two points; a current or power probe's part. A current probe chooses its lead.
+		on it, or both nets of one between two points; any other probe's part. A current probe chooses its lead.
 		The net is the one its point reads (Circuit.probe_key), along a wire too.
 	*/
 	static #probe(document, compiled, probe) {
 		const kind = probe.kind || "voltage";
 		const key = (point) => (compiled ? Circuit.probe_key(compiled, point[0], point[1]) : null) || Circuit.key(point[0], point[1]);
-		const rows = [{ label: { voltage: "Voltage", current: "Current", power: "Power" }[kind], read: { probe: probe } }];
+		const rows = [{ label: { voltage: "Voltage", current: "Current", power: "Power" }[kind] || this.#shaft_names[kind], read: { probe: probe } }];
 		const info = (text) => ({ key: "live", label: "this probe", text: text });
 		if (kind === "voltage" && probe.reference) {
 			rows.push({ label: "+ net", read: { net: key([probe.x, probe.y]) } }, { label: "− net", read: { net: key(probe.reference) } });
@@ -573,8 +591,8 @@ class Panel {
 			return [{ kind: "live", heading: "Live", rows: rows, part: null, info: info(this.#texts.probe) }];
 		}
 		const part = document.parts.find((item) => item.id === probe.part);
-		rows.push({ label: "Part", read: { text: probe.part + (part ? ", " + Parts.types[part.type].label.toLowerCase() : '') } });
-		const sections = [{ kind: "live", heading: "Live", rows: rows, part: null, info: info(kind === "current" ? this.#texts.probe_current : this.#texts.probe_power) }];
+		rows.push({ label: "Part", read: { text: probe.part + (part ? ", " + this.#in_a_line(Parts.types[part.type].label) : '') } });
+		const sections = [{ kind: "live", heading: "Live", rows: rows, part: null, info: info(this.#texts["probe_" + kind]) }];
 		if (kind === "current" && part) sections.push({ kind: "lead", heading: "Clips on", probe: probe, choices: Parts.terminals(part).map((end, index) => ({ terminal: index + 1, label: this.lead_name(part, index) })), info: null });
 		return sections;
 	}

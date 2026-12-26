@@ -9,7 +9,8 @@
 	of the format for AI and the loader's drift (spec.js), then the tests of the scope and its probes (scope.js), then
 	the tests of the bench instruments (instruments.js), then the tests of DC sweeps, the curve tracer and temperatures
 	(sweep.js), then the tests of transistors, op-amps, controlled sources, relays and chips on the board (devices.js),
-	then the tests of diodes and LEDs (diodes.js), then the tests of breadboards, their parts' bodies and colour bands and
+	then the tests of motors and what drives them (motors.js), then the tests of diodes and LEDs (diodes.js), then the tests
+	of breadboards, their parts' bodies and colour bands and
 	their parasitics (breadboard.js), then the tests of how things move on a breadboard (placing.js), then the tests of
 	mistakes that behave like the real thing (mistakes.js), then the tests of blocks (blocks.js), then the tests of gates made
 	of transistors and their measurements (gates.js), then the tests of the gate level (logic.js), then the tests of where it
@@ -51,10 +52,10 @@ function main() {
 	const validation = lookup("Validation");
 	const reference = lookup("Reference");
 	const blocks = lookup("Blocks");
-	// Every test by id, in order: the validation tests, then the model files' tests, the file tests, the simulation tests, the library tests, the wire tests, the clipboard tests, the name tests, the value tests, the tests of adjusting while it runs, the panel's tests, the format for AI's, the scope's, the instruments', the sweeps', the transistors', op-amps' and controlled sources', the diodes' and LEDs', the breadboards', the breadboard's moves, the mistakes', the blocks', the transistor gates', the gate level's, the bridges', the timing tables', the switches', the behaviors', the levels', the logic analyzer's, the test vectors', the families', the chips', the arithmetic and memory blocks', the clock's and the run controls', the memories', the microcode's, the assembler's, and the reference computer's.
+	// Every test by id, in order: the validation tests, then the model files' tests, the file tests, the simulation tests, the library tests, the wire tests, the clipboard tests, the name tests, the value tests, the tests of adjusting while it runs, the panel's tests, the format for AI's, the scope's, the instruments', the sweeps', the transistors', op-amps' and controlled sources', the motors', the diodes' and LEDs', the breadboards', the breadboard's moves, the mistakes', the blocks', the transistor gates', the gate level's, the bridges', the timing tables', the switches', the behaviors', the levels', the logic analyzer's, the test vectors', the families', the chips', the arithmetic and memory blocks', the clock's and the run controls', the memories', the microcode's, the assembler's, and the reference computer's.
 	const runners = new Map();
 	for (const test of validation.tests) runners.set(test.id, () => validation.run(test.id));
-	for (const file of ["spice.js", "files.js", "simulation.js", "library.js", "wires.js", "clipboard.js", "names.js", "values.js", "adjust.js", "panel.js", "spec.js", "scope.js", "instruments.js", "sweep.js", "devices.js", "diodes.js", "breadboard.js", "placing.js", "mistakes.js", "blocks.js", "gates.js", "logic.js", "bridges.js", "timing.js", "switches.js", "behavior.js", "levels.js", "signals.js", "vectors.js", "families.js", "chips.js", "modules.js", "clock.js", "memories.js", "microcode.js", "assembler.js", "computer.js"]) {
+	for (const file of ["spice.js", "files.js", "simulation.js", "library.js", "wires.js", "clipboard.js", "names.js", "values.js", "adjust.js", "panel.js", "spec.js", "scope.js", "instruments.js", "sweep.js", "devices.js", "motors.js", "diodes.js", "breadboard.js", "placing.js", "mistakes.js", "blocks.js", "gates.js", "logic.js", "bridges.js", "timing.js", "switches.js", "behavior.js", "levels.js", "signals.js", "vectors.js", "families.js", "chips.js", "modules.js", "clock.js", "memories.js", "microcode.js", "assembler.js", "computer.js"]) {
 		for (const test of require(path.join(__dirname, file)).tests(lookup)) runners.set(test.id, () => run_test(test));
 	}
 	const known = Array.from(runners.keys());

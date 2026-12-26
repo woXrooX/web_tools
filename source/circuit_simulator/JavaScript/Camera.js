@@ -21,8 +21,8 @@
 	Probes (roadmap step 3.1), each in its trace's colour, with a pill that gives its id, a voltage probe's net names
 	(Circuit.probe_label), and what it reads: a voltage probe is a ring; one between two points has a ring with + on its own
 	point and one with − on its reference, joined by a dashed line; a current probe is a ring on its part's lead with an arrow the way
-	the current counts as positive, into the part; a power probe is a diamond in the middle of its part. A selected probe has a
-	second ring. Where each is, its view says.
+	the current counts as positive, into the part; a power probe is a diamond in the middle of its part, and one of a motor's shaft
+	(roadmap step 4.9) a diamond on the motor's rim. A selected probe has a second ring. Where each is, its view says.
 
 	A view whose ground can be light, as a breadboard's white plastic, is cased: its marks have a dark edge, so they read on both.
 */
@@ -455,8 +455,8 @@ class Camera {
 				this.dashed(context, point, other, color, 1.5);
 				Camera.#probe_ring(this, context, other, color, '−', selected);
 			}
-			if (kind === "power") Camera.#probe_diamond(this, context, point, color, selected);
-			else Camera.#probe_ring(this, context, point, color, found.reference ? '+' : null, selected);
+			if (kind === "voltage" || kind === "current") Camera.#probe_ring(this, context, point, color, found.reference ? '+' : null, selected);
+			else Camera.#probe_diamond(this, context, point, color, selected);
 			if (found.toward) Camera.#probe_arrow(this, context, point, found.toward, color);
 			// A voltage probe's pill names its net; the others' name only the probe, as their mark and the unit of what they read say the rest.
 			let text = kind === "voltage" && !probe.reference ? Circuit.probe_label(compiled, document, probe) : probe.id;
@@ -469,7 +469,7 @@ class Camera {
 			context.font = "600 10.5px " + this.fonts.mono;
 			context.textBaseline = "bottom";
 			context.textAlign = "left";
-			const at = Camera.#probe_pill_at(this, context, text, point, kind, found.toward);
+			const at = Camera.#probe_pill_at(this, context, text, point, kind, found);
 			this.pill(context, text, at.x, at.y, color);
 		}
 	}
@@ -555,12 +555,16 @@ class Camera {
 
 	/*
 		Where a probe's pill goes (its text's left end and bottom): beside a voltage probe's ring; for a current probe,
-		off its lead on the side away from the part, so it covers neither; under a power probe's diamond, off its part.
+		off its lead on the side away from the part, so it covers neither, and below a level lead where the part's display is above it
+		(under); under a power probe's diamond, off its part; and for one on a motor's rim (aside, from the motor's middle to it), outside
+		of the motor, those above and below its middle a little apart.
 	*/
-	static #probe_pill_at(view, context, text, point, kind, toward) {
+	static #probe_pill_at(view, context, text, point, kind, { toward, aside, under }) {
 		if (kind === "power") return { x: point.x + 10, y: point.y + 22 };
+		if (aside && Math.abs(aside[0]) < 0.1) return { x: point.x + 10, y: aside[1] > 0 ? point.y + 22 : point.y - 8 };
+		if (aside) return { x: aside[0] > 0 ? point.x + 12 : point.x - 12 - context.measureText(text).width, y: point.y + 5 + 4 * Math.sign(Math.round(aside[1] * 10)) };
 		if (!toward) return { x: point.x + 9, y: point.y - 7 };
-		if (Math.abs(toward[0]) >= Math.abs(toward[1])) return { x: toward[0] > 0 ? point.x - 6 - context.measureText(text).width : point.x + 6, y: point.y - 9 };
+		if (Math.abs(toward[0]) >= Math.abs(toward[1])) return { x: toward[0] > 0 ? point.x - 6 - context.measureText(text).width : point.x + 6, y: under ? point.y + 22 : point.y - 9 };
 		return { x: point.x + 11, y: toward[1] > 0 ? point.y - 4 : point.y + 14 };
 	}
 
@@ -580,7 +584,7 @@ class Camera {
 		context.fillText(sign, point.x, point.y + 0.5);
 	}
 
-	// A power probe's mark: a diamond in the middle of its part.
+	// The mark of a probe that reads a whole part, as its power: a diamond, in the middle of the part or on a motor's rim.
 	static #probe_diamond(view, context, point, color, selected) {
 		context.fillStyle = view.colors.well;
 		context.beginPath();

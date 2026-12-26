@@ -1439,7 +1439,8 @@ class BehaviorMachine {
 			}
 			if (now > 1) this.#kept[index].given = null;
 			else if (past[clock] > 1) {
-				this.#kept[index] = { registers: before, given: this.#edge(index, levels, [], true) };
+				// Registers of its own: what the edge of another clock gives is written into them (#overwritten).
+				this.#kept[index] = { registers: [before[0].slice(), before[1].slice()], given: this.#edge(index, levels, [], true) };
 				// After its other level it may have its edge at once.
 				if (last === low) given.push(this.#kept[index].given);
 			}

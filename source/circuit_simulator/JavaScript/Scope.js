@@ -13,10 +13,12 @@
 	back. Values run up, and each trace has its own scale, its range, which autoscale fits each frame to what the
 	trace shows (Waveform.nice_range), so volts, amperes and watts share one plot; a trace that varies by no more than
 	the solver resolves (flat, by its tolerance: the run's reltol, vntol and abstol, which App sets) shows as a flat
-	line, never its noise blown up, and has no level to measure. Zooming or panning the values moves every trace's
-	range alike and turns autoscale off; Autoscale turns it on again. The axis and the grid are the
-	picked trace's (picked in the list of traces beside the plot), in its colour, and so are the measurements and the
-	trigger. Input: a drag pans, in time or in values, whichever way it goes first; two fingers pinch and pan; the
+	line, never its noise blown up, and has no level to measure. Traces that name one scale (scale) have one range: a
+	stepper's angle and the one asked for, which would otherwise lie apart where they are the same (roadmap step 4.11).
+	Zooming or panning the values moves every trace's range alike and turns autoscale off; Autoscale turns it on again.
+	The axis and the grid are the picked trace's (picked in the list of traces beside the plot), in its colour, and so
+	are the measurements and the trigger.
+	Input: a drag pans, in time or in values, whichever way it goes first; two fingers pinch and pan; the
 	wheel zooms time about the pointer (Shift: the values), and a sideways wheel pans it; a double click or tap, or 0,
 	returns to Live and autoscale. With the plot focused, the arrows pan, + and − zoom time, and Shift with ↑ and ↓
 	zooms the values.
@@ -37,7 +39,7 @@
 	The plot's top margin holds the cursors' handles or the trigger's mark while they show, and little else, so a
 	short scope keeps what height it can for the traces.
 	Trace colours are core.css tokens (--ink and the three syntax colours); a probe past the fourth repeats a colour
-	with a dashed line. App.js gives the traces each frame: [{ id, label, unit, color, dash }].
+	with a dashed line. App.js gives the traces each frame: [{ id, label, unit, color, dash, scale }].
 */
 class Scope {
 	/////////////////////////// Static
@@ -165,7 +167,7 @@ class Scope {
 	}
 
 	/*
-		Draws the traces, [{ id, label, unit, color, dash }] in the order of the probes, and brings the controls, the
+		Draws the traces, [{ id, label, unit, color, dash, scale }] in the order of the probes, and brings the controls, the
 		list of traces, the cursors' readout and the measurements up to date.
 	*/
 	static draw(traces) {
@@ -292,19 +294,32 @@ class Scope {
 
 	/*
 		Each trace's range in the view, Map(id -> { low, high }): autoscale's fit of what it shows (the values of its
-		points in view, and of its line at the view's edges), or the range it was given.
+		points in view, and of its line at the view's edges) and of what the others on its scale show, or the range it
+		was given.
 	*/
 	static #ranges(traces, view) {
-		const ranges = new Map();
+		const given = [];
+		const extents = [];
 		for (const trace of traces) {
-			if (!this.autoscale && this.ranges.has(trace.id)) {
-				ranges.set(trace.id, this.ranges.get(trace.id));
-				continue;
-			}
-			const shown = this.#extent(this.trace(trace.id), view.start, view.end);
-			ranges.set(trace.id, shown ? Waveform.nice_range(shown.low, shown.high, this.tolerance(trace.unit)) : { low: -1, high: 1 });
+			const range = this.autoscale ? null : this.#given(trace, traces);
+			given.push(range);
+			extents.push(range ? null : this.#extent(this.trace(trace.id), view.start, view.end));
+		}
+		const ranges = new Map();
+		for (const [index, extent] of Waveform.together(traces, extents).entries()) {
+			const { id, unit } = traces[index];
+			if (given[index]) ranges.set(id, given[index]);
+			else ranges.set(id, extent ? Waveform.nice_range(extent.low, extent.high, this.tolerance(unit)) : { low: -1, high: 1 });
 		}
 		return ranges;
+	}
+
+	// The range that a trace was given, or that of another on its scale, for one that came later; null when there is none.
+	static #given(trace, traces) {
+		if (this.ranges.has(trace.id)) return this.ranges.get(trace.id);
+		for (const { id, scale } of traces)
+			if (scale && scale === trace.scale && this.ranges.has(id)) return this.ranges.get(id);
+		return null;
 	}
 
 	// The lowest and highest value a trace shows between start and end, on its line; null when it shows nothing.

@@ -1,0 +1,26 @@
+* A stepper motor from a standstill at 500 full steps a second, against a weight of 1 mNm: Faulhaber's AM1524 0250, by the equations of JavaScript/Motors.js
+* V(6) is u = k w, the voltage that one winding makes at that speed; V(7) the rotor's angle in radians; k as 4.4 V at 1000 steps of 15 degrees a second
+.param k = {4.4 * 12 / (1000 * 3.141592653589793)}
+V1 1 0 PULSE(3.5 -3.5 2m 1u 1u 3.999m 8m)
+R1 1 2 12.5
+L1 2 3 6.3m
+BEMFA 3 0 V = -sin(6*V(7))*V(6)
+V2 4 0 PULSE(3.5 -3.5 4m 1u 1u 3.999m 8m)
+R2 4 8 12.5
+L2 8 5 6.3m
+BEMFB 5 0 V = cos(6*V(7))*V(6)
+* The rotor's inertia over k squared, in farads, charged by its torque over k: of the two currents, of its magnet and of the weight
+CROTOR 6 0 {45e-9/(k*k)}
+BTORQUE 0 6 I = I(V1)*sin(6*V(7)) - I(V2)*cos(6*V(7)) - {0.51e-3/k}*sin(24*V(7)) - {1e-3/k}
+* The angle: 1 F charged by the speed
+CANGLE 7 0 1
+BSPEED 0 7 I = V(6)/{k}
+* It starts where the torques of the two currents, the magnet and the weight are balanced, 5.5 degrees
+.ic V(6)=0 V(7)=0.09614469294292821
+.options reltol=1e-3 vntol=1e-6 abstol=1e-12 chgtol=1e-14 gmin=1e-12 trtol=7 temp=27 tnom=27
+.tran 20u 60m 0 20u
+.control
+run
+wrdata out.txt v(6) v(7) i(L1) i(L2)
+.endc
+.end

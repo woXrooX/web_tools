@@ -3,7 +3,8 @@
 
 	text() is the spec, in markdown: what a file holds, every part type with its terminals, values, units, ranges and
 	defaults, how wires connect (grid points, T junctions, crossings), temperatures and sweeps (roadmap steps 3.3 and
-	3.4), breadboards, with their holes by the names printed on them (step 5.1), blocks (step 6.1) with the tool's own gates,
+	3.4), motors and what switches them (4.9 to 4.11), breadboards, with their holes by the names printed on them
+	(step 5.1), blocks (step 6.1) with the tool's own gates,
 	74-series chips, and arithmetic, memory and clock modules (6.2, 6.9, 7.1 and 7.2), the levels they run at (6.4, 6.6 and 6.7), the language of behaviors and that of test vectors
 	(6.7 and 6.8), what memories hold, the languages of programs and of microcode, and the reference computer's instructions and blocks (7.3 and 7.4), gate-level logic and where it meets voltages
 	(6.3 and 6.5), what the loader does, and six worked examples.
@@ -24,7 +25,7 @@ class Spec {
 	// The downloaded file's name, and the skill front matter it carries (skill).
 	static file_name = "circuit_simulator_format.md";
 	static skill_name = "circuit-simulator-circuits";
-	static skill_description = "Write circuits for circuit_simulator, an electronic circuit simulator in the browser. Use when the user asks for a circuit, a schematic to simulate or try, or a circuit_simulator file: LED circuits, dividers, RC and RL filters and timing, sources, switches, potentiometers, diodes, LEDs, transistors, MOSFETs and CMOS gates, op-amps, relays, batteries, a 7805 regulator, 555 timer circuits, digital logic (gates, latches, flip-flops, counters, clocks, buses and displays), the blocks of a computer (adders, an ALU, registers, a small memory, a clock module), an 8-bit computer like SAP-1, its microcode and assembly programs, RAM and EEPROM contents, 74-series chips (74LS00 to 74LS283, a 74189 RAM, a 28C16 EEPROM, a 74HC595), other digital chips from their function tables, with test vectors, circuits used as blocks inside others, controlled and behavioral sources, bench instruments (a multimeter, a bench supply and a function generator), temperatures, DC sweeps and I–V curves, and layouts on solderless breadboards.";
+	static skill_description = "Write circuits for circuit_simulator, an electronic circuit simulator in the browser. Use when the user asks for a circuit, a schematic to simulate, or a circuit_simulator file: LED circuits, dividers, RC and RL filters and timing, sources, switches, potentiometers, diodes, transistors, MOSFETs and CMOS gates, op-amps, relays, DC and stepper motors and their drivers, batteries, a 7805 regulator, 555 timer circuits, digital logic (gates, latches, flip-flops, counters, clocks, buses and displays), the blocks of a computer (adders, an ALU, registers, a clock module), an 8-bit computer like SAP-1, its microcode and assembly programs, RAM and EEPROM contents, 74-series chips (74LS00 to 74LS283, a 28C16 EEPROM, a 74HC595), other digital chips from their function tables, with test vectors, circuits used as blocks inside others, controlled and behavioral sources, bench instruments (a multimeter, a bench supply and a function generator), temperatures, DC sweeps and I–V curves, and layouts on solderless breadboards.";
 
 	// What each terminal of a type is, in the order of its terminals (Parts.types). A new type needs its line here: Tests/spec.js checks one name per terminal.
 	static pins = {
@@ -47,6 +48,8 @@ class Spec {
 		button: ["end 1", "end 2"],
 		button_b3f: ["end 1", "end 2"],
 		relay_g5v2: ["the coil's end 1", "the coil's end 2", "contact 1's common", "contact 1's normally closed", "contact 1's normally open", "contact 2's common", "contact 2's normally closed", "contact 2's normally open"],
+		motor_amax16: ['+', '−'],
+		stepper_am1524: ["A+", "A−", "B+", "B−"],
 		diode_1n4148: ["the anode", "the cathode"],
 		diode_1n4001: ["the anode", "the cathode"],
 		diode_1n5817: ["the anode", "the cathode"],
@@ -67,6 +70,8 @@ class Spec {
 		opamp_lm741: ["the + input", "the − input", "the positive supply V+", "the negative supply V−", "the output"],
 		regulator_7805: ["the input", "the ground pin", "the output"],
 		timer_tlc555: ["pin 1, ground", "pin 2, the trigger", "pin 3, the output", "pin 4, reset", "pin 5, control", "pin 6, the threshold", "pin 7, the discharge", "pin 8, the supply VDD"],
+		driver_l293d: ["pin 1, 1,2EN, which enables outputs 1 and 2", "pin 2, input 1A", "pin 3, output 1Y", "pins 4, 5, 12 and 13, ground", "pin 6, output 2Y", "pin 7, input 2A", "pin 8, VCC2, the outputs' supply", "pin 9, 3,4EN, which enables outputs 3 and 4", "pin 10, input 3A", "pin 11, output 3Y", "pin 14, output 4Y", "pin 15, input 4A", "pin 16, VCC1, the 5 V logic supply"],
+		driver_uln2003a: ["pin 1, input 1B", "pin 2, input 2B", "pin 3, input 3B", "pin 4, input 4B", "pin 5, input 5B", "pin 6, input 6B", "pin 7, input 7B", "pin 8, E, ground", "pin 9, COM, the clamp diodes' cathodes", "pin 10, output 7C", "pin 11, output 6C", "pin 12, output 5C", "pin 13, output 4C", "pin 14, output 3C", "pin 15, output 2C", "pin 16, output 1C"],
 		vcvs: ["the control's +", "the control's −", "the output's +", "the output's −"],
 		vccs: ["the control's +", "the control's −", "the output current's way in", "the output current's way out"],
 		cccs: ["the control current's way in", "the control current's way out", "the output current's way in", "the output current's way out"],
@@ -370,7 +375,7 @@ class Spec {
 			"# circuit_simulator circuit format, version " + Circuit.version,
 			'',
 			"circuit_simulator is an electronic circuit simulator in the browser: " + this.url,
-			"A circuit is a schematic on a grid: parts, the wires between them, probes whose voltages, currents and powers a scope draws, and notes. It can also be laid out on breadboards. It runs as it is drawn, solved as SPICE solves a circuit, with every voltage and current shown live. Digital parts run beside it with logic values, and a circuit can be a block inside another.",
+			"A circuit is a schematic on a grid: parts, the wires between them, probes whose voltages, currents, powers and motor speeds a scope draws, and notes. It can also be laid out on breadboards. It runs as it is drawn, solved as SPICE solves a circuit, with every voltage and current shown live. Digital parts run beside it with logic values, and a circuit can be a block inside another.",
 			"A circuit is a JSON document. When the user asks you for a circuit, a schematic to simulate, or a circuit_simulator file, answer with a circuit in this format.",
 			'',
 			"## How to answer",
@@ -430,12 +435,22 @@ class Spec {
 		lines.push(
 			"## Values",
 			'',
-			"- Every value is a JSON number in its unit as listed, with no prefix: SI units, so 4.7 kΩ is 4700, 100 nF is 1e-7, 10 mH is 0.01, 1 ms is 0.001, 2.2 µF is 0.0000022; temperatures in °C and a resistor's temperature coefficients in ppm/K, as datasheets give them.",
+			"- Every value is a JSON number in its unit as listed, with no prefix: SI units, so 4.7 kΩ is 4700, 100 nF is 1e-7, 10 mH is 0.01, 1 ms is 0.001, 2.2 µF is 0.0000022; temperatures in °C, a resistor's temperature coefficients in ppm/K and the inertia on a motor's shaft in g·cm², as datasheets give them.",
 			"- Temperature: every part is at the circuit's temperature (`temperature` under Settings), unless its `temperature` value is " + code("own") + ": then it is held at its `own_temperature`, in °C, as a part on a heat sink. A resistor's resistance at a temperature T is R (1 + TC1 ΔT + TC2 ΔT²), ΔT = T − " + this.#number(Physics.spice_celsius) + " °C, with `tc1` and `tc2` from its datasheet. Leave them all out unless the user asks for temperatures.",
 			"- A value with choices (an instrument's meter, function, range, shape or load setting) is one of them, exactly as listed: a JSON string, or for a range a JSON number in its SI unit.",
 			"- A value outside its range, or of the wrong kind, takes its default, and the tool says so when the circuit opens.",
 			"- `series`: optional, on a part with a value that steps through an E series (a resistor's resistance, a capacitor's capacitance), beside `values`: one of " + Series.names.map((name) => code(name)).join(", ") + ", the series of IEC 60063 the editor steps its value through. It changes nothing in the simulation, and the value need not be one of the series'. Leave it out unless the user wants it.",
 			"- Choose values that real parts have: resistors and capacitors from the E12 series, " + Series.digits("E12").map((digits) => String(digits / 10)).join(", ") + " times a power of ten, unless the user asks for others.",
+			'',
+			"## Motors",
+			'',
+			"- A run starts as if the circuit had been on for ever, so a motor that has a supply then turns at its steady speed already. To show a start, leave it off and switch it on while the circuit runs, with a switch, a transistor or a pulse. A start takes about 0.1 s: use a `rate` of 0.02 to 0.05, and probes of the shaft (see Probes).",
+			"- At a standstill only the winding's resistance limits its current: " + code("motor_amax16") + " takes " + Units.format(6 / Models.motors["110043"].motor.resistance, "ampere", 3) + " at 6 V, and what switches it must carry that. An " + code("npn_2n2222a") + " does, with some 35 mA into its base; an " + code("npn_2n3904") + " or a gate-level output does not.",
+			"- The winding is a coil. Where a switch opens, its current needs a way on, or its voltage jumps past what the switch stands: a " + code("diode_1n4148") + " across a motor that one switch turns on and off, its cathode at the supply; in an H-bridge a diode across each transistor.",
+			"- " + code("driver_l293d") + " turns a motor either way: the motor between 1Y and 2Y, VCC1 and 1,2EN at 5 V, VCC2 at the motor's supply, the ground pins at ground. Then 1A high and 2A low turn it one way, 1A low and 2A high the other, and both alike brake it; 1,2EN low lets it coast. Pulses at 1A, as 500 a second, set its speed by their width. It has clamp diodes of its own.",
+			"- " + code("driver_uln2003a") + " only pulls down: put what it switches between an output and the supply, and COM on that supply.",
+			"- " + code("stepper_am1524") + ": put each winding, A+ to A− and B+ to B−, between two outputs of a " + code("driver_l293d") + " with 5 V at VCC2. Its four inputs, for A+, A−, B+ and B−, at 1010, 0110, 0101 and 1001, again and again, turn it by 15° each, and in the other order back; 1010, 0010, 0110, 0100, 0101, 0001, 1001 and 1000 by half of that. From a standstill and without a load it follows up to 800 steps a second. Faster, or against more than its currents hold, it loses steps, four at a time.",
+			"- A " + code("bench_supply") + " gives current and takes none back, and a motor that slows down gives some: put a " + code("capacitor_electrolytic") + " across it, 100 µF for a DC motor, 470 µF where 74LS chips, which need 4.75 V to 5.25 V, share it with a stepper.",
 			'',
 			"## Logic",
 			'',
@@ -528,8 +543,9 @@ class Spec {
 			"- With `reference`, as " + code({ id: "P2", x: 12, y: 4, reference: [16, 4] }) + ", it draws the voltage from the net at reference to its own, V(x, y) - V(reference), as a differential probe does: across a part, put (x, y) on one terminal and reference on the other.",
 			"- A current probe is " + code({ id: "P3", kind: "current", part: "R1", terminal: 1 }) + ": the current into the part at that terminal, in amperes, as the part's panel reads it. `terminal` counts from 1, in the order of the type's terminals listed below; leave it out for 1. On a two-terminal part, terminal 2 reads minus terminal 1.",
 			"- A power probe is " + code({ id: "P4", kind: "power", part: "R1" }) + ": the power the part absorbs, in watts, negative while it delivers power.",
-			"- `kind` is " + Circuit.probe_kinds.slice(0, -1).map((kind) => code(kind)).join(", ") + " or " + code(Circuit.probe_kinds[Circuit.probe_kinds.length - 1]) + "; leave it out for a voltage probe. A current or power probe names a part listed in `parts` that carries current: not " + code("ground") + ", " + code("net_label") + " or " + code("power") + '.',
-			"- Probe what the user wants to watch, as a filter's input and output, a resistor's current or a part's power. The scope opens when a circuit has probes; four get colours of their own, the rest repeat them dashed.",
+			"- A motor's shaft has probes too, as " + code({ id: "P5", kind: "speed", part: "M1" }) + ": " + code("speed") + ", in rpm; " + code("torque") + ", in N·m, what its current makes before friction and load take their share; " + code("angle") + ", in degrees, how far it has turned since the run began; and, of a stepper alone, " + code("asked_angle") + ", the angle that its two currents ask for. Beside its angle that shows each step, and the steps it loses.",
+			"- `kind` is " + Circuit.probe_kinds.slice(0, -1).map((kind) => code(kind)).join(", ") + " or " + code(Circuit.probe_kinds[Circuit.probe_kinds.length - 1]) + "; leave it out for a voltage probe. A current or power probe names a part listed in `parts` that carries current: not " + code("ground") + ", " + code("net_label") + " or " + code("power") + ". One of a shaft names a motor.",
+			"- Probe what the user wants to watch, as a filter's input and output, a resistor's current, a part's power or a motor's speed. The scope opens when a circuit has probes; four get colours of their own, the rest repeat them dashed.",
 			'',
 			"## Notes",
 			'',
@@ -557,7 +573,7 @@ class Spec {
 			"- `boards`: " + code([{ id: "BB1", type: "bb830" }]) + ". Several lie one under another; give `x`, `y` (the place of their column 1, in holes) and `rotation` (quarter turns) only to lay them out another way. `type` is one of:",
 			...this.#board_lines(),
 			"- Holes go by the names printed on the board, as " + code("A12") + ": row A, column 12. The five holes A to E of a column are one strip, joined inside the board, and F to J another; the channel between E and F separates them. A rail is one long strip for the supply: " + code("top+ 12") + ", " + code("top- 12") + ", " + code("bottom+ 12") + " and " + code("bottom- 12") + ", by the column a hole of it is at. The top rails and the bottom ones are not joined: a jumper does that. With several boards, the board's id comes first, as " + code("BB2 A12") + '.',
-			"- `place` is " + code({ leads: ["A5", "A9"] }) + " for a part with wire leads, the hole of each; " + code({ hole: "E20", rotation: 0 }) + " for one with stiff pins, the hole of its first pin and its quarter turns clockwise; " + code({ leads: ["top+ 1", "top- 1"] }) + " for a battery, a source or an instrument, which lies beside the board on wires, with null for a lead that is connected to nothing. Each type above says which. A part without `place` waits beside the board. Ground symbols, net labels and power symbols need none: one that has a place is a flag on its strip.",
+			"- `place` is " + code({ leads: ["A5", "A9"] }) + " for a part with wire leads, the hole of each; " + code({ hole: "E20", rotation: 0 }) + " for one with stiff pins, the hole of its first pin and its quarter turns clockwise; " + code({ leads: ["top+ 1", "top- 1"] }) + " for a battery, a source, an instrument or a motor, which lies beside the board on wires, with null for a lead that is connected to nothing. Each type above says which. A part without `place` waits beside the board. Ground symbols, net labels and power symbols need none: one that has a place is a flag on its strip.",
 			"- `jumpers`: " + code([{ id: "J1", from: "B9", to: "B14", color: "yellow" }]) + ", wires from hole to hole. `color` is one of " + this.#codes(Breadboard.jumper_colors) + ", default " + code(Breadboard.jumper_colors[0]) + ". Use red for +, black for − and others for signals.",
 			"- One lead goes into a hole. Each lead of a part goes into a strip of its own, or the strip joins them. A chip stands across the channel, its pin 1 in row E at rotation 0, so that each pin has a strip: from there the first half of its pins goes right along row E, and the second half comes back along row F. The 28C16 is twice as wide: with its pin 1 in row B, its pin 24 is in row F.",
 			"- Strips, contacts and jumpers are ideal conductors by default. With the setting `parasitics` true, what real ones add is s" + Breadboard.parasitics_text(true).slice(1),
@@ -566,7 +582,7 @@ class Spec {
 			'',
 			"- A DC sweep steps one value and solves the circuit's DC operating point at each step, each from the one before, as SPICE's `.dc` does. Each probe is a curve: what it reads against the value stepped. The user runs it from Sweep, at the bottom right.",
 			"- " + code({ inner: { part: "V1", value: "voltage", from: 0, to: 5, points: 101, scale: "linear" }, outer: { part: "R1", value: "resistance", from: 100, to: 300, points: 3, scale: "linear" } }) + ": `inner` steps V1's `voltage` from 0 to 5 V in 101 points; `outer` steps R1's resistance in 3, a curve for each: a family of curves.",
-			"- `value`: the key of a value of the part that changes its DC solution: a source's voltage, current, low level, amplitude or offset, a resistance, a wiper's position, a supply's voltage or current limit. Not a capacitance, an inductance, a frequency, a time, a rating, a choice, a temperature coefficient or a part's own temperature. Without `part`, " + code("temperature") + " steps the circuit's temperature, in °C.",
+			"- `value`: the key of a value of the part that changes its DC solution: a source's voltage, current, low level, amplitude or offset, a resistance, a wiper's position, a supply's voltage or current limit, a motor's brake or weight torque. Not a capacitance, an inductance, an inertia, a frequency, a time, a rating, a choice, a temperature coefficient or a part's own temperature. Without `part`, " + code("temperature") + " steps the circuit's temperature, in °C.",
 			"- `from` and `to`: in the value's unit, within its range. `points`: 2 or more; inner times outer at most " + Sweep.limit + ". `scale`: " + Circuit.sweep_scales.map((scale) => code(scale)).join(" or ") + " (from and to of one sign, neither 0). `outer`: null or left out for one curve.",
 			"- The curve tracer draws the I–V curve of a two-terminal part alone: " + code({ trace: { part: "D1", resistance: 100 }, inner: { value: "voltage", from: -5, to: 5, points: 201 }, outer: { value: "temperature", from: -40, to: 85, points: 6 } }) + " drives D1 from a test source stepped from −5 V to 5 V through 100 Ω, at six temperatures, and draws its current against its own voltage.",
 			'',
@@ -596,7 +612,7 @@ class Spec {
 			"  - parts under `components`, and the format's name written another way, as " + code("Circuit Simulator") + '.',
 			"- Does not guess a name that several types share, as " + this.drift.shared.map((name) => code(name)).join(", ") + ": it leaves that part out, and a key that means nothing here too.",
 			"- Leaves out a part's `place`, or a jumper, that names no hole: the part then waits beside the board.",
-			"- Leaves out a probe of a kind it does not know, and a current or power probe whose part is missing or carries no current; clips a current probe on terminal 1 when its terminal is not one of its part's, and reads a probe from ground when its reference is not two integers.",
+			"- Leaves out a probe of a kind it does not know, a current or power probe whose part is missing or carries no current, and a shaft's probe whose part is no motor that has it; clips a current probe on terminal 1 when its terminal is not one of its part's, and reads a probe from ground when its reference is not two integers.",
 			"- Leaves out an instance of a block that is not in `blocks` or that would put a block inside itself, an override that names no value in its instance, a `level` that is none of the four, a `package` that it cannot read, and a probe whose `path` names no instance.",
 			"- Lists every repair and everything it left out when the circuit opens. Write the real names anyway.",
 			'',

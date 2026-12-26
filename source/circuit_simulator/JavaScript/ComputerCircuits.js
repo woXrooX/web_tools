@@ -1,6 +1,6 @@
 /*
 	circuit_simulator: the reference computer from its modules as blocks (roadmap step 7.4), an example, without the DOM. Its modules are ComputerModules.js's, and ComputerBoards.js has the same computer on
-	breadboards. Tests/computer.js runs its programs.
+	breadboards. Tests/computer.js runs its programs. In a second example it is one block, whose number turns a stepper motor (step 4.11; Tests/motors.js).
 
 	The bus runs down the middle, with a branch to each module that is on it. What only two modules have to do with each other is wired straight, with its value beside it; every other net has its name at each
 	of its pins, as the control signals, which come from the control logic and go everywhere. The parts that a hand sets are at the left: the clock's, and the switches that write a program. A run starts as if the
@@ -22,7 +22,7 @@ class ComputerCircuits {
 	static #bus_value = -6;
 
 	// How many clocks each example program runs for in the validation panel: those that stop come to their end, Fibonacci's numbers go round once, and the count gets to 49.
-	static #clocks = { add: 60, count: 1000, fibonacci: 700, multiply: 400 };
+	static #clocks = { add: 60, count: 1000, fibonacci: 700, multiply: 400, full_steps: 100, half_steps: 170 };
 
 
 	/////////// APIs
@@ -47,6 +47,66 @@ class ComputerCircuits {
 			Computer.give(document, "microcode", { text: Computer.microcode, memory: ["CONTROL.M"] });
 			for (const { id, text } of Computer.programs)
 				if (id === program) Computer.give(document, "program", { text: text, memory: ["MEMORY.M"] });
+			Computer.write(document, "program");
+			document.settings.rate = 1;
+			return document;
+		});
+	}
+
+	/*
+		The computer turns a stepper motor (roadmap step 4.11): it is one block here, with the sheet of blocks inside, and the lower four bits of the number that it shows go through an L293D to the ends of the
+		motor's two windings.
+	*/
+	static stepper(program = "full_steps") {
+		return Blocks.aside(() => {
+			const document = Circuit.empty();
+			const inside = new Pen();
+			const pins = this.#modules(document, inside);
+			this.#bus(inside, pins);
+			this.#straight(inside, pins);
+			this.#names(inside, pins);
+			this.#ports(inside, pins);
+			this.#digits(inside, pins, 14);
+			const sheet = Circuit.sheet(inside.parts, inside.wires);
+			Blocks.settle_ports(sheet.parts);
+			document.blocks.push({ id: "computer", name: "Computer", parts: sheet.parts, wires: sheet.wires, notes: [], view: null, about: "The reference computer, its nine modules inside." });
+			Blocks.bind(document.blocks);
+			const pen = new Pen();
+			pen.parts.push([Blocks.type_of("computer"), 0, 0, 0, null, null, false, "COMPUTER"]);
+			for (const { name, at: [x, y], side } of Blocks.pins(Blocks.find(document, "computer")))
+				if (side === "left") pen.label(name, x, y);
+			// Its number, and the driver with the motor.
+			pen.wire([8, 2], [12, 2]);
+			pen.parts.push(["logic_readout", 12, 2, 0, { base: "binary" }, null, false, "OUT_NOW"]);
+			pen.wire([10, 2], [10, 6], [12, 6]);
+			pen.label("OUT[7..0]", 12, 6, 0);
+			pen.parts.push(["driver_l293d", 26, 0, 0], ["power", 29, -1, 0, null, "VCC"], ["power", 33, -1, 0, null, "VCC"], ["ground", 31, 15, 0], ["power", 26, 2, 3, null, "VCC"], ["power", 26, 8, 3, null, "VCC"], ["stepper_am1524", 44, 4, 0]);
+			for (const [bit, y] of [[3, 4], [2, 6], [1, 10], [0, 12]]) pen.label("OUT" + bit, 26, y);
+			pen.wire([36, 4], [44, 4]);
+			pen.wire([36, 6], [44, 6]);
+			pen.wire([36, 10], [46, 10], [46, 8]);
+			pen.wire([36, 12], [48, 12], [48, 8]);
+			// What a hand sets, and the reset, which a pulse holds at first.
+			for (const [type, name, x, y, values] of [
+				["logic_clock", "OSC", -36, 2, { frequency: 20 }], ["logic_input", "RUN", -36, 7, { on: true }], ["logic_button", "STEP", -36, 12, null],
+				["logic_input", "PROGRAM", -20, 2, null], ["logic_bus_input", "HAND", -20, 7, { width: 4 }], ["logic_bus_input", "DATA", -20, 12, { width: 8 }], ["logic_button", "STORE", -20, 17, null]
+			]) {
+				pen.parts.push([type, x, y, 0, values, null, false, name]);
+				pen.label({ HAND: "HAND[3..0]", DATA: "DATA[7..0]" }[name] || name, x + (type === "logic_bus_input" ? 6 : 4), y, 0);
+			}
+			pen.parts.push(["pulse_voltage", -36, 18, 1, { low: 0, high: 5, delay: 0.1, rise: 1e-6, fall: 1e-6, width: 9e5, period: 1e6 }], ["ground", -36, 22, 0], ["resistor", -36, 18, 0, { resistance: 1000 }]);
+			pen.parts.push(["button_b3f", -30, 18, 1, null, null, false, "RESET"], ["ground", -30, 22, 0]);
+			pen.wire([-32, 18], [-28, 18]);
+			pen.label("nCLEAR", -28, 18, 0);
+			for (const [x, type, values] of [[34, "bench_supply", { voltage: 5, current_limit: 3 }], [50, "capacitor_electrolytic", { capacitance: 470e-6, rated_voltage: 16 }]])
+				pen.parts.push([type, x, 18, 1, values], ["ground", x, 22, 0], ["power", x, 18, 0, null, "VCC"]);
+			const drawn = Circuit.sheet(pen.parts, pen.wires, [], [
+				[-20, 22, "The reference computer is one block here: select it and press Open for its nine modules. Its program shows 10, 6, 5 and 9, again and\nagain. The lower four bits of a number go through U1 to the ends of M1's two windings, A+ A− B+ B−: 10 is 1010, so a current from A+\nto A− and one from B+ to B−. The next number turns M1 by 15°. That takes two instructions of five clocks each, so at OSC's 20 Hz M1\nsteps twice a second; the jump back takes five more. Under Examples, Program has Half steps too: eight numbers, and 7.5° for each. In\nbetween one winding holds M1 alone, and nothing here brakes its swing: a real one has friction, which its datasheet does not give."]
+			]);
+			for (const key of ["parts", "wires", "notes"]) document[key] = drawn[key];
+			Computer.give(document, "microcode", { text: Computer.microcode, memory: ["COMPUTER.CONTROL.M"] });
+			for (const { id, text } of Computer.programs)
+				if (id === program) Computer.give(document, "program", { text: text, memory: ["COMPUTER.MEMORY.M"] });
 			Computer.write(document, "program");
 			document.settings.rate = 1;
 			return document;
@@ -189,15 +249,24 @@ class ComputerCircuits {
 		pen.parts.push(["dc_voltage", x - 18, low + 10, 1, { voltage: 5 }], ["ground", x - 18, low + 14, 0], ["power", x - 18, low + 10, 0, null, "VCC"]);
 	}
 
-	// The three digits of the display, beside the output module.
-	static #digits(pen, pins) {
+	// The same as ports, each beside its pin, and the number that the computer shows.
+	static #ports(pen, pins) {
+		const { MEMORY: memory, CLOCK: clock, OUTPUT: output } = pins;
+		for (const [module, names] of [[memory, ["PROGRAM", "HAND[3..0]", "DATA[7..0]", "STORE"]], [clock, ["OSC", "STEP", "RUN", "nCLEAR"]]])
+			for (const name of names) pen.input(name, module[name].at[0] - 2, module[name].at[1], module[name].at[0]);
+		const [x, y] = output["OUT[7..0]"].at;
+		pen.output("OUT[7..0]", x + 2, y, [x, y]);
+	}
+
+	// The three digits of the display, beside the output module, so far from it.
+	static #digits(pen, pins, far = 8) {
 		const { OUTPUT: output } = pins;
 		const [x] = output["HUNDREDS[7..0]"].at;
 		const top = output.SHOW.at[1] - 1;
 		for (const [place, name] of ["HUNDREDS", "TENS", "ONES"].entries()) {
 			const [, y] = output[name + "[7..0]"].at;
-			const left = x + 8 + 15 * place;
-			const [turn, under] = [x + 4 - place, top + 17 + 2 * place];
+			const left = x + far + 15 * place;
+			const [turn, under] = [x + far - 4 - place, top + 17 + 2 * place];
 			if (place) pen.wire([x, y], [turn, y], [turn, under], [left - 2, under], [left - 2, top], [left, top]);
 			else pen.wire([x, y], [turn, y], [turn, top], [left, top]);
 			pen.parts.push(["bus_splitter", left, top, 0, { width: 8, each: 1 }], ["logic_seven_segment", left + 5, top, 0, null, null, false, name]);

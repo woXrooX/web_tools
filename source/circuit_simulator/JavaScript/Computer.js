@@ -150,6 +150,45 @@ class Computer {
 				times: .byte 6
 				product: .byte 0
 			`)
+		},
+		{
+			id: "full_steps", name: "Full steps", about: "The four numbers that turn a stepper motor by a step each, again and again.", shows: [0, 10, 6, 5, 9], again: 1,
+			text: this.#text(`
+				; A bit for each end of a stepper motor's two windings: A+ A- B+ B-.
+				again:
+					LDI 10 ; 1010, from A+ to A- and from B+ to B-
+					OUT
+					LDI 6 ; 0110, A turned round
+					OUT
+					LDI 5 ; 0101, B too
+					OUT
+					LDI 9 ; 1001, A back again
+					OUT
+					JMP again
+			`)
+		},
+		{
+			id: "half_steps", name: "Half steps", about: "The same in eight steps, half as large: between two of the four numbers one winding is off.", shows: [0, 10, 2, 6, 4, 5, 1, 9, 8], again: 1,
+			text: this.#text(`
+				; A bit for each end of a stepper motor's two windings: A+ A- B+ B-.
+					LDI 10
+					OUT
+					LDI 2 ; only B
+					OUT
+					LDI 6
+					OUT
+					LDI 4 ; only A
+					OUT
+					LDI 5
+					OUT
+					LDI 1
+					OUT
+					LDI 9
+					OUT
+					LDI 8
+					OUT
+				; That fills the 16 words: the program counter goes on from 15 to 0.
+			`)
 		}
 	];
 

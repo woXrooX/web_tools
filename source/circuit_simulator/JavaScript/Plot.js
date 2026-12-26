@@ -6,9 +6,10 @@
 	What it draws (show): { x, traces, curves, note, marks }. x: what runs across, { label, unit, log, probe }: the value
 	stepped, from its first value to its last, on a logarithmic axis when the sweep is; or a reading (probe not null),
 	the curve tracer's part voltage, on a round range that holds it (Waveform.nice_range). traces: what runs up, [{ id, label, unit,
-	color, dash }], each with its own scale, as on the scope (Scope.js): autoscale fits each to all its curves
-	(Waveform.nice_range, flat by the run's tolerance, Scope.tolerance), and the axis at the left is the picked trace's,
-	in its colour, picked in the list of traces under the plot. curves: one per step of the outer sweep, [{ label, x,
+	color, dash, scale }], each with its own scale, but for those that name one together, as on the scope (Scope.js):
+	autoscale fits each to all its curves (Waveform.nice_range, flat by the run's tolerance, Scope.tolerance), and the
+	axis at the left is the picked trace's, in its colour, picked in the list of traces under the plot.
+	curves: one per step of the outer sweep, [{ label, x,
 	ys }], label the outer value (null for a single curve), x a number per point and ys a list per trace, NaN where
 	nothing was solved: the points are joined by straight lines, broken there, and each point is a solution, so a
 	curve is exact at its points and drawn straight between them. A family's curves share their trace's colour, and
@@ -230,10 +231,14 @@ class Plot {
 		const read = data.x.probe !== null && data.x.probe !== undefined;
 		const span = found ? (found.high > found.low && !read ? found : Waveform.nice_range(found.low, found.high)) : { low: 0, high: 1 };
 		const x_of = (value) => plot.left + (across(value) - span.low) / (span.high - span.low) * (plot.right - plot.left);
-		const ranges = traces.map((trace, index) => {
-			const extent = this.#extent(data.curves.map((curve) => curve.ys[index]));
-			return extent ? Waveform.nice_range(extent.low, extent.high, Scope.tolerance(trace.unit)) : { low: -1, high: 1 };
-		});
+		const extents = [];
+		for (const index of traces.keys()) {
+			const lists = [];
+			for (const curve of data.curves) lists.push(curve.ys[index]);
+			extents.push(this.#extent(lists));
+		}
+		const ranges = [];
+		for (const [index, extent] of Waveform.together(traces, extents).entries()) ranges.push(extent ? Waveform.nice_range(extent.low, extent.high, Scope.tolerance(traces[index].unit)) : { low: -1, high: 1 });
 		const y_ofs = ranges.map((range) => (value) => plot.bottom - (value - range.low) / (range.high - range.low) * (plot.bottom - plot.top));
 		this.#layout = { plot: plot, x_of: x_of, y_of: y_ofs };
 		const picked = traces[this.picked];

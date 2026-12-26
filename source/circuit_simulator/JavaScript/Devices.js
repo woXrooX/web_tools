@@ -1,5 +1,6 @@
 /*
-	circuit_simulator: the devices of the analog engine (level 1), each as Modified Nodal Analysis stamps.
+	circuit_simulator: the devices of the analog engine (level 1), each as Modified Nodal Analysis stamps. Those of motors
+	are in Motors.js and those of a motor driver in Drivers.js (roadmap steps 4.9 to 4.11), by the same conventions.
 
 	Conventions shared by every device (the same as SPICE):
 	- A device's current is the current that enters its first terminal and leaves by its second.
@@ -15,9 +16,10 @@
 	  kelvin) or else the circuit's (engine.temperature), from TNOM (engine.nominal_temperature), as ngspice's DEVtemp
 	  does. setup calls it, and the engine again when the circuit's temperature changes (Engine.set_temperature).
 	- sweep_start() and sweep_accept(), for a device that predicts its next DC sweep point (roadmap step 3.3: the diode, and the transistors).
-	- link(engine), for a device that reads another's current (roadmap step 4.2: F, H and a behavioral source): called after every device's setup, when the engine knows each one's branch (Engine.branch_of).
+	- link(engine), for a device that reads another's current (roadmap step 4.2: F, H and a behavioral source) or works with another (a motor's winding with its rotor, step 4.9; a driver's half-bridge with its inputs, step 4.10): called after every device's setup, when the engine knows each one's branch (Engine.branch_of).
 	- restart(), settle(engine, only_operate), event(engine, before) and accept(engine), for a device with a mechanical
-	  state (roadmap step 4.6: Contact and Coil): the start of a run, a DC solution found, a step solved and a step accepted.
+	  state (roadmap step 4.6: Contact and Coil; step 4.9: Rotor) or another that lasts (step 4.10: DriverInput): the start of a run,
+	  a DC solution found, a step solved and a step accepted. A probe reads a step before it is accepted, so measure goes by the solution.
 	The engine's helpers (stamp, integrate, voltage) are described in Engine.js.
 */
 

@@ -23,7 +23,7 @@
 	plan(document, compiled, setup) gives { plan, view } for Runner.run (Sweep.js's plan) and for drawing, or
 	{ problem } with why it cannot run, in plain words. view: { trace, x, traces, inner, outer, notes }: x, what runs across,
 	{ label, unit, log, probe } (probe: the reading that gives it, or null for the inner sweep's values); traces, what
-	is drawn up, [{ id, label, unit, probe }] (the circuit's probes, or the part's current); inner and outer, the
+	is drawn up, [{ id, label, unit, scale, probe }] (the circuit's probes, or the part's current); inner and outer, the
 	variables stepped; notes, what the run should know, in words: each part a temperature sweep takes past the range
 	its datasheet allows (Parts.temperature_issue), as the circuit's warnings name one the circuit's temperature does.
 	curves(view, result): the curves of a result as drawn, [{ value, label, x, ys }], one per outer step, x a list of
@@ -62,7 +62,7 @@ class Curves {
 				if (field.choices || field.rating || field.dc === false || field.unit === "none" || !Parts.applies(field, part.values)) continue;
 				const other = Object.is(field.initial, part.values[field.key]) ? (Object.is(field.min, field.initial) ? field.max : field.min) : field.initial;
 				if (Engine.changes({ node_count: 0, elements: base }, { node_count: 0, elements: this.#stepped(part, field.key, other, nodes) }) === null) continue;
-				variables.push({ key: part.id + '.' + field.key, part: part.id, value: field.key, label: part.id + ' ' + field.label.toLowerCase(), unit: field.unit, min: field.min, max: field.max, now: part.values[field.key] });
+				variables.push({ key: part.id + '.' + field.key, part: part.id, value: field.key, label: part.id + ' ' + field.label.toLowerCase(), unit: field.unit, min: field.min, max: field.max, usual: field.usual || 1, now: part.values[field.key] });
 			}
 		}
 		return variables;
@@ -106,8 +106,8 @@ class Curves {
 	}
 
 	/*
-		An entry of a setup for a variable, over its usual range: a voltage or current from 0 to its value (or from its
-		value to 0 when it is below), 1 of its unit when it is 0; a wiper over its whole travel; the temperature from
+		An entry of a setup for a variable, over its usual range: a voltage, a current or a torque from 0 to its value (or from its
+		value to 0 when it is below), and when it is 0 to 1 of its unit, or to the torque its field gives (usual); a wiper over its whole travel; the temperature from
 		-40 °C to 125 °C, an industrial range, in 5 °C steps, or for the curves (points: outer_points), from -40 °C to
 		85 °C in 25 °C steps, which the LED's datasheet allows too; any other value, a resistance, a decade below to a
 		decade above its value, logarithmic, per_decade points a decade. points: for a linear range.
@@ -117,9 +117,9 @@ class Curves {
 		const range = (from, to, count, scale) => Object.assign(named, { value: variable.value, from: from, to: to, points: count, scale: scale });
 		if (variable.unit === "celsius") return points === this.outer_points ? range(-40, 85, 6, "linear") : range(-40, 125, 34, "linear");
 		if (variable.unit === "percent") return range(variable.min, variable.max, points, "linear");
-		if (variable.unit === "volt" || variable.unit === "ampere") {
+		if (variable.unit === "volt" || variable.unit === "ampere" || variable.unit === "newton_meter") {
 			const now = variable.now;
-			if (now === 0) return range(0, 1, points, "linear");
+			if (now === 0) return range(0, variable.usual || 1, points, "linear");
 			return now > 0 ? range(0, now, points, "linear") : range(now, 0, points, "linear");
 		}
 		const now = variable.now > 0 ? variable.now : 1;
@@ -148,7 +148,7 @@ class Curves {
 		for (const probe of document.probes) {
 			const read = Circuit.probe_terms(compiled, probe);
 			if (!read.terms.length) continue;
-			traces.push({ id: probe.id, label: Circuit.probe_label(compiled, document, probe), unit: read.unit, probe: probes.length });
+			traces.push({ id: probe.id, label: Circuit.probe_label(compiled, document, probe), unit: read.unit, scale: Circuit.probe_scale(probe), probe: probes.length });
 			probes.push({ id: probe.id, terms: read.terms });
 		}
 		if (!traces.length) return { problem: document.probes.length ? "No probe reads anything in the circuit: put one on a part's end or a wire." : "Nothing to plot: place a probe (P) on what to watch. Each probe is a curve, as on the scope." };

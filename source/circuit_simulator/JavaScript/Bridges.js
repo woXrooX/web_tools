@@ -830,7 +830,7 @@ class Coupling {
 		for (let node = 0; node < engine.node_count; node++) this.#group[node] = node;
 		for (const [index, device] of engine.devices.entries()) {
 			const element = engine.netlist.elements[index];
-			if (device instanceof LogicInput || element.kind === "hold" || element.kind === "timing") continue;
+			if (device instanceof LogicInput || Topology.apart.includes(element.kind)) continue;
 			if (device instanceof LogicOutput) this.#links.push({ a: element.nodes[0], b: 0, closed: () => device.driving });
 			else if (element.kind === "switch") this.#links.push({ a: element.nodes[0], b: element.nodes[1], closed: () => device.closed });
 			else if (element.kind === "contact") this.#links.push({ a: element.nodes[0], b: element.nodes[1], closed: () => device.touching(engine) });

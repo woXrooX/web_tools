@@ -491,13 +491,13 @@ class Blocks {
 		return trail && trail.length > 1 ? trail[trail.length - 2].path : '';
 	}
 
-	// Drops what names a thing that is gone: probes inside or on it, the memories that the computer's texts go into, and the values and memory contents an instance gives to parts inside it.
+	// Drops what names a thing that is gone: probes inside or on it, or of a shaft that a part which took a motor's place has not got; the memories that the computer's texts go into, and the values and memory contents an instance gives to parts inside it.
 	static prune(project) {
 		const kept = [];
 		for (const probe of project.probes) {
 			const parts = this.parts_at(project, probe.path || '');
 			let found = Boolean(parts) && !probe.kind;
-			for (const part of parts && probe.kind ? parts : []) found = found || part.id === probe.part;
+			for (const part of parts && probe.kind ? parts : []) found = found || (part.id === probe.part && Parts.has_probed(part.type, probe.kind));
 			if (found) kept.push(probe);
 		}
 		if (kept.length !== project.probes.length) project.probes = kept;

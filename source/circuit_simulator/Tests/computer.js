@@ -144,7 +144,7 @@ function tests(lookup) {
 			id: "computer_programs",
 			group: "Reference computer",
 			title: "Its example programs",
-			about: "Add, count, Fibonacci and multiply run on the computer made of its nine modules, whose chips run at the gate level, clock by clock from a reset, as the validation panel runs them. What the display shows must be the program's numbers in their order, and those that stop must have come to their end.",
+			about: "Add, count, Fibonacci, multiply and the two that turn a stepper motor run on the computer made of its nine modules, whose chips run at the gate level, clock by clock from a reset, as the validation panel runs them. What the display shows must be the program's numbers in their order, and those that stop must have come to their end.",
 			run: () => levels.finish(circuits.validate()).checks
 		},
 		{

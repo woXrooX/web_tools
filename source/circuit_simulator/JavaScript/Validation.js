@@ -2,13 +2,14 @@
 	circuit_simulator: the validation tests of the analog engine and of the gate-level engine beside it (protocol: "VALIDATION").
 
 	Every test builds a circuit, runs the engine and compares it with an answer that does not come from this engine:
-	- closed form: an exact solution of the same equations (a voltage divider, the Lambert W solution of a diode and resistor, the responses of RC, RL and RLC circuits to a ramp, an RC network switched at a known instant, and circuits whose values change while they run, roadmap step 2.6: a potentiometer divider turned, a capacitor and an inductor changed, free or held by an ideal source; and the bench instruments, roadmap step 3.2: a meter loading a high-impedance divider, its shunt and its test current, and a bench supply moving from constant voltage to constant current and back, at DC and while it runs);
+	- closed form: an exact solution of the same equations (a voltage divider, the Lambert W solution of a diode and resistor, the responses of RC, RL and RLC circuits to a ramp, an RC network switched at a known instant, and circuits whose values change while they run, roadmap step 2.6: a potentiometer divider turned, a capacitor and an inductor changed, free or held by an ideal source; and the bench instruments, roadmap step 3.2: a meter loading a high-impedance divider, its shunt and its test current, and a bench supply moving from constant voltage to constant current and back, at DC and while it runs; and motors, roadmap steps 4.9 to 4.11: a start, a load that changes, a stop and a brake, a speed set by the width of pulses, a stepper's small swings and the load at which it lets go);
 	- reference: the same netlist run in ngspice-47 (Reference.js, made by Reference/make_reference.py);
-	- conservation: at every accepted point of every transient, Kirchhoff's current law at every node and the power balance of all devices (Tellegen's theorem), from the devices' own measurements;
+	- conservation: at every accepted point of every transient, Kirchhoff's current law at every node and the power balance of all devices (Tellegen's theorem), from the devices' own measurements; and where a motor's energy goes, heat, friction, load and what it holds;
 	- structure: circuits with no solution must be refused with the right message, and risky ones warned about.
 	- level below: the switch level (Switches.js) against the analog engine, and against Bryant's own examples;
 	- standard and datasheet: the gate-level engine (Logic.js) against the tables of IEEE Std 1164, as its working group
-	publishes them, and where it meets voltages (Bridges.js) against the 74HC datasheets' numbers.
+	publishes them, and where it meets voltages (Bridges.js) against the 74HC datasheets' numbers; motors and motor drivers
+	(Motors.js, Drivers.js) against the numbers of their datasheets that their models are not made from.
 	- solver: the sparse LU (Sparse.js), which the engine solves with, against the dense LU (Matrix.js), the reference:
 	every run of the engine the other tests make but the timer's (its latch turns round-off into other steps), and seeded random matrices; and the orderings it rests on.
 
@@ -34,6 +35,13 @@
 	- switch level (roadmap step 6.6, SwitchTest.js): the same transistors through the same changes in the analog engine. Every 0 and
 	1 must be theirs; the times are an RC model's, and theirs may differ by 12 % on the mean. A voltage may lie 0.12 V outside of the
 	range that the switches have for its node before it counts.
+	- motors (roadmap steps 4.9 to 4.11): a motor against its exact curves as every transient, at every time point; a mean over a
+	period of pulses within 2 RELTOL. A number of a datasheet within half of its last digit, and as much more as the rounding of
+	the numbers that it follows from allows; the voltages of the L293D's outputs, which its card is made from, within 1e-4, and
+	its times within 12 ns, what the load's capacitor adds to them; the ULN2003A's, a circuit fitted to its datasheet, within
+	half of a digit, its times within a tenth. A stepper's frequencies within 1e-4 of the exact ones, as they swing 0.02° each
+	way, and the load that it lets go at within 1e-3, as it is raised by 2 µN·m at a time. Its run against ngspice as every
+	transient reference.
 	- sparse against dense, in the engine: nine significant digits, the agreement this protocol already expects where
 	only round-off differs (two JavaScript engines). Every count must be equal, every time point within 1e-9 of the
 	dense run's, relative, and every unknown, with the sparse run interpolated at the dense run's time points, within
@@ -123,6 +131,22 @@ class Validation {
 		{ id: "dc_diodes_temperatures_ngspice", group: "ngspice", title: "The new diodes from −40 to 85 °C", about: "The 1N4001, the 1N5817, the 1N4733A in breakdown and the blue LED, each from 6 V through 100 Ω: 26 temperatures." },
 		{ id: "tran_rectifier_1n4001_ngspice", group: "ngspice", title: "1N4001 reverse recovery", about: "From +5 V to −5 V through 100 Ω: a rectifier's stored charge holds it on for microseconds, a thousand times the 1N4148's." },
 		{ id: "tran_zener_clamp_ngspice", group: "ngspice", title: "1N4733A clamping a sine", about: "10 V at 1 kHz through 220 Ω, clamped to about 5.1 V one way and 0.8 V the other." },
+		{ id: "motor_sheet", group: "Motors", title: "A DC motor against its datasheet", about: "maxon's A-max 16 at 6 V, from its datasheet's resistance, constant, inertia and no-load current: its speed without a load, its torque and current held still, its speed constant, what a load slows it, and its mechanical time constant, against the numbers the datasheet gives for them. Each may differ by what the rounding of the datasheet's numbers makes possible. And a sweep of its load, which draws speed against torque as a straight line." },
+		{ id: "motor_start", group: "Motors", title: "A DC motor's start, and its load changed", about: "The same motor gets 6 V, then a brake, then a wheel of twice its inertia, then a brake that stops it: at every time point its current and its speed against the exact solution of its two linear equations, piece by piece. It starts once its current makes the torque of its friction, and stands from the moment its speed is 0." },
+		{ id: "motor_weight", group: "Motors", title: "A weight turns a DC motor back", about: "The motor at its speed on 6 V gets a weight of 5 mN·m, more than its 4.03 mN·m: it slows, passes 0 and turns backwards, its friction now against that way, to a steady speed at which it is a generator that brakes the weight." },
+		{ id: "motor_stop", group: "Motors", title: "A DC motor switched off, and braked", about: "Cut off, its winding's current goes on through what is across it: through 1 kΩ, a spike of 1 kΩ times its current, and through a 1N4148 the diode's forward voltage. Then it coasts, its voltage k times its speed, in a time of J ω / T. With its winding shorted it stops by its own current, in the time of the closed form." },
+		{ id: "motor_energy", group: "Motors", title: "Where a DC motor's power goes", about: "Over every time step of a start and a change of load the energy that goes in is its winding's heat, its friction, its load's work and what its magnetic field and its turning take up, by the solver's own rule for the step; and so over the whole run." },
+		{ id: "driver_l293d", group: "Motors", title: "The L293D's outputs and supplies, against its datasheet", about: "Every one of the 64 ways to set its four inputs and two enable inputs, at the datasheet's 1.5 V and 2.3 V, against the function table. Then each output's voltage at 600 mA, high, low and held by a clamp diode, and at half of that; what its inputs take; and what its two supplies give with all outputs high, low and off." },
+		{ id: "driver_l293d_times", group: "Motors", title: "The L293D's delays and edges, against its datasheet", about: "In the datasheet's circuit, 5 V and 24 V, 30 pF on each output and an input of 0 to 3 V: from the middle of the input's edge to the middle of the output's, and the output's edges from 10 % to 90 %. Its enable input with 240 Ω that pulls each output the other way." },
+		{ id: "driver_uln2003a", group: "Motors", title: "The ULN2003A's seven switches, against its datasheet", about: "All seven at once: the output's voltage at 100, 200 and 350 mA, the input's current at 3.85 V, the input's voltage that is enough for 200, 250 and 300 mA, the current it leaves off with at 70 °C, its clamp diodes at 350 mA, and the input's capacitance at 1 MHz." },
+		{ id: "driver_uln2003a_times", group: "Motors", title: "The ULN2003A's delays, against its datasheet", about: "In the datasheet's circuit: 200 Ω and 2 mH from 50 V, the clamp diode to it, 15 pF, and an input of 3 V for 40 µs." },
+		{ id: "motor_pwm", group: "Motors", title: "A DC motor under pulse-width modulation", about: "6 V switched on and off by an ideal source. Held still, its winding's current is a row of exponentials: its mean is the duty cycle's part of V / R, and its ripple has a closed form too, at 20 kHz and duty cycles of 20, 50 and 80 %. Turning, the means of its current and its speed over each period follow the exact curves of a motor on the mean voltage, since its equations are linear." },
+		{ id: "motor_driven", group: "Motors", title: "A DC motor on an L293D", about: "Forwards, backwards, let go and braked by both outputs low, from 9 V. Its two speeds follow from what the datasheet says the outputs lose at its current. Let go it coasts, and stops after J ω / T. Braked it stops in the time that comes from the current which its own voltage drives through its winding, a transistor and a diode." },
+		{ id: "stepper_sheet", group: "Motors", title: "A stepper motor against its datasheet", about: "Faulhaber's AM1524: the largest torque that it stands against with its nominal current in both windings, from the voltage that each of its datasheet's four windings makes, against the datasheet's 6 mN·m; the torque of its magnet alone; how fast its current rises while it is held; and where it stands for each of the eight ways to send a current through one or both of its windings, half a step apart." },
+		{ id: "stepper_swing", group: "Motors", title: "A stepper's small swings", about: "Let go a fiftieth of a degree from where it is held, it swings at the frequency that the slope of its torque and its inertia give: with a constant current in both windings, in one, and with its magnet alone. With its windings on a voltage its swings make currents that brake it: its angle at every time point against the exact solution, whose three rates are the roots of a cubic." },
+		{ id: "stepper_pull_out", group: "Motors", title: "A load pulls a stepper out of step", about: "A weight that is raised slowly, in the end by 2 µN·m at a time: until its two currents and its magnet can give no more, 6.192 mN·m by the maximum of their torque, it stands where their torque is that of the weight. Then it lets go and turns back, on and on. With the weight gone the same currents catch it again, whole periods of four steps from where it was." },
+		{ id: "stepper_energy", group: "Motors", title: "Where a stepper's power goes", about: "Over 15 steps at 500 a second against a brake and a weight, with more inertia on its shaft: the energy that goes into its windings is their heat, the brake's, the weight's work, and what their fields, its turning and its magnet's pull hold at the end." },
+		{ id: "stepper_run_ngspice", group: "Motors", title: "A stepper's run of steps against ngspice", about: "From a standstill at 500 steps a second against a weight of 1 mN·m, 29 steps: its angle, its speed and both its currents, against ngspice with the same equations as sources that follow expressions." },
 		{ id: "dc_battery", group: "Closed form", title: "Loaded batteries", about: "Each battery into 1 kΩ, 100 Ω and a load equal to its internal resistance, which halves its voltage: V = E R / (R + r)." },
 		{ id: "dc_7805_line_ngspice", group: "ngspice", title: "7805: input from 0 to 35 V", about: "Into 10 Ω: its start, its dropout, its line regulation and its foldback at a high input: 141 points." },
 		{ id: "dc_7805_load_ngspice", group: "ngspice", title: "7805: load from 0 to 2 A", about: "From 10 V: its load regulation and its supply current, 101 points." },
@@ -186,7 +210,16 @@ class Validation {
 		tran_inductor_held: { netlist: "inductor_held", stop: 1e-3, max_step: 1e-3 / 240, changes: [{ at: 1e-4, changes: [{ id: "L1", values: { inductance: 30e-3 } }] }] },
 		// Roadmap step 3.2: a bench supply's load steps, and its voltage is turned up, each halfway between two of the 401 times.
 		tran_supply_step: { netlist: "supply_step", stop: 20e-3, max_step: 20e-6, changes: [{ at: 1.025e-3, changes: [{ id: "R1", values: { resistance: 25 } }] }] },
-		tran_supply_charging: { netlist: "supply_charging", stop: 0.1, max_step: 100e-6, changes: [{ at: 0.625e-3, changes: [{ id: "PS1", values: { voltage: 5 } }] }] }
+		tran_supply_charging: { netlist: "supply_charging", stop: 0.1, max_step: 100e-6, changes: [{ at: 0.625e-3, changes: [{ id: "PS1", values: { voltage: 5 } }] }] },
+		// Roadmap step 4.9: a motor gets 6 V, then a brake of 2 mN·m, then a wheel of twice its own inertia, then a brake that stops it. Its winding's time constant is 37 µs.
+		motor_start: { netlist: "motor", stop: 0.4, max_step: 5e-6, changes: [
+			{ at: 1e-3, changes: [{ id: "V1", values: { waveform: { shape: "dc", value: 6 } } }] },
+			{ at: 0.12, changes: [{ id: "M1.ROTOR", values: { brake: 2e-3 } }] },
+			{ at: 0.2, changes: [{ id: "M1.ROTOR", values: { inertia: 3 * Models.motors["110043"].motor.inertia } }] },
+			{ at: 0.32, changes: [{ id: "M1.ROTOR", values: { brake: 5e-3 } }] }
+		] },
+		// The same motor at its speed on 6 V gets a weight that it cannot hold: it slows, stops, and turns backwards.
+		motor_weight: { netlist: "motor_running", stop: 0.25, max_step: 20e-6, changes: [{ at: 1e-3, changes: [{ id: "M1.ROTOR", values: { weight: 5e-3 } }] }] }
 	};
 
 	// The ngspice transient tests: the reference in Reference.js and the circuit it ran, with the reference's span and largest step.
@@ -210,7 +243,8 @@ class Validation {
 		tran_7805_ngspice: { reference: "tran_7805", netlist: "regulator_ripple" },
 		timer_astable_ngspice: { reference: "timer_astable", netlist: "timer_astable", flips: true },
 		timer_monostable_ngspice: { reference: "timer_monostable", netlist: "timer_monostable", flips: true },
-		tran_behavioral_ngspice: { reference: "behavioral", netlist: "behavioral" }
+		tran_behavioral_ngspice: { reference: "behavioral", netlist: "behavioral" },
+		stepper_run_ngspice: { reference: "stepper_run", netlist: "stepper_run" }
 	};
 
 	static #runners = {
@@ -815,6 +849,22 @@ class Validation {
 				this.#at_most("Release without a diode over release with one", coil.release_time / released, 1 / 3, "none")
 			].concat(this.#conservation_checks(clamped));
 		},
+		motor_sheet: () => this.#motor_sheet(),
+		motor_start: () => this.#motor_start(),
+		motor_weight: () => this.#motor_weight(),
+		motor_stop: () => this.#motor_stop(),
+		motor_energy: () => this.#motor_energy(),
+		driver_l293d: () => this.#l293d_levels(),
+		driver_l293d_times: () => this.#l293d_times(),
+		driver_uln2003a: () => this.#uln2003a_levels(),
+		driver_uln2003a_times: () => this.#uln2003a_times(),
+		motor_pwm: () => this.#motor_pwm(),
+		motor_driven: () => this.#motor_driven(),
+		stepper_sheet: () => this.#stepper_sheet(),
+		stepper_swing: () => this.#stepper_swing(),
+		stepper_pull_out: () => this.#stepper_pull_out(),
+		stepper_energy: () => this.#stepper_energy(),
+		stepper_run_ngspice: () => this.#stepper_run(),
 		breakpoints: () => {
 			const first = 3 * 10e-6 + 10e-9;
 			const second = 20e-6 + (10e-9 + 10e-6);
@@ -1145,6 +1195,20 @@ class Validation {
 			{ id: "R1", kind: "resistor", nodes: [1, 2], resistance: 1000 },
 			{ id: "R2", kind: "resistor", nodes: [2, 0], resistance: 2200 }
 		] }),
+		// Roadmap step 4.9: maxon's A-max 16 on an ideal source of 0 V, and on 6 V, at its speed; load: what is on its shaft, in N·m and kg·m².
+		motor: (load = {}, voltage = 0) => ({ node_count: 2, elements: [
+			{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: voltage } },
+			...Rotor.brushed(Models.motors["110043"].motor, "M1", [1, 0], Object.assign({ brake: 0, weight: 0, inertia: 0 }, load))
+		] }),
+		motor_running: (load = {}) => this.#netlists.motor(load, 6),
+		// Roadmap step 4.11: Faulhaber's AM1524 0250 with an ideal source on each winding, a and b their waveforms: of voltages, or of currents. load: as a motor's.
+		stepper: (a, b, load = {}, type = "voltage", motor = Models.motors["AM1524-0250"].motor) => ({ node_count: 3, elements: [
+			{ id: "V1", kind: "source", type: type, nodes: type === "voltage" ? [1, 0] : [0, 1], waveform: a },
+			{ id: "V2", kind: "source", type: type, nodes: type === "voltage" ? [2, 0] : [0, 2], waveform: b },
+			...Rotor.stepper(motor, "M1", [1, 0, 2, 0], Object.assign({ brake: 0, weight: 0, inertia: 0 }, load))
+		] }),
+		// The circuit of Reference/stepper_run.cir.
+		stepper_run: () => this.#netlists.stepper(this.#pulse(3.5, -3.5, 2e-3, 1e-6, 1e-6, 3.999e-3, 8e-3), this.#pulse(3.5, -3.5, 4e-3, 1e-6, 1e-6, 3.999e-3, 8e-3), { weight: 1e-3 }),
 		diode_dc: () => ({ node_count: 3, elements: [
 			{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: 5 } },
 			{ id: "R1", kind: "resistor", nodes: [1, 2], resistance: 1000 },
@@ -1489,6 +1553,22 @@ class Validation {
 			return { node_count: branches + 3, elements: elements };
 		}
 	};
+
+	// What the tests of a motor M1 read at every time point (roadmap step 4.9), and those of a stepper M1 (step 4.11).
+	static #motor_probes = {
+		current: (engine) => engine.measure("M1.W").current,
+		voltage: (engine) => engine.measure("M1.W").voltage,
+		speed: (engine) => engine.measure("M1.ROTOR").second
+	};
+	static #stepper_probes = {
+		a: (engine) => engine.measure("M1.A").current,
+		b: (engine) => engine.measure("M1.B").current,
+		angle: (engine) => engine.measure("M1.ROTOR").voltage,
+		speed: (engine) => engine.measure("M1.ROTOR").second
+	};
+
+	// The nodes of the pins of the tests' L293D (roadmap step 4.10; #l293d).
+	static #l293d_pins = { enables: [1, 7], inputs: [2, 5, 8, 11], outputs: [3, 4, 9, 10] };
 
 
 	/////////// APIs
@@ -2378,6 +2458,858 @@ class Validation {
 			return time;
 		};
 		return { samples: samples, worst: worst, engine: engine, first: first, last: last };
+	}
+
+	/*
+		The exact curves of a DC motor that turns one way under a constant voltage, with a constant torque against it (roadmap step 4.9):
+		a function of the time since from, { current, speed }, that gives both. motor: as Models.js has it; inertia: with its load's.
+		Its two equations (Motors.js) are linear while it turns: its speed ends at (V - R T / k) / k and its current at T / k, and what is left of both
+		dies out as e^(s t), for the two roots of s² + (R / L) s + k² / (L J) = 0.
+	*/
+	static #turning(motor, inertia, voltage, torque, from) {
+		const half = motor.resistance / motor.inductance / 2;
+		const root = Math.sqrt(half * half - motor.constant * motor.constant / motor.inductance / inertia);
+		const fast = -half - root;
+		const slow = motor.constant * motor.constant / motor.inductance / inertia / fast;
+		const settled = torque / motor.constant;
+		const final = (voltage - motor.resistance * settled) / motor.constant;
+		const left = from.speed - final;
+		const second = ((motor.constant * from.current - torque) / inertia - slow * left) / (fast - slow);
+		const first = left - second;
+		return (time) => {
+			const [one, other] = [first * Math.exp(slow * time), second * Math.exp(fast * time)];
+			return { speed: final + one + other, current: settled + inertia / motor.constant * (slow * one + fast * other) };
+		};
+	}
+
+	// The same motor while it stands: its winding alone, a resistance and an inductance.
+	static #standing(motor, voltage, from) {
+		const settled = voltage / motor.resistance;
+		return (time) => ({ speed: 0, current: settled + (from.current - settled) * Math.exp(-time * motor.resistance / motor.inductance) });
+	}
+
+	// When a function of the time that starts above 0 passes it, before a time by which it has.
+	static #passes(value, before) {
+		let low = 0;
+		let high = before;
+		for (let count = 0; count < 200 && low < high; count++) {
+			const middle = (low + high) / 2;
+			if (middle === low || middle === high) break;
+			if (value(middle) > 0) low = middle;
+			else high = middle;
+		}
+		return high;
+	}
+
+	/*
+		A run of a motor M1 against its exact curves: pieces, [{ at, curve }], curve a function of the time since at, each until the next one's.
+		Every time point's current and speed count, within RELTOL of the largest of the run.
+	*/
+	static #motor_curves(run, pieces) {
+		const worst = { current: 0, speed: 0 };
+		const largest = { current: 0, speed: 0 };
+		let place = 0;
+		for (const sample of run.samples) {
+			// A point at a change's own time is the one before it.
+			while (place + 1 < pieces.length && sample.time > pieces[place + 1].at) place++;
+			const exact = pieces[place].curve(sample.time - pieces[place].at);
+			for (const key of ["current", "speed"]) {
+				worst[key] = Math.max(worst[key], Math.abs(sample[key] - exact[key]));
+				largest[key] = Math.max(largest[key], Math.abs(exact[key]));
+			}
+		}
+		const speed = 30 / Math.PI;
+		return [
+			this.#at_most("Its current at " + run.samples.length + " points, largest error", worst.current, Engine.defaults.reltol * largest.current, "ampere"),
+			this.#at_most("Its speed there, largest error", worst.speed * speed, Engine.defaults.reltol * largest.speed * speed, "rpm")
+		];
+	}
+
+	/*
+		The numbers that the A-max 16's datasheet gives beside the ones its model has, each with half of its last digit, against what they come to in the engine. The
+		model's own numbers are rounded too, so a value may be off by that much more: slack, for a value that goes with R^r k^k J^j I^i.
+	*/
+	static #motor_sheet() {
+		const { motor } = Models.motors["110043"];
+		const rpm = 30 / Math.PI;
+		const rounding = { resistance: 0.05 / 8.3, constant: 0.005 / 5.57, inertia: 0.0005 / 0.868, no_load_current: 0.05 / 13.9 };
+		const against = (label, value, given, half, powers, unit) => {
+			let slack = half;
+			for (const key in powers) slack += Math.abs(powers[key]) * rounding[key] * given;
+			return this.#dc_check(label + ", " + this.format(value, unit) + " against " + this.format(given, unit), value, given, 0, slack, unit);
+		};
+		const at = (load) => this.#operating_point(this.#netlists.motor_running(load));
+		const read = (engine) => ({ speed: engine.measure("M1.ROTOR").second, torque: engine.measure("M1.ROTOR").current, current: engine.measure("M1.W").current });
+		const free = read(at({}));
+		const loaded = read(at({ brake: 1e-3 }));
+		const held = read(at({ brake: 10e-3 }));
+		const start = this.#stepped(this.#netlists.motor(), { stop: 0.05, max_step: 20e-6, changes: [{ at: 1e-3, changes: [{ id: "V1", values: { waveform: { shape: "dc", value: 6 } } }] }] }, this.#motor_probes);
+		// Long after its winding's 37 µs what is left of its speed shrinks by e in every time constant.
+		const left = (time) => free.speed - this.#interpolate(start.samples, "speed", time);
+		const time_constant = 0.02 / Math.log(left(0.011) / left(0.031));
+		const checks = [
+			// The friction's part of it, R I / k, is 2 % of the speed, so what R and I are rounded by moves it by 2 % of that.
+			against("Speed without a load", free.speed * rpm, 10100, 50, { constant: 1, resistance: 0.02, no_load_current: 0.02 }, "rpm"),
+			against("Speed for each volt", rpm / motor.constant, 1720, 5, { constant: 1 }, "rpm"),
+			against("Current held still", held.current, 0.723, 0.0005, { resistance: 1 }, "ampere"),
+			against("Torque held still", held.torque, 4.03e-3, 0.005e-3, { resistance: 1, constant: 1 }, "newton_meter"),
+			against("Speed that each mN·m takes away", (free.speed - loaded.speed) * rpm, 2560, 5, { resistance: 1, constant: 2 }, "rpm"),
+			against("Mechanical time constant", time_constant, 23.2e-3, 0.05e-3, { resistance: 1, constant: 2, inertia: 1 }, "second")
+		];
+		const loads = [];
+		for (let index = 0; index <= 90; index++) loads.push(index * 0.05e-3);
+		let worst = 0;
+		for (const load of loads) {
+			const line = (6 - motor.resistance * (load / motor.constant + motor.no_load_current)) / motor.constant;
+			worst = Math.max(worst, Math.abs(read(at({ brake: load })).speed - Math.max(0, line)));
+		}
+		checks.push(this.#at_most("Speed against torque, " + loads.length + " loads to 4.5 mN·m, from the line that ends at 0", worst * rpm, 1e-6 * free.speed * rpm, "rpm"));
+		return checks;
+	}
+
+	static #motor_start() {
+		const { motor } = Models.motors["110043"];
+		const friction = motor.constant * motor.no_load_current;
+		const run = this.#stepped(this.#netlists.motor(), this.#closed_runs.motor_start, this.#motor_probes);
+		const times = [];
+		for (const change of this.#closed_runs.motor_start.changes) times.push(change.at);
+		const [on, braked, wheel, stopped] = times;
+		// It stands until its current makes the torque of its friction.
+		const leaves = -motor.inductance / motor.resistance * Math.log(1 - motor.no_load_current * motor.resistance / 6);
+		const pieces = [
+			{ at: 0, curve: () => ({ current: 0, speed: 0 }) },
+			{ at: on, curve: this.#standing(motor, 6, { current: 0 }) },
+			{ at: on + leaves, curve: this.#turning(motor, motor.inertia, 6, friction, { current: motor.no_load_current, speed: 0 }) }
+		];
+		const next = (at, change) => pieces.push({ at: at, curve: change(pieces[pieces.length - 1].curve(at - pieces[pieces.length - 1].at)) });
+		next(braked, (state) => this.#turning(motor, motor.inertia, 6, friction + 2e-3, state));
+		// Its momentum stays, so on three times the inertia it goes on at a third of its speed.
+		next(wheel, (state) => this.#turning(motor, 3 * motor.inertia, 6, friction + 2e-3, { current: state.current, speed: state.speed / 3 }));
+		next(stopped, (state) => this.#turning(motor, 3 * motor.inertia, 6, friction + 5e-3, state));
+		const last = pieces[pieces.length - 1];
+		const stops = this.#passes((time) => last.curve(time).speed, 0.08);
+		next(last.at + stops, (state) => this.#standing(motor, 6, state));
+		return this.#motor_curves(run, pieces).concat(this.#conservation_checks(run));
+	}
+
+	static #motor_weight() {
+		const { motor } = Models.motors["110043"];
+		const friction = motor.constant * motor.no_load_current;
+		const run = this.#stepped(this.#netlists.motor_running(), this.#closed_runs.motor_weight, this.#motor_probes);
+		const at = this.#closed_runs.motor_weight.changes[0].at;
+		const steady = { current: motor.no_load_current, speed: (6 - motor.resistance * motor.no_load_current) / motor.constant };
+		const slows = this.#turning(motor, motor.inertia, 6, friction + 5e-3, steady);
+		const turns = this.#passes((time) => slows(time).speed, 0.2);
+		const backwards = this.#turning(motor, motor.inertia, 6, 5e-3 - friction, slows(turns));
+		return [
+			this.#dc_check("The speed it ends at", run.samples[run.samples.length - 1].speed * 30 / Math.PI, (6 - motor.resistance * (5e-3 - friction) / motor.constant) / motor.constant * 30 / Math.PI, 1e-3, 0, "rpm")
+		].concat(this.#motor_curves(run, [{ at: 0, curve: () => steady }, { at: at, curve: slows }, { at: at + turns, curve: backwards }]), this.#conservation_checks(run));
+	}
+
+	/*
+		A motor at its speed on 6 V, with a brake of 0.5 mN·m, cut off by an ideal switch at 1 µs: what is across it, others, takes over its winding's current. It runs on to
+		a time with a largest step, and gives a run as #transient does, with the current and speed it had.
+	*/
+	static #cut_motor(others, stop, max_step) {
+		const engine = this.#operating_point({ node_count: 3, elements: [
+			{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: 6 } },
+			{ id: "S1", kind: "switch", nodes: [1, 2], closed: true }
+		].concat(Rotor.brushed(Models.motors["110043"].motor, "M1", [2, 0], { brake: 0.5e-3, weight: 0, inertia: 0 }), others) });
+		const samples = [];
+		let worst = { kcl: 0, power: 0 };
+		const probes = this.#motor_probes;
+		engine.on_sample = (time) => {
+			samples.push({ time: time, current: probes.current(engine), voltage: probes.voltage(engine), speed: probes.speed(engine) });
+			const balance = engine.conservation();
+			worst = { kcl: Math.max(worst.kcl, balance.kcl), power: Math.max(worst.power, balance.power) };
+		};
+		engine.start_transient(max_step);
+		const cut = 1e-6;
+		engine.schedule(cut);
+		if (!engine.advance(cut).ok) throw new Error(engine.failure.message);
+		const before = samples.length;
+		engine.set_switch("S1", false);
+		if (!engine.advance(cut + stop).ok) throw new Error(engine.failure.message);
+		return { samples: samples.slice(before), before: samples[before - 1], cut: cut, worst: worst, engine: engine };
+	}
+
+	static #motor_stop() {
+		const { motor } = Models.motors["110043"];
+		const torque = motor.constant * motor.no_load_current + 0.5e-3;
+		const checks = [];
+		// Through 1 kΩ, which is one resistance with its own: 0.3 µs.
+		const across = 1000;
+		const spike = this.#cut_motor([{ id: "R1", kind: "resistor", nodes: [2, 0], resistance: across }], 3e-6, 5e-9);
+		const whole = Object.assign({}, motor, { resistance: motor.resistance + across });
+		const falls = this.#turning(whole, motor.inertia, 0, torque, spike.before);
+		let worst = 0;
+		let lowest = 0;
+		for (const sample of spike.samples) {
+			lowest = Math.min(lowest, sample.voltage);
+			worst = Math.max(worst, Math.abs(sample.voltage + across * falls(sample.time - spike.cut).current));
+		}
+		// Its first point comes a nanosecond or so after the cut.
+		checks.push(this.#dc_check("Spike through 1 kΩ, " + this.format(-lowest, "volt") + " against its current of " + this.format(spike.before.current, "ampere") + " times that", -lowest, across * spike.before.current, 1e-2, 0, "volt"));
+		checks.push(this.#at_most("Its voltage then, largest error", worst, 1e-3 * across * spike.before.current, "volt"));
+
+		// Through a 1N4148 its voltage is the diode's: n V_T ln(1 + I / I_s) + I r_s.
+		const card = Models.diodes["1N4148"];
+		const model = card.model;
+		const clamped = this.#cut_motor([{ id: "D1", kind: "diode", nodes: [0, 2], model: model }], 0.2, 1e-4);
+		const forward = model.n * Physics.thermal_voltage(Physics.spice_temperature) * Math.log(1 + spike.before.current / model.is) + spike.before.current * model.rs;
+		let drop = 0;
+		for (const sample of clamped.samples) drop = Math.max(drop, -sample.voltage);
+		checks.push(this.#dc_check("One diode drop through a 1N4148, " + this.format(drop, "volt"), drop, forward, 1e-2, 0, "volt"));
+
+		// Then nothing carries a current: it slows as evenly as its friction and its brake are constant, and its voltage is k times its speed.
+		const coast_time = motor.inertia * clamped.before.speed / torque;
+		let speed_error = 0;
+		let voltage_error = 0;
+		let stands = Infinity;
+		// Its winding's energy went on driving it for a moment, and then it slows from there.
+		let from = null;
+		for (const sample of clamped.samples) {
+			const time = sample.time - clamped.cut;
+			if (sample.speed === 0 && stands === Infinity) stands = time;
+			if (time < 1e-3) continue;
+			if (!from) from = sample;
+			speed_error = Math.max(speed_error, Math.abs(sample.speed - Math.max(0, from.speed - torque / motor.inertia * (sample.time - from.time))));
+			voltage_error = Math.max(voltage_error, Math.abs(sample.voltage - motor.constant * sample.speed));
+		}
+		checks.push(this.#at_most("Coasting, its speed from a straight line, largest error", speed_error * 30 / Math.PI, Engine.defaults.reltol * clamped.before.speed * 30 / Math.PI, "rpm"));
+		checks.push(this.#at_most("Its voltage then from k times its speed, largest error", voltage_error, Engine.defaults.reltol * 6, "volt"));
+		checks.push(this.#dc_check("It stands after " + this.format(stands, "second") + ", J ω / T", stands, coast_time, Engine.defaults.reltol, 0, "second"));
+
+		// Its winding shorted: its own voltage drives a current that brakes it.
+		const shorted = this.#stepped(this.#netlists.motor_running(), { stop: 0.2, max_step: 5e-6, changes: [{ at: 1e-3, changes: [{ id: "V1", values: { waveform: { shape: "dc", value: 0 } } }] }] }, this.#motor_probes);
+		const steady = shorted.samples[0];
+		const slows = this.#turning(motor, motor.inertia, 0, motor.constant * motor.no_load_current, steady);
+		const stops = this.#passes((time) => slows(time).speed, 1);
+		// By the slow root alone, as the winding's 37 µs do not count: τ ln(1 + k ω / (R I)).
+		const tau = motor.resistance * motor.inertia / motor.constant / motor.constant;
+		const usual = tau * Math.log(1 + motor.constant * steady.speed / motor.resistance / motor.no_load_current);
+		let braked = Infinity;
+		for (const sample of shorted.samples)
+			if (sample.time > 1e-3 && sample.speed === 0) braked = Math.min(braked, sample.time - 1e-3);
+		checks.push(this.#dc_check("Braked by its shorted winding it stands after " + this.format(braked, "second"), braked, stops, Engine.defaults.reltol, 0, "second"));
+		checks.push(this.#dc_check("The usual formula for that, τ ln(1 + k ω / (R I))", usual, stops, 1e-2, 0, "second"));
+		return checks.concat(this.#motor_curves(shorted, [{ at: 0, curve: () => steady }, { at: 1e-3, curve: slows }, { at: 1e-3 + stops, curve: this.#standing(motor, 0, slows(stops)) }]), this.#conservation_checks(clamped));
+	}
+
+	/*
+		The energy of a motor, step by step. The trapezoidal rule takes each of its equations at the mean of a step's two ends, so over a step the products of those
+		means are its energies, and the ones of the field and of the turning, L i Δi and J ω Δω, are exactly what ½ L i² and ½ J ω² change by. A backward Euler step, after a
+		breakpoint, takes its end's values.
+	*/
+	static #motor_energy() {
+		const { motor } = Models.motors["110043"];
+		const friction = motor.constant * motor.no_load_current;
+		const engine = this.#operating_point(this.#netlists.motor());
+		const probes = this.#motor_probes;
+		const sums = { in: 0, heat: 0, friction: 0, load: 0, field: 0, turning: 0 };
+		let last = null;
+		let brake = 0;
+		let worst = 0;
+		let steps = 0;
+		engine.on_sample = (time) => {
+			const now = { time: time, current: probes.current(engine), voltage: probes.voltage(engine), speed: probes.speed(engine) };
+			if (last) {
+				const step = time - last.time;
+				const late = engine.order === 1;
+				const mean = (key) => late ? now[key] : (last[key] + now[key]) / 2;
+				const [voltage, current, speed] = [mean("voltage"), mean("current"), mean("speed")];
+				const parts = {
+					in: voltage * current * step,
+					heat: motor.resistance * current * current * step,
+					friction: friction * speed * step,
+					load: brake * speed * step,
+					field: motor.inductance * current * (now.current - last.current),
+					turning: motor.inertia * speed * (now.speed - last.speed)
+				};
+				let left = parts.in;
+				for (const key in parts) {
+					sums[key] += parts[key];
+					if (key !== "in") left -= parts[key];
+				}
+				if (step > 0) worst = Math.max(worst, Math.abs(left) / step);
+				steps++;
+			}
+			last = now;
+		};
+		engine.start_transient(20e-6);
+		const change = (at, id, values) => {
+			engine.schedule(at);
+			if (!engine.advance(at).ok) throw new Error(engine.failure.message);
+			engine.set_values([{ id: id, values: values }]);
+		};
+		change(1e-3, "V1", { waveform: { shape: "dc", value: 6 } });
+		change(0.1, "M1.ROTOR", { brake: 2e-3 });
+		brake = 2e-3;
+		if (!engine.advance(0.2).ok) throw new Error(engine.failure.message);
+		const largest = 6 * 6 / motor.resistance;
+		const stored = motor.inductance * last.current * last.current / 2 + motor.inertia * last.speed * last.speed / 2;
+		const whole = sums.heat + sums.friction + sums.load + stored;
+		return [
+			this.#at_most("Power that no part of it takes, over each of " + steps + " steps, largest", worst, 1e-6 * largest, "watt"),
+			this.#dc_check("Energy in, " + this.format(sums.in, "watt") + "·s, against heat, friction, load and what it holds at the end", sums.in, whole, Engine.defaults.reltol, 0, "watt")
+		];
+	}
+
+	// ---- stepper motors (roadmap step 4.11) ----
+
+	static #constant(value) {
+		return { shape: "dc", value: value };
+	}
+
+	/*
+		The torque that both currents of a stepper and its magnet make against a load that has pulled it back by an angle, in radians
+		of its electrical period, from where they hold it without one, halfway between its two windings: √2 k I sin x - D sin 4x (Motors.js).
+	*/
+	static #restoring(motor, current, back) {
+		return Math.SQRT2 * motor.constant * current * Math.sin(back) - motor.detent * Math.sin(4 * back);
+	}
+
+	// The largest weight that a stepper stands against with constant currents in its windings, in N·m, to 1e-9 of most: where it no longer has an angle to stand at.
+	static #holding(motor, a, b, most = 0.02) {
+		let low = 0;
+		let high = most;
+		while (high - low > 1e-9 * most) {
+			const weight = (low + high) / 2;
+			const engine = this.#operating_point(this.#netlists.stepper(this.#constant(a), this.#constant(b), { weight: weight }, "current", motor));
+			if (engine.device("M1.ROTOR").adrift) high = weight;
+			else low = weight;
+		}
+		return low;
+	}
+
+	static #stepper_sheet() {
+		const { motor } = Models.motors["AM1524-0250"];
+		const degrees = 180 / Math.PI;
+		const checks = [];
+		// Each winding of the datasheet: the voltage it makes at 1000 steps a second, and its nominal current. It gives one holding torque for all, 6 mN·m.
+		for (const [name, voltage, current] of [["0450", 2.4, 0.45], ["0250", 4.4, 0.25], ["0150", 7.2, 0.15], ["0075", 14.7, 0.075]]) {
+			const holds = this.#holding(Object.assign({}, motor, { constant: voltage / (1000 * Math.PI / 12) }), current, current);
+			checks.push(this.#dc_check("Winding " + name + ", " + this.format(current, "ampere") + " in both: holding torque, " + this.format(holds, "newton_meter") + " against 6 mN·m", holds, 6e-3, 0, 0.5e-3, "newton_meter"));
+		}
+		const alone = this.#holding(motor, 0, 0);
+		checks.push(this.#dc_check("Without a current its magnet's, " + this.format(alone, "newton_meter"), alone, 0.51e-3, 1e-6, 0, "newton_meter"));
+
+		// Held by a brake, its winding gets 3.5 V: the time to 1 - 1/e of 3.5 V / R.
+		const rises = this.#stepped(this.#netlists.stepper(this.#constant(0), this.#constant(0), { brake: 0.1 }), { stop: 3e-3, max_step: 2e-6, changes: [{ at: 1e-4, changes: [{ id: "V1", values: { waveform: this.#constant(3.5) } }] }] }, this.#stepper_probes);
+		const rise = this.#crosses(rises.samples, 'a', 3.5 / motor.resistance * (1 - Math.exp(-1)), 1e-4) - 1e-4;
+		checks.push(this.#dc_check("Its winding's time constant, " + this.format(rise, "second") + " against 0.5 ms", rise, 0.5e-3, 0, 0.05e-3, "second"));
+
+		let worst = 0;
+		for (const [a, b, angle] of [[1, 0, 0], [1, 1, 7.5], [0, 1, 15], [-1, 1, 22.5], [-1, 0, 30], [-1, -1, -22.5], [0, -1, -15], [1, -1, -7.5]]) {
+			const engine = this.#operating_point(this.#netlists.stepper(this.#constant(0.25 * a), this.#constant(0.25 * b), {}, "current"));
+			const stands = engine.measure("M1.ROTOR").voltage * degrees;
+			// Half a period from the angle of the start it may turn either way.
+			worst = Math.max(worst, Math.abs(Math.abs(angle) === 30 ? Math.abs(stands) - 30 : stands - angle));
+		}
+		checks.push(this.#at_most("Eight ways to send 0.25 A through them hold it at eight angles 7.5° apart, largest error", worst, 1e-9, "degree"));
+		return checks;
+	}
+
+	/*
+		Let go from a small angle back, with a constant voltage across each winding: a function of the time since, the angle from where it is held. With both
+		currents at I it has a torque of -S x there, and as it turns at x' the windings' currents change by q, together as if one winding had all of k:
+			J x'' = -S x + k q and L q' = -R q - k x'
+		so x is the sum of three parts c e^(s t), s the roots of J L s³ + J R s² + (S L + k²) s + S R = 0: one real, r, and a pair, σ ± jω.
+		It starts at x0, at rest, with no q: so x'' starts at -S x0 / J.
+	*/
+	static #braked_swing({ resistance, inductance, constant, inertia }, slope, start) {
+		const cubic = (rate) => ((inertia * inductance * rate + inertia * resistance) * rate + slope * inductance + constant * constant) * rate + slope * resistance;
+		const real = -this.#passes((rate) => cubic(-rate), 10 * resistance / inductance);
+		// What is left of the cubic once s - r is divided out of it: s² + b s + c.
+		const b = resistance / inductance + real;
+		const c = -slope * resistance / inertia / inductance / real;
+		const damping = -b / 2;
+		const rate = Math.sqrt(c - damping * damping);
+		const bends = -slope * start / inertia;
+		const one = (bends + (damping * damping + rate * rate) * start) / ((real - damping) * (real - damping) + rate * rate);
+		const other = start - one;
+		const last = -(one * real + other * damping) / rate;
+		return (time) => one * Math.exp(real * time) + Math.exp(damping * time) * (other * Math.cos(rate * time) + last * Math.sin(rate * time));
+	}
+
+	static #stepper_swing() {
+		const { motor } = Models.motors["AM1524-0250"];
+		const { constant, inertia, detent, pole_pairs, resistance } = motor;
+		const degrees = 180 / Math.PI;
+		const small = 0.02 / degrees;
+		const checks = [];
+		// Held back by a weight of the slope times that, which is then taken away.
+		const at = 1e-4;
+		const released = (a, b, slope, type, stop) => this.#stepped(this.#netlists.stepper(this.#constant(a), this.#constant(b), { weight: slope * small }, type), { stop: stop, max_step: 10e-6, changes: [{ at: at, changes: [{ id: "M1.ROTOR", values: { weight: 0 } }] }] }, this.#stepper_probes);
+		const both = (current) => pole_pairs * (Math.SQRT2 * constant * current - 4 * detent);
+		for (const [label, a, b, rest, slope] of [
+			["0.25 A in both windings", 0.25, 0.25, Math.PI / 4 / pole_pairs, both(0.25)],
+			["0.25 A in one", 0.25, 0, 0, pole_pairs * (constant * 0.25 + 4 * detent)],
+			["No current, held by its magnet", 0, 0, 0, pole_pairs * 4 * detent]
+		]) {
+			// It passes the angle at which it is held twice in a period.
+			const { samples } = released(a, b, slope, "current", 0.1);
+			const first = this.#crosses(samples, "angle", rest, at);
+			let last = first;
+			let halves = 0;
+			for (let time = first; Number.isFinite(time); time = this.#crosses(samples, "angle", rest, last + 1e-3)) {
+				if (time > first) halves++;
+				last = time;
+			}
+			const frequency = halves / 2 / (last - first);
+			checks.push(this.#dc_check(label + ": " + this.format(frequency, "hertz") + " over " + Math.floor(halves / 2) + " swings", frequency, Math.sqrt(slope / inertia) / 2 / Math.PI, 1e-4, 0, "hertz"));
+		}
+
+		const slope = both(3.5 / resistance);
+		const run = released(3.5, 3.5, slope, "voltage", 0.03);
+		const exact = this.#braked_swing(motor, slope, -small);
+		let worst = 0;
+		for (const { time, angle } of run.samples) worst = Math.max(worst, Math.abs(angle - Math.PI / 4 / pole_pairs - (time > at ? exact(time - at) : -small)));
+		checks.push(this.#at_most("On 3.5 V, braked by its own voltage: its angle at " + run.samples.length + " points, largest error, of its swing", worst / small, 1e-3, "none"));
+		return checks.concat(this.#conservation_checks(run));
+	}
+
+	static #stepper_pull_out() {
+		const { motor } = Models.motors["AM1524-0250"];
+		const { pole_pairs, resistance } = motor;
+		let largest = 0;
+		for (let back = 0; back < Math.PI; back += 1e-5) largest = Math.max(largest, this.#restoring(motor, 0.25, back));
+
+		const engine = this.#operating_point(this.#netlists.stepper(this.#constant(0.25 * resistance), this.#constant(0.25 * resistance)));
+		engine.start_transient(50e-6);
+		// How far it is pulled back, in radians of its electrical period: past half of one its currents pull it on.
+		const back = () => Math.PI / 4 - pole_pairs * this.#stepper_probes.angle(engine);
+		const load = (weight) => engine.set_values([{ id: "M1.ROTOR", values: { weight: weight } }]);
+		const run_on = (length) => {
+			if (!engine.advance(engine.now + length).ok) throw new Error(engine.failure.message);
+		};
+		// Raised by 0.1 mN·m at a time, and from 6.1 mN·m on by 2 µN·m. Near its largest torque hardly anything draws it back, so it comes to rest slowly there, and lets go as slowly: 50 ms for each.
+		let weight = 0;
+		let held = 0;
+		let worst = 0;
+		for (let count = 1; back() < Math.PI; count++) {
+			weight = count <= 61 ? count * 0.1e-3 : 6.1e-3 + (count - 61) * 2e-6;
+			load(weight);
+			for (let time = 0; time < 50 && back() < Math.PI; time++) run_on(1e-3);
+			if (back() >= Math.PI) break;
+			held = weight;
+			// Beyond its largest torque it is on its way.
+			if (weight < largest) worst = Math.max(worst, Math.abs(this.#restoring(motor, 0.25, back()) - weight));
+		}
+		const checks = [
+			this.#at_most("Until then its torque at the angle where it stands is that of the weight, largest error", worst, 1e-6, "newton_meter"),
+			this.#dc_check("It lets go at " + Units.format(weight, "newton_meter", 4) + " against " + Units.format(largest, "newton_meter", 4) + ", its largest torque", weight, largest, 1e-3, 0, "newton_meter"),
+			{ label: "Not before: it held", value: this.format(held, "newton_meter"), limit: "0.1 % under its largest torque, or more", unit: "none", passed: held > 0.999 * largest }
+		];
+		const let_go = back();
+		run_on(5e-3);
+		const turned = (back() - let_go) / 2 / Math.PI;
+		checks.push({ label: "Then nothing holds it: periods of four steps that it turns back in the next 5 ms", value: this.format(turned, "none"), limit: "more than 1", unit: "none", passed: turned > 1 });
+		load(0);
+		run_on(0.2);
+		const periods = back() / 2 / Math.PI;
+		checks.push(this.#dc_check("With the weight gone the same currents catch it, " + Math.round(periods) + " times four steps back", periods, Math.round(periods), 0, 1e-6, "none"));
+		return checks;
+	}
+
+	/*
+		A stepper's energy over a run of steps: each step's from the means of its two ends, as #motor_energy has it. Its windings' shares of k change with its
+		angle, so the means of a step leave a little of it over, less the shorter the step: it counts over the whole run.
+	*/
+	static #stepper_energy() {
+		const { motor } = Models.motors["AM1524-0250"];
+		const load = { brake: 0.5e-3, weight: 1e-3, inertia: 20e-9 };
+		const inertia = motor.inertia + load.inertia;
+		const period = 8e-3;
+		const pulse = (delay) => this.#pulse(3.5, -3.5, delay, 1e-6, 1e-6, period / 2 - 1e-6, period);
+		const run = this.#stepped(this.#netlists.stepper(pulse(2e-3), pulse(4e-3), load), { stop: 31.9e-3, max_step: 10e-6, changes: [] }, Object.assign({ voltage_a: (engine) => engine.voltage(1), voltage_b: (engine) => engine.voltage(2) }, this.#stepper_probes));
+		const sums = { in: 0, heat: 0, brake: 0, weight: 0 };
+		for (let index = 1; index < run.samples.length; index++) {
+			const [before, now] = [run.samples[index - 1], run.samples[index]];
+			const step = now.time - before.time;
+			const mean = (key) => (before[key] + now[key]) / 2;
+			for (const winding of ['a', 'b']) {
+				sums.in += mean("voltage_" + winding) * mean(winding) * step;
+				sums.heat += motor.resistance * mean(winding) ** 2 * step;
+			}
+			sums.brake += load.brake * Math.abs(now.angle - before.angle);
+			sums.weight += load.weight * (now.angle - before.angle);
+		}
+		const holds = ({ a, b, speed, angle }) => motor.inductance * (a * a + b * b) / 2 + inertia * speed * speed / 2 - motor.detent / 4 / motor.pole_pairs * Math.cos(4 * motor.pole_pairs * angle);
+		const [first, last] = [run.samples[0], run.samples[run.samples.length - 1]];
+		const stored = holds(last) - holds(first);
+		return [
+			this.#dc_check("Steps that it has turned, 15 asked for", (last.angle - first.angle) * 12 / Math.PI, 15, 0, 1, "none"),
+			this.#dc_check("Energy in, " + this.format(sums.in, "watt") + "·s, against heat, brake, weight and what it holds", sums.in, sums.heat + sums.brake + sums.weight + stored, Engine.defaults.reltol, 0, "watt")
+		].concat(this.#conservation_checks(run));
+	}
+
+	static #stepper_run() {
+		const degrees = 180 / Math.PI;
+		const { constant } = Models.motors["AM1524-0250"].motor;
+		const read = this.#stepper_probes;
+		const [speed, angle, ...others] = this.#reference_test("stepper_run_ngspice", { "v(6)": (engine) => read.speed(engine) * constant, "v(7)": read.angle, "i(L1)": read.a, "i(L2)": read.b });
+		return [
+			Object.assign(speed, { label: "Its speed against ngspice, as the voltage that it makes" }),
+			Object.assign(angle, { label: "Its angle against ngspice", value: angle.value * degrees, limit: angle.limit * degrees, unit: "degree" })
+		].concat(others);
+	}
+
+	// ---- motor drivers (roadmap step 4.10), at 25 °C as their datasheets measure them ----
+
+	// A constant voltage from a node to ground, and a constant current from ground into a node.
+	static #volts(id, node, voltage) {
+		return { id: id, kind: "source", type: "voltage", nodes: [node, 0], waveform: { shape: "dc", value: voltage } };
+	}
+
+	static #amperes(id, node, current) {
+		return { id: id, kind: "source", type: "current", nodes: [0, node], waveform: { shape: "dc", value: current } };
+	}
+
+	/*
+		An L293D, U1, with its pins on nodes: 1 and 7 its enable inputs, 2, 5, 8 and 11 its inputs 1A to 4A, 3, 4, 9 and 10 its outputs 1Y
+		to 4Y, 6 VCC2 and 12 VCC1; others: what is around it, on nodes from 13 on too, node_count in all.
+	*/
+	static #l293d(others, node_count = 13) {
+		const chip = HalfBridge.quad(Models.chips.L293D.driver, "U1", [1, 2, 3, 0, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+		return { node_count: node_count, temperature: Physics.kelvin(25), elements: others.concat(chip) };
+	}
+
+	static #l293d_levels() {
+		const { enables, inputs, outputs } = this.#l293d_pins;
+		const supplies = [this.#volts("VCC1", 12, 5), this.#volts("VCC2", 6, 24)];
+		const [low, high] = [1.5, 2.3];
+		// Four inputs and two enable inputs at their voltages, in order, and what hangs on every output, load(id, node).
+		const at = (data, enable, load) => {
+			const others = supplies.slice();
+			for (const [index, node] of inputs.entries()) others.push(this.#volts("VA" + index, node, data[index]));
+			for (const [index, node] of enables.entries()) others.push(this.#volts("VE" + index, node, enable[index]));
+			for (const node of outputs) others.push(load('I' + node, node));
+			return this.#operating_point(this.#l293d(others));
+		};
+		// The function table: 1 kΩ from each output to 12 V holds one that is off there.
+		let wrong = 0;
+		for (let code = 0; code < 64; code++) {
+			const bits = [];
+			for (let bit = 0; bit < 6; bit++) bits.push(code >> bit & 1 ? high : low);
+			const engine = at(bits.slice(0, 4), bits.slice(4), (id, node) => ({ id: id, kind: "source", type: "voltage", nodes: [node, 0], waveform: { shape: "dc", value: 12 }, resistance: 1000 }));
+			for (const [index, node] of outputs.entries()) {
+				const voltage = engine.voltage(node);
+				const expected = bits[index < 2 ? 4 : 5] === low ? 'Z' : bits[index] === high ? 'H' : 'L';
+				if ((voltage > 22.5 ? 'H' : voltage < 1.5 ? 'L' : Math.abs(voltage - 12) < 0.01 ? 'Z' : '?') !== expected) wrong++;
+			}
+		}
+		const checks = [this.#at_most("Outputs that are not as in the function table, of 256", wrong, 0, "none")];
+		// The voltage of all four at a current: the farthest from what the datasheet has.
+		const volts = (label, data, enable, current, expected) => {
+			const engine = at([data, data, data, data], [enable, enable], (id, node) => this.#amperes(id, node, current));
+			let worst = expected;
+			for (const node of outputs)
+				if (Math.abs(engine.voltage(node) - expected) >= Math.abs(worst - expected)) worst = engine.voltage(node);
+			checks.push(this.#dc_check(label + ", " + this.format(expected, "volt"), worst, expected, 1e-4, 0, "volt"));
+		};
+		volts("High, giving 600 mA: 1.4 V under VCC2", high, high, -0.6, 22.6);
+		volts("High, giving 300 mA: 1.1 V under VCC2", high, high, -0.3, 22.9);
+		volts("Low, taking 600 mA", low, high, 0.6, 1.2);
+		volts("Low, taking 300 mA", low, high, 0.3, 1);
+		volts("Off, 600 mA into it: 1.3 V over VCC2", low, low, 0.6, 25.3);
+		volts("Off, 600 mA out of it", high, low, -0.6, -1.3);
+		volts("Off, 300 mA out of it", high, low, -0.3, -1.1);
+		// Its inputs' currents, at 7 V and at 0 V, and its supplies', with nothing on its outputs.
+		const open = (id, node) => ({ id: id, kind: "resistor", nodes: [node, 0], resistance: 1e9 });
+		const [up, down, off] = [at([7, 7, 7, 7], [7, 7], open), at([0, 0, 0, 0], [7, 7], open), at([0, 0, 0, 0], [0, 0], open)];
+		const given = (engine, id) => -engine.measure(id).current;
+		checks.push(
+			this.#dc_check("Into an input at 7 V, 0.2 µA", given(up, "VA0"), 0.2e-6, 1e-3, 0, "ampere"),
+			this.#dc_check("Into an enable input at 7 V, 0.2 µA", given(up, "VE0"), 0.2e-6, 1e-3, 0, "ampere"),
+			this.#dc_check("Out of an input at 0 V, 3 µA", -given(off, "VA0"), 3e-6, 1e-3, 0, "ampere"),
+			this.#dc_check("Out of an enable input at 0 V, 2 µA", -given(off, "VE0"), 2e-6, 1e-3, 0, "ampere")
+		);
+		for (const [name, engine, logic, load] of [["high", up, 13e-3, 14e-3], ["low", down, 35e-3, 2e-3], ["off", off, 8e-3, 2e-3]])
+			checks.push(
+				this.#dc_check("From VCC1 with all outputs " + name + ", " + this.format(logic, "ampere"), given(engine, "VCC1"), logic, 5e-3, 0, "ampere"),
+				this.#dc_check("From VCC2 with all outputs " + name + ", " + this.format(load, "ampere"), given(engine, "VCC2"), load, 5e-3, 0, "ampere")
+			);
+		return checks;
+	}
+
+	// When a run's key passes a level for the first time after a time.
+	static #crosses(samples, key, level, after) {
+		for (let index = 1; index < samples.length; index++) {
+			const [before, now] = [samples[index - 1], samples[index]];
+			if (now.time <= after || (before[key] - level) * (now[key] - level) > 0 || before[key] === now[key]) continue;
+			return before.time + (now.time - before.time) * (level - before[key]) / (now[key] - before[key]);
+		}
+		return NaN;
+	}
+
+	/*
+		An input's pulse, up from 1 µs on and down width later, both edges 10 ns, and an output's answer, sampled as output, that goes from the voltage it starts at to
+		one it keeps, and back: from the middle of each of the input's edges to the middle of the output's, and the output's edges, 10 % to
+		90 %: [rising input, falling input], each { delay, edge }.
+	*/
+	static #answer(samples, width) {
+		const start = samples[0].output;
+		const turned = this.#interpolate(samples, "output", 1e-6 + width);
+		const [least, most] = [Math.min(start, turned), Math.max(start, turned)];
+		const part = (share, after) => this.#crosses(samples, "output", least + share * (most - least), after);
+		const answers = [];
+		for (const middle of [1e-6 + 5e-9, 1e-6 + 5e-9 + width]) answers.push({ delay: part(0.5, middle) - middle, edge: Math.abs(part(0.9, middle) - part(0.1, middle)) });
+		return answers;
+	}
+
+	static #l293d_times() {
+		const { enables, inputs, outputs } = this.#l293d_pins;
+		const { delays, edge } = Models.chips.L293D.driver;
+		const pulse = this.#pulse(0, 3, 1e-6, 10e-9, 10e-9, 10e-6 - 10e-9, 1);
+		const checks = [];
+		// Every output in turn, the farthest from the datasheet's.
+		const run = (data, enable, loads) => {
+			const others = [this.#volts("VCC1", 12, 5), this.#volts("VCC2", 6, 24)];
+			for (const [index, node] of inputs.entries()) others.push({ id: "VA" + index, kind: "source", type: "voltage", nodes: [node, 0], waveform: data });
+			for (const [index, node] of enables.entries()) others.push({ id: "VE" + index, kind: "source", type: "voltage", nodes: [node, 0], waveform: enable });
+			const probes = {};
+			for (const node of outputs) {
+				others.push({ id: "CL" + node, kind: "capacitor", nodes: [node, 0], capacitance: 30e-12 }, ...loads(node));
+				probes[node] = (engine) => engine.voltage(node);
+			}
+			const { samples } = this.#transient(this.#l293d(others), 13e-6, 10e-9, probes);
+			const answers = [];
+			for (const node of outputs) {
+				const one = [];
+				for (const sample of samples) one.push({ time: sample.time, output: sample[node] });
+				answers.push(this.#answer(one, 10e-6));
+			}
+			return answers;
+		};
+		const against = (label, answers, place, key, expected) => {
+			let worst = expected;
+			for (const answer of answers)
+				if (Math.abs(answer[place][key] - expected) >= Math.abs(worst - expected)) worst = answer[place][key];
+			// An output is behind its ramp by what its transistor needs to carry the load's current: about 0.5 V of the 24 V, 10 ns.
+			checks.push(this.#dc_check(label + ", " + this.format(worst, "second") + " against " + this.format(expected, "second"), worst, expected, 0, 12e-9, "second"));
+		};
+		const level = (value) => ({ shape: "dc", value: value });
+		const data = run(pulse, level(3), () => []);
+		against("Input up to output up", data, 0, "delay", delays.low.high);
+		against("Input down to output down", data, 1, "delay", delays.high.low);
+		against("Output's rising edge", data, 0, "edge", edge);
+		against("Output's falling edge", data, 1, "edge", edge);
+		const pulled = (to) => (node) => [{ id: "RL" + node, kind: "resistor", nodes: [node, to], resistance: 240 }];
+		const upper = run(level(3), pulse, pulled(0));
+		against("Enable up to output high", upper, 0, "delay", delays.off.high);
+		against("Enable down to output off, from high", upper, 1, "delay", delays.high.off);
+		const lower = run(level(0), pulse, pulled(6));
+		against("Enable up to output low", lower, 0, "delay", delays.off.low);
+		against("Enable down to output off, from low", lower, 1, "delay", delays.low.off);
+		return checks;
+	}
+
+	// A ULN2003A, U1, at a temperature: its inputs on nodes 1 to 7, its outputs on 8 to 14 (1C to 7C), COM on 15 and E on ground.
+	static #uln2003a(others, celsius = 25, node_count = 16) {
+		const nodes = [1, 2, 3, 4, 5, 6, 7, 0, 15, 14, 13, 12, 11, 10, 9, 8];
+		return Object.assign(this.#with_parts(node_count, others, [[Models.chips.ULN2003A, "U1", nodes]]), { temperature: Physics.kelvin(celsius) });
+	}
+
+	static #uln2003a_levels() {
+		const checks = [];
+		// Every input and every output with a source of its own, input(id, node) and output(id, node), and COM on 50 V.
+		const at = (input, output, celsius) => {
+			const others = [this.#volts("VCOM", 15, 50)];
+			for (let index = 1; index <= 7; index++) others.push(input('I' + index, index), output('O' + index, index + 7));
+			return this.#operating_point(this.#uln2003a(others, celsius));
+		};
+		// What reads farthest from expected among the seven.
+		const farthest = (read, expected) => {
+			let worst = expected;
+			for (let index = 1; index <= 7; index++)
+				if (Math.abs(read(index) - expected) >= Math.abs(worst - expected)) worst = read(index);
+			return worst;
+		};
+		// The datasheet gives them to 0.1 V, so within half of that.
+		for (const [current, base, expected] of [[0.1, 250e-6, 0.9], [0.2, 350e-6, 1], [0.35, 500e-6, 1.2]]) {
+			const engine = at((id, node) => this.#amperes(id, node, base), (id, node) => this.#amperes(id, node, current));
+			const worst = farthest((index) => engine.voltage(index + 7), expected);
+			checks.push(this.#dc_check("Output at " + this.format(current, "ampere") + ", " + this.format(worst, "volt") + " against " + this.format(expected, "volt"), worst, expected, 0, 0.05, "volt"));
+		}
+		const driven = at((id, node) => this.#volts(id, node, 3.85), (id, node) => ({ id: id, kind: "resistor", nodes: [node, 0], resistance: 1e9 }));
+		checks.push(this.#dc_check("Into an input at 3.85 V, its output open, 0.93 mA", farthest((index) => -driven.measure('I' + index).current, 0.93e-3), 0.93e-3, 0, 0.005e-3, "ampere"));
+		// The input's voltage at which an output takes a current, by halves.
+		const enough = (current, voltage, celsius) => {
+			let [low, high] = [0, 5];
+			for (let turn = 0; turn < 40; turn++) {
+				const middle = (low + high) / 2;
+				const engine = at((id, node) => this.#volts(id, node, middle), (id, node) => this.#volts(id, node, voltage), celsius);
+				if (-engine.measure("O1").current < current) low = middle;
+				else high = middle;
+			}
+			return { voltage: high, engine: at((id, node) => this.#volts(id, node, high), (id, node) => this.#volts(id, node, voltage), celsius) };
+		};
+		for (const [current, most] of [[0.2, 2.4], [0.25, 2.7], [0.3, 3]]) checks.push(this.#at_most("Input that is enough for " + this.format(current, "ampere") + " at 2 V", enough(current, 2, 25).voltage, most, "volt"));
+		const leaves = -enough(500e-6, 50, 70).engine.measure("I1").current;
+		checks.push({ label: "Input's current while the output takes 500 µA, at 70 °C, at least", value: leaves, limit: 50e-6, unit: "ampere", passed: leaves >= 50e-6 });
+		const clamped = at((id, node) => this.#volts(id, node, 0), (id, node) => this.#amperes(id, node, 0.35));
+		checks.push(this.#dc_check("Clamp diode at 350 mA, 1.7 V", farthest((index) => clamped.voltage(index + 7) - 50, 1.7), 1.7, 0, 0.05, "volt"));
+
+		// Its input's capacitance: the part of its current that is a quarter of a period before a small sine at 1 MHz, over ω and the sine.
+		const period = 1e-6;
+		const others = [this.#volts("VCOM", 15, 50), { id: "I1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "sine", offset: 0, amplitude: 10e-3, frequency: 1 / period, delay: 0, damping: 0, phase: 0 } }];
+		for (let index = 1; index <= 7; index++) others.push(this.#volts('O' + index, index + 7, 0));
+		for (let index = 2; index <= 7; index++) others.push(this.#volts('I' + index, index, 0));
+		const { samples } = this.#transient(this.#uln2003a(others), 5 * period, period / 400, { current: (engine) => -engine.measure("I1").current });
+		let sum = 0;
+		for (let index = 1; index < samples.length; index++) {
+			const [before, now] = [samples[index - 1], samples[index]];
+			if (before.time < 4 * period - 1e-12) continue;
+			const share = (sample) => sample.current * Math.cos(2 * Math.PI * sample.time / period);
+			sum += (share(before) + share(now)) / 2 * (now.time - before.time);
+		}
+		const capacitance = 2 * sum / period / (2 * Math.PI / period * 10e-3);
+		checks.push(this.#dc_check("Input's capacitance, " + this.format(capacitance, "farad") + " against 15 pF", capacitance, 15e-12, 0, 0.5e-12, "farad"));
+		return checks;
+	}
+
+	static #uln2003a_times() {
+		const others = [
+			this.#volts("VS", 15, 50),
+			{ id: "RL", kind: "resistor", nodes: [15, 16], resistance: 200 },
+			{ id: "LL", kind: "inductor", nodes: [16, 8], inductance: 2e-3 },
+			{ id: "CL", kind: "capacitor", nodes: [8, 0], capacitance: 15e-12 },
+			{ id: "I1", kind: "source", type: "voltage", nodes: [1, 0], waveform: this.#pulse(0, 3, 1e-6, 10e-9, 10e-9, 40e-6 - 10e-9, 1) }
+		];
+		for (let index = 2; index <= 7; index++) others.push(this.#volts('I' + index, index, 0), this.#volts('O' + index, index + 7, 50));
+		const { samples } = this.#transient(this.#uln2003a(others, 25, 17), 43e-6, 20e-9, { output: (engine) => engine.voltage(8) });
+		const [on, off] = this.#answer(samples, 40e-6);
+		return [
+			this.#dc_check("Input up to output down, " + this.format(on.delay, "second") + " against 250 ns", on.delay, 0.25e-6, 0.1, 0, "second"),
+			this.#dc_check("Input down to output up, " + this.format(off.delay, "second") + " against 250 ns", off.delay, 0.25e-6, 0.1, 0, "second")
+		];
+	}
+
+	// The mean of a key over a stretch of samples, from one index to another.
+	static #mean(samples, key, from, to) {
+		let sum = 0;
+		for (let index = from + 1; index <= to; index++) sum += (samples[index - 1][key] + samples[index][key]) / 2 * (samples[index].time - samples[index - 1].time);
+		return sum / (samples[to].time - samples[from].time);
+	}
+
+	static #motor_pwm() {
+		const { motor } = Models.motors["110043"];
+		const checks = [];
+		const tau = motor.inductance / motor.resistance;
+		const edge = 1e-9;
+		// The first index at or after each start of a period: the pulse starts there, so it is a time point.
+		const starts = (samples, period) => {
+			const places = [];
+			for (const [index, sample] of samples.entries())
+				if (sample.time >= places.length * period - period * 1e-9) places.push(index);
+			return places;
+		};
+		const run = (duty, period, stop, max_step, brake) => {
+			const netlist = this.#netlists.motor({ brake: brake });
+			netlist.elements[0].waveform = this.#pulse(0, 6, 0, edge, edge, duty * period - edge, period);
+			const result = this.#transient(netlist, stop, max_step, this.#motor_probes);
+			return Object.assign(result, { starts: starts(result.samples, period) });
+		};
+		for (const duty of [0.2, 0.5, 0.8]) {
+			const period = 1 / 20e3;
+			const held = run(duty, period, 20 * period, period / 200, 10e-3);
+			const [from, to] = [held.starts[19], held.samples.length - 1];
+			let [least, most] = [Infinity, -Infinity];
+			for (let index = from; index <= to; index++) {
+				least = Math.min(least, held.samples[index].current);
+				most = Math.max(most, held.samples[index].current);
+			}
+			const mean = duty * 6 / motor.resistance;
+			const ripple = 6 / motor.resistance * (1 - Math.exp(-duty * period / tau)) * (1 - Math.exp(-(1 - duty) * period / tau)) / (1 - Math.exp(-period / tau));
+			const name = "Held still at " + 100 * duty + " %, ";
+			checks.push(
+				this.#dc_check(name + "its mean current, " + this.format(mean, "ampere"), this.#mean(held.samples, "current", from, to), mean, Engine.defaults.reltol, 0, "ampere"),
+				this.#dc_check(name + "its ripple, " + this.format(ripple, "ampere"), most - least, ripple, Engine.defaults.reltol, 0, "ampere")
+			);
+		}
+
+		// Turning from rest at 5 kHz and 60 %: once it no longer stops between two pulses, the means over each period.
+		const [duty, period, brake] = [0.6, 1 / 5e3, 1e-3];
+		const torque = motor.constant * motor.no_load_current + brake;
+		const turning = run(duty, period, 0.15, 2e-6, brake);
+		const means = [];
+		for (let index = 0; index + 1 < turning.starts.length; index++)
+			means.push({ current: this.#mean(turning.samples, "current", turning.starts[index], turning.starts[index + 1]), speed: this.#mean(turning.samples, "speed", turning.starts[index], turning.starts[index + 1]) });
+		const first = 10;
+		const exact = this.#turning(motor, motor.inertia, duty * 6, torque, means[first]);
+		const worst = { current: 0, speed: 0 };
+		for (let index = first; index < means.length; index++) {
+			const expected = exact((index - first) * period);
+			for (const key of ["current", "speed"]) worst[key] = Math.max(worst[key], Math.abs(means[index][key] - expected[key]));
+		}
+		const rpm = 30 / Math.PI;
+		const last = means[means.length - 1];
+		const settled = (duty * 6 - motor.resistance * torque / motor.constant) / motor.constant;
+		checks.push(
+			this.#at_most("Turning, its mean current in " + (means.length - first) + " periods, largest error", worst.current, 2 * Engine.defaults.reltol * means[first].current, "ampere"),
+			this.#at_most("Its mean speed there, largest error", worst.speed * rpm, 2 * Engine.defaults.reltol * settled * rpm, "rpm"),
+			this.#dc_check("The mean current it ends at, its load's torque over k, " + this.format(torque / motor.constant, "ampere"), last.current, torque / motor.constant, 5e-3, 0, "ampere"),
+			this.#dc_check("The mean speed it ends at, " + this.format(settled * rpm, "rpm"), last.speed * rpm, settled * rpm, 5e-3, 0, "rpm")
+		);
+		return checks.concat(this.#conservation_checks(turning));
+	}
+
+	static #motor_driven() {
+		const { motor } = Models.motors["110043"];
+		const { output } = Models.chips.L293D.driver;
+		const supply = 9;
+		const brake = 0.5e-3;
+		const torque = motor.constant * motor.no_load_current + brake;
+		// What a way of the chip loses at a current, by its card's two points: V1 + n V_T ln(I / I1) + R (I - I1).
+		const drop = ({ junctions, currents, voltages }, current) => {
+			const slope = junctions * Physics.thermal_voltage(Physics.kelvin(25));
+			const resistance = (voltages[1] - voltages[0] - slope * Math.log(currents[1] / currents[0])) / (currents[1] - currents[0]);
+			return Math.max(0, voltages[0] + slope * Math.log(current / currents[0]) + resistance * (current - currents[0]));
+		};
+		const set = (id, value) => ({ id: id, values: { waveform: { shape: "dc", value: value } } });
+		// It turns forwards already; then it is let go, driven again, braked, and driven backwards.
+		const [released, again, held, back] = [1e-3, 0.2, 0.35, 0.45];
+		const span = { stop: 0.75, max_step: 50e-6, changes: [
+			{ at: released, changes: [set("VE0", 0)] },
+			{ at: again, changes: [set("VE0", 5)] },
+			{ at: held, changes: [set("VA0", 0)] },
+			{ at: back, changes: [set("VA1", 5)] }
+		] };
+		const others = [this.#volts("VCC1", 12, 5), this.#volts("VCC2", 6, supply), this.#volts("VE0", 1, 5), this.#volts("VA0", 2, 5), this.#volts("VA1", 5, 0), this.#volts("VE1", 7, 0), this.#volts("VA2", 8, 0), this.#volts("VA3", 11, 0)];
+		const run = this.#stepped(this.#l293d(others.concat(Rotor.brushed(motor, "M1", [3, 4], { brake: brake, weight: 0, inertia: 0 }))), span, this.#motor_probes);
+		const rpm = 30 / Math.PI;
+		const speed = (time) => this.#interpolate(run.samples, "speed", time);
+		const current = torque / motor.constant;
+		const settled = (supply - drop(output.source, current) - drop(output.sink, current) - motor.resistance * current) / motor.constant;
+		const checks = [
+			this.#dc_check("Forwards, " + this.format(settled * rpm, "rpm") + " after its outputs' drops", speed(0) * rpm, settled * rpm, 1e-6, 0, "rpm"),
+			this.#dc_check("Backwards, the same", -speed(span.stop) * rpm, settled * rpm, Engine.defaults.reltol, 0, "rpm")
+		];
+		// When it stands after a time, from then on.
+		const stands = (from) => {
+			for (const sample of run.samples)
+				if (sample.time > from && sample.speed === 0) return sample.time - from;
+			return Infinity;
+		};
+		checks.push(this.#dc_check("Let go, it stands after " + this.format(stands(released), "second") + ", J ω / T", stands(released), motor.inertia * settled / torque, Engine.defaults.reltol, 0, "second"));
+
+		// Braked: its own voltage k ω drives a current round through a low output's transistor and the other's diode, so it slows by (T + k I) / J: the time is the integral of J dω over that.
+		const braking = (value) => {
+			let [low, high] = [0, value * motor.constant / motor.resistance];
+			for (let turn = 0; turn < 60; turn++) {
+				const middle = (low + high) / 2;
+				if (motor.resistance * middle + drop(output.sink, middle) + drop(output.clamp, middle) < motor.constant * value) low = middle;
+				else high = middle;
+			}
+			return motor.inertia / (torque + motor.constant * low);
+		};
+		const parts = 2000;
+		let braked = 0;
+		for (let index = 0; index < parts; index++) braked += braking((index + 0.5) / parts * speed(held)) * speed(held) / parts;
+		// The winding's 37 µs, which that leaves out, are half a thousandth of it.
+		checks.push(this.#dc_check("Braked by both outputs low, it stands after " + this.format(stands(held), "second"), stands(held), braked, 2 * Engine.defaults.reltol, 0, "second"));
+		return checks.concat(this.#conservation_checks(run));
 	}
 
 	static #operating_point(netlist, options = {}) {

@@ -52,6 +52,8 @@
 	  of its own: a number given for the choice in a file is read as that field, with the choice that makes it apply
 	  (Circuit.read: "temperature": 85 is its own temperature, 85 °C). A resistor has SPICE's temperature coefficients,
 	  tc1 and tc2, in ppm/K and ppm/K² as datasheets give them; its element takes them per kelvin.
+	  Since roadmap step 4.9 a field with load: true is of what is on a motor's shaft and not of the motor, so another value
+	  leaves it the same motor (Damage.js). usual: the value to which a sweep of one that is 0 goes (Curves.js).
 	- state: for a switch, { key, initial, momentary, aliases }: whether it is closed, kept in values under key. A
 	  momentary one (a push button) starts released: read takes no state for it. aliases as a field's. Since roadmap
 	  step 6.3 an input of logic has one too, 0 or 1 in place of open or closed: meaning says so for the format for AI,
@@ -68,7 +70,8 @@
 	  the gate-level engine, has logic, widths, joins and card instead of elements: LogicParts.js, which adds those types,
 	  says what they are.
 	- elements(part, nodes): the netlist elements of the engine (Devices.js) for the nodes of its terminals.
-	- symbol(part, live): drawing primitives in the part's frame. live is the latest reading, or null.
+	- symbol(part, live): drawing primitives in the part's frame. live is the latest reading, or null. A motor's has view, its
+	  shaft as a screen can show it (Shafts.js), which App adds.
 	- checks(part, reading): ratings the reading exceeds, from the part's datasheet or from the rating a person chose.
 	- limits(part) (roadmap step 5.3): the absolute maximum ratings past which the part counts as damaged, as limits
 	  below has them. checks says what one reading passes now; these say what no part comes back from.
@@ -82,9 +85,10 @@
 	- wiper: for a part with a wiper the board can drag (roadmap step 2.6): { key, body: [from, to], tip, tail }, its
 	  value field (0 to 100 %) and its handle, upright at body[0] + (body[1] - body[0]) times the position from y tip to
 	  y tail, in the part's frame (wiper_x).
-	- pins, across (roadmap steps 4.2 to 4.4), for a transistor, an op-amp or a controlled source: the name of each
-	  terminal, in order, and the two pins, { pins, label, text }, between which its voltage is read. Its reading gives
+	- pins, across (roadmap steps 4.2 to 4.4), for a transistor, an op-amp, a controlled source, a motor or a motor driver: the
+	  name of each terminal, in order, and the two pins, { pins, label, text }, between which its voltage is read. Its reading gives
 	  the current into each pin (#pin_reading), and its leads run straight from each terminal.
+	- motor (roadmap step 4.9): for a motor, what of its shaft a probe can read, in the order its panel offers it: keys of shaft.
 	- text, for a value field: it holds text, an expression (text_problem), not a number. expression: true for the
 	  behavioral source, whose elements carry it to Circuit.compile, which finds the nets and parts it names.
 	  net: true for one that holds the name of a net instead (text_problem).
@@ -107,6 +111,9 @@
 	movable contact and pre-set adjustment"); a variable resistor (rheostat) is drawn as a potentiometer whose wiper is
 	joined to its end 2. Terminals are numbered as Bourns numbers them: ends 1 and 3, the wiper 2 (The Potentiometer
 	Handbook, Fig. 2-1).
+	Motors (roadmap steps 4.9 and 4.11): a circle with an M and a mark for its shaft, which turns clockwise as a current into its +
+	turns it; a stepper has its two windings beside it, a quarter turn apart. A motor driver (step 4.10) is drawn as its
+	datasheet's logic diagram has it.
 	Bench instruments (roadmap step 3.2): a multimeter is a circle with V, A or Ω for what it measures; a bench supply
 	and a function generator are boxes, the supply's with + and −, the generator's with its waveform's glyph.
 	Primitive kinds: line (points), arc (center, radius, start, end), circle (center, radius), text (unrotated; size in
@@ -141,7 +148,7 @@ class Parts {
 	static surge = 30;
 
 	// The library's order: within a category, and between results that match a search equally well.
-	static order = ["ground", "resistor", "potentiometer", "trimmer", "variable_resistor", "capacitor", "capacitor_electrolytic", "inductor", "dc_voltage", "pulse_voltage", "sine_voltage", "dc_current", "battery_aa", "battery_9v", "battery_cr2032", "toggle", "button", "button_b3f", "relay_g5v2", "diode_1n4148", "diode_1n4001", "diode_1n5817", "zener_1n4733a", "led_red", "led_red_3mm", "led_yellow", "led_green", "led_blue", "led_white", "npn_2n3904", "npn_2n2222a", "pnp_2n3906", "nmos_2n7000", "nmos_bs170", "pmos_bs250", "opamp_ideal", "opamp_lm741", "regulator_7805", "timer_tlc555", "vcvs", "vccs", "cccs", "ccvs", "behavioral", "net_label", "power", "port", "multimeter", "bench_supply", "function_generator"];
+	static order = ["ground", "resistor", "potentiometer", "trimmer", "variable_resistor", "capacitor", "capacitor_electrolytic", "inductor", "dc_voltage", "pulse_voltage", "sine_voltage", "dc_current", "battery_aa", "battery_9v", "battery_cr2032", "toggle", "button", "button_b3f", "relay_g5v2", "motor_amax16", "stepper_am1524", "diode_1n4148", "diode_1n4001", "diode_1n5817", "zener_1n4733a", "led_red", "led_red_3mm", "led_yellow", "led_green", "led_blue", "led_white", "npn_2n3904", "npn_2n2222a", "pnp_2n3906", "nmos_2n7000", "nmos_bs170", "pmos_bs250", "opamp_ideal", "opamp_lm741", "regulator_7805", "timer_tlc555", "driver_l293d", "driver_uln2003a", "vcvs", "vccs", "cccs", "ccvs", "behavioral", "net_label", "power", "port", "multimeter", "bench_supply", "function_generator"];
 
 	/*
 		The library's categories, in order (roadmap step 2.1). The library shows only those that have parts. icon: the
@@ -155,6 +162,7 @@ class Parts {
 		{ key: "diodes", label: "Diodes", icon: "diode_1n4148" },
 		{ key: "transistors", label: "Transistors", icon: "npn_2n3904" },
 		{ key: "switches", label: "Switches", icon: "toggle" },
+		{ key: "motors", label: "Motors", icon: "motor_amax16" },
 		{ key: "instruments", label: "Instruments", icon: "multimeter" },
 		{ key: "opamps", label: "Op-amps", icon: "opamp_ideal" },
 		{ key: "controlled", label: "Controlled sources", icon: "vcvs" },
@@ -206,11 +214,35 @@ class Parts {
 		{ key: "sink_current", label: "Current into the output or discharge", unit: "ampere" },
 		{ key: "source_current", label: "Current out of the output", unit: "ampere" },
 		{ key: "power_without_heat_sink", label: "Power without a heat sink, past which it limits itself", unit: "watt" },
+		{ key: "driver_logic_voltage", label: "Logic supply voltage", unit: "volt" },
+		{ key: "driver_load_voltage", label: "Output supply voltage", unit: "volt" },
+		{ key: "driver_output_voltage", label: "Output voltage, and across a clamp diode", unit: "volt" },
+		{ key: "driver_input_voltage", label: "Input voltage", unit: "volt" },
+		{ key: "driver_output_beyond", label: "Output voltage past its supply or below ground", unit: "volt" },
+		{ key: "driver_output_current", label: "Output current, continuous", unit: "ampere" },
+		{ key: "driver_peak_current", label: "Output current, once", unit: "ampere", condition: "driver_peak_condition" },
+		{ key: "driver_ground_current", label: "Current of all outputs together", unit: "ampere" },
 		{ key: "contact_current", label: "Contact current", unit: "ampere" },
 		{ key: "contact_voltage", label: "Contact voltage, open", unit: "volt" },
 		{ key: "coil_voltage", label: "Coil voltage, continuous", unit: "volt" },
+		{ key: "motor_current", label: "Current, continuous", unit: "ampere" },
+		{ key: "motor_torque", label: "Load torque, continuous", unit: "newton_meter" },
+		{ key: "winding_temperature", label: "Winding temperature", unit: "celsius" },
 		{ key: "power", label: "Power", unit: "watt" }
 	];
+
+	/*
+		What a motor's shaft has that a probe can read (roadmap step 4.9): its speed, in rpm; the torque that its current makes, before friction
+		and load, in N·m; and its angle, in degrees, from the start of the run. And of a stepper (step 4.11) the angle that its currents ask for,
+		counted from there too. Each is one of the measurements of the motor's element of that kind (Motors.js, measure) times factor. A
+		motor's type has the ones of its shaft in motor.
+	*/
+	static shaft = {
+		speed: { kind: "rotor", quantity: "second", factor: 30 / Math.PI },
+		torque: { kind: "rotor", quantity: "current", factor: 1 },
+		angle: { kind: "rotor", quantity: "voltage", factor: 180 / Math.PI },
+		asked_angle: { kind: "field", quantity: "voltage", factor: 180 / Math.PI }
+	};
 
 	// The most characters a text field's text has (roadmap step 4.2: a behavioral source's expression).
 	static text_limit = 1000;
@@ -580,6 +612,66 @@ class Parts {
 			checks: (part, reading) => Parts.#relay_checks(part, reading),
 			limits: (part) => Parts.#relay_limits(part)
 		},
+		// Motors (roadmap step 4.9).
+		motor_amax16: {
+			label: "DC motor A-max 16",
+			prefix: 'M',
+			category: "motors",
+			words: "brushed electric motor maxon amax shaft torque rpm spin turn wheel fan robot 6v load brake",
+			aliases: "motor dc_motor",
+			summary: "maxon's 6 V motor, 16 mm across: winding, back-EMF, inertia and friction from its datasheet, and a load on its shaft that you set.",
+			source: null,
+			model: "110043",
+			motor: ["speed", "torque", "angle"],
+			pins: ['+', '−'],
+			across: { pins: [0, 1], label: "Voltage", text: "its + minus its −" },
+			terminals: [[0, 0], [4, 0]],
+			body: [1.1, 2.9],
+			box: [0, -0.9, 4, 0.9],
+			quick: ["brake", "weight", "inertia"],
+			values: Parts.#load_fields(0.01, 4e-3),
+			live_rows: () => Parts.#motor_rows(),
+			readings: "Voltage: its + minus its −. Current: into its +. Power: absorbed; the last five rows say where it goes, and they add up to it. Speed: positive the way a current into + turns it. Torque: what its current makes, before friction and load. Winding heat: what its resistance makes. Friction: what its friction takes while it turns. Load: what goes to the load, negative while a weight drives the motor. Speeding up: what goes into the turning of its rotor and load, negative while they give it back. Magnetic field: what goes into the winding's field. Nets: of its + and its −.",
+			about: null,
+			elements: (part, nodes) => Rotor.brushed(Models.motors["110043"].motor, part.id, nodes, Parts.#load(part)),
+			reading: (part, measure, volts) => Parts.#motor_reading(part, measure, volts),
+			leads: () => [{ terminal: 0, points: [[0, 0], [1.1, 0]] }, { terminal: 1, points: [[4, 0], [2.9, 0]] }],
+			symbol: (part, live) => Parts.#motor_symbol(part, live),
+			display: (part, reading) => Parts.#motor_display(reading),
+			caption_parts: (part) => Parts.#motor_caption(part),
+			checks: (part, reading) => Parts.#motor_checks(part, reading),
+			limits: (part) => Parts.#motor_limits(part)
+		},
+		// Stepper motors (roadmap step 4.11).
+		stepper_am1524: {
+			label: "Stepper motor AM1524",
+			prefix: 'M',
+			category: "motors",
+			words: "stepping step two phase bipolar permanent magnet faulhaber winding coil shaft torque angle holding detent full half printer robot",
+			aliases: "stepper stepper_motor step_motor stepping_motor",
+			summary: "Faulhaber's two-phase stepper, 24 steps a turn: its two windings, its magnet and its inertia from its datasheet, and a load on its shaft that you set.",
+			source: null,
+			model: "AM1524-0250",
+			motor: ["angle", "asked_angle", "speed", "torque"],
+			pins: ["A+", "A−", "B+", "B−"],
+			across: { pins: [0, 1], label: "Winding A", text: "its A+ minus its A−" },
+			terminals: [[0, 0], [0, 2], [2, 4], [4, 4]],
+			box: [0, -2, 6, 4],
+			caption: [3, -1.4],
+			quick: ["brake", "weight", "inertia"],
+			values: Parts.#load_fields(0.02, 7e-3),
+			live_rows: () => Parts.#stepper_rows(),
+			readings: "Winding A and B: the voltage across each, its + minus its −. Into A+ and B+: its current. Power: absorbed. Angle: how far its shaft has turned since the run began, whole turns included, positive the way that a current moved from A to B turns it. Asked for: the angle at which its currents alone would hold it, counted in the same way. A load holds it a little short of that, and by more than two steps it has lost steps, four at a time. Torque: what its currents make, before its magnet's and its load's. Winding heat: what the resistance of both makes. Nets: of A+, A−, B+ and B−.",
+			about: null,
+			elements: (part, nodes) => Rotor.stepper(Models.motors["AM1524-0250"].motor, part.id, nodes, Parts.#load(part)),
+			reading: (part, measure, volts) => Parts.#stepper_reading(part, measure, volts),
+			leads: () => [{ terminal: 0, points: [[0, 0], [1.3, 0]] }, { terminal: 1, points: [[0, 2], [1.3, 2]] }, { terminal: 2, points: [[2, 4], [2, 2.7]] }, { terminal: 3, points: [[4, 4], [4, 2.7]] }],
+			symbol: (part, live) => Parts.#stepper_symbol(part, live),
+			display: (part, reading) => Parts.#stepper_display(reading),
+			caption_parts: (part) => Parts.#motor_caption(part),
+			checks: (part, reading) => Parts.#stepper_checks(part, reading),
+			limits: (part) => Parts.#motor_limits(part)
+		},
 		diode_1n4148: {
 			label: "Diode 1N4148",
 			prefix: 'D',
@@ -893,6 +985,59 @@ class Parts {
 			checks: (part, reading) => Parts.#timer_checks(part, reading),
 			limits: (part) => Parts.#timer_limits(part)
 		},
+		// Motor drivers (roadmap step 4.10), their terminals in the order of their pins; the L293D's four ground pins are one.
+		driver_l293d: {
+			label: "Motor driver L293D",
+			prefix: 'U',
+			category: "chips",
+			words: "l293 l293dne h-bridge half bridge motor stepper dc driver sn754410 clamp diodes texas instruments ti st",
+			aliases: "l293d l293 h_bridge motor_driver",
+			summary: "Four half-bridges for 600 mA each: two of them turn a motor either way, four drive a stepper.",
+			source: null,
+			model: "L293D",
+			pins: ["1,2EN", "1A", "1Y", "Ground", "2Y", "2A", "VCC2", "3,4EN", "3A", "3Y", "4Y", "4A", "VCC1"],
+			across: { pins: [6, 3], label: "VCC2", text: "its output supply, VCC2, minus its ground pins" },
+			terminals: [[0, 2], [0, 4], [10, 4], [5, 15], [10, 6], [0, 6], [7, -1], [0, 8], [0, 10], [10, 10], [10, 12], [0, 12], [3, -1]],
+			box: [0, -1, 10, 15],
+			caption: [8.8, -0.9],
+			quick: [],
+			values: Parts.#temperature_fields(),
+			live_rows: () => Parts.#driver_rows([["1Y", 2], ["2Y", 4], ["3Y", 9], ["4Y", 10]], [["VCC1", 12], ["VCC2", 6]]),
+			readings: "1Y to 4Y: each output's voltage from the ground pins; about 1 V or more under VCC2 while it is high and over ground while it is low, more with more current. Into 1Y to 4Y: the current into each, negative while the output feeds its load. VCC1 and VCC2: its supplies' voltages, and the current into each. Power: what the chip turns into heat. Nets: of its terminals in the order of its pins, the four ground pins being one: 1,2EN, 1A, 1Y, ground, 2Y, 2A, VCC2, 3,4EN, 3A, 3Y, 4Y, 4A, VCC1.",
+			about: null,
+			elements: (part, nodes) => Parts.#l293d_elements(part, nodes),
+			reading: (part, measure, volts) => Parts.#driver_reading(part, measure, volts, 3),
+			leads: () => Parts.#chip_leads("driver_l293d"),
+			symbol: () => Parts.#l293d_symbol(),
+			checks: (part, reading) => Parts.#l293d_checks(part, reading),
+			limits: (part) => Parts.#l293d_limits(part)
+		},
+		driver_uln2003a: {
+			label: "Darlington driver ULN2003A",
+			prefix: 'U',
+			category: "chips",
+			words: "uln2003 uln2003an darlington transistor array relay motor stepper driver open collector switch texas instruments ti diodes",
+			aliases: "uln2003a uln2003 darlington_driver",
+			summary: "Seven switches to ground for up to 500 mA each, from a logic input, with clamp diodes for relays and motors.",
+			source: null,
+			model: "ULN2003A",
+			pins: ["1B", "2B", "3B", "4B", "5B", "6B", "7B", 'E', "COM", "7C", "6C", "5C", "4C", "3C", "2C", "1C"],
+			across: { pins: [8, 7], label: "COM", text: "its COM pin minus its ground pin, E" },
+			terminals: [[0, 2], [0, 4], [0, 6], [0, 8], [0, 10], [0, 12], [0, 14], [5, 17], [5, -1], [10, 14], [10, 12], [10, 10], [10, 8], [10, 6], [10, 4], [10, 2]],
+			box: [0, -1, 10, 17],
+			caption: [7.2, -0.9],
+			quick: [],
+			values: Parts.#temperature_fields(),
+			live_rows: () => Parts.#driver_rows([["1C", 15], ["2C", 14], ["3C", 13], ["4C", 12], ["5C", 11], ["6C", 10], ["7C", 9]], [["COM", 8]]),
+			readings: "1C to 7C: each output's voltage from E; about 1 V while its switch is on. Into 1C to 7C: the current that each takes to ground. COM: its voltage from E, and the current into it, negative while a clamp diode carries one. Power: what the chip turns into heat. Nets: of its pins 1 to 16.",
+			about: null,
+			elements: (part, nodes) => Parts.#vendor_subcircuit(part, nodes),
+			reading: (part, measure, volts) => Parts.#driver_reading(part, measure, volts, 7),
+			leads: () => Parts.#chip_leads("driver_uln2003a"),
+			symbol: () => Parts.#uln2003a_symbol(),
+			checks: (part, reading) => Parts.#uln2003a_checks(part, reading),
+			limits: (part) => Parts.#uln2003a_limits(part)
+		},
 		// SPICE's controlled sources (roadmap step 4.2): terminals 1 and 2 are the control, 3 and 4 the output.
 		vcvs: {
 			label: "Voltage-controlled voltage source",
@@ -1201,6 +1346,11 @@ class Parts {
 
 	static type(part) {
 		return this.types[part.type];
+	}
+
+	// Whether a part of a type has what a kind of probe reads (roadmap step 4.9): something of a shaft (shaft) only a motor that has it, anything else every part.
+	static has_probed(type, kind) {
+		return !Object.hasOwn(this.shaft, kind) || (this.types[type].motor || []).includes(kind);
 	}
 
 	/*
@@ -1815,7 +1965,7 @@ class Parts {
 		power: true }, what it dissipates; { element, quantity }, one of its elements' own, element what its id adds to
 		the part's; { supply: true }, the voltage that supplies a gate (roadmap step 6.5); factor, when given, scales it. way: 1 when only more counts, -1 when only the other way does, 0 for
 		either. window: 0, passed at once, or the seconds it is averaged over (averaging). note: which rating it is,
-		where max alone does not say. margin: how far past max it must go. say(value): the sentence, where the usual one
+		where max alone does not say. margin: how far past max it must go. say(value, steady): the sentence, where the usual one
 		(damage_text) does not fit. Not listed: what is no absolute maximum (a potentiometer's ratings, a meter's
 		measurement limits), and a 7805's dissipation, which it limits itself.
 	*/
@@ -1829,7 +1979,7 @@ class Parts {
 		average over at least the rating's window; steady, whether it was so from the start, at the operating point.
 	*/
 	static damage_text(limit, value, steady) {
-		if (limit.say) return limit.say(value);
+		if (limit.say) return limit.say(value, steady);
 		const amount = Units.format(value, limit.unit, 3);
 		let how = " reached " + amount;
 		if (steady) how = " was " + amount + " from the start";
@@ -2193,6 +2343,158 @@ class Parts {
 		return issues;
 	}
 
+	// The live rows of a motor driver (roadmap step 4.10): each output's voltage and current, then its other pins' (outputs, others: [name, terminal]), and its power.
+	static #driver_rows(outputs, others) {
+		const rows = [];
+		for (const [name, terminal] of outputs.concat(others)) rows.push({ label: name, key: "pins", index: terminal, unit: "volt" }, { label: "Into " + name, key: "terminals", index: terminal, unit: "ampere", measured: true });
+		rows.push({ label: "Power", key: "power", unit: "watt", measured: true });
+		return rows;
+	}
+
+	// A motor driver's reading: its pins', and each pin's voltage from its ground pin, the terminal ground.
+	static #driver_reading(part, measure, volts, ground) {
+		const pins = [];
+		for (const value of volts) pins.push(value - volts[ground]);
+		return Object.assign(this.#pin_reading(part, measure, volts), { pins: pins });
+	}
+
+	// The leads of a chip whose terminals are one grid square from its body, which is what its box leaves inside them.
+	static #chip_leads(type) {
+		const { terminals, box: [left, top, right, bottom] } = this.types[type];
+		const leads = [];
+		for (const [index, [x, y]] of terminals.entries()) {
+			const inside = [x === left ? x + 1 : x === right ? x - 1 : x, y === top ? y + 1 : y === bottom ? y - 1 : y];
+			leads.push({ terminal: index, points: [[x, y], inside] });
+		}
+		return leads;
+	}
+
+	// A chip's body, its leads and its pins' names inside it (names by terminal), as a symbol draws them.
+	static #chip_outline(type, names) {
+		const [left, top, right, bottom] = this.types[type].box;
+		const shapes = [{ line: [[left + 1, top + 1], [right - 1, top + 1], [right - 1, bottom - 1], [left + 1, bottom - 1], [left + 1, top + 1]] }];
+		for (const { terminal, points: [pin, inside] } of this.#chip_leads(type)) {
+			shapes.push({ line: [pin, inside] });
+			const name = names[terminal];
+			// A name's middle stands so far from the edge that its letters clear it.
+			const room = 0.35 + 0.17 * name.length;
+			const [x, y] = inside;
+			shapes.push({ text: name, at: pin[0] === left ? [x + room, y] : pin[0] === right ? [x - room, y] : pin[1] === top ? [x, y + 0.6] : [x, y - 0.5], size: 10 });
+		}
+		return shapes;
+	}
+
+	// A buffer's triangle in a chip's symbol, from its input's side x at the height y, with the lines to both sides; inverts: a small circle at its tip.
+	static #buffer_shapes(x, y, from, to, inverts) {
+		const tip = x + 1.4;
+		const shapes = [{ line: [[from, y], [x, y]] }, { line: [[x, y - 0.7], [tip, y], [x, y + 0.7], [x, y - 0.7]] }];
+		if (inverts) shapes.push({ circle: [tip + 0.18, y, 0.18] });
+		shapes.push({ line: [[inverts ? tip + 0.36 : tip, y], [to, y]] });
+		return shapes;
+	}
+
+	// The L293D as elements (Drivers.js), its outputs at the part's own temperature while it has one.
+	static #l293d_elements(part, nodes) {
+		const elements = HalfBridge.quad(Models.card(this.types[part.type].model).driver, part.id, nodes);
+		for (const element of elements)
+			if (element.kind === "half_bridge") Object.assign(element, this.#own_temperature(part));
+		return elements;
+	}
+
+	// The L293D's symbol, as its datasheet's logic diagram has it: four buffers, two of them let go by each enable input.
+	static #l293d_symbol() {
+		const shapes = this.#chip_outline("driver_l293d", ["1,2EN", "1A", "1Y", "GND", "2Y", "2A", "VCC2", "3,4EN", "3A", "3Y", "4Y", "4A", "VCC1"]);
+		for (const y of [4, 6, 10, 12]) shapes.push(...this.#buffer_shapes(4.3, y, 2.2, 7.8, false));
+		for (const y of [2, 8]) shapes.push({ line: [[3, y], [5, y], [5, y + 1.65]] }, { line: [[5, y + 2.35], [5, y + 3.65]] });
+		return shapes;
+	}
+
+	// The ULN2003A's symbol, as its datasheet's logic diagram has it: seven inverting switches, each with its clamp diode to COM.
+	static #uln2003a_symbol() {
+		const shapes = this.#chip_outline("driver_uln2003a", ["1B", "2B", "3B", "4B", "5B", "6B", "7B", 'E', "COM", "7C", "6C", "5C", "4C", "3C", "2C", "1C"]);
+		for (let y = 2; y <= 14; y += 2) shapes.push(...this.#buffer_shapes(3.6, y, 2.2, 7.8, true));
+		return shapes;
+	}
+
+	/*
+		The L293D's ratings (roadmap step 4.10): its supplies, against the absolute maximums and against what its datasheet
+		specifies it for, its outputs' current either way, and the heat it sheds without a heat sink.
+	*/
+	static #l293d_checks(part, reading) {
+		const { ratings, supplies } = Models.card(this.types[part.type].model);
+		const issues = [];
+		const [logic, load] = [reading.pins[12], reading.pins[6]];
+		this.#past(issues, "Its logic supply, VCC1:", logic, ratings.driver_logic_voltage, "volt");
+		this.#past(issues, "Its output supply, VCC2:", load, ratings.driver_load_voltage, "volt");
+		if (Math.min(logic, load) < -0.5) issues.push({ level: "maximum", message: "A supply is the wrong way round. A real one would be destroyed." });
+		const specified = (name, value, [least, most]) => {
+			if (value > -0.5 && value < least || value > most && value <= ratings.driver_logic_voltage) issues.push({ level: "rating", message: name + " is " + Units.format(value, "volt", 3) + ". The chip is specified from " + Units.format(least, "volt") + " to " + Units.format(most, "volt") + " there." });
+		};
+		specified("Its logic supply, VCC1,", logic, supplies.logic);
+		specified("Its output supply, VCC2,", load, supplies.load);
+		for (const [name, terminal] of [["1Y", 2], ["2Y", 4], ["3Y", 9], ["4Y", 10]]) {
+			this.#past(issues, "Current into " + name + ':', reading.terminals[terminal], ratings.driver_output_current, "ampere");
+			this.#past(issues, "Current out of " + name + ':', -reading.terminals[terminal], ratings.driver_output_current, "ampere");
+		}
+		if (reading.power > ratings.power_without_heat_sink) issues.push({ level: "rating", message: "Turns " + Units.format(reading.power, "watt", 3) + " into heat. Without a heat sink it takes " + Units.format(ratings.power_without_heat_sink, "watt", 3) + " in 25 °C air; past that a real one lets go of its outputs, which is not modeled." });
+		return issues;
+	}
+
+	// The L293D's absolute maximums (limits): its supplies, either way round, its inputs, how far an output goes past VCC2 or below ground, and each output's current, for good and for a moment.
+	static #l293d_limits(part) {
+		const ratings = Models.card(this.types[part.type].model).ratings;
+		const from_ground = (terminal) => ({ volts: [[terminal, 1], [3, -1]] });
+		const limits = [
+			{ what: "logic supply, VCC1", unit: "volt", read: from_ground(12), way: 1, max: ratings.driver_logic_voltage, window: 0 },
+			{ what: "output supply, VCC2", unit: "volt", read: from_ground(6), way: 1, max: ratings.driver_load_voltage, window: 0 },
+			this.#reversed(12, 3),
+			this.#reversed(6, 3)
+		];
+		for (const [name, terminal] of [["1A", 1], ["2A", 5], ["3A", 8], ["4A", 11], ["1,2EN", 0], ["3,4EN", 7]]) limits.push({ what: "voltage on " + name, unit: "volt", read: from_ground(terminal), way: 1, max: ratings.driver_input_voltage, window: 0 });
+		for (const [name, terminal] of [["1Y", 2], ["2Y", 4], ["3Y", 9], ["4Y", 10]])
+			limits.push(
+				{ what: name + "'s voltage past VCC2", unit: "volt", read: { volts: [[terminal, 1], [6, -1]] }, way: 1, max: ratings.driver_output_beyond, window: 0 },
+				{ what: name + "'s voltage below ground", unit: "volt", read: from_ground(terminal), way: -1, max: ratings.driver_output_beyond, window: 0 },
+				{ what: name + "'s current", unit: "ampere", read: { current: terminal }, way: 0, max: ratings.driver_output_current, window: this.averaging, note: "continuous" },
+				{ what: name + "'s current", unit: "ampere", read: { current: terminal }, way: 0, max: ratings.driver_peak_current, window: 100e-6, note: ratings.driver_peak_condition }
+			);
+		return limits;
+	}
+
+	// The ULN2003A's ratings (roadmap step 4.10): each output's voltage and current, all of them together, and its power.
+	static #uln2003a_checks(part, reading) {
+		const ratings = Models.card(this.types[part.type].model).ratings;
+		const issues = [];
+		for (let index = 1; index <= 7; index++) {
+			const terminal = 16 - index;
+			this.#past(issues, "Voltage on " + index + "C:", reading.pins[terminal], ratings.driver_output_voltage, "volt");
+			this.#past(issues, "Current into " + index + "C:", reading.terminals[terminal], ratings.driver_output_current, "ampere");
+		}
+		this.#past(issues, "Current of all outputs, out of E:", -reading.terminals[7], ratings.driver_ground_current, "ampere");
+		this.#past(issues, "Power", reading.power, ratings.power, "watt");
+		return issues;
+	}
+
+	// The ULN2003A's absolute maximums (limits): each input's and output's voltage, what a clamp diode holds back, each output's current, that of all, and the power.
+	static #uln2003a_limits(part) {
+		const ratings = Models.card(this.types[part.type].model).ratings;
+		const limits = [];
+		for (let index = 1; index <= 7; index++) {
+			const terminal = 16 - index;
+			limits.push(
+				{ what: "voltage on " + index + 'B', unit: "volt", read: { volts: [[index - 1, 1], [7, -1]] }, way: 1, max: ratings.driver_input_voltage, window: 0 },
+				{ what: "voltage on " + index + 'C', unit: "volt", read: { volts: [[terminal, 1], [7, -1]] }, way: 1, max: ratings.driver_output_voltage, window: 0 },
+				{ what: "voltage of COM over " + index + 'C', unit: "volt", read: { volts: [[8, 1], [terminal, -1]] }, way: 1, max: ratings.driver_output_voltage, window: 0 },
+				{ what: "current of " + index + 'C', unit: "ampere", read: { current: terminal }, way: 0, max: ratings.driver_output_current, window: this.averaging }
+			);
+		}
+		limits.push(
+			{ what: "current of all outputs together, out of E", unit: "ampere", read: { current: 7 }, way: -1, max: ratings.driver_ground_current, window: this.averaging },
+			{ what: "power", unit: "watt", read: { power: true }, way: 1, max: ratings.power, window: this.averaging }
+		);
+		return limits;
+	}
+
 	// A push button's symbol: two contacts and a bar above them, on them while it is pressed.
 	static #button_symbol(closed) {
 		const bar = closed ? -0.14 : -0.6;
@@ -2254,6 +2556,260 @@ class Parts {
 		const issues = this.#contact_checks(part, reading.contacts);
 		this.#past(issues, "Coil voltage", Math.abs(reading.terminals[0]) * card.coil.resistance, card.ratings.coil_voltage, "volt");
 		return issues;
+	}
+
+	/*
+		The fields of what is on a motor's shaft (roadmap step 4.9), which change while it runs: what brakes it, what pulls it
+		back, and its inertia. most: the largest torque, in N·m; usual: the torque that a sweep of one goes to (Curves.js). load: they
+		are no part of the motor, so one with another load is still the same motor (Damage.js).
+	*/
+	static #load_fields(most, usual) {
+		const torque = { unit: "newton_meter", initial: 0, max: most, step: 1e-4, slider: true, usual: usual, load: true };
+		return [
+			Object.assign({ key: "brake", label: "Brake torque", min: 0, hint: "What it works against as it turns, as a brake: always against the turning, whichever way. One that is more than the motor's torque holds the shaft still. It can change while the circuit runs." }, torque),
+			Object.assign({ key: "weight", label: "Weight torque", min: -most, hint: "What pulls its shaft backwards all the time, as a weight on a string wound around it: turning or not. One that is more than the motor's torque turns it backwards, and then the motor is a generator. Negative, it pulls forwards. It can change while the circuit runs." }, torque),
+			{ key: "inertia", label: "Load inertia", unit: "gram_square_centimeter", initial: 0, min: 0, max: 1e5, dc: false, load: true, aliases: "load_inertia", hint: "How hard what is on its shaft is to speed up and to slow down, added to its rotor's own. A disc has half its mass times its radius squared: one of 10 g and 40 mm across, 20 g·cm². It changes how long the motor takes to reach its speed, never the speed." }
+		];
+	}
+
+	// What is on a motor's shaft (#load_fields) as its elements take it: { brake, weight, inertia }, in N·m and kg·m².
+	static #load(part) {
+		return { brake: part.values.brake, weight: part.values.weight, inertia: part.values.inertia * 1e-7 };
+	}
+
+	/*
+		A motor's reading: that of any part with named pins (#pin_reading), then its shaft's speed, torque and angle (shaft), and
+		where its power goes: heat, in its windings' resistance; friction, its own; load, what its load takes; turning, what speeds
+		its rotor and its load up; field, what goes into its windings' fields. The five add up to power. One that is less than a
+		billionth of the largest is what rounding leaves, and reads 0.
+	*/
+	static #motor_reading(part, measure, volts) {
+		const reading = this.#pin_reading(part, measure, volts);
+		const rotor = measure(part.id + Rotor.suffix);
+		if (!rotor) return reading;
+		this.#read_shaft(part, measure, reading);
+		reading.heat = 0;
+		for (const { suffix } of this.#pin_signs(part.type)) {
+			const winding = suffix === Rotor.suffix ? null : measure(part.id + suffix);
+			if (winding) reading.heat += winding.second;
+		}
+		const { motor } = Models.card(this.types[part.type].model);
+		const { brake, weight } = this.#load(part);
+		const speed = rotor.second;
+		const mechanical = rotor.current * speed;
+		reading.friction = motor.constant * motor.no_load_current * Math.abs(speed);
+		reading.load = brake * Math.abs(speed) + weight * speed;
+		reading.turning = mechanical - reading.friction - reading.load;
+		reading.field = reading.power - reading.heat - mechanical;
+		const least = 1e-9 * Math.max(Math.abs(reading.power), reading.heat, reading.friction, Math.abs(reading.load), Math.abs(mechanical));
+		for (const key of ["heat", "load", "turning", "field"])
+			if (Math.abs(reading[key]) < least) reading[key] = 0;
+		return reading;
+	}
+
+	// What a motor's shaft has (shaft), into its reading.
+	static #read_shaft(part, measure, reading) {
+		const suffixes = { rotor: Rotor.suffix, field: Field.suffix };
+		for (const key of this.types[part.type].motor) {
+			const { kind, quantity, factor } = this.shaft[key];
+			reading[key] = measure(part.id + suffixes[kind])[quantity] * factor;
+		}
+	}
+
+	/*
+		A stepper's reading (roadmap step 4.11): its pins', the voltage across its winding B (voltage_b; voltage is A's), its shaft's
+		(shaft), the heat of both windings, and how many steps it has lost since the run began, against the way its currents
+		went: whole electrical periods, four steps each, between the angle they ask for and the one it has.
+	*/
+	static #stepper_reading(part, measure, volts) {
+		const reading = this.#pin_reading(part, measure, volts);
+		reading.voltage_b = volts[2] - volts[3];
+		const field = measure(part.id + Field.suffix);
+		if (!field) return reading;
+		this.#read_shaft(part, measure, reading);
+		reading.heat = field.second;
+		const period = 360 / Models.card(this.types[part.type].model).motor.pole_pairs;
+		reading.lost = 4 * Math.abs(Math.round((reading.asked_angle - reading.angle) / period));
+		return reading;
+	}
+
+	static #stepper_rows() {
+		return [
+			{ label: "Winding A", key: "voltage", unit: "volt" },
+			{ label: "Into A+", key: "terminals", index: 0, unit: "ampere", measured: true },
+			{ label: "Winding B", key: "voltage_b", unit: "volt" },
+			{ label: "Into B+", key: "terminals", index: 2, unit: "ampere", measured: true },
+			{ label: "Power", key: "power", unit: "watt" },
+			{ label: "Angle", key: "angle", unit: "degree", measured: true },
+			{ label: "Asked for", key: "asked_angle", unit: "degree", measured: true },
+			{ label: "Speed", key: "speed", unit: "rpm" },
+			{ label: "Torque", key: "torque", unit: "newton_meter", measured: true },
+			{ label: "Winding heat", key: "heat", unit: "watt" }
+		];
+	}
+
+	// What the board shows beside a stepper: its shaft's angle, that it turns too fast to be drawn, and the steps it has lost.
+	static #stepper_display(reading) {
+		if (reading.angle === undefined) return null;
+		return Units.readout(reading.angle, "degree", 4) + (reading.view && reading.view.fast ? ", too fast to draw" : '') + (reading.lost ? ", " + reading.lost + " steps lost" : '');
+	}
+
+	static #motor_rows() {
+		return [
+			{ label: "Voltage", key: "voltage", unit: "volt" },
+			{ label: "Current", key: "current", unit: "ampere", measured: true },
+			{ label: "Power", key: "power", unit: "watt", measured: true },
+			{ label: "Speed", key: "speed", unit: "rpm", measured: true },
+			{ label: "Torque", key: "torque", unit: "newton_meter", measured: true },
+			{ label: "Winding heat", key: "heat", unit: "watt" },
+			{ label: "Friction", key: "friction", unit: "watt" },
+			{ label: "Load", key: "load", unit: "watt" },
+			{ label: "Speeding up", key: "turning", unit: "watt" },
+			{ label: "Magnetic field", key: "field", unit: "watt" }
+		];
+	}
+
+	// What the board shows beside a motor: its speed, and that its shaft turns too fast to be drawn (view, from Shafts.js).
+	static #motor_display(reading) {
+		if (reading.speed === undefined) return null;
+		return Units.readout(reading.speed, "rpm", 4) + (reading.view && reading.view.fast ? ", too fast to draw" : '');
+	}
+
+	// A motor's caption: its name, and what is on its shaft.
+	static #motor_caption(part) {
+		const pieces = [{ text: Models.card(this.types[part.type].model).name, key: null }];
+		for (const field of this.types[part.type].values)
+			if (part.values[field.key] !== 0) pieces.push({ text: ", " + field.key + ' ', key: null }, { text: Units.format(part.values[field.key], field.unit), key: field.key });
+		return pieces;
+	}
+
+	/*
+		A motor's symbol (IEEE 315 style): a circle with an M, a + by its first pin, and the mark on its shaft (Shafts.js), a stroke
+		at its angle, clockwise seen from the shaft's end, or while it turns too fast to be drawn a ring.
+	*/
+	static #motor_symbol(part, live) {
+		const shapes = [
+			{ line: [[0, 0], [1.1, 0]] },
+			{ line: [[2.9, 0], [4, 0]] },
+			{ circle: [2, 0, 0.9] },
+			{ text: 'M', at: [2, 0], icon: true },
+			{ text: '+', at: [0.75, -0.4], icon: true }
+		];
+		return shapes.concat(this.#shaft_mark(part, live, 2, 0));
+	}
+
+	// The mark on the shaft of a motor's symbol, whose circle is around (x, y).
+	static #shaft_mark(part, live, x, y) {
+		const view = live ? live.view : null;
+		if (!view) return [];
+		if (view.fast) return [{ circle: [x, y, 0.66] }];
+		// A part that is flipped mirrors its symbol, and its shaft still turns the same way.
+		const angle = part.flip ? -view.angle : view.angle;
+		return [{ line: [[x + 0.5 * Math.sin(angle), y - 0.5 * Math.cos(angle)], [x + 0.9 * Math.sin(angle), y - 0.9 * Math.cos(angle)]], weight: 2 }];
+	}
+
+	// A stepper's symbol: the motor's circle, with its winding A beside it and B below, a quarter turn apart as they are electrically, a + by the first end of each.
+	static #stepper_symbol(part, live) {
+		const shapes = [
+			{ line: [[0, 0], [1.3, 0]] },
+			{ line: [[0, 2], [1.3, 2]] },
+			{ line: [[2, 4], [2, 2.7]] },
+			{ line: [[4, 4], [4, 2.7]] },
+			{ circle: [3, 1, 0.9] },
+			{ text: 'M', at: [3, 1], icon: true },
+			{ text: '+', at: [0.75, -0.4], icon: true },
+			{ text: '+', at: [1.6, 3.4], icon: true },
+			{ text: 'A', at: [0.7, 1] },
+			{ text: 'B', at: [3, 3.4] }
+		];
+		for (const turn of [0.25, 0.75, 1.25, 1.75]) shapes.push({ arc: [1.3, turn, 0.25, -Math.PI / 2, Math.PI / 2] }, { arc: [2 + turn, 2.7, 0.25, Math.PI, 2 * Math.PI] });
+		return shapes.concat(this.#shaft_mark(part, live, 3, 1));
+	}
+
+	/*
+		How much of the temperature that a heat in a motor's winding ends at it has reached after a time, 0 to 1, by its card's two thermal
+		resistances, each with its time constant: maxon's own picture of a motor, a winding in a housing.
+	*/
+	static #heat_share(heat, time) {
+		return (heat.winding_housing * (1 - Math.exp(-time / heat.winding_time)) + heat.housing_air * (1 - Math.exp(-time / heat.motor_time))) / (heat.winding_housing + heat.housing_air);
+	}
+
+	/*
+		The heat of a motor's winding that, kept up, brings it to its highest temperature and no further, in watts, as this winding makes it: one that
+		stays at its test temperature. A DC motor's datasheet gives that point itself, as a current and as a load torque. With a friction that is the
+		same at every speed the torque takes a little more current than that (1 % for the A-max 16): the more of the two counts, so that a load it
+		allows is allowed. A stepper's datasheet gives a current and a voltage that are well within its limits (#stepper_checks), so there its thermal resistances say it.
+	*/
+	static #hottest({ motor, heat, ratings, temperature }) {
+		if (motor.pole_pairs) return (ratings.winding_temperature - temperature.test) / (heat.winding_housing + heat.housing_air);
+		const current = Math.max(ratings.motor_current, ratings.motor_torque / motor.constant + motor.no_load_current);
+		return motor.resistance * current * current;
+	}
+
+	// How long a motor's winding, cold, stands a heat before it passes its highest temperature, in seconds: Infinity for one that it stands for good.
+	static #heat_time(card, heat) {
+		const share = this.#hottest(card) / heat;
+		if (!(share < 1)) return Infinity;
+		let low = 0;
+		let high = card.heat.motor_time;
+		while (this.#heat_share(card.heat, high) < share) high *= 2;
+		for (let count = 0; count < 60; count++) {
+			const middle = (low + high) / 2;
+			if (this.#heat_share(card.heat, middle) < share) low = middle;
+			else high = middle;
+		}
+		return high;
+	}
+
+	/*
+		A motor's ratings: the current it stands for good, with how long it stands more, and its highest speed. A start's current, which
+		falls as the motor speeds up, is no mistake: only one that a load past its torque for good keeps there is, or a load that holds it still.
+	*/
+	static #motor_checks(part, reading) {
+		const card = Models.card(this.types[part.type].model);
+		const { ratings } = card;
+		const issues = [];
+		if (part.values.brake + Math.abs(part.values.weight) > ratings.motor_torque && reading.heat > this.#hottest(card)) issues.push({ level: "rating", message: "It takes " + Units.format(Math.abs(reading.current), "ampere", 3) + ", more than the " + Units.format(ratings.motor_current, "ampere", 3) + " it stands for good" + this.#heat_words(card, reading.heat) });
+		if (Math.abs(reading.speed) > ratings.motor_speed) issues.push({ level: "rating", message: "It turns at " + Units.format(Math.abs(reading.speed), "rpm", 3) + ", faster than the " + Units.format(ratings.motor_speed, "rpm", 3) + " its datasheet recommends at most: its brushes wear faster." });
+		return issues;
+	}
+
+	// How long a motor stands a heat in its winding, as the end of a sentence.
+	static #heat_words(card, heat) {
+		const time = this.#heat_time(card, heat);
+		const most = this.piece_text({ value: card.ratings.winding_temperature, unit: "celsius" }) + ", the most it stands";
+		return ". At that, by its datasheet's thermal data, its winding " + (time === Infinity ? "stays below " + most : "passes " + most + ", after about " + Units.format(time, "second", 2)) + '.';
+	}
+
+	/*
+		A stepper's: what its datasheet gives for good, and what it has lost. For good it has a current and a voltage of both windings, and at the
+		voltage a cold winding, as this one stays, takes more than the current: the more of the two counts.
+	*/
+	static #stepper_checks(part, reading) {
+		const card = Models.card(this.types[part.type].model);
+		const { motor, nominal } = card;
+		const issues = [];
+		const allowed = 2 * Math.max(motor.resistance * nominal.current ** 2, nominal.voltage ** 2 / motor.resistance);
+		// At the voltage itself, rounding may leave it a little more.
+		if (reading.heat > allowed * (1 + 1e-6)) issues.push({ level: "rating", message: "Its windings take " + Units.format(Math.abs(reading.terminals[0]), "ampere", 3) + " and " + Units.format(Math.abs(reading.terminals[2]), "ampere", 3) + ", more than its datasheet gives for good: " + Units.format(nominal.current, "ampere", 3) + ", or " + Units.format(nominal.voltage, "volt", 3) + ", in both" + this.#heat_words(card, reading.heat) });
+		if (reading.lost) issues.push({ level: "note", message: "It has lost " + reading.lost + " steps since the run began: its currents asked for " + Units.readout(reading.asked_angle, "degree", 4) + ", and its shaft has turned " + Units.readout(reading.angle, "degree", 4) + ". It was driven faster than it can follow, or its load is more than its currents hold." });
+		return issues;
+	}
+
+	/*
+		A motor's absolute maximums (limits): the heat in its windings, averaged over times that double, each with the heat that takes just
+		that time to bring it to its highest temperature (#heat_share). So the current of a start, past what it stands for good, does no
+		harm in the fraction of a second it lasts.
+	*/
+	static #motor_limits(part) {
+		const card = Models.card(this.types[part.type].model);
+		const limits = [];
+		const element = card.motor.pole_pairs ? Field.suffix : ".W";
+		for (let window = card.heat.winding_time / 8; window < 8 * card.heat.motor_time; window *= 2) limits.push({
+			what: "winding's heat", unit: "watt", read: { element: element, quantity: "second" }, way: 1, max: this.#hottest(card) / this.#heat_share(card.heat, window), window: window,
+			say: (value, steady) => "Its winding made " + Units.format(value, "watt", 3) + " of heat " + (steady ? "from the start" : "for " + Units.format(window, "second", 3)) + this.#heat_words(card, value)
+		});
+		return limits;
 	}
 
 	// The leads of one changeover contact, from its common's terminal: its normally closed one follows it, then its normally open one.
@@ -2457,7 +3013,7 @@ class Parts {
 		for (let index = 0; index < definition.terminals.length; index++) pins.push("pin " + index);
 		const list = [];
 		for (const element of definition.elements(part, pins)) {
-			const ways = element.kind === "bjt" || element.kind === "mosfet" ? [[0, "current", 1], [1, "second", 1], [2, "current", -1], [2, "second", -1]] : [[0, "current", 1], [1, "current", -1]];
+			const ways = ["bjt", "mosfet", "driver_input", "half_bridge"].includes(element.kind) ? [[0, "current", 1], [1, "second", 1], [2, "current", -1], [2, "second", -1]] : [[0, "current", 1], [1, "current", -1]];
 			const flows = [];
 			for (const [place, quantity, sign] of ways) {
 				const terminal = pins.indexOf(element.nodes[place]);

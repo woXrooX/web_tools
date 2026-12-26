@@ -39,6 +39,10 @@
 	Relays (roadmap step 4.6): an armature moves when its coil's current passes a threshold. A DC solution moves the
 	armatures and is solved again until none moves (#settle); in a transient, the step inside which one starts to move
 	is solved again to end there (#event), and its accept makes that a breakpoint.
+	Motors (roadmap step 4.9, Motors.js): a rotor stands or turns, a state that changes in the same ways. At DC it turns at
+	its steady speed; one that has none starts a run at rest. A stepper's stands there where its torque is 0 (step 4.11).
+	Motor drivers (roadmap step 4.10, Drivers.js): an input reads high or low, a state too, and moves its half-bridges after
+	their delays, or at once at DC.
 	A run's start may hold an inner node of a part (Hold in Devices.js, roadmap step 4.8), as SPICE's .ic does.
 
 	Logic (roadmap steps 6.3 and 6.5): a netlist with logic has the gate-level engine run beside this one, joined by the
@@ -80,12 +84,12 @@ class Engine {
 	static defaults = { reltol: 1e-3, vntol: 1e-6, abstol: 1e-12, chgtol: 1e-14, gmin: 1e-12, trtol: 7, itl1: 100, itl2: 50, itl4: 10, dc_method: "auto", solver: "sparse" };
 
 	// The values of each kind of element that can change while it runs (set_values, changes) and between the points of a DC sweep (Curves.js); anything else about an element is its structure.
-	static value_keys = { resistor: ["resistance"], track: ["resistance"], capacitor: ["capacitance"], inductor: ["inductance"], source: ["waveform", "resistance"], supply: ["voltage", "current"], switch: ["closed"], contact: ["closed", "seed"], coil: [], hold: [], timing: [], diode: [], controlled: ["gain"], behavioral: [], bjt: [], mosfet: [], logic_input: [], logic_output: ["output"] };
+	static value_keys = { resistor: ["resistance"], track: ["resistance"], capacitor: ["capacitance"], inductor: ["inductance"], source: ["waveform", "resistance"], supply: ["voltage", "current"], switch: ["closed"], contact: ["closed", "seed"], coil: [], hold: [], timing: [], winding: [], rotor: ["inertia", "brake", "weight"], field: [], driver_input: [], half_bridge: [], diode: [], controlled: ["gain"], behavioral: [], bjt: [], mosfet: [], logic_input: [], logic_output: ["output"] };
 
 	// What else, beside its nodes, makes an element another circuit when it changes (changes): a model, and what a controlled or behavioral source reads and sets (roadmap steps 4.2 and 4.3).
-	static structure_keys = { coil: ["resistance", "inductance", "inductance_operated", "operate_current", "release_current", "operate_delay", "release_delay"], contact: ["resistance", "insulation", "bounce", "coil", "when"], diode: ["model"], bjt: ["model"], mosfet: ["model"], controlled: ["output", "input", "sense", "ideal"], behavioral: ["output", "program"], logic_input: ["capacitance", "levels"], logic_output: ["net"] };
+	static structure_keys = { coil: ["resistance", "inductance", "inductance_operated", "operate_current", "release_current", "operate_delay", "release_delay"], contact: ["resistance", "insulation", "bounce", "coil", "when"], winding: ["resistance", "inductance", "rotor", "phase"], rotor: ["constant", "friction", "pole_pairs", "detent"], field: ["rotor"], driver_input: ["role", "driver"], half_bridge: ["data", "enable", "driver"], diode: ["model"], bjt: ["model"], mosfet: ["model"], controlled: ["output", "input", "sense", "ideal"], behavioral: ["output", "program"], logic_input: ["capacitance", "levels"], logic_output: ["net"] };
 
-	static #kinds = { resistor: Resistor, track: Track, capacitor: Capacitor, inductor: Inductor, source: Source, supply: Supply, switch: Switch, contact: Contact, coil: Coil, hold: Hold, timing: Timing, diode: Diode, controlled: Controlled, behavioral: Behavioral, bjt: Bjt, mosfet: Mosfet, logic_input: LogicInput, logic_output: LogicOutput };
+	static #kinds = { resistor: Resistor, track: Track, capacitor: Capacitor, inductor: Inductor, source: Source, supply: Supply, switch: Switch, contact: Contact, coil: Coil, hold: Hold, timing: Timing, winding: Winding, rotor: Rotor, field: Field, driver_input: DriverInput, half_bridge: HalfBridge, diode: Diode, controlled: Controlled, behavioral: Behavioral, bjt: Bjt, mosfet: Mosfet, logic_input: LogicInput, logic_output: LogicOutput };
 
 	// How many rounds a DC solution gives relays to settle (#settle): enough for a chain of that many, each moving the next.
 	static #settle_rounds = 20;
@@ -159,7 +163,7 @@ class Engine {
 	static has_branch(element) {
 		if (element.kind === "source") return element.type === "voltage";
 		if (element.kind === "controlled" || element.kind === "behavioral") return element.output === "voltage";
-		return ["inductor", "switch", "contact", "coil", "track", "supply"].includes(element.kind);
+		return ["inductor", "switch", "contact", "coil", "winding", "track", "supply"].includes(element.kind);
 	}
 
 
@@ -462,6 +466,8 @@ class Engine {
 		else if (!result.ok) return this.#fail(this.#singular_message(result.unknown), result.unknown);
 		const settled = this.#settle(false);
 		if (!settled.ok) return settled;
+		for (const device of this.devices)
+			if (device instanceof Rotor && device.adrift) return this.#fail(device.unsteady);
 		for (const device of this.devices)
 			if (device.sweep_accept) device.sweep_accept();
 		return { ok: true };
@@ -779,7 +785,9 @@ class Engine {
 		Relays at a DC solution (roadmap step 4.6): one whose coil's current moves its armature is moved, contacts and
 		all, and the circuit solved again, until none moves. In a sweep each starts where the point before left it, so
 		a sweep up and one down differ, as a relay's do; relays that keep moving each other stay as the last round
-		left them. only_operate: at a run's start (Coil.settle). The logic takes its turns the same way (Coupling.settle),
+		left them. only_operate: at a run's start (Coil.settle). A motor's rotor stands or turns in the same way (roadmap
+		step 4.9), and one with no steady speed goes back to rest (Rotor.strand); a motor driver's inputs move its outputs
+		(step 4.10). The logic takes its turns too (Coupling.settle),
 		afresh at every point of a sweep. Returns { ok: true } or a failure.
 	*/
 	#settle(only_operate) {
@@ -787,16 +795,36 @@ class Engine {
 		for (let round = 0; round < rounds; round++) {
 			let moved = false;
 			for (const device of round < Engine.#settle_rounds ? this.devices : [])
-				if (device instanceof Coil && device.settle(this, only_operate)) moved = true;
+				if ((device instanceof Coil || device instanceof Rotor || device instanceof Field || device instanceof DriverInput) && device.settle(this, only_operate)) moved = true;
 			if (this.coupling && this.coupling.settle(this)) moved = true;
 			if (this.coupling && this.coupling.failure) return this.#fail(this.coupling.failure.message);
 			if (!moved) break;
-			let result = this.#newton(this.options.itl1);
-			if (!result.ok && !result.singular) result = this.#gmin_stepping();
-			if (!result.ok && !result.singular) result = this.#source_stepping();
-			if (!result.ok) return this.#fail(result.singular ? this.#singular_message(result.unknown) : "No DC operating point: Newton-Raphson did not converge after " + (this.coupling ? "a relay moved or an output of the logic changed." : "a relay moved."), result.unknown);
+			const before = this.solution.slice();
+			let result = this.#solve_again();
+			if (!result.ok && this.#strand()) {
+				this.solution.set(before);
+				this.#sync();
+				result = this.#solve_again();
+			}
+			if (!result.ok) return this.#fail(result.singular ? this.#singular_message(result.unknown) : "No DC operating point: Newton-Raphson did not converge after a relay moved or a motor started or stopped" + (this.coupling ? ", or an output of the logic changed." : '.'), result.unknown);
 		}
 		return { ok: true };
+	}
+
+	// The DC solution from the present one, after a state changed (#settle).
+	#solve_again() {
+		let result = this.#newton(this.options.itl1);
+		if (!result.ok && !result.singular) result = this.#gmin_stepping();
+		if (!result.ok && !result.singular) result = this.#source_stepping();
+		return result;
+	}
+
+	// Every rotor that turned in a solution that failed goes back to rest (Rotor.strand); whether any did.
+	#strand() {
+		let stranded = false;
+		for (const device of this.devices)
+			if (device instanceof Rotor && device.strand()) stranded = true;
+		return stranded;
 	}
 
 	// The earliest time any device asks a retry of the step just solved to end at (event), or Infinity.

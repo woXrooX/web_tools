@@ -24,7 +24,8 @@
 	A bench instrument's display (roadmap step 3.2) is a line of its own under its caption (layout.display): the text
 	Parts.display gives for the latest reading (a meter's reading, a supply's voltage, current and mode), in the
 	monospace font on the well colour inside a line_strong border, as an instrument's display window. With no reading
-	(before the first snapshot, or a part left out) it shows nothing.
+	(before the first snapshot, or a part left out) it shows nothing. A motor has such a line too (roadmap step 4.9): its speed, or
+	a stepper's angle and the steps it has lost; and its symbol has a mark on its shaft that turns as computed (Shafts.js).
 
 	Adjust and measure (roadmap step 2.6): a wiper's handle is its upright line from the track to its bend, found by
 	wiper_at for a drag. With Voltages on, every wire is drawn in its net's voltage's colour (scene.voltage_scale;
@@ -32,7 +33,7 @@
 	(Parts.types[type].leads), with the current into that terminal.
 
 	Probes (roadmap step 3.1; Camera.js draws them): a voltage probe is on its grid point, a current probe on its part's lead
-	(Parts.lead_clip), a power probe in the middle of its part (Parts.middle). probe_at finds each where it is drawn, either
+	(Parts.lead_clip), a power probe in the middle of its part (Parts.middle), one of a motor's shaft on its rim (Circuit.shaft_place). probe_at finds each where it is drawn, either
 	end of a probe between two points. With the probe tool, the editor's preview shows where a drag would put a probe
 	between two points (between) and the lead a tap would clip a current probe on (clip).
 

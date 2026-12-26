@@ -189,10 +189,11 @@ function tests(lookup) {
 			run: () => {
 				const checks = [];
 				const wanted = {
-					add: "14 25 E0 F0 1C 0E", count: "E0 28 74 60 38 E0 80 64 01", fibonacci: "50 4C 51 E0 4D 2C 70 4E 1D 4C 1E 63 00 00 00", multiply: "1E 2C 4E 1D 3B 4D 88 60 1E E0 F0 01 07 06 00"
+					add: "14 25 E0 F0 1C 0E", count: "E0 28 74 60 38 E0 80 64 01", fibonacci: "50 4C 51 E0 4D 2C 70 4E 1D 4C 1E 63 00 00 00", multiply: "1E 2C 4E 1D 3B 4D 88 60 1E E0 F0 01 07 06 00",
+					full_steps: "5A E0 56 E0 55 E0 59 E0 60", half_steps: "5A E0 52 E0 56 E0 54 E0 55 E0 51 E0 59 E0 58 E0"
 				};
 				for (const { id, name, text } of computer.programs) checks.push(same(name, words_of(text), wanted[id]));
-				checks.push(same("How many", computer.programs.length, 4));
+				checks.push(same("How many", computer.programs.length, 6));
 				return checks;
 			}
 		},

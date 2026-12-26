@@ -19,7 +19,8 @@
 	CSV (csv, read_csv): a header of the column names, then one line per accepted time point, every number in its SI
 	unit as JavaScript writes the shortest text that reads back as the same number, so a file read back equals the
 	data to the bit; an empty field where a probe read nothing.
-	Ticks (ticks, nice_range): round steps of 1, 2 or 5 times a power of ten, for the axes and for autoscale.
+	Ticks (ticks, nice_range): round steps of 1, 2 or 5 times a power of ten, for the axes and for autoscale. Traces that
+	are read against each other get one range (together).
 */
 class Waveform {
 	/////////////////////////// Static
@@ -231,6 +232,23 @@ class Waveform {
 		const pad = (high - low) * 0.06;
 		const step = this.step((high - low) / 10);
 		return { low: Math.floor((low - pad) / step) * step, high: Math.ceil((high + pad) / step) * step };
+	}
+
+	/*
+		What each of traces, [{ scale }], shows, extents: [{ low, high }], null for nothing; with that of all the others on its scale, for
+		those that name one. So nice_range gives these one range, and where two of them meet, their values are the same.
+	*/
+	static together(traces, extents) {
+		const scales = new Map();
+		for (const [index, { scale }] of traces.entries()) {
+			const extent = extents[index];
+			if (!scale || !extent) continue;
+			const others = scales.get(scale) || extent;
+			scales.set(scale, { low: Math.min(others.low, extent.low), high: Math.max(others.high, extent.high) });
+		}
+		const joined = [];
+		for (const [index, { scale }] of traces.entries()) joined.push(scales.get(scale) || extents[index]);
+		return joined;
 	}
 
 	/*

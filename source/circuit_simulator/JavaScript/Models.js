@@ -19,8 +19,8 @@
 
 	MOSFETs (roadmap step 4.4), the 7805 (step 4.7) and the TLC555 (step 4.8) are circuits written out here with their
 	numbers (circuit, subcircuit), which Spice.js reads as it reads a file. start names the inner node, and its voltage,
-	that a run's start holds. A real switch's or relay's card (step 4.6) and a battery's (step 4.7) hold only their
-	datasheet's numbers: contact, coil, battery. Gate-level parts (steps 6.3 and 6.5) share one card, logic, of the 74HC family:
+	that a run's start holds. A real switch's or relay's card (step 4.6), a battery's (step 4.7) and a motor's (step 4.9) hold only their
+	datasheet's numbers: contact, coil, battery, motor. Gate-level parts (steps 6.3 and 6.5) share one card, logic, of the 74HC family:
 	the times, levels, output voltages and ratings of its chips' datasheets, each with the chip it is from.
 
 	Adding a part: copy its model from the manufacturer's file, name the file and its revision in source, and take its
@@ -760,8 +760,94 @@ class Models {
 	};
 
 	/*
-		Chips (roadmap steps 4.7 and 4.8): a macromodel written out (circuit), its pins in the order of its type's
+		Motors (roadmap steps 4.9 and 4.11): the numbers of the datasheet for the equations of Motors.js, in SI units. motor: its winding's
+		resistance (Ω) and inductance (H); its constant, one number for the torque of a current (N·m/A) and the voltage of a speed
+		(V·s/rad); its rotor's inertia (kg·m²); and the current it takes with nothing on its shaft, which times the constant is its
+		friction. heat: its thermal resistances (K/W), from the winding to the housing and from there to the air, and how long the
+		winding and then the whole motor take to warm (s), which with the current it stands for good say how long it stands more
+		(Parts.js). motor_speed, among its ratings, is no absolute maximum: above it its brushes wear faster.
+		A stepper has two such windings. Its constant is the most that one has, where its sine is 1: the amplitude of the voltage that it makes at
+		1000 steps a second, over the radians of these steps. pole_pairs: a fourth of the full steps in a turn, over 1. detent: the torque
+		of its magnet alone (N·m). No friction is given.
+	*/
+	static motors = {
+		"110043": {
+			name: "A-max 16, 6 V",
+			kind: "Brushed DC motor, 6 V, 2 W, 16 mm across",
+			source: "maxon A-max 16, precious metal brushes, 2 W, part 110043, catalogue page 171 of February 2025 and https://www.maxongroup.com/maxon/view/product/110043: terminal resistance 8.3 Ω, terminal inductance 0.306 mH, torque constant 5.57 mNm/A, rotor inertia 0.868 gcm², no-load current 13.9 mA at 6 V. Its equations and what these numbers mean: maxon, Motor Data and Operating Ranges of maxon DC motors, 2010",
+			licence: "No SPICE model or file: only the datasheet's numbers",
+			motor: { resistance: 8.3, inductance: 0.306e-3, constant: 5.57e-3, inertia: 0.868e-7, no_load_current: 13.9e-3 },
+			heat: { housing_air: 29.8, winding_housing: 5.5, winding_time: 3.55, motor_time: 165 },
+			about: [
+				["Its winding is ", { value: 8.3, unit: "ohm" }, " in series with ", { value: 0.306e-3, unit: "henry" }, ". Each ampere in it makes ", { value: 5.57e-3, unit: "newton_meter" }, " of torque, and as the shaft turns the winding makes a voltage of its own against the current, its back-EMF, by the same number: ", { value: 5.57e-3, unit: "volt" }, " for each radian a second."],
+				["So at a standstill only the winding's resistance limits the current, to ", { value: 0.723, unit: "ampere" }, " at ", { value: 6, unit: "volt" }, ". As it speeds up, the current falls to what its friction and its load need."],
+				["Its friction is the torque of its no-load current, ", { value: 13.9e-3, unit: "ampere" }, ": the same at every speed, and at a standstill it holds the shaft against up to that much."],
+				"A run starts as if the circuit had been on for ever, so a motor that has a supply then turns at its steady speed already. To see one start, switch it on while the circuit runs, with a switch, a transistor or a pulse. One without a steady speed starts at rest.",
+				["Past ", { value: 0.408, unit: "ampere" }, ", the current it stands for good, its winding overheats after a time that comes from its thermal resistances and time constants: the more current, the sooner."],
+				["Above ", { value: 19000, unit: "rpm" }, " its brushes wear faster, and the tool warns. Not modeled: the ripple and the sparks of its brushes, friction that changes with speed, and its winding's resistance, which rises as it warms, so that a warm one turns slower under a load."]
+			],
+			ratings: {
+				source: "Same datasheet: nominal current and nominal torque, the most it takes and gives for good, 0.408 A and 2.22 mNm at an ambient temperature of 25 °C; winding temperature 85 °C at most; speed 19000 rpm at most, a recommended limit past which it wears faster; thermal resistance 29.8 K/W from its housing to the air and 5.5 K/W from its winding to its housing, thermal time constants 165 s and 3.55 s",
+				motor_current: 0.408,
+				motor_torque: 2.22e-3,
+				winding_temperature: 85,
+				motor_speed: 19000
+			},
+			temperature: {
+				source: "Same datasheet: ambient temperature −30 to +65 °C; maxon, Explanation of Terminology, November 2012: the terminal resistance is measured at 25 °C",
+				test: 25,
+				test_of: "winding",
+				min: -30,
+				max: 65,
+				nominal: null,
+				note: null
+			}
+		},
+		"AM1524-0250": {
+			name: "AM1524 0250",
+			kind: "Two-phase stepper motor, 24 steps a turn, 15 mm across",
+			source: "Faulhaber, AM1524 datasheet, 2020 edition, winding 0250, as https://static.chipdip.ru/lib/953/DOC032953285.pdf has it: phase resistance 12.5 Ω, phase inductance 6.3 mH, back-EMF amplitude 4.4 V at 1000 steps a second, step angle 15°, residual torque 0.51 mNm, rotor inertia 45·10⁻⁹ kgm². Its equations: Bodson, Chiasson, Novotnak and Rekowski, High-performance nonlinear feedback control of a permanent magnet stepper motor, IEEE Transactions on Control Systems Technology, 1993",
+			licence: "No SPICE model or file: only the datasheet's numbers",
+			motor: { resistance: 12.5, inductance: 6.3e-3, constant: 4.4 / (1000 * Math.PI / 12), inertia: 45e-9, pole_pairs: 6, detent: 0.51e-3 },
+			// What its datasheet gives for good, in both windings at once: its nominal current per phase, and its nominal voltage.
+			nominal: { current: 0.25, voltage: 3.5 },
+			heat: { housing_air: 31.6, winding_housing: 12.9, winding_time: 6, motor_time: 350 },
+			about: [
+				["Its rotor is a magnet, and the currents in its two windings say at which angle they hold it. Turning one of them round moves that angle by a full step, ", { value: 15, unit: "degree" }, "; switching one off, by half a step."],
+				["Each ampere makes up to ", { value: 16.8e-3, unit: "newton_meter" }, ", so ", { value: 0.25, unit: "ampere" }, " in both windings hold the shaft against ", { value: 5.94e-3, unit: "newton_meter" }, "; its datasheet says ", { value: 6e-3, unit: "newton_meter" }, ". Pulled more than two steps from the angle they ask for, it falls on to the next one at which the same currents hold it: it loses four steps at once."],
+				["A new current takes about ", { value: 0.5e-3, unit: "second" }, " to come up, through the winding's ", { value: 6.3e-3, unit: "henry" }, " and ", { value: 12.5, unit: "ohm" }, ", and as the shaft turns each winding makes a voltage of its own against it, up to ", { value: 4.4, unit: "volt" }, " at 1000 steps a second. So the faster the steps, the less torque, until the shaft no longer follows."],
+				["Without a current its magnet still holds the shaft against ", { value: 0.51e-3, unit: "newton_meter" }, ", at each full step where one winding alone would."],
+				"It swings into each step. Only the currents that its swings induce damp it here, since its datasheet gives no friction: a real one comes to rest sooner.",
+				["For good its datasheet gives ", { value: 0.25, unit: "ampere" }, " in both windings, or ", { value: 3.5, unit: "volt" }, " across both. By its thermal resistances, more than ", { value: 2.47, unit: "watt" }, " of heat in them brings them past ", { value: 130, unit: "celsius" }, ", the most they stand, after a time that comes from its thermal time constants: the more heat, the sooner."],
+				"Not modeled: its iron's saturation, so twice the current makes twice the torque here, where its datasheet says 1.7 times; losses in its iron; what one winding induces in the other; and its windings' resistance, which rises as they warm."
+			],
+			ratings: {
+				source: "Same datasheet: winding temperature 130 °C at most; thermal resistances 12.9 and 31.6 K/W and thermal time constants 6 and 350 s, the first of each for the winding against the housing and the second for the housing against the air, as Faulhaber's Technical Information of 2020 explains them for its DC motors",
+				winding_temperature: 130
+			},
+			temperature: {
+				source: "Same datasheet: operating temperature −35 to +70 °C, its values at 20 °C",
+				test: 20,
+				test_of: "winding",
+				min: -35,
+				max: 70,
+				nominal: null,
+				note: null
+			}
+		}
+	};
+
+	/*
+		Chips (roadmap steps 4.7, 4.8 and 4.10): a macromodel written out (circuit), its pins in the order of its type's
 		terminals. start: [an inner node, the place of a pin], what a run's operating point holds it to (Devices.js, Hold).
+
+		No maker publishes a model of the two motor drivers, so theirs are made here from their datasheets' typical values at 25 °C.
+		What is inside the L293D is not published either, so its card has its datasheet's numbers of its pins (driver) in place of a
+		circuit, and Drivers.js the equations that go through them.
+		The ULN2003A's PAIR is its datasheet's circuit of one switch. Of its transistors no number is given, so SPICE's own stand (BF = 100), and IS and RE are
+		fitted to the output's voltage at three currents and the input's current; CJC to the delays in the datasheet's test circuit; CI is
+		what is then missing of the input's capacitance, and RS what makes 1.7 V of a clamp diode at 350 mA.
+		Validation.js measures all of these values as the datasheets do.
 	*/
 	static chips = {
 		LM7805: {
@@ -907,6 +993,115 @@ class Models {
 				test: 25,
 				test_of: "ambient",
 				min: 0,
+				max: 70,
+				nominal: null,
+				note: null
+			}
+		},
+		L293D: {
+			name: "L293D",
+			kind: "Four half-bridge drivers with clamp diodes, 600 mA each",
+			source: "Texas Instruments datasheet L293x, SLRS008D, January 2016, the L293DNE: function table, input levels and currents, output and clamp voltages at 600 mA, supply currents, delays and edges. What it leaves out is from the datasheet of TI's SN754410, SLRS007C, January 2015, its replacement for the L293 with the same pins and 1 A outputs: how the voltages change with the current, given there at half of the full one too, and the delays of the enable inputs",
+			licence: "No file is copied: the numbers are the datasheets', the equations this tool's own",
+			// What its datasheets give of its pins, measured at 25 °C (Drivers.js).
+			driver: {
+				measured: 25,
+				// An input: low up to the first voltage, high from the second; the current out of a low one, by what it is for; and that into a high one, at a voltage.
+				input: { low: 1.5, high: 2.3, pull_up: { data: 3e-6, enable: 2e-6 }, leak: { voltage: 7, current: 0.2e-6 } },
+				// What an output loses at two currents: from its supply while it is high, to ground while it is low, and over a clamp diode; and how many junctions lie in that way.
+				output: {
+					source: { junctions: 2, currents: [0.3, 0.6], voltages: [1.1, 1.4] },
+					sink: { junctions: 2, currents: [0.3, 0.6], voltages: [1, 1.2] },
+					clamp: { junctions: 1, currents: [0.3, 0.6], voltages: [1.1, 1.3] }
+				},
+				// How long after its input an output changes, by what it is and what it becomes, and its edge, 10 % to 90 %.
+				delays: { low: { high: 800e-9, off: 600e-9 }, high: { low: 400e-9, off: 900e-9 }, off: { high: 700e-9, low: 400e-9 } },
+				edge: 300e-9,
+				// What both supplies give with all outputs high, low and off, and the least voltage the datasheet has them for.
+				supply: { outputs: 4, least: 4.5, logic: { high: 13e-3, low: 35e-3, off: 8e-3 }, load: { high: 14e-3, low: 2e-3, off: 2e-3 } }
+			},
+			about: [
+				"Each of its four outputs joins VCC2, the motor's supply, while its input is high, and ground while it is low, and lets go of both while its enable input is low. What its makers publish is what its pins do, not its circuit, so its pins are what is modeled.",
+				["An output loses some voltage: at ", { value: 0.6, unit: "ampere" }, " it stays ", { value: 1.4, unit: "volt" }, " under VCC2 when it is high and ", { value: 1.2, unit: "volt" }, " over ground when it is low, the datasheet's typical values, and at half of that current ", { value: 1.1, unit: "volt" }, " and ", { value: 1, unit: "volt" }, ". A motor between two of them gets that much less than VCC2, twice."],
+				["When an output lets go of a motor or a coil, one of its two clamp diodes takes over the current, to VCC2 or from ground: ", { value: 1.3, unit: "volt" }, " at ", { value: 0.6, unit: "ampere" }, '.'],
+				["An input is low up to ", { value: 1.5, unit: "volt" }, " and high from ", { value: 2.3, unit: "volt" }, ". Between them the datasheet promises nothing, and here it changes over halfway. An open input is high: a low one gives off ", { value: 3e-6, unit: "ampere" }, ", which pulls it up."],
+				["Its output goes up ", { value: 800e-9, unit: "second" }, " after its input and down ", { value: 400e-9, unit: "second" }, " after it, with edges of ", { value: 300e-9, unit: "second" }, ", the same at every supply and load."],
+				"Not modeled: its thermal shutdown, which lets go of all outputs when the chip is too hot (the tool warns past the power it stands), noise and spread from chip to chip. Past 600 mA its voltage drop goes on in a straight line, which no datasheet backs."
+			],
+			ratings: {
+				source: "Texas Instruments datasheet L293x, SLRS008D: absolute maximum ratings, 36 V on either supply, 7 V on an input, an output from −3 V to VCC2 + 3 V, 600 mA from an output for good and 1.2 A for 100 µs at most, once; its figure 1: 150 °C at most in the chip and 80 °C/W to the air without a heat sink, so (150 °C − 25 °C) / 80 °C/W",
+				driver_logic_voltage: 36,
+				driver_load_voltage: 36,
+				driver_input_voltage: 7,
+				driver_output_beyond: 3,
+				driver_output_current: 0.6,
+				driver_peak_current: 1.2,
+				driver_peak_condition: "for 100 µs at most",
+				power_without_heat_sink: 1.56
+			},
+			// The supplies it is specified for, in volts (recommended operating conditions).
+			supplies: { logic: [4.5, 7], load: [4.5, 36] },
+			temperature: {
+				source: "Same datasheet: switching characteristics at 25 °C ambient; ambient temperature 0 to 70 °C",
+				test: 25,
+				test_of: "ambient",
+				min: 0,
+				max: 70,
+				nominal: null,
+				note: null
+			}
+		},
+		ULN2003A: {
+			name: "ULN2003A",
+			kind: "Seven Darlington switches to ground, 500 mA each",
+			source: "Diodes Incorporated datasheet ULN2003A, DS35313, Rev. 10, May 2026: the circuit of one switch and its resistors, output voltages at 100, 200 and 350 mA, input current at 3.85 V, input capacitance, clamp diode at 350 mA, delays and their test circuit. Texas Instruments' datasheet of its ULN2003A, SLRS027T, gives the same values",
+			licence: "No file is copied: the circuit is the datasheet's, with values that this tool fitted to its numbers",
+			circuit: `.subckt ULN2003A B1 B2 B3 B4 B5 B6 B7 E COM C7 C6 C5 C4 C3 C2 C1
+				X1 B1 C1 E COM PAIR
+				X2 B2 C2 E COM PAIR
+				X3 B3 C3 E COM PAIR
+				X4 B4 C4 E COM PAIR
+				X5 B5 C5 E COM PAIR
+				X6 B6 C6 E COM PAIR
+				X7 B7 C7 E COM PAIR
+				.ends
+				.subckt PAIR B C E COM
+				CI B E 4.4p
+				RB B 1 2.7k
+				R1 1 2 7.2k
+				R2 2 E 3k
+				Q1 C 1 2 QFIRST
+				Q2 C 2 3 QSECOND 10
+				RE 3 E 0.92
+				DCOM C COM DCLAMP
+				DE E C DJUNCTION
+				DB E B DJUNCTION
+				.model QFIRST NPN(IS=1.1E-15 BF=100 CJC=18p TNOM=25)
+				.model QSECOND NPN(IS=1.1E-15 BF=100 TNOM=25)
+				.model DCLAMP D(IS=1.1E-15 RS=2.4 TNOM=25)
+				.model DJUNCTION D(IS=1.1E-15 TNOM=25)
+				.ends`,
+			subcircuit: "ULN2003A",
+			about: [
+				["Each of its seven outputs is pulled down to E while its input is high: the datasheet's circuit, two transistors in a row, a Darlington pair, with ", { value: 2700, unit: "ohm" }, " before the first one's base. What it switches stands between the output and a supply."],
+				["A pair needs little current, ", { value: 0.93e-3, unit: "ampere" }, " at ", { value: 3.85, unit: "volt" }, ", but it cannot pull lower than its second transistor's base: to ", { value: 0.9, unit: "volt" }, " at ", { value: 0.1, unit: "ampere" }, " and ", { value: 1.2, unit: "volt" }, " at ", { value: 0.35, unit: "ampere" }, ", the datasheet's typical values."],
+				["COM joins the clamp diodes of all seven outputs. On the supply of a motor or a coil, they carry its current when its switch opens, at ", { value: 1.7, unit: "volt" }, " for ", { value: 0.35, unit: "ampere" }, ". Left open, they do nothing, and the output's voltage jumps."],
+				["It switches ", { value: 0.25e-6, unit: "second" }, " after its input, either way, in the datasheet's test circuit."],
+				"No datasheet gives its transistors' own values: they are fitted to those numbers. Not modeled: noise, spread from chip to chip, and the current that its outputs leak while they are off."
+			],
+			ratings: {
+				source: "Texas Instruments datasheet ULN2003A, SLRS027T, absolute maximum ratings: collector-emitter voltage 50 V, clamp diode reverse voltage 50 V, input voltage 30 V, peak collector current and output clamp current 500 mA, total emitter-terminal current 2.5 A, junction temperature 150 °C, and 66.7 °C/W from junction to air in its plastic dual in-line package, so the power is (150 °C − 25 °C) / 66.7 °C/W",
+				driver_output_voltage: 50,
+				driver_input_voltage: 30,
+				driver_output_current: 0.5,
+				driver_ground_current: 2.5,
+				power: 1.87
+			},
+			temperature: {
+				source: "Same datasheet: electrical characteristics at 25 °C ambient; the ULN2003A from −40 to 70 °C",
+				test: 25,
+				test_of: "ambient",
+				min: -40,
 				max: 70,
 				nominal: null,
 				note: null
@@ -1168,7 +1363,7 @@ class Models {
 
 	// The kinds of vendor parts, each its cards by name.
 	static groups() {
-		return [this.diodes, this.transistors, this.mosfets, this.opamps, this.switches, this.batteries, this.chips];
+		return [this.diodes, this.transistors, this.mosfets, this.opamps, this.switches, this.batteries, this.motors, this.chips];
 	}
 
 	// The card of a vendor part, by the name its type gives it (Parts.js, model).

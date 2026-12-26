@@ -6,7 +6,7 @@ We build it one step at a time, in order. Each step is small enough to finish, t
 
 ## How to use this file
 
-- **Order.** Steps run top to bottom. A step names what it needs when that is not simply the steps before it. Phases 8 and 9 can move earlier if the owner wants. The motors (steps 4.9 to 4.11) were added on 2026-12-26, during Phase 7: they come after 7.6, or sooner if the owner wants, since everything they need is built.
+- **Order.** Steps run top to bottom. A step names what it needs when that is not simply the steps before it. Phases 8 and 9 can move earlier if the owner wants. The motors (steps 4.9 to 4.11) were added on 2026-12-26, during Phase 7, and built before 7.5, as the owner wanted, since everything they need was there.
 - **Status** lives only in "At a glance": `[x]` done, with the date, and `[ ]` not done. The step marked **Next** is the one being worked on.
 - **Changing the plan.** Edit this file in the same change. A dropped or declined step also goes into the protocol's DECISIONS, so nobody adds it back by accident.
 - **The rules** are in /AGENTS.md and in the protocol block at the top of the script in index.html. This file plans the work; it never overrides them.
@@ -96,9 +96,9 @@ Phase 4 · Real parts and transistors
 - [x] 4.6 Real switches and relays · 2026-12-22
 - [x] 4.7 Batteries and regulators · 2026-12-22
 - [x] 4.8 The 555 timer · 2026-12-22
-- [ ] 4.9 DC motors
-- [ ] 4.10 Motor drivers
-- [ ] 4.11 Stepper motors
+- [x] 4.9 DC motors · 2026-12-26
+- [x] 4.10 Motor drivers · 2026-12-26
+- [x] 4.11 Stepper motors · 2026-12-26
 
 Phase 5 · The breadboard
 

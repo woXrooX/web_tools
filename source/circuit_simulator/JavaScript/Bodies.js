@@ -12,6 +12,7 @@
 
 	What moves: a push button's plunger, down while it is held; the slide switch's actuator, which travels 1.6 mm (WS-SLTV) and is
 	drawn on the side of the pin that its middle one is connected to; and the knob, which turns 280° from end to end (Bourns 3386, nominal), clockwise toward end 3.
+	A motor's shaft turns as it is computed to, as far as the screen can follow (Shafts.js), with a strip of tape on it to see it by.
 	An LED glows with its computed current as its symbol does (Parts.glow). A damaged part (roadmap step 5.3) is scorched and cracked.
 */
 class Bodies {
@@ -53,6 +54,7 @@ class Bodies {
 		knob: (...given) => Bodies.#knob(...given),
 		slide: (...given) => Bodies.#slide(...given),
 		battery: (...given) => Bodies.#battery(...given),
+		motor: (...given) => Bodies.#motor(...given),
 		box: (...given) => Bodies.#box(...given)
 	};
 
@@ -86,7 +88,7 @@ class Bodies {
 		const height = entry.mount === "bent" ? form.diameter : form.height;
 		context.beginPath();
 		if (!flat) context.arc(0, 0, form.diameter / 2 + grow, 0, 2 * Math.PI);
-		else if (["can", "drum", "led", "to_18"].includes(entry.kind) || entry.look === "coin") context.arc(0, 0, width / 2 + grow, 0, 2 * Math.PI);
+		else if (["can", "drum", "led", "to_18", "motor"].includes(entry.kind) || entry.look === "coin") context.arc(0, 0, width / 2 + grow, 0, 2 * Math.PI);
 		else if (entry.kind === "led_adapter") this.#rounded(context, -2.5 - grow, -1.7 - grow, 5 + 2 * grow, 3.4 + 2 * grow, 0.4 + grow);
 		else this.#rounded(context, -width / 2 - grow, -height / 2 - grow, width + 2 * grow, height + 2 * grow, 0.4 + grow);
 	}
@@ -578,6 +580,53 @@ class Bodies {
 		this.#print(context, "9 V", -8, 0, 8.5, state);
 		this.#print(context, '+', half - 8.5, -6.35, 6, state);
 		this.#print(context, '−', half - 8.5, 6.35, 6, state);
+	}
+
+	// A motor from its shaft's end: its housing, its bearing, and its shaft with the strip of tape (Packages.js), which turns clockwise as it runs forwards; or where it turns too fast to be drawn, the ring that the tape blurs into.
+	static #motor(context, form, part, state) {
+		const radius = form.width / 2;
+		const face = context.createLinearGradient(-radius, -radius, radius, radius);
+		face.addColorStop(0, this.#paint.metal_light);
+		face.addColorStop(1, this.#paint.metal_dark);
+		context.beginPath();
+		context.arc(0, 0, radius, 0, 2 * Math.PI);
+		context.fillStyle = face;
+		context.fill();
+		context.stroke();
+		context.beginPath();
+		context.arc(0, 0, radius * 0.86, 0, 2 * Math.PI);
+		context.strokeStyle = "rgba(0, 0, 0, 0.25)";
+		context.stroke();
+		context.beginPath();
+		context.arc(0, 0, radius * 0.3, 0, 2 * Math.PI);
+		context.fillStyle = this.#paint.gold;
+		context.fill();
+		context.strokeStyle = this.#paint.edge;
+		context.stroke();
+		const view = state.reading ? state.reading.view : null;
+		if (view && view.fast) {
+			context.save();
+			context.globalAlpha = 0.35;
+			context.beginPath();
+			context.arc(0, 0, radius * 0.72, 0, 2 * Math.PI);
+			context.fillStyle = this.#paint.red;
+			context.fill();
+			context.restore();
+		}
+		else if (view) {
+			context.save();
+			context.rotate(view.angle);
+			this.#rounded(context, -0.9, -radius * 0.72, 1.8, radius * 0.72 + 0.9, 0.2);
+			context.fillStyle = this.#paint.red;
+			context.fill();
+			context.stroke();
+			context.restore();
+		}
+		context.beginPath();
+		context.arc(0, 0, form.shaft / 2, 0, 2 * Math.PI);
+		context.fillStyle = this.#paint.metal_light;
+		context.fill();
+		context.stroke();
 	}
 
 	// A source or an instrument: its name, and on its screen what it shows (Parts.display; screen, LogicParts.js) or its value.

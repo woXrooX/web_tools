@@ -81,10 +81,13 @@ function tests(lookup) {
 	const drives = {
 		npn_2n3904: [2, 5, 0], npn_2n2222a: [2, 5, 0], pnp_2n3906: [-2, -5, 0],
 		relay_g5v2: [10, 0, 5, 1, 0, 6, 2, 0],
+		motor_amax16: [40, 0],
+		stepper_am1524: [40, 0, -30, 0],
 		zener_1n4733a: [0, 50],
 		nmos_2n7000: [5, 5, 0], nmos_bs170: [5, 5, 0], pmos_bs250: [-6, -5, 0],
 		opamp_ideal: [1, 0, 5], opamp_lm741: [0.0005, 0, 15, -15, 1],
 		regulator_7805: [12, 0, 1], timer_tlc555: [0, 1, 2, 5, 3, 1, 3, 9],
+		driver_l293d: [5, 5, 2, 0, 3, 0, 9, 5, 5, 8, 1, 0, 6], driver_uln2003a: [5, 0, 3, 0, 5, 0, 0, 0, 12, 3, 6, 9, 12, 5, 8, 10],
 		vcvs: [0.3, 0.1, 1, 0], vccs: [0.3, 0.1, 1, 0], cccs: [0.3, 0.1, 1, 0], ccvs: [0.3, 0.1, 1, 0]
 	};
 	const bench = (type) => {

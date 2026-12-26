@@ -92,8 +92,9 @@
 	Default []. Since version 7.
 	wires: a list of { id, points }. id: text, unique; default W and the next free number. points: two or more [x, y] integers, joined by straight segments. Repeated points, and points in the middle of a straight run, are dropped.
 	probes: a list of probes, each a quantity the scope draws (roadmap step 3.1). id: text, unique; default P and the
-	next free number. kind: "voltage" (the default; Save leaves it out), "current" or "power". Since version 4:
-	before it, every probe was a voltage probe.
+	next free number. kind: "voltage" (the default; Save leaves it out), "current" or "power", or for a motor "speed", "torque" or
+	"angle", and for a stepper motor "asked_angle" too. Since version 4: before it, every probe was a voltage probe. A motor's (roadmap steps
+	4.9 and 4.11) need no new version, as a new type does not: a reader that does not know them leaves them out, with a note.
 	A voltage probe has x and y, integers: a grid point, whose net's voltage it reads, from ground. A point on a wire
 	reads that wire's net, at its ends, its corners or anywhere along a segment (probe_key). With reference, an [x, y]
 	of integers, it reads the voltage from the net at reference to its own instead, V(x, y) - V(reference), as a
@@ -101,7 +102,11 @@
 	A current probe, a clip on a part's lead, has part, the part's id, and terminal, which lead: its terminal counted
 	from 1 (default 1). It reads the current into the part at that terminal, in amperes, as the part's panel does.
 	A power probe has part: the power the part absorbs, in watts, negative while it delivers power (Devices.js).
-	A current or power probe goes with its part: one whose part is not in the circuit is left out, with a note.
+	A speed, torque or angle probe has part, a motor (roadmap step 4.9): its shaft's speed in rpm, the torque that its current makes in N·m,
+	before friction and load, or its angle in degrees from the start of the run. An asked_angle probe has part, a stepper motor (step 4.11): the
+	angle at which its currents alone would hold it, counted from there too. All are positive forwards, the way a current into a motor's + turns
+	it, and one that moves from winding A to B a stepper.
+	A probe of any kind but voltage goes with its part: one whose part is not in the circuit, or has no shaft for it to read, is left out, with a note.
 	A probe inside an instance of a block (roadmap step 6.1) has path, the instance's id, or for one inside another their
 	ids joined by dots, "X1.X2": its x and y are then on that block's sheet, and its part is there. read also takes the
 	path before the part's id, "part": "X1.R2". A probe whose path names no instance is left out, with a note. Left out
@@ -248,8 +253,13 @@ class Circuit {
 	static version = 8;
 
 	// What a probe can read (roadmap step 3.1; see the format above), and the unit of each.
-	static probe_kinds = ["voltage", "current", "power"];
-	static probe_units = { voltage: "volt", current: "ampere", power: "watt" };
+	static probe_kinds = ["voltage", "current", "power", "speed", "torque", "angle", "asked_angle"];
+	static probe_units = { voltage: "volt", current: "ampere", power: "watt", speed: "rpm", torque: "newton_meter", angle: "degree", asked_angle: "degree" };
+
+	// Where the marks of a motor's probes are (roadmap step 4.9), from its middle, where its power's is, while it is not turned: apart, so that all four can be told and tapped, and on the side away from its caption. In grid squares.
+	static #shaft_places = { speed: [0.64, 0.64], torque: [0, 0.9], angle: [-0.64, 0.64] };
+	// A stepper's (roadmap step 4.11), whose winding A is at its left.
+	static #stepper_places = { angle: [0.45, -0.78], asked_angle: [0.45, 0.78], speed: [0.9, 0], torque: [-0.45, 0.78] };
 
 	// How many parts a warning names one by one (undriven_warning).
 	static #listed_limit = 5;
@@ -286,6 +296,10 @@ class Circuit {
 		{ id: "transistors", name: "Transistor amplifier and switch", about: "A 2N3904 as a common-emitter amplifier: AMP rests at 5.67 V and turns 2 mV at IN into about 0.44 V each way, upside down, a gain of about 220. A 2N2222A as a switch: 5 V through 1 kΩ into its base brings its collector, SW, down to about 40 mV, and the red LED carries 20.1 mA. Select a transistor for its currents and its manufacturer's model and ratings.", build: () => Circuit.#transistor_example() },
 		{ id: "cmos", name: "CMOS inverter and NAND gate", about: "Logic from pairs of a P-channel BS250 and an N-channel BS170 on 5 V, fed A, 1 kHz, and B, 500 Hz. Left, an inverter: OUT (P3) is A upside down. Right, a NAND gate: P4 is low only while A and B are both high. One transistor of each pair is always off, so at rest the whole circuit draws less than 1 µA from V1; it takes current, tens of milliamperes for some nanoseconds, only when an output switches and charges its 100 pF.", build: () => Circuit.#cmos_example() },
 		{ id: "relay", name: "Relay and a bouncing button", about: "A 5 V relay, K1, whose coil a BS170 switches, with a 1N4001 across it. The coil's current (P2) takes a few milliseconds to rise, and when Q1 lets go it flows on through D1, so K1 lets go only 3.7 ms later. K1's contact lights the red LED at rest and the green one operated. S1 is a real push button, Omron's B3F-1000, with a 10 kΩ pull-up: while the circuit runs, hold it and look at P3, its net KEY: it bounces for up to 5 ms, both ways.", build: () => Circuit.#relay_example() },
+		{ id: "motor", name: "DC motor and a transistor", about: "S1 and a 2N2222A switch maxon's 6 V motor M1. It starts with 0.63 A, which only its winding's 8.3 Ω and the transistor limit; as it speeds up, the voltage it makes itself, its back-EMF, leaves less and less, down to 104 mA at 8600 rpm, against a brake of 0.5 mN·m. Switched off, its winding's current goes on through D1, one diode drop above the supply, and the motor coasts. Change its brake, its weight and its inertia in its panel while it runs, or sweep its brake torque (Sweep, at the bottom right) for its speed against its torque. A slow 1N4001 in D1's place conducts on after its current should have ended, and the winding then swings Q1's collector below ground, past what its base stands.", build: () => Circuit.#motor_example() },
+		{ id: "h_bridge", name: "H-bridge: both ways, and a brake", about: "Four 2N2222A let M1 turn both ways. S1 and S4 turn it forwards, at 8800 rpm, S2 and S3 backwards: its voltage (P1), its current (P2) and its speed (P3) change sign. With all four open it coasts for a second. S2 and S4 join its two ends, and the voltage it makes itself, its back-EMF, drives up to 0.45 A through it against its turning: it stands after 0.11 s. As it starts, Q1 keeps 1.2 V and Q4 0.6 V of the 6 V. S1 and S2 together are a short: PS1 limits it to 1 A, and Q1 and Q2 do not stand that. Turned back at full speed M1 takes nearly 1 A, since its own voltage adds to the supply's, and Q2 and Q3 are damaged: brake it first.", build: () => Circuit.#h_bridge_example() },
+		{ id: "motor_speed", name: "Motor speed by pulse width", about: "An L293D, U1, has four half-bridges on one chip, each an upper and a lower transistor with their diodes: two of them drive M1, as an H-bridge does. FG1 pulses one, at 1A, 500 times a second. During a pulse M1 gets 4.2 V (P1). Between two both its ends are low, and the voltage it makes itself sends a current back through U1 (P2), which brakes it a little. Its shaft is too heavy to follow either, so it turns at 4960 rpm (P3), within 1 %. Select FG1 and set its pulse width: 1.5 ms of the 2 ms give 6260 rpm, 0.5 ms 3660 rpm. Close S1, and 2A is high: M1 gets its voltage between the pulses, the other way round, and at 1 ms it turns backwards as fast.", build: () => Circuit.#motor_speed_example() },
+		{ id: "stepper", name: "Stepper motor and its sequence", about: "The two flip-flops of a 74LS107A pass through four states, which a 74LS86 orders, and an L293D sends each state's currents through the two windings of M1, a Faulhaber AM1524. Open S2, and each clock turns it by 15°, ten times a second, drawn five times slower: P1 is the angle that the currents ask for and P2 the one it has, which swings 6.5° past each step. S1 turns it back. From a standstill it keeps up with 800 steps a second, not with 900: then, or against a brake of 4.5 mN·m, it loses steps, four at a time.", build: () => Circuit.#stepper_example() },
 		{ id: "regulator", name: "Batteries and a 5 V regulator", about: "A fresh 9 V battery, BT1, feeds a 7805, U1. Close S1: the load takes 340 mA in place of 111 mA from the battery, whose internal resistance drops IN (P1) from 9.40 V to 8.99 V, while OUT (P2) stays at 5.00 V. On the right four AA cells give 6.31 V (P3), too little for U2, which needs about 2 V more than its 5 V: its output (P4) falls to 4.66 V. The batteries stay fresh: their discharge is not modeled.", build: () => Circuit.#regulator_example() },
 		{ id: "astable", name: "555 timer: an oscillator", about: "A TLC555 as its datasheet's astable circuit: C1 charges through R1 and R2 to 2/3 of 5 V and empties through R2 to 1/3 (P2), again and again, and the output (P1) lights D1 while it is low. Select U1 and run: its panel puts its frequency, duty cycle and high time beside what the datasheet's formulas give, 687.1 Hz, 52.38 % and 762.3 µs, with the difference.", build: () => Circuit.#astable_example() },
 		{ id: "monostable", name: "555 timer: one pulse", about: "A TLC555 as its datasheet's monostable circuit: each time V2 pulls TRIG (P1) low, C1 charges through R1 (P2) and the output (P3) stays high until it reaches 2/3 of 5 V, then U1 empties it. Select U1 and run: its high time stands beside the datasheet's 1.1 R C, 1.1 ms.", build: () => Circuit.#monostable_example() },
@@ -302,6 +316,7 @@ class Circuit {
 		{ id: "chips", name: "74-series chips on a breadboard", about: "A TLC555 clocks a 74LS161A counter twice a second, and a 74LS245 bus driver lights the LEDs of its bits, the lowest on the right. The counter starts unknown, X, as a real one does: press S1 to clear it, and it counts. The chips run from their datasheets' function tables, times and currents, the timer from its circuit.", build: () => Circuit.#chips_example() },
 		{ id: "eeprom", name: "Digits in an EEPROM", about: "A 74LS161A counts, and its count is the address of a 28C16 EEPROM, whose words light the segments of a display: at address 3 is 4F, the 3. Select X2 and press Open it, under Memory: a hex grid shows its words, with a frame around the one that it reads. Type another over one, and the display follows.", build: () => Circuit.#eeprom_example() },
 		{ id: "computer", name: "Reference computer", about: "An 8-bit computer of nine modules, each a block of 74-series chips: SAP-1's architecture, by Malvino and Brown. Its memory holds a program that shows the Fibonacci numbers; Program, under ⋯, has others.", build: () => ComputerCircuits.blocks() },
+		{ id: "computer_stepper", name: "Reference computer turns a stepper", about: "The reference computer, one block here, runs a program of nine words that shows 10, 6, 5 and 9 again and again. The lower four bits of each go through an L293D to the ends of M1's two windings, so every number turns M1 by 15°, twice a second at 20 Hz. Program has another one for half steps, under Examples.", build: () => ComputerCircuits.stepper() },
 		{ id: "computer_boards", name: "Reference computer on breadboards", about: "The same computer as you would build it: its chips on 15 BB830 breadboards, with every jumper.", build: () => ComputerBoards.build() },
 		{ id: "levels", name: "Transistors and gate level, side by side", about: "One pulse goes through two equal rows of four CMOS inverters into 50 pF. The upper row is simulated as its eight MOSFETs; the lower one at the gate level, each gate from the timing tables that were measured from those MOSFETs. From P1 to the end of the row an edge takes 60.8 ns through the transistors, either way; through the tables it takes 61.3 ns rising and 60.6 ns falling. Select a gate: Runs as, in its panel, switches it between the two, and Measure it shows its tables.", build: () => Circuit.#levels_example() },
 		{ id: "flipflop", name: "Flip-flop of MOSFETs as switches", about: "A D flip-flop of four transmission gates and six inverters: 28 MOSFETs, which run as switches, each on with a resistance of its own, or off. Hold S1 to make D a 1: when the clock (P2) next rises, twice a second, Q (P3) takes it, 71 ns after the edge, and lights the LED with 9.4 mA. Let go, and at the next rise Q falls, after 52 ns. As transistors it takes 72 ns and 53 ns: Runs as, in X1's panel, switches between the two. Until the clock's first rise nothing says what Q is, so it is X. Double-tap X1 and then an inverter in it: a transistor's panel says whether its channel is on.", build: () => Circuit.#flipflop_example() },
@@ -854,6 +869,7 @@ class Circuit {
 		// Probes (roadmap step 3.1): a voltage at a point, from ground or from a reference; a current into a part at one of its terminals; a part's power.
 		const unknown_probes = [];
 		const orphan_probes = [];
+		const shaftless_probes = [];
 		const unreferenced = [];
 		const terminal_probes = [];
 		// Inside an instance that is not there (roadmap step 6.1).
@@ -879,10 +895,11 @@ class Circuit {
 				document.probes.push(probe);
 				continue;
 			}
-			// A current or power probe goes with its part, which a file lists before it; a marker carries no current.
+			// Any other probe goes with its part, which a file lists before it; a marker carries no current, and only a motor has a shaft.
 			const place = Blocks.locate(document, item.part, path);
-			if (!place || Parts.types[place.part.type].marker) {
-				orphan_probes.push(label + (item.part === undefined ? '' : " (" + (path ? path + '.' : '') + String(item.part) + ')'));
+			const shaft = Object.hasOwn(Parts.shaft, kind);
+			if (!place || Parts.types[place.part.type].marker || !Parts.has_probed(place.part.type, kind)) {
+				(shaft ? shaftless_probes : orphan_probes).push(label + (item.part === undefined ? '' : " (" + (path ? path + '.' : '') + String(item.part) + ')'));
 				continue;
 			}
 			const { part } = place;
@@ -968,6 +985,7 @@ class Circuit {
 		if (name_keys.length) notes.push("These net names were under another key and were read as name: " + name_keys.join(", ") + '.');
 		if (unknown_probes.length) notes.push("Probes of kinds this version does not know were left out: " + unknown_probes.join(", ") + '.');
 		if (orphan_probes.length) notes.push("These current and power probes name no part of the circuit that carries current, so they were left out: " + orphan_probes.join(", ") + '.');
+		if (shaftless_probes.length) notes.push("These probes of a motor's shaft name no motor of the circuit that has what they read, so they were left out: " + shaftless_probes.join(", ") + '.');
 		if (lost_probes.length) notes.push("These probes are inside a block that is not in the circuit, so they were left out: " + lost_probes.join(", ") + '.');
 		if (unreferenced.length) notes.push("These probes' reference points were unreadable, so they read their voltage from ground: " + unreferenced.join(", ") + '.');
 		if (terminal_probes.length) notes.push("These current probes named a terminal their part has not got, so they clip on its terminal 1: " + terminal_probes.join(", ") + '.');
@@ -1738,10 +1756,11 @@ class Circuit {
 	/*
 		What a probe reads, as a sum that the engine's thread (Simulation.js) and the page (probe_value) work out alike:
 		{ unit, terms }, unit as probe_units has it, and each term { node, sign } (a node's voltage) or { element,
-		quantity, sign } (an element's "current", "second" or "power", element its index in the netlist), added in order. terms is
+		quantity, sign } (an element's "voltage", "current", "second" or "power", element its index in the netlist), added in order. terms is
 		empty when the probe reads nothing: a point on no node, or a part left out of the netlist. A voltage probe: its
 		node, minus its reference's. A current probe: the current into its part at its terminal, as the part's reading
-		gives it (Parts.reading_signs). A power probe: the part's power, the same way. A probe inside an instance of a block
+		gives it (Parts.reading_signs). A power probe: the part's power, the same way. A speed, torque or angle probe: what its motor's
+		rotor measures, in the probe's unit (Parts.shaft; sign is then the unit's factor). A probe inside an instance of a block
 		(roadmap step 6.1) reads that sheet, whichever is open; on an instance, a pin's current is what its inner parts
 		take from the net there, and reads nothing where that is not determined.
 		A voltage probe on a net that only logic is on, or on a bus, reads its value (roadmap step 6.3): unit "logic", and
@@ -1759,6 +1778,12 @@ class Circuit {
 			const node = this.probe_node(view, probe.x, probe.y);
 			const reference = probe.reference ? this.probe_node(view, probe.reference[0], probe.reference[1]) : 0;
 			if (node >= 0 && reference >= 0) result.terms = probe.reference ? [{ node: node, sign: 1 }, { node: reference, sign: -1 }] : [{ node: node, sign: 1 }];
+			return result;
+		}
+		if (Object.hasOwn(Parts.shaft, kind)) {
+			const { kind: wanted, quantity, factor } = Parts.shaft[kind];
+			for (const element of view.part_elements.get(probe.part) || [])
+				if (element.kind === wanted) result.terms.push({ element: compiled.netlist.elements.indexOf(element), quantity: quantity, sign: factor });
 			return result;
 		}
 		const instance = view.instances.get(probe.part);
@@ -1784,7 +1809,8 @@ class Circuit {
 	*/
 	static probe_value(terms, voltages, measurements) {
 		if (!terms.length) return null;
-		const quantity = (term) => term.node !== undefined ? voltages[term.node] : measurements[term.quantity === "second" ? measurements.length / 4 * 3 + term.element : term.element * 3 + (term.quantity === "current" ? 1 : 2)];
+		const places = { voltage: 0, current: 1, power: 2 };
+		const quantity = (term) => term.node !== undefined ? voltages[term.node] : measurements[term.quantity === "second" ? measurements.length / 4 * 3 + term.element : term.element * 3 + places[term.quantity]];
 		let value = terms[0].sign * quantity(terms[0]);
 		for (let index = 1; index < terms.length; index++) value += terms[index].sign * quantity(terms[index]);
 		return value;
@@ -1978,25 +2004,31 @@ class Circuit {
 
 	/*
 		Whether a probe reads what fields describe (a probe without its id), at the same place (roadmap step 3.1): a
-		voltage at the same point, from the same reference or from ground; a part's current at the same lead; its power.
-		Both on one sheet.
+		voltage at the same point, from the same reference or from ground; a part's current at the same lead; its power, or what its
+		shaft has. Both on one sheet.
 	*/
 	static same_probe(probe, fields) {
 		const kind = probe.kind || "voltage";
 		if (kind !== (fields.kind || "voltage")) return false;
-		if (kind === "power") return probe.part === fields.part;
 		if (kind === "current") return probe.part === fields.part && probe.terminal === fields.terminal;
+		if (kind !== "voltage") return probe.part === fields.part;
 		const reference = probe.reference || null;
 		const other = fields.reference || null;
 		if (probe.x !== fields.x || probe.y !== fields.y || Boolean(reference) !== Boolean(other)) return false;
 		return !reference || (reference[0] === other[0] && reference[1] === other[1]);
 	}
 
+	// The name of the scale that a probe's trace shares with others (Waveform.together), or null for one of its own: a stepper's angle and the angle asked for are there to be compared (roadmap step 4.11).
+	static probe_scale(probe) {
+		if (probe.kind !== "angle" && probe.kind !== "asked_angle") return null;
+		return (probe.path ? probe.path + '.' : '') + probe.part + " angle";
+	}
+
 	/*
 		A probe's name, as the scope's list of traces, the board and the panel give it (roadmap step 3.1): its id, then
 		what it reads. A voltage probe: its net's names, if it has any ("P1 · OUT"), or from its reference, both nets by
 		name or node ("P2 · OUT − IN"); a current probe: its part's current, into which terminal when it is not the
-		first of two ("P3 · R1 current", "P4 · RV1 current, into 2"); a power probe: "P5 · R1 power". compiled may be
+		first of two ("P3 · R1 current", "P4 · RV1 current, into 2"); a power probe: "P5 · R1 power", and so a motor's: "P6 · M1 speed". compiled may be
 		null (nothing compiled yet): voltages are then named by nothing. A probe inside an instance of a block (roadmap step
 		6.1) names it first: "P6 · X1.OUT", "P7 · X1.R2 current"; an instance's pin has its name: "P8 · X1 current, into OUT".
 		document: the project.
@@ -2015,7 +2047,7 @@ class Circuit {
 			const pin = part && Blocks.is(part) ? Parts.pin_names(part)[probe.terminal - 1] : probe.terminal;
 			return probe.id + " · " + prefix + probe.part + " current" + (count === 2 && probe.terminal === 1 && pin === 1 ? '' : ", into " + pin);
 		}
-		if (kind === "power") return probe.id + " · " + prefix + probe.part + " power";
+		if (kind !== "voltage") return probe.id + " · " + prefix + probe.part + ' ' + (kind === "asked_angle" ? "angle asked for" : kind);
 		const view = compiled ? this.at(compiled, probe.path || '') : null;
 		const net = (x, y) => {
 			if (!view) return null;
@@ -2035,18 +2067,33 @@ class Circuit {
 
 	/*
 		Where a probe is on the board, in grid units (roadmap step 3.1): { point, reference, toward }. point is a voltage
-		probe's grid point, a current probe's clip on its lead (Parts.lead_clip) or a power probe's place in the middle
-		of its part; reference, a voltage probe's reference point, or null; toward, for a current probe, the direction of
-		the current it reads, into the part. null for a current or power probe whose part is gone. document: the sheet it is on.
+		probe's grid point, a current probe's clip on its lead (Parts.lead_clip), a power probe's place in the middle
+		of its part or that of one of its shaft (shaft_place); reference, a voltage probe's reference point, or null; toward, for a current probe, the direction of
+		the current it reads, into the part, and under, whether its label goes below a level lead, as the part shows a display above it (roadmap step 4.9); aside, for one of a
+		shaft only, how far it is from the motor's middle. null for a probe whose part is gone. document: the sheet it is on.
 	*/
 	static probe_place(document, probe) {
 		const kind = probe.kind || "voltage";
 		if (kind === "voltage") return { point: [probe.x, probe.y], reference: probe.reference || null, toward: null };
 		const part = document.parts.find((other) => other.id === probe.part);
 		if (!part) return null;
-		if (kind === "power") return { point: Parts.middle(part), reference: null, toward: null };
+		if (kind !== "current") {
+			const [x, y] = Parts.middle(part);
+			const place = this.shaft_place(part, kind);
+			if (!place) return { point: [x, y], reference: null, toward: null };
+			// As the part is turned, but not mirrored as it is flipped, so its label and they never meet.
+			const turns = ((part.rotation % 4) + 4) % 4;
+			let [right, down] = place;
+			for (let turn = 0; turn < turns; turn++) [right, down] = [-down, right];
+			return { point: [x + right, y + down], reference: null, toward: null, aside: [right, down] };
+		}
 		const clip = Parts.lead_clip(part, probe.terminal - 1);
-		return { point: clip.point, reference: null, toward: clip.toward };
+		return { point: clip.point, reference: null, toward: clip.toward, under: Boolean(Parts.types[part.type].display) };
+	}
+
+	// Where the mark of a motor's probe is, from its middle while it is not turned; null for a kind that reads no shaft.
+	static shaft_place(part, kind) {
+		return (Parts.types[part.type].motor && Parts.types[part.type].motor.includes("asked_angle") ? this.#stepper_places : this.#shaft_places)[kind] || null;
 	}
 
 	/*
@@ -2990,6 +3037,184 @@ class Circuit {
 		document.probes[1] = { id: "P2", kind: "current", part: "K1", terminal: 1 };
 		document.settings.rate = 10e-3;
 		return document;
+	}
+
+	/*
+		A DC motor that a transistor switches (roadmap step 4.9), drawn and on a breadboard: a switch gives a 2N2222A its base current, a 1N4148
+		lies across the motor, and 100 µF hold the supply, which cannot take back what the motor's circuit sends it.
+	*/
+	static #motor_example() {
+		const document = this.#laid_out([
+			["bench_supply", 2, 6, 1, { voltage: 6, current_limit: 1 }], ["ground", 2, 10, 0], ["power", 2, 6, 0, null, "+6V"],
+			["capacitor_electrolytic", 15, 6, 1, { capacitance: 100e-6, rated_voltage: 16 }], ["ground", 15, 10, 0], ["power", 15, 6, 0, null, "+6V"],
+			["power", 4, 20, 0, null, "+6V"], ["toggle", 4, 20, 0], ["resistor", 10, 20, 0, { resistance: 150 }],
+			["npn_2n2222a", 22, 20, 0], ["ground", 24, 22, 0],
+			["motor_amax16", 24, 12, 1, { brake: 0.5e-3 }], ["power", 24, 12, 0, null, "+6V"], ["diode_1n4148", 16, 16, 3]
+		], [
+			[[8, 20], [10, 20]], [[14, 20], [22, 20]], [[16, 12], [24, 12]], [[16, 16], [24, 16]], [[24, 16], [24, 18]]
+		], [[24, 17]], [
+			[2, 25, "Tap S1 while it runs, and Q1 lets M1 start. At a standstill only its winding's 8.3 Ω and Q1 hold its current (P2)\nback, 0.63 A. As it turns it makes a voltage of its own against the supply's, so its current falls, to the 104 mA that\nits friction and its brake take at 8600 rpm. Tap S1 again: the winding's current goes on through D1, so P1 goes no\nfurther than 6.9 V. Without D1 it jumps to 64 V, past the 40 V that Q1 stands. M1 coasts for 0.14 s, and its own\nvoltage falls with its speed, which brings P1 from 1 V back to 6 V."]
+		]);
+		document.probes.push({ id: "P2", kind: "current", part: "M1", terminal: 1 }, { id: "P3", kind: "speed", part: "M1" });
+		// 20 ms of circuit time a second: a start takes five seconds, and its shaft still turns slowly enough to follow.
+		document.settings.rate = 20e-3;
+		return this.#on_breadboard(document, "both", [["bb400", 0, 0]], {
+			PS1: { x: 33, y: 18, leads: ["bottom+ 26", "bottom- 25"] },
+			C1: { leads: ["bottom+ 19", "bottom- 19"] },
+			S1: { hole: "c4" },
+			R1: { leads: ["b5", "b10"] },
+			Q1: { hole: "d9" },
+			D1: { leads: ["b11", "b15"] },
+			M1: { x: 3, y: 24, leads: ["bottom+ 7", "a11"] }
+		}, [
+			["bottom+ 4", "a4", "red"], ["a9", "bottom- 9", "black"], ["bottom+ 15", "a15", "red"]
+		]);
+	}
+
+	/*
+		An H-bridge (roadmap step 4.10), drawn and on a breadboard: a motor between two pairs of 2N2222A, the lower half of the board one side of
+		the H and the upper half the other. The upper transistors are emitter followers, as an L293D's: a PNP that stands the motor's current the
+		tool has none. A follower takes only the base current that its load asks for, so its resistor is small: with 150 Ω it would keep more of the
+		supply, and a start would heat it past its 500 mW. The 1N4001 across each transistor carries the motor's current when it is off, up to 0.45 A
+		while the motor is braked.
+	*/
+	static #h_bridge_example() {
+		const parts = [
+			["bench_supply", 4, 29, 1, { voltage: 6, current_limit: 1 }], ["ground", 4, 33, 0], ["power", 4, 29, 0, null, "+6V"],
+			["capacitor_electrolytic", 16, 29, 1, { capacitance: 100e-6, rated_voltage: 16 }], ["ground", 16, 33, 0], ["power", 16, 29, 0, null, "+6V"],
+			["motor_amax16", 27, 14, 0]
+		];
+		const wires = [[[16, 8], [16, 20]], [[42, 8], [42, 20]], [[16, 14], [27, 14]], [[31, 14], [42, 14]]];
+		// A transistor with its switch, resistor and diode each: Q1 above Q2 on the left, Q3 above Q4 on the right, mirrored.
+		for (const [x, y, way] of [[14, 6, 1], [14, 22, 1], [44, 6, -1], [44, 22, -1]]) {
+			const mirrored = way < 0;
+			parts.push(["power", x - 12 * way, y, 0, null, "+6V"], ["toggle", x - 12 * way, y, 0, null, null, mirrored], ["resistor", x - 6 * way, y, 0, { resistance: y < 14 ? 47 : 150 }, null, mirrored]);
+			parts.push(["npn_2n2222a", x, y, 0, null, null, mirrored], ["diode_1n4001", x + 7 * way, y + 2, mirrored ? 3 : 1, null, null, !mirrored]);
+			parts.push(y < 14 ? ["power", x + 2 * way, y - 2, 0, null, "+6V"] : ["ground", x + 2 * way, y + 2, 0]);
+			wires.push([[x - 8 * way, y], [x - 6 * way, y]], [[x - 2 * way, y], [x, y]]);
+			wires.push([[x + 2 * way, y - 2], [x + 7 * way, y - 2]], [[x + 2 * way, y + 2], [x + 7 * way, y + 2]]);
+		}
+		const document = this.#laid_out(parts, wires, [], [
+			[24, 28, "S1 and S4: M1 turns forwards, at 8800 rpm. S2 and S3: backwards.\nNone: it coasts for a second.\nS2 and S4: they join its two ends, and the voltage it makes itself\ndrives up to 0.45 A through it. That brakes it: it stands after 0.11 s.\nS1 and S2 together: a short through Q1 and Q2, which they do not stand.\nTurned back at full speed it takes nearly 1 A, too much for Q2 and Q3: brake it first."]
+		]);
+		document.probes.push({ id: "P1", x: 16, y: 18, reference: [42, 18] }, { id: "P2", kind: "current", part: "M1", terminal: 1 }, { id: "P3", kind: "speed", part: "M1" });
+		// 50 ms of circuit time a second: slow enough to see which way the shaft turns.
+		document.settings.rate = 50e-3;
+		return this.#on_breadboard(document, "both", [["bb400", 0, 0]], {
+			PS1: { x: 33, y: 18, leads: ["bottom+ 28", "bottom- 27"] },
+			C1: { leads: ["bottom+ 16", "bottom- 16"] },
+			M1: { x: 11, y: -12, leads: ["j8", "j23"] },
+			S1: { hole: "g1" }, R1: { leads: ["i2", "i7"] }, Q1: { hole: "g8", rotation: 2 }, D1: { leads: ["h8", "h13"] },
+			S2: { hole: "d1" }, R2: { leads: ["b2", "b7"] }, Q2: { hole: "d6" }, D2: { leads: ["b13", "b8"] },
+			S3: { hole: "g30", rotation: 2 }, R3: { leads: ["i29", "i24"] }, Q3: { hole: "g23" }, D3: { leads: ["h23", "h18"] },
+			S4: { hole: "d30", rotation: 2 }, R4: { leads: ["b29", "b24"] }, Q4: { hole: "d25", rotation: 2 }, D4: { leads: ["b18", "b23"] }
+		}, [
+			["bottom+ 15", "top+ 15", "red"], ["e8", "f8", "yellow"], ["e23", "f23", "green"],
+			["top+ 1", "j1", "red"], ["top+ 7", "j6", "red"], ["top+ 13", "j13", "red"], ["bottom+ 1", "a1", "red"], ["bottom- 7", "a6", "black"], ["bottom- 13", "a13", "black"],
+			["top+ 29", "j30", "red"], ["top+ 25", "j25", "red"], ["top+ 19", "j18", "red"], ["bottom+ 29", "a30", "red"], ["bottom- 25", "a25", "black"], ["bottom- 19", "a18", "black"]
+		]);
+	}
+
+	/*
+		A motor's speed by pulse-width modulation (roadmap step 4.10), drawn and on a breadboard: a function generator pulses one input of an
+		L293D, a switch sets the other, so the motor lies between two of its half-bridges. The generator is set for a load of high impedance, as
+		the chip's input is.
+	*/
+	static #motor_speed_example() {
+		const document = this.#laid_out([
+			["function_generator", 5, 10, 1, { shape: "pulse", frequency: 500, amplitude: 5, offset: 2.5, width: 1e-3, load: "high_z" }], ["ground", 5, 14, 0],
+			["power", 14, 22, 0, null, "+5V"], ["toggle", 14, 22, 0], ["resistor", 20, 22, 1, { resistance: 10e3 }], ["ground", 20, 26, 0],
+			["driver_l293d", 24, 6, 0], ["ground", 29, 21, 0], ["power", 27, 5, 0, null, "+5V"], ["power", 31, 5, 0, null, "+6V"], ["power", 22, 8, 0, null, "+5V"], ["ground", 24, 14, 1],
+			["motor_amax16", 42, 10, 1],
+			["bench_supply", 5, 30, 1, { voltage: 5, current_limit: 0.1 }], ["ground", 5, 34, 0], ["power", 5, 30, 0, null, "+5V"],
+			["bench_supply", 20, 30, 1, { voltage: 6, current_limit: 1 }], ["ground", 20, 34, 0], ["power", 20, 30, 0, null, "+6V"],
+			["capacitor_electrolytic", 35, 30, 1, { capacitance: 100e-6, rated_voltage: 16 }], ["ground", 35, 34, 0], ["power", 35, 30, 0, null, "+6V"]
+		], [
+			[[5, 10], [24, 10]], [[22, 8], [24, 8]], [[18, 22], [20, 22]], [[20, 22], [20, 12], [24, 12]], [[34, 10], [42, 10]], [[34, 12], [36, 12], [36, 14], [42, 14]]
+		], [], [
+			[2, 37, "FG1 pulses 1A 500 times a second. During a pulse M1 gets 4.2 V (P1) and gains speed. Between\ntwo both its ends are low: the voltage it makes itself sends a current back through U1 (P2), which\nbrakes it a little. Its shaft is too heavy to follow, so it turns at 4960 rpm (P3), within 1 %.\nSelect FG1 and set its pulse width: 1.5 ms of the 2 ms give 6260 rpm, 0.5 ms 3660 rpm.\nClose S1, and M1 gets its voltage between the pulses, the other way round: at 1 ms as fast, backwards."]
+		]);
+		document.probes.push({ id: "P1", x: 36, y: 10, reference: [36, 14] }, { id: "P2", kind: "current", part: "M1", terminal: 1 }, { id: "P3", kind: "speed", part: "M1" });
+		// 20 ms of circuit time a second: ten pulses a second, and a start in some seconds.
+		document.settings.rate = 20e-3;
+		return this.#on_breadboard(document, "both", [["bb400", 0, 0]], {
+			U1: { hole: "e12" },
+			FG1: { x: -3, y: 24, leads: ["a13", "bottom- 9"] },
+			PS1: { x: 34, y: 3, leads: ["top+ 29", "top- 28"] },
+			PS2: { x: 26, y: 24, leads: ["bottom+ 23", "bottom- 27"] },
+			C1: { leads: ["bottom+ 21", "bottom- 21"] },
+			S1: { hole: "d24", rotation: 2 },
+			R1: { leads: ["b23", "b28"] },
+			M1: { x: 13, y: 24, leads: ["a14", "a17"] }
+		}, [
+			["top+ 11", "j12", "red"], ["top+ 10", "e10", "red"], ["c10", "c12", "red"], ["top- 16", "j16", "black"], ["top- 19", "j19", "black"], ["bottom- 15", "a15", "black"],
+			["bottom+ 19", "a19", "red"], ["c18", "c23", "blue"], ["top+ 25", "e24", "red"], ["a28", "bottom- 28", "black"]
+		]);
+	}
+
+	/*
+		A stepper motor (roadmap step 4.11), drawn and on a breadboard: the four outputs of a 74LS107A's two JK flip-flops are the ends of
+		the motor's two windings, through an L293D. Each clock turns one of the two over: the first while they are alike, which an exclusive-OR
+		gate tells, and the second while they differ. A second gate turns that round for the other direction, S1, and a third inverts it for the
+		second flip-flop. S2 clears both, since they start unknown, as real ones do. The windings give their energy back to the supply, which
+		cannot take it: with 470 µF it stays within the 5 % that 74LS chips stand, up to the fastest that the motor follows.
+	*/
+	static #stepper_example() {
+		return Blocks.aside(() => {
+			const document = this.empty();
+			const [gates, flip_flops] = [this.#with_library(document, "library:74ls86"), this.#with_library(document, "library:74ls107")];
+			const drawn = this.#laid_out([
+				[gates, 6, 4, 0], ["power", 10, 3, 0, null, "+5V"], ["ground", 10, 23, 0], ["power", 6, 16, 3, null, "+5V"], ["ground", 4, 22, 0],
+				[flip_flops, 21, 4, 0], ["power", 25, 3, 0, null, "+5V"], ["ground", 25, 23, 0],
+				["driver_l293d", 38, 2, 0], ["power", 41, 1, 0, null, "+5V"], ["power", 45, 1, 0, null, "+5V"], ["ground", 43, 17, 0], ["power", 38, 4, 3, null, "+5V"], ["power", 38, 10, 3, null, "+5V"],
+				["stepper_am1524", 56, 6, 0],
+				["net_label", 6, 6, 2, null, "nQA"], ["net_label", 6, 8, 2, null, "QB"], ["net_label", 14, 6, 0, null, "SAME"], ["net_label", 6, 10, 2, null, "SAME"], ["net_label", 6, 12, 2, null, "DIR"],
+				["net_label", 15, 12, 0, null, "TA"], ["net_label", 6, 14, 2, null, "TA"],
+				["net_label", 21, 8, 2, null, "CLK"], ["net_label", 21, 12, 2, null, "nCLR"], ["net_label", 21, 16, 2, null, "CLK"], ["net_label", 21, 20, 2, null, "nCLR"],
+				["net_label", 31, 8, 0, null, "nQA"], ["net_label", 31, 12, 0, null, "QB"],
+				["power", 4, 28, 0, null, "+5V"], ["resistor", 4, 28, 1, { resistance: 4700 }], ["net_label", 6, 32, 0, null, "DIR"], ["toggle", 4, 32, 1, { closed: true }], ["ground", 4, 36, 0],
+				["power", 16, 28, 0, null, "+5V"], ["resistor", 16, 28, 1, { resistance: 4700 }], ["net_label", 18, 32, 0, null, "nCLR"], ["toggle", 16, 32, 1, { closed: true }], ["ground", 16, 36, 0],
+				["function_generator", 30, 32, 1, { shape: "square", frequency: 10, amplitude: 5, offset: 2.5, load: "high_z" }], ["ground", 30, 36, 0], ["net_label", 30, 32, 2, null, "CLK"],
+				["bench_supply", 45, 32, 1, { voltage: 5, current_limit: 1 }], ["ground", 45, 36, 0], ["power", 45, 32, 0, null, "+5V"],
+				["capacitor_electrolytic", 59, 32, 1, { capacitance: 470e-6, rated_voltage: 16 }], ["ground", 59, 36, 0], ["power", 59, 32, 0, null, "+5V"]
+			], [
+				[[14, 10], [21, 10]], [[17, 10], [17, 6], [21, 6]], [[15, 10], [15, 12]], [[14, 14], [21, 14]], [[17, 14], [17, 18], [21, 18]],
+				[[6, 18], [4, 18]], [[6, 20], [4, 20]], [[4, 18], [4, 22]],
+				[[29, 6], [38, 6]], [[29, 10], [35, 10], [35, 8], [38, 8]], [[29, 14], [35, 14], [35, 12], [38, 12]], [[29, 18], [36, 18], [36, 14], [38, 14]],
+				[[31, 8], [31, 10]], [[31, 12], [31, 14]],
+				[[48, 6], [56, 6]], [[48, 8], [56, 8]], [[48, 12], [58, 12], [58, 10]], [[48, 14], [60, 14], [60, 10]],
+				[[4, 32], [6, 32]], [[16, 32], [18, 32]]
+			], [], [
+				[2, 39, "Tap S2, and M1 steps: ten steps of 15° a second, drawn five times slower. At each falling edge of the clock one of X2's\ntwo flip-flops turns over: the first while the two are alike, the second while they differ, as X1 tells them. U1 puts each\none's two outputs across a winding. Tap S1, and they pass their four states in the other order, and M1 turns back.\nP1 is the angle that the two currents ask for, P2 the one M1 has: it swings 6.5° past each step.\nStop it with S2, set FG1's frequency and let it go again: it keeps up with 800 steps a second; at 900 it only trembles.\nAgainst a brake of 4 mN·m it still steps, 4.5 mN·m stop it. It loses steps in fours, as the four states come again:\nits panel counts them."]
+			]);
+			for (const key of ["parts", "wires", "notes"]) document[key] = drawn[key];
+			document.probes.push({ id: "P1", kind: "asked_angle", part: "M1" }, { id: "P2", kind: "angle", part: "M1" }, { id: "P3", kind: "current", part: "M1", terminal: 1 });
+			// Five times slower than real: two steps a second, and its swing into each can be seen.
+			document.settings.rate = 0.2;
+			return this.#on_breadboard(document, "both", [["bb830", 0, 0]], {
+				PS1: { x: 50, y: 24, leads: ["bottom+ 52", "bottom- 55"] },
+				C1: { leads: ["bottom+ 49", "bottom- 49"] },
+				S1: { hole: "d7", rotation: 2 }, R1: { leads: ["bottom+ 7", "a7"] },
+				S2: { hole: "g3" }, R2: { leads: ["top+ 3", "j3"] },
+				X1: { hole: "e9" }, X2: { hole: "e22" }, U1: { hole: "e40" },
+				FG1: { x: 22, y: -13, leads: ["j27", "top- 31"] },
+				M1: { x: 50, y: -10, leads: ["j50", "j52", "j45", "j42"] }
+			}, [
+				["bottom+ 60", "top+ 60", "red"], ["bottom- 61", "top- 61", "black"],
+				// The switches: the direction, and the two clears.
+				["a6", "bottom- 6", "black"], ["b7", "b13", "yellow"], ["j4", "top- 4", "black"], ["i3", "i23", "white"], ["j23", "j26", "white"],
+				// The gates: their supply, SAME, TA and TB.
+				["j9", "top+ 9", "red"], ["j10", "top- 10", "black"], ["j11", "top- 11", "black"], ["j13", "top+ 13", "red"], ["a15", "bottom- 15", "black"], ["a11", "a12", "blue"],
+				["b14", "b18", "green"], ["e18", "f18", "green"], ["g18", "g14", "green"], ["a18", "b22", "green"], ["a22", "a25", "green"], ["h15", "h25", "blue"], ["g25", "g28", "blue"],
+				// The flip-flops: their supply, their clocks, and their outputs to the gates and to the driver.
+				["j22", "top+ 22", "red"], ["a28", "bottom- 28", "black"], ["i24", "i27", "yellow"],
+				["c9", "c23", "yellow"], ["d10", "d26", "white"], ["c24", "c41", "yellow"], ["b23", "b46", "green"], ["a26", "g46", "white"], ["d27", "g41", "blue"],
+				// The driver: its supplies, its enables, and its outputs to the motor.
+				["a40", "bottom+ 40", "red"], ["a47", "bottom+ 47", "red"], ["j40", "top+ 40", "red"], ["j47", "top+ 47", "red"],
+				["a43", "bottom- 43", "black"], ["a44", "bottom- 45", "black"], ["j43", "top- 43", "black"], ["j44", "top- 45", "black"],
+				["d42", "d50", "red"], ["e50", "f50", "red"], ["c45", "c52", "black"], ["e52", "f52", "black"]
+			]);
+		});
 	}
 
 	/*

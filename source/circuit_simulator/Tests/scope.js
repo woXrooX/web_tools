@@ -201,6 +201,9 @@ function tests(lookup) {
 				checks.push(same("Read nothing between 0 and 3: what counts", measured.minimum + ", " + measured.mean, "null, null"));
 				checks.push(same("Read nothing next to a point: value_at", waveform.value_at(gap, 0.5), null));
 				checks.push(same("Autoscale of 0 to 5 V", JSON.stringify(waveform.nice_range(0, 5)), JSON.stringify({ low: -0.5, high: 5.5 })));
+				// Those of one scale together, also one that shows nothing yet; the others alone.
+				const together = waveform.together([{ scale: "M1 angle" }, { scale: null }, { scale: "M1 angle" }, {}, { scale: "M1 angle" }, { scale: "M2 angle" }, {}], [{ low: 0, high: 140 }, { low: -9, high: 9 }, { low: -30, high: 135 }, { low: 1, high: 2 }, null, { low: 3, high: 4 }, null]);
+				checks.push(same("What three traces on one scale show, and the others", JSON.stringify(together), JSON.stringify([{ low: -30, high: 140 }, { low: -9, high: 9 }, { low: -30, high: 140 }, { low: 1, high: 2 }, { low: -30, high: 140 }, { low: 3, high: 4 }, null])));
 				return checks;
 			}
 		},

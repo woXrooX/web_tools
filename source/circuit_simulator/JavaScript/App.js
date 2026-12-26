@@ -1456,6 +1456,7 @@ class App {
 		this.#clock_ran = null;
 		this.#find_clock();
 		Damage.reload();
+		Shafts.clear();
 		this.#set_scope_window();
 		Scope.clear();
 		this.#start_analyzer(null);
@@ -1662,7 +1663,7 @@ class App {
 		const colors = this.#trace_colors();
 		const terms = this.compiled ? this.#probe_terms() : [];
 		const traces = [];
-		for (const [index, probe] of this.project.probes.entries()) traces.push({ id: probe.id, label: Circuit.probe_label(this.compiled, this.project, probe), unit: terms.length ? terms[index].unit : Circuit.probe_units[probe.kind || "voltage"], color: colors[index % colors.length], dash: index >= colors.length });
+		for (const [index, probe] of this.project.probes.entries()) traces.push({ id: probe.id, label: Circuit.probe_label(this.compiled, this.project, probe), unit: terms.length ? terms[index].unit : Circuit.probe_units[probe.kind || "voltage"], scale: Circuit.probe_scale(probe), color: colors[index % colors.length], dash: index >= colors.length });
 		return traces;
 	}
 
@@ -1985,7 +1986,7 @@ class App {
 				index = place;
 				break;
 			}
-			traces.push({ id: trace.id, label: trace.label, unit: trace.unit, color: colors[index % colors.length], dash: index >= colors.length });
+			traces.push({ id: trace.id, label: trace.label, unit: trace.unit, scale: trace.scale, color: colors[index % colors.length], dash: index >= colors.length });
 		}
 		this.#sweep_plot.show({ x: view.x, traces: traces, curves: Curves.curves(view, state.result), note: '' });
 	}
@@ -3112,6 +3113,7 @@ class App {
 			if (id !== null) damaged.set(id, true);
 		}
 		const net = editing ? null : this.#net();
+		if (!editing && this.live) this.#follow_shafts();
 		// On a phone the view controls sit at the bottom left of the free area too, and in a short window the view switch: the legend goes above them.
 		let legend_lift = 0;
 		if (Surfaces.compact) legend_lift += this.#elements.view_pill.offsetHeight + 8;
@@ -3162,6 +3164,13 @@ class App {
 		if (Surfaces.shown("scope")) this.#draw_scope();
 		this.#place_value_editor();
 		this.#place_action_bar();
+	}
+
+	// Where each motor's shaft on the open sheet is drawn (roadmap step 4.9; Shafts.js), in its reading: nowhere while the current dots are switched off, as that switch stops what moves.
+	static #follow_shafts() {
+		const { dots } = this.document.settings;
+		for (const [id, reading] of this.live.readings)
+			if (reading.angle !== undefined) reading.view = dots ? Shafts.view(this.path + '/' + id, this.simulation.now, reading.angle * Math.PI / 180, this.running) : null;
 	}
 
 	// The open sheet as it is drawn: a part that the open instance gives values of its own shows them, as its readings are with them (roadmap step 6.1).

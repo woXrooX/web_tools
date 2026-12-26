@@ -31,6 +31,9 @@
 	derived unit, SI Brochure 2.3.4), as SPICE gives temperatures, and a resistor's coefficients in ppm/K and ppm/K²,
 	as datasheets give them (1 ppm/K is 1e-6 per kelvin; a kelvin and a degree Celsius are the same step). read takes
 	them as percent: 85, 85 °C, -40 °C; 100 ppm/K.
+	Motors (roadmap steps 4.9 and 4.11): speeds in rpm, turns a minute, and angles in degrees, as datasheets give them, take
+	no prefix either, and no space comes before ° (SI Brochure, 5.4.3). Torques in N·m and moments of inertia in g·cm² (1e-7
+	kg·m²) take one: 4 mN·m; 1 kg·cm², which is 1000 g·cm². read takes both without their dots and with a plain 2 too: 4 mNm, 0.8 gcm2.
 	A number on a bus (roadmap step 6.3; word) takes none either and is written out in full, 65535 and not 65.535 k. read
 	takes it in decimal, in hexadecimal after 0x and in binary after 0b, as JavaScript writes them (ECMA-262, Numeric
 	Literals): 165, 0xA5, 0b10100101.
@@ -42,10 +45,10 @@ class Units {
 	/////////// Variables
 
 	// Symbols of the units this tool uses, by name.
-	static symbols = { ohm: 'Ω', farad: 'F', henry: 'H', volt: 'V', ampere: 'A', second: 's', hertz: "Hz", watt: 'W', kelvin: 'K', siemens: 'S', coulomb: 'C', joule: 'J', meter: 'm', percent: '%', celsius: "°C", ppm_per_kelvin: "ppm/K", ppm_per_kelvin_squared: "ppm/K²", none: '', logic: '', word: '' };
+	static symbols = { ohm: 'Ω', farad: 'F', henry: 'H', volt: 'V', ampere: 'A', second: 's', hertz: "Hz", watt: 'W', kelvin: 'K', siemens: 'S', coulomb: 'C', joule: 'J', meter: 'm', percent: '%', celsius: "°C", ppm_per_kelvin: "ppm/K", ppm_per_kelvin_squared: "ppm/K²", newton_meter: "N·m", gram_square_centimeter: "g·cm²", rpm: "rpm", degree: '°', none: '', logic: '', word: '' };
 
 	// Units that take no SI prefix (see the header): written as plain decimals.
-	static #plain = new Set(["percent", "celsius", "ppm_per_kelvin", "ppm_per_kelvin_squared", "logic", "word"]);
+	static #plain = new Set(["percent", "celsius", "ppm_per_kelvin", "ppm_per_kelvin_squared", "rpm", "degree", "logic", "word"]);
 
 	static #prefixes = [
 		{ symbol: 'Q', power: 30 },
@@ -91,11 +94,15 @@ class Units {
 		celsius: ["°C", '℃', 'C'],
 		ppm_per_kelvin: ["ppm/K", "ppm/°C", "ppm"],
 		ppm_per_kelvin_squared: ["ppm/K²", "ppm/K^2", "ppm/K2", "ppm/°C²", "ppm"],
+		newton_meter: ["N·m", "N⋅m", "N*m", "Nm"],
+		gram_square_centimeter: ["g·cm²", "g⋅cm²", "g*cm²", "gcm²", "g·cm^2", "g*cm^2", "gcm^2", "g·cm2", "g*cm2", "gcm2"],
+		rpm: ["rpm", "r/min"],
+		degree: ['°', "degrees", "deg"],
 		none: []
 	};
 
 	// Each unit in words, for messages.
-	static #unit_names = { ohm: "ohms", farad: "farads", henry: "henries", volt: "volts", ampere: "amperes", second: "seconds", hertz: "hertz", watt: "watts", kelvin: "kelvins", siemens: "siemens", coulomb: "coulombs", meter: "meters", percent: "percent", celsius: "degrees Celsius", ppm_per_kelvin: "ppm per kelvin", ppm_per_kelvin_squared: "ppm per kelvin squared" };
+	static #unit_names = { ohm: "ohms", farad: "farads", henry: "henries", volt: "volts", ampere: "amperes", second: "seconds", hertz: "hertz", watt: "watts", kelvin: "kelvins", siemens: "siemens", coulomb: "coulombs", meter: "meters", percent: "percent", celsius: "degrees Celsius", ppm_per_kelvin: "ppm per kelvin", ppm_per_kelvin_squared: "ppm per kelvin squared", newton_meter: "newton meters", gram_square_centimeter: "gram square centimeters", rpm: "turns per minute", degree: "degrees" };
 
 	// The space between a number and its unit: a narrow no-break space, as the SI Brochure puts a space there.
 	static #space = ' ';
@@ -158,8 +165,8 @@ class Units {
 	static exact(value, unit = "none") {
 		const symbol = this.symbols[unit] ?? '';
 		if (!Number.isFinite(value)) return String(value);
+		if (this.#plain.has(unit)) return this.#plain_text(String(value), unit);
 		if (value === 0) return '0' + (symbol ? this.#space + symbol : '');
-		if (this.#plain.has(unit)) return String(value) + (symbol ? this.#space + symbol : '');
 		const [mantissa, exponent = '0'] = String(Math.abs(value)).split('e');
 		const [whole, fraction = ''] = mantissa.split('.');
 		const all = whole + fraction;
@@ -185,15 +192,20 @@ class Units {
 	*/
 	static format(value, unit = "none", digits = 4) {
 		if (unit === "word") return String(value);
-		if (this.#plain.has(unit)) return Number.isFinite(value) ? String(Number(value.toPrecision(digits))) + this.#space + this.symbols[unit] : String(value);
+		if (this.#plain.has(unit)) return Number.isFinite(value) ? this.#plain_text(String(Number(value.toPrecision(digits))), unit) : String(value);
 		const parts = this.#split(value, digits);
 		if (!parts) return String(value);
 		return String(Number(parts.mantissa)) + ' ' + parts.prefix + (this.symbols[unit] ?? '');
 	}
 
-	// A computed value with exactly digits significant digits, trailing zeros kept, so live readouts keep their width.
+	// A computed value with exactly digits significant digits, trailing zeros kept, so live readouts keep their width. One of a unit without prefixes has all the digits before its point, and none below a millionth.
 	static readout(value, unit = "none", digits = 3) {
-		if (this.#plain.has(unit)) return Number.isFinite(value) ? value.toPrecision(digits) + this.#space + this.symbols[unit] : '–';
+		if (this.#plain.has(unit)) {
+			if (!Number.isFinite(value)) return '–';
+			const size = Math.abs(value);
+			if (size < 1e-6) return this.#plain_text((0).toPrecision(digits), unit);
+			return this.#plain_text(Number(size.toPrecision(digits)) >= Math.pow(10, digits) ? value.toFixed(0) : value.toPrecision(digits), unit);
+		}
 		const parts = this.#split(value, digits);
 		if (!parts) return '–';
 		return parts.mantissa + ' ' + parts.prefix + (this.symbols[unit] ?? '');
@@ -214,6 +226,13 @@ class Units {
 
 
 	/////////// Helpers
+
+	// A number as text with the symbol of a unit that takes no prefix, after a space, but for degrees.
+	static #plain_text(number, unit) {
+		const symbol = this.symbols[unit];
+		if (!symbol) return number;
+		return number + (unit === "degree" ? '' : this.#space) + symbol;
+	}
 
 	// The mantissa as text (1 to 999.x) and the prefix symbol for a value, or null when the value is not finite.
 	static #split(value, digits) {

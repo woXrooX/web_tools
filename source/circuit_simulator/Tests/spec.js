@@ -9,6 +9,7 @@
 	warning, and simulates; the numbers their words state are the simulation's (example 1's 20.4 mA, example 2's 63 %
 	after 1 ms, example 3's 16.3 mA, whose two views draw the same connections, example 4's sums and its gates' 8.2 ns, example
 	5's 5 V, 7.5 V and 2.5 mA, example 6's count from 0 to 9, a step each 500 ms); the forward voltages the spec gives are the engine's.
+	Motors (roadmap steps 4.9 to 4.11): the numbers with which its words turn a stepper are those of the programs that do.
 	Blocks (roadmap step 6.1): where its words put a block's pins, the tool does; its own gates and chips open by the types it lists, with
 	their pins where it says, on the grid and on a breadboard.
 	Behavior and test vectors (steps 6.7 to 6.9): each line its words give is one that the tool reads, and does what they say.
@@ -334,9 +335,19 @@ function tests(lookup) {
 				const missing = [];
 				for (const name of drifted)
 					if (!text.includes('`' + JSON.stringify(name) + '`')) missing.push(name);
+				// What it says of motors (roadmap step 4.11): the numbers that turn a stepper are those of the two programs that do (Computer.programs), and the parts it names are there.
+				const motors = text.slice(text.indexOf("## Motors"), text.indexOf("## Logic"));
+				const turning = [];
+				for (const [word] of motors.matchAll(/\b[01]{4}\b/g)) turning.push(parseInt(word, 2));
+				const shown = [];
+				const unnamed = [];
+				for (const program of computer.programs)
+					if (program.id === "full_steps" || program.id === "half_steps") shown.push(...program.shows.slice(program.again));
+				for (const [, word] of motors.matchAll(/`"([^`]+)"`/g))
+					if (!Object.hasOwn(parts.types, word)) unnamed.push(word);
 				return [
 					check("Rotation and flip, in its words, are Parts.place's", text.includes(words) && text.includes("(dx, dy) becomes (-dx, dy)") && turns === 24, turns + " of 24 points", "24 of 24 points"),
-					same("Sections", headings.join(" | "), ["## How to answer", "## Document", "## Grid and coordinates", "## Wires and connections", "## Part types", "## Values", "## Logic", "## Blocks", "## Behavior and test vectors", "## Memories, microcode and programs", "## Probes", "## Notes", "## Settings", "## Breadboards", "## Sweeps", "## Checks", "## What the loader does", "## Making a good circuit", "## Examples"].join(" | ")),
+					same("Sections", headings.join(" | "), ["## How to answer", "## Document", "## Grid and coordinates", "## Wires and connections", "## Part types", "## Values", "## Motors", "## Logic", "## Blocks", "## Behavior and test vectors", "## Memories, microcode and programs", "## Probes", "## Notes", "## Settings", "## Breadboards", "## Sweeps", "## Checks", "## What the loader does", "## Making a good circuit", "## Examples"].join(" | ")),
 					same("Type sections", text.split('\n').filter((line) => /^### `/.test(line)).length, Object.keys(parts.types).length),
 					same("Title", text.split('\n')[0], "# circuit_simulator circuit format, version " + circuit.version),
 					check("The document's shape opens as a circuit", Boolean(shape) && circuit.recognized(shape) && circuit.read(shape).notes.length === 0, shape ? JSON.stringify(shape) : "none", "recognized, no notes"),
@@ -347,6 +358,8 @@ function tests(lookup) {
 					check("E series", series.names.every((name) => text.includes("`\"" + name + "\"`")), series.names.join(", "), "Series.names"),
 					same("Narrow no-break spaces", (text.match(/\u202F/g) || []).length, 0),
 					check("Every drift example is in it", drifted.length > 0 && !missing.length, missing.length ? "not there: " + missing.join(", ") : drifted.join(", "), "Spec.drift"),
+					same("Motors: the numbers that turn a stepper", turning.join(' '), shown.join(' ')),
+					same("Motors: parts it names that are not there", unnamed.join(", ") || "none", "none"),
 					check("As many examples as it says", text.includes(["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight"][spec.examples.length] + " small circuits."), spec.examples.length, "in words, before them"),
 					same("Download .md: front matter, then the spec", skill, front + text),
 					check("The skill's name and description", /^[a-z0-9-]+$/.test(spec.skill_name) && spec.skill_description.length <= 1024 && !/[<>]/.test(spec.skill_description), spec.skill_name, "kebab-case, a description under 1024 characters")

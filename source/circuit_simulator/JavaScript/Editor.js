@@ -218,7 +218,7 @@ class Editor {
 		this.remember();
 		replacement.type = this.#imported(type);
 		circuit.parts[index] = replacement;
-		// Its current and power probes follow it: the new part has the same pins. Those in the other instances of an open block too.
+		// Its current and power probes follow it: the new part has the same pins. Those in the other instances of an open block too. A motor's of its shaft go with it (Blocks.prune).
 		for (const probe of App.project.probes) {
 			if (probe.part !== part.id) continue;
 			const block = probe.path ? Blocks.at(App.project, probe.path) : null;
