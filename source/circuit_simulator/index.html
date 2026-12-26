@@ -2900,8 +2900,6 @@
 </head>
 <body>
 
-<!-- Icons: Material Symbols, Rounded style, filled, by Google. Apache License 2.0: https://github.com/google/material-design-icons -->
-
 <!-- The board fills the window (roadmap step 2.7). The tool has no site bar (AGENTS.md's Decisions): ⋯ links back to web_tools. -->
 <main class="viewport" id="viewport">
 	<canvas id="board" aria-label="Schematic"></canvas>
@@ -3695,7 +3693,7 @@
 
 		MAP (files of this tool, in load order; each file's header explains it)
 		Roadmap.md: the plan, one step at a time. Tick a step there in the same change that finishes it.
-		Shared: /Scripts/Backgrounds/Background.js (the dot grid).
+		Shared: /Scripts/Backgrounds/Background.js (the dot grid), /SVG (the icons: App's #icons names the file of each).
 		Engine (no DOM, also runs in Node for checks):
 		JavaScript/Physics.js: exact SI constants, thermal voltage; SPICE's nominal temperature, 27 °C, in °C and in kelvin (spice_celsius, spice_temperature).
 		JavaScript/Units.js: SI values as text and back (prefixes; M is mega, unlike SPICE): read takes SI prefixes and the RKM code of IEC 60062, as one decimal number, and says why it refuses what it cannot read; exact writes a value that reads back bit for bit; format and readout round, for showing; fixed, a number in a given prefix with given decimals (an instrument's display, roadmap step 3.2); percent, a unit with no prefix (a wiper's place); name, a unit in words. Roadmap step 3.4: temperatures in °C and a resistor's coefficients in ppm/K and ppm/K², with no prefix, as percent; a Unicode minus reads as the hyphen-minus.

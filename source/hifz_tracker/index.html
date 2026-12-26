@@ -89,11 +89,6 @@
 		height: 20px;
 	}
 
-	.glyph .fill {
-		fill: currentColor;
-		stroke: none;
-	}
-
 	.icon_button {
 		display: inline-grid;
 		place-items: center;
@@ -1162,8 +1157,6 @@
 	<strong>hifz_tracker</strong>
 </nav>
 
-<!-- Icons: Material Symbols, Rounded style, filled, by Google. Apache License 2.0: https://github.com/google/material-design-icons -->
-
 <main class="shell">
 
 	<header class="masthead">
@@ -1212,12 +1205,12 @@
 					<button type="button" role="radio" data-brush="0" aria-checked="false"><i class="key key_clear"></i><span data-text="brush_clear">Clear</span></button>
 				</div>
 				<label class="search surahs_only" hidden>
-					<svg class="glyph" viewBox="0 -960 960 960" aria-hidden="true"><path class="fill" d="M380-320q-109 0-184.5-75.5T120-580q0-109 75.5-184.5T380-840q109 0 184.5 75.5T640-580q0 44-14 83t-38 69l224 224q11 11 11 28t-11 28q-11 11-28 11t-28-11L532-372q-30 24-69 38t-83 14Zm0-80q75 0 127.5-52.5T560-580q0-75-52.5-127.5T380-760q-75 0-127.5 52.5T200-580q0 75 52.5 127.5T380-400Z"/></svg>
+					<svg class="glyph" aria-hidden="true"><use href="../../SVG/search.svg#svg"></use></svg>
 					<input type="search" id="search" placeholder="Search surahs" aria-label="Search surahs" data-text-placeholder="search_surahs" data-text-aria-label="search_surahs" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
 				</label>
-				<button type="button" class="icon_button sort_button surahs_only" id="sort_button" aria-label="Show surahs from 114 to 1" title="Reverse the order" data-text-title="sort_title" hidden><svg class="glyph" viewBox="0 -960 960 960" aria-hidden="true"><path class="fill" d="M360-440q-17 0-28.5-11.5T320-480v-247l-75 75q-11 11-27.5 11T189-652q-12-12-12-28.5t12-28.5l143-143q6-6 13-8.5t15-2.5q8 0 15 2.5t13 8.5l144 144q12 12 11.5 28T531-651q-12 11-28 11.5T475-651l-75-76v247q0 17-11.5 28.5T360-440ZM600-87q-8 0-15-2.5t-13-8.5L428-242q-12-12-11.5-28t12.5-28q12-11 28-11.5t28 11.5l75 76v-247q0-17 11.5-28.5T600-520q17 0 28.5 11.5T640-480v247l75-75q11-11 27.5-11t28.5 11q12 12 12 28.5T771-251L628-108q-6 6-13 8.5T600-87Z"/></svg></button>
+				<button type="button" class="icon_button sort_button surahs_only" id="sort_button" aria-label="Show surahs from 114 to 1" title="Reverse the order" data-text-title="sort_title" hidden><svg class="glyph" aria-hidden="true"><use href="../../SVG/swap_vertical.svg#svg"></use></svg></button>
 			</div>
-			<button type="button" class="icon_button" id="undo_button" aria-label="Undo" title="Undo (Ctrl + Z)" data-text-aria-label="undo" data-text-title="undo_title" disabled><svg class="glyph" viewBox="0 -960 960 960" aria-hidden="true"><path class="fill" d="M320-200q-17 0-28.5-11.5T280-240q0-17 11.5-28.5T320-280h244q63 0 109.5-40T720-420q0-60-46.5-100T564-560H312l76 76q11 11 11 28t-11 28q-11 11-28 11t-28-11L188-572q-6-6-8.5-13t-2.5-15q0-8 2.5-15t8.5-13l144-144q11-11 28-11t28 11q11 11 11 28t-11 28l-76 76h252q97 0 166.5 63T800-420q0 94-69.5 157T564-200H320Z"/></svg></button>
+			<button type="button" class="icon_button" id="undo_button" aria-label="Undo" title="Undo (Ctrl + Z)" data-text-aria-label="undo" data-text-title="undo_title" disabled><svg class="glyph" aria-hidden="true"><use href="../../SVG/undo.svg#svg"></use></svg></button>
 		</div>
 		<p class="hint pages_only" id="hint"></p>
 		<div class="segmented filters surahs_only" role="radiogroup" aria-label="Filter surahs" data-text-aria-label="filter_label" hidden>
@@ -1278,7 +1271,7 @@
 		<h2 id="sheet_title"></h2>
 		<p class="sheet_sub" id="sheet_sub"></p>
 		<p class="sheet_meta" id="sheet_meta"></p>
-		<button type="button" class="icon_button sheet_close" aria-label="Close" title="Close" data-text-aria-label="close" data-text-title="close"><svg class="glyph" viewBox="0 -960 960 960" aria-hidden="true"><path class="fill" d="M480-424 284-228q-11 11-28 11t-28-11q-11-11-11-28t11-28l196-196-196-196q-11-11-11-28t11-28q11-11 28-11t28 11l196 196 196-196q11-11 28-11t28 11q11 11 11 28t-11 28L536-480l196 196q11 11 11 28t-11 28q-11 11-28 11t-28-11L480-424Z"/></svg></button>
+		<button type="button" class="icon_button sheet_close" aria-label="Close" title="Close" data-text-aria-label="close" data-text-title="close"><svg class="glyph" aria-hidden="true"><use href="../../SVG/close.svg#svg"></use></svg></button>
 	</header>
 	<div class="sheet_body" id="sheet_body">
 		<div class="sheet_tools" id="sheet_tools">
@@ -1307,6 +1300,9 @@
 	<button type="button" id="toast_undo" data-text="undo">Undo</button>
 </div>
 
+<!-- Only used in the popover. Here so that its file loads with the page, and the popover shows it offline too. -->
+<svg hidden><use href="../../SVG/chevron_right.svg#svg"></use></svg>
+
 <input type="file" class="picker_input" id="import_file" accept=".json,application/json" tabindex="-1" aria-hidden="true">
 
 <script src="../../Scripts/Languages/Language.js"></script>
@@ -1324,7 +1320,7 @@
 		Store: one state per ayah, the weekly log, undo history, localStorage, backup files
 		Stats: pages, surahs and juz, derived from Store.ayahs
 		Format: numbers, dates and the marking sentences shown in the interface
-		Dom: element helpers and the Material Symbols paths used from script
+		Dom: element helpers, and icons from the shared SVG library (/SVG)
 		Toast, Popover: short-lived chrome; Popover holds page details and juz actions
 		Painter: tap, swipe-to-range and long press on a grid of cells; used by the page map and the surah sheet
 		Summary: the headline figure, stats and the mushaf ribbon (canvas)
@@ -2011,20 +2007,6 @@
 	class Dom {
 		/////////////////////////// Static
 
-		/////////// Variables
-
-		/*
-			Material Symbols, Rounded style, filled, by Google. Apache License 2.0:
-			https://github.com/google/material-design-icons
-			Paths are on the 960 x 960 grid (viewBox 0 -960 960 960), from
-			symbols/web/<name>/materialsymbolsrounded/<name>_fill1_24px.svg
-		*/
-		static icons = {
-			check: "m382-354 339-339q12-12 28-12t28 12q12 12 12 28.5T777-636L410-268q-12 12-28 12t-28-12L182-440q-12-12-11.5-28.5T183-497q12-12 28.5-12t28.5 12l142 143Z",
-			chevron_right: "M504-480 348-636q-11-11-11-28t11-28q11-11 28-11t28 11l184 184q6 6 8.5 13t2.5 15q0 8-2.5 15t-8.5 13L404-268q-11 11-28 11t-28-11q-11-11-11-28t11-28l156-156Z"
-		};
-
-
 		/////////// APIs
 
 		static make(tag, class_name, text) {
@@ -2041,15 +2023,14 @@
 			return button;
 		}
 
+		// name is a file of the shared SVG library: /SVG/<name>.svg.
 		static glyph(name) {
 			const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-			const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+			const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
 			svg.setAttribute("class", "glyph");
-			svg.setAttribute("viewBox", "0 -960 960 960");
 			svg.setAttribute("aria-hidden", "true");
-			path.setAttribute("class", "fill");
-			path.setAttribute('d', this.icons[name]);
-			svg.append(path);
+			use.setAttribute("href", `../../SVG/${name}.svg#svg`);
+			svg.append(use);
 			return svg;
 		}
 	}
@@ -2740,7 +2721,7 @@
 			const arabic = Dom.make("span", "surah_ar arabic", Quran.surah_arabic(surah));
 			arabic.lang = "ar";
 			arabic.dir = "rtl";
-			check.append(Dom.glyph("check"));
+			check.append(Dom.glyph("done"));
 			text.append(name, meta);
 			open.append(Dom.make("span", "surah_no", String(surah + 1)), text, arabic);
 			element.append(check, open);

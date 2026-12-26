@@ -1,0 +1,2049 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SVGs</title>
+<meta name="description" content="Every SVG that web_tools uses, in one place. Search them, copy one into a page, or add a new one to the library.">
+
+<link rel="icon" href="../../images/Favicon/logo.ico" sizes="32x32">
+<link rel="icon" href="../../images/Favicon/logo_96x96.png" type="image/png" sizes="96x96">
+<link rel="icon" href="../../images/Favicon/logo.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../../images/Favicon/logo_180x180.png">
+<link rel="manifest" href="../../images/Favicon/site.webmanifest">
+<meta name="theme-color" content="#0e0f12">
+
+<link rel="stylesheet" href="../../styles/core.css">
+<style>
+	[hidden] {
+		display: none !important;
+	}
+
+	/* The page behind an open sheet stays still on iPad. */
+	html.locked {
+		overflow: hidden;
+	}
+
+	.shell {
+		max-width: 120rem;
+		margin: 0 auto;
+		padding: 26px 24px 64px;
+	}
+
+	.masthead p {
+		max-width: 66ch;
+		margin: 6px 0 0;
+		color: var(--ink_soft);
+	}
+
+	.glyph {
+		flex: none;
+		width: 20px;
+		height: 20px;
+	}
+
+	.icon_button {
+		display: inline-grid;
+		place-items: center;
+		width: 40px;
+		height: 40px;
+		padding: 0;
+		background: transparent;
+	}
+
+	/* Text that comes from a warning: what is missing or against the library's rules. */
+	.warning {
+		margin: 14px 0 0;
+		padding: 9px 12px;
+		border-radius: var(--radius);
+		background: rgba(201, 165, 107, 0.1);
+		color: var(--warn);
+		font-size: 13px;
+	}
+
+	.warning ul {
+		margin: 4px 0 0;
+		padding-left: 18px;
+	}
+
+	code {
+		font-family: var(--mono);
+		font-size: 12px;
+	}
+
+	/* ---------- toolbar ---------- */
+
+	.toolbar {
+		position: sticky;
+		top: 0;
+		z-index: 5;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px;
+		margin: 18px -24px 0;
+		padding: 10px 24px;
+		background: var(--page);
+		border-bottom: 1px solid var(--line);
+	}
+
+	.search {
+		flex: 1 1 220px;
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		max-width: 420px;
+		height: 40px;
+		padding: 0 10px;
+		border-radius: var(--radius);
+		background: var(--well);
+		color: var(--ink_faint);
+		cursor: text;
+	}
+
+	.search:focus-within {
+		outline: 2px solid var(--ink);
+		outline-offset: -2px;
+	}
+
+	.search input {
+		flex: 1;
+		min-width: 0;
+		height: 100%;
+		padding: 0;
+		background: transparent;
+	}
+
+	.search input:focus {
+		outline: 0;
+	}
+
+	.toolbar select,
+	.toolbar button {
+		height: 40px;
+	}
+
+	.toolbar button {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		margin-left: auto;
+		padding: 0 14px 0 10px;
+	}
+
+	.count {
+		margin: 0 4px;
+		color: var(--ink_faint);
+		font-size: 13px;
+		font-variant-numeric: tabular-nums;
+	}
+
+	/* ---------- the library ---------- */
+
+	.library {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		gap: 24px;
+		align-items: start;
+	}
+
+	.group {
+		margin-top: 22px;
+	}
+
+	.group h2 {
+		color: var(--ink_soft);
+		font-size: 13px;
+	}
+
+	.group h2 span {
+		margin-left: 4px;
+		color: var(--ink_faint);
+		font-weight: 400;
+	}
+
+	.tiles {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+		gap: 4px;
+		margin-top: 8px;
+	}
+
+	.tile {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		gap: 10px;
+		min-width: 0;
+		height: 88px;
+		padding: 8px 4px;
+		scroll-margin: 72px 0 24px;
+		touch-action: manipulation;
+	}
+
+	.tile svg,
+	.tile img {
+		width: 28px;
+		height: 28px;
+	}
+
+	.tile span {
+		max-width: 100%;
+		overflow: hidden;
+		color: var(--ink_faint);
+		font-family: var(--mono);
+		font-size: 11px;
+		line-height: 1.2;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+	}
+
+	.tile:hover span,
+	.tile[aria-current="true"] span {
+		color: var(--ink_soft);
+	}
+
+	.tile[aria-current="true"] {
+		background: var(--raised);
+		color: var(--ink);
+		box-shadow: inset 0 0 0 1px var(--ink_faint);
+	}
+
+	/* Its file is missing or breaks a rule. */
+	.tile.wrong span {
+		color: var(--warn);
+	}
+
+	.nothing {
+		margin: 48px 0 0;
+		color: var(--ink_soft);
+		text-align: center;
+	}
+
+	.nothing button {
+		margin-top: 14px;
+	}
+
+	/* ---------- one drawing ---------- */
+
+	.stage {
+		display: grid;
+		place-items: center;
+		height: 200px;
+		border-radius: var(--radius);
+		background: var(--well);
+	}
+
+	.stage > svg,
+	.stage > img {
+		width: 128px;
+		height: 128px;
+	}
+
+	.sizes {
+		display: flex;
+		align-items: flex-end;
+		justify-content: center;
+		gap: 16px;
+		margin-top: 12px;
+		color: var(--ink_faint);
+		font-family: var(--mono);
+		font-size: 10px;
+		line-height: 1;
+	}
+
+	.sizes span {
+		display: grid;
+		justify-items: center;
+		gap: 6px;
+	}
+
+	.sizes svg,
+	.sizes img {
+		color: var(--ink_soft);
+	}
+
+	.details {
+		width: 100%;
+		max-width: none;
+		max-height: 88vh;
+		max-height: 88dvh;
+		margin: auto 0 0;
+		padding: 16px;
+		border: 0;
+		border-radius: var(--radius) var(--radius) 0 0;
+		background: var(--surface);
+		box-shadow: var(--shadow_deep);
+		color: var(--ink);
+		overflow-y: auto;
+		overscroll-behavior: contain;
+	}
+
+	.details::backdrop,
+	.adding::backdrop {
+		background: rgba(0, 0, 0, 0.5);
+	}
+
+	.details_close {
+		position: absolute;
+		top: 20px;
+		right: 20px;
+		z-index: 1;
+	}
+
+	.details h2 {
+		margin-top: 16px;
+		font-family: var(--mono);
+		font-size: 17px;
+		overflow-wrap: anywhere;
+	}
+
+	.details p {
+		margin: 4px 0 0;
+		color: var(--ink_soft);
+		font-size: 13px;
+	}
+
+	.details .faint {
+		color: var(--ink_faint);
+	}
+
+	.details .warning {
+		margin-top: 12px;
+		color: var(--warn);
+	}
+
+	.snippet {
+		margin: 12px 0 0;
+		padding: 10px 12px;
+		border-radius: var(--radius);
+		background: var(--well);
+		color: var(--ink_soft);
+		font-size: 12px;
+		line-height: 1.5;
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+	}
+
+	.actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px;
+		margin-top: 12px;
+	}
+
+	.actions button,
+	.actions .button {
+		flex: 1 1 auto;
+		min-height: 40px;
+		background: var(--raised);
+		color: var(--ink);
+		line-height: 26px;
+		text-align: center;
+		text-decoration: none;
+		white-space: nowrap;
+	}
+
+	.actions button.primary {
+		background: var(--ink);
+		color: var(--page);
+	}
+
+	.actions button:disabled {
+		color: var(--ink_faint);
+	}
+
+	/* Wide: the drawing stands beside the grid, always open. */
+	@media (min-width: 900px) {
+		.library {
+			grid-template-columns: minmax(0, 1fr) 340px;
+		}
+
+		.details {
+			position: sticky;
+			top: 61px;
+			width: auto;
+			max-height: calc(100vh - 77px);
+			max-height: calc(100dvh - 77px);
+			margin: 22px 0 0;
+			border-radius: var(--radius);
+			box-shadow: none;
+		}
+
+		.details_close {
+			display: none;
+		}
+	}
+
+	/* ---------- adding one ---------- */
+
+	.adding {
+		width: min(880px, calc(100vw - 32px));
+		max-width: none;
+		max-height: calc(100vh - 32px);
+		max-height: calc(100dvh - 32px);
+		margin: auto;
+		padding: 0;
+		border: 0;
+		border-radius: var(--radius);
+		background: var(--surface);
+		box-shadow: var(--shadow_deep);
+		color: var(--ink);
+		overflow-y: auto;
+		overscroll-behavior: contain;
+	}
+
+	.adding_head {
+		position: sticky;
+		top: 0;
+		z-index: 2;
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		padding: 8px 8px 8px 20px;
+		background: var(--surface);
+	}
+
+	.adding_head h2 {
+		font-size: 17px;
+	}
+
+	.adding_body {
+		padding: 0 20px 20px;
+	}
+
+	.adding_body > p {
+		max-width: 66ch;
+		margin: 0;
+		color: var(--ink_soft);
+		font-size: 13px;
+	}
+
+	.drop {
+		display: grid;
+		justify-items: center;
+		gap: 10px;
+		margin-top: 14px;
+		padding: 28px 16px;
+		border: 1px dashed var(--line_strong);
+		border-radius: var(--radius);
+		color: var(--ink_soft);
+		text-align: center;
+		cursor: pointer;
+	}
+
+	.drop svg {
+		width: 40px;
+		height: 40px;
+		color: var(--ink);
+	}
+
+	.drop:hover,
+	.drop:focus-visible,
+	.drop.over {
+		border-color: var(--ink);
+		background: var(--accent_soft);
+	}
+
+	.adding textarea {
+		display: block;
+		width: 100%;
+		height: 76px;
+		margin-top: 10px;
+		font-family: var(--mono);
+		font-size: 12px;
+		resize: vertical;
+	}
+
+	.form {
+		display: grid;
+		grid-template-columns: 260px minmax(0, 1fr);
+		gap: 24px;
+		margin-top: 6px;
+	}
+
+	.form .actions {
+		margin-top: 14px;
+	}
+
+	.notes {
+		margin: 14px 0 0;
+		padding-left: 18px;
+		color: var(--warn);
+		font-size: 13px;
+	}
+
+	.field {
+		display: block;
+		margin-top: 12px;
+		color: var(--ink_soft);
+		font-size: 13px;
+	}
+
+	.form .field:first-child {
+		margin-top: 0;
+	}
+
+	.field input,
+	.field select {
+		display: block;
+		width: 100%;
+		height: 40px;
+		margin-top: 4px;
+		padding: 0 10px;
+	}
+
+	.field small,
+	.field .wrong {
+		display: block;
+		margin-top: 4px;
+		color: var(--ink_faint);
+		font-size: 12px;
+	}
+
+	.field .wrong {
+		color: var(--danger);
+	}
+
+	.check {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		min-height: 40px;
+		margin-top: 6px;
+		color: var(--ink_soft);
+		font-size: 13px;
+	}
+
+	.check input {
+		width: 18px;
+		height: 18px;
+		margin: 0;
+	}
+
+	.closest {
+		display: grid;
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+		gap: 4px;
+		margin-top: 8px;
+	}
+
+	.closest .tile {
+		height: 76px;
+		background: var(--raised);
+	}
+
+	.adding h3 {
+		margin: 20px 0 0;
+		font-size: 13px;
+		font-weight: 600;
+	}
+
+	.adding h3.found {
+		color: var(--warn);
+	}
+
+	.adding .missing {
+		margin: 20px 0 0;
+		color: var(--warn);
+		font-size: 13px;
+	}
+
+	.steps {
+		margin: 20px 0 0;
+		padding: 14px 0 0 20px;
+		border-top: 1px solid var(--line);
+		color: var(--ink_soft);
+		font-size: 13px;
+	}
+
+	.steps li + li {
+		margin-top: 16px;
+	}
+
+	.steps .actions {
+		margin-top: 8px;
+	}
+
+	.steps .actions button {
+		flex: none;
+		padding: 0 16px;
+	}
+
+	@media (max-width: 720px) {
+		.form {
+			grid-template-columns: minmax(0, 1fr);
+		}
+	}
+
+	/* ---------- toast ---------- */
+
+	.toast {
+		position: fixed;
+		left: 50%;
+		bottom: 24px;
+		z-index: 10;
+		max-width: calc(100vw - 24px);
+		padding: 10px 14px;
+		border-radius: var(--radius);
+		background: var(--line_strong);
+		box-shadow: var(--shadow_deep);
+		color: var(--ink);
+		font-size: 13px;
+		transform: translateX(-50%);
+	}
+
+	@media (max-width: 560px) {
+		.shell {
+			padding: 20px 16px 48px;
+		}
+
+		.toolbar {
+			margin: 14px -16px 0;
+			padding: 10px 16px;
+		}
+
+		.search {
+			flex-basis: 100%;
+			max-width: none;
+		}
+
+		.toolbar select {
+			max-width: 40vw;
+		}
+
+		.tiles {
+			grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+		}
+	}
+
+	/* 16px keeps iOS from zooming in on a field that is tapped. */
+	@media (pointer: coarse) {
+		input,
+		select,
+		.adding textarea {
+			font-size: 16px;
+		}
+	}
+</style>
+</head>
+<body>
+
+<nav class="site_bar">
+	<a href="../../index.html">web_tools</a>
+	<span>/</span>
+	<strong>SVGs</strong>
+</nav>
+
+<main class="shell">
+
+	<header class="masthead">
+		<h1>SVGs</h1>
+		<p>Every drawing the tools share, one file each in the SVG folder. Look here first. If it is missing, add it here, then use it.</p>
+	</header>
+
+	<div class="warning" id="warning" hidden></div>
+
+	<div class="toolbar">
+		<label class="search">
+			<svg class="glyph" aria-hidden="true"><use href="../../SVG/search.svg#svg"></use></svg>
+			<input type="search" id="search" placeholder="Search" aria-label="Search SVGs" title="Search (/)" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+		</label>
+		<select id="group" aria-label="Group"></select>
+		<p class="count" id="count" role="status"></p>
+		<button type="button" class="primary" id="add_button" aria-label="Add an SVG"><svg class="glyph" aria-hidden="true"><use href="../../SVG/add.svg#svg"></use></svg>Add</button>
+	</div>
+
+	<div class="library">
+		<div>
+			<div id="groups"></div>
+			<div class="nothing" id="nothing" hidden>
+				<p id="nothing_text"></p>
+				<button type="button" id="nothing_add">Add an SVG</button>
+			</div>
+		</div>
+
+		<dialog class="details" id="details" aria-labelledby="details_name">
+			<button type="button" class="icon_button details_close" id="details_close" aria-label="Close" title="Close"><svg class="glyph" aria-hidden="true"><use href="../../SVG/close.svg#svg"></use></svg></button>
+			<div class="stage" id="details_stage"></div>
+			<div class="sizes" id="details_sizes" aria-hidden="true"></div>
+			<h2 id="details_name"></h2>
+			<p id="details_text"></p>
+			<p class="faint" id="details_words"></p>
+			<p class="faint" id="details_source"></p>
+			<p class="warning" id="details_problem" hidden></p>
+			<pre class="snippet"><code id="details_code"></code></pre>
+			<div class="actions">
+				<button type="button" class="primary" id="copy_code">Copy code</button>
+				<button type="button" id="copy_svg">Copy SVG</button>
+				<a class="button" id="download_svg">Download</a>
+			</div>
+		</dialog>
+	</div>
+
+</main>
+
+<dialog class="adding" id="adding" aria-labelledby="adding_title">
+	<header class="adding_head">
+		<h2 id="adding_title">Add an SVG</h2>
+		<button type="button" class="icon_button" id="adding_close" aria-label="Close" title="Close"><svg class="glyph" aria-hidden="true"><use href="../../SVG/close.svg#svg"></use></svg></button>
+	</header>
+
+	<div class="adding_body" id="adding_start">
+		<p>It is cleaned up, and compared with everything that is already here. Nothing is uploaded. For icons, use <a href="https://fonts.google.com/icons?icon.style=Rounded&amp;icon.set=Material+Symbols" target="_blank" rel="noopener">Material Symbols</a>: Rounded, with Fill on, so that all have the same weight.</p>
+		<label class="drop" id="drop" tabindex="0" role="button">
+			<input type="file" id="file" accept=".svg,image/svg+xml" hidden>
+			<svg aria-hidden="true"><use href="../../SVG/drop_zone.svg#svg"></use></svg>
+			<span>Drop an .svg file here, or click to choose one</span>
+		</label>
+		<textarea id="pasted" aria-label="The SVG's code" placeholder="Or paste its code here: &lt;svg …&gt;" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
+		<p class="warning" id="unreadable" role="alert" hidden></p>
+	</div>
+
+	<div class="adding_body" id="adding_form" hidden>
+		<div class="form">
+			<div>
+				<div class="stage" id="new_stage"></div>
+				<div class="sizes" id="new_sizes" aria-hidden="true"></div>
+				<label class="check" id="new_follow"><input type="checkbox" id="follow" checked>Follow the color of the text</label>
+				<ul class="notes" id="new_notes"></ul>
+				<div class="actions"><button type="button" id="another">Choose another</button></div>
+			</div>
+			<div>
+				<label class="field">File name
+					<input type="text" id="new_name" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="new_name_wrong">
+					<span class="wrong" id="new_name_wrong"></span>
+				</label>
+				<label class="field">Label
+					<input type="text" id="new_label" autocomplete="off" aria-describedby="new_label_wrong">
+					<span class="wrong" id="new_label_wrong"></span>
+				</label>
+				<label class="field">Group
+					<select id="new_group" aria-describedby="new_group_hint"></select>
+					<small id="new_group_hint"></small>
+				</label>
+				<label class="field">Other words to find it by
+					<input type="text" id="new_words" autocomplete="off" placeholder="rack host machine">
+				</label>
+				<label class="field">Where it comes from
+					<select id="new_source">
+						<option value="material">Material Symbols</option>
+						<option value="own">Drawn for web_tools</option>
+						<option value="other">Somewhere else</option>
+					</select>
+				</label>
+				<label class="field" id="new_material_field">Its name in Material Symbols
+					<input type="text" id="new_material" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="new_material_wrong">
+					<span class="wrong" id="new_material_wrong"></span>
+				</label>
+				<label class="field" id="new_credit_field">Credit
+					<input type="text" id="new_credit" autocomplete="off" placeholder="Who made it, its licence and a link">
+				</label>
+			</div>
+		</div>
+
+		<h3 id="closest_title">Closest ones already here</h3>
+		<div class="closest" id="closest"></div>
+
+		<p class="missing" id="new_missing" role="status" hidden></p>
+
+		<ol class="steps">
+			<li>
+				Put the file in the <code>SVG</code> folder.
+				<div class="actions"><button type="button" class="primary" id="new_download">Download</button></div>
+			</li>
+			<li>
+				<span id="new_place"></span>
+				<pre class="snippet"><code id="new_line"></code></pre>
+				<div class="actions"><button type="button" class="primary" id="new_copy">Copy line</button></div>
+			</li>
+			<li>Reload this page. It shows up here, and every tool can use it.</li>
+		</ol>
+	</div>
+</dialog>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<script>
+	/*
+		PROTOCOL: SVGs
+		Read /AGENTS.md first. This block adds the rules specific to this tool.
+		Update it in the same change whenever any of it stops being true.
+
+		MAP (classes in this script, in order)
+		Dom: elements, a drawing the way tools show it, the clipboard
+		Toast: short messages
+		List: the rules for a drawing's line in SVGs.js, and who has which name or label
+		Drawing: an SVG file as the library keeps it: read, cleaned, written, checked, compared as a picture
+		Grid: the tiles by group, search, the group filter, the arrow keys
+		Details: the chosen drawing: a column beside the grid when the window is wide, a sheet over it when it is not
+		Adding: the dialog that turns any .svg file into a library file and its line for the list
+		App: start-up, loading the list, the check of every line and file, the address (#name), files dropped or pasted on the page
+		Outside this script: /SVG, the library: one .svg file per drawing and SVGs.js, the list of them with url() and load(). Its header holds the format of both.
+
+		INVARIANTS
+		The tool shows what is in SVGs.list and nothing else: a page cannot list a folder. A file without a line in the list does not show.
+		A tile shows its drawing the way tools do, so what is seen here is what a tool gets: through <use>, or as an image when its line says image: true. That is for the logo, which has no #svg to point at, and for gradients, clip paths and masks, which Safari does not draw through <use> (seen in WebKitGTK 2.52, 2026-12-26).
+		The tool cannot write to the repo. Adding ends with a file to download and a line to copy.
+		The list is loaded by script, anew each time (App.#load_list). With a plain script element, a reload still showed the old list after a line was added.
+		List.problem holds the rules for a line of the list and Drawing.problem those for a file. Drawing.clean and Drawing.write must give a file that passes it, and the header of SVGs.js must say the same.
+		Outside the group Interface a drawing is offered on infinite_canvas boards, which draw path data alone: one path with nothing but d, on Material's grid (Drawing.fits_board).
+		A drawing that is being added is untrusted: it is shown as an image, never put in the page as markup, until clean() has taken out scripts, handlers and outside links.
+
+		MANUAL TESTS before finishing
+		Search by name, label, group, Material name and another word ("bin" finds trash); a group; both; nothing found.
+		Arrow keys through the tiles, across groups; / to search; Enter in the search field.
+		Copy code, Copy SVG and Download, for an icon and for the logo.
+		A window made narrow and wide again, with a drawing open. A phone: a tap opens the sheet; its button, Escape and a press beside it close it.
+		Add: a Material Symbols download, one that is already here, a drawing with several colors, one with a style block, a file that is not an SVG; by dropping, choosing and pasting. Put the result in the repo and reload.
+		A file taken away or broken, a label used twice, a comma left out in SVGs.js: the warning on top says so.
+		The page opened from disk says why nothing shows.
+
+		DECISIONS
+		Added: the tool and the library together, asked for by the owner on 2026-12-26: all SVGs in one folder, tools use them from there, and a missing one is added there first.
+		Added: the closest drawings show while adding one, for the eye to judge. A picture alone cannot decide: lock and unlock are closer to each other than one icon is to itself at another size. Only the same shapes, name or Material name count as "already here".
+		Not built: writing the file and the line straight into the repo, which only Chrome and Edge could do (File System Access).
+	*/
+
+	class Dom {
+		/////////////////////////// Static
+
+		/////////// APIs
+
+		static make(tag, class_name, text) {
+			const element = document.createElement(tag);
+			if (class_name) element.className = class_name;
+			if (text !== undefined) element.textContent = text;
+			return element;
+		}
+
+		// A drawing of the library, the way every tool shows it.
+		static drawing(name) {
+			if (SVGs.list[name].image) {
+				const image = new Image();
+				image.src = SVGs.url(name);
+				image.alt = '';
+				return image;
+			}
+			const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+			const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+			svg.setAttribute("aria-hidden", "true");
+			use.setAttribute("href", `${SVGs.url(name)}#svg`);
+			svg.append(use);
+			return svg;
+		}
+
+		// Fills the large preview and the row of common icon sizes. make returns a new element each time.
+		static preview(stage, sizes, make) {
+			stage.replaceChildren(make());
+			sizes.replaceChildren();
+			for (const size of [16, 20, 24, 32, 48]) {
+				const item = this.make("span");
+				const drawing = make();
+				drawing.style.width = `${size}px`;
+				drawing.style.height = `${size}px`;
+				item.append(drawing, String(size));
+				sizes.append(item);
+			}
+		}
+
+		static async copy(text, message) {
+			try {
+				await navigator.clipboard.writeText(text);
+			} catch {
+				// No clipboard on a page that is not secure, such as this one served to an iPad over plain http: copy a selection instead.
+				const field = this.make("textarea");
+				field.value = text;
+				(document.querySelector("dialog:modal") || document.body).append(field);
+				field.select();
+				const copied = document.execCommand("copy");
+				field.remove();
+				if (!copied) message = "The browser did not allow copying.";
+			}
+			Toast.show(message);
+		}
+	}
+
+	class Toast {
+		/////////////////////////// Static
+
+		/////////// Variables
+
+		static #timer = 0;
+
+
+		/////////// APIs
+
+		static show(message) {
+			const toast = document.getElementById("toast");
+			// A modal dialog sits in the top layer, so the toast moves inside it to stay visible.
+			(document.querySelector("dialog:modal") || document.body).append(toast);
+			toast.textContent = message;
+			toast.hidden = false;
+			clearTimeout(this.#timer);
+			this.#timer = setTimeout(() => {
+				toast.hidden = true;
+			}, 2600);
+		}
+	}
+
+	class List {
+		/////////////////////////// Static
+
+		/////////// Variables
+
+		// Every name and label as a key, with the drawing it belongs to.
+		static #owners = new Map();
+		// The drawings whose line stands away from the others of their group.
+		static #strays = new Set();
+
+
+		/////////// APIs
+
+		static init() {
+			const groups = new Set();
+			let last = '';
+			for (const name in SVGs.list) {
+				const { label, group } = SVGs.list[name];
+				for (const text of [name, label])
+					if (!this.owner(text)) this.#owners.set(this.key(text), name);
+				if (group !== last && groups.has(group)) {
+					this.#strays.add(name);
+					continue;
+				}
+				groups.add(group);
+				last = group;
+			}
+		}
+
+		// Small letters, digits and _. infinite_canvas compares names and labels this way too.
+		static key(text = '') {
+			return text.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+		}
+
+		// The drawing that has this name or label, or an empty text.
+		static owner(text) {
+			return this.#owners.get(this.key(text)) || '';
+		}
+
+		// The last drawing of a group, but never the last of the whole list, which has no comma after it.
+		static last_of(group) {
+			const names = Object.keys(SVGs.list);
+			names.pop();
+			let last = '';
+			for (const name of names)
+				if (SVGs.list[name].group === group) last = name;
+			return last;
+		}
+
+		// What is wrong with a drawing's line, in words, or an empty text.
+		static problem(name) {
+			const { label, group } = SVGs.list[name];
+			if (!label || !group) return "Its line needs a label and a group.";
+			if (!/^[a-z][a-z0-9]*(_[a-z0-9]+)*$/.test(name)) return "Its name must have small letters, digits and _ only, and start with a letter.";
+			for (const text of [name, label])
+				if (this.owner(text) !== name) return `"${text}" is already the name or label of ${this.owner(text)}.`;
+			if (this.#strays.has(name)) return `Its line belongs with the others of ${group}. Away from them, infinite_canvas gives it a heading of its own.`;
+			return '';
+		}
+	}
+
+	class Drawing {
+		/////////////////////////// Static
+
+		/////////// Variables
+
+		static #namespace = "http://www.w3.org/2000/svg";
+		static #material_grid = "0 -960 960 960";
+		static #shapes = "path, rect, circle, ellipse, line, polyline, polygon, text, use, image";
+		static #geometry = new Set(['d', "points", 'x', 'y', "x1", "y1", "x2", "y2", "cx", "cy", 'r', "rx", "ry", "width", "height", "transform", "href"]);
+		// What only describes other shapes. Its colors are not the drawing's.
+		static #helpers = "defs, clipPath, mask, pattern, marker, symbol, linearGradient, radialGradient, filter";
+		// Elements that draw nothing, run code, load a page or move, and attributes that say nothing about the drawing.
+		static #dropped = new Set(["script", "foreignObject", "metadata", "title", "desc", "animate", "animateTransform", "animateMotion", "set"]);
+		static #dropped_attributes = new Set(["class", "style", "version", "baseProfile", "enable-background", "role", "tabindex", "focusable", "lang", "p-id", 't']);
+		// What a style can say about a shape, and what stands when nothing says it: first what is inherited, then what is not.
+		static #inherited = {
+			"fill": "rgb(0, 0, 0)",
+			"fill-opacity": '1',
+			"fill-rule": "nonzero",
+			"clip-rule": "nonzero",
+			"stroke": "none",
+			"stroke-opacity": '1',
+			"stroke-width": "1px",
+			"stroke-linecap": "butt",
+			"stroke-linejoin": "miter",
+			"stroke-miterlimit": '4',
+			"stroke-dasharray": "none",
+			"stroke-dashoffset": "0px"
+		};
+		static #not_inherited = {
+			"opacity": '1',
+			"stop-color": "rgb(0, 0, 0)",
+			"stop-opacity": '1',
+			"clip-path": "none",
+			"mask": "none",
+			"mask-type": "luminance",
+			"filter": "none"
+		};
+		static #palette = null;
+		// Pictures are compared as their ink, cropped and scaled to this many pixels a side.
+		static #ink_side = 32;
+		static #inks = new Map();
+
+
+		/////////// APIs
+
+		// The root element of an SVG file, or null when the text is not one.
+		static parse(text) {
+			const root = new DOMParser().parseFromString(text.trim(), "image/svg+xml").documentElement;
+			if (root.localName !== "svg" || root.namespaceURI !== this.#namespace || root.querySelector("parsererror")) return null;
+			return root;
+		}
+
+		// Takes out what a library file must not have. Returns the root, the text of the original, and one_color: whether the drawing can follow the color of the text. Throws an Error with a text for people.
+		static clean(text) {
+			// Code copied out of a page often lacks the namespace, without which nothing draws.
+			if (!/<svg[^>]*\sxmlns\s*=/.test(text)) text = text.replace(/<svg\b/, `<svg xmlns="${this.#namespace}"`);
+			const svg = this.parse(text);
+			if (!svg) throw new Error("This is not an SVG file, or it is broken.");
+			this.#set_view(svg);
+			const original = new XMLSerializer().serializeToString(svg);
+			this.#disarm(svg);
+			this.#unframe(svg);
+			this.#flatten(svg);
+			this.#tidy(svg);
+			const shapes = this.#drawn_shapes(svg);
+			if (!shapes.length) throw new Error("There is nothing to see in this SVG.");
+			return { svg, original, one_color: !this.needs_image(svg) && this.#colors(shapes).size === 1 };
+		}
+
+		// Safari does not draw gradients, clip paths, masks and the like through <use>, so pages show such a drawing with <img>.
+		static needs_image(svg) {
+			for (const element of svg.querySelectorAll('*'))
+				for (const attribute of element.attributes)
+					if (attribute.value.startsWith("url(")) return true;
+			return false;
+		}
+
+		// Makes a one-color drawing take the color of the text around it. What all shapes share moves to the root.
+		static follow_text(svg) {
+			const shapes = this.#drawn_shapes(svg);
+			for (const element of [svg, ...svg.querySelectorAll('*')]) {
+				if (element.closest(this.#helpers)) continue;
+				for (const property of ["fill", "stroke"]) {
+					const value = element.getAttribute(property);
+					if (value && value !== "none") element.setAttribute(property, "currentColor");
+				}
+			}
+			for (const property of ["fill", "stroke"]) {
+				const values = new Set();
+				for (const shape of shapes) values.add(this.#paint(shape, property) || (property === "fill" ? "currentColor" : "none"));
+				if (values.size > 1) {
+					if (property === "fill" && !svg.hasAttribute("fill")) svg.setAttribute("fill", "currentColor");
+					for (const element of svg.querySelectorAll(`[${property}="currentColor"]`))
+						if (!element.closest(this.#helpers) && this.#paint(element.parentNode, property) === "currentColor") element.removeAttribute(property);
+					continue;
+				}
+				for (const element of svg.querySelectorAll(`[${property}]`))
+					if (!element.closest(this.#helpers)) element.removeAttribute(property);
+				const [value] = values;
+				if (value === "none" && property === "stroke") svg.removeAttribute(property);
+				else svg.setAttribute(property, value);
+			}
+		}
+
+		// The text of a library file.
+		static write(svg, credit) {
+			const attributes = [`xmlns="${this.#namespace}"`, `id="svg"`, this.#write_attribute(svg.getAttributeNode("viewBox"))];
+			for (const attribute of svg.attributes)
+				if (!["xmlns", "id", "viewBox"].includes(attribute.name)) attributes.push(this.#write_attribute(attribute));
+			// A comment cannot hold two dashes in a row.
+			let text = `<svg ${attributes.join(' ')}>\n\t<!-- ${credit.replace(/-{2,}/g, '-')} -->\n`;
+			for (const child of svg.children) text += this.#write_element(child, 1);
+			return `${text}</svg>\n`;
+		}
+
+		static is_on_material_grid(svg) {
+			return svg.getAttribute("viewBox") === this.#material_grid;
+		}
+
+		// infinite_canvas draws an icon from its path data alone, so nothing else may matter to how it looks.
+		static fits_board(svg) {
+			const path = svg.firstElementChild;
+			return svg.childElementCount === 1 && path.localName === "path" && path.attributes.length === 1 && this.is_on_material_grid(svg) && svg.getAttribute("fill") === "currentColor" && !svg.hasAttribute("stroke");
+		}
+
+		// What is wrong with a file of the library, in words, or an empty text.
+		static problem(name, text) {
+			const svg = this.parse(text);
+			if (!svg) return "It is not a valid SVG file.";
+			if (SVGs.list[name].file) return '';
+			if (svg.id !== "svg") return `Its root needs id="svg", or pages cannot point at it.`;
+			if (!svg.hasAttribute("viewBox")) return "Its root needs a viewBox, or it does not scale.";
+			if (svg.hasAttribute("width") || svg.hasAttribute("height")) return "Its root must not have a width or height: the page gives the size.";
+			if (!this.credit(text)) return "It needs a comment that says where it comes from.";
+			if (this.needs_image(svg) && !SVGs.list[name].image) return "Safari does not draw its gradient, clip path or mask through <use>. Its line in the list needs image: true.";
+			if (SVGs.list[name].group !== "Interface" && !this.fits_board(svg)) return "infinite_canvas cannot draw it. Outside Interface, a drawing is one path on Material's grid.";
+			return '';
+		}
+
+		// The first comment in a file: where the drawing comes from.
+		static credit(text) {
+			const match = /<!--([\s\S]*?)-->/.exec(text);
+			return match ? match[1].trim() : '';
+		}
+
+		// What a library file draws, without its colors, to tell the same drawing whatever else differs.
+		static data(text) {
+			const svg = this.parse(text);
+			const parts = [];
+			if (!svg) return '';
+			for (const shape of this.#drawn_shapes(svg)) {
+				parts.push(shape.localName);
+				for (const attribute of shape.attributes)
+					if (this.#geometry.has(attribute.name)) parts.push(`${attribute.name} ${attribute.value.replace(/\s+/g, ' ').trim()}`);
+			}
+			return parts.join('|');
+		}
+
+		// The library's drawings that look most like this one, closest first.
+		static async closest(text, count) {
+			const ink = await this.#ink(text).catch(() => null);
+			const found = [];
+			// All start at once; the second loop only waits for them.
+			for (const name in SVGs.list)
+				if (!this.#inks.has(name)) this.#inks.set(name, SVGs.load(name).then((file) => this.#ink(file)).catch(() => null));
+			for (const [name, reading] of this.#inks) {
+				const other = await reading;
+				if (ink && other) found.push({ name, difference: this.#difference(ink, other) });
+			}
+			found.sort((a, b) => a.difference - b.difference);
+			return found.slice(0, count);
+		}
+
+		// Whether two SVG texts draw the same picture, colors included.
+		static async looks_same(a, b) {
+			const side = 128;
+			const first = (await this.#draw(a, side)).getImageData(0, 0, side, side).data;
+			const second = (await this.#draw(b, side)).getImageData(0, 0, side, side).data;
+			let apart = 0;
+			let either = 0;
+			for (let i = 0; i < first.length; i += 4) {
+				const alpha_a = first[i + 3] / 255;
+				const alpha_b = second[i + 3] / 255;
+				// A color counts as much as it covers.
+				for (let c = i; c < i + 3; c++) apart += Math.abs(first[c] * alpha_a - second[c] * alpha_b) / 255;
+				apart += Math.abs(alpha_a - alpha_b);
+				either += Math.max(alpha_a, alpha_b);
+			}
+			return apart <= either * 0.01;
+		}
+
+		// An SVG's text as an address for an image. Images do not run scripts and load nothing from outside.
+		static image_url(text) {
+			return `data:image/svg+xml,${encodeURIComponent(text)}`;
+		}
+
+
+		/////////// Helpers
+
+		static #set_view(svg) {
+			const view = (svg.getAttribute("viewBox") || '').trim().replace(/[\s,]+/g, ' ');
+			if (view) svg.setAttribute("viewBox", view);
+			else {
+				const width = svg.width.baseVal;
+				const height = svg.height.baseVal;
+				// Without a width, or with one in percent, it is as large as the page wants.
+				const has_size = width.unitType !== SVGLength.SVG_LENGTHTYPE_PERCENTAGE && height.unitType !== SVGLength.SVG_LENGTHTYPE_PERCENTAGE && width.value > 0 && height.value > 0;
+				if (!has_size) throw new Error("This SVG has no viewBox and no size, so there is no telling where its edges are.");
+				svg.setAttribute("viewBox", `0 0 ${Number(width.value.toFixed(3))} ${Number(height.value.toFixed(3))}`);
+			}
+			for (const name of ["width", "height", 'x', 'y']) svg.removeAttribute(name);
+		}
+
+		// Takes out all that could run code or load something, before the drawing touches the page.
+		static #disarm(svg) {
+			for (const element of svg.querySelectorAll('*')) {
+				if (element.namespaceURI !== this.#namespace || this.#dropped.has(element.localName)) element.remove();
+				else if (element.localName === "style") element.textContent = element.textContent.replace(/@import[^;]*;?/g, '').replace(/url\(\s*["']?(?!["']?#)[^)]*\)/g, "none");
+			}
+			for (const element of [svg, ...svg.querySelectorAll('*')]) {
+				// The old name of href.
+				const link = element.getAttribute("xlink:href");
+				if (link && !element.hasAttribute("href")) element.setAttribute("href", link);
+				for (const attribute of [...element.attributes])
+					if (this.#is_unsafe(attribute)) element.removeAttributeNode(attribute);
+			}
+		}
+
+		// Design programs clip or mask a drawing to its own frame, which the edges of the SVG do anyway.
+		static #unframe(svg) {
+			for (const property of ["clip-path", "mask"])
+				for (const element of svg.querySelectorAll(`[${property}]`))
+					if (!element.closest("[transform]") && this.#is_frame(svg, element.getAttribute(property))) element.removeAttribute(property);
+		}
+
+		// Whether a clip path or a mask is one plain rectangle that lets the whole drawing through.
+		static #is_frame(svg, value) {
+			const frame = svg.getElementById(value.replace(/^url\(\s*["']?#|["']?\s*\)$/g, ''));
+			const rect = frame && frame.childElementCount === 1 && frame.firstElementChild;
+			if (!rect || rect.localName !== "rect" || rect.hasAttribute("rx") || rect.hasAttribute("transform") || frame.hasAttribute("transform")) return false;
+			if (frame.localName === "mask" && !/mask-type:\s*alpha/.test(frame.getAttribute("style")) && !/^(white|#fff|#ffffff)$/i.test(rect.getAttribute("fill"))) return false;
+			const view = svg.viewBox.baseVal;
+			const left = Number(rect.getAttribute('x'));
+			const top = Number(rect.getAttribute('y'));
+			return left <= view.x && top <= view.y && left + Number(rect.getAttribute("width")) >= view.x + view.width && top + Number(rect.getAttribute("height")) >= view.y + view.height;
+		}
+
+		// Turns styles into attributes: a <style> block does not always reach a drawing that a page shows with <use>.
+		static #flatten(svg) {
+			if (!svg.hasAttribute("style") && !svg.querySelector("style, [style]")) return;
+			// In a shadow tree the drawing's styles do not touch the page, nor the page's the drawing.
+			const host = document.createElement("div");
+			// Reading a style turns currentColor into the color it stands for, so here that is one no drawing has.
+			const stand_in = "rgb(1, 2, 3)";
+			host.style.all = "initial";
+			host.style.color = stand_in;
+			host.attachShadow({ mode: "open" }).append(svg);
+			document.body.append(host);
+			const styles = new Map();
+			for (const element of [svg, ...svg.querySelectorAll('*')]) {
+				const computed = getComputedStyle(element);
+				const values = {};
+				for (const property in { ...this.#inherited, ...this.#not_inherited }) values[property] = computed.getPropertyValue(property);
+				// Some browsers list all that a mask can have. The reference is what counts.
+				values.mask = (/url\([^)]*\)/.exec(values.mask) || ["none"])[0];
+				styles.set(element, values);
+			}
+			for (const [element, values] of styles) {
+				const above = styles.get(element.parentNode) || this.#inherited;
+				for (const property in values) {
+					const usual = property in this.#inherited ? above[property] : this.#not_inherited[property];
+					let value = values[property].replaceAll('"', '');
+					if (value === stand_in) value = "currentColor";
+					else if (value.startsWith("rgb")) value = this.#plain_color(value);
+					else if (property.startsWith("stroke")) value = value.replaceAll("px", '');
+					if (values[property] === usual) element.removeAttribute(property);
+					else element.setAttribute(property, value);
+				}
+			}
+			svg.remove();
+			host.remove();
+		}
+
+		// Takes out what says nothing about the drawing.
+		static #tidy(svg) {
+			for (const style of svg.querySelectorAll("style")) style.remove();
+			const used = this.#used_ids(svg);
+			for (const element of [svg, ...svg.querySelectorAll('*')]) {
+				for (const attribute of [...element.attributes]) {
+					const { name, value } = attribute;
+					if ((name === "fill" || name === "stroke") && this.#plain_color(value) === "rgba(0, 0, 0, 0)") attribute.value = "none";
+					if (name === "id" ? !used.has(value) : this.#dropped_attributes.has(name) || /^(data|aria)-/.test(name)) element.removeAttributeNode(attribute);
+				}
+			}
+			// Shapes that show nothing, such as the empty square that older icons carry.
+			for (const shape of this.#drawn_shapes(svg)) {
+				const is_unpainted = this.#paint(shape, "fill") === "none" && (this.#paint(shape, "stroke") || "none") === "none";
+				if (shape.matches("use, image") ? !shape.hasAttribute("href") : is_unpainted) shape.remove();
+			}
+			// Links, and groups that hold nothing or say nothing, the innermost first.
+			const groups = [...svg.querySelectorAll("g, a")];
+			while (groups.length) {
+				const group = groups.pop();
+				if (!group.childElementCount) group.remove();
+				else if (group.localName === 'a' || !group.attributes.length) group.replaceWith(...group.childNodes);
+			}
+			// Gradients and the like that no shape points at.
+			for (const helper of svg.querySelectorAll(`defs > *, ${this.#helpers}`))
+				if (helper.localName !== "defs" && !helper.id && !helper.querySelector("[id]")) helper.remove();
+			for (const defs of svg.querySelectorAll("defs"))
+				if (!defs.childElementCount) defs.remove();
+		}
+
+		static #used_ids(svg) {
+			const used = new Set();
+			for (const element of svg.querySelectorAll('*'))
+				for (const attribute of element.attributes)
+					if (attribute.value.includes('#'))
+						for (const match of attribute.value.matchAll(/#([^"')\s]+)/g)) used.add(match[1]);
+			return used;
+		}
+
+		static #is_unsafe(attribute) {
+			const { name, value } = attribute;
+			if (name === "href") return !/^(#|data:image\/)/.test(value);
+			// Handlers, other programs' own attributes, and anything outside the file.
+			return /^on/i.test(name) || name.includes(':') || /url\(\s*["']?(?!["']?#)/.test(value);
+		}
+
+		static #drawn_shapes(svg) {
+			const shapes = [];
+			for (const shape of svg.querySelectorAll(this.#shapes))
+				if (!shape.closest(this.#helpers)) shapes.push(shape);
+			return shapes;
+		}
+
+		// What paints a shape: its own attribute, or else the closest one above it. Null when nothing says it.
+		static #paint(shape, property) {
+			const owner = shape.closest(`[${property}]`);
+			return owner && owner.getAttribute(property);
+		}
+
+		static #colors(shapes) {
+			const colors = new Set();
+			for (const shape of shapes) {
+				// What these show can have any color.
+				if (shape.matches("use, image")) colors.add("one").add("more");
+				for (const property of ["fill", "stroke"]) {
+					const value = this.#paint(shape, property) || (property === "fill" ? "#000000" : "none");
+					if (value === "none" || (property === "fill" && shape.localName === "line")) continue;
+					// A gradient or a pattern is more than one color.
+					if (value.startsWith("url(")) colors.add("one").add("more");
+					else colors.add(value === "currentColor" ? value : this.#plain_color(value));
+				}
+			}
+			return colors;
+		}
+
+		// A canvas writes every way to say a color the same way: #ff0000, or rgba() when light passes through. What is not a color is black.
+		static #plain_color(value) {
+			this.#palette ??= document.createElement("canvas").getContext("2d");
+			this.#palette.fillStyle = "#000000";
+			this.#palette.fillStyle = value;
+			return this.#palette.fillStyle;
+		}
+
+		static #write_attribute(attribute) {
+			const value = attribute.value.replace(/\s+/g, ' ').trim().replaceAll('&', "&amp;").replaceAll('<', "&lt;").replaceAll('"', "&quot;");
+			return `${attribute.name}="${value}"`;
+		}
+
+		static #write_element(element, depth) {
+			const space = '\t'.repeat(depth);
+			const parts = [element.localName];
+			for (const attribute of element.attributes)
+				if (attribute.name !== "xmlns") parts.push(this.#write_attribute(attribute));
+			const open = `${space}<${parts.join(' ')}`;
+			if (element.localName === "text") return `${open}>${element.innerHTML.replaceAll(` xmlns="${this.#namespace}"`, '')}</text>\n`;
+			if (!element.childElementCount) return `${open}/>\n`;
+			let text = `${open}>\n`;
+			for (const child of element.children) text += this.#write_element(child, depth + 1);
+			return `${text}${space}</${element.localName}>\n`;
+		}
+
+		// An SVG drawn on a square canvas. Returns the canvas's context.
+		static async #draw(text, side) {
+			const svg = this.parse(text);
+			svg.setAttribute("width", side);
+			svg.setAttribute("height", side);
+			const image = new Image();
+			image.src = this.image_url(new XMLSerializer().serializeToString(svg));
+			await image.decode();
+			const context = this.#canvas(side);
+			context.drawImage(image, 0, 0, side, side);
+			return context;
+		}
+
+		// A drawing's ink, as opacities: cropped to what is drawn and scaled to one size, so that where it sits and how large it is do not matter.
+		static async #ink(text) {
+			const full = 128;
+			const side = this.#ink_side;
+			const large = await this.#draw(text, full);
+			const pixels = large.getImageData(0, 0, full, full).data;
+			let left = full;
+			let top = full;
+			let right = -1;
+			let bottom = -1;
+			for (let y = 0; y < full; y++) {
+				for (let x = 0; x < full; x++) {
+					if (pixels[(y * full + x) * 4 + 3] < 128) continue;
+					left = Math.min(left, x);
+					right = Math.max(right, x);
+					top = Math.min(top, y);
+					bottom = Math.max(bottom, y);
+				}
+			}
+			if (right < 0) return null;
+			const width = right - left + 1;
+			const height = bottom - top + 1;
+			const scale = side / Math.max(width, height);
+			const small = this.#canvas(side);
+			small.imageSmoothingQuality = "high";
+			small.drawImage(large.canvas, left, top, width, height, (side - width * scale) / 2, (side - height * scale) / 2, width * scale, height * scale);
+			const result = new Uint8Array(side * side);
+			const scaled = small.getImageData(0, 0, side, side).data;
+			for (let i = 0; i < result.length; i++) result[i] = scaled[i * 4 + 3];
+			return result;
+		}
+
+		static #canvas(side) {
+			const canvas = document.createElement("canvas");
+			canvas.width = side;
+			canvas.height = side;
+			return canvas.getContext("2d", { willReadFrequently: true });
+		}
+
+		// 0 for the same picture, 1 for two that share no ink.
+		static #difference(a, b) {
+			let apart = 0;
+			let either = 0;
+			for (let i = 0; i < a.length; i++) {
+				apart += Math.abs(a[i] - b[i]);
+				either += Math.max(a[i], b[i]);
+			}
+			return apart / either;
+		}
+	}
+
+	class Grid {
+		/////////////////////////// Static
+
+		/////////// Variables
+
+		static #tiles = new Map();
+		static #groups = new Map();
+		static #search = null;
+		static #filter = null;
+		// The one tile that Tab reaches. The arrow keys move it.
+		static #stop = null;
+
+
+		/////////// APIs
+
+		static init() {
+			this.#search = document.getElementById("search");
+			this.#filter = document.getElementById("group");
+			this.#build();
+			this.#search.addEventListener("input", () => this.#show_matches());
+			this.#search.addEventListener("keydown", (event) => this.#search_key(event));
+			this.#filter.addEventListener("change", () => {
+				this.#show_matches();
+				window.scrollTo(0, 0);
+			});
+			const groups = document.getElementById("groups");
+			groups.addEventListener("click", (event) => {
+				const tile = event.target.closest(".tile");
+				if (tile) Details.show(tile.dataset.name);
+			});
+			groups.addEventListener("keydown", (event) => this.#tile_key(event));
+			// "/" from anywhere on the page goes to the search.
+			document.addEventListener("keydown", (event) => {
+				if (event.key !== '/' || event.target.closest("input, select, textarea, dialog:modal")) return;
+				event.preventDefault();
+				this.#search.select();
+			});
+		}
+
+		static tile(name) {
+			const tile = Dom.make("button", "tile");
+			tile.type = "button";
+			tile.title = SVGs.list[name].label;
+			tile.dataset.name = name;
+			tile.append(Dom.drawing(name), Dom.make("span", '', name));
+			return tile;
+		}
+
+		// Marks the tile of the drawing that Details shows.
+		static mark(name) {
+			for (const tile of this.#tiles.values()) tile.removeAttribute("aria-current");
+			const tile = this.#tiles.get(name);
+			tile.setAttribute("aria-current", "true");
+			this.#set_stop(tile);
+		}
+
+		static mark_wrong(name) {
+			this.#tiles.get(name).classList.add("wrong");
+		}
+
+
+		/////////// Helpers
+
+		static #build() {
+			const box = document.getElementById("groups");
+			for (const name in SVGs.list) {
+				const label = SVGs.list[name].group;
+				if (!this.#groups.has(label)) this.#groups.set(label, { element: Dom.make("section", "group"), tiles: Dom.make("div", "tiles") });
+				const tile = this.tile(name);
+				tile.tabIndex = -1;
+				this.#tiles.set(name, tile);
+				this.#groups.get(label).tiles.append(tile);
+			}
+			this.#filter.append(new Option("All groups", ''));
+			for (const [label, { element, tiles }] of this.#groups) {
+				const heading = Dom.make("h2", '', label);
+				heading.append(Dom.make("span", '', String(tiles.childElementCount)));
+				element.append(heading, tiles);
+				box.append(element);
+				this.#filter.append(new Option(`${label} (${tiles.childElementCount})`, label));
+			}
+			this.#show_matches();
+		}
+
+		static #show_matches() {
+			const query = this.#search.value.trim().toLowerCase();
+			const terms = query ? query.split(/\s+/) : [];
+			let shown = 0;
+			for (const [name, tile] of this.#tiles) {
+				tile.hidden = !this.#matches(name, terms);
+				if (!tile.hidden) shown++;
+			}
+			for (const { element, tiles } of this.#groups.values()) element.hidden = !tiles.querySelector(".tile:not([hidden])");
+			const all = this.#tiles.size;
+			document.getElementById("count").textContent = shown === all ? `${all} SVGs` : `${shown} of ${all}`;
+			document.getElementById("nothing").hidden = shown > 0;
+			document.getElementById("nothing_text").textContent = `Nothing here matches "${this.#search.value.trim()}". Try another word, or add it.`;
+			if (!this.#stop || this.#stop.hidden) this.#set_stop(this.#shown_tiles()[0]);
+		}
+
+		// Every term must be in the name, the label, the group or the Material name, or start one of the other words. Short terms are whole words there, so that "x" finds the crosses alone.
+		static #matches(name, terms) {
+			const { label, group, material = '', words = '' } = SVGs.list[name];
+			if (this.#filter.value && this.#filter.value !== group) return false;
+			const text = `${name} ${label} ${group} ${material}`.toLowerCase();
+			for (const term of terms)
+				if (!text.includes(term) && !` ${words} `.includes(term.length > 2 ? ` ${term}` : ` ${term} `)) return false;
+			return true;
+		}
+
+		static #shown_tiles() {
+			return document.querySelectorAll("#groups .tile:not([hidden])");
+		}
+
+		static #set_stop(tile) {
+			if (this.#stop) this.#stop.tabIndex = -1;
+			this.#stop = tile || null;
+			if (tile) tile.tabIndex = 0;
+		}
+
+		static #search_key(event) {
+			const first = this.#shown_tiles()[0];
+			if (!first || (event.key !== "Enter" && event.key !== "ArrowDown")) return;
+			event.preventDefault();
+			this.#go_to(first);
+			if (event.key === "Enter") Details.show(first.dataset.name);
+		}
+
+		static #tile_key(event) {
+			const tile = event.target.closest(".tile");
+			if (!tile || event.ctrlKey || event.metaKey || event.altKey) return;
+			const tiles = [...this.#shown_tiles()];
+			const at = tiles.indexOf(tile);
+			let next = null;
+			if (event.key === "ArrowLeft") next = tiles[at - 1];
+			else if (event.key === "ArrowRight") next = tiles[at + 1];
+			else if (event.key === "ArrowUp") next = this.#above_or_below(tiles, tile, false);
+			else if (event.key === "ArrowDown") next = this.#above_or_below(tiles, tile, true);
+			else if (event.key === "Home") next = tiles[0];
+			else if (event.key === "End") next = tiles[tiles.length - 1];
+			else return;
+			event.preventDefault();
+			if (next) this.#go_to(next);
+		}
+
+		// Moves the focus to a tile. Beside the grid, the details follow it; a sheet would cover the grid, so it waits for Enter.
+		static #go_to(tile) {
+			this.#set_stop(tile);
+			tile.focus();
+			if (Details.is_beside()) Details.show(tile.dataset.name);
+		}
+
+		// The tile of the next row up or down, in the next group too, that is closest to straight above or below.
+		static #above_or_below(tiles, tile, below) {
+			const from = tile.getBoundingClientRect();
+			let best = null;
+			let best_rows = 0;
+			let best_aside = 0;
+			for (const other of tiles) {
+				const box = other.getBoundingClientRect();
+				const rows = below ? box.top - from.top : from.top - box.top;
+				const aside = Math.abs(box.left - from.left);
+				if (rows < 1) continue;
+				const is_closer = !best || rows < best_rows - 1 || (rows < best_rows + 1 && aside < best_aside);
+				if (!is_closer) continue;
+				best = other;
+				best_rows = rows;
+				best_aside = aside;
+			}
+			return best;
+		}
+	}
+
+	class Details {
+		/////////////////////////// Static
+
+		/////////// Variables
+
+		static #dialog = null;
+		static #wide = matchMedia("(min-width: 900px)");
+		static #name = '';
+		static #text = '';
+		static #address_timer = 0;
+
+
+		/////////// APIs
+
+		static init() {
+			this.#dialog = document.getElementById("details");
+			this.#wide.addEventListener("change", () => this.#fit());
+			this.#fit();
+			this.#dialog.addEventListener("close", () => App.hold_page());
+			App.close_outside(this.#dialog);
+			document.getElementById("details_close").addEventListener("click", () => this.#dialog.close());
+			document.getElementById("copy_code").addEventListener("click", () => Dom.copy(document.getElementById("details_code").textContent, "Code copied."));
+			document.getElementById("copy_svg").addEventListener("click", () => Dom.copy(this.#text, "SVG copied."));
+		}
+
+		// Whether the details stand beside the grid, and not over it.
+		static is_beside() {
+			return this.#wide.matches;
+		}
+
+		static show(name) {
+			const { label, group, words } = SVGs.list[name];
+			this.#name = name;
+			Grid.mark(name);
+			Dom.preview(document.getElementById("details_stage"), document.getElementById("details_sizes"), () => Dom.drawing(name));
+			document.getElementById("details_name").textContent = name;
+			document.getElementById("details_text").textContent = `${label}, in ${group}`;
+			document.getElementById("details_words").textContent = words ? `Also found by: ${words.split(' ').join(", ")}` : '';
+			document.getElementById("details_code").textContent = this.#code(name);
+			const download = document.getElementById("download_svg");
+			download.href = SVGs.url(name);
+			download.download = `${name}.svg`;
+			this.#read(name);
+			if (!this.is_beside() && !this.#dialog.open) {
+				this.#dialog.showModal();
+				App.hold_page();
+			}
+			this.#dialog.scrollTop = 0;
+			// The address names the drawing, so it can be shared. Once the choice rests: browsers limit how often it may change.
+			clearTimeout(this.#address_timer);
+			this.#address_timer = setTimeout(() => history.replaceState(null, '', `#${name}`), 300);
+		}
+
+
+		/////////// Helpers
+
+		// Beside the grid the details are always open. The attribute opens them without taking the focus, which show() would.
+		static #fit() {
+			if (this.#dialog.open) this.#dialog.close();
+			if (this.is_beside()) this.#dialog.setAttribute("open", '');
+		}
+
+		// The markup for a tool's page, two folders below the root.
+		static #code(name) {
+			const path = SVGs.url(name).slice(new URL("../../", location.href).href.length);
+			if (SVGs.list[name].image) return `<img src="../../${path}" alt="">`;
+			return `<svg class="glyph" aria-hidden="true"><use href="../../${path}#svg"></use></svg>`;
+		}
+
+		static async #read(name) {
+			let text = '';
+			let problem = "Its file is missing, or did not load.";
+			this.#text = '';
+			document.getElementById("copy_svg").disabled = true;
+			try {
+				text = await SVGs.load(name);
+				problem = Drawing.problem(name, text);
+			} catch {}
+			// Another one was chosen in the meantime.
+			if (this.#name !== name) return;
+			this.#text = text;
+			document.getElementById("copy_svg").disabled = !text;
+			document.getElementById("details_source").textContent = Drawing.credit(text);
+			document.getElementById("details_problem").textContent = problem;
+			document.getElementById("details_problem").hidden = !problem;
+		}
+	}
+
+	class Adding {
+		/////////////////////////// Static
+
+		/////////// Variables
+
+		static #dialog = null;
+		// The drawing as Drawing.clean gave it, the name of the same one in the library, if there is one, and the file's text as the form makes it.
+		static #drawing = null;
+		static #same = '';
+		static #file = '';
+		static #label_is_typed = false;
+
+
+		/////////// APIs
+
+		static init() {
+			this.#dialog = document.getElementById("adding");
+			App.close_outside(this.#dialog);
+			this.#dialog.addEventListener("close", () => App.hold_page());
+			this.#on("adding_close", "click", () => this.#dialog.close());
+			this.#on("file", "change", (event) => {
+				const file = event.target.files[0];
+				event.target.value = '';
+				if (file) this.#take(file);
+			});
+			this.#on("drop", "keydown", (event) => {
+				if (event.key !== "Enter" && event.key !== ' ') return;
+				event.preventDefault();
+				document.getElementById("file").click();
+			});
+			this.#on("pasted", "input", (event) => {
+				if (event.target.value.includes("</svg>")) this.#take(event.target.value);
+			});
+			this.#on("another", "click", () => this.#restart());
+			this.#on("new_name", "input", () => this.#name_changed());
+			this.#on("new_label", "input", () => {
+				this.#label_is_typed = true;
+			});
+			this.#on("adding_form", "input", () => this.#update());
+			this.#on("closest", "click", (event) => {
+				const tile = event.target.closest(".tile");
+				if (!tile) return;
+				this.#dialog.close();
+				Details.show(tile.dataset.name);
+			});
+			this.#on("new_download", "click", () => this.#download());
+			this.#on("new_copy", "click", () => Dom.copy(document.getElementById("new_line").textContent, "Line copied."));
+			const groups = new Set();
+			for (const name in SVGs.list) groups.add(SVGs.list[name].group);
+			for (const group of groups) document.getElementById("new_group").append(new Option(group));
+		}
+
+		// source is a file, an SVG's code, or nothing: then the dialog asks for one.
+		static open(source = null) {
+			if (!this.#dialog.open) {
+				this.#restart();
+				this.#dialog.showModal();
+				App.hold_page();
+			}
+			if (source) this.#take(source);
+		}
+
+
+		/////////// Helpers
+
+		static #on(id, event_name, action) {
+			document.getElementById(id).addEventListener(event_name, action);
+		}
+
+		static #value(id) {
+			return document.getElementById(id).value.trim();
+		}
+
+		static #restart() {
+			this.#drawing = null;
+			document.getElementById("adding_start").hidden = false;
+			document.getElementById("adding_form").hidden = true;
+			document.getElementById("unreadable").hidden = true;
+			document.getElementById("pasted").value = '';
+		}
+
+		static async #take(source) {
+			const is_file = source instanceof File;
+			const text = is_file ? await source.text() : source;
+			let drawing = null;
+			try {
+				drawing = Drawing.clean(text);
+			} catch (error) {
+				this.#restart();
+				document.getElementById("unreadable").textContent = error.message;
+				document.getElementById("unreadable").hidden = false;
+				return;
+			}
+			this.#drawing = drawing;
+			this.#fill(is_file ? source.name : '', text);
+			document.getElementById("adding_start").hidden = true;
+			document.getElementById("adding_form").hidden = false;
+			this.#dialog.scrollTop = 0;
+			this.#check_look(drawing);
+			await this.#find_same(drawing);
+			this.#show_closest(drawing);
+		}
+
+		// The form as it starts out: what the file's name and drawing already say.
+		static #fill(file_name, text) {
+			const follow = document.getElementById("follow");
+			follow.checked = this.#drawing.one_color;
+			document.getElementById("new_follow").hidden = !this.#drawing.one_color;
+			this.#same = '';
+			this.#label_is_typed = false;
+			document.getElementById("closest").replaceChildren();
+			const name = this.#plain_name(file_name);
+			const is_material = Drawing.is_on_material_grid(this.#drawing.svg);
+			document.getElementById("new_name").value = name;
+			document.getElementById("new_words").value = '';
+			// Some files bring their credit along in a comment. A program's own signature is none.
+			const credit = Drawing.credit(text).replace(/\s+/g, ' ').replace(/^!\s*/, '');
+			document.getElementById("new_credit").value = /generator|created with|uploaded to/i.test(credit) ? '' : credit;
+			document.getElementById("new_source").value = is_material ? "material" : "other";
+			document.getElementById("new_material").value = is_material ? name : '';
+			document.getElementById("new_group").value = "Interface";
+			document.getElementById("new_notes").replaceChildren();
+			if (/_fill0/i.test(file_name)) this.#add_note("This is the outlined version. The library has the filled ones: turn Fill on and download it again.");
+			if (Drawing.needs_image(this.#drawing.svg)) this.#add_note("It has a gradient, a clip path or a mask. Safari draws those only in an <img>, so pages show it that way, and it keeps its own colors.");
+			if (this.#drawing.svg.querySelector("text")) this.#add_note("It has text, which every device shows in another font. Turn the text into paths where it was drawn.");
+			if (/<(animate|set\b)/.test(text)) this.#add_note("Its animation is left out. The library keeps still drawings.");
+			this.#name_changed();
+			this.#update();
+		}
+
+		// "dns_24dp_E3E3E3_FILL1_wght400_GRAD0_opsz24.svg", as Google names a download, is dns.
+		static #plain_name(file_name) {
+			const name = file_name.replace(/\.svg$/i, '').replace(/[-_](\d+(dp|px)|fill|wght|grad|opsz).*$/i, '');
+			return List.key(name.replace(/([a-z0-9])([A-Z])/g, "$1_$2"));
+		}
+
+		static #name_changed() {
+			if (this.#label_is_typed) return;
+			const label = this.#value("new_name").replaceAll('_', ' ');
+			document.getElementById("new_label").value = label.charAt(0).toUpperCase() + label.slice(1);
+		}
+
+		static #add_note(note) {
+			document.getElementById("new_notes").append(Dom.make("li", '', note));
+		}
+
+		// The next three take a moment. If another drawing was taken by then, their answer is dropped.
+
+		static async #check_look(drawing) {
+			const looks_same = await Drawing.looks_same(drawing.original, Drawing.write(drawing.svg, '')).catch(() => true);
+			if (!looks_same && this.#drawing === drawing) this.#add_note("It no longer looks like the original, which has something that is left out here. Compare the two before you use it.");
+		}
+
+		// The same shapes, whatever their colors and the file's name are.
+		static async #find_same(drawing) {
+			const data = Drawing.data(Drawing.write(drawing.svg, ''));
+			let same = '';
+			for (const name in SVGs.list) {
+				const other = await SVGs.load(name).catch(() => '');
+				if (Drawing.data(other) === data) same = name;
+			}
+			if (this.#drawing !== drawing) return;
+			this.#same = same;
+			this.#update();
+		}
+
+		static async #show_closest(drawing) {
+			if (this.#drawing !== drawing) return;
+			const closest = await Drawing.closest(this.#file, 4);
+			if (this.#drawing !== drawing) return;
+			const box = document.getElementById("closest");
+			box.replaceChildren();
+			for (const { name } of closest) box.append(Grid.tile(name));
+		}
+
+		// Shows what the form makes: the picture, what is wrong or missing, the file and its line.
+		static #update() {
+			const { svg, one_color } = this.#drawing;
+			const final = svg.cloneNode(true);
+			if (one_color && document.getElementById("follow").checked) Drawing.follow_text(final);
+			const name = this.#value("new_name");
+			const label = this.#value("new_label");
+			const words = this.#value("new_words").toLowerCase().split(/[\s,]+/).join(' ');
+			const source = this.#value("new_source");
+			const material = source === "material" ? List.key(this.#value("new_material")) : '';
+			const credits = { material: `Material Symbols Rounded, filled: ${material}. By Google, Apache License 2.0.`, own: "Drawn for web_tools.", other: this.#value("new_credit") };
+			const fits_board = Drawing.fits_board(final);
+			this.#file = Drawing.write(final, credits[source]);
+			this.#preview();
+
+			document.getElementById("new_material_field").hidden = source !== "material";
+			document.getElementById("new_credit_field").hidden = source !== "other";
+			const groups = document.getElementById("new_group");
+			for (const option of groups.options) option.disabled = !fits_board && option.value !== "Interface";
+			if (!fits_board) groups.value = "Interface";
+			document.getElementById("new_group_hint").textContent = fits_board ? "Interface is for the tools' own buttons. Every other group is also offered on infinite_canvas boards." : "infinite_canvas boards can only draw one path on Material's grid, so this one goes into Interface.";
+
+			const problems = { new_name_wrong: this.#wrong_name(name), new_label_wrong: this.#wrong_label(label), new_material_wrong: this.#wrong_material(material) };
+			for (const id in problems) document.getElementById(id).textContent = problems[id];
+			const missing = [];
+			if (!name) missing.push("the file name");
+			if (!label) missing.push("the label");
+			if (source === "material" && !material) missing.push("its name in Material Symbols");
+			if (source === "other" && !credits.other) missing.push("the credit");
+			document.getElementById("new_missing").textContent = `Still needed: ${missing.join(", ")}.`;
+			document.getElementById("new_missing").hidden = !missing.length;
+			const is_wrong = problems.new_name_wrong || problems.new_label_wrong || problems.new_material_wrong;
+			const is_ready = !is_wrong && !missing.length && !this.#same;
+			document.getElementById("new_download").disabled = !is_ready;
+			document.getElementById("new_copy").disabled = !is_ready;
+			document.getElementById("closest_title").textContent = this.#same ? `This drawing is already here: ${this.#same}. Use that one.` : "Closest ones already here. Is it one of these?";
+			document.getElementById("closest_title").classList.toggle("found", Boolean(this.#same));
+
+			const parts = [`label: ${JSON.stringify(label)}`, `group: ${JSON.stringify(groups.value)}`];
+			if (words) parts.push(`words: ${JSON.stringify(words)}`);
+			if (material) parts.push(`material: ${JSON.stringify(material)}`);
+			if (Drawing.needs_image(final)) parts.push("image: true");
+			document.getElementById("new_line").textContent = `${name || "name"}: { ${parts.join(", ")} },`;
+			document.getElementById("new_place").textContent = `In SVG/SVGs.js, add this line to the group ${groups.value}, after ${List.last_of(groups.value)}.`;
+		}
+
+		static #preview() {
+			// An image has no text around it to take a color from, so the preview brings the page's own.
+			const ink = getComputedStyle(document.body).color;
+			const url = Drawing.image_url(this.#file.replace("<svg ", `<svg color="${ink}" `));
+			Dom.preview(document.getElementById("new_stage"), document.getElementById("new_sizes"), () => {
+				const image = new Image();
+				image.src = url;
+				image.alt = '';
+				return image;
+			});
+		}
+
+		static #wrong_name(name) {
+			if (!name) return '';
+			if (!/^[a-z][a-z0-9]*(_[a-z0-9]+)*$/.test(name)) return "Small letters, digits and _ only, starting with a letter.";
+			const other = List.owner(name);
+			return other ? `Already the name or label of ${other}.` : '';
+		}
+
+		static #wrong_label(label) {
+			const other = List.owner(label);
+			return other ? `Already the name or label of ${other}.` : '';
+		}
+
+		static #wrong_material(material) {
+			for (const name in SVGs.list)
+				if (material && SVGs.list[name].material === material) return `Already here as ${name}.`;
+			return '';
+		}
+
+		static #download() {
+			const link = document.createElement('a');
+			const url = URL.createObjectURL(new Blob([this.#file], { type: "image/svg+xml" }));
+			link.href = url;
+			link.download = `${this.#value("new_name")}.svg`;
+			link.click();
+			setTimeout(() => URL.revokeObjectURL(url), 1000);
+		}
+	}
+
+	class App {
+		/////////////////////////// Static
+
+		/////////// APIs
+
+		static async start() {
+			await this.#load_list();
+			// A slip in the list, such as a missing comma, stops all of it.
+			if (typeof SVGs === "undefined") {
+				this.#warn("There is a mistake in SVG/SVGs.js, so nothing can show. The browser's console names the line.");
+				return;
+			}
+			List.init();
+			Details.init();
+			Grid.init();
+			Adding.init();
+			document.getElementById("add_button").addEventListener("click", () => Adding.open());
+			document.getElementById("nothing_add").addEventListener("click", () => Adding.open());
+			window.addEventListener("hashchange", () => this.#show_address());
+			this.#take_files();
+			this.#show_address();
+			if (location.protocol === "file:") {
+				this.#warn("This page was opened from disk, and browsers do not load SVG files that way. In the web_tools folder run python3 -m http.server, then open http://localhost:8000/source/SVGs/.");
+				return;
+			}
+			this.#check_files();
+		}
+
+		// The page behind an open sheet or dialog does not scroll.
+		static hold_page() {
+			document.documentElement.classList.toggle("locked", Boolean(document.querySelector("dialog:modal")));
+		}
+
+		// A press beside an open sheet or dialog closes it, if it also started there: a drag that ends outside does not.
+		static close_outside(dialog) {
+			let started_outside = false;
+			const is_outside = (event) => {
+				const box = dialog.getBoundingClientRect();
+				return dialog.matches(":modal") && (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom);
+			};
+			dialog.addEventListener("pointerdown", (event) => {
+				started_outside = is_outside(event);
+			});
+			dialog.addEventListener("click", (event) => {
+				const closes = started_outside && is_outside(event);
+				started_outside = false;
+				if (closes) dialog.close();
+			});
+		}
+
+
+		/////////// Helpers
+
+		// After a plain reload a browser may still use the list it kept, without the line that was just added. The address with the time in it is always read anew; the fetch renews the kept one, for the other tools.
+		static async #load_list() {
+			const address = "../../SVG/SVGs.js";
+			const script = document.createElement("script");
+			fetch(address, { cache: "no-cache" }).catch(() => null);
+			script.src = `${address}?${Date.now()}`;
+			await new Promise((resolve) => {
+				script.addEventListener("load", resolve);
+				script.addEventListener("error", resolve);
+				document.body.append(script);
+			});
+		}
+
+		// #server in the address shows server. Without it, the first drawing fills the column beside the grid.
+		static #show_address() {
+			const name = location.hash.slice(1);
+			if (Object.hasOwn(SVGs.list, name)) {
+				Details.show(name);
+				document.querySelector(`#groups [data-name="${name}"]`).scrollIntoView({ block: "center" });
+				return;
+			}
+			if (Details.is_beside()) Details.show(Object.keys(SVGs.list)[0]);
+		}
+
+		// A file dropped anywhere, or an SVG pasted outside a field, goes to the Add dialog.
+		static #take_files() {
+			window.addEventListener("dragover", (event) => {
+				if (!event.dataTransfer.types.includes("Files")) return;
+				event.preventDefault();
+				document.getElementById("drop").classList.add("over");
+			});
+			window.addEventListener("dragleave", () => document.getElementById("drop").classList.remove("over"));
+			window.addEventListener("drop", (event) => {
+				document.getElementById("drop").classList.remove("over");
+				if (!event.dataTransfer.files.length) return;
+				event.preventDefault();
+				Adding.open(event.dataTransfer.files[0]);
+			});
+			document.addEventListener("paste", (event) => {
+				if (event.target.closest("input, textarea")) return;
+				const source = event.clipboardData.files[0] || event.clipboardData.getData("text/plain");
+				if (source instanceof File || source.includes("</svg>")) Adding.open(source);
+			});
+		}
+
+		static async #check_files() {
+			const readings = new Map();
+			const problems = [];
+			for (const name in SVGs.list) readings.set(name, SVGs.load(name).then((text) => Drawing.problem(name, text), () => "Its file is missing, or did not load."));
+			for (const [name, reading] of readings) {
+				const problem = List.problem(name) || await reading;
+				if (!problem) continue;
+				Grid.mark_wrong(name);
+				problems.push(`${name}: ${problem}`);
+			}
+			if (problems.length) this.#warn(problems.length === 1 ? "One drawing needs a fix:" : `${problems.length} drawings need a fix:`, problems);
+		}
+
+		static #warn(text, items = []) {
+			const box = document.getElementById("warning");
+			const list = Dom.make("ul");
+			for (const item of items.slice(0, 8)) list.append(Dom.make("li", '', item));
+			if (items.length > 8) list.append(Dom.make("li", '', `and ${items.length - 8} more`));
+			box.replaceChildren(text);
+			if (items.length) box.append(list);
+			box.hidden = false;
+		}
+	}
+
+	App.start();
+</script>
+
+</body>
+</html>

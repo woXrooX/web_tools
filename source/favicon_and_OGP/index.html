@@ -1337,10 +1337,7 @@ input:disabled {
 			<p class="panel_note">Shared by the icons and the link previews.</p>
 			<label class="drop_zone" id="drop_zone" tabindex="0">
 				<input type="file" id="file_input" accept=".png,.svg,image/png,image/svg+xml" hidden>
-				<svg class="drop_zone_art" width="44" height="44" viewBox="0 0 44 44" aria-hidden="true">
-					<rect x="1" y="1" width="42" height="42" rx="8" fill="none" stroke="currentColor" stroke-width="2"/>
-					<path d="M22 13v18M13 22h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-				</svg>
+				<svg class="drop_zone_art" width="44" height="44" aria-hidden="true"><use href="../../SVG/drop_zone.svg#svg"></use></svg>
 				<img class="drop_zone_thumb" id="drop_zone_thumb" alt="">
 				<span class="drop_zone_title" id="drop_zone_title">Drop a PNG or SVG here</span>
 				<span class="drop_zone_hint">Or click to choose a file. A square image, 512 px or larger, gives the sharpest results.</span>

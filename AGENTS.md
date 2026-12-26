@@ -12,10 +12,10 @@ Read this file before making any change. It is the single place for repo-wide ru
 ## Repository
 
 - Static site served by GitHub Pages at https://woxroox.github.io/web_tools/. No build step, no package manager, no framework.
-- Layout: `index.html` (tool list), `styles/core.css` (shared design layer), `images/Favicon/` (shared icons), `source/<tool>/index.html` (one folder per tool).
+- Layout: `index.html` (tool list), `styles/core.css` (shared design layer), `SVG/` (every SVG of the tools, see "SVGs"), `images/Favicon/` (the site's own icon), `source/<tool>/index.html` (one folder per tool).
 - Never rename a tool folder. Its URL is public and people link to it.
-- Each tool is one self-contained `index.html`: its own `<style>` and `<script>` inline, plus the shared `core.css`. The one exception is `circuit_simulator` (see Decisions).
-- Tools work offline and stay private: no CDNs, no external fonts, no analytics, no requests to third parties at runtime. Third-party assets (icons and the like) are copied into the file with a license credit in a comment.
+- Each tool is one self-contained `index.html`: its own `<style>` and `<script>` inline, plus the shared `core.css` and `SVG/`. The one exception is `circuit_simulator` (see Decisions).
+- Tools work offline and stay private: no CDNs, no external fonts, no analytics, no requests to third parties at runtime. Third-party assets are copied into the repo with a license credit in a comment: SVGs into `SVG/`, anything else into the tool's file.
 - Use relative paths such as `../../styles/core.css`. The site is served under `/web_tools/`, so root-relative paths (`/styles/...`) break on GitHub Pages.
 
 ### Adding a new tool
@@ -24,6 +24,19 @@ Read this file before making any change. It is the single place for repo-wide ru
 2. Copy the `<head>` pattern from an existing tool: favicon links, `theme-color`, a `title` and a `meta description`, and `../../styles/core.css`.
 3. Start the body with the shared `site_bar` navigation, unless the owner has decided otherwise for the tool (see Decisions).
 4. Add the tool to the list in the root `index.html`, alphabetically and ignoring case.
+
+## SVGs
+
+Every SVG lives in `SVG/`, one `.svg` file per drawing. `SVG/SVGs.js` is the list of them, and the SVGs tool (`source/SVGs/index.html`) shows, searches and adds them.
+
+- When a tool needs an SVG, look in the library first. If it is not there, add it there, then use it. Never paste SVG markup or path data into a tool.
+- Use one with `<svg class="glyph" aria-hidden="true"><use href="../../SVG/server.svg#svg"></use></svg>`. It takes the color of the text around it, and its size from the page's CSS. "Copy code" in the SVGs tool gives the right markup for each: the few with a gradient, a clip path or a mask need an `<img>`.
+- To add one, put `SVG/<name>.svg` and its line in `SVG/SVGs.js` in the same change. The SVGs tool makes both from any `.svg` file; the header of `SVG/SVGs.js` describes both.
+- Icons are Material Symbols, Rounded style, filled, so that all have the same weight.
+- Never rename or delete one. Pages and saved infinite_canvas boards ask for it by name.
+- An icon that script shows later, such as in a menu, also goes into the page's markup once, hidden, so that its file loads with the page and still shows offline.
+- What code computes stays in code: charts, connectors, a circuit's symbols. The library is for drawings that are always the same.
+- Test pages over http: run `python3 -m http.server` in the repo and open http://localhost:8000/. Opened from disk they have no icons, because browsers do not load SVG files that way. After a change in `SVG/`, reload without the cache (Ctrl or Cmd + Shift + R).
 
 ## Design
 
@@ -91,10 +104,12 @@ Tools that have a protocol block:
 - `source/circuit_simulator/index.html` (scientific accuracy is its first rule: read the whole block before any change; also publishes a spec for AI: "Format for AI" in ⋯, built by `Spec.text()` in `JavaScript/Spec.js`)
 - `source/hifz_tracker/index.html`
 - `source/infinite_canvas/index.html` (also publishes a spec for AI: "Format for AI" in the sidebar, built by `format_spec()`)
+- `source/SVGs/index.html`
 
 ## Decisions (repo-wide)
 
 - `favicon_generator` was renamed to `favicon_and_OGP`. This is the one allowed exception to the no-rename rule; the old URL is handled by the owner.
-- `circuit_simulator` may be split into several files, such as `source/circuit_simulator/JavaScript/Engine.js`. Every file of the tool stays inside `source/circuit_simulator/`; shared repo files (`core.css`, `Scripts/Backgrounds/Background.js`) stay shared. This is the one allowed exception to the one-file rule.
+- `circuit_simulator` may be split into several files, such as `source/circuit_simulator/JavaScript/Engine.js`. Every file of the tool stays inside `source/circuit_simulator/`; shared repo files (`core.css`, `Scripts/Backgrounds/Background.js`, `SVG/`) stay shared. This is the one allowed exception to the one-file rule.
 - `circuit_simulator` has no site bar, so its board can fill the window (its roadmap step 2.7); its ⋯ menu links back to web_tools.
 - `circuit_simulator` draws the physical objects on its breadboard in their real colors: resistor bands, wire insulation, boards and part bodies (its roadmap step 5.2, decided 2026-12-22). They show a thing as it is, like an LED's glow, and are not the interface: buttons, panels and text keep the `core.css` tokens and the single accent.
+- All SVGs moved out of the tools into `SVG/` on 2026-12-26, so that each drawing exists once and every tool can use it. The price is that pages opened from disk have no icons.

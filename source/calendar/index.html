@@ -376,15 +376,13 @@
 	<strong>calendar</strong>
 </nav>
 
-<!-- Icons: Material Symbols, Rounded style, filled, by Google. Apache License 2.0: https://github.com/google/material-design-icons -->
-
 <main class="shell">
 
 	<div class="toolbar" id="toolbar">
 		<div class="year_picker">
-			<button type="button" class="icon_button" id="previous_year" aria-label="Previous year" title="Previous year" data-text-aria-label="previous_year" data-text-title="previous_year"><svg class="glyph" viewBox="0 -960 960 960" aria-hidden="true"><path d="m432-480 156 156q11 11 11 28t-11 28q-11 11-28 11t-28-11L348-452q-6-6-8.5-13t-2.5-15q0-8 2.5-15t8.5-13l184-184q11-11 28-11t28 11q11 11 11 28t-11 28L432-480Z"/></svg></button>
+			<button type="button" class="icon_button" id="previous_year" aria-label="Previous year" title="Previous year" data-text-aria-label="previous_year" data-text-title="previous_year"><svg class="glyph" aria-hidden="true"><use href="../../SVG/chevron_left.svg#svg"></use></svg></button>
 			<input type="number" id="year" step="1" inputmode="numeric" enterkeyhint="go" autocomplete="off" aria-label="Year" title="Go to a year" data-text-aria-label="year" data-text-title="go_to_year">
-			<button type="button" class="icon_button" id="next_year" aria-label="Next year" title="Next year" data-text-aria-label="next_year" data-text-title="next_year"><svg class="glyph" viewBox="0 -960 960 960" aria-hidden="true"><path d="M504-480 348-636q-11-11-11-28t11-28q11-11 28-11t28 11l184 184q6 6 8.5 13t2.5 15q0 8-2.5 15t-8.5 13L404-268q-11 11-28 11t-28-11q-11-11-11-28t11-28l156-156Z"/></svg></button>
+			<button type="button" class="icon_button" id="next_year" aria-label="Next year" title="Next year" data-text-aria-label="next_year" data-text-title="next_year"><svg class="glyph" aria-hidden="true"><use href="../../SVG/chevron_right.svg#svg"></use></svg></button>
 			<button type="button" id="today_button" data-text="today">Today</button>
 		</div>
 		<p class="today_readout">
@@ -401,7 +399,7 @@
 
 <dialog class="sheet" id="sheet">
 	<header class="sheet_head">
-		<button type="button" class="icon_button sheet_close" id="sheet_close" aria-label="Close" title="Close" data-text-aria-label="close" data-text-title="close"><svg class="glyph" viewBox="0 -960 960 960" aria-hidden="true"><path d="M480-424 284-228q-11 11-28 11t-28-11q-11-11-11-28t11-28l196-196-196-196q-11-11-11-28t11-28q11-11 28-11t28 11l196 196 196-196q11-11 28-11t28 11q11 11 11 28t-11 28L536-480l196 196q11 11 11 28t-11 28q-11 11-28 11t-28-11L480-424Z"/></svg></button>
+		<button type="button" class="icon_button sheet_close" id="sheet_close" aria-label="Close" title="Close" data-text-aria-label="close" data-text-title="close"><svg class="glyph" aria-hidden="true"><use href="../../SVG/close.svg#svg"></use></svg></button>
 		<div class="month_head">
 			<h2 id="sheet_title"></h2>
 			<span class="code" id="sheet_code"></span>
