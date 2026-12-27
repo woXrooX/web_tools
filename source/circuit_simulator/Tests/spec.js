@@ -15,6 +15,8 @@
 	Behavior and test vectors (steps 6.7 to 6.9): each line its words give is one that the tool reads, and does what they say.
 	Memories, microcode and programs (steps 7.3 and 7.4): each form it gives opens and fills the memory that it names; the reference
 	computer, put together from its words alone, runs a program for each thing that they say of an instruction.
+	Sweeps (steps 3.3 to 8.4): every analysis its words set up opens as it is written and runs, with each second value, the tolerances and
+	each number shown of a step that they name.
 	Drift: each example written with drifted names and forms opens as the same circuit, with every repair listed; names
 	several types share, unknown types and keys, unreadable text and values given twice are left out and listed; files
 	with the real names open with no note; Open and Paste recognize the format's name written another way.
@@ -25,6 +27,7 @@
 const file_system = require("node:fs");
 const path = require("node:path");
 const { tools } = require("./draw.js");
+const work = require("./work.js");
 
 // The tests, given lookup (load.js) after the engine and circuit files are loaded.
 function tests(lookup) {
@@ -547,6 +550,66 @@ function tests(lookup) {
 						checks.push(check(definition.label + " at " + units.format(current, "ampere", 3), printed && Math.abs(voltage - stated) <= 1e-4, voltage, stated));
 					}
 				}
+				return checks;
+			}
+		},
+		{
+			id: "spec_sweeps",
+			group: "Format for AI",
+			title: "The spec's analyses, as it writes them",
+			about: "Every setup under Sweeps, put into a circuit with the parts that it names: it opens as it is written, with nothing repaired, and runs. The same with each of its second values, with the tolerances and with each number that can be shown of a step.",
+			run: () => {
+				const checks = [];
+				const analyses = lookup("Analyses");
+				const text = spec.text();
+				const section = text.slice(text.indexOf("## Sweeps"), text.indexOf("## Checks"));
+				const [setups, outers, shows, odd] = [[], [], [], []];
+				for (const [, code] of section.matchAll(/`(\{ [^`]+ \})`/g)) {
+					const data = JSON.parse(code);
+					if (data.inner || data.analysis) setups.push(data);
+					else if (data.measure) shows.push(data);
+					else if (data.tolerances || data.part) outers.push(data);
+					else odd.push(data);
+				}
+				checks.push(same("Setups, second values, shown numbers and others in it", [setups.length, outers.length, shows.length, odd.length].join(), "6,2,2,1"));
+				const data = circuit.empty();
+				for (const [type, x, y, rotation, values] of [["dc_voltage", 4, 4, 1, {}], ["ground", 4, 8, 0, {}], ["resistor", 8, 4, 0, {}], ["diode_1n4148", 12, 4, 1, {}], ["ground", 12, 8, 0, {}], ["sine_voltage", 20, 4, 1, { frequency: 1000 }], ["ground", 20, 8, 0, {}], ["resistor", 24, 4, 0, {}], ["capacitor", 28, 4, 1, { capacitance: 1e-7 }], ["ground", 28, 8, 0, {}]]) {
+					const part = parts.create(type, x, y, data.parts);
+					part.rotation = rotation;
+					Object.assign(part.values, values);
+					data.parts.push(part);
+				}
+				data.wires.push({ id: "W1", points: [[4, 4], [8, 4]] }, { id: "W2", points: [[20, 4], [24, 4]] });
+				data.probes.push({ id: "P1", x: 28, y: 4 });
+				// Opens with a setup and runs it: what went wrong, or how many steps there were.
+				const ran = (setup) => {
+					data.sweep = setup;
+					const { document, notes } = circuit.read(JSON.parse(JSON.stringify(data)));
+					if (notes.length) return notes.join(' ');
+					const kept = JSON.parse(JSON.stringify(setup));
+					// Left out, a scale is the first there is.
+					for (const stepped of [kept.inner, kept.outer])
+						if (stepped && stepped.points && !stepped.scale) stepped.scale = circuit.sweep_scales[0];
+					if (JSON.stringify(document.sweep) !== JSON.stringify(kept)) return "read as " + JSON.stringify(document.sweep);
+					const outcome = work.finish(lookup, analyses.work(document, circuit.compile(document), document.sweep));
+					if (outcome.problem) return outcome.problem;
+					for (const { problem, number } of outcome.steps)
+						if (problem || (setup.show && !Number.isFinite(number))) return problem || "no number";
+					return outcome.steps.length;
+				};
+				for (const setup of setups) {
+					const name = setup.trace ? "The curve tracer" : setup.analysis || "A DC sweep";
+					checks.push(same(name + ": steps", ran(setup.outer === undefined ? Object.assign({}, setup, { outer: null }) : setup), setup.outer ? setup.outer.points : 1));
+					if (setup.trace) continue;
+					for (const outer of outers) {
+						const few = outer.tolerances ? Object.assign({}, outer, { runs: 2 }) : outer;
+						checks.push(same(name + (outer.tolerances ? " with tolerances" : " for each value of a list"), ran(Object.assign({}, setup, { outer: few })), outer.tolerances ? 3 : outer.list.length));
+					}
+				}
+				let response = null;
+				for (const setup of setups)
+					if (setup.analysis === "ac") response = setup;
+				for (const show of shows) checks.push(same("Shown: " + show.measure, ran(Object.assign({}, response, { outer: outers[0], show: show })), outers[0].list.length));
 				return checks;
 			}
 		},
@@ -1110,7 +1173,7 @@ function tests(lookup) {
 						let with_its_unit = 0;
 						for (const other of definition.values)
 							if (other.unit === field.unit) with_its_unit++;
-						if (field.unit && field.unit !== "none" && with_its_unit === 1) field_names.push(field.unit, units.name(field.unit) || field.unit);
+						if (field.unit && field.unit !== "none" && field.unit !== "ratio" && with_its_unit === 1) field_names.push(field.unit, units.name(field.unit) || field.unit);
 						if (field.key === main) field_names.push("value");
 						for (const name of field_names) {
 							const found = parts.field_named(type, name);

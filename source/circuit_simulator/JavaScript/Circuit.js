@@ -139,11 +139,12 @@
 	settings debug: what the debugger stops at and shows besides what it finds by itself (roadmap step 7.5; Debugger.js), { breakpoints, watch }, only what there is. breakpoints: up to 50 of { text, always, off }: text, the
 	condition, as "PC == 4 & STEP == 0"; always: true to look at it at any moment, not only as a clock's edge comes; off: true for one that is switched off. watch: up to 50 names of nets and pins. It changes nothing in the
 	circuit. Left out when it has none.
-	settings options: only the engine tolerances that differ from Engine.defaults, each above 0: reltol (no unit), vntol (V), abstol (A), chgtol (C), gmin (S), trtol (no unit). Defaults are not stored, so a change of default reaches old circuits.
+	settings options: only the engine tolerances that differ from Engine.defaults, each above 0: reltol (no unit), vntol (V), abstol (A), chgtol (C), gmin (S), trtol (no unit). And method, "gear" where a run integrates by Gear's formula (roadmap step 8.7), an addition of version 8 that an older reader leaves out. Defaults are not stored, so a change of default reaches old circuits.
 	view: { x, y, zoom }, or null to fit the circuit to the screen. x and y: CSS pixels, where the world's origin is on the screen. zoom: screen pixels per world unit, above 0 (a grid square is Background.grid world units). Default null.
 	bench_view: the same for the breadboard view (roadmap step 5.1), a hole being Bench.grid world units. Default null. Since version 6.
-	sweep: the DC sweep or curve tracer last set up for the circuit (roadmap step 3.3; Curves.js), or null for none.
-	Default null. Since version 5. { trace, inner, outer }:
+	sweep: the DC sweep, curve tracer or other analysis last set up for the circuit (roadmap steps 3.3 and 8.1; Analyses.js), or null for none.
+	Default null. Since version 5. { trace, inner, outer, show } for a DC sweep and the curve tracer, { analysis, ..., outer, show } for another analysis, which needs no new version: a version 8 reader
+	without it leaves the whole sweep out, with a note.
 	sweep trace: absent for a DC sweep of the circuit itself; for the curve tracer, { part, resistance }: the id of a
 	two-terminal part, whose I–V curve it draws with the part alone, driven by a test source through resistance ohms
 	(above 0).
@@ -152,8 +153,21 @@
 	of one of its value fields, which a DC sweep can step (Curves.variables); or no part, and value "temperature", the
 	circuit's temperature in °C. For the curve tracer, value "voltage", its test source's, and no part. from and to:
 	numbers in the value's unit (SI, or °C). points: an integer, 2 or more; the inner sweep's points times the outer
-	one's are at most Sweep.limit. scale: "linear" (the default) or "log" (from and to of one sign, neither 0).
-	sweep outer: null, or a second value in the same form, stepped once for each curve: a family of curves.
+	one's are at most Sweep.limit. scale: "linear" (the default) or "log" (from and to of one sign, neither 0); or "list" (roadmap step 8.2), and then
+	list, its values one by one, in place of from, to and points.
+	sweep analysis: "ac", a frequency response (roadmap step 8.1; Responses.js): input, the id of the source that is driven, or its path inside an instance; and frequency,
+	{ from, to, points, scale }: from and to in Hz, above 0, points an integer in each "decade" (the scale's default) or "octave", or in all ("linear").
+	Or "noise", the noise at the probes (roadmap step 8.4; Densities.js): input, the id of the source that the signal comes in by, or its path, or null for none; refer, "output" (the default), to draw the
+	noise at each probe, or "input", what it is at the input; and frequency, as above.
+	Or "run", a run in time (roadmap step 8.2; Runs.js): time, { from, to, steps }: from and to in seconds, from 0 or more, and steps the least time points between them, an integer.
+	Or "spectrum", what frequencies a stretch of such a run is made of (roadmap step 8.3; Harmonics.js): fundamental, { part }, the id of a periodic source, or its path, or { frequency }, in Hz; settle,
+	in seconds, 0 or more, how long the circuit runs before the stretch begins; periods, how many of the fundamental's the stretch holds, harmonics, how many are drawn, and steps, the least time points in a period, integers;
+	window, one of Fourier.windows ("none", the default, "hann", "blackman_harris", "flat_top"); scale, "log" (the default) or "linear".
+	sweep outer: null, or a second value in the same form, stepped once for each curve: a family of curves. For another analysis than a DC sweep, any number of a part
+	that changes what is simulated (Curves.variables). Or { tolerances: true, runs, seed, spread } (roadmap step 8.2; Tolerances.js): runs, 1 to Tolerances.limit circuits whose
+	values with a tolerance are drawn from seed, an integer from 0 to 2^32 − 1, spread one of Tolerances.spreads.
+	sweep show: left out for the curves; or { trace, measure, at }, one number of each step: trace the id of a probe ("current" for the curve tracer), measure one of the analysis's
+	measures, and at, for one that is read at a value of what runs across, that value. Without an outer there are no steps, and it is not kept.
 	read keeps a sweep whose fields are of these kinds, and leaves out, with a note, one that is not; whether its
 	parts and values are there, Curves.problem says when it runs, as the circuit may change after it is set up.
 	computer: the texts that the tool writes into the circuit's memories (roadmap step 7.3), { microcode, program }, or null for none, the default. Since version 8. Each of the two, optional, is { text, memory }:
@@ -278,7 +292,7 @@ class Circuit {
 	// What an instance's level can be (Levels.js).
 	static levels = ["switch", "gate", "behavior", "drawn"];
 
-	// What a sweep's scale can be (see "sweep" in the format), the first the default.
+	// What a sweep's scale can be beside "list", and a range of frequencies' (see "sweep" in the format), the first the default.
 	static sweep_scales = ["linear", "log"];
 
 	// Notes (roadmap step 2.4): the most characters a note's text has; and, in grid squares, the size of its font and the distance between its lines on the board (Board.js draws them so, and note_box estimates their extent with them).
@@ -298,6 +312,15 @@ class Circuit {
 		{ id: "instruments", name: "Bench instruments", about: "A 10 V bench supply across two dividers of 10 MΩ and 10 MΩ: the Keysight 34461A, whose 10 MΩ input loads the middle, reads 3.33333 V, where the ideal meter reads 5.00000 V. A 5 V supply limited to 100 mA feeds a 100 Ω variable resistor through the 34461A on its 100 mA range: 58.8235 mA in constant voltage (CV); drag the wiper below 45 % and the supply holds 100 mA instead (CC). On its 10 kΩ range the 34461A reads 4.7 kΩ as 4.70000 kΩ. Two Keysight 33500B generators set to 1 Vpp for a 50 Ω load: into 50 Ω the scope shows 1 Vpp (P1), into 1 MΩ twice that (P2).", build: () => Circuit.#instruments_example() },
 		{ id: "sweep", name: "DC sweep and I–V curve", about: "A 5 V source through R1 into a red LED, its current (P1) and voltage (P2) probed. Sweep, at the bottom right, steps V1 from 0 to 5 V, a curve for R1 = 200, 300 and 400 Ω: below 1.4 V the LED carries less than 0.1 mA, and at 5 V 15.4, 10.4 and 7.9 mA, at 1.91, 1.87 and 1.84 V. Select D1 and press Show its I–V curve in its panel: the curve tracer draws its current against its voltage, the LED alone.", build: () => Circuit.#sweep_example() },
 		{ id: "temperature", name: "Temperature", about: "Three 1 mA sources: into a 1N4148 at the circuit's temperature (D1), into a 1N4148 held at 85 °C, its own (D2), and into 1 kΩ with a TC1 of 1000 ppm/K (R1). Sweep steps the circuit's temperature from −40 °C to 125 °C: D1's forward voltage falls about 1.9 mV/K, from 736 mV to 417 mV; D2 stays at 496 mV, which D1 reaches at 85 °C; R1's 1 V at 27 °C goes from 933 mV to 1.098 V. Set the circuit's temperature under the time, at the top.", build: () => Circuit.#temperature_example() },
+		{ id: "response", name: "Frequency response of two filters", about: "V1 drives a low-pass, 1 kΩ into 100 nF, and a band-pass, 10 mH and 100 nF into 100 Ω. The sweep surface shows how much of a sine of each frequency gets through, in decibels, and under it by how much it is ahead or behind. P1 is 3 dB down, half the power, at 1 / (2πRC) = 1.592 kHz, and from there loses 20 dB for every ten times the frequency. P2 passes all of it at 1 / (2π√(LC)) = 5.033 kHz, and half the power at 4.300 and 5.891 kHz, R / (2πL) = 1.592 kHz apart.", build: () => Circuit.#response_example() },
+		{ id: "tolerances", name: "Tolerances: where a filter cuts off", about: "A Sallen-Key low-pass of two 10 kΩ ±5 %, 22 nF ±10 % and 10 nF ±10 %. As drawn it is 3 dB down at 1.119 kHz. Real parts differ, so the sweep surface solves it 200 times more, each time with other values inside the tolerances, and shows where each of them cuts off: from 987 Hz to 1.256 kHz, with a standard deviation of 60 Hz. The same seed gives the same runs again. Under Show, The curves draws every one of them.", build: () => Circuit.#tolerances_example() },
+		{ id: "spectrum", name: "Spectrum of a square wave and a clipped sine", about: "V1 is a square wave of 1 V each way at 1 kHz. The sweep surface takes it apart into the sines it is made of: 1.273 V at 1 kHz, a third of that at 3 kHz, a fifth at 5 kHz, and none at the even multiples. 10 mH and 270 nF let 3 kHz through, so P2 is nearly a sine at three times V1's frequency: 399 mV, beside 53 mV at 1 kHz. V2's sine of 1 V meets two 1N4148 after 1 kΩ, one each way, which clip its top and its bottom alike: that makes odd harmonics alone, 16.8 % of the fundamental in all. Delete D2, and the bottom stays round: then there are even harmonics too.", build: () => Circuit.#spectrum_example() },
+		{ id: "noise", name: "Noise of a microphone amplifier", about: "V1 and R1 stand for a microphone, 1 mV and a resistance of 600 Ω of its own, in front of a 2N3904. The sweep surface shows the noise at OUT at each frequency, 60.1 µV from 20 Hz to 20 kHz together, and which part makes how much of it. Counted at the input that is 474 nV, 1500 times less than the signal. 446 nV is the heat in R1 alone, which no amplifier can take away; most of the rest is the shot noise of Q1's collector current and of its base current, which flows through R1. With 60 Ω for R1 the first makes 29 % of the noise's power, with 6 kΩ the second 27 %: so for each source there is a current through Q1 that is best.", build: () => Circuit.#noise_example() },
+		{ id: "joule_thief", name: "Joule thief: coupled inductors", about: "A fresh AA battery gives 1.6 V, and a white LED needs 2.9 V. T1 is two windings of 100 µH on one core, turned opposite ways. Close S1: while Q1 is on, the current of the right winding rises to 34 mA, and the left one holds Q1's base up. At 34 mA the base has too little current for more: Q1 turns off, and what the core holds drives the current on through D1, at whatever voltage that takes. That happens 190,000 times a second, and D1 gets 8.3 mA on the mean.", build: () => Circuit.#joule_thief_example() },
+		{ id: "converter", name: "Push-pull converter with a transformer", about: "Murata's 78615/1C makes −4.29 V out of 5 V. Q1 and Q2 pull the ends of its primary down in turn, 1.9 µs each, 250,000 times a second. Its middle is held at 5 V, so the end that is off rises to 10 V, and each half of the secondary, with as many turns, gives 5 V. Two 1N4148 take whichever end is below 0. Its core holds 20 V·µs at most, and here it swings half of that each way: with both sources half as fast it passes that, and the tool says that a real one saturates.", build: () => Circuit.#converter_example() },
+		{ id: "crystal", name: "Crystal: its two resonances", about: "Abracon's AB38T, a watch crystal, as the circuit that its datasheet's numbers give. The sweep surface shows how much of V1 gets through it within 60 Hz. At 32.76393 kHz the quartz swings by itself, and is 15.4 kΩ. At 32.79975 kHz it swings against the 1.6 pF of its own electrodes, and next to nothing gets through. With 12.5 pF in series (P2) the peak is at 32.768 kHz, the frequency on its can. Both peaks are about 0.6 Hz wide: it swings on for tens of thousands of periods. A run in time would take seconds of circuit time to show that, the frequency response has it at once.", build: () => Circuit.#crystal_example() },
+		{ id: "reflections", name: "Reflections in a cable", about: "V1 sends the same 5 V step, 1 ns long, into three cables of 2 m, RG-58, which it takes 10.1 ns to cross. TL1's far end is open: the step doubles there, to 8.33 V, comes back, and what R1 returns of it rings for 200 ns (P1). TL2 has the 50 Ω of the cable at its start, R2, which takes in what comes back: one clean step of 5 V (P2). TL3 has them at its end, R4, and nothing comes back: 4.17 V, at 83 mA (P3). A wire this long in a fast circuit is such a line.", build: () => Circuit.#reflections_example() },
+		{ id: "methods", name: "A swing by two methods", about: "V1 steps to 5 V, and two tanks of 1 mH and 1 µF swing, 5,000 times a second. Nothing damps the first: with the trapezoidal rule it keeps its 10 V from top to bottom for as long as it runs (P1). The second has 1 Ω, which takes a tenth of its swing in every period (P2). Tap the time, and under Simulation set Integration to Gear: now the first fades as well, by 2 % in every period at this speed. Nothing in the circuit takes that, the method does. In stiff circuits it is what ends whatever a step is too long to follow.", build: () => Circuit.#methods_example() },
 		{ id: "diodes", name: "Rectifiers, a Zener and LED colors", about: "One 5 V sine through a 1N4001 (P2) and a 1N5817 (P3), each into 1 kΩ: the silicon rectifier's output peaks at 4.33 V, the Schottky's at 4.91 V. A 1N4733A holds 5.05 V (P4) across 1 kΩ from 9 V through 150 Ω. Then an LED of each color from 5 V, each from its manufacturer's model: at about 20 mA red drops 1.94 V, yellow 2.10 V, green 3.38 V and blue 2.70 V.", build: () => Circuit.#diode_example() },
 		{ id: "transistors", name: "Transistor amplifier and switch", about: "A 2N3904 as a common-emitter amplifier: AMP rests at 5.67 V and turns 2 mV at IN into about 0.44 V each way, upside down, a gain of about 220. A 2N2222A as a switch: 5 V through 1 kΩ into its base brings its collector, SW, down to about 40 mV, and the red LED carries 20.1 mA. Select a transistor for its currents and its manufacturer's model and ratings.", build: () => Circuit.#transistor_example() },
 		{ id: "cmos", name: "CMOS inverter and NAND gate", about: "Logic from pairs of a P-channel BS250 and an N-channel BS170 on 5 V, fed A, 1 kHz, and B, 500 Hz. Left, an inverter: OUT (P3) is A upside down. Right, a NAND gate: P4 is low only while A and B are both high. One transistor of each pair is always off, so at rest the whole circuit draws less than 1 µA from V1; it takes current, tens of milliamperes for some nanoseconds, only when an output switches and charges its 100 pF.", build: () => Circuit.#cmos_example() },
@@ -361,6 +384,53 @@ class Circuit {
 		"Sweep, at the bottom right, steps the circuit's temperature from −40 °C to 125 °C. At 1 mA, D1's forward\nvoltage falls about 1.9 mV/K: 736 mV at −40 °C, 417 mV at 125 °C.",
 		"D2 is held at 85 °C, its own temperature (in its panel): it stays at 496 mV, which D1 reaches at 85 °C.\nR1's TC1, 1000 ppm/K, takes its 1 V at 27 °C to 933 mV at −40 °C and 1.098 V at 125 °C.",
 		"Set the circuit's temperature under the time, at the top: the circuit starts again from its operating point there."
+	];
+
+	// The notes on the boards of the examples of frequency responses and of tolerances (roadmap steps 8.1 and 8.2), whose numbers Tests/analyses.js checks against closed forms.
+	static #response_notes = [
+		"Sweep, at the bottom right, shows how much of V1's sine gets through at each frequency.\nP1, a low-pass: −3 dB at 1 / (2πRC) = 1.592 kHz, then 20 dB less for ten times the frequency.\nP2, a band-pass: all of it at 1 / (2π√(LC)) = 5.033 kHz, half its power at 4.300 and 5.891 kHz.",
+		"Pick P2 in the list beside the plot, and press a −3 dB there: it puts the cursor on it.\nThen, C1 capacitance draws a curve for each of several values of C1."
+	];
+	static #tolerances_notes = [
+		"As drawn, this filter is 3 dB down at 1.119 kHz. R1 and R2 are ±5 %, C1 and C2 ±10 %, so another one\nof the same parts differs. Sweep makes 200 of them: they lie from 987 Hz to 1.256 kHz.",
+		"Under Show, The curves draws all of them. Another seed makes 200 others. A part's tolerance is in its panel:\nwith ±1 % capacitors the standard deviation falls from 60 to 23 Hz."
+	];
+
+	// Those of the spectrum's example (roadmap step 8.3), checked there too.
+	static #noise_notes = [
+		"V1 and R1 are a microphone: 1 mV, and 600 Ω of its own. The heat in a resistance is noise, √(4kTR):\nin 600 Ω 3.15 nV in each √Hz, so 446 nV from 20 Hz to 20 kHz, whatever comes behind it.",
+		"Sweep, at the bottom right, shows the noise at OUT, and beside the plot which part makes how much of it.\nCounted at the input it is 474 nV: 88 % of its power is R1's own, 5 % the shot noise of Q1's collector current,\nand 4 % that of its base current, which flows through R1."
+	];
+
+	// Those of the examples of coupled inductors, a transformer and a crystal (roadmap step 8.5), which Tests/passives.js checks.
+	static #joule_thief_notes = [
+		"Close S1. The battery gives 1.6 V, and a white LED needs 2.9 V. While Q1 is on, the current in the right winding of\nT1 (P3) rises to 34 mA. The left one is turned the other way (its dot), so it holds the base up meanwhile.",
+		"At 34 mA the base has too little current, through R1, for more: Q1 turns off, and what the core holds drives the\ncurrent on, through D1 (P4), at whatever voltage that takes (P1). That is 190,000 times a second, 8.3 mA on the mean."
+	];
+	static #converter_notes = [
+		"Q1 and Q2 pull the ends of T1's primary down in turn, 1.9 µs each. Its middle is held at 5 V, so the end that is off\nrises to 10 V (P1), and each half of the secondary, with as many turns, gives 5 V (P2). D1 and D2 take the end that is\nbelow 0: −4.29 V (P3), for an op-amp's other supply, say.",
+		"T1's core holds 20 V·µs at most, a volt across the whole primary for 20 µs: 10 V for 2 µs. Its Flux swings half of that\neach way. Give V2 and V3 a period of 8 µs and a width of 3.86 µs, and V3 a delay of 4.05 µs: T1 then passes it."
+	];
+	static #crystal_notes = [
+		"Sweep, at the bottom right, shows how much of V1 gets through Y1 (P1), within 60 Hz. At 32.76393 kHz its quartz\nswings by itself, and is 15.4 kΩ. At 32.79975 kHz it swings against the 1.6 pF of its own electrodes: next to nothing.",
+		"C1 is the load that Y2's frequency is given for: with it the peak is at 32.768 kHz (P2). An oscillator has to give a\ncrystal that load. The peak is 0.6 Hz wide, where a coil and a capacitor would make it hundreds of times as wide."
+	];
+
+	// That of the two ways to integrate (roadmap step 8.7), checked there too.
+	static #methods_notes = [
+		"Two tanks that V1 kicks once. L1 and C1 have no resistance, so nothing takes their swing: P1 goes between 0 and 10 V\nfor ever, as the trapezoidal rule has it. R1's 1 Ω takes a tenth of the other one's swing in every period (P2).",
+		"Tap the time, and under Simulation set Integration to Gear: P1 now fades too, by 2 % in every period, half of it in 34.\nNothing in the circuit takes that: it is what the method gets wrong, and less in shorter steps, at a slower speed. Gear's\nmethod is for stiff circuits, whose times are far apart: there it ends whatever is too fast for a step."
+	];
+
+	// That of the transmission lines (roadmap step 8.6), checked there too.
+	static #reflections_notes = [
+		"V1 sends the same step into three cables of 2 m: 5 V, 1 ns long. Crossing one takes it 10.1 ns. TL1's far end is open.\n4.17 V go in, R1 and the cable's 50 Ω share the 5 V, and at the open end they double, to 8.33 V (P1). They come back to\nR1, which sends two thirds of them out again, upside down, and so on: P1 rings, 40 ns a period.",
+		"TL2 has the cable's own 50 Ω at its start, R2: half of the 5 V goes in, doubles at the open end, and ends in R2. So P2 is\none clean step. TL3 has them at its end, R4, which takes the step in: P3 is clean too, but 4.17 V, and at 83 mA."
+	];
+
+	static #spectrum_notes = [
+		"Sweep, at the bottom right, takes each waveform apart into sines. V1's square wave is 1.273 V at 1 kHz,\na third of that at 3 kHz, a fifth at 5 kHz: only odd multiples. L1 and C1 let 3 kHz through, so P2 is\nnearly a sine at three times V1's frequency: 399 mV, beside 53 mV at 1 kHz.",
+		"D1 and D2 clip the top and the bottom of V2's sine alike (P3): odd harmonics alone, 16.8 %\nof distortion (THD). Delete D2, and there are even ones too: harmonic 2 is 14.1 % then."
 	];
 
 	// The engine options a document may store (see the format above).
@@ -960,6 +1030,8 @@ class Circuit {
 			if (Number.isFinite(options[key]) && options[key] > 0) document.settings.options[key] = options[key];
 			else ignored.push(key);
 		}
+		if (options.method !== undefined && !Engine.methods.includes(options.method)) ignored.push("method");
+		else if (options.method !== undefined && options.method !== Engine.defaults.method) document.settings.options.method = options.method;
 		for (const key of ["view", "bench_view"]) {
 			const view = source[key];
 			if (this.#is_view(view)) document[key] = { x: view.x, y: view.y, zoom: view.zoom };
@@ -1231,7 +1303,7 @@ class Circuit {
 		the schematic's dashed lines, the connections only the breadboard has ([{ a, b, from, to }], Breadboard.wiring), and
 		bench the breadboard's own maps, or null when nothing is on it and it is not shown: wiring's, with components,
 		its flow graph; node_of, Map(a node of the breadboard -> its node in the netlist, -1 for none); mistakes
-		(Breadboard.mistakes); and contacts, with parasitics on, Map(segment index -> the ids of the elements of its contacts).
+		(Breadboard.mistakes); long, its wiring that is long for its signals (Breadboard.long_note); and contacts, with parasitics on, Map(segment index -> the ids of the elements of its contacts).
 		With parasitics on (roadmap step 5.4) each lead in a hole has a node of its own behind its contact, so the points of
 		one net differ a little in voltage: a point of the schematic shows its own lead's, and a wire that of the first part on it.
 		Blocks (roadmap step 6.1; see "Blocks" above): path, the sheet the maps are for, '' for the circuit itself; the
@@ -2043,7 +2115,7 @@ class Circuit {
 	*/
 	static limits(compiled, document) {
 		const options = Object.assign({}, Engine.defaults, document.settings.options);
-		const floors = { volt: options.vntol, ampere: options.abstol, watt: 0 };
+		const floors = { volt: options.vntol, ampere: options.abstol, watt: 0, volt_second: 0 };
 		const place = new Map();
 		for (let index = 0; index < compiled.netlist.elements.length; index++) place.set(compiled.netlist.elements[index], index);
 		const watched = [];
@@ -2663,6 +2735,161 @@ class Circuit {
 		a 1N4148 held at 85 °C, its own (D2), and into a 1 kΩ resistor whose TC1 is 1000 ppm/K (R1), each probed. The
 		sweep steps the circuit's temperature from -40 °C to 125 °C in 5 °C steps.
 	*/
+	static #response_example() {
+		const document = this.#laid_out([
+			["sine_voltage", 4, 4, 1, { amplitude: 1, frequency: 1000 }], ["ground", 4, 8, 0], ["net_label", 4, 4, 2, null, "IN"],
+			["resistor", 8, 4, 0, { resistance: 1000 }], ["capacitor", 12, 4, 1, { capacitance: 100e-9 }], ["ground", 12, 8, 0],
+			["net_label", 20, 4, 2, null, "IN"], ["inductor", 20, 4, 0, { inductance: 10e-3 }], ["capacitor", 24, 4, 0, { capacitance: 100e-9 }], ["resistor", 28, 4, 1, { resistance: 100 }], ["ground", 28, 8, 0]
+		], [
+			[[4, 4], [8, 4]]
+		], [[12, 4], [28, 4]], [
+			[3, 11, Circuit.#response_notes[0]], [3, 15, Circuit.#response_notes[1]]
+		]);
+		document.sweep = { analysis: "ac", input: "V1", frequency: { from: 10, to: 1e6, points: 50, scale: "decade" }, outer: null };
+		return document;
+	}
+
+	static #tolerances_example() {
+		const document = this.#laid_out([
+			["sine_voltage", 4, 8, 1, { amplitude: 1, frequency: 1000 }], ["ground", 4, 12, 0],
+			["resistor", 6, 8, 0, { resistance: 10e3, tolerance: 5 }], ["resistor", 12, 8, 0, { resistance: 10e3, tolerance: 5 }], ["capacitor", 14, 3, 0, { capacitance: 22e-9, tolerance: 10 }],
+			["capacitor", 17, 8, 1, { capacitance: 10e-9, tolerance: 10 }], ["ground", 17, 12, 0], ["opamp_ideal", 20, 8, 0]
+		], [
+			[[4, 8], [6, 8]], [[10, 8], [12, 8]], [[16, 8], [20, 8]], [[11, 8], [11, 3], [14, 3]], [[18, 3], [27, 3], [27, 7], [26, 7]], [[20, 6], [20, 4], [27, 4]]
+		], [[27, 7]], [
+			[3, 15, Circuit.#tolerances_notes[0]], [3, 18, Circuit.#tolerances_notes[1]]
+		]);
+		document.sweep = { analysis: "ac", input: "V1", frequency: { from: 10, to: 100e3, points: 20, scale: "decade" }, outer: { tolerances: true, runs: 200, seed: 1, spread: "uniform" }, show: { trace: "P1", measure: "high_cutoff" } };
+		return document;
+	}
+
+	static #spectrum_example() {
+		const document = this.#laid_out([
+			["pulse_voltage", 4, 4, 1, { low: -1, high: 1, period: 1e-3, width: 4.99e-4, rise: 1e-6, fall: 1e-6, delay: 0 }], ["ground", 4, 8, 0],
+			["inductor", 6, 4, 0, { inductance: 10e-3 }], ["capacitor", 10, 4, 0, { capacitance: 270e-9 }], ["resistor", 14, 4, 1, { resistance: 22 }], ["ground", 14, 8, 0],
+			["sine_voltage", 20, 4, 1, { amplitude: 1, frequency: 1000 }], ["ground", 20, 8, 0], ["resistor", 22, 4, 0, { resistance: 1000 }],
+			["diode_1n4148", 26, 4, 1], ["ground", 26, 8, 0], ["diode_1n4148", 35, 8, 3], ["ground", 35, 8, 0]
+		], [
+			[[4, 4], [6, 4]], [[20, 4], [22, 4]], [[26, 4], [35, 4]]
+		], [[4, 4], [14, 4], [26, 4]], [
+			[3, 11, Circuit.#spectrum_notes[0]], [3, 15, Circuit.#spectrum_notes[1]]
+		]);
+		document.sweep = { analysis: "spectrum", fundamental: { part: "V1" }, settle: 20e-3, periods: 10, harmonics: 10, window: "none", steps: 1000, scale: "log", outer: null };
+		return document;
+	}
+
+	/*
+		Noise (roadmap step 8.4): a microphone, 1 mV behind 600 Ω, into a 2N3904 as a common-emitter amplifier at 0.46 mA, near the current that is the quietest for that resistance. The sweep has the noise at its
+		output from 20 Hz to 20 kHz.
+	*/
+	static #noise_example() {
+		const document = this.#laid_out([
+			["sine_voltage", 4, 12, 1, { amplitude: 1e-3, frequency: 1000 }], ["ground", 4, 16, 0], ["resistor", 6, 12, 0, { resistance: 600 }], ["capacitor", 12, 12, 0, { capacitance: 10e-6 }],
+			["dc_voltage", 4, 2, 1, { voltage: 9 }], ["ground", 4, 6, 0], ["power", 4, 2, 0, null, "+9V"],
+			["resistor", 18, 6, 1, { resistance: 220e3 }], ["power", 18, 6, 0, null, "+9V"], ["resistor", 18, 14, 1, { resistance: 56e3 }], ["ground", 18, 18, 0],
+			["npn_2n3904", 22, 12, 0], ["resistor", 24, 6, 1, { resistance: 8200 }], ["power", 24, 6, 0, null, "+9V"], ["net_label", 33, 10, 0, null, "OUT"],
+			["resistor", 24, 14, 1, { resistance: 2200 }], ["ground", 24, 18, 0], ["capacitor", 30, 14, 1, { capacitance: 470e-6 }], ["ground", 30, 18, 0]
+		], [
+			[[4, 12], [6, 12]], [[10, 12], [12, 12]], [[16, 12], [18, 12]], [[18, 12], [22, 12]], [[18, 10], [18, 14]], [[24, 10], [33, 10]], [[24, 14], [30, 14]]
+		], [[31, 10]], [
+			[3, 21, Circuit.#noise_notes[0]], [3, 25, Circuit.#noise_notes[1]]
+		]);
+		document.sweep = { analysis: "noise", input: "V1", refer: "output", frequency: { from: 20, to: 20e3, points: 50, scale: "decade" }, outer: null };
+		return document;
+	}
+
+	/*
+		A joule thief (roadmap step 8.5): a 2N3904 lets the current of one winding rise from an AA battery; the other winding, turned the other way, holds its base up until the current
+		is more than the base can carry. Then both let go, and what the core holds goes into a white LED.
+	*/
+	static #joule_thief_example() {
+		const document = this.#laid_out([
+			["battery_aa", 4, 4, 1], ["ground", 4, 8, 0], ["toggle", 4, 4, 0], ["capacitor", 12, 4, 1, { capacitance: 10e-6 }], ["ground", 12, 8, 0], ["resistor", 18, 8, 0, { resistance: 10e3 }],
+			["coupled_inductors", 31, 8, 0, { primary: 100e-6, secondary: 100e-6, coupling: -0.99, primary_resistance: 0.1, secondary_resistance: 0.1 }, null, true],
+			["npn_2n3904", 29, 14, 0], ["ground", 31, 16, 0], ["led_white", 38, 12, 1], ["ground", 38, 16, 0]
+		], [
+			[[8, 4], [12, 4]], [[12, 4], [18, 4]], [[18, 4], [18, 8]], [[22, 8], [27, 8]], [[18, 4], [33, 4], [33, 8], [31, 8]], [[27, 12], [27, 14], [29, 14]], [[31, 12], [38, 12]]
+		], [[34, 12], [27, 13]], [
+			[3, 19, Circuit.#joule_thief_notes[0]], [3, 23, Circuit.#joule_thief_notes[1]]
+		]);
+		document.probes.push({ id: "P3", kind: "current", part: "T1", terminal: 1 }, { id: "P4", kind: "current", part: "D1", terminal: 1 });
+		document.settings.rate = 1e-5;
+		return document;
+	}
+
+	/*
+		A push-pull converter with Murata's 78615/1C (roadmap step 8.5): 5 V on the middle of its primary, whose ends two BS170 pull down in turn, 1.9 µs each in 4 µs, and a rectifier on its secondary, whose
+		middle is grounded, that makes a negative supply.
+	*/
+	static #converter_example() {
+		const drive = { low: 0, high: 5, period: 4e-6, width: 1.86e-6, rise: 20e-9, fall: 20e-9 };
+		const document = this.#laid_out([
+			["dc_voltage", 2, 6, 1, { voltage: 5 }], ["ground", 2, 10, 0], ["power", 2, 6, 0, null, "+5V"],
+			["pulse_voltage", 8, 6, 1, Object.assign({ delay: 50e-9 }, drive)], ["ground", 8, 10, 0], ["nmos_bs170", 16, 6, 0], ["ground", 18, 8, 0],
+			["pulse_voltage", 8, 14, 1, Object.assign({ delay: 2.05e-6 }, drive)], ["ground", 8, 18, 0], ["nmos_bs170", 16, 14, 0], ["ground", 18, 16, 0],
+			["power", 24, 10, 0, null, "+5V"], ["transformer_78615", 26, 8, 0],
+			["ground", 33, 10, 0], ["diode_1n4148", 38, 8, 2], ["diode_1n4148", 38, 12, 2],
+			["capacitor", 42, 10, 1, { capacitance: 1e-6 }], ["ground", 42, 14, 0], ["resistor", 48, 10, 1, { resistance: 1000 }], ["ground", 48, 14, 0]
+		], [
+			[[8, 6], [16, 6]], [[8, 14], [16, 14]], [[18, 4], [26, 4], [26, 8]], [[18, 12], [26, 12]], [[24, 10], [26, 10]],
+			[[30, 10], [33, 10]], [[30, 8], [34, 8]], [[30, 12], [34, 12]], [[38, 8], [38, 10]], [[38, 10], [38, 12]], [[38, 10], [42, 10]], [[42, 10], [48, 10]]
+		], [[22, 4], [32, 8], [45, 10]], [
+			[3, 21, Circuit.#converter_notes[0]], [3, 25, Circuit.#converter_notes[1]]
+		]);
+		document.settings.rate = 1e-5;
+		return document;
+	}
+
+	/*
+		A crystal (roadmap step 8.5): Abracon's AB38T alone (P1) and with the 12.5 pF in series that its frequency is given for (P2), each into 10 kΩ, in a frequency response of the 60 Hz around its resonances.
+	*/
+	static #crystal_example() {
+		const document = this.#laid_out([
+			["sine_voltage", 4, 6, 1, { amplitude: 0.2, frequency: 32768 }], ["ground", 4, 10, 0],
+			["crystal_ab38t", 8, 6, 0], ["resistor", 14, 6, 1, { resistance: 10e3 }], ["ground", 14, 10, 0],
+			["crystal_ab38t", 22, 6, 0], ["capacitor", 28, 6, 0, { capacitance: 12.5e-12 }], ["resistor", 34, 6, 1, { resistance: 10e3 }], ["ground", 34, 10, 0]
+		], [
+			[[4, 6], [6, 6]], [[6, 6], [8, 6]], [[12, 6], [14, 6]], [[6, 6], [6, 3], [20, 3], [20, 6], [22, 6]], [[26, 6], [28, 6]], [[32, 6], [34, 6]]
+		], [[14, 6], [34, 6]], [
+			[3, 13, Circuit.#crystal_notes[0]], [3, 17, Circuit.#crystal_notes[1]]
+		]);
+		document.sweep = { analysis: "ac", input: "V1", frequency: { from: 32750, to: 32810, points: 601, scale: "linear" }, outer: null };
+		return document;
+	}
+
+	/*
+		Reflections (roadmap step 8.6): one step of 5 V and 1 ns into three cables of 2 m, Belden's 8259, an RG-58. One is driven through 10 Ω and open at its far end, one through its own 50 Ω, and one ends in them.
+	*/
+	static #reflections_example() {
+		const document = this.#laid_out([
+			["pulse_voltage", 3, 6, 1, { low: 0, high: 5, delay: 10e-9, rise: 1e-9, fall: 1e-9, width: 249e-9, period: 500e-9 }], ["ground", 3, 10, 0],
+			["resistor", 13, 3, 0, { resistance: 10 }], ["coax_rg58", 20, 3, 0, { length: 2 }], ["ground", 20, 5, 0], ["ground", 26, 5, 0],
+			["resistor", 13, 10, 0, { resistance: 50 }], ["coax_rg58", 20, 10, 0, { length: 2 }], ["ground", 20, 12, 0], ["ground", 26, 12, 0],
+			["resistor", 13, 17, 0, { resistance: 10 }], ["coax_rg58", 20, 17, 0, { length: 2 }], ["ground", 20, 19, 0], ["ground", 26, 19, 0], ["resistor", 31, 17, 1, { resistance: 50, rating: 0.5 }], ["ground", 31, 21, 0]
+		], [
+			[[3, 6], [3, 3], [11, 3]], [[11, 3], [13, 3]], [[11, 3], [11, 10]], [[11, 10], [13, 10]], [[11, 10], [11, 17], [13, 17]],
+			[[17, 3], [20, 3]], [[26, 3], [31, 3]], [[17, 10], [20, 10]], [[26, 10], [31, 10]], [[17, 17], [20, 17]], [[26, 17], [31, 17]]
+		], [[29, 3], [29, 10], [29, 17]], [
+			[3, 24, Circuit.#reflections_notes[0]], [3, 28, Circuit.#reflections_notes[1]]
+		]);
+		document.settings.rate = 1e-7;
+		return document;
+	}
+
+	static #methods_example() {
+		const document = this.#laid_out([
+			["pulse_voltage", 3, 6, 1, { low: 0, high: 5, delay: 0.5e-3, rise: 1e-6, fall: 1e-6, width: 10, period: 20 }], ["ground", 3, 10, 0],
+			["inductor", 17, 3, 0, { inductance: 1e-3 }], ["capacitor", 23, 3, 1, { capacitance: 1e-6 }], ["ground", 23, 7, 0],
+			["resistor", 12, 11, 0, { resistance: 1 }], ["inductor", 17, 11, 0, { inductance: 1e-3 }], ["capacitor", 23, 11, 1, { capacitance: 1e-6 }], ["ground", 23, 15, 0]
+		], [
+			[[3, 6], [3, 3], [11, 3]], [[11, 3], [17, 3]], [[11, 3], [11, 11], [12, 11]], [[16, 11], [17, 11]], [[21, 3], [23, 3]], [[21, 11], [23, 11]]
+		], [[23, 3], [23, 11]], [
+			[3, 18, Circuit.#methods_notes[0]], [3, 21, Circuit.#methods_notes[1]]
+		]);
+		document.settings.rate = 2e-3;
+		return document;
+	}
+
 	static #temperature_example() {
 		const document = this.empty();
 		const add = (type, x, y, rotation, values) => {
@@ -3741,27 +3968,60 @@ class Circuit {
 	}
 
 	/*
-		A sweep as read keeps it (see "sweep" in the format): { trace?, inner, outer }, every field of its kind, or null
-		when one is not. A sweep's own defaults fill what it leaves out: scale "linear", outer null.
+		A sweep as read keeps it (see "sweep" in the format), every field of its kind, or null
+		when one is not. A sweep's own defaults fill what it leaves out: scale "linear", or a frequency's "decade", outer null.
 	*/
 	static #sweep(data) {
-		if (!data || typeof data !== "object" || Array.isArray(data)) return null;
-		const variable = (item) => {
-			if (!item || typeof item !== "object" || Array.isArray(item)) return null;
-			const scale = item.scale === undefined ? this.sweep_scales[0] : item.scale;
-			if (typeof item.value !== "string" || !Number.isFinite(item.from) || !Number.isFinite(item.to) || !Number.isInteger(item.points) || item.points < 2 || !this.sweep_scales.includes(scale)) return null;
-			if (item.part !== undefined && typeof item.part !== "string") return null;
-			const kept = item.part === undefined ? {} : { part: item.part };
-			return Object.assign(kept, { value: item.value, from: item.from, to: item.to, points: item.points, scale: scale });
-		};
-		const inner = variable(data.inner);
-		const outer = data.outer === undefined || data.outer === null ? null : variable(data.outer);
-		if (!inner || (data.outer !== undefined && data.outer !== null && !outer)) return null;
-		const sweep = { inner: inner, outer: outer };
-		if (data.trace === undefined) return sweep;
-		const trace = data.trace;
-		if (!trace || typeof trace !== "object" || typeof trace.part !== "string" || !Number.isFinite(trace.resistance) || !(trace.resistance > 0)) return null;
+		if (!this.#plain(data)) return null;
+		const sweep = data.analysis === undefined ? this.#sweep_own(data) : Analyses.kept(data);
+		if (!sweep) return null;
+		if (data.outer !== undefined && data.outer !== null) {
+			sweep.outer = this.#sweep_outer(data.outer);
+			if (!sweep.outer) return null;
+		}
+		if (data.show === undefined || data.show === null || !sweep.outer) return sweep;
+		sweep.show = this.#plain(data.show) ? Analyses.kept_show(sweep, data.show) : null;
+		return sweep.show ? sweep : null;
+	}
+
+	static #plain(data) {
+		return Boolean(data) && typeof data === "object" && !Array.isArray(data);
+	}
+
+	// What a DC sweep and the curve tracer have of their own: { trace?, inner, outer }.
+	static #sweep_own(data) {
+		const inner = this.#sweep_variable(data.inner);
+		if (!inner) return null;
+		const sweep = { inner: inner, outer: null };
+		const { trace } = data;
+		if (trace === undefined) return sweep;
+		if (!this.#plain(trace) || typeof trace.part !== "string" || !Number.isFinite(trace.resistance) || !(trace.resistance > 0)) return null;
 		return Object.assign({ trace: { part: trace.part, resistance: trace.resistance } }, sweep);
+	}
+
+	// A value that a sweep steps, over a range or a list.
+	static #sweep_variable(data) {
+		if (!this.#plain(data) || typeof data.value !== "string" || (data.part !== undefined && typeof data.part !== "string")) return null;
+		const kept = data.part === undefined ? { value: data.value } : { part: data.part, value: data.value };
+		if (data.scale === "list") {
+			if (!Array.isArray(data.list) || !data.list.length) return null;
+			for (const value of data.list)
+				if (!Number.isFinite(value)) return null;
+			return Object.assign(kept, { scale: "list", list: data.list.slice() });
+		}
+		const scale = data.scale === undefined ? this.sweep_scales[0] : data.scale;
+		if (!Number.isFinite(data.from) || !Number.isFinite(data.to) || !Number.isInteger(data.points) || data.points < 2 || !this.sweep_scales.includes(scale)) return null;
+		return Object.assign(kept, { from: data.from, to: data.to, points: data.points, scale: scale });
+	}
+
+	// What is stepped around a sweep: another value, or every tolerance at once.
+	static #sweep_outer(data) {
+		if (!this.#plain(data) || data.tolerances === undefined) return this.#sweep_variable(data);
+		const { tolerances, runs, seed, spread } = data;
+		let known = false;
+		for (const { value } of Tolerances.spreads) known = known || value === spread;
+		if (tolerances !== true || !known || !Number.isInteger(runs) || runs < 1 || runs > Tolerances.limit || !Number.isInteger(seed) || seed < 0 || seed > 4294967295) return null;
+		return { tolerances: true, runs: runs, seed: seed, spread: spread };
 	}
 
 	// A key of a part's values as read's notes name it: its field's label in lower case, as "high time"; a state by its key, as closed.
@@ -4221,7 +4481,7 @@ class Circuit {
 	}
 
 	/*
-		What compile adds to the breadboard's wiring (see bench there): node_of, components, mistakes and contacts. node: a
+		What compile adds to the breadboard's wiring (see bench there): node_of, components, mistakes, long and contacts. node: a
 		breadboard node's node in the netlist. The ground hub hangs on the breadboard by one link, at its reference
 		(wiring's ground), as its other ground flags are joined to it by dashed lines.
 	*/
@@ -4237,6 +4497,7 @@ class Circuit {
 		if (bench.ground) links.push([bench.ground.node, "hub:ground"]);
 		bench.components = this.#components(bench.segments, links, bench.terminals, bench.node_of, part_nodes);
 		bench.mistakes = Breadboard.mistakes(document, bench);
+		bench.long = Breadboard.long_note(Breadboard.long(document, bench));
 		bench.contacts = contacts ? contacts.of : null;
 	}
 

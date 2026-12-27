@@ -61,9 +61,9 @@ class GateTest {
 		{ key: "c_in", symbol: "C_IN", label: "Input capacitance", unit: "farad", text: "The charge the input takes while it moves from one level to the other and until everything has settled, less its current at rest, over the step of its voltage: the mean of the two edges." }
 	];
 
-	// The tolerances of the curve and of the switching, over the circuit's own options (see the header).
+	// The tolerances of the curve and of the switching, over the circuit's own options (see the header). Whatever the circuit integrates by, the switching is the trapezoidal rule's, whose steps the charges are added up by (#charge).
 	static curve_options = { reltol: 1e-7, vntol: 1e-9, abstol: 1e-12 };
-	static switching_options = { reltol: 1e-6, vntol: 1e-6, abstol: 1e-9, chgtol: 1e-16 };
+	static switching_options = { reltol: 1e-6, vntol: 1e-6, abstol: 1e-9, chgtol: 1e-16, method: "trapezoidal" };
 	// Those of a point of the curve that the first cannot be reached at (rest).
 	static #loose_options = { reltol: 1e-4, vntol: 1e-6 };
 

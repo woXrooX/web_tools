@@ -3,7 +3,8 @@
 	same code runs in the worker, on the page and in Node. A sweep steps one value of the circuit, a source's or a
 	part's (its elements' values, as Engine.changes gives them) or the circuit's temperature, and solves the DC
 	operating point at every step, each from the step before, as ngspice-47's .dc does (Engine's sweep_point). A second,
-	outer sweep steps another value around it: each of its steps draws one curve, and each curve starts afresh.
+	outer sweep steps another value around it: each of its steps draws one curve, and each curve starts afresh, on an engine of its own: so it is, bit for bit, the
+	curve of a sweep by itself with that value (roadmap step 8.2).
 
 	A plan is plain data, made on the page (App, from Parts and Circuit) and sent to the worker:
 	{ netlist, options, inner, outer, probes }.
@@ -49,6 +50,7 @@ class Sweep {
 	static problem(start, stop, points, scale) {
 		if (!Number.isFinite(start) || !Number.isFinite(stop)) return "From and to must be numbers.";
 		if (!Number.isInteger(points) || points < 2) return "A sweep needs 2 points or more.";
+		if (points > this.limit) return "At most " + this.limit + " points: this asks for " + points + '.';
 		if (scale === "log" && (start === 0 || stop === 0 || Math.sign(start) !== Math.sign(stop))) return "A logarithmic sweep needs from and to of one sign, neither 0.";
 		return null;
 	}
@@ -60,13 +62,14 @@ class Sweep {
 	*/
 	static run(plan) {
 		const started = performance.now();
-		const engine = new Engine(plan.netlist, plan.options);
 		const inner = plan.inner;
 		const outer = plan.outer || { values: [null], steps: [null] };
 		const count = inner.values.length;
 		const curves = [];
 		let failure = null;
+		let iterations = 0;
 		for (let curve = 0; curve < outer.values.length && !failure; curve++) {
+			const engine = new Engine(structuredClone(plan.netlist), plan.options);
 			const readings = plan.probes.map(() => new Float64Array(count).fill(NaN));
 			curves.push({ value: outer.values[curve], readings: readings });
 			const problem = outer.steps[curve] ? this.#apply(engine, outer.steps[curve]) : null;
@@ -92,8 +95,9 @@ class Sweep {
 					readings[index][point] = this.probe_value(engine, probe.terms, measured);
 				});
 			}
+			iterations += engine.stats.iterations;
 		}
-		return { values: inner.values, curves: curves, failure: failure, stats: { points: count * outer.values.length, iterations: engine.stats.iterations, ms: performance.now() - started } };
+		return { values: inner.values, curves: curves, failure: failure, stats: { points: count * outer.values.length, iterations: iterations, ms: performance.now() - started } };
 	}
 
 	/*

@@ -78,6 +78,8 @@ class Packages {
 		do_41: "Diodes Incorporated, DS28002 (1N4001) and DS23001 (1N5817), DO-41 plastic: body 4.06 to 5.21 mm by 2.00 to 2.72 mm, leads 0.71 to 0.864 mm thick and at least 25.4 mm long, cathode band",
 		led_5: "Würth Elektronik, WL-TMRW 5 mm datasheets: lens of 5.0 mm on a flange of 5.8 mm, water clear, leads 0.5 mm square, 2.54 mm apart, the flange flat at the cathode",
 		to_92: "onsemi, 2N3903/D (TO-92, style 1: pin 1 emitter, 2 base, 3 collector; body 4.45 to 5.20 mm by 3.18 to 4.19 mm, leads 0.40 to 0.54 mm)",
+		// The datasheet's numbers without labels, among them 10.16 and 5.08: two rows of three pins 2.54 mm apart.
+		transformer_786: "Murata Power Solutions, 786 series: a 6-pin DIP of 9.52 mm by 8.89 mm, 6.35 mm high, pins 2.54 mm apart in two rows 10.16 mm apart, 0.53 to 0.63 mm wide",
 		dip_8: "Texas Instruments, 8-pin plastic dual in-line package (P): 9.81 mm by 6.35 mm, pins 2.54 mm apart in two rows 7.62 mm apart",
 		tactile: "Omron, B3F series: 6 mm by 6 mm; its pins stand 4.5 mm by 6.5 mm apart, the pair 6.5 mm apart joined inside",
 		knob: "Bourns, 3386 series: body 9.53 mm by 9.53 mm, a wiper that turns 280° from end to end; three pins in one row, 2.54 mm apart, as SparkFun's COM-09806"
@@ -103,6 +105,8 @@ class Packages {
 		capacitor: { mount: "bent", kind: "ceramic", leads: [0, 1], names: ["lead 1", "lead 2"], span: 2, source: "Vishay, K series multilayer ceramic capacitors (document 45273): size 15, at most 3.8 mm by 3.8 mm by 2.6 mm, black epoxy, leads 0.50 mm ± 0.05 mm and 30 mm ± 5 mm long, 2.5 or 5.0 mm apart", note: "Every value is drawn at this one size; real ones grow with capacitance and voltage.", form: () => ({ length: 3.8, diameter: 2.6, lead: [0.45, 0.55], reach: 60 }) },
 		capacitor_electrolytic: { mount: "bent", kind: "can", leads: [0, 1], names: ["+ lead", "− lead"], source: "Nichicon, UVR series: the can's size by capacitance and voltage, a black sleeve; the stripe marks the − lead", form: (part) => Packages.#can_form(part) },
 		inductor: { mount: "bent", kind: "drum", leads: [0, 1], names: ["lead 1", "lead 2"], span: 2, source: "Bourns, RLB0914 radial inductor: 8.7 mm across", note: "Every value is drawn at this one size.", form: () => ({ length: 8.7, diameter: 8.7, lead: null, reach: null }) },
+		transformer_78615: { mount: "rigid", kind: "transformer", leads: [0, 1, 2, 3, 4, 5], names: ["pin 1 (primary)", "pin 2 (primary's centre)", "pin 3 (primary)", "pin 4 (secondary)", "pin 5 (secondary's centre)", "pin 6 (secondary)"], offsets: Packages.#dip(3, 4), source: Packages.#sources.transformer_786, form: () => ({ width: 9.52, height: 8.89, lead: [0.53, 0.63], reach: null }) },
+		crystal_ab38t: { mount: "bent", kind: "crystal", leads: [0, 1], names: ["lead 1", "lead 2"], span: 1, source: "Abracon, AB38T: a cylinder 3.2 mm across and 8.3 mm long", note: "It stands on its leads, so you look at its end.", form: () => ({ length: 3.2, diameter: 3.2, lead: null, reach: null }) },
 		dc_voltage: Packages.#box_type(["+ lead", "− lead"]),
 		pulse_voltage: Packages.#box_type(["+ lead", "− lead"]),
 		sine_voltage: Packages.#box_type(["+ lead", "− lead"]),

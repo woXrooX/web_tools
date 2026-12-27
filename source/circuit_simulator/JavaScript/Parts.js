@@ -54,6 +54,7 @@
 	  tc1 and tc2, in ppm/K and ppm/K² as datasheets give them; its element takes them per kelvin.
 	  Since roadmap step 4.9 a field with load: true is of what is on a motor's shaft and not of the motor, so another value
 	  leaves it the same motor (Damage.js). usual: the value to which a sweep of one that is 0 goes (Curves.js).
+	  Since roadmap step 8.2 a field with tolerance names the field that says, in percent, how far a real part's can be from it (Tolerances.js).
 	- state: for a switch, { key, initial, momentary, aliases }: whether it is closed, kept in values under key. A
 	  momentary one (a push button) starts released: read takes no state for it. aliases as a field's. Since roadmap
 	  step 6.3 an input of logic has one too, 0 or 1 in place of open or closed: meaning says so for the format for AI,
@@ -101,7 +102,7 @@
 	the part's elements' currents or powers that reading_signs finds from reading itself, so they read what the panel
 	reads.
 	Every part is simulated at a level (levels; protocol: "HOW A WHOLE COMPUTER STAYS ACCURATE: LEVELS"): level 1,
-	analog, or level 3, gates (LogicParts.js); a marker adds nothing to simulate. What a model is, model_lines gives line by line, its numbers
+	analog, those of PassiveParts.js among them, or level 3, gates (LogicParts.js); a marker adds nothing to simulate. What a model is, model_lines gives line by line, its numbers
 	taken from the definition or the model card, never typed twice (roadmap step 2.8): the library's details
 	(Library.details) show them, in the picker before a part is placed and folded last in its panel (Panel.js).
 
@@ -285,13 +286,13 @@ class Parts {
 			box: [0, -0.7, 4, 0.7],
 			quick: ["resistance", "rating"],
 			values: [
-				{ key: "resistance", label: "Resistance", unit: "ohm", initial: 1000, min: 1e-3, max: 1e12, series: true, aliases: "r" },
+				{ key: "resistance", label: "Resistance", unit: "ohm", initial: 1000, min: 1e-3, max: 1e12, series: true, tolerance: "tolerance", aliases: "r" },
 				{ key: "rating", label: "Power rating", unit: "watt", initial: 0.25, min: 1e-3, max: 1e3, rating: true, hint: "The rating of the resistor you picked. The tool warns when it dissipates more, and past " + Parts.overload.factor + " times that for " + Parts.overload.seconds + " s it is damaged. Its body on the breadboard has the size of that rating." },
-				{ key: "tolerance", label: "Tolerance", unit: "percent", initial: 5, rating: true, choices: Parts.#tolerance_choices(), hint: "How far a real one's resistance can be from its value, by its last colour band (IEC 60062). It only colours its bands: the tool simulates exactly its value." },
+				{ key: "tolerance", label: "Tolerance", unit: "percent", initial: 5, rating: true, choices: Parts.#tolerance_choices(), hint: "How far a real one's resistance can be from its value, by its last colour band (IEC 60062). The circuit is simulated at exactly its value: only the runs with tolerances, under Sweep, take others." },
 				{ key: "tc1", label: "TC1", unit: "ppm_per_kelvin", initial: 0, min: -1e5, max: 1e5, aliases: "tcr tc", hint: "Its temperature coefficient, SPICE's TC1: at a temperature T its resistance is R (1 + TC1 ΔT + TC2 ΔT²), with ΔT = T − 27 °C, SPICE's nominal temperature (TNOM). From the datasheet of the part you picked, where it is called its TCR, in ppm/K. 0: its resistance does not follow temperature." },
 				{ key: "tc2", label: "TC2", unit: "ppm_per_kelvin_squared", initial: 0, min: -1e4, max: 1e4, hint: "Its second-order temperature coefficient, SPICE's TC2, in ppm/K². Few datasheets give one: 0 unless yours does." }
 			].concat(Parts.#temperature_fields()),
-			about: ["Ideal resistor: Ohm's law, V = I R, at any voltage and frequency.", ["Temperature: R (1 + TC1 ΔT + TC2 ΔT²), with ΔT from ", { value: Physics.spice_temperature, unit: "kelvin" }, ", SPICE's nominal temperature, as SPICE's resistor: at the circuit's temperature, or at its own."], "Not modeled: tolerance (its bands show it, but it is simulated at exactly its value), self-heating, parasitic inductance and capacitance, noise."],
+			about: ["Ideal resistor: Ohm's law, V = I R, at any voltage and frequency.", ["Temperature: R (1 + TC1 ΔT + TC2 ΔT²), with ΔT from ", { value: Physics.spice_temperature, unit: "kelvin" }, ", SPICE's nominal temperature, as SPICE's resistor: at the circuit's temperature, or at its own."], "It is simulated at exactly its value. Its tolerance colours its last band, and the runs with tolerances (Sweep, then Tolerances) draw other values from it.", "Its own noise, the heat in it, √(4kTR) in each √Hz, is in the noise analysis (Sweep, then Noise).", "Not modeled: self-heating, parasitic inductance and capacitance, and the noise that a current adds in a real one."],
 			elements: (part, nodes) => [Object.assign({ id: part.id, kind: "resistor", nodes: nodes, resistance: part.values.resistance, tc1: part.values.tc1 * 1e-6, tc2: part.values.tc2 * 1e-6 }, Parts.#own_temperature(part))],
 			symbol: () => [
 				{ line: [[0, 0], [1, 0], [1 + 1 / 6, -0.35], [1.5, 0.35], [1.5 + 1 / 3, -0.35], [2 + 1 / 6, 0.35], [2.5, -0.35], [2.5 + 1 / 3, 0.35], [3, 0], [4, 0]] }
@@ -315,6 +316,7 @@ class Parts {
 			box: [0, -0.7, 4, 2],
 			caption: [2, -1.45],
 			wiper: { key: "position", body: [1, 3], tip: 0.42, tail: 1.3 },
+			quick: ["resistance", "position", "rating", "wiper_rating"],
 			values: Parts.#track_fields("From end 1 to end 3: the whole track.", "Where the wiper is along the track: 0 % at end 1, 100 % at end 3. Linear: from end 1 to the wiper is this share of the resistance."),
 			about: ["Ideal linear potentiometer: a track of resistance R from end 1 to end 3, and the wiper, terminal 2, a share x of the way from end 1: R x from end 1 to the wiper and R (1 − x) from the wiper to end 3, each Ohm's law. At an end of its travel that stretch is 0 Ω, exactly."].concat(Parts.#track_about()),
 			elements: (part, nodes) => Parts.#tracks(part, nodes),
@@ -335,6 +337,7 @@ class Parts {
 			box: [0, -0.7, 4, 2],
 			caption: [2, -1.45],
 			wiper: { key: "position", body: [1, 3], tip: 0.5, tail: 1.3 },
+			quick: ["resistance", "position", "rating", "wiper_rating"],
 			values: Parts.#track_fields("From end 1 to end 3: the whole track.", "Where the wiper is along the track: 0 % at end 1, 100 % at end 3. Linear: from end 1 to the wiper is this share of the resistance."),
 			about: ["Ideal linear trimmer, the potentiometer's model: a track of resistance R from end 1 to end 3, and the wiper, terminal 2, a share x of the way from end 1: R x from end 1 to the wiper and R (1 − x) from the wiper to end 3. The bar on its wiper marks a preset part, adjusted with a tool."].concat(Parts.#track_about()),
 			elements: (part, nodes) => Parts.#tracks(part, nodes),
@@ -355,6 +358,7 @@ class Parts {
 			body: [1, 3],
 			box: [0, -0.7, 4, 1.3],
 			wiper: { key: "position", body: [1, 3], tip: 0.42, tail: 1.1 },
+			quick: ["resistance", "position", "rating", "wiper_rating"],
 			values: Parts.#track_fields("At 100 %: the whole track.", "Where the wiper is along the track: 0 % is 0 Ω, 100 % the whole resistance. Linear."),
 			about: ["Ideal variable resistor (rheostat): a track of resistance R whose wiper is joined to its end 2, so the resistance between its ends is R x, with x the wiper's place along the track: 0 Ω at 0 %, exactly, and R at 100 %."].concat(Parts.#track_about()),
 			elements: (part, nodes) => [{ id: part.id, kind: "track", nodes: nodes, resistance: part.values.resistance * (part.values.position / 100) }],
@@ -368,12 +372,13 @@ class Parts {
 			words: "cap condenser farad capacitance",
 			aliases: "cap",
 			summary: "Ideal capacitor, i = C dv/dt.",
-			source: "i = dq/dt with q = C v, integrated by the engine's trapezoidal and backward Euler rules, as in SPICE (Nagel, 1975; ngspice-47)",
+			source: "i = dq/dt with q = C v, integrated by the engine's trapezoidal rule or Gear's, and by backward Euler after an edge, as in SPICE (Nagel, 1975; ngspice-47)",
 			terminals: [[0, 0], [4, 0]],
 			body: [1.8, 2.2],
 			box: [0, -0.8, 4, 0.8],
-			values: [{ key: "capacitance", label: "Capacitance", unit: "farad", initial: 1e-6, min: 1e-15, max: 10, series: true, dc: false, aliases: 'c' }],
-			about: ["Ideal capacitor: i = C dv/dt, with charge conserved.", "Not modeled: voltage rating, ESR, ESL, leakage, dielectric absorption, tolerance."],
+			quick: ["capacitance"],
+			values: [{ key: "capacitance", label: "Capacitance", unit: "farad", initial: 1e-6, min: 1e-15, max: 10, series: true, dc: false, tolerance: "tolerance", aliases: 'c' }, Parts.#tolerance_field(10)],
+			about: ["Ideal capacitor: i = C dv/dt, with charge conserved.", "Not modeled: voltage rating, ESR, ESL, leakage, dielectric absorption."],
 			elements: (part, nodes) => [{ id: part.id, kind: "capacitor", nodes: nodes, capacitance: part.values.capacitance }],
 			symbol: () => [
 				{ line: [[0, 0], [1.8, 0]] },
@@ -396,10 +401,11 @@ class Parts {
 			box: [0, -0.8, 4, 0.8],
 			quick: ["capacitance", "rated_voltage"],
 			values: [
-				{ key: "capacitance", label: "Capacitance", unit: "farad", initial: 100e-6, min: 1e-9, max: 10, series: true, dc: false, aliases: 'c' },
-				{ key: "rated_voltage", label: "Rated voltage", unit: "volt", initial: 25, min: 1, max: 1000, rating: true, aliases: "voltage_rating working_voltage", hint: "The voltage printed on the can of the part you picked. The tool warns above it, and after " + Parts.surge + " s there it is damaged. Its can on the breadboard has the size of that voltage." }
+				{ key: "capacitance", label: "Capacitance", unit: "farad", initial: 100e-6, min: 1e-9, max: 10, series: true, dc: false, tolerance: "tolerance", aliases: 'c' },
+				{ key: "rated_voltage", label: "Rated voltage", unit: "volt", initial: 25, min: 1, max: 1000, rating: true, aliases: "voltage_rating working_voltage", hint: "The voltage printed on the can of the part you picked. The tool warns above it, and after " + Parts.surge + " s there it is damaged. Its can on the breadboard has the size of that voltage." },
+				Parts.#tolerance_field(20)
 			],
-			about: ["An aluminium electrolytic capacitor as an ideal one: i = C dv/dt, with charge conserved. + is the first terminal.", ["Reversed, it stands up to ", { value: Parts.reverse_electrolytic, unit: "volt" }, " for good, and more can damage it (Cornell Dubilier). The tool warns above that, and above its rated voltage; it is simulated as an ideal capacitor there too."], "Not modeled: its tolerance (±20 % in Nichicon's UVR series), ESR, ESL, leakage, dielectric absorption, and the current a reversed or overloaded one lets through."],
+			about: ["An aluminium electrolytic capacitor as an ideal one: i = C dv/dt, with charge conserved. + is the first terminal.", ["Reversed, it stands up to ", { value: Parts.reverse_electrolytic, unit: "volt" }, " for good, and more can damage it (Cornell Dubilier). The tool warns above that, and above its rated voltage; it is simulated as an ideal capacitor there too."], "A new one's tolerance is ±20 %, as in Nichicon's UVR series.", "Not modeled: ESR, ESL, leakage, dielectric absorption, and the current a reversed or overloaded one lets through."],
 			elements: (part, nodes) => [{ id: part.id, kind: "capacitor", nodes: nodes, capacitance: part.values.capacitance }],
 			symbol: () => [
 				{ line: [[0, 0], [1.8, 0]] },
@@ -422,7 +428,8 @@ class Parts {
 			terminals: [[0, 0], [4, 0]],
 			body: [0.8, 3.2],
 			box: [0, -0.7, 4, 0.4],
-			values: [{ key: "inductance", label: "Inductance", unit: "henry", initial: 10e-3, min: 1e-12, max: 1e3, dc: false, aliases: 'l' }],
+			quick: ["inductance"],
+			values: [{ key: "inductance", label: "Inductance", unit: "henry", initial: 10e-3, min: 1e-12, max: 1e3, dc: false, tolerance: "tolerance", aliases: 'l' }, Parts.#tolerance_field(10)],
 			about: ["Ideal inductor: v = L di/dt, a short circuit at DC.", "Not modeled: winding resistance, core saturation and losses, capacitance between turns. Add a series resistor for winding resistance."],
 			elements: (part, nodes) => [{ id: part.id, kind: "inductor", nodes: nodes, inductance: part.values.inductance }],
 			symbol: () => [
@@ -863,7 +870,7 @@ class Parts {
 			values: [],
 			live_rows: () => Parts.#opamp_rows(false),
 			readings: "Output: its voltage from ground. Inputs: the + input minus the − input, 0 V for an ideal op-amp. Into output: negative while it drives its load; that current comes from ground, since an ideal op-amp has no supply pins. Power: absorbed, negative while it delivers power. Nets: of its + input, − input and output.",
-			about: ["Ideal: no real op-amp is this good. Its gain is infinite, so with feedback its two inputs are at one voltage, exactly; its inputs carry no current; its output holds its voltage at any current.", "It finds an answer only where its output feeds back to its inputs. It cannot tell feedback to the − input from feedback to the + input: a real one latches at a limit with the second, so check which input is which.", "Not modeled: supplies and the limits they set, finite gain and bandwidth, slew rate, offset, bias current, output current limit, noise. The LM741 has them."],
+			about: ["Ideal: no real op-amp is this good. Its gain is infinite, so with feedback its two inputs are at one voltage, exactly; its inputs carry no current; its output holds its voltage at any current.", "It finds an answer only where its output feeds back to its inputs. It cannot tell feedback to the − input from feedback to the + input: a real one latches at a limit with the second, so check which input is which.", "Not modeled: supplies and the limits they set, finite gain and bandwidth, slew rate, offset, bias current, output current limit: the LM741 has them. Nor its noise."],
 			elements: (part, nodes) => [{ id: part.id, kind: "controlled", output: "voltage", input: "voltage", ideal: true, nodes: [nodes[2], 0, nodes[0], nodes[1]] }],
 			reading: (part, measure, volts) => {
 				const reading = Parts.#pin_reading(part, measure, volts);
@@ -1421,7 +1428,7 @@ class Parts {
 		const main = (definition.quick || definition.values.map((field) => field.key))[0];
 		const keys = [];
 		for (const field of fields) {
-			const unique = field.unit !== "none" && fields.filter((other) => other.unit === field.unit).length === 1;
+			const unique = field.unit !== "none" && field.unit !== "ratio" && fields.filter((other) => other.unit === field.unit).length === 1;
 			const names = [field.key].concat(field.names, unique ? [field.unit, Units.name(field.unit), Units.symbols[field.unit]] : [], field.key === main ? ["value"] : []);
 			if (names.some((other) => this.alias_key(other) === wanted)) keys.push(field.key);
 		}
@@ -1574,6 +1581,28 @@ class Parts {
 		return (part.level === "gate" ? definition.logic : part.level === "behavior" ? definition.behaving : null) || null;
 	}
 
+	/*
+		The fastest signal that a part puts on each of its terminals by itself, as far as its values or its datasheet say (roadmap step 8.6; Breadboard.long): [{ terminal, edge }], edge the time that the shorter of its edges takes from
+		end to end, or [{ terminal, frequency }], of a sine. A source or a generator has both its ends, a chip its outputs, whose datasheet's edge is from 10 % to 90 %.
+	*/
+	static signals(part) {
+		const { behaving, terminals } = this.types[part.type];
+		const list = [];
+		if (behaving) {
+			const edge = Families.transition(behaving.family, BehaviorBlocks.which(part)) / 0.8;
+			for (const [terminal, role] of behaving.roles(part).entries())
+				if (role === "out" || role === "both") list.push({ terminal: terminal, edge: edge });
+			return list;
+		}
+		if (terminals.length !== 2) return list;
+		for (const { kind, waveform } of this.elements(part, [1, 0])) {
+			if (kind !== "source" || (waveform.shape !== "pulse" && waveform.shape !== "sine")) continue;
+			const signal = waveform.shape === "sine" ? { frequency: waveform.frequency } : { edge: Math.min(waveform.rise, waveform.fall) };
+			for (let terminal = 0; terminal < 2; terminal++) list.push(Object.assign({ terminal: terminal }, signal));
+		}
+		return list;
+	}
+
 	// The part's box in its own frame, [left, top, right, bottom]: its type's box, or for a named type the one that fits its name.
 	static box(part) {
 		const box = this.types[part.type].box;
@@ -1625,13 +1654,13 @@ class Parts {
 		part_elements), so that the reading is the sum of sign times each element's current (or power), in order. Found
 		by reading the part (reading) with one element's current (or power) at 1 and every other at 0: a reading is a sum
 		of its elements' currents with signs, so this gives each sign exactly. quantity: "current" or "power"; an
-		entry's is "second" for a transistor's base current.
+		entry's is "second" for a transistor's base current and the others below.
 	*/
 	static reading_signs(part, elements, quantity, index = 0) {
 		const signs = [];
 		for (const element of elements) {
-			// A transistor has a second current, its base's (roadmap step 4.3), and a bridge of logic one from its supply (roadmap step 6.5).
-			for (const kind of quantity === "power" ? ["power"] : ["bjt", "logic_input", "logic_output"].includes(element.kind) ? ["current", "second"] : ["current"]) {
+			// A transistor has a second current, its base's (roadmap step 4.3), a bridge of logic one from its supply (step 6.5), and a transmission line one into its far end (step 8.6).
+			for (const kind of quantity === "power" ? ["power"] : ["bjt", "logic_input", "logic_output", "line"].includes(element.kind) ? ["current", "second"] : ["current"]) {
 				const results = { measure: (id) => {
 					if (!elements.some((other) => other.id === id)) return null;
 					const one = id === element.id ? 1 : 0;
@@ -1927,8 +1956,10 @@ class Parts {
 	*/
 	static reading(part, results, elements, volts = null, logic = null) {
 		const definition = this.types[part.type];
-		if (part.switched && !definition.block) return SwitchBlocks.reading(part, (id) => results.measure(id), volts, logic);
-		if (definition.reading) return definition.reading(part, (id) => results.measure(id), volts || new Array(this.offsets(part).length).fill(0), elements, logic);
+		// Who asks for the currents' signs alone gives no volts (reading_signs).
+		const from_ground = volts || new Array(this.offsets(part).length).fill(0);
+		if (part.switched && !definition.block) return SwitchBlocks.reading(part, (id) => results.measure(id), from_ground, logic);
+		if (definition.reading) return definition.reading(part, (id) => results.measure(id), from_ground, elements, logic);
 		let current = 0;
 		let power = 0;
 		let voltage = 0;
@@ -1961,15 +1992,29 @@ class Parts {
 		return definition.checks ? definition.checks(part, reading) : [];
 	}
 
+	// What a file that adds types takes from here (PassiveParts.js): a reading by named pins, the elements of a card's circuit, and a field for how far a real part's value can be from its own.
+	static pin_reading(part, measure, volts) {
+		return this.#pin_reading(part, measure, volts);
+	}
+
+	static card_circuit(part, nodes) {
+		return this.#vendor_subcircuit(part, nodes);
+	}
+
+	static tolerance_field(initial) {
+		return this.#tolerance_field(initial);
+	}
+
 	/*
 		The absolute maximum ratings the simulation watches a part for (roadmap step 5.3, Circuit.limits), and past which
-		it is damaged: a list of { what, unit, read, way, max, window, note, margin, say }. read, what is read: { volts:
+		it is damaged: a list of { what, unit, read, way, max, window, note, margin, say, leaves }. read, what is read: { volts:
 		[[terminal, factor], …] }, a sum of its terminals' voltages; { current: terminal }, the current into one; {
 		power: true }, what it dissipates; { element, quantity }, one of its elements' own, element what its id adds to
 		the part's; { supply: true }, the voltage that supplies a gate (roadmap step 6.5); factor, when given, scales it. way: 1 when only more counts, -1 when only the other way does, 0 for
 		either. window: 0, passed at once, or the seconds it is averaged over (averaging). note: which rating it is,
 		where max alone does not say. margin: how far past max it must go. say(value, steady): the sentence, where the usual one
-		(damage_text) does not fit. Not listed: what is no absolute maximum (a potentiometer's ratings, a meter's
+		(damage_text) does not fit. leaves: true for one that is no such rating but where its model ends, past which a real part does
+		something else (roadmap step 8.5, Damage.js). Not listed: what is no absolute maximum (a potentiometer's ratings, a meter's
 		measurement limits), and a 7805's dissipation, which it limits itself.
 	*/
 	static limits(part) {
@@ -2188,6 +2233,16 @@ class Parts {
 			symbol: () => Parts.#battery_symbol(model === "MN1604"),
 			checks: (part, reading) => reading.current > 1e-6 ? [{ level: "rating", message: "It is being charged, with " + Units.format(reading.current, "ampere", 3) + ". This battery is not made to be charged: a real one can leak or burst." }] : []
 		};
+	}
+
+	/*
+		How far a real capacitor's or inductor's value, or a track's, can be from what it says (roadmap step 8.2), as choices: the usual ones of those that IEC 60062:2016 has a letter for (Table 12,
+		Letter code for symmetrical relative tolerances), which is what is printed after the value: 104K. initial: a new part's, a choice of this tool.
+	*/
+	static #tolerance_field(initial) {
+		const choices = [];
+		for (const [percent, letter] of [[20, 'M'], [10, 'K'], [5, 'J'], [2, 'G'], [1, 'F']]) choices.push({ value: percent, label: '±' + percent + " %, " + letter, aliases: percent + "% ±" + percent + "% " + letter });
+		return { key: "tolerance", label: "Tolerance", unit: "percent", initial: initial, rating: true, choices: choices, hint: "How far a real one can be from its value, by the letter after it (IEC 60062). The circuit is simulated at exactly its value: only the runs with tolerances, under Sweep, take others." };
 	}
 
 	// The tolerances a resistor can have, as choices: those IEC 60062 has a band for (Bands.js), and ±20 % for none (roadmap step 5.2).
@@ -2971,11 +3026,11 @@ class Parts {
 		}
 		else if (entry.file) {
 			lines.push([entry.kind, ". The manufacturer's SPICE macromodel, ", entry.file, ": a small circuit of transistors, diodes and controlled sources that behaves as the part does at its pins, not the part's own circuit. All of it is simulated."]);
-			lines.push(["It models gain and bandwidth, slew rate, offset voltage and current, bias current, common-mode error, supply current, and the output's voltage and current limits. Not modeled: noise, spread from part to part, and what a damaged one does."]);
+			lines.push(["It models gain and bandwidth, slew rate, offset voltage and current, bias current, common-mode error, supply current, and the output's voltage and current limits. Not modeled: its own noise (the noise analysis has only that of the resistors and junctions in its model), spread from part to part, and what a damaged one does."]);
 		}
 		else {
 			lines.push([entry.kind, ". The Gummel-Poon model, as ngspice computes it, with the manufacturer's parameters: gain that falls at low and high current, the Early effect, saturation, junction and diffusion charge, series resistances."]);
-			lines.push(["Not modeled: breakdown (past its ratings the tool shows it damaged instead), self-heating, noise, spread from part to part, and what a damaged one does. SPICE's emitter junction has no breakdown either, so past the emitter-base rating the model is too good."]);
+			lines.push(["Not modeled: breakdown (past its ratings the tool shows it damaged instead), self-heating, flicker noise, spread from part to part, and what a damaged one does. SPICE's emitter junction has no breakdown either, so past the emitter-base rating the model is too good."]);
 			lines.push(["Its parameters hold at SPICE's nominal temperature, ", { value: Physics.spice_temperature, unit: "kelvin" }, ", as its maker names none. At another, its currents scale through EG ", { value: entry.model.eg, unit: "none" }, " eV and XTI ", { value: entry.model.xti, unit: "none" }, ", and its gain through XTB ", { value: entry.model.xtb, unit: "none" }, '.']);
 		}
 		lines.push(this.#datasheet_line(range));
@@ -3294,10 +3349,11 @@ class Parts {
 	// The value fields of a part with a track (roadmap step 2.6): its resistance, its wiper's place, its power rating and its wiper's current rating.
 	static #track_fields(resistance_hint, position_hint) {
 		return [
-			{ key: "resistance", label: "Resistance", unit: "ohm", initial: 10e3, min: 1e-3, max: 1e12, hint: resistance_hint, aliases: "r" },
+			{ key: "resistance", label: "Resistance", unit: "ohm", initial: 10e3, min: 1e-3, max: 1e12, tolerance: "tolerance", hint: resistance_hint, aliases: "r" },
 			{ key: "position", label: "Wiper", unit: "percent", initial: 50, min: 0, max: 100, step: 1, slider: true, hint: position_hint },
 			{ key: "rating", label: "Power rating", unit: "watt", initial: 0.25, min: 1e-3, max: 1e3, rating: true, hint: "Of the part you picked, for its whole track (Bourns). The tool warns when a stretch of the track carries more current than the whole track carries at this power." },
-			{ key: "wiper_rating", label: "Wiper current rating", unit: "ampere", initial: 0.1, min: 1e-6, max: 100, rating: true, hint: "From the datasheet of the part you picked. Bourns names 100 mA as common for wirewound and cermet parts." }
+			{ key: "wiper_rating", label: "Wiper current rating", unit: "ampere", initial: 0.1, min: 1e-6, max: 100, rating: true, hint: "From the datasheet of the part you picked. Bourns names 100 mA as common for wirewound and cermet parts." },
+			this.#tolerance_field(10)
 		];
 	}
 
@@ -3306,7 +3362,7 @@ class Parts {
 		return [
 			"Turned while it runs, its wiper moves at that instant, a breakpoint: each stretch of the track steps to its new resistance, and the circuit goes on from there.",
 			"Ratings (Bourns, The Potentiometer Handbook and Trimmer Primer): the power rating is for the whole track, so no stretch of it may carry more than √(P / R), the current that dissipates P in the whole track; and the wiper carries at most its own current rating. The tool warns past either.",
-			"Not modeled: tapers other than linear (log, reverse log), the small resistance a real track keeps at the ends of its travel, resolution and wiper noise, tolerance, temperature coefficient."
+			"Not modeled: tapers other than linear (log, reverse log), the small resistance a real track keeps at the ends of its travel, resolution and wiper noise, temperature coefficient."
 		];
 	}
 

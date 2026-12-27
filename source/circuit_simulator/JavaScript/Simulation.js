@@ -12,10 +12,12 @@
 	memory { lanes }: the memory to watch from now on (roadmap step 7.3), or null for none: [{ id, name }], the blocks that hold it, by their ids in the netlist, and the name that it has in each one's behavior. It is answered with { type: "memory", generation, memory }, memory as in a snapshot, with every word; so the same one again asks for all of them.
 	debug { plan }: the breakpoints and what the trace notes from now on (roadmap step 7.5), as Debugger.plan gives them (Breakpoints.js), or null for none.
 	limits { limits }: other ratings to watch, or the same ones again after a damaged part was replaced: each starts afresh from the next time point (#watch), after the changes that wait.
-	sweep { id, plan }, measure { id, plan } and timing { id, plan }: a DC sweep (roadmap step 3.3, Sweep.run), a gate's
-	measurements (roadmap step 6.2, GateTest.measure) and one step of making its timing tables (roadmap step 6.4,
+	sweep { id, plan }, ac { id, plan }, noise { id, plan }, measure { id, plan } and timing { id, plan }: a DC sweep (roadmap step 3.3, Sweep.run), a
+	frequency response (roadmap step 8.1, SmallSignal.run), the noise at the probes (roadmap step 8.4, Noise.run), a gate's measurements (roadmap step 6.2, GateTest.measure) and one step of making its timing tables (roadmap step 6.4,
 	GateTiming.run), on engines of their own, leaving the running one as it is; each answers { type: "result", id, result },
-	the arrays of the first two transferred. levels { id, plan } and vectors { id, plan }: one run of a block at two levels (roadmap step 6.7,
+	the arrays of the first four transferred. run { id, plan }: a run in time on an engine of its own (roadmap steps 8.2 and 8.3, Recording.js), which is done in pieces, so that what the
+	board's circuit asks for is answered between them: plan starts one, and is { key, more: true } for the next piece of the one with that key. Only the last one started is kept, and it answers the same way with
+	what is new. levels { id, plan } and vectors { id, plan }: one run of a block at two levels (roadmap step 6.7,
 	LevelTest.run), and a stretch of a block's test vectors (roadmap step 6.8, LevelTest.play), the same way.
 	validate: runs every validation test (Validation.js). Reference.js must be loaded first.
 	unload: drops the engine.
@@ -42,6 +44,9 @@ class Simulation {
 
 	// How long a change waits at most (#waiting), in milliseconds of the advances' budgets: in a circuit that is solved far more slowly than it is asked for, a press must not seem lost.
 	static #patience = 100;
+
+	// How long one piece of a run in time takes (Recording.go), in milliseconds.
+	static #piece = 40;
 
 
 	/////////// Helpers
@@ -104,6 +109,8 @@ class Simulation {
 	#passed = [];
 	// The lanes of the memory that is watched (roadmap step 7.3), or null.
 	#memory = null;
+	// The run in time that an analysis asked for (roadmap step 8.2), until its last piece, or null.
+	#recording = null;
 
 
 	/////////// APIs
@@ -152,6 +159,29 @@ class Simulation {
 				for (const readings of curve.readings) transfer.push(readings.buffer);
 			return { message: { type: "result", id: command.id, result: result }, transfer: transfer };
 		}
+		if (command.type === "ac") {
+			const result = SmallSignal.run(command.plan);
+			const transfer = [];
+			for (const { real, imaginary } of result.responses) transfer.push(real.buffer, imaginary.buffer);
+			return { message: { type: "result", id: command.id, result: result }, transfer: transfer };
+		}
+		if (command.type === "noise") {
+			const result = Noise.run(command.plan);
+			const transfer = [];
+			for (const { density, gain, parts } of result.outputs) {
+				transfer.push(density.buffer, gain.buffer);
+				for (const part of parts)
+					if (part.density) transfer.push(part.density.buffer);
+			}
+			return { message: { type: "result", id: command.id, result: result }, transfer: transfer };
+		}
+		if (command.type === "run") {
+			const result = this.#record(command.plan);
+			const transfer = [];
+			for (const list of result.times ? [result.times].concat(result.values) : []) transfer.push(list.buffer);
+			for (const { real, imaginary } of result.lines || []) transfer.push(real.buffer, imaginary.buffer);
+			return { message: { type: "result", id: command.id, result: result }, transfer: transfer };
+		}
 		if (command.type === "measure") {
 			const result = GateTest.measure(command.plan);
 			const transfer = [];
@@ -179,6 +209,15 @@ class Simulation {
 
 
 	/////////// Helpers
+
+	// The next piece of a run in time (see run in the header), or the first of a new one.
+	#record(plan) {
+		if (!plan.more) this.#recording = new Recording(plan);
+		else if (!this.#recording || this.#recording.key !== plan.key) throw new Error("This run is no longer here.");
+		const result = this.#recording.go(Simulation.#piece);
+		if (result.done) this.#recording = null;
+		return result;
+	}
 
 	#load(command) {
 		this.#compute_ms = 0;

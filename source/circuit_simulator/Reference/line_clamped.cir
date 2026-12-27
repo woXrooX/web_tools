@@ -1,0 +1,20 @@
+* Pulses of 5 V and 1 ns through 10 ohm into a line of 50 ohm and 10 ns, whose end two 1N4148 clamp to ground and to 5 V, beside 5 pF
+V1 1 0 DC 0 PULSE(0 5 5n 1n 1n 59n 120n)
+V2 5 0 DC 5
+R1 1 2 10
+T1 2 0 3 0 Z0=50 TD=10n
+D1 3 5 D1N4148
+D2 0 3 D1N4148
+C1 3 0 5p
+R2 3 4 100
+T2 4 0 6 0 Z0=75 F=50meg NL=0.35
+R3 6 0 1k
+* Nexperia 1N4148 (JavaScript/Models.js)
+.model D1N4148 D(IS=4.352E-9 N=1.906 BV=110 IBV=0.0001 RS=0.6458 CJO=7.048E-13 VJ=0.869 M=0.03 FC=0.5 TT=3.48E-9)
+.options reltol=1e-4 vntol=1e-7 abstol=1e-13 chgtol=1e-14 gmin=1e-12 trtol=7 temp=27 tnom=27
+.tran 10p 200n 0 10p
+.control
+run
+wrdata out.txt v(3) v(2) v(6) i(V1)
+.endc
+.end

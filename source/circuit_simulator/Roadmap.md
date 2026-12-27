@@ -6,7 +6,7 @@ We build it one step at a time, in order. Each step is small enough to finish, t
 
 ## How to use this file
 
-- **Order.** Steps run top to bottom. A step names what it needs when that is not simply the steps before it. Phases 8 and 9 can move earlier if the owner wants. The motors (steps 4.9 to 4.11) were added on 2026-12-26, during Phase 7, and built before 7.5, as the owner wanted, since everything they need was there.
+- **Order.** Steps run top to bottom. A step names what it needs when that is not simply the steps before it. Phases 8 and 9 can move earlier if the owner wants. The motors (steps 4.9 to 4.11) were added on 2026-12-26, during Phase 7, and built before 7.5, as the owner wanted, since everything they need was there. Phase 8 was built on 2026-12-27 beside steps 7.5 and 7.6, as the owner wanted, since it needs nothing of theirs.
 - **Status** lives only in "At a glance": `[x]` done, with the date, and `[ ]` not done. The step marked **Next** is the one being worked on.
 - **Changing the plan.** Edit this file in the same change. A dropped or declined step also goes into the protocol's DECISIONS, so nobody adds it back by accident.
 - **The rules** are in /AGENTS.md and in the protocol block at the top of the script in index.html. This file plans the work; it never overrides them.
@@ -130,17 +130,17 @@ Phase 7 · A computer
 
 Phase 8 · Analog in depth
 
-- [ ] 8.1 AC analysis and Bode plots · **Next**
-- [ ] 8.2 Sweeps, tolerances and Monte Carlo
-- [ ] 8.3 Fourier analysis
-- [ ] 8.4 Noise analysis
-- [ ] 8.5 Coupled inductors, transformers and crystals
-- [ ] 8.6 Transmission lines
-- [ ] 8.7 Gear integration
+- [x] 8.1 AC analysis and Bode plots · 2026-12-27
+- [x] 8.2 Sweeps, tolerances and Monte Carlo · 2026-12-27
+- [x] 8.3 Fourier analysis · 2026-12-27
+- [x] 8.4 Noise analysis · 2026-12-27
+- [x] 8.5 Coupled inductors, transformers and crystals · 2026-12-27
+- [x] 8.6 Transmission lines · 2026-12-27
+- [x] 8.7 Gear integration · 2026-12-27
 
 Phase 9 · Share, teach and scale
 
-- [ ] 9.1 SPICE netlists in and out
+- [ ] 9.1 SPICE netlists in and out · **Next**
 - [ ] 9.2 Scripting
 - [ ] 9.3 ngspice in the browser (optional)
 - [ ] 9.4 Share, embed and export
@@ -359,7 +359,7 @@ Invisible on its own, but every later step is faster and safer because of it.
 | The time or the speed | Speed and simulation settings | Under the run controls | Sheet | A choice, or Escape |
 | ⋯ | Open, Save, Paste, Memory, Microcode and Program (step 7.3), Levels (step 7.6), Debugger (step 7.5), Build a computer (step 7.4), Validate, Keys, Format for AI (step 2.10), Clear, web_tools | Top right | Sheet | A choice, or Escape |
 | The status pill | Errors, warnings and notices, with Show | Under the run controls | Sheet | Escape; the pill stays while there is something to report |
-| Sweep, or Show its I–V curve in a part's panel (step 3.3) | The DC sweep or the part's curve, with its setup | Bottom, full width | Sheet tab | Its close button |
+| Sweep, or Show its I–V curve in a part's panel (step 3.3) | The DC sweep, the part's curve, or another analysis: a frequency response, noise, a run in time, a spectrum (steps 8.1 to 8.4), with its setup | Bottom, full width | Sheet tab | Its close button |
 | Measure it, in a block's panel (step 6.2) | The gate measurements and the timing tables | Bottom, full width | Sheet tab | Its close button |
 | Test it, in a block's panel (step 6.8) | The test vectors and what came out | Bottom, full width | Sheet tab | Its close button |
 | Memory in ⋯, or Open it in the panel of a part with a memory (step 7.3) | The memory's words, in a grid | Bottom, full width | Sheet tab | Its close button |

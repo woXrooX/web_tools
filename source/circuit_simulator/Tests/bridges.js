@@ -8,6 +8,9 @@
 	- An output past its datasheet's absolute maximum is said, and is damaged after a while.
 	- A ring of three inverters loaded as the datasheet loads them has the period its delays add up to.
 	- The points of a run are the same bit for bit however it is cut into commands.
+	- A net with nothing but transistors' gates on it comes to rest where the curve of the output that drives it is flat too.
+	- An output of transistors as switches turns back in the middle of its edge on a light load too, where its current hardly
+	  changes with the voltage.
 */
 
 const path = require("node:path");
@@ -15,10 +18,12 @@ const { tools } = require(path.join(__dirname, "draw.js"));
 
 // The tests, given lookup (load.js) after the engine and circuit files are loaded.
 function tests(lookup) {
-	const { check, same, near, says, board, simulate, value_at, volts_at, example } = tools(lookup);
+	const { check, same, near, says, board, label, drawn, simulate, value_at, volts_at, example } = tools(lookup);
 	const circuit = lookup("Circuit");
 	const parts = lookup("Parts");
 	const bridges = lookup("Bridges");
+	const blocks = lookup("Blocks");
+	const engine_class = lookup("Engine");
 	const models = lookup("Models");
 
 	// A source of a voltage from VCC to ground, away from the rest.
@@ -253,6 +258,142 @@ function tests(lookup) {
 						for (let column = 0; column < whole[row].length; column++)
 							if (!Object.is(whole[row][column], cut[row][column])) different++;
 					checks.push(check("In commands of " + slice * 1e9 + " ns", different === 0 && count >= whole.length - 1, different ? different + " numbers differ" : count + " points the same", "the same"));
+				}
+				return checks;
+			}
+		},
+		{
+			id: "bridge_flat",
+			group: "Analog meets digital",
+			title: "An output comes to rest where its measured curve is flat",
+			about: "A transistor that is saturated takes the same current at any voltage, and a 74LS output gives none above its 1. With only gates on its net, GMIN alone then gives the solver a slope. In the example Transistors and gate level, side by side, each gate by itself is set to the other of its two levels, with 0 V and with 5 V at the input. Then a row of five 74LS04 inverters and two more, each with a MOSFET's gate on its output, at 21 supplies from 4.75 V to 5.25 V: a 1 stands where the line through the datasheet's typical output, 3.4 V at 0.4 mA, and its short circuit, 35 mA, has no current. And a sweep of the supply goes from each point to the next, never from scratch.",
+			source: "Texas Instruments, SN74LS04 datasheet SDLS029C: typical V_OH; the short circuit is the family's (Families.js)",
+			run: () => {
+				const checks = [];
+				const without = [];
+				let [tried, away] = [0, 0];
+				for (const volts of [0, 5]) {
+					const { document } = example("levels");
+					for (const part of document.parts)
+						if (part.type === "pulse_voltage") part.values.low = volts;
+					for (const part of document.parts) {
+						if (!blocks.is(part)) continue;
+						const { level } = part;
+						if (level) delete part.level;
+						else part.level = "gate";
+						const engine = new engine_class(circuit.compile(document).netlist);
+						tried++;
+						if (engine.operating_point().ok)
+							for (const id of ["C1", "C2"]) away = Math.max(away, Math.abs(engine.measure(id).voltage - volts));
+						else without.push(part.id + " at " + volts + " V");
+						if (level) part.level = level;
+						else delete part.level;
+					}
+				}
+				checks.push(same("Gates of the example set to the other level, and those that stop it", tried + ", " + (without.join(", ") || "none"), "20, none"));
+				checks.push(near("The ends of its two rows of four, after an even number of inverters, off the input's voltage", away, 0, 1e-6, "volt"));
+
+				const pins = parts.pin_names(parts.create("nmos_2n7000", 0, 0, []));
+				const gate_on = (net) => {
+					const names = [];
+					for (const name of pins) names.push(name === "Gate" ? net : name === "Drain" ? "supply" : "ground");
+					return ["nmos_2n7000", {}, names];
+				};
+				const chips = [{ nets: { "1A": "IN", "1Y": "N1", "2A": "N1", "2Y": "N2", "3A": "N2", "3Y": "N3", "4A": "N3", "4Y": "N4", "5A": "N4", "5Y": "END" } }, { nets: { "1A": "IN", "1Y": "FIRST", "2A": "N1", "2Y": "SECOND" } }];
+				const loads = [];
+				for (const net of ["N1", "N2", "N3", "N4", "END", "FIRST", "SECOND"]) loads.push(gate_on(net));
+				const failed = [];
+				let off = 0;
+				for (const input of [0, 5]) {
+					const document = drawn("library:74ls04", 5, chips, { IN: input }, loads);
+					const { netlist } = circuit.compile(document);
+					const high = 3.4 + 0.4e-3 * 3.4 / (35e-3 - 0.4e-3);
+					let source = null;
+					for (const element of netlist.elements) source = source || (element.kind === "source" ? element : null);
+					const outputs = [];
+					for (const element of netlist.elements)
+						if (element.kind === "logic_output") outputs.push(element);
+					// The first inverter's two copies give the other of the input's value, and the one after it the input's.
+					const ones = input ? ["X2.2Y"] : ["X1.5Y", "X2.1Y"];
+					const read = (engine, supply) => {
+						for (const { id, nodes } of outputs)
+							if (ones.includes(id)) off = Math.max(off, Math.abs(engine.voltage(nodes[0]) - high - (supply - 5)));
+					};
+					for (let step = 0; step <= 20; step++) {
+						const supply = 4.75 + step * 0.025;
+						source.waveform.value = supply;
+						const engine = new engine_class(structuredClone(netlist));
+						if (engine.operating_point().ok) read(engine, supply);
+						else failed.push(supply.toFixed(3) + " V");
+					}
+					const swept = new engine_class(structuredClone(netlist));
+					const whole = swept.operating_point.bind(swept);
+					let afresh = 0;
+					swept.operating_point = () => {
+						afresh++;
+						return whole();
+					};
+					for (let step = 0; step <= 40; step++) {
+						const supply = 4.75 + (step <= 20 ? step : 40 - step) * 0.025;
+						swept.set_values([{ id: source.id, values: { waveform: { shape: "dc", value: supply } } }]);
+						if (!swept.sweep_point(step === 0).ok) failed.push("swept to " + supply.toFixed(3) + " V");
+						else read(swept, supply);
+					}
+					checks.push(same("With " + input + " V at the input, points of the sweep of the supply that began from scratch", afresh, 0));
+				}
+				checks.push(same("Supplies at which the 74LS04s do not come to rest", failed.join(", ") || "none", "none"));
+				checks.push(near("A 1 that nothing loads, off the datasheet's line", off, 0, 1e-6, "volt"));
+				return checks;
+			}
+		},
+		{
+			id: "bridge_turn",
+			group: "Analog meets digital",
+			title: "An output of switches turns back in the middle of its edge, on a light load",
+			about: "A CMOS NAND gate whose transistors run as switches, with 10 kΩ, 100 kΩ or 1 MΩ from its output to the supply. One input rises, and an inverter with 1 kΩ on its output takes the other one down some nanoseconds later, while the output is on its way down. It turns back up from there, with all the current that its transistors have. That hardly changes with the voltage, so a solver that follows the slope there goes thousands of volts too far, and as far back the next time. At eleven supplies from 4.5 V to 5.5 V each run reaches its end, with the output at the supply.",
+			run: () => {
+				const checks = [];
+				for (const resistance of [1e4, 1e5, 1e6]) {
+					const stopped = [];
+					let away = 0;
+					for (let step = 0; step <= 10; step++) {
+						const volts = 4.5 + step / 10;
+						const document = circuit.empty();
+						// A part with its pins on nets, by their names or, for a gate, by those of its pins.
+						const put = (type, values, nets, level = null) => {
+							const own = blocks.library(type) ? blocks.import(document, type) : type;
+							blocks.bind(document.blocks);
+							const part = parts.create(own, 60 * document.parts.length, 0, document.parts);
+							Object.assign(part.values, values);
+							if (level) part.level = level;
+							document.parts.push(part);
+							const names = Array.isArray(nets) ? nets : [];
+							if (!Array.isArray(nets))
+								for (const { name, direction } of blocks.pins(blocks.find(document, blocks.id_of(own)))) names.push(direction === "power" ? "VCC" : direction === "ground" ? "ZERO" : nets[name]);
+							label(document, part, names);
+						};
+						put("ground", {}, ["ZERO"]);
+						put("dc_voltage", { voltage: volts }, ["VCC", "ZERO"]);
+						put("pulse_voltage", { low: 0, high: 5, delay: 10e-9, rise: 10e-9, fall: 10e-9, width: 100e-9, period: 200e-9 }, ["IN", "ZERO"]);
+						put("library:cmos_inverter", {}, { A: "IN", Y: "LATE" }, "gate");
+						put("resistor", { resistance: 1000 }, ["LATE", "ZERO"]);
+						put("library:cmos_nand", {}, { A: "IN", B: "LATE", Y: "OUT" }, "switch");
+						put("resistor", { resistance: resistance }, ["OUT", "VCC"]);
+						const compiled = circuit.compile(document);
+						const engine = new engine_class(compiled.netlist);
+						const [x, y] = parts.terminals(document.parts[document.parts.length - 3])[0];
+						let failure = engine.operating_point().ok ? null : "at rest";
+						if (failure === null) {
+							engine.start_transient(10e-9);
+							const run = engine.advance(100e-9);
+							if (!run.ok) failure = run.message;
+						}
+						if (failure === null) away = Math.max(away, Math.abs(engine.voltage(circuit.probe_node(compiled, x, y)) - volts));
+						else stopped.push(volts.toFixed(1) + " V: " + failure);
+					}
+					const name = resistance / 1e3 + " kΩ";
+					checks.push(same("Supplies at which it stops with " + name, stopped.join("; ") || "none", "none"));
+					checks.push(near("Its output at the end with " + name + ", off the supply", away, 0, 1e-3, "volt"));
 				}
 				return checks;
 			}

@@ -218,9 +218,9 @@ class Panel {
 		const pins = Parts.pin_names(part);
 		if (pins) return pins[index] + ", " + (index + 1);
 		if (Parts.offsets(part).length === 3) return ["End 1", "Wiper, 2", "End 3"][index];
-		if (definition.model) return ["Anode, 1", "Cathode, 2"][index];
+		if (definition.category === "diodes") return ["Anode, 1", "Cathode, 2"][index];
 		if (part.type === "behavioral") return part.values.output === "voltage" ? ["+ end, 1", "− end, 2"][index] : ["In, 1", "Out, 2"][index];
-		if (part.type.endsWith("_voltage") || part.type === "bench_supply") return ["+ end, 1", "− end, 2"][index];
+		if (part.type.endsWith("_voltage") || part.type.startsWith("battery_") || part.type === "bench_supply") return ["+ end, 1", "− end, 2"][index];
 		if (part.type === "multimeter") return ["+ input, 1", "COM, 2"][index];
 		if (part.type === "function_generator") return ["Output, 1", "Shield, 2"][index];
 		return "End " + (index + 1);
@@ -228,9 +228,9 @@ class Panel {
 
 	// How the first terminal of a two-terminal part is called in its readings' explanation.
 	static first_terminal(part) {
-		if (Parts.types[part.type].model) return "the anode";
+		if (Parts.types[part.type].category === "diodes") return "the anode";
 		if (part.type === "behavioral") return part.values.output === "voltage" ? "the + end" : "the end the current enters";
-		if (part.type.endsWith("_voltage") || part.type === "bench_supply") return "the + end";
+		if (part.type.endsWith("_voltage") || part.type.startsWith("battery_") || part.type === "bench_supply") return "the + end";
 		if (part.type === "multimeter") return "the + input";
 		if (part.type === "function_generator") return "the output";
 		if (part.type === "dc_current") return "the end the current enters";
@@ -247,7 +247,7 @@ class Panel {
 
 	/*
 		What a field's E series means for these parts (roadmap step 2.5), behind the ⓘ of its series: how to choose one,
-		or the series and the tolerance IEC 60063 recommends it for, that the simulation uses the value exactly, and
+		or the series and the tolerance IEC 60063 recommends it for, that the simulation uses the value exactly (its runs with tolerances are an analysis, roadmap step 8.2), and
 		when a value is not one of its series'.
 	*/
 	static series_hint(parts, field) {
@@ -260,7 +260,7 @@ class Panel {
 		const outside = single ? !Series.member(values[0], name) : parts.some((part) => !Series.member(part.values[field.key], part.series));
 		const meaning = same ? name + ": the series IEC 60063 recommends for parts of " + Series.tolerance(name) + '.' : "Each steps along its own series.";
 		const off = !outside ? '' : single ? ' ' + Units.format(values[0], field.unit) + " is not a value of " + name + ": − and + step to the values beside it." : " Some values are not in their series: − and + step to the values beside them.";
-		return meaning + " The simulation uses the value exactly; tolerance is not modeled." + off;
+		return meaning + " The simulation uses the value exactly; only the runs with tolerances, under Sweep, take others." + off;
 	}
 
 	// A level in words (Parts.level), or what a marker is, which no level simulates: the fold's and the picker's line.
@@ -474,10 +474,12 @@ class Panel {
 		return { kind: "holes", heading: "Breadboard", part: part, jumper: null, fields: fields, color: null, rows: rows, lines: lines, info: { key: "holes", label: "its holes", text: text } };
 	}
 
-	// What is wrong with a part or a jumper on the breadboard (Breadboard.mistakes), as lines.
+	// What is wrong with a part or a jumper on the breadboard (Breadboard.mistakes), and whether it is part of wiring that is long for its signal (Breadboard.long_note), as lines.
 	static #mistakes(compiled, id) {
 		const lines = [];
-		for (const mistake of compiled && compiled.bench ? compiled.bench.mistakes : [])
+		if (!compiled || !compiled.bench) return lines;
+		const { mistakes, long } = compiled.bench;
+		for (const mistake of long ? mistakes.concat([long]) : mistakes)
 			if (mistake.elements.includes(id)) lines.push(mistake.message);
 		return lines;
 	}

@@ -116,6 +116,15 @@ class Waveform {
 		return times;
 	}
 
+	/*
+		A trace's tolerance by the solver's, { reltol, vntol, abstol }: a thousandth of its relative one, and its floor for the trace's unit: vntol for volts, abstol for amperes,
+		their product for watts, as the engine's own power check has it.
+	*/
+	static tolerance(unit, { reltol, vntol, abstol }) {
+		const floors = { volt: vntol, ampere: abstol, watt: vntol * abstol };
+		return { relative: reltol / 1000, absolute: floors[unit] || 0 };
+	}
+
 	// How much a trace from low to high must vary to be more than flat (see the header): tolerance { relative, absolute }.
 	static resolution(tolerance, low, high) {
 		return tolerance.relative * Math.max(Math.abs(low), Math.abs(high)) + tolerance.absolute;

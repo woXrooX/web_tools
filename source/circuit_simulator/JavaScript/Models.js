@@ -17,7 +17,7 @@
 	A card's ratings are its datasheet's absolute maximum ratings; a part past one is damaged (roadmap step 5.3, Parts.limits). A rating of pulses
 	names the period it holds over, peak_period in seconds, as its peak_condition says.
 
-	MOSFETs (roadmap step 4.4), the 7805 (step 4.7) and the TLC555 (step 4.8) are circuits written out here with their
+	MOSFETs (roadmap step 4.4), the 7805 (step 4.7), the TLC555 (step 4.8), transformers and crystals (step 8.5) are circuits written out here with their
 	numbers (circuit, subcircuit), which Spice.js reads as it reads a file. start names the inner node, and its voltage,
 	that a run's start holds. A real switch's or relay's card (step 4.6), a battery's (step 4.7) and a motor's (step 4.9) hold only their
 	datasheet's numbers: contact, coil, battery, motor. Gate-level parts (steps 6.3 and 6.5) share one card, logic, of the 74HC family:
@@ -39,7 +39,7 @@ class Models {
 		of high-level injection (roadmap step 4.5): without it there is none. EG 1.11 eV and XTI 3 are
 		silicon's: a card for another material (an LED's AlInGaP) that sets neither gets them, as in SPICE.
 	*/
-	static diode_defaults = { is: 1e-14, n: 1, rs: 0, cjo: 0, vj: 1, m: 0.5, fc: 0.5, tt: 0, bv: null, ibv: 1e-3, ikf: null, eg: 1.11, xti: 3, tcv: 0, tnom: null };
+	static diode_defaults = { is: 1e-14, n: 1, rs: 0, cjo: 0, vj: 1, m: 0.5, fc: 0.5, tt: 0, bv: null, ibv: 1e-3, ikf: null, eg: 1.11, xti: 3, tcv: 0, tnom: null, kf: 0, af: 1 };
 
 	/*
 		Defaults of the SPICE bipolar transistor model (Gummel-Poon) for parameters a model card leaves out.
@@ -47,16 +47,17 @@ class Models {
 		the effect is left out (infinite); RBM is RB and IRB 0, a base resistance that does not follow the current, when
 		they are left out; NK, ngspice's NKF, is 0.5, the square root of the Gummel-Poon base charge.
 	*/
-	static bjt_defaults = { type: "NPN", is: 1e-16, bf: 100, nf: 1, vaf: 0, ikf: 0, ise: 0, ne: 1.5, br: 1, nr: 1, var: 0, ikr: 0, isc: 0, nc: 2, rb: 0, irb: 0, rbm: null, re: 0, rc: 0, cje: 0, vje: 0.75, mje: 0.33, tf: 0, xtf: 0, vtf: 0, itf: 0, cjc: 0, vjc: 0.75, mjc: 0.33, xcjc: 1, tr: 0, xtb: 0, eg: 1.11, xti: 3, fc: 0.5, nk: 0.5, tnom: null };
+	static bjt_defaults = { type: "NPN", is: 1e-16, bf: 100, nf: 1, vaf: 0, ikf: 0, ise: 0, ne: 1.5, br: 1, nr: 1, var: 0, ikr: 0, isc: 0, nc: 2, rb: 0, irb: 0, rbm: null, re: 0, rc: 0, cje: 0, vje: 0.75, mje: 0.33, tf: 0, xtf: 0, vtf: 0, itf: 0, cjc: 0, vjc: 0.75, mjc: 0.33, xcjc: 1, tr: 0, xtb: 0, eg: 1.11, xti: 3, fc: 0.5, nk: 0.5, tnom: null, kf: 0, af: 1 };
 
 	/*
 		Defaults of SPICE's MOSFET model, level 1 (Shichman-Hodges, roadmap step 4.4), for parameters a model card leaves
 		out. Source: ngspice-47, src/spicelib/devices/mos1/mos1set.c and mos1temp.c; w and l, the channel's width and
 		length, are 100 µm each when neither the part nor the circuit gives them (cktinit.c). KP left out (null) is 2e-5
 		A/V², or with an oxide thickness TOX the mobility UO, 600 cm²/Vs, times the oxide's capacitance per area. CGSO,
-		CGDO and CGBO are per metre of width or length. TOX null: no charge under the gate (Devices.js, Mosfet).
+		CGDO and CGBO are per metre of width or length. TOX null: no charge under the gate (Devices.js, Mosfet). KF, AF, NLEV and GDSNOI:
+		the channel's noise (roadmap step 8.4); NLEV 2 is ngspice's own choice of a formula, where other SPICEs start with another.
 	*/
-	static mos_defaults = { type: "NMOS", vto: 0, kp: null, uo: 600, gamma: 0, phi: 0.6, lambda: 0, rd: 0, rs: 0, is: 1e-14, pb: 0.8, mj: 0.5, fc: 0.5, cbd: 0, cbs: 0, cgso: 0, cgdo: 0, cgbo: 0, tox: null, ld: 0, w: 1e-4, l: 1e-4, tnom: null };
+	static mos_defaults = { type: "NMOS", vto: 0, kp: null, uo: 600, gamma: 0, phi: 0.6, lambda: 0, rd: 0, rs: 0, is: 1e-14, pb: 0.8, mj: 0.5, fc: 0.5, cbd: 0, cbs: 0, cgso: 0, cgdo: 0, cgbo: 0, tox: null, ld: 0, w: 1e-4, l: 1e-4, tnom: null, kf: 0, af: 1, nlev: 2, gdsnoi: 1 };
 
 	static diodes = {
 		"1N4148": {
@@ -359,7 +360,7 @@ class Models {
 			about: [
 				"Its maker's subcircuit, written out here: one diode for its forward direction, and for its Zener direction another in series with 3.69 V, which together drop 5.1 V at the datasheet's 49 mA.",
 				"So its knee is a diode's: below a milliampere it conducts less, and more steeply, than a real 5.1 V Zener, whose datasheet allows 550 Ω at 1 mA.",
-				"Its Zener voltage falls as it warms, as the second diode's does; the datasheet gives −0.01 to +0.04 %/°C, about none. Not modeled: spread (±5 %), self-heating, noise, damage."
+				"Its Zener voltage falls as it warms, as the second diode's does; the datasheet gives −0.01 to +0.04 %/°C, about none. Not modeled: spread (±5 %), self-heating, damage, and the noise that its breakdown makes beyond a junction's own, 2qI."
 			],
 			ratings: {
 				source: "Diodes Incorporated datasheet 1N4728A to 1N4761A, DS18007 Rev. 20-4: maximum ratings at 25 °C ambient, https://www.diodes.com/assets/Datasheets/ds18007.pdf",
@@ -486,7 +487,7 @@ class Models {
 			about: [
 				"Its maker's subcircuit, written out here: a level 1 MOSFET (Shichman and Hodges, 1968, as ngspice computes it) with its series resistances, its gate's resistance, the drain's leakage and the body diode. It has no weak inversion: below its threshold only the leakage flows.",
 				"Its gate's charge is two fixed capacitors, 23.5 pF from gate to source and 4.5 pF from drain to gate, as its maker modeled it. A real one's gate-drain capacitance falls as the drain rises, so switching times are an approximation, the datasheet's curves the truth.",
-				"Not modeled: breakdown past its drain-source voltage (the tool shows it damaged instead), a gate destroyed by its voltage or by static electricity, self-heating, noise, and spread from part to part: a real one's threshold can differ by a volt.",
+				"Not modeled: breakdown past its drain-source voltage (the tool shows it damaged instead), a gate destroyed by its voltage or by static electricity, self-heating, 1/f noise, the noise of its channel while it is fully on (SPICE's formula is for a channel in saturation), and spread from part to part: a real one's threshold can differ by a volt.",
 				"Its parameters hold at SPICE's nominal temperature, 27 °C, as its maker names none. At another, its transconductance falls as T^-1.5 and its threshold moves with the junctions' potentials, as ngspice scales a level 1 MOSFET."
 			],
 			ratings: {
@@ -527,7 +528,7 @@ class Models {
 			about: [
 				"Its maker's subcircuit, written out here: a level 1 MOSFET (Shichman and Hodges, 1968, as ngspice computes it) with its series resistances, its gate's resistance, the drain's leakage and the body diode. It has no weak inversion: below its threshold only the leakage flows.",
 				"Its gate's charge is two fixed capacitors, 28 pF from gate to source and 3 pF from drain to gate, as its maker modeled it. A real one's gate-drain capacitance falls as the drain rises, so switching times are an approximation, the datasheet's curves the truth.",
-				"Not modeled: breakdown past its drain-source voltage (the tool shows it damaged instead), a gate destroyed by its voltage or by static electricity, self-heating, noise, and spread from part to part: a real one's threshold can differ by a volt.",
+				"Not modeled: breakdown past its drain-source voltage (the tool shows it damaged instead), a gate destroyed by its voltage or by static electricity, self-heating, 1/f noise, the noise of its channel while it is fully on (SPICE's formula is for a channel in saturation), and spread from part to part: a real one's threshold can differ by a volt.",
 				"Its parameters hold at SPICE's nominal temperature, 27 °C, as its maker names none. At another, its transconductance falls as T^-1.5 and its threshold moves with the junctions' potentials, as ngspice scales a level 1 MOSFET."
 			],
 			ratings: {
@@ -568,7 +569,7 @@ class Models {
 			about: [
 				"Its maker's subcircuit, written out here: a level 1 MOSFET (Shichman and Hodges, 1968, as ngspice computes it) with its series resistances, its gate's resistance, the drain's leakage and the body diode. It has no weak inversion: below its threshold only the leakage flows.",
 				"Its gate's charge is two fixed capacitors, 47 pF from gate to source and 10 pF from drain to gate, as its maker modeled it. A real one's gate-drain capacitance falls as the drain rises, so switching times are an approximation, the datasheet's curves the truth.",
-				"Not modeled: breakdown past its drain-source voltage (the tool shows it damaged instead), a gate destroyed by its voltage or by static electricity, self-heating, noise, and spread from part to part: a real one's threshold can differ by a volt.",
+				"Not modeled: breakdown past its drain-source voltage (the tool shows it damaged instead), a gate destroyed by its voltage or by static electricity, self-heating, 1/f noise, the noise of its channel while it is fully on (SPICE's formula is for a channel in saturation), and spread from part to part: a real one's threshold can differ by a volt.",
 				"Its parameters hold at SPICE's nominal temperature, 27 °C, as its maker names none. At another, its transconductance falls as T^-1.5 and its threshold moves with the junctions' potentials, as ngspice scales a level 1 MOSFET."
 			],
 			ratings: {
@@ -689,6 +690,107 @@ class Models {
 	};
 
 	/*
+		Transformers and crystals (roadmap step 8.5), each a circuit written out here from its datasheet's numbers, which its .param lines hold; Spice.js reads it.
+
+		A transformer's: each winding is two halves in series, of a quarter of its inductance each, as half the turns have, coupled perfectly to each other; each of the primary's
+		is coupled to each of the secondary's by k = √(1 − LLEAK / LPRI), so that the primary keeps LLEAK with the secondary shorted. ratings.flux: the
+		most that its core holds without saturating, in volts times seconds across the whole primary.
+
+		A crystal's, Butterworth and Van Dyke's (K. S. Van Dyke, The piezo-electric resonator and its equivalent network, Proceedings of the Institute of Radio Engineers 16(6), 1928): beside the capacitance of its electrodes and its can, C0, an inductor, a capacitor and a resistor in series are the quartz itself, its
+		mass, its spring and its losses. Datasheets give C1, C0, the frequency FL with a load CL and Q. In series with CL the whole is one resonance, FL = FS √(1 + C1 / (C0 + CL)), FS that
+		of L1 and C1 alone; so L1 = 1 / ((2π FS)² C1) and R1 = 1 / (2π FS C1 Q). ratings.drive: the most heat its quartz may take, on the mean, in watts.
+	*/
+	static transformers = {
+		"78615/1C": {
+			name: "78615/1C",
+			kind: "Pulse transformer, 1CT:1CT, through hole",
+			source: "Murata Power Solutions, 786 series, General purpose pulse transformers, https://www.mouser.com/datasheet/2/281/CD786-1186057.pdf, order code 78615/1: primary inductance 2000 µH min., primary constant 20 Vµs min., leakage inductance 16.0 µH typ., interwinding capacitance 16 pF typ., primary DC resistance 0.60 Ω max.",
+			licence: "No SPICE model or file: the circuit is this tool's, with the datasheet's numbers",
+			circuit: `.subckt 78615/1C 1 2 3 4 5 6
+				.param LPRI=2m LLEAK=16u CWW=16p RDC=0.6
+				.param KPS={sqrt(1 - LLEAK / LPRI)}
+				RP1 1 11 {RDC / 2}
+				LP1 11 2 {LPRI / 4}
+				RP2 2 12 {RDC / 2}
+				LP2 12 3 {LPRI / 4}
+				RS1 6 13 {RDC / 2}
+				LS1 13 5 {LPRI / 4}
+				RS2 5 14 {RDC / 2}
+				LS2 14 4 {LPRI / 4}
+				KP LP1 LP2 1
+				KS LS1 LS2 1
+				K11 LP1 LS1 {KPS}
+				K12 LP1 LS2 {KPS}
+				K21 LP2 LS1 {KPS}
+				K22 LP2 LS2 {KPS}
+				CW1 1 6 {CWW / 2}
+				CW2 3 4 {CWW / 2}
+				.ends`,
+			subcircuit: "78615/1C",
+			about: [
+				["Its datasheet's numbers as a circuit: a primary from pin 1 to pin 3 and a secondary from pin 6 to pin 4, of ", { value: 2e-3, unit: "henry" }, " and ", { value: 0.6, unit: "ohm" }, " each, with a tap in the middle of each. They are coupled so that ", { value: 16e-6, unit: "henry" }, " leaks, and ", { value: 16e-12, unit: "farad" }, " lies between them, half at each end."],
+				["Its core takes ", { value: 20e-6, unit: "volt_second" }, ", the volts across the primary times the time they last: 5 V for ", { value: 20e-6 / 5, unit: "second" }, ". Past that a real core saturates, its inductance falls away and its current shoots up. That is not modeled: the tool warns."],
+				"Inductance and flux are the least that its datasheet allows and the resistance the most, so a real one is better there. Leakage and capacitance are typical.",
+				"Taken here, as the datasheet does not say: a voltage that rises at pin 1 rises at pin 6 (the dots), the two halves of a winding share all of their flux, and the secondary's resistance is the primary's.",
+				"The two sides do not touch each other, so each needs a ground, or a path to the other side: else its voltage is not defined. Not modeled: losses in the core, and the capacitance of each winding itself."
+			],
+			ratings: {
+				source: "Same datasheet: primary constant 20 Vµs, at least; isolation 1000 Vrms, which is not watched",
+				flux: 20e-6
+			},
+			temperature: {
+				source: "Same datasheet: all specifications typical at 25 °C; operating free air temperature 0 to 70 °C",
+				test: 25,
+				test_of: "ambient",
+				min: 0,
+				max: 70,
+				nominal: null,
+				note: null
+			}
+		}
+	};
+
+	static crystals = {
+		"AB38T-32.768KHZ": {
+			name: "AB38T-32.768KHZ",
+			kind: "Quartz crystal, tuning fork, 32.768 kHz",
+			source: "Abracon, AB38T, https://www.leocom.kr/datasheets/74465_AB38T.pdf: 32.768 kHz with a load capacitance of 12.5 pF, shunt capacitance 1.6 pF typ., motional capacitance 0.0035 pF typ., Q 90,000 typ., equivalent series resistance 30 kΩ max., insulation resistance 500 MΩ min. at 100 V",
+			licence: "No SPICE model or file: the circuit is this tool's, with the datasheet's numbers",
+			circuit: `.subckt AB38T A B
+				.param FL=32768 CL=12.5p CP=1.6p CS=0.0035p QM=90000 RINS=500meg
+				.param WS={8 * atan(1) * FL / sqrt(1 + CS / (CP + CL))}
+				C0 A B {CP}
+				RI A B {RINS}
+				RM A 1 {1 / (WS * CS * QM)}
+				LM 1 2 {1 / (WS * WS * CS)}
+				CM 2 B {CS}
+				.ends`,
+			subcircuit: "AB38T",
+			about: [
+				["A fork of quartz that swings at its own frequency, as the circuit that stands for it (Butterworth and Van Dyke): its mass an inductor of ", { value: 1 / ((2 * Math.PI * 32768) ** 2 / (1 + 0.0035 / (1.6 + 12.5)) * 0.0035e-12), unit: "henry" }, ", its spring ", { value: 0.0035e-12, unit: "farad" }, " and its losses a resistor, in series, beside the ", { value: 1.6e-12, unit: "farad" }, " of its electrodes."],
+				["It resonates at ", { value: 32768 / Math.sqrt(1 + 0.0035 / (1.6 + 12.5)), unit: "hertz" }, " by itself, where it is a small resistor, and at ", { value: 32768 / Math.sqrt(1 + 0.0035 / (1.6 + 12.5)) * Math.sqrt(1 + 0.0035 / 1.6), unit: "hertz" }, " against its own electrodes, where it is a large one. With ", { value: 12.5e-12, unit: "farad" }, " more it swings at the ", { value: 32768, unit: "hertz" }, " that its name says: an oscillator has to give it that load."],
+				["Its resistance is that of its typical Q, ", { value: 90000, unit: "ratio" }, "; its datasheet allows up to ", { value: 30e3, unit: "ohm" }, ". Its insulation is the least that it allows, ", { value: 500e6, unit: "ohm" }, ", so that no direct current of note flows through it."],
+				["A swing takes Q / (π f), ", { value: 90000 / Math.PI / 32768, unit: "second" }, ", to build up or to fade, so an oscillator has to run for seconds. The frequency response shows both resonances at once."],
+				["In a run over time it swings a little slow, by π² / (3 N²) with N steps in each of its periods (the trapezoidal rule's own error): with ", { value: 100, unit: "none" }, " steps by ", { value: 100 * Math.PI ** 2 / 3 / 100 ** 2, unit: "percent" }, ". The peak of its resonance is far narrower than that. Gear's method, if the circuit integrates by it, also damps it, as if its Q were at most 2 (N / 2π)³, with those steps ", { value: 2 * (100 / 2 / Math.PI) ** 3, unit: "ratio" }, ". The frequency response has no such error."],
+				"Not modeled: how its frequency falls away from 25 °C, by 0.034 millionths for each °C squared, its overtones, ageing, and what too much drive does to it."
+			],
+			ratings: {
+				source: "Same datasheet: drive level 1 µW max.",
+				drive: 1e-6
+			},
+			temperature: {
+				source: "Same datasheet: characteristics at 25 °C; operating temperature −10 to 60 °C, its standard range",
+				test: 25,
+				test_of: "ambient",
+				min: -10,
+				max: 60,
+				nominal: null,
+				note: null
+			}
+		}
+	};
+
+	/*
 		Batteries (roadmap step 4.7): a fresh cell's open-circuit voltage and internal resistance, from the documents each
 		names. Neither changes here as the battery is used: that needs its datasheet's discharge curves.
 	*/
@@ -753,6 +855,37 @@ class Models {
 				test_of: null,
 				min: -30,
 				max: 60,
+				nominal: null,
+				note: null
+			}
+		}
+	};
+
+	/*
+		Cables (roadmap step 8.6): cable: its characteristic impedance, in ohms, and the speed of a wave in it as a part of the speed of light, both nominal, for Lines.js.
+	*/
+	static cables = {
+		"8259": {
+			name: "8259",
+			kind: "Coaxial cable, RG-58, 50 Ω",
+			source: "Belden, 8259, revision 0.532 of 2025-09-07, https://www.tme.eu/Document/bb6573b142b7387ea2a6004c64d8ec45/8259.pdf: nominal characteristic impedance 50 Ω, nominal velocity of propagation 66 %, nominal capacitance 101 pF/m, conductor 32 Ω/km and shield 12 Ω/km, nominal attenuation 1.5 dB per 100 ft at 10 MHz and 5.4 dB at 100 MHz",
+			licence: "No SPICE model or file: only the datasheet's numbers",
+			cable: { impedance: 50, velocity: 0.66 },
+			about: [
+				["A wave in it goes at ", { value: 66, unit: "percent" }, " of the speed of light, so a metre takes ", { value: 1 / (0.66 * Physics.speed_of_light), unit: "second" }, ", and has ", { value: 50, unit: "ohm" }, ": the root of the inductance of a metre over its capacitance, ", { value: 101e-12, unit: "farad" }, '.'],
+				["A resistance of ", { value: 50, unit: "ohm" }, " at its end takes all of a wave in. Any other, R, sends (R − ", { value: 50, unit: "none" }, ") / (R + ", { value: 50, unit: "none" }, ") of it back: an open end all of it, a short all of it upside down."],
+				"Its two shield ends are not joined here, as in SPICE: only the voltage between wire and shield goes across. So each end needs a ground, or a path to the other end's shield.",
+				["Not modeled: its losses. A metre weakens ", { value: 10e6, unit: "hertz" }, " by ", { value: 1.5 / 30.48, unit: "decibel" }, " and ", { value: 100e6, unit: "hertz" }, " by ", { value: 5.4 / 30.48, unit: "decibel" }, ", so past some ten metres its edges are flatter than here; and its copper has ", { value: 44e-3, unit: "ohm" }, " there and back."]
+			],
+			ratings: {
+				source: "Same datasheet: 1900 V. The tool does not watch it."
+			},
+			temperature: {
+				source: "Same datasheet: operating temperature −30 to +75 °C; it gives none for its electrical values",
+				test: null,
+				test_of: null,
+				min: -30,
+				max: 75,
 				nominal: null,
 				note: null
 			}
@@ -893,7 +1026,7 @@ class Models {
 			about: [
 				"PSpice's library model, its circuit written out here: a reference that starts once the input passes 3 to 3.7 V, an amplifier, two output transistors, a current limit that folds back at a high input voltage, and the current of its ground pin. It is the simulator maker's, not a chip maker's.",
 				"It holds 4.99 V from about 7 V in, as the datasheet's 2 V of dropout says; below that its output follows its input. Its library returns two inner currents to the simulator's ground; here they return through the ground pin, so its pins' currents add up.",
-				["Not modeled: heat. A real one shuts itself down once its junction is too hot. The tool warns past ", { value: 1.92, unit: "watt" }, ", where a TO-220 with no heat sink reaches 150 °C in 25 °C air. Nor are noise and the oscillation of one without its capacitors."]
+				["Not modeled: heat. A real one shuts itself down once its junction is too hot. The tool warns past ", { value: 1.92, unit: "watt" }, ", where a TO-220 with no heat sink reaches 150 °C in 25 °C air. Nor are the oscillation of one without its capacitors and the chip's own noise: the noise analysis has only that of the resistors and junctions in its model."]
 			],
 			ratings: {
 				source: "onsemi datasheet MC7800/D, Rev. 29, November 2021: input voltage 35 V at most, power internally limited, junction temperature 150 °C at most, 65 °C/W from junction to air (TO-220). The power is (150 °C − 25 °C) / 65 °C/W",
@@ -980,7 +1113,7 @@ class Models {
 				"Its latch had no memory of its own, only the simulator's last answer, so a fast trigger could be lost, in ngspice too. This tool adds 0.1 pF to each of the latch's two nodes, a delay of 15 ns, and leaves out the 1 µΩ in series with its diodes, less than 3 µV.",
 				"A run starts with its output low and its discharge transistor on, as before power, where a plain operating point would leave an oscillator balanced and still.",
 				"Its discharge transistor is 5 Ω at any current, less than a real one: the brief peak as it empties a capacitor reads too high, so the tool does not hold that pin to its 150 mA.",
-				"Not modeled: the spike of supply current as it switches, noise, spread from part to part, damage, and the output's dependence on temperature."
+				"Not modeled: the spike of supply current as it switches, the chip's own noise (the noise analysis has only that of the resistors and transistors in its model), spread from part to part, damage, and the output's dependence on temperature."
 			],
 			ratings: {
 				source: "Texas Instruments datasheet TLC555, SLFS043, Rev. K, absolute maximum ratings: supply 18 V; output and discharge sink current 150 mA; output source current 15 mA",
@@ -1087,7 +1220,7 @@ class Models {
 				["A pair needs little current, ", { value: 0.93e-3, unit: "ampere" }, " at ", { value: 3.85, unit: "volt" }, ", but it cannot pull lower than its second transistor's base: to ", { value: 0.9, unit: "volt" }, " at ", { value: 0.1, unit: "ampere" }, " and ", { value: 1.2, unit: "volt" }, " at ", { value: 0.35, unit: "ampere" }, ", the datasheet's typical values."],
 				["COM joins the clamp diodes of all seven outputs. On the supply of a motor or a coil, they carry its current when its switch opens, at ", { value: 1.7, unit: "volt" }, " for ", { value: 0.35, unit: "ampere" }, ". Left open, they do nothing, and the output's voltage jumps."],
 				["It switches ", { value: 0.25e-6, unit: "second" }, " after its input, either way, in the datasheet's test circuit."],
-				"No datasheet gives its transistors' own values: they are fitted to those numbers. Not modeled: noise, spread from chip to chip, and the current that its outputs leak while they are off."
+				"No datasheet gives its transistors' own values: they are fitted to those numbers. Not modeled: 1/f noise, spread from chip to chip, and the current that its outputs leak while they are off."
 			],
 			ratings: {
 				source: "Texas Instruments datasheet ULN2003A, SLRS027T, absolute maximum ratings: collector-emitter voltage 50 V, clamp diode reverse voltage 50 V, input voltage 30 V, peak collector current and output clamp current 500 mA, total emitter-terminal current 2.5 A, junction temperature 150 °C, and 66.7 °C/W from junction to air in its plastic dual in-line package, so the power is (150 °C − 25 °C) / 66.7 °C/W",
@@ -1363,7 +1496,7 @@ class Models {
 
 	// The kinds of vendor parts, each its cards by name.
 	static groups() {
-		return [this.diodes, this.transistors, this.mosfets, this.opamps, this.switches, this.batteries, this.motors, this.chips];
+		return [this.diodes, this.transistors, this.mosfets, this.opamps, this.switches, this.transformers, this.crystals, this.cables, this.batteries, this.motors, this.chips];
 	}
 
 	// The card of a vendor part, by the name its type gives it (Parts.js, model).

@@ -2,7 +2,7 @@
 	circuit_simulator: the tests of the gates' cells of transistors (roadmap step 7.6). Every gate, latch and flip-flop against its cell as switches, for every change of its inputs; how many transistors a cell has; some
 	cells with their transistors in the analog engine, against the same as switches; what a cell with a state starts with; a gate that runs as its cell by itself, in a file and in a circuit; its sheet, opened. Then the
 	reference computer: its programs with every module's gates as transistors, with only the ALU's, and with every chip as its gates, clock by clock; how long it takes to come to rest after an edge of its clock at each of them; and
-	a clock that is too fast for the transistors and not for the gates.
+	a clock that is too fast for the transistors and not for the gates. And gates on a block's sheet, beside its analog parts (roadmap phase 8 found that some stopped the circuit).
 	Then what the page has of it: everything on a sheet set to one level and what that is called; what a gate's and a transistor's panel say, on a sheet of one's own and on a gate's, which nobody can change; and the example.
 	The library's blocks as switches are checked with their other levels (levels.js), and their vectors run at them all (vectors.js).
 	Each test returns checks in the validation tests' shape, { label, value, limit, unit, passed }.
@@ -22,7 +22,7 @@ function tests(lookup) {
 	const computers = lookup("ComputerCircuits");
 	const panel = lookup("Panel");
 	const memories = lookup("Memories");
-	const { check, same, says, board, define, simulate, session, cleared, part_of, example } = tools(lookup);
+	const { check, same, near, says, board, define, simulate, session, cleared, part_of, example } = tools(lookup);
 
 	// Every kind of part that has a cell in every shape that its values give it: [{ type, values, name }].
 	const shapes = () => {
@@ -476,6 +476,68 @@ function tests(lookup) {
 					found.push((keys.join(' ') || '–') + ' ' + memories.lanes(outer, "X1.X1.M").length);
 				}
 				checks.push(same("The memory of a chip's text, in a block that runs as drawn, at the gate level and as switches: its key, and the parts that hold it", found.join(", "), "X1.X1.M 1, – 0, – 0"));
+				return checks;
+			}
+		},
+		{
+			id: "cells_inside",
+			group: "Gates as transistors",
+			title: "Gates beside a block's analog parts, as their transistors",
+			about: "In the example Clock module and an adding machine the clock module has a 555 with its resistors and capacitors, and gates that those drive; more of them are in the blocks inside it and in the register. With each of the example's gates alone as its transistors the circuit runs. With all of them the machine has the sum of six clocks, 18 less the 16 that four bits leave out, as with the gates themselves, and at rest its clock module takes the same current from the supply.",
+			run: () => {
+				const checks = [];
+				// The example with one gate as its transistors, by its place among them all, or with every one (null), or none (-1): { document, names }, the gates set, each after its block.
+				const with_cells = (wanted) => {
+					const { document } = example("clock");
+					const names = [];
+					let place = 0;
+					for (const block of Object.values(document.blocks))
+						for (const part of block.parts) {
+							if (!cells.has(part)) continue;
+							if (wanted === null || wanted === place) {
+								part.level = "switch";
+								names.push(block.name + ' ' + part.id);
+							}
+							place++;
+						}
+					return { document: document, names: names };
+				};
+				const count = with_cells(null).names.length;
+				const stopped = [];
+				for (let place = 0; place < count; place++) {
+					const { document, names } = with_cells(place);
+					try {
+						circuit.compile(document);
+					}
+					catch (error) {
+						stopped.push(names[0] + ": " + error.message);
+					}
+				}
+				checks.push(same("Gates in the example's blocks, and those that stop the circuit as their transistors", count + ", " + (stopped.join("; ") || "none"), "25, none"));
+
+				// What the module takes at its supply pin, and what the register holds: cleared for 0.9 s, then it adds 3 at each clock, two a second.
+				const taken = [];
+				const sums = [];
+				for (const wanted of [-1, null]) {
+					const { document } = with_cells(wanted);
+					const compiled = circuit.compile(document);
+					let place = -1;
+					for (const [index, { name }] of blocks.pins(blocks.of(document, part_of(document, "X1"))).entries())
+						if (name === "VCC") place = index;
+					const run = session(document, null, 1e-3);
+					run.go(0.9);
+					run.change(() => part_of(document, "IN2").values.on = false);
+					run.go(3.1);
+					const { measurements } = run.message;
+					let current = 0;
+					for (const { element, quantity, sign } of compiled.instances.get("X1").pins[place])
+						current += sign * measurements[quantity === "second" ? measurements.length / 4 * 3 + element : 3 * element + 1];
+					taken.push(current);
+					sums.push(run.value_at(...parts.terminals(part_of(document, "DS1"))[0]));
+				}
+				checks.push(same("The sum after six clocks", sums[0], "0x2"));
+				checks.push(same("With all of them as their transistors", sums[1], sums[0]));
+				checks.push(near("What the module takes from the supply, " + taken[0].toPrecision(4) + " A with its gates", taken[1], taken[0], 1e-6, "ampere"));
 				return checks;
 			}
 		},

@@ -142,8 +142,9 @@ class Runner {
 		Runs a job with a circuit of its own where the simulation runs, its plan made on the page: "sweep", a DC sweep
 		(roadmap step 3.3, Sweep.run), "measure", a gate's measurements (roadmap step 6.2, GateTest.measure), "timing", one
 		step of making a gate's timing tables (roadmap step 6.4, GateTiming.run), "levels", one run of a check of a block's levels
-		(roadmap step 6.7, LevelTest.run), or "vectors", a stretch of its test vectors (roadmap step 6.8, LevelTest.play). Resolves to its
-		result, or rejects with an error.
+		(roadmap step 6.7, LevelTest.run), "vectors", a stretch of its test vectors (roadmap step 6.8, LevelTest.play), "ac", a frequency
+		response (roadmap step 8.1, SmallSignal.run), "noise" (roadmap step 8.4, Noise.run), or "run", one piece of a run in time (roadmap
+		steps 8.2 and 8.3, Recording.js). Resolves to its result, or rejects with an error.
 	*/
 	static run(job, plan) {
 		const id = ++this.#job_count;

@@ -11,7 +11,8 @@
 	publishes them, and where it meets voltages (Bridges.js) against the 74HC datasheets' numbers; motors and motor drivers
 	(Motors.js, Drivers.js) against the numbers of their datasheets that their models are not made from.
 	- solver: the sparse LU (Sparse.js), which the engine solves with, against the dense LU (Matrix.js), the reference:
-	every run of the engine the other tests make but the timer's (its latch turns round-off into other steps), and seeded random matrices; and the orderings it rests on.
+	every run of the engine the other tests here make with the trapezoidal rule but the timer's (its latch turns round-off into other steps), and seeded random matrices; and the orderings it rests on.
+	The tests of roadmap phase 8, small signals, spectra, noise, coupled inductors, crystals, transmission lines and Gear integration, are AnalysisTest.js's, with their own tolerances in its header.
 
 	Tolerances, each stated with its test:
 	- DC closed form and DC reference: 1e-6 of the value plus VNTOL (or ABSTOL). Newton-Raphson converges far beyond RELTOL, so a model or stamp error of a millionth shows here. ngspice prints 12 digits here.
@@ -24,6 +25,8 @@
 	- transient closed form: RELTOL times the largest value of the exact curve, at every one of 401 points.
 	- transient reference: two numerical solutions, each within RELTOL of the truth, so 2 RELTOL times the largest value, plus the reference's slope times TMAX: where a curve is steep, a shift in time of one maximum step is allowed.
 	Both engines run with the same options and the same TMAX. The time points of each are interpolated linearly.
+	- the same with Gear's formula (roadmap step 8.7): a transient whose test has the field gear runs a second time with it, within the same limits: against a closed form in steps half as long, against
+	ngspice with the same steps and its method=gear (Validation.methods says why). One balance is the trapezoidal rule's alone, a motor's energy to the last digit, and so is that test.
 	- gate measurements (roadmap step 6.2): ngspice finds the points of slope −1 on a grid of 1 µV, so voltages agree within
 	2 µV; times within 5e-4 of their value, energies and charges within 1e-3 of C V² and C V, with steps of at most a
 	hundredth of the input's edge and of the output's swing here and of 20 ps there.
@@ -63,20 +66,20 @@ class Validation {
 	static tests = [
 		{ id: "dc_divider", group: "Closed form", title: "Voltage divider", about: "10 V across 1 kΩ and 2.2 kΩ: 6.875 V exactly." },
 		{ id: "dc_diode_lambert", group: "Closed form", title: "Diode and resistor", about: "1N4148 junction model and 1 kΩ from 5 V, against the exact Lambert W solution of the Shockley equation." },
-		{ id: "tran_rc", group: "Closed form", title: "RC charging", about: "1 kΩ, 1 µF, driven by a 0 to 5 V ramp of 1 µs, over 5 ms." },
-		{ id: "tran_rl", group: "Closed form", title: "RL current", about: "100 Ω, 10 mH, driven by a 0 to 5 V ramp of 1 µs, over 0.5 ms." },
-		{ id: "tran_rlc", group: "Closed form", title: "Series RLC ringing", about: "10 Ω, 1 mH, 1 µF (underdamped), driven by a 0 to 1 V ramp of 1 µs, over 2 ms." },
-		{ id: "tran_switch", group: "Closed form", title: "Switch closes at 1 ms", about: "5 V, an ideal switch, 1 kΩ into 1 µF with 10 kΩ across it: Thevenin charging after the switch closes." },
-		{ id: "tran_impulse", group: "Closed form", title: "Switch closes onto a capacitor", about: "5 V, an ideal switch, 1 µF with 1 kΩ across it: the charge C V moves in one instant, then the capacitor current is zero. No false ringing after the impulse." },
-		{ id: "tran_potentiometer", group: "Closed form", title: "Potentiometer turned while running", about: "10 V across a 10 kΩ potentiometer, its wiper loaded by 10 kΩ, turned from 50 % to 25 %, 0 %, 75 % and 100 % while it runs: at every time point the wiper's voltage is the loaded divider's. At 0 % and 100 % one stretch of the track is 0 Ω." },
-		{ id: "tran_capacitor_kept", group: "Closed form", title: "Capacitor changed while running", about: "5 V through 1 kΩ into 1 µF with 10 kΩ across it, changed to 2 µF, then to 0.5 µF, while it runs: the capacitor keeps its charge, so its voltage jumps to q / C, then settles with the new time constant." },
-		{ id: "tran_capacitor_held", group: "Closed form", title: "Capacitor changed across a source", about: "1 µF across an ideal 5 V source, with 1 kΩ, changed to 3 µF while it runs: the source moves the charge (3 µF − 1 µF) × 5 V in one instant, then the capacitor current is zero again." },
-		{ id: "tran_inductor_kept", group: "Closed form", title: "Inductor changed while running", about: "5 V through 100 Ω into 10 mH, changed to 20 mH, then to 5 mH, while it runs: the inductor keeps its flux linkage, so its current jumps to φ / L, then settles with the new time constant." },
-		{ id: "tran_inductor_held", group: "Closed form", title: "Inductor changed under a current source", about: "10 mH carrying an ideal 10 mA, changed to 30 mH while it runs: its flux linkage must rise by (30 mH − 10 mH) × 10 mA, and one voltage impulse puts it there in one instant; then its voltage is zero again." },
+		{ id: "tran_rc", group: "Closed form", gear: "closed_form", title: "RC charging", about: "1 kΩ, 1 µF, driven by a 0 to 5 V ramp of 1 µs, over 5 ms." },
+		{ id: "tran_rl", group: "Closed form", gear: "closed_form", title: "RL current", about: "100 Ω, 10 mH, driven by a 0 to 5 V ramp of 1 µs, over 0.5 ms." },
+		{ id: "tran_rlc", group: "Closed form", gear: "closed_form", title: "Series RLC ringing", about: "10 Ω, 1 mH, 1 µF (underdamped), driven by a 0 to 1 V ramp of 1 µs, over 2 ms." },
+		{ id: "tran_switch", group: "Closed form", gear: "closed_form", title: "Switch closes at 1 ms", about: "5 V, an ideal switch, 1 kΩ into 1 µF with 10 kΩ across it: Thevenin charging after the switch closes." },
+		{ id: "tran_impulse", group: "Closed form", gear: "closed_form", title: "Switch closes onto a capacitor", about: "5 V, an ideal switch, 1 µF with 1 kΩ across it: the charge C V moves in one instant, then the capacitor current is zero. No false ringing after the impulse." },
+		{ id: "tran_potentiometer", group: "Closed form", gear: "closed_form", title: "Potentiometer turned while running", about: "10 V across a 10 kΩ potentiometer, its wiper loaded by 10 kΩ, turned from 50 % to 25 %, 0 %, 75 % and 100 % while it runs: at every time point the wiper's voltage is the loaded divider's. At 0 % and 100 % one stretch of the track is 0 Ω." },
+		{ id: "tran_capacitor_kept", group: "Closed form", gear: "closed_form", title: "Capacitor changed while running", about: "5 V through 1 kΩ into 1 µF with 10 kΩ across it, changed to 2 µF, then to 0.5 µF, while it runs: the capacitor keeps its charge, so its voltage jumps to q / C, then settles with the new time constant." },
+		{ id: "tran_capacitor_held", group: "Closed form", gear: "closed_form", title: "Capacitor changed across a source", about: "1 µF across an ideal 5 V source, with 1 kΩ, changed to 3 µF while it runs: the source moves the charge (3 µF − 1 µF) × 5 V in one instant, then the capacitor current is zero again." },
+		{ id: "tran_inductor_kept", group: "Closed form", gear: "closed_form", title: "Inductor changed while running", about: "5 V through 100 Ω into 10 mH, changed to 20 mH, then to 5 mH, while it runs: the inductor keeps its flux linkage, so its current jumps to φ / L, then settles with the new time constant." },
+		{ id: "tran_inductor_held", group: "Closed form", gear: "closed_form", title: "Inductor changed under a current source", about: "10 mH carrying an ideal 10 mA, changed to 30 mH while it runs: its flux linkage must rise by (30 mH − 10 mH) × 10 mA, and one voltage impulse puts it there in one instant; then its voltage is zero again." },
 		{ id: "dc_meter", group: "Closed form", title: "Meter on a high-impedance divider", about: "10 V across 10 MΩ and 10 MΩ, read at the middle by the Keysight 34461A's 10 MΩ input: the loaded divider's 10 V × 5 MΩ / 15 MΩ, 3.33333 V, not the 5 V it has alone. And its other inputs: 5 V through 1 kΩ and its 1 mA range, a 110 Ω shunt, carries 5 V / 1110 Ω; its 10 kΩ range drives 100 µA through 4.7 kΩ, 470 mV." },
 		{ id: "dc_supply", group: "Closed form", title: "Bench supply from constant voltage to constant current", about: "A supply of 5 V limited to 100 mA into loads from 1 kΩ to 1 Ω: V = min(5 V, 100 mA × R) and I = min(5 V / R, 100 mA), constant voltage down to 50 Ω, constant current below it, at 50 Ω itself and a millionth to either side. Shorted, by a closed switch or an inductor at DC, it holds 100 mA at 0 V; across an ideal 3 V source it pushes its 100 mA into it, and across 7 V it carries none: it sources current only." },
-		{ id: "tran_supply_step", group: "Closed form", title: "Bench supply into a step of load", about: "5 V limited to 100 mA across 100 µF and 100 Ω, whose resistance steps to 25 Ω at 1.025 ms: at once the supply moves from constant voltage to constant current, and the capacitor falls from 5 V toward 100 mA × 25 Ω = 2.5 V with a time constant of 2.5 ms." },
-		{ id: "tran_supply_charging", group: "Closed form", title: "Bench supply charging a capacitor", about: "A supply limited to 100 mA, turned from 0 V to 5 V at 0.625 ms, into 10 Ω and 1000 µF: constant current, the capacitor rising at 100 V/s, until it reaches 4 V at 40.625 ms, then constant voltage, the rest of the charge with a time constant of 10 ms." },
+		{ id: "tran_supply_step", group: "Closed form", gear: "closed_form", title: "Bench supply into a step of load", about: "5 V limited to 100 mA across 100 µF and 100 Ω, whose resistance steps to 25 Ω at 1.025 ms: at once the supply moves from constant voltage to constant current, and the capacitor falls from 5 V toward 100 mA × 25 Ω = 2.5 V with a time constant of 2.5 ms." },
+		{ id: "tran_supply_charging", group: "Closed form", gear: "closed_form", title: "Bench supply charging a capacitor", about: "A supply limited to 100 mA, turned from 0 V to 5 V at 0.625 ms, into 10 Ω and 1000 µF: constant current, the capacitor rising at 100 V/s, until it reaches 4 V at 40.625 ms, then constant voltage, the rest of the charge with a time constant of 10 ms." },
 		{ id: "dc_sweep_nested", group: "Closed form", title: "Nested DC sweep", about: "Two sources, 1 kΩ and 2.2 kΩ, into a third resistor: V1 swept from −5 V to 5 V in 21 points inside the third resistor swept 100 Ω, 1 kΩ, 10 kΩ and 100 kΩ (logarithmic): every point is the closed form V = (V1 / R1 + V2 / R2) / (1 / R1 + 1 / R2 + 1 / R3)." },
 		{ id: "dc_resistor_temperature", group: "Closed form", title: "Resistor temperature coefficients", about: "1 mA through 1 kΩ with TC1 3900 ppm/K and TC2 0.6 ppm/K², swept from −55 °C to 155 °C: V = 1 V × (1 + TC1 (T − 27 °C) + TC2 (T − 27 °C)²) at every point. A second resistor with its own 100 °C keeps its voltage through the sweep." },
 		{ id: "dc_controlled", group: "Closed form", title: "Controlled sources", about: "E, F, G and H, each driven by a divider or its current and loaded by a resistor, against gain times input; and one whose gain changes." },
@@ -93,8 +96,8 @@ class Validation {
 		{ id: "dc_temperature_sweep_ngspice", group: "ngspice", title: "Temperature sweep", about: "The 1N4148 with 1 kΩ and the LED with 150 Ω, both from 5 V, swept from −40 °C to 85 °C in steps of 5 °C." },
 		{ id: "tran_rc_ngspice", group: "ngspice", title: "RC charging", about: "The RC circuit above, run in ngspice." },
 		{ id: "tran_rl_ngspice", group: "ngspice", title: "RL current", about: "The RL circuit above, run in ngspice." },
-		{ id: "tran_rlc_ngspice", group: "ngspice", title: "Series RLC ringing", about: "The RLC circuit above, run in ngspice." },
-		{ id: "tran_recovery_ngspice", group: "ngspice", title: "1N4148 reverse recovery", about: "From +5 V to -5 V through 100 Ω: the stored charge keeps the diode conducting, then it snaps off." },
+		{ id: "tran_rlc_ngspice", group: "ngspice", gear: "reference", title: "Series RLC ringing", about: "The RLC circuit above, run in ngspice." },
+		{ id: "tran_recovery_ngspice", group: "ngspice", gear: "reference", title: "1N4148 reverse recovery", about: "From +5 V to -5 V through 100 Ω: the stored charge keeps the diode conducting, then it snaps off." },
 		{ id: "tran_rectifier_ngspice", group: "ngspice", title: "Half-wave rectifier", about: "5 V 1 kHz sine, 1N4148, 10 µF and 1 kΩ." },
 		{ id: "tran_led_pulse_ngspice", group: "ngspice", title: "Pulsed LED", about: "0 to 5 V pulses through 150 Ω into the red LED." },
 		{ id: "dc_bjt_2n3904_ngspice", group: "ngspice", title: "2N3904 output curves", about: "Collector voltage from −0.5 V, reverse active, to 10 V at base currents of 10 to 50 µA: 530 points against ngspice's nested .dc." },
@@ -104,11 +107,11 @@ class Validation {
 		{ id: "dc_bjt_every_parameter_ngspice", group: "ngspice", title: "Transistor with every parameter set", about: "No real part: a model that sets each parameter of the Gummel-Poon model away from its default, a base resistance that falls with current among them, from −2 V to 10 V: 484 points." },
 		{ id: "dc_bjt_amplifier_ngspice", group: "ngspice", title: "Common-emitter operating point", about: "A 2N3904 from 12 V, biased by 47 kΩ and 10 kΩ, with 4.7 kΩ at its collector and 1 kΩ at its emitter." },
 		{ id: "tran_bjt_amplifier_ngspice", group: "ngspice", title: "Common-emitter amplifier", about: "The same with its emitter bypassed, driven by 5 mV at 10 kHz." },
-		{ id: "tran_bjt_switch_ngspice", group: "ngspice", title: "2N3904 as a switch", about: "Driven into saturation through 10 kΩ and out of it: the curves, and the delay, rise, storage and fall times read off them, each within two of ngspice's longest steps." },
+		{ id: "tran_bjt_switch_ngspice", group: "ngspice", gear: "reference", title: "2N3904 as a switch", about: "Driven into saturation through 10 kΩ and out of it: the curves, and the delay, rise, storage and fall times read off them, each within two of ngspice's longest steps." },
 		{ id: "tran_bjt_switch_pnp_ngspice", group: "ngspice", title: "2N3906 as a switch", about: "The PNP to a 5 V rail, driven through 4.7 kΩ: its curves and the same four times." },
-		{ id: "tran_bjt_every_parameter_ngspice", group: "ngspice", title: "Switched transistor with every parameter set", about: "The model above, switched into saturation and out: every charge of the model, the collector's split by XCJC among them." },
+		{ id: "tran_bjt_every_parameter_ngspice", group: "ngspice", gear: "reference", title: "Switched transistor with every parameter set", about: "The model above, switched into saturation and out: every charge of the model, the collector's split by XCJC among them." },
 		{ id: "dc_opamp_inverting_ngspice", group: "ngspice", title: "LM741 inverting amplifier", about: "National's macromodel from ±15 V, 1 kΩ and 10 kΩ, into 2 kΩ, swept from −2 V to 2 V through both of its output limits: 81 points." },
-		{ id: "tran_opamp_step_ngspice", group: "ngspice", title: "LM741 follower, 10 V step", about: "Its slew rate, up and down, into 2 kΩ." },
+		{ id: "tran_opamp_step_ngspice", group: "ngspice", gear: "reference", title: "LM741 follower, 10 V step", about: "Its slew rate, up and down, into 2 kΩ." },
 		{ id: "dc_mos_2n7000_ngspice", group: "ngspice", title: "2N7000 output curves", about: "Zetex's model: drain voltage from −0.8 V, through its body diode, to 10 V at gate voltages of 3 to 5 V, 545 points." },
 		{ id: "dc_mos_bs170_ngspice", group: "ngspice", title: "BS170 transfer curves", about: "Gate voltage from 0 to 6 V with 0.1, 5.1 and 10.1 V at the drain, 363 points." },
 		{ id: "dc_mos_bs250_ngspice", group: "ngspice", title: "BS250 output curves", about: "The P-channel's, mirrored: from 1 V to −10 V at gate voltages of −4 to −6 V, 555 points." },
@@ -116,13 +119,13 @@ class Validation {
 		{ id: "dc_mos_every_parameter_ngspice", group: "ngspice", title: "MOSFET with every DC parameter set", about: "No real part: body effect, channel-length modulation, both resistances and the junctions, its bulk at −1.5 V, its drain from −2 V to 6 V, so its channel conducts both ways: 405 points." },
 		{ id: "dc_cmos_inverter_ngspice", group: "ngspice", title: "CMOS inverter transfer curve", about: "A BS250 and a BS170 from 10 V: the output voltage and the supply current for inputs from 0 to 10 V, 201 points." },
 		{ id: "tran_mos_switch_ngspice", group: "ngspice", title: "2N7000 as a switch", about: "5 V through 100 Ω, its gate driven through 1 kΩ: its drain and its gate against ngspice's, and the four switching times read off the drain's curve, each within two of ngspice's longest steps." },
-		{ id: "tran_cmos_switch_ngspice", group: "ngspice", title: "CMOS inverter switching", about: "The inverter above into 100 pF: its output and its supply current." },
+		{ id: "tran_cmos_switch_ngspice", group: "ngspice", gear: "reference", title: "CMOS inverter switching", about: "The inverter above into 100 pF: its output and its supply current." },
 		{ id: "tran_mos_every_parameter_ngspice", group: "ngspice", title: "Switched MOSFET with junction charge", about: "The model above, switched through 10 kΩ with its bulk at −1.5 V." },
 		{ id: "mos_charge_slopes", group: "Closed form", title: "MOSFET gate charge and its slopes", about: "Ward and Dutton's charges, which ngspice does not use for level 1: every slope against a central difference, the gate's two thirds in saturation and one half at each end of an even channel, and no jump between the regions." },
-		{ id: "tran_charge_sharing", group: "Closed form", title: "Charge sharing through a MOSFET", about: "A MOSFET with an oxide and a gate charge of its own joins and parts two capacitors 20 times: C1 V1 + C2 V2 must end where it began, less only what GMIN leaks. ngspice, whose level 1 has Meyer's gate capacitances, ends the same circuit with 2.48 pC of the 3 pC." },
+		{ id: "tran_charge_sharing", group: "Closed form", gear: "closed_form", title: "Charge sharing through a MOSFET", about: "A MOSFET with an oxide and a gate charge of its own joins and parts two capacitors 20 times: C1 V1 + C2 V2 must end where it began, less only what GMIN leaks. ngspice, whose level 1 has Meyer's gate capacitances, ends the same circuit with 2.48 pC of the 3 pC." },
 		{ id: "contact_bounce", group: "Closed form", title: "A push button's bounce", about: "The B3F-1000's generated bounces for 20 000 seeds: every one within its datasheet's 5 ms, and the same seed the same bounces. Then pressed and let go in a circuit, for 60 seeds: 5 V through 1 kΩ, its two levels against Ohm's law, and the last time it was unsettled." },
-		{ id: "relay_coil", group: "Closed form", title: "A relay's coil current and times", about: "5 V on the G5V-2's coil: its current against the RL circuit's, with the inductance at rest until the armature arrives and the operated one after, its flux kept. Its contacts at the datasheet's 3.5 ms after the coil is switched on, and 0.8 ms after it is cut." },
-		{ id: "relay_spike", group: "Closed form", title: "A relay's coil cut off", about: "The current of a coil that is cut goes on through what is across it: through 1 kΩ, a spike of 100 V, 0.1 A times 1 kΩ, that dies away as the RL circuit says; through a 1N4001, about one diode drop, and the relay releases later." },
+		{ id: "relay_coil", group: "Closed form", gear: "closed_form", title: "A relay's coil current and times", about: "5 V on the G5V-2's coil: its current against the RL circuit's, with the inductance at rest until the armature arrives and the operated one after, its flux kept. Its contacts at the datasheet's 3.5 ms after the coil is switched on, and 0.8 ms after it is cut." },
+		{ id: "relay_spike", group: "Closed form", gear: "closed_form", title: "A relay's coil cut off", about: "The current of a coil that is cut goes on through what is across it: through 1 kΩ, a spike of 100 V, 0.1 A times 1 kΩ, that dies away as the RL circuit says; through a 1N4001, about one diode drop, and the relay releases later." },
 		{ id: "dc_diode_1n4001_ngspice", group: "ngspice", title: "1N4001 curve", about: "Diodes Incorporated's model from 10 V reverse to 1 A forward: 106 points." },
 		{ id: "dc_diode_1n4001_breakdown_ngspice", group: "ngspice", title: "1N4001 into breakdown", about: "The same, swept from −51 V to −49.5 V, through its 50 V breakdown: 61 points." },
 		{ id: "dc_diode_1n5817_ngspice", group: "ngspice", title: "1N5817 curve", about: "The Schottky rectifier, from its breakdown at 20 V to 1 A forward: 125 points." },
@@ -132,28 +135,28 @@ class Validation {
 		{ id: "tran_rectifier_1n4001_ngspice", group: "ngspice", title: "1N4001 reverse recovery", about: "From +5 V to −5 V through 100 Ω: a rectifier's stored charge holds it on for microseconds, a thousand times the 1N4148's." },
 		{ id: "tran_zener_clamp_ngspice", group: "ngspice", title: "1N4733A clamping a sine", about: "10 V at 1 kHz through 220 Ω, clamped to about 5.1 V one way and 0.8 V the other." },
 		{ id: "motor_sheet", group: "Motors", title: "A DC motor against its datasheet", about: "maxon's A-max 16 at 6 V, from its datasheet's resistance, constant, inertia and no-load current: its speed without a load, its torque and current held still, its speed constant, what a load slows it, and its mechanical time constant, against the numbers the datasheet gives for them. Each may differ by what the rounding of the datasheet's numbers makes possible. And a sweep of its load, which draws speed against torque as a straight line." },
-		{ id: "motor_start", group: "Motors", title: "A DC motor's start, and its load changed", about: "The same motor gets 6 V, then a brake, then a wheel of twice its inertia, then a brake that stops it: at every time point its current and its speed against the exact solution of its two linear equations, piece by piece. It starts once its current makes the torque of its friction, and stands from the moment its speed is 0." },
-		{ id: "motor_weight", group: "Motors", title: "A weight turns a DC motor back", about: "The motor at its speed on 6 V gets a weight of 5 mN·m, more than its 4.03 mN·m: it slows, passes 0 and turns backwards, its friction now against that way, to a steady speed at which it is a generator that brakes the weight." },
-		{ id: "motor_stop", group: "Motors", title: "A DC motor switched off, and braked", about: "Cut off, its winding's current goes on through what is across it: through 1 kΩ, a spike of 1 kΩ times its current, and through a 1N4148 the diode's forward voltage. Then it coasts, its voltage k times its speed, in a time of J ω / T. With its winding shorted it stops by its own current, in the time of the closed form." },
+		{ id: "motor_start", group: "Motors", gear: "closed_form", title: "A DC motor's start, and its load changed", about: "The same motor gets 6 V, then a brake, then a wheel of twice its inertia, then a brake that stops it: at every time point its current and its speed against the exact solution of its two linear equations, piece by piece. It starts once its current makes the torque of its friction, and stands from the moment its speed is 0." },
+		{ id: "motor_weight", group: "Motors", gear: "closed_form", title: "A weight turns a DC motor back", about: "The motor at its speed on 6 V gets a weight of 5 mN·m, more than its 4.03 mN·m: it slows, passes 0 and turns backwards, its friction now against that way, to a steady speed at which it is a generator that brakes the weight." },
+		{ id: "motor_stop", group: "Motors", gear: "closed_form", title: "A DC motor switched off, and braked", about: "Cut off, its winding's current goes on through what is across it: through 1 kΩ, a spike of 1 kΩ times its current, and through a 1N4148 the diode's forward voltage. Then it coasts, its voltage k times its speed, in a time of J ω / T. With its winding shorted it stops by its own current, in the time of the closed form." },
 		{ id: "motor_energy", group: "Motors", title: "Where a DC motor's power goes", about: "Over every time step of a start and a change of load the energy that goes in is its winding's heat, its friction, its load's work and what its magnetic field and its turning take up, by the solver's own rule for the step; and so over the whole run." },
 		{ id: "driver_l293d", group: "Motors", title: "The L293D's outputs and supplies, against its datasheet", about: "Every one of the 64 ways to set its four inputs and two enable inputs, at the datasheet's 1.5 V and 2.3 V, against the function table. Then each output's voltage at 600 mA, high, low and held by a clamp diode, and at half of that; what its inputs take; and what its two supplies give with all outputs high, low and off." },
 		{ id: "driver_l293d_times", group: "Motors", title: "The L293D's delays and edges, against its datasheet", about: "In the datasheet's circuit, 5 V and 24 V, 30 pF on each output and an input of 0 to 3 V: from the middle of the input's edge to the middle of the output's, and the output's edges from 10 % to 90 %. Its enable input with 240 Ω that pulls each output the other way." },
 		{ id: "driver_uln2003a", group: "Motors", title: "The ULN2003A's seven switches, against its datasheet", about: "All seven at once: the output's voltage at 100, 200 and 350 mA, the input's current at 3.85 V, the input's voltage that is enough for 200, 250 and 300 mA, the current it leaves off with at 70 °C, its clamp diodes at 350 mA, and the input's capacitance at 1 MHz." },
 		{ id: "driver_uln2003a_times", group: "Motors", title: "The ULN2003A's delays, against its datasheet", about: "In the datasheet's circuit: 200 Ω and 2 mH from 50 V, the clamp diode to it, 15 pF, and an input of 3 V for 40 µs." },
-		{ id: "motor_pwm", group: "Motors", title: "A DC motor under pulse-width modulation", about: "6 V switched on and off by an ideal source. Held still, its winding's current is a row of exponentials: its mean is the duty cycle's part of V / R, and its ripple has a closed form too, at 20 kHz and duty cycles of 20, 50 and 80 %. Turning, the means of its current and its speed over each period follow the exact curves of a motor on the mean voltage, since its equations are linear." },
-		{ id: "motor_driven", group: "Motors", title: "A DC motor on an L293D", about: "Forwards, backwards, let go and braked by both outputs low, from 9 V. Its two speeds follow from what the datasheet says the outputs lose at its current. Let go it coasts, and stops after J ω / T. Braked it stops in the time that comes from the current which its own voltage drives through its winding, a transistor and a diode." },
+		{ id: "motor_pwm", group: "Motors", gear: "closed_form", title: "A DC motor under pulse-width modulation", about: "6 V switched on and off by an ideal source. Held still, its winding's current is a row of exponentials: its mean is the duty cycle's part of V / R, and its ripple has a closed form too, at 20 kHz and duty cycles of 20, 50 and 80 %. Turning, the means of its current and its speed over each period follow the exact curves of a motor on the mean voltage, since its equations are linear." },
+		{ id: "motor_driven", group: "Motors", gear: "closed_form", title: "A DC motor on an L293D", about: "Forwards, backwards, let go and braked by both outputs low, from 9 V. Its two speeds follow from what the datasheet says the outputs lose at its current. Let go it coasts, and stops after J ω / T. Braked it stops in the time that comes from the current which its own voltage drives through its winding, a transistor and a diode." },
 		{ id: "stepper_sheet", group: "Motors", title: "A stepper motor against its datasheet", about: "Faulhaber's AM1524: the largest torque that it stands against with its nominal current in both windings, from the voltage that each of its datasheet's four windings makes, against the datasheet's 6 mN·m; the torque of its magnet alone; how fast its current rises while it is held; and where it stands for each of the eight ways to send a current through one or both of its windings, half a step apart." },
-		{ id: "stepper_swing", group: "Motors", title: "A stepper's small swings", about: "Let go a fiftieth of a degree from where it is held, it swings at the frequency that the slope of its torque and its inertia give: with a constant current in both windings, in one, and with its magnet alone. With its windings on a voltage its swings make currents that brake it: its angle at every time point against the exact solution, whose three rates are the roots of a cubic." },
+		{ id: "stepper_swing", group: "Motors", gear: "closed_form", title: "A stepper's small swings", about: "Let go a fiftieth of a degree from where it is held, it swings at the frequency that the slope of its torque and its inertia give: with a constant current in both windings, in one, and with its magnet alone. With its windings on a voltage its swings make currents that brake it: its angle at every time point against the exact solution, whose three rates are the roots of a cubic." },
 		{ id: "stepper_pull_out", group: "Motors", title: "A load pulls a stepper out of step", about: "A weight that is raised slowly, in the end by 2 µN·m at a time: until its two currents and its magnet can give no more, 6.192 mN·m by the maximum of their torque, it stands where their torque is that of the weight. Then it lets go and turns back, on and on. With the weight gone the same currents catch it again, whole periods of four steps from where it was." },
 		{ id: "stepper_energy", group: "Motors", title: "Where a stepper's power goes", about: "Over 15 steps at 500 a second against a brake and a weight, with more inertia on its shaft: the energy that goes into its windings is their heat, the brake's, the weight's work, and what their fields, its turning and its magnet's pull hold at the end." },
-		{ id: "stepper_run_ngspice", group: "Motors", title: "A stepper's run of steps against ngspice", about: "From a standstill at 500 steps a second against a weight of 1 mN·m, 29 steps: its angle, its speed and both its currents, against ngspice with the same equations as sources that follow expressions." },
+		{ id: "stepper_run_ngspice", group: "Motors", gear: "reference", title: "A stepper's run of steps against ngspice", about: "From a standstill at 500 steps a second against a weight of 1 mN·m, 29 steps: its angle, its speed and both its currents, against ngspice with the same equations as sources that follow expressions." },
 		{ id: "dc_battery", group: "Closed form", title: "Loaded batteries", about: "Each battery into 1 kΩ, 100 Ω and a load equal to its internal resistance, which halves its voltage: V = E R / (R + r)." },
 		{ id: "dc_7805_line_ngspice", group: "ngspice", title: "7805: input from 0 to 35 V", about: "Into 10 Ω: its start, its dropout, its line regulation and its foldback at a high input: 141 points." },
 		{ id: "dc_7805_load_ngspice", group: "ngspice", title: "7805: load from 0 to 2 A", about: "From 10 V: its load regulation and its supply current, 101 points." },
 		{ id: "dc_7805_limit_ngspice", group: "ngspice", title: "7805: its current limit", about: "From 10 V, its output held from a short circuit up to 4.9 V: 50 points." },
 		{ id: "dc_7805_temperatures_ngspice", group: "ngspice", title: "7805 from 0 to 125 °C", about: "From 10 V into 10 Ω: 26 temperatures." },
 		{ id: "tran_7805_ngspice", group: "ngspice", title: "7805: ripple and a load step", about: "1 V of 100 Hz ripple on its input and its load stepping from 0.1 A to 1 A, with 1 µF at its output." },
-		{ id: "timer_astable_ngspice", group: "ngspice", title: "TLC555 as an oscillator", about: "1 kΩ, 10 kΩ and 10 nF from 5 V: its curves, its frequency and its high time against ngspice's, from the times its output and its capacitor cross half the supply." },
+		{ id: "timer_astable_ngspice", group: "ngspice", gear: "reference", title: "TLC555 as an oscillator", about: "1 kΩ, 10 kΩ and 10 nF from 5 V: its curves, its frequency and its high time against ngspice's, from the times its output and its capacitor cross half the supply." },
 		{ id: "timer_monostable_ngspice", group: "ngspice", title: "TLC555 giving one pulse", about: "10 kΩ and 10 nF from 5 V, triggered by 5 µs: its curves and the length of its pulse against ngspice's." },
 		{ id: "tran_behavioral_ngspice", group: "ngspice", title: "Behavioral sources", about: "Expressions of voltages, a current and time, each loading the next, with a condition, against ngspice's B sources." },
 		{ id: "gate_closed_form", group: "Closed form", title: "Gate measurements of two ideal inverters", about: "The transfer curve V/2 (1 − tanh k(V_in − V/2)) has slope −1 where cosh² = V k / 2: its thresholds, output levels and noise margins. Two perfect switches of 100 Ω into 50 pF, which turn over at the input's 50 %: delays R C ln 2, transitions R C ln 9, C V² from the supply for a rising output and nothing for a falling one, and the input's own 7 pF." },
@@ -175,13 +178,31 @@ class Validation {
 		{ id: "switch_unknown", group: "Switch level", title: "What an unknown gate makes unknown", about: "R. E. Bryant's four examples (A Switch-Level Model and Simulator for MOS Digital Systems, Caltech 5065:TR:83, 1983, figures 5-1 and 5-2) and gates of the library: an unknown input leaves known what does not depend on it, as a multiplexer's output between two equal inputs." },
 		{ id: "dc_methods", group: "Solver", title: "Gmin and source stepping", about: "The LED circuit solved by each DC fallback alone must give the Newton-Raphson answer." },
 		{ id: "breakpoints", group: "Solver", title: "Edges that meet but for rounding", about: "Two pulse sources of periods 10 µs and 20 µs, whose edges fall together at 30.01 µs but for the last bit of their sums: the solver takes them as one breakpoint, and runs on." },
-		{ id: "ringing", group: "Solver", title: "An edge that no breakpoint ends", about: "1 mA charges 5 pF until a diode to 3 V takes it over. No breakpoint marks that moment, and after it the steps grow far past the circuit's time constants, where the trapezoidal rule would keep a false current of a quarter of a milliampere in the capacitor, of the other sign with every step. The solver sees it and takes a backward Euler step: from 1 µs on the diode has all of the current that the 1 MΩ leaves." },
+		{ id: "close_moments", group: "Solver", gear: "closed_form", title: "Moments femtoseconds apart", about: "3 V to 12 V across 10 kΩ and a 1N4001 that blocks, and two moments 20 fs, 3 fs or 1 fs apart that the solver must land on, as where two outputs change almost at once. In steps that short the last digit of the diode's charge is more current than ABSTOL, so the current never agrees with the one before. The solver sees that every equation holds to its last digits, and goes on. Nothing happens in this circuit, so every voltage stays as it was." },
+		{ id: "ringing", group: "Solver", gear: "closed_form", title: "An edge that no breakpoint ends", about: "1 mA charges 5 pF until a diode to 3 V takes it over. No breakpoint marks that moment, and after it the steps grow far past the circuit's time constants, where the trapezoidal rule would keep a false current of a quarter of a milliampere in the capacitor, of the other sign with every step. The solver sees it and takes a backward Euler step: from 1 µs on the diode has all of the current that the 1 MΩ leaves. The same beside an inductor with 1 V across it." },
 		{ id: "structure", group: "Solver", title: "Circuits with no solution", about: "No ground, a node with no DC path, a loop of voltage sources, a loop of inductors, a source shorted by a closed switch, by a potentiometer at the end of its travel or by an ideal ammeter, and two risky switches. A short that a battery's own resistance or a bench supply's limit holds runs, with a warning that names its current; a generator's output resistance across a source is none." },
-		{ id: "sparse_dense", group: "Solver", title: "Sparse LU against dense LU", about: "Every run of the engine that the tests above make but the timer's, whose latch turns round-off into other steps, once with the sparse LU the engine uses and once with the dense LU: the same counts and time points, and every voltage and current agreeing to nine significant digits." },
+		{ id: "sparse_dense", group: "Solver", title: "Sparse LU against dense LU", about: "Every run of the engine that the tests above make with the trapezoidal rule but the timer's, whose latch turns round-off into other steps, once with the sparse LU the engine uses and once with the dense LU: the same counts and time points, and every voltage and current agreeing to nine significant digits." },
 		{ id: "sparse_matrices", group: "Solver", title: "Sparse LU on random and singular matrices", about: "Seeded random matrices (xorshift32, seed 20261202) of 1 to 30 unknowns, with symmetric and unsymmetric patterns, missing diagonal entries and values over six decades: sparse and dense solutions agree within the bound of round-off, also when new values reuse the pivots. A pivot that becomes too small is chosen again. Singular matrices and circuits are reported." },
 		{ id: "small_pivots", group: "Solver", title: "Small pivots that are real", about: "Two equations whose second pivot is 1e-14, less than PIVTOL, as gains in a circuit make: an operating point's first equations refuse it, and every other solve takes it, with the solution to 12 digits. Two that are one, of which only rounding is left, 1e-29, are refused both ways. Sparse and dense LU." },
 		{ id: "orderings", group: "Solver", title: "Block triangular form and minimum degree", about: "A driven RC ladder splits into three blocks and factors with no fill-in, as does a star of 400 branches from one node; a 20 by 20 grid fills in less than its band; random patterns give block upper triangular forms and orderings that are permutations." }
-	];
+	].concat(AnalysisTest.tests);
+
+	/*
+		How a test's runs integrate (Engine.js; roadmap step 8.7): options, the engine's; pace, what its largest step is multiplied by; reference, what follows a reference's name; about, what the test says of it.
+		A test with gear, the name of one of these, runs a second time with it, within the same limits.
+		- closed_form: with equal steps Gear's formula errs four times as much over a run as the trapezoidal rule, by h² q''' times 1/3 against 1/12: what is left in a step over the formula's weight of a rate
+		(C / σ(1)). Either error goes with the square of the step, so half of the largest step makes up for it. Where the truncation error sets the step, both leave as much in one, but Gear's adds up to 3/2 of
+		that over a run: two thirds of TRTOL make up for it.
+		- reference: with ngspice's own options, method=gear among them.
+	*/
+	static methods = {
+		trapezoidal: { options: {}, pace: 1, reference: '', about: '' },
+		closed_form: { options: { method: "gear", trtol: 2 / 3 * Engine.defaults.trtol }, pace: 1 / 2, reference: '', about: " Once with the trapezoidal rule, and once with Gear's formula in steps half as long." },
+		reference: { options: { method: "gear" }, pace: 1, reference: "_gear", about: " Once with the trapezoidal rule, and once with Gear's formula, as ngspice's method=gear." }
+	};
+
+	// The one of them that every engine of the test that is running takes.
+	static method = this.methods.trapezoidal;
 
 	static #grid = 401;
 
@@ -285,7 +306,7 @@ class Validation {
 		},
 		tran_switch: () => {
 			const span = this.#closed_runs.tran_switch;
-			const engine = new Engine(this.#netlists.switched());
+			const engine = new Engine(this.#netlists.switched(), this.method.options);
 			const samples = [];
 			const checks = [];
 			let worst = { kcl: 0, power: 0 };
@@ -296,7 +317,7 @@ class Validation {
 			};
 			const operating = engine.operating_point();
 			if (!operating.ok) throw new Error(operating.message);
-			engine.start_transient(span.max_step);
+			engine.start_transient(this.method.pace * span.max_step);
 			engine.schedule(span.closes.at);
 			let result = engine.advance(span.closes.at);
 			if (!result.ok) throw new Error(result.message);
@@ -312,12 +333,12 @@ class Validation {
 		},
 		tran_impulse: () => {
 			const span = this.#closed_runs.tran_impulse;
-			const engine = new Engine(this.#netlists.impulse());
+			const engine = new Engine(this.#netlists.impulse(), this.method.options);
 			const samples = [];
 			engine.on_sample = (time) => samples.push({ time: time, current: engine.measure("C1").current, charge: engine.measure("C1").charge, v: engine.voltage(2) });
 			const operating = engine.operating_point();
 			if (!operating.ok) throw new Error(operating.message);
-			engine.start_transient(span.max_step);
+			engine.start_transient(this.method.pace * span.max_step);
 			engine.schedule(span.closes.at);
 			let result = engine.advance(span.closes.at);
 			if (!result.ok) throw new Error(result.message);
@@ -400,7 +421,7 @@ class Validation {
 		},
 		tran_inductor_held: () => {
 			const span = this.#closed_runs.tran_inductor_held;
-			const run = this.#stepped(this.#netlists.inductor_held(), span, { flux: (engine) => engine.measure("L1").flux, v: (engine) => engine.measure("L1").voltage });
+			const run = this.#stepped(this.#netlists.inductor_held(), span, { flux: (engine) => engine.measure("L1").second, v: (engine) => engine.measure("L1").voltage });
 			const mark = run.marks[0];
 			const before = run.samples[mark - 1];
 			const after = run.samples[mark];
@@ -875,34 +896,83 @@ class Validation {
 				{ label: "It ran to", value: last.time, limit: 100e-6, unit: "second", passed: last.time >= 100e-6 }
 			].concat(this.#conservation_checks(run));
 		},
+		close_moments: () => {
+			const checks = [];
+			for (const femtoseconds of [20, 3, 1]) {
+				const runs = 31;
+				let ended = 0;
+				let iterations = 0;
+				let moved = 0;
+				for (let run = 0; run < runs; run++) {
+					const engine = new Engine({ node_count: 3, elements: [
+						{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: 3 + 0.3 * run } },
+						{ id: "R1", kind: "resistor", nodes: [1, 2], resistance: 1e4 },
+						{ id: "D1", kind: "diode", nodes: [0, 2], model: Models.diodes["1N4001"].model }
+					] }, this.method.options);
+					let result = engine.operating_point();
+					if (!result.ok) throw new Error(result.message);
+					const at_rest = engine.voltage(2);
+					engine.start_transient(this.method.pace * 10e-9);
+					engine.schedule(1e-9);
+					engine.schedule(1e-9 + femtoseconds * 1e-15);
+					// One time point at a time, so that a solver that gets nowhere ends too.
+					while (result.ok && engine.now < 100e-9 && engine.stats.iterations < 5000) {
+						result = engine.advance(engine.now + engine.min_step);
+						moved = Math.max(moved, Math.abs(engine.voltage(2) - at_rest));
+					}
+					if (engine.now >= 100e-9) ended++;
+					iterations = Math.max(iterations, engine.stats.iterations);
+				}
+				checks.push(
+					{ label: femtoseconds + " fs apart: circuits that ran to 100 ns", value: String(ended), limit: String(runs), unit: "none", passed: ended === runs },
+					{ label: femtoseconds + " fs apart: iterations at most", value: iterations, limit: 1000, unit: "none", passed: iterations <= 1000 },
+					{ label: femtoseconds + " fs apart: the diode's voltage moved by", value: moved, limit: 1e-6, unit: "volt", passed: moved <= 1e-6 }
+				);
+			}
+			return checks;
+		},
 		ringing: () => {
-			const engine = new Engine({ node_count: 3, elements: [
-				{ id: "V1", kind: "source", type: "voltage", nodes: [2, 0], waveform: { shape: "dc", value: 3 } },
-				{ id: "I1", kind: "source", type: "current", nodes: [0, 1], waveform: { shape: "pulse", v1: 0, v2: 1e-3, delay: 1e-6, rise: 1e-9, fall: 1e-9, width: 1, period: 2 } },
-				{ id: "C1", kind: "capacitor", nodes: [1, 0], capacitance: 5e-12 },
-				{ id: "R1", kind: "resistor", nodes: [1, 0], resistance: 1e6 },
-				{ id: "D1", kind: "diode", nodes: [1, 2], model: Models.diodes["1N4148"].model }
-			] });
-			let points = 0;
-			let ringing = 0;
-			let difference = 0;
-			engine.on_sample = (time) => {
-				if (time < 2e-6) return;
-				points++;
-				ringing = Math.max(ringing, Math.abs(engine.measure("C1").current));
-				difference = Math.max(difference, Math.abs(engine.measure("D1").current - (1e-3 - engine.voltage(1) / 1e6)));
-			};
-			let result = engine.operating_point();
-			if (!result.ok) throw new Error(result.message);
-			engine.start_transient(10e-6);
-			result = engine.advance(1e-3);
-			if (!result.ok) throw new Error(result.message);
-			return [
-				{ label: "Time points from 1 µs after the edge", value: String(points), limit: "more than 90", unit: "none", passed: points > 90 },
-				{ label: "The capacitor's current there: largest", value: ringing, limit: 1e-9, unit: "ampere", passed: ringing <= 1e-9 },
-				{ label: "The diode's, from 1 mA less the resistor's", value: difference, limit: 1e-9, unit: "ampere", passed: difference <= 1e-9 },
-				{ label: "Backward Euler steps that ended a ringing", value: String(engine.stats.rings), limit: "more than 0", unit: "none", passed: engine.stats.rings > 0 }
-			];
+			const checks = [];
+			// The second time an inductor stands beside it, with a volt across it: what changes a flux is a voltage, and no measure for the size of a current.
+			for (const inductor of [false, true]) {
+				const elements = [
+					{ id: "V1", kind: "source", type: "voltage", nodes: [2, 0], waveform: { shape: "dc", value: 3 } },
+					{ id: "I1", kind: "source", type: "current", nodes: [0, 1], waveform: { shape: "pulse", v1: 0, v2: 1e-3, delay: 1e-6, rise: 1e-9, fall: 1e-9, width: 1, period: 2 } },
+					{ id: "C1", kind: "capacitor", nodes: [1, 0], capacitance: 5e-12 },
+					{ id: "R1", kind: "resistor", nodes: [1, 0], resistance: 1e6 },
+					{ id: "D1", kind: "diode", nodes: [1, 2], model: Models.diodes["1N4148"].model }
+				];
+				if (inductor) elements.push(
+					{ id: "V2", kind: "source", type: "voltage", nodes: [3, 0], waveform: { shape: "sine", offset: 0, amplitude: 1, frequency: 1000, delay: 0, damping: 0, phase: 0 } },
+					{ id: "R2", kind: "resistor", nodes: [3, 4], resistance: 1 },
+					{ id: "L1", kind: "inductor", nodes: [4, 0], inductance: 1 }
+				);
+				const engine = new Engine({ node_count: inductor ? 5 : 3, elements: elements }, this.method.options);
+				let points = 0;
+				let ringing = 0;
+				let difference = 0;
+				engine.on_sample = (time) => {
+					if (time < 2e-6) return;
+					points++;
+					ringing = Math.max(ringing, Math.abs(engine.measure("C1").current));
+					difference = Math.max(difference, Math.abs(engine.measure("D1").current - (1e-3 - engine.voltage(1) / 1e6)));
+				};
+				let result = engine.operating_point();
+				if (!result.ok) throw new Error(result.message);
+				engine.start_transient(this.method.pace * 10e-6);
+				result = engine.advance(1e-3);
+				if (!result.ok) throw new Error(result.message);
+				// Gear's formula carries no rate along, so it has nothing to end.
+				const [needed, passed] = this.method.options.method === "gear" ? ["none", engine.stats.rings === 0] : ["more than 0", engine.stats.rings > 0];
+				const beside = inductor ? "Beside an inductor with 1 V: " : '';
+				checks.push(
+					{ label: beside + "Time points from 1 µs after the edge", value: String(points), limit: "more than 90", unit: "none", passed: points > 90 },
+					{ label: beside + "The capacitor's current there: largest", value: ringing, limit: 1e-9, unit: "ampere", passed: ringing <= 1e-9 },
+					{ label: beside + "The diode's, from 1 mA less the resistor's", value: difference, limit: 1e-9, unit: "ampere", passed: difference <= 1e-9 },
+					{ label: beside + "Backward Euler steps that ended a ringing", value: String(engine.stats.rings), limit: needed, unit: "none", passed: passed }
+				);
+			}
+			return checks;
 		},
 		small_pivots: () => {
 			const checks = [];
@@ -1581,12 +1651,21 @@ class Validation {
 	static run(id) {
 		const test = this.tests.find((item) => item.id === id);
 		const result = Object.assign({}, test, { passed: false, checks: [], error: null });
+		const runner = this.#runners[id] || AnalysisTest.runners[id];
 		try {
-			result.checks = this.#runners[id]();
+			result.checks = runner();
+			if (test.gear) {
+				this.method = this.methods[test.gear];
+				result.about += this.method.about;
+				for (const check of runner()) result.checks.push(Object.assign(check, { label: "Gear: " + check.label }));
+			}
 			result.passed = result.checks.length > 0 && result.checks.every((check) => check.passed);
 		}
 		catch (error) {
 			result.error = String(error && error.message ? error.message : error);
+		}
+		finally {
+			this.method = this.methods.trapezoidal;
 		}
 		return result;
 	}
@@ -1623,7 +1702,7 @@ class Validation {
 		conservation checks at every point. marks: for each change, the index of the first sample after it.
 	*/
 	static #stepped(netlist, span, probes) {
-		const engine = new Engine(netlist);
+		const engine = new Engine(netlist, this.method.options);
 		const samples = [];
 		const marks = [];
 		let worst = { kcl: 0, power: 0 };
@@ -1636,7 +1715,7 @@ class Validation {
 		};
 		const operating = engine.operating_point();
 		if (!operating.ok) throw new Error(operating.message);
-		engine.start_transient(span.max_step);
+		engine.start_transient(this.method.pace * span.max_step);
 		for (const change of span.changes) {
 			engine.schedule(change.at);
 			const result = engine.advance(change.at);
@@ -2376,7 +2455,7 @@ class Validation {
 	static #switching_test(id, probes, edges) {
 		const checks = this.#reference_test(id, probes);
 		const run = this.#reference_runs[id];
-		const reference = Reference.data[run.reference];
+		const reference = Reference.data[run.reference + this.method.reference];
 		const mine = this.#transient(this.#netlists[run.netlist](), reference.stop, reference.max_step, { v: probes["v(3)"] });
 		const curve = reference.values["v(3)"];
 		const step = reference.stop / (reference.points - 1);
@@ -2438,7 +2517,7 @@ class Validation {
 			const balance = engine.conservation();
 			worst = { kcl: Math.max(worst.kcl, balance.kcl), power: Math.max(worst.power, balance.power) };
 		};
-		engine.start_transient(10e-6);
+		engine.start_transient(this.method.pace * 10e-6);
 		engine.set_switch("S1", true);
 		if (cut !== null) {
 			engine.schedule(cut);
@@ -2623,7 +2702,7 @@ class Validation {
 			const balance = engine.conservation();
 			worst = { kcl: Math.max(worst.kcl, balance.kcl), power: Math.max(worst.power, balance.power) };
 		};
-		engine.start_transient(max_step);
+		engine.start_transient(this.method.pace * max_step);
 		const cut = 1e-6;
 		engine.schedule(cut);
 		if (!engine.advance(cut).ok) throw new Error(engine.failure.message);
@@ -3313,7 +3392,7 @@ class Validation {
 	}
 
 	static #operating_point(netlist, options = {}) {
-		const engine = new Engine(netlist, options);
+		const engine = new Engine(netlist, Object.assign({}, this.method.options, options));
 		const result = engine.operating_point();
 		if (!result.ok) throw new Error(result.message);
 		return engine;
@@ -3321,7 +3400,7 @@ class Validation {
 
 	// Runs a transient to stop with the largest step max_step, sampling probes and the conservation checks at every point.
 	static #transient(netlist, stop, max_step, probes) {
-		const engine = new Engine(netlist);
+		const engine = new Engine(netlist, this.method.options);
 		const samples = [];
 		let worst = { kcl: 0, power: 0 };
 		engine.on_sample = (time) => {
@@ -3333,7 +3412,7 @@ class Validation {
 		};
 		const operating = engine.operating_point();
 		if (!operating.ok) throw new Error(operating.message);
-		engine.start_transient(max_step);
+		engine.start_transient(this.method.pace * max_step);
 		const result = engine.advance(stop);
 		if (!result.ok) throw new Error(result.message);
 		return { samples: samples, worst: worst, engine: engine };
@@ -3469,7 +3548,7 @@ class Validation {
 
 	// The engine against ngspice's stored curves, with the same options and TMAX. id: the test's id in #reference_runs.
 	static #reference_test(id, probes, unit) {
-		const reference = Reference.data[this.#reference_runs[id].reference];
+		const reference = Reference.data[this.#reference_runs[id].reference + this.method.reference];
 		const run = this.#transient(this.#netlists[this.#reference_runs[id].netlist](), reference.stop, reference.max_step, probes);
 		const checks = [];
 		const step = reference.stop / (reference.points - 1);
@@ -3506,7 +3585,7 @@ class Validation {
 	*/
 	static #timer_test(id, probes) {
 		const run_of = this.#reference_runs[id];
-		const reference = Reference.data[run_of.reference];
+		const reference = Reference.data[run_of.reference + this.method.reference];
 		const run = this.#transient(this.#netlists[run_of.netlist](), reference.stop, reference.max_step, probes);
 		const checks = this.#reference_test(id, probes);
 		const step = reference.stop / (reference.points - 1);

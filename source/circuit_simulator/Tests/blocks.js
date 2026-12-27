@@ -324,6 +324,9 @@ function tests(lookup) {
 				let where = "none";
 				for (const example of circuit.examples) {
 					if (example.id === "rc_line") continue;
+					// Each example has its own boxes, whatever other examples there are.
+					seed = 7;
+					for (const letter of example.id) seed = (seed * 31 + letter.charCodeAt(0)) % 2147483647;
 					for (let turn = 0; turn < 8; turn++) {
 						const document = example.build();
 						// A block is drawn on the schematic alone.
@@ -387,7 +390,7 @@ function tests(lookup) {
 					}
 				}
 				return [
-					check("Blocks made", made >= 50 && refused === 0 && wide < 4, made + " made, " + wide + " with too many pins, " + refused + " refused for another reason", "at least 50, at most 3, none"),
+					check("Blocks made", made >= 50 && refused === 0 && wide < 4, made + " made, " + wide + " with too many pins, " + refused + " refused for another reason" + (refused ? ", as " + where : ''), "at least 50, at most 3, none"),
 					check("Parts lost, or circuits with an error", lost === 0, lost ? lost + ", as " + where : "none", "none"),
 					same("Repairs when read again", repaired, 0),
 					at_most("Largest change of a voltage at rest", worst, 1e-6, "volt")

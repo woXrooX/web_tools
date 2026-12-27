@@ -35,9 +35,9 @@
 	tolerances for voltages, currents and charges hold for the motor as they are, and what changes while it runs keeps
 	its momentum as a capacitor keeps its charge.
 
-	The angle θ is the speed added up by the formula that adds up every charge (Engine.integrate): over a step h it grows
-	by h ω after a breakpoint (backward Euler) and by h times the mean of both speeds otherwise (trapezoidal). A stepper's
-	windings depend on it, so it is solved with the speed: θ and its slope against u enter every iteration (turn).
+	The angle θ is the speed added up by the formula that adds up every charge (Engine.accumulate): over a step h it grows
+	by h ω after a breakpoint (backward Euler) and by h times the mean of both speeds otherwise (trapezoidal, or as Gear's
+	formula has it). A stepper's windings depend on it, so it is solved with the speed: θ and its slope against u enter every iteration (turn).
 
 	Not modeled, and said in the interface: the brushes' ripple and sparks, friction that changes with speed, a winding's
 	warming, the iron's saturation and its losses, and what two windings of a stepper induce in each other.
@@ -124,7 +124,7 @@ class Winding {
 		engine.stamp(j, j, -this.#element.resistance);
 		const current = engine.solution[j];
 		engine.state0[this.state] = this.#element.inductance * current;
-		if (engine.mode === "tran") {
+		if (engine.mode !== "dc") {
 			const resistance = engine.integrate(this.state, this.#element.inductance);
 			engine.stamp(j, j, -resistance);
 			engine.stamp_rhs(j, engine.state0[this.state + 1] - resistance * current);
@@ -150,6 +150,11 @@ class Winding {
 		const voltage = engine.voltage(this.nodes[0]) - engine.voltage(this.nodes[1]);
 		const current = engine.solution[this.branch];
 		return { voltage: voltage, current: current, power: voltage * current, second: this.#element.resistance * current * current };
+	}
+
+	// The heat of its wire, a voltage in series with it (Devices.js, noise).
+	noise(engine) {
+		return [{ cause: "thermal", place: '', from: -1, to: this.branch, density: Noise.thermal(engine.temperature, this.#element.resistance), power: 0 }];
 	}
 }
 
@@ -229,6 +234,8 @@ class Rotor {
 	#direction = 0;
 	// The angle at the last accepted time point.
 	#accepted_angle = 0;
+	// How much it grew over the last accepted step.
+	#grown = 0;
 	// J / k², in farads; the friction and the brake, the weight and the detent torque, over k, in amperes.
 	#capacitance = 0;
 	#friction = 0;
@@ -248,6 +255,11 @@ class Rotor {
 	constructor(element) {
 		this.id = element.id;
 		this.#take_values(element);
+	}
+
+	// Its constant k, in V·s/rad: its unknown, in volts, over it is its speed.
+	get constant() {
+		return this.#element.constant;
 	}
 
 	// Whether what turns is a stepper's rotor, whose windings follow its angle: its pole pairs, 0 for one with brushes.
@@ -286,20 +298,16 @@ class Rotor {
 		rotor ask for it in every iteration.
 	*/
 	turn(engine) {
+		const constant = this.#element.constant;
 		if (engine.mode !== "tran") {
 			this.angle = this.#accepted_angle;
-			this.angle_slope = 0;
+			this.angle_slope = engine.mode === "ac" ? engine.sum / constant : 0;
 			return;
 		}
-		const speed = engine.solution[this.unknown];
-		const constant = this.#element.constant;
-		if (engine.order === 1) {
-			this.angle = this.#accepted_angle + engine.step * speed / constant;
-			this.angle_slope = engine.step / constant;
-			return;
-		}
-		this.angle = this.#accepted_angle + engine.step * (speed + engine.state1[this.state] / this.#capacitance) / 2 / constant;
-		this.angle_slope = engine.step / 2 / constant;
+		// Added up as its unknown is, in V·s.
+		const { growth, slope } = engine.accumulate(engine.solution[this.unknown], engine.state1[this.state] / this.#capacitance, this.#grown * constant);
+		this.angle = this.#accepted_angle + growth / constant;
+		this.angle_slope = slope / constant;
 	}
 
 	/*
@@ -309,7 +317,7 @@ class Rotor {
 	load(engine) {
 		const row = this.unknown;
 		const speed = engine.solution[row];
-		const transient = engine.mode === "tran";
+		const transient = engine.mode !== "dc";
 		engine.state0[this.state] = this.#capacitance * speed;
 		const conductance = transient ? engine.integrate(this.state, this.#capacitance) : 0;
 		const rate = transient ? engine.state0[this.state + 1] : 0;
@@ -363,6 +371,7 @@ class Rotor {
 		this.adrift = false;
 		this.angle = 0;
 		this.#accepted_angle = 0;
+		this.#grown = 0;
 	}
 
 	/*
@@ -419,6 +428,7 @@ class Rotor {
 	// A time point was accepted: the angle there, and whether it started, stopped or turned back, which makes it a breakpoint.
 	accept(engine) {
 		this.adrift = false;
+		this.#grown = this.angle - this.#accepted_angle;
 		this.#accepted_angle = this.angle;
 		if (!(this.#friction > 0)) return false;
 		if (this.#direction !== 0 && engine.solution[this.unknown] * this.#direction > 0) return false;

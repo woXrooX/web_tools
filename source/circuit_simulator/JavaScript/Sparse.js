@@ -147,13 +147,27 @@ class Sparse {
 		return out;
 	}
 
+	// left = rhs - A x, and sizes = |rhs| + |A| |x| (Matrix.js).
+	remainder(rhs, x, left, sizes) {
+		for (let row = 0; row < this.size; row++) {
+			left[row] = rhs[row];
+			sizes[row] = Math.abs(rhs[row]);
+		}
+		for (let column = 0; column < this.size; column++)
+			for (let slot = this.#starts[column]; slot < this.#starts[column + 1]; slot++) {
+				const term = this.values[slot] * x[column];
+				left[this.#rows[slot]] -= term;
+				sizes[this.#rows[slot]] += Math.abs(term);
+			}
+	}
+
 	/*
 		Solves A x = rhs into x. Returns null on success, or the unknown whose equations have no unique solution.
-		A is left unchanged. small: take small pivots that are real (Matrix.js).
+		A is left unchanged. small: take small pivots that are real (Matrix.js). again: A is as it was at the last solve, whose factors are used again (roadmap step 8.4: another right-hand side).
 	*/
-	solve(rhs, x, small = false) {
+	solve(rhs, x, small = false, again = false) {
 		if (this.#undetermined >= 0) return this.#undetermined;
-		if (!this.#factored || !this.#refactor()) {
+		if (!this.#factored || (!again && !this.#refactor())) {
 			const singular = this.#factor(small);
 			if (singular !== null) return singular;
 		}
@@ -175,6 +189,11 @@ class Sparse {
 		for (let row = 0; row < size; row++)
 			if (!Number.isFinite(x[row])) return row;
 		return null;
+	}
+
+	// Its pattern in compressed columns, whose slots values shares: column j's entries are starts[j] to starts[j + 1] - 1, their rows in rows.
+	get pattern() {
+		return { starts: this.#starts, rows: this.#rows };
 	}
 
 	/*

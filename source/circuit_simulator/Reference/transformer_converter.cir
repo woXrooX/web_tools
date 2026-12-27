@@ -1,0 +1,54 @@
+* A push-pull converter: 5 V on the middle of a 78615/1C's primary, whose ends two BS170 pull down in turn, and two 1N4148 on its secondary into 1 uF and 1 k
+V1 1 0 DC 5
+V2 2 0 DC 0 PULSE(0 5 50n 20n 20n 1.86u 4u)
+V3 3 0 DC 0 PULSE(0 5 2.05u 20n 20n 1.86u 4u)
+XQ1 4 2 0 BS170
+XQ2 5 3 0 BS170
+XT1 4 1 5 7 0 6 T78615
+D1 8 6 D1N4148
+D2 8 7 D1N4148
+R2 8 6 5.827E+9
+R3 8 7 5.827E+9
+C1 8 0 1u
+R1 8 0 1k
+* Murata Power Solutions 78615/1C, from its datasheet's numbers (JavaScript/Models.js)
+.subckt T78615 1 2 3 4 5 6
+.param LPRI=2m LLEAK=16u CWW=16p RDC=0.6
+.param KPS={sqrt(1 - LLEAK / LPRI)}
+RP1 1 11 {RDC / 2}
+LP1 11 2 {LPRI / 4}
+RP2 2 12 {RDC / 2}
+LP2 12 3 {LPRI / 4}
+RS1 6 13 {RDC / 2}
+LS1 13 5 {LPRI / 4}
+RS2 5 14 {RDC / 2}
+LS2 14 4 {LPRI / 4}
+KP LP1 LP2 1
+KS LS1 LS2 1
+K11 LP1 LS1 {KPS}
+K12 LP1 LS2 {KPS}
+K21 LP2 LS1 {KPS}
+K22 LP2 LS2 {KPS}
+CW1 1 6 {CWW / 2}
+CW2 3 4 {CWW / 2}
+.ends
+* Diodes Incorporated (Zetex) BS170P, SPICE model v1.1 (JavaScript/Models.js)
+.subckt BS170 D G S
+M1 D IN S S MOS
+RG G IN 270
+RL D S 1.2E8
+C1 IN S 28E-12
+C2 D IN 3E-12
+D1 S D BODY
+.model MOS NMOS(VTO=1.824 RS=1.572 RD=1.436 IS=1E-15 KP=.1233 CBD=35E-12 PB=1)
+.model BODY D(IS=5E-12 RS=.768)
+.ends
+* Nexperia 1N4148 (JavaScript/Models.js), whose resistor across it is R2 and R3
+.model D1N4148 D(IS=4.352E-9 N=1.906 BV=110 IBV=0.0001 RS=0.6458 CJO=7.048E-13 VJ=0.869 M=0.03 FC=0.5 TT=3.48E-9)
+.options reltol=1e-4 vntol=1e-7 abstol=1e-13 chgtol=1e-14 gmin=1e-12 trtol=7 temp=27 tnom=27
+.tran 10n 40u 0 10n
+.control
+run
+wrdata out.txt v(4) v(6) v(8) i(V1)
+.endc
+.end

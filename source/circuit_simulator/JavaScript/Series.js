@@ -11,7 +11,7 @@
 	rules value by value; the values were also checked against Vishay's table of standard values (REFERENCES).
 	Table 3 of IEC 60063:2015 recommends a series for each tolerance: E6 for ±20 %, E12 ±10 %, E24 ±5 %, E48 ±2 %, E96
 	±1 %, E192 tighter than ±1 %. The tool shows that tolerance with the series; the simulation uses the value
-	exactly and models no tolerance.
+	exactly, but for the runs with tolerances of roadmap step 8.2 (Tolerances.js), which take each part's own.
 	A series value is the double nearest its decimal value (Number("47e2")), the same double that a typed 4.7k or 4k7
 	reads as (Units.read), so membership and steps compare doubles exactly, with no tolerance. Values are positive.
 */

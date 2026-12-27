@@ -9,6 +9,9 @@
 
 	What a damaged part does then is not modeled, and the interface says so (note): it may open, short or drift, and its datasheet does not say which,
 	so it goes on as its model says. Damage is not part of the circuit's file: a circuit opens with new parts.
+
+	A limit that leaves its part's model (roadmap step 8.5; leaves in Parts.limits), as the flux at which a transformer's core saturates, damages nothing. The part goes on as its model says
+	too, but from then on a real one would not do the same, and the interface says so until the circuit starts again, or the part is another (left).
 */
 class Damage {
 	/////////////////////////// Static
@@ -16,11 +19,14 @@ class Damage {
 	/////////// Variables
 
 	static note = "What a damaged part does is not modeled: it goes on as its model says.";
+	static left_title = "Past where its model holds";
 
 	// The damaged parts: Map(id -> { identity, text, time }), text why, one sentence, time when, in circuit time, or null for one that was so from the start.
 	static #parts = new Map();
 	// What was passed while the circuit was paused at its operating point, in the same shape.
 	static #waiting = new Map();
+	// The parts that have left their models since the circuit started, in the same shape.
+	static #left = new Map();
 
 
 	/////////// APIs
@@ -29,20 +35,29 @@ class Damage {
 	static clear() {
 		this.#parts = new Map();
 		this.#waiting = new Map();
+		this.#left = new Map();
 	}
 
 	/*
 		Takes what a snapshot says was passed: [{ part, index, value, time, steady }]. running: whether the circuit was on; else they wait (run).
-		Whether a part is damaged by it that was not.
+		Whether a part is damaged by it, or has left its model, that was not or had not.
 	*/
 	static take(compiled, passed, running) {
 		let changed = false;
 		for (const { part: id, index, value, time, steady } of passed) {
 			const part = compiled.whole.simulated.get(id);
 			const limit = part ? Parts.limits(part)[index] : null;
-			if (!limit || this.#parts.has(id)) continue;
+			if (!limit) continue;
+			const entry = { identity: this.#identity(part), text: Parts.damage_text(limit, value, steady), time: steady ? null : time };
+			if (limit.leaves) {
+				if (this.#left.has(id)) continue;
+				this.#left.set(id, entry);
+				changed = true;
+				continue;
+			}
+			if (this.#parts.has(id)) continue;
 			const list = running ? this.#parts : this.#waiting;
-			if (!list.has(id)) list.set(id, { identity: this.#identity(part), text: Parts.damage_text(limit, value, steady), time: steady ? null : time });
+			if (!list.has(id)) list.set(id, entry);
 			changed = changed || running;
 		}
 		return changed;
@@ -60,15 +75,16 @@ class Damage {
 		return changed;
 	}
 
-	// The circuit is loaded again: what waited is worked out afresh.
+	// The circuit is loaded again: what waited is worked out afresh, and every part starts inside its model.
 	static reload() {
 		this.#waiting = new Map();
+		this.#left = new Map();
 	}
 
 	// After an edit: drops the parts that are gone or are another part now (see the header). Whether there were any: their ratings are then to be watched again.
 	static sync(compiled) {
 		let changed = false;
-		for (const list of [this.#parts, this.#waiting]) {
+		for (const list of [this.#parts, this.#waiting, this.#left]) {
 			for (const [id, entry] of Array.from(list)) {
 				if (this.#same(compiled, id, entry)) continue;
 				list.delete(id);
@@ -95,13 +111,26 @@ class Damage {
 
 	// Why a part is damaged, and when: "Its power averaged 2 W over 5 s, past its absolute maximum of 1.56 W (…). That was at t = 5.01 s." null for one that is not.
 	static text(id) {
-		const entry = this.#parts.get(id);
-		if (!entry) return null;
-		return entry.text + (entry.time === null ? '' : " That was at t = " + Units.readout(entry.time, "second", 4) + '.');
+		return this.#told(this.#parts.get(id));
+	}
+
+	// The parts that have left their models, in the order they did.
+	static left() {
+		return Array.from(this.#left.keys());
+	}
+
+	// How one did, and when; null for one that has not.
+	static left_text(id) {
+		return this.#told(this.#left.get(id));
 	}
 
 
 	/////////// Helpers
+
+	static #told(entry) {
+		if (!entry) return null;
+		return entry.text + (entry.time === null ? '' : " That was at t = " + Units.readout(entry.time, "second", 4) + '.');
+	}
 
 	static #same(compiled, id, entry) {
 		const part = compiled.whole.simulated.get(id);

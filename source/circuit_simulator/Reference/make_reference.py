@@ -12,8 +12,15 @@ A DC sweep netlist (roadmap steps 3.3 and 3.4) ends with "wrdata out.txt <vector
 point is kept as ngspice wrote it, 13 significant digits, with the swept value, for one source or temperature or
 for two, the first inside the second (".dc V1 0 3 0.05 temp -40 85 25"): its rows run through the inner values once
 for each outer one.
+A frequency response netlist (".ac", roadmap step 8.1) ends with "wrdata out.txt <vectors>" after "set numdgt=12": every
+vector is kept as ngspice wrote it, its real and its imaginary part at each frequency, 13 significant digits.
+A noise netlist (".noise", roadmap step 8.4) ends with "wrdata out.txt onoise_spectrum inoise_spectrum" from its first plot and "print
+all" from its second, whose totals over the range, each source's own too, are kept where they are not 0. All in V or A, or for each √Hz.
+A netlist with "fourier <frequency> <vectors>" (roadmap step 8.3) in its .control section keeps what ngspice prints of the
+last period of each vector: the amplitudes and phases of its harmonics, from the mean on, 12 digits with "set numdgt=12".
 A netlist with "meas" lines (roadmap step 6.2) runs its own analyses in its .control section, and every name that it
 measures or prints is kept with the value that ngspice printed for it.
+The transients of with_gear (roadmap step 8.7) run a second time with method=gear among their options, which is kept under their name and _gear.
 The netlist text, the ngspice version line and the vectors go into Reference.js, so every reference states
 exactly what produced it (protocol: "VALIDATION").
 """
@@ -27,6 +34,7 @@ import sys
 import tempfile
 
 grid_points = 401
+with_gear = ["bjt_every_parameter", "bjt_switch", "cmos_switch", "diode_recovery", "line_clamped", "opamp_step", "rlc_ramp", "stepper_run", "tank", "timer_astable", "transformer_converter"]
 here = os.path.dirname(os.path.abspath(__file__))
 target = os.path.join(here, "..", "JavaScript", "Reference.js")
 
@@ -53,7 +61,9 @@ def version(binary):
 
 def run(binary, netlist):
 	with tempfile.TemporaryDirectory() as work:
-		result = subprocess.run([binary, "-b", netlist], cwd=work, capture_output=True, text=True)
+		with open(os.path.join(work, "netlist.cir"), 'w') as file:
+			file.write(netlist)
+		result = subprocess.run([binary, "-b", "netlist.cir"], cwd=work, capture_output=True, text=True)
 		if result.returncode != 0:
 			raise RuntimeError(netlist + ": ngspice failed\n" + result.stdout + result.stderr)
 		data = None
@@ -85,14 +95,18 @@ def main():
 		sys.exit(1)
 	binary = sys.argv[1]
 	references = {}
+	netlists = []
 	for name in sorted(os.listdir(here)):
 		if not name.endswith(".cir"):
 			continue
-		path = os.path.join(here, name)
-		with open(path) as file:
+		with open(os.path.join(here, name)) as file:
 			netlist = file.read()
 		key = name[:-4]
-		data, output = run(binary, path)
+		netlists.append((name, key, netlist))
+		if key in with_gear:
+			netlists.append((name, key + "_gear", re.sub(r"^\.options ", ".options method=gear ", netlist, count=1, flags=re.MULTILINE)))
+	for name, key, netlist in netlists:
+		data, output = run(binary, netlist)
 		sweep = re.search(r"^\.dc[ \t]+(\S+)[ \t]+(\S+)[ \t]+(\S+)[ \t]+(\S+)(?:[ \t]+(\S+)[ \t]+(\S+)[ \t]+(\S+)[ \t]+(\S+))?[ \t]*$", netlist, re.MULTILINE | re.IGNORECASE)
 		if sweep:
 			vectors = re.search(r"^wrdata\s+\S+\s+(.+)$", netlist, re.MULTILINE).group(1).split()
@@ -109,6 +123,33 @@ def main():
 			for position, vector in enumerate(vectors):
 				columns[vector] = [row[2 * position + 1] for row in data]
 			references[key] = {"analysis": "dc", "inner": inner, "outer": outer, "swept": [row[0] for row in data], "values": columns, "netlist": netlist}
+			continue
+		if re.search(r"^\.ac\s", netlist, re.MULTILINE | re.IGNORECASE):
+			vectors = re.search(r"^wrdata\s+\S+\s+(.+)$", netlist, re.MULTILINE).group(1).split()
+			# wrdata writes the frequency before the two parts of every vector.
+			columns = {}
+			for position, vector in enumerate(vectors):
+				columns[vector] = {"real": [row[3 * position + 1] for row in data], "imaginary": [row[3 * position + 2] for row in data]}
+			references[key] = {"analysis": "ac", "frequencies": [row[0] for row in data], "values": columns, "netlist": netlist}
+			continue
+		if re.search(r"^\.noise\s", netlist, re.MULTILINE | re.IGNORECASE):
+			# wrdata writes the frequency before each of the two.
+			totals = {}
+			for vector, value in re.findall(r"^([io]noise_total\S*)\s*=\s*(\S+)", output, re.MULTILINE):
+				if float(value):
+					totals[vector] = float(value)
+			references[key] = {"analysis": "noise", "frequencies": [row[0] for row in data], "values": {"onoise_spectrum": [row[1] for row in data], "inoise_spectrum": [row[3] for row in data]}, "totals": totals, "netlist": netlist}
+			continue
+		fourier = re.search(r"^fourier\s+(\S+)\s+(.+)$", netlist, re.MULTILINE | re.IGNORECASE)
+		if fourier:
+			transient = re.search(r"^\.tran\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)", netlist, re.MULTILINE | re.IGNORECASE)
+			columns = {}
+			for vector in fourier.group(2).split():
+				# "Fourier analysis for v(3):", its settings, and a row per harmonic: number, frequency, magnitude, phase and both by the first's.
+				told = output.lower().split("fourier analysis for " + vector.lower() + ':')[1].split("fourier analysis for ")[0]
+				rows = re.findall(r"^\s*(\d+)\s+(\S+)\s+(\S+)\s+(\S+)\s+\S+\s+\S+\s*$", told, re.MULTILINE)
+				columns[vector] = {"magnitude": [float(row[2]) for row in rows], "phase": [float(row[3]) for row in rows]}
+			references[key] = {"analysis": "fourier", "frequency": spice_number(fourier.group(1)), "stop": spice_number(transient.group(2)), "max_step": spice_number(transient.group(4)), "values": columns, "netlist": netlist}
 			continue
 		measured = re.findall(r"^meas\s+\S+\s+(\S+)", netlist, re.MULTILINE)
 		if measured:
@@ -147,7 +188,7 @@ def main():
 		"build": "ngspice-47 (git tag ngspice-47, commit a80f6e3e95d51534905b1f23410a951802666656), built from source with XSPICE, CIDER and OSDI disabled. One local build fix: without XSPICE, src/include/ngspice/optdefs.h lacks OPT_ENH_RSHUNT, which cktsopt.c names only to print a warning for the rshunt option; it is declared for the build. It does not touch any analysis.",
 		"constants": "ngspice-47 uses CODATA 2014 values (k = 1.38064852e-23 J/K, q = 1.6021766208e-19 C, src/include/ngspice/const.h). Its thermal voltage differs from the exact SI value by 3.4e-7 relative, far below every tolerance here.",
 		"resampling": "Transient vectors are resampled linearly onto " + str(grid_points) + " equal steps from 0 to TSTOP. TMAX is at most TSTOP / 1000.",
-		"sweeps": "DC sweeps are kept point for point, as ngspice wrote them with numdgt 12, with tolerances of RELTOL 1e-9, VNTOL 1e-12 V and ABSTOL 1e-15 A, so its points are converged far beyond the comparison: at SPICE's default RELTOL, ngspice's .dc points can sit 3e-4 of their value from the exact answer.",
+		"sweeps": "DC sweeps are kept point for point, as ngspice wrote them with numdgt 12, with tolerances of RELTOL 1e-9, VNTOL 1e-12 V and ABSTOL 1e-15 A, so its points are converged far beyond the comparison: at SPICE's default RELTOL, ngspice's .dc points can sit 3e-4 of their value from the exact answer. Frequency responses start from an operating point with the same tolerances.",
 		"generated": datetime.date.today().isoformat()
 	}
 	lines = []

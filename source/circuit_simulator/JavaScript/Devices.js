@@ -16,10 +16,14 @@
 	  kelvin) or else the circuit's (engine.temperature), from TNOM (engine.nominal_temperature), as ngspice's DEVtemp
 	  does. setup calls it, and the engine again when the circuit's temperature changes (Engine.set_temperature).
 	- sweep_start() and sweep_accept(), for a device that predicts its next DC sweep point (roadmap step 3.3: the diode, and the transistors).
-	- link(engine), for a device that reads another's current (roadmap step 4.2: F, H and a behavioral source) or works with another (a motor's winding with its rotor, step 4.9; a driver's half-bridge with its inputs, step 4.10): called after every device's setup, when the engine knows each one's branch (Engine.branch_of).
+	- link(engine), for a device that reads another's current (roadmap step 4.2: F, H and a behavioral source) or works with another (a motor's winding with its rotor, step 4.9; a driver's half-bridge with its inputs, step 4.10; two coupled inductors, step 8.5): called after every device's setup, when the engine knows each one's branch (Engine.branch_of).
 	- restart(), settle(engine, only_operate), event(engine, before) and accept(engine), for a device with a mechanical
 	  state (roadmap step 4.6: Contact and Coil; step 4.9: Rotor) or another that lasts (step 4.10: DriverInput): the start of a run,
 	  a DC solution found, a step solved and a step accepted. A probe reads a step before it is accepted, so measure goes by the solution.
+	- noise(engine), for a device with noise of its own (roadmap step 8.4): its sources of noise at the operating point just solved, each independent of the others,
+	  [{ cause, place, from, to, density, power }]: a current from the row from to the row to (engine.row) whose spectral density at a frequency f is density / f^power, in A²/Hz; or, from -1 to a branch's row, what
+	  is added to that branch's equation, there a voltage in V²/Hz. cause: "thermal", "shot" or "flicker" (Noise.js, which has their laws and what is left out). place: which part of the device it is in, in words,
+	  or '' where there is only one. A device without it adds none.
 	The engine's helpers (stamp, integrate, voltage) are described in Engine.js.
 */
 
@@ -95,6 +99,10 @@ class Resistor {
 		const current = voltage * this.conductance;
 		return { voltage: voltage, current: current, power: voltage * current };
 	}
+
+	noise(engine) {
+		return [{ cause: "thermal", place: '', from: engine.row(this.nodes[0]), to: engine.row(this.nodes[1]), density: Noise.thermal(this.#own === null ? engine.temperature : this.#own, this.conductance), power: 0 }];
+	}
 }
 
 /*
@@ -155,6 +163,11 @@ class Track {
 		const current = engine.solution[this.branch];
 		return { voltage: voltage, current: current, power: voltage * current };
 	}
+
+	// Its heat, a voltage in series with it.
+	noise(engine) {
+		return [{ cause: "thermal", place: '', from: -1, to: this.branch, density: Noise.thermal(engine.temperature, this.resistance), power: 0 }];
+	}
 }
 
 /*
@@ -189,7 +202,7 @@ class Capacitor {
 	load(engine) {
 		const voltage = engine.voltage(this.nodes[0]) - engine.voltage(this.nodes[1]);
 		engine.state0[this.state] = this.capacitance * voltage;
-		if (engine.mode !== "tran") return;
+		if (engine.mode === "dc") return;
 		const conductance = engine.integrate(this.state, this.capacitance);
 		const current = engine.state0[this.state + 1];
 		engine.stamp_conductance(this.nodes[0], this.nodes[1], conductance);
@@ -219,7 +232,7 @@ class Capacitor {
 
 /*
 	v = d(phi)/dt with flux linkage phi = L i, and the current as a branch unknown of the MNA system.
-	A short circuit at DC.
+	A short circuit at DC. What shares a core with it adds to its flux linkage (roadmap step 8.5, Mutual): phi = L i plus M times each other one's current.
 */
 class Inductor {
 	/////////////////////////// Object
@@ -232,6 +245,9 @@ class Inductor {
 	branch = 0;
 	state = 0;
 
+	// The inductors that share its flux, each with what couples them: [{ inductor, mutual }] (couple).
+	#coupled = [];
+
 
 	/////////// APIs
 
@@ -241,9 +257,18 @@ class Inductor {
 		this.inductance = element.inductance;
 	}
 
+	// Another inductor whose current adds to this one's flux linkage, by the inductance of a Mutual (Mutual.link).
+	couple(engine, inductor, mutual) {
+		this.#coupled.push({ inductor: inductor, mutual: mutual });
+		engine.reserve(this.branch, inductor.branch);
+		if (inductor.branch > this.branch) return;
+		// Where the coupling is 1, now or later in the run (#leader).
+		for (const node of inductor.nodes) engine.reserve(this.branch, engine.row(node));
+	}
+
 	setup(engine) {
 		this.branch = engine.add_branch();
-		this.state = engine.add_state();
+		this.state = engine.add_state("flux");
 		const a = engine.row(this.nodes[0]);
 		const b = engine.row(this.nodes[1]);
 		engine.reserve(a, this.branch);
@@ -263,13 +288,26 @@ class Inductor {
 		engine.stamp(j, a, 1);
 		engine.stamp(j, b, -1);
 		const current = engine.solution[j];
-		engine.state0[this.state] = this.inductance * current;
-		if (engine.mode !== "tran") return;
-		// Branch equation: v_a - v_b - v_L(i) = 0, with v_L linearized as R i + (v_L0 - R i0).
-		const resistance = engine.integrate(this.state, this.inductance);
-		const voltage = engine.state0[this.state + 1];
+		let flux = this.inductance * current;
+		for (const { inductor, mutual } of this.#coupled) flux += mutual.inductance * engine.solution[inductor.branch];
+		engine.state0[this.state] = flux;
+		const resistance = engine.mode === "dc" ? 0 : engine.integrate(this.state, this.inductance);
+		const leader = this.#leader();
+		if (leader) {
+			engine.stamp(j, engine.row(leader.inductor.nodes[0]), -leader.turns);
+			engine.stamp(j, engine.row(leader.inductor.nodes[1]), leader.turns);
+			return;
+		}
+		if (engine.mode === "dc") return;
+		// Branch equation: v_a - v_b - v_L(i) = 0, with v_L linearized as R i + (v_L0 - R i0), and one more R i for each current that shares its flux.
+		let constant = engine.state0[this.state + 1] - resistance * current;
 		engine.stamp(j, j, -resistance);
-		engine.stamp_rhs(j, voltage - resistance * current);
+		for (const { inductor, mutual } of this.#coupled) {
+			const shared = engine.companion(mutual.inductance);
+			engine.stamp(j, inductor.branch, -shared);
+			constant -= shared * engine.solution[inductor.branch];
+		}
+		engine.stamp_rhs(j, constant);
 	}
 
 	/*
@@ -283,10 +321,96 @@ class Inductor {
 		this.inductance = element.inductance;
 	}
 
+	// second: its flux linkage, in webers, which are volts times seconds.
 	measure(engine) {
 		const voltage = engine.voltage(this.nodes[0]) - engine.voltage(this.nodes[1]);
 		const current = engine.solution[this.branch];
-		return { voltage: voltage, current: current, power: voltage * current, flux: engine.accepted[this.state] };
+		return { voltage: voltage, current: current, power: voltage * current, second: engine.accepted[this.state] };
+	}
+
+
+	/////////// Helpers
+
+	/*
+		The first inductor of the netlist whose flux goes through this one whole, k = ±1, with this one's turns over its own, k √(L / L1); null when that is this one, or when there is none.
+		All of one flux goes through the turns of both, so this one's voltage is the other's times the turns, and that is its equation. From its own flux it would be the same but for rounding, of L i / h in
+		either one, which in steps of picoseconds is more than what their windings' resistances leave between them: Newton-Raphson would then find other currents in every iteration.
+		No core couples a third one with these two differently (Topology.js), so the first one is the same for all that share a flux.
+	*/
+	#leader() {
+		let leader = null;
+		for (const { inductor, mutual } of this.#coupled)
+			if (Math.abs(mutual.coupling) === 1 && inductor.branch < this.branch && (leader === null || inductor.branch < leader.inductor.branch)) leader = { inductor: inductor, turns: mutual.coupling * Math.sqrt(this.inductance / inductor.inductance) };
+		return leader;
+	}
+}
+
+/*
+	What two inductors on one core share (roadmap step 8.5), SPICE's K: a current in either makes a flux linkage in the other, M = k √(L1 L2) for each ampere:
+		φ1 = L1 i1 + M i2 and φ2 = M i1 + L2 i2, and each one's voltage is the rate of its own.
+	A dot marks the first node of each: currents into both dots add their fluxes, and a voltage that rises at one rises at the other. k, the coupling, is from -1
+	to 1: 1 where all the flux of one goes through the other, negative where the second's dot is at its other end.
+	Netlist element: { id, kind: "mutual", nodes: [], inductors: [id, id], coupling }. More than two inductors on one core have one for each pair of them;
+	a set of couplings that no core can have is refused before a run (Topology.js).
+	It has no terminals and takes no power: what one inductor gives, the other has, and their voltages say it.
+*/
+class Mutual {
+	/////////////////////////// Object
+
+	/////////// Variables
+
+	id = '';
+	nodes = null;
+	coupling = 0;
+
+	#element = null;
+	#first = null;
+	#second = null;
+
+
+	/////////// APIs
+
+	constructor(element) {
+		this.id = element.id;
+		this.nodes = element.nodes;
+		this.coupling = element.coupling;
+		this.#element = element;
+	}
+
+	setup() {}
+
+	// Once every device has its unknowns: both inductors, each of whose currents enters the other's equation.
+	link(engine) {
+		const found = [];
+		for (const id of this.#element.inductors) {
+			const inductor = engine.device(id);
+			if (!(inductor instanceof Inductor)) throw new Error(this.id + " couples " + id + ", which is no inductor.");
+			found.push(inductor);
+		}
+		[this.#first, this.#second] = found;
+		if (this.#first === this.#second) throw new Error(this.id + " couples " + this.#first.id + " with itself.");
+		this.#first.couple(engine, this.#second, this);
+		this.#second.couple(engine, this.#first, this);
+	}
+
+	// The mutual inductance M, in henries, by the inductances as they are now.
+	get inductance() {
+		return this.coupling * Math.sqrt(this.#first.inductance * this.#second.inductance);
+	}
+
+	// The inductors stamp it, each in its own equation.
+	load() {}
+
+	/*
+		Another coupling. Each inductor keeps its flux linkage, as when its inductance changes (Inductor.update), so both currents jump where nothing holds them. With a coupling of ±1 there is one flux for
+		both, which the first of them keeps.
+	*/
+	update(element) {
+		this.coupling = element.coupling;
+	}
+
+	measure() {
+		return { voltage: 0, current: 0, currents: [], power: 0 };
 	}
 }
 
@@ -416,6 +540,11 @@ class Source {
 		const voltage = engine.voltage(this.nodes[0]) - engine.voltage(this.nodes[1]);
 		const current = this.type === "voltage" ? engine.solution[this.branch] : Source.value(this.waveform, engine.time);
 		return { voltage: voltage, current: current, power: voltage * current };
+	}
+
+	// The heat of its output resistance, a voltage in series with it.
+	noise(engine) {
+		return this.resistance === null ? [] : [{ cause: "thermal", place: '', from: -1, to: this.branch, density: Noise.thermal(engine.temperature, this.resistance), power: 0 }];
 	}
 }
 
@@ -814,6 +943,11 @@ class Contact {
 		const current = engine.solution[this.branch];
 		return { voltage: voltage, current: current, power: voltage * current, second: this.touching(engine) ? 1 : 0 };
 	}
+
+	// The heat of the resistance it has now, a current beside it, as its equation is I = V / R.
+	noise(engine) {
+		return [{ cause: "thermal", place: '', from: -1, to: this.branch, density: Noise.thermal(engine.temperature, 1 / (this.touching(engine) ? this.#resistance : this.#insulation)), power: 0 }];
+	}
 }
 
 /*
@@ -918,7 +1052,7 @@ class Coil {
 		engine.stamp(j, j, -this.#element.resistance);
 		const current = engine.solution[j];
 		engine.state0[this.state] = inductance * current;
-		if (engine.mode !== "tran") return;
+		if (engine.mode === "dc") return;
 		const resistance = engine.integrate(this.state, inductance);
 		engine.stamp(j, j, -resistance);
 		engine.stamp_rhs(j, engine.state0[this.state + 1] - resistance * current);
@@ -980,6 +1114,11 @@ class Coil {
 		const voltage = engine.voltage(this.nodes[0]) - engine.voltage(this.nodes[1]);
 		const current = engine.solution[this.branch];
 		return { voltage: voltage, current: current, power: voltage * current, second: this.arrived(engine) ? 1 : 0 };
+	}
+
+	// The heat of its wire, a voltage in series with it.
+	noise(engine) {
+		return [{ cause: "thermal", place: '', from: -1, to: this.branch, density: Noise.thermal(engine.temperature, this.#element.resistance), power: 0 }];
 	}
 
 
@@ -1116,6 +1255,9 @@ class Diode {
 	// How the junction capacitance's grading term follows temperature, per kelvin (diotemp.c, TLEVC 0: 400e-6).
 	static #capacitance_slope = 400e-6;
 
+	// A series resistance below this, in ohms, has its current as an unknown of its own, v = RS i. As a conductance, 1 MS for the 1 µΩ of a vendor's model, it would round what adds up at its nodes to a nanoampere, and a smaller current than that would never settle.
+	static #least_series = 1e-3;
+
 
 	/////////// APIs
 
@@ -1166,6 +1308,8 @@ class Diode {
 	#f3 = 0;
 	#depletion_limit = 0;
 	#series = 0;
+	// The unknown that is the current through RS where that is small (#least_series), or -1.
+	#branch = -1;
 	#voltage = 0;
 	#current = 0;
 	#conductance = 0;
@@ -1188,7 +1332,15 @@ class Diode {
 		this.#series = model.rs > 0 ? 1 / model.rs : 0;
 		this.state = engine.add_state();
 		this.temperature_update(engine);
-		if (model.rs > 0) engine.reserve_conductance(this.nodes[0], this.prime);
+		if (model.rs > 0 && model.rs < Diode.#least_series) {
+			this.#branch = engine.add_branch();
+			for (const node of [this.nodes[0], this.prime]) {
+				engine.reserve(engine.row(node), this.#branch);
+				engine.reserve(this.#branch, engine.row(node));
+			}
+			engine.reserve(this.#branch, this.#branch);
+		}
+		else if (model.rs > 0) engine.reserve_conductance(this.nodes[0], this.prime);
 		engine.reserve_conductance(this.prime, this.nodes[1]);
 	}
 
@@ -1326,7 +1478,7 @@ class Diode {
 		charge += model.tt * current;
 		capacitance += model.tt * conductance;
 		engine.state0[this.state] = charge;
-		if (engine.mode === "tran") {
+		if (engine.mode !== "dc") {
 			conductance += engine.integrate(this.state, capacitance);
 			current += engine.state0[this.state + 1];
 		}
@@ -1339,7 +1491,16 @@ class Diode {
 		this.#current = current;
 		this.#conductance = conductance;
 
-		if (model.rs > 0) engine.stamp_conductance(this.nodes[0], this.prime, this.#series);
+		if (this.#branch >= 0) {
+			const anode = engine.row(this.nodes[0]);
+			const inner = engine.row(this.prime);
+			engine.stamp(anode, this.#branch, 1);
+			engine.stamp(inner, this.#branch, -1);
+			engine.stamp(this.#branch, anode, 1);
+			engine.stamp(this.#branch, inner, -1);
+			engine.stamp(this.#branch, this.#branch, -model.rs);
+		}
+		else if (model.rs > 0) engine.stamp_conductance(this.nodes[0], this.prime, this.#series);
 		engine.stamp_conductance(this.prime, this.nodes[1], conductance);
 		engine.stamp_current(this.prime, this.nodes[1], current - conductance * voltage);
 	}
@@ -1348,9 +1509,22 @@ class Diode {
 		const voltage = engine.voltage(this.nodes[0]) - engine.voltage(this.nodes[1]);
 		const junction = engine.voltage(this.prime) - engine.voltage(this.nodes[1]);
 		let current;
-		if (this.model.rs > 0) current = (engine.voltage(this.nodes[0]) - engine.voltage(this.prime)) * this.#series;
+		if (this.#branch >= 0) current = engine.solution[this.#branch];
+		else if (this.model.rs > 0) current = (engine.voltage(this.nodes[0]) - engine.voltage(this.prime)) * this.#series;
 		else current = this.#current;
 		return { voltage: voltage, current: current, power: voltage * current, junction: junction };
+	}
+
+	// As ngspice-47's dionoise.c: the heat of RS, and the shot and flicker noise of the junction's current.
+	noise(engine) {
+		const inner = engine.row(this.prime);
+		const cathode = engine.row(this.nodes[1]);
+		const sources = [
+			{ cause: "shot", place: '', from: inner, to: cathode, density: Noise.shot(this.#current), power: 0 },
+			{ cause: "flicker", place: '', from: inner, to: cathode, density: Noise.flicker(this.model, this.#current), power: 1 }
+		];
+		if (this.model.rs > 0) sources.push({ cause: "thermal", place: "series resistance", from: engine.row(this.nodes[0]), to: inner, density: Noise.thermal(this.kelvin, this.#series), power: 0 });
+		return sources;
 	}
 
 
@@ -1673,6 +1847,9 @@ class Bjt {
 	#gmu = 0;
 	#gm = 0;
 	#go = 0;
+	// The conductance of RB where it is now, and its temperature in kelvin.
+	#gx = 0;
+	#kelvin = Physics.spice_temperature;
 	// The junction voltages at the last two points of a DC sweep, the last first.
 	#swept = [];
 
@@ -1742,6 +1919,7 @@ class Bjt {
 				f3: 1 - model.fc * (1 + grading)
 			};
 		};
+		this.#kelvin = kelvin;
 		this.#thermal = thermal;
 		this.#critical = thermal * Math.log(thermal / (Math.SQRT2 * saturation));
 		this.#at = {
@@ -1886,10 +2064,10 @@ class Bjt {
 		let geqbx = 0;
 		let cqbx = 0;
 		let geqcb = 0;
-		if (engine.mode === "tran") {
+		if (engine.mode !== "dc") {
 			gpi += engine.integrate(this.#state_be, model.tf * transport_slope + be.capacitance);
 			// The same formula's slope for the part of the charge that follows the base-collector voltage (CKTag[0]).
-			geqcb = cross * (engine.order === 1 ? 1 : 2) / engine.step;
+			geqcb = engine.companion(cross);
 			cb += engine.state0[this.#state_be + 1];
 			gmu += engine.integrate(this.#state_bc, model.tr * gbc + bc.capacitance);
 			cb += engine.state0[this.#state_bc + 1];
@@ -1912,6 +2090,7 @@ class Bjt {
 		this.#gmu = gmu;
 		this.#gm = gm;
 		this.#go = go;
+		this.#gx = gx;
 
 		const [collector, base, emitter] = this.nodes;
 		if (model.rc > 0) engine.stamp_conductance(collector, this.#collector, 1 / model.rc);
@@ -1950,6 +2129,21 @@ class Bjt {
 		const vce = engine.voltage(collector) - engine.voltage(emitter);
 		const vbe = engine.voltage(base) - engine.voltage(emitter);
 		return { voltage: vce, current: ic, second: ib, power: vce * ic + vbe * ib, currents: [ic, ib, -ic - ib], vbe: vbe, vbc: engine.voltage(base) - engine.voltage(collector) };
+	}
+
+	// As ngspice-47's bjtnoise.c: the heat of RC, RB as it is now, and RE; the shot noise of the collector's and the base's current; and the flicker noise of the base's.
+	noise(engine) {
+		const [collector, base, emitter] = this.nodes;
+		const { rc, rb, re } = this.model;
+		const inner = [engine.row(this.#collector), engine.row(this.#base), engine.row(this.#emitter)];
+		const sources = [
+			{ cause: "shot", place: "collector current", from: inner[0], to: inner[2], density: Noise.shot(this.#cc), power: 0 },
+			{ cause: "shot", place: "base current", from: inner[1], to: inner[2], density: Noise.shot(this.#cb), power: 0 },
+			{ cause: "flicker", place: '', from: inner[1], to: inner[2], density: Noise.flicker(this.model, this.#cb), power: 1 }
+		];
+		for (const [place, node, at, conductance] of [["collector resistance", collector, inner[0], rc > 0 ? 1 / rc : 0], ["base resistance", base, inner[1], rb > 0 ? this.#gx : 0], ["emitter resistance", emitter, inner[2], re > 0 ? 1 / re : 0]])
+			if (conductance > 0) sources.push({ cause: "thermal", place: place, from: engine.row(node), to: at, density: Noise.thermal(this.#kelvin, conductance), power: 0 });
+		return sources;
 	}
 
 
@@ -2128,6 +2322,7 @@ class Mosfet {
 	#gmbs = 0;
 	#gbd = 0;
 	#gbs = 0;
+	#kelvin = Physics.spice_temperature;
 	#swept = [];
 
 
@@ -2189,6 +2384,7 @@ class Mosfet {
 		const potential = fact2 * pbo + pbfact;
 		const scale = (1 + model.mj * (Mosfet.#capacitance_slope * (kelvin - reference) - (potential - pbo) / pbo)) / (1 + model.mj * (Mosfet.#capacitance_slope * (nominal - reference) - (model.pb - pbo) / pbo));
 		const log_fc = Math.log(1 - model.fc);
+		this.#kelvin = kelvin;
 		this.#thermal = thermal;
 		this.#critical = thermal * Math.log(thermal / (Math.SQRT2 * saturation));
 		this.#at = {
@@ -2313,7 +2509,7 @@ class Mosfet {
 		let gbs = to_source.conductance;
 		let cbd = to_drain.current;
 		let cbs = to_source.current;
-		if (engine.mode === "tran") {
+		if (engine.mode !== "dc") {
 			gbd += engine.integrate(this.#state_bd, charge_bd.capacitance);
 			gbs += engine.integrate(this.#state_bs, charge_bs.capacitance);
 			cbd += engine.state0[this.#state_bd + 1];
@@ -2373,6 +2569,36 @@ class Mosfet {
 		return { voltage: vds, current: id, second: ig, power: vds * id + vgs * ig + vbs * ib, currents: [id, ig, -id - ig - ib, ib], vgs: vgs };
 	}
 
+	/*
+		As ngspice-47's mos1noi.c, with its NLEV: the heat of RD and RS; that of the channel, 4 k T (2/3) g_m, which holds in saturation, or with NLEV 3
+		(8/3) k T GDSNOI β (V_GS − V_TH) (1 + a + a²) / (1 + a), a = 1 − V_DS / V_DSAT, or 0 in saturation, which holds in both regions (in its linear region a channel has more than the first one says, up to
+		4 k T g_ds at V_DS = 0, where the first one has none: SPICE's default all the same); and the channel's flicker noise:
+		KF I_D^AF / (f C_ox L²) with NLEV 0, KF I_D^AF / (f C_ox W L) with 1, KF g_m² / (f^AF C_ox W L) with 2, the default, and 3. L is the channel's, less LD twice; without TOX, C_ox is that of 0.1 µm.
+	*/
+	noise(engine) {
+		const { rd, rs, w, l, ld, tox, kf, af, nlev, gdsnoi } = this.model;
+		const drain = engine.row(this.#drain);
+		const source = engine.row(this.#source);
+		const length = l - 2 * ld;
+		const oxide = Mosfet.#oxide_permittivity / (tox || 1e-7);
+		const gm = Math.abs(this.#gm);
+		let channel = 2 / 3 * gm;
+		if (nlev === 3) {
+			const across = Math.abs(this.#vds);
+			const overdrive = (this.#vds >= 0 ? this.#vgs : this.#vgs - this.#vds) - this.#threshold;
+			const share = overdrive > across ? 1 - across / overdrive : 0;
+			channel = overdrive > 0 ? 2 / 3 * this.#at.beta * overdrive * (1 + share + share * share) / (1 + share) * gdsnoi : 0;
+		}
+		const flicker = nlev < 2 ? kf * Math.pow(Math.abs(this.#cd), af) / (oxide * length * (nlev === 0 ? length : w)) : kf * gm * gm / (oxide * w * length);
+		const sources = [
+			{ cause: "thermal", place: "channel", from: drain, to: source, density: Noise.thermal(this.#kelvin, channel), power: 0 },
+			{ cause: "flicker", place: '', from: drain, to: source, density: flicker, power: nlev < 2 ? 1 : af }
+		];
+		if (rd > 0) sources.push({ cause: "thermal", place: "drain resistance", from: engine.row(this.nodes[0]), to: drain, density: Noise.thermal(this.#kelvin, 1 / rd), power: 0 });
+		if (rs > 0) sources.push({ cause: "thermal", place: "source resistance", from: engine.row(this.nodes[2]), to: source, density: Noise.thermal(this.#kelvin, 1 / rs), power: 0 });
+		return sources;
+	}
+
 
 	/////////// Helpers
 
@@ -2414,7 +2640,7 @@ class Mosfet {
 			const slot = this.#state_gate + 2 * place;
 			const part = parts[place];
 			engine.state0[slot] = part.charge;
-			if (engine.mode !== "tran") continue;
+			if (engine.mode === "dc") continue;
 			const rate = engine.integrate(slot, 1);
 			const [by_gate, by_drain, by_bulk] = part.slopes;
 			this.#stamp_flow(engine, nodes[place], this.#source, state.low, rate * by_gate, rate * by_drain, rate * by_bulk, state.high);

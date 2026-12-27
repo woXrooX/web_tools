@@ -230,15 +230,9 @@ class Scope {
 		return this.#elements.window ? this.#elements.window.textContent : '';
 	}
 
-	/*
-		A trace's tolerance (Waveform.resolution), in its unit: a thousandth of the solver's relative tolerance, and its
-		floor for the unit: vntol for volts, abstol for amperes, their product for watts, as the engine's own power check
-		has it.
-	*/
+	// A trace's tolerance (Waveform.resolution), in its unit, by the solver's present ones.
 	static tolerance(unit) {
-		const tolerances = this.tolerances;
-		const floors = { volt: tolerances.vntol, ampere: tolerances.abstol, watt: tolerances.vntol * tolerances.abstol };
-		return { relative: tolerances.reltol / 1000, absolute: floors[unit] || 0 };
+		return Waveform.tolerance(unit, this.tolerances);
 	}
 
 

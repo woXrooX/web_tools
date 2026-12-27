@@ -1,0 +1,22 @@
+* A joule thief: 1.6 V behind 0.214 ohm, 100 uH and 100 uH coupled by -0.99, a 2N3904 and a white LED; the battery comes on after 1 us
+V1 1 0 DC 0 PULSE(0 1.6 1u 1u 1u 1 2)
+R1 1 2 0.214
+C1 2 0 1u
+R2 2 3 10k
+R3 3 4 0.1
+L2 4 5 100u
+R4 2 6 0.1
+L1 6 7 100u
+K1 L1 L2 -0.99
+Q1 7 5 0 Q2N3904
+D1 7 0 DW
+* Fairchild Semiconductor 2N3904 and Wurth Elektronik 150060WS75000 (JavaScript/Models.js)
+.model Q2N3904 NPN(IS=6.734E-15 XTI=3 EG=1.11 VAF=74.03 BF=416.4 NE=1.259 ISE=6.734E-15 IKF=66.78E-3 XTB=1.5 BR=0.7371 NC=2 ISC=0 IKR=0 RC=1 CJC=3.638E-12 MJC=0.3085 VJC=0.75 FC=0.5 CJE=4.493E-12 MJE=0.2593 VJE=0.75 TR=239.5E-9 TF=301.2E-12 ITF=0.4 VTF=4 XTF=2 RB=10)
+.model DW D(IS=10E-21 N=2.5054 RS=4.2562 IKF=0.27327 CJO=1E-12 M=0.3333 VJ=0.75 BV=5 IBV=1E-6 TT=5E-9)
+.options reltol=1e-4 vntol=1e-7 abstol=1e-13 chgtol=1e-14 gmin=1e-12 trtol=7 temp=27 tnom=27
+.tran 5n 20u 0 5n
+.control
+run
+wrdata out.txt v(7) v(5) i(V1)
+.endc
+.end

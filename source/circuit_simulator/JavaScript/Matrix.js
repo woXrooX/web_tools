@@ -76,6 +76,21 @@ class Matrix {
 		return out;
 	}
 
+	// What x leaves of each equation, left = rhs - A x, and how large the terms are that it is the sum of, sizes = |rhs| + |A| |x|.
+	remainder(rhs, x, left, sizes) {
+		const size = this.size;
+		for (let row = 0; row < size; row++) {
+			left[row] = rhs[row];
+			sizes[row] = Math.abs(rhs[row]);
+			const base = row * size;
+			for (let column = 0; column < size; column++) {
+				const term = this.values[base + column] * x[column];
+				left[row] -= term;
+				sizes[row] += Math.abs(term);
+			}
+		}
+	}
+
 	/*
 		Solves A x = rhs into x. Returns null on success, or the index of the unknown whose pivot was too small
 		(the equations have no unique solution there). A is left unchanged. small: take small pivots that are real (see

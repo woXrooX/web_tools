@@ -6,13 +6,13 @@
 	card(model) gives the parameters of a .model line as Devices.js takes them, refusing any that would change its
 	behavior and is not modeled. flatten(library, name, options) turns a subcircuit into netlist elements (Engine.js).
 	Whatever this file does not read, it refuses with the line and the reason; it never guesses, and never drops a line
-	that matters. What a file says that changes nothing here (noise, a maker's name) is left out with a note.
+	that matters. What a file says that changes nothing here (a maker's name) is left out with a note.
 	Each .model and each subcircuit is judged when it is used, so one part this tool cannot simulate does not keep the
 	others of its file from loading; a file that is encrypted, or has a line of no known kind, is refused whole.
 
 	The subset: .model (D, NPN, PNP, NMOS, PMOS, PSpice's VSWITCH), .subckt and .ends, with parameters and subcircuits inside
 	subcircuits, .param, {expressions} and 'expressions' (Expression.js), + continuation lines, * and ; comments, and
-	$ comments after a space, as ngspice has them. In a subcircuit: R, C, L, V and I (DC), D, Q, E, F, G and H (with
+	$ comments after a space, as ngspice has them. In a subcircuit: R, C, L, K, T, V and I (DC), D, Q, E, F, G and H (with
 	POLY, and VALUE= or V= or I= for E and G), B, S (a PSpice VSWITCH), M (level 1, its bulk on its source, with W and L),
 	and X.
 
@@ -21,7 +21,7 @@
 	- ^: an exclusive or in LTspice, a power elsewhere. Refused in a file read as LTspice's.
 	- POLY(1) with one coefficient: the constant term in some SPICEs, the gain in others. Refused.
 	- IBV left out where BV is given: 1 mA in ngspice, 1e-10 A in PSpice and LTspice. ngspice's is taken, with a note.
-	- TABLE, LAPLACE, AKO models and DEV or LOT tolerances: PSpice's own. Refused.
+	- TABLE, LAPLACE, AKO models, DEV or LOT tolerances and a core's model after a K: PSpice's own. Refused.
 
 	A flattened element's id is its path: X1.D2 is D2 inside X1. Its nodes are the pins' (options.nodes) or a path too,
 	as text, which Circuit.compile replaces by a number; node 0 is ground everywhere, as in SPICE.
@@ -35,14 +35,14 @@ class Spice {
 
 	// The parameters of each kind of model that Devices.js takes, by SPICE's name for each: the key it goes by here.
 	static #known = {
-		d: { ikf: "ikf", ik: "ikf", is: "is", js: "is", n: 'n', rs: "rs", cjo: "cjo", cj0: "cjo", cj: "cjo", vj: "vj", pb: "vj", m: 'm', mj: 'm', fc: "fc", tt: "tt", bv: "bv", ibv: "ibv", eg: "eg", xti: "xti", tcv: "tcv", tnom: "tnom", tref: "tnom", t_measured: "tnom" },
-		bjt: { is: "is", bf: "bf", nf: "nf", vaf: "vaf", va: "vaf", ikf: "ikf", ik: "ikf", ise: "ise", ne: "ne", br: "br", nr: "nr", var: "var", vb: "var", ikr: "ikr", isc: "isc", nc: "nc", rb: "rb", irb: "irb", rbm: "rbm", re: "re", rc: "rc", cje: "cje", vje: "vje", pe: "vje", mje: "mje", me: "mje", tf: "tf", xtf: "xtf", vtf: "vtf", itf: "itf", cjc: "cjc", vjc: "vjc", pc: "vjc", mjc: "mjc", mc: "mjc", xcjc: "xcjc", tr: "tr", xtb: "xtb", eg: "eg", xti: "xti", fc: "fc", nk: "nk", nkf: "nk", tnom: "tnom", tref: "tnom", t_measured: "tnom" },
-		mos: { vto: "vto", vt0: "vto", kp: "kp", gamma: "gamma", phi: "phi", lambda: "lambda", rd: "rd", rs: "rs", cbd: "cbd", cbs: "cbs", is: "is", pb: "pb", cgso: "cgso", cgdo: "cgdo", cgbo: "cgbo", mj: "mj", tox: "tox", ld: "ld", u0: "uo", uo: "uo", fc: "fc", tnom: "tnom" },
+		d: { kf: "kf", af: "af", ikf: "ikf", ik: "ikf", is: "is", js: "is", n: 'n', rs: "rs", cjo: "cjo", cj0: "cjo", cj: "cjo", vj: "vj", pb: "vj", m: 'm', mj: 'm', fc: "fc", tt: "tt", bv: "bv", ibv: "ibv", eg: "eg", xti: "xti", tcv: "tcv", tnom: "tnom", tref: "tnom", t_measured: "tnom" },
+		bjt: { kf: "kf", af: "af", is: "is", bf: "bf", nf: "nf", vaf: "vaf", va: "vaf", ikf: "ikf", ik: "ikf", ise: "ise", ne: "ne", br: "br", nr: "nr", var: "var", vb: "var", ikr: "ikr", isc: "isc", nc: "nc", rb: "rb", irb: "irb", rbm: "rbm", re: "re", rc: "rc", cje: "cje", vje: "vje", pe: "vje", mje: "mje", me: "mje", tf: "tf", xtf: "xtf", vtf: "vtf", itf: "itf", cjc: "cjc", vjc: "vjc", pc: "vjc", mjc: "mjc", mc: "mjc", xcjc: "xcjc", tr: "tr", xtb: "xtb", eg: "eg", xti: "xti", fc: "fc", nk: "nk", nkf: "nk", tnom: "tnom", tref: "tnom", t_measured: "tnom" },
+		mos: { kf: "kf", af: "af", nlev: "nlev", gdsnoi: "gdsnoi", vto: "vto", vt0: "vto", kp: "kp", gamma: "gamma", phi: "phi", lambda: "lambda", rd: "rd", rs: "rs", cbd: "cbd", cbs: "cbs", is: "is", pb: "pb", cgso: "cgso", cgdo: "cgdo", cgbo: "cgbo", mj: "mj", tox: "tox", ld: "ld", u0: "uo", uo: "uo", fc: "fc", tnom: "tnom" },
 		switch: { ron: "ron", roff: "roff", von: "von", voff: "voff" }
 	};
 
-	// Parameters that change nothing this tool computes, noise and a part's description among them: left out, with a note.
-	static #idle = { kf: "noise", af: "noise", kfn: "noise", mfg: "its maker", vceo: "a description", icrating: "a description", iave: "a description", vpk: "a description", type: "a description" };
+	// Parameters that change nothing this tool computes, a part's description among them: left out, with a note.
+	static #idle = { kfn: "how flicker noise splits between two noises", mfg: "its maker", vceo: "a description", icrating: "a description", iave: "a description", vpk: "a description", type: "a description" };
 
 	// Parameters that change nothing only at these values, SPICE's own defaults: any other is refused.
 	static #neutral = { ptf: 0, cjs: 0, ccs: 0, mjs: null, vjs: null, ps: null, ms: null, level: 1, area: 1, isr: 0, nbv: null, ikr: 0, tlev: 0, tlevc: 0, js: 0, cj: 0, cjsw: 0, rsh: 0, nss: null, tpg: null, mjsw: null };
@@ -116,6 +116,7 @@ class Spice {
 			if (!(values.ron > 0 && values.roff > 0) || values.von === values.voff) throw new Error("The model " + entry.name + " needs RON and ROFF above 0, and a VON that is not its VOFF.");
 			return { kind: "switch", model: values, notes: notes };
 		}
+		if (entry.kind === "mos" && model.kf > 0 && model.nlev === undefined) notes.push(entry.name + ": KF is given without NLEV. ngspice's default, 2, is taken for the formula of its flicker noise; another SPICE may start with another.");
 		model.type = entry.type;
 		return { kind: entry.kind === "mos" ? "mosfet" : "bjt", model: model, notes: notes };
 	}
@@ -369,6 +370,8 @@ class Spice {
 		if (letter === 'e' || letter === 'g') return this.#by_voltage(context, id, letter, words, text);
 		if (letter === 'f' || letter === 'h') return this.#by_current(context, id, letter, words);
 		if (letter === 'b') return this.#behavioral(context, id, words, text);
+		if (letter === 'k') return this.#coupling(context, id, words);
+		if (letter === 't') return this.#line(context, id, words);
 		if (letter === 'x') return this.#nested(context, id, words);
 		throw new Error(name + ": a part that starts with " + name[0].toUpperCase() + " is not read here.");
 	}
@@ -395,6 +398,48 @@ class Spice {
 		const kind = { r: "resistor", c: "capacitor", l: "inductor" }[letter];
 		const key = { r: "resistance", c: "capacitance", l: "inductance" }[letter];
 		context.result.elements.push(Object.assign({ id: id, kind: kind, nodes: nodes, [key]: value }, extra));
+	}
+
+	// K: inductors whose fields share flux (roadmap step 8.5), and by how much: K1 L1 L2 0.99. After more than two, the number is that of every pair, as in ngspice, whose names for the pairs they get: K1_1_2.
+	static #coupling(context, id, words) {
+		const name = words[0];
+		if (words.length < 4) throw new Error(name + " needs two inductors or more, then how well they are coupled.");
+		const coupling = this.#value(words[words.length - 1], context.scope, name + "'s coupling");
+		if (coupling === 0 || Math.abs(coupling) > 1) throw new Error(name + "'s coupling must be between −1 and 1 and not 0, not " + coupling + '.');
+		const inductors = [];
+		for (const word of words.slice(1, -1)) {
+			const inductor = this.#named(context, word);
+			if (!inductor || inductor[0].toLowerCase() !== 'l') throw new Error(name + " couples " + word + ", which is no inductor in the subcircuit.");
+			if (inductors.includes(context.id + '.' + inductor)) throw new Error(name + " couples " + word + " with itself.");
+			inductors.push(context.id + '.' + inductor);
+		}
+		for (let first = 0; first < inductors.length; first++)
+			for (let second = first + 1; second < inductors.length; second++) {
+				for (const element of context.result.elements)
+					if (element.kind === "mutual" && element.inductors.includes(inductors[first]) && element.inductors.includes(inductors[second])) throw new Error(name + " couples two inductors that " + element.id.slice(context.id.length + 1) + " already couples.");
+				context.result.elements.push({ id: inductors.length === 2 ? id : id + '_' + (first + 1) + '_' + (second + 1), kind: "mutual", nodes: [], inductors: [inductors[first], inductors[second]], coupling: coupling });
+			}
+	}
+
+	// T: a transmission line without losses (roadmap step 8.6), by its impedance Z0 and its delay TD, or by a frequency F at which it is NL wavelengths long, a quarter of one where NL is left out, as in ngspice (trasetup.c, tratemp.c).
+	static #line(context, id, words) {
+		const name = words[0];
+		const nodes = [];
+		for (const word of words.slice(1, 5))
+			if (!word.includes('=')) nodes.push(context.node(word));
+		if (nodes.length < 4) throw new Error(name + " needs four nodes, then Z0 and TD.");
+		const given = {};
+		for (const word of words.slice(5))
+			if (/^ic=/i.test(word)) throw new Error(name + "'s IC is not read. A run starts from the operating point.");
+		for (const [key, text] of this.#assignments(words.slice(5).join(' '))) {
+			const known = key === "zo" ? "z0" : key;
+			if (!["z0", "td", 'f', "nl"].includes(known)) throw new Error(name + "'s " + key + " is not read.");
+			given[known] = this.#value(text, context.scope, name + "'s " + key);
+			if (!(given[known] > 0)) throw new Error(name + "'s " + key + " must be above 0, not " + given[known] + '.');
+		}
+		if (given.z0 === undefined) throw new Error(name + " has no Z0.");
+		if (given.td === undefined && given.f === undefined) throw new Error(name + " needs TD, or F.");
+		context.result.elements.push({ id: id, kind: "line", nodes: nodes, impedance: given.z0, delay: given.td === undefined ? (given.nl === undefined ? 0.25 : given.nl) / given.f : given.td });
 	}
 
 	static #source(context, id, letter, words) {
@@ -522,15 +567,21 @@ class Spice {
 		context.result.elements.push({ id: id, kind: "controlled", output: output, input: "current", nodes: nodes, sense: this.#sensed(context, words[3]), gain: this.#value(words[4], context.scope, name + "'s gain") });
 	}
 
-	// The id of the voltage source, inductor or voltage-setting source whose current a part reads, as it is written in its own line, which may come later.
+	// The id of the voltage source, inductor or voltage-setting source whose current a part reads.
 	static #sensed(context, name) {
+		const word = this.#named(context, name);
+		if (word === null) throw new Error("There is no " + name + " whose current it could read.");
+		if (!/^[velh]/i.test(word)) throw new Error("I(" + name + ") is read only from a voltage source, an inductor, or a source that sets a voltage.");
+		return context.id + '.' + word;
+	}
+
+	// The name of another part of the same subcircuit as it is written in its own line, which may come later, or null.
+	static #named(context, name) {
 		for (const line of context.entry.items) {
 			const word = line.text.split(/\s+/)[0];
-			if (word.toLowerCase() !== name.toLowerCase()) continue;
-			if (!/^[velh]/i.test(word)) throw new Error("I(" + name + ") is read only from a voltage source, an inductor, or a source that sets a voltage.");
-			return context.id + '.' + word;
+			if (word.toLowerCase() === name.toLowerCase()) return word;
 		}
-		throw new Error("There is no " + name + " whose current it could read.");
+		return null;
 	}
 
 	// POLY(n), written with or without a space before its bracket: { count, rest }, or null.

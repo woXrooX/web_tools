@@ -1,0 +1,43 @@
+* Six MOSFETs, their noise by each formula (NLEV) that SPICE's level 1 has, their drains added up by resistors into one output
+* Up to 100 kHz: TOX gives them a gate charge, which ngspice does not conserve and this tool does (JavaScript/Devices.js, Mosfet)
+VDD 1 0 DC 5
+V1 2 0 DC 1.8 AC 1
+RD1 1 11 10k
+M1 11 2 0 0 N0 W=50U L=2U
+RD2 1 12 10k
+M2 12 2 0 0 N1 W=50U L=2U
+RD3 1 13 10k
+M3 13 2 0 0 N2 W=50U L=2U
+RD4 1 14 2k
+M4 14 2 0 0 N3 W=50U L=2U
+* In its linear region
+RD5 1 15 100k
+M5 15 2 0 0 N3 W=50U L=2U
+* A P-channel one, without TOX
+RD6 16 0 1k
+M6 16 2 1 1 P2 W=50U L=2U
+RS1 11 3 100k
+RS2 12 3 100k
+RS3 13 3 100k
+RS4 14 3 100k
+RS5 15 3 100k
+RS6 16 3 100k
+RO 3 0 100k
+CO 3 0 1n
+* No real parts: models with every parameter that the noise follows
+.model N0 NMOS(VTO=.8 KP=60U LAMBDA=.02 GAMMA=.5 PHI=.65 TOX=25N LD=.1U RD=20 RS=15 CBD=50F CBS=60F KF=1E-29 AF=1.1 NLEV=0)
+.model N1 NMOS(VTO=.8 KP=60U LAMBDA=.02 GAMMA=.5 PHI=.65 TOX=25N LD=.1U RD=20 RS=15 CBD=50F CBS=60F KF=1E-29 AF=1.1 NLEV=1)
+.model N2 NMOS(VTO=.8 KP=60U LAMBDA=.02 GAMMA=.5 PHI=.65 TOX=25N LD=.1U RD=20 RS=15 CBD=50F CBS=60F KF=1E-25 AF=1.1 NLEV=2)
+.model N3 NMOS(VTO=.8 KP=60U LAMBDA=.02 GAMMA=.5 PHI=.65 TOX=25N LD=.1U RD=20 RS=15 CBD=50F CBS=60F KF=1E-25 AF=1.1 NLEV=3 GDSNOI=1.2)
+.model P2 PMOS(VTO=-.9 KP=60U LAMBDA=.02 GAMMA=.5 PHI=.65 LD=.1U RD=20 RS=15 CBD=50F CBS=60F KF=1E-25 AF=1.1 NLEV=2)
+.options reltol=1e-9 vntol=1e-12 abstol=1e-15 chgtol=1e-14 gmin=1e-12 trtol=7 temp=27 tnom=27
+.noise v(3) V1 dec 10 1 100k 1
+.control
+set numdgt=12
+run
+setplot noise1
+wrdata out.txt onoise_spectrum inoise_spectrum
+setplot noise2
+print all
+.endc
+.end

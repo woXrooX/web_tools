@@ -34,6 +34,10 @@
 	Motors (roadmap steps 4.9 and 4.11): speeds in rpm, turns a minute, and angles in degrees, as datasheets give them, take
 	no prefix either, and no space comes before ° (SI Brochure, 5.4.3). Torques in N·m and moments of inertia in g·cm² (1e-7
 	kg·m²) take one: 4 mN·m; 1 kg·cm², which is 1000 g·cm². read takes both without their dots and with a plain 2 too: 4 mNm, 0.8 gcm2.
+	A frequency response (roadmap step 8.1) is in decibels, dB, which take no prefix either: 20 log10 of a ratio of two voltages, or of whatever two quantities the text beside it says.
+	The density of noise (roadmap step 8.4) is in V/√Hz, A/√Hz or, of a speed, rpm/√Hz: they are only written, never read.
+	A ratio (roadmap step 8.5; ratio), as how well two windings are coupled, has no unit and takes no prefix: 0.99, not 990 m.
+	How many there are of something (roadmap step 8.2; count), as points or runs, is read as any number, 1k too, and written out in full: 1000.
 	A number on a bus (roadmap step 6.3; word) takes none either and is written out in full, 65535 and not 65.535 k. read
 	takes it in decimal, in hexadecimal after 0x and in binary after 0b, as JavaScript writes them (ECMA-262, Numeric
 	Literals): 165, 0xA5, 0b10100101.
@@ -45,10 +49,10 @@ class Units {
 	/////////// Variables
 
 	// Symbols of the units this tool uses, by name.
-	static symbols = { ohm: 'Ω', farad: 'F', henry: 'H', volt: 'V', ampere: 'A', second: 's', hertz: "Hz", watt: 'W', kelvin: 'K', siemens: 'S', coulomb: 'C', joule: 'J', meter: 'm', percent: '%', celsius: "°C", ppm_per_kelvin: "ppm/K", ppm_per_kelvin_squared: "ppm/K²", newton_meter: "N·m", gram_square_centimeter: "g·cm²", rpm: "rpm", degree: '°', none: '', logic: '', word: '' };
+	static symbols = { ohm: 'Ω', farad: 'F', henry: 'H', volt: 'V', ampere: 'A', second: 's', hertz: "Hz", watt: 'W', kelvin: 'K', siemens: 'S', coulomb: 'C', joule: 'J', volt_second: "V·s", meter: 'm', percent: '%', celsius: "°C", ppm_per_kelvin: "ppm/K", ppm_per_kelvin_squared: "ppm/K²", newton_meter: "N·m", gram_square_centimeter: "g·cm²", rpm: "rpm", degree: '°', decibel: "dB", volt_density: "V/√Hz", ampere_density: "A/√Hz", rpm_density: "rpm/√Hz", none: '', count: '', logic: '', word: '' };
 
 	// Units that take no SI prefix (see the header): written as plain decimals.
-	static #plain = new Set(["percent", "celsius", "ppm_per_kelvin", "ppm_per_kelvin_squared", "rpm", "degree", "logic", "word"]);
+	static #plain = new Set(["percent", "celsius", "ppm_per_kelvin", "ppm_per_kelvin_squared", "rpm", "rpm_density", "degree", "decibel", "logic", "word", "ratio"]);
 
 	static #prefixes = [
 		{ symbol: 'Q', power: 30 },
@@ -98,11 +102,12 @@ class Units {
 		gram_square_centimeter: ["g·cm²", "g⋅cm²", "g*cm²", "gcm²", "g·cm^2", "g*cm^2", "gcm^2", "g·cm2", "g*cm2", "gcm2"],
 		rpm: ["rpm", "r/min"],
 		degree: ['°', "degrees", "deg"],
+		decibel: ["dB"],
 		none: []
 	};
 
 	// Each unit in words, for messages.
-	static #unit_names = { ohm: "ohms", farad: "farads", henry: "henries", volt: "volts", ampere: "amperes", second: "seconds", hertz: "hertz", watt: "watts", kelvin: "kelvins", siemens: "siemens", coulomb: "coulombs", meter: "meters", percent: "percent", celsius: "degrees Celsius", ppm_per_kelvin: "ppm per kelvin", ppm_per_kelvin_squared: "ppm per kelvin squared", newton_meter: "newton meters", gram_square_centimeter: "gram square centimeters", rpm: "turns per minute", degree: "degrees" };
+	static #unit_names = { ohm: "ohms", farad: "farads", henry: "henries", volt: "volts", ampere: "amperes", second: "seconds", hertz: "hertz", watt: "watts", kelvin: "kelvins", siemens: "siemens", coulomb: "coulombs", meter: "meters", percent: "percent", celsius: "degrees Celsius", ppm_per_kelvin: "ppm per kelvin", ppm_per_kelvin_squared: "ppm per kelvin squared", newton_meter: "newton meters", gram_square_centimeter: "gram square centimeters", rpm: "turns per minute", degree: "degrees", decibel: "decibels" };
 
 	// The space between a number and its unit: a narrow no-break space, as the SI Brochure puts a space there.
 	static #space = ' ';
@@ -151,6 +156,16 @@ class Units {
 		return this.read(text, unit).value;
 	}
 
+	// The unit of the root of a spectral density of what is in a unit.
+	static density(unit) {
+		return unit + "_density";
+	}
+
+	// The unit that a density is of, or a unit itself: what stands at an axis, whose title says that it is in each √Hz.
+	static whole(unit) {
+		return unit.replace(/_density$/, '');
+	}
+
 	// A unit in words, as messages and the format for AI (Spec.js) write it: "ohms" for ohm; '' for none.
 	static name(unit) {
 		return this.#unit_names[unit] || '';
@@ -165,7 +180,7 @@ class Units {
 	static exact(value, unit = "none") {
 		const symbol = this.symbols[unit] ?? '';
 		if (!Number.isFinite(value)) return String(value);
-		if (this.#plain.has(unit)) return this.#plain_text(String(value), unit);
+		if (this.#plain.has(unit) || unit === "count") return this.#plain_text(String(value), unit);
 		if (value === 0) return '0' + (symbol ? this.#space + symbol : '');
 		const [mantissa, exponent = '0'] = String(Math.abs(value)).split('e');
 		const [whole, fraction = ''] = mantissa.split('.');
@@ -191,15 +206,22 @@ class Units {
 		The space before the unit is a narrow no-break space: the SI Brochure puts a space between number and unit.
 	*/
 	static format(value, unit = "none", digits = 4) {
-		if (unit === "word") return String(value);
+		if (unit === "word" || unit === "count") return String(value);
 		if (this.#plain.has(unit)) return Number.isFinite(value) ? this.#plain_text(String(Number(value.toPrecision(digits))), unit) : String(value);
 		const parts = this.#split(value, digits);
 		if (!parts) return String(value);
 		return String(Number(parts.mantissa)) + ' ' + parts.prefix + (this.symbols[unit] ?? '');
 	}
 
+	// How many significant digits tell a value from another that is gap away from it: at least least, and at most 12. gap null: least.
+	static digits(value, gap, least) {
+		if (value === 0 || !(gap > 0)) return least;
+		return Math.min(12, Math.max(least, Math.ceil(Math.log10(Math.abs(value) / gap)) + 1));
+	}
+
 	// A computed value with exactly digits significant digits, trailing zeros kept, so live readouts keep their width. One of a unit without prefixes has all the digits before its point, and none below a millionth.
 	static readout(value, unit = "none", digits = 3) {
+		if (unit === "count") return Number.isFinite(value) ? String(value) : '–';
 		if (this.#plain.has(unit)) {
 			if (!Number.isFinite(value)) return '–';
 			const size = Math.abs(value);
@@ -334,6 +356,7 @@ class Units {
 		const rest = value.replace(/^[+-]?(\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/, '');
 		const other = this.#unit_of(rest) || this.#unit_of(rest.slice(1));
 		if (other && other !== unit) return rest + " is not this value's unit: " + this.#in_unit(unit);
+		if (unit === "ratio") return "This value has no unit and takes no SI prefix or code letter: write a number, as 0.5.";
 		return "A value in " + this.#unit_names[unit] + " takes no SI prefix or code letter: write a number, as 37.5.";
 	}
 

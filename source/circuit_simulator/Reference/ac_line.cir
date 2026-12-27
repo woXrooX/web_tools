@@ -1,0 +1,18 @@
+* Two lines: 50 ohm and 10 ns from 10 ohm to 22 pF and 1 kohm, then 75 ohm, 0.35 waves long at 50 MHz, to 100 nH and 30 ohm
+V1 1 0 DC 0 AC 1
+R1 1 2 10
+T1 2 0 3 0 Z0=50 TD=10n
+C1 3 0 22p
+R2 3 0 1k
+R3 3 4 33
+T2 4 0 5 0 Z0=75 F=50meg NL=0.35
+L1 5 6 100n
+R4 6 0 30
+.options reltol=1e-9 vntol=1e-12 abstol=1e-15 chgtol=1e-14 gmin=1e-12 trtol=7 temp=27 tnom=27
+.ac dec 40 1meg 1g
+.control
+set numdgt=12
+run
+wrdata out.txt v(2) v(3) v(5) i(V1)
+.endc
+.end

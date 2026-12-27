@@ -24,6 +24,12 @@
 	Mistakes (mistakes, roadmap step 5.3): a lead in no hole, two leads in one hole, a part whose leads one strip joins, the
 	two halves of a split rail used as if they were one, leads that do not reach. Each is reported, and what it does to the circuit is simulated as it is.
 
+	Wiring that is long for its signals (long, roadmap step 8.6). Every model here takes a net as one point, which holds while the circuit is small beside the waves on it. The usual limit is a tenth of the wavelength at
+	the highest frequency that matters, and in an edge that is 1 over the time it takes, whatever the clock's rate (B. Adamczyk, Basic EMC Rules, In Compliance Magazine, https://incompliancemag.com/basic-emc-rules/, after C. R.
+	Paul, Introduction to Electromagnetic Compatibility). Waves along a wire are slower than light, so the limit with the speed of light, taken here, is the most it can be: 30 mm for an edge of 1 ns. What drives a net by
+	itself is known (Parts.signals): a source, a generator, the output of a logic chip. What a transistor or an op-amp makes is not, nor what is left of an edge behind a resistor: there nothing is reported, and a resistor
+	in series at the driver is what takes in the waves that come back.
+
 	Parasitics (roadmap step 5.4), when the circuit's setting parasitics is on: each lead meets its strip through a
 	contact's resistance, and so does each end of a jumper; a rail has resistance along it; and neighbouring strips have a capacitance between them.
 	The numbers and their sources are in parasitics. A strip that nothing uses floats, so it hands a part of that
@@ -572,6 +578,47 @@ class Breadboard {
 	}
 
 	/*
+		The wiring that is longer than a tenth of the shortest wave on it (see the header), the worst of it for its signal first: [{ from, to, length, limit, edge, frequency, elements, digital }]. from: { part, id }, what drives it; to:
+		the id of the part, or of the jumper with an open end, that is farthest from it along strips and jumpers, from hole to hole; length and limit in meters; edge, in seconds, null for a sine; frequency, the highest that matters;
+		elements, the ids of both and of the jumpers between them; digital, whether a logic chip drives it. One for each piece of a net. wiring: wiring's result.
+	*/
+	static long(document, wiring) {
+		const found = [];
+		const drivers = this.#drivers(document, wiring);
+		if (!drivers.size) return found;
+		const { starts, lengths } = this.#ways(wiring, drivers);
+		for (const [piece, list] of drivers) {
+			let worst = null;
+			for (const { lead, signal } of list) {
+				const frequency = signal.edge ? 1 / signal.edge : signal.frequency;
+				const limit = Physics.speed_of_light / frequency / 10;
+				// All of the piece's metal end to end is no longer than that, so no way along it is.
+				if (lengths.get(piece) <= limit) continue;
+				const way = this.#farthest(starts.get(lead));
+				if (way.length <= limit || (worst && way.length / limit <= worst.length / worst.limit)) continue;
+				worst = { from: { part: lead.part, id: lead.part.id }, to: way.id, length: way.length, limit: limit, edge: signal.edge || null, frequency: frequency, elements: Array.from(new Set([lead.part.id, ...way.jumpers, way.id])), digital: Boolean(Parts.types[lead.part.type].block) };
+			}
+			if (worst) found.push(worst);
+		}
+		return found.sort((a, b) => b.length / b.limit - a.length / a.limit);
+	}
+
+	// What the page says of such wiring (long): { message, elements, digital }, of the worst of it, or null when there is none. digital: whether only logic drives any of it.
+	static long_note(list) {
+		if (!list.length) return null;
+		const [{ from, to, length, edge, frequency, elements }] = list;
+		const waves = " with waves of at most " + Units.format(Physics.speed_of_light / frequency, "meter", 2);
+		let message = "The wiring from " + from.id + " to " + to + " is " + Units.format(length, "meter", 3) + " long. ";
+		message += edge ? from.id + "'s edges take " + Units.format(edge, "second", 2) + ": up to " + Units.format(frequency, "hertz", 2) + " matters in them," + waves : from.id + " gives " + Units.format(frequency, "hertz", 3) + ',' + waves;
+		message += ". Wiring of more than a tenth of that is no plain wire: what reaches its end comes back, and it may ring. The simulation takes a net as one point, so it shows none of that.";
+		if (list.length > 1) message += " The same holds for " + (list.length === 2 ? "one more net." : (list.length - 1) + " more nets.");
+		message += " What helps: shorter wiring, or a resistor in series right at " + from.id + ". A transmission line in its place shows what it does.";
+		let digital = true;
+		for (const item of list) digital = digital && item.digital;
+		return { message: message, elements: elements, digital: digital };
+	}
+
+	/*
 		The currents in the breadboard's leads and jumpers, Map(index of a segment of the wiring -> { current, determined })
 		as Circuit.flows gives them, from a segment's a to its b. With parasitics on they are its contacts' own, so even
 		two jumpers side by side have theirs. bench: compile's; measure(id): an element's reading.
@@ -835,6 +882,88 @@ class Breadboard {
 		for (const part of document.parts)
 			if (part.id === segment.id) return Packages.lead_name(part, segment.lead);
 		return "lead";
+	}
+
+	// What drives each piece of a net with a signal of its own (long): Map(piece -> [{ lead, signal }]), signal one of Parts.signals. Ground is no signal.
+	static #drivers(document, wiring) {
+		const grounds = new Set();
+		for (const part of document.parts) {
+			if (part.type !== "ground") continue;
+			const [x, y] = Parts.terminals(part)[0];
+			grounds.add(wiring.find(Circuit.key(x, y)));
+		}
+		const signals = new Map();
+		const drivers = new Map();
+		for (const lead of wiring.leads) {
+			if (lead.terminal === null || !lead.hole) continue;
+			if (!signals.has(lead.part)) signals.set(lead.part, Parts.signals(lead.part));
+			for (const signal of signals.get(lead.part)) {
+				if (signal.terminal !== lead.terminal || grounds.has(wiring.net("strip:" + lead.hole.strip))) continue;
+				const piece = wiring.piece("strip:" + lead.hole.strip);
+				if (!drivers.has(piece)) drivers.set(piece, []);
+				drivers.get(piece).push({ lead: lead, signal: signal });
+			}
+		}
+		return drivers;
+	}
+
+	/*
+		The used holes of some pieces of nets (the keys of drivers) as a graph, along each strip from one to the next and along each jumper: { starts, lengths }: starts, Map(lead -> its place { at, id, jumper, links }), jumper whether it is a
+		jumper's end, links [{ to, length, jumper }] with jumper null along a strip; lengths, Map(piece -> all of its links' lengths together). Lengths in meters.
+	*/
+	static #ways(wiring, drivers) {
+		const strips = new Map();
+		const starts = new Map();
+		const lengths = new Map();
+		const put = (hole, at, id, jumper) => {
+			const place = { at: at, id: id, jumper: jumper, links: [] };
+			if (!strips.has(hole.strip)) strips.set(hole.strip, []);
+			strips.get(hole.strip).push(place);
+			return place;
+		};
+		const join = (piece, from, to, jumper) => {
+			const length = Math.hypot(to.at[0] - from.at[0], to.at[1] - from.at[1]) * Packages.pitch * 1e-3;
+			from.links.push({ to: to, length: length, jumper: jumper });
+			to.links.push({ to: from, length: length, jumper: jumper });
+			lengths.set(piece, (lengths.get(piece) || 0) + length);
+		};
+		for (const lead of wiring.leads)
+			if (lead.terminal !== null && lead.hole && drivers.has(wiring.piece("strip:" + lead.hole.strip))) starts.set(lead, put(lead.hole, lead.at, lead.part.id, false));
+		for (const { jumper, holes } of wiring.jumpers) {
+			if (!holes[0] || !holes[1]) continue;
+			const piece = wiring.piece("strip:" + holes[0].strip);
+			if (drivers.has(piece)) join(piece, put(holes[0], jumper.from, jumper.id, true), put(holes[1], jumper.to, jumper.id, true), jumper.id);
+		}
+		for (const [strip, places] of strips) {
+			places.sort((a, b) => a.at[0] - b.at[0] || a.at[1] - b.at[1]);
+			for (let index = 1; index < places.length; index++) join(wiring.piece("strip:" + strip), places[index - 1], places[index], null);
+		}
+		return { starts: starts, lengths: lengths };
+	}
+
+	// The end that is farthest from a place along such a graph (#ways), by the shortest way there (E. W. Dijkstra, A note on two problems in connexion with graphs, Numerische Mathematik 1, 1959): { id, length, jumpers }.
+	static #farthest(start) {
+		const reached = new Map([[start, { length: 0, before: null, jumper: null }]]);
+		const open = new Set([start]);
+		let last = start;
+		while (open.size) {
+			let nearest = null;
+			for (const place of open)
+				if (nearest === null || reached.get(place).length < reached.get(nearest).length) nearest = place;
+			open.delete(nearest);
+			// They are settled from the nearest on, so the last end is the farthest. A jumper's end is one where nothing else is in its strip.
+			if (!nearest.jumper || nearest.links.length === 1) last = nearest;
+			for (const { to, length, jumper } of nearest.links) {
+				const total = reached.get(nearest).length + length;
+				if (reached.has(to) && reached.get(to).length <= total) continue;
+				reached.set(to, { length: total, before: nearest, jumper: jumper });
+				open.add(to);
+			}
+		}
+		const jumpers = [];
+		for (let place = last; place; place = reached.get(place).before)
+			if (reached.get(place).jumper) jumpers.unshift(reached.get(place).jumper);
+		return { id: last.id, length: reached.get(last).length, jumpers: jumpers };
 	}
 
 	// Items in a sentence: "A", "A and B", "A, B and C".

@@ -14,6 +14,11 @@
 	device convergence test, ngspice-47 dioconv.c), and no supply moved its mode (roadmap step 3.2: a bench supply's
 	constant voltage and constant current, solved as an active set, Devices.js). Linear devices satisfy their
 	equations exactly. A supply whose mode leaves the matrix singular takes another mode, and the solve goes on.
+	In a step of femtoseconds (3) can ask for more than the numbers hold: 5 V on 60 pF is 0.3 nC, whose last digit over 10 fs
+	is 3 pA, more than ABSTOL. So every ITL4 iterations the solve looks at the equations themselves, and is done too where
+	each is off by no more than 1e-14 of its own terms (#exact), which no further iteration could better: the componentwise
+	backward error of W. Oettli and W. Prager, "Compatibility of approximate solution of linear equations with given error
+	bounds for coefficients and right-hand sides", Numerische Mathematik 6, 1964.
 
 	DC operating point: Newton-Raphson; if it fails, dynamic gmin stepping, then Gillespie source stepping, as in
 	ngspice-47 (src/spicelib/analysis/cktop.c). If all fail, the failure is reported; no partial answer is shown.
@@ -27,13 +32,19 @@
 	An edge that a latch or a clamping diode makes has no breakpoint and rings in the same way (roadmap step 6.9: a timer's
 	output left ±20 mA in a chip's input of 5 pF), so a rate that keeps changing its sign gets a backward Euler step too (#rings).
 	The time step follows the local truncation error of every charge and flux, landing exactly on every breakpoint.
+	The option method: "gear" (roadmap step 8.7) takes Gear's formula of the second order, BDF2, in the trapezoidal rule's place, as ngspice's method=gear does: a rate is the slope that the parabola through
+	a charge's last three values has at its end, whatever the lengths of the two steps between them. It carries no rate along, so nothing rings, and it damps whatever is much faster than the steps (it is
+	stable for every circuit that is, and its amplification tends to 0 for stiff parts; with steps of different lengths as long as none is more than 1 + √2 times the one before, E. Hairer, S. P. Nørsett,
+	G. Wanner, Solving Ordinary Differential Equations I, 2nd edition, 1993, pp. 405 and 406, and here a step at most doubles). It also damps what should swing on: of an oscillation with N steps in a period, (2π / N)^4 / 4 is lost
+	in each step, where the trapezoidal rule loses none, and for one step its error is 8/3 times the trapezoidal rule's (C. W. Gear, Numerical Initial Value Problems in Ordinary Differential Equations,
+	1971; its use for circuits: Nagel, 1975). A breakpoint is followed by two backward Euler steps too, so that the parabola never spans it.
 	Values changed while it runs (set_values, roadmap step 2.6) are a breakpoint at that time, as a switch's move is:
 	each device keeps what its physics keeps across the instant (update in Devices.js), and since the integration
 	history holds charges and fluxes, never voltages or currents, a capacitor keeps its charge unless the circuit holds
 	its voltage, when the first backward Euler step moves exactly the charge its new value needs (the same for an
 	inductor's flux). changes() tells values from structure, which a breakpoint cannot change.
 	The structure follows ngspice-47 (dctran.c, cktterr.c), with the true leading error coefficients of each method:
-	h^2 q''/2 for backward Euler and h^3 q'''/12 for the trapezoidal rule (SPICE's factors are looser by 2 and 6).
+	h^2 q''/2 for backward Euler, h^3 q'''/12 for the trapezoidal rule and 2 h^3 q'''/9 for Gear's (SPICE's factors are looser by 2 and 6).
 	The DC operating point is the state at t = 0, as in SPICE: the circuit has been powered forever before t = 0.
 
 	Relays (roadmap step 4.6): an armature moves when its coil's current passes a threshold. A DC solution moves the
@@ -58,6 +69,14 @@
 	computed once per engine. The option solver: "dense" solves with the dense LU of Matrix.js instead, the reference
 	the validation tests compare the sparse LU with. It is not stored with a circuit.
 
+	Transmission lines (roadmap step 8.6, Lines.js) carry a signal from one end to the other in a time, a delay: what arrives in a time step has left
+	before it, so it is known, and it says how long the step may be (Line.longest_step) and where the next breakpoint is.
+
+	Small signals (roadmap steps 8.1 and 8.4): small_signal gives the circuit's equations for a signal so small that every
+	device is straight around the operating point, as SPICE's .ac does. It loads each device once more, with the tangents
+	that Newton-Raphson solves with, so a run and a frequency response have one model. mode is then "ac": there integrate
+	multiplies by what a rate is of its amount, s, in place of a time step's formula. SmallSignal.js solves them.
+
 	Temperature (roadmap step 3.4): the circuit's temperature is the netlist's temperature, in kelvin (SPICE's TEMP,
 	27 °C when it has none), and the models' nominal temperature, TNOM, is SPICE's 27 °C. An element may have its own
 	temperature (Devices.js). set_temperature changes the circuit's between the points of a DC sweep; while a transient
@@ -79,17 +98,20 @@ class Engine {
 		Tolerances and iteration limits: the SPICE defaults that ngspice keeps (ngspice user's manual, .options).
 		reltol 1e-3, vntol 1 µV, abstol 1 pA, chgtol 1e-14 C, gmin 1e-12 S, trtol 7, itl1 100 (DC operating point),
 		itl2 50 (each gmin or source step), itl4 10 (each time point).
-		dc_method and solver are for the validation tests (see operating_point and the header).
+		method: how a run integrates (methods; see the header). dc_method and solver are for the validation tests (see operating_point and the header).
 	*/
-	static defaults = { reltol: 1e-3, vntol: 1e-6, abstol: 1e-12, chgtol: 1e-14, gmin: 1e-12, trtol: 7, itl1: 100, itl2: 50, itl4: 10, dc_method: "auto", solver: "sparse" };
+	static defaults = { reltol: 1e-3, vntol: 1e-6, abstol: 1e-12, chgtol: 1e-14, gmin: 1e-12, trtol: 7, method: "trapezoidal", itl1: 100, itl2: 50, itl4: 10, dc_method: "auto", solver: "sparse" };
+
+	// The ways to integrate that the option method takes.
+	static methods = ["trapezoidal", "gear"];
 
 	// The values of each kind of element that can change while it runs (set_values, changes) and between the points of a DC sweep (Curves.js); anything else about an element is its structure.
-	static value_keys = { resistor: ["resistance"], track: ["resistance"], capacitor: ["capacitance"], inductor: ["inductance"], source: ["waveform", "resistance"], supply: ["voltage", "current"], switch: ["closed"], contact: ["closed", "seed"], coil: [], hold: [], timing: [], winding: [], rotor: ["inertia", "brake", "weight"], field: [], driver_input: [], half_bridge: [], diode: [], controlled: ["gain"], behavioral: [], bjt: [], mosfet: [], logic_input: [], logic_output: ["output"] };
+	static value_keys = { resistor: ["resistance"], track: ["resistance"], capacitor: ["capacitance"], inductor: ["inductance"], mutual: ["coupling"], line: [], source: ["waveform", "resistance"], supply: ["voltage", "current"], switch: ["closed"], contact: ["closed", "seed"], coil: [], hold: [], timing: [], winding: [], rotor: ["inertia", "brake", "weight"], field: [], driver_input: [], half_bridge: [], diode: [], controlled: ["gain"], behavioral: [], bjt: [], mosfet: [], logic_input: [], logic_output: ["output"] };
 
 	// What else, beside its nodes, makes an element another circuit when it changes (changes): a model, and what a controlled or behavioral source reads and sets (roadmap steps 4.2 and 4.3).
-	static structure_keys = { coil: ["resistance", "inductance", "inductance_operated", "operate_current", "release_current", "operate_delay", "release_delay"], contact: ["resistance", "insulation", "bounce", "coil", "when"], winding: ["resistance", "inductance", "rotor", "phase"], rotor: ["constant", "friction", "pole_pairs", "detent"], field: ["rotor"], driver_input: ["role", "driver"], half_bridge: ["data", "enable", "driver"], diode: ["model"], bjt: ["model"], mosfet: ["model"], controlled: ["output", "input", "sense", "ideal"], behavioral: ["output", "program"], logic_input: ["capacitance", "levels"], logic_output: ["net"] };
+	static structure_keys = { mutual: ["inductors"], line: ["impedance", "delay"], coil: ["resistance", "inductance", "inductance_operated", "operate_current", "release_current", "operate_delay", "release_delay"], contact: ["resistance", "insulation", "bounce", "coil", "when"], winding: ["resistance", "inductance", "rotor", "phase"], rotor: ["constant", "friction", "pole_pairs", "detent"], field: ["rotor"], driver_input: ["role", "driver"], half_bridge: ["data", "enable", "driver"], diode: ["model"], bjt: ["model"], mosfet: ["model"], controlled: ["output", "input", "sense", "ideal"], behavioral: ["output", "program"], logic_input: ["capacitance", "levels"], logic_output: ["net"] };
 
-	static #kinds = { resistor: Resistor, track: Track, capacitor: Capacitor, inductor: Inductor, source: Source, supply: Supply, switch: Switch, contact: Contact, coil: Coil, hold: Hold, timing: Timing, winding: Winding, rotor: Rotor, field: Field, driver_input: DriverInput, half_bridge: HalfBridge, diode: Diode, controlled: Controlled, behavioral: Behavioral, bjt: Bjt, mosfet: Mosfet, logic_input: LogicInput, logic_output: LogicOutput };
+	static #kinds = { resistor: Resistor, track: Track, capacitor: Capacitor, inductor: Inductor, mutual: Mutual, line: Line, source: Source, supply: Supply, switch: Switch, contact: Contact, coil: Coil, hold: Hold, timing: Timing, winding: Winding, rotor: Rotor, field: Field, driver_input: DriverInput, half_bridge: HalfBridge, diode: Diode, controlled: Controlled, behavioral: Behavioral, bjt: Bjt, mosfet: Mosfet, logic_input: LogicInput, logic_output: LogicOutput };
 
 	// How many rounds a DC solution gives relays to settle (#settle): enough for a chain of that many, each moving the next.
 	static #settle_rounds = 20;
@@ -119,11 +141,19 @@ class Engine {
 	// A step under this fraction of the largest is short: Newton gets ITL1 iterations there, not ITL4 (#time_point).
 	static #short_step = 1e-3;
 
+	// An equation that is off by less than this of its own terms is as exact as it can be (#exact): 45 times the last bit of a number, for all the terms of a node and the solve itself.
+	static #rounding = 1e-14;
+
 	// Backward Euler steps after the start and after every breakpoint (see the header; SPICE takes 1).
 	static #euler_after_breakpoint = 2;
 
 
 	/////////// APIs
+
+	// Whether the elements of a kind can have noise of their own (noise in Devices.js; roadmap step 8.4).
+	static noisy(kind) {
+		return typeof this.#kinds[kind].prototype.noise === "function";
+	}
 
 	/*
 		What differs between the netlist a simulation runs and a new one, as set_values takes it (roadmap step 2.6):
@@ -163,7 +193,7 @@ class Engine {
 	static has_branch(element) {
 		if (element.kind === "source") return element.type === "voltage";
 		if (element.kind === "controlled" || element.kind === "behavioral") return element.output === "voltage";
-		return ["inductor", "switch", "contact", "coil", "winding", "track", "supply"].includes(element.kind);
+		return ["inductor", "line", "switch", "contact", "coil", "winding", "track", "supply"].includes(element.kind);
 	}
 
 
@@ -199,7 +229,11 @@ class Engine {
 	solution = null;
 	state0 = null;
 	state1 = null;
+	// What is being solved: "dc", "tran" for a run, or "ac" for the equations of a small signal (small_signal).
 	mode = "dc";
+	// In mode "ac": what a rate is of its amount, s, and what a sum over time is of what it sums, 1 / s.
+	rate = 0;
+	sum = 0;
 	time = 0;
 	now = 0;
 	step = 0;
@@ -225,6 +259,10 @@ class Engine {
 	// The logic beside it, with its bridges (Coupling in Bridges.js), or null.
 	coupling = null;
 
+	// Its transmission lines (Lines.js).
+	#lines = [];
+	// The entries of a small signal's equations that come a delay late (stamp_delayed).
+	#delayed = [];
 	#rows = [];
 	#kinds_of_unknowns = [];
 	#state_kinds = [];
@@ -232,12 +270,18 @@ class Engine {
 	#history = [0, 0, 0];
 	#next = null;
 	#saved = null;
+	// What the solution leaves of each equation, and the size of its terms (#exact).
+	#left = null;
+	#sizes = null;
 	#gshunt = 0;
 	#at_breakpoint = true;
 	#saved_step = Infinity;
 	#ready = false;
 	#scheduled = [];
 	#euler_steps = 0;
+	// Whether steps of order 2 are Gear's, and for the present one what the change over it and the change over the step before it count in a rate (integrate).
+	#gear = false;
+	#weights = [0, 0];
 	#entry_rows = [];
 	#entry_columns = [];
 
@@ -249,6 +293,8 @@ class Engine {
 		this.options = Object.assign({}, Engine.defaults, options);
 		if (typeof netlist.temperature === "number") this.temperature = netlist.temperature;
 		if (this.options.solver !== "sparse" && this.options.solver !== "dense") throw new Error("Unknown solver: " + this.options.solver);
+		if (!Engine.methods.includes(this.options.method)) throw new Error("Unknown integration method: " + this.options.method);
+		this.#gear = this.options.method === "gear";
 		this.node_count = netlist.node_count;
 		for (let node = 0; node < this.node_count; node++) this.#rows.push(node === 0 ? -1 : this.#allocate('v'));
 		for (const element of netlist.elements) {
@@ -256,6 +302,7 @@ class Engine {
 			if (!kind) throw new Error("Unknown element kind: " + element.kind);
 			const device = new kind(element);
 			this.devices.push(device);
+			if (device instanceof Line) this.#lines.push(device);
 		}
 		for (const device of this.devices) device.setup(this);
 		if (netlist.logic) this.coupling = new Coupling(netlist);
@@ -273,6 +320,8 @@ class Engine {
 		this.rhs = new Float64Array(this.unknowns);
 		this.solution = new Float64Array(this.unknowns);
 		this.#next = new Float64Array(this.unknowns);
+		this.#left = new Float64Array(this.unknowns);
+		this.#sizes = new Float64Array(this.unknowns);
 		this.#saved = new Float64Array(this.unknowns);
 		const size = Math.max(1, this.#state_kinds.length * 2);
 		this.#states = [new Float64Array(size), new Float64Array(size), new Float64Array(size), new Float64Array(size)];
@@ -360,6 +409,12 @@ class Engine {
 		this.rhs[row] += value;
 	}
 
+	// An entry of a small signal's equations that is e^(−s delay) times a value: what the column's unknown was a delay before (Line). Only in mode "ac", where the matrix has the others.
+	stamp_delayed(row, column, value, delay) {
+		if (row < 0 || column < 0) return;
+		this.#delayed.push({ row: row, column: column, value: value, delay: delay });
+	}
+
 	stamp_conductance(a, b, conductance) {
 		const row_a = this.#rows[a];
 		const row_b = this.#rows[b];
@@ -377,18 +432,36 @@ class Engine {
 
 	/*
 		Applies the integration formula to the state slot whose amount the device has just put in state0, and returns
-		d(rate)/d(amount) times capacitance: the companion conductance (or resistance, for a flux). The rate goes to state0.
-		Backward Euler: rate = (q - q1) / h. Trapezoidal: rate = 2 (q - q1) / h - rate1.
+		d(rate)/d(amount) times capacitance (companion): the companion conductance (or resistance, for a flux). The rate goes to state0.
+		Backward Euler: rate = (q - q1) / h. Trapezoidal: rate = 2 (q - q1) / h - rate1. Gear: rate = (2h + h1) / (h (h + h1)) (q - q1) - h / (h1 (h + h1)) (q1 - q2), h1 the step before (#weigh).
+		At an operating point every rate is 0.
 	*/
 	integrate(slot, capacitance) {
 		const q = this.state0[slot];
 		const q1 = this.state1[slot];
-		if (this.order === 1) {
-			this.state0[slot + 1] = (q - q1) / this.step;
-			return capacitance / this.step;
-		}
-		this.state0[slot + 1] = 2 * (q - q1) / this.step - this.state1[slot + 1];
+		if (this.mode === "ac") this.state0[slot + 1] = 0;
+		else if (this.order === 1) this.state0[slot + 1] = (q - q1) / this.step;
+		else if (this.#gear) this.state0[slot + 1] = this.#weights[0] * (q - q1) - this.#weights[1] * (q1 - this.#states[2][slot]);
+		else this.state0[slot + 1] = 2 * (q - q1) / this.step - this.state1[slot + 1];
+		return this.companion(capacitance);
+	}
+
+	// How a rate follows its amount by the present formula, d(rate)/d(amount), times capacitance: what a device stamps for a charge that follows a voltage.
+	companion(capacitance) {
+		if (this.mode === "ac") return capacitance * this.rate;
+		if (this.order === 1) return capacitance / this.step;
+		if (this.#gear) return this.#weights[0] * capacitance;
 		return 2 * capacitance / this.step;
+	}
+
+	/*
+		The same formula the other way round, for an amount that a device adds up from its rate, as a rotor's angle from its speed: { growth, slope }, how much it grows over the present step, and how that follows the rate.
+		before: the rate at the last time point; grown: how much the amount grew over the step before.
+	*/
+	accumulate(rate, before, grown) {
+		if (this.order === 1) return { growth: this.step * rate, slope: this.step };
+		if (this.#gear) return { growth: (rate + this.#weights[1] * grown) / this.#weights[0], slope: 1 / this.#weights[0] };
+		return { growth: this.step * (rate + before) / 2, slope: this.step / 2 };
 	}
 
 	// ---- analyses ----
@@ -428,6 +501,7 @@ class Engine {
 		this.#saved_step = Infinity;
 		this.order = 1;
 		this.#saved.set(this.solution);
+		for (const line of this.#lines) line.record(this);
 		if (this.coupling) this.coupling.begin(this);
 		if (this.on_sample) this.on_sample(this.now);
 		return { ok: true };
@@ -459,11 +533,10 @@ class Engine {
 		const result = this.#newton(this.options.itl2);
 		this.initial_junction = false;
 		this.predicting = false;
-		if (!result.ok && !result.singular) {
+		if (!result.ok) {
 			const again = this.operating_point();
 			if (!again.ok) return again;
 		}
-		else if (!result.ok) return this.#fail(this.#singular_message(result.unknown), result.unknown);
 		const settled = this.#settle(false);
 		if (!settled.ok) return settled;
 		for (const device of this.devices)
@@ -471,6 +544,36 @@ class Engine {
 		for (const device of this.devices)
 			if (device.sweep_accept) device.sweep_accept();
 		return { ok: true };
+	}
+
+	/*
+		The circuit's equations for a small signal around the operating point just solved (roadmap step 8.1): the matrix is
+		constant + s rates + sums / s, each a list of values on one pattern, { size, starts, rows, constant, rates, sums, delays }, in
+		compressed columns (Sparse.pattern), and with delays, [{ row, column, value, delay }], value e^(−s delay) more for each. Every device stamps the tangent that it gives Newton-Raphson, three times: with
+		each charge and flux held, with their rates s times them, and with what sums a rate over time, a stepper's angle.
+		For the last two s is so large, or so small, that nothing else is left of the sum in double precision but the
+		constant part, which is taken away: 2^100 is exact to divide by, and leaves each capacitance its own digits.
+		Its sources are not in it: SmallSignal.js drives one of them.
+	*/
+	small_signal() {
+		if (this.options.solver !== "sparse") throw new Error("A small signal is solved by the sparse LU.");
+		const far = 2 ** 100;
+		const parts = [];
+		this.mode = "ac";
+		for (const [rate, sum] of [[0, 0], [far, 0], [0, far]]) {
+			this.rate = rate;
+			this.sum = sum;
+			this.#delayed = [];
+			this.#load();
+			parts.push(this.matrix.values.slice());
+		}
+		this.mode = "dc";
+		const [constant, rates, sums] = parts;
+		for (let slot = 0; slot < constant.length; slot++) {
+			rates[slot] = (rates[slot] - constant[slot]) / far;
+			sums[slot] = (sums[slot] - constant[slot]) / far;
+		}
+		return { size: this.unknowns, starts: this.matrix.pattern.starts, rows: this.matrix.pattern.rows, constant: constant, rates: rates, sums: sums, delays: this.#delayed };
 	}
 
 	/*
@@ -653,6 +756,7 @@ class Engine {
 		times in a solve: then it goes on from the same solution, which no solve has moved, so it has not converged.
 		singular: at the first iteration, so the circuit's own equations are; met later, it is the linearization Newton
 		wandered to, and the solve only failed (roadmap step 4.8). unknown names the unknown either way.
+		Every ITL4 iterations it looks at the equations themselves, and is done where they hold exactly (#exact).
 	*/
 	#newton(limit) {
 		const options = this.options;
@@ -662,6 +766,7 @@ class Engine {
 			this.#load();
 			this.stats.iterations++;
 			if (iteration > 0 && moved_little && !this.limited && !this.unconverged) return { ok: true };
+			if ((iteration + 1) % options.itl4 === 0 && this.#exact()) return { ok: true };
 			// An operating point starts from the circuit's own equations, whose pivots must reach PIVTOL. After that, a small one can be a gain's (Matrix.js); refused, it cuts the time step at every edge of a timer.
 			const singular = this.matrix.solve(this.rhs, this.#next, iteration > 0 || this.mode === "tran");
 			if (singular !== null && relaxed < Engine.#relax_limit && this.#relax()) {
@@ -682,6 +787,22 @@ class Engine {
 			this.predicting = false;
 		}
 		return { ok: false, singular: false, unknown: -1 };
+	}
+
+	/*
+		Whether the present solution, at which #load has just taken the circuit's equations, solves every one of them as exactly
+		as the numbers can say (see the header): what is left of it is at most #rounding times its own terms, or a thousandth
+		of ABSTOL (a node's currents) or of VNTOL (a branch's voltages).
+	*/
+	#exact() {
+		if (this.limited || this.undefined_source !== null) return false;
+		const { abstol, vntol } = this.options;
+		this.matrix.remainder(this.rhs, this.solution, this.#left, this.#sizes);
+		for (let row = 0; row < this.unknowns; row++) {
+			const floor = this.#kinds_of_unknowns[row] === 'v' ? abstol : vntol;
+			if (!(Math.abs(this.#left[row]) <= Engine.#rounding * this.#sizes[row] + floor / 1000)) return false;
+		}
+		return true;
 	}
 
 	// The device memories that limiting reads, set from the present solution.
@@ -863,9 +984,14 @@ class Engine {
 			this.order = 1;
 			this.#euler_steps = Engine.#euler_after_breakpoint;
 			step = Math.min(step, 0.1 * Math.min(this.#saved_step, breakpoint - this.now, this.max_step));
+			for (const line of this.#lines) {
+				line.turn();
+				step = Math.min(step, line.longest_step(this, true));
+			}
 			step = Math.max(step, 2 * this.min_break);
 			this.#at_breakpoint = false;
 		}
+		else for (const line of this.#lines) step = Math.min(step, line.longest_step(this, false));
 		let lands = false;
 		if (this.now + step >= breakpoint) {
 			this.#saved_step = step;
@@ -884,6 +1010,7 @@ class Engine {
 			if (stuck && singular >= 0) return this.#fail(this.#singular_message(singular), singular);
 			if (stuck) return this.#fail("Time step too small: the solver could not continue at t = " + Units.format(this.now, "second") + ". The circuit changes faster than any step it can take." + this.#undefined());
 			this.step = step;
+			if (this.#gear && this.order === 2) this.#weigh();
 			// Land on a breakpoint exactly, so an event scheduled at a time happens at that time.
 			this.time = lands ? breakpoint : this.now + step;
 			this.solution.set(this.#saved);
@@ -934,7 +1061,7 @@ class Engine {
 					next = second;
 				}
 			}
-			else if (this.order === 2 && this.#rings()) {
+			else if (this.order === 2 && !this.#gear && this.#rings()) {
 				next_order = 1;
 				this.#euler_steps = 1;
 				this.stats.rings++;
@@ -943,6 +1070,7 @@ class Engine {
 			this.order = next_order;
 			this.step = Math.min(next, Engine.#growth * step, this.max_step);
 			if (lands) this.#at_breakpoint = true;
+			for (const line of this.#lines) line.record(this);
 			for (const device of this.devices) {
 				if (!device.accept || !device.accept(this)) continue;
 				this.#at_breakpoint = true;
@@ -955,6 +1083,13 @@ class Engine {
 			if (this.coupling && this.coupling.failure) return this.#fail(this.coupling.failure.message);
 			return { ok: true };
 		}
+	}
+
+	// Gear's formula for the present step and the one before it (integrate).
+	#weigh() {
+		const [now, before] = [this.step, this.#history[0]];
+		this.#weights[0] = (2 * now + before) / (now * (now + before));
+		this.#weights[1] = now / (before * (now + before));
 	}
 
 	#accept(step) {
@@ -1005,7 +1140,7 @@ class Engine {
 		The largest step the local truncation error allows for the step just solved, at an integration order.
 		For each state, the (order + 1)-th divided difference of its amount over the last order + 2 points estimates
 		q^(order+1) / (order+1)!, so the error of the step, per unit time, is C h^order (order+1)! times it,
-		with C = 1/2 (backward Euler) or 1/12 (trapezoidal). It must stay within TRTOL times the tolerance:
+		with C = 1/2 (backward Euler), 1/12 (trapezoidal) or, for Gear's formula, (h + h1)^2 / (6 h (2h + h1)) with h1 the step before, which is 2/9 for two alike. It must stay within TRTOL times the tolerance:
 		ABSTOL + RELTOL |rate| (VNTOL for a flux), or RELTOL max(|amount|, CHGTOL) / h, the larger.
 	*/
 	#truncation(order) {
@@ -1013,7 +1148,8 @@ class Engine {
 		const h0 = this.step;
 		const h1 = this.#history[0];
 		const h2 = this.#history[1];
-		const coefficient = order === 1 ? 0.5 * 2 : (1 / 12) * 6;
+		let coefficient = 0.5 * 2;
+		if (order === 2) coefficient = this.#gear ? (h0 + h1) * (h0 + h1) / (h0 * (2 * h0 + h1)) : (1 / 12) * 6;
 		let allowed = Infinity;
 		const s0 = this.#states[0];
 		const s1 = this.#states[1];

@@ -1,0 +1,25 @@
+* Abracon's AB38T into 10 k, and with its load of 12.5 pF in series
+V1 1 0 DC 0 AC 1
+X1 1 2 AB38T
+R1 2 0 10k
+X2 1 3 AB38T
+C1 3 4 12.5p
+R2 4 0 10k
+* Abracon AB38T-32.768KHZ, from its datasheet's numbers (JavaScript/Models.js)
+.subckt AB38T A B
+.param FL=32768 CL=12.5p CP=1.6p CS=0.0035p QM=90000 RINS=500meg
+.param WS={8 * atan(1) * FL / sqrt(1 + CS / (CP + CL))}
+C0 A B {CP}
+RI A B {RINS}
+RM A 1 {1 / (WS * CS * QM)}
+LM 1 2 {1 / (WS * WS * CS)}
+CM 2 B {CS}
+.ends
+.options reltol=1e-9 vntol=1e-12 abstol=1e-15 chgtol=1e-14 gmin=1e-12 trtol=7 temp=27 tnom=27
+.ac lin 601 32750 32810
+.control
+set numdgt=12
+run
+wrdata out.txt v(2) v(4) i(V1)
+.endc
+.end

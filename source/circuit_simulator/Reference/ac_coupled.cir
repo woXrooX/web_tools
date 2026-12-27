@@ -1,0 +1,22 @@
+* Three windings on one core: 1 mH, 4 mH and 0.25 mH, each with its own load, and a capacitor from the first to the third
+V1 1 0 DC 0 AC 1
+R1 1 2 10
+L1 2 0 1m
+L2 3 0 4m
+L3 4 5 250u
+K12 L1 L2 0.98
+K13 L1 L3 0.95
+K23 L2 L3 0.96
+R2 3 0 1k
+C2 3 0 1n
+R3 4 5 50
+R4 5 0 100k
+C3 2 4 47p
+.options reltol=1e-9 vntol=1e-12 abstol=1e-15 chgtol=1e-14 gmin=1e-12 trtol=7 temp=27 tnom=27
+.ac dec 20 1 10meg
+.control
+set numdgt=12
+run
+wrdata out.txt v(3) v(4) i(V1)
+.endc
+.end

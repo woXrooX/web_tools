@@ -7,6 +7,7 @@
 	- What each pin is for, which blocks cannot be measured and why, a gate inside a block, a supply inside it, and an
 	  instance with values of its own.
 	- What the page shows of a measurement: its list, its plot's data, its CSV.
+	- The 74LS chips, whose outputs jump where an input crosses a threshold, within their datasheets' times and levels.
 	- The example's numbers.
 */
 
@@ -210,6 +211,31 @@ function tests(lookup) {
 					}
 					const { result } = measure(circuit.empty(), instance);
 					checks.push(near("RTL NOR, " + label + ": power at rest, output low", result.levels.p_low, 3.6 * (3.6 - result.levels.v_min) / resistance, 1e-9, "watt"));
+				}
+				return checks;
+			})
+		},
+		{
+			id: "gates_chips",
+			group: "Logic gates",
+			title: "The 74LS chips of the library measure as their datasheets have them",
+			about: "The transfer curve is a sweep, and a 74LS output that is a 1 with nothing on it stands where its curve ends without current, which stopped it once. Every chip whose output follows an input: its thresholds are the family's 0.8 V and 2 V, its output is under 0.5 V and over 2.7 V, and at 50 pF each delay lies between the datasheet's typical time at 15 pF, less 1 ns as the edge at the input reaches a threshold before its middle, and its maximum.",
+			source: "The datasheets that Chips.js names: each chip's times, and the family's levels",
+			run: () => blocks.aside(() => {
+				const checks = [];
+				for (const [chip, input, output, to_high, to_low] of [["74ls00", "1A", "1Y", [9, 15], [10, 15]], ["74ls02", "1A", "1Y", [10, 15], [10, 15]], ["74ls04", "1A", "1Y", [9, 15], [10, 15]], ["74ls08", "1A", "1Y", [8, 15], [10, 20]], ["74ls32", "1A", "1Y", [14, 22], [14, 22]], ["74ls86", "1A", "1Y", [12, 23], [10, 17]], ["74ls138", 'A', "Y0", [11, 20], [18, 41]], ["74ls139", "1nG", "1Y0", [16, 24], [21, 32]], ["74ls157", "1A", "1Y", [9, 14], [9, 14]], ["74ls283", "A1", "S1", [15, 24], [15, 24]], ["74ls245", "A1", "B1", [8, 12], [8, 12]]]) {
+					const { name } = blocks.library("library:" + chip);
+					const { problem, result } = measure(circuit.empty(), { type: "library:" + chip }, { input: input, output: output });
+					if (problem || result.failure) {
+						checks.push(check(name, false, problem || result.failure, "measured"));
+						continue;
+					}
+					const { levels } = result;
+					const volts = Math.max(Math.abs(levels.v_il - 0.8), Math.abs(levels.v_ih - 2));
+					checks.push({ label: name + ": its thresholds, 0.8 V and 2 V", value: volts, limit: 5e-6, unit: "volt", passed: volts <= 5e-6 });
+					checks.push(check(name + ": low and high", levels.v_ol < 0.5 && levels.v_oh > 2.7, levels.v_ol.toFixed(2) + " V, " + levels.v_oh.toFixed(2) + " V", "under 0.5 V, over 2.7 V"));
+					for (const [way, delay, [typical, most]] of [["high", levels.t_plh, to_high], ["low", levels.t_phl, to_low]])
+						checks.push(check(name + ": its delay to " + way, delay >= (typical - 1) * 1e-9 && delay <= most * 1e-9, (delay * 1e9).toFixed(1) + " ns", typical - 1 + " to " + most + " ns"));
 				}
 				return checks;
 			})

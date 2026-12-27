@@ -40,6 +40,7 @@ class Bodies {
 		ceramic: (...given) => Bodies.#ceramic(...given),
 		can: (...given) => Bodies.#can(...given),
 		drum: (...given) => Bodies.#drum(...given),
+		crystal: (...given) => Bodies.#crystal(...given),
 		glass_diode: (...given) => Bodies.#diode(...given),
 		plastic_diode: (...given) => Bodies.#diode(...given),
 		led: (...given) => Bodies.#led(...given),
@@ -49,6 +50,7 @@ class Bodies {
 		to_220: (...given) => Bodies.#to_220(...given),
 		dip: (...given) => Bodies.#dip(...given),
 		relay: (...given) => Bodies.#relay(...given),
+		transformer: (...given) => Bodies.#transformer(...given),
 		tactile: (...given) => Bodies.#tactile(...given),
 		trimmer: (...given) => Bodies.#trimmer(...given),
 		knob: (...given) => Bodies.#knob(...given),
@@ -88,7 +90,7 @@ class Bodies {
 		const height = entry.mount === "bent" ? form.diameter : form.height;
 		context.beginPath();
 		if (!flat) context.arc(0, 0, form.diameter / 2 + grow, 0, 2 * Math.PI);
-		else if (["can", "drum", "led", "to_18", "motor"].includes(entry.kind) || entry.look === "coin") context.arc(0, 0, width / 2 + grow, 0, 2 * Math.PI);
+		else if (["can", "drum", "crystal", "led", "to_18", "motor"].includes(entry.kind) || entry.look === "coin") context.arc(0, 0, width / 2 + grow, 0, 2 * Math.PI);
 		else if (entry.kind === "led_adapter") this.#rounded(context, -2.5 - grow, -1.7 - grow, 5 + 2 * grow, 3.4 + 2 * grow, 0.4 + grow);
 		else this.#rounded(context, -width / 2 - grow, -height / 2 - grow, width + 2 * grow, height + 2 * grow, 0.4 + grow);
 	}
@@ -219,6 +221,23 @@ class Bodies {
 		context.arc(0, 0, radius * 0.16, 0, 2 * Math.PI);
 		context.fillStyle = this.#paint.shade;
 		context.fill();
+	}
+
+	// A crystal's metal can, from its end.
+	static #crystal(context, form) {
+		const radius = form.diameter / 2;
+		const top = context.createLinearGradient(-radius, -radius, radius, radius);
+		top.addColorStop(0, this.#paint.metal_light);
+		top.addColorStop(1, this.#paint.metal_dark);
+		context.beginPath();
+		context.arc(0, 0, radius, 0, 2 * Math.PI);
+		context.fillStyle = top;
+		context.fill();
+		context.stroke();
+		context.beginPath();
+		context.arc(0, 0, radius * 0.7, 0, 2 * Math.PI);
+		context.strokeStyle = this.#paint.shade;
+		context.stroke();
 	}
 
 	// A diode's body, glass or plastic, with its band at the cathode, lead 2.
@@ -384,15 +403,7 @@ class Bodies {
 
 	// A chip in a dual in-line package: the notch at its left end, the dot at pin 1, at the lower left, and its type.
 	static #dip(context, form, part, state) {
-		const count = Packages.of(part).leads.length / 2;
-		context.fillStyle = this.#paint.metal;
-		for (let pin = 0; pin < count; pin++) {
-			const x = (pin - (count - 1) / 2) * Packages.pitch;
-			for (const side of [-1, 1]) {
-				context.fillRect(x - 0.6, side > 0 ? form.height / 2 - 0.2 : -form.height / 2 - 0.95, 1.2, 1.15);
-				context.strokeRect(x - 0.6, side > 0 ? form.height / 2 - 0.2 : -form.height / 2 - 0.95, 1.2, 1.15);
-			}
-		}
+		this.#two_rows(context, form, Packages.of(part).leads.length / 2, 1.2);
 		this.#rounded(context, -form.width / 2, -form.height / 2, form.width, form.height, 0.35);
 		context.fillStyle = this.#paint.plastic;
 		context.fill();
@@ -407,6 +418,32 @@ class Bodies {
 		context.fillStyle = this.#paint.print;
 		context.fill();
 		this.#print(context, this.#marking(part), 0.4, 0, 1.7, state, this.#paint.print, form.width - 3.5);
+	}
+
+	// The pins of a package of two rows of count, each of a width, that come out of its sides.
+	static #two_rows(context, form, count, width) {
+		context.fillStyle = this.#paint.metal;
+		for (let pin = 0; pin < count; pin++) {
+			const x = (pin - (count - 1) / 2) * Packages.pitch;
+			for (const side of [-1, 1]) {
+				context.fillRect(x - width / 2, side > 0 ? form.height / 2 - 0.2 : -form.height / 2 - 0.95, width, 1.15);
+				context.strokeRect(x - width / 2, side > 0 ? form.height / 2 - 0.2 : -form.height / 2 - 0.95, width, 1.15);
+			}
+		}
+	}
+
+	// A small transformer in its case, with the dot at pin 1, at the lower left.
+	static #transformer(context, form, part, state) {
+		this.#two_rows(context, form, Packages.of(part).leads.length / 2, form.lead[1]);
+		this.#rounded(context, -form.width / 2, -form.height / 2, form.width, form.height, 0.5);
+		context.fillStyle = this.#paint.epoxy;
+		context.fill();
+		context.stroke();
+		context.beginPath();
+		context.arc(-form.width / 2 + 1.2, form.height / 2 - 1.2, 0.42, 0, 2 * Math.PI);
+		context.fillStyle = this.#paint.print;
+		context.fill();
+		this.#print(context, this.#marking(part), 0, 0, 1.5, state, this.#paint.print, form.width - 1.2);
 	}
 
 	static #relay(context, form, part, state) {

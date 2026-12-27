@@ -13,6 +13,8 @@
 	its model scales with temperature. The plot and the setup's look are a browser's to check (MANUAL TESTS).
 	Each test returns checks in the validation tests' shape, { label, value, limit, unit, passed }.
 */
+const path = require("node:path");
+const work = require(path.join(__dirname, "work.js"));
 
 // The tests, given lookup (load.js) after the engine and circuit files are loaded.
 function tests(lookup) {
@@ -20,6 +22,7 @@ function tests(lookup) {
 	const parts = lookup("Parts");
 	const models = lookup("Models");
 	const curves = lookup("Curves");
+	const analyses = lookup("Analyses");
 	const sweep = lookup("Sweep");
 	const engine_class = lookup("Engine");
 	const topology = lookup("Topology");
@@ -69,6 +72,12 @@ function tests(lookup) {
 		const planned = curves.plan(document, compiled, setup);
 		if (planned.problem) throw new Error(planned.problem);
 		return { planned: planned, result: sweep.run(planned.plan) };
+	};
+	// A result's curves as the plot draws them.
+	const drawn_curves = (view, result) => {
+		const drawn = [];
+		for (const part of curves.split(view, result)) drawn.push(curves.curve(view, part.result));
+		return drawn;
 	};
 
 	return [
@@ -133,6 +142,37 @@ function tests(lookup) {
 			}
 		},
 		{
+			id: "sweep_restart",
+			group: "Sweep",
+			title: "A sweep goes on where a step from the last point has no solution",
+			about: "The supply of the astable example, a timer that swings, from 0 to 5 V. At DC its latch can rest between its two states, where a loop's gain is 1 and the tangent of the equations has no solution. Such a point is solved from scratch, as ngspice's .dc solves every one that fails (dctrcurv.c), so the sweep reaches its end. At every point the currents into each node add up to 0 and the devices' powers balance, within the tolerances. A circuit whose own equations have no solution, two sources across each other, still stops at its first point, with the reason.",
+			run: () => {
+				const document = circuit.example("astable");
+				const setup = { inner: { part: "V1", value: "voltage", from: 0, to: 5, points: 101, scale: "linear" }, outer: null };
+				const { plan } = curves.plan(document, circuit.compile(document), setup);
+				const engine = new engine_class(structuredClone(plan.netlist), plan.options);
+				const largest = { kcl: 0, power: 0 };
+				let solved = 0;
+				for (const [point, step] of plan.inner.steps.entries()) {
+					engine.set_values(step.changes);
+					if (!engine.sweep_point(point === 0).ok) break;
+					solved++;
+					const balance = engine.conservation();
+					largest.kcl = Math.max(largest.kcl, balance.kcl);
+					largest.power = Math.max(largest.power, balance.power);
+				}
+				const { failure } = sweep.run(plan);
+				const clash = board([["dc_voltage", 4, 8, 3, { voltage: 5 }], ["ground", 4, 8, 0], ["dc_voltage", 8, 8, 3, { voltage: 3 }], ["ground", 8, 8, 0]], [[[4, 4], [8, 4]]], [], {});
+				const stuck = new engine_class(circuit.compile(clash).netlist, clash.settings.options).sweep_point(true);
+				return [
+					same("Every point solved", failure ? failure.message : "all " + solved, "all 101"),
+					check("Currents at every node, of the largest allowed", largest.kcl <= 1, largest.kcl.toFixed(3), "1 at most"),
+					check("Power balance, of the largest allowed", largest.power <= 1, largest.power.toFixed(6), "1 at most"),
+					check("Two sources across each other", !stuck.ok && stuck.message.startsWith("The circuit's equations have no unique solution"), stuck.ok ? "solved" : stuck.message, "no unique solution")
+				];
+			}
+		},
+		{
 			id: "sweep_tracer",
 			group: "Sweep",
 			title: "The curve tracer",
@@ -174,6 +214,51 @@ function tests(lookup) {
 				const pot = board([["potentiometer", 4, 4, 0]]);
 				checks.push(same("A potentiometer", curves.plan(pot, circuit.compile(pot), setup("RV1")).problem, "RV1 has not got two terminals, so the curve tracer cannot draw its I–V curve."));
 				return checks;
+			}
+		},
+		{
+			id: "sweep_every_part",
+			group: "Sweep",
+			title: "Every part of two terminals has its I–V curve",
+			about: "The curve tracer on every type of part that it takes, from -5 to 5 V: each curve runs to its end, and at -4 V and 3 V the part's voltage is that of the same part drawn into a circuit with a source and 100 Ω. Among them are parts with nodes of their own inside, the 1N4733A and a crystal, and the red 3 mm LED, whose maker's model has 1 µΩ in series. At -4.5 V that LED carries IBV e^(-(BV - 4.5 V) / (N V_T)) and what GMIN takes, 358 pA, far less than the rounding of a conductance of 1 MS would leave.",
+			run: () => {
+				const options = { reltol: 1e-9, vntol: 1e-12, abstol: 1e-15 };
+				const values = sweep.steps(-5, 5, 21, "linear");
+				const traced = [];
+				const stopped = [];
+				const found = [];
+				const expected = [];
+				let small = NaN;
+				for (const type of Object.keys(parts.types)) {
+					const alone = board([[type, 40, 40, 0]], [], [], { options: options });
+					if (!alone.parts.length || !curves.traceable(alone.parts[0])) continue;
+					traced.push(type);
+					const { planned, result } = run(alone, { trace: { part: alone.parts[0].id, resistance: 100 }, inner: { value: "voltage", from: -5, to: 5, points: 21, scale: "linear" }, outer: null });
+					if (planned.problem || result.failure) {
+						stopped.push(type + ": " + (planned.problem || result.failure.message));
+						continue;
+					}
+					const [volts, amperes] = result.curves[0].readings;
+					if (type === "led_red_3mm") small = amperes[values.indexOf(-4.5)];
+					for (const test of [-4, 3]) {
+						const document = board([["dc_voltage", 4, 4, 1, { voltage: test }], ["ground", 4, 8, 0], ["resistor", 8, 4, 0, { resistance: 100 }], [type, 40, 40, 0]], [[[4, 4], [8, 4]]], [], { options: options });
+						const part = document.parts[3];
+						const [[x, y], [ground_x, ground_y]] = parts.terminals(part);
+						document.wires.push({ id: "W2", points: [[12, 4], [x, 4], [x, y]] });
+						document.parts.push(parts.create("ground", ground_x, ground_y, document.parts));
+						const { compiled, engine } = operate(document);
+						expected.push(engine.voltage(compiled.part_nodes.get(part.id)[0]));
+						found.push(volts[values.indexOf(test)]);
+					}
+				}
+				const { model } = parts.elements(parts.create("led_red_3mm", 0, 0, []), [1, 0])[0];
+				const law = -model.ibv * Math.exp(-(model.bv - 4.5) / (model.n * physics.thermal_voltage(physics.kelvin(27)))) - 1e-12 * 4.5;
+				return [
+					same("Curves that stop", stopped.join("; ") || "none", "none"),
+					check("Types of parts traced, the 1N4733A, the crystal and the LED among them", traced.length >= 30 && traced.includes("zener_1n4733a") && traced.includes("crystal_ab38t") && traced.includes("led_red_3mm"), traced.length, "30 or more"),
+					worst("Their voltages, as in a drawn circuit", found, expected, 1e-6, 1e-9, "volt"),
+					{ label: "The red 3 mm LED at -4.5 V: its current's error", value: Math.abs(small - law), limit: 1e-4 * Math.abs(law), unit: "ampere", passed: Math.abs(small - law) <= 1e-4 * Math.abs(law) }
+				];
 			}
 		},
 		{
@@ -273,6 +358,7 @@ function tests(lookup) {
 					same("Past the value's range", problem(entry({ part: "R1", value: "resistance", from: 0, to: 100 })), "The sweep: R1 resistance goes from " + units.format(1e-3, "ohm") + " to " + units.format(1e12, "ohm") + '.'),
 					same("A log scale through 0", problem(entry({ scale: "log" })), "The sweep: A logarithmic sweep needs from and to of one sign, neither 0."),
 					same("One point", problem(entry({ points: 1 })), "The sweep: A sweep needs 2 points or more."),
+					same("A thousand million points, as a file may ask for", problem(entry({ points: 1e9 })), "The sweep: At most 20000 points: this asks for 1000000000."),
 					same("Too many points", problem(entry({ points: 200 }), entry({ part: "R1", value: "resistance", from: 100, to: 300, points: 101 })), "At most " + sweep.limit + " points, the inner sweep's times the curves: this asks for 20200."),
 					same("The same value twice", problem(entry({}), entry({})), "Then steps V1 voltage too: pick another value for the curves, or nothing."),
 					same("No probe", problem(entry({}), null, Object.assign(structuredClone(document), { probes: [] })), "Nothing to plot: place a probe (P) on what to watch. Each probe is a curve, as on the scope.")
@@ -291,8 +377,9 @@ function tests(lookup) {
 			run: () => {
 				const checks = [];
 				const document = led_board();
-				const { planned, result } = run(document, { inner: { part: "V1", value: "voltage", from: 0, to: 5, points: 6, scale: "linear" }, outer: { part: "R1", value: "resistance", from: 100, to: 200, points: 2, scale: "linear" } });
-				const text = curves.csv(planned.view, result);
+				const setup = { inner: { part: "V1", value: "voltage", from: 0, to: 5, points: 6, scale: "linear" }, outer: { part: "R1", value: "resistance", from: 100, to: 200, points: 2, scale: "linear" } };
+				const { result } = run(document, setup);
+				const text = analyses.csv(work.finish(lookup, analyses.work(document, circuit.compile(document), setup)));
 				const lines = text.trim().split("\r\n");
 				checks.push(same("Header", lines[0], "R1 resistance (Ω),V1 voltage (V),P1 · D1 current (A),P2 (V)"));
 				checks.push(same("Lines", lines.length, 1 + 12));
@@ -304,8 +391,8 @@ function tests(lookup) {
 					if (fields[0] !== curve.value || fields[1] !== result.values[point] || fields[2] !== curve.readings[0][point] || fields[3] !== curve.readings[1][point]) exact = false;
 				});
 				checks.push(same("Read back: the data, to the bit", exact, true));
-				const traced = run(document, curves.default_trace(document.parts.find((part) => part.id === "D1")));
-				checks.push(same("The curve tracer's header", curves.csv(traced.planned.view, traced.result).split("\r\n")[0], "Test voltage (V),D1 voltage (V),D1 current (A)"));
+				const traced = work.finish(lookup, analyses.work(document, circuit.compile(document), curves.default_trace(document.parts.find((part) => part.id === "D1"))));
+				checks.push(same("The curve tracer's header", analyses.csv(traced).split("\r\n")[0], "Test voltage (V),D1 voltage (V),D1 current (A)"));
 				return checks;
 			}
 		},
@@ -328,7 +415,7 @@ function tests(lookup) {
 				const led = circuit.example("sweep");
 				const { planned, result } = run(led, led.sweep);
 				checks.push(same("sweep: every point solved", result.failure ? result.failure.message : "all", "all"));
-				const drawn = curves.curves(planned.view, result);
+				const drawn = drawn_curves(planned.view, result);
 				const currents = drawn.map((curve) => units.format(curve.ys[0].at(-1), "ampere", 3).replace(" mA", ''));
 				const volts = drawn.map((curve) => units.format(curve.ys[1].at(-1), "volt", 3).replace(" V", ''));
 				const text = said("sweep");
@@ -337,7 +424,7 @@ function tests(lookup) {
 				checks.push(check("sweep: below 1.4 V, less than 0.1 mA", below && text.includes("Below 1.4 V the LED carries less than 0.1 mA"), String(below), "true"));
 				const warm = circuit.example("temperature");
 				const heated = run(warm, warm.sweep);
-				const [d1, d2, r1] = curves.curves(heated.planned.view, heated.result)[0].ys;
+				const [d1, d2, r1] = curves.curve(heated.planned.view, heated.result).ys;
 				const values = heated.result.values;
 				const at = (celsius) => values.indexOf(celsius);
 				const words = said("temperature");

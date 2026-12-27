@@ -12,13 +12,18 @@
 	  potentiometer's track at 0 Ω, its wiper at that end of its travel (roadmap step 2.6), is a short as a closed
 	  switch is, and its loops are named so. One ideal source whose two ends only conductors join is named as what it
 	  is, a short that nothing limits (roadmap step 5.3).
+	- a transmission line (roadmap step 8.6) between two places whose voltages are held already, by sources, closed switches, inductors
+	  or other lines: at DC it is two wires without resistance, so its current is not defined.
 	- a behavioral source whose expression names a net or a part that is not there (problem, Circuit.compile).
 	- a resistor whose temperature coefficients leave it no resistance at its temperature (roadmap step 3.4): R (1 +
 	  TC1 ΔT + TC2 ΔT²) at 0 or less (Resistor.factor), at its own temperature or the netlist's (temperature, in
 	  kelvin; 27 °C when left out).
+	- inductors coupled as no core could couple them (roadmap step 8.5): with some currents their field would hold less
+	  than no energy, and the circuit would run on what it gives (#couplings).
 	Warnings (the circuit runs, and the warning stays visible):
 	- a switch that closes a loop of capacitors and voltage sources: an ideal switch gives an impulse of current.
 	- a switch whose opening interrupts an inductor's current with no other path: an ideal circuit gives an impulse of voltage.
+	  One perfectly coupled to an inductor whose current has a path is none: its flux goes on there (roadmap step 8.5).
 	- a short that something limits (roadmap step 5.3): a battery, a generator or a bench supply whose two ends only
 	  conductors join: wires, closed switches and contacts, tracks at 0 Ω, a breadboard's contacts and rails (parasitic).
 	  It runs, at the current its own resistance or its current limit allows, and the message says which. An ohmmeter's
@@ -30,8 +35,8 @@
 	message about nodes ends with their nets when one of them has a name: "Nets: MID, node 4." Node 0 is ground. The
 	checks of names themselves, a power net that no source drives among them, are Circuit.compile's (name_warnings).
 
-	Hold and timing elements (roadmap step 4.8: a run's start and a timer's clock) and a motor's rotor and field (steps 4.9
-	and 4.11), which have no terminals, are no part of the circuit, and are left out here (apart).
+	Hold and timing elements (roadmap step 4.8: a run's start and a timer's clock), a motor's rotor and field (steps 4.9
+	and 4.11) and what couples two inductors (step 8.5), which have no terminals, are no part of the circuit, and are left out here (apart).
 
 	Every check is union-find over the graph whose nodes are circuit nodes and whose edges are devices.
 	Netlist elements: { id, kind, nodes, ... } with kind resistor, track (a potentiometer's track: resistance 0 or more),
@@ -49,14 +54,20 @@
 	(roadmap step 4.4) conducts between its drain, source and bulk; its gate takes no current, so it needs a DC path too.
 	A logic input and a logic output (roadmap step 6.5), and an input and a half-bridge of a motor driver (step 4.10), each conduct to
 	ground and to the net that supplies them, if only GMIN.
+	A transmission line (roadmap step 8.6) has two wires at each of its two ends, nodes a and b, and c and d. At DC the voltage between the two of one end is
+	that between the two of the other, and nothing else: so where anything joins the two wires of one end, those of the other are joined too (#across), and
+	neither joins one end to the other. While a wave is on its way each end is a resistance, its Z0.
 */
 class Topology {
 	/////////////////////////// Static
 
 	/////////// Variables
 
-	// The kinds of element that join nothing: what only starts a run or watches it, and what only turns.
-	static apart = ["hold", "timing", "rotor", "field"];
+	// The kinds of element that join nothing: what only starts a run or watches it, what only turns, and what two inductors share.
+	static apart = ["hold", "timing", "rotor", "field", "mutual"];
+
+	// How far below 0 the energy of a set of coupled inductors may come, as a part of one inductor's own, by the rounding of its numbers.
+	static #energy_floor = 1e-9;
 
 
 	/////////// APIs
@@ -91,6 +102,7 @@ class Topology {
 		// Roadmap step 4.2: a behavioral source whose expression names what the circuit has not got (Circuit.compile).
 		for (const element of elements)
 			if (element.problem) errors.push({ message: element.id + "'s expression cannot be used: " + element.problem, nodes: [], elements: [element.id] });
+		this.#couplings(elements, errors);
 		this.#structure(elements, count, transient, errors, warnings);
 		// Net names (roadmap step 2.4): every message about nodes names their nets when one has a name.
 		const names = options.names || new Map();
@@ -109,6 +121,61 @@ class Topology {
 
 
 	/////////// Helpers
+
+	/*
+		Sets of coupled inductors that no core could couple so (roadmap step 8.5), into errors. The energy of their field is ½ Σ L_ij i_i i_j, which is not
+		negative for any currents when the matrix of their couplings, k with 1 on its diagonal, has no negative eigenvalue. That is what a Cholesky
+		factorization with the largest pivot first finds, also of a matrix at the very limit, as that of windings coupled perfectly: once no pivot is
+		left, what remains must be 0.
+	*/
+	static #couplings(elements, errors) {
+		const groups = new Map();
+		for (const element of elements) {
+			if (element.kind !== "mutual") continue;
+			const [first, second] = element.inductors;
+			const joined = { inductors: new Set([first, second]), mutuals: [element] };
+			for (const group of new Set([groups.get(first), groups.get(second)])) {
+				if (!group) continue;
+				for (const id of group.inductors) joined.inductors.add(id);
+				joined.mutuals.unshift(...group.mutuals);
+			}
+			for (const id of joined.inductors) groups.set(id, joined);
+		}
+		for (const { inductors, mutuals } of new Set(groups.values())) {
+			const ids = Array.from(inductors);
+			const rows = [];
+			for (let row = 0; row < ids.length; row++) {
+				rows.push(new Float64Array(ids.length));
+				rows[row][row] = 1;
+			}
+			for (const { inductors: [first, second], coupling } of mutuals) {
+				rows[ids.indexOf(first)][ids.indexOf(second)] += coupling;
+				rows[ids.indexOf(second)][ids.indexOf(first)] += coupling;
+			}
+			if (this.#stores(rows)) continue;
+			const names = [];
+			for (const { id, coupling } of mutuals) names.push(id + ' ' + Units.format(coupling, "ratio", 6));
+			errors.push({ message: "No core couples inductors like this: " + names.join(", ") + ". With some currents their field would hold less than no energy, so the circuit would run on what it gives. " + (ids.length === 2 ? "Two inductors share at most all of their flux: a coupling is from −1 to 1." : "What couples well with one winding couples with all that this one couples with: their couplings must fit each other, signs too."), nodes: [], elements: ids });
+		}
+	}
+
+	// Whether a symmetric matrix has no negative eigenvalue, but for rounding (#couplings). It is worked on in place.
+	static #stores(rows) {
+		const left = new Set(rows.keys());
+		while (left.size) {
+			let pivot = -1;
+			for (const row of left)
+				if (pivot < 0 || rows[row][row] > rows[pivot][pivot]) pivot = row;
+			if (rows[pivot][pivot] <= this.#energy_floor) break;
+			left.delete(pivot);
+			for (const row of left)
+				for (const column of left) rows[row][column] -= rows[row][pivot] * rows[column][pivot] / rows[pivot][pivot];
+		}
+		for (const row of left)
+			for (const column of left)
+				if (Math.abs(rows[row][column]) > this.#energy_floor) return false;
+		return true;
+	}
 
 	/*
 		Shorts that something limits (see the header), into warnings: each names the current its limit allows, E / R of
@@ -174,8 +241,12 @@ class Topology {
 
 		// DC paths: everything except capacitors, current sources and open switches. A diode always conducts a little (GMIN).
 		const dc = this.#sets(count);
-		for (const element of elements)
-			if (this.#dc_path(element) || (transient && element.kind === "capacitor")) this.#connect(dc, element);
+		const lines = [];
+		for (const element of elements) {
+			if (element.kind === "line" && !transient) lines.push(element);
+			else if (this.#dc_path(element) || (transient && element.kind === "capacitor")) this.#connect(dc, element);
+		}
+		this.#across(dc, lines);
 		const floating = new Map();
 		for (const element of elements) {
 			for (const node of element.nodes) {
@@ -198,7 +269,15 @@ class Topology {
 			let wound = null;
 			for (const element of elements)
 				if (element.kind === "winding" && typeof element.phase === "number" && group.elements.has(element.id)) wound = element.rotor.slice(0, element.rotor.lastIndexOf('.'));
-			const message = transient ? "These connections are cut off: nothing but open switches or current sources reaches them, so their voltage is not defined. In reality stray capacitance would hold it." : "No DC path to ground: these connections reach the rest of the circuit only through capacitors, current sources or open switches, so their DC voltage is not defined." + (reads ? " The inputs of an ideal op-amp or a controlled source take no current, so they give no path." : '') + (gates ? " A MOSFET's gate takes no current, so it gives no path: it needs a resistor or a source that holds it." : '') + (wound === null ? '' : ' ' + wound + "'s two windings do not touch each other, so each needs a path of its own: one that is not used needs one of its ends on ground.");
+			// Coupled inductors share a field and no wire, so a side of them that nothing ties to the rest has no voltage (roadmap step 8.5).
+			let coupled = null;
+			for (const element of all)
+				if (element.kind === "mutual" && group.elements.has(element.inductors[0]) !== group.elements.has(element.inductors[1])) coupled = element.part || element.inductors.join(" and ");
+			// Nor are the two ends of a transmission line joined (roadmap step 8.6).
+			let line = null;
+			for (const { kind, id, nodes } of elements)
+				if (kind === "line" && (group.nodes.has(nodes[0]) && group.nodes.has(nodes[1])) !== (group.nodes.has(nodes[2]) && group.nodes.has(nodes[3]))) line = id;
+			const message = transient ? "These connections are cut off: nothing but open switches or current sources reaches them, so their voltage is not defined. In reality stray capacitance would hold it." : "No DC path to ground: these connections reach the rest of the circuit only through capacitors, current sources or open switches, so their DC voltage is not defined." + (reads ? " The inputs of an ideal op-amp or a controlled source take no current, so they give no path." : '') + (gates ? " A MOSFET's gate takes no current, so it gives no path: it needs a resistor or a source that holds it." : '') + (wound === null ? '' : ' ' + wound + "'s two windings do not touch each other, so each needs a path of its own: one that is not used needs one of its ends on ground.") + (coupled === null ? '' : ' ' + coupled + "'s windings do not touch each other, so each side needs a ground, or a path to the other side.") + (line === null ? '' : ' ' + line + "'s two ends are not joined to each other, as in SPICE, so each needs a ground, or a path to the return of the other.");
 			errors.push({ message: message, nodes: Array.from(group.nodes), elements: Array.from(group.elements) });
 		}
 
@@ -232,10 +311,24 @@ class Topology {
 			this.#join(loops, element.nodes[0], element.nodes[1]);
 		}
 
+		for (const { id, nodes } of this.#across(loops, lines))
+			errors.push({ message: "At DC a transmission line is two wires without resistance, and the voltage at both its ends is held already, by sources, closed switches, inductors or other lines. So the current through it is not defined. A real line has resistance: add it as a resistor in series.", nodes: nodes.slice(), elements: [id] });
+
 		// A relay's coil (roadmap step 4.6) and a motor's winding (step 4.9) are inductors to whatever interrupts them. A real contact's resistance bounds the current of a loop it closes.
 		const windings = inductors.slice();
 		for (const element of elements)
 			if (element.kind === "coil" || element.kind === "winding") windings.push(element);
+		// The inductors that take over all of another's flux when its current is cut, by its id.
+		const shared = new Map();
+		const by_id = new Map();
+		for (const inductor of inductors) by_id.set(inductor.id, inductor);
+		for (const { kind, inductors: ids, coupling } of all) {
+			if (kind !== "mutual" || Math.abs(coupling) < 1) continue;
+			for (const [index, id] of ids.entries()) {
+				if (!shared.has(id)) shared.set(id, []);
+				shared.get(id).push(by_id.get(ids[1 - index]));
+			}
+		}
 		for (const toggle of elements) {
 			if (toggle.kind !== "switch" && toggle.kind !== "contact") continue;
 			const real = toggle.kind === "contact";
@@ -258,9 +351,16 @@ class Topology {
 				this.#connect(others, element);
 			}
 			if (windings.length && this.#find(others, toggle.nodes[0]) !== this.#find(others, toggle.nodes[1])) {
-				const series = windings.filter((inductor) => this.#find(others, inductor.nodes[0]) !== this.#find(others, inductor.nodes[1]));
+				const cut = (inductor) => this.#find(others, inductor.nodes[0]) !== this.#find(others, inductor.nodes[1]);
+				const series = [];
+				for (const inductor of windings) {
+					let kept = !cut(inductor);
+					for (const other of shared.get(inductor.id) || [])
+						if (!cut(other)) kept = true;
+					if (!kept) series.push(inductor.id);
+				}
 				if (series.length)
-					warnings.push({ message: "Opening this " + (real ? "contact" : "switch") + " interrupts an inductor's current, and the current has no other path. " + (real ? "Only the contact's insulation is left to carry it, so the simulated voltage spikes to millions of volts (in reality, a spark jumps long before)." : "An ideal circuit then has an infinite voltage spike (in reality, a spark).") + " Add a flyback diode or a resistor across the inductor.", nodes: toggle.nodes.slice(), elements: [toggle.id].concat(series.map((inductor) => inductor.id)) });
+					warnings.push({ message: "Opening this " + (real ? "contact" : "switch") + " interrupts an inductor's current, and the current has no other path. " + (real ? "Only the contact's insulation is left to carry it, so the simulated voltage spikes to millions of volts (in reality, a spark jumps long before)." : "An ideal circuit then has an infinite voltage spike (in reality, a spark).") + " Add a flyback diode or a resistor across the inductor.", nodes: toggle.nodes.slice(), elements: [toggle.id].concat(series) });
 			}
 		}
 	}
@@ -315,12 +415,36 @@ class Topology {
 		const nodes = element.nodes;
 		if (element.kind === "mosfet") return [[nodes[0], nodes[2]], [nodes[0], nodes[3]]];
 		if (element.kind === "bjt") return [[nodes[0], nodes[1]], [nodes[1], nodes[2]]];
+		if (element.kind === "line") return [[nodes[0], nodes[1]], [nodes[2], nodes[3]]];
 		if (["logic_input", "logic_output", "driver_input", "half_bridge"].includes(element.kind)) return [[nodes[0], nodes[1]], [nodes[0], nodes[2]]];
 		return [[nodes[0], nodes[1]]];
 	}
 
 	static #connect(parents, element) {
 		for (const [a, b] of this.#pairs(element)) this.#join(parents, a, b);
+	}
+
+	// Transmission lines at DC (see the header), into the sets of joined nodes: where the two wires of one end are in one set, those of its other end are joined. Returns the lines of which both ends were joined already.
+	static #across(sets, lines) {
+		const both = [];
+		let left = lines;
+		for (;;) {
+			const waiting = [];
+			let moved = false;
+			for (const line of left) {
+				const [a, b, c, d] = line.nodes;
+				const near = this.#find(sets, a) === this.#find(sets, b);
+				const far = this.#find(sets, c) === this.#find(sets, d);
+				if (near && far) both.push(line);
+				else if (near || far) {
+					this.#join(sets, near ? c : a, near ? d : b);
+					moved = true;
+				}
+				else waiting.push(line);
+			}
+			if (!moved) return both;
+			left = waiting;
+		}
 	}
 
 	// Ids of the elements on a path from one node to another through the given elements (breadth first), or [].

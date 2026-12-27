@@ -81,6 +81,7 @@ function tests(lookup) {
 	const drives = {
 		npn_2n3904: [2, 5, 0], npn_2n2222a: [2, 5, 0], pnp_2n3906: [-2, -5, 0],
 		relay_g5v2: [10, 0, 5, 1, 0, 6, 2, 0],
+		coupled_inductors: [6, 0, 0, 4], transformer_78615: [6, 3, 0, 4, 1, 5], transmission_line: [6, 0, 5, 1], coax_rg58: [6, 0, 5, 1],
 		motor_amax16: [40, 0],
 		stepper_am1524: [40, 0, -30, 0],
 		zener_1n4733a: [0, 50],
@@ -126,7 +127,7 @@ function tests(lookup) {
 			id: "devices_pins",
 			group: "Devices",
 			title: "The current into every pin",
-			about: "Every transistor, op-amp and controlled source, each pin fed through 1 kΩ and a 0 V source that measures the current into it: the part's reading gives the same currents, within the solution's tolerance, and they add up to zero, with what an ideal op-amp takes from ground. Its power is the sum of each pin's voltage times the current into it.",
+			about: "Every transistor, op-amp, controlled source and transformer, each pin fed through 1 kΩ and a 0 V source that measures the current into it: the part's reading gives the same currents, within the solution's tolerance, and they add up to zero, with what an ideal op-amp takes from ground. Its power is the sum of each pin's voltage times the current into it.",
 			run: () => {
 				const checks = [];
 				for (const type of pinned) {

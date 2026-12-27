@@ -33,7 +33,7 @@ const before = {
 	three_ends: "Nets: of end 1, the wiper (2) and end 3. Across: end 3 minus end 1. Wiper: the wiper minus end 1. Into 1, 2 and 3: the current into each terminal; they add up to zero. Power: absorbed by the whole track.",
 	// A two-terminal part's readings, with what its first terminal was called.
 	two_ends: (first) => "Nets: of " + first + ", then of the other end. Voltage: " + first + " minus the other end. Current: into " + first + ". Power: absorbed (negative when the part delivers power).",
-	first: (definition, type) => definition.model ? "the anode" : definition.expression ? "the + end" : type.endsWith("_voltage") ? "the + end" : type === "dc_current" ? "the end the current enters" : "the end that is on the left before rotating and flipping"
+	first: (definition, type) => definition.category === "diodes" ? "the anode" : definition.expression ? "the + end" : type.endsWith("_voltage") || type.startsWith("battery_") ? "the + end" : type === "dc_current" ? "the end the current enters" : "the end that is on the left before rotating and flipping"
 };
 
 // The tests, given lookup (load.js) after the engine and circuit files are loaded.
@@ -503,13 +503,13 @@ function tests(lookup) {
 				const find = (id) => document.parts.find((part) => part.id === id);
 				const hint = (ids) => panel.series_hint(ids.map(find), field);
 				// A percent's space is narrow and no-break (U+202F), as Units and Series write it.
-				const meaning = "E12: the series IEC 60063 recommends for parts of ±10\u202F%. The simulation uses the value exactly; tolerance is not modeled.";
+				const meaning = "E12: the series IEC 60063 recommends for parts of ±10\u202F%. The simulation uses the value exactly; only the runs with tolerances, under Sweep, take others.";
 				const checks = [same("R3, 330 Ω in E12", hint(["R3"]), meaning)];
 				find("R2").values.resistance = 4712.3456;
 				checks.push(same("R2, 4.7123456 kΩ in E12", hint(["R2"]), meaning + " 4.712 kΩ is not a value of E12: − and + step to the values beside it."));
 				checks.push(same("R1, R2 and R3 in E12, R2 not", hint(["R1", "R2", "R3"]), meaning + " Some values are not in their series: − and + step to the values beside them."));
 				find("R3").series = "E24";
-				checks.push(same("R1 in E12, R3 in E24", hint(["R1", "R3"]), "Each steps along its own series. The simulation uses the value exactly; tolerance is not modeled."));
+				checks.push(same("R1 in E12, R3 in E24", hint(["R1", "R3"]), "Each steps along its own series. The simulation uses the value exactly; only the runs with tolerances, under Sweep, take others."));
 				delete find("R1").series;
 				checks.push(same("R1 with no series", hint(["R1"]), "Choose a series to step through its values: − and +, ↑ ↓ in the value, and a slider."));
 				const values = describe(document, ["R1"]).find((section) => section.kind === "values");

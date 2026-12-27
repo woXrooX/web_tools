@@ -19,7 +19,7 @@
 	the ramp that much sooner than the datasheet's delay, which ends there.
 	A block of transistors that runs from its timing tables (roadmap step 6.4, GateBlocks.js) has the same two kinds of bridge
 	with numbers of its own: an input's thresholds, capacitance and current, and an output that is two measured curves, a
-	wave for each edge that says how much of either flows, and its own capacitance, in place of the resistance and the ramp.
+	wave for each edge that says how much of either flows, and its own capacitance, in place of the resistance and the ramp. GMIN goes from it to ground, some picoamperes, as through the junction of a transistor that is off.
 	A block that runs from its behavior (roadmap step 6.7, BehaviorBlocks.js) has those of the logic family that its text names
 	(Families.js): for another family than 74HC an output is two such curves, drawn through the datasheet's points, and a straight ramp from one to the other.
 	Transistors as switches (roadmap step 6.6, Switches.js) have them too, with the numbers that the network works out while it runs:
@@ -287,7 +287,7 @@ class LogicInput {
 			engine.stamp_conductance(pin, rail, conductance);
 			engine.stamp_current(pin, rail, current - conductance * (voltage - engine.voltage(rail)));
 		}
-		if (engine.mode !== "tran") return;
+		if (engine.mode === "dc") return;
 		const conductance = engine.integrate(this.state, this.#capacitance);
 		engine.stamp_conductance(pin, ground, conductance);
 		engine.stamp_current(pin, ground, engine.state0[this.state + 1] - conductance * voltage);
@@ -455,6 +455,8 @@ class LogicOutput {
 	#rest = { high: 0.5, low: 0.5 };
 	// What the last solve took it for (load): a value it is given at an accepted time point counts from the next one on.
 	#solved = null;
+	// A network's: how far its pin was below the voltage behind its resistance where the last iteration of this solve looked at it (#switched).
+	#across = 0;
 
 
 	/////////// APIs
@@ -475,6 +477,11 @@ class LogicOutput {
 		engine.reserve_conductance(this.nodes[0], this.nodes[2]);
 	}
 
+	// A solve starts from the present solution.
+	sync() {
+		this.#across = 0;
+	}
+
 	link(engine) {
 		if (!engine.coupling) return;
 		engine.coupling.outputs.push(this);
@@ -483,6 +490,7 @@ class LogicOutput {
 
 	restart() {
 		this.value = Logic.unknown;
+		this.#across = 0;
 		this.#from = 0.5;
 		this.#to = 0.5;
 		this.#since = 0;
@@ -575,7 +583,7 @@ class LogicOutput {
 			const { capacitance } = this.#output;
 			const voltage = engine.voltage(pin);
 			engine.state0[this.state] = capacitance * voltage;
-			if (engine.mode === "tran") {
+			if (engine.mode !== "dc") {
 				const conductance = engine.integrate(this.state, capacitance);
 				engine.stamp_conductance(pin, ground, conductance);
 				engine.stamp_current(pin, ground, engine.state0[this.state + 1] - conductance * voltage);
@@ -663,7 +671,7 @@ class LogicOutput {
 		}
 		const voltage = engine.voltage(pin);
 		engine.state0[this.state] = LogicOutput.#reference * (voltage - this.#zero);
-		if (engine.mode !== "tran") return;
+		if (engine.mode === "dc") return;
 		const conductance = engine.integrate(this.state, LogicOutput.#reference);
 		engine.stamp_conductance(pin, ground, this.#weight * conductance);
 		engine.stamp_current(pin, ground, this.#weight * (engine.state0[this.state + 1] - conductance * voltage));
@@ -712,7 +720,7 @@ class LogicOutput {
 		const pin = engine.voltage(this.nodes[0]);
 		const supply = engine.voltage(this.nodes[1]);
 		if (this.#network !== null) return this.#switched(pin, supply, engine);
-		if (this.#output.curves) return this.#curved(pin, supply, engine.mode === "tran" ? this.#parts(engine.time) : this.#rest);
+		if (this.#output.curves) return this.#curved(pin, supply, engine.mode === "tran" ? this.#parts(engine.time) : this.#rest, engine.options.gmin);
 		const place = engine.mode === "tran" ? this.#behind(engine.time) : this.#to;
 		// g (a V_supply - V_pin), a the ramp's place; g follows the supply's voltage, straight between the datasheet's. The supply gives all of it for a 1, none for a 0, half while unknown.
 		const { points, high, low } = this.#output;
@@ -730,14 +738,23 @@ class LogicOutput {
 		return { pin: pin, supply: supply, out: out, taken: { current: share * out.current, by_pin: share * out.by_pin, by_supply: share * out.by_supply } };
 	}
 
-	// The same of a network's output (see the header above).
+	/*
+		The same of a network's output (see the header above). Past the end of its parabola the current has next to no slope, so with a light load an iteration of Newton-Raphson can go from there to beyond the other end, and the next
+		one back, for ever. Then it is looked at in the middle, where it is steepest: from there each iteration comes closer.
+	*/
 	#switched(pin, supply, engine) {
 		const moves = engine.mode === "tran" && engine.time < this.#until;
 		const place = engine.mode === "tran" ? this.#behind(engine.time) : this.#to;
-		const across = place * supply - pin;
+		let across = place * supply - pin;
 		const { still, moving, most } = this.#way;
 		// The parabola that starts at its conductance and ends at its most current: where, and how much of that way it is on.
-		const part = Math.min(1, Math.abs(across) * still / (2 * most));
+		let part = Math.min(1, Math.abs(across) * still / (2 * most));
+		if (!moves && part === 1 && across * this.#across < 0) {
+			across = part = 0;
+			pin = place * supply;
+			engine.limited = true;
+		}
+		this.#across = across;
 		const conductance = moves ? moving : still * Math.max(1 - part, 1e-6);
 		const current = moves ? moving * across : part < 1 ? still * across * (1 - part / 2) : Math.sign(across) * most;
 		const out = { current: current, by_pin: -conductance, by_supply: conductance * place };
@@ -749,8 +766,10 @@ class LogicOutput {
 		The same from two measured curves (roadmap step 6.4): so much of what the output delivers while it is high, which goes with
 		the voltage below the supply, and so much of what it delivers while it is low. Unknown, it is the switching point behind
 		the weaker of the two resistances at rest (or weakest, where a curve ends without current, Families.js), half of the current from the supply: an input like it reads X there.
+		A curve can be flat: a transistor that is saturated takes the same current at any voltage, and a 74LS output gives none above its 1. Where only gates and capacitors are on its net, GMIN to ground alone gives that a slope
+		then. Half of it to the supply, as at Z, would take a 1 that ends below half the supply up to there.
 	*/
-	#curved(pin, supply, parts) {
+	#curved(pin, supply, parts, gmin) {
 		const { curves, middle } = this.#output;
 		const { high, low } = curves;
 		if (this.value === Logic.unknown) {
@@ -761,7 +780,8 @@ class LogicOutput {
 		const up = Bridges.along(high, pin + this.#output.supply - supply);
 		const down = Bridges.along(low, pin);
 		const taken = { current: parts.high * up.current, by_pin: parts.high * up.conductance, by_supply: -parts.high * up.conductance };
-		return { pin: pin, supply: supply, out: { current: taken.current + parts.low * down.current, by_pin: taken.by_pin + parts.low * down.conductance, by_supply: taken.by_supply }, taken: taken };
+		const out = { current: taken.current + parts.low * down.current - gmin * pin, by_pin: taken.by_pin + parts.low * down.conductance - gmin, by_supply: taken.by_supply };
+		return { pin: pin, supply: supply, out: out, taken: taken };
 	}
 
 	#inverse(resistances) {

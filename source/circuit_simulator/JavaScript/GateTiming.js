@@ -70,8 +70,8 @@ class GateTiming {
 
 	/////////// Variables
 
-	// The tolerances of the switching, over the circuit's own options. A hundredth of each moves the delays by less than 0.02 %.
-	static options = { reltol: 1e-4, vntol: 1e-5, abstol: 1e-9, chgtol: 1e-15 };
+	// The tolerances of the switching, over the circuit's own options, and the trapezoidal rule, as GateTest.switching_options has it. A hundredth of each tolerance moves the delays by less than 0.02 %.
+	static options = { reltol: 1e-4, vntol: 1e-5, abstol: 1e-9, chgtol: 1e-15, method: "trapezoidal" };
 
 	// How many copies of the gate the receiver stands for, one run each, and the loads: as parts of the input's capacitance, at least the given one (farads), or as copies where an input takes current.
 	static copies = [0, 1, 2, 4, 8];

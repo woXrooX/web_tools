@@ -3,7 +3,7 @@
 
 	text() is the spec, in markdown: what a file holds, every part type with its terminals, values, units, ranges and
 	defaults, how wires connect (grid points, T junctions, crossings), temperatures and sweeps (roadmap steps 3.3 and
-	3.4), motors and what switches them (4.9 to 4.11), breadboards, with their holes by the names printed on them
+	3.4), the analyses beside them, tolerances and what is shown of each step (8.1 to 8.4), motors and what switches them (4.9 to 4.11), breadboards, with their holes by the names printed on them
 	(step 5.1), blocks (step 6.1) with the tool's own gates,
 	74-series chips, and arithmetic, memory and clock modules (6.2, 6.9, 7.1 and 7.2), the levels they run at (6.4, 6.6 and 6.7), the language of behaviors and that of test vectors
 	(6.7 and 6.8), what memories hold, the languages of programs and of microcode, and the reference computer's instructions and blocks (7.3 and 7.4), the debugger's breakpoints (7.5), gates and
@@ -25,7 +25,7 @@ class Spec {
 	// The downloaded file's name, and the skill front matter it carries (skill).
 	static file_name = "circuit_simulator_format.md";
 	static skill_name = "circuit-simulator-circuits";
-	static skill_description = "Write circuits for circuit_simulator, an electronic circuit simulator in the browser. Use when the user asks for a circuit, a schematic to simulate, or a circuit_simulator file: LED circuits, dividers, RC and RL filters and timing, sources, switches, potentiometers, diodes, transistors, MOSFETs and CMOS gates, op-amps, relays, DC and stepper motors and their drivers, batteries, a 7805 regulator, 555 timer circuits, digital logic (gates, latches, flip-flops, counters, clocks, buses and displays), the blocks of a computer (adders, an ALU, registers, a clock module), an 8-bit computer like SAP-1, its microcode and assembly programs, RAM and EEPROM contents, 74-series chips (74LS00 to 74LS283, a 28C16 EEPROM, a 74HC595), other digital chips from their function tables, with test vectors, circuits used as blocks inside others, controlled and behavioral sources, bench instruments (a multimeter, a bench supply and a function generator), temperatures, DC sweeps and I–V curves, and layouts on solderless breadboards.";
+	static skill_description = "Write circuits for circuit_simulator, an electronic circuit simulator in the browser. Use when the user asks for a circuit, a schematic to simulate, or a circuit_simulator file: LED circuits, dividers, RC and RL filters and timing, sources, switches, potentiometers, diodes, transistors, MOSFETs and CMOS gates, op-amps, relays, DC and stepper motors and their drivers, batteries, a 7805 regulator, 555 timer circuits, digital logic (gates, latches, flip-flops, counters, clocks, buses and displays), the blocks of a computer (adders, an ALU, registers, a clock module), a SAP-1 computer, its microcode and programs, RAM and EEPROM contents, 74-series chips (74LS00 to 74LS283, 28C16, 74HC595), other digital chips from their function tables, with test vectors, circuits used as blocks inside others, controlled and behavioral sources, bench instruments, transformers, crystals, cables, temperatures, DC sweeps, I–V curves, Bode plots, noise, spectra, Monte Carlo runs, and layouts on solderless breadboards.";
 
 	// What each terminal of a type is, in the order of its terminals (Parts.types). A new type needs its line here: Tests/spec.js checks one name per terminal.
 	static pins = {
@@ -82,7 +82,12 @@ class Spec {
 		port: ["the end of its lead"],
 		multimeter: ["+, its input (HI, or the current input for current)", "COM"],
 		bench_supply: ['+', '−'],
-		function_generator: ["+, its output's center", "−, its output's shield"]
+		function_generator: ["+, its output's center", "−, its output's shield"],
+		coupled_inductors: ["P1, the primary's end with the dot", "P2, the primary's other end", "S1, the secondary's end with the dot", "S2, the secondary's other end"],
+		transformer_78615: ["pin 1, the primary's end with the dot", "pin 2, the primary's centre tap", "pin 3, the primary's other end", "pin 4, the secondary's other end", "pin 5, the secondary's centre tap", "pin 6, the secondary's end with the dot"],
+		crystal_ab38t: ["end 1", "end 2"],
+		transmission_line: ["end 1", "the return of end 1", "end 2", "the return of end 2"],
+		coax_rg58: ["end 1 of the wire inside", "the shield at end 1", "end 2 of the wire inside", "the shield at end 2"]
 	};
 
 	// Where a type's terminals are, for one whose number of them follows its values in too many ways to list (see #layout_lines).
@@ -399,7 +404,7 @@ class Spec {
 			"- `boards`, `jumpers`: optional, for a circuit on breadboards (see Breadboards). Leave them out unless the user asks for one.",
 			"- `settings`: optional (see Settings).",
 			"- `view`, `bench_view`: leave them out, so the circuit fits the screen when it opens.",
-			"- `sweep`: optional, a DC sweep or I–V curve set up for the user to run (see Sweeps). Leave it out unless they ask for one.",
+			"- `sweep`: optional, a DC sweep, a frequency response, noise, a spectrum, a run in time or an I–V curve, set up for the user to run (see Sweeps). Leave it out unless they ask for one, or for how the circuit answers over frequency, temperature, a value or its parts' tolerances.",
 			"- `computer`: optional, the microcode and the program that go into the circuit's memories (see Memories, microcode and programs).",
 			'',
 			"## Grid and coordinates",
@@ -566,7 +571,7 @@ class Spec {
 			"- `parasitics`: true or false, default " + settings.parasitics + ": whether a breadboard's contacts, rails and strips have their real resistance and capacitance (see Breadboards).",
 			"- `clock`: which net the user's run controls count as the circuit's clock. Leave it out where that net is named " + code("CLK") + ", or where one " + code("logic_clock") + " or a 555 timer drives the circuit: the tool finds these. Else " + code({ net: "PHI" }) + ", a net's name on the circuit's own grid, or " + code({ part: "X1", pin: 'Q' }) + ", the output of a clock, a timer or a pulse source, or of an instance of a block, with the name of its pin. " + code({ edge: "falling" }) + " counts its falls and not its rises, and `count`, 1 to " + this.#number(Clocks.most) + ", default " + this.#number(Clocks.count) + ", is how many clocks run at once.",
 			"- `debug`: what the debugger stops a run at, and shows besides the registers, flags, buses, instructions and trace that it finds by itself: " + code({ breakpoints: [{ text: "PC == 4 & STEP == 0" }, { text: "BUS is unknown", always: true }], watch: ["MEMORY.nWE"] }) + ". Give it only to a digital circuit that the user wants to debug: the debugger then opens with it. A breakpoint's `text` is a condition: a net's name, or that of a pin or a net in a block, as `MEMORY.nWE`, and numbers, with the operators that a behavior has. After a name there can also be `is unknown`, `is not driven` or `changes`, and after a memory's, as `MEMORY[14]`, `is written`. It is looked at as each clock comes, before that changes anything, and with `always` true at any moment; `off` true switches it off. `watch` lists the names of more nets and pins to show. At most " + Debugger.most + " of each, and " + Debugger.text_limit + " characters for a condition.",
-			"- `options`: the engine's tolerances. Leave them out.",
+			"- `options`: the engine's tolerances, and how it integrates. Leave them out, but for " + code({ method: "gear" }) + " where the user asks for Gear's method, SPICE's method=gear, in place of the trapezoidal rule: for a stiff circuit, never for an oscillator, whose swing it damps.",
 			'',
 			"## Breadboards",
 			'',
@@ -582,11 +587,20 @@ class Spec {
 			'',
 			"## Sweeps",
 			'',
-			"- A DC sweep steps one value and solves the circuit's DC operating point at each step, each from the one before, as SPICE's `.dc` does. Each probe is a curve: what it reads against the value stepped. The user runs it from Sweep, at the bottom right.",
+			"One analysis, set up for the user, who runs it from Sweep, at the bottom right. Each probe is a curve, so the circuit needs one.",
+			"- A DC sweep steps one value and solves the circuit's DC operating point at each step, each from the one before, as SPICE's `.dc` does: what each probe reads against the value stepped.",
 			"- " + code({ inner: { part: "V1", value: "voltage", from: 0, to: 5, points: 101, scale: "linear" }, outer: { part: "R1", value: "resistance", from: 100, to: 300, points: 3, scale: "linear" } }) + ": `inner` steps V1's `voltage` from 0 to 5 V in 101 points; `outer` steps R1's resistance in 3, a curve for each: a family of curves.",
 			"- `value`: the key of a value of the part that changes its DC solution: a source's voltage, current, low level, amplitude or offset, a resistance, a wiper's position, a supply's voltage or current limit, a motor's brake or weight torque. Not a capacitance, an inductance, an inertia, a frequency, a time, a rating, a choice, a temperature coefficient or a part's own temperature. Without `part`, " + code("temperature") + " steps the circuit's temperature, in °C.",
-			"- `from` and `to`: in the value's unit, within its range. `points`: 2 or more; inner times outer at most " + Sweep.limit + ". `scale`: " + Circuit.sweep_scales.map((scale) => code(scale)).join(" or ") + " (from and to of one sign, neither 0). `outer`: null or left out for one curve.",
+			"- `from` and `to`: in the value's unit, within its range. `points`: 2 or more; inner times outer at most " + Sweep.limit + ". `scale`: " + Circuit.sweep_scales.map((scale) => code(scale)).join(" or ") + " (from and to of one sign, neither 0); or " + code("list") + ", and the values themselves in place of those three, as " + code({ part: "R1", value: "resistance", scale: "list", list: [100, 220, 470] }) + ". `outer`: null or left out for one curve.",
 			"- The curve tracer draws the I–V curve of a two-terminal part alone: " + code({ trace: { part: "D1", resistance: 100 }, inner: { value: "voltage", from: -5, to: 5, points: 201 }, outer: { value: "temperature", from: -40, to: 85, points: 6 } }) + " drives D1 from a test source stepped from −5 V to 5 V through 100 Ω, at six temperatures, and draws its current against its own voltage.",
+			"- A frequency response, SPICE's `.ac`: " + code({ analysis: "ac", input: "V2", frequency: { from: 10, to: 1e6, points: 50, scale: "decade" } }) + " drives V2 with a sine so small that every part is straight about the DC operating point, while every other source keeps its DC value, and draws the magnitude of each probe in decibels, 20 log10 of what it reads for each volt or ampere of V2, over its phase. `input`: the id of a source, a generator or a bench supply. `frequency`: `from` and `to` in Hz, above 0; `points` in each " + code("decade") + " or " + code("octave") + ", or in all with " + code("linear") + ". A probe of a power has no curve.",
+			"- Noise, SPICE's `.noise`: " + code({ analysis: "noise", input: "V2", refer: "output", frequency: { from: 20, to: 20000, points: 20, scale: "decade" } }) + " draws how much the circuit's own parts disturb what each probe reads, for each √Hz, and tells what the whole range has together and which parts make it. `refer`: " + code("output") + ", at the probe, or " + code("input") + ", that over the gain from `input`, to compare with a signal there. `input` may be null with " + code("output") + '.',
+			"- A run in time from the operating point, SPICE's `.tran`: " + code({ analysis: "run", time: { from: 0, to: 0.005, steps: 500 } }) + ": `from` and `to` in seconds, and `steps`, the least time points between them. The scope shows a circuit that runs anyway: this is for several runs, with an `outer`, or for one number of each, with `show`. Switches stay as the file has them.",
+			"- A spectrum, SPICE's `.four`: " + code({ analysis: "spectrum", fundamental: { part: "V2" }, settle: 0.01, periods: 5, harmonics: 20, window: "none", steps: 500, scale: "log" }) + " runs for `settle` seconds, then takes `periods` periods of V2 apart into sines, up to the 20th harmonic, and tells the total harmonic distortion. `fundamental`: a periodic source, or " + code({ frequency: 1000 }) + ", in Hz, for a circuit that swings by itself. `steps`: the least time points in a period. `window`: " + this.#windows() + "; the first is right wherever everything fits into the stretch in whole periods. `scale`: how the lines are drawn, " + code("log") + " or " + code("linear") + '.',
+			"- `outer` repeats each of these for every value of a second one, a curve for each. For the last four it takes any number of a part that changes what is simulated, a capacitance or a frequency too, and each step is a circuit of its own.",
+			"- Or `outer` draws the parts' values from their tolerances, Monte Carlo: " + code({ tolerances: true, runs: 200, seed: 1, spread: "uniform" }) + ": `runs`, 1 to " + Tolerances.limit + ", come after the circuit as it is drawn; the same `seed`, a whole number, gives the same runs; `spread`: " + this.#spreads() + ". Set the `tolerance` of each part that has one.",
+			"- `show`, beside an `outer`, draws one number of each step in place of the curves, against the value stepped, or as a histogram of the runs with tolerances: " + code({ trace: "P1", measure: "high_cutoff" }) + ", or, for one that is read at a place, " + code({ trace: "P1", measure: "magnitude_at", at: 1000 }) + ". `trace`: a probe's id, or " + code("current") + " for the curve tracer. `measure`:",
+			...this.#measure_lines(),
 			'',
 			"## Checks",
 			'',
@@ -898,6 +912,36 @@ class Spec {
 		const words = [];
 		for (const value of values) words.push('`' + this.#inline(value) + '`');
 		return words.join(", ");
+	}
+
+	// A spectrum's windows, by their values (roadmap step 8.3).
+	static #windows() {
+		const values = [];
+		for (const { value } of Fourier.windows) values.push(value);
+		return this.#codes(values);
+	}
+
+	// How the parts of a batch can lie inside their tolerances (roadmap step 8.2): `"uniform"` (Evenly inside), `"normal"` (Bell curve) and so on.
+	static #spreads() {
+		const words = [];
+		for (const { value, label } of Tolerances.spreads) words.push('`' + this.#inline(value) + "` (" + label + ')');
+		return words.join(", ");
+	}
+
+	// The numbers that a sweep can show of each step (roadmap step 8.2), a line for each analysis, with its label where the name alone does not say it: "  - of `"ac"`: `"largest"` (Largest magnitude), ...".
+	static #measure_lines() {
+		const lines = [];
+		for (const analysis of Analyses.keys()) {
+			const words = [];
+			for (const { key, label, at } of Analyses.of({ analysis: analysis }).measures) {
+				const told = [];
+				if (label.toLowerCase().replaceAll(' ', '_') !== key) told.push(label);
+				if (at) told.push("with `at`");
+				words.push('`' + this.#inline(key) + '`' + (told.length ? " (" + told.join(", ") + ')' : ''));
+			}
+			lines.push("  - of " + (analysis === "dc" ? "a DC sweep or an I–V curve" : '`' + this.#inline(analysis) + '`') + ": " + words.join(", ") + '.');
+		}
+		return lines;
 	}
 
 	// The breadboards, a line each: "  - `bb830`: BusBoard BB830: 63 columns, rails with holes at columns 3 to 7, 9 to 13 and so on to 57 to 61."

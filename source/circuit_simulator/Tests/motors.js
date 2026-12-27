@@ -339,7 +339,7 @@ function tests(lookup) {
 				const variable = curves.variable(curves.variables(document, compiled), { part: "M1", value: "brake" });
 				const { plan, view, problem } = curves.plan(document, compiled, { inner: curves.entry(variable, 81), outer: null });
 				if (!plan) throw new Error(String(problem));
-				const [curve] = curves.curves(view, sweep.run(plan));
+				const curve = curves.curve(view, sweep.run(plan));
 				let worst = 0;
 				for (let index = 0; index < curve.x.length; index++) {
 					const line = (6 - motor.resistance * (curve.x[index] / motor.constant + motor.no_load_current)) / motor.constant;

@@ -101,7 +101,7 @@ function tests(lookup) {
 			title: "Model files: what is read",
 			about: "Comments, continuation lines, case, parameters with expressions, models and subcircuits inside subcircuits, and names that lead back to the file.",
 			run: () => {
-				const library = spice.parse("* a comment\n.MODEL d1 D (IS=1E-14\n* between\n+ N=1.5 ; the emission\n+ RS = {2 * r} CJO=1p)\n.param r=3\n.model q PNP BF=80 IKF=0.1 KF=1E-16 $ noise\n");
+				const library = spice.parse("* a comment\n.MODEL d1 D (IS=1E-14\n* between\n+ N=1.5 ; the emission\n+ RS = {2 * r} CJO=1p)\n.param r=3\n.model q PNP BF=80 IKF=0.1 KF=1E-16 AF=1.2 KFN=0.5 $ noise\n");
 				const card = spice.card(library.models.d1, { values: new Map([['r', 3]]), dialect: "ngspice" });
 				const transistor = spice.card(library.models.q);
 				const nested = ".param k=2\n.subckt OUTER in out PARAMS: r=1k\n.param half={r/2}\nR1 in mid {half}\nXa mid out INNER r={half*k}\n.subckt INNER a b r=5\nR1 a b {r}\n.ends INNER\n.ends\n";
@@ -109,13 +109,23 @@ function tests(lookup) {
 				const ids = [];
 				for (const element of inside.elements) ids.push(element.id + ' ' + element.nodes.join('-') + ' ' + element.resistance);
 				const wider = flat(nested, "OUTER", [1, 2], { parameters: { r: 4000 } });
+				// K before the inductors that it couples, as files often have it, and of three windings.
+				const couplings = [];
+				for (const element of flat(".subckt S 1 2\nL1 1 0 1m\nL2 2 0 4m\nL3 3 0 9m\nR3 3 0 1k\nK1 L1 L2 L3 {1-0.1}\nL4 4 0 1m\nR4 4 0 1k\nkm l4 L1 -0.5\n.ends", 'S', [1, 2]).elements)
+					if (element.kind === "mutual") couplings.push(element.id + ' ' + element.inductors.join('-') + ' ' + element.coupling);
+				// T, by its delay and by a frequency and a length in wavelengths, a quarter where that is left out.
+				const lines = [];
+				for (const element of flat(".subckt S 1 2\nT1 1 0 3 0 Z0=50 TD=10n\nT2 3 0 4 0 zo = {25*3} f=100meg nl=0.3\nT3 4 0 2 0 Z0=75 F=50MEG\nR1 2 0 1k\n.ends", 'S', [1, 2]).elements)
+					if (element.kind === "line") lines.push(element.id + ' ' + element.nodes.join('-') + ' ' + element.impedance + ' ' + Number(element.delay.toPrecision(12)));
 				const sources = ".subckt S 1 2\nE1 3 0 1 0 2\nG1 0 2 3 0 1m\nV1 4 0 0\nR4 3 4 1k\nF1 0 2 V1 0.5\nH1 5 0 V1 100\nR5 5 0 1k\nB1 0 2 I = V(5)/1k\n.ends";
 				return [
 					alike("A diode's card", card.model, { is: 1e-14, n: 1.5, rs: 6, cjo: 1e-12 }),
-					alike("A transistor's card", transistor.model, { type: "PNP", bf: 80, ikf: 0.1 }),
-					check("Noise is left out, with a note", transistor.notes.length === 1 && transistor.notes[0].includes("KF"), transistor.notes.join(' '), "a note on KF"),
+					alike("A transistor's card, with its flicker noise", transistor.model, { type: "PNP", bf: 80, ikf: 0.1, kf: 1e-16, af: 1.2 }),
+					check("What is not modeled is left out, with a note", transistor.notes.length === 1 && transistor.notes[0].includes("KFN"), transistor.notes.join(' '), "a note on KFN"),
 					same("Flattened", ids.join(", "), "X1.R1 1-X1.mid 500, X1.Xa.R1 X1.mid-2 1000"),
 					same("With r = 4 kΩ", wider.elements[1].resistance, 4000),
+					same("K of three inductors, and of two (roadmap step 8.5)", couplings.join(", "), "X1.K1_1_2 X1.L1-X1.L2 0.9, X1.K1_1_3 X1.L1-X1.L3 0.9, X1.K1_2_3 X1.L2-X1.L3 0.9, X1.km X1.L4-X1.L1 -0.5"),
+					same("T by each of its forms (roadmap step 8.6)", lines.join(", "), "X1.T1 1-0-X1.3-0 50 1e-8, X1.T2 X1.3-0-X1.4-0 75 3e-9, X1.T3 X1.4-0-2-0 75 5e-9"),
 					// 1 V in: E 2 V; G 2 mA, F half of 2 mA, B (0.2 V) / 1 kΩ = 0.2 mA, all into 1 kΩ.
 					close("E, G, F, H and B in one subcircuit, solved", solved(sources, "S", 1), 3.2),
 					close("POLY(1): 1 mV + V", solved(".subckt S 1 2\nE1 2 0 POLY(1) 1 0 1E-3 1\n.ends", "S", 0.5), 0.501),
@@ -187,6 +197,18 @@ function tests(lookup) {
 				line("F that reads a resistor", "R9 1 2 5\nF1 1 2 R9 5", "read only from");
 				line("LTspice's ^", "B1 1 2 V = V(1)^2", "exclusive or", { dialect: "ltspice" });
 				line("The same name twice", "R1 1 2 1\nr1 1 2 1", "twice");
+				line("K of one inductor", "L1 1 2 1m\nK1 L1 0.5", "needs two inductors or more");
+				line("K of a resistor", "L1 1 2 1m\nR1 1 2 1k\nK1 L1 R1 0.5", "which is no inductor");
+				line("K of an inductor with itself", "L1 1 2 1m\nK1 L1 l1 0.5", "with itself");
+				line("K above 1", "L1 1 2 1m\nL2 1 2 1m\nK1 L1 L2 1.2", "between −1 and 1 and not 0, not 1.2");
+				line("K of 0", "L1 1 2 1m\nL2 1 2 1m\nK1 L1 L2 0", "between −1 and 1 and not 0, not 0");
+				line("Two inductors coupled twice", "L1 1 2 1m\nL2 1 2 1m\nK1 L1 L2 0.5\nK2 L2 L1 0.5", "K1 already couples");
+				line("T with three nodes", "T1 1 2 1 Z0=50 TD=1n", "needs four nodes");
+				line("T without Z0", "T1 1 2 1 2 TD=1n", "has no Z0");
+				line("T without a delay", "T1 1 2 1 2 Z0=50 NL=0.5", "needs TD, or F");
+				line("T with Z0 below 0", "T1 1 2 1 2 Z0=-50 TD=1n", "must be above 0, not -50");
+				line("T with a start of its own", "T1 1 2 1 2 Z0=50 TD=1n IC=1,0,1,0", "A run starts from the operating point");
+				line("T with another parameter", "T1 1 2 1 2 Z0=50 TD=1n R=0.1", "T1's r is not read");
 				line("A subcircuit that is not there", "X2 1 2 T", "not in the file");
 				checks.push(
 					refuses("A subcircuit that holds itself", () => flat(".subckt S 1 2\nX1 1 2 S\n.ends", "S", [1, 2]), "holds itself"),
