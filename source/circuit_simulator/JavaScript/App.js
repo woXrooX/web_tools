@@ -114,6 +114,14 @@
 	while the page is open, becomes a new circuit, as an opened file does, and leaves the address once that circuit is stored.
 	With ?embed the page is for a frame in another one and only shows the circuit of its address (Viewing.js): nothing is read from
 	storage or written to it, and nothing edits.
+	Explanations (roadmap step 9.5): ExplainView.js, at the bottom, says how the solver finds what the selected part or net reads. It opens from the panel, follows the selection
+	(#to_explain), and asks the simulation for what it noted of its last time step (Runner.run, SolveNotes.js), which leaves the run as it was.
+	Guided labs (roadmap step 9.5): LessonsView.js, in the left place, where the guided build is too. Each lab opens as a circuit of its own that says which lab it is of (lab), so the view opens with such a circuit (#show),
+	and what its checks find comes from a copy of the circuit, simulated beside the page (LessonsHost.js).
+	The keyboard and screen readers (roadmap step 9.7): Focus.js takes the focus from the boards to the bars, the surfaces and back, and Editor.js hears the keys, also those that are Builder.js's. BoardList.js
+	keeps, inside each canvas, the list of what stands on its view, for a screen reader that reads the page itself. Narrator.js says, in the words of Speech.js, what is selected and reads, what an edit changed, and errors and damage at once; it asks this
+	file for what the page shows (the page given to its start), and is told of every edit, snapshot and message. Numbers that change by themselves are LiveText.js's: written five times a second at most, and never said by themselves.
+	Where the device asks for less motion, the dots of the current are arrowheads that stand still (Arrows.js, #less_motion).
 	Script (roadmap step 9.2): ScriptView.js, at the bottom, has the circuit's script and what comes of it. It runs in a frame that is shut off from
 	this page (ScriptHost.js), so what it works on is a copy, and a circuit that it made is opened only by a press, as a new one.
 
@@ -224,8 +232,9 @@ class App {
 		program: "terminal",
 		// Roadmap step 7.5.
 		debugger: "bug",
-		// The guided build (roadmap step 7.4).
+		// The guided build (roadmap step 7.4), and the guided labs (step 9.5).
 		guide: "circuit_board",
+		labs: "school",
 		// Roadmap phase 9: a circuit's script, what comes in as SPICE has it, and what leaves the tool.
 		script: "javascript",
 		import: "import",
@@ -320,6 +329,15 @@ class App {
 	static #pending_values = false;
 	// The stretch asked for before that change and still being solved when it was sent: its answer leaves the flag (#answer).
 	static #pending_request = null;
+	// The stretch that was on its way when a value or a switch changed: its snapshot does not have the change yet (roadmap step 9.7).
+	static #asked_before = null;
+	// The compiled circuit that the last answer was of, and how many answers of it there were.
+	static #answered = null;
+	static #answers = 0;
+	// How many lines under fields have a name, for the fields that they describe (#refuse).
+	static #error_lines = 0;
+	// Whether a circuit was shown in this page already.
+	static #shown_once = false;
 	// The time and the state in words, whole: the time button shows as much of it as fits (#update_readout).
 	static #time_line = '';
 	// The largest voltage of any net, in magnitude, since the circuit was loaded: the wire colours' scale (#voltage_scale); and the nets' nodes (Circuit.net_nodes).
@@ -371,11 +389,11 @@ class App {
 	// The most rows of a test that show at once.
 	static #most_test_rows = 500;
 	/*
-		The memories, the microcode and the program (roadmap step 7.3), and the levels (step 7.6): their views, by the ids of their surfaces, one place for all of them; and the memory that the open one shows, which the simulation
+		The memories, the microcode and the program (roadmap step 7.3), the levels (step 7.6), and what came after them in the same place: their views, by the ids of their surfaces, one place for all of them; and the memory that the open one shows, which the simulation
 		watches: its lanes (Memories.js), as text, too; live, its words now (LiveMemory), or null while nobody tells them; how many answers are on their way that say which it is, before which a snapshot
 		tells of another one; and how many runs there were, so that a run's marks go when the next begins.
 	*/
-	static #computer_views = { memory: MemoryView, microcode: MicrocodeView, program: ProgramView, levels: LevelsView, debugger: DebuggerView, script: ScriptView };
+	static #computer_views = { memory: MemoryView, microcode: MicrocodeView, program: ProgramView, levels: LevelsView, debugger: DebuggerView, script: ScriptView, explain: ExplainView };
 	static #memory = { lanes: [], text: "[]", live: null, waiting: 0, runs: 0 };
 	/*
 		The debugger (roadmap step 7.5; Debugger.js): what the simulation notes and stops at, the plan, or null for nothing, as text, too, and its columns, with what tells them from others and what the circuit has for them,
@@ -383,6 +401,15 @@ class App {
 	*/
 	static #debug = { plan: null, text: "null", id: 0, columns: [], print: '', look: null, trace: null, before: null, stopped: null };
 
+	// In CSS pixels, how far an arrow moves the view with the pan tool.
+	static #pan_step = 48;
+	/*
+		Whether this device asks for less motion, as its settings say (prefers-reduced-motion; roadmap step 9.7): then nothing on
+		the boards moves by itself (#advance_dots, #follow_shafts), and arrowheads show the current's way. The query's own matches
+		is read once, here: Chrome tells of no change that a look at it has already told.
+	*/
+	static #motion_query = window.matchMedia("(prefers-reduced-motion: reduce)");
+	static #less_motion = this.#motion_query.matches;
 	// Milliseconds of its thread's time the simulation may use per request: in the worker it never blocks the page; on the page it shares each frame with drawing.
 	static #budgets = { worker: 16, page: 12 };
 	// The most seconds that the dots of the currents go on in one frame: after a hidden page they do not jump.
@@ -414,7 +441,7 @@ class App {
 	// Builds the page, then opens the circuit that was opened last (#open_first).
 	static async start() {
 		Viewing.start();
-		for (const id of ["board", "bench", "viewport", "view_switch", "bench_empty", "bench_empty_text", "bench_empty_button", "bench_empty_more", "scope_box", "scope_canvas", "analyzer_box", "analyzer_canvas", "tool_grid", "add_button", "run_button", "reset_button", "clock_button", "time_button", "time_text", "status_pill", "menu_button", "readout", "empty", "empty_example", "undo_button", "redo_button", "view_pill", "zoom_out", "zoom_in", "zoom_label", "fit_button", "voltages_button", "dots_button", "scope_button", "sweep_button", "sweep_box", "sweep_setup", "sweep_plot", "sweep_canvas", "sweep_legend", "sweep_readout", "sweep_facts", "file_input", "validation_dialog", "validation_body", "validation_run", "validation_close", "validation_summary", "format_dialog", "format_text", "format_copy", "format_download", "format_close", "format_status", "circuit_button", "circuit_name", "toast", "toast_message", "toast_action", "shortcuts_dialog", "shortcuts_close", "guide_dialog", "guide_close", "import_dialog", "import_close", "share_dialog", "paper", "share_close", "value_editor", "value_label", "value_input", "value_error", "action_bar", "action_rotate", "action_flip_x", "action_flip_y", "action_turn", "action_off", "action_copy", "action_delete", "hint", "sheet_tabs", "place_left", "place_right", "place_bottom", "place_top_left", "place_top_right", "place_under_run", "sheet_path", "action_block", "action_open", "gate_box", "gate_setup", "gate_plot", "gate_canvas", "gate_legend", "gate_readout", "gate_results", "test_box", "test_text", "test_bar", "test_rows"])
+		for (const id of ["board", "bench", "board_keys", "viewport", "view_switch", "bench_empty", "bench_empty_text", "bench_empty_button", "bench_empty_more", "scope_box", "scope_canvas", "analyzer_box", "analyzer_canvas", "tool_grid", "add_button", "run_button", "reset_button", "clock_button", "time_button", "time_text", "status_pill", "menu_button", "readout", "empty", "empty_example", "empty_labs", "undo_button", "redo_button", "top_bar", "side_bar", "single_keys", "view_pill", "zoom_out", "zoom_in", "zoom_label", "fit_button", "voltages_button", "dots_button", "scope_button", "sweep_button", "sweep_box", "sweep_setup", "sweep_plot", "sweep_canvas", "sweep_legend", "sweep_readout", "sweep_facts", "file_input", "validation_dialog", "validation_body", "validation_run", "validation_close", "validation_summary", "format_dialog", "format_text", "format_copy", "format_download", "format_close", "format_status", "circuit_button", "circuit_name", "toast", "toast_message", "toast_action", "shortcuts_dialog", "shortcuts_close", "guide_dialog", "guide_close", "import_dialog", "import_close", "share_dialog", "paper", "share_close", "value_editor", "value_label", "value_input", "value_error", "action_bar", "action_rotate", "action_flip_x", "action_flip_y", "action_turn", "action_off", "action_copy", "action_delete", "hint", "sheet_tabs", "place_left", "place_right", "place_bottom", "place_top_left", "place_top_right", "place_under_run", "sheet_path", "action_block", "action_open", "gate_box", "gate_setup", "gate_plot", "gate_canvas", "gate_legend", "gate_readout", "gate_results", "test_box", "test_text", "test_bar", "test_rows"])
 			this.#elements[id] = document.getElementById(id);
 		this.project = Circuit.empty();
 		this.document = Blocks.sheet(this.project, '');
@@ -429,11 +456,15 @@ class App {
 		this.#gate_plot = new Plot(this.#elements.gate_canvas, { plot: this.#elements.gate_plot, legend: this.#elements.gate_legend, readout: this.#elements.gate_readout });
 		Editor.start(this.#elements.board);
 		Builder.start(this.#elements.bench);
+		Announcer.start(document.body);
+		LiveText.start();
+		Narrator.start(this.#told());
 		this.#build_chrome();
 		this.#define_surfaces();
 		const page = this.#page();
 		for (const view of Object.values(this.#computer_views)) view.start(page);
 		GuideView.start(page);
+		LessonsView.start(page);
 		ScriptGuide.start(page, this.#elements.guide_dialog);
 		ImportView.start(page, this.#elements.import_dialog);
 		ExportView.start(page, this.#elements.share_dialog);
@@ -441,7 +472,7 @@ class App {
 		if (!Viewing.framed) PrintView.start(page, this.#elements.paper);
 		const elements = this.#elements;
 		if (Viewing.on) {
-			Viewing.build(page, { circuit: elements.circuit_button.parentElement, name: elements.circuit_name, menu: elements.menu_button.parentElement, tools: elements.tool_grid.parentElement, views: elements.view_switch, zoom: elements.view_pill, board: elements.viewport });
+			Viewing.build(page, { circuit: elements.circuit_button.parentElement, name: elements.circuit_name, menu: elements.menu_button.parentElement, tools: elements.tool_grid.parentElement, views: elements.view_switch, zoom: elements.view_pill, board: elements.viewport, keys: elements.board_keys });
 			Editor.set_tool("measure");
 		}
 		Surfaces.start({ places: { left: elements.place_left, right: elements.place_right, bottom: elements.place_bottom, top_left: elements.place_top_left, top_right: elements.place_top_right, under_run: elements.place_under_run }, tabs: elements.sheet_tabs, hint: elements.hint, status: elements.status_pill, path: elements.sheet_path, rail: elements.view_switch.parentElement, view: elements.view_pill, board: elements.viewport }, () => this.#surfaces_changed(), (name) => this.#svg(name));
@@ -520,6 +551,12 @@ class App {
 			this.#watch_memory(!this.running);
 		}
 		if (Surfaces.is_open("guide") && (kind === "edit" || kind === "values" || kind === "notes")) GuideView.refresh();
+		if (Surfaces.is_open("lessons") && (kind === "edit" || kind === "values")) LessonsView.changed();
+		if (["edit", "values", "series", "probes", "notes"].includes(kind)) {
+			// The stretch that is on its way was asked for before the change (#answer).
+			if (kind === "values") this.#asked_before = this.#request;
+			Narrator.changed(kind === "values");
+		}
 		this.#count_probes();
 		if (kind === "edit" || kind === "values" || kind === "series" || kind === "probes" || kind === "notes") this.#pristine = false;
 		this.#schedule_save(true);
@@ -550,6 +587,7 @@ class App {
 			return;
 		}
 		this.#close_value_editor(true);
+		const before = Views.shown();
 		this.document.settings.shown = shown;
 		if (shown !== "both") Views.use(shown);
 		if (Editor.tool === "note" && shown === "breadboard") Editor.set_tool("select");
@@ -561,6 +599,8 @@ class App {
 		Views.layout();
 		this.view_changed();
 		this.refresh_panel();
+		Focus.follow();
+		if (Views.shown() !== before) Narrator.view();
 	}
 
 	/*
@@ -578,6 +618,8 @@ class App {
 			this.#update_live();
 			Views.open();
 			this.#schedule_save();
+			Focus.follow();
+			Narrator.opened();
 		}
 		if (Editor.tool !== "select" && select.length) Editor.set_tool("select");
 		Editor.select(select);
@@ -609,6 +651,8 @@ class App {
 		}
 		this.#enter(there);
 		Views.open();
+		Focus.follow();
+		Narrator.opened();
 	}
 
 	// B: the next view, or both (Views.next).
@@ -628,6 +672,9 @@ class App {
 		// Below 840 px, where there is room for one, it is the one that shows.
 		Views.layout();
 		this.view_changed();
+		Editor.show_cursor();
+		Focus.follow();
+		Narrator.view();
 	}
 
 	// A press on a canvas takes its view into use (Pointers.js).
@@ -654,6 +701,7 @@ class App {
 		this.#update_chrome();
 		this.#reveal_pending = Editor.selection.size > 0;
 		this.request_draw();
+		Narrator.selected();
 	}
 
 	static tool_changed() {
@@ -772,6 +820,14 @@ class App {
 		this.#toast(message);
 	}
 
+	// E, and Enter on what has nothing of its own to do: the focus goes into the panel at the right (roadmap step 9.7). Whether there was one.
+	static enter_panel() {
+		const id = Surfaces.in_place("right");
+		if (id) Surfaces.focus(id);
+		else Narrator.say("Nothing is selected, so there is no panel.");
+		return Boolean(id);
+	}
+
 	/*
 		Readies a selected note's text to type (Editor's note tool): its panel shows (in the sheet, its tab), and the
 		note's text field takes the focus with its text selected, so typing replaces it.
@@ -869,6 +925,8 @@ class App {
 	*/
 	static switch_changed(part) {
 		this.#schedule_save(true);
+		this.#asked_before = this.#request;
+		Narrator.switched(part);
 		if (!this.simulation) {
 			this.#rebuild();
 			this.refresh_panel();
@@ -934,19 +992,25 @@ class App {
 		}
 		this.refresh_panel(true);
 		this.request_draw();
+		Narrator.measured();
 	}
 
-	// The same on the breadboard (roadmap step 5.1; Builder.js), which hands over its net's point on the schematic, so the mark shows in both views.
-	static measure_net(point) {
-		this.#measure_point(point, Circuit.key(point[0], point[1]));
+	/*
+		The same at a grid point, for the breadboard (roadmap step 5.1; Builder.js), which hands over its net's point on the schematic, so the mark shows in both views, and for the keyboard's cursor (step 9.7).
+		net: a point of the same net that compile registers, when this one is only on a wire of it.
+	*/
+	static measure_net(point, net = point) {
+		this.#measure_point(point, Circuit.key(net[0], net[1]));
 		this.refresh_panel(true);
 		this.request_draw();
+		Narrator.measured();
 	}
 
 	static measure_part(part) {
 		this.#toggle_measured(part);
 		this.refresh_panel(true);
 		this.request_draw();
+		Narrator.measured();
 	}
 
 	// Whether the measure tool has pinned anything on the board.
@@ -956,6 +1020,7 @@ class App {
 
 	// Clears every measurement.
 	static clear_measure() {
+		if (this.measuring()) Narrator.measured();
 		this.#measure = { a: null, b: null, parts: [] };
 		this.refresh_panel();
 		this.request_draw();
@@ -976,12 +1041,14 @@ class App {
 		if (this.compiled && Damage.run(this.compiled)) this.refresh_panel();
 		this.#update_chrome();
 		this.request_draw();
+		Narrator.ran("run");
 	}
 
 	static pause() {
 		this.running = false;
 		this.#clock_run = null;
 		this.#update_chrome();
+		Narrator.ran("pause");
 	}
 
 	/*
@@ -1030,6 +1097,7 @@ class App {
 		this.refresh_panel();
 		this.#update_chrome();
 		this.request_draw();
+		Narrator.ran("reset");
 	}
 
 	// Downloads the open circuit as .json, with its name, named after it and the date.
@@ -1184,6 +1252,38 @@ class App {
 		if (id) Surfaces.open(id, { behind: !front && shows === this.#panel_shows });
 		else Surfaces.close_place("right");
 		this.#panel_shows = shows;
+		ExplainView.follow();
+	}
+
+	// The + and - keys: the view in use zooms in or out, about a grid point or hole (at), the keyboard's cursor, or about its middle.
+	static zoom_view(direction, at) {
+		const factor = direction > 0 ? 1.25 : 0.8;
+		if (!at) {
+			this.#zoom_center(factor);
+			return;
+		}
+		const camera = Views.camera(Views.key_view());
+		camera.zoom_at(camera.at(at), factor);
+		this.view_changed();
+	}
+
+	// The arrows with the pan tool: the view in use goes that way over the circuit, and with Shift (wide) four times as far.
+	static pan_view([x, y], wide) {
+		const camera = Views.camera(Views.key_view());
+		const step = this.#pan_step * (wide ? 4 : 1);
+		camera.view.x -= x * step;
+		camera.view.y -= y * step;
+		this.view_changed();
+	}
+
+	// Escape takes a message with a button away. Whether the focus was on that button: it goes to the board, and the key has done its work.
+	static close_toast() {
+		const { toast, toast_action } = this.#elements;
+		if (toast.hidden || toast_action.hidden) return false;
+		const focused = toast.contains(document.activeElement);
+		toast.hidden = true;
+		if (focused) Focus.board();
+		return focused;
 	}
 
 
@@ -1321,10 +1421,12 @@ class App {
 		// While the circuit before is still there, with its blocks (Circuit.read puts the new one's in their place): what closes may read it once more, and nothing typed for it goes into this one.
 		MemoryView.forget();
 		GuideView.forget();
+		LessonsView.forget();
 		for (const id of Object.keys(this.#computer_views)) Surfaces.close(id);
 		LevelsView.changed();
 		DebuggerView.forget();
 		ScriptView.forget();
+		ExplainView.forget();
 		const read = Circuit.read(record.circuit);
 		this.record = record;
 		this.project = read.document;
@@ -1365,17 +1467,23 @@ class App {
 			Surfaces.close("scope");
 			Surfaces.close("sweep");
 		}
+		// The guided labs show with a lab's circuit, in front in the sheet, and go with it.
+		if (this.project.lab && !Viewing.on) Surfaces.open("lessons");
+		else Surfaces.close("lessons");
 		Views.open();
 		// Notes are the schematic's.
 		if (Editor.tool === "note" && !Views.shows("schematic")) Editor.set_tool("select");
 		this.#measure = { a: null, b: null, parts: [] };
 		this.#show_name();
 		this.#rebuild();
-		if (Surfaces.is_open("sweep")) Surfaces.open("sweep");
+		if (Surfaces.is_open("sweep")) Surfaces.open("sweep", { behind: true });
 		if (Surfaces.is_open("guide")) GuideView.refresh();
 		this.refresh_panel();
 		this.#update_chrome();
 		this.request_draw();
+		Focus.follow();
+		Narrator.opened(!this.#shown_once);
+		this.#shown_once = true;
 		record.opened = Date.now();
 		this.#write(false);
 	}
@@ -1506,7 +1614,7 @@ class App {
 		this.#render_status();
 	}
 
-	// A short message at the bottom of the page; with an action (like Undo), it stays 6 s instead of 3 s.
+	// A short message at the bottom of the page, which is said aloud too; with an action (like Undo), it stays 6 s instead of 3 s, and for the keyboard, which takes longer to get there, until the next one or Escape (roadmap step 9.7).
 	static #toast(message, label = null, action = null) {
 		const elements = this.#elements;
 		elements.toast_message.textContent = message;
@@ -1516,6 +1624,8 @@ class App {
 		elements.toast.hidden = false;
 		this.#place_toast();
 		clearTimeout(this.#toast_timer);
+		Narrator.say(message + (action ? " Shift and F6 goes to its button, " + label + '.' : ''), "toast");
+		if (action && Focus.by_keys()) return;
 		this.#toast_timer = setTimeout(() => {
 			elements.toast.hidden = true;
 		}, action ? 6000 : 3000);
@@ -2171,9 +2281,15 @@ class App {
 			// One explanation for a kind of fact, at the first of them.
 			const info = fact.info && !explained.has(fact.key) ? this.#info({ key: "sweep.fact." + fact.key, label: fact.label, text: fact.info }) : null;
 			explained.add(fact.key);
-			list.append(this.#make("div", { class: "scope_measure" }, [name, this.#make("output", {}, [fact.text])].concat(info ? [info.button] : [])));
+			list.append(this.#make("div", { class: "scope_measure" }, [name, this.#make("span", { class: "shown_value" }, [fact.text])].concat(info ? [info.button] : [])));
 			if (info) list.append(info.box);
 		}
+	}
+
+	// A line that says how something goes (role status): while it works a screen reader does not hear every step of it (aria-busy, WAI-ARIA 1.2), but how it came out.
+	static #tell_status(element, text, working) {
+		element.setAttribute("aria-busy", String(Boolean(working)));
+		if (element.textContent !== text) element.textContent = text;
 	}
 
 	// What the setup took, or why it cannot run or where it stopped, under it.
@@ -2185,7 +2301,7 @@ class App {
 		if (running) told.text = total > 1 ? (Math.floor(done) + 1) + " of " + total + '…' : done > 0 ? "Running: " + Units.format(Math.floor(100 * done), "percent") + '…' : "Running…";
 		else if (problem) told = { text: problem, problem: true };
 		else if (outcome) told = Analyses.status(outcome);
-		if (element.textContent !== told.text) element.textContent = told.text;
+		this.#tell_status(element, told.text, running);
 		element.classList.toggle("problem", told.problem);
 		const text = running ? "Stop" : "Run again";
 		if (again.textContent !== text) again.textContent = text;
@@ -2358,7 +2474,7 @@ class App {
 			list.append(this.#make("h3", {}, [heading]));
 			for (const row of rows) {
 				const explained = this.#info({ key: "gate." + row.key, label: row.label.toLowerCase(), text: row.info });
-				list.append(this.#make("div", { class: "scope_measure" }, [this.#make("span", {}, [this.#subscripted(row.symbol), ' ' + row.label.toLowerCase()]), this.#make("output", {}, [row.text]), explained.button]), explained.box);
+				list.append(this.#make("div", { class: "scope_measure" }, [this.#make("span", {}, [this.#subscripted(row.symbol), ' ' + row.label.toLowerCase()]), this.#make("span", { class: "shown_value" }, [row.text]), explained.button]), explained.box);
 			}
 		}
 		if (note) list.append(this.#make('p', { class: "sweep_status" }, [note]));
@@ -2393,7 +2509,7 @@ class App {
 	*/
 	static #render_tables() {
 		const explained = this.#info({ key: "gate.tables", label: "timing tables", text: "Making them measures the block over a grid of input edges and loads, each input on its own, at the supply above and the circuit's temperature. The block keeps them, one undo step, and saved files have them. An instance whose panel says Runs as: Gate level then runs from them, 20 to 80 times faster than its transistors, with delays within 3 % for CMOS and 5 % for bipolar gates while one input changes at a time." });
-		const head = this.#make("div", { class: "section_head" }, [this.#make("h2", {}, ["Timing tables"]), explained.button]);
+		const head = this.#make("div", { class: "section_head" }, [this.#make("h3", { class: "section_title" }, ["Timing tables"]), explained.button]);
 		const status = this.#make('p', { class: "sweep_status", role: "status" }, []);
 		const button = this.#button("Make timing tables", () => this.#press_tables());
 		this.#gate.tables = { status: status, button: button };
@@ -2413,7 +2529,7 @@ class App {
 		else if (unmade) text = unmade;
 		else if (timing && GateBlocks.print(this.project, found.block) !== timing.print) text = "Made before the circuit in the block was changed: make them again.";
 		else if (timing) text = "Made at " + Units.format(timing.supply, "volt") + " and " + Units.format(timing.temperature, "celsius") + '.' + (level && level.problem ? ' ' + level.problem : Levels.may(this.project, found.block, "gate") ? '' : " Check levels, in its panel, lets it run from them.");
-		if (tables.status.textContent !== text) tables.status.textContent = text;
+		this.#tell_status(tables.status, text, making);
 		tables.status.classList.toggle("problem", Boolean(!making && unmade));
 		tables.button.textContent = making ? "Stop" : timing ? "Make them again" : "Make timing tables";
 	}
@@ -2687,7 +2803,7 @@ class App {
 			const { from, to } = Levels.shown(state.result, this.#most_test_rows);
 			if (to - from < state.result.rows.length) text += " Rows " + (from + 1) + " to " + to + " show.";
 		}
-		if (status.textContent !== text) status.textContent = text;
+		this.#tell_status(status, text, state.running);
 		status.classList.toggle("problem", bad);
 		run.textContent = state.running ? "Stop" : "Run again";
 		run.disabled = !state.running && (!table || Boolean(table.problem));
@@ -2752,6 +2868,97 @@ class App {
 	}
 
 	/*
+		What is said aloud asks these of the page when it is said (roadmap step 9.7; Narrator.js names each): the readings are read as the panel reads them.
+	*/
+	static #told() {
+		const live = (read) => read.text === undefined ? this.#reading(read)() : read.text;
+		return {
+			say: (kind, words, urgent) => Announcer.say(kind, words, urgent),
+			sheet: () => this.document,
+			breadboard: () => Views.key_view() === "breadboard",
+			both: () => Views.shown() === "both",
+			focused: () => Focus.on_board(),
+			selection: () => Array.from(Editor.selection),
+			rows: () => {
+				const rows = [];
+				for (const section of Panel.describe(this.document, Editor.selection, this.compiled))
+					if (section.kind === "live")
+						for (const { label, read } of section.rows) rows.push({ label: label, text: live(read), more: Boolean(read.nets) || read.text !== undefined });
+				return rows;
+			},
+			warnings: () => {
+				const told = [];
+				const [id] = Editor.selection;
+				const full = Blocks.full(this.path, id);
+				if (Damage.text(full)) told.push("It is damaged: " + Damage.text(full));
+				for (const { message } of this.live ? this.live.issues.get(id) || [] : []) told.push(message);
+				for (const { elements, message } of this.#overloads.values())
+					if (elements.includes(id)) told.push(message);
+				return told;
+			},
+			place: () => {
+				const [id] = Editor.selection;
+				const part = Circuit.part(this.document, id);
+				return part ? "It is " + Speech.outline(this.document, part, Views.key_view() === "breadboard") + '.' : '';
+			},
+			net: (net, node) => {
+				const bench = this.compiled ? this.compiled.bench : null;
+				if (!this.compiled || (!net && !bench)) return "not connected";
+				const key = net ? Circuit.key(net[0], net[1]) : null;
+				const name = key === null ? this.#group_name(bench.net(node), bench.node_of.get(node)) : this.#net_name(key);
+				const value = key === null ? this.#node_voltage(node) : this.#net_voltage(key);
+				return value === '–' || name.includes(value) ? name : name + ", " + value;
+			},
+			items: () => this.#status_items(),
+			name: () => this.record ? this.record.name : "Circuit",
+			trail: () => {
+				const trail = this.path ? Blocks.trail(this.project, this.path) : null;
+				if (!trail) return null;
+				const { part, block } = trail[trail.length - 1];
+				return "Inside " + part.id + ", " + block.name + '.' + (this.compiled && this.compiled.idle ? " It is not simulated." : '');
+			},
+			time: () => "t = " + Units.readout(this.simulation ? this.simulation.now : 0, "second", 4) + (this.simulation && this.simulation.clock ? ", clock " + this.simulation.clock.count : ''),
+			state: () => {
+				if (this.status.failure) return "stopped";
+				if (this.status.errors.length) return "not simulated";
+				if (!this.simulation) return this.#loading ? "solving the operating point" : "nothing to simulate";
+				return this.running ? Units.format(this.document.settings.rate, "second") + " per second" : "paused";
+			},
+			measured: () => {
+				const lines = this.#measure_lines();
+				if (!lines) return '';
+				const told = [];
+				for (const line of [lines.a, lines.b, lines.between])
+					if (line) told.push(line);
+				for (const { text } of lines.parts) told.push(text);
+				return told.join(", ") + '.';
+			},
+			placing: () => this.#placing_name(),
+			// A memory's words are typed one after the other too, and its field says each (MemoryView.js).
+			typing: () => document.activeElement instanceof HTMLTextAreaElement || document.activeElement.matches(".memory_field"),
+			waits: () => this.#pending_values
+		};
+	}
+
+	// Not the one that has the focus: a screen reader would say the new name after each edit, and what the edit did is said already (Narrator.js). It is named as it loses the focus.
+	static #name_boards() {
+		for (const [canvas, breadboard] of [[this.#elements.board, false], [this.#elements.bench, true]]) {
+			if (canvas === document.activeElement) continue;
+			const name = Speech.view(this.document, breadboard);
+			if (canvas.getAttribute("aria-label") !== name) canvas.setAttribute("aria-label", name);
+		}
+	}
+
+	// What a board shows, thing by thing, for the list in its canvas (BoardList.js). breadboard: which of the two.
+	static #listed(breadboard) {
+		if (!this.compiled || !Views.shows(breadboard ? "breadboard" : "schematic")) return [];
+		const net = ([x, y]) => this.#net_name(Circuit.key(x, y));
+		const items = [];
+		for (const { id } of breadboard ? Builder.listed() : Editor.listed()) items.push({ id: id, text: Speech.aloud(Speech.item(this.document, id, breadboard, net)) });
+		return items;
+	}
+
+	/*
 		What these views have of the page (MemoryView.js, MicrocodeView.js, ProgramView.js, LevelsView.js): how it makes its elements; the project and the circuit's name; live(), the words of the memory they show, or null;
 		solved(), whether there is a circuit that runs, and started(), whether time has passed in it; watch(), after another memory was picked; write(keys, words, addresses), new words for a
 		memory, one undo step (#write_memory); remember() and noted(), before the first and after the last of the changes to the circuit's texts that are one undo step, with save() after each;
@@ -2760,7 +2967,9 @@ class App {
 		way, and energy(), what the circuit's energy is made of and what its chips draw now (Energy.sources, Energy.drawn); change_debug(change), other breakpoints or watched names; and step(goal), a clock or on to a goal. For the guided build (GuideView.js): open(name, circuit), as a new circuit; build(action), a change to the project that is one undo step, with everything in view after it; and
 		work(work, going), a generator of jobs (Levels.test) that runs where the simulation does, for as long as going(done, total) says so: what it returns, or null. For a script (ScriptView.js): trace_colors(), its plots' colours. For what
 		leaves the tool (ExportView.js, PrintView.js): picture_scene(view, readings) and block_scene(block, parts), what a picture shows of the open sheet and of a block's; state(), { live, running, now }, whether the open sheet has
-		readings, whether time passes, and the circuit's time; copy(text, holder), to the clipboard; and download(blob, name), with export_name(what, kind).
+		readings, whether time passes, and the circuit's time; copy(text, holder), to the clipboard; and download(blob, name), with export_name(what, kind). For explanations (ExplainView.js): solving(), { compiled, simulation, running, live }, what is solved now
+		and whether it runs; to_explain(), what the selection has to explain, or null (#to_explain); and explain(plan), what the solver noted for it (SolveNotes.explain). For the guided labs (LessonsView.js): circuit(), the id of the open one; open_circuit(id),
+		another one of this browser's, and whether it is there; put(document), another circuit in place of the open one, one undo step, with everything in view after it; and note_lab(lab), how far its lab came.
 	*/
 	static #page() {
 		return {
@@ -2768,6 +2977,7 @@ class App {
 			button: (label, action, title) => this.#button(label, action, title),
 			info: (info) => this.#info(info),
 			code_area: (...given) => this.#code_area(...given),
+			refuse: (field, line, problem) => this.#refuse(field, line, problem),
 			toast: (message, label, action) => this.#toast(message, label, action),
 			download: (blob, name) => this.#download(blob, name),
 			export_name: (what, kind) => this.#export_name(what, kind),
@@ -2808,6 +3018,7 @@ class App {
 			noted: () => this.changed("notes"),
 			save: () => this.#schedule_save(),
 			undo: () => Editor.undo(),
+			redo: () => Editor.redo(),
 			reset: () => {
 				this.reset();
 				this.run();
@@ -2817,6 +3028,22 @@ class App {
 				if (view !== null) this.#open_computer(view);
 				this.#toast("Opened “" + name + "” as a new circuit.");
 			},
+			circuit: () => this.record ? this.record.id : null,
+			open_circuit: async (id) => {
+				await this.switch_to(id);
+				return Boolean(this.record) && this.record.id === id;
+			},
+			put: (document) => {
+				Editor.put(document);
+				this.fit();
+			},
+			note_lab: (lab) => {
+				this.project.lab = lab;
+				this.changed("view");
+			},
+			solving: () => ({ compiled: this.compiled, simulation: this.simulation, running: this.running, live: Boolean(this.live && !this.compiled.idle) }),
+			to_explain: () => this.#to_explain(),
+			explain: (plan) => Runner.run("explain", plan),
 			trace_colors: () => this.#trace_colors(),
 			copy: (text, holder) => this.#copy_text(text, holder),
 			build: (action) => {
@@ -2837,11 +3064,53 @@ class App {
 		};
 	}
 
+	/*
+		What an explanation is of (roadmap step 9.5; Panel.explained, Explanation.target), from what is selected on the open sheet: { key, part, type, name } of a part, or { key, node, group, name } of a net, its node in the netlist and its group;
+		null while there is nothing to explain. key: what tells it from another one.
+	*/
+	static #to_explain() {
+		const { compiled } = this;
+		const chosen = compiled ? Panel.explained(this.document, Editor.selection, compiled) : null;
+		if (!chosen) return null;
+		if (chosen.part !== undefined) {
+			const part = compiled.simulated.get(chosen.part);
+			return part ? { key: "part " + this.path + ' ' + part.id, part: chosen.part, type: part.type, name: chosen.part + "  ·  " + Parts.types[part.type].label } : null;
+		}
+		const { bench } = compiled;
+		if (chosen.node !== undefined && !bench) return null;
+		const [group, node] = chosen.net !== undefined ? [compiled.group_of.get(chosen.net), compiled.node_of.get(chosen.net)] : [bench.net(chosen.node), bench.node_of.get(chosen.node)];
+		return { key: "net " + this.path + ' ' + group + ' ' + node, node: node === undefined ? -1 : node, group: group, name: this.#group_name(group, node) };
+	}
+
+	// Opens the explanation of what is selected, from its panel; or from anywhere, where it says what to select.
+	static #open_explanation() {
+		Surfaces.open("explain");
+		this.#update_chrome();
+		this.#mark_explain_button();
+	}
+
+	// The panel's button, pressed while the explanation shows, which is always that of the selection: marked in place, as the others.
+	static #mark_explain_button() {
+		const body = Surfaces.body("selection");
+		const button = body ? body.querySelector("button[data-explain]") : null;
+		if (!button) return;
+		const on = Surfaces.is_open("explain");
+		button.setAttribute("aria-pressed", String(on));
+		button.classList.toggle("on", on);
+		button.textContent = on ? "Shown at the bottom" : "Explain it";
+	}
+
 	// One of the views in the bottom place, from ⋯: the memory editor, the microcode, the program, the levels, the debugger or the script.
 	static #open_computer(id) {
 		Surfaces.open(id, { focus: true });
 		this.#update_chrome();
 		this.#mark_memory_buttons();
+	}
+
+	// The guided labs or the guided build, in the left place.
+	static #open_left(id) {
+		Surfaces.open(id, { focus: true });
+		this.#update_chrome();
 	}
 
 	// Opens the memory editor on one of an instance's memories, by its key from there.
@@ -2992,6 +3261,8 @@ class App {
 			if (id !== "microstep" && id !== "instruction") ids.push(id);
 		state.stopped = { ids: ids, words: Debugger.stopped(hits, now) };
 		if (ids.length && !Surfaces.shown("debugger")) this.#toast(state.stopped.words, "Debugger", () => this.#open_computer("debugger"));
+		// In place of its pause: where it stands is in these words.
+		else Narrator.say(state.stopped.words, "run");
 	}
 
 	// The panel's buttons, pressed while theirs is the memory that shows: marked in place, as the tests' (#mark_test_buttons).
@@ -3056,6 +3327,14 @@ class App {
 			this.#pending_request = null;
 		}
 		this.#update_live();
+		if (message.command === "load" || request !== this.#asked_before) {
+			this.#asked_before = null;
+			// The first two that have what was changed, one of that moment and one of what followed: the texts show both at once.
+			if (this.#answered !== this.compiled) this.#answers = 0;
+			this.#answered = this.compiled;
+			if (this.#answers++ < 2) LiveText.touch();
+			Narrator.solved();
+		}
 		if (message.command === "load") {
 			this.#loading = false;
 			this.#pace = null;
@@ -3303,7 +3582,9 @@ class App {
 		const elapsed = this.#last_frame ? Math.min(this.#longest_gap, (time - this.#last_frame) / 1000) : 0;
 		this.#last_frame = time;
 		this.#pump(time);
-		if (this.running && this.live && !this.status.failure && !this.#editing_preview && elapsed > 0) {
+		const runs = this.running && this.live && !this.status.failure && !this.#editing_preview;
+		LiveText.beat(time, runs);
+		if (runs && elapsed > 0) {
 			this.#advance_dots(elapsed);
 			this.#needs_draw = true;
 		}
@@ -3318,20 +3599,24 @@ class App {
 		}
 		for (const [id, view] of Object.entries(this.#computer_views))
 			if (Surfaces.shown(id)) view.frame(this.running && this.live ? elapsed : 0);
+		// Before the fields: the settings' first line is this one's too.
+		if (LiveText.due) this.#update_time();
 		// The fields of surfaces that were closed or drawn again are gone from the page: they are dropped here. A field is written only when its text changes (roadmap step 2.9), and one that holds its height keeps the tallest it had (#hold_height).
 		this.#live_fields = this.#live_fields.filter((field) => field.element.isConnected);
 		for (const field of this.#live_fields) {
-			// What is typed in an input stays until it is set.
+			// A new field is filled at once (LiveText.js). What is typed in an input stays until it is set.
+			if (field.text !== undefined && !LiveText.due) continue;
 			if (field.input && document.activeElement === field.element) continue;
 			const text = field.read();
 			if (text === field.text) continue;
 			field.text = text;
 			if (field.input) field.element.value = text;
-			else field.element.textContent = text;
+			else LiveText.set(field.element, text);
 			if (field.holder) field.holder.hidden = !text;
 			if (field.hold && text) this.#hold_height(field.element);
 		}
 		this.#update_readout();
+		Focus.keep();
 		requestAnimationFrame((next) => this.#frame(next));
 	}
 
@@ -3340,33 +3625,32 @@ class App {
 		return Editor.busy() || Builder.busy();
 	}
 
-	// Current dots move |I| / current_scale grid squares, or holes, per wall-clock second (while running only).
+	/*
+		Current dots move |I| / current_scale grid squares, or holes, per wall-clock second, while running only. Where the device
+		asks for less motion nothing moves: arrowheads take the same currents (Arrows.js).
+	*/
 	static #advance_dots(elapsed) {
 		if (!this.live || !this.document.settings.dots) return;
 		const scale = this.document.settings.current_scale;
-		for (const [index, flow] of this.live.flows) {
-			if (!flow.determined) continue;
-			const key = 's' + index;
-			this.#phases.set(key, ((this.#phases.get(key) || 0) + flow.current / scale * elapsed) % 1);
-		}
-		for (const [index, flow] of this.live.bench_flows || []) {
-			if (!flow.determined) continue;
-			const key = 'b' + index;
-			this.#phases.set(key, ((this.#phases.get(key) || 0) + flow.current / scale * elapsed) % 1);
-		}
+		const currents = [];
+		const take = (key, current) => {
+			if (this.#less_motion) currents.push([key, current]);
+			else this.#phases.set(key, ((this.#phases.get(key) || 0) + current / scale * elapsed) % 1);
+		};
+		for (const [index, flow] of this.live.flows)
+			if (flow.determined) take('s' + index, flow.current);
+		for (const [index, flow] of this.live.bench_flows || [])
+			if (flow.determined) take('b' + index, flow.current);
 		for (const [id, reading] of this.live.readings) {
-			// A part of more terminals: a phase for each lead, moving with the current into that terminal (Parts.leads).
-			if (reading.terminals) {
-				reading.terminals.forEach((current, terminal) => {
-					if (current === null) return;
-					const key = 'p' + id + '/' + terminal;
-					this.#phases.set(key, ((this.#phases.get(key) || 0) + current / scale * elapsed) % 1);
-				});
+			if (!reading.terminals) {
+				take('p' + id, reading.current);
 				continue;
 			}
-			const key = 'p' + id;
-			this.#phases.set(key, ((this.#phases.get(key) || 0) + reading.current / scale * elapsed) % 1);
+			// A part of more terminals: one for each lead, with the current into that terminal (Parts.leads).
+			for (let terminal = 0; terminal < reading.terminals.length; terminal++)
+				if (reading.terminals[terminal] !== null) take('p' + id + '/' + terminal, reading.terminals[terminal]);
 		}
+		if (this.#less_motion) Arrows.look(this.compiled, currents, elapsed, this.document.settings);
 	}
 
 	static #trace_colors() {
@@ -3461,6 +3745,7 @@ class App {
 			highlight: editing ? null : highlight,
 			damaged: damaged,
 			phases: this.#phases,
+			arrows: this.#less_motion ? Arrows.shown(this.compiled, this.running) : null,
 			settings: this.document.settings,
 			trace_colors: this.#trace_colors(),
 			probe_values: editing ? null : this.#probe_values(),
@@ -3478,9 +3763,9 @@ class App {
 		return Object.assign({}, scene, { wiring: this.wiring(), flows: scene.live ? scene.live.bench_flows : null, overloads: overloads });
 	}
 
-	// Where each motor's shaft on the open sheet is drawn (roadmap step 4.9; Shafts.js), in its reading: nowhere while the current dots are switched off, as that switch stops what moves.
+	// Where each motor's shaft on the open sheet is drawn (roadmap step 4.9; Shafts.js), in its reading: nowhere while the current dots are switched off, as that switch stops what moves, or where the device asks for less motion.
 	static #follow_shafts() {
-		const { dots } = this.document.settings;
+		const dots = this.document.settings.dots && !this.#less_motion;
 		for (const [id, reading] of this.live.readings)
 			if (reading.angle !== undefined) reading.view = dots ? Shafts.view(this.path + '/' + id, this.simulation.now, reading.angle * Math.PI / 180, this.running) : null;
 	}
@@ -3692,11 +3977,8 @@ class App {
 		return width > 1 ? width + "-bit bus" : "logic net " + bits[0].net;
 	}
 
-	/*
-		The run pill's time and state (roadmap step 2.7), and the board's readout at the top left of the free area: the
-		wire being drawn, the part being placed, the pointer's voltage.
-	*/
-	static #update_readout() {
+	// The run pill's time and state (roadmap step 2.7), when the texts are due (LiveText.js).
+	static #update_time() {
 		const simulation = this.simulation;
 		const time = [];
 		let why = '';
@@ -3726,7 +4008,7 @@ class App {
 			if (behind) why = ": " + speed + ", of " + Units.format(rate, "second") + " per second: the circuit needs more steps than this device can solve in real time";
 		}
 		/*
-			The whole line is the time button's title and the first line of its surface (#render_settings), the circuit's
+			The whole line is the time button's title, while the pointer is over it, and the first line of its surface (#render_settings), the circuit's
 			temperature last (roadmap step 3.4). The button shows it from 840 px; below, without the speed and the
 			temperature while it runs as set, as they are that surface's first fields; below 600 px, the time alone, or
 			what stops it, as the run button shows whether it runs. What does not fit ends in an ellipsis.
@@ -3737,11 +4019,15 @@ class App {
 		const text = Surfaces.compact ? (simulation ? Units.readout(simulation.now, "second", 4) : time[0]) : Surfaces.narrow && as_set ? time[0] : line + temperature;
 		const elements = this.#elements;
 		if (elements.time_text.textContent !== text) {
-			elements.time_text.textContent = text;
+			LiveText.set(elements.time_text, text);
 			this.#keep_time_room(text);
 		}
-		const title = this.#time_line + ". Speed and simulation settings";
+		const title = elements.time_button.matches(":hover") ? this.#time_line + ". Speed and simulation settings" : '';
 		if (elements.time_button.title !== title) elements.time_button.title = title;
+	}
+
+	// The board's readout at the top left of the free area (roadmap step 2.7): the wire being drawn, the part being placed, the pointer's voltage.
+	static #update_readout() {
 		const parts = [];
 		const hint = Editor.drawing_hint() || Builder.hint();
 		if (hint) parts.push(hint);
@@ -3756,8 +4042,7 @@ class App {
 			const value = node === undefined ? '' : this.#net_value(group, node).trim();
 			if (value) parts.push("pointer: " + (names ? names + ", " : '') + value);
 		}
-		const readout = parts.join("  ·  ");
-		if (elements.readout.textContent !== readout) elements.readout.textContent = readout;
+		LiveText.set(this.#elements.readout, parts.join("  ·  "));
 	}
 
 	/*
@@ -3777,9 +4062,13 @@ class App {
 
 	// What the readout says while a part is being placed: which part, with the value it gets, and how to stop.
 	static #placing_text() {
-		const definition = Parts.types[Editor.placing];
+		return "placing " + this.#placing_name() + ": tap " + (Views.shown() === "breadboard" ? "the holes" : "the board") + " for each one, Esc stops";
+	}
+
+	// The part that is being placed, with the value it gets.
+	static #placing_name() {
 		const caption = this.#placing_caption(Editor.placing, Editor.placing_values || {}, Editor.placing_name);
-		return "placing " + definition.label + (caption ? ", " + caption : '') + ": tap " + (Views.shown() === "breadboard" ? "the holes" : "the board") + " for each one, Esc stops";
+		return Parts.types[Editor.placing].label + (caption ? ", " + caption : '');
 	}
 
 	/*
@@ -3814,6 +4103,7 @@ class App {
 			button.classList.toggle("on", on);
 			button.setAttribute("aria-pressed", String(on));
 		}
+		elements.dots_button.title = this.#less_motion ? "Show the way the current flows, with arrowheads that stand still, as this device asks for less motion" : "Show current as moving dots";
 		// The page that only shows a circuit has what this one has.
 		if (Viewing.on) {
 			elements.scope_button.hidden = !this.project.probes.length;
@@ -3824,6 +4114,9 @@ class App {
 			button.classList.toggle("on", on);
 			button.setAttribute("aria-pressed", String(on));
 		}
+		// What each board holds is its name for a screen reader (roadmap step 9.7), and all of it is a list inside.
+		BoardList.refresh();
+		this.#name_boards();
 		this.#render_path();
 		this.bench_card();
 		this.tool_changed();
@@ -3898,7 +4191,11 @@ class App {
 		for (const tool of tools) {
 			const button = this.#make("button", { type: "button", class: "icon", "aria-label": tool.label, "aria-pressed": "false", "aria-keyshortcuts": tool.key, "data-tool": tool.id, "data-hint": tool.label + " · " + tool.key }, []);
 			button.innerHTML = this.#svg(tool.icon);
-			button.addEventListener("click", () => Editor.set_tool(tool.id));
+			button.addEventListener("click", (event) => {
+				Editor.set_tool(tool.id);
+				// From the keyboard (a click with no pointer, detail 0): the tool works on the board.
+				if (event.detail === 0) Focus.board();
+			});
 			elements.tool_grid.append(button);
 		}
 		// Which view of the circuit shows (roadmap step 5.1).
@@ -3978,6 +4275,12 @@ class App {
 			this.document.settings.voltages = !this.document.settings.voltages;
 			this.changed("view");
 		});
+		this.#motion_query.addEventListener("change", (event) => {
+			this.#less_motion = event.matches;
+			this.#update_chrome();
+			if (Surfaces.is_open("settings")) Surfaces.open("settings");
+			this.request_draw();
+		});
 		elements.dots_button.addEventListener("click", () => {
 			this.document.settings.dots = !this.document.settings.dots;
 			this.changed("view");
@@ -3990,10 +4293,14 @@ class App {
 		elements.validation_run.addEventListener("click", () => this.open_validation());
 		elements.validation_close.addEventListener("click", () => elements.validation_dialog.close());
 		elements.empty_example.addEventListener("click", () => this.open_example(Circuit.examples[0].id));
+		elements.empty_labs.addEventListener("click", () => this.#open_left("lessons"));
 		elements.bench_empty_button.addEventListener("click", () => this.#add_board("bb830"));
 		elements.bench_empty_more.addEventListener("click", () => this.#open_breadboards());
-		elements.toast_action.addEventListener("click", () => {
+		// A message whose button has the focus stays.
+		elements.toast.addEventListener("focusin", () => clearTimeout(this.#toast_timer));
+		elements.toast_action.addEventListener("click", (event) => {
 			elements.toast.hidden = true;
+			if (event.detail === 0) Focus.board();
 			if (this.#toast_action) this.#toast_action();
 		});
 
@@ -4039,6 +4346,17 @@ class App {
 		});
 
 		this.#bind_value_editor();
+		const press = (view, id) => {
+			this.activate(view);
+			Editor.press_listed(id);
+			Focus.board();
+		};
+		for (const canvas of [elements.board, elements.bench]) canvas.addEventListener("blur", () => this.#name_boards());
+		BoardList.start([
+			{ canvas: elements.board, read: () => this.#listed(false), press: (id) => press(Board, id) },
+			{ canvas: elements.bench, read: () => this.#listed(true), press: (id) => press(Bench, id) }
+		]);
+		Focus.start({ boards: [elements.board, elements.bench], bars: [elements.top_bar, elements.sheet_path, elements.side_bar, elements.action_bar, elements.view_pill], toast: elements.toast, keys: elements.board_keys, anywhere: elements.single_keys });
 		elements.shortcuts_close.addEventListener("click", () => elements.shortcuts_dialog.close());
 		elements.format_close.addEventListener("click", () => elements.format_dialog.close());
 		elements.guide_close.addEventListener("click", () => elements.guide_dialog.close());
@@ -4120,8 +4438,10 @@ class App {
 				if (id === "debugger") this.#plan_debug();
 				this.#update_chrome();
 				this.#mark_memory_buttons();
+				this.#mark_explain_button();
 			} });
 		Surfaces.define("guide", { place: "left", label: "Build a computer", escape: false, width: 340, render: (body) => GuideView.render(body), closed: () => this.#update_chrome() });
+		Surfaces.define("lessons", { place: "left", label: () => LessonsView.title(), escape: false, width: 340, render: (body, surface) => LessonsView.render(body, surface), closed: () => this.#update_chrome() });
 		Surfaces.define("circuits", { place: "top_left", label: "Circuits", escape: true, render: (body) => this.#render_circuits(body), focus: field });
 		Surfaces.define("settings", { place: "under_run", label: "Speed and simulation", escape: true, render: (body) => this.#render_settings(body) });
 		Surfaces.define("status", { place: "under_run", label: () => this.#status_text || "Status", escape: true, render: (body) => this.#render_status_list(body) });
@@ -4167,6 +4487,7 @@ class App {
 		if (section.kind === "replace") return this.#render_replace(section);
 		if (section.kind === "probes") return this.#render_probes(section);
 		if (section.kind === "lead") return this.#render_lead(section);
+		if (section.kind === "explain") return this.#render_explain(section);
 		if (section.kind === "trace") return this.#render_trace(section);
 		if (section.kind === "block") return this.#render_block(section);
 		if (section.kind === "gate") return this.#render_gate_button(section);
@@ -4208,7 +4529,7 @@ class App {
 
 	// A section's heading, with an ⓘ at its end for its explanation, if it has one: { head, box } (#info).
 	static #section_head(heading, info) {
-		const head = this.#make("div", { class: "section_head" }, [this.#make("h2", {}, [heading])]);
+		const head = this.#make("div", { class: "section_head" }, [this.#make("h3", { class: "section_title" }, [heading])]);
 		if (!info) return { head: head, box: null };
 		const explained = this.#info(info);
 		head.append(explained.button);
@@ -4233,7 +4554,7 @@ class App {
 		const grid = this.#make("div", { class: "readings" }, []);
 		for (const row of section.rows) {
 			const read = row.read;
-			const output = this.#make("output", {}, [read.text === undefined ? '–' : read.text]);
+			const output = this.#make("span", { class: "shown_value" }, [read.text === undefined ? '–' : read.text]);
 			if (read.reading || read.probe || read.jumper || read.node || read.voltage !== undefined) output.classList.add("number");
 			grid.append(this.#make("span", {}, [row.label]), output);
 			if (read.text === undefined) this.#live_fields.push({ element: output, read: this.#reading(read) });
@@ -4330,7 +4651,7 @@ class App {
 		const id = Blocks.full(this.path, section.part.id);
 		if (Blocks.is(section.part)) {
 			const which = this.#make('p', {}, []);
-			const note = this.#make("section", { class: "status damage", role: "status" }, [this.#make("strong", {}, ["Damaged inside"]), which]);
+			const note = this.#make("section", { class: "status damage" }, [this.#make("strong", {}, ["Damaged inside"]), which]);
 			note.hidden = true;
 			this.#live_fields.push({ element: which, holder: note, read: () => {
 				const names = [];
@@ -4341,14 +4662,14 @@ class App {
 			return note;
 		}
 		const why = this.#make('p', {}, []);
-		const element = this.#make("section", { class: "status damage", role: "status" }, [this.#make("strong", {}, ["Damaged"]), why, this.#make('p', {}, [Damage.note]), this.#replace_button(id)]);
+		const element = this.#make("section", { class: "status damage" }, [this.#make("strong", {}, ["Damaged"]), why, this.#make('p', {}, [Damage.note]), this.#replace_button(id)]);
 		element.hidden = true;
 		this.#live_fields.push({ element: why, holder: element, read: () => Damage.text(id) || '' });
 		// One that can leave its model (roadmap step 8.5) says so in the same place.
 		for (const { leaves } of Parts.limits(section.part)) {
 			if (!leaves) continue;
 			const left = this.#make('p', {}, []);
-			const beyond = this.#make("section", { class: "status warning", role: "status" }, [this.#make("strong", {}, [Damage.left_title]), left]);
+			const beyond = this.#make("section", { class: "status warning" }, [this.#make("strong", {}, [Damage.left_title]), left]);
 			beyond.hidden = true;
 			this.#live_fields.push({ element: left, holder: beyond, read: () => Damage.left_text(id) || '' });
 			return this.#make("div", {}, [element, beyond]);
@@ -4577,10 +4898,9 @@ class App {
 		row("levels", "Levels", () => this.#open_computer("levels"));
 		row("debugger", "Debugger", () => this.#open_computer("debugger"));
 		row("script", "Script", () => this.#open_computer("script"));
-		row("guide", "Build a computer", () => {
-			Surfaces.open("guide", { focus: true });
-			this.#update_chrome();
-		});
+		rule();
+		row("labs", "Guided labs", () => this.#open_left("lessons"));
+		row("guide", "Build a computer", () => this.#open_left("guide"));
 		rule();
 		row("verified", "Validate…", () => this.open_validation());
 		row("keyboard", "Keys and gestures", () => this.open_shortcuts(), '?');
@@ -4715,6 +5035,7 @@ class App {
 		}
 		if (!text) Surfaces.close("status");
 		else if (Surfaces.is_open("status")) Surfaces.open("status");
+		if (this.#shown_once) Narrator.status(items);
 	}
 
 	/*
@@ -4766,9 +5087,9 @@ class App {
 
 	// The status pill's list: each item with its message, Show (which selects what it names), for a damaged part a new one and, for a note, Dismiss.
 	static #render_status_list(panel) {
-		const list = this.#make("div", { class: "status_list" }, []);
+		const list = this.#make("div", { class: "status_list", role: "list" }, []);
 		for (const item of this.#status_items()) {
-			const note = this.#make("div", { class: "status " + item.kind, role: item.kind === "error" ? "alert" : "status" }, [this.#make("strong", {}, [item.title])]);
+			const note = this.#make("div", { class: "status " + item.kind, role: "listitem" }, [this.#make("strong", {}, [item.title])]);
 			for (const line of item.lines) {
 				const text = this.#make('p', {}, [typeof line === "function" ? line() : line]);
 				note.append(text);
@@ -4860,6 +5181,7 @@ class App {
 		search.addEventListener("input", () => {
 			picker.query = search.value;
 			picker.active = 0;
+			picker.moved = false;
 			picker.tapped = null;
 			picker.details = false;
 			this.#render_picker_tiles();
@@ -4876,7 +5198,7 @@ class App {
 
 	// A fresh picker: no search, the first tile chosen, its details closed below 840 px.
 	static #reset_picker() {
-		Object.assign(this.#picker, { query: '', active: 0, tapped: null, details: false });
+		Object.assign(this.#picker, { query: '', active: 0, moved: false, tapped: null, details: false });
 	}
 
 	// The picker's tiles: a search's results, best first, after its notes; or the parts placed last, then every category.
@@ -4891,17 +5213,26 @@ class App {
 			return refusal ? Object.assign({}, result, { problem: refusal }) : result;
 		};
 		const group = (label, key, results) => {
-			const heading = this.#make("h3", { id: "picker_group_" + key }, [label]);
+			// The group's name, no heading of its own: a list of options has nothing else in it (WAI-ARIA 1.2, listbox).
+			const heading = this.#make("h3", { id: "picker_group_" + key, role: "presentation" }, [label]);
 			const tiles = this.#make("div", { class: "picker_tiles" }, []);
 			for (const result of results) tiles.append(this.#picker_tile(checked(result)));
 			list.append(this.#make("div", { class: "picker_group", role: "group", "aria-labelledby": heading.id, "data-category": key }, [heading, tiles]));
 		};
 		const query = picker.query.trim();
 		if (query) {
-			const found = Library.search(query, this.document.parts, this.#recent);
-			for (const note of found.notes) list.append(this.#make('p', { class: "hint" }, [note]));
-			if (found.results.length) group("Results", "results", found.results);
-			else if (!found.notes.length) list.append(this.#make('p', { class: "hint" }, ["Nothing found. Try a part's name, a search word or a value, as r 4.7k."]));
+			const { notes, results } = Library.search(query, this.document.parts, this.#recent);
+			const told = notes.slice();
+			if (!results.length && !told.length) told.push("Nothing found. Try a part's name, a search word or a value, as r 4.7k.");
+			for (const note of told) list.append(this.#make('p', { class: "hint", role: "presentation" }, [note]));
+			if (results.length) {
+				group("Results", "results", results);
+				const first = [];
+				for (const piece of picker.tiles[0].element.querySelectorAll("span")) if (piece.textContent) first.push(piece.textContent);
+				told.push(results.length + (results.length === 1 ? " result: " : " results, first ") + first.join(", ") + '.');
+			}
+			// What the list shows after each letter, for a screen reader (roadmap step 9.7).
+			Narrator.say(told.join(' '), "search");
 		}
 		else {
 			// Every type as an empty search gives it: a named one with the board's next free name.
@@ -4984,7 +5315,8 @@ class App {
 			tile.element.tabIndex = chosen ? 0 : -1;
 		});
 		const tile = picker.tiles[picker.active];
-		if (tile) elements.search.setAttribute("aria-activedescendant", tile.element.id);
+		// Only once ↓ or ↑ moved it: before that a screen reader would say the first part in place of the field's name, and after each letter in place of what the list shows (roadmap step 9.7).
+		if (tile && picker.moved) elements.search.setAttribute("aria-activedescendant", tile.element.id);
 		else elements.search.removeAttribute("aria-activedescendant");
 		if (tile && scroll) tile.element.scrollIntoView({ block: "nearest" });
 		elements.main.classList.toggle("details_open", picker.details && Surfaces.narrow);
@@ -5119,6 +5451,7 @@ class App {
 			return;
 		}
 		Surfaces.close("picker");
+		if (from_keyboard) Focus.board();
 		if (result.kind === "board") {
 			this.jump_to(result.id);
 			return;
@@ -5138,6 +5471,7 @@ class App {
 		if ((event.key === "ArrowDown" || event.key === "ArrowUp") && count) {
 			event.preventDefault();
 			picker.active = (picker.active + (event.key === "ArrowDown" ? 1 : count - 1)) % count;
+			picker.moved = true;
 			picker.tapped = null;
 			this.#show_picker_choice(true);
 			return;
@@ -5297,7 +5631,7 @@ class App {
 		const left_out = this.#make('p', { class: "hint" }, []);
 		this.#live_fields.push({ element: left_out, read: () => Breadboard.parasitics_text(settings.parasitics) });
 		panel.append(this.#make("section", {}, [this.#make("label", { class: "field" }, [this.#make("span", {}, ["Breadboard"]), contacts]), left_out]));
-		const section = this.#make("section", {}, [this.#make("h2", {}, ["Simulation"])]);
+		const section = this.#make("section", {}, [this.#make("h3", { class: "section_title" }, ["Simulation"])]);
 		section.append(this.#make('p', { class: "about" }, ["Analog engine, SPICE class (level 1): Modified Nodal Analysis, Newton-Raphson, trapezoidal or Gear integration with backward Euler steps after every edge and truncation error control, and a sparse LU in the style of KLU. Checked by the validation tests (Validate, in ⋯)."]));
 		const method = this.#make("select", { "aria-label": "How a run integrates" }, []);
 		for (const key of Engine.methods) method.append(this.#make("option", { value: key }, [this.#methods[key].label]));
@@ -5329,10 +5663,11 @@ class App {
 			this.changed("edit");
 		}, "Trapezoidal, RELTOL 1e-3, VNTOL 1 µV, ABSTOL 1 pA, CHGTOL 1e-14 C, GMIN 1e-12 S, TRTOL 7");
 		section.append(this.#make("div", { class: "row" }, [reset]));
+		const dots_hint = this.#less_motion ? "This device asks for less motion, so arrowheads stand still in place of the dots: full size from this current on, smaller for less, and both ways for one that alternates. No motor's shaft turns." : "Dots move one grid square per second at this current; speed is proportional to the computed current.";
 		section.append(this.#number_field("Current dots", settings.current_scale, "ampere", (value) => value > 0, (value) => {
 			settings.current_scale = value;
 			this.changed("view");
-		}, "Dots move one grid square per second at this current; speed is proportional to the computed current."));
+		}, dots_hint));
 		panel.append(section);
 		panel.append(this.#render_statistics());
 	}
@@ -5344,7 +5679,7 @@ class App {
 	static #render_clock(show_speed) {
 		const { settings } = this.project;
 		const { clock } = this;
-		const section = this.#make("section", {}, [this.#make("h2", {}, ["Clock"])]);
+		const section = this.#make("section", {}, [this.#make("h3", { class: "section_title" }, ["Clock"])]);
 		const pick = this.#make("select", { "aria-label": "The circuit's clock" }, []);
 		let automatic = null;
 		for (const one of this.#clocks)
@@ -5375,7 +5710,7 @@ class App {
 
 		const rows = this.#make("div", { class: "readings" }, []);
 		const row = (label, read) => {
-			const output = this.#make("output", {}, ['–']);
+			const output = this.#make("span", { class: "shown_value" }, ['–']);
 			rows.append(this.#make("span", {}, [label]), output);
 			this.#live_fields.push({ element: output, read: read });
 		};
@@ -5436,15 +5771,15 @@ class App {
 
 	// What SPICE's acct option reports, live: where the engine runs, the matrix and its factors, time points, Newton iterations, the smallest step and the solve time.
 	static #render_statistics() {
-		const section = this.#make("section", {}, [this.#make("h2", {}, ["Statistics"])]);
+		const section = this.#make("section", {}, [this.#make("h3", { class: "section_title" }, ["Statistics"])]);
 		const rows = this.#make("div", { class: "readings" }, []);
 		const stats = () => this.simulation ? this.simulation.stats : null;
 		const row = (label, read) => {
-			const output = this.#make("output", {}, ['–']);
+			const output = this.#make("span", { class: "shown_value" }, ['–']);
 			rows.append(this.#make("span", {}, [label]), output);
 			this.#live_fields.push({ element: output, read: () => stats() ? read(stats()) : '–' });
 		};
-		const place = this.#make("output", {}, ['–']);
+		const place = this.#make("span", { class: "shown_value" }, ['–']);
 		rows.append(this.#make("span", {}, ["Runs in"]), place);
 		this.#live_fields.push({ element: place, read: () => Runner.place === "worker" ? "a background worker" : Runner.place === "page" ? "this page" : '–' });
 		const count = (value) => value === null || value === undefined ? '–' : String(value);
@@ -5460,7 +5795,7 @@ class App {
 		// The gate level's own work (roadmap step 6.3), where the circuit has logic.
 		if (this.compiled && this.compiled.netlist && this.compiled.netlist.logic) {
 			const logic = (label, read) => {
-				const output = this.#make("output", {}, ['–']);
+				const output = this.#make("span", { class: "shown_value" }, ['–']);
 				rows.append(this.#make("span", {}, [label]), output);
 				this.#live_fields.push({ element: output, read: () => this.simulation && this.simulation.logic ? read(this.simulation.logic) : '–' });
 			};
@@ -5545,7 +5880,7 @@ class App {
 		area.addEventListener("keydown", (event) => {
 			if (event.key !== "Escape") return;
 			event.preventDefault();
-			area.blur();
+			Focus.leave(area);
 		});
 		element.append(area);
 		if (box) element.append(box);
@@ -5653,6 +5988,16 @@ class App {
 		return element;
 	}
 
+	// The explanation of what is selected (roadmap step 9.5; Panel.js): pressed while it shows (#mark_explain_button).
+	static #render_explain(section) {
+		const { head, box } = this.#section_head(section.heading, section.info);
+		const on = Surfaces.is_open("explain");
+		const button = this.#make("button", { type: "button", "aria-pressed": String(on), "data-explain": '' }, [on ? "Shown at the bottom" : "Explain it"]);
+		button.classList.toggle("on", on);
+		button.addEventListener("click", () => this.#open_explanation());
+		return this.#make("section", {}, [head, this.#make("div", { class: "row" }, [button]), box]);
+	}
+
 	// A part's I–V curve (roadmap step 3.3; Panel.js): pressed while the sweep shows it; a press opens the curve tracer for it (#open_trace).
 	static #render_trace(section) {
 		const { head, box } = this.#section_head(section.heading, section.info);
@@ -5737,7 +6082,7 @@ class App {
 		if (own) text = work.about + ", run " + (work.done + 1) + " of " + work.total + '.';
 		else if (work) text = "Another block's levels are being checked.";
 		else if (problems.has(shown.block)) text = problems.get(shown.block);
-		if (shown.status.textContent !== text) shown.status.textContent = text;
+		this.#tell_status(shown.status, text, work);
 		shown.status.hidden = !text;
 		shown.status.classList.toggle("field_error", Boolean(!work && text));
 		shown.button.textContent = own ? "Stop" : shown.again ? "Check levels again" : "Check levels";
@@ -5948,7 +6293,7 @@ class App {
 		area.addEventListener("keydown", (event) => {
 			if (event.key === "Escape") {
 				event.preventDefault();
-				area.blur();
+				Focus.leave(area);
 				return;
 			}
 			if (event.key !== "Enter" || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
@@ -6039,10 +6384,7 @@ class App {
 		const explained = item.info ? this.#info(item.info) : null;
 		const error = this.#make('p', { class: "field_error", role: "alert", hidden: '' }, []);
 		const group = this.#make("div", { class: "field_group" }, [this.#field_line(label, explained ? explained.button : null), error]);
-		const show_error = (problem) => {
-			error.textContent = problem || '';
-			error.hidden = !problem;
-		};
+		const show_error = (problem) => this.#refuse(input, error, problem);
 		// The text the field shows when nobody types, and the editing session from focus to blur.
 		let shown = '';
 		let session = null;
@@ -6077,14 +6419,14 @@ class App {
 		input.addEventListener("keydown", (event) => {
 			if (event.key === "Enter") {
 				event.preventDefault();
-				if (commit()) input.blur();
+				if (commit()) Focus.leave(input);
 				return;
 			}
 			if (event.key === "Escape") {
 				event.preventDefault();
 				input.value = shown;
 				show_error(null);
-				input.blur();
+				Focus.leave(input);
 				return;
 			}
 			if ((!field.series && !field.step) || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
@@ -6136,8 +6478,7 @@ class App {
 			const choice = field.choices[Number(select.value)];
 			if (!choice) return;
 			const problem = this.#set_values(new Map(parts.map((part) => [part, choice.value])), field, null);
-			error.textContent = problem || '';
-			error.hidden = !problem;
+			this.#refuse(select, error, problem);
 			if (problem) {
 				show();
 				return;
@@ -6434,15 +6775,30 @@ class App {
 		}
 		this.#value_editing = null;
 		const elements = this.#elements;
+		if (document.activeElement === elements.value_input) Focus.leave(elements.value_input);
 		elements.value_editor.hidden = true;
-		if (document.activeElement === elements.value_input) elements.value_input.blur();
 		this.request_draw();
 	}
 
 	static #show_value_error(problem) {
-		const error = this.#elements.value_error;
-		error.textContent = problem || '';
-		error.hidden = !problem;
+		this.#refuse(this.#elements.value_input, this.#elements.value_error, problem);
+	}
+
+	/*
+		The line under a field says why the field does not take what is in it, or nothing (problem null or ''). While it does, the field is marked as wrong and described by the line (roadmap step 9.7; WCAG 2.2, success
+		criterion 3.3.1), and as the line is an alert, a screen reader says it at once.
+	*/
+	static #refuse(field, line, problem) {
+		line.textContent = problem || '';
+		line.hidden = !problem;
+		if (!problem) {
+			field.removeAttribute("aria-invalid");
+			field.removeAttribute("aria-describedby");
+			return;
+		}
+		if (!line.id) line.id = "field_error_" + ++this.#error_lines;
+		field.setAttribute("aria-invalid", "true");
+		field.setAttribute("aria-describedby", line.id);
 	}
 
 	// The value editor's field fits what is typed, from 10 to 28 characters, and an expression (roadmap step 4.2) to 40, where the screen has room (index.html keeps it within).
@@ -6483,25 +6839,10 @@ class App {
 		const shown = (number) => suffix ? Units.exact(number, "none") + suffix : Units.exact(number, unit);
 		const input = this.#make("input", { type: "text", value: shown(value), autocomplete: "off", spellcheck: "false", enterkeyhint: "done", inputmode: "text" }, []);
 		wrap.append(input);
-		const error = this.#make('p', { class: "field_error", hidden: '' }, []);
-		const commit = () => {
-			const read = Units.read(suffix ? input.value.replace(suffix, '') : input.value, unit);
-			if (read.problem || !accept(read.value)) {
-				error.textContent = read.problem || "Not a value it can take" + (range ? ": " + range : '') + '.';
-				error.hidden = false;
-				return;
-			}
-			const problem = apply(read.value);
-			if (problem) {
-				error.textContent = problem;
-				error.hidden = false;
-				return;
-			}
-			error.hidden = true;
-		};
-		input.addEventListener("change", commit);
-		input.addEventListener("keydown", (event) => {
-			if (event.key === "Enter") input.blur();
+		const error = this.#make('p', { class: "field_error", role: "alert", hidden: '' }, []);
+		this.#bind_field(input, error, (text) => {
+			const read = Units.read(suffix ? text.replace(suffix, '') : text, unit);
+			return read.problem || (accept(read.value) ? apply(read.value) : "Not a value it can take" + (range ? ": " + range : '') + '.');
 		});
 		const group = this.#make("div", { class: "field_group" }, [wrap, error]);
 		if (hint) group.append(this.#make('p', { class: "hint" }, [hint]));
@@ -6517,18 +6858,39 @@ class App {
 		const input = this.#make("input", { type: "text", value: value, autocomplete: "off", autocapitalize: "off", spellcheck: "false", enterkeyhint: "done" }, []);
 		wrap.append(input);
 		const explained = info ? this.#info(info) : null;
-		const error = this.#make('p', { class: "field_error", hidden: '' }, []);
-		input.addEventListener("change", () => {
-			const problem = apply(input.value);
-			error.textContent = problem || '';
-			error.hidden = !problem;
-		});
-		input.addEventListener("keydown", (event) => {
-			if (event.key === "Enter") input.blur();
-		});
+		const error = this.#make('p', { class: "field_error", role: "alert", hidden: '' }, []);
+		this.#bind_field(input, error, apply);
 		const group = this.#make("div", { class: "field_group" }, [this.#field_line(wrap, explained ? explained.button : null), error]);
 		if (explained) group.append(explained.box);
 		return group;
+	}
+
+	/*
+		When a text field's text is taken: as the field is left, or with Enter, which then leaves it (Focus.leave), but stays while the text is refused (roadmap step 9.7). take(text): uses it, or returns the problem, which shows in the line under the
+		field until something is typed again. It gets each text once: what Enter took is not taken again as the field is left.
+	*/
+	static #bind_field(input, line, take) {
+		let typed = false;
+		let refused = false;
+		const read = () => {
+			if (!typed) return;
+			typed = false;
+			const problem = take(input.value) || null;
+			refused = Boolean(problem);
+			this.#refuse(input, line, problem);
+		};
+		input.addEventListener("input", () => {
+			typed = true;
+			refused = false;
+			this.#refuse(input, line, null);
+		});
+		input.addEventListener("change", read);
+		input.addEventListener("blur", read);
+		input.addEventListener("keydown", (event) => {
+			if (event.key !== "Enter" || event.isComposing) return;
+			read();
+			if (!refused) Focus.leave(input);
+		});
 	}
 
 	// The library's test vectors (roadmap step 6.8; Levels.validate) and the reference computer's programs (step 7.4; ComputerCircuits.validate): their plans are made here, and each runs where the simulation runs.

@@ -38,6 +38,8 @@
 	The density of noise (roadmap step 8.4) is in V/√Hz, A/√Hz or, of a speed, rpm/√Hz: they are only written, never read.
 	A ratio (roadmap step 8.5; ratio), as how well two windings are coupled, has no unit and takes no prefix: 0.99, not 990 m.
 	How many there are of something (roadmap step 8.2; count), as points or runs, is read as any number, 1k too, and written out in full: 1000.
+	Read aloud (roadmap step 9.7; words), a value has its unit in full, as a screen reader may spell mA or leave Ω out: 15.8 mA is "15.8 milliamperes", 1 kΩ "1 kilohm", -5 V "minus 5 volts" (the names are the SI Brochure's; kilohm and megohm lose a vowel, NIST SP 811, 9.3).
+	A MOSFET's channel (roadmap step 9.5) conducts so many amperes for each volt squared, A/V², and its current grows by so much for each volt, V⁻¹, which takes no prefix, as mV⁻¹ would be 1000 V⁻¹ (SI Brochure, 3): both are only written, never read.
 	A number on a bus (roadmap step 6.3; word) takes none either and is written out in full, 65535 and not 65.535 k. read
 	takes it in decimal, in hexadecimal after 0x and in binary after 0b, as JavaScript writes them (ECMA-262, Numeric
 	Literals): 165, 0xA5, 0b10100101.
@@ -49,10 +51,10 @@ class Units {
 	/////////// Variables
 
 	// Symbols of the units this tool uses, by name.
-	static symbols = { ohm: 'Ω', farad: 'F', henry: 'H', volt: 'V', ampere: 'A', second: 's', hertz: "Hz", watt: 'W', kelvin: 'K', siemens: 'S', coulomb: 'C', joule: 'J', volt_second: "V·s", meter: 'm', percent: '%', celsius: "°C", ppm_per_kelvin: "ppm/K", ppm_per_kelvin_squared: "ppm/K²", newton_meter: "N·m", gram_square_centimeter: "g·cm²", rpm: "rpm", degree: '°', decibel: "dB", volt_density: "V/√Hz", ampere_density: "A/√Hz", rpm_density: "rpm/√Hz", none: '', count: '', logic: '', word: '' };
+	static symbols = { ohm: 'Ω', farad: 'F', henry: 'H', volt: 'V', ampere: 'A', second: 's', hertz: "Hz", watt: 'W', kelvin: 'K', siemens: 'S', coulomb: 'C', joule: 'J', volt_second: "V·s", meter: 'm', percent: '%', celsius: "°C", ppm_per_kelvin: "ppm/K", ppm_per_kelvin_squared: "ppm/K²", newton_meter: "N·m", gram_square_centimeter: "g·cm²", rpm: "rpm", degree: '°', decibel: "dB", ampere_per_volt_squared: "A/V²", per_volt: "V⁻¹", volt_density: "V/√Hz", ampere_density: "A/√Hz", rpm_density: "rpm/√Hz", none: '', count: '', logic: '', word: '' };
 
 	// Units that take no SI prefix (see the header): written as plain decimals.
-	static #plain = new Set(["percent", "celsius", "ppm_per_kelvin", "ppm_per_kelvin_squared", "rpm", "rpm_density", "degree", "decibel", "logic", "word", "ratio"]);
+	static #plain = new Set(["percent", "celsius", "ppm_per_kelvin", "ppm_per_kelvin_squared", "rpm", "rpm_density", "degree", "decibel", "per_volt", "logic", "word", "ratio"]);
 
 	static #prefixes = [
 		{ symbol: 'Q', power: 30 },
@@ -111,6 +113,41 @@ class Units {
 
 	// The space between a number and its unit: a narrow no-break space, as the SI Brochure puts a space there.
 	static #space = ' ';
+
+	// Each unit read aloud, for one and for any other number of it (words); and the prefixes.
+	static #spoken = {
+		ohm: ["ohm", "ohms"],
+		farad: ["farad", "farads"],
+		henry: ["henry", "henries"],
+		volt: ["volt", "volts"],
+		ampere: ["ampere", "amperes"],
+		second: ["second", "seconds"],
+		hertz: ["hertz", "hertz"],
+		watt: ["watt", "watts"],
+		kelvin: ["kelvin", "kelvins"],
+		siemens: ["siemens", "siemens"],
+		coulomb: ["coulomb", "coulombs"],
+		joule: ["joule", "joules"],
+		volt_second: ["volt second", "volt seconds"],
+		meter: ["meter", "meters"],
+		percent: ["percent", "percent"],
+		celsius: ["degree Celsius", "degrees Celsius"],
+		ppm_per_kelvin: ["part per million per kelvin", "parts per million per kelvin"],
+		ppm_per_kelvin_squared: ["part per million per kelvin squared", "parts per million per kelvin squared"],
+		newton_meter: ["newton meter", "newton meters"],
+		gram_square_centimeter: ["gram square centimeter", "gram square centimeters"],
+		rpm: ["turn per minute", "turns per minute"],
+		degree: ["degree", "degrees"],
+		decibel: ["decibel", "decibels"],
+		ampere_per_volt_squared: ["ampere per volt squared", "amperes per volt squared"],
+		per_volt: ["per volt", "per volt"],
+		volt_density: ["volt per root hertz", "volts per root hertz"],
+		ampere_density: ["ampere per root hertz", "amperes per root hertz"],
+		rpm_density: ["turn per minute per root hertz", "turns per minute per root hertz"]
+	};
+	static #spoken_prefixes = { Q: "quetta", R: "ronna", Y: "yotta", Z: "zetta", E: "exa", P: "peta", T: "tera", G: "giga", M: "mega", k: "kilo", m: "milli", µ: "micro", n: "nano", p: "pico", f: "femto", a: "atto", z: "zepto", y: "yocto", r: "ronto", q: "quecto" };
+	// A value in a text: what is before it, its number, its prefix and its unit's symbol, the longest that is there, with a space before them but for degrees.
+	static #measured = Units.#value_pattern();
 
 
 	/////////// APIs
@@ -246,8 +283,43 @@ class Units {
 		return text + ' ' + prefix + (this.symbols[unit] ?? '');
 	}
 
+	// A text with each value in it as it is read aloud (see the header).
+	static words(text) {
+		let told = '';
+		let from = 0;
+		for (const match of text.matchAll(this.#measured)) {
+			const [whole, before, number, prefix = '', symbol = '°'] = match;
+			const [one, many] = this.#spoken[this.#unit_of_symbol(symbol)];
+			const amount = number.startsWith('-') ? "minus " + number.slice(1) : number;
+			// Kilohm and megohm lose a vowel (NIST SP 811, 9.3).
+			const name = ((prefix ? this.#spoken_prefixes[prefix] : '') + (number === '1' || number === "-1" ? one : many)).replace(/^(kil|meg)[ao]ohm/, "$1ohm");
+			told += text.slice(from, match.index) + before + amount + ' ' + name;
+			from = match.index + whole.length;
+		}
+		return told + text.slice(from);
+	}
+
+	// A text in which each number stays on one line with its unit.
+	static unbroken(text) {
+		return text.replace(/(\d) ([pnµmkMG]?(?:V|A|Ω|F|H|s|Hz|W|S))(?![\p{L}\d])/gu, "$1\u00a0$2");
+	}
+
 
 	/////////// Helpers
+
+	static #unit_of_symbol(symbol) {
+		for (const [unit, own] of Object.entries(this.symbols))
+			if (own === symbol) return unit;
+		return null;
+	}
+
+	static #value_pattern() {
+		const symbols = [];
+		for (const unit of Object.keys(this.#spoken))
+			if (unit !== "degree") symbols.push(this.symbols[unit].replace(/[.*+?^${}()|[\]\\/]/g, "\\$&"));
+		symbols.sort((a, b) => b.length - a.length);
+		return new RegExp("(^|[^\\p{L}\\p{N}.])(-?\\d[\\d.]*(?:e[+-]?\\d+)?)(?:[ \u00a0\u202f]([" + Object.keys(this.#spoken_prefixes).join('') + "])?(" + symbols.join('|') + ")|°)(?![\\p{L}\\p{N}])", "gu");
+	}
 
 	// A number as text with the symbol of a unit that takes no prefix, after a space, but for degrees.
 	static #plain_text(number, unit) {

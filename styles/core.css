@@ -272,9 +272,14 @@ input[type="range"] {
 	scrollbar-width: thin;
 }
 
+/*
+	No transition at all, and not a very short one: every element has transition-property all by default, so with a
+	duration of its own each change of style becomes a transition, and a script that measures something right after
+	such a change gets what it was before.
+*/
 @media (prefers-reduced-motion: reduce) {
 	* {
 		animation-duration: 0.01ms !important;
-		transition-duration: 0.01ms !important;
+		transition-duration: 0s !important;
 	}
 }

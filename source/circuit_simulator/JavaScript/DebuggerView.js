@@ -124,7 +124,8 @@ class DebuggerView {
 			steps.append(step);
 		}
 		const stepping = info({ key: "debugger.steps", label: "these steps", text: "Clock runs one clock and all that follows from it. Microstep goes on to the next step of the microcode, and Instruction to the next instruction: each stops as the clock's edge comes, before anything has followed from it. So what shows as now is what that edge is about to take, and what is on the bus there is what a register is about to get. Where each step of the microcode takes one clock, as in the reference computer, Clock and Microstep come to the same. A breakpoint on the way stops a step as well. For Microstep and Instruction the circuit needs a step counter, a net named STEP that is 0 as an instruction begins." });
-		const status = make('p', { class: "sweep_status debugger_state", role: "status" }, []);
+		// Why it stands is said where it happens (App.#take_debug), so this is no live region.
+		const status = make('p', { class: "sweep_status debugger_state" }, []);
 
 		const about = info({ key: "debugger.breakpoints", label: "breakpoints", text: "A condition in the names of this circuit: its net labels, and the pins of its blocks, as BUS, PC or MEMORY.nWE. BUS == 0x2A is a value; PC == 4 & STEP == 0 is the instruction at address 4, as it begins; CARRY alone is true while it is 1; BUS[7..4] are some of its bits. BUS is unknown and BUS is not driven find a bus that two outputs or none hold; what asks for its value is not true meanwhile. PC changes and MEMORY[14] is written stop each time that it happens. A run stops when its condition becomes true, not while it stays so. It is looked at as each edge of the clock comes, since that is when registers take what is at their inputs, or at any moment, for what comes and goes between two edges." });
 		const list = make("div", { class: "breakpoints" }, []);
@@ -132,7 +133,7 @@ class DebuggerView {
 		examples.addEventListener("change", () => this.#begin(examples));
 		const text = make("input", { type: "text", "aria-label": "Condition", placeholder: "PC == 4 & STEP == 0", spellcheck: "false", autocomplete: "off", autocapitalize: "off", maxlength: Debugger.text_limit, enterkeyhint: "done" }, []);
 		const problem = make('p', { class: "field_error", role: "alert" }, []);
-		text.addEventListener("input", () => problem.textContent = '');
+		text.addEventListener("input", () => page.refuse(text, problem, null));
 		text.addEventListener("keydown", (event) => {
 			if (event.key === "Enter") this.#put();
 			else if (event.key === "Escape" && this.#changing !== null) this.#leave();
@@ -142,8 +143,8 @@ class DebuggerView {
 		});
 		const when = make("select", { "aria-label": "When it is looked at" }, [make("option", { value: '' }, ["At the clock's edges"]), make("option", { value: "always" }, ["At any moment"])]);
 		const put = button("Add", () => this.#put());
-		const points = make("div", { class: "debugger_part debugger_points" }, [make("div", { class: "section_head" }, [make("h2", {}, ["Breakpoints"]), about.button]), about.box, list, examples, make("div", { class: "debugger_field" }, [text, problem]), make("div", { class: "row debugger_line" }, [when, put])]);
-		const setup = make("div", { class: "sweep_setup debugger_setup" }, [make("div", { class: "debugger_part" }, [make("div", { class: "section_head" }, [make("h2", {}, ["Step"]), stepping.button]), stepping.box, steps, status]), points]);
+		const points = make("div", { class: "debugger_part debugger_points" }, [make("div", { class: "section_head" }, [make("h3", { class: "section_title" }, ["Breakpoints"]), about.button]), about.box, list, examples, make("div", { class: "debugger_field" }, [text, problem]), make("div", { class: "row debugger_line" }, [when, put])]);
+		const setup = make("div", { class: "sweep_setup debugger_setup" }, [make("div", { class: "debugger_part" }, [make("div", { class: "section_head" }, [make("h3", { class: "section_title" }, ["Step"]), stepping.button]), stepping.box, steps, status]), points]);
 
 		const base = make("select", { "aria-label": "Numbers" }, []);
 		for (const { value, label } of Buses.bases) base.append(make("option", { value: value }, [label]));
@@ -155,7 +156,7 @@ class DebuggerView {
 		const names = make("datalist", { id: "debugger_names" }, []);
 		const watch = make("input", { type: "text", "aria-label": "Watch another net or pin", placeholder: "Watch a net or a pin", list: "debugger_names", spellcheck: "false", autocomplete: "off", autocapitalize: "off", enterkeyhint: "done" }, []);
 		const unwatched = make('p', { class: "field_error", role: "alert" }, []);
-		watch.addEventListener("input", () => unwatched.textContent = '');
+		watch.addEventListener("input", () => page.refuse(watch, unwatched, null));
 		watch.addEventListener("keydown", (event) => {
 			if (event.key !== "Enter") return;
 			event.preventDefault();
@@ -169,8 +170,8 @@ class DebuggerView {
 		});
 		const words = make("div", { class: "debugger_memory" }, []);
 		const now = make("div", { class: "sweep_setup debugger_now" }, [
-			make("div", { class: "section_head" }, [make("h2", {}, ["Now"]), base]), values,
-			make("div", { class: "section_head" }, [make("h2", {}, ["Memory"]), memories]), words,
+			make("div", { class: "section_head" }, [make("h3", { class: "section_title" }, ["Now"]), base]), values,
+			make("div", { class: "section_head" }, [make("h3", { class: "section_title" }, ["Memory"]), memories]), words,
 			make("div", { class: "row debugger_line" }, [watch, button("Watch", () => this.#watch())]), names, unwatched
 		]);
 
@@ -283,7 +284,7 @@ class DebuggerView {
 		examples.value = '';
 		if (!example) return;
 		text.value = example.text;
-		this.#elements.problem.textContent = '';
+		this.#page.refuse(text, this.#elements.problem, null);
 		text.focus();
 		text.setSelectionRange(example.from, example.to);
 	}
@@ -294,10 +295,10 @@ class DebuggerView {
 		const { text, when, problem } = this.#elements;
 		const words = text.value.trim();
 		const read = Debugger.condition(look, words);
-		problem.textContent = '';
+		this.#page.refuse(text, problem, null);
 		if (read.problem) {
 			text.focus();
-			this.#refuse(problem, read.problem);
+			this.#refuse(text, problem, read.problem);
 			return;
 		}
 		const breakpoint = Object.assign({ text: words }, when.value ? { always: true } : {});
@@ -315,12 +316,12 @@ class DebuggerView {
 			else if (before) debug.breakpoints.splice(place, 0, before);
 		});
 		if (added) this.#leave();
-		else this.#refuse(problem, "This one is there already, or there are " + Debugger.most + '.');
+		else this.#refuse(text, problem, "This one is there already, or there are " + Debugger.most + '.');
 	}
 
 	// Says under a field why what is in it was not taken, and has that in view: in a phone's sheet it may be just below.
-	static #refuse(line, words) {
-		line.textContent = words;
+	static #refuse(field, line, words) {
+		this.#page.refuse(field, line, words);
 		line.scrollIntoView({ block: "nearest" });
 	}
 
@@ -331,7 +332,7 @@ class DebuggerView {
 		text.value = breakpoint.text;
 		when.value = breakpoint.always ? "always" : '';
 		put.textContent = "Change";
-		problem.textContent = '';
+		this.#page.refuse(text, problem, null);
 		text.focus();
 		text.select();
 		this.#show();
@@ -343,7 +344,7 @@ class DebuggerView {
 		this.#changing = null;
 		text.value = '';
 		put.textContent = "Add";
-		problem.textContent = '';
+		this.#page.refuse(text, problem, null);
 		this.#show();
 	}
 
@@ -447,19 +448,19 @@ class DebuggerView {
 		const name = watch.value.trim();
 		if (!name) return;
 		const { signal, problem } = Debugger.find(look, name);
-		unwatched.textContent = '';
+		this.#page.refuse(watch, unwatched, null);
 		if (problem) {
-			this.#refuse(unwatched, problem);
+			this.#refuse(watch, unwatched, problem);
 			return;
 		}
 		for (const { signal: shown } of this.#rows)
 			if (shown.key === signal.key) {
-				this.#refuse(unwatched, shown.short + " is there already.");
+				this.#refuse(watch, unwatched, shown.short + " is there already.");
 				return;
 			}
 		this.#page.change_debug((debug) => {
 			if (debug.watch.length < Debugger.most) debug.watch.push(signal.short);
-			else this.#refuse(unwatched, "There are " + Debugger.most + " already.");
+			else this.#refuse(watch, unwatched, "There are " + Debugger.most + " already.");
 		});
 		watch.value = '';
 		this.#show();

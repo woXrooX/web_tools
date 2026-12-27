@@ -28,7 +28,7 @@ class Bench extends Camera {
 	static cased = true;
 
 	// The colours of a board: its plastic and what is printed on it (the BB830's datasheet: white, with black print and red and black rails).
-	static #plastic = { body: "#f2f0ea", edge: "#c9c6bb", groove: "#dedbd1", bevel: "#d2cfc4", hole: "#33322f", print: "#4a4b4e", red: "#cd3a30", black: "#2c2d30" };
+	static #plastic = { body: "#f2f0ea", edge: "#c9c6bb", groove: "#dedbd1", bevel: "#d2cfc4", hole: "#33322f", print: "#4a4b4e", red: "#c9372d", black: "#2c2d30" };
 	// The colours of a box's wires, by what its lead is.
 	static #wires = { plus: "red", minus: "black", other: "yellow" };
 	// World units: a lead's width (0.6 mm, about 22 AWG's 0.64), a jumper's with its insulation and a box's wire's, and the current dots' radius.
@@ -117,7 +117,7 @@ class Bench extends Camera {
 		}
 		for (const state of states) this.#draw_part(context, state, 1);
 		for (const jumper of document.jumpers) this.#draw_jumper(context, jumper, selection.has(jumper.id) || scene.hover === jumper.id, highlight.parts.get(jumper.id), 1);
-		if (live && scene.settings.dots && scene.flows) this.#draw_dots(context, document, wiring, scene.flows, scene.phases);
+		if (live && scene.settings.dots && scene.flows) this.#draw_dots(context, document, wiring, scene.flows, scene);
 		if (preview.ghost) {
 			const spot = Breadboard.spot(preview.ghost);
 			if (Packages.of(preview.ghost).mount !== "flag") this.#draw_part(context, { part: preview.ghost, spot: spot, body: Breadboard.body(preview.ghost, spot), reading: null, issues: [], damaged: false, outline: null, selected: false }, 0.7);
@@ -154,6 +154,7 @@ class Bench extends Camera {
 		for (const target of preview.targets || []) this.#draw_target(context, document, target);
 		this.draw_probe_preview(context, preview);
 		if (preview.marquee) this.draw_marquee(context, preview.marquee);
+		if (preview.area) this.draw_area(context, preview.area);
 		if (preview.cursor) this.draw_cursor(context, preview.cursor);
 	}
 
@@ -775,28 +776,27 @@ class Bench extends Camera {
 
 	/*
 		Dots along every jumper, wire and lead that shows, one hole apart, moving at |I| / current_scale holes per second of
-		wall-clock time in the direction of conventional current, as the board's do. A current that is not determined, as in two
-		jumpers side by side, shows none.
+		wall-clock time in the direction of conventional current, or arrowheads that stand still, as on the board. A current that
+		is not determined, as in two jumpers side by side, shows none.
 	*/
-	static #draw_dots(context, document, wiring, flows, phases) {
+	static #draw_dots(context, document, wiring, flows, { phases, arrows, settings }) {
 		this.use_world(context);
 		for (let index = 0; index < wiring.segments.length; index++) {
 			const segment = wiring.segments[index];
 			const flow = flows.get(index);
-			if (!flow || !flow.determined || Math.abs(flow.current) < 1e-15) continue;
+			if (!flow || !flow.determined) continue;
+			const { arrow } = arrows ? arrows.get('b' + index) || { arrow: Arrows.of(flow.current, flow.current, settings) } : { arrow: null };
+			if (arrows ? !arrow : Math.abs(flow.current) < 1e-15) continue;
 			let path = [segment.from, segment.to];
 			if (segment.lead !== null) {
 				const part = this.#part(document, segment.id);
 				path = this.lead_path(part, wiring.spots.get(part.id), segment.lead);
 			}
 			if (!path) continue;
-			let phase = phases.get('b' + index) || 0;
-			for (let at = 0; at < path.length - 1; at++) {
-				context.fillStyle = "rgba(0, 0, 0, 0.6)";
-				this.dots_along(context, path[at], path[at + 1], phase, this.#dot + 1);
-				context.fillStyle = this.colors.ink;
-				this.dots_along(context, path[at], path[at + 1], phase, this.#dot);
-				phase -= Math.hypot(path[at + 1][0] - path[at][0], path[at + 1][1] - path[at][1]);
+			for (const [color, edge] of [["rgba(0, 0, 0, 0.6)", 1], [this.colors.ink, 0]]) {
+				context.fillStyle = color;
+				if (arrow) this.arrows_along(context, path, arrow.way, this.#dot * arrow.size + edge);
+				else this.dots_along(context, path, phases.get('b' + index) || 0, this.#dot + edge);
 			}
 		}
 	}
@@ -877,7 +877,7 @@ class Bench extends Camera {
 			context.globalAlpha = 1;
 		}
 		const dark = { id: this.colors.page, value: "#3d4046", hover: this.colors.page };
-		const light = { id: shown ? this.colors.ink : this.colors.ink_soft, value: this.colors.ink_faint, hover: this.colors.ink };
+		const light = { id: shown ? this.colors.ink : this.colors.ink_soft, value: this.colors.ink_soft, hover: this.colors.ink };
 		this.draw_caption_lines(context, layout, on_board ? dark : light, editing ? null : hover);
 		const display = layout.display ? Parts.display(state.part, state.reading) : null;
 		if (display) this.draw_display(context, display, layout.align, layout.x, layout.display.y);

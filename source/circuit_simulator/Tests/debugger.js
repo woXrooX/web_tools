@@ -245,7 +245,7 @@ function tests(lookup) {
 					['', "Write what it waits for, as PC == 4."], ["  ", "Write what it waits for, as PC == 4."], ["PCC == 4", "There is no net or pin PCC."], ["BUS == 256", "BUS has 8 bits, so it is never 256."], ["CARRY == 2", "CARRY has 1 bit, so it is never 2."],
 					["4 == 4", "It names nothing of the circuit."], ["PC § 4", "Nobody can read this: § 4"], ["MEMORY", "MEMORY is a memory: write MEMORY[0] for one of its words, or MEMORY is written."], ["MEMORY[16] == 1", "MEMORY has the words 0 to 15."],
 					["MEMORY[PC] == 1", "One word of MEMORY is named by a number, as MEMORY[0]."], ["BUS[8] is unknown", "BUS has the bits 7..0."], ["BUS[0..3] is unknown", "BUS has the bits 7..0."], ['f', "f can be HUNDREDS.f or TENS.f. Write it as one of these."],
-					["PC == 4 ".repeat(63), "It has more than 500 characters."]
+					["PC == 4 ".repeat(63), "It has more than 500 characters."], ["PC ==", "Here should be a name, not the end of the line."], ["PC == 4 5", "Here should be nothing more, not “5”."], ["PC) + (1", "Here should be nothing more, not “)”."]
 				]) rows.push([text || "nothing", debugger_class.condition(look, text).problem, expected]);
 				const checks = [agree("Sentences", rows)];
 				const unread = [];

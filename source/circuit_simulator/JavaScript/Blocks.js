@@ -454,7 +454,7 @@ class Blocks {
 					source()[key] = value;
 				} });
 		};
-		share(() => project, ["format", "version", "settings", "sweep", "computer", "script", "blocks"]);
+		share(() => project, ["format", "version", "settings", "sweep", "computer", "script", "lab", "blocks"]);
 		share(() => id === null ? project : fixed ? definition : this.find(project, id), ["parts", "wires", "notes", "view"]);
 		if (!path) share(() => project, ["boards", "jumpers", "bench_view"]);
 		Object.defineProperty(sheet, "probes", { enumerable: true, get: () => {

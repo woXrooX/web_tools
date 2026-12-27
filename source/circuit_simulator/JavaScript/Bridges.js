@@ -287,6 +287,12 @@ class LogicInput {
 			engine.stamp_conductance(pin, rail, conductance);
 			engine.stamp_current(pin, rail, current - conductance * (voltage - engine.voltage(rail)));
 		}
+		if (engine.notes !== null) {
+			const present = engine.voltage(supply);
+			// A network's has none before it was asked for them (adapt).
+			const between = (key) => this.#levels ? Bridges.between(this.#levels.points, this.#levels[key], present) : null;
+			engine.notes.tell({ state: Logic.values[this.level], voltage: voltage, supply: present, low: between("low"), high: between("high"), curve: this.#curve ? Bridges.along(this.#curve, voltage).current : null, capacitance: this.#capacitance, gmin: engine.options.gmin });
+		}
 		if (engine.mode === "dc") return;
 		const conductance = engine.integrate(this.state, this.#capacitance);
 		engine.stamp_conductance(pin, ground, conductance);
@@ -552,17 +558,23 @@ class LogicOutput {
 		return true;
 	}
 
-	// Another way may drive the same value now, as when a second transistor turns on beside the first: its resistance and its voltage count from here on. And more or less may hang on one that is let go.
+	// Another way may drive the same value now, as when a second transistor turns on beside the first: its resistance and its voltage count from here on. And more or less may hang on one that is let go. Returns whether that changed it.
 	refresh(engine) {
-		if (this.#network === null || (this.driving && engine.now < this.#until)) return;
+		if (this.#network === null || (this.driving && engine.now < this.#until)) return false;
 		if (!this.driving) {
+			const weight = this.#weight;
 			this.#weigh(engine);
-			return;
+			return this.#weight !== weight;
 		}
 		const way = this.#logic.strength(this.#network, this.#place);
-		if (way.moves) return;
+		if (way.moves) return false;
+		const before = [this.#way.still, this.#way.moving, this.#way.most, this.#way.ramp, this.#to, this.#from];
 		this.#take_way(way, engine.voltage(this.nodes[1]));
 		this.#from = this.#to;
+		const now = [this.#way.still, this.#way.moving, this.#way.most, this.#way.ramp, this.#to, this.#from];
+		for (const [place, value] of before.entries())
+			if (value !== now[place]) return true;
+		return false;
 	}
 
 	breakpoint_after(time) {
@@ -578,6 +590,7 @@ class LogicOutput {
 		const [pin, supply, ground] = this.nodes;
 		const at = this.driving ? this.#at(engine) : null;
 		this.#solved = at;
+		if (engine.notes !== null) engine.notes.tell({ state: Logic.values[this.value], measured: Boolean(this.#output && this.#output.curves), network: this.#network !== null, voltage: engine.voltage(pin), supply: engine.voltage(supply), current: at ? at.out.current : 0, conductance: at ? -at.out.by_pin : 0, moves: engine.mode === "tran" && this.driving && engine.time < this.#until });
 		if (this.#network !== null) this.#load_weight(engine, pin, ground);
 		else if (this.state >= 0) {
 			const { capacitance } = this.#output;
@@ -818,6 +831,8 @@ class Coupling {
 	outputs = [];
 	// Whether the time meet gave is a change of an output on a bridge, a breakpoint.
 	breaks = false;
+	// Whether anything that the bridges stamp changed at the last accepted time point (Engine.retrace).
+	altered = false;
 
 	// The circuit's supplies: { node, voltage, borders }, borders the voltages at which a part on it starts or stops working.
 	#supplies = [];
@@ -937,12 +952,16 @@ class Coupling {
 
 	// A time point was accepted: the inputs' new levels go to the logic, and its changes up to now to the outputs. Returns whether an output changed, which is a breakpoint.
 	accept(engine) {
+		this.altered = false;
 		if (this.#read_supplies(engine, false))
-			for (const input of this.inputs) input.adapt(this.logic);
+			for (const input of this.inputs)
+				if (input.adapt(this.logic)) this.altered = true;
 		this.#cut_off();
 		this.#read_inputs(engine);
 		const changed = this.run(engine);
-		for (const output of this.outputs) output.refresh(engine);
+		if (changed) this.altered = true;
+		for (const output of this.outputs)
+			if (output.refresh(engine)) this.altered = true;
 		return changed;
 	}
 

@@ -144,7 +144,7 @@ class ExportView {
 			hash = await Links.hash(name(), project());
 		}
 		catch (error) {
-			body.append(make('p', { class: "field_error", role: "status" }, [error.message]));
+			body.append(make('p', { class: "field_error", role: "alert" }, [error.message]));
 			return;
 		}
 		const address = Links.address(location.href, hash);
@@ -272,7 +272,7 @@ class ExportView {
 		body.append(make('p', { class: "about" }, ["The circuit as text for ngspice, version 40 or newer, with an analysis and what the probes read. Every number in it is the one that is used here."]));
 		body.append(this.#choice("Analysis", choices, this.#analysis, (value) => this.#analysis = value));
 		if (problem) {
-			body.append(make('p', { class: "field_error", role: "status" }, [problem]));
+			body.append(make('p', { class: "field_error", role: "alert" }, [problem]));
 			return;
 		}
 		const field = make("textarea", { class: "code", rows: "14", wrap: "off", readonly: '', spellcheck: "false", "aria-label": "Netlist" }, []);

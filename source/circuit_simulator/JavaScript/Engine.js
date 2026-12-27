@@ -69,6 +69,9 @@
 	computed once per engine. The option solver: "dense" solves with the dense LU of Matrix.js instead, the reference
 	the validation tests compare the sparse LU with. It is not stored with a circuit.
 
+	Explanations (roadmap step 9.5): with notes (SolveNotes.js) every solve writes down what it does: each iteration's equations, who put them there, and where they led. retrace solves the last accepted
+	time point once more for them, from where it began. What it finds must be the solution that the run has, and then everything is put back as it was: a run is the same with explanations and without, to the last bit.
+
 	Transmission lines (roadmap step 8.6, Lines.js) carry a signal from one end to the other in a time, a delay: what arrives in a time step has left
 	before it, so it is known, and it says how long the step may be (Line.longest_step) and where the next breakpoint is.
 
@@ -143,6 +146,9 @@ class Engine {
 
 	// An equation that is off by less than this of its own terms is as exact as it can be (#exact): 45 times the last bit of a number, for all the terms of a node and the solve itself.
 	static #rounding = 1e-14;
+
+	// How far a time point that is solved once more may be from the first time, as a part of what the solver lets stand (retrace): other pivots round otherwise.
+	static #retraced = 1e-3;
 
 	// Backward Euler steps after the start and after every breakpoint (see the header; SPICE takes 1).
 	static #euler_after_breakpoint = 2;
@@ -258,6 +264,8 @@ class Engine {
 	failure = null;
 	// The logic beside it, with its bridges (Coupling in Bridges.js), or null.
 	coupling = null;
+	// What the solves write down what they do into (SolveNotes.js, roadmap step 9.5), or null.
+	notes = null;
 
 	// Its transmission lines (Lines.js).
 	#lines = [];
@@ -265,11 +273,19 @@ class Engine {
 	#delayed = [];
 	#rows = [];
 	#kinds_of_unknowns = [];
+	// Of each unknown that is no node of the netlist's, the device it belongs to and what it is there, in a word, or '' for its only one (unknown).
+	#owners = [];
+	#owner = '';
 	#state_kinds = [];
 	#states = [];
 	#history = [0, 0, 0];
 	#next = null;
 	#saved = null;
+	// What retrace needs of the last accepted time point: the solution that it began from; from, the time it began at; order, its formula; used, the iterations of its solve; and changed, whether something that lasts has changed since (changed). null before a run's first.
+	#began = null;
+	#taken = null;
+	// The iterations of the last solve.
+	#used = 0;
 	// What the solution leaves of each equation, and the size of its terms (#exact).
 	#left = null;
 	#sizes = null;
@@ -304,7 +320,10 @@ class Engine {
 			this.devices.push(device);
 			if (device instanceof Line) this.#lines.push(device);
 		}
-		for (const device of this.devices) device.setup(this);
+		for (const device of this.devices) {
+			this.#owner = device.id;
+			device.setup(this);
+		}
 		if (netlist.logic) this.coupling = new Coupling(netlist);
 		// A source controlled by another element's current finds its branch once every device has one (roadmap step 4.2).
 		for (const device of this.devices)
@@ -323,6 +342,7 @@ class Engine {
 		this.#left = new Float64Array(this.unknowns);
 		this.#sizes = new Float64Array(this.unknowns);
 		this.#saved = new Float64Array(this.unknowns);
+		this.#began = new Float64Array(this.unknowns);
 		const size = Math.max(1, this.#state_kinds.length * 2);
 		this.#states = [new Float64Array(size), new Float64Array(size), new Float64Array(size), new Float64Array(size)];
 		this.state0 = this.#states[0];
@@ -334,6 +354,11 @@ class Engine {
 		return this.#states[1];
 	}
 
+	// The last accepted time point's step and the order of its formula, or null before a run's first.
+	get taken() {
+		return this.#taken === null ? null : { step: this.#history[0], order: this.#taken.order };
+	}
+
 	device(id) {
 		return this.devices.find((device) => device.id === id) || null;
 	}
@@ -341,6 +366,15 @@ class Engine {
 	// 'v' when an unknown is a node's voltage, 'i' when it is a branch's current.
 	unknown_kind(unknown) {
 		return this.#kinds_of_unknowns[unknown];
+	}
+
+	/*
+		What an unknown is (roadmap step 9.5): { kind, node, owner, name }: kind as unknown_kind has it; node, the netlist's node whose voltage it is, or -1 for one that a device has of its own:
+		then owner is that device's id, and name what it is there, in a word, or '' where it is the only one of its kind.
+	*/
+	unknown(unknown) {
+		const { owner, name } = this.#owners[unknown];
+		return { kind: this.#kinds_of_unknowns[unknown], node: unknown < this.netlist.node_count - 1 ? unknown + 1 : -1, owner: owner, name: name };
 	}
 
 	// ---- helpers for devices ----
@@ -356,13 +390,14 @@ class Engine {
 		return row < 0 ? 0 : this.solution[row];
 	}
 
-	add_node() {
-		this.#rows.push(this.#allocate('v'));
+	// A node inside a device, or a branch of its own; name: what it is there, where it has more than one (unknown).
+	add_node(name = '') {
+		this.#rows.push(this.#allocate('v', name));
 		return this.#rows.length - 1;
 	}
 
-	add_branch() {
-		return this.#allocate('i');
+	add_branch(name = '') {
+		return this.#allocate('i', name);
 	}
 
 	// The branch unknown of the element whose current another one, reader, reads (roadmap step 4.2): a voltage source, an inductor, a switch or any other that has one.
@@ -401,11 +436,13 @@ class Engine {
 
 	stamp(row, column, value) {
 		if (row < 0 || column < 0) return;
+		if (this.notes !== null) this.notes.entry(row, column, value);
 		this.matrix.add(row, column, value);
 	}
 
 	stamp_rhs(row, value) {
 		if (row < 0) return;
+		if (this.notes !== null) this.notes.source(row, value);
 		this.rhs[row] += value;
 	}
 
@@ -455,6 +492,17 @@ class Engine {
 	}
 
 	/*
+		What the formula made of a state slot in the load that is under way, for an explanation (roadmap step 9.5): { rule, amount, rate, step, before, before_rate, earlier, step_before }: rule, the formula, "euler", "trapezoidal" or
+		"gear", or "rest" at DC, where nothing changes; its amount and its rate; the step, and both at the time point before; and for Gear's formula the amount one point earlier still, and the step from there to the one before.
+	*/
+	integrated(slot) {
+		if (this.mode === "dc") return { rule: "rest", amount: this.state0[slot], rate: 0 };
+		const rule = this.order === 1 ? "euler" : this.#gear ? "gear" : "trapezoidal";
+		const found = { rule: rule, amount: this.state0[slot], rate: this.state0[slot + 1], step: this.step, before: this.state1[slot], before_rate: this.state1[slot + 1] };
+		return rule === "gear" ? Object.assign(found, { earlier: this.#states[2][slot], step_before: this.#history[0] }) : found;
+	}
+
+	/*
 		The same formula the other way round, for an amount that a device adds up from its rate, as a rotor's angle from its speed: { growth, slope }, how much it grows over the present step, and how that follows the rate.
 		before: the rate at the last time point; grown: how much the amount grew over the step before.
 	*/
@@ -478,6 +526,7 @@ class Engine {
 		this.failure = null;
 		this.source_factor = 1;
 		this.#gshunt = 0;
+		this.#taken = null;
 		for (const device of this.devices)
 			if (device.restart) device.restart();
 		this.solution.fill(0);
@@ -645,6 +694,7 @@ class Engine {
 		if (element) element.closed = closed;
 		this.#at_breakpoint = true;
 		this.#saved_step = this.step;
+		if (this.#taken) this.#taken.changed = true;
 	}
 
 	/*
@@ -676,6 +726,71 @@ class Engine {
 		if (!changed) return;
 		this.#at_breakpoint = true;
 		this.#saved_step = this.step;
+		if (this.#taken) this.#taken.changed = true;
+	}
+
+	/*
+		Solves the last accepted time point once more, from where it began, with notes of all that the solve does (roadmap step 9.5). Returns null, or why it cannot be shown again:
+		"start", before a run's first time point, or "changed": at that very moment, or since, something changed that stays so, as a switch, a contact, an output of the logic or a value,
+		so that the same solve would no longer find what it found. It is then for the next time point. It must take as many iterations and find the same solution, bit for bit, or, where the matrix has other pivots
+		since, to #retraced of what the solver lets stand. The run goes on as if this had never been called, to the last bit (Tests/explaining.js).
+	*/
+	retrace(notes) {
+		const taken = this.#taken;
+		if (this.failure || taken === null) return "start";
+		if (taken.changed) return "changed";
+		const { solution, step, order, now, stats, limited, unconverged, undefined_source } = this;
+		const found = solution.slice();
+		const counts = Object.assign({}, stats);
+		const history = this.#history;
+		const pivots = this.matrix.keep();
+		const [fresh, accepted, before, older] = this.#states;
+		// The steps' lengths and each state as they were while it was solved: the accepted point is not there yet.
+		for (const device of this.devices)
+			if (device.back) device.back();
+		this.#states = [fresh, before, older, accepted];
+		this.state0 = fresh;
+		this.state1 = before;
+		this.#history = [history[1], history[2], history[2]];
+		this.now = taken.from;
+		this.step = history[0];
+		this.order = taken.order;
+		if (this.#gear && this.order === 2) this.#weigh();
+		solution.set(this.#began);
+		this.#sync();
+		this.notes = notes;
+		const result = this.#newton(this.options.itl1);
+		this.notes = null;
+		let same = result.ok && this.#used === taken.used;
+		let exact = same;
+		for (let row = 0; same && row < this.unknowns; row++) {
+			if (Object.is(solution[row], found[row])) continue;
+			exact = false;
+			const { reltol, vntol, abstol } = this.options;
+			same = Math.abs(solution[row] - found[row]) <= Engine.#retraced * (reltol * Math.abs(found[row]) + (this.#kinds_of_unknowns[row] === 'v' ? vntol : abstol));
+		}
+		if (!exact) {
+			// Each device's own numbers are those of the accepted solution again.
+			solution.set(found);
+			this.#sync();
+			this.#load();
+		}
+		fresh.set(accepted);
+		this.#states = [fresh, accepted, before, older];
+		this.state1 = accepted;
+		this.#history = history;
+		this.now = now;
+		this.step = step;
+		this.order = order;
+		this.matrix.restore(pivots);
+		Object.assign(stats, counts);
+		this.limited = limited;
+		this.unconverged = unconverged;
+		this.undefined_source = undefined_source;
+		this.#used = taken.used;
+		for (const device of this.devices)
+			if (device.forth) device.forth();
+		return same ? null : "changed";
 	}
 
 	measure(id) {
@@ -718,8 +833,9 @@ class Engine {
 
 	/////////// Helpers
 
-	#allocate(kind) {
+	#allocate(kind, name = '') {
 		this.#kinds_of_unknowns.push(kind);
+		this.#owners.push({ owner: this.#owner, name: name });
 		return this.unknowns++;
 	}
 
@@ -744,7 +860,8 @@ class Engine {
 		this.limited = false;
 		this.unconverged = false;
 		this.undefined_source = null;
-		for (const device of this.devices) device.load(this);
+		if (this.notes !== null) this.notes.load(this);
+		else for (const device of this.devices) device.load(this);
 		if (this.#gshunt > 0)
 			for (let row = 0; row < this.unknowns; row++)
 				if (this.#kinds_of_unknowns[row] === 'v') this.matrix.add(row, row, this.#gshunt);
@@ -759,12 +876,22 @@ class Engine {
 		Every ITL4 iterations it looks at the equations themselves, and is done where they hold exactly (#exact).
 	*/
 	#newton(limit) {
+		if (this.notes === null) return this.#iterate(limit);
+		this.notes.begin(this, this.#gshunt);
+		const result = this.#iterate(limit);
+		this.notes.ended(result.ok);
+		return result;
+	}
+
+	#iterate(limit) {
 		const options = this.options;
 		let moved_little = false;
 		let relaxed = 0;
 		for (let iteration = 0; iteration < limit; iteration++) {
 			this.#load();
+			if (this.notes !== null) this.notes.loaded(this);
 			this.stats.iterations++;
+			this.#used = iteration + 1;
 			if (iteration > 0 && moved_little && !this.limited && !this.unconverged) return { ok: true };
 			if ((iteration + 1) % options.itl4 === 0 && this.#exact()) return { ok: true };
 			// An operating point starts from the circuit's own equations, whose pivots must reach PIVTOL. After that, a small one can be a gain's (Matrix.js); refused, it cuts the time step at every edge of a timer.
@@ -775,6 +902,7 @@ class Engine {
 				continue;
 			}
 			if (singular !== null) return { ok: false, singular: iteration === 0, unknown: singular };
+			if (this.notes !== null) this.notes.solved(this, this.#next);
 			moved_little = true;
 			for (let row = 0; row < this.unknowns; row++) {
 				const before = this.solution[row];
@@ -1075,11 +1203,13 @@ class Engine {
 				if (!device.accept || !device.accept(this)) continue;
 				this.#at_breakpoint = true;
 				this.#saved_step = this.step;
+				this.#taken.changed = true;
 			}
 			if (this.coupling && this.coupling.accept(this)) {
 				this.#at_breakpoint = true;
 				this.#saved_step = this.step;
 			}
+			if (this.coupling && this.coupling.altered) this.#taken.changed = true;
 			if (this.coupling && this.coupling.failure) return this.#fail(this.coupling.failure.message);
 			return { ok: true };
 		}
@@ -1093,6 +1223,12 @@ class Engine {
 	}
 
 	#accept(step) {
+		if (this.#taken === null) this.#taken = { from: 0, order: 1, used: 0, changed: false };
+		const taken = this.#taken;
+		taken.from = this.now;
+		taken.order = this.order;
+		taken.used = this.#used;
+		taken.changed = false;
 		this.now = this.time;
 		this.#history = [step, this.#history[0], this.#history[1]];
 		const oldest = this.#states[3];
@@ -1103,6 +1239,10 @@ class Engine {
 		this.#states[0].set(this.#states[1]);
 		this.state0 = this.#states[0];
 		this.state1 = this.#states[1];
+		// Where this one began is where the last one ended.
+		const began = this.#saved;
+		this.#saved = this.#began;
+		this.#began = began;
 		this.#saved.set(this.solution);
 		this.stats.accepted++;
 		if (step < this.stats.smallest_step) this.stats.smallest_step = step;

@@ -358,17 +358,57 @@ class Camera {
 	}
 
 	/*
-		Dots of a radius in world units, one grid square apart along a line between two points in grid units, moved by phase: a
-		current, the way from leads to to when phase grows. Context in world units.
+		Dots of a radius in world units, one grid square apart along a path of points in grid units, moved by phase: a current,
+		the way the path goes when phase grows. Context in world units.
 	*/
-	static dots_along(context, from, to, phase, radius) {
-		const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
-		if (length === 0) return;
-		for (let distance = phase - Math.floor(phase); distance <= length; distance += 1) {
-			const share = distance / length;
-			context.beginPath();
-			context.arc((from[0] + (to[0] - from[0]) * share) * this.grid, (from[1] + (to[1] - from[1]) * share) * this.grid, radius, 0, 2 * Math.PI);
-			context.fill();
+	static dots_along(context, path, phase, radius) {
+		for (let index = 1; index < path.length; index++) {
+			const [from, to] = [path[index - 1], path[index]];
+			const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
+			if (length === 0) continue;
+			for (let distance = phase - Math.floor(phase); distance <= length; distance += 1) {
+				const share = distance / length;
+				context.beginPath();
+				context.arc((from[0] + (to[0] - from[0]) * share) * this.grid, (from[1] + (to[1] - from[1]) * share) * this.grid, radius, 0, 2 * Math.PI);
+				context.fill();
+			}
+			phase -= length;
+		}
+	}
+
+	/*
+		Arrowheads that stand still in place of the dots (Arrows.js), evenly along a path of points in grid units, one for about
+		every three grid squares of it. way: 1 for one that points as the path goes, -1 for one that points back, 0 for a pair
+		both ways, back to back. radius: that of the dots in whose place they are, or less for a smaller one. Context in world
+		units.
+	*/
+	static arrows_along(context, path, way, radius) {
+		let length = 0;
+		for (let index = 1; index < path.length; index++) length += Math.hypot(path[index][0] - path[index - 1][0], path[index][1] - path[index - 1][1]);
+		if (length < 0.5) return;
+		const count = Math.max(1, Math.round(length / 3));
+		// How far along the path the next one is, and where the piece that is looked at begins.
+		let next = length / count / 2;
+		let begin = 0;
+		for (let index = 1; index < path.length; index++) {
+			const [from, to] = [path[index - 1], path[index]];
+			const piece = Math.hypot(to[0] - from[0], to[1] - from[1]);
+			for (; piece > 0 && next <= begin + piece; next += length / count) {
+				const share = (next - begin) / piece;
+				for (const one of way ? [way] : [1, -1]) {
+					const [ahead_x, ahead_y] = [(to[0] - from[0]) / piece * one * radius, (to[1] - from[1]) / piece * one * radius];
+					const aside = way ? 0 : 1.5;
+					const x = (from[0] + (to[0] - from[0]) * share) * this.grid + aside * ahead_x;
+					const y = (from[1] + (to[1] - from[1]) * share) * this.grid + aside * ahead_y;
+					context.beginPath();
+					context.moveTo(x + 2 * ahead_x, y + 2 * ahead_y);
+					context.lineTo(x - 1.5 * ahead_x - 1.7 * ahead_y, y - 1.5 * ahead_y + 1.7 * ahead_x);
+					context.lineTo(x - 1.5 * ahead_x + 1.7 * ahead_y, y - 1.5 * ahead_y - 1.7 * ahead_x);
+					context.closePath();
+					context.fill();
+				}
+			}
+			begin += piece;
 		}
 	}
 
@@ -553,6 +593,12 @@ class Camera {
 		context.beginPath();
 		context.rect(box.x + 0.5, box.y + 0.5, box.width, box.height);
 		this.stroke(context, this.colors.ink_soft, 1, [4, 4]);
+	}
+
+	// The area that the keyboard selects (roadmap step 9.7), between two points in grid units.
+	static draw_area(context, { from, to }) {
+		const [a, b] = [this.at(from), this.at(to)];
+		this.draw_marquee(context, { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(a.x - b.x), height: Math.abs(a.y - b.y) });
 	}
 
 	// The keyboard's cursor on a point in grid units: a cross with an open middle.

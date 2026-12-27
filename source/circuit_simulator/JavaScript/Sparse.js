@@ -191,6 +191,29 @@ class Sparse {
 		return null;
 	}
 
+	/*
+		The pivots of the last factorization, which the next one tries first, and the counts (roadmap step 9.5): restore puts them back, so that solves in between leave no trace, not even in the last bit of a later one.
+	*/
+	keep() {
+		const [above, below] = this.#factored ? [this.#u_starts[this.size], this.#l_starts[this.size]] : [0, 0];
+		return { factored: this.#factored, factors: this.factors, refactors: this.refactors, pivot_rows: this.#pivot_rows.slice(), pivot_of_row: this.#pivot_of_row.slice(), u_starts: this.#u_starts.slice(), u_rows: this.#u_rows.slice(0, above), l_starts: this.#l_starts.slice(), l_rows: this.#l_rows.slice(0, below) };
+	}
+
+	restore({ factored, factors, refactors, pivot_rows, pivot_of_row, u_starts, u_rows, l_starts, l_rows }) {
+		// The last pivots are still there where no other ones were chosen.
+		if (this.factors !== factors || this.#factored !== factored) {
+			this.#factored = factored;
+			this.#pivot_rows.set(pivot_rows);
+			this.#pivot_of_row.set(pivot_of_row);
+			this.#u_starts.set(u_starts);
+			this.#u_rows.set(u_rows);
+			this.#l_starts.set(l_starts);
+			this.#l_rows.set(l_rows);
+		}
+		this.factors = factors;
+		this.refactors = refactors;
+	}
+
 	// Its pattern in compressed columns, whose slots values shares: column j's entries are starts[j] to starts[j + 1] - 1, their rows in rows.
 	get pattern() {
 		return { starts: this.#starts, rows: this.#rows };

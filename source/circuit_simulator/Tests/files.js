@@ -56,6 +56,7 @@ function tests(lookup) {
 		if (data.blocks === undefined) data.blocks = [];
 		if (data.computer === undefined) data.computer = null;
 		if (data.script === undefined) data.script = null;
+		if (data.lab === undefined) data.lab = null;
 		if (data.settings.shown === undefined) Object.assign(data.settings, { shown: "schematic", parasitics: false });
 		const ordered = {};
 		for (const key of Object.keys(circuit.empty())) ordered[key] = data[key];

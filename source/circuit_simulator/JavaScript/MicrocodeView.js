@@ -87,7 +87,7 @@ class MicrocodeView {
 		const start = page.button("Start with the reference computer's", () => this.#text.replace(Computer.microcode), "The control signals and the instructions of the 8-bit computer in the examples");
 		const explained = page.info({ key: "microcode.table", label: "microcode", text: "Which control signals are on at each step of each instruction: every row is one step of the step counter, every column one signal, a data line of the ROMs. Their address lines are the opcode, the step and the flags. In the text, signals: names the ROMs' bits, the highest first, with ! before one that is on while it is 0; address: says what is on the address lines, the highest first; fetch: has the steps that every instruction begins with; and an instruction is its name, what its operand is, and its opcode, with its steps below it. A step after “if CARRY:” is made only while that flag is 1. A press on a cell turns a signal on or off. Side by side, the first ROM has the upper signals." });
 		const status = page.make('p', { class: "sweep_status", role: "status" }, []);
-		const now = page.make("output", { class: "computer_now" }, []);
+		const now = page.make('p', { class: "computer_now" }, []);
 		const problems = page.make("div", {}, []);
 		const table = page.make("div", { class: "test_rows microcode_table", role: "region", "aria-label": "The table" }, []);
 		table.addEventListener("click", (event) => {
@@ -129,7 +129,8 @@ class MicrocodeView {
 	static #row(owner, step, count, first) {
 		const { make } = this.#page;
 		const { model } = this.#read;
-		const row = make("tr", {}, [make("th", { scope: "row", class: "name" }, first ? this.#owner(owner) : [])]);
+		// An instruction's name shows at its first step alone, and every row has it for a screen reader.
+		const row = make("tr", {}, [make("th", { scope: "row", class: "name" }, first ? this.#owner(owner) : [make("span", { class: "unseen" }, [owner.name])])]);
 		const conditions = [];
 		for (const { name, value } of step.flags) conditions.push((value ? '' : '!') + name);
 		const label = make("th", { scope: "row", class: "step" }, [String(count) + (conditions.length ? " if " + conditions.join(", ") : '')]);
@@ -193,7 +194,7 @@ class MicrocodeView {
 		const steps = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0], Home: [0, -Infinity], End: [0, Infinity] };
 		if (event.key === ' ' || event.key === "Enter") this.#toggle(cell);
 		else if (Object.hasOwn(steps, event.key)) this.#rove({ row: row + steps[event.key][0], column: column + steps[event.key][1] }, true);
-		else if (event.key === "Escape") cell.blur();
+		else if (event.key === "Escape") Focus.leave(cell);
 		else return;
 		event.preventDefault();
 		// The board's keys, as the space bar, are not meant.

@@ -177,6 +177,8 @@
 	text into those memories, as the buttons for it do, or say in a note why it cannot be; Save has no such key.
 	script: a script that belongs to the circuit (roadmap step 9.2), JavaScript as text, up to script_limit (100,000) characters, or null for none, the default. Nothing runs it by itself: a person does, from its view (ScriptView.js), and
 	Scripting.md says what it can do. It is no part of what is simulated.
+	lab: the guided lab that the circuit is of (roadmap step 9.5), { id, done }, or null for none, the default: id, which lab (Lessons.js), and done, how many of its steps are done, from 0 on. One that this version does not know stays in the file and shows as
+	none. It is no part of what is simulated, and undo leaves it.
 
 	Versions: bump version only when an older reader would misread a newer file. An optional field with a default is
 	not a reason. Each bump adds the migration from the version before (#migrations[n] turns version n into n + 1), so
@@ -309,6 +311,7 @@ class Circuit {
 	static examples = [
 		{ id: "led", name: "LED and switch", about: "A 5 V source, a switch, 150 Ω and a red LED: about 20 mA when the switch is closed.", build: () => Circuit.#led_example() },
 		{ id: "junctions", name: "Junctions and crossings", about: "A 5 V rail feeds two branches of 150 Ω and a red LED, about 20.4 mA each. The first leaves the middle of the rail at a T junction, marked with a dot; the second turns down from the rail's end, a corner without one. The wire of a 3.3 V circuit crosses both branches with no dot: crossings never connect, so its LED carries about 20.0 mA from its own source alone. Touch a wire to see its whole net.", build: () => Circuit.#junctions_example() },
+		{ id: "solver", name: "How the solver works", about: "V1 is 5 V and 0 V in turn, a millisecond each, through 1 kΩ into a 1N4148 and 100 nF. Four unknowns are all of this circuit: the voltages of IN and OUT, the one inside D1, behind its 0.65 Ω, and the current through V1. Select a part or a wire and press Explain it, in its panel: it shows the law that the part follows now, what it adds to the four equations, and how the solver found their solution.", build: () => Circuit.#solver_example() },
 		{ id: "rc_line", name: "RC line, 500 sections", about: "A 5 V square wave into 500 sections of 1 kΩ and 4 pF, like a long wire with resistance and capacitance in 500 lumped steps: each section delays and rounds the edges more. The scope shows the input and the line a quarter, half and three quarters along, and at its end. 502 unknowns, solved by the sparse LU with no fill-in.", build: () => Circuit.#rc_line_example() },
 		{ id: "names", name: "Net names and notes", about: "A 5 V source feeds the net +5V through switch S1. Power symbols only name that net: the LED branch and a divider of two 10 kΩ get it from symbols of the same name, with no wire, and V1 still drives it. Net labels named MID join a 100 nF capacitor to the divider's middle. Tap S1: the LED carries about 20.4 mA, and P1 shows MID charge to 2.5 V with a time constant of 0.5 ms. Notes on the board say the same.", build: () => Circuit.#names_example() },
 		{ id: "series", name: "E-series values", about: "Three red LEDs from 5 V through 150 Ω, 220 Ω and 330 Ω, values of the E12 series (IEC 60063, for ±10 % parts): about 20.4, 14.1 and 9.5 mA. Select a resistor and step it through E12 with − and +, its slider, or ↑ ↓ in its value; select all three to set or step them together. Tap a value on the board to type one: SI prefixes and the RKM code of IEC 60062 both work, as 4.7k or 4k7.", build: () => Circuit.#series_example() },
@@ -391,6 +394,12 @@ class Circuit {
 		"Sweep, at the bottom right, steps the circuit's temperature from −40 °C to 125 °C. At 1 mA, D1's forward\nvoltage falls about 1.9 mV/K: 736 mV at −40 °C, 417 mV at 125 °C.",
 		"D2 is held at 85 °C, its own temperature (in its panel): it stays at 496 mV, which D1 reaches at 85 °C.\nR1's TC1, 1000 ppm/K, takes its 1 V at 27 °C to 933 mV at −40 °C and 1.098 V at 125 °C.",
 		"Set the circuit's temperature under the time, at the top: the circuit starts again from its operating point there."
+	];
+
+	// The notes on the board of the example of explanations (roadmap step 9.5), whose numbers Tests/explaining.js checks.
+	static #solver_notes = [
+		"Select D1 and press Explain it, in its panel; then The start. D1's curve is not a straight line, so the solver\nputs one on it, solves the four equations, and starts again from where they lead.\nHere it takes 6 steps, from 783.7 mV to 680.7 mV.",
+		"Then select C1, R1 or the wire at OUT: the explanation follows. Pause the circuit to read in peace.\nUnder All equations of this circuit, press a number to see which parts put it there."
 	];
 
 	// The notes on the boards of the examples of frequency responses and of tolerances (roadmap steps 8.1 and 8.2), whose numbers Tests/analyses.js checks against closed forms.
@@ -527,7 +536,7 @@ show(lab);
 	/////////// APIs
 
 	static empty() {
-		return { format: this.format, version: this.version, parts: [], wires: [], probes: [], notes: [], boards: [], jumpers: [], blocks: [], settings: Object.assign({ options: {} }, this.settings_defaults), view: null, bench_view: null, sweep: null, computer: null, script: null };
+		return { format: this.format, version: this.version, parts: [], wires: [], probes: [], notes: [], boards: [], jumpers: [], blocks: [], settings: Object.assign({ options: {} }, this.settings_defaults), view: null, bench_view: null, sweep: null, computer: null, script: null, lab: null };
 	}
 
 	// The text of a circuit's file, with its name, as Save writes it and read takes it.
@@ -1142,6 +1151,10 @@ show(lab);
 			if (text.trim()) document.script = text.slice(0, this.script_limit);
 		}
 		else if (source.script !== undefined && source.script !== null) left_out.push("script, which is no text");
+		// The guided lab that it is of (roadmap step 9.5).
+		const { lab = null } = source;
+		if (lab && typeof lab.id === "string" && /^[a-z_]{1,40}$/.test(lab.id)) document.lab = { id: lab.id, done: Number.isInteger(lab.done) ? Math.min(Math.max(lab.done, 0), 99) : 0 };
+		else if (lab !== null) left_out.push("lab, which names none");
 		// The microcode first, as a program is in its instructions.
 		for (const key of writing) {
 			const problem = Computer.write(document, key);
@@ -1255,6 +1268,13 @@ show(lab);
 		if (data.show === undefined || data.show === null || !sweep.outer) return sweep;
 		sweep.show = this.#plain(data.show) ? Analyses.kept_show(sweep, data.show) : null;
 		return sweep.show ? sweep : null;
+	}
+
+	// The part of a sheet with an id, or null.
+	static part(document, id) {
+		for (const part of document.parts)
+			if (part.id === id) return part;
+		return null;
 	}
 
 	static next_note_id(document) {
@@ -2907,6 +2927,22 @@ show(lab);
 		]);
 		document.sweep = { analysis: "ac", input: "V1", frequency: { from: 10, to: 1e6, points: 50, scale: "decade" }, outer: null };
 		return document;
+	}
+
+	/*
+		How the solver works (roadmap step 9.5): as few equations as show everything that an explanation has. The voltages of IN and OUT and the current through V1 are its three unknowns: a resistor, which is as it is; a diode, whose curve needs
+		Newton and Raphson's method; and a capacitor, which has a current only while the time moves. V1 begins at 5 V, so the start has steps to show too.
+	*/
+	static #solver_example() {
+		return this.#laid_out([
+			["pulse_voltage", 4, 4, 1, { low: 5, high: 0, delay: 1e-3, rise: 1e-6, fall: 1e-6, width: 1e-3, period: 2e-3 }], ["ground", 4, 8, 0], ["net_label", 4, 4, 2, null, "IN"],
+			["resistor", 11, 4, 0, { resistance: 1000 }], ["diode_1n4148", 17, 4, 1], ["ground", 17, 8, 0],
+			["capacitor", 26, 4, 1, { capacitance: 100e-9 }], ["ground", 26, 8, 0], ["net_label", 30, 4, 0, null, "OUT"]
+		], [
+			[[4, 4], [11, 4]], [[15, 4], [30, 4]]
+		], [[6, 4], [19, 4]], [
+			[3, 11, Circuit.#solver_notes[0]], [3, 15, Circuit.#solver_notes[1]]
+		]);
 	}
 
 	static #tolerances_example() {

@@ -6,7 +6,7 @@ We build it one step at a time, in order. Each step is small enough to finish, t
 
 ## How to use this file
 
-- **Order.** Steps run top to bottom. A step names what it needs when that is not simply the steps before it. Phases 8 and 9 can move earlier if the owner wants. The motors (steps 4.9 to 4.11) were added on 2026-12-26, during Phase 7, and built before 7.5, as the owner wanted, since everything they need was there. Phase 8 was built on 2026-12-27 beside steps 7.5 and 7.6, as the owner wanted, since it needs nothing of theirs. Of phase 9, steps 9.1, 9.2 and 9.4 were built on the same day, as they need no decision of the owner's; 9.3 and 9.6 wait for one.
+- **Order.** Steps run top to bottom. A step names what it needs when that is not simply the steps before it. Phases 8 and 9 can move earlier if the owner wants. The motors (steps 4.9 to 4.11) were added on 2026-12-26, during Phase 7, and built before 7.5, as the owner wanted, since everything they need was there. Phase 8 was built on 2026-12-27 beside steps 7.5 and 7.6, as the owner wanted, since it needs nothing of theirs. Of phase 9, steps 9.1, 9.2, 9.4, 9.5 and 9.7 were built on the same day. The owner declined 9.3 and put 9.6 off (see below).
 - **Status** lives only in "At a glance": `[x]` done, with the date, and `[ ]` not done. The step marked **Next** is the one being worked on.
 - **Changing the plan.** Edit this file in the same change. A dropped or declined step also goes into the protocol's DECISIONS, so nobody adds it back by accident.
 - **The rules** are in /AGENTS.md and in the protocol block at the top of the script in index.html. This file plans the work; it never overrides them.
@@ -142,12 +142,12 @@ Phase 9 · Share, teach and scale
 
 - [x] 9.1 SPICE netlists in and out · 2026-12-27
 - [x] 9.2 Scripting · 2026-12-27
-- [ ] 9.3 ngspice in the browser (optional)
+- [ ] 9.3 ngspice in the browser (optional) · declined by the owner, 2026-12-27
 - [x] 9.4 Share, embed and export · 2026-12-27
-- [ ] 9.5 Explain mode and guided labs · **Next**
-- [ ] 9.6 Uzbek and Russian
-- [ ] 9.7 Accessibility
-- [ ] 9.8 Performance at scale
+- [x] 9.5 Explain mode and guided labs · 2026-12-27
+- [ ] 9.6 Uzbek and Russian · put off by the owner, 2026-12-27
+- [x] 9.7 Accessibility · 2026-12-27
+- [ ] 9.8 Performance at scale · **Next**
 - [ ] 9.9 Transistors inside a chip
 
 ## Decisions the owner makes along the way
@@ -158,8 +158,8 @@ Phase 9 · Share, teach and scale
 - **4.4** MOSFET gate capacitance: a charge-conserving model, or ngspice's Meyer model labeled as such. Decided 2026-12-22: charge-conserving (Ward and Dutton), its difference from ngspice stated in the tests.
 - **5.2** Physical colours on the breadboard (resistor bands, wire insulation): an exception to "no new interface colours". Decided 2026-12-22: yes, on physical objects only (bands, wire insulation, boards and part bodies); buttons, panels and text keep the interface's colours, and AGENTS.md records it.
 - **6.9** Which logic family comes first: 74LS (the reference computer's) or 74HC and 74HCT. Built 2026-12-23 with 74LS first, the option named first here; 74HC and 74HCT can follow.
-- **9.3** Whether an ngspice WebAssembly build fits the repo rules (size and licences).
-- **9.6** When to add Uzbek and Russian. The later it comes, the more text it must convert.
+- **9.3** Whether an ngspice WebAssembly build fits the repo rules (size and licences). Decided 2026-12-27: no ngspice in the browser. The tool itself should become people's first choice, and not a way to ngspice. The SPICE export and import of step 9.1 stay available.
+- **9.6** When to add Uzbek and Russian. Decided 2026-12-27: not now. The tool is in English only, at the moment and for a while, so no text is prepared for translation.
 
 ## Phase 1 · Foundation
 
@@ -357,7 +357,7 @@ Invisible on its own, but every later step is faster and safer because of it.
 | Wires and parts, with the Measure tool | Readings on the board, and their list | Right | Sheet tab | Clear |
 | The circuit's name | Circuits and examples | Top left | Sheet | A choice, or Escape |
 | The time or the speed | Speed and simulation settings | Under the run controls | Sheet | A choice, or Escape |
-| ⋯ | Open, Save, Paste, Import a SPICE netlist (step 9.1), Share and export (step 9.4), Memory, Microcode and Program (step 7.3), Levels (step 7.6), Debugger (step 7.5), Script (step 9.2), Build a computer (step 7.4), Validate, Keys, Format for AI (step 2.10), Clear, web_tools | Top right | Sheet | A choice, or Escape |
+| ⋯ | Open, Save, Paste, Import a SPICE netlist (step 9.1), Share and export (step 9.4), Memory, Microcode and Program (step 7.3), Levels (step 7.6), Debugger (step 7.5), Script (step 9.2), Guided labs (step 9.5), Build a computer (step 7.4), Validate, Keys, Format for AI (step 2.10), Clear, web_tools | Top right | Sheet | A choice, or Escape |
 | The status pill | Errors, warnings and notices, with Show | Under the run controls | Sheet | Escape; the pill stays while there is something to report |
 | Sweep, or Show its I–V curve in a part's panel (step 3.3) | The DC sweep, the part's curve, or another analysis: a frequency response, noise, a run in time, a spectrum (steps 8.1 to 8.4), with its setup | Bottom, full width | Sheet tab | Its close button |
 | Measure it, in a block's panel (step 6.2) | The gate measurements and the timing tables | Bottom, full width | Sheet tab | Its close button |
@@ -368,6 +368,8 @@ Invisible on its own, but every later step is faster and safer because of it.
 | Debugger in ⋯, or in the message that a breakpoint shows (step 7.5) | Steps, breakpoints, what everything has now, and the trace | Bottom, full width, always tall | Sheet tab | Its close button |
 | Levels in ⋯ (step 7.6) | What each part of the open sheet runs as | Bottom, full width, always tall | Sheet tab | Its close button |
 | Script in ⋯ (step 9.2) | The circuit's script, and what it gives as it runs | Bottom, full width, always tall | Sheet tab | Its close button |
+| Explain it, in the panel of a part, a wire or a probe (step 9.5) | How the solver finds what is selected: its law, its equations and each iteration | Bottom, full width, always tall | Sheet tab | Its close button |
+| Guided labs in ⋯ or on the empty board, or a lab's own circuit as it opens (step 9.5) | The labs, how far each one came, and the lab of the open circuit, step by step | Left, beside the tools | Sheet tab | Its close button, or a circuit that is of no lab |
 
 **Owner decisions.** Decided 2026-12-11: this layout is for circuit_simulator only, and infinite_canvas keeps its own; the site bar goes, for the board's sake; phones are supported; surfaces open in fixed places, are never dragged and do not dock for now. AGENTS.md asks every tool to start with the shared site bar, so the owner adds an exception there before this step is built. When it is built, the protocol's DECISIONS retires "layout and tooling follow infinite_canvas".
 
@@ -978,7 +980,7 @@ The protocol's levels (analog, switch, gate, block) become real here, each teste
 
 - A WebAssembly build of ngspice (EEcircuit shows that ngspice runs in a browser this way), used as an on-demand cross-check of any circuit: "Compare with ngspice".
 
-**Owner decision.** Whether the build's size and licences fit the repo rules: no build step, and third-party assets copied in with a licence credit.
+**Owner decision.** Whether the build's size and licences fit the repo rules: no build step, and third-party assets copied in with a licence credit. Decided 2026-12-27: not built. The tool itself should become people's first choice. What step 9.1 has, the export and import of SPICE netlists, stays available, and the tests go on comparing the engine with ngspice's results.
 
 **Done when**
 
@@ -1012,7 +1014,7 @@ The protocol's levels (analog, switch, gate, block) become real here, each teste
 - Interface text through the shared /Scripts/Languages files, as hifz_tracker does.
 - Decide how decimals are written in each language. If one writes a decimal comma, the value parser must still read every value exactly.
 
-**Owner decision.** When to do this step. The later it comes, the more text it must convert; it can move earlier.
+**Owner decision.** When to do this step. The later it comes, the more text it must convert; it can move earlier. Decided 2026-12-27: not now. English only, at the moment and for a while, so no text is prepared for translation.
 
 **Done when**
 

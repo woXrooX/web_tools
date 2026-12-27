@@ -19,6 +19,7 @@
 	board's circuit asks for is answered between them: plan starts one, and is { key, more: true } for the next piece of the one with that key. Only the last one started is kept, and it answers the same way with
 	what is new. levels { id, plan } and vectors { id, plan }: one run of a block at two levels (roadmap step 6.7,
 	LevelTest.run), and a stretch of a block's test vectors (roadmap step 6.8, LevelTest.play), the same way.
+	explain { id, plan }: what the running engine did to find its last time point, or finds at the start of the circuit as it is now (roadmap step 9.5, SolveNotes.explain), the same way; the run goes on as if nobody had asked.
 	validate: runs every validation test (Validation.js). Reference.js must be loaded first.
 	unload: drops the engine.
 	load and advance answer with a snapshot, memory with what is in it, validate with its results, the others with nothing.
@@ -192,6 +193,7 @@ class Simulation {
 		if (command.type === "timing") return { message: { type: "result", id: command.id, result: GateTiming.run(command.plan) }, transfer: [] };
 		if (command.type === "levels") return { message: { type: "result", id: command.id, result: LevelTest.run(command.plan) }, transfer: [] };
 		if (command.type === "vectors") return { message: { type: "result", id: command.id, result: LevelTest.play(command.plan) }, transfer: [] };
+		if (command.type === "explain") return { message: { type: "result", id: command.id, result: SolveNotes.explain(this.failure ? null : this.engine, command.plan) }, transfer: [] };
 		if (command.type === "validate") return { message: { type: "validation", generation: command.generation, results: Validation.run_all(), source: Reference.source }, transfer: [] };
 		if (command.type === "unload") {
 			this.engine = null;

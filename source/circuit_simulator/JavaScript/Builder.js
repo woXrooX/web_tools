@@ -18,9 +18,12 @@
 
 	A part let go with no lead in a hole goes to the tray (Placing.finish). A new part gets a place on the schematic too, beside what is
 	there (Placing.schematic_spot).
-	Keys: the arrows move the selection, or the outline, or the cursor of the wire, probe and measure tools, from hole to hole: the
+	Keys: the arrows move the selection, or the outline, or the cursor, from hole to hole: the
 	selection goes on to the next place where as many of its leads are in holes, over the channel and from board to board. Enter
 	places or taps there. R turns a quarter turn, F half a turn, so a part with two leads swaps them.
+	The cursor, . and , and the areas work as on the schematic (roadmap step 9.7; Editor.js): with select . and , go through the boards, the parts and the probes, with Shift the jumpers; the wire
+	tool to a free hole on the strip of each lead, where a jumper can begin or end; probe and measure to each part and then to the holes of its leads.
+	One lead or one end of a jumper goes to another hole by its field in the panel.
 	In the page that only shows a circuit (roadmap step 9.4, Viewing.js) a press does what it does on the schematic there (Editor.js), and a knob turns.
 */
 class Builder {
@@ -42,9 +45,12 @@ class Builder {
 	// Where the middle of the outline is that the keyboard moves, and the keyboard's cursor, in holes; null while the pointer leads.
 	static #key_ghost = null;
 	static #key_cursor = null;
-	// Where a jumper drawn by taps begins, and a probe between two points begun from the keyboard, or null.
+	// Where a jumper drawn by taps begins, and a probe between two points and an area begun from the keyboard, or null.
 	static #jumper_from = null;
 	static #probe_from = null;
+	static #area_from = null;
+	// The stop (Stops.js) that . or , took the cursor to, or null once it is moved by hand.
+	static #stop = null;
 	// The strip or lead under the pointer: { node, strip, at, name }, name the hole's; or null.
 	static #touch = null;
 
@@ -84,8 +90,11 @@ class Builder {
 	// Another tool, or another part to place: nothing half done stays.
 	static tool_changed() {
 		this.#turns = 0;
+		// The cursor stays, or is where the last outline waited (Editor.js).
+		if (this.#key_ghost) this.#key_cursor = this.#key_ghost.slice();
 		this.#key_ghost = null;
-		this.#key_cursor = null;
+		this.#stop = null;
+		this.#area_from = null;
 		this.#jumper_from = null;
 		this.#probe_from = null;
 		this.#touch = null;
@@ -93,6 +102,20 @@ class Builder {
 		this.preview = {};
 		this.#canvas.style.cursor = Editor.cursor();
 		if (Editor.tool === "place" && this.#input.last) this.#show_ghost(this.#input.last);
+		this.show_cursor();
+	}
+
+	// The keyboard's cursor goes: another circuit is open, or the breadboard is out of sight.
+	static forget_cursor() {
+		this.#key_cursor = null;
+		this.#stop = null;
+		this.#area_from = null;
+		this.preview = {};
+	}
+
+	// The stop (Stops.js) that the cursor is on, or null.
+	static stop() {
+		return this.#stop;
 	}
 
 	// The breadboard goes out of sight (Views.js): a drag is called off, nothing half done stays, and the pointer is nowhere on it.
@@ -100,6 +123,7 @@ class Builder {
 		if (this.#action) this.#cancel();
 		this.#input.away();
 		this.tool_changed();
+		this.forget_cursor();
 	}
 
 	// Whether a press, a drag or a gesture is in progress on the breadboard.
@@ -129,6 +153,7 @@ class Builder {
 		this.#jumper_from = null;
 		this.preview = {};
 		App.changed("unchanged");
+		Narrator.say("No jumper.");
 		return true;
 	}
 
@@ -219,55 +244,129 @@ class Builder {
 	// For a part armed from the keyboard: its outline at once, in free holes near the middle of the view, unless the pointer leads.
 	static show_key_ghost() {
 		if (Editor.tool !== "place" || this.#input.last) return;
-		this.#show_key_ghost(this.#free_middle(Bench.middle(Views.free_area("breadboard")), true));
+		this.#show_key_ghost(this.#free_middle(this.#key_cursor || Bench.middle(Views.free_area("breadboard")), true));
 		App.request_draw();
 	}
 
-	// The arrow keys (see the header), by whole holes. Whether they did anything here.
+	// The arrow keys (see the header), by whole holes.
 	static key_move(delta) {
-		if (Editor.tool === "place") {
+		const tool = Editor.tool;
+		if (this.#action || tool === "note") return;
+		if (tool === "place") {
 			this.#show_key_ghost(this.#moved_ghost(delta));
 			App.request_draw();
-			return true;
 		}
-		if (Editor.tool === "wire" || Editor.tool === "probe" || Editor.tool === "measure") {
-			this.#move_cursor(delta);
-			return true;
+		else if (tool === "select" && Editor.selection.size && !this.#area_from && !Editor.adding()) this.#nudge(delta);
+		else this.#move_cursor(delta);
+	}
+
+	// . and ,: the cursor goes to the next stop, or to the one before; with select it is selected (Editor.js).
+	static key_walk({ direction, wide }) {
+		if (this.#action) return;
+		const tool = Editor.tool;
+		const selecting = tool === "select";
+		const document = App.document;
+		const wiring = App.wiring();
+		const stops = selecting ? Stops.laid(document, wiring.spots, this.#probe_places(), wide) : Stops.laid_ends(document, wiring, tool === "wire" ? this.#free_holes() : (lead) => lead.hole, tool !== "wire");
+		let last = this.#stop ? this.#stop.key : null;
+		if (selecting && Editor.selection.size === 1 && !Editor.adding()) [last] = Editor.selection;
+		const stop = Stops.step(stops, last, this.#key_cursor, direction, wide && !selecting);
+		if (!stop) {
+			Narrator.say(selecting && wide ? "There is no jumper wire here." : selecting ? "There is nothing here yet." : "No part is in a hole yet.");
+			return;
 		}
-		if (Editor.tool !== "select" || this.#action) return false;
-		return this.#nudge(delta);
+		this.#stop = stop;
+		this.#key_cursor = stop.at.slice();
+		if (selecting && !this.#area_from && !Editor.adding()) Editor.select([stop.id]);
+		else this.#come_to_cursor();
+		const { place, count } = Stops.place(stops, stop.id);
+		Narrator.say(place + " of " + count, "count");
+	}
+
+	// What those keys go through with select, for the list in the canvas (BoardList.js).
+	static listed() {
+		return Stops.laid(App.document, App.wiring().spots, this.#probe_places());
 	}
 
 	// Enter (see the header). Whether it did anything here.
-	static key_enter(shift, alt) {
+	static key_enter(event) {
 		const tool = Editor.tool;
 		if (tool === "place") {
 			this.#place_from_keyboard();
 			return true;
 		}
-		if (tool === "wire" || tool === "probe" || tool === "measure") {
-			if (!this.#key_cursor) {
-				this.#move_cursor([0, 0]);
-				return true;
-			}
-			const target = this.#aimed(this.#key_cursor);
-			if (tool === "wire") this.#jumper_tap(target);
-			else if (tool === "measure") this.#measure(target);
-			else this.#probe_key(target, shift, alt);
-			this.#show_cursor();
-			App.request_draw();
+		if (this.#action || tool === "pan" || tool === "note") return false;
+		if (event.repeat) return true;
+		if (tool === "select" && (event.shiftKey || this.#area_from)) {
+			this.#key_area();
 			return true;
 		}
-		if (tool !== "select" || Editor.selection.size !== 1) return false;
-		for (const part of App.document.parts) {
-			if (!Editor.selection.has(part.id) || !App.wiring().spots.has(part.id)) continue;
-			for (const piece of Parts.caption_parts(part)) {
-				if (!piece.key) continue;
-				App.edit_value(part.id, piece.key, "breadboard");
-				return true;
-			}
+		if (tool === "select" && Editor.selection.size && !Editor.adding()) return Editor.use("breadboard");
+		// The first shows the cursor.
+		if (!this.#key_cursor) {
+			this.#move_cursor([0, 0]);
+			return true;
 		}
-		return false;
+		const target = this.#aimed(this.#key_cursor);
+		if (tool === "select") this.#key_press();
+		else if (Viewing.on) this.#key_operate(target);
+		else if (tool === "wire") this.#jumper_tap(target);
+		else if (tool === "measure") this.#key_measure(target);
+		else this.#probe_key(target, event.shiftKey, event.altKey);
+		this.show_cursor();
+		App.request_draw();
+		return true;
+	}
+
+	// Says what is at the keyboard's cursor, or in the area that it stretches (roadmap step 9.7).
+	static tell_cursor() {
+		const at = this.#key_cursor;
+		if (this.#area_from) {
+			Narrator.say("Area with " + (Speech.things(App.document, this.#inside(this.#area_from, at)) || "nothing whole in it") + '.', "cursor");
+			return;
+		}
+		const part = this.#stop_part();
+		if (part) {
+			Narrator.at(Speech.part(part) + ", " + Speech.holes(App.document, part), null);
+			return;
+		}
+		const { hole } = this.#aimed(at);
+		let told = Speech.at_hole(App.document, App.wiring(), at);
+		// A free hole on the strip of an end says of which.
+		const stop = this.#stop;
+		const beside = stop && stop.terminal !== null ? Circuit.part(App.document, stop.id) : null;
+		const end = beside ? Speech.end(beside, stop.terminal) : null;
+		if (end && !told.includes(end)) told = "beside " + end + ", " + told;
+		Narrator.at(told, null, hole ? "strip:" + hole.strip : null);
+	}
+
+	// Shows the keyboard's cursor as the tool in use has it, with what Enter would do there; or takes it off, where the tool has none or something is selected.
+	static show_cursor() {
+		const tool = Editor.tool;
+		const at = this.#key_cursor;
+		if (!at || tool === "place") return;
+		this.preview = {};
+		this.#touch = null;
+		if (Views.key_view() !== "breadboard") return;
+		Editor.hover = null;
+		if (tool === "pan" || tool === "note" || (tool === "select" && Editor.selection.size && !Editor.adding())) return;
+		const target = this.#aimed(at);
+		const part = this.#stop_part();
+		this.preview.cursor = at.slice();
+		if (tool === "select") {
+			if (this.#area_from) this.preview.area = { from: this.#area_from.slice(), to: at.slice() };
+			else Editor.hover = this.#thing_at(at);
+			this.#touch_hole(target);
+			return;
+		}
+		if (part) {
+			Editor.hover = part.id;
+			return;
+		}
+		if (this.#jumper_from) this.#show_jumper(this.#jumper_from, target);
+		else if (target.hole) this.preview.targets = [this.#target(target, null, true)];
+		if (this.#probe_from) this.preview.between = { from: this.#probe_from.at, to: target.at };
+		this.#touch_hole(target);
 	}
 
 	// Escape: stops what is being done on the breadboard. Whether anything was.
@@ -278,6 +377,13 @@ class Builder {
 			return true;
 		}
 		if (this.drop_jumper()) return true;
+		if (this.#area_from) {
+			this.#area_from = null;
+			this.show_cursor();
+			App.request_draw();
+			Narrator.say("No area.");
+			return true;
+		}
 		if (!this.#probe_from) return false;
 		this.#probe_from = null;
 		this.preview.between = null;
@@ -440,6 +546,8 @@ class Builder {
 		const action = { pointer_id: event.pointerId, pointer_type: event.pointerType, start: point, client: [event.clientX, event.clientY], moved: false, kind: "none" };
 		this.#action = action;
 		this.#touch = null;
+		// A press takes over from the keyboard.
+		if (this.#key_cursor) this.forget_cursor();
 		const held = Viewing.on ? this.#held_at(event.pointerType, point) : null;
 		if (held && held.kind === "knob") {
 			this.#take(action, held);
@@ -639,15 +747,26 @@ class Builder {
 			Editor.select([]);
 			return;
 		}
-		const [left, top] = this.#point({ x: area.x, y: area.y });
-		const [right, bottom] = this.#point({ x: area.x + area.width, y: area.y + area.height });
-		const wiring = App.wiring();
-		const ids = Placing.inside(document, wiring.spots, { left: left, top: top, right: right, bottom: bottom });
-		for (const probe of document.probes) {
-			const place = Bench.probe_place(document, App.compiled, wiring, probe);
-			if (place && place.point[0] >= left && place.point[0] <= right && place.point[1] >= top && place.point[1] <= bottom) ids.push(probe.id);
+		Editor.select(this.#inside(this.#point({ x: area.x, y: area.y }), this.#point({ x: area.x + area.width, y: area.y + area.height })));
+	}
+
+	// The ids of what lies whole in an area between two opposite corners, in holes.
+	static #inside([x1, y1], [x2, y2]) {
+		const box = { left: Math.min(x1, x2), top: Math.min(y1, y2), right: Math.max(x1, x2), bottom: Math.max(y1, y2) };
+		const ids = Placing.inside(App.document, App.wiring().spots, box);
+		for (const [id, { point }] of this.#probe_places())
+			if (point[0] >= box.left && point[0] <= box.right && point[1] >= box.top && point[1] <= box.bottom) ids.push(id);
+		return ids;
+	}
+
+	// Where each probe is drawn, Map(its id -> Bench.probe_place's), without those that are nowhere here.
+	static #probe_places() {
+		const places = new Map();
+		for (const probe of App.document.probes) {
+			const place = Bench.probe_place(App.document, App.compiled, App.wiring(), probe);
+			if (place) places.set(probe.id, place);
 		}
-		Editor.select(ids);
+		return places;
 	}
 
 	// The end of a press on a part, a jumper, a lead, an end or a knob: a tap selects it, and operates a switch; a drag has done its work.
@@ -726,21 +845,28 @@ class Builder {
 		return targets;
 	}
 
-	// The arrow keys: the selection goes to the next place that way where as many leads are in holes as now, one at least. Whether anything can move.
+	// The arrow keys: the selection goes to the next place that way where as many leads are in holes as now, one at least.
 	static #nudge(delta) {
 		const document = App.document;
 		const plan = Placing.plan(document, Editor.selection, App.wiring().spots);
-		if (!plan.parts.length && !plan.jumpers.length && !plan.boards.length) return false;
+		if (!plan.parts.length && !plan.jumpers.length && !plan.boards.length) {
+			Narrator.say("Nothing selected moves on the breadboard.");
+			return;
+		}
 		const steps = Placing.steps(document, plan, delta);
-		if (!steps) return true;
+		if (!steps) {
+			Narrator.say("No place for it that way.");
+			return;
+		}
 		Editor.remember();
 		Placing.apply(plan, delta[0] * steps, delta[1] * steps);
 		Placing.finish(document, plan);
+		// The cursor goes along, for when nothing is selected any more.
+		if (this.#key_cursor) this.#key_cursor = [this.#key_cursor[0] + delta[0] * steps, this.#key_cursor[1] + delta[1] * steps];
 		App.changed("edit");
 		const ids = [];
 		for (const id of Editor.selection) ids.push(id);
 		this.follow(ids);
-		return true;
 	}
 
 	// After a turn: a part with no lead left in a hole goes to the tray, as after a move.
@@ -836,6 +962,10 @@ class Builder {
 		const ghost = this.#ghost_at(middle[0], middle[1]);
 		this.#show(ghost);
 		this.#follow(Breadboard.bounds(ghost, Breadboard.spot(ghost)));
+		const taken = [];
+		for (const target of this.preview.targets)
+			if (target.taken) taken.push(Breadboard.hole_label(App.document, target.hole));
+		Narrator.say("Outline " + Speech.outline(App.document, ghost, true) + (taken.length ? ". " + Speech.list(taken) + (taken.length === 1 ? " is" : " are") + " taken" : '') + '.', "cursor");
 	}
 
 	// Where the outline goes with an arrow key: at least as far as its place changes.
@@ -905,13 +1035,18 @@ class Builder {
 			this.preview = {};
 			if (this.#add_jumper(from, target)) return;
 			App.changed("unchanged");
+			Narrator.say("No jumper: it has to end in another hole.", "cursor");
 			return;
 		}
-		if (!target.hole) return;
+		if (!target.hole) {
+			Narrator.say("A jumper begins in a hole, and none is here.", "cursor");
+			return;
+		}
 		this.#jumper_from = target;
 		this.#show_jumper(target, null);
 		// Undo and Escape take it back.
 		App.changed("unchanged");
+		Narrator.say("A jumper begins in " + Breadboard.hole_text(App.document, target.hole) + '.', "cursor");
 	}
 
 	// Adds a jumper between two holes: one undo step. Not from a hole to itself, nor off the boards. Whether it did.
@@ -1000,10 +1135,23 @@ class Builder {
 		}
 		if (shift) {
 			this.#probe_from = target;
+			Narrator.say("A probe between two points begins here. Enter ends it at the cursor.", "cursor");
 			return;
 		}
-		if (alt) this.#probe_tap(Bench.at(target.at), true);
+		// On a part that . or , went to, what a tap on its body does.
+		const part = this.#stop_part();
+		const lead = part ? this.#first_lead(part) : null;
+		if (part && alt) Editor.toggle_probe({ kind: "power", part: part.id });
+		else if (lead !== null) Editor.toggle_probe({ kind: "current", part: part.id, terminal: lead });
+		else if (alt) this.#probe_tap(Bench.at(target.at), true);
 		else this.#probe_hole(target);
+	}
+
+	// The first terminal of a part that carries a current, counted from 1, or null.
+	static #first_lead(part) {
+		for (const terminal of Packages.of(part).leads)
+			if (terminal !== null) return terminal + 1;
+		return null;
 	}
 
 	// Where the net of a target's hole is on the schematic (Breadboard.net_point), or null: a probe or a measurement goes there, so both views show it.
@@ -1030,20 +1178,118 @@ class Builder {
 	static #move_cursor(delta) {
 		const from = this.#key_cursor || (this.#jumper_from ? this.#jumper_from.at : this.#input.last ? Bench.to_grid(Bench.to_world(this.#input.last)) : Bench.middle(Views.free_area("breadboard")));
 		this.#key_cursor = [from[0] + delta[0], from[1] + delta[1]];
-		this.#show_cursor();
-		this.#follow({ left: this.#key_cursor[0], top: this.#key_cursor[1], right: this.#key_cursor[0], bottom: this.#key_cursor[1] });
-		App.request_draw();
+		this.#stop = null;
+		this.#come_to_cursor();
 	}
 
-	// The cursor, and what Enter would do there.
-	static #show_cursor() {
-		const target = this.#aimed(this.#key_cursor);
-		this.preview = { cursor: this.#key_cursor.slice() };
-		if (this.#jumper_from) this.#show_jumper(this.#jumper_from, target);
-		else if (target.hole) this.preview.targets = [this.#target(target, null, true)];
-		if (this.#probe_from) this.preview.between = { from: this.#probe_from.at, to: target.at };
-		this.#touch = null;
-		this.#touch_hole(target);
+	// Whatever moved the cursor: it shows, the view follows it, and what is there is told.
+	static #come_to_cursor() {
+		this.show_cursor();
+		const [x, y] = this.#key_cursor;
+		this.#follow({ left: x, top: y, right: x, bottom: y });
+		App.request_draw();
+		this.tell_cursor();
+	}
+
+	// The part that . or , went to as a whole, or null.
+	static #stop_part() {
+		const stop = this.#stop;
+		return stop && stop.terminal === null ? Circuit.part(App.document, stop.id) : null;
+	}
+
+	/*
+		Where a jumper can begin or end on the strip of a lead, for Stops.laid_ends: a function that gives the free hole nearest to the lead's, or the lead's own where none is free.
+	*/
+	static #free_holes() {
+		const document = App.document;
+		const wiring = App.wiring();
+		const taken = new Set();
+		for (const { hole } of wiring.leads)
+			if (hole) taken.add(Circuit.key(hole.x, hole.y));
+		for (const { holes } of wiring.jumpers)
+			for (const hole of holes)
+				if (hole) taken.add(Circuit.key(hole.x, hole.y));
+		return ({ hole }) => {
+			let best = hole;
+			let least = Infinity;
+			for (const [x, y] of Breadboard.strip_holes(document, hole.strip)) {
+				const distance = Math.hypot(x - hole.x, y - hole.y);
+				if (distance >= least || taken.has(Circuit.key(x, y))) continue;
+				best = { x: x, y: y };
+				least = distance;
+			}
+			return best;
+		};
+	}
+
+	// The id of what Enter takes with select at a place: the probe drawn there, what is in this very hole, the part or the jumper that lies over it, the hole's strip, or the board; or null.
+	static #thing_at(at) {
+		const document = App.document;
+		const wiring = App.wiring();
+		for (const [id, { point }] of this.#probe_places())
+			if (Math.round(point[0]) === at[0] && Math.round(point[1]) === at[1]) return id;
+		const here = (hole) => hole && hole.x === at[0] && hole.y === at[1];
+		for (const lead of wiring.leads)
+			if (here(lead.hole)) return lead.part.id;
+		for (const { jumper, holes } of wiring.jumpers)
+			if (here(holes[0]) || here(holes[1])) return jumper.id;
+		const world = { x: at[0] * Bench.grid, y: at[1] * Bench.grid };
+		const over = Bench.part_at(document, wiring.spots, world, 0);
+		if (over) return over.part.id;
+		const across = Bench.jumper_at(document, world, 0);
+		if (across) return across.jumper.id;
+		const hole = Breadboard.hole_at(document, at[0], at[1]);
+		if (hole) return hole.strip;
+		const board = Bench.board_at(document, world);
+		return board ? board.id : null;
+	}
+
+	// With select, on nothing selected or while adding (Editor.js): takes what is at the cursor, as a tap there does.
+	static #key_press() {
+		const id = this.#stop ? this.#stop.id : this.#thing_at(this.#key_cursor);
+		if (id === null) {
+			Narrator.say("Nothing is here.", "cursor");
+			return;
+		}
+		if (Editor.adding()) {
+			Editor.add(id);
+			return;
+		}
+		const part = Circuit.part(App.document, id);
+		if (part) Editor.work(part);
+		Editor.select([id]);
+	}
+
+	// Shift + Enter with select begins an area at the cursor; then either Enter selects what lies whole in it.
+	static #key_area() {
+		const from = this.#area_from;
+		if (from) {
+			this.#area_from = null;
+			const inside = this.#inside(from, this.#key_cursor);
+			Editor.select(Editor.adding() ? [...Editor.selection, ...inside] : inside);
+			return;
+		}
+		if (Editor.selection.size && !Editor.adding()) Editor.select([]);
+		if (!this.#key_cursor) this.#key_cursor = this.#input.last ? Bench.to_grid(Bench.to_world(this.#input.last)) : Bench.middle(Views.free_area("breadboard"));
+		this.#area_from = this.#key_cursor.slice();
+		this.show_cursor();
+		App.request_draw();
+		Narrator.say("An area begins here. The arrows stretch it, Enter selects what is in it.", "cursor");
+	}
+
+	// Enter with the measure tool: the part that . or , went to, or the net of the hole at the cursor.
+	static #key_measure(target) {
+		const part = this.#stop_part();
+		if (part) App.measure_part(part);
+		else this.#measure(target);
+	}
+
+	// Enter in the page that only shows a circuit (Viewing.js), as on the schematic there (Editor.js).
+	static #key_operate(target) {
+		const part = this.#stop_part();
+		if (part && Editor.work(part)) return;
+		if (part && Editor.opens(part)) App.open_sheet(Blocks.full(App.path, part.id));
+		else this.#key_measure(target);
 	}
 
 	// Pans just enough to keep a box, in holes, in the free area.
@@ -1055,7 +1301,10 @@ class Builder {
 
 	static #hover(point) {
 		const tool = Editor.tool;
+		// The pointer takes over from the keyboard, but for an area that it has begun.
+		if (this.#area_from) return;
 		this.#key_cursor = null;
+		this.#stop = null;
 		if (tool === "place") {
 			this.#show_ghost(point);
 			App.request_draw();

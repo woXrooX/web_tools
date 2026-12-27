@@ -136,9 +136,8 @@ class Pointers {
 			Pointers.#pens.add(event.pointerId);
 		}
 		App.activate(this.#camera);
-		// A press on the canvas ends typing in a field, as a mouse press does by itself: the canvas's touches are prevented, so with a finger or the Pencil no mouse event would move the focus.
-		const active = document.activeElement;
-		if (active && active !== document.body && active !== this.#canvas && typeof active.blur === "function") active.blur();
+		// A press on the canvas gives it the focus, which ends typing in a field: the canvas's touches are prevented, so with a finger or the Pencil no mouse event would do so.
+		this.#canvas.focus({ preventScroll: true });
 		const point = this.#local(event);
 		this.#pointers.set(event.pointerId, { type: event.pointerType, x: point.x, y: point.y });
 		try {

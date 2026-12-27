@@ -8,7 +8,8 @@
 	opens what is inside; a wire, a part's end or a hole shows its net's voltage, and any other part its currents and its power, as with the measure tool; a tap on nothing takes them off. A drag moves the view.
 	In a frame, one finger and the wheel scroll the page around it, as over a map in a page, so that nobody is held up at the circuit: two fingers move and zoom it, and with Ctrl or ⌘ the wheel zooms. A finger that drags is told so.
 	The view keeps showing all of the circuit when the frame changes its size, until it is moved.
-	Its keys are those that run the circuit and move what is seen: Space, N, Shift + N, U, I, B, Shift + 1 and Escape.
+	Its keys are those that run the circuit, move what is seen and operate it (roadmap step 9.7): Space, N, Shift + N, U, I, B, Shift + 1, + and −, the arrows, Escape; . and , which go from part to part and to the ends
+	of each, and with Shift only from part to part; Enter, which does there what a press does; and L, which says what is there. What a screen reader tells of the boards' keys names these (index.html, #board_keys).
 */
 class Viewing {
 	/////////////////////////// Static
@@ -27,7 +28,7 @@ class Viewing {
 	// When a finger was last told how the circuit moves, in milliseconds since the page opened.
 	static #told = -Infinity;
 
-	static #keys = new Set([' ', 'n', 'u', 'i', "escape"]);
+	static #keys = new Set([' ', 'n', 'u', 'i', 'l', "enter", "escape"]);
 	// Milliseconds before a finger is told again.
 	static #pause = 8000;
 
@@ -44,13 +45,14 @@ class Viewing {
 
 	/*
 		Makes the tool's controls those of this page. page: what App gives its views (App.js, #page). elements: { circuit, name, menu, tools, views, zoom, board }: the pill with the circuit's name, that name, the pill of ⋯,
-		the tools, the views' buttons, the zoom buttons' pill, and what holds the board.
+		the tools, the views' buttons, the zoom buttons' pill, and what holds the board; keys, the text that tells a screen reader the boards' keys.
 	*/
-	static build(page, { circuit, name, menu, tools, views, zoom, board }) {
+	static build(page, { circuit, name, menu, tools, views, zoom, board, keys }) {
 		this.#page = page;
 		this.#controls = [views, zoom];
 		circuit.replaceWith(page.make("div", { class: "pill viewing_name" }, [name]));
 		tools.remove();
+		keys.textContent = "Full stop and comma go from part to part and to the ends of each, with Shift only from part to part. Enter works a switch, opens a block or measures, and L says what is there. The arrows move the view, or turn a potentiometer. Space runs and pauses, and F6 goes round the page.";
 		this.#link = page.make('a', { class: "pill viewing_link", target: "_blank", rel: "noopener", "aria-label": "Open in the circuit simulator", "data-hint": "Open in the circuit simulator, as a circuit of your own" }, []);
 		this.#link.innerHTML = App.icon("open_link");
 		this.#link.append(page.make("span", { class: "label" }, ["Open in the simulator"]));
@@ -72,7 +74,7 @@ class Viewing {
 	// Whether a key does something here (Editor.js). B changes between the views of a circuit that has both.
 	static takes(event, key) {
 		if (event.ctrlKey || event.metaKey) return false;
-		return this.#keys.has(key) || (event.shiftKey && event.code === "Digit1") || (key === 'b' && this.#boards());
+		return this.#keys.has(key) || Keys.arrow(key) !== null || Keys.walk(event) !== null || Keys.zoom(key) !== 0 || (event.shiftKey && event.code === "Digit1") || (key === 'b' && this.#boards());
 	}
 
 	// The cursor over a part, or over none: on one that a press operates or opens, a pointer's.

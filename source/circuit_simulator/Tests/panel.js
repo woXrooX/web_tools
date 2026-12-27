@@ -3,7 +3,7 @@
 
 	The order: for every part type, a wire, a probe, a note and several items, the panel lists its live readings first
 	(numbers before the nets they are of), then its values, its probes (roadmap step 3.1: a part's voltage, current and
-	power, a wire's voltage), what can replace it, and last the fold, with the same readings as the measure tool pins
+	power, a wire's voltage), its explanation (roadmap step 9.5), what can replace it, and last the fold, with the same readings as the measure tool pins
 	(Parts.live_rows).
 	Every explanation one tap away: every explanation the panel gave before this step (step 2.6's, as steps 2.7 and 2.8
 	left them, copied here word for word from that version) is still there, behind an ⓘ beside what it explains, in the
@@ -12,6 +12,7 @@
 	The fold: what the picker shows before a part is placed (Library.details), every range from the part's definition.
 	The breadboard (roadmap step 5.1): the holes of every part type as their names read back, the pins that go with the first one, a resistor's
 	bands; and the panels of a jumper, a breadboard and one of its strips.
+	What Explain it is about (roadmap step 9.5): a part, or the net of anything that lies on one.
 	An instance of a block (roadmap steps 6.7 to 6.9): the levels it can run at and how each stands, its behavior, its test vectors, and a chip's
 	pins by number; since step 7.3 its memories, as it runs them now.
 	Where the readings sit on the screen, at 1280 × 720 and 390 × 844, is a browser's to measure (MANUAL TESTS).
@@ -33,7 +34,7 @@ const before = {
 	three_ends: "Nets: of end 1, the wiper (2) and end 3. Across: end 3 minus end 1. Wiper: the wiper minus end 1. Into 1, 2 and 3: the current into each terminal; they add up to zero. Power: absorbed by the whole track.",
 	// A two-terminal part's readings, with what its first terminal was called.
 	two_ends: (first) => "Nets: of " + first + ", then of the other end. Voltage: " + first + " minus the other end. Current: into " + first + ". Power: absorbed (negative when the part delivers power).",
-	first: (definition, type) => definition.category === "diodes" ? "the anode" : definition.expression ? "the + end" : type.endsWith("_voltage") || type.startsWith("battery_") ? "the + end" : type === "dc_current" ? "the end the current enters" : "the end that is on the left before rotating and flipping"
+	first: (definition, type) => definition.category === "diodes" ? "the anode" : definition.expression ? "the + end" : type.endsWith("_voltage") || type.startsWith("battery_") || type === "capacitor_electrolytic" ? "the + end" : type === "dc_current" ? "the end the current enters" : "the end that is on the left before rotating and flipping"
 };
 
 // The tests, given lookup (load.js) after the engine and circuit files are loaded.
@@ -62,7 +63,7 @@ function tests(lookup) {
 	const describe = (document, ids) => panel.describe(document, new Set(ids), circuit.compile(document));
 	const kinds = (sections) => sections.map((section) => section.kind).join(", ");
 	// Where each kind of section may come, in the panel's order; a panel's ranks never go down.
-	const rank = { damage: 0, selected: 0, live: 0, facts: 0, netlist: 1, values: 1, name: 1, text: 1, line: 1, holes: 1, probes: 1, lead: 1, trace: 1, block: 1, gate: 1, level: 1, behavior: 1, vectors: 1, memory: 1, inside: 1, replace: 2, fold: 3 };
+	const rank = { damage: 0, selected: 0, live: 0, facts: 0, netlist: 1, values: 1, name: 1, text: 1, line: 1, holes: 1, probes: 1, lead: 1, explain: 1, trace: 1, block: 1, gate: 1, level: 1, behavior: 1, vectors: 1, memory: 1, inside: 1, replace: 2, fold: 3 };
 	const ordered = (sections) => sections.every((section, index) => index === 0 || rank[sections[index - 1].kind] <= rank[section.kind]);
 
 	/*
@@ -138,7 +139,7 @@ function tests(lookup) {
 			id: "panel_order",
 			group: "Panel",
 			title: "The panel's order: readings first, the fold last",
-			about: "For every part type, a wire, a probe, a note and several items: its live readings first (above them only the place where a damaged part says why, step 5.3), numbers before the nets they are of, then its values (a net label's name, a note's text), its probes (since step 3.1: a part's voltage, current and power; a wire's voltage), what a gate runs as (since step 7.6), what can replace it, and last its model, level, valid range and sources, folded. A part's readings are the measure tool's (Parts.live_rows). Ground carries no current, so it has no readings, as before, and markers no probes. The title names the part and its type, or the probe's kind.",
+			about: "For every part type, a wire, a probe, a note and several items: its live readings first (above them only the place where a damaged part says why, step 5.3), numbers before the nets they are of, then its values (a net label's name, a note's text), its probes (since step 3.1: a part's voltage, current and power; a wire's voltage), its explanation (since step 9.5), what a gate runs as (since step 7.6), what can replace it, and last its model, level, valid range and sources, folded. A part's readings are the measure tool's (Parts.live_rows). Ground carries no current, so it has no readings, as before, and markers no probes. The title names the part and its type, or the probe's kind.",
 			run: () => {
 				const checks = [];
 				for (const type of parts.order) {
@@ -146,7 +147,7 @@ function tests(lookup) {
 					const document = board([type]);
 					const part = document.parts[0];
 					const sections = describe(document, [part.id]);
-					const expected = definition.named ? "live, name, " + (definition.values.length ? "values, " : '') + "replace, fold" : definition.marker ? "replace, fold" : ["damage", "live"].concat(type === "spice_netlist" ? ["netlist"] : [], definition.values.length || definition.state ? ["values"] : [], ["probes"], definition.terminals.length === 2 && !definition.expression ? ["trace"] : [], cells.has(part) ? ["level"] : [], library.replacements(type).length ? ["replace"] : [], ["fold"]).join(", ");
+					const expected = definition.named ? "live, name, " + (definition.values.length ? "values, " : '') + "explain, replace, fold" : definition.marker ? "explain, replace, fold" : ["damage", "live"].concat(type === "spice_netlist" ? ["netlist"] : [], definition.values.length || definition.state ? ["values"] : [], ["probes", "explain"], definition.terminals.length === 2 && !definition.expression ? ["trace"] : [], cells.has(part) ? ["level"] : [], library.replacements(type).length ? ["replace"] : [], ["fold"]).join(", ");
 					const live = sections.find((section) => section.kind === "live");
 					const rows = live ? live.rows.map((row) => row.label).join(", ") : "none";
 					const expected_rows = definition.named ? "Voltage, Net, Parts on it" : definition.marker ? "none" : parts.live_rows(part).map((row) => row.label).concat(["Nets"]).join(", ");
@@ -167,8 +168,8 @@ function tests(lookup) {
 					const sections = describe(document, ids);
 					return kinds(sections) + " · " + rows(sections, "live");
 				};
-				checks.push(same("A wire", net([wire]), "live, probes · Voltage, Net, Parts on it"));
-				checks.push(same("A probe", net(["P1"]), "live · Voltage, Net, Parts on it"));
+				checks.push(same("A wire", net([wire]), "live, probes, explain · Voltage, Net, Parts on it"));
+				checks.push(same("A probe", net(["P1"]), "live, explain · Voltage, Net, Parts on it"));
 				// Nets of logic have a value: in the example with chips, wires, jumpers and probes between two of them.
 				const chips = circuit.example("chips");
 				blocks.bind(chips.blocks);
@@ -334,11 +335,11 @@ function tests(lookup) {
 					return words.join("; ");
 				};
 				const jumper = describe(document, ["J1"]);
-				checks.push(same("A jumper", kinds(jumper) + " · " + texts(jumper, "live") + " · " + texts(jumper, "holes"), "live, holes, probes · Voltage; Current; Net; Parts on it R1, D1 · From F10; To E20"));
+				checks.push(same("A jumper", kinds(jumper) + " · " + texts(jumper, "live") + " · " + texts(jumper, "holes"), "live, holes, probes, explain · Voltage; Current; Net; Parts on it R1, D1 · From F10; To E20"));
 				const strip = describe(document, ["BB1:u10"]);
-				checks.push(same("A strip", kinds(strip) + " · " + texts(strip, "live"), "live, probes · Voltage; In its holes R1 (lead 2), J1; Net; Parts on it R1, D1"));
+				checks.push(same("A strip", kinds(strip) + " · " + texts(strip, "live"), "live, probes, explain · Voltage; In its holes R1 (lead 2), J1; Net; Parts on it R1, D1"));
 				const empty = describe(document, ["BB1:u40"]);
-				checks.push(same("A strip with nothing in it", kinds(empty) + " · " + texts(empty, "live"), "live · Voltage; In its holes nothing; Net; Parts on it none"));
+				checks.push(same("A strip with nothing in it", kinds(empty) + " · " + texts(empty, "live"), "live, explain · Voltage; In its holes nothing; Net; Parts on it none"));
 				const facts = describe(document, ["BB1"]);
 				checks.push(same("A breadboard", kinds(facts) + " · " + texts(facts, "facts"), "facts · Holes 830; Columns 63, each two strips of five: rows A to E, F to J; Rails 4, each one strip from end to end; Rating 2 A and 36 V; Wires 0.4 to 0.7 mm thick"));
 				let left_out = '';
@@ -349,6 +350,50 @@ function tests(lookup) {
 				for (const ids of [["BB1"], ["J1"], ["BB1:u10"], ["BB1:bottom-"], ["BB1", "J1"]]) titles.push(panel.title(document, new Set(ids)));
 				checks.push(same("Titles", titles.join(" | "), "BB1  ·  BusBoard BB830 | J1  ·  Jumper wire | Column 10, rows F to J | The bottom − rail | 2 items"));
 				checks.push(same("Several, by kind", texts(describe(document, ["R1", "BB1", "J1"]), "selected"), "Parts R1; Breadboards BB1; Jumpers J1"));
+				return checks;
+			}
+		},
+		{
+			id: "panel_explained",
+			group: "Panel",
+			title: "What Explain it is about",
+			about: "What the panel offers to explain (roadmap step 9.5): a part by itself; a wire, a named marker, a jumper, a strip of a breadboard and a probe by the net that they are on, which is looked up here in the compiled circuit; a probe of a part's current by the part. A note, a breadboard, several items and nothing have no explanation, and then the panel has no such section.",
+			run: () => {
+				const checks = [];
+				const wires = [];
+				for (const points of [[[8, 4], [8, 9], [12, 9], [12, 4]], [[16, 4], [20, 4]], [[4, 4], [4, 0], [28, 0], [28, 4]], [[28, 4], [36, 4]], [[40, 4], [40, 12], [20, 12], [20, 4]]]) wires.push({ id: 'W' + (wires.length + 1), points: points });
+				const document = board(["resistor", "led_red", "ground", "net_label", "dc_voltage"], { wires: wires, notes: [{ id: "N1", x: 0, y: 0, text: "A note" }] });
+				document.probes = [{ id: "P1", x: 10, y: 9 }, { id: "P2", kind: "current", part: "D1", terminal: 0 }];
+				const [resistor, led, , label] = document.parts;
+				label.name = 'A';
+				document.boards = [{ id: "BB1", type: "bb830", x: 0, y: 40, rotation: 0 }];
+				const hole = (name) => breadboard.read_hole(document, name);
+				resistor.place = { leads: [hole("top+ 5"), hole("j10")] };
+				led.place = { leads: [hole("a20"), hole("bottom- 21")] };
+				document.jumpers = [{ id: "J1", from: hole("f10"), to: hole("e20"), color: "red" }];
+				const compiled = circuit.compile(document);
+				const explained = (...ids) => panel.explained(document, new Set(ids), compiled);
+				checks.push(same("A part", JSON.stringify(explained("R1")), JSON.stringify({ part: "R1" })), same("A probe of a part's current", JSON.stringify(explained("P2")), JSON.stringify({ part: "D1" })));
+				// Which node a net is, by a key of the circuit: a grid point's, or a strip's.
+				const [second, anode] = [compiled.part_nodes.get("R1")[1], compiled.part_nodes.get("D1")[0]];
+				checks.push(same("The wire joins the two", second, anode));
+				for (const [id, node] of [["W1", second], ["P1", second], ["LBL1", compiled.node_of.get(circuit.key(...parts.terminals(label)[0]))], ["GND1", 0]]) {
+					const { net = null } = explained(id) || {};
+					checks.push(same(id + ", its net", compiled.node_of.get(net), node));
+				}
+				for (const id of ["J1", "BB1:u10"]) {
+					const { node = null } = explained(id) || {};
+					checks.push(check(id + ", its net", node !== null, String(node), "a net"));
+				}
+				for (const ids of [["N1"], ["BB1"], ["R1", "D1"], ["R1", "W1"], [], ["none"]]) checks.push(same((ids.join(" and ") || "Nothing") + ": no explanation", explained(...ids), null));
+				let wrong = 0;
+				for (const ids of [["R1"], ["GND1"], ["LBL1"], ["W1"], ["P1"], ["P2"], ["J1"], ["BB1:u10"], ["N1"], ["BB1"], ["R1", "D1"]]) {
+					let sections = 0;
+					for (const { kind } of describe(document, ids))
+						if (kind === "explain") sections++;
+					if (sections !== (explained(...ids) ? 1 : 0)) wrong++;
+				}
+				checks.push(same("Panels that offer what there is not, or do not offer what there is", wrong, 0));
 				return checks;
 			}
 		},

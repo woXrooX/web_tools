@@ -424,6 +424,7 @@ show(lab.set("R1", { resistance: chosen }));`;
 			"- `sweep`: optional, a DC sweep, a frequency response, noise, a spectrum, a run in time or an I–V curve, set up for the user to run (see Sweeps). Leave it out unless they ask for one, or for how the circuit answers over frequency, temperature, a value or its parts' tolerances.",
 			"- `computer`: optional, the microcode and the program that go into the circuit's memories (see Memories, microcode and programs).",
 			"- `script`: optional, a script in JavaScript that the user can run on the circuit (see Scripts).",
+			"- `lab`: leave it out. It says which of the tool's own guided labs a circuit is of.",
 			'',
 			"## Grid and coordinates",
 			'',

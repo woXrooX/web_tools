@@ -9,10 +9,19 @@
 	a wire to move its segment sideways, tap a switch to flip it, hold a push button to press it, drag on empty board
 	to select an area. The arrow keys move the selection the same way, one grid square at a time. A tap on a probe
 	selects it, also on a terminal (roadmap step 3.1), where a drag still draws a wire.
+	Keys (roadmap step 9.7; Keys.js says what each means on any keyboard). Every tool but place and pan has a cursor on the board,
+	a grid point, which the arrows move and Enter taps; with select it is there while nothing is selected. . and , take it from one
+	thing to the next in reading order (Stops.js): with select each is selected, with Shift the wires instead; the wire tool
+	goes from end to end, and the probe and measure tools to each part and then to its ends, with Shift from part to part. Enter
+	with one thing selected uses it: it opens a block, flips a switch, holds a push button down until the key is let go, edits a part's first value or
+	a note's text, picks the next leg of a wire, which the arrows then move alone, and else goes into its panel. Shift + Enter begins an
+	area at the cursor, the arrows stretch it and Enter selects what is in it. A keeps what is selected while the cursor goes on, and Enter then adds what is there or takes it off, as Shift with a tap does.
+	The cursor stays as another tool is picked, and goes once a pointer moves over the board.
+	A wire that is drawn to an end found with . or , goes the way around what it would touch (Wiring.path). What is under the cursor
+	and what each key did is said aloud for a screen reader (Speech.js, Narrator.js).
 	Wires (roadmap step 2.2): a drag draws one leg; with the wire tool a tap starts a wire, each tap adds a corner, and
 	a tap on a terminal or a wire ends it there (a tap on the last corner, or Escape, stops it where it is). The bend
-	of the leg being drawn follows the pointer (Wiring.posture). From a terminal or a wire, a wire starts on its point;
-	with the keyboard, the wire tool has a cursor that the arrows move and Enter taps.
+	of the leg being drawn follows the pointer (Wiring.posture). From a terminal or a wire, a wire starts on its point.
 	Place stays armed until Escape or another tool: every tap places one more, and placing selects nothing, so no
 	panel opens over the board. From the keyboard alone: Enter places the part where its outline is (under the
 	pointer, or where the arrow keys moved it), and the next outline waits beside it; the view follows the outline.
@@ -59,7 +68,7 @@
 	probe between two points there and Enter ends it at the cursor; Escape drops it. A part's current and power probes
 	go with it: deleting or cutting the part deletes them, and they follow it when another part takes its place.
 
-	The board fills the window (roadmap step 2.7): the view follows the keyboard's outline inside the free area, the
+	The board fills the window (roadmap step 2.7): the view follows the keyboard's outline and its cursor inside the free area, the
 	part the always-there controls and the open surfaces leave (Views.free_area). Escape reaches here after Surfaces.js
 	has closed any open menu or the parts. busy() tells App when a drag or a gesture is in progress, so it waits to
 	bring a selection into view and hides the action bar until it ends.
@@ -110,8 +119,18 @@ class Editor {
 	static #key_ghost = null;
 	// A wire being drawn by taps: { points (its start and corners), posture, previous (the last grid point that steered its bend) }, or null.
 	static #drawing = null;
-	// The keyboard cursor of the wire, measure and probe tools, a grid point, or null while the pointer leads.
+	// The keyboard's cursor (see the header), a grid point, or null while the pointer leads.
 	static #key_cursor = null;
+	// The stop (Stops.js) that . or , took it to, or null once it is moved by hand.
+	static #stop = null;
+	// Where the area begins that the keyboard selects, a grid point, or null.
+	static #area_from = null;
+	// With one wire selected, the leg that the arrows move, its segment's index, or null for the whole wire.
+	static #leg = null;
+	// The push button that Enter holds down, or null.
+	static #held = null;
+	// Whether the keyboard's cursor goes on while what is selected stays, and Enter adds to it (A).
+	static #adding = false;
 	// With the probe tool from the keyboard: where a probe between two points begins, a grid point, or null.
 	static #probe_from = null;
 	// With select, the grid point of the wire under the pointer nearest to it, where its net's label goes; else null.
@@ -152,6 +171,8 @@ class Editor {
 		});
 		window.addEventListener("keydown", (event) => this.#key_down(event));
 		window.addEventListener("keyup", (event) => this.#key_up(event));
+		// No key is let go here once another window has the keyboard.
+		window.addEventListener("blur", () => this.#let_go());
 		window.addEventListener("pointerdown", (event) => this.#covered_tap(event), true);
 	}
 
@@ -167,7 +188,12 @@ class Editor {
 			return;
 		}
 		if (this.#drawing) this.#finish_drawing();
-		this.#key_cursor = null;
+		// After placing from the keyboard its cursor is where the last outline waited.
+		if (this.#key_ghost) this.#key_cursor = this.#key_ghost.slice();
+		this.#stop = null;
+		this.#area_from = null;
+		this.#leg = null;
+		this.#adding = false;
 		this.#probe_from = null;
 		const was = this.tool;
 		this.tool = tool;
@@ -184,7 +210,9 @@ class Editor {
 		this.#canvas.style.cursor = this.cursor();
 		Builder.tool_changed();
 		if (tool === "place" && this.selection.size) this.select([]);
+		this.#show_cursor();
 		App.tool_changed();
+		if (was !== tool || tool === "place") Narrator.tool(tool);
 		// The right place follows the tool (App.refresh_panel): the measure panel comes and goes with the measure tool, and a selection's panel shows again after placing.
 		if ((was === "measure") !== (tool === "measure") || (was === "place") !== (tool === "place")) App.refresh_panel();
 		App.request_draw();
@@ -210,10 +238,11 @@ class Editor {
 			return;
 		}
 		if (this.#input.last) return;
-		this.#key_ghost = this.#free_middle(this.#view_middle());
+		this.#key_ghost = this.#free_middle(this.#key_cursor || this.#view_middle());
 		this.preview.ghost = this.#ghost_at(this.#key_ghost);
 		this.#follow(this.preview.ghost);
 		App.request_draw();
+		this.#tell_ghost();
 	}
 
 	/*
@@ -333,24 +362,37 @@ class Editor {
 		if (snapshot) this.#restore(snapshot);
 	}
 
-	// While a wire is being drawn, undo takes back its last corner (#step_back), and while a jumper is, its beginning; redo waits until it is done.
+	// While a wire is being drawn, undo takes back its last corner (#step_back), and while a jumper is, its beginning; redo waits until it is done. Both return whether the circuit changed.
 	static undo() {
-		if (this.#drawing) {
-			this.#step_back();
-			return;
+		if (this.#drawing) this.#step_back();
+		else if (!Builder.drop_jumper()) {
+			const step = this.#undo.pop();
+			if (step) {
+				this.#redo.push(this.#snapshot(step.path));
+				this.#restore(step);
+				return true;
+			}
+			Narrator.say("Nothing to undo.");
 		}
-		if (Builder.drop_jumper()) return;
-		if (!this.#undo.length) return;
-		const step = this.#undo.pop();
-		this.#redo.push(this.#snapshot(step.path));
-		this.#restore(step);
+		return false;
 	}
 
 	static redo() {
-		if (this.#drawing || Builder.drawing() || !this.#redo.length) return;
+		if (this.#drawing || Builder.drawing()) return false;
 		const step = this.#redo.pop();
+		if (!step) {
+			Narrator.say("Nothing to redo.");
+			return false;
+		}
 		this.#undo.push(this.#snapshot(step.path));
 		this.#restore(step);
+		return true;
+	}
+
+	// Puts another circuit in place of the open one, as one undo step (roadmap step 9.5): all that undo restores (#restored). Its settings and what its views show stay.
+	static put(document) {
+		this.remember();
+		this.#restore({ path: '', text: JSON.stringify(document) });
 	}
 
 	static can_undo() {
@@ -366,9 +408,10 @@ class Editor {
 		this.#undo = [];
 		this.#redo = [];
 		this.#drawing = null;
-		this.#key_cursor = null;
+		this.#forget_cursor();
 		this.preview = {};
 		Builder.tool_changed();
+		Builder.forget_cursor();
 	}
 
 	// The schematic goes out of sight (Views.js): a drag is called off, a wire half drawn stays as far as it is, and the pointer is nowhere on it.
@@ -376,7 +419,7 @@ class Editor {
 		if (this.#action) this.#cancel_action();
 		if (this.#drawing) this.#finish_drawing();
 		this.#key_ghost = null;
-		this.#key_cursor = null;
+		this.#forget_cursor();
 		this.#probe_from = null;
 		this.preview = {};
 		this.#input.away();
@@ -409,9 +452,50 @@ class Editor {
 		return wire ? { point: wire.points[0], at: this.#halfway(wire.points), hovered: false } : null;
 	}
 
+	// Says what is at the keyboard's cursor, or in the area that it stretches (roadmap step 9.7).
+	static tell_cursor() {
+		if (this.#area_from) {
+			Narrator.say("Area with " + (Speech.things(App.document, this.#inside(this.#area_from, this.#key_cursor)) || "nothing whole in it") + '.', "cursor");
+			return;
+		}
+		const target = this.#target_at(this.#key_cursor);
+		Narrator.at(Speech.at(App.document, this.#key_cursor), target ? target.net : null);
+	}
+
 	static select(ids) {
 		this.selection = new Set(ids);
+		this.#leg = null;
+		this.show_cursor();
 		App.selection_changed();
+	}
+
+	// The keyboard's cursor in the view in use, as the tool and the selection have it now (#show_cursor); none in the other one.
+	static show_cursor() {
+		this.#show_cursor();
+		Builder.show_cursor();
+		App.request_draw();
+	}
+
+	// Everything on the open sheet.
+	static select_all() {
+		if (this.#action || this.#drawing) return;
+		if (this.tool !== "select") this.set_tool("select");
+		const ids = [];
+		for (const key of this.#lists)
+			for (const item of App.document[key]) ids.push(item.id);
+		this.select(ids);
+	}
+
+	// Whether the selection stays while the keyboard's cursor goes on, in either view (A).
+	static adding() {
+		return this.#adding;
+	}
+
+	// Enter while it does: adds a thing to the selection, or takes it off.
+	static add(id) {
+		const ids = new Set(this.selection);
+		if (!ids.delete(id)) ids.add(id);
+		this.select(ids);
 	}
 
 	// Whether a press, a drag or a gesture is in progress on the board.
@@ -426,6 +510,7 @@ class Editor {
 		this.remember();
 		this.#remove(ids);
 		this.selection = new Set();
+		this.show_cursor();
 		App.changed(kind);
 	}
 
@@ -482,6 +567,7 @@ class Editor {
 			if (this.#key_ghost) this.preview.ghost = this.#ghost_at(this.#key_ghost);
 			else if (this.#input.last) this.#update_ghost(this.#input.last);
 			App.request_draw();
+			if (this.preview.ghost) Narrator.say("Outline " + Speech.facing(this.preview.ghost) + '.', "cursor");
 			return;
 		}
 		if (this.#action || this.#drawing || !this.selection.size || this.refused(this.selection)) return;
@@ -518,6 +604,7 @@ class Editor {
 		this.remember();
 		this.#remove(ids);
 		this.selection = new Set();
+		this.show_cursor();
 		App.changed(kind);
 		return copy;
 	}
@@ -584,13 +671,83 @@ class Editor {
 		this.set_state(part, !part.values[Parts.types[part.type].state.key]);
 	}
 
+	// Enter works a part that a press works: it flips a switch, and holds a push button down until the key is let go. Whether the part is one.
+	static work(part) {
+		if (Parts.toggles(part)) this.flip(part);
+		else if (Parts.momentary(part)) {
+			this.#held = part;
+			this.set_state(part, true);
+		}
+		else return false;
+		return true;
+	}
+
+	// What the keys go through with select, for the list in the canvas (BoardList.js).
+	static listed() {
+		return Stops.drawn(App.document);
+	}
+
+	// A press on a thing of that list, or of the breadboard's: it is selected, and a switch flipped, as by a tap. A push button is not pressed, as nobody would let go of it: its panel has its state.
+	static press_listed(id) {
+		const part = Circuit.part(App.document, id);
+		if (part && Parts.toggles(part)) this.flip(part);
+		if (!Viewing.on) this.select([id]);
+		else if (part && this.opens(part)) App.open_sheet(Blocks.full(App.path, part.id));
+	}
+
+	/*
+		The arrows in the page that only shows a circuit (Viewing.js): they turn a potentiometer that . or , went to (stop: a stop of the view in use, or null), 1 % a step and with Shift 10 %; else they move the view, as with the pan tool.
+	*/
+	static turn_or_pan(stop, [dx, dy], wide) {
+		const part = stop && stop.terminal === null ? Circuit.part(App.document, stop.id) : null;
+		const wiper = part ? Parts.types[part.type].wiper : null;
+		if (!wiper) {
+			App.pan_view([dx, dy], wide);
+			return;
+		}
+		const position = Math.max(0, Math.min(100, Math.round((part.values[wiper.key] + (dx - dy) * (wide ? 10 : 1)) * 10) / 10));
+		if (position !== part.values[wiper.key]) App.set_wiper(part, position, { remembered: false });
+	}
+
+	// Enter with one thing selected, in a view, uses it (see the header). Whether it did anything.
+	static use(view) {
+		if (this.selection.size !== 1) return App.enter_panel();
+		if (this.open_block()) return true;
+		const [id] = this.selection;
+		const circuit = App.document;
+		for (const part of circuit.parts) {
+			if (part.id !== id) continue;
+			if (this.work(part)) return true;
+			if (view === "breadboard" && !App.wiring().spots.has(id)) break;
+			for (const piece of Parts.caption_parts(part)) {
+				if (!piece.key) continue;
+				App.edit_value(id, piece.key, view);
+				return true;
+			}
+		}
+		for (const note of circuit.notes) {
+			if (note.id !== id) continue;
+			App.edit_note(id);
+			return true;
+		}
+		if (view === "schematic")
+			for (const wire of circuit.wires) {
+				if (wire.id !== id) continue;
+				this.#next_leg(wire);
+				return true;
+			}
+		return App.enter_panel();
+	}
+
 
 	/////////// Helpers
 
 	// The pointer has left the board: what followed it goes, but for what the keyboard leads.
 	static #leave() {
+		// What the keyboard's cursor shows stays.
+		if (this.#key_cursor && !this.#action) return;
 		const ghost = this.preview.ghost && !this.#key_ghost;
-		const target = this.preview.target && !this.#key_cursor && !this.#action;
+		const target = this.preview.target && !this.#action;
 		if (!this.hover && !this.hover_value && !ghost && !target) return;
 		this.hover = null;
 		this.hover_value = null;
@@ -626,6 +783,15 @@ class Editor {
 	}
 
 	static #start_action(event, point) {
+		// A press takes over from the keyboard.
+		if (this.#key_cursor) {
+			this.#key_cursor = null;
+			this.#stop = null;
+			this.#area_from = null;
+			this.preview.cursor = null;
+			this.preview.area = null;
+		}
+		this.#adding = false;
 		const world = Board.to_world(point);
 		const circuit = App.document;
 		const kind = this.tool;
@@ -883,26 +1049,39 @@ class Editor {
 				return;
 			}
 			const a = action.world;
-			const box = { left: Math.min(a.x, world.x) / Board.grid, right: Math.max(a.x, world.x) / Board.grid, top: Math.min(a.y, world.y) / Board.grid, bottom: Math.max(a.y, world.y) / Board.grid };
-			const inside = (x, y) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
-			const ids = [];
-			for (const part of circuit.parts) {
-				const bounds = Parts.bounds(part);
-				if (inside(bounds.left, bounds.top) && inside(bounds.right, bounds.bottom)) ids.push(part.id);
-			}
-			for (const wire of circuit.wires)
-				if (wire.points.every((point) => inside(point[0], point[1]))) ids.push(wire.id);
-			// A probe by where it is drawn, both ends of one between two points (Circuit.probe_place).
-			for (const probe of circuit.probes) {
-				const place = Circuit.probe_place(circuit, probe);
-				if (place && inside(place.point[0], place.point[1]) && (!place.reference || inside(place.reference[0], place.reference[1]))) ids.push(probe.id);
-			}
-			for (const note of circuit.notes) {
-				const area = Board.note_box(note);
-				if (inside(area.left, area.top) && inside(area.right, area.bottom)) ids.push(note.id);
-			}
-			this.select(ids);
+			this.select(this.#inside([a.x / Board.grid, a.y / Board.grid], [world.x / Board.grid, world.y / Board.grid]));
 		}
+	}
+
+	// The ids of what lies whole in an area between two opposite corners, in grid units.
+	static #inside([x1, y1], [x2, y2]) {
+		const circuit = App.document;
+		const box = { left: Math.min(x1, x2), right: Math.max(x1, x2), top: Math.min(y1, y2), bottom: Math.max(y1, y2) };
+		const inside = (x, y) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+		const ids = [];
+		for (const part of circuit.parts) {
+			const bounds = Parts.bounds(part);
+			if (inside(bounds.left, bounds.top) && inside(bounds.right, bounds.bottom)) ids.push(part.id);
+		}
+		for (const wire of circuit.wires) {
+			let whole = true;
+			for (const [x, y] of wire.points)
+				if (!inside(x, y)) {
+					whole = false;
+					break;
+				}
+			if (whole) ids.push(wire.id);
+		}
+		// A probe by where it is drawn, both ends of one between two points (Circuit.probe_place).
+		for (const probe of circuit.probes) {
+			const place = Circuit.probe_place(circuit, probe);
+			if (place && inside(place.point[0], place.point[1]) && (!place.reference || inside(place.reference[0], place.reference[1]))) ids.push(probe.id);
+		}
+		for (const note of circuit.notes) {
+			const area = Board.note_box(note);
+			if (inside(area.left, area.top) && inside(area.right, area.bottom)) ids.push(note.id);
+		}
+		return ids;
 	}
 
 	// The part with this id on the open sheet that has a sheet of its own (opens), or null.
@@ -1012,13 +1191,41 @@ class Editor {
 		App.changed(notes_only ? "notes" : "edit");
 	}
 
-	// The arrow keys move the selection by grid squares, its wires following as in a drag. One undo step each.
+	// The arrow keys move the selection by grid squares, its wires following as in a drag, or the leg of a wire that Enter picked. One undo step each.
 	static #nudge(delta) {
 		if (this.refused(this.selection)) return;
+		if (this.#leg !== null) {
+			this.#nudge_leg(delta);
+			return;
+		}
 		this.remember();
 		const plan = Wiring.plan_move(App.document, this.selection);
 		Wiring.apply_move(App.document, plan, delta);
+		// The cursor goes along, for when nothing is selected any more.
+		if (this.#key_cursor) this.#key_cursor = [this.#key_cursor[0] + delta[0], this.#key_cursor[1] + delta[1]];
 		this.#finish_edit(plan);
+	}
+
+	// Moves one leg of the selected wire sideways, as a drag of it does, and keeps it picked.
+	static #nudge_leg(delta) {
+		const circuit = App.document;
+		const wire = this.#picked_wire();
+		const [a, b] = [wire.points[this.#leg], wire.points[this.#leg + 1]];
+		const level = a[1] === b[1];
+		const upright = a[0] === b[0];
+		if ((level && !delta[1]) || (upright && !delta[0])) {
+			Narrator.say(level ? "This leg lies level: the up and down arrows move it." : "This leg stands upright: the left and right arrows move it.");
+			return;
+		}
+		const middle = [(a[0] + b[0]) / 2 + (upright ? delta[0] : 0), (a[1] + b[1]) / 2 + (level ? delta[1] : 0)];
+		this.remember();
+		const plan = Wiring.plan_segment(circuit, wire, this.#leg);
+		Wiring.apply_segment(circuit, plan, delta);
+		this.#finish_edit(plan);
+		this.#leg = null;
+		for (let index = 0; index < wire.points.length - 1; index++)
+			if (this.selection.has(wire.id) && Circuit.on_segment(middle, wire.points[index], wire.points[index + 1])) this.#leg = index;
+		this.#show_cursor();
 	}
 
 	/*
@@ -1099,8 +1306,20 @@ class Editor {
 		if (!drawing) return;
 		const anchor = drawing.points[drawing.points.length - 1];
 		this.#steer(drawing, anchor, to);
-		this.preview.wire = Circuit.simplify(drawing.points.concat(Wiring.route(anchor, to, drawing.posture).slice(1)));
+		this.preview.wire = Circuit.simplify(drawing.points.concat(this.#next_leg_of(drawing, to).slice(1)));
 		App.request_draw();
+	}
+
+	// The next leg of the wire being drawn, from its last corner to a grid point: with the bend where the pointer leads it, or to an end that . or , found the way around what it would touch, where there is one.
+	static #next_leg_of(drawing, to) {
+		const anchor = drawing.points[drawing.points.length - 1];
+		const stop = this.#stop;
+		if (stop && stop.terminal !== null && stop.at[0] === to[0] && stop.at[1] === to[1]) {
+			const part = Circuit.part(App.document, stop.id);
+			const around = part ? Wiring.path(App.document, anchor, to, { arrive: Parts.outward(part, stop.terminal), avoid: drawing.points.slice(0, -1) }) : null;
+			if (around) return around;
+		}
+		return Wiring.route(anchor, to, drawing.posture);
 	}
 
 	/*
@@ -1116,7 +1335,7 @@ class Editor {
 		}
 		this.#steer(drawing, anchor, target.point);
 		drawing.history.push(drawing.points.map((point) => point.slice()));
-		drawing.points = Circuit.simplify(drawing.points.concat(Wiring.route(anchor, target.point, drawing.posture).slice(1)));
+		drawing.points = Circuit.simplify(drawing.points.concat(this.#next_leg_of(drawing, target.point).slice(1)));
 		drawing.posture = null;
 		drawing.previous = target.point.slice();
 		if (target.on) {
@@ -1125,6 +1344,7 @@ class Editor {
 		}
 		this.#show_drawing();
 		App.request_draw();
+		Narrator.say("Corner " + Speech.place(target.point) + '.', "cursor");
 	}
 
 	// Ends the wire being drawn: it is added when it has a segment, as one undo step.
@@ -1143,39 +1363,227 @@ class Editor {
 		App.changed("edit");
 	}
 
-	// The wire tool's keyboard cursor moves by grid squares, from the last corner, the pointer or the middle of the view; a wire being drawn follows it.
+	// ---- the keyboard's cursor (roadmap step 9.7; see the header) ----
+
+	// The cursor moves by grid squares, from where it is, the last corner of a wire being drawn, the pointer or the middle of the view.
 	static #move_key_cursor(delta) {
 		const from = this.#key_cursor || (this.#drawing ? this.#drawing.points[this.#drawing.points.length - 1] : this.pointer_grid() || this.#view_middle());
 		this.#key_cursor = [from[0] + delta[0], from[1] + delta[1]];
-		this.preview.cursor = this.#key_cursor.slice();
-		this.preview.target = this.#target_at(this.#key_cursor);
-		if (this.#drawing) this.#follow_drawing(this.#key_cursor);
-		if (this.tool === "probe") this.#probe_preview({ x: this.#key_cursor[0] * Board.grid, y: this.#key_cursor[1] * Board.grid }, this.preview.target);
-		this.#follow_box({ left: this.#key_cursor[0], right: this.#key_cursor[0], top: this.#key_cursor[1], bottom: this.#key_cursor[1] });
-		App.request_draw();
+		this.#stop = null;
+		this.#come_to_cursor();
 	}
 
-	// Enter with the wire tool: shows the cursor, then starts a wire there, or taps there while drawing.
-	// Enter with the measure tool (roadmap step 2.6): shows its cursor, at the pointer or in the middle of the view; then measures what is at the cursor, as a tap there would.
-	static #key_measure_enter() {
-		if (!this.#key_cursor) {
-			this.#move_key_cursor([0, 0]);
+	// . and ,: the cursor goes to the next stop, or to the one before; with select it is selected.
+	static #walk({ direction, wide }) {
+		const selecting = this.tool === "select";
+		const circuit = App.document;
+		const stops = selecting ? Stops.drawn(circuit, wide) : Stops.drawn_ends(circuit, this.tool !== "wire");
+		let last = this.#stop ? this.#stop.key : null;
+		if (selecting && this.selection.size === 1 && !this.#adding) [last] = this.selection;
+		const stop = Stops.step(stops, last, this.#key_cursor, direction, wide && !selecting);
+		if (!stop) {
+			Narrator.say(selecting && wide ? "There is no wire here." : "There is no part here yet.");
 			return;
 		}
-		App.measure_at({ x: this.#key_cursor[0] * Board.grid, y: this.#key_cursor[1] * Board.grid });
+		this.#stop = stop;
+		this.#key_cursor = stop.at.slice();
+		if (selecting && !this.#area_from && !this.#adding) this.select([stop.id]);
+		else this.#come_to_cursor();
+		const { place, count } = Stops.place(stops, stop.id);
+		Narrator.say(place + " of " + count, "count");
+	}
+
+	// Whatever moved the cursor: it shows, the view follows it, and what is there is told.
+	static #come_to_cursor() {
+		this.#show_cursor();
+		const [x, y] = this.#key_cursor;
+		this.#follow_box({ left: x, right: x, top: y, bottom: y });
+		App.request_draw();
+		this.tell_cursor();
+	}
+
+	// Shows the cursor as the tool in use has it, with what Enter would do there; or takes it off the board, where the tool has none or something is selected.
+	static #show_cursor() {
+		const at = this.#key_cursor;
+		const leg = this.#picked_leg();
+		const here = Views.key_view() === "schematic";
+		const shows = here && at !== null && this.tool !== "place" && this.tool !== "pan" && !(this.tool === "select" && this.selection.size && !this.#adding);
+		this.preview.cursor = shows ? at.slice() : leg ? [(leg[0][0] + leg[1][0]) / 2, (leg[0][1] + leg[1][1]) / 2] : null;
+		this.preview.area = shows && this.#area_from ? { from: this.#area_from.slice(), to: at.slice() } : null;
+		if (!at || !here) return;
+		this.hover = null;
+		this.#hover_at = null;
+		this.preview.target = null;
+		if (!shows) return;
+		const world = { x: at[0] * Board.grid, y: at[1] * Board.grid };
+		if (this.tool === "select") {
+			this.hover = this.#area_from ? null : this.#thing_at(at);
+			this.#hover_at = at.slice();
+			return;
+		}
+		if (this.tool === "note") return;
+		this.preview.target = this.#target_at(at);
+		if (this.#drawing) this.#follow_drawing(at);
+		if (this.tool === "probe") this.#probe_preview(world, this.preview.target, true);
+		if (this.tool !== "measure" || this.preview.target) return;
+		const part = Board.part_at(App.document, world, 0);
+		this.hover = part ? part.id : null;
+	}
+
+	// The cursor goes, with what it alone had begun: another circuit is open, or the schematic is out of sight.
+	static #forget_cursor() {
+		this.#key_cursor = null;
+		this.#stop = null;
+		this.#area_from = null;
+		this.#leg = null;
+		this.#held = null;
+		this.#adding = false;
+	}
+
+	// The id of what Enter takes with select at a grid point: a probe drawn there, the part whose box it is in or that has an end there, the wire through it, or a note; or null.
+	static #thing_at(grid) {
+		const circuit = App.document;
+		for (const probe of circuit.probes) {
+			const place = Circuit.probe_place(circuit, probe);
+			if (place && Math.round(place.point[0]) === grid[0] && Math.round(place.point[1]) === grid[1]) return probe.id;
+		}
+		const world = { x: grid[0] * Board.grid, y: grid[1] * Board.grid };
+		const part = Board.part_at(circuit, world, 0);
+		if (part) return part.id;
+		for (const other of circuit.parts)
+			for (const end of Parts.terminals(other))
+				if (end[0] === grid[0] && end[1] === grid[1]) return other.id;
+		for (const wire of circuit.wires)
+			for (let index = 0; index < wire.points.length - 1; index++)
+				if (Circuit.on_segment(grid, wire.points[index], wire.points[index + 1])) return wire.id;
+		const note = Board.note_at(circuit, world);
+		return note ? note.id : null;
+	}
+
+	// Enter, from a board. Whether it did anything there.
+	static #key_enter(event) {
+		const tool = this.tool;
+		if (tool === "place") {
+			this.#place_from_keyboard();
+			return true;
+		}
+		if (this.#action || tool === "pan") return false;
+		// Held down, it does its work once.
+		if (event.repeat) return true;
+		if (tool === "note") {
+			this.#place_note(this.#key_cursor || this.pointer_grid() || this.#view_middle());
+			return true;
+		}
+		if (tool === "select" && (event.shiftKey || this.#area_from)) {
+			this.#key_area();
+			return true;
+		}
+		if (tool === "select" && this.selection.size && !this.#adding) return this.use("schematic");
+		// The first shows the cursor.
+		if (!this.#key_cursor) this.#move_key_cursor([0, 0]);
+		else if (Viewing.on) this.#key_operate();
+		else if (tool === "wire") this.#key_wire_enter();
+		else if (tool === "measure") this.#key_measure();
+		else if (tool === "probe") this.#key_probe_enter(event.shiftKey, event.altKey);
+		else this.#key_press();
+		return true;
+	}
+
+	// With select, on nothing selected or while adding: takes what is at the cursor, as a tap there does.
+	static #key_press() {
+		const id = this.#stop ? this.#stop.id : this.#thing_at(this.#key_cursor);
+		if (id === null) {
+			Narrator.say("Nothing is here.", "cursor");
+			return;
+		}
+		if (this.#adding) {
+			this.add(id);
+			return;
+		}
+		const part = Circuit.part(App.document, id);
+		if (part) this.work(part);
+		this.select([id]);
+	}
+
+	// Shift + Enter with select begins an area at the cursor; then either Enter selects what lies whole in it.
+	static #key_area() {
+		const from = this.#area_from;
+		if (from) {
+			this.#area_from = null;
+			const inside = this.#inside(from, this.#key_cursor);
+			this.select(this.#adding ? [...this.selection, ...inside] : inside);
+			return;
+		}
+		if (this.selection.size && !this.#adding) this.select([]);
+		if (!this.#key_cursor) this.#key_cursor = this.pointer_grid() || this.#view_middle();
+		this.#area_from = this.#key_cursor.slice();
+		this.#show_cursor();
+		App.request_draw();
+		Narrator.say("An area begins " + Speech.place(this.#key_cursor) + ". The arrows stretch it, Enter selects what is in it.", "cursor");
+	}
+
+	// A: the keyboard's cursor goes on while what is selected stays, for Enter to add to it; or no more.
+	static #add_mode(on) {
+		if (this.tool !== "select") this.set_tool("select");
+		this.#adding = on;
+		this.#leg = null;
+		if (on && Views.key_view() === "schematic" && !this.#key_cursor) this.#key_cursor = this.pointer_grid() || this.#view_middle();
+		this.show_cursor();
+		Narrator.say(on ? "Adding to what is selected: Enter adds what is at the cursor, or takes it off. A ends it." : "No longer adding.", "tool");
+	}
+
+	// The first wire of the selection, or null.
+	static #picked_wire() {
+		for (const wire of App.document.wires)
+			if (this.selection.has(wire.id)) return wire;
+		return null;
+	}
+
+	// The ends of the leg that Enter picked, of the one selected wire, or null.
+	static #picked_leg() {
+		if (this.#leg === null || this.selection.size !== 1) return null;
+		const wire = this.#picked_wire();
+		return wire && this.#leg < wire.points.length - 1 ? [wire.points[this.#leg], wire.points[this.#leg + 1]] : null;
+	}
+
+	// Enter with a wire selected: its next leg, which the arrows then move alone, and after the last one the whole wire again.
+	static #next_leg(wire) {
+		const count = wire.points.length - 1;
+		if (count < 2) this.#leg = null;
+		else if (this.#leg === null) this.#leg = 0;
+		else this.#leg = this.#leg + 1 < count ? this.#leg + 1 : null;
+		this.#show_cursor();
+		App.request_draw();
+		const leg = this.#picked_leg();
+		if (!leg) Narrator.say("The whole wire: the arrows move it.");
+		else Narrator.say("Leg " + (this.#leg + 1) + " of " + count + (leg[0][1] === leg[1][1] ? ", level: the up and down arrows move it." : ", upright: the left and right arrows move it."));
+	}
+
+	// Enter with the measure tool (roadmap step 2.6): measures what is at the cursor, as a tap there does, but only what is right there, however far the view is zoomed out.
+	static #key_measure() {
+		const at = this.#key_cursor;
+		const target = this.#target_at(at);
+		const part = target ? null : Board.part_at(App.document, { x: at[0] * Board.grid, y: at[1] * Board.grid }, 0);
+		if (target) App.measure_net(target.point, target.net);
+		else if (part) App.measure_part(part);
+		else App.clear_measure();
+	}
+
+	// Enter in the page that only shows a circuit (Viewing.js): works the part that . or , went to, opens it, or measures what is there.
+	static #key_operate() {
+		const stop = this.#stop;
+		const part = stop && stop.terminal === null ? Circuit.part(App.document, stop.id) : null;
+		if (part && this.work(part)) return;
+		if (part && this.opens(part)) App.open_sheet(Blocks.full(App.path, part.id));
+		else this.#key_measure();
 	}
 
 	/*
-		Enter with the probe tool: shows the cursor, then taps there (Alt: a power probe). Shift + Enter begins a probe
+		Enter with the probe tool taps at the cursor (Alt: a power probe). Shift + Enter begins a probe
 		between two points at the cursor; then Enter, or Shift + Enter, ends it there.
 	*/
 	static #key_probe_enter(shift, alt) {
-		if (!this.#key_cursor) {
-			this.#move_key_cursor([0, 0]);
-			return;
-		}
-		const target = this.#target_at(this.#key_cursor);
-		const point = target ? target.point : this.#key_cursor.slice();
+		const point = this.#key_cursor.slice();
 		const from = this.#probe_from;
 		if (from) {
 			this.#probe_from = null;
@@ -1189,19 +1597,38 @@ class Editor {
 			this.preview.between = { from: point, to: point };
 			this.preview.clip = null;
 			App.request_draw();
+			Narrator.say("A probe between two points begins " + Speech.place(point) + ". Enter ends it at the cursor.", "cursor");
 			return;
 		}
-		this.#probe_tap({ x: this.#key_cursor[0] * Board.grid, y: this.#key_cursor[1] * Board.grid }, alt);
+		// Only what is right there, however far the view is zoomed out.
+		const lead = this.#lead_at({ x: point[0] * Board.grid, y: point[1] * Board.grid }, true);
+		if (lead && lead.terminal !== null && alt) this.toggle_probe({ kind: "power", part: lead.part.id });
+		else if (lead && lead.terminal !== null) this.toggle_probe({ kind: "current", part: lead.part.id, terminal: lead.terminal });
+		else this.toggle_probe({ x: (lead ? lead.point : point)[0], y: (lead ? lead.point : point)[1] });
 	}
 
+	// Enter with the wire tool starts a wire at the cursor, or taps there while one is drawn.
 	static #key_wire_enter() {
-		if (!this.#key_cursor) {
-			this.#move_key_cursor([0, 0]);
-			return;
-		}
 		const target = this.#target_at(this.#key_cursor) || { point: this.#key_cursor.slice(), on: null };
 		if (this.#drawing) this.#drawing_step(target);
-		else this.#start_drawing(target.point);
+		else {
+			this.#start_drawing(target.point);
+			if (this.#drawing) Narrator.say("A wire begins " + Speech.place(target.point) + '.', "cursor");
+		}
+	}
+
+	// For a key that acts on the selection: whether there is one, and that there is none is said.
+	static #any_selected() {
+		if (this.selection.size) return true;
+		Narrator.say("Nothing is selected.");
+		return false;
+	}
+
+	// The push button that Enter held down is let go.
+	static #let_go() {
+		const part = this.#held;
+		this.#held = null;
+		if (part) this.set_state(part, false);
 	}
 
 	// The point halfway along a wire's path, in grid units: where a selected wire's net label goes.
@@ -1240,8 +1667,11 @@ class Editor {
 		}
 		const world = Board.to_world(point);
 		const circuit = App.document;
+		// The pointer takes over from the keyboard, but for an area that it has begun.
+		if (this.#area_from) return;
 		if (this.#key_cursor) {
 			this.#key_cursor = null;
+			this.#stop = null;
 			this.preview.cursor = null;
 		}
 		if (this.tool === "wire") {
@@ -1374,6 +1804,7 @@ class Editor {
 		this.preview.ghost = this.#ghost_at(this.#key_ghost);
 		this.#follow(this.preview.ghost);
 		App.request_draw();
+		this.#tell_ghost();
 	}
 
 	// After a part placed from the keyboard, the next outline waits beside it: from two grid squares past its right edge, the nearest free spot.
@@ -1383,6 +1814,12 @@ class Editor {
 		this.#key_ghost = this.#free_middle([middle[0] + Math.ceil(box.right - box.left) + 2, middle[1]]);
 		this.preview.ghost = this.#ghost_at(this.#key_ghost);
 		this.#follow(this.preview.ghost);
+		this.#tell_ghost();
+	}
+
+	// Says where the keyboard's outline waits, and what it would touch there.
+	static #tell_ghost() {
+		Narrator.say("Outline " + Speech.outline(App.document, this.preview.ghost, false) + '.', "cursor");
 	}
 
 	/*
@@ -1465,11 +1902,12 @@ class Editor {
 	/*
 		The part whose body is at a world point, not at one of its terminals or on a wire, and the lead a current probe
 		there would clip on: the one whose clip (Parts.lead_clip) is nearest. { part, terminal (counted from 1), point }:
-		for a marker, which carries no current, terminal is null and point its end. null off every part.
+		for a marker, which carries no current, terminal is null and point its end. null off every part. exact: only a
+		terminal or a wire at this very grid point comes first, as for the keyboard's cursor.
 	*/
-	static #lead_at(world) {
+	static #lead_at(world, exact = false) {
 		const circuit = App.document;
-		if (Board.terminal_at(circuit, world) || Board.wire_at(circuit, world)) return null;
+		if (exact ? this.#target_at(Board.to_grid(world)) : Board.terminal_at(circuit, world) || Board.wire_at(circuit, world)) return null;
 		const part = Board.part_at(circuit, world, 0);
 		if (!part) return null;
 		const ends = Parts.terminals(part);
@@ -1483,10 +1921,10 @@ class Editor {
 		return best;
 	}
 
-	// What a tap with the probe tool would do at a world point, for the board: the ring of a terminal or wire (target), or the lead it would clip on.
-	static #probe_preview(world, target) {
+	// What a tap with the probe tool would do at a world point, for the board: the ring of a terminal or wire (target), or the lead it would clip on. exact: as #lead_at has it.
+	static #probe_preview(world, target, exact = false) {
 		this.preview.target = target;
-		const lead = target || this.#probe_from ? null : this.#lead_at(world);
+		const lead = target || this.#probe_from ? null : this.#lead_at(world, exact);
 		this.preview.clip = lead && lead.terminal !== null ? Circuit.probe_place(App.document, { kind: "current", part: lead.part.id, terminal: lead.terminal }) : null;
 		if (this.#probe_from) this.preview.between = { from: this.#probe_from, to: target ? target.point : Board.to_grid(world) };
 	}
@@ -1607,13 +2045,20 @@ class Editor {
 	static #key_down(event) {
 		const target = event.target;
 		const command = event.ctrlKey || event.metaKey;
-		const key = event.key.toLowerCase();
+		const key = Keys.of(event);
+		const dialog = target && target.closest && target.closest("dialog");
+		// F6 goes round what is on the page, also from a field.
+		if (key === "f6" && !dialog && !command) {
+			event.preventDefault();
+			Focus.next(event.shiftKey ? -1 : 1);
+			return;
+		}
 		// Keys in a field are the field's. A slider or a choice has no text of its own to undo, so undo and redo there undo the board, as after a slider's drag.
 		const field = target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable);
 		const textless = field && (target.tagName === "SELECT" || (target.tagName === "INPUT" && target.type === "range"));
 		if (field && !(textless && command && (key === 'z' || key === 'y'))) return;
 		// An open dialog (validation, keys and gestures) keeps its keys: Delete there must not delete parts.
-		if (target && target.closest && target.closest("dialog")) return;
+		if (dialog) return;
 		if (Viewing.on && !Viewing.takes(event, key)) return;
 		if (command && key === 'z') {
 			event.preventDefault();
@@ -1649,9 +2094,18 @@ class Editor {
 			this.duplicate();
 			return;
 		}
+		if (command && key === 'a') {
+			event.preventDefault();
+			this.select_all();
+			return;
+		}
 		if (command) return;
-		// A surface's button or the fold's summary that the keyboard reached takes Space as its own key, as Enter (roadmap step 2.9: an ⓘ is a disclosure's button); elsewhere Space runs or pauses.
-		if (key === ' ' && target.closest && target.closest(".place") && target.matches("button, summary") && target.matches(":focus-visible")) return;
+		const on_board = target === document.body || target === this.#canvas || target === Bench.canvas;
+		// The keys that type a character may be set to work only while a board has the focus (Keys.js).
+		if (!Keys.allowed(key, target === this.#canvas || target === Bench.canvas)) return;
+		// A surface's button or the fold's summary that the keyboard reached takes Space as its own key, as Enter (roadmap step 2.9: an ⓘ is a disclosure's button); elsewhere Space runs or pauses. In a surface that the keyboard went into, the arrows scroll it.
+		const inside = target.closest && target.closest(".place") && target.matches(":focus-visible");
+		if (inside && ((key === ' ' && target.matches("button, summary")) || Keys.arrow(key))) return;
 		if (key === ' ') {
 			event.preventDefault();
 			if (!event.repeat) Object.assign(Pointers.space, { down: true, used: false });
@@ -1667,61 +2121,54 @@ class Editor {
 			App.open_shortcuts();
 			return;
 		}
-		// The arrows (Shift: four squares, a part's length): the outline when placing, the cursor with the wire, measure and probe tools, the selection with select.
-		const moves = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] };
-		const step = event.shiftKey ? 4 : 1;
-		const on_board = target === document.body || target === this.#canvas || target === Bench.canvas;
-		// On the breadboard the same keys do the same things (Builder.js).
-		if (Views.key_view() === "breadboard") {
-			if (moves[key]) {
-				if (Builder.key_move([moves[key][0] * step, moves[key][1] * step])) event.preventDefault();
-				return;
-			}
-			if (key === "enter") {
-				if (on_board && Builder.key_enter(event.shiftKey, event.altKey)) event.preventDefault();
-				return;
-			}
-		}
-		if (moves[key] && (this.tool === "place" || this.tool === "wire" || this.tool === "measure" || this.tool === "probe" || (this.tool === "select" && this.selection.size && !this.#action))) {
+		// . and , go from one thing to the next, the arrows (Shift: four squares, a part's length) move the outline when placing, the selection with select, the view with the pan tool, and else the cursor. On the breadboard they do the same (Builder.js).
+		const on_bench = Views.key_view() === "breadboard";
+		const walk = Keys.walk(event);
+		if (walk) {
 			event.preventDefault();
-			const delta = [moves[key][0] * step, moves[key][1] * step];
-			if (this.tool === "place") this.#move_key_ghost(delta);
-			else if (this.tool === "wire" || this.tool === "measure" || this.tool === "probe") this.#move_key_cursor(delta);
-			else this.#nudge(delta);
+			if (this.tool === "place" || this.tool === "note" || this.tool === "pan" || this.#action) return;
+			Focus.board();
+			if (on_bench) Builder.key_walk(walk);
+			else this.#walk(walk);
 			return;
 		}
-		// Only from the board: Enter on a focused button presses that button.
-		if (key === "enter" && on_board && (this.tool === "place" || this.tool === "wire" || this.tool === "note" || this.tool === "measure" || this.tool === "probe")) {
+		const arrow = Keys.arrow(key);
+		if (arrow) {
+			if (this.#action) return;
 			event.preventDefault();
-			if (this.tool === "place") this.#place_from_keyboard();
-			else if (this.tool === "wire") this.#key_wire_enter();
-			else if (this.tool === "measure") this.#key_measure_enter();
-			else if (this.tool === "probe") this.#key_probe_enter(event.shiftKey, event.altKey);
-			else this.#place_note(this.pointer_grid() || this.#view_middle());
+			Focus.board();
+			const step = event.shiftKey ? 4 : 1;
+			const delta = [arrow[0] * step, arrow[1] * step];
+			if (this.tool === "pan") App.pan_view(arrow, event.shiftKey);
+			else if (Viewing.on) this.turn_or_pan(on_bench ? Builder.stop() : this.#stop, arrow, event.shiftKey);
+			else if (on_bench) Builder.key_move(delta);
+			else if (this.tool === "place") this.#move_key_ghost(delta);
+			else if (this.tool === "select" && this.selection.size && !this.#area_from && !this.#adding) this.#nudge(delta);
+			else this.#move_key_cursor(delta);
 			return;
 		}
-		// With select and one part selected: its first value, in the value editor on the board (roadmap step 2.5); a block or a gate opens (roadmap steps 6.1 and 7.6).
-		if (key === "enter" && on_board && this.tool === "select" && !this.#action && this.selection.size === 1) {
-			if (this.open_block()) {
-				event.preventDefault();
-				return;
-			}
-			const part = App.document.parts.find((item) => this.selection.has(item.id));
-			const piece = part ? Parts.caption_parts(part).find((item) => item.key) : null;
-			if (piece) {
-				event.preventDefault();
-				App.edit_value(part.id, piece.key);
-			}
+		// Only from a board: Enter on a focused button presses that button.
+		if (key === "enter") {
+			if (on_board && (on_bench ? Builder.key_enter(event) : this.#key_enter(event))) event.preventDefault();
 			return;
 		}
 		if (key === "escape") {
+			// First it takes a message with a button away, and comes back from a panel that the keyboard went into.
+			if (App.close_toast() || Focus.back()) return;
 			this.#input.stop();
 			if (this.#action) this.#cancel_action();
 			if (Builder.key_escape()) return;
-			// The first Escape stops a wire being drawn, keeping what it has, clears the measurements, or drops a probe between two points begun from the keyboard; the next leaves the tool.
+			// The first Escape stops a wire being drawn, keeping what it has, clears the measurements, or drops an area or a probe between two points begun from the keyboard; the next leaves the tool.
 			if (this.#drawing) {
 				this.#finish_drawing();
 			}
+			else if (this.#area_from) {
+				this.#area_from = null;
+				this.#show_cursor();
+				App.request_draw();
+				Narrator.say("No area.");
+			}
+			else if (this.#adding) this.#add_mode(false);
 			else if (this.tool === "measure" && App.measuring()) {
 				App.clear_measure();
 			}
@@ -1742,20 +2189,42 @@ class Editor {
 		if (key === "delete" || key === "backspace") {
 			event.preventDefault();
 			if (this.#drawing) this.#step_back();
-			else if (!Builder.drop_jumper()) this.delete_selection();
+			else if (!Builder.drop_jumper() && this.#any_selected()) this.delete_selection();
 			return;
 		}
-		if (key === 'r') {
-			this.rotate_selection();
-			return;
-		}
-		if (key === 'f') {
-			this.turn_selection(event.shiftKey ? "top_bottom" : "left_right");
+		if (key === 'r' || key === 'f') {
+			if (this.tool === "place" || this.#any_selected()) this.turn_selection(key === 'r' ? "rotate" : event.shiftKey ? "top_bottom" : "left_right");
 			return;
 		}
 		if (event.shiftKey && event.code === "Digit1") {
 			App.fit();
 			App.view_changed();
+			return;
+		}
+		// + and - zoom, about the cursor when it shows.
+		const cursor = (on_bench ? Builder : this).preview.cursor || null;
+		if (Keys.zoom(key)) {
+			event.preventDefault();
+			App.zoom_view(Keys.zoom(key), cursor);
+			return;
+		}
+		// E goes into the panel at the right, and L says what is selected or at the cursor and what it reads, Shift + L how the circuit is (roadmap step 9.7).
+		if (key === 'e') {
+			event.preventDefault();
+			App.enter_panel();
+			return;
+		}
+		// A keeps what is selected while the cursor goes on (roadmap step 9.7).
+		if (key === 'a') {
+			Focus.board();
+			if (!this.#action && !this.#drawing) this.#add_mode(!this.#adding);
+			return;
+		}
+		if (key === 'l') {
+			if (event.shiftKey || (!this.selection.size && !cursor)) Narrator.tell_circuit();
+			else if (this.selection.size) Narrator.tell_selection();
+			else if (on_bench) Builder.tell_cursor();
+			else this.tell_cursor();
 			return;
 		}
 		// N runs one clock, held down one after another, and Shift + N as many as the circuit's settings say (roadmap step 7.2).
@@ -1777,10 +2246,13 @@ class Editor {
 			return;
 		}
 		const tools = { v: "select", h: "pan", w: "wire", p: "probe", m: "measure", t: "note" };
-		if (tools[key]) this.set_tool(tools[key]);
+		if (!tools[key]) return;
+		Focus.board();
+		this.set_tool(tools[key]);
 	}
 
 	static #key_up(event) {
+		if (event.key === "Enter") this.#let_go();
 		// Only a space that #key_down took: not one typed in a field or pressed in a dialog.
 		if (event.key !== ' ' || !Pointers.space.down) return;
 		Pointers.space.down = false;

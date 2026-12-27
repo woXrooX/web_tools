@@ -372,7 +372,7 @@ class Plot {
 	#scene(width, height, legend) {
 		const style = getComputedStyle(document.documentElement);
 		const token = (name) => style.getPropertyValue(name).trim();
-		const colors = { faint: token("--ink_faint"), line: token("--line"), soft: token("--ink_soft") };
+		const colors = { line: token("--line"), soft: token("--ink_soft") };
 		const data = this.data;
 		const items = [];
 		const traces = data ? data.traces : [];
@@ -439,7 +439,7 @@ class Plot {
 		for (const { value, text } of x_ticks) {
 			const x = Math.round(x_of(value)) + 0.5;
 			if (x < left - 0.5 || x > right + 0.5) continue;
-			items.push({ kind: "text", x: Math.min(x, width - 2 - text.length * Plot.#half_letter), y: bottom + 4, text: text, color: colors.faint, align: "center", baseline: "top", weight: 400 });
+			items.push({ kind: "text", x: Math.min(x, width - 2 - text.length * Plot.#half_letter), y: bottom + 4, text: text, color: colors.soft, align: "center", baseline: "top", weight: 400 });
 		}
 		items.push({ kind: "text", x: right, y: bottom + 19, text: data.x.label + (Units.symbols[data.x.unit] ? " (" + Units.symbols[data.x.unit] + ')' : '') + (log ? ", logarithmic" : ''), color: colors.soft, align: "right", baseline: "top", weight: 400 });
 		if (legend) {

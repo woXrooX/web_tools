@@ -58,6 +58,8 @@ class Line {
 	#arrivals = [];
 	// The largest of the waves that are kept.
 	#largest = 0;
+	// The last time point, while it is solved once more (back, forth).
+	#held = null;
 
 
 	/////////// APIs
@@ -71,8 +73,8 @@ class Line {
 	}
 
 	setup(engine) {
-		this.branch = engine.add_branch();
-		this.far_branch = engine.add_branch();
+		this.branch = engine.add_branch("first end");
+		this.far_branch = engine.add_branch("far end");
 		for (const node of this.nodes) this.#rows.push(engine.row(node));
 		const [a, b, c, d] = this.#rows;
 		for (const [branch, from, to] of [[this.branch, a, b], [this.far_branch, c, d]]) {
@@ -96,6 +98,7 @@ class Line {
 	load(engine) {
 		const [a, b, c, d] = this.#rows;
 		const impedance = this.impedance;
+		if (engine.notes !== null) engine.notes.tell({ state: engine.mode === "dc" ? "steady" : "moving", impedance: impedance, delay: this.delay });
 		for (const [end, branch, from, to, other, other_from, other_to] of [[0, this.branch, a, b, this.far_branch, c, d], [1, this.far_branch, c, d, this.branch, a, b]]) {
 			// Its current leaves one node and enters the other.
 			engine.stamp(from, branch, 1);
@@ -136,6 +139,18 @@ class Line {
 		}
 		this.#find_corner(engine);
 		this.#forget(engine);
+	}
+
+	// While the last time point is solved once more (Engine.retrace), it has not been recorded; then it is again.
+	back() {
+		this.#held = { time: this.#times.pop(), broken: this.#broken.pop(), waves: [this.#left[0].pop(), this.#left[1].pop()] };
+	}
+
+	forth() {
+		const { time, broken, waves } = this.#held;
+		this.#times.push(time);
+		this.#broken.push(broken);
+		for (const [end, wave] of waves.entries()) this.#left[end].push(wave);
 	}
 
 	// The solver restarts at the last time point: a source's edge begins or ends there, a switch moves, or a corner arrives.

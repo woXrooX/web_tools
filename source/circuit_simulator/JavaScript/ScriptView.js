@@ -227,7 +227,7 @@ class ScriptView {
 	static #plot({ data }) {
 		const { make, trace_colors } = this.#page;
 		const canvas = make("canvas", {}, []);
-		const plot = make("div", { class: "sweep_plot", tabindex: '0', role: "group", "aria-roledescription": "plot", "aria-label": "Plot. Point at a curve, or press it, to read it; with the plot focused, ← and → move along a curve, ↑ and ↓ to another, Esc takes the cursor off." }, [canvas]);
+		const plot = make("div", { class: "sweep_plot", tabindex: '0', role: "application", "aria-roledescription": "plot", "aria-label": "Plot. Point at a curve, or press it, to read it; with the plot focused, ← and → move along a curve, ↑ and ↓ to another, Esc takes the cursor off." }, [canvas]);
 		const legend = make("div", { class: "sweep_legend", role: "group", "aria-label": "Traces: the one picked sets the axis" }, []);
 		const readout = make('p', { class: "sweep_readout", "aria-live": "polite" }, []);
 		const element = make("div", { class: "script_plot" }, [plot, make("div", { class: "sweep_side" }, [legend, readout])]);

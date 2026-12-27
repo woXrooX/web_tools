@@ -97,6 +97,7 @@ class DriverInput {
 		const given = { current: pull * low * fed, by_pin: pull * (low_slope * fed - low * fed_slope), by_supply: pull * low * fed_slope };
 		const taken = input.leak.current / input.leak.voltage;
 		const quiet = this.#element.role === "data" ? this.bridges[0].quiet(engine, "logic", supply) : { current: 0, by_supply: 0 };
+		if (engine.notes !== null) engine.notes.tell({ state: this.high ? "high" : "low", role: this.#element.role, low: input.low, high: input.high, voltage: pin, supply: supply, current: taken * pin - given.current, taken: given.current + quiet.current });
 		this.#last = HalfBridge.stamp(engine, this.nodes, pin, supply, [
 			{ current: taken * pin - given.current, by_pin: taken - given.by_pin, by_supply: -given.by_supply },
 			{ current: given.current + quiet.current, by_pin: given.by_pin, by_supply: given.by_supply + quiet.by_supply }
@@ -320,6 +321,8 @@ class HalfBridge {
 	#upper = null;
 	#lower = null;
 	#last = null;
+	// What the last iteration left, while the last time point is solved once more (back, forth).
+	#held = null;
 
 
 	/////////// APIs
@@ -386,6 +389,7 @@ class HalfBridge {
 		const [out, out_slope] = [over.current + gmin * (pin - supply), over.conductance + gmin];
 		const [back, back_slope] = [under.current - gmin * pin, under.conductance + gmin];
 		const quiet = this.quiet(engine, "load", supply);
+		if (engine.notes !== null) engine.notes.tell({ state: this.#state, asked: this.#asked, upper: upper, lower: lower, voltage: pin, supply: supply, source: given, sink: taken, over: out, under: back, quiet: quiet.current, current: taken + out - given - back });
 		this.#last = HalfBridge.stamp(engine, this.nodes, pin, supply, [
 			{ current: taken + out - given - back, by_pin: taken_slope + out_slope + given_slope + back_slope, by_supply: -follows * (taken_slope * lower + given_slope * upper) - out_slope },
 			{ current: given - out + quiet.current, by_pin: -given_slope - out_slope, by_supply: follows * given_slope * upper + out_slope + quiet.by_supply }
@@ -436,6 +440,21 @@ class HalfBridge {
 		if (state !== before) this.#changes.push({ time: start, state: state });
 	}
 
+	// While the last time point is solved once more (Engine.retrace), its ways carry what they did where that one began; then all is as it was.
+	back() {
+		this.#held = this.#last;
+		for (const way of Object.values(this.#ways)) [way.kept, way.earlier] = [way.earlier, way.kept];
+	}
+
+	forth() {
+		this.#last = this.#held;
+		for (const way of Object.values(this.#ways)) {
+			[way.kept, way.earlier] = [way.earlier, way.kept];
+			Object.assign(way, way.kept);
+		}
+		this.#first = false;
+	}
+
 	// A time point was accepted: whether a ramp starts there.
 	accept(engine) {
 		this.#keep();
@@ -484,9 +503,10 @@ class HalfBridge {
 		return { current: way.current + way.conductance * (voltage - at), conductance: way.conductance };
 	}
 
-	// The ways as the last iteration left them are those of an accepted time point, or of a DC solution.
+	// The ways as the last iteration left them are those of an accepted time point, or of a DC solution. earlier: those of the one before.
 	#keep() {
 		for (const way of Object.values(this.#ways)) {
+			[way.kept, way.earlier] = [way.earlier, way.kept];
 			way.kept.voltage = way.voltage;
 			way.kept.current = way.current;
 			way.kept.conductance = way.conductance;
@@ -495,7 +515,8 @@ class HalfBridge {
 
 	// No current through any of them.
 	#rest() {
-		for (const way of Object.values(this.#ways)) Object.assign(way, { voltage: 0, kept: {} }, HalfBridge.#through(way, 0));
+		for (const way of Object.values(this.#ways)) Object.assign(way, { voltage: 0, kept: {}, earlier: {} }, HalfBridge.#through(way, 0));
+		this.#keep();
 		this.#keep();
 	}
 

@@ -151,8 +151,10 @@ class Debugger {
 		const ports = [];
 		for (const { name, width } of pins) ports.push({ name: name, width: width, direction: "input" });
 		ports.push({ name: "HIT", width: 1, direction: "output" });
-		const program = "HIT = (" + words.join(' ') + ") != 0";
-		const { problem } = Behavior.read(program, ports);
+		const typed = words.join(' ');
+		const program = "HIT = (" + typed + ") != 0";
+		// First as it was typed: a problem names no bracket that nobody wrote.
+		const problem = Behavior.read("HIT = " + typed, ports).problem || Behavior.read(program, ports).problem;
 		if (problem) return { problem: problem.replace(/^Line \d+: /u, '') };
 		return { text: program, pins: pins };
 	}

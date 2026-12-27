@@ -154,8 +154,9 @@ class Board extends Camera {
 
 	/*
 		Draws a scene: { document, compiled, live, selection, hover, hover_value, editing_value, highlight, junctions, net,
-		preview, phases, settings }. hover_value: the value under the pointer, { part, key }, or null; editing_value: the
-		value the value editor edits, { part, key }, or null (App.value_editing).
+		preview, phases, arrows, settings }. hover_value: the value under the pointer, { part, key }, or null; editing_value: the
+		value the value editor edits, { part, key }, or null (App.value_editing). phases: how far each current's dots have moved;
+		arrows: null, or what arrowheads in their place show (Arrows.shown).
 		live: null, or { readings: Map(part id -> reading), voltage(node), flows: Map(segment -> { current, determined }),
 		issues: Map(part id -> list) }. highlight: { parts: Map(part id -> "danger" | "warn"), nodes: Map(node -> "danger" | "warn") },
 		from errors and warnings. A part over an absolute maximum rating, or damaged by one (damaged: Map(part id -> its damage)), is drawn in the danger colour. junctions:
@@ -235,7 +236,7 @@ class Board extends Camera {
 		}
 
 		// Current dots, from the computed currents.
-		if (live && scene.settings.dots) this.#draw_dots(context, circuit, compiled, live, scene.phases, scene.settings.current_scale);
+		if (live && scene.settings.dots) this.#draw_dots(context, circuit, compiled, live, scene);
 
 		// Previews.
 		const preview = scene.preview || {};
@@ -278,6 +279,7 @@ class Board extends Camera {
 		this.#draw_wire_marks(context, preview);
 		this.draw_probe_preview(context, preview);
 		if (preview.marquee) this.draw_marquee(context, preview.marquee);
+		if (preview.area) this.draw_area(context, preview.area);
 	}
 
 	// ---- hit testing (world coordinates in, document items out) ----
@@ -636,16 +638,25 @@ class Board extends Camera {
 
 	/*
 		Dots one grid square apart, moving at |I| / current_scale grid squares per second of wall-clock time, in the
-		direction of conventional current. A segment whose current is not determined shows no dots.
+		direction of conventional current. A segment whose current is not determined shows no dots. Where the device asks for
+		less motion (the scene's arrows) arrowheads that stand still take their place (Arrows.js).
 	*/
-	static #draw_dots(context, circuit, compiled, live, phases, scale) {
+	static #draw_dots(context, circuit, compiled, live, { phases, arrows, settings }) {
 		context.fillStyle = this.colors.ink;
-		const draw_along = (from, to, phase) => this.dots_along(context, from, to, phase, this.#dot);
-		compiled.segments.forEach((segment, index) => {
+		// One current's, along a path. key: its own in phases and arrows; past: how much of its way is behind it as the path begins.
+		const draw_along = (path, key, current, past = 0) => {
+			if (!arrows) {
+				if (Math.abs(current) >= 1e-15) this.dots_along(context, path, (phases.get(key) || 0) - past, this.#dot);
+				return;
+			}
+			const { arrow } = arrows.get(key) || { arrow: Arrows.of(current, current, settings) };
+			if (arrow) this.arrows_along(context, path, arrow.way, this.#dot * arrow.size);
+		};
+		for (let index = 0; index < compiled.segments.length; index++) {
+			const segment = compiled.segments[index];
 			const flow = live.flows.get(index);
-			if (!flow || !flow.determined || Math.abs(flow.current) < 1e-15) return;
-			draw_along(segment.from, segment.to, phases.get('s' + index) || 0);
-		});
+			if (flow && flow.determined) draw_along([segment.from, segment.to], 's' + index, flow.current);
+		}
 		// Through a part: on its two leads, with the phase carried across its body, so the flow reads as one.
 		for (const part of circuit.parts) {
 			const reading = live.readings.get(part.id);
@@ -653,22 +664,16 @@ class Board extends Camera {
 			// A part of more terminals: along each lead, from its terminal into the symbol, with the current into that terminal (Parts.leads).
 			if (reading && reading.terminals && definition.leads) {
 				for (const lead of definition.leads(part)) {
-					if (Math.abs(reading.terminals[lead.terminal]) < 1e-15) continue;
-					let phase = phases.get('p' + part.id + '/' + lead.terminal) || 0;
-					for (let index = 0; index < lead.points.length - 1; index++) {
-						const from = Parts.place(part, lead.points[index][0], lead.points[index][1]);
-						const to = Parts.place(part, lead.points[index + 1][0], lead.points[index + 1][1]);
-						draw_along(from, to, phase);
-						phase -= Math.hypot(to[0] - from[0], to[1] - from[1]);
-					}
+					const path = [];
+					for (const [x, y] of lead.points) path.push(Parts.place(part, x, y));
+					draw_along(path, 'p' + part.id + '/' + lead.terminal, reading.terminals[lead.terminal]);
 				}
 				continue;
 			}
 			const body = definition.body;
-			if (!reading || !body || Math.abs(reading.current) < 1e-15) continue;
-			const phase = phases.get('p' + part.id) || 0;
-			draw_along(Parts.place(part, 0, 0), Parts.place(part, body[0], 0), phase);
-			draw_along(Parts.place(part, body[1], 0), Parts.place(part, 4, 0), phase - body[1]);
+			if (!reading || !body) continue;
+			draw_along([Parts.place(part, 0, 0), Parts.place(part, body[0], 0)], 'p' + part.id, reading.current);
+			draw_along([Parts.place(part, body[1], 0), Parts.place(part, 4, 0)], 'p' + part.id, reading.current, body[1]);
 		}
 	}
 
@@ -745,7 +750,7 @@ class Board extends Camera {
 		if (display) this.draw_display(context, display, layout.align, layout.x, layout.display.y);
 		const hover = scene && scene.hover_value && scene.hover_value.part === part.id ? scene.hover_value.key : null;
 		const editing = scene && scene.editing_value && scene.editing_value.part === part.id;
-		this.draw_caption_lines(context, layout, { id: selected ? this.colors.ink : this.colors.ink_soft, value: this.colors.ink_faint, hover: this.colors.ink }, editing ? null : hover);
+		this.draw_caption_lines(context, layout, { id: selected ? this.colors.ink : this.colors.ink_soft, value: this.colors.ink_soft, hover: this.colors.ink }, editing ? null : hover);
 	}
 
 	static #draw_voltages(context, circuit, compiled, live) {

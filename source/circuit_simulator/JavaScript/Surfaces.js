@@ -16,11 +16,14 @@
 	panel when nothing is selected (App.refresh_panel), the scope from its button. Escape closes a menu first, then the
 	newest transient surface, and only then reaches the board (Editor.js): this listens on the document, after a field's
 	own Escape and before Editor's, on the window.
+	A transient surface that takes the place of one that stays gives it back as it closes (roadmap step 9.5): the hardware
+	picker opens over a guided lab, and once the part is chosen the lab is there again, where it was.
 	Focus: a surface opened from a control or a key (options.focus) takes the focus, on what its definition names or
 	on itself, which may depend on what opened it (a key, a mouse, a finger or the Pencil: options.keyboard and
 	options.pointer); closed with Escape or its close button, it gives the focus back to where it was: the control it opened
 	from, or the page when a key opened it over the board, so Space runs and pauses again. A surface that opens because
-	of the board, as the selection's panel, leaves the focus where it is, so the board's keys keep working.
+	of the board, as the selection's panel, leaves the focus where it is, so the board's keys keep working; E and F6 go into it (roadmap step 9.7, Focus.js).
+	The sheet's tabs are one stop of Tab; ← and → go from tab to tab, Home and End to the first and the last (WAI-ARIA Authoring Practices, Tabs), and each shows its panel at once.
 	Heights: the bottom place is 200 px, or tall (45 % of the window, at least 320 px); the sheet is 30 % of the window
 	(240 to 380 px), or tall (72 %). A button in the head of a bottom or sheet surface switches it; nothing is dragged. In the
 	page that only shows a circuit (roadmap step 9.4), whose frame may be low, they are as high as Viewing.low says until switched.
@@ -46,7 +49,7 @@ class Surfaces {
 	static tall = false;
 
 	static #definitions = new Map();
-	// The open surfaces, oldest first: { id, definition, element (its place), head, title, body, opener, back (where the focus was when it took it) }.
+	// The open surfaces, oldest first: { id, definition, element (its place), head, title, body, tab (its tab in the sheet), opener, back (where the focus was when it took it), under (the one that stays whose place it took: { id, top }, or null) }.
 	static #open = [];
 	// Narrow: the sheet's tab that shows.
 	static #active = null;
@@ -68,6 +71,8 @@ class Surfaces {
 	static #widths = { left: 300, right: 320, top_left: 300, top_right: 260, under_run: 340 };
 	static #menus = new Set(["top_left", "top_right", "under_run"]);
 	static #sheet_places = new Set(["left", "right", "bottom"]);
+	// The places as they follow each other in the page (index.html).
+	static #order = ["top_left", "under_run", "top_right", "left", "right", "bottom"];
 	// Milliseconds before a hint shows under a hovering pointer, and of a finger's press before it shows instead of pressing.
 	static #hover_delay = 350;
 	static #press_delay = 500;
@@ -90,6 +95,7 @@ class Surfaces {
 		}
 		document.addEventListener("keydown", (event) => this.#escape(event));
 		document.addEventListener("pointerdown", (event) => this.#press(event), true);
+		elements.tabs.addEventListener("keydown", (event) => this.#tab_key(event));
 		window.addEventListener("resize", () => this.layout());
 		this.#bind_hints();
 		this.layout();
@@ -120,8 +126,14 @@ class Surfaces {
 		const behind = Boolean(entry) && Boolean(options.behind);
 		if (!entry) {
 			const menu = this.#menus.has(definition.place);
-			for (const other of this.#open.filter((item) => item.definition.place === definition.place || (menu && this.#menus.has(item.definition.place)))) this.#remove(other);
-			entry = { id: id, definition: definition, element: this.#elements.places[definition.place], head: null, title: null, body: null, opener: null, back: null };
+			let under = null;
+			for (const other of [...this.#open]) {
+				const { place } = other.definition;
+				if (place !== definition.place && !(menu && this.#menus.has(place))) continue;
+				under = other.definition.escape ? other.under : { id: other.id, top: other.body.scrollTop };
+				this.#remove(other);
+			}
+			entry = { id: id, definition: definition, element: this.#elements.places[definition.place], head: null, title: null, body: null, tab: null, opener: null, back: null, under: definition.escape ? under : null };
 			this.#open.push(entry);
 		}
 		if (options.opener) entry.opener = options.opener;
@@ -138,6 +150,7 @@ class Surfaces {
 		const entry = this.#entry(id);
 		if (!entry) return;
 		this.#remove(entry);
+		this.#give_back(entry);
 		this.layout();
 		const back = entry.back;
 		if (options.restore && back && back !== document.body && back.isConnected) back.focus({ preventScroll: true });
@@ -197,9 +210,37 @@ class Surfaces {
 		this.layout();
 	}
 
+	// The open surfaces in the order of the page, { id, element (its place) }: the menus, then left, right and bottom.
+	static listed() {
+		const listed = [];
+		for (const place of this.#order)
+			for (const { id, definition, element } of this.#open)
+				if (definition.place === place) listed.push({ id: id, element: element });
+		return listed;
+	}
+
+	// The surface that something is in, { id, escape (whether it is a transient one) }, or null.
+	static around(target) {
+		for (const { id, definition, element } of this.#open)
+			if (element.contains(target)) return { id: id, escape: Boolean(definition.escape) };
+		return null;
+	}
+
+	// Gives the focus to an open surface, in the sheet its tab in front.
+	static focus(id) {
+		const entry = this.#entry(id);
+		if (!entry) return;
+		if (this.#sheet_places.has(entry.definition.place)) this.show(id);
+		entry.body.focus({ preventScroll: true });
+	}
+
 	// Closes every transient surface (a new circuit opened, say).
 	static close_transient() {
-		for (const entry of this.#open.filter((item) => item.definition.escape)) this.#remove(entry);
+		for (const entry of [...this.#open]) {
+			if (!entry.definition.escape) continue;
+			this.#remove(entry);
+			this.#give_back(entry);
+		}
 		this.layout();
 	}
 
@@ -275,6 +316,13 @@ class Surfaces {
 		if (entry.definition.closed) entry.definition.closed();
 	}
 
+	// The surface whose place a transient one took is there again, where it was scrolled.
+	static #give_back({ under }) {
+		if (!under) return;
+		this.open(under.id);
+		this.body(under.id).scrollTop = under.top;
+	}
+
 	/*
 		Fills a surface's place: the first time, its head (title; for a bottom or sheet surface the height switch; close)
 		and its body; after that the body again, keeping where it was scrolled.
@@ -301,7 +349,10 @@ class Surfaces {
 			head.append(title, tall, close);
 			const body = document.createElement("div");
 			body.className = "surface_body panel";
+			// It takes the focus when the keyboard goes into the surface. Without a role and a name of its own a screen reader would read all that is in it at once.
 			body.tabIndex = -1;
+			body.setAttribute("role", "group");
+			body.setAttribute("aria-labelledby", title.id);
 			entry.head = head;
 			entry.title = title;
 			entry.body = body;
@@ -320,6 +371,7 @@ class Surfaces {
 
 	static #name(entry, text) {
 		entry.title.textContent = text;
+		if (entry.tab) entry.tab.textContent = text;
 		entry.head.querySelector(".surface_close").setAttribute("aria-label", "Close " + text);
 		entry.label = text;
 	}
@@ -331,7 +383,6 @@ class Surfaces {
 		const always = this.narrow ? entry.definition.tall : entry.definition.roomy;
 		tall.hidden = always || !(place === "bottom" || (this.narrow && this.#sheet_places.has(place)));
 		tall.textContent = this.tall ? "Shorter" : "Taller";
-		tall.setAttribute("aria-pressed", String(this.tall));
 	}
 
 	static #focus_into(entry, keyboard, pointer) {
@@ -345,19 +396,49 @@ class Surfaces {
 		const focused = tabs.contains(document.activeElement);
 		tabs.replaceChildren();
 		tabs.hidden = !(this.narrow && sheet.length > 1);
+		// Under tabs a surface is the panel of its tab, else a region of the page by its own title.
+		for (const entry of sheet) {
+			entry.element.setAttribute("role", tabs.hidden ? "region" : "tabpanel");
+			entry.element.setAttribute("aria-labelledby", tabs.hidden ? entry.title.id : "sheet_tab_" + entry.id);
+		}
+		// With tabs the sheet is one region of the page, as their panels are none.
+		for (const [name, value] of [["role", "region"], ["aria-label", "Panels"]])
+			if (tabs.hidden) tabs.parentElement.removeAttribute(name);
+			else tabs.parentElement.setAttribute(name, value);
 		if (tabs.hidden) return;
 		tabs.style.bottom = this.#sheet_body_height() + "px";
 		for (const entry of sheet) {
 			const on = entry.id === this.#active;
 			const button = document.createElement("button");
 			button.type = "button";
+			button.id = "sheet_tab_" + entry.id;
 			button.setAttribute("role", "tab");
 			button.setAttribute("aria-selected", String(on));
+			button.setAttribute("aria-controls", entry.element.id);
+			button.tabIndex = on ? 0 : -1;
 			button.textContent = entry.label;
 			button.addEventListener("click", () => this.show(entry.id));
+			entry.tab = button;
 			tabs.append(button);
 			if (on && focused) button.focus();
 		}
+	}
+
+	// The keys on the sheet's tabs (see the header). They stay there: the arrows are not the board's.
+	static #tab_key(event) {
+		const sheet = [];
+		let at = -1;
+		for (const entry of this.#open) {
+			if (!this.#sheet_places.has(entry.definition.place)) continue;
+			if (entry.tab === event.target) at = sheet.length;
+			sheet.push(entry);
+		}
+		if (at < 0) return;
+		const to = { ArrowRight: at + 1, ArrowDown: at + 1, ArrowLeft: at - 1, ArrowUp: at - 1, Home: 0, End: sheet.length - 1 }[event.key];
+		if (to === undefined) return;
+		event.preventDefault();
+		event.stopPropagation();
+		this.show(sheet[(to + sheet.length) % sheet.length].id);
 	}
 
 	// Where a place goes, as inline style: wide, its own spot; narrow, the sheet (left, right, bottom) or the menus' sheet.
@@ -437,7 +518,10 @@ class Surfaces {
 		const board = Boolean(this.#elements.board && this.#elements.board.contains(target));
 		const closing = this.#open.filter((entry) => entry.definition.escape && (board || this.#menus.has(entry.definition.place)) && !entry.element.contains(target) && !(entry.opener && entry.opener.contains(target)));
 		if (!closing.length) return;
-		for (const entry of closing) this.#remove(entry);
+		for (const entry of closing) {
+			this.#remove(entry);
+			this.#give_back(entry);
+		}
 		this.layout();
 	}
 

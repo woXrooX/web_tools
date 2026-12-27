@@ -94,8 +94,8 @@ class LevelsView {
 		const status = page.make('p', { class: "sweep_status", role: "status" }, []);
 		const times = page.make("div", { class: "test_rows levels_times" }, []);
 		const setup = page.make("div", { class: "sweep_setup" }, [
-			page.make("div", { class: "section_head" }, [page.make("h2", {}, ["Set everything on this sheet"]), about.button]), about.box, buttons, status,
-			page.make("div", { class: "section_head" }, [page.make("h2", {}, ["At rest after a clock edge"]), times_about.button]), times_about.box, times
+			page.make("div", { class: "section_head" }, [page.make("h3", { class: "section_title" }, ["Set everything on this sheet"]), about.button]), about.box, buttons, status,
+			page.make("div", { class: "section_head" }, [page.make("h3", { class: "section_title" }, ["At rest after a clock edge"]), times_about.button]), times_about.box, times
 		]);
 		const table = page.make("div", { class: "test_rows levels_table", tabindex: '0', role: "region", "aria-label": "What each part runs as" }, []);
 		const box = page.make("div", { class: "sweep_box levels_box" }, [setup, table]);

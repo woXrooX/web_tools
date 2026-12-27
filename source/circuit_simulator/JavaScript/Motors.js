@@ -141,6 +141,7 @@ class Winding {
 		this.#value = value;
 		this.#slope = share + speed * this.share_slope(rotor.angle) * rotor.angle_slope;
 		this.#speed = speed;
+		if (engine.notes !== null) engine.notes.tell({ winding: this.#element.resistance, inductance: this.#element.inductance, current: current, flux: engine.integrated(this.state), resistance: engine.mode === "dc" ? 0 : engine.companion(this.#element.inductance), constant: rotor.constant, share: share, speed: speed, back: value });
 		engine.stamp(j, rotor.unknown, -this.#slope);
 		engine.stamp_rhs(j, value - this.#slope * speed);
 	}
@@ -236,6 +237,9 @@ class Rotor {
 	#accepted_angle = 0;
 	// How much it grew over the last accepted step.
 	#grown = 0;
+	// Those two at the time point before, and all that a solve moves while the last one is solved again (back, forth).
+	#earlier = { angle: 0, grown: 0 };
+	#held = null;
 	// J / k², in farads; the friction and the brake, the weight and the detent torque, over k, in amperes.
 	#capacitance = 0;
 	#friction = 0;
@@ -288,7 +292,7 @@ class Rotor {
 	}
 
 	setup(engine) {
-		this.unknown = engine.row(engine.add_node());
+		this.unknown = engine.row(engine.add_node("speed"));
 		this.state = engine.add_state("charge");
 		engine.reserve(this.unknown, this.unknown);
 	}
@@ -322,7 +326,9 @@ class Rotor {
 		const conductance = transient ? engine.integrate(this.state, this.#capacitance) : 0;
 		const rate = transient ? engine.state0[this.state + 1] : 0;
 		this.turn(engine);
-		if (this.#direction === 0 || (!transient && (this.adrift || this.pole_pairs))) {
+		const stands = this.#direction === 0 || (!transient && (this.adrift || this.pole_pairs));
+		if (stands) {
+			if (engine.notes !== null) engine.notes.tell({ state: "stands", constant: this.#element.constant, angle: this.angle, friction: this.#friction, torque: this.#drive(engine.solution, this.angle) });
 			engine.stamp(row, row, 1);
 			return;
 		}
@@ -343,6 +349,7 @@ class Rotor {
 		this.#slope = slope * this.angle_slope;
 		this.#speed = speed;
 		if (Math.abs(predicted - this.#torque) > engine.options.reltol * Math.max(Math.abs(predicted), Math.abs(this.#torque)) + engine.options.abstol) engine.unconverged = true;
+		if (engine.notes !== null) engine.notes.tell({ state: this.#direction > 0 ? "forwards" : "backwards", constant: this.#element.constant, speed: speed, angle: this.angle, capacitance: this.#capacitance, momentum: engine.integrated(this.state), torque: this.#torque, friction: this.#direction * this.#friction });
 
 		engine.stamp(row, row, conductance - this.#slope);
 		let known = (conductance - this.#slope) * speed - rate + this.#torque - this.#direction * this.#friction;
@@ -372,6 +379,7 @@ class Rotor {
 		this.angle = 0;
 		this.#accepted_angle = 0;
 		this.#grown = 0;
+		this.#earlier = { angle: 0, grown: 0 };
 	}
 
 	/*
@@ -428,6 +436,8 @@ class Rotor {
 	// A time point was accepted: the angle there, and whether it started, stopped or turned back, which makes it a breakpoint.
 	accept(engine) {
 		this.adrift = false;
+		this.#earlier.angle = this.#accepted_angle;
+		this.#earlier.grown = this.#grown;
 		this.#grown = this.angle - this.#accepted_angle;
 		this.#accepted_angle = this.angle;
 		if (!(this.#friction > 0)) return false;
@@ -436,6 +446,17 @@ class Rotor {
 		const changed = direction !== this.#direction;
 		this.#direction = direction;
 		return changed;
+	}
+
+	// While the last time point is solved once more (Engine.retrace), it is at the angle where that one began; then all is as it was.
+	back() {
+		this.#held = { angle: this.angle, angle_slope: this.angle_slope, accepted: this.#accepted_angle, grown: this.#grown, torque: this.#torque, currents: this.#currents.slice(), shares: this.#shares.slice(), speed: this.#speed, slope: this.#slope };
+		this.#accepted_angle = this.#earlier.angle;
+		this.#grown = this.#earlier.grown;
+	}
+
+	forth() {
+		({ angle: this.angle, angle_slope: this.angle_slope, accepted: this.#accepted_angle, grown: this.#grown, torque: this.#torque, currents: this.#currents, shares: this.#shares, speed: this.#speed, slope: this.#slope } = this.#held);
 	}
 
 	/*

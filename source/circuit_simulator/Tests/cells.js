@@ -577,7 +577,7 @@ function tests(lookup) {
 					sections = kinds(sheet, part.id, view);
 					const wrong = [];
 					for (const kind of Object.keys(sections))
-						if (!["selected", "live", "probes", "lead", "line", "fold"].includes(kind)) wrong.push(kind);
+						if (!["selected", "live", "probes", "lead", "explain", "line", "fold"].includes(kind)) wrong.push(kind);
 					checks.push(same("The panel of " + part.id + ": what would change it", wrong.join(", ") || "nothing", "nothing"));
 					const choices = [];
 					for (const choice of sections.probes ? sections.probes.choices : []) choices.push(choice.label);

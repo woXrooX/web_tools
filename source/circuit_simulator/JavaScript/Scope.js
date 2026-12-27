@@ -21,7 +21,7 @@
 	Input: a drag pans, in time or in values, whichever way it goes first; two fingers pinch and pan; the
 	wheel zooms time about the pointer (Shift: the values), and a sideways wheel pans it; a double click or tap, or 0,
 	returns to Live and autoscale. With the plot focused, the arrows pan, + and − zoom time, and Shift with ↑ and ↓
-	zooms the values.
+	zooms the values; a screen reader hears what then shows (roadmap step 9.7).
 	Cursors: two upright lines, A and B, at fixed places in the view (fractions of it), so they stay put while the
 	view rolls. Their handles are dragged, or moved by the arrows. The readout gives tA, tB, Δt, 1/Δt, and each
 	trace's value at A and at B, on its line, and their difference.
@@ -353,7 +353,6 @@ class Scope {
 	static #scene(traces, view, ranges, width, height, legend) {
 		const style = getComputedStyle(document.documentElement);
 		const token = (name) => style.getPropertyValue(name).trim();
-		const faint = token("--ink_faint");
 		const line = token("--line");
 		const soft = token("--ink_soft");
 		const items = [];
@@ -384,7 +383,7 @@ class Scope {
 			if (time < 0) continue;
 			const x = Math.round(x_of(time)) + 0.5;
 			items.push({ kind: "line", points: [[x, plot.top], [x, plot.bottom]], color: line, width: 1, dash: null, clip: false });
-			items.push({ kind: "text", x: x, y: plot.bottom + 5, text: Units.format(time, "second", digits), color: faint, align: "center", baseline: "top", weight: 400 });
+			items.push({ kind: "text", x: x, y: plot.bottom + 5, text: Units.format(time, "second", digits), color: soft, align: "center", baseline: "top", weight: 400 });
 		}
 
 		// The traces, the picked one last, on top.
@@ -593,15 +592,12 @@ class Scope {
 	static #update_controls(traces, view, ranges) {
 		const elements = this.#elements;
 		const span = view.end - view.start;
-		const set = (element, text) => {
-			if (element.textContent !== text) element.textContent = text;
-		};
 		const press = (element, on) => {
 			if (element.getAttribute("aria-pressed") !== String(on)) element.setAttribute("aria-pressed", String(on));
 		};
 		const states = { held: "held", rolling: "live", triggered: "triggered", free: "live, no trigger", waiting: "live, waiting for a trigger", armed: "live, armed" };
 		const state = this.follow ? states[view.state] : "held";
-		set(elements.window, Units.format(span, "second", 3) + " of circuit time, " + state + " · the solver's points, joined by straight lines");
+		LiveText.set(elements.window, Units.format(span, "second", 3) + " of circuit time, " + state + " · the solver's points, joined by straight lines");
 		press(elements.live, this.follow);
 		press(elements.auto, this.autoscale);
 		press(elements.cursors, this.cursors !== null);
@@ -615,7 +611,8 @@ class Scope {
 	static #update_legend(traces, ranges) {
 		const legend = this.#elements.legend;
 		const key = JSON.stringify(traces.map((trace) => [trace.id, trace.label, trace.color, trace.dash]));
-		if (key !== this.#legend_key) {
+		const made = key !== this.#legend_key;
+		if (made) {
 			this.#legend_key = key;
 			legend.replaceChildren();
 			for (const trace of traces) {
@@ -631,6 +628,7 @@ class Scope {
 				label.textContent = trace.label;
 				const range = document.createElement("span");
 				range.className = "trace_range";
+				range.setAttribute("aria-hidden", "true");
 				button.append(swatch, label, range);
 				button.addEventListener("click", () => this.#pick(trace.id));
 				legend.append(button);
@@ -647,8 +645,7 @@ class Scope {
 			const trace = traces.find((other) => other.id === id);
 			const range = ranges.get(id);
 			const text = range ? Units.format(range.low, trace.unit, 3) + " to " + Units.format(range.high, trace.unit, 3) : '';
-			const node = button.querySelector(".trace_range");
-			if (node.textContent !== text) node.textContent = text;
+			if (made || LiveText.due) LiveText.set(button.querySelector(".trace_range"), text);
 			const picked = id === this.picked;
 			if (button.getAttribute("aria-pressed") !== String(picked)) button.setAttribute("aria-pressed", String(picked));
 		}
@@ -666,9 +663,12 @@ class Scope {
 			const left = Math.round(x) + "px";
 			if (element.style.left !== left) element.style.left = left;
 			const time = view.start + this.cursors[key] * (view.end - view.start);
-			const text = key.toUpperCase() + " at " + Units.format(time, "second", 4);
-			if (element.getAttribute("aria-valuetext") !== text) element.setAttribute("aria-valuetext", text);
-			element.setAttribute("aria-valuenow", String(Math.round(this.cursors[key] * 1000) / 10));
+			const text = key.toUpperCase() + " at " + Units.words(Units.format(time, "second", 4));
+			const place = String(Math.round(this.cursors[key] * 1000) / 10);
+			// While the view rolls, its time changes with every frame: the handle that has the focus tells it only as it is moved, or a screen reader would never stop.
+			const rolls = this.follow && document.activeElement === element && element.getAttribute("aria-valuenow") === place;
+			if (!rolls && element.getAttribute("aria-valuetext") !== text) element.setAttribute("aria-valuetext", text);
+			if (element.getAttribute("aria-valuenow") !== place) element.setAttribute("aria-valuenow", place);
 		}
 		const readout = elements.readout;
 		readout.hidden = !on;
@@ -684,7 +684,8 @@ class Scope {
 		}
 		const key = rows.map((row) => row.length).join();
 		let table = readout.querySelector("table");
-		if (!table || table.dataset.key !== key) {
+		const made = !table || table.dataset.key !== key;
+		if (made) {
 			readout.replaceChildren();
 			const title = document.createElement("h3");
 			title.textContent = "Cursors";
@@ -703,13 +704,10 @@ class Scope {
 			inverse.className = "scope_status scope_inverse";
 			readout.append(title, table, inverse);
 		}
-		rows.forEach((row, number) => row.forEach((cell, index) => {
-			const node = table.rows[number].cells[index];
-			if (node.textContent !== cell) node.textContent = cell;
-		}));
-		const inverse = readout.querySelector(".scope_inverse");
-		const text = b === a ? "1/Δt: none, A and B are at one time" : "1/Δt " + Units.format(1 / Math.abs(b - a), "hertz", 4);
-		if (inverse.textContent !== text) inverse.textContent = text;
+		if (!made && !LiveText.due) return;
+		for (const [number, row] of rows.entries())
+			for (const [index, cell] of row.entries()) LiveText.set(table.rows[number].cells[index], cell);
+		LiveText.set(readout.querySelector(".scope_inverse"), b === a ? "1/Δt: none, A and B are at one time" : "1/Δt " + Units.format(1 / Math.abs(b - a), "hertz", 4));
 	}
 
 	/*
@@ -738,7 +736,8 @@ class Scope {
 				row.dataset.key = entry.key;
 				const name = document.createElement("span");
 				name.textContent = entry.label;
-				const value = document.createElement("output");
+				const value = document.createElement("span");
+				value.className = "shown_value";
 				const info = document.createElement("button");
 				info.type = "button";
 				info.className = "info";
@@ -774,15 +773,14 @@ class Scope {
 		const result = this.#measured.result;
 		const title = box.querySelector(".scope_measure_title");
 		const heading = picked.label + ", " + (cursors ? "from A to B" : "over the view") + ", " + Units.format(end - start, "second", 3);
-		if (title.textContent !== heading) title.textContent = heading;
+		LiveText.set(title, heading);
 		for (const row of box.querySelectorAll(".scope_measure")) {
 			const key = row.dataset.key;
 			const entry = Waveform.measurements.find((other_entry) => other_entry.key === key);
 			const value = key === "delay" ? this.#measured.delay : result ? result[key] : null;
 			const unit = key === "delay" ? "second" : entry.unit === "trace" ? picked.unit : entry.unit;
 			const text = value === null || value === undefined ? '–' : Units.readout(value, unit, 4);
-			const output = row.querySelector("output");
-			if (output.textContent !== text) output.textContent = text;
+			LiveText.set(row.querySelector(".shown_value"), text);
 		}
 	}
 
@@ -1183,5 +1181,22 @@ class Scope {
 		event.preventDefault();
 		event.stopPropagation();
 		this.#changed();
+		this.#tell_view(key === "ArrowUp" || key === "ArrowDown");
+	}
+
+	// What a key made the plot show, for a screen reader (roadmap step 9.7): the stretch of time, or after a key for the values the picked trace's range.
+	static #tell_view(values) {
+		Narrator.say(() => {
+			let picked = null;
+			for (const trace of this.#traces)
+				if (trace.id === this.picked) {
+					picked = trace;
+					break;
+				}
+			const range = picked ? this.ranges.get(picked.id) : null;
+			if (values && range) return picked.label + ", from " + Units.format(range.low, picked.unit, 3) + " to " + Units.format(range.high, picked.unit, 3) + '.';
+			const { start, end } = this.#view || this.#time_view();
+			return Units.format(end - start, "second", 3) + " of circuit time, " + (this.follow ? "live." : "from " + Units.format(start, "second", 4) + " to " + Units.format(end, "second", 4) + '.');
+		});
 	}
 }

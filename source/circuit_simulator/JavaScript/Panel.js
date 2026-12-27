@@ -10,7 +10,7 @@
 	3. its values (values; a net label's or power symbol's name, name; a note's text, text; a block's name, its memories and the values inside it, block,
 	   memory and inside, roadmap steps 6.1 and 7.3), and, when a breadboard is in use, the holes it is in (holes, roadmap step 5.1);
 	4. its probes (probes, roadmap step 3.1): a part's voltage, current and power, a wire's voltage; and a current
-	   probe's lead (lead); and for a part of two terminals, its I–V curve (trace, roadmap step 3.3), which the curve
+	   probe's lead (lead); how the solver finds what it reads (explain, roadmap step 9.5); and for a part of two terminals, its I–V curve (trace, roadmap step 3.3), which the curve
 	   tracer draws;
 	5. what can replace it (replace);
 	6. last, folded (fold): what it is. Its model, its level, the range each value can take (for a vendor part, the
@@ -49,6 +49,7 @@
 	  power or a wire's voltage: each choice { label, fields, matches }, fields the probe a press adds (Circuit.js's
 	  format, without its id), matches which probes on the board it stands for (choice_probes), a press taking them off.
 	- lead: { heading, probe, choices, info }: the lead a current probe clips on, each choice { terminal, label }.
+	- explain: { heading, info }: the button that opens the explanation of what is selected (roadmap step 9.5, ExplainView.js): of a part, or of the net of a wire, a named marker, a jumper, a strip or a probe (explained).
 	- trace: { heading, part, info }: the curve tracer's button for a part of two terminals (Curves.traceable).
 	- gate: { heading, part, info }: the gate measurements' button for an instance of a block with an input and an output (roadmap step 6.2, Gates.problem).
 	- level: { heading, part, block, choices, checks, lines, info }: the level that instance is simulated at (roadmap step 6.7, Levels.js), or a gate, which can run as its cell of transistors (step 7.6, GateCells.js) and has no
@@ -78,7 +79,10 @@ class Panel {
 	static fold_summary = "Model, level, valid range and source";
 
 	// The kinds of sections that a sheet shows on which nothing can be changed.
-	static #shown = ["selected", "live", "probes", "lead", "line", "fold"];
+	static #shown = ["selected", "live", "probes", "lead", "explain", "line", "fold"];
+
+	// What stands after the explanation's section: it comes after the readings, the values and the probes.
+	static #after_explanation = new Set(["trace", "gate", "level", "behavior", "vectors", "replace", "fold"]);
 
 	// The headings of the fold's ranges, and of a vendor part's ratings; the picker's details use the second too.
 	static ranges_heading = "The range each value can take";
@@ -122,6 +126,8 @@ class Panel {
 		group: "They turn and flip as a group, about their middle, with their wires attached, from the bar over them. Copy takes them with the wires between their parts.",
 		one_kind: "Select parts of one kind, as several resistors, to set their values together.",
 		momentary: "Hold the button on the board to press it.",
+		explain: "How the solver finds these numbers, at the bottom: the law that it follows now, with its numbers; what it adds to the circuit's equations; and each step of how they were solved, for a small circuit with all of its equations. It follows the selection and changes nothing in the circuit.",
+		explain_net: "How the solver finds this voltage, at the bottom: the currents of all parts on the net, which add up to 0; its equation; and each step of how that was solved, for a small circuit with all of its equations. It follows the selection and changes nothing in the circuit.",
 		trace: "Opens the curve tracer at the bottom: its current against its voltage, with the part alone, driven by a test source stepped through a series resistance, as a curve tracer drives it. It keeps its values and its temperature; Then can step the temperature for a curve at each.",
 		gate: "Measures it on a bench of its own at the bottom, with a source on each input and the supply and a capacitor on the output: its transfer curve, input thresholds, output levels, noise margins, delays, transition times, switching energy and input capacitance, each with its definition. The circuit runs on.",
 		three_ends: "Nets: of end 1, the wiper (2) and end 3. Across: end 3 minus end 1. Wiper: the wiper minus end 1. Into 1, 2 and 3: the current into each terminal; they add up to zero. Power: absorbed by the whole track.",
@@ -179,12 +185,31 @@ class Panel {
 		compiled: the compiled document (Circuit.compile), for the parts on a net, or null before the first compile.
 	*/
 	static describe(document, ids, compiled) {
-		const sections = this.#described(document, ids, compiled);
+		const sections = this.#with_explanation(this.#described(document, ids, compiled), this.explained(document, ids, compiled));
 		if (!document.fixed) return sections;
 		const shown = [];
 		for (const section of sections)
 			if (this.#shown.includes(section.kind)) shown.push(section);
 		return shown;
+	}
+
+	/*
+		What there is to explain of a selection (roadmap step 9.5, Explanation.js): { part }, a part's id; { net }, a grid point on a net, as its key; { node }, a node of the breadboard; or null for what has no equation, and for several items.
+		A probe is explained as what it reads: a net, the + one of two, or a part.
+	*/
+	static explained(document, ids, compiled) {
+		const selected = Array.from(ids);
+		if (selected.length !== 1) return null;
+		const [id] = selected;
+		for (const part of document.parts)
+			if (part.id === id) return Parts.types[part.type].marker ? { net: Circuit.key(...Parts.terminals(part)[0]) } : { part: id };
+		for (const wire of document.wires)
+			if (wire.id === id) return { net: Circuit.key(...wire.points[0]) };
+		for (const probe of document.probes)
+			if (probe.id === id) return probe.part ? { part: probe.part } : { net: (compiled ? Circuit.probe_key(compiled, probe.x, probe.y) : null) || Circuit.key(probe.x, probe.y) };
+		for (const jumper of document.jumpers)
+			if (jumper.id === id) return { node: this.#jumper_node(compiled, jumper) };
+		return id && Breadboard.strip_holes(document, id).length ? { node: "strip:" + id } : null;
 	}
 
 	// What a part's readings are, behind the ⓘ of its live section: its nets, and each reading's sign; an instrument's own words for its readings (roadmap step 3.2).
@@ -221,21 +246,25 @@ class Panel {
 		if (pins) return pins[index] + ", " + (index + 1);
 		if (Parts.offsets(part).length === 3) return ["End 1", "Wiper, 2", "End 3"][index];
 		if (definition.category === "diodes") return ["Anode, 1", "Cathode, 2"][index];
-		if (part.type === "behavioral") return part.values.output === "voltage" ? ["+ end, 1", "− end, 2"][index] : ["In, 1", "Out, 2"][index];
-		if (part.type.endsWith("_voltage") || part.type.startsWith("battery_") || part.type === "bench_supply") return ["+ end, 1", "− end, 2"][index];
+		if (this.#has_plus(part)) return ["+ end, 1", "− end, 2"][index];
+		if (part.type === "behavioral" || part.type === "dc_current") return ["In, 1", "Out, 2"][index];
 		if (part.type === "multimeter") return ["+ input, 1", "COM, 2"][index];
 		if (part.type === "function_generator") return ["Output, 1", "Shield, 2"][index];
 		return "End " + (index + 1);
 	}
 
+	// A type's label within a line: its first letter small, unless an abbreviation begins it, as in DC motor.
+	static in_a_line(label) {
+		return /^[A-Z][a-z]/.test(label) ? label.charAt(0).toLowerCase() + label.slice(1) : label;
+	}
+
 	// How the first terminal of a two-terminal part is called in its readings' explanation.
 	static first_terminal(part) {
 		if (Parts.types[part.type].category === "diodes") return "the anode";
-		if (part.type === "behavioral") return part.values.output === "voltage" ? "the + end" : "the end the current enters";
-		if (part.type.endsWith("_voltage") || part.type.startsWith("battery_") || part.type === "bench_supply") return "the + end";
+		if (this.#has_plus(part)) return "the + end";
+		if (part.type === "behavioral" || part.type === "dc_current") return "the end the current enters";
 		if (part.type === "multimeter") return "the + input";
 		if (part.type === "function_generator") return "the output";
-		if (part.type === "dc_current") return "the end the current enters";
 		return "the end that is on the left before rotating and flipping";
 	}
 
@@ -283,6 +312,27 @@ class Panel {
 
 	/////////// Helpers
 
+	// Whether the first of a part's two ends is its + end: a voltage source, a battery, a bench supply, an electrolytic capacitor.
+	static #has_plus(part) {
+		if (part.type === "behavioral") return part.values.output === "voltage";
+		return part.type.endsWith("_voltage") || part.type.startsWith("battery_") || part.type === "bench_supply" || part.type === "capacitor_electrolytic";
+	}
+
+	// The sections with that of the explanation in its place among them (#after_explanation); chosen: explained's.
+	static #with_explanation(sections, chosen) {
+		if (!chosen) return sections;
+		const list = [];
+		let own = { kind: "explain", heading: "Explanation", info: { key: "explain", label: "explanations", text: chosen.part ? this.#texts.explain : this.#texts.explain_net } };
+		for (const section of sections) {
+			if (own && this.#after_explanation.has(section.kind)) {
+				list.push(own);
+				own = null;
+			}
+			list.push(section);
+		}
+		return own ? list.concat(own) : list;
+	}
+
 	// The sections of a selection, on any sheet (describe).
 	static #described(document, ids, compiled) {
 		const selected = Array.from(ids);
@@ -301,11 +351,6 @@ class Panel {
 		for (const jumper of document.jumpers)
 			if (jumper.id === id) return this.#jumper(document, compiled, jumper);
 		return id && Breadboard.strip_holes(document, id).length ? this.#strip(document, compiled, id) : [];
-	}
-
-	// A type's label within a line: its first letter small, unless an abbreviation begins it, as in DC motor.
-	static #in_a_line(label) {
-		return /^[A-Z][a-z]/.test(label) ? label.charAt(0).toLowerCase() + label.slice(1) : label;
 	}
 
 	// The parts with an end on a net, by its group (Circuit.compile's group_of), as parts_on lists them.
@@ -621,7 +666,7 @@ class Panel {
 			return [{ kind: "live", heading: "Live", rows: rows, part: null, info: info(this.#texts.probe) }];
 		}
 		const part = document.parts.find((item) => item.id === probe.part);
-		rows.push({ label: "Part", read: { text: probe.part + (part ? ", " + this.#in_a_line(Parts.types[part.type].label) : '') } });
+		rows.push({ label: "Part", read: { text: probe.part + (part ? ", " + this.in_a_line(Parts.types[part.type].label) : '') } });
 		const sections = [{ kind: "live", heading: "Live", rows: rows, part: null, info: info(this.#texts["probe_" + kind]) }];
 		if (kind === "current" && part) sections.push({ kind: "lead", heading: "Clips on", probe: probe, choices: Parts.terminals(part).map((end, index) => ({ terminal: index + 1, label: this.lead_name(part, index) })), info: null });
 		return sections;

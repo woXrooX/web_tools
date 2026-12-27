@@ -16,6 +16,8 @@
 	still. The readout gives their times, Δt, 1/Δt and each signal's values there. Under it is what the picked signal does over the view, or between the cursors
 	(Signals.measure), each with its definition behind an ⓘ.
 
+	A screen reader hears what a key or a button did there (roadmap step 9.7): the picked signal and its value, the change that the view went to, or the stretch of time that shows.
+
 	App.js gives the rows each frame: [{ id, label, color }].
 */
 class Analyzer {
@@ -323,7 +325,7 @@ class Analyzer {
 			let text = Units.format(time, "second", digits);
 			if (digits > 6 && base !== null) text = '+' + Units.format(Math.round((time - base) / step) * step, "second", 4);
 			if (base === null) base = time;
-			context.fillStyle = colors.ink_faint;
+			context.fillStyle = colors.ink_soft;
 			// The first, in full, may be long: it starts at its line.
 			context.textAlign = digits > 6 && time === base ? "left" : "center";
 			context.fillText(text, context.textAlign === "left" ? Math.max(4, x - 24) : x, plot.bottom + 11);
@@ -517,14 +519,10 @@ class Analyzer {
 		this.#measured = { at: now, result: result, start: start, end: end, glitches: glitches, next: this.#next_glitch(view) };
 	}
 
-	static #set(element, text) {
-		if (element.textContent !== text) element.textContent = text;
-	}
-
 	static #update(view) {
 		const elements = this.#elements;
 		const span = view.end - view.start;
-		this.#set(elements.window, this.#problem || Units.format(span, "second", 3) + " of circuit time, " + (this.follow ? "live" : "held") + " · every change at its exact time");
+		LiveText.set(elements.window, this.#problem || Units.format(span, "second", 3) + " of circuit time, " + (this.follow ? "live" : "held") + " · every change at its exact time");
 		elements.window.classList.toggle("problem", Boolean(this.#problem));
 		for (const [element, on] of [[elements.live, this.follow], [elements.cursors, this.cursors !== null]])
 			if (element.getAttribute("aria-pressed") !== String(on)) element.setAttribute("aria-pressed", String(on));
@@ -560,7 +558,7 @@ class Analyzer {
 				else text += to === null ? " all the time that is kept." : " until " + at(to) + '.';
 			}
 		}
-		this.#set(this.#elements.pulse, text);
+		LiveText.set(this.#elements.pulse, text);
 	}
 
 	// The cursors' handles over the plot, those in view, and their readout: times, Δt, 1/Δt, and every signal's values at both.
@@ -574,7 +572,7 @@ class Analyzer {
 			if (element.hidden) continue;
 			const left = Math.round(plot.left + fraction * (plot.right - plot.left)) + "px";
 			if (element.style.left !== left) element.style.left = left;
-			const text = key.toUpperCase() + " at " + Units.format(cursors[key], "second", 6);
+			const text = key.toUpperCase() + " at " + Units.words(Units.format(cursors[key], "second", 6));
 			if (element.getAttribute("aria-valuetext") !== text) element.setAttribute("aria-valuetext", text);
 			element.setAttribute("aria-valuenow", String(Math.round(fraction * 1000) / 10));
 		}
@@ -613,8 +611,8 @@ class Analyzer {
 			readout.append(title, table, inverse);
 		}
 		for (const [number, row] of rows.entries())
-			for (const [index, text] of row.entries()) this.#set(table.rows[number].cells[index], text);
-		this.#set(readout.querySelector(".scope_inverse"), a === b ? "1/Δt: none, A and B are at one time" : "1/Δt " + Units.format(1 / Math.abs(b - a), "hertz", 4));
+			for (const [index, text] of row.entries()) LiveText.set(table.rows[number].cells[index], text);
+		LiveText.set(readout.querySelector(".scope_inverse"), a === b ? "1/Δt: none, A and B are at one time" : "1/Δt " + Units.format(1 / Math.abs(b - a), "hertz", 4));
 	}
 
 	// The picked signal's measurements, written where their text changed.
@@ -628,7 +626,7 @@ class Analyzer {
 		const { result, start, end } = this.#measured;
 		if (label === null || !result) return;
 		if (!box.childNodes.length) this.#build_measurements(box);
-		this.#set(box.querySelector(".scope_measure_title"), label + ", " + (this.cursors ? "from A to B" : "over the view") + ", " + Units.format(end - start, "second", 3));
+		LiveText.set(box.querySelector(".scope_measure_title"), label + ", " + (this.cursors ? "from A to B" : "over the view") + ", " + Units.format(end - start, "second", 3));
 		for (const row of box.querySelectorAll(".scope_measure")) {
 			for (const { key, unit } of this.measurements) {
 				if (key !== row.dataset.key) continue;
@@ -636,7 +634,7 @@ class Analyzer {
 				let text = '–';
 				if (value !== null) text = unit === null ? String(value) : Units.readout(value, unit, 4);
 				if (key === "glitches" && value >= Signals.most_glitches) text = Signals.most_glitches + " or more";
-				this.#set(row.querySelector("output"), text);
+				LiveText.set(row.querySelector(".shown_value"), text);
 			}
 		}
 		this.#elements.glitch.disabled = this.#measured.next === null;
@@ -668,7 +666,9 @@ class Analyzer {
 				explain.hidden = !explain.hidden;
 				info.setAttribute("aria-expanded", String(!explain.hidden));
 			});
-			row.append(name, document.createElement("output"), info);
+			const value = document.createElement("span");
+			value.className = "shown_value";
+			row.append(name, value, info);
 			box.append(row, explain);
 		}
 	}
@@ -727,6 +727,7 @@ class Analyzer {
 		const signal = this.signals.get(this.picked);
 		const time = signal ? this.#next(signal, view, way) : null;
 		if (time !== null) this.#center(time, view.end - view.start);
+		this.#tell_change(signal, time, way);
 	}
 
 	// The first glitch of the picked signal after the middle of a view, or else the first of all that are kept; or null.
@@ -745,7 +746,48 @@ class Analyzer {
 	static #show_glitch() {
 		const view = this.#view || this.#time_view();
 		const glitch = this.#next_glitch(view);
-		if (glitch) this.#center((glitch.from + glitch.to) / 2, Math.min(view.end - view.start, 20 * (glitch.to - glitch.from)));
+		if (!glitch) return;
+		this.#center((glitch.from + glitch.to) / 2, Math.min(view.end - view.start, 20 * (glitch.to - glitch.from)));
+		Narrator.say("A glitch of " + this.#label() + ", " + Units.format(glitch.to - glitch.from, "second", 3) + " long, at " + Units.format(glitch.from, "second", 6) + '.');
+	}
+
+	// ---- what is said (roadmap step 9.7) ----
+
+	// The picked signal's name.
+	static #label() {
+		for (const { id, label } of this.#rows)
+			if (id === this.picked) return label;
+		return '';
+	}
+
+	// The signal that a key picked: its place in the list, and its value at the end of what shows.
+	static #tell_picked() {
+		Narrator.say(() => {
+			const { end } = this.#view || this.#time_view();
+			const signal = this.signals.get(this.picked);
+			const value = signal ? Signals.value(signal, end) : null;
+			return this.#label() + ", " + (this.#place_picked() + 1) + " of " + this.#rows.length + ". " + (value === null ? "No value yet." : Signals.text(value) + " at the end of the view.");
+		});
+	}
+
+	// The change that ‹ or › went to, or that there is none that way.
+	static #tell_change(signal, time, way) {
+		if (!signal) return;
+		const name = this.#label();
+		if (time === null) {
+			Narrator.say(name + ": no change " + (way < 0 ? "before that is kept." : "after this one yet."));
+			return;
+		}
+		const index = Signals.index(signal, time);
+		Narrator.say(name + " from " + Signals.text(signal.values[index - 1]) + " to " + Signals.text(signal.values[index]) + " at " + Units.format(time, "second", 6) + '.');
+	}
+
+	// The stretch of time that a key made show.
+	static #tell_view() {
+		Narrator.say(() => {
+			const { start, end } = this.#view || this.#time_view();
+			return Units.format(end - start, "second", 3) + " of circuit time, " + (this.follow ? "live." : "from " + Units.format(start, "second", 4) + " to " + Units.format(end, "second", 4) + '.');
+		});
 	}
 
 	// The time nearest to x at which a signal changes, within #snap pixels, the picked one's first; else x's own.
@@ -808,7 +850,7 @@ class Analyzer {
 			element.addEventListener("keydown", (event) => {
 				if (event.key !== "Enter") return;
 				event.preventDefault();
-				element.blur();
+				Focus.leave(element);
 			});
 		}
 		// Export's choices, as the scope's.
@@ -1016,6 +1058,8 @@ class Analyzer {
 		event.preventDefault();
 		event.stopPropagation();
 		this.#changed();
+		if (key === "ArrowUp" || key === "ArrowDown") this.#tell_picked();
+		else if (key !== ',' && key !== '.') this.#tell_view();
 	}
 
 	static #place_picked() {

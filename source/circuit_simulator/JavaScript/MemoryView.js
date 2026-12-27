@@ -177,7 +177,8 @@ class MemoryView {
 			keep: page.button("Keep as it is now", () => this.#keep(), "What is in it now is what it holds when the power comes on"),
 			clear: page.button("Clear", () => this.#clear())
 		};
-		const status = page.make('p', { class: "sweep_status", role: "status" }, []);
+		// No live region: how many of its words have changed goes on while the circuit runs.
+		const status = page.make('p', { class: "sweep_status" }, []);
 		const field = page.make("input", { class: "memory_field", type: "text", autocomplete: "off", autocapitalize: "characters", autocorrect: "off", spellcheck: "false", enterkeyhint: "next", hidden: '' }, []);
 		this.#bind_field(field);
 		const rows = page.make("div", { class: "memory_rows", role: "rowgroup" }, []);
@@ -343,7 +344,12 @@ class MemoryView {
 			if (!event.data || event.isComposing || /[0-9a-f]/i.test(event.data)) return;
 			if (!/^x$/i.test(event.data) || field.value !== '0') event.preventDefault();
 		});
-		field.addEventListener("input", () => {
+		field.addEventListener("input", (event) => {
+			// The browser's own undo, from its menu or a gesture, puts a text back that belongs to another word.
+			if (event.inputType && event.inputType.startsWith("history")) {
+				this.#drop(true);
+				return;
+			}
 			const text = field.value.replace(/^0x/i, '').replace(/[^0-9a-f]/gi, '').toUpperCase();
 			if (field.value !== text) field.value = text;
 			this.#typed = true;
@@ -361,16 +367,18 @@ class MemoryView {
 				if (this.#commit()) this.#move(steps[event.key]);
 				return;
 			}
-			if (event.key !== "Escape") return;
-			event.preventDefault();
-			if (!this.#typed) {
-				field.blur();
+			// What is being typed is dropped; else undo and redo are the circuit's: they take back the words set.
+			const key = Keys.of(event);
+			if (all && (key === 'z' || key === 'y')) {
+				event.preventDefault();
+				if (this.#typed) this.#drop();
+				else this.#step_back(key === 'y' || event.shiftKey);
 				return;
 			}
-			this.#typed = false;
-			this.#mark_field(false);
-			this.#show_field();
-			field.select();
+			if (event.key !== "Escape") return;
+			event.preventDefault();
+			if (this.#typed) this.#drop();
+			else Focus.leave(field);
 		});
 		field.addEventListener("paste", (event) => {
 			const text = event.clipboardData ? event.clipboardData.getData("text") : '';
@@ -381,18 +389,49 @@ class MemoryView {
 		field.addEventListener("blur", () => this.#leave());
 	}
 
+	// What is typed and not set goes: the field has its word's again. changed: whether its text is not what was last put there.
+	static #drop(changed = false) {
+		const { field } = this.#elements;
+		this.#typed = false;
+		this.#mark_field(false);
+		if (changed) field.value = '';
+		this.#show_field();
+		field.select();
+	}
+
+	// Undo, or with again redo, of the circuit's last change, from the field, which stays where it is; and what that did to the words, said.
+	static #step_back(again) {
+		const before = this.#held;
+		if (!(again ? this.#page.redo() : this.#page.undo()) || !this.#held) return;
+		const changed = [];
+		for (let word = 0; word < this.#held.values.length; word++)
+			if (this.#held.values[word] !== before.values[word] || this.#held.known[word] !== before.known[word]) changed.push(word);
+		const [word] = changed;
+		Narrator.say(changed.length === 1 ? this.#address(word) + ": " + this.#text(word) + '.' : changed.length ? changed.length + " words changed." : (again ? "Done again" : "Undone") + ", outside of this memory.", "change");
+	}
+
+	// A word's address, in hexadecimal.
+	static #address(word) {
+		return Memories.hex(word, Memories.address_digits(this.#shape.words));
+	}
+
 	// Sets what is typed, takes the field to a word and gives it the focus.
 	static #pick(word) {
 		const { field } = this.#elements;
 		if (!this.#commit()) return;
+		const before = document.activeElement === field ? this.#picked : null;
 		this.#picked = Math.max(0, Math.min(this.#shape.words - 1, word));
 		this.#reveal(this.#picked);
 		field.hidden = false;
-		field.setAttribute("aria-label", "Word at address " + Memories.hex(this.#picked, Memories.address_digits(this.#shape.words)));
+		field.setAttribute("aria-label", "Word at address " + this.#address(this.#picked));
 		this.#place_field();
 		this.#show_field();
 		field.focus({ preventScroll: true });
 		field.select();
+		// The same field at another word: the focus did not move, so a screen reader is told (roadmap step 9.7). At the last word a running circuit has not taken what was typed yet, so the field may still show what was there before.
+		if (before === null) return;
+		if (before === this.#picked && word !== before) Narrator.say(word > before ? "This is the last word." : "This is the first word.");
+		else Narrator.say(this.#address(this.#picked) + ": " + (field.value || "nothing given") + '.');
 	}
 
 	static #move(step) {
@@ -454,7 +493,7 @@ class MemoryView {
 
 	// Several words as text from the picked one on, as Memories.js reads them, so also with addresses of their own.
 	static #paste(text) {
-		const read = Memories.read(Memories.hex(this.#picked, Memories.address_digits(this.#shape.words)) + ": " + text.trim(), this.#shape);
+		const read = Memories.read(this.#address(this.#picked) + ": " + text.trim(), this.#shape);
 		if (read.problem) {
 			this.#page.toast("Nothing was pasted. " + read.problem);
 			return;
@@ -556,7 +595,7 @@ class MemoryView {
 		}
 		if (status.textContent !== text) status.textContent = text;
 		const [reading] = live ? live.reading : [];
-		const label = live ? reading === undefined ? "Reads nothing now" : "Reads " + Memories.hex(reading, Memories.address_digits(this.#shape.words)) + " now" : '';
+		const label = live ? reading === undefined ? "Reads nothing now" : "Reads " + this.#address(reading) + " now" : '';
 		if (now.textContent !== label) now.textContent = label;
 		now.hidden = !live;
 		now.disabled = reading === undefined;

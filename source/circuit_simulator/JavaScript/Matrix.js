@@ -111,6 +111,15 @@ class Matrix {
 		return null;
 	}
 
+	// As Sparse has them: a dense matrix keeps no pivots from one solve to the next.
+	keep() {
+		return { factors: this.factors };
+	}
+
+	restore({ factors }) {
+		this.factors = factors;
+	}
+
 	// The counts Sparse.stats gives, where a dense matrix has them: it stores every entry, in one block.
 	get stats() {
 		return { nonzeros: null, factor_nonzeros: null, fill_ins: null, blocks: 1, largest_block: this.size, factors: this.factors, refactors: 0 };

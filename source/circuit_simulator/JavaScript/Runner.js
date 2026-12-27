@@ -144,7 +144,8 @@ class Runner {
 		step of making a gate's timing tables (roadmap step 6.4, GateTiming.run), "levels", one run of a check of a block's levels
 		(roadmap step 6.7, LevelTest.run), "vectors", a stretch of its test vectors (roadmap step 6.8, LevelTest.play), "ac", a frequency
 		response (roadmap step 8.1, SmallSignal.run), "noise" (roadmap step 8.4, Noise.run), or "run", one piece of a run in time (roadmap
-		steps 8.2 and 8.3, Recording.js). Resolves to its result, or rejects with an error.
+		steps 8.2 and 8.3, Recording.js). One job has no circuit of its own and asks the one that runs: "explain", how it found its last time step (roadmap step 9.5, SolveNotes.explain).
+		Resolves to its result, or rejects with an error.
 	*/
 	static run(job, plan) {
 		const id = ++this.#job_count;

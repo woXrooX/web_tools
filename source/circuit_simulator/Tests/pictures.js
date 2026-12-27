@@ -6,13 +6,13 @@
 	- Every example's schematic and breadboard, and the insides of its blocks: the SVG has what the PNG has, on dark and on white.
 	- Circuits that run, with voltage colours, dots, readings, probes and what is past its rating.
 	- What shows now against the view's own drawing on the screen, with the edges that controls cover.
-	- The colours on white, by the contrast that WCAG 2 defines.
+	- The colours on the screen's ground and on white, by the contrast that WCAG 2 defines (contrast.js).
 	- The parts list against the parts of the compiled circuit, and that each drawing fits its paper.
 */
-const file_system = require("node:fs");
 const path = require("node:path");
 const loader = require(path.join(__dirname, "load.js"));
 const { Canvas, read, points_of, difference } = require(path.join(__dirname, "canvas.js"));
+const { contrast, channels_of, mixed, read_tokens } = require(path.join(__dirname, "contrast.js"));
 
 // The tests, given lookup (load.js) after the engine and circuit files are loaded.
 function tests(lookup) {
@@ -28,8 +28,7 @@ function tests(lookup) {
 	} });
 
 	// The site's colours and fonts, from its own style sheet.
-	const tokens = {};
-	for (const [, name, value] of file_system.readFileSync(path.join(__dirname, "..", "..", "..", "styles", "core.css"), "utf8").matchAll(/^\s*--(\w+):\s*([^;]+);/gm)) tokens[name] = value;
+	const tokens = read_tokens();
 	const trace_colors = [tokens.ink, tokens.syntax_string, tokens.syntax_number, tokens.syntax_literal];
 
 	/*
@@ -197,20 +196,6 @@ function tests(lookup) {
 
 	// ---- colours ----
 
-	// The contrast of two colours, [red, green, blue], as WCAG 2 defines it.
-	const luminance = (channels) => {
-		let sum = 0;
-		for (const [index, weight] of [0.2126, 0.7152, 0.0722].entries()) {
-			const share = channels[index] / 255;
-			sum += weight * (share <= 0.04045 ? share / 12.92 : ((share + 0.055) / 1.055) ** 2.4);
-		}
-		return sum;
-	};
-	const contrast = (one, other) => {
-		const [first, second] = [luminance(one), luminance(other)];
-		return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
-	};
-	const channels_of = (hex) => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
 	// What is behind a text: the colour of the last fill before it that its first letter is on.
 	const ground_of = (notes, index) => {
 		const [x, y] = notes[index].at;
@@ -335,15 +320,36 @@ function tests(lookup) {
 					if (note.kind !== "text") continue;
 					letters++;
 					const behind = ground_of(notes, index);
-					const [red, green, blue, alpha] = note.paint.color;
-					const own = [red, green, blue];
-					for (let channel = 0; channel < 3; channel++) own[channel] = own[channel] * alpha + behind[channel] * (1 - alpha);
-					const ratio = contrast(own, behind);
+					const ratio = contrast(mixed(note.paint.color, behind, note.paint.color[3]), behind);
 					if (ratio < least) [least, faintest] = [ratio, id + ": " + note.text];
 				}
 			}
 			check.above("Texts", letters, 1000);
 			check.that("The faintest, " + faintest + ", " + least.toFixed(2) + " to 1", least >= 4.5);
+		}),
+
+		test("pictures_dark", "The colours on the screen", "Every letter of every example as the screen shows it, on the schematic and on the breadboard, where an IC's name is on its black package and a hole's number on white plastic: 4.5 to 1 at least from what is behind it, as WCAG 2.2 asks of text. What a display of logic shows in place of a value, before there is one, tells what kind it is, as the rest of its symbol does: 3 to 1.", async (check) => {
+			const signs = ['1', "0x…", "123…", "0b…"];
+			const faint = channels_of(tokens.ink_faint).join();
+			const least = { text: { ratio: Infinity, where: '' }, sign: { ratio: Infinity, where: '' } };
+			let letters = 0;
+			for (const { id } of circuit.examples) {
+				const { document, compiled } = opened(id);
+				for (const view of views_of(document)) {
+					const { notes } = read(pictures.svg(pictures.make(view, scene_of(view, document, compiled), { light: false })));
+					for (const [index, note] of notes.entries()) {
+						if (note.kind !== "text") continue;
+						letters++;
+						const behind = ground_of(notes, index);
+						const ratio = contrast(mixed(note.paint.color, behind, note.paint.color[3]), behind);
+						const kind = note.paint.color.slice(0, 3).join() === faint && signs.includes(note.text) ? "sign" : "text";
+						if (ratio < least[kind].ratio) least[kind] = { ratio: ratio, where: id + ", " + view + ": " + note.text };
+					}
+				}
+			}
+			check.above("Texts", letters, 5000);
+			check.that("The faintest, " + least.text.where + ", " + least.text.ratio.toFixed(2) + " to 1", least.text.ratio >= 4.5);
+			check.that("In place of a value, " + least.sign.where + ", " + least.sign.ratio.toFixed(2) + " to 1", least.sign.ratio >= 3 && least.sign.ratio < Infinity);
 		}),
 
 		test("pictures_calls", "Every way to draw", "One drawing with all that the file's canvas takes, also what no example asks for: arcs in both directions, in turned and mirrored frames, clips inside clips, scaled dashes, texts at every place and baseline.", (check) => {
