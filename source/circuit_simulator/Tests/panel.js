@@ -62,7 +62,7 @@ function tests(lookup) {
 	const describe = (document, ids) => panel.describe(document, new Set(ids), circuit.compile(document));
 	const kinds = (sections) => sections.map((section) => section.kind).join(", ");
 	// Where each kind of section may come, in the panel's order; a panel's ranks never go down.
-	const rank = { damage: 0, selected: 0, live: 0, facts: 0, values: 1, name: 1, text: 1, line: 1, holes: 1, probes: 1, lead: 1, trace: 1, block: 1, gate: 1, level: 1, behavior: 1, vectors: 1, memory: 1, inside: 1, replace: 2, fold: 3 };
+	const rank = { damage: 0, selected: 0, live: 0, facts: 0, netlist: 1, values: 1, name: 1, text: 1, line: 1, holes: 1, probes: 1, lead: 1, trace: 1, block: 1, gate: 1, level: 1, behavior: 1, vectors: 1, memory: 1, inside: 1, replace: 2, fold: 3 };
 	const ordered = (sections) => sections.every((section, index) => index === 0 || rank[sections[index - 1].kind] <= rank[section.kind]);
 
 	/*
@@ -73,7 +73,7 @@ function tests(lookup) {
 		const found = [];
 		for (const section of sections) {
 			if (section.kind === "line") found.push({ text: section.text, reach: "shown" });
-			if (section.info) found.push({ text: section.info.text, reach: "info", beside: section.kind });
+			if (section.info) found.push({ text: section.info.text, reach: "info", beside: section.kind === "netlist" ? "field " + section.field.key : section.kind });
 			if (section.kind === "values") {
 				if (section.state && section.state.line) found.push({ text: section.state.line, reach: "shown" });
 				for (const item of section.fields) {
@@ -125,6 +125,8 @@ function tests(lookup) {
 	// Every setting of a type's choices that no other choice decides (fields with choices and without when), as values to set: one, {}, for a type with none.
 	const settings = (type) => {
 		let list = [{}];
+		// A SPICE netlist's own values follow what is in its text (roadmap step 9.1): one with a second subcircuit has a choice.
+		if (type === "spice_netlist") list = [{}, { netlist: ".subckt A IN OUT R=1k\nR1 IN OUT {R}\n.ends\n.subckt B IN OUT\nR1 IN OUT 1k\n.ends" }];
 		for (const field of parts.types[type].values) {
 			if (!field.choices || field.when) continue;
 			list = list.flatMap((values) => field.choices.map((choice) => Object.assign({}, values, { [field.key]: choice.value })));
@@ -144,7 +146,7 @@ function tests(lookup) {
 					const document = board([type]);
 					const part = document.parts[0];
 					const sections = describe(document, [part.id]);
-					const expected = definition.named ? "live, name, " + (definition.values.length ? "values, " : '') + "replace, fold" : definition.marker ? "replace, fold" : ["damage", "live"].concat(definition.values.length || definition.state ? ["values"] : [], ["probes"], definition.terminals.length === 2 && !definition.expression ? ["trace"] : [], cells.has(part) ? ["level"] : [], library.replacements(type).length ? ["replace"] : [], ["fold"]).join(", ");
+					const expected = definition.named ? "live, name, " + (definition.values.length ? "values, " : '') + "replace, fold" : definition.marker ? "replace, fold" : ["damage", "live"].concat(type === "spice_netlist" ? ["netlist"] : [], definition.values.length || definition.state ? ["values"] : [], ["probes"], definition.terminals.length === 2 && !definition.expression ? ["trace"] : [], cells.has(part) ? ["level"] : [], library.replacements(type).length ? ["replace"] : [], ["fold"]).join(", ");
 					const live = sections.find((section) => section.kind === "live");
 					const rows = live ? live.rows.map((row) => row.label).join(", ") : "none";
 					const expected_rows = definition.named ? "Voltage, Net, Parts on it" : definition.marker ? "none" : parts.live_rows(part).map((row) => row.label).concat(["Nets"]).join(", ");

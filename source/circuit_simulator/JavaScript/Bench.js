@@ -41,7 +41,7 @@ class Bench extends Camera {
 	static #value_zoom = 1.15;
 	// Screen pixels: the least distance between two leads of a part for each to have a handle of its own.
 	static #handle_gap = 18;
-	// The drawing of each type of board, made once: Map(type -> { bevels, holes: Path2D, strips: Map(strip's key -> its box) }), in holes.
+	// The drawing of each type of board, made once, in holes: Map(type -> { bevels, holes, strips: Map(strip's key -> its box) }). The first two are shapes for #fill_shape: { data, path }.
 	static #drawings = new Map();
 
 
@@ -84,7 +84,8 @@ class Bench extends Camera {
 		flows: Breadboard.flows', or null;
 		overloads: Breadboard.overloads', what is past a rating of the board now, or null;
 		net: { group, dashed, strip, at, text } or null: the touched net's root, its name among the dashed lines, the strip touched, or null, and where its label goes, or null;
-		strip: the selected strip, or null; legend: whether the voltage scale's legend shows here: beside the schematic, it has it.
+		strip: the selected strip, or null; legend: whether the voltage scale's legend shows here: beside the schematic, it has it; still:
+		whether nobody can move the parts, in a picture or a page that only shows the circuit.
 		preview: Builder.js's: { ghost: a part with a place, targets: [{ at, hole, taken, named }], jumper: { from, to, color }, marquee,
 		cursor, between, clip }, each optional.
 	*/
@@ -130,7 +131,7 @@ class Bench extends Camera {
 			if (spots.has(part.id) && Packages.of(part).mount === "flag") this.#draw_flag(context, part, spots.get(part.id), selection.has(part.id) || scene.hover === part.id, 1);
 		if (preview.ghost && Packages.of(preview.ghost).mount === "flag") this.#draw_flag(context, preview.ghost, Breadboard.spot(preview.ghost), true, 0.8);
 		for (const state of states) this.#draw_caption(context, document, state, scene);
-		this.#draw_tray(context, document, wiring);
+		this.#draw_tray(context, document, wiring, scene.still);
 		for (const mistake of (wiring.mistakes || []).concat(scene.overloads || [])) this.#draw_places(context, mistake.places);
 		this.draw_probes(context, scene, (probe) => this.probe_place(document, scene.compiled, wiring, probe));
 		for (const state of states) {
@@ -569,9 +570,9 @@ class Bench extends Camera {
 		}
 		this.#draw_rails(context, type);
 		context.fillStyle = this.#plastic.bevel;
-		context.fill(drawing.bevels);
+		this.#fill_shape(context, drawing.bevels);
 		context.fillStyle = this.#plastic.hole;
-		context.fill(drawing.holes);
+		this.#fill_shape(context, drawing.holes);
 		this.#draw_print(context, type, box);
 		this.use_world(context);
 	}
@@ -625,10 +626,11 @@ class Bench extends Camera {
 	// A type's holes and strips, for drawing them (#drawings).
 	static #drawing(key) {
 		if (this.#drawings.has(key)) return this.#drawings.get(key);
-		const drawing = { bevels: new Path2D(), holes: new Path2D(), strips: new Map() };
+		const drawing = { bevels: { data: '', path: null }, holes: { data: '', path: null }, strips: new Map() };
+		const square = ({ x, y }, half) => `M${(x - half).toFixed(2)} ${(y - half).toFixed(2)}h${2 * half}v${2 * half}h${-2 * half}z`;
 		for (const hole of Breadboard.holes(key)) {
-			drawing.bevels.rect(hole.x - 0.25, hole.y - 0.25, 0.5, 0.5);
-			drawing.holes.rect(hole.x - 0.16, hole.y - 0.16, 0.32, 0.32);
+			drawing.bevels.data += square(hole, 0.25);
+			drawing.holes.data += square(hole, 0.16);
 			if (!drawing.strips.has(hole.strip)) drawing.strips.set(hole.strip, { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity });
 			const area = drawing.strips.get(hole.strip);
 			area.left = Math.min(area.left, hole.x - 0.42);
@@ -638,6 +640,16 @@ class Bench extends Camera {
 		}
 		this.#drawings.set(key, drawing);
 		return drawing;
+	}
+
+	// Fills a shape that comes often, { data: its path as SVG writes it, path: the same for a canvas, made when it is first drawn }.
+	static #fill_shape(context, shape) {
+		if (context instanceof SvgCanvas) {
+			context.fill_shape(shape.data);
+			return;
+		}
+		if (!shape.path) shape.path = new Path2D(shape.data);
+		context.fill(shape.path);
 	}
 
 	// ---- parts and wires ----
@@ -871,8 +883,8 @@ class Bench extends Camera {
 		if (display) this.draw_display(context, display, layout.align, layout.x, layout.display.y);
 	}
 
-	// A line under the tray that says what lies there.
-	static #draw_tray(context, document, wiring) {
+	// A line under the tray that says what lies there, and what to do with it where one can (still: see draw).
+	static #draw_tray(context, document, wiring, still) {
 		const box = { left: Infinity, bottom: -Infinity };
 		for (const part of document.parts) {
 			const spot = wiring.spots.get(part.id);
@@ -887,7 +899,7 @@ class Bench extends Camera {
 		context.textAlign = "left";
 		context.textBaseline = "top";
 		context.fillStyle = this.colors.ink_soft;
-		context.fillText(document.boards.length ? "Not on the breadboard yet: drag each one into its holes" : "These parts wait for a breadboard", point.x, point.y + 10);
+		context.fillText(!document.boards.length ? "These parts wait for a breadboard" : still ? "Not on the breadboard yet" : "Not on the breadboard yet: drag each one into its holes", point.x, point.y + 10);
 	}
 
 	// Rings in the warning colour on the places of a mistake.

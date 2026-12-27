@@ -22,7 +22,8 @@
 	from, or the page when a key opened it over the board, so Space runs and pauses again. A surface that opens because
 	of the board, as the selection's panel, leaves the focus where it is, so the board's keys keep working.
 	Heights: the bottom place is 200 px, or tall (45 % of the window, at least 320 px); the sheet is 30 % of the window
-	(240 to 380 px), or tall (72 %). A button in the head of a bottom or sheet surface switches it; nothing is dragged.
+	(240 to 380 px), or tall (72 %). A button in the head of a bottom or sheet surface switches it; nothing is dragged. In the
+	page that only shows a circuit (roadmap step 9.4), whose frame may be low, they are as high as Viewing.low says until switched.
 	A surface may ask for more room (roadmap step 2.8, the hardware picker): from 840 px a width of its own for its
 	place, and below 840 px the tall sheet while it is the tab that shows, without a switch; or, from 840 px, the
 	bottom place at its tall height, without a switch (roadmap step 7.3, the microcode and the program).
@@ -76,7 +77,7 @@ class Surfaces {
 
 	/*
 		elements: { places: { left, right, bottom, top_left, top_right, under_run } (sections), tabs (the sheet's
-		tablist), hint (the bubble), status (the status pill), view (the view controls), board (what holds the board) }. changed(): after every
+		tablist), hint (the bubble), status (the status pill), rail (what is down the left edge), view (the view controls), board (what holds the board) }. changed(): after every
 		layout, so App draws again with the new free area. svg(name): an icon's markup.
 	*/
 	static start(elements, changed, svg) {
@@ -213,7 +214,7 @@ class Surfaces {
 		const { status, path } = this.#elements;
 		const band = status && !status.hidden ? status.offsetHeight + 6 : 0;
 		const trail = path && !path.hidden ? path.offsetHeight + 6 : 0;
-		const insets = { left: margin + this.#rail + gap, top: margin + this.#pill + gap + (this.narrow ? band + trail : Math.max(band, trail)), right: 0, bottom: 0 };
+		const insets = { left: margin + this.#rail_room(), top: margin + this.#pill + gap + (this.narrow ? band + trail : Math.max(band, trail)), right: 0, bottom: 0 };
 		if (this.narrow) {
 			insets.bottom = this.#sheet_height();
 			return insets;
@@ -234,6 +235,7 @@ class Surfaces {
 		document.body.classList.toggle("narrow", this.narrow);
 		document.body.classList.toggle("compact", this.compact);
 		document.body.classList.toggle("short", this.short);
+		document.body.classList.toggle("tall", this.tall);
 		const sheet = this.#open.filter((entry) => this.#sheet_places.has(entry.definition.place));
 		if (!sheet.some((entry) => entry.id === this.#active)) this.#active = sheet.length ? sheet[sheet.length - 1].id : null;
 		for (const element of Object.values(this.#elements.places)) element.hidden = true;
@@ -368,7 +370,7 @@ class Surfaces {
 			return Object.assign(style, { left: "0px", right: "0px", bottom: "0px", height: this.#sheet_body_height() + "px" });
 		}
 		const top = margin + this.#pill + gap;
-		const rail = margin + this.#rail + gap;
+		const rail = margin + this.#rail_room();
 		const below = this.in_place("bottom") ? this.#bottom_height() + margin + gap : margin;
 		if (place === "left") return Object.assign(style, { left: rail + "px", top: top + "px", width: this.#width("left") + "px", bottom: below + "px" });
 		if (place === "right") return Object.assign(style, { right: margin + "px", top: top + "px", width: this.#width("right") + "px", bottom: below + this.#pill + gap + "px" });
@@ -382,6 +384,11 @@ class Surfaces {
 		return Object.assign(style, { left: Math.round((width - run) / 2) + "px", top: from + "px", width: run + "px", maxHeight: fit(from) });
 	}
 
+	// What the tools down the left edge take, with the gap beside them: nothing where the page has none, as when it only shows a circuit (Viewing.js).
+	static #rail_room() {
+		return this.#elements.rail.offsetHeight ? this.#rail + this.#gap : 0;
+	}
+
 	// A place's width from 840 px: the width the surface in it asks for, or the place's own.
 	static #width(place) {
 		const entry = this.#open.find((item) => item.definition.place === place);
@@ -391,6 +398,7 @@ class Surfaces {
 	// The bottom place: tall when switched so, or while the surface in it asks for it (definition.roomy).
 	static #bottom_height() {
 		const entry = this.#entry(this.in_place("bottom"));
+		if (Viewing.on && !this.tall) return Viewing.low(window.innerHeight, 200);
 		return Math.round(this.tall || (entry && entry.definition.roomy) ? Math.max(320, window.innerHeight * 0.45) : 200);
 	}
 
@@ -398,6 +406,7 @@ class Surfaces {
 	static #sheet_body_height() {
 		const height = window.innerHeight;
 		const shown = this.#entry(this.#active);
+		if (Viewing.on && !this.tall) return Viewing.low(height, 380);
 		return Math.round(this.tall || (shown && shown.definition.tall) ? height * 0.72 : Math.max(240, Math.min(380, height * 0.3)));
 	}
 

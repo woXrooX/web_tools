@@ -36,7 +36,8 @@ function tests(lookup) {
 		adds (roadmap steps 3.3 and 3.4): the values a part's type has gained (a resistor's temperature coefficients, a
 		part's temperature), in its fields' order, the circuit's temperature, and no sweep; and in one from before version
 		6 no breadboard (roadmap step 5.1), the schematic shown and no parasitics; and in one from before version 8 no
-		microcode and no program (roadmap step 7.3). In the order of Circuit.empty's fields.
+		microcode and no program (roadmap step 7.3); and in one from before roadmap step 9.2 no script. In the order of
+		Circuit.empty's fields.
 	*/
 	const current = (document) => {
 		const data = Object.assign(JSON.parse(text(document)), { version: circuit.version });
@@ -54,6 +55,7 @@ function tests(lookup) {
 		// Version 7 (roadmap step 6.1) adds the blocks.
 		if (data.blocks === undefined) data.blocks = [];
 		if (data.computer === undefined) data.computer = null;
+		if (data.script === undefined) data.script = null;
 		if (data.settings.shown === undefined) Object.assign(data.settings, { shown: "schematic", parasitics: false });
 		const ordered = {};
 		for (const key of Object.keys(circuit.empty())) ordered[key] = data[key];

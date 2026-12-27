@@ -7,7 +7,7 @@
 	(step 5.1), blocks (step 6.1) with the tool's own gates,
 	74-series chips, and arithmetic, memory and clock modules (6.2, 6.9, 7.1 and 7.2), the levels they run at (6.4, 6.6 and 6.7), the language of behaviors and that of test vectors
 	(6.7 and 6.8), what memories hold, the languages of programs and of microcode, and the reference computer's instructions and blocks (7.3 and 7.4), the debugger's breakpoints (7.5), gates and
-	modules as transistors (7.6), gate-level logic and where it meets voltages (6.3 and 6.5), what the loader does, and six worked examples.
+	modules as transistors (7.6), gate-level logic and where it meets voltages (6.3 and 6.5), a part from its maker's SPICE netlist (9.1), scripts (9.2), what the loader does, and six worked examples.
 	Its lists and numbers come from the code (Parts.types, Circuit, Series, Units, Models, Breadboard, Packages), so they follow it; its prose
 	is written here, and changes in the same change as what a file holds or how one is read (AGENTS.md, "Working on a
 	change"; protocol: CHECKLISTS). skill() is the same text with skill front matter, for "Download .md": saved as
@@ -21,6 +21,8 @@ class Spec {
 	/////////// Variables
 
 	static url = "https://woxroox.github.io/web_tools/source/circuit_simulator/index.html";
+	// The whole documentation of scripts (roadmap step 9.2), of which the spec has what is needed most.
+	static script_guide_url = "https://woxroox.github.io/web_tools/source/circuit_simulator/Scripting.md";
 
 	// The downloaded file's name, and the skill front matter it carries (skill).
 	static file_name = "circuit_simulator_format.md";
@@ -92,6 +94,7 @@ class Spec {
 
 	// Where a type's terminals are, for one whose number of them follows its values in too many ways to list (see #layout_lines).
 	static layouts = {
+		spice_netlist: "Its terminals are the pins of its `.subckt` line, in their order: the first half of them, rounded up, at (0, 2), (0, 4), (0, 6) and so on, the others at (8, 2), (8, 4) and so on. Its box is 8 wide, and 2 more than twice the first half's number high.",
 		bus_splitter: "It has `width` / `each` pins beside the bus, 2 grid squares apart: the first, with the bus's lowest bits, at (4, 0), the next at (4, 2), then (4, 4), and so on."
 	};
 
@@ -346,6 +349,20 @@ class Spec {
 	];
 
 
+	// The script that the spec shows (roadmap step 9.2), for the second of the examples. Tests/spec.js runs it.
+	static script = `// OUT reaches 4.5 V, nine tenths of the way, after R1 × C1 × ln 10. Which R1 makes that 1 ms or less?
+const lab = Lab.current();
+let chosen = null;
+for (const resistance of [330, 390, 470, 560]) {
+	const run = lab.set("R1", { resistance: resistance }).start({ watch: "OUT", step: "10u" }).advance("2m");
+	const [time] = run.curve("OUT").crossings(4.5, "rising");
+	check.near("with " + Lab.text(resistance, "Ω"), time, resistance * 1e-6 * Math.log(10), "0.2 %", "s");
+	if (time <= 1e-3) chosen = resistance;
+}
+console.log("The largest that does: " + Lab.text(chosen, "Ω"));
+show(lab.set("R1", { resistance: chosen }));`;
+
+
 	/////////// APIs
 
 	// What the text calls each of a part's terminals, in order: pins, or, for a part of the gate level, the pins' own names.
@@ -388,7 +405,7 @@ class Spec {
 			"- Put the whole circuit in a single ```json code block. Explanation can go outside the block.",
 			"- Plain JSON only: no comments, no trailing commas, double-quoted keys and strings.",
 			"- The user saves the reply as a .json file and uses Open, in ⋯ at the top right, or drops the file on the board: it opens as a new circuit. Or they copy the JSON and paste it on the board (Ctrl V), which adds what it holds to the open circuit, with fresh ids.",
-			"- Use only the part types listed here: they are all that the tool simulates. If the circuit needs a part that is not listed, say so instead of inventing a type, which the tool would leave out. A digital chip that is not listed can be a block of your own that does what its datasheet says (see Behavior and test vectors).",
+			"- Use only the part types listed here: they are all that the tool simulates. If the circuit needs a part that is not listed, say so instead of inventing a type, which the tool would leave out. A digital chip that is not listed can be a block of your own that does what its datasheet says (see Behavior and test vectors). An analog part can be a `spice_netlist` with the model that its maker publishes, word for word as the user gives it to you: never write such a model from memory.",
 			'',
 			"## Document",
 			'',
@@ -406,6 +423,7 @@ class Spec {
 			"- `view`, `bench_view`: leave them out, so the circuit fits the screen when it opens.",
 			"- `sweep`: optional, a DC sweep, a frequency response, noise, a spectrum, a run in time or an I–V curve, set up for the user to run (see Sweeps). Leave it out unless they ask for one, or for how the circuit answers over frequency, temperature, a value or its parts' tolerances.",
 			"- `computer`: optional, the microcode and the program that go into the circuit's memories (see Memories, microcode and programs).",
+			"- `script`: optional, a script in JavaScript that the user can run on the circuit (see Scripts).",
 			'',
 			"## Grid and coordinates",
 			'',
@@ -601,6 +619,28 @@ class Spec {
 			"- Or `outer` draws the parts' values from their tolerances, Monte Carlo: " + code({ tolerances: true, runs: 200, seed: 1, spread: "uniform" }) + ": `runs`, 1 to " + Tolerances.limit + ", come after the circuit as it is drawn; the same `seed`, a whole number, gives the same runs; `spread`: " + this.#spreads() + ". Set the `tolerance` of each part that has one.",
 			"- `show`, beside an `outer`, draws one number of each step in place of the curves, against the value stepped, or as a histogram of the runs with tolerances: " + code({ trace: "P1", measure: "high_cutoff" }) + ", or, for one that is read at a place, " + code({ trace: "P1", measure: "magnitude_at", at: 1000 }) + ". `trace`: a probe's id, or " + code("current") + " for the curve tracer. `measure`:",
 			...this.#measure_lines(),
+			'',
+			"## Scripts",
+			'',
+			"A circuit can come with a script, which the user runs from Script, in ⋯: JavaScript that builds circuits, runs them, measures and checks. Write one when the user asks for it, or for what no single run shows: which value gives what they want, or a test that the circuit does what it should.",
+			"- `script`, beside `parts`, is its text, at most " + Circuit.script_limit + " characters. For a circuit that the user has open already, give the script alone, in a ```js code block: they paste it there.",
+			"- It runs from its first line to its last and awaits nothing: `run.advance` returns when the circuit got there. It is shut off from the page, from the user's other circuits and from the network. `console.log` writes text. A name or a value that is wrong stops it, with the reason and the line.",
+			"- `Lab.current()` is a copy of the circuit that it came with, and `new Lab(\"A title\")` an empty one. A script changes its copies alone: `show(lab)` offers one to be opened as a new circuit.",
+			"- `lab.add(\"resistor\", \"R1\", [\"IN\", \"OUT\"], { resistance: \"4.7k\" })` adds a part: its type, its id, the net of each terminal in their order, or as `{ base: \"B\", collector: \"C\", emitter: \"0\" }`, and its values, each a number in SI units or a text. Nets of one name are connected and `\"0\"` is ground, so a script gives no places and draws no wires. `lab.set(\"R1\", { resistance: 2200 })` gives a part other values, `lab.remove(\"R1\")` takes it out.",
+			"- `const run = lab.start({ watch: [\"OUT\"], step: \"1u\" })` starts it from its operating point, at 0 s, and keeps what the watched signals do; `step`, which may be left out, is the longest time step. `run.advance(\"5m\")` goes on for so long, and `run.clocks(8)` for so many clocks. `run.value(\"OUT\")` is what a signal has now, a number in SI units. `run.set(\"V1\", { voltage: 3 })` and `run.toggle(\"S1\")` change the circuit while it runs.",
+			"- A signal is a net, `\"OUT\"`; a terminal, `\"Q1.base\"` or `\"R1.2\"`; a net inside an instance, `\"X1.OUT\"`; the voltage from one net to another, `\"V(A, B)\"`; the current into a part's first terminal, `\"I(R1)\"`, or into another, `\"I(Q1, collector)\"`; a part's power, `\"P(R1)\"`; a bus as a number, `\"Q[3..0]\"`; or a probe of the circuit, `\"P1\"`.",
+			"- `run.curve(\"OUT\")` is what a watched signal did. It has `curve.at(\"1m\")`, `curve.minimum()`, `curve.maximum()`, `curve.mean()`, `curve.rms()`, `curve.frequency()`, `curve.duty()`, `curve.rise()`, `curve.fall()`, `curve.delay(other)` and `curve.crossings(2.5, \"rising\")`, a list of times.",
+			"- Analyses: `lab.operating_point()`, whose values are read as those of a run are; `lab.sweep({ value: \"V1.voltage\", from: 0, to: 5, points: 51 })`; `lab.response({ input: \"V1\", from: 10, to: \"1M\", points: 20 })`, with so many points in each decade; `lab.noise({ from: 10, to: \"100k\" })`; and `lab.spectrum({ fundamental: \"V1\", periods: 10 })`. All but the first take a second object, as `{ read: \"OUT\", then: { value: \"C1.capacitance\", list: [\"10n\", \"100n\"] } }`: what is read, without which it is the circuit's probes, and what is stepped around it. A result has `result.curve(\"OUT\", 1)`, the curve of step 1 counted from 0, and `result.measure(\"high_cutoff\", \"OUT\")`, a number by its name under Sweeps, here of step 0; `result.measure(\"magnitude_at\", \"OUT\", { at: 1000, step: 1 })` for one that is read at a place.",
+			"- `check.near(\"the corner\", value, 1000, \"1 %\", \"Hz\")`, `check.below(label, value, limit, unit)`, `check.above(label, value, limit, unit)`, `check.equal(label, value, expected)` and `check.that(label, truth)` each write a line that passed or failed. Check against what theory says, worked out in the script, with a tolerance that it deserves.",
+			"- `show` also draws a result, or curves over the same axis.",
+			"- `Lab.text(4700, \"Ω\")` writes a number with its unit, 4.7 kΩ, and `Lab.nearest(434, \"E12\")` is the nearest value that parts are sold with.",
+			"- The whole documentation: " + this.script_guide_url,
+			'',
+			"This one goes with Example 2. It finds the R1 that brings OUT to 4.5 V within 1 ms.",
+			'',
+			"```js",
+			this.script,
+			"```",
 			'',
 			"## Checks",
 			'',
@@ -969,6 +1009,7 @@ class Spec {
 	static #field_text(field) {
 		const named = '`' + field.key + '`' + (field.label.toLowerCase() === field.key ? '' : " (" + field.label.toLowerCase() + ')');
 		if (field.net) return named + ": text, a net's name, 1 to " + Parts.name_limit + " characters on one line, default `" + JSON.stringify(field.initial) + "`. " + field.hint;
+		if (field.loose) return named + ": text" + (field.lines ? " of many lines" : '') + ", at most " + (field.most || Parts.text_limit) + " characters, default `" + JSON.stringify(field.initial) + "`. " + field.hint;
 		if (field.text) return '`' + field.key + "`: text, an expression as SPICE's B source takes it, at most " + Parts.text_limit + " characters, default " + '`' + JSON.stringify(field.initial) + "`. It reads " + '`V(NAME)`, the voltage of the net a net label names, `V(A, B)`, `I(V1)`, the current into the first terminal of a DC, pulse or sine voltage source, an inductor or a switch, and `time`, in seconds; + - * / ^, comparisons, `a ? b : c`, `pi`, and ' + Object.keys(Expression.functions).map((name) => '`' + name + '`').join(", ") + ". SPICE's scale factors: 1k, 1meg, 1m.";
 		if (field.choices) {
 			const choices = field.choices.map((choice) => '`' + JSON.stringify(choice.value) + '`' + (String(choice.value) === choice.label ? '' : " (" + choice.label + ')'));

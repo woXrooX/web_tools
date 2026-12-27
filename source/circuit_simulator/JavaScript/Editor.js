@@ -76,6 +76,10 @@
 	copying work on it, and what would change anything else is refused with a toast (refused).
 	Deleting a breadboard (roadmap step 5.1) leaves its parts: they go to the tray, still joined as the schematic has them
 	(Placing.remove_boards). The selection may also hold a strip of a board, "BB1:u12", which only shows its panel: nothing edits it.
+
+	In the page that only shows a circuit (roadmap step 9.4, Viewing.js) the tool is always measure. A tap there also flips a switch and
+	opens a block or a gate (#operate), a push button is pressed while it is held and a wiper turns by its handle (#held_at), any other
+	drag pans, and nothing else changes the circuit. Its keys are the few that Viewing.takes names.
 */
 class Editor {
 	/////////////////////////// Static
@@ -121,9 +125,11 @@ class Editor {
 	static #double_tap = 500;
 	// And how far apart they may be, in screen pixels by pointer, where the instance is no longer under the second: the first one's panel may have moved the board, or cover the place.
 	static #double_reach = { mouse: 6, pen: 14, touch: 26 };
+	// How far from a wiper's handle a press still takes it, in screen pixels.
+	static #wiper_reach = { mouse: 8, pen: 10, touch: 16 };
 	static #history_limit = 200;
 	// The lists of the circuit that undo restores; and those of a sheet, which a removal takes things off.
-	static #restored = ["parts", "wires", "probes", "notes", "boards", "jumpers", "blocks", "computer"];
+	static #restored = ["parts", "wires", "probes", "notes", "boards", "jumpers", "blocks", "computer", "script"];
 	static #lists = ["parts", "wires", "probes", "notes", "boards", "jumpers"];
 
 
@@ -133,7 +139,9 @@ class Editor {
 		this.#canvas = canvas;
 		this.#input = new Pointers(canvas, Board, {
 			action: () => this.#action,
-			pans: () => this.tool === "pan",
+			pans: (event, point) => this.tool === "pan" || (Viewing.on && !this.#held_at(event.pointerType, point)),
+			holds: (type, point) => this.#held_at(type, point) !== null,
+			tap: (event, point) => this.#operate(event, point),
 			start: (event, point) => this.#start_action(event, point),
 			move: (point) => this.#move_action(point),
 			end: (point) => this.#end_action(point),
@@ -152,6 +160,8 @@ class Editor {
 		and for a named type its name (or null for its default name, chosen now), and starts with nothing selected.
 	*/
 	static set_tool(tool, type = null, values = null, name = null) {
+		// The page that only shows a circuit has one (Viewing.js).
+		if (Viewing.on) tool = "measure";
 		if (tool === "note" && !Views.shows("schematic")) {
 			App.notify("Notes go on the schematic. Show it first.");
 			return;
@@ -182,7 +192,7 @@ class Editor {
 
 	// The cursor of the tool in use, where nothing under the pointer asks for another.
 	static cursor() {
-		if (this.tool === "pan") return "grab";
+		if (this.tool === "pan" || Viewing.on) return "grab";
 		if (this.tool === "select") return "default";
 		return this.tool === "note" ? "text" : "crosshair";
 	}
@@ -267,6 +277,8 @@ class Editor {
 		can be taken off and moved there as anywhere.
 	*/
 	static refused(ids = null) {
+		// Nothing there offers a change, so nothing is said.
+		if (Viewing.on) return true;
 		if (!App.document.fixed) return false;
 		const probes = new Set();
 		for (const { id } of App.document.probes) probes.add(id);
@@ -282,8 +294,9 @@ class Editor {
 		const last = this.#tapped;
 		const now = performance.now();
 		const instance = this.#instance(id);
-		const twice = Boolean(instance && last) && last.item === id && now - last.time <= this.#double_tap && this.selection.size === 1 && this.selection.has(id);
+		const twice = Boolean(instance && last) && last.item === id && now - last.time <= this.#double_tap && (Viewing.on || (this.selection.size === 1 && this.selection.has(id)));
 		this.#tapped = instance && !twice ? { item: id, time: now, client: client } : null;
+		if (twice && Viewing.on) return App.open_sheet(Blocks.full(App.path, id));
 		return twice && this.open_block();
 	}
 
@@ -587,11 +600,42 @@ class Editor {
 		App.request_draw();
 	}
 
+	/*
+		In the page that only shows a circuit (Viewing.js), what a press at a point of the canvas takes hold of: { wiper }, Board.wiper_at's hit of a potentiometer's handle, or { button }, a part that is pressed while it is
+		held; or null, and a drag from there moves the view.
+	*/
+	static #held_at(pointer_type, point) {
+		const world = Board.to_world(point);
+		const wiper = Board.wiper_at(App.document, world, this.#wiper_reach[pointer_type] || this.#wiper_reach.mouse);
+		if (wiper) return { wiper: wiper };
+		const part = Board.part_at(App.document, world);
+		return part && Parts.momentary(part) ? { button: part } : null;
+	}
+
+	// A tap there, where nothing is held: it operates a switch, the second on a block or a gate opens it, and any other measures what it is on.
+	static #operate(event, point) {
+		const world = Board.to_world(point);
+		const part = Board.part_at(App.document, world);
+		if (this.selection.size) this.select([]);
+		if (part && Parts.toggles(part)) {
+			this.flip(part);
+			return;
+		}
+		if (part && this.tap_opens(part.id, [event.clientX, event.clientY])) return;
+		App.measure_at(world);
+	}
+
 	static #start_action(event, point) {
 		const world = Board.to_world(point);
 		const circuit = App.document;
 		const kind = this.tool;
 		const base = { pointer_id: event.pointerId, pointer_type: event.pointerType, start: point, client: [event.clientX, event.clientY], moved: false };
+		const { button = null } = Viewing.on ? this.#held_at(event.pointerType, point) || {} : {};
+		if (button) {
+			this.set_state(button, true);
+			this.#action = Object.assign(base, { kind: "hold", part: button });
+			return;
+		}
 		if (kind === "place") {
 			this.#action = Object.assign(base, { kind: "place" });
 			this.#update_ghost(point);
@@ -617,7 +661,7 @@ class Editor {
 			return;
 		}
 		// Roadmap step 2.6: a wiper's handle is dragged, with select or measure; the measure tool measures what a tap is on.
-		const wiper = Board.wiper_at(circuit, world, event.pointerType === "touch" ? 16 : event.pointerType === "pen" ? 10 : 8);
+		const wiper = Board.wiper_at(circuit, world, this.#wiper_reach[event.pointerType] || this.#wiper_reach.mouse);
 		if (kind === "measure") {
 			if (wiper) this.#begin_wiper(base, wiper, false);
 			else this.#action = Object.assign(base, { kind: "measure" });
@@ -786,6 +830,10 @@ class Editor {
 			const to = this.#snap(world).point;
 			if (to[0] !== action.from[0] || to[1] !== action.from[1]) this.toggle_probe({ x: action.from[0], y: action.from[1], reference: to });
 			App.request_draw();
+			return;
+		}
+		if (action.kind === "hold") {
+			this.set_state(action.part, false);
 			return;
 		}
 		// A tap with the measure tool measures what it is on (App.measure_at); a drag does nothing. A tap on a wiper's handle without a drag: with measure, it measures its part; with select, it selects it.
@@ -1213,7 +1261,7 @@ class Editor {
 			this.preview.target = snap.on ? snap : null;
 			const part = snap.on ? null : Board.part_at(circuit, world);
 			hover = part ? part.id : null;
-			this.#canvas.style.cursor = along || "crosshair";
+			this.#canvas.style.cursor = along || (Viewing.on ? Viewing.cursor(Board.part_at(circuit, world)) : "crosshair");
 			App.request_draw();
 		}
 		if (this.tool === "select") {
@@ -1566,6 +1614,7 @@ class Editor {
 		if (field && !(textless && command && (key === 'z' || key === 'y'))) return;
 		// An open dialog (validation, keys and gestures) keeps its keys: Delete there must not delete parts.
 		if (target && target.closest && target.closest("dialog")) return;
+		if (Viewing.on && !Viewing.takes(event, key)) return;
 		if (command && key === 'z') {
 			event.preventDefault();
 			if (event.shiftKey) this.redo();
@@ -1681,7 +1730,7 @@ class Editor {
 				this.preview.between = null;
 				App.request_draw();
 			}
-			else if (this.tool !== "select") {
+			else if (this.tool !== "select" && !Viewing.on) {
 				this.set_tool("select");
 			}
 			else if (this.selection.size) {

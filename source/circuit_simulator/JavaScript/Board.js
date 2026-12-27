@@ -80,9 +80,20 @@ class Board extends Camera {
 	/////////// APIs
 
 	// The notes' measured widths go with the fonts they were measured in.
-	static read_colors() {
-		super.read_colors();
-		this.#widths = new Map();
+	static set_look(colors, fonts) {
+		super.set_look(colors, fonts);
+		Board.#widths = new Map();
+	}
+
+	// Which captions the screen has no room for stays known (#leave_out), as taps on them are found by it.
+	static elsewhere(place, look, draw) {
+		const kept = [this.#left_out, this.#taken];
+		try {
+			return super.elsewhere(place, look, draw);
+		}
+		finally {
+			[this.#left_out, this.#taken] = kept;
+		}
 	}
 
 	/*
@@ -156,8 +167,9 @@ class Board extends Camera {
 		when it reads nothing), or null before a snapshot; trace_colors: the scope's colours, a probe's by its place in
 		the list.
 		voltage_scale: with Voltages on, the full scale of the wire colours in volts (0 while every voltage is 0), else
-		null; free: the board's free area, the pixels from each edge that the controls and the open surfaces cover (Views.free_area),
-		whose bottom left takes the legend, raised by legend_lift pixels (over a phone's view controls).
+		null; legend: whether the scale's legend shows here, at the bottom left of the free area, raised by legend_lift pixels (over a
+		phone's view controls); free: the board's free area, the pixels from each edge that the controls and the open surfaces cover
+		(Views.free_area).
 		measure: the measure tool's marks (App's #measure_scene), or null.
 	*/
 	static draw(scene) {
@@ -261,7 +273,7 @@ class Board extends Camera {
 			const box = Parts.bounds(part);
 			return this.at([(box.left + box.right) / 2, box.bottom]);
 		});
-		if (scale !== null) this.draw_legend(context, scale, scene.free || { left: 0, bottom: 0 }, scene.legend_lift || 0);
+		if (scale !== null && scene.legend) this.draw_legend(context, scale, scene.free || { left: 0, bottom: 0 }, scene.legend_lift || 0);
 		if (net) this.draw_net_marks(context, net.pins, net.at, net.text);
 		this.#draw_wire_marks(context, preview);
 		this.draw_probe_preview(context, preview);

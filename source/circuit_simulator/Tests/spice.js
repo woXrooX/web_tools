@@ -167,7 +167,6 @@ function tests(lookup) {
 				parse("A pin twice", ".subckt A 1 1\n.ends", "twice");
 				parse("A subcircuit twice", ".subckt A 1 2\n.ends\n.subckt a 1 2\n.ends", "twice");
 				parse("A model twice", ".model A D\n.model a D", "twice");
-				parse("A model of another type", ".model S1 SW(RON=1)", "not read");
 				parse("AKO", ".model A AKO:B D(N=2)", "AKO");
 				parse("DEV tolerances", ".model A D(IS=1E-14 DEV=5%)", "DEV and LOT");
 				parse("An open bracket", ".model A D(IS=1E-14", "bracket");
@@ -181,15 +180,24 @@ function tests(lookup) {
 				card("A MOSFET of another level", ".model A NMOS(LEVEL=3 VTO=2)", "LEVEL to 3");
 				card("A switch that turns at one voltage", ".model A VSWITCH(VON=1 VOFF=1)", "VON that is not its VOFF");
 				card("An unknown name in an expression", ".model A D(IS={x})", 'x');
-				line("A MOSFET whose bulk is not its source", "M1 1 2 0 1 MX", "bulk is not tied");
-				line("A MOSFET's drain area", "M1 1 2 0 0 MX AD=1p", "ad is not read");
+				// Roadmap step 9.1: a file may have a model that nothing in it uses, of whatever type.
+				line("A model of another type", "D1 1 2 JX\n.model JX NJF(VTO=-2)", "NJF, which is not read");
+				line("A switch with a hysteresis", "S1 1 2 1 0 SX\n.model SX SW(VT=1 VH=0.5)", "hysteresis");
+				line("What a MOSFET has not", "M1 1 2 0 0 MX SA=1u", "sa is not read");
 				line("A part of no known kind", "J1 1 2 0 JX", "not read here");
 				line("A missing model", "D1 1 2 DY", "not in the file");
 				line("A model of the wrong type", "D1 1 2 QX", "type NPN");
-				line("An area", "D1 1 2 DX 2", "area");
+				line("What a diode has not", "D1 1 2 DX LM=2", "lm is not read");
+				line("An area below 0", "D1 1 2 DX -2", "above 0");
 				line("A resistor of 0", "R1 1 2 0", "above 0");
 				line("A resistor with no value", "R1 1 2", "needs two nodes and a value");
-				line("A source that is not DC", "V1 1 2 SIN(0 1 1k)", "DC source");
+				line("A source of another shape", "V1 1 2 SFFM(0 1 1k 5 100)", `"SFFM" is not read`);
+				line("A pulse of one value", "V1 1 2 PULSE(5)", "needs its two values");
+				line("A pulse longer than its period", "V1 1 2 PULSE(0 5 0 1n 1n 2u 1u)", "shorter than its pulse");
+				line("Points in time that go back", "V1 1 2 PWL(0 0 2u 5 1u 0)", "do not rise");
+				line("A capacitor's start", "C1 1 2 1u IC=5", "IC is not read");
+				line("A start that is no voltage", ".ic I(L1)=5", "gives voltages");
+				line("A digital part", "A1 1 2 inverter", "XSPICE");
 				line("TABLE", "E1 1 2 TABLE {V(1)} = (0,0) (1,1)", "TABLE");
 				line("LAPLACE", "E1 1 2 LAPLACE {V(1)} = {1/(1+s)}", "LAPLACE");
 				line("POLY with one coefficient", "E1 1 2 POLY(1) 1 2 5", "one coefficient");

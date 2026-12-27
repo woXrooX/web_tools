@@ -9,8 +9,8 @@
 	opens from what it belongs to: + or / the parts (left), the selection the selection's panel and the measure tool
 	its readings (right), a probe or the scope button the scope (bottom), the circuit's name the circuits and examples,
 	the time the speed and the simulation's settings, the status pill the errors, warnings and notes, ⋯ Open, Save,
-	Paste, the memories, the microcode, the program, the levels, the debugger and the guided build, Validate, Keys, the format
-	for AI, Clear and the way back to web_tools. The board's free area (free_area:
+	Paste, the import of a SPICE netlist, Share and export, the memories, the microcode, the program, the levels, the debugger,
+	the script and the guided build, Validate, Keys, the format for AI, Clear and the way back to web_tools. The board's free area (free_area:
 	the window less the controls and the open surfaces) is where Fit fits, where a part shown by a jump or a selection
 	is brought by auto-pan (Views.reveal), and where the board's own labels go. Over the selection, with the
 	select tool, an action bar rotates, flips, copies and deletes, for a touch screen with no keys.
@@ -107,6 +107,15 @@
 	with a program, a microcode or a step counter is noted from its start, so its past is there when the debugger opens.
 	Two outputs that drive one wire against each other for longer than they take to change over are a warning (#note_logic), with the
 	current that Contention.js finds from what the outputs are.
+
+	In and out (roadmap steps 9.1 and 9.4): ImportView.js and ExportView.js are the two dialogs under ⋯, a SPICE netlist as a block, and
+	links, pictures, paper and netlists of what is open. A picture is drawn by the views themselves from a scene like the one on the screen
+	(#picture_scene), and the browser's own print command prints the circuit, not the page (PrintView.js). A link in the page's address (Links.js), at the start or
+	while the page is open, becomes a new circuit, as an opened file does, and leaves the address once that circuit is stored.
+	With ?embed the page is for a frame in another one and only shows the circuit of its address (Viewing.js): nothing is read from
+	storage or written to it, and nothing edits.
+	Script (roadmap step 9.2): ScriptView.js, at the bottom, has the circuit's script and what comes of it. It runs in a frame that is shut off from
+	this page (ScriptHost.js), so what it works on is a copy, and a circuit that it made is opened only by a press, as a new one.
 
 	Values (roadmap step 2.5): a value field shows the exact stored value (Units.exact), so what it shows is what is
 	simulated, and reads what is typed as engineers write it (Units.read: SI prefixes and the RKM code), refusing what
@@ -217,6 +226,11 @@ class App {
 		debugger: "bug",
 		// The guided build (roadmap step 7.4).
 		guide: "circuit_board",
+		// Roadmap phase 9: a circuit's script, what comes in as SPICE has it, and what leaves the tool.
+		script: "javascript",
+		import: "import",
+		share: "share",
+		open_link: "open_link",
 		// Roadmap step 2.9: ⓘ, beside what an explanation explains.
 		info: "info"
 	};
@@ -235,6 +249,8 @@ class App {
 	static #toast_action = null;
 	static #editing_preview = false;
 	static #page_note_dismissed = false;
+	// Why the link in the address did not open, until it is dismissed or another one opens; or null.
+	static #link_problem = null;
 	// The note on long wiring that was dismissed, its message: another one is shown again.
 	static #long_dismissed = null;
 	// How a run at the set speed goes on, and the speed that it reaches (Pace.js), or null before its first frame.
@@ -359,7 +375,7 @@ class App {
 		watches: its lanes (Memories.js), as text, too; live, its words now (LiveMemory), or null while nobody tells them; how many answers are on their way that say which it is, before which a snapshot
 		tells of another one; and how many runs there were, so that a run's marks go when the next begins.
 	*/
-	static #computer_views = { memory: MemoryView, microcode: MicrocodeView, program: ProgramView, levels: LevelsView, debugger: DebuggerView };
+	static #computer_views = { memory: MemoryView, microcode: MicrocodeView, program: ProgramView, levels: LevelsView, debugger: DebuggerView, script: ScriptView };
 	static #memory = { lanes: [], text: "[]", live: null, waiting: 0, runs: 0 };
 	/*
 		The debugger (roadmap step 7.5; Debugger.js): what the simulation notes and stops at, the plan, or null for nothing, as text, too, and its columns, with what tells them from others and what the circuit has for them,
@@ -397,7 +413,8 @@ class App {
 
 	// Builds the page, then opens the circuit that was opened last (#open_first).
 	static async start() {
-		for (const id of ["board", "bench", "viewport", "view_switch", "bench_empty", "bench_empty_text", "bench_empty_button", "bench_empty_more", "scope_box", "scope_canvas", "analyzer_box", "analyzer_canvas", "tool_grid", "add_button", "run_button", "reset_button", "clock_button", "time_button", "time_text", "status_pill", "menu_button", "readout", "empty", "empty_example", "undo_button", "redo_button", "view_pill", "zoom_out", "zoom_in", "zoom_label", "fit_button", "voltages_button", "dots_button", "scope_button", "sweep_button", "sweep_box", "sweep_setup", "sweep_plot", "sweep_canvas", "sweep_legend", "sweep_readout", "sweep_facts", "file_input", "validation_dialog", "validation_body", "validation_run", "validation_close", "validation_summary", "format_dialog", "format_text", "format_copy", "format_download", "format_close", "format_status", "circuit_button", "circuit_name", "toast", "toast_message", "toast_action", "shortcuts_dialog", "shortcuts_close", "value_editor", "value_label", "value_input", "value_error", "action_bar", "action_rotate", "action_flip_x", "action_flip_y", "action_turn", "action_off", "action_copy", "action_delete", "hint", "sheet_tabs", "place_left", "place_right", "place_bottom", "place_top_left", "place_top_right", "place_under_run", "sheet_path", "action_block", "action_open", "gate_box", "gate_setup", "gate_plot", "gate_canvas", "gate_legend", "gate_readout", "gate_results", "test_box", "test_text", "test_bar", "test_rows"])
+		Viewing.start();
+		for (const id of ["board", "bench", "viewport", "view_switch", "bench_empty", "bench_empty_text", "bench_empty_button", "bench_empty_more", "scope_box", "scope_canvas", "analyzer_box", "analyzer_canvas", "tool_grid", "add_button", "run_button", "reset_button", "clock_button", "time_button", "time_text", "status_pill", "menu_button", "readout", "empty", "empty_example", "undo_button", "redo_button", "view_pill", "zoom_out", "zoom_in", "zoom_label", "fit_button", "voltages_button", "dots_button", "scope_button", "sweep_button", "sweep_box", "sweep_setup", "sweep_plot", "sweep_canvas", "sweep_legend", "sweep_readout", "sweep_facts", "file_input", "validation_dialog", "validation_body", "validation_run", "validation_close", "validation_summary", "format_dialog", "format_text", "format_copy", "format_download", "format_close", "format_status", "circuit_button", "circuit_name", "toast", "toast_message", "toast_action", "shortcuts_dialog", "shortcuts_close", "guide_dialog", "guide_close", "import_dialog", "import_close", "share_dialog", "paper", "share_close", "value_editor", "value_label", "value_input", "value_error", "action_bar", "action_rotate", "action_flip_x", "action_flip_y", "action_turn", "action_off", "action_copy", "action_delete", "hint", "sheet_tabs", "place_left", "place_right", "place_bottom", "place_top_left", "place_top_right", "place_under_run", "sheet_path", "action_block", "action_open", "gate_box", "gate_setup", "gate_plot", "gate_canvas", "gate_legend", "gate_readout", "gate_results", "test_box", "test_text", "test_bar", "test_rows"])
 			this.#elements[id] = document.getElementById(id);
 		this.project = Circuit.empty();
 		this.document = Blocks.sheet(this.project, '');
@@ -417,8 +434,17 @@ class App {
 		const page = this.#page();
 		for (const view of Object.values(this.#computer_views)) view.start(page);
 		GuideView.start(page);
+		ScriptGuide.start(page, this.#elements.guide_dialog);
+		ImportView.start(page, this.#elements.import_dialog);
+		ExportView.start(page, this.#elements.share_dialog);
+		// A frame is printed with the page around it, as it is on the screen.
+		if (!Viewing.framed) PrintView.start(page, this.#elements.paper);
 		const elements = this.#elements;
-		Surfaces.start({ places: { left: elements.place_left, right: elements.place_right, bottom: elements.place_bottom, top_left: elements.place_top_left, top_right: elements.place_top_right, under_run: elements.place_under_run }, tabs: elements.sheet_tabs, hint: elements.hint, status: elements.status_pill, path: elements.sheet_path, view: elements.view_pill, board: elements.viewport }, () => this.#surfaces_changed(), (name) => this.#svg(name));
+		if (Viewing.on) {
+			Viewing.build(page, { circuit: elements.circuit_button.parentElement, name: elements.circuit_name, menu: elements.menu_button.parentElement, tools: elements.tool_grid.parentElement, views: elements.view_switch, zoom: elements.view_pill, board: elements.viewport });
+			Editor.set_tool("measure");
+		}
+		Surfaces.start({ places: { left: elements.place_left, right: elements.place_right, bottom: elements.place_bottom, top_left: elements.place_top_left, top_right: elements.place_top_right, under_run: elements.place_under_run }, tabs: elements.sheet_tabs, hint: elements.hint, status: elements.status_pill, path: elements.sheet_path, rail: elements.view_switch.parentElement, view: elements.view_pill, board: elements.viewport }, () => this.#surfaces_changed(), (name) => this.#svg(name));
 		this.#bind();
 		new ResizeObserver(() => {
 			Views.resize();
@@ -436,7 +462,8 @@ class App {
 		new ResizeObserver(() => this.#gate_plot.resize()).observe(this.#elements.gate_canvas);
 		requestAnimationFrame((time) => this.#frame(time));
 		await Runner.start((message) => this.#answer(message));
-		await this.#open_first();
+		if (Viewing.on) await this.#open_viewed();
+		else await this.#open_first();
 	}
 
 	// An icon's SVG markup, for what draws its own controls, as the scope's ⓘ (Scope.js).
@@ -642,7 +669,7 @@ class App {
 		const add = this.#elements.add_button;
 		const placing = Editor.tool === "place";
 		// An empty circuit's card makes way for the first part, which may go where it is.
-		this.#elements.empty.hidden = placing || Boolean(this.path) || !Views.shows("schematic") || this.document.parts.length > 0 || this.document.wires.length > 0;
+		this.#elements.empty.hidden = Viewing.on || placing || Boolean(this.path) || !Views.shows("schematic") || this.document.parts.length > 0 || this.document.wires.length > 0;
 		add.classList.toggle("on", placing);
 		add.dataset.hint = placing ? "Placing " + Parts.types[Editor.placing].label + " · Esc stops" : "Parts · /";
 		// The picker's tiles of the part being placed: the same type with the same values, and the same name when a result gives one.
@@ -686,6 +713,18 @@ class App {
 		elements.format_dialog.showModal();
 		elements.format_text.scrollTop = 0;
 		elements.format_copy.focus();
+	}
+
+	// A SPICE netlist as a block (roadmap step 9.1; ImportView.js), from ⋯, or from a file that Open was given.
+	static open_import(text = null, file = null) {
+		Surfaces.close_transient();
+		if (!this.#dialog_open()) ImportView.open(text, file);
+	}
+
+	// What leaves the tool (roadmap steps 9.1 and 9.4; ExportView.js), from ⋯.
+	static open_export() {
+		Surfaces.close_transient();
+		if (!this.#dialog_open()) ExportView.open();
 	}
 
 	// Shows a part, by its path when it is inside a block (roadmap step 6.1), a breadboard or a jumper: in the middle of the free area of each view that has it, at 100 % or closer, and selected.
@@ -995,19 +1034,23 @@ class App {
 
 	// Downloads the open circuit as .json, with its name, named after it and the date.
 	static save_file() {
-		const snapshot = this.#snapshot();
-		const data = Object.assign({ format: snapshot.format, version: snapshot.version, name: this.record.name }, snapshot);
+		const text = Circuit.file(this.record.name, this.#snapshot());
 		const slug = this.record.name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '_').replace(/^_+|_+$/g, '') || "circuit";
-		this.#download(new Blob([JSON.stringify(data, null, '\t')], { type: "application/json" }), slug + '_' + new Date().toISOString().slice(0, 10) + ".json");
+		this.#download(new Blob([text], { type: "application/json" }), slug + '_' + new Date().toISOString().slice(0, 10) + ".json");
 	}
 
-	// Opens a saved .json as a new circuit, named after its name field or the file. What the loader repaired shows in the status pill.
+	// Opens a saved .json as a new circuit, named after its name field or the file. What the loader repaired shows in the status pill. A SPICE netlist opens the import of one (roadmap step 9.1).
 	static async open_file(file) {
+		const text = await file.text();
 		let data = null;
 		try {
-			data = JSON.parse(await file.text());
+			data = JSON.parse(text);
 		}
 		catch (error) {
+			if (Subcircuits.recognized(text, file.name)) {
+				this.open_import(text, file.name);
+				return;
+			}
 			this.#toast('“' + file.name + "” is not a circuit: it is not valid JSON.");
 			return;
 		}
@@ -1134,6 +1177,8 @@ class App {
 	*/
 	static refresh_panel(front = false) {
 		this.#render_status();
+		// The page that only shows a circuit has no panels: what is measured there stands on the board.
+		if (Viewing.on) return;
 		const id = Editor.tool === "measure" ? "measure" : Editor.selection.size && Editor.tool !== "place" ? "selection" : this.measuring() ? "measure" : null;
 		const shows = id === "selection" ? id + ' ' + Array.from(Editor.selection).join(' ') : id;
 		if (id) Surfaces.open(id, { behind: !front && shows === this.#panel_shows });
@@ -1146,16 +1191,17 @@ class App {
 
 	/*
 		Start-up: opens the store, makes the first circuit when there is none (milestone 1's autosave, or the first
-		example), and opens the circuit that was opened last.
+		example), and opens the circuit that was opened last; or, when there is one in the address (roadmap step 9.4), that one, as a new circuit.
 	*/
 	static async #open_first() {
 		const failure = await Store.start();
 		if (failure) this.#storage_failed("unavailable", "Browser storage is unavailable here, so circuits last only until this page closes. Use Save to keep a copy.", failure);
+		const { record: linked, problem } = await this.#linked();
 		let records = [];
 		let notes = [];
 		try {
 			records = await Store.list();
-			if (!records.length) {
+			if (!records.length && (!linked || Store.legacy() !== null)) {
 				const first = await this.#first_record();
 				records = [first.record];
 				notes = first.notes;
@@ -1166,7 +1212,76 @@ class App {
 			const example = Circuit.examples[0];
 			records = [Store.make(example.name, example.build())];
 		}
+		if (linked) {
+			try {
+				await Store.put(linked);
+				this.#forget_link();
+			}
+			catch (error) {
+				this.#storage_failed("failed", "The circuit could not be stored in browser storage. Use Save to keep a copy.", error);
+			}
+			this.#show(linked, notes);
+			this.#say_linked();
+			return;
+		}
 		this.#show(records.reduce((latest, record) => record.opened > latest.opened ? record : latest), notes);
+		if (problem) this.#link_failed(problem);
+	}
+
+	/*
+		The circuit in the page's address (roadmap step 9.4; Links.js): { record, problem }, the first a record that is not stored yet, or null, the second why what is there does not open, or null.
+	*/
+	static async #linked() {
+		if (!Links.has(location.hash)) return { record: null, problem: null };
+		try {
+			const { name, circuit } = await Links.read(location.hash);
+			return { record: Store.make(name, circuit), problem: null };
+		}
+		catch (error) {
+			return { record: null, problem: error.message };
+		}
+	}
+
+	// The page that only shows a circuit (Viewing.js): the one in its address, which is kept nowhere.
+	static async #open_viewed() {
+		const { record, problem } = await this.#linked();
+		Viewing.show(record ? null : problem || "There is none in the page's address.");
+		if (record) this.#show(record);
+	}
+
+	// Another link in the address of the open page: its circuit opens beside the others.
+	static async #open_linked() {
+		if (Viewing.on) {
+			await this.#open_viewed();
+			return;
+		}
+		const { record, problem } = await this.#linked();
+		this.#link_problem = null;
+		if (problem) this.#link_failed(problem);
+		if (!record || !await this.#add(record, true)) return;
+		this.#forget_link();
+		this.#say_linked();
+	}
+
+	// Takes the circuit out of the address once it is stored, so that a reload opens that one and not another copy. One that did not open stays there.
+	static #forget_link() {
+		try {
+			history.replaceState(null, '', location.pathname + location.search);
+		}
+		catch (error) {
+			// Harmless: a browser that refuses it, for a page opened from a file, makes a copy at each reload.
+		}
+	}
+
+	static #say_linked() {
+		this.#toast("Opened “" + this.record.name + "” from the link as a new circuit.");
+	}
+
+	// Says why a link did not open, in the status pill too, where it stays.
+	static #link_failed(problem) {
+		this.#link_problem = problem;
+		this.#render_status();
+		this.#toast(problem, "Close", () => {});
 	}
 
 	/*
@@ -1209,6 +1324,7 @@ class App {
 		for (const id of Object.keys(this.#computer_views)) Surfaces.close(id);
 		LevelsView.changed();
 		DebuggerView.forget();
+		ScriptView.forget();
 		const read = Circuit.read(record.circuit);
 		this.record = record;
 		this.project = read.document;
@@ -1228,7 +1344,7 @@ class App {
 		Editor.clear_history();
 		Editor.selection = new Set();
 		Editor.set_tool(Editor.tool, Editor.placing, Editor.placing_values, Editor.placing_name);
-		// Menus and the parts close; the sweep shows when the circuit has one set up, else the scope when it has probes, else its program when it has one, unless its breadboards show, which need the room; before Fit, which leaves it room.
+		// Menus and the parts close; the sweep shows when the circuit has one set up, else the scope when it has probes, else its program when it has one, unless its breadboards show, which need the room, else its script; before Fit, which leaves it room.
 		Surfaces.close_transient();
 		this.#probe_count = this.project.probes.length;
 		this.#scope_mode = null;
@@ -1243,7 +1359,7 @@ class App {
 		Object.assign(this.#test, { part: null, levels: new Map(), result: null, problem: null, running: false, sequence: this.#test.sequence + 1, ran: null, editing: false });
 		Object.assign(this.#checking, { work: null, problems: new Map() });
 		const program = Computer.given(this.project, "program").text.trim() && this.document.settings.shown !== "breadboard";
-		const shows = this.document.sweep ? "sweep" : this.#probe_count ? "scope" : this.document.settings.debug ? "debugger" : program ? "program" : null;
+		const shows = this.document.sweep ? "sweep" : this.#probe_count ? "scope" : Viewing.on ? null : this.document.settings.debug ? "debugger" : program ? "program" : this.project.script ? "script" : null;
 		if (shows) Surfaces.open(shows);
 		else {
 			Surfaces.close("scope");
@@ -1350,6 +1466,7 @@ class App {
 		continuous change (panning, zooming, typing a name) saves 300 ms after it stops.
 	*/
 	static #schedule_save(at_once = false) {
+		if (Viewing.on) return;
 		this.#dirty = true;
 		clearTimeout(this.#save_timer);
 		if (at_once) this.#save();
@@ -1366,6 +1483,7 @@ class App {
 
 	// Writes the record with the present document; changed says whether its updated time moves.
 	static #write(changed) {
+		if (Viewing.on) return Promise.resolve();
 		this.record.circuit = this.#snapshot();
 		if (changed) this.record.updated = Date.now();
 		return Store.put(this.record).then(() => this.#storage_ok(), (error) => {
@@ -1621,32 +1739,9 @@ class App {
 		this.#update_live();
 	}
 
-	// The status pill's errors, warnings and notes for a compiled circuit and its structural check: the check's and the names', the open parts and lone markers, and each part's own rule (valid). What is so in every instance of a block is said of the first (Blocks.flatten, repeats).
+	// The status pill's errors, warnings and notes for a compiled circuit and its structural check (Circuit.problems), and the simulation's failure, null so far.
 	static #status(compiled, check) {
-		const { whole } = compiled;
-		const again = whole.flat ? whole.flat.repeats : new Set();
-		const open = new Set(whole.open_parts);
-		const notices = [];
-		for (const part of whole.parts) {
-			if (!open.has(part.id) || again.has(part.id)) continue;
-			// On a breadboard with its parasitics on, the end's strip still has a capacitance (Circuit.compile).
-			const little = part.place && this.project.settings.parasitics;
-			notices.push({ message: part.id + " has an end that reaches no other part and no ground, so " + (little ? "nothing sets its voltage. It is left out of the simulation, with the little current its strip's capacitance could carry." : "no current flows through it. It is left out of the simulation."), parts: [part.id] });
-		}
-		for (const id of whole.lone) {
-			if (again.has(id)) continue;
-			const name = Parts.net_name(whole.simulated.get(id));
-			notices.push({ message: id + (name === null ? '' : " (" + name + ')') + " touches no wire and no part's end, so it connects nothing there.", parts: [id] });
-		}
-		const status = { errors: check.errors.concat(whole.bus_problems), warnings: check.warnings.concat(whole.name_warnings, whole.temperature_warnings, whole.block_warnings), notices: notices, failure: null };
-		const undriven = Circuit.undriven_warning(whole);
-		if (undriven) status.warnings.push(undriven);
-		for (const part of whole.simulated.values()) {
-			const definition = Parts.types[part.type];
-			const problem = definition.valid && !again.has(part.id) ? definition.valid(part.values) : null;
-			if (problem) status.errors.push({ message: part.id + ": " + problem, nodes: [], elements: [part.id] });
-		}
-		return status;
+		return Object.assign(Circuit.problems(this.project, compiled, check), { failure: null });
 	}
 
 	// What each probe reads, as the simulation sums it (Circuit.probe_terms, roadmap step 3.1): [{ id, terms, unit }], worked out again when the compile or the probes change.
@@ -2657,24 +2752,30 @@ class App {
 	}
 
 	/*
-		What these views have of the page (MemoryView.js, MicrocodeView.js, ProgramView.js, LevelsView.js): how it makes its elements; the project; live(), the words of the memory they show, or null;
+		What these views have of the page (MemoryView.js, MicrocodeView.js, ProgramView.js, LevelsView.js): how it makes its elements; the project and the circuit's name; live(), the words of the memory they show, or null;
 		solved(), whether there is a circuit that runs, and started(), whether time has passed in it; watch(), after another memory was picked; write(keys, words, addresses), new words for a
 		memory, one undo step (#write_memory); remember() and noted(), before the first and after the last of the changes to the circuit's texts that are one undo step, with save() after each;
 		and reset(), to begin again and run. For the levels (LevelsView.js): sheet(), the one that is open; select(id), one thing on it; and edit(action), a change that is one undo step. For the debugger (DebuggerView.js): debug(), { look, columns, trace,
 		stopped }, what #debug has with what the circuit has (Debugger.look), and { simulation, clock, running, goal, energy }, the latest snapshot or null, whether a clock is counted, whether time passes, the goal of a step on its
 		way, and energy(), what the circuit's energy is made of and what its chips draw now (Energy.sources, Energy.drawn); change_debug(change), other breakpoints or watched names; and step(goal), a clock or on to a goal. For the guided build (GuideView.js): open(name, circuit), as a new circuit; build(action), a change to the project that is one undo step, with everything in view after it; and
-		work(work, going), a generator of jobs (Levels.test) that runs where the simulation does, for as long as going(done, total) says so: what it returns, or null.
+		work(work, going), a generator of jobs (Levels.test) that runs where the simulation does, for as long as going(done, total) says so: what it returns, or null. For a script (ScriptView.js): trace_colors(), its plots' colours. For what
+		leaves the tool (ExportView.js, PrintView.js): picture_scene(view, readings) and block_scene(block, parts), what a picture shows of the open sheet and of a block's; state(), { live, running, now }, whether the open sheet has
+		readings, whether time passes, and the circuit's time; copy(text, holder), to the clipboard; and download(blob, name), with export_name(what, kind).
 	*/
 	static #page() {
 		return {
 			make: (tag, attributes, children) => this.#make(tag, attributes, children),
 			button: (label, action, title) => this.#button(label, action, title),
 			info: (info) => this.#info(info),
-			code_area: (label, text, limit, example, typed, left) => this.#code_area(label, text, limit, example, typed, left),
+			code_area: (...given) => this.#code_area(...given),
 			toast: (message, label, action) => this.#toast(message, label, action),
 			download: (blob, name) => this.#download(blob, name),
 			export_name: (what, kind) => this.#export_name(what, kind),
 			project: () => this.project,
+			name: () => this.record ? this.record.name : "Circuit",
+			picture_scene: (view, readings) => this.#picture_scene(view, readings),
+			block_scene: (block, parts) => this.#block_scene(block, parts),
+			state: () => ({ live: Boolean(this.live && !this.compiled.idle), running: this.running, now: this.simulation ? this.simulation.now : 0 }),
 			sheet: () => this.document,
 			select: (id) => Editor.select([id]),
 			edit: (action) => {
@@ -2711,9 +2812,13 @@ class App {
 				this.reset();
 				this.run();
 			},
-			open: async (name, circuit) => {
-				if (await this.#add(Store.make(name, circuit), true)) this.#toast("Opened “" + name + "” as a new circuit.");
+			open: async (name, circuit, view = null) => {
+				if (!await this.#add(Store.make(name, circuit), true)) return;
+				if (view !== null) this.#open_computer(view);
+				this.#toast("Opened “" + name + "” as a new circuit.");
 			},
+			trace_colors: () => this.#trace_colors(),
+			copy: (text, holder) => this.#copy_text(text, holder),
 			build: (action) => {
 				Editor.remember();
 				action(this.project);
@@ -2732,7 +2837,7 @@ class App {
 		};
 	}
 
-	// The memory editor, the microcode or the program, from ⋯.
+	// One of the views in the bottom place, from ⋯: the memory editor, the microcode, the program, the levels, the debugger or the script.
 	static #open_computer(id) {
 		Surfaces.open(id, { focus: true });
 		this.#update_chrome();
@@ -3270,6 +3375,62 @@ class App {
 
 	// Draws each view that shows: the same circuit, readings, touched net and selection (Board.draw, Bench.draw).
 	static #draw() {
+		const editing = this.#editing_preview;
+		const scene = this.#scene(editing);
+		const net = editing ? null : this.#net();
+		if (!editing && this.live) this.#follow_shafts();
+		// On a phone the view controls sit at the bottom left of the free area too, and in a short window the view switch: the legend goes above them.
+		scene.legend_lift = 0;
+		if (Surfaces.compact) scene.legend_lift += this.#elements.view_pill.offsetHeight + 8;
+		if (Surfaces.short) scene.legend_lift += this.#elements.view_switch.offsetHeight + 8;
+		scene.selection = Editor.selection;
+		scene.hover = Editor.hover;
+		scene.still = Viewing.on;
+		if (Views.shows("schematic")) {
+			Board.draw(Object.assign(this.#scene_of("schematic", scene, editing), {
+				hover_value: Editor.hover_value,
+				editing_value: this.value_editing("schematic"),
+				net: net ? net.board : null,
+				preview: Editor.preview,
+				free: Views.free_area("schematic"),
+				legend: true
+			}));
+		}
+		if (Views.shows("breadboard")) {
+			Bench.draw(Object.assign(this.#scene_of("breadboard", scene, editing), {
+				hover_value: Builder.hover_value,
+				editing_value: this.value_editing("breadboard"),
+				net: net ? net.bench : null,
+				strip: this.#selected_strip(),
+				preview: Builder.preview,
+				free: Views.free_area("breadboard"),
+				legend: !Views.shows("schematic")
+			}));
+		}
+		if (Surfaces.shown("scope")) this.#draw_scope();
+		this.#place_value_editor();
+		this.#place_action_bar();
+	}
+
+	/*
+		What a picture of a view shows (Pictures.js), as its draw takes it: the open sheet as it is now, without what is selected, under the pointer or being drawn. readings: whether with all that it reads now, or as a circuit that
+		does not run. Nothing in it changes when the circuit runs on.
+	*/
+	static #picture_scene(view, readings) {
+		const scene = this.#scene(false);
+		Object.assign(scene, { selection: new Set(), hover: null, still: true, phases: new Map(this.#phases), settings: Object.assign({}, scene.settings) });
+		if (!readings) Object.assign(scene, { live: null, highlight: null, damaged: new Map(), probe_values: null, measure: null, voltage_scale: null });
+		return this.#scene_of(view, scene, !readings);
+	}
+
+	// The same of a definition's sheet and nothing that it reads. parts: its parts, as they are in one of its instances.
+	static #block_scene(block, parts) {
+		const document = Object.assign(Circuit.empty(), { parts: parts, wires: block.wires, notes: block.notes || [] });
+		return Object.assign(this.#picture_scene("schematic", false), { document: document, compiled: null, junctions: Circuit.junctions(document, null), missing: null });
+	}
+
+	// What both views draw of the circuit as it is now. editing: whether something is being drawn or dragged, so that nothing is compiled.
+	static #scene(editing) {
 		// Parts and nodes named by a warning, then by an error: an error's colour wins where both name the same thing.
 		const highlight = { parts: new Map(), nodes: new Map() };
 		for (const [list, color] of [[this.status.warnings, "warn"], [this.status.errors, "danger"]]) {
@@ -3281,7 +3442,6 @@ class App {
 				for (const node of item.nodes || []) highlight.nodes.set(node, color);
 			}
 		}
-		const editing = this.#editing_preview;
 		// Junctions change only with the document: once per compile, and once per step of a drag.
 		const compiled = editing ? null : this.compiled;
 		if (!this.#junctions || this.#junctions.compiled !== compiled) this.#junctions = { compiled: compiled, marks: editing || compiled ? Circuit.junctions(this.document, compiled) : null };
@@ -3294,18 +3454,10 @@ class App {
 			const id = this.compiled ? Circuit.on_sheet(this.compiled, name) : null;
 			if (id !== null) damaged.set(id, true);
 		}
-		const net = editing ? null : this.#net();
-		if (!editing && this.live) this.#follow_shafts();
-		// On a phone the view controls sit at the bottom left of the free area too, and in a short window the view switch: the legend goes above them.
-		let legend_lift = 0;
-		if (Surfaces.compact) legend_lift += this.#elements.view_pill.offsetHeight + 8;
-		if (Surfaces.short) legend_lift += this.#elements.view_switch.offsetHeight + 8;
-		const scene = {
+		return {
 			document: this.#drawn(),
 			compiled: compiled,
 			live: editing ? null : this.live,
-			selection: Editor.selection,
-			hover: Editor.hover,
 			highlight: editing ? null : highlight,
 			damaged: damaged,
 			phases: this.#phases,
@@ -3313,39 +3465,17 @@ class App {
 			trace_colors: this.#trace_colors(),
 			probe_values: editing ? null : this.#probe_values(),
 			measure: editing ? null : this.#measure_scene(),
-			voltage_scale: this.document.settings.voltages ? this.#voltage_scale() : null,
-			legend_lift: legend_lift
+			voltage_scale: this.document.settings.voltages ? this.#voltage_scale() : null
 		};
-		if (Views.shows("schematic")) {
-			Board.draw(Object.assign({}, scene, {
-				hover_value: Editor.hover_value,
-				editing_value: this.value_editing("schematic"),
-				junctions: this.#junctions.marks,
-				missing: this.#drawn_missing(),
-				net: net ? net.board : null,
-				preview: Editor.preview,
-				free: Views.free_area("schematic")
-			}));
-		}
-		if (Views.shows("breadboard")) {
-			const overloads = [];
+	}
+
+	// A scene (#scene) with what one of the views has beside it. bare: whether without what the breadboard went past.
+	static #scene_of(view, scene, bare) {
+		if (view === "schematic") return Object.assign({}, scene, { junctions: this.#junctions.marks, missing: this.#drawn_missing() });
+		const overloads = [];
+		if (!bare)
 			for (const issue of this.#overloads.values()) overloads.push(issue);
-			Bench.draw(Object.assign({}, scene, {
-				wiring: this.wiring(),
-				hover_value: Builder.hover_value,
-				editing_value: this.value_editing("breadboard"),
-				flows: scene.live ? scene.live.bench_flows : null,
-				overloads: editing ? [] : overloads,
-				net: net ? net.bench : null,
-				strip: this.#selected_strip(),
-				preview: Builder.preview,
-				free: Views.free_area("breadboard"),
-				legend: !Views.shows("schematic")
-			}));
-		}
-		if (Surfaces.shown("scope")) this.#draw_scope();
-		this.#place_value_editor();
-		this.#place_action_bar();
+		return Object.assign({}, scene, { wiring: this.wiring(), flows: scene.live ? scene.live.bench_flows : null, overloads: overloads });
 	}
 
 	// Where each motor's shaft on the open sheet is drawn (roadmap step 4.9; Shafts.js), in its reading: nowhere while the current dots are switched off, as that switch stops what moves.
@@ -3684,6 +3814,11 @@ class App {
 			button.classList.toggle("on", on);
 			button.setAttribute("aria-pressed", String(on));
 		}
+		// The page that only shows a circuit has what this one has.
+		if (Viewing.on) {
+			elements.scope_button.hidden = !this.project.probes.length;
+			elements.sweep_button.hidden = !this.project.sweep;
+		}
 		for (const button of elements.view_switch.querySelectorAll("button")) {
 			const on = button.dataset.shown === Views.shown();
 			button.classList.toggle("on", on);
@@ -3709,13 +3844,14 @@ class App {
 		for (const step of trail) steps.push([step.path, step.block.name]);
 		const idle = Boolean(last && this.compiled && this.compiled.idle);
 		const switched = last && !idle ? Levels.switched(this.project, this.path) : null;
-		const text = JSON.stringify([this.record ? this.record.name : '', steps, count, idle, switched]);
+		const bare = Viewing.on && !this.project.boards.length;
+		const text = JSON.stringify([this.record ? this.record.name : '', steps, count, idle, switched, bare]);
 		if (text === this.#path_text) return;
 		this.#path_text = text;
 		bar.replaceChildren();
 		bar.hidden = !last;
-		// No breadboard for a block: the view switch comes back with the circuit.
-		this.#elements.view_switch.hidden = Boolean(last);
+		// No breadboard for a block: the view switch comes back with the circuit. None either for a circuit that is only shown and has none.
+		this.#elements.view_switch.hidden = Boolean(last) || bare;
 		if (last) {
 			const up = this.#make("button", { type: "button", class: "icon", "aria-label": "Up one level", "data-hint": "Up one level · Esc" }, []);
 			up.innerHTML = this.#svg("back");
@@ -3789,6 +3925,9 @@ class App {
 		elements.menu_button.innerHTML = this.#svg("more");
 		elements.validation_close.innerHTML = this.#svg("close");
 		elements.shortcuts_close.innerHTML = this.#svg("close");
+		elements.guide_close.innerHTML = this.#svg("close");
+		elements.import_close.innerHTML = this.#svg("close");
+		elements.share_close.innerHTML = this.#svg("close");
 		elements.format_close.innerHTML = this.#svg("close");
 		// Every icon once, unseen, so that its file is here before what shows it opens, and stays when the connection goes.
 		const icons = this.#make("div", { hidden: '' }, []);
@@ -3884,7 +4023,7 @@ class App {
 			event.clipboardData.setData("text/plain", this.#clipboard_text);
 		});
 		document.addEventListener("cut", (event) => {
-			if (this.#editable(event.target)) return;
+			if (Viewing.on || this.#editable(event.target)) return;
 			// After Ctrl + X the cut is made: its text goes on the clipboard. From a menu, the cut happens here.
 			const text = this.#cut_text || (this.cut(true) ? this.#clipboard_text : null);
 			this.#cut_text = null;
@@ -3893,7 +4032,7 @@ class App {
 			event.clipboardData.setData("text/plain", text);
 		});
 		document.addEventListener("paste", (event) => {
-			if (this.#editable(event.target)) return;
+			if (Viewing.on || this.#editable(event.target)) return;
 			this.#paste_handled = true;
 			event.preventDefault();
 			this.#paste_text(event.clipboardData ? event.clipboardData.getData("text/plain") : '');
@@ -3902,6 +4041,9 @@ class App {
 		this.#bind_value_editor();
 		elements.shortcuts_close.addEventListener("click", () => elements.shortcuts_dialog.close());
 		elements.format_close.addEventListener("click", () => elements.format_dialog.close());
+		elements.guide_close.addEventListener("click", () => elements.guide_dialog.close());
+		elements.import_close.addEventListener("click", () => elements.import_dialog.close());
+		elements.share_close.addEventListener("click", () => elements.share_dialog.close());
 		for (const kind of ["csv", "png", "svg"]) document.getElementById("scope_" + kind).addEventListener("click", () => this.#export_scope(kind));
 		for (const kind of ["csv", "vcd", "png"]) document.getElementById("analyzer_" + kind).addEventListener("click", () => this.#export_analyzer(kind));
 		for (const button of document.querySelectorAll(".scope_mode button")) button.addEventListener("click", () => {
@@ -3913,15 +4055,17 @@ class App {
 
 		// A .json dropped on the board opens as a new circuit, one after another.
 		elements.viewport.addEventListener("dragover", (event) => {
-			if (!event.dataTransfer || !Array.from(event.dataTransfer.types).includes("Files")) return;
+			if (Viewing.on || !event.dataTransfer || !Array.from(event.dataTransfer.types).includes("Files")) return;
 			event.preventDefault();
 			event.dataTransfer.dropEffect = "copy";
 		});
 		elements.viewport.addEventListener("drop", async (event) => {
-			if (!event.dataTransfer || !event.dataTransfer.files.length) return;
+			if (Viewing.on || !event.dataTransfer || !event.dataTransfer.files.length) return;
 			event.preventDefault();
 			for (const file of Array.from(event.dataTransfer.files)) await this.open_file(file);
 		});
+
+		window.addEventListener("hashchange", () => this.#open_linked());
 
 		// Leaving or hiding the page saves at once, so a change made just before is not lost.
 		window.addEventListener("pagehide", () => this.#save());
@@ -3989,6 +4133,7 @@ class App {
 		this.#place_toast();
 		// The window's width decides whether two views have room (Views.js).
 		if (Views.layout()) this.view_changed();
+		if (Viewing.on) Views.refit();
 		this.request_draw();
 	}
 
@@ -4026,6 +4171,7 @@ class App {
 		if (section.kind === "block") return this.#render_block(section);
 		if (section.kind === "gate") return this.#render_gate_button(section);
 		if (section.kind === "level") return this.#render_level(section);
+		if (section.kind === "netlist") return this.#render_netlist(section);
 		if (section.kind === "behavior") return this.#render_behavior(section);
 		if (section.kind === "vectors") return this.#render_vectors(section);
 		if (section.kind === "memory") return this.#render_memory(section);
@@ -4397,8 +4543,10 @@ class App {
 	}
 
 	/*
-		⋯ at the top right (roadmap step 2.7): Open, Save, Paste, Validate, Keys, Format for AI (step 2.10), Clear (with
-		Undo in a toast) and the way back to web_tools, each an icon with its name. A choice closes it first.
+		⋯ at the top right (roadmap step 2.7): Open, Save, Paste, Import a SPICE netlist (step 9.1), Share and export (step 9.4),
+		the views at the bottom that are the circuit's own (from step 7.3 on), Script among them (step 9.2), Validate, Keys,
+		Format for AI (step 2.10), Clear (with Undo in a toast) and the way back to web_tools, each an icon with its name. A
+		choice closes it first.
 	*/
 	static #render_menu(panel) {
 		const list = this.#make("div", { class: "menu_list" }, []);
@@ -4419,6 +4567,8 @@ class App {
 		row("save", "Save", () => this.save_file(), "Ctrl S");
 		// A browser that can read the system clipboard may find a copy from another tab.
 		row("paste", "Paste", () => this.#paste_from_system(), "Ctrl V").disabled = !(navigator.clipboard && navigator.clipboard.readText) && !this.#clipboard;
+		row("import", "Import a SPICE netlist…", () => this.open_import());
+		row("share", "Share and export…", () => this.open_export());
 		rule();
 		// Roadmap step 7.3: what a computer has in it.
 		row("memory", "Memory", () => this.#open_computer("memory"));
@@ -4426,6 +4576,7 @@ class App {
 		row("program", "Program", () => this.#open_computer("program"));
 		row("levels", "Levels", () => this.#open_computer("levels"));
 		row("debugger", "Debugger", () => this.#open_computer("debugger"));
+		row("script", "Script", () => this.#open_computer("script"));
 		row("guide", "Build a computer", () => {
 			Surfaces.open("guide", { focus: true });
 			this.#update_chrome();
@@ -4590,6 +4741,7 @@ class App {
 			for (const item of list) items.push({ kind: kind, title: title, lines: [item.message], names: named(item), dismiss: null });
 		};
 		if (this.#storage_problem) add("warning", "Not saved", [{ message: this.#storage_problem.message }]);
+		if (this.#link_problem) items.push({ kind: "warning", title: "The link did not open", lines: [this.#link_problem], names: [], dismiss: () => this.#link_problem = null });
 		// Why the simulation runs on the page: once read, it can be dismissed, and Statistics still says where it runs.
 		if (Runner.place === "page" && !this.#page_note_dismissed) items.push({ kind: "notice", title: "Runs on this page", lines: [this.#page_note()], names: [], dismiss: () => this.#page_note_dismissed = true });
 		if (this.status.failure) add("error", "Stopped", [this.status.failure]);
@@ -4903,7 +5055,7 @@ class App {
 		// A field's value and valid range, as the panel shows them (Parts.shown).
 		const rows = (fields) => {
 			const grid = this.#make("div", { class: "details_rows" }, []);
-			for (const field of fields) grid.append(this.#make("span", {}, [field.label]), this.#make("span", { class: "value" }, [Parts.shown(field, field.value)]), this.#make("span", { class: "range" }, [Parts.range_text(field)]));
+			for (const field of fields) grid.append(this.#make("span", {}, [field.label]), this.#make("span", { class: "value" }, [Parts.shown(field, field.value) || field.empty]), this.#make("span", { class: "range" }, [Parts.range_text(field)]));
 			return grid;
 		};
 		if (details.values.length) section("Values, and the range each can take", [rows(details.values)]);
@@ -5126,6 +5278,8 @@ class App {
 		});
 		panel.append(this.#make("section", {}, [this.#make("label", { class: "field" }, [this.#make("span", {}, ["Speed"]), speed]), this.#make('p', { class: "hint" }, ["Circuit time per second of yours. The scope shows five seconds of it."])]));
 		if (this.#clocks.length) panel.append(this.#render_clock(show_speed));
+		// What else is set here belongs to the circuit.
+		if (Viewing.on) return;
 		// Roadmap step 3.4: the circuit's temperature, as SPICE's TEMP; a change solves the circuit again from its operating point there.
 		const range = Units.format(Parts.temperatures.min, "celsius") + " to " + Units.format(Parts.temperatures.max, "celsius");
 		panel.append(this.#make("section", {}, [this.#number_field("Temperature", settings.temperature, "celsius", (value) => value >= Parts.temperatures.min && value <= Parts.temperatures.max, (value) => {
@@ -5697,6 +5851,59 @@ class App {
 		return element;
 	}
 
+	/*
+		The text of a SPICE netlist (roadmap step 9.1; Subcircuits.js, Panel.js): what is read of it, then a button that opens its field. What is typed is read at each key, and goes into the circuit once the field is left, as it may
+		change which pins the part has. The panel is drawn again only where another of the part's values comes or goes with it: a press on something else in the panel would be lost.
+	*/
+	static #render_netlist(section) {
+		const { part, field } = section;
+		const { head, box } = this.#section_head(section.heading, section.info);
+		const element = this.#make("section", {}, [head]);
+		const told = this.#make("div", { class: "netlist_told", role: "status" }, []);
+		const tell = (text) => {
+			const { lines, problem } = Subcircuits.told(Object.assign({}, part.values, { [field.key]: text }));
+			told.replaceChildren();
+			for (const line of lines) told.append(this.#make('p', { class: "about" }, [line]));
+			if (problem) told.append(this.#make('p', { class: "field_error" }, [problem]));
+		};
+		const applying = () => {
+			const keys = [];
+			for (const item of Parts.types[part.type].values)
+				if (Parts.applies(item, part.values)) keys.push(item.key);
+			return keys.join();
+		};
+		let typed = null;
+		const leave = () => {
+			if (typed === null) return;
+			const before = applying();
+			const problem = this.#set_values(new Map([[part, typed.trim()]]), field, null);
+			typed = null;
+			if (problem) told.replaceChildren(this.#make('p', { class: "field_error" }, [problem]));
+			else if (applying() !== before) this.refresh_panel();
+		};
+		const key = "netlist." + part.id;
+		const open = this.#open_infos.has(key);
+		const toggle = this.#button(open ? "Close" : "Edit it", () => {
+			leave();
+			if (open) this.#open_infos.delete(key);
+			else this.#open_infos.add(key);
+			this.refresh_panel();
+		});
+		toggle.setAttribute("aria-expanded", String(open));
+		element.append(this.#make("div", { class: "row" }, [toggle]));
+		tell(part.values[field.key]);
+		// Its parameters are fields of their own, and what they say is read with it.
+		this.#value_views.push({ sync: () => {
+			if (typed === null) tell(part.values[field.key]);
+		} });
+		if (open) element.append(this.#code_area(field.label + " of " + part.id, part.values[field.key], field.most, field.initial, (value) => {
+			typed = value;
+			tell(value);
+		}, leave));
+		element.append(told, box);
+		return element;
+	}
+
 	// What an instance has of memory (roadmap step 7.3; Panel.js): a button for each, with its size, pressed while the memory editor shows it.
 	static #render_memory(section) {
 		const { head, box } = this.#section_head(section.heading, section.info);
@@ -5721,10 +5928,10 @@ class App {
 	}
 
 	/*
-		A field for a text of one line for each statement or row, as a program's: letters of one width, no line broken, and a new line starts as far in as the one before, one step further after a
-		colon. typed(value): after every change; left(): once the field is left after one.
+		A field for a text of one line for each statement or row, as a program's: letters of one width, no line broken, and a new line starts as far in as the one before, one step further after a line
+		that opens something: one with a colon at its end, or what opens says of a script's. typed(value): after every change; left(): once the field is left after one.
 	*/
-	static #code_area(label, text, limit, example, typed, left) {
+	static #code_area(label, text, limit, example, typed, left, opens = /:\s*$/) {
 		const area = this.#make("textarea", { class: "code", rows: '8', maxlength: String(limit), wrap: "off", placeholder: example, "aria-label": label, autocomplete: "off", autocapitalize: "off", autocorrect: "off", spellcheck: "false" }, []);
 		area.value = text;
 		let changed = false;
@@ -5748,7 +5955,7 @@ class App {
 			const before = area.value.slice(0, area.selectionStart);
 			const line = before.slice(before.lastIndexOf('\n') + 1);
 			const [space] = /^[ \t]*/.exec(line);
-			const more = /:\s*$/.test(line) ? '\t' : '';
+			const more = opens.test(line) ? '\t' : '';
 			if (!space && !more) return;
 			event.preventDefault();
 			// Typed for the person, so that the field's own undo knows it; where a browser does not, set.
@@ -5842,7 +6049,10 @@ class App {
 		const show = () => {
 			shown = this.#value_text(parts, field);
 			input.value = shown;
-			input.placeholder = shown ? '' : "Mixed";
+			// A text may be empty, and says what holds then (roadmap step 9.1).
+			let empty = Boolean(field.text);
+			for (const part of parts) empty = empty && part.values[field.key] === '';
+			input.placeholder = shown ? '' : !empty ? "Mixed" : field.empty ? field.empty(parts[0].values) : '';
 		};
 		const commit = () => {
 			if (input.value === shown) return true;
@@ -6354,10 +6564,31 @@ class App {
 		body.append(about);
 	}
 
-	// Whether a dialog is open (validation, keys and gestures, format for AI): what opens a surface or another dialog waits.
+	// Whether a dialog is open (validation, keys and gestures, format for AI, the guide to scripts, a netlist's import, sharing and export): what opens a surface or another dialog waits.
 	static #dialog_open() {
 		const elements = this.#elements;
-		return elements.validation_dialog.open || elements.shortcuts_dialog.open || elements.format_dialog.open;
+		return elements.validation_dialog.open || elements.shortcuts_dialog.open || elements.format_dialog.open || elements.guide_dialog.open || elements.import_dialog.open || elements.share_dialog.open;
+	}
+
+	/*
+		Copies a text, and resolves to whether it did. holder: what a field for it can stand in for a moment, where the browser copies only what is selected: the open dialog, as nothing outside of it can be selected.
+	*/
+	static async #copy_text(text, holder) {
+		try {
+			await navigator.clipboard.writeText(text);
+			return true;
+		}
+		catch (error) {
+			const field = this.#make("textarea", { readonly: '', "aria-hidden": "true", class: "copied_text" }, []);
+			field.value = text;
+			holder.append(field);
+			const before = document.activeElement;
+			field.select();
+			const copied = Boolean(document.execCommand && document.execCommand("copy"));
+			field.remove();
+			if (before) before.focus();
+			return copied;
+		}
 	}
 
 	/*

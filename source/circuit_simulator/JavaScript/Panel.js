@@ -54,6 +54,7 @@
 	- level: { heading, part, block, choices, checks, lines, info }: the level that instance is simulated at (roadmap step 6.7, Levels.js), or a gate, which can run as its cell of transistors (step 7.6, GateCells.js) and has no
 	  block: null. choices: Levels.choices', the drawn circuit first. checks: [{ key, label, state, text, info }], how each level above the drawn circuit stands:
 	  Levels.told's, or "problem" with why the block cannot run at it; none for a gate. lines: how many transistors it is as switches, and what an instance around it makes of it.
+	- netlist: { heading, part, field, info }: the text of a SPICE netlist (roadmap step 9.1, Subcircuits.js), a value of the part, field, that is many lines. What is read of it is Subcircuits.told's.
 	- behavior: { heading, part, block, text, problem, info }: the text that says what the block does (roadmap step 6.7, Behavior.js), '' for none, and why it cannot be read, or null.
 	- vectors: { heading, part, block, text, problem, info }: the button that opens the block's test vectors (roadmap step 6.8, Vectors.js); text, how many rows they have, or why they cannot be read.
 	- line: { text }: a line shown as it is.
@@ -142,6 +143,7 @@ class Panel {
 		level_gate: "A gate is one logic part that changes its output after a delay. As switches it is its circuit of MOS transistors, BS170 and BS250, each of which conducts or not: P-channels join the output to the supply and N-channels to ground, never both at rest. It gives the same values at other times: these are far larger and slower than the transistors in a logic chip. Opened, it shows which of them conduct.",
 		behavior: "What the block does, in a text: Y = !(A & B), or registers that change on rising CLK:, with the delays, setup times and family of a datasheet. One text for all instances of the block. Check levels then compares it with what is drawn. Format for AI, in ⋯, has the whole language.",
 		vectors: "A table of what goes in and what must come out, a row for each case, as Digital's test cases have it. It runs on a bench of its own at the bottom, at the level you choose, and shows the first output that differs. It belongs to the block, so every instance has it, and Check levels goes through it too.",
+		netlist_probes: "Each adds a trace to the scope: Current, into its first pin, which the probe's panel moves to another; Power, what the parts of its netlist absorb together. Press again to take it off.",
 		block_probes: "Each adds a trace to the scope: Current, into the block at its first pin, which the probe's panel moves to another; Power, what the parts inside absorb together. Press again to take it off. Open the block to probe what is inside this instance.",
 		logic_probes: "Each adds a trace of that pin's net to the scope: 0 or 1, halfway while it is X or Z, a bus's as a number. Press again to take it off. With the probe tool (P), a tap on the wire does the same.",
 		strip_probe: "A voltage probe on this net, from ground, its trace on the scope. It is on the schematic too, at a part of the net. Press again to take it off. With the probe tool (P), a tap on a hole does the same."
@@ -340,11 +342,14 @@ class Panel {
 			sections.push({ kind: "live", heading: "Live", rows: rows, part: part, info: { key: "live", label: "these readings", text: this.readings_about(part) } });
 		}
 		if (Blocks.is(part)) sections.push(...this.#block(document, part));
-		if (definition.values.length || definition.state) sections.push(this.#values([part]));
+		for (const field of definition.values)
+			if (field.lines) sections.push({ kind: "netlist", heading: field.label, part: part, field: field, info: { key: "netlist", label: "its " + field.label.toLowerCase(), text: field.hint } });
+		const values = this.#values([part]);
+		if (values.fields.length || values.state) sections.push(values);
 		const given = this.#given(document, part, compiled);
 		if (given) sections.push(given);
 		if (Breadboard.in_use(document)) sections.push(this.#holes(document, compiled, part));
-		if (!definition.marker) sections.push(Blocks.is(part) && !Parts.is_logic(part) ? this.#block_probes(part) : compiled && Circuit.switched(compiled, part.id) ? this.#logic_probes(part) : this.#part_probes(part));
+		if (!definition.marker) sections.push((Blocks.is(part) && !Parts.is_logic(part)) || part.type === Subcircuits.type ? this.#block_probes(part) : compiled && Circuit.switched(compiled, part.id) ? this.#logic_probes(part) : this.#part_probes(part));
 		if (Curves.traceable(part)) sections.push({ kind: "trace", heading: "I–V curve", part: part, info: { key: "trace", label: "the I–V curve", text: this.#texts.trace } });
 		if (Blocks.is(part)) sections.push(...this.#levels(document, part));
 		if (GateCells.has(part)) sections.push({ kind: "level", heading: "Runs as", part: part, block: null, choices: Levels.choices(document, part), checks: [], lines: this.#level_lines(document, part, null), info: { key: "level", label: "what it runs as", text: this.#texts.level_gate } });
@@ -432,12 +437,12 @@ class Panel {
 		return values.length ? { kind: "line", text: document.path + " has its own: " + values.join(", ") + ". Its readings are with that; the values above are the block's, for its other instances." } : null;
 	}
 
-	// An instance's probes: the current into a pin, and its power.
+	// An instance's probes, and a SPICE netlist's: the current into a pin, and its power.
 	static #block_probes(part) {
 		const choices = [];
 		if (Parts.offsets(part).length) choices.push({ label: "Current", fields: { kind: "current", part: part.id, terminal: 1 }, matches: "part" });
 		choices.push({ label: "Power", fields: { kind: "power", part: part.id }, matches: "same" });
-		return { kind: "probes", heading: "Probe", choices: choices, info: { key: "probes", label: "probing it", text: this.#texts.block_probes } };
+		return { kind: "probes", heading: "Probe", choices: choices, info: { key: "probes", label: "probing it", text: Blocks.is(part) ? this.#texts.block_probes : this.#texts.netlist_probes } };
 	}
 
 	/*
@@ -635,13 +640,13 @@ class Panel {
 
 	/*
 		The values of one part, or of several of one type (roadmap step 2.5): each field with the explanation of its
-		hint, and of its series. A field that applies only in some settings (roadmap step 3.2: a meter's range) is listed
+		hint, and of its series. A text of many lines has a section of its own (roadmap step 9.1). A field that applies only in some settings (roadmap step 3.2: a meter's range) is listed
 		while it applies to every part (Parts.applies).
 	*/
 	static #values(parts) {
 		const definition = Parts.types[parts[0].type];
 		const several = parts.length > 1;
-		const fields = definition.values.filter((field) => parts.every((part) => Parts.applies(field, part.values))).map((field) => ({
+		const fields = definition.values.filter((field) => !field.lines && parts.every((part) => Parts.applies(field, part.values))).map((field) => ({
 			field: field,
 			info: field.hint ? { key: "field." + field.key, label: field.label.toLowerCase(), text: field.hint } : null,
 			series: field.series ? { key: "series", label: "the series", text: null } : null
@@ -670,7 +675,8 @@ class Panel {
 		}
 		const sections = [{ kind: "selected", heading: "Selected", rows: rows, info: { key: "selected", label: "the selection", text: this.#texts.group } }];
 		const types = new Set(parts.map((part) => part.type));
-		if (parts.length > 1 && types.size === 1 && Parts.types[parts[0].type].values.length) sections.push(this.#values(parts));
+		const values = parts.length > 1 && types.size === 1 ? this.#values(parts) : null;
+		if (values && values.fields.length) sections.push(values);
 		else if (types.size > 1 && parts.some((part) => Parts.types[part.type].values.length)) sections.push({ kind: "line", text: this.#texts.one_kind });
 		return sections;
 	}

@@ -17,6 +17,8 @@
 	computer, put together from its words alone, runs a program for each thing that they say of an instruction.
 	Sweeps (steps 3.3 to 8.4): every analysis its words set up opens as it is written and runs, with each second value, the tolerances and
 	each number shown of a step that they name.
+	Scripts (step 9.2): every call that its words give runs as it is written and every signal that they name is read; its script, with the
+	circuit that it goes with, comes back from a file, runs, and finds what the words say.
 	Drift: each example written with drifted names and forms opens as the same circuit, with every repair listed; names
 	several types share, unknown types and keys, unreadable text and values given twice are left out and listed; files
 	with the real names open with no note; Open and Paste recognize the format's name written another way.
@@ -54,6 +56,7 @@ function tests(lookup) {
 	const assembler = lookup("Assembler");
 	const computer = lookup("Computer");
 	const modules = lookup("ComputerModules");
+	const [Lab, LabChecks, LabScript] = [lookup("Lab"), lookup("LabChecks"), lookup("LabScript")];
 	const { session } = tools(lookup);
 	const check = (label, passed, value, limit) => ({ label: label, value: value, limit: limit, unit: "none", passed: passed });
 	const same = (label, value, expected) => check(label, value === expected, value, expected);
@@ -298,8 +301,9 @@ function tests(lookup) {
 				checks.push(same("A resistor's default set to 2200: the spec says", changed ? changed.initial : NaN, 2200));
 				checks.push(same("Restored: the spec says", field_line(section(spec.text(), "resistor"), field).initial, initial));
 				const analog = [];
+				// A SPICE netlist's are its own (roadmap step 9.1).
 				for (const type of Object.keys(parts.types))
-					if (!parts.types[type].logic) analog.push(type);
+					if (!parts.types[type].logic && typeof parts.types[type].pins !== "function") analog.push(type);
 				checks.push(same("Types with a name for each terminal", Object.keys(spec.pins).join(", "), analog.join(", ")));
 				checks.push(same("Rules for the types that have one", Object.keys(spec.rules).join(", "), Object.keys(parts.types).filter((type) => parts.types[type].valid).join(", ")));
 				return checks;
@@ -350,7 +354,7 @@ function tests(lookup) {
 					if (!Object.hasOwn(parts.types, word)) unnamed.push(word);
 				return [
 					check("Rotation and flip, in its words, are Parts.place's", text.includes(words) && text.includes("(dx, dy) becomes (-dx, dy)") && turns === 24, turns + " of 24 points", "24 of 24 points"),
-					same("Sections", headings.join(" | "), ["## How to answer", "## Document", "## Grid and coordinates", "## Wires and connections", "## Part types", "## Values", "## Motors", "## Logic", "## Blocks", "## Behavior and test vectors", "## Memories, microcode and programs", "## Probes", "## Notes", "## Settings", "## Breadboards", "## Sweeps", "## Checks", "## What the loader does", "## Making a good circuit", "## Examples"].join(" | ")),
+					same("Sections", headings.join(" | "), ["## How to answer", "## Document", "## Grid and coordinates", "## Wires and connections", "## Part types", "## Values", "## Motors", "## Logic", "## Blocks", "## Behavior and test vectors", "## Memories, microcode and programs", "## Probes", "## Notes", "## Settings", "## Breadboards", "## Sweeps", "## Scripts", "## Checks", "## What the loader does", "## Making a good circuit", "## Examples"].join(" | ")),
 					same("Type sections", text.split('\n').filter((line) => /^### `/.test(line)).length, Object.keys(parts.types).length),
 					same("Title", text.split('\n')[0], "# circuit_simulator circuit format, version " + circuit.version),
 					check("The document's shape opens as a circuit", Boolean(shape) && circuit.recognized(shape) && circuit.read(shape).notes.length === 0, shape ? JSON.stringify(shape) : "none", "recognized, no notes"),
@@ -562,7 +566,7 @@ function tests(lookup) {
 				const checks = [];
 				const analyses = lookup("Analyses");
 				const text = spec.text();
-				const section = text.slice(text.indexOf("## Sweeps"), text.indexOf("## Checks"));
+				const section = text.slice(text.indexOf("## Sweeps"), text.indexOf("## Scripts"));
 				const [setups, outers, shows, odd] = [[], [], [], []];
 				for (const [, code] of section.matchAll(/`(\{ [^`]+ \})`/g)) {
 					const data = JSON.parse(code);
@@ -1143,6 +1147,119 @@ function tests(lookup) {
 				}
 				checks.push(same("Conditions that it cannot read, of " + conditions.length, unread.join("; ") || "none", "none"));
 				checks.push(check("How many, and how long", debug_words.includes("At most " + debugger_class.most + " of each, and " + debugger_class.text_limit + " characters"), debugger_class.most + ", " + debugger_class.text_limit, "Debugger.most, Debugger.text_limit"));
+				return checks;
+			}
+		},
+		{
+			id: "spec_scripts",
+			group: "Format for AI",
+			title: "What the spec says of scripts runs",
+			about: "Each call in the section's words runs as it stands there, on a circuit that has the parts it names, and each signal that they name reads a number. The script that it shows, saved with the circuit that it goes with, comes back from the file with nothing repaired, and its checks pass.",
+			run: () => {
+				const checks = [];
+				const text = spec.text();
+				const words = text.slice(text.indexOf("\n## Scripts\n"), text.indexOf("\n## Checks\n"));
+
+				// The parts that the words name: V1, C1, Q1, S1, an instance X1 with a net OUT, a clock and a bus. R1 is added by the words' own call.
+				const built = (source, values) => {
+					const lab = new Lab("Named in the spec");
+					lab.add(source, "V1", ["IN", '0'], values);
+					lab.add("capacitor", "C1", ["OUT", '0'], { capacitance: "100n" });
+					lab.add("switch", "S1", ["IN", 'B'], { closed: true });
+					lab.add("2n3904", "Q1", { base: 'A', collector: "OUT", emitter: '0' });
+					lab.add("resistor", "R2", ['B', 'A'], { resistance: "100k" });
+					const stage = lab.define("Stage", { IN: "input", OUT: "output", GND: "ground" });
+					stage.add("resistor", "R1", ["IN", "OUT"], { resistance: "1k" });
+					stage.add("resistor", "R2", ["OUT", "GND"], { resistance: "1k" });
+					lab.add("Stage", "X1", ["OUT", 'D', '0']);
+					lab.add("logic_clock", "CLK1", ["CLK"], { frequency: "10k" });
+					for (let bit = 0; bit < 4; bit++) lab.add("logic_input", null, ['Q' + bit], { on: bit % 2 === 0 });
+					lab.probe("OUT");
+					return lab;
+				};
+				const run_call = (names, call) => {
+					try {
+						return { value: new Function(...Object.keys(names), "return " + call + ';')(...Object.values(names)), problem: null };
+					}
+					catch (error) {
+						return { value: null, problem: call + ": " + error.message };
+					}
+				};
+				const steady = built("dc_voltage", { voltage: 5 });
+				const swinging = built("sine_voltage", { offset: 5, amplitude: 1, frequency: 1000 });
+				const names = { Lab: Lab, check: new LabChecks(null), lab: steady, label: "a check", value: 1000, limit: 1e6, unit: "Hz", expected: 1000, truth: true, run: null, curve: null, other: null, result: null };
+				const calls = [];
+				const refused = [];
+				for (const [, code] of words.matchAll(/`((?:const run = )?(?:new Lab|Lab|lab|run|curve|result|check)[.(][^`]*\))`/g)) {
+					const call = code.replace("const run = ", '');
+					calls.push(call);
+					// The open circuit is given to a script as its file. A period needs a source that has one, and a value is above a limit that is below it.
+					Lab.opened = steady.save();
+					const own = {};
+					if (call.startsWith("lab.spectrum(")) own.lab = swinging;
+					if (call.startsWith("check.above(")) own.limit = 10;
+					const { value, problem } = run_call(Object.assign({}, names, own), call);
+					if (problem) refused.push(problem);
+					// The part that the words add is in both circuits, and back in the one that they take it out of. Then the results that later calls read.
+					if (call.startsWith("lab.add(")) run_call(Object.assign({}, names, { lab: swinging }), call);
+					if (call.startsWith("lab.remove(")) steady.add("resistor", "R1", ["IN", "OUT"], { resistance: "4.7k" });
+					if (call.startsWith("lab.start(")) {
+						names.run = value;
+						const pulses = new Lab("Pulses");
+						pulses.add("pulse_voltage", "V1", ["OUT", '0'], { low: 0, high: 5, period: "1m", width: "500u", rise: "1u", fall: "1u" });
+						pulses.add("resistor", "R1", ["OUT", '0']);
+						names.curve = pulses.start({ watch: "OUT" }).advance("5m").curve("OUT");
+						names.other = names.curve;
+					}
+					if (call.startsWith("lab.response(")) names.result = swinging.response({ input: "V1", from: 10, to: "1M", points: 20 }, { read: "OUT", then: { value: "C1.capacitance", list: ["10n", "100n"] } });
+				}
+				Lab.opened = null;
+				checks.push(check("Calls that do not run as they are written", refused.length === 0, refused.join("; ") || "none", "none"));
+				checks.push(check("Calls", calls.length > 30, calls.length, "more than 30"));
+				let failed = 0;
+				for (const { passed } of names.check.results)
+					if (!passed) failed += 1;
+				checks.push(same("Checks of its own that did not pass", failed, 0));
+
+				const second = / as (`\{ read:[^`]*`)/.exec(words);
+				const { value: stepped, problem } = run_call({ lab: swinging }, `lab.response({ input: "V1", from: 10, to: "1M", points: 20 }, ` + (second ? second[1].slice(1, -1) : "null") + ')');
+				checks.push(same("The second object of an analysis", problem || stepped.steps.length + " steps of " + stepped.signals.join(", "), "2 steps of OUT"));
+
+				const line = words.slice(words.indexOf("\n- A signal is "));
+				const signals = [];
+				const unread = [];
+				for (const [, quoted] of line.slice(0, line.indexOf('\n', 1)).matchAll(/`(".*?")`/g)) {
+					const signal = JSON.parse(quoted);
+					signals.push(signal);
+					const { value, problem: said } = run_call(names, "run.value(" + quoted + ')');
+					if (said || !Number.isFinite(value)) unread.push(said || signal + " reads " + value);
+				}
+				checks.push(check("Signals that are not read", unread.length === 0, unread.join("; ") || "none", "none"));
+				checks.push(check("Signals", signals.length === 10, signals.join(' '), "10"));
+
+				// The script, with the second example.
+				const example = spec.examples[1];
+				checks.push(check("Its script is the text's", words.includes("\n```js\n" + spec.script + "\n```\n") && words.includes("This one goes with Example 2."), "in it", "in it"));
+				const { document, notes } = reopen(Object.assign({}, example.circuit, { script: spec.script }));
+				checks.push(same("Repairs of a file with it", notes.join(' ') || "none", "none"));
+				checks.push(same("The script is in the file, unchanged", document.script === spec.script, true));
+				const shown = [];
+				const written = [];
+				const before = console.log;
+				console.log = (line) => written.push(line);
+				Lab.opened = circuit.file(example.circuit.name, document);
+				const result = LabScript.run(document.script, { show: (item) => shown.push(item) });
+				Lab.opened = null;
+				console.log = before;
+				checks.push(same("Why it stopped", result.problem, null));
+				checks.push(same("What it writes", written.join(' '), "The largest that does: 390 Ω"));
+				checks.push(same("Its checks that passed", result.checks.count + " of " + result.checks.results.length, "4 of 4"));
+				const chosen = [];
+				for (const { type, text } of shown)
+					for (const part of type === "circuit" ? circuit.read(JSON.parse(text)).document.parts : [])
+						if (part.id === "R1") chosen.push(part.values.resistance);
+				checks.push(same("The R1 of the circuit that it shows", chosen.join(", "), "390"));
+				checks.push(check("The limit of its text", words.includes("at most " + circuit.script_limit + " characters"), circuit.script_limit, "Circuit.script_limit"));
 				return checks;
 			}
 		},

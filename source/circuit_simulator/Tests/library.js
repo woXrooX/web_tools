@@ -313,6 +313,12 @@ function tests(lookup) {
 					const numbers = new Set([physics.spice_temperature]);
 					const texts = new Set([type]);
 					collect(definition, numbers, texts);
+					// What holds while a text is empty is read from the definition's own texts (roadmap step 9.1: the parameters that a netlist gives itself).
+					for (const field of definition.values || []) {
+						const held = field.empty ? field.empty(library.values(type, {})) : '';
+						for (const { initial } of definition.values)
+							if (held && typeof initial === "string" && initial.includes(held)) texts.add(held);
+					}
 					if (definition.model) collect([models.card(definition.model), models.diode_defaults], numbers, texts);
 					collect(parts.levels, numbers, texts);
 					collect(parts.ratings, numbers, texts);

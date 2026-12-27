@@ -1128,6 +1128,7 @@ class Scope {
 
 	// The wheel: time zooms about the pointer (Shift: the values), and a sideways wheel pans time.
 	static #wheel(event) {
+		if (Viewing.passes(event)) return;
 		event.preventDefault();
 		const box = this.#elements.plot.getBoundingClientRect();
 		const plot = this.#plot(this.width, this.height);

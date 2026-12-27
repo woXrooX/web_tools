@@ -6,7 +6,7 @@ We build it one step at a time, in order. Each step is small enough to finish, t
 
 ## How to use this file
 
-- **Order.** Steps run top to bottom. A step names what it needs when that is not simply the steps before it. Phases 8 and 9 can move earlier if the owner wants. The motors (steps 4.9 to 4.11) were added on 2026-12-26, during Phase 7, and built before 7.5, as the owner wanted, since everything they need was there. Phase 8 was built on 2026-12-27 beside steps 7.5 and 7.6, as the owner wanted, since it needs nothing of theirs.
+- **Order.** Steps run top to bottom. A step names what it needs when that is not simply the steps before it. Phases 8 and 9 can move earlier if the owner wants. The motors (steps 4.9 to 4.11) were added on 2026-12-26, during Phase 7, and built before 7.5, as the owner wanted, since everything they need was there. Phase 8 was built on 2026-12-27 beside steps 7.5 and 7.6, as the owner wanted, since it needs nothing of theirs. Of phase 9, steps 9.1, 9.2 and 9.4 were built on the same day, as they need no decision of the owner's; 9.3 and 9.6 wait for one.
 - **Status** lives only in "At a glance": `[x]` done, with the date, and `[ ]` not done. The step marked **Next** is the one being worked on.
 - **Changing the plan.** Edit this file in the same change. A dropped or declined step also goes into the protocol's DECISIONS, so nobody adds it back by accident.
 - **The rules** are in /AGENTS.md and in the protocol block at the top of the script in index.html. This file plans the work; it never overrides them.
@@ -140,11 +140,11 @@ Phase 8 · Analog in depth
 
 Phase 9 · Share, teach and scale
 
-- [ ] 9.1 SPICE netlists in and out · **Next**
-- [ ] 9.2 Scripting
+- [x] 9.1 SPICE netlists in and out · 2026-12-27
+- [x] 9.2 Scripting · 2026-12-27
 - [ ] 9.3 ngspice in the browser (optional)
-- [ ] 9.4 Share, embed and export
-- [ ] 9.5 Explain mode and guided labs
+- [x] 9.4 Share, embed and export · 2026-12-27
+- [ ] 9.5 Explain mode and guided labs · **Next**
 - [ ] 9.6 Uzbek and Russian
 - [ ] 9.7 Accessibility
 - [ ] 9.8 Performance at scale
@@ -357,7 +357,7 @@ Invisible on its own, but every later step is faster and safer because of it.
 | Wires and parts, with the Measure tool | Readings on the board, and their list | Right | Sheet tab | Clear |
 | The circuit's name | Circuits and examples | Top left | Sheet | A choice, or Escape |
 | The time or the speed | Speed and simulation settings | Under the run controls | Sheet | A choice, or Escape |
-| ⋯ | Open, Save, Paste, Memory, Microcode and Program (step 7.3), Levels (step 7.6), Debugger (step 7.5), Build a computer (step 7.4), Validate, Keys, Format for AI (step 2.10), Clear, web_tools | Top right | Sheet | A choice, or Escape |
+| ⋯ | Open, Save, Paste, Import a SPICE netlist (step 9.1), Share and export (step 9.4), Memory, Microcode and Program (step 7.3), Levels (step 7.6), Debugger (step 7.5), Script (step 9.2), Build a computer (step 7.4), Validate, Keys, Format for AI (step 2.10), Clear, web_tools | Top right | Sheet | A choice, or Escape |
 | The status pill | Errors, warnings and notices, with Show | Under the run controls | Sheet | Escape; the pill stays while there is something to report |
 | Sweep, or Show its I–V curve in a part's panel (step 3.3) | The DC sweep, the part's curve, or another analysis: a frequency response, noise, a run in time, a spectrum (steps 8.1 to 8.4), with its setup | Bottom, full width | Sheet tab | Its close button |
 | Measure it, in a block's panel (step 6.2) | The gate measurements and the timing tables | Bottom, full width | Sheet tab | Its close button |
@@ -367,6 +367,7 @@ Invisible on its own, but every later step is faster and safer because of it.
 | Build a computer in ⋯ (step 7.4) | The guided build, step by step | Left, beside the tools | Sheet tab | Its close button |
 | Debugger in ⋯, or in the message that a breakpoint shows (step 7.5) | Steps, breakpoints, what everything has now, and the trace | Bottom, full width, always tall | Sheet tab | Its close button |
 | Levels in ⋯ (step 7.6) | What each part of the open sheet runs as | Bottom, full width, always tall | Sheet tab | Its close button |
+| Script in ⋯ (step 9.2) | The circuit's script, and what it gives as it runs | Bottom, full width, always tall | Sheet tab | Its close button |
 
 **Owner decisions.** Decided 2026-12-11: this layout is for circuit_simulator only, and infinite_canvas keeps its own; the site bar goes, for the board's sake; phones are supported; surfaces open in fixed places, are never dragged and do not dock for now. AGENTS.md asks every tool to start with the shared site bar, so the owner adds an exception there before this step is built. When it is built, the protocol's DECISIONS retires "layout and tooling follow infinite_canvas".
 

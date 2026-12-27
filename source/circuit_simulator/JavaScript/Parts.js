@@ -93,6 +93,8 @@
 	- text, for a value field: it holds text, an expression (text_problem), not a number. expression: true for the
 	  behavioral source, whose elements carry it to Circuit.compile, which finds the nets and parts it names.
 	  net: true for one that holds the name of a net instead (text_problem).
+	  loose: true for one that is kept whatever it says, as a SPICE netlist (roadmap step 9.1, Subcircuits.js): what is wrong with it is said where the circuit is compiled. lines: true for one of many lines,
+	  which has a place of its own in the panel; most: its longest length, in place of text_limit; brief(value): what is shown of it in a line; empty(values): what holds while it is empty, where that says anything.
 	- caption: where its caption is anchored in its frame, when not where a two-terminal part's is; a function of the part for
 	  a type whose size follows its values. caption_parts(part): what it says, for a type that knows best itself.
 	A vendor part takes its model and ratings from Models.js and names their sources, and the temperatures of its
@@ -1568,6 +1570,12 @@ class Parts {
 		return !definition.marker && !definition.block && !definition.logic && !part.switched;
 	}
 
+	// Whether something inside a part is on ground by itself, so that it is in the circuit even where nothing else is at its ends: a SPICE netlist that names node 0 (roadmap step 9.1, Subcircuits.js).
+	static grounded(part) {
+		const { grounded } = this.types[part.type];
+		return grounded ? grounded(part) : false;
+	}
+
 	// Whether the gate-level engine simulates a part (roadmap step 6.3, LogicParts.js): of a block, only an instance that is set to run from its timing tables or its behavior (logic_of); and nothing that runs as switches.
 	static is_logic(part) {
 		return Boolean(this.logic_of(part));
@@ -1808,7 +1816,9 @@ class Parts {
 	static text_problem(field, text) {
 		if (typeof text !== "string") return "It must be text.";
 		if (field.net) return this.name_problem(this.clean_name(text));
-		if (text.trim().length > this.text_limit) return "It has more than " + this.text_limit + " characters.";
+		const most = field.most || this.text_limit;
+		if (text.trim().length > most) return "It has more than " + most + " characters.";
+		if (field.loose) return null;
 		try {
 			Expression.parse(text);
 		}
@@ -1820,7 +1830,7 @@ class Parts {
 
 	// A field's value as the panel shows a range, rounded (Units.format): with its suffix, as 90°, or its unit; a choice's label.
 	static shown(field, value) {
-		if (field.text) return value;
+		if (field.text) return field.brief ? field.brief(value) : value;
 		if (field.choices) {
 			const choice = field.choices.find((item) => Object.is(item.value, value));
 			return choice ? choice.label : String(value);
@@ -1830,7 +1840,7 @@ class Parts {
 
 	// What a field can take, as the library's details and the fold list it: its choices, or its range ("1 mΩ to 1 TΩ").
 	static range_text(field) {
-		if (field.text) return "an expression of at most " + this.text_limit + " characters";
+		if (field.text) return (field.loose ? "a text" : "an expression") + " of at most " + (field.most || this.text_limit) + " characters";
 		if (field.choices) return field.choices.map((choice) => choice.label).join(", ");
 		return this.shown(field, field.min) + " to " + this.shown(field, field.max);
 	}
@@ -2003,6 +2013,23 @@ class Parts {
 
 	static tolerance_field(initial) {
 		return this.#tolerance_field(initial);
+	}
+
+	// How the elements of a part carry current into its pins, as #pin_signs has it: id, the part's; pins, the node of each. Those of a MOSFET whose bulk is apart from its source are inside it (Spice.js).
+	static flows(id, elements, pins) {
+		const list = [];
+		for (const element of elements) {
+			let ways = [[0, "current", 1], [1, "current", -1]];
+			if (["bjt", "mosfet", "driver_input", "half_bridge"].includes(element.kind)) ways = [[0, "current", 1], [1, "second", 1], [2, "current", -1], [2, "second", -1]];
+			if (element.kind === "line") ways = [[0, "current", 1], [1, "current", -1], [2, "second", 1], [3, "second", -1]];
+			const flows = [];
+			for (const [place, quantity, sign] of ways) {
+				const terminal = pins.indexOf(element.nodes[place]);
+				if (terminal >= 0) flows.push({ terminal: terminal, quantity: quantity, sign: sign });
+			}
+			list.push({ suffix: element.id.slice(id.length), flows: flows });
+		}
+		return list;
 	}
 
 	/*
@@ -3069,16 +3096,7 @@ class Parts {
 		const part = this.create(type, 0, 0, []);
 		const pins = [];
 		for (let index = 0; index < definition.terminals.length; index++) pins.push("pin " + index);
-		const list = [];
-		for (const element of definition.elements(part, pins)) {
-			const ways = ["bjt", "mosfet", "driver_input", "half_bridge"].includes(element.kind) ? [[0, "current", 1], [1, "second", 1], [2, "current", -1], [2, "second", -1]] : [[0, "current", 1], [1, "current", -1]];
-			const flows = [];
-			for (const [place, quantity, sign] of ways) {
-				const terminal = pins.indexOf(element.nodes[place]);
-				if (terminal >= 0) flows.push({ terminal: terminal, quantity: quantity, sign: sign });
-			}
-			list.push({ suffix: element.id.slice(part.id.length), flows: flows });
-		}
+		const list = this.flows(part.id, definition.elements(part, pins), pins);
 		this.#signs.set(type, list);
 		return list;
 	}

@@ -9,9 +9,13 @@
 	- mouse: left runs the tool, middle or space + drag pans, wheel pans, Ctrl + wheel zooms.
 	Safari on macOS reports a trackpad's pinch as gesture events, which zoom too.
 
-	The owner: an object with action(), the press or drag in progress, { pointer_id, pointer_type, … }, or null; pans(), whether the tool in
-	use pans; start(event, point), move(point), end(point) and cancel(), for the pointer of an action; hover(point), a mouse or
+	The owner: an object with action(), the press or drag in progress, { pointer_id, pointer_type, … }, or null; pans(event, point), whether a
+	press there pans; start(event, point), move(point), end(point) and cancel(), for the pointer of an action; hover(point), a mouse or
 	a pen that moves with nothing pressed; leave(), when it has left the canvas; cursor(), the tool's cursor. Points are in pixels of the canvas.
+
+	In the page that only shows a circuit (Viewing.js) every press pans, but on what its owner says is held there (holds(pointer_type, point)),
+	and one that went nowhere is a tap: tap(event, point). Fingers do so also after a pen. In a frame, one finger and the wheel are left to the
+	page around it: the browser then takes a finger's drag for its own (pointercancel), unless what it is on is held.
 */
 class Pointers {
 	/////////////////////////// Static
@@ -24,6 +28,9 @@ class Pointers {
 	static #pen_seen = false;
 	// The pens that are down, on any canvas, by their pointers' ids.
 	static #pens = new Set();
+
+	// How far a press wanders before it is no tap any more, in screen pixels: as Editor.js and Builder.js have it.
+	static #slop = 6;
 
 
 	/////////////////////////// Object
@@ -59,8 +66,9 @@ class Pointers {
 			this.last = null;
 			owner.leave();
 		});
-		// Stops the iOS long-press loupe and the context menu on the canvas.
-		canvas.addEventListener("touchstart", (event) => event.preventDefault(), { passive: false });
+		// Stops the iOS long-press loupe and the context menu on the canvas; and, in a frame, the page around it from scrolling under what these touches do here.
+		canvas.addEventListener("touchstart", (event) => this.#touched(event), { passive: false });
+		canvas.addEventListener("touchmove", (event) => this.#touched(event), { passive: false });
 		canvas.addEventListener("contextmenu", (event) => event.preventDefault());
 		canvas.addEventListener("wheel", (event) => this.#wheel(event), { passive: false });
 		let gesture_zoom = null;
@@ -109,6 +117,12 @@ class Pointers {
 		return { x: event.clientX - rect.left, y: event.clientY - rect.top };
 	}
 
+	// Keeps a touch from the browser. In a frame one finger is the browser's, but on what is held.
+	#touched(event) {
+		if (!event.cancelable) return;
+		if (!Viewing.framed || event.touches.length > 1 || this.#owner.action() || this.#owner.holds("touch", this.#local(event.touches[0] || event.changedTouches[0]))) event.preventDefault();
+	}
+
 	#touches() {
 		const touches = [];
 		for (const pointer of this.#pointers.values())
@@ -136,7 +150,7 @@ class Pointers {
 		if (event.pointerType === "touch") {
 			// A palm on the glass while the pencil is down is ignored.
 			if (Pointers.#pens.size) return;
-			if (Pointers.#pen_seen || this.#touches().length >= 2) {
+			if ((Pointers.#pen_seen && !Viewing.on) || this.#touches().length >= 2) {
 				if (action && action.pointer_type === "touch") this.#cancel();
 				this.#gesture = {};
 				this.#baseline();
@@ -148,11 +162,11 @@ class Pointers {
 		const held = event.pointerType === "mouse" && (event.button === 1 || space.down);
 		if (event.pointerType === "mouse" && event.button !== 0 && !held) return;
 		if (space.down) space.used = true;
-		if (!held && !this.#owner.pans()) {
+		if (!held && !this.#owner.pans(event, point)) {
 			this.#owner.start(event, point);
 			return;
 		}
-		this.#pan = { pointer_id: event.pointerId, pointer_type: event.pointerType, start: point, view: Object.assign({}, this.#camera.view) };
+		this.#pan = { pointer_id: event.pointerId, pointer_type: event.pointerType, start: point, view: Object.assign({}, this.#camera.view), taps: Viewing.on && !held };
 		this.#canvas.style.cursor = "grabbing";
 	}
 
@@ -171,6 +185,10 @@ class Pointers {
 		const pan = this.#pan;
 		if (pan) {
 			if (pan.pointer_id !== event.pointerId) return;
+			if (pan.taps && Math.hypot(point.x - pan.start.x, point.y - pan.start.y) <= Pointers.#slop) return;
+			pan.taps = false;
+			// The page around a frame scrolls with it: the browser may tell of a few moves before it takes the finger away.
+			if (Viewing.framed && pan.pointer_type === "touch") return;
 			this.#camera.view.x = pan.view.x + point.x - pan.start.x;
 			this.#camera.view.y = pan.view.y + point.y - pan.start.y;
 			App.view_changed();
@@ -190,8 +208,11 @@ class Pointers {
 			else this.#gesture = null;
 			return;
 		}
-		if (this.#pan && this.#pan.pointer_id === event.pointerId) {
+		const pan = this.#pan;
+		if (pan && pan.pointer_id === event.pointerId) {
 			this.stop();
+			if (cancelled && event.pointerType === "touch") Viewing.tell();
+			else if (!cancelled && pan.taps) this.#owner.tap(event, this.#local(event));
 			return;
 		}
 		const action = this.#owner.action();
@@ -239,6 +260,7 @@ class Pointers {
 	}
 
 	#wheel(event) {
+		if (Viewing.passes(event)) return;
 		event.preventDefault();
 		const camera = this.#camera;
 		const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? camera.height : 1;

@@ -127,15 +127,16 @@ class Analyses {
 		return { problem: project.probes.length ? "No probe reads anything in the circuit: put one on a part's end or a wire." : "Nothing to plot: place a probe (P) on what to watch. Each probe is a curve, as on the scope." };
 	}
 
-	// Puts a value among values that rise or fall, unless it is there or beyond their ends.
-	static place(values, value) {
+	// Puts a value among values that rise or fall, unless it is there or beyond their ends; or each of a list.
+	static place(values, given) {
 		const rising = values[values.length - 1] > values[0];
-		for (let index = 0; index < values.length; index++) {
-			if (values[index] === value) return;
-			if (values[index] > value !== rising) continue;
-			if (index) values.splice(index, 0, value);
-			return;
-		}
+		for (const value of Array.isArray(given) ? given : [given])
+			for (let index = 0; index < values.length; index++) {
+				if (values[index] === value) break;
+				if (values[index] > value !== rising) continue;
+				if (index) values.splice(index, 0, value);
+				break;
+			}
 	}
 
 	/*
@@ -214,12 +215,13 @@ class Analyses {
 	}
 
 	/*
-		Works a setup out (see the header). What the outcome has keeps the setup as it was when it started.
+		Works a setup out (see the header). What the outcome has keeps the setup as it was when it started. also: a value across, or a list of them, that is solved exactly too, where the setup does not show
+		a number at one (roadmap step 9.2, Lab.js), or null.
 	*/
-	static *work(document, compiled, given) {
+	static *work(document, compiled, given, also = null) {
 		const setup = structuredClone(given);
 		const kind = this.of(setup);
-		const at = setup.show && setup.show.at !== undefined ? setup.show.at : null;
+		const at = setup.show && setup.show.at !== undefined ? setup.show.at : also;
 		const { outer } = setup;
 		// A DC sweep steps a value of its own around it by itself.
 		const alone = !outer || (kind === Curves && !outer.tolerances);

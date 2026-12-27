@@ -81,6 +81,16 @@ class Topology {
 		const count = netlist.node_count;
 		if (!elements.length) return { errors: errors, warnings: warnings };
 
+		// Roadmap step 4.2: a behavioral source whose expression names what the circuit has not got (Circuit.compile).
+		// Roadmap step 9.1: a SPICE netlist that cannot be read (Subcircuits.js): whether it has a ground is not known then.
+		let unread = false;
+		for (const element of elements) {
+			if (!element.problem) continue;
+			if (element.kind === "unread") unread = true;
+			errors.push({ message: element.id + (element.kind === "unread" ? "'s netlist cannot be read: " : "'s expression cannot be used: ") + element.problem, nodes: [], elements: [element.id] });
+		}
+		if (unread) return { errors: errors, warnings: warnings };
+
 		// An ideal op-amp's output returns to node 0, which is no ground on the board; nor is what the logic's bridges and its own supply return to (roadmap step 6.5).
 		let grounded = false;
 		for (const element of elements) {
@@ -99,9 +109,6 @@ class Topology {
 			if (Resistor.factor(element.tc1 || 0, element.tc2 || 0, temperature - Physics.spice_temperature) > 0) continue;
 			errors.push({ message: element.id + "'s resistance at " + Units.format(Physics.celsius(temperature), "celsius") + " is 0 or less: R (1 + TC1 ΔT + TC2 ΔT²), with its temperature coefficients, which hold only near the temperatures its datasheet gives them for.", nodes: element.nodes.slice(), elements: [element.id] });
 		}
-		// Roadmap step 4.2: a behavioral source whose expression names what the circuit has not got (Circuit.compile).
-		for (const element of elements)
-			if (element.problem) errors.push({ message: element.id + "'s expression cannot be used: " + element.problem, nodes: [], elements: [element.id] });
 		this.#couplings(elements, errors);
 		this.#structure(elements, count, transient, errors, warnings);
 		// Net names (roadmap step 2.4): every message about nodes names their nets when one has a name.
@@ -218,7 +225,12 @@ class Topology {
 	// The largest voltage of a source's waveform, either way.
 	static #peak(waveform) {
 		if (waveform.shape === "sine") return Math.abs(waveform.offset) + Math.abs(waveform.amplitude);
-		if (waveform.shape === "pulse") return Math.max(Math.abs(waveform.v1), Math.abs(waveform.v2));
+		if (waveform.shape === "pulse" || waveform.shape === "exponential") return Math.max(Math.abs(waveform.v1), Math.abs(waveform.v2));
+		if (waveform.shape === "straight") {
+			let largest = 0;
+			for (const value of waveform.values) largest = Math.max(largest, Math.abs(value));
+			return largest;
+		}
 		return Math.abs(waveform.value);
 	}
 
@@ -246,6 +258,9 @@ class Topology {
 			if (element.kind === "line" && !transient) lines.push(element);
 			else if (this.#dc_path(element) || (transient && element.kind === "capacitor")) this.#connect(dc, element);
 		}
+		// A node that .ic starts at a voltage has one (roadmap step 9.1): a capacitor may be all that is on it.
+		for (const element of transient ? [] : all)
+			if (element.kind === "hold" && element.voltage !== undefined) this.#join(dc, element.nodes[0], element.nodes[1]);
 		this.#across(dc, lines);
 		const floating = new Map();
 		for (const element of elements) {

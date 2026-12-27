@@ -4,7 +4,7 @@
 
 	It holds an Engine and answers commands, each a plain object with a type and the generation it belongs to:
 	load { netlist, options, max_step, probes, limits, clock, debug }: builds the engine, solves the DC operating point and readies the transient. clock: as the command clock gives it; debug: the plan of the command debug. limits: the ratings to watch (roadmap step 5.3), as Circuit.limits gives them, or none. probes: [{ id, terms }], what each probe reads as Circuit.probe_terms gives it (roadmap step 3.1): a sum of node voltages and elements' currents or powers with signs, empty for a probe that reads nothing; or { id, bits }, the bits of a net of logic or of a bus, whose value it reads (roadmap step 6.3). A probe given as { id, node } reads that node's voltage, or nothing for node -1.
-	advance { until, budget, max_step, clocks, pass, goal }: solves forward until circuit time reaches until (the last time point may pass it), or until budget milliseconds of this thread's time have passed, checked before each time point, so one long time point can overrun it. Where it stops never changes the time points (Engine.advance). max_step: the largest time step from here on, where it is another one. clocks: a run of a number of clocks (roadmap step 7.2): it ends once so many edges of the clock have been counted, landing on the end that #set_stop finds, and changes that still wait then act there. It also ends where a breakpoint stops it (debug), and the next advance goes on from there; pass: the count of an edge at which none does, as the one that a single step takes, or null; goal: { id, begins }, a goal of the plan that the run ends at as well, as the next instruction, and whether it begins now, or null.
+	advance { until, budget, max_step, clocks, pass, goal, lands }: solves forward until circuit time reaches until (the last time point may pass it), or until budget milliseconds of this thread's time have passed, checked before each time point, so one long time point can overrun it. Where it stops never changes the time points (Engine.advance). max_step: the largest time step from here on, where it is another one. clocks: a run of a number of clocks (roadmap step 7.2): it ends once so many edges of the clock have been counted, landing on the end that #set_stop finds, and changes that still wait then act there. It also ends where a breakpoint stops it (debug), and the next advance goes on from there; pass: the count of an edge at which none does, as the one that a single step takes, or null; goal: { id, begins }, a goal of the plan that the run ends at as well, as the next instruction, and whether it begins now, or null; lands: true to have the solver land on until exactly, as on a switch's move (roadmap step 9.2, LabRun.js).
 	switch { id, closed, waits }: a switch moves, a breakpoint: at the present circuit time or, where it waits, at the time that the next advance asks for, exactly, unless that takes the solver too long (#waiting).
 	values { changes, waits }: elements take new values, a breakpoint at the same moment (roadmap step 2.6): changes as Engine.changes gives them, applied by Engine.set_values.
 	probes { probes }: the probed nodes changed; from now on every accepted point records these.
@@ -246,11 +246,12 @@ class Simulation {
 		this.#compute_ms += performance.now() - started;
 	}
 
-	#advance({ until, budget, max_step = null, clocks = null, pass = null, goal = null }) {
+	#advance({ until, budget, max_step = null, clocks = null, pass = null, goal = null, lands = false }) {
 		const { engine } = this;
 		if (!engine || this.failure) return;
 		const started = performance.now();
 		if (max_step !== null && max_step !== engine.max_step) engine.set_max_step(max_step);
+		if (lands) engine.schedule(until);
 		// Where a breakpoint stopped the run before, this one goes on.
 		this.#stopped = null;
 		if (engine.coupling) engine.coupling.logic.held = false;

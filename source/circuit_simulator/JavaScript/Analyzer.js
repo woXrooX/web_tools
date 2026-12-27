@@ -980,6 +980,7 @@ class Analyzer {
 
 	// The wheel zooms time about the pointer, sideways it pans, and with Shift it scrolls the rows.
 	static #wheel(event) {
+		if (Viewing.passes(event)) return;
 		event.preventDefault();
 		const box = this.#elements.plot.getBoundingClientRect();
 		const plot = this.#plot(this.width, this.height);

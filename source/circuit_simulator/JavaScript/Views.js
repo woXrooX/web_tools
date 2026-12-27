@@ -13,6 +13,8 @@
 
 	The free area of a view (free_area): the pixels from each of its canvas's edges that the always-there controls and the open surfaces cover
 	(Surfaces.insets, which are the window's). Fit, auto-pan, the keyboard's outline and a view's own labels stay inside it.
+	In the page that only shows a circuit (roadmap step 9.4, Viewing.js), whose frame has any size, a view shows all of the circuit again
+	whenever that area changes, until somebody moves it (refit).
 */
 class Views {
 	/////////////////////////// Static
@@ -29,6 +31,8 @@ class Views {
 	static #keys = { schematic: "view", breadboard: "bench_view" };
 	// How each view was when it last showed this circuit: { middle (of its free area, in pixels), width, height, whole (whether all of the circuit was in it) }, or null.
 	static #last = { schematic: null, breadboard: null };
+	// How each view was after it was last made to show everything, { x, y, zoom }, or null.
+	static #fitted = { schematic: null, breadboard: null };
 
 
 	/////////// APIs
@@ -122,6 +126,7 @@ class Views {
 		this.#document = document;
 		this.use(App.path || document.settings.shown === "schematic" ? "schematic" : "breadboard");
 		this.#last = { schematic: null, breadboard: null };
+		this.#fitted = { schematic: null, breadboard: null };
 		this.#viewport.dataset.shown = this.#wanted();
 		this.#split();
 		for (const view of this.names) {
@@ -144,11 +149,20 @@ class Views {
 	// Shows all of the circuit in a view's free area, on the breadboard under the card that is there until it has a board.
 	static fit(view) {
 		const free = this.free_area(view);
-		if (view === "schematic") {
-			Board.fit(App.document, free);
-			return;
+		if (Viewing.on) free.bottom += Viewing.covered(free.bottom);
+		if (view === "schematic") Board.fit(App.document, free);
+		else Bench.fit(App.document, App.wiring().spots, Object.assign({}, free, { top: free.top + App.bench_card() }));
+		this.#fitted[view] = Object.assign({}, this.camera(view).view);
+	}
+
+	// Shows all of the circuit again in each view that nobody has moved since it did, in another free area: for the page that only shows a circuit (Viewing.js), whose frame has any size.
+	static refit() {
+		if (App.document !== this.#document) return;
+		for (const view of this.names) {
+			const last = this.#fitted[view];
+			const now = this.camera(view).view;
+			if (this.shows(view) && last && last.x === now.x && last.y === now.y && last.zoom === now.zoom) this.fit(view);
 		}
-		Bench.fit(App.document, App.wiring().spots, Object.assign({}, free, { top: free.top + App.bench_card() }));
 	}
 
 	// The canvases have another size (the window's changed).
@@ -156,6 +170,7 @@ class Views {
 		this.#split();
 		for (const view of this.names)
 			if (this.shows(view)) this.camera(view).resize();
+		if (Viewing.on) this.refit();
 		this.#place_labels();
 	}
 

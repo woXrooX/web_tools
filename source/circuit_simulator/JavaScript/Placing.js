@@ -387,15 +387,20 @@ class Placing {
 
 	/*
 		Where a part that is put on the breadboard goes in the schematic: [x, y], its grid point. In the lowest row there, right of what is in it, or, once that is
-		as wide as what is drawn (and #row_width at least), in a new one under everything. It keeps clear of all of it, so it touches nothing.
+		as wide as what is drawn (and #row_width at least), in a new one under everything. It keeps clear of all of it, so it touches nothing. along: what goes there with it, as the labels at its
+		ends (roadmap step 9.2, LabSheet.js), each where it is while the part is at 0, 0.
 	*/
-	static schematic_spot(document, part) {
+	static schematic_spot(document, part, along = []) {
 		const taken = [];
 		for (const other of document.parts)
 			if (other !== part) taken.push(Parts.bounds(other));
 		for (const wire of document.wires) taken.push(this.#box_of(wire.points));
 		for (const note of document.notes) taken.push(Circuit.note_box(note));
 		const own = Parts.bounds(Object.assign({}, part, { x: 0, y: 0 }));
+		for (const other of along) {
+			const { left, top, right, bottom } = Parts.bounds(other);
+			Object.assign(own, { left: Math.min(own.left, left), top: Math.min(own.top, top), right: Math.max(own.right, right), bottom: Math.max(own.bottom, bottom) });
+		}
 		const left_out = Math.floor(own.left);
 		const top_out = Math.floor(own.top);
 		if (!taken.length) return [-left_out, -top_out];

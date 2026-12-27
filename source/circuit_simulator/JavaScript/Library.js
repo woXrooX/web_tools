@@ -140,7 +140,7 @@ class Library {
 		category (its label), summary, name, values, ratings, model, level, sources }:
 		- values: its value fields but the ratings, each { key, label, value, unit, suffix, min, max, hint, choices }, value
 		  the one the part gets and min to max its valid range, or for a field with choices (roadmap step 3.2) choices
-		  the values it can take (Parts.range_text);
+		  the values it can take (Parts.range_text); for one that is a text also text, loose, most, brief and what holds while it is empty (Parts.js);
 		- ratings: its rating fields, in the same shape (the ratings a person sets from the part they picked), or for a
 		  vendor part the absolute maximum ratings of its datasheet (Models.js), each { key, label, value, unit, condition };
 		- model: its lines (Parts.model_lines); level: Parts.level, or null for a marker;
@@ -152,7 +152,7 @@ class Library {
 	static details(type, values = {}, name = null) {
 		const definition = Parts.types[type];
 		const all = this.values(type, values);
-		const row = (field) => ({ key: field.key, label: field.label, value: all[field.key], unit: field.unit, suffix: field.suffix || null, min: field.min, max: field.max, hint: field.hint || null, choices: field.choices || null, text: Boolean(field.text) });
+		const row = (field) => ({ key: field.key, label: field.label, value: all[field.key], unit: field.unit, suffix: field.suffix || null, min: field.min, max: field.max, hint: field.hint || null, choices: field.choices || null, text: Boolean(field.text), loose: Boolean(field.loose), most: field.most || null, brief: field.brief || null, empty: field.empty ? field.empty(all) : '' });
 		const details = {
 			type: type,
 			label: definition.label,

@@ -25,6 +25,9 @@
 	(roadmap step 4.9) a diamond on the motor's rim. A selected probe has a second ring. Where each is, its view says.
 
 	A view whose ground can be light, as a breadboard's white plastic, is cased: its marks have a dark edge, so they read on both.
+
+	Pictures (roadmap step 9.4): elsewhere runs a view's draw on another context with a camera, a size and colours of its own, so that Pictures.js makes them with the code that draws the screen.
+	The context may be one that writes SVG (SvgCanvas.js).
 */
 class Camera {
 	/////////////////////////// Static
@@ -52,6 +55,8 @@ class Camera {
 	static caption_size = 11;
 	static caption_line = 13;
 
+	// The tokens of core.css that the views draw with.
+	static #tokens = ["ink", "ink_soft", "ink_faint", "line", "line_strong", "danger", "warn", "ok", "accent_wash", "well", "surface", "raised", "page", "voltage_positive", "voltage_negative"];
 	// The voltage scale's tokens as [r, g, b], read with the colours (voltage_color).
 	static #scale_colors = null;
 	// The measured width of each caption text, cleared when the fonts are read again.
@@ -73,10 +78,41 @@ class Camera {
 	// Interface colors from core.css, so the views follow the site's tokens.
 	static read_colors() {
 		const style = getComputedStyle(document.documentElement);
-		for (const name of ["ink", "ink_soft", "ink_faint", "line", "line_strong", "danger", "warn", "ok", "accent_wash", "well", "surface", "raised", "page", "voltage_positive", "voltage_negative"]) Camera.colors[name] = style.getPropertyValue("--" + name).trim();
-		Camera.fonts = { sans: style.getPropertyValue("--sans").trim(), mono: style.getPropertyValue("--mono").trim() };
+		const colors = {};
+		for (const name of Camera.#tokens) colors[name] = style.getPropertyValue("--" + name).trim();
+		this.set_look(colors, { sans: style.getPropertyValue("--sans").trim(), mono: style.getPropertyValue("--mono").trim() });
+	}
+
+	// The colours, by their tokens' names, and the fonts, { sans, mono }, that every view draws with from here on.
+	static set_look(colors, fonts) {
+		Camera.colors = colors;
+		Camera.fonts = fonts;
 		Camera.#caption_widths = new Map();
-		Camera.#scale_colors = { negative: Camera.#rgb(this.colors.voltage_negative), zero: Camera.#rgb(this.colors.ink_faint), positive: Camera.#rgb(this.colors.voltage_positive) };
+		Camera.#scale_colors = Camera.#scale(colors);
+	}
+
+	/*
+		Runs draw, which draws this view, with another place for the screen's: { context, view, width, height, ratio }, the camera and the size as this class has them. look: the colours to draw with,
+		{ colors, background }, or null for the screen's. Then everything is as it was. Returns what draw returns.
+	*/
+	static elsewhere(place, look, draw) {
+		const kept = { context: this.context, view: this.view, width: this.width, height: this.height, ratio: this.ratio };
+		const shown = { colors: Camera.colors, background: Camera.background, scale: Camera.#scale_colors };
+		Object.assign(this, place);
+		if (look) {
+			Camera.colors = look.colors;
+			Camera.background = look.background;
+			Camera.#scale_colors = Camera.#scale(look.colors);
+		}
+		try {
+			return draw();
+		}
+		finally {
+			Object.assign(this, kept);
+			Camera.colors = shown.colors;
+			Camera.background = shown.background;
+			Camera.#scale_colors = shown.scale;
+		}
 	}
 
 	static resize() {
@@ -223,9 +259,14 @@ class Camera {
 
 	// ---- what every view draws the same way: context in pixels of the canvas, but where it says otherwise ----
 
+	// The first of a frame: the background, and lines with round ends and corners, whatever the frame before left.
 	static paint_background(context) {
+		context.lineCap = "round";
+		context.lineJoin = "round";
+		const camera = { x: this.view.x, y: this.view.y, zoom: this.view.zoom, ratio: this.ratio, width: this.width, height: this.height };
 		context.setTransform(1, 0, 0, 1, 0, 0);
-		Background.paint(context, this.background, { x: this.view.x, y: this.view.y, zoom: this.view.zoom, ratio: this.ratio, width: this.width, height: this.height });
+		if (context instanceof SvgCanvas) context.background(this.background, camera);
+		else Background.paint(context, this.background, camera);
 	}
 
 	// Context in world units (device pixels for the canvas, scaled by the camera).
@@ -621,6 +662,11 @@ class Camera {
 		context.beginPath();
 		context.arc(point.x, point.y, radius, 0, 2 * Math.PI);
 		view.stroke(context, view.colors.ink, 1.5);
+	}
+
+	// The colours of the voltage scale's ends and middle, of tokens by name (#scale_colors).
+	static #scale(colors) {
+		return { negative: Camera.#rgb(colors.voltage_negative), zero: Camera.#rgb(colors.ink_faint), positive: Camera.#rgb(colors.voltage_positive) };
 	}
 
 	// A colour token as [r, g, b], from its hexadecimal form (#rgb or #rrggbb, as core.css writes them).

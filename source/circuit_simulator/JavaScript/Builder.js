@@ -21,6 +21,7 @@
 	Keys: the arrows move the selection, or the outline, or the cursor of the wire, probe and measure tools, from hole to hole: the
 	selection goes on to the next place where as many of its leads are in holes, over the channel and from board to board. Enter
 	places or taps there. R turns a quarter turn, F half a turn, so a part with two leads swaps them.
+	In the page that only shows a circuit (roadmap step 9.4, Viewing.js) a press does what it does on the schematic there (Editor.js), and a knob turns.
 */
 class Builder {
 	/////////////////////////// Static
@@ -67,7 +68,9 @@ class Builder {
 		this.#canvas = canvas;
 		this.#input = new Pointers(canvas, Bench, {
 			action: () => this.#action,
-			pans: () => Editor.tool === "pan",
+			pans: (event, point) => Editor.tool === "pan" || (Viewing.on && !this.#held_at(event.pointerType, point)),
+			holds: (type, point) => this.#held_at(type, point) !== null,
+			tap: (event, point) => this.#operate(event, point),
 			start: (event, point) => this.#start(event, point),
 			move: (point) => this.#move(point),
 			end: () => this.#end(),
@@ -414,10 +417,39 @@ class Builder {
 
 	// ---- a press, a drag and a release ----
 
+	// In the page that only shows a circuit (Viewing.js), what a press at a point of the canvas takes hold of: #hit's knob, or the body of a part that is pressed while it is held; or null, and a drag from there moves the view.
+	static #held_at(pointer_type, point) {
+		const hit = this.#hit(point, pointer_type, false);
+		return hit.kind === "knob" || (hit.kind === "body" && Parts.momentary(hit.part)) ? hit : null;
+	}
+
+	// A tap there, where nothing is held: as on the schematic (Editor.js, #operate).
+	static #operate(event, point) {
+		const hit = this.#hit(point, event.pointerType, false);
+		const part = hit.kind === "body" || hit.kind === "lead" ? hit.part : null;
+		if (Editor.selection.size) Editor.select([]);
+		if (part && Parts.toggles(part)) {
+			Editor.flip(part);
+			return;
+		}
+		if (part && Editor.tap_opens(part.id, [event.clientX, event.clientY])) return;
+		this.#measure_tap(point);
+	}
+
 	static #start(event, point) {
 		const action = { pointer_id: event.pointerId, pointer_type: event.pointerType, start: point, client: [event.clientX, event.clientY], moved: false, kind: "none" };
 		this.#action = action;
 		this.#touch = null;
+		const held = Viewing.on ? this.#held_at(event.pointerType, point) : null;
+		if (held && held.kind === "knob") {
+			this.#take(action, held);
+			return;
+		}
+		if (held) {
+			Object.assign(action, { kind: "hold", part: held.part });
+			Editor.set_state(held.part, true);
+			return;
+		}
 		const tool = Editor.tool;
 		if (tool === "place") {
 			action.kind = "place";
@@ -567,6 +599,14 @@ class Builder {
 			if (!action.moved) this.#measure_tap(action.start);
 			return;
 		}
+		if (action.kind === "hold") {
+			Editor.set_state(action.part, false);
+			return;
+		}
+		if (Viewing.on) {
+			if (!action.moved) this.#measure_tap(action.start);
+			return;
+		}
 		if (action.kind === "press" || action.kind === "knob" || action.kind === "lead" || action.kind === "end") {
 			this.#end_press(action);
 			return;
@@ -642,7 +682,7 @@ class Builder {
 		const action = this.#action;
 		this.#action = null;
 		if (!action) return;
-		if (action.part && action.kind === "press" && Parts.momentary(action.part)) Editor.set_state(action.part, false);
+		if (action.part && (action.kind === "press" || action.kind === "hold") && Parts.momentary(action.part)) Editor.set_state(action.part, false);
 		this.preview = {};
 		if (action.kind === "move" || ((action.kind === "lead" || action.kind === "end") && action.moved)) Editor.revert();
 		if (this.#jumper_from) this.#show_jumper(this.#jumper_from, null);
@@ -756,7 +796,7 @@ class Builder {
 	static #update_knob(action, point) {
 		const spot = App.wiring().spots.get(action.part.id);
 		if (!spot) return;
-		if (!(Editor.selection.size === 1 && Editor.selection.has(action.part.id))) Editor.select([action.part.id]);
+		if (!Viewing.on && !(Editor.selection.size === 1 && Editor.selection.has(action.part.id))) Editor.select([action.part.id]);
 		const angle = Bench.angle_around(action.part, spot, Bench.to_world(point));
 		// The short way round from the last angle, so a turn past the bottom does not jump.
 		let step = angle - action.angle;
@@ -1043,6 +1083,7 @@ class Builder {
 				if (target.hole) this.preview.targets = [this.#target(target, null, false)];
 				this.#touch_hole(target);
 			}
+			if (Viewing.on) cursor = Viewing.cursor(lead ? lead.part : null);
 		}
 		else if (tool === "select") {
 			const hit = this.#hit(point, "mouse");

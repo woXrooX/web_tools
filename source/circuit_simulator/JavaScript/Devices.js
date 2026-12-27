@@ -432,9 +432,30 @@ class Source {
 		The waveform's value at a time, before source stepping.
 		pulse: v1, v2, delay, rise, fall, width, period (0 for a single pulse). rise and fall are greater than 0.
 		sine: offset, amplitude, frequency, delay, damping (1/s), phase (degrees).
+		exponential (roadmap step 9.1, SPICE's EXP): v1, v2; first and rise, when it leaves v1 and the time constant with which it goes to v2; second and fall, the same for its way back.
+		straight (SPICE's PWL): times and values, two lists of numbers: straight lines between them, and the first and the last value before and after.
 	*/
 	static value(waveform, time) {
 		if (waveform.shape === "dc") return waveform.value;
+		if (waveform.shape === "exponential") {
+			const part = (from, constant) => time <= from ? 0 : -Math.expm1(-(time - from) / constant);
+			return waveform.v1 + (waveform.v2 - waveform.v1) * (part(waveform.first, waveform.rise) - part(waveform.second, waveform.fall));
+		}
+		if (waveform.shape === "straight") {
+			const { times, values } = waveform;
+			const last = times.length - 1;
+			if (time <= times[0]) return values[0];
+			if (time >= times[last]) return values[last];
+			// The last corner that is not after this time.
+			let from = 0;
+			let to = last;
+			while (to - from > 1) {
+				const middle = (from + to) >> 1;
+				if (times[middle] <= time) from = middle;
+				else to = middle;
+			}
+			return values[from] + (values[to] - values[from]) * (time - times[from]) / (times[to] - times[from]);
+		}
 		if (waveform.shape === "sine") {
 			const phase = waveform.phase * Math.PI / 180;
 			if (time <= waveform.delay) return waveform.offset + waveform.amplitude * Math.sin(phase);
@@ -454,6 +475,12 @@ class Source {
 	static corner_after(waveform, time) {
 		if (waveform.shape === "dc") return Infinity;
 		if (waveform.shape === "sine") return time < waveform.delay ? waveform.delay : Infinity;
+		if (waveform.shape === "exponential") return time < waveform.first ? waveform.first : time < waveform.second ? waveform.second : Infinity;
+		if (waveform.shape === "straight") {
+			for (const corner of waveform.times)
+				if (corner > time) return corner;
+			return Infinity;
+		}
 		const offsets = [0, waveform.rise, waveform.rise + waveform.width, waveform.rise + waveform.width + waveform.fall];
 		if (time < waveform.delay) return waveform.delay;
 		const period = waveform.period > 0 ? waveform.period : Infinity;
@@ -1133,7 +1160,8 @@ class Coil {
 /*
 	Where a circuit with a memory starts (roadmap step 4.8): 1 Ω between two nodes while a run's operating point is
 	solved (Engine.operating_point), nothing after it and nothing in a DC sweep. It is what SPICE's .ic does with a node's
-	voltage: a timer that would otherwise start balanced on its thresholds starts switched off, as it is before power.
+	voltage: a timer that would otherwise start balanced on its thresholds starts switched off, as it is before power. A
+	netlist's own .ic (roadmap step 9.1) gives a voltage to hold them at and, as ngspice does, holds them harder.
 */
 class Hold {
 	/////////////////////////// Object
@@ -1142,6 +1170,9 @@ class Hold {
 
 	id = '';
 	nodes = null;
+	// The voltage it holds them at, and how hard, in siemens.
+	voltage = 0;
+	conductance = 1;
 
 
 	/////////// APIs
@@ -1149,6 +1180,8 @@ class Hold {
 	constructor(element) {
 		this.id = element.id;
 		this.nodes = element.nodes;
+		if (element.voltage !== undefined) this.voltage = element.voltage;
+		if (element.conductance !== undefined) this.conductance = element.conductance;
 	}
 
 	setup(engine) {
@@ -1156,12 +1189,14 @@ class Hold {
 	}
 
 	load(engine) {
-		if (engine.starting) engine.stamp_conductance(this.nodes[0], this.nodes[1], 1);
+		if (!engine.starting) return;
+		engine.stamp_conductance(this.nodes[0], this.nodes[1], this.conductance);
+		if (this.voltage !== 0) engine.stamp_current(this.nodes[1], this.nodes[0], this.conductance * this.voltage);
 	}
 
 	measure(engine) {
 		const voltage = engine.voltage(this.nodes[0]) - engine.voltage(this.nodes[1]);
-		const current = engine.starting ? voltage : 0;
+		const current = engine.starting ? this.conductance * (voltage - this.voltage) : 0;
 		return { voltage: voltage, current: current, power: voltage * current };
 	}
 }
@@ -2554,8 +2589,9 @@ class Mosfet {
 
 	/*
 		voltage: drain minus source; current: into the drain; second: into the gate; currents: into all four; power:
-		absorbed. vgs: the outer gate-source voltage. In a part the bulk is tied to the source (Spice.js reads no other), so
-		what leaves by the two together is what current and second bring in.
+		absorbed. vgs: the outer gate-source voltage. Where the bulk is tied to the source, as in every part, what leaves by
+		the two together is what current and second bring in. In a netlist it can be on another node; Spice.js then reads
+		the current of whichever of the two is on a pin with a 0 V source of its own.
 	*/
 	measure(engine) {
 		const [drain, gate, source, bulk] = this.nodes;

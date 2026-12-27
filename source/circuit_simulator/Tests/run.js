@@ -24,13 +24,15 @@
 	(modules.js), then the tests of the clock module and of the run controls (clock.js), then the tests of what memories hold
 	and of their files (memories.js), then the tests of microcode (microcode.js), then the tests of the assembler
 	(assembler.js), then the tests of the reference computer (computer.js), then the tests of the gates' cells of transistors
-	and of the computer on them (cells.js), then the tests of the debugger (debugger.js). From gates.js on they draw their circuits with draw.js.
+	and of the computer on them (cells.js), then the tests of the debugger (debugger.js), then the tests of SPICE netlists, out to
+	ngspice and in from others (netlists.js), then the tests of scripts, which run the examples of their documentation (scripts.js), then the
+	tests of circuits as links (links.js), then the tests of pictures, of the parts list and of the print layout (pictures.js). From gates.js on they draw their circuits with draw.js. A test may take its time and answer later (a promise).
 
 	Usage: node Tests/run.js [test id ...]
 	It works from any folder, since files are found from this file's place. With test ids, only those tests run.
 	It needs Node 18 or newer and nothing else: no packages, no network, no build.
 
-	The engine and circuit files load as the page loads them (load.js), then Reference.js, as the validation panel loads it.
+	The engine and circuit files load as the page loads them, by the entry that scripts have in Node (node.js, load.js), then Reference.js, as the validation panel loads it.
 	Every check prints with its value and its limit in the panel's own format (Validation.format), so the two can be
 	compared line by line. Verdicts and limits match the browser's. Values match it bit for bit for linear circuits.
 	With diodes, the values of voltages and currents agree to nine or more significant digits, and the values that measure
@@ -42,10 +44,11 @@
 const path = require("node:path");
 const loader = require(path.join(__dirname, "load.js"));
 
-function main() {
+async function main() {
 	let lookup = null;
 	try {
-		lookup = loader.load(loader.engine_files.concat(loader.circuit_files, [loader.reference_file]));
+		lookup = require(path.join(__dirname, "..", "node.js")).lookup;
+		loader.load([loader.reference_file]);
 	}
 	catch (error) {
 		console.error(loader.describe(error));
@@ -54,12 +57,11 @@ function main() {
 	const validation = lookup("Validation");
 	const reference = lookup("Reference");
 	const blocks = lookup("Blocks");
-	// Every test by id, in order: the validation tests, then the model files' tests, the file tests, the simulation tests, the library tests, the wire tests, the clipboard tests, the name tests, the value tests, the tests of adjusting while it runs, the panel's tests, the format for AI's, the scope's, the instruments', the sweeps', the analyses', the transformers', crystals' and lines', the transistors', op-amps' and controlled sources', the motors', the diodes' and LEDs', the breadboards', the breadboard's moves, the mistakes', the blocks', the transistor gates', the gate level's, the bridges', the timing tables', the switches', those of outputs against each other, the behaviors', the levels', the logic analyzer's, the test vectors', the families', the chips', the arithmetic and memory blocks', the clock's and the run controls', the memories', the microcode's, the assembler's, the reference computer's, those of the gates as transistors, and the debugger's.
+	// Every test by id, in order: the validation tests, then the model files' tests, the file tests, the simulation tests, the library tests, the wire tests, the clipboard tests, the name tests, the value tests, the tests of adjusting while it runs, the panel's tests, the format for AI's, the scope's, the instruments', the sweeps', the analyses', the transformers', crystals' and lines', the transistors', op-amps' and controlled sources', the motors', the diodes' and LEDs', the breadboards', the breadboard's moves, the mistakes', the blocks', the transistor gates', the gate level's, the bridges', the timing tables', the switches', those of outputs against each other, the behaviors', the levels', the logic analyzer's, the test vectors', the families', the chips', the arithmetic and memory blocks', the clock's and the run controls', the memories', the microcode's, the assembler's, the reference computer's, those of the gates as transistors, the debugger's, the netlists', the scripts', the links' and the pictures'.
 	const runners = new Map();
 	for (const test of validation.tests) runners.set(test.id, () => validation.run(test.id));
-	for (const file of ["spice.js", "files.js", "simulation.js", "library.js", "wires.js", "clipboard.js", "names.js", "values.js", "adjust.js", "panel.js", "spec.js", "scope.js", "instruments.js", "sweep.js", "analyses.js", "passives.js", "devices.js", "motors.js", "diodes.js", "breadboard.js", "placing.js", "mistakes.js", "blocks.js", "gates.js", "logic.js", "bridges.js", "timing.js", "switches.js", "contention.js", "behavior.js", "levels.js", "signals.js", "vectors.js", "families.js", "chips.js", "modules.js", "clock.js", "memories.js", "microcode.js", "assembler.js", "computer.js", "cells.js", "debugger.js"]) {
+	for (const file of ["spice.js", "files.js", "simulation.js", "library.js", "wires.js", "clipboard.js", "names.js", "values.js", "adjust.js", "panel.js", "spec.js", "scope.js", "instruments.js", "sweep.js", "analyses.js", "passives.js", "devices.js", "motors.js", "diodes.js", "breadboard.js", "placing.js", "mistakes.js", "blocks.js", "gates.js", "logic.js", "bridges.js", "timing.js", "switches.js", "contention.js", "behavior.js", "levels.js", "signals.js", "vectors.js", "families.js", "chips.js", "modules.js", "clock.js", "memories.js", "microcode.js", "assembler.js", "computer.js", "cells.js", "debugger.js", "netlists.js", "scripts.js", "links.js", "pictures.js"])
 		for (const test of require(path.join(__dirname, file)).tests(lookup)) runners.set(test.id, () => run_test(test));
-	}
 	const known = Array.from(runners.keys());
 	const requested = process.argv.slice(2);
 	const unknown = requested.filter((id) => !known.includes(id));
@@ -75,7 +77,7 @@ function main() {
 		// Each test starts with no project open, whatever ran before it: a project's blocks are part types (Blocks.bind).
 		blocks.bind([]);
 		const begun = performance.now();
-		const result = runners.get(id)();
+		const result = await runners.get(id)();
 		print_result(result, performance.now() - begun, validation);
 		if (result.passed) passed++;
 	}
@@ -85,10 +87,10 @@ function main() {
 }
 
 // A test from one of the files above, run the way Validation.run runs a validation test, with the same result shape.
-function run_test(test) {
+async function run_test(test) {
 	const result = { id: test.id, group: test.group, title: test.title, about: test.about, passed: false, checks: [], error: null };
 	try {
-		result.checks = test.run();
+		result.checks = await test.run();
 		result.passed = result.checks.length > 0 && result.checks.every((check) => check.passed);
 	}
 	catch (error) {
@@ -112,4 +114,6 @@ function print_result(result, milliseconds, validation) {
 	console.log('');
 }
 
-process.exitCode = main();
+main().then((code) => {
+	process.exitCode = code;
+});

@@ -191,30 +191,37 @@ class Background {
 
 	/*
 		The background as SVG markup for the box { x, y, w, h } in world units,
-		as it looks at 100%. Translucent colors get a separate opacity attribute,
-		since some SVG editors ignore "#rrggbbaa".
+		as it looks at a zoom, 100% unless another one is given: its marks keep
+		their size on the screen, so in the world's units they get smaller as
+		the view gets closer. Translucent colors get a separate opacity
+		attribute, since some SVG editors ignore "#rrggbbaa".
 	*/
-	static svg(settings, box) {
+	static svg(settings, box, zoom = 1) {
 		const number = this.#number;
 		const left = box.x, top = box.y, right = box.x + box.w, bottom = box.y + box.h;
 		const area = "x=\"" + number(left) + "\" y=\"" + number(top) + "\" width=\"" + number(box.w) + "\" height=\"" + number(box.h) + '"';
 		let markup = "<rect " + area + ' ' + this.#svg_paint("fill", settings.color, 1) + "/>";
 		if (settings.pattern === "dots") {
-			const half = this.grid / 2;
-			markup += "<defs><pattern id=\"background_dots\" x=\"" + -half + "\" y=\"" + -half + "\" width=\"" + this.grid + "\" height=\"" + this.grid + "\" patternUnits=\"userSpaceOnUse\">";
-			markup += "<circle cx=\"" + half + "\" cy=\"" + half + "\" r=\"" + this.#dot_radius + "\" " + this.#svg_paint("fill", settings.line_color, this.#strength.dot) + "/></pattern></defs>";
+			let spacing = this.grid;
+			while (spacing * zoom < this.#closest_dot) spacing *= 2;
+			const half = spacing / 2;
+			markup += `<defs><pattern id="background_dots" x="` + -half + `" y="` + -half + `" width="` + spacing + `" height="` + spacing + `" patternUnits="userSpaceOnUse">`;
+			markup += `<circle cx="` + half + `" cy="` + half + `" r="` + number(this.#dot_radius / zoom) + `" ` + this.#svg_paint("fill", settings.line_color, this.#strength.dot) + "/></pattern></defs>";
 			markup += "<rect " + area + " fill=\"url(#background_dots)\"/>";
 		}
 		if (settings.pattern === "lines") {
+			const first = this.#first_level(zoom);
+			const step = this.grid * Math.pow(this.major, first);
 			const paths = ['', '', ''];
-			for (let i = Math.ceil(left / this.grid); i * this.grid <= right; i++)
-				paths[this.#level(i)] += 'M' + number(i * this.grid) + ' ' + number(top) + 'V' + number(bottom);
-			for (let i = Math.ceil(top / this.grid); i * this.grid <= bottom; i++)
-				paths[this.#level(i)] += 'M' + number(left) + ' ' + number(i * this.grid) + 'H' + number(right);
+			for (let i = Math.ceil(left / step); i * step <= right; i++)
+				paths[this.#level(i)] += 'M' + number(i * step) + ' ' + number(top) + 'V' + number(bottom);
+			for (let i = Math.ceil(top / step); i * step <= bottom; i++)
+				paths[this.#level(i)] += 'M' + number(left) + ' ' + number(i * step) + 'H' + number(right);
 			for (let level = 0; level < paths.length; level++) {
-				if (!paths[level]) continue;
-				const fill = this.#blend(settings, this.#line_alpha(this.grid * Math.pow(this.major, level), level === 0));
-				markup += "<path d=\"" + paths[level] + "\" fill=\"none\" stroke-width=\"1\" stroke=\"" + fill.color + '"' + (fill.alpha < 1 ? " stroke-opacity=\"" + number(fill.alpha) + '"' : '') + "/>";
+				const alpha = this.#line_alpha(step * Math.pow(this.major, level) * zoom, first + level === 0);
+				if (!paths[level] || alpha <= 0) continue;
+				const fill = this.#blend(settings, alpha);
+				markup += `<path d="` + paths[level] + `" fill="none" stroke-width="` + number(1 / zoom) + `" stroke="` + fill.color + '"' + (fill.alpha < 1 ? ` stroke-opacity="` + number(fill.alpha) + '"' : '') + "/>";
 			}
 		}
 		if (settings.guides) {
@@ -226,9 +233,9 @@ class Background {
 				const dy = Math.sin(angle) * reach;
 				d += 'M' + number(-dx) + ' ' + number(dy) + 'L' + number(dx) + ' ' + number(-dy);
 			}
-			markup += "<path d=\"" + d + "\" fill=\"none\" stroke-width=\"1\" " + this.#svg_paint("stroke", settings.line_color, this.#strength.guide) + "/>";
+			markup += `<path d="` + d + `" fill="none" stroke-width="` + number(1 / zoom) + `" ` + this.#svg_paint("stroke", settings.line_color, this.#strength.guide) + "/>";
 		}
-		if (settings.rulers) markup += this.#svg_rulers(settings, box);
+		if (settings.rulers) markup += this.#svg_rulers(settings, box, zoom);
 		return "<g>" + markup + "</g>";
 	}
 
@@ -460,23 +467,25 @@ class Background {
 		for (const number of numbers) context.fillText(number.text, number.x, number.y);
 	}
 
-	// The rulers for svg(), along the box's top and left edges, as they look at 100%.
-	static #svg_rulers(settings, box) {
+	// The rulers for svg(), along the box's top and left edges, as they look at its zoom.
+	static #svg_rulers(settings, box, zoom) {
 		const number = this.#number;
+		const step = this.grid * Math.pow(this.major, this.#first_level(zoom));
+		const every = step * zoom * this.major >= 44 ? this.major : this.major * this.major;
 		let ticks = '';
 		let numbers = '';
-		for (let i = Math.ceil(box.x / this.grid); i * this.grid <= box.x + box.w; i++) {
-			const x = i * this.grid;
-			ticks += 'M' + number(x) + ' ' + number(box.y) + 'v' + (i % this.major === 0 ? 10 : 5);
-			if (i % this.major === 0 && x - box.x > 30) numbers += "<text x=\"" + number(x + 3) + "\" y=\"" + number(box.y + 21) + "\">" + i + "</text>";
+		for (let i = Math.ceil(box.x / step); i * step <= box.x + box.w; i++) {
+			const x = i * step;
+			ticks += 'M' + number(x) + ' ' + number(box.y) + 'v' + number((i % this.major === 0 ? 10 : 5) / zoom);
+			if (i % every === 0 && (x - box.x) * zoom > 30) numbers += `<text x="` + number(x + 3 / zoom) + `" y="` + number(box.y + 21 / zoom) + `">` + i * step / this.grid + "</text>";
 		}
-		for (let i = Math.ceil(box.y / this.grid); i * this.grid <= box.y + box.h; i++) {
-			const y = i * this.grid;
-			ticks += 'M' + number(box.x) + ' ' + number(y) + 'h' + (i % this.major === 0 ? 10 : 5);
-			if (i % this.major === 0 && y - box.y > 30) numbers += "<text x=\"" + number(box.x + 13) + "\" y=\"" + number(y + 12) + "\">" + i + "</text>";
+		for (let i = Math.ceil(box.y / step); i * step <= box.y + box.h; i++) {
+			const y = i * step;
+			ticks += 'M' + number(box.x) + ' ' + number(y) + 'h' + number((i % this.major === 0 ? 10 : 5) / zoom);
+			if (i % every === 0 && (y - box.y) * zoom > 30) numbers += `<text x="` + number(box.x + 13 / zoom) + `" y="` + number(y + 12 / zoom) + `">` + i * step / this.grid + "</text>";
 		}
-		const font = "font-family=\"" + this.#escape(this.#mono_family()) + "\" font-size=\"11\" fill=\"" + this.colors(settings).label + '"';
-		return "<path d=\"" + ticks + "\" fill=\"none\" stroke-width=\"1\" " + this.#svg_paint("stroke", settings.line_color, this.#strength.tick) + "/><g " + font + '>' + numbers + "</g>";
+		const font = `font-family="` + this.#escape(this.#mono_family()) + `" font-size="` + number(11 / zoom) + `" fill="` + this.colors(settings).label + '"';
+		return `<path d="` + ticks + `" fill="none" stroke-width="` + number(1 / zoom) + `" ` + this.#svg_paint("stroke", settings.line_color, this.#strength.tick) + "/><g " + font + '>' + numbers + "</g>";
 	}
 
 	// attribute="#rrggbb", plus attribute-opacity when the color or the factor fades it.

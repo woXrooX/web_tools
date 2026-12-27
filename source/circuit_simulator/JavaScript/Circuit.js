@@ -175,6 +175,8 @@
 	(Assembler.js). memory: the memories that it is written into, the upper bits first, ["U18.M", "U17.M"], each a key as in contents, from the circuit itself; one that names no memory
 	is left out, with a note. The memories themselves have what was written last: the text can be newer. In a file that is written by hand, or by an AI, write: true beside them has read write the
 	text into those memories, as the buttons for it do, or say in a note why it cannot be; Save has no such key.
+	script: a script that belongs to the circuit (roadmap step 9.2), JavaScript as text, up to script_limit (100,000) characters, or null for none, the default. Nothing runs it by itself: a person does, from its view (ScriptView.js), and
+	Scripting.md says what it can do. It is no part of what is simulated.
 
 	Versions: bump version only when an older reader would misread a newer file. An optional field with a default is
 	not a reason. Each bump adds the migration from the version before (#migrations[n] turns version n into n + 1), so
@@ -300,6 +302,9 @@ class Circuit {
 	static note_size = 0.6;
 	static note_line = 0.8;
 
+	// The most characters in a script (roadmap step 9.2).
+	static script_limit = 100000;
+
 	// Example circuits. Each opens as a new circuit, so an example itself never changes. Tests/run.js opens and simulates every one.
 	static examples = [
 		{ id: "led", name: "LED and switch", about: "A 5 V source, a switch, 150 Ω and a red LED: about 20 mA when the switch is closed.", build: () => Circuit.#led_example() },
@@ -334,6 +339,8 @@ class Circuit {
 		{ id: "monostable", name: "555 timer: one pulse", about: "A TLC555 as its datasheet's monostable circuit: each time V2 pulls TRIG (P1) low, C1 charges through R1 (P2) and the output (P3) stays high until it reaches 2/3 of 5 V, then U1 empties it. Select U1 and run: its high time stands beside the datasheet's 1.1 R C, 1.1 ms.", build: () => Circuit.#monostable_example() },
 		{ id: "opamps", name: "Op-amps, ideal and LM741", about: "The same inverting amplifier twice, 1 kΩ and 10 kΩ, a gain of −10, fed 1 V at 20 kHz. The ideal op-amp, P2, gives 10 V each way. The LM741, P3, cannot: its output moves at most about 0.3 V in a microsecond (its slew rate), so it draws a triangle of about 3.9 V. Set V1 to 100 Hz and the two agree within 25 mV.", build: () => Circuit.#opamp_example() },
 		{ id: "sources", name: "Controlled and behavioral sources", about: "B1 squares the voltage of the net IN, by its expression V(IN) * V(IN): a 1 V sine at 1 kHz comes out as 0 to 1 V at 2 kHz. E1 gives −2 times IN. F1 doubles the 5 mA that V2 and R3 send through its control: 10 mA through R4, which drops 1 V. Tap an expression or a gain on the board to change it.", build: () => Circuit.#source_example() },
+		{ id: "spice_amplifier", name: "Amplifier from a SPICE netlist", about: "X1 and X2 are one block, whose circuit is a text: a SPICE subcircuit, as vendors publish them. Both turn the 50 mV of V1 (P1) into 550 mV across 100 Ω (P2 and P3), 11 times as much, 1 + RF/RG. X2 has a parameter of its own, BIAS=0, so its two output transistors are both off for a moment while one hands over to the other. The sweep surface shows what that costs: 0.38 % of harmonics, where X1 has 0.004 %. ⋯, Import a SPICE netlist makes such a block of any other text.", build: () => Circuit.#spice_amplifier_example() },
+		{ id: "bias_script", name: "A script that picks a resistor", about: "How much current the transistor has at rest is set by R1, here 100 kΩ: 0.3 mA. The script that comes with the circuit, under Script in ⋯, finds the R1 for 1 mA, takes the nearest value that is sold, 51 kΩ, checks the current from 0 °C to 70 °C and the gain, draws the frequency response, and gives the circuit back with that R1.", build: () => Circuit.#bias_script_example() },
 		{ id: "two_views", name: "Schematic and breadboard", about: "One circuit in two views: a 9 V battery, a switch, 470 Ω and a red LED, as a schematic and on a BB400 breadboard. One netlist is behind both, so a part, a value or a tap on S1 in one is the same in the other: closed, D1 carries 16.3 mA. The dashed line on the breadboard is a connection that only the schematic has yet, from R1 to D1. Draw a jumper there with the Wire tool, and it goes; delete a jumper, and another shows. B switches between the views, or shows both on a wide screen.", build: () => Circuit.#two_views_example() },
 		{ id: "flasher", name: "555 flasher on a breadboard", about: "A TLC555 on a BB830 flashes a red LED about once a second: C1 charges through R1 and R2 to 2/3 of 5 V and empties through R2 to 1/3 (P2), and the output (P1) feeds D1 through R3, 9.4 mA while it is high. The resistors' bands are their values by IEC 60062: R1, 10 kΩ ±5 %, is brown, black, orange and gold. Select U1 and run: its panel puts its 0.988 Hz and 53.4 % beside what the datasheet's formulas give.", build: () => Circuit.#flasher_example() },
 		{ id: "blocks", name: "Blocks inside blocks", about: "A 500 Hz square wave through three stages, each one block, Stage, which holds another, Low-pass (1 kΩ and 100 nF), and a follower. In 100 µs, one time constant, P2 rises to 63.2 % of the 5 V, 3.16 V, and P3, behind two stages, to 26.4 %, 1.32 V. The third stage has a capacitor of its own, 220 nF, so P4 is slower. P5 is the current of a resistor two levels down, X3.X1.R1. Double-tap a stage to open it: what you change inside changes in all three.", build: () => Circuit.#blocks_example() },
@@ -402,6 +409,72 @@ class Circuit {
 		"Sweep, at the bottom right, shows the noise at OUT, and beside the plot which part makes how much of it.\nCounted at the input it is 474 nV: 88 % of its power is R1's own, 5 % the shot noise of Q1's collector current,\nand 4 % that of its base current, which flows through R1."
 	];
 
+	// Those of the amplifier that is a SPICE netlist (roadmap step 9.1), and the netlist, both checked by Tests/netlists.js. Its models are nobody's: plain round numbers for small transistors.
+	static #spice_amplifier_notes = [
+		"X1 and X2 are the same block. Double-tap one: its circuit is the text of a SPICE subcircuit, under Netlist in the panel\nof the part inside. ⋯, Import a SPICE netlist makes such a block of any other text, as a vendor's model of a chip.",
+		"X2 has BIAS=0, a parameter of its own (Values inside): its two output transistors are both off for a moment while one\nhands over to the other. Sweep shows what that costs: 0.38 % of harmonics at P3, and 0.004 % at P2. With RF=22k the\ngain is 23 in place of 11."
+	];
+	static #spice_amplifier_text = `* A small push-pull amplifier for +9 V and -9 V. Its gain is 1 + RF/RG.
+* BIAS=1: D1 and D2 keep both output transistors a little on. BIAS=0: they do not.
+.subckt AMP IN OUT VCC VEE RF=10k RG=1k BIAS=1
+* What IN is above the part of OUT that comes back
+R1 VCC E 8.2k
+Q1 A IN E PN
+Q2 VEE FB E PN
+R2 A VEE 1.5k
+* The gain, and C1, without which it would oscillate
+Q3 D A VEE NN
+C1 D A 100p
+R3 VCC B 2.2k
+* The bias, and what takes its place
+D1 B M DM
+D2 M D DM
+R4 B D {BIAS ? 1meg : 1}
+* The output: Q4 gives current, Q5 takes it
+Q4 VCC B P NN 10
+Q5 VEE D N PN 10
+R5 P OUT 1
+R6 N OUT 1
+RF OUT FB {RF}
+RG FB 0 {RG}
+.model NN NPN(IS=1e-14 BF=200 VAF=80 RB=20 CJE=10p CJC=5p TF=400p)
+.model PN PNP(IS=1e-14 BF=150 VAF=60 RB=20 CJE=10p CJC=5p TF=600p)
+.model DM D(IS=2e-14 RS=1 CJO=4p)
+.ends`;
+
+	// The example of a script (roadmap step 9.2): its notes and its script, which Tests/scripts.js runs.
+	static #bias_script_notes = [
+		"R1 and R2 give Q1's base its voltage, and so set the current that Q1 has at rest. Which R1 gives it 1 mA? This circuit has\na script that finds out: ⋯, Script, Run the script. It works on a copy. Open it, there, is that copy with the new R1.",
+		"With 100 kΩ, as drawn here, Q1 has 0.3 mA, and OUT rests at 7.6 V. With 51 kΩ it has 0.97 mA and OUT 4.4 V, about half of\nthe 9 V, so that OUT has as far to go up as down."
+	];
+	static #bias_script_text = `// How much current Q1 has at rest is set by R1. Which one gives it 1 mA, of those that are sold?
+const lab = Lab.current();
+const current = (ohms) => lab.set("R1", { resistance: ohms }).operating_point().value("I(Q1, collector)");
+
+// The more R1 has, the less current: the range that it is in is halved until it is known.
+let [low, high] = [10e3, 1e6];
+while (high / low > 1.001) {
+	const middle = Math.sqrt(low * high);
+	if (current(middle) > 1e-3) low = middle;
+	else high = middle;
+}
+const sold = Lab.nearest(low, "E24");
+console.log("1 mA takes " + Lab.text(low, "Ω", 3) + ". The nearest that is sold has " + Lab.text(sold, "Ω") + '.');
+
+// R4 holds the current where it is, cold and warm.
+for (const celsius of [0, 27, 70]) {
+	lab.settings({ temperature: celsius });
+	check.near("Q1's current at " + celsius + " °C", current(sold), "1m", "10 %", "A");
+}
+lab.settings({ temperature: 27 });
+
+// The gain at 1 kHz is R3 times Q1's slope, which is its current over kT/q, 25.9 mV. Q1's own output resistance takes a little of it.
+const response = lab.response({ input: "V2", from: 10, to: "100M" }, { read: "OUT", at: 1000 });
+check.near("the gain", response.measure("magnitude_at", "OUT", { at: 1000 }), 20 * Math.log10(4700 * current(sold) / 25.9e-3), 1, "dB");
+show(response);
+show(lab);
+`;
+
 	// Those of the examples of coupled inductors, a transformer and a crystal (roadmap step 8.5), which Tests/passives.js checks.
 	static #joule_thief_notes = [
 		"Close S1. The battery gives 1.6 V, and a white LED needs 2.9 V. While Q1 is on, the current in the right winding of\nT1 (P3) rises to 34 mA. The left one is turned the other way (its dot), so it holds the base up meanwhile.",
@@ -454,7 +527,12 @@ class Circuit {
 	/////////// APIs
 
 	static empty() {
-		return { format: this.format, version: this.version, parts: [], wires: [], probes: [], notes: [], boards: [], jumpers: [], blocks: [], settings: Object.assign({ options: {} }, this.settings_defaults), view: null, bench_view: null, sweep: null, computer: null };
+		return { format: this.format, version: this.version, parts: [], wires: [], probes: [], notes: [], boards: [], jumpers: [], blocks: [], settings: Object.assign({ options: {} }, this.settings_defaults), view: null, bench_view: null, sweep: null, computer: null, script: null };
+	}
+
+	// The text of a circuit's file, with its name, as Save writes it and read takes it.
+	static file(name, document) {
+		return JSON.stringify(Object.assign({ format: document.format, version: document.version, name: name }, document), null, '\t');
 	}
 
 	/*
@@ -604,7 +682,7 @@ class Circuit {
 			const beside = [];
 			for (const item of Array.isArray(given.parts) ? given.parts : Array.isArray(given.components) ? given.components : []) {
 				if (!item || typeof item !== "object") continue;
-				const found = this.#block_type(document, item) || Parts.type_named(item.type);
+				const found = this.block_type(document, item) || Parts.type_named(item.type);
 				if (!found) {
 					unknown_types.add(String(item.type) + (item.type === "block" && item.block !== undefined ? ' ' + String(item.block) : ''));
 					continue;
@@ -1037,7 +1115,7 @@ class Circuit {
 			if (this.#is_view(view)) document[key] = { x: view.x, y: view.y, zoom: view.zoom };
 		}
 		// The sweep (roadmap step 3.3): kept when its fields are of their kinds (see the format), else left out with a note.
-		const sweep = source.sweep === undefined || source.sweep === null ? null : this.#sweep(source.sweep);
+		const sweep = source.sweep === undefined || source.sweep === null ? null : this.clean_sweep(source.sweep);
 		if (sweep) document.sweep = sweep;
 		const unswept = source.sweep !== undefined && source.sweep !== null && !sweep;
 		// The computer's texts (roadmap step 7.3), each with the memories that it goes into.
@@ -1057,6 +1135,13 @@ class Circuit {
 			if (text.trim() || memory.length) document.computer = Object.assign(document.computer || {}, { [key]: { text: text.slice(0, text_limit), memory: memory } });
 			if (given.write === true) writing.push(key);
 		}
+		// The circuit's script (roadmap step 9.2).
+		if (typeof source.script === "string") {
+			const text = source.script.replace(/\r\n?/g, '\n');
+			if (text.length > this.script_limit) long_texts.push("the circuit's script");
+			if (text.trim()) document.script = text.slice(0, this.script_limit);
+		}
+		else if (source.script !== undefined && source.script !== null) left_out.push("script, which is no text");
 		// The microcode first, as a program is in its instructions.
 		for (const key of writing) {
 			const problem = Computer.write(document, key);
@@ -1111,6 +1196,33 @@ class Circuit {
 		return { document: document, name: name, notes: notes };
 	}
 
+	/*
+		The type of a file's part that is an instance of a block (roadmap step 6.1; see "part type" in the format), as
+		Parts.type_named gives one: { type }, { candidates } where several blocks have the name, or null for a part of
+		another type, or of a block that is not there. One of the tool's own library comes in with the part (Blocks.import), also
+		for its name alone, as 74LS00, which no block of the file has: library is then the type that means it.
+	*/
+	static block_type(document, item) {
+		if (typeof item.type !== "string") return null;
+		const brought = (own) => {
+			const type = Blocks.import(document, own);
+			Blocks.bind(document.blocks);
+			return { type: type, library: own };
+		};
+		if (Blocks.library(item.type)) return brought(item.type);
+		const wanted = this.#block_wanted(item);
+		if (wanted === null) return null;
+		if (Blocks.find(document, wanted)) return { type: Blocks.type_of(wanted) };
+		const found = [];
+		for (const block of document.blocks)
+			if (Parts.alias_key(block.name) === Parts.alias_key(wanted)) found.push(Blocks.type_of(block.id));
+		if (!found.length) {
+			const own = Blocks.library_named(wanted);
+			return own ? brought(own) : null;
+		}
+		return found.length === 1 ? { type: found[0] } : { candidates: found };
+	}
+
 	// A note's text as it is kept: lines split by \n, without blank space at its start or end; null when it is no text.
 	static clean_note(text) {
 		if (typeof text !== "string") return null;
@@ -1126,6 +1238,23 @@ class Circuit {
 		const lines = note.text.split('\n');
 		const longest = Math.max(...lines.map((line) => Array.from(line).length));
 		return { left: note.x, top: note.y, right: note.x + longest * this.note_size * 0.6, bottom: note.y + lines.length * this.note_line };
+	}
+
+	/*
+		A sweep as read keeps it (see "sweep" in the format), every field of its kind, or null
+		when one is not. A sweep's own defaults fill what it leaves out: scale "linear", or a frequency's "decade", outer null.
+	*/
+	static clean_sweep(data) {
+		if (!this.#plain(data)) return null;
+		const sweep = data.analysis === undefined ? this.#sweep_own(data) : Analyses.kept(data);
+		if (!sweep) return null;
+		if (data.outer !== undefined && data.outer !== null) {
+			sweep.outer = this.#sweep_outer(data.outer);
+			if (!sweep.outer) return null;
+		}
+		if (data.show === undefined || data.show === null || !sweep.outer) return sweep;
+		sweep.show = this.#plain(data.show) ? Analyses.kept_show(sweep, data.show) : null;
+		return sweep.show ? sweep : null;
 	}
 
 	static next_note_id(document) {
@@ -1437,7 +1566,7 @@ class Circuit {
 			if (!Parts.carries(part)) continue;
 			const roots = Parts.terminals(part).map(([x, y]) => find(this.key(x, y)));
 			const open = roots.filter((root) => touches.get(root) < 2 && !ground_roots.has(root)).length;
-			if (open && roots.length - open < 2 && !(held && held.has(part.id))) {
+			if (open && roots.length - open < 2 && !(held && held.has(part.id)) && !Parts.grounded(part)) {
 				open_parts.push(part.id);
 				continue;
 			}
@@ -2104,6 +2233,37 @@ class Circuit {
 		const more = pins.size - texts.length;
 		if (more) texts.push("those of " + more + " more part" + (more === 1 ? '' : 's'));
 		return { message: "Nothing drives " + this.#listed(texts) + ", so " + (count === 1 ? "it reads" : "they read") + " X, never 0: a floating CMOS input has no level of its own. Connect " + (count === 1 ? "it" : "each") + " to an output, a logic input or a pull-up.", nodes: [], elements: Array.from(pins.keys()) };
+	}
+
+	/*
+		What there is to say of a compiled circuit, as the status pill lists it and a script gets it (roadmap step 9.2): { errors, warnings, notices }, each a list of { message, ... } with what it is about: the structural check's (check, Topology.check) and
+		the names', the open parts and lone markers, and each part's own rule (valid). What is so in every instance of a block is said of the first (Blocks.flatten, repeats).
+	*/
+	static problems(project, compiled, check) {
+		const { whole } = compiled;
+		const again = whole.flat ? whole.flat.repeats : new Set();
+		const open = new Set(whole.open_parts);
+		const notices = [];
+		for (const part of whole.parts) {
+			if (!open.has(part.id) || again.has(part.id)) continue;
+			// On a breadboard with its parasitics on, the end's strip still has a capacitance (compile).
+			const little = part.place && project.settings.parasitics;
+			notices.push({ message: part.id + " has an end that reaches no other part and no ground, so " + (little ? "nothing sets its voltage. It is left out of the simulation, with the little current its strip's capacitance could carry." : "no current flows through it. It is left out of the simulation."), parts: [part.id] });
+		}
+		for (const id of whole.lone) {
+			if (again.has(id)) continue;
+			const name = Parts.net_name(whole.simulated.get(id));
+			notices.push({ message: id + (name === null ? '' : " (" + name + ')') + " touches no wire and no part's end, so it connects nothing there.", parts: [id] });
+		}
+		const found = { errors: check.errors.concat(whole.bus_problems), warnings: check.warnings.concat(whole.name_warnings, whole.temperature_warnings, whole.block_warnings), notices: notices };
+		const undriven = this.undriven_warning(whole);
+		if (undriven) found.warnings.push(undriven);
+		for (const part of whole.simulated.values()) {
+			const definition = Parts.types[part.type];
+			const problem = definition.valid && !again.has(part.id) ? definition.valid(part.values) : null;
+			if (problem) found.errors.push({ message: part.id + ": " + problem, nodes: [], elements: [part.id] });
+		}
+		return found;
 	}
 
 	/*
@@ -2979,6 +3139,57 @@ class Circuit {
 	}
 
 	/*
+		A transistor in its simplest amplifier, with the script that comes with it (roadmap step 9.2): R1 sets the current at rest, 0.3 mA as it is drawn, and the script finds the one for 1 mA.
+	*/
+	static #bias_script_example() {
+		const document = this.#laid_out([
+			["dc_voltage", 2, 4, 1, { voltage: 9 }], ["ground", 2, 8, 0], ["power", 2, 4, 0, null, "+9V"],
+			["sine_voltage", 6, 12, 1, { amplitude: 5e-3, frequency: 1000 }], ["ground", 6, 16, 0], ["net_label", 6, 12, 2, null, "IN"],
+			["capacitor", 8, 12, 0, { capacitance: 10e-6 }],
+			["resistor", 14, 6, 1, { resistance: 100e3 }], ["power", 14, 6, 0, null, "+9V"],
+			["resistor", 14, 14, 1, { resistance: 12e3 }], ["ground", 14, 18, 0],
+			["npn_2n3904", 18, 12, 0],
+			["resistor", 20, 6, 1, { resistance: 4700 }], ["power", 20, 6, 0, null, "+9V"], ["net_label", 24, 10, 0, null, "OUT"],
+			["resistor", 20, 14, 1, { resistance: 1000 }], ["ground", 20, 18, 0],
+			["capacitor", 26, 14, 1, { capacitance: 100e-6 }], ["ground", 26, 18, 0]
+		], [
+			[[6, 12], [8, 12]], [[12, 12], [14, 12]], [[14, 12], [18, 12]], [[14, 10], [14, 14]], [[20, 10], [24, 10]], [[20, 14], [26, 14]]
+		], [], [
+			[2, 21, this.#bias_script_notes[0]], [2, 24, this.#bias_script_notes[1]]
+		]);
+		document.script = this.#bias_script_text;
+		return document;
+	}
+
+	/*
+		One block whose circuit is a SPICE netlist (roadmap step 9.1), twice: an amplifier with a push-pull output, the second one without the bias of its output transistors. The sweep has the spectrum of both.
+	*/
+	static #spice_amplifier_example() {
+		return Blocks.aside(() => {
+			const document = this.empty();
+			const block = Subcircuits.make(document, "Amplifier", { netlist: this.#spice_amplifier_text, subcircuit: '', parameters: '' });
+			const places = { IN: ["left", 2, "input"], OUT: ["right", 2, "output"], VCC: ["top", 1, "power"], VEE: ["bottom", 1, "power"] };
+			for (const part of block.parts) {
+				if (part.type !== "port") continue;
+				const [side, slot, direction] = places[part.name];
+				Object.assign(part.values, { side: side, slot: slot, direction: direction });
+			}
+			Blocks.bind(document.blocks);
+			const type = Blocks.type_of(block.id);
+			const parts = [["sine_voltage", 2, 6, 1, { amplitude: 0.05, frequency: 1000 }], ["ground", 2, 10, 0], ["dc_voltage", 36, 4, 1, { voltage: 9 }], ["power", 36, 4, 0, null, "+9V"], ["ground", 36, 8, 0], ["dc_voltage", 36, 14, 1, { voltage: 9 }], ["ground", 36, 14, 2], ["power", 36, 18, 2, null, "-9V"]];
+			for (const y of [2, 16]) parts.push([type, 14, y, 0], ["power", 18, y - 1, 0, null, "+9V"], ["power", 18, y + 7, 2, null, "-9V"], ["resistor", 28, y + 4, 1, { resistance: 100 }], ["ground", 28, y + 8, 0]);
+			const drawn = this.#laid_out(parts, [[[2, 6], [14, 6]], [[11, 6], [11, 20], [14, 20]], [[22, 6], [28, 6]], [[22, 20], [28, 20]]], [[6, 6], [25, 6], [25, 20]], [
+				[1, 28, this.#spice_amplifier_notes[0]], [1, 31, this.#spice_amplifier_notes[1]]
+			]);
+			for (const part of drawn.parts)
+				if (part.id === "X2") part.overrides = { "X1.parameters": "BIAS=0" };
+			for (const key of ["parts", "wires", "probes", "notes"]) document[key] = drawn[key];
+			document.sweep = { analysis: "spectrum", fundamental: { part: "V1" }, settle: 5e-3, periods: 10, harmonics: 10, window: "none", steps: 1000, scale: "log", outer: null };
+			return document;
+		});
+	}
+
+	/*
 		A half adder of five CMOS NAND gates (roadmap step 6.2), each one block of four MOSFETs, with two switches in front and
 		an LED behind each output: the sum, 1 when exactly one input is, and the carry, 1 when both are.
 	*/
@@ -3835,34 +4046,7 @@ class Circuit {
 		return Boolean(view) && Number.isFinite(view.x) && Number.isFinite(view.y) && Number.isFinite(view.zoom) && view.zoom > 0;
 	}
 
-	/*
-		The type of a file's part that is an instance of a block (roadmap step 6.1; see "part type" in the format), as
-		Parts.type_named gives one: { type }, { candidates } where several blocks have the name, or null for a part of
-		another type, or of a block that is not there. One of the tool's own library comes in with the part (Blocks.import), also
-		for its name alone, as 74LS00, which no block of the file has: library is then the type that means it.
-	*/
-	static #block_type(document, item) {
-		if (typeof item.type !== "string") return null;
-		const brought = (own) => {
-			const type = Blocks.import(document, own);
-			Blocks.bind(document.blocks);
-			return { type: type, library: own };
-		};
-		if (Blocks.library(item.type)) return brought(item.type);
-		const wanted = this.#block_wanted(item);
-		if (wanted === null) return null;
-		if (Blocks.find(document, wanted)) return { type: Blocks.type_of(wanted) };
-		const found = [];
-		for (const block of document.blocks)
-			if (Parts.alias_key(block.name) === Parts.alias_key(wanted)) found.push(Blocks.type_of(block.id));
-		if (!found.length) {
-			const own = Blocks.library_named(wanted);
-			return own ? brought(own) : null;
-		}
-		return found.length === 1 ? { type: found[0] } : { candidates: found };
-	}
-
-	// The block that a part of a file is an instance of, by its id or its name (see #block_type), or null for a part of another type.
+	// The block that a part of a file is an instance of, by its id or its name (see block_type), or null for a part of another type.
 	static #block_wanted(item) {
 		let wanted = null;
 		if (item.type === "block") wanted = item.block;
@@ -3965,23 +4149,6 @@ class Circuit {
 		if (read.problem || !(read.value >= target.min && read.value <= target.max)) return null;
 		const choice = field.choices.find((item) => Parts.applies(target, { [field.key]: item.value }));
 		return { choice: choice.value, field: target, value: read.value, label: choice.label + ", " + Units.format(read.value, target.unit) };
-	}
-
-	/*
-		A sweep as read keeps it (see "sweep" in the format), every field of its kind, or null
-		when one is not. A sweep's own defaults fill what it leaves out: scale "linear", or a frequency's "decade", outer null.
-	*/
-	static #sweep(data) {
-		if (!this.#plain(data)) return null;
-		const sweep = data.analysis === undefined ? this.#sweep_own(data) : Analyses.kept(data);
-		if (!sweep) return null;
-		if (data.outer !== undefined && data.outer !== null) {
-			sweep.outer = this.#sweep_outer(data.outer);
-			if (!sweep.outer) return null;
-		}
-		if (data.show === undefined || data.show === null || !sweep.outer) return sweep;
-		sweep.show = this.#plain(data.show) ? Analyses.kept_show(sweep, data.show) : null;
-		return sweep.show ? sweep : null;
 	}
 
 	static #plain(data) {

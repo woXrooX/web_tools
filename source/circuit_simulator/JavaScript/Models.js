@@ -973,6 +973,7 @@ class Models {
 	/*
 		Chips (roadmap steps 4.7, 4.8 and 4.10): a macromodel written out (circuit), its pins in the order of its type's
 		terminals. start: [an inner node, the place of a pin], what a run's operating point holds it to (Devices.js, Hold).
+		bridged, for a netlist for ngspice alone (Netlist.js, #apart): the end of an element that is either at the one rail or at the other there, { end, high, low }, each [an element, the place of its node].
 
 		No maker publishes a model of the two motor drivers, so theirs are made here from their datasheets' typical values at 25 °C.
 		What is inside the L293D is not published either, so its card has its datasheet's numbers of its pins (driver) in place of a
@@ -1108,6 +1109,7 @@ class Models {
 				.ends`,
 			subcircuit: "TLC555",
 			start: ["18", 0],
+			bridged: { end: ["R20", 1], high: ["R15", 0], low: ["C1", 1] },
 			about: [
 				"Texas Instruments' macromodel, its circuit written out here: the divider of three 75 kΩ, two comparators, a latch, reset, the output and the discharge transistor, as they behave at the pins, not the chip's own circuit.",
 				"Its latch had no memory of its own, only the simulator's last answer, so a fast trigger could be lost, in ngspice too. This tool adds 0.1 pF to each of the latch's two nodes, a delay of 15 ns, and leaves out the 1 µΩ in series with its diodes, less than 3 µV.",

@@ -347,15 +347,22 @@ class Blocks {
 		for (const port of ports)
 			if (port.values.slot > 0) placed.set(port, place(port));
 		for (const port of ports) pins.push(placed.get(port) || place(port));
-		const size = this.#size(pins);
-		for (const pin of pins) {
-			const along = pin.slot * this.#pitch;
-			if (pin.side === "left") pin.at = [0, along];
-			if (pin.side === "right") pin.at = [size.width, along];
-			if (pin.side === "top") pin.at = [along + this.#pitch, -1];
-			if (pin.side === "bottom") pin.at = [along + this.#pitch, size.height + 1];
-		}
+		this.#place_pins(pins, this.#size(pins));
 		return pins;
+	}
+
+	/*
+		A box like an instance's, for a part that is none but has named pins too (roadmap step 9.1, Subcircuits.js): pins, [{ name, side, slot }]; name, what stands in its middle. Returns { terminals, box, leads, symbol } as a
+		type has them.
+	*/
+	static frame(name, pins) {
+		const list = [];
+		for (const pin of pins) list.push(Object.assign({ at: null }, pin));
+		const size = this.#size(list);
+		this.#place_pins(list, size);
+		const terminals = [];
+		for (const { at } of list) terminals.push(at);
+		return { terminals: terminals, box: [0, 0, size.width, size.height], leads: this.#leads(list, size), symbol: this.#symbol({ name: name }, list, size) };
 	}
 
 	// Gives every port of a list of parts that has no place on its side the one pins gives it, so that it keeps it from now on.
@@ -447,7 +454,7 @@ class Blocks {
 					source()[key] = value;
 				} });
 		};
-		share(() => project, ["format", "version", "settings", "sweep", "computer", "blocks"]);
+		share(() => project, ["format", "version", "settings", "sweep", "computer", "script", "blocks"]);
 		share(() => id === null ? project : fixed ? definition : this.find(project, id), ["parts", "wires", "notes", "view"]);
 		if (!path) share(() => project, ["boards", "jumpers", "bench_view"]);
 		Object.defineProperty(sheet, "probes", { enumerable: true, get: () => {
@@ -583,6 +590,17 @@ class Blocks {
 	}
 
 	/*
+		Every part of a sheet and of the instances on it, at any depth, as it is there (roadmap step 9.4): [{ id, part, values, block, opened }]. id: its path from the sheet; values: its own, with what the instances around it give it;
+		block: the definition of an instance, or null; opened: whether what is in it comes after it, as closed(block) says of a definition that stands for itself, a chip.
+	*/
+	static inside(sheet, closed) {
+		const list = [];
+		const project = this.project_of(sheet);
+		this.#gather(list, project, sheet.parts, '', this.overrides(project, sheet.path || ''), closed, []);
+		return list;
+	}
+
+	/*
 		Which way the current into each pin of an instance is found (roadmap step 6.1): by Kirchhoff's law at the pin's net
 		inside, the sum of what its parts take there. For each pin, [{ part, index }], the parts' paths from the instance and
 		their terminals on its net, of the instances inside too; null where the net has another way out, a second pin, ground
@@ -701,6 +719,17 @@ class Blocks {
 		const chip = [];
 		for (const [index, name] of definition.pins.entries()) chip.push(terminals.includes(index) ? name : null);
 		Object.defineProperty(Packages.types, type, { value: block.package ? Packages.chip(block.package, chip) : Packages.box(names, terminals), configurable: true, enumerable: false, writable: true });
+	}
+
+	// The grid points of pins, from their sides and slots.
+	static #place_pins(pins, size) {
+		for (const pin of pins) {
+			const along = pin.slot * this.#pitch;
+			if (pin.side === "left") pin.at = [0, along];
+			if (pin.side === "right") pin.at = [size.width, along];
+			if (pin.side === "top") pin.at = [along + this.#pitch, -1];
+			if (pin.side === "bottom") pin.at = [along + this.#pitch, size.height + 1];
+		}
 	}
 
 	// The least box that has room for the pins: its whole width with the leads at its sides, and its height.
@@ -888,12 +917,24 @@ class Blocks {
 			const values = this.overridden(part, overrides, prefix);
 			const main = definition.quick ? definition.quick[0] : definition.values.length ? definition.values[0].key : null;
 			for (const field of definition.values) {
-				if (!Parts.applies(field, values)) continue;
+				// A text of many lines is the block's, as a wire is (roadmap step 9.1).
+				if (field.lines || !Parts.applies(field, values)) continue;
 				const key = id + '.' + field.key;
 				list.push({ key: key, id: id, part: part, field: field, value: values[field.key], own: Object.hasOwn(outer, key), main: field.key === main });
 			}
 		}
 		for (const { inner, id, part } of nested) this.#list_parameters(list, project, inner, id + '.', this.#passed(part.overrides, id + '.', overrides), outer);
+	}
+
+	// Adds a sheet's parts to a list, and those in its instances (inside). overrides: those that reach it, by paths from where the list begins; open: the definitions it is in, as one inside itself would never end.
+	static #gather(list, project, parts, prefix, overrides, closed, open) {
+		for (const part of parts) {
+			const id = prefix + part.id;
+			const block = this.of(project, part);
+			const opened = Boolean(block) && !closed(block) && !open.includes(block.id);
+			list.push({ id: id, part: part, values: block ? part.values : this.overridden(part, overrides, prefix), block: block, opened: opened });
+			if (opened) this.#gather(list, project, block.parts, id + '.', this.#passed(part.overrides, id + '.', overrides), closed, open.concat([block.id]));
+		}
 	}
 
 	// The overrides inside an instance, by paths from the outermost one: its own, then those of the instances around it over them.

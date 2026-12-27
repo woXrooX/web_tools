@@ -89,12 +89,13 @@ function tests(lookup) {
 		opamp_ideal: [1, 0, 5], opamp_lm741: [0.0005, 0, 15, -15, 1],
 		regulator_7805: [12, 0, 1], timer_tlc555: [0, 1, 2, 5, 3, 1, 3, 9],
 		driver_l293d: [5, 5, 2, 0, 3, 0, 9, 5, 5, 8, 1, 0, 6], driver_uln2003a: [5, 0, 3, 0, 5, 0, 0, 0, 12, 3, 6, 9, 12, 5, 8, 10],
-		vcvs: [0.3, 0.1, 1, 0], vccs: [0.3, 0.1, 1, 0], cccs: [0.3, 0.1, 1, 0], ccvs: [0.3, 0.1, 1, 0]
+		vcvs: [0.3, 0.1, 1, 0], vccs: [0.3, 0.1, 1, 0], cccs: [0.3, 0.1, 1, 0], ccvs: [0.3, 0.1, 1, 0],
+		spice_netlist: [5, 1, 0]
 	};
 	const bench = (type) => {
 		const definition = parts.types[type];
 		const part = parts.create(type, 0, 0, []);
-		const count = definition.terminals.length;
+		const count = parts.offsets(part).length;
 		const pins = [];
 		for (let index = 0; index < count; index++) pins.push(1 + 3 * index);
 		const elements = [];
