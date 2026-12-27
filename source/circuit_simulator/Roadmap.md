@@ -125,12 +125,12 @@ Phase 7 · A computer
 - [x] 7.2 Clock and run control · 2026-12-23
 - [x] 7.3 Memory contents, microcode and an assembler · 2026-12-24
 - [x] 7.4 The reference computer · 2026-12-24
-- [ ] 7.5 Debugger · **Next**
-- [ ] 7.6 All the way down to transistors
+- [x] 7.5 Debugger · 2026-12-27
+- [x] 7.6 All the way down to transistors · 2026-12-27
 
 Phase 8 · Analog in depth
 
-- [ ] 8.1 AC analysis and Bode plots
+- [ ] 8.1 AC analysis and Bode plots · **Next**
 - [ ] 8.2 Sweeps, tolerances and Monte Carlo
 - [ ] 8.3 Fourier analysis
 - [ ] 8.4 Noise analysis
@@ -357,7 +357,7 @@ Invisible on its own, but every later step is faster and safer because of it.
 | Wires and parts, with the Measure tool | Readings on the board, and their list | Right | Sheet tab | Clear |
 | The circuit's name | Circuits and examples | Top left | Sheet | A choice, or Escape |
 | The time or the speed | Speed and simulation settings | Under the run controls | Sheet | A choice, or Escape |
-| ⋯ | Open, Save, Paste, Memory, Microcode and Program (step 7.3), Build a computer (step 7.4), Validate, Keys, Format for AI (step 2.10), Clear, web_tools | Top right | Sheet | A choice, or Escape |
+| ⋯ | Open, Save, Paste, Memory, Microcode and Program (step 7.3), Levels (step 7.6), Debugger (step 7.5), Build a computer (step 7.4), Validate, Keys, Format for AI (step 2.10), Clear, web_tools | Top right | Sheet | A choice, or Escape |
 | The status pill | Errors, warnings and notices, with Show | Under the run controls | Sheet | Escape; the pill stays while there is something to report |
 | Sweep, or Show its I–V curve in a part's panel (step 3.3) | The DC sweep or the part's curve, with its setup | Bottom, full width | Sheet tab | Its close button |
 | Measure it, in a block's panel (step 6.2) | The gate measurements and the timing tables | Bottom, full width | Sheet tab | Its close button |
@@ -365,6 +365,8 @@ Invisible on its own, but every later step is faster and safer because of it.
 | Memory in ⋯, or Open it in the panel of a part with a memory (step 7.3) | The memory's words, in a grid | Bottom, full width | Sheet tab | Its close button |
 | Microcode or Program in ⋯ (step 7.3) | The text and its table, or its words | Bottom, full width, always tall | Sheet tab | Its close button |
 | Build a computer in ⋯ (step 7.4) | The guided build, step by step | Left, beside the tools | Sheet tab | Its close button |
+| Debugger in ⋯, or in the message that a breakpoint shows (step 7.5) | Steps, breakpoints, what everything has now, and the trace | Bottom, full width, always tall | Sheet tab | Its close button |
+| Levels in ⋯ (step 7.6) | What each part of the open sheet runs as | Bottom, full width, always tall | Sheet tab | Its close button |
 
 **Owner decisions.** Decided 2026-12-11: this layout is for circuit_simulator only, and infinite_canvas keeps its own; the site bar goes, for the board's sake; phones are supported; surfaces open in fixed places, are never dragged and do not dock for now. AGENTS.md asks every tool to start with the shared site bar, so the owner adds an exception there before this step is built. When it is built, the protocol's DECISIONS retires "layout and tooling follow infinite_canvas".
 

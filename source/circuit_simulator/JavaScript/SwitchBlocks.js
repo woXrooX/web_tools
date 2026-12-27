@@ -6,6 +6,14 @@
 	engine. Blocks inside it are switches too, but for those that run from tables of their own (GateBlocks.js), and gate-level
 	parts stay what they are.
 
+	A block of gates alone, at any depth (of_gates; roadmap step 7.6), has no transistors of its own: there each gate, latch and flip-flop runs as its cell
+	of BS170 and BS250 (GateCells.js), and a chip in it that would run from its behavior is laid as its gates where it is drawn with some (opens), so
+	that all of the block is transistors. What no gates are drawn for, a memory chip, stays at its behavior. An instance of such a block that is set to the gate
+	level (as_gates) has its chips laid the same way, and their gates stay gates. A gate-level part can be set to run as its cell by
+	itself too, wherever it is. The copy of such a gate carries switched as a transistor's does, the path of the instance around it or its own, and is then no
+	part of the gate level. A cell is not laid out: its transistors go straight into the network (SwitchNetwork.#lay_gate), and its sheet is made
+	when somebody opens it (Circuit.at). It takes the supply that its gate would, an ideal one where nothing drives that.
+
 	What it can take (problem): MOSFETs, resistors, capacitors from a net to ground or to a supply, gate-level parts, and
 	blocks of these. A bipolar transistor is no switch in Bryant's sense: its base takes current, and stores charge while it is
 	on. A block with one, or with any other part, runs as its transistors, and the circuit's warnings say why.
@@ -37,6 +45,8 @@ class SwitchBlocks {
 	/////////// Variables
 
 	static #gate_terminal = 0;
+	// What a channel that conducts says in the panel.
+	static #on = "Conducts";
 	// How far below the lowest supply with numbers of its own one may be before it is told, as a part of it.
 	static #supply_slack = 0.03;
 
@@ -58,25 +68,75 @@ class SwitchBlocks {
 		return Boolean(model) && Object.hasOwn(Models.mosfets, model);
 	}
 
-	// Whether a terminal of a part of the network is a gate, which only listens.
+	// Whether a terminal of a part of the network only listens: a transistor's gate, or an input of a gate that runs as its cell.
 	static is_gate(part, index) {
+		if (GateCells.has(part)) return GateCells.of(part).pins[index].direction === "input";
 		return index === this.#gate_terminal && this.is_mosfet(part);
 	}
 
 	/*
 		Why the circuit in a definition cannot run as switches, a sentence, or null when it can. known: Map(a definition's id ->
-		{ text, transistors }), what was found of this project's so far.
+		{ text, transistors, gates, hidden }), what was found of this project's so far.
 	*/
 	static problem(project, block, known = new Map()) {
-		const { text, transistors } = this.#look(project, block, known);
-		return text || (transistors ? null : "It has no MOS transistor inside, so it has nothing to switch.");
+		const { text, transistors, gates } = this.#look(project, block, known);
+		return text || (transistors || gates ? null : "It has no MOS transistor and no gate inside, so it has nothing to switch.");
+	}
+
+	// Whether a block is one of gates alone, which then run as their cells (see the header). known: as problem has it.
+	static of_gates(project, block, known = new Map()) {
+		const { transistors, gates } = this.#look(project, block, known);
+		return gates > 0 && !transistors;
+	}
+
+	// Whether there are gates in such a block that do not run while it runs as drawn, as they are in a chip that runs from its behavior.
+	static hides_gates(project, block, known = new Map()) {
+		const { text, transistors, hidden } = this.#look(project, block, known);
+		return hidden && !text && !transistors;
+	}
+
+	// Whether an instance is set to run as its gates: to the gate level, of a block of gates alone in which some are hidden (hides_gates), and which has no timing tables (GateBlocks.js).
+	static as_gates(project, part, known = new Map()) {
+		const block = part.level === "gate" && !Parts.is_logic(part) ? Blocks.of(project, part) : null;
+		return Boolean(block) && this.hides_gates(project, block, known);
+	}
+
+	// Whether an instance in a block that runs as its gates or as their cells is laid as its circuit though it would run from its behavior: where there are gates in that, and nothing that is no switch.
+	static opens(project, part, known = new Map()) {
+		const block = BehaviorBlocks.runs(part) ? Blocks.of(project, part) : null;
+		if (!block) return false;
+		const { text, gates } = this.#look(project, block, known);
+		return gates > 0 && !text;
+	}
+
+	/*
+		How many transistors a block is made of at this level, { transistors, gates, left }: those that are drawn, or for a block of gates the ones in their cells; gates: how many cells; left: the names of
+		the blocks in it that stay at their behavior or their tables, each once.
+	*/
+	static count(project, block, known = new Map()) {
+		const cells = this.of_gates(project, block, known);
+		const counted = { transistors: 0, gates: 0, left: [] };
+		const look = (sheet, open) => {
+			for (const part of sheet.parts) {
+				const inner = Blocks.laid(project, part) || (cells && this.opens(project, part, known) ? Blocks.of(project, part) : null);
+				if (inner && !open.includes(inner.id)) look(inner, open.concat([inner.id]));
+				else if (this.is_mosfet(part)) counted.transistors++;
+				else if (GateCells.has(part) && (cells || GateCells.runs(part))) {
+					counted.gates++;
+					counted.transistors += GateCells.count(part);
+				}
+				else if (Blocks.is(part) && !counted.left.includes(Parts.types[part.type].label)) counted.left.push(Parts.types[part.type].label);
+			}
+		};
+		look(block, [block.id]);
+		return counted;
 	}
 
 	/*
 		Before a circuit is compiled: which instances run as switches. One goes back to its transistors where a pin of it cannot be an
 		end of a network (see the header), and with that its nets have voltages, which can send others back too. flat: Blocks.flatten's,
 		whose switched, Map(an instance's path -> { part, block, reason }), gets the reason of each that goes back; terminals and find:
-		the drawing's; grounds: Set(the roots of ground's nets).
+		the drawing's; grounds: Set(the roots of ground's nets). A gate that is set to it by itself has no block, and no pin that could send it back.
 	*/
 	static settle(flat, terminals, find, grounds) {
 		const running = new Map();
@@ -93,13 +153,13 @@ class SwitchBlocks {
 			}
 			const { channels, inside } = running.get(part.switched);
 			inside.push({ part: part, root: root });
-			if (this.takes(part) && !this.is_gate(part, index)) channels.add(root);
+			if (!Blocks.is(part) && !this.is_gate(part, index)) channels.add(root);
 		}
 		for (let sent = true; sent;) {
 			sent = false;
 			for (const [id, { pins, channels, inside }] of running) {
 				const entry = flat.switched.get(id);
-				for (const [index, { name, direction }] of Blocks.pins(entry.block).entries()) {
+				for (const [index, { name, direction }] of entry.block ? Blocks.pins(entry.block).entries() : []) {
 					if (!volts.has(pins[index]) || grounds.has(pins[index])) continue;
 					if (direction === "both" && channels.has(pins[index])) entry.reason = "Its pin " + name + " works both ways and is on a net with a voltage, where only the analog engine can tell which way it goes.";
 					else if (direction === "ground") entry.reason = "Its ground pin is on a net that is not ground.";
@@ -138,7 +198,7 @@ class SwitchBlocks {
 	}
 
 	/*
-		A reading of such a part (Parts.reading): texts, what each pin's net has, for a transistor then whether its channel conducts; for an instance's pin on
+		A reading of such a part (Parts.reading): texts, what each pin's net has, for a transistor then whether its channel conducts, which conducts says too, for its symbol; for an instance's pin on
 		a net with a voltage that too and the current into it, as LogicParts.reading has them. logic: Circuit.logic_values'.
 	*/
 	static reading(part, measure, volts, logic) {
@@ -169,15 +229,18 @@ class SwitchBlocks {
 			if (bridged[index]) text += logic && logic.floating.includes(part.id + '.' + names[index]) ? ", floats" : ", " + Units.readout(Math.abs(volts[index]) < Engine.defaults.vntol ? 0 : volts[index], "volt", 3) + ", " + Units.readout(Math.abs(reading.terminals[index]) < Engine.defaults.abstol ? 0 : reading.terminals[index], "ampere", 3);
 			reading.texts.push(text);
 		}
-		if (this.is_mosfet(part)) reading.texts.push(logic ? this.#channel(part, Logic.read(logic.values[this.#gate_terminal][0])) : '–');
+		if (this.is_mosfet(part)) {
+			const channel = logic ? this.#channel(part, Logic.read(logic.values[this.#gate_terminal][0])) : '–';
+			reading.texts.push(channel);
+			reading.conducts = channel === this.#on;
+		}
 		return reading;
 	}
 
-	// What is out of the conditions that the switches' numbers are for, at a reading (Parts.checks): a supply below them, told of the P-channels, which it does not turn on.
+	// What is out of the conditions that the switches' numbers are for, at a reading (Parts.checks): a supply below them, told of the P-channels, which it does not turn on, and of a gate that runs as its cell.
 	static checks(part, { supply }) {
-		if (!this.is_mosfet(part) || !(supply > 0)) return [];
-		const { model } = Parts.types[part.type];
-		if (Models.mosfets[model].channel !== "PMOS") return [];
+		const model = GateCells.has(part) ? GateCells.channels.p : this.is_mosfet(part) ? Parts.types[part.type].model : null;
+		if (model === null || !(supply > 0) || Models.mosfets[model].channel !== "PMOS") return [];
 		const lowest = SwitchTiming.lowest(SwitchTiming.partners[model], model);
 		if (supply > (1 - this.#supply_slack) * lowest) return [];
 		return [{ level: "note", message: "Its supply is " + Units.format(supply, "volt", 3) + ". Gates of these transistors switch from about " + Units.format(lowest, "volt", 2) + " on, and as switches they have the delays of there: real ones are slower, or do not switch at all." }];
@@ -199,13 +262,13 @@ class SwitchBlocks {
 	// A transistor's channel, from what its gate has.
 	static #channel(part, gate) {
 		if (gate !== Logic.low && gate !== Logic.high) return "Unknown: its gate is";
-		return (gate === Logic.high) === (Models.mosfets[Parts.types[part.type].model].channel === "NMOS") ? "Conducts" : "Off";
+		return (gate === Logic.high) === (Models.mosfets[Parts.types[part.type].model].channel === "NMOS") ? this.#on : "Off";
 	}
 
-	// problem's search: { text, transistors }, the first reason or null, and how many MOSFETs there are.
+	// problem's search: { text, transistors, gates, hidden }, the first reason or null, how many MOSFETs there are, how many gates that have a cell, and whether some of those are in a chip that runs from its behavior.
 	static #look(project, block, known) {
 		if (known.has(block.id)) return known.get(block.id);
-		const found = { text: null, transistors: 0 };
+		const found = { text: null, transistors: 0, gates: 0, hidden: false };
 		known.set(block.id, found);
 		const nets = this.#rails_in(block);
 		for (const part of block.parts) {
@@ -215,6 +278,13 @@ class SwitchBlocks {
 				const inside = this.#look(project, inner, known);
 				if (inside.text) found.text = part.id + " inside it cannot: " + inside.text;
 				found.transistors += inside.transistors;
+				found.gates += inside.gates;
+				found.hidden = found.hidden || inside.hidden;
+			}
+			else if (GateCells.has(part)) found.gates++;
+			else if (this.opens(project, part, known)) {
+				found.gates += this.#look(project, Blocks.of(project, part), known).gates;
+				found.hidden = true;
 			}
 			else if (Parts.types[part.type].marker || Parts.is_logic(part)) continue;
 			else if (part.values.temperature === "own" && this.takes(part)) found.text = part.id + " has a temperature of its own, and all switches have the circuit's.";
@@ -245,9 +315,10 @@ class SwitchBlocks {
 /*
 	The network of one circuit while LogicParts.netlist makes its logic: told of the transistors first, then of every gate-level part on
 	its nets (drives, reads), it gives its part of the logic (finish), what the pins of its parts have (show), and its bridges (elements).
-	given: as there, with switches { parts, instances, powers }: the parts with switched; Map(path -> { part, block, outer }), every instance
-	that runs so or is inside one that does, outer for the ones whose pins meet the rest; and the roots of the power symbols' nets.
-	supply_at(root, name): the supply of a net among the logic's.
+	given: as there, with switches { parts, gates, instances, powers }: the transistors, resistors and capacitors with switched; the gates with it, which run as their cells; Map(path -> {
+	part, pins, outer }), every instance that runs so or is inside one that does, and every gate that is set to it by itself, pins its [{ name, direction }], outer for the ones whose
+	pins meet the rest; and the roots of the power symbols' nets.
+	supply_at(root, name, ideal): the supply of a net among the logic's.
 */
 class SwitchNetwork {
 	/////////////////////////// Static
@@ -276,9 +347,13 @@ class SwitchNetwork {
 	// The rails' supplies, null for ground, and each net's rail by its root.
 	#rails = [null];
 	#rail_of = new Map();
-	// Each instance's own rail, by its path.
+	// Each instance's own rail, by its path; and the instances that have it from a pin.
 	#own_rail = new Map();
-	// The nodes: { place, root, instance, net, farads, borders, mirror, pin }, instance and pin null but for one behind a bridge; and by what they are found (#key).
+	#pinned = [];
+	// The gates that run as their cells, by their paths: { part, rail, ends }, what each net of the cell is here (#end); and the net of each rail that no wire is on.
+	#cells = new Map();
+	#rail_nets = new Map();
+	// The nodes: { place, root, instance, net, farads, borders, mirror, pin }, root null for one inside a gate's cell, instance and pin null but for one behind a bridge; and by what they are found (#key).
 	#nodes = [];
 	#node_at = new Map();
 	// The signals from outside: { place, root, net, rail, bridge, supply }, bridge { id, instance, pin } or null; by their key too.
@@ -286,6 +361,8 @@ class SwitchNetwork {
 	#input_at = new Map();
 	#transistors = [];
 	#resistors = [];
+	// What the nodes of a gate with a state start with: [node, value].
+	#starts = [];
 	// What drives a node from outside: { node, input, resistance, weak }.
 	#outside = [];
 	// By root: the outer instances' pins on it, [{ instance, pin, direction }].
@@ -298,11 +375,18 @@ class SwitchNetwork {
 	constructor(given, supply_at) {
 		this.#given = given;
 		this.#supply_at = supply_at;
-		const { parts, instances, powers } = given.switches;
-		for (const [id, { block, outer }] of instances) {
+		const { parts, gates, instances, powers } = given.switches;
+		// A gate's supply first: it is there though nothing drives it, as for one at the gate level.
+		const rails = new Map();
+		for (const part of gates) {
+			const { root, name } = given.supply(part);
+			rails.set(part, this.#rail_with(supply_at(root, name, true)));
+			if (root !== null && !given.ground.has(root)) this.#rail_of.set(root, rails.get(part));
+		}
+		for (const [id, { pins, outer }] of instances) {
 			if (!outer) continue;
 			let supplied = null;
-			for (const [index, { direction }] of Blocks.pins(block).entries()) {
+			for (const [index, { direction }] of pins.entries())
 				for (const root of given.pins.get(id)[index]) {
 					if (!this.#pins_on.has(root)) this.#pins_on.set(root, []);
 					this.#pins_on.get(root).push({ instance: id, pin: index, direction: direction });
@@ -310,16 +394,19 @@ class SwitchNetwork {
 					supplied = supplied || this.#take_rail(root, id);
 					if (supplied) this.#own_rail.set(id, this.#rail_of.get(root));
 				}
-			}
 			if (supplied === false) this.unsupplied.add(id);
+			if (supplied) this.#pinned.push(id);
 		}
+		for (const part of gates)
+			if (!this.#own_rail.has(part.switched)) this.#own_rail.set(part.switched, rails.get(part));
 		for (const root of powers)
 			if (!given.ground.has(root)) this.#take_rail(root, "power");
 		// The channels first, as they say which nets are nodes.
-		for (const part of parts)
+		for (const part of parts.concat(gates))
 			for (let index = 0; index < given.pins.get(part.id).length; index++)
 				if (!SwitchBlocks.is_gate(part, index)) this.#end(part, index);
 		for (const part of parts) this.#lay(part);
+		for (const part of gates) this.#lay_gate(part, rails.get(part));
 	}
 
 	// Whether a net is one of its nodes that has no voltage: what else drives it needs a net of its own.
@@ -371,9 +458,11 @@ class SwitchNetwork {
 		for (const supply of this.#rails) rails.push(supply ? supply.index : -1);
 		this.#signals = { rails: 0, nodes: rails.length, inputs: rails.length + this.#nodes.length };
 		const gates = new Set();
-		for (const { card, gate, drain, source, instance } of this.#transistors) {
+		const owners = new Map();
+		for (const { card, gate, drain, source, instance, rail, owner } of this.#transistors) {
 			if (gate.node) gates.add(gate.node);
-			transistors.push({ card: card, gate: this.#signal(gate), drain: this.#signal(drain), source: this.#signal(source), rail: drain.rail || source.rail || this.#own_rail.get(instance) || first });
+			if (!owners.has(owner)) owners.set(owner, owners.size);
+			transistors.push({ card: card, gate: this.#signal(gate), drain: this.#signal(drain), source: this.#signal(source), rail: rail || drain.rail || source.rail || this.#own_rail.get(instance) || first, owner: owners.get(owner) });
 		}
 		for (const { a, b, resistance } of this.#resistors) resistors.push({ a: this.#signal(a), b: this.#signal(b), resistance: resistance });
 		for (const { node, input, resistance, weak } of this.#outside) outside.push({ input: this.#signal({ input: input }), node: this.#signal({ node: node }), rail: input.rail, resistance: resistance, weak: weak });
@@ -384,7 +473,7 @@ class SwitchNetwork {
 		const borders = [];
 		const mirrors = [];
 		for (const node of this.#nodes) {
-			node.net = node.instance === null ? net_of(node.root) : new_net();
+			node.net = node.instance === null && node.root !== null ? net_of(node.root) : new_net();
 			outputs.push(node.net);
 			farads.push(node.farads);
 			borders.push(node.borders);
@@ -407,7 +496,16 @@ class SwitchNetwork {
 			if (input.bridge) input.supply.used = true;
 		}
 		outputs.push(-1);
-		parts.push({ id: SwitchNetwork.id, kind: "switches", inputs: inputs, reads: reads, highs: highs, outputs: outputs, temperature: this.#given.temperature, rails: rails, transistors: transistors, resistors: resistors, outside: outside, farads: farads, borders: borders, mirrors: mirrors });
+		const network = { id: SwitchNetwork.id, kind: "switches", inputs: inputs, reads: reads, highs: highs, outputs: outputs, temperature: this.#given.temperature, rails: rails, transistors: transistors, owners: Array.from(owners.keys()), resistors: resistors, outside: outside, farads: farads, borders: borders, mirrors: mirrors };
+		if (this.#starts.length) network.starts = [];
+		for (const [node, value] of this.#starts) network.starts.push([node.place, value]);
+		parts.push(network);
+		// A cell's sheet shows its supply as a 1, also where no wire is on that.
+		for (const { rail } of this.#cells.values()) {
+			if (this.#rails[rail].root !== null || this.#rail_nets.has(rail)) continue;
+			this.#rail_nets.set(rail, new_net());
+			parts.push({ id: "supply of the cells " + rail, kind: "constant", inputs: [], outputs: [this.#rail_nets.get(rail)], values: '1' });
+		}
 		return parts;
 	}
 
@@ -424,17 +522,33 @@ class SwitchNetwork {
 		const found = [];
 		for (const { net, root, bridge } of this.#inputs) {
 			if (bridge || driven.has(net)) continue;
-			for (const { instance, pin } of this.#pins_on.get(root) || []) found.push({ part: instance, pin: pin, name: Blocks.pins(this.#given.switches.instances.get(instance).block)[pin].name, nets: [net] });
+			for (const { instance, pin } of this.#pins_on.get(root) || []) found.push({ part: instance, pin: pin, name: this.#pin_name(instance, pin), nets: [net] });
 		}
 		return found;
 	}
 
 	// The paths of the outer instances that a pin of theirs supplies.
 	supplied() {
-		const found = [];
-		for (const [id, { outer }] of this.#given.switches.instances)
-			if (outer && this.#own_rail.has(id)) found.push(id);
-		return found;
+		return this.#pinned;
+	}
+
+	/*
+		What the cell of a gate has here, for its own sheet (Circuit.at), once every supply has its node: { part, nets }: for each net of the cell { root, net, node }: root, the one it is on in the
+		circuit, null for one inside; net, its net of the logic, -1 where it has a voltage or it is ground; node, that of its voltage, or -1. A pin's net is not here but among those that show gave
+		it: null. null for a path that is no such gate's.
+	*/
+	inside(path) {
+		if (!this.#cells.has(path)) return null;
+		const { part, rail, ends } = this.#cells.get(path);
+		const { pins } = GateCells.of(part);
+		const supply = this.#rails[rail];
+		const nets = [];
+		for (const [index, { node }] of ends.entries()) {
+			if (index < pins.length) nets.push({ root: this.#given.pins.get(path)[index][0], net: null, node: null });
+			else if (index === pins.length) nets.push({ root: supply.root, net: supply.node < 0 ? this.#rail_nets.has(rail) ? this.#rail_nets.get(rail) : null : -1, node: supply.node });
+			else nets.push({ root: null, net: node ? node.net : -1, node: node ? -1 : 0 });
+		}
+		return { part: part, supply: supply, nets: nets };
 	}
 
 	/*
@@ -442,7 +556,7 @@ class SwitchNetwork {
 		into supply_of, the supply that a voltage is read by. net_at(root): the logic's net there, or -1.
 	*/
 	show(pins, supply_of, net_at) {
-		const { parts, instances } = this.#given.switches;
+		const { parts, gates, instances } = this.#given.switches;
 		const supply_of_path = (path) => this.#rails[this.#own_rail.get(path) || (this.#rails.length > 1 ? 1 : 0)];
 		const shown = (id, index, roots, instance) => {
 			const pin = { role: null, nets: [], nodes: [], bridges: [] };
@@ -461,15 +575,18 @@ class SwitchNetwork {
 			pins.set(part.id, list);
 			supply_of.set(part.id, supply_of_path(part.switched));
 		}
-		for (const [id, { block, outer }] of instances) {
+		const all = Array.from(instances);
+		for (const part of gates)
+			if (!instances.has(part.id)) all.push([part.id, { part: part, pins: GateCells.of(part).pins, outer: false }]);
+		for (const [id, { part, pins: own, outer }] of all) {
 			const list = [];
-			for (const [index, { direction }] of Blocks.pins(block).entries()) {
+			for (const [index, { direction }] of own.entries()) {
 				const pin = shown(id, index, this.#given.pins.get(id)[index], outer ? id : null);
 				pin.role = direction === "output" ? "out" : direction === "input" ? "in" : null;
 				list.push(pin);
 			}
 			pins.set(id, list);
-			supply_of.set(id, supply_of_path(outer ? id : this.#given.switches.instances.get(id).part.switched));
+			supply_of.set(id, this.#cells.has(id) ? this.#rails[this.#cells.get(id).rail] : supply_of_path(outer ? id : part.switched));
 		}
 	}
 
@@ -483,8 +600,7 @@ class SwitchNetwork {
 		const at = (instance, pin, root) => this.#given.node(this.#given.switches.instances.get(instance).part, pin, root);
 		for (const { root, instance, pin, mirror } of this.#nodes) {
 			if (!mirror) continue;
-			const name = Blocks.pins(this.#given.switches.instances.get(instance).block)[pin].name;
-			add(instance, { id: instance + '.' + name, kind: "logic_output", nodes: [at(instance, pin, root), mirror.supply.node, 0], net: mirror.net, network: SwitchNetwork.id, place: mirror.place });
+			add(instance, { id: instance + '.' + this.#pin_name(instance, pin), kind: "logic_output", nodes: [at(instance, pin, root), mirror.supply.node, 0], net: mirror.net, network: SwitchNetwork.id, place: mirror.place });
 		}
 		for (const input of this.#inputs)
 			if (input.bridge) add(input.bridge.instance, { id: input.bridge.id, kind: "logic_input", nodes: [at(input.bridge.instance, input.bridge.pin, input.root), input.supply.node, 0], network: SwitchNetwork.id, signal: this.#signal({ input: input }) });
@@ -496,6 +612,10 @@ class SwitchNetwork {
 
 	#key(root, instance) {
 		return instance === null ? String(root) : instance + ' ' + root;
+	}
+
+	#pin_name(instance, pin) {
+		return this.#given.switches.instances.get(instance).pins[pin].name;
 	}
 
 	// Makes a net a rail, if anything supplies it: whether it is one now.
@@ -525,13 +645,18 @@ class SwitchNetwork {
 		const instance = bridged ? part.switched : null;
 		const key = this.#key(root, instance);
 		if (this.#node_at.has(key)) return { node: this.#node_at.get(key) };
-		const node = { place: this.#nodes.length, root: root, instance: instance, net: -1, farads: 0, borders: null, mirror: null, pin: null };
-		this.#nodes.push(node);
+		const node = this.#new_node(root, instance);
 		this.#node_at.set(key, node);
 		if (!bridged) return { node: node };
 		node.pin = this.#pin(instance, root, "output");
 		if (node.pin === null) this.#outside.push({ node: node, input: this.#reader(instance, root), resistance: SwitchNetwork.#wire, weak: SwitchNetwork.#wire });
 		return { node: node };
+	}
+
+	#new_node(root, instance) {
+		const node = { place: this.#nodes.length, root: root, instance: instance, net: -1, farads: 0, borders: null, mirror: null, pin: null };
+		this.#nodes.push(node);
+		return node;
 	}
 
 	// The first pin of an instance on a net, of one direction, or null.
@@ -558,8 +683,7 @@ class SwitchNetwork {
 		if (!this.#input_at.has(key)) {
 			const input_pin = this.#pin(instance, root, "input");
 			const pin = input_pin === null ? this.#pin(instance, root, null) : input_pin;
-			const { name } = Blocks.pins(this.#given.switches.instances.get(instance).block)[pin];
-			const input = { place: this.#inputs.length, root: root, net: -1, rail: -1, bridge: { id: instance + '.' + name + (input_pin === null ? SwitchNetwork.read : ''), instance: instance, pin: pin }, supply: null };
+			const input = { place: this.#inputs.length, root: root, net: -1, rail: -1, bridge: { id: instance + '.' + this.#pin_name(instance, pin) + (input_pin === null ? SwitchNetwork.read : ''), instance: instance, pin: pin }, supply: null };
 			this.#inputs.push(input);
 			this.#input_at.set(key, input);
 		}
@@ -572,13 +696,28 @@ class SwitchNetwork {
 		for (let index = 0; index < this.#given.pins.get(part.id).length; index++) ends.push(this.#end(part, index));
 		if (SwitchBlocks.is_mosfet(part)) {
 			const [gate, drain, source] = ends;
-			this.#transistors.push({ card: Parts.types[part.type].model, gate: gate, drain: drain, source: source, instance: part.switched });
+			// It drives for the instance that it is drawn in.
+			this.#transistors.push({ card: Parts.types[part.type].model, gate: gate, drain: drain, source: source, instance: part.switched, rail: 0, owner: part.id.slice(0, Math.max(0, part.id.lastIndexOf('.'))) });
 			return;
 		}
 		const [a, b] = ends;
 		const [element] = Parts.elements(part, [1, 0]);
 		if (element.kind === "resistor") this.#resistors.push({ a: a, b: b, resistance: element.resistance * Resistor.factor(element.tc1, element.tc2, this.#given.temperature - Physics.spice_temperature) });
 		else if (a.node || b.node) (a.node || b.node).farads += element.capacitance;
+	}
+
+	// A gate's cell in its place: its transistors between the nets of the gate's pins, the rail that supplies it, ground and nodes of its own; and what those that hold its state start with.
+	#lay_gate(part, rail) {
+		const { pins, nets, transistors, starts } = GateCells.of(part);
+		const ends = [];
+		for (const index of pins.keys()) ends.push(this.#end(part, index));
+		ends.push({ rail: rail }, { rail: 0 });
+		while (ends.length < nets.length) ends.push({ node: this.#new_node(null, null) });
+		for (const { card, gate, drain, source } of transistors) this.#transistors.push({ card: card, gate: ends[gate], drain: ends[drain], source: ends[source], instance: part.switched, rail: rail, owner: part.id });
+		const { start } = part.values;
+		for (const [net, value] of start === '0' || start === '1' ? starts : [])
+			if (ends[net].node) this.#starts.push([ends[net].node, start === '1' ? value : 1 - value]);
+		this.#cells.set(part.id, { part: part, rail: rail, ends: ends });
 	}
 
 	// The number of a rail, a node or an input among the signals: the rails first, then the nodes.
@@ -591,8 +730,7 @@ class SwitchNetwork {
 	#bridge_at(instance, pin, root) {
 		if (instance === null) return null;
 		const node = this.#node_at.get(this.#key(root, instance));
-		const { name } = Blocks.pins(this.#given.switches.instances.get(instance).block)[pin];
-		if (node && node.mirror && node.pin === pin) return { id: instance + '.' + name, net: node.mirror.net };
+		if (node && node.mirror && node.pin === pin) return { id: instance + '.' + this.#pin_name(instance, pin), net: node.mirror.net };
 		const input = this.#input_at.get(this.#key(root, instance));
 		return input && input.bridge && input.bridge.pin === pin ? { id: input.bridge.id, net: input.net } : null;
 	}

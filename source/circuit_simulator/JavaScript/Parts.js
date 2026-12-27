@@ -186,7 +186,7 @@ class Parts {
 	static levels = [
 		{ number: 1, label: "Analog, SPICE class", about: "Every node's voltage and every branch's current, solved together for the whole circuit." },
 		{ number: 2, label: "Switch level", about: "Each MOS transistor is a switch, on, off or unknown, with a resistance while it is on. Each net is 0, 1 or X (unknown), and keeps its charge while nothing drives it. Times come from the resistances and capacitances." },
-		{ number: 3, label: "Gate level", about: "Each wire is 0, 1, X (unknown) or Z (not driven), and changes at exact times, by its gate's delay. Where such a part meets a voltage, it reads it by its datasheet's thresholds and drives it with its datasheet's resistance." },
+		{ number: 3, label: "Gate level", about: "Each wire is 0, 1, X (unknown) or Z (not driven), and changes at exact times, by its gate's delay. Where such a part meets a voltage, it reads it by its datasheet's thresholds and drives it with its datasheet's resistance. So a current past those in its datasheet is an upper bound: a real one's transistors saturate." },
 		{ number: 4, label: "Block level", about: "A block does what its behavior says, a text with the delays of its datasheet, or those of the circuit in it. It counts only where a check found the same values as that circuit gives." }
 	];
 
@@ -1561,13 +1561,14 @@ class Parts {
 		return !definition.marker && !definition.block && !definition.logic && !part.switched;
 	}
 
-	// Whether the gate-level engine simulates a part (roadmap step 6.3, LogicParts.js): of a block, only an instance that is set to run from its timing tables or its behavior (logic_of).
+	// Whether the gate-level engine simulates a part (roadmap step 6.3, LogicParts.js): of a block, only an instance that is set to run from its timing tables or its behavior (logic_of); and nothing that runs as switches.
 	static is_logic(part) {
 		return Boolean(this.logic_of(part));
 	}
 
 	// What a part is to the gate-level engine, { roles, parts }, as it runs now, or null: a gate-level part's own; an instance's that runs from its block's timing tables (GateBlocks.js) or from its behavior (BehaviorBlocks.js).
 	static logic_of(part) {
+		if (part.switched) return null;
 		const definition = this.types[part.type];
 		if (!definition.block) return definition.logic || null;
 		return (part.level === "gate" ? definition.logic : part.level === "behavior" ? definition.behaving : null) || null;
@@ -1706,6 +1707,8 @@ class Parts {
 			const level = Levels.caption(part);
 			return level ? [between(level)] : [];
 		}
+		// So does a gate's, one that runs as its cell of transistors (roadmap step 7.6).
+		if (GateCells.runs(part)) return [between(Levels.caption(part))];
 		if (part.type === "resistor") return [value("resistance", "ohm")].concat(own);
 		if (definition.wiper) return [value("resistance", "ohm"), between(", "), value("position", "percent")];
 		if (part.type === "capacitor") return [value("capacitance", "farad")];
@@ -1881,9 +1884,9 @@ class Parts {
 		return null;
 	}
 
-	// The level that simulates a part: that of its type, and of an instance of a block the one it runs at.
+	// The level that simulates a part: that of its type, of an instance of a block the one it runs at, and of a gate that runs as its cell the switches'.
 	static level_of(part) {
-		if (!Blocks.is(part)) return this.level(part.type);
+		if (!Blocks.is(part) && !GateCells.runs(part)) return this.level(part.type);
 		const number = Levels.number(Blocks.bound(), part);
 		for (const level of this.levels)
 			if (level.number === number) return level;
@@ -3062,7 +3065,7 @@ class Parts {
 			elements: (part, nodes) => Parts.#vendor_subcircuit(part, [nodes[1], nodes[0], nodes[2]]),
 			reading: (part, measure, volts) => Object.assign(Parts.#pin_reading(part, measure, volts), { vgs: volts[0] - volts[2] }),
 			leads: () => [{ terminal: 0, points: [[0, 0], [0.95, 0]] }, { terminal: 1, points: [[2, -2], [2, -0.7]] }, { terminal: 2, points: [[2, 2], [2, 0.7]] }],
-			symbol: (part) => Parts.#mosfet_symbol(part),
+			symbol: (part, live) => Parts.#mosfet_symbol(part, Boolean(live && live.conducts)),
 			checks: (part, reading) => Parts.#mosfet_checks(part, reading),
 			limits: (part) => Parts.#mosfet_limits(part)
 		};
@@ -3135,17 +3138,16 @@ class Parts {
 		];
 	}
 
-	// An enhancement MOSFET's symbol: a circle, the gate, a channel in three pieces, since it conducts only once the gate makes it, and the body tied to the source, its arrow into an N-channel's and out of a P-channel's (IEEE 315, 8.6).
-	static #mosfet_symbol(part) {
+	// An enhancement MOSFET's symbol: a circle, the gate, a channel in three pieces, since it conducts only once the gate makes it, and the body tied to the source, its arrow into an N-channel's and out of a P-channel's (IEEE 315, 8.6). One that runs as a switch shows its channel whole while it conducts.
+	static #mosfet_symbol(part, conducts) {
 		const inward = Models.card(this.types[part.type].model).channel === "NMOS";
 		const [tip, tail] = inward ? [1.3, 1.62] : [1.8, 1.48];
+		const channel = conducts ? [{ line: [[1.25, -0.9], [1.25, 0.9]], weight: 2 }] : [{ line: [[1.25, -0.9], [1.25, -0.5]] }, { line: [[1.25, -0.2], [1.25, 0.2]] }, { line: [[1.25, 0.5], [1.25, 0.9]] }];
 		return [
 			{ circle: [1.5, 0, 1.1] },
 			{ line: [[0, 0], [0.95, 0]] },
 			{ line: [[0.95, -0.7], [0.95, 0.7]] },
-			{ line: [[1.25, -0.9], [1.25, -0.5]] },
-			{ line: [[1.25, -0.2], [1.25, 0.2]] },
-			{ line: [[1.25, 0.5], [1.25, 0.9]] },
+			...channel,
 			{ line: [[1.25, -0.7], [2, -0.7], [2, -2]] },
 			{ line: [[1.25, 0.7], [2, 0.7], [2, 2]] },
 			{ line: [[1.25, 0], [2, 0], [2, 0.7]] },

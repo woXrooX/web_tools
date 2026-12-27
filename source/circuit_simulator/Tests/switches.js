@@ -46,10 +46,10 @@ function tests(lookup) {
 	const single_changes = [2, 3, 1, 0, 2, 0, 1, 3, 2];
 
 	/*
-		What a circuit's switches give beside its transistors, as checks: no 0 for a 1, no more unknown values than stated, and the mean error of the times
-		within a part of them. The times until the nodes named, where any are, are told on their own.
+		What a circuit's switches give beside its transistors, as checks: no 0 for a 1, no more unknown values than stated, the mean error of the times
+		within a part of them, and the energy that the supply gives for all the changes within another part (roadmap step 7.5). The times until the nodes named, where any are, are told on their own.
 	*/
-	const compared = (label, circuit, steps, { interval = 1e-6, ramp = 2e-8, unknown = 0, mean = 0.1, only = null } = {}) => {
+	const compared = (label, circuit, steps, { interval = 1e-6, ramp = 2e-8, unknown = 0, mean = 0.1, energy = 0.08, only = null } = {}) => {
 		const twin = cells.twin(circuit, steps, { interval: interval, ramp: ramp });
 		const told = cells.told(twin);
 		const checks = [
@@ -61,6 +61,9 @@ function tests(lookup) {
 			if (!only || only.includes(row.node)) rows.push(row);
 		const { times, mean: part, seconds } = cells.told({ rows: rows, level: twin.level });
 		if (times) checks.push(check(label + ": " + times + " times" + (only ? " until " + only.join(", ") : '') + ", mean error", part <= mean, (100 * part).toFixed(1) + " %, " + units.readout(seconds, "second", 3), "at most " + 100 * mean + " %"));
+		const [given, counted] = told.energy;
+		const off = counted / given - 1;
+		checks.push(check(label + ": energy from the supply", Math.abs(off) <= energy, units.readout(counted, "joule", 3) + " for " + units.readout(given, "joule", 3) + ", " + (100 * off).toFixed(1) + " %", "within " + 100 * energy + " %"));
 		return checks;
 	};
 
@@ -73,25 +76,41 @@ function tests(lookup) {
 	};
 
 	/*
-		A random network with three inputs, A, B and C, and eight changes of one of them: { circuit, steps }. mixed: gates, transmission gates and single transistors, each reading
-		what is before it; else four to eight transistors anywhere between four nodes, the inputs and the rails. Now and then a node has a capacitor.
+		A random network with three inputs, A, B and C, and eight changes of one of them: { circuit, steps }. kind: "gates", gates and multiplexers of transmission gates, each reading what is before it; "mixed",
+		with transmission gates on their own and single transistors among them; or "any", four to eight transistors anywhere between four nodes, the inputs and the rails. Now and then a node has a capacitor.
 	*/
-	const random_network = (seed, mixed) => {
+	const random_network = (seed, kind) => {
 		const next = random_from(seed);
 		const pick = (list) => list[Math.floor(next() * list.length)];
 		const inputs = ['A', 'B', 'C'];
 		const parts = behind(...inputs);
 		const names = [];
 		for (const name of inputs) names.push(name + '1', name + '2');
-		if (mixed) {
+		if (kind === "gates") {
+			const count = 4 + Math.floor(next() * 5);
+			for (let index = 0; index < count; index++) {
+				const output = 'Y' + index;
+				const which = next();
+				if (which < 0.25) parts.push(...cells.inverter(pick(names), output));
+				else if (which < 0.55) parts.push(...cells.nand(pick(names), pick(names), output));
+				else if (which < 0.85) parts.push(...cells.nor(pick(names), pick(names), output));
+				else {
+					const select = pick(inputs);
+					parts.push(...cells.transmission_gate(pick(names), output, select + '1', select + '2', output + ".a"), ...cells.transmission_gate(pick(names), output, select + '2', select + '1', output + ".b"));
+				}
+				if (next() < 0.3) parts.push(['C', output, pick([5e-11, 2e-10, 1e-9])]);
+				names.push(output);
+			}
+		}
+		else if (kind === "mixed") {
 			const count = 3 + Math.floor(next() * 5);
 			for (let index = 0; index < count; index++) {
 				const output = 'Y' + index;
-				const kind = next();
-				if (kind < 0.15) parts.push(...cells.inverter(pick(names), output));
-				else if (kind < 0.3) parts.push(...cells.nand(pick(names), pick(names), output));
-				else if (kind < 0.45) parts.push(...cells.nor(pick(names), pick(names), output));
-				else if (kind < 0.75) {
+				const which = next();
+				if (which < 0.15) parts.push(...cells.inverter(pick(names), output));
+				else if (which < 0.3) parts.push(...cells.nand(pick(names), pick(names), output));
+				else if (which < 0.45) parts.push(...cells.nor(pick(names), pick(names), output));
+				else if (which < 0.75) {
 					const select = pick(inputs);
 					const turned = next() < 0.5;
 					parts.push(...cells.transmission_gate(pick(names), output, select + (turned ? '1' : '2'), select + (turned ? '2' : '1'), output + ".a"));
@@ -100,7 +119,7 @@ function tests(lookup) {
 						parts.push(...cells.transmission_gate(pick(names), output, other + '2', other + '1', output + ".b"));
 					}
 				}
-				else parts.push([kind < 0.9 ? "BS170" : "BS250", pick(names), pick(names), output]);
+				else parts.push([which < 0.9 ? "BS170" : "BS250", pick(names), pick(names), output]);
 				if (next() < 0.3) parts.push(['C', output, pick([5e-11, 2e-10, 1e-9])]);
 				names.push(output);
 			}
@@ -189,7 +208,7 @@ function tests(lookup) {
 			id: "switches_structures",
 			group: "Switch level",
 			title: "Larger circuits of MOSFETs, beside their transistors",
-			about: "A multiplexer and an XOR gate of transmission gates, a memory cell of two inverters that hold each other through 1 kΩ and are written through transmission gates, gates with 1 nF and 200 pF on their outputs, and eight latches of transmission gates on one data line.",
+			about: "A multiplexer and an XOR gate of transmission gates, a memory cell of two inverters that hold each other through 1 kΩ and are written through transmission gates, gates with 1 nF and 200 pF on their outputs, and eight latches of transmission gates on one data line. Two outputs that drive one wire against each other, and a pull-up resistor. With each, how much energy the supply gives (step 7.5).",
 			run: () => {
 				const multiplexer = { parts: behind('A', 'B', 'S').concat(cells.transmission_gate("A2", 'Y', "S1", "S2", 'a'), cells.transmission_gate("B2", 'Y', "S2", "S1", 'b'), after), inputs: ['A', 'B', 'S'] };
 				const xor = { parts: behind('A', 'B').concat(cells.transmission_gate("A1", 'Y', "B2", "B1", 'a'), cells.transmission_gate("A2", 'Y', "B1", "B2", 'b'), after), inputs: ['A', 'B'] };
@@ -210,6 +229,11 @@ function tests(lookup) {
 				checks.push(...compared("NAND with 1 nF", nand, states('A', 'B', ...single_changes)));
 				checks.push(...compared("NOR with 200 pF", nor, states('A', 'B', ...single_changes)));
 				checks.push(...compared("Eight latches on one line", latches, [{ W: 1, D: 0 }, { W: 0 }, { D: 1 }, { W: 1 }, { W: 0 }, { D: 0 }], { mean: 0.25 }));
+				// What flows on while nothing changes, for a microsecond each time.
+				const fight = { parts: behind('A', 'B').concat(cells.inverter("A2", 'Y'), cells.inverter("B2", 'Y')), inputs: ['A', 'B'] };
+				checks.push(...compared("Two outputs against each other", fight, [{ A: 0, B: 0 }, { B: 1 }, { A: 1 }, { B: 0 }, { A: 0 }], { unknown: 2, mean: 0.25 }));
+				const pulled = { parts: behind('A').concat([["BS170", 'Y', "A2", '0'], ['R', 'Y', "VDD", 1000], ['C', 'Y', 1e-10]]), inputs: ['A'] };
+				checks.push(...compared("A pull-up resistor of 1 kΩ", pulled, [{ A: 0 }, { A: 1 }, { A: 0 }], { mean: 0.15 }));
 				return checks;
 			}
 		},
@@ -273,23 +297,25 @@ function tests(lookup) {
 			id: "switches_random",
 			group: "Switch level",
 			title: "Random networks of MOSFETs, beside their transistors",
-			about: "Three networks of gates, transmission gates and single transistors, and three of transistors between any two nodes, from stated seeds, each through eight changes of its inputs. Every value that is a 0 or a 1 is that of the transistors.",
+			about: "Three networks of gates and multiplexers, three that have transmission gates on their own and single transistors too, and three of transistors between any two nodes, from stated seeds, each through eight changes of its inputs. Every value that is a 0 or a 1 is that of the transistors. In the first six the energy from the supply is compared too: in the last ones some current flows through nodes whose voltage is not known, and is not counted.",
 			run: () => {
 				const checks = [];
-				for (const [mixed, seeds] of [[true, [1, 2, 3]], [false, [1, 2, 3]]]) {
-					let [compared_values, wrong, unknown] = [0, 0, 0];
+				for (const [kind, label, energy] of [["gates", "Gates", 0.05], ["mixed", "Gates and transistors", 0.1], ["any", "Transistors anywhere", null]]) {
+					let [compared_values, wrong, unknown, off] = [0, 0, 0, 0];
+					const seeds = [1, 2, 3];
 					for (const seed of seeds) {
-						const { circuit, steps } = random_network(seed, mixed);
+						const { circuit, steps } = random_network(seed, kind);
 						const twin = cells.twin(circuit, steps);
 						const result = cells.told(twin);
 						compared_values += result.compared;
 						wrong += result.wrong;
+						off += Math.abs(result.energy[1] / result.energy[0] - 1) / seeds.length;
 						for (const { letter } of twin.rows)
 							if (letter === 'X' || letter === 'W') unknown++;
 					}
-					const label = mixed ? "Gates and transistors" : "Transistors anywhere";
 					checks.push(same(label + ": values that differ, of " + compared_values, wrong, 0));
 					checks.push(check(label + ": unknown ones", unknown <= 0.35 * compared_values, (100 * unknown / compared_values).toFixed(1) + " %", "at most 35 %"));
+					if (energy !== null) checks.push(check(label + ": energy from the supply, mean error", off <= energy, (100 * off).toFixed(1) + " %", "at most " + 100 * energy + " %"));
 				}
 				return checks;
 			}
@@ -577,7 +603,7 @@ function tests(lookup) {
 					["A bipolar transistor inside", inverter.concat([["npn_2n3904", ['Y', 'A', "GND"]]]), back + "Q3 (Transistor 2N3904) is no MOS transistor, and switches are those only, with resistors and gates beside them."],
 					["A temperature of its own", [inverter[0], ["nmos_bs170", ['A', 'Y', "GND"], { temperature: "own" }]], back + "Q2 has a temperature of its own, and all switches have the circuit's."],
 					["A capacitor between two nets", inverter.concat([["capacitor", ['A', 'Y'], { capacitance: 1e-11 }]]), back + "C1 is a capacitor between two nets, and a switch's node takes one only to ground or to a supply."],
-					["No MOS transistor", [["resistor", ['A', 'Y'], {}]], back + "It has no MOS transistor inside, so it has nothing to switch."],
+					["No MOS transistor", [["resistor", ['A', 'Y'], {}]], back + "It has no MOS transistor and no gate inside, so it has nothing to switch."],
 					["Capacitors to ground and to the supply", inverter.concat([["capacitor", ["GND", 'Y'], { capacitance: 1e-11 }], ["capacitor", ['Y', "VDD"], { capacitance: 1e-11 }]]), unchecked.trim()]
 				]) {
 					const document = circuit.empty();

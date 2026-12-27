@@ -2,7 +2,7 @@
 	circuit_simulator: what a transistor is to the switch-level engine (roadmap step 6.6), without the DOM, so the same code
 	runs in the worker, on the page and in Node. Switches.js takes a MOSFET as a switch with a resistance, whose terminals weigh
 	on their nets. This file measures those numbers with the analog engine (Engine.js) on the transistor's own model, at the
-	supply and the temperature it is used at, about a second for each kind and condition, once (card). Nothing is fitted by hand.
+	supply and the temperature it is used at, some 1.5 s for each kind and condition, once (card). Nothing is fitted by hand.
 	Those at 27 °C and from 2 to 12.4 V are shipped (SwitchTables.js, which Reference/make_switch_tables.js writes with fresh).
 
 	For one transistor, its source on its own rail (ground for an N-channel, the supply for a P-channel):
@@ -37,7 +37,9 @@
 	its input weighs on a transistor that moves it. The slowest edge there is that of a net with 40 more such inverters on it; a slower
 	one, as behind a resistor, adds as the square root of its length (Switches.js). level is that inverter's switching point, where its output has its input's
 	voltage; every time counts from it. own: what the inverter's own transistors weigh on its output, which its times hold
-	already.
+	already. energies, in both edges' tables: what its supply gives for such an edge, in joules (roadmap step 7.5): the charge of its load and its own, as its output goes up, what its two
+	transistors let through while both conduct, and what the edge at its input pushes through them. For that the bench runs a second time, with a supply of its own for every inverter on the net,
+	so that the measured one's is its alone.
 */
 class SwitchTiming {
 	/////////////////////////// Static
@@ -174,17 +176,15 @@ class SwitchTiming {
 			at.level = level;
 			const card = { supply: supply, level: level, n: this.#transistor(at, false), p: this.#transistor(at, true), falls: null, rises: null, weighs: null, own: [0, 0] };
 			for (const side of [0, 1]) card.own[side] = card.n.drain[side] + card.p.drain[side];
-			const bench = this.#bench(at);
-			const runs = [[], []];
-			for (const copies of this.#copies) {
-				const answer = GateTiming.run({ kind: "edges", bench: bench, copies: copies });
-				if (answer.failure) return null;
-				for (const edge of answer.result) runs[edge.rises ? 1 : 0].push({ copies: copies, edge: edge });
-			}
 			// By the way the net under test goes: the inverters behind it go the other.
-			card.falls = GateTiming.table(runs[1], "slope", this.#loads);
-			card.rises = GateTiming.table(runs[0], "slope", this.#loads);
-			card.weighs = { fall: GateTiming.weigh(runs[0], card.falls), rise: GateTiming.weigh(runs[1], card.rises) };
+			const { rises: up, falls: down } = this.#edges(this.#bench(at, false));
+			card.falls = GateTiming.table(up, "slope", this.#loads);
+			card.rises = GateTiming.table(down, "slope", this.#loads);
+			card.weighs = { fall: GateTiming.weigh(down, card.falls), rise: GateTiming.weigh(up, card.rises) };
+			// Supplies of their own change the time steps, and with them the last digits of every delay: so their energies come from runs of their own.
+			const powered = this.#edges(this.#bench(at, true));
+			card.falls.energies = GateTiming.table(powered.rises, "slope", this.#loads).energies;
+			card.rises.energies = GateTiming.table(powered.falls, "slope", this.#loads).energies;
 			card.n.stack = this.#stack(at, card, false);
 			card.p.stack = this.#stack(at, card, true);
 			return card;
@@ -506,14 +506,25 @@ class SwitchTiming {
 		return moment / charge;
 	}
 
-	// The test bench of roadmap step 6.4 for an inverter of the pair (GateTiming.js).
-	static #bench(at) {
+	// The runs of a test bench, one for each count of copies, by the way its net under test goes: { rises, falls }, each as GateTiming.table takes them.
+	static #edges(bench) {
+		const edges = { rises: [], falls: [] };
+		for (const copies of this.#copies) {
+			const { result, failure } = GateTiming.run({ kind: "edges", bench: bench, copies: copies });
+			if (failure) throw new SwitchTiming.Stopped(failure);
+			for (const edge of result) edges[edge.rises ? "rises" : "falls"].push({ copies: copies, edge: edge });
+		}
+		return edges;
+	}
+
+	// The test bench of roadmap step 6.4 for an inverter of the pair (GateTiming.js). powered: whether each of those behind the net under test has a supply of its own, for its energy.
+	static #bench(at, powered) {
 		const circuit = this.#circuit(at);
 		circuit.source("VDD", "supply", at.supply);
 		circuit.add("VI", "source", "start", '0', { type: "voltage", waveform: { shape: "dc", value: 0 } });
-		const inverter = (from, to) => {
+		const inverter = (from, to, supply = "supply") => {
 			circuit.transistor("N " + to, false, to, from, '0');
-			circuit.transistor("P " + to, true, to, from, "supply");
+			circuit.transistor("P " + to, true, to, from, supply);
 		};
 		// So many times the current from the net into another goes to the first too.
 		const multiply = (from, to, gain) => {
@@ -529,9 +540,10 @@ class SwitchTiming {
 		const gates = [];
 		for (const [index, load] of this.#loads.entries()) {
 			multiply("net", "in " + index, -1);
-			inverter("in " + index, "out " + index);
+			if (powered) circuit.source("VDD " + index, "supply " + index, at.supply);
+			inverter("in " + index, "out " + index, powered ? "supply " + index : "supply");
 			if (load) circuit.capacitor("CL " + index, "out " + index, load);
-			gates.push({ node: circuit.node("out " + index), source: null });
+			gates.push({ node: circuit.node("out " + index), source: powered ? "VDD " + index : null });
 		}
 		return { netlist: circuit.netlist(), options: {}, supply: at.supply, level: at.level, ramp: this.#ramp, drive: "VI", receiver: receiver, first: circuit.node("first"), net: circuit.node("net"), gates: gates };
 	}

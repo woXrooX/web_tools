@@ -189,14 +189,20 @@ class GateTiming {
 	}
 
 	/*
-		An arc where it stands in a circuit, as Logic.js takes it: { slopes, delays, transitions }, lists over the slope of its
+		An arc where it stands in a circuit, as Logic.js takes it: { slopes, delays, transitions, energies }, lists over the slope of its
 		input, with one load for each, that of the edge it makes. on: { copies_in, copies_out } for a table by copies: how many hang on the
 		input's net and on the output; for one by slope, on.weigh(slope) → { load, factor }: what hangs on the output, for
-		the slope of the edge there (weight).
+		the slope of the edge there (weight), and on.farads, all the charge of that over its voltage, which its supply gives however fast it goes in: without it no energies are asked for.
+		energies: null where the table does not have them all, as one from before step 6.4 measured them.
 	*/
 	static resolve(table, by, on) {
-		if (by === "copies") return { slopes: [0], delays: [[this.read(table, "delays", on.copies_in, on.copies_out)]], transitions: [[this.read(table, "transitions", on.copies_in, on.copies_out)]] };
-		const arc = { slopes: table.slopes, delays: [], transitions: [] };
+		const whole = by === "copies" ? on.copies_out : on.farads;
+		let known = whole !== undefined;
+		for (const row of table.energies)
+			if (row.includes(null)) known = false;
+		const energy = (slope) => [Logic.read_table(table.slopes, table.loads, table.energies, slope, whole, -Infinity)];
+		if (by === "copies") return { slopes: [0], delays: [[this.read(table, "delays", on.copies_in, on.copies_out)]], transitions: [[this.read(table, "transitions", on.copies_in, on.copies_out)]], energies: known ? [energy(on.copies_in)] : null };
+		const arc = { slopes: table.slopes, delays: [], transitions: [], energies: known ? [] : null };
 		for (const slope of table.slopes) {
 			// The load depends on the slope it makes: by halves, since a heavier load makes a slower edge, of which it depends little.
 			const made = (at) => {
@@ -213,6 +219,7 @@ class GateTiming {
 			const { load, transition } = made((fast + slow) / 2);
 			arc.delays.push([this.read(table, "delays", slope, load)]);
 			arc.transitions.push([transition]);
+			if (known) arc.energies.push(energy(slope));
 		}
 		return arc;
 	}

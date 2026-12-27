@@ -1,6 +1,7 @@
 /*
 	circuit_simulator: the reference computer from its modules as blocks (roadmap step 7.4), an example, without the DOM. Its modules are ComputerModules.js's, and ComputerBoards.js has the same computer on
-	breadboards. Tests/computer.js runs its programs. In a second example it is one block, whose number turns a stepper motor (step 4.11; Tests/motors.js).
+	breadboards. Tests/computer.js runs its programs. In a second example it is one block, whose number turns a stepper motor (step 4.11; Tests/motors.js), in a third every gate in it is a circuit of
+	transistors (step 7.6; Tests/cells.js), and in a fourth it has a fault, for the debugger (step 7.5; Tests/debugger.js).
 
 	The bus runs down the middle, with a branch to each module that is on it. What only two modules have to do with each other is wired straight, with its value beside it; every other net has its name at each
 	of its pins, as the control signals, which come from the control logic and go everywhere. The parts that a hand sets are at the left: the clock's, and the switches that write a program. A run starts as if the
@@ -21,14 +22,17 @@ class ComputerCircuits {
 	// The height at which the bus's value stands, over all that is on it.
 	static #bus_value = -6;
 
+	// The fault of the computer that has one: what a step of ADD has in the microcode, and what it has there.
+	static #fault = { fetched: "RAM_OUT B_IN", both: "RAM_OUT A_OUT B_IN" };
+
 	// How many clocks each example program runs for in the validation panel: those that stop come to their end, Fibonacci's numbers go round once, and the count gets to 49.
 	static #clocks = { add: 60, count: 1000, fibonacci: 700, multiply: 400, full_steps: 100, half_steps: 170 };
 
 
 	/////////// APIs
 
-	// The computer with its modules as blocks, and a program in its memory: one of Computer.programs, by its id.
-	static blocks(program = "fibonacci") {
+	// The computer with its modules as blocks, and a program in its memory: one of Computer.programs, by its id. level: the one that every module is set to (Levels.js), or null for as they start.
+	static blocks(program = "fibonacci", level = null) {
 		return Blocks.aside(() => {
 			const document = Circuit.empty();
 			const pen = new Pen();
@@ -44,11 +48,50 @@ class ComputerCircuits {
 				[-58, 0, "The reference computer: eight bits, 16 words of memory, " + chips + " chips.\nIts architecture is that of SAP-1, by Malvino and Brown.\nEach block is a module: select one and press Open to see its chips.\nIts program is in ⋯, Program, and its instructions are in Microcode."]
 			]);
 			for (const key of ["parts", "wires", "notes"]) document[key] = drawn[key];
+			for (const part of document.parts)
+				if (level && Blocks.is(part)) part.level = level;
 			Computer.give(document, "microcode", { text: Computer.microcode, memory: ["CONTROL.M"] });
 			for (const { id, text } of Computer.programs)
 				if (id === program) Computer.give(document, "program", { text: text, memory: ["MEMORY.M"] });
 			Computer.write(document, "program");
 			document.settings.rate = 1;
+			return document;
+		});
+	}
+
+	/*
+		The same with every gate as its circuit of transistors (roadmap step 7.6): each module runs as switches, but for the memory chips in it, which have no gates drawn in them and keep to their behavior.
+	*/
+	static transistors(program = "fibonacci") {
+		return Blocks.aside(() => {
+			const document = this.blocks(program, "switch");
+			Blocks.bind(document.blocks);
+			let [transistors, memories] = [0, 0];
+			for (const part of document.parts) {
+				const block = Blocks.of(document, part);
+				if (!block) continue;
+				transistors += SwitchBlocks.count(document, block).transistors;
+				for (const chip of block.parts)
+					if (Blocks.is(chip) && !SwitchBlocks.opens(document, chip)) memories++;
+			}
+			document.notes[0].text = "The reference computer with every gate as its circuit of transistors, BS170 and BS250 that\nconduct or not: " + transistors.toLocaleString("en-US") + " of them. Its " + memories + " memory chips keep to their behavior.\nIt does the same as the one of chips, and comes to rest later after each clock.\nLevels, in ⋯, has both times, and sets what each module runs as.\nOpen a module, a chip in it and a gate in that, to see which transistors conduct.";
+			return document;
+		});
+	}
+
+	/*
+		The computer with a fault to find (roadmap step 7.5): in its microcode, the step in which ADD takes the second number from the memory lets A onto the bus as well. The debugger has a breakpoint for what comes of it.
+	*/
+	static fault() {
+		return Blocks.aside(() => {
+			const document = this.blocks("add");
+			Blocks.bind(document.blocks);
+			const { fetched, both } = this.#fault;
+			const from = Computer.microcode.indexOf(fetched, Computer.microcode.indexOf("ADD"));
+			Computer.give(document, "microcode", { text: Computer.microcode.slice(0, from) + both + Computer.microcode.slice(from + fetched.length), memory: ["CONTROL.M"] });
+			Computer.write(document, "microcode");
+			document.settings.debug = { breakpoints: [{ text: "BUS is unknown" }] };
+			document.notes[0].text = "This computer is to show 42, the sum of 28 and 14, and does not: a line of its microcode is wrong.\nA breakpoint of the debugger, BUS is unknown, stops it before the clock that would take a wrong word.\nThe trace says which instruction and step that is, what is on, and which two blocks drive the bus.\nCorrect that step in ⋯, Microcode, press Write into the ROMs, and it shows 42.";
 			return document;
 		});
 	}

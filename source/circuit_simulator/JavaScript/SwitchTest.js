@@ -41,11 +41,12 @@ class SwitchTest {
 	}
 
 	/*
-		A circuit through steps at both levels: { rows, level }. steps: what the inputs become, { name: 0 or 1 }, all of them in
+		A circuit through steps at both levels: { rows, level, energies }. steps: what the inputs become, { name: 0 or 1 }, all of them in
 		the first, which holds from the start; each lasts interval seconds, and an edge takes ramp seconds from rail to rail. max_step: the
 		analog engine's largest time step, in seconds. level: the switching point, in volts. rows, for every step after the first and every node: { step, node, letter, least, most, volts, times }:
 		at the step's end its value and its voltages as switches, and its voltage in the analog engine; times: how long after
-		the last input it passed the switching point, [analog engine, switches], in seconds, or null unless it did so once at both.
+		the last input it passed the switching point, [analog engine, switches], in seconds, or null unless it did so once at both. energies: for every step after the first what the supply gave, [analog engine,
+		switches], in joules (roadmap step 7.5).
 	*/
 	static twin(circuit, steps, { interval = 1e-6, ramp = 2e-8, max_step = 2e-9 } = {}) {
 		const [first] = steps;
@@ -68,7 +69,13 @@ class SwitchTest {
 			nets.push(index);
 		}
 		let at = 0;
+		// What the supply gives: its current at the last time point, and its energy since the last step began, in the analog engine.
+		let current = 0;
+		let given = 0;
 		engine.on_sample = () => {
+			const now = -engine.measure("VDD").current;
+			given += supply * ((engine.order === 1 ? now : current) + now) / 2 * (engine.now - at);
+			current = now;
 			for (const [index, name] of nodes.entries()) {
 				const [before, now] = [volts[index], engine.voltage(place(name))];
 				if ((before - level) * (now - level) <= 0 && before !== now) passed[index][0].push(at + (engine.now - at) * (level - before) / (now - before));
@@ -96,10 +103,13 @@ class SwitchTest {
 		run_to(interval);
 		network.run_to(interval);
 		const rows = [];
+		const energies = [];
 		let present = first;
 		for (const [step, wanted] of steps.entries()) {
 			if (!step) continue;
 			const start = step * interval;
+			const before = network.energy;
+			given = 0;
 			for (const [analog, switches] of passed) analog.length = switches.length = 0;
 			const changes = [];
 			const edges = [];
@@ -117,6 +127,7 @@ class SwitchTest {
 				network.set(name, String(to), 0.8 * ramp);
 			}
 			network.run_to(start + interval);
+			energies.push([given, network.energy - before]);
 			present = Object.assign({}, present, wanted);
 			const last = edges.length ? edges[edges.length - 1].time : start;
 			for (const [index, name] of nodes.entries()) {
@@ -125,17 +136,21 @@ class SwitchTest {
 				rows.push({ step: step, node: name, letter: network.value(name), least: least, most: most, volts: volts[index], times: analog.length === 1 && switches.length === 1 ? [analog[0] - last, switches[0] - last] : null });
 			}
 		}
-		return { rows: rows, level: level };
+		return { rows: rows, level: level, energies: energies };
 	}
 
 	/*
-		What the rows of a twin say of the switches: { compared, wrong, unknown, outside, times, mean, worst, seconds }. wrong: how many values are
+		What the rows of a twin say of the switches: { compared, wrong, unknown, outside, times, mean, worst, seconds, energy }. wrong: how many values are
 		a 0 or a 1 and the voltage is on the other side of the switching point; unknown: how many are neither, of the nodes that are not
 		inside a cell; outside: how many voltages are outside their range; times: how many were compared; mean and worst: by how
-		much they differ, as a part of the time in the analog engine, or of 1 ns where that is less; seconds: the mean as a time.
+		much they differ, as a part of the time in the analog engine, or of 1 ns where that is less; seconds: the mean as a time; energy: what the supply gave in all, [analog engine, switches], in joules.
 	*/
-	static told({ rows, level }) {
-		const result = { compared: rows.length, wrong: 0, unknown: 0, outside: 0, times: 0, mean: 0, worst: 0, seconds: 0 };
+	static told({ rows, level, energies = [] }) {
+		const result = { compared: rows.length, wrong: 0, unknown: 0, outside: 0, times: 0, mean: 0, worst: 0, seconds: 0, energy: [0, 0] };
+		for (const [analog, switches] of energies) {
+			result.energy[0] += analog;
+			result.energy[1] += switches;
+		}
 		for (const { node, letter, least, most, volts, times } of rows) {
 			const value = Logic.read(Logic.code(letter));
 			if (value === Logic.low || value === Logic.high) result.wrong += (value === Logic.high) === volts > level ? 0 : 1;
@@ -279,6 +294,11 @@ class SwitchTest {
 
 	run(seconds) {
 		this.run_to(this.logic.now / Logic.ticks + seconds);
+	}
+
+	// What the supply has given for the changes so far, in joules.
+	get energy() {
+		return this.logic.energy;
 	}
 
 	// A node's value, one of Logic.values.

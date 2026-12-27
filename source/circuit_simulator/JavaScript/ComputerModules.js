@@ -196,7 +196,7 @@ class ComputerModules {
 		},
 		{
 			id: "computer_memory", name: "Memory of 16 bytes", words: "ram mar memory address register 16 words 8 bits program switches 74189",
-			about: "Sixteen words of eight bits, and the register that says which of them it is about.\nWhile nMAR_IN is 0 the address register takes the lower half of the bus as CLK rises. While nRAM_OUT is 0 the word at that address is on the bus; while nWRITE is 0 the word takes what is on the bus.\nWhile PROGRAM is 1 the switches have it instead: HAND is the address and DATA the word, which a press on STORE writes. The clock must stand still then.\nThe address never moves while a word is written: the register waits for that. Nor does a reset harm the program: while RESET is 1 the memory chips are off, so nothing is written, and the register keeps its address, as the first step of a program loads it anyway. The chips give the complement of what was written, so inverters turn it back.",
+			about: "Sixteen words of eight bits, and the register that says which of them it is about.\nWhile nMAR_IN is 0 the address register takes the lower half of the bus as CLK rises. While nRAM_OUT is 0 the word at that address is on the bus; while nWRITE is 0 the word takes what is on the bus.\nWhile PROGRAM is 1 the switches have it instead: HAND is the address and DATA the word, which a press on STORE writes. The clock must stand still then. Turn PROGRAM while RESET is 1: the 74LS157 that picks the write signal goes from one input that is 1 to another, and can give a 0 between them for as long as its inverter takes, which writes where the gates are as slow as single transistors.\nThe address never moves while a word is written: the register waits for that. Nor does a reset harm the program: while RESET is 1 the memory chips are off, so nothing is written, and the register keeps its address, as the first step of a program loads it anyway. The chips give the complement of what was written, so inverters turn it back.",
 			sides: { left: "nMAR_IN nWRITE nRAM_OUT CLK RESET . PROGRAM HAND[3..0] DATA[7..0] STORE", right: "BUS[7..0] . . . . . . . . MAR[3..0]" }, outputs: "MAR[3..0]", both: "BUS[7..0]",
 			chips: [
 				["MAR", "74ls173", "GND GND MAR0 MAR1 MAR2 MAR3 CLK GND | nMAR_IN WRITING BUS3 BUS2 BUS1 BUS0 GND VCC"],
@@ -246,8 +246,9 @@ class ComputerModules {
 				0 0 1 1 1 0 0 0 0 (n * 17) (n * 17) (n)
 				0 0 1 1 0 0 0 0 0 Z (n * 17) (n)
 				end loop
-				# While the switches have it, the bus does not write.
+				# While the switches have it, the bus does not write. PROGRAM changes in a reset: slow gates can give a short write pulse then.
 				C 0 0 1 1 0 0 0 0 3 3 3
+				0 1 1 1 1 1 3 0 0 0xFF 0xFF 3
 				0 0 1 1 1 1 3 0 0 0xFF 0xFF 3
 				0 0 1 0 1 1 3 0 0 0xFF 0xFF 3
 				0 0 1 1 1 1 3 0 0 0xFF 0xFF 3

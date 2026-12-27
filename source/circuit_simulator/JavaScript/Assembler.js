@@ -49,6 +49,13 @@ class Assembler {
 		return raw.trim();
 	}
 
+	// What a line says besides its comment and its labels: an instruction or data, or ''.
+	static statement(raw) {
+		let rest = this.bare(raw);
+		for (let label = this.#label.exec(rest); label; label = this.#label.exec(rest)) rest = rest.slice(label[0].length);
+		return rest;
+	}
+
 	// The words of a program for a memory of a shape, { words, width }, with the instructions of a microcode (Microcode.read's model): see the header.
 	static assemble(text, model, { words, width }) {
 		const values = new Uint32Array(words);

@@ -1163,6 +1163,8 @@ class BehaviorMachine {
 	reading = new Set();
 	fetched = new Set();
 	written = new Set();
+	// The memories whose writes are listed besides that one (roadmap step 7.5), by their places: each with the words written, one after the other, for whoever asked to take them off the list.
+	noted = new Map();
 
 	#program = null;
 	#memories = [];
@@ -1273,7 +1275,7 @@ class BehaviorMachine {
 				if (then.values[word] === now.values[word] && then.unknowns[word] === now.unknowns[word]) continue;
 				values[word] = now.values[word];
 				unknowns[word] = now.unknowns[word];
-				if (index === this.watched) this.written.add(word);
+				this.#note_written(index, word);
 			}
 		}
 		this.#hold();
@@ -1288,7 +1290,7 @@ class BehaviorMachine {
 			const given = value === null ? start : value;
 			this.#memories[index].values[word] = given & Behavior.mask(width);
 			this.#memories[index].unknowns[word] = given === null ? Behavior.mask(width) : 0;
-			if (index === this.watched) this.written.add(word);
+			this.#note_written(index, word);
 		}
 		this.#hold();
 	}
@@ -1927,6 +1929,12 @@ class BehaviorMachine {
 		return this.#blurred || this.#more_unknown(before);
 	}
 
+	// Something was written into a word.
+	#note_written(memory, word) {
+		if (memory === this.watched) this.written.add(word);
+		if (this.noted.size && this.noted.has(memory)) this.noted.get(memory).push(word);
+	}
+
 	#store_word(memory, at, at_unknown, value, unknown, doubt) {
 		const { values, unknowns } = this.#memories[memory];
 		const all = Behavior.mask(this.#program.memories[memory].width);
@@ -1934,7 +1942,7 @@ class BehaviorMachine {
 		for (let part = at_unknown; ; part = part - 1 & at_unknown) {
 			const word = (at | part) >>> 0;
 			if (word < values.length) {
-				if (memory === this.watched) this.written.add(word);
+				this.#note_written(memory, word);
 				const hidden = (unsure ? unknown | unknowns[word] | value ^ values[word] : unknown) & all;
 				const next = value & ~hidden & all;
 				if (next !== values[word] || hidden !== unknowns[word]) {

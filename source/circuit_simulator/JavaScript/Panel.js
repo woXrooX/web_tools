@@ -51,12 +51,13 @@
 	- lead: { heading, probe, choices, info }: the lead a current probe clips on, each choice { terminal, label }.
 	- trace: { heading, part, info }: the curve tracer's button for a part of two terminals (Curves.traceable).
 	- gate: { heading, part, info }: the gate measurements' button for an instance of a block with an input and an output (roadmap step 6.2, Gates.problem).
-	- level: { heading, part, block, choices, checks, info }: the level that instance is simulated at (roadmap step 6.7, Levels.js). choices: [{ key, label, on, ready }], the drawn
-	  circuit first; ready, whether it can be picked: once its check has passed. checks: [{ key, label, state, text, info }], how each level above the drawn circuit stands:
-	  Levels.told's, or "problem" with why the block cannot run at it.
+	- level: { heading, part, block, choices, checks, lines, info }: the level that instance is simulated at (roadmap step 6.7, Levels.js), or a gate, which can run as its cell of transistors (step 7.6, GateCells.js) and has no
+	  block: null. choices: Levels.choices', the drawn circuit first. checks: [{ key, label, state, text, info }], how each level above the drawn circuit stands:
+	  Levels.told's, or "problem" with why the block cannot run at it; none for a gate. lines: how many transistors it is as switches, and what an instance around it makes of it.
 	- behavior: { heading, part, block, text, problem, info }: the text that says what the block does (roadmap step 6.7, Behavior.js), '' for none, and why it cannot be read, or null.
 	- vectors: { heading, part, block, text, problem, info }: the button that opens the block's test vectors (roadmap step 6.8, Vectors.js); text, how many rows they have, or why they cannot be read.
 	- line: { text }: a line shown as it is.
+	On a sheet that only shows, the transistors of a gate (Blocks.sheet's fixed, roadmap step 7.6), there are none that change anything but its probes (#shown).
 	- block: { heading, part, block, text, info }: an instance's block (roadmap step 6.1): its name, a button that opens it, and text, how many
 	  instances an edit changes, or null.
 	- memory: { heading, part, memories, info }: what an instance has of memory (roadmap step 7.3, Memories.js), memories [{ key, label, text }]: its key from the instance, what its button says, and its size.
@@ -74,6 +75,9 @@ class Panel {
 
 	// The fold's summary, the same for every part: what it holds, in the roadmap's words (step 2.9).
 	static fold_summary = "Model, level, valid range and source";
+
+	// The kinds of sections that a sheet shows on which nothing can be changed.
+	static #shown = ["selected", "live", "probes", "lead", "line", "fold"];
 
 	// The headings of the fold's ranges, and of a vendor part's ratings; the picker's details use the second too.
 	static ranges_heading = "The range each value can take";
@@ -133,7 +137,9 @@ class Panel {
 		block: "A circuit inside this one, drawn on a sheet of its own. It is simulated as the parts inside it, joined at its pins: a port on its sheet is a pin here. The name is the block's, so every instance has it.",
 		memory: "Its words in a hex grid at the bottom, with what is read and written marked while the circuit runs. What is typed or imported there is what the memory holds when the power comes on, and it goes into the running circuit at once. It is this instance's own: others of the same block have theirs.",
 		inside: "The values of the parts inside. One changed here is this instance's own: the block and its other instances keep theirs. To change it for all of them, open the block.",
-		level: "The same block with less detail and more speed. As drawn, every part inside is simulated. As switches, each MOS transistor conducts or not, with a resistance, and a net keeps its charge while nothing drives it. At the gate level it is one logic part, from the timing tables measured on its transistors. From its behavior it is one logic part too, from a text that says what it does. All of them read and drive voltages, with the block's own thresholds and output currents. Check levels runs the block at each of them and as drawn, on the same changes of its inputs, and compares what comes out. A level can be picked once its check has passed; a change of the block asks for a new check.",
+		level: "The same block with more detail or more speed. As drawn, every part inside is simulated. As switches, each MOS transistor conducts or not, with a resistance, and a net keeps its charge while nothing drives it. At the gate level it is one logic part, from the timing tables measured on its transistors. From its behavior it is one logic part too, from a text that says what it does. All of them read and drive voltages, with the block's own thresholds and output currents. Check levels runs the block at each of them and as drawn, on the same changes of its inputs, and compares what comes out. A level can be picked once its check has passed; a change of the block asks for a new check.",
+		level_gates: " This block is made of gates alone. As switches, each gate in it is a circuit of BS170 and BS250, and a chip is the gates in its datasheet's logic diagram, made of those: it does the same as the chip, but they are not the chip's own transistors, and slower. A memory chip has no gates drawn in it and stays at its behavior.",
+		level_gate: "A gate is one logic part that changes its output after a delay. As switches it is its circuit of MOS transistors, BS170 and BS250, each of which conducts or not: P-channels join the output to the supply and N-channels to ground, never both at rest. It gives the same values at other times: these are far larger and slower than the transistors in a logic chip. Opened, it shows which of them conduct.",
 		behavior: "What the block does, in a text: Y = !(A & B), or registers that change on rising CLK:, with the delays, setup times and family of a datasheet. One text for all instances of the block. Check levels then compares it with what is drawn. Format for AI, in ⋯, has the whole language.",
 		vectors: "A table of what goes in and what must come out, a row for each case, as Digital's test cases have it. It runs on a bench of its own at the bottom, at the level you choose, and shows the first output that differs. It belongs to the block, so every instance has it, and Check levels goes through it too.",
 		block_probes: "Each adds a trace to the scope: Current, into the block at its first pin, which the probe's panel moves to another; Power, what the parts inside absorb together. Press again to take it off. Open the block to probe what is inside this instance.",
@@ -171,22 +177,12 @@ class Panel {
 		compiled: the compiled document (Circuit.compile), for the parts on a net, or null before the first compile.
 	*/
 	static describe(document, ids, compiled) {
-		const selected = Array.from(ids);
-		if (selected.length > 1) return this.#several(document, new Set(selected));
-		const id = selected[0];
-		const part = document.parts.find((item) => item.id === id);
-		if (part) return this.#part(document, part, compiled);
-		const wire = document.wires.find((item) => item.id === id);
-		if (wire) return [this.#net(document, compiled, wire.points[0], { key: "live", label: "this wire", text: this.#texts.wire }), this.#wire_probe(wire)];
-		const probe = document.probes.find((item) => item.id === id);
-		if (probe) return this.#probe(document, compiled, probe);
-		const note = document.notes.find((item) => item.id === id);
-		if (note) return [{ kind: "text", heading: "Text", note: note, info: { key: "text", label: "notes", text: this.#texts.note } }];
-		for (const board of document.boards)
-			if (board.id === id) return this.#board(document, board);
-		for (const jumper of document.jumpers)
-			if (jumper.id === id) return this.#jumper(document, compiled, jumper);
-		return id && Breadboard.strip_holes(document, id).length ? this.#strip(document, compiled, id) : [];
+		const sections = this.#described(document, ids, compiled);
+		if (!document.fixed) return sections;
+		const shown = [];
+		for (const section of sections)
+			if (this.#shown.includes(section.kind)) shown.push(section);
+		return shown;
 	}
 
 	// What a part's readings are, behind the ⓘ of its live section: its nets, and each reading's sign; an instrument's own words for its readings (roadmap step 3.2).
@@ -285,6 +281,26 @@ class Panel {
 
 	/////////// Helpers
 
+	// The sections of a selection, on any sheet (describe).
+	static #described(document, ids, compiled) {
+		const selected = Array.from(ids);
+		if (selected.length > 1) return this.#several(document, new Set(selected));
+		const id = selected[0];
+		const part = document.parts.find((item) => item.id === id);
+		if (part) return this.#part(document, part, compiled);
+		const wire = document.wires.find((item) => item.id === id);
+		if (wire) return [this.#net(document, compiled, wire.points[0], { key: "live", label: "this wire", text: this.#texts.wire }), this.#wire_probe(wire)];
+		const probe = document.probes.find((item) => item.id === id);
+		if (probe) return this.#probe(document, compiled, probe);
+		const note = document.notes.find((item) => item.id === id);
+		if (note) return [{ kind: "text", heading: "Text", note: note, info: { key: "text", label: "notes", text: this.#texts.note } }];
+		for (const board of document.boards)
+			if (board.id === id) return this.#board(document, board);
+		for (const jumper of document.jumpers)
+			if (jumper.id === id) return this.#jumper(document, compiled, jumper);
+		return id && Breadboard.strip_holes(document, id).length ? this.#strip(document, compiled, id) : [];
+	}
+
 	// A type's label within a line: its first letter small, unless an abbreviation begins it, as in DC motor.
 	static #in_a_line(label) {
 		return /^[A-Z][a-z]/.test(label) ? label.charAt(0).toLowerCase() + label.slice(1) : label;
@@ -328,9 +344,10 @@ class Panel {
 		const given = this.#given(document, part, compiled);
 		if (given) sections.push(given);
 		if (Breadboard.in_use(document)) sections.push(this.#holes(document, compiled, part));
-		if (!definition.marker) sections.push(Blocks.is(part) && !Parts.is_logic(part) ? this.#block_probes(part) : this.#part_probes(part));
+		if (!definition.marker) sections.push(Blocks.is(part) && !Parts.is_logic(part) ? this.#block_probes(part) : compiled && Circuit.switched(compiled, part.id) ? this.#logic_probes(part) : this.#part_probes(part));
 		if (Curves.traceable(part)) sections.push({ kind: "trace", heading: "I–V curve", part: part, info: { key: "trace", label: "the I–V curve", text: this.#texts.trace } });
 		if (Blocks.is(part)) sections.push(...this.#levels(document, part));
+		if (GateCells.has(part)) sections.push({ kind: "level", heading: "Runs as", part: part, block: null, choices: Levels.choices(document, part), checks: [], lines: this.#level_lines(document, part, null), info: { key: "level", label: "what it runs as", text: this.#texts.level_gate } });
 		const types = Library.replacements(part.type);
 		if (types.length) sections.push({ kind: "replace", heading: "Replace", part: part, types: types, info: { key: "replace", label: "replacing", text: this.#texts.replace } });
 		sections.push(this.#fold(part));
@@ -346,17 +363,12 @@ class Panel {
 		if (!inputs.length || !outputs.length) return sections;
 		const drawn = Levels.is_drawn(project, block);
 		if (drawn && !Gates.problem(project.blocks, block)) sections.push({ kind: "gate", heading: "As a logic gate", part: part, info: { key: "gate", label: "measuring a gate", text: this.#texts.gate } });
-		const running = Levels.running(part);
-		const choices = [];
+		const choices = Levels.choices(project, part);
 		const checks = [];
-		const known = new Map();
-		if (drawn) choices.push({ key: Levels.drawn, label: Levels.drawn_label(project, block), on: running === null, ready: true });
-		for (const { key, label, problem } of Levels.of(project, block)) {
-			const told = problem ? { state: "problem", text: problem, info: null } : Levels.told(project, block, key, known);
-			checks.push(Object.assign({ key: key, label: label }, told));
-			choices.push({ key: key, label: label, on: running === key, ready: told.state === "passed" || told.state === "only" });
-		}
-		if (checks.length) sections.push({ kind: "level", heading: "Runs as", part: part, block: block, choices: choices, checks: checks, info: { key: "level", label: "what it runs as", text: this.#texts.level } });
+		for (const { key, label, told } of choices)
+			if (told) checks.push(Object.assign({ key: key, label: label }, told));
+		const of_gates = SwitchBlocks.of_gates(project, block);
+		if (checks.length) sections.push({ kind: "level", heading: "Runs as", part: part, block: block, choices: choices, checks: checks, lines: this.#level_lines(document, part, block), info: { key: "level", label: "what it runs as", text: this.#texts.level + (of_gates ? this.#texts.level_gates : '') } });
 		const wrong = block.behavior ? BehaviorBlocks.problem(block) : null;
 		sections.push({ kind: "behavior", heading: "Behavior", part: part, block: block, text: block.behavior || '', problem: wrong ? wrong.text : null, info: { key: "behavior", label: "its behavior", text: this.#texts.behavior } });
 		const table = block.vectors ? Vectors.read(block.vectors, Blocks.pins(block)) : null;
@@ -364,6 +376,17 @@ class Panel {
 		if (table) text = table.problem || (table.rows.length === 1 ? "1 row." : table.rows.length + " rows.");
 		sections.push({ kind: "vectors", heading: "Test vectors", part: part, block: block, text: text, problem: table && table.problem ? table.problem : null, info: { key: "vectors", label: "test vectors", text: this.#texts.vectors } });
 		return sections;
+	}
+
+	// How many transistors a gate or a block is as switches (roadmap step 7.6), and what an instance around it makes of it.
+	static #level_lines(document, part, block) {
+		const project = Blocks.project_of(document);
+		const lines = [];
+		if (!block) lines.push("As switches it is " + GateCells.count(part) + " transistors, BS170 and BS250.");
+		else if (!SwitchBlocks.problem(project, block)) lines.push("As switches it is " + Levels.count_text(SwitchBlocks.count(project, block)) + '.');
+		const around = Levels.around(project, Blocks.full(document.path || '', part.id));
+		if (around) lines.push(around);
+		return lines;
 	}
 
 	// An instance of a block (roadmap step 6.1; see the header): its block, then the values inside it.
@@ -553,7 +576,7 @@ class Panel {
 		return { kind: "probes", heading: "Probe", choices: choices, info: { key: "probes", label: "probing it", text: text } };
 	}
 
-	// A gate-level part's probes (roadmap step 6.3): each pin's net, by the pin's name; of a part with many, such as a splitter, its first.
+	// A gate-level part's probes (roadmap step 6.3), and those of a transistor that runs as a switch, which has no current: each pin's net, by the pin's name; of a part with many, such as a splitter, its first.
 	static #logic_probes(part) {
 		const names = Parts.pin_names(part);
 		const choices = [];

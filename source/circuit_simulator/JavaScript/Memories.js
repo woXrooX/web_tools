@@ -103,12 +103,14 @@ class Memories {
 
 	/*
 		The memories of an instance as it runs now: [{ key, words, width, start }]. Those of its own behavior while it runs from it; else those that its definition makes up of memories inside, and
-		every other one inside. every: those of both, as a file can give contents for each.
+		every other one inside. every: those of both, as a file can give contents for each. around: inside of an instance around it, or null; known: both as Levels.within has them, as an instance around
+		a chip may have it run as the gates that are drawn in it.
 	*/
-	static of(project, part, every = false) {
+	static of(project, part, every = false, around = null, known = new Map()) {
 		const block = Blocks.of(project, part);
 		if (!block) return [];
-		const runs = BehaviorBlocks.runs(part);
+		const { inside: drawn } = Levels.within(project, part, around, known);
+		const runs = BehaviorBlocks.runs(part) && !drawn;
 		const joined = block.memories || {};
 		const list = [];
 		for (const { name, words, width, start } of this.#written(block))
@@ -121,7 +123,7 @@ class Memories {
 			if (shape) list.push(Object.assign({ key: name }, shape));
 		}
 		for (const inner of block.parts)
-			for (const memory of this.of(project, inner, every)) {
+			for (const memory of this.of(project, inner, every, drawn, known)) {
 				const key = inner.id + '.' + memory.key;
 				if (!inside.has(key)) list.push(Object.assign({}, memory, { key: key }));
 			}
@@ -131,8 +133,9 @@ class Memories {
 	// Those of every instance on a sheet, by keys from that sheet, "U1.M".
 	static on(project, parts) {
 		const list = [];
+		const known = new Map();
 		for (const part of parts)
-			for (const memory of this.of(project, part)) list.push(Object.assign({}, memory, { key: part.id + '.' + memory.key }));
+			for (const memory of this.of(project, part, false, null, known)) list.push(Object.assign({}, memory, { key: part.id + '.' + memory.key }));
 		return list;
 	}
 
@@ -428,19 +431,20 @@ class Memories {
 		return found ? { part: found, key: key.slice(found.id.length + 1) } : null;
 	}
 
-	static #lanes(project, parts, key, before) {
+	static #lanes(project, parts, key, before, around = null) {
 		const step = this.#into(parts, key);
 		const block = step ? Blocks.of(project, step.part) : null;
 		if (!block) return [];
 		const id = before + step.part.id;
-		if (step.key.includes('.')) return this.#lanes(project, block.parts, step.key, id + '.');
-		if (BehaviorBlocks.runs(step.part)) {
+		const { inside } = Levels.within(project, step.part, around);
+		if (step.key.includes('.')) return this.#lanes(project, block.parts, step.key, id + '.', inside);
+		if (BehaviorBlocks.runs(step.part) && !inside) {
 			for (const { name, width } of this.#written(block))
 				if (name === step.key) return [{ id: id, name: name, width: width }];
 			return [];
 		}
 		const lanes = [];
-		for (const inner of block.memories && block.memories[step.key] || []) lanes.push(...this.#lanes(project, block.parts, inner, id + '.'));
+		for (const inner of block.memories && block.memories[step.key] || []) lanes.push(...this.#lanes(project, block.parts, inner, id + '.', inside));
 		return lanes;
 	}
 

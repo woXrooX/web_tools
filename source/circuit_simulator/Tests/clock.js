@@ -17,7 +17,7 @@ function tests(lookup) {
 	const pace_class = lookup("Pace");
 	const engine_class = lookup("Engine");
 	const simulation_class = lookup("Simulation");
-	const { check, same, near, simulate, drawn, label, example } = tools(lookup);
+	const { check, same, near, simulate, drawn, joined, label, example } = tools(lookup);
 
 	const module_type = "library:clock_module";
 	// The module with what a hand works around it, their nets by name: a potentiometer of 1 MΩ, turned up by that many percent, wired as a variable resistor; the button; and two switches, RUN's to ground and HLT's to the supply.
@@ -49,22 +49,6 @@ function tests(lookup) {
 			if (up ? before <= 0 && after > 0 : before > 0 && after <= 0) times.push(rows[index - 1][0] + (rows[index][0] - rows[index - 1][0]) * before / (before - after));
 		}
 		return times;
-	};
-	// A circuit of parts joined by the names of their nets: [[type, values, names], …], "ground" for ground, null for an end left open.
-	const joined = (list) => {
-		const document = circuit.empty();
-		for (const [column, [type, values, names]] of list.entries()) {
-			const part = parts.create(type, 12 * column, 0, document.parts);
-			Object.assign(part.values, values);
-			document.parts.push(part);
-			for (const [index, [x, y]] of parts.terminals(part).entries()) {
-				if (!names[index]) continue;
-				const mark = parts.create(names[index] === "ground" ? "ground" : "net_label", x, y, document.parts);
-				if (names[index] !== "ground") mark.name = names[index];
-				document.parts.push(mark);
-			}
-		}
-		return document;
 	};
 
 	/*
@@ -591,7 +575,7 @@ function tests(lookup) {
 					const name = found(example(id).document);
 					if (name !== "none") theirs.push(id + ' ' + name);
 				}
-				checks.push(same("The examples with a clock", theirs.join(", "), "stepper CLK, astable U1, flasher U1, counter CLK1, glitches CLK, adders CLK1, clock CLK, chips U1, eeprom CLK1, computer CLK, computer_stepper OSC, computer_boards CLK, mixed_signal CLK1"));
+				checks.push(same("The examples with a clock", theirs.join(", "), "stepper CLK, astable U1, flasher U1, counter CLK1, glitches CLK, contention CLK, adders CLK1, clock CLK, chips U1, eeprom CLK1, computer CLK, computer_debug CLK, computer_stepper OSC, computer_boards CLK, computer_transistors CLK, mixed_signal CLK1"));
 				const beside = ["logic_clock", {}, ["out"]];
 				checks.push(same("A net named clk, and a clock beside it", found(joined([beside, ["logic_input", {}, ["clk"]]])), "clk"));
 				checks.push(same("One named CLK2", found(joined([beside, ["logic_input", {}, ["CLK2"]]])), "CLK1"));

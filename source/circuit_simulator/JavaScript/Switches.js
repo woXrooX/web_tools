@@ -58,19 +58,42 @@
 	the bridge puts on its net what the node weighs (weight). What moves beside it pushes it along in the network, and not
 	the net outside: an output that lets go while its gate's input moves came out 46 % late in one of the cases measured.
 
-	A network, plain data, one part of Logic's netlist: { id, kind: "switches", inputs, reads, highs, outputs, temperature, rails, transistors,
-	resistors, outside, farads, borders, mirrors }.
+	Two gates that drive one node against each other (roadmap step 7.5): from the node one channel after the other leads to ground and others lead to the supply, all of them sure to conduct, and the two ways begin at transistors
+	of different owners, a gate that runs as its cell or an instance, or at a driver from outside (#contend). The node is then where the two currents are the same, as everywhere here, and that current is told (contested).
+	A resistor, or a transistor that a rail holds on, is a load that was meant as one and no such driver, and what goes on inside one gate is its own.
+
+	Energy (roadmap step 7.5). given says what the supplies have given: their voltage times the charge that has left them.
+	- A node that goes up takes the charge of its own capacitance, C·V² for a whole swing: half of it stays in the node and is lost when that goes down again, for which the supply gives nothing (#pay). What it pushes through its
+	  transistors' capacitances goes back into the supply that holds the other end, or moves that one along where nothing holds it (#coupled, and #gated for what it is the gate of). A node behind a channel goes up or down to its border with it, and from there
+	  as far as it is pushed; one behind a diode is pushed first, and the diode takes it on.
+	- While a gate turns one transistor on and its opposite off, both conduct for a moment. What they let through then is that of the measured inverter (#cross): what its supply gave for an edge as slow into a load as
+	  heavy (energies in SwitchTiming.js), less what the charge of that one takes by the account above. Below the sum of both thresholds, some 5 V for a BS170 and a BS250, that is little, and above it soon the larger
+	  part: without a load the two edges of their inverter take 2.4 nJ at 5 V, all of it charge, and 98 to 234 nJ at 12.4 V, 11 nJ of it charge.
+	- What flows through a node from one rail to another counts for as long as it does (#draw): through a pull-up resistor, between two outputs that drive against each other, and for the moment in which one way
+	  opens before another closes, as in a multiplexer.
+	- A change that is taken back before it was there counts as far as it had come (#runt).
+	Not in it: what a driver from outside gives, what flows through a node whose voltage is not known or through one transistor from rail to rail, what leaks, and what follows at the start.
+	Beside the analog engine (Tests/switches.js) the sums of the usual cells and of circuits of up to eight latches are within 6 % at 5 V, 9 % where two inputs change at once and a pulse passes here that the transistors
+	swallow, and within 12 % at 4, 7, 9 and 12 V. Twelve random networks of gates and multiplexers are 3 to 5 % off on average at each of these, and 14 % at the most.
+
+	At the start everything settles from nothing known (#narrow). Where it has a memory that is not enough: two gates that hold each other may then be either
+	way. Those nodes take what their network says they start with, and what follows from that settles too (begin).
+
+	A network, plain data, one part of Logic's netlist: { id, kind: "switches", inputs, reads, highs, outputs, temperature, rails, transistors, owners,
+	resistors, outside, farads, borders, mirrors, starts }.
 	Signals are numbered: first the rails, then the nodes, then the inputs from outside the network.
 	rails: for each the index of its supply (Logic's supplies), -1 for ground, the first.
 	outputs: the net of each node, then that of each mirror, and last -1, for the time at which a held charge may be gone. inputs: the nets it is told of,
 	reads: the signal of each: the inputs, and the nodes that are some transistor's gate. highs: for each input the rail whose voltage its 1 has.
-	transistors: [{ card, gate, drain, source, rail }]: card, a key of Models.mosfets; the signals of its pins; the rail of its supply.
+	transistors: [{ card, gate, drain, source, rail, owner }]: card, a key of Models.mosfets; the signals of its pins; the rail of its supply; and the place among owners of the gate or the instance that it is of,
+	owners a list of paths (Blocks.js), or without both in a network that is not asked for contested nodes.
 	resistors: [{ a, b, resistance }].
 	outside: [{ input, node, rail, resistance, weak }]: a driver outside, on a net of its own, whose signal is input: behind resistance, or
 	behind weak while its value is a weak one, with the voltage of a rail for its 1.
 	farads: what else each node weighs. borders: [low, high] for each node, as parts of the supply, where gate-level inputs read it; null for others.
 	mirrors: the signals of the nodes that have a second net, for a bridge: Z while nothing drives the node, else its value, sooner than the node's own by what
 	the bridge's edge takes to the switching point.
+	starts: where some nodes have one, [[node, value]]: 0 or 1, what a node has at the start where nothing decides that, node its place among the nodes.
 */
 class Switches {
 	/////////////////////////// Static
@@ -97,13 +120,15 @@ class Switches {
 	/*
 		How the ranges are solved, by Newton's method: up to how many nodes with a whole matrix, larger groups by their ties (#plan); how many
 		turns they get at most, and what is close enough, as a part of the highest voltage. After so many whole steps come as many
-		half ones, which break up a cycle, in turn. What does not settle is taken as anything between the rails.
+		half ones, which break up a cycle, in turn. From then on a step ends where the first channel or body diode begins or ends to conduct (#first_border), this near to it, as
+		a part of the highest voltage. What does not settle is taken as anything between the rails.
 	*/
 	static #most_whole = 14;
 	static #most_turns = 40;
 	static #whole_turns = 7;
 	static #half_turns = 3;
 	static #close = 2e-5;
+	static #at_border = 1e-12;
 	// By how much what still flows may move a node's own charge, in volts, when it is at rest.
 	static #at_rest = 0.01;
 	// The current, in amperes, that brings a node back in microseconds: what flows below it does not count.
@@ -117,14 +142,22 @@ class Switches {
 	static #felt_move = 0.01;
 	// From how much more of a push on both ends of the ranges are looked at (#crosses), as a part of the highest voltage.
 	static #crossed_push = 0.1;
+	// How well a node's voltage is known, as a part of the highest one, where what flows through it is counted.
+	static #known_flow = 0.1;
 
 
 	/////////////////////////// Object
 
 	/////////// Variables
 
-	// How many groups were solved, and how many of them needed ranges.
-	stats = { groups: 0, ranges: 0 };
+	// How many groups were solved, how many of them needed ranges, and how many bounds of those did not come to rest (#settle).
+	stats = { groups: 0, ranges: 0, unsettled: 0 };
+	/*
+		The nodes that two drivers hold against each other now, by their places among the nodes (roadmap step 7.5): { low, high, amperes }: the one that holds it at 0 and the one at 1, each { owner }, a path, or
+		{ net }, that of a driver from outside; and the current from the one into the other, in amperes. And whether any of that changed in the last evaluation, or is so.
+	*/
+	contested = new Map();
+	contends = false;
 
 	#given = null;
 	#supplies = null;
@@ -155,6 +188,32 @@ class Switches {
 	#told = null;
 	#ends = null;
 	#alarm = Infinity;
+	// What the supplies have given for its nodes' changes so far, in joules (see the header).
+	#joules = 0;
+	/*
+		By node: the voltage that its last change was counted from and the one that it went to, what its supply gives for it, in joules, when the transistor that moves it began to conduct, how long that takes until it conducts
+		all it can, and when the node is there, in ticks, and whether that is being counted now (#pay).
+	*/
+	#paid_from = null;
+	#paid_to = null;
+	#paid = null;
+	// By node: the voltage that what it pushes as a gate was last counted for: it does that when it is there, not when it sets out (#arrive).
+	#pushed_at = null;
+	#paid_since = null;
+	#paid_takes = null;
+	#paid_until = null;
+	#pays = null;
+	// By place, for the change that is being counted: the charge it takes, in coulombs.
+	#takes = null;
+	// The group whose nodes' changes are being counted, or 0.
+	#counted = 0;
+	// The voltage of the supply that holds a rail or a node, or takes that up, or 0 while none does.
+	#supplied = null;
+	/*
+		What the rails beside a node put into it that flows on to another rail, by node, for those that have any (#draw): { watts, from, takes, spent }: from when the last transistor on the way began to carry and how long it
+		takes until it carries all it can, in ticks, and how much of the time since is counted already, or missing until the nodes are where it flows in full, in seconds.
+	*/
+	#flows = new Map();
 	// Whether nothing keeps a node at its voltage now, but its charge; the voltage at which that was last so, and what the gates and nodes around it have pushed into it since, in coulombs (#feel).
 	#loose = null;
 	// Whether that was so while the gate of one of its transistors was unknown, which may then have moved it.
@@ -272,6 +331,8 @@ class Switches {
 	#driven = null;
 	#way = null;
 	#from = null;
+	// Which group and side these ways are of: twice the group's number and the side.
+	#ways_of = 0;
 	#ohms = null;
 	#flow = null;
 	#hidden = null;
@@ -279,9 +340,10 @@ class Switches {
 	#share_of = null;
 	#first_on = null;
 	#last_on = null;
-	// When the node gets there, and how slow its edge is (#move).
+	// When the node gets there, how slow its edge is, and the last of the edges on its way to have done its part, or -1 (#move).
 	#arrivals = null;
 	#edge_times = null;
+	#triggers = null;
 	// Whether a bound takes the currents into and out of a node at their extremes, each on its own, and whether body diodes count (#carry); and the gates of the group that are unknown, each with its edges.
 	#apart = false;
 	#diodes = true;
@@ -348,6 +410,15 @@ class Switches {
 		this.#due = new Float64Array(this.#end);
 		this.#told = new Uint8Array(this.#end);
 		this.#ends = new Float64Array(this.#end);
+		this.#paid_from = new Float64Array(this.#end);
+		this.#paid_to = new Float64Array(this.#end);
+		this.#paid = new Float64Array(this.#end);
+		this.#paid_since = new Float64Array(this.#end);
+		this.#paid_takes = new Float64Array(this.#end);
+		this.#pushed_at = new Float64Array(this.#end);
+		this.#paid_until = new Float64Array(this.#end);
+		this.#pays = new Uint8Array(this.#end);
+		this.#supplied = new Float64Array(this.#end);
 		this.#loose = new Uint8Array(this.#end);
 		this.#doubted = new Uint8Array(this.#end);
 		this.#base_lo = new Float64Array(this.#end);
@@ -395,6 +466,8 @@ class Switches {
 		this.#last_on = new Float64Array(nodes);
 		this.#arrivals = new Float64Array(nodes);
 		this.#edge_times = new Float64Array(nodes);
+		this.#triggers = new Int32Array(nodes);
+		this.#takes = new Float64Array(nodes);
 		this.#stack = new Int32Array(nodes);
 		this.#queued = new Uint8Array(nodes);
 		this.#found = new Float64Array(nodes);
@@ -428,6 +501,40 @@ class Switches {
 		this.#leaps.fill(0);
 		this.#touched.length = 0;
 		this.#later.length = 0;
+		this.contested.clear();
+		this.#joules = 0;
+		this.#paid_to.fill(0);
+		this.#pushed_at.fill(0);
+		this.#paid_until.fill(-Infinity);
+		this.#pays.fill(0);
+		this.#flows.clear();
+		this.#supplied.fill(0, this.#first);
+		this.#everything();
+	}
+
+	/*
+		While everything settles at the start, once nothing more comes of it: the nodes that are still unknown take what they start with (see the header), at once, and tell it.
+		Whether there was one: then what depends on them settles from there, within what they were given, and look says afterwards which of them hold.
+	*/
+	begin() {
+		let began = false;
+		for (const [place, value] of this.#given.starts || []) {
+			const node = this.#first + place;
+			if (this.#value_of(node, this.#next_lo[node], this.#next_hi[node]) !== Logic.unknown) continue;
+			// The rail of a transistor that is on it has the voltage of its 1.
+			let volts = 0;
+			for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1] && value; at++)
+				if (this.#gate[this.#edges[at]] >= 0) volts = Math.max(volts, this.#lo[this.#given.transistors[this.#edges[at]].rail]);
+			for (const list of [this.#lo, this.#hi, this.#next_lo, this.#next_hi]) list[node] = volts;
+			this.#told[node] = value ? Logic.high : Logic.low;
+			this.#tell(place, this.#told[node], -Infinity, 0);
+			began = true;
+		}
+		return began;
+	}
+
+	// Has every node solved anew at the next evaluation.
+	look() {
 		this.#everything();
 	}
 
@@ -454,11 +561,24 @@ class Switches {
 		return true;
 	}
 
+	// What its supplies have given by a time, in ticks, in joules (see the header).
+	given(time) {
+		let joules = this.#joules;
+		for (const { watts, from, takes, spent } of this.#flows.values()) joules += watts * Math.max(0, this.#overlapped(time - from, takes) - spent);
+		return joules;
+	}
+
+	// Whether charge that a node holds may be gone by a time, in ticks: evaluate then takes it as unknown (#fade), which time does, and no change of an input.
+	fades(time) {
+		return time >= this.#alarm;
+	}
+
 	// What the changes it was told of do, at a time in ticks. settling: at the start, where everything takes its value at once.
 	evaluate(time, settling) {
 		if (time !== this.#now) this.#rounds = 0;
 		this.#now = time;
 		this.#settling = settling;
+		this.contends = this.contested.size > 0;
 		if (time >= this.#alarm) this.#fade(time);
 		const [touched, seeds, later] = [this.#touched, this.#seeds, this.#later];
 		for (; touched.length || seeds.length; this.#rounds++) {
@@ -472,7 +592,9 @@ class Switches {
 				if (this.#mark[seeds[index]] > this.#solved) continue;
 				this.stats.groups++;
 				this.#solve(seeds[index], time);
+				this.#draw(time);
 				this.#schedule(time);
+				if (this.#given.owners && (this.contested.size || (this.#railed && this.#certain && this.#least < this.#most))) this.#contend();
 			}
 			seeds.length = 0;
 			if (this.#rounds < Switches.#most_rounds)
@@ -522,6 +644,22 @@ class Switches {
 		const { points, levels } = Models.logic;
 		const known = value !== Logic.unknown || (least > this.#top * levels.input_low[1] / points[1] && most < this.#top * levels.input_high[1] / points[1]);
 		return { resistance: resistance, lag: this.#until[side] * starting, most: (side ? this.#level : this.#top - this.#level) / (this.#until[side] * moving), ramp: this.#slope[node] / 0.8, voltage: known ? (least + most) / 2 : this.#level, moves: this.#due[node] > this.#now };
+	}
+
+	/*
+		Who drives an output's node now, for a debugger that watches a bus (roadmap step 7.5): of each transistor beside it that joins it to a supply, { owner }, the path of what it is of, and of a driver from
+		outside { net }, as contested has them. A resistor drives nothing, and charge that stays there does not.
+	*/
+	holders(output) {
+		const node = this.#first + output;
+		const holders = [];
+		for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1]; at++) {
+			const edge = this.#edges[at];
+			if (this.#state[edge] !== 2 || !this.#leads(edge, node)) continue;
+			const holder = this.#driver_of(edge);
+			if (holder) holders.push(holder);
+		}
+		return holders;
 	}
 
 	/*
@@ -697,6 +835,7 @@ class Switches {
 		for (let rail = 0; rail < this.#first; rail++) {
 			this.#lo[rail] = this.#voltage(rail);
 			this.#hi[rail] = this.#lo[rail];
+			this.#supplied[rail] = this.#lo[rail];
 			this.#top = Math.max(this.#top, this.#lo[rail]);
 		}
 		this.#pairs = [];
@@ -854,11 +993,14 @@ class Switches {
 
 	// ---- what changed ----
 
-	// A node that was on its way is there.
+	// A node that was on its way is there, and the gates on it.
 	#arrive(node, time) {
 		if (this.#due[node] > time) return;
 		this.#lo[node] = this.#next_lo[node];
 		this.#hi[node] = this.#next_hi[node];
+		const to = this.#paid_to[node];
+		if (!this.#settling && to !== this.#pushed_at[node]) this.#joules += this.#gated(node, this.#pushed_at[node], to);
+		this.#pushed_at[node] = to;
 	}
 
 	// The voltage of an outside value, on the rail whose voltage its 1 has.
@@ -871,7 +1013,11 @@ class Switches {
 
 	// A signal changed: the edges it moves, and the nodes at them to be solved. widens: its voltage did not settle, so they see all it has had.
 	#moved(signal, time, widens) {
-		if (signal >= this.#end) this.#read(signal);
+		if (signal >= this.#end) {
+			const last = (this.#lo[signal] + this.#hi[signal]) / 2;
+			this.#read(signal);
+			if (!this.#settling) this.#joules += this.#gated(signal, last, (this.#lo[signal] + this.#hi[signal]) / 2);
+		}
 		else this.#arrive(signal, time);
 		const [was_lo, was_hi] = [this.#seen_lo[signal], this.#seen_hi[signal]];
 		this.#was_lo[signal] = was_lo;
@@ -1491,18 +1637,21 @@ class Switches {
 					found[place] = Math.max(floor[node], Math.min(ceiling[node], start));
 				}
 			}
-			moved = this.#improve(upper, turn % (Switches.#whole_turns + Switches.#half_turns) < Switches.#whole_turns ? 1 : 0.5);
+			moved = this.#improve(upper, turn);
 			if (moved < 0) return;
 		}
-		if (moved > Switches.#close * this.#top) found.fill(upper ? this.#ceiling : this.#bottom, 0, count);
+		if (moved <= Switches.#close * this.#top) return;
+		this.stats.unsettled++;
+		found.fill(upper ? this.#ceiling : this.#bottom, 0, count);
 	}
 
 	/*
-		One turn of Newton's method, by a part of its step. Returns how far the farthest node moved, or -1 if all are at rest: what still
+		One turn of Newton's method, by a whole step or a part of one. Returns how far a whole one takes the farthest node, or -1 if all are at rest: what still
 		flows into each would move its own charge by some millivolts at most. A small step says less than that, as it is small wherever a body
 		diode or a channel that begins to conduct is in it.
 	*/
-	#improve(upper, part) {
+	#improve(upper, turn) {
+		const round = Switches.#whole_turns + Switches.#half_turns;
 		const [count, planned, slots] = [this.#count, this.#planned, this.#slots];
 		const [found, matrix, right] = [this.#found, this.#matrix, this.#right];
 		const [floor, ceiling] = upper ? [this.#floor_hi, this.#ceiling_hi] : [this.#floor_lo, this.#ceiling_lo];
@@ -1569,14 +1718,55 @@ class Switches {
 		if (rests) return -1;
 		if (planned) this.#strike_out();
 		else this.#eliminate(count);
+		const part = turn < round ? turn < Switches.#whole_turns ? 1 : 0.5 : this.#first_border(upper);
 		let moved = 0;
 		for (let place = 0; place < count; place++) {
 			const node = this.#list[place];
 			const next = Math.max(floor[node], Math.min(ceiling[node], found[place] + right[place] * part));
-			moved = Math.max(moved, Math.abs(next - found[place]));
+			moved = Math.max(moved, Math.abs(next - found[place]) / part);
 			found[place] = next;
 		}
 		return moved;
+	}
+
+	/*
+		The part of a step, from found by right, after which the first channel or body diode begins to conduct or ends to: there the slope that the step was made with is
+		another one, and a whole step past it can go too far and the next one all the way back, for ever. Between two such places every step is Newton's own (J. Katzenelson, "An Algorithm for
+		Solving Nonlinear Resistor Networks", Bell System Technical Journal 44, 1965, page 1605). It ends a little on the side where the current is, which is then in
+		the next step; one that begins that near passes.
+	*/
+	#first_border(upper) {
+		const near = Switches.#at_border * this.#top;
+		const [links, found, right] = [this.#links, this.#found, this.#right];
+		const around = upper ? this.#hi : this.#lo;
+		let part = 1;
+		// How far something is on the side where it conducts, now and after the whole step.
+		const look = (now, then) => {
+			if ((now > 0) === (then > 0) || Math.abs(now) <= 2 * near) return;
+			part = Math.min(part, (near - now) / (then - now));
+		};
+		for (let index = 0; index < links.length; index += 3) {
+			const edge = links[index];
+			const card = this.#kind[edge] < Switches.#resistor ? this.#cards[edge] : null;
+			if (!card) continue;
+			const [first, second] = [links[index + 1], links[index + 2]];
+			const a = first < 0 ? around[this.#a[edge]] : found[first];
+			const b = second < 0 ? around[this.#b[edge]] : found[second];
+			const a_then = first < 0 ? a : a + right[first];
+			const b_then = second < 0 ? b : b + right[second];
+			const sign = card.positive ? 1 : -1;
+			if (this.#leaps[edge]) {
+				const voltage = (card.diode.least + card.diode.most) / 2;
+				look(sign * (a - b) - voltage, sign * (a_then - b_then) - voltage);
+			}
+			if (!this.#state[edge]) continue;
+			// The end that is its source is the one farther to the side of its rail, and that can change on the way: each end that crosses is one.
+			for (const gate of this.#apart ? [this.#gate_lo[edge], this.#gate_hi[edge]] : [upper ? this.#gate_hi[edge] : this.#gate_lo[edge]]) {
+				look(sign * (a - gate) - card.threshold, sign * (a_then - gate) - card.threshold);
+				look(sign * (b - gate) - card.threshold, sign * (b_then - gate) - card.threshold);
+			}
+		}
+		return part;
 	}
 
 	// What a node's own charge does while it goes to its steady state, as a conductance to the voltage it had.
@@ -1943,6 +2133,7 @@ class Switches {
 	// The group's new voltages, and the values of its nodes that change, each from when it passes the switching point.
 	#schedule(time) {
 		const [count, settling] = [this.#count, this.#settling];
+		this.#triggers.fill(-1, 0, count);
 		for (const level of [Logic.low, Logic.high]) {
 			let moves = false;
 			for (let place = 0; place < count && !moves && !settling; place++) {
@@ -1952,6 +2143,7 @@ class Switches {
 			}
 			if (moves) this.#move(level === Logic.high ? 1 : 0, level, time);
 		}
+		this.#pay(time);
 		for (let place = 0; place < count; place++) {
 			const node = this.#list[place];
 			const [lo, hi, driven] = [this.#new_lo[place], this.#new_hi[place], this.#driven[place] > 0];
@@ -1993,6 +2185,10 @@ class Switches {
 			this.#next_lo[node] = lo;
 			this.#next_hi[node] = hi;
 			this.#due[node] = due;
+			if (this.#pays[node]) {
+				this.#pays[node] = 0;
+				this.#paid_until[node] = due;
+			}
 			if (level !== before) this.#since[node] = due;
 			if (retold) this.#tell(node - this.#first, value, due, this.#slope[node]);
 			if (due <= time) {
@@ -2005,6 +2201,347 @@ class Switches {
 			if (driven || level === Logic.unknown || !this.#leak[node]) this.#ends[node] = Infinity;
 			else if (!kept || this.#ends[node] === Infinity) this.#last(node, level, Math.max(time, due));
 		}
+	}
+
+	/*
+		Counts what the supplies give for the changes of the group just solved (see the header), before its nodes take them on. A node goes from the voltage that it was last known to go to, so one that nobody
+		knew for a while counts by where it comes out. One that only its own charge holds is where the pushes on it have left it, as far as its range allows.
+	*/
+	#pay(time) {
+		const slack = Switches.#felt_move * this.#top;
+		for (let place = 0; place < this.#count; place++)
+			this.#supplied[this.#list[place]] = this.#driven[place] && this.#new_lo[place] + this.#new_hi[place] > 2 * this.#level && !this.#fed(place) ? this.#most : 0;
+		const fight = this.#railed && this.#least < this.#most;
+		this.#counted = this.#group;
+		let pays = false;
+		for (let place = 0; place < this.#count; place++) {
+			const node = this.#list[place];
+			const [lo, hi, driven] = [this.#new_lo[place], this.#new_hi[place], this.#driven[place]];
+			if (driven && hi - lo > slack && this.#value_of(node, lo, hi) === Logic.unknown && (driven !== 2 || !this.#certain)) continue;
+			const pushed = !this.#settling && this.#railed && driven !== 1;
+			let pushes = 0;
+			if (pushed) {
+				this.#shift(place);
+				pushes = (this.#least_push + this.#most_push) / 2 / (this.#keeps(node) * Switches.#sharing);
+				// One behind a channel goes with it to its border, and is pushed on from there. One that no channel reaches is pushed first, and a diode takes it on if that is not far enough.
+				if (!this.#opened(node)) {
+					if (pushes) this.#joules += this.#slide(node, pushes);
+					pushes = 0;
+				}
+			}
+			const last = this.#paid_to[node];
+			const to = this.#settling || driven === 1 || (this.#count > 1 && !this.#railed) ? (lo + hi) / 2 : Math.max(lo, Math.min(hi, last));
+			if (Math.abs(to - last) <= slack) {
+				if (pushes) this.#joules += this.#slide(node, Math.max(lo, Math.min(hi, last + pushes)) - last);
+				continue;
+			}
+			// What it was on its way to and will not reach is taken back.
+			if (this.#paid_until[node] > time) {
+				this.#joules -= this.#paid[node];
+				if (Math.abs(to - this.#paid_from[node]) < Math.abs(to - last)) this.#joules += this.#runt(node, last, time);
+			}
+			else {
+				const trigger = this.#triggers[place];
+				const { before, takes } = trigger < 0 || !this.#cards[trigger] ? { before: 0, takes: 0 } : this.#opens(trigger, this.#cards[trigger].positive ? this.#top : 0, true);
+				this.#paid_from[node] = last;
+				this.#paid_since[node] = time - before;
+				this.#paid_takes[node] = takes;
+			}
+			this.#pays[node] = 1;
+			this.#paid_to[node] = to;
+			this.#paid[node] = 0;
+			if (this.#settling) continue;
+			pays = true;
+			const [from, level] = [this.#paid_from[node], this.#level];
+			this.#takes[place] = this.#farads[0][node] * (Math.min(to, level) - Math.min(from, level)) + this.#farads[1][node] * (Math.max(to, level) - Math.max(from, level)) + this.#gates[node] * (to - from);
+			// Between two that hold it against each other, what makes it rise comes from above, and what it loses goes below.
+			const volts = fight && this.#driven[place] ? to > from && !this.#fed(place) ? this.#most : 0 : this.#supplied[node];
+			this.#paid[node] = volts * this.#takes[place];
+			this.#joules += this.#paid[node] + this.#coupled(node, last, to);
+			if (pushes) this.#joules += this.#slide(node, Math.max(lo, Math.min(hi, to + pushes)) - to);
+		}
+		this.#counted = 0;
+		for (let place = 0; place < this.#count && pays; place++) if (this.#pays[this.#list[place]]) this.#cross(place);
+	}
+
+	// What a change takes that is taken back on its way, in joules: the charge up to where it has come on its way to the switching point, while the transistor that moves it opens. Nothing where no supply holds it now.
+	#runt(node, last, time) {
+		if (!this.#railed) return 0;
+		const [from, since, takes] = [this.#paid_from[node], this.#paid_since[node], this.#paid_takes[node]];
+		const part = this.#overlapped(time - since, takes) / this.#overlapped(this.#paid_until[node] - since, takes);
+		return this.#most * this.#keeps(node) * part * Math.min(Math.abs(last - from), Math.abs(this.#level - from));
+	}
+
+	/*
+		Adds what flows from rail to rail while the gate that starts a node's change turns a transistor off that held it on the other side: what the supply of the measured inverter gives for such an edge, at the same
+		slope and with all that this transistor moves as its load, beyond what the charge there takes. Of several nodes that one gate moves, the first gets it.
+	*/
+	#cross(place) {
+		const node = this.#list[place];
+		const trigger = this.#triggers[place];
+		const swing = this.#paid_to[node] - this.#paid_from[node];
+		const side = swing > 0 ? 1 : 0;
+		if (trigger < 0 || this.#gate[trigger] < 0 || this.#cards[trigger].positive !== (side === 1) || Math.abs(swing) <= Switches.#felt_move * this.#top) return;
+		let coulombs = 0;
+		for (let other = 0; other < this.#count; other++) {
+			if (!this.#pays[this.#list[other]] || this.#triggers[other] !== trigger) continue;
+			if (other < place) return;
+			coulombs += this.#takes[other];
+		}
+		if (!this.#opposed(trigger)) return;
+		const pair = this.#pairs[this.#pair[trigger]];
+		const { supply, own } = pair;
+		const inside = (own[0] * pair.level + own[1] * (supply - pair.level)) / supply;
+		const load = Math.max(0, coulombs / swing - inside);
+		const { slopes, loads, energies } = side ? pair.rises : pair.falls;
+		// The same account for the inverter that was measured: the charge of its output, what that and its input push through its P-channel's capacitances, and what its input pushes into its output until that is let go.
+		const beside = pair.p.gate - pair.p.to_drain - pair.p.joins;
+		const crossed = (pair.p.to_drain + pair.n.to_drain) * (side ? Math.min(supply, pair.n.threshold) : -Math.max(0, supply - pair.p.threshold));
+		const charge = supply * (side ? supply * (load + inside + beside) + crossed : crossed - supply * beside);
+		const joules = Math.abs(swing) / this.#top * (Logic.read_table(slopes, loads, energies, Math.max(slopes[0], this.#on_slope[trigger]), load) - charge);
+		this.#paid[node] += joules;
+		this.#joules += joules;
+	}
+
+	// Whether a transistor's gate moves one of the other kind too that ends in the group just solved. Only nodes are ever marked, so an end on a rail is none.
+	#opposed(trigger) {
+		const gate = this.#gate[trigger];
+		const other = this.#kind[trigger] === Switches.#p_channel ? Switches.#n_channel : Switches.#p_channel;
+		const end = this.#moves_from[gate + 1];
+		for (let at = this.#moves_from[gate]; at < end; at++) {
+			const edge = this.#moves[at];
+			if (this.#kind[edge] === other && (this.#mark[this.#a[edge]] === this.#group || this.#mark[this.#b[edge]] === this.#group)) return true;
+		}
+		return false;
+	}
+
+	/*
+		What the supplies around a node give, or take back, as it goes from one voltage to another, in joules: for the charge that this pushes through the transistors' capacitances into what they hold. One that nothing holds
+		moves along instead.
+	*/
+	#coupled(node, from, to) {
+		let joules = 0;
+		for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1]; at++) {
+			const edge = this.#edges[at];
+			const card = this.#gate[edge] < 0 ? null : this.#cards[edge];
+			if (!card) continue;
+			const drain = this.#a[edge] === node;
+			joules += this.#pushed_into(this.#gate[edge], (drain ? card.to_drain : card.gate - card.to_drain) * (to - from));
+			joules += this.#pushed_into(drain ? this.#b[edge] : this.#a[edge], card.joins * (to - from));
+		}
+		return joules;
+	}
+
+	// The same for a signal as the gate of transistors, and their ends. One that hangs on channels of this gate alone is held until they are off, and moves along from there.
+	#gated(gate, from, to) {
+		let joules = 0;
+		for (let at = this.#moves_from[gate]; at < this.#moves_from[gate + 1]; at++) {
+			const edge = this.#moves[at];
+			const card = this.#gate[edge] === gate ? this.#cards[edge] : null;
+			if (!card) continue;
+			for (let side = 0; side < 2; side++) {
+				const end = side ? this.#b[edge] : this.#a[edge];
+				const farads = side ? card.gate - card.to_drain : card.to_drain;
+				const until = this.#is_node(end) && !this.#loose[end] ? this.#held_until(end, gate, from, to) : to;
+				joules += this.#pushed_into(end, farads * (until - from));
+				if (until !== to) joules += this.#shove(end, farads * (to - until));
+			}
+		}
+		return joules;
+	}
+
+	// Whether a channel at a node is open, or may be.
+	#opened(node) {
+		for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1]; at++) if (this.#state[this.#edges[at]]) return true;
+		return false;
+	}
+
+	// How far a gate comes on its way from one voltage to another before the last channel lets go of a node that hangs on it alone: all the way where it does not.
+	#held_until(node, gate, from, to) {
+		let until = from;
+		for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1]; at++) {
+			const edge = this.#edges[at];
+			if (!this.#state[edge] || !this.#passes(edge, this.#paid_to[node])) continue;
+			if (this.#gate[edge] !== gate) return to;
+			const card = this.#cards[edge];
+			const off = this.#paid_to[node] + (card.positive ? -card.threshold : card.threshold);
+			until = to > from ? Math.max(until, Math.min(to, off)) : Math.min(until, Math.max(to, off));
+		}
+		return until;
+	}
+
+	// The joules that go with so many coulombs pushed into a signal: back into the supply that holds it, or into those around it as it moves along. What a driver from outside takes is not counted.
+	#pushed_into(signal, coulombs) {
+		if (signal >= this.#end) return 0;
+		return this.#is_node(signal) && this.#loose[signal] ? this.#shove(signal, coulombs) : -this.#supplied[signal] * coulombs;
+	}
+
+	// Moves a node that nothing holds by a charge pushed into it, and gives the joules of the supplies that hold what is around it. One of the group being counted has its own turn (#pay).
+	#shove(node, coulombs) {
+		return this.#counted && this.#mark[node] === this.#counted ? 0 : this.#slide(node, coulombs / (this.#keeps(node) * Switches.#sharing));
+	}
+
+	// The same by some volts, as far as it can go beyond the rails.
+	#slide(node, volts) {
+		const from = this.#paid_to[node];
+		const to = Math.max(this.#floor_lo[node], Math.min(this.#ceiling_hi[node], from + volts));
+		this.#paid_to[node] = to;
+		let supplied = 0;
+		for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1]; at++) {
+			const edge = this.#edges[at];
+			const gate = this.#gate[edge];
+			const card = gate < 0 ? null : this.#cards[edge];
+			if (!card) continue;
+			const drain = this.#a[edge] === node;
+			supplied += this.#supplied[drain ? this.#b[edge] : this.#a[edge]] * card.joins;
+			if (gate < this.#end) supplied += this.#supplied[gate] * (drain ? card.to_drain : card.gate - card.to_drain);
+		}
+		return supplied * (from - to);
+	}
+
+	/*
+		Counts what the supplies put into the nodes of the group just solved for as long as something else takes it on to another rail (see the header): ends what flowed until now, and begins with what flows from now on.
+		Before its nodes take on what they were solved for.
+	*/
+	#draw(time) {
+		const flows = this.#railed && this.#least < this.#most;
+		if (!flows && !this.#flows.size) return;
+		const [starts, ends] = this.#overlap(time);
+		// What is missing until the nodes are where it flows in full, in joules, by the time constant of the resistances that hold each of them there.
+		let missing = 0;
+		for (let place = 0; place < this.#count && flows; place++) {
+			const node = this.#list[place];
+			const volts = (this.#new_lo[place] + this.#new_hi[place]) / 2;
+			missing += this.#keeps(node) * Math.abs(volts - this.#paid_to[node]) * (volts > this.#paid_to[node] ? this.#most - volts : volts);
+		}
+		for (let place = 0; place < this.#count; place++) {
+			const node = this.#list[place];
+			const last = this.#flows.get(node);
+			const seconds = last ? this.#overlapped(ends.at - last.from, last.takes + ends.takes) : 0;
+			if (last) {
+				this.#joules += last.watts * Math.max(0, seconds - last.spent);
+				this.#flows.delete(node);
+			}
+			const watts = flows && this.#new_hi[place] - this.#new_lo[place] < Switches.#known_flow * this.#top ? this.#watts(node, (this.#new_lo[place] + this.#new_hi[place]) / 2) : 0;
+			if (watts <= 0) continue;
+			// One that goes on, with nothing new that lets it through, only changes in what it carries.
+			if (last && !starts.takes) this.#flows.set(node, { watts: watts, from: last.from, takes: last.takes, spent: Math.max(seconds, last.spent) + missing / watts });
+			else this.#flows.set(node, { watts: watts, from: starts.at, takes: starts.takes, spent: missing / watts });
+			missing = 0;
+		}
+	}
+
+	// What the rails beside a node put into it at a voltage, in watts.
+	#watts(node, volts) {
+		let watts = 0;
+		for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1]; at++) {
+			const edge = this.#edges[at];
+			const rail = this.#a[edge] === node ? this.#b[edge] : this.#a[edge];
+			if (this.#state[edge] !== 2 || rail >= this.#first || !this.#hi[rail]) continue;
+			this.#carry(edge, node, volts, this.#hi[rail], false);
+			watts += this.#hi[rail] * this.#amperes;
+		}
+		return watts;
+	}
+
+	/*
+		When the last of the group's transistors that went on now begins to carry, and how long it takes until it carries all it can; and when the first of those that went off now has stopped, and how long that took:
+		[{ at, takes }, { at, takes }], in ticks. From the edges at their gates, with their ends where they are held then.
+	*/
+	#overlap(time) {
+		const [starts, ends] = [{ at: time, takes: 0 }, { at: time, takes: 0 }];
+		for (let place = 0; place < this.#count; place++) {
+			const node = this.#list[place];
+			for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1]; at++) {
+				const edge = this.#edges[at];
+				const card = this.#gate[edge] < 0 ? null : this.#cards[edge];
+				if (this.#edge_round[edge] !== this.#round || !this.#turned[edge] || !card) continue;
+				const on = this.#turned[edge] > 0;
+				const [a, b] = [this.#volts(this.#a[edge], on), this.#volts(this.#b[edge], on)];
+				const { before, takes } = this.#opens(edge, card.positive ? Math.max(a, b) : Math.min(a, b), on);
+				if (takes <= 0) continue;
+				if (on && time - before + takes > starts.at + starts.takes) [starts.at, starts.takes] = [time - before, takes];
+				if (!on && time + before - takes < ends.at - ends.takes) [ends.at, ends.takes] = [time + before, takes];
+			}
+		}
+		return [starts, ends];
+	}
+
+	// How long before its gate passes the switching point a transistor with its source at a voltage starts to conduct, or stops, and how long it takes from there until it conducts all it can, in ticks, by the edge at its gate.
+	#opens(edge, source, on) {
+		const card = this.#cards[edge];
+		const supply = this.#lo[this.#given.transistors[edge].rail];
+		const border = card.positive ? source - card.threshold : source + card.threshold;
+		const per_volt = Logic.ticks * (on ? this.#on_slope[edge] : this.#off_slope[edge]) / (0.8 * supply);
+		return { before: (card.positive ? border - this.#level : this.#level - border) * per_volt, takes: Math.max(0, card.positive ? border : supply - border) * per_volt };
+	}
+
+	// Where a rail or a node is held now, in volts: with what the group was just solved for, or as it was before.
+	#volts(signal, solved) {
+		if (!this.#is_node(signal)) return this.#hi[signal];
+		const place = solved && this.#mark[signal] === this.#group ? this.#place[signal] : -1;
+		return place < 0 ? this.#paid_to[signal] : (this.#new_lo[place] + this.#new_hi[place]) / 2;
+	}
+
+	/*
+		How long a current would take in full, in seconds, for what flows while one transistor comes on and another goes off: ticks from where the first begins to carry to where the other has stopped, takes how many of
+		them they need to come and to go. What each lets through grows, or goes, with the square of the time, and the lesser of the two flows.
+	*/
+	#overlapped(ticks, takes) {
+		if (ticks <= 0) return 0;
+		return (ticks < takes ? ticks ** 3 / (3 * takes ** 2) : ticks - 2 / 3 * takes) / Logic.ticks;
+	}
+
+	// Whether it is a driver from outside that a node on its way up gets its charge from.
+	#fed(place) {
+		if (!this.#given.outside.length) return false;
+		if (this.#ways_of !== 2 * this.#group + 1) this.#find_ways(1, false);
+		let at = place;
+		while (this.#from[at] >= 0) at = this.#from[at];
+		return this.#way[at] >= 0 && this.#kind[this.#way[at]] === Switches.#outside;
+	}
+
+	// Which nodes of the group just solved two drivers hold against each other (see the header).
+	#contend() {
+		const [first, count] = [this.#first, this.#count];
+		for (let place = 0; place < count && this.contested.size; place++) this.contested.delete(this.#list[place] - first);
+		if (!this.#railed || !this.#certain || this.#least >= this.#most) return;
+		this.#find_ways(0, true);
+		const downs = this.#way.slice(0, count);
+		this.#find_ways(1, true);
+		for (let place = 0; place < count; place++) {
+			const [down, up] = [downs[place], this.#way[place]];
+			if (down < 0 || up < 0) continue;
+			const [low, high] = [this.#driver_of(down), this.#driver_of(up)];
+			if (!low || !high || (low.owner !== undefined && low.owner === high.owner)) continue;
+			this.contested.set(this.#list[place] - first, { low: low, high: high, amperes: this.#through(place) });
+			this.contends = true;
+		}
+	}
+
+	// Who an edge drives its node for: { owner } or { net }, or null for a load: a resistor, a weak driver, or a transistor that a rail holds on.
+	#driver_of(edge) {
+		if (this.#kind[edge] === Switches.#resistor) return null;
+		if (this.#kind[edge] === Switches.#outside) {
+			const signal = this.#a[edge];
+			return this.#value[signal] === Logic.low || this.#value[signal] === Logic.high ? { net: this.#given.inputs[this.#given.reads.indexOf(signal)] } : null;
+		}
+		return this.#gate[edge] < this.#first ? null : { owner: this.#given.owners[this.#given.transistors[edge].owner] };
+	}
+
+	// The current that flows into a node of the group from higher ones, and on to lower ones, in amperes, at the middle of what it may have.
+	#through(place) {
+		const node = this.#list[place];
+		const middle = (at) => this.#is_node(at) ? (this.#new_lo[this.#place[at]] + this.#new_hi[this.#place[at]]) / 2 : (this.#lo[at] + this.#hi[at]) / 2;
+		let [into, out] = [0, 0];
+		for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1]; at++) {
+			const edge = this.#edges[at];
+			if (this.#state[edge] !== 2) continue;
+			this.#carry(edge, node, middle(node), middle(this.#a[edge] === node ? this.#b[edge] : this.#a[edge]), false);
+			if (this.#amperes > 0) into += this.#amperes;
+			else out -= this.#amperes;
+		}
+		return (into + out) / 2;
 	}
 
 	// Whether a channel, a resistor or a driver may join a node of the group to a rail: not only body diodes, which may only keep it from going beyond something.
@@ -2232,6 +2769,22 @@ class Switches {
 		return Math.max(0, side ? this.#new_lo[place] - from : from - this.#new_hi[place]);
 	}
 
+	// Whether what conducts leads from a node through one of its edges to a supply or a driver, without coming by the node again.
+	#leads(edge, node) {
+		const next = (one, from) => this.#a[one] === from ? this.#b[one] : this.#a[one];
+		const seen = new Set([node]);
+		const waiting = [next(edge, node)];
+		while (waiting.length) {
+			const signal = waiting.pop();
+			if (!this.#is_node(signal)) return true;
+			if (seen.has(signal)) continue;
+			seen.add(signal);
+			for (let at = this.#edges_from[signal]; at < this.#edges_from[signal + 1]; at++)
+				if (this.#state[this.#edges[at]] === 2) waiting.push(next(this.#edges[at], signal));
+		}
+		return false;
+	}
+
 	// Whether current is sure to flow through an edge: a channel or a driver that is on, or a body diode.
 	#sure(edge) {
 		return this.#state[edge] === 2 || this.#leaps[edge] === 1;
@@ -2243,6 +2796,7 @@ class Switches {
 	*/
 	#find_ways(side, still) {
 		const count = this.#count;
+		this.#ways_of = 2 * this.#group + side;
 		const [list, ohms, way, from, queue, queued] = [this.#list, this.#ohms, this.#way, this.#from, this.#stack, this.#queued];
 		let [head, waiting] = [0, 0];
 		for (let place = 0; place < count; place++) {
@@ -2359,6 +2913,7 @@ class Switches {
 		}
 		let due = let_go + Logic.ticks * until * whole;
 		let edge_time = span * whole;
+		let latest = -Infinity;
 		for (let at = way[place] < 0 ? -1 : place; at >= 0; at = from[at]) {
 			const edge = way[at];
 			const share = this.#share_of[at];
@@ -2390,6 +2945,10 @@ class Switches {
 					const times = this.#times[pair + 1 - side];
 					arrives += Logic.ticks * this.#behind_edge(times.slopes, times.bare, 0, this.#on_slope[edge]);
 				}
+			}
+			if (arrives > latest) {
+				latest = arrives;
+				this.#triggers[place] = edge;
 			}
 			if (!(arrives > due)) continue;
 			due = arrives;

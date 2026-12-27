@@ -9,8 +9,8 @@
 	opens from what it belongs to: + or / the parts (left), the selection the selection's panel and the measure tool
 	its readings (right), a probe or the scope button the scope (bottom), the circuit's name the circuits and examples,
 	the time the speed and the simulation's settings, the status pill the errors, warnings and notes, ⋯ Open, Save,
-	Paste, the memories, the microcode, the program and the guided build, Validate, Keys, the format for AI, Clear and
-	the way back to web_tools. The board's free area (free_area:
+	Paste, the memories, the microcode, the program, the levels, the debugger and the guided build, Validate, Keys, the format
+	for AI, Clear and the way back to web_tools. The board's free area (free_area:
 	the window less the controls and the open surfaces) is where Fit fits, where a part shown by a jump or a selection
 	is brought by auto-pan (Views.reveal), and where the board's own labels go. Over the selection, with the
 	select tool, an action bar rotates, flips, copies and deletes, for a touch screen with no keys.
@@ -35,7 +35,7 @@
 	- While running, circuit time follows a line that goes on by rate times the wall-clock time (Pace.js): the simulation is asked for what is missing up to it (#pump), within a budget of its thread's time, one request at a time, once per animation frame. In the worker, an answer that fell short of its request (the budget ran out) is followed by the next request at once, so a slow circuit keeps the worker busy without waiting for frames. A stretch that takes longer than its time is made up for by those after it; when the engine cannot keep up, circuit time falls behind the wall clock for good, and the readout says so, with the rate actually reached. A hidden page asks for nothing. The physics never depends on the frame rate (protocol).
 	- Flipping a switch is a breakpoint; the circuit is checked again with the switch in its new position, as a transient (capacitors hold their charge), before the engine continues. While running, it moves at the circuit time that the next request asks for, not where the solver stands: an edge takes it longer than the quiet beside it, so presses would fall into edges far more often than a finger's do. Where the engine is far behind, it moves after a tenth of a second at the latest (Simulation.js). While paused it moves at the time shown.
 	- Live readings, the scope and the current dots come from the latest snapshot: readings and voltages at its time point, and every accepted time point since the one before for the scope.
-	- Run control (roadmap step 7.2): after every compile #find_clock finds the circuit's clock (Clocks.js), and the simulation counts its edges. One of them (run_clocks) or as many as the settings say (run_many_clocks) run as fast as this device can, not at the speed that is set, and it pauses there: #pump asks for the whole run, stretch after stretch, Simulation.js says where such a run ends, and #check_clock_run pauses it, also where no clock comes any more. A run that is over within #brief_run shows no Pause. The readout has the clocks so far while it is paused, and while it runs the clock's frequency in the circuit and beside it the real one (#real_clock). It keeps the room of its longest text (#keep_time_room), so that no button beside it moves while a circuit runs. The time's surface has the rest (#render_clock): which clock it is, which of its edges count, how many a second, which is another way to set the speed, and how many at once.
+	- Run control (roadmap step 7.2): after every compile #find_clock finds the circuit's clock (Clocks.js), and the simulation counts its edges. One of them (run_clocks) or as many as the settings say (run_many_clocks) run as fast as this device can, not at the speed that is set, and it pauses there: #pump asks for the whole run, stretch after stretch, Simulation.js says where such a run ends, and #check_clock_run pauses it, also where no clock comes any more. A run that is over within #brief_run shows no Pause. The readout has the clocks so far while it is paused, and while it runs the clock's frequency in the circuit and beside it the real one (#real_clock). It keeps the room of its longest text (#keep_time_room), so that no button beside it moves while a circuit runs. The time's surface has the rest (#render_clock): which clock it is, which of its edges count, how many a second, which is another way to set the speed, and how many at once. A run to the next step of the microcode or to the next instruction (step 7.5, step_to) is one of these too, with a goal in place of a number of clocks.
 
 	Circuits: the browser keeps many (Store.js), one open at a time. An edit saves the open one at once; panning, zooming
 	and typing a name save 300 ms after they stop; switching away, hiding the page or closing it saves at once. The circuit menu (its name, top left) renames, switches,
@@ -90,7 +90,9 @@
 	(#render_level), its behavior, a text that is set when the field is left (#render_behavior), and its test vectors, whose surface,
 	at the bottom, has the table and what came out for each row (#open_test). A check and a run of vectors are jobs beside the
 	running circuit, one step after the other (Runner.run), and can be stopped. The vectors run again after an edit of the block; a
-	check of a block that was changed meanwhile is dropped, and says so.
+	check of a block that was changed meanwhile is dropped, and says so. A gate, a latch and a flip-flop have a level of their own
+	(step 7.6): as switches one runs the transistors of its cell (GateCells.js), which its sheet shows, opened as a block's (open_sheet).
+	LevelsView.js, from ⋯, sets the levels of everything on the open sheet at once and compares their delays.
 
 	Memories, microcode and programs (roadmap step 7.3): each has a surface at the bottom, from ⋯ or from the panel of a part with a
 	memory, and a file of its own that draws it (MemoryView.js, MicrocodeView.js, ProgramView.js); the guided build of the reference
@@ -98,6 +100,13 @@
 	it, and tells them when the circuit changed, when something happened in the memory that they show and when a frame passed. New words
 	go into the document and into the running simulation in one undo step (#write_memory). The simulation watches one memory at a time,
 	that of the view that is open (#watch_memory), and its snapshots tell what changed in it (#take_memory).
+
+	Debugger (roadmap step 7.5): Debugger.js finds the registers, buses, flags and memories of the compiled circuit and reads the
+	conditions of its breakpoints (settings.debug), #plan_debug sends the simulation what it is to note and to stop at, and #take_debug
+	gives what comes back to the trace (Trace.js) and pauses where something stopped it. DebuggerView.js draws it all, from ⋯. A circuit
+	with a program, a microcode or a step counter is noted from its start, so its past is there when the debugger opens.
+	Two outputs that drive one wire against each other for longer than they take to change over are a warning (#note_logic), with the
+	current that Contention.js finds from what the outputs are.
 
 	Values (roadmap step 2.5): a value field shows the exact stored value (Units.exact), so what it shows is what is
 	simulated, and reads what is typed as engineers write it (Units.read: SI prefixes and the RKM code), refusing what
@@ -196,12 +205,16 @@ class App {
 		schematic: "schema",
 		breadboard: "dot_grid",
 		both: "columns",
+		// Roadmap step 7.6: what each part runs as, one level over the other.
+		levels: "layers",
 		// Roadmap step 2.10: Format for AI in ⋯.
 		code: "code",
 		// Roadmap step 7.3: the memories, the microcode and the program.
 		memory: "cpu",
 		microcode: "rows",
 		program: "terminal",
+		// Roadmap step 7.5.
+		debugger: "bug",
 		// The guided build (roadmap step 7.4).
 		guide: "circuit_board",
 		// Roadmap step 2.9: ⓘ, beside what an explanation explains.
@@ -243,9 +256,9 @@ class App {
 	static #clock_text = "null";
 	static #clock_request = null;
 	/*
-		The run of a number of clocks that is on its way, or null: { count, target, begun, started, seen, waited, max_step }: how many clocks; the clock's count at which it ends, null
-		until it is asked for; the circuit time and the time of yours (ms) at which it began; the count when it was last looked at, and how many ms were solved since it grew; and its
-		largest time step. And the last one that took long enough to time: { count, seconds }.
+		The run of a number of clocks that is on its way, or to a goal (roadmap step 7.5), or null: { count, goal, first, begun, started, seen, waited, max_step }: how many clocks; or the goal, as Debugger.plan has it, else
+		null; the clock's count when it began, null until it is asked for; the circuit time and the time of yours (ms) at which it began; the count when it was last looked at, and how many ms were solved since it grew; and
+		its largest time step. And the last one that took long enough to time: { count, seconds }.
 	*/
 	static #clock_run = null;
 	static #clock_ran = null;
@@ -341,12 +354,17 @@ class App {
 	// The most rows of a test that show at once.
 	static #most_test_rows = 500;
 	/*
-		The memories, the microcode and the program (roadmap step 7.3): their views, by the ids of their surfaces, one place for all of them; and the memory that the open one shows, which the simulation
+		The memories, the microcode and the program (roadmap step 7.3), and the levels (step 7.6): their views, by the ids of their surfaces, one place for all of them; and the memory that the open one shows, which the simulation
 		watches: its lanes (Memories.js), as text, too; live, its words now (LiveMemory), or null while nobody tells them; how many answers are on their way that say which it is, before which a snapshot
 		tells of another one; and how many runs there were, so that a run's marks go when the next begins.
 	*/
-	static #computer_views = { memory: MemoryView, microcode: MicrocodeView, program: ProgramView };
+	static #computer_views = { memory: MemoryView, microcode: MicrocodeView, program: ProgramView, levels: LevelsView, debugger: DebuggerView };
 	static #memory = { lanes: [], text: "[]", live: null, waiting: 0, runs: 0 };
+	/*
+		The debugger (roadmap step 7.5; Debugger.js): what the simulation notes and stops at, the plan, or null for nothing, as text, too, and its columns, with what tells them from others and what the circuit has for them,
+		look; trace, what it noted (Trace.js), or null; before, { id, trace } of an earlier plan that the request on its way still runs under, or null; and stopped, while the circuit stands where a breakpoint or a goal stopped it, { ids, words }, the breakpoints and the sentence that says so, else null.
+	*/
+	static #debug = { plan: null, text: "null", id: 0, columns: [], print: '', look: null, trace: null, before: null, stopped: null };
 
 	// Milliseconds of its thread's time the simulation may use per request: in the worker it never blocks the page; on the page it shares each frame with drawing.
 	static #budgets = { worker: 16, page: 12 };
@@ -445,7 +463,10 @@ class App {
 			this.request_draw();
 			return;
 		}
-		if (kind === "edit" || kind === "values") this.#update();
+		if (kind === "edit" || kind === "values") {
+			LevelsView.changed();
+			this.#update();
+		}
 		if (kind === "probes") this.#reset_scope();
 		// The sweep (roadmap step 3.3) runs again on the changed circuit, and its setup lists what it can step now.
 		if ((kind === "edit" || kind === "values" || kind === "probes") && Surfaces.is_open("sweep")) {
@@ -525,7 +546,10 @@ class App {
 		Editor.select(select);
 		this.#render_status();
 		const whole = path && this.compiled && this.compiled.idle ? Levels.whole(this.project, path) : null;
-		if (whole) this.#toast("Nothing in here is simulated: " + whole.id + " runs " + whole.as + '.');
+		// A gate that is one logic part shows how it is made of transistors; as switches it runs them (roadmap step 7.6).
+		const gate = whole && whole.id === path && this.document.fixed ? Blocks.trail(this.project, path).pop().part : null;
+		if (gate) this.#toast("These are its transistors. They do not run: " + whole.id + " runs " + whole.as + '.', "Run them", () => this.#set_level(gate, null, "switch"));
+		else if (whole) this.#toast("Nothing in here is simulated: " + whole.id + " runs " + whole.as + '.');
 		return true;
 	}
 
@@ -724,7 +748,7 @@ class App {
 	static edit_value(id, key, view = "schematic") {
 		const part = this.document.parts.find((item) => item.id === id);
 		const field = part ? Parts.types[part.type].values.find((item) => item.key === key) : null;
-		if (!field) return;
+		if (!field || Editor.refused()) return;
 		// What shows inside an instance that gives this value its own is that one, set from outside (roadmap step 6.1).
 		if (this.#own_value(part, key)) {
 			this.#toast(this.path + " gives " + id + " its own " + field.label.toLowerCase() + ". Set it in " + this.path + "'s panel, one level up.");
@@ -898,6 +922,7 @@ class App {
 		this.running = true;
 		this.#pace = null;
 		this.#memory.runs++;
+		this.#debug.stopped = null;
 		// What its operating point does to the parts, it does once the power is on (Damage.js).
 		if (this.compiled && Damage.run(this.compiled)) this.refresh_panel();
 		this.#update_chrome();
@@ -918,12 +943,23 @@ class App {
 		if (!this.clock || this.status.errors.length) return;
 		const run = this.#clock_run;
 		if (run) {
-			run.count += count;
-			if (run.target !== null) run.target += count;
+			if (!run.goal) run.count += count;
 			return;
 		}
+		this.#run_to(count, null);
+	}
+
+	// Runs on to the next step of the microcode, "microstep", or to the next instruction, "instruction", as fast as this device can, and pauses there, at the clock's edge (roadmap step 7.5; Debugger.plan).
+	static step_to(goal) {
+		if (!this.clock || this.status.errors.length || this.#clock_run) return;
+		if (Debugger.look(this.project, this.compiled).step) this.#run_to(0, goal);
+		else this.#toast("For this the circuit needs a step counter: a net named STEP that is 0 as an instruction begins.");
+	}
+
+	// Begins a run that ends after so many clocks, or at a goal.
+	static #run_to(count, goal) {
 		if ((!this.simulation && !this.#loading) || this.status.failure) this.#rebuild();
-		this.#clock_run = { count: count, target: null, begun: 0, started: performance.now(), seen: 0, waited: 0, max_step: 0 };
+		this.#clock_run = { count: count, goal: goal, first: null, begun: 0, started: performance.now(), seen: 0, waited: 0, max_step: 0 };
 		this.run();
 		setTimeout(() => this.#update_chrome(), this.#brief_run + 1);
 		this.#pump(performance.now());
@@ -1034,8 +1070,9 @@ class App {
 		this.#schedule_save();
 	}
 
-	// Clears the board, notes and breadboards included; while a block is open, its sheet alone. Undo brings it back.
+	// Clears the board, notes and breadboards included; while a block is open, its sheet alone. Undo brings it back. Whether it did.
 	static clear() {
+		if (Editor.refused()) return false;
 		Editor.remember();
 		this.document.parts = [];
 		this.document.wires = [];
@@ -1045,6 +1082,7 @@ class App {
 		this.document.jumpers = [];
 		Editor.selection = new Set();
 		this.changed("edit");
+		return true;
 	}
 
 	// Takes a block no instance uses out of the circuit (roadmap step 6.1), from the picker: one undo step.
@@ -1160,6 +1198,8 @@ class App {
 		MemoryView.forget();
 		GuideView.forget();
 		for (const id of Object.keys(this.#computer_views)) Surfaces.close(id);
+		LevelsView.changed();
+		DebuggerView.forget();
 		this.record = record;
 		this.project = read.document;
 		this.path = '';
@@ -1192,7 +1232,8 @@ class App {
 		clearTimeout(this.#test.timer);
 		Object.assign(this.#test, { part: null, levels: new Map(), result: null, problem: null, running: false, sequence: this.#test.sequence + 1, ran: null, editing: false });
 		Object.assign(this.#checking, { work: null, problems: new Map() });
-		const shows = this.document.sweep ? "sweep" : this.#probe_count ? "scope" : Computer.given(this.project, "program").text.trim() && this.document.settings.shown !== "breadboard" ? "program" : null;
+		const program = Computer.given(this.project, "program").text.trim() && this.document.settings.shown !== "breadboard";
+		const shows = this.document.sweep ? "sweep" : this.#probe_count ? "scope" : this.document.settings.debug ? "debugger" : program ? "program" : null;
 		if (shows) Surfaces.open(shows);
 		else {
 			Surfaces.close("scope");
@@ -1284,6 +1325,7 @@ class App {
 		this.#net_members = null;
 		this.#phases = new Map();
 		if (this.compiled) this.compiled = Circuit.at(this.compiled, path) || this.compiled;
+		if (Surfaces.is_open("levels")) LevelsView.refresh();
 	}
 
 	// Whether the open instance, or one around it, gives a part's value its own (roadmap step 6.1; Blocks.js, overrides).
@@ -1455,6 +1497,7 @@ class App {
 		this.#clock_run = null;
 		this.#clock_ran = null;
 		this.#find_clock();
+		this.#plan_debug(true);
 		Damage.reload();
 		Shafts.clear();
 		this.#set_scope_window();
@@ -1472,7 +1515,7 @@ class App {
 		this.#loaded = { options: JSON.stringify(circuit.settings.options), rate: circuit.settings.rate };
 		const limits = Circuit.limits(this.compiled, circuit);
 		this.#limits_text = JSON.stringify(limits);
-		Runner.load(this.compiled.netlist, circuit.settings.options, this.#max_step(), this.#probe_terms(), limits, JSON.parse(this.#clock_text));
+		Runner.load(this.compiled.netlist, circuit.settings.options, this.#max_step(), this.#probe_terms(), limits, JSON.parse(this.#clock_text), this.#debug.plan);
 		// A load forgets which memory is watched, and what was still to come of it.
 		this.#memory.waiting = 0;
 		this.#watch_memory(true);
@@ -1494,6 +1537,8 @@ class App {
 		if (text === this.#clock_text) return;
 		this.#clock_text = text;
 		this.#clock_ran = null;
+		// The trace is of the clocks that were counted before.
+		this.#debug.print = '';
 		if (this.#clock_run) this.pause();
 		if (!this.#loaded) return;
 		Runner.set_clock(JSON.parse(text));
@@ -1503,7 +1548,7 @@ class App {
 
 	// The state of a clock whose counting has just begun, as a snapshot has it (Simulation.js).
 	static #uncounted() {
-		return { level: null, count: 0, last: null, period: null, rested: false };
+		return { level: null, count: 0, last: null, period: null, rested: false, settled: { high: null, low: null } };
 	}
 
 	// Has the simulation watch the ratings (Circuit.limits) as they are now, when they changed or afresh, for a part that is new (Damage.js).
@@ -1549,6 +1594,7 @@ class App {
 			return;
 		}
 		this.#find_clock();
+		this.#plan_debug();
 		if (loaded.rate !== circuit.settings.rate) {
 			loaded.rate = circuit.settings.rate;
 			this.#pace = null;
@@ -2580,10 +2626,12 @@ class App {
 	}
 
 	/*
-		What these views have of the page (MemoryView.js, MicrocodeView.js, ProgramView.js): how it makes its elements; the project; live(), the words of the memory they show, or null;
+		What these views have of the page (MemoryView.js, MicrocodeView.js, ProgramView.js, LevelsView.js): how it makes its elements; the project; live(), the words of the memory they show, or null;
 		solved(), whether there is a circuit that runs, and started(), whether time has passed in it; watch(), after another memory was picked; write(keys, words, addresses), new words for a
 		memory, one undo step (#write_memory); remember() and noted(), before the first and after the last of the changes to the circuit's texts that are one undo step, with save() after each;
-		and reset(), to begin again and run. For the guided build (GuideView.js): open(name, circuit), as a new circuit; build(action), a change to the project that is one undo step, with everything in view after it; and
+		and reset(), to begin again and run. For the levels (LevelsView.js): sheet(), the one that is open; select(id), one thing on it; and edit(action), a change that is one undo step. For the debugger (DebuggerView.js): debug(), { look, columns, trace,
+		stopped }, what #debug has with what the circuit has (Debugger.look), and { simulation, clock, running, goal, energy }, the latest snapshot or null, whether a clock is counted, whether time passes, the goal of a step on its
+		way, and energy(), what the circuit's energy is made of and what its chips draw now (Energy.sources, Energy.drawn); change_debug(change), other breakpoints or watched names; and step(goal), a clock or on to a goal. For the guided build (GuideView.js): open(name, circuit), as a new circuit; build(action), a change to the project that is one undo step, with everything in view after it; and
 		work(work, going), a generator of jobs (Levels.test) that runs where the simulation does, for as long as going(done, total) says so: what it returns, or null.
 	*/
 	static #page() {
@@ -2596,6 +2644,23 @@ class App {
 			download: (blob, name) => this.#download(blob, name),
 			export_name: (what, kind) => this.#export_name(what, kind),
 			project: () => this.project,
+			sheet: () => this.document,
+			select: (id) => Editor.select([id]),
+			edit: (action) => {
+				Editor.remember();
+				action();
+				this.changed("edit");
+			},
+			debug: () => ({
+				look: Debugger.look(this.project, this.compiled), columns: this.#debug.columns, trace: this.#debug.trace, stopped: this.#debug.stopped,
+				simulation: this.simulation, clock: Boolean(this.clock), running: this.running, goal: this.#clock_run ? this.#clock_run.goal : null,
+				energy: () => {
+					const sources = Energy.sources(this.compiled);
+					return { sources: sources, drawn: Energy.drawn(sources, this.simulation ? this.simulation.voltages : []) };
+				}
+			}),
+			change_debug: (change) => this.#change_debug(change),
+			step: (goal) => goal === "clock" ? this.run_clocks(1) : this.step_to(goal),
 			live: () => this.#memory.live,
 			solved: () => Boolean(this.simulation),
 			started: () => Boolean(this.simulation && this.simulation.now > 0),
@@ -2718,6 +2783,81 @@ class App {
 		if (!this.running) this.#watch_memory(true);
 	}
 
+	/*
+		What the simulation notes at each clock and where it stops (roadmap step 7.5; Debugger.plan), after a compile or another setting, sent when it is another one than before. loading: it goes with the load that follows. A
+		circuit with a program, a microcode or a step counter is noted all the time, so that its past is there when the debugger opens; any other one while the debugger shows or a breakpoint is on.
+	*/
+	static #plan_debug(loading = false) {
+		const state = this.#debug;
+		const { debug = {} } = this.project.settings;
+		const look = Debugger.look(this.project, this.compiled);
+		let wanted = Boolean(this.project.computer) || look.step !== null || Surfaces.is_open("debugger");
+		for (const { off } of debug.breakpoints || []) wanted = wanted || !off;
+		const { plan, columns } = wanted && look.signals.length ? Debugger.plan(look, debug) : { plan: null, columns: [] };
+		const names = [];
+		for (const { signal, role } of columns) names.push(role + ' ' + signal.key);
+		const print = plan ? JSON.stringify(names) : "none";
+		const before = loading || !this.#request || !state.trace ? null : state.before || { id: state.id, trace: state.trace };
+		// Another circuit or another clock (#find_clock) begins a trace anew; another watched signal gives it another column, and other breakpoints and values leave it as it is.
+		if (loading || print !== state.print) {
+			const kept = !loading && state.trace && state.print && state.look === look;
+			Object.assign(state, { print: print, columns: columns, look: look, trace: !plan ? null : kept ? state.trace.with_columns(columns) : new Trace(look, columns) });
+		}
+		if (state.trace) state.trace.program = Trace.program(this.project, look);
+		if (loading) state.stopped = null;
+		const text = JSON.stringify(plan);
+		if (text === state.text && !loading) return;
+		Object.assign(state, { text: text, id: state.id + 1, before: before });
+		state.plan = plan ? Object.assign({ id: state.id }, plan) : null;
+		if (!loading && this.#loaded) Runner.set_debug(state.plan);
+	}
+
+	// Other breakpoints or watched names (Debugger.js, settings.debug): change({ breakpoints, watch }) makes them. They are no part of the circuit, so this is no undo step.
+	static #change_debug(change) {
+		const { settings } = this.project;
+		const { breakpoints = [], watch = [] } = settings.debug || {};
+		const debug = { breakpoints: structuredClone(breakpoints), watch: watch.slice() };
+		change(debug);
+		const tidy = Debugger.tidy(debug);
+		if (tidy) settings.debug = tidy;
+		else delete settings.debug;
+		this.#plan_debug();
+		this.changed("view");
+	}
+
+	// What the simulation noted since the last snapshot, and whether a breakpoint or a step's goal stopped it.
+	static #take_debug({ debug, now }) {
+		const state = this.#debug;
+		if (!state.trace) return;
+		const hits = [];
+		if (debug.id === state.id) {
+			state.trace.take(debug);
+			hits.push(...debug.hits);
+		}
+		else {
+			// It was on its way when the plan changed: its clocks are in the columns of the plan before, and those of its breakpoints count that are still there.
+			const { before } = state;
+			if (!before || before.id !== debug.id) return;
+			before.trace.take(debug);
+			if (before.trace !== state.trace) {
+				before.trace.program = state.trace.program;
+				state.trace = before.trace.with_columns(state.columns);
+			}
+			const points = new Set();
+			for (const { id } of state.plan ? state.plan.points : []) points.add(id);
+			for (const hit of debug.hits)
+				if (points.has(hit.id)) hits.push(hit);
+		}
+		state.before = null;
+		if (!hits.length) return;
+		this.pause();
+		const ids = [];
+		for (const { id } of hits)
+			if (id !== "microstep" && id !== "instruction") ids.push(id);
+		state.stopped = { ids: ids, words: Debugger.stopped(hits, now) };
+		if (ids.length && !Surfaces.shown("debugger")) this.#toast(state.stopped.words, "Debugger", () => this.#open_computer("debugger"));
+	}
+
 	// The panel's buttons, pressed while theirs is the memory that shows: marked in place, as the tests' (#mark_test_buttons).
 	static #mark_memory_buttons() {
 		const body = Surfaces.body("selection");
@@ -2769,9 +2909,11 @@ class App {
 		// step: the solver's last time step (#to_judge).
 		this.simulation = { now: message.now, step: message.now - before, stats: message.stats, voltages: message.voltages, measurements: message.measurements, logic: message.logic, clock: message.clock && request && request === this.#clock_request ? this.#uncounted() : message.clock };
 		if (message.memory) this.#take_memory(message.memory, false);
+		if (message.debug) this.#take_debug(message);
+		if (this.simulation.clock) LevelsView.note(this.simulation.clock);
 		// It was on its way when the probes changed.
 		if (!current) this.#start_analyzer(this.simulation);
-		this.#note_logic(message.logic);
+		this.#note_logic(message);
 		for (const node of this.#net_nodes) this.#voltage_peak = Math.max(this.#voltage_peak, Math.abs(message.voltages[node]));
 		if (message.command === "advance" && request !== this.#pending_request) {
 			this.#pending_values = false;
@@ -2813,9 +2955,12 @@ class App {
 		const run = this.#clock_run;
 		if (run) {
 			// A clock that is slower than the speed on the screen gets its points from its own period.
-			if (run.target === null) Object.assign(run, { target: simulation.clock.count + run.count, begun: simulation.now, seen: simulation.clock.count, max_step: Math.max(this.#max_step(), (this.#clock_period() || 0) / this.#points_per_second) });
+			const begins = run.first === null;
+			if (begins) Object.assign(run, { first: simulation.clock.count, begun: simulation.now, seen: simulation.clock.count, max_step: Math.max(this.#max_step(), (this.#clock_period() || 0) / this.#points_per_second) });
+			const target = run.goal ? null : run.first + run.count;
 			this.#request = { until: Infinity, sent: time };
-			Runner.advance(Infinity, this.#budgets[Runner.place], run.max_step, run.target);
+			// One clock is what was asked for, whatever a breakpoint says of it.
+			Runner.advance(Infinity, this.#budgets[Runner.place], run.max_step, target, run.count === 1 ? target : null, run.goal ? { id: run.goal, begins: begins } : null);
 			return;
 		}
 		if (!this.#pace) this.#pace = new Pace(this.document.settings.rate);
@@ -2829,9 +2974,9 @@ class App {
 	static #check_clock_run(request) {
 		const run = this.#clock_run;
 		const { now, clock } = this.simulation;
-		if (run.target === null || !clock || !request) return;
+		if (run.first === null || !clock || !request) return;
 		const time = performance.now();
-		if (clock.rested && clock.count >= run.target) {
+		if (!run.goal && clock.rested && clock.count >= run.first + run.count) {
 			this.#clock_ran = run.count > 1 && time - run.started > this.#brief_run ? { count: run.count, seconds: (time - run.started) / 1000 } : null;
 			this.pause();
 			return;
@@ -2863,7 +3008,7 @@ class App {
 		if (!this.running || !this.simulation) return null;
 		if (run) {
 			const seconds = (performance.now() - run.started) / 1000;
-			return run.target === null || seconds * 1000 < this.#brief_run ? null : (run.count - run.target + this.simulation.clock.count) / seconds;
+			return run.first === null || seconds * 1000 < this.#brief_run ? null : (this.simulation.clock.count - run.first) / seconds;
 		}
 		const period = this.#clock_period();
 		return period === null ? null : this.#speed() / period;
@@ -3001,12 +3146,14 @@ class App {
 		if (fresh) this.#render_status();
 	}
 
-	// Keeps what a snapshot of the gate-level engine tells (Simulation.js's logic), and draws the status pill again for something new.
-	static #note_logic(logic) {
+	// Keeps what a snapshot tells of the gate-level engine (Simulation.js's logic), and draws the status pill again for something new.
+	static #note_logic(snapshot) {
+		const { logic } = snapshot;
 		if (!logic) return;
 		const found = [];
 		for (const warning of logic.warnings) found.push([warning.part + ' ' + warning.rule + ' ' + warning.pin, { title: "Timing", message: LogicParts.warning_text(this.compiled.whole.simulated.get(warning.part), warning), elements: [warning.part] }]);
 		for (const id of logic.floating) found.push(["floats " + id, { title: "Floating input", message: "Nothing holds the wire at " + id + ", so it floats and the input reads X, never 0 or 1. Give it a pull-up or a pull-down resistor.", elements: [id] }]);
+		for (const { key, message, elements } of logic.conflicts.length ? Contention.told(this.compiled, logic.conflicts, snapshot) : []) found.push([key, { title: "Bus contention", message: message, elements: elements }]);
 		let fresh = false;
 		for (const [key, note] of found) {
 			if (this.#logic_notes.has(key)) continue;
@@ -3396,7 +3543,8 @@ class App {
 		else if (!this.#runs()) {
 			// The clocks so far, which one clock at a time counts on (roadmap step 7.2).
 			if (simulation.clock) time.push("clock " + simulation.clock.count);
-			time.push(this.#pending_values ? "paused: the change acts when it runs" : "paused");
+			const { stopped } = this.#debug;
+			time.push(this.#pending_values ? "paused: the change acts when it runs" : stopped && stopped.ids.length ? "at a breakpoint" : "paused");
 		}
 		let as_set = false;
 		if (simulation && this.#runs() && !this.status.failure && !this.status.errors.length) {
@@ -3406,7 +3554,7 @@ class App {
 			as_set = !behind && !run;
 			const speed = behind ? "reached " + Units.format(this.#speed(), "second", 2) + " per second" : Units.format(rate, "second") + " per second";
 			const real = this.#real_clock();
-			if (run) time.push("clock " + simulation.clock.count + " of " + (run.target === null ? simulation.clock.count + run.count : run.target));
+			if (run) time.push("clock " + simulation.clock.count + (run.goal ? '' : " of " + ((run.first === null ? simulation.clock.count : run.first) + run.count)));
 			// In a circuit with a clock its two speeds say more: how fast it is in the circuit, and here.
 			else if (real !== null) time.push("clock " + Units.format(1 / this.#clock_period(), "hertz", 3) + ", real " + Units.format(real, "hertz", behind ? 2 : 3));
 			else time.push(speed);
@@ -3513,17 +3661,20 @@ class App {
 
 	/*
 		Where the open sheet is (roadmap step 6.1), under the circuit's name while a block is open: a way back up, the circuit, then
-		each instance on the way with its block, each a button but the last, which says how many instances an edit changes.
+		each instance on the way with its block, each a button but the last, which says how many instances an edit changes. The last may be a gate, whose sheet only shows (step 7.6).
+		After it, whether what is on the sheet is not simulated, or runs as switches because of an instance around it or itself.
 	*/
 	static #render_path() {
 		const bar = this.#elements.sheet_path;
 		const trail = this.path ? Blocks.trail(this.project, this.path) || [] : [];
 		const last = trail.length ? trail[trail.length - 1] : null;
-		const count = last ? Blocks.copies(this.project, last.block.id) : 0;
+		const { fixed } = this.document;
+		const count = !last ? 0 : fixed ? 1 : Blocks.copies(this.project, last.block.id);
 		const steps = [];
 		for (const step of trail) steps.push([step.path, step.block.name]);
 		const idle = Boolean(last && this.compiled && this.compiled.idle);
-		const text = JSON.stringify([this.record ? this.record.name : '', steps, count, idle]);
+		const switched = last && !idle ? Levels.switched(this.project, this.path) : null;
+		const text = JSON.stringify([this.record ? this.record.name : '', steps, count, idle, switched]);
 		if (text === this.#path_text) return;
 		this.#path_text = text;
 		bar.replaceChildren();
@@ -3542,10 +3693,11 @@ class App {
 			};
 			step(this.record ? this.record.name : "Circuit", '');
 			for (const { path, part, block } of trail.slice(0, -1)) step(part.id + "  ·  " + block.name, path);
-			const about = count === 1 ? "One instance of this block is in the circuit" : count + " instances of this block are in the circuit: an edit here changes each of them";
+			const about = fixed ? "The tool draws a gate's transistors: they can be probed and copied, not changed" : count === 1 ? "One instance of this block is in the circuit" : count + " instances of this block are in the circuit: an edit here changes each of them";
 			bar.append(this.#make("span", { class: "open_sheet", "aria-current": "page", title: about }, [last.part.id + "  ·  " + last.block.name + (count > 1 ? "  ×" + count : '')]));
 			const whole = idle ? Levels.whole(this.project, this.path) : null;
 			if (idle) bar.append(this.#make("span", { class: "idle_sheet", title: whole ? whole.id + " runs " + whole.as + ", in place of these parts" : "These parts are not simulated" }, ["not simulated"]));
+			if (switched) bar.append(this.#make("span", { class: "idle_sheet", title: switched.id + " runs as switches, " + (switched.cells && !fixed ? "each gate in it as its circuit of transistors" : "each of its transistors one that conducts or not") }, ["as switches"]));
 		}
 		Surfaces.layout();
 	}
@@ -3780,10 +3932,13 @@ class App {
 		} });
 		for (const [id, view] of Object.entries(this.#computer_views))
 			Surfaces.define(id, { place: "bottom", label: () => view.title(), escape: false, roomy: id !== "memory", render: (body, surface) => {
+				// What the debugger shows is noted from now on at the latest (#plan_debug).
+				if (id === "debugger") this.#plan_debug();
 				view.render(body, surface);
 				this.#watch_memory();
 			}, closed: () => {
 				this.#watch_memory();
+				if (id === "debugger") this.#plan_debug();
 				this.#update_chrome();
 				this.#mark_memory_buttons();
 			} });
@@ -4225,6 +4380,8 @@ class App {
 		row("memory", "Memory", () => this.#open_computer("memory"));
 		row("microcode", "Microcode", () => this.#open_computer("microcode"));
 		row("program", "Program", () => this.#open_computer("program"));
+		row("levels", "Levels", () => this.#open_computer("levels"));
+		row("debugger", "Debugger", () => this.#open_computer("debugger"));
 		row("guide", "Build a computer", () => {
 			Surfaces.open("guide", { focus: true });
 			this.#update_chrome();
@@ -4235,8 +4392,7 @@ class App {
 		row("code", "Format for AI…", () => this.open_format());
 		rule();
 		row("trash", "Clear the board", () => {
-			this.clear();
-			this.#toast("Cleared the board.", "Undo", () => Editor.undo());
+			if (this.clear()) this.#toast("Cleared the board.", "Undo", () => Editor.undo());
 		}).classList.add("danger");
 		rule();
 		const home = this.#make('a', { class: "menu_row", href: "../../index.html" }, []);
@@ -4276,19 +4432,23 @@ class App {
 		let turns = placed;
 		for (const list of [this.document.boards, this.document.jumpers])
 			for (const item of list) turns = turns || Editor.selection.has(item.id);
-		// Blocks (roadmap step 6.1): of parts, one is made; a single instance opens.
+		// Blocks (roadmap step 6.1): of parts, one is made; a single instance opens, and so does a gate (step 7.6), whose sheet only shows.
 		let single = null;
 		let carries = false;
 		for (const part of parts && !on_bench ? this.document.parts : []) {
 			if (!Editor.selection.has(part.id)) continue;
-			single = Editor.selection.size === 1 && Blocks.is(part) ? part : single;
+			single = Editor.selection.size === 1 && Editor.opens(part) ? part : single;
 			carries = carries || !Parts.types[part.type].marker;
 		}
+		const { fixed } = this.document;
+		let removable = !fixed;
+		for (const { id } of this.document.probes) removable = removable || Editor.selection.has(id);
 		elements.action_open.hidden = !single;
-		elements.action_block.hidden = !carries || Boolean(single) || Editor.selection.size < 2;
-		elements.action_rotate.hidden = on_bench ? !turns : !parts;
-		elements.action_flip_x.hidden = on_bench || !parts;
-		elements.action_flip_y.hidden = on_bench || !parts;
+		elements.action_block.hidden = fixed || !carries || Boolean(single) || Editor.selection.size < 2;
+		elements.action_rotate.hidden = fixed || (on_bench ? !turns : !parts);
+		elements.action_flip_x.hidden = fixed || on_bench || !parts;
+		elements.action_flip_y.hidden = fixed || on_bench || !parts;
+		elements.action_delete.hidden = !removable;
 		elements.action_turn.hidden = !on_bench || !turns;
 		elements.action_off.hidden = !on_bench || !placed;
 		bar.hidden = false;
@@ -5055,6 +5215,7 @@ class App {
 		if (clock) settings.clock = clock;
 		else delete settings.clock;
 		this.#find_clock();
+		this.#plan_debug();
 		this.changed("view");
 	}
 
@@ -5086,14 +5247,16 @@ class App {
 			const logic = (label, read) => {
 				const output = this.#make("output", {}, ['–']);
 				rows.append(this.#make("span", {}, [label]), output);
-				this.#live_fields.push({ element: output, read: () => this.simulation && this.simulation.logic ? read(this.simulation.logic.stats) : '–' });
+				this.#live_fields.push({ element: output, read: () => this.simulation && this.simulation.logic ? read(this.simulation.logic) : '–' });
 			};
-			logic("Logic events", (counts) => String(counts.events));
-			logic("Gates worked out", (counts) => String(counts.evaluations));
-			logic("Pulses stopped", (counts) => String(counts.swallowed));
+			logic("Logic events", ({ stats: counts }) => String(counts.events));
+			logic("Gates worked out", ({ stats: counts }) => String(counts.evaluations));
+			logic("Pulses stopped", ({ stats: counts }) => String(counts.swallowed));
+			// Roadmap step 7.5: those that stay are warned of (#note_logic).
+			logic("Outputs overlapped", ({ overlaps }) => overlaps.count + (overlaps.count ? ", up to " + Units.readout(overlaps.longest, "second", 3) : ''));
 		}
 		section.append(rows);
-		section.append(this.#make('p', { class: "about" }, ["Counted from the operating point; Reset starts again. Unknowns: the size of the matrix. Nonzeros: its entries. Fill-ins: the entries its LU factors add, kept few by the ordering. Blocks: the parts of its block triangular form, each factored on its own. Pivoting: the LU factorizations that chose their pivots, of all of them; the others reused the last pivots, which must still be large enough. Time points: accepted, and those rejected for their truncation error. Iterations: Newton-Raphson iterations; each loads the equations, and each but the one that finds them converged also factors and solves them. Failed: the solves that did not converge. Per point: the solving time per accepted time point on this device, the operating point included." + (this.compiled && this.compiled.netlist && this.compiled.netlist.logic ? " Logic events: wires whose value changed. Gates worked out: once for each change of an input. Pulses stopped: those shorter than the delay of the gate they came to." : '')]));
+		section.append(this.#make('p', { class: "about" }, ["Counted from the operating point; Reset starts again. Unknowns: the size of the matrix. Nonzeros: its entries. Fill-ins: the entries its LU factors add, kept few by the ordering. Blocks: the parts of its block triangular form, each factored on its own. Pivoting: the LU factorizations that chose their pivots, of all of them; the others reused the last pivots, which must still be large enough. Time points: accepted, and those rejected for their truncation error. Iterations: Newton-Raphson iterations; each loads the equations, and each but the one that finds them converged also factors and solves them. Failed: the solves that did not converge. Per point: the solving time per accepted time point on this device, the operating point included." + (this.compiled && this.compiled.netlist && this.compiled.netlist.logic ? " Logic events: wires whose value changed. Gates worked out: once for each change of an input. Pulses stopped: those shorter than the delay of the gate they came to. Outputs overlapped: how often an output had not let go of its wire yet when another drove it the other way, and how long at most. A few nanoseconds are usual when a bus changes hands; what stays is bus contention, which the status says." : '')]));
 		return section;
 	}
 
@@ -5301,12 +5464,20 @@ class App {
 		return this.#make("section", {}, [head, this.#make("div", { class: "row" }, [button]), box]);
 	}
 
+	// Sets an instance, or a gate, to one of its levels (Levels.set): one undo step.
+	static #set_level(part, block, key) {
+		Editor.remember();
+		Levels.set(part, block, key);
+		this.changed("edit");
+	}
+
 	/*
-		The level an instance is simulated at (roadmap step 6.7; Panel.js), a button for each, one undo step: one above the drawn circuit works once its check has
-		passed. Then how each check stands, in full behind its ⓘ, and the button that makes them, which is the one that stops while they are made (#check_levels).
+		The level an instance, or a gate, is simulated at (roadmap steps 6.7 and 7.6; Panel.js), a button for each, one undo step: one above the drawn circuit works once its check has
+		passed. Then what it is as switches, for a gate with a button that opens its transistors; how each check stands, in full behind its ⓘ; and the button that makes them, which is the one
+		that stops while they are made (#check_levels).
 	*/
 	static #render_level(section) {
-		const { part, block, choices, checks } = section;
+		const { part, block, choices, checks, lines } = section;
 		const { head, box } = this.#section_head(section.heading, section.info);
 		const row = this.#make("div", { class: "row", role: "group", "aria-label": section.heading }, []);
 		for (const { key, label, on, ready } of choices) {
@@ -5314,14 +5485,13 @@ class App {
 			button.classList.toggle("on", on);
 			button.disabled = !ready && !on;
 			button.addEventListener("click", () => {
-				if (on) return;
-				Editor.remember();
-				Levels.set(part, block, key);
-				this.changed("edit");
+				if (!on) this.#set_level(part, block, key);
 			});
 			row.append(button);
 		}
 		const element = this.#make("section", {}, [head, row]);
+		if (!block) element.append(this.#make("div", { class: "row" }, [this.#button("Open its transistors", () => this.open_sheet(Blocks.full(this.path, part.id)), "Its circuit of transistors, to look at: also a double tap on it, or Enter")]));
+		for (const line of lines) element.append(this.#make('p', { class: "about" }, [line]));
 		let missing = false;
 		let any = false;
 		for (const { key, label, state, text, info } of checks) {

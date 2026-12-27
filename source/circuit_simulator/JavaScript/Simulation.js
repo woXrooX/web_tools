@@ -3,13 +3,14 @@
 	worker can start, on the page (Runner.js), so both give the same results, bit for bit. It never touches the DOM.
 
 	It holds an Engine and answers commands, each a plain object with a type and the generation it belongs to:
-	load { netlist, options, max_step, probes, limits, clock }: builds the engine, solves the DC operating point and readies the transient. clock: as the command clock gives it. limits: the ratings to watch (roadmap step 5.3), as Circuit.limits gives them, or none. probes: [{ id, terms }], what each probe reads as Circuit.probe_terms gives it (roadmap step 3.1): a sum of node voltages and elements' currents or powers with signs, empty for a probe that reads nothing; or { id, bits }, the bits of a net of logic or of a bus, whose value it reads (roadmap step 6.3). A probe given as { id, node } reads that node's voltage, or nothing for node -1.
-	advance { until, budget, max_step, clocks }: solves forward until circuit time reaches until (the last time point may pass it), or until budget milliseconds of this thread's time have passed, checked before each time point, so one long time point can overrun it. Where it stops never changes the time points (Engine.advance). max_step: the largest time step from here on, where it is another one. clocks: a run of a number of clocks (roadmap step 7.2): it ends once so many edges of the clock have been counted, landing on the end that #set_stop finds, and changes that still wait then act there.
+	load { netlist, options, max_step, probes, limits, clock, debug }: builds the engine, solves the DC operating point and readies the transient. clock: as the command clock gives it; debug: the plan of the command debug. limits: the ratings to watch (roadmap step 5.3), as Circuit.limits gives them, or none. probes: [{ id, terms }], what each probe reads as Circuit.probe_terms gives it (roadmap step 3.1): a sum of node voltages and elements' currents or powers with signs, empty for a probe that reads nothing; or { id, bits }, the bits of a net of logic or of a bus, whose value it reads (roadmap step 6.3). A probe given as { id, node } reads that node's voltage, or nothing for node -1.
+	advance { until, budget, max_step, clocks, pass, goal }: solves forward until circuit time reaches until (the last time point may pass it), or until budget milliseconds of this thread's time have passed, checked before each time point, so one long time point can overrun it. Where it stops never changes the time points (Engine.advance). max_step: the largest time step from here on, where it is another one. clocks: a run of a number of clocks (roadmap step 7.2): it ends once so many edges of the clock have been counted, landing on the end that #set_stop finds, and changes that still wait then act there. It also ends where a breakpoint stops it (debug), and the next advance goes on from there; pass: the count of an edge at which none does, as the one that a single step takes, or null; goal: { id, begins }, a goal of the plan that the run ends at as well, as the next instruction, and whether it begins now, or null.
 	switch { id, closed, waits }: a switch moves, a breakpoint: at the present circuit time or, where it waits, at the time that the next advance asks for, exactly, unless that takes the solver too long (#waiting).
 	values { changes, waits }: elements take new values, a breakpoint at the same moment (roadmap step 2.6): changes as Engine.changes gives them, applied by Engine.set_values.
 	probes { probes }: the probed nodes changed; from now on every accepted point records these.
 	clock { source }: which clock's edges are counted from now on (roadmap step 7.2), as Clocks.source gives one, or null for none: { edge, bit } or { edge, terms, supply, low, high }. edge: 1 to count its rises, 0 its falls. bit: a net of logic or one with a voltage, as Bridges.bit reads it. terms: a voltage, a sum as a probe's; it is 1 from high and 0 up to low, parts of the voltage that supply sums up, or volts where supply is null. Between the two it is what it was.
 	memory { lanes }: the memory to watch from now on (roadmap step 7.3), or null for none: [{ id, name }], the blocks that hold it, by their ids in the netlist, and the name that it has in each one's behavior. It is answered with { type: "memory", generation, memory }, memory as in a snapshot, with every word; so the same one again asks for all of them.
+	debug { plan }: the breakpoints and what the trace notes from now on (roadmap step 7.5), as Debugger.plan gives them (Breakpoints.js), or null for none.
 	limits { limits }: other ratings to watch, or the same ones again after a damaged part was replaced: each starts afresh from the next time point (#watch), after the changes that wait.
 	sweep { id, plan }, measure { id, plan } and timing { id, plan }: a DC sweep (roadmap step 3.3, Sweep.run), a gate's
 	measurements (roadmap step 6.2, GateTest.measure) and one step of making its timing tables (roadmap step 6.4,
@@ -21,13 +22,14 @@
 	load and advance answer with a snapshot, memory with what is in it, validate with its results, the others with nothing.
 
 	A snapshot is plain data, cheap to send between threads, since its arrays are transferred rather than copied:
-	{ type: "snapshot", generation, command, now, failure, voltages, measurements, logic, clock, memory, sample_times, sample_values, probe_ids, changes, passed, stats }.
+	{ type: "snapshot", generation, command, now, failure, voltages, measurements, logic, clock, memory, debug, sample_times, sample_values, probe_ids, changes, passed, stats }.
 	now: circuit time, in seconds. failure: null, or the engine's { ok: false, message, unknown, time } once it has stopped; then voltages and measurements are empty, but the points solved before the failure are still sent.
 	voltages: Float64Array, the voltage of every node, ground (node 0) first.
 	measurements: Float64Array, three numbers per netlist element, in netlist order: its voltage, current and power (Devices.js); then one more per element, in the same order: second, what an element measures beside those (measure in Devices.js, Motors.js and Drivers.js), as the current into a transistor's base (roadmap step 4.3) or a rotor's speed (step 4.9), 0 for one with nothing more.
-	logic: null, or, for a circuit with gate-level parts (roadmap step 6.3), { nets, warnings, floating, stats }: nets, Uint8Array, the value of every logic net (Logic.values); warnings, the timing rules broken since the last snapshot (Logic.warnings); floating, the bridges' ids whose wire nothing holds (Bridges.js); stats, Logic.stats.
-	clock: null, or { level, count, last, period, rested }: the clock's level, 1, 0 or null for one that is not known; the edges counted since the operating point, or since the clock was chosen, but for one at now itself, which has done nothing yet and is counted from the next snapshot on; the time of the last one and the time between the last two, in seconds, each null before there is one; rested, whether a run of a number of clocks has ended.
+	logic: null, or, for a circuit with gate-level parts (roadmap step 6.3), { nets, warnings, floating, conflicts, overlaps, stats }: nets, Uint8Array, the value of every logic net (Logic.values); warnings, the timing rules broken since the last snapshot (Logic.warnings); floating, the bridges' ids whose wire nothing holds (Bridges.js); conflicts, where two outputs drive one wire against each other (roadmap step 7.5), those that are new or over since the last snapshot (Logic.take_conflicts), and overlaps, how often two did so for a moment as one took over from the other, { count, longest }; stats, Logic.stats.
+	clock: null, or { level, count, last, period, rested, settled }: the clock's level, 1, 0 or null for one that is not known; the edges counted since the operating point, or since the clock was chosen, but for one at now itself, which has done nothing yet and is counted from the next snapshot on; the time of the last one and the time between the last two, in seconds, each null before there is one; rested, whether a run of a number of clocks has come to its end; settled, how long the logic took at most until nothing changed any more after the clock rose and after it fell, { high, low } (Logic.follow, roadmap step 7.6): in seconds, Infinity where it did not come to rest before the next edge began, null where that was never measured, as in a circuit without logic.
 	memory: null, or the watched memory, for each of its lanes { whole, values, unknowns, written, read, reading }: written, read and reading, the addresses that something was written to and that were read since the last snapshot, and those that are being read (Logic.take_memory); values and unknowns, the bits that are 1 and those that nobody knows, of every word where whole is true, else of those in written, in its order.
+	debug: null, or, with a plan, { id, rows, writes, holders, now, hits }: what the trace noted at each counted edge since the last snapshot (Breakpoints.take), and the breakpoints, or the goal, that stopped the run at now, [{ id, time, count }], count that of the clock's last edge, which is the one at now where it came at that time.
 	sample_times and sample_values: every accepted time point since the last snapshot, each with what every probe reads, in probe_ids order (NaN for a probe that reads nothing): the sum of its terms, in order, as Circuit.probe_value adds them from a snapshot, so the two agree to the bit. A probe of logic reads 0, 1, or 0.5 while it is neither, and a bus its number, NaN while a bit is neither. Its changes have points of their own, two each: the old value one picosecond before, and the new one at the change's exact time; there the other probes are on the line between the analog engine's points.
 	changes: every change of the logic that the probes read since the last snapshot (roadmap step 6.8, Signals.js), and first the value each bit had to begin with, as four lists of one length: times, in seconds, as the logic gave them, which may be a little past now; probes, places in probe_ids; bits, a bus's bit from 0, the least significant; values, places in Logic.values.
 	passed: the ratings passed since the last snapshot (roadmap step 5.3), each once: [{ part, index, value, time, steady }], part and index as in limits, value what was reached, or its average over the rating's window, steady when it was so at the operating point.
@@ -88,10 +90,15 @@ class Simulation {
 	/*
 		The clock that is counted (roadmap step 7.2), or null: { source, level, count, start, last, other, period, rest, least }: source and level, count, last and period as
 		in the header; start, when the counting began; other, when it last went the other way; rest, how long it had been so before the last counted edge, or, with least, how long at
-		the least, as it was so when the counting began. And the count at which the present run ends, or null for a run that does not end at one.
+		the least, as it was so when the counting began; settled, as in the header, and phases, the same of its last rise and its last fall alone. And the count at which the present run ends, or null for a run that does not end at one.
 	*/
 	#clock = null;
 	#target = null;
+	// The breakpoints and the trace (roadmap step 7.5, Breakpoints.js), or null; the count of the edge at which none stops the present run, or null; when one stopped it, or null; and those that did, for the next snapshot.
+	#breakpoints = null;
+	#pass = null;
+	#stopped = null;
+	#hits = [];
 	// The ratings watched (roadmap step 5.3), each with its state (#armed), and those passed since the last snapshot.
 	#limits = [];
 	#passed = [];
@@ -121,6 +128,10 @@ class Simulation {
 		}
 		if (command.type === "clock") {
 			this.#follow(command.source);
+			return null;
+		}
+		if (command.type === "debug") {
+			this.#debug(command.plan, false);
 			return null;
 		}
 		if (command.type === "memory") {
@@ -160,6 +171,7 @@ class Simulation {
 			this.#passed = [];
 			this.#clock = null;
 			this.#memory = null;
+			this.#breakpoints = null;
 			return null;
 		}
 		throw new Error("Unknown command: " + command.type + '.');
@@ -176,6 +188,9 @@ class Simulation {
 		this.#clock = null;
 		this.#target = null;
 		this.#memory = null;
+		this.#breakpoints = null;
+		this.#stopped = null;
+		this.#hits = [];
 		this.failure = null;
 		this.engine = null;
 		const started = performance.now();
@@ -188,14 +203,20 @@ class Simulation {
 		if (result.ok) engine.start_transient(command.max_step);
 		else this.failure = result;
 		this.#follow(command.clock || null);
+		this.#debug(command.debug || null, true);
 		this.#compute_ms += performance.now() - started;
 	}
 
-	#advance({ until, budget, max_step = null, clocks = null }) {
+	#advance({ until, budget, max_step = null, clocks = null, pass = null, goal = null }) {
 		const { engine } = this;
 		if (!engine || this.failure) return;
 		const started = performance.now();
 		if (max_step !== null && max_step !== engine.max_step) engine.set_max_step(max_step);
+		// Where a breakpoint stopped the run before, this one goes on.
+		this.#stopped = null;
+		if (engine.coupling) engine.coupling.logic.held = false;
+		this.#pass = pass;
+		if (this.#breakpoints) this.#breakpoints.aim(goal ? goal.id : null, Boolean(goal && goal.begins));
 		this.#target = clocks;
 		this.#set_stop();
 		this.#set_times(until, budget);
@@ -257,9 +278,9 @@ class Simulation {
 		this.#clock = null;
 		if (!engine || this.failure) return;
 		const net = source && source.bit && source.bit.node < 0 ? source.bit.net : -1;
-		if (engine.coupling) engine.coupling.logic.follow(net, (tick, value) => this.#clocked(tick / Logic.ticks, Simulation.#known(value)));
+		if (engine.coupling) engine.coupling.logic.follow(net, (tick, value, rested) => this.#clocked(tick / Logic.ticks, Simulation.#known(value), rested));
 		if (!source) return;
-		this.#clock = { source: source, followed: net >= 0, level: null, count: 0, start: engine.now, last: null, other: null, period: null, rest: null, least: false };
+		this.#clock = { source: source, followed: net >= 0, level: null, count: 0, start: engine.now, last: null, other: null, period: null, rest: null, least: false, settled: { high: null, low: null }, phases: { high: null, low: null } };
 		this.#clock.level = this.#clock_level();
 	}
 
@@ -275,22 +296,29 @@ class Simulation {
 		return volts >= high * whole ? 1 : volts <= low * whole ? 0 : null;
 	}
 
-	// The clock is at a level from a time on: an edge, where it was at the other one before.
-	#clocked(time, level) {
+	// The clock is at a level from a time on: an edge, where it was at the other one before. rested: how long the logic took to come to rest after the last one, in ticks, or null (Logic.follow). Whether a breakpoint stops the run there.
+	#clocked(time, level, rested = null) {
 		const clock = this.#clock;
-		if (level === null || level === clock.level) return;
+		if (level === null || level === clock.level) return false;
 		const edge = clock.level !== null;
 		clock.level = level;
-		if (!edge) return;
+		if (!edge) return false;
+		const phase = level ? "low" : "high";
+		clock.phases[phase] = rested === null ? null : rested / Logic.ticks;
+		if (rested !== null) clock.settled[phase] = Math.max(clock.settled[phase], rested / Logic.ticks);
 		if (level === clock.source.edge) {
 			clock.count++;
 			clock.rest = time - (clock.other === null ? clock.start : clock.other);
 			clock.least = clock.other === null && clock.start > 0;
 			if (clock.last !== null) clock.period = time - clock.last;
 			clock.last = time;
+			// Nothing has followed from the edge yet: what it is about to take is still there.
+			const hits = this.#breakpoints ? this.#breakpoints.edge(time, clock.count, clock.phases, this.engine.coupling ? this.engine.coupling.logic.energy : null) : null;
+			if (clock.count !== this.#pass) this.#halt(hits, time);
 		}
 		else clock.other = time;
 		this.#set_stop();
+		return this.#stopped !== null;
 	}
 
 	/*
@@ -305,6 +333,10 @@ class Simulation {
 		const clock = this.#clock;
 		engine.stop = Infinity;
 		if (engine.coupling) engine.coupling.logic.halts = false;
+		if (this.#stopped !== null) {
+			engine.stop = this.#stopped;
+			return;
+		}
 		if (this.#target === null || !clock) return;
 		const { count, last, other, rest, least } = clock;
 		if (engine.coupling) engine.coupling.logic.halts = count >= this.#target - 1;
@@ -313,7 +345,30 @@ class Simulation {
 	}
 
 	get #rested() {
-		return this.engine.now >= this.engine.stop;
+		return this.#stopped === null && this.engine.now >= this.engine.stop;
+	}
+
+	// ---- breakpoints and the trace (roadmap step 7.5) ----
+
+	// These breakpoints and this trace from now on, or none. begins: whether the simulation does so, too.
+	#debug(plan, begins) {
+		const { engine } = this;
+		this.#breakpoints = null;
+		if (!engine || this.failure) return;
+		const logic = engine.coupling ? engine.coupling.logic : null;
+		if (plan) this.#breakpoints = new Breakpoints(plan, engine, begins);
+		else if (logic) logic.forget_notes();
+		if (logic) logic.guard(plan ? this.#breakpoints.nets : [], (tick) => this.#halt(this.#breakpoints.moment(), tick / Logic.ticks));
+	}
+
+	// Ends the run at a time where breakpoints became true, by their ids, or null for none: nothing that follows happens before the next one. Whether it does.
+	#halt(ids, time) {
+		if (!ids) return false;
+		for (const id of ids) this.#hits.push({ id: id, time: time, count: this.#clock ? this.#clock.count : null });
+		this.#stopped = time;
+		if (this.engine.coupling) this.engine.coupling.logic.held = true;
+		this.#set_stop();
+		return true;
 	}
 
 	// ---- the memory (roadmap step 7.3) ----
@@ -454,6 +509,7 @@ class Simulation {
 		this.#times.push(time);
 		for (const value of values) this.#values.push(value);
 		if (this.#limits.length) this.#watch(time, measured);
+		if (this.#breakpoints) this.#halt(this.#breakpoints.sample(), time);
 		if (this.#clock && !this.#clock.followed) this.#clocked(time, this.#clock_level());
 	}
 
@@ -527,10 +583,10 @@ class Simulation {
 			for (const input of engine.coupling.inputs)
 				if (input.floating) floating.push(input.id);
 			const gates = engine.coupling.logic;
-			logic = { nets: Uint8Array.from(gates.nets), warnings: gates.take_warnings(), floating: floating, stats: Object.assign({}, gates.stats) };
+			logic = { nets: Uint8Array.from(gates.nets), warnings: gates.take_warnings(), floating: floating, conflicts: gates.take_conflicts(), overlaps: Object.assign({}, gates.overlaps), stats: Object.assign({}, gates.stats) };
 		}
 		const counted = solved ? this.#clock : null;
-		const clock = counted ? { level: counted.level, count: counted.last === engine.now ? counted.count - 1 : counted.count, last: counted.last, period: counted.period, rested: this.#rested } : null;
+		const clock = counted ? { level: counted.level, count: counted.last === engine.now ? counted.count - 1 : counted.count, last: counted.last, period: counted.period, rested: this.#rested, settled: { high: counted.settled.high, low: counted.settled.low } } : null;
 		const sample_times = Float64Array.from(this.#times);
 		const sample_values = Float64Array.from(this.#values);
 		this.#times = [];
@@ -542,10 +598,13 @@ class Simulation {
 		const probe_ids = [];
 		for (const probe of this.#probes) probe_ids.push(probe.id);
 		const memory = this.#words(false);
-		const message = { type: "snapshot", generation: command.generation, command: command.type, now: engine ? engine.now : 0, failure: this.failure, voltages: voltages, measurements: measurements, logic: logic, clock: clock, memory: memory, sample_times: sample_times, sample_values: sample_values, probe_ids: probe_ids, changes: changes, passed: this.#passed, stats: stats };
+		const debug = solved && this.#breakpoints ? Object.assign(this.#breakpoints.take(), { hits: this.#hits }) : null;
+		this.#hits = [];
+		const message = { type: "snapshot", generation: command.generation, command: command.type, now: engine ? engine.now : 0, failure: this.failure, voltages: voltages, measurements: measurements, logic: logic, clock: clock, memory: memory, debug: debug, sample_times: sample_times, sample_values: sample_values, probe_ids: probe_ids, changes: changes, passed: this.#passed, stats: stats };
 		this.#passed = [];
 		const transfer = [voltages.buffer, measurements.buffer, sample_times.buffer, sample_values.buffer, changes.times.buffer, changes.probes.buffer, changes.bits.buffer, changes.values.buffer];
 		if (logic) transfer.push(logic.nets.buffer);
+		if (debug) transfer.push(debug.rows.buffer, debug.writes.buffer);
 		transfer.push(...Simulation.#buffers(memory));
 		return { message: message, transfer: transfer };
 	}

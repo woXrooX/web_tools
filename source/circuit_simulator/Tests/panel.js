@@ -46,6 +46,7 @@ function tests(lookup) {
 	const breadboard = lookup("Breadboard");
 	const packages = lookup("Packages");
 	const blocks = lookup("Blocks");
+	const cells = lookup("GateCells");
 	const check = (label, passed, value, limit) => ({ label: label, value: value, limit: limit, unit: "none", passed: passed });
 	const same = (label, value, expected) => check(label, value === expected, value, expected);
 
@@ -135,7 +136,7 @@ function tests(lookup) {
 			id: "panel_order",
 			group: "Panel",
 			title: "The panel's order: readings first, the fold last",
-			about: "For every part type, a wire, a probe, a note and several items: its live readings first (above them only the place where a damaged part says why, step 5.3), numbers before the nets they are of, then its values (a net label's name, a note's text), its probes (since step 3.1: a part's voltage, current and power; a wire's voltage), what can replace it, and last its model, level, valid range and sources, folded. A part's readings are the measure tool's (Parts.live_rows). Ground carries no current, so it has no readings, as before, and markers no probes. The title names the part and its type, or the probe's kind.",
+			about: "For every part type, a wire, a probe, a note and several items: its live readings first (above them only the place where a damaged part says why, step 5.3), numbers before the nets they are of, then its values (a net label's name, a note's text), its probes (since step 3.1: a part's voltage, current and power; a wire's voltage), what a gate runs as (since step 7.6), what can replace it, and last its model, level, valid range and sources, folded. A part's readings are the measure tool's (Parts.live_rows). Ground carries no current, so it has no readings, as before, and markers no probes. The title names the part and its type, or the probe's kind.",
 			run: () => {
 				const checks = [];
 				for (const type of parts.order) {
@@ -143,7 +144,7 @@ function tests(lookup) {
 					const document = board([type]);
 					const part = document.parts[0];
 					const sections = describe(document, [part.id]);
-					const expected = definition.named ? "live, name, " + (definition.values.length ? "values, " : '') + "replace, fold" : definition.marker ? "replace, fold" : ["damage", "live"].concat(definition.values.length || definition.state ? ["values"] : [], ["probes"], definition.terminals.length === 2 && !definition.expression ? ["trace"] : [], library.replacements(type).length ? ["replace"] : [], ["fold"]).join(", ");
+					const expected = definition.named ? "live, name, " + (definition.values.length ? "values, " : '') + "replace, fold" : definition.marker ? "replace, fold" : ["damage", "live"].concat(definition.values.length || definition.state ? ["values"] : [], ["probes"], definition.terminals.length === 2 && !definition.expression ? ["trace"] : [], cells.has(part) ? ["level"] : [], library.replacements(type).length ? ["replace"] : [], ["fold"]).join(", ");
 					const live = sections.find((section) => section.kind === "live");
 					const rows = live ? live.rows.map((row) => row.label).join(", ") : "none";
 					const expected_rows = definition.named ? "Voltage, Net, Parts on it" : definition.marker ? "none" : parts.live_rows(part).map((row) => row.label).concat(["Nets"]).join(", ");
@@ -375,7 +376,9 @@ function tests(lookup) {
 				};
 				const expected = { cmos_transmission: "Transistors*, Switches, Gate level!", rtl_nor: "Transistors*, Gate level", dtl_nand: "Transistors*, Gate level", "74f189": "Behavior*", "28c16": "Behavior*", sram_cell: "Transistors*, Switches, Gate level!", clock_module: "As drawn*, Gate level!" };
 				for (const id of ["cmos_full_adder", "cmos_d_latch", "cmos_d_flipflop"]) expected[id] = "Transistors*, Switches, Gate level!, Behavior";
-				const modules = lookup("Modules").types().concat(lookup("ComputerModules").types());
+				// The computer's modules are drawn with chips that run from their behavior, and their gate level is the gates in those.
+				const of_chips = lookup("ComputerModules").types();
+				const modules = lookup("Modules").types().concat(of_chips);
 				let chips = 0;
 				const wrong = [];
 				for (const type of blocks.library_types()) {
@@ -384,7 +387,7 @@ function tests(lookup) {
 					const block = blocks.of(document, part);
 					const sections = by_kind(document, part);
 					const chip = Boolean(block.package);
-					const wanted = expected[blocks.library(type).id] || (chip ? "Gates, Behavior*" : modules.includes(type) ? "Gates*, Behavior" : "Transistors*, Switches, Gate level");
+					const wanted = expected[blocks.library(type).id] || (chip ? "Gates, Switches, Behavior*" : of_chips.includes(type) ? "As drawn*, Switches, Gate level, Behavior" : modules.includes(type) ? "Gates*, Switches, Behavior" : "Transistors*, Switches, Gate level");
 					if (levels(sections) !== wanted) wrong.push(block.name + " runs as " + levels(sections) + ", not " + wanted);
 					if (chip) {
 						chips++;

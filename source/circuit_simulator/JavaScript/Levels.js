@@ -4,8 +4,10 @@
 
 	The levels (list), by an instance's level (Circuit.js, the format):
 	- none, or "drawn": as drawn, every part inside as what it is, transistors by the analog engine and gate-level parts by theirs.
-	- "switch": its MOS transistors as switches (SwitchBlocks.js).
-	- "gate": one part that runs from the timing tables measured on it (GateBlocks.js).
+	- "switch": its MOS transistors as switches (SwitchBlocks.js); a block of gates alone, each gate as its cell of transistors (roadmap step 7.6, GateCells.js). A gate
+	  can have this level by itself too.
+	- "gate": one part that runs from the timing tables measured on it (GateBlocks.js); a block of gates alone, each chip in it as its gates, where it would run from its
+	  behavior (SwitchBlocks.as_gates, roadmap step 7.6).
 	- "behavior": one part that runs from a description of what it does (Behavior.js).
 	of says which of them a block has, and why it cannot run at one. A new instance starts at its block's own level, where the block
 	says one: a chip of the library at its behavior.
@@ -18,7 +20,9 @@
 	  nothing holds follows it, so a level that takes a driven output for an open one, or the other way round, is found.
 	- A pin that works both ways has a source behind a resistor, strong at every other of them and weak at the rest, then the other
 	  way round, so that signals pass in both directions.
-	- A circuit of gate-level parts alone has no voltages: its inputs are the logic's own, and an open output is Z.
+	- A circuit of gate-level parts alone has no voltages: its inputs are the logic's own, and an open output is Z. As switches it has none either: each output then
+	  has those 50 pF on its node, which the delays of its gates are for too, and one that keeps its charge alone is open. A pin that works both ways is moved through the
+	  strong resistor, whose time with what the pin weighs is not the block's: so nothing is timed from such a pin.
 	What the inputs do: with few of them every change of one input in every state of the others, with more every
 	combination; then what the block's test vectors do, which is how a circuit that remembers is led through its states; then single changes at random, from a
 	generator with a stated seed. One input at a time, since two at the same moment are a race, which the circuit's times decide.
@@ -98,14 +102,16 @@ class Levels {
 	static #hashes = new WeakMap();
 	static #known = null;
 	static #tests = 0;
+	// Whether the instances of a type that are set to the gate level run as their gates, by the type, which is a new one after each edit (Blocks.bind).
+	static #gated = new WeakMap();
 
 
 	/////////// APIs
 
-	// What the page calls the circuit as it is drawn: by what is in it.
+	// What the page calls the circuit as it is drawn: by what is in it, and by what that runs as.
 	static drawn_label(project, block) {
 		const { analog, logic } = this.#parts_in(project, block);
-		return analog === logic ? this.#as_drawn : analog ? "Transistors" : "Gates";
+		return analog === logic || SwitchBlocks.hides_gates(project, block) ? this.#as_drawn : analog ? "Transistors" : "Gates";
 	}
 
 	static label(key) {
@@ -114,9 +120,11 @@ class Levels {
 		return null;
 	}
 
-	// The level that an instance runs at, or null for one that runs as drawn.
+	// The level that an instance is set to run at, or null for one that runs as drawn, or a gate that runs as itself.
 	static running(part) {
-		return SwitchBlocks.runs(part) ? "switch" : GateBlocks.runs(part) ? "gate" : BehaviorBlocks.runs(part) ? "behavior" : null;
+		if (SwitchBlocks.runs(part) || GateCells.runs(part)) return "switch";
+		if (BehaviorBlocks.runs(part)) return "behavior";
+		return GateBlocks.runs(part) || this.#as_gates(part) ? "gate" : null;
 	}
 
 	// The number (Parts.levels) of the level that an instance runs at: 1 for one that runs as drawn, or 3 where all that is drawn is gates. One of the tool's own blocks need not be in the project yet.
@@ -128,33 +136,87 @@ class Levels {
 		return logic && !analog ? 3 : 1;
 	}
 
-	// Sets an instance to a level, one of list's keys, or drawn. As drawn is what an instance without a level is, but in a file one of a block that has its own says so (Circuit.js).
+	// Sets an instance to a level, one of list's keys, or drawn; or a gate, which has no block, to "switch" or drawn. As drawn is what an instance without a level is, but in a file one of a block that has its own says so (Circuit.js).
 	static set(part, block, key) {
-		if (key === this.drawn && !block.level) delete part.level;
+		if (key === this.drawn && !(block && block.level)) delete part.level;
 		else part.level = key;
 	}
 
 	/*
 		The instance along a path (Blocks.js) that runs as one part, so that nothing inside it is simulated: { id, as }, its path and its level in words, or null where
-		there is none.
+		there is none. The last on the path may be a gate, which is one unless it runs as its cell.
 	*/
 	static whole(project, path) {
-		const names = path.split('.');
-		for (let count = 1; count <= names.length; count++) {
-			const id = names.slice(0, count).join('.');
-			const place = Blocks.locate(project, id);
-			if (!place) return null;
-			const key = this.running(place.part);
-			for (const level of this.list)
-				if (level.key === key && key !== "switch") return { id: id, as: level.as };
+		const known = new Map();
+		let inside = null;
+		for (const { path: id, part } of Blocks.trail(project, path) || []) {
+			const runs = this.within(project, part, inside, known);
+			if (runs.as) return { id: id, as: runs.as };
+			({ inside } = runs);
 		}
 		return null;
 	}
 
-	// What stands beside an instance's symbol: the level it runs at, where that is not the one that its block's instances start at; else nothing.
+	/*
+		The instance along a path that runs as switches, and so does all that is drawn in it: { id, cells }, its path and whether it is one of gates alone, which run as their cells of
+		transistors; or null where there is none, or a part in between runs as one.
+	*/
+	static switched(project, path) {
+		const known = new Map();
+		let inside = null;
+		let found = null;
+		for (const { path: id, part } of Blocks.trail(project, path) || []) {
+			const runs = this.within(project, part, inside, known);
+			if (runs.as) return null;
+			({ inside } = runs);
+			if (inside.switched && !found) found = { id: id, cells: inside.cells };
+		}
+		return found;
+	}
+
+	/*
+		What comes of an instance on a path, inside of what: { inside, as }. inside: how what is drawn in it runs, { switched, cells, opened }: whether as switches; whether gates do too, as
+		their cells; and whether chips are laid as their gates though they would run from their behavior. as: its level in words where it runs as one part, else null. around: inside of the instance around it, or null; known: as SwitchBlocks has it.
+	*/
+	static within(project, part, around = null, known = new Map()) {
+		const { switched, cells, opened } = around || { switched: false, cells: false, opened: false };
+		if (GateCells.has(part)) return cells || GateCells.runs(part) ? { inside: { switched: true, cells: true, opened: opened }, as: null } : { inside: null, as: this.#as("gate") };
+		if ((cells || opened) && SwitchBlocks.opens(project, part, known)) return { inside: around, as: null };
+		if (Parts.is_logic(part)) return { inside: null, as: this.#as(part.level) };
+		const block = Blocks.of(project, part);
+		const inside = { switched: switched, cells: cells, opened: opened || SwitchBlocks.as_gates(project, part, known) };
+		if (!switched && SwitchBlocks.runs(part) && !SwitchBlocks.problem(project, block, known)) Object.assign(inside, { switched: true, cells: SwitchBlocks.of_gates(project, block, known) });
+		return { inside: inside, as: null };
+	}
+
+	/*
+		What a gate, a chip or an instance on a path runs as because of an instance around it, though it is set to something else: a sentence, or null. One around it that runs as one part leaves nothing in
+		it to run, which the page says of the whole sheet (whole).
+	*/
+	static around(project, path) {
+		const trail = Blocks.trail(project, path) || [];
+		const known = new Map();
+		let inside = null;
+		let by = null;
+		for (const [index, { path: id, part }] of trail.entries()) {
+			const last = index === trail.length - 1;
+			const runs = this.within(project, part, inside, known);
+			if (last && inside && by) {
+				if (inside.switched && runs.inside && this.running(part) !== "switch") return by + " runs as switches, so in there it does too" + (GateCells.has(part) ? ": as its cell of transistors." : '.');
+				if (inside.opened && !runs.as && SwitchBlocks.opens(project, part, known)) return by + " runs at the gate level, so in there it runs as its gates.";
+			}
+			if (runs.as) return null;
+			if (!by || (inside && !inside.switched && runs.inside.switched)) by = runs.inside.switched || runs.inside.opened ? id : null;
+			({ inside } = runs);
+		}
+		return null;
+	}
+
+	// What stands beside an instance's or a gate's symbol: the level it is set to, where that is not the one that its block's instances, or gates, start at; else nothing.
 	static caption(part) {
 		const running = this.running(part);
-		const start = Parts.types[part.type].definition.level || null;
+		const { definition } = Parts.types[part.type];
+		const start = definition && definition.level ? definition.level : null;
 		if (running === start) return '';
 		for (const { key, caption } of this.list)
 			if (key === running) return caption;
@@ -166,15 +228,17 @@ class Levels {
 		null. One that is out of the question for what the block holds is left out.
 	*/
 	static of(project, block) {
-		const { switches, analog, logic } = this.#parts_in(project, block);
+		const { switches, analog, logic, cells } = this.#parts_in(project, block);
 		const levels = [];
 		for (const { key, label } of this.list) {
 			let problem = null;
 			if (key === "switch") {
-				if (!switches) continue;
 				problem = SwitchBlocks.problem(project, block);
+				// Gates beside what is no switch, a timer or a bipolar transistor: each can still be set to it by itself.
+				if (!switches && (!cells || problem)) continue;
 			}
-			if (key === "gate") {
+			// Of gates alone, it needs no tables.
+			if (key === "gate" && !SwitchBlocks.hides_gates(project, block)) {
 				if (!analog || Gates.problem(project.blocks, block)) continue;
 				if (logic) problem = "It holds parts of the gate level, which have times of their own: timing tables are made of transistors.";
 				else if (!block.timing) {
@@ -195,6 +259,108 @@ class Levels {
 			levels.push({ key: key, label: label, problem: problem });
 		}
 		return levels;
+	}
+
+	/*
+		What an instance of a block, or a gate, can be set to, the drawn circuit first: [{ key, label, on, ready, told }]: on, whether it is; ready, whether it can be picked: once its check has passed; told,
+		how that stands (told), or "problem" with why it cannot run at that one, and null for the drawn circuit and for a gate, whose cell the tool's own tests compare with it.
+	*/
+	static choices(project, part, known = new Map()) {
+		const running = this.running(part);
+		if (GateCells.has(part)) return [{ key: this.drawn, label: "Gate level", on: running === null, ready: true, told: null }, { key: "switch", label: this.label("switch"), on: running === "switch", ready: true, told: null }];
+		const block = Blocks.of(project, part);
+		const choices = [];
+		if (this.is_drawn(project, block)) choices.push({ key: this.drawn, label: this.drawn_label(project, block), on: running === null, ready: true, told: null });
+		for (const { key, label, problem } of this.of(project, block)) {
+			const told = problem ? { state: "problem", text: problem, info: null } : this.told(project, block, key, known);
+			choices.push({ key: key, label: label, on: running === key, ready: told.state === "passed" || told.state === "only", told: told });
+		}
+		return choices;
+	}
+
+	/*
+		What to set for all that is on a sheet to run at one level: { changes, left }. changes: Map(a gate or an instance -> its level's key, as set takes it), those that are at another one now;
+		left: the ids of the instances on the sheet that cannot run so, or whose check has not passed. wanted: "made", each block as its instances start and each gate as itself, or one of list's keys.
+		An instance that cannot run so as a whole, and runs as drawn, keeps to its circuit, and what is in it is set instead, for every instance of its block. One of gates alone is at the gate level
+		as it is drawn, unless some of them are in chips that run from their behavior.
+	*/
+	static all(project, sheet, wanted) {
+		const changes = new Map();
+		const left = [];
+		const known = new Map();
+		const seen = new Set();
+		const set = (part, key) => {
+			if ((this.running(part) || this.drawn) !== key) changes.set(part, key);
+		};
+		const look = (parts, outer) => {
+			for (const part of parts) {
+				if (GateCells.has(part)) {
+					if (wanted !== "behavior") set(part, wanted === "switch" ? wanted : this.drawn);
+					continue;
+				}
+				const block = Blocks.of(project, part);
+				if (!block) continue;
+				let found = wanted === "made" ? block.level || this.drawn : null;
+				if (!found) {
+					const { analog } = this.#parts_in(project, block);
+					for (const { key, ready } of this.choices(project, part, known)) {
+						const gates = wanted === "gate" && key === this.drawn && !analog && !SwitchBlocks.hides_gates(project, block);
+						if (ready && (key === wanted || gates)) found = key;
+					}
+				}
+				if (found) set(part, found);
+				else if (outer) left.push(part.id);
+				const inside = wanted === "made" || (wanted === "gate" && found === this.drawn) || (!found && this.running(part) === null);
+				if (!inside || seen.has(block.id)) continue;
+				seen.add(block.id);
+				look(block.parts, false);
+			}
+		};
+		look(sheet.parts, true);
+		return { changes: changes, left: left };
+	}
+
+	/*
+		How the levels in a circuit differ from those that everything starts at, in a few words: "As made", "Everything as switches", "Everything but PC as switches", "PC and B from their behavior, ALU as
+		switches". What is inside an instance that runs as one part does not count, as it does not run.
+	*/
+	static words(project) {
+		const groups = new Map();
+		const seen = new Set();
+		const look = (parts, prefix) => {
+			for (const part of parts) {
+				const block = Blocks.of(project, part);
+				if (!block && !GateCells.has(part)) continue;
+				const running = this.running(part);
+				if (running !== (block && block.level ? block.level : null)) {
+					if (!groups.has(running)) groups.set(running, []);
+					groups.get(running).push(prefix + part.id);
+				}
+				if (!block || running !== null || seen.has(block.id)) continue;
+				seen.add(block.id);
+				look(block.parts, prefix + part.id + '.');
+			}
+		};
+		look(project.parts, '');
+		if (!groups.size) return "As made";
+		const phrases = [];
+		for (const [key, ids] of groups) {
+			const as = key === null ? "as drawn" : this.#as(key);
+			if (groups.size === 1 && key !== null && ids.length > 1) {
+				const others = [];
+				for (const part of this.all(project, project, key).changes.keys()) others.push(project.parts.includes(part) ? part.id : null);
+				if (!others.length) return "Everything " + as;
+				if (ids.length > 3 && others.length <= 3 && !others.includes(null)) return "Everything but " + this.#listed_words(others) + ' ' + as;
+			}
+			phrases.push((ids.length > 3 ? ids.length + " parts" : this.#listed_words(ids)) + ' ' + (ids.length > 1 ? as.replace("its", "their") : as));
+		}
+		return phrases.join(", ");
+	}
+
+	// What SwitchBlocks.count found, in words: "1,064 transistors in 184 gates; the 74F189 stays at its behavior".
+	static count_text({ transistors, gates, left }) {
+		const number = (count, word) => count.toLocaleString("en-US") + ' ' + word + (count === 1 ? '' : 's');
+		return number(transistors, "transistor") + (gates ? " in " + number(gates, "gate") : '') + (left.length ? "; the " + this.#listed_words(left) + (left.length > 1 ? " stay at their behavior" : " stays at its behavior") : '');
 	}
 
 	// Whether there is anything in a block to run as drawn.
@@ -221,6 +387,8 @@ class Levels {
 			// So does what is in its memories, where those inside it have it.
 			if (block.memories) from.push(block.memories);
 		}
+		// A block with gates in it may run as their cells, whose circuit is not in the block's.
+		if (key === "switch" && SwitchBlocks.of_gates(project, block)) from = GateCells.version;
 		return GateBlocks.hash(JSON.stringify([this.#version, GateBlocks.print(project, block, known), key, from]));
 	}
 
@@ -302,7 +470,9 @@ class Levels {
 				check.steps += answer.steps;
 				for (const count of ["compared", "unknown", "open"]) check[count] += answer[count];
 				for (const { input, output, to, longest, below, above } of answer.delays) {
-					if (work.timed && (!check.delay || Math.abs(above - below) > Math.abs(check.delay.above - check.delay.below))) check.delay = { input: names.inputs[input], output: names.outputs[output], to: to, below: this.#rounded(below), above: this.#rounded(above) };
+					// As switches, a pin that works both ways is moved through the test's resistor (see the header).
+					const fair = work.timed && !(key === "switch" && !work.volts && work.inputs[input].both >= 0);
+					if (fair && (!check.delay || Math.abs(above - below) > Math.abs(check.delay.above - check.delay.below))) check.delay = { input: names.inputs[input], output: names.outputs[output], to: to, below: this.#rounded(below), above: this.#rounded(above) };
 					if (!work.timed) this.#longest(measured, input, output, to, longest);
 				}
 				if (!answer.mismatch) continue;
@@ -390,14 +560,14 @@ class Levels {
 			const block = Blocks.library(type);
 			// The clock module's: nothing outside sets an oscillator (Modules.js).
 			if (!block.vectors) continue;
-			const levels = this.is_drawn(project, block) ? [{ key: null, label: this.drawn_label(project, block) }] : [];
 			// The page's own definitions stay bound between two steps.
-			const all = Blocks.aside(() => {
+			const levels = Blocks.aside(() => {
 				Blocks.bind(project.blocks);
-				return this.of(project, block);
+				const list = this.is_drawn(project, block) ? [{ key: null, label: this.drawn_label(project, block) }] : [];
+				for (const level of this.of(project, block))
+					if (!level.problem) list.push(level);
+				return list;
 			});
-			for (const level of all)
-				if (!level.problem) levels.push(level);
 			for (const { key, label } of levels) {
 				const { result, problem } = yield* this.test(project, type, key);
 				if (problem) checks.push({ label: block.name + ", " + label.toLowerCase(), value: problem, limit: "a result", unit: "none", passed: false });
@@ -459,14 +629,37 @@ class Levels {
 
 	/////////// Helpers
 
-	// Whether there are MOSFETs, other parts of the analog engine and gate-level parts in a block, at any depth.
-	static #parts_in(project, block, found = { switches: false, analog: false, logic: false }, seen = new Set()) {
+	// Whether an instance that is set to the gate level runs as its gates (SwitchBlocks.as_gates), found once for each type that is bound.
+	static #as_gates(part) {
+		if (part.level !== "gate") return false;
+		const definition = Parts.types[part.type];
+		if (!this.#gated.has(definition)) this.#gated.set(definition, SwitchBlocks.as_gates(Blocks.bound(), part));
+		return this.#gated.get(definition);
+	}
+
+	// Some names in a sentence: "A, B and C".
+	static #listed_words(names) {
+		return names.length > 1 ? names.slice(0, -1).join(", ") + " and " + names[names.length - 1] : names[0] || '';
+	}
+
+	// A level in a sentence, by its key.
+	static #as(key) {
+		for (const level of this.list)
+			if (level.key === key) return level.as;
+		return null;
+	}
+
+	// Whether there are MOSFETs, other parts of the analog engine, gate-level parts and, among those, ones with a cell of transistors in a block, at any depth.
+	static #parts_in(project, block, found = { switches: false, analog: false, logic: false, cells: false }, seen = new Set()) {
 		if (seen.has(block.id)) return found;
 		seen.add(block.id);
 		for (const part of block.parts) {
 			const inner = Blocks.of(project, part);
 			if (inner) this.#parts_in(project, inner, found, seen);
-			else if (Parts.is_logic(part)) found.logic = true;
+			else if (Parts.is_logic(part)) {
+				found.logic = true;
+				if (GateCells.has(part)) found.cells = true;
+			}
 			else if (Parts.carries(part)) {
 				found.analog = true;
 				if (SwitchBlocks.is_mosfet(part)) found.switches = true;
@@ -484,18 +677,18 @@ class Levels {
 	static #doubt(project, block, key, prints) {
 		const drawn = this.is_drawn(project, block) ? this.drawn_label(project, block) : this.#as_drawn;
 		const below = drawn === this.#as_drawn ? "its drawn circuit" : "its " + drawn.toLowerCase();
-		let as = '';
-		for (const level of this.list)
-			if (level.key === key) ({ as } = level);
+		const as = this.#as(key) || '';
 		let level = null;
 		for (const one of this.of(project, block))
 			if (one.key === key) level = one;
 		// Those that cannot run as switches say so themselves (SwitchBlocks.problems).
 		if (key === "switch" && (!level || level.problem)) return null;
+		// Set to the gate level, one in which no chip hides its gates runs so as it is drawn.
+		if (!level && key === "gate" && !this.#parts_in(project, block).analog) return null;
 		if (!level) return block.name + " is set to run " + as + ", which it cannot, so it runs as " + below + '.';
 		if (level.problem) return block.name + " is set to run " + as + ", and runs as " + below + ": " + level.problem;
 		// So does a block whose tables are older than its circuit (GateBlocks.problems).
-		if (key === "gate" && GateBlocks.print(project, block, prints) !== block.timing.print) return null;
+		if (key === "gate" && block.timing && GateBlocks.print(project, block, prints) !== block.timing.print) return null;
 		const { state, check } = this.state(project, block, key, prints);
 		if (state === "none") return block.name + " runs " + as + ", which was not checked against " + below + " yet. Check levels, in its panel, does.";
 		if (state === "old") return block.name + " runs " + as + ", and was changed since that was checked against " + below + ". Check levels, in its panel, does it again.";
@@ -695,7 +888,7 @@ class Levels {
 		if (key === null && !this.is_drawn(document, block)) throw new Levels.Stopped("Nothing is drawn in it.");
 		const work = Object.assign(this.#around(document, block, key), { test: true, times: 1 });
 		for (const { input } of work.outputs)
-			if (input >= 0 && key === "switch") work.times = 2;
+			if (input >= 0 && key === "switch" && work.volts) work.times = 2;
 		return { table: table, work: work };
 	}
 
@@ -823,7 +1016,7 @@ class Levels {
 		const pulls = new Set();
 		for (const { name, both } of work.inputs) {
 			const net = nets.get(name);
-			const resistance = test ? this.#ways[0] : this.#ways[(both + role) % 2];
+			const resistance = test || !volts ? this.#ways[0] : this.#ways[(both + role) % 2];
 			if (both < 0) drives.push(volts ? { id: hang("dc_voltage", net, { voltage: 0 }) } : { id: hang("logic_input", net), letters: "01" });
 			else if (volts && key !== "switch") {
 				const id = hang("dc_voltage", "source of " + net, { voltage: 0 });
@@ -879,10 +1072,10 @@ class Levels {
 		}
 		for (const part of compiled.netlist.logic ? compiled.netlist.logic.parts : []) {
 			if (pulls.has(part.id)) part.kind = "input";
-			// The load of a pin without a voltage, on the node of the network that it is.
-			for (const [index, { input }] of test && part.kind === "switches" ? work.outputs.entries() : []) {
+			// The load of an output without a voltage, on the node of the network that it is: a pin's that works both ways, and every one of a block of gates.
+			for (const [index, { input }] of (test || !volts) && part.kind === "switches" ? work.outputs.entries() : []) {
 				const node = part.outputs.indexOf(at[index].net);
-				if (input >= 0 && node >= 0) part.farads[node] += this.#load;
+				if ((input >= 0 || !volts) && node >= 0) part.farads[node] += this.#load;
 			}
 		}
 		const { timing } = block;

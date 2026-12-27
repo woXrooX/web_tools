@@ -66,12 +66,14 @@
 
 	Every edit goes through remember() first, so undo restores the circuit exactly, on the board and on the breadboard. Flipping a
 	switch is operating the circuit, not editing it, so it is not an undo step. Nor is running it: Space runs or pauses, N runs one
-	clock, and Shift + N as many as the settings say (roadmap step 7.2, App.run_clocks).
+	clock, and Shift + N as many as the settings say (roadmap step 7.2, App.run_clocks); U runs on to the next step of the microcode and I to the next instruction (step 7.5, App.step_to).
 
 	Blocks (roadmap step 6.1, Blocks.js). The editor works on the sheet that is open (App.document), the circuit's or a block's. A
 	double tap on an instance, or Enter with it selected, opens its block (open_block); Escape with nothing selected goes back up
 	(App.close_sheet). The selection becomes a block with an instance in its place (make_block). Undo restores the whole circuit,
 	its blocks included, and shows the sheet that the edit was made on (App.restored), so it works across levels.
+	A gate opens the same way (roadmap step 7.6, GateCells.js): its circuit of transistors, which the tool draws. That sheet only shows (Blocks.sheet's fixed): probes, measuring and
+	copying work on it, and what would change anything else is refused with a toast (refused).
 	Deleting a breadboard (roadmap step 5.1) leaves its parts: they go to the tray, still joined as the schematic has them
 	(Placing.remove_boards). The selection may also hold a strip of a board, "BB1:u12", which only shows its panel: nothing edits it.
 */
@@ -110,12 +112,12 @@ class Editor {
 	static #probe_from = null;
 	// With select, the grid point of the wire under the pointer nearest to it, where its net's label goes; else null.
 	static #hover_at = null;
-	// The last tap on an instance of a block, { item, time, client }, client its place in the window, for a double tap, which opens it; else null.
+	// The last tap on a part that opens (opens), { item, time, client }, client its place in the window, for a double tap, which opens it; else null.
 	static #tapped = null;
 
 	// Screen pixels a pointer may wander before a press becomes a drag.
 	static #slop = 6;
-	// Two taps on an instance within this many milliseconds open its block, the double-click time that Windows starts with (SetDoubleClickTime, Microsoft Learn).
+	// Two taps on such a part within this many milliseconds open it, the double-click time that Windows starts with (SetDoubleClickTime, Microsoft Learn).
 	static #double_tap = 500;
 	// And how far apart they may be, in screen pixels by pointer, where the instance is no longer under the second: the first one's panel may have moved the board, or cover the place.
 	static #double_reach = { mouse: 6, pen: 14, touch: 26 };
@@ -209,6 +211,7 @@ class Editor {
 		connected. One undo step; the new part is selected.
 	*/
 	static replace_part(part, type) {
+		if (this.refused()) return;
 		const circuit = App.document;
 		const index = circuit.parts.indexOf(part);
 		const replacement = index < 0 ? null : Library.replacement(part, type, circuit.parts);
@@ -234,7 +237,7 @@ class Editor {
 		selected: one undo step. When it cannot, nothing changes and a toast says why.
 	*/
 	static make_block() {
-		if (this.#action || this.#drawing || !this.selection.size) return;
+		if (this.#action || this.#drawing || !this.selection.size || this.refused()) return;
 		const before = this.#snapshot();
 		const made = Blocks.make(App.project, App.document, App.path, this.selection);
 		if (made.problem) {
@@ -246,15 +249,35 @@ class Editor {
 		App.changed("edit");
 	}
 
-	// Opens the block of the selected instance (App.open_sheet). Whether one was selected.
+	// Opens the block of the selected instance, or the transistors of the selected gate (App.open_sheet). Whether one was selected.
 	static open_block() {
 		if (this.#action || this.#drawing || this.selection.size !== 1) return false;
 		for (const part of App.document.parts)
-			if (this.selection.has(part.id) && Blocks.is(part)) return App.open_sheet(Blocks.full(App.path, part.id));
+			if (this.selection.has(part.id) && this.opens(part)) return App.open_sheet(Blocks.full(App.path, part.id));
 		return false;
 	}
 
-	// A tap on an item, by its id and its place in the window, on either board: the second on an instance of a block within #double_tap opens the block. Whether it did.
+	// Whether a part has a sheet of its own: an instance of a block, or a gate.
+	static opens(part) {
+		return Blocks.is(part) || GateCells.has(part);
+	}
+
+	/*
+		Whether nothing can be changed here, as the open sheet is a gate's transistors, which the tool draws: a toast then says so. ids: what the change is to, where that may be probes alone, which
+		can be taken off and moved there as anywhere.
+	*/
+	static refused(ids = null) {
+		if (!App.document.fixed) return false;
+		const probes = new Set();
+		for (const { id } of App.document.probes) probes.add(id);
+		let others = !ids;
+		for (const id of ids || [])
+			if (!probes.has(id)) others = true;
+		if (others) App.notify("The tool draws a gate's transistors, so nothing here can be changed. Probe and Measure work, and Copy takes them to a sheet of yours.");
+		return others;
+	}
+
+	// A tap on an item, by its id and its place in the window, on either board: the second on a part that opens within #double_tap opens it. Whether it did.
 	static tap_opens(id, client) {
 		const last = this.#tapped;
 		const now = performance.now();
@@ -385,7 +408,7 @@ class Editor {
 
 	static delete_selection() {
 		const ids = this.#editable(this.selection);
-		if (!ids.size) return;
+		if (!ids.size || this.refused(ids)) return;
 		const kind = this.#kind(ids);
 		this.remember();
 		this.#remove(ids);
@@ -448,7 +471,7 @@ class Editor {
 			App.request_draw();
 			return;
 		}
-		if (this.#action || this.#drawing || !this.selection.size) return;
+		if (this.#action || this.#drawing || !this.selection.size || this.refused(this.selection)) return;
 		const circuit = App.document;
 		const draft = JSON.parse(JSON.stringify({ parts: circuit.parts, wires: circuit.wires, probes: circuit.probes, notes: circuit.notes }));
 		const result = Wiring.turn(draft, this.selection, kind);
@@ -477,6 +500,7 @@ class Editor {
 		const copy = this.copy();
 		if (!copy) return null;
 		const ids = new Set(Clipboard.ids(copy));
+		if (this.refused(ids)) return null;
 		const kind = this.#kind(ids);
 		this.remember();
 		this.#remove(ids);
@@ -492,7 +516,7 @@ class Editor {
 		or null. The blocks its instances need come with it (Clipboard.adopt); on a block's sheet, what is on a breadboard does not.
 	*/
 	static paste(fragment) {
-		if (!fragment || this.busy() || Builder.busy() || !Clipboard.ids(fragment).length) return null;
+		if (!fragment || this.busy() || Builder.busy() || !Clipboard.ids(fragment).length || this.refused()) return null;
 		if (this.#drawing) this.#finish_drawing();
 		if (this.tool !== "select") this.set_tool("select");
 		const circuit = App.document;
@@ -656,6 +680,10 @@ class Editor {
 			return;
 		}
 		if (action.kind === "wire") {
+			if (App.document.fixed) {
+				if (action.moved && this.refused()) action.kind = "refused";
+				return;
+			}
 			const snap = this.#snap(world);
 			this.#steer(action, action.from, snap.point);
 			this.preview.wire = Wiring.route(action.from, snap.point, action.posture);
@@ -685,7 +713,8 @@ class Editor {
 		if (action.kind === "press" && action.moved) {
 			// A press that moves becomes a move of the pressed item, with the selection when it is part of it; a wire on its own drags its segment.
 			if (action.part && Parts.momentary(action.part)) this.set_state(action.part, false);
-			if (action.wire && !(this.selection.has(action.item) && this.selection.size > 1)) this.#begin_segment(action);
+			if (this.refused(this.selection.has(action.item) ? this.selection : [action.item])) action.kind = "refused";
+			else if (action.wire && !(this.selection.has(action.item) && this.selection.size > 1)) this.#begin_segment(action);
 			else {
 				if (!this.selection.has(action.item)) this.select([action.item]);
 				this.#begin_move(action);
@@ -828,10 +857,10 @@ class Editor {
 		}
 	}
 
-	// The instance of a block with this id on the open sheet, or null.
+	// The part with this id on the open sheet that has a sheet of its own (opens), or null.
 	static #instance(id) {
 		for (const part of App.document.parts)
-			if (part.id === id && Blocks.is(part)) return part;
+			if (part.id === id && this.opens(part)) return part;
 		return null;
 	}
 
@@ -937,6 +966,7 @@ class Editor {
 
 	// The arrow keys move the selection by grid squares, its wires following as in a drag. One undo step each.
 	static #nudge(delta) {
+		if (this.refused(this.selection)) return;
 		this.remember();
 		const plan = Wiring.plan_move(App.document, this.selection);
 		Wiring.apply_move(App.document, plan, delta);
@@ -980,6 +1010,7 @@ class Editor {
 	}
 
 	static #start_drawing(point) {
+		if (this.refused()) return;
 		this.#drawing = { points: [point.slice()], posture: null, previous: point.slice(), history: [] };
 		this.#show_drawing();
 		App.changed("unchanged");
@@ -1258,6 +1289,7 @@ class Editor {
 
 	// Adds a placed part: one undo step. It is not selected, so no panel opens over the board.
 	static #add_part(part) {
+		if (this.refused()) return;
 		const refusal = Blocks.refusal(App.document, part.type);
 		if (refusal) {
 			App.notify("Not placed: " + refusal);
@@ -1506,6 +1538,7 @@ class Editor {
 
 	// A new note at a grid point, selected, with select, its text ready to type (App.edit_note): one undo step.
 	static #place_note(grid) {
+		if (this.refused()) return;
 		const circuit = App.document;
 		this.remember();
 		const note = { id: Circuit.next_note_id(circuit), x: grid[0], y: grid[1], text: "Note" };
@@ -1618,7 +1651,7 @@ class Editor {
 			else this.#place_note(this.pointer_grid() || this.#view_middle());
 			return;
 		}
-		// With select and one part selected: its first value, in the value editor on the board (roadmap step 2.5); a block opens (roadmap step 6.1).
+		// With select and one part selected: its first value, in the value editor on the board (roadmap step 2.5); a block or a gate opens (roadmap steps 6.1 and 7.6).
 		if (key === "enter" && on_board && this.tool === "select" && !this.#action && this.selection.size === 1) {
 			if (this.open_block()) {
 				event.preventDefault();
@@ -1681,6 +1714,11 @@ class Editor {
 			if (event.repeat && App.clocks_run()) return;
 			if (event.shiftKey) App.run_many_clocks();
 			else App.run_clocks(1);
+			return;
+		}
+		// U runs on to the next step of the microcode, and I to the next instruction (roadmap step 7.5).
+		if (key === 'u' || key === 'i') {
+			if (!(event.repeat && App.clocks_run())) App.step_to(key === 'u' ? "microstep" : "instruction");
 			return;
 		}
 		// B shows the next view, Shift + B takes the other of two into use (roadmap step 5.1).

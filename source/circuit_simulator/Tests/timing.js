@@ -11,6 +11,7 @@
 	gate that change at nearly the same time.
 	Where such a gate drives a voltage behind others like it: the output at rest within 2 mV, its delay within 5 % and its
 	edge from 10 % to 90 % within 12 %, into 20 pF to 300 pF, and for CMOS into a resistor or an LED as well.
+	The energy that the supply of such a row gives (roadmap step 7.5) is within 2 % by the tables, and within 8 % as switches.
 */
 const { tools } = require("./draw.js");
 
@@ -21,6 +22,8 @@ let gates = null;
 let parts = null;
 let gate_blocks = null;
 let gate_timing = null;
+let analog_engine = null;
+let units = null;
 let tool = null;
 // draw.js's, for the lines below.
 let drawn = null;
@@ -139,6 +142,38 @@ function row_of(type, supply, count, fan, others, period) {
 	};
 }
 
+/*
+	What the supply of a circuit gives in the second of two periods, in joules (roadmap step 7.5): in the analog engine from its current, or at a level from what the logic's outputs or its transistors add up. draw(level)
+	draws it, its supply before every other source.
+*/
+function energy_of(draw, level, period) {
+	const document = draw(level);
+	const compiled = circuit.compile(document);
+	const engine = new analog_engine(structuredClone(compiled.netlist), Object.assign({}, document.settings.options, gate_timing.options));
+	const solved = engine.operating_point();
+	if (!solved.ok) throw new Error(solved.message);
+	const { id } = first_of(document, "dc_voltage");
+	let [at, power, given] = [0, 0, 0];
+	engine.on_sample = () => {
+		const { current, voltage } = engine.measure(id);
+		const now = -current * voltage;
+		given += ((engine.order === 1 ? now : power) + now) / 2 * (engine.now - at);
+		power = now;
+		at = engine.now;
+	};
+	engine.start_transient(1e-10);
+	engine.max_step = 2e-9;
+	const run_to = (time) => {
+		while (engine.now < time - 1e-15) {
+			const result = engine.advance(time);
+			if (!result.ok) throw new Error(result.message);
+		}
+		return level === null ? given : engine.coupling.logic.energy;
+	};
+	const before = run_to(period);
+	return run_to(2 * period) - before;
+}
+
 const list = [
 	{
 		id: "timing_tables",
@@ -187,6 +222,26 @@ const list = [
 			for (const [id, others, fan] of [["cmos_inverter", {}, 1], ["cmos_inverter", {}, 3], ["cmos_nand", { B: 5 }, 1], ["cmos_nor", { B: 0 }, 1]]) {
 				const { level } = blocks.library("library:" + id).timing;
 				checks.push(...both_ways(blocks.library("library:" + id).name + ", " + fan + (fan > 1 ? " gates" : " gate") + " on each output", row_of("library:" + id, 5, 6, fan, others, 2e-6), nets, level, 2e-6, stated.cmos).checks);
+			}
+			return checks;
+		}
+	},
+	{
+		id: "timing_energy",
+		group: "Timing from transistors",
+		title: "Rows of CMOS gates take as much energy at the gate level, and as switches, as with transistors",
+		about: "What the supply of five gates in a row gives over a period of 2 µs in which each of them switches twice (roadmap step 7.5): by the energies in the gates' timing tables, by the capacitances of their transistors as switches (Switches.js), and by the current of the supply in the analog engine.",
+		run() {
+			const checks = [];
+			for (const [id, others, fan] of [["cmos_inverter", {}, 3], ["cmos_nand", { B: 5 }, 1], ["cmos_nor", { B: 0 }, 2]]) {
+				const draw = row_of("library:" + id, 5, 5, fan, others, 2e-6);
+				const drawn_with = energy_of(draw, null, 2e-6);
+				const label = blocks.library("library:" + id).name + ", " + fan + (fan > 1 ? " gates" : " gate") + " on each output, ";
+				for (const [level, allowed] of [["gate", 0.02], ["switch", 0.08]]) {
+					const joules = energy_of(draw, level, 2e-6);
+					const off = joules / drawn_with - 1;
+					checks.push(tool.check(label + (level === "gate" ? "timing tables" : "switches"), Math.abs(off) <= allowed, units.readout(joules, "joule", 4) + " for " + units.readout(drawn_with, "joule", 4) + ", " + (100 * off).toFixed(1) + " %", "within " + 100 * allowed + " %"));
+				}
 			}
 			return checks;
 		}
@@ -678,6 +733,8 @@ function tests(given) {
 	parts = lookup("Parts");
 	gate_blocks = lookup("GateBlocks");
 	gate_timing = lookup("GateTiming");
+	analog_engine = lookup("Engine");
+	units = lookup("Units");
 	tool = tools(lookup);
 	drawn = tool.drawn;
 	define = tool.define;

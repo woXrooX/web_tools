@@ -45,6 +45,10 @@
 	delay), and only a slow edge shows at the output. An output on a bridge starts sooner by its lead, since a voltage needs
 	time to pass the middle, and the datasheet's delay is up to that moment.
 
+	Outputs against each other (roadmap step 7.5). Where one output on a wire is at 0 and another at 1, a strong value each, the wire is X, as the table says, and a current flows from the one into
+	the other. For some nanoseconds that is usual: when a bus changes hands, the one that lets go may take longer than the one that takes over. It is told (take_conflicts) when it stands:
+	when it is still so once everything else has come to rest, or when a source moves again, the clock or a person. The rest is only counted.
+
 	A netlist, plain data: { nets, supplies, parts }.
 	nets: how many there are, each one bit wide; a bus is several (Buses.js).
 	supplies: [{ voltage }], what the parts are supplied with, in volts; the analog engine's voltage takes its place
@@ -62,9 +66,10 @@
 	- outside {}: one output, driven from outside this engine, by a bridge (drive).
 	- table { rows, arcs, loads }: a block of transistors by what was measured of it (roadmap step 6.4). rows: the letters of
 	  its outputs' values for each combination of its inputs, the first input the lowest bit. arcs: [{ input, output, from, to,
-	  slopes, loads, delays, transitions }], what a change of an input to from ('0' or '1') that makes an output change to to
+	  slopes, loads, delays, transitions, energies }], what a change of an input to from ('0' or '1') that makes an output change to to
 	  takes: the delay from middle to middle and the output's transition, 10 % to 90 %, each a list for every input
-	  slope and in it one number for every load, in seconds; loads: what hangs on each output, in farads.
+	  slope and in it one number for every load, in seconds; energies: the same of what the block's supply gives for it, in joules, or null where
+	  that is not known; loads: what hangs on each output, in farads.
 	- behavior { text, pins, timing }: a block by what it does (roadmap step 6.7), a text that Behavior.js reads for these pins; inputs
 	  and outputs are the nets of their bits, in the program's order. timing: { range, which, slope, delays }: which of its delays count, 0 the
 	  typical and 1 the maximum ones; slope: how long its outputs' changes take, in seconds; delays: for a text without any, those that
@@ -199,13 +204,13 @@ class Logic {
 		A measured table at an input slope and a load, as the Liberty format's nonlinear delay model reads its own: straight in
 		both between the four entries around the point, and on from the nearest four outside the grid, never below 0.
 	*/
-	static read_table(slopes, loads, rows, slope, load) {
+	static read_table(slopes, loads, rows, slope, load, least = 0) {
 		const row = this.#place_in(slopes, slope);
 		const column = this.#place_in(loads, load);
 		const along = this.#part_of(loads, column, load);
 		const first = this.#part_way(rows[row], column, along);
-		if (slopes.length < 2) return Math.max(0, first);
-		return Math.max(0, first + this.#part_of(slopes, row, slope) * (this.#part_way(rows[row + 1], column, along) - first));
+		if (slopes.length < 2) return Math.max(least, first);
+		return Math.max(least, first + this.#part_of(slopes, row, slope) * (this.#part_way(rows[row + 1], column, along) - first));
 	}
 
 	/*
@@ -310,6 +315,10 @@ class Logic {
 	crossed = [];
 	// Whether advance stops right after a cycle in which the followed net changed (follow).
 	halts = false;
+	// Set from outside where a run ends before what follows from its last cycle (a breakpoint, Simulation.js): nothing happens until it is taken back.
+	held = false;
+	// How often outputs drove a wire against each other only on the way from one to the other, and how long that took at most, in seconds.
+	overlaps = { count: 0, longest: 0 };
 
 	#parts = [];
 	#by_id = new Map();
@@ -320,18 +329,43 @@ class Logic {
 	#fanout = [];
 	#net_drivers = [];
 	#watched = null;
-	#bound = null;
+	// By net: 1 where a bridge reads it (bind), 2 where a condition does (guard), 3 where both do; whether one of the latter changed at the present time, and who is told.
+	#marks = null;
+	#alerted = false;
+	#guard = null;
+	/*
+		The wires that several drivers are on (join): by net the place of its wire, or -1; and each wire's { net, drivers }, its first net and all the drivers on it. Those that two of them drive against each other now:
+		by the wire's place, or by the node of a network of switches (#network_fights), { net, low, high, amperes, since, stands }: low and high, who holds it at 0 and at 1, as take_conflicts gives them;
+		amperes, where a network knows it, else null; stands, whether it is no mere overlap. And every pair that did so far, with whether it is still to be told.
+	*/
+	#wires = null;
+	#shared = [];
+	#fights = new Map();
+	#conflicts = new Map();
 	// The net that is followed, -1 for none, and who is told; and whether advance has to stop for it.
 	#followed = -1;
 	#follower = null;
 	#halted = false;
-	// Drivers: the net each is on, the value it has, the one waiting and when, and the token that says whether an event of the queue is still meant.
+	// When any net last changed, and when one last did before that moment.
+	#changed = -Infinity;
+	#changed_before = -Infinity;
+	/*
+		The followed net's present level and since when it has it; at how many moments a source moved since then, and at which the last one did; when the last net before that changed, Infinity where something was still
+		on its way (#sourced); and whether that is known since held charge was gone (#aged), before any source moved.
+	*/
+	#phase = { level: Logic.unset, since: 0, sources: 0, moved: -Infinity, quiet: 0, aged: false };
+	// Drivers: the part each is of, by its place, the net it is on, the value it has, the one waiting and when, and the token that says whether an event of the queue is still meant.
+	#driver_part = null;
 	#driver_net = null;
 	#driver_value = null;
 	#pending_value = null;
 	#pending_time = null;
 	#pending_slope = null;
 	#pending_since = null;
+	// What a supply gives for it, in joules, where a table says so; what they gave for all of those so far; and whether there are such tables.
+	#pending_joules = null;
+	#joules = 0;
+	#measured = false;
 	#token = null;
 	// By driver, null for most: a transport driver's transactions that wait, in order; and the clock that is one, whose next edge follows each.
 	#lines = [];
@@ -364,7 +398,7 @@ class Logic {
 		this.#since = new Float64Array(netlist.nets).fill(-Infinity);
 		this.#slopes = new Float64Array(netlist.nets);
 		this.#watched = new Uint8Array(netlist.nets);
-		this.#bound = new Uint8Array(netlist.nets);
+		this.#marks = new Uint8Array(netlist.nets);
 		this.#touched_mark = new Uint8Array(netlist.nets);
 		for (let net = 0; net < netlist.nets; net++) {
 			this.#fanout.push([]);
@@ -373,12 +407,14 @@ class Logic {
 		for (const supply of netlist.supplies) this.#supplies.push({ voltage: supply.voltage, stamp: 1, parts: [] });
 		let count = 0;
 		for (const part of netlist.parts) count += part.outputs.length;
+		this.#driver_part = new Int32Array(count);
 		this.#driver_net = new Int32Array(count);
 		this.#driver_value = new Uint8Array(count).fill(Logic.unset);
 		this.#pending_value = new Uint8Array(count).fill(Logic.#none);
 		this.#pending_time = new Float64Array(count);
 		this.#pending_slope = new Float64Array(count);
 		this.#pending_since = new Float64Array(count);
+		this.#pending_joules = new Float64Array(count);
 		this.#token = new Int32Array(count);
 		let driver = 0;
 		for (const given of netlist.parts) {
@@ -387,6 +423,7 @@ class Logic {
 			const part = { index: this.#parts.length, id: given.id, kind: kind, element: given, inputs: Int32Array.from(given.inputs), first: driver, count: given.outputs.length, op: 0, invert: Boolean(given.invert), supply: this.#supplies[given.supply] || null, stamp: 0, times: null, leads: null, slope: 0, powered: true, since: -Infinity, mark: false, seen: new Uint8Array(given.inputs.length), state: null, network: null, signals: null, behaving: null };
 			if (kind === 0) part.op = ["and", "or", "xor"].indexOf(given.op);
 			for (const net of given.outputs) {
+				this.#driver_part[driver] = part.index;
 				this.#driver_net[driver] = net;
 				if (net >= 0) this.#net_drivers[net].push(driver);
 				this.#lines.push(given.transport ? [] : null);
@@ -402,6 +439,8 @@ class Logic {
 				this.#networks.push(part);
 			}
 			if (kind === 12) part.behaving = this.#behaving(part);
+			for (const { energies } of given.kind === "table" ? given.arcs : [])
+				if (energies) this.#measured = true;
 			const read = new Set();
 			for (const net of given.inputs) {
 				if (net < 0 || read.has(net)) continue;
@@ -413,6 +452,7 @@ class Logic {
 			this.#by_id.set(given.id, part);
 		}
 		for (let net = 0; net < netlist.nets; net++) this.#net_drivers[net] = Int32Array.from(this.#net_drivers[net]);
+		this.join([]);
 	}
 
 	// The start, at time 0 (see the header), anew each time. outside: Map(an outside part's id -> the value a bridge reads there), or null.
@@ -430,20 +470,13 @@ class Logic {
 			for (const [index, net] of element.inputs.entries()) network.touch(element.reads[index], this.nets[net], -Infinity, 0);
 		}
 		for (const part of this.#parts) this.#activate(part);
-		// Every value leaves U once at most, so this ends (see the header); a table's row may name one more change of each output, a network's node others as its transistors turn on.
-		for (let round = 0; this.#active.length; round++) {
-			if (round > 4 * this.#driver_net.length + 100) {
-				this.#fail("The logic does not settle at the start: parts without a stable value form a loop.");
-				break;
-			}
-			const active = this.#active;
-			this.#active = [];
-			for (const part of active) {
-				part.mark = false;
-				this.#evaluate(part, 0);
-			}
-			this.#resolve_touched();
-		}
+		this.#settle();
+		// What nothing decides in a network of switches starts as its parts say.
+		const begun = [];
+		for (const part of this.#networks)
+			if (part.network.begin()) begun.push(part);
+		this.#resolve_touched();
+		this.#settle();
 		this.#settling = false;
 		for (const part of this.#parts) {
 			this.#remember(part);
@@ -452,6 +485,13 @@ class Logic {
 		this.stats = { events: 0, evaluations: 0, swallowed: 0, cycles: 0 };
 		this.crossed = [];
 		this.#running = true;
+		for (const part of begun) {
+			part.network.look();
+			this.#activate(part);
+		}
+		this.#evaluate_active(0);
+		for (let wire = 0; wire < this.#shared.length; wire++) this.#contend(wire);
+		for (const part of this.#networks) this.#network_fights(part);
 		return this.failure || { ok: true };
 	}
 
@@ -478,10 +518,16 @@ class Logic {
 	advance(until, work = Infinity) {
 		if (this.failure) return this.failure;
 		if (until > Logic.last_tick) return this.#fail("The gate-level engine counts circuit time in picoseconds, exactly up to 2 h 30 min. Reset to go on.");
+		if (this.held) return { ok: true };
 		const enough = this.stats.evaluations + work;
 		this.#halted = false;
 		while (!this.crossed.length && !this.#halted) {
 			const time = this.next;
+			// All that happens at the present time has: a condition is looked at now, and not in the middle of it.
+			if (this.#alerted && time > this.now) {
+				this.#alerted = false;
+				if (this.#guard(this.now)) break;
+			}
 			if (time > until) {
 				if (until > this.now) {
 					this.now = until;
@@ -504,15 +550,18 @@ class Logic {
 	set_input(id, values) {
 		const part = this.#by_id.get(id);
 		if (!part) return;
+		this.#sourced();
 		part.element = Object.assign({}, part.element, { values: values });
 		for (let output = 0; output < part.count; output++) this.#post(part.first + output, Logic.code(values[output]), this.now, 0);
 	}
 
 	/*
 		A bridge drives an outside part's net, now or since a little before: since, when the voltage passed the middle, in
-		ticks, from which delays are counted; slope, how long the edge takes, 10 % to 90 %, in seconds.
+		ticks, from which delays are counted; slope, how long the edge takes, 10 % to 90 %, in seconds. follows: whether the voltage may have moved
+		because an output of the logic on the same wire did, so that it is no source of its own (follow).
 	*/
-	drive(id, value, since, slope) {
+	drive(id, value, since, slope, follows = false) {
+		if (!follows) this.#sourced();
 		this.#post(this.#by_id.get(id).first, value, this.now, slope, since);
 	}
 
@@ -543,6 +592,7 @@ class Logic {
 	*/
 	set_values(changes) {
 		this.#warned.clear();
+		if (changes.length) this.#sourced();
 		for (const { id, values } of changes) {
 			const part = this.#by_id.get(id);
 			if (!part) continue;
@@ -598,6 +648,30 @@ class Logic {
 		return taken;
 	}
 
+	/*
+		Has the words that are written into a block's memory listed from now on, besides one that is watched (Breakpoints.js, roadmap step 7.5): { values, unknowns, written, inputs }, by its block's id and its own name, or null where
+		there is no such one. values and unknowns: every word's bits, always as they are, to be read only; written: the list, for the caller to take words off; inputs: the nets whose changes can write there.
+	*/
+	note_memory(id, name) {
+		const part = this.#by_id.get(id);
+		const place = part && part.behaving ? part.behaving.machine.place(name) : -1;
+		if (place < 0) return null;
+		const { machine } = part.behaving;
+		// One that is listed already goes on with its list.
+		const written = machine.noted.get(place) || [];
+		machine.noted.set(place, written);
+		const inputs = new Set(part.inputs);
+		inputs.delete(-1);
+		const { values, unknowns } = machine.memory(place);
+		return { values: values, unknowns: unknowns, written: written, inputs: Array.from(inputs) };
+	}
+
+	// None is listed any more.
+	forget_notes() {
+		for (const part of this.#parts)
+			if (part.behaving) part.behaving.machine.noted.clear();
+	}
+
 	// The nets whose changes on_change is told of.
 	watch(nets) {
 		this.#watched.fill(0);
@@ -607,14 +681,51 @@ class Logic {
 
 	// The nets that bridges read: advance stops right after a cycle in which one changed.
 	bind(nets) {
-		this.#bound.fill(0);
-		for (const net of nets) this.#bound[net] = 1;
+		for (let net = 0; net < this.#marks.length; net++) this.#marks[net] &= 2;
+		for (const net of nets) this.#marks[net] |= 1;
 	}
 
-	// Has told called at each change of a net, with the time in ticks and its new value: run control counts a clock's edges so (Simulation.js, roadmap step 7.2). A net of -1 is none.
+	// Which nets are one wire though each has a driver of its own, as every output on a net with a voltage does (Bridges.js): groups, lists of nets.
+	join(groups) {
+		this.#wires = new Int32Array(this.nets.length).fill(-1);
+		this.#shared = [];
+		const joined = new Set();
+		const lay = (nets) => {
+			const drivers = [];
+			for (const net of nets) drivers.push(...this.#net_drivers[net]);
+			if (drivers.length < 2) return;
+			for (const net of nets) this.#wires[net] = this.#shared.length;
+			this.#shared.push({ net: nets[0], drivers: drivers });
+		};
+		for (const nets of groups) {
+			for (const net of nets) joined.add(net);
+			lay(nets);
+		}
+		for (let net = 0; net < this.nets.length; net++)
+			if (!joined.has(net)) lay([net]);
+	}
+
+	// The nets that a condition reads (Breakpoints.js, roadmap step 7.5): after a time at which one of them changed, once all that happens at that time has, told is called with it, in ticks, and has advance stop there by returning true.
+	guard(nets, told) {
+		for (let net = 0; net < this.#marks.length; net++) this.#marks[net] &= 1;
+		for (const net of nets) this.#marks[net] |= 2;
+		this.#guard = told;
+		this.#alerted = false;
+	}
+
+	/*
+		Has told called at each change of a net, right before it, while every net still has what it had: told(time, value, rested), the time in ticks and the value
+		that it takes. Run control counts a clock's edges so (Simulation.js, roadmap step 7.2), and a debugger reads what an edge is about to take (Breakpoints.js, step 7.5). advance stops
+		after that cycle where told returns true, or where it halts. A net of -1 is none.
+		rested: how long after its last change the last net changed because of it, in ticks: how long the circuit took to come to rest (roadmap step 7.6). The edge that a clock's oscillator makes
+		next begins at the oscillator, some gates before the net that is followed. So this is up to the last change before a source moved: a clock, an input set by hand, a voltage from
+		outside; or before charge that transistors hold may be gone, which takes them milliseconds. Infinity where something was still on its way by then, and null where it cannot be told: no source
+		moved in between, or sources moved at several times.
+	*/
 	follow(net, told) {
 		this.#followed = net;
 		this.#follower = told;
+		this.#phase = { level: net < 0 ? Logic.unset : Logic.read(this.nets[net]), since: this.now, sources: 2, moved: -Infinity, quiet: 0, aged: false };
 	}
 
 	take_warnings() {
@@ -623,9 +734,52 @@ class Logic {
 		return warnings;
 	}
 
+	// What drives a net now, for a debugger that watches a bus (roadmap step 7.5): the ids of the parts whose outputs do, and of transistors that run as switches the paths of what they are of, each once. A resistor does not.
+	holders(net) {
+		const found = new Set();
+		for (const driver of this.#net_drivers[net]) {
+			const part = this.#parts[this.#driver_part[driver]];
+			if (part.network)
+				for (const { owner, net: outside } of part.network.holders(driver - part.first)) found.add(owner === undefined ? this.#driver_of(this.#net_drivers[outside][0]).part : owner);
+			else if (this.#driver_value[driver] < Logic.open) found.add(part.id);
+		}
+		return Array.from(found);
+	}
+
+	/*
+		Where two outputs drive a wire against each other (see the header), those that began to stand or ended since this was last asked: [{ net, low, high, amperes, count, longest, since, until }].
+		net: the wire's; low and high: who holds it at 0 and who at 1, each { part, output, net }: a part's id, the place of its output and the net that this drives; for transistors that run as switches
+		{ owner }, the gate or the instance that they are of; amperes: what flows from the one into the other where a network of switches knows it, else null; count: how often that was so;
+		longest: how long at most, since and until: from when to when the last time, in seconds, until null while it still is.
+	*/
+	take_conflicts() {
+		// What is still so while nothing is on its way stays so.
+		if (this.#fights.size && this.#quiet() < Infinity)
+			for (const fight of this.#fights.values()) this.#stand(fight);
+		const taken = [];
+		for (const conflict of this.#conflicts.values()) {
+			if (!conflict.fresh) continue;
+			conflict.fresh = false;
+			const { net, low, high, amperes, count, longest, since, until } = conflict;
+			taken.push({ net: net, low: low, high: high, amperes: amperes, count: count, longest: longest, since: since, until: until });
+		}
+		return taken;
+	}
+
 	// How long the last change of a net took, 10 % to 90 %, in seconds.
 	slope(net) {
 		return this.#slopes[net];
+	}
+
+	/*
+		What supplies have given so far, in joules (roadmap step 7.5): for every change of an output of a measured block, by its tables, and in a network of switches (Switches.given); or null where there is neither. Not in
+		it: every other part, and what a measured block takes while nothing changes.
+	*/
+	get energy() {
+		if (!this.#networks.length && !this.#measured) return null;
+		let joules = this.#joules;
+		for (const { network } of this.#networks) joules += network.given(this.now);
+		return joules;
 	}
 
 	// How a network of switches drives one of its outputs now (Switches.strength), what one that it lets go weighs (Switches.weight), and what one of its signals is to a bridge (Switches.load).
@@ -658,6 +812,14 @@ class Logic {
 	#clear() {
 		this.#running = false;
 		this.#cycles = 0;
+		this.#alerted = false;
+		this.#changed = -Infinity;
+		this.#changed_before = -Infinity;
+		this.#phase.sources = 2;
+		this.#fights.clear();
+		this.#conflicts.clear();
+		this.overlaps = { count: 0, longest: 0 };
+		this.#joules = 0;
 		this.now = 0;
 		this.failure = null;
 		this.warnings = [];
@@ -673,6 +835,23 @@ class Logic {
 		this.#touched.length = 0;
 		for (const part of this.#active) part.mark = false;
 		this.#active.length = 0;
+	}
+
+	// The rounds at the start, until nothing changes: every value leaves U once at most, so they end (see the header); a table's row may name one more change of each output, a network's node others as its transistors turn on.
+	#settle() {
+		for (let round = 0; this.#active.length; round++) {
+			if (round > 4 * this.#driver_net.length + 100) {
+				this.#fail("The logic does not settle at the start: parts without a stable value form a loop.");
+				break;
+			}
+			const active = this.#active;
+			this.#active = [];
+			for (const part of active) {
+				part.mark = false;
+				this.#evaluate(part, 0);
+			}
+			this.#resolve_touched();
+		}
 	}
 
 	// ---- the queue ----
@@ -738,9 +917,9 @@ class Logic {
 	/*
 		A driver is to have a value from a time on, by its part's kind of delay (see the header). Inertial: what already
 		waits for the same value stays, unless this comes earlier; what waits for another is taken back. slope and since:
-		how long the change takes, and when it passes the middle (drive).
+		how long the change takes, and when it passes the middle (drive); joules: what its supply gives for it.
 	*/
-	#post(driver, value, time, slope, since = time) {
+	#post(driver, value, time, slope, since = time, joules = 0) {
 		const line = this.#lines[driver];
 		if (line) {
 			while (line.length && line[line.length - 1].time >= time) line.pop();
@@ -763,6 +942,7 @@ class Logic {
 		this.#pending_time[driver] = time;
 		this.#pending_slope[driver] = slope;
 		this.#pending_since[driver] = since;
+		this.#pending_joules[driver] = joules;
 		this.#push(time, driver, ++this.#token[driver]);
 	}
 
@@ -809,8 +989,12 @@ class Logic {
 			else {
 				this.#driver_value[driver] = this.#pending_value[driver];
 				this.#pending_value[driver] = Logic.#none;
+				this.#joules += this.#pending_joules[driver];
 			}
-			if (this.#clocks[driver]) this.#next_edge(this.#clocks[driver], time);
+			if (this.#clocks[driver]) {
+				this.#sourced();
+				this.#next_edge(this.#clocks[driver], time);
+			}
 			if (this.#wakes[driver]) this.#activate(this.#wakes[driver]);
 			if (net < 0) continue;
 			this.#touch(net);
@@ -819,9 +1003,55 @@ class Logic {
 		}
 		this.#told = false;
 		if (this.on_change) this.#tell(time);
+		if (this.#followed >= 0 && this.#touched_mark[this.#followed]) this.#lead(time);
 		this.#resolve_touched();
 		if (this.#told) this.on_change(time, false);
 		this.#evaluate_active(time);
+	}
+
+	// A driver of the followed net moved: whether that is about to change (follow).
+	#lead(time) {
+		const value = this.#resolved(this.#followed);
+		if (value === this.nets[this.#followed]) return;
+		const { halts } = this;
+		const level = Logic.read(value);
+		const phase = this.#phase;
+		let rested = null;
+		// On its way through an unknown value it still has its last level.
+		if (level > Logic.unknown && level !== phase.level) {
+			if (phase.sources === 1 || phase.aged) rested = Math.max(0, phase.quiet - phase.since);
+			this.#phase = { level: level, since: time, sources: 0, moved: time, quiet: 0, aged: false };
+		}
+		if (this.#follower(time, value, rested) || halts) this.#halted = true;
+	}
+
+	// A source moves at the present time: when the last net changed before, for the followed one (follow). Several that move at one time are one. Outputs that are still against each other stand so.
+	#sourced() {
+		if (this.#fights.size)
+			for (const fight of this.#fights.values())
+				if (fight.since < this.now) this.#stand(fight);
+		const phase = this.#phase;
+		if (this.#followed < 0 || phase.moved === this.now) return;
+		phase.moved = this.now;
+		phase.sources++;
+		if (phase.sources === 1 && !phase.aged) phase.quiet = this.#quiet();
+	}
+
+	// Charge that a network held may be gone, which only time does (Switches.js): where everything had come to rest by then, what follows from it is not counted for the followed net (follow).
+	#aged() {
+		const phase = this.#phase;
+		if (this.#followed < 0 || phase.sources || phase.aged) return;
+		phase.quiet = this.#quiet();
+		phase.aged = phase.quiet < Infinity;
+	}
+
+	// When the last net before the present time changed, or Infinity where a change is still on its way.
+	#quiet() {
+		for (let place = 0; place < this.#heap_size; place++) {
+			const driver = this.#heap_driver[place];
+			if (!this.#clocks[driver] && !this.#wakes[driver] && this.#heap_time[place] > this.now && !this.#stale(place)) return Infinity;
+		}
+		return this.#changed === this.now ? this.#changed_before : this.#changed;
 	}
 
 	// Whether a watched net is about to change: then on_change is told, before it does.
@@ -839,15 +1069,18 @@ class Logic {
 		for (let index = 0; index < touched.length; index++) {
 			const net = touched[index];
 			this.#touched_mark[net] = 0;
+			if (this.#wires[net] >= 0 && this.#running) this.#contend(this.#wires[net]);
 			const value = this.#resolved(net);
 			if (value === this.nets[net]) continue;
 			this.nets[net] = value;
 			this.stats.events++;
-			if (this.#bound[net]) this.crossed.push(net);
-			if (net === this.#followed) {
-				this.#halted = this.halts;
-				this.#follower(this.now, value);
+			if (this.#changed !== this.now) {
+				this.#changed_before = this.#changed;
+				this.#changed = this.now;
 			}
+			const mark = this.#marks[net];
+			if (mark & 1) this.crossed.push(net);
+			if (mark & 2) this.#alerted = true;
 			const fanout = this.#fanout[net];
 			for (let place = 0; place < fanout.length; place++) {
 				const part = fanout[place];
@@ -859,6 +1092,74 @@ class Logic {
 			}
 		}
 		touched.length = 0;
+	}
+
+	// ---- outputs against each other ----
+
+	// Whether one driver of a wire is at 0 now and another at 1.
+	#contend(wire) {
+		const { net, drivers } = this.#shared[wire];
+		let [low, high] = [-1, -1];
+		for (const driver of drivers) {
+			const value = this.#driver_value[driver];
+			if (value === Logic.low && low < 0) low = driver;
+			else if (value === Logic.high && high < 0) high = driver;
+		}
+		const fought = low >= 0 && high >= 0;
+		const fight = this.#fights.get(wire);
+		if (!fought && !fight) return;
+		const name = net + ' ' + low + ' ' + high;
+		if (fight && fought && fight.name === name) return;
+		if (fight) this.#part_ways(wire);
+		if (fought) this.#fights.set(wire, { name: name, net: net, low: this.#driver_of(low), high: this.#driver_of(high), amperes: null, since: this.now, stands: false });
+	}
+
+	#driver_of(driver) {
+		const { id, first } = this.#parts[this.#driver_part[driver]];
+		return { part: id, output: driver - first, net: this.#driver_net[driver] };
+	}
+
+	// The same of the nodes of a network, which finds that out itself (Switches.contested). A driver from outside is one of a part's.
+	#network_fights(part) {
+		const { contested } = part.network;
+		const { outputs } = part.element;
+		// By a number that no wire has.
+		const key = (node) => -1 - node;
+		for (const place of Array.from(this.#fights.keys()))
+			if (place < 0 && !contested.has(-1 - place)) this.#part_ways(place);
+		const who = ({ owner, net }) => owner === undefined ? this.#driver_of(this.#net_drivers[net][0]) : { owner: owner };
+		for (const [node, { low, high, amperes }] of contested) {
+			const name = JSON.stringify([outputs[node], low, high]);
+			const fight = this.#fights.get(key(node));
+			if (fight && fight.name === name) continue;
+			if (fight) this.#part_ways(key(node));
+			this.#fights.set(key(node), { name: name, net: outputs[node], low: who(low), high: who(high), amperes: amperes, since: this.now, stands: false });
+		}
+	}
+
+	// It is no mere overlap: from now on it is told.
+	#stand(fight) {
+		if (fight.stands) return;
+		fight.stands = true;
+		const { name, net, low, high, amperes, since } = fight;
+		if (!this.#conflicts.has(name)) this.#conflicts.set(name, { net: net, low: low, high: high, amperes: amperes, count: 0, longest: 0, since: 0, until: null, fresh: true });
+		const conflict = this.#conflicts.get(name);
+		Object.assign(conflict, { count: conflict.count + 1, since: since / Logic.ticks, until: null, fresh: true });
+	}
+
+	// The two are not against each other any more.
+	#part_ways(place) {
+		const { name, since, stands } = this.#fights.get(place);
+		this.#fights.delete(place);
+		const lasted = (this.now - since) / Logic.ticks;
+		if (stands) {
+			const conflict = this.#conflicts.get(name);
+			Object.assign(conflict, { longest: Math.max(conflict.longest, lasted), until: this.now / Logic.ticks, fresh: true });
+			return;
+		}
+		if (!lasted) return;
+		this.overlaps.count++;
+		this.overlaps.longest = Math.max(this.overlaps.longest, lasted);
 	}
 
 	#activate(part) {
@@ -956,8 +1257,10 @@ class Logic {
 		else if (part.kind === 11) {
 			// Each group of nodes is as much work as a gate.
 			const before = part.network.stats.groups;
+			if (part.network.fades(time)) this.#aged();
 			part.network.evaluate(time, this.#settling);
 			this.stats.evaluations += part.network.stats.groups - before;
+			if (part.network.contends && this.#running) this.#network_fights(part);
 		}
 		part.since = -Infinity;
 	}
@@ -1073,6 +1376,7 @@ class Logic {
 			}
 			let due = -Infinity;
 			let slope = 0;
+			let joules = 0;
 			let shortest = Infinity;
 			for (const arc of arcs) {
 				if (arc.output !== output || !moved.includes(arc.input)) continue;
@@ -1084,9 +1388,10 @@ class Logic {
 				if (at <= due) continue;
 				due = at;
 				slope = Logic.read_table(arc.slopes, arc.loads, arc.transitions, this.#slopes[net], loads[output]);
+				joules = arc.energies ? Logic.read_table(arc.slopes, arc.loads, arc.energies, this.#slopes[net], loads[output], -Infinity) : 0;
 			}
 			if (due === -Infinity) due = this.#due(part, output, value, part.since, shortest === Infinity ? 0 : shortest, time);
-			this.#post(part.first + output, value, due, slope);
+			this.#post(part.first + output, value, due, slope, due, joules);
 		}
 	}
 

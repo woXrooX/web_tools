@@ -66,17 +66,17 @@ class Runner {
 		return this.#pending > 0;
 	}
 
-	// A new circuit: a new generation, so answers about the old one are dropped. probes: [{ id, terms }]; limits: the ratings to watch, Circuit.limits'; clock: the clock to count, as Clocks.source gives it, or null (Simulation.js).
-	static load(netlist, options, max_step, probes, limits, clock) {
+	// A new circuit: a new generation, so answers about the old one are dropped. probes: [{ id, terms }]; limits: the ratings to watch, Circuit.limits'; clock: the clock to count, as Clocks.source gives it, or null; debug: the breakpoints and the trace, as Debugger.plan gives them, or null (Simulation.js).
+	static load(netlist, options, max_step, probes, limits, clock, debug) {
 		this.generation++;
 		this.#pending = 1;
-		this.#send({ type: "load", generation: this.generation, netlist: netlist, options: options, max_step: max_step, probes: probes, limits: limits, clock: clock });
+		this.#send({ type: "load", generation: this.generation, netlist: netlist, options: options, max_step: max_step, probes: probes, limits: limits, clock: clock, debug: debug });
 	}
 
-	// Solves forward to circuit time until, within budget milliseconds of the solving thread's time, with this largest step; clocks: the clock's count at which it ends (roadmap step 7.2), or null.
-	static advance(until, budget, max_step, clocks = null) {
+	// Solves forward to circuit time until, within budget milliseconds of the solving thread's time, with this largest step; clocks: the clock's count at which it ends (roadmap step 7.2), or null; pass: the count of the edge at which no breakpoint stops it (step 7.5), or null; goal: where a step to the next microstep or instruction ends, { id, begins }, or null (Simulation.js).
+	static advance(until, budget, max_step, clocks = null, pass = null, goal = null) {
 		this.#pending++;
-		this.#send({ type: "advance", generation: this.generation, until: until, budget: budget, max_step: max_step, clocks: clocks });
+		this.#send({ type: "advance", generation: this.generation, until: until, budget: budget, max_step: max_step, clocks: clocks, pass: pass, goal: goal });
 	}
 
 	// A switch moves, a breakpoint. waits: at the circuit time that the next advance asks for, as while the circuit runs, else at the present one (Simulation.js).
@@ -101,6 +101,11 @@ class Runner {
 	// The clock whose edges are counted from now on (roadmap step 7.2), as Clocks.source gives it, or null for none.
 	static set_clock(source) {
 		this.#send({ type: "clock", generation: this.generation, source: source });
+	}
+
+	// The breakpoints and what the trace notes from now on (roadmap step 7.5), as Debugger.plan gives them, or null for none.
+	static set_debug(plan) {
+		this.#send({ type: "debug", generation: this.generation, plan: plan });
 	}
 
 	// The memory whose words are watched from now on (roadmap step 7.3), by its lanes, [{ id, name }], or null for none. It is answered with every word, and each snapshot after that has what happened to it (Simulation.js).

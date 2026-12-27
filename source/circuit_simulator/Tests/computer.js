@@ -23,7 +23,7 @@ function tests(lookup) {
 	const modules = lookup("ComputerModules");
 	const circuits = lookup("ComputerCircuits");
 	const boards = lookup("ComputerBoards");
-	const { check, same, near, says, board, define, session, part_of, example } = tools(lookup);
+	const { check, same, near, says, board, define, session, cleared, part_of, example } = tools(lookup);
 
 	const program_of = (id) => {
 		for (const program of computer.programs)
@@ -44,23 +44,14 @@ function tests(lookup) {
 	};
 
 	/*
-		The computer of blocks with a program, run from a clock of the logic that is this fast, and with CLEAR in place of the parts that hold its reset at first, an input that a test sets as it sets the switches: a session (draw.js) with
+		The computer of blocks with a program, run from a clock of the logic that is this fast, and with CLEAR in place of the parts that hold its reset at first (cleared): a session (draw.js) with
 		its memory watched, more(document) changing the circuit first. The session's go is as exact as max_step. clocks: runs that many, and gives what OUT was after each.
 	*/
 	const machine = (program, frequency, more = null, max_step = 0.5 / frequency) => {
 		const document = circuits.blocks(program);
 		blocks.bind(document.blocks);
 		if (more) more(document);
-		const [x, y] = pin_of(document, "CLOCK", "nCLEAR");
-		const reset = part_of(document, "RESET");
-		for (const part of [...document.parts]) {
-			if (part.type === "logic_clock") part.values.frequency = frequency;
-			// The pulse, its resistor and the button, with their two grounds.
-			if (part.y >= y && part.y <= y + 4 && part.x < x && ["pulse_voltage", "resistor", "button_b3f", "ground"].includes(part.type)) document.parts.splice(document.parts.indexOf(part), 1);
-		}
-		const clear = Object.assign(parts.create("logic_input", reset.x, y, document.parts), { id: "CLEAR" });
-		clear.x += reset.x - parts.terminals(clear)[0][0];
-		document.parts.push(clear);
+		cleared(document, frequency);
 		const run = session(document, "MEMORY.M", max_step);
 		const [at_x, at_y] = pin_of(document, "OUTPUT", "OUT[7..0]");
 		run.out = () => run.value_at(at_x, at_y, "decimal");

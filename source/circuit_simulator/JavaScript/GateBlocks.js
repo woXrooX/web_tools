@@ -40,7 +40,7 @@
 	How close the times and voltages come to the transistors' is stated in GateTiming.js and checked in Tests/timing.js.
 
 	Not modeled: what the block draws from its supply for itself (its panel has at the supply pin what its outputs give, and at the
-	ground pin what they take), two inputs that change at nearly the same time, and the supply's and the temperature's effect on the times. An instance is warned about where one of these is known to matter (problems, checks).
+	ground pin what they take; the debugger adds up the energy of its edges, roadmap step 7.5), two inputs that change at nearly the same time, and the supply's and the temperature's effect on the times. An instance is warned about where one of these is known to matter (problems, checks).
 	Nor, where a voltage is: that each input makes its own wave at an output. The first of them stands for all, so an edge from one with a much shorter
 	delay comes late (30 ns for 17 ns in an AND-OR-invert gate, from the input that is alone). And an edge at an input that is faster than such a gate makes itself
 	lies outside of the tables (12 ns for 16 ns there, at 6 ns from a source). Check levels says for each block how far its delays are off.
@@ -256,8 +256,13 @@ class GateBlocks {
 					const driven = drivers.has(from) && drivers.get(from)[0].timing.by === "copies";
 					on = { copies_in: driven ? copies_on(from) : 0, copies_out: bridged.has(to) ? 0 : copies_on(to) };
 				}
-				else if (bridged.has(to)) on = { weigh: () => ({ load: GateTiming.bridge_load(timing.by, table.loads), factor: 1 }) };
-				else on = { weigh: (slope) => this.#weight(receivers.get(to) || [], loads.get(to) || 0, rising, slope) };
+				// What an output gives to a net with a voltage its supply pin has already, as a current.
+				else if (bridged.has(to)) on = { weigh: () => ({ load: GateTiming.bridge_load(timing.by, table.loads), factor: 1 }), farads: 0 };
+				else {
+					let farads = loads.get(to) || 0;
+					for (const { input } of receivers.get(to) || []) farads += input.capacitance;
+					on = { weigh: (slope) => this.#weight(receivers.get(to) || [], loads.get(to) || 0, rising, slope), farads: farads };
+				}
 				const arc = GateTiming.resolve(table, timing.by, on);
 				const [into, out_of] = [net_level(from, supply), bridged.has(to) ? null : net_level(to, supply)];
 				// Two slopes, so that a time that grows with the slope can be a straight line.
@@ -265,6 +270,7 @@ class GateBlocks {
 					arc.slopes = [0, 1e-6];
 					arc.delays.push(arc.delays[0].slice());
 					arc.transitions.push(arc.transitions[0]);
+					if (arc.energies) arc.energies.push(arc.energies[0]);
 				}
 				for (let row = 0; row < arc.slopes.length; row++) {
 					if (into) arc.delays[row][0] += this.#between(into.level, timing.level, into.swing, table.from === '1', arc.slopes[row]);

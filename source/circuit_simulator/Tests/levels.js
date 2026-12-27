@@ -72,12 +72,12 @@ function tests(lookup) {
 						else found.push(block.name + ", " + label.toLowerCase() + ": " + state);
 					}
 				}
-				checks.push(same("Levels that passed", passed, 61));
+				checks.push(same("Levels that passed", passed, 115));
 				checks.push(same("Chips with nothing to compare", memories.join(", "), "74F189, 28C16"));
 				const both = "It has a pin that works both ways, and timing tables hold one way only.";
 				const none = "It runs from timing tables, and this block has none yet: press Measure it, then Make timing tables.";
 				checks.push(same("The rest", found.join(' '), "CMOS transmission gate, gate level: " + both + " CMOS full adder, gate level: " + none + " CMOS D latch, gate level: " + none + " CMOS D flip-flop, gate level: " + none + " SRAM cell, gate level: " + both + " Clock module, gate level: It holds parts of the gate level, which have times of their own: timing tables are made of transistors."));
-				const again = [["cmos_inverter", "switch"], ["cmos_inverter", "gate"], ["74ls00", "behavior"], ["74ls161", "behavior"], ["74ls283", "behavior"], ["74hc595", "behavior"], ["full_adder", "behavior"], ["counter", "behavior"], ["ram", "behavior"]];
+				const again = [["cmos_inverter", "switch"], ["cmos_inverter", "gate"], ["74ls00", "behavior"], ["74ls161", "behavior"], ["74ls283", "behavior"], ["74hc595", "behavior"], ["full_adder", "behavior"], ["counter", "behavior"], ["ram", "behavior"], ["74ls00", "switch"], ["74ls161", "switch"], ["74ls173", "switch"], ["74ls245", "switch"], ["lookahead_adder", "switch"]];
 				for (const [id, key] of again) {
 					const kept = shipped.checks[id][key];
 					const { check: made } = levels.finish(levels.check(circuit.empty(), "library:" + id, key));

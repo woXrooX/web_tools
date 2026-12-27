@@ -1,6 +1,6 @@
 /*
 	circuit_simulator: makes JavaScript/SwitchTables.js, the numbers of the usual MOSFETs as switches (roadmap step 6.6), so that a
-	circuit need not wait for SwitchTiming.js to measure them: node Reference/make_switch_tables.js, some 20 s. Run it again when
+	circuit need not wait for SwitchTiming.js to measure them: node Reference/make_switch_tables.js, some 40 s. Run it again when
 	a MOSFET's model (Models.js), the way of measuring (SwitchTiming.js, GateTiming.js) or the engine's integration changed;
 	Tests/switches.js compares the file with a fresh measurement.
 */

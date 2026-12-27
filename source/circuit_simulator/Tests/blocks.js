@@ -308,7 +308,7 @@ function tests(lookup) {
 			id: "blocks_make_examples",
 			group: "Blocks",
 			title: "Making a block of a selection changes no connection",
-			about: "Every example but the largest, eight random boxes of parts from each, always the same ones: the parts inside a box become a block (Blocks.make), the circuit is written and read again, and solved at rest, the H-bridge with two switches closed. Each part that carries current is still there once, on the circuit or in the block, with the voltages it had, within 1 µV: a changed connection would show as volts. The simulation adds the parts in another order, so its rounding differs.",
+			about: "Every example but the largest, eight random boxes of parts from each, always the same ones: the parts inside a box become a block (Blocks.make), the circuit is written and read again, and solved at rest, the H-bridge with two switches closed. Each part that carries current is still there once, on the circuit or in the block, with the voltages it had, within 1 µV: a changed connection would show as volts. The simulation adds the parts in another order, so its rounding differs. A box over most of a large circuit can ask for more pins than a block may have; that one is refused, and no other.",
 			run: () => {
 				let seed = 7;
 				const random = () => {
@@ -317,6 +317,7 @@ function tests(lookup) {
 				};
 				let made = 0;
 				let refused = 0;
+				let wide = 0;
 				let lost = 0;
 				let repaired = 0;
 				let worst = 0;
@@ -348,6 +349,10 @@ function tests(lookup) {
 						}
 						if (!carries) continue;
 						const result = blocks.make(document, blocks.sheet(document, ''), '', ids);
+						if (result.problem && result.problem.includes(" pins, and " + blocks.pin_limit + " is the most")) {
+							wide++;
+							continue;
+						}
 						if (result.problem) {
 							refused++;
 							where = example.id + ": " + result.problem;
@@ -382,7 +387,7 @@ function tests(lookup) {
 					}
 				}
 				return [
-					check("Blocks made", made >= 50 && refused === 0, made + " made, " + refused + " refused", "at least 50, none refused"),
+					check("Blocks made", made >= 50 && refused === 0 && wide < 4, made + " made, " + wide + " with too many pins, " + refused + " refused for another reason", "at least 50, at most 3, none"),
 					check("Parts lost, or circuits with an error", lost === 0, lost ? lost + ", as " + where : "none", "none"),
 					same("Repairs when read again", repaired, 0),
 					at_most("Largest change of a voltage at rest", worst, 1e-6, "volt")

@@ -824,8 +824,18 @@ class Coupling {
 	// Every bridge is in: what each output reads, and which inputs a switch or an output at Z can cut off.
 	ready(engine) {
 		const nets = [];
-		for (const output of this.outputs) nets.push(output.net);
+		const at = new Map();
+		for (const { net, nodes: [node] } of this.outputs) {
+			nets.push(net);
+			if (!at.has(node)) at.set(node, []);
+			at.get(node).push(net);
+		}
 		this.logic.bind(nets);
+		// Several on one node drive one wire.
+		const shared = [];
+		for (const one of at.values())
+			if (one.length > 1) shared.push(one);
+		this.logic.join(shared);
 		this.#group = new Int32Array(engine.node_count);
 		for (let node = 0; node < engine.node_count; node++) this.#group[node] = node;
 		for (const [index, device] of engine.devices.entries()) {
@@ -888,13 +898,13 @@ class Coupling {
 
 	/*
 		The step just solved can be accepted: the logic runs up to its end. Returns when the step should end instead, at the
-		first change of an output on a bridge (breaks) or where the work of one step is done, or Infinity.
+		first change of an output on a bridge (breaks) or where the work of one step is done, or Infinity. Where the logic is held (a breakpoint of the debugger, Simulation.js), it ends exactly there.
 	*/
 	meet(engine) {
 		const { logic } = this;
 		const until = this.#ticks(engine.time);
 		if (!logic.crossed.length && logic.now < until) logic.advance(until, Coupling.work);
-		this.breaks = logic.crossed.length > 0;
+		this.breaks = logic.crossed.length > 0 || logic.held;
 		if (logic.failure || (!this.breaks && logic.now >= until)) return Infinity;
 		return Math.max(logic.now / Logic.ticks, engine.now + 2 * engine.min_break);
 	}
@@ -927,7 +937,7 @@ class Coupling {
 				// An output that came or went may have joined an input to something, or cut it off.
 				if (this.#cut_off()) this.#read_inputs(engine);
 			}
-			if (logic.next > horizon) break;
+			if (logic.held || logic.next > horizon) break;
 			logic.advance(horizon);
 		}
 		return changed;
@@ -954,7 +964,7 @@ class Coupling {
 	#read_inputs(engine) {
 		for (const input of this.inputs) {
 			const change = input.notice(engine);
-			if (change) this.logic.drive(input.id, change.value, change.since, change.slope);
+			if (change) this.logic.drive(input.id, change.value, change.since, change.slope, input.beside.length > 0);
 		}
 	}
 

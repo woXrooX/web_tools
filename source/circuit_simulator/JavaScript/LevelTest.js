@@ -27,9 +27,9 @@
 	The comparison, output by output. Where the level below has a value, the other must have the same one. It may be
 	unknown (X or U) only where that output has not had a value since the start, or where what it depends on was never set
 	(U): a real latch holds something when the power comes on, and nobody knows what. Where the level below has no value
-	itself, there is nothing to compare. A pull resistor's weak 0 is a 0 to a voltage, and a value of its own (L) between two
-	levels that both have no voltages. A time is compared where one input moved and the output went against its pull, so that
-	the block made the change and not the resistor.
+	itself, there is nothing to compare. A pull resistor's weak 0 is a 0 to a voltage and to switches, and a value of its own (L) between two
+	levels that have neither. Without voltages, an output of switches that keeps its charge alone, a weak value to them, is let go, "Z". A time is compared where one input
+	moved and the output went against its pull, so that the block made the change and not the resistor.
 */
 class LevelTest {
 	/////////////////////////// Static
@@ -76,7 +76,7 @@ class LevelTest {
 		if (first.problem) return { problem: first.problem, below: true };
 		const second = this.#played(plan, above, first.lasted);
 		if (second.problem) return { problem: second.problem, below: false };
-		return this.#compare(plan, first.rows, second.rows, !this.#has_volts(below) && !this.#has_volts(above));
+		return this.#compare(plan, first.rows, second.rows, !this.#has_volts(below) && !this.#has_volts(above) && !this.#network(above));
 	}
 
 	/*
@@ -108,17 +108,35 @@ class LevelTest {
 
 	/////////// Helpers
 
+	// The transistors of a test circuit that run as switches (Switches.js), or null.
+	static #network({ netlist }) {
+		for (const part of netlist.logic ? netlist.logic.parts : [])
+			if (part.kind === "switches") return part;
+		return null;
+	}
+
+	// The nets that are nodes of those.
+	static #nodes(bench) {
+		const network = this.#network(bench);
+		return new Set(network ? network.outputs : []);
+	}
+
+	// What an output without a voltage has. A weak value on a node of switches is a charge that nothing holds.
+	static #read(logic, net, nodes) {
+		const value = Logic.values[logic.nets[net]];
+		return nodes.has(net) && "LHW".includes(value) ? 'Z' : value;
+	}
+
 	// Where an inverter of the transistors that run as switches has its input's voltage at its output (SwitchTiming.js), or half the supply.
-	static #switching_point({ netlist, supply }) {
-		for (const { kind, transistors, temperature } of netlist.logic ? netlist.logic.parts : []) {
-			if (kind !== "switches" || !transistors.length) continue;
-			const [{ card }] = transistors;
-			const pair = [card, SwitchTiming.partners[card]];
-			if (Models.mosfets[card].channel !== "NMOS") pair.reverse();
-			const numbers = SwitchTiming.card(pair[0], pair[1], supply, temperature);
-			if (numbers) return numbers.level * supply / numbers.supply;
-		}
-		return supply / 2;
+	static #switching_point(bench) {
+		const { supply } = bench;
+		const { transistors, temperature } = this.#network(bench) || { transistors: [] };
+		if (!transistors.length) return supply / 2;
+		const [{ card }] = transistors;
+		const pair = [card, SwitchTiming.partners[card]];
+		if (Models.mosfets[card].channel !== "NMOS") pair.reverse();
+		const numbers = SwitchTiming.card(pair[0], pair[1], supply, temperature);
+		return numbers ? numbers.level * supply / numbers.supply : supply / 2;
 	}
 
 	// Whether a test circuit has any part with a voltage besides its sources.
@@ -187,6 +205,7 @@ class LevelTest {
 		for (const [index, { id, letters }] of drives.entries()) logic.set_input(id, letters[plan.steps[0][index]]);
 		const nets = [];
 		for (const { net } of outputs) nets.push(net);
+		const nodes = this.#nodes(bench);
 		logic.watch(nets);
 		const result = logic.start(null);
 		if (!result.ok) return result.message;
@@ -222,7 +241,7 @@ class LevelTest {
 			},
 			read: () => {
 				const values = [];
-				for (const net of nets) values.push(Logic.values[logic.nets[net]]);
+				for (const net of nets) values.push(this.#read(logic, net, nodes));
 				return values;
 			}
 		});
@@ -244,6 +263,7 @@ class LevelTest {
 				if (hold && element.id === hold.id && bit === 2) element.resistance = this.#let_go;
 			}
 		}
+		const nodes = this.#nodes(bench);
 		const engine = new Engine(netlist, Object.assign({}, bench.options, GateTiming.options));
 		const logic = engine.coupling ? engine.coupling.logic : null;
 		const solved = engine.operating_point();
@@ -337,7 +357,7 @@ class LevelTest {
 				const values = [];
 				for (const [index, { node, net }] of outputs.entries()) {
 					if (node < 0) {
-						values.push(Logic.values[logic.nets[net]]);
+						values.push(this.#read(logic, net, nodes));
 						continue;
 					}
 					const volts = engine.voltage(node);

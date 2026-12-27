@@ -820,7 +820,7 @@ function tests(lookup) {
 					}
 					checks.push(check(name, !wrong.length, wrong[0] || "as its line says", "as its line says"));
 				}
-				const words = text.slice(text.indexOf("- `clock`: which net"), text.indexOf("- `options`: the engine's tolerances."));
+				const words = text.slice(text.indexOf("- `clock`: which net"), text.indexOf("- `debug`: what the debugger"));
 				const clocks = lookup("Clocks");
 				let read = 0;
 				for (const [, form] of words.matchAll(/`(\{ [^`]* \})`/g)) {
@@ -1056,6 +1056,30 @@ function tests(lookup) {
 					checks.push(same((name ? name + ": " : '') + phrase, there ? machine(program) : "not in it", shown));
 				}
 				checks.push(same("Instructions that a program tries", tried.join(", "), opcodes.join(", ")));
+
+				// The debugger's setting: the form that it gives opens as it is, and in the reference computer each condition of it, and each that its other words make, says something.
+				const debugger_class = lookup("Debugger");
+				const debug_words = text.slice(text.indexOf("- `debug`: what the debugger"), text.indexOf("- `options`: the engine's tolerances."));
+				const [, debug_form] = /`(\{ [^`]* \})`/.exec(debug_words);
+				const stored = JSON.parse(JSON.stringify(circuit.example("computer")));
+				stored.settings.debug = JSON.parse(debug_form);
+				const debugged = reopen(stored);
+				checks.push(same("The setting debug", JSON.stringify(debugged.document.settings.debug) + debugged.notes.join(' '), JSON.stringify(stored.settings.debug)));
+				blocks.bind(debugged.document.blocks);
+				const seen = debugger_class.look(debugged.document, circuit.compile(debugged.document));
+				const conditions = [];
+				for (const { text: condition } of stored.settings.debug.breakpoints) conditions.push(condition);
+				for (const name of stored.settings.debug.watch)
+					for (const [, asks] of debug_words.matchAll(/`(is unknown|is not driven|changes)`/g)) conditions.push(name + ' ' + asks);
+				const [, word] = /as `(MEMORY\[\d+\])`, `is written`/.exec(debug_words);
+				conditions.push(word + " is written", word + " == 0x2A");
+				const unread = [];
+				for (const condition of conditions) {
+					const { problem } = debugger_class.condition(seen, condition);
+					if (problem) unread.push(condition + ": " + problem);
+				}
+				checks.push(same("Conditions that it cannot read, of " + conditions.length, unread.join("; ") || "none", "none"));
+				checks.push(check("How many, and how long", debug_words.includes("At most " + debugger_class.most + " of each, and " + debugger_class.text_limit + " characters"), debugger_class.most + ", " + debugger_class.text_limit, "Debugger.most, Debugger.text_limit"));
 				return checks;
 			}
 		},

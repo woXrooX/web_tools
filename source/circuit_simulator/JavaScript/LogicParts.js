@@ -152,7 +152,7 @@ class LogicParts {
 		drawn }], implied when no source drives it, drawn when parts with voltages are on it; supply_of: Map(part id -> its supply); undriven: [{ part, pin, name, nets }],
 		the inputs of gates and latches on a wire that nothing drives, nets those of its bits that are; unsupplied: Set(the instances that run as switches and have no supply);
 		pinned: Set(the ids of the instances that a pin of theirs supplies, which carries what their bridges take); levels: Map(node -> the levels that its net is read by,
-		those of a part on it whose family is not 74HC).
+		those of a part on it whose family is not 74HC); network: what runs as switches, a SwitchNetwork, or null.
 	*/
 	static netlist(given) {
 		if (!given.parts.length && !given.switches) return null;
@@ -325,7 +325,8 @@ class LogicParts {
 		for (const element of parts)
 			for (const output of element.outputs) driven.add(output);
 		const undriven = [];
-		for (const part of given.parts) {
+		// An input of a gate that runs as its cell is one like any other.
+		for (const part of given.switches ? given.parts.concat(given.switches.gates) : given.parts) {
 			if (!Parts.types[part.type].card && !BehaviorBlocks.runs(part)) continue;
 			const names = Parts.pin_names(part);
 			for (const [index, { role, nets: bits }] of pins.get(part.id).entries()) {
@@ -339,7 +340,7 @@ class LogicParts {
 			undriven.push(...switches.undriven(driven));
 			for (const id of switches.supplied()) pinned.add(id);
 		}
-		return { netlist: { nets: count, supplies: listed, parts: parts }, elements: elements, sources: sources, pins: pins, nets: nets, supplies: supplies, supply_of: supply_ids, undriven: undriven, blocks: blocks, behaving: behaving, on_nets: on_nets, unsupplied: switches ? switches.unsupplied : new Set(), pinned: pinned, levels: levels };
+		return { netlist: { nets: count, supplies: listed, parts: parts }, elements: elements, sources: sources, pins: pins, nets: nets, supplies: supplies, supply_of: supply_ids, undriven: undriven, blocks: blocks, behaving: behaving, on_nets: on_nets, unsupplied: switches ? switches.unsupplied : new Set(), pinned: pinned, levels: levels, network: switches };
 	}
 
 	/*
@@ -365,7 +366,8 @@ class LogicParts {
 		return (root, name, ideal = false, pin = -1) => {
 			const at_net = root === null ? -1 : given.ground.has(root) ? 0 : given.node(null, -1, root);
 			const own = at_net > 0 && pin > 0 && pin !== at_net;
-			const key = root === null ? "name:" + name : own ? "pin:" + pin : root;
+			// A net's root can itself be "name:VCC".
+			const key = root === null ? "ideal:" + name : own ? "pin:" + pin : root;
 			if (!known.has(key)) {
 				const node = own ? pin : at_net;
 				const supply = { index: supplies.length, name: name, root: root, node: node, implied: false, dead: node < 1, drawn: node > 0, used: false, terms: [] };

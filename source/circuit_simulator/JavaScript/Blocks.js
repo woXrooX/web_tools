@@ -41,7 +41,8 @@
 
 	The sheet that is open. The editor works on one sheet: the top circuit, or a definition reached through the instances
 	named by a path (sheet), whose lists it changes in place. So an edit inside X1 changes every instance of its block,
-	while the readings are those of X1.
+	while the readings are those of X1. A gate has a sheet too, its cell of transistors (GateCells.js, roadmap step 7.6): a path can end at one, and
+	what is on that sheet is only there to be seen (fixed).
 */
 class Blocks {
 	/////////////////////////// Static
@@ -389,7 +390,7 @@ class Blocks {
 
 	/*
 		The definition that a path of instances opens, as X1.X2 the one of X2 inside X1's; null when the path names none. An
-		id may itself hold a dot, so each step takes the longest id that fits.
+		id may itself hold a dot, so each step takes the longest id that fits. The last step may be a gate's: then it is a copy of its cell's.
 	*/
 	static at(project, path) {
 		const step = this.#walk(project, path);
@@ -432,12 +433,13 @@ class Blocks {
 		project. probes are those on this sheet: a list set there takes their place among the project's, which keep their
 		order, and those new to it come last. A definition's sheet has no breadboard. project: the project; path: the path;
 		block: the definition's id, by which its lists are found each time, as undo puts others in their place; null for the
-		circuit itself. null when the path names no instance.
+		circuit itself; fixed: whether it is a gate's cell, whose lists are a copy that is no part of the project. null when the path names no instance.
 	*/
 	static sheet(project, path) {
 		const definition = path ? this.at(project, path) : null;
 		if (path && !definition) return null;
 		const id = definition ? definition.id : null;
+		const fixed = Boolean(definition) && !this.is(this.trail(project, path).pop().part);
 		const sheet = path ? { boards: [], jumpers: [], bench_view: null } : {};
 		const share = (source, keys) => {
 			for (const key of keys)
@@ -446,7 +448,7 @@ class Blocks {
 				} });
 		};
 		share(() => project, ["format", "version", "settings", "sweep", "computer", "blocks"]);
-		share(() => id === null ? project : this.find(project, id), ["parts", "wires", "notes", "view"]);
+		share(() => id === null ? project : fixed ? definition : this.find(project, id), ["parts", "wires", "notes", "view"]);
 		if (!path) share(() => project, ["boards", "jumpers", "bench_view"]);
 		Object.defineProperty(sheet, "probes", { enumerable: true, get: () => {
 			const probes = [];
@@ -472,6 +474,7 @@ class Blocks {
 		Object.defineProperty(sheet, "project", { value: project });
 		Object.defineProperty(sheet, "path", { value: path });
 		Object.defineProperty(sheet, "block", { value: id });
+		Object.defineProperty(sheet, "fixed", { value: fixed });
 		return sheet;
 	}
 
@@ -551,17 +554,18 @@ class Blocks {
 		as they are; the instances stay among the parts, as things with terminals that carry nothing (Parts.carries). joins:
 		[[a, b]], the points, as keys of Circuit.key, that an instance's pins join, the outer one first. sheets: Map(path ->
 		{ path, block, shift, parts, wires, copies }), shift the [x, y] its points are moved by, parts and wires the sheet's
-		own, copies Map(a part's id there -> its copy in parts). instances: Map(path -> { part, block, ports, first, last }),
-		part its copy, ports the keys of its pins inside, in the pins' order, and parts from first to before last what is in
-		it. paths: Map(a copy's id -> the path of its sheet). repeats: the ids of what is in a further instance of a block
-		and simulated as in the first one, so that a warning about it is given once. switched: Map(path -> { part, block, reason })
-		of the instances that are set to run as switches (roadmap step 6.6) and are in no other such one, with why its circuit cannot, or null;
-		the copies of what is in one that can have its path as switched (SwitchBlocks.js).
+		own, copies Map(a part's id there -> its copy in parts). instances: Map(path -> { part, block, ports, first, last, opened }),
+		part its copy, ports the keys of its pins inside, in the pins' order, parts from first to before last what is in
+		it, and opened whether the chips in it are laid as their gates (#lay). paths: Map(a copy's id -> the path of its sheet). repeats: the ids of what is in a further instance of a block
+		and simulated as in the first one, so that a warning about it is given once. switched: Map(path -> { part, block, reason, cells })
+		of the instances that are set to run as switches (roadmap step 6.6) and are in no other such one, with why its circuit cannot, or null, and whether
+		it is a block of gates, which run as their cells (step 7.6); a gate that is set to it by itself is one of them, with no block. The copies of what is in
+		one that can have its path as switched (SwitchBlocks.js).
 	*/
 	static flatten(project) {
 		let any = false;
 		for (const part of project.parts)
-			if (this.laid(project, part)) any = true;
+			if (this.laid(project, part) || GateCells.runs(part)) any = true;
 		if (!any) return null;
 		const flat = { project: project, parts: [], wires: [], joins: [], sheets: new Map(), instances: new Map(), paths: new Map(), repeats: new Set(), seen: new Set(), switched: new Map(), problems: new Map() };
 		// Every sheet is moved by a multiple of more than twice the farthest any point can be, so two of them never meet.
@@ -583,10 +587,12 @@ class Blocks {
 		inside, the sum of what its parts take there. For each pin, [{ part, index }], the parts' paths from the instance and
 		their terminals on its net, of the instances inside too; null where the net has another way out, a second pin, ground
 		or a power symbol, as the split between them is not determined. A gate that the net supplies, by its name, takes its
-		supply's current there (roadmap step 6.5): { part, index: "supply" }. cache: Map(a block's id -> what this gave for it).
+		supply's current there (roadmap step 6.5): { part, index: "supply" }. opened: whether the chips in it are laid as their gates (#lay). cache: Map(a
+		block's id, and opened -> what this gave for it).
 	*/
-	static pin_flows(project, block, cache) {
-		if (cache.has(block.id)) return cache.get(block.id);
+	static pin_flows(project, block, opened, cache) {
+		const known = block.id + (opened ? " opened" : '');
+		if (cache.has(known)) return cache.get(known);
 		const connections = Circuit.connections(block);
 		const pins = this.pins(block);
 		const roots = [];
@@ -603,8 +609,8 @@ class Blocks {
 				if (!found || connections.find(terminal.key) !== roots[index]) continue;
 				const { part } = terminal;
 				if (part.type === "ground" || part.type === "power") found = null;
-				else if (this.laid(project, part)) {
-					const inner = this.pin_flows(project, this.of(project, part), cache)[terminal.index];
+				else if (this.laid(project, part) || (opened && SwitchBlocks.opens(project, part))) {
+					const inner = this.pin_flows(project, this.of(project, part), opened || SwitchBlocks.as_gates(project, part), cache)[terminal.index];
 					if (!inner) found = null;
 					for (const flow of inner || []) found.push({ part: part.id + '.' + flow.part, index: flow.index });
 				}
@@ -614,7 +620,7 @@ class Blocks {
 				if (Parts.is_logic(part) && part.values.supply && connections.has("name:" + part.values.supply) && connections.find("name:" + part.values.supply) === roots[index]) found.push({ part: part.id, index: "supply" });
 			flows.push(found);
 		}
-		cache.set(block.id, flows);
+		cache.set(known, flows);
 		return flows;
 	}
 
@@ -922,7 +928,7 @@ class Blocks {
 		return values;
 	}
 
-	// The instances along a path: { block, trail }, or null.
+	// The instances along a path, the last of which may be a gate: { block, trail }, or null.
 	static #walk(project, path) {
 		let { parts } = this.project_of(project);
 		let rest = path;
@@ -931,8 +937,8 @@ class Blocks {
 		while (rest) {
 			let found = null;
 			for (const part of parts)
-				if (this.is(part) && (rest === part.id || rest.startsWith(part.id + '.')) && (!found || part.id.length > found.id.length)) found = part;
-			const block = found ? this.of(project, found) : null;
+				if ((this.is(part) || GateCells.has(part)) && (rest === part.id || rest.startsWith(part.id + '.')) && (!found || part.id.length > found.id.length)) found = part;
+			const block = !found ? null : this.is(found) ? this.of(project, found) : GateCells.block(found);
 			if (!block) return null;
 			done += (done ? '.' : '') + found.id;
 			trail.push({ path: done, part: found, block: block });
@@ -946,9 +952,10 @@ class Blocks {
 		Lays a sheet's parts and wires in flat (see flatten), then, at each instance's place among the parts, those of its
 		definition. overrides: those that reach this sheet, by paths from the top. A definition inside itself, which no
 		editor makes and Circuit.read leaves out, would never end, so an instance of one that is open is left empty. switched: the
-		path of the instance around it that runs as switches, or null.
+		path of the instance around it that runs as switches, or null; opened: whether one around it runs as its gates (SwitchBlocks.as_gates): the copy of a chip that would run from its
+		behavior is then one that runs as drawn.
 	*/
-	static #lay(flat, project, sheet, path, overrides, spacing, open = [], switched = null) {
+	static #lay(flat, project, sheet, path, overrides, spacing, open = [], switched = null, opened = false) {
 		const shift = [flat.sheets.size * spacing, 0];
 		const prefix = path ? path + '.' : '';
 		const copies = new Map();
@@ -956,8 +963,11 @@ class Blocks {
 		const again = path && flat.seen.has(sheet.id);
 		if (path) flat.seen.add(sheet.id);
 		flat.sheets.set(path, { path: path, block: path ? sheet : null, shift: shift, parts: sheet.parts, wires: sheet.wires, copies: copies });
+		// Whether the gates here run as their cells.
+		const cells = switched !== null && flat.switched.get(switched).cells;
 		for (const part of sheet.parts) {
-			const block = this.laid(project, part);
+			const opens = (cells || opened) && SwitchBlocks.opens(project, part, flat.problems);
+			const block = opens ? this.of(project, part) : this.laid(project, part);
 			let copy = part;
 			if (path) {
 				copy = Object.assign({}, part, { id: prefix + part.id, x: part.x + shift[0], y: part.y + shift[1] });
@@ -968,13 +978,18 @@ class Blocks {
 			const values = this.is(part) ? part.values : this.overridden(part, overrides, prefix);
 			if (values !== part.values) copy = Object.assign({}, copy, { values: values });
 			else if (again) flat.repeats.add(copy.id);
-			if (switched !== null && (block || SwitchBlocks.takes(part))) copy.switched = switched;
+			if (opens && !cells) copy = Object.assign({}, copy, { level: Levels.drawn });
+			if (switched !== null && (block || SwitchBlocks.takes(part) || (cells && GateCells.has(part)) || GateCells.runs(part))) copy.switched = switched;
+			else if (GateCells.runs(part)) {
+				copy = Object.assign({}, copy, { switched: copy.id });
+				flat.switched.set(copy.id, { part: copy, block: null, reason: null, cells: true });
+			}
 			flat.parts.push(copy);
 			flat.paths.set(copy.id, path);
 			copies.set(part.id, copy);
 			if (!block) continue;
 			const id = prefix + part.id;
-			if (switched === null && SwitchBlocks.runs(part)) flat.switched.set(id, { part: copy, block: block, reason: SwitchBlocks.problem(project, block, flat.problems) });
+			if (switched === null && SwitchBlocks.runs(part)) flat.switched.set(id, { part: copy, block: block, reason: SwitchBlocks.problem(project, block, flat.problems), cells: SwitchBlocks.of_gates(project, block, flat.problems) });
 			const runs = flat.switched.has(id) && !flat.switched.get(id).reason ? id : switched;
 			if (open.includes(block.id)) continue;
 			const next = flat.sheets.size * spacing;
@@ -989,9 +1004,9 @@ class Blocks {
 					flat.joins.push([Circuit.key(terminals[index][0], terminals[index][1]), key]);
 				}
 			}
-			const instance = { part: copy, block: block, ports: ports, first: flat.parts.length, last: 0 };
+			const instance = { part: copy, block: block, ports: ports, first: flat.parts.length, last: 0, opened: opened || SwitchBlocks.as_gates(project, part, flat.problems) };
 			flat.instances.set(id, instance);
-			this.#lay(flat, project, block, id, this.#passed(part.overrides, id + '.', overrides), spacing, open.concat([block.id]), runs);
+			this.#lay(flat, project, block, id, this.#passed(part.overrides, id + '.', overrides), spacing, open.concat([block.id]), runs, instance.opened);
 			instance.last = flat.parts.length;
 		}
 		for (const wire of sheet.wires) {
