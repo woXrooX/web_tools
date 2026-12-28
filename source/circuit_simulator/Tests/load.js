@@ -15,12 +15,12 @@ const vm = require("node:vm");
 const tool_folder = path.join(__dirname, "..");
 
 // The engine (protocol: MAP), in the page's order. Worker.js imports the same files in the same order.
-const engine_files = ["JavaScript/Physics.js", "JavaScript/Units.js", "JavaScript/Expression.js", "JavaScript/Matrix.js", "JavaScript/Ordering.js", "JavaScript/Sparse.js", "JavaScript/Models.js", "JavaScript/Vendor.js", "JavaScript/Spice.js", "JavaScript/Devices.js", "JavaScript/Motors.js", "JavaScript/Drivers.js", "JavaScript/Lines.js", "JavaScript/Topology.js", "JavaScript/Switches.js", "JavaScript/Behavior.js", "JavaScript/Logic.js", "JavaScript/Bridges.js", "JavaScript/Engine.js", "JavaScript/SolveNotes.js", "JavaScript/Sweep.js", "JavaScript/SmallSignal.js", "JavaScript/Noise.js", "JavaScript/Fourier.js", "JavaScript/Recording.js", "JavaScript/GateTest.js", "JavaScript/GateTiming.js", "JavaScript/SwitchTiming.js", "JavaScript/SwitchTables.js", "JavaScript/LevelTest.js", "JavaScript/SwitchTest.js", "JavaScript/AnalysisTest.js", "JavaScript/Validation.js", "JavaScript/Breakpoints.js", "JavaScript/Simulation.js"];
+const engine_files = ["JavaScript/Physics.js", "JavaScript/Units.js", "JavaScript/Expression.js", "JavaScript/Matrix.js", "JavaScript/Ordering.js", "JavaScript/Sparse.js", "JavaScript/Terms.js", "JavaScript/Bank.js", "JavaScript/Resting.js", "JavaScript/Readings.js", "JavaScript/Ratings.js", "JavaScript/Models.js", "JavaScript/Vendor.js", "JavaScript/Spice.js", "JavaScript/Devices.js", "JavaScript/Motors.js", "JavaScript/Drivers.js", "JavaScript/Lines.js", "JavaScript/Topology.js", "JavaScript/Switches.js", "JavaScript/Behavior.js", "JavaScript/Logic.js", "JavaScript/Bridges.js", "JavaScript/Engine.js", "JavaScript/SolveNotes.js", "JavaScript/Sweep.js", "JavaScript/SmallSignal.js", "JavaScript/Noise.js", "JavaScript/Fourier.js", "JavaScript/Recording.js", "JavaScript/GateTest.js", "JavaScript/GateTiming.js", "JavaScript/SwitchTiming.js", "JavaScript/SwitchTables.js", "JavaScript/LevelTest.js", "JavaScript/SwitchTest.js", "JavaScript/AnalysisTest.js", "JavaScript/Validation.js", "JavaScript/Breakpoints.js", "JavaScript/Simulation.js"];
 
 // The interface files without the DOM, in the page's order, after the engine: those that turn a saved circuit into a netlist (with the E series its parts can take, and the breadboard they sit on), what moves on a breadboard, the wiring, the part library, the clipboard, the selection's panel, the format for AI, the clock and the pace of a run, what the scope reads off a trace, and the sweeps' plans and curves.
 const circuit_files = ["JavaScript/Spectrum.js", "JavaScript/Series.js", "JavaScript/Parts.js", "JavaScript/Bands.js", "JavaScript/Packages.js", "JavaScript/Buses.js", "JavaScript/Vectors.js", "JavaScript/Microcode.js", "JavaScript/Assembler.js", "JavaScript/Signals.js", "JavaScript/PassiveParts.js", "JavaScript/LogicParts.js", "JavaScript/Breadboard.js", "JavaScript/Circuit.js", "JavaScript/Placing.js", "JavaScript/Wiring.js", "JavaScript/Blocks.js", "JavaScript/GateBlocks.js", "JavaScript/SwitchBlocks.js", "JavaScript/Families.js", "JavaScript/BehaviorBlocks.js", "JavaScript/Memories.js", "JavaScript/HexFiles.js", "JavaScript/GateTables.js", "JavaScript/Gates.js", "JavaScript/LevelChecks.js", "JavaScript/Pen.js", "JavaScript/GateCells.js", "JavaScript/Chips.js", "JavaScript/Modules.js", "JavaScript/Computer.js", "JavaScript/ComputerModules.js", "JavaScript/ComputerCircuits.js", "JavaScript/Jumpers.js", "JavaScript/ComputerBoards.js", "JavaScript/Levels.js", "JavaScript/Contention.js", "JavaScript/Debugger.js", "JavaScript/Trace.js", "JavaScript/Energy.js", "JavaScript/Clocks.js", "JavaScript/Pace.js", "JavaScript/Library.js", "JavaScript/Clipboard.js", "JavaScript/Damage.js", "JavaScript/Shafts.js", "JavaScript/Arrows.js", "JavaScript/Panel.js", "JavaScript/Explanation.js", "JavaScript/Keys.js", "JavaScript/Stops.js", "JavaScript/Speech.js", "JavaScript/Narrator.js", "JavaScript/Spec.js", "JavaScript/Waveform.js", "JavaScript/Tolerances.js", "JavaScript/Curves.js", "JavaScript/Responses.js", "JavaScript/Densities.js", "JavaScript/Runs.js", "JavaScript/Harmonics.js", "JavaScript/Analyses.js", "JavaScript/BehaviorTables.js", "JavaScript/DigitalNetlist.js", "JavaScript/Netlist.js", "JavaScript/Subcircuits.js", "JavaScript/PartsList.js", "JavaScript/LabSheet.js", "JavaScript/LabCurve.js", "JavaScript/LabSignal.js", "JavaScript/LabNames.js", "JavaScript/LabRun.js", "JavaScript/LabResult.js", "JavaScript/LabChecks.js", "JavaScript/Lab.js", "JavaScript/LabScript.js", "JavaScript/LessonsBasics.js", "JavaScript/LessonsParts.js", "JavaScript/LessonsLogic.js", "JavaScript/Lessons.js", "JavaScript/Markdown.js", "JavaScript/Links.js"];
 
-// What draws the two views, and the pictures and pages made with them (roadmap step 9.4), in the page's order. Loaded without the DOM and used with a canvas that only notes what is drawn (canvas.js), by the tests of pictures (pictures.js) alone.
+// What draws the two views, and the pictures and pages made with them (roadmap step 9.4), in the page's order. Loaded without the DOM and used with a canvas that only notes what is drawn (canvas.js), by the tests of pictures (pictures.js) and of taps (hits.js), with load_drawing.
 const drawing_files = ["../../Scripts/Backgrounds/Background.js", "JavaScript/SvgCanvas.js", "JavaScript/Camera.js", "JavaScript/Board.js", "JavaScript/Bodies.js", "JavaScript/Bench.js", "JavaScript/Pictures.js", "JavaScript/PrintView.js"];
 
 // The ngspice results. The page loads them only when the validation panel opens, so they are not in index.html.
@@ -38,6 +38,13 @@ function load(files) {
 		vm.runInThisContext(file_system.readFileSync(full_path, "utf8"), { filename: full_path });
 	}
 	return (name) => vm.runInThisContext(name);
+}
+
+// Loads drawing_files, once, whichever tests ask first: a class can't be declared twice.
+let drawing_loaded = false;
+function load_drawing() {
+	if (!drawing_loaded) load(drawing_files);
+	drawing_loaded = true;
 }
 
 /*
@@ -72,4 +79,4 @@ function describe(error) {
 	return "The scripts did not load.\n" + (error && error.stack ? error.stack : String(error));
 }
 
-module.exports = { engine_files: engine_files, circuit_files: circuit_files, drawing_files: drawing_files, reference_file: reference_file, load: load, describe: describe };
+module.exports = { engine_files: engine_files, circuit_files: circuit_files, drawing_files: drawing_files, reference_file: reference_file, load: load, load_drawing: load_drawing, describe: describe };

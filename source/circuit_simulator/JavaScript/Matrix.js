@@ -13,6 +13,10 @@
 	real when it is more than small_pivot times the terms it is the sum of. In double precision, what is left of terms that
 	cancel is near 1e-16 of them, so such a pivot has at least six digits.
 
+	A solution can have numbers that are too large to be written: in a row of hundreds of gates that all stand near their thresholds, each amplifies the one before it. The equations count as without a solution then, unless most is set: each
+	unknown is held within ±most as it comes out, so that what is worked out from it stays a number, and held says so, as these numbers solve nothing. Newton-Raphson meets such equations on its way to an operating point, and only the
+	direction of such a voltage matters to it, as a transistor moves no further in an iteration than its limits let it (Devices.js; roadmap step 9.8).
+
 	Dense storage costs n^2 numbers and O(n^3) operations per solve. The engine solves with the sparse LU of Sparse.js;
 	this dense LU is the reference the validation tests compare it with (Engine option solver: "dense", group "Solver"),
 	and Tests/bench.js times it with the argument dense.
@@ -31,9 +35,16 @@ class Matrix {
 	/////////// Variables
 
 	size = 0;
+	// As Sparse has them: the matrix's values, row after row, and from the place right on the right-hand side, in one array.
+	sums = null;
+	right = 0;
 	values = null;
+	rhs = null;
 	// Factorizations, all of them with pivoting.
 	factors = 0;
+	// How large an unknown may come out where it would be too large to be written (see the header), and whether the last solve held one there.
+	most = Infinity;
+	held = false;
 
 	#lu = null;
 	#order = null;
@@ -45,7 +56,10 @@ class Matrix {
 
 	constructor(size) {
 		this.size = size;
-		this.values = new Float64Array(size * size);
+		this.right = size * size;
+		this.sums = new Float64Array(this.right + size);
+		this.values = this.sums.subarray(0, this.right);
+		this.rhs = this.sums.subarray(this.right);
 		this.#lu = new Float64Array(size * size);
 		this.#order = new Int32Array(size);
 		this.#residual = new Float64Array(size);
@@ -53,7 +67,11 @@ class Matrix {
 	}
 
 	clear() {
-		this.values.fill(0);
+		this.sums.fill(0);
+	}
+
+	slot(row, column) {
+		return row * this.size + column;
 	}
 
 	add(row, column, value) {
@@ -97,6 +115,7 @@ class Matrix {
 		the header).
 	*/
 	solve(rhs, x, small = false) {
+		this.held = false;
 		const singular = this.#factor(small);
 		if (singular !== null) return singular;
 		this.factors++;
@@ -107,7 +126,7 @@ class Matrix {
 		this.#substitute(this.#residual, this.#correction);
 		for (let row = 0; row < this.size; row++) x[row] += this.#correction[row];
 		for (let row = 0; row < this.size; row++)
-			if (!Number.isFinite(x[row])) return row;
+			if (!Number.isFinite(x[row])) return this.most === Infinity ? row : this.#hold(rhs, x);
 		return null;
 	}
 
@@ -127,7 +146,7 @@ class Matrix {
 
 	// The memory the matrix and its factors hold, in bytes.
 	get bytes() {
-		return this.values.byteLength + this.#lu.byteLength + this.#order.byteLength + this.#residual.byteLength + this.#correction.byteLength;
+		return this.sums.byteLength + this.#lu.byteLength + this.#order.byteLength + this.#residual.byteLength + this.#correction.byteLength;
 	}
 
 
@@ -180,7 +199,7 @@ class Matrix {
 	}
 
 	// Forward and back substitution with the stored factors: L U x = P rhs.
-	#substitute(rhs, x) {
+	#substitute(rhs, x, most = Infinity) {
 		const size = this.size;
 		const lu = this.#lu;
 		for (let row = 0; row < size; row++) {
@@ -191,7 +210,16 @@ class Matrix {
 		for (let row = size - 1; row >= 0; row--) {
 			let sum = x[row];
 			for (let k = row + 1; k < size; k++) sum -= lu[row * size + k] * x[k];
-			x[row] = sum / lu[row * size + row];
+			x[row] = Math.max(-most, Math.min(most, sum / lu[row * size + row]));
 		}
+	}
+
+	// Solves once more, with every unknown held within ±most. Returns null, or an unknown that is no number even so, as where the right-hand side has none.
+	#hold(rhs, x) {
+		this.held = true;
+		this.#substitute(rhs, x, this.most);
+		for (let row = 0; row < this.size; row++)
+			if (!Number.isFinite(x[row])) return row;
+		return null;
 	}
 }

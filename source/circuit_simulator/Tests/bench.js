@@ -28,6 +28,8 @@
 	table says which circuits reach it. Two of them are 74HC logic, one the same row of gates on timing tables (step 6.4).
 	Transistors as switches (step 6.6) have targets of their own (switch_targets), for some 4,000 of them: gates, and flip-flops, whose
 	transmission gates take more work for each event.
+	Large analog circuits (roadmap step 9.8; scale_benchmarks) have targets too: transistors_target, how many transistors a second the engine works out, each with its share of all the rest that an iteration is; and
+	rest_target, how many times as fast a circuit becomes with the option rest (Resting.js) where one row of its gates in a hundred moves. Not with dense.
 	Every run must give the first run's counts, since the engine is deterministic; when one does not, the benchmark
 	fails. The exit code is 0, 1 when a circuit fails to simulate or a run differs, and 2 for a bad argument. A missed target
 	is no failure: it depends on the machine.
@@ -45,6 +47,10 @@ const dense_largest = 2000;
 // The gate level's target, events a second, and those of transistors as switches: gates', and flip-flops', where all of them move at every edge of the clock: a period of it is some 2,700 events, so 11 periods a second (protocol: DECISIONS).
 const events_target = 1e6;
 const switch_targets = { gates: 1e5, flipflops: 3e4 };
+
+// The analog engine's: transistors a second, and how many times as fast a circuit gets with the option rest where a hundredth of it moves (protocol: DECISIONS).
+const transistors_target = 1e6;
+const rest_target = 20;
 
 function main() {
 	const options = process.argv.slice(2);
@@ -88,6 +94,18 @@ function main() {
 		}
 	}
 	print_tables(rows, lookup("Units"));
+	const scale_rows = [];
+	for (const benchmark of solver === "dense" ? [] : scale_benchmarks(lookup))
+		try {
+			const row = measure(lookup("Engine"), benchmark, samples, solver);
+			row.whole = benchmark.options.rest ? measure(lookup("Engine"), Object.assign({}, benchmark, { options: {} }), 1, solver) : null;
+			scale_rows.push(row);
+		}
+		catch (error) {
+			failed = true;
+			console.error(error.message);
+		}
+	if (scale_rows.length) print_scale(scale_rows, lookup("Units"));
 	const logic_rows = [];
 	for (const benchmark of solver === "dense" ? [] : logic_benchmarks(lookup)) {
 		try {
@@ -126,6 +144,45 @@ function benchmarks(lookup) {
 	];
 }
 
+/*
+	Large circuits of BS170 and BS250, 5 V, each with the options that the engine runs it with and its target. They must never change either.
+	- An adder of 16 bits, nine NAND gates a bit, 36 transistors, whose carry runs through all of it when an input changes.
+	- 1,000 inverters in rows of ten, each fed by the one before it. The input of the first row is a pulse, those of the others are on ground. It runs for one period of that pulse, so with both of its edges and what rests between them.
+*/
+function scale_benchmarks(lookup) {
+	const circuit = lookup("Circuit");
+	const blocks = lookup("Blocks");
+	const [spice, models] = [lookup("Spice"), lookup("Models").mosfets];
+	const { drawn } = require(path.join(__dirname, "draw.js")).tools(lookup);
+	const pulse = (delay, width, period) => ({ low: 0, high: 5, delay: delay, rise: 5e-9, fall: 5e-9, width: width, period: period });
+	const adder = blocks.aside(() => circuit.compile(drawn("library:cmos_nand", 5, nand_adder(16), { a: pulse(10e-9, 495e-9, 1e-6), b: pulse(250e-9, 995e-9, 2e-6), c0: 0 })).netlist);
+	const elements = [
+		{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: 5 } },
+		{ id: "V2", kind: "source", type: "voltage", nodes: [2, 0], waveform: { shape: "pulse", v1: 0, v2: 5, delay: 10e-9, rise: 5e-9, fall: 5e-9, width: 495e-9, period: 1e-6 } }
+	];
+	for (let index = 0; index < 1000; index++) {
+		const output = index + 3;
+		const input = index % 10 ? output - 1 : index ? 0 : 2;
+		elements.push(...spice.part(models.BS250, 'P' + index, [output, input, 1]).elements, ...spice.part(models.BS170, 'N' + index, [output, input, 0]).elements);
+	}
+	const rows = spice.numbered(1003, elements);
+	return [
+		{ name: "Adder of 16 bits", transistors: 576, netlist: () => structuredClone(adder), max_step: 5e-9, stop: 200e-9, events: [], options: {}, target: transistors_target },
+		{ name: "1,000 inverters, ten of them moving", transistors: 2000, netlist: () => structuredClone(rows), max_step: 5e-9, stop: 1e-6, events: [], options: { rest: true }, target: rest_target }
+	];
+}
+
+// The gates of a ripple-carry adder, nine NAND gates a bit, on one input and another that changes at other times.
+function nand_adder(bits) {
+	const gates = [];
+	for (let bit = 0; bit < bits; bit++) {
+		const [a, b, c, s] = [bit % 2 ? 'b' : 'a', bit % 2 ? 'a' : 'b', 'c' + bit, 'k' + bit + '_'];
+		for (const [A, B, Y] of [[a, b, s + 1], [a, s + 1, s + 2], [b, s + 1, s + 3], [s + 2, s + 3, s + 4], [s + 4, c, s + 5], [s + 4, s + 5, s + 6], [c, s + 5, s + 7], [s + 6, s + 7, 's' + bit], [s + 5, s + 1, 'c' + (bit + 1)]])
+			gates.push({ nets: { A: A, B: B, Y: Y } });
+	}
+	return gates;
+}
+
 // The warm-up, then the samples (see the header). Throws when any run's counts differ from the first run's.
 function measure(engine_class, benchmark, samples, solver) {
 	const first = run_once(engine_class, benchmark, solver);
@@ -162,7 +219,7 @@ function measure(engine_class, benchmark, samples, solver) {
 function run_once(engine_class, benchmark, solver) {
 	const netlist = benchmark.netlist();
 	const dc_start = performance.now();
-	const engine = new engine_class(netlist, { solver: solver });
+	const engine = new engine_class(netlist, Object.assign({ solver: solver }, benchmark.options));
 	const operating = engine.operating_point();
 	const dc_time = performance.now() - dc_start;
 	if (!operating.ok) throw new Error(benchmark.name + ": " + operating.message);
@@ -234,11 +291,7 @@ function logic_benchmarks(lookup) {
 	// Nine NAND gates a bit, 36 transistors, on one input and its slower twin, so that a carry runs through all of it.
 	const switched_adder = () => blocks.aside(() => {
 		const gates = [];
-		for (let bit = 0; bit < 110; bit++) {
-			const [a, b, c, s] = [bit % 2 ? 'b' : 'a', bit % 2 ? 'a' : 'b', 'c' + bit, 'k' + bit + '_'];
-			for (const [A, B, Y] of [[a, b, s + 1], [a, s + 1, s + 2], [b, s + 1, s + 3], [s + 2, s + 3, s + 4], [s + 4, c, s + 5], [s + 4, s + 5, s + 6], [c, s + 5, s + 7], [s + 6, s + 7, 's' + bit], [s + 5, s + 1, 'c' + (bit + 1)]])
-				gates.push({ nets: { A: A, B: B, Y: Y }, level: "switch" });
-		}
+		for (const gate of nand_adder(110)) gates.push(Object.assign(gate, { level: "switch" }));
 		return clocked(drawn("library:cmos_nand", 5, gates, {}), [['a', 2e4], ['b', 1e4], ["c0", 5e3]]);
 	});
 	// Each flip-flop four transmission gates and six inverters, 28 transistors, two of the inverters its clock's.
@@ -302,6 +355,18 @@ function measure_logic(logic_class, benchmark, samples) {
 		times.push(time / repeats);
 	}
 	return { benchmark: benchmark, parts: netlist.parts.length, counts: first.counts, time: median(times) };
+}
+
+// The large analog circuits' table: what each is measured by against its target.
+function print_scale(rows, units) {
+	const lines = [];
+	for (const { benchmark, counts, transient_time, whole } of rows) {
+		const reached = whole === null ? benchmark.transistors * counts.iterations / (transient_time / 1000) : whole.transient_time / transient_time;
+		const told = (value) => whole === null ? value / 1e6 + " million a second" : value + " times as fast";
+		lines.push([benchmark.name, String(benchmark.transistors), String(counts.unknowns), units.format(benchmark.stop, "second"), String(counts.accepted), String(counts.iterations), units.readout(transient_time / 1000, "second", 3), whole === null ? (reached / 1e6).toFixed(3) + " million a second" : reached.toFixed(1) + " times as fast", told(benchmark.target) + ", " + (reached >= benchmark.target ? "yes" : "no")]);
+	}
+	console.log('');
+	print_table(["Analog, at scale", "Transistors", "Unknowns", "Span", "Steps", "Iterations", "Time", "Transistors, or the option rest", "At least"], lines);
 }
 
 // The gate level's table: events a second against the target.

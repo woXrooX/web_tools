@@ -308,7 +308,7 @@ function tests(lookup) {
 			id: "blocks_make_examples",
 			group: "Blocks",
 			title: "Making a block of a selection changes no connection",
-			about: "Every example but the largest, eight random boxes of parts from each, always the same ones: the parts inside a box become a block (Blocks.make), the circuit is written and read again, and solved at rest, the H-bridge with two switches closed. Each part that carries current is still there once, on the circuit or in the block, with the voltages it had, within 1 µV: a changed connection would show as volts. The simulation adds the parts in another order, so its rounding differs. A box over most of a large circuit can ask for more pins than a block may have; that one is refused, and no other.",
+			about: "Every example but the two largest, eight random boxes of parts from each, always the same ones: the parts inside a box become a block (Blocks.make), the circuit is written and read again, and solved at rest, the H-bridge with two switches closed. Each part that carries current is still there once, on the circuit or in the block, with the voltages it had, within 1 µV: a changed connection would show as volts. The simulation adds the parts in another order, so its rounding differs. A box over most of a large circuit can ask for more pins than a block may have; that one is refused, and no other.",
 			run: () => {
 				let seed = 7;
 				const random = () => {
@@ -323,7 +323,7 @@ function tests(lookup) {
 				let worst = 0;
 				let where = "none";
 				for (const example of circuit.examples) {
-					if (example.id === "rc_line") continue;
+					if (example.id === "rc_line" || example.id === "ring") continue;
 					// Each example has its own boxes, whatever other examples there are.
 					seed = 7;
 					for (const letter of example.id) seed = (seed * 31 + letter.charCodeAt(0)) % 2147483647;

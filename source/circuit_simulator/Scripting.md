@@ -58,7 +58,7 @@ What else a circuit can do:
 | --- | --- |
 | `lab.set("R1", { resistance: "2.2k" })` | Gives a part other values. `"X1.R1"` is R1 inside the block X1, and then only there. A switch is a value too: `{ closed: true }`. |
 | `lab.remove("R1")` | Takes a part out. |
-| `lab.settings({ temperature: 85 })` | The circuit's `temperature` in °C, `rate`, how much of its time passes in a second of the page, `method`, `"trapezoidal"` or `"gear"`, a breadboard's `parasitics`, and SPICE's `reltol`, `vntol`, `abstol`, `chgtol`, `gmin` and `trtol`. |
+| `lab.settings({ temperature: 85 })` | The circuit's `temperature` in °C, `rate`, how much of its time passes in a second of the page, `method`, `"trapezoidal"` or `"gear"`, `rest` and `bypass`, `true` to leave quiet parts of a large circuit at rest or to use SPICE's bypass, a breadboard's `parasitics`, and SPICE's `reltol`, `vntol`, `abstol`, `chgtol`, `gmin` and `trtol`. |
 | `lab.probe("OUT")` | Puts a probe there, for the scope of the page. `start` and the analyses read the probes when they are given no names. |
 | `lab.level("X1", "behavior")` | How a block is simulated: `"drawn"`, `"switch"`, `"gate"` or `"behavior"`. |
 | `lab.fill("X1", { M: [1, 2, 3] })` | What a memory in a block holds when the power comes on. `add` takes the same as `contents`. |

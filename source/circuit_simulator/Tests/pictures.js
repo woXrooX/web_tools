@@ -16,7 +16,7 @@ const { contrast, channels_of, mixed, read_tokens } = require(path.join(__dirnam
 
 // The tests, given lookup (load.js) after the engine and circuit files are loaded.
 function tests(lookup) {
-	loader.load(loader.drawing_files);
+	loader.load_drawing();
 	const [circuit, parts, blocks, breadboard, packages] = [lookup("Circuit"), lookup("Parts"), lookup("Blocks"), lookup("Breadboard"), lookup("Packages")];
 	const [camera, board, bench, pictures, svg_canvas] = [lookup("Camera"), lookup("Board"), lookup("Bench"), lookup("Pictures"), lookup("SvgCanvas")];
 	const [background, parts_list, print_view, simulation_class, topology] = [lookup("Background"), lookup("PartsList"), lookup("PrintView"), lookup("Simulation"), lookup("Topology")];

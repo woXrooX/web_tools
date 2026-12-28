@@ -6,7 +6,7 @@
 	results, loads only when the validation tests run. An error in a command goes back as { type: "error" } instead of
 	stopping the worker.
 */
-importScripts("Physics.js", "Units.js", "Expression.js", "Matrix.js", "Ordering.js", "Sparse.js", "Models.js", "Vendor.js", "Spice.js", "Devices.js", "Motors.js", "Drivers.js", "Lines.js", "Topology.js", "Switches.js", "Behavior.js", "Logic.js", "Bridges.js", "Engine.js", "SolveNotes.js", "Sweep.js", "SmallSignal.js", "Noise.js", "Fourier.js", "Recording.js", "GateTest.js", "GateTiming.js", "SwitchTiming.js", "SwitchTables.js", "LevelTest.js", "SwitchTest.js", "AnalysisTest.js", "Validation.js", "Breakpoints.js", "Simulation.js");
+importScripts("Physics.js", "Units.js", "Expression.js", "Matrix.js", "Ordering.js", "Sparse.js", "Terms.js", "Bank.js", "Resting.js", "Readings.js", "Ratings.js", "Models.js", "Vendor.js", "Spice.js", "Devices.js", "Motors.js", "Drivers.js", "Lines.js", "Topology.js", "Switches.js", "Behavior.js", "Logic.js", "Bridges.js", "Engine.js", "SolveNotes.js", "Sweep.js", "SmallSignal.js", "Noise.js", "Fourier.js", "Recording.js", "GateTest.js", "GateTiming.js", "SwitchTiming.js", "SwitchTables.js", "LevelTest.js", "SwitchTest.js", "AnalysisTest.js", "Validation.js", "Breakpoints.js", "Simulation.js");
 
 const simulation = new Simulation();
 

@@ -105,9 +105,11 @@ class Simulation {
 	#pass = null;
 	#stopped = null;
 	#hits = [];
-	// The ratings watched (roadmap step 5.3), each with its state (#armed), and those passed since the last snapshot.
-	#limits = [];
+	// The ratings watched (roadmap step 5.3), or null, and those passed since the last snapshot.
+	#ratings = null;
 	#passed = [];
+	// What every element measures, for a snapshot (roadmap step 9.8).
+	#readings = null;
 	// The lanes of the memory that is watched (roadmap step 7.3), or null.
 	#memory = null;
 	// The run in time that an analysis asked for (roadmap step 8.2), until its last piece, or null.
@@ -199,7 +201,8 @@ class Simulation {
 			this.engine = null;
 			this.failure = null;
 			this.#waiting = [];
-			this.#limits = [];
+			this.#ratings = null;
+			this.#readings = null;
 			this.#passed = [];
 			this.#clock = null;
 			this.#memory = null;
@@ -223,7 +226,6 @@ class Simulation {
 
 	#load(command) {
 		this.#compute_ms = 0;
-		this.#limits = this.#armed(command.limits || [], true);
 		this.#passed = [];
 		this.#waiting = [];
 		this.#clock = null;
@@ -238,6 +240,8 @@ class Simulation {
 		const engine = new Engine(command.netlist, command.options);
 		engine.on_sample = (time) => this.#sample(time);
 		this.engine = engine;
+		this.#watch(command.limits || [], true);
+		this.#readings = new Readings(engine, engine.devices.keys());
 		this.#probe(command.probes, false);
 		if (engine.coupling) engine.coupling.logic.on_change = (tick, before) => this.#changed(tick, before);
 		const result = engine.operating_point();
@@ -290,7 +294,7 @@ class Simulation {
 	#change(command) {
 		if (command.type === "switch") this.engine.set_switch(command.id, command.closed);
 		else if (command.type === "values") this.engine.set_values(command.changes);
-		else this.#limits = this.#armed(command.limits, false);
+		else this.#watch(command.limits, false);
 	}
 
 	/*
@@ -550,57 +554,14 @@ class Simulation {
 		}
 		this.#times.push(time);
 		for (const value of values) this.#values.push(value);
-		if (this.#limits.length) this.#watch(time, measured);
+		if (this.#ratings) this.#passed.push(...this.#ratings.watch(time));
 		if (this.#breakpoints) this.#halt(this.#breakpoints.sample(), time);
 		if (this.#clock && !this.#clock.followed) this.#clocked(time, this.#clock_level());
 	}
 
-	/*
-		Ratings ready to be watched: each with its value at the last time point (null before one), that point's time, when
-		its present average began, and its integral since. steady: the next time point is the operating point.
-	*/
-	#armed(limits, steady) {
-		const list = [];
-		for (const limit of limits) list.push({ part: limit.part, index: limit.index, terms: limit.terms, way: limit.way, threshold: limit.threshold, window: limit.window, steady: steady, last: null, time: 0, start: 0, sum: 0 });
-		return list;
-	}
-
-	/*
-		Each watched rating at an accepted time point (roadmap step 5.3). One without a window is passed by the value
-		itself. One with a window is passed by the average over consecutive stretches of at least that time, the value
-		taken as straight between time points; and at the operating point by the value itself, since the circuit has then
-		been so all along. A passed rating is reported once and no longer watched.
-	*/
-	#watch(time, measured) {
-		let ended = false;
-		for (const limit of this.#limits) {
-			const sum = Sweep.probe_value(this.engine, limit.terms, measured);
-			const value = limit.way === 0 ? Math.abs(sum) : limit.way * sum;
-			let judged = null;
-			if (!limit.window || limit.steady) judged = value;
-			else if (limit.last !== null) {
-				limit.sum += (limit.last + value) / 2 * (time - limit.time);
-				if (time - limit.start >= limit.window) {
-					judged = limit.sum / (time - limit.start);
-					limit.start = time;
-					limit.sum = 0;
-				}
-			}
-			if (limit.last === null) limit.start = time;
-			limit.last = value;
-			limit.time = time;
-			if (judged !== null && judged > limit.threshold) {
-				this.#passed.push({ part: limit.part, index: limit.index, value: judged, time: time, steady: limit.steady });
-				limit.window = -1;
-				ended = true;
-			}
-			limit.steady = false;
-		}
-		if (!ended) return;
-		const left = [];
-		for (const limit of this.#limits)
-			if (limit.window >= 0) left.push(limit);
-		this.#limits = left;
+	// The ratings to watch from now on, each afresh. steady: the next time point is the operating point.
+	#watch(limits, steady) {
+		this.#ratings = this.engine && limits.length ? new Ratings(this.engine, limits, steady) : null;
 	}
 
 	#snapshot(command) {
@@ -611,13 +572,17 @@ class Simulation {
 		if (solved) {
 			for (let node = 0; node < engine.node_count; node++) voltages[node] = engine.voltage(node);
 			// Devices are in netlist order (Engine's constructor), so a device's index is its element's index.
-			engine.devices.forEach((device, index) => {
-				const measured = device.measure(engine);
-				measurements[index * 3] = measured.voltage;
-				measurements[index * 3 + 1] = measured.current;
-				measurements[index * 3 + 2] = measured.power;
-				measurements[engine.devices.length * 3 + index] = measured.second || 0;
-			});
+			this.#readings.take();
+			const { values } = this.#readings;
+			const count = engine.devices.length;
+			for (let index = 0; index < count; index++) {
+				const at = Readings.width * index;
+				measurements[3 * index] = values[at];
+				measurements[3 * index + 1] = values[at + 1];
+				measurements[3 * index + 2] = values[at + 2];
+				// A gate without charges has no current, not minus none.
+				measurements[3 * count + index] = values[at + 3] || 0;
+			}
 		}
 		let logic = null;
 		if (solved && engine.coupling) {

@@ -61,8 +61,7 @@ const circuits = [
 	{ id: "monostable" },
 	{ id: "astable" },
 	{ id: "flasher" },
-	// National's LM741 is unstable at steps of picoseconds, which tighter tolerances ask for: ngspice stops there too.
-	{ id: "opamps", reltol: 1e-3 },
+	{ id: "opamps" },
 	// A battery with a ripple on it: 9 V ± 1 V at 1 kHz.
 	{ id: "regulator", change: (document) => replace(document, "BT1", "sine_voltage", { amplitude: 1, frequency: 1000, offset: 9, phase: 0 }) },
 	{ id: "relay", to: 0.03 },
@@ -721,7 +720,11 @@ function tests(lookup) {
 						const [, net] = /^v\((.+)\)$/i.exec(vector) || [];
 						if (net) nets.push(net);
 					}
-					const block = as_block(data.netlist, nets.length ? nets : [subcircuits.offers(data.netlist).nets[0]], name.endsWith("_gear") ? { method: "gear" } : {});
+					const options = {};
+					if (name.endsWith("_gear")) options.method = "gear";
+					// What a timer's edge is off by goes on into the next one: at the default RELTOL the sixth can be 0.2 µs early or late, twice what is looked for here.
+					if (name.startsWith("timer_")) options.reltol = 1e-4;
+					const block = as_block(data.netlist, nets.length ? nets : [subcircuits.offers(data.netlist).nets[0]], options);
 					if (block.problem) {
 						checks.push(check(name, false, block.problem, "a block"));
 						continue;
@@ -774,6 +777,8 @@ function tests(lookup) {
 						if (one.id === id && one.change) entry = one;
 					const document = circuit.example(id);
 					if (entry.change) entry.change(document);
+					// At the default RELTOL two runs of a circuit that switches are as far apart as what is looked for here, whatever their netlists.
+					document.settings.options.reltol = 1e-4;
 					// What runs as switches or from measured times is written as its transistors, so it runs as those here too.
 					for (const sheet of [document].concat(document.blocks))
 						for (const part of sheet.parts)

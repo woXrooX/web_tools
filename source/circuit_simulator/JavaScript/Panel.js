@@ -151,7 +151,7 @@ class Panel {
 		vectors: "A table of what goes in and what must come out, a row for each case, as Digital's test cases have it. It runs on a bench of its own at the bottom, at the level you choose, and shows the first output that differs. It belongs to the block, so every instance has it, and Check levels goes through it too.",
 		netlist_probes: "Each adds a trace to the scope: Current, into its first pin, which the probe's panel moves to another; Power, what the parts of its netlist absorb together. Press again to take it off.",
 		block_probes: "Each adds a trace to the scope: Current, into the block at its first pin, which the probe's panel moves to another; Power, what the parts inside absorb together. Press again to take it off. Open the block to probe what is inside this instance.",
-		logic_probes: "Each adds a trace of that pin's net to the scope: 0 or 1, halfway while it is X or Z, a bus's as a number. Press again to take it off. With the probe tool (P), a tap on the wire does the same.",
+		logic_probes: "Each adds a trace of that pin's net to the scope: 0 or 1, halfway while it is X or Z, a bus's as a number. Press again to take it off. With the probe tool (P), a tap on the wire, or on the part near that pin, does the same.",
 		strip_probe: "A voltage probe on this net, from ground, its trace on the scope. It is on the schematic too, at a part of the net. Press again to take it off. With the probe tool (P), a tap on a hole does the same."
 	};
 

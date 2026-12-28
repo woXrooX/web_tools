@@ -177,6 +177,7 @@ class Validation {
 		{ id: "switch_charge", group: "Switch level", title: "Charge shared through a switch", about: "Two capacitors of 10 nF to 100 nF, one at 5 V and one at 0 V, joined by a transmission gate, come to V C1 / (C1 + C2). That voltage must be in the range that the switch level has for it, and the range at most 0.6 V wide: how much charge the transistors themselves push into it is not known better." },
 		{ id: "switch_unknown", group: "Switch level", title: "What an unknown gate makes unknown", about: "R. E. Bryant's four examples (A Switch-Level Model and Simulator for MOS Digital Systems, Caltech 5065:TR:83, 1983, figures 5-1 and 5-2) and gates of the library: an unknown input leaves known what does not depend on it, as a multiplexer's output between two equal inputs." },
 		{ id: "dc_methods", group: "Solver", title: "Gmin and source stepping", about: "The LED circuit solved by each DC fallback alone must give the Newton-Raphson answer." },
+		{ id: "long_rows", group: "Solver", title: "Hundreds of gates in a row", about: "The operating point of 1,000 inverters, each fed by the one before it. Where they all stand at their thresholds each amplifies the one before, and the numbers of the solution grow too large to be written: they are held at a size that can be, and the next iteration goes on from there. 400 inverters of a BS170 and a BS250 turn over one after the other, one in each iteration, more than any step of ngspice's methods may take: the solver goes on while ever fewer of them move. Every output must be at 5 V or at 0 V but for what leaks there. 200 linear amplifiers of gain 100 have a true solution of 1e400 V, and no operating point." },
 		{ id: "breakpoints", group: "Solver", title: "Edges that meet but for rounding", about: "Two pulse sources of periods 10 µs and 20 µs, whose edges fall together at 30.01 µs but for the last bit of their sums: the solver takes them as one breakpoint, and runs on." },
 		{ id: "close_moments", group: "Solver", gear: "closed_form", title: "Moments femtoseconds apart", about: "3 V to 12 V across 10 kΩ and a 1N4001 that blocks, and two moments 20 fs, 3 fs or 1 fs apart that the solver must land on, as where two outputs change almost at once. In steps that short the last digit of the diode's charge is more current than ABSTOL, so the current never agrees with the one before. The solver sees that every equation holds to its last digits, and goes on. Nothing happens in this circuit, so every voltage stays as it was." },
 		{ id: "ringing", group: "Solver", gear: "closed_form", title: "An edge that no breakpoint ends", about: "1 mA charges 5 pF until a diode to 3 V takes it over. No breakpoint marks that moment, and after it the steps grow far past the circuit's time constants, where the trapezoidal rule would keep a false current of a quarter of a milliampere in the capacitor, of the other sign with every step. The solver sees it and takes a backward Euler step: from 1 µs on the diode has all of the current that the 1 MΩ leaves. The same beside an inductor with 1 V across it." },
@@ -747,6 +748,20 @@ class Validation {
 				const engine = this.#operating_point(this.#netlists.led_dc(), { dc_method: method });
 				checks.push(this.#dc_check("V(2), " + method + " stepping", engine.voltage(2), newton.voltage(2), 1e-6, Engine.defaults.vntol, "volt"));
 			}
+			return checks;
+		},
+		long_rows: () => {
+			const checks = [];
+			for (const [name, count, transistors] of [["1,000 inverters", 1000, null], ["400 of BS170 and BS250", 400, [Models.mosfets.BS250, Models.mosfets.BS170]]]) {
+				const engine = this.#operating_point(this.#netlists.inverters(count, transistors));
+				let worst = 0;
+				for (let index = 0; index < count; index++) worst = Math.max(worst, Math.abs(engine.voltage(index + 2) - (index % 2 ? 0 : 5)));
+				checks.push(this.#at_most(name + ": furthest output from 5 V or 0 V", worst, 1e-6, "volt"));
+			}
+			const elements = [{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: 1 } }];
+			for (let index = 0; index < 200; index++) elements.push({ id: 'E' + index, kind: "controlled", output: "voltage", input: "voltage", gain: 100, nodes: [index + 2, 0, index + 1, 0] }, { id: 'R' + index, kind: "resistor", nodes: [index + 2, 0], resistance: 1000 });
+			const { ok } = new Engine({ node_count: 202, elements: elements }).operating_point();
+			checks.push({ label: "200 amplifiers of gain 100", value: ok ? "a solution" : "none found", limit: "none found", unit: "none", passed: !ok });
 			return checks;
 		},
 		contact_bounce: () => {
@@ -1606,6 +1621,21 @@ class Validation {
 			return { node_count: sections + 2, elements: elements };
 		},
 		/*
+			A row of CMOS inverters at 5 V, the input of the first on ground and every other one's on the output before it, node 2 and up. transistors: the cards of the P-channel and the N-channel one in Models.js, or null for two that are alike.
+		*/
+		inverters: (count, transistors) => {
+			const elements = [{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: 5 } }];
+			for (let index = 0; index < count; index++) {
+				const [input, output] = [index ? index + 1 : 0, index + 2];
+				for (const [place, [type, rail]] of [["PMOS", 1], ["NMOS", 0]].entries()) {
+					const id = type[0] + index;
+					if (transistors !== null) elements.push(...Spice.part(transistors[place], id, [output, input, rail]).elements);
+					else elements.push({ id: id, kind: "mosfet", nodes: [output, input, rail, rail], model: { type: type, vto: rail ? -1 : 1, kp: 1e-4, lambda: 0.02 } });
+				}
+			}
+			return Spice.numbered(count + 2, elements);
+		},
+		/*
 			A star: the same ramp through 10 Ω into one node, and from that node branches of 1 kΩ in series with 1 nF to
 			ground, like a clock line driving many inputs. Every branch meets at node 2, which comes early in the unknowns'
 			own order, so a dense LU fills in completely; an ordering that eliminates the center last has no fill-in.
@@ -2403,13 +2433,13 @@ class Validation {
 				const span = above[place] - below[place];
 				const upper = at(...above);
 				const lower = at(...below);
-				for (const name of ["gate", "drain", "bulk"]) worst = Math.max(worst, Math.abs((upper[name] - lower[name]) / span - here[name + "_slopes"][place]));
+				for (let charge = 0; charge < 3; charge++) worst = Math.max(worst, Math.abs((upper[charge] - lower[charge]) / span - here[3 + 3 * charge + place]));
 			}
 		}
 		const checks = [{ label: "Every slope, at five points, worst error", value: worst, limit: 1e-6, unit: "none", passed: worst <= 1e-6 }];
 		const channel = (drain) => {
-			const found = Mosfet.charges(3, drain, 1, -0.5, 0);
-			return { gate: found.gate, drain: -found.drain };
+			const [gate, at_drain] = Mosfet.charges(3, drain, 1, -0.5, 0);
+			return { gate: gate, drain: -at_drain };
 		};
 		checks.push(this.#dc_check("Saturation: the gate's 2/3 of the overdrive", channel(5).gate, 2, 1e-14, 0, "none"));
 		checks.push(this.#dc_check("Saturation: the drain's 4/15", channel(5).drain, 0.8, 1e-14, 0, "none"));
@@ -2418,7 +2448,7 @@ class Validation {
 		let jump = 0;
 		const root = 1.1;
 		for (const [first, second] of [[Mosfet.charges(-1e-12, 1, root, -0.4, gamma), Mosfet.charges(1e-12, 1, root, -0.4, gamma)], [Mosfet.charges(2, 2 - 1e-12, root, -0.4, gamma), Mosfet.charges(2, 2 + 1e-12, root, -0.4, gamma)]])
-			for (const name of ["gate", "drain", "bulk"]) jump = Math.max(jump, Math.abs(first[name] - second[name]));
+			for (let charge = 0; charge < 3; charge++) jump = Math.max(jump, Math.abs(first[charge] - second[charge]));
 		checks.push({ label: "Largest jump where two regions meet", value: jump, limit: 1e-11, unit: "none", passed: jump <= 1e-11 });
 		return checks;
 	}
@@ -3546,9 +3576,14 @@ class Validation {
 		return { label: label + ", largest error", value: worst, limit: limit, unit: unit, passed: worst <= limit };
 	}
 
-	// The engine against ngspice's stored curves, with the same options and TMAX. id: the test's id in #reference_runs.
+	/*
+		The engine against ngspice's stored curves, with the same options and TMAX. id: the test's id in #reference_runs.
+		What flips by itself (flips) keeps its own time: an edge may come a step of TMAX earlier or later than in the other run, as a period may be off by two (#timer_test), and all that follows comes with
+		it. A point is met there where the engine's curve passes through it within as many of these steps as there were edges by then, and one more for the next edge.
+	*/
 	static #reference_test(id, probes, unit) {
 		const reference = Reference.data[this.#reference_runs[id].reference + this.method.reference];
+		const flips = this.#reference_runs[id].flips;
 		const run = this.#transient(this.#netlists[this.#reference_runs[id].netlist](), reference.stop, reference.max_step, probes);
 		const checks = [];
 		const step = reference.stop / (reference.points - 1);
@@ -3556,15 +3591,18 @@ class Validation {
 			const values = reference.values[vector];
 			let largest = 0;
 			for (const value of values) largest = Math.max(largest, Math.abs(value));
+			const middle = (Math.min(...values) + Math.max(...values)) / 2;
+			let edges = 0;
 			let worst_ratio = 0;
 			let worst_error = 0;
 			let worst_limit = 0;
 			for (let index = 0; index < values.length; index++) {
 				const time = index * step;
+				if (index > 0 && values[index] > middle !== values[index - 1] > middle) edges++;
 				const left = index > 0 ? Math.abs(values[index] - values[index - 1]) / step : 0;
 				const right = index < values.length - 1 ? Math.abs(values[index + 1] - values[index]) / step : 0;
 				const limit = 2 * Engine.defaults.reltol * largest + Math.max(left, right) * reference.max_step;
-				const error = Math.abs(this.#interpolate(run.samples, vector, time) - values[index]);
+				const error = flips ? this.#misses(run.samples, vector, time, (edges + 1) * reference.max_step, values[index]) : Math.abs(this.#interpolate(run.samples, vector, time) - values[index]);
 				if (error / limit > worst_ratio) {
 					worst_ratio = error / limit;
 					worst_error = error;
@@ -3631,6 +3669,19 @@ class Validation {
 		const a = samples[low];
 		const b = samples[high];
 		return a[key] + (b[key] - a[key]) * (time - a.time) / (b.time - a.time);
+	}
+
+	// By how much a run's curve misses a value within slack seconds of a time: 0 where it goes through it.
+	static #misses(samples, key, time, slack, value) {
+		const [from, to] = [this.#interpolate(samples, key, time - slack), this.#interpolate(samples, key, time + slack)];
+		let [low, high] = [Math.min(from, to), Math.max(from, to)];
+		for (const sample of samples) {
+			if (sample.time > time + slack) break;
+			if (sample.time < time - slack) continue;
+			low = Math.min(low, sample[key]);
+			high = Math.max(high, sample[key]);
+		}
+		return Math.max(low - value, value - high, 0);
 	}
 
 	/*

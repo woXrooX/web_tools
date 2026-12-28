@@ -139,7 +139,7 @@
 	settings debug: what the debugger stops at and shows besides what it finds by itself (roadmap step 7.5; Debugger.js), { breakpoints, watch }, only what there is. breakpoints: up to 50 of { text, always, off }: text, the
 	condition, as "PC == 4 & STEP == 0"; always: true to look at it at any moment, not only as a clock's edge comes; off: true for one that is switched off. watch: up to 50 names of nets and pins. It changes nothing in the
 	circuit. Left out when it has none.
-	settings options: only the engine tolerances that differ from Engine.defaults, each above 0: reltol (no unit), vntol (V), abstol (A), chgtol (C), gmin (S), trtol (no unit). And method, "gear" where a run integrates by Gear's formula (roadmap step 8.7), an addition of version 8 that an older reader leaves out. Defaults are not stored, so a change of default reaches old circuits.
+	settings options: only the engine tolerances that differ from Engine.defaults, each above 0: reltol (no unit), vntol (V), abstol (A), chgtol (C), gmin (S), trtol (no unit). And method, "gear" where a run integrates by Gear's formula (roadmap step 8.7), and rest and bypass, true where the engine leaves out what is quiet, or goes by the tangents of transistors that hardly move (roadmap step 9.8; Engine.shortcuts), additions of version 8 that an older reader leaves out. Defaults are not stored, so a change of default reaches old circuits.
 	view: { x, y, zoom }, or null to fit the circuit to the screen. x and y: CSS pixels, where the world's origin is on the screen. zoom: screen pixels per world unit, above 0 (a grid square is Background.grid world units). Default null.
 	bench_view: the same for the breadboard view (roadmap step 5.1), a hole being Bench.grid world units. Default null. Since version 6.
 	sweep: the DC sweep, curve tracer or other analysis last set up for the circuit (roadmap steps 3.3 and 8.1; Analyses.js), or null for none.
@@ -348,6 +348,7 @@ class Circuit {
 		{ id: "flasher", name: "555 flasher on a breadboard", about: "A TLC555 on a BB830 flashes a red LED about once a second: C1 charges through R1 and R2 to 2/3 of 5 V and empties through R2 to 1/3 (P2), and the output (P1) feeds D1 through R3, 9.4 mA while it is high. The resistors' bands are their values by IEC 60062: R1, 10 kΩ ±5 %, is brown, black, orange and gold. Select U1 and run: its panel puts its 0.988 Hz and 53.4 % beside what the datasheet's formulas give.", build: () => Circuit.#flasher_example() },
 		{ id: "blocks", name: "Blocks inside blocks", about: "A 500 Hz square wave through three stages, each one block, Stage, which holds another, Low-pass (1 kΩ and 100 nF), and a follower. In 100 µs, one time constant, P2 rises to 63.2 % of the 5 V, 3.16 V, and P3, behind two stages, to 26.4 %, 1.32 V. The third stage has a capacitor of its own, 220 nF, so P4 is slower. P5 is the current of a resistor two levels down, X3.X1.R1. Double-tap a stage to open it: what you change inside changes in all three.", build: () => Circuit.#blocks_example() },
 		{ id: "half_adder", name: "Half adder of NAND gates", about: "Two switches, A and B, and five CMOS NAND gates, each a block of two BS250 and two BS170: twenty MOSFETs in all, every one simulated. The red LED is the sum, 9.4 mA through it while exactly one switch is closed; the green one is the carry, 6.0 mA while both are. Tap S1 and S2. Select a gate and press Measure it for what a datasheet says of one: X1's thresholds are 1.81 V and 1.83 V, and its delays into 50 pF 13.5 ns falling and 20.4 ns rising.", build: () => Circuit.#half_adder_example() },
+		{ id: "ring", name: "A ring of 513 gates", about: "While RUN is high, the NAND gate X1 and 512 inverters, 1,028 transistors in all, are a ring in which one edge runs round: an odd number of gates never comes to rest. It takes 15 ns a gate, each lamp changes as it passes, and 7.7 µs after it left X1 it is back (P3). Everywhere else nothing moves, so nothing is solved there: Quiet parts, under Simulation, is set to Left at rest. Tap the time: Statistics says that 4 % of the circuit is solved. Set Quiet parts to Solved too, and the same run is about eight times slower.", build: () => Circuit.#ring_example() },
 		{ id: "counter", name: "Four-bit counter", about: "Four JK flip-flops with J and K at 1, so that each toggles when the one before it falls: a clock of 2 Hz makes Q0 change at 1 Hz, Q1 at 0.5 Hz and so on. Their outputs are the bus Q[3..0], on a hexadecimal and a binary display. The change ripples from one to the next, so between 7 and 8 the bus is 6, 4 and 0, each for 18.4 ns, the delay of one 74HC flip-flop at 5 V: a circuit that reads it then reads a wrong number. Hold IN1 to clear it.", build: () => Circuit.#counter_example() },
 		{ id: "glitches", name: "Logic analyzer: glitches", about: "A ripple counter at 1 MHz. Its probes are all on logic, so the scope's place shows them as a timing diagram. U5 is high while all four bits are 0. A change ripples through the counter at 18.4 ns a bit, so on its way from 1 to 2, from 3 to 4 and from 7 to 8 the counter is at 0 for 18.4 ns, and U5 gives a pulse as long: a glitch, marked over its row. U6 takes U5's output when the clock rises, half a period after the counter's step, and has none. Tap P3's row, then Next glitch, to see one near; ‹ and › go from change to change.", build: () => Circuit.#glitches_example() },
 		{ id: "contention", name: "Two outputs on one wire", about: "U1 and U2, two tri-state buffers, drive BUS, each while its enable is 1. Tap IN4: now both do, U1 to 1 and U2 to 0, so BUS is X, and the tool says which two they are and that up to 66 mA flows from the one into the other, where a 74HC output may have 25 mA at the most. Tap IN2: now U2 is alone, and BUS is 0. Tap IN4 again: nobody drives it, and BUS is Z. On the right a clock lets U3 drive SHARED and, through the inverter U5, U4, so they take turns. But U5 takes 8.2 ns, and as long as that both drive whenever the clock rises: Statistics, under the time at the top, counts it.", build: () => Circuit.#contention_example() },
@@ -1119,6 +1120,11 @@ show(lab);
 		}
 		if (options.method !== undefined && !Engine.methods.includes(options.method)) ignored.push("method");
 		else if (options.method !== undefined && options.method !== Engine.defaults.method) document.settings.options.method = options.method;
+		for (const key of Engine.shortcuts) {
+			if (options[key] === undefined) continue;
+			if (typeof options[key] !== "boolean") ignored.push(key);
+			else if (options[key] !== Engine.defaults[key]) document.settings.options[key] = options[key];
+		}
 		for (const key of ["view", "bench_view"]) {
 			const view = source[key];
 			if (this.#is_view(view)) document[key] = { x: view.x, y: view.y, zoom: view.zoom };
@@ -2059,7 +2065,9 @@ show(lab);
 		gives it (Parts.reading_signs). A power probe: the part's power, the same way. A speed, torque or angle probe: what its motor's
 		rotor measures, in the probe's unit (Parts.shaft; sign is then the unit's factor). A probe inside an instance of a block
 		(roadmap step 6.1) reads that sheet, whichever is open; on an instance, a pin's current is what its inner parts
-		take from the net there, and reads nothing where that is not determined.
+		take from the net there, and reads nothing where that is not determined. The gate level has no currents, so a
+		current probe reads nothing at a pin that is on a net of logic or on a bus, and at one of a gate or a chip that only
+		ground is on.
 		A voltage probe on a net that only logic is on, or on a bus, reads its value (roadmap step 6.3): unit "logic", and
 		bits as signals has them; it takes no reference.
 	*/
@@ -2086,7 +2094,7 @@ show(lab);
 		const instance = view.instances.get(probe.part);
 		if (instance) {
 			result.terms = (kind === "current" ? instance.pins[probe.terminal - 1] : instance.power) || [];
-			if (!result.terms.length && (kind === "power" || instance.pins[probe.terminal - 1])) result.terms = [{ element: 0, quantity: "current", sign: 0 }];
+			if (!result.terms.length && (kind === "power" || (instance.pins[probe.terminal - 1] && view.part_nodes.get(probe.part)[probe.terminal - 1] >= 0))) result.terms = [{ element: 0, quantity: "current", sign: 0 }];
 			return result;
 		}
 		const part = view.simulated.get(probe.part);
@@ -2094,8 +2102,8 @@ show(lab);
 		if (!elements) return result;
 		const signs = Parts.reading_signs(part, elements, kind, kind === "current" ? probe.terminal - 1 : 0);
 		result.terms = signs.map((entry) => ({ element: compiled.netlist.elements.indexOf(entry.element), quantity: entry.quantity, sign: entry.sign }));
-		// A pin that carries no current, as an ideal op-amp's input, reads 0, not nothing (roadmap step 4.2).
-		if (!result.terms.length) result.terms.push({ element: compiled.netlist.elements.indexOf(elements[0]), quantity: "current", sign: 0 });
+		// A pin that carries no current, as an ideal op-amp's input, reads 0, not nothing (roadmap step 4.2). At a pin of a gate or a chip that no wire with a voltage reaches nothing works out the current, so it reads nothing.
+		if (!result.terms.length && !(view.logic && view.logic.pins.has(probe.part))) result.terms.push({ element: compiled.netlist.elements.indexOf(elements[0]), quantity: "current", sign: 0 });
 		return result;
 	}
 
@@ -2160,6 +2168,22 @@ show(lab);
 	// Whether a part of the open sheet runs as switches, or is an instance that does (roadmap step 6.6): it has values at its pins, and is no part of the gate level.
 	static switched(compiled, id) {
 		return Boolean(compiled.logic) && compiled.logic.pins.has(id) && !Parts.is_logic(compiled.simulated.get(id));
+	}
+
+	/*
+		Whether there is something to read for a probe of a part's current at one of its ends, fields { kind: "current", part, terminal }, or of its power, { kind: "power", part }. A marker has neither. A part that
+		the gate level or the switches simulate has a current only where a wire with a voltage reaches it (LogicParts.reading), and a drawn instance has none at a pin on a net of logic or on a bus (live_rows).
+		A part that is left out of the netlist, as an end of it is open, will have them. compiled: compile's or at's, or null before one.
+	*/
+	static has_current(compiled, part, fields) {
+		if (Parts.types[part.type].marker) return false;
+		if (Parts.is_logic(part) || (compiled && this.switched(compiled, part.id))) {
+			for (const { sign } of compiled ? this.probe_terms(compiled, Object.assign({ path: compiled.path }, fields)).terms : [])
+				if (sign !== 0) return true;
+			return false;
+		}
+		if (!compiled || fields.kind === "power" || !compiled.instances.has(part.id)) return true;
+		return !compiled.signals.has(compiled.group_of.get(this.key(...Parts.terminals(part)[fields.terminal - 1])));
 	}
 
 	/*
@@ -3246,6 +3270,56 @@ show(lab);
 				[2, 39, "Select a gate and press Measure it: its transfer curve, thresholds, noise margins, delays and energy, from its transistors."]
 			]);
 			for (const key of ["parts", "wires", "notes"]) document[key] = drawn[key];
+			return document;
+		});
+	}
+
+	/*
+		A large circuit of which little moves at a time (roadmap step 9.8): a NAND gate and 512 inverters in a ring, 16 blocks of 32 in four rows, every second one the other way, so that the edge goes back and forth, and from the last
+		one to the gate again. A lamp shows the level behind each block. The circuit's setting rest leaves the gates as they are that the edge has not reached, or has left.
+	*/
+	static #ring_example() {
+		return Blocks.aside(() => {
+			const document = this.empty();
+			const nand = this.#with_library(document, "library:cmos_nand");
+			const inverter = this.#with_library(document, "library:cmos_inverter");
+			const inner = [["port", -6, 2, 2, { direction: "input" }, 'A'], ["port", 98, 44, 0, { direction: "output" }, 'Y']];
+			const inside = [[[-6, 2], [0, 2]], [[92, 44], [98, 44]]];
+			for (let place = 0; place < 32; place++) {
+				const [x, y] = [12 * (place % 8), 14 * Math.floor(place / 8)];
+				inner.push([inverter, x, y, 0], ["power", x + 4, y - 1, 0, null, "+5V"], ["ground", x + 4, y + 5, 0]);
+				if (place % 8 < 7) inside.push([[x + 8, y + 2], [x + 12, y + 2]]);
+				else if (place < 31) inside.push([[x + 8, y + 2], [x + 11, y + 2], [x + 11, y + 9], [-3, y + 9], [-3, y + 16], [0, y + 16]]);
+			}
+			this.#with_block(document, "B1", "32 inverters", "Thirty-two CMOS inverters in a row, 64 transistors: Y is what A was, 32 gates ago.", inner, inside, []);
+			const parts = [
+				[nand, 0, 4, 0], ["power", 4, 3, 0, null, "+5V"], ["ground", 4, 11, 0], ["net_label", -2, 6, 2, null, "RUN"],
+				["pulse_voltage", 0, 17, 1, { low: 0, high: 5, delay: 0.5e-6, rise: 5e-9, fall: 5e-9, width: 1, period: 2 }], ["net_label", 2, 17, 3, null, "RUN"], ["ground", 0, 21, 0],
+				["dc_voltage", 0, 27, 1, { voltage: 5 }], ["power", 0, 27, 0, null, "+5V"], ["ground", 0, 31, 0]
+			];
+			const wires = [[[-2, 6], [0, 6]], [[8, 6], [20, 6]], [[0, 17], [2, 17]], [[20, 36], [-5, 36], [-5, 8], [0, 8]]];
+			// Four rows of four, to the right and back: the end is where the ring began. A lamp hangs on the output of each block.
+			for (let row = 0; row < 4; row++) {
+				const y = 4 + 10 * row;
+				const back = row % 2 === 1;
+				for (let place = 0; place < 4; place++) {
+					const x = back ? 64 - 12 * place : 20 + 12 * place;
+					const end = back ? x - 8 : x + 8;
+					const lamp = back ? x - 10 : x + 10;
+					// Where the wire turns down to the next row the lamp stands above it, so that the wire does not cross its name.
+					const up = !back && place === 3;
+					parts.push(["block:B1", x, y, 0, null, null, back], ["logic_led", lamp, up ? y + 1 : y + 3, up ? 3 : 1]);
+					wires.push([[lamp, y + 2], [lamp, up ? y + 1 : y + 3]]);
+					if (place < 3) wires.push([[end, y + 2], [back ? x - 12 : x + 12, y + 2]]);
+				}
+				if (row < 3) wires.push(back ? [[20, y + 2], [16, y + 2], [16, y + 12], [20, y + 12]] : [[64, y + 2], [68, y + 2], [68, y + 12], [64, y + 12]]);
+			}
+			const drawn = this.#laid_out(parts, wires, [[10, 6], [16, 22], [-5, 13]], [
+				[-5, 42, "While RUN is high, the NAND gate and its 512 inverters are a ring in which one edge runs round: 15 ns a gate, 7.7 µs until it is back (P3). Each lamp changes as it passes.\nOnly what moves is solved, 4 % of the circuit. What would the rest cost? Tap the time, and under Simulation set Quiet parts to Solved too."]
+			]);
+			for (const key of ["parts", "wires", "probes", "notes"]) document[key] = drawn[key];
+			document.settings.rate = 1e-6;
+			document.settings.options = { rest: true };
 			return document;
 		});
 	}

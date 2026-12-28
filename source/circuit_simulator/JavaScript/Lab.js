@@ -157,20 +157,20 @@ class Lab extends LabSheet {
 	}
 
 	/*
-		The circuit's settings, only those that are given: temperature, in °C; rate, how many of its seconds pass in one second of the page; parasitics, a breadboard's (Circuit.js, "settings"); method, "trapezoidal" or "gear"; and SPICE's options reltol,
-		vntol, abstol, chgtol, gmin and trtol.
+		The circuit's settings, only those that are given: temperature, in °C; rate, how many of its seconds pass in one second of the page; parasitics, a breadboard's (Circuit.js, "settings"); method, "trapezoidal" or "gear"; rest and bypass, true or
+		false (Engine.shortcuts); and SPICE's options reltol, vntol, abstol, chgtol, gmin and trtol.
 	*/
 	settings(given) {
 		const settings = structuredClone(this.project.settings);
 		for (const [key, value] of Object.entries(given))
 			if (Object.hasOwn(Lab.#options, key)) settings.options[key] = LabSheet.number(value, Lab.#options[key], key);
-			else if (key === "method") settings.options.method = value;
+			else if (key === "method" || Engine.shortcuts.includes(key)) settings.options[key] = value;
 			else if (key === "temperature") settings.temperature = LabSheet.number(value, "celsius", key);
 			else if (key === "rate") settings.rate = LabSheet.number(value, "second", key);
 			else if (key === "parasitics") settings.parasitics = value;
-			else throw new Error("There is no setting “" + key + "”: there are temperature, rate, parasitics, method, " + Object.keys(Lab.#options).join(", ") + '.');
+			else throw new Error("There is no setting “" + key + "”: there are temperature, rate, parasitics, method, " + Engine.shortcuts.concat(Object.keys(Lab.#options)).join(", ") + '.');
 		const read = Circuit.read(Object.assign(Circuit.empty(), { settings: settings }));
-		if (read.notes.length) throw new Error("The circuit cannot have these settings: " + JSON.stringify(given) + ". temperature is from " + Parts.temperatures.min + " to " + Parts.temperatures.max + " °C, method " + Engine.methods.join(" or ") + ", parasitics true or false, and the rest above 0.");
+		if (read.notes.length) throw new Error("The circuit cannot have these settings: " + JSON.stringify(given) + ". temperature is from " + Parts.temperatures.min + " to " + Parts.temperatures.max + " °C, method " + Engine.methods.join(" or ") + ", parasitics, " + Engine.shortcuts.join(" and ") + " true or false, and the others above 0.");
 		this.project.settings = read.document.settings;
 		return this;
 	}

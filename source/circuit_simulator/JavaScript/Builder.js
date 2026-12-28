@@ -1077,22 +1077,31 @@ class Builder {
 
 	/*
 		The part whose body is at a point of the canvas and the lead a current probe there would clip on, the nearest one that carries a current:
-		{ part, lead, terminal (counted from 1) }, or null.
+		{ part, lead, terminal (counted from 1), end } as #lead_of gives it, or null.
 	*/
 	static #lead_near(point) {
 		const hit = this.#part_under(point);
 		if (!hit) return null;
-		const spots = App.wiring().spots;
 		const world = Bench.to_world(point);
 		const { leads } = Packages.of(hit.part);
-		const tips = spots.get(hit.part.id).tips;
+		const tips = App.wiring().spots.get(hit.part.id).tips;
 		let best = null;
 		for (let lead = 0; lead < leads.length; lead++) {
 			if (leads[lead] === null || (hit.lead !== null && hit.lead !== lead)) continue;
 			const distance = Math.hypot(tips[lead][0] * Bench.grid - world.x, tips[lead][1] * Bench.grid - world.y);
-			if (!best || distance < best.distance) best = { part: hit.part, lead: lead, terminal: leads[lead] + 1, distance: distance };
+			if (!best || distance < best.distance) best = { lead: lead, distance: distance };
 		}
-		return best;
+		return best ? this.#lead_of(hit.part, best.lead) : null;
+	}
+
+	/*
+		A lead of a part, for a probe: { part, lead, terminal, end }. end: null, or, where it has no current to read (Circuit.has_current), as most leads of a chip that the gate level simulates,
+		the hole it is in, as #snap gives it, for a probe of its voltage.
+	*/
+	static #lead_of(part, lead) {
+		const terminal = Packages.of(part).leads[lead] + 1;
+		const current = Circuit.has_current(App.compiled, part, { kind: "current", part: part.id, terminal: terminal });
+		return { part: part, lead: lead, terminal: terminal, end: current ? null : this.#aimed(App.wiring().spots.get(part.id).tips[lead]) };
 	}
 
 	// A tap with the probe tool: on a probe, takes it off; on a part, a current probe on its nearest lead, or with power a power probe; on a hole, a voltage probe on its net.
@@ -1103,12 +1112,15 @@ class Builder {
 			Editor.toggle_probe(existing, [existing]);
 			return;
 		}
-		const lead = this.#lead_near(point);
-		if (lead) {
-			Editor.toggle_probe(power ? { kind: "power", part: lead.part.id } : { kind: "current", part: lead.part.id, terminal: lead.terminal });
-			return;
-		}
-		this.#probe_hole(this.#snap(point));
+		this.#probe_lead(this.#lead_near(point), this.#snap(point), power);
+	}
+
+	// Adds a lead's probe, or takes it off: its current, or with power the power of its part; or its hole's voltage, where there is none. With no lead (null), the voltage at a target.
+	static #probe_lead(lead, target, power) {
+		const absorbed = lead && power ? { kind: "power", part: lead.part.id } : null;
+		if (absorbed && Circuit.has_current(App.compiled, lead.part, absorbed)) Editor.toggle_probe(absorbed);
+		else if (lead && !lead.end) Editor.toggle_probe({ kind: "current", part: lead.part.id, terminal: lead.terminal });
+		else this.#probe_hole(lead ? lead.end : target);
 	}
 
 	static #probe_hole(target) {
@@ -1140,18 +1152,21 @@ class Builder {
 		}
 		// On a part that . or , went to, what a tap on its body does.
 		const part = this.#stop_part();
-		const lead = part ? this.#first_lead(part) : null;
-		if (part && alt) Editor.toggle_probe({ kind: "power", part: part.id });
-		else if (lead !== null) Editor.toggle_probe({ kind: "current", part: part.id, terminal: lead });
+		if (part) this.#probe_lead(this.#first_lead(part), target, alt);
 		else if (alt) this.#probe_tap(Bench.at(target.at), true);
 		else this.#probe_hole(target);
 	}
 
-	// The first terminal of a part that carries a current, counted from 1, or null.
+	// The first lead of a part that has a current to read, else its first, as #lead_of gives it; or null.
 	static #first_lead(part) {
-		for (const terminal of Packages.of(part).leads)
-			if (terminal !== null) return terminal + 1;
-		return null;
+		let first = null;
+		for (const [lead, terminal] of Packages.of(part).leads.entries()) {
+			if (terminal === null) continue;
+			const found = this.#lead_of(part, lead);
+			if (!found.end) return found;
+			if (!first) first = found;
+		}
+		return first;
 	}
 
 	// Where the net of a target's hole is on the schematic (Breadboard.net_point), or null: a probe or a measurement goes there, so both views show it.
@@ -1325,7 +1340,8 @@ class Builder {
 			const lead = this.#lead_near(point);
 			if (lead) {
 				hover = lead.part.id;
-				if (tool === "probe") this.preview.clip = Bench.clip(lead.part, App.wiring().spots.get(lead.part.id), lead.lead);
+				if (tool === "probe" && !lead.end) this.preview.clip = Bench.clip(lead.part, App.wiring().spots.get(lead.part.id), lead.lead);
+				else if (tool === "probe" && lead.end.hole) this.preview.targets = [this.#target(lead.end, null, false)];
 			}
 			else {
 				const target = this.#snap(point);

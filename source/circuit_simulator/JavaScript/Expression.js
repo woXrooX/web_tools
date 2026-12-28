@@ -47,6 +47,9 @@ class Expression {
 	// Operators from the loosest to the tightest, below ?: and above the unary ones.
 	static #levels = [["||", '|'], ["&&", '&'], ["==", "!=", "<>"], ["<=", ">=", '<', '>'], ['+', '-'], ['*', '/']];
 
+	// Those between two values that give 1 or 0, as the tree has them (jumps).
+	static #truths = ["||", "&&", "==", "!=", "<=", ">=", '<', '>'];
+
 
 	/////////// APIs
 
@@ -122,6 +125,19 @@ class Expression {
 			return part;
 		};
 		return { tree: walk(tree), inputs: inputs };
+	}
+
+	// Whether a tree's value may jump while what it reads moves smoothly: where it compares, and at u, sgn and if. abs, min, max, limit and uramp have a corner, and no jump.
+	static jumps(tree) {
+		if (tree.op === "if") return true;
+		if (tree.op === "unary" && tree.kind === '!') return true;
+		if (tree.op === "binary" && this.#truths.includes(tree.kind)) return true;
+		if (tree.op === "call" && (tree.name === 'u' || tree.name === "sgn")) return true;
+		for (const key of ['a', 'b'])
+			if (tree[key] && this.jumps(tree[key])) return true;
+		for (const item of tree.items || [])
+			if (this.jumps(item)) return true;
+		return false;
 	}
 
 	// The names a tree reads: { nets, elements }, those of V() and those of I(), each once, as they are written.

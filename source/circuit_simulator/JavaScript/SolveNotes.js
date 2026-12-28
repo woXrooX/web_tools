@@ -8,8 +8,8 @@
 
 	SolveNotes.explain(engine, plan): what the page asks for, as plain data. plan: { start, elements, node, groups }: start, whether it is the start; elements, the ids of the netlist's elements that are asked for; or node, a node of the netlist, with
 	groups, [[id, ...], ...]: the elements on it, those of one part together. It answers { why } where the last time point cannot be shown again (Engine.retrace), or an element that is asked for is not there ("changed"), or "failed" where there is no solution; else
-	{ why: null, start, time, step, order, method, size, whole, options, unknowns, elements, asked, solves, flows, left, meets }.
-	time, step, order and method: the time point's, its step null at the start. size: how many unknowns the circuit has. whole: whether every equation of it is noted, as they are for up to most_unknowns. options: the solver's tolerances, { reltol, vntol, abstol, gmin }.
+	{ why: null, start, beside, time, step, order, method, size, whole, options, unknowns, elements, asked, solves, flows, left, meets }.
+	beside: whether the run left something out at that time point (the options rest and bypass), so that this is another solve than its own, of everything. time, step, order and method: the time point's, its step null at the start. size: how many unknowns the circuit has. whole: whether every equation of it is noted, as they are for up to most_unknowns. options: the solver's tolerances, { reltol, vntol, abstol, gmin }.
 	unknowns: those that the noted equations are of, [{ row, kind, node, owner, name, value }], as Engine.unknown describes each, value at the solution.
 	elements: the noted ones, [{ id, kind, reading }], in the netlist's order, each with what it measures at the solution. asked: the places in it of those that the plan asks for.
 	solves: each one's { shunt, factor, ok, count, iterations }: the conductance from every node to ground and the part of its sources that it was solved with, whether it found a solution, how many iterations it took, and those, or null where there were too many to keep.
@@ -47,12 +47,13 @@ class SolveNotes {
 			const result = solved.operating_point();
 			solved.notes = null;
 			if (!result.ok) return { why: "failed" };
+			notes.close(solved);
 		}
 		else {
 			const why = solved.retrace(notes);
 			if (why !== null) return { why: why };
 		}
-		return notes.#told(solved, plan);
+		return notes.#answer;
 	}
 
 
@@ -60,6 +61,12 @@ class SolveNotes {
 
 	/////////// Variables
 
+	// The terms that the device that told last does not add now (tell).
+	absent = [];
+
+	// What the page asked for, and what it is told (close).
+	#plan = null;
+	#answer = null;
 	#whole = false;
 	// The devices that are asked for, or null for all of them.
 	#asked = null;
@@ -74,7 +81,9 @@ class SolveNotes {
 
 	/////////// APIs
 
-	constructor(engine, { elements = [], node = null, groups = [] }) {
+	constructor(engine, plan) {
+		const { elements = [], node = null, groups = [] } = plan;
+		this.#plan = plan;
 		this.#whole = engine.unknowns <= SolveNotes.most_unknowns;
 		if (this.#whole) return;
 		this.#asked = new Set(elements);
@@ -97,20 +106,20 @@ class SolveNotes {
 	load(engine) {
 		const solve = this.#solves[this.#solves.length - 1];
 		if (!solve) {
-			for (const device of engine.devices) device.load(engine);
+			for (const index of engine.devices.keys()) engine.load_noted(index);
 			return;
 		}
 		this.#iteration = { at: engine.solution.slice(), elements: [], cells: null, rhs: null, moved: null };
-		for (const device of engine.devices) {
+		for (const [index, device] of engine.devices.entries()) {
 			if (this.#asked !== null && !this.#asked.has(device.id)) {
-				device.load(engine);
+				engine.load_noted(index);
 				continue;
 			}
 			const { limited, unconverged } = engine;
 			engine.limited = false;
 			engine.unconverged = false;
 			this.#element = { working: {}, held: false, open: false, entries: [], sources: [] };
-			device.load(engine);
+			engine.load_noted(index);
 			this.#element.held = engine.limited;
 			this.#element.open = engine.unconverged;
 			this.#iteration.elements.push(this.#element);
@@ -139,8 +148,9 @@ class SolveNotes {
 		this.#iteration.rhs = engine.rhs.slice();
 	}
 
-	// What the device that is stamping works with (Devices.js): plain data.
-	tell(working) {
+	// What the device that is stamping works with (Devices.js): plain data. absent: the places of those of its terms that it adds at other times but not now (Terms.add_noted).
+	tell(working, absent = []) {
+		this.absent = absent;
 		if (this.#element !== null) this.#element.working = working;
 	}
 
@@ -163,6 +173,11 @@ class SolveNotes {
 				return;
 			}
 		this.#element.sources.push([row, value]);
+	}
+
+	// The solve is over, and the engine is at its solution: what is measured is measured there. beside: whether the run left something out where this solved everything.
+	close(engine, beside = false) {
+		this.#answer = Object.assign(this.#told(engine, this.#plan), { beside: beside });
 	}
 
 	// The iteration's equations were solved, and lead to next: which unknown moves furthest for what it may (Engine.#newton).

@@ -147,8 +147,8 @@ Phase 9 · Share, teach and scale
 - [x] 9.5 Explain mode and guided labs · 2026-12-27
 - [ ] 9.6 Uzbek and Russian · put off by the owner, 2026-12-27
 - [x] 9.7 Accessibility · 2026-12-27
-- [ ] 9.8 Performance at scale · **Next**
-- [ ] 9.9 Transistors inside a chip
+- [x] 9.8 Performance at scale · 2026-12-28
+- [ ] 9.9 Transistors inside a chip · **Next**
 
 ## Decisions the owner makes along the way
 
@@ -1034,11 +1034,13 @@ The protocol's levels (analog, switch, gate, block) become real here, each teste
 
 **Build**
 
-- Partitioning, so the quiet parts of a circuit cost nothing; typed-array device storage; SPICE's device bypass as an option, with its effect measured against the tests; WebAssembly kernels only where they give identical results.
+- Partitioning, so the quiet parts of a circuit cost nothing, as an option; typed-array device storage; SPICE's device bypass as an option, with its effect measured against the tests.
+- WebAssembly kernels only where they give identical results: tried, and left out. They do give them, and run the solver's loops 2.2 to 2.5 times as fast in Chrome's engine, but 1.0 to 1.25 times in Safari's. So a large circuit would gain 15 to 25 %, in Chrome alone, for a binary file that nobody can read.
 
 **Done when**
 
-- The benchmark targets are met. Results stay within the stated tolerances, and stay bit for bit the same wherever an optimization claims to be exact.
+- The benchmark targets are met. Step 1.1 set none for the analog engine, so they were set with this step: 1,000,000 transistors a second, each with its share of the solver's work, and a circuit of 1,000 inverters, ten of which move, 20 times as fast with its quiet parts at rest. Measured: 1,450,000 a second, and 30 times.
+- Results stay within the stated tolerances, and stay bit for bit the same wherever an optimization claims to be exact.
 
 ### 9.9 Transistors inside a chip
 

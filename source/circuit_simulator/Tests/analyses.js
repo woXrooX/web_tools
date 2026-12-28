@@ -4,7 +4,7 @@
 	The engine's own checks are validation tests (AnalysisTest.js): frequency responses and spectra against closed forms and ngspice's. These
 	check what the page adds, as the sweep surface uses it: Analyses.work run to its end by a Simulation, as in the worker (work.js). A frequency
 	response's decibels, phases, marks, words and CSV against an RC low-pass's closed form; why one cannot run, in words; that
-	every step of a sweep is, bit for bit, what a circuit edited by hand to that value gives alone, in a block too;
+	every step of a sweep is, bit for bit, what a circuit edited by hand to that value gives alone, in a block too, and one whose part is gone is told;
 	the random numbers against their authors' published ones; that the same seed gives the same runs, bit for bit, and run 17 is the same whatever the number of runs; how
 	the drawn values spread; histograms against sums done here; that a run in time is, bit for bit, that of an engine of its own, in pieces of any length; spectra's lines, words and
 	numbers, and one of a small sine against the frequency response of the same circuit; noise by part, counted at the probe and at the input; the setups in files; and how a circuit chooses to integrate (roadmap step 8.7). The surface and the plot are a browser's to check (MANUAL TESTS).
@@ -247,6 +247,38 @@ function tests(lookup) {
 					wrong += Number(differ(step.curve.ys[0], run(edited, { inner: inside, outer: null }).steps[0].curve.ys[0]) !== 0);
 				}
 				checks.push(same("DC sweeps with another R1: that differ from one alone, of " + stepped.steps.length, wrong, 0));
+				return checks;
+			}
+		},
+		{
+			id: "analyses_gone",
+			group: "Analyses",
+			title: "A part that is deleted while its values are stepped",
+			about: "The page ends a sweep at an edit (App.changed). Where one goes on all the same, its next step says that R1 is not there, and so it does for a resistor inside a block that is gone. The search for the instance around such a part had no end, and the page froze.",
+			run: () => {
+				const checks = [];
+				// What a setup's steps end in, where a part is taken off the circuit before the second.
+				const ends = (document, setup, id) => {
+					let turn = 0;
+					try {
+						work.finish(lookup, analyses.work(document, circuit.compile(document), setup), () => {
+							turn++;
+							if (turn === 1) document.parts.splice(document.parts.indexOf(part_of(document, id)), 1);
+						});
+					}
+					catch (error) {
+						return error.message;
+					}
+					return "no error";
+				};
+				const document = low_pass();
+				checks.push(same("R1 is gone", ends(document, setup_of(document, "ac", { outer: { part: "R1", value: "resistance", scale: "list", list: [470, 1000] } }), "R1"), "R1 is not in this circuit."));
+				const nested = circuit.read(copy(circuit.example("blocks"))).document;
+				let inner = null;
+				for (const part of circuit.compile(nested).whole.parts)
+					if (part.type === "resistor" && part.id.split('.').length === 3) inner = part.id;
+				const around = inner.slice(0, inner.indexOf('.'));
+				checks.push(same("The block around " + inner + " is gone", ends(nested, setup_of(nested, "ac", { outer: { part: inner, value: "resistance", scale: "list", list: [330, 5600] } }), around), inner + " is not in this circuit."));
 				return checks;
 			}
 		},

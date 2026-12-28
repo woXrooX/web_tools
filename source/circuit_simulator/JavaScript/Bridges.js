@@ -65,10 +65,16 @@ class Bridges {
 
 	// A curve's current at a voltage, { current, conductance }, on the straight line between two of its points, and on from the last two: { volts, currents }.
 	static along({ volts, currents }, voltage) {
-		let index = 1;
-		while (index < volts.length - 1 && voltage > volts[index]) index++;
+		const index = this.piece(volts, voltage);
 		const conductance = (currents[index] - currents[index - 1]) / (volts[index] - volts[index - 1]);
 		return { current: currents[index] + conductance * (voltage - volts[index]), conductance: conductance };
+	}
+
+	// Which of a curve's lines a voltage is on, by the point that it ends at.
+	static piece(volts, voltage) {
+		let index = 1;
+		while (index < volts.length - 1 && voltage > volts[index]) index++;
+		return index;
 	}
 
 	// The two parts of a measured output's curves at a time of its wave (GateBlocks.js), { high, low }: straight between its points, and the end's own beyond them.
@@ -210,12 +216,68 @@ class Bridges {
 	Coupling reads it after every time point.
 */
 class LogicInput {
+	/////////////////////////// Static
+
+	/////////// Variables
+
+	// pin and supply: its nodes (Engine.place_of); term: GMIN's conductances, then, of one with a curve, that one's conductance to the supply and to ground and its current to each, and last its capacitance's conductance and current. Its card is the curve, or null.
+	static columns = { numbers: ["capacitance"], wholes: ["pin", "supply", "state", "term"] };
+
+
+	/////////// APIs
+
+	static evaluate(engine, { cards, devices, numbers: { capacitance: capacitances }, wholes: { pin, supply, state, term } }, list, count) {
+		const { potentials, state0, terms, notes } = engine;
+		const steady = engine.mode === "dc";
+		const half = engine.options.gmin / 2;
+		for (let index = 0; index < count; index++) {
+			const place = list[index];
+			const slot = state[place];
+			const curve = cards[place];
+			const capacitance = capacitances[place];
+			const voltage = potentials[pin[place]];
+			const gone = notes === null ? null : [];
+			let next = term[place];
+			terms[next++] = half;
+			state0[slot] = capacitance * voltage;
+			if (curve !== null) {
+				const { volts, currents } = curve;
+				const end = Bridges.piece(volts, voltage);
+				const conductance = (currents[end] - currents[end - 1]) / (volts[end] - volts[end - 1]);
+				const current = currents[end] + conductance * (voltage - volts[end]);
+				// What comes out of it comes from the supply, what goes in goes to ground.
+				const used = current < 0 ? next : next + 1;
+				const unused = current < 0 ? next + 1 : next;
+				terms[used] = conductance;
+				terms[used + 2] = current - conductance * (voltage - (current < 0 ? potentials[supply[place]] : 0));
+				terms[unused] = 0;
+				terms[unused + 2] = 0;
+				if (gone !== null) gone.push(unused, unused + 2);
+				next += 4;
+			}
+			if (steady) {
+				terms[next] = 0;
+				terms[next + 1] = 0;
+				if (gone !== null) gone.push(next, next + 1);
+			}
+			else {
+				const conductance = engine.integrate(slot, capacitance);
+				terms[next] = conductance;
+				terms[next + 1] = state0[slot + 1] - conductance * voltage;
+			}
+			if (notes !== null) notes.tell(devices[place].#told(engine, voltage), gone);
+		}
+	}
+
+
 	/////////////////////////// Object
 
 	/////////// Variables
 
 	id = '';
 	nodes = null;
+	bank = null;
+	place = 0;
 	state = 0;
 	// What it reads, a value of Logic.js, and whether nothing defines its voltage (Coupling).
 	level = 1;
@@ -223,9 +285,8 @@ class LogicInput {
 	// The outputs on its net (Coupling.ready).
 	beside = [];
 
-	#capacitance = 0;
+	#element = null;
 	#levels = null;
-	#curve = null;
 	#network = null;
 	#signal = -1;
 	// The voltage and the time of the last accepted point; when the voltage last passed the middle of the supply; when the level last changed, at which voltage, and what it was before.
@@ -244,22 +305,44 @@ class LogicInput {
 	constructor(element) {
 		this.id = element.id;
 		this.nodes = element.nodes;
-		this.#capacitance = element.capacitance || 0;
+		this.#element = element;
 		this.#levels = element.levels;
-		this.#curve = element.curve || null;
 		if (element.network === undefined) return;
 		this.#network = element.network;
 		this.#signal = element.signal;
 	}
 
 	setup(engine) {
+		const [pin, supply, ground] = this.nodes;
+		this.bank = engine.bank(LogicInput);
+		this.place = this.bank.add(this);
 		this.state = engine.add_state();
-		engine.reserve_conductance(this.nodes[0], this.nodes[1]);
-		engine.reserve_conductance(this.nodes[0], this.nodes[2]);
+		this.bank.cards[this.place] = this.#element.curve || null;
+		const { numbers, wholes } = this.bank;
+		numbers.capacitance[this.place] = this.#element.capacitance || 0;
+		wholes.pin[this.place] = engine.place_of(pin);
+		wholes.supply[this.place] = engine.place_of(supply);
+		wholes.state[this.place] = this.state;
+		const smallest = engine.add_conductance(pin, supply);
+		wholes.term[this.place] = smallest;
+		engine.enter_conductance(smallest, pin, ground);
+		if (this.#element.curve) {
+			engine.add_conductance(pin, supply);
+			engine.add_conductance(pin, ground);
+			engine.add_current(pin, supply);
+			engine.add_current(pin, ground);
+		}
+		engine.add_conductance(pin, ground);
+		engine.add_current(pin, ground);
 	}
 
 	link(engine) {
 		if (engine.coupling) engine.coupling.inputs.push(this);
+	}
+
+	// A network's changes its capacitance with its supply (adapt), so it never is at rest (Resting.js).
+	get restless() {
+		return this.#network !== null;
 	}
 
 	restart() {
@@ -270,33 +353,12 @@ class LogicInput {
 	// The supplies were read: a network's numbers are those at the present ones. Returns whether its capacitance is another now.
 	adapt(logic) {
 		if (this.#network === null) return false;
-		const before = this.#capacitance;
-		({ levels: this.#levels, capacitance: this.#capacitance } = logic.load(this.#network, this.#signal));
-		return this.#capacitance !== before;
-	}
-
-	load(engine) {
-		const [pin, supply, ground] = this.nodes;
-		engine.stamp_conductance(pin, supply, engine.options.gmin / 2);
-		engine.stamp_conductance(pin, ground, engine.options.gmin / 2);
-		const voltage = engine.voltage(pin);
-		engine.state0[this.state] = this.#capacitance * voltage;
-		if (this.#curve) {
-			const { current, conductance } = Bridges.along(this.#curve, voltage);
-			const rail = current < 0 ? supply : ground;
-			engine.stamp_conductance(pin, rail, conductance);
-			engine.stamp_current(pin, rail, current - conductance * (voltage - engine.voltage(rail)));
-		}
-		if (engine.notes !== null) {
-			const present = engine.voltage(supply);
-			// A network's has none before it was asked for them (adapt).
-			const between = (key) => this.#levels ? Bridges.between(this.#levels.points, this.#levels[key], present) : null;
-			engine.notes.tell({ state: Logic.values[this.level], voltage: voltage, supply: present, low: between("low"), high: between("high"), curve: this.#curve ? Bridges.along(this.#curve, voltage).current : null, capacitance: this.#capacitance, gmin: engine.options.gmin });
-		}
-		if (engine.mode === "dc") return;
-		const conductance = engine.integrate(this.state, this.#capacitance);
-		engine.stamp_conductance(pin, ground, conductance);
-		engine.stamp_current(pin, ground, engine.state0[this.state + 1] - conductance * voltage);
+		const { capacitance: capacitances } = this.bank.numbers;
+		const before = capacitances[this.place];
+		const { levels, capacitance } = logic.load(this.#network, this.#signal);
+		this.#levels = levels;
+		capacitances[this.place] = capacitance;
+		return capacitances[this.place] !== before;
 	}
 
 	// What it reads at the present solution: its voltage, or nothing that is known where an unknown output sets that.
@@ -390,10 +452,23 @@ class LogicInput {
 		const voltage = engine.voltage(this.nodes[0]);
 		const supply = engine.voltage(this.nodes[1]);
 		const half = engine.options.gmin / 2;
-		const curved = this.#curve ? Bridges.along(this.#curve, voltage).current : 0;
+		const curve = this.bank.cards[this.place];
+		const curved = curve !== null ? Bridges.along(curve, voltage).current : 0;
 		const current = half * (2 * voltage - supply) + curved + (engine.mode === "tran" ? engine.accepted[this.state + 1] : 0);
 		const second = half * (supply - voltage) - Math.min(0, curved);
 		return { voltage: voltage, current: current, power: voltage * current + supply * second, second: second, currents: [current, second, -current - second] };
+	}
+
+
+	/////////// Helpers
+
+	// What it works with, for an explanation (SolveNotes.tell).
+	#told(engine, voltage) {
+		const supply = engine.voltage(this.nodes[1]);
+		const curve = this.bank.cards[this.place];
+		// A network's has none before it was asked for them (adapt).
+		const between = (key) => this.#levels ? Bridges.between(this.#levels.points, this.#levels[key], supply) : null;
+		return { state: Logic.values[this.level], voltage: voltage, supply: supply, low: between("low"), high: between("high"), curve: curve !== null ? Bridges.along(curve, voltage).current : null, capacitance: this.bank.numbers.capacitance[this.place], gmin: engine.options.gmin };
 	}
 }
 

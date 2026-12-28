@@ -12,7 +12,8 @@
 	its datasheet's test temperature and the range of temperatures it allows (temperature).
 
 	Transistors (roadmap step 4.3) follow the SPICE Gummel-Poon model's names the same way (bjt_defaults). An op-amp's card
-	(roadmap step 4.2) names its file in Vendor.js and the subcircuit in it, which Spice.js reads; no number of it is here.
+	(roadmap step 4.2) names its file in Vendor.js and the subcircuit in it, which Spice.js reads; no number of it is here. added: a resistor between two nodes inside
+	the subcircuit that this tool adds to it, with where its value is from and, in about, what the tool says of it.
 	Each vendor part states its model's licence (roadmap step 4.1): a file is copied here only when its terms allow it.
 	A card's ratings are its datasheet's absolute maximum ratings; a part past one is damaged (roadmap step 5.3, Parts.limits). A rating of pulses
 	names the period it holds over, peak_period in seconds, as its peak_condition says.
@@ -602,6 +603,14 @@ class Models {
 			file: "LM741.MOD",
 			subcircuit: "LM741/NS",
 			pins: ["plus", "minus", "supply_plus", "supply_minus", "out"],
+			// Across L2 and R13, into which G4 sends 3.1623e-8 A for each volt of the common-mode voltage.
+			added: {
+				id: "RCM",
+				nodes: ["98", "16"],
+				resistance: 1 / 3.1623e-8,
+				source: "1 / G4 of the same file, at which the common-mode error, as an input voltage, is as large as the common-mode voltage",
+				about: "In its file the common-mode error grows with the frequency without end, by an inductor alone. This tool adds a resistor of 31.6 MΩ across it, which ends that at 9.5 MHz, where the error is as large as the common-mode voltage itself. Without it, whatever moved the inputs within picoseconds, the last digit of a number too, was amplified until the run stopped, in ngspice as well. Analog Devices' macromodels, which are built alike, end it too."
+			},
 			ratings: {
 				source: "National Semiconductor datasheet DS009341, LM741, August 2000: absolute maximum ratings; the input voltage is limited to the supply voltage where the supply is under ±15 V",
 				supply_voltage: 44,

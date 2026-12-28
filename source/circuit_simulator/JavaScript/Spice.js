@@ -300,6 +300,11 @@ class Spice {
 			this.#libraries.set(text, this.parse(file.text, { dialect: file.dialect }));
 		}
 		const part = this.flatten(this.#libraries.get(text), card.subcircuit, { id: id, nodes: nodes });
+		// What this tool adds to the vendor's file, between two nodes inside it.
+		if (card.added) {
+			const [a, b] = card.added.nodes;
+			part.elements.push({ id: id + '.' + card.added.id, kind: "resistor", nodes: [id + '.' + a, id + '.' + b], resistance: card.added.resistance });
+		}
 		// Where a part with a memory starts (roadmap step 4.8): an inner node held to one of its pins at the operating point.
 		if (card.start) part.elements.push({ id: id + ".START", kind: "hold", nodes: [id + '.' + card.start[0], nodes[card.start[1]]] });
 		return part;

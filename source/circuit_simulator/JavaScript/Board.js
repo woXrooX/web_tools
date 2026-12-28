@@ -35,7 +35,11 @@
 	Probes (roadmap step 3.1; Camera.js draws them): a voltage probe is on its grid point, a current probe on its part's lead
 	(Parts.lead_clip), a power probe in the middle of its part (Parts.middle), one of a motor's shaft on its rim (Circuit.shaft_place). probe_at finds each where it is drawn, either
 	end of a probe between two points. With the probe tool, the editor's preview shows where a drag would put a probe
-	between two points (between) and the lead a tap would clip a current probe on (clip).
+	between two points (between) and the lead a tap would clip a current probe on (clip), or the end whose voltage it would read (target).
+
+	What a press is on: the part in whose box it is, else the part or the wire that is nearest, within a few pixels of the screen (item_at). A part's end counts within a fingertip, and at most half
+	the way to the middle of its part (end_at): there a drag draws a wire, and a tap with measure or probe is about its net. So a part's middle is the part's at any zoom, also where the part is smaller than
+	a fingertip, as on a phone at Fit. Where a wire is being drawn, its ends go to the nearest end or wire, wherever that is (terminal_at, wire_at). pressed_at is a press with select, and tapped_at a tap with measure or probe.
 
 	Logic (roadmap steps 6.3 and 6.5): a bus is thicker, and with Voltages on, a wire of logic has the color above 0 V while it
 	is 1 and 0 V's while it is 0, is dashed while it is unknown (X) and dotted while nothing drives it (Z), and its pill
@@ -284,41 +288,76 @@ class Board extends Camera {
 
 	// ---- hit testing (world coordinates in, document items out) ----
 
-	// The part under a world point, the last drawn first, within its box and margin screen pixels around it.
+	/*
+		The part under a world point: the one whose box it is in, the last drawn first; else the one whose box is nearest, within margin
+		screen pixels. Zoomed out, several boxes are that near, and the one that a tap is in or next to is meant.
+	*/
 	static part_at(circuit, world, margin_pixels = 6) {
-		const margin = margin_pixels / this.view.zoom;
+		let best = null;
 		for (let index = circuit.parts.length - 1; index >= 0; index--) {
 			const part = circuit.parts[index];
-			const box = Parts.bounds(part);
-			if (world.x >= box.left * this.grid - margin && world.x <= box.right * this.grid + margin && world.y >= box.top * this.grid - margin && world.y <= box.bottom * this.grid + margin) return part;
+			const distance = this.#distance_to_part(part, world);
+			if (distance <= margin_pixels / this.view.zoom && (!best || distance < best.distance)) best = { part: part, distance: distance };
 		}
-		return null;
+		return best ? best.part : null;
 	}
 
+	// The wire nearest to a world point, within 7 screen pixels, the last drawn of equals: { wire, segment, distance } with the leg that is nearest, or null.
 	static wire_at(circuit, world) {
 		const reach = 7 / this.view.zoom;
+		let best = null;
 		for (let index = circuit.wires.length - 1; index >= 0; index--) {
 			const wire = circuit.wires[index];
 			for (let segment = 0; segment < wire.points.length - 1; segment++) {
 				const a = { x: wire.points[segment][0] * this.grid, y: wire.points[segment][1] * this.grid };
 				const b = { x: wire.points[segment + 1][0] * this.grid, y: wire.points[segment + 1][1] * this.grid };
-				if (this.distance_to_segment(world, a, b) <= reach) return { wire: wire, segment: segment };
+				const distance = this.distance_to_segment(world, a, b);
+				if (distance <= reach && (!best || distance < best.distance)) best = { wire: wire, segment: segment, distance: distance };
 			}
 		}
-		return null;
+		return best;
 	}
 
-	// The part terminal nearest to a world point, within a fingertip: { part, index, point }.
+	// The part or the wire at a world point, for a tap: in a part's box, that part; else the nearer of part_at's and wire_at's: { part }, { wire, segment }, or null.
+	static item_at(circuit, world) {
+		const part = this.part_at(circuit, world);
+		const wire = this.wire_at(circuit, world);
+		if (part && (!wire || this.#distance_to_part(part, world) <= wire.distance)) return { part: part };
+		return wire;
+	}
+
+	// The part terminal nearest to a world point, within a fingertip: { part, index, point, distance }. Where a wire begins or ends.
 	static terminal_at(circuit, world) {
-		const reach = 12 / this.view.zoom;
 		let best = null;
 		for (const part of circuit.parts) {
-			Parts.terminals(part).forEach((point, index) => {
-				const distance = Math.hypot(point[0] * this.grid - world.x, point[1] * this.grid - world.y);
-				if (distance <= reach && (!best || distance < best.distance)) best = { part: part, index: index, point: point, distance: distance };
-			});
+			const terminal = this.#terminal_of(part, world);
+			if (terminal && (!best || terminal.distance < best.distance)) best = terminal;
 		}
 		return best;
+	}
+
+	/*
+		The terminal at a world point as terminal_at has it, for the tools that also take parts, or null where a part itself is meant. At a part
+		(part_at) its own terminals count alone, each at most half the way to the middle of its box: so the middle of a part is the part's,
+		however small it is on the screen, and so is what is beside its middle.
+	*/
+	static end_at(circuit, world) {
+		const part = this.part_at(circuit, world);
+		if (!part) return this.terminal_at(circuit, world);
+		const own = this.#terminal_of(part, world);
+		if (!own) return null;
+		const box = Parts.bounds(part);
+		const middle = Parts.middle(part);
+		// The point of the box nearest to the one asked about.
+		const x = Math.max(box.left, Math.min(box.right, world.x / this.grid));
+		const y = Math.max(box.top, Math.min(box.bottom, world.y / this.grid));
+		return Math.hypot(own.point[0] - x, own.point[1] - y) <= Math.hypot(own.point[0] - middle[0], own.point[1] - middle[1]) / 2 ? own : null;
+	}
+
+	// What a tap at a world point is about, with the tools that read a circuit, measure and probe: { end } as end_at gives it, else item_at's { part } or { wire, segment }; or null.
+	static tapped_at(circuit, world) {
+		const end = this.end_at(circuit, world);
+		return end ? { end: end } : this.item_at(circuit, world);
 	}
 
 	/*
@@ -338,17 +377,23 @@ class Board extends Camera {
 		return null;
 	}
 
-	// The probe drawn at a world point (Circuit.probe_place: a probe between two points at either end), the last drawn first; or null.
+	/*
+		The probe drawn at a world point (Circuit.probe_place: a probe between two points at either end), the nearest within a fingertip, the
+		last drawn of equals; or null. Over a part's box it reaches half a grid square at most, but no less than its mark, which keeps its
+		size: so what shows of a small part beside the mark is the part's.
+	*/
 	static probe_at(circuit, world) {
-		const reach = 12 / this.view.zoom;
+		const reach = (this.part_at(circuit, world, 0) ? Math.max(8, Math.min(12, this.grid * this.view.zoom / 2)) : 12) / this.view.zoom;
+		let best = null;
 		for (let index = circuit.probes.length - 1; index >= 0; index--) {
 			const place = Circuit.probe_place(circuit, circuit.probes[index]);
 			if (!place) continue;
 			for (const point of place.reference ? [place.point, place.reference] : [place.point]) {
-				if (Math.hypot(point[0] * this.grid - world.x, point[1] * this.grid - world.y) <= reach) return circuit.probes[index];
+				const distance = Math.hypot(point[0] * this.grid - world.x, point[1] * this.grid - world.y);
+				if (distance <= reach && (!best || distance < best.distance)) best = { probe: circuit.probes[index], distance: distance };
 			}
 		}
-		return null;
+		return best ? best.probe : null;
 	}
 
 	// The note under a world point, within its outline and a fingertip's margin, the last drawn first; or null.
@@ -373,6 +418,23 @@ class Board extends Camera {
 			if (found) return { part: circuit.parts[index], key: found.key };
 		}
 		return null;
+	}
+
+	/*
+		What a press with select at a point of the canvas is on, but for a probe (probe_at): { item }, its id, with part, wire and segment, or caption (caption_at's, with its reach); or null on empty board.
+		A part's caption (roadmap step 2.5): a tap on a value edits it on the board, on the id selects the part, a drag moves the part. Inside a part's box, the part comes first. Then the part or the
+		wire there (item_at), and a note. Where nothing is, the part whose end is in reach (end_at).
+	*/
+	static pressed_at(circuit, point, reach = 8) {
+		const world = this.to_world(point);
+		const caption = this.part_at(circuit, world, 0) ? null : this.caption_at(circuit, point, reach);
+		if (caption) return { item: caption.part.id, caption: caption };
+		const on = this.item_at(circuit, world);
+		if (on) return on.part ? { item: on.part.id, part: on.part } : { item: on.wire.id, wire: on.wire, segment: on.segment };
+		const note = this.note_at(circuit, world);
+		if (note) return { item: note.id };
+		const end = this.end_at(circuit, world);
+		return end ? { item: end.part.id, part: end.part } : null;
 	}
 
 	/*
@@ -403,6 +465,23 @@ class Board extends Camera {
 
 
 	/////////// Helpers
+
+	// How far a world point is outside a part's box, along the axis on which it is farther, in world units; 0 in the box.
+	static #distance_to_part(part, world) {
+		const box = Parts.bounds(part);
+		return Math.max(box.left * this.grid - world.x, world.x - box.right * this.grid, box.top * this.grid - world.y, world.y - box.bottom * this.grid, 0);
+	}
+
+	// A part's terminal nearest to a world point, within a fingertip: terminal_at's, or null.
+	static #terminal_of(part, world) {
+		const reach = 12 / this.view.zoom;
+		let best = null;
+		for (const [index, point] of Parts.terminals(part).entries()) {
+			const distance = Math.hypot(point[0] * this.grid - world.x, point[1] * this.grid - world.y);
+			if (distance <= reach && (!best || distance < best.distance)) best = { part: part, index: index, point: point, distance: distance };
+		}
+		return best;
+	}
 
 	// Context in the part's own frame: grid units, flipped (when the part is) and rotated, as Parts.place places a point.
 	static #part_frame(context, part) {

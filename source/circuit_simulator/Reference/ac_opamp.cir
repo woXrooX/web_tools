@@ -6,6 +6,8 @@ RL 3 0 2k
 VP 4 0 DC 15
 VN 5 0 DC -15
 X1 0 2 4 5 3 LM741/NS
+* What this tool adds to National's file, across its L2 and R13: 1 / G4 (JavaScript/Models.js, added)
+RCM x1.98 x1.16 {1/3.1623E-8}
 * National Semiconductor LM741.MOD (Models/LM741.MOD), its comments left out. Its two POLY(1) sources are written as the
 * same first-degree polynomials in B sources, since ngspice reads POLY only with XSPICE. An XSPICE build of ngspice-47
 * runs the file as National wrote it; Reference/check_opamp.py compares the two.

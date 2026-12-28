@@ -426,7 +426,9 @@ function tests(lookup) {
 					const shown = reading(id).reading;
 					for (const [index, current] of currents.entries()) {
 						compared++;
-						if (current !== shown.terminals[index]) differences.push(id + " into pin " + (index + 1) + ": " + current + " A for " + shown.terminals[index] + " A");
+						// Where no wire with a voltage reaches a pin, the panel has its value alone, and a probe of its current reads nothing.
+						const wanted = shown.texts[index].includes(", ") ? shown.terminals[index] : null;
+						if (current !== wanted) differences.push(id + " into pin " + (index + 1) + ": " + current + " A for " + wanted + " A");
 					}
 					compared++;
 					if (power !== shown.power) differences.push(id + "'s power: " + power + " W for " + shown.power + " W");

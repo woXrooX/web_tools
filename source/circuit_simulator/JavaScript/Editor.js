@@ -8,7 +8,8 @@
 	With select: drag a part to move it (its wires stay attached, Wiring.js), drag from a terminal to draw a wire, drag
 	a wire to move its segment sideways, tap a switch to flip it, hold a push button to press it, drag on empty board
 	to select an area. The arrow keys move the selection the same way, one grid square at a time. A tap on a probe
-	selects it, also on a terminal (roadmap step 3.1), where a drag still draws a wire.
+	selects it, also on a terminal (roadmap step 3.1), where a drag still draws a wire. A tap on a part's end is a tap on the part:
+	only a drag tells a wire from it, so a part whose ends are a fingertip apart can be tapped anywhere (Board.pressed_at, end_at).
 	Keys (roadmap step 9.7; Keys.js says what each means on any keyboard). Every tool but place and pan has a cursor on the board,
 	a grid point, which the arrows move and Enter taps; with select it is there while nothing is selected. . and , take it from one
 	thing to the next in reading order (Stops.js): with select each is selected, with Shift the wires instead; the wire tool
@@ -46,8 +47,8 @@
 	circuit, so the simulation runs on (App.changed("notes")).
 
 	Values (roadmap step 2.5): with select, a tap on a value in a part's caption opens the value editor on the board
-	there (App.edit_value), and a tap on its id selects the part; a drag from either moves the part. A terminal and the
-	part's own box come first where they overlap (zoomed out). The pointer or a hovering Pencil over a value marks it
+	there (App.edit_value), and a tap on its id selects the part; a drag from either moves the part. A part's own box
+	comes first where they overlap (zoomed out). The pointer or a hovering Pencil over a value marks it
 	(hover_value), with a text cursor. Enter with one part selected opens the editor on its first value. A press on the
 	board ends typing in a field first, as a mouse press does by itself; with a finger or the Pencil no focus would move.
 
@@ -62,9 +63,10 @@
 
 	Probes (roadmap step 3.1), with the probe tool (P), as in LTspice: a tap on a wire or a terminal puts a voltage
 	probe there; a drag from one point to another, a probe of the voltage between them, + where it began and − where it
-	ends; a tap on a part's body clips a current probe on its nearest lead, with Alt a power probe on the part; a tap on
+	ends; a tap on a part's body clips a current probe on its nearest lead, with Alt a power probe on the part, and where
+	there is no current to read, as on a gate, a voltage probe on that lead's end (Circuit.has_current); a tap on
 	a probe, or what would add one just like it, takes it off (toggle_probe). Hovering shows the lead a tap would clip
-	on. From the keyboard its cursor moves with the arrows; Enter taps there (Alt + Enter: power), Shift + Enter begins a
+	on, or the end. From the keyboard its cursor moves with the arrows; Enter taps there (Alt + Enter: power), Shift + Enter begins a
 	probe between two points there and Enter ends it at the cursor; Escape drops it. A part's current and power probes
 	go with it: deleting or cutting the part deletes them, and they follow it when another part takes its place.
 
@@ -814,7 +816,7 @@ class Editor {
 				return;
 			}
 			const start = this.#snap(world).point;
-			this.#action = Object.assign(base, { kind: "wire", from: start, posture: null, previous: start, taps: true });
+			this.#action = Object.assign(base, { kind: "wire", from: start, posture: null, previous: start });
 			return;
 		}
 		// With the probe tool, a drag draws a probe between two points from where it began (see the header).
@@ -833,51 +835,22 @@ class Editor {
 			else this.#action = Object.assign(base, { kind: "measure" });
 			return;
 		}
-		// Select tool: a terminal starts a wire, a wiper is dragged, a part can be moved or operated, a wire moved, empty board selects an area.
-		const terminal = Board.terminal_at(circuit, world);
-		const part = Board.part_at(circuit, world);
-		// The second tap of a double tap, where the board has moved under it since the first.
+		// Select tool: a wiper is dragged, a part can be moved or operated, a wire moved, empty board selects an area. From a part's end a drag draws a wire, and a tap there is on what is there, as anywhere.
+		const end = Board.end_at(circuit, world);
+		// The second tap of a double tap is on the instance of the first, also where the board has moved under it since.
 		const again = this.tapped_again(event);
-		if (again && !(part && part.id === again.id) && !(terminal && terminal.part.id === again.id)) {
-			this.#action = Object.assign(base, { kind: "press", item: again.id, part: again });
-			return;
-		}
-		if (terminal && (!part || part.id === terminal.part.id)) {
-			// The second tap of a double tap may come down on a pin of the instance, as the board moved: a drag from there draws a wire, and a tap opens the block (#end_action).
-			this.#action = Object.assign(base, { kind: "wire", from: terminal.point.slice(), posture: null, previous: terminal.point.slice(), taps: false, again: again });
-			return;
-		}
-		if (wiper) {
+		if (wiper && !end && !again) {
 			this.#begin_wiper(base, wiper, true);
 			return;
 		}
-		const probe = Board.probe_at(circuit, world);
-		if (probe) {
-			this.#action = Object.assign(base, { kind: "press", item: probe.id });
+		const probe = again ? null : Board.probe_at(circuit, world);
+		const on = again ? { item: again.id, part: again } : probe ? { item: probe.id } : Board.pressed_at(circuit, point, event.pointerType === "touch" ? 12 : 8);
+		if (!on) {
+			this.#action = Object.assign(base, { kind: "marquee", world: world });
 			return;
 		}
-		// A part's caption (roadmap step 2.5): a tap on a value edits it on the board, on the id selects the part, a drag moves the part. Inside a part's box, the part comes first.
-		const caption = Board.caption_at(circuit, point, event.pointerType === "touch" ? 12 : 8);
-		if (caption && !Board.part_at(circuit, world, 0)) {
-			this.#action = Object.assign(base, { kind: "press", item: caption.part.id, caption: caption });
-			return;
-		}
-		if (part) {
-			if (Parts.momentary(part)) this.set_state(part, true);
-			this.#action = Object.assign(base, { kind: "press", item: part.id, part: part });
-			return;
-		}
-		const hit = Board.wire_at(circuit, world);
-		if (hit) {
-			this.#action = Object.assign(base, { kind: "press", item: hit.wire.id, wire: hit.wire, segment: hit.segment });
-			return;
-		}
-		const note = Board.note_at(circuit, world);
-		if (note) {
-			this.#action = Object.assign(base, { kind: "press", item: note.id });
-			return;
-		}
-		this.#action = Object.assign(base, { kind: "marquee", world: world });
+		if (on.part && Parts.momentary(on.part)) this.set_state(on.part, true);
+		this.#action = Object.assign(base, { kind: "press", from: end && (!again || end.part.id === again.id) ? end.point.slice() : null }, on);
 	}
 
 	static #move_action(point) {
@@ -888,6 +861,11 @@ class Editor {
 			this.#update_ghost(point);
 			App.request_draw();
 			return;
+		}
+		if (action.kind === "press" && action.moved) {
+			// The press is a drag now, so a push button is let go; and from a part's end it draws a wire.
+			if (action.part && Parts.momentary(action.part)) this.set_state(action.part, false);
+			if (action.from) Object.assign(action, { kind: "wire", posture: null, previous: action.from.slice() });
 		}
 		if (action.kind === "wire") {
 			if (App.document.fixed) {
@@ -921,8 +899,7 @@ class Editor {
 			return;
 		}
 		if (action.kind === "press" && action.moved) {
-			// A press that moves becomes a move of the pressed item, with the selection when it is part of it; a wire on its own drags its segment.
-			if (action.part && Parts.momentary(action.part)) this.set_state(action.part, false);
+			// Else it becomes a move of the pressed item, with the selection when it is part of it; a wire on its own drags its segment.
 			if (this.refused(this.selection.has(action.item) ? this.selection : [action.item])) action.kind = "refused";
 			else if (action.wire && !(this.selection.has(action.item) && this.selection.size > 1)) this.#begin_segment(action);
 			else {
@@ -961,12 +938,9 @@ class Editor {
 		if (action.kind === "wire") {
 			this.preview.wire = null;
 			this.preview.target = null;
-			// A tap with the wire tool starts a wire drawn by taps; a drag draws one leg. With select, a tap on a part's end that holds a probe selects the probe (roadmap step 3.1).
+			// A tap with the wire tool starts a wire drawn by taps; a drag, with select too, draws one leg.
 			if (!action.moved) {
-				if (action.again && this.tap_opens(action.again.id, action.client)) return;
-				const probe = action.taps ? null : Board.probe_at(circuit, world);
-				if (action.taps) this.#start_drawing(action.from);
-				else if (probe) this.select([probe.id]);
+				this.#start_drawing(action.from);
 				App.request_draw();
 				return;
 			}
@@ -1235,12 +1209,15 @@ class Editor {
 		it is on something.
 	*/
 	static #snap(world) {
-		const circuit = App.document;
-		const terminal = Board.terminal_at(circuit, world);
-		if (terminal) return { point: terminal.point.slice(), on: "terminal", net: terminal.point.slice() };
-		const hit = Board.wire_at(circuit, world);
-		if (hit) return { point: Wiring.point_on(hit.wire.points, hit.segment, Board.to_grid(world)), on: "wire", net: hit.wire.points[0].slice() };
-		return { point: Board.to_grid(world), on: null, net: null };
+		const end = Board.terminal_at(App.document, world);
+		return this.#landing(end ? { end: end } : Board.wire_at(App.document, world), world) || { point: Board.to_grid(world), on: null, net: null };
+	}
+
+	// The end or the wire that Board.tapped_at found at a world point, as #snap gives it; null for a part, or for nothing.
+	static #landing(found, world) {
+		if (!found || found.part) return null;
+		if (found.end) return { point: found.end.point.slice(), on: "terminal", net: found.end.point.slice() };
+		return { point: Wiring.point_on(found.wire.points, found.segment, Board.to_grid(world)), on: "wire", net: found.wire.points[0].slice() };
 	}
 
 	// The terminal or wire a wire would start or end on at a grid point exactly (the keyboard's cursor), as #snap gives it, or null.
@@ -1601,10 +1578,7 @@ class Editor {
 			return;
 		}
 		// Only what is right there, however far the view is zoomed out.
-		const lead = this.#lead_at({ x: point[0] * Board.grid, y: point[1] * Board.grid }, true);
-		if (lead && lead.terminal !== null && alt) this.toggle_probe({ kind: "power", part: lead.part.id });
-		else if (lead && lead.terminal !== null) this.toggle_probe({ kind: "current", part: lead.part.id, terminal: lead.terminal });
-		else this.toggle_probe({ x: (lead ? lead.point : point)[0], y: (lead ? lead.point : point)[1] });
+		this.#toggle_probe_at(this.#lead_at({ x: point[0] * Board.grid, y: point[1] * Board.grid }, true), point, alt);
 	}
 
 	// Enter with the wire tool starts a wire at the cursor, or taps there while one is drawn.
@@ -1687,30 +1661,25 @@ class Editor {
 		let hover_at = null;
 		let hover_value = null;
 		if (this.tool === "measure") {
-			const snap = wiper ? { on: null } : this.#snap(world);
-			this.preview.target = snap.on ? snap : null;
-			const part = snap.on ? null : Board.part_at(circuit, world);
-			hover = part ? part.id : null;
+			const found = wiper ? { part: wiper.part } : Board.tapped_at(circuit, world);
+			this.preview.target = this.#landing(found, world);
+			hover = found && found.part ? found.part.id : null;
 			this.#canvas.style.cursor = along || (Viewing.on ? Viewing.cursor(Board.part_at(circuit, world)) : "crosshair");
 			App.request_draw();
 		}
 		if (this.tool === "select") {
-			// A caption counts as its part, and a value in it is marked, as a tap edits it (see the header).
-			const found = Board.caption_at(circuit, point);
-			const caption = found && !Board.part_at(circuit, world, 0) ? found : null;
-			const part = caption ? caption.part : Board.part_at(circuit, world);
-			const hit = part ? null : Board.wire_at(circuit, world);
-			const note = part || hit ? null : Board.note_at(circuit, world);
-			hover = part ? part.id : hit ? hit.wire.id : note ? note.id : null;
-			if (caption && caption.key) hover_value = { part: caption.part.id, key: caption.key };
-			if (hit) hover_at = Wiring.point_on(hit.wire.points, hit.segment, Board.to_grid(world));
-			const terminal = Board.terminal_at(circuit, world);
-			this.#canvas.style.cursor = terminal ? "crosshair" : along || (hover_value ? "text" : part || note ? "pointer" : hit ? this.#wire_cursor(hit) : "default");
+			// What a tap is on is marked: a caption counts as its part, and a value in it is marked, as a tap edits it (see the header). The cursor says what a drag does.
+			const end = Board.end_at(circuit, world);
+			const on = Board.pressed_at(circuit, point);
+			hover = on ? on.item : null;
+			if (on && on.caption && on.caption.key) hover_value = { part: on.item, key: on.caption.key };
+			if (on && on.wire) hover_at = Wiring.point_on(on.wire.points, on.segment, Board.to_grid(world));
+			this.#canvas.style.cursor = end ? "crosshair" : along || (hover_value ? "text" : !on ? "default" : on.wire ? this.#wire_cursor(on) : "pointer");
 		}
 		if (this.tool === "note") this.#canvas.style.cursor = Board.note_at(circuit, world) ? "pointer" : "text";
 		if (this.tool === "probe" && !this.#action) {
-			const snap = this.#snap(world);
-			this.#probe_preview(world, snap.on ? snap : null);
+			const snap = this.#probe_from ? this.#snap(world) : this.#landing(Board.tapped_at(circuit, world), world);
+			this.#probe_preview(world, snap && snap.on ? snap : null);
 			App.request_draw();
 		}
 		// The net's label follows the pointer along the wire.
@@ -1879,8 +1848,9 @@ class Editor {
 
 	/*
 		A tap with the probe tool at a world point (see the header): on a probe, takes it off; on a part's body, clips a
-		current probe on its nearest lead, or with power a power probe on the part, or takes off the one there; on a
-		marker's body, a voltage probe on its end; elsewhere, a voltage probe on the terminal or wire there (#probe_point).
+		current probe on its nearest lead, or with power a power probe on the part, or takes off the one there; where that
+		has no current, on a marker or a gate, a voltage probe on its end; elsewhere, a voltage probe on the terminal or
+		wire there (#probe_point).
 	*/
 	static #probe_tap(world, power) {
 		const circuit = App.document;
@@ -1893,52 +1863,56 @@ class Editor {
 			return;
 		}
 		const lead = this.#lead_at(world);
-		const point = lead ? lead.point : this.#probe_point(world);
-		if (lead && lead.terminal !== null && power) this.toggle_probe({ kind: "power", part: lead.part.id });
-		else if (lead && lead.terminal !== null) this.toggle_probe({ kind: "current", part: lead.part.id, terminal: lead.terminal });
-		else this.toggle_probe({ x: point[0], y: point[1] });
+		this.#toggle_probe_at(lead, lead ? null : this.#probe_point(world), power);
 	}
 
 	/*
-		The part whose body is at a world point, not at one of its terminals or on a wire, and the lead a current probe
-		there would clip on: the one whose clip (Parts.lead_clip) is nearest. { part, terminal (counted from 1), point }:
-		for a marker, which carries no current, terminal is null and point its end. null off every part. exact: only a
-		terminal or a wire at this very grid point comes first, as for the keyboard's cursor.
+		The part that a tap with the probe tool at a world point is on (Board.tapped_at), and the lead a current probe there would clip on: the one whose clip (Parts.lead_clip) is nearest.
+		{ part, terminal (counted from 1), point }; where there is no current to read (Circuit.has_current: a marker's, a gate's), terminal is null and point the end of that lead, for a probe of its
+		voltage. null off every part, and on a block without a port. exact: only a terminal or a wire at this very grid point comes first, as for the keyboard's cursor.
 	*/
 	static #lead_at(world, exact = false) {
 		const circuit = App.document;
-		if (exact ? this.#target_at(Board.to_grid(world)) : Board.terminal_at(circuit, world) || Board.wire_at(circuit, world)) return null;
-		const part = Board.part_at(circuit, world, 0);
-		if (!part) return null;
-		const ends = Parts.terminals(part);
-		if (Parts.types[part.type].marker) return { part: part, terminal: null, point: ends[0] };
+		const found = exact ? this.#target_at(Board.to_grid(world)) || { part: Board.part_at(circuit, world, 0) } : Board.tapped_at(circuit, world);
+		if (!found || !found.part) return null;
+		const { part } = found;
 		let best = null;
-		ends.forEach((end, index) => {
+		for (const [index, end] of Parts.terminals(part).entries()) {
 			const clip = Parts.lead_clip(part, index).point;
 			const distance = Math.hypot(clip[0] * Board.grid - world.x, clip[1] * Board.grid - world.y);
-			if (!best || distance < best.distance) best = { part: part, terminal: index + 1, point: clip, distance: distance };
-		});
-		return best;
+			if (!best || distance < best.distance) best = { part: part, terminal: index + 1, point: clip, end: end, distance: distance };
+		}
+		if (!best) return null;
+		return Circuit.has_current(App.compiled, part, { kind: "current", part: part.id, terminal: best.terminal }) ? best : Object.assign(best, { terminal: null, point: best.end });
 	}
 
-	// What a tap with the probe tool would do at a world point, for the board: the ring of a terminal or wire (target), or the lead it would clip on. exact: as #lead_at has it.
+	// What a tap with the probe tool would do at a world point, for the board: the ring of a terminal or wire (target) that would have the voltage probe, or the lead it would clip on. exact: as #lead_at has it.
 	static #probe_preview(world, target, exact = false) {
-		this.preview.target = target;
 		const lead = target || this.#probe_from ? null : this.#lead_at(world, exact);
+		this.preview.target = lead && lead.terminal === null ? { point: lead.point.slice(), on: "terminal", net: lead.point.slice() } : target;
 		this.preview.clip = lead && lead.terminal !== null ? Circuit.probe_place(App.document, { kind: "current", part: lead.part.id, terminal: lead.terminal }) : null;
 		if (this.#probe_from) this.preview.between = { from: this.#probe_from, to: target ? target.point : Board.to_grid(world) };
 	}
 
-	// A probe lands on the nearest wire or terminal point, else on the nearest grid point.
+	// Adds the probe that a tap on a lead (#lead_at's) adds, or takes it off: its current, or with power the power of its part; or its end's voltage, where there is none. With no lead, the voltage at a point.
+	static #toggle_probe_at(lead, point, power) {
+		const absorbed = lead && power ? { kind: "power", part: lead.part.id } : null;
+		if (absorbed && Circuit.has_current(App.compiled, lead.part, absorbed)) this.toggle_probe(absorbed);
+		else if (lead && lead.terminal !== null) this.toggle_probe({ kind: "current", part: lead.part.id, terminal: lead.terminal });
+		else {
+			const [x, y] = lead ? lead.point : point;
+			this.toggle_probe({ x: x, y: y });
+		}
+	}
+
+	// Where a tap that is on no part's lead (#lead_at) puts a probe: on the terminal or the wire there, else on the nearest grid point.
 	static #probe_point(world) {
-		const circuit = App.document;
-		const terminal = Board.terminal_at(circuit, world);
-		if (terminal) return terminal.point;
-		const hit = Board.wire_at(circuit, world);
+		const found = Board.tapped_at(App.document, world);
 		const grid = Board.to_grid(world);
-		if (!hit) return grid;
-		const a = hit.wire.points[hit.segment];
-		const b = hit.wire.points[hit.segment + 1];
+		if (!found || found.part) return grid;
+		if (found.end) return found.end.point;
+		const a = found.wire.points[found.segment];
+		const b = found.wire.points[found.segment + 1];
 		const clamp = (value, low, high) => Math.max(Math.min(low, high), Math.min(Math.max(low, high), value));
 		return [clamp(grid[0], a[0], b[0]), clamp(grid[1], a[1], b[1])];
 	}

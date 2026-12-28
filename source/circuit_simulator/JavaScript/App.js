@@ -419,6 +419,17 @@ class App {
 		trapezoidal: { label: "Trapezoidal", hint: "The trapezoidal rule, SPICE's default. A swing keeps its height, as oscillators and filters need it. Where it would ring from step to step after a sharp edge, the solver sees that and ends it." },
 		gear: { label: "Gear", hint: "Gear's method of order 2, SPICE's method=gear, for stiff circuits, whose times are far apart. What is faster than a step fades, and nothing rings from step to step. A swing fades too: each step takes (2π / N)⁴ / 4 of it, with N steps in a period. Oscillators and crystals need the trapezoidal rule." }
 	};
+	// The options that let the solver leave work out (Engine.shortcuts; roadmap step 9.8): each one's name, what it is about, its two choices, off first, and what to know of either.
+	static #shortcuts = {
+		rest: {
+			label: "Quiet parts", about: "What the solver does where nothing moves", choices: ["Solved too", "Left at rest"],
+			hints: ["Every part of the circuit is solved at every step, as in SPICE.", "What does not move is left as it is until something reaches it, so a large circuit of which little moves runs many times faster; where everything moves it runs up to a tenth slower. An ideal voltage source as its supply lets most of it rest. What amplifies, as an oscillator that is about to start, is always solved, and below " + Resting.smallest + " unknowns everything is. Results change about as much as with a RELTOL 1 % smaller."]
+		},
+		bypass: {
+			label: "Bypass", about: "What the solver does with diodes and transistors that hardly move", choices: ["Off", "On"],
+			hints: ["Every diode and transistor is worked out in every iteration.", "SPICE's BYPASS: a diode or transistor that hardly moved since it was last worked out goes by its tangent there. A circuit of many of them runs up to a third faster. Results change about as much as with a RELTOL 1 % smaller."]
+		}
+	};
 	// Drawn points per wall-clock second at most: the largest time step is the rate divided by this.
 	static #points_per_second = 240;
 	// How long a run of a number of clocks may take before the controls show it, in milliseconds: one clock is over in a frame or two, and Run must not flash.
@@ -536,10 +547,13 @@ class App {
 			this.#update();
 		}
 		if (kind === "probes") this.#reset_scope();
-		// The sweep (roadmap step 3.3) runs again on the changed circuit, and its setup lists what it can step now.
-		if ((kind === "edit" || kind === "values" || kind === "probes") && Surfaces.is_open("sweep")) {
-			this.#render_sweep_setup();
-			this.#schedule_sweep();
+		// The sweep (roadmap step 3.3) runs again on the changed circuit, and its setup lists what it can step now. One that runs ends here, as what it would step next may be gone.
+		if (kind === "edit" || kind === "values" || kind === "probes") {
+			this.#sweep.sequence++;
+			if (Surfaces.is_open("sweep")) {
+				this.#render_sweep_setup();
+				this.#schedule_sweep();
+			}
 		}
 		if ((kind === "edit" || kind === "values") && Surfaces.is_open("gate")) this.#render_gate();
 		// The test vectors too, whose text an undo changes as it does a note's.
@@ -972,24 +986,11 @@ class App {
 		pinned or unpinned; on empty board, every measurement cleared.
 	*/
 	static measure_at(world) {
-		const circuit = this.document;
-		const terminal = Board.terminal_at(circuit, world);
-		// Inside a part's box, the part; then a wire, before the margin around a part's box, so a short wire beside a part can be tapped.
-		const inside = terminal ? null : Board.part_at(circuit, world, 0);
-		const hit = terminal || inside ? null : Board.wire_at(circuit, world);
-		const part = inside || (terminal || hit ? null : Board.part_at(circuit, world));
-		if (terminal) {
-			this.#measure_point(terminal.point, Circuit.key(terminal.point[0], terminal.point[1]));
-		}
-		else if (part) {
-			this.#toggle_measured(part);
-		}
-		else if (hit) {
-			this.#measure_point(Wiring.point_on(hit.wire.points, hit.segment, Board.to_grid(world)), Circuit.key(hit.wire.points[0][0], hit.wire.points[0][1]));
-		}
-		else {
-			this.#measure = { a: null, b: null, parts: [] };
-		}
+		const found = Board.tapped_at(this.document, world);
+		if (!found) this.#measure = { a: null, b: null, parts: [] };
+		else if (found.end) this.#measure_point(found.end.point, Circuit.key(found.end.point[0], found.end.point[1]));
+		else if (found.part) this.#toggle_measured(found.part);
+		else this.#measure_point(Wiring.point_on(found.wire.points, found.segment, Board.to_grid(world)), Circuit.key(found.wire.points[0][0], found.wire.points[0][1]));
 		this.refresh_panel(true);
 		this.request_draw();
 		Narrator.measured();
@@ -5644,6 +5645,22 @@ class App {
 		const about_method = this.#make('p', { class: "hint" }, []);
 		this.#live_fields.push({ element: about_method, read: () => this.#methods[method.value].hint });
 		section.append(this.#make("label", { class: "field" }, [this.#make("span", {}, ["Integration"]), method]), about_method);
+		for (const key of Engine.shortcuts) {
+			const { label, about, choices, hints } = this.#shortcuts[key];
+			const pick = this.#make("select", { "aria-label": about }, []);
+			for (const [index, text] of choices.entries()) pick.append(this.#make("option", { value: String(index) }, [text]));
+			pick.value = options[key] ? '1' : '0';
+			pick.addEventListener("change", () => {
+				const on = pick.value === '1';
+				if (on === Engine.defaults[key]) delete settings.options[key];
+				else settings.options[key] = on;
+				this.changed("edit");
+				this.#settings_again(pick);
+			});
+			const hint = this.#make('p', { class: "hint" }, []);
+			this.#live_fields.push({ element: hint, read: () => hints[Number(pick.value)] });
+			section.append(this.#make("label", { class: "field" }, [this.#make("span", {}, [label]), pick]), hint);
+		}
 		const fields = [
 			{ key: "reltol", label: "RELTOL", unit: "none" },
 			{ key: "vntol", label: "VNTOL", unit: "volt" },
@@ -5661,7 +5678,8 @@ class App {
 		const reset = this.#button("SPICE defaults", () => {
 			settings.options = {};
 			this.changed("edit");
-		}, "Trapezoidal, RELTOL 1e-3, VNTOL 1 µV, ABSTOL 1 pA, CHGTOL 1e-14 C, GMIN 1e-12 S, TRTOL 7");
+			this.#settings_again(reset);
+		}, "Trapezoidal, nothing left out, RELTOL 1e-3, VNTOL 1 µV, ABSTOL 1 pA, CHGTOL 1e-14 C, GMIN 1e-12 S, TRTOL 7");
 		section.append(this.#make("div", { class: "row" }, [reset]));
 		const dots_hint = this.#less_motion ? "This device asks for less motion, so arrowheads stand still in place of the dots: full size from this current on, smaller for less, and both ways for one that alternates. No motor's shaft turns." : "Dots move one grid square per second at this current; speed is proportional to the computed current.";
 		section.append(this.#number_field("Current dots", settings.current_scale, "ampere", (value) => value > 0, (value) => {
@@ -5769,6 +5787,15 @@ class App {
 		this.changed("view");
 	}
 
+	// The settings once more, after a choice there that changes what else they show: other fields' values, or the statistics' rows. Where the control had the focus, the one in its place has it.
+	static #settings_again(control) {
+		const body = control.closest(".surface_body");
+		const controls = () => Array.from(body.querySelectorAll("button, input, select"));
+		const place = document.activeElement === control ? controls().indexOf(control) : -1;
+		Surfaces.open("settings");
+		if (place >= 0) controls()[place].focus({ preventScroll: true });
+	}
+
 	// What SPICE's acct option reports, live: where the engine runs, the matrix and its factors, time points, Newton iterations, the smallest step and the solve time.
 	static #render_statistics() {
 		const section = this.#make("section", {}, [this.#make("h3", { class: "section_title" }, ["Statistics"])]);
@@ -5783,13 +5810,18 @@ class App {
 		rows.append(this.#make("span", {}, ["Runs in"]), place);
 		this.#live_fields.push({ element: place, read: () => Runner.place === "worker" ? "a background worker" : Runner.place === "page" ? "this page" : '–' });
 		const count = (value) => value === null || value === undefined ? '–' : String(value);
+		// What the circuit's settings let the solver leave out (roadmap step 9.8).
+		const { rest, bypass } = this.document.settings.options;
+		const share = (part, whole) => whole > 0 ? (100 * part / whole).toFixed(0) + " %" : '–';
 		row("Unknowns", (counts) => String(counts.unknowns));
+		if (rest) row("Solved", (counts) => share(counts.solved, counts.solvable));
 		row("Nonzeros", (counts) => count(counts.matrix.nonzeros));
 		row("Fill-ins", (counts) => count(counts.matrix.fill_ins));
 		row("Blocks", (counts) => counts.matrix.blocks + " (largest " + counts.matrix.largest_block + ')');
 		row("Pivoting", (counts) => counts.matrix.factors + " of " + (counts.matrix.factors + counts.matrix.refactors) + " LUs");
 		row("Time points", (counts) => counts.accepted + (counts.rejected ? " (" + counts.rejected + " rejected)" : ''));
 		row("Iterations", (counts) => counts.iterations + (counts.failed_newton ? " (" + counts.failed_newton + " failed)" : ''));
+		if (bypass) row("By tangents", (counts) => share(counts.tangents, counts.evaluations));
 		row("Smallest step", (counts) => Number.isFinite(counts.smallest_step) ? Units.readout(counts.smallest_step, "second", 3) : '–');
 		row("Per point", (counts) => counts.accepted ? Units.readout(counts.compute_ms / 1000 / counts.accepted, "second", 3) : '–');
 		// The gate level's own work (roadmap step 6.3), where the circuit has logic.
@@ -5806,7 +5838,7 @@ class App {
 			logic("Outputs overlapped", ({ overlaps }) => overlaps.count + (overlaps.count ? ", up to " + Units.readout(overlaps.longest, "second", 3) : ''));
 		}
 		section.append(rows);
-		section.append(this.#make('p', { class: "about" }, ["Counted from the operating point; Reset starts again. Unknowns: the size of the matrix. Nonzeros: its entries. Fill-ins: the entries its LU factors add, kept few by the ordering. Blocks: the parts of its block triangular form, each factored on its own. Pivoting: the LU factorizations that chose their pivots, of all of them; the others reused the last pivots, which must still be large enough. Time points: accepted, and those rejected for their truncation error. Iterations: Newton-Raphson iterations; each loads the equations, and each but the one that finds them converged also factors and solves them. Failed: the solves that did not converge. Per point: the solving time per accepted time point on this device, the operating point included." + (this.compiled && this.compiled.netlist && this.compiled.netlist.logic ? " Logic events: wires whose value changed. Gates worked out: once for each change of an input. Pulses stopped: those shorter than the delay of the gate they came to. Outputs overlapped: how often an output had not let go of its wire yet when another drove it the other way, and how long at most. A few nanoseconds are usual when a bus changes hands; what stays is bus contention, which the status says." : '')]));
+		section.append(this.#make('p', { class: "about" }, ["Counted from the operating point; Reset starts again. Unknowns: the size of the matrix. " + (rest ? "Solved: how many of them each iteration of the run solved for, on the mean, as quiet parts are left at rest. " : '') + "Nonzeros: its entries. Fill-ins: the entries its LU factors add, kept few by the ordering. Blocks: the parts of its block triangular form, each factored on its own. Pivoting: the LU factorizations that chose their pivots, of all of them; the others reused the last pivots, which must still be large enough. Time points: accepted, and those rejected for their truncation error. Iterations: Newton-Raphson iterations; each loads the equations, and each but the one that finds them converged also factors and solves them. Failed: the solves that did not converge. " + (bypass ? "By tangents: how often a diode or transistor went by its tangent, of all the times that one was needed. " : '') + "Per point: the solving time per accepted time point on this device, the operating point included." + (this.compiled && this.compiled.netlist && this.compiled.netlist.logic ? " Logic events: wires whose value changed. Gates worked out: once for each change of an input. Pulses stopped: those shorter than the delay of the gate they came to. Outputs overlapped: how often an output had not let go of its wire yet when another drove it the other way, and how long at most. A few nanoseconds are usual when a bus changes hands; what stays is bus contention, which the status says." : '')]));
 		return section;
 	}
 

@@ -1642,11 +1642,11 @@ class Parts {
 		const box = this.box(part);
 		let dx = (box[0] + box[2]) / 2 - x;
 		let dy = (box[1] + box[3]) / 2 - y;
-		// Roadmap steps 4.2 and 4.3: a type with named pins gives each lead's way (leads).
-		if (definition.pins) {
-			const lead = definition.leads(part)[index].points;
-			dx = lead[1][0] - x;
-			dy = lead[1][1] - y;
+		// Roadmap steps 4.2 and 4.3: a type with named pins gives each lead's way (leads), but for a bus splitter, which has none.
+		const lead = definition.pins ? definition.leads(part)[index] : null;
+		if (lead) {
+			dx = lead.points[1][0] - x;
+			dy = lead.points[1][1] - y;
 		}
 		const length = Math.hypot(dx, dy) || 1;
 		dx /= length;
@@ -3054,6 +3054,7 @@ class Parts {
 		else if (entry.file) {
 			lines.push([entry.kind, ". The manufacturer's SPICE macromodel, ", entry.file, ": a small circuit of transistors, diodes and controlled sources that behaves as the part does at its pins, not the part's own circuit. All of it is simulated."]);
 			lines.push(["It models gain and bandwidth, slew rate, offset voltage and current, bias current, common-mode error, supply current, and the output's voltage and current limits. Not modeled: its own noise (the noise analysis has only that of the resistors and junctions in its model), spread from part to part, and what a damaged one does."]);
+			if (entry.added) lines.push([entry.added.about]);
 		}
 		else {
 			lines.push([entry.kind, ". The Gummel-Poon model, as ngspice computes it, with the manufacturer's parameters: gain that falls at low and high current, the Early effect, saturation, junction and diffusion charge, series resistances."]);

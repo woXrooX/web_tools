@@ -495,6 +495,7 @@ class Explanation {
 		}
 		blocks.push({ kind: "table", caption: this.#times(count, "iteration") + (iterations.length < count ? ", the last " + iterations.length + " of them" : ''), head: head, rows: rows });
 		blocks.push({ kind: "text", text: ok ? "It is done when a solve moves nothing by more than it may, " + this.#allowance(options) + ", and every current is what its straight line said." : "It found no solution this way, so it tried another." });
+		if (answer.beside) blocks.push({ kind: "text", text: "The run itself left something out here, as this circuit's settings let it: what is at rest, or a transistor that hardly moved. For this explanation everything was solved, so its numbers can differ from the run's by what the tolerances allow." });
 		return blocks;
 	}
 

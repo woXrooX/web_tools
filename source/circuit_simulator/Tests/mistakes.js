@@ -381,6 +381,88 @@ function tests(lookup) {
 			}
 		},
 		{
+			id: "mistakes_columns",
+			group: "Mistakes",
+			title: "Thousands of ratings at once are watched as one alone",
+			about: "Every example for a fifth of its rate. At every time point, what all elements measure, read in columns (Readings.js), against what each device says of itself: the same to the last bit, for the kinds that write their own numbers and for all others. And the ratings, watched in columns too (Ratings.js), with thresholds lowered to 1, 3, 10 and 30 % in turn so that many are passed, against each one watched by itself, as its definition says: the same ones, at the same time points, with the same values.",
+			run: () => {
+				const checks = [];
+				const [engine_class, readings_class, ratings_class, sweep] = [lookup("Engine"), lookup("Readings"), lookup("Ratings"), lookup("Sweep")];
+				// One rating by itself: what it reads is asked of its device, and its average is its own. Gives what it was passed with, or null.
+				const alone = (engine, { terms, way, threshold, window }) => {
+					let [last, before, start, sum, told] = [null, 0, 0, 0, false];
+					return (time, steady) => {
+						const read = sweep.probe_value(engine, terms, new Map());
+						const value = way === 0 ? Math.abs(read) : way * read;
+						let judged = null;
+						if (!window || steady) judged = value;
+						else if (last !== null) {
+							sum += (last + value) / 2 * (time - before);
+							if (time - start >= window) {
+								judged = sum / (time - start);
+								[start, sum] = [time, 0];
+							}
+						}
+						if (last === null) start = time;
+						[last, before] = [value, time];
+						if (told || judged === null || !(judged > threshold)) return null;
+						told = true;
+						return judged;
+					};
+				};
+				const own = new Set();
+				const others = new Set();
+				const [differing, wrong] = [new Set(), new Set()];
+				let [readings, watched, passed, averaged] = [0, 0, 0, 0];
+				for (const { id } of circuit.examples) {
+					const document = circuit.example(id);
+					const compiled = circuit.compile(document);
+					if (topology.check(compiled.netlist).errors.length) continue;
+					const { rate, options } = document.settings;
+					const engine = new engine_class(compiled.netlist, options);
+					const columns = new readings_class(engine, engine.devices.keys());
+					for (const { constructor } of engine.devices) (constructor.read ? own : others).add(constructor.name);
+					const limits = [];
+					for (const [index, limit] of circuit.limits(compiled, document).entries()) limits.push(Object.assign({}, limit, { threshold: [0.01, 0.03, 0.1, 0.3][index % 4] * limit.threshold, window: Math.min(limit.window || 0, rate / 50) }));
+					const ratings = new ratings_class(engine, limits, true);
+					const each = [];
+					for (const limit of limits) each.push(alone(engine, limit));
+					watched += limits.length;
+					let steady = true;
+					engine.on_sample = (time) => {
+						columns.take();
+						for (const [index, device] of engine.devices.entries()) {
+							const measured = device.measure(engine);
+							for (const [quantity, place] of Object.entries(readings_class.quantities)) {
+								const [number, expected] = [columns.values[readings_class.width * index + place], measured[quantity] || 0];
+								readings++;
+								// A device without a second has none, and -0 is no less than 0.
+								if (number !== expected && !(Number.isNaN(number) && Number.isNaN(measured[quantity]))) differing.add(id + ' ' + device.id + ' ' + quantity);
+							}
+						}
+						const [found, expected] = [[], []];
+						for (const { part, index, value, time: when, steady: at_rest } of ratings.watch(time)) found.push([part, index, value, when, at_rest].join(' '));
+						for (const [place, watch] of each.entries()) {
+							const value = watch(time, steady);
+							if (value === null) continue;
+							expected.push([limits[place].part, limits[place].index, value, time, steady].join(' '));
+							if (limits[place].window && !steady) averaged++;
+						}
+						passed += expected.length;
+						if (found.join() !== expected.join()) wrong.add(id);
+						steady = false;
+					};
+					if (!engine.operating_point().ok) continue;
+					engine.start_transient(rate / 240);
+					engine.advance(rate / 5);
+				}
+				checks.push(check("Kinds that write their own numbers", own.size >= 5, [...own].sort().join(' '), "at least 5"), check("Kinds that are asked for their measure", others.size >= 5, [...others].sort().join(' '), "at least 5"));
+				checks.push(check("Numbers compared", readings > 1e5, String(readings), "more than 100000"), same("Numbers that differ", [...differing].slice(0, 5).join("; ") || "none", "none"));
+				checks.push(check("Ratings watched", watched > 1000, String(watched), "more than 1000"), check("Ratings passed, by their value and by their average", passed - averaged > 20 && averaged > 20, (passed - averaged) + " and " + averaged, "more than 20 each"), same("Examples in which others are passed", [...wrong].join(' ') || "none", "none"));
+				return checks;
+			}
+		},
+		{
 			id: "mistakes_example",
 			group: "Mistakes",
 			title: "The example of mistakes does what its words say",

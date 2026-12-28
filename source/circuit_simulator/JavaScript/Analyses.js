@@ -157,7 +157,11 @@ class Analyses {
 			}
 			// The part itself, or the instance around it whose id is the longest that the path starts with.
 			let id = part;
-			while (!places.has(id)) id = id.slice(0, id.lastIndexOf('.'));
+			while (!places.has(id)) {
+				const dot = id.lastIndexOf('.');
+				if (dot < 0) throw new Error(part + " is not in this circuit.");
+				id = id.slice(0, dot);
+			}
 			const index = places.get(id);
 			if (!copied.has(index)) parts[index] = Object.assign({}, parts[index], { values: Object.assign({}, parts[index].values) });
 			copied.add(index);
