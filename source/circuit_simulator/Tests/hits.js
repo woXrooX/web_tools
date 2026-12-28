@@ -1,5 +1,5 @@
 /*
-	circuit_simulator: tests of what a tap on the schematic is on, and of what a probe there can read (Board.js, Circuit.has_current), run by run.js in Node.
+	circuit_simulator: tests of what a tap on the schematic is on, and of what a probe there can read (Board.js, Circuit.has_current); and of the dashed line that a tap on the breadboard is on (Bench.line_at), run by run.js in Node.
 
 	Zoomed out, a part is smaller than a fingertip, and its ends, its neighbours and the wires at it are all within reach of any tap on it. So every part of every example is tapped in its middle, and pressed on
 	each of its ends, as Fit shows it on a phone, an iPad and a laptop, and as small and as large as the view goes. Rows of parts and wires with known distances say which of them is the nearest.
@@ -13,7 +13,7 @@ const { Canvas } = require(path.join(__dirname, "canvas.js"));
 // The tests, given lookup (load.js) after the engine and circuit files are loaded.
 function tests(lookup) {
 	loader.load_drawing();
-	const [board, blocks, circuit, parts, buses] = [lookup("Board"), lookup("Blocks"), lookup("Circuit"), lookup("Parts"), lookup("Buses")];
+	const [board, bench, blocks, circuit, parts, buses] = [lookup("Board"), lookup("Bench"), lookup("Blocks"), lookup("Circuit"), lookup("Parts"), lookup("Buses")];
 	const tools = draw.tools(lookup);
 	const { check, same } = tools;
 	const opened = (id) => circuit.read(JSON.parse(JSON.stringify(circuit.example(id)))).document;
@@ -191,6 +191,79 @@ function tests(lookup) {
 					checks.push(same("10 px beside R1's other end", name_of(pressed(board.at([-10 / 12, 0]))), "R1"), same("14 px beside it", name_of(pressed(board.at([-14 / 12, 0]))), "nothing"));
 					checks.push(same("On the note", name_of(pressed(board.at([40.5, 0.5]))), "N1"), same("On empty board", name_of(pressed(board.at([60, 60]))), "nothing"));
 				});
+				return checks;
+			}
+		},
+		{
+			id: "hits_dashed",
+			group: "Taps",
+			title: "A tap on a dashed line of the breadboard is on that line",
+			about: "Every example in the breadboard view, those on breadboards with every jumper taken out, as large as Fit shows it on a laptop and at 25 and 100 %. In the middle of each piece of each dashed line is that line, or another that crosses it there; and at points all over the picture is the nearest line, but only within reach of a fingertip, 18 px. On a breadboard it has to be twice as near as the middle of the hole there, and in the hole itself is none.",
+			run: () => {
+				const checks = [];
+				const reach = 18;
+				// How far a point is from a line, in holes: its pieces are level or upright.
+				const far = ({ paths }, [x, y]) => {
+					let least = Infinity;
+					for (const path of paths)
+						for (let at = 1; at < path.length; at++) {
+							const [a, b] = [path[at - 1], path[at]];
+							const right = Math.max(Math.min(a[0], b[0]) - x, 0, x - Math.max(a[0], b[0]));
+							const down = Math.max(Math.min(a[1], b[1]) - y, 0, y - Math.max(a[1], b[1]));
+							least = Math.min(least, Math.hypot(right, down));
+						}
+					return least;
+				};
+				let [pieces, points, near, holes] = [0, 0, 0, 0];
+				const wrong = [];
+				for (const { id } of circuit.examples) {
+					if (id === "rc_line") continue;
+					const document = opened(id);
+					document.jumpers = [];
+					const wiring = lookup("Breadboard").wiring(document, circuit.connections(document));
+					const box = bench.box(document, wiring);
+					for (const zoom of [Math.min(1372 / (box.right - box.left), 772 / (box.bottom - box.top)) / bench.grid, 0.25, 1])
+						bench.elsewhere({ context: new Canvas(null), view: { x: 0, y: 0, zoom: zoom }, width: 1440, height: 900, ratio: 1 }, null, () => {
+							// The hole there, and how far away its middle is.
+							const hole_at = ([x, y]) => bench.hole_at(document, { x: x * bench.grid, y: y * bench.grid });
+							const away_from = (hole, [x, y]) => hole ? Math.hypot(hole.x - x, hole.y - y) : Infinity;
+							const found_at = ([x, y]) => {
+								const hole = hole_at([x, y]);
+								return bench.line_at(wiring, { x: x * bench.grid, y: y * bench.grid }, reach, hole ? [hole.x, hole.y] : null);
+							};
+							for (const line of wiring.lines)
+								for (const path of line.paths) {
+									for (let at = 1; at < path.length; at++) {
+										const middle = [(path[at - 1][0] + path[at][0]) / 2, (path[at - 1][1] + path[at][1]) / 2];
+										// The last piece to a hole can be so short that its middle is in the hole.
+										if (away_from(hole_at(middle), middle) <= 0.25) continue;
+										pieces++;
+										const found = found_at(middle);
+										if (!found || (found !== line && far(found, middle) > 1e-9)) wrong.push(id + " at " + middle);
+									}
+									for (const end of [path[0], path[path.length - 1]]) {
+										if (!hole_at(end)) continue;
+										holes++;
+										if (found_at(end) || found_at([end[0] + 0.2, end[1]]) || found_at([end[0], end[1] - 0.2])) wrong.push(id + " in the hole at " + end);
+									}
+								}
+							for (let across = 0; across <= 12; across++)
+								for (let down = 0; down <= 8; down++) {
+									const point = [box.left - 2 + (box.right - box.left + 4) * across / 12, box.top - 2 + (box.bottom - box.top + 4) * down / 8];
+									let least = Infinity;
+									for (const line of wiring.lines) least = Math.min(least, far(line, point));
+									const away = away_from(hole_at(point), point);
+									const within = least * bench.grid * zoom <= reach && least <= away / 2 && away > 0.25;
+									const found = found_at(point);
+									points++;
+									if (within) near++;
+									if (within !== (found !== null) || (found && Math.abs(far(found, point) - least) > 1e-9)) wrong.push(id + " at " + point);
+								}
+						});
+				}
+				checks.push(check("Middles of lines tapped", pieces > 8000, pieces, "> 8000"), check("Holes that a line ends in tapped", holes > 2000, holes, "> 2000"), check("Points all over tapped", points > 10000, points, "> 10000"), check("Of these within reach of a line", near > 1000 && near < points - 1000, near, "> 1000, not all"));
+				checks.push(same("Not on the line that is nearest", wrong.length ? wrong.length + ", as " + wrong.slice(0, 3).join("; ") : "none", "none"));
+				blocks.bind([]);
 				return checks;
 			}
 		},

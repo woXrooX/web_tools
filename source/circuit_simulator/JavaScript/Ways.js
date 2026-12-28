@@ -1,0 +1,268 @@
+/*
+	circuit_simulator: the ways of the dashed lines between the holes of breadboards, without the DOM. Breadboard.js works out what is joined and asks for them, Bench.js draws them. The lines of the tray: Tray.js.
+
+	Straight lines from lead to lead lie on each other, as the pins of all chips stand in two rows, and run through other pins. So a line goes level and upright between the holes, and only at its two ends into one: a free
+	one of the strip there, as a jumper would. Lines of two nets never lie on each other, they only cross, at a right angle.
+
+	Each line in turn takes the cheapest way that is left on a lattice of half holes, the short ones first, as they have the fewest: C. Lee's method for the wires of a circuit board (An algorithm for path connections and its
+	applications, IRE Transactions on Electronic Computers EC-10, 1961), as A* (P. Hart, N. Nilsson and B. Raphael, A formal basis for the heuristic determination of minimum cost paths, IEEE Transactions on Systems Science and
+	Cybernetics 4, 1968). A way costs its length, its corners, the lines that it crosses, and what it goes over. One that is left none goes straight.
+
+	A line that was there the last time keeps its way as long as that is free, so that the others stay where they are when a jumper takes the place of one.
+*/
+class Ways {
+	/////////////////////////// Static
+
+	/////////// Variables
+
+	// What a way costs: each step of half a hole, a corner, a line that it crosses, and what a step over a part or a jumper costs more.
+	static #step = 3;
+	static #corner = 9;
+	static #crossing = 15;
+	static #over = 3;
+	// What each step that is still to go counts for in the search. More than it costs at least: so a way can cost a third more than the cheapest, and is found several times as fast (I. Pohl, Heuristic search viewed as path finding in a graph, Artificial Intelligence 1, 1970).
+	static #ahead = 4;
+	// How far around the boards and the lines' ends a way can go, in holes, and the most points of a lattice: boards that lie further apart have straight lines.
+	static #around = 3;
+	static #most = 1e6;
+	// The ways of the last time, Map(a line's key -> [[x, y]]).
+	static #last = new Map();
+
+
+	/////////// APIs
+
+	/*
+		The way of each of some lines, [[x, y]] in holes with its corners, in their order. lines: [{ key, net, starts, ends }]: key, what stays the same as long as the line is there; starts and ends, the places [x, y] where it can begin and end, the
+		first of them for a straight one. taken: [{ net, path }], what lies there already, net null for a jumper. spots: Breadboard.spots of the document. What is dragged is in neither, as no line makes way for it.
+	*/
+	static lay(document, lines, taken, spots) {
+		const plane = lines.length ? this.#plane(document, lines, taken, spots) : null;
+		const ways = [];
+		const waiting = [];
+		const now = new Map();
+		const take = (index, way) => {
+			ways[index] = way;
+			this.#take(plane, lines[index].net, way);
+			now.set(lines[index].key, way);
+		};
+		for (const [index, { key, net, starts, ends }] of lines.entries()) {
+			ways.push([starts[0], ends[0]]);
+			if (!plane) continue;
+			const last = this.#last.get(key);
+			if (last && this.#is_free(plane, net, last, starts, ends)) take(index, last);
+			else waiting.push({ index: index, length: Math.abs(starts[0][0] - ends[0][0]) + Math.abs(starts[0][1] - ends[0][1]) });
+		}
+		waiting.sort((a, b) => a.length - b.length);
+		for (const { index } of waiting) {
+			const { net, starts, ends } = lines[index];
+			const way = this.#way(plane, this.#number(plane, net), starts, ends);
+			if (!way) continue;
+			// A lead's end in no hole can be beside the lattice.
+			if (!this.#includes(starts, way[0])) way.unshift(starts[0]);
+			if (!this.#includes(ends, way[way.length - 1])) way.push(ends[0]);
+			take(index, way);
+		}
+		this.#last = now;
+		return ways;
+	}
+
+
+	/////////// Helpers
+
+	/*
+		The lattice: { left, top, width, height } in half holes, and for each of its points: level, upright, the number of the net whose line goes through it that way, or 0; shut, whether no line goes through it, a hole or a lead's end; over, what a
+		step to it costs more. nets: Map(net -> its number). For #way: cost and from, of each point as it is reached level (twice its number) and upright (one more), in the search whose number is in search; goal, the search that it is an end for;
+		across and down, how far each column and row is from the ends. null when it would have too many points.
+	*/
+	static #plane(document, lines, taken, spots) {
+		const box = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+		const take = ({ left, top, right, bottom }) => {
+			box.left = Math.min(box.left, left);
+			box.top = Math.min(box.top, top);
+			box.right = Math.max(box.right, right);
+			box.bottom = Math.max(box.bottom, bottom);
+		};
+		for (const board of document.boards) take(Breadboard.board_box(board));
+		for (const { starts, ends } of lines)
+			for (const [x, y] of [starts[0], ends[0]]) take({ left: x, top: y, right: x, bottom: y });
+		const left = 2 * (Math.floor(box.left) - this.#around);
+		const top = 2 * (Math.floor(box.top) - this.#around);
+		const width = 2 * (Math.ceil(box.right) + this.#around) - left + 1;
+		const height = 2 * (Math.ceil(box.bottom) + this.#around) - top + 1;
+		const size = width * height;
+		if (size > this.#most) return null;
+		const plane = {
+			left: left, top: top, width: width, height: height, nets: new Map(),
+			level: new Uint16Array(size), upright: new Uint16Array(size), shut: new Uint8Array(size), over: new Uint8Array(size),
+			cost: new Int32Array(2 * size), from: new Int32Array(2 * size), search: new Uint16Array(2 * size), goal: new Uint16Array(size), searches: 0, across: new Int32Array(width), down: new Int32Array(height)
+		};
+		const shut = ([x, y]) => {
+			const point = this.#point(plane, x, y);
+			if (point >= 0) plane.shut[point] = 1;
+		};
+		for (const board of document.boards)
+			for (const hole of Breadboard.holes(board.type)) shut(Breadboard.hole_place(board, hole));
+		for (const { net, path } of taken) {
+			if (net !== null) continue;
+			shut(path[0]);
+			shut(path[path.length - 1]);
+		}
+		for (const part of document.parts) {
+			const spot = spots.get(part.id);
+			if (!spot || !spot.placed) continue;
+			for (const tip of spot.tips) shut(tip);
+			if (Packages.of(part).mount === "flag") continue;
+			const body = Breadboard.body_box(part, spot);
+			for (let y = Math.max(top, Math.ceil(2 * body.top)); y <= Math.min(top + height - 1, 2 * body.bottom); y++)
+				for (let x = Math.max(left, Math.ceil(2 * body.left)); x <= Math.min(left + width - 1, 2 * body.right); x++) plane.over[(y - top) * width + x - left] = this.#over;
+		}
+		// Nothing goes along the edge, so no step leaves the lattice.
+		for (let x = 0; x < width; x++) plane.shut[x] = plane.shut[size - 1 - x] = 1;
+		for (let y = 0; y < height; y++) plane.shut[y * width] = plane.shut[(y + 1) * width - 1] = 1;
+		for (const { net, path } of taken) this.#take(plane, net, path);
+		return plane;
+	}
+
+	// The number of the point of the lattice nearest to a place in holes, or -1 when it is not on it.
+	static #point({ left, top, width, height }, x, y) {
+		const [column, row] = [Math.round(2 * x) - left, Math.round(2 * y) - top];
+		return column < 0 || row < 0 || column >= width || row >= height ? -1 : row * width + column;
+	}
+
+	static #number({ nets }, net) {
+		if (!nets.has(net)) nets.set(net, nets.size + 1);
+		return nets.get(net);
+	}
+
+	// The points of the lattice along a path, [{ point, level, upright }], and whether it goes on that way there.
+	static #along(plane, path) {
+		const points = [];
+		for (let index = 1; index < path.length; index++) {
+			const [a, b] = [path[index - 1], path[index]];
+			const steps = Math.ceil(2 * Math.max(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])));
+			for (let step = 0; step <= steps; step++) points.push({ point: this.#point(plane, a[0] + (b[0] - a[0]) * step / steps, a[1] + (b[1] - a[1]) * step / steps), level: a[1] === b[1], upright: a[0] === b[0] });
+		}
+		return points;
+	}
+
+	// Puts a line on the lattice; a jumper, which has no net here, as something that a line goes over.
+	static #take(plane, net, path) {
+		for (const { point, level, upright } of this.#along(plane, path)) {
+			if (point < 0) continue;
+			if (net === null) plane.over[point] = this.#over;
+			else if (level) plane.level[point] = this.#number(plane, net);
+			else if (upright) plane.upright[point] = this.#number(plane, net);
+		}
+	}
+
+	// Whether a line can go a way that it went before: from one of its starts to one of its ends or back, through nothing that is shut, and on no line of another net.
+	static #is_free(plane, net, way, starts, ends) {
+		const [first, last] = [way[0], way[way.length - 1]];
+		if (!(this.#includes(starts, first) && this.#includes(ends, last)) && !(this.#includes(starts, last) && this.#includes(ends, first))) return false;
+		const number = this.#number(plane, net);
+		const points = this.#along(plane, way);
+		for (const { point, level, upright } of points) {
+			if (point < 0 || (plane.shut[point] && point !== points[0].point && point !== points[points.length - 1].point)) return false;
+			const there = level ? plane.level[point] : upright ? plane.upright[point] : 0;
+			if (there && there !== number) return false;
+		}
+		return true;
+	}
+
+	static #includes(places, [x, y]) {
+		for (const place of places)
+			if (place[0] === x && place[1] === y) return true;
+		return false;
+	}
+
+	// A cheap way from one of some places to one of others, [[x, y]] with its corners, or null when there is none (see the header).
+	static #way(plane, net, starts, ends) {
+		const { width, height, level, upright, shut, over, cost, from, search, goal, across, down } = plane;
+		const [step_cost, corner, crossing] = [this.#step, this.#corner, this.#crossing];
+		const number = ++plane.searches;
+		// The box around the ends, which are in one line: how far it is to that is how far it is at least.
+		const box = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+		for (const [x, y] of ends) {
+			const point = this.#point(plane, x, y);
+			const column = point % width;
+			const row = (point - column) / width;
+			goal[point] = number;
+			box.left = Math.min(box.left, column);
+			box.top = Math.min(box.top, row);
+			box.right = Math.max(box.right, column);
+			box.bottom = Math.max(box.bottom, row);
+		}
+		for (let x = 0; x < width; x++) across[x] = this.#ahead * Math.max(0, box.left - x, x - box.right);
+		for (let y = 0; y < height; y++) down[y] = this.#ahead * Math.max(0, box.top - y, y - box.bottom);
+		// The states to be looked at, in a list for each sum of what it cost to get there and what is ahead. The last that came into a list goes first.
+		const lists = [];
+		let least = Infinity;
+		for (const [x, y] of starts) {
+			const point = this.#point(plane, x, y);
+			const column = point % width;
+			const sum = across[column] + down[(point - column) / width];
+			if (!lists[sum]) lists[sum] = [];
+			least = Math.min(least, sum);
+			for (let way = 0; way < 2; way++) {
+				const state = 2 * point + way;
+				search[state] = number;
+				cost[state] = 0;
+				from[state] = -1;
+				lists[sum].push(state);
+			}
+		}
+		while (least < lists.length) {
+			const list = lists[least];
+			if (!list || !list.length) {
+				least++;
+				continue;
+			}
+			const state = list.pop();
+			const point = state >> 1;
+			const x = point % width;
+			const y = (point - x) / width;
+			const here = cost[state];
+			// A cheaper way to it was found since.
+			if (here + across[x] + down[y] < least) continue;
+			if (goal[point] === number) return this.#path(plane, state);
+			const turns = (!level[point] || level[point] === net) && (!upright[point] || upright[point] === net);
+			for (let side = 0; side < 4; side++) {
+				// To the right, to the left, down and up.
+				const way = side >> 1;
+				const back = side & 1 ? -1 : 1;
+				const turn = way !== (state & 1);
+				const next = point + (way ? back * width : back);
+				if ((turn && !turns) || (shut[next] && goal[next] !== number)) continue;
+				const along = way ? upright[next] : level[next];
+				if (along && along !== net) continue;
+				const beside = way ? level[next] : upright[next];
+				let total = here + step_cost + over[next];
+				if (turn && from[state] >= 0) total += corner;
+				if (beside && beside !== net) total += crossing;
+				const reached = 2 * next + way;
+				if (search[reached] === number && cost[reached] <= total) continue;
+				search[reached] = number;
+				cost[reached] = total;
+				from[reached] = state;
+				const sum = total + (way ? across[x] + down[y + back] : across[x + back] + down[y]);
+				if (!lists[sum]) lists[sum] = [];
+				lists[sum].push(reached);
+				least = Math.min(least, sum);
+			}
+		}
+		return null;
+	}
+
+	// The way that ends in a state of the search, with only its corners.
+	static #path({ left, top, width, from }, state) {
+		const path = [];
+		for (let at = state; at >= 0; at = from[at]) {
+			const column = (at >> 1) % width;
+			const place = [(column + left) / 2, (((at >> 1) - column) / width + top) / 2];
+			const [last, before] = [path[path.length - 1], path[path.length - 2]];
+			if (before && (before[0] === last[0]) === (last[0] === place[0])) path.pop();
+			path.push(place);
+		}
+		return path.reverse();
+	}
+}

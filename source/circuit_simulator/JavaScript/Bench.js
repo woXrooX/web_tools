@@ -4,12 +4,12 @@
 	distance from hole to hole, 2.54 mm (Breadboard.js), so everything on it is to scale.
 
 	What is drawn comes from the netlist and the engine's results only, as on the board: the leads and wires where Breadboard.spots
-	and the document have them, the connections the netlist has and the breadboard has not as dashed lines (Breadboard.wiring), current dots along
+	and the document have them, the connections the netlist has and the breadboard has not as dashed lines (Breadboard.wiring), which never lie on each other (Tray.js, Ways.js), current dots along
 	the jumpers, wires and leads at the current worked out for each (Breadboard.flows), and an LED's glow from its computed current.
 
 	Boards (roadmap step 5.1): white plastic with black print, as the BB830's datasheet describes: rows A to J, columns numbered every five, a red
 	line beside each + rail and a black one beside each − rail, broken where a board's rails are split. The parts not on any board
-	lie in the tray, a row under the boards. Part bodies: Bodies.js. Their colours, the boards' and the jumpers' are those of physical
+	lie in the tray, in rows under the boards (Tray.js). Part bodies: Bodies.js. Their colours, the boards' and the jumpers' are those of physical
 	things (AGENTS.md); everything else is drawn in the interface's own.
 	Ground symbols, net labels and power symbols are no things: each is a small flag with its name on the hole whose strip it names.
 
@@ -47,21 +47,16 @@ class Bench extends Camera {
 
 	/////////// APIs
 
-	// Shows the boards, every part and every jumper in the free area (Camera.show_box). spots: Breadboard.spots of the document.
-	static fit(document, spots, free) {
+	// Shows the boards, every part, every jumper and the tray in the free area (Camera.show_box). wiring: Breadboard.wiring of the document.
+	static fit(document, wiring, free) {
 		const room = Object.assign({}, free);
-		for (const spot of spots.values()) {
-			if (spot.placed) continue;
-			// Over a part that waits is its caption and under them all is the tray's line (#draw_tray), as tall at any zoom.
-			room.top += 26;
-			room.bottom += 24;
-			break;
-		}
-		this.show_box(this.box(document, spots), room, 1.5);
+		// Under the tray is a line of text (#draw_tray), as tall at any zoom.
+		if (wiring.tray) room.bottom += 24;
+		this.show_box(this.box(document, wiring), room, 1.5);
 	}
 
-	// The box around the boards, every part and every jumper, { left, top, right, bottom } in holes, or null when there is none.
-	static box(document, spots) {
+	// The box around the boards, every part, every jumper and the tray with its dashed lines, { left, top, right, bottom } in holes, or null when there is none.
+	static box(document, { spots, tray }) {
 		const box = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
 		const take = (other) => {
 			box.left = Math.min(box.left, other.left);
@@ -74,6 +69,7 @@ class Bench extends Camera {
 			if (spots.has(part.id)) take(Breadboard.bounds(part, spots.get(part.id)));
 		for (const jumper of document.jumpers)
 			for (const [x, y] of [jumper.from, jumper.to]) take({ left: x, top: y, right: x, bottom: y });
+		if (tray) take(tray.box);
 		return box.left === Infinity ? null : box;
 	}
 
@@ -247,24 +243,25 @@ class Bench extends Camera {
 
 	/*
 		Where a part's caption goes on the canvas (Camera.lay_caption): above its body, or at its right when it is upright, and a motor's, whose wires
-		leave above it; null for a flag, whose name is all it has.
+		leave above it; in the tray where no dashed line leaves it (Tray.js); null for a flag, whose name is all it has.
 	*/
 	static caption_layout(part, spot) {
 		const entry = Packages.of(part);
 		if (entry.mount === "flag") return null;
 		const body = Breadboard.body(part, spot);
-		const upright = Math.abs(Math.sin(body.angle)) > 0.71 || entry.kind === "motor";
+		const upright = spot.name === "beside" || Math.abs(Math.sin(body.angle)) > 0.71 || entry.kind === "motor";
 		// A chip's pins stand out of its body.
 		const pins = entry.kind === "dip" || entry.kind === "tactile" ? 0.4 : 0;
 		const across = (Math.abs(Math.cos(body.angle)) * body.width + Math.abs(Math.sin(body.angle)) * (body.height + 2 * pins)) / 2;
 		const down = (Math.abs(Math.sin(body.angle)) * body.width + Math.abs(Math.cos(body.angle)) * (body.height + 2 * pins)) / 2;
 		// A box with a wire in its middle has its caption at its corner, clear of the wire.
 		const corner = !upright && entry.mount === "box" && entry.leads.length % 2 === 1;
-		const point = this.at(upright ? [body.x + across, body.y] : [corner ? body.x - across : body.x, body.y - down]);
+		const side = upright ? "beside" : spot.name === "below" ? "below" : "above";
+		const point = this.at(upright ? [body.x + across, body.y] : [corner ? body.x - across : body.x, body.y + (side === "below" ? down : -down)]);
 		if (upright) point.x += 6;
-		else point.y -= 8;
+		else point.y += side === "below" ? 8 : -8;
 		// A motor's display (Parts.display) is under its name, as on the schematic; a box has its own.
-		return this.lay_caption(part, point, upright || corner ? "left" : "center", upright, entry.kind === "motor");
+		return this.lay_caption(part, point, upright || corner ? "left" : "center", side, entry.kind === "motor");
 	}
 
 	// ---- hit testing (world coordinates in, but where it says pixels; document items out) ----
@@ -360,6 +357,30 @@ class Bench extends Camera {
 	// The hole at a world point: the one whose square it is in, as Breadboard.hole_at gives it, or null.
 	static hole_at(document, world) {
 		return Breadboard.hole_at(document, ...this.to_grid(world));
+	}
+
+	/*
+		The dashed line at a world point, the nearest within margin_pixels: one of wiring.lines, or null.
+		beside: the hole or the lead's tip that is there too, [x, y] in holes, or null: a line has to be twice as near as that, and within a quarter of a hole of it there is none.
+	*/
+	static line_at(wiring, world, margin_pixels, beside = null) {
+		const point = [world.x / this.grid, world.y / this.grid];
+		let least = margin_pixels / (this.view.zoom * this.grid);
+		if (beside) {
+			const away = Math.hypot(point[0] - beside[0], point[1] - beside[1]);
+			if (away <= 0.25) return null;
+			least = Math.min(least, away / 2);
+		}
+		let best = null;
+		for (const line of wiring.lines)
+			for (const path of line.paths)
+				for (let at = 1; at < path.length; at++) {
+					const distance = this.#distance(point, path[at - 1], path[at]);
+					if (distance > least) continue;
+					least = distance;
+					best = line;
+				}
+		return best;
 	}
 
 	// The board at a world point, the last one first, or null.
@@ -477,7 +498,7 @@ class Bench extends Camera {
 
 	// ---- what is known of the strips ----
 
-	// The touched net on the breadboard: { dashed, strips: a Set, tips: its leads' and jumpers' ends that are in holes }, or null.
+	// The touched net on the breadboard: { dashed, strips: a Set, tips: its leads' and jumpers' ends that are in holes, and its pins in the tray }, or null.
 	static #net_members(scene) {
 		if (!scene.net) return null;
 		const { wiring } = scene;
@@ -492,6 +513,8 @@ class Bench extends Camera {
 				tips.push(ends[end]);
 			}
 		}
+		for (const { net, pins } of wiring.tray ? wiring.tray.joins : [])
+			for (const pin of net === scene.net.dashed ? pins : []) tips.push(pin.at);
 		return { dashed: scene.net.dashed, strips: strips, tips: tips };
 	}
 
@@ -803,13 +826,53 @@ class Bench extends Camera {
 
 	// ---- marks, in pixels of the canvas ----
 
-	// The dashed lines: the connections the netlist has and the breadboard has not; the touched net's stronger.
+	/*
+		The dashed lines: the connections the netlist has and the breadboard has not (wiring.lines), with a dot where one branches or ends in a hole, and its net's name where it has room; the touched net's stronger, over the others.
+		Zoomed out they are thinner, as they are nearer to each other then.
+	*/
 	static #draw_missing(context, wiring, net) {
-		for (const line of wiring.missing) {
-			const [from, to] = [this.at(line.from), this.at(line.to)];
-			context.globalAlpha = net && net.dashed !== line.net ? 0.45 : 0.95;
-			this.dashed(context, from, to, this.colors.ink, net && net.dashed === line.net ? 2 : 1.4);
-			context.globalAlpha = 1;
+		const thin = Math.max(0.6, Math.min(1, this.view.zoom * 2));
+		const edge = 1.25 * thin;
+		const draw_dots = (dots, radius, color) => {
+			context.fillStyle = color;
+			for (const dot of dots) {
+				const point = this.at(dot);
+				context.beginPath();
+				context.arc(point.x, point.y, radius, 0, 2 * Math.PI);
+				context.fill();
+			}
+		};
+		for (const over of net ? [false, true] : [false])
+			for (const { net: own, paths, dots } of wiring.lines) {
+				const touched = net !== null && net.dashed === own;
+				if (touched !== over) continue;
+				context.globalAlpha = net && !touched ? 0.45 : 0.95;
+				// A dot is smaller than a hole. Its dark edge, as a line has one, is under the line.
+				const radius = (touched ? 3.5 : 3) * Math.min(1, this.view.zoom * 1.3);
+				draw_dots(dots, radius + edge, this.colors.well);
+				for (const path of paths) {
+					const points = [];
+					for (const point of path) points.push(this.at(point));
+					this.dashed_path(context, points, this.colors.ink, (touched ? 2 : 1.4) * thin, edge);
+				}
+				draw_dots(dots, radius, this.colors.ink);
+				context.globalAlpha = 1;
+			}
+		if (this.view.zoom < this.#caption_zoom) return;
+		context.font = "600 10.5px " + this.fonts.mono;
+		context.textAlign = "left";
+		context.textBaseline = "bottom";
+		for (const { net: own, name, rooms } of wiring.lines) {
+			if (!name) continue;
+			const width = context.measureText(name).width;
+			// Once at each height, in the first room from the left that is wide enough.
+			let last = null;
+			for (const [from, to, y] of rooms) {
+				if (y === last || (to - from) * this.grid * this.view.zoom < width + 24) continue;
+				last = y;
+				const point = this.at([from, y]);
+				this.pill(context, name, point.x + 12, point.y + 5.5, net && net.dashed !== own ? this.colors.ink_faint : this.colors.ink_soft);
+			}
 		}
 	}
 
@@ -862,17 +925,18 @@ class Bench extends Camera {
 		const layout = this.caption_layout(state.part, state.spot);
 		if (this.view.zoom < this.#value_zoom && !shown) layout.value = null;
 		const on_board = this.board_at(document, this.to_world({ x: layout.x + (layout.align === "left" ? 8 : 0), y: layout.id.y })) !== null;
+		// Behind it a patch: on a board of its own white, over the holes, and in the tray of the ground's colour, over the dashed lines.
+		const ground = on_board ? this.#plastic.body : state.spot.placed ? null : this.colors.well;
 		const hover = scene.hover_value && scene.hover_value.part === state.part.id ? scene.hover_value.key : null;
 		const editing = scene.editing_value && scene.editing_value.part === state.part.id;
-		if (on_board) {
-			// On a patch of the board's own white, over the holes behind it.
+		if (ground) {
 			const left = Math.min(layout.id.left, layout.value ? layout.value.left : Infinity);
 			const right = Math.max(layout.id.right, layout.value ? layout.value.right : -Infinity);
 			const bottom = layout.value ? layout.value.y : layout.id.y;
 			context.beginPath();
 			context.roundRect(left - 3, layout.id.y - 7, right - left + 6, bottom - layout.id.y + 14, 3);
 			context.globalAlpha = 0.88;
-			context.fillStyle = this.#plastic.body;
+			context.fillStyle = ground;
 			context.fill();
 			context.globalAlpha = 1;
 		}
@@ -885,16 +949,8 @@ class Bench extends Camera {
 
 	// A line under the tray that says what lies there, and what to do with it where one can (still: see draw).
 	static #draw_tray(context, document, wiring, still) {
-		const box = { left: Infinity, bottom: -Infinity };
-		for (const part of document.parts) {
-			const spot = wiring.spots.get(part.id);
-			if (!spot || spot.placed) continue;
-			const bounds = Breadboard.bounds(part, spot);
-			box.left = Math.min(box.left, bounds.left);
-			box.bottom = Math.max(box.bottom, bounds.bottom);
-		}
-		if (box.left === Infinity) return;
-		const point = this.at([box.left, box.bottom]);
+		if (!wiring.tray) return;
+		const point = this.at([wiring.tray.box.left, wiring.tray.box.bottom]);
 		context.font = "12px " + this.fonts.sans;
 		context.textAlign = "left";
 		context.textBaseline = "top";

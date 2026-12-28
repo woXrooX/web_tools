@@ -221,14 +221,15 @@ class Camera {
 	/*
 		A part's caption (see the header), in pixels of the canvas: { align, x, id: { text, y, left, right }, value: { text, y,
 		left, right, pieces: [{ text, key, left, right }] } or null, display: { y } or null }, x and each y where its text is
-		drawn (its middle, aligned by align). Its view gives the place: point, the lines ending there from above, or, beside,
-		around its height; align, "left", "center" or "right"; shows, whether it has a third line, for an instrument's display.
+		drawn (its middle, aligned by align). Its view gives the place: point; side, "above" when the lines end there, "beside" when they are
+		around its height and "below" when they begin there; align, "left", "center" or "right"; shows, whether it has a third line, for an instrument's display.
 	*/
-	static lay_caption(part, point, align, beside, shows) {
+	static lay_caption(part, point, align, side, shows) {
 		const pieces = Parts.caption_parts(part);
 		const count = (pieces.length ? 2 : 1) + (shows ? 1 : 0);
 		const height = this.caption_line;
-		const line = (index) => point.y + (beside ? (index - (count - 1) / 2) * height : (index - count + 1) * height);
+		const first = side === "beside" ? (1 - count) / 2 : side === "below" ? 0 : 1 - count;
+		const line = (index) => point.y + (first + index) * height;
 		const span = (width) => align === "left" ? [point.x, point.x + width] : align === "right" ? [point.x - width, point.x] : [point.x - width / 2, point.x + width / 2];
 		const [id_left, id_right] = span(Camera.#caption_width(this, part.id));
 		const layout = { align: align, x: point.x, id: { text: part.id, y: line(0), left: id_left, right: id_right }, value: null, display: shows ? { y: line(count - 1) } : null };
@@ -303,12 +304,12 @@ class Camera {
 		context.fillText(text, x, y);
 	}
 
-	// Strokes the present path in a colour, over a dark edge where the view is cased (see the header). dash: its dashes, or none.
-	static stroke(context, color, width, dash = []) {
+	// Strokes the present path in a colour, over a dark edge where the view is cased (see the header), which stands out by edge on either side. dash: its dashes, or none.
+	static stroke(context, color, width, dash = [], edge = 1.25) {
 		if (this.cased) {
 			context.setLineDash([]);
 			context.strokeStyle = this.colors.well;
-			context.lineWidth = width + 2.5;
+			context.lineWidth = width + 2 * edge;
 			context.stroke();
 		}
 		context.setLineDash(dash);
@@ -320,10 +321,15 @@ class Camera {
 
 	// A dashed line between two points of the canvas.
 	static dashed(context, from, to, color, width) {
+		this.dashed_path(context, [from, to], color, width);
+	}
+
+	// A dashed line along points of the canvas.
+	static dashed_path(context, points, color, width, edge) {
 		context.beginPath();
-		context.moveTo(from.x, from.y);
-		context.lineTo(to.x, to.y);
-		this.stroke(context, color, width, [4, 4]);
+		context.moveTo(points[0].x, points[0].y);
+		for (let index = 1; index < points.length; index++) context.lineTo(points[index].x, points[index].y);
+		this.stroke(context, color, width, [4, 4], edge);
 	}
 
 	// A caption's lines (lay_caption's layout), the id and the value, in colors { id, value, hover }: the piece of the value under the pointer (hover, its key) is in the last one and underlined.

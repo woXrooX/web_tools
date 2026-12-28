@@ -157,7 +157,7 @@ class Views {
 		const free = this.free_area();
 		if (Viewing.on) free.bottom += Viewing.covered();
 		if (view === "schematic") Board.fit(App.document, free);
-		else Bench.fit(App.document, App.wiring().spots, Object.assign({}, free, { top: free.top + App.bench_card() }));
+		else Bench.fit(App.document, App.wiring(), Object.assign({}, free, { top: free.top + App.bench_card() }));
 		this.#fitted[view] = Object.assign({}, this.camera(view).view);
 	}
 
@@ -323,7 +323,7 @@ class Views {
 	static #glance(view) {
 		const camera = this.camera(view);
 		const free = this.free_area();
-		const box = view === "schematic" ? Board.box(App.document) : Bench.box(App.document, App.wiring().spots);
+		const box = view === "schematic" ? Board.box(App.document) : Bench.box(App.document, App.wiring());
 		const seen = camera.visible(free);
 		return { middle: this.#middle(view), width: camera.width, height: camera.height, whole: !box || (box.left >= seen.left && box.top >= seen.top && box.right <= seen.right && box.bottom <= seen.bottom) };
 	}

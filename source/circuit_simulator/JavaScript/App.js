@@ -718,7 +718,7 @@ class App {
 	static wiring() {
 		const bench = this.compiled ? this.compiled.bench : null;
 		if (bench && !this.#editing_preview) return bench;
-		if (!this.#loose_wiring) this.#loose_wiring = Breadboard.wiring(this.document, Circuit.connections(this.document), bench ? bench.spots : null);
+		if (!this.#loose_wiring) this.#loose_wiring = Breadboard.wiring(this.document, Circuit.connections(this.document), bench);
 		return this.#loose_wiring;
 	}
 

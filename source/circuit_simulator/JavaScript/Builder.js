@@ -6,7 +6,7 @@
 	With select: drag a part to move it with its leads, or one of its leads by the tip to bend only that one to another hole; drag a battery's or an
 	instrument's wire by its tip into a hole; drag a jumper, or one of its ends. A drag from a hole draws a jumper, as one from a
 	terminal does on the schematic. Tap a switch to flip it, hold a push button to press it, drag a knob round. A tap on a hole shows its
-	strip, and the net it is on, in both views; a tap on a board's plastic selects the board, and once it is selected a drag from anywhere on it moves it with
+	strip, and the net it is on, in both views; one on a dashed line, between the holes too, shows its net until the next press, as the pointer over it does. A tap on a board's plastic selects the board, and once it is selected a drag from anywhere on it moves it with
 	everything in its holes. A drag from the plastic of any other board, or from beside the boards, selects an area.
 	The wire tool draws jumpers, by a drag from hole to hole or by a tap on each; one let go off the boards is not made. Place, probe and
 	measure do what they do on the schematic: a probe or a measurement on a strip is one on a part's end that is on its net, so it shows in both
@@ -51,8 +51,10 @@ class Builder {
 	static #area_from = null;
 	// The stop (Stops.js) that . or , took the cursor to, or null once it is moved by hand.
 	static #stop = null;
-	// The strip or lead under the pointer: { node, strip, at, name }, name the hole's; or null.
+	// The strip, lead or dashed line under the pointer: { node, strip, at, name }, name the hole's; or null.
 	static #touch = null;
+	// The dashed line that was tapped, as that, until the next press in either view or Escape; or null.
+	static #tapped = null;
 
 	// Screen pixels a pointer may wander before a press becomes a drag.
 	static #slop = 6;
@@ -98,6 +100,7 @@ class Builder {
 		this.#jumper_from = null;
 		this.#probe_from = null;
 		this.#touch = null;
+		this.#tapped = null;
 		this.hover_value = null;
 		this.preview = {};
 		this.#canvas.style.cursor = Editor.cursor();
@@ -111,6 +114,11 @@ class Builder {
 		this.#stop = null;
 		this.#area_from = null;
 		this.preview = {};
+	}
+
+	// The dashed line that was tapped shows its net no longer: something else is selected, or nothing (Editor.select), or the next press is there, in either view.
+	static forget_line() {
+		this.#tapped = null;
 	}
 
 	// The stop (Stops.js) that the cursor is on, or null.
@@ -160,12 +168,15 @@ class Builder {
 	/*
 		The net a touch on the breadboard shows, which App draws in both views: { node: a node of the breadboard (Breadboard.wiring), strip: the
 		strip touched, or null, at: where its label goes, in holes, name: the touched hole's, or null, hovered: whether it is under the pointer or the
-		keyboard's cursor rather than selected }, or null.
+		keyboard's cursor rather than selected or tapped }, or null.
 	*/
 	static net_touch() {
 		const action = this.#action;
 		if (action && action.kind !== "press" && action.kind !== "hole") return null;
 		if (this.#touch) return Object.assign({ hovered: true }, this.#touch);
+		// The circuit may have changed since the tap.
+		for (const { a } of this.#tapped ? App.wiring().missing : [])
+			if (a === this.#tapped.node) return Object.assign({ hovered: false }, this.#tapped);
 		if (Editor.selection.size !== 1) return null;
 		const [id] = Editor.selection;
 		for (const jumper of App.document.jumpers)
@@ -331,6 +342,11 @@ class Builder {
 			return;
 		}
 		const { hole } = this.#aimed(at);
+		const line = hole ? null : this.#line_touch(this.#line_under(at), at);
+		if (line) {
+			Narrator.at("dashed line", null, line.node);
+			return;
+		}
 		let told = Speech.at_hole(App.document, App.wiring(), at);
 		// A free hole on the strip of an end says of which.
 		const stop = this.#stop;
@@ -357,6 +373,7 @@ class Builder {
 			if (this.#area_from) this.preview.area = { from: this.#area_from.slice(), to: at.slice() };
 			else Editor.hover = this.#thing_at(at);
 			this.#touch_hole(target);
+			if (!target.hole) this.#touch = this.#line_touch(this.#line_under(at), at);
 			return;
 		}
 		if (part) {
@@ -369,7 +386,7 @@ class Builder {
 		this.#touch_hole(target);
 	}
 
-	// Escape: stops what is being done on the breadboard. Whether anything was.
+	// Escape: stops what is being done on the breadboard, and a tapped line shows its net no longer. Whether anything was.
 	static key_escape() {
 		this.#input.stop();
 		if (this.#action) {
@@ -384,9 +401,10 @@ class Builder {
 			Narrator.say("No area.");
 			return true;
 		}
-		if (!this.#probe_from) return false;
+		if (!this.#probe_from && !this.#tapped) return false;
+		if (this.#probe_from) this.preview.between = null;
 		this.#probe_from = null;
-		this.preview.between = null;
+		this.#tapped = null;
 		App.request_draw();
 		return true;
 	}
@@ -476,7 +494,8 @@ class Builder {
 	/*
 		What a press with select takes hold of at a point of the canvas: { kind, … }, the first of: "lead" { part, lead }, a tip of the one
 		part that is selected; "probe" { probe }, but not with probes false; "end" { jumper, end }; "jumper" { jumper }; "knob" { part, angle }; "body" { part }; "lead" again, any part's;
-		"body" by a wire of its box; "caption" { part, key }; "jumper" or "body" a little beside it; "hole" { hole }; "board" { board }; "none".
+		"body" by a wire of its box; "caption" { part, key }; "jumper" or "body" a little beside it; "hole" { hole }; "line" { line }, a dashed one; "board" { board }; "none".
+		A "lead" of any part and a "hole" have line too, a dashed one that is much nearer (Bench.line_at), or null: the pointer and a tap there are on the line, and a drag begins at the lead or the hole.
 	*/
 	static #hit(point, pointer_type, probes = true) {
 		const document = App.document;
@@ -502,7 +521,7 @@ class Builder {
 		const flag = Bench.flag_at(document, spots, point);
 		if (flag) return { kind: "body", part: flag };
 		const tip = Bench.tip_at(document, spots, world, near);
-		if (tip) return { kind: "lead", part: tip.part, lead: tip.lead };
+		if (tip) return { kind: "lead", part: tip.part, lead: tip.lead, line: Bench.line_at(wiring, world, 2 * margin, spots.get(tip.part.id).tips[tip.lead]) };
 		if (inside) return { kind: "body", part: inside.part };
 		const caption = Bench.caption_at(document, spots, point, pointer_type === "touch" ? 12 : 8);
 		if (caption) return { kind: "caption", part: caption.part, key: caption.key };
@@ -511,7 +530,9 @@ class Builder {
 		const by = Bench.part_at(document, spots, world, margin);
 		if (by) return { kind: "body", part: by.part };
 		const hole = Bench.hole_at(document, world);
-		if (hole) return { kind: "hole", hole: hole };
+		const line = Bench.line_at(wiring, world, 2 * margin, hole ? [hole.x, hole.y] : null);
+		if (hole) return { kind: "hole", hole: hole, line: line };
+		if (line) return { kind: "line", line: line };
 		const board = Bench.board_at(document, world);
 		return board ? { kind: "board", board: board } : { kind: "none" };
 	}
@@ -532,8 +553,14 @@ class Builder {
 	// A tap there, where nothing is held: as on the schematic (Editor.js, #operate).
 	static #operate(event, point) {
 		const hit = this.#hit(point, event.pointerType, false);
-		const part = hit.kind === "body" || hit.kind === "lead" ? hit.part : null;
+		this.forget_line();
 		if (Editor.selection.size) Editor.select([]);
+		if (hit.line) {
+			this.#tap_line(hit.line, point);
+			App.clear_measure();
+			return;
+		}
+		const part = hit.kind === "body" || hit.kind === "lead" ? hit.part : null;
 		if (part && Parts.toggles(part)) {
 			Editor.flip(part);
 			return;
@@ -542,10 +569,17 @@ class Builder {
 		this.#measure_tap(point);
 	}
 
+	// A tap on a dashed line: its net shows until the next press.
+	static #tap_line(line, point) {
+		Editor.select([]);
+		this.#tapped = this.#line_touch(line, this.#point(point));
+	}
+
 	static #start(event, point) {
 		const action = { pointer_id: event.pointerId, pointer_type: event.pointerType, start: point, client: [event.clientX, event.clientY], moved: false, kind: "none" };
 		this.#action = action;
 		this.#touch = null;
+		this.#tapped = null;
 		// A press takes over from the keyboard.
 		if (this.#key_cursor) this.forget_cursor();
 		const held = Viewing.on ? this.#held_at(event.pointerType, point) : null;
@@ -603,8 +637,9 @@ class Builder {
 		this.#take(action, again && !(hit.part && hit.part.id === again.id) ? { kind: "body", part: again } : hit);
 	}
 
-	// With select, what a press takes hold of (#hit) says what the release or a drag will do.
+	// With select, what a press takes hold of (#hit) says what the release or a drag will do. On a dashed line, action.line, a tap is about that.
 	static #take(action, hit) {
+		action.line = hit.line || null;
 		if (hit.kind === "lead") this.#take_lead(action, hit.part, hit.lead);
 		else if (hit.kind === "end") Object.assign(action, { kind: "end", jumper: hit.jumper, end: hit.end, item: hit.jumper.id });
 		else if (hit.kind === "knob") Object.assign(action, { kind: "knob", part: hit.part, item: hit.part.id, angle: hit.angle, turned: 0, position: hit.part.values[Parts.types[hit.part.type].wiper.key], session: { remembered: false } });
@@ -713,6 +748,10 @@ class Builder {
 		}
 		if (Viewing.on) {
 			if (!action.moved) this.#measure_tap(action.start);
+			return;
+		}
+		if (action.line && !action.moved) {
+			this.#tap_line(action.line, action.start);
 			return;
 		}
 		if (action.kind === "press" || action.kind === "knob" || action.kind === "lead" || action.kind === "end") {
@@ -1330,7 +1369,13 @@ class Builder {
 		let value = null;
 		this.#touch = null;
 		this.preview = {};
-		if (tool === "wire") {
+		// The page that only shows a circuit has no select, but there too a dashed line shows its net under the pointer, as at a tap (#operate).
+		const line = Viewing.on ? this.#hit(point, "mouse", false).line : null;
+		if (line) {
+			this.#touch = this.#line_touch(line, this.#point(point));
+			cursor = Viewing.cursor(null);
+		}
+		else if (tool === "wire") {
 			const target = this.#snap(point);
 			if (this.#jumper_from) this.#show_jumper(this.#jumper_from, target);
 			else if (target.hole) this.preview.targets = [this.#target(target, null, true)];
@@ -1352,10 +1397,11 @@ class Builder {
 		}
 		else if (tool === "select") {
 			const hit = this.#hit(point, "mouse");
-			if (hit.part) hover = hit.part.id;
+			if (hit.part && !hit.line) hover = hit.part.id;
 			else if (hit.jumper) hover = hit.jumper.id;
 			if (hit.kind === "caption" && hit.key) value = { part: hit.part.id, key: hit.key };
-			if (hit.kind === "lead") this.#touch_lead(hit.part, hit.lead);
+			if (hit.line) this.#touch = this.#line_touch(hit.line, this.#point(point));
+			else if (hit.kind === "lead") this.#touch_lead(hit.part, hit.lead);
 			else if (hit.jumper) this.#touch = { node: this.#node_of(hit.jumper), strip: null, at: this.#point(point), name: null };
 			else if (hit.kind === "hole") this.#touch_hole(hit);
 			cursor = this.#cursor_of(hit, value);
@@ -1371,12 +1417,24 @@ class Builder {
 		if (hit.kind === "lead" || hit.kind === "end" || hit.kind === "knob") return "grab";
 		if ((hit.kind === "hole" && Editor.selection.has(hit.hole.board.id)) || (hit.kind === "board" && Editor.selection.has(hit.board.id))) return "move";
 		if (hit.kind === "hole") return "crosshair";
-		return hit.kind === "none" || hit.kind === "board" ? "default" : "pointer";
+		return hit.kind === "none" || hit.kind === "line" || hit.kind === "board" ? "default" : "pointer";
 	}
 
 	static #touch_hole(target) {
 		const hole = target.hole;
 		if (hole) this.#touch = { node: "strip:" + hole.strip, strip: hole.strip, at: [hole.x, hole.y], name: Breadboard.hole_label(App.document, hole) };
+	}
+
+	// The touch of a dashed line, one of wiring.lines, at a place in holes: by a node that it joins. null when there is no line.
+	static #line_touch(line, at) {
+		for (const { net, a } of line ? App.wiring().missing : [])
+			if (net === line.net) return { node: a, strip: null, at: at.slice(), name: null };
+		return null;
+	}
+
+	// The dashed line at the keyboard's cursor, which goes from hole to hole, or null.
+	static #line_under(at) {
+		return Bench.line_at(App.wiring(), { x: at[0] * Bench.grid, y: at[1] * Bench.grid }, 0.5 * Bench.grid * Bench.view.zoom);
 	}
 
 	static #touch_lead(part, lead) {

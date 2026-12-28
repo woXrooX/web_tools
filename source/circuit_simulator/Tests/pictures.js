@@ -287,7 +287,7 @@ function tests(lookup) {
 				globalThis.window.pixels = 2;
 				const screen = new Canvas({ width: 1640, height: 1180 }, 2, [free.left, free.top]);
 				Object.assign(shown, { context: screen, width: 820, height: 590, ratio: 2 });
-				const box = view === "schematic" ? board.box(document) : bench.box(document, scene.wiring.spots);
+				const box = view === "schematic" ? board.box(document) : bench.box(document, scene.wiring);
 				shown.view = { x: 440 - (box.left + box.right) / 2 * shown.grid * zoom, y: 220 - (box.top + box.bottom) / 2 * shown.grid * zoom, zoom: zoom };
 				shown.draw(Object.assign({}, scene, { legend: true, free: free }));
 				const picture = pictures.make(view, scene, { shown: { free: free } });

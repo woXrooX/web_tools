@@ -19,7 +19,9 @@
 	shortest lines from piece to piece (a minimum spanning tree, by Prim's method, between the nearest points of the pieces). They are
 	worked out from the netlist each time and never stored, so the views cannot disagree. A name joins in the schematic,
 	and so do ground symbols; on the breadboard only metal does, so two strips with a ground flag each still need a wire.
-	A part without a place lies in the tray, a row under the boards that is worked out too (spots), with a dashed line for each of its connections.
+	A part without a place lies in the tray, in rows under the boards that are worked out too (Tray.js). There the pins of one net are joined by a lane between the rows, and the lane with each piece of
+	the net on the boards that is nearest to it: missing has these lines too. lines is how all of them are drawn, so that none lies on another net's: the tray's in lanes, those from strip to strip on
+	ways between the holes (Ways.js).
 
 	Mistakes (mistakes, roadmap step 5.3): a lead in no hole, two leads in one hole, a part whose leads one strip joins, the
 	two halves of a split rail used as if they were one, leads that do not reach. Each is reported, and what it does to the circuit is simulated as it is.
@@ -104,10 +106,6 @@ class Breadboard {
 		Boonton 72C (Jeroen Belleman and Phil Hobbs, sci.electronics.design). Dahlen gives 2 to 5 pF.
 	*/
 	static parasitics = { contact: 10e-3, rail: 11e-3 / 25.4e-3, strips: 2.5e-12 };
-
-	// The tray's rows: how many holes under the boards it starts, and how many lie between its parts.
-	static #tray_gap = 4;
-	static #tray_space = 2;
 
 	// The holes of each type of board, made once: Map(type -> { list, at: Map("x,y" -> hole), named: Map(name -> hole) }).
 	static #maps = new Map();
@@ -216,6 +214,24 @@ class Breadboard {
 		return places;
 	}
 
+	// Gives the free holes of a strip, [[x, y]], as a function of it: those that nothing is in and that no part lies over. spots: the parts to look at; used: the keys (Circuit.key) of the places that something is in.
+	static free_holes(document, spots, used) {
+		const bodies = [];
+		for (const part of document.parts) {
+			const spot = spots.get(part.id);
+			if (spot && spot.placed && Packages.of(part).mount !== "flag") bodies.push(this.body_box(part, spot));
+		}
+		return (strip) => {
+			const holes = [];
+			for (const [x, y] of this.strip_holes(document, strip)) {
+				let covered = used.has(Circuit.key(x, y));
+				for (const { left, top, right, bottom } of bodies) covered = covered || (x > left && x < right && y > top && y < bottom);
+				if (!covered) holes.push([x, y]);
+			}
+			return holes;
+		};
+	}
+
 	/*
 		Where the net of a node of the breadboard is on the schematic, so that a probe or a measurement there shows in both views: the grid point of
 		the terminal in this very hole (or null for any), or else of the first one on the node's strip, or else of the first on its net; null when no
@@ -297,36 +313,27 @@ class Breadboard {
 	}
 
 	/*
-		Every part of the breadboard view, Map(part id -> spot), the parts in the document's order: those with a place, then in the tray those
-		without (see the header). Ground symbols, net labels and power symbols are no things, so without a place they are not there.
-		before: the spots there were, where parts in the tray stay while something is dragged, or null.
+		A part that has no place, as a spot (see spot), laid out from x, y as it would be placed there, with nothing in a hole. backward: whether one with two bent leads lies the other way round.
 	*/
-	static spots(document, before = null) {
-		const spots = new Map();
-		const waiting = [];
-		for (const part of document.parts) {
-			const kept = before ? before.get(part.id) : null;
-			if (part.place) spots.set(part.id, this.spot(part));
-			else if (kept && !kept.placed) spots.set(part.id, kept);
-			else if (!Parts.types[part.type].marker) waiting.push(part);
+	static lying(part, x, y, backward = false) {
+		const entry = Packages.of(part);
+		const tips = [];
+		const loose = [];
+		if (entry.mount === "rigid") return { x: x, y: y, rotation: 0, tips: Packages.pins(part, x, y, 0), placed: false, loose: [] };
+		for (let lead = 0; lead < entry.leads.length; lead++) {
+			loose.push(true);
+			tips.push(entry.mount === "box" ? this.#hanging(part, x, y, lead) : [x + (backward ? 1 - lead : lead) * Packages.span(part), y]);
 		}
-		if (!waiting.length) return spots;
-		const area = this.#area(document, spots);
-		let x = area.left;
-		let y = area.bottom + this.#tray_gap;
-		let row = 0;
-		for (const part of waiting) {
-			const cell = this.#cell(part);
-			if (x > area.left && x + cell.width > area.right) {
-				x = area.left;
-				y += row + this.#tray_space;
-				row = 0;
-			}
-			spots.set(part.id, this.#in_tray(part, x - cell.left, y - cell.top));
-			x += Math.ceil(cell.width) + this.#tray_space;
-			row = Math.max(row, Math.ceil(cell.height));
-		}
-		return spots;
+		return { x: x, y: y, rotation: 0, tips: tips, placed: false, loose: loose };
+	}
+
+	/*
+		Every part of the breadboard view, Map(part id -> spot): those with a place, then in the tray those without (Tray.js), where wiring lays them.
+		Ground symbols, net labels and power symbols are no things, so without a place they are not there.
+	*/
+	static spots(document) {
+		const { spots, waiting } = this.#placed(document);
+		return waiting.length ? this.wiring(document, Circuit.connections(document)).spots : spots;
 	}
 
 	/*
@@ -421,36 +428,43 @@ class Breadboard {
 		terminals: [{ part, index, key }], each terminal's node on the breadboard;
 		ground: { node, at }, the one point of the breadboard that is held at 0 V, or null: the first ground flag, or else the first lead that a ground symbol of the schematic is on;
 		missing, drawn_missing: the dashed lines of the breadboard and of the schematic, [{ net, a, b, from, to }], a and b nodes of the
-		breadboard or points of the schematic
+		breadboard or points of the schematic;
+		lines: how the breadboard's are drawn, [{ net, name, paths, dots, rooms }] as Tray.lay has them, worked out when they are first asked for; tray: the tray, or null when no part waits
 		}. The breadboard's nodes: "pin:R1:0", a part's terminal; "strip:BB1:u12"; "end:J1:0", a jumper's end in no hole.
-		before: as spots takes it.
+		before: while something is dragged, the wiring there was, or null: what waits stays where it lay, and a line to what is dragged goes straight to it.
 	*/
 	static wiring(document, drawn, before = null) {
-		const spots = this.spots(document, before);
-		const { leads, jumpers } = this.contacts(document, spots);
+		const { spots, waiting } = this.#placed(document);
+		const { leads: placed, jumpers } = this.contacts(document, spots);
+		const moved = before ? this.#moved(document, spots, before) : new Set();
 		const nets = this.sets();
 		const wired = this.sets();
 		const segments = [];
 		const terminals = [];
-		// The points a dashed line can end on, on the breadboard: every lead's tip and every jumper's end, each with the node that is there.
+		// The points a dashed line can end on, on the boards: every lead's tip and every jumper's end, each with the node that is there.
 		const points = [];
 		const pins = new Set();
-		for (const lead of leads) {
+		for (const part of document.parts) {
+			if (!spots.has(part.id) && Parts.types[part.type].marker) continue;
+			for (const terminal of Packages.of(part).leads) {
+				const pin = "pin:" + part.id + ':' + terminal;
+				if (terminal === null || pins.has(pin)) continue;
+				pins.add(pin);
+				terminals.push({ part: part, index: terminal, key: pin });
+			}
+		}
+		for (const lead of placed) {
 			if (lead.terminal === null) continue;
 			const pin = "pin:" + lead.part.id + ':' + lead.terminal;
-			if (!pins.has(pin)) {
-				pins.add(pin);
-				terminals.push({ part: lead.part, index: lead.terminal, key: pin });
-			}
 			if (!lead.hole) {
-				points.push({ node: pin, at: lead.at });
+				points.push({ node: pin, at: lead.at, moved: moved.has(lead.part.id) });
 				continue;
 			}
 			const strip = "strip:" + lead.hole.strip;
 			nets.join(pin, strip);
 			wired.join(pin, strip);
 			segments.push({ id: lead.part.id, lead: lead.lead, a: pin, b: strip, from: lead.at, to: lead.at, holes: [lead.hole] });
-			points.push({ node: strip, at: lead.at });
+			points.push({ node: strip, at: lead.at, moved: moved.has(lead.part.id) });
 		}
 		for (const { jumper, holes } of jumpers) {
 			const ends = [jumper.from, jumper.to];
@@ -459,7 +473,7 @@ class Breadboard {
 			nets.join(nodes[0], nodes[1]);
 			wired.join(nodes[0], nodes[1]);
 			segments.push({ id: jumper.id, lead: null, a: nodes[0], b: nodes[1], from: jumper.from, to: jumper.to, holes: holes });
-			for (let end = 0; end < 2; end++) points.push({ node: nodes[end], at: ends[end] });
+			for (let end = 0; end < 2; end++) points.push({ node: nodes[end], at: ends[end], moved: moved.has(jumper.id) });
 		}
 		// The schematic's connections join the nets too: each terminal's point there to its node here.
 		for (const terminal of drawn.terminals) {
@@ -475,15 +489,23 @@ class Breadboard {
 			grounds.add(nets.find(drawn.find(terminal.key)));
 		}
 		const net = (root) => grounds.has(nets.find(root)) ? "ground" : nets.find(root);
-		const missing = this.#dashed(points, (point) => net(point.node), (point) => wired.find(point.node));
+		const { missing, tray, lay } = this.#lines(document, drawn, { points: points, net: net, piece: (node) => wired.find(node), waiting: waiting, spots: spots, moved: moved, area: this.#area(document, spots), before: before });
+		for (const part of waiting) spots.set(part.id, tray.spots.get(part.id));
+		const { leads } = this.contacts(document, spots);
 		const drawn_points = [];
 		for (const [key, at] of drawn.points) drawn_points.push({ node: key, at: at });
 		const drawn_missing = this.#dashed(drawn_points, (point) => net(drawn.find(point.node)), (point) => drawn_grounds.has(drawn.find(point.node)) ? "ground" : drawn.find(point.node));
+		let lines = null;
 		return {
 			find: (key) => nets.find(drawn.find(key)),
 			net: (node) => nets.find(node),
 			piece: (node) => wired.find(node),
-			spots: spots, leads: leads, jumpers: jumpers, segments: segments, terminals: terminals, ground: this.#ground(leads, drawn, pins), missing: missing, drawn_missing: drawn_missing
+			spots: spots, leads: leads, jumpers: jumpers, segments: segments, terminals: terminals, ground: this.#ground(leads, drawn, pins), missing: missing, drawn_missing: drawn_missing, tray: tray,
+			// Worked out when the view asks for them first, as nothing else needs them.
+			get lines() {
+				if (!lines) lines = lay();
+				return lines;
+			}
 		};
 	}
 
@@ -1033,37 +1055,41 @@ class Breadboard {
 		return [right, down];
 	}
 
-	// Where the end of a box's lead hangs when it is in no hole: two holes out from the box.
+	// Where the end of a box's lead hangs when it is in no hole: two holes out from the box, at the height of a hole.
 	static #hanging(part, x, y, lead) {
 		const entry = Packages.of(part);
 		const form = Packages.form(part);
 		const width = form.width / Packages.pitch;
 		const height = form.height / Packages.pitch;
-		if (entry.look === "nine") return [x + width + 2, y + height / 2 + (lead ? 2.5 : -2.5)];
-		if (entry.kind === "battery") return [lead ? x - 2 : x + width + 2, y + height / 2];
+		if (entry.look === "nine") return [x + width + 2, y + Math.round(height / 2 + (lead ? 2.5 : -2.5))];
+		if (entry.kind === "battery") return [lead ? x - 2 : x + width + 2, y + Math.round(height / 2)];
 		return [x + width * (lead + 1) / (entry.leads.length + 1), y - 2];
 	}
 
-	// A part in the tray, as a spot: laid out from x, y as it would be placed there, with nothing in a hole.
-	static #in_tray(part, x, y) {
-		const entry = Packages.of(part);
-		const tips = [];
-		const loose = [];
-		if (entry.mount === "rigid") return { x: x, y: y, rotation: 0, tips: Packages.pins(part, x, y, 0), placed: false, loose: [] };
-		for (let lead = 0; lead < entry.leads.length; lead++) {
-			loose.push(true);
-			tips.push(entry.mount === "box" ? this.#hanging(part, x, y, lead) : [x + lead * Packages.span(part), y]);
-		}
-		return { x: x, y: y, rotation: 0, tips: tips, placed: false, loose: loose };
+	// The parts with a place, as spots, and those that wait for one: { spots: Map(part id -> spot), waiting }.
+	static #placed(document) {
+		const spots = new Map();
+		const waiting = [];
+		for (const part of document.parts)
+			if (part.place) spots.set(part.id, this.spot(part));
+			else if (!Parts.types[part.type].marker) waiting.push(part);
+		return { spots: spots, waiting: waiting };
 	}
 
-	// The room a part takes in the tray, from the place it is laid out at: { left, top, width, height }.
-	static #cell(part) {
-		const box = this.bounds(part, this.#in_tray(part, 0, 0));
-		return { left: Math.floor(box.left), top: Math.floor(box.top), width: Math.ceil(box.right) - Math.floor(box.left), height: Math.ceil(box.bottom) - Math.floor(box.top) };
+	// The placed parts and the jumpers that are not where they were in a wiring, a Set of ids. spots: the placed ones' now.
+	static #moved(document, spots, before) {
+		const moved = new Set();
+		const where = new Map();
+		for (const { id, lead, from, to } of before.segments)
+			if (lead === null) where.set(id, JSON.stringify([from, to]));
+		for (const { id, from, to } of document.jumpers)
+			if (where.get(id) !== JSON.stringify([from, to])) moved.add(id);
+		for (const [id, { tips }] of spots)
+			if (!before.spots.has(id) || JSON.stringify(before.spots.get(id).tips) !== JSON.stringify(tips)) moved.add(id);
+		return moved;
 	}
 
-	// The area of the boards and everything placed, in whole holes, for the tray to lie under: a BB830's width at least.
+	// The area of the boards and everything placed, in whole holes, for the tray to lie under: a BB830's width at least; null when nothing is.
 	static #area(document, spots) {
 		const area = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
 		const take = (box) => {
@@ -1079,25 +1105,169 @@ class Breadboard {
 			take({ left: jumper.from[0], top: jumper.from[1], right: jumper.from[0], bottom: jumper.from[1] });
 			take({ left: jumper.to[0], top: jumper.to[1], right: jumper.to[0], bottom: jumper.to[1] });
 		}
-		if (area.left === Infinity) return { left: 0, top: 0, right: 64, bottom: -this.#tray_gap };
+		if (area.left === Infinity) return null;
 		const left = Math.floor(area.left);
 		return { left: left, top: Math.floor(area.top), right: Math.max(Math.ceil(area.right), left + 64), bottom: Math.ceil(area.bottom) };
 	}
 
 	/*
+		The dashed lines of the breadboard as wiring has them: { missing, tray, lay }, lay() giving its lines. given: { points; net, piece: what names the net of a node, and its piece on the boards; waiting: the parts in the tray; spots; moved: the
+		ids of what is dragged; area; before }.
+		The lane that joins what waits of a net is one piece of it, as far from a point on the boards as the tray is under that.
+	*/
+	static #lines(document, drawn, { points, net, piece, waiting, spots, moved, area, before }) {
+		const names = this.#names(document, drawn, net);
+		const pin = (part, terminal) => "pin:" + part.id + ':' + terminal;
+		// How many pins and points are on each net, and the nets that parts wait on.
+		const counts = new Map();
+		const tray_nets = new Set();
+		for (const { node } of points) counts.set(net(node), (counts.get(net(node)) || 0) + 1);
+		for (const part of waiting)
+			for (const terminal of new Set(Packages.of(part).leads)) {
+				if (terminal === null) continue;
+				const name = net(pin(part, terminal));
+				counts.set(name, (counts.get(name) || 0) + 1);
+				tray_nets.add(name);
+			}
+		const missing = [];
+		// Where a line to a point can end: in the free holes of its strip, as a jumper would. One to something that is dragged goes straight to that instead, and all the others stay as they are.
+		const nodes = new Map();
+		const dragged = new Set();
+		const used = new Set();
+		const still = new Map();
+		for (const { node, at, moved: with_it } of points) {
+			nodes.set(at, node);
+			if (with_it) dragged.add(at);
+			else used.add(Circuit.key(at[0], at[1]));
+		}
+		for (const [id, spot] of spots) {
+			if (moved.has(id)) continue;
+			still.set(id, spot);
+			for (const [x, y] of spot.tips) used.add(Circuit.key(x, y));
+		}
+		const free_of = this.free_holes(document, still, used);
+		const free = new Map();
+		const places_of = (at) => {
+			const node = nodes.get(at);
+			if (!node.startsWith("strip:")) return [at];
+			if (!free.has(node)) free.set(node, free_of(node.slice(6)));
+			return free.get(node).length ? free.get(node) : [at];
+		};
+		// A line from the tray to a piece on the boards ends where that is lowest. begins: for each of those places, the point of the piece on its strip.
+		const ends = new Map();
+		const begins = new Map();
+		const pulled = [];
+		for (const line of this.#dashed(points, (point) => net(point.node), (point) => piece(point.node), { nets: tray_nets, top: Tray.top(area) })) {
+			if (!line.piece) {
+				missing.push(line);
+				continue;
+			}
+			let lowest = [];
+			for (const { at } of line.piece)
+				for (const place of dragged.has(at) ? [] : places_of(at)) {
+					if (lowest.length && place[1] < lowest[0][1]) continue;
+					if (lowest.length && place[1] > lowest[0][1]) lowest = [];
+					if (!lowest.includes(place)) lowest.push(place);
+					if (!begins.has(place) || Math.abs(begins.get(place)[0] - place[0]) > Math.abs(at[0] - place[0])) begins.set(place, at);
+				}
+			if (!lowest.length) pulled.push({ net: line.net, at: line.piece[0].at });
+			else if (ends.has(line.net)) ends.get(line.net).push(lowest);
+			else ends.set(line.net, [lowest]);
+		}
+		const on_boards = missing.slice();
+		const given = { document: document, area: area, ends: ends, names: names, net: (part, terminal) => {
+			const name = net(pin(part, terminal));
+			return counts.get(name) > 1 ? name : null;
+		} };
+		const tray = !waiting.length ? null : (before && before.tray ? Tray.keep(before.tray, waiting, given) : null) || Tray.lay(waiting, given);
+		const joined = new Map();
+		for (const join of tray ? tray.joins : []) {
+			joined.set(join.net, join.pins);
+			for (const [index, { part, terminal, at }] of join.pins.entries()) {
+				if (!index) continue;
+				const last = join.pins[index - 1];
+				missing.push({ net: join.net, a: pin(last.part, last.terminal), b: pin(part, terminal), from: last.at, to: at });
+			}
+			const [{ part, terminal, at }] = join.pins;
+			for (const end of join.ends) missing.push({ net: join.net, a: nodes.get(begins.get(end)), b: pin(part, terminal), from: begins.get(end), to: at });
+		}
+		for (const { net: name, at } of pulled) {
+			let nearest = null;
+			for (const other of joined.get(name)) {
+				const distance = Math.hypot(other.at[0] - at[0], other.at[1] - at[1]);
+				if (!nearest || distance < nearest.distance) nearest = { pin: other, distance: distance };
+			}
+			const line = { net: name, a: nodes.get(at), b: pin(nearest.pin.part, nearest.pin.terminal), from: at, to: nearest.pin.at };
+			missing.push(line);
+			on_boards.push(line);
+		}
+		return { missing: missing, tray: tray, lay: () => {
+			const taken = [];
+			for (const { id, from, to } of document.jumpers)
+				if (!moved.has(id)) taken.push({ net: null, path: [from, to] });
+			for (const { net: name, paths } of tray ? tray.lines : [])
+				for (const path of paths) taken.push({ net: name, path: path });
+			const straight = [];
+			const across = [];
+			for (const { net: name, a, b, from, to } of on_boards) {
+				if (dragged.has(from) || dragged.has(to)) {
+					straight.push({ net: name, path: [from, to] });
+					continue;
+				}
+				// A strip's name stays as the circuit changes; where a line ends that ends in none is a part of what it is.
+				const key = [];
+				for (const [node, at] of [[a, from], [b, to]]) key.push(node.startsWith("strip:") ? node : node + ' ' + Circuit.key(at[0], at[1]));
+				across.push({ key: key.sort().join(' '), net: name, starts: places_of(from), ends: places_of(to) });
+			}
+			const lines = tray ? tray.lines.slice() : [];
+			const add = (name, path, dots) => lines.push({ net: name, name: names.get(name) || null, paths: [path], dots: dots, rooms: [] });
+			for (const { net: name, path } of straight) add(name, path, []);
+			for (const [index, path] of Ways.lay(document, across, taken, still).entries()) add(across[index].net, path, [path[0], path[path.length - 1]]);
+			return lines;
+		} };
+	}
+
+	/*
+		What the dashed lines of each net are called, Map(net -> name): as the circuit names it, or "Ground"; and one that it does not name by the pin of a block on it, "X1.Q", as messages do (Circuit.js), since the wires of a
+		block's box all look alike. net: what gives the net of a node.
+	*/
+	static #names(document, drawn, net) {
+		const names = new Map();
+		const own = new Set();
+		for (const part of document.parts) own.add(part.id);
+		for (const { part, key } of drawn.terminals) {
+			const name = part.type === "ground" ? "Ground" : Parts.net_name(part);
+			const root = net(drawn.find(key));
+			if (name !== null && own.has(part.id) && !names.has(root)) names.set(root, name);
+		}
+		for (const part of document.parts) {
+			if (!Blocks.is(part)) continue;
+			for (const [index, pin] of Parts.pin_names(part).entries()) {
+				const root = net("pin:" + part.id + ':' + index);
+				if (!names.has(root)) names.set(root, part.id + '.' + pin);
+			}
+		}
+		return names;
+	}
+
+	/*
 		The dashed lines between points: for each net, the shortest lines that join its pieces into one (Prim's method: from the pieces
 		joined so far, the nearest point of another piece, again and again). net and piece give a point's; a line is { net, a, b, from, to }.
+		tray: { nets, top }, the nets that have a lane in the tray, which begins at that height, or null: a line to a lane is { net, piece }, the points of the piece that it joins.
 	*/
-	static #dashed(points, net, piece) {
+	static #dashed(points, net, piece, tray = null) {
 		const by_net = new Map();
-		for (const point of points) {
-			const root = net(point);
+		const add = (root, own, point) => {
 			if (!by_net.has(root)) by_net.set(root, new Map());
 			const pieces = by_net.get(root);
-			const own = piece(point);
 			if (!pieces.has(own)) pieces.set(own, []);
 			pieces.get(own).push(point);
-		}
+		};
+		const lane = { at: null };
+		for (const point of points) add(net(point), piece(point), point);
+		if (tray)
+			for (const root of tray.nets) add(root, lane, lane);
+		const distance_of = (from, to) => from !== lane && to !== lane ? Math.hypot(to.at[0] - from.at[0], to.at[1] - from.at[1]) : tray.top - (from === lane ? to : from).at[1];
 		const lines = [];
 		for (const [root, pieces] of by_net) {
 			if (pieces.size < 2) continue;
@@ -1113,7 +1283,7 @@ class Breadboard {
 				for (const [own, entry] of waiting) {
 					for (const from of joined) {
 						for (const to of entry.list) {
-							const distance = Math.hypot(to.at[0] - from.at[0], to.at[1] - from.at[1]);
+							const distance = distance_of(from, to);
 							if (distance >= entry.distance) continue;
 							entry.distance = distance;
 							entry.from = from;
@@ -1122,9 +1292,10 @@ class Breadboard {
 					}
 					if (!nearest || entry.distance < waiting.get(nearest).distance) nearest = own;
 				}
-				const entry = waiting.get(nearest);
-				lines.push({ net: root, a: entry.from.node, b: entry.to.node, from: entry.from.at, to: entry.to.at });
-				joined = entry.list;
+				const { list, from, to } = waiting.get(nearest);
+				if (from !== lane && to !== lane) lines.push({ net: root, a: from.node, b: to.node, from: from.at, to: to.at });
+				else lines.push({ net: root, piece: pieces.get(piece(from === lane ? to : from)) });
+				joined = list;
 				waiting.delete(nearest);
 			}
 		}

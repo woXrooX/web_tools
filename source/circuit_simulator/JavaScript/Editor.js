@@ -469,6 +469,7 @@ class Editor {
 	static select(ids) {
 		this.selection = new Set(ids);
 		this.#leg = null;
+		Builder.forget_line();
 		this.show_cursor();
 		App.selection_changed();
 	}
@@ -777,6 +778,7 @@ class Editor {
 	static #operate(event, point) {
 		const world = Board.to_world(point);
 		const part = Board.part_at(App.document, world);
+		Builder.forget_line();
 		if (this.selection.size) this.select([]);
 		if (part && Parts.toggles(part)) {
 			this.flip(part);
@@ -787,6 +789,7 @@ class Editor {
 	}
 
 	static #start_action(event, point) {
+		Builder.forget_line();
 		// A press takes over from the keyboard.
 		if (this.#key_cursor) {
 			this.#key_cursor = null;

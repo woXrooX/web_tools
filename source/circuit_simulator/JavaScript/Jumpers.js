@@ -153,19 +153,6 @@ class Jumpers {
 		for (const { holes } of wiring.jumpers)
 			for (const hole of holes)
 				if (hole) used.add(Circuit.key(hole.x, hole.y));
-		const bodies = [];
-		for (const part of document.parts) {
-			const spot = wiring.spots.get(part.id);
-			if (spot && spot.placed && Packages.of(part).mount !== "flag") bodies.push(Breadboard.body_box(part, spot));
-		}
-		return (strip) => {
-			const holes = [];
-			for (const [x, y] of Breadboard.strip_holes(document, strip)) {
-				let covered = used.has(Circuit.key(x, y));
-				for (const { left, top, right, bottom } of bodies) covered = covered || (x > left && x < right && y > top && y < bottom);
-				if (!covered) holes.push([x, y]);
-			}
-			return holes;
-		};
+		return Breadboard.free_holes(document, wiring.spots, used);
 	}
 }
