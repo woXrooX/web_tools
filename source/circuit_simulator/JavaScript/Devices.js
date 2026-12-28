@@ -280,7 +280,7 @@ class Capacitor {
 		const [from, to] = this.nodes;
 		this.bank = engine.bank(Capacitor);
 		this.place = this.bank.add(this);
-		this.state = engine.add_state();
+		this.state = engine.add_state([engine.row(from), engine.row(to)]);
 		const { numbers, wholes } = this.bank;
 		numbers.capacitance[this.place] = this.#element.capacitance;
 		wholes.from[this.place] = engine.place_of(from);
@@ -349,7 +349,7 @@ class Inductor {
 
 	setup(engine) {
 		this.branch = engine.add_branch();
-		this.state = engine.add_state("flux");
+		this.state = engine.add_state([this.branch, -1], "flux");
 		const a = engine.row(this.nodes[0]);
 		const b = engine.row(this.nodes[1]);
 		engine.reserve(a, this.branch);
@@ -385,15 +385,13 @@ class Inductor {
 			return;
 		}
 		if (engine.mode === "dc") return;
-		// Branch equation: v_a - v_b - v_L(i) = 0, with v_L linearized as R i + (v_L0 - R i0), and one more R i for each current that shares its flux.
-		let constant = engine.state0[this.state + 1] - resistance * current;
+		/*
+			Branch equation: v_a - v_b - v_L = 0, with v_L = R i, one more R i for each current that shares its flux, and what the time points before give. A winding at rest may have the flux of amperes in another one, of webers, and over a step of
+			picoseconds the last digit of that is more than its own voltage: so what is known must be the same in every iteration.
+		*/
 		engine.stamp(j, j, -resistance);
-		for (const { inductor, mutual } of this.#coupled) {
-			const shared = engine.companion(mutual.inductance);
-			engine.stamp(j, inductor.branch, -shared);
-			constant -= shared * engine.solution[inductor.branch];
-		}
-		engine.stamp_rhs(j, constant);
+		for (const { inductor, mutual } of this.#coupled) engine.stamp(j, inductor.branch, -engine.companion(mutual.inductance));
+		engine.stamp_rhs(j, engine.carried(this.state));
 	}
 
 	/*
@@ -1160,7 +1158,7 @@ class Coil {
 
 	setup(engine) {
 		this.branch = engine.add_branch();
-		this.state = engine.add_state("flux");
+		this.state = engine.add_state([this.branch, -1], "flux");
 		const a = engine.row(this.nodes[0]);
 		const b = engine.row(this.nodes[1]);
 		engine.reserve(a, this.branch);
@@ -1506,9 +1504,10 @@ class Diode {
 			}
 			else {
 				if (voltage >= -3 * emission) {
-					const exponential = Math.exp(voltage / emission);
-					current = saturation * (exponential - 1);
-					conductance = saturation * exponential / emission;
+					// The exponential less 1, with all its digits near 0 V, where the 1 would take them (expm1). The charge that goes with the current needs them, and so does the depletion charge below.
+					const grown = Math.expm1(voltage / emission);
+					current = saturation * grown;
+					conductance = saturation * (1 + grown) / emission;
 					// High-level injection past the knee IKF, as ngspice-47 has it: I / (1 + √(I / IKF)). PSpice divides by √(1 + I / IKF), the same far past the knee.
 					if (knee > 0 && current > 1e-18) {
 						const past = Math.sqrt(current / knee);
@@ -1532,10 +1531,10 @@ class Diode {
 
 				// Junction charge: depletion (CJO, VJ, M, FC, at its temperature) plus diffusion (TT times the junction current), as in dioload.c.
 				if (voltage < depletion_limit) {
-					const arg = 1 - voltage / potential;
-					const sarg = Math.exp(-grading * Math.log(arg));
-					charge = potential * junction * (1 - arg * sarg) / (1 - grading);
-					capacitance = junction * sarg;
+					// VJ CJO (1 - (1 - V / VJ)^(1 - M)) / (1 - M), and its slope CJO / (1 - V / VJ)^M.
+					const grown = Math.expm1((1 - grading) * Math.log1p(-voltage / potential));
+					charge = -potential * junction * grown / (1 - grading);
+					capacitance = junction * (1 + grown) / (1 - voltage / potential);
 				}
 				else {
 					const scale = junction / card.f2;
@@ -1621,7 +1620,7 @@ class Diode {
 		this.prime = rs > 0 ? engine.add_node("junction") : anode;
 		this.#series = rs > 0 ? 1 / rs : 0;
 		const { inner, cathode: cathodes, state, term } = this.bank.wholes;
-		state[this.place] = engine.add_state();
+		state[this.place] = engine.add_state([engine.row(this.prime), engine.row(cathode)]);
 		this.temperature_update(engine);
 		if (rs > 0 && rs < Diode.#least_series) {
 			this.#branch = engine.add_branch("series resistance");
@@ -2021,8 +2020,8 @@ class Bjt {
 	static #gap = { zero: 1.16, alpha: 7.02e-4, beta: 1108, reference: 1.1150877 };
 	static #capacitance_slope = 4e-4;
 
-	// How many numbers each keeps of its last full evaluation, for the option bypass: the voltages of its junctions and of the base outside RB, CC and CB, the slopes gpi, gmu, go and gm, gx, and each charge with its capacitances.
-	static #kept = 17;
+	// How many numbers each keeps of its last full evaluation, for the option bypass: the voltages of its junctions and of the base outside RB, its three currents, the slopes gpi, gmu, go and gm, gx, and each charge with its capacitances.
+	static #kept = 18;
 
 	static #none = [];
 	// Where #junction and #depletion put what they find: a current or a charge, and its slope.
@@ -2120,9 +2119,13 @@ class Bjt {
 				}
 			}
 
-			// What the voltages make of it: the currents and their slopes, and the charges with their capacitances, cross what the base-emitter charge has of the base-collector voltage.
-			let cc;
-			let cb;
+			/*
+				What the voltages make of it: the current from the collector to the emitter, through, and the two parts of the base's, each through its junction, and their slopes; and the charges with their capacitances, cross what the base-emitter
+				charge has of the base-collector voltage.
+			*/
+			let through;
+			let to_emitter;
+			let to_collector;
 			let gpi;
 			let gmu;
 			let go;
@@ -2139,20 +2142,21 @@ class Bjt {
 				followed++;
 				const moved_be = vbe - tangents[own];
 				const moved_bc = vbc - tangents[own + 1];
-				gpi = tangents[own + 5];
-				gmu = tangents[own + 6];
-				go = tangents[own + 7];
-				gm = tangents[own + 8];
-				gx = tangents[own + 9];
-				capacitance_be = tangents[own + 11];
-				cross = tangents[own + 12];
-				capacitance_bc = tangents[own + 14];
-				capacitance_bx = tangents[own + 16];
-				cc = tangents[own + 3] + (gm + go) * moved_be - (go + gmu) * moved_bc;
-				cb = tangents[own + 4] + gpi * moved_be + gmu * moved_bc;
-				state0[slot] = tangents[own + 10] + capacitance_be * moved_be + cross * moved_bc;
-				state0[slot + 2] = tangents[own + 13] + capacitance_bc * moved_bc;
-				state0[slot + 4] = tangents[own + 15] + capacitance_bx * (vbx - tangents[own + 2]);
+				gpi = tangents[own + 6];
+				gmu = tangents[own + 7];
+				go = tangents[own + 8];
+				gm = tangents[own + 9];
+				gx = tangents[own + 10];
+				capacitance_be = tangents[own + 12];
+				cross = tangents[own + 13];
+				capacitance_bc = tangents[own + 15];
+				capacitance_bx = tangents[own + 17];
+				through = tangents[own + 3] + (gm + go) * moved_be - go * moved_bc;
+				to_emitter = tangents[own + 4] + gpi * moved_be;
+				to_collector = tangents[own + 5] + gmu * moved_bc;
+				state0[slot] = tangents[own + 11] + capacitance_be * moved_be + cross * moved_bc;
+				state0[slot + 2] = tangents[own + 14] + capacitance_bc * moved_bc;
+				state0[slot + 4] = tangents[own + 16] + capacitance_bx * (vbx - tangents[own + 2]);
 			}
 			else {
 				// The junctions' ideal and leakage currents.
@@ -2185,13 +2189,14 @@ class Bjt {
 					dqbdvc = q1 * (qb * early_f + roll_r * gbc * slope);
 				}
 
-				// The collector's and the base's currents, and their slopes.
-				cc = (cbe - cbc) / qb - cbc / beta_r - cbcn;
-				cb = cbe / beta_f + cben + cbc / beta_r + cbcn;
+				// The currents, and their slopes.
+				through = (cbe - cbc) / qb;
+				to_emitter = cbe / beta_f + cben;
+				to_collector = cbc / beta_r + cbcn;
 				if (card.rb > 0) {
 					let resistance = card.rbm + (card.rb - card.rbm) / qb;
 					if (card.irb > 0) {
-						const ratio = Math.max(cb / card.irb, 1e-9);
+						const ratio = Math.max((to_emitter + to_collector) / card.irb, 1e-9);
 						const z = (-1 + Math.sqrt(1 + 14.59025 * ratio)) / 2.4317 / Math.sqrt(ratio);
 						const tangent = Math.tan(z);
 						resistance = card.rbm + 3 * (card.rb - card.rbm) * (tangent - z) / z / tangent / tangent;
@@ -2237,34 +2242,33 @@ class Bjt {
 				state0[slot + 4] = found[0];
 				capacitance_bx = found[1];
 				if (tangents !== null) {
-					const numbers = [vbe, vbc, vbx, cc, cb, gpi, gmu, go, gm, gx, state0[slot], capacitance_be, cross, state0[slot + 2], capacitance_bc, state0[slot + 4], capacitance_bx];
+					const numbers = [vbe, vbc, vbx, through, to_emitter, to_collector, gpi, gmu, go, gm, gx, state0[slot], capacitance_be, cross, state0[slot + 2], capacitance_bc, state0[slot + 4], capacitance_bx];
 					for (let index = 0; index < Bjt.#kept; index++) tangents[own + index] = numbers[index];
 				}
 				if (notes !== null) {
-					// How much of the base's current goes through each junction, and which end is the emitter now.
-					const [to_emitter, to_collector] = [cbe / beta_f + cben, cbc / beta_r + cbcn];
 					const { model } = devices[place];
-					told = { state: Bjt.region(cbe, cbc, to_emitter, to_collector), type: model.type, asked: asked, vbe: vbe, vbc: vbc, collector: cc, base: cb, to_emitter: to_emitter, to_collector: to_collector, forward: cbe, reverse: cbc, share: qb, saturation: saturation, thermal: thermal, nf: model.nf, nr: model.nr, beta_f: beta_f, beta_r: beta_r, gm: gm, go: go, gpi: gpi, gmu: gmu };
+					told = { state: Bjt.region(cbe, cbc, to_emitter, to_collector), type: model.type, asked: asked, vbe: vbe, vbc: vbc, collector: through - to_collector, base: to_emitter + to_collector, to_emitter: to_emitter, to_collector: to_collector, forward: cbe, reverse: cbc, share: qb, saturation: saturation, thermal: thermal, nf: model.nf, nr: model.nr, beta_f: beta_f, beta_r: beta_r, gm: gm, go: go, gpi: gpi, gmu: gmu };
 				}
 			}
-			const steady_c = cc;
-			const steady_b = cb;
+			const steady_c = through - to_collector;
+			const steady_b = to_emitter + to_collector;
 			let geqbx = 0;
 			let cqbx = 0;
 			let geqcb = 0;
 			if (moving) {
-				gpi += engine.integrate(slot, capacitance_be);
+				gpi += engine.integrate(slot, capacitance_be, Math.abs(capacitance_be) + Math.abs(cross));
 				// The same formula's slope for the part of the charge that follows the base-collector voltage (CKTag[0]).
 				geqcb = engine.companion(cross);
-				cb += state0[slot + 1];
+				to_emitter += state0[slot + 1];
 				gmu += engine.integrate(slot + 2, capacitance_bc);
-				cb += state0[slot + 3];
-				cc -= state0[slot + 3];
+				to_collector += state0[slot + 3];
 				geqbx = engine.integrate(slot + 4, capacitance_bx);
 				cqbx = state0[slot + 5];
 			}
 
-			// Convergence, as bjtconv.c: the currents here against what the last solve assumed.
+			// Convergence, as bjtconv.c: the collector's and the base's currents here against what the last solve assumed.
+			const cc = through - to_collector;
+			const cb = to_emitter + to_collector;
 			const moved_be = vbe - before_vbe;
 			const moved_bc = vbc - before_vbc;
 			const predicted_c = at_cc[place] + (at_gm[place] + at_go[place]) * moved_be - (at_go[place] + at_gmu[place]) * moved_bc;
@@ -2284,20 +2288,16 @@ class Bjt {
 			const first = term[place];
 			terms[first] = geqbx;
 			terms[first + 1] = sign * (cqbx - geqbx * vbx);
-			terms[first + 2] = gmu + go;
-			terms[first + 3] = gpi + gmu + geqcb;
-			terms[first + 4] = gpi + gm + go;
-			terms[first + 5] = gm - gmu;
+			terms[first + 2] = gmu;
+			terms[first + 3] = sign * (to_collector - gmu * vbc);
+			terms[first + 4] = go;
+			terms[first + 5] = gm;
 			terms[first + 6] = -gm - go;
-			terms[first + 7] = -gmu - geqcb;
-			terms[first + 8] = -gpi;
-			terms[first + 9] = geqcb - go;
-			terms[first + 10] = -gpi - gm - geqcb;
-			const ceqbe = sign * (cc + cb - vbe * (gm + go + gpi) + vbc * (go - geqcb));
-			const ceqbc = sign * (-cc + vbe * (gm + go) - vbc * (gmu + go));
-			terms[first + 11] = ceqbc;
-			terms[first + 12] = -ceqbe - ceqbc;
-			terms[first + 13] = ceqbe;
+			terms[first + 7] = sign * (through - vbe * (gm + go) + vbc * go);
+			terms[first + 8] = -geqcb;
+			terms[first + 9] = gpi + geqcb;
+			terms[first + 10] = -gpi;
+			terms[first + 11] = sign * (to_emitter - vbe * gpi - vbc * geqcb);
 		}
 		engine.stats.evaluations += count;
 		engine.stats.tangents += followed;
@@ -2311,9 +2311,9 @@ class Bjt {
 		if (!Bank.near(vbe, tangents[own], reltol, vntol) || !Bank.near(vbc, tangents[own + 1], reltol, vntol) || !Bank.near(vbx, tangents[own + 2], reltol, vntol)) return false;
 		const moved_be = vbe - tangents[own];
 		const moved_bc = vbc - tangents[own + 1];
-		const cc = tangents[own + 3];
-		const cb = tangents[own + 4];
-		const [gpi, gmu, go, gm] = [tangents[own + 5], tangents[own + 6], tangents[own + 7], tangents[own + 8]];
+		const cc = tangents[own + 3] - tangents[own + 5];
+		const cb = tangents[own + 4] + tangents[own + 5];
+		const [gpi, gmu, go, gm] = [tangents[own + 6], tangents[own + 7], tangents[own + 8], tangents[own + 9]];
 		return Bank.near(cc + (gm + go) * moved_be - (go + gmu) * moved_bc, cc, reltol, abstol) && Bank.near(cb + gpi * moved_be + gmu * moved_bc, cb, reltol, abstol);
 	}
 
@@ -2325,9 +2325,9 @@ class Bjt {
 			found[1] = 0;
 		}
 		else if (voltage >= -3 * emission) {
-			const exponential = Math.exp(voltage / emission);
-			found[0] = saturation * (exponential - 1);
-			found[1] = saturation * exponential / emission;
+			const grown = Math.expm1(voltage / emission);
+			found[0] = saturation * grown;
+			found[1] = saturation * (1 + grown) / emission;
 		}
 		else {
 			const ratio = Math.pow(3 * emission / (voltage * Math.E), 3);
@@ -2340,10 +2340,9 @@ class Bjt {
 	static #depletion(voltage, { capacitance, potential, grading, limit, f1, f2, f3 }) {
 		const found = Bjt.#found;
 		if (voltage < limit) {
-			const arg = 1 - voltage / potential;
-			const sarg = Math.exp(-grading * Math.log(arg));
-			found[0] = potential * capacitance * (1 - arg * sarg) / (1 - grading);
-			found[1] = capacitance * sarg;
+			const grown = Math.expm1((1 - grading) * Math.log1p(-voltage / potential));
+			found[0] = -potential * capacitance * grown / (1 - grading);
+			found[1] = capacitance * (1 + grown) / (1 - voltage / potential);
 			return;
 		}
 		const scale = capacitance / f2;
@@ -2396,9 +2395,10 @@ class Bjt {
 		this.#collector = rc > 0 ? engine.add_node("inner collector") : collector;
 		this.#base = rb > 0 ? engine.add_node("inner base") : base;
 		this.#emitter = re > 0 ? engine.add_node("inner emitter") : emitter;
-		this.#state = engine.add_state();
-		engine.add_state();
-		engine.add_state();
+		const [c, b, e] = [engine.row(this.#collector), engine.row(this.#base), engine.row(this.#emitter)];
+		this.#state = engine.add_state([b, e, c]);
+		engine.add_state([b, c]);
+		engine.add_state([engine.row(base), c]);
 		this.temperature_update(engine);
 		const { numbers, wholes } = this.bank;
 		numbers.sign[this.place] = this.#sign;
@@ -2412,9 +2412,16 @@ class Bjt {
 		if (re > 0) engine.add_conductance(emitter, this.#emitter, 1 / re);
 		wholes.term[this.place] = engine.add_conductance(base, this.#collector);
 		engine.add_current(base, this.#collector);
-		const [c, b, e] = [engine.row(this.#collector), engine.row(this.#base), engine.row(this.#emitter)];
-		for (const [row, column] of [[c, c], [b, b], [e, e], [c, b], [c, e], [b, c], [b, e], [e, c], [e, b]]) engine.add_entry(row, column);
-		for (const row of [c, b, e]) engine.add_source(row);
+		/*
+			Each current between its own two ends, into the one what goes out of the other: so all of them add up to nothing to the last digit, and none is in a third end's equation. The charge of a saturated collector's junction can be a million times
+			that of the emitter's, and in a short step its last digit is more than all that the emitter carries.
+		*/
+		engine.add_conductance(this.#base, this.#collector);
+		engine.add_current(this.#base, this.#collector);
+		for (const from of [this.#collector, this.#base]) {
+			for (const node of [this.#collector, this.#base, this.#emitter]) engine.add_flow(from, this.#emitter, node);
+			engine.add_current(from, this.#emitter);
+		}
 	}
 
 	// The model at its temperature, as ngspice-47's BJTtemp computes it (bjttemp.c). The engine calls it when the circuit's temperature changes.
@@ -2992,10 +2999,10 @@ class Mosfet {
 				}
 				continue;
 			}
-			const rate = engine.integrate(at, 1);
 			const by_gate = inner[3 + 3 * place];
 			const by_drain = inner[4 + 3 * place];
 			const by_bulk = inner[5 + 3 * place];
+			const rate = engine.integrate(at, 1, Math.abs(by_gate) + Math.abs(by_drain) + Math.abs(by_bulk));
 			Mosfet.#spread(terms, from, forward, rate * by_gate, rate * by_drain, rate * by_bulk);
 			terms[from + 6] = sign * (state0[at + 1] - rate * (by_gate * from_gate + by_drain * across + by_bulk * from_bulk));
 		}
@@ -3025,9 +3032,9 @@ class Mosfet {
 			found[1] = gmin;
 			return;
 		}
-		const exponential = Math.exp(Math.min(709, voltage / thermal));
-		found[0] = saturation * (exponential - 1) + gmin * voltage;
-		found[1] = saturation * exponential / thermal + gmin;
+		const grown = Math.expm1(Math.min(709, voltage / thermal));
+		found[0] = saturation * grown + gmin * voltage;
+		found[1] = saturation * (1 + grown) / thermal + gmin;
 	}
 
 	// A bulk junction's depletion charge and capacitance (mos1load.c), into #found.
@@ -3039,10 +3046,9 @@ class Mosfet {
 			return;
 		}
 		if (voltage < limit) {
-			const arg = 1 - voltage / potential;
-			const sarg = Math.exp(-grading * Math.log(arg));
-			found[0] = potential * capacitance * (1 - arg * sarg) / (1 - grading);
-			found[1] = capacitance * sarg;
+			const grown = Math.expm1((1 - grading) * Math.log1p(-voltage / potential));
+			found[0] = -potential * capacitance * grown / (1 - grading);
+			found[1] = capacitance * (1 + grown) / (1 - voltage / potential);
 			return;
 		}
 		const scale = capacitance / f2;
@@ -3092,12 +3098,14 @@ class Mosfet {
 		this.#drain = rd > 0 ? engine.add_node("inner drain") : drain;
 		this.#source = rs > 0 ? engine.add_node("inner source") : source;
 		const { numbers, wholes } = this.bank;
-		wholes.state[this.place] = engine.add_state();
-		engine.add_state();
+		const [d, g, s, b] = [engine.row(this.#drain), engine.row(gate), engine.row(this.#source), engine.row(bulk)];
+		wholes.state[this.place] = engine.add_state([b, d]);
+		engine.add_state([b, s]);
 		if (tox || cgso || cgdo || cgbo) {
-			this.#state_gate = engine.add_state();
-			engine.add_state();
-			engine.add_state();
+			// The gate's charges, as #charge has them: into the gate, the drain and the bulk, each out of the source.
+			this.#state_gate = engine.add_state([g, s, d, b]);
+			engine.add_state([d, s, g, b]);
+			engine.add_state([b, s, g, d]);
 		}
 		this.temperature_update(engine);
 		numbers.sign[this.place] = this.#sign;
@@ -3117,7 +3125,7 @@ class Mosfet {
 			for (const node of [gate, this.#drain, bulk, this.#source, bulk, this.#drain]) engine.add_flow(from, this.#source, node);
 			engine.add_current(from, this.#source);
 		}
-		const inner = [engine.row(this.#drain), engine.row(gate), engine.row(this.#source), engine.row(bulk)];
+		const inner = [d, g, s, b];
 		for (const from of inner)
 			for (const to of inner) engine.reserve(from, to);
 	}

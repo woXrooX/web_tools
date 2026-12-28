@@ -96,7 +96,7 @@ const circuits = [
 
 /*
 	SPICE netlists as others write them, with what the reader takes (Spice.js): each source's waveform, areas and M, temperatures, a MOSFET's own bulk, a switch, parameters, subcircuits in subcircuits,
-	controlled sources of every form. nets: what is compared.
+	controlled sources of every form. nets: what is compared. jumps: those of them that jump at a moment which no breakpoint marks, so that a run has it somewhere in one of its steps.
 */
 const texts = [
 	{
@@ -182,7 +182,7 @@ C3 RC 0 50p M=4
 `
 	},
 	{
-		id: "hierarchy", to: 0.002, steps: 1000, nets: ["IN", "OUT", "SUM", "GAIN", "CUR", "TRANS", "LOG", "SW", "SEC", "HELD"],
+		id: "hierarchy", to: 0.002, steps: 1000, nets: ["IN", "OUT", "SUM", "GAIN", "CUR", "TRANS", "LOG", "SW", "SEC", "HELD"], jumps: ["LOG"],
 		text: `Subcircuits in subcircuits with parameters, controlled sources of every kind, a switch, coupled coils and .ic
 .param r0=1k tau={r0*100n} k='2*3'
 .subckt FILTER IN OUT PARAMS: R=1k C=100n
@@ -751,7 +751,11 @@ function tests(lookup) {
 						checks.push(check(entry.id, false, run.problem, "a run"));
 						continue;
 					}
-					for (const [index, net] of entry.nets.entries()) checks.push(curve_check(entry.id + ": " + net, "volt", { times: run.times, values: run.values[index] }, given().texts[entry.id].values[index], stretch, entry.to / entry.steps / 20));
+					const step = entry.to / entry.steps;
+					for (const [index, net] of entry.nets.entries()) {
+						const late = entry.jumps && entry.jumps.includes(net) ? step : step / 20;
+						checks.push(curve_check(entry.id + ": " + net, "volt", { times: run.times, values: run.values[index] }, given().texts[entry.id].values[index], stretch, late));
+					}
 				}
 				return checks;
 			}
@@ -771,8 +775,8 @@ function tests(lookup) {
 					}
 					const options = {};
 					if (name.endsWith("_gear")) options.method = "gear";
-					// What a timer's edge is off by goes on into the next one: at the default RELTOL the sixth can be 0.2 µs early or late, twice what is looked for here.
-					if (name.startsWith("timer_")) options.reltol = 1e-4;
+					// What a timer's edge is off by goes on into the next one: at the default RELTOL the sixth can be 0.2 µs early or late, twice what is looked for here, and at 1e-4 it can still be a third too far.
+					if (name.startsWith("timer_")) options.reltol = 1e-5;
 					const block = as_block(data.netlist, nets.length ? nets : [subcircuits.offers(data.netlist).nets[0]], options);
 					if (block.problem) {
 						checks.push(check(name, false, block.problem, "a block"));

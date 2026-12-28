@@ -270,11 +270,11 @@ class Bsim4 {
 			let across_drain = 0;
 			let across_source = 0;
 			if (moving) {
-				rate = engine.integrate(slot, 1);
-				engine.integrate(slot + 2, 1);
-				engine.integrate(slot + 4, 1);
-				engine.integrate(slot + 6, 1);
-				engine.integrate(slot + 8, 1);
+				rate = engine.integrate(slot, 1, (Math.abs(now[9]) + Math.abs(now[10]) + Math.abs(now[11])) * many);
+				engine.integrate(slot + 2, 1, (Math.abs(now[13]) + Math.abs(now[14]) + Math.abs(now[15]) + now[25]) * many);
+				engine.integrate(slot + 4, 1, (Math.abs(now[17]) + Math.abs(now[18]) + Math.abs(now[19])) * many);
+				engine.integrate(slot + 6, 1, now[25] * many);
+				engine.integrate(slot + 8, 1, now[27] * many);
 				into_gate = state0[slot + 1];
 				across_drain = state0[slot + 7];
 				into_drain = state0[slot + 3] + across_drain;
@@ -551,8 +551,10 @@ class Bsim4 {
 			for (const node of [gate, this.#drain, this.#bulk, this.#source]) engine.add_flow(from, this.#source, node);
 			engine.add_current(from, this.#source);
 		}
-		this.#state = engine.add_state();
-		for (let more = 0; more < 4; more++) engine.add_state();
+		const [d, g, s, b] = [engine.row(this.#drain), engine.row(gate), engine.row(this.#source), engine.row(this.#bulk)];
+		const [db, sb] = [engine.row(this.#beside_drain), engine.row(this.#beside_source)];
+		this.#state = engine.add_state([g, s, d, b]);
+		for (const ends of [[d, s, g, b, db], [b, s, g, d], [db, d], [sb, s]]) engine.add_state(ends);
 		wholes.state[this.place] = this.#state;
 		this.#size(engine);
 	}

@@ -46,10 +46,13 @@
 	way, and the load that it lets go at within 1e-3, as it is raised by 2 µN·m at a time. Its run against ngspice as every
 	transient reference.
 	- sparse against dense, in the engine: nine significant digits, the agreement this protocol already expects where
-	only round-off differs (two JavaScript engines). Every count must be equal, every time point within 1e-9 of the
-	dense run's, relative, and every unknown, with the sparse run interpolated at the dense run's time points, within
-	1e-9 of the largest voltage (for a voltage) or current (for a current) of the dense run. That is a million times
-	below RELTOL, so any difference that is not round-off shows.
+	only round-off differs (two JavaScript engines). The time points, the steps that were refused and those that found
+	no solution must be as many. The iterations may differ by one in a thousand: one is saved where the equations hold to
+	their last digits (Engine's #exact), and those are not the same in both. Every time point is within 1e-9 of the
+	dense run's, relative to the time, or to the longest step where the time is shorter than that, and every unknown, with
+	the sparse run interpolated at the dense run's time points, within 1e-9 of the largest voltage (for a voltage) or
+	current (for a current) of the dense run. That is a million times below RELTOL, so any difference that is not
+	round-off shows.
 	- sparse against dense, one matrix: each LU, refined once, is the exact solution of a system within e = (n + 1) u of
 	the given one, normwise, where u = 2^-53 and (n + 1) u bounds the rounding of one residual of n + 1 terms. Two such
 	solutions differ by at most 4 e k / (1 - e k) times the solution, where k is the condition number of A in the
@@ -184,7 +187,7 @@ class Validation {
 		{ id: "close_moments", group: "Solver", gear: "closed_form", title: "Moments femtoseconds apart", about: "3 V to 12 V across 10 kΩ and a 1N4001 that blocks, and two moments 20 fs, 3 fs or 1 fs apart that the solver must land on, as where two outputs change almost at once. In steps that short the last digit of the diode's charge is more current than ABSTOL, so the current never agrees with the one before. The solver sees that every equation holds to its last digits, and goes on. Nothing happens in this circuit, so every voltage stays as it was." },
 		{ id: "ringing", group: "Solver", gear: "closed_form", title: "An edge that no breakpoint ends", about: "1 mA charges 5 pF until a diode to 3 V takes it over. No breakpoint marks that moment, and after it the steps grow far past the circuit's time constants, where the trapezoidal rule would keep a false current of a quarter of a milliampere in the capacitor, of the other sign with every step. The solver sees it and takes a backward Euler step: from 1 µs on the diode has all of the current that the 1 MΩ leaves. The same beside an inductor with 1 V across it." },
 		{ id: "structure", group: "Solver", title: "Circuits with no solution", about: "No ground, a node with no DC path, a loop of voltage sources, a loop of inductors, a source shorted by a closed switch, by a potentiometer at the end of its travel or by an ideal ammeter, and two risky switches. A short that a battery's own resistance or a bench supply's limit holds runs, with a warning that names its current; a generator's output resistance across a source is none." },
-		{ id: "sparse_dense", group: "Solver", title: "Sparse LU against dense LU", about: "Every run of the engine that the tests above make with the trapezoidal rule but the timer's, whose latch turns round-off into other steps, once with the sparse LU the engine uses and once with the dense LU: the same counts and time points, and every voltage and current agreeing to nine significant digits." },
+		{ id: "sparse_dense", group: "Solver", title: "Sparse LU against dense LU", about: "Every run of the engine that the tests above make with the trapezoidal rule but the timer's, whose latch turns round-off into other steps, once with the sparse LU the engine uses and once with the dense LU: as many steps, the same time points, and every voltage and current agreeing to nine significant digits." },
 		{ id: "sparse_matrices", group: "Solver", title: "Sparse LU on random and singular matrices", about: "Seeded random matrices (xorshift32, seed 20261202) of 1 to 30 unknowns, with symmetric and unsymmetric patterns, missing diagonal entries and values over six decades: sparse and dense solutions agree within the bound of round-off, also when new values reuse the pivots. A pivot that becomes too small is chosen again. Singular matrices and circuits are reported." },
 		{ id: "small_pivots", group: "Solver", title: "Small pivots that are real", about: "Two equations whose second pivot is 1e-14, less than PIVTOL, as gains in a circuit make: an operating point's first equations refuse it, and every other solve takes it, with the solution to 12 digits. Two that are one, of which only rounding is left, 1e-29, are refused both ways. With GMIN set to 1 fS, as in a chip's circuits, the first equations take 1e-14 too, and still refuse what rounding leaves, here 4e-16 of 4. Sparse and dense LU." },
 		{ id: "orderings", group: "Solver", title: "Block triangular form and minimum degree", about: "A driven RC ladder splits into three blocks and factors with no fill-in, as does a star of 400 branches from one node; a 20 by 20 grid fills in less than its band; random patterns give block upper triangular forms and orderings that are permutations." }
@@ -1981,7 +1984,7 @@ class Validation {
 	}
 
 	/*
-		One run of the engine with the dense LU and with the sparse LU (see the header): every count equal, then the
+		One run of the engine with the dense LU and with the sparse LU (see the header): the counts, then the
 		largest difference, relative, of the time points and of every unknown, with the sparse run interpolated linearly
 		at the dense run's time points and compared with the largest voltage or current of the dense run.
 	*/
@@ -1989,13 +1992,12 @@ class Validation {
 		const dense = this.#record(this.#netlists[run.netlist](), Object.assign({}, run.options, { solver: "dense" }), run);
 		const sparse = this.#record(this.#netlists[run.netlist](), Object.assign({}, run.options, { solver: "sparse" }), run);
 		const limit = this.#same_digits;
-		const counts = ["accepted", "rejected", "iterations", "failed_newton"];
-		if (dense.times.length !== sparse.times.length || counts.some((key) => dense.engine.stats[key] !== sparse.engine.stats[key]))
-			return { label: run.label, value: "other counts", limit: limit, unit: "none", passed: false };
+		let alike = dense.times.length === sparse.times.length && Math.abs(dense.engine.stats.iterations - sparse.engine.stats.iterations) <= 1e-3 * dense.engine.stats.iterations;
+		for (const key of ["accepted", "rejected", "failed_newton"]) if (dense.engine.stats[key] !== sparse.engine.stats[key]) alike = false;
+		if (!alike) return { label: run.label, value: "other counts", limit: limit, unit: "none", passed: false };
 		let worst = 0;
-		dense.times.forEach((time, index) => {
-			if (time > 0) worst = Math.max(worst, Math.abs(sparse.times[index] - time) / time);
-		});
+		for (const [index, time] of dense.times.entries())
+			if (time > 0) worst = Math.max(worst, Math.abs(sparse.times[index] - time) / Math.max(time, run.max_step));
 		const unknowns = dense.engine.unknowns;
 		const kinds = Array.from({ length: unknowns }, (_, unknown) => dense.engine.unknown_kind(unknown));
 		const largest = { v: 0, i: 0 };

@@ -426,14 +426,18 @@ function tests(lookup) {
 					const power = value({ kind: "power" });
 					if (!read) return { currents: currents, power: power };
 					const shown = reading(id).reading;
+					// A ground pin's current is what all the others take, and the power what every bridge turns into heat, each added in one order here and in another there, so the last digit of the largest may differ.
+					let [largest, highest] = [0, 0];
+					for (const current of currents) largest = Math.max(largest, Math.abs(current));
+					for (const voltage of voltages) highest = Math.max(highest, Math.abs(voltage));
 					for (const [index, current] of currents.entries()) {
 						compared++;
 						// Where no wire with a voltage reaches a pin, the panel has its value alone, and a probe of its current reads nothing.
 						const wanted = shown.texts[index].includes(", ") ? shown.terminals[index] : null;
-						if (current !== wanted) differences.push(id + " into pin " + (index + 1) + ": " + current + " A for " + wanted + " A");
+						if (current === null || wanted === null ? current !== wanted : Math.abs(current - wanted) > 4 * Number.EPSILON * largest) differences.push(id + " into pin " + (index + 1) + ": " + current + " A for " + wanted + " A");
 					}
 					compared++;
-					if (power !== shown.power) differences.push(id + "'s power: " + power + " W for " + shown.power + " W");
+					if (power === null || Math.abs(power - shown.power) > 4 * Number.EPSILON * largest * highest) differences.push(id + "'s power: " + power + " W for " + shown.power + " W");
 					let sum = 0;
 					for (const current of currents) sum += current;
 					return { currents: currents, power: power, sum: sum };

@@ -316,7 +316,7 @@ class LogicInput {
 		const [pin, supply, ground] = this.nodes;
 		this.bank = engine.bank(LogicInput);
 		this.place = this.bank.add(this);
-		this.state = engine.add_state();
+		this.state = engine.add_state([engine.row(pin), -1]);
 		this.bank.cards[this.place] = this.#element.curve || null;
 		const { numbers, wholes } = this.bank;
 		numbers.capacitance[this.place] = this.#element.capacitance || 0;
@@ -553,7 +553,7 @@ class LogicOutput {
 	}
 
 	setup(engine) {
-		if (this.#network !== null || this.#output.capacitance) this.state = engine.add_state();
+		if (this.#network !== null || this.#output.capacitance) this.state = engine.add_state([engine.row(this.nodes[0]), -1]);
 		engine.reserve_conductance(this.nodes[0], this.nodes[1]);
 		engine.reserve_conductance(this.nodes[0], this.nodes[2]);
 	}

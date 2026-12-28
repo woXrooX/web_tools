@@ -35,7 +35,7 @@
 	reaching zero, and it keeps pivots that are still good where those moments would discard them.
 	solve: block back substitution, from the last block to the first: each block by its L and U, then the entries
 	above it. One step of iterative refinement follows, as in Matrix.js (G. H. Golub, C. F. Van Loan, Matrix
-	Computations, 4th edition, 2013, section 3.5.3): r = rhs - A x, then x += A^-1 r. With lost, more of them, whose r has twice the digits.
+	Computations, 4th edition, 2013, section 3.5.3): r = rhs - A x, then x += A^-1 r. With lost, no refinement, as the factors and the solution have twice the digits themselves (Matrix.js); every column is made anew then.
 
 	The contract is Matrix.js's: add adds a value to an entry, clear zeroes every value, and solve(rhs, x, small) returns null,
 	or the unknown (column) where the equations have no unique solution. An unknown that the pattern alone leaves
@@ -76,7 +76,7 @@ class Sparse {
 	// As Matrix has them: how large an unknown may come out where it would be too large to be written, and whether the last solve held one there.
 	most = Infinity;
 	held = false;
-	// As Matrix has them: whether every pivot that is more than what rounding leaves is taken, at every solve; and what rounding took from each number of sums, where the solution is refined with twice the digits, or null.
+	// As Matrix has them: whether every pivot that is more than what rounding leaves is taken, at every solve; and what rounding took from each number of sums, where the solve has twice the digits, or null.
 	faint = false;
 	lost = null;
 
@@ -108,6 +108,13 @@ class Sparse {
 	#l_starts = null;
 	#l_rows = null;
 	#l_values = null;
+	// What these numbers leave where they were worked out with twice the digits (#refactor_whole), or null while none ever were.
+	#pivot_low = null;
+	#u_low = null;
+	#l_low = null;
+	// The pivots when mark was last called, and after how many factorizations that was.
+	#marked = null;
+	#marked_at = -1;
 	// The values that the factors are made from, by their slots; which positions the last refactorization made anew; and which the next one has to, as they were left out or never made.
 	#made_from = null;
 	#renewed = null;
@@ -123,7 +130,7 @@ class Sparse {
 	#side = null;
 	#residual = null;
 	#correction = null;
-	#rest = null;
+	#low = null;
 	#visited = null;
 	#path = null;
 	#resume = null;
@@ -224,6 +231,26 @@ class Sparse {
 			}
 	}
 
+	// Writes down the pivots of the last factorization, for eased.
+	mark() {
+		if (this.#marked === null) this.#marked = new Float64Array(this.size);
+		this.#marked.set(this.#pivot_values);
+		this.#marked_at = this.factors;
+	}
+
+	/*
+		Whether something may hold an unknown by less than a part of what it did when mark was called: whether a pivot is smaller by that much, or other ones were chosen since. The pivot of the unknown that is found last among those that hold each other
+		is what still holds them all: one over what A⁻¹ has there (Schur's complement).
+	*/
+	eased(part) {
+		if (this.#marked_at !== this.factors) return true;
+		const { positions } = this.#active;
+		const [marked, pivots] = [this.#marked, this.#pivot_values];
+		for (let index = 0; index < positions.length; index++)
+			if (Math.abs(pivots[positions[index]]) < part * Math.abs(marked[positions[index]])) return true;
+		return false;
+	}
+
 	// Which row's equation each unknown was found from in the last factorization: the column of each row's pivot (Resting.js).
 	get pairs() {
 		const column_of_row = new Int32Array(this.size);
@@ -278,21 +305,23 @@ class Sparse {
 
 	/*
 		Solves A x = rhs into x. Returns null on success, or the unknown whose equations have no unique solution.
-		A is left unchanged. small: take small pivots that are real (Matrix.js). again: A is as it was at the last solve, whose factors are used again (roadmap step 8.4: another right-hand side).
+		A is left unchanged. small: take small pivots that are real (Matrix.js). again: A is as it was at the last solve, or next to it, and that one's factors are used again (roadmap step 8.4: another right-hand side; Engine's #blur).
 		Where only some unknowns are asked for (select), -1 says that a pivot does not serve them any more: other pivots need the whole matrix.
 	*/
 	solve(rhs, x, small = false, again = false) {
 		this.held = false;
 		if (this.#undetermined >= 0) return this.#undetermined;
-		if (!this.#factored || (!again && !this.#refactor())) {
+		const whole = this.lost !== null;
+		if (whole && this.#low === null) this.#widen();
+		if (!this.#factored || (!again && !(whole ? this.#refactor_whole() : this.#refactor()))) {
 			if (this.#part) return -1;
 			const singular = this.#factor(small);
 			if (singular !== null) return singular;
 		}
-		this.#substitute(rhs, x);
 		const { columns } = this.#active;
-		if (this.lost !== null) this.#refine(rhs, x);
+		if (whole) this.#substitute_whole(rhs, x);
 		else {
+			this.#substitute(rhs, x);
 			// One step of iterative refinement: r = rhs - A x, then x += A^-1 r.
 			const starts = this.#starts;
 			const rows = this.#rows;
@@ -361,7 +390,7 @@ class Sparse {
 	// The memory the matrix and its factors hold, in bytes: every array, at its allocated size.
 	get bytes() {
 		let bytes = 0;
-		const arrays = [this.sums, this.lost, this.#rest, this.#starts, this.#rows, this.#row_at, this.#column_at, this.#position_of_row, this.#block_starts, this.#inside_starts, this.#inside_slots, this.#above_starts, this.#above_slots, this.#pivot_rows, this.#pivot_values, this.#pivot_of_row, this.#u_starts, this.#u_rows, this.#u_values, this.#l_starts, this.#l_rows, this.#l_values, this.#made_from, this.#renewed, this.#stale, this.#work, this.#side, this.#residual, this.#correction, this.#visited, this.#path, this.#resume, this.#reached];
+		const arrays = [this.sums, this.lost, this.#low, this.#starts, this.#rows, this.#row_at, this.#column_at, this.#position_of_row, this.#block_starts, this.#inside_starts, this.#inside_slots, this.#above_starts, this.#above_slots, this.#pivot_rows, this.#pivot_values, this.#pivot_of_row, this.#u_starts, this.#u_rows, this.#u_values, this.#l_starts, this.#l_rows, this.#l_values, this.#pivot_low, this.#u_low, this.#l_low, this.#marked, this.#made_from, this.#renewed, this.#stale, this.#work, this.#side, this.#residual, this.#correction, this.#visited, this.#path, this.#resume, this.#reached];
 		for (const array of arrays)
 			if (array) bytes += array.byteLength;
 		return bytes;
@@ -464,23 +493,6 @@ class Sparse {
 		this.#above_slots = Int32Array.from(above);
 	}
 
-	// Refines a solution with twice the digits (Matrix.js).
-	#refine(rhs, x) {
-		if (this.#rest === null) this.#rest = new Float64Array(this.size);
-		const residual = this.#residual;
-		for (let step = 0; step < Matrix.refinements; step++) {
-			residual.set(rhs);
-			for (let row = 0; row < this.size; row++) this.#rest[row] = this.lost[this.right + row];
-			for (let column = 0; column < this.size; column++)
-				for (let slot = this.#starts[column]; slot < this.#starts[column + 1]; slot++) Matrix.take_away(residual, this.#rest, this.#rows[slot], this.values[slot], this.lost[slot], x[column]);
-			for (let row = 0; row < this.size; row++) residual[row] += this.#rest[row];
-			this.#substitute(residual, this.#correction);
-			const moves = Matrix.moves(x, this.#correction);
-			for (let row = 0; row < this.size; row++) x[row] += this.#correction[row];
-			if (!moves) break;
-		}
-	}
-
 	// LU with pivoting: by PIVREL, and where the numbers grow too far by that, with the largest candidate of each column (see the header). Returns null, or the unknown whose column has no acceptable pivot.
 	#factor(small) {
 		let singular = this.#choose(small, Sparse.pivot_relative);
@@ -490,14 +502,16 @@ class Sparse {
 	}
 
 	/*
-		LU with threshold partial pivoting of every diagonal block, a pivot being at least relative times the largest candidate of its column. Returns null, or the unknown whose column has no acceptable pivot. grown: whether a number of the
-		factors outgrew its column by too much on the way.
+		LU with threshold partial pivoting of every diagonal block, a pivot being at least relative times the largest candidate of its column; with lost, with twice the digits. Returns null, or the unknown whose column has no acceptable pivot.
+		grown: whether a number of the factors outgrew its column by too much on the way.
 	*/
 	#choose(small, relative) {
 		const size = this.size;
 		const rows = this.#rows;
 		const values = this.values;
 		const work = this.#work;
+		const lost = this.lost;
+		const low = this.#low;
 		const reached = this.#reached;
 		const pivot_of_row = this.#pivot_of_row;
 		const tolerance = Matrix.pivot_tolerance;
@@ -514,16 +528,21 @@ class Sparse {
 			for (let entry = this.#inside_starts[position]; entry < this.#inside_starts[position + 1]; entry++) {
 				const slot = this.#inside_slots[entry];
 				work[rows[slot]] = values[slot];
+				if (lost !== null) low[rows[slot]] = lost[slot];
 				most = Math.max(most, Math.abs(values[slot]));
 				if (this.#visited[rows[slot]] !== position) top = this.#reach(rows[slot], position, top);
 			}
 			// The sparse triangular solve, through the pivot rows in topological order.
 			for (let index = top; index < size; index++) {
 				const row = reached[index];
+				if (lost !== null) Matrix.settle(work, low, row);
 				const earlier = pivot_of_row[row];
 				if (earlier < 0) continue;
 				const value = work[row];
-				for (let entry = this.#l_starts[earlier]; entry < this.#l_starts[earlier + 1]; entry++) work[this.#l_rows[entry]] -= this.#l_values[entry] * value;
+				if (lost === null)
+					for (let entry = this.#l_starts[earlier]; entry < this.#l_starts[earlier + 1]; entry++) work[this.#l_rows[entry]] -= this.#l_values[entry] * value;
+				else
+					for (let entry = this.#l_starts[earlier]; entry < this.#l_starts[earlier + 1]; entry++) Matrix.take_away(work, low, this.#l_rows[entry], this.#l_values[entry], this.#l_low[entry], value, low[row]);
 			}
 			// The pivot: the diagonal when it is large enough, otherwise the largest candidate (the first one, if tied).
 			const diagonal = this.#row_at[position];
@@ -541,8 +560,11 @@ class Sparse {
 				if (row === diagonal) diagonal_size = magnitude;
 			}
 			const pivot_row = diagonal_size >= tolerance && diagonal_size >= relative * largest ? diagonal : largest_row;
-			if (pivot_row < 0 || (!(Math.abs(work[pivot_row]) >= tolerance) && !Matrix.takes(Math.abs(work[pivot_row]), this.#terms(pivot_row, position, top), small, this.faint))) {
-				for (let index = top; index < size; index++) work[reached[index]] = 0;
+			if (pivot_row < 0 || (!(Math.abs(work[pivot_row]) >= tolerance) && !Matrix.takes(Math.abs(work[pivot_row]), this.#terms(pivot_row, position, top), small, this.faint, lost !== null))) {
+				for (let index = top; index < size; index++) {
+					work[reached[index]] = 0;
+					if (lost !== null) low[reached[index]] = 0;
+				}
 				return this.#column_at[position];
 			}
 			const pivot = work[pivot_row];
@@ -554,26 +576,35 @@ class Sparse {
 				const row = reached[index];
 				if (pivot_of_row[row] < 0) continue;
 				this.#u_rows[u_count] = row;
+				if (lost !== null) this.#u_low[u_count] = low[row];
 				this.#u_values[u_count++] = work[row];
 				if (Math.abs(work[row]) > most) this.#grown = true;
 				work[row] = 0;
 			}
 			this.#pivot_rows[position] = pivot_row;
 			this.#pivot_values[position] = pivot;
+			if (lost !== null) this.#pivot_low[position] = low[pivot_row];
 			pivot_of_row[pivot_row] = position;
 			work[pivot_row] = 0;
 			for (let index = top; index < size; index++) {
 				const row = reached[index];
 				if (pivot_of_row[row] >= 0) continue;
 				this.#l_rows[l_count] = row;
-				this.#l_values[l_count++] = work[row] / pivot;
+				if (lost === null) this.#l_values[l_count++] = work[row] / pivot;
+				else {
+					Matrix.divide(work, low, row, pivot, low[pivot_row]);
+					this.#l_low[l_count] = low[row];
+					this.#l_values[l_count++] = work[row];
+				}
 				work[row] = 0;
 			}
+			if (lost !== null)
+				for (let index = top; index < size; index++) low[reached[index]] = 0;
 			this.#u_starts[position + 1] = u_count;
 			this.#l_starts[position + 1] = l_count;
 		}
 		this.#factored = true;
-		this.#stale.fill(0);
+		this.#stale.fill(lost === null ? 0 : 1);
 		this.#made_from.set(values);
 		return null;
 	}
@@ -724,6 +755,72 @@ class Sparse {
 		return true;
 	}
 
+	/*
+		#refactor with twice the digits, of every column, as what rounding took can change where a number has not. A pivot that is smaller than another candidate costs digits, of which there are more than enough for all that #choose would let pass: false
+		only where one is smaller by more than growth, or nothing but what rounding leaves, and where a number outgrows its column (see the header).
+	*/
+	#refactor_whole() {
+		const { positions } = this.#active;
+		const { values, lost } = this;
+		const [work, low] = [this.#work, this.#low];
+		const [u_starts, u_rows, l_starts, l_rows] = [this.#u_starts, this.#u_rows, this.#l_starts, this.#l_rows];
+		for (const position of positions) {
+			let scale = 0;
+			for (let entry = this.#inside_starts[position]; entry < this.#inside_starts[position + 1]; entry++) {
+				const slot = this.#inside_slots[entry];
+				const row = this.#rows[slot];
+				work[row] = values[slot];
+				low[row] = lost[slot];
+				scale = Math.max(scale, Math.abs(values[slot]));
+			}
+			const most = Sparse.growth * scale;
+			for (let entry = u_starts[position]; entry < u_starts[position + 1]; entry++) {
+				const row = u_rows[entry];
+				Matrix.settle(work, low, row);
+				const [value, value_low] = [work[row], low[row]];
+				this.#u_values[entry] = value;
+				this.#u_low[entry] = value_low;
+				work[row] = 0;
+				low[row] = 0;
+				if (value === 0) continue;
+				scale = Math.max(scale, Math.abs(value));
+				const earlier = this.#pivot_of_row[row];
+				for (let below = l_starts[earlier]; below < l_starts[earlier + 1]; below++) Matrix.take_away(work, low, l_rows[below], this.#l_values[below], this.#l_low[below], value, value_low);
+			}
+			const pivot_row = this.#pivot_rows[position];
+			Matrix.settle(work, low, pivot_row);
+			const [pivot, pivot_low] = [work[pivot_row], low[pivot_row]];
+			work[pivot_row] = 0;
+			low[pivot_row] = 0;
+			let largest = Math.abs(pivot);
+			for (let entry = l_starts[position]; entry < l_starts[position + 1]; entry++) {
+				Matrix.settle(work, low, l_rows[entry]);
+				largest = Math.max(largest, Math.abs(work[l_rows[entry]]));
+			}
+			scale = Math.max(scale, largest);
+			const good = scale <= most && Math.abs(pivot) * Sparse.growth >= largest && Math.abs(pivot) > Matrix.rounding_twice * scale;
+			for (let entry = l_starts[position]; entry < l_starts[position + 1]; entry++) {
+				const row = l_rows[entry];
+				if (good) {
+					Matrix.divide(work, low, row, pivot, pivot_low);
+					this.#l_values[entry] = work[row];
+					this.#l_low[entry] = low[row];
+				}
+				work[row] = 0;
+				low[row] = 0;
+			}
+			if (!good) {
+				this.#factored = false;
+				return false;
+			}
+			this.#pivot_values[position] = pivot;
+			this.#pivot_low[position] = pivot_low;
+		}
+		this.#stale.fill(1);
+		this.refactors++;
+		return true;
+	}
+
 	// Solves once more, with every unknown held within ±most. Returns null, or an unknown that is no number even so, as where the right-hand side has none.
 	#hold(rhs, x) {
 		const { columns } = this.#active;
@@ -782,6 +879,45 @@ class Sparse {
 		}
 	}
 
+	// The same with twice the digits, by what the factors' numbers leave too, and what lost has of the right-hand side.
+	#substitute_whole(b, x) {
+		const { positions, starts } = this.#active;
+		const { lost, right } = this;
+		const [high, low] = [this.#side, this.#low];
+		const pivot_rows = this.#pivot_rows;
+		for (const position of positions) {
+			high[pivot_rows[position]] = b[pivot_rows[position]];
+			low[pivot_rows[position]] = lost[right + pivot_rows[position]];
+		}
+		for (let block = starts.length - 2; block >= 0; block--) {
+			const first = starts[block];
+			const end = starts[block + 1];
+			for (let index = first; index < end; index++) {
+				const position = positions[index];
+				const row = pivot_rows[position];
+				Matrix.settle(high, low, row);
+				for (let entry = this.#l_starts[position]; entry < this.#l_starts[position + 1]; entry++) Matrix.take_away(high, low, this.#l_rows[entry], this.#l_values[entry], this.#l_low[entry], high[row], low[row]);
+			}
+			for (let index = end - 1; index >= first; index--) {
+				const position = positions[index];
+				const row = pivot_rows[position];
+				Matrix.settle(high, low, row);
+				Matrix.divide(high, low, row, this.#pivot_values[position], this.#pivot_low[position]);
+				x[this.#column_at[position]] = high[row];
+				for (let entry = this.#u_starts[position]; entry < this.#u_starts[position + 1]; entry++) Matrix.take_away(high, low, this.#u_rows[entry], this.#u_values[entry], this.#u_low[entry], high[row], low[row]);
+			}
+			for (let index = first; index < end; index++) {
+				const position = positions[index];
+				const row = pivot_rows[position];
+				for (let entry = this.#above_starts[position]; entry < this.#above_starts[position + 1]; entry++) {
+					const slot = this.#above_slots[entry];
+					Matrix.take_away(high, low, this.#rows[slot], this.values[slot], lost[slot], high[row], low[row]);
+				}
+			}
+		}
+		low.fill(0);
+	}
+
 	// The numbers of a right-hand side in the equations that solve works on, into another array. What that has in the others is never read.
 	#take(from, into) {
 		if (!this.#part) {
@@ -808,5 +944,19 @@ class Sparse {
 		this.#u_values = u_values;
 		this.#l_rows = l_rows;
 		this.#l_values = l_values;
+		if (this.#low === null) return;
+		const [u_low, l_low] = [this.#u_low, this.#l_low];
+		this.#u_low = new Float64Array(capacity);
+		this.#l_low = new Float64Array(capacity);
+		this.#u_low.set(u_low);
+		this.#l_low.set(l_low);
+	}
+
+	// Room for what each number of the factors leaves, for the first solve with twice the digits.
+	#widen() {
+		this.#low = new Float64Array(this.size);
+		this.#pivot_low = new Float64Array(this.size);
+		this.#u_low = new Float64Array(this.#u_rows.length);
+		this.#l_low = new Float64Array(this.#l_rows.length);
 	}
 }

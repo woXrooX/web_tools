@@ -183,7 +183,7 @@ function tests(lookup) {
 			id: "steps_jumps",
 			group: "Long steps",
 			title: "What jumps in no time",
-			about: "A source whose expression compares jumps, however short the step: the engine does not look for how long it takes. What has only a corner, or is steep, does not jump. An oscillator of such a comparator, whose threshold is a third or two thirds of 5 V by its own output, has its period, 2 R1 C1 ln 2. Where it drives a diode, looking for it would take 9,545 iterations in place of 2,969.",
+			about: "A source whose expression compares jumps, however short the step: the engine does not look for how long it takes. What has only a corner, or is steep, does not jump. An oscillator of such a comparator, whose threshold is a third or two thirds of 5 V by its own output, has its period, 2 R1 C1 ln 2. Where it drives a diode, looking for it would take 9,607 iterations in place of 3,806.",
 			run: () => {
 				const checks = [];
 				for (const [text, wanted] of [
@@ -219,7 +219,7 @@ function tests(lookup) {
 			id: "steps_tight",
 			group: "Long steps",
 			title: "A tighter tolerance may take shorter steps",
-			about: "Two examples at RELTOL 1e-6, a thousandth of the usual. After a corner the step that the truncation error allows goes with RELTOL, here down to 0.2 fs, and so does the smallest step. In the version before, both stopped, the flip-flop at its edge after 1 s and the clock after 0.9 s.",
+			about: "Two examples at RELTOL 1e-6, a thousandth of the usual. After a corner the step that the truncation error allows goes with RELTOL, here down to 5 fs, and so does the smallest step. In the version before, both stopped, the flip-flop at its edge after 1 s and the clock after 0.9 s.",
 			run: () => {
 				const checks = [];
 				for (const [id, seconds, largest] of [["flipflop", 1.2, 2.5e-3], ["clock", 1, 5e-3]]) {

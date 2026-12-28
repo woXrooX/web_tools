@@ -566,7 +566,8 @@ function tests(lookup) {
 				const both = run("cmos", 0.2e-3, 0.45e-3, 1e-5);
 				says("CMOS: NAND with both high", both, "low only while A and B are both high", both.high[3] < 1e-3 && quiet.low[3] > 4.999, units.format(both.high[3], "volt", 3));
 				const fast = run("opamps", 5e-4, 6e-4, 2.5e-7);
-				says("The ideal op-amp", fast, "10 V each way", Math.abs(fast.high[1] - 10) < 0.01 && Math.abs(fast.low[1] + 10) < 0.01, units.format(fast.high[1], "volt", 3));
+				// The sine's peak can fall half a step of 1 µs away from the nearest time point, where it is 1 - cos(2π × 20 kHz × 0.5 µs) = 0.2 % lower.
+				says("The ideal op-amp", fast, "10 V each way", Math.abs(fast.high[1] - 10) < 0.02 && Math.abs(fast.low[1] + 10) < 0.02, units.format(fast.high[1], "volt", 3));
 				says("The LM741", fast, "a triangle of about 3.9 V", Math.abs((fast.high[2] - fast.low[2]) / 2 - 3.9) < 0.05, units.format((fast.high[2] - fast.low[2]) / 2, "volt", 3));
 				const slow = run("opamps", 0, 1e-2, 1e-4, (document) => document.parts[0].values.frequency = 100);
 				says("At 100 Hz, the LM741", slow, "within 25 mV", Math.abs(slow.high[2] - slow.high[1]) < 0.025 && Math.abs(slow.low[2] - slow.low[1]) < 0.025, units.format(slow.high[2] - slow.high[1], "volt", 3));

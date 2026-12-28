@@ -78,7 +78,7 @@ class Winding {
 
 	setup(engine) {
 		this.branch = engine.add_branch();
-		this.state = engine.add_state("flux");
+		this.state = engine.add_state([this.branch, -1], "flux");
 		const a = engine.row(this.nodes[0]);
 		const b = engine.row(this.nodes[1]);
 		engine.reserve(a, this.branch);
@@ -293,7 +293,7 @@ class Rotor {
 
 	setup(engine) {
 		this.unknown = engine.row(engine.add_node("speed"));
-		this.state = engine.add_state("charge");
+		this.state = engine.add_state([this.unknown, -1]);
 		engine.reserve(this.unknown, this.unknown);
 	}
 

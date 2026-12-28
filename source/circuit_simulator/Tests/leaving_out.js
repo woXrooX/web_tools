@@ -335,7 +335,7 @@ function tests(lookup) {
 		},
 		{
 			id: "rest_balance", group: "What is left out", title: "Balances that are not stable",
-			about: "Two inverters that feed each other begin at their balance, in the middle, where nothing moves, beside three hundred gates at rest. What amplifies is solved with the option too, so a pulse of 20 µA for a fifth of a nanosecond makes them leave it as soon as without the option. Left alone they leave it as well, by rounding errors, after some 2 ns. And a multivibrator of two 2N3904 starts by itself, beside gates at rest, and goes on at the same pace.",
+			about: "Two inverters that feed each other begin at their balance, in the middle, where nothing moves, beside three hundred gates at rest. What amplifies is solved with the option too, so a pulse of 20 µA for a fifth of a nanosecond makes them leave it as soon as without the option. Left alone they leave it as well, by rounding errors, after some 2 ns. And a multivibrator of two 2N3904 starts by itself, beside gates at rest, and goes on at the same pace. Rounding errors decide when it starts, up to a microsecond sooner where they are ten times as large, which way it goes, and how long its first half period takes, as its capacitors begin at the balance: the three after that one are compared.",
 			run: () => {
 				const { netlist } = inverters(quiet_rows(30));
 				const [a, b] = [netlist.node_count, netlist.node_count + 1];
@@ -369,13 +369,13 @@ function tests(lookup) {
 					slow.elements.push({ id: "CC" + collector, kind: "capacitor", nodes: [collector, other], capacitance: 1e-9 });
 					slow.elements.push({ id: 'Q' + collector, kind: "bjt", nodes: [collector, base, 0], model: model });
 				}
-				// When a collector passes half the supply, and the times between.
+				// When either collector passes half the supply for the first time, and the three whole half periods that follow the first one of c1.
 				const swings = (options) => {
-					const done = run(slow, options, 1.5e-4, 1e-7);
+					const done = run(slow, options, 1.6e-4, 1e-7);
 					const moments = passes(done, c1, 2.5);
 					const halves = [];
-					for (let index = 1; index < moments.length; index++) halves.push(moments[index] - moments[index - 1]);
-					return { first: moments[0], halves: halves, solved: solved_share(done) };
+					for (let index = 2; index < Math.min(moments.length, 5); index++) halves.push(moments[index] - moments[index - 1]);
+					return { first: Math.min(moments[0], passes(done, c2, 2.5)[0]), halves: halves, solved: solved_share(done) };
 				};
 				const swinging = swings({});
 				const swinging_part = swings({ rest: true });
@@ -387,8 +387,8 @@ function tests(lookup) {
 					at_most("How much later or earlier they leave with the option", Math.abs(part.after - whole.after), 5e-12, "second"),
 					at_most("The same by rounding errors alone", Math.abs(alone_part.after - alone.after), 0.5e-9, "second"),
 					at_most("Unknowns solved in an iteration meanwhile, of all, %", alone_part.solved, 20, "none"),
-					same("Half periods of the multivibrator in 150 µs", swinging.halves.length + " and " + swinging_part.halves.length, "4 and 4"),
-					at_most("How much later or earlier it starts with the option", Math.abs(swinging_part.first - swinging.first), 1e-6, "second"),
+					same("Half periods of the multivibrator after its first, in 160 µs", swinging.halves.length + " and " + swinging_part.halves.length, "3 and 3"),
+					at_most("How much later or earlier it starts with the option", Math.abs(swinging_part.first - swinging.first), 3e-6, "second"),
 					at_most("How much its half periods of 34 µs differ", apart_most, 2e-8, "second"),
 					at_most("Unknowns solved in an iteration, of all, %", swinging_part.solved, 20, "none")
 				];
@@ -424,6 +424,8 @@ function tests(lookup) {
 				const ran = started.ok ? engine.advance(8.25e-6) : started;
 				const [left, half, back, ...lamps] = places;
 				const gate = (half.passed[0] - left.passed[0]) / 256;
+				// It grows as the run goes on, from 4.1 % after 1 µs to 4.6 % after 20 µs, and the page says it without decimals.
+				const share = 100 * engine.stats.solved / engine.stats.solvable;
 				let changes = 0;
 				let uneven = 0;
 				for (const [place, { passed }] of lamps.entries()) {
@@ -442,7 +444,7 @@ function tests(lookup) {
 					says("What the edge takes", words, (gate * 1e9).toFixed(0) + " ns a gate"),
 					says("From X1's output to its input", words, ((back.passed[0] - left.passed[0]) * 1e6).toFixed(1) + " µs until it is back"),
 					says("From X1's output to its output again", words, ((left.passed[1] - left.passed[0]) * 1e6).toFixed(1) + " µs after it left X1 it is back"),
-					says("What is solved", words, (100 * engine.stats.solved / engine.stats.solvable).toFixed(0) + " % of the circuit is solved"),
+					says("What is solved", words, (share >= 3.5 && share < 5.5 ? "4 to 5" : share.toFixed(0)) + " % of the circuit is solved"),
 					same("Lamps, and how often they changed", lamps.length + ", " + changes, "16, 16"),
 					at_most("The edge at the lamps, against as many gates of equal delay", uneven, 5e-9, "second")
 				];

@@ -308,7 +308,7 @@ function tests(lookup) {
 			id: "blocks_make_examples",
 			group: "Blocks",
 			title: "Making a block of a selection changes no connection",
-			about: "Every example but the two largest, eight random boxes of parts from each, always the same ones: the parts inside a box become a block (Blocks.make), the circuit is written and read again, and solved at rest, the H-bridge with two switches closed. Each part that carries current is still there once, on the circuit or in the block, with the voltages it had, within 1 µV: a changed connection would show as volts. The simulation adds the parts in another order, so its rounding differs. A box over most of a large circuit can ask for more pins than a block may have; that one is refused, and no other.",
+			about: "Every example but the two largest, eight random boxes of parts from each, always the same ones: the parts inside a box become a block (Blocks.make), the circuit is written and read again, and solved at rest, the H-bridge with two switches closed. Each part that carries current is still there once, on the circuit or in the block, with the voltages it had, within 5 µV: a changed connection would show as volts. The simulation adds the parts in another order, so its rounding differs: a transistor's 1 Ω at a collector that only an LED's 0.6 nS hold, as in the example Transistor amplifier and switch with Q2 off, has a last digit that is worth 1 µV there. A box over most of a large circuit can ask for more pins than a block may have; that one is refused, and no other.",
 			run: () => {
 				let seed = 7;
 				const random = () => {
@@ -393,7 +393,7 @@ function tests(lookup) {
 					check("Blocks made", made >= 50 && refused === 0 && wide < 4, made + " made, " + wide + " with too many pins, " + refused + " refused for another reason" + (refused ? ", as " + where : ''), "at least 50, at most 3, none"),
 					check("Parts lost, or circuits with an error", lost === 0, lost ? lost + ", as " + where : "none", "none"),
 					same("Repairs when read again", repaired, 0),
-					at_most("Largest change of a voltage at rest", worst, 1e-6, "volt")
+					at_most("Largest change of a voltage at rest", worst, 5e-6, "volt")
 				];
 			}
 		},

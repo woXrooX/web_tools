@@ -1165,9 +1165,9 @@ class Bsim4Model {
 		const share = voltage / junction.nvt;
 		if (share < -Bsim4Model.#exponent) out.current += junction.saturation * (Bsim4Model.#smallest - 1);
 		else if (voltage <= junction.limit) {
-			const value = Math.exp(share);
-			out.current += junction.saturation * (value - 1);
-			out.conductance += junction.saturation * value / junction.nvt;
+			const grown = Math.expm1(share);
+			out.current += junction.saturation * grown;
+			out.conductance += junction.saturation * (1 + grown) / junction.nvt;
 		}
 		else {
 			const slope = junction.at_limit / junction.nvt;
@@ -1176,17 +1176,22 @@ class Bsim4Model {
 		}
 	}
 
-	// Its charge and capacitance: of its area, of its edge at the field oxide, and of its edge at the gate.
+	// Its charge and capacitance: of its area, of its edge at the field oxide, and of its edge at the gate. Each has all its digits near 0 V too, where the 1 in 1 − (1 − V / PB)^(1 − MJ) would take them.
 	static junction_charge(junction, voltage, out) {
 		if (voltage < 0) {
 			out.charge = 0;
 			out.capacitance = 0;
 			for (const part of junction.parts) {
 				if (part.capacitance <= 0) continue;
-				const arg = 1 - voltage / part.potential;
-				const sarg = part.grading === 0.5 ? 1 / Math.sqrt(arg) : Math.exp(-part.grading * Math.log(arg));
-				out.charge += part.potential * part.capacitance * (1 - arg * sarg) / (1 - part.grading);
-				out.capacitance += part.capacitance * sarg;
+				if (part.grading === 0.5) {
+					const root = Math.sqrt(1 - voltage / part.potential);
+					out.charge += 2 * part.capacitance * voltage / (1 + root);
+					out.capacitance += part.capacitance / root;
+					continue;
+				}
+				const grown = Math.expm1((1 - part.grading) * Math.log1p(-voltage / part.potential));
+				out.charge -= part.potential * part.capacitance * grown / (1 - part.grading);
+				out.capacitance += part.capacitance * (1 + grown) / (1 - voltage / part.potential);
 			}
 			return;
 		}

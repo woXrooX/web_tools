@@ -17,9 +17,11 @@
 	every solve, however small, when it is more than rounding times its terms. KLU, ngspice's solver, would take what
 	rounding leaves as well.
 	Where such nets hang together by a channel of 10 mS, the last digit of that number alone is worth 1e-18 S, a thousandth of a GMIN of 1 fS, so they come out some millivolts off, and one step of refinement, which rounds as the solve does, doesn't
-	mend it. Where lost is given, what rounding took from each number of the equations (Terms.js, Engine's #load), the refinement works out what is left of them with twice the digits (take_away), and goes on until no unknown moves any more, refinements
-	times at most. The voltages are right to their last digit then, as long as the factors are right in their first ones (J. Demmel, Y. Hida, W. Kahan, X. S. Li, S. Mukherjee, E. J. Riedy, Error bounds from extra-precise iterative refinement, ACM
-	Transactions on Mathematical Software 32(2), 2006).
+	mend it. In a short step of a run a large capacitor does the same to all that ties its two nodes to ground (Engine's #blur). So where lost is given, what rounding took from each number of the equations (Terms.js, Engine's #load), they are solved with
+	twice the digits: each number of the factors and of the solution has beside it what a double leaves of it (take_away, settle, divide), as T. J. Dekker has it (A floating-point technique for extending the available precision, Numerische Mathematik
+	18, 1971), with the sums of algorithm Dot2 (T. Ogita, S. M. Rump, S. Oishi, Accurate sum and dot product, SIAM Journal on Scientific Computing 26(6), 2005). To refine a solution by what is left of the equations, worked out with twice the digits (J.
+	Demmel, Y. Hida, W. Kahan, X. S. Li, S. Mukherjee, E. J. Riedy, Error bounds from extra-precise iterative refinement, ACM Transactions on Mathematical Software 32(2), 2006), costs less, but goes by factors that are right in their first digits, and
+	where such a tie is less than the last digit of what it stands beside, nothing of it is in them.
 
 	A solution can have numbers that are too large to be written: in a row of hundreds of gates that all stand near their thresholds, each amplifies the one before it. The equations count as without a solution then, unless most is set: each
 	unknown is held within ±most as it comes out, so that what is worked out from it stays a number, and held says so, as these numbers solve nothing. Newton-Raphson meets such equations on its way to an operating point, and only the
@@ -37,7 +39,7 @@ class Matrix {
 	static pivot_tolerance = 1e-13;
 	static small_pivot = 1e-10;
 	static rounding = 1e-15;
-	static refinements = 5;
+	static rounding_twice = 1e-30;
 
 	// A number times this, and what is left of it, are the two halves of its digits (T. J. Dekker, A floating-point technique for extending the available precision, Numerische Mathematik 18, 1971).
 	static #halves = 2 ** 27 + 1;
@@ -45,34 +47,50 @@ class Matrix {
 
 	/////////// APIs
 
-	// Whether a pivot below PIVTOL is taken (see the header): its magnitude, and those of its terms together; small and faint as solve goes by them.
-	static takes(pivot, terms, small, faint) {
-		return (small || faint) && pivot > (faint ? this.rounding : this.small_pivot) * terms;
+	// Whether a pivot below PIVTOL is taken (see the header): its magnitude, and those of its terms together; small and faint as solve goes by them, and whether it was worked out with twice the digits.
+	static takes(pivot, terms, small, faint, whole = false) {
+		return (small || faint) && pivot > (whole ? this.rounding_twice : faint ? this.rounding : this.small_pivot) * terms;
 	}
 
-	// Takes entry times value from left[row], and what rounding takes from both goes to rest[row], so that the two together are as exact as if they had been worked out with twice the digits (T. Ogita, S. M. Rump, S. Oishi, Accurate sum and dot product,
-	// SIAM Journal on Scientific Computing 26(6), 2005, algorithm Dot2). lost: what rounding took from the entry.
-	static take_away(left, rest, row, entry, lost, value) {
-		const product = entry * value;
-		const entry_scaled = this.#halves * entry;
-		const entry_high = entry_scaled - (entry_scaled - entry);
-		const entry_low = entry - entry_high;
-		const value_scaled = this.#halves * value;
-		const value_high = value_scaled - (value_scaled - value);
-		const value_low = value - value_high;
-		const of_product = entry_low * value_low - (((product - entry_high * value_high) - entry_low * value_high) - entry_high * value_low);
-		const before = left[row];
+	/*
+		Numbers with twice the digits, each in two arrays at one place: what a double holds of it in high, and what that leaves in low (see the header). JavaScript has no operation that multiplies and adds in one, so a product is taken apart by the halves
+		of its digits.
+	*/
+	// Takes a times b from the number at a place. a_low and b_low: what a and b leave.
+	static take_away(high, low, place, a, a_low, b, b_low) {
+		const product = a * b;
+		const a_scaled = this.#halves * a;
+		const a_first = a_scaled - (a_scaled - a);
+		const a_second = a - a_first;
+		const b_scaled = this.#halves * b;
+		const b_first = b_scaled - (b_scaled - b);
+		const b_second = b - b_first;
+		const of_product = a_second * b_second - (((product - a_first * b_first) - a_second * b_first) - a_first * b_second);
+		const before = high[place];
 		const difference = before - product;
 		const taken = before - difference;
 		const of_difference = (before - (difference + taken)) + (taken - product);
-		rest[row] += of_difference - of_product - lost * value;
-		left[row] = difference;
+		low[place] += of_difference - of_product - (a * b_low + a_low * b);
+		high[place] = difference;
 	}
 
-	// Whether a step of the refinement moved an unknown by more than its last digits, or those of a trillionth of a volt or an ampere where it is less.
-	static moves(x, correction) {
-		for (let row = 0; row < x.length; row++) if (Math.abs(correction[row]) > this.rounding * (Math.abs(x[row]) + 1e-12)) return true;
-		return false;
+	// The number at a place as its nearest double and what that leaves, after take_away has worked on both.
+	static settle(high, low, place) {
+		const a = high[place];
+		const b = low[place];
+		const sum = a + b;
+		const added = sum - a;
+		low[place] = (a - (sum - added)) + (b - added);
+		high[place] = sum;
+	}
+
+	// The number at a place, settled, divided by another one.
+	static divide(high, low, place, by, by_low) {
+		const first = high[place] / by;
+		this.take_away(high, low, place, by, by_low, first, 0);
+		low[place] = (high[place] + low[place]) / by;
+		high[place] = first;
+		this.settle(high, low, place);
 	}
 
 
@@ -91,7 +109,7 @@ class Matrix {
 	// How large an unknown may come out where it would be too large to be written (see the header), and whether the last solve held one there.
 	most = Infinity;
 	held = false;
-	// Whether every pivot that is more than what rounding leaves is taken, at every solve; and what rounding took from each number of sums, where the solution is refined with twice the digits, or null.
+	// Whether every pivot that is more than what rounding leaves is taken, at every solve; and what rounding took from each number of sums, where the solve has twice the digits, or null.
 	faint = false;
 	lost = null;
 
@@ -99,7 +117,9 @@ class Matrix {
 	#order = null;
 	#residual = null;
 	#correction = null;
-	#rest = null;
+	// With lost, what the numbers of #lu leave, and those of a solution, whose first halves are in #residual.
+	#lu_low = null;
+	#low = null;
 
 
 	/////////// APIs
@@ -159,19 +179,28 @@ class Matrix {
 		}
 	}
 
+	// As Sparse has them. This one is the reference, so what it holds an unknown by is looked at every time.
+	mark() {}
+
+	eased() {
+		return true;
+	}
+
 	/*
 		Solves A x = rhs into x. Returns null on success, or the index of the unknown whose pivot was too small
 		(the equations have no unique solution there). A is left unchanged. small: take small pivots that are real (see
-		the header).
+		the header). again: with the factors of the last solve, as Sparse does.
 	*/
-	solve(rhs, x, small = false) {
+	solve(rhs, x, small = false, again = false) {
 		this.held = false;
-		const singular = this.#factor(small);
-		if (singular !== null) return singular;
-		this.factors++;
-		this.#substitute(rhs, x);
-		if (this.lost !== null) this.#refine(rhs, x);
+		if (!again || this.factors === 0) {
+			const singular = this.#factor(small);
+			if (singular !== null) return singular;
+			this.factors++;
+		}
+		if (this.lost !== null) this.#substitute_whole(rhs, x);
 		else {
+			this.#substitute(rhs, x);
 			// One step of iterative refinement: r = rhs - A x, then x += A^-1 r.
 			this.multiply(x, this.#residual);
 			for (let row = 0; row < this.size; row++) this.#residual[row] = rhs[row] - this.#residual[row];
@@ -200,7 +229,7 @@ class Matrix {
 	// The memory the matrix and its factors hold, in bytes.
 	get bytes() {
 		let bytes = 0;
-		for (const array of [this.sums, this.lost, this.#lu, this.#order, this.#residual, this.#correction, this.#rest])
+		for (const array of [this.sums, this.lost, this.#lu, this.#lu_low, this.#order, this.#residual, this.#correction, this.#low])
 			if (array) bytes += array.byteLength;
 		return bytes;
 	}
@@ -208,30 +237,21 @@ class Matrix {
 
 	/////////// Helpers
 
-	// Refines a solution with twice the digits (see the header).
-	#refine(rhs, x) {
-		if (this.#rest === null) this.#rest = new Float64Array(this.size);
-		const residual = this.#residual;
-		for (let step = 0; step < Matrix.refinements; step++) {
-			residual.set(rhs);
-			for (let row = 0; row < this.size; row++) this.#rest[row] = this.lost[this.right + row];
-			for (let row = 0; row < this.size; row++)
-				for (let column = 0; column < this.size; column++) Matrix.take_away(residual, this.#rest, row, this.values[this.slot(row, column)], this.lost[this.slot(row, column)], x[column]);
-			for (let row = 0; row < this.size; row++) residual[row] += this.#rest[row];
-			this.#substitute(residual, this.#correction);
-			const moves = Matrix.moves(x, this.#correction);
-			for (let row = 0; row < this.size; row++) x[row] += this.#correction[row];
-			if (!moves) break;
-		}
-	}
-
-	// LU with partial pivoting into #lu, row order into #order. Returns null, or the column whose pivot is too small.
+	// LU with partial pivoting into #lu, with lost what its numbers leave into #lu_low, and the row order into #order. Returns null, or the column whose pivot is too small.
 	#factor(small) {
 		const size = this.size;
 		const lu = this.#lu;
+		const whole = this.lost !== null;
 		lu.set(this.values);
+		if (whole) {
+			if (this.#lu_low === null) this.#lu_low = new Float64Array(size * size);
+			this.#lu_low.set(this.lost.subarray(0, this.right));
+		}
+		const low = this.#lu_low;
 		for (let row = 0; row < size; row++) this.#order[row] = row;
 		for (let column = 0; column < size; column++) {
+			if (whole)
+				for (let row = column; row < size; row++) Matrix.settle(lu, low, row * size + column);
 			let best = column;
 			let best_value = Math.abs(lu[column * size + column]);
 			for (let row = column + 1; row < size; row++) {
@@ -241,18 +261,29 @@ class Matrix {
 					best_value = value;
 				}
 			}
-			if (!(best_value >= Matrix.pivot_tolerance) && !Matrix.takes(best_value, this.#terms(best, column), small, this.faint)) return column;
+			if (!(best_value >= Matrix.pivot_tolerance) && !Matrix.takes(best_value, this.#terms(best, column), small, this.faint, whole)) return column;
 			if (best !== column) {
-				for (let k = 0; k < size; k++) {
-					const swap = lu[column * size + k];
-					lu[column * size + k] = lu[best * size + k];
-					lu[best * size + k] = swap;
-				}
+				for (const numbers of whole ? [lu, low] : [lu])
+					for (let k = 0; k < size; k++) {
+						const swap = numbers[column * size + k];
+						numbers[column * size + k] = numbers[best * size + k];
+						numbers[best * size + k] = swap;
+					}
 				const swap = this.#order[column];
 				this.#order[column] = this.#order[best];
 				this.#order[best] = swap;
 			}
 			const pivot = lu[column * size + column];
+			if (whole) {
+				for (let k = column + 1; k < size; k++) Matrix.settle(lu, low, column * size + k);
+				for (let row = column + 1; row < size; row++) {
+					const at = row * size + column;
+					if (lu[at] === 0) continue;
+					Matrix.divide(lu, low, at, pivot, low[column * size + column]);
+					for (let k = column + 1; k < size; k++) Matrix.take_away(lu, low, row * size + k, lu[at], low[at], lu[column * size + k], low[column * size + k]);
+				}
+				continue;
+			}
 			for (let row = column + 1; row < size; row++) {
 				const factor = lu[row * size + column] / pivot;
 				if (factor === 0) continue;
@@ -284,6 +315,27 @@ class Matrix {
 			let sum = x[row];
 			for (let k = row + 1; k < size; k++) sum -= lu[row * size + k] * x[k];
 			x[row] = Math.max(-most, Math.min(most, sum / lu[row * size + row]));
+		}
+	}
+
+	// The same with twice the digits, by what the factors' numbers leave too, and what lost has of the right-hand side.
+	#substitute_whole(rhs, x) {
+		const size = this.size;
+		const lu = this.#lu;
+		const lu_low = this.#lu_low;
+		if (this.#low === null) this.#low = new Float64Array(size);
+		const [high, low] = [this.#residual, this.#low];
+		for (let row = 0; row < size; row++) {
+			high[row] = rhs[this.#order[row]];
+			low[row] = this.lost[this.right + this.#order[row]];
+			for (let k = 0; k < row; k++) Matrix.take_away(high, low, row, lu[row * size + k], lu_low[row * size + k], high[k], low[k]);
+			Matrix.settle(high, low, row);
+		}
+		for (let row = size - 1; row >= 0; row--) {
+			for (let k = row + 1; k < size; k++) Matrix.take_away(high, low, row, lu[row * size + k], lu_low[row * size + k], high[k], low[k]);
+			Matrix.settle(high, low, row);
+			Matrix.divide(high, low, row, lu[row * size + row], lu_low[row * size + row]);
+			x[row] = high[row];
 		}
 	}
 

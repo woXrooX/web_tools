@@ -15,10 +15,10 @@
 	constant voltage and constant current, solved as an active set, Devices.js). Linear devices satisfy their
 	equations exactly. A supply whose mode leaves the matrix singular takes another mode, and the solve goes on.
 	In a step of femtoseconds (3) can ask for more than the numbers hold: 5 V on 60 pF is 0.3 nC, whose last digit over 10 fs
-	is 3 pA, more than ABSTOL. So every ITL4 iterations the solve looks at the equations themselves, and is done too where
-	each is off by no more than 1e-14 of its own terms (#exact), which no further iteration could better: the componentwise
-	backward error of W. Oettli and W. Prager, "Compatibility of approximate solution of linear equations with given error
-	bounds for coefficients and right-hand sides", Numerische Mathematik 6, 1964.
+	is 3 pA, more than ABSTOL. So where only currents still move or do not match, and every ITL4 iterations, the solve looks at
+	the equations themselves, and is done too where each is off by no more than 1e-14 of its own terms (#exact), which no
+	further iteration could better: the componentwise backward error of W. Oettli and W. Prager, "Compatibility of approximate
+	solution of linear equations with given error bounds for coefficients and right-hand sides", Numerische Mathematik 6, 1964.
 	In a chip the current that holds a net can be a femtoampere, far below ABSTOL, by which (3) tells nothing. So in a circuit
 	of its transistors, and where GMIN is set lower than SPICE's (matrix.faint), what (1) asks for must be the move from
 	voltages that no device limited, as in ngspice's NIiter, and #exact takes a thousandth of 1 fA for nothing and not one of 1 pA.
@@ -53,6 +53,13 @@
 	inductor's flux). changes() tells values from structure, which a breakpoint cannot change.
 	The structure follows ngspice-47 (dctran.c, cktterr.c), with the true leading error coefficients of each method:
 	h^2 q''/2 for backward Euler, h^3 q'''/12 for the trapezoidal rule and 2 h^3 q'''/9 for Gear's (SPICE's factors are looser by 2 and 6).
+	Strict tolerances, a RELTOL of 1e-5 or less, ask for steps so short that three more things count, which SPICE leaves out. What a charge may be off by for each second is a part of it over the step, so more the shorter the step is, and how long
+	a step may be follows from both (#truncation): taken at the length of a step that failed, as SPICE does, a step that was a thousand times too long is cut a thousand times too short. No step makes an error smaller that is only what rounding leaves
+	of the charges, however the numbers get there: a small capacitor beside a large one, both far from ground, has the large one's (#blur_amounts). And the error of the first step after a corner can't be told from the points before the corner, so the
+	step itself goes with the tolerances (#shorter). In such short steps rounding can move a voltage by more than (1) lets it move, too: two nodes that a large capacitor joins, and only large resistors tie to ground, are off together by 1e-16 of the
+	capacitor's 2 C V / h over the resistors' conductance. No iteration would better that, and where it is the same in each of them, none would tell. So a run asks what rounding makes of its voltages (#blur, #dull), and where that is too much the
+	solve goes on with what rounding takes from the sums kept beside them, and has twice the digits (#keep_digits). A supply of 9 V with 1 mF across it on 10 MΩ needs that at the default tolerances already. Where nothing is left of what ties two
+	such nodes to ground the matrix is singular, so in a run one that is gets the digits before the step gets shorter.
 	The DC operating point is the state at t = 0, as in SPICE: the circuit has been powered forever before t = 0.
 
 	Relays (roadmap step 4.6): an armature moves when its coil's current passes a threshold. A DC solution moves the
@@ -166,8 +173,8 @@ class Engine {
 	static #femtoampere = 1e-15;
 
 	/*
-		A run stands still where so many time points in a row take less than so many seconds together, 1 fs each (roadmap step 9.9). No circuit asks for that for long: light gets 0.3 µm far in that time, and in the tests 100 time points
-		take 8 ps at the least. Equations that have no way on do: where a charge falls while its voltage rises, as that of a chip transistor's body can (Bsim4.strained), the solution ends, and the steps that still find one lead nowhere. Where
+		A run stands still where so many time points in a row take less than so many seconds together, 1 fs each (roadmap step 9.9), or as much less as strict tolerances make a step (#shorter). No circuit asks for that for long: light gets 0.3 µm far
+		in that time, and in the tests 100 time points take 8 ps at the least. Equations that have no way on do: where a charge falls while its voltage rises, as that of a chip transistor's body can (Bsim4.strained), the solution ends, and the steps that still find one lead nowhere. Where
 		no device says why, it has to stand still for so many stretches in a row before the run ends: a jump that takes no time costs forty such points by itself.
 	*/
 	static #still = { points: 100, time: 1e-13, stretches: 10 };
@@ -185,6 +192,27 @@ class Engine {
 
 	// An equation that is off by less than this of its own terms is as exact as it can be (#exact): 45 times the last bit of a number, for all the terms of a node and the solve itself.
 	static #rounding = 1e-14;
+
+	/*
+		How many times what rounding makes of an amount its error may be by the truncation error's estimate, before a shorter step helps (#blur_amounts). The estimate is made from the differences of the last amounts: where each of these is off by d, it is by
+		up to 2 d / 3 for the trapezoidal rule with steps alike, by 5.7 d where each step is twice the one before, and by 1.8 d and 10.3 d for Gear's formula.
+	*/
+	static #blurred = 14;
+
+	/*
+		How many times what rounding makes of an unknown by the estimate (#blur) it may be in truth. In runs of 400 random circuits, each at a RELTOL of 1e-6, 1e-8, 1e-10 and 1e-12, 1,801 solves still moved by more than their tolerances after ITL4
+		iterations but one: by at most 3.6 times the estimate, or, where they had not got there yet, by 11 to 1e15 times.
+	*/
+	static #noise = 4;
+
+	// RELTOL × TRTOL, of its default, below which the first step after a corner gets no shorter (#shorter): a RELTOL of 1e-10. In the steps that one of 1e-12 would ask for there, rounding moves the output of an operational amplifier by volts.
+	static #strictest = 1e-7;
+
+	// Every so many time points ask what rounding makes of the voltages, whatever the last answer was, and one with less than so many times as much to spare (#dull).
+	static #asking = { points: 32, spare: 10 };
+
+	// A step that is at most this many times as long as one that needed it keeps what rounding takes from the sums from its first iteration on (#keep_digits), as what rounding is worth goes with 1 / step.
+	static #near = 4;
 
 	// A number that is this much larger than another has a larger root too, whatever the last bits of the two roots are (#truncation).
 	static #surely = 1 + 1e-9;
@@ -333,7 +361,7 @@ class Engine {
 	// The devices that are stored in columns, by their classes (bank), and what every device adds to the equations (Terms.js; roadmap step 9.8).
 	#banks = new Map();
 	#terms = new Terms();
-	// What rounding takes from the equations' numbers as they are added up, for a circuit where a femtoampere can decide (matrix.faint): as many numbers as there are, or null.
+	// What rounding takes from the equations' numbers as they are added up, where that counts (#load): as many numbers as there are, or null while it never did.
 	#lost = null;
 	// The devices that stamp their equations themselves (load), each with where in the list of additions its turn comes: [{ device, from }].
 	#stamping = [];
@@ -357,6 +385,20 @@ class Engine {
 	#state_sizes = [];
 	// 1 for a state that is a flux, 0 for a charge.
 	#fluxes = null;
+	// The ends of each state's amount (add_state), of state k ends[end_starts[k]] to ends[end_starts[k + 1] - 1], and how far it follows them in the last load, all together (integrate).
+	#end_starts = [0];
+	#ends = [];
+	#slopes = null;
+	// What rounding makes of each unknown (#blur), and the least that the error of each state's amount can be for it (#blur_amounts), in the solution for which this was last asked.
+	#shifts = null;
+	#blurs = null;
+	// Whether the present solve of a run keeps what rounding takes from the sums (#load), whether it did from its first iteration on, and the longest step so far that needed it (#keep_digits).
+	#whole = false;
+	#whole_at_first = false;
+	#blunted = 0;
+	// The last answer to what rounding makes of the voltages (#dull): share, how much of what it may, at which rate of the charges, and how many time points ago; and whether it was too much in the present solve.
+	#asked = { share: Infinity, rate: 0, points: 0 };
+	#dulled = false;
 	#states = [];
 	#history = [0, 0, 0];
 	#next = null;
@@ -371,6 +413,8 @@ class Engine {
 	#left = null;
 	#sizes = null;
 	#gshunt = 0;
+	// How much shorter than by the default tolerances a step of order 1 has to be for its error to stay within these: the root of how much stricter they are, as that error goes with the square of the step. 1 where they are not, and never less than for #strictest.
+	#shorter = 1;
 	// For a solve that goes on as long as it gets somewhere (#patient_stepping), which unknowns moved in its present ITL2 iterations and in those before them: { moved, before }. null for every other solve.
 	#patient = null;
 	#at_breakpoint = true;
@@ -408,6 +452,7 @@ class Engine {
 		if (this.options.solver !== "sparse" && this.options.solver !== "dense") throw new Error("Unknown solver: " + this.options.solver);
 		if (!Engine.methods.includes(this.options.method)) throw new Error("Unknown integration method: " + this.options.method);
 		this.#gear = this.options.method === "gear";
+		this.#shorter = Math.min(1, Math.sqrt(Math.max(Engine.#strictest, this.options.reltol * this.options.trtol / (Engine.defaults.reltol * Engine.defaults.trtol))));
 		this.node_count = netlist.node_count;
 		for (let node = 0; node < this.node_count; node++) this.#rows.push(node === 0 ? -1 : this.#allocate('v'));
 		for (const element of netlist.elements) {
@@ -443,7 +488,6 @@ class Engine {
 		this.matrix.most = Engine.#most;
 		// What holds a net can be less than PIVTOL where GMIN is lower than SPICE's, or where a chip's transistor leaks (add_node's beside; Matrix.js, roadmap step 9.9).
 		this.matrix.faint = this.options.gmin < Engine.defaults.gmin || this.#outside.size > 0;
-		if (this.matrix.faint) this.#lost = new Float64Array(this.matrix.sums.length);
 		this.#entry_rows = [];
 		this.#entry_columns = [];
 		this.#terms.lay_out(this.devices.length, this.matrix);
@@ -462,6 +506,11 @@ class Engine {
 		this.#fluxes = new Uint8Array(this.#state_kinds.length);
 		for (let index = 0; index < this.#fluxes.length; index++) this.#fluxes[index] = this.#state_kinds[index] === "flux" ? 1 : 0;
 		this.#state_sizes = new Float64Array(this.#state_sizes);
+		this.#end_starts = Int32Array.from(this.#end_starts);
+		this.#ends = Int32Array.from(this.#ends);
+		this.#slopes = new Float64Array(this.#fluxes.length);
+		this.#shifts = new Float64Array(this.unknowns);
+		this.#blurs = new Float64Array(this.#fluxes.length);
 		const size = Math.max(1, this.#state_kinds.length * 2);
 		this.#states = [new Float64Array(size), new Float64Array(size), new Float64Array(size), new Float64Array(size)];
 		this.state0 = this.#states[0];
@@ -549,11 +598,13 @@ class Engine {
 	}
 
 	/*
-		A state slot: [amount, rate]. kind "charge" (coulombs, amperes) or "flux" (webers, volts). size: how much a charge of
-		this device is, for a device so small that CHGTOL, SPICE's floor for every charge, would hide its errors in time
-		(a chip's transistor, Bsim4.js): the smaller of the two is the floor in the truncation error's test.
+		A state slot: [amount, rate]. ends: the unknowns whose differences the amount follows, -1 for ground: of a charge the voltages of the two nodes between which its current flows, then of any others that move it; of a flux its current, and -1.
+		kind "charge" (coulombs, amperes) or "flux" (webers, volts). size: how much a charge of this device is, for a device so small that CHGTOL, SPICE's floor for every charge, would hide its errors in time (a chip's transistor, Bsim4.js): the
+		smaller of the two is the floor in the truncation error's test.
 	*/
-	add_state(kind = "charge", size = Infinity) {
+	add_state(ends, kind = "charge", size = Infinity) {
+		this.#ends.push(...ends);
+		this.#end_starts.push(this.#ends.length);
 		this.#state_kinds.push(kind);
 		this.#state_sizes.push(size);
 		return (this.#state_kinds.length - 1) * 2;
@@ -736,9 +787,10 @@ class Engine {
 		Applies the integration formula to the state slot whose amount the device has just put in state0, and returns
 		d(rate)/d(amount) times capacitance (companion): the companion conductance (or resistance, for a flux). The rate goes to state0.
 		Backward Euler: rate = (q - q1) / h. Trapezoidal: rate = 2 (q - q1) / h - rate1. Gear: rate = (2h + h1) / (h (h + h1)) (q - q1) - h / (h1 (h + h1)) (q1 - q2), h1 the step before (#weigh).
-		At an operating point every rate is 0.
+		At an operating point every rate is 0. slope: how far the amount follows its ends (add_state) all together, where that is not the capacitance.
 	*/
-	integrate(slot, capacitance) {
+	integrate(slot, capacitance, slope = capacitance) {
+		this.#slopes[slot >> 1] = Math.abs(slope);
 		const q = this.state0[slot];
 		const q1 = this.state1[slot];
 		if (this.mode === "ac") this.state0[slot + 1] = 0;
@@ -746,6 +798,18 @@ class Engine {
 		else if (this.#gear) this.state0[slot + 1] = this.#weights[0] * (q - q1) - this.#weights[1] * (q1 - this.#states[2][slot]);
 		else this.state0[slot + 1] = 2 * (q - q1) / this.step - this.state1[slot + 1];
 		return this.companion(capacitance);
+	}
+
+	/*
+		What a state slot's rate has of the time points before, whatever its amount is now: a rate is companion(1) times its amount, and this. For an amount that goes straight with unknowns it is all that their equation has besides them. Taken as
+		the rate less the rest, it would come out of two numbers as large as the amount over the step, and otherwise by their last digits in every iteration (Inductor).
+	*/
+	carried(slot) {
+		if (this.mode === "ac") return 0;
+		const q1 = this.state1[slot];
+		if (this.order === 1) return -q1 / this.step;
+		if (this.#gear) return -this.#weights[0] * q1 - this.#weights[1] * (q1 - this.#states[2][slot]);
+		return -2 * q1 / this.step - this.state1[slot + 1];
 	}
 
 	// How a rate follows its amount by the present formula, d(rate)/d(amount), times capacitance: what a device stamps for a charge that follows a voltage.
@@ -786,7 +850,7 @@ class Engine {
 		}
 		if (device.bank) device.bank.kind.evaluate(this, device.bank, [device.place], 1);
 		else if (device.tell) device.tell(this);
-		this.#terms.add_noted(this.matrix.sums, this.mode === "tran" ? null : this.#lost, index, this.notes);
+		this.#terms.add_noted(this.matrix.sums, this.matrix.lost, index, this.notes);
 	}
 
 	// ---- analyses ----
@@ -934,15 +998,16 @@ class Engine {
 		this.#gone = 0;
 		this.#stood = 0;
 		this.#least_until = 0;
+		this.#blunted = 0;
+		this.#asked.share = Infinity;
 	}
 
 	// Another largest step from the next time point on, as where the speed changes while it runs (roadmap step 7.2): what was solved so far stays as it is.
 	set_max_step(max_step) {
 		this.max_step = max_step;
-		// At order 1, as after a corner, the step that the truncation error allows goes with RELTOL and TRTOL, so tighter ones than the defaults may ask for as much shorter steps.
-		const { reltol, trtol } = Engine.defaults;
-		this.min_step = Math.min(max_step * Engine.#shortest_step, Engine.#femtosecond) * Math.min(1, this.options.reltol * this.options.trtol / (reltol * trtol));
-		this.min_break = max_step * 1e-9;
+		// At order 1, as after a corner, the step that the truncation error allows goes with RELTOL and TRTOL where a current sets it, so tighter ones than the defaults may ask for as much shorter steps.
+		this.min_step = Math.min(max_step * Engine.#shortest_step, Engine.#femtosecond) * this.#shorter * this.#shorter;
+		this.min_break = max_step * 1e-9 * this.#shorter;
 	}
 
 	/*
@@ -1065,7 +1130,10 @@ class Engine {
 		solution.set(this.#began);
 		this.#sync();
 		this.notes = notes;
+		const blunted = this.#blunted;
+		this.#whole = taken.whole;
 		const result = this.#newton(this.options.itl1);
+		this.#blunted = blunted;
 		this.notes = null;
 		let same = result.ok && (aside !== null || this.#used === taken.used);
 		let exact = same && aside === null;
@@ -1261,11 +1329,13 @@ class Engine {
 
 	/*
 		Every device's equations at the present solution: what those in a bank add is worked out first, and then all is added in the netlist's order, the others stamping theirs when their turn comes.
-		At rest and for small signals, where a femtoampere can decide (matrix.faint), what rounding takes from the sums is kept beside them (Terms.js), and the solution is refined with it (Matrix.js, lost). In time each net's charge holds it far better
-		than a leak does.
+		Where it counts, what rounding takes from the sums is kept beside them (Terms.js), and they are solved with twice the digits (Matrix.js, lost): at rest and for small signals where a femtoampere can decide (matrix.faint), and in time, where each
+		net's charge holds it far better than a leak does, in steps so short that what rounding takes from the charges' currents is more than what holds a net (#keep_digits).
 	*/
 	#load() {
-		const lost = this.mode === "tran" ? null : this.#lost;
+		const whole = this.mode === "tran" ? this.#whole : this.matrix.faint;
+		if (whole && this.#lost === null) this.#lost = new Float64Array(this.matrix.sums.length);
+		const lost = whole ? this.#lost : null;
 		this.matrix.lost = lost;
 		this.limited = false;
 		this.unconverged = false;
@@ -1309,11 +1379,12 @@ class Engine {
 
 	/*
 		Newton-Raphson from the present solution. Returns { ok } or { ok: false, singular, unknown }. A singular matrix
-		ends it, unless a device can take other equations (relax: a supply's mode, Devices.js), at most #relax_limit
-		times in a solve: then it goes on from the same solution, which no solve has moved, so it has not converged.
+		ends it, in a run one that is so with twice the digits too (#keep_digits), unless a device can take other equations
+		(relax: a supply's mode, Devices.js), at most #relax_limit times in a solve: then it goes on from the same solution,
+		which no solve has moved, so it has not converged.
 		singular: at the first iteration, so the circuit's own equations are; met later, it is the linearization Newton
 		wandered to, and the solve only failed (roadmap step 4.8). unknown names the unknown either way.
-		Every ITL4 iterations it looks at the equations themselves, and is done where they hold exactly (#exact).
+		Every ITL4 iterations, and in a run also where nothing but currents is off, it looks at the equations themselves, and is done where they hold exactly (#exact).
 	*/
 	#newton(limit) {
 		if (this.notes === null) return this.#iterate(limit);
@@ -1326,6 +1397,8 @@ class Engine {
 	#iterate(limit) {
 		const options = this.options;
 		let moved_little = false;
+		// Whether no voltage moved more in the last iteration than the tolerances allow, whatever the currents did.
+		let still = false;
 		// How often it did not end although it moved little, as the currents did not add up.
 		let doubts = 0;
 		this.#partly = this.#in_part;
@@ -1352,30 +1425,60 @@ class Engine {
 			if (iteration > 0 && this.#in_part && this.#resting.reached(this.#states, this.#history, this.now)) {
 				this.#load();
 				moved_little = false;
+				still = false;
 				iteration = 0;
 			}
-			if (iteration > 0 && moved_little && !this.limited && !this.unconverged) {
-				if (this.#resting === null || this.mode !== "tran" || this.notes !== null || doubts === Engine.#doubts || this.#resting.balanced(options)) return { ok: true };
+			let done = iteration > 0 && moved_little && !this.limited && !this.unconverged;
+			if (done && this.#resting !== null && this.mode === "tran" && this.notes === null && doubts < Engine.#doubts && !this.#resting.balanced(options)) {
 				doubts++;
 				this.#partly = true;
+				done = false;
 			}
-			if ((iteration + 1) % options.itl4 === 0 && this.#exact()) return { ok: true };
+			// Of what a run keeps besides (#whole), the look at the equations sees nothing, so nothing may move then.
+			if (!done && (still && this.mode === "tran" || (iteration + 1) % options.itl4 === 0 && !this.#whole)) done = this.#exact();
+			if (done) {
+				if (!this.#dull()) return { ok: true };
+				this.#dulled = true;
+				this.#keep_digits();
+				moved_little = false;
+				still = false;
+				iteration = 0;
+				continue;
+			}
 			// An operating point starts from the circuit's own equations, whose pivots must reach PIVTOL, but in a circuit of chip transistors (matrix.faint). After that, a small one can be a gain's (Matrix.js); refused, it cuts the time step at every edge of a timer.
 			const singular = this.matrix.solve(this.rhs, this.#next, iteration > 0 || this.mode === "tran");
 			if (singular === -1) {
 				this.#wake();
 				moved_little = false;
+				still = false;
+				continue;
+			}
+			// In a short step what ties a node to ground can be less than the last digit of what joins it to others, and nothing is left of it.
+			if (singular !== null && this.mode === "tran" && !this.#whole) {
+				this.#keep_digits();
+				moved_little = false;
+				still = false;
+				iteration = 0;
 				continue;
 			}
 			if (singular !== null && relaxed < Engine.#relax_limit && this.#relax()) {
 				relaxed++;
 				moved_little = false;
+				still = false;
 				continue;
 			}
 			if (singular !== null) return { ok: false, singular: iteration === 0, unknown: singular };
 			if (this.notes !== null) this.notes.solved(this, this.#next);
 			// Found from voltages that a device limited, it is not yet the circuit's solution, however little it moved: of a current under ABSTOL nothing else would tell.
-			moved_little = !this.matrix.held && !(this.limited && this.matrix.faint) && this.#moved_little();
+			const moved = this.matrix.held || (this.limited && this.matrix.faint) ? 2 : this.#moved();
+			moved_little = moved === 0;
+			still = moved < 2;
+			// Whether it may be rounding that moves a voltage by more than the tolerances allow. Asked once in ITL4 iterations, just before the look at the equations, as it takes a solve more.
+			let blunt = false;
+			if (moved > 0 && this.mode === "tran" && !this.#whole && (iteration + 2) % options.itl4 === 0 && !this.limited && !this.matrix.held) {
+				this.#blur();
+				blunt = this.#bluntness(0) > 1;
+			}
 			if (this.#patient !== null) {
 				most = Math.max(most, this.#moving());
 				if ((iteration + 1) % options.itl2 === 0) {
@@ -1394,25 +1497,37 @@ class Engine {
 			else this.solution.set(this.#next);
 			this.initial_junction = false;
 			this.predicting = false;
+			// It goes on with twice the digits, and with as many iterations as a solve that begins.
+			if (blunt) {
+				this.#keep_digits();
+				still = false;
+				iteration = 0;
+			}
 		}
 		return { ok: false, singular: false, unknown: -1 };
 	}
 
-	// Whether every unknown is, in the solution just found, where the one before had it, but for what the tolerances allow.
-	#moved_little() {
+	// How far the solution just found is from the one before: 0 where every unknown is where that had it, but for what the tolerances allow, 1 where a current is not, and 2 where a voltage is not.
+	#moved() {
 		const { reltol, vntol, abstol } = this.options;
 		const solution = this.solution;
 		const next = this.#next;
 		const voltages = this.#voltages;
 		const some = this.#in_part ? this.#resting.columns : null;
 		const count = some === null ? next.length : some.length;
+		let moved = 0;
 		for (let index = 0; index < count; index++) {
 			const row = some === null ? index : some[index];
 			const before = solution[row];
 			const after = next[row];
-			if (Math.abs(after - before) > reltol * Math.max(Math.abs(after), Math.abs(before)) + (voltages[row] === 1 ? vntol : abstol)) return false;
+			const voltage = voltages[row] === 1;
+			const by = Math.abs(after - before);
+			const size = Math.max(Math.abs(after), Math.abs(before));
+			if (!(by > reltol * size + (voltage ? vntol : abstol))) continue;
+			if (voltage) return 2;
+			moved = 1;
 		}
-		return true;
+		return moved;
 	}
 
 	// How many unknowns are not (#patient_stepping), each of which is written down.
@@ -1454,6 +1569,102 @@ class Engine {
 			if (!(Math.abs(this.#left[row]) <= Engine.#rounding * this.#sizes[row] + floor / 1000)) return false;
 		}
 		return true;
+	}
+
+	/*
+		What rounding makes of each unknown in the present solution, or in one near it, into #shifts, besides its own last digit. The best solution there is leaves of each equation about the last digit of its terms, and what that does to the
+		unknowns the equations tell themselves, A d = ε sizes: the forward error of a solve, |A⁻¹| times its backward error (N. J. Higham, Accuracy and Stability of Numerical Algorithms, 2nd edition, 2002, section 7.2), here for remainders of one
+		sign, by the factors that are there.
+	*/
+	#blur() {
+		const sizes = this.#sizes;
+		const shifts = this.#shifts;
+		this.matrix.remainder(this.rhs, this.solution, this.#left, sizes);
+		for (let row = 0; row < this.unknowns; row++) sizes[row] *= Number.EPSILON;
+		// What is at rest is not solved for, and doesn't move.
+		shifts.fill(0);
+		if (this.matrix.solve(sizes, shifts, true, true) !== null) shifts.fill(0);
+	}
+
+	// How far rounding may move a voltage, as #blur has just found, as a part of how far the tolerances let it, or let one of floor: the most of them all.
+	#bluntness(floor) {
+		const { reltol, vntol } = this.options;
+		let most = 0;
+		for (let row = 0; row < this.unknowns; row++) {
+			if (this.#voltages[row] !== 1) continue;
+			const size = Math.abs(this.solution[row]);
+			most = Math.max(most, Engine.#noise * (Math.abs(this.#shifts[row]) + Number.EPSILON * size) / (reltol * Math.max(size, floor) + vntol));
+		}
+		return most;
+	}
+
+	/*
+		Whether a solve of a run that is done is worth nothing, as rounding may have moved a voltage by more than RELTOL of itself, or of the voltage across the capacitor with the largest current: a part of the circuit that hardly anything ties to ground
+		moves as a whole, and the digits go where that current is added up. Every iteration loses the same ones, so none of them tells.
+		The answer takes a solve (#blur), so it is asked for only where the last one may not hold any more. What rounding makes of a voltage goes with the currents of the charges, which are larger the shorter the step is, and with what holds the voltage:
+		where that is less, so is a pivot (Sparse.js, eased). It goes with every other current too, so from time to time it is asked for whatever the last answer was. An explanation (retrace) goes by the run's own answer.
+	*/
+	#dull() {
+		if (this.mode !== "tran" || this.#whole) return false;
+		if (this.notes !== null) return this.#taken.dull;
+		const asked = this.#asked;
+		const rate = this.companion(1);
+		const share = Engine.#asking.spare * asked.share * Math.max(1, rate / asked.rate);
+		asked.points++;
+		if (share < 1 && asked.points < Engine.#asking.points && !this.matrix.eased(share)) return false;
+		let [across, most] = [0, 0];
+		for (let index = 0; index < this.#slopes.length; index++) {
+			if (this.#fluxes[index] === 1) continue;
+			const from = this.#ends[this.#end_starts[index]];
+			const to = this.#ends[this.#end_starts[index] + 1];
+			const volts = Math.abs((from < 0 ? 0 : this.solution[from]) - (to < 0 ? 0 : this.solution[to]));
+			if (this.#slopes[index] * volts <= most) continue;
+			most = this.#slopes[index] * volts;
+			across = volts;
+		}
+		this.#blur();
+		this.matrix.mark();
+		asked.share = this.#bluntness(across);
+		asked.rate = rate;
+		asked.points = 0;
+		return asked.share > 1;
+	}
+
+	// From here on the present solve keeps what rounding takes from the sums (#load), of everything.
+	#keep_digits() {
+		this.#whole = true;
+		this.#blunted = Math.max(this.#blunted, this.step);
+		this.#wake();
+	}
+
+	/*
+		How large the error of each state's amount may be for rounding alone, in the solution just accepted by Newton-Raphson, into #blurs: #blurred times what rounding makes of it. That is what it makes of the differences of the amount's ends, not
+		of what they have in common, with the last digit of each and of a volt or an ampere more, as a MOSFET's charge has terms of about a volt that its ends' voltages don't show, and the amount's own. Where a run keeps what rounding takes from
+		the sums (#whole), the last digits are all of it.
+	*/
+	#blur_amounts() {
+		if (this.#whole) this.#shifts.fill(0);
+		else this.#blur();
+		const some = this.#in_part ? this.#resting.states : null;
+		const count = some === null ? this.#blurs.length : this.#resting.state_count;
+		const digit = Number.EPSILON;
+		const shifts = this.#shifts;
+		const ends = this.#ends;
+		const starts = this.#end_starts;
+		for (let at = 0; at < count; at++) {
+			const index = some === null ? at : some[at];
+			let shift = digit;
+			let highest = -Infinity;
+			let lowest = Infinity;
+			for (let end = starts[index]; end < starts[index + 1]; end++) {
+				const row = ends[end];
+				const moved = row < 0 ? 0 : shifts[row];
+				highest = Math.max(highest, moved);
+				lowest = Math.min(lowest, moved);
+				if (row >= 0) shift += digit * Math.abs(this.solution[row]);
+			}
+			this.#blurs[index] = Engine.#blurred * (this.#slopes[index] * (shift + highest - lowest) + digit * Math.abs(this.state0[2 * index]));
+		}
 	}
 
 	// The device memories that limiting reads, set from the present solution.
@@ -1664,16 +1875,18 @@ class Engine {
 	// Solves one time point, retrying with smaller steps as needed. Returns { ok } or a failure. strained: for one that goes over a moment at which a device's equations end (#over), what #strained found; it retries with longer steps.
 	#time_point(strained = null) {
 		const options = this.options;
+		// The clock's last digit, or up to twice that. Nothing can happen sooner by the clock, and no step helps an error that is shorter (#later).
+		const digit = this.now * Number.EPSILON;
 		let breakpoint = this.#breakpoint_after(this.now);
 		let step = Math.min(this.step, this.max_step);
 		let longest = Math.max(this.max_step, Engine.#over.longest);
 		if (this.#at_breakpoint) {
 			this.#least_until = 0;
-			// First point after a breakpoint (dctran.c): order 1, and a tenth of the shorter of the last step and the gap ahead.
+			// First point after a breakpoint (dctran.c): order 1, and a tenth of the shorter of the last step and the gap ahead. How large its error is no one can tell, as the points before it lie across the corner, so it is as much shorter as the tolerances are stricter.
 			this.order = 1;
 			this.#points = 0;
 			this.#euler_steps = Engine.#euler_after_breakpoint;
-			step = Math.min(step, 0.1 * Math.min(this.#saved_step, breakpoint - this.now, this.max_step));
+			step = Math.max(Math.min(step, 0.1 * this.#shorter * Math.min(this.#saved_step, breakpoint - this.now, this.max_step)), digit);
 			for (const line of this.#lines) {
 				line.turn();
 				longest = Math.min(longest, line.longest_step(this, true));
@@ -1719,10 +1932,17 @@ class Engine {
 				}
 				return this.#fail("Time step too small: the solver could not continue at t = " + Units.format(this.now, "second") + ". The circuit changes faster than any step it can take." + this.#undefined());
 			}
-			this.step = step;
-			if (this.#gear && this.order === 2) this.#weigh();
 			// Land on a breakpoint exactly, so an event scheduled at a time happens at that time.
 			this.time = lands ? breakpoint : this.#later(step);
+			lands = this.time === breakpoint;
+			const gone = this.time - this.now;
+			if (step >= digit || step >= gone) step = gone;
+			this.step = step;
+			if (this.#gear && this.order === 2) this.#weigh();
+			this.#whole = step <= Engine.#near * this.#blunted;
+			this.#whole_at_first = this.#whole;
+			this.#dulled = false;
+			if (this.#whole && this.#in_part) this.#wake();
 			if (this.#resting !== null) this.#resting.begin(this.time, this.#states, this.#history, this.now);
 			this.solution.set(this.#saved);
 			this.#sync();
@@ -1754,7 +1974,14 @@ class Engine {
 				this.stats.rejected++;
 				continue;
 			}
-			const allowed = strained !== null ? step : Math.max(this.#truncation(this.order, this.#doubtful()), least);
+			const shortest = Math.max(least, this.#doubtful() ? 0 : digit);
+			let allowed = Math.max(strained !== null ? step : this.#truncation(this.order, this.#doubtful()), shortest);
+			// A shorter step helps only where the error is more than rounding makes of the numbers.
+			const blurred = allowed < Engine.#accept_fraction * step;
+			if (blurred) {
+				this.#blur_amounts();
+				allowed = Math.max(this.#truncation(this.order, this.#doubtful(), true), shortest);
+			}
 			if (allowed < Engine.#accept_fraction * step) {
 				this.stats.rejected++;
 				step = allowed;
@@ -1785,7 +2012,7 @@ class Engine {
 			let next_order = this.order;
 			if (this.#euler_steps > 0) this.#euler_steps--;
 			if (this.order === 1 && this.#euler_steps === 0 && least === 0 && strained === null) {
-				const second = this.#truncation(2);
+				const second = this.#truncation(2, false, blurred);
 				if (second > 1.05 * step) {
 					next_order = 2;
 					next = second;
@@ -1824,18 +2051,22 @@ class Engine {
 			if (found !== null) return this.#time_point(found);
 			const { points, time, stretches } = Engine.#still;
 			if (this.#stood < stretches) return { ok: true };
-			return this.#fail("The run stands still at t = " + Units.format(this.now, "second") + ": its last " + points * stretches + " time points took less than " + Units.format(time * stretches, "second") + " together, so the circuit's equations have no way on from here.");
+			return this.#fail("The run stands still at t = " + Units.format(this.now, "second") + ": its last " + points * stretches + " time points took less than " + Units.format(time * this.#shorter * stretches, "second") + " together, so the circuit's equations have no way on from here.");
 		}
 	}
 
 	/*
-		The time at which a step from now ends. After minutes a time has too few digits for the steps of a latch that flips in 0.1 ps: the last digit of a double is worth 0.1 ps after a quarter of an hour and
-		2 ps after three hours. The step is then as long as it is for every charge and flux, and the clock goes on by its last digit, so that no two time points are at the same time. A blinking timer's clock gets
-		ahead by 13 ps in 4 s after three hours that way, and by 3 ns after a day, where the rounding of all its other steps' times comes to 0.8 and 0.6 ns.
+		The time at which a step from now ends, as near as the clock has one, and no later where the step is only some of its last digits long. The step is then as long as that (#time_point), so that the sources, which go by the clock, change by
+		as much as the formulas take them to. After minutes a time has too few digits for the steps of a latch that flips in 0.1 ps: the last digit of a double is worth 0.1 ps after a quarter of an hour and 2 ps after three hours. Such a step
+		stays as long as it is for every charge and flux, and the clock goes on by its last digit, so that no two time points are at the same time. Only a solve that fails, or one that was hard (#doubtful), leads to one. An error alone does
+		not, as a source's edge would be over before the circuit had the time to follow it.
 	*/
 	#later(step) {
-		const time = this.now + step;
-		return time > this.now ? time : this.now * (1 + Number.EPSILON);
+		const digit = this.now * Number.EPSILON;
+		const nearest = this.now + step;
+		if (nearest - this.now <= step || step > 16 * digit) return nearest > this.now ? nearest : this.now + 0.6 * digit;
+		const before = this.now + (step - digit / 2);
+		return before > this.now ? before : nearest;
 	}
 
 	// Gear's formula for the present step and the one before it (integrate).
@@ -1846,11 +2077,13 @@ class Engine {
 	}
 
 	#accept(step) {
-		if (this.#taken === null) this.#taken = { from: 0, order: 1, used: 0, beside: false, changed: false };
+		if (this.#taken === null) this.#taken = { from: 0, order: 1, used: 0, whole: false, dull: false, beside: false, changed: false };
 		const taken = this.#taken;
 		taken.from = this.now;
 		taken.order = this.order;
 		taken.used = this.#used;
+		taken.whole = this.#whole_at_first;
+		taken.dull = this.#dulled;
 		taken.beside = this.options.bypass || this.#partly;
 		taken.changed = false;
 		this.now = this.time;
@@ -1877,7 +2110,7 @@ class Engine {
 		this.#counted++;
 		this.#gone += step;
 		if (this.#counted < Engine.#still.points) return false;
-		const still = this.#gone < Engine.#still.time;
+		const still = this.#gone < Engine.#still.time * this.#shorter;
 		this.#stood = still ? this.#stood + 1 : 0;
 		this.#counted = 0;
 		this.#gone = 0;
@@ -1890,7 +2123,7 @@ class Engine {
 		longer than the circuit's time constants, and that the truncation error, made from the charge, does not see. An edge
 		that starts at a breakpoint ends in backward Euler steps; one that a latch or a comparator makes inside the circuit
 		does not. A smooth signal never turns twice in two steps. One backward Euler step ends it: its rate is (q - q1) / h.
-		A rate below RELTOL times the circuit's largest of its kind is left alone.
+		A rate below RELTOL times the circuit's largest of its kind is left alone, and so is one that is worth less than its amount's last digit: there the amount stays as it is because it can't change by so little.
 	*/
 	#rings() {
 		const { abstol, vntol, reltol } = this.options;
@@ -1911,7 +2144,7 @@ class Engine {
 			const index = some === null ? at : some[at];
 			const slot = index * 2 + 1;
 			const rate = before[slot];
-			if (Math.abs(rate) <= (fluxes[index] === 1 ? voltage : current)) continue;
+			if (Math.abs(rate) <= Math.max(fluxes[index] === 1 ? voltage : current, this.companion(Number.EPSILON * Math.abs(before[slot - 1])))) continue;
 			if (now[slot] * rate < 0 && earlier[slot] * rate < 0 && Math.min(Math.abs(now[slot]), Math.abs(earlier[slot])) > 0.5 * Math.abs(rate)) return true;
 		}
 		return false;
@@ -1921,7 +2154,7 @@ class Engine {
 		Whether the step just solved may have ended where the circuit does not go. A solve that takes more than half of ITL4's iterations has gone far from where it began: something flipped within the
 		step, and in a step longer than that takes, the equations of a latch hold on either side and at the balance between the two. There the error is judged more strictly (#truncation). Not where the points
 		that the estimate needs lie on both sides of a breakpoint, as a source's corner stays one in any step, and not in a circuit with a source whose expression jumps: what takes no time is no smaller in a
-		shorter step, so an oscillator of such a comparator that drives a diode costs three times the iterations for the same period (test steps_jumps).
+		shorter step, so an oscillator of such a comparator that drives a diode costs two to three times the iterations for the same period (test steps_jumps).
 	*/
 	#doubtful() {
 		return this.#used > this.options.itl4 / 2 && this.#points >= this.order && !this.#jumps;
@@ -1933,6 +2166,8 @@ class Engine {
 		q^(order+1) / (order+1)!, so the error of the step, per unit time, is C h^order (order+1)! times it,
 		with C = 1/2 (backward Euler), 1/12 (trapezoidal) or, for Gear's formula, (h + h1)^2 / (6 h (2h + h1)) with h1 the step before, which is 2/9 for two alike. It must stay within TRTOL times the tolerance:
 		ABSTOL + RELTOL |rate| (VNTOL for a flux), or RELTOL max(|amount|, CHGTOL) / h, the larger; and less than CHGTOL where a device says that its charges are smaller (add_state).
+		The second of them is what the amount may be off by after the whole step, so the longest step has C h^(order + 1) (order+1)! times the difference equal to TRTOL times that, or C h^order (order+1)! times it equal to TRTOL times the first: whichever is longer.
+		blurred: what rounding leaves of an amount is no error of the step (#blur_amounts).
 		What moves a charge by d within the step alone, and not before it, has an error of d / 12 there by the trapezoidal rule where the steps before it are as long. With longer ones the divided difference spreads
 		it over them all, d h^2 / (2 (h + h1) (h + h1 + h2)): after a failed solve or two next to nothing, although the step may be far too long for it. So a doubtful step (#doubtful) is judged as if the steps before it had been no longer
 		than it is, and with TRTOL and RELTOL no looser than their defaults. A smooth signal is not refused for it: where the steps before were r times as long, its error per unit time comes out as
@@ -1940,7 +2175,7 @@ class Engine {
 		the instant: 0.7 pC in 0.2 s are 3 pA, which ABSTOL's floor takes for none. A doubtful step's floor is therefore no more than the current that moves RELTOL CHGTOL within it, the least that counts of a
 		charge; that is less than ABSTOL in steps over 10 µs.
 	*/
-	#truncation(order, doubtful = false) {
+	#truncation(order, doubtful = false, blurred = false) {
 		const some = this.#in_part ? this.#resting.states : null;
 		const { vntol, abstol, chgtol } = this.options;
 		const trtol = doubtful ? Math.min(this.options.trtol, Engine.defaults.trtol) : this.options.trtol;
@@ -1953,8 +2188,10 @@ class Engine {
 		// The same for steps alike, times what the longer ones before it take from the divided difference.
 		if (doubtful) coefficient = Math.max(coefficient, order === 1 ? (h0 + h1) / (2 * h0) : (this.#gear ? 4 / 3 : 1 / 2) * (h0 + h1) * (h0 + h1 + h2) / (6 * h0 * h0));
 		let allowed = Infinity;
-		// The smallest root so far, and the number under it: only one that is no larger can give a smaller root, but for the last bits, and a root takes longer than all the rest.
-		let smallest = Infinity;
+		// The shortest step so far to the powers whose roots are taken: what allows as much needs no root, which takes longer than all the rest.
+		let by_rate_power = Infinity;
+		let by_amount_power = Infinity;
+		const blurs = this.#blurs;
 		const [s0, s1, s2, s3] = this.#states;
 		const fluxes = this.#fluxes;
 		const sizes = this.#state_sizes;
@@ -1965,9 +2202,9 @@ class Engine {
 			const flux = fluxes[index] === 1;
 			const amount_floor = flux ? 0 : Math.min(chgtol, sizes[index]);
 			const rate_floor = flux ? vntol : doubtful ? Math.min(abstol, reltol * amount_floor / h0) : abstol;
-			const rate_tolerance = rate_floor + reltol * Math.max(Math.abs(s0[slot + 1]), Math.abs(s1[slot + 1]));
-			const amount_tolerance = reltol * Math.max(Math.abs(s0[slot]), Math.abs(s1[slot]), amount_floor) / h0;
-			const tolerance = Math.max(rate_tolerance, amount_tolerance);
+			const rate_error = trtol * (rate_floor + reltol * Math.max(Math.abs(s0[slot + 1]), Math.abs(s1[slot + 1])));
+			let amount_error = trtol * reltol * Math.max(Math.abs(s0[slot]), Math.abs(s1[slot]), amount_floor);
+			if (blurred && blurs[index] > amount_error) amount_error = blurs[index];
 			const d1_0 = (s0[slot] - s1[slot]) / h0;
 			const d1_1 = (s1[slot] - s2[slot]) / h1;
 			const d2_0 = (d1_0 - d1_1) / (h0 + h1);
@@ -1979,11 +2216,13 @@ class Engine {
 			}
 			const error_rate = coefficient * Math.abs(divided);
 			if (error_rate === 0) continue;
-			// error per unit time = error_rate h^order, allowed when <= trtol tolerance.
-			const power = trtol * tolerance / error_rate;
-			if (power > smallest * Engine.#surely) continue;
-			smallest = Math.min(smallest, power);
-			allowed = Math.min(allowed, Math.pow(power, 1 / order));
+			if (rate_error > error_rate * by_rate_power || amount_error > error_rate * by_amount_power) continue;
+			// The error over the step is error_rate h^(order + 1): allowed up to rate_error h, and up to amount_error.
+			const by_rate = rate_error / error_rate;
+			const by_amount = amount_error / error_rate;
+			allowed = Math.min(allowed, order === 1 ? Math.max(by_rate, Math.sqrt(by_amount)) : Math.max(Math.sqrt(by_rate), Math.cbrt(by_amount)));
+			by_rate_power = Engine.#surely * (order === 1 ? allowed : allowed * allowed);
+			by_amount_power = by_rate_power * allowed;
 		}
 		return allowed;
 	}

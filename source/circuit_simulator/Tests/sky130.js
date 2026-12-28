@@ -459,6 +459,8 @@ function tests(lookup) {
 						engine.advance(at);
 						engine.set_values(changes);
 					}
+					// Both runs land on this moment, in the quiet before the input's next edge, so that they take the same time points over it: between two of its points the other run is taken on a straight line, and there that is off by up to a quarter of a millivolt.
+					engine.schedule(5.5e-9);
 					const { ok, message } = engine.advance(8e-9);
 					if (!ok) throw new Error(message);
 					return rows;
@@ -569,7 +571,7 @@ function tests(lookup) {
 			id: "chip_balance",
 			group: "Chip transistors",
 			title: "Long rings, and a balance that is not stable",
-			about: "Rings of 31, 101 and 513 inverters of SkyWater's kit have the operating point that one has whose output is its own input. Each amplifies the one before it there, so the solver has to choose its pivots with care (Sparse.js). A ring of 31 begins to oscillate by itself, and takes 31 / 11 of the period that one of 11 has. Two inverters that feed each other begin at their balance, beside twenty at rest, and leave it when they are pushed: with the option rest at the same moment as without it, while the others are left out.",
+			about: "Rings of 31, 101 and 513 inverters of SkyWater's kit have the operating point that one has whose output is its own input. Each amplifies the one before it there, so the solver has to choose its pivots with care (Sparse.js). A ring of 31 begins to oscillate by itself, and takes 31 / 11 of the period that one of 11 has. The option rest changes no more of its period than a thousandth, at a RELTOL of 1e-4: at 1e-3 the time points come at the same places of each period, so their errors do not average out, and the period is up to 0.3 % off with the option and without it. Two inverters that feed each other begin at their balance, beside twenty at rest, and leave it when they are pushed: with the option rest at the same moment as without it, while the others are left out.",
 			run: () => {
 				const checks = [];
 				const at_most = (label, value, limit, unit) => checks.push({ label: label, value: value, limit: limit, unit: unit, passed: value <= limit });
@@ -608,7 +610,7 @@ function tests(lookup) {
 				const short = period(11, {}, 6e-9);
 				const long = period(31, {}, 8e-9);
 				at_most("31 in a ring: period against 31 / 11 of that of 11, " + (long * 1e12).toFixed(0) + " ps", abs(long / short * 11 / 31 - 1), 0.01, "none");
-				at_most("The same with rest", abs(period(31, { rest: true }, 8e-9) / long - 1), 0.001, "none");
+				at_most("The same with rest, at a RELTOL of 1e-4", abs(period(31, { rest: true, reltol: 1e-4 }, 8e-9) / period(31, { reltol: 1e-4 }, 8e-9) - 1), 0.001, "none");
 
 				// Pushed by 2 µA for 20 ps after 50 ps, before rounding errors make it leave by itself: when the first output is 0.2 V from where it began, what both end at, and how much was solved.
 				const leaves = (options) => {
