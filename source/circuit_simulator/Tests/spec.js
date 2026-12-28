@@ -794,7 +794,7 @@ function tests(lookup) {
 			id: "spec_chips",
 			group: "Format for AI",
 			title: "The chips are as the spec's words have them",
-			about: "The spec has a line for each of the tool's 74-series chips, with its pins in the order of their numbers. Each opens by the type and the name in its line, with no more to say, its pins on the grid where the line says; and on a breadboard they are in the holes that the words on breadboards give: the first half to the right along row E, the second back along row F, those of the 28C16 from row B and in row F.",
+			about: "The spec has a line for each of the tool's 74-series chips, with its pins in the order of their numbers, and one for each of the two CMOS families, whose chips have the pins and the function of the one with their number. Each opens by the type and the name in its line, with no more to say, its pins on the grid where the line says; and on a breadboard they are in the holes that the words on breadboards give: the first half to the right along row E, the second back along row F, those of the 28C16 from row B and in row F.",
 			run: () => {
 				const checks = [];
 				const text = spec.text();
@@ -802,11 +802,18 @@ function tests(lookup) {
 				for (const line of text.split('\n')) {
 					const found = /^ {2}- `"(library:[a-z0-9]+)"`, (\S+): (.*) Pins 1 to (\d+): (.*)\.$/.exec(line);
 					if (found) listed.set(found[1], { name: found[2], about: found[3], count: Number(found[4]), pins: found[5] });
+					const [, types, family, about] = /^ {2}- ((?:`"library:[a-z0-9]+"`,? ?)+): the chips above with the same numbers in the family (\S+)\. Each has its pins at the same places and does the same, with times of its own\. (.*)$/.exec(line) || [];
+					for (const [, id] of types ? types.matchAll(/"library:([a-z0-9]+)"/g) : []) {
+						const number = id.slice(family.length);
+						const { name, about: does, count, pins } = listed.get("library:74ls" + number) || listed.get("library:74hc" + number);
+						listed.set("library:" + id, { name: family + number, about: does.replaceAll("74LS", family) + ' ' + about, count: count, pins: pins });
+					}
 				}
 				const chips = [];
 				for (const type of blocks.library_types())
 					if (blocks.library(type).package) chips.push(type);
-				checks.push(same("Chips listed", Array.from(listed.keys()).join(", "), chips.join(", ")));
+				chips.sort();
+				checks.push(same("Chips listed", Array.from(listed.keys()).sort().join(", "), chips.join(", ")));
 				checks.push(check("Where they go on a breadboard", text.includes("the first half of its pins goes right along row E, and the second half comes back along row F.") && text.includes("with its pin 1 in row B, its pin 24 is in row F."), "in its words", "in its words"));
 				for (const [type, { name, about, count, pins }] of listed) {
 					const wide = type === "library:28c16";
@@ -929,6 +936,7 @@ function tests(lookup) {
 				reads("sum = A + B", [['A', IN, 4], ['B', IN, 4], ['Y', OUT]], "sum = A + B\nY = sum == 5 | sum == 0b0101 | sum > 0x0F");
 				reads("delay CLK to QA, QB: tPLH 13 ns 24 ns, tPHL 18 ns 27 ns", [["CLK", IN], ["QA", OUT], ["QB", OUT]], "register Q[1..0]\non rising CLK: Q = Q + 1\n{QB, QA} = Q\ndelay CLK to QA, QB: tPLH 13 ns 24 ns, tPHL 18 ns 27 ns");
 				reads("output QA: VOH 3.4 V at 0.4 mA, VOL 0.35 V at 8 mA, IOS 60 mA", [['A', IN], ["QA", OUT]], "family 74LS\nQA = A\noutput QA: VOH 3.4 V at 0.4 mA, VOL 0.35 V at 8 mA, IOS 60 mA");
+				reads("output QA: bus driver", [['A', IN], ["QA", OUT]], "family 74LS\nQA = A\noutput QA: bus driver");
 				for (const operator of ['!', '~', '&', '|', '^', '+', '-', "<<", ">>", '<', "<=", '>', ">=", "==", "!=", "&&", "||"]) {
 					const alone = operator === '!' || operator === '~';
 					reads(operator, [['A', IN, 4], ['B', IN, 4], ['Y', OUT, 8]], alone ? "Y = " + operator + 'A' : "Y = A " + operator + " B");

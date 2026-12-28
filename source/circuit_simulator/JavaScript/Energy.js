@@ -9,7 +9,8 @@
 	- What a chip draws whatever it does: the typical supply current that its datasheet gives and its behavior states (Behavior.js, supply: ICC), which the analog engine has as a resistor at its supply pin (BehaviorBlocks.draw).
 	  That is a power, and an instruction's part of it is as large as the time it takes. What switching adds to it no text states.
 
-	Not known, and so left out: gates of a logic family, and blocks that run from a text without a supply current. What flows while nothing switches, as from one output into another, is in the first number between
+	Not known, and so left out: gates of a logic family, and blocks that run from a text without a supply current. So are the chips of 74HC and 74HCT: what their datasheets give is the most that they draw while nothing changes, next to nothing, and
+	what they take is what they switch. What flows while nothing switches, as from one output into another, is in the first number between
 	transistors only: a block with timing tables has nothing but its edges.
 */
 class Energy {
@@ -24,17 +25,17 @@ class Energy {
 	/////////// APIs
 
 	/*
-		What a compiled circuit's energy is made of: { transistors, cards, blocks, gates, silent, chips }. transistors: how many run as switches; cards: the names of their kinds; blocks: how many run from timing tables that have
-		energies; gates: how many gates have none; silent: how many blocks run from a text that gives no supply current; chips: those that draw one, [{ node, resistance }].
+		What a compiled circuit's energy is made of: { transistors, cards, blocks, gates, silent, chips, resting }. transistors: how many run as switches; cards: the names of their kinds; blocks: how many run from timing tables that have
+		energies; gates: how many gates have none; silent: how many blocks run from a text that gives no supply current; chips: those that draw one, [{ node, resistance }]; resting: the same of those whose current is the one at rest.
 	*/
 	static sources(compiled) {
-		const sources = { transistors: 0, cards: [], blocks: 0, gates: 0, silent: 0, chips: [] };
+		const sources = { transistors: 0, cards: [], blocks: 0, gates: 0, silent: 0, chips: [], resting: [] };
 		const { elements, logic } = compiled.netlist;
 		// Such a resistor has its instance's id and its supply pin's name.
 		const drawing = new Set();
-		for (const { id, draw, nodes, resistance } of elements) {
+		for (const { id, draw, rests, nodes, resistance } of elements) {
 			if (!draw) continue;
-			sources.chips.push({ node: nodes[0], resistance: resistance });
+			sources[rests ? "resting" : "chips"].push({ node: nodes[0], resistance: resistance });
 			drawing.add(id.slice(0, id.lastIndexOf('.')));
 		}
 		const cards = new Set();
@@ -56,9 +57,10 @@ class Energy {
 		return sources;
 	}
 
-	// What the chips draw at these voltages, node by node: { volts, amperes, watts }, volts the highest at their supply pins.
-	static drawn({ chips }, voltages) {
-		const drawn = { volts: 0, amperes: 0, watts: 0 };
+	// What the chips draw at these voltages, node by node: { volts, amperes, watts, rest }, volts the highest at their supply pins; rest: the current of those whose datasheets give only that at rest, which is not in the others.
+	static drawn({ chips, resting }, voltages) {
+		const drawn = { volts: 0, amperes: 0, watts: 0, rest: 0 };
+		for (const { node, resistance } of resting) drawn.rest += (voltages[node] || 0) / resistance;
 		for (const { node, resistance } of chips) {
 			const voltage = voltages[node] || 0;
 			drawn.volts = Math.max(drawn.volts, voltage);
@@ -69,7 +71,7 @@ class Energy {
 	}
 
 	// The same in words, a sentence or two for each source and for what is left out. drawn: what the function before gives.
-	static told({ transistors, cards, blocks, gates, silent, chips }, { volts, amperes, watts }) {
+	static told({ transistors, cards, blocks, gates, silent, chips, resting }, { volts, amperes, watts, rest }) {
 		const counted = (count, word) => count.toLocaleString("en-US") + ' ' + word + (count === 1 ? '' : 's');
 		const list = [];
 		const measured = [];
@@ -80,10 +82,12 @@ class Energy {
 		const left = [];
 		if (gates) left.push(counted(gates, "gate"));
 		if (silent) left.push(counted(silent, "block"));
+		if (resting.length) left.push(counted(resting.length, "CMOS chip"));
 		if (!left.length) return list;
-		const names = left.join(" and ");
+		const names = Contention.listed(left);
 		if (list.length) list.push("Not in it: " + names + ". Nothing here says what they take.");
 		else list.push("What an instruction takes is not known: nothing here says it for " + names + ". As switches (⋯, Levels) they are transistors, for which it is known.");
+		if (resting.length) list.push("While nothing changes " + (resting.length === 1 ? "the CMOS chip draws " : "the CMOS chips draw ") + Units.format(rest, "ampere", 2) + " at the most, by " + (resting.length === 1 ? "its datasheet" : "their datasheets") + "; what a CMOS chip takes is what it switches.");
 		return list;
 	}
 }

@@ -1,9 +1,10 @@
 /*
-	circuit_simulator: tests of the 74-series chips (roadmap step 6.9, Chips.js), run by run.js in Node.
+	circuit_simulator: tests of the 74-series chips (roadmap step 6.9, Chips.js and HcmosChips.js), run by run.js in Node.
 
-	What a datasheet says of a chip is typed here a second time, apart from Chips.js: its pins' numbers, compared with KiCad's symbols when they were typed; what it does, as
+	What a datasheet says of a chip is typed here a second time, apart from those: its pins' numbers, compared with KiCad's symbols when they were typed; what it does, as
 	a few lines of code; its delays; the times that its inputs must keep; its currents and voltages. A chip goes through every combination of its inputs, or through thousands of random changes, once
-	with its typical and once with its longest times, and once on its gates, and every value and every delay is compared with those. Then its package in the holes of a breadboard, and the example.
+	with its typical and once with its longest times, and once on its gates, and every value and every delay is compared with those. Then its package in the holes of a breadboard, chips of three families on one wire
+	and in each other's place, and the example.
 	Each test returns checks in the validation tests' shape, { label, value, limit, unit, passed }.
 */
 const path = require("node:path");
@@ -325,6 +326,165 @@ sheets["74hc595"] = {
 	outputs: [["QA", [{ nSCLR: 1, SER: 1 }, { SCK: 1 }, { RCK: 1 }], 1, 4.2, 6], ["QA", [{ nSCLR: 0 }, { RCK: 1 }], 0, 0.2, 6], ["QH'", [{ nSCLR: 0 }], 0, 0.2, 4]]
 };
 
+/*
+	The 74HC and 74HCT chips of HcmosChips.js. One does what the chip of its number above does (twin), so it has that one's model and its walk through the inputs. The rest is typed from its own datasheet:
+	- pins: [as the datasheet calls them, by their numbers, and as they are called here, where that differs].
+	- delays: [from, to, ways, 74HC at 2 V, at 4.5 V, at 6 V, 74HCT at 4.5 V], each time [typical, maximum], the same one for all of the ways.
+	- rules: [rule, pins, edge, [74HC at 2 V, at 4.5 V, at 6 V, 74HCT at 4.5 V], first, move].
+	- gates: [74HC, 74HCT]. current: the most at rest, µA, of 74HC at 6 V and of 74HCT at 5.5 V. outputs: [74HC, 74HCT].
+	Both are tried at 4.5 V, and with fewer steps at their other supplies (others): 74HC at 2 and 6 V, 74HCT at 5.5 V, up to where its times count.
+*/
+const hcmos = (number, twin, { pins, delays, rules = [], gates = [0, 0], current, outputs = [], families = ["74hc", "74hct"] }) => {
+	const names = pins[pins.length - 1];
+	const numbers = [];
+	for (let pin = 1; pin <= names.split(' ').length; pin++) numbers.push(pin);
+	const at = (column) => {
+		const lines = [];
+		for (const [from, to, ways, ...times] of delays) {
+			const by_way = {};
+			for (const way of ways.split(' ')) by_way[way] = times[column];
+			lines.push([from, to, by_way]);
+		}
+		const limits = [];
+		for (const [rule, inputs, edge, times, ...more] of rules) limits.push([rule, inputs, edge, times[column], ...more]);
+		return { delays: lines, rules: limits };
+	};
+	const inputs = [];
+	for (const name of names.split(' ')) if (name !== "GND" && name !== "VCC") inputs.push(name);
+	for (const family of families) {
+		const [place, most, others] = family === "74hc" ? [0, 6, [[2, 0], [6, 2]]] : [1, 5.5, [[5.5, 3]]];
+		const sheet = Object.assign({}, sheets[twin], at(place ? 3 : 1), { pins: [[names, numbers.join(' ')]], silent: undefined, supply: 4.5, gates: gates[place], inputs: [[inputs.join(' '), 0, 0]], current: current * 1e-3 * 4.5 / most, outputs: outputs[place] });
+		sheet.others = [];
+		for (const [supply, column] of others) sheet.others.push(Object.assign({}, sheet, at(column), { supply: supply, fewer: sheet.random ? sheet.random / 4 : 800 }));
+		sheets[family + number] = sheet;
+	}
+};
+const gate_pins = "1A 1B 1Y 2A 2B 2Y GND 3Y 3A 3B 4Y 4A 4B VCC";
+hcmos("00", "74ls00", { pins: [gate_pins], delays: [["#A #B", "#Y", "rise fall", [25, 90], [9, 18], [7, 15], [12, 19]]], current: 2 });
+hcmos("02", "74ls02", { pins: ["1Y 1A 1B 2Y 2A 2B GND 3A 3B 3Y 4A 4B 4Y VCC"], delays: [["#A #B", "#Y", "rise fall", [25, 90], [9, 18], [7, 15], [11, 19]]], current: 2 });
+hcmos("04", "74ls04", { pins: ["1A 1Y 2A 2Y 3A 3Y GND 4Y 4A 5Y 5A 6Y 6A VCC"], delays: [["#A", "#Y", "rise fall", [25, 85], [9, 17], [7, 14], [10, 19]]], current: 2 });
+hcmos("08", "74ls08", { pins: [gate_pins], delays: [["#A #B", "#Y", "rise fall", [25, 90], [9, 18], [7, 15], [14, 24]]], current: 2 });
+hcmos("32", "74ls32", { pins: [gate_pins], delays: [["#A #B", "#Y", "rise fall", [22, 90], [8, 18], [6, 15], [11, 24]]], current: 2 });
+hcmos("86", "74ls86", { pins: [gate_pins], delays: [["#A #B", "#Y", "rise fall", [39, 120], [14, 24], [11, 20], [17, 32]]], gates: [2, 2], current: 2 });
+hcmos("107", "74ls107", {
+	pins: ["1J n1Q 1Q 1K 2Q n2Q GND 2J n2CP n2R 2K n1CP n1R VCC", "1J 1nQ 1Q 1K 2Q 2nQ GND 2J 2CLK 2nCLR 2K 1CLK 1nCLR VCC"],
+	delays: [["#CLK", "#Q", "rise fall", [52, 160], [19, 32], [15, 27], [19, 36]], ["#CLK", "#nQ", "rise fall", [52, 160], [19, 32], [15, 27], [21, 36]], ["#nCLR", "#Q", "fall", [52, 155], [19, 31], [15, 26], [20, 38]], ["#nCLR", "#nQ", "rise", [52, 155], [19, 31], [15, 26], [20, 38]]],
+	rules: [
+		["setup", "#J", ["#CLK", 0], [100, 20, 17, 20], [{ "#nCLR": 0 }, { "#nCLR": 1 }]], ["hold", "#J", ["#CLK", 0], [3, 3, 3, 5], [{ "#nCLR": 0 }, { "#nCLR": 1 }]],
+		["setup", "#K", ["#CLK", 0], [100, 20, 17, 20], [{ "#nCLR": 0 }, { "#nCLR": 1, "#J": 1 }, { "#CLK": 1 }, { "#CLK": 0 }, { "#J": 0 }]],
+		["hold", "#K", ["#CLK", 0], [3, 3, 3, 5], [{ "#nCLR": 0 }, { "#nCLR": 1, "#J": 1 }, { "#CLK": 1 }, { "#CLK": 0 }, { "#J": 0 }]],
+		["removal", "#nCLR", ["#CLK", 0], [60, 12, 10, 14], [{ "#J": 1 }], [0, 1]],
+		["width", "#CLK", null, [80, 16, 14, 16], [{ "#nCLR": 0 }, { "#nCLR": 1, "#J": 1 }]], ["width", "#nCLR", null, [80, 16, 14, 20], [{ "#nCLR": 0 }, { "#nCLR": 1, "#J": 1 }, { "#CLK": 1 }, { "#CLK": 0 }], [1, 0]]
+	],
+	gates: [0, 1],
+	current: 4
+});
+// At 4.5 V the sheet has 20 ns as the longest from an enable. Here it is 30 ns: at 2 V it is as long as from an address, at 6 V too, and so it is up to 85 °C.
+hcmos("138", "74ls138", {
+	pins: ["A0 A1 A2 nE1 nE2 E3 nY7 GND nY6 nY5 nY4 nY3 nY2 nY1 nY0 VCC", "A B C nG2A nG2B G1 Y7 GND Y6 Y5 Y4 Y3 Y2 Y1 Y0 VCC"],
+	delays: [
+		["A B C", "Y0 Y1 Y2 Y3 Y4 Y5 Y6 Y7", "rise fall", [41, 150], [15, 30], [12, 26], [20, 35]], ["G1", "Y0 Y1 Y2 Y3 Y4 Y5 Y6 Y7", "rise fall", [47, 150], [17, 30], [14, 26], [18, 40]],
+		["nG2A nG2B", "Y0 Y1 Y2 Y3 Y4 Y5 Y6 Y7", "rise fall", [47, 150], [17, 30], [14, 26], [19, 40]]
+	],
+	gates: [2, 2],
+	current: 8
+});
+hcmos("139", "74ls139", {
+	pins: ["n1E 1A0 1A1 n1Y0 n1Y1 n1Y2 n1Y3 GND n2Y3 n2Y2 n2Y1 n2Y0 2A1 2A0 n2E VCC", "1nG 1A 1B 1Y0 1Y1 1Y2 1Y3 GND 2Y3 2Y2 2Y1 2Y0 2B 2A 2nG VCC"],
+	delays: [["#A #B", "#Y0 #Y1 #Y2 #Y3", "rise fall", [39, 145], [14, 29], [11, 25], [16, 34]], ["#nG", "#Y0 #Y1 #Y2 #Y3", "rise fall", [33, 135], [12, 27], [10, 23], [16, 34]]],
+	gates: [2, 2],
+	current: 8
+});
+hcmos("157", "74ls157", {
+	pins: ["S 1I0 1I1 1Y 2I0 2I1 2Y GND 3Y 3I1 3I0 4Y 4I1 4I0 nE VCC", "S 1A 1B 1Y 2A 2B 2Y GND 3Y 3B 3A 4Y 4B 4A nG VCC"],
+	delays: [["#A #B", "#Y", "rise fall", [36, 125], [13, 25], [10, 21], [16, 27]], ["nG", "#Y", "rise fall", [39, 115], [14, 23], [11, 20], [15, 26]], ['S', "#Y", "rise fall", [41, 125], [15, 25], [12, 21], [22, 37]]],
+	gates: [1, 1],
+	current: 8
+});
+hcmos("161", "74ls161", {
+	pins: ["nMR CP D0 D1 D2 D3 CEP GND nPE CET Q3 Q2 Q1 Q0 TC VCC", "nCLR CLK A B C D ENP GND nLOAD ENT QD QC QB QA RCO VCC"],
+	delays: [
+		["CLK", "QA QB QC QD", "rise fall", [61, 190], [22, 38], [18, 32], [23, 43]], ["CLK", "RCO", "rise fall", [69, 215], [25, 43], [20, 37], [28, 48]], ["nCLR", "QA QB QC QD", "fall", [63, 210], [23, 42], [18, 36], [29, 46]],
+		["nCLR", "RCO", "fall", [63, 220], [23, 44], [18, 37], [30, 51]], ["ENT", "RCO", "rise fall", [33, 150], [12, 30], [10, 26], [17, 35]]
+	],
+	rules: [
+		["setup", "A B C D", ["CLK", 1], [80, 16, 14, 18], [{ nCLR: 0 }, { nCLR: 1, nLOAD: 0 }]], ["setup", "nLOAD", ["CLK", 1], [100, 20, 17, 30], [{ nCLR: 0 }, { nCLR: 1, nLOAD: 1, ENP: 1, ENT: 1 }]],
+		["setup", "ENP ENT", ["CLK", 1], [170, 34, 29, 40], [{ nCLR: 0 }, { nCLR: 1, nLOAD: 1, ENP: 1, ENT: 1 }]],
+		["hold", "A B C D", ["CLK", 1], [0, 0, 0, 0], [{ nCLR: 0 }, { nCLR: 1, nLOAD: 0 }]], ["hold", "nLOAD ENP ENT", ["CLK", 1], [0, 0, 0, 0], [{ nCLR: 0 }, { nCLR: 1, nLOAD: 1, ENP: 1, ENT: 1 }]],
+		["removal", "nCLR", ["CLK", 1], [100, 20, 17, 20], [{ nLOAD: 1, ENP: 1, ENT: 1 }], [0, 1]],
+		["width", "CLK", null, [80, 16, 14, 16], [{ nCLR: 0 }, { nCLR: 1, nLOAD: 1, ENP: 1, ENT: 1 }]], ["width", "nCLR", null, [80, 16, 14, 20], [{ nCLR: 1, A: 1, B: 1, C: 1, D: 1 }, { CLK: 1 }, { CLK: 0 }], [1, 0]]
+	],
+	gates: [2, 2],
+	current: 8
+});
+hcmos("173", "74ls173", {
+	pins: ["nOE1 nOE2 Q0 Q1 Q2 Q3 CP GND nE1 nE2 D3 D2 D1 D0 MR VCC", "M N 1Q 2Q 3Q 4Q CLK GND nG1 nG2 4D 3D 2D 1D CLR VCC"],
+	delays: [
+		["CLK", "#Q", "rise fall", [55, 175], [20, 35], [16, 30], [20, 40]], ["CLR", "#Q", "fall", [44, 150], [16, 30], [13, 26], [20, 37]],
+		["M N", "#Q", "on_high on_low", [52, 150], [19, 30], [15, 26], [20, 35]], ["M N", "#Q", "off_high off_low", [52, 150], [19, 30], [15, 26], [19, 30]]
+	],
+	rules: [
+		["setup", "nG1 nG2", ["CLK", 1], [100, 20, 17, 22], [{ CLR: 1 }, { CLR: 0, "1D": 1 }]], ["setup", "1D 2D 3D 4D", ["CLK", 1], [60, 12, 10, 12], [{ CLR: 1 }, { CLR: 0 }]],
+		["hold", "nG1 nG2", ["CLK", 1], [0, 0, 0, 0], [{ CLR: 1 }, { CLR: 0, "1D": 1 }]], ["hold", "1D 2D 3D 4D", ["CLK", 1], [1, 1, 1, 0], [{ CLR: 1 }, { CLR: 0 }]],
+		["removal", "CLR", ["CLK", 1], [60, 12, 10, 12], [{ CLR: 1, "1D": 1 }], [1, 0]],
+		["width", "CLK", null, [80, 16, 14, 16], [{ CLR: 1 }, { CLR: 0, "1D": 1 }], [0, 1]], ["width", "CLK", null, [80, 16, 14, 16], [{ CLR: 1 }, { CLR: 0, CLK: 1 }, { "1D": 1 }], [1, 0]],
+		["width", "CLR", null, [80, 16, 14, 15], [{ "1D": 1 }, { CLK: 1 }, { CLK: 0 }], [0, 1]]
+	],
+	current: 8,
+	outputs: [[["1Q", [{ "1D": 1 }, { CLK: 1 }], 1, 4.32, 6], ["1Q", [{ "1D": 0 }, { CLK: 1 }], 0, 0.15, 6]], [["1Q", [{ "1D": 1 }, { CLK: 1 }], 1, 4.32, 6], ["1Q", [{ "1D": 0 }, { CLK: 1 }], 0, 0.15, 6]]]
+});
+hcmos("245", "74ls245", {
+	pins: ["DIR A0 A1 A2 A3 A4 A5 A6 A7 GND B7 B6 B5 B4 B3 B2 B1 B0 nOE VCC", "DIR A1 A2 A3 A4 A5 A6 A7 A8 GND B8 B7 B6 B5 B4 B3 B2 B1 nOE VCC"],
+	delays: [
+		["A#", "B#", "rise fall", [25, 90], [9, 18], [7, 15], [12, 22]], ["B#", "A#", "rise fall", [25, 90], [9, 18], [7, 15], [12, 22]],
+		["nOE", "A# B#", "on_high on_low", [30, 150], [11, 30], [9, 26], [16, 30]], ["nOE", "A# B#", "off_high off_low", [41, 150], [15, 30], [12, 26], [16, 30]]
+	],
+	current: 8,
+	outputs: [
+		[["B1", [{ DIR: 1, A1: 1 }], 1, 4.32, 6], ["B1", [{ DIR: 1, A1: 0 }], 0, 0.15, 6], ["A1", [{ DIR: 0, B1: 1 }], 1, 4.32, 6], ["A1", [{ DIR: 0, B1: 0 }], 0, 0.15, 6]],
+		[["B1", [{ DIR: 1, A1: 1 }], 1, 4.32, 6], ["B1", [{ DIR: 1, A1: 0 }], 0, 0.15, 6], ["A1", [{ DIR: 0, B1: 1 }], 1, 4.32, 6], ["A1", [{ DIR: 0, B1: 0 }], 0, 0.15, 6]]
+	]
+});
+hcmos("273", "74ls273", {
+	pins: ["nMR Q0 D0 D1 Q1 Q2 D2 D3 Q3 GND CP Q4 D4 D5 Q5 Q6 D6 D7 Q7 VCC", "nCLR 1Q 1D 2D 2Q 3Q 3D 4D 4Q GND CLK 5Q 5D 6D 6Q 7Q 7D 8D 8Q VCC"],
+	delays: [["CLK", "#Q", "rise fall", [41, 150], [15, 30], [13, 26], [16, 30]], ["nCLR", "#Q", "fall", [44, 150], [16, 30], [14, 26], [23, 34]]],
+	rules: [
+		["setup", "1D 2D 3D 4D 5D 6D 7D 8D", ["CLK", 1], [60, 12, 10, 12], [{ nCLR: 0 }, { nCLR: 1 }]], ["hold", "1D 2D 3D 4D 5D 6D 7D 8D", ["CLK", 1], [3, 3, 3, 3], [{ nCLR: 0 }, { nCLR: 1 }]],
+		["removal", "nCLR", ["CLK", 1], [50, 10, 9, 10], [{ "1D": 1 }], [0, 1]],
+		["width", "CLK", null, [80, 16, 14, 16], [{ nCLR: 0 }, { nCLR: 1, "1D": 1 }], [0, 1]], ["width", "CLK", null, [80, 16, 14, 16], [{ nCLR: 0 }, { nCLR: 1, CLK: 1 }, { "1D": 1 }], [1, 0]],
+		["width", "nCLR", null, [60, 12, 10, 16], [{ nCLR: 1, "1D": 1 }, { CLK: 1 }, { CLK: 0 }], [1, 0]]
+	],
+	current: 8
+});
+// The table of pins of 2004's sheet has A3 and B3 the other way around than its drawing of the package, and than December 1990's.
+hcmos("283", "74ls283", {
+	pins: ["S2 B2 A2 S1 A1 B1 CIN GND COUT S4 B4 A4 S3 A3 B3 VCC", "S2 B2 A2 S1 A1 B1 C0 GND C4 S4 B4 A4 S3 A3 B3 VCC"],
+	delays: [
+		["C0", "S1", "rise fall", [52, 160], [19, 32], [15, 27], [18, 31]], ["C0", "S2", "rise fall", [58, 180], [21, 36], [17, 31], [25, 43]], ["C0", "S3", "rise fall", [63, 195], [23, 39], [18, 33], [27, 46]],
+		["C0", "S4", "rise fall", [74, 230], [27, 46], [22, 39], [31, 53]], ["A1 A2 A3 A4 B1 B2 B3 B4", "S1 S2 S3 S4", "rise fall", [69, 210], [25, 42], [20, 36], [29, 49]],
+		["C0", "C4", "rise fall", [63, 195], [23, 39], [18, 33], [27, 46]], ["A1 A2 A3 A4 B1 B2 B3 B4", "C4", "rise fall", [63, 195], [23, 39], [18, 33], [28, 48]]
+	],
+	gates: [4, 4],
+	current: 8
+});
+hcmos("595", "74hc595", {
+	families: ["74hct"],
+	pins: ["Q1 Q2 Q3 Q4 Q5 Q6 Q7 GND Q7S nMR SHCP STCP nOE DS Q0 VCC", "QB QC QD QE QF QG QH GND QH' nSCLR SCK RCK nG SER QA VCC"],
+	delays: [
+		["SCK", "QH'", "rise fall", null, null, null, [25, 42]], ["RCK", "QA QB QC QD QE QF QG QH", "rise fall", null, null, null, [24, 40]], ["nSCLR", "QH'", "fall", null, null, null, [23, 40]],
+		["nG", "QA QB QC QD QE QF QG QH", "on_high on_low", null, null, null, [21, 35]], ["nG", "QA QB QC QD QE QF QG QH", "off_high off_low", null, null, null, [18, 30]]
+	],
+	rules: [
+		["setup", "SER", ["SCK", 1], [null, null, null, 16], [{ nSCLR: 0 }, { nSCLR: 1 }]], ["hold", "SER", ["SCK", 1], [null, null, null, 3], [{ nSCLR: 0 }, { nSCLR: 1 }]],
+		["removal", "nSCLR", ["SCK", 1], [null, null, null, 10], [{ SER: 1 }], [0, 1]], ["setup", "SCK", ["RCK", 1], [null, null, null, 16], [{ nSCLR: 0 }, { nSCLR: 1, SER: 1 }], [0, 1]],
+		["width", "SCK", null, [null, null, null, 16], [{ nSCLR: 0 }, { nSCLR: 1, SER: 1 }]],
+		["width", "RCK", null, [null, null, null, 16], [{ RCK: 1 }, { RCK: 0 }, { nSCLR: 1, SER: 1 }, { SCK: 1 }, { SCK: 0 }], [0, 1]], ["width", "RCK", null, [null, null, null, 16], [{ RCK: 1 }, { nSCLR: 1, SER: 1 }, { SCK: 1 }, { SCK: 0 }], [1, 0]],
+		["width", "nSCLR", null, [null, null, null, 20], [{ nSCLR: 1, SER: 1 }, { SCK: 1 }, { SCK: 0 }], [1, 0]]
+	],
+	current: 8,
+	outputs: [null, [["QA", [{ nSCLR: 1, SER: 1 }, { SCK: 1 }, { RCK: 1 }], 1, 4.32, 6], ["QA", [{ nSCLR: 0 }, { RCK: 1 }], 0, 0.16, 6], ["QH'", [{ nSCLR: 0 }], 0, 0.15, 4]]]
+});
+
 // The tests, given lookup (load.js) after the engine and circuit files are loaded.
 function tests(lookup) {
 	const blocks = lookup("Blocks");
@@ -336,7 +496,7 @@ function tests(lookup) {
 	const breadboard = lookup("Breadboard");
 	const topology = lookup("Topology");
 	const vectors = lookup("Vectors");
-	const { check, same, near, stand, drawn, simulate, value_at, example } = tools(lookup);
+	const { check, same, near, says, stand, drawn, joined, simulate, value_at, example } = tools(lookup);
 
 	// Generates numbers from 0 to 1, the same ones every time (Park and Miller's minimal standard).
 	const seeded = (seed) => {
@@ -376,8 +536,7 @@ function tests(lookup) {
 		gates, whose times are only measured. tally: { steps, compared, wrong, delays, off, late, seen }: wrong and late: what differed first, in words; off: how far the
 		gates' delays were off at most, ns; seen: what was measured, "line and way".
 	*/
-	const trial = (id, which, first = {}) => {
-		const sheet = sheets[id];
+	const trial = (id, which, first = {}, sheet = sheets[id]) => {
 		const chip = stand("library:" + id, { level: which === null ? "drawn" : "behavior", values: { timing: which ? "maximum" : "typical" }, supply: sheet.supply || 5, first: first });
 		const lines = lines_of(sheet);
 		const tally = { steps: 0, compared: 0, wrong: null, delays: 0, off: 0, late: null, seen: new Set() };
@@ -433,19 +592,18 @@ function tests(lookup) {
 	};
 
 	// Every combination of a chip's inputs, each one input away from the one before (a Gray code), and then random changes of one; or random ones alone, as its sheet says.
-	const walk = (id, which) => {
-		const sheet = sheets[id];
+	const walk = (id, which, sheet = sheets[id]) => {
 		const inputs = [];
 		for (const { name, direction } of blocks.pins(blocks.library("library:" + id)))
 			if (direction === "input") inputs.push(name);
 		const model = sheet.model();
 		const random = seeded(7);
-		const { step, tally } = trial(id, which);
+		const { step, tally } = trial(id, which, {}, sheet);
 		let now = {};
 		for (const name of inputs) now[name] = 0;
 		step(now, model(now, now));
-		const every = sheet.random ? 0 : 2 ** inputs.length - 1;
-		for (let count = 1; count <= every + (sheet.random || 1000); count++) {
+		const every = sheet.random || sheet.fewer ? 0 : 2 ** inputs.length - 1;
+		for (let count = 1; count <= every + (sheet.fewer || sheet.random || 1000); count++) {
 			let name = inputs[Math.floor(random() * inputs.length)];
 			if (count <= every) name = inputs[31 - Math.clz32(count & -count)];
 			else if (sheet.random) {
@@ -463,11 +621,11 @@ function tests(lookup) {
 		return tally;
 	};
 	// The bus driver: words from one side to the other, both ways, and neither side driven while it is off. Whoever drives a side lets it go before the chip does.
-	const walk_245 = (id, which) => {
+	const walk_245 = (id, which, sheet = sheets[id]) => {
 		const start = { DIR: 0, nOE: 1 };
 		for (const side of "AB")
 			for (let bit = 1; bit <= 8; bit++) start[side + bit] = 'Z';
-		const { step, tally } = trial(id, which, start);
+		const { step, tally } = trial(id, which, start, sheet);
 		const side_of = (side, letters) => {
 			const pins = {};
 			for (let bit = 1; bit <= 8; bit++) pins[side + bit] = typeof letters === "string" ? letters : letters >> bit - 1 & 1;
@@ -574,13 +732,13 @@ function tests(lookup) {
 		}
 		return tally;
 	};
-	const walks = { "74ls245": walk_245, "74f189": walk_189, "28c16": walk_28c16 };
+	const walks = { "74ls245": walk_245, "74hc245": walk_245, "74hct245": walk_245, "74f189": walk_189, "28c16": walk_28c16 };
 
 	/*
 		Whether a rule is broken when a pin moves so long before or after the clock, or lasts so long, ns, as its chip says it: a line of rules, for the part n of the chip.
 	*/
-	const breaks = (id, [rule, , edge, , first], n, pin, [from, to], time) => {
-		const chip = stand("library:" + id, { level: "behavior", supply: sheets[id].supply || 5 });
+	const breaks = (id, [rule, , edge, , first], n, pin, [from, to], time, { supply = 5 }) => {
+		const chip = stand("library:" + id, { level: "behavior", supply: supply });
 		const clock = edge ? edge[0].replace('#', n) : null;
 		chip.run(1e-6);
 		for (const changes of first) {
@@ -650,7 +808,8 @@ function tests(lookup) {
 		let supply = 0;
 		for (const [index, volts] of [low, 2.7].entries()) {
 			const runs = [[plain, wired(id, all(plain, volts))]];
-			if (both.length && given.has(both[0])) runs.push([both, wired(id, Object.assign(all(plain, 2.7), all(both, volts)))]);
+			// What lets it go is a 1 to TTL at 2.7 V, and to 74HC at the supply.
+			if (both.length && given.has(both[0])) runs.push([both, wired(id, Object.assign(all(plain, sheet.others ? sheet.supply : 2.7), all(both, volts)))]);
 			for (const [names, run] of runs)
 				for (const name of names) {
 					const expected = given.has(name) ? given.get(name)[index] : [-400, 20][index];
@@ -661,7 +820,7 @@ function tests(lookup) {
 		}
 		return [
 			check("The current into every input at " + low + " V and at 2.7 V", !wrong.length, wrong[0] || "the datasheet's", "the datasheet's"),
-			near("From its supply, typically " + sheet.current + " mA", supply, sheet.current * 1e-3, sheet.current * 1e-6, "ampere")
+			near("From its supply, " + (sheet.others ? "at rest and at most " : "typically ") + Number(sheet.current.toPrecision(6)) + " mA", supply, sheet.current * 1e-3, sheet.current * 1e-6, "ampere")
 		];
 	};
 	// An output with the load that takes the datasheet's current at the datasheet's voltage. A pin that works both ways takes its input's 20 µA beside it.
@@ -691,7 +850,7 @@ function tests(lookup) {
 			id: "chip_" + id,
 			group: "74-series chips",
 			title: name + " against its datasheet",
-			about: "Its pins by number, what its outputs do" + (sheet.random ? " while its inputs change at random, " + sheet.random + " times," : '') + " and when, the times that its inputs must keep, and its currents, each against numbers typed from the datasheet for this test alone" + (sheet.model || id === "74ls245" ? "; and what its gates do." : '.'),
+			about: "Its pins by number, what its outputs do" + (sheet.random ? " while its inputs change at random, " + sheet.random + " times," : '') + " and when, the times that its inputs must keep, and its currents, each against numbers typed from the datasheet for this test alone" + (sheet.model || walks[id] === walk_245 ? "; and what its gates do." : '.'),
 			run: () => {
 				const checks = [];
 				const { count = 1 } = sheet;
@@ -703,29 +862,34 @@ function tests(lookup) {
 				const listed = new Set();
 				for (const [line, [, , times]] of sheet.delays.entries())
 					for (const way of Object.keys(times)) listed.add(line + ' ' + way);
-				for (const [which, words] of [[0, "typical"], [1, "longest"]]) {
-					const { steps, compared, wrong, delays, late, seen } = go(id, which);
-					checks.push(check("With its " + words + " times, " + steps + " steps: " + compared + " values", !wrong, wrong || "as the function table", "as the function table"));
-					checks.push(check(delays + " delays, for " + listed.size + " numbers of the datasheet", !late && seen.size === listed.size, late || seen.size + " seen, all equal", listed.size + " seen, all equal"));
-				}
+				const supplies = [sheet].concat(sheet.others || []);
+				// Where it has numbers for more than one supply, at which one.
+				const at = ({ supply }) => supplies.length > 1 ? "At " + supply + " V: " : '';
+				for (const own of supplies)
+					for (const [which, words] of [[0, "typical"], [1, "longest"]]) {
+						const { steps, compared, wrong, delays, late, seen } = go(id, which, own);
+						checks.push(check(at(own) + "With its " + words + " times, " + steps + " steps: " + compared + " values", !wrong, wrong || "as the function table", "as the function table"));
+						checks.push(check(at(own) + delays + " delays, for " + listed.size + " numbers of the datasheet", !late && seen.size === listed.size, late || seen.size + " seen, all equal", listed.size + " seen, all equal"));
+					}
 				if (block.parts.length > pins.length + 2) {
 					const { steps, wrong, off } = go(id, null);
 					checks.push(check("On its gates, " + steps + " steps", !wrong, wrong || "as the function table", "as the function table"));
 					checks.push({ label: "Their delays, off the typical ones by at most", value: off * 1e-9, limit: (sheet.gates || 0) * 1e-9 + 5e-12, unit: "second", passed: off <= (sheet.gates || 0) + 5e-3 });
 				}
-				for (const rule of sheet.rules || []) {
-					const [kind, text, , time, , move] = rule;
-					const wrong = [];
-					let tried = 0;
-					for (let n = 1; n <= (text.includes('#') ? count : 1); n++)
-						for (const pin of names_in(text, count, n))
-							for (const way of move ? [move] : [[0, 1], [1, 0]]) {
-								tried++;
-								if (!breaks(id, rule, n, pin, way, time - 0.01)) wrong.push(pin + " to " + way[1] + ": nothing is said at " + (time - 0.01) + " ns");
-								if (breaks(id, rule, n, pin, way, time)) wrong.push(pin + " to " + way[1] + ": still wrong at " + time + " ns");
-							}
-					checks.push(check(kind + ", " + text + ": " + time + " ns, " + tried + " edges", !wrong.length, wrong[0] || "told below it alone", "told below it alone"));
-				}
+				for (const own of supplies)
+					for (const rule of own.rules || []) {
+						const [kind, text, , time, , move] = rule;
+						const wrong = [];
+						let tried = 0;
+						for (let n = 1; n <= (text.includes('#') ? count : 1); n++)
+							for (const pin of names_in(text, count, n))
+								for (const way of move ? [move] : [[0, 1], [1, 0]]) {
+									tried++;
+									if (time && !breaks(id, rule, n, pin, way, time - 0.01, own)) wrong.push(pin + " to " + way[1] + ": nothing is said at " + (time - 0.01) + " ns");
+									if (breaks(id, rule, n, pin, way, time, own)) wrong.push(pin + " to " + way[1] + ": still wrong at " + time + " ns");
+								}
+						checks.push(check(at(own) + kind + ", " + text + ": " + time + " ns, " + tried + " edges", !wrong.length, wrong[0] || "told below it alone", "told below it alone"));
+					}
 				checks.push(...current_checks(id));
 				for (const output of sheet.outputs || []) checks.push(output_check(id, output));
 				return checks;
@@ -777,6 +941,153 @@ function tests(lookup) {
 					checks.push(check(name + ", " + names.length + " pins, " + mistakes + " mistakes", !wrong.length && !mistakes, wrong[0] || "each in its hole", "each in its hole"));
 				}
 				return checks;
+			}
+		},
+		{
+			id: "chips_families",
+			group: "74-series chips",
+			title: "Chips of three families together",
+			about: "At 5 V an inverter of a 74LS04 drives one of a 74HC04 and one of a 74HCT04, and each of those one more of the 74LS04. On the wire between them are only chips, and yet it has a voltage, as they do not agree on what a 1 is: it stands at 3.44 V, enough for the 2 V that a 74HCT input needs and too little for the 3.5 V of 74HC, which reads nothing sure, so all behind it is unknown. The circuit says so. With 4.7 kΩ to the supply the wire goes on to 5 V, both read a 1, and nothing is said. A 0 they both read. What the CMOS chips give, 74LS reads, so those wires have a value alone. Then a 74HC04 at 3.3 V drives both at 5 V: 74HC does not read that either, and 74HCT does.",
+			run: () => {
+				const checks = [];
+				const project = circuit.empty();
+				const types = {};
+				for (const id of ["74ls04", "74hc04", "74hct04"]) types[id] = blocks.import(project, "library:" + id);
+				blocks.bind(project.blocks);
+				// The chips, [type, supply, { a pin: its net }], with the inputs left over on ground, after 1 µs: what a pin of one reads or gives, by its place in the list.
+				const together = (list, more = []) => {
+					const placed = [["dc_voltage", { voltage: 5 }, ["supply", "ground"]], ["dc_voltage", { voltage: 3.3 }, ["low supply", "ground"]], ...more];
+					for (const [id, supply, nets] of list) {
+						const names = [];
+						for (const name of parts.pin_names(parts.create(types[id], 0, 0, []))) names.push(name === "VCC" ? supply : name === "GND" || (name.endsWith('A') && !nets[name]) ? "ground" : nets[name] || null);
+						placed.push([types[id], {}, names]);
+					}
+					const document = joined(placed);
+					document.blocks = project.blocks;
+					const run = simulate(document, [], [{ run: 1e-6 }]);
+					const at = (place, name) => {
+						const { part, reading } = run.reading('X' + (place + 1));
+						const pin = parts.pin_names(part).indexOf(name);
+						return { letter: reading.texts[pin][0], volts: reading.volts[pin], node: run.compiled.whole.logic.pins.get(part.id)[pin].nodes[0] };
+					};
+					const said = [];
+					for (const { message } of run.compiled.whole.block_warnings) said.push(message);
+					return { at: at, said: said.join('\n') };
+				};
+				const mixed = (input, more) => together([["74ls04", "supply", { "1A": input, "1Y": "between", "2A": "from hc", "2Y": "after hc", "3A": "from hct", "3Y": "after hct" }], ["74hc04", "supply", { "1A": "between", "1Y": "from hc" }], ["74hct04", "supply", { "1A": "between", "1Y": "from hct" }]], more);
+				const read = (at) => at(1, "1A").letter + at(2, "1A").letter + ' ' + at(0, "2Y").letter + at(0, "3Y").letter;
+				const high = mixed("ground");
+				checks.push(near("A 1 of the 74LS04 on two CMOS inputs: 3.4 V, and what the 98 Ω behind it lose with 0.4 mA", high.at(0, "1Y").volts, 3.4 + 0.4e-3 * 3.4 / (35e-3 - 0.4e-3), 1e-4, "volt"));
+				checks.push(same("Read by 74HC and by 74HCT, and given on by the 74LS04 behind each", read(high.at), "X1 X1"));
+				checks.push(says("What is said of it", high.said, "X2's input 1A (74HC) is on an output of 74LS, which gives about 3.4 V for a 1. At 5 V 74HC is sure of a 1 only from 3.5 V on; below that it reads X."));
+				checks.push(says("and of what helps", high.said, "Take 74HCT chips, which need 2 V, or put a pull-up resistor on the wire."));
+				checks.push(same("The wires from the CMOS chips to 74LS: their nodes", high.at(1, "1Y").node + ", " + high.at(2, "1Y").node, "-1, -1"));
+				const pulled = mixed("ground", [["resistor", { resistance: 4700 }, ["between", "supply"]]]);
+				checks.push(near("With 4.7 kΩ to the supply: 5 V", pulled.at(0, "1Y").volts, 5, 1e-3, "volt"));
+				checks.push(same("read, and given on", read(pulled.at) + pulled.said, "11 11"));
+				const low = mixed("supply");
+				checks.push(same("A 0, read, and given on", read(low.at), "00 00"));
+				const lower = together([["74hc04", "low supply", { "1A": "ground", "1Y": "between" }], ["74hc04", "supply", { "1A": "between" }], ["74hct04", "supply", { "1A": "between" }]]);
+				checks.push(near("A 1 of a 74HC04 at 3.3 V", lower.at(0, "1Y").volts, 3.3, 1e-3, "volt"));
+				checks.push(same("Read at 5 V by 74HC and by 74HCT", lower.at(1, "1A").letter + lower.at(2, "1A").letter + lower.said, "X1"));
+				return checks;
+			}
+		},
+		{
+			id: "chips_through",
+			group: "74-series chips",
+			title: "What a CMOS chip may carry in all",
+			about: "The datasheets of 74HC and 74HCT allow 50 mA through the supply pin of a chip and as much through its ground pin, and 70 mA for one with bus drivers. A load of the same resistance is on every output, to ground from outputs at 1 and to the supply from outputs at 0, at 5 V. With 620 Ω a chip stays below that and with 510 Ω it is damaged, by the current that its supply pin or its ground pin has in the panel, though no output carries the most that one alone may. 74LS has no such rating, and neither has a block that is no chip. A CMOS input at 5 V while its chip has 3.3 V is told of, as a real one lets a current into that supply.",
+			run: () => {
+				const checks = [];
+				// A chip with that load on each of its outputs, after a time that the average is taken over: { damage, through, most }, the sentence for each rating that is passed, what the panel has at its two supply pins and the most at an output, mA.
+				const loaded = (id, high, ohms, body = true) => {
+					const project = circuit.empty();
+					const type = blocks.import(project, "library:" + id);
+					if (!body) delete project.blocks[0].package;
+					blocks.bind(project.blocks);
+					const names = [];
+					const placed = [["dc_voltage", { voltage: 5 }, ["supply", "ground"]]];
+					for (const name of parts.pin_names(parts.create(type, 0, 0, []))) {
+						const out = id === "74hc245" ? name.startsWith('B') : name.endsWith('Y');
+						if (out) placed.push(["resistor", { resistance: ohms, rating: 1 }, [name, high ? "ground" : "supply"]]);
+						if (out) names.push(name);
+						else if (name === "VCC" || name === "DIR") names.push("supply");
+						else if (name === "GND" || name === "nOE") names.push("ground");
+						// A 245 passes on what it hears, an inverter the other.
+						else names.push(high === (id === "74hc245") ? "supply" : "ground");
+					}
+					placed.push([type, {}, names]);
+					const document = joined(placed);
+					document.blocks = project.blocks;
+					const run = simulate(document, [], [{ run: 2.5 * parts.averaging }], 1e-3);
+					const { part, reading } = run.reading("X1");
+					const damage = [];
+					for (const { part: damaged, index, value, steady } of run.passed)
+						if (damaged === "X1") damage.push(parts.damage_text(parts.limits(part)[index], value, steady));
+					const result = { damage: damage.join(' ') || "none", supply: 0, ground: 0, most: 0 };
+					for (const [index, name] of parts.pin_names(part).entries()) {
+						const current = reading.terminals[index] * 1e3;
+						if (name === "VCC") result.supply = current;
+						else if (name === "GND") result.ground = -current;
+						else result.most = Math.max(result.most, Math.abs(current));
+					}
+					return result;
+				};
+				for (const [id, name, most, kind] of [["74hc245", "74HC245", 70, "74HC with bus drivers"], ["74hc04", "74HC04", 50, "74HC"], ["74hct04", "74HCT04", 50, "74HCT"]])
+					for (const [high, pin, side] of [[true, "VCC", "supply"], [false, "GND", "ground"]]) {
+						const label = name + ", its outputs at " + Number(high) + ", ";
+						const light = loaded(id, high, 620);
+						checks.push(check(label + "620 Ω: " + light[side].toFixed(1) + " mA through " + pin + ", damage", light.damage === "none" && light[side] < most, light.damage, "none"));
+						const heavy = loaded(id, high, 510);
+						checks.push(check(label + "510 Ω: past " + most + " mA, at no more than 10 mA an output", heavy[side] > most && heavy.most < 10, heavy[side].toFixed(1) + " mA and " + heavy.most.toFixed(1) + " mA", "over " + most + " mA"));
+						checks.push(says("and it is damaged", heavy.damage, "Its current through " + pin + " was " + Number(heavy[side].toPrecision(3)) + " mA from the start, past its absolute maximum of " + most + " mA (" + kind + ", all outputs together)."));
+					}
+				checks.push(same("74LS04 with 510 Ω, its outputs at 0: damage", loaded("74ls04", false, 510).damage, "none"));
+				checks.push(same("The text of a 74HC04 in a block without a body, with 510 Ω: damage", loaded("74hc04", true, 510, false).damage, "none"));
+				// An inverter at 3.3 V with its input at 5 V: what is said of it. A 74LS04 has no diode from an input to its supply.
+				const beyond = (id) => {
+					const project = circuit.empty();
+					const type = blocks.import(project, "library:" + id);
+					blocks.bind(project.blocks);
+					const names = [];
+					for (const name of parts.pin_names(parts.create(type, 0, 0, []))) names.push(name === "VCC" ? "supply" : name === "1A" ? "input" : name.endsWith('Y') ? null : "ground");
+					const document = joined([["dc_voltage", { voltage: 3.3 }, ["supply", "ground"]], ["dc_voltage", { voltage: 5 }, ["input", "ground"]], [type, {}, names]]);
+					document.blocks = project.blocks;
+					const { part, reading } = simulate(document, [], [{ run: 1e-6 }]).reading("X1");
+					const said = [];
+					for (const { message } of parts.checks(part, reading))
+						if (message.includes("input")) said.push(message);
+					return said.join(' ') || "none";
+				};
+				for (const id of ["74hc04", "74hct04"]) checks.push(same(id.toUpperCase() + " at 3.3 V with 5 V at an input", beyond(id), "Its input 1A is at 5 V, outside its supply's 0 to 3.3 V. A real chip's protection diode conducts there, which is not modeled."));
+				checks.push(same("74LS04 at 3.3 V with 5 V at an input", beyond("74ls04"), "none"));
+				return checks;
+			}
+		},
+		{
+			id: "chips_swap",
+			group: "74-series chips",
+			title: "A chip in the place of another family's",
+			about: "Each chip of 74HC and 74HCT takes the place of the 74LS chip with its number, as the panel's list of what a part can be swapped for does it: it keeps the name, its pins stand where the other's stood, in the same order and with the same names, so every wire and every probe stays, and on a breadboard it sits in the same holes.",
+			run: () => {
+				blocks.bind([]);
+				const wrong = [];
+				let swapped = 0;
+				for (const type of chips.types()) {
+					const [, family, number] = /^library:(74hct?)(\d+)$/u.exec(type) || [];
+					const twin = "library:74ls" + number;
+					if (!family || !blocks.library(twin)) continue;
+					const document = circuit.empty();
+					document.boards.push({ id: "BB1", type: "bb830", x: 0, y: 0, rotation: 0 });
+					const part = parts.create(twin, 6, 4, []);
+					const [x, y] = breadboard.read_hole(document, "E10");
+					part.place = { x: x, y: y, rotation: 0 };
+					const other = lookup("Library").replacement(part, type, [part]);
+					if (!other || other.id !== part.id || JSON.stringify([other.place, parts.terminals(other), parts.pin_names(other)]) !== JSON.stringify([part.place, parts.terminals(part), parts.pin_names(part)])) wrong.push(type);
+					swapped++;
+				}
+				return [check(swapped + " chips", !wrong.length && swapped === 30, wrong.join(", ") || "the same pins in the same holes", "the same pins in the same holes")];
 			}
 		},
 		{

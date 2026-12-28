@@ -157,7 +157,7 @@ Phase 9 · Share, teach and scale
 - **3.1** Whether the scope, and the instruments after it, may dock (push the board aside) instead of floating over it. Decided 2026-12-17: no, the scope keeps floating in the bottom place of step 2.7, with its normal and tall heights.
 - **4.4** MOSFET gate capacitance: a charge-conserving model, or ngspice's Meyer model labeled as such. Decided 2026-12-22: charge-conserving (Ward and Dutton), its difference from ngspice stated in the tests.
 - **5.2** Physical colours on the breadboard (resistor bands, wire insulation): an exception to "no new interface colours". Decided 2026-12-22: yes, on physical objects only (bands, wire insulation, boards and part bodies); buttons, panels and text keep the interface's colours, and AGENTS.md records it.
-- **6.9** Which logic family comes first: 74LS (the reference computer's) or 74HC and 74HCT. Built 2026-12-23 with 74LS first, the option named first here; 74HC and 74HCT can follow.
+- **6.9** Which logic family comes first: 74LS (the reference computer's) or 74HC and 74HCT. Built 2026-12-23 with 74LS first, the option named first here; 74HC and 74HCT followed on 2026-12-28.
 - **9.3** Whether an ngspice WebAssembly build fits the repo rules (size and licences). Decided 2026-12-27: no ngspice in the browser. The tool itself should become people's first choice, and not a way to ngspice. The SPICE export and import of step 9.1 stay available.
 - **9.6** When to add Uzbek and Russian. Decided 2026-12-27: not now. The tool is in English only, at the moment and for a while, so no text is prepared for translation.
 
@@ -804,7 +804,7 @@ The protocol's levels (analog, switch, gate, block) become real here, each teste
 - The chips a breadboard computer needs, starting with the parts list of Ben Eater's 8-bit computer: 74LS00, 04, 08, 107, 138, 139, 157, 161, 173, 245, 273 and 283, the 74189 RAM, the 28C16 EEPROM and the 74HC595.
 - For each chip: its DIP pinout; its logic, from the datasheet's function table; a gate-level build from the datasheet's logic diagram where one is given, checked equal to the chip's model (6.7); its timing (typical and maximum propagation delays at the datasheet's supply, load and temperature); and its electrical values for the bridges (input thresholds, output levels and currents, supply current).
 
-**Owner decision.** Start with 74LS (the reference computer's family), then add 74HC and 74HCT, or the other way round. Built 2026-12-23 with 74LS first; the 74HC595 comes with the values of its own family, and the 74189 is a 74F189, the only sheet of it with typical and maximum times.
+**Owner decision.** Start with 74LS (the reference computer's family), then add 74HC and 74HCT, or the other way round. Built 2026-12-23 with 74LS first; the 74HC595 comes with the values of its own family, and the 74189 is a 74F189, the only sheet of it with typical and maximum times. 74HC and 74HCT were added on 2026-12-28: the 15 numbers that are here in 74LS, each in both families, and the 595 in 74HCT, from the datasheets of one maker and with the pins of their 74LS chips. No datasheet of a 74HC189 or 74HCT189 was found, and an EEPROM is of no logic family.
 
 **Done when**
 

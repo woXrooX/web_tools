@@ -265,7 +265,8 @@
 	Gate level (roadmap steps 6.3 to 6.5). A pin of a gate-level part joins nets as any terminal does, and each bit of a bus is a
 	net of its own (Buses.js). What else is on a net says what the net is. One that only gate-level parts are on has a value
 	and no voltage, and is a net of netlist.logic, which Logic.js simulates. One that anything else is on is a node, and each
-	gate-level pin on it gets a bridge between the two, an element of the netlist (Bridges.js). Nobody places a bridge, and the
+	gate-level pin on it gets a bridge between the two, an element of the netlist (Bridges.js). So is one on which two chips would
+	not agree on what a 1 is, as a 74LS output and a 74HC input (BehaviorBlocks.unlike). Nobody places a bridge, and the
 	board marks where one is. An instance of a block that runs from its timing tables is such a part, and nothing on its sheet
 	is simulated then: at gives that sheet with idle set.
 */
@@ -1625,6 +1626,9 @@ show(lab);
 			}
 			elements.push(...list);
 		}
+		// A net that chips of two families may not read alike has a node as well.
+		const unlike = BehaviorBlocks.unlike(logic_parts, logic_pins, (part) => this.#supply_net(part, drawn, find, flat).root, (root) => node_of_root.has(root) ? node_of_root.get(root) : -1);
+		for (const [root, { part, index }] of unlike) node_of_root.set(root, real ? number(real.pin(part.id, index)) : count++);
 		// The logic, and its bridges to the nets that have a node by now (roadmap step 6.5).
 		const driven = this.#driven(parts, find, ground_roots);
 		const logic = LogicParts.netlist({
@@ -1722,7 +1726,7 @@ show(lab);
 			if (contents) element.contents = contents;
 		}
 		const block_warnings = logic && logic.blocks.length ? GateBlocks.problems(document, logic.blocks, logic.on_nets) : [];
-		if (logic) block_warnings.push(...BehaviorBlocks.problems(logic.behaving));
+		if (logic) block_warnings.push(...BehaviorBlocks.problems(logic.behaving), ...BehaviorBlocks.warnings(unlike, flat ? flat.repeats : null));
 		if (flat) block_warnings.push(...SwitchBlocks.problems(flat.switched, logic ? logic.unsupplied : new Set()));
 		block_warnings.push(...Levels.problems(document, parts));
 		const compiled = Object.assign({ netlist: solved, logic: logic ? { pins: logic.pins, nets: logic.nets, supplies: logic.supplies, supply_of: logic.supply_of, levels: logic.levels, undriven: logic.undriven, network: logic.network } : null, signals: signals, bus_problems: drawn.buses.problems, node_of: node_of, group_of: group_of, part_nodes: part_nodes, part_elements: part_elements, open_parts: open_parts, segments: segments, components: components, has_ground: ground_roots.size > 0, temperature_warnings: temperature_warnings, part_warnings: part_warnings, missing: missing, bench: bench, path: '', parts: carrying, simulated: simulated, places: places, instances: new Map(), instance_nodes: instance_nodes, flat: flat, views: new Map(), project: document, block_warnings: block_warnings }, names);
@@ -2357,6 +2361,7 @@ show(lab);
 				}
 				else if (read.volts)
 					for (const [terminal, sign] of read.volts) terms.push({ node: nodes[terminal], sign: sign * factor });
+				else if (read.through !== undefined) terms.push(...this.#through_terms(part, read.through, elements, place, factor));
 				else if (read.element !== undefined) {
 					for (const element of elements)
 						if (element.id === part.id + read.element) terms.push({ element: place.get(element), quantity: read.quantity, sign: factor });
@@ -2582,6 +2587,21 @@ show(lab);
 		for (const { part, key } of terminals)
 			if (part.type === "power") switches.powers.add(find(key));
 		return switches;
+	}
+
+	/*
+		What passes a chip's supply pin into it, or its ground pin out of it, as the terms of a limit (limits): what each of its pins' elements takes from the supply and, at the ground pin, what comes in at the pins as well; and what
+		the chip draws for itself, which is an element from the one pin to the other. place: Map(element -> its place in the netlist).
+	*/
+	static #through_terms(part, pin, elements, place, sign) {
+		const { supply } = Parts.logic_of(part);
+		const own = part.id + '.' + Parts.pin_names(part)[supply];
+		const terms = [];
+		for (const element of elements) {
+			if (element.id !== own) terms.push({ element: place.get(element), quantity: "second", sign: sign });
+			if (element.id === own || pin !== supply) terms.push({ element: place.get(element), quantity: "current", sign: sign });
+		}
+		return terms;
 	}
 
 	// The first board: a 5 V source, a switch, 150 Ω and a red LED (about 20 mA when the switch is closed). Tests/bench.js times it: keep it as it is.

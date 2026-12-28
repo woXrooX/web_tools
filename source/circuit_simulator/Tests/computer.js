@@ -308,6 +308,52 @@ function tests(lookup) {
 			}
 		},
 		{
+			id: "computer_families",
+			group: "Reference computer",
+			title: "The computer in 74HCT, and in 74HC",
+			about: "Each of its 74LS chips is swapped for the one of its number in another family, on the same wires; its two kinds of memory stay. In 74HCT it shows the Fibonacci numbers as it did, at the same clock, with typical and with the longest times. In 74HC it shows nothing sure: the memories' 1 is below the 3.5 V that 74HC needs, and the circuit names the inputs that they drive.",
+			run: () => {
+				const checks = [];
+				// Swaps the chips of the modules, as the panel's list of what a part can be swapped for does it. Returns how many.
+				const swap = (document, family) => {
+					const types = new Map();
+					for (const { id, name } of [...document.blocks]) {
+						const [, number] = /^74LS(\d+)A?$/u.exec(name) || [];
+						if (number) types.set("block:" + id, blocks.import(document, "library:" + family + number));
+					}
+					blocks.bind(document.blocks);
+					let count = 0;
+					for (const id of modules.ids()) {
+						const block = blocks.find(document, id);
+						for (const [index, part] of block.parts.entries()) {
+							if (!types.has(part.type)) continue;
+							block.parts[index] = lookup("Library").replacement(part, types.get(part.type), block.parts);
+							count++;
+						}
+					}
+					return count;
+				};
+				for (const [family, longest, shown] of [["74hct", false, "0 1 2 3 5 8 13 21 34"], ["74hct", true, "0 1 2 3 5 8 13 21 34"], ["74hc", false, "0 X"]]) {
+					let count = 0;
+					const run = machine("fibonacci", modules.frequency, (document) => {
+						count = swap(document, family);
+						if (longest) slowest(document);
+					});
+					run.go(1.7e-6);
+					run.set({ CLEAR: 1 });
+					checks.push(same("Its OUT with " + count + " chips of " + family.toUpperCase() + (longest ? " and their longest times" : ''), changes_of(run.clocks(400)).join(' '), shown));
+					const said = [];
+					for (const { message } of circuit.compile(run.document).block_warnings) said.push(message);
+					if (family === "74hct") checks.push(same("and what is said of them", said.join(' ') || "nothing", "nothing"));
+					else {
+						checks.push(says("and what is said of them", said.join(' '), "are on outputs of TTL levels, which are sure to give only 2.4 V for a 1. At 5 V 74HC is sure of a 1 only from 3.5 V on; below that it reads X. Take 74HCT chips"));
+						checks.push(says("of their memory", said.join(' '), "MEMORY.INVERT_HIGH's inputs 1A, 2A, 3A, 4A, 5A and 6A and MEMORY.INVERT_LOW's inputs 1A, 1B, 2A and 2B (74HC) are on outputs of 74F"));
+					}
+				}
+				return checks;
+			}
+		},
+		{
 			id: "computer_loads",
 			group: "Reference computer",
 			title: "What each output has to drive",

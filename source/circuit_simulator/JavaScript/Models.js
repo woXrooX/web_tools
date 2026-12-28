@@ -1288,7 +1288,18 @@ class Models {
 			source: "Diodes Incorporated, 74HC00 datasheet DS35319 Rev. 3-2 (January 2013), absolute maximum ratings",
 			supply_voltage: 7,
 			reverse_supply: 0.5,
-			output_current: 25e-3
+			output_current: 25e-3,
+			// Through the supply pin or the ground pin of a whole chip.
+			supply_current: 50e-3
+		},
+		// An output that drives a bus, for the chips that run from a text (Behavior.js): it is stronger, its edges are faster, and it may carry more, as may a chip that has some.
+		bus_driver: {
+			source: "Philips Semiconductors, 74HC245; 74HCT245 datasheet Rev. 03 (31 January 2005): typical output voltages and output transition times at 25 °C, limiting values",
+			output_high: { current: [null, 6e-3, 7.8e-3], voltage: [null, 4.32, 5.81] },
+			output_low: { current: [null, 6e-3, 7.8e-3], voltage: [null, 0.15, 0.16] },
+			transition: { typical: [14e-9, 5e-9, 4e-9], maximum: [60e-9, 12e-9, 10e-9] },
+			output_current: 35e-3,
+			supply_current: 70e-3
 		},
 		parts: {
 			not: {

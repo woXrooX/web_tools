@@ -111,6 +111,19 @@ class Pen {
 		return [x, y];
 	}
 
+	/*
+		A select of a decoder and its complement, each on a rail of its own: a row at y with an inverter and a second one behind it, the first one's
+		output on the rail at x, the second one's on the next, two further. uses: at which heights a gate needs the complement, and at which the select. times: each inverter's.
+	*/
+	select(name, y, x, uses, times) {
+		this.input(name, 0, y, 4);
+		this.wire(this.not(4, y, ...times[0]), [12, y]);
+		this.wire([10, y], [10, y + 2], [x, y + 2]);
+		this.wire(this.not(12, y, ...times[1]), [x + 2, y]);
+		this.rail(x, y + 2, ...uses[0]);
+		this.rail(x + 2, y, ...uses[1]);
+	}
+
 	// Flip-flops. clock and reset: the nets that these pins are on, by their names; reset is null for one without. Returns where Q and its complement are.
 	d_flipflop(x, y, clock, reset, times) {
 		this.#part("logic_d_flipflop", x, y, { controls: reset ? "reset" : "none" }, times);

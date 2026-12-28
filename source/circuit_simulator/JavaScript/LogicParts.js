@@ -354,6 +354,15 @@ class LogicParts {
 		reading.ground = 0;
 	}
 
+	// Whether a pin of CMOS with a voltage is beyond its supply, as a reading has both, where one of its diodes conducts; and what is said of it then (Parts.checks).
+	static is_beyond({ terminals, volts, supply }, index) {
+		return terminals[index] !== 0 && (volts[index] > supply + 0.5 || volts[index] < -0.5);
+	}
+
+	static beyond({ volts, supply }, index, name) {
+		return { level: "rating", message: "Its input " + name + " is at " + Units.format(volts[index], "volt", 3) + ", outside its supply's 0 to " + Units.format(supply, "volt", 3) + ". A real chip's protection diode conducts there, which is not modeled." };
+	}
+
 
 	/////////// Helpers
 
@@ -467,8 +476,7 @@ class LogicParts {
 		for (let index = 0; index < roles.length; index++) {
 			const current = Math.abs(reading.terminals[index]);
 			if (roles[index] === "out" && current > ratings.output_current) found.push({ level: "rating", message: "Its output " + names[index] + " carries " + Units.format(current, "ampere", 3) + ", past 74HC's absolute maximum of " + Units.format(ratings.output_current, "ampere") + ". Put a resistor in series with the load." });
-			const volts = reading.volts[index];
-			if (roles[index] === "in" && supply !== null && reading.terminals[index] !== 0 && (volts > supply + 0.5 || volts < -0.5)) found.push({ level: "rating", message: "Its input " + names[index] + " is at " + Units.format(volts, "volt", 3) + ", outside its supply's 0 to " + Units.format(supply, "volt", 3) + ". A real chip's protection diode conducts there, which is not modeled." });
+			if (roles[index] === "in" && supply !== null && this.is_beyond(reading, index)) found.push(this.beyond(reading, index, names[index]));
 		}
 		return found;
 	}

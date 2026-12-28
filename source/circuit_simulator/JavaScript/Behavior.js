@@ -59,6 +59,7 @@
 		family 74LS // whose thresholds, supply range and usual currents it has (Families.js); 74HC without this line
 		input CLK: IIL 0.4 mA at 0.4 V, IIH 20 µA at 2.7 V
 		output QA, QB: VOH 3.4 V at 0.4 mA, VOL 0.25 V at 4 mA, VOL 0.35 V at 8 mA, IOS 60 mA
+		output 1Q, 2Q: bus driver // a 74HC or 74HCT output of the stronger kind, as their datasheets call it
 		supply: ICC 19 mA 32 mA // what it draws itself, typical and maximum
 	IIL is the current out of an input held low and IIH the one into it held high; an output gives VOH while that current leaves it,
 	VOL while that one goes in, and IOS into a short circuit to ground. What an output gives and what the supply draws hold at the supply that a
@@ -74,7 +75,7 @@
 	lowest bit first. edges: the pins that some on waits for, [{ slot, rising, body, writes }], writes: Map(a register's slot -> the bits of it that the on can give a value). delays: [{ from, to, when, list }], the places of inputs and
 	outputs, that of its condition in conditions, [{ text, run }], or null, and for each supply (supplies; one entry without any) { rise, fall,
 	on_high, on_low, off_high, off_low }, those that are given, each [typical, maximum]. limits: [{ rule, pins, at, level, list, alone }], alone: those of a hold time's pins that have no setup time before that edge. loads: [{ pins, points }], the current into those inputs at some voltages,
-	[[volts, amperes]]; drives: [{ pins, high, low, short, supply, line }], the current out of those outputs while they are high, and into them while they are low;
+	[[volts, amperes]]; drives: [{ pins, high, low, short, bus, supply, line }], the current out of those outputs while they are high, and into them while they are low, and whether they are bus drivers;
 	current: { typical, maximum, supply }; supply: the voltage it is for, or null. names: whether an on uses a name of its own.
 */
 class Behavior {
@@ -995,16 +996,21 @@ class Behavior {
 		const input = word === "input";
 		const pins = this.#pins_named(program, line.number, said, input ? program.inputs : program.outputs, word);
 		const points = { IIL: [], IIH: [], VOH: [], VOL: [], IOS: [] };
+		let bus = false;
 		for (const piece of values.split(',')) {
+			if (!input && /^\s*bus\s+driver\s*$/u.test(piece)) {
+				bus = true;
+				continue;
+			}
 			const [, symbol, first, second] = /^\s*(\p{Lu}+)\s+([\d.]+\s*\p{L}+)(?:\s+at\s+([\d.]+\s*\p{L}+))?\s*$/u.exec(piece) || [];
-			if (!symbol || !(input ? ["IIL", "IIH"] : ["VOH", "VOL", "IOS"]).includes(symbol) || (symbol === "IOS") === Boolean(second)) wrong('“' + piece.trim() + "” is not understood: write " + (input ? "IIL 0.4 mA at 0.4 V, or IIH 20 µA at 2.7 V." : "VOH 3.4 V at 0.4 mA, VOL 0.35 V at 8 mA, or IOS 60 mA."));
+			if (!symbol || !(input ? ["IIL", "IIH"] : ["VOH", "VOL", "IOS"]).includes(symbol) || (symbol === "IOS") === Boolean(second)) wrong('“' + piece.trim() + "” is not understood: write " + (input ? "IIL 0.4 mA at 0.4 V, or IIH 20 µA at 2.7 V." : "VOH 3.4 V at 0.4 mA, VOL 0.35 V at 8 mA, IOS 60 mA, or bus driver."));
 			if (symbol === "IOS") points.IOS.push(read(first, "ampere"));
 			else if (input) points[symbol].push([read(second, "volt"), (symbol === "IIL" ? -1 : 1) * read(first, "ampere")]);
 			else points[symbol].push([read(first, "volt"), read(second, "ampere")]);
 		}
 		const sorted = (list) => list.sort((a, b) => a[0] - b[0]);
 		if (input) program.loads.push({ pins: pins, points: sorted(points.IIL.concat(points.IIH)) });
-		else program.drives.push({ pins: pins, high: sorted(points.VOH), low: sorted(points.VOL), short: points.IOS.length ? points.IOS[0] : null, supply: state.supply, line: line.number });
+		else program.drives.push({ pins: pins, high: sorted(points.VOH), low: sorted(points.VOL), short: points.IOS.length ? points.IOS[0] : null, bus: bus, supply: state.supply, line: line.number });
 	}
 
 	// Each delay and limit once, with its times for each supply that the text has lines for: supplies, from the lowest, none where they hold for any.

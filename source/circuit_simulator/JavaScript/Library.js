@@ -169,7 +169,7 @@ class Library {
 		if (!definition.model) {
 			details.sources.push({ label: "Model", text: definition.source });
 			if (definition.instrument) details.sources.push(...Parts.instrument_sources(type));
-			if (definition.behaving) details.sources.push({ label: "Its pins, running from its behavior", text: Families.source(definition.behaving.family) });
+			if (definition.behaving) details.sources.push({ label: "Its pins, running from its behavior", text: BehaviorBlocks.source(definition.behaving) });
 			return details;
 		}
 		const entry = Models.card(definition.model);

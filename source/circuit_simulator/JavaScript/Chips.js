@@ -3,7 +3,8 @@
 	Tests/chips.js tests them.
 
 	They are the ones on the parts list of Ben Eater's 8-bit computer (https://eater.net/8bit/parts), in the family it is built
-	of: 74LS, beside a 74189 memory, a 28C16 EEPROM and a 74HC595. The picker lists them under Chips. Each is a block (Blocks.js):
+	of: 74LS, beside a 74189 memory, a 28C16 EEPROM and a 74HC595; and the same numbers in 74HC and 74HCT, which are in HcmosChips.js. The picker has a group for
+	each of the three families; the two memories are under Chips. Each is a block (Blocks.js):
 	- package: which of its ports is on which pin of its DIP (Packages.js), as the datasheet's connection diagram has them.
 	- behavior: what it runs from when it is placed (Behavior.js). Its logic is the datasheet's function table, its times are the
 	  typical and the maximum ones at 5 V, 25 °C and the datasheet's load, and its currents and voltages are those of its pins. Where a
@@ -30,10 +31,11 @@ class Chips {
 	/////////// Variables
 
 	/*
-		The chips: { id, name, words, about, source, pins, rows, left, right, draw, note, behavior, vectors }. pins: the ports in the order
+		The chips: { id, name, words, about, source, pins, rows, left, right, draw, note, family, logic, times, vectors, twin }. pins: the ports in the order
 		of the package's pins, NC for one that is joined to nothing; rows: the distance of its two rows, in holes. left, right: the pins on each side of
 		the symbol from the top, a dot for a place that stays free. draw: draws its gates with a pen (Pen.js), or null for one without a
-		logic diagram; note: what is said beside them.
+		logic diagram; note: what is said beside them. family, logic and times make its behavior: a logic family's name (Families.js), what it does, and its delays, limits, voltages and currents. twin: the id of the chip that has
+		its pins and does the same, or null (HcmosChips.js).
 	*/
 	static #list = [
 		{
@@ -43,13 +45,14 @@ class Chips {
 			pins: "1A 1B 1Y 2A 2B 2Y GND 3Y 3A 3B 4Y 4A 4B VCC", rows: 3,
 			left: "1A 1B 2A 2B 3A 3B 4A 4B", right: "1Y . 2Y . 3Y . 4Y",
 			draw: (pen) => this.#draw_gates(pen, "nand", 9, 10), note: null,
-			behavior: `
-				family 74LS
+			family: "74LS",
+			logic: `
 				1Y = !(1A & 1B)
 				2Y = !(2A & 2B)
 				3Y = !(3A & 3B)
 				4Y = !(4A & 4B)
-
+			`,
+			times: `
 				// At 5 V, 25 °C, 15 pF and 2 kΩ: typical, then maximum.
 				delay 1A, 1B, 2A, 2B, 3A, 3B, 4A, 4B to 1Y, 2Y, 3Y, 4Y: tPLH 9 ns 15 ns, tPHL 10 ns 15 ns
 
@@ -72,13 +75,14 @@ class Chips {
 			pins: "1Y 1A 1B 2Y 2A 2B GND 3A 3B 3Y 4A 4B 4Y VCC", rows: 3,
 			left: "1A 1B 2A 2B 3A 3B 4A 4B", right: "1Y . 2Y . 3Y . 4Y",
 			draw: (pen) => this.#draw_gates(pen, "nor", 10, 10), note: null,
-			behavior: `
-				family 74LS
+			family: "74LS",
+			logic: `
 				1Y = !(1A | 1B)
 				2Y = !(2A | 2B)
 				3Y = !(3A | 3B)
 				4Y = !(4A | 4B)
-
+			`,
+			times: `
 				// At 5 V, 25 °C, 15 pF and 2 kΩ: typical, then maximum.
 				delay 1A, 1B, 2A, 2B, 3A, 3B, 4A, 4B to 1Y, 2Y, 3Y, 4Y: tPLH 10 ns 15 ns, tPHL 10 ns 15 ns
 
@@ -108,15 +112,16 @@ class Chips {
 				pen.supply(20, 2);
 			},
 			note: null,
-			behavior: `
-				family 74LS
+			family: "74LS",
+			logic: `
 				1Y = !1A
 				2Y = !2A
 				3Y = !3A
 				4Y = !4A
 				5Y = !5A
 				6Y = !6A
-
+			`,
+			times: `
 				// At 5 V, 25 °C, 15 pF and 2 kΩ: typical, then maximum.
 				delay 1A, 2A, 3A, 4A, 5A, 6A to 1Y, 2Y, 3Y, 4Y, 5Y, 6Y: tPLH 9 ns 15 ns, tPHL 10 ns 15 ns
 
@@ -138,13 +143,14 @@ class Chips {
 			pins: "1A 1B 1Y 2A 2B 2Y GND 3Y 3A 3B 4Y 4A 4B VCC", rows: 3,
 			left: "1A 1B 2A 2B 3A 3B 4A 4B", right: "1Y . 2Y . 3Y . 4Y",
 			draw: (pen) => this.#draw_gates(pen, "and", 8, 10), note: null,
-			behavior: `
-				family 74LS
+			family: "74LS",
+			logic: `
 				1Y = 1A & 1B
 				2Y = 2A & 2B
 				3Y = 3A & 3B
 				4Y = 4A & 4B
-
+			`,
+			times: `
 				// At 5 V, 25 °C, 15 pF and 2 kΩ: typical, then maximum.
 				delay 1A, 1B, 2A, 2B, 3A, 3B, 4A, 4B to 1Y, 2Y, 3Y, 4Y: tPLH 8 ns 15 ns, tPHL 10 ns 20 ns
 
@@ -166,13 +172,14 @@ class Chips {
 			pins: "1A 1B 1Y 2A 2B 2Y GND 3Y 3A 3B 4Y 4A 4B VCC", rows: 3,
 			left: "1A 1B 2A 2B 3A 3B 4A 4B", right: "1Y . 2Y . 3Y . 4Y",
 			draw: (pen) => this.#draw_gates(pen, "or", 14, 14), note: null,
-			behavior: `
-				family 74LS
+			family: "74LS",
+			logic: `
 				1Y = 1A | 1B
 				2Y = 2A | 2B
 				3Y = 3A | 3B
 				4Y = 4A | 4B
-
+			`,
+			times: `
 				// At 5 V, 25 °C, 15 pF and 2 kΩ: typical, then maximum.
 				delay 1A, 1B, 2A, 2B, 3A, 3B, 4A, 4B to 1Y, 2Y, 3Y, 4Y: tPLH 14 ns 22 ns, tPHL 14 ns 22 ns
 
@@ -195,13 +202,14 @@ class Chips {
 			left: "1A 1B 2A 2B 3A 3B 4A 4B", right: "1Y . 2Y . 3Y . 4Y",
 			draw: (pen) => this.#draw_gates(pen, "xor", 20, 13),
 			note: "The datasheet's times depend on the other input.\nA gate here has one each way, the longer one:\n20 ns to 1 and 13 ns to 0.",
-			behavior: `
-				family 74LS
+			family: "74LS",
+			logic: `
 				1Y = 1A ^ 1B
 				2Y = 2A ^ 2B
 				3Y = 3A ^ 3B
 				4Y = 4A ^ 4B
-
+			`,
+			times: `
 				// At 5 V, 25 °C and 15 pF, by the level of the other input: typical, then maximum.
 				delay 1A to 1Y when !1B: tPLH 12 ns 23 ns, tPHL 10 ns 17 ns
 				delay 1B to 1Y when !1A: tPLH 12 ns 23 ns, tPHL 10 ns 17 ns
@@ -253,8 +261,8 @@ class Chips {
 				pen.supply(32, 2);
 			},
 			note: "The datasheet gives no logic diagram, so these are\ntwo flip-flops of the gate level with its times.",
-			behavior: `
-				family 74LS
+			family: "74LS",
+			logic: `
 				register S1
 				register S2
 
@@ -273,7 +281,8 @@ class Chips {
 				if !2nCLR: S2 = 0
 				2Q = S2
 				2nQ = !S2
-
+			`,
+			times: `
 				// At 5 V, 25 °C and 15 pF: typical, then maximum. The others are the least that it needs.
 				delay 1CLK, 1nCLR to 1Q, 1nQ: tPLH 15 ns 20 ns, tPHL 15 ns 20 ns
 				delay 2CLK, 2nCLR to 2Q, 2nQ: tPLH 15 ns 20 ns, tPHL 15 ns 20 ns
@@ -313,8 +322,8 @@ class Chips {
 			left: "A B C . G1 nG2A nG2B", right: "Y0 Y1 Y2 Y3 Y4 Y5 Y6 Y7",
 			draw: (pen) => this.#draw_138(pen),
 			note: "The datasheet's logic diagram. Its typical times are\nshared out: a select reaches an output through two gates\nin 11 and 18 ns or through three in 21 and 20 ns.\nThrough G1 an output falls in 20 ns, not in 13.",
-			behavior: `
-				family 74LS
+			family: "74LS",
+			logic: `
 				enabled = G1 & !nG2A & !nG2B
 				Y0 = !(enabled & !C & !B & !A)
 				Y1 = !(enabled & !C & !B & A)
@@ -324,7 +333,8 @@ class Chips {
 				Y5 = !(enabled & C & !B & A)
 				Y6 = !(enabled & C & B & !A)
 				Y7 = !(enabled & C & B & A)
-
+			`,
+			times: `
 				// At 5 V, 25 °C, 15 pF and 2 kΩ: typical, then maximum. The datasheet has them by the levels of delay:
 				// two from a select to the outputs that need it low, three to those that need it high.
 				delay A to Y0, Y2, Y4, Y6: tPLH 11 ns 20 ns, tPHL 18 ns 41 ns
@@ -362,8 +372,8 @@ class Chips {
 			left: "1A 1B 1nG . 2A 2B 2nG", right: "1Y0 1Y1 1Y2 1Y3 2Y0 2Y1 2Y2 2Y3",
 			draw: (pen) => this.#draw_139(pen),
 			note: "The datasheet's logic diagram, with its\ntypical times shared out among the gates.",
-			behavior: `
-				family 74LS
+			family: "74LS",
+			logic: `
 				1Y0 = !(!1nG & !1B & !1A)
 				1Y1 = !(!1nG & !1B & 1A)
 				1Y2 = !(!1nG & 1B & !1A)
@@ -372,7 +382,8 @@ class Chips {
 				2Y1 = !(!2nG & !2B & 2A)
 				2Y2 = !(!2nG & 2B & !2A)
 				2Y3 = !(!2nG & 2B & 2A)
-
+			`,
+			times: `
 				// At 5 V, 25 °C, 15 pF and 2 kΩ: typical, then maximum. The datasheet has them by the levels of delay:
 				// two from a select to the outputs that need it low, three to those that need it high.
 				delay 1A to 1Y0, 1Y2: tPLH 13 ns 20 ns, tPHL 22 ns 33 ns
@@ -407,13 +418,14 @@ class Chips {
 			left: "1A 1B 2A 2B 3A 3B 4A 4B . S nG", right: "1Y . 2Y . 3Y . 4Y",
 			draw: (pen) => this.#draw_157(pen),
 			note: "The datasheet's logic diagram. Its typical times\nare shared out so that the longest way from S\ntakes the 15 and 18 ns that it gives.",
-			behavior: `
-				family 74LS
+			family: "74LS",
+			logic: `
 				1Y = !nG & (S ? 1B : 1A)
 				2Y = !nG & (S ? 2B : 2A)
 				3Y = !nG & (S ? 3B : 3A)
 				4Y = !nG & (S ? 4B : 4A)
-
+			`,
+			times: `
 				// At 5 V, 25 °C, 15 pF and 2 kΩ: typical, then maximum.
 				delay 1A, 1B, 2A, 2B, 3A, 3B, 4A, 4B to 1Y, 2Y, 3Y, 4Y: tPLH 9 ns 14 ns, tPHL 9 ns 14 ns
 				delay nG to 1Y, 2Y, 3Y, 4Y: tPLH 13 ns 20 ns, tPHL 14 ns 21 ns
@@ -441,8 +453,8 @@ class Chips {
 			left: "A B C D . ENP ENT nLOAD nCLR CLK", right: "QA QB QC QD . RCO",
 			draw: (pen) => this.#draw_161(pen),
 			note: "The datasheet's logic diagram. It has no times for the gates\ninside: they take 4 ns each here, so that ENP and ENT need the\n20 ns before the clock that it asks for. RCO comes 27 ns\nafter the clock, not 20, since here it waits for the outputs.",
-			behavior: `
-				family 74LS
+			family: "74LS",
+			logic: `
 				register Q[3..0]
 				on rising CLK:
 					if !nLOAD: Q = {D, C, B, A}
@@ -450,7 +462,8 @@ class Chips {
 				if !nCLR: Q = 0
 				{QD, QC, QB, QA} = Q
 				RCO = ENT & Q == 15
-
+			`,
+			times: `
 				// At 5 V, 25 °C, 15 pF and 2 kΩ: typical, then maximum. The others are the least that it needs.
 				delay CLK to QA, QB, QC, QD: tPLH 13 ns 24 ns, tPHL 18 ns 27 ns
 				delay CLK to RCO: tPLH 20 ns 35 ns, tPHL 18 ns 35 ns
@@ -501,16 +514,17 @@ class Chips {
 			source: "Texas Instruments, SN74LS173A datasheet SDLS067A (June 1999): function table, logic diagram, pins, times at 45 pF and 667 Ω, output voltages, currents",
 			pins: "M N 1Q 2Q 3Q 4Q CLK GND nG1 nG2 4D 3D 2D 1D CLR VCC", rows: 3,
 			left: "1D 2D 3D 4D . nG1 nG2 CLK CLR M N", right: "1Q 2Q 3Q 4Q",
-			draw: (pen) => this.#draw_173(pen),
+			draw: (pen, times) => this.#draw_173(pen, times),
 			note: "The datasheet's logic diagram, with its typical times\nshared out: a flip-flop takes 9 and 12 ns, the\nbuffer after it 8 and 10.",
-			behavior: `
-				family 74LS
+			family: "74LS",
+			logic: `
 				register Q[3..0]
 				on rising CLK:
 					if !nG1 & !nG2: Q = {4D, 3D, 2D, 1D}
 				if CLR: Q = 0
 				{4Q, 3Q, 2Q, 1Q} = M | N ? Z : Q
-
+			`,
+			times: `
 				// At 5 V, 25 °C, 45 pF and 667 Ω: typical, then maximum. The others are the least that it needs.
 				delay CLK to 1Q, 2Q, 3Q, 4Q: tPLH 17 ns 25 ns, tPHL 22 ns 30 ns
 				delay CLR to 1Q, 2Q, 3Q, 4Q: tPHL 26 ns 35 ns
@@ -550,13 +564,14 @@ class Chips {
 			source: "Texas Instruments, SN74LS245 datasheet SDLS146B (September 2016): function table, logic diagram, pins, times at 45 pF and 667 Ω, output voltages, currents; its outputs' typical short-circuit current is that of an SN74LS240 (Texas Instruments, “Designing With Logic”, SDYA009)",
 			pins: "DIR A1 A2 A3 A4 A5 A6 A7 A8 GND B8 B7 B6 B5 B4 B3 B2 B1 nOE VCC", rows: 3,
 			left: "A1 A2 A3 A4 A5 A6 A7 A8 . DIR nOE", right: "B1 B2 B3 B4 B5 B6 B7 B8",
-			draw: (pen) => this.#draw_245(pen),
+			draw: (pen, times) => this.#draw_245(pen, times),
 			note: "The datasheet's logic diagram, with its\ntypical times shared out among the gates.",
-			behavior: `
-				family 74LS
+			family: "74LS",
+			logic: `
 				{B8, B7, B6, B5, B4, B3, B2, B1} = !nOE & DIR ? {A8, A7, A6, A5, A4, A3, A2, A1} : Z
 				{A8, A7, A6, A5, A4, A3, A2, A1} = !nOE & !DIR ? {B8, B7, B6, B5, B4, B3, B2, B1} : Z
-
+			`,
+			times: `
 				// At 5 V, 25 °C, 45 pF and 667 Ω: typical, then maximum. The datasheet has no times from DIR: it counts as nOE.
 				delay A1, A2, A3, A4, A5, A6, A7, A8 to B1, B2, B3, B4, B5, B6, B7, B8: tPLH 8 ns 12 ns, tPHL 8 ns 12 ns
 				delay B1, B2, B3, B4, B5, B6, B7, B8 to A1, A2, A3, A4, A5, A6, A7, A8: tPLH 8 ns 12 ns, tPHL 8 ns 12 ns
@@ -601,13 +616,14 @@ class Chips {
 				pen.supply(40, 2);
 			},
 			note: "The datasheet's logic diagram, each flip-flop\nwith the datasheet's typical times.",
-			behavior: `
-				family 74LS
+			family: "74LS",
+			logic: `
 				register Q[7..0]
 				on rising CLK: Q = {8D, 7D, 6D, 5D, 4D, 3D, 2D, 1D}
 				if !nCLR: Q = 0
 				{8Q, 7Q, 6Q, 5Q, 4Q, 3Q, 2Q, 1Q} = Q
-
+			`,
+			times: `
 				// At 5 V, 25 °C, 15 pF and 2 kΩ: typical, then maximum. The others are the least that it needs.
 				delay CLK to 1Q, 2Q, 3Q, 4Q, 5Q, 6Q, 7Q, 8Q: tPLH 17 ns 27 ns, tPHL 18 ns 27 ns
 				delay nCLR to 1Q, 2Q, 3Q, 4Q, 5Q, 6Q, 7Q, 8Q: tPHL 18 ns 27 ns
@@ -640,12 +656,13 @@ class Chips {
 			source: "Texas Instruments, SN74LS283 datasheet (October 1976, revised December 1983), The TTL Data Book, pages 3-917 to 3-921: function table, logic diagram, pins, times at 15 pF and 2 kΩ, currents",
 			pins: "S2 B2 A2 S1 A1 B1 C0 GND C4 S4 B4 A4 S3 A3 B3 VCC", rows: 3,
 			left: "A1 A2 A3 A4 . B1 B2 B3 B4 . C0", right: "S1 S2 S3 S4 . C4",
-			draw: (pen) => this.#draw_283(pen),
+			draw: (pen, times) => this.#draw_283(pen, times),
 			note: "The datasheet's logic diagram: nG1 to nG4 are low where both\nbits are 1, nP1 to nP4 high where neither is. Its typical\ntimes are shared out among the gates.",
-			behavior: `
-				family 74LS
+			family: "74LS",
+			logic: `
 				{C4, S4, S3, S2, S1} = {A4, A3, A2, A1} + {B4, B3, B2, B1} + C0
-
+			`,
+			times: `
 				// At 5 V, 25 °C, 15 pF and 2 kΩ: typical, then maximum. The datasheet has A1 to S1 and so on, each bit to its own sum;
 				// from a bit to the sums above it, which it does not have, counts as from C0.
 				delay C0 to S1, S2, S3, S4: tPLH 16 ns 24 ns, tPHL 15 ns 24 ns
@@ -682,13 +699,14 @@ class Chips {
 			pins: "A0 nCS nWE D1 nO1 D2 nO2 GND nO3 D3 nO4 D4 A3 A2 A1 VCC", rows: 3,
 			left: "A0 A1 A2 A3 . D1 D2 D3 D4 . nCS nWE", right: "nO1 nO2 nO3 nO4",
 			draw: null, note: null,
-			behavior: `
-				family 74F
+			family: "74F",
+			logic: `
 				memory M[16][3..0]
 				A = {A3, A2, A1, A0}
 				if !nCS & !nWE: M[A] = {D4, D3, D2, D1}
 				{nO4, nO3, nO2, nO1} = !nCS & nWE ? ~M[A] : Z
-
+			`,
+			times: `
 				// At 5 V, 25 °C and 50 pF: typical, then maximum. The others are the least that it needs.
 				delay A0, A1, A2, A3 to nO1, nO2, nO3, nO4: tPLH 18.5 ns 26 ns, tPHL 13.5 ns 19 ns
 				delay nCS to nO1, nO2, nO3, nO4: tPZH 6 ns 8.5 ns, tPZL 9 ns 13 ns, tPHZ 4 ns 6 ns, tPLZ 5.5 ns 8 ns
@@ -728,8 +746,8 @@ class Chips {
 			pins: "A7 A6 A5 A4 A3 A2 A1 A0 IO0 IO1 IO2 GND IO3 IO4 IO5 IO6 IO7 nCE A10 nOE nWE A9 A8 VCC", rows: 6,
 			left: "A0 A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 . nCE nOE nWE", right: "IO0 IO1 IO2 IO3 IO4 IO5 IO6 IO7",
 			draw: null, note: null,
-			behavior: `
-				family TTL levels
+			family: "TTL levels",
+			logic: `
 				memory M[2048][7..0] = 0xFF
 				A = {A10, A9, A8, A7, A6, A5, A4, A3, A2, A1, A0}
 				{IO7, IO6, IO5, IO4, IO3, IO2, IO1, IO0} = !nCE & !nOE & nWE ? M[A] : Z
@@ -751,7 +769,8 @@ class Chips {
 				on rising nCE:
 					if writing: M[address] = {IO7, IO6, IO5, IO4, IO3, IO2, IO1, IO0}
 					writing = 0
-
+			`,
+			times: `
 				// The datasheet gives only the longest, at 100 pF, over its supply and temperature range. The others are the least that it needs,
 				// for a write by nWE: nCE has the same ones, but reading moves it too. It also asks that nOE stays high for 10 ns after a write, which
 				// nothing here depends on.
@@ -793,13 +812,13 @@ class Chips {
 		{
 			id: "74hc595", name: "74HC595", words: "74595 shift register latch 8 bit serial in parallel out three-state",
 			about: "A shift register of eight bits with a second register behind it. Each rising edge of SCK shifts SER into QA's place and the others one on; a rising edge of RCK shows all eight at QA to QH.\nWith both clocks joined the outputs are one pulse behind. nSCLR low clears the shift register, not the outputs; they drive only while nG is low. QH' feeds the next chip's SER.",
-			source: "Fairchild, MM74HC595 datasheet DS005342 (July 2004): truth table, logic diagram, pins, times at 50 pF, output voltages, currents",
+			source: "Fairchild, MM74HC595 datasheet DS005342 (July 2004): truth table, logic diagram, pins, times at 50 pF, output voltages, currents, absolute maximum ratings",
 			pins: "QB QC QD QE QF QG QH GND QH' nSCLR SCK RCK nG SER QA VCC", rows: 3,
 			left: "SER SCK nSCLR RCK nG", right: "QA QB QC QD QE QF QG QH . QH'",
-			draw: (pen) => this.#draw_595(pen),
+			draw: (pen, times) => this.#draw_595(pen, times),
 			note: "The datasheet's logic diagram, with its typical times\nat 4.5 V shared out among flip-flops and buffers.",
-			behavior: `
-				family 74HC
+			family: "74HC",
+			logic: `
 				register shifted[7..0]
 				register shown[7..0]
 				on rising SCK: shifted = {shifted[6..0], SER}
@@ -807,7 +826,8 @@ class Chips {
 				on rising RCK: shown = shifted
 				{QH, QG, QF, QE, QD, QC, QB, QA} = nG ? Z : shown
 				QH' = shifted[7]
-
+			`,
+			times: `
 				// At 25 °C and 50 pF: typical, then maximum. From nSCLR it gives only the longest. The others are the least that it needs.
 				at 2 V
 				delay SCK to QH': 58 ns 210 ns
@@ -831,7 +851,8 @@ class Chips {
 				setup SCK high before rising RCK: 20 ns
 				width SCK, RCK high: 16 ns
 				width nSCLR low: 16 ns
-				output QA, QB, QC, QD, QE, QF, QG, QH: VOH 4.2 V at 6 mA, VOL 0.2 V at 6 mA
+				// The sheet allows QA to QH 35 mA, as those of a bus driver. So are their edges: at most 60, 12 and 10 ns, as it has them, but typically 14, 5 and 4 ns where it has 25, 7 and 6.
+				output QA, QB, QC, QD, QE, QF, QG, QH: bus driver, VOH 4.2 V at 6 mA, VOL 0.2 V at 6 mA
 				output QH': VOH 4.2 V at 4 mA, VOL 0.2 V at 4 mA
 				at 6 V
 				delay SCK to QH': 10 ns 36 ns
@@ -872,14 +893,20 @@ class Chips {
 		}
 	];
 
+	// Where the picker lists the chips of a family that has many (Parts.categories); the others stand under Chips.
+	static #categories = { "74LS": "chips_74ls", "74HC": "chips_74hc", "74HCT": "chips_74hct" };
+
 	// What a chip's ports do whose datasheet has no logic diagram: the note on its empty sheet.
 	static #undrawn = "The datasheet has a block diagram and no logic diagram,\nso the chip is what its behavior says, and nothing is drawn here.";
 
 
 	//// Static initialization blocks
 
-	// The picker's chips, once, with the checks of their behaviors (LevelChecks.js).
+	// The picker's chips, once, with the checks of their behaviors (LevelChecks.js). The chips of HcmosChips.js stand behind the others, but for the last of these: the 74HC595 ends its family.
 	static {
+		const { "74HC": hc, "74HCT": hct } = HcmosChips.made(this.#list);
+		this.#list.splice(-1, 0, ...hc);
+		this.#list.push(...hct);
 		for (const chip of this.#list) {
 			const pen = new Pen();
 			const [left, right] = [chip.left.split(' '), chip.right.split(' ')];
@@ -900,8 +927,9 @@ class Chips {
 			const pins = [];
 			for (const name of chip.pins.split(' ')) pins.push(name === "NC" ? null : name);
 			const block = {
-				id: chip.id, name: chip.name, about: chip.about, words: chip.words, source: chip.source, category: "chips", level: "behavior",
-				package: { pins: pins, rows: chip.rows }, behavior: this.#text(chip.behavior), vectors: this.#text(chip.vectors),
+				id: chip.id, name: chip.name, about: chip.about, words: chip.words, source: chip.source, category: this.#categories[chip.family] || "chips", level: "behavior",
+				package: { pins: pins, rows: chip.rows },
+				behavior: "family " + chip.family + '\n' + this.#text(chip.logic) + '\n' + this.#text(chip.times), vectors: this.#text(chip.vectors),
 				parts: sheet.parts, wires: sheet.wires, notes: [], view: null
 			};
 			const note = chip.draw ? chip.note : this.#undrawn;
@@ -919,6 +947,13 @@ class Chips {
 		const types = [];
 		for (const { id } of this.#list) types.push(Blocks.library_prefix + id);
 		return types;
+	}
+
+	// The type of the chip that has the same pins and does the same as one of these, in an older family: { type, family }, family its own; or null for one that stands for itself.
+	static twin(type) {
+		for (const { id, family, twin } of this.#list)
+			if (twin && Blocks.library_prefix + id === type) return { type: Blocks.library_prefix + twin, family: family };
+		return null;
 	}
 
 
@@ -954,19 +989,6 @@ class Chips {
 		pen.supply(22, 2);
 	}
 
-	/*
-		A select of a decoder and its complement, each on a rail of its own: a row at y with an inverter and a second one behind it, the first one's
-		output on the rail at x, the second one's on the next, two further. uses: at which heights a gate needs the complement, and at which the select.
-	*/
-	static #draw_select(pen, name, y, x, uses, times) {
-		pen.input(name, 0, y, 4);
-		pen.wire(pen.not(4, y, ...times[0]), [12, y]);
-		pen.wire([10, y], [10, y + 2], [x, y + 2]);
-		pen.wire(pen.not(12, y, ...times[1]), [x + 2, y]);
-		pen.rail(x, y + 2, ...uses[0]);
-		pen.rail(x + 2, y, ...uses[1]);
-	}
-
 	// Three bits to eight lines: a NAND gate for each output, which hears each select or its complement and the enable.
 	static #draw_138(pen) {
 		const uses = [[[], []], [[], []], [[], []]];
@@ -983,7 +1005,7 @@ class Chips {
 			pen.wire([32, y + 3], [36, y + 3]);
 			enables.push(y + 3);
 		}
-		for (const [select, name] of ['A', 'B', 'C'].entries()) this.#draw_select(pen, name, 28 + 8 * select, 20 + 4 * select, uses[select], [[8, 5], [5, 7]]);
+		for (const [select, name] of ['A', 'B', 'C'].entries()) pen.select(name, 28 + 8 * select, 20 + 4 * select, uses[select], [[8, 5], [5, 7]]);
 		pen.input("G1", 0, 10, 3);
 		pen.wire(pen.not(3, 10, 2, 0), [10, 10]);
 		pen.input("nG2A", 0, 12, 10);
@@ -1014,7 +1036,7 @@ class Chips {
 			pen.input(half + "nG", 0, top + 2, 4);
 			pen.wire(pen.not(4, top + 2, 8, 8), [26, top + 2]);
 			pen.rail(26, ...enables);
-			for (const [select, name] of ['A', 'B'].entries()) this.#draw_select(pen, half + name, top + 10 + 8 * select, 18 + 4 * select, uses[select], [[9, 5], [7, 1]]);
+			for (const [select, name] of ['A', 'B'].entries()) pen.select(half + name, top + 10 + 8 * select, 18 + 4 * select, uses[select], [[9, 5], [7, 1]]);
 		}
 		pen.supply(50, 4);
 	}
@@ -1085,8 +1107,11 @@ class Chips {
 		pen.supply(88, 14);
 	}
 
-	// Four slices of a register: a bit's flip-flop gets what it has or, while both data enables are low, the bus's bit, and a buffer shows it.
-	static #draw_173(pen) {
+	/*
+		Four slices of a register: a bit's flip-flop gets what it has or, while both data enables are low, the bus's bit, and a buffer shows it.
+		How long they take, in ns, to 1 and to 0 where that differs: flipflop, as Pen.d_flipflop has it; last, a buffer; enable, the gate behind M and N; clear, the inverter behind CLR; clock, a buffer behind CLK, or null for none. The others take 4.
+	*/
+	static #draw_173(pen, { flipflop, last, enable, clear, clock } = { flipflop: { rise: 9, fall: 12, setup: 9, hold: 0, width: 25 }, last: [8, 10], enable: [7, 3], clear: 4, clock: null }) {
 		for (let bit = 1; bit <= 4; bit++) {
 			const y = 16 * bit - 12;
 			pen.label('Q' + bit, 24, y - 1);
@@ -1095,10 +1120,10 @@ class Chips {
 			pen.label("load", 24, y + 7);
 			pen.gather([pen.gate("and", 2, 24, y, 4, 4), pen.gate("and", 2, 24, y + 6, 4, 4)], 34, y + 3);
 			pen.wire(pen.gate("or", 2, 34, y + 3, 4, 4), [48, y + 3]);
-			const { q } = pen.d_flipflop(48, y + 3, "CLK", "nCLR", { rise: 9, fall: 12, setup: 9, hold: 0, width: 25 });
+			const { q } = pen.d_flipflop(48, y + 3, clock === null ? "CLK" : "clock", "nCLR", flipflop);
 			pen.wire(q, [60, y + 3]);
 			pen.label('Q' + bit, 57, y + 3, 1);
-			pen.output(bit + 'Q', 72, y + 3, pen.tristate(60, y + 3, "enable", 8, 10));
+			pen.output(bit + 'Q', 72, y + 3, pen.tristate(60, y + 3, "enable", ...last));
 		}
 		pen.input("nG1", 0, 71, 4);
 		pen.input("nG2", 0, 73, 4);
@@ -1107,50 +1132,68 @@ class Chips {
 		pen.label("nload", ...pen.not(16, 72, 4, 4), 0);
 		pen.input('M', 0, 79, 4);
 		pen.input('N', 0, 81, 4);
-		pen.label("enable", ...pen.gate("nor", 2, 4, 80, 7, 3), 0);
+		pen.label("enable", ...pen.gate("nor", 2, 4, 80, ...enable), 0);
 		pen.input("CLR", 0, 87, 4);
-		pen.label("nCLR", ...pen.not(4, 87, 4, 4), 0);
-		pen.input("CLK", 0, 91);
+		pen.label("nCLR", ...pen.not(4, 87, clear, clear), 0);
+		if (clock === null) pen.input("CLK", 0, 91);
+		else {
+			pen.input("CLK", 0, 91, 4);
+			pen.label("clock", ...pen.buffer(4, 91, clock, clock), 0);
+		}
 		pen.supply(84, 7);
 	}
 
-	// Eight times two buffers, back to back.
-	static #draw_245(pen) {
+	// Eight times two buffers, back to back. How long they take, in ns, to 1 and to 0: data, a buffer; invert, the inverter behind nOE; ahead and back, the gate that lets A drive B and the one that lets B drive A.
+	static #draw_245(pen, { data, invert, ahead, back } = { data: [8, 8], invert: [9, 3], ahead: [9, 4], back: [18, 7] }) {
 		for (let bit = 1; bit <= 8; bit++) {
 			const y = 16 * bit - 14;
 			pen.both('A' + bit, 0, y, 2);
 			pen.wire([0, y], [16, y]);
-			pen.wire(pen.tristate(16, y, "a_to_b", 8, 8), [36, y]);
+			pen.wire(pen.tristate(16, y, "a_to_b", ...data), [36, y]);
 			pen.both('B' + bit, 36, y, 0);
 			pen.wire([26, y], [26, y + 8], [20, y + 8]);
-			pen.wire(pen.tristate_back(16, y + 8, "b_to_a", 8, 8), [12, y + 8], [12, y]);
+			pen.wire(pen.tristate_back(16, y + 8, "b_to_a", ...data), [12, y + 8], [12, y]);
 		}
 		pen.input("nOE", 0, 135, 4);
-		pen.wire(pen.not(4, 135, 9, 3), [12, 135]);
+		pen.wire(pen.not(4, 135, ...invert), [12, 135]);
 		pen.input("DIR", 0, 137, 12);
-		pen.label("a_to_b", ...pen.gate("and", 2, 12, 136, 9, 4), 0);
+		pen.label("a_to_b", ...pen.gate("and", 2, 12, 136, ...ahead), 0);
 		pen.wire([10, 137], [10, 141], [12, 141]);
 		pen.wire([2, 135], [2, 143], [12, 143]);
-		pen.label("b_to_a", ...pen.gate("nor", 2, 12, 142, 18, 7), 0);
+		pen.label("b_to_a", ...pen.gate("nor", 2, 12, 142, ...back), 0);
 		pen.supply(48, 4);
 	}
 
 	/*
 		An adder with carry look-ahead. For each bit nG, low where both numbers have a 1, and nP, high where neither has. A bit's half sum is where nG
 		is high and nP low. The carry into the next bit: this bit's nP is low, and its nG or the one of a bit below lets no carry fail.
+
+		How long its gates take, in ns: gates, those that make nG and nP; invert, the inverter behind C0; first, the one before the first sum; ands and nors, those of the carries by the number of their inputs, from one on; circle and half, the inverter
+		of nP and the gate of a half sum; sum, an exclusive-OR gate. buffers: [those at the inputs, those at the outputs], which some chips have, and then one more for each nP that goes into a carry alone (the first of ands); or null.
 	*/
-	static #draw_283(pen) {
+	static #draw_283(pen, { buffers, gates, invert, first, ands, nors, circle, half, sum } = { buffers: null, gates: 3, invert: 3, first: 8, ands: [0, 3, 3, 3, 3], nors: [0, 5, 5, 5, 5], circle: 1, half: 6, sum: 5 }) {
+		// Where the gates that the inputs go to stand, and the carries' ones.
+		const [near, far] = buffers ? [18, 44] : [10, 36];
+		const behind = (name, y, from) => {
+			if (!buffers) return pen.output(name, far + 42, y, from);
+			pen.wire(from, [far + 36, y]);
+			pen.output(name, far + 48, y, pen.buffer(far + 36, y, buffers[1], buffers[1]));
+		};
 		for (let bit = 1; bit <= 4; bit++) {
 			const y = 12 * bit - 8;
-			pen.input('A' + bit, 0, y - 1, 10);
-			pen.input('B' + bit, 0, y + 1, 10);
-			pen.wire([4, y - 1], [4, y + 4], [10, y + 4]);
-			pen.wire([7, y + 1], [7, y + 6], [10, y + 6]);
-			pen.label("nG" + bit, ...pen.gate("nand", 2, 10, y, 3, 3), 0);
-			pen.label("nP" + bit, ...pen.gate("nor", 2, 10, y + 5, 3, 3), 0);
+			// Where each input's row is, and where it goes down or up to the other gate. With a buffer in it B's row is the lower gate's, as a buffer needs the room.
+			const rows = [['A' + bit, y - 1, y + 4, near - 6], buffers ? ['B' + bit, y + 6, y + 1, near - 3] : ['B' + bit, y + 1, y + 6, near - 3]];
+			for (const [name, own] of rows) pen.input(name, 0, own, buffers ? 4 : near);
+			for (const [name, own, other, x] of rows) {
+				if (buffers) pen.wire(pen.buffer(4, own, buffers[0], buffers[0]), [near, own]);
+				pen.wire([x, own], [x, other], [near, other]);
+			}
+			pen.label("nG" + bit, ...pen.gate("nand", 2, near, y, gates, gates), 0);
+			pen.label("nP" + bit, ...pen.gate("nor", 2, near, y + 5, gates, gates), 0);
 		}
-		pen.input("C0", 0, 53, 10);
-		pen.label("nC0", ...pen.not(10, 53, 3, 3), 0);
+		pen.input("C0", 0, 53, buffers ? 4 : near);
+		if (buffers) pen.wire(pen.buffer(4, 53, buffers[0], buffers[0]), [near, 53]);
+		pen.label("nC0", ...pen.not(near, 53, invert, invert), 0);
 		let y = 3;
 		for (let bit = 0; bit <= 4; bit++) {
 			// Why no carry comes out of this bit: neither number has a 1 there; or one of the bits below, or C0, gives none and nothing here makes one.
@@ -1163,60 +1206,72 @@ class Chips {
 			const points = [];
 			for (const names of reasons) {
 				const middle = y + names.length - 1;
-				for (const [index, name] of names.entries()) pen.label(name, 36, y + 2 * index);
-				if (names.length > 1) points.push(pen.gate("and", names.length, 36, middle, 3, 3));
+				const time = ands[names.length - 1];
+				for (const [index, name] of names.entries()) pen.label(name, far, y + 2 * index);
+				if (names.length > 1) points.push(pen.gate("and", names.length, far, middle, time, time));
+				else if (buffers && bit) points.push(pen.buffer(far, y, time, time));
 				else {
-					pen.wire([36, y], [42, y]);
-					points.push([42, y]);
+					pen.wire([far, y], [far + 6, y]);
+					points.push([far + 6, y]);
 				}
 				y += 2 * names.length + 1;
 			}
 			const middle = points[Math.floor(points.length / 2)][1];
 			let carry = null;
 			if (points.length > 1) {
-				pen.gather(points, 50, middle);
-				carry = pen.gate("nor", points.length, 50, middle, 5, 5);
+				const time = nors[points.length - 1];
+				pen.gather(points, far + 14, middle);
+				carry = pen.gate("nor", points.length, far + 14, middle, time, time);
 			}
 			else {
-				pen.wire([42, middle], [50, middle]);
-				carry = pen.not(50, middle, 8, 8);
+				pen.wire([far + 6, middle], [far + 14, middle]);
+				carry = pen.not(far + 14, middle, first, first);
 			}
-			if (bit === 4) pen.output("C4", 78, middle, carry);
+			if (bit === 4) behind("C4", middle, carry);
 			else {
 				// This bit's own half sum, below, and the sum.
 				const next = bit + 1;
-				pen.label("nG" + next, 50, y);
-				pen.label("nP" + next, 44, y + 2);
-				pen.wire(pen.not(44, y + 2, 1, 1), [50, y + 2]);
-				const half = pen.gate("and", 2, 50, y + 1, 6, 6);
-				pen.gather([carry, half], 62, y - 1);
-				pen.output('S' + next, 78, y - 1, pen.gate("xor", 2, 62, y - 1, 5, 5));
+				pen.label("nG" + next, far + 14, y);
+				pen.label("nP" + next, far + 8, y + 2);
+				pen.wire(pen.not(far + 8, y + 2, circle, circle), [far + 14, y + 2]);
+				const own = pen.gate("and", 2, far + 14, y + 1, half, half);
+				pen.gather([carry, own], far + 26, y - 1);
+				behind('S' + next, y - 1, pen.gate("xor", 2, far + 26, y - 1, sum, sum));
 				y += 6;
 			}
 		}
-		pen.supply(90, 3);
+		pen.supply(buffers ? far + 58 : 90, 3);
 	}
 
-	// Eight stages of a shift register, and beside each the flip-flop that shows it and its buffer.
-	static #draw_595(pen) {
+	/*
+		Eight stages of a shift register, and beside each the flip-flop that shows it and its buffer. How long they take, in ns: shift and show, the flip-flops of the two registers; drive and last, the buffers of QA to QH and of QH'; enable, the inverter
+		behind nG, to 1 and to 0. buffers: { serial, shift, clear, show }, those that some chips have at these inputs, or null.
+	*/
+	static #draw_595(pen, { buffers, shift, show, drive, last, enable } = { buffers: null, shift: { rise: 8, fall: 8, setup: 20, hold: 5, width: 16 }, show: { rise: 12, fall: 12, setup: 12, hold: 0, width: 16 }, drive: 9, last: 6, enable: [6, 6] }) {
 		const letters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
-		pen.input("SER", 0, 2, 16);
+		const [shifts, clears, shows] = buffers ? ["shift", "nclear", "show"] : ["SCK", "nSCLR", "RCK"];
+		pen.input("SER", 0, 2, buffers ? 4 : 16);
+		if (buffers) pen.wire(pen.buffer(4, 2, buffers.serial, buffers.serial), [16, 2]);
 		for (const [stage, letter] of letters.entries()) {
 			const y = 12 * stage + 2;
-			const { q } = pen.d_flipflop(16, y, "SCK", "nSCLR", { rise: 8, fall: 8, setup: 20, hold: 5, width: 16 });
+			const { q } = pen.d_flipflop(16, y, shifts, clears, shift);
 			pen.wire(q, [36, y]);
 			if (letter === 'H') pen.wire([26, y], [26, y + 10], [52, y + 10]);
 			else pen.wire([26, y], [26, y + 9], [12, y + 9], [12, y + 12], [16, y + 12]);
-			const shown = pen.d_flipflop(36, y, "RCK", null, { rise: 12, fall: 12, setup: 12, hold: 0, width: 16 });
+			const shown = pen.d_flipflop(36, y, shows, null, show);
 			pen.wire(shown.q, [52, y]);
-			pen.output('Q' + letter, 64, y, pen.tristate(52, y, "enable", 9, 9));
+			pen.output('Q' + letter, 64, y, pen.tristate(52, y, "enable", drive, drive));
 		}
-		pen.output("QH'", 64, 96, pen.buffer(52, 96, 6, 6));
-		pen.input("SCK", 0, 100);
-		pen.input("nSCLR", 0, 104);
-		pen.input("RCK", 0, 108);
-		pen.input("nG", 0, 112, 6);
-		pen.label("enable", ...pen.not(6, 112, 6, 6), 0);
+		pen.output("QH'", 64, 96, pen.buffer(52, 96, last, last));
+		const shared = [["SCK", shifts, "shift"], ["nSCLR", clears, "clear"], ["RCK", shows, "show"]];
+		for (const [index, [name, inner, key]] of shared.entries()) {
+			const y = 100 + (buffers ? 6 : 4) * index;
+			pen.input(name, 0, y, buffers ? 6 : null);
+			if (buffers) pen.label(inner, ...pen.buffer(6, y, buffers[key], buffers[key]), 0);
+		}
+		const y = buffers ? 118 : 112;
+		pen.input("nG", 0, y, 6);
+		pen.label("enable", ...pen.not(6, y, ...enable), 0);
 		pen.supply(76, 5);
 	}
 }

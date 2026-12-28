@@ -10,13 +10,16 @@
 	  that the datasheets count delays from and to. slowest: the longest edge an input may have, 10 % to 90 %.
 	- open: the voltage of an input that nothing is on, where it takes no current, or null. input: [[volts, amperes]], the current into
 	  an input at other voltages. output: { high, low, short }, what an output delivers, as a program's drives have it (Behavior.js). Both
-	  are for chips whose text gives no numbers of its own. rated: the most current for which that output's 1 and 0 are specified.
+	  are for chips whose text gives no numbers of its own. guaranteed: true where that output's voltages are the ones it is sure to give, as there are no typical ones. rated: the most current for which its 1 and 0 are specified.
 	- transition: how long an output's edge takes, 10 % to 90 %, into load, the capacitance that the delays are measured with. An output
 	  whose resistance and capacitance alone make its edges longer has those.
 	74HC has no card here: its numbers are in Models.logic, for three supplies, and its bridges are those of the gate-level parts (Bridges.js). What a text
 	says of an output of that family holds at 4.5 V, as the datasheets have it, unless it stands under a line "at" with another supply.
+	74HCT is 74HC but for its input stage, which reads TTL's levels, so its card has no output, rated and transition: those are 74HC's, whose
+	resistances go with the supply. Its delays count to 1.3 V all the same, where 74HC's count to half the supply.
+	Both have outputs of a stronger kind too, which their datasheets call bus drivers and a text names so (Behavior.js): for those the numbers are in Models.logic.bus_driver.
 
-	An output is two curves (LogicOutput in Bridges.js), what it delivers while it is high and while it is low, straight between the
+	An output of the others is two curves (LogicOutput in Bridges.js), what it delivers while it is high and while it is low, straight between the
 	datasheet's points. High, the line goes from the short circuit's current at 0 V through the voltage under load to where no current
 	is left, and above that nothing flows, since a TTL output does not pull down there. It goes with the supply, as V_OH does. Low, it goes
 	on straight beyond the last point that is given. An edge passes from one curve to the other in a straight ramp, as long as
@@ -32,6 +35,23 @@ class Families {
 	static usual = "74HC";
 
 	static cards = {
+		"74HCT": {
+			name: "74HCT",
+			kind: "High-speed CMOS logic with TTL's input levels",
+			source: `Philips Semiconductors, "HCMOS family characteristics" (March 1988, https://www.tel.uva.es/personales/tri/HCT_FAMILY_SPECIFICATIONS.pdf), to which each of its 74HCT datasheets refers: supply, input levels, slowest input edge (500 ns), delays that count from and to 1.3 V into 50 pF, ratings; 74HC/HCT161 datasheet (December 1990): typical input capacitance; its outputs are 74HC's, as the datasheets give both the same voltages and edges at 4.5 V, and as "HC/T User Guide" (25 November 1997), sections 3.3 and 8.1, and Texas Instruments, "SN54/74HCT CMOS Logic Family Applications and Restrictions", SCLA011 (May 1996), say of the two families`,
+			supply: 5,
+			range: [4.5, 5.5],
+			low: 0.8,
+			high: 2,
+			middle: 1.3,
+			slowest: 500e-9,
+			open: null,
+			capacitance: 3.5e-12,
+			input: [],
+			output: null,
+			load: 50e-12,
+			ratings: { supply_voltage: 7, reverse_supply: 0.5, output_current: 25e-3, supply_current: 50e-3 }
+		},
 		"74LS": {
 			name: "74LS",
 			kind: "Low-power Schottky TTL",
@@ -87,6 +107,7 @@ class Families {
 			output_capacitance: 8e-12,
 			input: [],
 			output: { high: [[2.4, 0.4e-3]], low: [[0.4, 2.1e-3]], short: null },
+			guaranteed: true,
 			rated: { high: 0.4e-3, low: 2.1e-3 },
 			transition: 6e-9,
 			load: 100e-12,
@@ -96,6 +117,8 @@ class Families {
 
 	// What an output's bridge takes (output), by its card's name and its numbers.
 	static #outputs = new Map();
+	// Which family reads which other one's outputs (reads), by both names.
+	static #understood = new Map();
 
 
 	/////////// APIs
@@ -127,17 +150,60 @@ class Families {
 		return name === this.usual ? Models.logic.levels.source + "; " + Models.logic.ratings.source : this.cards[name].source;
 	}
 
+	/*
+		Whether a family is CMOS. Its outputs are then 74HC's, which go with the supply, and a text can call them bus drivers; its datasheets give what a chip draws while nothing changes, which is next to nothing, and not
+		what it draws at work; and a diode goes from each pin to the supply and from ground to it.
+	*/
+	static is_cmos(name) {
+		return name === this.usual || this.cards[name].output === null;
+	}
+
+	// The one supply at which a family's outputs are known, or null for those that go with it.
+	static only_supply(name) {
+		return this.is_cmos(name) ? null : this.cards[name].supply;
+	}
+
 	// How long an edge of an output takes, 10 % to 90 %, into the capacitance its delays are measured with: "typical" or "maximum", where the datasheet has both.
 	static transition(name, which) {
-		return name === this.usual ? Models.logic.parts.nand.transition[which][1] : this.cards[name].transition;
+		return this.is_cmos(name) ? Models.logic.parts.nand.transition[which][1] : this.cards[name].transition;
 	}
 
 	// The most current for which an output's levels are specified, { high, low }: the last of each that the chip's text gives (drive), else the family's.
 	static rated(name, drive) {
-		const rated = name === this.usual ? { high: Models.logic.levels.output_high.current[1], low: Models.logic.levels.output_low.current[1] } : this.cards[name].rated;
+		const { output_high, output_low } = drive && drive.bus ? Models.logic.bus_driver : Models.logic.levels;
+		const rated = this.is_cmos(name) ? { high: output_high.current[1], low: output_low.current[1] } : this.cards[name].rated;
 		if (!drive) return rated;
 		const { high, low } = drive;
 		return { high: high.length ? high[0][1] : rated.high, low: low.length ? low[low.length - 1][1] : rated.low };
+	}
+
+	// The most current that an output may carry either way, by its family's absolute maximum ratings, or null where these have none. drive as above.
+	static most(name, drive) {
+		return (drive && drive.bus ? Models.logic.bus_driver : this.ratings(name)).output_current || null;
+	}
+
+	// The most current that a chip of a family may carry through its supply pin or its ground pin, by the same ratings, or null. bus: whether it has bus drivers.
+	static most_through(name, bus) {
+		return (bus ? Models.logic.bus_driver : this.ratings(name)).supply_current || null;
+	}
+
+	// Whether an input of a family surely takes the 0 and the 1 that an output of another one gives for what they are, with nothing else on their wire: by its levels, at the supply that is usual for the other.
+	static reads(name, other) {
+		const key = name + ' ' + other;
+		if (!this.#understood.has(key)) {
+			const { low, high } = this.unloaded(other);
+			const { levels } = this.input(name, null);
+			const supply = this.supply(other);
+			this.#understood.set(key, Bridges.read(high, supply, levels) === Logic.high && Bridges.read(low, supply, levels) === Logic.low);
+		}
+		return this.#understood.get(key);
+	}
+
+	// The voltages of a family's output at its usual supply while nothing takes a current from it: { low, high }.
+	static unloaded(name) {
+		if (this.is_cmos(name)) return { low: 0, high: this.supply(name) };
+		const { high, low } = this.output(name, null, "typical").curves;
+		return { low: this.#rest(low), high: this.#rest(high) };
 	}
 
 	// What an input is to a node of a network of switches (Switches.js): its thresholds as parts of the supply's voltage, and what it weighs.
@@ -162,11 +228,13 @@ class Families {
 		return { capacitance: card.capacitance, levels: { points: [card.supply], range: card.range, low: [card.low], high: [card.high], middle: [card.middle], unsure: [card.slowest] }, curve: this.#input_curve(points || card.input, card.open) };
 	}
 
-	// What an output is to its bridge (LogicOutput). drive: { high, low, short } as a program has them, or null for the family's; which: "typical" or "maximum", whose transition a 74HC output has.
+	// What an output is to its bridge (LogicOutput). drive: { high, low, short, bus } as a program has them, or null for the family's; which: "typical" or "maximum", whose transition a CMOS output has.
 	static output(name, drive, which) {
-		if (name === this.usual) return Bridges.output("nand", which, drive ? this.#scale(drive) : undefined);
-		const key = JSON.stringify([name, drive]);
-		if (!this.#outputs.has(key)) this.#outputs.set(key, this.#made(this.cards[name], drive));
+		const cmos = this.is_cmos(name);
+		const usual = cmos ? Bridges.output(this.#card(drive), which, drive ? this.#scale(drive) : undefined) : null;
+		if (name === this.usual) return usual;
+		const key = JSON.stringify([name, drive, cmos ? which : null]);
+		if (!this.#outputs.has(key)) this.#outputs.set(key, cmos ? this.#shared(this.cards[name], usual) : this.#made(this.cards[name], drive));
 		return this.#outputs.get(key);
 	}
 
@@ -201,10 +269,37 @@ class Families {
 
 	/////////// Helpers
 
+	/*
+		An output of 74HC (usual, as Bridges.output gives it) as that of another family's card: what it is at each of that one's supplies, as LogicOutput has it between the
+		datasheet's, and the time until it passes the voltage that the card's delays count to.
+	*/
+	static #shared({ range, supply, middle, load }, usual) {
+		const points = [range[0], supply, range[1]];
+		const output = { points: points, high: [], low: [], rise: [], fall: [], leads: { points: points, rise: [], fall: [] } };
+		for (const [way, side] of [["high", "rise"], ["low", "fall"]]) {
+			const conductances = [];
+			for (const resistance of usual[way]) conductances.push(1 / resistance);
+			for (const volts of points) {
+				const resistance = 1 / Bridges.between(usual.points, conductances, volts);
+				const ramp = Logic.at(usual.points, usual[side], volts);
+				output[way].push(resistance);
+				output[side].push(ramp);
+				output.leads[side].push(Bridges.passes(side === "rise" ? middle / volts : 1 - middle / volts, ramp, resistance * load));
+			}
+		}
+		return output;
+	}
+
+	// The card of 74HC (Bridges.output) whose output one of CMOS is: a bus driver's, or that of any gate.
+	static #card(drive) {
+		return drive && drive.bus ? "bus_driver" : "nand";
+	}
+
 	// How many times the 74HC family's resistances those of an output are whose voltages the text gives (drive), at the supply that they are for, or 4.5 V.
-	static #scale({ high, low, supply }) {
+	static #scale(drive) {
+		const { high, low, supply } = drive;
 		const at = supply === null ? 4.5 : supply;
-		const usual = Bridges.output("nand", "typical");
+		const usual = Bridges.output(this.#card(drive), "typical");
 		return {
 			high: high.length ? (at - high[0][0]) / high[0][1] / Bridges.between(usual.points, usual.high, at) : 1,
 			low: low.length ? low[0][0] / low[0][1] / Bridges.between(usual.points, usual.low, at) : 1

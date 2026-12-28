@@ -765,7 +765,7 @@ class Blocks {
 			label: block.name,
 			prefix: 'X',
 			category: "blocks",
-			words: "block subcircuit hierarchy module " + (block.words || ''),
+			words: "block subcircuit hierarchy module " + this.#words(block),
 			summary: block.about ? block.about.split('\n')[0] : "A block of this circuit.",
 			source: block.source || "The circuit inside it, each part by its own model: a block is simulated as the same parts drawn without it",
 			block: block.id,
@@ -791,6 +791,12 @@ class Blocks {
 			leads: () => this.#leads(pins, size),
 			symbol: () => this.#symbol(block, pins, size)
 		};
+	}
+
+	// The words that the picker finds a block by, besides its name. A circuit keeps none of them (#plain), so one that it has from the library is found by the library's, as long as it has that name.
+	static #words(block) {
+		const own = this.library(this.library_prefix + block.id);
+		return block.words || (own && own.name === block.name ? own.words : '') || '';
 	}
 
 	// What a block is, for the picker's details and its panel: its own words, then what is in it.

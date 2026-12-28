@@ -4,7 +4,7 @@
 
 	Who. A bus has its drivers in modules, in chips, in gates. They are named as they stand on the sheet where they meet: A and MEMORY on the computer's, not the one buffer of eight in a chip in each.
 
-	The current. Each output delivers what its bridge would where its wire has a voltage (Bridges.js): a 74HC part's a resistance behind its level's voltage, from its datasheet's output voltages under load; one of
+	The current. Each output delivers what its bridge would where its wire has a voltage (Bridges.js): a 74HC or 74HCT part's a resistance behind its level's voltage, from its datasheet's output voltages under load; one of
 	a family of TTL two curves through its datasheet's points, up to the current of a short circuit (Families.js); a block that runs from its timing tables the curves that were measured on its transistors
 	(GateBlocks.js). The wire settles where the one gives as much as the other takes, which is found by halving. A net that is tied to its supply gives whatever is taken. What else is on the wire is left out.
 	Transistors that run as switches are solved together with the wire, so there the network has the current. It takes a driver from outside for a resistance, so that one gives no more than its own curve
@@ -242,11 +242,11 @@ class Contention {
 	}
 
 	// The most current that an output of a part may carry, where its family's datasheets have an absolute maximum: { family, amperes }, or null.
-	static #limit(whole, { part: id }) {
+	static #limit(whole, { part: id, output: place }) {
 		const part = id === undefined ? null : whole.simulated.get(id);
 		if (!part) return null;
-		const family = BehaviorBlocks.runs(part) ? Parts.types[part.type].behaving.family : LogicParts.card(part) ? Families.usual : null;
-		const amperes = family === null ? null : Families.ratings(family).output_current;
-		return amperes ? { family: family, amperes: amperes } : null;
+		if (!BehaviorBlocks.runs(part)) return LogicParts.card(part) ? { family: Families.usual, amperes: Families.most(Families.usual, null) } : null;
+		const most = BehaviorBlocks.most(part, place);
+		return most.amperes ? most : null;
 	}
 }

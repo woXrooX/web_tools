@@ -27,7 +27,7 @@ class Spec {
 	// The downloaded file's name, and the skill front matter it carries (skill).
 	static file_name = "circuit_simulator_format.md";
 	static skill_name = "circuit-simulator-circuits";
-	static skill_description = "Write circuits for circuit_simulator, an electronic circuit simulator in the browser. Use when the user asks for a circuit, a schematic to simulate, or a circuit_simulator file: LED circuits, dividers, RC and RL filters and timing, sources, switches, potentiometers, diodes, transistors, MOSFETs and CMOS gates, op-amps, relays, DC and stepper motors and their drivers, batteries, a 7805 regulator, 555 timer circuits, digital logic (gates, latches, flip-flops, counters, clocks, buses and displays), the blocks of a computer (adders, an ALU, registers, a clock module), a SAP-1 computer, its microcode and programs, RAM and EEPROM contents, 74-series chips (74LS00 to 74LS283, 28C16, 74HC595), other digital chips from their function tables, with test vectors, circuits used as blocks inside others, controlled and behavioral sources, bench instruments, transformers, crystals, cables, temperatures, DC sweeps, I–V curves, Bode plots, noise, spectra, Monte Carlo runs, and layouts on solderless breadboards.";
+	static skill_description = "Write circuits for circuit_simulator, an electronic circuit simulator in the browser. Use when the user asks for a circuit, a schematic to simulate, or a circuit_simulator file: LED circuits, dividers, RC and RL filters and timing, sources, switches, potentiometers, diodes, transistors, MOSFETs and CMOS gates, op-amps, relays, DC and stepper motors and their drivers, batteries, a 7805 regulator, 555 timer circuits, digital logic (gates, latches, flip-flops, counters, clocks, buses and displays), the blocks of a computer (adders, an ALU, registers, a clock module), a SAP-1 computer, its microcode and programs, RAM and EEPROM contents, 74-series chips (74LS, 74HC and 74HCT, 00 to 595, 28C16), other digital chips from their function tables, with test vectors, circuits used as blocks inside others, controlled and behavioral sources, bench instruments, transformers, crystals, cables, temperatures, DC sweeps, I–V curves, Bode plots, noise, spectra, Monte Carlo runs, and layouts on solderless breadboards.";
 
 	// What each terminal of a type is, in the order of its terminals (Parts.types). A new type needs its line here: Tests/spec.js checks one name per terminal.
 	static pins = {
@@ -511,7 +511,7 @@ show(lab.set("R1", { resistance: chosen }));`;
 			"- A probe reads inside an instance with `path`: " + code({ id: "P1", x: 12, y: 4, path: "X1" }) + " is a point on that block's grid. A current or power probe names the part by its path, " + code({ id: "P2", kind: "current", part: "X1.R1" }) + ". One instance inside another is " + code("X1.X2") + '.',
 			"- The tool's own gates made of transistors are blocks that need no definition in the file, only their type. Give each its supply and ground, and a voltage at every input:",
 			...this.#gate_lines(),
-			"- So are the 74-series chips of a breadboard computer. Each does what its datasheet's function table says, after its datasheet's delays, " + code("typical") + " or, with " + code({ timing: "maximum" }) + " in its `values`, the slowest it guarantees. On a net with a voltage its pins have the datasheet's thresholds, voltages and currents, elsewhere they have values, as the gate-level parts' (see Logic). Give each VCC, by a power symbol named " + code("VCC") + " (an ideal " + Units.format(LogicParts.supply_voltage, "volt") + " while no source drives it) or by a source, a ground symbol at GND, and something at every input that counts: one that nothing drives is X. Their registers start unknown, as the real ones do, so begin with a clear or a load. A small n before a name marks a pin that is active while it is low. Here with their pins in the order of their numbers, each where it is from the instance's `x`, `y`:",
+			"- So are the 74-series chips of a breadboard computer, in the families 74LS, 74HC and 74HCT. Each does what its datasheet's function table says, after its datasheet's delays, " + code("typical") + " or, with " + code({ timing: "maximum" }) + " in its `values`, the slowest it guarantees. On a net with a voltage its pins have the datasheet's thresholds, voltages and currents, elsewhere they have values, as the gate-level parts' (see Logic). Give each VCC, by a power symbol named " + code("VCC") + " (an ideal " + Units.format(LogicParts.supply_voltage, "volt") + " while no source drives it) or by a source, a ground symbol at GND, and something at every input that counts: one that nothing drives is X. Their registers start unknown, as the real ones do, so begin with a clear or a load. Families mix, but for one way: a 1 from 74LS, from the 74F189 or from the 28C16 is less than the 3.5 V that a 74HC input needs at 5 V, so that reads X, and the tool says so. There take the 74HCT chip, which has the same pins, or put a pull-up resistor on the net. A small n before a name marks a pin that is active while it is low. Here with their pins in the order of their numbers, each where it is from the instance's `x`, `y`:",
 			...this.#chip_lines(),
 			"- So are the blocks that a computer is made of, drawn from gates: adders, an ALU, registers, counters and a memory; and a clock module. They take " + code("VCC") + " as the gate-level parts do, except where a supply pin is listed. A pin named " + code("A[3..0]") + " is a bus of four bits. For more bits several stand in a row, the carry out of one on the carry in of the next. They run as the gates in them, with the typical delays of 74HC chips, or, with the `level` " + code("behavior") + ", which all but the SRAM cell and the clock module have, as one part that does the same, faster, with the longest delay measured on its gates. What remembers starts unknown: begin with a clear or a load. The CMOS full adder, latch and flip-flop and the SRAM cell are of transistors: give them a supply and ground as the gates above, and a voltage at every input. Here with their pins, each where it is from the instance's `x`, `y`:",
 			...this.#module_lines(),
@@ -535,7 +535,7 @@ show(lab.set("R1", { resistance: chosen }));`;
 			"- Operators as in Verilog: `!` `~` `&` `|` `^` before a value, `+` `-`, `<<` `>>`, `<` `<=` `>` `>=`, `==` `!=`, `&`, `^`, `|`, `&&`, `||`, `? :`. `{A, B}` puts bits side by side, the first on the left. A sum has one bit more than the wider of its sides, so `{CO, S} = A + B + CI` keeps the carry. Numbers: 5, 0b0101, 0x0F.",
 			"- Names: a port's, that of a port named `D[7..0]` without its brackets, `D`; `D[3]` and `D[3..0]` are some of its bits. A name that is no plain word stands in double quotes. Any other, as in `sum = A + B`, is one of your own, for the lines below.",
 			"- Times, from the datasheet: `delay CLK to QA, QB: tPLH 13 ns 24 ns, tPHL 18 ns 27 ns`, typical and then slowest, or one number for both; without a symbol, for every change. tPZH, tPZL, tPHZ and tPLZ are for an output that lets go. Give each output a delay from every pin that it follows: one without any changes at once. `setup`, `hold`, `removal` and `width` are what the inputs must keep to: what breaks one gives X, and a warning.",
-			"- `family` says what its pins are to a voltage: " + '`' + Families.names().join("`, `") + '`' + ", the first without this line. `input` and `supply`, as above, and `output QA: VOH 3.4 V at 0.4 mA, VOL 0.35 V at 8 mA, IOS 60 mA` give a datasheet's own currents: leave them out where you have not got them.",
+			"- `family` says what its pins are to a voltage: " + '`' + Families.names().join("`, `") + '`' + ", the first without this line. `input` and `supply`, as above, and `output QA: VOH 3.4 V at 0.4 mA, VOL 0.35 V at 8 mA, IOS 60 mA` give a datasheet's own currents: leave them out where you have not got them. `output QA: bus driver` is for an output of 74HC or 74HCT that its datasheet calls so: it is stronger than the others.",
 			"- Supply: a port with the direction " + code("power") + " and one with " + code("ground") + " are its supply pins. Without the first it takes the net of the power symbol inside it, or, with none there, the net named " + code(BehaviorBlocks.supply_name) + ", as the gate-level parts do.",
 			"- `vectors`, on a definition: its test vectors, a table that shows whether the text is right, and that the user runs with Test it, in the block's panel. Write one with every `behavior`, one string too, at most " + Vectors.text_limit + " characters. Its first line names the columns, a pin each, every input among them; each line below is a row, what goes in and what must come out, one after the other on the same block, so start one that remembers with a clear.",
 			"  - In a row: a number; `C`, for an input, a pulse to 1 and back once the rest of the row is set; `X`, for an output, anything will do, and for an input, the row runs with 0 and with 1; `Z`, for an output, nothing drives it; `bits(4, n)`, the four bits of n in four columns, the highest first; a calculation in brackets, `(n != 9)`.",
@@ -786,18 +786,26 @@ show(lab.set("R1", { resistance: chosen }));`;
 		return lines;
 	}
 
-	// The 74-series chips (Chips.js), a line each: the type that places one, what it does, and its pins in the order of their numbers, each with its place.
+	// The 74-series chips (Chips.js), a line each: the type that places one, what it does, and its pins in the order of their numbers, each with its place. Those with the pins and the function of another one (Chips.twin) have a line for each family.
 	static #chip_lines() {
 		const lines = [];
+		const families = new Map();
 		for (const type of Blocks.library_types()) {
 			const block = Blocks.library(type);
 			if (!block.package) continue;
+			const twin = Chips.twin(type);
+			if (twin) {
+				if (!families.has(twin.family)) families.set(twin.family, []);
+				families.get(twin.family).push(type);
+				continue;
+			}
 			const places = new Map();
 			for (const { name, at } of Blocks.pins(block)) places.set(name, at.join(", "));
 			const pins = [];
 			for (const name of block.package.pins) pins.push(name === null ? "none" : name + " (" + places.get(name) + ')');
 			lines.push("  - " + this.#codes([type]) + ", " + block.name + ": " + block.about.replaceAll('\n', ' ') + " Pins 1 to " + pins.length + ": " + pins.join(", ") + '.');
 		}
+		for (const [family, types] of families) lines.push("  - " + this.#codes(types) + ": the chips above with the same numbers in the family " + family + ". Each has its pins at the same places and does the same, with times of its own. " + HcmosChips.about(family));
 		return lines;
 	}
 

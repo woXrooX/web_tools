@@ -15,6 +15,9 @@
 	Delays: those of the text, typical or maximum as the instance's own value timing says; for a text without any, the longest
 	that the check of this level measured on the drawn circuit (Levels.js).
 
+	A net that only parts of the gate level are on has a value and no voltage, but for one on which chips would not agree on that: a 74HC input is not sure of the 1 of a 74LS output, and
+	two chips on two supplies have each its own levels. Such a net gets a voltage as well (unlike), and warnings says so where it is for the families.
+
 	Not modeled: how a delay follows the load, but for what the output's own resistance adds on a net with a voltage; how it follows the
 	temperature; a supply current that depends on what the block does.
 */
@@ -30,6 +33,9 @@ class BehaviorBlocks {
 	static timing_field = { key: "timing", label: "Timing", unit: "none", initial: "typical", dc: false, choices: [{ value: "typical", label: "Typical", aliases: "typ" }, { value: "maximum", label: "Slowest", aliases: "max maximum worst" }], hint: "Typical: the datasheet's typical delays. Slowest: the longest it guarantees, for a circuit that must work with any chip." };
 
 	static #roles = { input: "in", output: "out", both: "both", power: null, ground: null };
+
+	// How many chips a warning names one by one (warnings).
+	static #listed_limit = 5;
 
 
 	/////////// APIs
@@ -57,23 +63,26 @@ class BehaviorBlocks {
 		if (problem) return { text: problem, line: line || 0 };
 		const family = program.family || Families.usual;
 		if (!Families.has(family)) return { text: "No numbers are known for the family " + family + ". There are " + Families.names().join(", ") + '.', line: 0 };
-		// Only 74HC's outputs are known at more than one supply.
-		for (const { supply, line: number } of program.drives)
-			if (supply !== null && family !== Families.usual && supply !== Families.supply(family)) return { text: "Line " + number + ": an output of " + family + " is known at " + Units.format(Families.supply(family), "volt") + " alone. Put this line above the first “at … V”.", line: number };
+		// Only the outputs of CMOS are known at more than one supply, and only they have bus drivers of their own.
+		const only = Families.only_supply(family);
+		for (const { supply, bus, line: number } of program.drives) {
+			if (supply !== null && only !== null && supply !== only) return { text: "Line " + number + ": an output of " + family + " is known at " + Units.format(only, "volt") + " alone. Put this line above the first “at … V”.", line: number };
+			if (bus && !Families.is_cmos(family)) return { text: "Line " + number + ": for a bus driver of " + family + " there are no numbers of its own. Say what it delivers: VOH 3.4 V at 3 mA, VOL 0.35 V at 24 mA, IOS 70 mA.", line: number };
+		}
 		return null;
 	}
 
 	/*
-		What makes a block's type one that runs from its text: { roles, parts, program, family, supply, ground, inner, inputs, outputs, timed }, or null for one
+		What makes a block's type one that runs from its text: { roles, parts, program, family, supply, ground, inner, inputs, outputs, timed, one }, or null for one
 		without a text that can be read. supply and ground: the places of those pins, -1 for none; inner: the net of the power symbol inside one without a
 		supply pin (Blocks.inner_supply), or null. inputs and outputs: for each place of a pin the ones of its bits
-		in the program. timed: whether its times are two, typical and maximum.
+		in the program. timed: whether its times are two, typical and maximum. one: whether it is one chip, in a body of its own, and not a circuit of several.
 	*/
 	static logic(block, pins) {
 		if (this.problem(block, pins)) return null;
 		const named = this.pins(pins);
 		const { program } = Behavior.read(block.behavior, named);
-		const logic = { program: program, family: program.family || Families.usual, supply: -1, ground: -1, inner: null, inputs: [], outputs: [], timed: false };
+		const logic = { program: program, family: program.family || Families.usual, supply: -1, ground: -1, inner: null, inputs: [], outputs: [], timed: false, one: Boolean(block.package) };
 		const roles = [];
 		// The place among all pins of each that the text knows.
 		const at = [];
@@ -131,11 +140,11 @@ class BehaviorBlocks {
 		return { id: bridge.id, kind: "logic_output", nodes: nodes, net: bridge.net, output: Families.output(family, this.#drive(part, bridge.pin, bridge.bit), this.which(part)) };
 	}
 
-	// What an instance draws from its supply by itself, a resistor from the node of that pin to ground that takes the text's typical current at the voltage it is for; or null for a text without one.
+	// What an instance draws from its supply by itself, a resistor from the node of that pin to ground that takes the text's typical current at the voltage it is for; or null for a text without one. rests: whether that is all that is known of it, what it draws while nothing changes (Energy.js).
 	static draw(part, node) {
 		const { program, family, supply } = Parts.types[part.type].behaving;
 		if (!program.current || supply < 0 || !(node > 0) || !(program.current.typical > 0)) return null;
-		return { id: part.id + '.' + Parts.pin_names(part)[supply], kind: "resistor", nodes: [node, 0], resistance: (program.current.supply || Families.supply(family)) / program.current.typical, draw: true };
+		return { id: part.id + '.' + Parts.pin_names(part)[supply], kind: "resistor", nodes: [node, 0], resistance: (program.current.supply || Families.supply(family)) / program.current.typical, draw: true, rests: Families.is_cmos(family) };
 	}
 
 	// What an input is to a node of a network of switches (Bridges.weight), and what an output drives one through (Bridges.way).
@@ -156,16 +165,85 @@ class BehaviorBlocks {
 		return { capacitance: capacitance, card: family === Families.usual, levels: family === Families.usual ? null : levels };
 	}
 
+	/*
+		The nets of logic alone that need a voltage all the same, as their chips do not agree on what a 0 and a 1 is (see the header): Map(root -> { part, index, readers }), part and index a pin on it, readers those who may not
+		read what another family gives, [{ part, pin, family, from }], with that family. Only the chips whose texts name their family are asked: any other part is a gate without a chip around it. parts: those of the gate level; pins: Map(part id -> for
+		each pin the roots of its bits); supply(part): the root of the net that supplies it; node(root): that net's node, 0 for ground and -1 for none.
+	*/
+	static unlike(parts, pins, supply, node) {
+		const nets = new Map();
+		for (const part of parts) {
+			const { behaving } = Parts.types[part.type];
+			if (!this.runs(part) || !behaving.program.family) continue;
+			const root = supply(part);
+			// One without a supply gives nothing.
+			if (root === null || node(root) < 1) continue;
+			for (const [index, role] of behaving.roles().entries())
+				for (const at of role ? pins.get(part.id)[index] : []) {
+					if (node(at) >= 0) continue;
+					if (!nets.has(at)) nets.set(at, { part: part, index: index, outputs: [], inputs: [] });
+					const pin = { part: part, index: index, family: behaving.family, supply: root };
+					if (role !== "in") nets.get(at).outputs.push(pin);
+					if (role !== "out") nets.get(at).inputs.push(pin);
+				}
+		}
+		const unlike = new Map();
+		for (const [at, { part, index, outputs, inputs }] of nets) {
+			const readers = [];
+			let apart = false;
+			for (const input of inputs)
+				for (const output of outputs) {
+					if (output.supply !== input.supply) apart = true;
+					if (!Families.reads(input.family, output.family)) readers.push({ part: input.part, pin: input.index, family: input.family, from: output.family });
+				}
+			if (apart || readers.length) unlike.set(at, { part: part, index: index, readers: readers });
+		}
+		return unlike;
+	}
+
+	// What to say about those nets (unlike), for the circuit's warnings: one for each two families, [{ message, nodes, elements }]. repeats: Set(the ids that are not said again), or null.
+	static warnings(unlike, repeats) {
+		const pairs = new Map();
+		for (const { readers } of unlike.values())
+			for (const { part, pin, family, from } of readers) {
+				if (repeats && repeats.has(part.id)) continue;
+				const key = family + ' ' + from;
+				if (!pairs.has(key)) pairs.set(key, { family: family, from: from, parts: new Map() });
+				const { parts } = pairs.get(key);
+				if (!parts.has(part.id)) parts.set(part.id, new Map());
+				parts.get(part.id).set(pin, Parts.pin_names(part)[pin]);
+			}
+		const found = [];
+		for (const { family, from, parts } of pairs.values()) {
+			const texts = [];
+			let count = 0;
+			for (const [id, pins] of parts) {
+				count += pins.size;
+				const names = [];
+				for (const pin of Array.from(pins.keys()).sort((a, b) => a - b)) names.push(pins.get(pin));
+				if (texts.length < this.#listed_limit) texts.push(id + "'s " + (names.length === 1 ? "input " : "inputs ") + Contention.listed(names));
+			}
+			if (parts.size > texts.length) texts.push("those of " + (parts.size - texts.length) + " more");
+			const supply = Families.supply(from);
+			const { levels } = Families.input(family, null);
+			const one = count === 1;
+			// Never of 74HC, whose 1 is all of its supply.
+			const { guaranteed, output } = Families.cards[from];
+			const gives = guaranteed ? (one ? "is" : "are") + " sure to give only " + Units.format(output.high[0][0], "volt", 2) : (one ? "gives" : "give") + " about " + Units.format(Families.unloaded(from).high, "volt", 2);
+			found.push({
+				message: Contention.listed(texts) + " (" + family + (one ? ") is on an output of " : ") are on outputs of ") + from + ", which " + gives + " for a 1. At " + Units.format(supply, "volt") + ' ' + family + " is sure of a 1 only from " + Units.format(Bridges.between(levels.points, levels.high, supply), "volt", 2) + " on; below that it reads X. Take 74HCT chips, which need " + Units.format(Families.cards["74HCT"].high, "volt") + ", or put a pull-up resistor on " + (one ? "the wire." : "each wire."),
+				nodes: [],
+				elements: Array.from(parts.keys())
+			});
+		}
+		return found;
+	}
+
 	// The leads of an instance's outputs (Logic.js): bridged, for each of the program's outputs whether it is on a bridge.
 	static leads(part, bridged) {
-		const { program, family } = Parts.types[part.type].behaving;
+		const { family } = Parts.types[part.type].behaving;
 		const leads = [];
-		for (const [place, one] of bridged.entries()) {
-			let drive = null;
-			for (const given of program.drives)
-				if (given.pins.includes(place)) drive = given;
-			leads.push(one ? Families.output(family, drive, this.which(part)).leads : null);
-		}
+		for (const [place, one] of bridged.entries()) leads.push(one ? Families.output(family, this.#given(part, place), this.which(part)).leads : null);
 		return leads;
 	}
 
@@ -185,13 +263,16 @@ class BehaviorBlocks {
 		return found;
 	}
 
-	// What is out of the family's conditions at a reading (Parts.checks): its supply, and an output that carries more than the current its level is given for.
+	// What is out of the family's conditions at a reading (Parts.checks): its supply, an input of CMOS beyond it, and an output that carries more than the current its level is given for.
 	static checks(part, reading) {
-		const { family, program, outputs } = Parts.types[part.type].behaving;
+		const { family, program, inputs, outputs } = Parts.types[part.type].behaving;
 		const range = Families.range(family);
 		const found = [];
 		if (reading.supply !== null && reading.supply > 0 && !Logic.within(range, reading.supply)) found.push({ level: "rating", message: "Its supply is " + Units.format(reading.supply, "volt", 3) + ". " + family + " is specified from " + Units.format(range[0], "volt") + " to " + Units.format(range[1], "volt") + ", so what it does here is unknown (X)." });
 		const names = Parts.pin_names(part);
+		if (Families.is_cmos(family) && reading.supply !== null)
+			for (const [pin, places] of inputs.entries())
+				if (places.length === 1 && LogicParts.is_beyond(reading, pin)) found.push(LogicParts.beyond(reading, pin, names[pin]));
 		for (const [pin, places] of outputs.entries()) {
 			if (places.length !== 1) continue;
 			const current = reading.terminals[pin];
@@ -207,17 +288,38 @@ class BehaviorBlocks {
 		return found;
 	}
 
-	// Past these the chip is damaged (Parts.limits): the family's absolute maximum ratings.
+	// Past these the chip is damaged (Parts.limits): the family's absolute maximum ratings. What may pass its supply pin and its ground pin holds for one chip, and not for a circuit of several in a block.
 	static limits(part) {
-		const { family, outputs } = Parts.types[part.type].behaving;
-		const { supply_voltage, reverse_supply, output_current } = Families.ratings(family);
+		const { family, program, outputs, supply, ground, one } = Parts.types[part.type].behaving;
+		const { supply_voltage, reverse_supply } = Families.ratings(family);
 		const names = Parts.pin_names(part);
 		const limits = [];
-		for (const [pin, places] of outputs.entries())
-			if (output_current && places.length === 1) limits.push({ what: "output " + names[pin] + "'s current", unit: "ampere", read: { element: '.' + names[pin], quantity: "current" }, way: 0, max: output_current, window: Parts.averaging, note: family + ", either way" });
+		for (const [pin, places] of outputs.entries()) {
+			const { amperes } = places.length === 1 ? this.most(part, places[0]) : {};
+			if (amperes) limits.push({ what: "output " + names[pin] + "'s current", unit: "ampere", read: { element: '.' + names[pin], quantity: "current" }, way: 0, max: amperes, window: Parts.averaging, note: family + ", either way" });
+		}
+		let bus = false;
+		for (const drive of program.drives) bus = bus || Boolean(drive.bus);
+		const through = one ? Families.most_through(family, bus) : null;
+		if (through)
+			for (const pin of [supply, ground])
+				if (pin >= 0) limits.push({ what: "current through " + names[pin], unit: "ampere", read: { through: pin }, way: 0, max: through, window: Parts.averaging, note: family + (bus ? " with bus drivers" : '') + ", all outputs together" });
 		limits.push({ what: "supply voltage", unit: "volt", read: { supply: true }, way: 1, max: supply_voltage, window: 0, note: family });
 		limits.push({ what: "supply voltage", unit: "volt", read: { supply: true }, way: -1, max: reverse_supply, window: 0, note: family, say: (value) => "Its supply was " + Units.format(-value, "volt", 3) + ", the wrong way round: past " + Units.format(-reverse_supply, "volt", 3) + ", " + family + "'s absolute maximum, it is damaged." });
 		return limits;
+	}
+
+	// The most current that an output of an instance may carry, by its family's absolute maximum ratings: { family, amperes }, amperes null where these have none. place: the output's in the program.
+	static most(part, place) {
+		const { family } = Parts.types[part.type].behaving;
+		return { family: family, amperes: Families.most(family, this.#given(part, place)) };
+	}
+
+	// Where the numbers of a block's pins are from that its text does not give (behaving, as its type has it): its family's, and those of bus drivers where it has some.
+	static source({ program, family }) {
+		for (const { bus } of program.drives)
+			if (bus) return Families.source(family) + "; its bus drivers: " + Models.logic.bus_driver.source;
+		return Families.source(family);
 	}
 
 	// What a rule of the text's times that was broken says (Logic.warnings): pin and clock, the inputs' places in the program; value and limit in seconds.
@@ -249,11 +351,14 @@ class BehaviorBlocks {
 		return null;
 	}
 
-	// What the text says of an output's voltages and currents, or null for the family's.
+	// What the text says of an output's voltages and currents, or null for the family's: of one bit of a pin, or of the program's output at a place.
 	static #drive(part, pin, bit) {
-		const { program, outputs } = Parts.types[part.type].behaving;
-		for (const drive of program.drives)
-			if (drive.pins.includes(outputs[pin][bit])) return drive;
+		return this.#given(part, Parts.types[part.type].behaving.outputs[pin][bit]);
+	}
+
+	static #given(part, place) {
+		for (const drive of Parts.types[part.type].behaving.program.drives)
+			if (drive.pins.includes(place)) return drive;
 		return null;
 	}
 }

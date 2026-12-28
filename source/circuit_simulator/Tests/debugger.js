@@ -666,6 +666,10 @@ function tests(lookup) {
 				}
 				const both = drawn("library:cmos_inverter", 5, [{ nets: { A: "in", Y: "out" }, level: "gate" }], { in: 0 });
 				for (const part of joined([["logic_input", {}, ["IN"]], ["logic_not", {}, ["IN", "OUT"]]]).parts) both.parts.push(part);
+				// What the text of a 74HCT chip states is its current at rest, at 5.5 V, 2 µA for this one: said, and in no sum.
+				const { words: at_rest, amperes: none } = told(drawn("library:74hct04", 5, [{ nets: { "1A": "in", "1Y": "out" }, level: "behavior" }], { in: 0 }));
+				checks.push(same("A 74HCT04", at_rest, "What an instruction takes is not known: nothing here says it for 1 CMOS chip. As switches (⋯, Levels) they are transistors, for which it is known. While nothing changes the CMOS chip draws 1.8 µA at the most, by its datasheet; what a CMOS chip takes is what it switches."));
+				checks.push(same("and its current in the chips' sum", String(none), '0'));
 				checks.push(same("A block with timing tables, and a gate", told(both).words, "Switching energy: what the supply gives for each edge. Of 1 block, by the timing tables of each. Not in it: 1 gate. Nothing here says what they take."));
 				return checks;
 			}

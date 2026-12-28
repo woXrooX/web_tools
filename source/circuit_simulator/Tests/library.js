@@ -225,6 +225,42 @@ function tests(lookup) {
 			}
 		},
 		{
+			id: "library_in_circuit",
+			group: "Library",
+			title: "A block of the library that the circuit has already",
+			about: "The picker lists the circuit's own one then and no longer the library's. Every search word of the library's still finds it, as the number 74245 a 74LS245 beside the 74HC245 and the 74HCT245. One that was given another name is found by that one.",
+			run: () => {
+				const checks = [];
+				const blocks = lookup("Blocks");
+				blocks.aside(() => {
+					let words = 0;
+					const missed = [];
+					for (const type of blocks.library_types()) {
+						const project = circuit.empty();
+						const own = blocks.import(project, type);
+						blocks.bind(project.blocks);
+						const { name, words: known } = blocks.library(type);
+						for (const word of [name].concat(known.split(' '))) {
+							words++;
+							if (!place(word, own) || place(word, type)) missed.push(name + " by “" + word + '”');
+						}
+					}
+					checks.push(check("The " + blocks.library_types().length + " of the library, by their names and " + (words - blocks.library_types().length) + " search words", !missed.length, missed.slice(0, 5).join(", ") || "found", "found"));
+					const project = circuit.empty();
+					const own = blocks.import(project, "library:74ls245");
+					blocks.bind(project.blocks);
+					const together = [];
+					for (const { type } of library.search("74245").results)
+						if (parts.types[type].block) together.push(parts.types[type].label);
+					checks.push(same("“74245”, with a 74LS245 in the circuit", together.sort().join(", "), "74HC245, 74HCT245, 74LS245"));
+					project.blocks[0].name = "Eight buffers";
+					blocks.bind(project.blocks);
+					checks.push(same("By “74245” and by “buffers”, once it is called Eight buffers", (place("74245", own) ? "found" : "not found") + ", " + (place("buffers", own) ? "found" : "not found"), "not found, found"));
+				});
+				return checks;
+			}
+		},
+		{
 			id: "library_breadboards",
 			group: "Library",
 			title: "Breadboards in the library, and Replace on one",

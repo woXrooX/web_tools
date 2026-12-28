@@ -183,7 +183,10 @@ class Parts {
 		{ key: "memory", label: "Memory and counters", icon: "logic_d_flipflop" },
 		{ key: "computer", label: "The reference computer", icon: "logic_hex_display" },
 		{ key: "signals", label: "Logic inputs and displays", icon: "logic_input" },
-		{ key: "chips", label: "Chips", icon: "timer_tlc555" }
+		{ key: "chips", label: "Chips", icon: "timer_tlc555" },
+		{ key: "chips_74ls", label: "74LS chips", icon: "library:74ls00" },
+		{ key: "chips_74hc", label: "74HC chips", icon: "library:74hc00" },
+		{ key: "chips_74hct", label: "74HCT chips", icon: "library:74hct00" }
 	];
 
 	/*
@@ -2063,7 +2066,7 @@ class Parts {
 		it is damaged: a list of { what, unit, read, way, max, window, note, margin, say, leaves, beside }. read, what is read: { volts:
 		[[terminal, factor], …] }, a sum of its terminals' voltages; { current: terminal }, the current into one; {
 		power: true }, what it dissipates; { element, quantity }, one of its elements' own, element what its id adds to
-		the part's; { supply: true }, the voltage that supplies a gate (roadmap step 6.5); factor, when given, scales it. way: 1 when only more counts, -1 when only the other way does, 0 for
+		the part's; { supply: true }, the voltage that supplies a gate (roadmap step 6.5); { through: terminal }, the current that a chip lets through at its supply pin or its ground pin, for all of its pins together; factor, when given, scales it. way: 1 when only more counts, -1 when only the other way does, 0 for
 		either. window: 0, passed at once, or the seconds it is averaged over (averaging). note: which rating it is,
 		where max alone does not say. margin: how far past max it must go. say(value, steady): the sentence, where the usual one
 		(damage_text) does not fit. leaves: true for one that is no such rating but where its model ends, past which a real part does

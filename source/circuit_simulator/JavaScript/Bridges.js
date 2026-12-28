@@ -21,7 +21,7 @@
 	with numbers of its own: an input's thresholds, capacitance and current, and an output that is two measured curves, a
 	wave for each edge that says how much of either flows, and its own capacitance, in place of the resistance and the ramp. GMIN goes from it to ground, some picoamperes, as through the junction of a transistor that is off.
 	A block that runs from its behavior (roadmap step 6.7, BehaviorBlocks.js) has those of the logic family that its text names
-	(Families.js): for another family than 74HC an output is two such curves, drawn through the datasheet's points, and a straight ramp from one to the other.
+	(Families.js): for a family of TTL an output is two such curves, drawn through the datasheet's points, and a straight ramp from one to the other; for 74HC and 74HCT it is a resistance and a ramp as above.
 	Transistors as switches (roadmap step 6.6, Switches.js) have them too, with the numbers that the network works out while it runs:
 	an input's thresholds and capacitance are those of the gates on it at the present supply, and an output is the
 	resistance of its way to what drives it now, behind the voltage that gives it, which is no rail's where a channel stops at its threshold.
@@ -106,7 +106,7 @@ class Bridges {
 	}
 
 	/*
-		An output as its element takes it, from a card of Models.logic.parts and its "typical" or "maximum" transition:
+		An output as its element takes it, from a card of Models.logic.parts, or "bus_driver" for the stronger kind that has its numbers beside them, and its "typical" or "maximum" transition:
 		{ points, high, low, rise, fall, leads }, each a list for the card's supplies: the resistance at 1 and at 0, how long the
 		ramp to 1 and to 0 takes, and leads: { points, rise, fall } (see the header). scale: { high, low }, how many times the family's
 		resistances those of this output are.
@@ -114,12 +114,12 @@ class Bridges {
 	static output(card, which, scale = { high: 1, low: 1 }) {
 		const name = card + ' ' + which + ' ' + scale.high + ' ' + scale.low;
 		if (this.#outputs.has(name)) return this.#outputs.get(name);
-		const { points, load, levels, parts } = Models.logic;
-		const { transition } = parts[card];
+		const { points, load, levels, bus_driver, parts } = Models.logic;
+		const { transition } = card === "bus_driver" ? bus_driver : parts[card];
+		const { output_high, output_low } = card === "bus_driver" ? bus_driver : levels;
 		const output = { points: points, high: [], low: [], rise: [], fall: [], leads: { points: points, rise: [], fall: [] } };
 		for (let index = 0; index < points.length; index++) {
 			const alone = transition.typical[index] / (Math.log(9) * load);
-			const { output_high, output_low } = levels;
 			output.high.push(scale.high * (output_high.current[index] === null ? alone : (points[index] - output_high.voltage[index]) / output_high.current[index]));
 			output.low.push(scale.low * (output_low.current[index] === null ? alone : output_low.voltage[index] / output_low.current[index]));
 			for (const [side, resistance] of [["rise", output.high[index]], ["fall", output.low[index]]]) {
