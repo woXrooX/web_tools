@@ -145,7 +145,7 @@ function tests(lookup) {
 					if (!words.has(measure.key)) untold.push(key + '.' + measure.key);
 			check.equal("Numbers of an analysis that are not told of", untold, []);
 			// GitHub Pages makes a page of every Markdown file, and stops at a tag that it does not know.
-			for (const name of ["Scripting.md", "Roadmap.md"]) check.equal(name + ": Liquid's marks", file_system.readFileSync(path.join(tool_folder, name), "utf8").match(/\{[{%]/g), null);
+			for (const name of ["Scripting.md", "Roadmap.md", "Mission.md"]) check.equal(name + ": Liquid's marks", file_system.readFileSync(path.join(tool_folder, name), "utf8").match(/\{[{%]/g), null);
 		}),
 
 		test("scripts_parts", "Every type of part, each pin on its own net", "All the types that add takes, one of each in one circuit, turned and mirrored in every way, each pin given a net of its own by its place: every pin is on that net alone, so no two parts touch where the script put them. By their names the pins are found too.", (check) => {

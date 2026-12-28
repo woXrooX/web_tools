@@ -1,6 +1,6 @@
 # circuit_simulator roadmap
 
-The plan for growing circuit_simulator from one LED into a tool where you can build a computer from transistors, on a schematic or on a breadboard, and trust every number it shows.
+The plan for growing circuit_simulator from one LED into a tool where you can build a computer from transistors, on a schematic or on a breadboard, and trust every number it shows. What it is for, in short: [Mission.md](Mission.md).
 
 We build it one step at a time, in order. Each step is small enough to finish, test and hand over on its own, and leaves the tool fully working.
 

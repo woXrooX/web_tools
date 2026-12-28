@@ -5396,6 +5396,7 @@
 		Output curves and waves (roadmap step 6.5): S. Huq, An Introduction to IBIS Modeling, National Semiconductor AN-1111, now Texas Instruments SNLA046 (https://ti.com/lit/pdf/SNLA046); X. Chen, Synopsys, Study of Solving IBIS Single VT, Asian IBIS Summit, 2008 (https://www.ibis.org/summits/nov08a/chen.pdf); P. F. Tehrani, Y. Chen, J. Fang, SUNY Binghamton, Extraction of Transient Behavioral Model of Digital I/O Buffers from IBIS, ECTC 1996 (https://www.ibis.org/email_archive/att-1731/ectc96ibis.pdf): two waves from two loads. ngspice user's manual, Digital-to-Analog Node Bridge (dac_bridge): an unknown value as half the supply.
 
 		MAP (files of this tool, in load order; each file's header explains it)
+		Mission.md: what the tool is for, in short. Its goal, its first rule, and what it should be.
 		Roadmap.md: the plan, one step at a time. Tick a step there in the same change that finishes it.
 		Shared: /Scripts/Backgrounds/Background.js (the dot grid), /SVG (the icons: App's #icons names the file of each). Roadmap step 9.4: Background's svg draws the grid for a picture as it looks at the picture's own zoom.
 		Engine (no DOM, also runs in Node for checks):
@@ -6058,6 +6059,7 @@
 		Added: reference results come from ngspice-47 built from source here, with a one-line build fix noted in Reference.js.
 		Kept: temperature fixed at 27 °C until temperature scaling of the models is built and tested.
 		Added: Roadmap.md, the step-by-step plan from milestone 1 to a computer built from transistors. The owner takes it one step at a time. What is not built yet is listed there, not here.
+		Added at the owner's wish, 2026-12-28: Mission.md, a short reminder of the goal behind the tool. The goal and the first rule in it are those of the first version and the first roadmap, 2026-12-02. What it should be is the owner's: people's first choice (2026-12-27), and a professional tool that is not simplified for newcomers (2026-12-28).
 		Added: Tests/ (roadmap step 1.1): the validation tests and the benchmarks run in Node, with no packages.
 		Kept: Tests/load.js runs the files in Node's own global scope, as script tags share the page's. A separate vm context ran the same tests about twice as slowly.
 		Baseline of node Tests/bench.js with the dense LU. Counts (independent of the machine's speed, and identical in Chromium 158), as unknowns, DC iterations, accepted steps (rejected), transient iterations: LED example 6, 26, 2418 (2), 4859; half-wave rectifier 4, 10, 1029 (4), 3305; RC ladder of 100 sections 102, 2, 75 (5), 240; of 1,000 sections 1002, 2, 75 (5), 240. Transient times in the development container (Node 22.23.5, Linux x64, Intel Xeon at 2.1 GHz): 2.63 ms, 2.03 ms, 12.7 ms, 1.32 s.
