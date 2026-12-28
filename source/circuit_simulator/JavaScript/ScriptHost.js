@@ -7,7 +7,7 @@
 	anything anywhere. In a worker it cannot hold up the page, and Stop ends it, also in the middle of a loop. Each run has a new worker, so nothing is left over from the one before.
 
 	The worker's text. First the tool's classes: the files that the page itself has loaded, by its tags from the first of the tool's to LabScript.js, which are the files without the DOM (Tests/load.js), then ScriptWorker.js. They are taken from the browser's cache and sent to
-	the frame once. Then, for each run, what ends that text: the script, with what ScriptWorker.js does before and after it (LabScript.ending). The script is in the worker's own text, not in an eval, since Safari's engine tells no line of an eval's text in an error's trace.
+	the frame once; not where the tool was updated since the page was opened, as ScriptWorker.js would be a newer one then (Loading.current). Then, for each run, what ends that text: the script, with what ScriptWorker.js does before and after it (LabScript.ending). The script is in the worker's own text, not in an eval, since Safari's engine tells no line of an eval's text in an error's trace.
 	A page that is opened from a file cannot read its own files as text: a script does not run there, and the answer says so.
 */
 class ScriptHost {
@@ -75,6 +75,7 @@ class ScriptHost {
 
 	static async #start() {
 		if (location.protocol === "file:") throw new Error("A script needs the page to come from a server: from a file, the browser lets it start none. In Node it runs without one: node node.js script.js.");
+		if (!(await Loading.current())) throw new Error("The script could not start: the tool was updated after this page was opened. Load the page again first.");
 		const files = [];
 		for (const { src } of document.querySelectorAll("script[src]")) {
 			const [, name = null] = src.split('/' + this.#folder);
@@ -83,7 +84,7 @@ class ScriptHost {
 			if (name.startsWith("LabScript.js")) break;
 		}
 		const wanted = [];
-		for (const name of files.concat("ScriptWorker.js", "ScriptFrame.js")) wanted.push(this.#text(name));
+		for (const name of files.concat(Loading.address("ScriptWorker.js"), Loading.address("ScriptFrame.js"))) wanted.push(this.#text(name));
 		const texts = await Promise.all(wanted);
 		const inside = texts.pop();
 		const code = texts.join('\n');
@@ -114,7 +115,7 @@ class ScriptHost {
 		catch (error) {
 			// Offline and not in the cache, as told below.
 		}
-		if (!response || !response.ok) throw new Error("The script could not start: " + this.#folder + name + " did not load.");
+		if (!response || !response.ok) throw new Error("The script could not start: " + this.#folder + name.split('?')[0] + " did not load.");
 		return response.text();
 	}
 

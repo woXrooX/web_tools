@@ -1,5 +1,5 @@
 /*
-	circuit_simulator: where a step of a guided lab is checked (roadmap step 9.5): in a worker of its own (LessonsWorker.js), which has the same classes as the page, or on the page itself where none can start, as for a page that is opened from a file.
+	circuit_simulator: where a step of a guided lab is checked (roadmap step 9.5): in a worker of its own (LessonsWorker.js), which has the same classes as the page, or on the page itself where none can start, as for a page that is opened from a file, or where one would get other classes, as the tool was updated since the page was opened (Loading.current).
 	The worker stays for the next check. One that is stopped, or that takes longer than anyone waits, is ended, and the next check starts another.
 */
 class LessonsHost {
@@ -73,9 +73,10 @@ class LessonsHost {
 
 	// Starts a worker and gives it the page's own files up to Lessons.js, by the page's tags. Resolves to null where there is none to be had.
 	static async #start() {
+		if (!(await Loading.current())) return null;
 		let worker = null;
 		try {
-			worker = new Worker(this.#folder + "LessonsWorker.js");
+			worker = new Worker(Loading.address(this.#folder + "LessonsWorker.js"));
 			const files = [];
 			const own = new URL(this.#folder, document.baseURI).href;
 			for (const { src } of document.querySelectorAll("script[src]")) {

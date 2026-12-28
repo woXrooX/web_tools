@@ -4050,6 +4050,134 @@
 		font-size: 13px;
 	}
 
+	/* ---------- while the page loads (the owner's wish, 2026-12-28; Loading, at the top of the body) ---------- */
+
+	/* The panes are in their places from the first moment, with nothing in them but a light that goes over them. What they hold comes when all of it works. */
+	body.loading .top_bar > *,
+	body.loading .side_bar > *,
+	body.loading .footer_bar > *,
+	body.loading .place > *,
+	body.loading .viewport > :not(.loading_sign, .loading_card),
+	body.loading .over_boards,
+	body.loading .view_pill,
+	body.loading .action_bar,
+	body.loading .toast {
+		visibility: hidden;
+	}
+
+	body.loading .top_bar,
+	body.loading .side_bar,
+	body.loading .footer_bar {
+		position: relative;
+		overflow: hidden;
+	}
+
+	body.loading .top_bar::after,
+	body.loading .side_bar::after,
+	body.loading .footer_bar::after {
+		position: absolute;
+		inset: 0;
+		background: linear-gradient(100deg, transparent 20%, var(--accent_soft) 50%, transparent 80%);
+		content: '';
+		animation: loading_light 1.6s ease-in-out infinite;
+	}
+
+	@keyframes loading_light {
+		from {
+			transform: translateX(-100%);
+		}
+
+		to {
+			transform: translateX(100%);
+		}
+	}
+
+	/* How far it is, in the middle of the boards' pane. It waits a moment, so that a page that is there at once shows none. */
+	.loading_sign {
+		display: none;
+	}
+
+	body.loading .loading_sign {
+		position: absolute;
+		top: 50%;
+		left: 50%;
+		z-index: 2;
+		display: block;
+		width: min(200px, 60%);
+		transform: translate(-50%, -50%);
+		color: var(--ink_soft);
+		font-size: 13px;
+		text-align: center;
+		animation: loading_in 0.2s 0.25s both;
+	}
+
+	.loading_track {
+		display: block;
+		height: 3px;
+		margin-top: 10px;
+		overflow: hidden;
+		border-radius: var(--radius);
+		background: var(--line_strong);
+	}
+
+	.loading_track span {
+		display: block;
+		height: 100%;
+		background: var(--ink);
+		transform: scaleX(var(--loaded, 0));
+		transform-origin: left;
+		transition: transform 0.15s;
+	}
+
+	.loading_card p {
+		overflow-wrap: anywhere;
+	}
+
+	@keyframes loading_in {
+		from {
+			opacity: 0;
+		}
+	}
+
+	/* The tool is there. */
+	body.loaded .top_bar > *,
+	body.loaded .side_bar > *,
+	body.loaded .footer_bar > *,
+	body.loaded .place > *,
+	body.loaded .viewport > *,
+	body.loaded .over_boards,
+	body.loaded .view_pill {
+		animation: loading_in 0.2s;
+	}
+
+	/* Something is wrong, and nothing is on its way. */
+	body.stopped .loading_sign {
+		display: none;
+	}
+
+	body.stopped .top_bar::after,
+	body.stopped .side_bar::after,
+	body.stopped .footer_bar::after {
+		display: none;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		body.loading .top_bar::after,
+		body.loading .side_bar::after,
+		body.loading .footer_bar::after {
+			display: none;
+		}
+	}
+
+	@media (scripting: none) {
+		body.loading .loading_sign,
+		body.loading .top_bar::after,
+		body.loading .side_bar::after,
+		body.loading .footer_bar::after {
+			display: none;
+		}
+	}
+
 	/* ---------- the page that only shows a circuit, for a frame in another page (roadmap step 9.4, Viewing.js) ---------- */
 
 	/* In a frame, one finger scrolls the page around it; over a plot, up and down, as sideways it moves the plot. */
@@ -4705,7 +4833,218 @@
 	}
 </style>
 </head>
-<body>
+<body class="loading">
+
+<script>
+	/*
+		Loads the tool's files, shows that the page is on its way until all of it works (the owner's wish, 2026-12-28), and says what is wrong when it does not. It is in the page itself, as a file of its own could be an old one.
+
+		Files of one version. A browser keeps a file for a while and takes it from there without asking: ten minutes from GitHub Pages (Cache-Control: max-age=600), and from a server that says nothing about it, as Python's, about a tenth of the time since the
+		file last changed (RFC 9111, section 4.2.2), which is hours or days. So after an update the new page ran with old scripts. Now every file is asked for by an address that ends in the page's version (address), which no browser has kept from before. The version is
+		the date of the page: on GitHub Pages every update gives all files a new one. A server without https is one at home, where a file changes and the page does not: there each load has a version of its own.
+		The page can be the old one too, kept in the same way, or left behind by an update while its files were on their way. So when all of them are there, the server is asked for the date of the page, and a page that is no longer the newest loads itself again, once for each date.
+
+		Which files: the script tags in #scripts, in the order in which they run. They are in a template, where a browser neither loads nor runs them. What else asks for a file of the tool (a worker, a script that is loaded later) takes its address from here as well.
+		What is loaded later still, when it is needed first, would come from an update that was made while the page was open. So whoever loads such a file asks before whether the page is the newest (current).
+	*/
+	class Loading {
+		/////////////////////////// Static
+
+		/////////// Variables
+
+		// What the addresses end in; '' for a page that is opened from a file.
+		static #version = '';
+		// The files' addresses, and how many of them have come.
+		static #addresses = [];
+		static #come = 0;
+		// All of them, as a promise.
+		static #files = null;
+		// Whether it is over: the tool is there, or it does not start.
+		static #over = false;
+		static #timer = 0;
+
+		// Milliseconds: without anything new before it says so; for the server's answer about the page; and for the icons.
+		static #patience = { still: 15000, date: 3000, icons: 2000 };
+
+
+		/////////// APIs
+
+		// Before the first paint: the version, and the panes that this page has at this size. Surfaces.js and Viewing.js decide on them once they are there.
+		static begin() {
+			if (location.protocol === "https:") this.#version = document.lastModified.replace(/\D/g, '');
+			else if (location.protocol !== "file:") this.#version = String(Date.now());
+			const panes = document.body.classList;
+			panes.toggle("narrow", window.innerWidth < 840);
+			panes.toggle("compact", window.innerWidth < 600);
+			panes.toggle("viewing", new URLSearchParams(location.search).has("embed"));
+		}
+
+		// Where a file of the tool is, in the version of this page.
+		static address(file) {
+			return this.#version ? file + "?v=" + this.#version : file;
+		}
+
+		// Whether the server has no other version of the page than this one, as far as it says.
+		static async current() {
+			const date = await this.#newest();
+			return !date || Date.parse(date) === Date.parse(document.lastModified);
+		}
+
+		// Loads the files of the list, and the shared style once more by this page's version.
+		static load() {
+			this.#wait();
+			const wanted = [this.#style()];
+			for (const script of document.getElementById("scripts").content.children) wanted.push(this.#script(script.getAttribute("src")));
+			this.#files = Promise.all(wanted);
+			// What is wrong with one is told by finish, which may come later.
+			this.#files.catch(() => {});
+		}
+
+		// Once all files are there: starts the tool and shows it, or says why it did not start.
+		static async finish(start) {
+			const { classList } = document.body;
+			try {
+				await this.#files;
+				if (await this.#renew()) return;
+				await start();
+				await this.#icons();
+				this.#end();
+				classList.remove("loading");
+				classList.add("loaded");
+				setTimeout(() => classList.remove("loaded"), 300);
+			}
+			catch (error) {
+				console.error(error);
+				if (await this.#renew()) return;
+				this.#end();
+				classList.add("stopped");
+				this.#say("The circuit simulator did not start. " + error.message);
+			}
+		}
+
+
+		/////////// Helpers
+
+		static #script(file) {
+			const script = document.createElement("script");
+			// They run in this order, whichever comes first.
+			script.async = false;
+			script.src = this.address(file);
+			this.#addresses.push(script.src);
+			return new Promise((resolve, reject) => {
+				// A script that does not run to its end has loaded all the same: what stopped it comes here.
+				const stopped = ({ message, filename, lineno }) => {
+					if (filename === script.src) reject(new Error(file + ", line " + lineno + ": " + message.replace("Uncaught ", '')));
+				};
+				window.addEventListener("error", stopped);
+				script.onload = () => {
+					window.removeEventListener("error", stopped);
+					this.#count();
+					resolve();
+				};
+				script.onerror = () => reject(new Error(file + " did not load."));
+				document.body.append(script);
+			});
+		}
+
+		// The page began with the style that the browser had. It keeps that one where the new one does not come.
+		static #style() {
+			const kept = document.querySelector(`link[rel="stylesheet"]`);
+			const style = kept.cloneNode();
+			style.href = this.address(kept.getAttribute("href"));
+			this.#addresses.push(style.href);
+			return new Promise((resolve) => {
+				style.onload = () => {
+					kept.remove();
+					this.#count();
+					resolve();
+				};
+				style.onerror = () => {
+					style.remove();
+					resolve();
+				};
+				kept.after(style);
+			});
+		}
+
+		static #count() {
+			this.#come++;
+			const part = this.#come / this.#addresses.length;
+			const sign = document.getElementById("loading_sign");
+			sign.style.setProperty("--loaded", part);
+			sign.setAttribute("aria-valuenow", Math.round(100 * part));
+			this.#wait();
+		}
+
+		// Something came: what follows has its time from now.
+		static #wait() {
+			if (this.#over) return;
+			clearTimeout(this.#timer);
+			document.getElementById("loading_card").hidden = true;
+			this.#timer = setTimeout(() => this.#say("This takes longer than it should: nothing new has come for " + this.#patience.still / 1000 + " seconds. You can wait, or load the page again."), this.#patience.still);
+		}
+
+		static #end() {
+			this.#over = true;
+			clearTimeout(this.#timer);
+			document.getElementById("loading_card").hidden = true;
+		}
+
+		// Says what is wrong, with a way to try again.
+		static #say(text) {
+			const card = document.getElementById("loading_card");
+			card.querySelector('p').textContent = text;
+			card.querySelector("button").onclick = () => this.#again();
+			card.hidden = false;
+		}
+
+		// Loads the page again, after the server was asked for every file, whatever the browser has kept.
+		static async #again() {
+			const wanted = [];
+			for (const address of this.#addresses) wanted.push(fetch(address, { cache: "reload" }));
+			await Promise.race([Promise.allSettled(wanted), this.#after(this.#patience.still)]);
+			location.reload();
+		}
+
+		// Whether this page is not the newest and loads itself again. The page's history remembers for which date it did, so that it does so once.
+		static async #renew() {
+			const date = await this.#newest();
+			if (!date || Date.parse(date) === Date.parse(document.lastModified) || (history.state && history.state.renewed === date)) return false;
+			history.replaceState({ renewed: date }, '');
+			location.reload();
+			return true;
+		}
+
+		// The date that the page has on the server now; or null where it does not say, or does not answer.
+		static async #newest() {
+			if (!this.#version) return null;
+			try {
+				const response = await fetch(location.pathname, { method: "HEAD", cache: "no-store", signal: AbortSignal.timeout(this.#patience.date) });
+				return response.ok ? response.headers.get("last-modified") : null;
+			}
+			catch (error) {
+				return null;
+			}
+		}
+
+		// Each icon that shows is a file of its own, which the browser asks for only now. A page that is opened from a file has none (AGENTS.md, SVGs).
+		static #icons() {
+			if (!this.#version) return null;
+			const files = new Set();
+			for (const use of document.querySelectorAll("svg use"))
+				if (use.parentElement.getClientRects().length) files.add(use.href.baseVal.split('#')[0]);
+			const wanted = [];
+			for (const file of files) wanted.push(fetch(file));
+			return Promise.race([Promise.allSettled(wanted), this.#after(this.#patience.icons)]);
+		}
+
+		static #after(time) {
+			return new Promise((resolve) => setTimeout(resolve, time));
+		}
+	}
+
+	Loading.begin();
+</script>
 
 <!-- The panes (the owner's layout, 2026-12-28): the header, the tools and what opens beside them, the boards, what is selected, and the footer. The tool has no site bar (AGENTS.md's Decisions): ⋯ links back to web_tools. -->
 <main class="viewport" id="viewport">
@@ -4736,6 +5075,13 @@
 		<input type="text" id="value_input" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done">
 		<p id="value_error" role="alert" hidden></p>
 	</div>
+	<!-- While the page loads: how far it is, and what is wrong (Loading). -->
+	<div class="loading_sign" id="loading_sign" role="progressbar" aria-label="Loading the circuit simulator">Loading<span class="loading_track"><span></span></span></div>
+	<div class="empty loading_card" id="loading_card" role="alert" hidden>
+		<p></p>
+		<div class="row"><button type="button" class="primary">Load again</button></div>
+	</div>
+	<noscript><p class="empty loading_card">The circuit simulator runs on JavaScript, which is turned off in this browser.</p></noscript>
 </main>
 
 <!-- The header. Tab goes through the page in this order: the boards, the header, the tools, what is over the boards, then the open surfaces, and the footer. -->
@@ -5283,6 +5629,8 @@
 	<button type="button" id="toast_action" hidden></button>
 </section>
 
+<!-- The tool's scripts, in the order in which they run. Loading (above) takes them from here: a tag outside of this template would load a file that the browser may have kept from before an update. -->
+<template id="scripts">
 <script src="../../Scripts/Backgrounds/Background.js"></script>
 <script src="JavaScript/Physics.js"></script>
 <script src="JavaScript/Units.js"></script>
@@ -5453,6 +5801,10 @@
 <script src="JavaScript/ExportView.js"></script>
 <script src="JavaScript/Viewing.js"></script>
 <script src="JavaScript/App.js"></script>
+</template>
+<script>
+	Loading.load();
+</script>
 <script>
 	/*
 		PROTOCOL: circuit_simulator
@@ -5764,6 +6116,7 @@
 		Transmission lines and long wiring (roadmap step 8.6): F. H. Branin, Transient analysis of lossless transmission lines, Proceedings of the IEEE 55(11), 1967 (https://doi.org/10.1109/proc.1967.6033): the method of characteristics. A. Harten, S. Osher, Uniformly high-order accurate nonoscillatory schemes. I, SIAM Journal on Numerical Analysis 24(2), 1987: which parabola is read between two points of a wave. Belden, 8259 (https://www.tme.eu/Document/bb6573b142b7387ea2a6004c64d8ec45/8259.pdf). B. Adamczyk, In Compliance Magazine, Basic EMC rules (https://incompliancemag.com/basic-emc-rules/) and the bandwidth of digital signals (https://incompliancemag.com/?p=34626), after C. R. Paul, Introduction to Electromagnetic Compatibility: a tenth of the wavelength, and 1 over an edge's time. E. W. Dijkstra, A note on two problems in connexion with graphs, Numerische Mathematik 1, 1959, pp. 269 to 271: the way along strips and jumpers. ngspice-47's traload.c, traacct.c and traacld.c.
 		Gear's method (roadmap step 8.7): C. W. Gear, Numerical Initial Value Problems in Ordinary Differential Equations, Prentice-Hall, 1971. E. Hairer, S. P. Nørsett, G. Wanner, Solving Ordinary Differential Equations I, 2nd edition, Springer, 1993, pp. 405 and 406: two steps of different lengths, stable up to a ratio of 1 + √2. ngspice-47's nicomcof.c.
 		What need not be solved again (roadmap step 9.8): N. B. G. Rabbat, A. L. Sangiovanni-Vincentelli, H. Y. Hsieh, A multilevel Newton algorithm with macromodeling and latency for the analysis of large-scale nonlinear circuits in the time domain, IEEE Transactions on Circuits and Systems 26(9), 1979, pp. 733 to 741 (https://doi.org/10.1109/TCS.1979.1084693), and R. A. Saleh, Nonlinear Relaxation Algorithms for Circuit Simulation, University of California, Berkeley, ERL M87/21, 1987 (https://www2.eecs.berkeley.edu/Pubs/TechRpts/1987/ERL-87-21.pdf): latency, which is that what stands still need not be solved, and what SPICE's bypass saves of it. What a zone is here, what it is asked before it rests and what wakes it are this tool's own. S. Gerschgorin, Über die Abgrenzung der Eigenwerte einer Matrix, Bulletin de l'Académie des Sciences de l'URSS, 1931, no. 6, pp. 749 to 754 (https://mathnet.ru/eng/im5235): where every equation answers most to its own unknown, nothing runs away by itself. ngspice-47's dioload.c, bjtload.c and mos1load.c: the option bypass.
+		How long a browser keeps a file (2026-12-28): R. Fielding, M. Nottingham, J. Reschke, RFC 9111, HTTP Caching, 2022 (https://www.rfc-editor.org/info/rfc9111): 4.2.2, about a tenth of the time since the file last changed, where the server says nothing. J. Archibald, Caching best practices & max-age gotchas, 2016 (https://jakearchibald.com/2016/caching-best-practices/): files that need each other come from two versions when each has a time of its own. asset.plus, GitHub Pages Cache Busting (https://asset.plus/guides/github-pages-cache-busting): ten minutes for every file, a new date with every update, and caches of GitHub's own that take no notice of what is behind the ? of an address. WHATWG, HTML Standard (https://html.spec.whatwg.org/multipage/dom.html): document.lastModified, the date that the server gives the page, or the present moment where it gives none.
 		SPICE netlists (roadmap step 9.1): ngspice user's manual, version 47 (https://ngspice.sourceforge.io/docs.html): Circuit elements and models, Subcircuits, Analyses and output control, Behavioral modeling, and Mixed-mode and behavioral modeling with XSPICE, its digital models and its node bridges, which is what a netlist is written in and read as. ngspice-47's cktload.c: how hard .ic holds a node.
 		Where a script runs (roadmap step 9.2): WHATWG, HTML Standard (https://html.spec.whatwg.org/multipage/browsers.html): the sandbox of a frame, and the policy that a worker made from a blob takes over from who made it. W3C, Content Security Policy Level 3 (https://www.w3.org/TR/CSP3/): default-src. Node.js, the vm module and the file of an error's line (https://nodejs.org/api/vm.html).
 		Links (roadmap step 9.4): L. P. Deutsch, J.-L. Gailly, RFC 1950, ZLIB Compressed Data Format Specification version 3.3, 1996 (https://www.rfc-editor.org/info/rfc1950), whose checksum tells a changed link; L. P. Deutsch, RFC 1951, DEFLATE Compressed Data Format Specification version 1.3, 1996; S. Josefsson, RFC 4648, The Base16, Base32, and Base64 Data Encodings, 2006 (https://www.rfc-editor.org/info/rfc4648), section 5, the letters of a link; T. Berners-Lee, R. Fielding, L. Masinter, RFC 3986, Uniform Resource Identifier (URI): Generic Syntax, 2005, section 3.5: what is after the # is taken off before a request.
@@ -5822,7 +6175,7 @@
 		JavaScript/Worker.js (not a script tag; Runner.js starts it): the background worker. It imports the engine files and Simulation.js in this order and answers Runner's commands.
 		Reference/ (never loaded by the page): the ngspice netlists and make_reference.py, which writes Reference.js (python3 make_reference.py /path/to/ngspice). Keep them: they reproduce the reference data, and new tests add netlists here. The DC sweeps' netlists (dc_*.cir, roadmap steps 3.3 and 3.4) run ngspice with tight tolerances, RELTOL 1e-9, as at SPICE's default RELTOL its .dc points are off by up to 3e-4; the breakdown netlist's ABSTOL is 1e-13 A, and its comment says why. check_opamp.py checks the LM741's netlists against National's file, in an ngspice built with XSPICE. Roadmap step 6.2: gate_*.cir, the six gates, each input on its own, measured by ngspice's meas; its tolerances are tight, as the sweeps' are. Roadmap step 6.4: make_gate_tables.js, which writes JavaScript/GateTables.js in about 20 s (node Reference/make_gate_tables.js). Roadmap steps 6.6 and 6.7: make_switch_tables.js, which writes JavaScript/SwitchTables.js in about 30 s, and make_level_checks.js, which writes JavaScript/LevelChecks.js in about 35 s on four cores; the order of the three is under CHECKLISTS. Roadmap step 4.11: stepper_run.cir, a stepper's 29 steps. Roadmap phase 8: ac_*.cir, four_*.cir and noise_*.cir, analyses with ngspice's own .ac, fourier and .noise; transformer_converter.cir, coupled_joule_thief.cir, line_clamped.cir and tank.cir, in time; and with_gear, the transients that ngspice runs with method=gear as well. Roadmap step 9.1: make_netlists.js runs the netlists that the tool writes, those of Tests/netlists.js, in an ngspice-47 with XSPICE and keeps what it gives in Tests/Files/netlists.json (node Reference/make_netlists.js /path/to/ngspice [id ...]). Roadmap step 9.9: the netlists of a chip (chip_*.cir, ac_chip_*.cir, noise_chip_*.cir) need the folder of SkyWater's kit after ngspice's path, and names after both run those netlists alone and keep what the others gave; make_sky130.js writes Sky130Tables.js from that folder, and stops where the kit is another than the code knows; compare_sky130.js holds Bsim4Model.js against ngspice with the kit's files at 366,480 operating points, and keeps nothing.
 		Models/ (never loaded by the page): the vendors' original files whose licences allow a copy. Models/Local/ is for originals that may not be shared, ignored by git. SKY130.LICENSE is the licence of the numbers in Sky130Tables.js and of SkyWater's cells in Gates.js (roadmap step 9.9).
-		Tests/ (never loaded by the page): run.js runs every test in Node (node Tests/run.js [test id ...]): the validation tests, then files.js, the tests of saved files and examples, then simulation.js, the tests of the simulation the worker runs, then library.js, the tests of the part library, then wires.js, the tests of wires (the connection rules on tricky geometry, drawing, moving and dragging, a seeded fuzz of edits, the example Junctions and crossings; turning parts and selections, a seeded fuzz of turns), then clipboard.js, the tests of copy and paste (what a copy takes, fresh names, where a paste lands with a seeded fuzz, the clipboard's text, a pasted circuit simulated), then names.js, the tests of net names and notes (a circuit joined by names simulated as its wired twin, bit for bit; undriven power nets; the checks of names; wire currents through names and ground symbols; names and notes in files, quick add, copy, paste, move and turn), then values.js, the tests of values (every notation, read as the nearest double, with a seeded fuzz; refusals and their reasons; exact text read back bit for bit; the E series against IEC 60063's rules; steps; series in files and the clipboard; the example E-series values), then adjust.js, the tests of adjusting while it runs (potentiometers' netlists, readings and open ends; a wiper's place in files, captions, quick add and fields; Engine.changes; a run turned twice, the same however it is cut; the example Adjust while it runs), then panel.js, the tests of the selection's panel (its order, readings first and the fold last, for every part type, wires, probes, notes and several items; every explanation the panel gave before step 2.9, word for word, one tap away; a series' explanation; the fold as the picker's details), then spec.js, the tests of the format for AI and the loader's drift (roadmap step 2.10: every part type in the spec with its terminals, and each value's unit, range and default as JSON numbers that read back exactly; its sections and skill front matter; its examples opened with no repair and simulated, the numbers their words state and the forward voltages it gives checked against the engine; each example written with drifted names opened as itself, every repair listed, and what is left out; every other name of a type or a value naming only it), then scope.js, the tests of the scope and its probes (roadmap step 3.1: measurements on waveforms with known answers, a sine's RMS and a pulse's duty cycle among them; a flat trace; the engine's own waveforms measured; CSV read back bit for bit; what each kind of probe reads, against the parts' panels and on the page against the worker; probes along wires, in files, copy and paste, moves, turns and the panel; the trigger's crossings), then instruments.js, the tests of the bench instruments (roadmap step 3.2: a meter on a high-impedance divider against the loaded closed form; every function on its ranges as its display shows them, Overload and Open; the supply's modes and its change from CV to CC, also in the example Bench instruments; the generator's output resistance, load setting and shapes against their closed forms; choices in files; what is a value and what is structure while it runs; the panel's fields that apply), then sweep.js, the tests of DC sweeps, the curve tracer and temperatures (roadmap steps 3.3 and 3.4: what a circuit can step; every point of a sweep the operating point a fresh engine finds at its value; the curve tracer against closed forms and a circuit built by hand; temperatures in the netlist and in files, version 5 and the defaults of version 4, a number for a part's temperature; the warnings and notes past a datasheet's range, and the error and the stop where a resistor has no resistance left; the CSV read back to the bit; why a setup cannot run, in words; the examples' numbers; the LED card's note); bench.js times fixed circuits and shows the matrix's counts and memory (node Tests/bench.js [samples] [dense]; dense times the reference LU); load.js loads the tool's scripts for them, in the page's order, and checks Worker.js's list. Files/milestone_1.json is a file in milestone 1's format: keep it as it is. They use Validation.format (the panel's number format) and Validation.netlist (the test circuits). Roadmap steps 4.1 to 4.3: spice.js, the tests of expressions and vendors' files (the subset, every refusal, the texts here against the originals, the licences), and devices.js, the tests of transistors, op-amps and controlled sources on the board (the current into every pin, probes, expressions, files, ratings, their examples). devices.js also tests the MOSFETs, contacts, the relay, batteries and chips on the board, and diodes.js the diodes and LEDs against their datasheets' points (roadmap steps 4.4 to 4.8). Roadmap phase 5: breadboard.js, the tests of breadboards (each board against its maker's numbers; every example built again on breadboards alone, against its schematic twin; the dashed lines of both views, on seeded random circuits; breadboards in files; where a net's probe shows; what a lead alone in a strip does; colour bands for every value of every E series at every tolerance; every part's leads and pins; the parasitics against closed forms, and every example with them; the examples' own words), placing.js, the tests of what moves on a breadboard (the hole a lead goes into; boards moved, turned and taken off with everything in them; pins across the channel; where a copy lands; the arrow keys' steps), and mistakes.js, the tests of mistakes (shorts, reversed parts, damage and its instant, a part replaced, each mistake on a breadboard and the example of them). Roadmap steps 6.1 to 6.5: blocks.js, the tests of blocks (against flat twins, blocks made of random selections, files, copies, names, pins that move); gates.js, the gates made of transistors and what the page shows of their measurements; logic.js, the gate level (truth tables, every delay, inertial rejection, the flip-flops' rules, buses, drivers, loops, the scope's points); bridges.js, logic between voltages; timing.js, blocks that run from their tables against their transistors; and draw.js, no tests, what these and the next draw their circuits with. Roadmap steps 6.6 to 6.9: switches.js, transistors as switches beside themselves in the analog engine; behavior.js, the language of behaviors, what is unknown and when an output changes; levels.js, Check levels, with levels broken on purpose; vectors.js, tables of test vectors; signals.js, what the logic analyzer keeps, measures and writes; families.js, the logic families between voltages and which of them reads which other one's outputs; chips.js, every chip against its datasheet, typed there a second time, the families on one wire, and one's chips in the place of another's. bench.js has a table of the gate level and one of the switch level: events a second against their targets. Roadmap phase 7: modules.js, the arithmetic and memory blocks (each block's own circuit, of gates or transistors, against what it must do; the two adders' delays measured and compared; blocks inside blocks in files; the example Two adders race); clock.js, the clock module (its frequency and duty cycle against the formulas and against ngspice's timer, twelve ways to bounce, RUN and HLT at any moment) and the run controls (a run of one clock or of many, an uneven clock, a clock with a voltage, which clock is taken, a changed speed, the example). memories.js, what is in the memories (the texts and the files there and back, who gives a memory its words, new words while it runs, what is told of reads and writes, circuits in files, memories that go into a block, the example Digits in an EEPROM); microcode.js, the microcode table (every word of the ROMs, a machine of a few lines that they run, each mistake, the changes that the table makes to its text); assembler.js, the assembler (every instruction, programs made at random, each mistake); computer.js, the reference computer (its programs, the switches, EEPROMs that have not settled, RESET at any moment, what each output drives, the breadboards, the guided build and what its tests find, the jumpers, a circuit's two texts). Roadmap steps 4.9 to 4.11: Tests/motors.js (the motors, their drivers and the stepper as parts: their pins and what they give the engine, readings, words, warnings, damage by heat over time, probes of a shaft and their files, how a turning shaft is drawn, and each of the five examples, run on both views and held to what its words say); and a behavior with two clocks on one net (Tests/behavior.js). Roadmap step 7.6: cells.js, gates as transistors (every kind of gate against its cell, five of them against the analog engine, the computer's programs on transistors, how long it takes to come to rest, a sheet's levels, a gate's panel). Roadmap step 7.5: contention.js, two outputs on one wire (the current against the analog engine, what is told and what is only counted, the warning's words), and debugger.js, the debugger (names, conditions, where each breakpoint and each step ends, the trace against a model of the instruction set, energies, files, the example with a fault); the energy of switching is in switches.js and timing.js. Roadmap phase 8: analyses.js, the tests of the analyses on the page's side, of stepped values, tolerances and the choice of the method, and passives.js, those of coupled inductors, transformers, crystals, lines and long wiring on the board; work.js runs an analysis' jobs without a page, for these two, sweep.js and spec.js. Roadmap phase 9: netlists.js, the tests of SPICE netlists, out to ngspice and in from others; scripts.js, those of scripts, which run the examples of Scripting.md; links.js; and pictures.js, those of pictures, of the parts list and of the print layout, with canvas.js, which notes what is drawn and reads an SVG file back into the same notes. work.js runs whole circuits and analyses for the tests, by a script's own functions (Lab.js). load.js has a list more, drawing_files, what draws the two views, for pictures.js and hits.js, which both ask for it by load_drawing. Roadmap step 9.5: explaining.js, the tests of explanations, and lessons.js, those of the guided labs. Roadmap step 9.7: keyboard.js, the tests of the keys, their sheet, the order of . and , and the arrowheads; speech.js, those of what is said; and contrast.js, those of the colours and styles. Known issues, 2026-12-27: steps.js, the tests of steps far longer than what happens in them, on slow timers, hours into a run, on the LM741 and on what jumps; and hits.js, those of what a press on the schematic is on and of what a probe can read there. Roadmap step 9.8: leaving_out.js, the tests of the options rest and bypass, which run the engine's validation tests once more with both; bench.js, the benchmarks with their targets, is no test. Roadmap step 9.9: sky130.js, the tests of the transistors inside a chip. Known issues, 2026-12-28: strict.js, the tests of runs at strict tolerances and of circuits that only a resistor ties to ground.
+		Tests/ (never loaded by the page): run.js runs every test in Node (node Tests/run.js [test id ...]): the validation tests, then files.js, the tests of saved files and examples, then simulation.js, the tests of the simulation the worker runs, then library.js, the tests of the part library, then wires.js, the tests of wires (the connection rules on tricky geometry, drawing, moving and dragging, a seeded fuzz of edits, the example Junctions and crossings; turning parts and selections, a seeded fuzz of turns), then clipboard.js, the tests of copy and paste (what a copy takes, fresh names, where a paste lands with a seeded fuzz, the clipboard's text, a pasted circuit simulated), then names.js, the tests of net names and notes (a circuit joined by names simulated as its wired twin, bit for bit; undriven power nets; the checks of names; wire currents through names and ground symbols; names and notes in files, quick add, copy, paste, move and turn), then values.js, the tests of values (every notation, read as the nearest double, with a seeded fuzz; refusals and their reasons; exact text read back bit for bit; the E series against IEC 60063's rules; steps; series in files and the clipboard; the example E-series values), then adjust.js, the tests of adjusting while it runs (potentiometers' netlists, readings and open ends; a wiper's place in files, captions, quick add and fields; Engine.changes; a run turned twice, the same however it is cut; the example Adjust while it runs), then panel.js, the tests of the selection's panel (its order, readings first and the fold last, for every part type, wires, probes, notes and several items; every explanation the panel gave before step 2.9, word for word, one tap away; a series' explanation; the fold as the picker's details), then spec.js, the tests of the format for AI and the loader's drift (roadmap step 2.10: every part type in the spec with its terminals, and each value's unit, range and default as JSON numbers that read back exactly; its sections and skill front matter; its examples opened with no repair and simulated, the numbers their words state and the forward voltages it gives checked against the engine; each example written with drifted names opened as itself, every repair listed, and what is left out; every other name of a type or a value naming only it), then scope.js, the tests of the scope and its probes (roadmap step 3.1: measurements on waveforms with known answers, a sine's RMS and a pulse's duty cycle among them; a flat trace; the engine's own waveforms measured; CSV read back bit for bit; what each kind of probe reads, against the parts' panels and on the page against the worker; probes along wires, in files, copy and paste, moves, turns and the panel; the trigger's crossings), then instruments.js, the tests of the bench instruments (roadmap step 3.2: a meter on a high-impedance divider against the loaded closed form; every function on its ranges as its display shows them, Overload and Open; the supply's modes and its change from CV to CC, also in the example Bench instruments; the generator's output resistance, load setting and shapes against their closed forms; choices in files; what is a value and what is structure while it runs; the panel's fields that apply), then sweep.js, the tests of DC sweeps, the curve tracer and temperatures (roadmap steps 3.3 and 3.4: what a circuit can step; every point of a sweep the operating point a fresh engine finds at its value; the curve tracer against closed forms and a circuit built by hand; temperatures in the netlist and in files, version 5 and the defaults of version 4, a number for a part's temperature; the warnings and notes past a datasheet's range, and the error and the stop where a resistor has no resistance left; the CSV read back to the bit; why a setup cannot run, in words; the examples' numbers; the LED card's note); bench.js times fixed circuits and shows the matrix's counts and memory (node Tests/bench.js [samples] [dense]; dense times the reference LU); load.js loads the tool's scripts for them, in the page's order, and checks Worker.js's list. Files/milestone_1.json is a file in milestone 1's format: keep it as it is. They use Validation.format (the panel's number format) and Validation.netlist (the test circuits). Roadmap steps 4.1 to 4.3: spice.js, the tests of expressions and vendors' files (the subset, every refusal, the texts here against the originals, the licences), and devices.js, the tests of transistors, op-amps and controlled sources on the board (the current into every pin, probes, expressions, files, ratings, their examples). devices.js also tests the MOSFETs, contacts, the relay, batteries and chips on the board, and diodes.js the diodes and LEDs against their datasheets' points (roadmap steps 4.4 to 4.8). Roadmap phase 5: breadboard.js, the tests of breadboards (each board against its maker's numbers; every example built again on breadboards alone, against its schematic twin; the dashed lines of both views, on seeded random circuits; breadboards in files; where a net's probe shows; what a lead alone in a strip does; colour bands for every value of every E series at every tolerance; every part's leads and pins; the parasitics against closed forms, and every example with them; the examples' own words), placing.js, the tests of what moves on a breadboard (the hole a lead goes into; boards moved, turned and taken off with everything in them; pins across the channel; where a copy lands; the arrow keys' steps), and mistakes.js, the tests of mistakes (shorts, reversed parts, damage and its instant, a part replaced, each mistake on a breadboard and the example of them). Roadmap steps 6.1 to 6.5: blocks.js, the tests of blocks (against flat twins, blocks made of random selections, files, copies, names, pins that move); gates.js, the gates made of transistors and what the page shows of their measurements; logic.js, the gate level (truth tables, every delay, inertial rejection, the flip-flops' rules, buses, drivers, loops, the scope's points); bridges.js, logic between voltages; timing.js, blocks that run from their tables against their transistors; and draw.js, no tests, what these and the next draw their circuits with. Roadmap steps 6.6 to 6.9: switches.js, transistors as switches beside themselves in the analog engine; behavior.js, the language of behaviors, what is unknown and when an output changes; levels.js, Check levels, with levels broken on purpose; vectors.js, tables of test vectors; signals.js, what the logic analyzer keeps, measures and writes; families.js, the logic families between voltages and which of them reads which other one's outputs; chips.js, every chip against its datasheet, typed there a second time, the families on one wire, and one's chips in the place of another's. bench.js has a table of the gate level and one of the switch level: events a second against their targets. Roadmap phase 7: modules.js, the arithmetic and memory blocks (each block's own circuit, of gates or transistors, against what it must do; the two adders' delays measured and compared; blocks inside blocks in files; the example Two adders race); clock.js, the clock module (its frequency and duty cycle against the formulas and against ngspice's timer, twelve ways to bounce, RUN and HLT at any moment) and the run controls (a run of one clock or of many, an uneven clock, a clock with a voltage, which clock is taken, a changed speed, the example). memories.js, what is in the memories (the texts and the files there and back, who gives a memory its words, new words while it runs, what is told of reads and writes, circuits in files, memories that go into a block, the example Digits in an EEPROM); microcode.js, the microcode table (every word of the ROMs, a machine of a few lines that they run, each mistake, the changes that the table makes to its text); assembler.js, the assembler (every instruction, programs made at random, each mistake); computer.js, the reference computer (its programs, the switches, EEPROMs that have not settled, RESET at any moment, what each output drives, the breadboards, the guided build and what its tests find, the jumpers, a circuit's two texts). Roadmap steps 4.9 to 4.11: Tests/motors.js (the motors, their drivers and the stepper as parts: their pins and what they give the engine, readings, words, warnings, damage by heat over time, probes of a shaft and their files, how a turning shaft is drawn, and each of the five examples, run on both views and held to what its words say); and a behavior with two clocks on one net (Tests/behavior.js). Roadmap step 7.6: cells.js, gates as transistors (every kind of gate against its cell, five of them against the analog engine, the computer's programs on transistors, how long it takes to come to rest, a sheet's levels, a gate's panel). Roadmap step 7.5: contention.js, two outputs on one wire (the current against the analog engine, what is told and what is only counted, the warning's words), and debugger.js, the debugger (names, conditions, where each breakpoint and each step ends, the trace against a model of the instruction set, energies, files, the example with a fault); the energy of switching is in switches.js and timing.js. Roadmap phase 8: analyses.js, the tests of the analyses on the page's side, of stepped values, tolerances and the choice of the method, and passives.js, those of coupled inductors, transformers, crystals, lines and long wiring on the board; work.js runs an analysis' jobs without a page, for these two, sweep.js and spec.js. Roadmap phase 9: netlists.js, the tests of SPICE netlists, out to ngspice and in from others; scripts.js, those of scripts, which run the examples of Scripting.md; links.js; and pictures.js, those of pictures, of the parts list and of the print layout, with canvas.js, which notes what is drawn and reads an SVG file back into the same notes. work.js runs whole circuits and analyses for the tests, by a script's own functions (Lab.js). load.js has a list more, drawing_files, what draws the two views, for pictures.js and hits.js, which both ask for it by load_drawing. Roadmap step 9.5: explaining.js, the tests of explanations, and lessons.js, those of the guided labs. Roadmap step 9.7: keyboard.js, the tests of the keys, their sheet, the order of . and , and the arrowheads; speech.js, those of what is said; and contrast.js, those of the colours and styles. Known issues, 2026-12-27: steps.js, the tests of steps far longer than what happens in them, on slow timers, hours into a run, on the LM741 and on what jumps; and hits.js, those of what a press on the schematic is on and of what a probe can read there. Roadmap step 9.8: leaving_out.js, the tests of the options rest and bypass, which run the engine's validation tests once more with both; bench.js, the benchmarks with their targets, is no test. Roadmap step 9.9: sky130.js, the tests of the transistors inside a chip. Known issues, 2026-12-28: strict.js, the tests of runs at strict tolerances and of circuits that only a resistor ties to ground. 2026-12-28: loading.js, the tests of how the page loads its files.
 		Interface:
 		JavaScript/Spectrum.js: an LED's glow color from its dominant wavelength (CIE). A white LED's color from its chromaticity (chromaticity, roadmap step 4.5).
 		JavaScript/Series.js: the E series of IEC 60063, E6 to E192 (no DOM, loaded with the circuit files): their values, the tolerance each is recommended for, whether a value is one of them, the next value up or down (step) and the values of a decade.
@@ -5933,12 +6286,14 @@
 		JavaScript/ExportView.js: the dialog Share and export (roadmap steps 9.1 and 9.4): Link, Picture, Print and SPICE netlist.
 		JavaScript/Viewing.js: the page that only shows a circuit, index.html?embed#circuit=… (roadmap step 9.4): what it has, and what a press, a finger, the wheel and a key do in a frame. App.js, Editor.js, Builder.js, Pointers.js and Views.js ask it (on, framed). Roadmap step 9.7: what its keys are, in words, for a screen reader.
 		JavaScript/App.js: start-up, the run loop (asks the simulation for circuit time, shows its snapshots), the controls and the surfaces' contents (roadmap step 2.7: the circuits, the time's settings, ⋯, the status pill and its list, the selection's panel, the action bar, auto-pan and the free area), the hardware picker (roadmap step 2.8: search, categories, tiles, the chosen part's details, picking, its keys), the touched net (its wires, part ends, name and voltage) and a wire's net in its panel, statistics, the circuits, saving, files, toasts, validation panel, the keys and gestures sheet, the clipboard (the in-page copy, the system clipboard, the browser's clipboard events, Copy in the action bar and Paste in ⋯), the value fields (exact values, several parts of one type at once, a value's series with − and +, its slider and ↑ ↓) and the value editor on the board (edit_value); roadmap step 2.6: an edit that changes only values while it runs goes on at a breakpoint (#update, Engine.changes), a wiper's slider and ↑ ↓ (set_wiper), the measure tool's readings (measure_at, the Measure section, the board's marks) and the wire colours' scale (#voltage_scale); roadmap step 2.9: the selection's panel drawn from Panel.describe (#render_selection: the readings, an ⓘ and its explanation, #info, the fold, #render_fold), the explanations open (#open_infos), live fields written only when their text changes, and a rating warning's held height (#hold_height); roadmap step 3.1: the probes' sums for the simulation (#probe_terms) and their values from each snapshot (#probe_values), the scope's traces, its tolerances and export (#scope_traces, #export_scope), and the probe buttons and a current probe's lead in the panel (#render_probes, #render_lead); roadmap step 3.2: a field with choices as a list (#choice_field), the values a field changes along with its own (#set_values, Parts.chosen), and an instrument's live rows as its panel and the measure tool show them (Parts.live_text). Roadmap steps 3.3 and 3.4: the sweep surface (#render_sweep, its setup in #render_sweep_setup, #run_sweep through Runner.run, #show_sweep, #export_sweep), the curve tracer from a part's panel (#render_trace, #open_trace), the circuit's temperature in the time's settings and at the end of the time's line. Roadmap phase 5: the view switch (show_view), the breadboard's scene and its card, a part's leads and a jumper's ends as fields that take a hole's name (#render_holes), a board's facts, breadboards in the picker, damage with Replace with a new one (#render_damage, #replace_damaged), mistakes and passed ratings of a breadboard in the status list, and the contact resistance and capacitance setting. Roadmap steps 6.1 to 6.5: the open sheet and its path (open_sheet, #render_path), an instance's panel (#render_block and its values inside), the gate measurements' surface (open_gate, its setup, results, timing tables and files), what an instance runs as, values in place of voltages, and what the logic reports, each once. Roadmap steps 6.7 and 6.8: Check levels (#render_level), the behavior's editor (#render_behavior), the test vectors' surface with their table and its results (#open_test), and the switch between the scope and the logic analyzer. Roadmap step 7.2: run control: the clock found after every compile (#find_clock), a run of one clock or of a number of them (run_clocks, #check_clock_run), the clock in the readout, simulated and real (#real_clock), and the Clock part of the time's surface (#render_clock). Roadmap step 7.3: the surfaces Memory, Microcode and Program (#computer_views), what they have of the page (#page), new words for a memory as one undo step (#write_memory), the memory that the simulation watches (#watch_memory, #take_memory), and an instance's memories in its panel (#render_memory). Step 7.4: the surface of the guided build, and the computer's programs in Validate. On a narrow window an edit leaves the tab in front that it was made in (refresh_panel). Roadmap step 4.9: where each motor's shaft is drawn, once for each snapshot (#follow_shafts). Roadmap step 7.5: the plan of the debugger, which goes with the circuit or alone (#plan_debug), its trace and its stops (#take_debug), runs to the next microstep or instruction (step_to), and the warnings of outputs against each other (#note_logic). Roadmap step 7.6: a gate's level in its panel, and the surface Levels. Roadmap phase 8: the sweep's surface has every analysis, whose jobs it sends one after the other and can stop between them, and the time's settings have Integration. Roadmap phase 9: ⋯ has Share and export and Import a SPICE netlist; a netlist's text in the panel; a link that opens, at the start or in the open page; what the views and dialogs get of the page (#page), among it the scene of a picture (#picture_scene) and of a block's inside (#block_scene); and the page that only shows a circuit (Viewing.js), which asks nothing of this browser's storage. Roadmap step 9.5: Explain it in the panel, the Explain view and the guided labs, with what they get of the page (#page). Roadmap step 9.8: the settings Quiet parts and Bypass (#shortcuts), and what the statistics say of them. Since the panes of 2026-12-28: a tool as its tab or J opens it (open_tool).
-		index.html: the page, its two canvases (the schematic and, since roadmap step 5.1, the breadboard), its panes, controls and places, its styles, the keys and gestures sheet (every key Editor.js and Builder.js handle; the scope's and the sweep's plots' keys too) and this protocol; the sweep's box (roadmap step 3.3), as the scope's. Roadmap steps 6.1 and 6.2: the open block's path, the action bar's Make block and Open, and the gate measurements' box. Roadmap step 6.8: the logic analyzer's box and the test vectors'. Roadmap step 7.2: the button One clock, beside Reset. Roadmap steps 7.3 to 7.6: the styles of Memory, Microcode, Program, Build a computer, Debugger and Levels, and their keys in the sheet. Roadmap phase 9: the dialogs of Share and export, of the import and of the guide to scripts, the Script view, the page that only shows a circuit (?embed; the class viewing), and paper: #paper, which the print styles show alone. Roadmap step 9.5: the styles of the explanation and of the guided labs, and the button for them on the empty board. Roadmap step 9.7: the regions of the page and their names, the two boards in one application, each with a list inside, and the switch for single keys in the keys and gestures sheet.
+		index.html: the page, its two canvases (the schematic and, since roadmap step 5.1, the breadboard), its panes, controls and places, its styles, the keys and gestures sheet (every key Editor.js and Builder.js handle; the scope's and the sweep's plots' keys too) and this protocol; the sweep's box (roadmap step 3.3), as the scope's. Roadmap steps 6.1 and 6.2: the open block's path, the action bar's Make block and Open, and the gate measurements' box. Roadmap step 6.8: the logic analyzer's box and the test vectors'. Roadmap step 7.2: the button One clock, beside Reset. Roadmap steps 7.3 to 7.6: the styles of Memory, Microcode, Program, Build a computer, Debugger and Levels, and their keys in the sheet. Roadmap phase 9: the dialogs of Share and export, of the import and of the guide to scripts, the Script view, the page that only shows a circuit (?embed; the class viewing), and paper: #paper, which the print styles show alone. Roadmap step 9.5: the styles of the explanation and of the guided labs, and the button for them on the empty board. Roadmap step 9.7: the regions of the page and their names, the two boards in one application, each with a list inside, and the switch for single keys in the keys and gestures sheet. 2026-12-28: Loading, the class at the top of the body: it loads the files of the list #scripts, all in one version, shows that the page loads until all of it works, and says what is wrong when it does not.
 		Shared: /styles/core.css holds the voltage scale's tokens, voltage_positive and voltage_negative (roadmap step 2.6, the owner's decision); Board.js reads them with the others.
 
 		INVARIANTS
 		Every rule from SCIENTIFIC ACCURACY COMES FIRST down to NEVER is an invariant.
 		The engine files never touch the DOM, so the same code runs in the browser, in the worker and in Node (validation without a browser). Tests/load.js lists them in the page's order and stops when index.html or Worker.js changes it: a new engine file goes into index.html, Worker.js's importScripts and load.js's list, in the same place.
+		Every file of the tool that runs with the page is of the page's version (2026-12-28; Loading). A script tag stands only in the list #scripts, and what asks for another file, a worker, a script that is loaded later or a text, takes its address from Loading.address, or inside a worker from the end of the worker's own. A plain address gives what the browser kept of the version before (Tests/loading.js). What is loaded only when it is needed asks Loading.current first, as the tool may have been updated since the page was opened.
+		While the page loads it shows that it does, and what keeps it from starting is said on it, with a way to try again (2026-12-28; Loading). Nothing that belongs to a circuit shows meanwhile, no current and no number, as nothing is simulated yet.
 		A device declares, in its setup, every addition that it makes to the equations (roadmap step 9.8, Terms.js), or reserves every matrix entry its load can stamp, in any mode or state (a capacitor's entries even at DC, both states of a switch). The sparse matrix's pattern is fixed when the engine is built, and stamping an entry that was not reserved throws.
 		The sparse LU's orderings depend on the pattern alone, never on values, and are computed once per engine. A factorization reuses the last pivots only while every one of them passes the threshold test a fresh factorization applies (PIVREL against its column, and PIVTOL, or for a small one that is real Matrix.small_pivot); otherwise it chooses them again. In a circuit of a chip's transistors, and where GMIN is lower than SPICE's, one passes that is more than Matrix.rounding of its terms (roadmap step 9.9). Where a number of the factors outgrows the matrix by Sparse.growth, the pivots are chosen once more too, each the largest candidate of its column.
 		The engine options dc_method and solver are for the tests: a circuit never stores them, and the app always runs the sparse LU. The option method is the circuit's own (roadmap step 8.7), stored only where it is Gear's. How a gate is measured, and so every timing table, never follows it: GateTest.js and GateTiming.js name the trapezoidal rule. The options rest and bypass (roadmap step 9.8) are the circuit's own too, stored only where they are on, and followed there no more than the method is.
@@ -6279,6 +6634,11 @@
 		4. By hand, with all four inputs: the junction dots and the touched net in the example Junctions and crossings.
 		5. node Tests/run.js names_wired_twin names_checks names_flows: names join exactly as before, and the twin joined by names still simulates as its wired twin.
 
+		CHECKLIST: adding a file (2026-12-28)
+		1. A script of the page: its tag in the list #scripts in index.html, behind those that it uses as it loads, and its line in the MAP, at the same place. One of the engine goes into Worker.js too, and one without the DOM into Tests/load.js.
+		2. A file that is loaded later, a worker or a text: its address from Loading.address. Where it has to fit what is loaded already, Loading.current is asked first, and the page says what to do when it says no.
+		3. node Tests/run.js loading_addresses, which finds a plain address.
+
 		CHECKLIST: adding a surface
 		1. Give it a row in the roadmap's table of step 2.7: what opens it, its place from 840 px and below, and what closes it.
 		2. Define it in App.#define_surfaces (Surfaces.define): its place, its label, escape (true for a transient one), render, and focus when a control opens it (which may depend on the pointer that opened it). Open it from that control (opener), so aria-expanded follows and the focus comes back. A tool of the circuit goes into the bottom place and has a tab in Footer.js instead (#tools; its name in one or two words), and what belongs to something selected one that comes with it (#extras). Only a surface whose content needs it asks for its own width from 840 px or the taller footer below (width, tall), as the picker does.
@@ -6365,6 +6725,7 @@
 		Worker: Statistics says "a background worker" and Validate says "in a background worker". Opened from a file (Chromium refuses it a worker), the status pill's list says "Runs on this page" and why, Dismiss hides it, and everything still works.
 		Adjust and measure, in the example Adjust while it runs, with the mouse, a finger and the Pencil: drag RV1's arrow while it runs: P1 steps, P2 follows with its time constant, time runs on (no restart), and one undo puts it back, also while it runs; the same with RV2 (the LED dims and brightens) and with the slider in RV2's panel; ↑ ↓ and Shift ↑ ↓ in a wiper's field and in the value editor (Tab from the resistance). Pause and turn a wiper: the time says the new values act when it runs (whole in its surface below 840 px), and they do. Measure (M): tap the rail, then C1's wire, then R2: A, B, A − B and R2's current and power appear on the board and in the Measure panel, the same text as the panels of those wires and of R2; from the keyboard: M, the arrows, Enter; a tap on empty board, or Esc, clears them, and the next Esc leaves the tool. Voltages: the rail green, 0 V grey, the scale ±5 V at the bottom left. A potentiometer from a source to ground with its wiper grounded, turned to the source's end: the error names the end of its travel, and undo loads it again.
 		Bench instruments (roadmap step 3.2), in the example Bench instruments, at the five sizes of the layout test (on a phone, zoomed in on what is tapped): it opens with MM1 3.33333 V (the 34461A loads the divider), MM2 5.00000 V (ideal), PS2 5.000 V 58.82 mA CV, MM3 58.8235 mA, MM4 4.70000 kΩ, and P1 1 Vpp and P2 2 Vpp on the scope. With the mouse, a finger and the Pencil: drag RV1's wiper below 45 %: PS2 says CC and holds 100.0 mA, MM3 100.0000 mA, time runs on, and one undo puts it back in CV. Tap MM1: its panel lists Display first, then Meter and Measures; DC current adds Current range, and Overload or a reading in amps shows on the board; undo. FG2's Load setting to High Z, also by ↓ from the keyboard: it shows 2 Vpp, P2 does not change, and the list keeps the focus. Type 3 into PS2's Voltage while it runs: 3.000 V 35.29 mA CV, time goes on. /, dmm, Enter, Enter places a multimeter. Reload, Save (version 4) and Open: the settings as they were, nothing repaired.
+		Loading (2026-12-28), at the five sizes of the layout test, with the network slowed down in the browser's tools (10 Mbit/s, 40 ms) and its cache off: the panes are where they will be from the first moment, a light goes over them, and in the middle a bar fills. Then all that they hold comes at once, with its icons, and no pane has moved but the footer, where the circuit opens a tool. With less motion only the bar moves. The page that only shows a circuit does the same. Give a script in JavaScript/ another name for a moment, reload: the page says which file did not load, and with the name put right Load again starts the tool. Put a mistake into one: it says the file and the line. An update, with python3 -m http.server, whose files a browser keeps for days: open the version before, put this one in its place, reload: the new one, with no error in the console. The same once more with a page that stays open: Validate and Run the script ask for a reload, and a lab's check still answers.
 		Layout (roadmap step 2.7; in panes since 2026-12-28), at 1440 × 900, 1280 × 720, an iPad in landscape (1180 × 820) and portrait (820 × 1180), and a 390 × 844 phone: every surface of the roadmap's table opens from its trigger, in its pane (below 840 px in the footer, with a tab for each open one), alone in it, and closes as the table says; nothing on the boards moves in the window as a pane opens or closes, but a part tapped where its panel opens is brought into view with its action bar. Each tab of the footer opens its tool, all at one height; a press on the tab that shows closes it, and J closes and opens it again; the arrow makes it taller, and back; where the tabs do not all fit, they scroll sideways. Explain it, in the panel of a part, adds a tab at the end, which stays until its ✕ is pressed or another circuit opens. On the phone, with several parts selected, every action of the bar over them can be tapped, and is, at 360 px, in two rows. A circuit that was moved and zoomed, with the guide open beside it, is where it was after a reload; so is one that the version before the panes keeps in the browser. F6 goes round the panes, Shift + F6 back; a long press on a tool shows its name and key and picks nothing; the time and the controls fit, with no words cut except the time's line, which its surface shows whole.
 		The selection's panel (roadmap step 2.9), at the five sizes of the layout test, with the scope closed, open and tall: select every part type (the examples, and Replace for the others), a wire, a probe, a note and several items. The readings show at the top without scrolling, numbers first, then the values, Replace, and last the fold. With the mouse, a finger, the Pencil and the keyboard (Tab, Enter, Space): each ⓘ shows its explanation under what it explains and hides it again, and Space there leaves the circuit running; a long press names it and opens nothing; the fold opens and closes. Opened ones stay open after R and for the next part. In Adjust while it runs, drag RV1's wiper: its readings change and nothing in the panel moves. A pulse through a resistor rated below its peak power: the warning comes and goes, and after it first comes nothing below it moves.
 		The RC line example (the circuits): it opens at 100 % on the start of the line and runs at 1 ms per second without falling behind; the scope shows five traces, each later and rounder than the one before; Statistics shows 502 unknowns, 1503 nonzeros, 0 fill-ins and 3 blocks (largest 500); Fit shows the whole line; drawing, panning, zooming and editing stay smooth. When a circuit needs more steps than the device can solve in real time, the time says the rate it reached.
@@ -7055,9 +7416,22 @@
 		Measured for it, against the version before (headless Chrome for Testing 159): 6,805 presses of the page's controls, in all 60 examples, say the same in both, but for the words that name a place and for the moment, and none makes an error. Three examples are the same on paper, to the pixel, but for one such word.
 		Tried for it (headless Chrome for Testing 159, a finger and the Pencil emulated): the manual tests as they are written, with no console error: Layout and The keyboard alone at the five sizes, Explanations and Guided labs at four of them, and what the others say of a place that changed. Circuits that the version before kept in the browser open where they were, and it opens them again where they were here. A real iPad was not tried.
 		Tried for it (WebKitGTK 2.52.6, which has Safari's engine, with a mouse): a part selected and the reference computer running over its program, at 1440 × 900 and 447 × 844, and several parts selected and the problems, at 1180 × 820 and 447 × 844, with no console error.
+		Decided by the owner (2026-12-28): while the page prepares its layout and loads its files it shows that it loads, so that it does not stand there broken. Until then one saw empty panes, a white square where Run would be and half of the buttons' names for as long as the files took, and then the icons came one by one.
+		Fixed: after an update the new page ran with the scripts of the version before, and stopped: the layout in panes had no tabs of the bottom sheet any more, which the old Surfaces.js looks for as it starts. A browser keeps a file and takes it from there without asking: for ten minutes from GitHub Pages, which says so for every file, and from a server that says nothing, as Python's, for about a tenth of the time since the file last changed. A reload asks for the page anew, but for its scripts only when that time is over.
+		Decided: every file is asked for by an address that ends in the version of the page (Loading). The version is the page's own date, as the server gives it: GitHub Pages gives all files a new one with every update. So nothing has to be written into the page by hand, and there is no build. At home, on a server without https, a file changes and the page does not, so there each load has an address of its own and loads all files anew.
+		Decided: a page that is no longer the newest when its files are there loads itself again, once for each date. The browser can have kept the page itself, and an update can come while its files are on their way.
+		Decided: what is loaded only when it is needed is not loaded any more once the tool was updated: the references of the validation tests, and what runs a script or checks a lab beside the page. Validate and a script ask for a reload then, and a lab is checked on the page.
+		Decided: what shows while it loads. The panes stand where they will be, with a light over them, and a bar in the boards' pane says how many files are there. It waits a quarter of a second, so a page that is there at once shows none. Nothing of a circuit is drawn, and no dots move, as they would stand for a current that nobody has worked out. All of it comes at once when it works, with its icons.
+		Decided: what keeps the tool from starting stands on the page: which file did not load, or the file and the line that stopped, and a button that asks the server for every file again. After 15 seconds with nothing new it says that too, and goes on when something comes.
+		Kept out: a version that is written into the page or into the names of its files, as two changes that are made side by side would both change it. A service worker, as it would be one more place that keeps old files. The icons have plain addresses as before: the whole site shares them, and an old drawing breaks nothing.
+		Limit: at home the version of an open page is the date of index.html alone, so an update that leaves that file as it was is not noticed by a page that is open. And GitHub Pages has caches of its own, which take no notice of the end of an address; no word was found on whether an update empties them at once. Should one of them give an old script to a new page, the page says what stopped, and Load again helps ten minutes later at the latest.
+		Measured for it (headless Chrome for Testing 159, 10 Mbit/s, 40 ms), against the version before: the first visit takes 2,459 ms until the tool can be used, where it took 2,377, and the next one 320 ms, where it took 275; on a phone's page 2,404 ms where it was 2,366. From Python's server on the same machine a reload takes 0.43 s, where it was 0.24, as all files come anew.
+		Measured for it (Node 22.24.0): 766 of 766 tests, 4 of them new, in Tests/loading.js; each of the 17 rules in it makes one of them fail when it is taken out.
+		Tried for it (headless Chrome for Testing 159): updates from the version before to this one and from this one to a later one, by a reload, by a visit, with a page that was kept and in the middle of loading, from a server that answers as GitHub Pages does and from one that answers as Python's does: the page, its style, its 170 scripts and the worker's 46 were always of one version. Before it, the same update gave a new page with 169 old scripts and the owner's error. A file that is missing, that breaks off, that has a mistake, that stops as it runs or that never comes, and a tool that stops as it starts: the page says so, and starts once the fault is gone. The manual test Loading at the five sizes, and in frames of 700 and 360 px. A real iPad was not tried.
+		Tried for it (WebKitGTK 2.52.6, which has Safari's engine, with its cache on disk): the same update gave the owner's error, word by word, and gives none now; and how the page looks while it loads.
 	*/
 
-	App.start();
+	Loading.finish(() => App.start());
 </script>
 
 </body>

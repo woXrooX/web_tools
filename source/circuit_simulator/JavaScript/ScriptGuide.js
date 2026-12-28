@@ -35,7 +35,7 @@ class ScriptGuide {
 		this.#body = body;
 		this.#dialog.append(body);
 		try {
-			const response = await fetch(this.#file);
+			const response = await fetch(Loading.address(this.#file));
 			if (!response.ok) throw new Error(String(response.status));
 			this.#fill(body, await response.text());
 		}

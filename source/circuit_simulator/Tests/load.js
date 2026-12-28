@@ -68,8 +68,8 @@ function check_order(files) {
 // Throws when Worker.js does not import exactly the engine files, in the same order.
 function check_worker() {
 	const worker = file_system.readFileSync(path.join(tool_folder, "JavaScript", "Worker.js"), "utf8");
-	const call = worker.match(/importScripts\(([^)]*)\);/);
-	const imported = call ? Array.from(call[1].matchAll(/"([^"]+)"/g), (match) => "JavaScript/" + match[1]) : [];
+	const list = worker.match(/for \(const name of \[([^\]]*)\]\)/);
+	const imported = list ? Array.from(list[1].matchAll(/"([^"]+)"/g), (match) => "JavaScript/" + match[1]) : [];
 	if (imported.join() !== engine_files.join()) throw Object.assign(new Error("Worker.js imports " + (imported.join(", ") || "nothing") + ", not the engine files " + engine_files.join(", ") + ". Update Worker.js or the lists in Tests/load.js."), { code: "page_order" });
 }
 

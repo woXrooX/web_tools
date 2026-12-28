@@ -32,6 +32,8 @@ class Runner {
 	static #pending = 0;
 	static #on_answer = null;
 	static #validation = null;
+	// The ngspice results for the tests, as a promise, once they were asked for.
+	static #references = null;
 	// The jobs that wait for their answer (run), by their ids.
 	static #jobs = new Map();
 	static #job_count = 0;
@@ -132,8 +134,11 @@ class Runner {
 			validation.reject = reject;
 		});
 		this.#validation = validation;
-		if (this.place === "worker") this.#send({ type: "validate" });
-		else this.#load_reference().then(() => this.#send({ type: "validate" }), (error) => this.#receive({ type: "error", command: "validate", message: error.message }));
+		this.#references ||= this.#load_references();
+		this.#references.then(() => this.#send({ type: "validate" }), (error) => {
+			this.#references = null;
+			this.#receive({ type: "error", command: "validate", message: error.message });
+		});
 		return validation.promise;
 	}
 
@@ -162,7 +167,7 @@ class Runner {
 		return new Promise((resolve, reject) => {
 			let worker = null;
 			try {
-				worker = new Worker("JavaScript/Worker.js");
+				worker = new Worker(Loading.address("JavaScript/Worker.js"));
 			}
 			catch (error) {
 				reject(error);
@@ -245,11 +250,13 @@ class Runner {
 		this.#on_answer({ type: "error", command: null, generation: this.generation, message: "The background worker stopped: " + (event && event.message ? event.message : "unknown error") + '.' });
 	}
 
-	static #load_reference() {
-		if (typeof Reference !== "undefined") return Promise.resolve();
-		return new Promise((resolve, reject) => {
+	// Loads the ngspice results on the page; the worker does it by itself (Worker.js). Those of a later update would be held against this page's tests.
+	static async #load_references() {
+		if (!(await Loading.current())) throw new Error("the tool was updated after this page was opened. Load the page again first.");
+		if (this.place === "worker") return;
+		await new Promise((resolve, reject) => {
 			const script = document.createElement("script");
-			script.src = "JavaScript/Reference.js";
+			script.src = Loading.address("JavaScript/Reference.js");
 			script.onload = () => resolve();
 			script.onerror = () => reject(new Error("Could not load the ngspice references (JavaScript/Reference.js)."));
 			document.head.append(script);
