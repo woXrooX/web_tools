@@ -70,8 +70,8 @@
 	probe between two points there and Enter ends it at the cursor; Escape drops it. A part's current and power probes
 	go with it: deleting or cutting the part deletes them, and they follow it when another part takes its place.
 
-	The board fills the window (roadmap step 2.7): the view follows the keyboard's outline and its cursor inside the free area, the
-	part the always-there controls and the open surfaces leave (Views.free_area). Escape reaches here after Surfaces.js
+	The view follows the keyboard's outline and its cursor inside the free area, the part of the boards' pane that nothing
+	lies over (roadmap step 2.7; Views.free_area). Escape reaches here after Surfaces.js
 	has closed any open menu or the parts. busy() tells App when a drag or a gesture is in progress, so it waits to
 	bring a selection into view and hides the action bar until it ends.
 
@@ -637,7 +637,7 @@ class Editor {
 		if (!holes && only_jumpers) return refuse("The breadboard has no free holes for " + (copy.jumpers.length === 1 ? "it." : "them."));
 		// With the schematic out of sight, the copy goes beside the original there.
 		const everywhere = { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity };
-		const view = Views.shows("schematic") ? Board.visible(Views.free_area("schematic")) : everywhere;
+		const view = Views.shows("schematic") ? Board.visible(Views.free_area()) : everywhere;
 		const shift = Clipboard.landing(circuit, copy, view, this.pointer_grid() || this.#view_middle());
 		const joins = Clipboard.named_joins(circuit, copy);
 		let placed = false;
@@ -1829,12 +1829,12 @@ class Editor {
 
 	// The same for a box in grid squares.
 	static #follow_box(box) {
-		if (Views.shows("schematic") && Board.follow_box(box, Views.free_area("schematic"))) App.view_changed();
+		if (Views.shows("schematic") && Board.follow_box(box, Views.free_area())) App.view_changed();
 	}
 
 	// The grid point in the middle of the free area.
 	static #view_middle() {
-		return Board.middle(Views.free_area("schematic"));
+		return Board.middle(Views.free_area());
 	}
 
 	// The toast for a turn that would change a connection: Wiring.turn's joined, { kind, names }.
@@ -2077,8 +2077,8 @@ class Editor {
 		const on_board = target === document.body || target === this.#canvas || target === Bench.canvas;
 		// The keys that type a character may be set to work only while a board has the focus (Keys.js).
 		if (!Keys.allowed(key, target === this.#canvas || target === Bench.canvas)) return;
-		// A surface's button or the fold's summary that the keyboard reached takes Space as its own key, as Enter (roadmap step 2.9: an ⓘ is a disclosure's button); elsewhere Space runs or pauses. In a surface that the keyboard went into, the arrows scroll it.
-		const inside = target.closest && target.closest(".place") && target.matches(":focus-visible");
+		// A surface's button or the fold's summary that the keyboard reached takes Space as its own key, as Enter (roadmap step 2.9: an ⓘ is a disclosure's button); elsewhere Space runs or pauses. The footer's tabs take it too. In a surface that the keyboard went into, the arrows scroll it.
+		const inside = target.closest && target.closest(".place, .footer_bar") && target.matches(":focus-visible");
 		if (inside && ((key === ' ' && target.matches("button, summary")) || Keys.arrow(key))) return;
 		if (key === ' ') {
 			event.preventDefault();
@@ -2211,6 +2211,11 @@ class Editor {
 		// U runs on to the next step of the microcode, and I to the next instruction (roadmap step 7.5).
 		if (key === 'u' || key === 'i') {
 			if (!(event.repeat && App.clocks_run())) App.step_to(key === 'u' ? "microstep" : "instruction");
+			return;
+		}
+		// J closes the footer down to its tabs, and opens it at what it showed last (Footer.js).
+		if (key === 'j') {
+			if (!event.repeat) Footer.toggle();
 			return;
 		}
 		// B shows the next view, Shift + B takes the other of two into use (roadmap step 5.1).

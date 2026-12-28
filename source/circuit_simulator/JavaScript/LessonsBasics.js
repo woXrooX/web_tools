@@ -313,7 +313,7 @@ class LessonsBasics {
 					work: "1 / (6.283 · 100 µs) = 1592 Hz, which is 1.59 kHz.",
 					answer: "1.59 kHz",
 					check: ({ lab, given }) => Lessons.judge({ given: given, found: LessonsBasics.#response(lab).measure("high_cutoff"), within: 0.02, unit: "hertz", what: "The frequency at which OUT is 3 dB down" }),
-					learned: "Sweep, at the bottom, solves the circuit at each frequency: the curve is flat up to there and falls after it. A press on −3 dB, beside the plot, puts the cursor on it."
+					learned: "Sweep, at the bottom of the page, solves the circuit at each frequency: the curve is flat up to there and falls after it. A press on −3 dB, beside the plot, puts the cursor on it."
 				},
 				{
 					title: "Move it",

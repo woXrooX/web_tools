@@ -40,11 +40,13 @@ class Camera {
 	static max_zoom = 6;
 	static canvas = null;
 	static context = null;
-	// The canvas's left edge in the window and its size, in CSS pixels, and the device's pixels for each of them.
+	// The canvas's left edge in the boards' pane and its size, in CSS pixels, and the device's pixels for each of them.
 	static left = 0;
 	static width = 0;
 	static height = 0;
 	static ratio = 1;
+	// Where the canvas's upper left corner is in the window, for resize.
+	static corner = null;
 	static colors = {};
 	static fonts = { sans: "system-ui, sans-serif", mono: "ui-monospace, monospace" };
 	static background = Background.complete("dot_grid");
@@ -115,14 +117,24 @@ class Camera {
 		}
 	}
 
-	static resize() {
-		const rect = this.canvas.getBoundingClientRect();
+	// The canvas has another size or place. still: what it shows stays where it is in the window, as when a pane opens beside it, and not at its distance from the canvas's corner, as when the window has another size.
+	static resize(still = false) {
+		const { canvas, corner } = this;
+		const rect = canvas.getBoundingClientRect();
+		if (still && corner) {
+			this.view.x += corner.x - rect.left;
+			this.view.y += corner.y - rect.top;
+		}
+		this.corner = { x: rect.left, y: rect.top };
 		this.ratio = window.devicePixelRatio || 1;
-		this.left = rect.left;
+		this.left = canvas.offsetLeft;
 		this.width = rect.width;
 		this.height = rect.height;
-		this.canvas.width = Math.max(1, Math.round(rect.width * this.ratio));
-		this.canvas.height = Math.max(1, Math.round(rect.height * this.ratio));
+		const width = Math.max(1, Math.round(rect.width * this.ratio));
+		const height = Math.max(1, Math.round(rect.height * this.ratio));
+		// Setting a canvas's size empties it, even to the size it has.
+		if (canvas.width !== width) canvas.width = width;
+		if (canvas.height !== height) canvas.height = height;
 	}
 
 	static to_world(point) {

@@ -21,7 +21,7 @@ We build it one step at a time, in order. Each step is small enough to finish, t
 
 ### UI and UX
 
-- **Direct.** Place, wire, measure and adjust on the board itself. The board fills the window, and everything else opens from what it belongs to, in one fixed place (step 2.7).
+- **Direct.** Place, wire, measure and adjust on the board itself. The boards get all the room that the panes around them leave, and everything else opens from what it belongs to, in one fixed pane (step 2.7).
 - **Form follows function.** Every control and surface is there for a task and takes the shape of its content: the scope is wide because time runs across it, and a part's panel is a column of readings and values. Nothing is there for decoration.
 - **Live.** The circuit always runs. An edit shows its effect at once, and drawing never waits for the engine.
 - **Honest.** A part's model, level, valid range and source are one tap away. Errors name the parts involved, say why in plain words, and offer "Show".
@@ -74,7 +74,7 @@ Phase 2 · Editing that keeps up with you
 - [x] 2.4 Net names, power symbols and notes · 2026-12-07
 - [x] 2.5 Values as engineers write them · 2026-12-10
 - [x] 2.6 Adjust and measure while it runs · 2026-12-11
-- [x] 2.7 The board fills the window · 2026-12-13
+- [x] 2.7 The board fills the window · 2026-12-13, in panes since 2026-12-28
 - [x] 2.8 The hardware picker · 2026-12-13
 - [x] 2.9 Readings first in the panel · 2026-12-17
 - [x] 2.10 Format for AI · 2026-12-17
@@ -153,8 +153,8 @@ Phase 9 · Share, teach and scale
 ## Decisions the owner makes along the way
 
 - **2.6** Voltage colours on wires: whether a two-sided scale (negative and positive) may add colours beyond the core.css tokens. Decided 2026-12-11: yes, green above 0 V and red below, as two new core.css tokens (voltage_positive, voltage_negative), with ink_faint at 0 V.
-- **2.7** The layout. Decided 2026-12-11: a canvas-first layout for circuit_simulator only, as each tool may have its own. The board fills the window; surfaces open in fixed places, are never dragged and do not dock for now; the site bar goes; phones are supported.
-- **3.1** Whether the scope, and the instruments after it, may dock (push the board aside) instead of floating over it. Decided 2026-12-17: no, the scope keeps floating in the bottom place of step 2.7, with its normal and tall heights.
+- **2.7** The layout. Decided 2026-12-11: a canvas-first layout for circuit_simulator only, as each tool may have its own. The board fills the window; surfaces open in fixed places, are never dragged and do not dock for now; the site bar goes; phones are supported. Changed 2026-12-28: the page is split into panes, which keep the look of floating surfaces: a header; left, main and right; and a footer as wide as the page, where the scope, the debugger and the other tools of the circuit open. Its height is not dragged, at least for now.
+- **3.1** Whether the scope, and the instruments after it, may dock (push the board aside) instead of floating over it. Decided 2026-12-17: no, the scope keeps floating in the bottom place of step 2.7, with its normal and tall heights. Changed 2026-12-28: it opens in the footer (2.7), which takes its room from the boards.
 - **4.4** MOSFET gate capacitance: a charge-conserving model, or ngspice's Meyer model labeled as such. Decided 2026-12-22: charge-conserving (Ward and Dutton), its difference from ngspice stated in the tests.
 - **5.2** Physical colours on the breadboard (resistor bands, wire insulation): an exception to "no new interface colours". Decided 2026-12-22: yes, on physical objects only (bands, wire insulation, boards and part bodies); buttons, panels and text keep the interface's colours, and AGENTS.md records it.
 - **6.9** Which logic family comes first: 74LS (the reference computer's) or 74HC and 74HCT. Built 2026-12-23 with 74LS first, the option named first here; 74HC and 74HCT followed on 2026-12-28.
@@ -331,53 +331,53 @@ Invisible on its own, but every later step is faster and safer because of it.
 
 **Build**
 
-- The sidebar and the site bar go, and the board fills the window. The way back to web_tools moves into ⋯.
-- A few small controls are always there, each in a fixed place:
-  - top left: the circuit's name, which opens circuits and examples, then undo and redo;
-  - top middle: run or pause, reset, the time and the speed;
-  - top right: ⋯, with Open, Save, Paste, Validate, Clear, Keys and web_tools;
-  - left edge: the tools (Select, Pan, Wire, Probe, Measure, Note), and + to add parts;
-  - bottom right: zoom, Fit, Voltages, Current and the scope.
-- Everything else is a surface that opens from what it belongs to, in one fixed place for each window size (table below). Surfaces are never dragged. One surface per place: opening another in the same place replaces it, and no surface opens from another, as Apple's guidelines ask of popovers (https://developer.apple.com/design/human-interface-guidelines/popovers).
+- The sidebar and the site bar go. The way back to web_tools moves into ⋯.
+- The page is split into panes (since 2026-12-28; before, the board filled the window, and everything else floated over it): a header; left, main and right; and a footer as wide as the page. Each is a card with a gap around it. The boards are the main pane, and get all the room that the others leave.
+- Some controls are always there, each in a fixed place:
+  - the header: the circuit's name, which opens circuits and examples, with undo and redo; run or pause, reset, the time and the speed; which view shows (step 5.1); and ⋯, with Open, Save, Paste, Validate, Clear, Keys and web_tools;
+  - left: the tools (Select, Pan, Wire, Probe, Measure, Note), and + to add parts;
+  - over the boards, at their lower right: zoom, Fit, Voltages and Current;
+  - the footer: a tab for each tool of the circuit: Scope, Sweep, Debugger, Memory, Program, Microcode, Levels, Script, and Problems with how many there are.
+- Everything else is a surface that opens from what it belongs to, in one fixed pane for each window size (table below). Surfaces are never dragged. One surface per place: opening another in the same place replaces it, and no surface opens from another, as Apple's guidelines ask of popovers (https://developer.apple.com/design/human-interface-guidelines/popovers).
 - Transient surfaces (the library, the menus, the selection's panel) close with Escape, with a tap on empty board, or when the next surface takes their place. Sticky ones (the scope, the measurements) stay until closed, because they are watched while working. The status pill stays while there is something to report.
-- Nothing docks for now. The bottom place has two heights, normal and tall, switched by a button rather than dragged, so the scope has room. Step 3.1 decides whether it may dock (decided 2026-12-17: it floats).
+- A pane that opens takes its room from the boards, and what they show stays where it is in the window. The footer has one height for every tool and a taller one, switched by a button; it is not dragged.
 - An action bar above the selection: rotate, flip, copy and delete. For touch, it replaces the Copy button of the sidebar's footer (step 2.3).
-- The board knows what is covered. Fit, auto-pan and the board's own labels (the time, the voltage scale, the measurements) use only the free area between open surfaces. Selecting something under a surface pans the board just enough to show it.
-- Places follow the window's width, not the device. From 840 px wide (laptops, desktops, iPad landscape), each surface has the place the table gives it. Below 840 px (iPad portrait, phones), the left, right and bottom places become one bottom sheet with a tab for each open surface, and menus open as sheets. 840 px is where Google's window size classes put the line between medium and expanded (https://developer.android.com/develop/adaptive-apps/guides/use-window-size-classes).
+- The board knows what is covered. Fit, auto-pan and the board's own labels (the time, the voltage scale, the measurements) use only the area that nothing lies over. Selecting something that its own panel would cover pans the board just enough to show it.
+- Places follow the window's width, not the device. From 840 px wide (laptops, desktops, iPad landscape), each surface has the place the table gives it. Below 840 px (iPad portrait, phones) there is no room beside the boards: what opens left and right opens in the footer, with a tab of its own, and menus open over the footer. 840 px is where Google's window size classes put the line between medium and expanded (https://developer.android.com/develop/adaptive-apps/guides/use-window-size-classes).
 - Icons with words. The tools are icons alone, because they are used all the time and have keys; hover and long-press show each one's name and key. Everywhere else an icon has a label beside it, and actions that are hard to draw stay as words (Validate, Voltages). A label that appears only on hover fails on touch (Nielsen Norman Group, https://www.nngroup.com/articles/icon-usability/).
 - Nothing moves that is not physics. Surfaces appear at once, with no slide, fade, blur or bounce, and use the core.css tokens for surface, shadow and radius.
-- Keyboard and screen readers: opening a surface moves the focus into it, and Escape returns the focus to what opened it. Tab goes through the places in a fixed order: top left, the run controls, ⋯, the tools, then the open surfaces. Every surface is a labelled region.
+- Keyboard and screen readers: opening a surface moves the focus into it, and Escape returns the focus to what opened it. Tab goes through the page in a fixed order: the boards, the header, the status pill, the tools, the action bar, the view controls, what is open at the left and the right, then the footer's tabs and the tool under them. Every surface is a labelled region, or the panel of its tab.
 - Today's panels move as they are: the library and quick add into the left place, the selection's panel and the measure list into the right place, the scope into the bottom place, the simulation settings under the run controls, and the status box into the status pill. Steps 2.8 and 2.9 then rework the library and the panel.
 
 | Click or tap | Opens | From 840 px | Below 840 px | Closes |
 | --- | --- | --- | --- | --- |
-| + or `/` | The library and quick add, one picker from step 2.8 | Left, beside the tools | Bottom sheet | When a part is picked, or Escape |
-| A part, wire, probe or note | Its panel, and the action bar | Right | Sheet tab | When deselected |
-| Placing a probe, or the scope button | Scope | Bottom, full width | Sheet tab | Its close button |
-| Wires and parts, with the Measure tool | Readings on the board, and their list | Right | Sheet tab | Clear |
-| The circuit's name | Circuits and examples | Top left | Sheet | A choice, or Escape |
-| The time or the speed | Speed and simulation settings | Under the run controls | Sheet | A choice, or Escape |
-| ⋯ | Open, Save, Paste, Import a SPICE netlist (step 9.1), Share and export (step 9.4), Memory, Microcode and Program (step 7.3), Levels (step 7.6), Debugger (step 7.5), Script (step 9.2), Guided labs (step 9.5), Build a computer (step 7.4), Validate, Keys, Format for AI (step 2.10), Clear, web_tools | Top right | Sheet | A choice, or Escape |
-| The status pill | Errors, warnings and notices, with Show | Under the run controls | Sheet | Escape; the pill stays while there is something to report |
-| Sweep, or Show its I–V curve in a part's panel (step 3.3) | The DC sweep, the part's curve, or another analysis: a frequency response, noise, a run in time, a spectrum (steps 8.1 to 8.4), with its setup | Bottom, full width | Sheet tab | Its close button |
-| Measure it, in a block's panel (step 6.2) | The gate measurements and the timing tables | Bottom, full width | Sheet tab | Its close button |
-| Test it, in a block's panel (step 6.8) | The test vectors and what came out | Bottom, full width | Sheet tab | Its close button |
-| Memory in ⋯, or Open it in the panel of a part with a memory (step 7.3) | The memory's words, in a grid | Bottom, full width | Sheet tab | Its close button |
-| Microcode or Program in ⋯ (step 7.3) | The text and its table, or its words | Bottom, full width, always tall | Sheet tab | Its close button |
-| Build a computer in ⋯ (step 7.4) | The guided build, step by step | Left, beside the tools | Sheet tab | Its close button |
-| Debugger in ⋯, or in the message that a breakpoint shows (step 7.5) | Steps, breakpoints, what everything has now, and the trace | Bottom, full width, always tall | Sheet tab | Its close button |
-| Levels in ⋯ (step 7.6) | What each part of the open sheet runs as | Bottom, full width, always tall | Sheet tab | Its close button |
-| Script in ⋯ (step 9.2) | The circuit's script, and what it gives as it runs | Bottom, full width, always tall | Sheet tab | Its close button |
-| Explain it, in the panel of a part, a wire or a probe (step 9.5) | How the solver finds what is selected: its law, its equations and each iteration | Bottom, full width, always tall | Sheet tab | Its close button |
-| Guided labs in ⋯ or on the empty board, or a lab's own circuit as it opens (step 9.5) | The labs, how far each one came, and the lab of the open circuit, step by step | Left, beside the tools | Sheet tab | Its close button, or a circuit that is of no lab |
+| + or `/` | The library and quick add, one picker from step 2.8 | Left, beside the tools | Footer, with a tab, taller | When a part is picked, or Escape |
+| A part, wire, probe or note | Its panel, and the action bar | Right | Footer, with a tab | When deselected |
+| Placing a probe, or the tab Scope | Scope | Footer | Footer | Its tab again, the footer's ✕, or J |
+| Wires and parts, with the Measure tool | Readings on the board, and their list | Right | Footer, with a tab | Clear, with another tool |
+| The circuit's name | Circuits and examples | A menu under it | A menu over the footer | A choice, or Escape |
+| The time or the speed | Speed and simulation settings | A menu under it | A menu over the footer | A choice, or Escape |
+| ⋯ | Open, Save, Paste, Import a SPICE netlist (step 9.1), Share and export (step 9.4), Guided labs (step 9.5), Build a computer (step 7.4), Validate, Keys, Format for AI (step 2.10), Clear, web_tools | A menu under it | A menu over the footer | A choice, or Escape |
+| The status pill, over the boards, or the tab Problems | Errors, warnings and notices, with Show | Footer | Footer | Its tab again, the footer's ✕, or J; the pill stays while there is something to report |
+| The tab Sweep, or Show its I–V curve in a part's panel (step 3.3) | The DC sweep, the part's curve, or another analysis: a frequency response, noise, a run in time, a spectrum (steps 8.1 to 8.4), with its setup | Footer | Footer | As the scope |
+| Measure it, in a block's panel (step 6.2) | The gate measurements and the timing tables | Footer, with a tab from then on | The same | As the scope; the ✕ of the tab takes the tab away too |
+| Test it, in a block's panel (step 6.8) | The test vectors and what came out | Footer, with a tab from then on | The same | As Measure it |
+| The tab Memory, or Open it in the panel of a part with a memory (step 7.3) | The memory's words, in a grid | Footer | Footer | As the scope |
+| The tab Microcode or Program (step 7.3) | The text and its table, or its words | Footer | Footer | As the scope |
+| Build a computer in ⋯ (step 7.4) | The guided build, step by step | Left, beside the tools | Footer, with a tab | Its close button |
+| The tab Debugger, or the message that a breakpoint shows (step 7.5) | Steps, breakpoints, what everything has now, and the trace | Footer | Footer | As the scope |
+| The tab Levels (step 7.6) | What each part of the open sheet runs as | Footer | Footer | As the scope |
+| The tab Script (step 9.2) | The circuit's script, and what it gives as it runs | Footer | Footer | As the scope |
+| Explain it, in the panel of a part, a wire or a probe (step 9.5) | How the solver finds what is selected: its law, its equations and each iteration | Footer, with a tab from then on | The same | As Measure it |
+| Guided labs in ⋯ or on the empty board, or a lab's own circuit as it opens (step 9.5) | The labs, how far each one came, and the lab of the open circuit, step by step | Left, beside the tools | Footer, with a tab | Its close button, or a circuit that is of no lab |
 
-**Owner decisions.** Decided 2026-12-11: this layout is for circuit_simulator only, and infinite_canvas keeps its own; the site bar goes, for the board's sake; phones are supported; surfaces open in fixed places, are never dragged and do not dock for now. AGENTS.md asks every tool to start with the shared site bar, so the owner adds an exception there before this step is built. When it is built, the protocol's DECISIONS retires "layout and tooling follow infinite_canvas".
+**Owner decisions.** Decided 2026-12-11: this layout is for circuit_simulator only, and infinite_canvas keeps its own; the site bar goes, for the board's sake; phones are supported; surfaces open in fixed places, are never dragged and do not dock for now. AGENTS.md asks every tool to start with the shared site bar, so the owner adds an exception there before this step is built. When it is built, the protocol's DECISIONS retires "layout and tooling follow infinite_canvas". Changed by the owner on 2026-12-28: the page is split into panes, a header, left, main and right, and a footer as wide as the page, whose height is not dragged, at least for now.
 
 **Done when**
 
 - Every surface in the table opens from its trigger, in its place, and closes as the table says, at 1440 × 900, at 1280 × 720, on an iPad in landscape (1180 × 820) and portrait (820 × 1180), and on a 390 × 844 phone (browser tests).
 - Two surfaces never share a place, and after auto-pan no surface covers the selection or its action bar (tests at every size).
-- With the scope open, the board's free area is larger than at step 2.6 at every one of those sizes (measured).
+- With the scope open, the board's free area is larger than at step 2.6 at every one of those sizes (measured; with the panes of 2026-12-28 only on the phone, and the protocol's DECISIONS has the numbers).
 - Everything step 2.6 can do can still be done, by Pencil, finger, mouse or keyboard alone, at iPad portrait and phone widths.
 
 ### 2.8 The hardware picker
@@ -442,7 +442,7 @@ Invisible on its own, but every later step is faster and safer because of it.
 - Export the data as CSV (SI units, full precision) and the plot as PNG or SVG.
 - Traces draw the solver's accepted points joined by straight lines, and say so.
 
-**Owner decision.** Whether the scope may dock, pushing the board aside instead of floating over it, now that it holds cursors, measurements and a trigger. Until then it floats in the bottom place of step 2.7, with its tall height. Decided 2026-12-17: it keeps floating.
+**Owner decision.** Whether the scope may dock, pushing the board aside instead of floating over it, now that it holds cursors, measurements and a trigger. Until then it floats in the bottom place of step 2.7, with its tall height. Decided 2026-12-17: it keeps floating. Changed 2026-12-28: it opens in the footer of step 2.7, which takes its room from the boards.
 
 **Done when**
 

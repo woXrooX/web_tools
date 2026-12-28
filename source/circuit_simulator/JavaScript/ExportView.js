@@ -191,7 +191,7 @@ class ExportView {
 		body.append(this.#choice("Colours", [["screen", "As on the screen"], ["light", "Dark on white, for paper"]], choice.colors, (value) => choice.colors = value));
 		if (live) body.append(this.#choice("Readings", [["with", "What it reads now"], ["without", "None, as if it did not run"]], choice.readings ? "with" : "without", (value) => choice.readings = value === "with"));
 
-		const picture = Pictures.make(choice.view, picture_scene(choice.view, choice.readings && live), { light: choice.colors === "light", shown: shows && choice.area === "seen" ? { free: Views.free_area(choice.view) } : null });
+		const picture = Pictures.make(choice.view, picture_scene(choice.view, choice.readings && live), { light: choice.colors === "light", shown: shows && choice.area === "seen" ? { free: Views.free_area() } : null });
 		const svg = Pictures.svg(picture, name() + ", " + words.toLowerCase());
 		const file = new Blob([svg], { type: "image/svg+xml" });
 		const before = this.#preview;

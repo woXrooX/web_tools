@@ -152,7 +152,7 @@ class GuideView {
 		next.dataset.next = after || '';
 		next.textContent = after ? "Next: " + Blocks.library(Blocks.library_prefix + after).name : '';
 		if (placed && missing) said.textContent = (missing === 1 ? "1 connection is" : missing + " connections are") + " missing on the breadboards: the dashed " + (missing === 1 ? "line" : "lines") + ". Drag from one hole to another to lay a jumper, or add them all at once.";
-		else if (placed && !after && !missing) said.textContent = "Nothing is missing: the computer is whole. Run it, and its digits show what its program puts out. In ⋯ are its program and its microcode.";
+		else if (placed && !after && !missing) said.textContent = "Nothing is missing: the computer is whole. Run it, and its digits show what its program puts out. Program and Microcode, at the bottom, have the texts it runs from.";
 		else if (placed) said.textContent = "Nothing is missing on the breadboards. What comes from later modules floats until they are there, which the warning says; the test drives it itself.";
 		else if (follows) said.textContent = '';
 		else said.textContent = step === ids[0] ? "It opens a new circuit, with this module's parts on a breadboard." : "It opens a new circuit, with the modules before this one wired and its own parts in their holes.";

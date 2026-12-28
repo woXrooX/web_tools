@@ -3,8 +3,8 @@
 
 	Each board is one stop of Tab, a canvas that takes the keys itself (role application, WAI-ARIA 1.2): the focus takes its view into use, and goes along when another view takes its place. While nothing has the focus the keys work on the view in use too (Editor.js),
 	but a screen reader hands its keys on only from where the focus is.
-	F6 and Shift + F6 go round what is on the page, a stop for each part of it: the boards, the bars, the open surfaces and a message with a button. That is quicker than Tab, which goes through every control, and it works from a field too.
-	Into a panel: E, or Enter on what has nothing else to do (App.enter_panel). Back out of it: Escape. A field that is done, with Enter or Escape, gives the focus back to the board when it came from there, so the board's keys work on.
+	F6 and Shift + F6 go round what is on the page, a stop for each part of it: the boards, the header and the other bars, the open surfaces, the footer's tabs before the tool that is open under them, and a message with a button. That is quicker than Tab, which goes through every control, and it works from a field too.
+	Into a panel: E, or Enter on what has nothing else to do (App.enter_panel). Back out of it, and from the footer's tabs: Escape. A field that is done, with Enter or Escape, gives the focus back to the board when it came from there, so the board's keys work on.
 	A ring shows on a board only when Tab or F6 brought the focus there: after a press nobody needs to be told where it is. The first time, what the boards' keys are is said too (Narrator.js). As the board's description (aria-describedby) Orca 46 would leave it out, as it does for every application.
 
 	Whether the single keys work everywhere, or only while a board has the focus (Keys.js says why), is a switch in the keys and gestures sheet, kept in this browser.
@@ -16,8 +16,9 @@ class Focus {
 
 	// The canvases of the schematic and of the breadboard.
 	static #boards = [];
-	// The bars that are always there, and the message with its button, in the order in which F6 goes through them.
+	// The bars that are always there, the row of the footer's tabs, and the message with its button.
 	static #bars = [];
+	static #footer = null;
 	static #toast = null;
 	// Whether the focus came to where it is by way of a board, or by Tab or F6; whether Tab or F6 moved it last; and whether a key was what was pressed last at all.
 	static #came = false;
@@ -32,10 +33,11 @@ class Focus {
 
 	/////////// APIs
 
-	// boards: [the schematic's canvas, the breadboard's]; bars: elements; toast: the message; keys: the element that has what the boards' keys are; anywhere: the switch for the single keys, a checkbox, or null where there is none.
-	static start({ boards, bars, toast, keys, anywhere }) {
+	// boards: [the schematic's canvas, the breadboard's]; bars: elements, in the order in which F6 goes through them; footer: the row of tabs; toast: the message; keys: the element that has what the boards' keys are; anywhere: the switch for the single keys, a checkbox, or null where there is none.
+	static start({ boards, bars, footer, toast, keys, anywhere }) {
 		this.#boards = boards;
 		this.#bars = bars;
+		this.#footer = footer;
 		this.#toast = toast;
 		for (const board of boards) {
 			board.addEventListener("focus", () => {
@@ -96,30 +98,34 @@ class Focus {
 		this.board();
 	}
 
-	// F6: the next part of the page, or with direction -1 the one before. In each, the focus goes to its first control, or in a surface to the surface itself, whose name is then read.
+	// F6: the next part of the page, or with direction -1 the one before. In each, the focus goes to its first control, in the footer's tabs to the one in front, or in a surface to the surface itself, whose name is then read.
 	static next(direction) {
 		const stops = [];
 		for (const board of this.#boards)
 			if (this.#shows(board)) stops.push({ holds: board, go: () => board.focus({ preventScroll: true }) });
-		for (const bar of this.#bars) {
-			const control = this.#shows(bar) ? this.#first(bar) : null;
-			if (control) stops.push({ holds: bar, go: () => control.focus({ preventScroll: true }) });
+		for (const bar of this.#bars) this.#add(stops, bar);
+		// Of what is open in the footer only the one that shows is a stop: the tabs, before it, lead to the others.
+		let under = null;
+		for (const { id, element, footer } of Surfaces.listed()) {
+			const stop = { holds: element, go: () => Surfaces.focus(id) };
+			if (!footer) stops.push(stop);
+			else if (Surfaces.shown(id)) under = stop;
 		}
-		for (const { id, element } of Surfaces.listed()) stops.push({ holds: element, id: id, go: () => Surfaces.focus(id) });
-		const button = this.#shows(this.#toast) ? this.#first(this.#toast) : null;
-		if (button) stops.push({ holds: this.#toast, go: () => button.focus({ preventScroll: true }) });
+		this.#add(stops, this.#footer);
+		if (under) stops.push(under);
+		this.#add(stops, this.#toast);
 		let at = -1;
 		for (let index = 0; index < stops.length; index++)
-			if (stops[index].holds.contains(document.activeElement) && (!stops[index].id || Surfaces.shown(stops[index].id))) at = index;
+			if (stops[index].holds.contains(document.activeElement)) at = index;
 		// From nowhere, the board in use comes first.
 		if (at < 0) this.board();
 		else stops[(at + direction + stops.length) % stops.length].go();
 	}
 
-	// Escape in a panel that the keyboard went into: the focus goes back to the board, and the panel stays. Whether it did.
+	// Escape in a panel that the keyboard went into, or on the footer's tabs: the focus goes back to the board, and the panel stays. Whether it did.
 	static back() {
 		const active = document.activeElement;
-		if (!this.#came || !active || !active.closest(".place")) return false;
+		if (!this.#came || !active || !(active.closest(".place") || this.#footer.contains(active))) return false;
 		this.board();
 		return true;
 	}
@@ -140,10 +146,16 @@ class Focus {
 		return element.getClientRects().length > 0;
 	}
 
-	// The first control in an element that can take the focus, or null.
+	// A bar as one of F6's stops, when it has a control that can take the focus.
+	static #add(stops, bar) {
+		const control = this.#shows(bar) ? this.#first(bar) : null;
+		if (control) stops.push({ holds: bar, go: () => control.focus({ preventScroll: true }) });
+	}
+
+	// The first control in an element that Tab goes to, or null: of the footer's tabs the one in front.
 	static #first(element) {
 		for (const control of element.querySelectorAll("button, input, select, a[href]"))
-			if (!control.disabled && this.#shows(control)) return control;
+			if (!control.disabled && control.tabIndex >= 0 && this.#shows(control)) return control;
 		return null;
 	}
 

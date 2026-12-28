@@ -249,7 +249,7 @@ class LessonsLogic {
 					title: "What it will show",
 					text: [
 						"This computer has eight bits and 16 words of memory. Each block is a module, made of chips, and those of gates and flip-flops: double-tap one to look inside.",
-						"Its program stands below, and is in ⋯, Program. Read it. What does the display at the right show once the computer stops?"
+						"Its program stands below, and in Program, at the bottom of the page. Read it. What does the display at the right show once the computer stops?"
 					],
 					ask: { label: "The number on the display", unit: "none" },
 					hint: "LDA loads the register A from an address, ADD adds what is at an address to it, and OUT shows it.",
@@ -428,7 +428,7 @@ class LessonsLogic {
 		const problem = Computer.write(written, "program");
 		if (problem) return { passed: false, text: "The program has a mistake. " + problem };
 		const [held, wanted] = [Memories.held_together(lab.project, memory), Memories.held_together(written, memory)];
-		if (text.trim() && String(held.values) !== String(wanted.values)) return { passed: false, text: "The memory does not hold this text yet: press Write into memory, in ⋯, Program." };
+		if (text.trim() && String(held.values) !== String(wanted.values)) return { passed: false, text: "The memory does not hold this text yet: press Write into memory, in Program, at the bottom of the page." };
 		return null;
 	}
 }

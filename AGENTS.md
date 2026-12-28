@@ -110,6 +110,6 @@ Tools that have a protocol block:
 
 - `favicon_generator` was renamed to `favicon_and_OGP`. This is the one allowed exception to the no-rename rule; the old URL is handled by the owner.
 - `circuit_simulator` may be split into several files, such as `source/circuit_simulator/JavaScript/Engine.js`. Every file of the tool stays inside `source/circuit_simulator/`; shared repo files (`core.css`, `Scripts/Backgrounds/Background.js`, `SVG/`) stay shared. This is the one allowed exception to the one-file rule.
-- `circuit_simulator` has no site bar, so its board can fill the window (its roadmap step 2.7); its ⋯ menu links back to web_tools.
+- `circuit_simulator` has no site bar, so its panes have the whole window (its roadmap step 2.7); its ⋯ menu links back to web_tools.
 - `circuit_simulator` draws the physical objects on its breadboard in their real colors: resistor bands, wire insulation, boards and part bodies (its roadmap step 5.2, decided 2026-12-22). They show a thing as it is, like an LED's glow, and are not the interface: buttons, panels and text keep the `core.css` tokens and the single accent.
 - All SVGs moved out of the tools into `SVG/` on 2026-12-26, so that each drawing exists once and every tool can use it. The price is that pages opened from disk have no icons.

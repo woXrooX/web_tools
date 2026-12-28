@@ -657,7 +657,7 @@ function tests(lookup) {
 					[null, "as drawn", "Chips' energy: 40 chips draw 846 mA at 5 V, whatever happens, by the typical supply current in their datasheets. That is 4.23 W."],
 					["gate", "as gates", memories_draw + " Not in it: 541 gates. Nothing here says what they take."],
 					["switch", "as switches", "Switching energy: what the supply gives for each edge. Of 5,240 transistors (BS170 and BS250), by the charge of their capacitances and what an inverter of these took in the analog engine at the same slope and load. " + memories_draw],
-					["behavior", "from its behavior", "What an instruction takes is not known: nothing here says it for 9 blocks. As switches (⋯, Levels) they are transistors, for which it is known."]
+					["behavior", "from its behavior", "What an instruction takes is not known: nothing here says it for 9 blocks. As switches (Levels, at the bottom) they are transistors, for which it is known."]
 				]) {
 					const document = computers.blocks("add", level);
 					const { words, amperes } = told(document);
@@ -668,7 +668,7 @@ function tests(lookup) {
 				for (const part of joined([["logic_input", {}, ["IN"]], ["logic_not", {}, ["IN", "OUT"]]]).parts) both.parts.push(part);
 				// What the text of a 74HCT chip states is its current at rest, at 5.5 V, 2 µA for this one: said, and in no sum.
 				const { words: at_rest, amperes: none } = told(drawn("library:74hct04", 5, [{ nets: { "1A": "in", "1Y": "out" }, level: "behavior" }], { in: 0 }));
-				checks.push(same("A 74HCT04", at_rest, "What an instruction takes is not known: nothing here says it for 1 CMOS chip. As switches (⋯, Levels) they are transistors, for which it is known. While nothing changes the CMOS chip draws 1.8 µA at the most, by its datasheet; what a CMOS chip takes is what it switches."));
+				checks.push(same("A 74HCT04", at_rest, "What an instruction takes is not known: nothing here says it for 1 CMOS chip. As switches (Levels, at the bottom) they are transistors, for which it is known. While nothing changes the CMOS chip draws 1.8 µA at the most, by its datasheet; what a CMOS chip takes is what it switches."));
 				checks.push(same("and its current in the chips' sum", String(none), '0'));
 				checks.push(same("A block with timing tables, and a gate", told(both).words, "Switching energy: what the supply gives for each edge. Of 1 block, by the timing tables of each. Not in it: 1 gate. Nothing here says what they take."));
 				return checks;

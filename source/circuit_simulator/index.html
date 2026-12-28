@@ -20,23 +20,80 @@
 		height: 100%;
 	}
 
-	body {
-		overflow: hidden;
-		overscroll-behavior: none;
-	}
-
 	[hidden] {
 		display: none !important;
 	}
 
-	/* ---------- the board fills the window (roadmap step 2.7) ---------- */
+	/* ---------- the panes: header, left, main, right and footer (the owner's layout, 2026-12-28; Surfaces.js, Footer.js) ---------- */
 
-	/* The background is painted on the board canvas (Background.js); this color only shows before the first paint. */
-	.viewport {
+	/*
+		Each pane is a card with a gap around it. The header; under it the tools and what opens beside them (left), the boards (main) and what is selected (right); then the footer, a row of tabs with the tool that is open under it.
+		A pane that is not there takes no room: each has the gap to the next as its own margin. --edge is around all of them, and --tool how high what is open in the footer is, one height for all of it.
+	*/
+	body {
+		--edge: 12px;
+		--pane_gap: 8px;
+		--tool: calc(clamp(min(240px, 50%), 36%, 420px) - 44px);
 		position: fixed;
 		inset: 0;
+		display: grid;
+		grid-template-areas:
+			"header header header header"
+			"tools left main right"
+			"tabs tabs tabs tabs"
+			"tool tool tool tool";
+		grid-template-columns: auto auto minmax(0, 1fr) auto;
+		grid-template-rows: auto minmax(0, 1fr) auto auto;
+		padding: var(--edge);
 		overflow: hidden;
+		overscroll-behavior: none;
+	}
+
+	body.narrow {
+		--tool: calc(clamp(min(260px, 50%), 36%, 420px) - 44px);
+	}
+
+	body.footer_open {
+		grid-template-rows: auto minmax(0, 1fr) auto var(--tool);
+	}
+
+	/* The taller footer leaves the boards 260px, for the numbers of what is selected beside them: 88px are the header and the tabs. */
+	body.footer_tall {
+		--tool: max(54% - 44px, min(72% - 44px, 100% - 88px - 2 * var(--pane_gap) - 260px));
+	}
+
+	body.narrow.footer_tall {
+		--tool: calc(72% - 44px);
+	}
+
+	/* A small window has its room for what is in the panes. */
+	body.compact {
+		--edge: 6px;
+		--pane_gap: 6px;
+	}
+
+	@media (max-height: 520px) {
+		body {
+			--edge: 6px;
+			--pane_gap: 6px;
+		}
+
+		body.footer_tall {
+			--tool: calc(72% - 44px);
+		}
+	}
+
+	/* The boards. Their background is painted on the canvas (Background.js); this color only shows before the first paint. */
+	.viewport {
+		grid-area: main;
+		position: relative;
+		z-index: 0;
+		min-width: 0;
+		min-height: 0;
+		overflow: hidden;
+		border-radius: var(--radius);
 		background-color: var(--well);
+		box-shadow: var(--shadow);
 		touch-action: none;
 		-webkit-user-select: none;
 		user-select: none;
@@ -84,7 +141,7 @@
 		opacity: 1;
 	}
 
-	/* The circuit's two views (roadmap step 5.1, Views.js): one fills the window, or the two share it at --middle, with a line between them and one along the top of the one in use. */
+	/* The circuit's two views (roadmap step 5.1, Views.js): one fills the pane, or the two share it at --middle, with a line between them and one along the top of the one in use. */
 	.viewport[data-shown="schematic"] #bench,
 	.viewport[data-shown="breadboard"] #board {
 		display: none;
@@ -135,7 +192,7 @@
 		fill: currentColor;
 	}
 
-	/* ---------- controls that are always there: small pills over the board, each in a fixed place ---------- */
+	/* ---------- controls that are always there, each in a fixed place ---------- */
 
 	.pill {
 		display: flex;
@@ -194,18 +251,26 @@
 		background: transparent;
 	}
 
-	/* The top: the circuit (left), the run controls with the status pill under them (middle), the menu (right). */
+	/* The header: the circuit (left), the run controls (middle), which view shows and the menu (right). */
 	.top_bar {
-		position: fixed;
-		top: 12px;
-		right: 12px;
-		left: 12px;
+		grid-area: header;
 		z-index: 6;
 		display: grid;
-		grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-		align-items: start;
+		grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr);
+		align-items: center;
 		gap: 8px;
-		pointer-events: none;
+		min-width: 0;
+		margin-bottom: var(--pane_gap);
+		border-radius: var(--radius);
+		background: var(--surface);
+		box-shadow: var(--shadow);
+	}
+
+	/* What stands in a pane has the pane's ground. */
+	.top_bar .pill,
+	.side_bar .pill {
+		background: none;
+		box-shadow: none;
 	}
 
 	.circuit_pill {
@@ -234,14 +299,6 @@
 		white-space: nowrap;
 	}
 
-	.run_stack {
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		gap: 6px;
-		min-width: 0;
-	}
-
 	/* Its room: at least its longest text's so far, --letters of them (App.js, #keep_time_room), with what stands beside a text, and at most --most. */
 	.run_pill .time_button {
 		--most: 440px;
@@ -263,13 +320,39 @@
 		pointer-events: none;
 	}
 
-	.menu_pill {
+	.top_end {
+		display: flex;
 		justify-self: end;
 	}
 
-	/* Errors, warnings and notes, counted; a tap lists them under the run controls. */
+	/* What lies over the boards at their top: the way up from an open block at the left, and in the middle what there is to report; below 840 px that is over it. */
+	.over_boards {
+		grid-area: main;
+		align-self: start;
+		z-index: 4;
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+		align-items: start;
+		gap: 0 8px;
+		min-width: 0;
+		padding: 0 8px;
+		pointer-events: none;
+	}
+
+	.over_boards > * {
+		grid-row: 1;
+		margin-top: 8px;
+		pointer-events: auto;
+	}
+
+	body.narrow .over_boards {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	/* Errors, warnings and notes, counted; a tap lists them in the footer. */
 	.status_pill {
 		display: inline-flex;
+		grid-column: 2;
 		align-items: center;
 		gap: 6px;
 		height: 28px;
@@ -279,8 +362,13 @@
 		box-shadow: var(--shadow);
 		color: var(--ink_soft);
 		font-size: 12px;
-		pointer-events: auto;
+		white-space: nowrap;
 		touch-action: manipulation;
+	}
+
+	body.narrow .status_pill {
+		grid-column: 1;
+		justify-self: center;
 	}
 
 	.status_pill.error {
@@ -293,13 +381,11 @@
 		color: var(--warn);
 	}
 
-	/* Under the circuit's name while a block is open: the way back up to the circuit; Surfaces.js places it. */
+	/* While a block is open: the way back up to the circuit. */
 	.sheet_path {
-		position: fixed;
-		top: 64px;
-		left: 68px;
-		z-index: 5;
-		max-width: calc(50% - 200px);
+		grid-column: 1;
+		justify-self: start;
+		max-width: 100%;
 		padding-right: 12px;
 		overflow: hidden;
 		color: var(--ink_soft);
@@ -333,7 +419,7 @@
 	}
 
 	body.narrow .sheet_path {
-		max-width: calc(100% - 80px);
+		grid-row: 2;
 	}
 
 	/* A phone shows the open block and the way up; the sheets between are one step up each. */
@@ -341,23 +427,32 @@
 		display: none;
 	}
 
-	/* Down the left edge: the tools, and under them which view shows, icons alone: hover, focus or a long press names them (Surfaces.js). */
+	/* Down the left edge: the tools, icons alone: hover, focus or a long press names them (Surfaces.js). Where the footer leaves too little height for all of them they scroll. */
 	.side_bar {
-		position: fixed;
-		top: 64px;
-		left: 12px;
-		z-index: 6;
-		display: flex;
-		flex-direction: column;
-		gap: 8px;
+		grid-area: tools;
+		z-index: 5;
 		width: 48px;
-		pointer-events: none;
+		min-height: 0;
+		margin-right: var(--pane_gap);
+		border-radius: var(--radius);
+		background: var(--surface);
+		box-shadow: var(--shadow);
 	}
 
-	.tool_bar,
-	.view_switch {
+	.tool_bar {
 		flex-direction: column;
-		height: auto;
+		height: 100%;
+		overflow: hidden auto;
+		scrollbar-width: none;
+	}
+
+	.tool_bar > * {
+		flex: none;
+	}
+
+	.tool_bar::-webkit-scrollbar,
+	.footer_tabs::-webkit-scrollbar {
+		display: none;
 	}
 
 	.side_bar button {
@@ -376,17 +471,13 @@
 		display: none;
 	}
 
-	/* A window with no room under the tools, as a phone held sideways: a row at the bottom left of the free area. */
-	body.short .view_switch {
+	/* A phone's header has no room for the views: they are over the boards, at their lower left, above the view controls. */
+	body.compact .view_switch {
 		position: fixed;
-		bottom: calc(var(--free_bottom, 0px) + 12px);
-		left: var(--free_left, 68px);
-		flex-direction: row;
-	}
-
-	/* On a phone the view controls are there: the row goes above them. */
-	body.short.compact .view_switch {
-		bottom: calc(var(--free_bottom, 0px) + 64px);
+		bottom: calc(var(--main_bottom, 0px) + 60px);
+		left: calc(var(--main_left, 0px) + 8px);
+		background: var(--surface);
+		box-shadow: var(--shadow);
 	}
 
 	.tool_grid {
@@ -401,12 +492,12 @@
 		margin-bottom: 4px;
 	}
 
-	/* Zoom, Fit, Voltages, Current and the scope, at the bottom right, over the bottom place or the sheet. */
+	/* Zoom, Fit, Voltages and Current, over the boards at their lower right. */
 	.view_pill {
-		position: fixed;
-		right: 12px;
-		bottom: 12px;
-		z-index: 6;
+		grid-area: main;
+		place-self: end;
+		z-index: 4;
+		margin: 8px;
 	}
 
 	#zoom_label {
@@ -433,21 +524,56 @@
 	/* ---------- surfaces: everything else, opened from what it belongs to (Surfaces.js) ---------- */
 
 	.place {
-		position: fixed;
-		z-index: 5;
 		display: flex;
 		flex-direction: column;
+		min-width: 0;
+		min-height: 0;
 		overflow: hidden;
 		border-radius: var(--radius);
 		background: var(--surface);
-		box-shadow: var(--shadow_deep);
+		box-shadow: var(--shadow);
 	}
 
-	/* Menus come and go over the rest. */
+	#place_left {
+		grid-area: left;
+		margin-right: var(--pane_gap);
+	}
+
+	#place_right {
+		grid-area: right;
+		margin-left: var(--pane_gap);
+	}
+
+	#place_bottom {
+		grid-area: tool;
+	}
+
+	/* Menus come and go over the panes, under what they open from. */
 	#place_top_left,
 	#place_top_right,
 	#place_under_run {
-		z-index: 8;
+		position: fixed;
+		top: calc(var(--edge) + 44px + var(--pane_gap));
+		z-index: 9;
+		max-height: calc(100% - 44px - var(--pane_gap) - 2 * var(--edge));
+		box-shadow: var(--shadow_deep);
+	}
+
+	#place_top_left {
+		left: var(--edge);
+		width: 300px;
+	}
+
+	#place_top_right {
+		right: var(--edge);
+		width: 260px;
+	}
+
+	#place_under_run {
+		right: 0;
+		left: 0;
+		width: 340px;
+		margin: 0 auto;
 	}
 
 	.surface_head {
@@ -501,53 +627,259 @@
 		outline: none;
 	}
 
-	/* Below 840 px: left, right and bottom are tabs of one bottom sheet; the menus open as a sheet over it. */
-	body.narrow .place {
-		border-radius: var(--radius) var(--radius) 0 0;
-	}
-
+	/* Below 840 px there are no panes beside the boards: what opens there is in the footer too, one at a time, and the menus open over it, from the lower edge. */
 	body.narrow .place.behind {
 		display: none;
 	}
 
-	/* A tall sheet comes over the tools, below the menus: what it holds is what the person is working with. */
 	body.narrow #place_left,
-	body.narrow #place_right,
-	body.narrow #place_bottom,
-	body.narrow .sheet_tabs {
-		z-index: 7;
+	body.narrow #place_right {
+		grid-area: tool;
+		margin: 0;
 	}
 
-	.sheet_tabs {
-		position: fixed;
-		right: 0;
-		left: 0;
-		z-index: 5;
+	body.narrow #place_top_left,
+	body.narrow #place_top_right,
+	body.narrow #place_under_run {
+		top: auto;
+		right: var(--edge);
+		bottom: var(--edge);
+		left: var(--edge);
+		width: auto;
+		max-height: 75%;
+	}
+
+	/* ---------- the footer's row of tabs (Footer.js) ---------- */
+
+	.footer_bar {
+		grid-area: tabs;
 		display: flex;
-		gap: 2px;
-		height: 40px;
-		padding: 4px 8px 0;
-		overflow-x: auto;
-		border-radius: var(--radius) var(--radius) 0 0;
+		align-items: center;
+		gap: 4px;
+		min-width: 0;
+		height: 44px;
+		margin-top: var(--pane_gap);
+		padding: 4px;
+		border-radius: var(--radius);
 		background: var(--surface);
-		box-shadow: var(--shadow_deep);
+		box-shadow: var(--shadow);
+		-webkit-user-select: none;
+		user-select: none;
+		-webkit-touch-callout: none;
 	}
 
-	.sheet_tabs button {
+	.footer_tabs {
+		display: flex;
+		flex: 1 1 auto;
+		align-items: center;
+		gap: 2px;
+		min-width: 0;
+		overflow-x: auto;
+		scrollbar-width: none;
+	}
+
+	.footer_bar button {
+		display: inline-flex;
 		flex: none;
-		max-width: 180px;
+		align-items: center;
+		justify-content: center;
+		gap: 6px;
 		height: 36px;
-		padding: 0 12px;
-		overflow: hidden;
+		padding: 0 10px;
 		background: transparent;
-		font-size: 12.5px;
-		text-overflow: ellipsis;
+		color: var(--ink_soft);
+		font-size: 13px;
 		white-space: nowrap;
+		touch-action: manipulation;
 	}
 
-	.sheet_tabs button[aria-selected="true"] {
+	.footer_bar button:hover {
+		background: var(--raised);
+		color: var(--ink);
+	}
+
+	.footer_bar button:focus-visible {
+		outline-offset: -2px;
+	}
+
+	.footer_tabs button[aria-selected="true"] {
 		background: var(--accent_wash);
 		color: var(--ink);
+	}
+
+	.footer_bar button.icon {
+		width: 36px;
+		padding: 0;
+	}
+
+	.footer_tabs .name {
+		max-width: 200px;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	/* How many problems there are, in the colour of the worst. */
+	.footer_tabs .count {
+		min-width: 18px;
+		padding: 0 5px;
+		border-radius: 9px;
+		background: var(--raised);
+		color: var(--ink);
+		font-size: 11px;
+		line-height: 18px;
+		text-align: center;
+	}
+
+	.footer_tabs .count.warning {
+		color: var(--warn);
+	}
+
+	.footer_tabs .count.error {
+		color: var(--danger);
+	}
+
+	/* What is there only for a while has a ✕ in its tab. */
+	.footer_tabs .away {
+		display: inline-flex;
+		margin: 0 -8px 0 -4px;
+		padding: 8px 6px;
+		color: var(--ink_soft);
+	}
+
+	.footer_tabs .away .glyph {
+		width: 14px;
+		height: 14px;
+	}
+
+	.footer_tabs .away:hover {
+		color: var(--ink);
+	}
+
+	.footer_rule {
+		flex: none;
+		width: 1px;
+		height: 20px;
+		margin: 0 4px;
+		background: var(--line_strong);
+	}
+
+	.footer_ends {
+		display: none;
+		flex: none;
+		gap: 2px;
+	}
+
+	body.footer_open .footer_ends {
+		display: flex;
+	}
+
+	/* What scrolls and does not all fit fades at the side where there is more of it (Surfaces.fade). */
+	.footer_tabs.more_after {
+		mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+	}
+
+	.footer_tabs.more_before {
+		mask-image: linear-gradient(to left, #000 calc(100% - 32px), transparent);
+	}
+
+	.footer_tabs.more_before.more_after {
+		mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent);
+	}
+
+	.tool_bar.more_after {
+		mask-image: linear-gradient(to bottom, #000 calc(100% - 32px), transparent);
+	}
+
+	.tool_bar.more_before {
+		mask-image: linear-gradient(to top, #000 calc(100% - 32px), transparent);
+	}
+
+	.tool_bar.more_before.more_after {
+		mask-image: linear-gradient(to bottom, transparent, #000 32px, #000 calc(100% - 32px), transparent);
+	}
+
+	/* Open, the row and the tool under it are one card. */
+	body.footer_open:not(.viewing) .footer_bar {
+		border-bottom: 1px solid var(--line);
+		border-radius: var(--radius) var(--radius) 0 0;
+	}
+
+	body:not(.viewing) #place_bottom,
+	body.narrow:not(.viewing) #place_left,
+	body.narrow:not(.viewing) #place_right {
+		z-index: 1;
+		border-radius: 0 0 var(--radius) var(--radius);
+	}
+
+	/* A surface there has its name in its tab, and its title for a screen reader alone (Surfaces.js). */
+	.surface_head.unseen button {
+		display: none;
+	}
+
+	body:not(.viewing) #place_bottom .surface_body {
+		padding-top: 8px;
+	}
+
+	/* The problems: a row for each, as wide as the footer: what it is, what it says, and what can be done. */
+	#place_bottom .status_list {
+		gap: 4px;
+	}
+
+	#place_bottom .status {
+		display: grid;
+		grid-template-columns: 180px minmax(0, 1fr) fit-content(40%);
+		gap: 0 16px;
+		padding: 7px 12px;
+		font-size: 12.5px;
+	}
+
+	#place_bottom .status strong {
+		font-size: 12.5px;
+	}
+
+	#place_bottom .status p {
+		grid-column: 2;
+		margin: 0;
+	}
+
+	/* What can be done, beside the words, however many lines they have. What a finger can hit is more than the words of a link: it reaches to the row's edges. */
+	#place_bottom .status_actions {
+		display: flex;
+		flex-wrap: wrap;
+		grid-row: 1 / span 4;
+		grid-column: 3;
+		place-content: start end;
+		margin: -7px -8px;
+	}
+
+	#place_bottom .status_actions button {
+		flex: 0 1 auto;
+		margin: 0;
+		padding: 9px 8px;
+		white-space: normal;
+	}
+
+	/* There it is beside the title, or under it where the names are long. */
+	body.narrow #place_bottom .status {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: space-between;
+	}
+
+	body.narrow #place_bottom .status_actions {
+		place-content: start;
+		order: 1;
+	}
+
+	body.narrow #place_bottom .status p {
+		order: 2;
+		width: 100%;
+	}
+
+	.no_problems {
+		margin: 4px 6px;
+		color: var(--ink_soft);
+		font-size: 12.5px;
 	}
 
 	/* Below 840 px, Run and Reset are icons (their hints name them) and the time takes less room. */
@@ -589,7 +921,14 @@
 	body.compact .top_bar {
 		display: flex;
 		justify-content: space-between;
-		gap: 6px;
+		gap: 0;
+	}
+
+	/* Beside a wide pane the view controls leave out what a pinch, the wheel or + and − do. */
+	body.tight #zoom_out,
+	body.tight #zoom_label,
+	body.tight #zoom_in {
+		display: none;
 	}
 
 	body.compact .run_pill .time_button {
@@ -608,12 +947,6 @@
 
 	body.compact .top_bar > .pill {
 		flex: none;
-	}
-
-	/* On one line, wider than the run controls when it must be, without pushing them. */
-	body.compact .status_pill {
-		margin: 0 -60px;
-		white-space: nowrap;
 	}
 
 	/* ---------- a surface's content ---------- */
@@ -1015,7 +1348,7 @@
 		font-family: var(--mono);
 	}
 
-	/* Below 840 px, in the sheet: the categories a row over the tiles, and a chosen part's details in their place, with a way back. */
+	/* Below 840 px, in the footer: the categories a row over the tiles, and a chosen part's details in their place, with a way back. */
 	body.narrow .picker_main {
 		display: flex;
 		flex-direction: column;
@@ -1727,7 +2060,7 @@
 		width: 76px;
 	}
 
-	/* Below 840 px the scope is a tab of the bottom sheet: the plot on top, what reads it under it, all of it scrolling. */
+	/* Below 840 px the footer has no room for two columns: the plot on top, what reads it under it, all of it scrolling. */
 	body.narrow .scope_main {
 		flex-direction: column;
 		overflow: auto;
@@ -2041,7 +2374,7 @@
 		border-bottom: 1px solid var(--danger);
 	}
 
-	/* Below 840 px the sweep is a tab of the bottom sheet: the plot first, then its traces and what it reads, then the setup, all of it scrolling. */
+	/* Below 840 px, as the scope: the plot first, then its traces and what it reads, then the setup, all of it scrolling. */
 	body.narrow .sweep_box {
 		flex-direction: column;
 		overflow: auto;
@@ -2321,7 +2654,7 @@
 		flex-wrap: wrap;
 	}
 
-	/* In the sheet, what there is to do comes before what there is to read. */
+	/* Below 840 px, what there is to do comes before what there is to read. */
 	body.narrow .guide_pick {
 		order: -3;
 	}
@@ -2755,7 +3088,7 @@
 		}
 	}
 
-	/* In the sheet everything stands in one column, which scrolls as a whole. */
+	/* Below 840 px everything stands in one column, which scrolls as a whole. */
 	body.narrow .explain_box {
 		display: flex;
 		flex-direction: column;
@@ -3270,7 +3603,7 @@
 		color: var(--ink);
 	}
 
-	/* In the sheet, what sets them all and the times come before the rows. */
+	/* Below 840 px, what sets them all and the times come before the rows. */
 	body.narrow .levels_box .sweep_setup {
 		order: 0;
 	}
@@ -3513,7 +3846,7 @@
 		line-height: 1.5;
 	}
 
-	/* In the sheet two columns over what happened, and on a phone one: the steps, what there is now, what happened, and last the breakpoints. */
+	/* Below 840 px two columns over what happened, and on a phone one: the steps, what there is now, what happened, and last the breakpoints. */
 	body.narrow .debugger_box {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -3551,10 +3884,15 @@
 
 	/* Rotate, flip (on the breadboard, turn around and take off), copy and delete, just above the selection (or below it at the top of the board). */
 	.action_bar {
-		position: fixed;
-		z-index: 4;
+		grid-area: main;
+		place-self: start;
+		position: relative;
+		z-index: 3;
 		display: flex;
+		flex-wrap: wrap;
+		justify-content: center;
 		gap: 2px;
+		max-width: calc(100% - 8px);
 		padding: 4px;
 		border-radius: var(--radius);
 		background: var(--surface);
@@ -3572,9 +3910,13 @@
 		touch-action: manipulation;
 	}
 
-	/* A phone's free area is narrower than the breadboard's five actions with that padding. */
+	/* A phone's boards are narrower than the actions with that padding. Where even these don't fit, they wrap. */
+	body.compact .action_bar {
+		gap: 1px;
+	}
+
 	body.compact .action_bar button {
-		padding: 0 6px;
+		padding: 0 4px;
 	}
 
 	.action_bar button:hover {
@@ -3585,10 +3927,10 @@
 	/* What the board says: the wire being drawn, the part being placed, the pointer's voltage. Top left of the free area. */
 	.readout {
 		position: absolute;
-		top: calc(var(--free_top, 64px) + 4px);
-		left: calc(var(--free_left, 68px) + 4px);
+		top: calc(var(--free_top, 0px) + 8px);
+		left: 8px;
 		z-index: 2;
-		max-width: calc(100% - var(--free_left, 68px) - var(--free_right, 0px) - 16px);
+		max-width: calc(100% - 16px);
 		padding: 4px 8px;
 		border-radius: var(--radius);
 		background: rgba(8, 9, 11, 0.8);
@@ -3605,10 +3947,10 @@
 	/* In the middle of the schematic's free area (Views.js gives its edges). */
 	.empty {
 		position: absolute;
-		top: calc((100% + var(--free_top, 64px) - var(--free_bottom, 0px)) / 2);
-		left: calc((100% + var(--schematic_left, 68px) - var(--schematic_right, 0px)) / 2);
+		top: calc((100% + var(--free_top, 0px)) / 2);
+		left: calc((100% + var(--schematic_left, 0px) - var(--schematic_right, 0px)) / 2);
 		z-index: 2;
-		width: min(360px, calc(100% - var(--schematic_left, 68px) - var(--schematic_right, 0px) - 24px));
+		width: min(360px, calc(100% - var(--schematic_left, 0px) - var(--schematic_right, 0px) - 24px));
 		padding: 18px;
 		border-radius: var(--radius);
 		background: var(--surface);
@@ -3618,9 +3960,9 @@
 
 	/* The breadboard's, at the top of its free area: the parts that wait for a board are under it. */
 	.empty.bench_empty {
-		top: calc(var(--free_top, 64px) + 12px);
-		left: calc((100% + var(--breadboard_left, 68px) - var(--breadboard_right, 0px)) / 2);
-		width: min(360px, calc(100% - var(--breadboard_left, 68px) - var(--breadboard_right, 0px) - 24px));
+		top: calc(var(--free_top, 0px) + 12px);
+		left: calc((100% + var(--breadboard_left, 0px) - var(--breadboard_right, 0px)) / 2);
+		width: min(360px, calc(100% - var(--breadboard_left, 0px) - var(--breadboard_right, 0px) - 24px));
 		transform: translateX(-50%);
 	}
 
@@ -3688,21 +4030,18 @@
 		left: auto;
 	}
 
-	/* ---------- toast: a short message at the bottom of the free area, sometimes with Undo ---------- */
+	/* ---------- toast: a short message over the boards, sometimes with Undo ---------- */
 
-	/* Centred in the free area, above the view controls (App.#place_toast lifts it over a menu's sheet). */
+	/* Above the view controls (App.#place_toast lifts it over a menu that opens from the lower edge). */
 	.toast {
-		position: fixed;
-		right: var(--free_right, 0px);
-		bottom: calc(var(--free_bottom, 0px) + 68px);
-		left: var(--free_left, 68px);
+		grid-area: main;
+		place-self: end center;
 		z-index: 10;
 		display: flex;
 		align-items: center;
 		gap: 10px;
-		width: max-content;
-		max-width: calc(100vw - var(--free_left, 68px) - var(--free_right, 0px) - 24px);
-		margin: 0 auto;
+		max-width: calc(100% - 16px);
+		margin-bottom: 60px;
 		padding: 6px 6px 6px 12px;
 		border-radius: var(--radius);
 		background: var(--raised);
@@ -3783,10 +4122,6 @@
 		max-width: 100%;
 	}
 
-	body.viewing.compact .run_stack {
-		flex: none;
-	}
-
 	body.viewing.compact .circuit_name {
 		display: block;
 	}
@@ -3803,9 +4138,31 @@
 		pointer-events: none;
 	}
 
-	/* No tools are beside it. */
-	body.viewing .sheet_path {
-		left: 12px;
+	/* No tools are beside the circuit, and no tabs under it: the scope or the sweep is a card of its own, as low as a frame needs it until it is made taller. */
+	body.viewing {
+		--tool: calc(clamp(150px, 34%, 200px) + var(--pane_gap));
+	}
+
+	body.viewing.narrow {
+		--tool: calc(clamp(150px, 34%, 380px) + var(--pane_gap));
+	}
+
+	body.viewing.footer_tall {
+		--tool: 72%;
+	}
+
+	/* With the scope and the sweep beside them, the view controls just fit into a frame of 320 px. */
+	body.viewing.tight .view_pill button {
+		padding: 0 8px;
+	}
+
+	body.viewing .side_bar,
+	body.viewing .footer_bar {
+		display: none;
+	}
+
+	body.viewing #place_bottom {
+		margin-top: var(--pane_gap);
 	}
 
 	/* No circuit: the card alone, with its way to the tool. */
@@ -4188,7 +4545,7 @@
 	/* What is pressed, picked or open is told by the shade of its ground alone, as the owner wants it: 1.3 to 1.4 to 1 from the ground of the others, where WCAG 2.2 asks for 3 to 1 (1.4.11). So here it has a white line too: at its lower edge, down its left edge where it is a row of a list or of a table, or all round it. These rules stand after all those that they add to. */
 	@media (prefers-contrast: more) {
 		.pill button.on,
-		.sheet_tabs button[aria-selected="true"],
+		.footer_tabs button[aria-selected="true"],
 		.panel button.on,
 		.scope_box button[aria-pressed="true"],
 		.scope_box button[aria-expanded="true"],
@@ -4243,7 +4600,10 @@
 		}
 
 		body:not(.framed) {
+			position: static;
+			display: block;
 			height: auto;
+			padding: 0;
 			overflow: visible;
 			background: none;
 		}
@@ -4347,7 +4707,7 @@
 </head>
 <body>
 
-<!-- The board fills the window (roadmap step 2.7). The tool has no site bar (AGENTS.md's Decisions): ⋯ links back to web_tools. -->
+<!-- The panes (the owner's layout, 2026-12-28): the header, the tools and what opens beside them, the boards, what is selected, and the footer. The tool has no site bar (AGENTS.md's Decisions): ⋯ links back to web_tools. -->
 <main class="viewport" id="viewport">
 	<h1 class="unseen">Circuit simulator</h1>
 	<!-- Each board is one stop of Tab that takes the keys itself (Focus.js, Editor.js); App.js names it by what it holds, and what it shows is a list inside it (BoardList.js). A screen reader hands its keys on to what is inside an application, so both are in one. -->
@@ -4378,48 +4738,39 @@
 	</div>
 </main>
 
-<!-- Always there, each in a fixed place. Tab goes through them in this order, then the open surfaces. -->
+<!-- The header. Tab goes through the page in this order: the boards, the header, the tools, what is over the boards, then the open surfaces, and the footer. -->
 <header class="top_bar" id="top_bar">
 	<div class="pill circuit_pill">
 		<button type="button" class="circuit_button" id="circuit_button" aria-expanded="false" aria-controls="place_top_left" title="Circuits and examples"><span class="circuit_name" id="circuit_name">Circuit</span></button>
 		<button type="button" class="icon" id="undo_button" aria-label="Undo" data-hint="Undo · Ctrl Z"></button>
 		<button type="button" class="icon" id="redo_button" aria-label="Redo" data-hint="Redo · Ctrl Shift Z"></button>
 	</div>
-	<div class="run_stack">
-		<div class="pill run_pill">
-			<button type="button" class="primary" id="run_button"></button>
-			<button type="button" id="reset_button"></button>
-			<button type="button" id="clock_button" aria-keyshortcuts="N" hidden></button>
-			<button type="button" class="time_button" id="time_button" aria-expanded="false" aria-controls="place_under_run" aria-label="Speed and simulation settings"><span id="time_text" aria-hidden="true"></span></button>
-		</div>
-		<button type="button" class="status_pill" id="status_pill" aria-expanded="false" aria-controls="place_under_run" hidden></button>
+	<div class="pill run_pill">
+		<button type="button" class="primary" id="run_button"></button>
+		<button type="button" id="reset_button"></button>
+		<button type="button" id="clock_button" aria-keyshortcuts="N" hidden></button>
+		<button type="button" class="time_button" id="time_button" aria-expanded="false" aria-controls="place_under_run" aria-label="Speed and simulation settings"><span id="time_text" aria-hidden="true"></span></button>
 	</div>
-	<div class="pill menu_pill">
-		<button type="button" class="icon" id="menu_button" aria-label="Menu" aria-expanded="false" aria-controls="place_top_right" data-hint="Open, save, paste, validate, keys"></button>
+	<div class="top_end">
+		<div class="pill view_switch" id="view_switch" role="group" aria-label="Views of the circuit"></div>
+		<div class="pill menu_pill">
+			<button type="button" class="icon" id="menu_button" aria-label="Menu" aria-expanded="false" aria-controls="place_top_right" data-hint="Open, save, paste, validate, keys"></button>
+		</div>
 	</div>
 </header>
 
-<!-- Where the open sheet is, while a block is open (roadmap step 6.1): App.js fills it. -->
-<nav class="pill sheet_path" id="sheet_path" aria-label="The open block" hidden></nav>
+<!-- Over the boards at their top: what there is to report, and where the open sheet is, while a block is open (roadmap step 6.1): App.js fills it. -->
+<div class="over_boards" id="over_boards">
+	<button type="button" class="status_pill" id="status_pill" aria-expanded="false" aria-controls="place_bottom" hidden></button>
+	<nav class="pill sheet_path" id="sheet_path" aria-label="The open block" hidden></nav>
+</div>
 
-<section class="side_bar" id="side_bar" aria-label="Tools and views">
+<section class="side_bar" id="side_bar" aria-label="Tools">
 	<div class="pill tool_bar" role="group" aria-label="Tools">
 		<button type="button" class="icon add_button" id="add_button" aria-label="Parts" aria-expanded="false" aria-controls="place_left" data-hint="Parts · /"></button>
 		<div class="tool_grid" id="tool_grid"></div>
 	</div>
-	<div class="pill view_switch" id="view_switch" role="group" aria-label="Views of the circuit"></div>
 </section>
-
-<!-- Surfaces (Surfaces.js): one fixed place each; below 840 px left, right and bottom share the sheet, which holds them and its tabs. -->
-<section class="place" id="place_top_left" hidden></section>
-<section class="place" id="place_under_run" hidden></section>
-<section class="place" id="place_top_right" hidden></section>
-<div id="sheet">
-	<div class="sheet_tabs" id="sheet_tabs" role="tablist" aria-label="Open panels" hidden></div>
-	<section class="place" id="place_left" hidden></section>
-	<section class="place" id="place_right" hidden></section>
-	<section class="place" id="place_bottom" hidden></section>
-</div>
 
 <!-- Over the selection: rotate, copy and delete; on the schematic flip, on the breadboard turn around and take off. -->
 <section class="action_bar" id="action_bar" aria-label="Actions on the selection" hidden>
@@ -4444,6 +4795,21 @@
 	<button type="button" id="scope_button" aria-pressed="false" aria-controls="place_bottom" title="The scope: what the probes read over time">Scope</button>
 	<button type="button" id="sweep_button" aria-pressed="false" aria-controls="place_bottom" title="DC sweeps, frequency responses, noise, runs in time, spectra and I–V curves">Sweep</button>
 </section>
+
+<!-- Surfaces (Surfaces.js): one fixed place each. Below 840 px left and right are in the footer, with bottom. -->
+<section class="place" id="place_top_left" hidden></section>
+<section class="place" id="place_under_run" hidden></section>
+<section class="place" id="place_top_right" hidden></section>
+<section class="place" id="place_left" hidden></section>
+<section class="place" id="place_right" hidden></section>
+<section class="footer_bar" id="footer_bar" aria-label="Tools of the circuit">
+	<div class="footer_tabs" id="footer_tabs" role="tablist" aria-label="Tools of the circuit"></div>
+	<div class="footer_ends">
+		<button type="button" class="icon" id="footer_tall"></button>
+		<button type="button" class="icon" id="footer_close" aria-label="Close" data-hint="Close · J"></button>
+	</div>
+</section>
+<section class="place" id="place_bottom" hidden></section>
 
 <div class="hint_bubble" id="hint" role="tooltip" hidden></div>
 
@@ -4614,7 +4980,7 @@
 		<section>
 			<h3>The board by keyboard</h3>
 			<dl>
-				<dt><kbd>F6</kbd>, <kbd>Shift</kbd> <kbd>F6</kbd></dt><dd>On to the next part of the page, or back: the board, the bars, the open panels. <kbd>Tab</kbd> goes through every control. If it leaves out the buttons in Safari, turn on Keyboard navigation, in a Mac's settings under Keyboard, or Full Keyboard Access, in an iPad's under Accessibility. A white line round a board says that it has the focus.</dd>
+				<dt><kbd>F6</kbd>, <kbd>Shift</kbd> <kbd>F6</kbd></dt><dd>On to the next part of the page, or back: the board, the bars, the open panels, the tabs at the bottom. <kbd>Tab</kbd> goes through every control. If it leaves out the buttons in Safari, turn on Keyboard navigation, in a Mac's settings under Keyboard, or Full Keyboard Access, in an iPad's under Accessibility. A white line round a board says that it has the focus.</dd>
 				<dt><kbd>.</kbd>, <kbd>,</kbd></dt><dd>To the next thing on the board, and to the one before, in rows from the top: with Select it is selected; with the wire tool from end to end; with the probe and the measure tool to each part, and then to its ends. With <kbd>Shift</kbd>: to the wires or the jumpers, or with a tool to the next part.</dd>
 				<dt><kbd>←</kbd> <kbd>↑</kbd> <kbd>→</kbd> <kbd>↓</kbd></dt><dd>With a tool, or while nothing is selected: move the cursor one grid square, or one hole; with <kbd>Shift</kbd>, four</dd>
 				<dt><kbd>Enter</kbd></dt><dd>At the cursor, what a tap does. With one thing selected, uses it: flips a switch, holds a push button until you let go, opens a block, edits a part's first value or a note's text, picks the next leg of a wire, which the arrows then move, or else goes into its panel.</dd>
@@ -4651,7 +5017,7 @@
 		<section>
 			<h3>The breadboard</h3>
 			<dl>
-				<dt><kbd>B</kbd></dt><dd>Show the breadboard, then both views side by side where there is room, then the schematic; so do the three buttons under the tools. They are one circuit: a connection that only one view has shows in the other as a dashed line.</dd>
+				<dt><kbd>B</kbd></dt><dd>Show the breadboard, then both views side by side where there is room, then the schematic; so do the buttons at the top right, on a phone over the board. They are one circuit: a connection that only one view has shows in the other as a dashed line.</dd>
 				<dt><kbd>Shift</kbd> <kbd>B</kbd></dt><dd>Go to the other view: with both side by side, the keys then act there, as after a tap in it</dd>
 				<dt>Add a breadboard</dt><dd>From the parts: a BusBoard BB830, or a smaller one. Parts that are on none yet wait under it.</dd>
 				<dt>Drag a part</dt><dd>Into the holes: a ring shows each hole a lead goes into, with its name, a cross where there is none. Its wires on the schematic stay as they are. Let go off the boards, it waits beside them again.</dd>
@@ -4710,7 +5076,7 @@
 		<section>
 			<h3>The sweep and the other analyses</h3>
 			<dl>
-				<dt>Sweep</dt><dd>At the bottom right: a value stepped (a source, a resistance, a wiper, a motor's load, the temperature), each probe a curve. Run has the other analyses: a frequency response, noise, a run in time, a spectrum</dd>
+				<dt>Sweep</dt><dd>At the bottom: a value stepped (a source, a resistance, a wiper, a motor's load, the temperature), each probe a curve. Run has the other analyses: a frequency response, noise, a run in time, a spectrum</dd>
 				<dt>Then</dt><dd>Every curve again for each step of another value, a range or a list, or for parts drawn from their tolerances; Show draws one number of each instead, as a histogram for tolerances</dd>
 				<dt>A part's I–V curve</dt><dd>Show its I–V curve, in its panel: its current against its voltage, the part alone, from a test source through a resistance</dd>
 				<dt>Point, tap or drag on the plot</dt><dd>The cursor goes to the nearest point of the picked trace; what it reads shows beside the plot</dd>
@@ -4755,7 +5121,7 @@
 				<dt><kbd>Esc</kbd></dt><dd>Inside a block, with nothing selected: up one level. The path at the top goes to any of them.</dd>
 				<dt>A block's panel</dt><dd>Values inside: what is set there is this one's own, the same circuit with other values. Measure it: as a logic gate, its thresholds, delays and energy, and from there its timing tables.</dd>
 				<dt>Runs as</dt><dd>In its panel: how this one is simulated. Its transistors as they are, or as switches; a gate, from its timing tables; or its behavior. A faster one can be picked once Check levels has found that it does the same.</dd>
-				<dt>Levels</dt><dd>Under ⋯: how all the blocks and gates run, at once or one by one, how much longer their outputs take as switches, and how long the circuit needs after an edge of its clock</dd>
+				<dt>Levels</dt><dd>At the bottom: how all the blocks and gates run, at once or one by one, how much longer their outputs take as switches, and how long the circuit needs after an edge of its clock</dd>
 				<dt>Check levels</dt><dd>Runs the block both ways and compares every output, for every change of its inputs, or for thousands of them where it remembers. It names the first difference.</dd>
 				<dt>Behavior</dt><dd>What the block does, written instead of drawn: a line of logic for each output, with the delays</dd>
 				<dt>Test vectors</dt><dd>A table of what goes in and what must come out. Test it, in the block's panel, runs it at any of its levels and shows the first row that is wrong, with its pin and time.</dd>
@@ -4786,13 +5152,13 @@
 		<section>
 			<h3>Memory, microcode and programs</h3>
 			<dl>
-				<dt>Memory</dt><dd>Under ⋯, or Open it in the panel of a part that has one: its words in hexadecimal. What you type is what it holds when the power comes on, and a running circuit gets it at once. A frame marks a word that was read; a filled one was written.</dd>
+				<dt>Memory</dt><dd>At the bottom, or Open it in the panel of a part that has one: its words in hexadecimal. What you type is what it holds when the power comes on, and a running circuit gets it at once. A frame marks a word that was read; a filled one was written.</dd>
 				<dt><kbd>0</kbd> to <kbd>9</kbd>, <kbd>A</kbd> to <kbd>F</kbd></dt><dd>In the grid, on the word that a tap picked: a whole word goes on to the next one. A paste of several words fills as many.</dd>
 				<dt><kbd>←</kbd> <kbd>↑</kbd> <kbd>→</kbd> <kbd>↓</kbd></dt><dd>In the grid: to the word beside it; <kbd>Enter</kbd> to the next one, <kbd>Shift</kbd> <kbd>Enter</kbd> back, <kbd>Page Up</kbd> and <kbd>Page Down</kbd> a page, <kbd>Home</kbd> and <kbd>End</kbd> to the ends of the row, with <kbd>Ctrl</kbd> of the memory. <kbd>Esc</kbd> takes back what was typed, or leaves the word.</dd>
 				<dt>Import, Export</dt><dd>A .bin or an Intel HEX file, as an EEPROM programmer reads and writes them</dd>
-				<dt>Microcode</dt><dd>Under ⋯: the control signals of each instruction, step by step, as a text and as a table. A tap on a cell turns its signal on or off in that step; so does <kbd>Space</kbd>, once the keyboard reached the table, where the arrows go from cell to cell. Write into the ROMs works out their words and puts them there.</dd>
-				<dt>Program</dt><dd>Under ⋯: instructions, labels and numbers as a text, each mistake with its line. Write into memory puts its words there. While it runs, the line at work is marked.</dd>
-				<dt>Debugger</dt><dd>Under ⋯: what a computer's registers, bus and memory have now, and every instruction so far, with its clocks and its energy. A breakpoint stops it where a condition becomes true, as PC == 4 &amp; STEP == 0, BUS is unknown or MEMORY[14] is written.</dd>
+				<dt>Microcode</dt><dd>At the bottom: the control signals of each instruction, step by step, as a text and as a table. A tap on a cell turns its signal on or off in that step; so does <kbd>Space</kbd>, once the keyboard reached the table, where the arrows go from cell to cell. Write into the ROMs works out their words and puts them there.</dd>
+				<dt>Program</dt><dd>At the bottom: instructions, labels and numbers as a text, each mistake with its line. Write into memory puts its words there. While it runs, the line at work is marked.</dd>
+				<dt>Debugger</dt><dd>At the bottom: what a computer's registers, bus and memory have now, and every instruction so far, with its clocks and its energy. A breakpoint stops it where a condition becomes true, as PC == 4 &amp; STEP == 0, BUS is unknown or MEMORY[14] is written.</dd>
 				<dt><kbd>U</kbd>, <kbd>I</kbd></dt><dd>On to the next step of the microcode, or to the next instruction, and pause there. Held down, one after another.</dd>
 				<dt>Build a computer</dt><dd>Under ⋯: the reference computer on breadboards, module by module. Each step puts the module's parts into their holes; lay its jumpers yourself, or have them added, and run the module's test.</dd>
 			</dl>
@@ -4800,7 +5166,7 @@
 		<section>
 			<h3>Scripts</h3>
 			<dl>
-				<dt>Script</dt><dd>Under ⋯: JavaScript that runs this circuit or one that it builds, measures and checks it, and writes and plots what it finds. It is saved with the circuit, and runs only when you press Run the script. Guide, beside that button, has every word it can use, with examples to run.</dd>
+				<dt>Script</dt><dd>At the bottom: JavaScript that runs this circuit or one that it builds, measures and checks it, and writes and plots what it finds. It is saved with the circuit, and runs only when you press Run the script. Guide, beside that button, has every word it can use, with examples to run.</dd>
 				<dt><kbd>Ctrl</kbd> <kbd>Enter</kbd></dt><dd>In its text: run it</dd>
 			</dl>
 		</section>
@@ -4834,10 +5200,21 @@
 				<dt><kbd>Ctrl</kbd> + wheel, pinch</dt><dd>Zoom</dd>
 				<dt><kbd>+</kbd>, <kbd>−</kbd></dt><dd>Zoom, about the cursor when it shows</dd>
 				<dt><kbd>Shift</kbd> <kbd>1</kbd></dt><dd>Fit everything</dd>
-				<dt>Current</dt><dd>At the bottom right: dots that move the way the current flows, faster for more of it. Where the device asks for less motion, arrowheads that stand still, smaller for less of it.</dd>
-				<dt>Voltages</dt><dd>At the bottom right: every wire in its voltage's colour, green above 0 V and red below, with the scale at the bottom left, and every node's voltage</dd>
-				<dt>Scope</dt><dd>At the bottom right: shows or hides the scope, which also opens when a probe is placed. Taller, in its head, makes it taller.</dd>
+				<dt>Current</dt><dd>At the board's bottom right: dots that move the way the current flows, faster for more of it. Where the device asks for less motion, arrowheads that stand still, smaller for less of it.</dd>
+				<dt>Voltages</dt><dd>At the board's bottom right: every wire in its voltage's colour, green above 0 V and red below, with the scale at its bottom left, and every node's voltage</dd>
 				<dt>The time</dt><dd>At the top, after Run and Reset: the speed, the clock and how many of its clocks run at once, and the simulation's settings and statistics</dd>
+			</dl>
+		</section>
+		<section>
+			<h3>The tools at the bottom</h3>
+			<dl>
+				<dt>A tab</dt><dd>One for each tool of the circuit, from the scope to its problems. A tap opens it; on the one that is open, it closes it. The scope also opens when a probe is placed.</dd>
+				<dt><kbd>J</kbd></dt><dd>Closes what is open there, and opens it again</dd>
+				<dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>On the tabs, once the keyboard reached them: from one to the next, <kbd>Home</kbd> and <kbd>End</kbd> to the first and the last; <kbd>Enter</kbd> does what a tap does</dd>
+				<dt>A tab with ✕</dt><dd>What belongs to something that is selected, as Explain it, Measure it and Test it in its panel open it. ✕, or <kbd>Delete</kbd> on the tab, takes it away.</dd>
+				<dt>The arrow</dt><dd>Right of the tabs: makes what is open there taller, and as it was</dd>
+				<dt>Problems</dt><dd>Errors, warnings and notes, and how many there are; the button at the top of the board opens them too</dd>
+				<dt>In a narrow window</dt><dd>Below 840 px, the parts, the guided labs and the panel of what is selected are tabs there too</dd>
 			</dl>
 		</section>
 		<section>
@@ -4852,7 +5229,6 @@
 				<dt>Rotate, Flip ↔, Flip ↕</dt><dd>In the bar above the selection: what <kbd>R</kbd>, <kbd>F</kbd> and <kbd>Shift</kbd> <kbd>F</kbd> do</dd>
 				<dt>On the breadboard</dt><dd>What a finger drags floats above it, so the finger covers no hole, and it goes into the hole that was shown last, even when the finger rolls as it lifts</dd>
 				<dt>Copy, Paste</dt><dd>Copy is in the bar above the selection, Paste in ⋯ at the top right: what <kbd>Ctrl</kbd> <kbd>C</kbd> and <kbd>Ctrl</kbd> <kbd>V</kbd> do. Paste reads what another tab copied where the browser allows it.</dd>
-				<dt>Taller</dt><dd>Below 840 px wide the panels share a sheet at the bottom, a tab for each: Taller makes the sheet taller</dd>
 				<dt>Pencil</dt><dd>Always uses the tool. Once it has touched the board, fingers only pan and pinch, so a resting palm never edits.</dd>
 				<dt>Two fingers</dt><dd>Pan, and pinch to zoom</dd>
 			</dl>
@@ -5048,6 +5424,7 @@
 <script src="JavaScript/Scope.js"></script>
 <script src="JavaScript/Analyzer.js"></script>
 <script src="JavaScript/Plot.js"></script>
+<script src="JavaScript/Footer.js"></script>
 <script src="JavaScript/Surfaces.js"></script>
 <script src="JavaScript/Announcer.js"></script>
 <script src="JavaScript/LiveText.js"></script>
@@ -5084,7 +5461,7 @@
 
 		WHAT THIS TOOL IS
 		A circuit simulator: build electronic circuits from parts, on a schematic or on a breadboard, and simulate them, from a single transistor up to a whole computer.
-		The board fills the window (roadmap step 2.7): an endless board that pans and zooms, for mouse, keyboard, touch and Apple Pencil, with a few small controls always in their places and everything else opened over it as a surface, from what it belongs to, in a fixed place for each window width (Surfaces.js). It has no site bar, so the board gets the whole window, the owner's exception in /AGENTS.md; ⋯ leads back to web_tools.
+		The page is split into panes (roadmap step 2.7; the owner's layout, 2026-12-28), each a card with a gap around it: a header; the tools at the left, the boards in the middle, what is selected at the right; and a footer as wide as the page, whose tabs open the scope, the debugger and the other tools of a circuit. The boards get all the room that the others leave: endless ones that pan and zoom, for mouse, keyboard, touch and Apple Pencil. Everything else opens from what it belongs to, in a fixed pane for each window width (Surfaces.js). It has no site bar, so the boards get that room too, the owner's exception in /AGENTS.md; ⋯ leads back to web_tools.
 		Big designs are built from subcircuits: a block made once (a gate, an adder, a register) and placed many times.
 		It goes down to the transistors of a chip as well (roadmap step 9.9): nine kinds of SKY130, SkyWater's open process, with the model and the numbers that its chips are designed with. A gate, an amplifier or a ring oscillator of them gives here what ngspice gives for it with the process's own files.
 		A circuit goes out of it as a link that holds all of it, as a picture, on paper and as an ngspice netlist, runs in a frame in another page, and can be built, run and checked by a script, in the page and in Node (roadmap steps 9.1, 9.2 and 9.4).
@@ -5126,7 +5503,7 @@
 		3. Gate level: event-driven logic with IEEE 1164 values (at least 0, 1, X and Z). Each gate's delay comes from level 1 or from the part's datasheet. Built in roadmap step 6.3 (Logic.js), with all nine values and the standard's own resolution table; a block of transistors takes its delays from level 1 since step 6.4 (GateTiming.js), and the 74HC parts theirs from their datasheets.
 		4. Block level: registers, ALUs and memories as behavioral models, accepted only when a test proves each one equal to its gate-level build, with timing from below. Built in roadmap step 6.7 (Behavior.js, BehaviorBlocks.js): a block's text says what it does, with its datasheet's times; the 74-series chips (step 6.9, Chips.js) run from theirs. The two memories have nothing drawn to be compared with, as their datasheets give a block diagram alone: the panel says so, and their test vectors hold them to the function table. The arithmetic and memory blocks (step 7.1, Modules.js) have gates and a behavior each, and four of them twins in transistors, so an adder or a register can be had at every level and compared.
 		A higher level summarizes the level below it; it never invents behavior. Its tests compare it with that level.
-		The user picks the level for each subcircuit, and one circuit can mix levels (mixed-level simulation). Each instance of a block has a level of its own, as its panel says (Runs as): its drawn circuit, its transistors as switches (roadmap step 6.6), the gate level from its timing tables (step 6.4), or its behavior (step 6.7). In a block of gates alone the transistors are those of the gates' cells, and its gate level is every chip in it as its gates, which would run from its behavior (step 7.6). A gate can run as its cell by itself as well, and ⋯, Levels sets all that is on a sheet at once. Another level than the drawn circuit's can be picked only after Check levels (Levels.js, LevelTest.js) ran both on the same changes of the inputs and found the same values; a gate's cell needs none, as Tests/cells.js holds every kind of cell to its gate. The check is saved with the block, with a print of the circuit, the text and the tables it was made with, so a change of any of them ends it.
+		The user picks the level for each subcircuit, and one circuit can mix levels (mixed-level simulation). Each instance of a block has a level of its own, as its panel says (Runs as): its drawn circuit, its transistors as switches (roadmap step 6.6), the gate level from its timing tables (step 6.4), or its behavior (step 6.7). In a block of gates alone the transistors are those of the gates' cells, and its gate level is every chip in it as its gates, which would run from its behavior (step 7.6). A gate can run as its cell by itself as well, and the tab Levels sets all that is on a sheet at once. Another level than the drawn circuit's can be picked only after Check levels (Levels.js, LevelTest.js) ran both on the same changes of the inputs and found the same values; a gate's cell needs none, as Tests/cells.js holds every kind of cell to its gate. The check is saved with the block, with a print of the circuit, the text and the tables it was made with, so a change of any of them ends it.
 		Where analog meets digital, use the logic family's datasheet values at the simulated supply voltage: input thresholds V_IL and V_IH, output levels V_OL and V_OH with their currents. An input between V_IL and V_IH reads as X. So a net on which two chips would not agree has a voltage even where only chips are on it: a 1 from a 74LS output, 3.4 V, is no 1 to a 74HC input at 5 V, and a value alone would hide that (BehaviorBlocks.unlike, 2026-12-28). Built in roadmap step 6.5 (Bridges.js); a block that runs from its tables has its own measured thresholds and output curves there, one that runs as switches drives a net by its transistors' own currents, and one that runs from its behavior has its family's numbers (Families.js, step 6.9) and those its text gives.
 		A setup, hold or pulse-width violation gives X and a warning. Metastability is never settled to a random 0 or 1 without a warning. A clock that is unknown after its level before the edge may have its edge at any moment, so what it writes is known only where every moment since then gives the same (roadmap step 6.7; the gate-level flip-flops, the behaviors and the switches alike).
 
@@ -5529,12 +5906,13 @@
 		JavaScript/Bench.js: the breadboard's view, a Camera (roadmap step 5.1): the boards, jumpers, leads and bodies to scale, the dashed lines of connections only the schematic has, current dots, tinted strips, the marks of mistakes and damage; hit testing (a part, a lead's tip, a jumper and its ends, a hole, a knob, a flag); Fit; and the tray of parts that wait under the boards. Roadmap step 4.9: a motor's display under its name, as on the schematic. Roadmap step 9.4: a board's holes as one shape that a picture's file can hold once, and a drawing in which nobody can move anything (still).
 		JavaScript/Pictures.js: pictures of the two views, PNG, SVG and for paper (roadmap step 9.4): how large one is (make), its two files (png, svg), and the colours for white paper, worked out from the site's tokens (light).
 		JavaScript/Analyzer.js: the logic analyzer (roadmap step 6.8), in the scope's place: a timing diagram with a row for each probed net or bus, the view, picking a signal, cursors that snap to changes, glitches, the measurements, and PNG. What it keeps and measures is Signals.js's.
-		JavaScript/Surfaces.js: the surfaces of roadmap step 2.7: their places for each window width (wide from 840 px, compact below 600 px), one per place, opening, closing and the focus (which may depend on what opened it), the bottom sheet's tabs and heights, a surface's own width and tall sheet (the picker, step 2.8), the board's free area (insets) and the hints of controls whose icon stands alone. Roadmap steps 6.1 and 6.2: the path of the open block in the top band, and the gate measurements' surface. Roadmap step 7.3: a surface of the bottom place that is always tall (roomy), and one that is drawn again behind the tab that shows (open's behind). Roadmap step 9.4: no room for tools where the page has none, and lower surfaces in a low frame (Viewing.low). Roadmap step 9.5: a surface that takes the place of one that stays gives it back when it closes. Roadmap step 9.5: the surface that stays, under a transient one, comes back as that closes. Roadmap step 9.7: the open surfaces as F6 goes through them (listed), the keyboard into one (focus), the sheet's tabs with the arrows, and each surface's name on its region, its tab and its body.
+		JavaScript/Footer.js: the footer's tabs (the owner's layout, 2026-12-28): one for each tool of the circuit, always there; at the end those of what is selected (Explain it, Measure it, Test it), and below 840 px at the start those of what opens left and right; opening and closing by a tab, by ✕ and by J, the switch for the taller height, how many problems there are, and the row's keys.
+		JavaScript/Surfaces.js: what opens in which pane (roadmap step 2.7; in panes since 2026-12-28): the places for each window width (left, right and the footer from 840 px, all in the footer below it, compact below 600 px, and the menus over the panes), one surface per place, opening, closing and the focus (which may depend on what opened it), a surface's own width and taller footer (the picker, step 2.8), what lies over the boards (insets), where two boards meet (middle), and the hints of controls whose icon stands alone. Roadmap step 7.3: a surface that is drawn again behind the tab that shows (open's behind). Roadmap step 9.5: the surface that stays, under a transient one, comes back as that closes. Roadmap step 9.7: the open surfaces as F6 goes through them (listed), the keyboard into one (focus), and each surface's name on its region, its tab and its body.
 		JavaScript/Announcer.js: the page's voice (roadmap step 9.7): the two live regions that nobody sees, how messages wait and follow each other, and where the regions are while a dialog is open.
 		JavaScript/LiveText.js: the texts that run with the circuit (roadmap step 9.7): five times a second, all in one frame, in place, and at once where something else than time changed them.
 		JavaScript/BoardList.js: what a board shows as a list inside its canvas (roadmap step 9.7), for a screen reader on a device without a keyboard: a button for each thing, which does what a tap on it does.
-		JavaScript/Focus.js: where the keyboard's focus is and where it goes (roadmap step 9.7): each board as a stop of Tab, F6 round the parts of the page, into a panel and back, the ring, and the switch for the keys that type a character.
-		JavaScript/Views.js: which view shows, the schematic, the breadboard or both side by side from 840 px (roadmap step 5.1), which one is in use for the keys and the controls, each one's free area, and bringing things into view. Roadmap step 6.1: a block's sheet shows on the schematic alone and keeps a view of its own. Roadmap step 9.4: what was fitted is fitted again as a frame changes its size (refit).
+		JavaScript/Focus.js: where the keyboard's focus is and where it goes (roadmap step 9.7): each board as a stop of Tab, F6 round the parts of the page (the footer's tabs before the tool under them), into a panel and back, the ring, and the switch for the keys that type a character.
+		JavaScript/Views.js: which view shows, the schematic, the breadboard or both side by side from 840 px (roadmap step 5.1), which one is in use for the keys and the controls, each one's free area, and bringing things into view. What they show stays where it is in the window as a pane opens or closes (resize, 2026-12-28), and a circuit keeps where that is (open, store). Roadmap step 6.1: a block's sheet shows on the schematic alone and keeps a view of its own. Roadmap step 9.4: what was fitted is fitted again as a frame changes its size (refit).
 		JavaScript/Pointers.js: mouse, touch and Pencil on one canvas, for Editor.js and Builder.js: panning, pinching, the wheel, and the rule that once a pen was seen, on either canvas, fingers only navigate. Roadmap step 9.4: in the page that only shows a circuit every press pans but on what is held, a short one is a tap, and in a frame one finger is the page's around it.
 		JavaScript/Editor.js: input, tools, moving (through Wiring.js, also by the arrow keys), wiring by drag, by taps and from the keyboard, dragging segments, the net a touch shows, placing (armed until Escape; from the keyboard on free spots), replacing a part, turning (R, F, Shift + F, through Wiring.turn; while placing, the outline), copy, cut, paste and duplicate (through Clipboard.js), undo (while a wire is drawn, of its last corner), a tap on a caption's value or Enter opening the value editor; dragging a wiper's handle (with select and measure) and the measure tool (M), by tap and from the keyboard (roadmap step 2.6); Space on a surface's button the keyboard reached presses it (roadmap step 2.9); the probe tool (roadmap step 3.1): a tap for a voltage or a current clip, a drag between two points, Alt for power, a tap again to take one off (toggle_probe), the same from the keyboard, and a part's current and power probes going with it. Its tool, selection and undo are both views' (roadmap step 5.1). Roadmap steps 6.1 and 6.3: a block made of the selection (make_block) and opened by a double tap or Enter (open_block), Escape one sheet up, undo that goes back to the sheet its edit was made on, a logic input flipped by a tap and a logic button held. Roadmap step 6.9: a part of the library that is placed, in either view, brings its definition (adopt). Roadmap step 7.2: N, one clock, and Shift + N, as many as the settings say. Roadmap step 7.3: undo takes the microcode and the program back too, and where they go. Roadmap step 7.5: U and I, on to the next microstep and the next instruction. Roadmap step 7.6: a gate opens as a block does (opens), and its sheet refuses every edit (refused). Roadmap step 9.2: undo takes the script back too. Roadmap step 9.4: what a tap and a held press do in the page that only shows a circuit (#held_at, #operate). Roadmap step 9.5: another circuit in place of the open one as one undo step (put), for the guided labs. Roadmap step 9.7: the keyboard's cursor for every tool but the one that pans, . and , from thing to thing, Enter as each thing's own use, areas, adding, one leg of a wire, and what of it is said; its header has them all.
 		JavaScript/Builder.js: input on the breadboard (roadmap step 5.1): parts, leads, jumpers and boards dragged into holes, with a ring on each hole they would go into; jumpers by a drag or two taps; switches, buttons and knobs; probes and measurements on strips; and the same from the keyboard, hole by hole. Roadmap step 9.4: the same there as in Editor.js. Roadmap step 9.7: the same keys in the breadboard's holes.
@@ -5554,8 +5932,8 @@
 		JavaScript/PrintView.js: a circuit on paper (roadmap step 9.4): what goes on it (usual, plan), how large each drawing is, and #paper filled for a print and emptied after it.
 		JavaScript/ExportView.js: the dialog Share and export (roadmap steps 9.1 and 9.4): Link, Picture, Print and SPICE netlist.
 		JavaScript/Viewing.js: the page that only shows a circuit, index.html?embed#circuit=… (roadmap step 9.4): what it has, and what a press, a finger, the wheel and a key do in a frame. App.js, Editor.js, Builder.js, Pointers.js and Views.js ask it (on, framed). Roadmap step 9.7: what its keys are, in words, for a screen reader.
-		JavaScript/App.js: start-up, the run loop (asks the simulation for circuit time, shows its snapshots), the controls and the surfaces' contents (roadmap step 2.7: the circuits, the time's settings, ⋯, the status pill and its list, the selection's panel, the action bar, auto-pan and the free area), the hardware picker (roadmap step 2.8: search, categories, tiles, the chosen part's details, picking, its keys), the touched net (its wires, part ends, name and voltage) and a wire's net in its panel, statistics, the circuits, saving, files, toasts, validation panel, the keys and gestures sheet, the clipboard (the in-page copy, the system clipboard, the browser's clipboard events, Copy in the action bar and Paste in ⋯), the value fields (exact values, several parts of one type at once, a value's series with − and +, its slider and ↑ ↓) and the value editor on the board (edit_value); roadmap step 2.6: an edit that changes only values while it runs goes on at a breakpoint (#update, Engine.changes), a wiper's slider and ↑ ↓ (set_wiper), the measure tool's readings (measure_at, the Measure section, the board's marks) and the wire colours' scale (#voltage_scale); roadmap step 2.9: the selection's panel drawn from Panel.describe (#render_selection: the readings, an ⓘ and its explanation, #info, the fold, #render_fold), the explanations open (#open_infos), live fields written only when their text changes, and a rating warning's held height (#hold_height); roadmap step 3.1: the probes' sums for the simulation (#probe_terms) and their values from each snapshot (#probe_values), the scope's traces, its tolerances and export (#scope_traces, #export_scope), and the probe buttons and a current probe's lead in the panel (#render_probes, #render_lead); roadmap step 3.2: a field with choices as a list (#choice_field), the values a field changes along with its own (#set_values, Parts.chosen), and an instrument's live rows as its panel and the measure tool show them (Parts.live_text). Roadmap steps 3.3 and 3.4: the sweep surface (#render_sweep, its setup in #render_sweep_setup, #run_sweep through Runner.run, #show_sweep, #export_sweep), the curve tracer from a part's panel (#render_trace, #open_trace), the circuit's temperature in the time's settings and at the end of the time's line. Roadmap phase 5: the view switch (show_view), the breadboard's scene and its card, a part's leads and a jumper's ends as fields that take a hole's name (#render_holes), a board's facts, breadboards in the picker, damage with Replace with a new one (#render_damage, #replace_damaged), mistakes and passed ratings of a breadboard in the status list, and the contact resistance and capacitance setting. Roadmap steps 6.1 to 6.5: the open sheet and its path (open_sheet, #render_path), an instance's panel (#render_block and its values inside), the gate measurements' surface (open_gate, its setup, results, timing tables and files), what an instance runs as, values in place of voltages, and what the logic reports, each once. Roadmap steps 6.7 and 6.8: Check levels (#render_level), the behavior's editor (#render_behavior), the test vectors' surface with their table and its results (#open_test), and the switch between the scope and the logic analyzer. Roadmap step 7.2: run control: the clock found after every compile (#find_clock), a run of one clock or of a number of them (run_clocks, #check_clock_run), the clock in the readout, simulated and real (#real_clock), and the Clock part of the time's surface (#render_clock). Roadmap step 7.3: the surfaces Memory, Microcode and Program (#computer_views), what they have of the page (#page), new words for a memory as one undo step (#write_memory), the memory that the simulation watches (#watch_memory, #take_memory), and an instance's memories in its panel (#render_memory). Step 7.4: the surface of the guided build, and the computer's programs in Validate. On a narrow window an edit leaves the tab in front that it was made in (refresh_panel). Roadmap step 4.9: where each motor's shaft is drawn, once for each snapshot (#follow_shafts). Roadmap step 7.5: the plan of the debugger, which goes with the circuit or alone (#plan_debug), its trace and its stops (#take_debug), runs to the next microstep or instruction (step_to), and the warnings of outputs against each other (#note_logic). Roadmap step 7.6: a gate's level in its panel, and the surface Levels. Roadmap phase 8: the sweep's surface has every analysis, whose jobs it sends one after the other and can stop between them, and the time's settings have Integration. Roadmap phase 9: ⋯ has Share and export, Import a SPICE netlist and Script; a netlist's text in the panel; a link that opens, at the start or in the open page; what the views and dialogs get of the page (#page), among it the scene of a picture (#picture_scene) and of a block's inside (#block_scene); and the page that only shows a circuit (Viewing.js), which asks nothing of this browser's storage. Roadmap step 9.5: Explain it in the panel, the Explain view and the guided labs, with what they get of the page (#page). Roadmap step 9.8: the settings Quiet parts and Bypass (#shortcuts), and what the statistics say of them.
-		index.html: the page, its two canvases (the schematic and, since roadmap step 5.1, the breadboard), its controls and places, its styles, the keys and gestures sheet (every key Editor.js and Builder.js handle; the scope's and the sweep's plots' keys too) and this protocol; the sweep's box (roadmap step 3.3), as the scope's. Roadmap steps 6.1 and 6.2: the open block's path, the action bar's Make block and Open, and the gate measurements' box. Roadmap step 6.8: the logic analyzer's box and the test vectors'. Roadmap step 7.2: the button One clock, beside Reset. Roadmap steps 7.3 and 7.4: Memory, Microcode, Program and Build a computer in ⋯, their styles, and their keys in the sheet. Roadmap steps 7.5 and 7.6: Debugger and Levels there, the same way. Roadmap phase 9: the dialogs of Share and export, of the import and of the guide to scripts, the Script view, the page that only shows a circuit (?embed; the class viewing), and paper: #paper, which the print styles show alone. Roadmap step 9.5: the styles of the explanation and of the guided labs, and the button for them on the empty board. Roadmap step 9.7: the regions of the page and their names, the two boards in one application, each with a list inside, and the switch for single keys in the keys and gestures sheet.
+		JavaScript/App.js: start-up, the run loop (asks the simulation for circuit time, shows its snapshots), the controls and the surfaces' contents (roadmap step 2.7: the circuits, the time's settings, ⋯, the status pill and its list, the selection's panel, the action bar, auto-pan and the free area), the hardware picker (roadmap step 2.8: search, categories, tiles, the chosen part's details, picking, its keys), the touched net (its wires, part ends, name and voltage) and a wire's net in its panel, statistics, the circuits, saving, files, toasts, validation panel, the keys and gestures sheet, the clipboard (the in-page copy, the system clipboard, the browser's clipboard events, Copy in the action bar and Paste in ⋯), the value fields (exact values, several parts of one type at once, a value's series with − and +, its slider and ↑ ↓) and the value editor on the board (edit_value); roadmap step 2.6: an edit that changes only values while it runs goes on at a breakpoint (#update, Engine.changes), a wiper's slider and ↑ ↓ (set_wiper), the measure tool's readings (measure_at, the Measure section, the board's marks) and the wire colours' scale (#voltage_scale); roadmap step 2.9: the selection's panel drawn from Panel.describe (#render_selection: the readings, an ⓘ and its explanation, #info, the fold, #render_fold), the explanations open (#open_infos), live fields written only when their text changes, and a rating warning's held height (#hold_height); roadmap step 3.1: the probes' sums for the simulation (#probe_terms) and their values from each snapshot (#probe_values), the scope's traces, its tolerances and export (#scope_traces, #export_scope), and the probe buttons and a current probe's lead in the panel (#render_probes, #render_lead); roadmap step 3.2: a field with choices as a list (#choice_field), the values a field changes along with its own (#set_values, Parts.chosen), and an instrument's live rows as its panel and the measure tool show them (Parts.live_text). Roadmap steps 3.3 and 3.4: the sweep surface (#render_sweep, its setup in #render_sweep_setup, #run_sweep through Runner.run, #show_sweep, #export_sweep), the curve tracer from a part's panel (#render_trace, #open_trace), the circuit's temperature in the time's settings and at the end of the time's line. Roadmap phase 5: the view switch (show_view), the breadboard's scene and its card, a part's leads and a jumper's ends as fields that take a hole's name (#render_holes), a board's facts, breadboards in the picker, damage with Replace with a new one (#render_damage, #replace_damaged), mistakes and passed ratings of a breadboard in the status list, and the contact resistance and capacitance setting. Roadmap steps 6.1 to 6.5: the open sheet and its path (open_sheet, #render_path), an instance's panel (#render_block and its values inside), the gate measurements' surface (open_gate, its setup, results, timing tables and files), what an instance runs as, values in place of voltages, and what the logic reports, each once. Roadmap steps 6.7 and 6.8: Check levels (#render_level), the behavior's editor (#render_behavior), the test vectors' surface with their table and its results (#open_test), and the switch between the scope and the logic analyzer. Roadmap step 7.2: run control: the clock found after every compile (#find_clock), a run of one clock or of a number of them (run_clocks, #check_clock_run), the clock in the readout, simulated and real (#real_clock), and the Clock part of the time's surface (#render_clock). Roadmap step 7.3: the surfaces Memory, Microcode and Program (#computer_views), what they have of the page (#page), new words for a memory as one undo step (#write_memory), the memory that the simulation watches (#watch_memory, #take_memory), and an instance's memories in its panel (#render_memory). Step 7.4: the surface of the guided build, and the computer's programs in Validate. On a narrow window an edit leaves the tab in front that it was made in (refresh_panel). Roadmap step 4.9: where each motor's shaft is drawn, once for each snapshot (#follow_shafts). Roadmap step 7.5: the plan of the debugger, which goes with the circuit or alone (#plan_debug), its trace and its stops (#take_debug), runs to the next microstep or instruction (step_to), and the warnings of outputs against each other (#note_logic). Roadmap step 7.6: a gate's level in its panel, and the surface Levels. Roadmap phase 8: the sweep's surface has every analysis, whose jobs it sends one after the other and can stop between them, and the time's settings have Integration. Roadmap phase 9: ⋯ has Share and export and Import a SPICE netlist; a netlist's text in the panel; a link that opens, at the start or in the open page; what the views and dialogs get of the page (#page), among it the scene of a picture (#picture_scene) and of a block's inside (#block_scene); and the page that only shows a circuit (Viewing.js), which asks nothing of this browser's storage. Roadmap step 9.5: Explain it in the panel, the Explain view and the guided labs, with what they get of the page (#page). Roadmap step 9.8: the settings Quiet parts and Bypass (#shortcuts), and what the statistics say of them. Since the panes of 2026-12-28: a tool as its tab or J opens it (open_tool).
+		index.html: the page, its two canvases (the schematic and, since roadmap step 5.1, the breadboard), its panes, controls and places, its styles, the keys and gestures sheet (every key Editor.js and Builder.js handle; the scope's and the sweep's plots' keys too) and this protocol; the sweep's box (roadmap step 3.3), as the scope's. Roadmap steps 6.1 and 6.2: the open block's path, the action bar's Make block and Open, and the gate measurements' box. Roadmap step 6.8: the logic analyzer's box and the test vectors'. Roadmap step 7.2: the button One clock, beside Reset. Roadmap steps 7.3 to 7.6: the styles of Memory, Microcode, Program, Build a computer, Debugger and Levels, and their keys in the sheet. Roadmap phase 9: the dialogs of Share and export, of the import and of the guide to scripts, the Script view, the page that only shows a circuit (?embed; the class viewing), and paper: #paper, which the print styles show alone. Roadmap step 9.5: the styles of the explanation and of the guided labs, and the button for them on the empty board. Roadmap step 9.7: the regions of the page and their names, the two boards in one application, each with a list inside, and the switch for single keys in the keys and gestures sheet.
 		Shared: /styles/core.css holds the voltage scale's tokens, voltage_positive and voltage_negative (roadmap step 2.6, the owner's decision); Board.js reads them with the others.
 
 		INVARIANTS
@@ -5610,10 +5988,11 @@
 		What cannot be read, or a part cannot take, is refused with the reason (Units.read's problem, Parts.problem), never guessed: the value stays as it was. In ohms R is the RKM code's letter, never the SI prefix ronna; R is refused for henries, where inductor makers use it for microhenries, which IEC 60062 does not.
 		A part's series (part.series) is no part of the circuit: only E6 to E192, only on a type's series field (Parts.series_field), and choosing it, or undoing only that, never restarts the simulation. A step goes to the next value of the part's own series, within the field's range. The series' tables are IEC 60063's: Tests/values.js checks them against the standard's rules and its stated exceptions.
 		Value fields keep their focus: values set from them restart the circuit without building the panel again (App.changed("values"), "series"), and every field showing a value, and the value editor, show the stored values again (#sync_values). One undo step per focus of a field, per opening of the value editor, per drag of a slider, and per tap of − or +.
-		The board fills the window (roadmap step 2.7). Every other surface opens over it in its place from the roadmap's table (Surfaces.js), one surface per place, and opening a menu closes any other menu. A transient surface closes with Escape, when another takes its place, and with a press outside it: anywhere for a menu, on the board for the picker, so a control pressed beside the picker is never moved from under the finger (roadmap step 2.8). A surface is never dragged and never docked, and nothing slides, fades or bounces: only the physics moves.
-		The board's free area (Views.free_area, Surfaces.insets) is the window less the controls that are always there (a band at the top, the tools at the left) and the open surfaces that stay (menus do not count). Fit, auto-pan, the board's own labels and legend, the value editor and the action bar use it, never the whole window, so no surface covers what they show.
-		Every surface is a labelled region, or in the sheet the panel of its tab, and the control it opens from says whether it is open (aria-expanded). Escape closes a menu first, then the newest transient surface, before it reaches the board; the focus goes back to where it was. A surface that opens because of the board, as the selection's panel, never takes the focus, so the board's keys keep working; E and F6 go into it (step 9.7).
-		The action bar shows with the select tool only, over the selection and inside the free area: the other tools take taps on the board where it would sit.
+		The page is split into panes (roadmap step 2.7; the owner, 2026-12-28), and the boards get all the room that the others leave. Every surface opens in its pane from the roadmap's table (Surfaces.js), one surface per place, and opening a menu, which lies over the panes, closes any other menu. What the boards show stays where it is in the window as a pane opens or closes (Views.resize), and a circuit keeps its views by the window too, not by the pane (Views.#corner), so it opens where it was, whatever is open beside the boards and in the version before the panes. A transient surface closes with Escape, when another takes its place, and with a press outside it: anywhere for a menu, on the board for the picker, so a control pressed beside the picker is never moved from under the finger (roadmap step 2.8). No pane is dragged, and nothing slides, fades or bounces: only the physics moves.
+		The footer's tabs are the same for every circuit, in the same order and with the same names (Footer.js): only what belongs to something selected comes and goes, at their end, and below 840 px what opens left and right, at their start. All tools have one height, so the boards keep theirs from one to the next; the taller one is a person's choice, for all of them.
+		A board's free area (Views.free_area, Surfaces.insets) is its canvas less what lies over it at the top, the status pill and the way up from an open block (menus and the view controls do not count). Fit, auto-pan, the board's own labels and legend, the value editor and the action bar use it, never the whole canvas, so nothing covers what they show.
+		Every surface is a region of the page by its title, which in the footer, where its tab has its name, is there for a screen reader alone; and the control it opens from says whether it is open (aria-expanded). Escape closes a menu first, then the newest transient surface, before it reaches the board; the focus goes back to where it was. A surface that opens because of the board, as the selection's panel, never takes the focus, so the board's keys keep working; E and F6 go into it (step 9.7).
+		The action bar shows with the select tool only, over the selection and inside the free area: the other tools take taps on the board where it would sit. No pane covers a part of it, and it covers no control of the boards: it wraps where one row has no room, and is away where the boards are too low for it.
 		localStorage holds only small settings, each under its own key (web_tools.circuit_simulator.recent_parts). Circuits live in IndexedDB (Store.js); milestone 1's key, web_tools.circuit_simulator, is only read for its hand-over.
 		The selection's panel has one order for everything selected (roadmap step 2.9; Panel.describe): its name and type (the surface's title; for several items, a section naming them), its live readings, its values, its probes (since step 3.1: a part's voltage, current and power, a wire's voltage, a current probe's lead), what can replace a part, and last the fold: its model, level, valid range and sources. Within the readings, live numbers come before the nets they are of. App.js draws only what Panel.describe lists, in its order. Panel.js has no DOM, like Library.js and Clipboard.js: Tests/load.js loads it after them.
 		Every explanation is one tap away: behind an ⓘ beside what it explains, shown under it and after its slider or series, so opening it moves nothing above it; or in the fold, which holds no ⓘ. An explanation is moved, never cut: Tests/panel.js checks every one the panel gave before step 2.9, word for word.
@@ -5698,7 +6077,7 @@
 		A module of the reference computer is written down once, as a list of chips with the net on each of their pins (step 7.4; ComputerModules.js). Its sheet, its place on the breadboards, the parts that it takes and its jumpers follow from that list, and the control signals from the one microcode (Computer.js). Where a guided build stands is read from the circuit, and nothing about it is saved.
 		The test in the guided build is of what the holes, the strips and the jumpers join, and of nothing else (step 7.4; ComputerBoards.wired). The simulation joins what either view connects, so a jumper that was forgotten would show in no run. A test that passed counts for as long as the module stays wired as it was.
 		Nothing in the reference computer listens to a control signal while an EEPROM that it comes from may be settling: the step, the opcode and the flags change as the clock falls, and what they lead to is taken as it rises. Its programs run right with outputs that are unknown for all of the datasheet's 150 ns, at 1 MHz with the chips' longest times, and after a reset at any moment (Tests/computer.js): a change to a module or to the microcode keeps to that.
-		In the sheet of a narrow window the tab that shows is the one that a person went to last: a surface that opened, another selection, or a press on the board brings its own to the front; an edit, made in whichever tab, brings none (App.refresh_panel).
+		In the footer of a narrow window the tab that shows is the one that a person went to last: a surface that opened, another selection, or a press on the board brings its own to the front; an edit, made in whichever tab, brings none (App.refresh_panel).
 		A gate and its cell of transistors do the same (roadmap step 7.6; GateCells.js), from each state that it can start with and after every change of its inputs (Tests/cells.js, cells_gates). So a gate may run as its cell without a check, and a block of gates, a chip among them, as switches only after one, as any block. Another circuit for a cell raises GateCells.version, which ends the checks made with the one before.
 		The sheet of a gate's transistors is drawn by the tool, is in no file and only shows (step 7.6; Blocks.sheet's fixed): nothing on it can be moved, changed or deleted. While the gate runs as one part it says that it is not simulated.
 		How long a circuit takes to come to rest after an edge of its clock (step 7.6) is the longest time that was measured in this run, no worst case, and the page says so. What follows from charge that leaks away is not in it: that comes of the time that passes and not of the edge (Logic.follow).
@@ -5902,8 +6281,8 @@
 
 		CHECKLIST: adding a surface
 		1. Give it a row in the roadmap's table of step 2.7: what opens it, its place from 840 px and below, and what closes it.
-		2. Define it in App.#define_surfaces (Surfaces.define): its place, its label, escape (true for a transient one), render, and focus when a control opens it (which may depend on the pointer that opened it). Open it from that control (opener), so aria-expanded follows and the focus comes back. Only a surface whose content needs it asks for its own width from 840 px or a tall sheet below (width, tall), or for the tall bottom place (roomy), as the picker does.
-		3. One that stays counts in the free area by its place (Surfaces.insets): check Fit and auto-pan with it open.
+		2. Define it in App.#define_surfaces (Surfaces.define): its place, its label, escape (true for a transient one), render, and focus when a control opens it (which may depend on the pointer that opened it). Open it from that control (opener), so aria-expanded follows and the focus comes back. A tool of the circuit goes into the bottom place and has a tab in Footer.js instead (#tools; its name in one or two words), and what belongs to something selected one that comes with it (#extras). Only a surface whose content needs it asks for its own width from 840 px or the taller footer below (width, tall), as the picker does.
+		3. The boards make room for it: nothing on them moves as it opens and closes; check Fit and auto-pan with it open.
 		4. By hand, at the five sizes of the layout test (MANUAL TESTS): in its place, inside the window, alone in its place, closing as its row says, with the mouse, a finger, the Pencil and the keyboard. The keyboard goes into it with F6 and out with Escape, and a screen reader names it by its title (roadmap step 9.7).
 
 		CHECKLIST: changing the selection's panel (roadmap step 2.9)
@@ -5977,7 +6356,7 @@
 		Wires, in the example Junctions and crossings: touch each wire (the pointer, a tap, a hovering Pencil): the rail's net is node 1 at 5.000 V, its three wires and three part ends; the crossing wire has only its own net, at 3.300 V; the only dot is at the T. With the wire tool, by mouse, finger and Pencil: drag (the bend flips as the pointer crosses the start's row or column), tap corners and end on a part's end or a wire (a T gets a dot), a tap on the last corner or Esc stops, Backspace takes back a corner; the same from the keyboard (W, arrows, Enter). Move a part by mouse, finger, Pencil and the arrow keys: only the segments next to it change, and a stub keeps a contact the move broke. Drag a segment sideways: collinear segments merge. Undo after each.
 		Turning, in the LED example, with the mouse, a finger, the Pencil (the action bar's Rotate, Flip ↔, Flip ↕) and the keys (R, F, Shift + F): R1 turns about its middle and its wires go around it to its new ends; F on R1 crosses its wires over, around it; Shift + F on D1 is not made, and a toast names GND2; with GND2 selected too, they flip together. A marquee selection turns as a group. While placing, F flips the outline. Undo after each: one step.
 		Copy and paste: select R1, Ctrl + C, Ctrl + V: R2 lands one step away (or the nearest spot clear of everything), selected; again: R3 steps on. Ctrl + X, then Ctrl + D: one undo each. Paste in a new circuit (the circuits, from the circuit's name) and in another tab (Ctrl + V and Paste in ⋯); Copy (the action bar) and Paste with a finger and the Pencil. Copy text that is no circuit elsewhere, then paste: nothing, and a toast says so.
-		Errors: remove the ground, leave a capacitor alone on a node, short a source with a switch: the status pill counts each, its list names it, and Show selects what it names.
+		Errors: remove the ground, leave a capacitor alone on a node, short a source with a switch: the status pill and the tab Problems count each, their list names it, and Show selects what it names.
 		Names and notes, in the example Net names and notes: it opens clean and fits above the scope; tap S1: the LED reads about 20.4 mA, P1 shows MID charge to 2.5 V, and the scope's legend reads P1 · MID and P2 · +5V; touch a +5V wire: all three +5V pieces light. With the mouse, a finger and the Pencil, place two net labels from the library: both named NET1, with open rings and notes until they touch something; rename one in its panel (a blank name is refused). Quick add vdd and label clk. A power symbol on a resistor with no source: the warning names its net, and Show selects it. The note tool (T) with every input: tap, type, tap away; Enter with T from the keyboard; drag a note, nudge it with the arrows, delete it, undo; the simulation runs on through all of it. Copy a label and paste it: it keeps its name and a toast names the net it joined.
 		Values, in the example E-series values, with the mouse, a finger and the Pencil: tap R1's 150 Ω: the value editor opens over it, 150 Ω selected (a hovering pointer or Pencil underlines it first); type 4k7, Enter: 4.7 kΩ, and one undo brings 150 Ω back; ↑ ↑ there: 180 Ω, 220 Ω, the LED dims as it goes; 4,7k is refused with the reason, and a tap elsewhere leaves 150 Ω with a toast. A tap on R1's name selects it; a drag from its value moves it. Enter with R2 selected opens its value; on a pulse source Tab goes through low, high and period. In R3's panel: 330 Ω exactly, E12 with ±10 %, and behind the series' ⓘ what E12 means; − and +, ↑ ↓ in the field (the focus stays), and a drag of the slider, one undo step each. Select R1, R2, R3 and the wire: one section, Mixed; + steps each; 1k sets all three. Series None, then undo: the simulation runs on through both.
 		Reload: the circuit, its switch positions, its flipped parts, its names and notes, its parts' series, and the view come back. Save, then open the .json: it opens as a new circuit named after the saved one, its flipped parts flipped, its names, notes and series kept.
@@ -5986,7 +6365,7 @@
 		Worker: Statistics says "a background worker" and Validate says "in a background worker". Opened from a file (Chromium refuses it a worker), the status pill's list says "Runs on this page" and why, Dismiss hides it, and everything still works.
 		Adjust and measure, in the example Adjust while it runs, with the mouse, a finger and the Pencil: drag RV1's arrow while it runs: P1 steps, P2 follows with its time constant, time runs on (no restart), and one undo puts it back, also while it runs; the same with RV2 (the LED dims and brightens) and with the slider in RV2's panel; ↑ ↓ and Shift ↑ ↓ in a wiper's field and in the value editor (Tab from the resistance). Pause and turn a wiper: the time says the new values act when it runs (whole in its surface below 840 px), and they do. Measure (M): tap the rail, then C1's wire, then R2: A, B, A − B and R2's current and power appear on the board and in the Measure panel, the same text as the panels of those wires and of R2; from the keyboard: M, the arrows, Enter; a tap on empty board, or Esc, clears them, and the next Esc leaves the tool. Voltages: the rail green, 0 V grey, the scale ±5 V at the bottom left. A potentiometer from a source to ground with its wiper grounded, turned to the source's end: the error names the end of its travel, and undo loads it again.
 		Bench instruments (roadmap step 3.2), in the example Bench instruments, at the five sizes of the layout test (on a phone, zoomed in on what is tapped): it opens with MM1 3.33333 V (the 34461A loads the divider), MM2 5.00000 V (ideal), PS2 5.000 V 58.82 mA CV, MM3 58.8235 mA, MM4 4.70000 kΩ, and P1 1 Vpp and P2 2 Vpp on the scope. With the mouse, a finger and the Pencil: drag RV1's wiper below 45 %: PS2 says CC and holds 100.0 mA, MM3 100.0000 mA, time runs on, and one undo puts it back in CV. Tap MM1: its panel lists Display first, then Meter and Measures; DC current adds Current range, and Overload or a reading in amps shows on the board; undo. FG2's Load setting to High Z, also by ↓ from the keyboard: it shows 2 Vpp, P2 does not change, and the list keeps the focus. Type 3 into PS2's Voltage while it runs: 3.000 V 35.29 mA CV, time goes on. /, dmm, Enter, Enter places a multimeter. Reload, Save (version 4) and Open: the settings as they were, nothing repaired.
-		Layout (roadmap step 2.7), at 1440 × 900, 1280 × 720, an iPad in landscape (1180 × 820) and portrait (820 × 1180), and a 390 × 844 phone: every surface of the roadmap's table opens from its trigger, in its place (below 840 px the sheet, with a tab for each open surface), alone in it and clear of the controls, and closes as the table says; a part tapped where its panel opens is brought into view with its action bar; a long press on a tool shows its name and key and picks nothing; the time and the controls fit, with no words cut except the time's line, which its surface shows whole.
+		Layout (roadmap step 2.7; in panes since 2026-12-28), at 1440 × 900, 1280 × 720, an iPad in landscape (1180 × 820) and portrait (820 × 1180), and a 390 × 844 phone: every surface of the roadmap's table opens from its trigger, in its pane (below 840 px in the footer, with a tab for each open one), alone in it, and closes as the table says; nothing on the boards moves in the window as a pane opens or closes, but a part tapped where its panel opens is brought into view with its action bar. Each tab of the footer opens its tool, all at one height; a press on the tab that shows closes it, and J closes and opens it again; the arrow makes it taller, and back; where the tabs do not all fit, they scroll sideways. Explain it, in the panel of a part, adds a tab at the end, which stays until its ✕ is pressed or another circuit opens. On the phone, with several parts selected, every action of the bar over them can be tapped, and is, at 360 px, in two rows. A circuit that was moved and zoomed, with the guide open beside it, is where it was after a reload; so is one that the version before the panes keeps in the browser. F6 goes round the panes, Shift + F6 back; a long press on a tool shows its name and key and picks nothing; the time and the controls fit, with no words cut except the time's line, which its surface shows whole.
 		The selection's panel (roadmap step 2.9), at the five sizes of the layout test, with the scope closed, open and tall: select every part type (the examples, and Replace for the others), a wire, a probe, a note and several items. The readings show at the top without scrolling, numbers first, then the values, Replace, and last the fold. With the mouse, a finger, the Pencil and the keyboard (Tab, Enter, Space): each ⓘ shows its explanation under what it explains and hides it again, and Space there leaves the circuit running; a long press names it and opens nothing; the fold opens and closes. Opened ones stay open after R and for the next part. In Adjust while it runs, drag RV1's wiper: its readings change and nothing in the panel moves. A pulse through a resistor rated below its peak power: the warning comes and goes, and after it first comes nothing below it moves.
 		The RC line example (the circuits): it opens at 100 % on the start of the line and runs at 1 ms per second without falling behind; the scope shows five traces, each later and rounder than the one before; Statistics shows 502 unknowns, 1503 nonzeros, 0 fill-ins and 3 blocks (largest 500); Fit shows the whole line; drawing, panning, zooming and editing stay smooth. When a circuit needs more steps than the device can solve in real time, the time says the rate it reached.
 
@@ -6001,14 +6380,14 @@
 		Transmission lines (roadmap step 8.6), in the example Reflections in a cable: P1 rings, and P2 and P3 are one clean step each, as the notes say. TL1's panel: its length, its impedance and delay, the waves on it, and what its losses would be. The example Reference computer on breadboards opens with a note on long wiring in the status pill's list: Show selects what it names, and Dismiss hides it until the wiring is another or the page is loaded again.
 		Integration (roadmap step 8.7), in the example A swing by two methods: P1 swings with its full height, and P2 loses a tenth of its own in every period; in the time's settings, Integration set to Gear: the circuit starts again and P1 fades, as the notes say. The choice comes back after a reload and in a saved file.
 		SPICE netlists (roadmap step 9.1), in the example Amplifier from a SPICE netlist, at the five sizes, with the mouse, a finger, the Pencil and the keyboard: P2 and P3 follow P1 eleven times as large, and the spectrum gives P3 a distortion of 0.38 % and P2 one of 0.004 %. A double tap on X1 shows the part that has the text. Under Netlist in its panel, a value spoiled, as 8..2k: the panel names the line at once, and the status pill once the field is left; nothing runs, and an undo brings it back. (8.2q is no mistake: SPICE takes no notice of letters after a number that are no scale factor.) X2's panel, Values inside: BIAS=0, and with RF=22k as well its gain is 23. ⋯, Import a SPICE netlist: a text pasted, or a .cir file by Open a file, by Open in ⋯ or dropped on the board: what is in it to pick from, its pins and what is left out are named; Add the block, and a tap on the board places it; on the breadboard it is a box beside it with a wire for each pin. ⋯, Share and export, SPICE netlist, in the example Transistor amplifier and switch: Copy and Download .cir, and the file runs in ngspice (ngspice file.cir) with plots of the probes.
-		Scripts (roadmap step 9.2), in the example A script that picks a resistor, at the five sizes, with the mouse, a finger, the Pencil and the keyboard: ⋯, Script, Run the script: 49.9 kΩ and 51 kΩ, four checks that pass, a plot whose cursor follows the pointer, a finger and the arrow keys, and a circuit; Open it: a new circuit with R1 at 51 kΩ, and OUT at 4.4 V. Ctrl Enter runs it from its text. A name spoiled: the last line names the mistake, a press on it goes to its line, and the line has its mark. while (true) {} runs until Stop the script, and the circuit on the board goes on meanwhile. Guide: each example's button puts it into the script, and Undo brings the old one back. Reload, Save and Open: the script is there. node node.js on the same script's file, with the circuit saved from the page, prints the same lines.
+		Scripts (roadmap step 9.2), in the example A script that picks a resistor, at the five sizes, with the mouse, a finger, the Pencil and the keyboard: the tab Script, Run the script: 49.9 kΩ and 51 kΩ, four checks that pass, a plot whose cursor follows the pointer, a finger and the arrow keys, and a circuit; Open it: a new circuit with R1 at 51 kΩ, and OUT at 4.4 V. Ctrl Enter runs it from its text. A name spoiled: the last line names the mistake, a press on it goes to its line, and the line has its mark. while (true) {} runs until Stop the script, and the circuit on the board goes on meanwhile. Guide: each example's button puts it into the script, and Undo brings the old one back. Reload, Save and Open: the script is there. node node.js on the same script's file, with the circuit saved from the page, prints the same lines.
 		Links (roadmap step 9.4), at the five sizes: ⋯, Share and export, Link: Copy the link, opened in another tab and pasted over the address in this one: each time a new circuit, the same to the last value, beside those that are there. A link with its end cut off says so. On a tablet or a phone Share… opens the device's own sheet.
 		A circuit in another page (roadmap step 9.4): the code from Link in a page of your own, with text above and below it, at 900 and at 420 px, with the mouse, a finger and the keyboard: it runs, S1 of the LED example flips, a button is held, a knob turns, a tap on a wire reads its voltage, a double tap on a block opens it. One finger and the wheel scroll the page around it, and it says that two fingers move the circuit; they do, and Ctrl with the wheel zooms. Its last button opens the circuit in the tool. Nothing of it is in the tool's list of circuits afterwards.
 		Pictures (roadmap step 9.4), at the five sizes, of a schematic and of a breadboard: Picture shows it before it is saved; the PNG and the SVG open in other programs and look as the board does; Dark on white is legible on paper; What shows now is just that; without readings it is the circuit at rest. With Voltages on, the colours and the scale are on it.
 		Paper (roadmap step 9.4): Print, of the examples Blocks inside blocks and 74-series chips on a breadboard: each drawing whole on its page with its heading, the insides of the blocks after the schematic, one more where an instance has a value of its own, and the parts list with every part, on A4 and on Letter, upright and on its long side; nothing of the page's dark ground, no page that is empty. Ctrl P prints the schematic, the breadboard and the list as well, and afterwards the page is as it was.
-		Explanations (roadmap step 9.5), in the example How the solver works, at the five sizes, with the mouse, a finger, the Pencil and the keyboard: select D1 and press Explain it, in its panel: the law of its junction with its numbers, which move while the circuit runs, its two equations, two or three iterations, and all four equations of the circuit. Which solve, The start: six iterations, from 783.7 mV to 680.7 mV. A press on a number of the matrix says which parts put it there. Select C1, R1, V1 and the wire at OUT with the view open: it follows each time, and the wire's currents add up to nothing. Paused, it stands still; with R1 set to 2 kΩ then, it says that the last step cannot be shown again, and to let the circuit run on a little, which brings the numbers back. In the example Transistor amplifier and switch Q1 says that it is in its active region, and Q2 that it is saturated and off in turn, as its source rises and falls. In Four-bit counter a wire says that only logic is on it, so it has a value, but no voltage and no equation, and U1 what a gate does instead; in Blocks inside blocks X1 says that the parts inside it add the equations. While the view is open the button in the panel says Shown at the bottom, and in the sheet of a narrow window a press on it brings the view's tab to the front. Its own close button closes it.
-		Guided labs (roadmap step 9.5), at the five sizes, with the mouse, a finger, the Pencil and the keyboard: the button on the empty board, and Guided labs in ⋯, open the list; Ohm's law opens as a new circuit. Its five steps by hand: a wrong answer is told how it is wrong, 5 mA is right, R1 set to 250 Ω in its panel, a second resistor placed and wired with the lab still open (the parts take its place and give it back), 125 Ω. A reload, and Save and Open: the lab goes on at its step. Undo after Do it in my circuit takes it back. All labs says 5 of 5 as done; a lab that was begun goes on in its own circuit. The last lab, The computer: its third step, with the program changed in ⋯, Program, and Write into memory. Another circuit without a lab closes the view, and so does its close button; ⋯ opens it again.
-		The keyboard alone (roadmap step 9.7), at the five sizes, and on an iPad with a keyboard: once the page is open nothing else is touched. In an empty circuit, F6 to the board; /, battery 9v, Enter twice, Esc; /, r 470, Enter twice, Esc; /, led red, Enter, R, Enter, Esc; /, ground, Enter, ↓ twice, Enter, Esc. W, then . and , go from end to end, and Enter on the two ends of each wire joins GND1 with the − end of BT1, its + end with R1, R1 with D1's anode and D1's cathode with GND1: D1 glows, with 16.28 mA. Esc twice, . to R1, Enter, 1k, Enter: 7.749 mA. M, and Enter on an end: its voltage. P, and Enter there: a probe. V, . to R1, E and Tab: into its panel, and Esc comes back. A, . and Enter: one more is selected. Delete takes them away, and Ctrl Z brings them back. Shift + Enter, the arrows and Enter select what lies in an area. S, F6 to the scope, Tab to its plot, and its arrows. F6 to the bar at the top, Tab to ⋯, Enter, Save. In the example Schematic and breadboard, B until the breadboard has the keys, and the same there: . to S1, Enter, and D1 lights; . to R1, which the arrows take to other holes, and Ctrl Z back; W, and a jumper from hole to hole. The ring, the cursor and what is selected can be seen all the time. A push button is held for as long as Enter is. With the keyboard set to Russian the keys at the places of W, M, P and V pick the same tools. In the keys and gestures sheet, Single keys only on the board: with the focus on a button W then does nothing, and on the board it picks the wire tool as before.
+		Explanations (roadmap step 9.5), in the example How the solver works, at the five sizes, with the mouse, a finger, the Pencil and the keyboard: select D1 and press Explain it, in its panel: the law of its junction with its numbers, which move while the circuit runs, its two equations, two or three iterations, and all four equations of the circuit. Which solve, The start: six iterations, from 783.7 mV to 680.7 mV. A press on a number of the matrix says which parts put it there. Select C1, R1, V1 and the wire at OUT with the view open: it follows each time, and the wire's currents add up to nothing. Paused, it stands still; with R1 set to 2 kΩ then, it says that the last step cannot be shown again, and to let the circuit run on a little, which brings the numbers back. In the example Transistor amplifier and switch Q1 says that it is in its active region, and Q2 that it is saturated and off in turn, as its source rises and falls. In Four-bit counter a wire says that only logic is on it, so it has a value, but no voltage and no equation, and U1 what a gate does instead; in Blocks inside blocks X1 says that the parts inside it add the equations. While the view is open the button in the panel says Shown at the bottom, and below 840 px a press on it brings the view's tab to the front. The footer's ✕ closes it, and its tab opens it again; the tab's own ✕ takes the tab away too.
+		Guided labs (roadmap step 9.5), at the five sizes, with the mouse, a finger, the Pencil and the keyboard: the button on the empty board, and Guided labs in ⋯, open the list; Ohm's law opens as a new circuit. Its five steps by hand: a wrong answer is told how it is wrong, 5 mA is right, R1 set to 250 Ω in its panel, a second resistor placed and wired with the lab still open (the parts take its place and give it back), 125 Ω. A reload, and Save and Open: the lab goes on at its step. Undo after Do it in my circuit takes it back. All labs says 5 of 5 as done; a lab that was begun goes on in its own circuit. The last lab, The computer: its third step, with the program changed under the tab Program, and Write into memory. Another circuit without a lab closes the view, and so does its close button; ⋯ opens it again.
+		The keyboard alone (roadmap step 9.7), at the five sizes, and on an iPad with a keyboard: once the page is open nothing else is touched. In an empty circuit, F6 to the board; /, battery 9v, Enter twice, Esc; /, r 470, Enter twice, Esc; /, led red, Enter, R, Enter, Esc; /, ground, Enter, ↓ twice, Enter, Esc. W, then . and , go from end to end, and Enter on the two ends of each wire joins GND1 with the − end of BT1, its + end with R1, R1 with D1's anode and D1's cathode with GND1: D1 glows, with 16.28 mA. Esc twice, . to R1, Enter, 1k, Enter: 7.749 mA. M, and Enter on an end: its voltage. P, and Enter there: a probe. V, . to R1, E and Tab: into its panel, and Esc comes back. A, . and Enter: one more is selected. Delete takes them away, and Ctrl Z brings them back. Shift + Enter, the arrows and Enter select what lies in an area. F6 to the footer's tabs, the arrows and Enter to another tool and back to Scope, F6 into it, Tab to its plot, and its arrows; J closes it, and J again opens it. F6 to the header, Tab to ⋯, Enter, Save. In the example Schematic and breadboard, B until the breadboard has the keys, and the same there: . to S1, Enter, and D1 lights; . to R1, which the arrows take to other holes, and Ctrl Z back; W, and a jumper from hole to hole. The ring, the cursor and what is selected can be seen all the time. A push button is held for as long as Enter is. With the keyboard set to Russian the keys at the places of W, M, P and V pick the same tools. In the keys and gestures sheet, Single keys only on the board: with the focus on a button W then does nothing, and on the board it picks the wire tool as before.
 		A screen reader (roadmap step 9.7): VoiceOver on an iPad and a Mac, NVDA or Orca. In the example LED and switch, Tab to the board says what it is, Schematic: 6 parts, 3 wires and 1 probe, and this first time what its keys are; . says each thing with its readings and which of how many it is. Enter on S1: closed, and what it reads now. L: its readings again, with its nets, its place and its wires; Shift + L: the circuit, its time, and that nothing is wrong. GND2 deleted: that the circuit is not simulated, and why, at once; after Ctrl Z, No error any more. While the circuit only runs, nothing is said. A resistance of 0 V typed in R1's panel is refused aloud, with the reason. The headings lead to the panels and their sections, the landmarks to the bars, the boards and each open surface. On a tablet without a keyboard a swipe goes from thing to thing on the board, a double tap turns S1, and selects R1, whose panel is further on. The same in a guided lab (its question, a wrong answer, the next step), on the scope, in the logic analyzer, the memory's grid, the debugger and the page that only shows a circuit.
 		Less motion (roadmap step 9.7): the device's own setting (Reduce motion), on before the page opens, and switched while it is open. In the example LED and switch, S1 closed: arrowheads stand along the wires, the way the dots went, on the schematic and on a breadboard, and go as S1 opens. In the example DC motor and a transistor the shaft stands still, and in Frequency response of two filters, with its alternating currents, the arrowheads point both ways and stay. Nothing on the boards moves by itself, and the line under Current dots, in the time's settings, says what stands there instead. Switched off again, the dots move on.
 		More contrast (roadmap step 9.7): the device's own setting (Increase contrast), switched while the page is open. In the example LED and switch with the scope open: the tool and the view in use, Current, Scope, Live, Autoscale and the trace P1 get a white line at their lower edge. Switched off again, none of them has one.
@@ -6017,7 +6396,7 @@
 		Transistors, op-amps and sources (roadmap steps 4.2 and 4.3), at the five sizes of the layout test (on a phone, zoomed in on what is tapped), with the mouse, a finger, the Pencil and the keyboard. Transistor amplifier and switch: AMP is an upside-down copy of IN, SW falls to about 40 mV while P3 is high and the LED lights; Q1's panel gives the current into B, C and E; a current probe clips onto each lead. Op-amps: P2 a sine of 10 V, P3 a triangle of about 3.9 V; V1 at 100 Hz: the two agree. Controlled and behavioral sources: tap B1's expression on the board and type V(IN) * 3; V(IN is refused with the reason, and V(NOPE) says that there is no net named NOPE; the panel's field does the same. Reload, Save and Open each. Rotate and flip a transistor and an op-amp.
 		Real parts (roadmap steps 4.4 to 4.8), at the five sizes of the layout test, with the mouse, a finger, the Pencil and the keyboard. CMOS inverter and NAND gate: OUT is A upside down, NAND low only while A and B are high. Rectifiers, a Zener and LED colors: five LEDs glow, each in its color; P4 holds about 5.05 V. Relay and a bouncing button: K1's contact moves from the red LED to the green one, and back; hold S1: KEY falls with bounces on the scope, and rises with bounces when it is let go, also when the finger slides off it. Batteries and a 5 V regulator: close S1: P1 falls from 9.40 V to 8.99 V, P2 stays at 5.00 V. 555 timer, both: U1's panel shows its times over the formulas', with the difference, each on two lines that nothing cuts short. Reload, Save and Open each.
 		Motors (roadmap steps 4.9 to 4.11), at the five sizes of the layout test (on a phone, zoomed in on what is tapped), on both views, with the mouse, a finger, the Pencil and the keyboard. DC motor and a transistor: a tap on S1, and M1 speeds up to about 8600 rpm, under its name and on P3, while its current, P2, falls from 0.63 A to 104 mA; another tap, and it coasts to a stop. Its brake, weight and inertia, changed in its panel while it runs, act at once and restart nothing, and one undo each puts them back. Its panel's buttons put its probes on and take them off. Sweep, with its brake torque: its speed is a falling straight line. With a faster rate its shaft is a ring and the display says too fast to draw; paused, it has its mark. H-bridge: S1 and S4 turn it forwards, S2 and S3 backwards, S2 and S4 brake it; S1 and S2 damage Q1 and Q2. Motor speed by pulse width: 4960 rpm, and with FG1's pulse width at 1.5 ms 6260 rpm; S1 turns it backwards. Stepper motor and its sequence: a tap on S2, and it goes on by 15° at each clock, swinging about P1's steps, and on the scope P2 lies on P1 but for those swings; S1 turns it back; stopped with S2 and let go again it follows FG1 at 800 Hz, and at 900 Hz no longer, where its display counts the steps it has lost. Reference computer turns a stepper: 15° for each number, and, with Half steps from Program's Examples written into its memory, 7.5°.
-		The breadboard (roadmap step 5.1), at the five sizes of the layout test (on a phone, zoomed in on what is tapped), with the mouse, a finger, the Pencil and the keyboard. The three buttons under the tools, B and Shift + B: the schematic, the breadboard, and from 840 px both side by side; below it, one. In an empty circuit, build the LED example on a BusBoard BB830 from the picker: each part dropped with its leads in holes, a ring and the hole's name showing where each lead goes; one lead dragged to another hole; jumpers by a drag and by two taps; a knob dragged round. It runs and reads as the example does. A finger's part floats above it, and goes into the hole whose ring showed last, at Fit on an iPad too. A tap on a hole marks its strip, and its net in both views; the probe and the measure tool on a hole read its net, and on a part its current. Undo everything and redo it. By keys alone: / bb400 and Enter, parts by the picker and the arrows, W with the arrows and Enter for jumpers, R and F, and a hole's name typed in the panel.
+		The breadboard (roadmap step 5.1), at the five sizes of the layout test (on a phone, zoomed in on what is tapped), with the mouse, a finger, the Pencil and the keyboard. The three buttons in the header (on a phone at the boards' lower left), B and Shift + B: the schematic, the breadboard, and from 840 px both side by side; below it, one. In an empty circuit, build the LED example on a BusBoard BB830 from the picker: each part dropped with its leads in holes, a ring and the hole's name showing where each lead goes; one lead dragged to another hole; jumpers by a drag and by two taps; a knob dragged round. It runs and reads as the example does. A finger's part floats above it, and goes into the hole whose ring showed last, at Fit on an iPad too. A tap on a hole marks its strip, and its net in both views; the probe and the measure tool on a hole read its net, and on a part its current. Undo everything and redo it. By keys alone: / bb400 and Enter, parts by the picker and the arrows, W with the arrows and Enter for jumpers, R and F, and a hole's name typed in the panel.
 		Two views, in the example Schematic and breadboard: the one dashed line on the breadboard, from R1 to D1, goes with a jumper there and comes back with undo; J1 deleted, another shows, and the circuit runs on, as the schematic has the connection; a wire deleted on the schematic is dashed there. S1 tapped in either view turns in both, and D1 reads 16.3 mA. Dragging the board takes everything on it along, one undo. Reload, Save and Open: the views, the places and the holes are as they were, and milestone 1's file opens on the schematic with no board.
 		Bodies (roadmap step 5.2), in the example 555 flasher on a breadboard, zoomed in: R1's bands are brown, black, orange and gold; 4.7 kΩ at 1 % makes them yellow, violet, black, brown and brown. U1 has its notch and dot at pin 1, C1 its stripe at the − lead, D1 its flat side at the cathode, and it glows as on the schematic. Every other part from the picker, in a hole and turned four ways: its body over its own leads, and its fold says what is drawn otherwise.
 		Mistakes (roadmap step 5.3), in the example Mistakes on a breadboard: the status pill's list names the five and Show selects each; D1 and C1 are scorched and marked in both views, and their panels say why. Reset leaves them damaged; Replace with a new one makes D1 whole until its fault, still there, damages it again; with 470 Ω in series it stays whole. On the schematic their symbols carry a ×.
@@ -6035,16 +6414,16 @@
 		74-series chips (roadmap step 6.9), in the example 74-series chips on a breadboard, on both views: the LEDs are dark and the counter X until S1 clears it; then they count, twice a second, in the holes that the chips' pins are in. S1 pressed and let go ten times while it runs: the count is never X after it. From the picker, under 74LS chips, by 74LS08 and by 7408: placed on the breadboard by hand it goes across the channel with pin 1 where its notch and dot are, and by the keys (arrows, R, Enter). VCC left open: the outputs are X and the status pill says why. X1's panel: Runs as Gates and back, its text, its vectors, and its pins with their voltages and currents. With the breadboard's real contacts on, the same.
 		The same chips in 74HC and 74HCT, in the same example, on both views: in X2's panel, Replace with 74HC245: it stays where it was, with all its wires, its outputs are X where the counter's are 1, and the status pill says that 74LS gives about 3.4 V for a 1 and 74HC is sure of one from 3.5 V on. Replaced with 74HCT245, the LEDs count again, each with 5.4 mA in place of the 74LS245's 3.0 mA. X1 replaced with 74HCT161 and then X2 with 74HC245: nothing is told, and they count. One undo each puts a chip back. From the picker: 7400 finds the 74LS00, the 74HC00 and the 74HCT00, and each family has a heading of its own.
 		A chip and a behavior from an AI (roadmap steps 6.7 to 6.9): the sixth example of the format for AI, saved as a .json and opened: X everywhere until IN1 is held, then 0 to 9 and round again.
-		Arithmetic and memory blocks (roadmap step 7.1), in the example Two adders race, at the five sizes, with the mouse, a finger, the Pencil and the keyboard: in the logic analyzer P2 follows each edge of P1 by 262.4 ns and P3 by 65.6 ns, between two cursors; P4 goes through FFFE, FFFC, FFF8 and on, P5 takes four at a time. A double tap on X1 shows its full adders, one there its half adders, and one there their gates; Escape comes back up. At 1180 × 820 the first tap of a double tap on X1 moves the board, which makes room for the selection's bar, and the second one opens X1 all the same. From the picker, under Arithmetic and selection and under Memory and counters, an adder, an ALU, a counter and a RAM: every name on them is whole; a second one adds no block to the circuit; with nothing connected, the warning names the pins of each (X3's inputs A[3..0], B[3..0]) and Show selects it; Runs as Behavior and back, one undo each; Check levels and Test it pass. The CMOS D flip-flop runs as transistors and as switches. Save and Open: nothing to repair, and the same blocks.
+		Arithmetic and memory blocks (roadmap step 7.1), in the example Two adders race, at the five sizes, with the mouse, a finger, the Pencil and the keyboard: in the logic analyzer P2 follows each edge of P1 by 262.4 ns and P3 by 65.6 ns, between two cursors; P4 goes through FFFE, FFFC, FFF8 and on, P5 takes four at a time. A double tap on X1 shows its full adders, one there its half adders, and one there their gates; Escape comes back up. At 1280 × 720 the first tap of a double tap on X1 moves the board, which makes room for the selection's bar, and the second one opens X1 all the same. From the picker, under Arithmetic and selection and under Memory and counters, an adder, an ALU, a counter and a RAM: every name on them is whole; a second one adds no block to the circuit; with nothing connected, the warning names the pins of each (X3's inputs A[3..0], B[3..0]) and Show selects it; Runs as Behavior and back, one undo each; Check levels and Test it pass. The CMOS D flip-flop runs as transistors and as switches. Save and Open: nothing to repair, and the same blocks.
 		The clock and run control (roadmap step 7.2), in the example Clock module and an adding machine, at the five sizes, with the mouse, a finger, the Pencil and the keyboard: it runs at 2 Hz, D1 blinks and DS1 has 0; beside a watch, a minute of the circuit takes a minute, there and in the LED example, where a second is a millisecond; a tap on IN2, and it counts 3, 6, 9, C, F, 2. Pause, then One clock or N: 3 more each time, and the time says which clock it was; N held goes on one after another. While it runs, no button of the run's bar moves, at 820 × 1180 either, where the time's text changes most. S2 closed: the clock stops, One clock says after some seconds that none came, and each press of S1 gives one. RV1's wiper, dragged while it runs, changes the pace. In the time's surface, under Clock: Its falls count from then on, and in the example Four-bit counter Q0 as the source comes half as often as CLK1; 20 per second sets the speed, and the circuit goes on from where it was; 1000 at once, Run 1000 and Pause on its way; what cannot be is refused, with the reason. Reload, Save and Open: the source, the edge and the number are as they were. In the LED example there is no One clock, and N does nothing.
 		Memories, microcode and programs (roadmap step 7.3), at the five sizes, with the mouse, a finger, the Pencil and the keyboard. In the example Digits in an EEPROM, X2, Open it: sixteen words, then FF; while it runs a frame goes from word to word with the digit. 7F typed at the address that is read lights all seven segments at once, and one undo brings the digit back. A whole word goes on to the next one, Enter and the arrows go from word to word, Esc takes back what was typed, and a letter that is no digit does nothing. A paste of several words; Export .bin and Export .hex, and each of them imported again; Clear, and its Undo; an address typed under Address. In the example Reference computer, Program: its line and its word are marked while it runs; a mistake says its line, and a press on it goes there; an example, Write into memory, and Reset in the message. Microcode: the step at work is marked; a press on a cell changes one line of the text and one undo takes it back; Write into the ROMs. A program that wrote into the memory, paused: bright words, and Keep as it is now. At 820 × 1180 and 390 × 844 with a part selected: an edit leaves its own tab in front, a tap on another part brings the part's. Reload, Save and Open: the words, both texts and the memories that they go into are as they were.
 		The reference computer (roadmap step 7.4), at the five sizes (on a phone, zoomed in on what is tapped), with the mouse, a finger, the Pencil and the keyboard. In the example Reference computer: after Fit no name lies over another, and a tap on a part that has none shows it. Its digits show 1, 2, 3, 5, 8 and on to 233, and begin again. RUN tapped, the clock stands, and each press on STEP is one clock; with PROGRAM at 1, HAND and DATA set, a press on STORE writes the word, which the memory's grid shows. Multiply, Write into memory, Reset: 42, and it stops. A double tap on ALU shows its eight chips, and Esc goes back; a module's panel has the value at each pin, its levels and its test vectors, which pass. The example on breadboards: the same in both views, its clock at 10 Hz, faster and slower with SPEED, and a light for each line of the bus. Build a computer: Start here opens the clock's parts in their holes, with dashed lines; one jumper laid by hand takes one dashed line away; Test it fails and says at which pin; Add the jumpers, and it passes; Next, and so on to the last, where the display shows what its program puts out. Start here at a later step wires the modules before it.
-		The debugger (roadmap step 7.5), at the five sizes, with the mouse, a finger, the Pencil and the keyboard. The example Reference computer with a fault opens with it, runs, and stops by itself before clock 11, at t = 525 ms: BUS is unknown. The last line of the trace is ADD second, in its fourth clock; under Now STEP is 3, with RAM_OUT, A_OUT and B_IN on, and BUS comes from A and MEMORY; the warning names both, BUS1 and BUS4, and up to 55 mA. ⋯, Microcode: a press on A_OUT in the line RAM_OUT A_OUT B_IN, Write into the ROMs, Reset, Run: OUT has 42, or 0x2A, and nothing stops it. Clock, Microstep and Instruction, and N, U and I while the board has the keys: each goes that far and says where it stopped. A condition typed and one from Begin with…; PCC == 3 is refused, with the reason right under the field, on a phone too; At any moment; a press on a dot switches its breakpoint off, × takes it away, and Undo in the message brings it back. Numbers in each base; MEMORY.nWE under Watch; another memory. Instructions, Clocks and Totals, and Save CSV of each. With the view closed a stop shows a message, whose button Debugger opens it. Reload, Save and Open: the breakpoints and what is watched are as they were. Closed, and the breadboards shown after that, another example opens as from anywhere else, with nothing in the console.
+		The debugger (roadmap step 7.5), at the five sizes, with the mouse, a finger, the Pencil and the keyboard. The example Reference computer with a fault opens with it, runs, and stops by itself before clock 11, at t = 525 ms: BUS is unknown. The last line of the trace is ADD second, in its fourth clock; under Now STEP is 3, with RAM_OUT, A_OUT and B_IN on, and BUS comes from A and MEMORY; the warning names both, BUS1 and BUS4, and up to 55 mA. The tab Microcode: a press on A_OUT in the line RAM_OUT A_OUT B_IN, Write into the ROMs, Reset, Run: OUT has 42, or 0x2A, and nothing stops it. Clock, Microstep and Instruction, and N, U and I while the board has the keys: each goes that far and says where it stopped. A condition typed and one from Begin with…; PCC == 3 is refused, with the reason right under the field, on a phone too; At any moment; a press on a dot switches its breakpoint off, × takes it away, and Undo in the message brings it back. Numbers in each base; MEMORY.nWE under Watch; another memory. Instructions, Clocks and Totals, and Save CSV of each. With the view closed a stop shows a message, whose button Debugger opens it. Reload, Save and Open: the breakpoints and what is watched are as they were. Closed, and the breadboards shown after that, another example opens as from anywhere else, with nothing in the console.
 		Small parts (known issues, 2026-12-27), at the five sizes, with the mouse, a finger and the Pencil, at Fit and never zoomed in. In the example Reference computer a tap in the middle of any part selects that part. RUN tapped, the clock stands, and each press on STEP is one clock; STORE and RESET go down and come up. A drag from the middle of R1 moves it, and with the mouse on a wide screen one from its end draws a wire; an undo takes either back. Measure (M) on ALU reads the values at its pins, on R1 its current. Probe (P) on R1 clips on its current. Over ALU, or over U1 in the example Four-bit counter, the mouse shows a ring at the nearest end in place of the clip, and a tap puts the probe on that end's net.
 		Long steps (known issues, 2026-12-27): in the example 555 flasher on a breadboard, R2 at 68.1 kΩ and Run in time from 0 to 5 s with 1000 points: P1 has ten edges, each a single change, also the one at 0.8585 s. In the example Op-amps, ideal and LM741, RELTOL at 1e-4 under Simulation: it runs on, and P2 and P3 are as at 1e-3. Its LM741's fold says what this tool adds to National's file.
 		Strict tolerances (known issues, 2026-12-28): RELTOL at 1e-6 under Simulation. The example CMOS inverter and NAND gate runs on past 500 µs, and Transistors and gate level, side by side past 135.6 ns, where each stopped before, and their traces are those of 1e-3. SPICE defaults brings 1e-3 back.
 		Two outputs on one wire (roadmap step 7.5), the example of that name, at the five sizes: nothing is told at first. IN4 tapped: BUS is X, and the warning names U1 and U2, up to 66 mA, and the 25 mA that a 74HC output may have. IN2: BUS is 0; IN4 again: Z. The warning stays, as what happened, until Reset. In the time's surface, under Statistics, Outputs overlapped goes up by one with each rise of CLK, the longest for 8.20 ns, and no warning tells of it. On a phone the selection's bar covers the other inputs: zoom in, or close the panel first.
-		Everything as transistors (roadmap step 7.6), at the five sizes, zoomed in on what is tapped where it is small. The example Reference computer of transistors shows the same numbers as the Reference computer, with no warning. A double tap on A, on A_LOW in it and on its gate U1: the six transistors of an AND gate, those that conduct with a whole channel and the others with a broken one; the path says as switches; a probe and Measure work there, and Delete on one of them does nothing and says why. In the example Reference computer, ⋯, Levels: each of the four buttons sets all nine modules, one undo step each, and a module can be set by itself. The table has each one's transistors, how many of its chips stay at their behavior, and the delay that differs the most. Under At rest after a clock edge every set of levels that ran keeps its line: after a whole run of the program 213 ns after a fall with the chips, about 585 ns as switches. The debugger's Totals of the transistor computer: 6 to 8 µJ of switching for an instruction, and under the table where the numbers come from.
+		Everything as transistors (roadmap step 7.6), at the five sizes, zoomed in on what is tapped where it is small. The example Reference computer of transistors shows the same numbers as the Reference computer, with no warning. A double tap on A, on A_LOW in it and on its gate U1: the six transistors of an AND gate, those that conduct with a whole channel and the others with a broken one; the path says as switches; a probe and Measure work there, and Delete on one of them does nothing and says why. In the example Reference computer, the tab Levels: each of the four buttons sets all nine modules, one undo step each, and a module can be set by itself. The table has each one's transistors, how many of its chips stay at their behavior, and the delay that differs the most. Under At rest after a clock edge every set of levels that ran keeps its line: after a whole run of the program 213 ns after a fall with the chips, about 585 ns as switches. The debugger's Totals of the transistor computer: 6 to 8 µJ of switching for an instruction, and under the table where the numbers come from.
 		Transistors inside a chip (roadmap step 9.9), at the five sizes (on a phone, zoomed in on what is tapped), with the mouse, a finger, the Pencil and the keyboard. In the example Inverter inside a chip, with P2 picked beside the scope: Delay from P1 is 1.087 ns, the 1 ns that A is high and 87 ps. M2's panel has its three voltages and four currents; 100 nm as its length and 300 nm as its width are refused, each with the sizes that there are; its Kind set to 5 V brings the length to 500 nm, and one undo puts both back. Paused, Explain it gives the one law that it has in all of its regions, with its numbers. In the time's settings, Corner set to ss, NMOS slow, PMOS slow: the circuit starts again, the time's line ends in ss, and the delay is 1.101 ns. Reload, Save and Open: the corner is as it was. In the example Ring oscillator inside a chip P2 reads 2.964 GHz. A double tap on X2 shows its two transistors; Measure it, in its panel: 53.83 ps and 105.4 ps, and in the place of timing tables the reason why it has none. In the example Offset of an amplifier inside a chip: a standard deviation of 4.537 mV over 200 runs, and 2.163 mV with M1 and M2, then M3 and M4, selected together and set to 10 µm and 1 µm; Threshold off by, 5 mV on M1: its name says so, and P1 goes from −3.128 mV to −8.04 mV. Opened again and, while its runs still go on, the example Half adder of NAND gates: its gates are all there, and it runs. In an empty circuit the picker finds two transistors and three gates by sky130; a transistor whose body is on nothing is told of in the status pill's list. ⋯, Import a SPICE netlist, SkyWater's sky130_fd_sc_hd__inv_1 pasted in: a block with its six pins. ⋯, Share and export, SPICE netlist: the models are written out, with SkyWater's notice, and ngspice runs it as it is.
 
 		DECISIONS
@@ -6189,11 +6568,11 @@
 		Declined for now: tapers other than linear, a track's end resistance, and E series for potentiometers (IEC 60063 names resistors and capacitors; their own standard, IEC 60393, was not read). Part leads are not coloured by voltage: the step colours wires.
 		Measured for step 2.6 (Node 22.23.5, the development container): 74 of 74 tests; node Tests/bench.js gives the same counts as the baseline.
 		Measured for step 2.6 (headless Chrome for Testing 158 here, 168 scripted checks: step 2.5's 85, and 83 new): mouse; the keyboard alone; a finger alone and the Pencil alone at iPad portrait width; wiper drags while it runs (no restart, one undo step, the field and slider following, C1 following), the value editor on a wiper, the measure tool's readings against the panels' text and the board's, Voltages' colours and legend, a change while paused, a value change at t = 0, a structural edit, a rating changed while it runs, a 0 Ω loop and its undo, reload, Save and Open, Validate in the worker, 25 of 25; no console errors. The RC line at Fit drew 44 to 49 frames per second with Voltages off and on; a value change while it runs on its 1,022 parts took about 10 ms on the page (compile, compare, check), where every edit used to restart it.
-		Added: the board fills the window (roadmap step 2.7). The sidebar and the site bar are gone. A few small controls stay in fixed places: the circuit's name with undo and redo at the top left, the run controls with the time in the middle, ⋯ at the right, the tools with + down the left edge, and the view controls at the bottom right. Everything else is a surface that opens over the board from what it belongs to, in the place the roadmap's table gives it (Surfaces.js). From 840 px wide each place is its own; below, the left, right and bottom places are tabs of one bottom sheet, and a menu opens as a sheet. Below 600 px the controls drop their words.
+		Added: the board fills the window (roadmap step 2.7; in panes since 2026-12-28, see the end). The sidebar and the site bar are gone. A few small controls stay in fixed places: the circuit's name with undo and redo at the top left, the run controls with the time in the middle, ⋯ at the right, the tools with + down the left edge, and the view controls at the bottom right. Everything else is a surface that opens over the board from what it belongs to, in the place the roadmap's table gives it (Surfaces.js). From 840 px wide each place is its own; below, the left, right and bottom places are tabs of one bottom sheet, and a menu opens as a sheet. Below 600 px the controls drop their words.
 		Removed (roadmap step 2.7): layout and tooling follow infinite_canvas, added at milestone 1. infinite_canvas keeps its layout, and this tool has its own: the owner's decision of 2026-12-11.
 		Removed: the site bar, so the board gets the whole window: the owner's exception in /AGENTS.md (its Decisions). ⋯ leads back to web_tools.
 		Declined for now, the owner's decision: dragging surfaces, and docking them; step 3.1 decides whether the scope may dock. Surfaces appear and go at once, with no slide, fade or bounce.
-		Added: the board's free area (now Views.free_area, Surfaces.insets): the window less the band of controls at the top, the tools at the left, and the open surfaces that stay (menus do not count). Fit, auto-pan, the board's labels and voltage legend, the value editor, toasts and the action bar keep to it. A selection that a surface covers is panned into it, with room for its action bar, once nothing is being dragged.
+		Added: the board's free area (now Views.free_area, Surfaces.insets, and since 2026-12-28 a pane of its own less what lies over its top): the window less the band of controls at the top, the tools at the left, and the open surfaces that stay (menus do not count). Fit, auto-pan, the board's labels and voltage legend, the value editor, toasts and the action bar keep to it. A selection that a surface covers is panned into it, with room for its action bar, once nothing is being dragged.
 		Added: an action bar over the selection, with the select tool only, as the other tools take taps where it would sit: Rotate, Flip ↔, Flip ↕, Copy and Delete, for a touch screen with no keys. They left the panel and the sidebar's footer; Paste moved into ⋯.
 		Added: the measure tool takes the right place while it is picked, before a selection's panel, as its taps pin readings and select nothing. At step 2.6 its section sat above the panel in the sidebar.
 		Kept: the selection's panel takes no focus when it opens, so the board's keys (R, F, Delete, the arrows) keep working, and Tab reaches it after the tools. A surface opened from a control or a key takes the focus, and Escape gives it back to where it was: the control, or the page when / opened quick add over the board, so Space runs and pauses again.
@@ -6247,7 +6626,7 @@
 		Fixed: read threw on a part whose type is the name of a property every object has (constructor, toString, hasOwnProperty, __proto__; checked on the previous commit: "definition.values is not iterable"), so opening or pasting such a file failed. A type is now looked up among the types' own keys only (Parts.type_named).
 		Measured for step 2.10 (Node 22.23.5, the development container): 84 of 84 tests, with the five of Tests/spec.js, each also run against code broken on purpose (labels not read as types, degrees not read, text values refused, values beside values ignored, wires by from and to ignored, the format's spelling refused, a terminal's name dropped, a default printed wrong, the forward voltage without Rs, a capacitor moved off its wire, a resistor changed under its example's words, a note's number changed, a type's rule dropped, unknown keys not noted, a value given twice keeping the other name, a second LED type), which they fail.
 		Measured for step 2.10 (headless Chrome for Testing 158 here, 66 scripted checks): ⋯ and Format for AI… at 1440 × 900, 1280 × 720, 1180 × 820, 820 × 1180 and 390 × 844 with the mouse: the spec, Copy focused, the dialog inside the window with room for the text, Copy (the clipboard holds the spec), Download .md (circuit_simulator_format.md, the spec after its front matter), the close button and Escape (40); Copy with the Clipboard API refused (2); the keyboard alone: Tab to the row and Enter, Tab through the dialog, Delete, ? and / inside it change nothing else, Ctrl A and Ctrl C copy the spec, Escape (7); a finger and the Pencil at 820 × 1180 and 390 × 844 (8); the two examples opened from files with no repair, and run (D1 20.39 mA; P2 · OUT live) (4); a drifted file opened with its repairs in the status pill, after a reload with none left, through Save (version 3) and Open, and an example pasted with fresh ids (5). No console errors. Validate in the worker: 25 of 25. Step 2.9's 488 checks of the panel pass again.
-		Decided by the owner (2026-12-17): the scope keeps floating in the bottom place of step 2.7, with its normal and tall heights; it does not dock. Roadmap.md records it.
+		Decided by the owner (2026-12-17): the scope keeps floating in the bottom place of step 2.7, with its normal and tall heights; it does not dock. Roadmap.md records it. (Since 2026-12-28 it opens in the footer, see the end.)
 		Added: probes of four kinds (roadmap step 3.1): a net's voltage from ground, the voltage between two points (a voltage probe with a reference), the current into a part at one of its leads (a clip) and a part's power. File format version 4: a reader of version 3 would read a current or power probe as a voltage probe at no point, and a probe between two points as one from ground, so the version goes up; the migration changes nothing, since a version 3 file holds voltage probes only.
 		Added: every probe is a sum of terms that the worker and the page add alike, and a current or power probe's terms come from its part's reading, so the scope, the board's pill and the panels read one number: P4 against C1's Current and P5 against R1's Power are equal, bit for bit, in Tests/scope.js, as are 104 probes on every lead of the examples' parts.
 		Fixed: a voltage probe between a wire's corners read not connected (found in step 2.10, the same on the previous commit), where the probe tool puts one when it taps a wire there. A point anywhere along a wire now reads its net (Circuit.probe_key), as the format for AI now says; one where wires of two nets cross reads nothing. Board, panel and scope read the same net.
@@ -6661,6 +7040,21 @@
 		Measured for it, in turns with the version before: every run of Tests/bench.js takes as many steps and as long as before. A circuit of chips compiles 1 to 7 % slower, the reference computer in 22.9 ms where it was 22.0, as its wires are asked for their chips' families. The page is ready 343 ms after its last byte in Chrome, where it was 319, as 31 more chips are drawn at each start.
 		Tried for it (headless Chrome for Testing 159, touch emulated): the manual test as it is written, at 1440 × 900 and 1280 × 720 with the mouse, and at 1180 × 820, 820 × 1180 and 390 × 844 with a finger, with no console error. Some 2,000 random taps, drags and keys on 85 circuits with 189 of their chips swapped gave none either. A circuit that the version before keeps in the browser opens as it was, a 74HC595 in it too; that version opens one with a 74HCT245, runs the chip as its gates and says why. Validate: 190 of 190 in 35 s, as before. A real iPad and a real finger were not tried.
 		Tried for it (WebKitGTK 2.52.6, which has Safari's engine, with a mouse): the same manual test at 1440 × 900, with no console error. Validate: 190 of 190 in 133 s beside the version before, which takes 81 s, as it runs the test vectors of 31 more chips at each of their levels.
+		Decided by the owner (2026-12-28): the page is split into panes: a header, a left, a main and a right one, and a footer as wide as the page, where the debugger, the memory, the scope and the like open as in the panel at the bottom of VS Code. The footer's height is not dragged, at least for now. The look of floating surfaces stays, so each pane is a card with a gap around it. This takes the place of the board that fills the window (roadmap step 2.7) and of the scope that floats over it (2026-12-17); Roadmap.md has it in both steps.
+		Decided: what is in which pane. The header has the circuits with undo and redo, the run controls, the views and ⋯. The left pane has the tools, and beside them the parts, a guided lab or the guide while one is open. The right one is there only while something is selected or measured. The footer has the tools that show or run the circuit as a whole. The boards get all the room that is left, and over them lie only the status pill, the way up from an open block, the view controls, the bar over the selection and, on a phone, whose header has no room for them, the views' buttons. Below 840 px there is no room beside them, so what opens left and right is a tab of the footer.
+		Decided: the footer's tabs are on top of it and always there (Footer.js): Scope, Sweep, Debugger, Memory, Program, Microcode, Levels, Script and Problems, the last with how many there are. Six of them were rows of ⋯, two were buttons of the view controls, and the problems were a menu under the status pill, which opens their tab now, where what can be done about each is beside its words, 35 px high for a finger. A press on the tab that shows, the ✕ at the row's end and J close the footer down to its tabs. What belongs to something selected (Explain it, Measure it, Test it) gets a tab at the end, until its ✕ is pressed.
+		Decided: every tool has the same height, 36 % of the window's with its tabs, so the boards keep theirs from tab to tab, and an arrow makes it taller for all of them. From 840 px on the taller one leaves the boards 260 px. With the 72 % that it has on a phone they had 135 px at 1280 × 720, and so had the pane at the right, where a selected part showed none of its numbers.
+		Decided: what the boards show stays where it is in the window as a pane opens or closes (Views.resize): the pane covers a part of it, as a surface did, and nothing jumps.
+		Decided: a circuit keeps its views by the window, as before, and not by the boards' pane (Views.#corner). Kept by the pane, every circuit of the version before opened 68 px further right and 64 px lower, with a part of it under the footer.
+		Decided: in the footer a surface's title is there for a screen reader alone, as its tab has its name. Without it the tools were in no region of the page and had no heading (axe-core 4.14.1).
+		Removed: Scope and Sweep in the view controls, but for the page that only shows a circuit, which has no tabs; the tabs of the bottom sheet; and heights that a surface asked for by itself, but for the parts below 840 px.
+		Limit: an example that somebody opened before keeps its notes, and they name ⋯ as the place of Program, Microcode, Levels and Script.
+		Fixed: with several parts selected on a phone, the tools lay over Rotate: of its 50 px 39 could be tapped at 390 × 844, and 9 at 360 × 740. The bar has the boards' pane to itself now, wraps where one row has no room, and is away where the boards are too low for it.
+		Measured for it (Node 22.24.0): 762 of 762 tests, one of them with the new place of Levels in its words.
+		Measured for it: the boards' part of the window. With nothing open it is 81 % at 1440 × 900, where it was 89, 77 at 1280 × 720, where it was 86, 79 at 1180 × 820 and 80 at 820 × 1180, where it was 87, and 72 at 390 × 844, where it was 76. With the scope open it is 53, 50, 51, 52 and 47 %, where it was 65, 57, 62, 59 and 52: there is a gap around every pane, and the footer is as wide as the window, has the tabs of all tools and is as high for the scope as for the debugger. Beside the debugger, the microcode, the program, the levels and the script, which took 45 % of the window, the boards are 501, 385 and 449 px high at the first three sizes, where they were 411, 312 and 367.
+		Measured for it, against the version before (headless Chrome for Testing 159): 6,805 presses of the page's controls, in all 60 examples, say the same in both, but for the words that name a place and for the moment, and none makes an error. Three examples are the same on paper, to the pixel, but for one such word.
+		Tried for it (headless Chrome for Testing 159, a finger and the Pencil emulated): the manual tests as they are written, with no console error: Layout and The keyboard alone at the five sizes, Explanations and Guided labs at four of them, and what the others say of a place that changed. Circuits that the version before kept in the browser open where they were, and it opens them again where they were here. A real iPad was not tried.
+		Tried for it (WebKitGTK 2.52.6, which has Safari's engine, with a mouse): a part selected and the reference computer running over its program, at 1440 × 900 and 447 × 844, and several parts selected and the problems, at 1180 × 820 and 447 × 844, with no console error.
 	*/
 
 	App.start();

@@ -1,22 +1,22 @@
 /*
 	circuit_simulator: the app. Starts everything, keeps the document, runs the simulation against the wall clock,
-	and fills the surfaces over the board.
+	and fills the surfaces in the panes around the boards.
 
-	Layout (roadmap step 2.7). The board fills the window. A few controls are always there, each in a fixed place: the
-	circuit's name with undo and redo (top left), run or pause, reset, one clock where the circuit has a clock, the time and the speed (top middle, with the
-	status pill under them while there is something to report), ⋯ (top right), the tools with + for parts and which view shows under them (left edge),
-	and zoom, Fit, Voltages, Current and the scope (bottom right). Everything else is a surface (Surfaces.js) that
+	Layout (roadmap step 2.7; in panes since 2026-12-28, as the owner wants it). The page is split into panes, each a card with a gap around it: the header,
+	the tools with what opens beside them (left), the boards (main), what is selected (right), and the footer. The header has the circuit's name with undo and redo,
+	run or pause, reset, one clock where the circuit has a clock, the time and the speed, which view shows, and ⋯. Over the boards lie the status pill, while
+	there is something to report, and zoom, Fit, Voltages and Current. Everything else is a surface (Surfaces.js) that
 	opens from what it belongs to: + or / the parts (left), the selection the selection's panel and the measure tool
-	its readings (right), a probe or the scope button the scope (bottom), the circuit's name the circuits and examples,
-	the time the speed and the simulation's settings, the status pill the errors, warnings and notes, ⋯ Open, Save,
-	Paste, the import of a SPICE netlist, Share and export, the memories, the microcode, the program, the levels, the debugger,
-	the script and the guided build, Validate, Keys, the format for AI, Clear and the way back to web_tools. The board's free area (free_area:
-	the window less the controls and the open surfaces) is where Fit fits, where a part shown by a jump or a selection
+	its readings (right), the circuit's name the circuits and examples, the time the speed and the simulation's settings, ⋯ Open, Save,
+	Paste, the import of a SPICE netlist, Share and export, the guided labs and the guided build, Validate, Keys, the format for AI, Clear and the way back to web_tools.
+	The tools of the circuit have a tab each in the footer (Footer.js; open_tool): the scope, which a probe opens too, the sweep, the debugger, the memories, the program,
+	the microcode, the levels, the script, and the errors, warnings and notes, which the status pill opens too. A pane that opens takes its room from the boards, and
+	what they show stays where it is (Views.resize). The boards' free area (Views.free_area) is where Fit fits, where a part shown by a jump or a selection
 	is brought by auto-pan (Views.reveal), and where the board's own labels go. Over the selection, with the
 	select tool, an action bar rotates, flips, copies and deletes, for a touch screen with no keys.
 
 	Breadboard (roadmap phase 5). The circuit has two views (Views.js): the schematic on one canvas (Board.js, Editor.js) and the
-	breadboard on another (Bench.js, Builder.js), one or both, chosen by the three buttons under the tools or by B. There is one document,
+	breadboard on another (Bench.js, Builder.js), one or both, chosen by the three buttons in the header or by B. There is one document,
 	one compiled circuit, one selection, one undo history and one set of readings, so an edit, a tap on a switch or a probe in one view is in
 	the other at once; draw paints each view that shows from the same scene. What is joined on the breadboard is the compiled circuit's
 	(Circuit.compile's bench); while something is dragged there, or before the first compile with it, wiring works it out for the drawing alone.
@@ -88,13 +88,13 @@
 
 	Levels, behaviors and test vectors (roadmap steps 6.7 and 6.8): a block's panel has what it runs as, with Check levels
 	(#render_level), its behavior, a text that is set when the field is left (#render_behavior), and its test vectors, whose surface,
-	at the bottom, has the table and what came out for each row (#open_test). A check and a run of vectors are jobs beside the
+	in the footer, has the table and what came out for each row (#open_test). A check and a run of vectors are jobs beside the
 	running circuit, one step after the other (Runner.run), and can be stopped. The vectors run again after an edit of the block; a
 	check of a block that was changed meanwhile is dropped, and says so. A gate, a latch and a flip-flop have a level of their own
 	(step 7.6): as switches one runs the transistors of its cell (GateCells.js), which its sheet shows, opened as a block's (open_sheet).
-	LevelsView.js, from ⋯, sets the levels of everything on the open sheet at once and compares their delays.
+	LevelsView.js, in the footer, sets the levels of everything on the open sheet at once and compares their delays.
 
-	Memories, microcode and programs (roadmap step 7.3): each has a surface at the bottom, from ⋯ or from the panel of a part with a
+	Memories, microcode and programs (roadmap step 7.3): each has a surface in the footer, also opened from the panel of a part with a
 	memory, and a file of its own that draws it (MemoryView.js, MicrocodeView.js, ProgramView.js); the guided build of the reference
 	computer (step 7.4, GuideView.js) has one at the left. This file gives them what they need of the page (#page), so none of them knows
 	it, and tells them when the circuit changed, when something happened in the memory that they show and when a frame passed. New words
@@ -103,7 +103,7 @@
 
 	Debugger (roadmap step 7.5): Debugger.js finds the registers, buses, flags and memories of the compiled circuit and reads the
 	conditions of its breakpoints (settings.debug), #plan_debug sends the simulation what it is to note and to stop at, and #take_debug
-	gives what comes back to the trace (Trace.js) and pauses where something stopped it. DebuggerView.js draws it all, from ⋯. A circuit
+	gives what comes back to the trace (Trace.js) and pauses where something stopped it. DebuggerView.js draws it all, in the footer. A circuit
 	with a program, a microcode or a step counter is noted from its start, so its past is there when the debugger opens.
 	Two outputs that drive one wire against each other for longer than they take to change over are a warning (#note_logic), with the
 	current that Contention.js finds from what the outputs are.
@@ -114,7 +114,7 @@
 	while the page is open, becomes a new circuit, as an opened file does, and leaves the address once that circuit is stored.
 	With ?embed the page is for a frame in another one and only shows the circuit of its address (Viewing.js): nothing is read from
 	storage or written to it, and nothing edits.
-	Explanations (roadmap step 9.5): ExplainView.js, at the bottom, says how the solver finds what the selected part or net reads. It opens from the panel, follows the selection
+	Explanations (roadmap step 9.5): ExplainView.js, in the footer, says how the solver finds what the selected part or net reads. It opens from the panel, follows the selection
 	(#to_explain), and asks the simulation for what it noted of its last time step (Runner.run, SolveNotes.js), which leaves the run as it was.
 	Guided labs (roadmap step 9.5): LessonsView.js, in the left place, where the guided build is too. Each lab opens as a circuit of its own that says which lab it is of (lab), so the view opens with such a circuit (#show),
 	and what its checks find comes from a copy of the circuit, simulated beside the page (LessonsHost.js).
@@ -122,7 +122,7 @@
 	keeps, inside each canvas, the list of what stands on its view, for a screen reader that reads the page itself. Narrator.js says, in the words of Speech.js, what is selected and reads, what an edit changed, and errors and damage at once; it asks this
 	file for what the page shows (the page given to its start), and is told of every edit, snapshot and message. Numbers that change by themselves are LiveText.js's: written five times a second at most, and never said by themselves.
 	Where the device asks for less motion, the dots of the current are arrowheads that stand still (Arrows.js, #less_motion).
-	Script (roadmap step 9.2): ScriptView.js, at the bottom, has the circuit's script and what comes of it. It runs in a frame that is shut off from
+	Script (roadmap step 9.2): ScriptView.js, in the footer, has the circuit's script and what comes of it. It runs in a frame that is shut off from
 	this page (ScriptHost.js), so what it works on is a copy, and a circuit that it made is opened only by a press, as a new one.
 
 	Values (roadmap step 2.5): a value field shows the exact stored value (Units.exact), so what it shows is what is
@@ -241,7 +241,9 @@ class App {
 		share: "share",
 		open_link: "open_link",
 		// Roadmap step 2.9: ⓘ, beside what an explanation explains.
-		info: "info"
+		info: "info",
+		// The footer's height (Footer.js).
+		collapse: "chevron_up"
 	};
 
 	static #elements = {};
@@ -452,7 +454,7 @@ class App {
 	// Builds the page, then opens the circuit that was opened last (#open_first).
 	static async start() {
 		Viewing.start();
-		for (const id of ["board", "bench", "board_keys", "viewport", "view_switch", "bench_empty", "bench_empty_text", "bench_empty_button", "bench_empty_more", "scope_box", "scope_canvas", "analyzer_box", "analyzer_canvas", "tool_grid", "add_button", "run_button", "reset_button", "clock_button", "time_button", "time_text", "status_pill", "menu_button", "readout", "empty", "empty_example", "empty_labs", "undo_button", "redo_button", "top_bar", "side_bar", "single_keys", "view_pill", "zoom_out", "zoom_in", "zoom_label", "fit_button", "voltages_button", "dots_button", "scope_button", "sweep_button", "sweep_box", "sweep_setup", "sweep_plot", "sweep_canvas", "sweep_legend", "sweep_readout", "sweep_facts", "file_input", "validation_dialog", "validation_body", "validation_run", "validation_close", "validation_summary", "format_dialog", "format_text", "format_copy", "format_download", "format_close", "format_status", "circuit_button", "circuit_name", "toast", "toast_message", "toast_action", "shortcuts_dialog", "shortcuts_close", "guide_dialog", "guide_close", "import_dialog", "import_close", "share_dialog", "paper", "share_close", "value_editor", "value_label", "value_input", "value_error", "action_bar", "action_rotate", "action_flip_x", "action_flip_y", "action_turn", "action_off", "action_copy", "action_delete", "hint", "sheet_tabs", "place_left", "place_right", "place_bottom", "place_top_left", "place_top_right", "place_under_run", "sheet_path", "action_block", "action_open", "gate_box", "gate_setup", "gate_plot", "gate_canvas", "gate_legend", "gate_readout", "gate_results", "test_box", "test_text", "test_bar", "test_rows"])
+		for (const id of ["board", "bench", "board_keys", "viewport", "view_switch", "bench_empty", "bench_empty_text", "bench_empty_button", "bench_empty_more", "scope_box", "scope_canvas", "analyzer_box", "analyzer_canvas", "tool_grid", "add_button", "run_button", "reset_button", "clock_button", "time_button", "time_text", "status_pill", "menu_button", "readout", "empty", "empty_example", "empty_labs", "undo_button", "redo_button", "top_bar", "over_boards", "side_bar", "footer_bar", "footer_tabs", "footer_tall", "footer_close", "single_keys", "view_pill", "zoom_out", "zoom_in", "zoom_label", "fit_button", "voltages_button", "dots_button", "scope_button", "sweep_button", "sweep_box", "sweep_setup", "sweep_plot", "sweep_canvas", "sweep_legend", "sweep_readout", "sweep_facts", "file_input", "validation_dialog", "validation_body", "validation_run", "validation_close", "validation_summary", "format_dialog", "format_text", "format_copy", "format_download", "format_close", "format_status", "circuit_button", "circuit_name", "toast", "toast_message", "toast_action", "shortcuts_dialog", "shortcuts_close", "guide_dialog", "guide_close", "import_dialog", "import_close", "share_dialog", "paper", "share_close", "value_editor", "value_label", "value_input", "value_error", "action_bar", "action_rotate", "action_flip_x", "action_flip_y", "action_turn", "action_off", "action_copy", "action_delete", "hint", "place_left", "place_right", "place_bottom", "place_top_left", "place_top_right", "place_under_run", "sheet_path", "action_block", "action_open", "gate_box", "gate_setup", "gate_plot", "gate_canvas", "gate_legend", "gate_readout", "gate_results", "test_box", "test_text", "test_bar", "test_rows"])
 			this.#elements[id] = document.getElementById(id);
 		this.project = Circuit.empty();
 		this.document = Blocks.sheet(this.project, '');
@@ -486,11 +488,16 @@ class App {
 			Viewing.build(page, { circuit: elements.circuit_button.parentElement, name: elements.circuit_name, menu: elements.menu_button.parentElement, tools: elements.tool_grid.parentElement, views: elements.view_switch, zoom: elements.view_pill, board: elements.viewport, keys: elements.board_keys });
 			Editor.set_tool("measure");
 		}
-		Surfaces.start({ places: { left: elements.place_left, right: elements.place_right, bottom: elements.place_bottom, top_left: elements.place_top_left, top_right: elements.place_top_right, under_run: elements.place_under_run }, tabs: elements.sheet_tabs, hint: elements.hint, status: elements.status_pill, path: elements.sheet_path, rail: elements.view_switch.parentElement, view: elements.view_pill, board: elements.viewport }, () => this.#surfaces_changed(), (name) => this.#svg(name));
+		// The tools have their tabs in the footer (Footer.js), which the page that only shows a circuit has not got: there the scope and the sweep have a button each.
+		elements.scope_button.hidden = elements.sweep_button.hidden = !Viewing.on;
+		Footer.start({ tabs: elements.footer_tabs, tall: elements.footer_tall, close: elements.footer_close }, (name) => this.#svg(name), (id) => this.open_tool(id));
+		Surfaces.start({ places: { left: elements.place_left, right: elements.place_right, bottom: elements.place_bottom, top_left: elements.place_top_left, top_right: elements.place_top_right, under_run: elements.place_under_run }, hint: elements.hint, over: elements.over_boards, tools: elements.tool_grid.parentElement, board: elements.viewport }, () => this.#surfaces_changed(), (name) => this.#svg(name));
 		this.#bind();
 		new ResizeObserver(() => {
 			Views.resize();
-			this.request_draw();
+			// A canvas of another size is empty, so it is drawn before the page is painted, not with the next frame.
+			this.#needs_draw = false;
+			this.#draw();
 		}).observe(this.#elements.viewport);
 		new ResizeObserver(() => {
 			Scope.resize();
@@ -759,6 +766,17 @@ class App {
 		Surfaces.open("picker", { opener: elements.add_button, focus: true, keyboard: true });
 	}
 
+	// A tool of the footer, from its tab (Footer.js), J or the status pill.
+	static open_tool(id) {
+		Surfaces.open(id);
+		this.#update_chrome();
+		this.#mark_trace_buttons();
+		this.#mark_gate_buttons();
+		this.#mark_test_buttons();
+		this.#mark_memory_buttons();
+		this.#mark_explain_button();
+	}
+
 	// The keys and gestures sheet (? or Keys in ⋯).
 	static open_shortcuts() {
 		Surfaces.close_transient();
@@ -843,7 +861,7 @@ class App {
 	}
 
 	/*
-		Readies a selected note's text to type (Editor's note tool): its panel shows (in the sheet, its tab), and the
+		Readies a selected note's text to type (Editor's note tool): its panel shows (below 840 px, its tab in the footer), and the
 		note's text field takes the focus with its text selected, so typing replaces it.
 	*/
 	static edit_note(id) {
@@ -1240,7 +1258,7 @@ class App {
 		The right place (roadmap step 2.7) follows the board: the measure panel while the measure tool is picked, as its
 		taps pin readings and select nothing; else the selection's panel (its values, live readings, ratings and model)
 		while something is selected; else the measure panel while readings stay pinned; else nothing. The status pill
-		follows too. In the sheet of a narrow window its tab comes to the front with another selection, or when front says
+		follows too. In the footer of a narrow window its tab comes to the front with another selection, or when front says
 		so, after a press on the board; after any other change the tab that shows stays, as the change may have been made
 		there (roadmap step 7.3: the memory grid, the microcode, the program and the guided build).
 	*/
@@ -1455,6 +1473,7 @@ class App {
 		// Into the same object, as for the gate and the test below: a sweep of the circuit before that still goes on finds another sequence in it, and ends (#run_sweep).
 		Object.assign(this.#sweep, { outcome: null, problem: null, running: false, done: 0, total: 1, sequence: this.#sweep.sequence + 1, timer: 0, aside: new Map(), status: null, again: null, told: null });
 		this.#sweep_plot.cursor = null;
+		Footer.forget();
 		Surfaces.close("gate");
 		clearTimeout(this.#gate.timer);
 		Object.assign(this.#gate, { part: null, setups: new Map(), plan: null, result: null, problem: null, running: false, sequence: this.#gate.sequence + 1, making: null, unmade: null });
@@ -1469,7 +1488,7 @@ class App {
 			Surfaces.close("scope");
 			Surfaces.close("sweep");
 		}
-		// The guided labs show with a lab's circuit, in front in the sheet, and go with it.
+		// The guided labs show with a lab's circuit, below 840 px in front in the footer, and go with it.
 		if (this.project.lab && !Viewing.on) Surfaces.open("lessons");
 		else Surfaces.close("lessons");
 		Views.open();
@@ -1633,11 +1652,11 @@ class App {
 		}, action ? 6000 : 3000);
 	}
 
-	// A toast below 840 px goes above an open menu, a sheet at the bottom; elsewhere its style places it (index.html).
+	// A toast below 840 px goes above an open menu, which comes from the lower edge; elsewhere its style places it, over the boards (index.html).
 	static #place_toast() {
-		const toast = this.#elements.toast;
-		const menu = Surfaces.menu_height();
-		toast.style.bottom = !toast.hidden && menu ? Math.max(Surfaces.insets().bottom + 68, menu + 12) + "px" : '';
+		const { toast, viewport } = this.#elements;
+		const menu = toast.hidden ? 0 : Surfaces.menu_height();
+		toast.style.marginBottom = menu ? Math.max(60, menu + 12 - (window.innerHeight - viewport.getBoundingClientRect().bottom)) + "px" : '';
 	}
 
 	// Puts the in-page copy's text on the system clipboard as well, for Ctrl + V, Paste in ⋯ and other tabs.
@@ -1971,7 +1990,7 @@ class App {
 			after.hidden = false;
 			if (focused && rows.length) after.querySelector(`[data-show="${mode}"]`).focus({ preventScroll: true });
 			if (this.#scope_surface) this.#scope_surface.title(this.#scope_title());
-			// A tab of the sheet has the new name too.
+			// Its tab in the footer has the new name too.
 			Surfaces.layout();
 		}
 		if (logic) Analyzer.draw(rows, traces.length - rows.length);
@@ -3106,7 +3125,7 @@ class App {
 		button.textContent = on ? "Shown at the bottom" : "Explain it";
 	}
 
-	// One of the views in the bottom place, from ⋯: the memory editor, the microcode, the program, the levels, the debugger or the script.
+	// One of the computer's views or the script, where a message or a text leads to it: it takes the focus.
 	static #open_computer(id) {
 		Surfaces.open(id, { focus: true });
 		this.#update_chrome();
@@ -3670,10 +3689,11 @@ class App {
 		const scene = this.#scene(editing);
 		const net = editing ? null : this.#net();
 		if (!editing && this.live) this.#follow_shafts();
-		// On a phone the view controls sit at the bottom left of the free area too, and in a short window the view switch: the legend goes above them.
+		// On a phone the view controls reach the lower left of the boards, and which view shows stands over them: the legend goes above both.
 		scene.legend_lift = 0;
-		if (Surfaces.compact) scene.legend_lift += this.#elements.view_pill.offsetHeight + 8;
-		if (Surfaces.short) scene.legend_lift += this.#elements.view_switch.offsetHeight + 8;
+		if (Surfaces.compact)
+			for (const element of [this.#elements.view_pill, this.#elements.view_switch])
+				if (element.offsetHeight) scene.legend_lift += element.offsetHeight + 8;
 		scene.selection = Editor.selection;
 		scene.hover = Editor.hover;
 		scene.still = Viewing.on;
@@ -3683,7 +3703,7 @@ class App {
 				editing_value: this.value_editing("schematic"),
 				net: net ? net.board : null,
 				preview: Editor.preview,
-				free: Views.free_area("schematic"),
+				free: Views.free_area(),
 				legend: true
 			}));
 		}
@@ -3694,7 +3714,7 @@ class App {
 				net: net ? net.bench : null,
 				strip: this.#selected_strip(),
 				preview: Builder.preview,
-				free: Views.free_area("breadboard"),
+				free: Views.free_area(),
 				legend: !Views.shows("schematic")
 			}));
 		}
@@ -4185,7 +4205,7 @@ class App {
 		return elements.bench_empty.offsetHeight + 12;
 	}
 
-	// The always-there controls (roadmap step 2.7): the tools, icons alone, named by their hints (Surfaces.js); the others' icons.
+	// The controls that are always there (roadmap step 2.7): the tools, icons alone, named by their hints (Surfaces.js); the others' icons.
 	static #build_chrome() {
 		const elements = this.#elements;
 		const tools = [
@@ -4246,8 +4266,13 @@ class App {
 		elements.reset_button.addEventListener("click", () => this.reset());
 		elements.clock_button.addEventListener("click", () => this.run_clocks(1));
 		// The controls that open surfaces (roadmap step 2.7): each opens its own, or closes it when it is open. Opened from the keyboard (a click with no pointer, detail 0), its first field takes the focus.
-		for (const [button, id] of [[elements.circuit_button, "circuits"], [elements.time_button, "settings"], [elements.status_pill, "status"], [elements.menu_button, "menu"]])
+		for (const [button, id] of [[elements.circuit_button, "circuits"], [elements.time_button, "settings"], [elements.menu_button, "menu"]])
 			button.addEventListener("click", (event) => Surfaces.toggle(id, { opener: button, focus: true, keyboard: event.detail === 0, restore: true }));
+		// What the status pill counts is listed in the footer.
+		elements.status_pill.addEventListener("click", (event) => {
+			if (Surfaces.shown("status")) Surfaces.close("status", { restore: true });
+			else Surfaces.open("status", { opener: elements.status_pill, focus: event.detail === 0, keyboard: event.detail === 0 });
+		});
 		// + opens the hardware picker afresh, or closes it, or below 840 px brings its tab forward when another shows; what pressed it decides where the focus goes (#render_picker).
 		document.addEventListener("pointerdown", (event) => {
 			this.#pointer_type = event.pointerType;
@@ -4364,7 +4389,7 @@ class App {
 			{ canvas: elements.board, read: () => this.#listed(false), press: (id) => press(Board, id) },
 			{ canvas: elements.bench, read: () => this.#listed(true), press: (id) => press(Bench, id) }
 		]);
-		Focus.start({ boards: [elements.board, elements.bench], bars: [elements.top_bar, elements.sheet_path, elements.side_bar, elements.action_bar, elements.view_pill], toast: elements.toast, keys: elements.board_keys, anywhere: elements.single_keys });
+		Focus.start({ boards: [elements.board, elements.bench], bars: [elements.top_bar, elements.over_boards, elements.side_bar, elements.action_bar, elements.view_pill], footer: elements.footer_bar, toast: elements.toast, keys: elements.board_keys, anywhere: elements.single_keys });
 		elements.shortcuts_close.addEventListener("click", () => elements.shortcuts_dialog.close());
 		elements.format_close.addEventListener("click", () => elements.format_dialog.close());
 		elements.guide_close.addEventListener("click", () => elements.guide_dialog.close());
@@ -4436,7 +4461,7 @@ class App {
 			this.#mark_test_buttons();
 		} });
 		for (const [id, view] of Object.entries(this.#computer_views))
-			Surfaces.define(id, { place: "bottom", label: () => view.title(), escape: false, roomy: id !== "memory", render: (body, surface) => {
+			Surfaces.define(id, { place: "bottom", label: () => view.title(), escape: false, render: (body, surface) => {
 				// What the debugger shows is noted from now on at the latest (#plan_debug).
 				if (id === "debugger") this.#plan_debug();
 				view.render(body, surface);
@@ -4452,13 +4477,14 @@ class App {
 		Surfaces.define("lessons", { place: "left", label: () => LessonsView.title(), escape: false, width: 340, render: (body, surface) => LessonsView.render(body, surface), closed: () => this.#update_chrome() });
 		Surfaces.define("circuits", { place: "top_left", label: "Circuits", escape: true, render: (body) => this.#render_circuits(body), focus: field });
 		Surfaces.define("settings", { place: "under_run", label: "Speed and simulation", escape: true, render: (body) => this.#render_settings(body) });
-		Surfaces.define("status", { place: "under_run", label: () => this.#status_text || "Status", escape: true, render: (body) => this.#render_status_list(body) });
+		Surfaces.define("status", { place: "bottom", label: "Problems", escape: false, render: (body) => this.#render_status_list(body) });
 		Surfaces.define("menu", { place: "top_right", label: "Menu", escape: true, render: (body) => this.#render_menu(body) });
 	}
 
-	// After the surfaces were laid out (Surfaces.layout): the free area may have moved, so the board draws again, and a toast moves above a menu.
+	// After the surfaces were laid out (Surfaces.layout): the boards may have another size, so they are drawn again, and a toast moves above a menu.
 	static #surfaces_changed() {
 		this.#place_toast();
+		Views.resize();
 		// The window's width decides whether two views have room (Views.js).
 		if (Views.layout()) this.view_changed();
 		if (Viewing.on) Views.refit();
@@ -4899,14 +4925,6 @@ class App {
 		row("import", "Import a SPICE netlist…", () => this.open_import());
 		row("share", "Share and export…", () => this.open_export());
 		rule();
-		// Roadmap step 7.3: what a computer has in it.
-		row("memory", "Memory", () => this.#open_computer("memory"));
-		row("microcode", "Microcode", () => this.#open_computer("microcode"));
-		row("program", "Program", () => this.#open_computer("program"));
-		row("levels", "Levels", () => this.#open_computer("levels"));
-		row("debugger", "Debugger", () => this.#open_computer("debugger"));
-		row("script", "Script", () => this.#open_computer("script"));
-		rule();
 		row("labs", "Guided labs", () => this.#open_left("lessons"));
 		row("guide", "Build a computer", () => this.#open_left("guide"));
 		rule();
@@ -4929,7 +4947,8 @@ class App {
 		The action bar over the selection (roadmap step 2.7): centred above the selection on the screen, or below it
 		when there is no room above, inside the free area. It shows with the select tool only, as the other tools take
 		taps on the board where it would sit; and it hides while something is dragged, while a value is edited on the
-		board, and while the selection is out of view. With two views it is over the selection in the one in use (Views.selection_place).
+		board, while the selection is out of view, and while the boards are too low for it and their controls. With two views it is
+		over the selection in the one in use (Views.selection_place).
 		Rotate and the flips show when the selection has parts; on the breadboard (roadmap step 5.1) Rotate also for boards and
 		jumpers, with Turn around, and Take off when a selected part is on a board. A strip has none: nothing is done to it.
 	*/
@@ -4979,12 +4998,24 @@ class App {
 		const height = bar.offsetHeight;
 		const gap = 8;
 		const x = Math.max(free.left + width / 2 + 4, Math.min(camera.width - free.right - width / 2 - 4, (box.left + box.right) / 2));
+		// A bar wider than its view stays over the boards.
+		const pane = elements.viewport.getBoundingClientRect();
+		const middle = Math.max(width / 2 + 4, Math.min(pane.width - width / 2 - 4, camera.left + x));
+		// It covers none of the controls at the boards' lower edge.
+		const highest = free.top + 4;
+		let lowest = camera.height - free.bottom - height - 4;
+		for (const controls of [elements.view_pill, elements.view_switch]) {
+			const at = controls.getBoundingClientRect();
+			if (at.top > pane.top && at.left < pane.left + middle + width / 2 + gap && at.right > pane.left + middle - width / 2 - gap) lowest = Math.min(lowest, at.top - pane.top - gap - height);
+		}
+		if (lowest < highest) {
+			bar.hidden = true;
+			return;
+		}
 		let y = box.top - gap - height;
-		if (y < free.top + 4) y = box.bottom + gap;
-		y = Math.max(free.top + 4, Math.min(camera.height - free.bottom - height - 4, y));
-		// A bar wider than a narrow view's free area stays in the window.
-		bar.style.left = Math.max(width / 2 + 4, Math.min(window.innerWidth - width / 2 - 4, camera.left + x)) + "px";
-		bar.style.top = y + "px";
+		if (y < highest) y = box.bottom + gap;
+		bar.style.left = middle + "px";
+		bar.style.top = Math.max(highest, Math.min(lowest, y)) + "px";
 	}
 
 	// The zoom buttons act on the view in use.
@@ -5018,8 +5049,8 @@ class App {
 	}
 
 	/*
-		Errors, warnings and notes (roadmap step 2.7): counted in the status pill under the run controls, which shows
-		while there is something to report, and listed in its surface when it is tapped (#render_status_list).
+		Errors, warnings and notes (roadmap step 2.7): counted in the status pill over the boards, which shows
+		while there is something to report, and in the footer's tab Problems, and listed there (#render_status_list); a tap on the pill opens it.
 	*/
 	static #render_status() {
 		const items = this.#status_items();
@@ -5036,13 +5067,13 @@ class App {
 		pill.textContent = text;
 		pill.className = "status_pill" + (count("error") || count("damage") ? " error" : count("warning") ? " warning" : '');
 		pill.hidden = !text;
-		// The pill's size moves the top of the free area and of the place under the run controls.
+		Footer.set_problems(items.length, count("error") || count("damage") ? "error" : count("warning") ? "warning" : '');
+		// The pill lies over the top of the boards.
 		if (text !== this.#status_text) {
 			this.#status_text = text;
 			Surfaces.layout();
 		}
-		if (!text) Surfaces.close("status");
-		else if (Surfaces.is_open("status")) Surfaces.open("status");
+		if (Surfaces.is_open("status")) Surfaces.open("status", { behind: true });
 		if (this.#shown_once) Narrator.status(items);
 	}
 
@@ -5103,29 +5134,30 @@ class App {
 				note.append(text);
 				if (typeof line === "function") this.#live_fields.push({ element: text, read: line, text: text.textContent });
 			}
+			const actions = this.#make("div", { class: "status_actions" }, []);
 			if (item.names.length) {
 				// Show selects, so it ends placing or measuring first, as a jump to a part does.
 				const shown = item.names.slice(0, 4).join(", ") + (item.names.length > 4 ? " and " + (item.names.length - 4) + " more" : '');
 				const show = this.#button("Show " + shown, () => {
-					Surfaces.close("status");
 					if (Editor.tool !== "select") Editor.set_tool("select");
 					this.#show_things(item.names);
 				}, "Select them on the board");
 				show.classList.add("link");
-				note.append(show);
+				actions.append(show);
 			}
-			if (item.replace) note.append(this.#replace_button(item.replace));
+			if (item.replace) actions.append(this.#replace_button(item.replace));
 			if (item.dismiss) {
 				const dismiss = this.#button("Dismiss", () => {
 					item.dismiss();
 					this.#render_status();
 				}, "Hide this note");
 				dismiss.classList.add("link");
-				note.append(dismiss);
+				actions.append(dismiss);
 			}
+			if (actions.childElementCount) note.append(actions);
 			list.append(note);
 		}
-		panel.append(list);
+		panel.append(list.childElementCount ? list : this.#make('p', { class: "no_problems" }, ["No problems. What is wrong with this circuit, or worth knowing about it, shows here."]));
 	}
 
 	// Selects things by their names, those inside blocks by their paths (roadmap step 6.1): on the sheet the first is on, which opens, those that are on it.
@@ -5154,7 +5186,7 @@ class App {
 		A tap on a tile chooses it and shows the part before it is placed (#render_picker_details): from 840 px beside
 		the tiles, below 840 px in their place, with a way back. Place, a second tap on the tile, or Enter picks it: the
 		picker closes and the part stays ready until Escape, Stop or another tool, so several can be placed in a row. A
-		part on the board is shown instead. Below 840 px the sheet is tall while the picker shows (Surfaces.js).
+		part on the board is shown instead. Below 840 px the footer is taller while the picker shows (Surfaces.js).
 		Keys: in the field, ↓ ↑ move the choice through the tiles in order and Enter picks it; Tab goes on to the
 		categories and the tiles, where the arrows move across and up and down, Home and End to the ends, Enter or Space
 		picks, and typing goes back to the field. Escape closes (Surfaces.js). Keys pressed in the picker never act on the
@@ -6872,7 +6904,7 @@ class App {
 		const half_width = box.offsetWidth / 2;
 		const half_height = box.offsetHeight / 2;
 		const camera = Views.camera(editing.view);
-		const free = Views.free_area(editing.view);
+		const free = Views.free_area();
 		const x = Math.max(free.left + half_width + 6, Math.min(camera.width - free.right - half_width - 6, (piece.left + piece.right) / 2));
 		const y = Math.max(free.top + half_height + 24, Math.min(camera.height - free.bottom - half_height - 6, layout.value.y));
 		box.style.left = camera.left + x + "px";

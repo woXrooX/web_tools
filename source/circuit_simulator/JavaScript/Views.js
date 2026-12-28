@@ -2,19 +2,23 @@
 	circuit_simulator: the two views of the open circuit (roadmap step 5.1), the schematic (Board.js) and the breadboard (Bench.js): which of
 	them show and where, which one is in use, what part of each is free, and bringing things into view in them.
 
-	What shows is the circuit's setting shown: "schematic", "breadboard", or "both", side by side, each half of the window. Below 840 px, where
+	What shows is the circuit's setting shown: "schematic", "breadboard", or "both", side by side in the boards' pane. Below 840 px, where
 	there is no room for two, a circuit set to both shows the one in use. The page's styles place the canvases by the viewport's data-shown.
 	In use is the view pressed last, or the one the keyboard went to (next, other): the keys, the zoom buttons and the bar over the selection act
 	there. With a tool that places, draws, probes or measures, the keys act where the pointer is.
 	A view that gets another size, as the other one comes or goes, keeps what it showed: all of the circuit when all of it was
-	in view, else the same point in the middle at the same zoom.
+	in view, else the same point in the middle at the same zoom. When a pane beside or under the boards opens or closes, what they show stays
+	where it is in the window (resize): the pane covers a part of it, or gives it back.
 	Where each view is belongs to the circuit (its view and bench_view), so it opens as it was left; a view that has none yet shows all there is.
+	The circuit keeps it by the window and not by the pane (#corner), so it opens at the same place whatever is open beside the boards, and so does a
+	circuit from before there were panes.
 	A block's sheet (roadmap step 6.1) is drawn on the schematic alone, whatever the setting is, and keeps a view of its own.
 
-	The free area of a view (free_area): the pixels from each of its canvas's edges that the always-there controls and the open surfaces cover
-	(Surfaces.insets, which are the window's). Fit, auto-pan, the keyboard's outline and a view's own labels stay inside it.
+	The free area of a view (free_area): its canvas less what lies over it at its top, the status pill and the way up from an open block
+	(Surfaces.insets). Fit, auto-pan, the keyboard's outline and a view's own labels stay inside it. The view controls, at the lower right, are not
+	counted: they are low, and a circuit is seldom where they are.
 	In the page that only shows a circuit (roadmap step 9.4, Viewing.js), whose frame has any size, a view shows all of the circuit again
-	whenever that area changes, until somebody moves it (refit).
+	whenever its size changes, until somebody moves it (refit).
 */
 class Views {
 	/////////////////////////// Static
@@ -33,6 +37,8 @@ class Views {
 	static #last = { schematic: null, breadboard: null };
 	// How each view was after it was last made to show everything, { x, y, zoom }, or null.
 	static #fitted = { schematic: null, breadboard: null };
+	// The window's size as the canvases last had theirs, as text.
+	static #window = '';
 
 
 	/////////// APIs
@@ -87,14 +93,9 @@ class Views {
 		return this.shown() === "breadboard" && !Surfaces.narrow ? "both" : "schematic";
 	}
 
-	// The part of a view that nothing covers (see the header), { left, top, right, bottom }; a third of its width stays, whatever lies over it.
-	static free_area(view) {
-		const free = Surfaces.insets();
-		if (this.shown() !== "both") return free;
-		const camera = this.camera(view);
-		const right = Math.max(0, free.right - (this.#viewport.clientWidth - camera.left - camera.width));
-		const left = Math.max(0, free.left - camera.left);
-		return { left: Math.min(left, Math.max(0, camera.width * 2 / 3 - right)), top: free.top, right: Math.min(right, camera.width * 2 / 3), bottom: free.bottom };
+	// How far each of a view's edges is covered (see the header), { left, top, right, bottom } in CSS pixels, the same in both.
+	static free_area() {
+		return Surfaces.insets();
 	}
 
 	/*
@@ -130,10 +131,11 @@ class Views {
 		this.#viewport.dataset.shown = this.#wanted();
 		this.#split();
 		for (const view of this.names) {
-			if (this.shows(view)) this.camera(view).resize();
 			const stored = document[this.#keys[view]];
-			if (stored) this.camera(view).view = Object.assign({}, stored);
-			else if (this.shows(view)) this.fit(view);
+			if (this.shows(view)) {
+				this.camera(view).resize();
+				this.#restore(view);
+			} else if (stored) this.camera(view).view = Object.assign({}, stored);
 		}
 		this.#place_labels();
 		this.store();
@@ -142,14 +144,18 @@ class Views {
 	// Puts the views that show into the circuit, for its file.
 	static store() {
 		if (App.document !== this.#document) return;
-		for (const view of this.names)
-			if (this.shows(view)) App.document[this.#keys[view]] = Object.assign({}, this.camera(view).view);
+		for (const view of this.names) {
+			if (!this.shows(view)) continue;
+			const { x, y, zoom } = this.camera(view).view;
+			const corner = this.#corner(view);
+			App.document[this.#keys[view]] = { x: x + corner.x, y: y + corner.y, zoom: zoom };
+		}
 	}
 
 	// Shows all of the circuit in a view's free area, on the breadboard under the card that is there until it has a board.
 	static fit(view) {
-		const free = this.free_area(view);
-		if (Viewing.on) free.bottom += Viewing.covered(free.bottom);
+		const free = this.free_area();
+		if (Viewing.on) free.bottom += Viewing.covered();
 		if (view === "schematic") Board.fit(App.document, free);
 		else Bench.fit(App.document, App.wiring().spots, Object.assign({}, free, { top: free.top + App.bench_card() }));
 		this.#fitted[view] = Object.assign({}, this.camera(view).view);
@@ -165,11 +171,14 @@ class Views {
 		}
 	}
 
-	// The canvases have another size (the window's changed).
+	// The canvases have another size or place: a pane opened or closed, which moves nothing of what they show, or the window has another size.
 	static resize() {
+		const size = window.innerWidth + ' ' + window.innerHeight;
+		const still = size === this.#window;
+		this.#window = size;
 		this.#split();
 		for (const view of this.names)
-			if (this.shows(view)) this.camera(view).resize();
+			if (this.shows(view)) this.camera(view).resize(still);
 		if (Viewing.on) this.refit();
 		this.#place_labels();
 	}
@@ -241,7 +250,7 @@ class Views {
 		for (const view of this.active === "schematic" ? this.names : ["breadboard", "schematic"]) {
 			if (!this.shows(view)) continue;
 			const box = this.box(view, Editor.selection);
-			const free = this.free_area(view);
+			const free = this.free_area();
 			const camera = this.camera(view);
 			if (box && box.right >= free.left && box.left <= camera.width - free.right && box.bottom >= free.top && box.top <= camera.height - free.bottom) return { view: view, box: box, free: free };
 		}
@@ -260,7 +269,7 @@ class Views {
 		for (const view of this.names) {
 			const box = this.shows(view) ? this.box(view, Editor.selection) : null;
 			if (!box) continue;
-			const free = this.free_area(view);
+			const free = this.free_area();
 			const camera = this.camera(view);
 			const shift = (low, high, from, to) => {
 				if (high - low > to - from) return view === "breadboard" && low < to && high > from ? 0 : from - low;
@@ -284,7 +293,7 @@ class Views {
 			const camera = this.camera(view);
 			const near = camera.to_world({ x: box.left, y: box.top });
 			const far = camera.to_world({ x: box.right, y: box.bottom });
-			camera.show_middle({ left: near.x / camera.grid, top: near.y / camera.grid, right: far.x / camera.grid, bottom: far.y / camera.grid }, this.free_area(view));
+			camera.show_middle({ left: near.x / camera.grid, top: near.y / camera.grid, right: far.x / camera.grid, bottom: far.y / camera.grid }, this.free_area());
 		}
 	}
 
@@ -297,24 +306,46 @@ class Views {
 		return shown === "both" && Surfaces.narrow ? this.active : shown;
 	}
 
-	// Where the two views meet side by side, for the page's styles: half of the window, on a whole pixel, so neither canvas is blurred.
+	// Where the two views meet side by side, for the page's styles, on a whole pixel, so neither canvas is blurred: in the middle of the room there is while nothing is open beside them, so that it stays there; and each keeps a third of the room there is.
 	static #split() {
-		this.#viewport.style.setProperty("--middle", Math.round(this.#viewport.clientWidth / 2) + "px");
+		const box = this.#viewport.getBoundingClientRect();
+		const middle = Math.max(box.width / 3, Math.min(box.width * 2 / 3, Surfaces.middle() - box.left));
+		this.#viewport.style.setProperty("--middle", Math.round(middle) + "px");
 	}
 
 	// The middle of a view's free area, in pixels of its canvas.
 	static #middle(view) {
-		const free = this.free_area(view);
+		const free = this.free_area();
 		const camera = this.camera(view);
 		return { x: (free.left + camera.width - free.right) / 2, y: (free.top + camera.height - free.bottom) / 2 };
 	}
 
 	static #glance(view) {
 		const camera = this.camera(view);
-		const free = this.free_area(view);
+		const free = this.free_area();
 		const box = view === "schematic" ? Board.box(App.document) : Bench.box(App.document, App.wiring().spots);
 		const seen = camera.visible(free);
 		return { middle: this.#middle(view), width: camera.width, height: camera.height, whole: !box || (box.left >= seen.left && box.top >= seen.top && box.right <= seen.right && box.bottom <= seen.bottom) };
+	}
+
+	/*
+		The corner of a view's canvas, in CSS pixels from what the circuit keeps the view by (Circuit.js): the window's corner, or its middle at the top for the
+		right one of two views, which began there before there were panes.
+	*/
+	static #corner(view) {
+		const { corner, left } = this.camera(view);
+		return { x: corner.x - (left ? window.innerWidth / 2 : 0), y: corner.y };
+	}
+
+	// A view as the circuit keeps it, or, where it keeps none, all there is.
+	static #restore(view) {
+		const kept = App.document[this.#keys[view]];
+		if (!kept) {
+			this.fit(view);
+			return;
+		}
+		const corner = this.#corner(view);
+		this.camera(view).view = { x: kept.x - corner.x, y: kept.y - corner.y, zoom: kept.zoom };
 	}
 
 	// A view that shows again, or in another size (see the header).
@@ -323,7 +354,7 @@ class Views {
 		camera.resize();
 		const last = this.#last[view];
 		if (!last) {
-			if (!App.document[this.#keys[view]]) this.fit(view);
+			this.#restore(view);
 			return;
 		}
 		if (last.width === camera.width && last.height === camera.height) return;
@@ -336,12 +367,12 @@ class Views {
 		camera.view.y += middle.y - last.middle.y;
 	}
 
-	// The free area's left and right edges of each view, from the window's, for what the page's styles put in their middle.
+	// The free area's left and right edges of each view, from those of the boards' pane, for what the page's styles put in their middle.
 	static #place_labels() {
 		const width = this.#viewport.clientWidth;
 		for (const view of this.names) {
 			if (!this.shows(view)) continue;
-			const free = this.free_area(view);
+			const free = this.free_area();
 			const camera = this.camera(view);
 			this.#viewport.style.setProperty("--" + view + "_left", camera.left + free.left + "px");
 			this.#viewport.style.setProperty("--" + view + "_right", width - camera.left - camera.width + free.right + "px");

@@ -21,9 +21,10 @@ class Viewing {
 	static framed = false;
 
 	static #page = null;
+	static #board = null;
 	static #link = null;
 	static #card = null;
-	// What may stand at the lower edge of the free area: the zoom buttons with those beside them, and in a low window the views' buttons.
+	// What may stand at the lower edge of the boards' pane: the zoom buttons with those beside them, and on a phone the views' buttons.
 	static #controls = [];
 	// When a finger was last told how the circuit moves, in milliseconds since the page opened.
 	static #told = -Infinity;
@@ -49,6 +50,7 @@ class Viewing {
 	*/
 	static build(page, { circuit, name, menu, tools, views, zoom, board, keys }) {
 		this.#page = page;
+		this.#board = board;
 		this.#controls = [views, zoom];
 		circuit.replaceWith(page.make("div", { class: "pill viewing_name" }, [name]));
 		tools.remove();
@@ -82,19 +84,15 @@ class Viewing {
 		return part && (Parts.toggles(part) || Parts.momentary(part) || Editor.opens(part)) ? "pointer" : "grab";
 	}
 
-	// How far those buttons reach into the free area from its lower edge, which is so many CSS pixels above the window's, with a gap: in a low frame they would cover much of the circuit.
-	static covered(bottom) {
+	// How far those buttons reach into the boards' pane from its lower edge, in CSS pixels, with a gap: in a low frame they would cover much of the circuit.
+	static covered() {
+		const pane = this.#board.getBoundingClientRect();
 		let height = 0;
 		for (const element of this.#controls) {
 			const box = element.getBoundingClientRect();
-			if (box.height && box.top > window.innerHeight / 2) height = Math.max(height, window.innerHeight - bottom - box.top + 6);
+			if (box.height && box.top > (pane.top + pane.bottom) / 2) height = Math.max(height, pane.bottom - box.top + 6);
 		}
 		return height;
-	}
-
-	// How high the scope or the sweep is in a window as high as this, in CSS pixels, at most so much: a frame is low, and the circuit has to be seen in it too.
-	static low(height, most) {
-		return Math.round(Math.max(150, Math.min(most, height * 0.34)));
 	}
 
 	// Whether the page around the frame gets a turn of the wheel.

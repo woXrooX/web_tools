@@ -173,7 +173,7 @@ class Board extends Camera {
 		the list.
 		voltage_scale: with Voltages on, the full scale of the wire colours in volts (0 while every voltage is 0), else
 		null; legend: whether the scale's legend shows here, at the bottom left of the free area, raised by legend_lift pixels (over a
-		phone's view controls); free: the board's free area, the pixels from each edge that the controls and the open surfaces cover
+		phone's view controls); free: the board's free area, the pixels from each edge that something lies over
 		(Views.free_area).
 		measure: the measure tool's marks (App's #measure_scene), or null.
 	*/

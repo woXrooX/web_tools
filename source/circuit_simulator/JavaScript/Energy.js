@@ -86,7 +86,7 @@ class Energy {
 		if (!left.length) return list;
 		const names = Contention.listed(left);
 		if (list.length) list.push("Not in it: " + names + ". Nothing here says what they take.");
-		else list.push("What an instruction takes is not known: nothing here says it for " + names + ". As switches (⋯, Levels) they are transistors, for which it is known.");
+		else list.push("What an instruction takes is not known: nothing here says it for " + names + ". As switches (Levels, at the bottom) they are transistors, for which it is known.");
 		if (resting.length) list.push("While nothing changes " + (resting.length === 1 ? "the CMOS chip draws " : "the CMOS chips draw ") + Units.format(rest, "ampere", 2) + " at the most, by " + (resting.length === 1 ? "its datasheet" : "their datasheets") + "; what a CMOS chip takes is what it switches.");
 		return list;
 	}

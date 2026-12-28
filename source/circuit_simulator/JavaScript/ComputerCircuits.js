@@ -45,7 +45,7 @@ class ComputerCircuits {
 			let chips = 0;
 			for (const id of ComputerModules.ids()) chips += ComputerModules.chips(id).length;
 			const drawn = Circuit.sheet(pen.parts, pen.wires, [], [
-				[-58, 0, "The reference computer: eight bits, 16 words of memory, " + chips + " chips.\nIts architecture is that of SAP-1, by Malvino and Brown.\nEach block is a module: select one and press Open to see its chips.\nIts program is in ⋯, Program, and its instructions are in Microcode."]
+				[-58, 0, "The reference computer: eight bits, 16 words of memory, " + chips + " chips.\nIts architecture is that of SAP-1, by Malvino and Brown.\nEach block is a module: select one and press Open to see its chips.\nProgram, at the bottom, has its program, Microcode its instructions."]
 			]);
 			for (const key of ["parts", "wires", "notes"]) document[key] = drawn[key];
 			for (const part of document.parts)
@@ -74,7 +74,7 @@ class ComputerCircuits {
 				for (const chip of block.parts)
 					if (Blocks.is(chip) && !SwitchBlocks.opens(document, chip)) memories++;
 			}
-			document.notes[0].text = "The reference computer with every gate as its circuit of transistors, BS170 and BS250 that\nconduct or not: " + transistors.toLocaleString("en-US") + " of them. Its " + memories + " memory chips keep to their behavior.\nIt does the same as the one of chips, and comes to rest later after each clock.\nLevels, in ⋯, has both times, and sets what each module runs as.\nOpen a module, a chip in it and a gate in that, to see which transistors conduct.";
+			document.notes[0].text = "The reference computer with every gate as its circuit of transistors, BS170 and BS250 that\nconduct or not: " + transistors.toLocaleString("en-US") + " of them. Its " + memories + " memory chips keep to their behavior.\nIt does the same as the one of chips, and comes to rest later after each clock.\nLevels, at the bottom, has both times, and sets what each module runs as.\nOpen a module, a chip in it and a gate in that, to see which transistors conduct.";
 			return document;
 		});
 	}
@@ -91,7 +91,7 @@ class ComputerCircuits {
 			Computer.give(document, "microcode", { text: Computer.microcode.slice(0, from) + both + Computer.microcode.slice(from + fetched.length), memory: ["CONTROL.M"] });
 			Computer.write(document, "microcode");
 			document.settings.debug = { breakpoints: [{ text: "BUS is unknown" }] };
-			document.notes[0].text = "This computer is to show 42, the sum of 28 and 14, and does not: a line of its microcode is wrong.\nA breakpoint of the debugger, BUS is unknown, stops it before the clock that would take a wrong word.\nThe trace says which instruction and step that is, what is on, and which two blocks drive the bus.\nCorrect that step in ⋯, Microcode, press Write into the ROMs, and it shows 42.";
+			document.notes[0].text = "This computer is to show 42, the sum of 28 and 14, and does not: a line of its microcode is wrong.\nA breakpoint of the debugger, BUS is unknown, stops it before the clock that would take a wrong word.\nThe trace says which instruction and step that is, what is on, and which two blocks drive the bus.\nCorrect that step in Microcode, at the bottom, press Write into the ROMs, and it shows 42.";
 			return document;
 		});
 	}

@@ -244,7 +244,7 @@ class Builder {
 	// For a part armed from the keyboard: its outline at once, in free holes near the middle of the view, unless the pointer leads.
 	static show_key_ghost() {
 		if (Editor.tool !== "place" || this.#input.last) return;
-		this.#show_key_ghost(this.#free_middle(this.#key_cursor || Bench.middle(Views.free_area("breadboard")), true));
+		this.#show_key_ghost(this.#free_middle(this.#key_cursor || Bench.middle(Views.free_area()), true));
 		App.request_draw();
 	}
 
@@ -970,7 +970,7 @@ class Builder {
 
 	// Where the outline goes with an arrow key: at least as far as its place changes.
 	static #moved_ghost(delta) {
-		const from = this.#key_ghost || (this.#input.last ? Bench.to_grid(Bench.to_world(this.#input.last)) : Bench.middle(Views.free_area("breadboard")));
+		const from = this.#key_ghost || (this.#input.last ? Bench.to_grid(Bench.to_world(this.#input.last)) : Bench.middle(Views.free_area()));
 		const before = JSON.stringify(this.#ghost_at(from[0], from[1]).place);
 		let to = [from[0] + delta[0], from[1] + delta[1]];
 		for (let step = 2; step <= 4 && JSON.stringify(this.#ghost_at(to[0], to[1]).place) === before; step++) to = [from[0] + delta[0] * step, from[1] + delta[1] * step];
@@ -986,7 +986,7 @@ class Builder {
 
 	// Enter while placing: the part goes where its outline is; the next outline waits in free holes beside it, unless the pointer leads.
 	static #place_from_keyboard() {
-		if (!this.preview.ghost) this.#show_key_ghost(this.#free_middle(Bench.middle(Views.free_area("breadboard")), true));
+		if (!this.preview.ghost) this.#show_key_ghost(this.#free_middle(Bench.middle(Views.free_area()), true));
 		const pointer = this.#key_ghost ? null : this.#input.last;
 		const middle = this.#key_ghost;
 		this.#add_part(this.preview.ghost);
@@ -1191,7 +1191,7 @@ class Builder {
 	// ---- the keyboard's cursor ----
 
 	static #move_cursor(delta) {
-		const from = this.#key_cursor || (this.#jumper_from ? this.#jumper_from.at : this.#input.last ? Bench.to_grid(Bench.to_world(this.#input.last)) : Bench.middle(Views.free_area("breadboard")));
+		const from = this.#key_cursor || (this.#jumper_from ? this.#jumper_from.at : this.#input.last ? Bench.to_grid(Bench.to_world(this.#input.last)) : Bench.middle(Views.free_area()));
 		this.#key_cursor = [from[0] + delta[0], from[1] + delta[1]];
 		this.#stop = null;
 		this.#come_to_cursor();
@@ -1285,7 +1285,7 @@ class Builder {
 			return;
 		}
 		if (Editor.selection.size && !Editor.adding()) Editor.select([]);
-		if (!this.#key_cursor) this.#key_cursor = this.#input.last ? Bench.to_grid(Bench.to_world(this.#input.last)) : Bench.middle(Views.free_area("breadboard"));
+		if (!this.#key_cursor) this.#key_cursor = this.#input.last ? Bench.to_grid(Bench.to_world(this.#input.last)) : Bench.middle(Views.free_area());
 		this.#area_from = this.#key_cursor.slice();
 		this.show_cursor();
 		App.request_draw();
@@ -1309,7 +1309,7 @@ class Builder {
 
 	// Pans just enough to keep a box, in holes, in the free area.
 	static #follow(box) {
-		if (Bench.follow_box(box, Views.free_area("breadboard"))) App.view_changed();
+		if (Bench.follow_box(box, Views.free_area())) App.view_changed();
 	}
 
 	// ---- hovering ----

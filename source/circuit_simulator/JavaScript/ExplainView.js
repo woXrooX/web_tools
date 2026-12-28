@@ -79,7 +79,7 @@ class ExplainView {
 	// The circuit changed: the next frame sees it.
 	static refresh() {}
 
-	// Something else is selected: its name stands in the title, and in the sheet's tab while another one shows.
+	// Something else is selected: its name stands in the title, and in its tab while another one shows.
 	static follow() {
 		if (Surfaces.is_open("explain")) this.#follow(this.#page.solving().compiled);
 	}
