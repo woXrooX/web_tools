@@ -1,7 +1,7 @@
 /*
 	circuit_simulator: what opens, and in which pane (roadmap step 2.7; its layout since 2026-12-28 is the owner's). The page is split into panes, each a card with a gap around it: the header; under it the tools and what
 	opens beside them (left), the boards (main) and what is selected (right); and the footer across the page, a row of tabs with the tool that is open under it (Footer.js). index.html's styles lay them out: this opens and closes
-	surfaces in them and says which are there (the body's classes). Nothing is dragged.
+	surfaces in them and says which are there (the body's classes). Nothing is dragged but the footer's height (Footer.js).
 
 	Places. From 840 px wide (wide): left, beside the tools; right; bottom, in the footer; and three for menus, over the panes: top_left, under the circuit's name; top_right, under ⋯; under_run, under the run controls.
 	Below 840 px (narrow: iPad portrait, phones) there is no room beside the boards: left and right open in the footer too, each behind a tab of its own, and the menus over it. 840 px is the line between medium and expanded in
@@ -16,8 +16,8 @@
 	options.pointer); closed with Escape or its close button, it gives the focus back to where it was: the control it opened from, or the page when a key opened it over the board, so Space runs and pauses again. A surface that
 	opens because of the board, as the selection's panel, leaves the focus where it is, so the board's keys keep working; E and F6 go into it (roadmap step 9.7, Focus.js).
 	Room. The panes take theirs from the boards, which keep what they show where it is in the window (Views.resize), so a pane that opens covers a part of it and moves nothing. A surface of the left place may ask for a width of
-	its own; beside the parts, which go again as soon as one is chosen, the right pane is away while the boards would be left with too little. In the footer every surface has the same height, or, switched by a button, a taller
-	one; the parts, below 840 px, have the taller one without a switch (definition.tall).
+	its own; beside the parts, which go again as soon as one is chosen, the right pane is away while the boards would be left with too little. In the footer every surface has the same height, the one that a person dragged
+	it to; the parts, below 840 px, have a taller one of their own (definition.tall). A maximized footer lies over the boards and what is beside them: what opens there gives them their room back.
 	What still lies over the boards (insets): the status pill and the way up from an open block (step 6.1). Fit, auto-pan and the boards' own labels keep off them (Views.free_area).
 	Hints: a control whose icon stands alone (data-hint) shows its name and key in a bubble on hover, on focus from the keyboard, and on a long press of a finger, which then does not press it.
 	Nothing here moves: surfaces appear and go at once (the roadmap's "motion only where physics moves").
@@ -45,9 +45,9 @@ class Surfaces {
 	// Window widths, in CSS pixels, below which the panes beside the boards open in the footer, and below which the controls drop their words.
 	static #wide_from = 840;
 	static #compact_below = 600;
-	// Widths of the boards' pane: less than the first beside the parts, and the right pane is away; less than the second, and the view controls leave out what a pinch or the wheel does.
+	// Widths of the boards' pane: less than the first beside the parts, and the right pane is away; less than these, and the view controls, where they are over the boards, leave out what they can: in the page that only shows a circuit, and in the tool while its footer is hidden, below 600 px and from there on.
 	static #least = 240;
-	static #tight_below = 340;
+	static #tight_below = { viewing: 340, compact: 300, wide: 440 };
 	static #widths = { left: 340, right: 320 };
 	static #menus = new Set(["top_left", "top_right", "under_run"]);
 	static #sheet_places = new Set(["left", "right", "bottom"]);
@@ -118,6 +118,7 @@ class Surfaces {
 		}
 		if (options.opener) entry.opener = options.opener;
 		if (definition.place === "bottom") Footer.opened(id);
+		else if (!behind && !this.#menus.has(definition.place) && !this.#in_footer(definition.place)) Footer.maximized = false;
 		this.#render(entry);
 		if (this.#sheet_places.has(definition.place) && !behind) {
 			this.#active = id;
@@ -191,11 +192,13 @@ class Surfaces {
 		return entry ? window.innerHeight - entry.element.getBoundingClientRect().top : 0;
 	}
 
-	// Below 840 px, brings an open surface to the front in the footer; from 840 px every open one shows.
+	// Below 840 px, brings an open surface to the front in the footer; from 840 px every open one shows, once the footer is not over it.
 	static show(id) {
-		if (!this.#entry(id)) return;
+		const entry = this.#entry(id);
+		if (!entry) return;
 		this.#active = id;
 		this.#away = false;
+		if (!this.#in_footer(entry.definition.place)) Footer.maximized = false;
 		this.layout();
 	}
 
@@ -214,8 +217,8 @@ class Surfaces {
 		else this.layout();
 	}
 
-	// What is open in the footer at its taller height, or at its usual one.
-	static set_tall(tall) {
+	// In the page that only shows a circuit: what is open at the bottom at its taller height, or at its usual one.
+	static #set_tall(tall) {
 		this.tall = tall;
 		this.layout();
 	}
@@ -296,8 +299,11 @@ class Surfaces {
 		if (this.narrow && this.#away) this.#active = null;
 		else if (!there) this.#active = newest;
 		const front = this.#entry(this.front());
+		if (!front) Footer.maximized = false;
 		page.toggle("footer_open", Boolean(front));
 		page.toggle("footer_tall", Boolean(front) && (this.tall || (this.narrow && Boolean(front.definition.tall))));
+		page.toggle("footer_maximized", Footer.maximized);
+		page.toggle("footer_hidden", Footer.gone());
 		for (const element of Object.values(places)) element.hidden = true;
 		const tabs = [];
 		for (const entry of this.#open) {
@@ -320,7 +326,7 @@ class Surfaces {
 		// The parts are chosen in a moment: until then what is selected may make room (see the header).
 		const left = this.#entry(this.in_place("left"));
 		if (!this.narrow && left && left.definition.escape && this.in_place("right") && board.clientWidth < this.#least) places.right.hidden = true;
-		page.toggle("tight", board.clientWidth < this.#tight_below);
+		page.toggle("tight", board.clientWidth < this.#tight_below[Viewing.on ? "viewing" : this.compact ? "compact" : "wide"]);
 		this.fade(tools);
 		const box = board.getBoundingClientRect();
 		const root = document.documentElement.style;
@@ -373,7 +379,7 @@ class Surfaces {
 			const tall = document.createElement("button");
 			tall.type = "button";
 			tall.className = "surface_tall";
-			tall.addEventListener("click", () => this.set_tall(!this.tall));
+			tall.addEventListener("click", () => this.#set_tall(!this.tall));
 			const close = document.createElement("button");
 			close.type = "button";
 			close.className = "surface_close";
@@ -406,7 +412,7 @@ class Surfaces {
 		Footer.rename(entry.id, text);
 	}
 
-	// The height switch: the footer has it beside its tabs, and the page that only shows a circuit, which has no tabs, in the surface's head.
+	// The height switch of the page that only shows a circuit, which has no footer: in the head of what is open at the bottom.
 	static #update_head(entry) {
 		const tall = entry.head.querySelector(".surface_tall");
 		tall.hidden = !Viewing.on || entry.definition.place !== "bottom";

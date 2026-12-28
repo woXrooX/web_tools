@@ -15,8 +15,8 @@
 	A block's sheet (roadmap step 6.1) is drawn on the schematic alone, whatever the setting is, and keeps a view of its own.
 
 	The free area of a view (free_area): its canvas less what lies over it at its top, the status pill and the way up from an open block
-	(Surfaces.insets). Fit, auto-pan, the keyboard's outline and a view's own labels stay inside it. The view controls, at the lower right, are not
-	counted: they are low, and a circuit is seldom where they are.
+	(Surfaces.insets). Fit, auto-pan, the keyboard's outline and a view's own labels stay inside it. The view controls, at the lower right where no
+	footer holds them, are not counted: they are low, and a circuit is seldom where they are.
 	In the page that only shows a circuit (roadmap step 9.4, Viewing.js), whose frame has any size, a view shows all of the circuit again
 	whenever its size changes, until somebody moves it (refit).
 */

@@ -4,13 +4,14 @@
 
 	Layout (roadmap step 2.7; in panes since 2026-12-28, as the owner wants it). The page is split into panes, each a card with a gap around it: the header,
 	the tools with what opens beside them (left), the boards (main), what is selected (right), and the footer. The header has the circuit's name with undo and redo,
-	run or pause, reset, one clock where the circuit has a clock, the time and the speed, which view shows, and ⋯. Over the boards lie the status pill, while
-	there is something to report, and zoom, Fit, Voltages and Current. Everything else is a surface (Surfaces.js) that
+	run or pause, reset, one clock where the circuit has a clock, the time and the speed, which view shows, and ⋯. Over the boards lies the status pill, while
+	there is something to report. Everything else is a surface (Surfaces.js) that
 	opens from what it belongs to: + or / the parts (left), the selection the selection's panel and the measure tool
 	its readings (right), the circuit's name the circuits and examples, the time the speed and the simulation's settings, ⋯ Open, Save,
 	Paste, the import of a SPICE netlist, Share and export, the guided labs and the guided build, Validate, Keys, the format for AI, Clear and the way back to web_tools.
 	The tools of the circuit have a tab each in the footer (Footer.js; open_tool): the scope, which a probe opens too, the sweep, the debugger, the memories, the program,
-	the microcode, the levels, the script, and the errors, warnings and notes, which the status pill opens too. A pane that opens takes its room from the boards, and
+	the microcode, the levels, the script, and the errors, warnings and notes, which the status pill opens too. At the end of their row are zoom, Fit, Voltages and Current,
+	which lie over the boards while the footer is hidden. A pane that opens takes its room from the boards, and
 	what they show stays where it is (Views.resize). The boards' free area (Views.free_area) is where Fit fits, where a part shown by a jump or a selection
 	is brought by auto-pan (Views.reveal), and where the board's own labels go. Over the selection, with the
 	select tool, an action bar rotates, flips, copies and deletes, for a touch screen with no keys.
@@ -242,8 +243,10 @@ class App {
 		open_link: "open_link",
 		// Roadmap step 2.9: ⓘ, beside what an explanation explains.
 		info: "info",
-		// The footer's height (Footer.js).
-		collapse: "chevron_up"
+		// The buttons of a window at the left of the footer's row, beside close; and the way back to a footer that is hidden (Footer.js).
+		minimize: "minus",
+		maximize: "add",
+		footer: "bottom_panel"
 	};
 
 	static #elements = {};
@@ -454,7 +457,7 @@ class App {
 	// Builds the page, then opens the circuit that was opened last (#open_first).
 	static async start() {
 		Viewing.start();
-		for (const id of ["board", "bench", "board_keys", "viewport", "view_switch", "bench_empty", "bench_empty_text", "bench_empty_button", "bench_empty_more", "scope_box", "scope_canvas", "analyzer_box", "analyzer_canvas", "tool_grid", "add_button", "run_button", "reset_button", "clock_button", "time_button", "time_text", "status_pill", "menu_button", "readout", "empty", "empty_example", "empty_labs", "undo_button", "redo_button", "top_bar", "over_boards", "side_bar", "footer_bar", "footer_tabs", "footer_tall", "footer_close", "single_keys", "view_pill", "zoom_out", "zoom_in", "zoom_label", "fit_button", "voltages_button", "dots_button", "scope_button", "sweep_button", "sweep_box", "sweep_setup", "sweep_plot", "sweep_canvas", "sweep_legend", "sweep_readout", "sweep_facts", "file_input", "validation_dialog", "validation_body", "validation_run", "validation_close", "validation_summary", "format_dialog", "format_text", "format_copy", "format_download", "format_close", "format_status", "circuit_button", "circuit_name", "toast", "toast_message", "toast_action", "shortcuts_dialog", "shortcuts_close", "guide_dialog", "guide_close", "import_dialog", "import_close", "share_dialog", "paper", "share_close", "value_editor", "value_label", "value_input", "value_error", "action_bar", "action_rotate", "action_flip_x", "action_flip_y", "action_turn", "action_off", "action_copy", "action_delete", "hint", "place_left", "place_right", "place_bottom", "place_top_left", "place_top_right", "place_under_run", "sheet_path", "action_block", "action_open", "gate_box", "gate_setup", "gate_plot", "gate_canvas", "gate_legend", "gate_readout", "gate_results", "test_box", "test_text", "test_bar", "test_rows"])
+		for (const id of ["board", "bench", "board_keys", "viewport", "view_switch", "bench_empty", "bench_empty_text", "bench_empty_button", "bench_empty_more", "scope_box", "scope_canvas", "analyzer_box", "analyzer_canvas", "tool_grid", "add_button", "run_button", "reset_button", "clock_button", "time_button", "time_text", "status_pill", "menu_button", "readout", "empty", "empty_example", "empty_labs", "undo_button", "redo_button", "top_bar", "over_boards", "side_bar", "footer_bar", "footer_edge", "footer_hide", "footer_minimize", "footer_maximize", "footer_tabs", "footer_show", "single_keys", "view_pill", "zoom_out", "zoom_in", "zoom_label", "fit_button", "voltages_button", "dots_button", "scope_button", "sweep_button", "sweep_box", "sweep_setup", "sweep_plot", "sweep_canvas", "sweep_legend", "sweep_readout", "sweep_facts", "file_input", "validation_dialog", "validation_body", "validation_run", "validation_close", "validation_summary", "format_dialog", "format_text", "format_copy", "format_download", "format_close", "format_status", "circuit_button", "circuit_name", "toast", "toast_message", "toast_action", "shortcuts_dialog", "shortcuts_close", "guide_dialog", "guide_close", "import_dialog", "import_close", "share_dialog", "paper", "share_close", "value_editor", "value_label", "value_input", "value_error", "action_bar", "action_rotate", "action_flip_x", "action_flip_y", "action_turn", "action_off", "action_copy", "action_delete", "hint", "place_left", "place_right", "place_bottom", "place_top_left", "place_top_right", "place_under_run", "sheet_path", "action_block", "action_open", "gate_box", "gate_setup", "gate_plot", "gate_canvas", "gate_legend", "gate_readout", "gate_results", "test_box", "test_text", "test_bar", "test_rows"])
 			this.#elements[id] = document.getElementById(id);
 		this.project = Circuit.empty();
 		this.document = Blocks.sheet(this.project, '');
@@ -490,7 +493,7 @@ class App {
 		}
 		// The tools have their tabs in the footer (Footer.js), which the page that only shows a circuit has not got: there the scope and the sweep have a button each.
 		elements.scope_button.hidden = elements.sweep_button.hidden = !Viewing.on;
-		Footer.start({ tabs: elements.footer_tabs, tall: elements.footer_tall, close: elements.footer_close }, (name) => this.#svg(name), (id) => this.open_tool(id));
+		Footer.start({ bar: elements.footer_bar, edge: elements.footer_edge, hide: elements.footer_hide, minimize: elements.footer_minimize, maximize: elements.footer_maximize, tabs: elements.footer_tabs, show: elements.footer_show }, (name) => this.#svg(name), (id) => this.open_tool(id));
 		Surfaces.start({ places: { left: elements.place_left, right: elements.place_right, bottom: elements.place_bottom, top_left: elements.place_top_left, top_right: elements.place_top_right, under_run: elements.place_under_run }, hint: elements.hint, over: elements.over_boards, tools: elements.tool_grid.parentElement, board: elements.viewport }, () => this.#surfaces_changed(), (name) => this.#svg(name));
 		this.#bind();
 		new ResizeObserver(() => {
@@ -499,13 +502,14 @@ class App {
 			this.#needs_draw = false;
 			this.#draw();
 		}).observe(this.#elements.viewport);
+		// The same for these, whose size follows the pointer while it drags the footer's edge.
 		new ResizeObserver(() => {
 			Scope.resize();
-			this.request_draw();
+			if (Surfaces.shown("scope")) this.#draw_scope();
 		}).observe(this.#elements.scope_canvas);
 		new ResizeObserver(() => {
 			Analyzer.resize();
-			this.request_draw();
+			if (Surfaces.shown("scope")) this.#draw_scope();
 		}).observe(this.#elements.analyzer_canvas);
 		new ResizeObserver(() => this.#sweep_plot.resize()).observe(this.#elements.sweep_canvas);
 		new ResizeObserver(() => this.#gate_plot.resize()).observe(this.#elements.gate_canvas);
@@ -607,6 +611,7 @@ class App {
 			this.#toast("A block is drawn on the schematic alone. Go up to the circuit to see its breadboard.");
 			return;
 		}
+		Footer.restore();
 		this.#close_value_editor(true);
 		const before = Views.shown();
 		this.document.settings.shown = shown;
@@ -688,6 +693,7 @@ class App {
 			this.show_view(other);
 			return;
 		}
+		Footer.restore();
 		this.#close_value_editor(true);
 		Views.use(other);
 		// Below 840 px, where there is room for one, it is the one that shows.
@@ -716,8 +722,9 @@ class App {
 		return this.#loose_wiring;
 	}
 
-	// The selection changed: its panel follows, and once nothing is being dragged it is brought into the free area.
+	// The selection changed: its panel follows, and once nothing is being dragged it is brought into the free area, which a footer over the boards leaves first.
 	static selection_changed() {
+		if (Editor.selection.size) Footer.restore();
 		this.refresh_panel(true);
 		this.#update_chrome();
 		this.#reveal_pending = Editor.selection.size > 0;
@@ -1483,7 +1490,7 @@ class App {
 		Object.assign(this.#checking, { work: null, problems: new Map() });
 		const program = Computer.given(this.project, "program").text.trim() && this.document.settings.shown !== "breadboard";
 		const shows = this.document.sweep ? "sweep" : this.#probe_count ? "scope" : Viewing.on ? null : this.document.settings.debug ? "debugger" : program ? "program" : this.project.script ? "script" : null;
-		if (shows) Surfaces.open(shows);
+		if (shows) Footer.offer(shows);
 		else {
 			Surfaces.close("scope");
 			Surfaces.close("sweep");
@@ -1672,7 +1679,10 @@ class App {
 			return false;
 		}
 		const pasted = Editor.paste(this.#clipboard);
-		if (pasted) this.#clipboard = pasted;
+		if (pasted) {
+			this.#clipboard = pasted;
+			Footer.restore();
+		}
 		this.#update_chrome();
 		return Boolean(pasted);
 	}
@@ -3689,11 +3699,11 @@ class App {
 		const scene = this.#scene(editing);
 		const net = editing ? null : this.#net();
 		if (!editing && this.live) this.#follow_shafts();
-		// On a phone the view controls reach the lower left of the boards, and which view shows stands over them: the legend goes above both.
+		// On a phone which view shows stands at the lower left of the boards, and under it, while there is no footer to hold them, the view controls reach there too: the legend goes above them.
 		scene.legend_lift = 0;
 		if (Surfaces.compact)
-			for (const element of [this.#elements.view_pill, this.#elements.view_switch])
-				if (element.offsetHeight) scene.legend_lift += element.offsetHeight + 8;
+			for (const element of [this.#elements.view_switch, Viewing.on || Footer.gone() ? this.#elements.view_pill : null])
+				if (element && element.offsetHeight) scene.legend_lift += element.offsetHeight + 8;
 		scene.selection = Editor.selection;
 		scene.hover = Editor.hover;
 		scene.still = Viewing.on;
@@ -4363,7 +4373,8 @@ class App {
 			event.clipboardData.setData("text/plain", this.#clipboard_text);
 		});
 		document.addEventListener("cut", (event) => {
-			if (Viewing.on || this.#editable(event.target)) return;
+			// Not from boards that the footer covers, as their other keys (Keys.covered).
+			if (Viewing.on || Footer.maximized || this.#editable(event.target)) return;
 			// After Ctrl + X the cut is made: its text goes on the clipboard. From a menu, the cut happens here.
 			const text = this.#cut_text || (this.cut(true) ? this.#clipboard_text : null);
 			this.#cut_text = null;
@@ -4389,7 +4400,7 @@ class App {
 			{ canvas: elements.board, read: () => this.#listed(false), press: (id) => press(Board, id) },
 			{ canvas: elements.bench, read: () => this.#listed(true), press: (id) => press(Bench, id) }
 		]);
-		Focus.start({ boards: [elements.board, elements.bench], bars: [elements.top_bar, elements.over_boards, elements.side_bar, elements.action_bar, elements.view_pill], footer: elements.footer_bar, toast: elements.toast, keys: elements.board_keys, anywhere: elements.single_keys });
+		Focus.start({ boards: [elements.board, elements.bench], bars: [elements.top_bar, elements.over_boards, elements.side_bar, elements.action_bar, elements.view_pill], footer: elements.footer_bar, tabs: elements.footer_tabs, toast: elements.toast, keys: elements.board_keys, anywhere: elements.single_keys });
 		elements.shortcuts_close.addEventListener("click", () => elements.shortcuts_dialog.close());
 		elements.format_close.addEventListener("click", () => elements.format_dialog.close());
 		elements.guide_close.addEventListener("click", () => elements.guide_dialog.close());

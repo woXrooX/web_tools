@@ -398,6 +398,7 @@ class SVGs {
 		flowchart: { label: "Flowchart", group: "Interface", words: "flow diagram process", material: "flowchart" },
 		connector: { label: "Connector", group: "Interface", words: "path line link join", material: "conversion_path" },
 		toolbar: { label: "Toolbar", group: "Interface", words: "surface window frame panel header", material: "toolbar" },
+		bottom_panel: { label: "Bottom panel", group: "Interface", words: "footer dock window drawer show open up", material: "bottom_panel_open" },
 		dot_grid: { label: "Dot grid", group: "Interface", words: "breadboard holes dots", material: "apps" },
 		rows: { label: "Rows", group: "Interface", words: "table lines list", material: "table_rows" },
 		columns: { label: "Columns", group: "Interface", words: "two split side panes both", material: "view_column_2" },

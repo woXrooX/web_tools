@@ -98,6 +98,30 @@ function tests(lookup) {
 			}
 		},
 		{
+			id: "keyboard_covered",
+			group: "Keyboard",
+			title: "While the footer covers the boards",
+			about: "What runs the circuit, undoes, saves, copies or says something goes on, and what brings something onto the boards gives them their room back. A key that would change or move what nobody sees does nothing. Each key that Editor.js hears is in one of the two lists here, so a new one needs a choice.",
+			run: () => {
+				const editor = file_system.readFileSync(path.join(__dirname, "..", "JavaScript", "Editor.js"), "utf8");
+				const all = editor.slice(editor.indexOf("	static #key_down(event) {"), editor.indexOf("	static #key_up(event) {"));
+				const guard = all.indexOf("if (Footer.maximized && !Keys.covered(key, command)) {");
+				const [handler, before] = [all.slice(guard), all.slice(0, Math.max(guard, 0))];
+				const [alone, commands] = [new Set(['.', ',', '+', '-', "arrowleft", "arrowright", "arrowup", "arrowdown"]), new Set()];
+				for (const line of handler.split('\n'))
+					for (const [, key] of line.matchAll(/\bkey === ['"]([^'"]+)['"]/g)) (/\bcommand\b/.test(line) ? commands : alone).add(key);
+				for (const [, key] of /const tools = \{([^}]*)\}/.exec(handler)[1].matchAll(/(\w): "/g)) alone.add(key);
+				const checks = [check("Asked before any key does its work", guard > 0 && !/\bthis\.(undo|redo|delete_selection)\(|\bApp\./.test(before), guard > 0 ? "yes" : "not asked", "yes")];
+				for (const [words, given, command, wanted] of [["Alone", alone, false, "  / ? b escape h i j l m n p t u v w"], ["With Ctrl or ⌘", commands, true, "c s v y z"]]) {
+					const [goes_on, stops_there] = [[], []];
+					for (const key of given) (keys.covered(key, command) ? goes_on : stops_there).push(key);
+					checks.push(same(words + ", does its work", goes_on.sort().join(' '), wanted));
+					checks.push(same(words + ", does nothing", stops_there.sort().join(' '), command ? "a d x" : "+ , - . a arrowdown arrowleft arrowright arrowup backspace delete e enter f r"));
+				}
+				return checks;
+			}
+		},
+		{
 			id: "keyboard_order",
 			group: "Keyboard",
 			title: "From thing to thing",

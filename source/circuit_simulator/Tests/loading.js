@@ -46,7 +46,7 @@ class FakeClasses {
 		else this.#names.delete(name);
 	}
 
-	has(name) {
+	contains(name) {
 		return this.#names.has(name);
 	}
 }
@@ -79,9 +79,9 @@ class FakePage {
 	/////////// APIs
 
 	/*
-		protocol, "https:" and the like; now, the clock's time in milliseconds; date, when the page is from; server, the date that the server says of it, or null where it does not answer; search, what is after the page's address.
+		protocol, "https:" and the like; now, the clock's time in milliseconds; date, when the page is from; server, the date that the server says of it, or null where it does not answer; search, what is after the page's address; storage, what the browser keeps for the page, by its keys, or null where it keeps nothing.
 	*/
-	constructor({ protocol = "https:", now = 1000, date = "12/28/2026 13:05:00", server = null, search = '', state = null, width = 1440, files = ["JavaScript/First.js", "JavaScript/Second.js", "JavaScript/Third.js"] } = {}) {
+	constructor({ protocol = "https:", now = 1000, date = "12/28/2026 13:05:00", server = null, search = '', state = null, storage = {}, width = 1440, files = ["JavaScript/First.js", "JavaScript/Second.js", "JavaScript/Third.js"] } = {}) {
 		this.#date = date;
 		this.server = server;
 		this.history.state = state;
@@ -127,6 +127,10 @@ class FakePage {
 				return page.history.state;
 			}, replaceState: (given) => {
 				page.history.state = given;
+			} },
+			localStorage: { getItem: (key) => {
+				if (!storage) throw new Error("not allowed");
+				return storage[key] ?? null;
 			} },
 			console: { error: () => {} },
 			fetch: (address, options = {}) => this.#fetch(address, options),
@@ -276,9 +280,9 @@ function tests(lookup) {
 				checks.push(same("The bar at the end", page.sign.now, 100));
 				await page.settle();
 				await page.pass(0);
-				checks.push(same("Started", page.starts, 1), same("Still marked as loading", page.classes.has("loading"), false), same("Comes in", page.classes.has("loaded"), true));
+				checks.push(same("Started", page.starts, 1), same("Still marked as loading", page.classes.contains("loading"), false), same("Comes in", page.classes.contains("loaded"), true));
 				await page.pass(400);
-				checks.push(same("Has come in", page.classes.has("loaded"), false), same("Asked for the page's date", page.requests.length + ' ' + page.requests[0][1].method + ' ' + page.requests[0][1].cache, "1 HEAD no-store"));
+				checks.push(same("Has come in", page.classes.contains("loaded"), false), same("Asked for the page's date", page.requests.length + ' ' + page.requests[0][1].method + ' ' + page.requests[0][1].cache, "1 HEAD no-store"));
 
 				const [home, again] = [new FakePage({ protocol: "http:", now: 1000 }), new FakePage({ protocol: "http:", now: 2000 })];
 				home.open();
@@ -290,12 +294,21 @@ function tests(lookup) {
 				checks.push(same("From a file", disk.addresses()[0], "JavaScript/First.js"), same("From a file: started", disk.starts, 1), same("From a file: requests", disk.requests.length, 0));
 
 				// The panes that the page has at its size, before anything has loaded.
-				for (const [words, given, wanted] of [["1440 px", { width: 1440 }, ''], ["820 px", { width: 820 }, "narrow"], ["390 px", { width: 390 }, "narrow compact"], ["In a frame", { search: "?embed" }, "viewing"]]) {
+				const hidden = { "web_tools.circuit_simulator.footer": "hidden" };
+				for (const [words, given, wanted] of [
+					["1440 px", { width: 1440 }, ''],
+					["820 px", { width: 820 }, "narrow"],
+					["390 px", { width: 390 }, "narrow compact"],
+					["In a frame", { search: "?embed" }, "viewing"],
+					["Its footer was hidden", { storage: hidden }, "footer_hidden"],
+					["Its footer was hidden, in a frame", { search: "?embed", storage: hidden }, "viewing"],
+					["Nothing may be kept", { storage: null }, '']
+				]) {
 					const sized = new FakePage(given);
 					sized.loading.begin();
 					const found = [];
-					for (const name of ["narrow", "compact", "viewing"])
-						if (sized.classes.has(name)) found.push(name);
+					for (const name of ["narrow", "compact", "viewing", "footer_hidden"])
+						if (sized.classes.contains(name)) found.push(name);
 					checks.push(same(words, found.join(' ') || "wide", wanted || "wide"));
 				}
 				return checks;
@@ -312,7 +325,7 @@ function tests(lookup) {
 				missing.open();
 				missing.scripts[1].onerror();
 				await missing.settle();
-				checks.push(same("Started without a file", missing.starts, 0), same("The card shows", missing.card.hidden, false), says("What it says", missing.card.text.textContent, "JavaScript/Second.js did not load."), same("Marked as stopped", missing.classes.has("stopped"), true));
+				checks.push(same("Started without a file", missing.starts, 0), same("The card shows", missing.card.hidden, false), says("What it says", missing.card.text.textContent, "JavaScript/Second.js did not load."), same("Marked as stopped", missing.classes.contains("stopped"), true));
 				// The other files are still on their way, and come after it.
 				await missing.bring();
 				await missing.pass(60000);
