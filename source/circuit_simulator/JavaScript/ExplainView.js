@@ -45,6 +45,8 @@ class ExplainView {
 
 	// What it says before anything was selected that it can explain.
 	static #nothing = "Choose a part or a wire. What it does now, what it adds to the circuit's equations and how the solver got there show here.";
+	// And on the sheet of a block that runs from its tables or its behavior.
+	static #idle = "Nothing in here is simulated, so there is nothing to explain. The block itself has an explanation: it can be selected on the sheet around this one.";
 
 
 	/////////// APIs
@@ -98,7 +100,7 @@ class ExplainView {
 		const { compiled, simulation, running, live } = this.#page.solving();
 		this.#follow(compiled);
 		if (!this.#chosen) {
-			this.#say(this.#nothing, false);
+			this.#say(compiled && compiled.idle ? this.#idle : this.#nothing, false);
 			return;
 		}
 		if (this.#since.compiled !== compiled) this.#since = { compiled: compiled, simulation: simulation, count: 0 };

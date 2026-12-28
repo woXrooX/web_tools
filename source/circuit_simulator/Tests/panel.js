@@ -423,6 +423,8 @@ function tests(lookup) {
 				};
 				const expected = { cmos_transmission: "Transistors*, Switches, Gate level!", rtl_nor: "Transistors*, Gate level", dtl_nand: "Transistors*, Gate level", "74f189": "Behavior*", "28c16": "Behavior*", sram_cell: "Transistors*, Switches, Gate level!", clock_module: "As drawn*, Gate level!" };
 				for (const id of ["cmos_full_adder", "cmos_d_latch", "cmos_d_flipflop"]) expected[id] = "Transistors*, Switches, Gate level!, Behavior";
+				// A chip's transistors switch faster than any timing table starts, and are no switches that one can buy (roadmap step 9.9).
+				for (const id of ["chip_inverter", "chip_nand", "chip_nor"]) expected[id] = "Transistors*, Gate level!";
 				// The computer's modules are drawn with chips that run from their behavior, and their gate level is the gates in those.
 				const of_chips = lookup("ComputerModules").types();
 				const modules = lookup("Modules").types().concat(of_chips);

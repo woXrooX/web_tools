@@ -7,6 +7,11 @@
 
 	The order. A sum of floating-point numbers depends on the order of its parts. The list goes through the devices in the netlist's order, and through each one's additions in the order that it declared them,
 	so every entry gets its parts in the same order always. A part that is not there now, as a charge's current at an operating point, is 0: added to a sum that began at 0, it changes no bit.
+
+	What rounding takes (roadmap step 9.9). A chip's PMOS whose drain and source are one net adds its channel's 10 mS to that net's equation and takes them away again, and rounding leaves 1e-18 S of it, a thousandth of a GMIN of 1 fS: at 2 V that is a
+	current which moves a net that nothing else holds by some millivolts. So where such currents count (Engine's #load), what every addition loses is added up beside the sums, which makes both together as exact as if they had been worked out with twice
+	the digits (T. Ogita, S. M. Rump, S. Oishi, Accurate sum and dot product, SIAM Journal on Scientific Computing 26(6), 2005, algorithm Sum2; what an addition loses is D. E. Knuth's TwoSum). settle puts it to the sums at the end, and what they have
+	no digit for stays beside them: the solution needs that too (Matrix.js, lost).
 */
 class Terms {
 	/////////////////////////// Static
@@ -15,6 +20,27 @@ class Terms {
 
 	// The place of a number that is always 1, for the entries that never change.
 	static one = 0;
+
+
+	/////////// APIs
+
+	// Adds a number to one of the sums, and what rounding takes from it to what was lost there (see the header).
+	static add_to(sums, lost, slot, value) {
+		const before = sums[slot];
+		const sum = before + value;
+		const added = sum - before;
+		lost[slot] += (before - (sum - added)) + (value - added);
+		sums[slot] = sum;
+	}
+
+	// What was lost goes to the sums, and what they have no digit for stays lost.
+	static settle(sums, lost) {
+		for (let slot = 0; slot < sums.length; slot++) {
+			const rest = lost[slot];
+			lost[slot] = 0;
+			this.add_to(sums, lost, slot, rest);
+		}
+	}
 
 
 	/////////////////////////// Object
@@ -98,6 +124,11 @@ class Terms {
 		for (let at = from; at < to; at++) sums[slots[at]] += signs[at] * values[places[at]];
 	}
 
+	// The same, with what rounding takes from them kept in lost, at the same places.
+	add_whole(sums, lost, from, to) {
+		for (let at = from; at < to; at++) Terms.add_to(sums, lost, this.#slots[at], this.#signs[at] * this.values[this.#places[at]]);
+	}
+
 	// The equations and the unknowns of one device's additions, -1 for a right-hand side.
 	of(device) {
 		return { rows: this.#rows.subarray(this.starts[device], this.starts[device + 1]), columns: this.#columns.subarray(this.starts[device], this.starts[device + 1]) };
@@ -141,11 +172,12 @@ class Terms {
 		return from;
 	}
 
-	// The same as add for one device, whose additions the notes are told of (SolveNotes.js), but for the terms that it says are not there now.
-	add_noted(sums, device, notes) {
+	// The same as add for one device, or with lost as add_whole, whose additions the notes are told of (SolveNotes.js), but for the terms that it says are not there now.
+	add_noted(sums, lost, device, notes) {
+		if (lost !== null) this.add_whole(sums, lost, this.starts[device], this.starts[device + 1]);
 		for (let at = this.starts[device]; at < this.starts[device + 1]; at++) {
 			const value = this.#signs[at] * this.values[this.#places[at]];
-			sums[this.#slots[at]] += value;
+			if (lost === null) sums[this.#slots[at]] += value;
 			if (notes.absent.includes(this.#places[at])) continue;
 			if (this.#columns[at] < 0) notes.source(this.#rows[at], value);
 			else notes.entry(this.#rows[at], this.#columns[at], value);

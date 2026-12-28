@@ -430,8 +430,14 @@ function tests(lookup) {
 					changes += passed.length;
 					uneven = Math.max(uneven, Math.abs(passed[0] - left.passed[0] - 32 * (place + 1) * gate));
 				}
+				// Its first gate simulated as switches, which flips when the whole row is at rest already.
+				const other = structuredClone(document);
+				for (const part of other.parts)
+					if (part.id === "X1") part.level = "switch";
+				const with_switches = new engine_class(circuit.compile(other).netlist, other.settings.options).operating_point();
 				return [
 					same("It runs", ran.ok ? "yes" : ran.message, "yes"),
+					same("It starts with X1 as switches too", with_switches.ok ? "yes" : with_switches.message, "yes"),
 					says("Transistors", words, transistors.toLocaleString("en-US") + " transistors"),
 					says("What the edge takes", words, (gate * 1e9).toFixed(0) + " ns a gate"),
 					says("From X1's output to its input", words, ((back.passed[0] - left.passed[0]) * 1e6).toFixed(1) + " µs until it is back"),
@@ -591,7 +597,7 @@ function tests(lookup) {
 				engine_class.defaults = Object.assign({}, defaults, { rest: true, bypass: true });
 				try {
 					for (const { id, group } of validation.tests) {
-						if (id === "sparse_dense" || !["Closed form", "ngspice", "Motors", "Solver"].includes(group)) continue;
+						if (id === "sparse_dense" || !["Closed form", "ngspice", "Motors", "Solver", "Transistors inside a chip"].includes(group)) continue;
 						if (!groups.has(group)) groups.set(group, { passed: 0, failed: [] });
 						const { passed, failed } = groups.get(group);
 						const result = validation.run(id);

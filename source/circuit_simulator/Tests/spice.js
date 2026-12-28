@@ -71,7 +71,7 @@ function tests(lookup) {
 			about: "Operators in ngspice-47's order, checked against the values it prints, and each refusal.",
 			run: () => {
 				const checks = [];
-				for (const [text, expected] of [["1 + 2 * 3", 7], ["-2^2", -4], ["2^-1", 0.5], ["2^3^2", 64], ["2**3", 8], ["(1 + 2) * 3", 9], ["10 / 4 / 5", 0.5], ["1 < 2 && 3 > 4", 0], ["1 < 2 || 3 > 4", 1], ["!0", 1], ["2 > 1 ? 5 : 6", 5], ["0 ? 5 : 1 ? 7 : 8", 7], ["max(3, 4) - min(3, 4)", 1], ["limit(5, 0, 2)", 2], ["log(10)", Math.LN10], ["log10(1000)", 3], ["pwrs(-2, 2)", -4], ["2 * pi", 2 * Math.PI], ["1k + 1m", 1000.001], ["if(0, 1, 2)", 2]]) checks.push(close(text, value(text), expected));
+				for (const [text, expected] of [["1 + 2 * 3", 7], ["-2^2", -4], ["2^-1", 0.5], ["2^3^2", 64], ["2**3", 8], ["(1 + 2) * 3", 9], ["10 / 4 / 5", 0.5], ["1 < 2 && 3 > 4", 0], ["1 < 2 || 3 > 4", 1], ["!0", 1], ["2 > 1 ? 5 : 6", 5], ["0 ? 5 : 1 ? 7 : 8", 7], ["max(3, 4) - min(3, 4)", 1], ["limit(5, 0, 2)", 2], ["log(10)", Math.LN10], ["log10(1000)", 3], ["pwrs(-2, 2)", -4], ["int(7 / 2)", 3], ["int(-7 / 2)", -3], ["floor(-7 / 2)", -4], ["ceil(-7 / 2)", -3], ["2 * pi", 2 * Math.PI], ["1k + 1m", 1000.001], ["if(0, 1, 2)", 2]]) checks.push(close(text, value(text), expected));
 				const parse = (text, options) => () => expression.parse(text, options);
 				checks.push(
 					refuses("Empty", parse(''), "empty"),
@@ -273,7 +273,7 @@ function tests(lookup) {
 			id: "models_licences",
 			group: "SPICE files",
 			title: "Every card names its licence and its file's",
-			about: "Each vendor card says where it comes from and what lets it be here; each file in Models/ has its entry in Vendor.js, with its vendor, source, version and licence, and nothing else is there but Local/.",
+			about: "Each vendor card says where it comes from and what lets it be here; each file in Models/ has its entry in Vendor.js, with its vendor, source, version and licence, and nothing else is there but Local/ and SkyWater's licence, a copy of which goes with the numbers of its kit: their file, Sky130Tables.js, names it, whose they are, where they came from and what was changed.",
 			run: () => {
 				const checks = [];
 				for (const cards of models.groups())
@@ -284,6 +284,16 @@ function tests(lookup) {
 					}
 				for (const name of file_system.readdirSync(models_folder)) {
 					if (name === "Local" || name[0] === '.') continue;
+					if (name === "SKY130.LICENSE") {
+						const licence = file_system.readFileSync(path.join(models_folder, name), "utf8");
+						const tables = file_system.readFileSync(path.join(models_folder, "..", "JavaScript", "Sky130Tables.js"), "utf8");
+						const missing = [];
+						for (const words of ["Models/" + name, "Copyright 2020 The SkyWater PDK Authors", "Apache License, Version 2.0", "https://github.com/fossi-foundation/skywater-pdk-libs-sky130_fd_pr", "Changed here:"])
+							if (!tables.includes(words)) missing.push(words);
+						if (!/^\s*Apache License\s+Version 2\.0, January 2004/.test(licence)) missing.push("the licence itself");
+						checks.push(check("Models/" + name, missing.length === 0, missing.length ? "without " + missing.join(", ") : "complete", "the licence, named with its owner, source and changes by Sky130Tables.js"));
+						continue;
+					}
 					const entry = vendor.files[name];
 					const whole = Boolean(entry && entry.vendor && entry.url && entry.version && entry.licence);
 					checks.push(check("Models/" + name, whole, whole ? "complete" : "no entry", "vendor, url, version, licence"));

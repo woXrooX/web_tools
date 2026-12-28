@@ -46,8 +46,8 @@ class Subcircuits {
 			],
 			live_rows: (part) => Subcircuits.#live_rows(part),
 			readings: "Each pin: its voltage from ground, and the current into the part there. Power: what the parts of its netlist absorb together, negative while they deliver power.",
-			about: ["The parts that its text names, each by this tool's own model: resistors, capacitors, inductors, couplings, lossless lines, sources, controlled and behavioral sources, switches, diodes, bipolar transistors, MOSFETs of level 1, and other subcircuits.", "What the tool has no model for, as BSIM transistors, JFETs, digital parts (A) or a TABLE, it refuses and says so: it never leaves a line out that matters.", "Not modeled: what a real part's maker left out of the netlist. Vendors say in their files what theirs is for."],
-			elements: (part, nodes) => Subcircuits.#elements(part, nodes),
+			about: ["The parts that its text names, each by this tool's own model: resistors, capacitors, inductors, couplings, lossless lines, sources, controlled and behavioral sources, switches, diodes, bipolar transistors, MOSFETs of level 1 and, inside a chip, of BSIM4.5, the transistors of SkyWater's kit SKY130 by its names for them, and other subcircuits.", "What the tool has no model for, as MOSFETs of another BSIM, JFETs, digital parts (A) or a TABLE, it refuses and says so: it never leaves a line out that matters.", "Not modeled: what a real part's maker left out of the netlist. Vendors say in their files what theirs is for."],
+			elements: (part, nodes, settings) => Subcircuits.#elements(part, nodes, settings),
 			reading: (part, measure, volts) => Subcircuits.#reading(part, measure, volts),
 			grounded: (part) => Subcircuits.read(part.values).grounded,
 			screen: (part) => Subcircuits.read(part.values).name,
@@ -73,7 +73,7 @@ class Subcircuits {
 	/////////// APIs
 
 	/*
-		What the values of a part say: { name, names, parts, notes, parameters, defaults, several, problem, library, given, flows, grounded }. name: its subcircuit's; names: its pins'; parts: how many elements it has; notes: what is read another
+		What the values of a part say: { name, names, parts, chip, notes, parameters, defaults, several, problem, library, given, flows, grounded }. name: its subcircuit's; names: its pins'; parts: how many elements it has; chip: the kinds of the transistors inside a chip among them, by Sky130.js, null for those with a model of their own; notes: what is read another
 		way than some SPICE has it, or left out; parameters: the names of those it takes; defaults: what they are in the text, as a person would type them; several: whether the text has more than one subcircuit; problem: why it cannot be read, or null; library and given, as Spice.flatten takes them; flows:
 		how its elements carry current into its pins (Parts.flows); grounded: whether one of them is on node 0, ground.
 	*/
@@ -211,7 +211,7 @@ class Subcircuits {
 	}
 
 	static #read(netlist, subcircuit, parameters) {
-		const found = { name: subcircuit, names: [], parts: 0, notes: [], parameters: [], defaults: '', several: false, problem: null, library: null, given: {}, flows: [], grounded: false, frame: null };
+		const found = { name: subcircuit, names: [], parts: 0, chip: [], notes: [], parameters: [], defaults: '', several: false, problem: null, library: null, given: {}, flows: [], grounded: false, frame: null };
 		try {
 			const library = Spice.parse(netlist);
 			const entries = Object.values(library.subcircuits);
@@ -231,8 +231,9 @@ class Subcircuits {
 			const { elements, notes } = Spice.flatten(library, entry.name, { id: 'X', nodes: pins, parameters: found.given });
 			found.notes = notes;
 			if (/\^/.test(netlist.replace(/^\s*\*.*$/gm, ''))) found.notes = notes.concat(["^ is read as a power, as in ngspice and PSpice. LTspice has an exclusive or there, and ** for a power."]);
-			for (const { kind, nodes } of elements) {
-				if (kind !== "hold") found.parts++;
+			for (const { kind, nodes, device = null } of elements) {
+				if (kind !== "hold" && kind !== "body") found.parts++;
+				if (kind === "bsim4" && !found.chip.includes(device)) found.chip.push(device);
 				if (nodes.includes(0)) found.grounded = true;
 			}
 			found.flows = Parts.flows('X', elements, pins);
@@ -263,10 +264,10 @@ class Subcircuits {
 	}
 
 	// The elements of the netlist, or one that is none and says why there are no others (Topology.js).
-	static #elements(part, nodes) {
+	static #elements(part, nodes, settings) {
 		const { library, name, given, problem } = this.read(part.values);
 		if (problem) return [{ id: part.id, kind: "unread", nodes: [], problem: problem }];
-		return Spice.flatten(library, name, { id: part.id, nodes: nodes, parameters: given }).elements;
+		return Spice.flatten(library, name, { id: part.id, nodes: nodes, parameters: given, corner: settings ? settings.corner : null }).elements;
 	}
 
 	static #reading(part, measure, volts) {

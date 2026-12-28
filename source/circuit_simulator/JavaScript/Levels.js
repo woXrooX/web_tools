@@ -241,6 +241,7 @@ class Levels {
 			if (key === "gate" && !SwitchBlocks.hides_gates(project, block)) {
 				if (!analog || Gates.problem(project.blocks, block)) continue;
 				if (logic) problem = "It holds parts of the gate level, which have times of their own: timing tables are made of transistors.";
+				else if (ChipParts.supply(project, block) !== null) problem = ChipParts.untimed;
 				else if (!block.timing) {
 					problem = "It runs from timing tables, and this block has none yet: press Measure it, then Make timing tables.";
 					for (const { direction } of Blocks.pins(block))
@@ -947,6 +948,7 @@ class Levels {
 	static #document(project, type) {
 		const document = Circuit.empty();
 		document.settings.temperature = project.settings.temperature;
+		if (project.settings.corner) document.settings.corner = project.settings.corner;
 		document.settings.options = project.settings.options;
 		document.blocks = project.blocks.slice();
 		const own = Blocks.import(document, type);

@@ -643,16 +643,16 @@ class Camera {
 	/*
 		Where a probe's pill goes (its text's left end and bottom): beside a voltage probe's ring; for a current probe,
 		off its lead on the side away from the part, so it covers neither, and below a level lead where the part's display is above it
-		(under); under a power probe's diamond, off its part; and for one on a motor's rim (aside, from the motor's middle to it), outside
+		(under), and on the left of a standing one where the part's name is on its right (before); under a power probe's diamond, off its part; and for one on a motor's rim (aside, from the motor's middle to it), outside
 		of the motor, those above and below its middle a little apart.
 	*/
-	static #probe_pill_at(view, context, text, point, kind, { toward, aside, under }) {
+	static #probe_pill_at(view, context, text, point, kind, { toward, aside, under, before }) {
 		if (kind === "power") return { x: point.x + 10, y: point.y + 22 };
 		if (aside && Math.abs(aside[0]) < 0.1) return { x: point.x + 10, y: aside[1] > 0 ? point.y + 22 : point.y - 8 };
 		if (aside) return { x: aside[0] > 0 ? point.x + 12 : point.x - 12 - context.measureText(text).width, y: point.y + 5 + 4 * Math.sign(Math.round(aside[1] * 10)) };
 		if (!toward) return { x: point.x + 9, y: point.y - 7 };
 		if (Math.abs(toward[0]) >= Math.abs(toward[1])) return { x: toward[0] > 0 ? point.x - 6 - context.measureText(text).width : point.x + 6, y: under ? point.y + 22 : point.y - 9 };
-		return { x: point.x + 11, y: toward[1] > 0 ? point.y - 4 : point.y + 14 };
+		return { x: before ? point.x - 11 - context.measureText(text).width : point.x + 11, y: toward[1] > 0 ? point.y - 4 : point.y + 14 };
 	}
 
 	// A probe's ring, with a sign in it for a probe between two points, and a second ring when it is selected.

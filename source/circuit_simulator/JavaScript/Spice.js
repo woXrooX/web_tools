@@ -15,6 +15,13 @@
 	subcircuits, .param, {expressions} and 'expressions' (Expression.js), + continuation lines, * and ; comments, and
 	$ and // comments after a space, as ngspice has them. In a subcircuit: R, C, L, K, T, V and I (DC, PULSE, SIN, EXP and PWL), D, Q, E, F, G and H (with
 	POLY, and VALUE= or V= or I= for E and G), B, S, M (level 1, with W and L), X, and .ic for the voltage that a node starts with. TEMP= gives a resistor or a semiconductor a temperature of its own.
+	.global names nets that all subcircuits have in common, as xschem writes one for each ground and supply symbol. In a whole circuit they are its own nets; a file's subcircuit that is taken alone and uses one is refused, as nothing could be joined to it.
+	.option scale, as Magic writes it for a layout, is the unit of the sizes of all MOSFETs in the text, W, L, PD and PS, and squared of AD and AS. The first one counts, as in ngspice-47. What else a line of options has is a simulation's, and left out.
+
+	Transistors inside a chip (roadmap step 9.9), as Bsim4.js solves them. An X with a transistor of SkyWater's kit SKY130, as sky130_fd_pr__nfet_01v8, is this tool's own (Sky130.js), as its cells and what xschem and Magic
+	write have them: so a .lib that brings the kit's file, sky130.lib.spice, is passed over, and the process corner is the circuit's (options.corner of flatten). Their sizes are in µm, as that file has an .option scale of 1u; with another
+	before it, as in what Magic writes, the kit's formulas get µm all the same (ngspice gives them the bare numbers, so that 0.14 / w is no longer how many squares a drain has). And an M with a .model of level 54, BSIM4, whose switches are those that
+	Bsim4Model.js computes, and which gives every number itself, as Netlist.js writes one: BSIM4's own defaults follow from one another, and are not here.
 
 	Sources. AC, which only SPICE's own analysis reads, is left out with a note: a frequency response here has its input picked. A PULSE without a rise or a fall time has SPICE's time step for it, which a circuit in a
 	block does not know: a thousandth of its width is taken, or of its period, else 1 ns, with a note.
@@ -25,11 +32,14 @@
 	- POLY(1) with one coefficient: the constant term in some SPICEs, the gain in others. Refused.
 	- ^ in a netlist that a person brings: a power, with a note, as its text does not say which SPICE it is for (Subcircuits.js).
 	- IBV left out where BV is given: 1 mA in ngspice, 1e-10 A in PSpice and LTspice. ngspice's is taken, with a note.
+	- GND: ground in ngspice and LTspice, a net like any other in PSpice. In a whole circuit, and where .global names it, it is ground here, unless it is made a pin.
+	- A subcircuit's pin that .global names too: here the pin; ngspice takes the common net inside, and leaves the pin on nothing.
 	- TABLE, LAPLACE, AKO models, DEV or LOT tolerances and a core's model after a K: PSpice's own. Refused.
 
 	A flattened element's id is its path: X1.D2 is D2 inside X1. Its nodes are the pins' (options.nodes) or a path too,
 	as text, which Circuit.compile replaces by a number; node 0 is ground everywhere, as in SPICE.
-	A MOSFET whose bulk is on another node than its source has a 0 V source, id.S and id.B, where the one or the other is on a pin: a reading adds up what the elements take at a pin, and the current of each is then its own.
+	A MOSFET whose bulk is on another node than its source has a 0 V source, id.S and id.B, where the one or the other is on a pin: a reading adds up what the elements take at a pin, and the current of each is then its own. A
+	transistor inside a chip has a Body there, id.B (Bsim4.js).
 	Sources: ngspice user's manual, "Circuit elements and models", "Subcircuits", "Parameters" and "Compatibility";
 	POLY's order of terms, SPICE2 (L. W. Nagel, ERL M520, 1975), as in ngspice-47's spice2poly.
 */
@@ -55,8 +65,20 @@ class Spice {
 
 	static #model_types = { d: 'd', npn: "bjt", pnp: "bjt", nmos: "mos", pmos: "mos", vswitch: "switch", sw: "threshold" };
 
-	// What a MOSFET's line may say of its drain and source: they count only with a model's CJ, CJSW, JS and RSH, which a card refuses.
+	// What a MOSFET's line may say of its drain and source: at level 1 they count only with a model's CJ, CJSW, JS and RSH, which a card refuses.
 	static #diffusion = ["ad", "as", "pd", "ps", "nrd", "nrs"];
+
+	// What a line says of where a transistor of a chip lies in its layout, whose stress changes it: not modeled, so it must be 0.
+	static #stress = ["sa", "sb", "sd"];
+
+	// The sizes of a MOSFET that are in the unit of .option scale, and to which power of it.
+	static #sizes = { w: 1, l: 1, pd: 1, ps: 1, ad: 2, as: 2 };
+
+	// That unit in SkyWater's kit, in m: its files say .option scale=1.0u.
+	static #kit_unit = 1e-6;
+
+	// The bin that a .model of BSIM4 says it is for, which the sizes of who uses it are not held against.
+	static #bin = ["lmin", "lmax", "wmin", "wmax"];
 
 	// The lines of a whole circuit that are no part of it: its analyses and what to show of them, and options, each of which the tool has settings of its own for.
 	static #aside = [".tran", ".ac", ".dc", ".op", ".noise", ".tf", ".sens", ".disto", ".pz", ".four", ".fourier", ".print", ".plot", ".save", ".probe", ".meas", ".measure", ".option", ".options", ".temp", ".width", ".title", ".nodeset", ".backanno", ".step"];
@@ -97,18 +119,21 @@ class Spice {
 		const dialect = options.dialect || "ngspice";
 		if (!["ngspice", "pspice", "ltspice"].includes(dialect)) throw new Error("Unknown dialect: " + dialect + '.');
 		// lines: those of the file itself, a subcircuit's as one, each with the entry it made, or null for parameters (excerpt).
-		const root = { name: null, parent: null, models: {}, subcircuits: {}, parameters: [], notes: [], dialect: dialect, lines: [] };
+		const root = { name: null, parent: null, models: {}, subcircuits: {}, parameters: [], globals: new Set(), unit: null, notes: [], dialect: dialect, lines: [] };
 		let scope = root;
 		for (const line of this.#lines(text)) {
 			const word = line.text.split(/[\s(]/)[0].toLowerCase();
 			if (word === ".end") break;
 			this.#at(line, () => {
-				if (word === ".model") this.#model(scope, line);
+				if (this.#brings_kit(line.text)) this.#take_unit(root, this.#kit_unit, true);
+				else if (this.#scale(line.text) !== null) this.#take_unit(root, this.#value(this.#scale(line.text), null, "The option SCALE"));
+				else if (word === ".model") this.#model(scope, line);
 				else if (word === ".subckt") scope = this.#open(scope, line);
 				else if (word === ".ends") scope = this.#close(scope, line);
 				else if (word === ".param" || word === ".params") scope.parameters.push(...this.#assignments(line.text.slice(word.length)));
 				else if (word === ".include" || word === ".inc" || word === ".lib") throw new Error(word + " is not read: it needs what is in another file. Put the text of that file here in its place.");
-				else if (word === ".func" || word === ".global") throw new Error(word + " is not read.");
+				else if (word === ".global") this.#share(scope, line);
+				else if (word === ".func") throw new Error(word + " is not read.");
 				else if (word[0] === '.' && !(word === ".ic" && scope !== root)) throw new Error(word + " is not read in a model file.");
 				else if (scope === root) throw new Error("\"" + line.text.slice(0, 40) + "\" is a part outside a .subckt: a model file holds only models and subcircuits.");
 				else scope.items.push(line);
@@ -171,6 +196,14 @@ class Spice {
 		for (const [index, row] of rows.entries())
 			if (index > 0 || !free) lines.push(aside.has(index) ? "* " + row : row);
 		while (lines.length > 1 && !lines[lines.length - 1].trim()) lines.pop();
+		// GND is ground in a whole circuit, unless it is one of its pins (see the header).
+		let [named, common] = [false, false];
+		for (const { text: line } of this.#lines(lines.slice(1).join('\n'))) {
+			if (!/[\s(,]gnd(?=[\s),]|$)/i.test(line)) continue;
+			named = true;
+			common = common || /^\.global\s/i.test(line);
+		}
+		if (named && !common) lines.push(".global GND");
 		return lines.concat([".ends " + name]).join('\n');
 	}
 
@@ -216,11 +249,12 @@ class Spice {
 	}
 
 	/*
-		A .model line's parameters, as Devices.js takes them: { kind, model, notes }: kind "diode", "bjt" or "mosfet", model its
+		A .model line's parameters, as Devices.js takes them: { kind, model, notes }: kind "diode", "bjt", "mosfet" or "bsim4", model its
 		numbers by key, with type "NPN", "PNP", "NMOS" or "PMOS" for a transistor. scope: where its expressions' parameters are looked up.
 	*/
 	static card(entry, scope = null) {
 		if (entry.kind === null) throw new Error("The model " + entry.name + " is of the type " + entry.type + ", which is not read: only D, NPN, PNP, NMOS, PMOS, VSWITCH and SW.");
+		if (entry.kind === "mos" && this.#is_bsim4(entry, scope)) return { kind: "bsim4", model: this.#bsim4_card(entry, scope), notes: [] };
 		const known = this.#known[entry.kind];
 		const model = {};
 		const notes = [];
@@ -263,7 +297,7 @@ class Spice {
 	/*
 		A subcircuit as netlist elements: { elements, notes, nodes, own }: nodes, its inner nodes' names; own, those of the subcircuit itself, not of one inside it, as it names them.
 		options: id, the path its elements' ids start with; nodes, what each of its pins connects to, in order; parameters, { name: number }
-		over its own defaults.
+		over its own defaults; corner, how the chip came out that SKY130's transistors are in (Sky130.corners), typical where it is left out.
 	*/
 	static flatten(library, name, options) {
 		const entry = this.#find(library, "subcircuits", name);
@@ -271,7 +305,7 @@ class Spice {
 		// The pins stand for themselves while the parts are read, so that what is made of a part never depends on what a pin is wired to.
 		const pins = [];
 		for (let index = 0; index < options.nodes.length; index++) pins.push({ pin: index });
-		const result = { elements: [], notes: library.notes.slice(), nodes: [], own: [] };
+		const result = { elements: [], notes: library.notes.slice(), nodes: [], own: [], corner: options.corner || Sky130.typical, unit: library.unit, cards: new Map() };
 		this.#instance(entry, options.id, pins, options.parameters || {}, result, 0);
 		const placed = (node) => {
 			while (typeof node === "object" && node !== null) {
@@ -387,8 +421,10 @@ class Spice {
 			if (word === ".subckt") depth++;
 			else if (word === ".ends") depth--;
 			else if (this.#aside.includes(word)) {
-				left_out.add(word);
-				hide(line);
+				// The unit of the sizes is no setting of a simulation, and stays with them.
+				const scaled = this.#scale(line.text) !== null;
+				if (!scaled) hide(line);
+				if (!scaled || this.#words(line.text).length > 2) left_out.add(word);
 			}
 			else if (depth === 0 && word[0] !== '.') parts.push(line);
 			else if (depth === 0 && word === ".ic") parts.push(line);
@@ -483,6 +519,35 @@ class Spice {
 		return words;
 	}
 
+	// Whether a line brings the file of SkyWater's kit, whose transistors this tool has: .lib /usr/share/pdk/sky130A/libs.tech/ngspice/sky130.lib.spice tt.
+	static #brings_kit(text) {
+		return /^\.(lib|inc|include)\s.*\bsky130\.lib\.spice\b/i.test(text);
+	}
+
+	// What a line of options has as its SCALE, or null.
+	static #scale(text) {
+		const found = /^\.options?\s(?:.*[\s,])?scale\s*=\s*([^\s,]+)/i.exec(text);
+		return found ? found[1] : null;
+	}
+
+	// Takes the unit of the MOSFETs' sizes, in m, from .option scale or from the kit: the first one there is (see the header). say: what the notes tell of it, or null.
+	static #take_unit(root, unit, kit = false) {
+		if (!(unit > 0)) throw new Error("The option SCALE must be above 0, not " + unit + '.');
+		const told = Units.format(unit, "meter");
+		if (root.unit === null) root.unit = { size: unit, say: kit ? null : "The sizes of its MOSFETs are in units of " + told + ", as its .option scale says." };
+		else if (root.unit.size !== unit) root.unit.say = "The sizes of its MOSFETs are in units of " + Units.format(root.unit.size, "meter") + ", and not of " + told + ": the first .option scale counts, as in ngspice, and SkyWater's kit has one of 1 µm.";
+	}
+
+	// What a MOSFET's line gives, its sizes in metres: usual is their unit where no .option scale says one. Divided by how many there are in a metre, 0.65 µm are 6.5e-7 m to the last bit.
+	static #in_metres(context, values, usual = 1) {
+		const { unit } = context.result;
+		if (unit !== null && unit.say !== null) this.#note(context, unit.say);
+		const many = Number((1 / (unit === null ? usual : unit.size)).toPrecision(12));
+		const found = {};
+		for (const [key, value] of Object.entries(values)) found[key] = value / many ** (this.#sizes[key] || 0);
+		return found;
+	}
+
 	static #last(entries) {
 		const list = Object.values(entries);
 		return list[list.length - 1];
@@ -538,9 +603,28 @@ class Spice {
 		if (new Set(pins).size !== pins.length) throw new Error("The subcircuit " + name + " names a pin twice.");
 		const key = name.toLowerCase();
 		if (Object.hasOwn(scope.subcircuits, key)) throw new Error("The subcircuit " + name + " is given twice.");
-		const entry = { name: name, parent: scope, pins: pins, names: names, defaults: defaults, models: {}, subcircuits: {}, parameters: [], items: [], dialect: scope.dialect, line: line.number };
+		const entry = { name: name, parent: scope, pins: pins, names: names, defaults: defaults, models: {}, subcircuits: {}, parameters: [], globals: new Set(), items: [], dialect: scope.dialect, line: line.number };
 		scope.subcircuits[key] = entry;
 		return entry;
+	}
+
+	// .global: nets that all subcircuits have in common, those of the outermost one that is open, or else of the file.
+	static #share(scope, line) {
+		let outermost = scope;
+		while (outermost.parent && outermost.parent.parent) outermost = outermost.parent;
+		for (const name of line.text.split(/\s+/).slice(1)) outermost.globals.add(name.toLowerCase());
+	}
+
+	// Where a net that .global names is, or null for one that is the subcircuit's own.
+	static #common(context, name) {
+		const key = name.toLowerCase();
+		const { outermost } = context;
+		const [own, file] = [outermost.entry.globals.has(key), outermost.entry.parent.globals.has(key)];
+		if (!own && !file) return null;
+		if (outermost !== context && outermost.places.has(key)) return outermost.places.get(key);
+		if (key === "gnd") return 0;
+		if (!own) throw new Error("The net " + name + " is one that all subcircuits of the file have in common (.global), and a subcircuit that is taken alone has nothing to join it to: give it a pin for " + name + '.');
+		return outermost !== context ? outermost.node(name) : null;
 	}
 
 	static #close(scope, line) {
@@ -595,7 +679,8 @@ class Spice {
 		return scope;
 	}
 
-	static #instance(entry, id, nodes, given, result, depth) {
+	// outermost: the context of the subcircuit that is flattened, left out for that one itself.
+	static #instance(entry, id, nodes, given, result, depth, outermost = null) {
 		if (depth > 20) throw new Error("The subcircuit " + entry.name + " holds itself.");
 		if (nodes.length !== entry.pins.length) throw new Error("The subcircuit " + entry.name + " has " + entry.pins.length + " pins, not " + nodes.length + '.');
 		const scope = this.#scope(entry, given);
@@ -609,18 +694,21 @@ class Spice {
 			depth: depth,
 			places: places,
 			inner: new Map(),
+			outermost: outermost,
 			node: (name) => {
 				const key = name.toLowerCase();
 				if (!places.has(key)) {
 					// A node inside one of its own subcircuits, as V(X1.OUT): looked up once they are all there.
 					if (key.includes('.') && this.#holds(entry, key.slice(0, key.indexOf('.')))) return { path: key, context: context };
-					places.set(key, id + '.' + name);
-					result.nodes.push(id + '.' + name);
-					if (depth === 0) result.own.push(name);
+					const common = this.#common(context, name);
+					places.set(key, common !== null ? common : id + '.' + name);
+					if (common === null) result.nodes.push(id + '.' + name);
+					if (common === null && depth === 0) result.own.push(name);
 				}
 				return places.get(key);
 			}
 		};
+		if (outermost === null) context.outermost = context;
 		for (const line of entry.items) this.#at(line, () => this.#item(context, line.text));
 		return context;
 	}
@@ -695,7 +783,7 @@ class Spice {
 			if (key === "ic") throw new Error(name + "'s IC is not read. A run starts from the operating point, or from what .ic says of a node.");
 			if (!known.includes(key)) throw new Error(name + "'s " + key + " is not read.");
 			values[key] = this.#value(text, context.scope, name + "'s " + key);
-			if (key !== "temp" && key !== "tc1" && key !== "tc2" && !this.#diffusion.includes(key) && !(values[key] > 0)) throw new Error(name + "'s " + key + " must be above 0, not " + values[key] + '.');
+			if (!["temp", "tc1", "tc2", "delvto"].includes(key) && !this.#diffusion.includes(key) && !this.#stress.includes(key) && !(values[key] > 0)) throw new Error(name + "'s " + key + " must be above 0, not " + values[key] + '.');
 		}
 		return { values: values, temperature: values.temp === undefined ? null : Physics.kelvin(values.temp) };
 	}
@@ -871,6 +959,37 @@ class Spice {
 		return { shape: "straight", times: times, values: levels };
 	}
 
+	// Whether a .model of a MOSFET is of BSIM4: level 54, or 14, as some simulators have it.
+	static #is_bsim4(entry, scope) {
+		for (const [name, text] of entry.parameters)
+			if (name === "level") return [14, 54].includes(this.#value(text, scope, "The model " + entry.name + "'s LEVEL"));
+		return false;
+	}
+
+	/*
+		A .model of BSIM4 as Bsim4Model.js takes it: { type }, and its numbers by the names it has there (see the header). vfb: null where it leaves that to the threshold.
+	*/
+	static #bsim4_card(entry, scope) {
+		const card = { type: entry.type, vfb: null };
+		const known = new Set(Bsim4Model.shared);
+		for (const name of Bsim4Model.sized)
+			for (const letter of ['', 'l', 'w', 'p']) known.add(letter + name);
+		const given = new Set(["level"]);
+		for (const [name, text] of entry.parameters) {
+			if (name === "level" || this.#bin.includes(name)) continue;
+			const value = this.#value(text, scope, "The model " + entry.name + "'s " + name.toUpperCase());
+			given.add(name);
+			if (known.has(name)) card[name] = value;
+			else if (!Object.hasOwn(Bsim4Model.options, name)) throw new Error("The model " + entry.name + " sets " + name.toUpperCase() + ", which this tool's BSIM4 does not have.");
+			else if (value !== Bsim4Model.options[name]) throw new Error("The model " + entry.name + " sets " + name.toUpperCase() + " to " + value + ", and this tool computes BSIM4 only with " + Bsim4Model.options[name] + '.');
+		}
+		const missing = [];
+		for (const name of Object.keys(Bsim4Model.options).concat(Bsim4Model.shared, Bsim4Model.sized))
+			if (!given.has(name) && name !== "vfb") missing.push(name.toUpperCase());
+		if (missing.length) throw new Error("The model " + entry.name + " is of BSIM4 and leaves out " + missing.slice(0, 3).join(", ") + (missing.length > 3 ? " and " + (missing.length - 3) + " more" : '') + ". This tool has no defaults for them, so it takes only a model that gives all of its numbers.");
+		return card;
+	}
+
 	static #card_of(context, name, kind, owner) {
 		const entry = this.#find(context.entry, "models", name);
 		if (!entry) throw new Error(owner + "'s model " + name + " is not in the file.");
@@ -941,6 +1060,8 @@ class Spice {
 		if (words.length < 6) throw new Error(name + " is read as its drain, gate, source and bulk, and a model.");
 		const nodes = [];
 		for (const word of words.slice(1, 5)) nodes.push(context.node(word));
+		const entry = this.#find(context.entry, "models", words[5]);
+		if (entry && entry.kind === "mos" && this.#is_bsim4(entry, context.scope)) return this.#chip_mosfet(context, id, nodes, words);
 		const model = this.#card_of(context, words[5], "mos", name);
 		const { values, temperature } = this.#extras(context, name, words.slice(6), ['w', 'l', 'm', "temp"].concat(this.#diffusion));
 		for (const [place, what] of nodes[2] === nodes[3] ? [] : [[2, 'S'], [3, 'B']]) {
@@ -949,7 +1070,60 @@ class Spice {
 			context.result.elements.push({ id: inside, kind: "source", type: "voltage", nodes: [nodes[place], inside], waveform: { shape: "dc", value: 0 }, meter: true });
 			nodes[place] = inside;
 		}
-		this.#push(context, { id: id, kind: "mosfet", nodes: nodes, model: this.#wider(model, values) }, temperature);
+		this.#push(context, { id: id, kind: "mosfet", nodes: nodes, model: this.#wider(model, this.#in_metres(context, values)) }, temperature);
+	}
+
+	// M with a model of BSIM4: its sizes and all that a layout gives it, as BSIM4 makes up its own where a line leaves it out.
+	static #chip_mosfet(context, id, nodes, words) {
+		const name = words[0];
+		const { values, temperature } = this.#extras(context, name, words.slice(6), ['w', 'l', "nf", 'm', "delvto", "temp"].concat(this.#diffusion, this.#stress));
+		for (const key of ['w', 'l'].concat(this.#diffusion))
+			if (values[key] === undefined) throw new Error(name + " does not give its " + key.toUpperCase() + ", for which BSIM4 has a number of its own that this tool does not have.");
+		// One card for all that share it.
+		const card = this.#card_of(context, words[5], "mos", name);
+		const text = JSON.stringify(card);
+		if (!context.result.cards.has(text)) context.result.cards.set(text, card);
+		this.#chip(context, id, nodes, Object.assign({ card: context.result.cards.get(text) }, this.#in_metres(context, values)), temperature);
+	}
+
+	/*
+		X with a transistor of SkyWater's kit, by its name in there, as that kit's own subcircuits take it (see the header). An expression may name the sizes before it, as in what xschem writes: ad='int((nf+1)/2) * W/nf * 0.29'.
+		MULT, which there only makes the mismatch of a random draw smaller, changes nothing; M is how many are side by side.
+	*/
+	static #kit_part(context, id, name, device, nodes, given) {
+		if (!Sky130.has(device)) throw new Error(name + "'s sky130_fd_pr__" + device + " is of SkyWater's kit, SKY130, of which this tool has " + Object.keys(Sky130Tables.devices).join(", ") + '.');
+		if (nodes.length !== 4) throw new Error(name + " is read as its drain, gate, source and body, and its transistor.");
+		const scope = { values: new Map(context.scope.values), dialect: context.scope.dialect };
+		const read = { w: 1, l: 1, nf: 1, m: 1, mult: 1 };
+		for (const [key, text] of given) {
+			if (!["nrd", "nrs", "nf", 'm', "mult"].includes(key) && !Object.hasOwn(this.#sizes, key) && !this.#stress.includes(key)) throw new Error(name + "'s " + key + " is not read: SkyWater's transistors have no parameter of that name.");
+			read[key] = this.#value(text, scope, name + "'s " + key);
+			scope.values.set(key, read[key]);
+		}
+		const { unit, corner } = context.result;
+		if ((unit === null || unit.size === this.#kit_unit) && (read.w < 1e-3 || read.l < 1e-3)) throw new Error(name + "'s sizes are in µm in SkyWater's kit: W=0.65 L=0.15, or W=650000u L=150000u, not W=0.65u.");
+		delete read.mult;
+		const sizes = this.#in_metres(context, read, this.#kit_unit);
+		const squares = Sky130.squares(device, sizes.w);
+		const values = Object.assign({ device: device, corner: corner, nrd: squares, nrs: squares }, sizes);
+		const problem = Sky130.problem(device, values.w / values.nf, values.l);
+		if (problem) throw new Error(name + ": " + problem);
+		this.#note(context, "Its transistors are those of SkyWater's kit SKY130, which this tool has. Their process corner is the circuit's, in its settings.");
+		this.#chip(context, id, nodes, values);
+	}
+
+	// A transistor inside a chip, by what its line gives; and its Body, where what flows into that is another pin's than what flows into its source.
+	static #chip(context, id, nodes, values, temperature = null) {
+		const name = id.slice(context.id.length + 1);
+		for (const key of this.#stress) {
+			if (values[key]) throw new Error(name + "'s " + key.toUpperCase() + ", how far the diffusion goes on, stresses its channel, which this tool does not model: only " + key.toUpperCase() + "=0 is read.");
+			delete values[key];
+		}
+		if (!Number.isInteger(values.nf || 1) || values.nf < 1) throw new Error(name + "'s NF must be a whole number of fingers, not " + values.nf + '.');
+		if (values.m !== undefined && !(values.m > 0)) throw new Error(name + "'s M must be above 0, not " + values.m + '.');
+		this.#push(context, Object.assign({ id: id, kind: "bsim4", nodes: nodes }, values), temperature);
+		const [, , source, body] = nodes;
+		if (source !== body && (typeof source === "object" || typeof body === "object")) context.result.elements.push({ id: id + ".B", kind: "body", nodes: [body, source], of: id });
 	}
 
 	// A MOSFET's model with its width and length, and m of them side by side (mos1load.c, mos1temp.c; its flicker noise, mos1noi.c, that of each one's share of the current).
@@ -1120,21 +1294,22 @@ class Spice {
 	}
 
 	static #nested(context, id, words) {
-		const given = {};
+		const pairs = [];
 		const plain = [];
 		for (const word of words.slice(1)) {
 			if (/^params:$/i.test(word)) continue;
-			if (!word.includes('=')) {
-				plain.push(word);
-				continue;
-			}
-			for (const [name, text] of this.#assignments(word)) given[name] = this.#value(text, context.scope, words[0] + "'s " + name);
+			if (word.includes('=')) pairs.push(...this.#assignments(word));
+			else plain.push(word);
 		}
 		const name = plain.pop();
 		const entry = name ? this.#find(context.entry, "subcircuits", name) : null;
-		if (!entry) throw new Error(words[0] + "'s subcircuit " + name + " is not in the file.");
 		const nodes = [];
 		for (const word of plain) nodes.push(context.node(word));
-		context.inner.set(words[0].toLowerCase(), this.#instance(entry, id, nodes, given, context.result, context.depth + 1));
+		const kit = /^sky130_fd_pr__(\w+)$/i.exec(name || '');
+		if (!entry && kit) return this.#kit_part(context, id, words[0], kit[1].toLowerCase(), nodes, pairs);
+		if (!entry) throw new Error(words[0] + "'s subcircuit " + name + " is not in the file.");
+		const given = {};
+		for (const [key, text] of pairs) given[key] = this.#value(text, context.scope, words[0] + "'s " + key);
+		context.inner.set(words[0].toLowerCase(), this.#instance(entry, id, nodes, given, context.result, context.depth + 1, context.outermost));
 	}
 }

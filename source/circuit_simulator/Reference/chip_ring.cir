@@ -1,0 +1,34 @@
+* A NAND gate and four inverters of SkyWater's in a ring, which a pulse at EN lets run: when its output rises
+* The models: SkyWater's kit for ngspice, SKY130 (Copyright 2020 The SkyWater PDK Authors, Apache License 2.0), which make_reference.py is given the folder of
+.lib "SKY130/sky130.lib.spice" tt
+V1 1 0 DC 1.8
+V2 2 0 DC 0 PULSE(0 1.8 0.5n 50p 50p 4n 5n)
+X1 4 3 1 1 sky130_fd_pr__pfet_01v8_hvt w=1 l=0.15 nf=1 ad=0.29 as=0.29 pd=2.58 ps=2.58 nrd=0.14 nrs=0.14 mult=1 m=1
+X2 4 2 1 1 sky130_fd_pr__pfet_01v8_hvt w=1 l=0.15 nf=1 ad=0.29 as=0.29 pd=2.58 ps=2.58 nrd=0.14 nrs=0.14 mult=1 m=1
+X3 4 3 8 0 sky130_fd_pr__nfet_01v8 w=0.65 l=0.15 nf=1 ad=0.1885 as=0.1885 pd=1.88 ps=1.88 nrd=0.215385 nrs=0.215385 mult=1 m=1
+X4 8 2 0 0 sky130_fd_pr__nfet_01v8 w=0.65 l=0.15 nf=1 ad=0.1885 as=0.1885 pd=1.88 ps=1.88 nrd=0.215385 nrs=0.215385 mult=1 m=1
+X5 5 4 1 1 sky130_fd_pr__pfet_01v8_hvt w=1 l=0.15 nf=1 ad=0.29 as=0.29 pd=2.58 ps=2.58 nrd=0.14 nrs=0.14 mult=1 m=1
+X6 5 4 0 0 sky130_fd_pr__nfet_01v8 w=0.65 l=0.15 nf=1 ad=0.1885 as=0.1885 pd=1.88 ps=1.88 nrd=0.215385 nrs=0.215385 mult=1 m=1
+X7 6 5 1 1 sky130_fd_pr__pfet_01v8_hvt w=1 l=0.15 nf=1 ad=0.29 as=0.29 pd=2.58 ps=2.58 nrd=0.14 nrs=0.14 mult=1 m=1
+X8 6 5 0 0 sky130_fd_pr__nfet_01v8 w=0.65 l=0.15 nf=1 ad=0.1885 as=0.1885 pd=1.88 ps=1.88 nrd=0.215385 nrs=0.215385 mult=1 m=1
+X9 7 6 1 1 sky130_fd_pr__pfet_01v8_hvt w=1 l=0.15 nf=1 ad=0.29 as=0.29 pd=2.58 ps=2.58 nrd=0.14 nrs=0.14 mult=1 m=1
+X10 7 6 0 0 sky130_fd_pr__nfet_01v8 w=0.65 l=0.15 nf=1 ad=0.1885 as=0.1885 pd=1.88 ps=1.88 nrd=0.215385 nrs=0.215385 mult=1 m=1
+X11 3 7 1 1 sky130_fd_pr__pfet_01v8_hvt w=1 l=0.15 nf=1 ad=0.29 as=0.29 pd=2.58 ps=2.58 nrd=0.14 nrs=0.14 mult=1 m=1
+X12 3 7 0 0 sky130_fd_pr__nfet_01v8 w=0.65 l=0.15 nf=1 ad=0.1885 as=0.1885 pd=1.88 ps=1.88 nrd=0.215385 nrs=0.215385 mult=1 m=1
+.options reltol=1e-5 vntol=1e-8 abstol=1e-13 chgtol=1e-18 gmin=1e-15 trtol=1 temp=27
+.control
+set numdgt=12
+set measureprec=12
+tran 0.1p 4.4n 0 0.1p
+meas tran rise1 when v(3)=0.9 rise=1
+meas tran rise2 when v(3)=0.9 rise=2
+meas tran rise3 when v(3)=0.9 rise=3
+meas tran rise4 when v(3)=0.9 rise=4
+meas tran rise5 when v(3)=0.9 rise=5
+meas tran rise6 when v(3)=0.9 rise=6
+meas tran rise7 when v(3)=0.9 rise=7
+meas tran rise8 when v(3)=0.9 rise=8
+meas tran rise9 when v(3)=0.9 rise=9
+meas tran rise10 when v(3)=0.9 rise=10
+.endc
+.end

@@ -19,10 +19,14 @@
 	each is off by no more than 1e-14 of its own terms (#exact), which no further iteration could better: the componentwise
 	backward error of W. Oettli and W. Prager, "Compatibility of approximate solution of linear equations with given error
 	bounds for coefficients and right-hand sides", Numerische Mathematik 6, 1964.
+	In a chip the current that holds a net can be a femtoampere, far below ABSTOL, by which (3) tells nothing. So in a circuit
+	of its transistors, and where GMIN is set lower than SPICE's (matrix.faint), what (1) asks for must be the move from
+	voltages that no device limited, as in ngspice's NIiter, and #exact takes a thousandth of 1 fA for nothing and not one of 1 pA.
 
 	DC operating point: Newton-Raphson; if it fails, dynamic gmin stepping, then Gillespie source stepping, as in
 	ngspice-47 (src/spicelib/analysis/cktop.c), then gmin stepping without a limit to a step's iterations as long as fewer and fewer unknowns
-	move in them (#patient_stepping, roadmap step 9.8: hundreds of gates in a row turn over one after the other).
+	move in them (#patient_stepping, roadmap step 9.8: hundreds of gates in a row turn over one after the other), and in a
+	chip's circuit ngspice's true gmin stepping at last (#by_gmin).
 	If all fail, the failure is reported; no partial answer is shown.
 
 	Transient: implicit integration only. Backward Euler (order 1) for the first two steps after the start and after
@@ -123,12 +127,12 @@ class Engine {
 	static shortcuts = ["rest", "bypass"];
 
 	// The values of each kind of element that can change while it runs (set_values, changes) and between the points of a DC sweep (Curves.js); anything else about an element is its structure.
-	static value_keys = { resistor: ["resistance"], track: ["resistance"], capacitor: ["capacitance"], inductor: ["inductance"], mutual: ["coupling"], line: [], source: ["waveform", "resistance"], supply: ["voltage", "current"], switch: ["closed"], contact: ["closed", "seed"], coil: [], hold: [], timing: [], winding: [], rotor: ["inertia", "brake", "weight"], field: [], driver_input: [], half_bridge: [], diode: [], controlled: ["gain"], behavioral: [], bjt: [], mosfet: [], logic_input: [], logic_output: ["output"] };
+	static value_keys = { resistor: ["resistance"], track: ["resistance"], capacitor: ["capacitance"], inductor: ["inductance"], mutual: ["coupling"], line: [], source: ["waveform", "resistance"], supply: ["voltage", "current"], switch: ["closed"], contact: ["closed", "seed"], coil: [], hold: [], timing: [], winding: [], rotor: ["inertia", "brake", "weight"], field: [], driver_input: [], half_bridge: [], diode: [], controlled: ["gain"], behavioral: [], bjt: [], mosfet: [], bsim4: ['w', 'l', "nf", 'm', "ad", "as", "pd", "ps", "nrd", "nrs", "delvto"], body: [], logic_input: [], logic_output: ["output"] };
 
 	// What else, beside its nodes, makes an element another circuit when it changes (changes): a model, and what a controlled or behavioral source reads and sets (roadmap steps 4.2 and 4.3).
-	static structure_keys = { mutual: ["inductors"], line: ["impedance", "delay"], coil: ["resistance", "inductance", "inductance_operated", "operate_current", "release_current", "operate_delay", "release_delay"], contact: ["resistance", "insulation", "bounce", "coil", "when"], winding: ["resistance", "inductance", "rotor", "phase"], rotor: ["constant", "friction", "pole_pairs", "detent"], field: ["rotor"], driver_input: ["role", "driver"], half_bridge: ["data", "enable", "driver"], diode: ["model"], bjt: ["model"], mosfet: ["model"], controlled: ["output", "input", "sense", "ideal"], behavioral: ["output", "program"], logic_input: ["capacitance", "levels"], logic_output: ["net"] };
+	static structure_keys = { mutual: ["inductors"], line: ["impedance", "delay"], coil: ["resistance", "inductance", "inductance_operated", "operate_current", "release_current", "operate_delay", "release_delay"], contact: ["resistance", "insulation", "bounce", "coil", "when"], winding: ["resistance", "inductance", "rotor", "phase"], rotor: ["constant", "friction", "pole_pairs", "detent"], field: ["rotor"], driver_input: ["role", "driver"], half_bridge: ["data", "enable", "driver"], diode: ["model"], bjt: ["model"], mosfet: ["model"], bsim4: ["card", "device", "corner"], body: ["of"], controlled: ["output", "input", "sense", "ideal"], behavioral: ["output", "program"], logic_input: ["capacitance", "levels"], logic_output: ["net"] };
 
-	static #kinds = { resistor: Resistor, track: Track, capacitor: Capacitor, inductor: Inductor, mutual: Mutual, line: Line, source: Source, supply: Supply, switch: Switch, contact: Contact, coil: Coil, hold: Hold, timing: Timing, winding: Winding, rotor: Rotor, field: Field, driver_input: DriverInput, half_bridge: HalfBridge, diode: Diode, controlled: Controlled, behavioral: Behavioral, bjt: Bjt, mosfet: Mosfet, logic_input: LogicInput, logic_output: LogicOutput };
+	static #kinds = { resistor: Resistor, track: Track, capacitor: Capacitor, inductor: Inductor, mutual: Mutual, line: Line, source: Source, supply: Supply, switch: Switch, contact: Contact, coil: Coil, hold: Hold, timing: Timing, winding: Winding, rotor: Rotor, field: Field, driver_input: DriverInput, half_bridge: HalfBridge, diode: Diode, controlled: Controlled, behavioral: Behavioral, bjt: Bjt, mosfet: Mosfet, bsim4: Bsim4, body: Body, logic_input: LogicInput, logic_output: LogicOutput };
 
 	// How many rounds a DC solution gives relays to settle (#settle): enough for a chain of that many, each moving the next.
 	static #settle_rounds = 20;
@@ -158,6 +162,24 @@ class Engine {
 	// And no longer than this, in seconds, which counts where the largest step is over 10 ms, as in a run of minutes: a hundredth of that time constant. Both are for the defaults' tolerances (set_max_step).
 	static #femtosecond = 1e-15;
 
+	// The most that ABSTOL counts as where a chip's leakage can be all that holds a net (#exact): 1 fA, what GMIN takes at 1 V where it is set to 1 fS, as for the gates of a chip (ChipParts.gmin).
+	static #femtoampere = 1e-15;
+
+	/*
+		A run stands still where so many time points in a row take less than so many seconds together, 1 fs each (roadmap step 9.9). No circuit asks for that for long: light gets 0.3 µm far in that time, and in the tests 100 time points
+		take 8 ps at the least. Equations that have no way on do: where a charge falls while its voltage rises, as that of a chip transistor's body can (Bsim4.strained), the solution ends, and the steps that still find one lead nowhere. Where
+		no device says why, it has to stand still for so many stretches in a row before the run ends: a jump that takes no time costs forty such points by itself.
+	*/
+	static #still = { points: 100, time: 1e-13, stretches: 10 };
+
+	/*
+		Where a run stands still, or finds no step short enough, and a device says that its own equations end there (a kind's strained), it goes over that moment (roadmap step 9.9): by one step of order 1, of 1 ps, and where that has no
+		solution of 4, 16, 64 ps and so on, up to the longest. A charge that falls while its voltage rises runs away from where a resistance holds it in steps that are shorter than the time constant of the two, and by the trapezoidal rule in
+		all; by backward Euler's formula, in longer ones, it stays there. So for ten times as long as that step, or up to the next corner of a source, no step is shorter, and none is of order 2. The step may go past one corner of a source, as
+		the end of an edge, but not past two, between which there can be a pulse. ngspice has no such rule, but its CHGTOL of 1e-14 C lets it take steps as long there, and where it gets by it comes to the same voltages (Tests/sky130.js).
+	*/
+	static #over = { step: 1e-12, again: 4, longest: 1.024e-9, lengths: 10 };
+
 	// A step under this fraction of the largest is short: Newton gets ITL1 iterations there, not ITL4 (#time_point).
 	static #short_step = 1e-3;
 
@@ -167,8 +189,9 @@ class Engine {
 	// A number that is this much larger than another has a larger root too, whatever the last bits of the two roots are (#truncation).
 	static #surely = 1 + 1e-9;
 
-	// How many times ITL2 iterations may pass without fewer unknowns moving in them, where a solve goes on as long as it gets somewhere (#patient_stepping).
+	// How many times ITL2 iterations may pass without fewer unknowns moving in them, where a solve goes on as long as it gets somewhere (#patient_stepping), and how many times over a change may travel through all of them meanwhile.
 	static #stretches = 3;
+	static #travels = 2;
 
 	// How many iterations more a solve may take where its last one moved little and the currents still do not add up in what was at rest until lately (#iterate).
 	static #doubts = 3;
@@ -194,7 +217,8 @@ class Engine {
 		What differs between the netlist a simulation runs and a new one, as set_values takes it (roadmap step 2.6):
 		[{ id, values }], each with only the values that changed, or [] when none did; null when they differ in anything
 		but values (value_keys): the node count, or an element's id, kind, nodes, a source's type or whether it has a series
-		resistance (roadmap step 3.2), a diode's model, or the elements' order; the circuit's temperature, or an
+		resistance (roadmap step 3.2), a diode's model, whether a chip transistor's drain or source has any resistance (roadmap
+		step 9.9), or the elements' order; the circuit's temperature, or an
 		element's own temperature or temperature coefficients (roadmap step 3.4), since a model at a new temperature is
 		a new circuit, solved again from its operating point. Values are compared exactly, as stored. Changes of the logic's
 		parts (Logic.changes) come with logic: true.
@@ -212,6 +236,7 @@ class Engine {
 			if (before.id !== after.id || before.kind !== after.kind || before.nodes.length !== after.nodes.length) return null;
 			if (before.nodes.some((node, place) => node !== after.nodes[place])) return null;
 			if (before.kind === "source" && (before.type !== after.type || (typeof before.resistance === "number") !== (typeof after.resistance === "number"))) return null;
+			if (before.kind === "bsim4" && (before.nrd > 0 !== after.nrd > 0 || before.nrs > 0 !== after.nrs > 0)) return null;
 			for (const key of this.structure_keys[after.kind] || [])
 				if (JSON.stringify(before[key]) !== JSON.stringify(after[key])) return null;
 			if (!this.#same(before.temperature, after.temperature) || !this.#same(before.tc1, after.tc1) || !this.#same(before.tc2, after.tc2)) return null;
@@ -308,6 +333,8 @@ class Engine {
 	// The devices that are stored in columns, by their classes (bank), and what every device adds to the equations (Terms.js; roadmap step 9.8).
 	#banks = new Map();
 	#terms = new Terms();
+	// What rounding takes from the equations' numbers as they are added up, for a circuit where a femtoampere can decide (matrix.faint): as many numbers as there are, or null.
+	#lost = null;
 	// The devices that stamp their equations themselves (load), each with where in the list of additions its turn comes: [{ device, from }].
 	#stamping = [];
 	// The place in the netlist of the device whose setup or link runs.
@@ -317,6 +344,8 @@ class Engine {
 	// The devices that have one of these methods, in the netlist's order, by its name.
 	#having = { sync: [], relax: [], event: [], accept: [], breakpoint_after: [] };
 	#rows = [];
+	// Of each node inside a device that is beside one of its ends (add_node), by its unknown, that of the end, -1 for ground.
+	#outside = new Map();
 	#kinds_of_unknowns = [];
 	// 1 for an unknown that is a voltage, 0 for a current.
 	#voltages = null;
@@ -324,6 +353,8 @@ class Engine {
 	#owners = [];
 	#owner = '';
 	#state_kinds = [];
+	// How much a charge of each state is, or Infinity where its device does not say so (add_state).
+	#state_sizes = [];
 	// 1 for a state that is a flux, 0 for a charge.
 	#fluxes = null;
 	#states = [];
@@ -340,12 +371,19 @@ class Engine {
 	#left = null;
 	#sizes = null;
 	#gshunt = 0;
-	// Whether a solve goes on as long as it gets somewhere (#patient_stepping).
-	#patient = false;
+	// For a solve that goes on as long as it gets somewhere (#patient_stepping), which unknowns moved in its present ITL2 iterations and in those before them: { moved, before }. null for every other solve.
+	#patient = null;
 	#at_breakpoint = true;
 	// Time points taken since the last breakpoint, and whether some source's expression jumps (#doubtful).
 	#points = 0;
 	#jumps = false;
+	// Time points counted so far, how long they took together, and in how many stretches of them until now the run stood still (#stands_still).
+	#counted = 0;
+	#gone = 0;
+	#stood = 0;
+	// The step that last went over a moment without a solution, and until when none is shorter (#over).
+	#least = 0;
+	#least_until = 0;
 	#saved_step = Infinity;
 	#ready = false;
 	#scheduled = [];
@@ -403,6 +441,9 @@ class Engine {
 		if (this.options.solver === "dense") this.matrix = new Matrix(this.unknowns);
 		else this.matrix = new Sparse(this.unknowns, this.#entry_rows, this.#entry_columns);
 		this.matrix.most = Engine.#most;
+		// What holds a net can be less than PIVTOL where GMIN is lower than SPICE's, or where a chip's transistor leaks (add_node's beside; Matrix.js, roadmap step 9.9).
+		this.matrix.faint = this.options.gmin < Engine.defaults.gmin || this.#outside.size > 0;
+		if (this.matrix.faint) this.#lost = new Float64Array(this.matrix.sums.length);
 		this.#entry_rows = [];
 		this.#entry_columns = [];
 		this.#terms.lay_out(this.devices.length, this.matrix);
@@ -420,6 +461,7 @@ class Engine {
 		this.#began = new Float64Array(this.unknowns);
 		this.#fluxes = new Uint8Array(this.#state_kinds.length);
 		for (let index = 0; index < this.#fluxes.length; index++) this.#fluxes[index] = this.#state_kinds[index] === "flux" ? 1 : 0;
+		this.#state_sizes = new Float64Array(this.#state_sizes);
 		const size = Math.max(1, this.#state_kinds.length * 2);
 		this.#states = [new Float64Array(size), new Float64Array(size), new Float64Array(size), new Float64Array(size)];
 		this.state0 = this.#states[0];
@@ -461,6 +503,16 @@ class Engine {
 		return this.#rows[node];
 	}
 
+	// Whether an unknown is the voltage of a node inside a device that is beside one of its ends (add_node).
+	inside(row) {
+		return this.#outside.has(row);
+	}
+
+	// The unknown of the end that a node inside a device is beside (add_node), by the node's own; -1 for any other, and beside ground.
+	outside(row) {
+		return this.#outside.has(row) ? this.#outside.get(row) : -1;
+	}
+
 	// The place of a node's voltage in potentials: 0 for ground.
 	place_of(node) {
 		return this.#rows[node] + 1;
@@ -472,9 +524,16 @@ class Engine {
 		return row < 0 ? 0 : this.solution[row];
 	}
 
-	// A node inside a device, or a branch of its own; name: what it is there, where it has more than one (unknown).
-	add_node(name = '') {
-		this.#rows.push(this.#allocate('v', name));
+	/*
+		A node inside a device, or a branch of its own; name: what it is there, where it has more than one (unknown).
+		beside: the end of the device that such a node hangs on, by a resistance that carries next to nothing for its size: 30 Ω before the drain of a chip's transistor that leaks 1e-15 A (Bsim4.js; roadmap step 9.9). In the
+		equation of that end their difference would be lost in the rounding of the resistance's current. So that equation is the sum of its own and the inner node's: whatever flows into the inner node is in both, and what is between the two
+		(add_inner_conductance) in the inner node's alone.
+	*/
+	add_node(name = '', beside = null) {
+		const row = this.#allocate('v', name);
+		this.#rows.push(row);
+		if (beside !== null) this.#outside.set(row, this.#rows[beside]);
 		return this.#rows.length - 1;
 	}
 
@@ -489,10 +548,20 @@ class Engine {
 		return device.branch;
 	}
 
-	// A state slot: [amount, rate]. kind "charge" (coulombs, amperes) or "flux" (webers, volts).
-	add_state(kind = "charge") {
+	/*
+		A state slot: [amount, rate]. kind "charge" (coulombs, amperes) or "flux" (webers, volts). size: how much a charge of
+		this device is, for a device so small that CHGTOL, SPICE's floor for every charge, would hide its errors in time
+		(a chip's transistor, Bsim4.js): the smaller of the two is the floor in the truncation error's test.
+	*/
+	add_state(kind = "charge", size = Infinity) {
 		this.#state_kinds.push(kind);
+		this.#state_sizes.push(size);
 		return (this.#state_kinds.length - 1) * 2;
+	}
+
+	// Another size for a device's charge from now on, as its values change while it runs.
+	size_state(slot, size) {
+		this.#state_sizes[slot / 2] = size;
 	}
 
 	/*
@@ -531,8 +600,19 @@ class Engine {
 
 	add_current(a, b, value = 0) {
 		const term = this.#terms.take(value);
-		this.#terms.declare(this.#setting, this.#rows[a], -1, term, -1);
-		this.#terms.declare(this.#setting, this.#rows[b], -1, term, 1);
+		this.#declare(this.#rows[a], -1, term, -1);
+		this.#declare(this.#rows[b], -1, term, 1);
+		return term;
+	}
+
+	// A conductance between a node inside a device and the end that it is beside, or between two that are beside the same end (add_node): only in the equations of the inner ones, as it cancels out in their sum with the end's.
+	add_inner_conductance(a, b, value = 0) {
+		const term = this.#terms.take(value);
+		for (const [inner, other] of [[this.#rows[a], this.#rows[b]], [this.#rows[b], this.#rows[a]]]) {
+			if (!this.#outside.has(inner)) continue;
+			this.#enter_alone(term, inner, inner, 1);
+			if (other >= 0) this.#enter_alone(term, inner, other, -1);
+		}
 		return term;
 	}
 
@@ -553,7 +633,7 @@ class Engine {
 
 	add_source(row, sign = 1, value = 0) {
 		const term = this.#terms.take(value);
-		this.#terms.declare(this.#setting, row, -1, term, sign);
+		this.#declare(row, -1, term, sign);
 		return term;
 	}
 
@@ -574,8 +654,7 @@ class Engine {
 
 	enter(term, row, column, sign = 1) {
 		if (row < 0 || column < 0) return;
-		this.reserve(row, column);
-		this.#terms.declare(this.#setting, row, column, term, sign);
+		this.#declare(row, column, term, sign);
 	}
 
 	enter_conductance(term, a, b) {
@@ -623,13 +702,13 @@ class Engine {
 			columns[call] = column;
 			slots[call] = this.matrix.slot(row, column);
 		}
-		this.matrix.sums[slots[call]] += value;
+		this.#put(slots[call], value);
 	}
 
 	stamp_rhs(row, value) {
 		if (row < 0) return;
 		if (this.notes !== null) this.notes.source(row, value);
-		this.rhs[row] += value;
+		this.#put(this.matrix.right + row, value);
 	}
 
 	// An entry of a small signal's equations that is e^(−s delay) times a value: what the column's unknown was a delay before (Line). Only in mode "ac", where the matrix has the others.
@@ -707,7 +786,7 @@ class Engine {
 		}
 		if (device.bank) device.bank.kind.evaluate(this, device.bank, [device.place], 1);
 		else if (device.tell) device.tell(this);
-		this.#terms.add_noted(this.matrix.sums, index, this.notes);
+		this.#terms.add_noted(this.matrix.sums, this.mode === "tran" ? null : this.#lost, index, this.notes);
 	}
 
 	// ---- analyses ----
@@ -737,6 +816,7 @@ class Engine {
 		if (!result.ok && !result.singular && method !== "source") result = this.#gmin_stepping();
 		if (!result.ok && !result.singular && method !== "gmin") result = this.#source_stepping();
 		if (!result.ok && !result.singular && method === "auto") result = this.#patient_stepping();
+		if (method === "auto") result = this.#by_gmin(result);
 		this.initial_junction = false;
 		if (!result.ok) return this.#fail(result.singular ? this.#singular_message(result.unknown) : "No DC operating point: Newton-Raphson did not converge, even with gmin stepping and source stepping." + this.#undefined(), result.unknown);
 		const settled = this.#settle(true);
@@ -850,6 +930,10 @@ class Engine {
 		this.set_max_step(max_step);
 		this.step = max_step / 10;
 		this.#history = [this.step, this.step, this.step];
+		this.#counted = 0;
+		this.#gone = 0;
+		this.#stood = 0;
+		this.#least_until = 0;
 	}
 
 	// Another largest step from the next time point on, as where the speed changes while it runs (roadmap step 7.2): what was solved so far stays as it is.
@@ -1131,6 +1215,18 @@ class Engine {
 		return new Resting(this, this.#terms, [...this.#banks.values()], this.#voltages, Int32Array.from(this.#state_starts), { rows: rows, columns: columns }, this.#own_entries, this.#saved);
 	}
 
+	// A term into an equation, and into that of the end which its node is beside (add_node). Column -1 is the right-hand side.
+	#declare(row, column, term, sign) {
+		this.#enter_alone(term, row, column, sign);
+		if (this.#outside.has(row)) this.#enter_alone(term, this.#outside.get(row), column, sign);
+	}
+
+	#enter_alone(term, row, column, sign) {
+		if (row < 0) return;
+		if (column >= 0) this.reserve(row, column);
+		this.#terms.declare(this.#setting, row, column, term, sign);
+	}
+
 	#allocate(kind, name = '') {
 		this.#kinds_of_unknowns.push(kind);
 		this.#owners.push({ owner: this.#owner, name: name });
@@ -1147,14 +1243,30 @@ class Engine {
 		return this.undefined_source === null ? '' : ' ' + this.undefined_source + "'s expression has no finite value there: it divides by 0, or takes a root or a logarithm of a number that has none.";
 	}
 
+	// The device whose own equations end where the run cannot go on, by the last accepted solution: { device, words } (Bsim4.strained), or null where no device says so.
+	#strained() {
+		this.solution.set(this.#saved);
+		this.#sync();
+		for (const bank of this.#banks.values()) {
+			const found = bank.kind.strained ? bank.kind.strained(this, bank) : null;
+			if (found !== null) return found;
+		}
+		return null;
+	}
+
 	#singular_message(unknown) {
-		if (this.#kinds_of_unknowns[unknown] === 'v') return "The circuit's equations have no unique solution: a node's voltage is not defined by anything connected to it.";
+		if (this.#kinds_of_unknowns[unknown] === 'v') return "The circuit's equations have no unique solution: a node's voltage is not defined by anything connected to it." + (this.options.gmin < Engine.defaults.gmin ? " GMIN is lower here than SPICE's 1 pS, and may be too low to hold it." : '');
 		return "The circuit's equations have no unique solution: a current through a source, switch or inductor is not defined. An ideal op-amp does this when no feedback from its output sets its inputs.";
 	}
 
-	// Every device's equations at the present solution: what those in a bank add is worked out first, and then all is added in the netlist's order, the others stamping theirs when their turn comes.
+	/*
+		Every device's equations at the present solution: what those in a bank add is worked out first, and then all is added in the netlist's order, the others stamping theirs when their turn comes.
+		At rest and for small signals, where a femtoampere can decide (matrix.faint), what rounding takes from the sums is kept beside them (Terms.js), and the solution is refined with it (Matrix.js, lost). In time each net's charge holds it far better
+		than a leak does.
+	*/
 	#load() {
-		const { sums } = this.matrix;
+		const lost = this.mode === "tran" ? null : this.#lost;
+		this.matrix.lost = lost;
 		this.limited = false;
 		this.unconverged = false;
 		this.undefined_source = null;
@@ -1164,20 +1276,35 @@ class Engine {
 			return;
 		}
 		this.matrix.clear();
+		if (lost !== null) lost.fill(0);
 		if (this.notes !== null) this.notes.load(this);
 		else {
 			for (const bank of this.#banks.values()) bank.kind.evaluate(this, bank, bank.all, bank.count);
 			let added = 0;
 			for (const { device, from } of this.#stamping) {
-				this.#terms.add(sums, added, from);
+				this.#add_up(lost, added, from);
 				added = from;
 				device.load(this);
 			}
-			this.#terms.add(sums, added, this.#terms.length);
+			this.#add_up(lost, added, this.#terms.length);
 		}
+		if (lost !== null) Terms.settle(this.matrix.sums, lost);
 		if (this.#gshunt > 0)
 			for (let row = 0; row < this.unknowns; row++)
 				if (this.#voltages[row] === 1) this.matrix.add(row, row, this.#gshunt);
+	}
+
+	// A number that a device adds by itself.
+	#put(slot, value) {
+		const { sums, lost } = this.matrix;
+		if (lost === null) sums[slot] += value;
+		else Terms.add_to(sums, lost, slot, value);
+	}
+
+	// A stretch of the devices' additions, with what rounding takes from them where lost has room for it.
+	#add_up(lost, from, to) {
+		if (lost === null) this.#terms.add(this.matrix.sums, from, to);
+		else this.#terms.add_whole(this.matrix.sums, lost, from, to);
 	}
 
 	/*
@@ -1203,10 +1330,15 @@ class Engine {
 		let doubts = 0;
 		this.#partly = this.#in_part;
 		let relaxed = 0;
-		// The most unknowns that moved in an iteration of the present stretch of ITL2, the least that this was in a stretch before it, and how many stretches ago.
+		// The most unknowns that moved in an iteration of the present stretch of ITL2, the least that this was in a stretch before it, how many stretches ago, and how many unknowns a change has reached since the first stretch.
 		let most = 0;
 		let least = Infinity;
 		let since = 0;
+		let travelled = 0;
+		if (this.#patient !== null) {
+			this.#patient.moved.fill(0);
+			this.#patient.before.fill(0);
+		}
 		for (let iteration = 0; iteration < limit; iteration++) {
 			this.#load();
 			if (this.notes !== null) this.notes.loaded(this);
@@ -1228,7 +1360,7 @@ class Engine {
 				this.#partly = true;
 			}
 			if ((iteration + 1) % options.itl4 === 0 && this.#exact()) return { ok: true };
-			// An operating point starts from the circuit's own equations, whose pivots must reach PIVTOL. After that, a small one can be a gain's (Matrix.js); refused, it cuts the time step at every edge of a timer.
+			// An operating point starts from the circuit's own equations, whose pivots must reach PIVTOL, but in a circuit of chip transistors (matrix.faint). After that, a small one can be a gain's (Matrix.js); refused, it cuts the time step at every edge of a timer.
 			const singular = this.matrix.solve(this.rhs, this.#next, iteration > 0 || this.mode === "tran");
 			if (singular === -1) {
 				this.#wake();
@@ -1242,12 +1374,15 @@ class Engine {
 			}
 			if (singular !== null) return { ok: false, singular: iteration === 0, unknown: singular };
 			if (this.notes !== null) this.notes.solved(this, this.#next);
-			moved_little = !this.matrix.held && this.#moved_little();
-			if (this.#patient) {
+			// Found from voltages that a device limited, it is not yet the circuit's solution, however little it moved: of a current under ABSTOL nothing else would tell.
+			moved_little = !this.matrix.held && !(this.limited && this.matrix.faint) && this.#moved_little();
+			if (this.#patient !== null) {
 				most = Math.max(most, this.#moving());
 				if ((iteration + 1) % options.itl2 === 0) {
 					since = most < least ? 0 : since + 1;
-					if (since === Engine.#stretches) break;
+					const reached = this.#reached();
+					if (iteration >= options.itl2) travelled += reached;
+					if (since >= Engine.#stretches && (reached < options.itl2 || travelled > Engine.#travels * this.unknowns)) break;
 					least = Math.min(least, most);
 					most = 0;
 				}
@@ -1280,14 +1415,26 @@ class Engine {
 		return true;
 	}
 
-	// How many unknowns are not (#patient_stepping).
+	// How many unknowns are not (#patient_stepping), each of which is written down.
 	#moving() {
 		const { reltol, vntol, abstol } = this.options;
 		let count = 0;
 		for (const [row, after] of this.#next.entries()) {
 			const before = this.solution[row];
-			if (Math.abs(after - before) > reltol * Math.max(Math.abs(after), Math.abs(before)) + (this.#voltages[row] === 1 ? vntol : abstol)) count++;
+			if (Math.abs(after - before) > reltol * Math.max(Math.abs(after), Math.abs(before)) + (this.#voltages[row] === 1 ? vntol : abstol)) {
+				count++;
+				this.#patient.moved[row] = 1;
+			}
 		}
+		return count;
+	}
+
+	// How many unknowns moved in the stretch of ITL2 iterations that ends, and stood still in the one before it (#patient_stepping). The next one begins.
+	#reached() {
+		const { moved, before } = this.#patient;
+		let count = 0;
+		for (let row = 0; row < this.unknowns; row++) if (moved[row] > before[row]) count++;
+		this.#patient = { moved: before.fill(0), before: moved };
 		return count;
 	}
 
@@ -1298,7 +1445,8 @@ class Engine {
 	*/
 	#exact() {
 		if (this.limited || this.undefined_source !== null) return false;
-		const { abstol, vntol } = this.options;
+		const { vntol } = this.options;
+		const abstol = this.matrix.faint ? Math.min(this.options.abstol, Engine.#femtoampere) : this.options.abstol;
 		this.matrix.remainder(this.rhs, this.solution, this.#left, this.#sizes);
 		for (let row = 0; row < this.unknowns; row++) {
 			if (this.#in_part && !this.#resting.solves(row)) continue;
@@ -1325,34 +1473,40 @@ class Engine {
 		return moved;
 	}
 
-	// ngspice-47 dynamic_gmin: a conductance from every node to ground, from 1e-3 S down to GMIN, then none.
-	#gmin_stepping(limit = this.options.itl2) {
+	/*
+		ngspice-47 dynamic_gmin: a conductance from every node to ground, from 1e-3 S down to GMIN, then none.
+		across: GMIN itself instead, which lies across every junction, from 1e-3 S down to its own value (new_gmin there).
+	*/
+	#gmin_stepping(limit = this.options.itl2, across = false) {
 		const target = this.options.gmin;
 		let factor = 10;
 		let good = 1e-2;
 		let good_solution = new Float64Array(this.unknowns);
 		this.solution.fill(0);
 		this.initial_junction = true;
-		this.#gshunt = good / factor;
+		let present = good / factor;
 		for (;;) {
+			if (across) this.options.gmin = present;
+			else this.#gshunt = present;
 			const before = this.stats.iterations;
 			const result = this.#newton(limit);
 			const used = this.stats.iterations - before;
+			this.options.gmin = target;
 			if (result.singular) {
 				this.#gshunt = 0;
 				return result;
 			}
 			if (result.ok) {
-				if (this.#gshunt <= target) break;
+				if (present <= target) break;
 				good_solution = this.solution.slice();
 				if (used <= limit / 4) factor = Math.min(factor * Math.sqrt(factor), 10);
 				if (used > 3 * limit / 4) factor = Math.max(Math.sqrt(factor), 1.00005);
-				good = this.#gshunt;
-				if (this.#gshunt < factor * target) {
-					factor = this.#gshunt / target;
-					this.#gshunt = target;
+				good = present;
+				if (present < factor * target) {
+					factor = present / target;
+					present = target;
 				}
-				else this.#gshunt /= factor;
+				else present /= factor;
 				continue;
 			}
 			if (factor < 1.00005) {
@@ -1360,7 +1514,7 @@ class Engine {
 				return { ok: false, singular: false, unknown: -1 };
 			}
 			factor = Math.sqrt(Math.sqrt(factor));
-			this.#gshunt = good / factor;
+			present = good / factor;
 			this.solution.set(good_solution);
 			this.#sync();
 		}
@@ -1371,12 +1525,24 @@ class Engine {
 	/*
 		Gmin stepping once more where all else failed, with as many iterations for a step as it goes on in. A gate passes a change of its input on an iteration later, so a step that turns a long row of gates over takes as many as the
 		row has gates: 500 inverters in a row find no solution with ITL2 = 50 for each. A step goes on while ever fewer unknowns move, and has failed once #stretches times ITL2 iterations made them no fewer (#iterate).
+		But where the row is at rest and its first gate flips, as one that is simulated as switches does, a few gates turn over in every iteration, always as many, further and further down the row (roadmap step 9.9). So a step goes on too while the
+		change gets on by an unknown in each iteration, to ones that stood still in the ITL2 iterations before. In a ring it could go round for ever: it may reach as many unknowns as there are #travels times over.
 	*/
 	#patient_stepping() {
-		this.#patient = true;
+		this.#patient = { moved: new Uint8Array(this.unknowns), before: new Uint8Array(this.unknowns) };
 		const result = this.#gmin_stepping(Infinity);
-		this.#patient = false;
+		this.#patient = null;
 		return result;
+	}
+
+	/*
+		Where all of that failed and small pivots count (matrix.faint): GMIN itself from 1e-3 S down to its own value, ngspice's true gmin stepping, which it tries before the sources. After a singular matrix too, as the channels that are
+		taken for on in the first iteration can hide what holds a net. Where this fails as well, what failed first is told.
+	*/
+	#by_gmin(result) {
+		if (result.ok || !this.matrix.faint) return result;
+		const last = this.#gmin_stepping(this.options.itl2, true);
+		return last.ok ? last : result;
 	}
 
 	// ngspice-47 gillespie_src: every independent source scaled from 0 up to its full value.
@@ -1454,7 +1620,7 @@ class Engine {
 		if (!result.ok && !result.singular) result = this.#gmin_stepping();
 		if (!result.ok && !result.singular) result = this.#source_stepping();
 		if (!result.ok && !result.singular) result = this.#patient_stepping();
-		return result;
+		return this.#by_gmin(result);
 	}
 
 	// Every rotor that turned in a solution that failed goes back to rest (Rotor.strand); whether any did.
@@ -1479,9 +1645,15 @@ class Engine {
 		could reach it (ngspice's CKTsetBreak drops such a one too, by CKTminBreak).
 	*/
 	#breakpoint_after(time) {
+		let next = this.#event_after(time);
+		for (const device of this.#having.breakpoint_after) next = Math.min(next, device.breakpoint_after(time + this.min_break));
+		return next;
+	}
+
+	// The first of these that something happens at: a scheduled time, the end, or an event of the logic.
+	#event_after(time) {
 		time += this.min_break;
 		let next = Infinity;
-		for (const device of this.#having.breakpoint_after) next = Math.min(next, device.breakpoint_after(time));
 		for (const scheduled of this.#scheduled)
 			if (scheduled > time) next = Math.min(next, scheduled);
 		if (this.stop > time) next = Math.min(next, this.stop);
@@ -1489,12 +1661,14 @@ class Engine {
 		return next;
 	}
 
-	// Solves one time point, retrying with smaller steps as needed. Returns { ok } or a failure.
-	#time_point() {
+	// Solves one time point, retrying with smaller steps as needed. Returns { ok } or a failure. strained: for one that goes over a moment at which a device's equations end (#over), what #strained found; it retries with longer steps.
+	#time_point(strained = null) {
 		const options = this.options;
 		let breakpoint = this.#breakpoint_after(this.now);
 		let step = Math.min(this.step, this.max_step);
+		let longest = Math.max(this.max_step, Engine.#over.longest);
 		if (this.#at_breakpoint) {
+			this.#least_until = 0;
 			// First point after a breakpoint (dctran.c): order 1, and a tenth of the shorter of the last step and the gap ahead.
 			this.order = 1;
 			this.#points = 0;
@@ -1502,12 +1676,22 @@ class Engine {
 			step = Math.min(step, 0.1 * Math.min(this.#saved_step, breakpoint - this.now, this.max_step));
 			for (const line of this.#lines) {
 				line.turn();
-				step = Math.min(step, line.longest_step(this, true));
+				longest = Math.min(longest, line.longest_step(this, true));
 			}
-			step = Math.max(step, 2 * this.min_break);
+			step = Math.max(Math.min(step, longest), 2 * this.min_break);
 			this.#at_breakpoint = false;
 		}
-		else for (const line of this.#lines) step = Math.min(step, line.longest_step(this, false));
+		else {
+			for (const line of this.#lines) longest = Math.min(longest, line.longest_step(this, false));
+			step = Math.min(step, longest);
+		}
+		const least = this.now < this.#least_until ? Math.min(this.#least, longest) : 0;
+		if (strained === null) step = Math.max(step, least);
+		else {
+			this.order = 1;
+			step = Math.min(Math.max(Engine.#over.step, Engine.#over.again * least), longest);
+			if (breakpoint < this.#event_after(this.now)) breakpoint = this.#breakpoint_after(breakpoint);
+		}
 		let lands = false;
 		if (this.now + step >= breakpoint) {
 			this.#saved_step = step;
@@ -1524,8 +1708,17 @@ class Engine {
 		for (;;) {
 			// Also where the step is no number, as when an amount grew past what a double holds.
 			const stuck = !(step >= this.min_step);
+			if (stuck && strained !== null) return this.#fail("The run finds no way on at t = " + Units.format(this.now, "second") + ". " + strained.words);
 			if (stuck && singular >= 0) return this.#fail(this.#singular_message(singular), singular);
-			if (stuck) return this.#fail("Time step too small: the solver could not continue at t = " + Units.format(this.now, "second") + ". The circuit changes faster than any step it can take." + this.#undefined());
+			if (stuck) {
+				const found = this.#strained();
+				if (found !== null) return this.#time_point(found);
+				if (least > 0) {
+					this.#least_until = 0;
+					return this.#time_point();
+				}
+				return this.#fail("Time step too small: the solver could not continue at t = " + Units.format(this.now, "second") + ". The circuit changes faster than any step it can take." + this.#undefined());
+			}
 			this.step = step;
 			if (this.#gear && this.order === 2) this.#weigh();
 			// Land on a breakpoint exactly, so an event scheduled at a time happens at that time.
@@ -1534,12 +1727,24 @@ class Engine {
 			this.solution.set(this.#saved);
 			this.#sync();
 			// ngspice gives a time point ITL4 iterations at any step. A short step gets as many as an operating point: what fails there is no longer the step, as at an output without capacitance that flips (roadmap step 4.8).
-			const result = this.#newton(step < Engine.#short_step * this.max_step ? options.itl1 : options.itl4);
+			const result = this.#newton(strained !== null || step < Engine.#short_step * this.max_step ? options.itl1 : options.itl4);
 			if (!result.ok) {
 				// Also a singular matrix: a shorter step may lead around it, as ngspice's dctran tries; if none does, it is what the failure names.
 				if (result.singular) singular = result.unknown;
 				this.stats.failed_newton++;
+				if (strained !== null) {
+					// Longer, or none.
+					step = lands || step >= longest ? 0 : Math.min(Engine.#over.again * step, longest);
+					lands = this.now + step >= breakpoint;
+					if (lands) {
+						this.#saved_step = step;
+						step = breakpoint - this.now;
+					}
+					continue;
+				}
 				step /= Engine.#cut;
+				// Shorter than the step over such a moment it would soon stand still again.
+				if (step < least) step = 0;
 				this.order = 1;
 				lands = false;
 				continue;
@@ -1549,7 +1754,7 @@ class Engine {
 				this.stats.rejected++;
 				continue;
 			}
-			const allowed = this.#truncation(this.order, this.#doubtful());
+			const allowed = strained !== null ? step : Math.max(this.#truncation(this.order, this.#doubtful()), least);
 			if (allowed < Engine.#accept_fraction * step) {
 				this.stats.rejected++;
 				step = allowed;
@@ -1561,6 +1766,7 @@ class Engine {
 			if (event < this.time) {
 				retries++;
 				step = retries > 3 ? step / 2 : event - this.now;
+				longest = step;
 				lands = false;
 				continue;
 			}
@@ -1569,6 +1775,7 @@ class Engine {
 			if (this.coupling && this.coupling.failure) return this.#fail(this.coupling.failure.message);
 			if (met < this.time) {
 				step = met - this.now;
+				longest = step;
 				lands = this.coupling.breaks;
 				if (lands) breakpoint = met;
 				continue;
@@ -1577,7 +1784,7 @@ class Engine {
 			let next = allowed;
 			let next_order = this.order;
 			if (this.#euler_steps > 0) this.#euler_steps--;
-			if (this.order === 1 && this.#euler_steps === 0) {
+			if (this.order === 1 && this.#euler_steps === 0 && least === 0 && strained === null) {
 				const second = this.#truncation(2);
 				if (second > 1.05 * step) {
 					next_order = 2;
@@ -1592,6 +1799,11 @@ class Engine {
 			this.#accept(step);
 			this.order = next_order;
 			this.step = Math.min(next, Engine.#growth * step, this.max_step);
+			if (strained !== null) {
+				this.#least = step;
+				this.#least_until = this.now + Engine.#over.lengths * step;
+				strained.device.gone_over = step;
+			}
 			if (lands) this.#at_breakpoint = true;
 			for (const line of this.#lines) line.record(this);
 			for (const device of this.#having.accept) {
@@ -1607,7 +1819,12 @@ class Engine {
 			if (this.coupling && this.coupling.altered) this.#taken.changed = true;
 			if (this.coupling && this.coupling.failure) return this.#fail(this.coupling.failure.message);
 			if (this.#resting !== null) this.#resting.settle(this, this.#states, this.#history, this.#began);
-			return { ok: true };
+			if (!this.#stands_still(step)) return { ok: true };
+			const found = this.#strained();
+			if (found !== null) return this.#time_point(found);
+			const { points, time, stretches } = Engine.#still;
+			if (this.#stood < stretches) return { ok: true };
+			return this.#fail("The run stands still at t = " + Units.format(this.now, "second") + ": its last " + points * stretches + " time points took less than " + Units.format(time * stretches, "second") + " together, so the circuit's equations have no way on from here.");
 		}
 	}
 
@@ -1653,6 +1870,18 @@ class Engine {
 		this.stats.accepted++;
 		if (step < this.stats.smallest_step) this.stats.smallest_step = step;
 		if (this.on_sample) this.on_sample(this.now);
+	}
+
+	// Whether a stretch of time points ends with the one just taken, and the run stood still in it (#still). step: how long that one is.
+	#stands_still(step) {
+		this.#counted++;
+		this.#gone += step;
+		if (this.#counted < Engine.#still.points) return false;
+		const still = this.#gone < Engine.#still.time;
+		this.#stood = still ? this.#stood + 1 : 0;
+		this.#counted = 0;
+		this.#gone = 0;
+		return still;
 	}
 
 	/*
@@ -1703,7 +1932,7 @@ class Engine {
 		For each state, the (order + 1)-th divided difference of its amount over the last order + 2 points estimates
 		q^(order+1) / (order+1)!, so the error of the step, per unit time, is C h^order (order+1)! times it,
 		with C = 1/2 (backward Euler), 1/12 (trapezoidal) or, for Gear's formula, (h + h1)^2 / (6 h (2h + h1)) with h1 the step before, which is 2/9 for two alike. It must stay within TRTOL times the tolerance:
-		ABSTOL + RELTOL |rate| (VNTOL for a flux), or RELTOL max(|amount|, CHGTOL) / h, the larger.
+		ABSTOL + RELTOL |rate| (VNTOL for a flux), or RELTOL max(|amount|, CHGTOL) / h, the larger; and less than CHGTOL where a device says that its charges are smaller (add_state).
 		What moves a charge by d within the step alone, and not before it, has an error of d / 12 there by the trapezoidal rule where the steps before it are as long. With longer ones the divided difference spreads
 		it over them all, d h^2 / (2 (h + h1) (h + h1 + h2)): after a failed solve or two next to nothing, although the step may be far too long for it. So a doubtful step (#doubtful) is judged as if the steps before it had been no longer
 		than it is, and with TRTOL and RELTOL no looser than their defaults. A smooth signal is not refused for it: where the steps before were r times as long, its error per unit time comes out as
@@ -1728,13 +1957,14 @@ class Engine {
 		let smallest = Infinity;
 		const [s0, s1, s2, s3] = this.#states;
 		const fluxes = this.#fluxes;
+		const sizes = this.#state_sizes;
 		const count = some === null ? fluxes.length : this.#resting.state_count;
 		for (let at = 0; at < count; at++) {
 			const index = some === null ? at : some[at];
 			const slot = index * 2;
 			const flux = fluxes[index] === 1;
-			const rate_floor = flux ? vntol : doubtful ? Math.min(abstol, reltol * chgtol / h0) : abstol;
-			const amount_floor = flux ? 0 : chgtol;
+			const amount_floor = flux ? 0 : Math.min(chgtol, sizes[index]);
+			const rate_floor = flux ? vntol : doubtful ? Math.min(abstol, reltol * amount_floor / h0) : abstol;
 			const rate_tolerance = rate_floor + reltol * Math.max(Math.abs(s0[slot + 1]), Math.abs(s1[slot + 1]));
 			const amount_tolerance = reltol * Math.max(Math.abs(s0[slot]), Math.abs(s1[slot]), amount_floor) / h0;
 			const tolerance = Math.max(rate_tolerance, amount_tolerance);

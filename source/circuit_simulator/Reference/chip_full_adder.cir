@@ -1,0 +1,49 @@
+* SkyWater's smallest full adder, fa_1, of 28 transistors, through all eight rows of its table, 1 ns each, into 5 fF
+* The models: SkyWater's kit for ngspice, SKY130 (Copyright 2020 The SkyWater PDK Authors, Apache License 2.0), which make_reference.py is given the folder of
+.lib "SKY130/sky130.lib.spice" tt
+V1 1 0 DC 1.8
+VA a 0 DC 0 PULSE(0 1.8 1n 50p 50p 0.95n 2n)
+VB b 0 DC 0 PULSE(0 1.8 2n 50p 50p 1.95n 4n)
+VC ci 0 DC 0 PULSE(0 1.8 4n 50p 50p 3.95n 8n)
+X1 a b ci 0 0 1 1 co s sky130_fd_sc_hd__fa_1
+C1 s 0 5f
+C2 co 0 5f
+* The cell: SkyWater's high density standard cells for SKY130 (Copyright 2020 The SkyWater PDK Authors, Apache License 2.0), its drains and sources as long as one row of contacts makes them
+.subckt sky130_fd_sc_hd__fa_1 A B CIN VGND VNB VPB VPWR COUT SUM
+X0 VGND A a_208_47# VNB sky130_fd_pr__nfet_01v8 w=0.42 l=0.15 nf=1 ad=0.1218 as=0.1218 pd=1.42 ps=1.42 nrd=0.333333 nrs=0.333333 mult=1 m=1
+X1 VGND B a_382_47# VNB sky130_fd_pr__nfet_01v8 w=0.42 l=0.15 nf=1 ad=0.1218 as=0.1218 pd=1.42 ps=1.42 nrd=0.333333 nrs=0.333333 mult=1 m=1
+X2 a_1163_413# A VPWR VPB sky130_fd_pr__pfet_01v8_hvt w=0.42 l=0.15 nf=1 ad=0.1218 as=0.1218 pd=1.42 ps=1.42 nrd=0.333333 nrs=0.333333 mult=1 m=1
+X3 a_208_413# B a_76_199# VPB sky130_fd_pr__pfet_01v8_hvt w=0.42 l=0.15 nf=1 ad=0.1218 as=0.1218 pd=1.42 ps=1.42 nrd=0.333333 nrs=0.333333 mult=1 m=1
+X4 a_382_413# A VPWR VPB sky130_fd_pr__pfet_01v8_hvt w=0.42 l=0.15 nf=1 ad=0.1218 as=0.1218 pd=1.42 ps=1.42 nrd=0.333333 nrs=0.333333 mult=1 m=1
+X5 VPWR A a_738_413# VPB sky130_fd_pr__pfet_01v8_hvt w=0.42 l=0.15 nf=1 ad=0.1218 as=0.1218 pd=1.42 ps=1.42 nrd=0.333333 nrs=0.333333 mult=1 m=1
+X6 a_76_199# CIN a_382_413# VPB sky130_fd_pr__pfet_01v8_hvt w=0.42 l=0.15 nf=1 ad=0.1218 as=0.1218 pd=1.42 ps=1.42 nrd=0.333333 nrs=0.333333 mult=1 m=1
+X7 a_738_413# CIN VPWR VPB sky130_fd_pr__pfet_01v8_hvt w=0.42 l=0.15 nf=1 ad=0.1218 as=0.1218 pd=1.42 ps=1.42 nrd=0.333333 nrs=0.333333 mult=1 m=1
+X8 a_995_47# CIN a_1091_413# VPB sky130_fd_pr__pfet_01v8_hvt w=0.42 l=0.15 nf=1 ad=0.1218 as=0.1218 pd=1.42 ps=1.42 nrd=0.333333 nrs=0.333333 mult=1 m=1
+X9 VPWR B a_382_413# VPB sky130_fd_pr__pfet_01v8_hvt w=0.42 l=0.15 nf=1 ad=0.1218 as=0.1218 pd=1.42 ps=1.42 nrd=0.333333 nrs=0.333333 mult=1 m=1
+X10 a_1091_413# B a_1163_413# VPB sky130_fd_pr__pfet_01v8_hvt w=0.42 l=0.15 nf=1 ad=0.1218 as=0.1218 pd=1.42 ps=1.42 nrd=0.333333 nrs=0.333333 mult=1 m=1
+X11 VGND A a_738_47# VNB sky130_fd_pr__nfet_01v8 w=0.42 l=0.15 nf=1 ad=0.1218 as=0.1218 pd=1.42 ps=1.42 nrd=0.333333 nrs=0.333333 mult=1 m=1
+X12 a_382_47# A VGND VNB sky130_fd_pr__nfet_01v8 w=0.42 l=0.15 nf=1 ad=0.1218 as=0.1218 pd=1.42 ps=1.42 nrd=0.333333 nrs=0.333333 mult=1 m=1
+X13 VGND B a_738_47# VNB sky130_fd_pr__nfet_01v8 w=0.42 l=0.15 nf=1 ad=0.1218 as=0.1218 pd=1.42 ps=1.42 nrd=0.333333 nrs=0.333333 mult=1 m=1
+X14 VPWR a_995_47# SUM VPB sky130_fd_pr__pfet_01v8_hvt w=1 l=0.15 nf=1 ad=0.29 as=0.29 pd=2.58 ps=2.58 nrd=0.14 nrs=0.14 mult=1 m=1
+X15 a_738_47# CIN VGND VNB sky130_fd_pr__nfet_01v8 w=0.42 l=0.15 nf=1 ad=0.1218 as=0.1218 pd=1.42 ps=1.42 nrd=0.333333 nrs=0.333333 mult=1 m=1
+X16 a_738_47# a_76_199# a_995_47# VNB sky130_fd_pr__nfet_01v8 w=0.42 l=0.15 nf=1 ad=0.1218 as=0.1218 pd=1.42 ps=1.42 nrd=0.333333 nrs=0.333333 mult=1 m=1
+X17 a_76_199# CIN a_382_47# VNB sky130_fd_pr__nfet_01v8 w=0.42 l=0.15 nf=1 ad=0.1218 as=0.1218 pd=1.42 ps=1.42 nrd=0.333333 nrs=0.333333 mult=1 m=1
+X18 a_1091_47# B a_1163_47# VNB sky130_fd_pr__nfet_01v8 w=0.42 l=0.15 nf=1 ad=0.1218 as=0.1218 pd=1.42 ps=1.42 nrd=0.333333 nrs=0.333333 mult=1 m=1
+X19 a_738_413# a_76_199# a_995_47# VPB sky130_fd_pr__pfet_01v8_hvt w=0.42 l=0.15 nf=1 ad=0.1218 as=0.1218 pd=1.42 ps=1.42 nrd=0.333333 nrs=0.333333 mult=1 m=1
+X20 VGND a_995_47# SUM VNB sky130_fd_pr__nfet_01v8 w=0.65 l=0.15 nf=1 ad=0.1885 as=0.1885 pd=1.88 ps=1.88 nrd=0.215385 nrs=0.215385 mult=1 m=1
+X21 VPWR B a_738_413# VPB sky130_fd_pr__pfet_01v8_hvt w=0.42 l=0.15 nf=1 ad=0.1218 as=0.1218 pd=1.42 ps=1.42 nrd=0.333333 nrs=0.333333 mult=1 m=1
+X22 a_1163_47# A VGND VNB sky130_fd_pr__nfet_01v8 w=0.42 l=0.15 nf=1 ad=0.1218 as=0.1218 pd=1.42 ps=1.42 nrd=0.333333 nrs=0.333333 mult=1 m=1
+X23 VPWR A a_208_413# VPB sky130_fd_pr__pfet_01v8_hvt w=0.42 l=0.15 nf=1 ad=0.1218 as=0.1218 pd=1.42 ps=1.42 nrd=0.333333 nrs=0.333333 mult=1 m=1
+X24 COUT a_76_199# VGND VNB sky130_fd_pr__nfet_01v8 w=0.65 l=0.15 nf=1 ad=0.1885 as=0.1885 pd=1.88 ps=1.88 nrd=0.215385 nrs=0.215385 mult=1 m=1
+X25 COUT a_76_199# VPWR VPB sky130_fd_pr__pfet_01v8_hvt w=1 l=0.15 nf=1 ad=0.29 as=0.29 pd=2.58 ps=2.58 nrd=0.14 nrs=0.14 mult=1 m=1
+X26 a_208_47# B a_76_199# VNB sky130_fd_pr__nfet_01v8 w=0.42 l=0.15 nf=1 ad=0.1218 as=0.1218 pd=1.42 ps=1.42 nrd=0.333333 nrs=0.333333 mult=1 m=1
+X27 a_995_47# CIN a_1091_47# VNB sky130_fd_pr__nfet_01v8 w=0.42 l=0.15 nf=1 ad=0.1218 as=0.1218 pd=1.42 ps=1.42 nrd=0.333333 nrs=0.333333 mult=1 m=1
+.ends
+.options reltol=1e-5 vntol=1e-8 abstol=1e-13 chgtol=1e-18 gmin=1e-15 trtol=1 temp=27
+.tran 1p 8n 0 1p
+.control
+set numdgt=12
+run
+wrdata out.txt v(s) v(co) i(V1)
+.endc
+.end

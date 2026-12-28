@@ -293,6 +293,7 @@ class SwitchBlocks {
 			else if (this.takes(part)) {
 				if (!nets.held.has(nets.of(part, 0)) && !nets.held.has(nets.of(part, 1))) found.text = part.id + " is a capacitor between two nets, and a switch's node takes one only to ground or to a supply.";
 			}
+			else if (ChipParts.is(part)) found.text = part.id + " is a transistor inside a chip, and switches are those that one can buy: how well each of them conducts was measured, and a chip's was not.";
 			else found.text = part.id + " (" + Parts.types[part.type].label + ") is no MOS transistor, and switches are those only, with resistors and gates beside them.";
 		}
 		return found;

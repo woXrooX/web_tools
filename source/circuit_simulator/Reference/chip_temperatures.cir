@@ -1,0 +1,95 @@
+* The same transistors from -40 to 125 degrees, their drains at their supply
+* The models: SkyWater's kit for ngspice, SKY130 (Copyright 2020 The SkyWater PDK Authors, Apache License 2.0), which make_reference.py is given the folder of
+.lib "SKY130/sky130.lib.spice" tt
+VG g 0 DC 1
+VD d 0 DC 1
+* Their sources are on ground. The gate and the drain of each go from 0 V to its supply, as VG and VD go from 0 to 1
+EGA1 gA1 0 g 0 1.8
+EDA1 sA1 0 d 0 1.8
+VA1 sA1 dA1 0
+XA1 dA1 gA1 0 0 sky130_fd_pr__nfet_01v8 w=0.65 l=0.15 nf=1 ad=0.1885 as=0.1885 pd=1.88 ps=1.88 nrd=0.215385 nrs=0.215385 mult=1 m=1
+EGB1 gB1 0 g 0 1.8
+EDB1 sB1 0 d 0 1.8
+VB1 sB1 dB1 0
+VBB1 bB1 0 -0.9
+XB1 dB1 gB1 0 bB1 sky130_fd_pr__nfet_01v8 w=5 l=0.5 nf=2 ad=0.725 as=1.45 pd=5.58 ps=11.16 nrd=0.028 nrs=0.028 mult=1 m=1
+EGA2 gA2 0 g 0 1.8
+EDA2 sA2 0 d 0 1.8
+VA2 sA2 dA2 0
+XA2 dA2 gA2 0 0 sky130_fd_pr__nfet_01v8_lvt w=1 l=0.15 nf=1 ad=0.29 as=0.29 pd=2.58 ps=2.58 nrd=0.14 nrs=0.14 mult=1 m=1
+EGB2 gB2 0 g 0 1.8
+EDB2 sB2 0 d 0 1.8
+VB2 sB2 dB2 0
+VBB2 bB2 0 -0.9
+XB2 dB2 gB2 0 bB2 sky130_fd_pr__nfet_01v8_lvt w=3.5 l=1 nf=1 ad=1.015 as=1.015 pd=7.58 ps=7.58 nrd=0.04 nrs=0.04 mult=1 m=1
+EGA3 gA3 0 g 0 5
+EDA3 sA3 0 d 0 5
+VA3 sA3 dA3 0
+XA3 dA3 gA3 0 0 sky130_fd_pr__nfet_g5v0d10v5 w=1 l=0.5 nf=1 ad=0.29 as=0.29 pd=2.58 ps=2.58 nrd=0.14 nrs=0.14 mult=1 m=1
+EGB3 gB3 0 g 0 5
+EDB3 sB3 0 d 0 5
+VB3 sB3 dB3 0
+VBB3 bB3 0 -2.5
+XB3 dB3 gB3 0 bB3 sky130_fd_pr__nfet_g5v0d10v5 w=20 l=2 nf=4 ad=2.9 as=4.35 pd=21.16 ps=31.74 nrd=0.007 nrs=0.007 mult=1 m=1
+EGA4 gA4 0 g 0 3.3
+EDA4 sA4 0 d 0 3.3
+VA4 sA4 dA4 0
+XA4 dA4 gA4 0 0 sky130_fd_pr__nfet_03v3_nvt w=1 l=0.5 nf=1 ad=0.29 as=0.29 pd=2.58 ps=2.58 nrd=0.14 nrs=0.14 mult=1 m=1
+EGB4 gB4 0 g 0 3.3
+EDB4 sB4 0 d 0 3.3
+VB4 sB4 dB4 0
+VBB4 bB4 0 -1.65
+XB4 dB4 gB4 0 bB4 sky130_fd_pr__nfet_03v3_nvt w=4.2 l=0.6 nf=1 ad=1.218 as=1.218 pd=8.98 ps=8.98 nrd=0.0333333 nrs=0.0333333 mult=1 m=1
+EGA5 gA5 0 g 0 5
+EDA5 sA5 0 d 0 5
+VA5 sA5 dA5 0
+XA5 dA5 gA5 0 0 sky130_fd_pr__nfet_05v0_nvt w=1 l=0.9 nf=1 ad=0.29 as=0.29 pd=2.58 ps=2.58 nrd=0.14 nrs=0.14 mult=1 m=1
+EGB5 gB5 0 g 0 5
+EDB5 sB5 0 d 0 5
+VB5 sB5 dB5 0
+VBB5 bB5 0 -2.5
+XB5 dB5 gB5 0 bB5 sky130_fd_pr__nfet_05v0_nvt w=10 l=3 nf=1 ad=2.9 as=2.9 pd=20.58 ps=20.58 nrd=0.014 nrs=0.014 mult=1 m=1
+EGA6 gA6 0 g 0 -1.8
+EDA6 sA6 0 d 0 -1.8
+VA6 sA6 dA6 0
+XA6 dA6 gA6 0 0 sky130_fd_pr__pfet_01v8 w=1 l=0.15 nf=1 ad=0.29 as=0.29 pd=2.58 ps=2.58 nrd=0.14 nrs=0.14 mult=1 m=1
+EGB6 gB6 0 g 0 -1.8
+EDB6 sB6 0 d 0 -1.8
+VB6 sB6 dB6 0
+VBB6 bB6 0 0.9
+XB6 dB6 gB6 0 bB6 sky130_fd_pr__pfet_01v8 w=8 l=1.5 nf=2 ad=1.16 as=2.32 pd=8.58 ps=17.16 nrd=0.0175 nrs=0.0175 mult=1 m=1
+EGA7 gA7 0 g 0 -1.8
+EDA7 sA7 0 d 0 -1.8
+VA7 sA7 dA7 0
+XA7 dA7 gA7 0 0 sky130_fd_pr__pfet_01v8_hvt w=1 l=0.15 nf=1 ad=0.29 as=0.29 pd=2.58 ps=2.58 nrd=0.14 nrs=0.14 mult=1 m=1
+EGB7 gB7 0 g 0 -1.8
+EDB7 sB7 0 d 0 -1.8
+VB7 sB7 dB7 0
+VBB7 bB7 0 0.9
+XB7 dB7 gB7 0 bB7 sky130_fd_pr__pfet_01v8_hvt w=0.42 l=4 nf=1 ad=0.1218 as=0.1218 pd=1.42 ps=1.42 nrd=0.333333 nrs=0.333333 mult=1 m=1
+EGA8 gA8 0 g 0 -1.8
+EDA8 sA8 0 d 0 -1.8
+VA8 sA8 dA8 0
+XA8 dA8 gA8 0 0 sky130_fd_pr__pfet_01v8_lvt w=1 l=0.35 nf=1 ad=0.29 as=0.29 pd=2.58 ps=2.58 nrd=0.14 nrs=0.14 mult=1 m=1
+EGB8 gB8 0 g 0 -1.8
+EDB8 sB8 0 d 0 -1.8
+VB8 sB8 dB8 0
+VBB8 bB8 0 0.9
+XB8 dB8 gB8 0 bB8 sky130_fd_pr__pfet_01v8_lvt w=7 l=0.8 nf=1 ad=2.03 as=2.03 pd=14.58 ps=14.58 nrd=0.02 nrs=0.02 mult=1 m=1
+EGA9 gA9 0 g 0 -5
+EDA9 sA9 0 d 0 -5
+VA9 sA9 dA9 0
+XA9 dA9 gA9 0 0 sky130_fd_pr__pfet_g5v0d10v5 w=1 l=0.5 nf=1 ad=0.29 as=0.29 pd=2.58 ps=2.58 nrd=0.14 nrs=0.14 mult=1 m=1
+EGB9 gB9 0 g 0 -5
+EDB9 sB9 0 d 0 -5
+VB9 sB9 dB9 0
+VBB9 bB9 0 2.5
+XB9 dB9 gB9 0 bB9 sky130_fd_pr__pfet_g5v0d10v5 w=15 l=8 nf=1 ad=4.35 as=4.35 pd=30.58 ps=30.58 nrd=0.00933333 nrs=0.00933333 mult=1 m=1
+.options reltol=1e-9 vntol=1e-12 abstol=1e-18 gmin=1e-15 temp=27
+.dc VG 0.25 1 0.25 temp -40 125 55
+.control
+set numdgt=12
+run
+wrdata out.txt i(VA1) i(VB1) i(VA2) i(VB2) i(VA3) i(VB3) i(VA4) i(VB4) i(VA5) i(VB5) i(VA6) i(VB6) i(VA7) i(VB7) i(VA8) i(VB8) i(VA9) i(VB9)
+.endc
+.end

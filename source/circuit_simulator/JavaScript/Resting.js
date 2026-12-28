@@ -183,6 +183,11 @@ class Resting {
 	#tied = null;
 	// Whether a zone depends on no other, as a rail that an ideal source holds.
 	#alone = null;
+	// Whether an unknown is the voltage of a node inside a chip's transistor, and that of the end which such a node is beside (Engine.inside, outside); and of each unknown, by its place in zone_columns, the place of the equation that says
+	// whether it amplifies (pair_nodes).
+	#inside = null;
+	#ends = null;
+	#equation_of = null;
 	#spans = null;
 	#since_zone = null;
 	#asked_at = null;
@@ -296,6 +301,12 @@ class Resting {
 		this.#sums = new Float64Array(size);
 		this.#earlier = engine.solution.slice();
 		this.#asked = new Int32Array(count);
+		this.#inside = new Uint8Array(size);
+		this.#ends = new Int32Array(size);
+		for (let unknown = 0; unknown < size; unknown++) {
+			this.#inside[unknown] = engine.inside(unknown) ? 1 : 0;
+			this.#ends[unknown] = engine.outside(unknown);
+		}
 		this.#list_rows();
 	}
 
@@ -575,6 +586,7 @@ class Resting {
 		this.#to = new Int32Array(size);
 		this.#join_devices();
 		this.#part_additions();
+		this.#pair_nodes();
 		for (let zone = 0; zone < count; zone++)
 			if (block_starts[zone + 1] - block_starts[zone] > Resting.most) this.#always[zone] = 1;
 		let always = 0;
@@ -587,6 +599,8 @@ class Resting {
 	/*
 		Which unknowns are in one zone, by the pattern of the entries where no charge moves, in compressed columns: two of them where each depends on the other, and what is joined with either. { order, block_starts }: the equations, zone after
 		zone, zone k's from block_starts[k] to block_starts[k + 1] - 1, each with the unknown of its pivot.
+		A node inside a chip's transistor (roadmap step 9.9) is in the zone of the end that it is beside, with the equations of both, but where a source holds that end. The pivots alone do not tell: as the equation of the end has that of the
+		node added (Engine.add_node), an output can have its pivot in the equation of a node behind it.
 	*/
 	#join_unknowns(starts, pattern, column_of_row) {
 		const size = this.#size;
@@ -613,12 +627,22 @@ class Resting {
 			}
 			return row;
 		};
+		const join = (row, with_row) => {
+			const [one, two] = [root(row), root(with_row)];
+			first[Math.max(one, two)] = Math.min(one, two);
+		};
 		let other = 0;
 		for (const pair of pairs) {
 			while (other < turned.length && turned[other] < pair) other++;
-			if (turned[other] !== pair) continue;
-			const [one, two] = [root(Math.floor(pair / size)), root(pair % size)];
-			first[Math.max(one, two)] = Math.min(one, two);
+			if (turned[other] === pair) join(Math.floor(pair / size), pair % size);
+		}
+		for (let node = 0; node < size; node++) {
+			if (this.#inside[node] === 0) continue;
+			join(node, row_of_column[node]);
+			const end = this.#ends[node];
+			if (end < 0 || this.#voltages[row_of_column[end]] === 0 || this.#voltages[column_of_row[end]] === 0) continue;
+			join(node, end);
+			join(node, row_of_column[end]);
 		}
 		const zone_of = new Int32Array(size).fill(-1);
 		const sizes = [];
@@ -738,6 +762,36 @@ class Resting {
 			this.#outside_slots[index] = outside[3 * index];
 			this.#outside_rows[index] = outside[3 * index + 1];
 			this.#outside_columns[index] = outside[3 * index + 2];
+		}
+	}
+
+	/*
+		The equation that each unknown is judged by where a zone is asked whether it amplifies: that of its pivot. In a zone with nodes inside a chip's transistors (roadmap step 9.9) the pivots can be anywhere, as the equation of an end has
+		those of the nodes beside it added (Engine.add_node) and little of its own. There the voltage of each node goes with the node's own equation, unless a source has either.
+	*/
+	#pair_nodes() {
+		this.#equation_of = new Int32Array(this.#size);
+		const unknown_of = new Int32Array(this.#size);
+		for (let place = 0; place < this.#size; place++) {
+			this.#equation_of[place] = place;
+			unknown_of[place] = place;
+		}
+		for (let zone = 0; zone < this.#count; zone++) {
+			let nested = false;
+			for (let place = this.#starts[zone]; place < this.#starts[zone + 1]; place++) nested = nested || this.#inside[this.#zone_columns[place]] === 1;
+			if (!nested) continue;
+			for (let place = this.#starts[zone]; place < this.#starts[zone + 1]; place++) {
+				const node = this.#zone_columns[place];
+				if (this.#voltages[node] === 0 || this.#zone_of_row[node] !== zone) continue;
+				const own = this.#place_of_row[node];
+				const given = this.#equation_of[place];
+				const other = unknown_of[own];
+				if (this.#voltages[this.#zone_rows[given]] === 0 || this.#voltages[this.#zone_columns[other]] === 0) continue;
+				this.#equation_of[place] = own;
+				unknown_of[own] = place;
+				this.#equation_of[other] = given;
+				unknown_of[given] = other;
+			}
 		}
 	}
 
@@ -932,15 +986,25 @@ class Resting {
 		}
 	}
 
-	// A source between two nodes makes them one: its current and its own equation are taken out first.
+	/*
+		A source between two nodes makes them one: its current and its own equation are taken out first. So are the nodes inside a chip's transistors (roadmap step 9.9), each with its own equation: beside the 30 Ω that such a node hangs on,
+		what it answers to a gate is small, and the output behind it, which next to nothing may hold, would not look like an amplifier's.
+	*/
 	#amplifies(zone, { own, outside }) {
 		const from = this.#starts[zone];
 		const size = this.#starts[zone + 1] - from;
-		const block = own.slice();
-		const others = new Float64Array(size);
+		const answers = new Float64Array(size);
 		for (let index = 0; index < outside.length; index++) {
 			const at = this.#outside_starts[zone] + index;
-			if (this.#alone[this.#zone_of_column[this.#outside_columns[at]]] === 0) others[this.#place_of_row[this.#outside_rows[at]] - from] += Math.abs(outside[index]);
+			if (this.#alone[this.#zone_of_column[this.#outside_columns[at]]] === 0) answers[this.#place_of_row[this.#outside_rows[at]] - from] += Math.abs(outside[index]);
+		}
+		// Each unknown with its equation.
+		const block = new Float64Array(size * size);
+		const others = new Float64Array(size);
+		for (let row = 0; row < size; row++) {
+			const equation = this.#equation_of[from + row] - from;
+			block.set(own.subarray(equation * size, (equation + 1) * size), row * size);
+			others[row] = answers[equation];
 		}
 		const most = (row) => {
 			let sum = others[row];
@@ -949,9 +1013,10 @@ class Resting {
 			return sum > Resting.gain * Math.abs(block[row * size + row]);
 		};
 		for (let step = 0; step < size; step++) {
-			const of_source = this.#voltages[this.#zone_rows[from + step]] === 0;
+			const unknown = this.#zone_columns[from + step];
+			const of_source = this.#voltages[this.#zone_rows[this.#equation_of[from + step]]] === 0;
 			if (of_source && most(step)) return true;
-			if (!of_source && this.#voltages[this.#zone_columns[from + step]] === 1) continue;
+			if (!of_source && this.#voltages[unknown] === 1 && this.#inside[unknown] === 0) continue;
 			for (let row = 0; row < size; row++) {
 				const factor = block[row * size + step] / block[step * size + step];
 				if (row === step || factor === 0) continue;
@@ -960,8 +1025,10 @@ class Resting {
 				others[row] += Math.abs(factor) * others[step];
 			}
 		}
-		for (let row = 0; row < size; row++)
-			if (this.#voltages[this.#zone_rows[from + row]] === 1 && this.#voltages[this.#zone_columns[from + row]] === 1 && most(row)) return true;
+		for (let row = 0; row < size; row++) {
+			const unknown = this.#zone_columns[from + row];
+			if (this.#voltages[this.#zone_rows[this.#equation_of[from + row]]] === 1 && this.#voltages[unknown] === 1 && this.#inside[unknown] === 0 && most(row)) return true;
+		}
 		return false;
 	}
 

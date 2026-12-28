@@ -12,6 +12,14 @@
 	spSMALL_PIVOT, a warning; KLU refuses only an exact zero). solve does too when its caller allows small pivots: one is
 	real when it is more than small_pivot times the terms it is the sum of. In double precision, what is left of terms that
 	cancel is near 1e-16 of them, so such a pivot has at least six digits.
+	A circuit of a chip's transistors (roadmap step 9.9) has nodes that only hang on what leaks through one that is off,
+	1e-14 S in the cold, or on a GMIN that is set lower than SPICE's. With faint set (Engine.js) a pivot is therefore real at
+	every solve, however small, when it is more than rounding times its terms. KLU, ngspice's solver, would take what
+	rounding leaves as well.
+	Where such nets hang together by a channel of 10 mS, the last digit of that number alone is worth 1e-18 S, a thousandth of a GMIN of 1 fS, so they come out some millivolts off, and one step of refinement, which rounds as the solve does, doesn't
+	mend it. Where lost is given, what rounding took from each number of the equations (Terms.js, Engine's #load), the refinement works out what is left of them with twice the digits (take_away), and goes on until no unknown moves any more, refinements
+	times at most. The voltages are right to their last digit then, as long as the factors are right in their first ones (J. Demmel, Y. Hida, W. Kahan, X. S. Li, S. Mukherjee, E. J. Riedy, Error bounds from extra-precise iterative refinement, ACM
+	Transactions on Mathematical Software 32(2), 2006).
 
 	A solution can have numbers that are too large to be written: in a row of hundreds of gates that all stand near their thresholds, each amplifies the one before it. The equations count as without a solution then, unless most is set: each
 	unknown is held within ±most as it comes out, so that what is worked out from it stays a number, and held says so, as these numbers solve nothing. Newton-Raphson meets such equations on its way to an operating point, and only the
@@ -28,6 +36,44 @@ class Matrix {
 
 	static pivot_tolerance = 1e-13;
 	static small_pivot = 1e-10;
+	static rounding = 1e-15;
+	static refinements = 5;
+
+	// A number times this, and what is left of it, are the two halves of its digits (T. J. Dekker, A floating-point technique for extending the available precision, Numerische Mathematik 18, 1971).
+	static #halves = 2 ** 27 + 1;
+
+
+	/////////// APIs
+
+	// Whether a pivot below PIVTOL is taken (see the header): its magnitude, and those of its terms together; small and faint as solve goes by them.
+	static takes(pivot, terms, small, faint) {
+		return (small || faint) && pivot > (faint ? this.rounding : this.small_pivot) * terms;
+	}
+
+	// Takes entry times value from left[row], and what rounding takes from both goes to rest[row], so that the two together are as exact as if they had been worked out with twice the digits (T. Ogita, S. M. Rump, S. Oishi, Accurate sum and dot product,
+	// SIAM Journal on Scientific Computing 26(6), 2005, algorithm Dot2). lost: what rounding took from the entry.
+	static take_away(left, rest, row, entry, lost, value) {
+		const product = entry * value;
+		const entry_scaled = this.#halves * entry;
+		const entry_high = entry_scaled - (entry_scaled - entry);
+		const entry_low = entry - entry_high;
+		const value_scaled = this.#halves * value;
+		const value_high = value_scaled - (value_scaled - value);
+		const value_low = value - value_high;
+		const of_product = entry_low * value_low - (((product - entry_high * value_high) - entry_low * value_high) - entry_high * value_low);
+		const before = left[row];
+		const difference = before - product;
+		const taken = before - difference;
+		const of_difference = (before - (difference + taken)) + (taken - product);
+		rest[row] += of_difference - of_product - lost * value;
+		left[row] = difference;
+	}
+
+	// Whether a step of the refinement moved an unknown by more than its last digits, or those of a trillionth of a volt or an ampere where it is less.
+	static moves(x, correction) {
+		for (let row = 0; row < x.length; row++) if (Math.abs(correction[row]) > this.rounding * (Math.abs(x[row]) + 1e-12)) return true;
+		return false;
+	}
 
 
 	/////////////////////////// Object
@@ -45,11 +91,15 @@ class Matrix {
 	// How large an unknown may come out where it would be too large to be written (see the header), and whether the last solve held one there.
 	most = Infinity;
 	held = false;
+	// Whether every pivot that is more than what rounding leaves is taken, at every solve; and what rounding took from each number of sums, where the solution is refined with twice the digits, or null.
+	faint = false;
+	lost = null;
 
 	#lu = null;
 	#order = null;
 	#residual = null;
 	#correction = null;
+	#rest = null;
 
 
 	/////////// APIs
@@ -120,11 +170,14 @@ class Matrix {
 		if (singular !== null) return singular;
 		this.factors++;
 		this.#substitute(rhs, x);
-		// One step of iterative refinement: r = rhs - A x, then x += A^-1 r.
-		this.multiply(x, this.#residual);
-		for (let row = 0; row < this.size; row++) this.#residual[row] = rhs[row] - this.#residual[row];
-		this.#substitute(this.#residual, this.#correction);
-		for (let row = 0; row < this.size; row++) x[row] += this.#correction[row];
+		if (this.lost !== null) this.#refine(rhs, x);
+		else {
+			// One step of iterative refinement: r = rhs - A x, then x += A^-1 r.
+			this.multiply(x, this.#residual);
+			for (let row = 0; row < this.size; row++) this.#residual[row] = rhs[row] - this.#residual[row];
+			this.#substitute(this.#residual, this.#correction);
+			for (let row = 0; row < this.size; row++) x[row] += this.#correction[row];
+		}
 		for (let row = 0; row < this.size; row++)
 			if (!Number.isFinite(x[row])) return this.most === Infinity ? row : this.#hold(rhs, x);
 		return null;
@@ -146,11 +199,31 @@ class Matrix {
 
 	// The memory the matrix and its factors hold, in bytes.
 	get bytes() {
-		return this.sums.byteLength + this.#lu.byteLength + this.#order.byteLength + this.#residual.byteLength + this.#correction.byteLength;
+		let bytes = 0;
+		for (const array of [this.sums, this.lost, this.#lu, this.#order, this.#residual, this.#correction, this.#rest])
+			if (array) bytes += array.byteLength;
+		return bytes;
 	}
 
 
 	/////////// Helpers
+
+	// Refines a solution with twice the digits (see the header).
+	#refine(rhs, x) {
+		if (this.#rest === null) this.#rest = new Float64Array(this.size);
+		const residual = this.#residual;
+		for (let step = 0; step < Matrix.refinements; step++) {
+			residual.set(rhs);
+			for (let row = 0; row < this.size; row++) this.#rest[row] = this.lost[this.right + row];
+			for (let row = 0; row < this.size; row++)
+				for (let column = 0; column < this.size; column++) Matrix.take_away(residual, this.#rest, row, this.values[this.slot(row, column)], this.lost[this.slot(row, column)], x[column]);
+			for (let row = 0; row < this.size; row++) residual[row] += this.#rest[row];
+			this.#substitute(residual, this.#correction);
+			const moves = Matrix.moves(x, this.#correction);
+			for (let row = 0; row < this.size; row++) x[row] += this.#correction[row];
+			if (!moves) break;
+		}
+	}
 
 	// LU with partial pivoting into #lu, row order into #order. Returns null, or the column whose pivot is too small.
 	#factor(small) {
@@ -168,7 +241,7 @@ class Matrix {
 					best_value = value;
 				}
 			}
-			if (!(best_value >= Matrix.pivot_tolerance) && !(small && best_value > Matrix.small_pivot * this.#terms(best, column))) return column;
+			if (!(best_value >= Matrix.pivot_tolerance) && !Matrix.takes(best_value, this.#terms(best, column), small, this.faint)) return column;
 			if (best !== column) {
 				for (let k = 0; k < size; k++) {
 					const swap = lu[column * size + k];

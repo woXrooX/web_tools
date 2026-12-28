@@ -11,7 +11,8 @@
 	so it goes on as its model says. Damage is not part of the circuit's file: a circuit opens with new parts.
 
 	A limit that leaves its part's model (roadmap step 8.5; leaves in Parts.limits), as the flux at which a transformer's core saturates, damages nothing. The part goes on as its model says
-	too, but from then on a real one would not do the same, and the interface says so until the circuit starts again, or the part is another (left).
+	too, but from then on a real one would not do the same, and the interface says so until the circuit starts again, or the part is another (left). It tells the first way in which it did,
+	and beside it what tells of the run and not of the part (roadmap step 9.9; beside in Parts.limits), as the step by which it went over a moment without a solution.
 */
 class Damage {
 	/////////////////////////// Static
@@ -25,8 +26,9 @@ class Damage {
 	static #parts = new Map();
 	// What was passed while the circuit was paused at its operating point, in the same shape.
 	static #waiting = new Map();
-	// The parts that have left their models since the circuit started, in the same shape.
+	// The parts that have left their models since the circuit started, in the same shape; and what is told beside that.
 	static #left = new Map();
+	static #beside = new Map();
 
 
 	/////////// APIs
@@ -34,8 +36,7 @@ class Damage {
 	// Another circuit opened: nothing in it is damaged.
 	static clear() {
 		this.#parts = new Map();
-		this.#waiting = new Map();
-		this.#left = new Map();
+		this.reload();
 	}
 
 	/*
@@ -50,8 +51,9 @@ class Damage {
 			if (!limit) continue;
 			const entry = { identity: this.#identity(part), text: Parts.damage_text(limit, value, steady), time: steady ? null : time };
 			if (limit.leaves) {
-				if (this.#left.has(id)) continue;
-				this.#left.set(id, entry);
+				const told = limit.beside ? this.#beside : this.#left;
+				if (told.has(id)) continue;
+				told.set(id, entry);
 				changed = true;
 				continue;
 			}
@@ -79,12 +81,13 @@ class Damage {
 	static reload() {
 		this.#waiting = new Map();
 		this.#left = new Map();
+		this.#beside = new Map();
 	}
 
 	// After an edit: drops the parts that are gone or are another part now (see the header). Whether there were any: their ratings are then to be watched again.
 	static sync(compiled) {
 		let changed = false;
-		for (const list of [this.#parts, this.#waiting, this.#left]) {
+		for (const list of [this.#parts, this.#waiting, this.#left, this.#beside]) {
 			for (const [id, entry] of Array.from(list)) {
 				if (this.#same(compiled, id, entry)) continue;
 				list.delete(id);
@@ -116,12 +119,15 @@ class Damage {
 
 	// The parts that have left their models, in the order they did.
 	static left() {
-		return Array.from(this.#left.keys());
+		return Array.from(new Set([...this.#left.keys(), ...this.#beside.keys()]));
 	}
 
 	// How one did, and when; null for one that has not.
 	static left_text(id) {
-		return this.#told(this.#left.get(id));
+		const texts = [];
+		for (const list of [this.#left, this.#beside])
+			if (list.has(id)) texts.push(this.#told(list.get(id)));
+		return texts.join(' ') || null;
 	}
 
 

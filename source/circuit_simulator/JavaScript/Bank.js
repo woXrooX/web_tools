@@ -68,6 +68,11 @@ class Bank {
 		return this.#tangents;
 	}
 
+	// A device whose own numbers changed has no tangent any more.
+	forget(place) {
+		if (this.#tangents !== null) this.#tangents[this.#tangents.length / this.count * place] = NaN;
+	}
+
 	// Every array that a load writes into, for a solve beside a run (Engine.retrace).
 	get written() {
 		const arrays = Object.values(this.numbers).concat(Object.values(this.wholes));

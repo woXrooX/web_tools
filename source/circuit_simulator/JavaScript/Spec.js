@@ -89,7 +89,9 @@ class Spec {
 		transformer_78615: ["pin 1, the primary's end with the dot", "pin 2, the primary's centre tap", "pin 3, the primary's other end", "pin 4, the secondary's other end", "pin 5, the secondary's centre tap", "pin 6, the secondary's end with the dot"],
 		crystal_ab38t: ["end 1", "end 2"],
 		transmission_line: ["end 1", "the return of end 1", "end 2", "the return of end 2"],
-		coax_rg58: ["end 1 of the wire inside", "the shield at end 1", "end 2 of the wire inside", "the shield at end 2"]
+		coax_rg58: ["end 1 of the wire inside", "the shield at end 1", "end 2 of the wire inside", "the shield at end 2"],
+		nmos_sky130: ["the gate", "the drain", "the source", "the body, on ground or on the source"],
+		pmos_sky130: ["the gate", "the drain", "the source", "the body, on the supply or on the source"]
 	};
 
 	// Where a type's terminals are, for one whose number of them follows its values in too many ways to list (see #layout_lines).
@@ -103,6 +105,8 @@ class Spec {
 		pulse_voltage: "rise + width + fall must not be more than period. When they are, every value of the part takes its default.",
 		port: "slot is a whole number.",
 		function_generator: Spec.#generator_rule(Models.generators["33500B"]),
+		nmos_sky130: Spec.#chip_rule("nmos_sky130"),
+		pmos_sky130: Spec.#chip_rule("pmos_sky130"),
 		logic_clock: "each half of its period, by its duty cycle, is 1 ps or longer.",
 		logic_bus_input: "value and width are whole numbers, and value is below 2 to the power of width.",
 		bus_splitter: "each is smaller than width."
@@ -587,6 +591,7 @@ show(lab.set("R1", { resistance: chosen }));`;
 			"- `current_scale`: amperes, above 0, default " + this.#number(settings.current_scale) + ": current dots move |I| / current_scale grid squares a second.",
 			"- `temperature`: the circuit's temperature in °C, " + this.#number(Parts.temperatures.min) + " to " + this.#number(Parts.temperatures.max) + ", default " + this.#number(settings.temperature) + ", SPICE's: every part follows it, but one held at its own (see Values). Outside a part's datasheet range the tool warns.",
 			"- `shown`: which view opens, " + this.#codes(Circuit.views) + " (side by side where the screen is wide enough), default " + code(settings.shown) + '.',
+			"- `corner`: only with `nmos_sky130` or `pmos_sky130`: how their chip came out, " + this.#corners() + ". Leave it out for a typical one.",
 			"- `parasitics`: true or false, default " + settings.parasitics + ": whether a breadboard's contacts, rails and strips have their real resistance and capacitance (see Breadboards).",
 			"- `clock`: which net the user's run controls count as the circuit's clock. Leave it out where that net is named " + code("CLK") + ", or where one " + code("logic_clock") + " or a 555 timer drives the circuit: the tool finds these. Else " + code({ net: "PHI" }) + ", a net's name on the circuit's own grid, or " + code({ part: "X1", pin: 'Q' }) + ", the output of a clock, a timer or a pulse source, or of an instance of a block, with the name of its pin. " + code({ edge: "falling" }) + " counts its falls and not its rises, and `count`, 1 to " + this.#number(Clocks.most) + ", default " + this.#number(Clocks.count) + ", is how many clocks run at once.",
 			"- `debug`: what the debugger stops a run at, and shows besides the registers, flags, buses, instructions and trace that it finds by itself: " + code({ breakpoints: [{ text: "PC == 4 & STEP == 0" }, { text: "BUS is unknown", always: true }], watch: ["MEMORY.nWE"] }) + ". Give it only to a digital circuit that the user wants to debug: the debugger then opens with it. A breakpoint's `text` is a condition: a net's name, or that of a pin or a net in a block, as `MEMORY.nWE`, and numbers, with the operators that a behavior has. After a name there can also be `is unknown`, `is not driven` or `changes`, and after a memory's, as `MEMORY[14]`, `is written`. It is looked at as each clock comes, before that changes anything, and with `always` true at any moment; `off` true switches it off. `watch` lists the names of more nets and pins to show. At most " + Debugger.most + " of each, and " + Debugger.text_limit + " characters for a condition.",
@@ -617,7 +622,7 @@ show(lab.set("R1", { resistance: chosen }));`;
 			"- A run in time from the operating point, SPICE's `.tran`: " + code({ analysis: "run", time: { from: 0, to: 0.005, steps: 500 } }) + ": `from` and `to` in seconds, and `steps`, the least time points between them. The scope shows a circuit that runs anyway: this is for several runs, with an `outer`, or for one number of each, with `show`. Switches stay as the file has them.",
 			"- A spectrum, SPICE's `.four`: " + code({ analysis: "spectrum", fundamental: { part: "V2" }, settle: 0.01, periods: 5, harmonics: 20, window: "none", steps: 500, scale: "log" }) + " runs for `settle` seconds, then takes `periods` periods of V2 apart into sines, up to the 20th harmonic, and tells the total harmonic distortion. `fundamental`: a periodic source, or " + code({ frequency: 1000 }) + ", in Hz, for a circuit that swings by itself. `steps`: the least time points in a period. `window`: " + this.#windows() + "; the first is right wherever everything fits into the stretch in whole periods. `scale`: how the lines are drawn, " + code("log") + " or " + code("linear") + '.',
 			"- `outer` repeats each of these for every value of a second one, a curve for each. For the last four it takes any number of a part that changes what is simulated, a capacitance or a frequency too, and each step is a circuit of its own.",
-			"- Or `outer` draws the parts' values from their tolerances, Monte Carlo: " + code({ tolerances: true, runs: 200, seed: 1, spread: "uniform" }) + ": `runs`, 1 to " + Tolerances.limit + ", come after the circuit as it is drawn; the same `seed`, a whole number, gives the same runs; `spread`: " + this.#spreads() + ". Set the `tolerance` of each part that has one.",
+			"- Or `outer` draws the parts' values from their tolerances, Monte Carlo: " + code({ tolerances: true, runs: 200, seed: 1, spread: "uniform" }) + ": `runs`, 1 to " + Tolerances.limit + ", come after the circuit as it is drawn; the same `seed`, a whole number, gives the same runs; `spread`: " + this.#spreads() + ". Set the `tolerance` of each part that has one. The threshold of each `nmos_sky130` and `pmos_sky130` is drawn too, by what SkyWater's kit has for its size.",
 			"- `show`, beside an `outer`, draws one number of each step in place of the curves, against the value stepped, or as a histogram of the runs with tolerances: " + code({ trace: "P1", measure: "high_cutoff" }) + ", or, for one that is read at a place, " + code({ trace: "P1", measure: "magnitude_at", at: 1000 }) + ". `trace`: a probe's id, or " + code("current") + " for the curve tracer. `measure`:",
 			...this.#measure_lines(),
 			'',
@@ -1006,9 +1011,29 @@ show(lab.set("R1", { resistance: chosen }));`;
 		return "a file's `amplitude` and `offset` are what the generator shows at its `load`: what it makes into an open circuit is " + scale + " times them at `50_ohm` and them at `high_z`. As the 33500B, a triangle goes up to " + Units.format(generator.triangle_max, "hertz") + "; amplitude and offset, as the load setting reads them, stay within the voltage it makes into an open circuit, " + pp(generator.open_amplitude_min) + " to " + pp(generator.open_amplitude_max) + " and a peak of ±" + Units.format(generator.open_peak, "volt") + " (at the load setting `50_ohm` that is " + pp(generator.open_amplitude_min * half) + " to " + pp(generator.open_amplitude_max * half) + " and ±" + Units.format(generator.open_peak * half, "volt") + "); a pulse's width is at least its edge time, and the width and an edge fit in one period. When they do not, every value of the part takes its default.";
 	}
 
+	// A chip transistor's rule in words (roadmap step 9.9): the sizes that the kit has models for, by its kinds (ChipParts.js).
+	static #chip_rule(type) {
+		const kinds = [];
+		// The kit's own files have 9.079999999999999E-7 for 9.08E-7.
+		const size = (value) => this.#number(Number(value.toPrecision(6)));
+		for (const { value } of Parts.types[type].values[0].choices) {
+			const { shortest, longest, narrowest, widest } = Sky130.sizes(value);
+			kinds.push('`' + value + "`: `length` " + size(shortest) + " to " + size(longest) + ", `width` / `fingers` " + size(narrowest) + " to " + size(widest));
+		}
+		return "`fingers` and `parallel` are whole numbers, and there are models for these sizes only, in meters. " + kinds.join(". ") + ". When there is none, every value of the part takes its default.";
+	}
+
+	// The process corners that are not typical, in words.
+	static #corners() {
+		const texts = [];
+		for (const { value, label } of Sky130.corners)
+			if (value !== Sky130.typical) texts.push(JSON.stringify(value) + " (" + label + ')');
+		return texts.slice(0, -1).join(", ") + " or " + texts[texts.length - 1];
+	}
+
 	// A value field as the spec lists it: "`resistance`: in ohms (Ω), 0.001 to 1e12, default 1000."; a field with choices: "`shape`: one of "sine" (Sine), ..., default "sine"."
 	static #field_text(field) {
-		const named = '`' + field.key + '`' + (field.label.toLowerCase() === field.key ? '' : " (" + field.label.toLowerCase() + ')');
+		const named = '`' + field.key + '`' + (field.label.toLowerCase() === field.key ? '' : " (" + Curves.lower(field.label) + ')');
 		if (field.net) return named + ": text, a net's name, 1 to " + Parts.name_limit + " characters on one line, default `" + JSON.stringify(field.initial) + "`. " + field.hint;
 		if (field.loose) return named + ": text" + (field.lines ? " of many lines" : '') + ", at most " + (field.most || Parts.text_limit) + " characters, default `" + JSON.stringify(field.initial) + "`. " + field.hint;
 		if (field.text) return '`' + field.key + "`: text, an expression as SPICE's B source takes it, at most " + Parts.text_limit + " characters, default " + '`' + JSON.stringify(field.initial) + "`. It reads " + '`V(NAME)`, the voltage of the net a net label names, `V(A, B)`, `I(V1)`, the current into the first terminal of a DC, pulse or sine voltage source, an inductor or a switch, and `time`, in seconds; + - * / ^, comparisons, `a ? b : c`, `pi`, and ' + Object.keys(Expression.functions).map((name) => '`' + name + '`').join(", ") + ". SPICE's scale factors: 1k, 1meg, 1m.";
@@ -1020,7 +1045,7 @@ show(lab.set("R1", { resistance: chosen }));`;
 		}
 		const called = Units.name(field.unit);
 		const unit = called ? "in " + called + " (" + Units.symbols[field.unit] + ')' : field.suffix === '°' ? "in degrees (°)" : "a number";
-		let text = '`' + field.key + '`' + (field.label.toLowerCase() === field.key ? '' : " (" + field.label.toLowerCase() + ')') + ": " + unit + ", " + this.#number(field.min) + " to " + this.#number(field.max) + ", default " + this.#number(field.initial) + '.';
+		let text = '`' + field.key + '`' + (field.label.toLowerCase() === field.key ? '' : " (" + Curves.lower(field.label) + ')') + ": " + unit + ", " + this.#number(field.min) + " to " + this.#number(field.max) + ", default " + this.#number(field.initial) + '.';
 		if (field.series) text += " It may step through an E series: see `series` under Values.";
 		if (field.hint) text += ' ' + field.hint;
 		return text;

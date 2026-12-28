@@ -450,9 +450,9 @@ class Board extends Camera {
 		if (Parts.momentary(part)) anchor[1] = -1.75;
 		const point = this.at(Parts.place(part, anchor[0], anchor[1]));
 		const upright = part.rotation % 2 === 1;
-		const left = part.rotation === 1;
+		const left = definition.aside ? point.x > this.at(Parts.middle(part)).x : part.rotation === 1;
 		if (upright) point.x += left ? 6 : -6;
-		return this.lay_caption(part, point, upright ? (left ? "left" : "right") : "center", upright, Boolean(definition.display));
+		return this.lay_caption(part, point, upright || definition.aside ? (left ? "left" : "right") : "center", upright, Boolean(definition.display));
 	}
 
 	// A note's box on the board in grid units, { left, top, right, bottom }: its text as the board draws it, measured.

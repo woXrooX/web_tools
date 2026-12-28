@@ -236,8 +236,8 @@ class Analyses {
 		let points = 0;
 		for (const [index, step] of steps.list.entries()) {
 			const made = step.changes.length ? this.variant(document, compiled.path, step.changes) : { document: document, compiled: compiled };
-			const wrong = step.changes.length ? Topology.check(made.compiled.netlist).errors[0] : null;
-			const planned = wrong ? { problem: wrong.message } : kind.plan(made.document, made.compiled, own, at);
+			const wrong = this.#wrong(made.compiled, step.changes);
+			const planned = wrong ? { problem: wrong } : kind.plan(made.document, made.compiled, own, at);
 			if (planned.problem) {
 				// What stops the first step and the circuit as drawn alike is the setup, and it stops every step: it is told now, not after a circuit has been made for each.
 				if (steps.list.length === 1 || (index === 0 && kind.plan(document, compiled, own, at).problem === planned.problem)) return { problem: planned.problem };
@@ -399,6 +399,19 @@ class Analyses {
 		return drawn;
 	}
 
+	// Why the circuit that a step's changes make cannot be solved, or null: a value that does not go with the others of its part (valid in Parts.types), or what the circuit lacks.
+	static #wrong(compiled, changes) {
+		if (!changes.length) return null;
+		for (const { part } of changes) {
+			const changed = compiled.whole.simulated.get(part);
+			const { valid } = changed ? Parts.types[changed.type] : {};
+			const unfit = valid ? valid(changed.values) : null;
+			if (unfit) return part + ": " + unfit;
+		}
+		const [error] = Topology.check(compiled.netlist).errors;
+		return error ? error.message : null;
+	}
+
 	// Whether any run has other values than the circuit as drawn.
 	static #varied(steps) {
 		for (const { changes } of steps)
@@ -439,15 +452,22 @@ class Analyses {
 			spreads.push([spread.value, spread.label]);
 			if (spread.value === outer.spread) info = spread.info;
 		}
-		const parts = [];
-		for (const { part, percent } of Tolerances.parts(compiled)) parts.push(part + " ±" + Units.format(percent, "percent"));
+		const [parts, thresholds] = [[], []];
+		for (const { part, percent, deviation } of Tolerances.parts(compiled))
+			if (deviation === null) parts.push(part + " ±" + Units.format(percent, "percent"));
+			else thresholds.push(part + ' ' + Units.format(deviation, "volt", 3));
 		const count = 8;
-		const text = parts.length ? parts.slice(0, count).join(", ") + (parts.length > count ? " and " + (parts.length - count) + " more" : '') + ". A part's tolerance is in its panel." : "No part has a tolerance: a resistor's, a capacitor's or an inductor's is in its panel.";
+		const listed = (list) => list.slice(0, count).join(", ") + (list.length > count ? " and " + (list.length - count) + " more" : '');
+		const told = [];
+		if (parts.length) told.push(listed(parts) + ". A part's tolerance is in its panel.");
+		if (thresholds.length) told.push("Thresholds, one standard deviation each: " + listed(thresholds) + ". They lie on a bell curve whatever is picked below, as SkyWater's kit has it.");
+		if (!told.length) told.push("No part has a tolerance: a resistor's, a capacitor's or an inductor's is in its panel.");
+		if (ChipParts.count(compiled) > thresholds.length) told.push("The transistors in a SPICE netlist keep their thresholds.");
 		const number = (key, label, accept, range, about) => ({ type: "number", key: "outer." + key, label: label, unit: "count", value: outer[key], accept: accept, range: range, info: about, set: (value) => {
 			outer[key] = value;
 		} });
 		return [
-			{ type: "note", key: "outer.parts", text: text },
+			{ type: "note", key: "outer.parts", text: told.join(' ') },
 			number("runs", "Runs", (value) => Number.isInteger(value) && value >= 1 && value <= Tolerances.limit, "a whole number, 1 to " + Tolerances.limit, null),
 			{ type: "select", key: "outer.spread", label: "Values lie", options: spreads, value: outer.spread, structure: true, info: info, set: (value) => {
 				outer.spread = value;

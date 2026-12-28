@@ -23,13 +23,13 @@ class Explanation {
 	/////////// Variables
 
 	// Elements of a part that are named first, as they say most of what it does; and those that add nothing by themselves.
-	static #first = ["mosfet", "bjt", "diode", "coil", "winding", "half_bridge", "behavioral", "controlled", "line", "inductor", "capacitor", "source"];
-	static #silent = new Set(["mutual", "timing", "field"]);
+	static #first = ["bsim4", "mosfet", "bjt", "diode", "coil", "winding", "half_bridge", "behavioral", "controlled", "line", "inductor", "capacitor", "source"];
+	static #silent = new Set(["mutual", "timing", "field", "body"]);
 
 	// Each kind of element in a word or two, where a part has several.
 	static #kinds = {
 		resistor: "resistor", track: "resistance", capacitor: "capacitor", inductor: "inductor", source: "source", supply: "supply", switch: "switch", contact: "contact", coil: "coil", hold: "start", diode: "diode", controlled: "controlled source", behavioral: "source with an expression",
-		bjt: "transistor", mosfet: "MOSFET", winding: "winding", rotor: "rotor", line: "transmission line", driver_input: "input", half_bridge: "output", logic_input: "input", logic_output: "output"
+		bjt: "transistor", mosfet: "MOSFET", bsim4: "MOSFET", winding: "winding", rotor: "rotor", line: "transmission line", driver_input: "input", half_bridge: "output", logic_input: "input", logic_output: "output"
 	};
 
 	// What the solver follows of each kind from one iteration to the next: numbers of what it works with (SolveNotes.js), each with its symbol and unit. A kind that is not here has straight laws, and there the unknowns say it all.
@@ -37,6 +37,7 @@ class Explanation {
 		diode: [["V_{J}", "voltage", "volt"], ['I', "current", "ampere"], ['G', "conductance", "siemens"]],
 		bjt: [["V_{BE}", "vbe", "volt"], ["V_{BC}", "vbc", "volt"], ["I_{C}", "collector", "ampere"], ["I_{B}", "base", "ampere"], ["g_{m}", "gm", "siemens"]],
 		mosfet: [["V_{GS}", "vgs", "volt"], ["V_{DS}", "vds", "volt"], ["I_{D}", "channel", "ampere"], ["g_{m}", "gm", "siemens"], ["g_{DS}", "gds", "siemens"]],
+		bsim4: [["V_{GS}", "vgs", "volt"], ["V_{DS}", "vds", "volt"], ["I_{D}", "channel", "ampere"], ["g_{m}", "gm", "siemens"], ["g_{DS}", "gds", "siemens"]],
 		behavioral: [["value", "value", null]],
 		winding: [['I', "current", "ampere"], ['E', "back", "volt"]],
 		rotor: [["kω", "speed", "volt"], ["T / k", "torque", "ampere"]],
@@ -507,7 +508,7 @@ class Explanation {
 	// How a part took what the solve before had for it: a curve its voltages, a supply its limits.
 	static #taken({ working, held, open }, kind) {
 		if (kind === "supply") return open ? "changes over" : "stays so";
-		if (working.asked === null) return kind === "mosfet" ? "starts at its threshold" : "starts at its knee";
+		if (working.asked === null) return kind === "mosfet" || kind === "bsim4" ? "starts at its threshold" : "starts at its knee";
 		if (held) {
 			const asked = kind === "diode" ? [["V_{J}", working.asked, working.voltage]] : kind === "bjt" ? [["V_{BE}", working.asked[0], working.vbe], ["V_{BC}", working.asked[1], working.vbc]] : [["V_{GS}", working.asked.vgs, working.vgs], ["V_{DS}", working.asked.vds, working.vds]];
 			for (const [symbol, wanted, value] of asked)
@@ -610,6 +611,7 @@ class Explanation {
 		if (kind === "behavioral") return this.#behavioral(working, across, through, names);
 		if (kind === "bjt") return this.#bjt(working);
 		if (kind === "mosfet") return this.#mosfet(working);
+		if (kind === "bsim4") return this.#chip_transistor(working, reading);
 		if (kind === "winding") return this.#winding(working, across, through, answer);
 		if (kind === "rotor") return this.#rotor(working, answer);
 		if (kind === "line") return {
@@ -808,6 +810,34 @@ class Explanation {
 		return {
 			state: told[0], text: told[1] + (type === "pmos" ? " It is a P-channel: every voltage and current here is counted the other way round." : '') + (reversed ? " Its drain and source have changed places, as the current goes backwards." : ''),
 			laws: told[2], rows: rows
+		};
+	}
+
+	/*
+		A transistor inside a chip (Bsim4Model.js). BSIM4 has one law for all of its regions, and what it has in its middle is shown whole, G; what it multiplies that with, a dozen corrections, is one number, F.
+	*/
+	static #chip_transistor({ state, type, reversed, gate, across, bulk, threshold, overdrive, ideality, thermal, driven, saturation, counted, fastest, thinning, beta, conductance, rest, channel, gm, gds, gmbs }, reading) {
+		const row = this.#row;
+		const carriers = type === "PMOS" ? "holes" : "electrons";
+		const told = {
+			below: ["Its gate is below its threshold.", "There is no channel between its drain and its source. But some " + carriers + " still have the energy to get across, so it is never quite off: each S less at its gate leaves a tenth of the current. A chip has millions of transistors, and what they leak together adds up."],
+			linear: ["It is on, in its linear region.", "Its gate is above its threshold, and its drain-source voltage is less than V_{DSAT}. Its channel is open from end to end: it is a resistance that the gate sets."],
+			saturated: ["It is on, and saturated.", "Its gate is above its threshold, and its drain-source voltage is more than V_{DSAT}. From there on its current hardly follows its drain's voltage, and the gate sets it: its channel ends before the drain, or, in a short one, its " + carriers + " already go as fast as they can."]
+		}[state];
+		const rows = [
+			row("V_{GS}", "voltage from gate to source, behind the resistance of its source", gate, "volt"), row("V_{TH}", "its threshold, at the voltages of its body and its drain", threshold, "volt"), row("V_{GS} − V_{TH}", "what the gate has above it, less what drops in the gate itself, 0.1 mV at most", overdrive, "volt"), row("V_{T}", "the thermal voltage, k · T / q", thermal, "volt")
+		];
+		if (state === "below") rows.push(row('n', "how much of its gate's voltage counts: 1 of n, the body has the rest", ideality, "ratio"), row('S', "what its gate needs for ten times the current, ln 10 · n · V_{T}", Math.LN10 * ideality * thermal, "volt"));
+		rows.push(
+			row("V_{GT}", "what counts of V_{GS} − V_{TH}: below the threshold it fades out and is never 0", driven, "volt"), row("V_{DS}", "voltage from drain to source, between their resistances", across, "volt"), row("V_{DSAT}", "where its current saturates", saturation, "volt"),
+			row("V_{X}", "what counts of V_{DS}: V_{DSAT} at most", counted, "volt"), row("V_{C}", "the voltage along its channel at which its " + carriers + " reach their top speed, E_{SAT} · L", fastest, "volt"), row('A', "how much more its channel thins out towards the drain by its body, 1 for not at all", thinning, "ratio"),
+			row('β', "how well its channel conducts, for its width and length", beta, "ampere_per_volt_squared"), row('G', "the conductance of its channel", conductance, "siemens"), row('F', "all that BSIM4 corrects that by: the resistance of its ends, and the drain's pull on a short channel", rest, "ratio"),
+			row("I_{D}", "current through its channel", channel, "ampere"), row("g_{m}", "how that follows V_{GS}", gm, "siemens"), row("g_{DS}", "how that follows V_{DS}", gds, "siemens"), row("V_{BS}", "voltage from its body to its source", bulk, "volt"), row("g_{MB}", "how I_{D} follows V_{BS}", gmbs, "siemens"),
+			row("I_{G}", "current into its gate, which charges it", reading.second, "ampere")
+		);
+		return {
+			state: told[0], text: told[1] + (type === "PMOS" ? " It is a P-channel: every voltage and current here but I_{G} is counted the other way round." : '') + (reversed ? " Its drain and source have changed places, as the current goes backwards." : ''),
+			laws: ["G = β · V_{GT} · (1 − A · V_{X} / (2 · (V_{GT} + 2 · V_{T}))) / (1 + V_{X} / V_{C})", "I_{D} = F · G · V_{X}"], rows: rows
 		};
 	}
 

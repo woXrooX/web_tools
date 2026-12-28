@@ -91,7 +91,19 @@ function tests(lookup) {
 				reads("4u7", "henry", "4.7e-6"),
 				reads("1k5", "hertz", "1.5e3"),
 				reads("2u2", "second", "2.2e-6"),
-				reads("-2m5", "volt", "-2.5e-3")
+				reads("-2m5", "volt", "-2.5e-3"),
+				// The last m of a length is the unit's, by itself too (roadmap step 9.9).
+				reads("30 m", "meter", "30"),
+				reads("30m", "meter", "30"),
+				reads("0.5 meters", "meter", "0.5"),
+				reads("2 km", "meter", "2e3"),
+				reads("50 cm", "meter", "50e-2"),
+				reads("5 mm", "meter", "5e-3"),
+				reads("1 µm", "meter", "1e-6"),
+				reads("0.42um", "meter", "0.42e-6"),
+				reads("150 nm", "meter", "150e-9"),
+				reads("150n", "meter", "150e-9"),
+				reads("4µ7", "meter", "4.7e-6")
 			]
 		},
 		{
@@ -178,6 +190,9 @@ function tests(lookup) {
 				cautions("1M", "farad", 1e6, "M is mega"),
 				cautions("4P7", "farad", 4.7e15, "P is the SI prefix peta"),
 				refuses("4N7", "farad", "“N” is not an SI prefix or a code letter."),
+				refuses("1m5", "meter", "m cannot stand in a length's decimal point's place, where it could be milli's or the meter's: write 1.5 m or 1.5 mm."),
+				refuses("5 cm", "volt", "“cm” is not an SI prefix."),
+				refuses("5 mm", "volt", "m is not this value's unit: this value is in volts (V)."),
 				cautions("4r7", "ohm", 4.7e-27, "r is the SI prefix ronto (10⁻²⁷); the RKM code writes ohms with R"),
 				cautions("47R", "volt", 4.7e28, "R is the SI prefix ronna"),
 				check("“1M” in ohms: mega, no caution", units.read("1M", "ohm").caution === null && units.read("1M", "ohm").value === 1e6, String(units.read("1M", "ohm").caution), "null")
@@ -190,7 +205,7 @@ function tests(lookup) {
 			about: "Units.exact writes the shortest decimal that is the double (JavaScript's String) with an SI prefix, so a value field shows exactly what is simulated. Listed values, then a seeded fuzz (xorshift32, seed 20261210) of 10,000 values from 1 fF to 1 TΩ on a log scale and 10,000 doubles from random bits: each reads back bit for bit, with as many significant digits as String gives.",
 			run: () => {
 				const random = xorshift(20261210);
-				const text_units = ["ohm", "farad", "henry", "volt", "second", "hertz", "none"];
+				const text_units = ["ohm", "farad", "henry", "volt", "second", "hertz", "none", "meter"];
 				const failed = [];
 				const longer = [];
 				const words = new Float64Array(1);

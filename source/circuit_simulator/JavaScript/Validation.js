@@ -12,7 +12,7 @@
 	(Motors.js, Drivers.js) against the numbers of their datasheets that their models are not made from.
 	- solver: the sparse LU (Sparse.js), which the engine solves with, against the dense LU (Matrix.js), the reference:
 	every run of the engine the other tests here make with the trapezoidal rule but the timer's (its latch turns round-off into other steps), and seeded random matrices; and the orderings it rests on.
-	The tests of roadmap phase 8, small signals, spectra, noise, coupled inductors, crystals, transmission lines and Gear integration, are AnalysisTest.js's, with their own tolerances in its header.
+	The tests of roadmap phase 8, small signals, spectra, noise, coupled inductors, crystals, transmission lines and Gear integration, are AnalysisTest.js's, with their own tolerances in its header, and those of a chip's transistors (step 9.9) ChipTest.js's.
 
 	Tolerances, each stated with its test:
 	- DC closed form and DC reference: 1e-6 of the value plus VNTOL (or ABSTOL). Newton-Raphson converges far beyond RELTOL, so a model or stamp error of a millionth shows here. ngspice prints 12 digits here.
@@ -177,16 +177,18 @@ class Validation {
 		{ id: "switch_charge", group: "Switch level", title: "Charge shared through a switch", about: "Two capacitors of 10 nF to 100 nF, one at 5 V and one at 0 V, joined by a transmission gate, come to V C1 / (C1 + C2). That voltage must be in the range that the switch level has for it, and the range at most 0.6 V wide: how much charge the transistors themselves push into it is not known better." },
 		{ id: "switch_unknown", group: "Switch level", title: "What an unknown gate makes unknown", about: "R. E. Bryant's four examples (A Switch-Level Model and Simulator for MOS Digital Systems, Caltech 5065:TR:83, 1983, figures 5-1 and 5-2) and gates of the library: an unknown input leaves known what does not depend on it, as a multiplexer's output between two equal inputs." },
 		{ id: "dc_methods", group: "Solver", title: "Gmin and source stepping", about: "The LED circuit solved by each DC fallback alone must give the Newton-Raphson answer." },
-		{ id: "long_rows", group: "Solver", title: "Hundreds of gates in a row", about: "The operating point of 1,000 inverters, each fed by the one before it. Where they all stand at their thresholds each amplifies the one before, and the numbers of the solution grow too large to be written: they are held at a size that can be, and the next iteration goes on from there. 400 inverters of a BS170 and a BS250 turn over one after the other, one in each iteration, more than any step of ngspice's methods may take: the solver goes on while ever fewer of them move. Every output must be at 5 V or at 0 V but for what leaks there. 200 linear amplifiers of gain 100 have a true solution of 1e400 V, and no operating point." },
+		{ id: "long_rows", group: "Solver", title: "Hundreds of gates in a row", about: "The operating point of 1,000 inverters, each fed by the one before it. Where they all stand at their thresholds each amplifies the one before, and the numbers of the solution grow too large to be written: they are held at a size that can be, and the next iteration goes on from there. 400 inverters of a BS170 and a BS250 turn over one after the other, one in each iteration, more than any step of ngspice's methods may take: the solver goes on while ever fewer of them move. Every output must be at 5 V or at 0 V but for what leaks there. So it must be with 300 behind a comparator that flips late, when all of them have come to rest: the change runs down the row, one inverter in each iteration, and the solver goes on while it gets anywhere (roadmap step 9.9). 200 linear amplifiers of gain 100 have a true solution of 1e400 V, and no operating point." },
+		{ id: "long_rings", group: "Solver", title: "Long rings of amplifiers", about: "5 to 301 amplifiers in a ring, each a current source with 1 kΩ to 5 V, have one operating point: 5 V / (1 + gain) at every output. With pivots a thousandth as large as their column's largest candidate, as SPICE's PIVREL allows, the numbers of the factors grow by the gain from each amplifier to the next, and the rounding errors with them: 25 of gain 30 would come out at voltages that have nothing to do with the circuit. The solver sees them grow and takes the largest pivots there. The same while it runs, where a gain that grows from 0.05 to 30 meets pivots that were good before (roadmap step 9.9)." },
+		{ id: "femtoamperes", group: "Solver", title: "Nets that femtoamperes hold", about: "2 to 40 nets joined by resistors of 3 Ω to 10 kΩ, one of them a current source that follows the voltage across it, with 500 TΩ to 5 V at one end and 1 PΩ to ground at the other: a divider, so all of them are at 3.33 V. Only 3 fS hold them there, and the last digit of a 3 Ω resistor's conductance is 2 % of that. With GMIN set to 1 fS, as in a chip's circuits, the sums of the equations keep what rounding takes from them, and the solution is refined with twice the digits, so every net comes out to its last digit, with the sparse and with the dense LU; without that they are up to 3 mV off (roadmap step 9.9)." },
 		{ id: "breakpoints", group: "Solver", title: "Edges that meet but for rounding", about: "Two pulse sources of periods 10 µs and 20 µs, whose edges fall together at 30.01 µs but for the last bit of their sums: the solver takes them as one breakpoint, and runs on." },
 		{ id: "close_moments", group: "Solver", gear: "closed_form", title: "Moments femtoseconds apart", about: "3 V to 12 V across 10 kΩ and a 1N4001 that blocks, and two moments 20 fs, 3 fs or 1 fs apart that the solver must land on, as where two outputs change almost at once. In steps that short the last digit of the diode's charge is more current than ABSTOL, so the current never agrees with the one before. The solver sees that every equation holds to its last digits, and goes on. Nothing happens in this circuit, so every voltage stays as it was." },
 		{ id: "ringing", group: "Solver", gear: "closed_form", title: "An edge that no breakpoint ends", about: "1 mA charges 5 pF until a diode to 3 V takes it over. No breakpoint marks that moment, and after it the steps grow far past the circuit's time constants, where the trapezoidal rule would keep a false current of a quarter of a milliampere in the capacitor, of the other sign with every step. The solver sees it and takes a backward Euler step: from 1 µs on the diode has all of the current that the 1 MΩ leaves. The same beside an inductor with 1 V across it." },
 		{ id: "structure", group: "Solver", title: "Circuits with no solution", about: "No ground, a node with no DC path, a loop of voltage sources, a loop of inductors, a source shorted by a closed switch, by a potentiometer at the end of its travel or by an ideal ammeter, and two risky switches. A short that a battery's own resistance or a bench supply's limit holds runs, with a warning that names its current; a generator's output resistance across a source is none." },
 		{ id: "sparse_dense", group: "Solver", title: "Sparse LU against dense LU", about: "Every run of the engine that the tests above make with the trapezoidal rule but the timer's, whose latch turns round-off into other steps, once with the sparse LU the engine uses and once with the dense LU: the same counts and time points, and every voltage and current agreeing to nine significant digits." },
 		{ id: "sparse_matrices", group: "Solver", title: "Sparse LU on random and singular matrices", about: "Seeded random matrices (xorshift32, seed 20261202) of 1 to 30 unknowns, with symmetric and unsymmetric patterns, missing diagonal entries and values over six decades: sparse and dense solutions agree within the bound of round-off, also when new values reuse the pivots. A pivot that becomes too small is chosen again. Singular matrices and circuits are reported." },
-		{ id: "small_pivots", group: "Solver", title: "Small pivots that are real", about: "Two equations whose second pivot is 1e-14, less than PIVTOL, as gains in a circuit make: an operating point's first equations refuse it, and every other solve takes it, with the solution to 12 digits. Two that are one, of which only rounding is left, 1e-29, are refused both ways. Sparse and dense LU." },
+		{ id: "small_pivots", group: "Solver", title: "Small pivots that are real", about: "Two equations whose second pivot is 1e-14, less than PIVTOL, as gains in a circuit make: an operating point's first equations refuse it, and every other solve takes it, with the solution to 12 digits. Two that are one, of which only rounding is left, 1e-29, are refused both ways. With GMIN set to 1 fS, as in a chip's circuits, the first equations take 1e-14 too, and still refuse what rounding leaves, here 4e-16 of 4. Sparse and dense LU." },
 		{ id: "orderings", group: "Solver", title: "Block triangular form and minimum degree", about: "A driven RC ladder splits into three blocks and factors with no fill-in, as does a star of 400 branches from one node; a 20 by 20 grid fills in less than its band; random patterns give block upper triangular forms and orderings that are permutations." }
-	].concat(AnalysisTest.tests);
+	].concat(AnalysisTest.tests, ChipTest.tests);
 
 	/*
 		How a test's runs integrate (Engine.js; roadmap step 8.7): options, the engine's; pace, what its largest step is multiplied by; reference, what follows a reference's name; about, what the test says of it.
@@ -752,16 +754,80 @@ class Validation {
 		},
 		long_rows: () => {
 			const checks = [];
-			for (const [name, count, transistors] of [["1,000 inverters", 1000, null], ["400 of BS170 and BS250", 400, [Models.mosfets.BS250, Models.mosfets.BS170]]]) {
-				const engine = this.#operating_point(this.#netlists.inverters(count, transistors));
+			const parts = [Models.mosfets.BS250, Models.mosfets.BS170];
+			for (const [name, count, transistors, high] of [["1,000 inverters", 1000, null, 0], ["400 of BS170 and BS250", 400, parts, 0], ["300 behind a comparator that flips late", 300, parts, 1]]) {
+				const engine = this.#operating_point(this.#netlists.inverters(count, transistors, high === 1));
 				let worst = 0;
-				for (let index = 0; index < count; index++) worst = Math.max(worst, Math.abs(engine.voltage(index + 2) - (index % 2 ? 0 : 5)));
+				for (let index = 0; index < count; index++) worst = Math.max(worst, Math.abs(engine.voltage(index + 2) - (index % 2 === high ? 5 : 0)));
 				checks.push(this.#at_most(name + ": furthest output from 5 V or 0 V", worst, 1e-6, "volt"));
 			}
 			const elements = [{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: 1 } }];
 			for (let index = 0; index < 200; index++) elements.push({ id: 'E' + index, kind: "controlled", output: "voltage", input: "voltage", gain: 100, nodes: [index + 2, 0, index + 1, 0] }, { id: 'R' + index, kind: "resistor", nodes: [index + 2, 0], resistance: 1000 });
 			const { ok } = new Engine({ node_count: 202, elements: elements }).operating_point();
 			checks.push({ label: "200 amplifiers of gain 100", value: ok ? "a solution" : "none found", limit: "none found", unit: "none", passed: !ok });
+			return checks;
+		},
+		long_rings: () => {
+			const checks = [];
+			const ring = (count, gain) => {
+				const elements = [{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: 5 } }];
+				for (let index = 0; index < count; index++) {
+					const [output, input] = [index + 2, (index + count - 1) % count + 2];
+					elements.push({ id: 'G' + index, kind: "controlled", output: "current", input: "voltage", gain: gain / 1000, nodes: [output, 0, input, 0] }, { id: 'R' + index, kind: "resistor", nodes: [1, output], resistance: 1000 });
+				}
+				return { node_count: count + 2, elements: elements };
+			};
+			const check = (label, engine, count, gain) => {
+				let worst = 0;
+				for (let index = 0; index < count; index++) worst = Math.max(worst, Math.abs(engine.voltage(index + 2) * (1 + gain) / 5 - 1));
+				checks.push(this.#at_most(label + ": furthest output from 5 V / " + (1 + gain) + ", relative", worst, 1e-12, "none"));
+			};
+			for (const gain of [2, 5, 30, 200])
+				for (const count of [5, 25, 101, 301]) check(count + " of gain " + gain, this.#operating_point(ring(count, gain)), count, gain);
+			const engine = this.#operating_point(ring(101, 0.05));
+			engine.start_transient(1e-6);
+			engine.advance(1e-5);
+			const changes = [];
+			for (let index = 0; index < 101; index++) changes.push({ id: 'G' + index, values: { gain: 0.03 } });
+			engine.set_values(changes);
+			engine.advance(2e-5);
+			check("101 whose gain grows to 30 while it runs", engine, 101, 30);
+			// Pivots that are used again and pass PIVREL's test, while the numbers grow by them: three equations, few enough to keep their order, and a lower limit.
+			const { growth } = Sparse;
+			Sparse.growth = 1e4;
+			const sparse = new Sparse(3, [0, 1, 1, 2, 2, 0], [0, 0, 1, 1, 2, 2]);
+			const solution = new Float64Array(3);
+			for (const gain of [0.1, 500]) {
+				sparse.clear();
+				for (let row = 0; row < 3; row++) {
+					sparse.add(row, row, 1);
+					sparse.add(row, (row + 2) % 3, gain);
+				}
+				sparse.solve(Float64Array.of(1, 1, 1), solution);
+			}
+			Sparse.growth = growth;
+			checks.push({ label: "Pivots used again by which numbers grow: factorizations", value: String(sparse.factors), limit: '2', unit: "none", passed: sparse.factors === 2 });
+			checks.push(this.#at_most("Pivots used again by which numbers grow: error, relative", Math.max(Math.abs(501 * solution[0] - 1), Math.abs(501 * solution[1] - 1), Math.abs(501 * solution[2] - 1)), 1e-12, "none"));
+			return checks;
+		},
+		femtoamperes: () => {
+			const checks = [];
+			for (const solver of ["sparse", "dense"])
+				for (const resistance of [3, 10, 70, 1e4]) {
+					let worst = 0;
+					for (const nets of [2, 3, 10, 40]) {
+						const elements = [{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: 5 } }, { id: "R1", kind: "resistor", nodes: [1, 2], resistance: 5e14 }];
+						elements.push(this.#behavioral("B1", "current", [2, 3], "V(2, 3) / " + resistance));
+						for (let net = 3; net <= nets; net++) elements.push({ id: 'R' + net, kind: "resistor", nodes: [net, net + 1], resistance: resistance });
+						elements.push({ id: 'R' + (nets + 1), kind: "resistor", nodes: [nets + 1, 0], resistance: 1e15 });
+						const engine = this.#operating_point({ node_count: nets + 2, elements: elements }, { gmin: 1e-15, solver: solver });
+						for (let net = 0; net < nets; net++) {
+							const expected = 5 * (1e15 + (nets - 1 - net) * resistance) / (1.5e15 + (nets - 1) * resistance);
+							worst = Math.max(worst, Math.abs(engine.voltage(net + 2) / expected - 1));
+						}
+					}
+					checks.push(this.#at_most("2 to 40 nets " + this.format(resistance, "ohm") + " apart, " + solver + " LU: furthest from the divider's voltage, relative", worst, 1e-14, "none"));
+				}
 			return checks;
 		},
 		contact_bounce: () => {
@@ -994,9 +1060,11 @@ class Validation {
 			// By columns. The first: 1.1e-13 - 1e-16 * 1000 = 1e-14, and x = (1, 1). In the second, one row is 7e-13 times the other.
 			const real = [1, 1e-16, 1000, 1.1e-13];
 			const equal = [0.1, 7e-14, 0.3, 2.1e-13];
+			const rounded = [0.1, 0.7, 0.3, 2.1];
 			for (const [name, make] of [["Sparse", () => new Sparse(2, [0, 1, 0, 1], [0, 0, 1, 1])], ["Dense", () => new Matrix(2)]]) {
-				const solve = (values, rhs, small) => {
+				const solve = (values, rhs, small, faint = false) => {
 					const matrix = make();
+					matrix.faint = faint;
 					for (const [index, value] of values.entries()) matrix.add(index % 2, Math.floor(index / 2), value);
 					const x = new Float64Array(2);
 					const refused = matrix.solve(Float64Array.from(rhs), x, small);
@@ -1005,14 +1073,18 @@ class Validation {
 				const strict = solve(real, [1001, 1.101e-13], false);
 				const lenient = solve(real, [1001, 1.101e-13], true);
 				const same = solve(equal, [equal[0] + equal[2], equal[1] + equal[3]], true);
+				const low = solve(real, [1001, 1.101e-13], false, true);
+				const nothing = solve(rounded, [rounded[0] + rounded[2], rounded[1] + rounded[3]], false, true);
 				const told = (result) => result.refused === null ? "solved" : "unknown " + result.refused + " refused";
 				checks.push(
 					{ label: name + ": the first equations", value: told(strict), limit: "unknown 1 refused", unit: "none", passed: strict.refused === 1 },
 					{ label: name + ": any other solve, error", value: lenient.error === null ? "refused" : lenient.error, limit: 1e-12, unit: "none", passed: lenient.error !== null && lenient.error <= 1e-12 },
-					{ label: name + ": two equal equations", value: told(same), limit: "unknown 1 refused", unit: "none", passed: same.refused === 1 }
+					{ label: name + ": two equal equations", value: told(same), limit: "unknown 1 refused", unit: "none", passed: same.refused === 1 },
+					{ label: name + ": the first equations with GMIN at 1 fS, error", value: low.error === null ? "refused" : low.error, limit: 1e-12, unit: "none", passed: low.error !== null && low.error <= 1e-12 },
+					{ label: name + ": two equal equations with GMIN at 1 fS", value: told(nothing), limit: "unknown 1 refused", unit: "none", passed: nothing.refused === 1 }
 				);
 			}
-			checks.push({ label: "What rounding leaves of the second's pivot", value: String(equal[3] - equal[1] / equal[0] * equal[2]), limit: "not 0", unit: "none", passed: equal[3] - equal[1] / equal[0] * equal[2] !== 0 });
+			for (const [name, [a, b, c, d]] of [["the second's", equal], ["the third's", rounded]]) checks.push({ label: "What rounding leaves of " + name + " pivot", value: String(d - b / a * c), limit: "not 0", unit: "none", passed: d - b / a * c !== 0 });
 			return checks;
 		},
 		structure: () => {
@@ -1622,18 +1694,21 @@ class Validation {
 		},
 		/*
 			A row of CMOS inverters at 5 V, the input of the first on ground and every other one's on the output before it, node 2 and up. transistors: the cards of the P-channel and the N-channel one in Models.js, or null for two that are alike.
+			compared: the first one's input on a comparator instead, which gives 5 V where half the supply, behind 50 kΩ, is over 2 V: in gmin stepping that is so only once next to nothing goes from each node to ground.
 		*/
-		inverters: (count, transistors) => {
+		inverters: (count, transistors, compared = false) => {
+			const [half, head] = [count + 2, count + 3];
 			const elements = [{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: 5 } }];
 			for (let index = 0; index < count; index++) {
-				const [input, output] = [index ? index + 1 : 0, index + 2];
+				const [input, output] = [index ? index + 1 : (compared ? head : 0), index + 2];
 				for (const [place, [type, rail]] of [["PMOS", 1], ["NMOS", 0]].entries()) {
 					const id = type[0] + index;
 					if (transistors !== null) elements.push(...Spice.part(transistors[place], id, [output, input, rail]).elements);
 					else elements.push({ id: id, kind: "mosfet", nodes: [output, input, rail, rail], model: { type: type, vto: rail ? -1 : 1, kp: 1e-4, lambda: 0.02 } });
 				}
 			}
-			return Spice.numbered(count + 2, elements);
+			if (compared) elements.push({ id: "R1", kind: "resistor", nodes: [1, half], resistance: 100e3 }, { id: "R2", kind: "resistor", nodes: [half, 0], resistance: 100e3 }, this.#behavioral("B1", "voltage", [head, 0], "V(" + half + ") > 2 ? 5 : 0"));
+			return Spice.numbered(count + (compared ? 4 : 2), elements);
 		},
 		/*
 			A star: the same ramp through 10 Ω into one node, and from that node branches of 1 kΩ in series with 1 nF to
@@ -1681,7 +1756,7 @@ class Validation {
 	static run(id) {
 		const test = this.tests.find((item) => item.id === id);
 		const result = Object.assign({}, test, { passed: false, checks: [], error: null });
-		const runner = this.#runners[id] || AnalysisTest.runners[id];
+		const runner = this.#runners[id] || AnalysisTest.runners[id] || ChipTest.runners[id];
 		try {
 			result.checks = runner();
 			if (test.gear) {
@@ -1705,6 +1780,36 @@ class Validation {
 		if (typeof number !== "number") return String(number);
 		if (unit === "none") return number.toPrecision(3);
 		return Units.readout(number, unit, 3);
+	}
+
+	/*
+		Every measurement of a gate, by its plan (GateTest.js), against ngspice's of the same, values, which its netlist takes with the meas command (see the header). others: the levels that its other inputs should be found to need. leak: how far
+		the powers at rest may be apart, in W, over 1e-5 of them.
+	*/
+	static gate_checks(plan, others, values, leak) {
+		const found = GateTest.measure(plan);
+		const { capacitance } = plan.load;
+		const supply = plan.supply.voltage;
+		const { levels } = found;
+		const checks = [{ label: "Measured to its end", value: found.failure || "everything", limit: "everything", unit: "none", passed: !found.failure }];
+		for (let index = 0; index < others.length; index++)
+			checks.push({ label: "Its other input " + (index + 1), value: found.others ? found.others[index + 1] : null, limit: others[index], unit: "none", passed: Boolean(found.others) && found.others[index + 1] === others[index] });
+		const rest = [Math.min(values.out0, values.out1), Math.max(values.out0, values.out1)];
+		const voltages = [["V_MIN", levels.v_min, rest[0]], ["V_MAX", levels.v_max, rest[1]]];
+		if ("v_il" in values) voltages.unshift(["V_IL", levels.v_il, values.v_il], ["V_IH", levels.v_ih, values.v_ih], ["V_OL", levels.v_ol, values.v_ol], ["V_OH", levels.v_oh, values.v_oh], ["V_M", levels.v_m, values.v_m]);
+		else checks.push({ label: "V_IL of a gate without gain", value: levels.v_il, limit: "none", unit: "none", passed: levels.v_il === null });
+		for (const [label, value, expected] of voltages) checks.push(this.#dc_check(label, value, expected, 0, 2e-6, "volt"));
+		const falls = values.out1 < values.out0;
+		for (const [edge, falling] of [["up", falls], ["down", !falls]]) {
+			const way = falling ? "falling" : "rising";
+			checks.push(this.#dc_check("Delay, output " + way, falling ? levels.t_phl : levels.t_plh, values["delay_" + edge], 5e-4, 0, "second"));
+			checks.push(this.#dc_check("Transition time, output " + way, falling ? levels.t_thl : levels.t_tlh, values["transition_" + edge], 5e-4, 0, "second"));
+			checks.push(this.#dc_check("Energy, output " + way, falling ? levels.e_fall : levels.e_rise, values["energy_" + edge], 0, 1e-3 * capacitance * supply * supply, "joule"));
+		}
+		checks.push(this.#dc_check("Input capacitance", levels.c_in, (values.capacitance_up + values.capacitance_down) / 2, 0, 1e-3 * capacitance, "farad"));
+		checks.push(this.#dc_check("Power at rest, output low", levels.p_low, supply * (falls ? values.sup1 : values.sup0), 1e-5, leak, "watt"));
+		checks.push(this.#dc_check("Power at rest, output high", levels.p_high, supply * (falls ? values.sup0 : values.sup1), 1e-5, leak, "watt"));
+		return checks;
 	}
 
 	// A new netlist of one of the test circuits, by its name in #netlists, with its size where it has one (Tests/bench.js times some of them).
@@ -1976,33 +2081,9 @@ class Validation {
 		return { netlist: this.#with_parts(nodes, all.concat(elements), cards), options: {}, supply: { source: "V1", voltage: supply }, inputs: inputs, input: 0, output: { name: "out", node: 3 }, load: { element: "CL", capacitance: 50e-12, draw: "ID" }, slope: 6e-9 };
 	}
 
-	// Every measurement of a gate against ngspice's of Reference/<key>.cir, which takes them with its own meas command (see the header).
+	// A gate of Reference/<key>.cir, as #gate_plan draws it, against ngspice's measurements. ngspice's bipolar transistor has a GMIN from its collector to its substrate too, which is ground here: twice what two of them take at the supply's voltage is allowed.
 	static #gate_test(key, supply, others, elements, parts) {
-		const { values } = Reference.data[key];
-		const found = GateTest.measure(this.#gate_plan(supply, others, elements, parts));
-		const { levels } = found;
-		const checks = [{ label: "Measured to its end", value: found.failure || "everything", limit: "everything", unit: "none", passed: !found.failure }];
-		for (let index = 0; index < others.length; index++)
-			checks.push({ label: "Its other input " + (index + 1), value: found.others ? found.others[index + 1] : null, limit: others[index], unit: "none", passed: Boolean(found.others) && found.others[index + 1] === others[index] });
-		const rest = [Math.min(values.out0, values.out1), Math.max(values.out0, values.out1)];
-		const voltages = [["V_MIN", levels.v_min, rest[0]], ["V_MAX", levels.v_max, rest[1]]];
-		if ("v_il" in values) voltages.unshift(["V_IL", levels.v_il, values.v_il], ["V_IH", levels.v_ih, values.v_ih], ["V_OL", levels.v_ol, values.v_ol], ["V_OH", levels.v_oh, values.v_oh], ["V_M", levels.v_m, values.v_m]);
-		else checks.push({ label: "V_IL of a gate without gain", value: levels.v_il, limit: "none", unit: "none", passed: levels.v_il === null });
-		for (const [label, value, expected] of voltages) checks.push(this.#dc_check(label, value, expected, 0, 2e-6, "volt"));
-		const capacitance = 50e-12;
-		const falls = values.out1 < values.out0;
-		for (const [edge, falling] of [["up", falls], ["down", !falls]]) {
-			const way = falling ? "falling" : "rising";
-			checks.push(this.#dc_check("Delay, output " + way, falling ? levels.t_phl : levels.t_plh, values["delay_" + edge], 5e-4, 0, "second"));
-			checks.push(this.#dc_check("Transition time, output " + way, falling ? levels.t_thl : levels.t_tlh, values["transition_" + edge], 5e-4, 0, "second"));
-			checks.push(this.#dc_check("Energy, output " + way, falling ? levels.e_fall : levels.e_rise, values["energy_" + edge], 0, 1e-3 * capacitance * supply * supply, "joule"));
-		}
-		checks.push(this.#dc_check("Input capacitance", levels.c_in, (values.capacitance_up + values.capacitance_down) / 2, 0, 1e-3 * capacitance, "farad"));
-		// ngspice's bipolar transistor has a GMIN from its collector to its substrate too, which is ground here: twice what two of them take at the supply's voltage.
-		const leak = 4 * Engine.defaults.gmin * supply * supply;
-		checks.push(this.#dc_check("Power at rest, output low", levels.p_low, supply * (falls ? values.sup1 : values.sup0), 1e-5, leak, "watt"));
-		checks.push(this.#dc_check("Power at rest, output high", levels.p_high, supply * (falls ? values.sup0 : values.sup1), 1e-5, leak, "watt"));
-		return checks;
+		return this.gate_checks(this.#gate_plan(supply, others, elements, parts), others, Reference.data[key].values, 4 * Engine.defaults.gmin * supply * supply);
 	}
 
 	/*

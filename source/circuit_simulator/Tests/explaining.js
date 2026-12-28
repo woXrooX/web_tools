@@ -21,7 +21,7 @@ function tests(lookup) {
 	const { E, abs, exp, max, pow, sqrt } = Math;
 
 	// Examples that have every kind of element between them.
-	const examples = ["junctions", "adjust", "converter", "joule_thief", "motor", "relay", "stepper", "opamps", "sources", "reflections", "mixed_signal", "half_adder", "h_bridge", "flasher", "mistakes"];
+	const examples = ["junctions", "adjust", "converter", "joule_thief", "motor", "relay", "stepper", "opamps", "sources", "reflections", "mixed_signal", "half_adder", "h_bridge", "flasher", "mistakes", "chip_inverter"];
 
 	// A document at its start: { document, compiled, engine, advance(seconds) }, or what stopped it.
 	const started = (document) => {
@@ -137,6 +137,12 @@ function tests(lookup) {
 			const current = law.startsWith("I_{D} = 0") ? 0 : law.includes("^{2}") ? strength / 2 * above * above : strength * (above - across / 2) * across;
 			return [[v["V_{GS}"] - v["V_{TH}"], above, abs(v["V_{GS}"]) + abs(v["V_{TH}"])], [current, v["I_{D}"], 0]];
 		},
+		// What drops in the gate itself is not shown by itself, but is no more than what the words say.
+		bsim4: (v) => [
+			[max(0, abs(v["V_{GS}"] - v["V_{TH}"] - v["V_{GS} − V_{TH}"]) - 0.15e-3), 0, 1],
+			[v['β'] * v["V_{GT}"] * (1 - v.A * v["V_{X}"] / (2 * (v["V_{GT}"] + 2 * v["V_{T}"]))) / (1 + v["V_{X}"] / v["V_{C}"]), v.G, 0],
+			[v.F * v.G * v["V_{X}"], v["I_{D}"], 0]
+		],
 		winding: (v) => [[v.R * v.I + v["dΦ / dt"] + v.E, v.V, 1], [v.L * v.I, v['Φ'], 0], [(v.s ?? 1) * v["kω"], v.E, 1e-6]],
 		// The solver lets its equation be off by ABSTOL, 1 pA.
 		rotor: (v, law) => law.startsWith("kω = 0") ? [] : [[v["T / k"] - v["T_{F} / k"], v["(J / k^{2}) · d(kω) / dt"], 1e-3 / 1e-9]],
@@ -231,7 +237,7 @@ function tests(lookup) {
 			id: "explain_laws",
 			group: "Explanations",
 			title: "Each law gives what the solver found",
-			about: "Every element of every part of 15 examples, at their starts and at 7 moments of their runs: the law that is shown, worked out from the numbers beside it, gives the current or the voltage that the solver found, to 1e-9 of its terms.",
+			about: "Every element of every part of 16 examples, at their starts and at 7 moments of their runs: the law that is shown, worked out from the numbers beside it, gives the current or the voltage that the solver found, to 1e-9 of its terms.",
 			run: () => {
 				const seen = new Map();
 				const worst = new Map();
@@ -369,7 +375,7 @@ function tests(lookup) {
 			id: "explain_states",
 			group: "Explanations",
 			title: "What a part is said to do at known points",
-			about: "Parts held at voltages and currents that leave no doubt: a junction forwards, backwards and past its breakdown; a transistor in each of its regions, a MOSFET below its threshold, as a resistance and saturated; a supply at its voltage, at its limit and pushed above; a capacitor that charges and one that discharges.",
+			about: "Parts held at voltages and currents that leave no doubt: a junction forwards, backwards and past its breakdown; a transistor in each of its regions, a MOSFET below its threshold, as a resistance and saturated, one that can be bought and one inside a chip; a supply at its voltage, at its limit and pushed above; a capacitor that charges and one that discharges.",
 			run: () => {
 				const checks = [];
 				const source = (voltage, net) => ["dc_voltage", { voltage: voltage }, [net, "ground"]];
@@ -392,6 +398,21 @@ function tests(lookup) {
 				transistor("nmos_2n7000", 10, 0.05, "linear region");
 				transistor("nmos_2n7000", 2.5, 10, "saturated");
 				transistor("pmos_bs250", -10, -0.05, "linear region");
+				// Inside a chip (roadmap step 9.9), with the body on the source: at 0 V it still leaks.
+				const chip = (type, gate, drain, words) => {
+					const said = at([source(gate, 'g'), source(drain, 'd'), [type, {}, ['g', 'd', "ground", "ground"]]], "M1");
+					checks.push(says(type + ", gate " + gate + " V, drain " + drain + " V", state(said), words));
+					return numbers(said);
+				};
+				const off_state = chip("nmos_sky130", 0, 1.8, "gate is below its threshold");
+				chip("nmos_sky130", 1.8, 0.05, "linear region");
+				chip("nmos_sky130", 1.2, 1.8, "saturated");
+				chip("pmos_sky130", 0, -1.8, "gate is below its threshold");
+				chip("pmos_sky130", -1.8, -0.05, "linear region");
+				chip("pmos_sky130", -1.2, -1.8, "saturated");
+				// S, as it is said: the gate that far down leaves a tenth of the current.
+				const tenth = chip("nmos_sky130", -off_state.S, 1.8, "gate is below its threshold");
+				checks.push(near("S less at its gate leaves of its current", tenth["I_{D}"] / off_state["I_{D}"], 0.1, 0.01, "none"));
 				const supply = (more, words) => states("A supply of 5 V and 1 A, " + more[0], [["bench_supply", { voltage: 5, current: 1 }, ['a', "ground"]], more], "PS1", words);
 				supply(["resistor", { resistance: 100 }, ['a', "ground"]], "holds its voltage");
 				supply(["resistor", { resistance: 1 }, ['a', "ground"]], "holds its current");

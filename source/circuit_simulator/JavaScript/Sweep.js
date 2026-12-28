@@ -11,7 +11,8 @@
 	netlist and options: what the engine is built with, at the sweep's first values (Engine).
 	inner: { values, steps }: values, the swept value at each point (in its unit, for the plot), and steps, what each
 	point sets before it is solved: { changes } (Engine.set_values: [{ id, values }]) or { temperature } (kelvin).
-	outer: null, or { values, steps } as inner, set before each curve.
+	outer: null, or { values, steps } as inner, set before each curve. A step of it may have inner, the inner sweep's steps for its own
+	curve: where both step a value of one part, what a point sets depends on both.
 	probes: [{ id, terms }], what each quantity reads, as the scope's probes do (Circuit.probe_terms).
 
 	run(plan) answers with { values, curves, failure, stats }: values, the inner values; curves, one per outer step (or
@@ -72,13 +73,15 @@ class Sweep {
 			const engine = new Engine(structuredClone(plan.netlist), plan.options);
 			const readings = plan.probes.map(() => new Float64Array(count).fill(NaN));
 			curves.push({ value: outer.values[curve], readings: readings });
-			const problem = outer.steps[curve] ? this.#apply(engine, outer.steps[curve]) : null;
+			const around = outer.steps[curve];
+			const steps = around && around.inner ? around.inner : inner.steps;
+			const problem = around ? this.#apply(engine, around) : null;
 			if (problem) {
 				failure = { message: problem, curve: curve, point: 0, unknown: null };
 				break;
 			}
 			for (let point = 0; point < count; point++) {
-				const unsolvable = this.#apply(engine, inner.steps[point]);
+				const unsolvable = this.#apply(engine, steps[point]);
 				if (unsolvable) {
 					failure = { message: unsolvable, curve: curve, point: point, unknown: null };
 					break;

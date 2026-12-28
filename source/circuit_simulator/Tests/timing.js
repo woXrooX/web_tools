@@ -185,7 +185,9 @@ const list = [
 			const checks = [];
 			for (const type of gates.types()) {
 				const block = blocks.library(type);
+				// The times of a gate inside a chip are far below those that the tables' slopes and loads start at.
 				if (block.id === "cmos_transmission") checks.push(same("A transmission gate has no tables", block.timing === undefined, true));
+				else if (block.id.startsWith("chip_")) checks.push(same(block.name + " has no tables", block.timing === undefined, true), same(block.name + ", asked for them", characterize(circuit.empty(), type, 1.8).problem, lookup("ChipParts").untimed));
 				else checks.push(same(block.name + ": its tables are of the circuit it holds", block.timing ? gate_blocks.print({ blocks: [] }, block) : null, block.timing ? block.timing.print : "tables"));
 			}
 			// The quickest of each kind of table: over the slope, and over the count of gates.

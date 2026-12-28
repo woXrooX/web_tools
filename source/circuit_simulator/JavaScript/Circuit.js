@@ -124,13 +124,14 @@
 	jumpers: the jumper wires, a list of { id, from, to, color } (roadmap step 5.1). from and to: the holes of its two ends,
 	[x, y] or a hole's name as above. color: its insulation's, one of Breadboard.jumper_colors, default the first; it
 	changes nothing in the circuit. id: text, unique; default J and the next free number. Default []. Since version 6.
-	settings: { rate, dots, voltages, current_scale, temperature, shown, parasitics, clock, options }.
+	settings: { rate, dots, voltages, current_scale, temperature, corner, shown, parasitics, clock, options }.
 	settings rate: circuit seconds per wall-clock second, above 0. Default 1e-3.
 	settings dots: current dots on the wires, true or false. Default true.
 	settings voltages: every node's voltage on the board, true or false. Default false.
 	settings current_scale: amperes, above 0. Dots move |I| / current_scale grid squares per wall-clock second. Default 5e-3.
 	settings temperature: the circuit's temperature in °C (roadmap step 3.4), from Parts.temperatures.min to max (-200
 	to 400), as SPICE's TEMP: every part is simulated at it but one at its own. Default 27, SPICE's. Since version 5.
+	settings corner: how the chip came out that the circuit's chip transistors are on (roadmap step 9.9; Sky130.corners): "ff", "ss", "sf" or "fs". Left out for "tt", typical. An addition of version 8 that an older reader leaves out, as it does those transistors.
 	settings shown: which view is on the screen (roadmap step 5.1), "schematic" (the default), "breadboard" or "both", side by side where the screen is wide enough. Since version 6.
 	settings parasitics: true to simulate the breadboard's contact resistance and the capacitance between its strips (roadmap step 5.4; Breadboard.parasitics), false (the default) for ideal strips. It changes nothing for what is not on a breadboard. Since version 6.
 	settings clock: which clock the run controls count (roadmap step 7.2; Clocks.js), { net, part, pin, edge, count }, only what differs from what the tool does by itself. net: a net's name on the
@@ -165,7 +166,7 @@
 	window, one of Fourier.windows ("none", the default, "hann", "blackman_harris", "flat_top"); scale, "log" (the default) or "linear".
 	sweep outer: null, or a second value in the same form, stepped once for each curve: a family of curves. For another analysis than a DC sweep, any number of a part
 	that changes what is simulated (Curves.variables). Or { tolerances: true, runs, seed, spread } (roadmap step 8.2; Tolerances.js): runs, 1 to Tolerances.limit circuits whose
-	values with a tolerance are drawn from seed, an integer from 0 to 2^32 − 1, spread one of Tolerances.spreads.
+	values with a tolerance, and the thresholds of whose chip transistors, are drawn from seed, an integer from 0 to 2^32 − 1, spread one of Tolerances.spreads.
 	sweep show: left out for the curves; or { trace, measure, at }, one number of each step: trace the id of a probe ("current" for the curve tracer), measure one of the analysis's
 	measures, and at, for one that is read at a value of what runs across, that value. Without an outer there are no steps, and it is not kept.
 	read keeps a sweep whose fields are of these kinds, and leaves out, with a note, one that is not; whether its
@@ -332,6 +333,9 @@ class Circuit {
 		{ id: "diodes", name: "Rectifiers, a Zener and LED colors", about: "One 5 V sine through a 1N4001 (P2) and a 1N5817 (P3), each into 1 kΩ: the silicon rectifier's output peaks at 4.33 V, the Schottky's at 4.91 V. A 1N4733A holds 5.05 V (P4) across 1 kΩ from 9 V through 150 Ω. Then an LED of each color from 5 V, each from its manufacturer's model: at about 20 mA red drops 1.94 V, yellow 2.10 V, green 3.38 V and blue 2.70 V.", build: () => Circuit.#diode_example() },
 		{ id: "transistors", name: "Transistor amplifier and switch", about: "A 2N3904 as a common-emitter amplifier: AMP rests at 5.67 V and turns 2 mV at IN into about 0.44 V each way, upside down, a gain of about 220. A 2N2222A as a switch: 5 V through 1 kΩ into its base brings its collector, SW, down to about 40 mV, and the red LED carries 20.1 mA. Select a transistor for its currents and its manufacturer's model and ratings.", build: () => Circuit.#transistor_example() },
 		{ id: "cmos", name: "CMOS inverter and NAND gate", about: "Logic from pairs of a P-channel BS250 and an N-channel BS170 on 5 V, fed A, 1 kHz, and B, 500 Hz. Left, an inverter: OUT (P3) is A upside down. Right, a NAND gate: P4 is low only while A and B are both high. One transistor of each pair is always off, so at rest the whole circuit draws less than 1 µA from V1; it takes current, tens of milliamperes for some nanoseconds, only when an output switches and charges its 100 pF.", build: () => Circuit.#cmos_example() },
+		{ id: "chip_inverter", name: "Inverter inside a chip", about: "Transistors as they are on a chip, 150 nm long: M1 and M2 are the smallest inverter of SkyWater's open process, SKY130, and they drive four more of it, M3 and M4. Y (P2) falls 39 ps after A (P1) rises, and rises 86 ps after A falls, as holes move more slowly than electrons. The supply's current into M1 (P3) flows only while Y changes, and a whole period takes 48 fJ. Another Corner, under the time at the top, shows a chip that came out otherwise: 44 and 100 ps with slow transistors, 35 and 83 ps with fast ones.", build: () => Circuit.#chip_inverter_example() },
+		{ id: "chip_ring", name: "Ring oscillator inside a chip", about: "A NAND gate and four inverters of SkyWater's process SKY130 in a ring. Five is odd, so no state of theirs lasts: while EN (P1) is high, a change runs round and comes back turned over, and OUT (P2) is a square wave of 2.96 GHz, 34 ps for each gate. SkyWater measures such rings to tell how fast the transistors of a wafer came out: theirs, with real wires between the gates, take 38 ps, or from 29 to 52. Corner, under the time at the top, sets how this chip came out: 2.41 GHz with slow transistors, 3.45 GHz with fast ones.", build: () => Circuit.#chip_ring_example() },
+		{ id: "chip_offset", name: "Offset of an amplifier inside a chip", about: "M1 and M2 are the pair of transistors that most amplifiers on a chip begin with, and M3 and M4 are its load. Its output is on its second input, so OUT should follow IN. P1 is what lies between the two: −3.13 mV as drawn, since these four amplify only so much. But no two transistors on a chip are alike, and SkyWater's kit says how far their thresholds are off. The sweep draws them 200 times: P1 goes from −16.5 to 9.1 mV, with a standard deviation of 4.5 mV. With gates twice as wide and twice as long that halves, to 2.2 mV.", build: () => Circuit.#chip_offset_example() },
 		{ id: "relay", name: "Relay and a bouncing button", about: "A 5 V relay, K1, whose coil a BS170 switches, with a 1N4001 across it. The coil's current (P2) takes a few milliseconds to rise, and when Q1 lets go it flows on through D1, so K1 lets go only 3.7 ms later. K1's contact lights the red LED at rest and the green one operated. S1 is a real push button, Omron's B3F-1000, with a 10 kΩ pull-up: while the circuit runs, hold it and look at P3, its net KEY: it bounces for up to 5 ms, both ways.", build: () => Circuit.#relay_example() },
 		{ id: "motor", name: "DC motor and a transistor", about: "S1 and a 2N2222A switch maxon's 6 V motor M1. It starts with 0.63 A, which only its winding's 8.3 Ω and the transistor limit; as it speeds up, the voltage it makes itself, its back-EMF, leaves less and less, down to 104 mA at 8600 rpm, against a brake of 0.5 mN·m. Switched off, its winding's current goes on through D1, one diode drop above the supply, and the motor coasts. Change its brake, its weight and its inertia in its panel while it runs, or sweep its brake torque (Sweep, at the bottom right) for its speed against its torque. A slow 1N4001 in D1's place conducts on after its current should have ended, and the winding then swings Q1's collector below ground, past what its base stands.", build: () => Circuit.#motor_example() },
 		{ id: "h_bridge", name: "H-bridge: both ways, and a brake", about: "Four 2N2222A let M1 turn both ways. S1 and S4 turn it forwards, at 8800 rpm, S2 and S3 backwards: its voltage (P1), its current (P2) and its speed (P3) change sign. With all four open it coasts for a second. S2 and S4 join its two ends, and the voltage it makes itself, its back-EMF, drives up to 0.45 A through it against its turning: it stands after 0.11 s. As it starts, Q1 keeps 1.2 V and Q4 0.6 V of the 6 V. S1 and S2 together are a short: PS1 limits it to 1 A, and Q1 and Q2 do not stand that. Turned back at full speed M1 takes nearly 1 A, since its own voltage adds to the supply's, and Q2 and Q3 are damaged: brake it first.", build: () => Circuit.#h_bridge_example() },
@@ -813,8 +817,9 @@ show(lab);
 					if (Number.isFinite(value) && value >= field.min && value <= field.max) part.values[key] = value;
 					else reset.push(own + ' ' + what);
 				}
-				if (definition.valid && definition.valid(part.values)) {
-					reset.push(own + ": " + definition.valid(part.values));
+				const unfit = definition.valid ? definition.valid(part.values) : null;
+				if (unfit) {
+					reset.push(own + ": " + unfit.replace(/\.$/, ''));
 					for (const field of definition.values) part.values[field.key] = field.initial;
 				}
 				if (definition.named) {
@@ -1100,6 +1105,11 @@ show(lab);
 		setting("voltages", (value) => typeof value === "boolean");
 		setting("current_scale", (value) => Number.isFinite(value) && value > 0);
 		setting("temperature", (value) => Number.isFinite(value) && value >= Parts.temperatures.min && value <= Parts.temperatures.max);
+		if (settings.corner !== undefined && settings.corner !== null) {
+			const corner = ChipParts.corner_named(settings.corner);
+			if (corner === null) ignored.push("corner");
+			else if (corner !== Sky130.typical) document.settings.corner = corner;
+		}
 		setting("shown", (value) => this.views.includes(value));
 		setting("parasitics", (value) => typeof value === "boolean");
 		if (settings.clock !== undefined && settings.clock !== null) {
@@ -1453,7 +1463,7 @@ show(lab);
 		shape, with the ids of the markers in elements: power nets no source drives, names that differ only in case or
 		spaces, and ground's names on a net that is not ground (see #names). The netlist's temperature is the circuit's,
 		in kelvin (roadmap step 3.4), and temperature_warnings, in the same shape, names each part whose temperature is
-		outside its datasheet's range (Parts.temperature_issue).
+		outside its datasheet's range (Parts.temperature_issue); part_warnings, each part with an end that is on nothing and should not be (needs in Parts.js), and each with a chip transistor at whose size the kit's numbers jump (ChipParts.jumping).
 		Breadboards (roadmap step 5.1): the netlist joins what the schematic joins and what the breadboard does. missing is
 		the schematic's dashed lines, the connections only the breadboard has ([{ a, b, from, to }], Breadboard.wiring), and
 		bench the breadboard's own maps, or null when nothing is on it and it is not shown: wiring's, with components,
@@ -1587,6 +1597,7 @@ show(lab);
 		const part_nodes = new Map();
 		const part_elements = new Map();
 		const open_parts = [];
+		const part_warnings = [];
 		const elements = [];
 		for (const part of parts) {
 			if (!Parts.carries(part)) continue;
@@ -1604,8 +1615,14 @@ show(lab);
 			}
 			part_nodes.set(part.id, nodes);
 			// A track whose two ends are on one net is left out (see "Potentiometers" above).
-			const list = Parts.elements(part, nodes).filter((element) => element.kind !== "track" || element.nodes[0] !== element.nodes[1]);
+			const list = Parts.elements(part, nodes, document.settings).filter((element) => element.kind !== "track" || element.nodes[0] !== element.nodes[1]);
 			part_elements.set(part.id, list);
+			if (!flat || !flat.repeats.has(part.id)) {
+				for (const { terminal, say } of Parts.types[part.type].needs || [])
+					if (touches.get(roots[terminal]) < 2 && !ground_roots.has(roots[terminal])) part_warnings.push({ message: part.id + ": " + say, nodes: [], elements: [part.id] });
+				const jumping = ChipParts.jumping(part, list);
+				if (jumping) part_warnings.push({ message: part.id + ": " + jumping, nodes: [], elements: [part.id] });
+			}
 			elements.push(...list);
 		}
 		// The logic, and its bridges to the nets that have a node by now (roadmap step 6.5).
@@ -1708,7 +1725,7 @@ show(lab);
 		if (logic) block_warnings.push(...BehaviorBlocks.problems(logic.behaving));
 		if (flat) block_warnings.push(...SwitchBlocks.problems(flat.switched, logic ? logic.unsupplied : new Set()));
 		block_warnings.push(...Levels.problems(document, parts));
-		const compiled = Object.assign({ netlist: solved, logic: logic ? { pins: logic.pins, nets: logic.nets, supplies: logic.supplies, supply_of: logic.supply_of, levels: logic.levels, undriven: logic.undriven, network: logic.network } : null, signals: signals, bus_problems: drawn.buses.problems, node_of: node_of, group_of: group_of, part_nodes: part_nodes, part_elements: part_elements, open_parts: open_parts, segments: segments, components: components, has_ground: ground_roots.size > 0, temperature_warnings: temperature_warnings, missing: missing, bench: bench, path: '', parts: carrying, simulated: simulated, places: places, instances: new Map(), instance_nodes: instance_nodes, flat: flat, views: new Map(), project: document, block_warnings: block_warnings }, names);
+		const compiled = Object.assign({ netlist: solved, logic: logic ? { pins: logic.pins, nets: logic.nets, supplies: logic.supplies, supply_of: logic.supply_of, levels: logic.levels, undriven: logic.undriven, network: logic.network } : null, signals: signals, bus_problems: drawn.buses.problems, node_of: node_of, group_of: group_of, part_nodes: part_nodes, part_elements: part_elements, open_parts: open_parts, segments: segments, components: components, has_ground: ground_roots.size > 0, temperature_warnings: temperature_warnings, part_warnings: part_warnings, missing: missing, bench: bench, path: '', parts: carrying, simulated: simulated, places: places, instances: new Map(), instance_nodes: instance_nodes, flat: flat, views: new Map(), project: document, block_warnings: block_warnings }, names);
 		compiled.whole = compiled;
 		return compiled;
 	}
@@ -2299,7 +2316,7 @@ show(lab);
 			const name = Parts.net_name(whole.simulated.get(id));
 			notices.push({ message: id + (name === null ? '' : " (" + name + ')') + " touches no wire and no part's end, so it connects nothing there.", parts: [id] });
 		}
-		const found = { errors: check.errors.concat(whole.bus_problems), warnings: check.warnings.concat(whole.name_warnings, whole.temperature_warnings, whole.block_warnings), notices: notices };
+		const found = { errors: check.errors.concat(whole.bus_problems), warnings: check.warnings.concat(whole.name_warnings, whole.temperature_warnings, whole.part_warnings, whole.block_warnings), notices: notices };
 		const undriven = this.undriven_warning(whole);
 		if (undriven) found.warnings.push(undriven);
 		for (const part of whole.simulated.values()) {
@@ -2319,7 +2336,7 @@ show(lab);
 	*/
 	static limits(compiled, document) {
 		const options = Object.assign({}, Engine.defaults, document.settings.options);
-		const floors = { volt: options.vntol, ampere: options.abstol, watt: 0, volt_second: 0 };
+		const floors = { volt: options.vntol, ampere: options.abstol, watt: 0, volt_second: 0, second: 0 };
 		const place = new Map();
 		for (let index = 0; index < compiled.netlist.elements.length; index++) place.set(compiled.netlist.elements[index], index);
 		const watched = [];
@@ -2380,7 +2397,7 @@ show(lab);
 		A probe's name, as the scope's list of traces, the board and the panel give it (roadmap step 3.1): its id, then
 		what it reads. A voltage probe: its net's names, if it has any ("P1 · OUT"), or from its reference, both nets by
 		name or node ("P2 · OUT − IN"); a current probe: its part's current, into which terminal when it is not the
-		first of two ("P3 · R1 current", "P4 · RV1 current, into 2"); a power probe: "P5 · R1 power", and so a motor's: "P6 · M1 speed". compiled may be
+		first of two ("P3 · R1 current", "P4 · RV1 current, into 2", and for a type with letters, "P4 · M1 current, into D"); a power probe: "P5 · R1 power", and so a motor's: "P6 · M1 speed". compiled may be
 		null (nothing compiled yet): voltages are then named by nothing. A probe inside an instance of a block (roadmap step
 		6.1) names it first: "P6 · X1.OUT", "P7 · X1.R2 current"; an instance's pin has its name: "P8 · X1 current, into OUT".
 		document: the project.
@@ -2396,7 +2413,8 @@ show(lab);
 				break;
 			}
 			const count = part ? Parts.offsets(part).length : 2;
-			const pin = part && Blocks.is(part) ? Parts.pin_names(part)[probe.terminal - 1] : probe.terminal;
+			const letters = part ? Parts.types[part.type].letters : null;
+			const pin = part && Blocks.is(part) ? Parts.pin_names(part)[probe.terminal - 1] : letters ? letters[probe.terminal - 1] : probe.terminal;
 			return probe.id + " · " + prefix + probe.part + " current" + (count === 2 && probe.terminal === 1 && pin === 1 ? '' : ", into " + pin);
 		}
 		if (kind !== "voltage") return probe.id + " · " + prefix + probe.part + ' ' + (kind === "asked_angle" ? "angle asked for" : kind);
@@ -2421,7 +2439,7 @@ show(lab);
 		Where a probe is on the board, in grid units (roadmap step 3.1): { point, reference, toward }. point is a voltage
 		probe's grid point, a current probe's clip on its lead (Parts.lead_clip), a power probe's place in the middle
 		of its part or that of one of its shaft (shaft_place); reference, a voltage probe's reference point, or null; toward, for a current probe, the direction of
-		the current it reads, into the part, and under, whether its label goes below a level lead, as the part shows a display above it (roadmap step 4.9); aside, for one of a
+		the current it reads, into the part, and under, whether its label goes below a level lead, as the part shows a display above it (roadmap step 4.9), and before, whether it goes left of one that stands, as the part's name is on its right (roadmap step 9.9); aside, for one of a
 		shaft only, how far it is from the motor's middle. null for a probe whose part is gone. document: the sheet it is on.
 	*/
 	static probe_place(document, probe) {
@@ -2440,7 +2458,8 @@ show(lab);
 			return { point: [x + right, y + down], reference: null, toward: null, aside: [right, down] };
 		}
 		const clip = Parts.lead_clip(part, probe.terminal - 1);
-		return { point: clip.point, reference: null, toward: clip.toward, under: Boolean(Parts.types[part.type].display) };
+		const { display, named_beside } = Parts.types[part.type];
+		return { point: clip.point, reference: null, toward: clip.toward, under: Boolean(display), before: Boolean(named_beside) && named_beside(part, probe.terminal - 1) };
 	}
 
 	// Where the mark of a motor's probe is, from its middle while it is not turned; null for a kind that reads no shaft.
@@ -3952,6 +3971,83 @@ show(lab);
 	}
 
 	/*
+		Transistors inside a chip (roadmap step 9.9): the smallest inverter of SkyWater's standard cells for SKY130, inv_1, drives four of its own kind, drawn as one with four in parallel, from 1.8 V. A clock of 2 ns, whose edges take 50 ps.
+	*/
+	static #chip_inverter_example() {
+		const [pmos, nmos] = [{ device: "pfet_01v8_hvt", width: 1e-6 }, { width: 0.65e-6 }];
+		const document = this.#laid_out([
+			["dc_voltage", 2, 5, 1, { voltage: 1.8 }], ["ground", 2, 9, 0], ["power", 2, 5, 0, null, "+1V8"],
+			["pulse_voltage", 2, 11, 1, { high: 1.8, period: 2e-9, width: 0.95e-9, rise: 50e-12, fall: 50e-12 }], ["ground", 2, 15, 0], ["net_label", 4, 11, 3, null, 'A'],
+			["pmos_sky130", 14, 8, 2, pmos, null, true], ["power", 16, 6, 0, null, "+1V8"], ["nmos_sky130", 14, 14, 0, nmos], ["ground", 16, 16, 0], ["net_label", 19, 11, 3, null, 'Y'],
+			["pmos_sky130", 28, 8, 2, Object.assign({ parallel: 4 }, pmos), null, true], ["power", 30, 6, 0, null, "+1V8"], ["nmos_sky130", 28, 14, 0, Object.assign({ parallel: 4 }, nmos)], ["ground", 30, 16, 0], ["net_label", 35, 11, 0, null, 'Z']
+		], [
+			[[2, 11], [14, 11]], [[14, 8], [14, 11]], [[14, 11], [14, 14]], [[16, 6], [16, 8]], [[16, 10], [16, 11]], [[16, 11], [16, 12]], [[16, 14], [16, 16]], [[16, 11], [28, 11]],
+			[[28, 8], [28, 11]], [[28, 11], [28, 14]], [[30, 6], [30, 8]], [[30, 10], [30, 11]], [[30, 11], [30, 12]], [[30, 14], [30, 16]], [[30, 11], [35, 11]]
+		], [[7, 11], [22, 11]], [
+			[9, 20, "The smallest inverter of SkyWater's standard cells, M1 and M2, drives four of its own kind, M3 and M4.\nThe fourth end of each transistor is its body: the chip's silicon, on ground, or the well around a PMOS, on 1.8 V."],
+			[9, 22, "Tap the time, at the top, and set another Corner: the same circuit on a chip that came out fast, or slow."]
+		]);
+		document.probes.push({ id: "P3", kind: "current", part: "M1", terminal: 3 });
+		// The scope's window shows five periods.
+		document.settings.rate = 2e-9;
+		document.settings.options = { gmin: ChipParts.gmin };
+		return document;
+	}
+
+	/*
+		A ring oscillator (roadmap step 9.9), as every wafer has some to tell how fast its transistors came out: a NAND gate and four inverters of SkyWater's in a ring. While EN is low the NAND gate's output is high and nothing moves; once it is high every gate waits for the one before it.
+	*/
+	static #chip_ring_example() {
+		return Blocks.aside(() => {
+			const document = this.empty();
+			const [nand, inverter] = [this.#with_library(document, "library:chip_nand"), this.#with_library(document, "library:chip_inverter")];
+			const parts = [
+				["dc_voltage", 0, 16, 1, { voltage: 1.8 }], ["ground", 0, 20, 0], ["power", 0, 16, 0, null, "+1V8"],
+				["pulse_voltage", 0, 6, 1, { high: 1.8, delay: 0.5e-9, period: 20e-9, width: 19e-9, rise: 50e-12, fall: 50e-12 }], ["ground", 0, 10, 0], ["net_label", 1, 6, 3, null, "EN"],
+				[nand, 14, 2, 0], ["power", 18, 1, 0, null, "+1V8"], ["ground", 18, 9, 0], ["net_label", 40, -3, 3, null, "OUT"]
+			];
+			const wires = [[[0, 6], [14, 6]], [[22, 4], [26, 4]], [[70, 4], [72, 4], [72, -3], [12, -3], [12, 4], [14, 4]]];
+			for (let stage = 0; stage < 4; stage++) {
+				const x = 26 + 12 * stage;
+				parts.push([inverter, x, 2, 0], ["power", x + 4, 1, 0, null, "+1V8"], ["ground", x + 4, 7, 0]);
+				if (stage) wires.push([[x - 4, 4], [x, 4]]);
+			}
+			const drawn = this.#laid_out(parts, wires, [[4, 6], [43, -3]], [
+				[14, 14, "Five gates in a ring, an odd number, so that no state of theirs lasts: a change runs round and comes back turned over, twice in each period.\nWhile EN is low, for 1 ns in every 20, the NAND gate holds its output high, and the ring stands."],
+				[14, 17, "Tap the time, at the top, and set another Corner: the same ring on a chip that came out fast, or slow.\nDouble-tap a gate to see its transistors, or select one and press Measure it."]
+			]);
+			for (const key of ["parts", "wires", "probes", "notes"]) document[key] = drawn[key];
+			document.settings.rate = 1e-9;
+			document.settings.options = { gmin: ChipParts.gmin };
+			return document;
+		});
+	}
+
+	/*
+		An amplifier's offset (roadmap step 9.9): the differential pair with a current mirror as its load that most amplifiers on a chip begin with, its output on its inverting input, so that it should follow IN. The sweep draws the thresholds
+		of its four transistors 200 times, by what SkyWater's kit has for their size.
+	*/
+	static #chip_offset_example() {
+		const size = { width: 5e-6, length: 0.5e-6 };
+		const document = this.#laid_out([
+			["dc_voltage", 2, 4, 1, { voltage: 1.8 }], ["ground", 2, 8, 0], ["power", 2, 4, 0, null, "+1V8"],
+			["dc_voltage", 2, 13, 1, { voltage: 0.9 }], ["ground", 2, 17, 0], ["net_label", 5, 13, 3, null, "IN"],
+			["nmos_sky130", 12, 13, 0, size], ["nmos_sky130", 36, 13, 0, size, null, true], ["pmos_sky130", 16, 6, 2, size], ["pmos_sky130", 32, 6, 2, size, null, true],
+			["power", 14, 4, 0, null, "+1V8"], ["power", 34, 4, 0, null, "+1V8"], ["ground", 24, 13, 0],
+			["dc_current", 24, 16, 1, { current: 20e-6 }], ["ground", 24, 20, 0], ["net_label", 44, 10, 0, null, "OUT"]
+		], [
+			[[2, 13], [12, 13]], [[14, 4], [14, 6]], [[34, 4], [34, 6]], [[16, 6], [32, 6]], [[14, 8], [14, 11]], [[14, 8], [18, 8], [18, 6]], [[34, 8], [34, 11]], [[34, 10], [44, 10]], [[36, 13], [38, 13], [38, 10]],
+			[[14, 13], [34, 13]], [[14, 15], [14, 16], [34, 16], [34, 15]]
+		], [], [
+			[4, 23, "M1 and M2 are drawn alike, and so are M3 and M4. On a chip no two are: each one's threshold is a little off, by chance.\nSweep, at the bottom right, solves 200 such amplifiers. OUT should be where IN is: P1 is how far it is off."],
+			[4, 26, "Now make their gates larger, W 10 µm and L 1 µm, in M1 and M2 together, then in M3 and M4, and run the sweep again:\nthe standard deviation halves, from 4.5 to 2.2 mV. Thresholds match by 1 / √(W · L), so a precise amplifier is a large one."]
+		]);
+		document.probes.push({ id: "P1", x: 35, y: 10, reference: [8, 13] });
+		document.sweep = { inner: { part: "V2", value: "voltage", from: 0.8, to: 1.4, points: 61, scale: "linear" }, outer: { tolerances: true, runs: 200, seed: 1, spread: "uniform" }, show: { trace: "P1", measure: "at", at: 0.9 } };
+		return document;
+	}
+
+	/*
 		Op-amps (roadmap step 4.2): one inverting amplifier, 1 kΩ and 10 kΩ, with an ideal op-amp and with an LM741 on
 		±15 V, from one 1 V sine at 20 kHz, which the LM741's slew rate cannot follow at a gain of 10.
 	*/
@@ -4301,10 +4397,10 @@ show(lab);
 		return { tolerances: true, runs: runs, seed: seed, spread: spread };
 	}
 
-	// A key of a part's values as read's notes name it: its field's label in lower case, as "high time"; a state by its key, as closed.
+	// A key of a part's values as read's notes name it: its field's label inside a sentence, as "high time"; a state by its key, as closed.
 	static #value_label(type, key) {
 		const field = Parts.types[type].values.find((other) => other.key === key);
-		return field ? field.label.toLowerCase() : key;
+		return field ? Curves.lower(field.label) : key;
 	}
 
 	/*

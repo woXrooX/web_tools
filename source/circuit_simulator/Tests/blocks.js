@@ -689,6 +689,30 @@ function tests(lookup) {
 				inner.parts[0].values.side = "top";
 				blocks.refresh(project);
 				checks.push(same("An input asked to the top", blocks.pins(inner)[0].side, "top"));
+				// A chip's rows in its panel stand by the numbers of its package, with a pin of a person's own after them; and they come to an end where every pin is gone, or the page would stand still.
+				const board = circuit.empty();
+				const chip_type = blocks.import(board, blocks.library_named("74LS00"));
+				blocks.bind(board.blocks);
+				const chip = add(board, chip_type, 0, 0);
+				chip.level = "analog";
+				const rows = () => {
+					const labels = [];
+					for (const { label } of parts.types[chip_type].live_rows(chip, false)) labels.push(label);
+					return labels.join(' ');
+				};
+				const sheet = blocks.find(board, blocks.id_of(chip_type));
+				const usual = "1 1A 2 1B 3 1Y 4 2A 5 2B 6 2Y 7 GND 8 3Y 9 3A 10 3B 11 4Y 12 4A 13 4B 14 VCC";
+				const into = "Into " + usual.replace(/ (?=\d+ )/g, " Into ");
+				checks.push(same("A 74LS00's pins and currents", rows(), usual + ' ' + into + " Power"));
+				port(sheet, "OWN", "input", 200, 200);
+				blocks.refresh(board);
+				checks.push(same("With a pin of its own", rows(), usual + " OWN " + into + " Into OWN Power"));
+				const others = [];
+				for (const part of sheet.parts)
+					if (part.type !== "port") others.push(part);
+				sheet.parts = others;
+				blocks.refresh(board);
+				checks.push(same("Without any", rows(), "Power"));
 				return checks;
 			}
 		},

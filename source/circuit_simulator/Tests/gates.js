@@ -3,7 +3,8 @@
 	Node, on the blocks as the picker places them. Validation.js holds the same circuits, as netlists, against ngspice.
 
 	- Each gate of the library, as it is drawn, measures as ngspice's netlist of it does, from each of its inputs, and has the
-	  truth table of its name; the transmission gate passes a voltage both ways, or neither.
+	  truth table of its name; the transmission gate passes a voltage both ways, or neither. Those of a chip (roadmap step 9.9)
+	  too, whose models ngspice has from SkyWater's own files, and what they leak.
 	- What each pin is for, which blocks cannot be measured and why, a gate inside a block, a supply inside it, and an
 	  instance with values of its own.
 	- What the page shows of a measurement: its list, its plot's data, its CSV.
@@ -44,11 +45,11 @@ function tests(lookup) {
 			id: "gates_ngspice",
 			group: "Logic gates",
 			title: "The gates of the library, as drawn, measure as ngspice's netlists of them",
-			about: "Each block that the picker places, on the bench the page draws around it, from each input: thresholds, levels and switching point within 2 µV, delays and transition times within 0.05 %, energies and the input capacitance within 0.1 % of C V² and of C at 5 V and 50 pF.",
-			source: "Reference/gate_*.cir, ngspice; a drawing that is wired otherwise, or another way of its pins, would not agree",
+			about: "Each block that the picker places, on the bench the page draws around it, from each input: thresholds, levels and switching point within 2 µV, delays and transition times within 0.05 %, energies and the input capacitance within 0.1 % of C V² and of C at 5 V and 50 pF, those of a chip at 1.8 V and 10 fF. What a chip's gates leak, within 1 fW.",
+			source: "Reference/gate_*.cir and chip_*.cir, ngspice; a drawing that is wired otherwise, or another way of its pins, would not agree",
 			run: () => blocks.aside(() => {
 				const checks = [];
-				for (const [type, input, key] of [["cmos_inverter", 'A', "gate_cmos_inverter"], ["cmos_nand", 'A', "gate_cmos_nand_a"], ["cmos_nand", 'B', "gate_cmos_nand_b"], ["cmos_nor", 'A', "gate_cmos_nor_a"], ["cmos_nor", 'B', "gate_cmos_nor_b"], ["cmos_transmission", 'A', "gate_cmos_transmission"], ["rtl_nor", 'A', "gate_rtl_nor"], ["dtl_nand", 'A', "gate_dtl_nand"]]) {
+				for (const [type, input, key] of [["cmos_inverter", 'A', "gate_cmos_inverter"], ["cmos_nand", 'A', "gate_cmos_nand_a"], ["cmos_nand", 'B', "gate_cmos_nand_b"], ["cmos_nor", 'A', "gate_cmos_nor_a"], ["cmos_nor", 'B', "gate_cmos_nor_b"], ["cmos_transmission", 'A', "gate_cmos_transmission"], ["rtl_nor", 'A', "gate_rtl_nor"], ["dtl_nand", 'A', "gate_dtl_nand"], ["chip_inverter", 'A', "chip_inverter"], ["chip_nand", 'A', "chip_nand_a"], ["chip_nand", 'B', "chip_nand_b"], ["chip_nor", 'A', "chip_nor_a"], ["chip_nor", 'B', "chip_nor_b"]]) {
 					const name = blocks.library("library:" + type).name + " from " + input;
 					const { problem, result, setup } = measure(circuit.empty(), { type: "library:" + type }, { input: input });
 					if (problem || result.failure) {
@@ -76,6 +77,7 @@ function tests(lookup) {
 					checks.push({ label: name + ": energies, the worst", value: energies, limit: 1e-3, unit: "fraction", passed: energies <= 1e-3 });
 					const capacitance = Math.abs(levels.c_in - (values.capacitance_up + values.capacitance_down) / 2) / setup.load;
 					checks.push({ label: name + ": input capacitance", value: capacitance, limit: 1e-3, unit: "fraction", passed: capacitance <= 1e-3 });
+					if (type.startsWith("chip_")) checks.push(near(name + ": power at rest, output low", levels.p_low, setup.supply * (falls ? values.sup1 : values.sup0), 1e-15, "watt"), near(name + ": power at rest, output high", levels.p_high, setup.supply * (falls ? values.sup0 : values.sup1), 1e-15, "watt"));
 				}
 				return checks;
 			})
@@ -90,7 +92,7 @@ function tests(lookup) {
 				const checks = [];
 				const nand = (a, b) => !(a && b);
 				const nor = (a, b) => !(a || b);
-				for (const [type, supply, count, rule] of [["cmos_inverter", 5, 1, (a) => !a], ["cmos_nand", 5, 2, nand], ["cmos_nor", 5, 2, nor], ["rtl_nor", 3.6, 2, nor], ["dtl_nand", 5, 2, nand]]) {
+				for (const [type, supply, count, rule] of [["cmos_inverter", 5, 1, (a) => !a], ["cmos_nand", 5, 2, nand], ["cmos_nor", 5, 2, nor], ["rtl_nor", 3.6, 2, nor], ["dtl_nand", 5, 2, nand], ["chip_inverter", 1.8, 1, (a) => !a], ["chip_nand", 1.8, 2, nand], ["chip_nor", 1.8, 2, nor]]) {
 					let worst_low = 0;
 					let worst_high = supply;
 					let wrong = '';

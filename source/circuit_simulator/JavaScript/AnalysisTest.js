@@ -1,9 +1,9 @@
 /*
-	circuit_simulator: the validation tests of roadmap phase 8 (protocol: "VALIDATION"): small signals, spectra and noise, coupled inductors and transmission lines. Validation.js runs them among its
+	circuit_simulator: the validation tests of roadmap phase 8 (protocol: "VALIDATION"): small signals, spectra and noise, coupled inductors and transmission lines, and the small signals and the noise of a chip's transistors (step 9.9; ChipTest.js has their other tests). Validation.js runs them among its
 	own, and its header says what a test's groups and tolerances mean. tests and runners are as Validation's.
 
 	The circuits of the ngspice references are read from the very text that ngspice ran (Reference.js keeps it), by the
-	reader of vendors' files (Spice.js, #read): so the two cannot be of different circuits. What that reader refuses, a
+	reader of vendors' files (Spice.js, circuit): so the two cannot be of different circuits. What that reader refuses, a
 	MOSFET whose bulk is not its source, comes from Validation.netlist.
 
 	Tolerances, each stated with its test:
@@ -24,6 +24,8 @@
 	- transient, reference: 2 RELTOL of a curve's largest value and what it changes in one largest step, at each of the 401 times that Reference.js keeps.
 	- noise, reference: 1e-5 of the size of each density in √Hz, and of each source's total over the range, both integrated along the same lines between the same frequencies. ngspice's
 	Boltzmann constant differs by 5.7e-7.
+	- frequency response and noise of a chip's transistors, reference: 1e-4 of a size, and 2e-3 of a single source's part of the noise. BSIM4.5's code, which ngspice runs, has a slip in one slope of its charges, which is right here (Bsim4Model.js,
+	ChipTest.js, chip_slopes). With that line corrected in ngspice-47 too, the responses are within 3e-11 of each other, and the noise within what the Boltzmann constant makes.
 	- Gear's formula (roadmap step 8.7): a parabola, which it follows exactly, within 1e-11 V, what rounding leaves over hundreds of steps; an oscillation's every step against the root of the formula's own
 	equation, 1e-9, and what it loses and is late by against the first terms of that root, within three times the square of a step's angle, the size of the next. The transients whose test has the field gear, as
 	Validation.js says.
@@ -46,6 +48,8 @@ class AnalysisTest {
 		{ id: "ac_opamp_ngspice", group: "Small signals", title: "LM741 inverting amplifier, ngspice", about: "National's macromodel, its common-mode error bounded, with a gain of 10, from 1 Hz to 100 MHz: its open-loop gain falls below what the feedback asks for at about 90 kHz. Two voltages and its supply's current at 81 frequencies." },
 		{ id: "ac_mos_amplifier_ngspice", group: "Small signals", title: "Common-source amplifier, ngspice", about: "A 2N7000 from 5 V, biased by a divider, from 1 Hz to 1 GHz: 91 frequencies." },
 		{ id: "ac_mos_every_parameter_ngspice", group: "Small signals", title: "MOSFET with junction charge, ngspice", about: "The MOSFET that sets every DC parameter, its bulk at −1.5 V, up to 10 GHz: 71 frequencies." },
+		{ id: "ac_chip_transistors_ngspice", group: "Small signals", title: "Charges of a chip's transistors, ngspice", about: "SkyWater's nine kinds of transistor for SKY130, two sizes of each, their gates driven and their drains held: the currents into both, from 1 MHz to 100 GHz, follow every charge and every slope of BSIM4, and the resistances of its body. One of those slopes has a slip in BSIM4.5's code, which ngspice runs, and none here (Every slope of its charges): the two may be a ten thousandth apart." },
+		{ id: "ac_chip_amplifier_ngspice", group: "Small signals", title: "Amplifier inside a chip, ngspice", about: "Six transistors of SKY130: a PMOS pair with low thresholds on a current mirror, into an NMOS mirror and 100 fF. Two voltages and the supply's current at 81 frequencies from 1 kHz to 100 GHz, within what that slip makes." },
 		{ id: "fourier_waves", group: "Spectra", title: "Square, triangle and sawtooth", about: "Three waves of ±1 V about 0.25 V, given by their corners, over three periods from a time between two corners: harmonic n of the square is 4 / (πn) and of the triangle 8 / (πn)², for odd n and with none for even ones; of the sawtooth 2 / (πn), for every n. The lines between the harmonics are 0. 25 harmonics of each, with their phases." },
 		{ id: "fourier_tone", group: "Spectra", title: "A sine alone", about: "A sine of 1 V given by 1000 points in each of its periods is one line, and every other is 0. Its line is (sin θ / θ)² of its height, θ = π / 1000: the 3.3 millionths that straight lines between its points take from it. The same with points at seeded random places, from a time between two of them." },
 		{ id: "fourier_windows", group: "Spectra", title: "The windows' published figures", about: "A tone that moves from one line to the next, read by its nearest line with each window, and the largest line that it leaves beyond the window's first zero: against the largest error and the highest side lobe that Heinzel, Rüdiger and Schilling give (2002, appendices C and D): 3.92 and 13.3 dB, 1.42 and 31.5 dB, 0.83 and 92.0 dB, 0.0044 and 95.0 dB. And a tone of 1/10,000 five lines from a large one, which only the last two windows show." },
@@ -60,6 +64,7 @@ class AnalysisTest {
 		{ id: "noise_bjt_every_parameter_ngspice", group: "Noise", title: "Transistor with every parameter set, ngspice", about: "The model that sets every parameter, with KF and AF: the heat of RC, RE and of RB at its current, shot noise and flicker noise, 101 frequencies up to 10 GHz." },
 		{ id: "noise_diode_ngspice", group: "Noise", title: "Diodes forward and reverse, ngspice", about: "Two diodes with RS, KF and AF, one carrying 1 mA and one blocking, into one output: 91 frequencies." },
 		{ id: "noise_mos_ngspice", group: "Noise", title: "MOSFETs by each formula, ngspice", about: "Six transistors: NLEV 0, 1, 2 and 3, one in its linear region, and a P-channel one without TOX. The heat of the channel and of RD and RS, and flicker noise: 91 frequencies." },
+		{ id: "noise_chip_amplifier_ngspice", group: "Noise", title: "Amplifier inside a chip, ngspice", about: "The same six transistors of SKY130 at 101 frequencies from 1 Hz to 10 GHz: the noise of their channels by BSIM4's holistic model (TNOIMOD 1), which has a part of it at the source, their flicker noise by its unified one (FNOIMOD 1), and the heat of their drains, sources and bodies, within what the slip in BSIM4.5's code makes." },
 		{ id: "noise_opamp_ngspice", group: "Noise", title: "LM741 inverting amplifier, ngspice", about: "National's macromodel, its common-mode error bounded, with a gain of 10: the noise of each resistor and junction that it is built from, 81 frequencies up to 100 MHz." },
 		{ id: "coupled_response", group: "Coupled inductors", title: "A transformer's response", about: "1 mH behind 10 Ω, coupled to 4 mH across 100 Ω, from 1 Hz to 10 MHz: the voltage at the load and the current from the source, against jωM R2 / D and (R2 + jωL2) / D, D = (R1 + jωL1)(R2 + jωL2) + ω²M². With couplings of 0.95, of 1, where no flux leaks, and of −0.95, the second winding turned round." },
 		{ id: "coupled_step", group: "Coupled inductors", gear: "closed_form", title: "A step into one of two windings", about: "Two windings of 10 mH and 100 Ω with a coupling of 0.8, one driven by a 0 to 5 V ramp of 1 µs and the other shorted. The sum of their currents follows the time constant (L + M) / R, 180 µs, and their difference (L − M) / R, 20 µs: both currents, over 1 ms." },
@@ -173,11 +178,13 @@ class AnalysisTest {
 		ac_bjt_every_parameter_ngspice: () => this.#reference("ac_bjt_every_parameter"),
 		ac_opamp_ngspice: () => this.#reference("ac_opamp"),
 		ac_mos_amplifier_ngspice: () => this.#reference("ac_mos_amplifier"),
+		ac_chip_transistors_ngspice: () => this.#reference("ac_chip_transistors", 1e-4),
+		ac_chip_amplifier_ngspice: () => this.#reference("ac_chip_amplifier", 1e-4),
 		ac_mos_every_parameter_ngspice: () => {
 			const { node_count, elements } = Validation.netlist("mos_every_parameter");
 			for (const element of elements)
 				if (element.id === "V2") element.waveform = { shape: "dc", value: 2 };
-			return this.#reference("ac_mos_every_parameter", { netlist: { node_count: node_count, elements: elements }, driven: "V2", node: (name) => Number(name), element: (name) => name });
+			return this.#reference("ac_mos_every_parameter", 1e-5, { netlist: { node_count: node_count, elements: elements }, driven: "V2", node: (name) => Number(name), element: (name) => name });
 		},
 		fourier_waves: () => {
 			// Corners over one period, [share, value], and exact(n), harmonic n of sin(2πnt / T): its amplitude, its sign with it.
@@ -325,7 +332,7 @@ class AnalysisTest {
 		},
 		fourier_amplifier_ngspice: () => {
 			const { frequency, stop, max_step, values, netlist: text } = Reference.data.four_bjt_amplifier;
-			const circuit = this.#read(text);
+			const circuit = this.circuit(text);
 			const vectors = Object.keys(values);
 			const probes = [];
 			for (const vector of vectors) probes.push(this.#vector(circuit, vector));
@@ -445,6 +452,7 @@ class AnalysisTest {
 		noise_diode_ngspice: () => this.#noise_reference("noise_diode"),
 		noise_mos_ngspice: () => this.#noise_reference("noise_mos_nlev"),
 		noise_opamp_ngspice: () => this.#noise_reference("noise_opamp"),
+		noise_chip_amplifier_ngspice: () => this.#noise_reference("noise_chip_amplifier", 1e-4, 2e-3),
 		coupled_response: () => {
 			const [r1, r2, l1, l2] = [10, 100, 1e-3, 4e-3];
 			const checks = [];
@@ -799,6 +807,47 @@ class AnalysisTest {
 	static #tight = { reltol: 1e-9, vntol: 1e-12, abstol: 1e-15 };
 
 
+	/////////// APIs
+
+	/*
+		The circuit of a reference's netlist (see the header): { netlist, driven, node(name), element(name) }: driven, the id of
+		the source with AC 1; node and element, what a node or a part of the text is here. A source is read by its DC value, or
+		as what follows it (#wave). Transistors of SKY130 are of the process corner that its .lib line names.
+	*/
+	static circuit(text) {
+		const kit = /^\.lib\s.*\s(\w+)\s*$/im.exec(text);
+		const shared = [];
+		const parts = [];
+		const waves = new Map();
+		let driven = null;
+		let inside = false;
+		for (const line of text.split('\n')) {
+			if (/^\.control/i.test(line)) break;
+			if (/^\.subckt/i.test(line)) inside = true;
+			const source = /^([VI]\S*)\s+(\S+)\s+(\S+)\s+DC\s+(\S+)(\s+AC\s+1)?(?:\s+(SIN|PULSE)\(([^)]*)\))?\s*$/i.exec(line);
+			if (inside || /^(\.model|\+)/i.test(line)) shared.push(line);
+			else if (source) {
+				parts.push(source.slice(1, 5).join(' '));
+				if (source[5]) driven = source[1];
+				if (source[6]) waves.set("T." + source[1], this.#wave(source[6].toLowerCase(), source[7].trim().split(/\s+/)));
+			}
+			else if (/^\w/.test(line)) parts.push(line);
+			if (/^\.ends/i.test(line)) inside = false;
+		}
+		const library = Spice.parse(shared.join('\n') + "\n.subckt CIRCUIT UNUSED\n" + parts.join('\n') + "\n.ends\n");
+		const { elements } = Spice.flatten(library, "CIRCUIT", { id: 'T', nodes: [0], corner: kit ? kit[1] : undefined });
+		const { node_count, elements: numbered, places } = Spice.numbered(1, elements);
+		for (const element of numbered)
+			if (waves.has(element.id)) element.waveform = waves.get(element.id);
+		return {
+			netlist: { node_count: node_count, elements: numbered },
+			driven: driven === null ? null : "T." + driven,
+			node: (name) => name === '0' ? 0 : 1 + places.indexOf("T." + name),
+			element: (name) => "T." + name
+		};
+	}
+
+
 	/////////// Helpers
 
 	// A netlist of elements and a vendor part's circuit, as its card writes it (Models.js), between the nodes given; node_count, how many nodes there are without that circuit's own.
@@ -991,9 +1040,9 @@ class AnalysisTest {
 		(onoise_total_q1_ic). Its totals at the input are sums that take the gain at the upper end of each interval for all of it (the devices' noise functions, dionoise.c for one: lnNlstDens + lnGainInv),
 		which is not what an integral is where the gain changes: this tool's densities are added up in the same way for that comparison, and noise_rc has the integral itself.
 	*/
-	static #noise_reference(key) {
+	static #noise_reference(key, limit = 1e-5, source_limit = limit) {
 		const { frequencies, values, totals, netlist: text } = Reference.data[key];
-		const circuit = this.#read(text);
+		const circuit = this.circuit(text);
 		const [, node] = /^\.noise\s+v\((\w+)\)/im.exec(text);
 		const { outputs: [output] } = this.#noise(circuit.netlist, this.#index(circuit.netlist, circuit.driven), frequencies, [[{ node: circuit.node(node), sign: 1 }]]);
 		const input = new Float64Array(frequencies.length);
@@ -1002,25 +1051,28 @@ class AnalysisTest {
 		for (const { density } of output.parts)
 			for (let place = 1; place < frequencies.length; place++) upper += Noise.between(density[place - 1], density[place], frequencies[place - 1], frequencies[place]) / output.gain[place];
 		const checks = [
-			this.#density("At the output, squared", output.density, frequencies, (frequency, place) => values.onoise_spectrum[place] ** 2, 2e-5),
-			this.#density("At the input, squared", input, frequencies, (frequency, place) => values.inoise_spectrum[place] ** 2, 2e-5),
-			this.#close("At the output over the range", Math.sqrt(output.total), totals.onoise_total, 1e-5, 0, "volt"),
-			this.#close("At the input over the range, ngspice's sum of it,", Math.sqrt(upper), totals.inoise_total, 1e-5, 0, "volt")
+			this.#density("At the output, squared", output.density, frequencies, (frequency, place) => values.onoise_spectrum[place] ** 2, 2 * limit),
+			this.#density("At the input, squared", input, frequencies, (frequency, place) => values.inoise_spectrum[place] ** 2, 2 * limit),
+			this.#close("At the output over the range", Math.sqrt(output.total), totals.onoise_total, limit, 0, "volt"),
+			this.#close("At the input over the range, ngspice's sum of it,", Math.sqrt(upper), totals.inoise_total, limit, 0, "volt")
 		];
 		// What ngspice calls each source, by its cause and its place in the device.
 		const names = {
 			resistor: { "thermal ": "thermal" },
 			diode: { "shot ": "id", "flicker ": "1overf", "thermal series resistance": "rs" },
 			bjt: { "shot collector current": "ic", "shot base current": "ib", "flicker ": "1overf", "thermal collector resistance": "rc", "thermal base resistance": "rb", "thermal emitter resistance": "re" },
-			mosfet: { "thermal channel": "id", "flicker ": "1overf", "thermal drain resistance": "rd", "thermal source resistance": "rs" }
+			mosfet: { "thermal channel": "id", "flicker ": "1overf", "thermal drain resistance": "rd", "thermal source resistance": "rs" },
+			bsim4: { "thermal channel": "id", "flicker ": "1overf", "thermal drain resistance": "rd", "thermal source resistance": "rs", "thermal bulk": "rb" }
 		};
 		const kinds = new Map();
 		for (const { id, kind } of circuit.netlist.elements) kinds.set(id, kind);
-		// It names what is inside a subcircuit by its letter first: q.x1.q1 for Q1 in X1.
+		// It names what is inside a subcircuit by its letter first: q.x1.q1 for Q1 in X1. A transistor of SKY130 is one in a subcircuit of the kit's, and the five resistances of its body are one source here.
 		const theirs = new Map();
 		for (const [vector, value] of Object.entries(totals)) {
 			const found = /^onoise_total_(?:[a-z]\.)?(\S+_(?:thermal|1overf|rs|rd|rb|rc|re|id|ic|ib))$/.exec(vector);
 			if (found) theirs.set(found[1], value);
+			const chip = /^onoise_total\.m\.(\S+)\.m[^.]+\.(id|1overf|rd|rs|rb)\w*$/.exec(vector);
+			if (chip) theirs.set(chip[1] + '_' + chip[2], Math.hypot(value, theirs.get(chip[1] + '_' + chip[2]) || 0));
 		}
 		let [worst, worst_name, missing] = [0, "none", 0];
 		for (const { owner, cause, place, total } of output.parts) {
@@ -1033,7 +1085,7 @@ class AnalysisTest {
 			theirs.delete(name);
 			if (error > worst) [worst, worst_name] = [error, name];
 		}
-		checks.push({ label: "Each of " + (output.parts.length - missing) + " sources over the range, largest difference by its size, " + worst_name + "'s,", value: worst, limit: 1e-5, unit: "none", passed: worst <= 1e-5 });
+		checks.push({ label: "Each of " + (output.parts.length - missing) + " sources over the range, largest difference by its size, " + worst_name + "'s,", value: worst, limit: source_limit, unit: "none", passed: worst <= source_limit });
 		checks.push({ label: "Sources that only one of the two has", value: missing + theirs.size, limit: 0, unit: "none", passed: missing + theirs.size === 0 });
 		return checks;
 	}
@@ -1068,43 +1120,6 @@ class AnalysisTest {
 		return { label: label + " error", value: error, limit: limit, unit: unit, passed: error <= limit, detail: { value: value, expected: expected } };
 	}
 
-	/*
-		The circuit of a reference's netlist (see the header): { netlist, driven, node(name), element(name) }: driven, the id of
-		the source with AC 1; node and element, what a node or a part of the text is here. A source is read by its DC value, or
-		as what follows it (#wave).
-	*/
-	static #read(text) {
-		const shared = [];
-		const parts = [];
-		const waves = new Map();
-		let driven = null;
-		let inside = false;
-		for (const line of text.split('\n')) {
-			if (/^\.control/i.test(line)) break;
-			if (/^\.subckt/i.test(line)) inside = true;
-			const source = /^([VI]\S*)\s+(\S+)\s+(\S+)\s+DC\s+(\S+)(\s+AC\s+1)?(?:\s+(SIN|PULSE)\(([^)]*)\))?\s*$/i.exec(line);
-			if (inside || /^(\.model|\+)/i.test(line)) shared.push(line);
-			else if (source) {
-				parts.push(source.slice(1, 5).join(' '));
-				if (source[5]) driven = source[1];
-				if (source[6]) waves.set("T." + source[1], this.#wave(source[6].toLowerCase(), source[7].trim().split(/\s+/)));
-			}
-			else if (/^\w/.test(line)) parts.push(line);
-			if (/^\.ends/i.test(line)) inside = false;
-		}
-		const library = Spice.parse(shared.join('\n') + "\n.subckt CIRCUIT UNUSED\n" + parts.join('\n') + "\n.ends\n");
-		const { elements } = Spice.flatten(library, "CIRCUIT", { id: 'T', nodes: [0] });
-		const { node_count, elements: numbered, places } = Spice.numbered(1, elements);
-		for (const element of numbered)
-			if (waves.has(element.id)) element.waveform = waves.get(element.id);
-		return {
-			netlist: { node_count: node_count, elements: numbered },
-			driven: driven === null ? null : "T." + driven,
-			node: (name) => name === '0' ? 0 : 1 + places.indexOf("T." + name),
-			element: (name) => "T." + name
-		};
-	}
-
 	// A source's waveform from ngspice's: SIN(offset amplitude frequency) or PULSE(low high delay rise fall width period).
 	static #wave(shape, texts) {
 		const values = [];
@@ -1134,7 +1149,7 @@ class AnalysisTest {
 	*/
 	static #run_reference(key) {
 		const { stop, max_step, points, values, netlist: text } = Reference.data[key + Validation.method.reference];
-		const circuit = this.#read(text);
+		const circuit = this.circuit(text);
 		const probes = [];
 		for (const vector of Object.keys(values)) {
 			const [term] = this.#vector(circuit, vector);
@@ -1168,14 +1183,14 @@ class AnalysisTest {
 	}
 
 	// Every vector of an ngspice .ac against this tool's response of the same circuit, at ngspice's frequencies.
-	static #reference(key, circuit = this.#read(Reference.data[key].netlist)) {
+	static #reference(key, limit = 1e-5, circuit = this.circuit(Reference.data[key].netlist)) {
 		const { frequencies, values } = Reference.data[key];
 		const vectors = Object.keys(values);
 		const probes = [];
 		for (const vector of vectors) probes.push(this.#vector(circuit, vector));
 		const answer = this.#respond(circuit.netlist, this.#index(circuit.netlist, circuit.driven), frequencies, probes);
 		const checks = [];
-		for (const [index, vector] of vectors.entries()) checks.push(this.#curve(vector, answer, index, (frequency, point) => [values[vector].real[point], values[vector].imaginary[point]], 1e-5));
+		for (const [index, vector] of vectors.entries()) checks.push(this.#curve(vector, answer, index, (frequency, point) => [values[vector].real[point], values[vector].imaginary[point]], limit));
 		return checks;
 	}
 }

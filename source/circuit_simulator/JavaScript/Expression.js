@@ -32,7 +32,7 @@ class Expression {
 	static #scales = [["meg", 6], ["mil", null], ['t', 12], ['g', 9], ['k', 3], ['m', -3], ['u', -6], ['µ', -6], ['μ', -6], ['n', -9], ['p', -12], ['f', -15]];
 
 	// Each function: how many arguments it takes, [fewest, most].
-	static functions = { abs: [1, 1], sgn: [1, 1], sqrt: [1, 1], exp: [1, 1], ln: [1, 1], log: [1, 1], log10: [1, 1], sin: [1, 1], cos: [1, 1], tan: [1, 1], asin: [1, 1], acos: [1, 1], atan: [1, 1], arctan: [1, 1], sinh: [1, 1], cosh: [1, 1], tanh: [1, 1], u: [1, 1], uramp: [1, 1], pow: [2, 2], pwrs: [2, 2], min: [2, 2], max: [2, 2], limit: [3, 3], if: [3, 3] };
+	static functions = { abs: [1, 1], sgn: [1, 1], int: [1, 1], floor: [1, 1], ceil: [1, 1], sqrt: [1, 1], exp: [1, 1], ln: [1, 1], log: [1, 1], log10: [1, 1], sin: [1, 1], cos: [1, 1], tan: [1, 1], asin: [1, 1], acos: [1, 1], atan: [1, 1], arctan: [1, 1], sinh: [1, 1], cosh: [1, 1], tanh: [1, 1], u: [1, 1], uramp: [1, 1], pow: [2, 2], pwrs: [2, 2], min: [2, 2], max: [2, 2], limit: [3, 3], if: [3, 3] };
 
 	static #refused = {
 		pwr: "ngspice and PSpice define pwr differently for a negative base. Write pow, or pwrs, which keeps the sign.",
@@ -393,6 +393,10 @@ class Expression {
 		const x = a.value;
 		if (name === "abs") return this.#chain(Math.abs(x), a, x < 0 ? -1 : 1);
 		if (name === "sgn") return { value: Math.sign(x), slopes: null };
+		// int cuts off what is behind the point, as ngspice has it (xpressn.c).
+		if (name === "int") return { value: Math.trunc(x), slopes: null };
+		if (name === "floor") return { value: Math.floor(x), slopes: null };
+		if (name === "ceil") return { value: Math.ceil(x), slopes: null };
 		if (name === "sqrt") return this.#chain(Math.sqrt(x), a, 0.5 / Math.sqrt(x));
 		if (name === "exp") return this.#chain(Math.exp(x), a, Math.exp(x));
 		if (name === "ln" || name === "log") return this.#chain(Math.log(x), a, 1 / x);

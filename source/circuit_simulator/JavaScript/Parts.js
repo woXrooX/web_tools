@@ -54,7 +54,10 @@
 	  tc1 and tc2, in ppm/K and ppm/K² as datasheets give them; its element takes them per kelvin.
 	  Since roadmap step 4.9 a field with load: true is of what is on a motor's shaft and not of the motor, so another value
 	  leaves it the same motor (Damage.js). usual: the value to which a sweep of one that is 0 goes (Curves.js).
+	  Since roadmap step 9.9 a field with span(values) has a range that the part's other values narrow, { min, max }, as a
+	  chip transistor's length goes with its kind: a sweep of it stays in there (Curves.js), and a value that is refused is told it.
 	  Since roadmap step 8.2 a field with tolerance names the field that says, in percent, how far a real part's can be from it (Tolerances.js).
+	  One with deviation(values), roadmap step 9.9, is a value that each part has another one of by chance, one standard deviation in its unit: a chip transistor's threshold.
 	- state: for a switch, { key, initial, momentary, aliases }: whether it is closed, kept in values under key. A
 	  momentary one (a push button) starts released: read takes no state for it. aliases as a field's. Since roadmap
 	  step 6.3 an input of logic has one too, 0 or 1 in place of open or closed: meaning says so for the format for AI,
@@ -70,7 +73,11 @@
 	- level: the number of the level that simulates it (levels), 1 when left out. A part of level 3, a gate or anything else of
 	  the gate-level engine, has logic, widths, joins and card instead of elements: LogicParts.js, which adds those types,
 	  says what they are.
-	- elements(part, nodes): the netlist elements of the engine (Devices.js) for the nodes of its terminals.
+	- elements(part, nodes, settings): the netlist elements of the engine (Devices.js) for the nodes of its terminals. settings:
+	  the circuit's, for a type whose model follows one of them, as the process corner of a chip (roadmap step 9.9, ChipParts.js); none
+	  where only the elements' currents or kinds are asked for.
+	- needs (roadmap step 9.9): the terminals that must be on something though the part can do without: [{ terminal, say }], say the
+	  sentence of the warning for one that is on nothing (Circuit.compile).
 	- symbol(part, live): drawing primitives in the part's frame. live is the latest reading, or null. A motor's has view, its
 	  shaft as a screen can show it (Shafts.js), which App adds.
 	- checks(part, reading): ratings the reading exceeds, from the part's datasheet or from the rating a person chose.
@@ -96,7 +103,8 @@
 	  loose: true for one that is kept whatever it says, as a SPICE netlist (roadmap step 9.1, Subcircuits.js): what is wrong with it is said where the circuit is compiled. lines: true for one of many lines,
 	  which has a place of its own in the panel; most: its longest length, in place of text_limit; brief(value): what is shown of it in a line; empty(values): what holds while it is empty, where that says anything.
 	- caption: where its caption is anchored in its frame, when not where a two-terminal part's is; a function of the part for
-	  a type whose size follows its values. caption_parts(part): what it says, for a type that knows best itself.
+	  a type whose size follows its values. caption_parts(part): what it says, for a type that knows best itself. aside: true for one whose caption is long and starts beside its symbol, at the anchor, in place of having its middle there. named_beside(part, index), for such a type: whether that is on the right of the lead of this terminal, which stands. said(part): the caption as a sentence for a screen reader, for a type whose caption is a formula.
+	  letters: what its pins are called in the name of a current's probe, where they are not numbers of a package's leads (Circuit.probe_label).
 	A vendor part takes its model and ratings from Models.js and names their sources, and the temperatures of its
 	datasheet (roadmap step 3.4): temperature_issue warns when a part's temperature leaves their range.
 	Probes (roadmap step 3.1) use a part's geometry and its reading: a power probe is drawn at the part's middle
@@ -1668,7 +1676,7 @@ class Parts {
 		const signs = [];
 		for (const element of elements) {
 			// A transistor has a second current, its base's (roadmap step 4.3), a bridge of logic one from its supply (step 6.5), and a transmission line one into its far end (step 8.6).
-			for (const kind of quantity === "power" ? ["power"] : ["bjt", "logic_input", "logic_output", "line"].includes(element.kind) ? ["current", "second"] : ["current"]) {
+			for (const kind of quantity === "power" ? ["power"] : ["bjt", "bsim4", "logic_input", "logic_output", "line"].includes(element.kind) ? ["current", "second"] : ["current"]) {
 				const results = { measure: (id) => {
 					if (!elements.some((other) => other.id === id)) return null;
 					const one = id === element.id ? 1 : 0;
@@ -1807,9 +1815,19 @@ class Parts {
 				if (!field.choices.some((choice) => Object.is(choice.value, value))) return field.label + " must be " + this.#or(field.choices.map((choice) => choice.label)) + '.';
 				continue;
 			}
-			if (!(value >= field.min && value <= field.max)) return field.label + " must be from " + this.shown(field, field.min) + " to " + this.shown(field, field.max) + '.';
+			if (!(value >= field.min && value <= field.max)) {
+				const { min, max } = this.range(field, values);
+				return field.label + " must be from " + this.shown(field, min) + " to " + this.shown(field, max) + '.';
+			}
 		}
 		return definition.valid ? definition.valid(values) : null;
+	}
+
+	// What a field of a part with these values can take, { min, max }: its own range, narrowed by its span (roadmap step 9.9).
+	static range(field, values) {
+		if (!field.span) return { min: field.min, max: field.max };
+		const { min, max } = field.span(values);
+		return { min: Math.max(field.min, min), max: Math.min(field.max, max) };
 	}
 
 	// Why a text field cannot take a text (roadmap step 4.2), or null: an expression that Expression.js cannot read, or a net's name that is none (roadmap step 6.3). Whether its nets and parts are there, Circuit.compile finds.
@@ -1952,8 +1970,8 @@ class Parts {
 		Engine elements for a part, given the node of each terminal. Their ids start with the part's id.
 		Returns null when a terminal is open, which the caller reports instead.
 	*/
-	static elements(part, nodes) {
-		return this.types[part.type].elements(part, nodes).map((element) => Object.assign(element, { part: part.id }));
+	static elements(part, nodes, settings = null) {
+		return this.types[part.type].elements(part, nodes, settings).map((element) => Object.assign(element, { part: part.id }));
 	}
 
 	/*
@@ -2002,7 +2020,7 @@ class Parts {
 		return definition.checks ? definition.checks(part, reading) : [];
 	}
 
-	// What a file that adds types takes from here (PassiveParts.js): a reading by named pins, the elements of a card's circuit, and a field for how far a real part's value can be from its own.
+	// What a file that adds types takes from here (PassiveParts.js, ChipParts.js): a reading by named pins, the elements of a card's circuit, a field for how far a real part's value can be from its own, and the fields of a temperature of its own with what they give its elements.
 	static pin_reading(part, measure, volts) {
 		return this.#pin_reading(part, measure, volts);
 	}
@@ -2015,12 +2033,20 @@ class Parts {
 		return this.#tolerance_field(initial);
 	}
 
+	static temperature_fields() {
+		return this.#temperature_fields();
+	}
+
+	static own_temperature(part) {
+		return this.#own_temperature(part);
+	}
+
 	// How the elements of a part carry current into its pins, as #pin_signs has it: id, the part's; pins, the node of each. Those of a MOSFET whose bulk is apart from its source are inside it (Spice.js).
 	static flows(id, elements, pins) {
 		const list = [];
 		for (const element of elements) {
 			let ways = [[0, "current", 1], [1, "current", -1]];
-			if (["bjt", "mosfet", "driver_input", "half_bridge"].includes(element.kind)) ways = [[0, "current", 1], [1, "second", 1], [2, "current", -1], [2, "second", -1]];
+			if (["bjt", "mosfet", "bsim4", "driver_input", "half_bridge"].includes(element.kind)) ways = [[0, "current", 1], [1, "second", 1], [2, "current", -1], [2, "second", -1]];
 			if (element.kind === "line") ways = [[0, "current", 1], [1, "current", -1], [2, "second", 1], [3, "second", -1]];
 			const flows = [];
 			for (const [place, quantity, sign] of ways) {
@@ -2034,14 +2060,14 @@ class Parts {
 
 	/*
 		The absolute maximum ratings the simulation watches a part for (roadmap step 5.3, Circuit.limits), and past which
-		it is damaged: a list of { what, unit, read, way, max, window, note, margin, say, leaves }. read, what is read: { volts:
+		it is damaged: a list of { what, unit, read, way, max, window, note, margin, say, leaves, beside }. read, what is read: { volts:
 		[[terminal, factor], …] }, a sum of its terminals' voltages; { current: terminal }, the current into one; {
 		power: true }, what it dissipates; { element, quantity }, one of its elements' own, element what its id adds to
 		the part's; { supply: true }, the voltage that supplies a gate (roadmap step 6.5); factor, when given, scales it. way: 1 when only more counts, -1 when only the other way does, 0 for
 		either. window: 0, passed at once, or the seconds it is averaged over (averaging). note: which rating it is,
 		where max alone does not say. margin: how far past max it must go. say(value, steady): the sentence, where the usual one
 		(damage_text) does not fit. leaves: true for one that is no such rating but where its model ends, past which a real part does
-		something else (roadmap step 8.5, Damage.js). Not listed: what is no absolute maximum (a potentiometer's ratings, a meter's
+		something else (roadmap step 8.5, Damage.js); beside: true for one of those that is told beside the first of them. Not listed: what is no absolute maximum (a potentiometer's ratings, a meter's
 		measurement limits), and a 7805's dissipation, which it limits itself.
 	*/
 	static limits(part) {

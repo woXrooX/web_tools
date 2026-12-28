@@ -1,9 +1,13 @@
 """
 circuit_simulator: writes ../JavaScript/Reference.js from the ngspice netlists in this folder.
 
-Usage: python3 make_reference.py /path/to/ngspice
+Usage: python3 make_reference.py /path/to/ngspice /path/to/skywater-pdk-libs-sky130_fd_pr [name ...]
 
-Every *.cir file here runs in ngspice batch mode in a scratch folder.
+Every *.cir file here runs in ngspice batch mode in a scratch folder. With names, those of files here without .cir, only these
+run, and Reference.js keeps what it has of the others.
+A netlist with '.lib "SKY130/sky130.lib.spice" tt' (roadmap step 9.9) runs with the transistor models of SkyWater's kit SKY130, from the folder
+combined_models/continuous of github.com/fossi-foundation/skywater-pdk-libs-sky130_fd_pr, set to ngspice as the kit asks (ngbehavior=hsa). Those of
+every_corner run at each of its five process corners, the four others kept under their name and _ff, _ss, _sf or _fs.
 A transient netlist ends with "wrdata out.txt <vectors>". Its results are resampled linearly onto a grid of
 grid_points equal steps from 0 to TSTOP. Each netlist sets TMAX (the 4th .tran field) to TSTOP / 1000 or less,
 so ngspice's own points are dense and the linear resampling error is far below the test tolerances.
@@ -34,6 +38,8 @@ import sys
 import tempfile
 
 grid_points = 401
+every_corner = ["chip_transistors"]
+kit_line = re.compile(r'^\.lib "SKY130/(\S+)" (\w+)$', re.MULTILINE)
 with_gear = ["bjt_every_parameter", "bjt_switch", "cmos_switch", "diode_recovery", "line_clamped", "opamp_step", "rlc_ramp", "stepper_run", "tank", "timer_astable", "transformer_converter"]
 here = os.path.dirname(os.path.abspath(__file__))
 target = os.path.join(here, "..", "JavaScript", "Reference.js")
@@ -59,8 +65,12 @@ def version(binary):
 	return output.strip()
 
 
-def run(binary, netlist):
+def run(binary, kit, netlist):
 	with tempfile.TemporaryDirectory() as work:
+		if kit_line.search(netlist):
+			netlist = kit_line.sub(lambda found: '.lib "' + os.path.join(kit, "combined_models", "continuous", found.group(1)) + '" ' + found.group(2), netlist)
+			with open(os.path.join(work, ".spiceinit"), 'w') as file:
+				file.write("set ngbehavior=hsa\nset ng_nomodcheck\n")
 		with open(os.path.join(work, "netlist.cir"), 'w') as file:
 			file.write(netlist)
 		result = subprocess.run([binary, "-b", "netlist.cir"], cwd=work, capture_output=True, text=True)
@@ -89,15 +99,25 @@ def resample(times, values, stop, count):
 	return grid
 
 
+# What Reference.js holds now.
+def kept():
+	with open(target) as file:
+		return json.loads(re.search(r"^\tstatic data = (.*);$", file.read(), re.MULTILINE).group(1))
+
+
 def main():
-	if len(sys.argv) != 2:
-		print("usage: python3 make_reference.py /path/to/ngspice")
+	if len(sys.argv) < 3:
+		print("usage: python3 make_reference.py /path/to/ngspice /path/to/skywater-pdk-libs-sky130_fd_pr [name ...]")
 		sys.exit(1)
-	binary = sys.argv[1]
-	references = {}
+	binary, kit = sys.argv[1], os.path.abspath(sys.argv[2])
+	names = sys.argv[3:]
+	references = kept() if names else {}
 	netlists = []
+	for name in names:
+		if not os.path.exists(os.path.join(here, name + ".cir")):
+			raise SystemExit("There is no " + name + ".cir here.")
 	for name in sorted(os.listdir(here)):
-		if not name.endswith(".cir"):
+		if not name.endswith(".cir") or (names and name[:-4] not in names):
 			continue
 		with open(os.path.join(here, name)) as file:
 			netlist = file.read()
@@ -105,8 +125,11 @@ def main():
 		netlists.append((name, key, netlist))
 		if key in with_gear:
 			netlists.append((name, key + "_gear", re.sub(r"^\.options ", ".options method=gear ", netlist, count=1, flags=re.MULTILINE)))
+		if key in every_corner:
+			for corner in ["ff", "ss", "sf", "fs"]:
+				netlists.append((name, key + '_' + corner, kit_line.sub(r'.lib "SKY130/\1" ' + corner, netlist)))
 	for name, key, netlist in netlists:
-		data, output = run(binary, netlist)
+		data, output = run(binary, kit, netlist)
 		sweep = re.search(r"^\.dc[ \t]+(\S+)[ \t]+(\S+)[ \t]+(\S+)[ \t]+(\S+)(?:[ \t]+(\S+)[ \t]+(\S+)[ \t]+(\S+)[ \t]+(\S+))?[ \t]*$", netlist, re.MULTILINE | re.IGNORECASE)
 		if sweep:
 			vectors = re.search(r"^wrdata\s+\S+\s+(.+)$", netlist, re.MULTILINE).group(1).split()
@@ -185,7 +208,8 @@ def main():
 
 	header = {
 		"simulator": version(binary),
-		"build": "ngspice-47 (git tag ngspice-47, commit a80f6e3e95d51534905b1f23410a951802666656), built from source with XSPICE, CIDER and OSDI disabled. One local build fix: without XSPICE, src/include/ngspice/optdefs.h lacks OPT_ENH_RSHUNT, which cktsopt.c names only to print a warning for the rshunt option; it is declared for the build. It does not touch any analysis.",
+		"build": "ngspice-47 (git tag ngspice-47, commit a80f6e3e95d51534905b1f23410a951802666656), built from source with XSPICE, CIDER and OSDI disabled. One local build fix: without XSPICE, src/include/ngspice/optdefs.h lacks OPT_ENH_RSHUNT, which cktsopt.c names only to print a warning for the rshunt option; it is declared for the build. It does not touch any analysis. The netlists of SKY130's transistors ran in the same version built with XSPICE, which they have no part of.",
+		"kit": "SkyWater's open process design kit SKY130, its models for ngspice: github.com/fossi-foundation/skywater-pdk-libs-sky130_fd_pr, commit 29b55153fd9f4badef05a02667184b81789d1f61, combined_models/continuous (Copyright 2020 The SkyWater PDK Authors, Apache License 2.0). Its unit of length is 1 um.",
 		"constants": "ngspice-47 uses CODATA 2014 values (k = 1.38064852e-23 J/K, q = 1.6021766208e-19 C, src/include/ngspice/const.h). Its thermal voltage differs from the exact SI value by 3.4e-7 relative, far below every tolerance here.",
 		"resampling": "Transient vectors are resampled linearly onto " + str(grid_points) + " equal steps from 0 to TSTOP. TMAX is at most TSTOP / 1000.",
 		"sweeps": "DC sweeps are kept point for point, as ngspice wrote them with numdgt 12, with tolerances of RELTOL 1e-9, VNTOL 1e-12 V and ABSTOL 1e-15 A, so its points are converged far beyond the comparison: at SPICE's default RELTOL, ngspice's .dc points can sit 3e-4 of their value from the exact answer. Frequency responses start from an operating point with the same tolerances.",
@@ -204,7 +228,7 @@ def main():
 	lines.append('')
 	lines.append("\tstatic source = " + json.dumps(header, ensure_ascii=False) + ';')
 	lines.append('')
-	lines.append("\tstatic data = " + json.dumps(references, ensure_ascii=False, separators=(", ", ": ")) + ';')
+	lines.append("\tstatic data = " + json.dumps(dict(sorted(references.items())) if names else references, ensure_ascii=False, separators=(", ", ": ")) + ';')
 	lines.append('}')
 	with open(target, 'w') as file:
 		file.write("\n".join(lines) + "\n")

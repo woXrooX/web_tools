@@ -45,7 +45,7 @@ class Densities {
 	// The kinds of elements that stand for more than a device: a part that has one is a model of a chip, not the chip.
 	static #modeled = ["controlled", "behavioral", "logic_input", "logic_output", "driver_input", "half_bridge", "timing"];
 
-	// The kinds that SPICE gives flicker noise.
+	// The kinds whose models have a KF for their flicker noise. A transistor inside a chip has its own by BSIM4 (Bsim4.js).
 	static #flickering = ["diode", "bjt", "mosfet"];
 
 

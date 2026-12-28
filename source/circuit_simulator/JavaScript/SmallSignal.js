@@ -47,7 +47,7 @@ class SmallSignal {
 	static limit = 20000;
 
 	// The element kinds whose second measurement (measure, Devices.js) is a current, into their second terminal: a base's, a gate's, a supply's.
-	static #seconds = ["bjt", "mosfet", "logic_input", "logic_output", "driver_input", "half_bridge"];
+	static #seconds = ["bjt", "mosfet", "bsim4", "logic_input", "logic_output", "driver_input", "half_bridge"];
 
 	// How closely the frequency of a mark is found, as a part of itself.
 	static #resolution = 1e-12;
@@ -137,8 +137,9 @@ class SmallSignal {
 		answer.responses = joined;
 	}
 
-	// The terminal into which a measured quantity of an element is the current, or -1 for one that is no current.
+	// The terminal into which a measured quantity of an element is the current, or -1 for one that is no current. Of a Body (Bsim4.js) it is one of its transistor's.
 	static #terminal(kind, quantity) {
+		if (kind === "body") return quantity === "current" ? 3 : -1;
 		if (Topology.apart.includes(kind)) return -1;
 		if (quantity === "current") return 0;
 		if (quantity === "second" && kind === "line") return 2;
@@ -194,6 +195,7 @@ class SmallSignal {
 		for (const sum of this.#equations.sums)
 			if (sum !== 0) this.#sums = true;
 		this.#matrix = this.#shape();
+		this.#matrix.faint = engine.matrix.faint;
 		this.#drive = new Float64Array(2 * this.#size);
 		this.#wanted = new Float64Array(2 * this.#size);
 		this.solution = new Float64Array(2 * this.#size);
@@ -223,9 +225,8 @@ class SmallSignal {
 
 	// How large, squared, what the adjoint's probe reads is for each 1 that enters the equation of row to and leaves that of row from; -1 is ground, or none.
 	gain(from, to) {
-		const size = this.#size;
-		const real = (to < 0 ? 0 : this.solution[to]) - (from < 0 ? 0 : this.solution[from]);
-		const imaginary = (to < 0 ? 0 : this.solution[to + size]) - (from < 0 ? 0 : this.solution[from + size]);
+		const real = this.#entered(to, 0) - this.#entered(from, 0);
+		const imaginary = this.#entered(to, this.#size) - this.#entered(from, this.#size);
 		return real * real + imaginary * imaginary;
 	}
 
@@ -261,6 +262,13 @@ class SmallSignal {
 
 	/////////// Helpers
 
+	// What the adjoint has for 1 that enters an equation, its real part, or from size on its imaginary one. What enters a node inside a device enters the equation of the end that it is beside too (Engine.add_node).
+	#entered(row, from) {
+		if (row < 0) return 0;
+		const outside = this.engine.outside(row);
+		return this.solution[row + from] + (outside < 0 ? 0 : this.solution[outside + from]);
+	}
+
 	// Every probe's response at each of some frequencies, [{ real, imaginary }], NaN where there is none.
 	#sweep(frequencies) {
 		const responses = [];
@@ -287,8 +295,8 @@ class SmallSignal {
 		whose branch current it is), { rotor, sign }; or null for a probe that has no small signal.
 	*/
 	#meter(netlist, probes) {
-		const ids = new Set();
-		for (const element of netlist.elements) ids.add(element.id);
+		const ids = new Map();
+		for (const element of netlist.elements) ids.set(element.id, element);
 		const meters = new Map();
 		const wanted = [];
 		for (const { terms } of probes) {
@@ -301,12 +309,13 @@ class SmallSignal {
 					found.push({ node: term.node, sign: term.sign });
 					continue;
 				}
-				const element = netlist.elements[term.element];
-				if (element.kind === "rotor") {
-					found.push({ rotor: element.id, sign: term.sign });
+				const own = netlist.elements[term.element];
+				if (own.kind === "rotor") {
+					found.push({ rotor: own.id, sign: term.sign });
 					continue;
 				}
-				const terminal = SmallSignal.#terminal(element.kind, term.quantity);
+				const element = own.kind === "body" ? ids.get(own.of) : own;
+				const terminal = SmallSignal.#terminal(own.kind, term.quantity);
 				if (terminal === 0 && Engine.has_branch(element)) {
 					found.push({ branch: element.id, sign: term.sign });
 					continue;
@@ -315,9 +324,10 @@ class SmallSignal {
 				if (!meters.has(key)) {
 					let id = element.id + " current " + (terminal + 1);
 					while (ids.has(id)) id += '\'';
-					ids.add(id);
 					const node = netlist.node_count++;
-					netlist.elements.push({ id: id, kind: "source", type: "voltage", nodes: [element.nodes[terminal], node], waveform: { shape: "dc", value: 0 } });
+					const meter = { id: id, kind: "source", type: "voltage", nodes: [element.nodes[terminal], node], waveform: { shape: "dc", value: 0 } };
+					netlist.elements.push(meter);
+					ids.set(id, meter);
 					element.nodes[terminal] = node;
 					meters.set(key, id);
 				}

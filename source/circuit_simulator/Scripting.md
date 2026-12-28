@@ -58,7 +58,7 @@ What else a circuit can do:
 | --- | --- |
 | `lab.set("R1", { resistance: "2.2k" })` | Gives a part other values. `"X1.R1"` is R1 inside the block X1, and then only there. A switch is a value too: `{ closed: true }`. |
 | `lab.remove("R1")` | Takes a part out. |
-| `lab.settings({ temperature: 85 })` | The circuit's `temperature` in °C, `rate`, how much of its time passes in a second of the page, `method`, `"trapezoidal"` or `"gear"`, `rest` and `bypass`, `true` to leave quiet parts of a large circuit at rest or to use SPICE's bypass, a breadboard's `parasitics`, and SPICE's `reltol`, `vntol`, `abstol`, `chgtol`, `gmin` and `trtol`. |
+| `lab.settings({ temperature: 85 })` | The circuit's `temperature` in °C, `corner`, the process corner of its SKY130 transistors, `"tt"`, `"ff"`, `"ss"`, `"sf"` or `"fs"`, `rate`, how much of its time passes in a second of the page, `method`, `"trapezoidal"` or `"gear"`, `rest` and `bypass`, `true` to leave quiet parts of a large circuit at rest or to use SPICE's bypass, a breadboard's `parasitics`, and SPICE's `reltol`, `vntol`, `abstol`, `chgtol`, `gmin` and `trtol`. |
 | `lab.probe("OUT")` | Puts a probe there, for the scope of the page. `start` and the analyses read the probes when they are given no names. |
 | `lab.level("X1", "behavior")` | How a block is simulated: `"drawn"`, `"switch"`, `"gate"` or `"behavior"`. |
 | `lab.fill("X1", { M: [1, 2, 3] })` | What a memory in a block holds when the power comes on. `add` takes the same as `contents`. |
@@ -232,7 +232,7 @@ Each works on the whole circuit at once, as the Sweep view of the page does, and
 A second object says the rest, the same for all of them:
 
 - `read`: the signals to read, one or a list. Without it, the circuit's probes.
-- `then`: another value that is stepped around it, `{ value: "C1.capacitance", list: ["10n", "100n"] }` or `{ value, from, to, points, scale: "log" }`; or `{ tolerances: true, runs: 100, seed: 1, spread: "uniform" }`, the parts off by their tolerances, by chance.
+- `then`: another value that is stepped around it, `{ value: "C1.capacitance", list: ["10n", "100n"] }` or `{ value, from, to, points, scale: "log" }`; or `{ tolerances: true, runs: 100, seed: 1, spread: "uniform" }`, the parts off by their tolerances, by chance, and the thresholds of a chip's transistors as SkyWater's kit has them.
 - `at`: a value of what runs across, or a list of them, that is solved exactly as well.
 
 A result has:

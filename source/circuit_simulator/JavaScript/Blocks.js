@@ -783,7 +783,7 @@ class Blocks {
 			elements: () => [],
 			logic: logic,
 			behaving: behaving,
-			live_rows: (part, switched) => this.#numbered(block, order, Parts.is_logic(part) ? LogicParts.live_rows(part) : switched ? SwitchBlocks.live_rows(part) : this.#live_rows(names)),
+			live_rows: (part, switched) => this.#numbered(block, names, order, Parts.is_logic(part) ? LogicParts.live_rows(part) : switched ? SwitchBlocks.live_rows(part) : this.#live_rows(names)),
 			readings: "Each pin: its voltage from ground, and the current into the block there; on a net of logic its value, which stands for both. Power: what the parts inside absorb together, negative while they deliver power. A current is not determined where the net inside has another way out, as ground or a second pin.",
 			reading: (part, measure, volts, elements, values) => Parts.is_logic(part) ? LogicParts.reading(part, measure, volts, values) : values || elements.length ? SwitchBlocks.reading(part, measure, volts, values) : { voltage: 0, current: 0, power: 0, terminals: new Array(terminals.length).fill(0), volts: new Array(terminals.length).fill(0) },
 			checks: (part, reading) => GateBlocks.runs(part) ? GateBlocks.checks(part, reading) : BehaviorBlocks.runs(part) ? BehaviorBlocks.checks(part, reading) : [],
@@ -821,20 +821,23 @@ class Blocks {
 		return order;
 	}
 
-	// A chip's live rows as its datasheet lists its pins: by their numbers, which stand before their names. Rows of one kind stay together.
-	static #numbered(block, order, rows) {
-		if (!order) return rows;
+	// A chip's live rows as its datasheet lists its pins: by their numbers, which stand before their names, then a pin that its package has not. Rows of one kind stay together.
+	static #numbered(block, names, order, rows) {
+		// Nor is there an order where every pin has been taken away.
+		if (!order || !order.length) return rows;
 		const listed = [];
-		for (let start = 0; start < rows.length; start += order.length) {
-			const kind = rows.slice(start, start + order.length);
-			if (kind.length < order.length) {
+		for (let start = 0; start < rows.length; start += names.length) {
+			const kind = rows.slice(start, start + names.length);
+			if (kind.length < names.length) {
 				listed.push(...kind);
 				continue;
 			}
 			for (const index of order) {
-				const name = this.pins(block)[index].name;
+				const name = names[index];
 				listed.push(Object.assign({}, kind[index], { label: kind[index].label.replace(name, () => block.package.pins.indexOf(name) + 1 + ' ' + name) }));
 			}
+			for (const [index, row] of kind.entries())
+				if (!order.includes(index)) listed.push(row);
 		}
 		return listed;
 	}

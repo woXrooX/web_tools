@@ -29,7 +29,8 @@
 	Transistors as switches (step 6.6) have targets of their own (switch_targets), for some 4,000 of them: gates, and flip-flops, whose
 	transmission gates take more work for each event.
 	Large analog circuits (roadmap step 9.8; scale_benchmarks) have targets too: transistors_target, how many transistors a second the engine works out, each with its share of all the rest that an iteration is; and
-	rest_target, how many times as fast a circuit becomes with the option rest (Resting.js) where one row of its gates in a hundred moves. Not with dense.
+	rest_target, how many times as fast a circuit becomes with the option rest (Resting.js) where one row of its gates in a hundred moves. Those inside a chip (step 9.9) have a target of their own, chip_target, as BSIM4 has
+	far more equations. Not with dense.
 	Every run must give the first run's counts, since the engine is deterministic; when one does not, the benchmark
 	fails. The exit code is 0, 1 when a circuit fails to simulate or a run differs, and 2 for a bad argument. A missed target
 	is no failure: it depends on the machine.
@@ -50,6 +51,7 @@ const switch_targets = { gates: 1e5, flipflops: 3e4 };
 
 // The analog engine's: transistors a second, and how many times as fast a circuit gets with the option rest where a hundredth of it moves (protocol: DECISIONS).
 const transistors_target = 1e6;
+const chip_target = 3e5;
 const rest_target = 20;
 
 function main() {
@@ -148,6 +150,7 @@ function benchmarks(lookup) {
 	Large circuits of BS170 and BS250, 5 V, each with the options that the engine runs it with and its target. They must never change either.
 	- An adder of 16 bits, nine NAND gates a bit, 36 transistors, whose carry runs through all of it when an input changes.
 	- 1,000 inverters in rows of ten, each fed by the one before it. The input of the first row is a pulse, those of the others are on ground. It runs for one period of that pulse, so with both of its edges and what rests between them.
+	And one of transistors inside a chip (roadmap step 9.9), 1.8 V: 100 of SkyWater's smallest inverters in a row, each with 2 fF at its output, and a pulse at the first one's input.
 */
 function scale_benchmarks(lookup) {
 	const circuit = lookup("Circuit");
@@ -166,9 +169,19 @@ function scale_benchmarks(lookup) {
 		elements.push(...spice.part(models.BS250, 'P' + index, [output, input, 1]).elements, ...spice.part(models.BS170, 'N' + index, [output, input, 0]).elements);
 	}
 	const rows = spice.numbered(1003, elements);
+	const chip = [
+		{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: 1.8 } },
+		{ id: "V2", kind: "source", type: "voltage", nodes: [2, 0], waveform: { shape: "pulse", v1: 0, v2: 1.8, delay: 1e-10, rise: 5e-11, fall: 5e-11, width: 2.95e-9, period: 6e-9 } }
+	];
+	for (let index = 0; index < 100; index++) {
+		const output = index + 3;
+		for (const [type, device, rail, w] of [['P', "pfet_01v8", 1, 1e-6], ['N', "nfet_01v8", 0, 6.5e-7]]) chip.push(Object.assign({ id: type + index, kind: "bsim4", nodes: [output, output - 1, rail, rail], device: device, corner: "tt", w: w, l: 1.5e-7, nf: 1, m: 1, nrd: 1.4e-7 / w, nrs: 1.4e-7 / w, delvto: 0 }, lookup("ChipParts").diffusions(w, 1)));
+		chip.push({ id: 'C' + index, kind: "capacitor", nodes: [output, 0], capacitance: 2e-15 });
+	}
 	return [
 		{ name: "Adder of 16 bits", transistors: 576, netlist: () => structuredClone(adder), max_step: 5e-9, stop: 200e-9, events: [], options: {}, target: transistors_target },
-		{ name: "1,000 inverters, ten of them moving", transistors: 2000, netlist: () => structuredClone(rows), max_step: 5e-9, stop: 1e-6, events: [], options: { rest: true }, target: rest_target }
+		{ name: "1,000 inverters, ten of them moving", transistors: 2000, netlist: () => structuredClone(rows), max_step: 5e-9, stop: 1e-6, events: [], options: { rest: true }, target: rest_target },
+		{ name: "100 inverters inside a chip", transistors: 200, netlist: () => ({ node_count: 103, elements: structuredClone(chip) }), max_step: 5e-11, stop: 2e-9, events: [], options: {}, target: chip_target }
 	];
 }
 

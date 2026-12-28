@@ -388,7 +388,7 @@ class Panel {
 		}
 		if (Blocks.is(part)) sections.push(...this.#block(document, part));
 		for (const field of definition.values)
-			if (field.lines) sections.push({ kind: "netlist", heading: field.label, part: part, field: field, info: { key: "netlist", label: "its " + field.label.toLowerCase(), text: field.hint } });
+			if (field.lines) sections.push({ kind: "netlist", heading: field.label, part: part, field: field, info: { key: "netlist", label: "its " + Curves.lower(field.label), text: field.hint } });
 		const values = this.#values([part]);
 		if (values.fields.length || values.state) sections.push(values);
 		const given = this.#given(document, part, compiled);
@@ -460,7 +460,7 @@ class Panel {
 			if (!inner.has(id)) inner.set(id, { id: part.id + '.' + id, type: given.type, values: {}, instance: part, prefix: id + '.' });
 			const stand_in = inner.get(id);
 			stand_in.values[field.key] = value;
-			fields.push({ field: field, info: null, series: null, label: id + ' ' + field.label.toLowerCase(), part: stand_in, key: key, own: own, main: main, block_text: Parts.shown(field, plain.get(key)) });
+			fields.push({ field: field, info: null, series: null, label: id + ' ' + Curves.lower(field.label), part: stand_in, key: key, own: own, main: main, block_text: Parts.shown(field, plain.get(key)) });
 		}
 		// Every value of a part, as setting one is checked with the others (Parts.problem).
 		for (const parameter of parameters) {
@@ -478,7 +478,7 @@ class Panel {
 		if (!simulated || simulated.type !== part.type) return null;
 		const values = [];
 		for (const field of Parts.types[part.type].values)
-			if (!Object.is(simulated.values[field.key], part.values[field.key])) values.push(field.label.toLowerCase() + ' ' + Parts.shown(field, simulated.values[field.key]));
+			if (!Object.is(simulated.values[field.key], part.values[field.key])) values.push(Curves.lower(field.label) + ' ' + Parts.shown(field, simulated.values[field.key]));
 		return values.length ? { kind: "line", text: document.path + " has its own: " + values.join(", ") + ". Its readings are with that; the values above are the block's, for its other instances." } : null;
 	}
 
@@ -693,7 +693,7 @@ class Panel {
 		const several = parts.length > 1;
 		const fields = definition.values.filter((field) => !field.lines && parts.every((part) => Parts.applies(field, part.values))).map((field) => ({
 			field: field,
-			info: field.hint ? { key: "field." + field.key, label: field.label.toLowerCase(), text: field.hint } : null,
+			info: field.hint ? { key: "field." + field.key, label: Curves.lower(field.label), text: field.hint } : null,
 			series: field.series ? { key: "series", label: "the series", text: null } : null
 		}));
 		const { state: given } = definition;

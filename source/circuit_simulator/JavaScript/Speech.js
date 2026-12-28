@@ -40,7 +40,7 @@ class Speech {
 	static part(part) {
 		const definition = Parts.types[part.type];
 		const told = [part.id, Panel.in_a_line(definition.label)];
-		const caption = Parts.caption(part).trim();
+		const caption = definition.said ? definition.said(part) : Parts.caption(part).trim();
 		if (caption && !definition.label.includes(caption)) told.push(caption);
 		const state = this.state(part);
 		if (state) told.push(state);

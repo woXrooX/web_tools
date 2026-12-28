@@ -15,6 +15,7 @@
 */
 const path = require("node:path");
 const work = require(path.join(__dirname, "work.js"));
+const { tools } = require(path.join(__dirname, "draw.js"));
 
 // The tests, given lookup (load.js) after the engine and circuit files are loaded.
 function tests(lookup) {
@@ -28,6 +29,7 @@ function tests(lookup) {
 	const topology = lookup("Topology");
 	const units = lookup("Units");
 	const physics = lookup("Physics");
+	const { joined } = tools(lookup);
 	const check = (label, passed, value, limit) => ({ label: label, value: value, limit: limit, unit: "none", passed: passed });
 	const same = (label, value, expected) => check(label, value === expected, String(value), String(expected));
 	// The worst of values against expected ones, each within relative of its value plus floor: one check.
@@ -137,6 +139,51 @@ function tests(lookup) {
 						});
 					});
 					checks.push(worst(label + ": the LED's current, as alone", found, expected, 1e-6, 1e-14, "ampere"));
+				}
+				return checks;
+			}
+		},
+		{
+			id: "sweep_one_part",
+			group: "Sweep",
+			title: "Two values of one part",
+			about: "Both sweeps step the same part: a bench supply's voltage, into 100 Ω, with its current limit as the curves, whose current is the voltage over 100 Ω or the limit, whichever is lower; a potentiometer's wiper with its resistance; and the width of a transistor inside a chip with its fingers, which share the width. Each point is the operating point of the part with both values, as alone.",
+			run: () => {
+				const checks = [];
+				const options = { reltol: 1e-9, vntol: 1e-12, abstol: 1e-15 };
+				const probed = (list, probe) => {
+					const document = joined(list);
+					document.settings.options = options;
+					document.probes.push(Object.assign({ id: "P1", kind: "current" }, probe));
+					return document;
+				};
+				const supply = probed([["bench_supply", { voltage: 5, current_limit: 0.1 }, ["out", "ground"]], ["resistor", { resistance: 100 }, ["out", "ground"]]], { part: "R1", terminal: 1 });
+				const divider = probed([["dc_voltage", { voltage: 5 }, ["in", "ground"]], ["potentiometer", {}, ["in", "wiper", "ground"]], ["resistor", { resistance: 1000 }, ["wiper", "ground"]]], { part: "R1", terminal: 1 });
+				const chip = probed([["dc_voltage", { voltage: 1.8 }, ["supply", "ground"]], ["nmos_sky130", { width: 4e-6 }, ["supply", "supply", "ground", "ground"]]], { part: "M1", terminal: 2 });
+				for (const [label, document, part, inner, outer] of [
+					["A supply's voltage and its limit", supply, "PS1", { value: "voltage", from: 0, to: 10, points: 11, scale: "linear" }, { value: "current_limit", scale: "list", list: [0.02, 0.05, 1] }],
+					["A wiper and its track's resistance", divider, "RV1", { value: "position", from: 0, to: 100, points: 5, scale: "linear" }, { value: "resistance", scale: "list", list: [100, 10e3] }],
+					["A chip transistor's width and its fingers", chip, "M1", { value: "width", scale: "list", list: [2e-6, 4e-6, 10e-6] }, { value: "fingers", scale: "list", list: [1, 2, 4] }]
+				]) {
+					const { result } = run(document, { inner: Object.assign({ part: part }, inner), outer: Object.assign({ part: part }, outer) });
+					checks.push(same(label + ": every point solved", result.failure ? result.failure.message : "all " + result.stats.points, "all " + (inner.list ? inner.list.length : inner.points) * outer.list.length));
+					const found = [];
+					const expected = [];
+					for (const { value: around, readings } of result.curves)
+						for (const [index, value] of result.values.entries()) {
+							const copy = structuredClone(document);
+							for (const one of copy.parts)
+								if (one.id === part) Object.assign(one.values, { [inner.value]: value, [outer.value]: around });
+							const alone = operate(copy);
+							expected.push(read(alone.engine, circuit.probe_terms(alone.compiled, copy.probes[0]).terms));
+							found.push(readings[0][index]);
+						}
+					checks.push(worst(label + ": as alone", found, expected, 1e-9, 1e-14, "ampere"));
+					if (document !== supply) continue;
+					const known = [];
+					for (const { value: limit } of result.curves)
+						for (const voltage of result.values) known.push(Math.min(voltage / 100, limit));
+					checks.push(worst(label + ": the voltage over 100 Ω, or the limit", found, known, 1e-9, 1e-12, "ampere"));
 				}
 				return checks;
 			}
@@ -354,7 +401,7 @@ function tests(lookup) {
 				const checks = [
 					same("A part that is gone", problem(entry({ part: "V9" })), "The sweep: V9 is not in the circuit. Pick what to step."),
 					same("A value of no DC effect", problem(entry({ part: "R1", value: "rating" })), "The sweep: R1's power rating cannot be stepped from point to point: it makes another circuit, or R1 is left out of the simulation. Pick what to step."),
-					same("A new circuit at each point", problem(entry({ part: "R1", value: "tc1" })), "The sweep: R1's tc1 cannot be stepped from point to point: it makes another circuit, or R1 is left out of the simulation. Pick what to step."),
+					same("A new circuit at each point", problem(entry({ part: "R1", value: "tc1" })), "The sweep: R1's TC1 cannot be stepped from point to point: it makes another circuit, or R1 is left out of the simulation. Pick what to step."),
 					same("Past the value's range", problem(entry({ part: "R1", value: "resistance", from: 0, to: 100 })), "The sweep: R1 resistance goes from " + units.format(1e-3, "ohm") + " to " + units.format(1e12, "ohm") + '.'),
 					same("A log scale through 0", problem(entry({ scale: "log" })), "The sweep: A logarithmic sweep needs from and to of one sign, neither 0."),
 					same("One point", problem(entry({ points: 1 })), "The sweep: A sweep needs 2 points or more."),

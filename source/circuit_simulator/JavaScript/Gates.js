@@ -17,27 +17,46 @@
 	  from there to its base).
 	The transistors and diodes of the last two are the 2N3904 and the 1N4148, not the ones in Fairchild's chips, so they show
 	how the circuit works, not that chip's data.
+	- Gates of a chip (roadmap step 9.9): the smallest inverter, NAND and NOR of SkyWater's high density cells for SKY130, inv_1,
+	  nand2_1 and nor2_1, transistor by transistor (Copyright 2020 The SkyWater PDK Authors, Apache License 2.0;
+	  https://github.com/google/skywater-pdk-libs-sky130_fd_sc_hd, cells/inv/sky130_fd_sc_hd__inv_1.spice and so on, commit
+	  ac7fb61). Their bodies are joined inside: SkyWater has pins of their own for them, VNB and VPB, which a chip ties to ground
+	  and to the supply between the cells.
 
 	Measuring one, or any block with inputs and outputs. roles says what each pin of a block is for; plan draws the test
 	circuit around it, one source for each input and the supply and a capacitor at the output, and gives the plan that
 	GateTest.js measures in the worker. rows, view and csv are what the page shows of the result (App.js, Plot.js). The
-	test's own conditions are those of the 74HC family's datasheets (Diodes Incorporated 74HC00, DS35319: 6 ns, 50 pF).
+	test's own conditions are those of the 74HC family's datasheets (Diodes Incorporated 74HC00, DS35319: 6 ns, 50 pF), and for a
+	block of a chip's transistors some that a gate in there meets: 50 ps and 10 fF.
 */
 class Gates {
 	/////////////////////////// Static
 
 	/////////// Variables
 
-	// The input transition time (10 % to 90 %, seconds) and the load (farads) of the 74HC datasheets' test circuits (Diodes Incorporated 74HC00, DS35319 Rev. 3, page 5: tr/tf 6 ns, CL 50 pF), and the supply (volts) of a gate that states none.
-	static conditions = { slope: 6e-9, load: 50e-12, supply: 5 };
+	/*
+		The input transition time (10 % to 90 %, seconds) and the load (farads) of the 74HC datasheets' test circuits (Diodes Incorporated 74HC00, DS35319 Rev. 3, page 5: tr/tf 6 ns, CL 50 pF), and the supply (volts) of a gate that states none. gmin: the most that SPICE's GMIN may be
+		(siemens), the circuit's own where that is less. edge, weight and leak: what the page says of the transition time, of the load, and of GMIN.
+	*/
+	static conditions = { slope: 6e-9, load: 50e-12, supply: 5, gmin: Infinity, edge: "6 ns is what the 74HC family's datasheets test with.", weight: "50 pF is what the 74HC family's datasheets test with.", leak: '' };
+
+	/*
+		Those inside a chip, whose supply is that of its transistors (ChipParts.supply). SkyWater's timing tables for inv_1 (cells/inv/sky130_fd_sc_hd__inv_1__tt_025C_1v80.lib.json) go from 10 ps to 1.5 ns, counted from 20 % to 80 %, and from 0.5 fF to 181 fF. An input of it is 2.3 fF there,
+		so 10 fF are about four of them; an inverter that drives four of its kind gives the next ones edges of some 50 ps. At 1.8 V the usual GMIN of 1 pS, which SPICE puts across every junction, takes 1.8 pA, more than ten times what the inverter's NMOS leaks while it is off.
+	*/
+	static chip_conditions = { slope: 50e-12, load: 10e-15, gmin: ChipParts.gmin, edge: "50 ps is about what one small gate in a chip gives the next. SkyWater's tables for its own go from 10 ps to 1.5 ns.", weight: "10 fF is about what the inputs of four small gates in a chip have together. SkyWater's tables for its smallest inverter go from 0.5 fF to 181 fF.", leak: " Transistors in a chip leak less than SPICE's GMIN of 1 pS would take across every junction of theirs, so it is 1 fS here." };
 
 	// The most inputs a block may have to be measured: every combination of the others may be tried.
 	static most_inputs = 10;
 
+	// The transistors of SkyWater's smallest gates, each 150 nm long: what is not a part's first value (ChipParts.js).
+	static #chip_nmos = { width: 0.65e-6 };
+	static #chip_pmos = { device: "pfet_01v8_hvt", width: 1e-6 };
+
 	/*
 		The gates: { id, name, words, about, source, supply, vectors, parts, wires }, the lists as Circuit.sheet takes them: parts
-		[type, x, y, rotation, values, name, flip], wires as their points. supply: the voltage they are made for. vectors: their
-		test vectors (Vectors.js).
+		[type, x, y, rotation, values, name, flip], wires as their points. supply: the voltage they are made for, where their
+		transistors do not say it. vectors: their test vectors (Vectors.js).
 	*/
 	static #list = [
 		{
@@ -120,6 +139,48 @@ class Gates {
 				[[0, 8], [4, 8]], [[0, 12], [4, 12]], [[8, 8], [8, 12]], [[8, 8], [12, 8]], [[10, 7], [10, 8]], [[10, 3], [10, 2]], [[10, 2], [14, 2]], [[14, 1], [14, 6]], [[14, -6], [14, -3]], [[14, -3], [22, -3]],
 				[[14, 14], [20, 14]], [[16, 18], [16, 21]], [[22, 16], [22, 19], [16, 19]], [[22, 1], [22, 12]], [[22, 8], [28, 8]]
 			]
+		},
+		{
+			id: "chip_inverter", name: "Chip inverter", words: "not inverter cmos gate logic chip ic sky130 skywater inv_1 standard cell transistor",
+			about: "Y is high while A is low: the smallest inverter in SkyWater's open library of standard cells, inv_1, with its two transistors as they are on the chip.\nThe PMOS is wider, since holes move more slowly than electrons, and of the kind with the high threshold, which leaks less.\nOne of the two is always off, so it draws current only while it switches, but for some picoamperes.",
+			source: "SkyWater's standard cell sky130_fd_sc_hd__inv_1 (Copyright 2020 The SkyWater PDK Authors, Apache License 2.0), without the capacitance and resistance of the wires in its layout. Its transistors: Sky130.js",
+			vectors: "A Y\n0 1\n1 0\n",
+			parts: [
+				["port", 0, 8, 2, { direction: "input" }, 'A'], ["pmos_sky130", 6, 5, 2, this.#chip_pmos, null, true], ["nmos_sky130", 6, 11, 0, this.#chip_nmos],
+				["port", 8, 1, 3, { direction: "power" }, "VDD"], ["port", 8, 15, 1, { direction: "ground" }, "GND"], ["port", 14, 8, 0, { direction: "output" }, 'Y']
+			],
+			wires: [[[6, 5], [6, 11]], [[0, 8], [6, 8]], [[8, 7], [8, 9]], [[8, 8], [14, 8]], [[8, 1], [8, 3]], [[8, 3], [8, 5]], [[8, 11], [8, 13]], [[8, 13], [8, 15]]]
+		},
+		{
+			id: "chip_nand", name: "Chip NAND gate", words: "nand cmos gate logic chip ic sky130 skywater nand2_1 standard cell transistor",
+			about: "Y is low only while A and B are both high: the smallest NAND gate in SkyWater's open library of standard cells, nand2_1, with its four transistors as they are on the chip.\nThe NMOS at A stands on the one at B, so its source is above ground while it conducts. Its body is on ground all the same, as that of every NMOS on the chip, which raises its threshold.",
+			source: "SkyWater's standard cell sky130_fd_sc_hd__nand2_1 (Copyright 2020 The SkyWater PDK Authors, Apache License 2.0), without the capacitance and resistance of the wires in its layout. Its transistors: Sky130.js",
+			vectors: "A B Y\n0 0 1\n0 1 1\n1 0 1\n1 1 0\n",
+			parts: [
+				["port", 0, 9, 2, { direction: "input" }, 'A'], ["port", 0, 19, 2, { direction: "input" }, 'B'],
+				["pmos_sky130", 8, 5, 2, this.#chip_pmos, null, true], ["pmos_sky130", 20, 5, 2, this.#chip_pmos, null, true], ["nmos_sky130", 8, 13, 0, this.#chip_nmos], ["nmos_sky130", 8, 19, 0, this.#chip_nmos],
+				["net_label", 20, 5, 2, null, 'B'], ["port", 10, 1, 3, { direction: "power" }, "VDD"], ["port", 10, 23, 1, { direction: "ground" }, "GND"], ["port", 28, 7, 0, { direction: "output" }, 'Y']
+			],
+			wires: [
+				[[8, 5], [8, 13]], [[0, 9], [8, 9]], [[0, 19], [8, 19]], [[10, 1], [10, 3]], [[10, 3], [22, 3]], [[10, 3], [10, 5]], [[22, 3], [22, 5]], [[10, 7], [28, 7]], [[10, 7], [10, 11]], [[10, 15], [10, 17]],
+				[[10, 13], [17, 13], [17, 21], [10, 21]], [[10, 19], [10, 21]], [[10, 21], [10, 23]]
+			]
+		},
+		{
+			id: "chip_nor", name: "Chip NOR gate", words: "nor cmos gate logic chip ic sky130 skywater nor2_1 standard cell transistor",
+			about: "Y is high only while A and B are both low: the smallest NOR gate in SkyWater's open library of standard cells, nor2_1, with its four transistors as they are on the chip.\nTwo PMOS stand on each other, so Y rises more slowly than that of a NAND gate, which is why chips have more NAND gates than NOR gates. The lower one's body is on the supply, as its well is.",
+			source: "SkyWater's standard cell sky130_fd_sc_hd__nor2_1 (Copyright 2020 The SkyWater PDK Authors, Apache License 2.0), without the capacitance and resistance of the wires in its layout. Its transistors: Sky130.js",
+			vectors: "A B Y\n0 0 1\n0 1 0\n1 0 0\n1 1 0\n",
+			parts: [
+				["port", 0, 5, 2, { direction: "input" }, 'A'], ["port", 0, 11, 2, { direction: "input" }, 'B'],
+				["pmos_sky130", 8, 5, 2, this.#chip_pmos, null, true], ["pmos_sky130", 8, 11, 2, this.#chip_pmos, null, true], ["nmos_sky130", 8, 19, 0, this.#chip_nmos], ["nmos_sky130", 18, 19, 0, this.#chip_nmos],
+				["net_label", 8, 19, 2, null, 'A'], ["net_label", 18, 19, 2, null, 'B'],
+				["port", 10, 1, 3, { direction: "power" }, "VDD"], ["port", 10, 23, 1, { direction: "ground" }, "GND"], ["port", 26, 15, 0, { direction: "output" }, 'Y']
+			],
+			wires: [
+				[[0, 5], [8, 5]], [[0, 11], [8, 11]], [[10, 1], [10, 3]], [[10, 3], [10, 5]], [[10, 11], [18, 11], [18, 3], [10, 3]], [[10, 7], [10, 9]], [[10, 13], [10, 17]], [[10, 15], [26, 15]], [[20, 15], [20, 17]],
+				[[10, 19], [10, 21]], [[20, 19], [20, 21]], [[10, 21], [10, 23]], [[10, 21], [20, 21]]
+			]
 		}
 	];
 
@@ -172,16 +233,20 @@ class Gates {
 		return inputs.length > this.most_inputs ? "It has " + inputs.length + " inputs, and " + this.most_inputs + " is the most that can be measured." : null;
 	}
 
-	// The conditions a block is measured under at first: { input, output, supply, slope, load }, its first input and output and conditions, with the supply that one of the tool's own gates is made for.
+	// The conditions a block is measured under at first: { input, output, supply, slope, load }, its first input and output and those of conditions_of.
 	static setup(blocks, block) {
 		const { inputs, outputs } = this.roles(blocks, block);
-		let { supply } = this.conditions;
-		for (const gate of this.#list) {
-			if (gate.id !== block.id) continue;
-			supply = gate.supply;
-			break;
-		}
-		return { input: inputs[0], output: outputs[0], supply: supply, slope: this.conditions.slope, load: this.conditions.load };
+		const { supply, slope, load } = this.conditions_of(blocks, block);
+		return { input: inputs[0], output: outputs[0], supply: supply, slope: slope, load: load };
+	}
+
+	// conditions as they are for a block: a chip's where transistors of one are in it, and the supply that those, or one of the tool's own gates, are made for.
+	static conditions_of(blocks, block) {
+		const chip = ChipParts.supply({ blocks: blocks }, block);
+		if (chip !== null) return Object.assign({ supply: chip }, this.chip_conditions);
+		for (const { id, supply } of this.#list)
+			if (id === block.id) return Object.assign({}, this.conditions, { supply: supply });
+		return this.conditions;
 	}
 
 	/*
@@ -423,11 +488,14 @@ class Gates {
 	static #bench(project, instance) {
 		const document = Circuit.empty();
 		document.settings.temperature = project.settings.temperature;
-		document.settings.options = project.settings.options;
+		if (project.settings.corner) document.settings.corner = project.settings.corner;
 		document.blocks = project.blocks.slice();
 		const type = Blocks.import(document, instance.type);
 		Blocks.bind(document.blocks);
 		const block = Blocks.of(document, { type: type });
+		const { gmin } = this.conditions_of(document.blocks, block);
+		const { options } = project.settings;
+		document.settings.options = gmin < (options.gmin || Engine.defaults.gmin) ? Object.assign({}, options, { gmin: gmin }) : options;
 		const roles = this.roles(document.blocks, block);
 		const instances = [];
 		let column = 0;
@@ -503,6 +571,7 @@ class Gates {
 		const { document, block, roles } = bench;
 		const problem = this.problem(document.blocks, block);
 		if (problem) throw new Gates.Stopped(problem);
+		if (ChipParts.supply(document, block) !== null) throw new Gates.Stopped(ChipParts.untimed);
 		if (roles.inputs.length > GateTiming.most_inputs) throw new Gates.Stopped("It has " + roles.inputs.length + " inputs, and " + GateTiming.most_inputs + " is the most for timing tables.");
 		if (roles.supplies.length + roles.powers.length > 1) throw new Gates.Stopped("It has more than one supply, and tables are for one.");
 		const ports = new Map();

@@ -36,6 +36,7 @@
 	kg·m²) take one: 4 mN·m; 1 kg·cm², which is 1000 g·cm². read takes both without their dots and with a plain 2 too: 4 mNm, 0.8 gcm2.
 	A frequency response (roadmap step 8.1) is in decibels, dB, which take no prefix either: 20 log10 of a ratio of two voltages, or of whatever two quantities the text beside it says.
 	The density of noise (roadmap step 8.4) is in V/√Hz, A/√Hz or, of a speed, rpm/√Hz: they are only written, never read.
+	A length is in m, which is also milli's prefix: the last m is always the unit's (roadmap step 9.9), so 30 m and 30m are thirty meters, 150 nm and 150n a chip's channel, and 5 mm five millimeters. It alone takes centi too: 50 cm. In the decimal point's place m would say neither, so 1m5 is refused.
 	A ratio (roadmap step 8.5; ratio), as how well two windings are coupled, has no unit and takes no prefix: 0.99, not 990 m.
 	How many there are of something (roadmap step 8.2; count), as points or runs, is read as any number, 1k too, and written out in full: 1000.
 	Read aloud (roadmap step 9.7; words), a value has its unit in full, as a screen reader may spell mA or leave Ω out: 15.8 mA is "15.8 milliamperes", 1 kΩ "1 kilohm", -5 V "minus 5 volts" (the names are the SI Brochure's; kilohm and megohm lose a vowel, NIST SP 811, 9.3).
@@ -96,6 +97,7 @@ class Units {
 		kelvin: ['K'],
 		siemens: ['S'],
 		coulomb: ['C'],
+		meter: ["meters", "meter", "metres", "metre", 'm'],
 		percent: ['%'],
 		celsius: ["°C", '℃', 'C'],
 		ppm_per_kelvin: ["ppm/K", "ppm/°C", "ppm"],
@@ -365,9 +367,10 @@ class Units {
 		return { value: value, problem: null, caution: this.#caution(letter, unit) };
 	}
 
-	// The power of ten of an SI prefix, '' for none, or null. In ohms R is the RKM code's letter, never ronna.
+	// The power of ten of an SI prefix, '' for none, or null. In ohms R is the RKM code's letter, never ronna. Only lengths are told in centi.
 	static #prefix_power(symbol, unit) {
 		if (unit === "ohm" && symbol === 'R') return null;
+		if (unit === "meter" && symbol === 'c') return -2;
 		const known = this.#prefix_aliases[symbol] ?? symbol;
 		const prefix = this.#prefixes.find((item) => item.symbol === known);
 		return prefix ? prefix.power : null;
@@ -383,6 +386,7 @@ class Units {
 		if (letter === 'R') return "R stands for ohms in the RKM code; " + this.#in_unit(unit);
 		if (letter === 'L') return "L stands for milliohms in the RKM code; " + this.#in_unit(unit);
 		if (letter === 'F') return "F stands for farads in the RKM code; " + this.#in_unit(unit);
+		if (letter === 'm' && unit === "meter") return "m cannot stand in a length's decimal point's place, where it could be milli's or the meter's: write " + (before || '0') + '.' + (after || '0') + " m or " + (before || '0') + '.' + (after || '0') + " mm.";
 		const power = this.#prefix_power(letter, unit);
 		if (power !== null) return power;
 		if ((this.#unit_suffixes[unit] || []).includes(letter)) return letter + " cannot stand in the decimal point's place: write " + (before || '0') + '.' + (after || '0') + ' ' + letter + ". Only an SI prefix can, and R for ohms and F for farads (the RKM code).";
@@ -426,7 +430,8 @@ class Units {
 		if (!/\d/.test(value)) return "Not a number: write one, as 37.5.";
 		if ((value.match(/\./g) || []).length > 1) return "Only one decimal point.";
 		const rest = value.replace(/^[+-]?(\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/, '');
-		const other = this.#unit_of(rest) || this.#unit_of(rest.slice(1));
+		// An m by itself is milli's here, not the meter's.
+		const other = rest === 'm' ? null : this.#unit_of(rest) || this.#unit_of(rest.slice(1));
 		if (other && other !== unit) return rest + " is not this value's unit: " + this.#in_unit(unit);
 		if (unit === "ratio") return "This value has no unit and takes no SI prefix or code letter: write a number, as 0.5.";
 		return "A value in " + this.#unit_names[unit] + " takes no SI prefix or code letter: write a number, as 37.5.";

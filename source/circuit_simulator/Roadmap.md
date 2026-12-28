@@ -148,7 +148,7 @@ Phase 9 · Share, teach and scale
 - [ ] 9.6 Uzbek and Russian · put off by the owner, 2026-12-27
 - [x] 9.7 Accessibility · 2026-12-27
 - [x] 9.8 Performance at scale · 2026-12-28
-- [ ] 9.9 Transistors inside a chip · **Next**
+- [x] 9.9 Transistors inside a chip · 2026-12-28
 
 ## Decisions the owner makes along the way
 

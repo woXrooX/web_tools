@@ -37,11 +37,12 @@
 
 	Hold and timing elements (roadmap step 4.8: a run's start and a timer's clock), a motor's rotor and field (steps 4.9
 	and 4.11) and what couples two inductors (step 8.5), which have no terminals, are no part of the circuit, and are left out here (apart).
+	So is what reads the current into a chip transistor's body (step 9.9), as the transistor itself is there.
 
 	Every check is union-find over the graph whose nodes are circuit nodes and whose edges are devices.
 	Netlist elements: { id, kind, nodes, ... } with kind resistor, track (a potentiometer's track: resistance 0 or more),
 	capacitor, inductor, contact, coil and winding (a real switch's, a relay's or a motor's, roadmap steps 4.6 and 4.9: always
-	a DC path, since an open contact still has its insulation and a coil or a winding its resistance, and never a short), source (type voltage or current), supply, switch (closed true or false), diode, controlled, behavioral, bjt or mosfet. Node 0 is ground.
+	a DC path, since an open contact still has its insulation and a coil or a winding its resistance, and never a short), source (type voltage or current), supply, switch (closed true or false), diode, controlled, behavioral, bjt, mosfet or bsim4. Node 0 is ground.
 	Bench instruments (roadmap step 3.2): an ideal ammeter is a 0 Ω track with ammeter set, a short, and its loops are
 	named so. A supply (a bench supply, an ohmmeter's test current) is a DC path, as its constant voltage is, but
 	closes no loop of voltage sources: across a short, an ideal source or an inductor it holds its current instead, and
@@ -51,7 +52,7 @@
 	source between its first two nodes, an ideal op-amp's output, to ground, among them (its branch's column in the
 	matrix is a voltage source's); one that sets a current is a current source; its control nodes conduct nothing, so
 	they need a DC path of their own. A bipolar transistor conducts between all three of its terminals (GMIN). A MOSFET
-	(roadmap step 4.4) conducts between its drain, source and bulk; its gate takes no current, so it needs a DC path too.
+	(roadmap steps 4.4 and 9.9) conducts between its drain, source and bulk; its gate takes no current, so it needs a DC path too.
 	A logic input and a logic output (roadmap step 6.5), and an input and a half-bridge of a motor driver (step 4.10), each conduct to
 	ground and to the net that supplies them, if only GMIN.
 	A transmission line (roadmap step 8.6) has two wires at each of its two ends, nodes a and b, and c and d. At DC the voltage between the two of one end is
@@ -64,7 +65,7 @@ class Topology {
 	/////////// Variables
 
 	// The kinds of element that join nothing: what only starts a run or watches it, what only turns, and what two inductors share.
-	static apart = ["hold", "timing", "rotor", "field", "mutual"];
+	static apart = ["hold", "timing", "rotor", "field", "mutual", "body"];
 
 	// How far below 0 the energy of a set of coupled inductors may come, as a part of one inductor's own, by the rounding of its numbers.
 	static #energy_floor = 1e-9;
@@ -276,7 +277,7 @@ class Topology {
 			const reads = elements.some((element) => element.kind === "controlled" && group.elements.has(element.id));
 			let gates = false;
 			for (const element of elements) {
-				if (element.kind !== "mosfet" || !group.elements.has(element.id)) continue;
+				if ((element.kind !== "mosfet" && element.kind !== "bsim4") || !group.elements.has(element.id)) continue;
 				gates = true;
 				break;
 			}
@@ -428,7 +429,7 @@ class Topology {
 	// The pairs of nodes an element stands between: a transistor's three (roadmap step 4.3), a MOSFET's drain, source and bulk (4.4), otherwise its first two; a controlled source's other two only read a voltage.
 	static #pairs(element) {
 		const nodes = element.nodes;
-		if (element.kind === "mosfet") return [[nodes[0], nodes[2]], [nodes[0], nodes[3]]];
+		if (element.kind === "mosfet" || element.kind === "bsim4") return [[nodes[0], nodes[2]], [nodes[0], nodes[3]]];
 		if (element.kind === "bjt") return [[nodes[0], nodes[1]], [nodes[1], nodes[2]]];
 		if (element.kind === "line") return [[nodes[0], nodes[1]], [nodes[2], nodes[3]]];
 		if (["logic_input", "logic_output", "driver_input", "half_bridge"].includes(element.kind)) return [[nodes[0], nodes[1]], [nodes[0], nodes[2]]];

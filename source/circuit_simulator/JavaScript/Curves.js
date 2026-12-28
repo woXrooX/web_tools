@@ -77,7 +77,8 @@ class Curves {
 				const other = Object.is(field.initial, part.values[field.key]) ? (Object.is(field.min, field.initial) ? field.max : field.min) : field.initial;
 				const stepped = this.#stepped(part, field.key, other, nodes);
 				if (every ? JSON.stringify(stepped) === JSON.stringify(base) : Engine.changes({ node_count: 0, elements: base }, { node_count: 0, elements: stepped }) === null) continue;
-				variables.push({ key: part.id + '.' + field.key, part: part.id, value: field.key, label: part.id + ' ' + this.lower(field.label), unit: field.unit, min: field.min, max: field.max, usual: field.usual || 1, now: part.values[field.key] });
+				const { min, max } = Parts.range(field, part.values);
+				variables.push({ key: part.id + '.' + field.key, part: part.id, value: field.key, label: part.id + ' ' + this.lower(field.label), unit: field.unit, min: min, max: max, usual: field.usual || 1, now: part.values[field.key] });
 			}
 		}
 		return variables;
@@ -129,7 +130,8 @@ class Curves {
 		An entry of a setup for a variable, over its usual range: a voltage, a current or a torque from 0 to its value (or from its
 		value to 0 when it is below), and when it is 0 to 1 of its unit, or to the torque its field gives (usual); a wiper over its whole travel; the temperature from
 		-40 °C to 125 °C, an industrial range, in 5 °C steps, or for the curves (points: outer_points), from -40 °C to
-		85 °C in 25 °C steps, which the LED's datasheet allows too; any other value, a resistance, a decade below to a
+		85 °C in 25 °C steps, which the LED's datasheet allows too; a number of things that are alike, 1, 2, 4 and 8, as many
+		of these as it can be; any other value, a resistance, a decade below to a
 		decade above its value, logarithmic, per_decade points a decade. points: for a linear range.
 	*/
 	static entry(variable, points) {
@@ -141,6 +143,12 @@ class Curves {
 			const now = variable.now;
 			if (now === 0) return range(0, variable.usual || 1, points, "linear");
 			return now > 0 ? range(0, now, points, "linear") : range(now, 0, points, "linear");
+		}
+		if (variable.unit === "count") {
+			const list = [];
+			for (const count of [1, 2, 4, 8])
+				if (count >= variable.min && count <= variable.max) list.push(count);
+			return Object.assign(named, { value: variable.value, scale: "list", list: list.length ? list : [variable.now] });
 		}
 		// A tenth of it and ten times it, as a person would write them: 10 µF, not 9.999999999999999 µF.
 		const now = variable.now > 0 ? variable.now : 1;
@@ -247,6 +255,16 @@ class Curves {
 		if (outer && outer.variable.key === inner.variable.key) return { problem: "Then steps " + inner.variable.label + " too: pick another value for the curves, or nothing." };
 		const count = this.#count(inner, outer);
 		if (count) return count;
+		// Where both step a value of one part, each curve's points are of the part with the curve's own value: a point sets all that the part's elements can change.
+		if (outer && inner.variable.part !== null && outer.variable.part === inner.variable.part) {
+			const part = compiled.whole.simulated.get(inner.variable.part);
+			for (const [index, value] of outer.values.entries()) {
+				const other = Object.assign({}, part, { values: Object.assign({}, part.values, { [outer.variable.value]: value }) });
+				const found = this.#part_steps(compiled, other, inner.variable, inner.values, "The sweep, with " + outer.variable.label + ' ' + Units.format(value, outer.variable.unit));
+				if (found.problem) return found;
+				outer.steps[index].inner = found.steps;
+			}
+		}
 		const { probes, traces, problem } = Analyses.probes(document, compiled);
 		if (problem) return { problem: problem };
 		for (const [index, trace] of traces.entries()) trace.probe = index;
@@ -356,9 +374,20 @@ class Curves {
 		const { variable, values } = found;
 		if (at !== null) Analyses.place(values, at);
 		if (variable.part === null) return { variable: variable, values: values, steps: values.map((value) => ({ temperature: Physics.kelvin(value) })) };
-		const part = compiled.whole.simulated.get(variable.part);
+		return Object.assign({ variable: variable, values: values }, this.#part_steps(compiled, compiled.whole.simulated.get(variable.part), variable, values, what));
+	}
+
+	// What each value of a variable sets on the elements of its part: { steps }, or { problem }, with the first value that does not go with the part's others (valid in Parts.types).
+	static #part_steps(compiled, part, variable, values, what) {
+		const { valid } = Parts.types[part.type];
 		const nodes = compiled.whole.part_nodes.get(part.id);
-		return { variable: variable, values: values, steps: values.map((value) => ({ changes: this.#changes(this.#stepped(part, variable.value, value, nodes)) })) };
+		const steps = [];
+		for (const value of values) {
+			const unfit = valid ? valid(Object.assign({}, part.values, { [variable.value]: value })) : null;
+			if (unfit) return { problem: what + ": " + variable.label + ' ' + Units.format(value, variable.unit) + " is none that " + part.id + " can have. " + unfit };
+			steps.push({ changes: this.#changes(this.#stepped(part, variable.value, value, nodes)) });
+		}
+		return { steps: steps };
 	}
 
 	// Why an entry names no variable, in plain words.
@@ -369,8 +398,8 @@ class Curves {
 		if (!part) return what + ": " + entry.value + " is not a value a sweep can step. Pick what to step.";
 		const field = Parts.types[part.type].values.find((item) => item.key === entry.value);
 		if (!field) return what + ": " + entry.part + " has no value " + entry.value + ". Pick what to step.";
-		if (field.dc === false) return what + ": " + entry.part + "'s " + field.label.toLowerCase() + " changes nothing at DC. Pick what to step.";
-		return what + ": " + entry.part + "'s " + field.label.toLowerCase() + " cannot be stepped from point to point: it makes another circuit, or " + entry.part + " is left out of the simulation. Pick what to step.";
+		if (field.dc === false) return what + ": " + entry.part + "'s " + this.lower(field.label) + " changes nothing at DC. Pick what to step.";
+		return what + ": " + entry.part + "'s " + this.lower(field.label) + " cannot be stepped from point to point: it makes another circuit, or " + entry.part + " is left out of the simulation. Pick what to step.";
 	}
 
 	// Why from, to, points and scale, or a list, do not fit a variable, or null.

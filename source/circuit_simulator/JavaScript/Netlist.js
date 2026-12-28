@@ -8,14 +8,15 @@
 	options: { title, setup }: title, the first line; setup, the analysis to write (Analyses.js, a document's sweep), or "op" for the operating point alone, left out: the document's own, or a run in time.
 
 	What each kind of element becomes:
-	- resistor R, capacitor C, inductor L, mutual K, line T, diode D, bjt Q, mosfet M, a source V or I, controlled E, F, G or H, behavioral B: one line each, with the parameters as they are. A
+	- resistor R, capacitor C, inductor L, mutual K, line T, diode D, bjt Q, mosfet and bsim4 M, a source V or I, controlled E, F, G or H, behavioral B: one line each, with the parameters as they are. A
 	  potentiometer's track R, or V at 0 V where it is 0 Ω. A generator's output resistance is an R behind its V.
 	- switch: V at 0 V where it is closed, a comment where it is open; contact: its resistance or its insulation, as an R.
 	- supply: B, a voltage that gives way above its current limit, which holds to a millionth.
 	- coil and the contacts it moves: B and C for its current, an analog-to-digital bridge with a hysteresis for its armature, delays, and an analog switch (aswitch) for each contact.
 	- winding and rotor: R, L and B for the winding; B and C for the rotor's speed and its angle, by the equations of Motors.js.
 	- driver_input and half_bridge: B, D and V by the equations of Drivers.js, with bridges and delays between them.
-	- hold: .ic, or a B that joins its nodes at 0 s. timing and field are meters: nothing.
+	- bsim4, a transistor inside a chip (roadmap step 9.9): its M has a .model of its own for each kind, corner and size, with all of the kit's numbers for it, so that ngspice needs no file of the kit.
+	- hold: .ic, or a B that joins its nodes at 0 s. timing, field and body are meters: nothing.
 	- logic and the bridges to it: DigitalNetlist.js.
 	A current that a probe, an F, an H or a B reads goes through a V at 0 V, SPICE's ammeter, where its element is no V itself.
 
@@ -26,7 +27,8 @@
 	Analyses. A run is .tran, a DC sweep .dc, a frequency response .ac, noise a .noise for each probe, and a spectrum .tran and fourier. .dc steps the temperature, a DC source or a resistor, in equal
 	steps: for any other sweep, and for what is repeated around an analysis ("Then"), the notes say so. The section of ngspice's own commands (.control) runs it and shows what the probes read: as
 	plots, or as tables in batch mode (ngspice -b circuit.cir).
-	reltol is 1e-4 at most: at SPICE's 1e-3 ngspice's steps in time leave larger errors than the ones here do (Tests/netlists.js compares).
+	reltol is 1e-4 at most: at SPICE's 1e-3 ngspice's steps in time leave larger errors than the ones here do (Tests/netlists.js compares). And with a chip's transistors chgtol is 1e-18 C at most, a ten-thousandth of SPICE's, which is as large as the charges in there: ngspice's ring of five gates is late by
+	most of a period after 4.5 ns with SPICE's, and with this by as little as the one here.
 
 	What is not the same, and said in the notes where it applies: a bounce of a contact; a motor that stands (there it creeps); ngspice's charge under a MOSFET's gate (Meyer's, where this tool conserves charge);
 	what is unknown (X) in the logic; and an analysis that ngspice does not have.
@@ -59,8 +61,9 @@ class Netlist {
 	// How long a contact takes to open or to close, in seconds: one that opens in 1 ns, or at once as an S does, can stop ngspice with "Timestep too small" at RELTOL 1e-4 and below.
 	static #snap = 1e-7;
 
-	// The largest reltol that is written (see the header).
+	// The largest reltol that is written (see the header), and the largest chgtol where there are transistors of a chip.
 	static #tolerance = 1e-4;
+	static #charge_tolerance = 1e-18;
 
 	// How many nets are shown of a circuit without probes, and how many digital ones ngspice's eprint takes at once (93 at most: evtprint.c).
 	static #shown = 8;
@@ -149,6 +152,8 @@ class Netlist {
 		const items = [];
 		for (const item of tree.items) items.push(text(item));
 		if (tree.name === "limit") return "max(min(" + items[0] + ", max(" + items[1] + ", " + items[2] + ")), min(" + items[1] + ", " + items[2] + "))";
+		// ngspice has int for its parameters alone.
+		if (tree.name === "int") return "(sgn(" + items[0] + ") * floor(abs(" + items[0] + ")))";
 		const name = { log: "ln", arctan: "atan" }[tree.name] || tree.name;
 		return name + '(' + items.join(", ") + ')';
 	}
@@ -191,6 +196,8 @@ class Netlist {
 	#driven = null;
 	#stepped = new Set();
 	#digital = null;
+	// Whether it has transistors of a chip.
+	#chip = false;
 	// An instance that has to be written as what is drawn in it.
 	#opened = null;
 	#elements = new Map();
@@ -459,25 +466,29 @@ class Netlist {
 		if (kind === "diode") return this.#diode(element);
 		if (kind === "bjt") return this.#transistor('Q', element);
 		if (kind === "mosfet") return this.#transistor('M', element);
+		if (kind === "bsim4") return this.#chip_transistor(element);
 		if (kind === "controlled") return this.#controlled(element);
 		if (kind === "behavioral") return this.#behavioral(element);
 		if (kind === "logic_input") return this.#digital.input(element, this.#pins(element));
 		if (kind === "logic_output") return this.#digital.output(element, this.#pins(element));
-		if (kind === "timing" || kind === "field") return null;
+		if (kind === "timing" || kind === "field" || kind === "body") return null;
 		throw new Error("The netlist has no way to write " + element.id + ", of the kind " + kind + '.');
 	}
 
 	/*
 		The names of an element's nodes. Where something reads its current, that current goes through a V at 0 V before the element's first node, from outside to
-		inside, so that i() of it is the current into the element, as measure() has it; a transistor's second current, its base's or gate's, the same way.
+		inside, so that i() of it is the current into the element, as measure() has it; a transistor's second current, its base's or gate's, the same way. That of a chip transistor's body is what
+		another element, its Body, measures (Bsim4.js), and it is a part of the transistor's power.
 	*/
 	#pins(element) {
-		const { id, nodes } = element;
+		const { id, kind, nodes } = element;
 		const names = [];
 		for (const node of nodes) names.push(this.node(node));
+		const body = id + ".B";
+		if (kind === "bsim4" && (this.#metered.has(id) || this.#metered.has(body))) names[3] = this.#ammeter(body, "current", names[3]);
 		if (!this.#metered.has(id)) return names;
 		names[0] = this.#ammeter(id, "current", names[0]);
-		if (element.kind === "bjt" || element.kind === "mosfet") names[1] = this.#ammeter(id, "second", names[1]);
+		if (kind === "bjt" || kind === "mosfet" || kind === "bsim4") names[1] = this.#ammeter(id, "second", names[1]);
 		return names;
 	}
 
@@ -648,6 +659,23 @@ class Netlist {
 		const { type, w, l } = Object.assign({ type: letter === 'Q' ? "NPN" : "NMOS" }, element.model);
 		if (letter === 'M' && (element.model.tox || element.model.cgso || element.model.cgdo || element.model.cgbo)) this.note(element.id + ": the charge under its gate is Meyer's model in ngspice, and one that conserves charge (Ward and Dutton's) here, so its switching differs a little.");
 		this.line(this.name(letter, element.id), ...pins, this.model(this.#model_name(element), type, this.#parameters(element.model)), w === undefined ? '' : "w=" + Netlist.number(w), l === undefined ? '' : "l=" + Netlist.number(l), this.#temperature(element));
+	}
+
+	#chip_transistor(element) {
+		const { id, card = null, device, corner, delvto = 0, m } = element;
+		if (card === null) this.note("The models of its SKY130 transistors are SkyWater's, written out for each size (Copyright 2020 The SkyWater PDK Authors, Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0; from " + Sky130Tables.commit.slice(0, 7) + " of https://github.com/fossi-foundation/skywater-pdk-libs-sky130_fd_pr).");
+		// What a line leaves out BSIM4 makes up, so all of it is written.
+		const pieces = [];
+		for (const key of ['w', 'l', "nf", "ad", "as", "pd", "ps", "nrd", "nrs"]) pieces.push(key + '=' + Netlist.number(element[key] === undefined ? (key === "nf" ? 1 : 0) : element[key]));
+		if (delvto !== 0) pieces.push("delvto=" + Netlist.number(delvto));
+		if (m !== undefined && m !== 1) pieces.push("m=" + Netlist.number(m));
+		const model = Object.assign({}, Bsim4Model.options, card !== null ? card : Sky130.written(element));
+		const { type } = model;
+		delete model.type;
+		// A card without VFB.
+		if (model.vfb === null) delete model.vfb;
+		this.#chip = true;
+		this.line(this.name('M', id), ...this.#pins(element), this.model(card !== null ? type.toLowerCase() + "_bsim4" : device + '_' + corner, type, model), ...pieces, this.#temperature(element));
 	}
 
 	#parameters(model) {
@@ -880,7 +908,10 @@ class Netlist {
 		if (quantity === "voltage") return voltage;
 		if (quantity === "current") return current;
 		if (quantity === "second") return meters.second ? "i(" + meters.second + ')' : null;
-		if (kind === "bjt" || kind === "mosfet") return '(' + this.between(this.node(nodes[0]), this.node(nodes[2])) + '*' + current + " + " + this.between(this.node(nodes[1]), this.node(nodes[2])) + "*i(" + meters.second + "))";
+		if (kind === "body") return '0';
+		const from_source = (place) => this.between(this.node(nodes[place]), this.node(nodes[2]));
+		const body = kind === "bsim4" ? " + " + from_source(3) + "*i(" + this.#metered.get(element.id + ".B").current + ')' : '';
+		if (kind === "bjt" || kind === "mosfet" || kind === "bsim4") return '(' + from_source(0) + '*' + current + " + " + from_source(1) + "*i(" + meters.second + ')' + body + ')';
 		return voltage + '*' + current;
 	}
 
@@ -1131,8 +1162,10 @@ class Netlist {
 		if (this.#models.size) lines.push('');
 		for (const { name, card } of this.#models.values()) lines.push(...this.#folded(".model " + name + ' ' + card));
 		lines.push('', "* reltol is " + Netlist.number(Netlist.#tolerance) + " at most: with more, ngspice's steps in time are less exact than this simulator's.");
+		if (this.#chip) lines.push("* chgtol is " + Netlist.number(Netlist.#charge_tolerance) + " at most: a chip's transistors hold femtocoulombs, and ngspice's steps in time are not measured against less than chgtol. This simulator measures them against what each gate holds.");
 		const kept = [];
-		for (const key of ["reltol", "vntol", "abstol", "chgtol", "gmin", "trtol"]) kept.push(key + '=' + Netlist.number(key === "reltol" ? Math.min(values.reltol, Netlist.#tolerance) : values[key]));
+		const most = { reltol: Netlist.#tolerance, chgtol: this.#chip ? Netlist.#charge_tolerance : Infinity };
+		for (const key of ["reltol", "vntol", "abstol", "chgtol", "gmin", "trtol"]) kept.push(key + '=' + Netlist.number(Math.min(values[key], most[key] || Infinity)));
 		if (values.method === "gear") kept.push("method=gear maxord=2");
 		lines.push(...this.#folded(".options " + kept.join(' ') + " temp=" + Netlist.number(temperature) + " tnom=27"));
 		for (const line of this.#ends) lines.push(...this.#folded(line));

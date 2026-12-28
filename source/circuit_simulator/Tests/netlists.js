@@ -52,6 +52,11 @@ const circuits = [
 	{ id: "diodes", reltol: 1e-5 },
 	{ id: "transistors" },
 	{ id: "cmos" },
+	// SKY130's transistors, whose models the netlist has with it: ngspice needs no kit for them. A ring has no input that keeps its time, so a picosecond that one side's steps cost it stays.
+	{ id: "chip_inverter", reltol: 1e-5 },
+	{ id: "chip_ring", to: 4.5e-9, steps: 4500, late: 2e-12 },
+	// Two of its thresholds are off, as no run draws them for a netlist.
+	{ id: "chip_offset", reltol: 1e-5, change: (document) => { set(document, "M1", { offset: 0.005 }); set(document, "M4", { offset: -0.008 }); } },
 	{ id: "blocks" },
 	{ id: "parasitics" },
 	{ id: "crystal" },
@@ -215,6 +220,50 @@ CH HELD 0 1u
 RH2 HELD 0 1k
 .ic V(HELD)=2.5
 .model SX SW(VT=0.5 RON=10 ROFF=100k)
+.options reltol=1e-4
+.tran 2u 2m
+.end
+`
+	},
+	{
+		id: "common", to: 0.002, steps: 1000, nets: ["IN", "OUT", "VDD", "TAP", "INNER", "OWN"],
+		text: `** sch_path: a net of all subcircuits, in the form of xschem's netlists: each ground and supply symbol becomes a .GLOBAL line behind the circuit
+**.subckt common
+x1 IN OUT follower
+x2 OUT TAP divider
+x3 IN INNER OWN outer
+V1 VDD GND 5
+R1 VDD GND 1k
+V2 IN GND SIN(2 1 1k)
+**.ends
+* expanding symbol: follower.sym # of pins=2
+.subckt follower A Y
+Q1 VDD A Y QF
+R1 Y GND 2k
+.ends
+.subckt divider A Y
+R1 A Y 1k
+R2 Y GND 1k
+C1 VDD Y 100n
+.ends
+.subckt outer A Y Z
+x1 A Y divider
+x2 Y Z own
+.ends
+* A net of its own, GAP, and the ground of all inside a subcircuit of a subcircuit.
+.subckt own A Y
+R1 A GAP 1k
+R2 GAP Y 1k
+R3 Y VDD 10k
+x1 GAP Y lifted
+.ends
+.subckt lifted A LOW
+R1 A LOW 1k
+R2 A GND 10k
+.ends
+.model QF NPN(IS=1e-15 BF=200)
+.GLOBAL GND
+.GLOBAL VDD
 .options reltol=1e-4
 .tran 2u 2m
 .end
@@ -685,7 +734,7 @@ function tests(lookup) {
 		},
 		{
 			id: "netlists_texts", group: "Netlists", title: "SPICE netlists as blocks, against ngspice",
-			about: "Four netlists as others write them, each a block here: every waveform, a MOSFET's own bulk, areas, M and temperatures, parameters, subcircuits in subcircuits, controlled sources, a switch, coupled coils and .ic.",
+			about: "Five netlists as others write them, each a block here: every waveform, a MOSFET's own bulk, areas, M and temperatures, parameters, subcircuits in subcircuits, controlled sources, a switch, coupled coils and .ic, and the nets that all subcircuits have in common (.global).",
 			run: () => {
 				const checks = [];
 				for (const entry of texts) {
@@ -822,7 +871,9 @@ function tests(lookup) {
 						if (low) list.push({ node: block.node(low), sign: -1 });
 						theirs.push(list);
 					}
-					const { from, to, steps } = setup.time;
+					const { from, steps } = setup.time;
+					// A ring has no input that keeps its time: what rounding does to one step shifts every edge after it. Its first six periods are compared.
+					const to = id === "chip_ring" ? 2.6e-9 : setup.time.to;
 					const max_step = (to - from) / steps;
 					const [one, other] = [record(compiled, document.settings.options, ours, { from: from, to: to }, max_step), record(block.compiled, block.document.settings.options, theirs, { from: from, to: to }, max_step)];
 					if (one.problem || other.problem) {

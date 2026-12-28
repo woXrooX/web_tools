@@ -870,7 +870,7 @@ class App {
 		if (!field || Editor.refused()) return;
 		// What shows inside an instance that gives this value its own is that one, set from outside (roadmap step 6.1).
 		if (this.#own_value(part, key)) {
-			this.#toast(this.path + " gives " + id + " its own " + field.label.toLowerCase() + ". Set it in " + this.path + "'s panel, one level up.");
+			this.#toast(this.path + " gives " + id + " its own " + Curves.lower(field.label) + ". Set it in " + this.path + "'s panel, one level up.");
 			return;
 		}
 		this.#close_value_editor(true);
@@ -878,7 +878,7 @@ class App {
 		this.#value_editing = { part: part, field: field, view: view, shown: this.#value_text([part], field), session: { remembered: false } };
 		elements.value_label.textContent = part.id + " · " + field.label + (part.series && field.series ? " · " + part.series + ", ↑ ↓ step" : '') + (field.step ? " · ↑ ↓ " + Units.format(field.step, field.unit) + ", with Shift " + Units.format(10 * field.step, field.unit) : '');
 		elements.value_input.value = this.#value_editing.shown;
-		elements.value_input.setAttribute("aria-label", part.id + ' ' + field.label.toLowerCase());
+		elements.value_input.setAttribute("aria-label", part.id + ' ' + Curves.lower(field.label));
 		this.#show_value_error(null);
 		this.#size_value_input();
 		elements.value_editor.hidden = false;
@@ -1452,7 +1452,8 @@ class App {
 		this.#probe_count = this.project.probes.length;
 		this.#scope_mode = null;
 		clearTimeout(this.#sweep.timer);
-		this.#sweep = { outcome: null, problem: null, running: false, done: 0, total: 1, sequence: this.#sweep.sequence + 1, timer: 0, aside: new Map(), surface: this.#sweep.surface, status: null, again: null, told: null };
+		// Into the same object, as for the gate and the test below: a sweep of the circuit before that still goes on finds another sequence in it, and ends (#run_sweep).
+		Object.assign(this.#sweep, { outcome: null, problem: null, running: false, done: 0, total: 1, sequence: this.#sweep.sequence + 1, timer: 0, aside: new Map(), status: null, again: null, told: null });
 		this.#sweep_plot.cursor = null;
 		Surfaces.close("gate");
 		clearTimeout(this.#gate.timer);
@@ -2383,6 +2384,7 @@ class App {
 		}
 		const setup = this.#gate_conditions(found.block);
 		const roles = Gates.roles(this.project.blocks, found.block);
+		const told = Gates.conditions_of(this.project.blocks, found.block);
 		const changed = (key) => (value) => {
 			setup[key] = value;
 			this.#schedule_gate(0);
@@ -2400,9 +2402,9 @@ class App {
 		column.append(
 			this.#sweep_select({ label: "Switching", key: "gate.input", options: pins(roles.inputs), value: setup.input }, changed("input")),
 			this.#sweep_select({ label: "Output", key: "gate.output", options: pins(roles.outputs), value: setup.output }, changed("output")),
-			number("Supply", "supply", "volt", "The supply's voltage, and a high input's."),
-			number("Input edge", "slope", "second", "The time the input takes from 10 % to 90 % of the supply. 6 ns is what the 74HC family's datasheets test with."),
-			number("Load", "load", "farad", "A capacitor from the output to ground, the inputs and wires it drives. 50 pF is what the 74HC family's datasheets test with."),
+			number("Supply", "supply", "volt", "The supply's voltage, and a high input's." + told.leak),
+			number("Input edge", "slope", "second", "The time the input takes from 10 % to 90 % of the supply. " + told.edge),
+			number("Load", "load", "farad", "A capacitor from the output to ground, the inputs and wires it drives. " + told.weight),
 			this.#sweep_select({ label: "Show", key: "gate.show", options: [["curve", "Transfer curve"], ["fall", "Output falling"], ["rise", "Output rising"], ["table_fall", "Delay table, falling"], ["table_rise", "Delay table, rising"]], value: state.show }, (value) => {
 				state.show = value;
 				this.#gate_plot.cursor = null;
@@ -2525,7 +2527,9 @@ class App {
 		let level = null;
 		for (const one of Levels.of(this.project, found.block))
 			if (one.key === "gate") level = one;
-		let text = "None yet, so it cannot run at the gate level.";
+		// Those of a chip's transistors have none (ChipParts.js), and it says why at once.
+		const untimed = ChipParts.supply(this.project, found.block) !== null;
+		let text = untimed ? "None. " + ChipParts.untimed : "None yet, so it cannot run at the gate level.";
 		if (making) text = (making.done + 1) + " of " + making.total + ": " + making.about.charAt(0).toLowerCase() + making.about.slice(1) + '.';
 		else if (unmade) text = unmade;
 		else if (timing && GateBlocks.print(this.project, found.block) !== timing.print) text = "Made before the circuit in the block was changed: make them again.";
@@ -2533,6 +2537,7 @@ class App {
 		this.#tell_status(tables.status, text, making);
 		tables.status.classList.toggle("problem", Boolean(!making && unmade));
 		tables.button.textContent = making ? "Stop" : timing ? "Make them again" : "Make timing tables";
+		tables.button.disabled = untimed && !making;
 	}
 
 	static #press_tables() {
@@ -3514,7 +3519,8 @@ class App {
 		none of logic (signal: that of a group; roadmap step 7.4). issues the same way, an instance with those of all that is inside it.
 	*/
 	static #sheet_readings(compiled, parts, all, all_issues, voltage, signal) {
-		if (!compiled.whole.flat) return { readings: all, issues: all_issues };
+		// Where no block's inside is simulated the parts have the ids of the circuit's own sheet, which those of a sheet that is not simulated (Circuit.at's idle) can have too.
+		if (!compiled.whole.flat) return compiled.idle ? { readings: new Map(), issues: new Map() } : { readings: all, issues: all_issues };
 		const { voltages, measurements } = this.simulation;
 		const readings = new Map();
 		const issues = new Map();
@@ -4014,7 +4020,8 @@ class App {
 			temperature while it runs as set, as they are that surface's first fields; below 600 px, the time alone, or
 			what stops it, as the run button shows whether it runs. What does not fit ends in an ellipsis.
 		*/
-		const temperature = "  ·  " + Units.format(this.document.settings.temperature, "celsius");
+		const { corner } = this.document.settings;
+		const temperature = "  ·  " + Units.format(this.document.settings.temperature, "celsius") + (corner ? "  ·  " + corner : '');
 		const line = time.join("  ·  ");
 		this.#time_line = line + why + temperature;
 		const text = Surfaces.compact ? (simulation ? Units.readout(simulation.now, "second", 4) : time[0]) : Surfaces.narrow && as_set ? time[0] : line + temperature;
@@ -5621,6 +5628,18 @@ class App {
 			settings.temperature = value;
 			this.changed("edit");
 		}, "The circuit's, " + range + ", as SPICE's: every part follows it, but one held at its own (in its panel). The models scale from " + Units.format(Physics.spice_celsius, "celsius") + ", their nominal temperature (TNOM), as ngspice scales them. Changed, the circuit starts again from its operating point there; a sweep can step it.", null, range)]));
+		// Roadmap step 9.9: how the chip came out, where the circuit has transistors of one.
+		if (settings.corner || (this.compiled && ChipParts.used(this.compiled))) {
+			const corner = this.#make("select", { "aria-label": "The process corner" }, []);
+			for (const { value, label } of Sky130.corners) corner.append(this.#make("option", { value: value }, [value + ", " + label]));
+			corner.value = settings.corner || Sky130.typical;
+			corner.addEventListener("change", () => {
+				if (corner.value === Sky130.typical) delete settings.corner;
+				else settings.corner = corner.value;
+				this.changed("edit");
+			});
+			panel.append(this.#make("section", {}, [this.#make("label", { class: "field" }, [this.#make("span", {}, ["Corner"]), corner]), this.#make('p', { class: "hint" }, ["How the chip came out that the SKY130 transistors are on: no two wafers are alike, and a design has to work at all five. The words say what the kit's numbers do; the notes in its files have sf and fs the other way round."])]));
+		}
 		// Roadmap step 5.4: what a breadboard adds to the circuit, and, while it is off, that it is left out.
 		const contacts = this.#make("select", { "aria-label": "The breadboard's contacts and strips" }, []);
 		for (const [value, label] of [["ideal", "Ideal"], ["real", "With resistance and capacitance"]]) contacts.append(this.#make("option", { value: value }, [label]));
