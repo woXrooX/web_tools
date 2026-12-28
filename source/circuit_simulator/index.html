@@ -77,39 +77,11 @@
 		white-space: nowrap;
 	}
 
-	/* Text and what stands for it are at 4.5 to 1 against what they are on, and an icon, a control's state and the lines of a drawing that say something at 3 to 1 (roadmap step 9.7; WCAG 2.2, success criteria 1.4.3 and 1.4.11; Tests/contrast.js). ink_faint has 3 to 1, so it is no colour for text here. */
+	/* Text and what stands for it are at 4.5 to 1 against what they are on, and an icon and the lines of a drawing that say something at 3 to 1 (roadmap step 9.7; WCAG 2.2, success criteria 1.4.3 and 1.4.11; Tests/contrast.js). ink_faint has 3 to 1, so it is no colour for text here. */
 	::placeholder {
 		color: var(--ink_soft);
 		font-style: italic;
 		opacity: 1;
-	}
-
-	/* What is pressed, picked or open is told by more than a shade of its background: a line at its lower edge, or down its left edge where it is a row of a list or of a table. */
-	.pill button.on,
-	.sheet_tabs button[aria-selected="true"],
-	.panel button.on,
-	.scope_box button[aria-pressed="true"],
-	.scope_box button[aria-expanded="true"],
-	.sweep_legend button[aria-pressed="true"],
-	.dialog_body button.on,
-	.explain_matrix td.own {
-		box-shadow: inset 0 -2px 0 var(--accent);
-	}
-
-	.panel button.circuit_row.on,
-	.panel .guide_step[aria-current],
-	.panel .lesson_row[aria-current],
-	.program_table .current > :first-child,
-	.levels_times .current > :first-child,
-	.trace_table .current > :first-child,
-	.breakpoint.hit {
-		box-shadow: inset 2px 0 0 var(--accent);
-	}
-
-	/* Beside an ⓘ what it explains shows, which says that it is open. */
-	.panel button.info,
-	.scope_box button.info[aria-expanded] {
-		box-shadow: none;
 	}
 
 	/* The circuit's two views (roadmap step 5.1, Views.js): one fills the window, or the two share it at --middle, with a line between them and one along the top of the one in use. */
@@ -947,7 +919,6 @@
 
 	.panel .tile.on {
 		background: var(--accent_wash);
-		box-shadow: inset 0 0 0 1.5px var(--ink_soft), inset 0 -3px 0 var(--accent);
 	}
 
 	/* The chosen part's details: what it is, Place, then its values, ratings, model, level and sources. */
@@ -2468,13 +2439,8 @@
 
 	.panel .lesson_step[aria-current] {
 		background: var(--accent_wash);
-		box-shadow: inset 0 0 0 1px var(--accent);
 		color: var(--ink);
 		font-weight: 600;
-	}
-
-	.panel .lesson_step.done[aria-current] {
-		box-shadow: inset 0 0 0 1px var(--accent), inset 0 -3px 0 var(--ok);
 	}
 
 	.lesson_text,
@@ -3514,7 +3480,6 @@
 
 	.debugger_memory .reading {
 		background: var(--accent_wash);
-		box-shadow: inset 0 0 0 1px var(--accent);
 		color: var(--ink);
 	}
 
@@ -4216,6 +4181,51 @@
 
 	body.compact .shortcuts dd {
 		margin-bottom: 6px;
+	}
+
+	/* ---------- where the device asks for more contrast (roadmap step 9.7) ---------- */
+
+	/* What is pressed, picked or open is told by the shade of its ground alone, as the owner wants it: 1.3 to 1.4 to 1 from the ground of the others, where WCAG 2.2 asks for 3 to 1 (1.4.11). So here it has a white line too: at its lower edge, down its left edge where it is a row of a list or of a table, or all round it. These rules stand after all those that they add to. */
+	@media (prefers-contrast: more) {
+		.pill button.on,
+		.sheet_tabs button[aria-selected="true"],
+		.panel button.on,
+		.scope_box button[aria-pressed="true"],
+		.scope_box button[aria-expanded="true"],
+		.sweep_legend button[aria-pressed="true"],
+		.dialog_body button.on,
+		.explain_matrix td.own:not([aria-selected="true"]) {
+			box-shadow: inset 0 -2px 0 var(--accent);
+		}
+
+		.panel button.circuit_row.on,
+		.panel .guide_step[aria-current],
+		.panel .lesson_row[aria-current],
+		.program_table .current > :first-child,
+		.levels_times .current > :first-child,
+		.trace_table .current > :first-child,
+		.breakpoint.hit {
+			box-shadow: inset 2px 0 0 var(--accent);
+		}
+
+		.panel .tile.on {
+			box-shadow: inset 0 0 0 1.5px var(--ink_soft), inset 0 -3px 0 var(--accent);
+		}
+
+		.panel .lesson_step[aria-current],
+		.debugger_memory .reading {
+			box-shadow: inset 0 0 0 1px var(--accent);
+		}
+
+		.panel .lesson_step.done[aria-current] {
+			box-shadow: inset 0 0 0 1px var(--accent), inset 0 -3px 0 var(--ok);
+		}
+
+		/* Beside an ⓘ what it explains shows, which says that it is open. */
+		.panel button.info,
+		.scope_box button.info[aria-expanded] {
+			box-shadow: none;
+		}
 	}
 
 	/* ---------- on paper (roadmap step 9.4, PrintView.js) ---------- */
@@ -5211,7 +5221,7 @@
 		Roadmap step 9.2: every example of Scripting.md runs and its checks pass, against theory where there is one; what a script builds, reads and analyzes is held to closed forms, to the same circuit drawn by hand, to the last digit of what the page works out, and to the simulation's own points (Tests/scripts.js). Tests/run.js itself loads the tool as a script in Node does (node.js), and the tests of sweeps, analyses, transformers, lines and netlists run theirs by a script's own functions (Tests/work.js).
 		Roadmap step 9.4: every example goes into a link and comes out of it letter for letter, and a link with one letter changed or cut off is refused (Tests/links.js). The pictures of every example, its breadboard and the insides of its blocks, are read back from their SVG and compared with what the screen's canvas is asked to draw, line by line and letter by letter; the colours for white paper with the contrast that WCAG 2 asks for; and the parts list with the compiled circuit (Tests/pictures.js).
 		Roadmap step 9.5: every law that an explanation shows is worked out again from the numbers that stand beside it, for every kind of element in fifteen examples and at several moments of each, and gives the current or the voltage that the solver found; the currents that meet at a net add up to what it says they do; and Newton and Raphson's method, done apart in ten lines for one diode, takes the same steps to the same solution. A run with an explanation asked for after every few steps is the same as one without, to the last bit (Tests/explaining.js). The guided labs are done from their first step to their last: what each question has to be answered with is worked out by hand, each number in their words is measured or worked out too, and 46 other ways to do a step, right and wrong ones, pass or do not, as they should (Tests/lessons.js).
-		Roadmap step 9.7: the keyboard's way through every sheet, breadboard and block of every example comes to each thing and to each end of each part once, and back the same way; what a key means is tried with the events of keyboards in five languages, and every key that the boards handle has to be in the keys sheet; an arrowhead that stands still has the size and the direction that its current's measure gives, and keeps them while the current stays what it was (Tests/keyboard.js). What is said aloud is held to sentences written out by hand, and gone through in every type of part, every unit and every example for a sign that a voice would leave out (Tests/speech.js). Every rule of the page's style, and every letter that the views draw in every example, stands out from its ground as WCAG 2.2 asks (Tests/contrast.js, Tests/pictures.js). Node has no page: that the keys arrive and that a screen reader reads it all out was tried in browsers, and with one (MANUAL TESTS).
+		Roadmap step 9.7: the keyboard's way through every sheet, breadboard and block of every example comes to each thing and to each end of each part once, and back the same way; what a key means is tried with the events of keyboards in five languages, and every key that the boards handle has to be in the keys sheet; an arrowhead that stands still has the size and the direction that its current's measure gives, and keeps them while the current stays what it was (Tests/keyboard.js). What is said aloud is held to sentences written out by hand, and gone through in every type of part, every unit and every example for a sign that a voice would leave out (Tests/speech.js). Every text that the page's style colours, and every letter that the views draw in every example, stands out from its ground as WCAG 2.2 asks, and so does what is pressed or picked where the device asks for more contrast (Tests/contrast.js, Tests/pictures.js). Node has no page: that the keys arrive and that a screen reader reads it all out was tried in browsers, and with one (MANUAL TESTS).
 		Roadmap step 9.8: the options rest and bypass against the same runs without them, against closed forms and against Kirchhoff's current law at every time point: rows and rings of up to 513 gates, an amplifier whose input begins to creep, charges that move far slower than the steps, sources of every shape, a latch and a multivibrator at the balance that they leave by themselves; and the validation tests against closed forms and ngspice, of the motors and of the solver once more with both on, 113 in all, within the same limits (Tests/leaving_out.js). What the ratings and the panel read in columns is what each device says of itself, to the last bit, at every time point of every example (Tests/mistakes.js).
 		4. Logic: every gate and block is tested on all input combinations where that is feasible, and its delays are compared with level 1 or the datasheet. Roadmap step 6.3: the resolution table and the four functions against package STD_LOGIC_1164 in every pair of values, every gate with 2, 3, 4 and 8 inputs, random circuits against a second, plain evaluation, and times to the picosecond (Tests/logic.js, Validation.js). Step 6.5: a bridged inverter against the 74HC datasheets' delays, transition times, output voltages and thresholds, and an LED on an output against the same circuit without logic. Step 6.7: what a clock, an enable or a reset that is unknown for a while leaves unknown, against every way that it may have gone, for the gate-level parts and the behaviors.
 		5. Solver: the sparse LU against the dense LU, on every run of the engine that the tests make but the 555's, whose latch turns the last bits of two solvers' answers into other steps (the same counts and time points, every voltage and current to nine significant digits) and on seeded random matrices (within the bound that round-off allows, from the condition number); singular matrices are reported; the orderings give block triangular forms, permutations and no fill-in where none is needed.
@@ -5341,7 +5351,7 @@
 		Where a script runs (roadmap step 9.2): WHATWG, HTML Standard (https://html.spec.whatwg.org/multipage/browsers.html): the sandbox of a frame, and the policy that a worker made from a blob takes over from who made it. W3C, Content Security Policy Level 3 (https://www.w3.org/TR/CSP3/): default-src. Node.js, the vm module and the file of an error's line (https://nodejs.org/api/vm.html).
 		Links (roadmap step 9.4): L. P. Deutsch, J.-L. Gailly, RFC 1950, ZLIB Compressed Data Format Specification version 3.3, 1996 (https://www.rfc-editor.org/info/rfc1950), whose checksum tells a changed link; L. P. Deutsch, RFC 1951, DEFLATE Compressed Data Format Specification version 1.3, 1996; S. Josefsson, RFC 4648, The Base16, Base32, and Base64 Data Encodings, 2006 (https://www.rfc-editor.org/info/rfc4648), section 5, the letters of a link; T. Berners-Lee, R. Fielding, L. Masinter, RFC 3986, Uniform Resource Identifier (URI): Generic Syntax, 2005, section 3.5: what is after the # is taken off before a request.
 		Pictures and paper (roadmap step 9.4): W3C, Scalable Vector Graphics (SVG) 1.1 (Second Edition), 2011 (https://www.w3.org/TR/SVG11/): its paths, how an arc is worked out (https://www.w3.org/TR/SVG11/implnote.html, F.6), and its limit of a mitre. W3C, Web Content Accessibility Guidelines 2.2, 1.4.3 Contrast (Minimum) (https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html): 4.5 to 1, and how a contrast is worked out. ISO 216 and ANSI/ASME Y14.1: the papers' sizes (M. Kuhn, https://www.cl.cam.ac.uk/~mgk25/iso-paper.html; ANSI, https://blog.ansi.org/ansi/standard-paper-sizes-iso-ansi-a-a4/). W3C, CSS Paged Media Module Level 3 (https://www.w3.org/TR/css-page/): @page.
-		Keyboard, screen readers, motion and contrast (roadmap step 9.7): W3C, Web Content Accessibility Guidelines (WCAG) 2.2, Recommendation, 12 December 2024 (https://www.w3.org/TR/WCAG22/): 1.4.3, 4.5 to 1 for text; 1.4.11, 3 to 1 for what tells a control, its state or a drawing's content; 2.1.4, keys that type a character can be switched off, changed or kept to where the focus is; 2.3.1, no more than three flashes a second; 3.3.1, an error is told in text; 4.1.3, status messages without the focus. W3C, Understanding 2.3.1 (https://www.w3.org/WAI/WCAG22/Understanding/three-flashes-or-below-threshold.html): what counts as a flash, and the area, a quarter of 341 × 256 px. W3C, WAI-ARIA 1.2, Recommendation, 6 June 2023 (https://www.w3.org/TR/wai-aria-1.2/): the roles application, group, status and alert, aria-live, aria-busy and aria-valuetext. W3C, ARIA Authoring Practices Guide, Developing a Keyboard Interface (https://www.w3.org/WAI/ARIA/apg/practices/keyboard-interface/), and its pattern of tabs. WHATWG, HTML Standard, the canvas element (https://html.spec.whatwg.org/multipage/canvas.html): what is inside a canvas can have the focus and is there for a screen reader. W3C, UI Events KeyboardEvent code Values, Recommendation, 22 April 2025 (https://www.w3.org/TR/uievents-code/): a key by its place. W3C, Media Queries Level 5 (https://www.w3.org/TR/mediaqueries-5/): prefers-reduced-motion. NIST, Guide for the Use of the International System of Units, SP 811, 2008, 9.3 (https://www.nist.gov/pml/special-publication-811/nist-guide-si-chapter-9-rules-and-style-conventions-spelling-unit-names): megohm and kilohm lose a vowel. Apple, Safari User Guide, the page of its shortcuts (https://support.apple.com/guide/safari/cpsh003), Mac User Guide, Navigate your Mac using Full Keyboard Access (https://support.apple.com/guide/mac-help/mchlc06d1059), and iPad User Guide, Control iPad with an external keyboard (https://support.apple.com/guide/ipad/ipad5f765d6f): with which settings Tab goes to buttons too.
+		Keyboard, screen readers, motion and contrast (roadmap step 9.7): W3C, Web Content Accessibility Guidelines (WCAG) 2.2, Recommendation, 12 December 2024 (https://www.w3.org/TR/WCAG22/): 1.4.3, 4.5 to 1 for text; 1.4.11, 3 to 1 for what tells a control, its state or a drawing's content; 2.1.4, keys that type a character can be switched off, changed or kept to where the focus is; 2.3.1, no more than three flashes a second; 3.3.1, an error is told in text; 4.1.3, status messages without the focus. W3C, Understanding 2.3.1 (https://www.w3.org/WAI/WCAG22/Understanding/three-flashes-or-below-threshold.html): what counts as a flash, and the area, a quarter of 341 × 256 px. W3C, WAI-ARIA 1.2, Recommendation, 6 June 2023 (https://www.w3.org/TR/wai-aria-1.2/): the roles application, group, status and alert, aria-live, aria-busy and aria-valuetext. W3C, ARIA Authoring Practices Guide, Developing a Keyboard Interface (https://www.w3.org/WAI/ARIA/apg/practices/keyboard-interface/), and its pattern of tabs. WHATWG, HTML Standard, the canvas element (https://html.spec.whatwg.org/multipage/canvas.html): what is inside a canvas can have the focus and is there for a screen reader. W3C, UI Events KeyboardEvent code Values, Recommendation, 22 April 2025 (https://www.w3.org/TR/uievents-code/): a key by its place. W3C, Media Queries Level 5 (https://www.w3.org/TR/mediaqueries-5/): prefers-reduced-motion and prefers-contrast. NIST, Guide for the Use of the International System of Units, SP 811, 2008, 9.3 (https://www.nist.gov/pml/special-publication-811/nist-guide-si-chapter-9-rules-and-style-conventions-spelling-unit-names): megohm and kilohm lose a vowel. Apple, Safari User Guide, the page of its shortcuts (https://support.apple.com/guide/safari/cpsh003), Mac User Guide, Navigate your Mac using Full Keyboard Access (https://support.apple.com/guide/mac-help/mchlc06d1059), and iPad User Guide, Control iPad with an external keyboard (https://support.apple.com/guide/ipad/ipad5f765d6f): with which settings Tab goes to buttons too.
 		Characterization (roadmap step 6.4): E. Brunvand, University of Utah, Digital VLSI Chip Design with Cadence and Synopsys CAD Tools, chapter 8, Cell Characterization (https://users.cs.utah.edu/~elb/cadbook/color-figs/Chapter8-Char.pdf): the Liberty format's nonlinear delay model, delay and output slope over input slope and load. D. Garyfallou and others, University of Thessaly, Gate Delay Estimation with Library Compatible Current Source Models and Effective Capacitance, IEEE Transactions on VLSI Systems, 2021 (https://erl.e-ce.uth.gr/wp-content/uploads/2021/05/GaryfallouTVLSI21.pdf): one capacitance in place of a load that is none.
 		Output curves and waves (roadmap step 6.5): S. Huq, An Introduction to IBIS Modeling, National Semiconductor AN-1111, now Texas Instruments SNLA046 (https://ti.com/lit/pdf/SNLA046); X. Chen, Synopsys, Study of Solving IBIS Single VT, Asian IBIS Summit, 2008 (https://www.ibis.org/summits/nov08a/chen.pdf); P. F. Tehrani, Y. Chen, J. Fang, SUNY Binghamton, Extraction of Transient Behavioral Model of Digital I/O Buffers from IBIS, ECTC 1996 (https://www.ibis.org/email_archive/att-1731/ectc96ibis.pdf): two waves from two loads. ngspice user's manual, Digital-to-Analog Node Bridge (dac_bridge): an unknown value as half the supply.
 
@@ -5671,7 +5681,8 @@
 		No text that runs with the circuit is in a live region or in the name of a control (step 9.7): it is a span of the class shown_value, or hidden from a screen reader where it stands in a button, and is written by LiveText.set, five times a second. An output element is a live region by itself, so there is none. A line that says how something goes (role status) is marked as busy while it works (App.#tell_status).
 		A field says that it does not take a text through App.#refuse (refuse in what a view gets of the page): the line under it is an alert, and the field is marked as wrong and described by that line. A text field takes its text through App.#bind_field (step 9.7).
 		The two canvases are each one stop of Tab, both in one element of the role application, each with what it shows as a list inside (step 9.7; BoardList.js); what their keys are is said as the keyboard first comes to one (Focus.js). The page's name is its h1, a surface's title an h2, and a section's in it an h3 of the class section_title.
-		No text is in --ink_faint, which has 3 to 1 on a surface and not the 4.5 to 1 that WCAG 2.2 asks of text, and what is pressed, picked or open has a line too, as its ground alone is at 1.2 to 1.4 to 1 from that of the others (step 9.7; Tests/contrast.js, pictures_dark).
+		No text is in --ink_faint, which has 3 to 1 on a surface and not the 4.5 to 1 that WCAG 2.2 asks of text (step 9.7; Tests/contrast.js, pictures_dark).
+		What is pressed, picked or open is told by its ground, --accent_wash, and has no white line or ring: the owner's wish of 2026-12-28. That ground is at 1.3 to 1.4 to 1 from the others, and WCAG 2.2 asks for 3 to 1, so where the device asks for more contrast, and only there, each has its line (step 9.7; prefers-contrast in index.html's style, Tests/contrast.js).
 		Where the device asks for less motion nothing on the boards moves by itself (step 9.7; App.#less_motion): arrowheads stand in place of the dots, and no shaft turns. The query's own matches is read once, at the start, and after that only the change events count, as Chrome tells of no change that a look at matches has told already.
 
 		CHECKLIST: adding a part or a model
@@ -5880,7 +5891,7 @@
 		2. Something new on a board, or a new end of a part: Stops.js has it in the order, Speech.js its words, and Panel.lead_name the name of the end. keyboard_everywhere and speech_parts go through all of them.
 		3. A field: a name (a label, or aria-label where none shows), App.#bind_field for a text field, and App.#refuse for what is wrong with it, in words that say what to do instead.
 		4. A line that changes by itself: a running number is a span of the class shown_value, written by LiveText.set when LiveText.due; what somebody waits for goes through App.#tell_status or Narrator.say. A new live region only where neither will do.
-		5. A colour: from core.css, never --ink_faint for text, and what is on or picked has a line too. node Tests/run.js contrast_colors contrast_style pictures_dark.
+		5. A colour: from core.css, never --ink_faint for text. What is on or picked gets the ground --accent_wash and no white line; its line goes where the style has those for more contrast (prefers-contrast). node Tests/run.js contrast_colors contrast_style pictures_dark.
 		6. By hand (MANUAL TESTS): by keys alone, and once with a screen reader: what is said, in which order, and that it is quiet while the circuit runs.
 
 		CHECKLIST: adding a guided lab, or changing one (roadmap step 9.5)
@@ -5935,6 +5946,7 @@
 		The keyboard alone (roadmap step 9.7), at the five sizes, and on an iPad with a keyboard: once the page is open nothing else is touched. In an empty circuit, F6 to the board; /, battery 9v, Enter twice, Esc; /, r 470, Enter twice, Esc; /, led red, Enter, R, Enter, Esc; /, ground, Enter, ↓ twice, Enter, Esc. W, then . and , go from end to end, and Enter on the two ends of each wire joins GND1 with the − end of BT1, its + end with R1, R1 with D1's anode and D1's cathode with GND1: D1 glows, with 16.28 mA. Esc twice, . to R1, Enter, 1k, Enter: 7.749 mA. M, and Enter on an end: its voltage. P, and Enter there: a probe. V, . to R1, E and Tab: into its panel, and Esc comes back. A, . and Enter: one more is selected. Delete takes them away, and Ctrl Z brings them back. Shift + Enter, the arrows and Enter select what lies in an area. S, F6 to the scope, Tab to its plot, and its arrows. F6 to the bar at the top, Tab to ⋯, Enter, Save. In the example Schematic and breadboard, B until the breadboard has the keys, and the same there: . to S1, Enter, and D1 lights; . to R1, which the arrows take to other holes, and Ctrl Z back; W, and a jumper from hole to hole. The ring, the cursor and what is selected can be seen all the time. A push button is held for as long as Enter is. With the keyboard set to Russian the keys at the places of W, M, P and V pick the same tools. In the keys and gestures sheet, Single keys only on the board: with the focus on a button W then does nothing, and on the board it picks the wire tool as before.
 		A screen reader (roadmap step 9.7): VoiceOver on an iPad and a Mac, NVDA or Orca. In the example LED and switch, Tab to the board says what it is, Schematic: 6 parts, 3 wires and 1 probe, and this first time what its keys are; . says each thing with its readings and which of how many it is. Enter on S1: closed, and what it reads now. L: its readings again, with its nets, its place and its wires; Shift + L: the circuit, its time, and that nothing is wrong. GND2 deleted: that the circuit is not simulated, and why, at once; after Ctrl Z, No error any more. While the circuit only runs, nothing is said. A resistance of 0 V typed in R1's panel is refused aloud, with the reason. The headings lead to the panels and their sections, the landmarks to the bars, the boards and each open surface. On a tablet without a keyboard a swipe goes from thing to thing on the board, a double tap turns S1, and selects R1, whose panel is further on. The same in a guided lab (its question, a wrong answer, the next step), on the scope, in the logic analyzer, the memory's grid, the debugger and the page that only shows a circuit.
 		Less motion (roadmap step 9.7): the device's own setting (Reduce motion), on before the page opens, and switched while it is open. In the example LED and switch, S1 closed: arrowheads stand along the wires, the way the dots went, on the schematic and on a breadboard, and go as S1 opens. In the example DC motor and a transistor the shaft stands still, and in Frequency response of two filters, with its alternating currents, the arrowheads point both ways and stay. Nothing on the boards moves by itself, and the line under Current dots, in the time's settings, says what stands there instead. Switched off again, the dots move on.
+		More contrast (roadmap step 9.7): the device's own setting (Increase contrast), switched while the page is open. In the example LED and switch with the scope open: the tool and the view in use, Current, Scope, Live, Autoscale and the trace P1 get a white line at their lower edge. Switched off again, none of them has one.
 		Quiet parts and Bypass (roadmap step 9.8), in the example A ring of 513 gates, at the five sizes, with the mouse, a finger, the Pencil and the keyboard: the lamps change one after another, DS1 first, each about half a second after the one before where the device keeps up with 1 µs a second; the time's line says what speed is reached where it does not. Tap the time: under Statistics, Solved is 4 %. Quiet parts, Solved too: the circuit starts again and runs several times slower, and Solved is gone from the statistics. Bypass, On: By tangents is there, and rises to more than half within ten seconds. SPICE defaults: both are off, and the panel says so; as with every setting there, none of this is an undo step. Chosen once more, both come back after a reload, in a saved file and through a link. The scope, a tap on a wire and an explanation of a transistor inside a block work while quiet parts are at rest; the explanation says that the run left something out.
 		Temperature (roadmap step 3.4), in the example Temperature, at the five sizes of the layout test: the time's line ends in 27 °C; Sweep steps the temperature from -40 °C to 125 °C: P1 falls, P2 holds 496 mV, P3 rises. In the time's settings, type 90 into Temperature: the line says 90 °C, the circuit starts again, P1 reads lower; in DC sweep and I–V curve, 90 °C warns of D1, past its datasheet's 85 °C. In D2's panel, Temperature The circuit's, then Its own and its temperature typed: its caption ends in that temperature, and undo puts each back. In R1's panel TC1 and TC2 change P3 as R (1 + TC1 ΔT + TC2 ΔT²) says; a TC1 that leaves no resistance at the temperature is an error in the status pill. Reload, Save and Open: the temperature, D2's own and R1's coefficients come back.
 		Transistors, op-amps and sources (roadmap steps 4.2 and 4.3), at the five sizes of the layout test (on a phone, zoomed in on what is tapped), with the mouse, a finger, the Pencil and the keyboard. Transistor amplifier and switch: AMP is an upside-down copy of IN, SW falls to about 40 mV while P3 is high and the LED lights; Q1's panel gives the current into B, C and E; a current probe clips onto each lead. Op-amps: P2 a sine of 10 V, P3 a triangle of about 3.9 V; V1 at 100 Hz: the two agree. Controlled and behavioral sources: tap B1's expression on the board and type V(IN) * 3; V(IN is refused with the reason, and V(NOPE) says that there is no net named NOPE; the panel's field does the same. Reload, Save and Open each. Rotate and flip a transistor and an op-amp.
@@ -6452,6 +6464,8 @@
 		Decided: where less motion is asked for the current's way is shown by arrowheads that stand still, and how much it is by their size. Slower dots would still move, and none would leave out what the dots are for. One that has changed stands for half a second, so an alternating current does not flicker. A current below ABSTOL has none, as the solver does not tell it from no current: on a capacitor at rest the last digit's rounding drew them both ways.
 		Decided: an LED goes on and off as the circuit has it, also there: that is what the circuit does, and an average would hide a blink. Its glow is larger than the quarter of 341 × 256 px that WCAG 2.2 counts from (2.3.1) only when the view is zoomed far in on it. The scope's live view rolls on: a press holds it.
 		Decided: every label that was in the site's faintest grey is in its soft one, as 219 texts stood out from what they are on by no more than about 3 to 1. The faintest one stays for lines, for the icon beside a word, and for what a display of logic shows before it has a value, a sign and no text.
+		Removed at the owner's wish, 2026-12-28: the white line that step 9.7 put at the edge of all that is pressed, picked or open, and the white ring round the number of a guided lab's step that is open. The shade of its ground tells it, as before that step. The lines stay where the device asks for more contrast (prefers-contrast: more; on a Mac and an iPad the setting is Increase contrast), as WCAG 2.2 asks for more than such a shade (1.4.11). The green line under a lab's step that is done stays everywhere, as nothing else shows it there.
+		Measured for it (headless Chrome for Testing 159 here, touch emulated), in 52 states of the page at 1440 × 900, 820 × 1180 and 390 × 844, with no console error: what is active looks as it did before step 9.7, but for the word that a memory gives, whose letters stay white; and where more contrast is asked for it looks as it did just before this change. In WebKitGTK 2.52.6, which has Safari's engine, eight of these states have no white line, and the same ones as before once the rules for more contrast are switched on by hand. The setting itself, on a Mac or an iPad, was not tried.
 		Decided: the time in its button is a value that runs and no label, so the button's name, Speed and simulation settings, does not have it, and a checker that holds names to what a button shows (WCAG 2.2, 2.5.3) says so. A name that changes is said again each time while the button has the focus. Shift + L says the time.
 		Decided: a line under a field is both an alert and the field's description, and Orca 46 says it twice. The first is said at once, the second each time that the focus comes back to the field.
 		Decided by the owner, 2026-12-27: the interface is in English only, at the moment and for a while, so no text of it is prepared for translation (roadmap step 9.6); and ngspice does not run here, as the tool itself should be the first choice (step 9.3). The export and import of SPICE netlists stay (step 9.1).

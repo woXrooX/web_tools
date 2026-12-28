@@ -2,6 +2,7 @@
 	circuit_simulator: tests of how well what the page shows stands out (roadmap step 9.7), run by run.js in Node.
 
 	WCAG 2.2 asks for 4.5 to 1 between a text and what it is on (success criterion 1.4.3), and for 3 to 1 of an icon, of what tells a control or its state, and of the parts of a drawing that say something (1.4.11).
+	What tells a state has its 3 to 1 only where the device asks for more contrast (prefers-contrast: more): there, what is pressed, picked or open has a white line. Elsewhere it has the shade of its ground alone, as the owner wants it.
 	The colours are read from the site's style sheet, which every tool shares, and the rules from the page's own style, so a change of either is measured here again. What the boards draw is measured in pictures.js, which has a
 	canvas for that, on every example.
 */
@@ -45,12 +46,18 @@ function read_tokens() {
 	return tokens;
 }
 
-// The rules of the page's own style: [{ selectors, values: Map(property -> value) }].
+// The rules of the page's own style: [{ media: the media query that a rule is in, or '', selectors, values: Map(property -> value) }].
 function read_rules() {
 	const page = file_system.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
 	const style = page.slice(page.indexOf("<style>") + 7, page.indexOf("</style>")).replace(/\/\*[^]*?\*\//g, '');
 	const rules = [];
-	for (const [, names, body] of style.matchAll(/([^{}]*)\{([^{}]*)\}/g)) {
+	let media = '';
+	for (const [, query, names, body] of style.matchAll(/@media ([^{}]*)\{|([^{}]*)\{([^{}]*)\}|\}/g)) {
+		// A query begins, or the one before it ends.
+		if (names === undefined) {
+			media = (query || '').trim();
+			continue;
+		}
 		const values = new Map();
 		for (const item of body.split(';')) {
 			const colon = item.indexOf(':');
@@ -58,7 +65,7 @@ function read_rules() {
 		}
 		const selectors = [];
 		for (const name of names.split(',')) selectors.push(name.replace(/\s+/g, ' ').trim());
-		rules.push({ selectors: selectors, values: values });
+		rules.push({ media: media, selectors: selectors, values: values });
 	}
 	return rules;
 }
@@ -94,7 +101,7 @@ function tests(lookup) {
 			about: "Every colour that a text of the page may have, on each of the four grounds: 4.5 to 1 at least. White and light grey, which the names of buttons have, also where the ground is lighter because the button is pressed or picked. The faint grey is for icons and marks alone: 3 to 1 on the grounds that those stand on.",
 			run: () => {
 				const checks = [];
-				for (const [label, names, on, share, limit] of [["A text", words, grounds, 0, 4.5], ["A text on what is picked", ["ink", "ink_soft"], grounds, wash, 4.5], ["A mark", marks, ["well", "page", "surface"], 0, 3], ["The line that tells what is picked", ["accent"], grounds, wash, 3]]) {
+				for (const [label, names, on, share, limit] of [["A text", words, grounds, 0, 4.5], ["A text on what is picked", ["ink", "ink_soft"], grounds, wash, 4.5], ["A mark", marks, ["well", "page", "surface"], 0, 3], ["The line on what is picked, where more contrast is asked for", ["accent"], grounds, wash, 3]]) {
 					const { ratio, words: said } = least(names, on, share);
 					checks.push(check(label + ": the least", ratio >= limit, said, limit + " to 1"));
 				}
@@ -108,7 +115,7 @@ function tests(lookup) {
 			id: "contrast_style",
 			group: "Contrast",
 			title: "The page's own style",
-			about: "Read rule by rule: every colour in it is one of the site's, a text is in none that is too faint, and what is pressed, picked or open is told by a line in white, not by the shade of its ground alone, which is 1.4 to 1.",
+			about: "Read rule by rule: every colour in it is one of the site's, and a text is in none that is too faint. What is pressed, picked or open is told by the shade of its ground and has no white line, as the owner wants it. That shade is 1.4 to 1 at most, so where the device asks for more contrast each has a line.",
 			run: () => {
 				const checks = [];
 				const rules = read_rules();
@@ -117,11 +124,18 @@ function tests(lookup) {
 				// On white paper it is 5.96 to 1.
 				const paper = ["#paper th"];
 				const known = new Set(words.concat(["accent", "page", "well", "trace"]));
-				const [strange, faint, filled, unlined] = [[], [], [], []];
+				const [strange, faint, filled, unlined, white] = [[], [], [], [], []];
 				let texts = 0;
+				// What has a white line, or a ring, where more contrast is asked for (its selector without a :not), and what has one elsewhere, which only these may, as they have no shade: the word that a memory gives, and the number that is picked among the equations.
 				const lined = new Set();
-				for (const { selectors, values } of rules)
-					if (/var\(--accent\)/.test(values.get("box-shadow") || '')) for (const selector of selectors) lined.add(selector);
+				const shadeless = [".memory_row > .reading", '.explain_matrix td[aria-selected="true"]'];
+				for (const { media, selectors, values } of rules) {
+					if (!/inset .*var\(--(accent|ink)\)/.test(values.get("box-shadow") || '')) continue;
+					for (const selector of selectors) {
+						if (media === "(prefers-contrast: more)") lined.add(selector.replace(/:not\([^)]*\)/g, ''));
+						else if (!shadeless.includes(selector)) white.push(selector);
+					}
+				}
 				for (const { selectors, values } of rules) {
 					const color = values.get("color");
 					if (color) {
@@ -152,7 +166,8 @@ function tests(lookup) {
 				checks.push(same("Colours that are not the site's", strange.join("; ") || "none", "none"));
 				checks.push(same("Text in the faint grey", faint.join("; ") || "none", "none"));
 				checks.push(same("Dark text on what is not light", filled.join("; ") || "none", "none"));
-				checks.push(same("Picked, and told by the shade alone", unlined.join("; ") || "none", "none"));
+				checks.push(same("White lines where nobody asks for more contrast", white.join("; ") || "none", "none"));
+				checks.push(same("Picked, and told by the shade alone where more contrast is asked for", unlined.join("; ") || "none", "none"));
 				return checks;
 			}
 		}
