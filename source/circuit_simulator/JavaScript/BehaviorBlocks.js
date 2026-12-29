@@ -201,13 +201,13 @@ class BehaviorBlocks {
 		return unlike;
 	}
 
-	// What to say about those nets (unlike), for the circuit's warnings: one for each two families, [{ message, nodes, elements }]. repeats: Set(the ids that are not said again), or null.
-	static warnings(unlike, repeats) {
+	// What to say about those nets (unlike), for the circuit's warnings: one for each two families, [{ message, nodes, elements }]. first(what, part, pin): whether what is to be said of a pin of a part (Circuit.once).
+	static warnings(unlike, first) {
 		const pairs = new Map();
 		for (const { readers } of unlike.values())
 			for (const { part, pin, family, from } of readers) {
-				if (repeats && repeats.has(part.id)) continue;
 				const key = family + ' ' + from;
+				if (!first(key + ' ' + pin, part, pin)) continue;
 				if (!pairs.has(key)) pairs.set(key, { family: family, from: from, parts: new Map() });
 				const { parts } = pairs.get(key);
 				if (!parts.has(part.id)) parts.set(part.id, new Map());

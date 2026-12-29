@@ -55,7 +55,7 @@
 	(node 4)" (#net_name), wherever a net is named: the touched net, the panels of wires, parts, probes and markers, the
 	pointer's reading, the probes' labels on the board, the scope's list of traces, and the errors and warnings, through
 	Topology.check. A net label's or power symbol's panel edits its name. The warnings of names (Circuit.compile) join
-	Topology's; a lone marker gets a note, as a part with an open end does.
+	Topology's; a lone marker gets a note, as a part with an open end and a block that is not wired yet do (Unwired.js).
 	Notes (roadmap step 2.4): a note's panel edits its text, which the board shows as it is typed. The first keystroke
 	of an editing takes the undo step; leaving the field commits the text (Circuit.clean_note), and a note left empty is
 	removed. Notes are no part of the circuit: changing them never restarts the simulation (changed("notes")).
@@ -2132,7 +2132,7 @@ class App {
 		if (!values || !values.has(probe.id)) return '–';
 		const kind = probe.kind || "voltage";
 		const value = values.get(probe.id);
-		if (value === null) return kind === "voltage" ? "not connected" : "not simulated";
+		if (value === null) return kind === "voltage" ? Unwired.no_reading(Circuit.at(this.compiled, probe.path || ''), probe) : "not simulated";
 		return typeof value === "string" ? value : Units.readout(value, Circuit.probe_units[kind], 4);
 	}
 
@@ -3145,6 +3145,8 @@ class App {
 				const [id] = Editor.selection;
 				const full = Blocks.full(this.path, id);
 				if (Damage.text(full)) told.push("It is damaged: " + Damage.text(full));
+				const why = this.compiled ? Unwired.about(this.compiled, full) : null;
+				if (why) told.push(why);
 				for (const { message } of this.live ? this.live.issues.get(id) || [] : []) told.push(message);
 				for (const { elements, message } of this.#overloads.values())
 					if (elements.includes(full)) told.push(message);
@@ -3842,7 +3844,7 @@ class App {
 			for (const node of compiled.part_nodes.get(id)) volts.push(node < 0 ? null : voltage(node));
 			const terminals = [];
 			for (const terms of pins) terminals.push(terms ? Circuit.probe_value(terms, voltages, measurements) || 0 : null);
-			readings.set(id, { voltage: 0, current: terminals.length ? terminals[0] : 0, power: Circuit.probe_value(power, voltages, measurements) || 0, terminals: terminals, volts: volts, texts: texts });
+			readings.set(id, { voltage: 0, current: terminals.length ? terminals[0] : 0, power: power ? Circuit.probe_value(power, voltages, measurements) || 0 : null, terminals: terminals, volts: volts, texts: texts });
 		}
 		for (const [name, list] of all_issues) {
 			const id = Circuit.on_sheet(compiled, name);
@@ -4078,7 +4080,7 @@ class App {
 	// A scene, and those of what is inside its parts, as a picture has it.
 	static #still(scene, readings) {
 		Object.assign(scene, { selection: new Set(), hover: null, hover_value: null, editing_value: null, preview: {}, still: true, phases: new Map(scene.phases), settings: Object.assign({}, scene.settings) });
-		if (!readings) Object.assign(scene, { live: null, highlight: null, damaged: new Map(), probe_values: null, measure: null, voltage_scale: null });
+		if (!readings) Object.assign(scene, { live: null, highlight: null, damaged: new Map(), unwired: null, probe_values: null, measure: null, voltage_scale: null });
 		for (const inside of scene.insides || []) this.#still(Object.assign(inside.scene, { used: false }), readings);
 		return scene;
 	}
@@ -4122,6 +4124,7 @@ class App {
 			live: editing ? null : this.live,
 			highlight: editing ? null : highlight,
 			damaged: damaged,
+			unwired: this.compiled ? this.compiled.left_out : null,
 			phases: sheet.phases,
 			arrows: this.#less_motion ? Arrows.shown(this.compiled, this.running) : null,
 			settings: this.document.settings,
@@ -4261,7 +4264,7 @@ class App {
 		What the measure tool pins, as text (see the header): a and b, "A 4.995 V" with the net's voltage to ground as a
 		net's panel shows it; between, "A − B 2.497 V"; parts, [{ path, part, text }], each part's currents and power
 		as its panel shows them (Circuit.live_rows, measured). null when nothing is pinned. A net with no simulated part
-		reads "not connected", and with no simulation every value reads '–'.
+		reads "not connected", or "not simulated" (Unwired.no_voltage), and with no simulation every value reads '–'.
 	*/
 	static #measure_lines() {
 		const [a, b] = [this.#read_mark(this.#measure.a), this.#read_mark(this.#measure.b)];
@@ -4280,7 +4283,7 @@ class App {
 		}
 		if (!a && !b && !parts.length) return null;
 		const lines = { a: a ? "A " + a.text : null, b: b ? "B " + b.text : null, between: null, parts: parts };
-		if (a && b) lines.between = "A − B " + (a.logic || b.logic ? "has no voltage" : a.voltage === null || b.voltage === null ? "not connected" : Units.readout(a.voltage - b.voltage, "volt", 4));
+		if (a && b) lines.between = "A − B " + (a.logic || b.logic ? "has no voltage" : a.voltage === null ? a.text : b.voltage === null ? b.text : Units.readout(a.voltage - b.voltage, "volt", 4));
 		return lines;
 	}
 
@@ -4291,7 +4294,8 @@ class App {
 			const node = this.compiled ? this.compiled.node_of.get(mark.key) : undefined;
 			const bits = this.live ? this.live.signal(this.compiled.group_of.get(mark.key)) : null;
 			const voltage = node === undefined || node < 0 ? null : this.live ? this.live.voltage(node) : NaN;
-			return { text: bits ? Buses.format(bits) : voltage === null ? "not connected" : Units.readout(voltage, "volt", 4), voltage: voltage, logic: Boolean(bits) };
+			const none = node < 0 ? Unwired.no_voltage(this.compiled, this.compiled.group_of.get(mark.key)) : "not connected";
+			return { text: bits ? Buses.format(bits) : voltage === null ? none : Units.readout(voltage, "volt", 4), voltage: voltage, logic: Boolean(bits) };
 		});
 	}
 
@@ -4346,8 +4350,8 @@ class App {
 
 	/*
 		A net's name, from a grid point on it (key): the names its net labels and power symbols give it, then its node in
-		the netlist, as SPICE numbers nodes: "MID (node 4)", "ground (node 0)", "node 3", or "not connected" when no
-		simulated part is on it.
+		the netlist, as SPICE numbers nodes: "MID (node 4)", "ground (node 0)", "node 3", or, when no simulated part is on
+		it, "not connected" or "not simulated" (Unwired.no_voltage).
 	*/
 	static #net_name(key) {
 		return this.#group_name(this.compiled.group_of.get(key), this.compiled.node_of.get(key));
@@ -4357,7 +4361,7 @@ class App {
 	static #group_name(group, node) {
 		const names = Circuit.name_text(this.compiled.names.get(group));
 		const signal = this.compiled.signals.get(group);
-		const number = signal ? this.#signal_name(signal) : node === undefined || node < 0 ? "not connected" : node === 0 ? "ground, node 0" : "node " + node;
+		const number = signal ? this.#signal_name(signal) : node === undefined || node < 0 ? Unwired.no_voltage(this.compiled, group) : node === 0 ? "ground, node 0" : "node " + node;
 		if (names) return names + " (" + number + ')';
 		return node === 0 ? "ground (node 0)" : number;
 	}
@@ -4532,9 +4536,10 @@ class App {
 		for (const step of trail) steps.push([step.path, step.block.name]);
 		const idle = Boolean(last && this.compiled && this.compiled.idle);
 		const whole = idle ? Levels.whole(this.project, this.path) : null;
+		const unwired = idle ? Unwired.about(this.compiled, this.path) : null;
 		const switched = last && !idle ? Levels.switched(this.project, this.path) : null;
 		const bare = Viewing.on && !this.project.boards.length;
-		const text = JSON.stringify([this.record ? this.record.name : '', steps, idle, whole, switched, bare]);
+		const text = JSON.stringify([this.record ? this.record.name : '', steps, idle, whole, unwired, switched, bare]);
 		if (text === this.#path_text) return;
 		this.#path_text = text;
 		bar.replaceChildren();
@@ -4559,7 +4564,7 @@ class App {
 			if (fixed) shown.title = "A circuit of BS170 and BS250 that does what the gate does: the tool's own, not the one in a real chip. It can be probed and copied, not changed";
 			bar.append(this.#make("span", shown, [last.part.id + "  ·  " + last.block.name]));
 			const way = whole && !Viewing.on ? this.#to_simulate() : null;
-			if (idle) bar.append(this.#make("span", { class: way ? "idle_sheet beside" : "idle_sheet", title: whole ? whole.id + " runs " + whole.as + ", in place of these parts" : "These parts are not simulated" }, ["not simulated"]));
+			if (idle) bar.append(this.#make("span", { class: way ? "idle_sheet beside" : "idle_sheet", title: whole ? whole.id + " runs " + whole.as + ", in place of these parts" : unwired || "These parts are not simulated" }, ["not simulated"]));
 			if (way) {
 				const instead = !way.switched ? "these parts" : way.switched.block ? "the transistors of all gates in " + way.switched.path : "these transistors";
 				bar.append(this.#button("Simulate", () => this.#simulate(), whole.id + " runs " + whole.as + ". Simulate " + instead + " instead" + (way.switched ? ", as switches" : '')));
@@ -4932,6 +4937,7 @@ class App {
 	static #render_section(section) {
 		if (section.kind === "live" || section.kind === "selected") return this.#render_readings(section);
 		if (section.kind === "damage") return this.#render_damage(section);
+		if (section.kind === "unwired") return this.#render_unwired(section);
 		if (section.kind === "holes") return this.#render_holes(section);
 		if (section.kind === "facts") return this.#render_facts(section);
 		if (section.kind === "values") return this.#render_values(section);
@@ -5066,7 +5072,7 @@ class App {
 		};
 	}
 
-	// A net's voltage as its panel shows it, or a net of logic's value, from a grid point on it (key): '–' before a snapshot, and "not connected" when no simulated part is on it.
+	// A net's voltage as its panel shows it, or a net of logic's value, from a grid point on it (key): '–' before a snapshot, and what Unwired.no_voltage says when no simulated part is on it.
 	static #net_voltage(key) {
 		if (!this.compiled || !this.live) return '–';
 		return this.#net_text(this.compiled.group_of.get(key), this.compiled.node_of.get(key));
@@ -5076,7 +5082,7 @@ class App {
 	static #net_text(group, node) {
 		const bits = this.live.signal(group);
 		if (bits) return Buses.format(bits);
-		if (node === undefined || node < 0) return "not connected";
+		if (node === undefined || node < 0) return Unwired.no_voltage(this.compiled, group);
 		return Units.readout(this.live.voltage(node), "volt", 4);
 	}
 
@@ -5095,7 +5101,7 @@ class App {
 			const segment = bench.segments[index];
 			if (segment.id !== id || segment.lead !== null) continue;
 			const node = bench.node_of.get(segment.a);
-			if (node === undefined || node < 0) return this.compiled.signals.has(bench.net(segment.a)) ? "not simulated" : "not connected";
+			if (node === undefined || node < 0) return this.compiled.signals.has(bench.net(segment.a)) ? "not simulated" : Unwired.no_voltage(this.compiled, bench.net(segment.a));
 			const flow = this.live.bench_flows.get(index);
 			if (flow && !flow.determined) return "not determined";
 			return Units.readout(flow ? flow.current : 0, "ampere", 4);
@@ -5135,6 +5141,17 @@ class App {
 			this.#live_fields.push({ element: left, holder: beyond, read: () => Damage.left_text(id) || '' });
 			return this.#make("div", {}, [element, beyond]);
 		}
+		return element;
+	}
+
+	// Why a part or a block is left out of the simulation, or a block's analog parts are (Unwired.js), above its readings too, and there from the start as well.
+	static #render_unwired({ part }) {
+		const id = Blocks.full(this.path, part.id);
+		const [title, why] = [this.#make("strong", {}, []), this.#make('p', {}, [])];
+		const element = this.#make("section", { class: "status" }, [title, why]);
+		element.hidden = true;
+		this.#live_fields.push({ element: title, read: () => this.compiled && !this.compiled.idle && !this.compiled.left_out.has(part.id) ? "Simulated in part" : "Not simulated" });
+		this.#live_fields.push({ element: why, holder: element, read: () => this.compiled ? Unwired.about(this.compiled, id) || '' : '' });
 		return element;
 	}
 

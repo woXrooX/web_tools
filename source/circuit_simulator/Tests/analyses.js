@@ -948,7 +948,7 @@ function tests(lookup) {
 			title: "Which values have a tolerance",
 			about: "A resistor, two capacitors, an inductor and three tracks have one, with the choices of IEC 60062's letters, and a run draws each. The circuit's simulation, and its netlist, do not change with it.",
 			run: () => {
-				const document = board([["resistor", 4, 4, 0], ["capacitor", 10, 4, 0], ["capacitor_electrolytic", 16, 4, 0], ["inductor", 22, 4, 0], ["potentiometer", 28, 4, 0], ["trimmer", 36, 4, 0], ["variable_resistor", 44, 4, 0], ["dc_voltage", 4, 12, 1], ["ground", 4, 16, 0]], [[[4, 12], [4, 4]], [[8, 4], [10, 4]], [[14, 4], [16, 4]], [[20, 4], [22, 4]], [[26, 4], [28, 4]]]);
+				const document = board([["resistor", 4, 4, 0], ["capacitor", 10, 4, 0], ["capacitor_electrolytic", 16, 4, 0], ["inductor", 22, 4, 0], ["potentiometer", 28, 4, 0], ["trimmer", 36, 4, 0], ["variable_resistor", 44, 4, 0], ["dc_voltage", 4, 12, 1], ["ground", 4, 16, 0], ["ground", 14, 4, 0], ["ground", 26, 4, 0]], [[[4, 12], [4, 4]], [[8, 4], [10, 4]], [[14, 4], [16, 4]], [[20, 4], [22, 4]], [[26, 4], [28, 4]]]);
 				const found = [];
 				for (const { part, key, percent } of tolerances.parts(circuit.compile(document))) found.push(part + '.' + key + ' ' + percent);
 				const checks = [];

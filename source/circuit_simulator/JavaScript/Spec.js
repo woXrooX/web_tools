@@ -656,6 +656,7 @@ show(lab.set("R1", { resistance: chosen }));`;
 			"- a node has no DC path to ground: it is reached only through capacitors, current sources or open switches;",
 			"- an ideal op-amp has no feedback to its − input, or a behavioral source's expression names a net or part that is not there;",
 			"- a loop of voltage sources, closed switches or inductors, a short circuit at DC (a potentiometer's track at 0 Ω, its wiper at an end, counts as a closed switch).",
+			"What is wired only in part, as an inverter with a supply and nothing at its input, is left out of the simulation with what needs it, and the warning names the pins that need a wire. The rest runs.",
 			"It runs, and warns, when a switch closes onto a loop of capacitors and voltage sources or interrupts an inductor's only path, when no source drives a power symbol's net, when two names differ only in case or spaces, when a part passes one of its ratings, when nothing drives a gate-level input, when pins with different numbers of bits are on one wire, when data changes too close to a clock's edge, when a block's `behavior` has a line that cannot be read, or a block has one and nothing drawn in it but runs as drawn, and when an instance runs at a level that Check levels has not compared with what is drawn in the block, or found to differ from it.",
 			'',
 			"## What the loader does",

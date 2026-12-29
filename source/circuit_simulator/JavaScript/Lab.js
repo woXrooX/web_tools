@@ -192,7 +192,7 @@ class Lab extends LabSheet {
 		return Circuit.file(this.name, this.project);
 	}
 
-	// What is wrong with it, or worth knowing, as the page says it: { errors, warnings, notices }, each a list of sentences. One with an error does not run.
+	// What is wrong with it, or worth knowing, as the page says it: { errors, warnings, notices }, each a list of sentences. One with an error does not run, nor does one that is wired in part (Unwired.fault), a warning on the page.
 	problems() {
 		this.bind();
 		const compiled = Circuit.compile(this.project);
@@ -363,7 +363,8 @@ class Lab extends LabSheet {
 		const compiled = Circuit.compile(document);
 		if (!trace) {
 			const { errors } = Circuit.problems(document, compiled, Topology.check(compiled.netlist, { names: Circuit.node_texts(compiled.whole) }));
-			if (errors.length) throw new Error(errors[0].message);
+			const problem = errors.length ? errors[0].message : Unwired.fault(compiled);
+			if (problem) throw new Error(problem);
 			if (setup.inner) setup.inner = this.#stepped(setup.inner, Curves.variables(document, compiled), Curves.points, "The sweep");
 			// What it leaves out is what the page starts with.
 			if (setup.analysis === "ac" && setup.input === null || setup.analysis === "spectrum") {

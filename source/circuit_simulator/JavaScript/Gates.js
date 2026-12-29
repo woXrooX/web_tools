@@ -559,7 +559,7 @@ class Gates {
 							if (part.type === "net_label" && part.name === name) return Circuit.probe_node(compiled, part.x, part.y);
 						return -1;
 					},
-					problem: check.errors.length ? check.errors[0].message : null
+					problem: check.errors.length ? check.errors[0].message : Unwired.fault(compiled)
 				};
 			}
 		};

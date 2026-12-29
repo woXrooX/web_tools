@@ -1070,7 +1070,8 @@ class Levels {
 		}
 		const compiled = Circuit.compile(document);
 		const { errors } = Topology.check(compiled.netlist);
-		if (errors.length) throw new Levels.Stopped(errors[0].message);
+		const problem = errors.length ? errors[0].message : Unwired.fault(compiled);
+		if (problem) throw new Levels.Stopped(problem);
 		for (const { name } of work.outputs) {
 			const [x, y] = spots.get(nets.get(name)) || [null, null];
 			const { terms, bits } = x === null ? {} : Circuit.probe_terms(compiled, { id: 'P', kind: "voltage", x: x, y: y });

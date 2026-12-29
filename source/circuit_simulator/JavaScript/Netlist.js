@@ -326,6 +326,8 @@ class Netlist {
 		this.compiled = Circuit.compile(this.document);
 		const { netlist, logic } = this.compiled;
 		if (!netlist.elements.length && !logic) return "There is nothing to write: the circuit has no part that ngspice could take.";
+		const { warnings, notices } = Unwired.problems(this.compiled);
+		for (const { message } of warnings.concat(notices)) this.note(message);
 		for (const [node, names] of this.compiled.node_names)
 			if (node > 0) this.#nodes.set(node, this.#unique(this.#node_name(names[0]), this.#taken_nodes));
 		for (const element of netlist.elements) {

@@ -64,6 +64,7 @@ class Explanation {
 		const { node = -1, group } = chosen;
 		const target = { node: node, plan: null, none: null };
 		if (compiled.signals.has(group) && node < 0) target.none = "Only logic is on this net, so it has a value, 0, 1, X or Z, and no voltage: there is no equation for it. The logic works it out from the outputs on it.";
+		else if (Unwired.problems(compiled).nets.has(group) && !(node >= 0)) target.none = "All parts on this net are left out of the simulation, as they or what they need are not wired yet: there is no equation for it.";
 		else if (node === undefined || node < 0) target.none = "No part of the circuit is on this net, so there is no equation for it.";
 		else {
 			const groups = [];
@@ -241,7 +242,9 @@ class Explanation {
 		const asked = [];
 		for (const element of compiled.part_elements.get(id) || [])
 			if (!this.#silent.has(element.kind)) asked.push(element.id);
+		const left = Unwired.about(compiled, Blocks.full(compiled.path, id));
 		if (asked.length) target.plan = { elements: asked, node: null, groups: [] };
+		else if (left && !this.#solved_inside(compiled, id)) target.none = left + " It adds nothing to the equations.";
 		else if (compiled.open_parts.includes(id)) target.none = "It has an end that reaches no other part and no ground, so no current can flow through it: it is left out of the equations.";
 		else if (part && Parts.is_logic(part)) target.none = "It adds no equation: it is simulated as logic. When an input changes, its output follows after the part's delay, and between two changes there is nothing to solve.";
 		else if (Circuit.switched(compiled, id)) target.none = "It adds no equation: it runs as switches. Each of its transistors conducts or not, with a resistance, and that is worked out only when one of them changes.";

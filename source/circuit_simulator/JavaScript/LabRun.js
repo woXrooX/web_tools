@@ -53,7 +53,8 @@ class LabRun {
 		this.#sheet.bind();
 		this.#compiled = Circuit.compile(document);
 		const { errors } = Circuit.problems(document, this.#compiled, Topology.check(this.#compiled.netlist, { names: Circuit.node_texts(this.#compiled.whole) }));
-		if (errors.length) throw new Error(errors[0].message);
+		const problem = errors.length ? errors[0].message : Unwired.fault(this.#compiled);
+		if (problem) throw new Error(problem);
 		const probes = [];
 		const watched = [];
 		if (watch === null) for (const probe of document.probes) watched.push(LabNames.called(document, this.#compiled, probe));
@@ -168,7 +169,7 @@ class LabRun {
 		const part = whole.simulated.get(id);
 		if (!part) throw new Error("There is no part “" + id + "”.");
 		const elements = whole.part_elements.get(id) || [];
-		if (!elements.length && !(whole.logic && whole.logic.pins.has(id))) throw new Error(id + " is not simulated: an end of it reaches nothing, or it runs as a part of its block.");
+		if (!elements.length && !(whole.logic && whole.logic.pins.has(id))) throw new Error(Unwired.about(whole, id) || id + " is not simulated: an end of it reaches nothing, or it runs as a part of its block.");
 		const { voltages, measurements } = this.#message;
 		const place = new Map();
 		for (const [index, element] of whole.netlist.elements.entries()) place.set(element.id, index);

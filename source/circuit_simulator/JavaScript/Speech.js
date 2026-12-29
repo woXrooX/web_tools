@@ -79,7 +79,7 @@ class Speech {
 		const ends = [];
 		for (const [index, point] of terminals.entries()) {
 			const name = net(point);
-			ends.push(this.#lead(part, index) + (name === "not connected" ? ' ' : " on ") + name);
+			ends.push(this.#lead(part, index) + (name === "not connected" || name === "not simulated" ? ' ' : " on ") + name);
 		}
 		return told + ": " + ends.join(", ");
 	}

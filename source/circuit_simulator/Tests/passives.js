@@ -25,6 +25,7 @@ function tests(lookup) {
 	const engine = lookup("Engine");
 	const physics = lookup("Physics");
 	const reference = lookup("Reference");
+	const unwired = lookup("Unwired");
 	const check = (label, passed, value, limit) => ({ label: label, value: value, limit: limit, unit: "none", passed: passed });
 	const same = (label, value, expected) => check(label, value === expected, String(value), String(expected));
 	const near = (label, value, expected, allowed, unit) => {
@@ -282,20 +283,24 @@ function tests(lookup) {
 			id: "passives_sides",
 			group: "Transformers and crystals",
 			title: "A side that nothing ties to the rest",
-			about: "A transformer's windings do not touch each other, so a secondary with a load and no ground has no voltage: the circuit is refused with the reason, whichever of the two parts it is, also of two inductors that a vendor's K couples. A ground on it lets it run, and so does a wire to the other side.",
+			about: "A transformer's windings do not touch each other, so a secondary with a load and no ground has no voltage, which is said with the reason, whichever of the two parts it is, also of two inductors that a vendor's K couples. With every pin wired the circuit is refused. The 78615/1C's secondary has a centre too, and nothing is on it yet, so it is left out with its load and the rest runs (Unwired.js). A ground on it lets it run, and so does a wire to the other side.",
 			run: () => {
 				const checks = [];
-				const refusal = (type, more, wires) => {
-					const [, , far] = parts.types[type].terminals;
+				const outcome = (type, more, wires) => {
 					const document = board([["sine_voltage", 0, 0, 1], ["ground", 0, 4, 0], [type, 4, 0, 0], ["ground", 4, 4, 0], ["resistor", 14, 0, 1, { resistance: 1000 }]].concat(more), [[[0, 0], [4, 0]], [[8, 0], [14, 0]], [[8, 4], [14, 4]]].concat(wires));
-					const { errors } = topology.check(circuit.compile(document).netlist);
-					return errors.length === 0 ? "runs" : far && errors.length === 1 ? plain(errors[0].message) : errors.length + " errors";
+					const compiled = circuit.compile(document);
+					const { errors } = topology.check(compiled.netlist);
+					const { warnings } = unwired.problems(compiled);
+					if (errors.length + warnings.length > 1) return errors.length + " errors and " + warnings.length + " warnings";
+					if (errors.length) return "refused: " + plain(errors[0].message);
+					return warnings.length ? "runs without " + Array.from(compiled.left_out.keys()).join(" and ") + ": " + plain(warnings[0].message) : "runs";
 				};
 				const words = "T1's windings do not touch each other, so each side needs a ground, or a path to the other side.";
-				for (const type of ["coupled_inductors", "transformer_78615"]) {
-					checks.push(says(parts.types[type].label + ", alone", refusal(type, [], []), words));
-					checks.push(same(parts.types[type].label + ", with a ground", refusal(type, [["ground", 14, 4, 0]], []), "runs"));
-					checks.push(same(parts.types[type].label + ", tied to the other side", refusal(type, [], [[[4, 4], [4, 7], [14, 7], [14, 4]]]), "runs"));
+				for (const [type, without] of [["coupled_inductors", "refused: "], ["transformer_78615", "runs without T1 and R1: "]]) {
+					const alone = outcome(type, [], []);
+					checks.push(says(parts.types[type].label + ", alone", alone, words), says("It is", alone, without));
+					checks.push(same(parts.types[type].label + ", with a ground", outcome(type, [["ground", 14, 4, 0]], []), "runs"));
+					checks.push(same(parts.types[type].label + ", tied to the other side", outcome(type, [], [[[4, 4], [4, 7], [14, 7], [14, 4]]]), "runs"));
 				}
 				const { errors } = topology.check({ node_count: 4, elements: [{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: 1 } }, { id: "R1", kind: "resistor", nodes: [1, 2], resistance: 1 }, { id: "L1", kind: "inductor", nodes: [2, 0], inductance: 1 }, { id: "L2", kind: "inductor", nodes: [3, 3], inductance: 1 }, { id: "K1", kind: "mutual", nodes: [], inductors: ["L1", "L2"], coupling: 0.5 }] });
 				checks.push(says("Two inductors of a netlist", errors.length ? errors[0].message : "runs", "L1 and L2's windings do not touch each other"));

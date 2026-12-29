@@ -63,7 +63,7 @@ function tests(lookup) {
 	const describe = (document, ids) => panel.describe(document, new Set(ids), circuit.compile(document));
 	const kinds = (sections) => sections.map((section) => section.kind).join(", ");
 	// Where each kind of section may come, in the panel's order; a panel's ranks never go down.
-	const rank = { damage: 0, selected: 0, live: 0, facts: 0, netlist: 1, values: 1, name: 1, text: 1, line: 1, holes: 1, probes: 1, lead: 1, explain: 1, trace: 1, block: 1, gate: 1, level: 1, behavior: 1, vectors: 1, memory: 1, inside: 1, replace: 2, fold: 3 };
+	const rank = { damage: 0, unwired: 0, selected: 0, live: 0, facts: 0, netlist: 1, values: 1, name: 1, text: 1, line: 1, holes: 1, probes: 1, lead: 1, explain: 1, trace: 1, block: 1, gate: 1, level: 1, behavior: 1, vectors: 1, memory: 1, inside: 1, replace: 2, fold: 3 };
 	const ordered = (sections) => sections.every((section, index) => index === 0 || rank[sections[index - 1].kind] <= rank[section.kind]);
 
 	/*
@@ -139,7 +139,7 @@ function tests(lookup) {
 			id: "panel_order",
 			group: "Panel",
 			title: "The panel's order: readings first, the fold last",
-			about: "For every part type, a wire, a probe, a note and several items: its live readings first (above them only the place where a damaged part says why, step 5.3), numbers before the nets they are of, then its values (a net label's name, a note's text), its probes (since step 3.1: a part's voltage, current and power; a wire's voltage), its explanation (since step 9.5), what a gate runs as (since step 7.6), what can replace it, and last its model, level, valid range and sources, folded. A part's readings are the measure tool's (Parts.live_rows). Ground carries no current, so it has no readings, as before, and markers no probes. The title names the part and its type, or the probe's kind.",
+			about: "For every part type, a wire, a probe, a note and several items: its live readings first (above them only the places where a damaged part, step 5.3, and one that is left out of the simulation say why), numbers before the nets they are of, then its values (a net label's name, a note's text), its probes (since step 3.1: a part's voltage, current and power; a wire's voltage), its explanation (since step 9.5), what a gate runs as (since step 7.6), what can replace it, and last its model, level, valid range and sources, folded. A part's readings are the measure tool's (Parts.live_rows). Ground carries no current, so it has no readings, as before, and markers no probes. The title names the part and its type, or the probe's kind.",
 			run: () => {
 				const checks = [];
 				for (const type of parts.order) {
@@ -147,7 +147,7 @@ function tests(lookup) {
 					const document = board([type]);
 					const part = document.parts[0];
 					const sections = describe(document, [part.id]);
-					const expected = definition.named ? "live, name, " + (definition.values.length ? "values, " : '') + "explain, replace, fold" : definition.marker ? "explain, replace, fold" : ["damage", "live"].concat(type === "spice_netlist" ? ["netlist"] : [], definition.values.length || definition.state ? ["values"] : [], ["probes", "explain"], definition.terminals.length === 2 && !definition.expression ? ["trace"] : [], cells.has(part) ? ["level"] : [], library.replacements(part).length ? ["replace"] : [], ["fold"]).join(", ");
+					const expected = definition.named ? "live, name, " + (definition.values.length ? "values, " : '') + "explain, replace, fold" : definition.marker ? "explain, replace, fold" : ["damage", "unwired", "live"].concat(type === "spice_netlist" ? ["netlist"] : [], definition.values.length || definition.state ? ["values"] : [], ["probes", "explain"], definition.terminals.length === 2 && !definition.expression ? ["trace"] : [], cells.has(part) ? ["level"] : [], library.replacements(part).length ? ["replace"] : [], ["fold"]).join(", ");
 					const live = sections.find((section) => section.kind === "live");
 					const rows = live ? live.rows.map((row) => row.label).join(", ") : "none";
 					const expected_rows = definition.named ? "Voltage, Net, Parts on it" : definition.marker ? "none" : parts.live_rows(part).map((row) => row.label).concat(["Nets"]).join(", ");
@@ -569,7 +569,7 @@ function tests(lookup) {
 					checks.push(same(label + ": what shows before the rest is asked for", labels.join(", "), prefix + "R1 resistance, " + prefix + "C1 capacitance"), same(label + ": values that are not those of the part inside", wrong.join(", ") || "none", "none"), same(label + ": what is left out", String(more), "null"));
 				}
 				const sections = describe(document, ["X1"]);
-				checks.push(same("What the panel has", kinds(sections), "damage, live, block, inside, probes, explain, gate, level, behavior, vectors, replace, fold"), same("What is said of the block", Object.keys(section_of(sections, "block")).join(", "), "kind, heading, part, block, colors, info"));
+				checks.push(same("What the panel has", kinds(sections), "damage, unwired, live, block, inside, probes, explain, gate, level, behavior, vectors, replace, fold"), same("What is said of the block", Object.keys(section_of(sections, "block")).join(", "), "kind, heading, part, block, colors, info"));
 				blocks.at(document, "X3").color = "#e2a04a";
 				blocks.at(document, "X3.X1").color = "#74abe0";
 				const offered = [];

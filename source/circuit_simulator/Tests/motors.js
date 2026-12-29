@@ -26,6 +26,7 @@ function tests(lookup) {
 	const shafts = lookup("Shafts");
 	const sweep = lookup("Sweep");
 	const topology = lookup("Topology");
+	const unwired = lookup("Unwired");
 	const engine_class = lookup("Engine");
 	const simulation_class = lookup("Simulation");
 	const check = (label, passed, value, limit) => ({ label: label, value: value, limit: limit, unit: "none", passed: passed });
@@ -601,12 +602,12 @@ function tests(lookup) {
 					if (typeof (row.index === undefined ? still[row.key] : still[row.key][row.index]) !== "number") empty++;
 				checks.push(same("Its caption", plain(parts.caption(part)), "AM1524 0250, brake 1 mN·m, inertia 5 g·cm²"), same("Rows of its panel without a value", empty, 0), same("On the board", plain(parts.display(part, still)), "0.000°"), same("There, while it is too fast to draw", plain(parts.display(part, Object.assign({}, still, { angle: 1234.5, view: { angle: 0, fast: true } }))), "1235°, too fast to draw"), same("What it warns of", parts.checks(part, still).length, 0));
 
-				// One winding alone: the other must have a voltage too.
+				// One winding alone: the other must have a voltage too, and without one the motor is left out (Unwired.js).
 				const alone = windings(3.125, 0);
 				alone.parts.splice(4);
 				alone.wires.splice(1);
-				const refused = topology.check(circuit.compile(alone).netlist).errors;
-				checks.push(says("With winding B on nothing", refused.length ? refused[0].message : "none", "M1's two windings do not touch each other, so each needs a path of its own: one that is not used needs one of its ends on ground."));
+				const [left] = unwired.problems(circuit.compile(alone)).warnings;
+				checks.push(says("With winding B on nothing", left ? left.message : "none", "M1's two windings do not touch each other, so each needs a path of its own: one that is not used needs one of its ends on ground."));
 				alone.parts.push(Object.assign(parts.create("ground", 8, 4, alone.parts), { id: "GND9" }));
 				const one = run(alone).reading("M1");
 				checks.push(same("With one of its ends on ground", plain(parts.display(part, one)) + ", " + one.terminals[2] + " A", "0.000°, 0 A"));

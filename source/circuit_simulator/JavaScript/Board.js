@@ -52,7 +52,7 @@
 	What is inside (Insides.js, Depth.js): a block or a gate has what it is made of in it, always, far smaller. A sheet that lies so in a part of another one is drawn as any other, by the same code, with a camera of its own, and what is
 	inside its parts in turn (#draw_plane). It comes into sight as one zooms in: at first as faint lines, then clear, with the texts of its symbols from the zoom clear on, and with captions, probes and readings once its parts can be taken hold of (Insides.hold). The block's name, which was
 	in the middle of its box, is then with its id above it, and the names of its pins go outside, beside their leads. The lines from the pins to the ports are Insides.js's links, in their nets' colours. A sheet that is not
-	simulated is drawn in the faintest ink and says so. Lines, dots and the texts in symbols grow slower than what they are on past a zoom of 200 % (#finer): a block that fills the screen has no beams for its outline.
+	simulated is drawn in the faintest ink and says so, and so is, with its caption and its pins' names, a part or a block that is left out as it is not wired yet (Unwired.js; scene.unwired), but where a warning names it: that is the one that needs a wire. Lines, dots and the texts in symbols grow slower than what they are on past a zoom of 200 % (#finer): a block that fills the screen has no beams for its outline.
 	Only what is in view is drawn (#in_view), and an inside that is still small as one path (#draw_outlines).
 
 	A block's border can have a color that somebody picked (Blocks.js; 2026-12-29), so that it is found at a glance: it is drawn over the ends of its leads, heavier than a symbol's lines and from far no thinner than the eye can find (#border).
@@ -191,7 +191,7 @@ class Board extends Camera {
 		arrows: null, or what arrowheads in their place show (Arrows.shown).
 		live: null, or { readings: Map(part id -> reading), voltage(node), flows: Map(segment -> { current, determined }),
 		issues: Map(part id -> list) }. highlight: { parts: Map(part id -> "danger" | "warn"), nodes: Map(node -> "danger" | "warn") },
-		from errors and warnings. A part over an absolute maximum rating, or damaged by one (damaged: Map(part id -> its damage)), is drawn in the danger colour. junctions:
+		from errors and warnings. A part over an absolute maximum rating, or damaged by one (damaged: Map(part id -> its damage)), is drawn in the danger colour. unwired: the ids of the parts that are left out of the simulation as they are not wired yet, a Map or a Set (Circuit.compile's left_out), or null. junctions:
 		Circuit.junctions of the document as it is drawn, or null. missing: the connections only the breadboard has (roadmap
 		step 5.1), [{ net, from, to }], or null. net: the touched net, or null: { wires: Set of wire
 		ids, pins: [[x, y]], at: [x, y] or null for no label, text, dashed: its name among the dashed lines }. preview: { wire, anchor, target, cursor, ghost, marquee, between, clip },
@@ -586,27 +586,41 @@ class Board extends Camera {
 		}
 	}
 
-	// How a part of a sheet is drawn: { color, mark, touched, selected }. color: its symbol's; mark: the token of the color that says what is wrong with it, or null; touched: whether it is selected or under the pointer, which its color tells before anything else.
-	static #look_of({ id }, { live, highlight, damaged, selection, hover, idle }) {
+	// How a part of a sheet is drawn: { color, mark, faint, touched, selected }. color: its symbol's; mark: the token of the color that says what is wrong with it, or null; faint: whether it is not simulated, and no mark says so; touched: whether it is selected or under the pointer, which its color tells before anything else.
+	static #look_of({ id }, { live, highlight, damaged, selection, hover, idle, unwired }) {
 		const issues = live ? live.issues.get(id) || [] : [];
 		let mark = highlight ? highlight.parts.get(id) || null : null;
 		if (issues.length || (damaged && damaged.has(id))) mark = "danger";
+		const faint = idle || (!mark && Boolean(unwired && unwired.has(id)));
 		const selected = selection.has(id);
 		const touched = selected || hover === id;
-		return { color: this.colors[touched ? "ink" : mark || (idle ? "ink_faint" : "ink_soft")], mark: mark, touched: touched, selected: selected };
+		return { color: this.colors[touched ? "ink" : mark || this.#plain_ink(faint)], mark: mark, faint: faint, touched: touched, selected: selected };
 	}
 
-	// The lines of every symbol on a sheet, as one path: what is left of them where they are a few pixels large. The borders with a color of their own lie over it.
+	// The token of the color of what nothing is said of. faint: whether it is not simulated.
+	static #plain_ink(faint) {
+		return faint ? "ink_faint" : "ink_soft";
+	}
+
+	// The lines of every symbol on a sheet, as one path, and those of what is not wired yet as another: what is left of them where they are a few pixels large. The borders with a color of their own lie over it.
 	static #draw_outlines(context, scene, alpha) {
-		const { document: circuit, kept, idle } = scene;
-		if (!kept.outlines) kept.outlines = this.#outlines(circuit.parts);
-		context.strokeStyle = idle ? this.colors.ink_faint : this.colors.ink_soft;
+		const { document: circuit, kept, idle, unwired } = scene;
+		const left_out = unwired && !idle ? Array.from(unwired.keys()).join(' ') : '';
+		if (!kept.outlines || kept.outlines.left_out !== left_out) {
+			const [plain, faint] = [[], []];
+			for (const part of circuit.parts) (left_out && unwired.has(part.id) ? faint : plain).push(part);
+			kept.outlines = { left_out: left_out, plain: this.#outlines(plain), faint: this.#outlines(faint) };
+		}
 		context.lineWidth = this.#stroke;
 		context.lineCap = "round";
 		context.lineJoin = "round";
-		context.beginPath();
-		for (const points of kept.outlines) this.#trace(context, points);
-		context.stroke();
+		for (const [lines, faint] of [[kept.outlines.plain, idle], [kept.outlines.faint, true]]) {
+			if (!lines.length) continue;
+			context.strokeStyle = this.colors[this.#plain_ink(faint)];
+			context.beginPath();
+			for (const points of lines) this.#trace(context, points);
+			context.stroke();
+		}
 		for (const part of circuit.parts) this.#draw_border(context, part, this.#border(part, scene), alpha);
 	}
 
@@ -637,12 +651,12 @@ class Board extends Camera {
 		const own = Blocks.color_of(part);
 		if (!own) return null;
 		const { weight, screen, share, heavier, idle } = this.#border_look;
-		const { mark, touched, selected } = this.#look_of(part, scene);
+		const { mark, faint, touched, selected } = this.#look_of(part, scene);
 		const [left, top, right, bottom] = Parts.types[part.type].room(part);
 		const least = Math.min(screen / this.view.zoom, share * this.grid * Math.min(right - left, bottom - top));
 		const width = Math.max(least, weight * this.#stroke * this.#finer());
 		const plain = !touched && !used;
-		return { color: mark && plain ? this.colors[mark] : this.picked(own), width: selected || used ? heavier * width : width, share: scene.idle && plain ? idle : 1 };
+		return { color: mark && plain ? this.colors[mark] : this.picked(own), width: selected || used ? heavier * width : width, share: faint && plain ? idle : 1 };
 	}
 
 	// Such a border, or nothing for null. The context is in world units.
@@ -681,7 +695,7 @@ class Board extends Camera {
 		this.#draw_plane(context, scene, share);
 		this.#draw_links(context, part, place, scene, outside, share);
 		this.view = outer;
-		this.#draw_pin_names(context, part, share, border ? (outline - this.#stroke * finer * outer.zoom) / 2 : 0);
+		this.#draw_pin_names(context, part, share, border ? (outline - this.#stroke * finer * outer.zoom) / 2 : 0, this.#look_of(part, outside).faint);
 		// The outline of the sheet in use.
 		if (framed && scene.used && !border) {
 			this.use_screen(context);
@@ -721,8 +735,8 @@ class Board extends Camera {
 		context.globalAlpha = 1;
 	}
 
-	// The names of a part's pins outside of its box, each beside its lead, where they leave the inside its room: of a part whose symbol has names at them. further: how many pixels its border reaches out further than a symbol's line. this.view is that of the sheet that the part is on.
-	static #draw_pin_names(context, part, alpha, further) {
+	// The names of a part's pins outside of its box, each beside its lead, where they leave the inside its room: of a part whose symbol has names at them. further: how many pixels its border reaches out further than a symbol's line; faint: whether it is not simulated. this.view is that of the sheet that the part is on.
+	static #draw_pin_names(context, part, alpha, further, faint) {
 		const type = Parts.types[part.type];
 		if (!type.names_pins) return;
 		const size = Math.min(this.#pin_size, 10 * this.view.zoom);
@@ -731,7 +745,7 @@ class Board extends Camera {
 		context.globalAlpha = alpha;
 		context.font = "600 " + size + "px " + this.fonts.sans;
 		context.textBaseline = "middle";
-		context.fillStyle = this.colors.ink_soft;
+		context.fillStyle = this.colors[this.#plain_ink(faint)];
 		const gap = size * 0.45;
 		for (const { terminal, points } of type.leads(part)) {
 			const root = this.at(Parts.place(part, ...points[points.length - 1]));
@@ -1168,7 +1182,7 @@ class Board extends Camera {
 		if (display) this.draw_display(context, display, layout.align, layout.x, layout.display.y);
 		const hover = scene && scene.hover_value && scene.hover_value.part === part.id ? scene.hover_value.key : null;
 		const editing = scene && scene.editing_value && scene.editing_value.part === part.id;
-		const plain = scene && scene.idle ? this.colors.ink_faint : this.colors.ink_soft;
+		const plain = this.colors[this.#plain_ink(Boolean(scene) && this.#look_of(part, scene).faint)];
 		this.draw_caption_lines(context, layout, { id: scene && scene.selection.has(part.id) ? this.colors.ink : plain, value: plain, hover: this.colors.ink }, editing ? null : hover);
 	}
 
