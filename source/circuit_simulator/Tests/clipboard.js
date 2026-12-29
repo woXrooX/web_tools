@@ -15,6 +15,7 @@ function tests(lookup) {
 	const circuit = lookup("Circuit");
 	const parts = lookup("Parts");
 	const clipboard = lookup("Clipboard");
+	const blocks = lookup("Blocks");
 	const check = (label, passed, value, limit) => ({ label: label, value: value, limit: limit, unit: "none", passed: passed });
 	const same = (label, value, expected) => check(label, value === expected, value, expected);
 	const board = (items) => {
@@ -272,6 +273,34 @@ function tests(lookup) {
 				const bare = circuit.empty();
 				const waiting = clipboard.place(bare, pair, [0, 0], placing.landing(bare, pair));
 				checks.push(same("Into a circuit with no breadboard", waiting.ids.join(' ') + ", " + (bare.parts[0].place === undefined) + ", " + bare.jumpers.length, "R1 D1, true, 0"));
+				return checks;
+			}
+		},
+		{
+			id: "clipboard_sheets",
+			group: "Clipboard",
+			title: "Its probes go with a copy from sheet to sheet",
+			about: "A resistor with two probes, one at its end and one of its current, copied on a circuit and pasted into a block, on the circuit, into another block and on the circuit again, each time as the paste before left it. Both new probes are on the sheet that the new resistor is on, the one at its end and the other of its current.",
+			run: () => {
+				const project = circuit.example("blocks");
+				blocks.bind(project.blocks);
+				const [resistor] = board([{ id: "R99", x: 0, y: -20 }]).parts;
+				project.parts.push(resistor);
+				const [[x, y]] = parts.terminals(resistor);
+				project.probes = [{ id: "P1", x: x, y: y }, { id: "P2", kind: "current", part: "R99", terminal: 1 }];
+				let copy = clipboard.take(blocks.sheet(project, ''), new Set(["R99", "P1", "P2"]));
+				const checks = [];
+				for (const path of ["X1", '', "X1.X1", '']) {
+					const sheet = blocks.sheet(project, path);
+					const placed = clipboard.place(sheet, copy, clipboard.landing(sheet, copy, everywhere, [0, 0]));
+					copy = placed.copy;
+					const [part] = copy.parts;
+					const [[u, v]] = parts.terminals(part);
+					const found = [];
+					for (const probe of sheet.probes)
+						if (placed.ids.includes(probe.id)) found.push(probe.kind ? probe.kind + " of " + probe.part : "voltage at " + probe.x + ' ' + probe.y);
+					checks.push(same((path ? "In " + path : "On the circuit") + ", the probes of " + part.id, found.join(", "), "voltage at " + u + ' ' + v + ", current of " + part.id));
+				}
 				return checks;
 			}
 		},

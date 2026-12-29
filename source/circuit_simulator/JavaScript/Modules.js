@@ -646,7 +646,7 @@ class Modules {
 				Blocks.settle_ports(sheet.parts);
 				const block = {
 					id: module.id, name: module.name, about: module.about, words: module.words, source: module.source, category: module.category,
-					behavior: module.behavior ? this.#text(module.behavior) : '', vectors: module.vectors ? this.#text(module.vectors) : '', parts: sheet.parts, wires: sheet.wires, notes: [], view: null
+					behavior: module.behavior ? this.#text(module.behavior) : '', vectors: module.vectors ? this.#text(module.vectors) : '', parts: sheet.parts, wires: sheet.wires, notes: []
 				};
 				for (const [x, y, text] of module.notes) block.notes.push({ id: 'N' + (block.notes.length + 1), x: x, y: y, text: text });
 				if (LevelChecks.checks[module.id]) block.checks = LevelChecks.checks[module.id];

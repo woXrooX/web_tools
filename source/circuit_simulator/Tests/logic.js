@@ -847,7 +847,7 @@ function tests(lookup) {
 			run: () => {
 				const checks = [];
 				const project = circuit.empty();
-				const block = { id: "BL1", name: "Half adder", parts: [], wires: [], notes: [], view: null };
+				const block = { id: "BL1", name: "Half adder", parts: [], wires: [], notes: [] };
 				project.blocks.push(block);
 				const inside = board([["logic_xor", 10, 1], ["logic_and", 10, 9], ["port", 4, 0, { direction: "input" }, 2, 'A'], ["port", 4, 4, { direction: "input" }, 2, 'B'], ["port", 20, 1, { direction: "output" }, 0, 'S'], ["port", 20, 9, { direction: "output" }, 0, 'C']], [[[4, 0], [10, 0]], [[8, 0], [8, 8], [10, 8]], [[4, 4], [6, 4], [6, 2], [10, 2]], [[6, 4], [6, 10], [10, 10]], [[16, 1], [20, 1]], [[16, 9], [20, 9]]]);
 				Object.assign(block, { parts: inside.parts, wires: inside.wires });

@@ -175,7 +175,7 @@ class Subcircuits {
 			Object.assign(port.values, { direction: "both", side: side, slot: slot });
 			parts.push(port);
 		}
-		const block = { id: Blocks.next_id(project), name: Blocks.clean_name(name) || Blocks.next_name(project), parts: parts, wires: [], notes: [], view: null, about: "The SPICE subcircuit " + subcircuit + (notes.length ? ".\n" + notes.join('\n') : '.') };
+		const block = { id: Blocks.next_id(project), name: Blocks.clean_name(name) || Blocks.next_name(project), parts: parts, wires: [], notes: [], about: "The SPICE subcircuit " + subcircuit + (notes.length ? ".\n" + notes.join('\n') : '.') };
 		project.blocks.push(block);
 		return block;
 	}

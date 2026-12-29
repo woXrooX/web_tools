@@ -205,7 +205,7 @@ class GateCells {
 		const sheet = Circuit.sheet(pen.parts, pen.wires);
 		Blocks.settle_ports(sheet.parts);
 		const { label } = Parts.types[part.type];
-		const block = { id: "cell " + key, name: label + " as transistors", about: '', parts: sheet.parts, wires: sheet.wires, notes: [], view: null };
+		const block = { id: "cell " + key, name: label + " as transistors", about: '', parts: sheet.parts, wires: sheet.wires, notes: [] };
 		// The nets of the drawing: a port's has its name, and so has one with a label.
 		const drawn = Circuit.connections(sheet);
 		const places = new Map();

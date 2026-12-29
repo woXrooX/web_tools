@@ -3,7 +3,7 @@
 	Tests/gates.js tests them against ngspice.
 
 	Each gate is a block (Blocks.js) of parts that are in the catalog, each by its manufacturer's model, drawn on a sheet that
-	can be opened and changed. The picker lists them under Logic; one that is placed becomes a definition of the project
+	can be looked into and changed. The picker lists them under Logic; one that is placed becomes a definition of the project
 	(Blocks.offer, Blocks.import), so a circuit carries its gates along.
 	- CMOS from Diodes' BS170 and BS250: an inverter, NAND, NOR and a transmission gate. These are discrete transistors with
 	  gates of tens of picofarads and thresholds of 1.8 V and 3.2 V, so they are slower than a chip's and want 5 V or more.
@@ -192,7 +192,7 @@ class Gates {
 		for (const gate of this.#list) {
 			const sheet = Circuit.sheet(gate.parts, gate.wires);
 			Blocks.settle_ports(sheet.parts);
-			const block = { id: gate.id, name: gate.name, about: gate.about, words: gate.words, source: gate.source, category: "logic", vectors: gate.vectors, parts: sheet.parts, wires: sheet.wires, notes: [], view: null };
+			const block = { id: gate.id, name: gate.name, about: gate.about, words: gate.words, source: gate.source, category: "logic", vectors: gate.vectors, parts: sheet.parts, wires: sheet.wires, notes: [] };
 			if (GateTables.tables[gate.id]) block.timing = GateTables.tables[gate.id];
 			Blocks.offer(block);
 		}

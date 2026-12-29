@@ -147,7 +147,7 @@ class Lab extends LabSheet {
 			if (Parts.alias_key(block.name) === Parts.alias_key(clean)) throw new Error("There is already a block “" + block.name + "”.");
 		if (Blocks.library_named(clean) || Parts.type_named(clean)) throw new Error('“' + clean + "” is a part of the library already. Call the block something else.");
 		if (!ports || typeof ports !== "object" || Array.isArray(ports) || !Object.keys(ports).length) throw new Error(`A block needs ports, each with its direction, as { IN: "input", OUT: "output" }.`);
-		const block = { id: Blocks.next_id(this.project), name: clean, parts: [], wires: [], notes: [], view: null };
+		const block = { id: Blocks.next_id(this.project), name: clean, parts: [], wires: [], notes: [] };
 		blocks.push(block);
 		const sheet = new LabSheet(this.project, block);
 		for (const [port, direction] of Object.entries(ports)) sheet.add("port", null, [], { direction: direction }, { name: port });

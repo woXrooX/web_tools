@@ -88,11 +88,7 @@ class Clipboard {
 			jumpers: this.#jumpers(document, parts, selection),
 			blocks: Blocks.needed(document, parts)
 		};
-		if (this.#empty(fragment)) return null;
-		const copy = JSON.parse(JSON.stringify(fragment));
-		// Where a probe is, is where it is pasted.
-		for (const probe of copy.probes) delete probe.path;
-		return copy;
+		return this.#empty(fragment) ? null : this.#copy_of(fragment);
 	}
 
 	// The ids a fragment holds: its parts', wires', probes', notes', boards' and jumpers'.
@@ -252,7 +248,7 @@ class Clipboard {
 				continue;
 			}
 			const own = document.path ? Blocks.at(project, document.path) : null;
-			if (own && Blocks.holds(draft, ids.get(id), own.id)) return { problem: "Not pasted: it holds " + own.name + ", the block that is open, and a block cannot contain itself." };
+			if (own && Blocks.holds(draft, ids.get(id), own.id)) return { problem: "Not pasted: it holds " + own.name + ", and this is inside " + own.name + ": a block cannot contain itself." };
 			parts.push(Object.assign({}, part, { type: Blocks.type_of(ids.get(id)) }));
 		}
 		const blocks = project.blocks.concat(draft.blocks.slice(project.blocks.length));
@@ -329,7 +325,7 @@ class Clipboard {
 			if (part.place && Packages.of(part).mount === "box") Object.assign(part.place, Placing.clear(document, part, part.place.x, part.place.y));
 		}
 		Placing.finish(document, { parts: placed });
-		return { ids: this.ids(copy), copy: JSON.parse(JSON.stringify(copy)) };
+		return { ids: this.ids(copy), copy: this.#copy_of(copy) };
 	}
 
 
@@ -337,6 +333,13 @@ class Clipboard {
 
 	static #empty(fragment) {
 		return !this.ids(fragment).length;
+	}
+
+	// A copy of what is on a sheet, as a fragment, which is on none: its probes go where it is pasted.
+	static #copy_of(fragment) {
+		const copy = JSON.parse(JSON.stringify(fragment));
+		for (const probe of copy.probes) delete probe.path;
+		return copy;
 	}
 
 	// The jumpers a copy takes: the selected ones, and those between what is copied (see the header).

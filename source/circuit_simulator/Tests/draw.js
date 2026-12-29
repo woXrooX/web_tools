@@ -172,7 +172,7 @@ function tools(lookup) {
 		net labels, name by name. Returns its type.
 	*/
 	const define = (project, id, name, ports, own_parts) => {
-		const block = { id: id, name: name, parts: [], wires: [], notes: [], view: null };
+		const block = { id: id, name: name, parts: [], wires: [], notes: [] };
 		project.blocks.push(block);
 		const add = (type, x, y, values, nets) => {
 			const part = parts.create(type, x, y, block.parts);

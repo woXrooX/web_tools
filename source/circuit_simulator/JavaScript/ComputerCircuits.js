@@ -45,7 +45,7 @@ class ComputerCircuits {
 			let chips = 0;
 			for (const id of ComputerModules.ids()) chips += ComputerModules.chips(id).length;
 			const drawn = Circuit.sheet(pen.parts, pen.wires, [], [
-				[-58, 0, "The reference computer: eight bits, 16 words of memory, " + chips + " chips.\nIts architecture is that of SAP-1, by Malvino and Brown.\nEach block is a module: select one and press Open to see its chips.\nProgram, at the bottom, has its program, Microcode its instructions."]
+				[-58, 0, "The reference computer: eight bits, 16 words of memory, " + chips + " chips.\nIts architecture is that of SAP-1, by Malvino and Brown.\nEach block is a module: zoom in on one for its chips, their gates and the transistors in those.\nProgram, at the bottom, has its program, Microcode its instructions."]
 			]);
 			for (const key of ["parts", "wires", "notes"]) document[key] = drawn[key];
 			for (const part of document.parts)
@@ -112,7 +112,7 @@ class ComputerCircuits {
 			this.#digits(inside, pins, 14);
 			const sheet = Circuit.sheet(inside.parts, inside.wires);
 			Blocks.settle_ports(sheet.parts);
-			document.blocks.push({ id: "computer", name: "Computer", parts: sheet.parts, wires: sheet.wires, notes: [], view: null, about: "The reference computer, its nine modules inside." });
+			document.blocks.push({ id: "computer", name: "Computer", parts: sheet.parts, wires: sheet.wires, notes: [], about: "The reference computer, its nine modules inside." });
 			Blocks.bind(document.blocks);
 			const pen = new Pen();
 			pen.parts.push([Blocks.type_of("computer"), 0, 0, 0, null, null, false, "COMPUTER"]);
@@ -144,7 +144,7 @@ class ComputerCircuits {
 			for (const [x, type, values] of [[34, "bench_supply", { voltage: 5, current_limit: 3 }], [50, "capacitor_electrolytic", { capacitance: 470e-6, rated_voltage: 16 }]])
 				pen.parts.push([type, x, 18, 1, values], ["ground", x, 22, 0], ["power", x, 18, 0, null, "VCC"]);
 			const drawn = Circuit.sheet(pen.parts, pen.wires, [], [
-				[-20, 22, "The reference computer is one block here: select it and press Open for its nine modules. Its program shows 10, 6, 5 and 9, again and\nagain. The lower four bits of a number go through U1 to the ends of M1's two windings, A+ A− B+ B−: 10 is 1010, so a current from A+\nto A− and one from B+ to B−. The next number turns M1 by 15°. That takes two instructions of five clocks each, so at OSC's 20 Hz M1\nsteps twice a second; the jump back takes five more. Under Examples, Program has Half steps too: eight numbers, and 7.5° for each. In\nbetween one winding holds M1 alone, and nothing here brakes its swing: a real one has friction, which its datasheet does not give."]
+				[-20, 22, "The reference computer is one block here: zoom in on it, or double-tap it, for its nine modules. Its program shows 10, 6, 5 and 9, again\nand again. The lower four bits of a number go through U1 to the ends of M1's two windings, A+ A− B+ B−: 10 is 1010, so a current from A+\nto A− and one from B+ to B−. The next number turns M1 by 15°. That takes two instructions of five clocks each, so at OSC's 20 Hz M1\nsteps twice a second; the jump back takes five more. Under Examples, Program has Half steps too: eight numbers, and 7.5° for each. In\nbetween one winding holds M1 alone, and nothing here brakes its swing: a real one has friction, which its datasheet does not give."]
 			]);
 			for (const key of ["parts", "wires", "notes"]) document[key] = drawn[key];
 			Computer.give(document, "microcode", { text: Computer.microcode, memory: ["COMPUTER.CONTROL.M"] });
@@ -178,7 +178,7 @@ class ComputerCircuits {
 			project.parts = sheet.parts;
 			Computer.give(project, "program", { text: text, memory: ["MEMORY.M"] });
 			Computer.write(project, "program");
-			project.blocks.push({ id: "machine", name: "Computer", about: '', parts: project.parts, wires: sheet.wires, notes: [], view: null, vectors: "OSC STEP RUN PROGRAM HAND DATA STORE nCLEAR OUT\n" + table + '\n' });
+			project.blocks.push({ id: "machine", name: "Computer", about: '', parts: project.parts, wires: sheet.wires, notes: [], vectors: "OSC STEP RUN PROGRAM HAND DATA STORE nCLEAR OUT\n" + table + '\n' });
 			return { project: project, type: Blocks.type_of("machine") };
 		});
 	}

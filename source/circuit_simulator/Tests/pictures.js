@@ -11,7 +11,7 @@
 */
 const path = require("node:path");
 const loader = require(path.join(__dirname, "load.js"));
-const { Canvas, read, points_of, difference } = require(path.join(__dirname, "canvas.js"));
+const { Canvas, read, box_of, seen_in, difference } = require(path.join(__dirname, "canvas.js"));
 const { contrast, channels_of, mixed, read_tokens } = require(path.join(__dirname, "contrast.js"));
 
 // The tests, given lookup (load.js) after the engine and circuit files are loaded.
@@ -100,17 +100,6 @@ function tests(lookup) {
 			if (left < 0 || top < 0 || right > width || bottom > height) return (text || kind) + " is outside of the picture";
 		}
 		return null;
-	};
-	// The box around an outline, { left, top, right, bottom }.
-	const box_of = (outline) => {
-		const box = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
-		for (const [x, y] of points_of(outline)) {
-			box.left = Math.min(box.left, x);
-			box.top = Math.min(box.top, y);
-			box.right = Math.max(box.right, x);
-			box.bottom = Math.max(box.bottom, y);
-		}
-		return box;
 	};
 	// The kinds that are not in a map of how often each came, as words.
 	const missing_kinds = (kinds, wanted) => {
@@ -295,8 +284,8 @@ function tests(lookup) {
 				Object.assign(shown, kept);
 				const name = id + ", " + view + " at " + Math.round(zoom * 100) + " %";
 				check.equal(name + ", its size", [picture.width, picture.height], [744, 348]);
-				// The background of each covers the whole of its canvas.
-				check.equal(name + ", what differs", first_difference(drawn.slice(1), screen.notes.slice(1), 2) || "nothing", "nothing");
+				// The background of each covers the whole of its canvas. What is out of sight is not drawn, and the screen reaches further than the picture.
+				check.equal(name + ", what differs", first_difference(seen_in(picture, drawn.slice(1)), seen_in(picture, screen.notes.slice(1)), 2) || "nothing", "nothing");
 				check.above(name + ", things drawn", drawn.length, 40);
 			}
 		}),
@@ -542,7 +531,7 @@ function tests(lookup) {
 			for (const id of ["led", "two_views", "transistors", "blocks", "adders", "computer", "computer_boards"]) {
 				const { document, compiled } = opened(id);
 				print_view.start({
-					sheet: () => document, picture_scene: (view) => scene_of(view, document, compiled), block_scene: (block, parts) => scene_of("schematic", inside_of(block, parts), null), state: () => ({ live: null, now: 0 })
+					project: () => document, picture_scene: (view) => scene_of(view, document, compiled), block_scene: (block, parts) => scene_of("schematic", inside_of(block, parts), null), state: () => ({ live: null, now: 0 })
 				}, null);
 				for (const [paper, , short, long] of print_view.papers)
 					for (const wide of [false, true]) {

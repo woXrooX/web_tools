@@ -12,9 +12,14 @@
 	Where each view is belongs to the circuit (its view and bench_view), so it opens as it was left; a view that has none yet shows all there is.
 	The circuit keeps it by the window and not by the pane (#corner), so it opens at the same place whatever is open beside the boards, and so does a
 	circuit from before there were panes.
-	A block's sheet (roadmap step 6.1) is drawn on the schematic alone, whatever the setting is, and keeps a view of its own.
+	The breadboard is the circuit's own, whatever sheet is in use (App.path); what is inside a block is on the schematic alone. The schematic's camera (Board.view) is that of the sheet in use, and the circuit keeps
+	its own from that (Depth.view), however deep one looks.
 
-	The free area of a view (free_area): its canvas less what lies over it at its top, the status pill and the way up from an open block
+	Going somewhere (fly): the schematic's camera takes a moment to a place that is asked for, all of a block or a part that is shown, as one who only sees where they are, and not how they came there, is lost. It goes as
+	Depth.between says. A press, the wheel or a key that moves the view ends it where it is (land). A key or a button that does something at a place, or on another sheet, does it as if one had waited: the schematic is there first. Where the
+	device asks for less motion it is there at once (jumps).
+
+	The free area of a view (free_area): its canvas less what lies over it at its top, the status pill and the path of the sheet in use
 	(Surfaces.insets). Fit, auto-pan, the keyboard's outline and a view's own labels stay inside it. The view controls, at the lower right where no
 	footer holds them, are not counted: they are low, and a circuit is seldom where they are.
 	In the page that only shows a circuit (roadmap step 9.4, Viewing.js), whose frame has any size, a view shows all of the circuit again
@@ -27,16 +32,20 @@ class Views {
 
 	static names = ["schematic", "breadboard"];
 	static active = "schematic";
+	// Whether the schematic is at once where it is to go (fly).
+	static jumps = false;
 
 	static #viewport = null;
 	// The circuit whose views are laid out. While App opens another one, its surfaces change before open() runs: until then nothing here touches its views.
-	static #document = null;
+	static #project = null;
 	// Where a circuit keeps each view.
 	static #keys = { schematic: "view", breadboard: "bench_view" };
 	// How each view was when it last showed this circuit: { middle (of its free area, in pixels), width, height, whole (whether all of the circuit was in it) }, or null.
 	static #last = { schematic: null, breadboard: null };
-	// How each view was after it was last made to show everything, { x, y, zoom }, or null.
+	// How each view was after it was last made to show everything, { path, x, y, zoom }, path the sheet's, or null.
 	static #fitted = { schematic: null, breadboard: null };
+	// Where the schematic is going, or null: { from, to, all, begun, lasts }: two cameras of the sheet in use; whether it goes to all of that; when it began, in performance.now() milliseconds, null before its first frame; and how long it takes.
+	static #flight = null;
 	// The window's size as the canvases last had theirs, as text.
 	static #window = '';
 
@@ -103,7 +112,7 @@ class Views {
 		Whether that changed which ones show.
 	*/
 	static layout() {
-		if (App.document !== this.#document) return false;
+		if (App.project !== this.#project) return false;
 		const shown = this.#wanted();
 		const changed = shown !== this.shown();
 		if (changed) {
@@ -123,15 +132,16 @@ class Views {
 
 	// Another circuit opened (App): its views as it was left.
 	static open() {
-		const document = App.document;
-		this.#document = document;
-		this.use(App.path || document.settings.shown === "schematic" ? "schematic" : "breadboard");
+		const { project } = App;
+		this.#project = project;
+		this.#flight = null;
+		this.use(project.settings.shown === "schematic" ? "schematic" : "breadboard");
 		this.#last = { schematic: null, breadboard: null };
 		this.#fitted = { schematic: null, breadboard: null };
 		this.#viewport.dataset.shown = this.#wanted();
 		this.#split();
 		for (const view of this.names) {
-			const stored = document[this.#keys[view]];
+			const stored = project[this.#keys[view]];
 			if (this.shows(view)) {
 				this.camera(view).resize();
 				this.#restore(view);
@@ -143,31 +153,50 @@ class Views {
 
 	// Puts the views that show into the circuit, for its file.
 	static store() {
-		if (App.document !== this.#document) return;
+		if (App.project !== this.#project) return;
 		for (const view of this.names) {
 			if (!this.shows(view)) continue;
-			const { x, y, zoom } = this.camera(view).view;
+			const { x, y, zoom } = view === "schematic" ? Depth.view(App.project, App.path, Board.view, '') : Bench.view;
 			const corner = this.#corner(view);
-			App.document[this.#keys[view]] = { x: x + corner.x, y: y + corner.y, zoom: zoom };
+			App.project[this.#keys[view]] = { x: x + corner.x, y: y + corner.y, zoom: zoom };
 		}
 	}
 
-	// Shows all of the circuit in a view's free area, on the breadboard under the card that is there until it has a board.
-	static fit(view) {
-		const free = this.free_area();
-		if (Viewing.on) free.bottom += Viewing.covered();
-		if (view === "schematic") Board.fit(App.document, free);
-		else Bench.fit(App.document, App.wiring(), Object.assign({}, free, { top: free.top + App.bench_card() }));
-		this.#fitted[view] = Object.assign({}, this.camera(view).view);
+	// Where the circuit keeps a view, as a camera of that canvas as it is now; or null.
+	static kept(view) {
+		const kept = App.project[this.#keys[view]];
+		if (!kept) return null;
+		const corner = this.#corner(view);
+		return { x: kept.x - corner.x, y: kept.y - corner.y, zoom: kept.zoom };
 	}
 
-	// Shows all of the circuit again in each view that nobody has moved since it did, in another free area: for the page that only shows a circuit (Viewing.js), whose frame has any size.
+	// Shows all of the sheet in use in the schematic's free area, or all of the breadboard in its, under the card that is there until it has a board.
+	static fit(view) {
+		if (view === "schematic") {
+			this.#flight = null;
+			Board.view = this.#whole();
+		}
+		else this.#on_bench(() => {
+			const free = this.#free_to_fit();
+			Bench.fit(App.document, App.wiring(), Object.assign(free, { top: free.top + App.bench_card() }));
+		});
+		this.#note_fitted(view);
+	}
+
+	// Whether the schematic shows the sheet in use as fit has it, or is on its way there.
+	static fitted() {
+		if (this.#flight && this.#flight.all) return true;
+		const [now, whole] = [Board.view, this.#whole()];
+		return Math.abs(now.x - whole.x) < 2 && Math.abs(now.y - whole.y) < 2 && Math.abs(now.zoom / whole.zoom - 1) < 0.005;
+	}
+
+	// Shows all of it again in each view that nobody has moved since it did, in another free area: for the page that only shows a circuit (Viewing.js), whose frame has any size.
 	static refit() {
-		if (App.document !== this.#document) return;
+		if (App.project !== this.#project) return;
 		for (const view of this.names) {
 			const last = this.#fitted[view];
 			const now = this.camera(view).view;
-			if (this.shows(view) && last && last.x === now.x && last.y === now.y && last.zoom === now.zoom) this.fit(view);
+			if (this.shows(view) && last && last.path === (view === "schematic" ? App.path : '') && last.x === now.x && last.y === now.y && last.zoom === now.zoom) this.fit(view);
 		}
 	}
 
@@ -177,18 +206,75 @@ class Views {
 		const still = size === this.#window;
 		this.#window = size;
 		this.#split();
+		const { x, y } = Board.view;
 		for (const view of this.names)
 			if (this.shows(view)) this.camera(view).resize(still);
+		const flight = this.#flight;
+		if (flight) {
+			for (const camera of [flight.from, flight.to]) {
+				camera.x += Board.view.x - x;
+				camera.y += Board.view.y - y;
+			}
+			if (flight.all) flight.to = this.#whole();
+		}
 		if (Viewing.on) this.refit();
 		this.#place_labels();
 	}
 
 	/*
-		The box around the things with these ids in a view, on its canvas in pixels, { left, top, right, bottom }, or null when none is in it. A part counts with
+		Has the schematic go to a camera of the sheet in use, { x, y, zoom }, or for null to all of that sheet (see the header). Whoever asks takes the sheet into use first (App.open_sheet).
+	*/
+	static fly(to = null) {
+		const all = to === null;
+		const there = all ? this.#whole() : Object.assign({}, to);
+		if (this.jumps || !this.shows("schematic")) {
+			this.#flight = null;
+			Board.view = there;
+			if (all) this.#note_fitted("schematic");
+			App.view_changed(true);
+			return;
+		}
+		const from = Object.assign({}, Board.view);
+		this.#flight = { from: from, to: there, all: all, begun: null, lasts: Depth.time(from, there) };
+		App.request_draw();
+	}
+
+	static flying() {
+		return this.#flight !== null;
+	}
+
+	// The next frame of it, at a time as performance.now() has it. Whether there was one.
+	static step(now) {
+		const flight = this.#flight;
+		if (!flight) return false;
+		if (flight.begun === null) flight.begun = now;
+		const share = Math.max(0, Math.min(1, (now - flight.begun) / flight.lasts));
+		// It sets off and arrives gently.
+		if (share < 1) {
+			Board.view = Depth.between(flight.from, flight.to, share * share * (3 - 2 * share));
+			App.view_changed(true);
+		}
+		else this.land(true);
+		return true;
+	}
+
+	// Ends it: where it is, or with there at the place that it was going to. Before another sheet comes into use it must end, as its cameras are of this one.
+	static land(there = false) {
+		const flight = this.#flight;
+		this.#flight = null;
+		if (!flight || !there) return;
+		Board.view = flight.to;
+		if (flight.all) this.#note_fitted("schematic");
+		App.view_changed(true);
+	}
+
+	/*
+		The box around the things of the sheet in use with these ids in a view, on its canvas in pixels, { left, top, right, bottom }, or null when none is in it. A part counts with
 		its caption, whose name and value take taps (roadmap step 2.5), so the action bar stays off them; a probe with a
-		grid square around it, for its flag.
+		grid square around it, for its flag. The breadboard has nothing of what is inside a block.
 	*/
 	static box(view, ids) {
+		if (view === "breadboard" && App.path) return null;
 		const document = App.document;
 		const camera = this.camera(view);
 		const wiring = view === "breadboard" ? App.wiring() : null;
@@ -259,20 +345,22 @@ class Views {
 
 	/*
 		Auto-pan (roadmap step 2.7): each view that shows moves just enough to bring the selection, and the room its bar needs above it, into its
-		free area, so no surface covers it. On the schematic a selection larger than the free area keeps its top left in view; on the
+		free area, so no surface covers it. On the schematic a selection larger than the free area keeps its top left in view, but for a block or a gate that one looks into; that, and on the
 		breadboard one that is larger, such as a board, stays where it is as long as any of it can be seen. room: that bar's height.
 		Whether anything moved.
 	*/
 	static reveal(room) {
 		const margin = 12;
 		let moved = false;
+		let entered = false;
+		for (const part of Editor.selection.size === 1 ? App.document.parts : []) entered = entered || (Editor.selection.has(part.id) && Editor.opens(part));
 		for (const view of this.names) {
 			const box = this.shows(view) ? this.box(view, Editor.selection) : null;
 			if (!box) continue;
 			const free = this.free_area();
 			const camera = this.camera(view);
 			const shift = (low, high, from, to) => {
-				if (high - low > to - from) return view === "breadboard" && low < to && high > from ? 0 : from - low;
+				if (high - low > to - from) return (entered || view === "breadboard") && low < to && high > from ? 0 : from - low;
 				return low < from ? from - low : high > to ? to - high : 0;
 			};
 			const dx = shift(box.left, box.right, free.left + margin, camera.width - free.right - margin);
@@ -285,7 +373,7 @@ class Views {
 		return moved;
 	}
 
-	// Shows things in the middle of the free area of each view that has them, at 100 % or closer.
+	// Shows things in the middle of the free area of each view that has them, at 100 % or closer: the schematic goes there (fly).
 	static show_middle(ids) {
 		for (const view of this.names) {
 			const box = this.shows(view) ? this.box(view, new Set(ids)) : null;
@@ -293,7 +381,12 @@ class Views {
 			const camera = this.camera(view);
 			const near = camera.to_world({ x: box.left, y: box.top });
 			const far = camera.to_world({ x: box.right, y: box.bottom });
+			const now = camera.view;
 			camera.show_middle({ left: near.x / camera.grid, top: near.y / camera.grid, right: far.x / camera.grid, bottom: far.y / camera.grid }, this.free_area());
+			if (view === "breadboard") continue;
+			const there = camera.view;
+			camera.view = now;
+			this.fly(there);
 		}
 	}
 
@@ -301,8 +394,7 @@ class Views {
 	/////////// Helpers
 
 	static #wanted() {
-		if (App.path) return "schematic";
-		const shown = App.document.settings.shown;
+		const { shown } = App.project.settings;
 		return shown === "both" && Surfaces.narrow ? this.active : shown;
 	}
 
@@ -320,10 +412,36 @@ class Views {
 		return { x: (free.left + camera.width - free.right) / 2, y: (free.top + camera.height - free.bottom) / 2 };
 	}
 
+	// Does some work on the breadboard's view, which is the circuit's own, whatever sheet is in use.
+	static #on_bench(work) {
+		return App.within('', work);
+	}
+
+	// The free area that all of something is fitted into.
+	static #free_to_fit() {
+		const free = Object.assign({}, this.free_area());
+		if (Viewing.on) free.bottom += Viewing.covered();
+		return free;
+	}
+
+	// The camera that shows all of the sheet in use in the schematic's free area.
+	static #whole() {
+		const now = Board.view;
+		const place = Depth.place(App.project, App.path);
+		Board.fit(App.document, this.#free_to_fit(), place ? Insides.frame(place) : null);
+		const whole = Board.view;
+		Board.view = now;
+		return whole;
+	}
+
+	static #note_fitted(view) {
+		this.#fitted[view] = Object.assign({ path: view === "schematic" ? App.path : '' }, this.camera(view).view);
+	}
+
 	static #glance(view) {
 		const camera = this.camera(view);
 		const free = this.free_area();
-		const box = view === "schematic" ? Board.box(App.document) : Bench.box(App.document, App.wiring());
+		const box = view === "schematic" ? Board.box(App.document) : this.#on_bench(() => Bench.box(App.document, App.wiring()));
 		const seen = camera.visible(free);
 		return { middle: this.#middle(view), width: camera.width, height: camera.height, whole: !box || (box.left >= seen.left && box.top >= seen.top && box.right <= seen.right && box.bottom <= seen.bottom) };
 	}
@@ -339,13 +457,9 @@ class Views {
 
 	// A view as the circuit keeps it, or, where it keeps none, all there is.
 	static #restore(view) {
-		const kept = App.document[this.#keys[view]];
-		if (!kept) {
-			this.fit(view);
-			return;
-		}
-		const corner = this.#corner(view);
-		this.camera(view).view = { x: kept.x - corner.x, y: kept.y - corner.y, zoom: kept.zoom };
+		const kept = this.kept(view);
+		if (!kept) this.fit(view);
+		else this.camera(view).view = view === "schematic" ? Depth.view(App.project, '', kept, App.path) : kept;
 	}
 
 	// A view that shows again, or in another size (see the header).

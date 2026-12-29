@@ -83,8 +83,8 @@ class Builder {
 			move: (point) => this.#move(point),
 			end: () => this.#end(),
 			cancel: () => this.#cancel(),
-			hover: (point) => this.#hover(point),
-			leave: () => this.#leave(),
+			hover: (point) => this.#on_circuit(() => this.#hover(point)),
+			leave: () => this.#on_circuit(() => this.#leave()),
 			cursor: () => Editor.cursor()
 		});
 	}
@@ -104,15 +104,16 @@ class Builder {
 		this.hover_value = null;
 		this.preview = {};
 		this.#canvas.style.cursor = Editor.cursor();
-		if (Editor.tool === "place" && this.#input.last) this.#show_ghost(this.#input.last);
+		if (Editor.tool === "place" && this.#input.last) this.#on_circuit(() => this.#show_ghost(this.#input.last));
 		this.show_cursor();
 	}
 
-	// The keyboard's cursor goes: another circuit is open, or the breadboard is out of sight.
+	// The keyboard's cursor goes, with what it began: another circuit is open or the inside of a block in use, or the breadboard is out of sight.
 	static forget_cursor() {
 		this.#key_cursor = null;
 		this.#stop = null;
 		this.#area_from = null;
+		this.#probe_from = null;
 		this.preview = {};
 	}
 
@@ -187,7 +188,7 @@ class Builder {
 
 	// Pans just enough to show things with these ids that are on the breadboard.
 	static follow(ids) {
-		if (!Views.shows("breadboard")) return;
+		if (!Views.shows("breadboard") || App.path) return;
 		const document = App.document;
 		const spots = Breadboard.spots(document);
 		const box = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
@@ -364,6 +365,7 @@ class Builder {
 		this.preview = {};
 		this.#touch = null;
 		if (Views.key_view() !== "breadboard") return;
+		Editor.pointed = '';
 		Editor.hover = null;
 		if (tool === "pan" || tool === "note" || (tool === "select" && Editor.selection.size && !Editor.adding())) return;
 		const target = this.#aimed(at);
@@ -411,6 +413,12 @@ class Builder {
 
 
 	/////////// Helpers
+
+	// Does what follows a pointer that is over the breadboard, which is the circuit's own while the inside of a block is in use too (App.within).
+	static #on_circuit(work) {
+		Editor.pointed = '';
+		App.within('', work);
+	}
 
 	// ---- where a pointer is ----
 
@@ -823,7 +831,7 @@ class Builder {
 			App.changed("edit");
 			return;
 		}
-		// A tap on a lead selects its part, so it is one on the part, and a second one opens an instance of a block.
+		// A tap on a lead selects its part, so it is one on the part, and a second one goes into an instance of a block.
 		if ((action.kind === "press" || action.kind === "lead") && Editor.tap_opens(action.item, action.client)) return;
 		if (action.caption) {
 			Editor.select([action.item]);

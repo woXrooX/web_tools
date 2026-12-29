@@ -545,6 +545,7 @@ class LogicParts {
 				caption: (part) => [3, -this.#gate_half(part.values.inputs) - 0.5],
 				leads: (part) => this.#gate_leads(part.values.inputs, op, invert),
 				symbol: (part) => this.#gate_symbol(part.values.inputs, op, invert),
+				room: (part, shape) => this.#gate_room(op, shape),
 				logic: {
 					roles: (part) => this.#roles(part.values.inputs, 1),
 					parts: (part, nets) => {
@@ -569,6 +570,7 @@ class LogicParts {
 				caption: [2, -1.7],
 				leads: () => this.#buffer_leads(invert),
 				symbol: () => this.#buffer_symbol(invert),
+				room: (part, shape) => this.#buffer_room(shape),
 				logic: { roles: () => ["in", "out"], parts: (part, nets) => [this.#element(part, "gate", [nets[0][0]], [nets[1][0]], { op: "or", invert: invert })] }
 			}, more);
 		};
@@ -606,6 +608,7 @@ class LogicParts {
 				if (part.values.enabled === '0') shapes.push({ circle: [2, end - this.#bubble, this.#bubble] });
 				return shapes;
 			},
+			room: (part, shape) => this.#buffer_room(shape),
 			logic: { roles: () => ["in", "in", "out"], parts: (part, nets) => [this.#element(part, "tristate", [nets[0][0], nets[1][0]], [nets[2][0]], { active: part.values.enabled })] }
 		};
 	}
@@ -718,6 +721,41 @@ class LogicParts {
 		for (const lead of this.#buffer_leads(invert)) shapes.push({ line: lead.points });
 		if (invert) shapes.push({ circle: [tip + this.#bubble, 0, this.#bubble] });
 		return shapes;
+	}
+
+	/*
+		The room inside a shape for what a part is made of (Insides.js): the largest level rectangle that fits in it with the width that shape asks for against its height, [left, top, right, bottom] in the part's
+		frame, a little off its outline. most: half its height at most; edges(half): where the outline is to the left and to the right of one that is so high.
+	*/
+	static #room_within(shape, most, edges) {
+		const off = 0.06;
+		let [low, high] = [0, most - off];
+		const wide = (half) => {
+			const [left, right] = edges(half + off);
+			return right - left - 2 * off;
+		};
+		if (wide(high) < 2 * high * shape)
+			for (let step = 0; step < 24; step++) {
+				const half = (low + high) / 2;
+				if (wide(half) < 2 * half * shape) high = half;
+				else low = half;
+			}
+		const [left, right] = edges(high + off);
+		return [left + off, -high, right - off, high];
+	}
+
+	// A gate's room: of an and shape between its back and its half circle, of an or shape between the middle of its back and its two arcs.
+	static #gate_room(op, shape) {
+		const half = this.#half;
+		if (op === "and") return this.#room_within(shape, half, (height) => [this.#back, this.#back + half + Math.sqrt(Math.max(0, half * half - height * height))]);
+		const radius = 2 * half;
+		const corner = this.#tip - Math.sqrt(radius * radius - half * half);
+		return this.#room_within(shape, half, (height) => [this.#back_at(0), corner + Math.sqrt(Math.max(0, radius * radius - (height + half) * (height + half)))]);
+	}
+
+	static #buffer_room(shape) {
+		const [back, tip, half] = this.#triangle;
+		return this.#room_within(shape, half, (height) => [back, tip - height * (tip - back) / half]);
 	}
 
 	// Where a tri-state buffer's enable lead ends, below its triangle's slanted edge at x = 2: on the edge, or under the circle that touches it when 0 enables.
@@ -836,7 +874,7 @@ class LogicParts {
 			return shapes;
 		};
 		const set = (part) => shown(part).includes("S̅");
-		return { terminals: terminals, pins: pins, leads: leads, symbol: symbol, box: (part) => [0, set(part) ? top - 1 : top, 6, shown(part).length ? bottom + 1 : bottom], caption: (part) => [set(part) ? 1.8 : 3, top - 0.45] };
+		return { terminals: terminals, pins: pins, names_pins: true, leads: leads, symbol: symbol, room: () => [1, top, 5, bottom], box: (part) => [0, set(part) ? top - 1 : top, 6, shown(part).length ? bottom + 1 : bottom], caption: (part) => [set(part) ? 1.8 : 3, top - 0.45] };
 	}
 
 	// The set and reset pins that a flip-flop shows, by its value controls.

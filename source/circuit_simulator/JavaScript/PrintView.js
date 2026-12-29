@@ -1,6 +1,6 @@
 /*
-	circuit_simulator: a circuit on paper (roadmap step 9.4): its schematic, its breadboards, what is inside its blocks, and its parts list. ExportView.js's Print sets what goes on it; the browser's own print command prints the open
-	sheet with what usually does (usual). App.js gives it what it needs of the page (start).
+	circuit_simulator: a circuit on paper (roadmap step 9.4): its schematic, its breadboards, what is inside its blocks, and its parts list. ExportView.js's Print sets what goes on it; the browser's own print command prints
+	what usually does (usual). App.js gives it what it needs of the page (start).
 
 	The page as it is on the screen is never printed: index.html's print styles show only #paper, which is empty until it is filled for a print. What is on it is of the moment it is filled, in the colours for white paper
 	(Pictures.light), which are set on it as the site's tokens, so that its styles have no colours of their own.
@@ -57,7 +57,7 @@ class PrintView {
 		this.#page = page;
 		this.#element = element;
 		window.addEventListener("beforeprint", () => {
-			if (!this.#asked && page.sheet()) this.fill(this.usual());
+			if (!this.#asked && page.project()) this.fill(this.usual());
 		});
 		window.addEventListener("afterprint", () => {
 			if (!this.#asked) for (const kind of ["pointerdown", "keydown"]) window.addEventListener(kind, () => this.clear(), { once: true, capture: true });
@@ -72,7 +72,7 @@ class PrintView {
 	static usual(paper = null) {
 		// By the clock's place, as a browser in English says US English in most of the world. Most of the Americas write on Letter.
 		const letter = Intl.DateTimeFormat().resolvedOptions().timeZone.startsWith("America/");
-		const choice = { schematic: true, breadboard: Breadboard.in_use(this.#page.sheet()), blocks: false, parts: false, readings: false, paper: paper || (letter ? "letter" : "a4"), wide: false };
+		const choice = { schematic: true, breadboard: Breadboard.in_use(this.#page.project()), blocks: false, parts: false, readings: false, paper: paper || (letter ? "letter" : "a4"), wide: false };
 		const upright = this.plan(choice).share;
 		choice.wide = this.plan(Object.assign({}, choice, { wide: true })).share > upright * 1.02;
 		choice.parts = true;
@@ -80,12 +80,12 @@ class PrintView {
 	}
 
 	/*
-		The sheets inside the open one that can go on paper, its blocks' at any depth, but not a chip's: [{ block, parts, own, ids }]. parts: as they are there. ids: the paths of the instances whose sheet is so. A definition with
+		What is inside the circuit's blocks, at any depth, but not in its chips, a sheet for each that can go on paper: [{ block, parts, own, ids }]. parts: as they are there. ids: the paths of the instances whose sheet is so. A definition with
 		instances that give parts in it values of their own (Blocks.override) comes once for each set of such values; own: whether it has any.
 	*/
 	static insides() {
 		const sheets = new Map();
-		for (const { id, part, values, block, opened } of Blocks.inside(this.#page.sheet(), (definition) => Boolean(definition.package))) {
+		for (const { id, part, values, block, opened } of Blocks.inside(this.#page.project(), (definition) => Boolean(definition.package))) {
 			const around = sheets.get(id.slice(0, Math.max(0, id.length - part.id.length - 1)));
 			if (around) {
 				const own = values !== part.values && JSON.stringify(values) !== JSON.stringify(part.values);
@@ -108,7 +108,7 @@ class PrintView {
 		PartsList.of, or null; the share of its size at 100 % that the drawing has which is reduced most; and how high the smallest capital letters are, in mm, null without any.
 	*/
 	static plan(choice) {
-		const { sheet, picture_scene, block_scene, state } = this.#page;
+		const { project, picture_scene, block_scene, state } = this.#page;
 		const [width, height] = this.#paper_size(choice);
 		const readings = choice.readings && state().live;
 		const figures = [];
@@ -122,13 +122,13 @@ class PrintView {
 			if (figure.letters !== null) letters = Math.min(letters === null ? Infinity : letters, figure.letters);
 		};
 		if (choice.schematic) add("schematic", "Schematic", picture_scene("schematic", readings));
-		if (choice.breadboard && Breadboard.in_use(sheet())) add("breadboard", "Breadboard", picture_scene("breadboard", readings));
+		if (choice.breadboard && Breadboard.in_use(project())) add("breadboard", "Breadboard", picture_scene("breadboard", readings));
 		if (choice.blocks)
 			for (const { block, parts, own, ids } of this.insides()) {
 				const values = own ? " with values of " + (ids.length === 1 ? "its" : "their") + " own" : '';
 				add("schematic", block.name + values + ": " + PartsList.names(ids, 12), block_scene(block, parts));
 			}
-		return { width: width, height: height, figures: figures, lists: choice.parts ? PartsList.of(sheet()) : null, share: share, letters: letters };
+		return { width: width, height: height, figures: figures, lists: choice.parts ? PartsList.of(project()) : null, share: share, letters: letters };
 	}
 
 	/*
@@ -183,10 +183,7 @@ class PrintView {
 		for (const token in colors) style.setProperty("--" + token, colors[token]);
 		for (const [name, size] of [["title", this.#title], ["heading", this.#heading], ["gap", this.#gap]]) style.setProperty("--" + name, size + "mm");
 		style.width = (plan.width - 2 * this.#margin).toFixed(2) + "mm";
-		const about = [];
-		const path = this.#path_text();
-		if (path) about.push(path);
-		about.push(new Date().toLocaleDateString("en-US", { dateStyle: "long" }));
+		const about = [new Date().toLocaleDateString("en-US", { dateStyle: "long" })];
 		const { live, now } = state();
 		if (live && choice.readings && plan.figures.length) about.push("readings at " + Units.format(now, "second") + " of circuit time");
 		const parts = [make("header", {}, [make("h1", {}, [name()]), make('p', {}, [about.join(" · ")])])];
@@ -233,13 +230,6 @@ class PrintView {
 			document.head.append(this.#size);
 		}
 		this.#size.textContent = "@page { " + text + " }";
-	}
-
-	// Where the open sheet is, "X1 · Stage", or '' for the top circuit.
-	static #path_text() {
-		const sheet = this.#page.sheet();
-		const trail = sheet.path ? Blocks.trail(Blocks.project_of(sheet), sheet.path) : null;
-		return trail && trail.length ? sheet.path + " · " + trail[trail.length - 1].block.name : '';
 	}
 
 	static #table(heading, rows) {

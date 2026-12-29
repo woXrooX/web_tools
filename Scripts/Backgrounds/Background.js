@@ -13,7 +13,9 @@
 	grid with a square every 24 units, and every 5th line is a strong one.
 	A camera says where the world is on the canvas: { x, y, zoom, ratio, width, height }.
 	A world point p lands at p * zoom + x (and y) in CSS pixels; ratio is device pixels per
-	CSS pixel; width and height are the visible size in CSS pixels.
+	CSS pixel; width and height are the visible size in CSS pixels. For a plane that lies in
+	another one it may also have area, { left, top, right, bottom } in CSS pixels, the only part
+	of the canvas to paint, and alpha, how strongly, from 0 to 1.
 
 	Settings read from storage, a file or an AI go through complete() before they are kept.
 	paint(), svg() and colors() expect completed settings, so they never parse colors while drawing.
@@ -166,11 +168,18 @@ class Background {
 		return this.#hex_of({ r: Number(parts[0]), g: Number(parts[1]), b: Number(parts[2]), a: parts.length > 3 ? Number(parts[3]) : 1 });
 	}
 
-	// Paints the background over the whole canvas of a 2D context, for the camera.
-	static paint(context, settings, camera) {
+	// Paints the background over the canvas of a 2D context, all of it or the camera's area, for the camera.
+	static paint(context, settings, given) {
+		const camera = Object.assign({ area: null, alpha: 1 }, given);
+		const { area, ratio } = camera;
 		context.save();
 		context.setTransform(1, 0, 0, 1, 0, 0);
-		context.globalAlpha = 1;
+		if (area) {
+			context.beginPath();
+			context.rect(area.left * ratio, area.top * ratio, (area.right - area.left) * ratio, (area.bottom - area.top) * ratio);
+			context.clip();
+		}
+		context.globalAlpha = camera.alpha;
 		context.fillStyle = settings.color;
 		context.fillRect(0, 0, context.canvas.width, context.canvas.height);
 		if (settings.pattern === "dots") this.#paint_dots(context, settings, camera);
@@ -344,11 +353,15 @@ class Background {
 		const reach = this.#dot_long / 2;
 		const fill = this.#blend(settings, this.#strength.dot);
 		const path = fill.alpha < 1 ? new Path2D() : null;
-		context.globalAlpha = fill.alpha;
+		// Only those that can be seen: a small area would else cost as much as the whole canvas.
+		const area = camera.area || { left: 0, top: 0, right: camera.width, bottom: camera.height };
+		const [left, top] = [Math.max(0, area.left), Math.max(0, area.top)];
+		const [right, bottom] = [Math.min(camera.width, area.right), Math.min(camera.height, area.bottom)];
+		context.globalAlpha = fill.alpha * camera.alpha;
 		context.fillStyle = fill.color;
-		for (let column = Math.floor(-camera.x / spacing); column * spacing + camera.x <= camera.width + reach; column++) {
+		for (let column = Math.floor((left - camera.x) / spacing); column * spacing + camera.x <= right + reach; column++) {
 			const x = (column * spacing + camera.x) * camera.ratio;
-			for (let row = Math.floor(-camera.y / spacing); row * spacing + camera.y <= camera.height + reach; row++) {
+			for (let row = Math.floor((top - camera.y) / spacing); row * spacing + camera.y <= bottom + reach; row++) {
 				const y = (row * spacing + camera.y) * camera.ratio;
 				if (path) {
 					path.rect(x - long / 2, y - short / 2, long, short);
@@ -384,7 +397,7 @@ class Background {
 		for (let level = 0; level < alphas.length; level++) {
 			if (alphas[level] <= 0) continue;
 			const fill = this.#blend(settings, alphas[level]);
-			context.globalAlpha = fill.alpha;
+			context.globalAlpha = fill.alpha * camera.alpha;
 			context.fillStyle = fill.color;
 			for (const at of columns[level]) context.fillRect(Math.round(at * camera.ratio) - before, 0, width, canvas.height);
 			for (const at of rows[level]) context.fillRect(0, Math.round(at * camera.ratio) - before, canvas.width, width);
@@ -420,7 +433,7 @@ class Background {
 		}
 		context.lineWidth = camera.ratio;
 		context.strokeStyle = settings.line_color;
-		context.globalAlpha = this.#strength.guide;
+		context.globalAlpha = this.#strength.guide * camera.alpha;
 		context.stroke(path);
 	}
 
@@ -457,9 +470,9 @@ class Background {
 		}
 		context.lineWidth = width;
 		context.strokeStyle = settings.line_color;
-		context.globalAlpha = this.#strength.tick;
+		context.globalAlpha = this.#strength.tick * camera.alpha;
 		context.stroke(ticks);
-		context.globalAlpha = 1;
+		context.globalAlpha = camera.alpha;
 		context.fillStyle = this.colors(settings).label;
 		context.font = 11 * ratio + "px " + this.#mono_family();
 		context.textAlign = "left";

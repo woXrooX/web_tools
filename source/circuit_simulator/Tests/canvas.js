@@ -1,9 +1,9 @@
 /*
-	circuit_simulator: what the tests of pictures compare (roadmap step 9.4, pictures.js), without a browser. No tests of its own.
+	circuit_simulator: what the tests of pictures (roadmap step 9.4, pictures.js) and of insides (insides.js) compare, without a browser. No tests of its own.
 
 	Two ways to the same notes of a drawing: Canvas, a canvas's 2D context that draws nothing and notes what a real one would, and read, which reads an SVG file. A note is { kind, paint, clips, … } in the picture's pixels: a "fill" or
 	a "stroke" has the outline that it fills or follows, a stroke its width, dashes and ends too; a "shape" is a path that comes often, by its data and where it stands; and a "text" its letters, its font and where its baseline
-	begins, is in the middle or ends. Both were written for this comparison alone and take nothing from SvgCanvas.js, which writes the files. difference says what sets two notes apart.
+	begins, is in the middle or ends. Both were written for this comparison alone and take nothing from SvgCanvas.js, which writes the files. difference says what sets two notes apart, and seen_in which of them reach into a picture.
 
 	An outline is a list of pieces: straight ones, { from, to }, and arcs, { middle, radius, begin, sweep }. far(one, other) is how far the points of either are from the other, so the way it was drawn, from which corner and in which
 	direction, does not count.
@@ -92,6 +92,18 @@ function far_from(one, other) {
 		most = Math.max(most, least);
 	}
 	return most;
+}
+
+// The box around an outline, { left, top, right, bottom }.
+function box_of(outline) {
+	const box = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+	for (const [x, y] of points_of(outline)) {
+		box.left = Math.min(box.left, x);
+		box.top = Math.min(box.top, y);
+		box.right = Math.max(box.right, x);
+		box.bottom = Math.max(box.bottom, y);
+	}
+	return box;
 }
 
 // How far any point of one outline is from the other one, or the other way round; 0 for two that are empty.
@@ -573,6 +585,26 @@ function paints_differ(one, other, near) {
 	return null;
 }
 
+// What of some notes reaches into a picture of this size: of a line, one of its pieces, as a frame around the picture has none in it.
+function seen_in({ width, height }, notes) {
+	const reaches = ({ left, top, right, bottom }) => right >= 0 && left <= width && bottom >= 0 && top <= height;
+	const seen = [];
+	for (const note of notes) {
+		let shows = note.kind === "shape" || (note.kind === "text" && reaches(around(note))) || (note.kind === "fill" && reaches(box_of(note.outline)));
+		if (note.kind === "stroke")
+			for (const piece of note.outline)
+				if (reaches(box_of([piece]))) shows = true;
+		if (shows) seen.push(note);
+	}
+	return seen;
+}
+
+// A box that a text is in, whichever way it runs from its place.
+function around({ at, text, size }) {
+	const reach = text.length * size;
+	return { left: at[0] - reach, top: at[1] - reach, right: at[0] + reach, bottom: at[1] + reach };
+}
+
 /*
 	What sets two notes apart, in words, or null. near: how far apart places may be, in pixels: a file has hundredths of one.
 */
@@ -600,4 +632,4 @@ function difference(one, other, near = 0.03) {
 	return apart(one.dash, other.dash) > 0.002 ? "the line's dashes" : null;
 }
 
-module.exports = { Canvas: Canvas, read: read, points_of: points_of, difference: difference };
+module.exports = { Canvas: Canvas, read: read, color_of: color_of, box_of: box_of, seen_in: seen_in, difference: difference };

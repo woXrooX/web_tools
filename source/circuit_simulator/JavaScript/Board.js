@@ -48,6 +48,12 @@
 
 	The breadboard (roadmap step 5.1): a connection that only the breadboard has is a dashed line here too (scene.missing),
 	in the soft ink, thinner than a wire; a part that is damaged (step 5.3; scene.damaged) has a × beside it.
+
+	What is inside (Insides.js, Depth.js): a block or a gate has what it is made of in it, always, far smaller. A sheet that lies so in a part of another one is drawn as any other, by the same code, with a camera of its own, and what is
+	inside its parts in turn (#draw_plane). It comes into sight as one zooms in: at first as faint lines, then clear, with the texts of its symbols from the zoom clear on, and with captions, probes and readings once its parts can be taken hold of (Insides.hold). The block's name, which was
+	in the middle of its box, is then with its id above it, and the names of its pins go outside, beside their leads. The lines from the pins to the ports are Insides.js's links, in their nets' colours. A sheet that is not
+	simulated is drawn in the faintest ink and says so. Lines, dots and the texts in symbols grow slower than what they are on past a zoom of 200 % (#finer): a block that fills the screen has no beams for its outline.
+	Only what is in view is drawn (#in_view), and an inside that is still small as one path (#draw_outlines).
 */
 class Board extends Camera {
 	/////////////////////////// Static
@@ -55,6 +61,8 @@ class Board extends Camera {
 	/////////// Variables
 
 	static view = { x: 120, y: 120, zoom: 1 };
+	// The zoom of an inside from which it is drawn in full, its currents' dots with it, and no longer as one path.
+	static clear = 0.25;
 
 	// World units: wire and symbol stroke widths, dot radius, junction radius.
 	static #stroke = 1.6;
@@ -63,18 +71,30 @@ class Board extends Camera {
 	// Screen pixels: the smallest junction dot, and the touched net's wash at least.
 	static #junction_screen = 2.6;
 	static #net_wash = 9;
-	// The zoom below which a caption shows only where it has room; the captions that have none, by their part's id: "caption", or "value" when only that is left out; and the boxes on the screen that texts have taken (#take_room).
+	// How wide a wash is at most on an inside, in its squares: small as it is, one wire's would else cover its neighbours.
+	static #wash_inside = 1.2;
+	// The zoom below which a caption shows only where it has room; the captions that have none, by their sheet's path and their part's id: "caption", or "value" when only that is left out; and the boxes on the screen that texts have taken (#take_room).
 	static #crowded_zoom = 0.5;
 	static #left_out = new Map();
 	static #taken = [];
+	// The zoom past which lines, dots and the texts in symbols grow slower (#finer), and how: the power of the share by which it is past.
+	static #plain_zoom = 2;
+	static #slower = 0.85;
+	/*
+		The size of the view, { width, height }, by which what is inside the present scene's blocks comes into sight, and takes the place of their names: the screen's, which this class has. null where a scene has none of that,
+		as a picture of a sheet as a whole, which has their names in their boxes.
+	*/
+	static #looked_into = this;
+	// Screen pixels: the size of a pin's name outside of its box, and how far a caption can reach past its part, with a block's name at its longest (Blocks.name_limit).
+	static #pin_size = 11.5;
+	static #widest_caption = 320;
 	// Wires of logic (roadmap step 6.3): how much thicker a bus is, and the dashes, in world units, of a wire that is unknown and of one that nothing drives. A symbol's dots, in grid squares, and half the width of a bridge's diamond (roadmap step 6.5).
 	static #bus_weight = 2.2;
 	static #dashes = { unknown: [7, 5], open: [0.1, 5] };
 	static #dots = [0.01, 0.2];
 	static #bridge = 0.2;
-	// The wires that are buses, by the compile they were found in.
-	static #buses = new Set();
-	static #buses_of = null;
+	// The wires that are buses, by their sheet's path: { compiled, wires: Set of ids }, compiled the circuit that they were found in.
+	static #buses = new Map();
 	// World units: the space around a note's text, in its outline and its hit box.
 	static #note_pad = 4;
 	// The measured width of each line of note text in world units, by font and line; cleared when the fonts are read again.
@@ -104,10 +124,13 @@ class Board extends Camera {
 		Shows every part, wire and note in the free area (Camera.show_box), with the captions beside them. A caption's letters keep
 		their size at any zoom, so how far they reach past the parts shows only once there is a zoom: then the box grows by it. The
 		smaller zoom of that box brings the parts together and not the letters, so a little may still stick out: each pass leaves less.
+		frame: the box to show in place of the parts', in the same units, for what is inside a part (Insides.frame), or null.
 	*/
-	static fit(circuit, free) {
-		const box = this.box(circuit);
-		this.show_box(box, free, 3);
+	static fit(circuit, free, frame = null) {
+		const box = frame ? Object.assign({}, frame) : this.box(circuit);
+		// What is inside a part has its own space around it.
+		const margin = frame ? 0.5 : 3;
+		this.show_box(box, free, margin);
 		if (!box) return;
 		const gap = 8;
 		for (let pass = 0; pass < 8; pass++) {
@@ -125,7 +148,7 @@ class Board extends Camera {
 			const square = this.grid * this.view.zoom;
 			box.left -= left / square;
 			box.right += right / square;
-			this.show_box(box, free, 3);
+			this.show_box(box, free, margin);
 		}
 	}
 
@@ -176,114 +199,30 @@ class Board extends Camera {
 		phone's view controls); free: the board's free area, the pixels from each edge that something lies over
 		(Views.free_area).
 		measure: the measure tool's marks (App's #measure_scene), or null.
+		insides: what is in sight inside the parts, [{ part, place, scene }], place where it is there (Insides.of) and scene such a scene, or left out where the parts are boxes with their names alone. Of such a one: used, whether it is the sheet in use; held, whether its parts can be taken hold of; far, whether it is so small
+		(clear) that it is drawn as one path, without texts and dots; idle, whether it is not simulated; twins, the ids of what is selected in another copy of the same block, or null; and kept, an object of its own for as long as nothing on it changes, where what is worked out for it stays. far, idle and
+		kept are also those of an inner sheet that the drawing begins with.
+		around: the places of the sheets from the one in use, which the camera is of, out to this one, or left out where this is that one. screen: the size of the view on the screen, { width, height }, where a picture shows a part of it, or left out.
 	*/
 	static draw(scene) {
 		const context = this.context;
-		this.paint_background(context);
-		const circuit = scene.document;
-		const compiled = scene.compiled;
-		const live = scene.live;
-		const highlight = scene.highlight || { parts: new Map(), nodes: new Map() };
-		const net = scene.net || null;
-		const damaged = scene.damaged || new Map();
-
-		this.use_world(context);
-		this.#draw_notes(context, circuit, scene);
-		if (net) this.#draw_net_wash(context, circuit, net);
-		// Wires, in their voltage's colour with Voltages on.
-		const scale = live && compiled && typeof scene.voltage_scale === "number" ? scene.voltage_scale : null;
-		if (compiled) this.#note_buses(circuit, compiled);
-		for (const wire of circuit.wires) {
-			const key = Circuit.key(wire.points[0][0], wire.points[0][1]);
-			const node = compiled ? compiled.node_of.get(key) : -1;
-			let color = this.colors.ink_soft;
-			// A wire of logic (roadmap step 6.3) with Voltages on: 1 in the color above 0 V, 0 in 0 V's, dashed while it is unknown and dotted while nothing drives it.
-			const bits = scale !== null ? live.signal(compiled.group_of.get(key)) : null;
-			// A wire that nothing holds, at an input that floats, is drawn as one that nothing drives.
-			const floats = scale !== null && live.floating.has(node);
-			const state = bits ? this.#signal_state(bits) : floats ? 'Z' : null;
-			if (bits && bits.length === 1 && (state === '0' || state === '1')) color = state === '1' ? this.colors.voltage_positive : this.colors.ink_faint;
-			if (scale !== null && node >= 0 && !bits && !floats) color = this.voltage_color(live.voltage(node), scale);
-			if (highlight.nodes.has(node)) color = this.colors[highlight.nodes.get(node)];
-			if (net && net.wires.has(wire.id)) color = this.colors.ink;
-			if (scene.hover === wire.id) color = this.colors.ink;
-			if (scene.selection.has(wire.id)) color = this.colors.ink;
-			context.strokeStyle = color;
-			context.lineWidth = (scene.selection.has(wire.id) ? this.#stroke * 1.8 : this.#stroke) * (this.#buses.has(wire.id) ? this.#bus_weight : 1);
-			context.lineCap = "round";
-			context.lineJoin = "round";
-			context.setLineDash(state === 'X' ? this.#dashes.unknown : state === 'Z' ? this.#dashes.open : []);
-			context.beginPath();
-			wire.points.forEach((point, index) => {
-				const x = point[0] * this.grid;
-				const y = point[1] * this.grid;
-				if (index === 0) context.moveTo(x, y);
-				else context.lineTo(x, y);
-			});
-			context.stroke();
-			context.setLineDash([]);
+		const shown = this.view;
+		this.#looked_into = scene.insides ? scene.screen || this : null;
+		try {
+			for (const place of scene.around || []) this.view = Insides.around(place, this.view);
+			this.paint_background(context);
+			this.#draw_plane(context, scene, 1);
+			// What keeps its size on the screen lies over all planes: labels, probes, selection boxes, the marquee.
+			this.#left_out = new Map();
+			this.#taken = [];
+			this.#draw_marks(context, scene, null);
+			const scale = this.#scale_of(scene);
+			if (scale !== null && scene.legend) this.draw_legend(context, scale, scene.free || { left: 0, bottom: 0 }, scene.legend_lift || 0);
 		}
-		// Junctions where three or more connections meet, and open terminals (these only once compiled).
-		if (scene.junctions) this.#draw_junctions(context, scene.junctions);
-
-		// Parts.
-		for (const part of circuit.parts) {
-			const reading = live ? live.readings.get(part.id) || null : null;
-			const issues = live ? live.issues.get(part.id) || [] : [];
-			let color = this.colors.ink_soft;
-			if (highlight.parts.has(part.id)) color = this.colors[highlight.parts.get(part.id)];
-			if (issues.length || damaged.has(part.id)) color = this.colors.danger;
-			if (scene.hover === part.id) color = this.colors.ink;
-			if (scene.selection.has(part.id)) color = this.colors.ink;
-			this.#draw_part(context, part, reading, color, 1);
-			if (compiled && compiled.logic) this.#draw_bridges(context, part, compiled, color);
+		finally {
+			this.view = shown;
+			this.#looked_into = this;
 		}
-
-		// Current dots, from the computed currents.
-		if (live && scene.settings.dots) this.#draw_dots(context, circuit, compiled, live, scene);
-
-		// Previews.
-		const preview = scene.preview || {};
-		if (preview.wire) {
-			context.strokeStyle = this.colors.ink;
-			context.lineWidth = this.#stroke;
-			context.setLineDash([6, 5]);
-			context.beginPath();
-			preview.wire.forEach((point, index) => {
-				if (index === 0) context.moveTo(point[0] * this.grid, point[1] * this.grid);
-				else context.lineTo(point[0] * this.grid, point[1] * this.grid);
-			});
-			context.stroke();
-			context.setLineDash([]);
-		}
-		if (preview.ghost) this.#draw_part(context, preview.ghost, null, this.colors.ink, 0.55);
-
-		// Screen-space layer: labels, probes, selection boxes, marquee.
-		this.use_screen(context);
-		// The connections only the breadboard has.
-		for (const line of scene.missing || []) this.dashed(context, this.at(line.from), this.at(line.to), net && net.dashed === line.net ? this.colors.ink : this.colors.ink_soft, 1.2);
-		this.#leave_out(circuit.parts, scene);
-		for (const part of circuit.parts) this.#draw_caption(context, part, scene.selection.has(part.id), scene);
-		// The part being placed shows the name and value it will get.
-		if (preview.ghost) this.#draw_caption(context, preview.ghost, false);
-		if (compiled && live && scene.settings.voltages) this.#draw_voltages(context, circuit, compiled, live);
-		this.draw_probes(context, scene, (probe) => Circuit.probe_place(circuit, probe));
-		for (const part of circuit.parts) {
-			const issues = live ? live.issues.get(part.id) || [] : [];
-			const box = Parts.bounds(part);
-			if (damaged.has(part.id)) this.badge(context, this.at([box.right, box.top]), '×');
-			else if (issues.length) this.badge(context, this.at([box.right, box.top]), '!');
-		}
-		if (scene.measure) this.draw_measure(context, scene.measure, (point) => this.at(point), (part) => {
-			const box = Parts.bounds(part);
-			return this.at([(box.left + box.right) / 2, box.bottom]);
-		});
-		if (scale !== null && scene.legend) this.draw_legend(context, scale, scene.free || { left: 0, bottom: 0 }, scene.legend_lift || 0);
-		if (net) this.draw_net_marks(context, net.pins, net.at, net.text);
-		this.#draw_wire_marks(context, preview);
-		this.draw_probe_preview(context, preview);
-		if (preview.marquee) this.draw_marquee(context, preview.marquee);
-		if (preview.area) this.draw_area(context, preview.area);
 	}
 
 	// ---- hit testing (world coordinates in, document items out) ----
@@ -412,8 +351,9 @@ class Board extends Camera {
 		null. reach: screen pixels the point may be above or below a line's middle, more for a finger.
 	*/
 	static caption_at(circuit, point, reach = 8) {
+		const left_out = this.#left_out.get(circuit.path || '') || new Map();
 		for (let index = circuit.parts.length - 1; index >= 0; index--) {
-			const layout = this.#caption(circuit.parts[index]);
+			const layout = this.#caption(circuit.parts[index], left_out);
 			const found = layout ? this.caption_in(layout, point, reach) : null;
 			if (found) return { part: circuit.parts[index], key: found.key };
 		}
@@ -441,7 +381,8 @@ class Board extends Camera {
 		Where a part's caption goes on the screen (Camera.lay_caption); null for a part with none (ground, net labels,
 		power symbols). The id is above the value, or beside the part when it is upright. An instrument with a display
 		(roadmap step 3.2: a meter, a bench supply) has a third line for it, nearest the part, kept while it shows
-		nothing, so that its caption does not move when a simulation starts or stops.
+		nothing, so that its caption does not move when a simulation starts or stops. A block whose inside has come into sight,
+		over the name in the middle of its box, has the name here, after its id.
 	*/
 	static caption_layout(part) {
 		const definition = Parts.types[part.type];
@@ -452,7 +393,11 @@ class Board extends Camera {
 		const upright = part.rotation % 2 === 1;
 		const left = definition.aside ? point.x > this.at(Parts.middle(part)).x : part.rotation === 1;
 		if (upright) point.x += left ? 6 : -6;
-		return this.lay_caption(part, point, upright || definition.aside ? (left ? "left" : "right") : "center", upright ? "beside" : "above", Boolean(definition.display));
+		const inside = this.#looked_into && definition.definition ? Insides.of(part) : null;
+		const named = Boolean(inside) && this.#sight_of(inside) > 0.5;
+		// With the name it begins at the box's corner.
+		const align = upright || definition.aside ? (left ? "left" : "right") : named ? "left" : "center";
+		return this.lay_caption(part, point, align, upright ? "beside" : "above", Boolean(definition.display), named ? part.id + "  ·  " + definition.label : part.id);
 	}
 
 	// A note's box on the board in grid units, { left, top, right, bottom }: its text as the board draws it, measured.
@@ -465,6 +410,12 @@ class Board extends Camera {
 
 
 	/////////// Helpers
+
+	// How much of an inside of the sheet that this.view is of shows (Insides.sight).
+	static #sight_of(place) {
+		const { width, height } = this.#looked_into;
+		return Insides.sight(place, this.view.zoom * place.scale, width, height);
+	}
 
 	// How far a world point is outside a part's box, along the axis on which it is farther, in world units; 0 in the box.
 	static #distance_to_part(part, world) {
@@ -483,6 +434,353 @@ class Board extends Camera {
 		return best;
 	}
 
+	// ---- planes ----
+
+	// How large lines, dots and the texts in symbols are at this zoom, against the size that they would have if they grew as all else does (see the header).
+	static #finer() {
+		return this.view.zoom > this.#plain_zoom ? Math.pow(this.#plain_zoom / this.view.zoom, this.#slower) : 1;
+	}
+
+	// What of the plane the canvas shows, in grid units, with some room for what reaches past its part's box, and pixels more; all of it for a picture whose size is still to be found (Pictures.make).
+	static #seen(pixels = 0) {
+		if (!this.width || !this.height) return { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity };
+		const { left, top, right, bottom } = this.visible({ left: 0, top: 0, right: 0, bottom: 0 });
+		const more = 3 + pixels / (this.grid * this.view.zoom);
+		return { left: left - more, top: top - more, right: right + more, bottom: bottom + more };
+	}
+
+	// Whether any of a box can be seen, both in grid units.
+	static #in_view(box, seen) {
+		return box.right >= seen.left && box.left <= seen.right && box.bottom >= seen.top && box.top <= seen.bottom;
+	}
+
+	// The same of a path of points.
+	static #path_in_view(points, seen) {
+		let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
+		for (const [x, y] of points) {
+			left = Math.min(left, x);
+			top = Math.min(top, y);
+			right = Math.max(right, x);
+			bottom = Math.max(bottom, y);
+		}
+		return this.#in_view({ left: left, top: top, right: right, bottom: bottom }, seen);
+	}
+
+	// A path through grid points, in world units, added to the present one.
+	static #trace(context, points) {
+		context.moveTo(points[0][0] * this.grid, points[0][1] * this.grid);
+		for (let index = 1; index < points.length; index++) context.lineTo(points[index][0] * this.grid, points[index][1] * this.grid);
+	}
+
+	// The full scale of a scene's wire colours in volts with Voltages on, else null.
+	static #scale_of({ live, compiled, voltage_scale }) {
+		return live && compiled && typeof voltage_scale === "number" ? voltage_scale : null;
+	}
+
+	/*
+		All of a sheet that grows with the zoom, as this.view has it: notes, wires, junctions, parts, the dots of the currents and what is inside its parts, which has its own such plane; and what is being drawn on it.
+		alpha: how much of it shows.
+	*/
+	static #draw_plane(context, scene, alpha) {
+		const { document: circuit, compiled, live, net = null, preview = {}, far = false } = scene;
+		const seen = this.#seen();
+		this.use_world(context);
+		context.globalAlpha = alpha;
+		if (!far) this.#draw_notes(context, circuit, scene);
+		if (net) this.#draw_net_wash(context, circuit, net, Boolean(scene.kept));
+		if (scene.twins) this.#draw_twins(context, circuit, scene.twins);
+		this.#draw_wires(context, scene, seen, far);
+		// Junctions where three or more connections meet, and open terminals (these only once compiled).
+		if (scene.junctions && !far) this.#draw_junctions(context, scene.junctions, scene.idle ? this.colors.ink_faint : this.colors.ink_soft, Boolean(scene.kept));
+		this.#draw_parts(context, scene, seen, far, alpha);
+		// Current dots, from the computed currents.
+		if (live && scene.settings.dots && !far) this.#draw_dots(context, circuit, compiled, live, scene, seen);
+		for (const inside of scene.insides || []) this.#draw_inside(context, inside, scene, alpha);
+
+		// What is being drawn.
+		if (preview.wire) {
+			context.strokeStyle = this.colors.ink;
+			context.lineWidth = this.#stroke * this.#finer();
+			context.setLineDash([6, 5]);
+			context.beginPath();
+			this.#trace(context, preview.wire);
+			context.stroke();
+			context.setLineDash([]);
+		}
+		if (preview.ghost) this.#draw_part(context, preview.ghost, null, this.colors.ink, 0.55 * alpha);
+		context.globalAlpha = 1;
+	}
+
+	// How a net is drawn that a grid point (key) is on, by what it carries: { color, state }, state 'X' for one of logic that is unknown, 'Z' for one that nothing drives, else another text or null.
+	static #net_look(scene, key) {
+		const { compiled, live, highlight } = scene;
+		const look = { color: scene.idle ? this.colors.ink_faint : this.colors.ink_soft, state: null };
+		const node = compiled ? compiled.node_of.get(key) : -1;
+		const scale = this.#scale_of(scene);
+		if (scale !== null) {
+			// A wire of logic (roadmap step 6.3) with Voltages on: 1 in the color above 0 V, 0 in 0 V's, dashed while it is unknown and dotted while nothing drives it.
+			const bits = live.signal(compiled.group_of.get(key));
+			// A wire that nothing holds, at an input that floats, is drawn as one that nothing drives.
+			const floats = live.floating.has(node);
+			look.state = bits ? this.#signal_state(bits) : floats ? 'Z' : null;
+			if (bits && bits.length === 1 && (look.state === '0' || look.state === '1')) look.color = look.state === '1' ? this.colors.voltage_positive : this.colors.ink_faint;
+			if (node >= 0 && !bits && !floats) look.color = this.voltage_color(live.voltage(node), scale);
+		}
+		if (highlight && highlight.nodes.has(node)) look.color = this.colors[highlight.nodes.get(node)];
+		return look;
+	}
+
+	// Wires, in their voltage's colour with Voltages on. far: all of one colour in one path.
+	static #draw_wires(context, scene, seen, far) {
+		const { document: circuit, compiled, net = null } = scene;
+		const buses = this.#bus_wires(circuit, compiled);
+		const finer = this.#finer();
+		context.lineCap = "round";
+		context.lineJoin = "round";
+		const paths = new Map();
+		for (const wire of circuit.wires) {
+			if (!this.#path_in_view(wire.points, seen)) continue;
+			const { color, state } = this.#net_look(scene, Circuit.key(wire.points[0][0], wire.points[0][1]));
+			const selected = scene.selection.has(wire.id);
+			const weight = (selected ? 1.8 : 1) * (buses.has(wire.id) ? this.#bus_weight : 1);
+			if (far) {
+				const look = weight + ' ' + color;
+				if (!paths.has(look)) paths.set(look, { color: color, weight: weight, wires: [] });
+				paths.get(look).wires.push(wire);
+				continue;
+			}
+			context.strokeStyle = selected || scene.hover === wire.id || (net && net.wires.has(wire.id)) ? this.colors.ink : color;
+			context.lineWidth = this.#stroke * finer * weight;
+			const dash = [];
+			for (const length of state === 'X' ? this.#dashes.unknown : state === 'Z' ? this.#dashes.open : []) dash.push(length * finer);
+			context.setLineDash(dash);
+			context.beginPath();
+			this.#trace(context, wire.points);
+			context.stroke();
+			context.setLineDash([]);
+		}
+		for (const { color, weight, wires } of paths.values()) {
+			context.strokeStyle = color;
+			context.lineWidth = this.#stroke * weight;
+			context.beginPath();
+			for (const wire of wires) this.#trace(context, wire.points);
+			context.stroke();
+		}
+	}
+
+	// The parts' symbols. far: all but those that are marked in one path, without their texts.
+	static #draw_parts(context, scene, seen, far, alpha) {
+		const { document: circuit, compiled, live } = scene;
+		const highlight = scene.highlight || { parts: new Map(), nodes: new Map() };
+		const damaged = scene.damaged || new Map();
+		const plain = scene.idle ? this.colors.ink_faint : this.colors.ink_soft;
+		if (far) this.#draw_outlines(context, scene, plain);
+		for (const part of circuit.parts) {
+			const issues = live ? live.issues.get(part.id) || [] : [];
+			const marked = highlight.parts.has(part.id) || issues.length > 0 || damaged.has(part.id);
+			if ((far && !marked) || !this.#in_view(Parts.bounds(part), seen)) continue;
+			const reading = live ? live.readings.get(part.id) || null : null;
+			let color = plain;
+			if (highlight.parts.has(part.id)) color = this.colors[highlight.parts.get(part.id)];
+			if (issues.length || damaged.has(part.id)) color = this.colors.danger;
+			if (scene.hover === part.id) color = this.colors.ink;
+			if (scene.selection.has(part.id)) color = this.colors.ink;
+			this.#draw_part(context, part, reading, color, alpha);
+			if (compiled && compiled.logic) this.#draw_bridges(context, part, compiled, color);
+		}
+	}
+
+	// The lines of every symbol on a sheet, as one path: what is left of them where they are a few pixels large.
+	static #draw_outlines(context, { document: circuit, kept }, color) {
+		if (!kept.outlines) kept.outlines = this.#outlines(circuit.parts);
+		context.strokeStyle = color;
+		context.lineWidth = this.#stroke;
+		context.lineCap = "round";
+		context.lineJoin = "round";
+		context.beginPath();
+		for (const points of kept.outlines) this.#trace(context, points);
+		context.stroke();
+	}
+
+	// Those lines, each a list of grid points; a circle and an arc in short straight pieces.
+	static #outlines(parts) {
+		const lines = [];
+		for (const part of parts)
+			for (const { line, circle, arc } of Parts.types[part.type].symbol(part, null)) {
+				const points = [];
+				if (line) for (const [x, y] of line) points.push(Parts.place(part, x, y));
+				if (circle || arc) {
+					const [x, y, radius, from = 0, to = 2 * Math.PI] = circle || arc;
+					const pieces = Math.max(3, Math.ceil(Math.abs(to - from) / (Math.PI / 5)));
+					for (let piece = 0; piece <= pieces; piece++) {
+						const angle = from + (to - from) * piece / pieces;
+						points.push(Parts.place(part, x + radius * Math.cos(angle), y + radius * Math.sin(angle)));
+					}
+				}
+				if (points.length > 1) lines.push(points);
+			}
+		return lines;
+	}
+
+	/*
+		What is inside a part of the sheet that this.view is of, as far as its zoom lets it be seen (Insides.sight): its ground, in the room that the part's symbol has for it, its plane, the links from the pins, and
+		the names that its box has no place for any more. outside: the scene around it.
+	*/
+	static #draw_inside(context, { part, place, scene }, outside, alpha) {
+		const outer = this.view;
+		const inner = Insides.view(place, outer);
+		const share = this.#sight_of(place) * alpha;
+		if (share <= 0) return;
+		const finer = this.#finer();
+		const framed = Boolean(Parts.types[part.type].definition);
+		this.view = inner;
+		const [near, far] = [this.at([place.area.left, place.area.top]), this.at([place.area.right, place.area.bottom])];
+		// Off the middle of the outline around it, which stays whole.
+		const off = framed ? this.#stroke * finer * outer.zoom / 2 : 0;
+		this.paint_background(context, { left: near.x + off, top: near.y + off, right: far.x - off, bottom: far.y - off }, share);
+		this.#draw_plane(context, scene, share);
+		this.#draw_links(context, part, place, scene, outside, share);
+		this.view = outer;
+		this.#draw_pin_names(context, part, share);
+		// The outline of the sheet in use, and of the other copies of a block that is being changed.
+		if (framed && (scene.used || scene.twins)) {
+			this.use_screen(context);
+			context.globalAlpha = alpha;
+			context.strokeStyle = scene.used ? this.colors.ink : this.colors.accent_wash;
+			context.lineWidth = this.#stroke * finer * outer.zoom * (scene.used ? 1 : 5);
+			context.strokeRect(near.x, near.y, far.x - near.x, far.y - near.y);
+		}
+		this.use_world(context);
+	}
+
+	// The lines from the ends of a part's leads to the ports of its inside, in their nets' looks, with the dots of what flows into the pins. this.view is the inside's.
+	static #draw_links(context, part, place, scene, outside, alpha) {
+		const { settings } = scene;
+		const reading = outside.live ? outside.live.readings.get(part.id) || null : null;
+		const finer = this.#finer();
+		this.use_world(context);
+		context.globalAlpha = alpha;
+		for (const { terminal, port, points } of place.links) {
+			const at = Circuit.part(scene.document, port);
+			const { color, state } = this.#net_look(scene, Circuit.key(at.x, at.y));
+			const dash = [];
+			for (const length of state === 'X' ? this.#dashes.unknown : state === 'Z' ? this.#dashes.open : []) dash.push(length * finer);
+			context.strokeStyle = color;
+			context.lineWidth = this.#stroke * finer;
+			context.setLineDash(dash);
+			context.beginPath();
+			this.#trace(context, points);
+			context.stroke();
+			context.setLineDash([]);
+			// They move as those on the pin's lead do, a square of this sheet for one of that.
+			if (!reading || !reading.terminals || !settings.dots || scene.far || reading.terminals[terminal] === null) continue;
+			context.fillStyle = this.colors.ink;
+			this.#dots_of(context, outside, points, 'p' + part.id + '/' + terminal, reading.terminals[terminal], 0);
+		}
+		context.globalAlpha = 1;
+	}
+
+	// The names of a part's pins outside of its box, each beside its lead, where they leave the inside its room: of a part whose symbol has names at them. this.view is that of the sheet that the part is on.
+	static #draw_pin_names(context, part, alpha) {
+		const type = Parts.types[part.type];
+		if (!type.names_pins) return;
+		const size = Math.min(this.#pin_size, 10 * this.view.zoom);
+		const names = Parts.pin_names(part);
+		this.use_screen(context);
+		context.globalAlpha = alpha;
+		context.font = "600 " + size + "px " + this.fonts.sans;
+		context.textBaseline = "middle";
+		context.fillStyle = this.colors.ink_soft;
+		const gap = size * 0.45;
+		for (const { terminal, points } of type.leads(part)) {
+			const root = this.at(Parts.place(part, ...points[points.length - 1]));
+			const [across, down] = Parts.outward(part, terminal);
+			// Under a level lead, on the left of one that stands: a chip has the pin's number on the other side.
+			context.textAlign = across > 0 ? "left" : "right";
+			if (across) context.fillText(names[terminal], root.x + across * gap, root.y + size * 0.9);
+			else context.fillText(names[terminal], root.x - gap, root.y + down * size);
+		}
+		context.globalAlpha = 1;
+	}
+
+	// The things of a block that are selected in another copy of it, on a wash.
+	static #draw_twins(context, circuit, twins) {
+		context.strokeStyle = this.colors.accent_wash;
+		context.fillStyle = this.colors.accent_wash;
+		context.lineWidth = this.#wash_width(true);
+		context.lineCap = "round";
+		context.lineJoin = "round";
+		context.beginPath();
+		for (const wire of circuit.wires)
+			if (twins.has(wire.id)) this.#trace(context, wire.points);
+		context.stroke();
+		for (const part of circuit.parts) {
+			if (!twins.has(part.id)) continue;
+			const box = Parts.bounds(part);
+			const pad = 0.3;
+			context.fillRect((box.left - pad) * this.grid, (box.top - pad) * this.grid, (box.right - box.left + 2 * pad) * this.grid, (box.bottom - box.top + 2 * pad) * this.grid);
+		}
+	}
+
+	/*
+		What of a sheet keeps its size on the screen, as this.view has it: captions, readings, probes, badges and the marks of the tools; then that of what is inside its parts and can be taken hold of.
+		room: the box on the screen that a caption has to stay in while it is small, its part's around it, or null.
+	*/
+	static #draw_marks(context, scene, room) {
+		const { document: circuit, compiled, live, net = null, preview = {} } = scene;
+		const damaged = scene.damaged || new Map();
+		const seen = this.#seen();
+		// A caption can be far wider than its part, which is then out of sight before it is.
+		const wide = this.#seen(this.#widest_caption);
+		const left_out = this.#leave_out(circuit, scene, room, wide);
+		this.use_screen(context);
+		// The connections only the breadboard has.
+		for (const line of scene.missing || []) this.dashed(context, this.at(line.from), this.at(line.to), net && net.dashed === line.net ? this.colors.ink : this.colors.ink_soft, 1.2);
+		for (const part of circuit.parts)
+			if (this.#in_view(Parts.bounds(part), wide)) this.#draw_caption(context, part, left_out, scene);
+		// The part being placed shows the name and value it will get.
+		if (preview.ghost) this.#draw_caption(context, preview.ghost, new Map());
+		if (compiled && live && scene.settings.voltages) this.#draw_voltages(context, circuit, compiled, live, room, seen);
+		this.draw_probes(context, scene, (probe) => Circuit.probe_place(circuit, probe));
+		for (const part of circuit.parts) {
+			const issues = live ? live.issues.get(part.id) || [] : [];
+			if (!issues.length && !damaged.has(part.id)) continue;
+			const box = Parts.bounds(part);
+			this.badge(context, this.at([box.right, box.top]), damaged.has(part.id) ? '×' : '!');
+		}
+		if (scene.idle && room) this.#draw_idle(context, room);
+		for (const { part, place, scene: inner } of scene.insides || []) {
+			if (!inner.held) continue;
+			const outer = this.view;
+			this.view = Insides.view(place, outer);
+			const [near, far] = [this.at([place.area.left, place.area.top]), this.at([place.area.right, place.area.bottom])];
+			this.#draw_marks(context, inner, { left: near.x, top: near.y, right: far.x, bottom: far.y });
+			this.view = outer;
+		}
+		if (scene.measure) this.draw_measure(context, scene.measure, (point) => this.at(point), (part) => {
+			const box = Parts.bounds(part);
+			return this.at([(box.left + box.right) / 2, box.bottom]);
+		});
+		if (net) this.draw_net_marks(context, net.pins, net.at, net.text);
+		this.#draw_wire_marks(context, preview);
+		this.draw_probe_preview(context, preview);
+		if (preview.marquee) this.draw_marquee(context, preview.marquee);
+		if (preview.area) this.draw_area(context, preview.area);
+	}
+
+	// Says of an inside that nothing in it is simulated, in the lower left corner of its room on the screen, where that has the space. Once the corner is out of sight, the path over the boards says it (App's #render_path).
+	static #draw_idle(context, { left, right, bottom }) {
+		context.font = "10.5px " + this.fonts.sans;
+		const text = "not simulated";
+		if (context.measureText(text).width + 16 > right - left) return;
+		context.textAlign = "left";
+		context.textBaseline = "bottom";
+		context.fillStyle = this.colors.ink_faint;
+		context.fillText(text, left + 8, bottom - 6);
+	}
+
+	// ---- parts ----
+
 	// Context in the part's own frame: grid units, flipped (when the part is) and rotated, as Parts.place places a point.
 	static #part_frame(context, part) {
 		const scale = this.ratio * this.view.zoom * this.grid;
@@ -495,12 +793,14 @@ class Board extends Camera {
 
 	static #draw_part(context, part, reading, color, alpha) {
 		const definition = Parts.types[part.type];
+		const finer = this.#finer();
+		const stroke = this.#stroke * finer / this.grid;
 		context.save();
 		context.globalAlpha = alpha;
 		this.#part_frame(context, part);
 		context.strokeStyle = color;
 		context.fillStyle = color;
-		context.lineWidth = this.#stroke / this.grid;
+		context.lineWidth = stroke;
 		context.lineCap = "round";
 		context.lineJoin = "round";
 		const texts = [];
@@ -523,7 +823,7 @@ class Board extends Camera {
 				continue;
 			}
 			context.strokeStyle = shape.tone ? this.colors[shape.tone] : color;
-			context.lineWidth = this.#stroke / this.grid * (shape.weight || 1);
+			context.lineWidth = stroke * (shape.weight || 1);
 			context.setLineDash(shape.dotted ? this.#dots : []);
 			if (shape.line) {
 				context.beginPath();
@@ -569,9 +869,9 @@ class Board extends Camera {
 				continue;
 			}
 			context.setTransform(scale, 0, 0, scale, x, y);
-			context.lineWidth = this.#stroke * 0.85;
+			context.lineWidth = this.#stroke * 0.85 * finer;
 			if (shape.text) {
-				context.font = "600 " + (shape.size || 13) + "px " + (shape.mono ? this.fonts.mono : this.fonts.sans);
+				context.font = "600 " + (shape.size || 13) * finer + "px " + (shape.mono ? this.fonts.mono : this.fonts.sans);
 				context.textAlign = "center";
 				context.textBaseline = "middle";
 				context.fillStyle = shape.tone ? this.colors[shape.tone] : color;
@@ -608,15 +908,20 @@ class Board extends Camera {
 		context.restore();
 	}
 
-	// Which wires are buses, kept through a drag, when nothing is compiled.
-	static #note_buses(circuit, compiled) {
-		if (this.#buses_of === compiled) return;
-		this.#buses_of = compiled;
-		this.#buses = new Set();
+	// The ids of a sheet's wires that are buses, kept through a drag, when nothing is compiled.
+	static #bus_wires(circuit, compiled) {
+		const path = circuit.path || '';
+		const known = this.#buses.get(path);
+		if (known && (!compiled || known.compiled === compiled)) return known.wires;
+		const wires = new Set();
+		if (!compiled) return wires;
 		for (const wire of circuit.wires) {
 			const signal = compiled.signals.get(compiled.group_of.get(Circuit.key(wire.points[0][0], wire.points[0][1])));
-			if (signal && signal.width > 1) this.#buses.add(wire.id);
+			if (signal && signal.width > 1) wires.add(wire.id);
 		}
+		if (this.#buses.size > 500) this.#buses.clear();
+		this.#buses.set(path, { compiled: compiled, wires: wires });
+		return wires;
 	}
 
 	// How a wire of logic is drawn, by its bits: 'Z' when nothing drives any of them, 'X' when one is unknown, else its value, '0', '1' or, for a bus, "known".
@@ -654,25 +959,26 @@ class Board extends Camera {
 			context.fillStyle = this.colors.well;
 			context.fill();
 			context.strokeStyle = color;
-			context.lineWidth = this.#stroke * 0.8;
+			context.lineWidth = this.#stroke * 0.8 * this.#finer();
 			context.stroke();
 		}
 	}
 
+	// How wide the wash under a wire is, in world units. inside: whether on what is inside a part.
+	static #wash_width(inside) {
+		const least = this.#net_wash / this.view.zoom;
+		return Math.max(this.#stroke * 6 * this.#finer(), inside ? Math.min(least, this.#wash_inside * this.grid) : least);
+	}
+
 	// The touched net's wash, under the wires: one path, so where its wires meet the wash is no darker.
-	static #draw_net_wash(context, circuit, net) {
+	static #draw_net_wash(context, circuit, net, inside) {
 		context.strokeStyle = this.colors.accent_wash;
-		context.lineWidth = Math.max(this.#stroke * 6, this.#net_wash / this.view.zoom);
+		context.lineWidth = this.#wash_width(inside);
 		context.lineCap = "round";
 		context.lineJoin = "round";
 		context.beginPath();
-		for (const wire of circuit.wires) {
-			if (!net.wires.has(wire.id)) continue;
-			wire.points.forEach((point, index) => {
-				if (index === 0) context.moveTo(point[0] * this.grid, point[1] * this.grid);
-				else context.lineTo(point[0] * this.grid, point[1] * this.grid);
-			});
-		}
+		for (const wire of circuit.wires)
+			if (net.wires.has(wire.id)) this.#trace(context, wire.points);
 		context.stroke();
 	}
 
@@ -696,18 +1002,19 @@ class Board extends Camera {
 		if (preview.cursor) this.draw_cursor(context, preview.cursor);
 	}
 
-	// Junction dots and open ends, by the connection rules (Circuit.junctions). Zoomed out, they keep a size the eye can find.
-	static #draw_junctions(context, junctions) {
+	// Junction dots and open ends, by the connection rules (Circuit.junctions). Zoomed out, they keep a size the eye can find, but for those of an inside, whose wires are as close as they are drawn.
+	static #draw_junctions(context, junctions, color, inside) {
 		const { dots, open } = junctions;
-		const radius = Math.max(this.#junction, this.#junction_screen / this.view.zoom);
-		context.fillStyle = this.colors.ink_soft;
+		const least = this.#junction_screen / this.view.zoom;
+		const radius = Math.max(this.#junction * this.#finer(), inside ? Math.min(least, 1.6 * this.#junction) : least);
+		context.fillStyle = color;
 		for (const [x, y] of dots) {
 			context.beginPath();
 			context.arc(x * this.grid, y * this.grid, radius, 0, 2 * Math.PI);
 			context.fill();
 		}
 		context.strokeStyle = this.colors.warn;
-		context.lineWidth = this.#stroke;
+		context.lineWidth = this.#stroke * this.#finer();
 		for (const [x, y] of open) {
 			context.beginPath();
 			context.arc(x * this.grid, y * this.grid, radius + 1, 0, 2 * Math.PI);
@@ -720,55 +1027,59 @@ class Board extends Camera {
 		direction of conventional current. A segment whose current is not determined shows no dots. Where the device asks for
 		less motion (the scene's arrows) arrowheads that stand still take their place (Arrows.js).
 	*/
-	static #draw_dots(context, circuit, compiled, live, { phases, arrows, settings }) {
+	static #draw_dots(context, circuit, compiled, live, scene, seen) {
 		context.fillStyle = this.colors.ink;
-		// One current's, along a path. key: its own in phases and arrows; past: how much of its way is behind it as the path begins.
-		const draw_along = (path, key, current, past = 0) => {
-			if (!arrows) {
-				if (Math.abs(current) >= 1e-15) this.dots_along(context, path, (phases.get(key) || 0) - past, this.#dot);
-				return;
-			}
-			const { arrow } = arrows.get(key) || { arrow: Arrows.of(current, current, settings) };
-			if (arrow) this.arrows_along(context, path, arrow.way, this.#dot * arrow.size);
-		};
 		for (let index = 0; index < compiled.segments.length; index++) {
-			const segment = compiled.segments[index];
+			const { from, to } = compiled.segments[index];
 			const flow = live.flows.get(index);
-			if (flow && flow.determined) draw_along([segment.from, segment.to], 's' + index, flow.current);
+			if (flow && flow.determined && this.#path_in_view([from, to], seen)) this.#dots_of(context, scene, [from, to], 's' + index, flow.current, 0);
 		}
 		// Through a part: on its two leads, with the phase carried across its body, so the flow reads as one.
 		for (const part of circuit.parts) {
 			const reading = live.readings.get(part.id);
 			const definition = Parts.types[part.type];
+			if (!reading || !this.#in_view(Parts.bounds(part), seen)) continue;
 			// A part of more terminals: along each lead, from its terminal into the symbol, with the current into that terminal (Parts.leads).
-			if (reading && reading.terminals && definition.leads) {
+			if (reading.terminals && definition.leads) {
 				for (const lead of definition.leads(part)) {
 					const path = [];
 					for (const [x, y] of lead.points) path.push(Parts.place(part, x, y));
-					draw_along(path, 'p' + part.id + '/' + lead.terminal, reading.terminals[lead.terminal]);
+					this.#dots_of(context, scene, path, 'p' + part.id + '/' + lead.terminal, reading.terminals[lead.terminal], 0);
 				}
 				continue;
 			}
 			const body = definition.body;
-			if (!reading || !body) continue;
-			draw_along([Parts.place(part, 0, 0), Parts.place(part, body[0], 0)], 'p' + part.id, reading.current);
-			draw_along([Parts.place(part, body[1], 0), Parts.place(part, 4, 0)], 'p' + part.id, reading.current, body[1]);
+			if (!body) continue;
+			this.#dots_of(context, scene, [Parts.place(part, 0, 0), Parts.place(part, body[0], 0)], 'p' + part.id, reading.current, 0);
+			this.#dots_of(context, scene, [Parts.place(part, body[1], 0), Parts.place(part, 4, 0)], 'p' + part.id, reading.current, body[1]);
 		}
 	}
 
+	// One current's dots, or its arrowhead, along a path of grid points. key: its own in the scene's phases and arrows; past: how much of its way is behind it as the path begins.
+	static #dots_of(context, { phases, arrows, settings }, path, key, current, past) {
+		const radius = this.#dot * this.#finer();
+		if (!arrows) {
+			if (Math.abs(current) >= 1e-15) this.dots_along(context, path, (phases.get(key) || 0) - past, radius);
+			return;
+		}
+		const { arrow } = arrows.get(key) || { arrow: Arrows.of(current, current, settings) };
+		if (arrow) this.arrows_along(context, path, arrow.way, radius * arrow.size);
+	}
+
 	/*
-		Finds the captions that have no room among the others (see the header). The names take theirs first, in this order: that
+		Finds a sheet's captions that have no room among the others (see the header), and keeps and returns them. The names take theirs first, in this order: that
 		of the value being edited, the selected parts', the one under the pointer, the instruments' with their displays, those
 		that a person gave, then the ones like R1; among equals the larger part's first. Then the values do, but those of the
-		first three with their names.
+		first three with their names. room: the box on the screen that they have to be in, for a sheet that is inside a part, or null. wide: where a part has to be for its caption to be seen, in grid units.
 	*/
-	static #leave_out(parts, scene) {
-		this.#left_out = new Map();
-		this.#taken = [];
-		if (this.view.zoom >= this.#crowded_zoom) return;
+	static #leave_out(circuit, scene, room, wide) {
+		const left_out = new Map();
+		this.#left_out.set(circuit.path || '', left_out);
+		if (this.view.zoom >= this.#crowded_zoom) return left_out;
 		const captions = [];
-		for (const part of parts) {
-			const layout = this.caption_layout(part);
+		for (const part of circuit.parts) {
+			const box = Parts.bounds(part);
+			const layout = this.#in_view(box, wide) ? this.caption_layout(part) : null;
 			if (!layout) continue;
 			const { prefix } = Parts.types[part.type];
 			const numbered = part.id.startsWith(prefix) && /^\d+$/.test(part.id.slice(prefix.length));
@@ -776,7 +1087,6 @@ class Board extends Camera {
 			if (scene.editing_value && scene.editing_value.part === part.id) turn = 0;
 			else if (scene.selection.has(part.id)) turn = 1;
 			else if (scene.hover === part.id) turn = 2;
-			const box = Parts.bounds(part);
 			captions.push({ part: part, layout: layout, turn: turn, area: (box.right - box.left) * (box.bottom - box.top) });
 		}
 		captions.sort((one, other) => one.turn - other.turn || other.area - one.area);
@@ -792,48 +1102,53 @@ class Board extends Camera {
 				const left = layout.align === "left" ? layout.x - 4 : layout.align === "right" ? layout.x + 4 - width : layout.x - width / 2;
 				boxes.push({ left: left, top: layout.display.y - 7.5, right: left + width, bottom: layout.display.y + 7.5 });
 			}
-			if (!this.#take_room(boxes)) this.#left_out.set(part.id, "caption");
+			if (!this.#take_room(boxes, room)) left_out.set(part.id, "caption");
 		}
 		for (const { part, layout, turn } of captions)
-			if (turn > 2 && layout.value && !this.#left_out.has(part.id) && !this.#take_room([box_of(layout.value)])) this.#left_out.set(part.id, "value");
+			if (turn > 2 && layout.value && !left_out.has(part.id) && !this.#take_room([box_of(layout.value)], room)) left_out.set(part.id, "value");
+		return left_out;
 	}
 
-	// Takes the room of boxes on the screen, { left, top, right, bottom }, unless a part of it was taken before; returns whether it did.
-	static #take_room(boxes) {
-		for (const box of boxes)
+	// Takes the room of boxes on the screen, { left, top, right, bottom }, unless a part of it was taken before, or one is not whole in room, where that is given; returns whether it did.
+	static #take_room(boxes, room) {
+		for (const box of boxes) {
+			if (room && (box.left < room.left || box.right > room.right || box.top < room.top || box.bottom > room.bottom)) return false;
 			for (const other of this.#taken)
 				if (box.left < other.right && box.right > other.left && box.top < other.bottom && box.bottom > other.top) return false;
+		}
 		this.#taken.push(...boxes);
 		return true;
 	}
 
-	// A part's caption as it shows: caption_layout's without what has no room, or null where nothing of it shows.
-	static #caption(part) {
-		const left_out = this.#left_out.get(part.id);
-		if (left_out === "caption") return null;
+	// A part's caption as it shows: caption_layout's without what has no room (left_out: its sheet's, #leave_out), or null where nothing of it shows.
+	static #caption(part, left_out) {
+		const missing = left_out.get(part.id);
+		if (missing === "caption") return null;
 		const layout = this.caption_layout(part);
-		if (left_out === "value") layout.value = null;
+		if (missing === "value") layout.value = null;
 		return layout;
 	}
 
 	/*
 		A part's id and value beside it (#caption). Ground, net labels and power symbols have none: their symbol
 		says it all. The piece of the value under the pointer (scene.hover_value) is drawn in ink and underlined, as a
-		tap edits it; the one the value editor edits is left to the editor, which covers it.
+		tap edits it; the one the value editor edits is left to the editor, which covers it. scene: null for the part that is being placed.
 	*/
-	static #draw_caption(context, part, selected, scene = null) {
-		const layout = this.#caption(part);
+	static #draw_caption(context, part, left_out, scene = null) {
+		const layout = this.#caption(part, left_out);
 		if (!layout) return;
 		const reading = scene && scene.live ? scene.live.readings.get(part.id) || null : null;
 		const display = layout.display ? Parts.display(part, reading) : null;
 		if (display) this.draw_display(context, display, layout.align, layout.x, layout.display.y);
 		const hover = scene && scene.hover_value && scene.hover_value.part === part.id ? scene.hover_value.key : null;
 		const editing = scene && scene.editing_value && scene.editing_value.part === part.id;
-		this.draw_caption_lines(context, layout, { id: selected ? this.colors.ink : this.colors.ink_soft, value: this.colors.ink_soft, hover: this.colors.ink }, editing ? null : hover);
+		const plain = scene && scene.idle ? this.colors.ink_faint : this.colors.ink_soft;
+		this.draw_caption_lines(context, layout, { id: scene && scene.selection.has(part.id) ? this.colors.ink : plain, value: plain, hover: this.colors.ink }, editing ? null : hover);
 	}
 
-	static #draw_voltages(context, circuit, compiled, live) {
-		const seen = new Set();
+	// The voltage of every net that has a wire in view, or the value of one of logic, at the wire's start.
+	static #draw_voltages(context, circuit, compiled, live, room, seen) {
+		const told = new Set();
 		context.font = "10.5px " + this.fonts.mono;
 		context.textAlign = "left";
 		context.textBaseline = "bottom";
@@ -844,14 +1159,14 @@ class Board extends Camera {
 			// A net of logic or a bus has its value (roadmap step 6.3).
 			const bits = live.signal(group);
 			const net = bits ? group : node;
-			if (net === undefined || (!bits && net < 1) || seen.has(net)) continue;
-			seen.add(net);
+			if (net === undefined || (!bits && net < 1) || told.has(net) || !this.#path_in_view(wire.points, seen)) continue;
+			told.add(net);
 			const point = this.to_screen({ x: wire.points[0][0] * this.grid, y: wire.points[0][1] * this.grid });
 			const text = bits ? Buses.format(bits) : live.floating.has(node) ? "floats" : Units.readout(live.voltage(node), "volt", 3);
 			if (this.view.zoom < this.#crowded_zoom) {
 				// A voltage takes the room of the longest one, so that its neighbours do not come and go as it changes.
 				const { width } = context.measureText(bits ? text : "−0.00 mV");
-				if (!this.#take_room([{ left: point.x + 2, top: point.y - 17, right: point.x + width + 8, bottom: point.y - 2 }])) continue;
+				if (!this.#take_room([{ left: point.x + 2, top: point.y - 17, right: point.x + width + 8, bottom: point.y - 2 }], room)) continue;
 			}
 			this.pill(context, text, point.x + 5, point.y - 4, this.colors.ink_soft);
 		}

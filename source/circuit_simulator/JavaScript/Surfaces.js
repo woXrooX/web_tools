@@ -18,7 +18,7 @@
 	Room. The panes take theirs from the boards, which keep what they show where it is in the window (Views.resize), so a pane that opens covers a part of it and moves nothing. A surface of the left place may ask for a width of
 	its own; beside the parts, which go again as soon as one is chosen, the right pane is away while the boards would be left with too little. In the footer every surface has the same height, the one that a person dragged
 	it to; the parts, below 840 px, have a taller one of their own (definition.tall). A maximized footer lies over the boards and what is beside them: what opens there gives them their room back.
-	What still lies over the boards (insets): the status pill and the way up from an open block (step 6.1). Fit, auto-pan and the boards' own labels keep off them (Views.free_area).
+	What still lies over the boards (insets): the status pill and the path that says which block one is in, with the way out of it (step 6.1). Fit, auto-pan and the boards' own labels keep off them (Views.free_area).
 	Hints: a control whose icon stands alone (data-hint) shows its name and key in a bubble on hover, on focus from the keyboard, and on a long press of a finger, which then does not press it.
 	Nothing here moves: surfaces appear and go at once (the roadmap's "motion only where physics moves").
 */
@@ -265,7 +265,7 @@ class Surfaces {
 		this.layout();
 	}
 
-	// What lies over the boards' pane, in CSS pixels from each of its edges: the status pill and the way up from an open block, at the top. Nothing covers the other sides, as what opens there takes its room from the pane.
+	// What lies over the boards' pane, in CSS pixels from each of its edges: the status pill and the path that says which block one is in, at the top. Nothing covers the other sides, as what opens there takes its room from the pane.
 	static insets() {
 		return { left: 0, top: this.#elements.over.offsetHeight, right: 0, bottom: 0 };
 	}

@@ -16,7 +16,7 @@ class ExportView {
 	// The way that is picked, and the analysis that a netlist is written with: "own", "time" or "op".
 	static #way = "link";
 	static #analysis = null;
-	// A picture's choices: the view; whether all of it or what shows now; its colours, "screen" or "light"; and whether with its readings. The preview's address, a Blob's, let go of once the next one is there.
+	// A picture's choices: the view; what of it, "whole", all of the circuit, "inside", all of what is in the block in use alone, or "seen", what shows now; its colours, "screen" or "light"; and whether with its readings. The preview's address, a Blob's, let go of once the next one is there.
 	static #picture = { view: "schematic", area: "whole", colors: "screen", readings: true };
 	static #preview = null;
 	// What goes on paper (PrintView.usual), or null until that part is first shown after the dialog was opened; and the paper that was picked last, or null.
@@ -179,19 +179,26 @@ class ExportView {
 	// ---- a picture ----
 
 	static #show_picture(body) {
-		const { make, button, name, sheet, picture_scene, export_name, download } = this.#page;
+		const { make, button, name, sheet, project, picture_scene, export_name, download } = this.#page;
 		const choice = this.#picture;
-		const boards = Breadboard.in_use(sheet());
+		const boards = Breadboard.in_use(project());
 		if (!boards) choice.view = "schematic";
-		const shows = Views.shows(choice.view);
+		const areas = [["whole", "The whole circuit"]];
+		const { path } = sheet();
+		if (path && choice.view === "schematic") areas.push(["inside", "Only what is in " + path]);
+		if (Views.shows(choice.view)) areas.push(["seen", "What shows now"]);
+		let area = "whole";
+		for (const [id] of areas)
+			if (id === choice.area) area = id;
 		const { live, running } = this.#page.state();
 		const words = choice.view === "schematic" ? "Schematic" : "Breadboard";
 		if (boards) body.append(this.#choice("View", [["schematic", "Schematic"], ["breadboard", "Breadboard"]], choice.view, (value) => choice.view = value));
-		if (shows) body.append(this.#choice("Shows", [["whole", "The whole circuit"], ["seen", "What shows now"]], choice.area, (value) => choice.area = value));
+		if (areas.length > 1) body.append(this.#choice("Shows", areas, area, (value) => choice.area = value));
 		body.append(this.#choice("Colours", [["screen", "As on the screen"], ["light", "Dark on white, for paper"]], choice.colors, (value) => choice.colors = value));
 		if (live) body.append(this.#choice("Readings", [["with", "What it reads now"], ["without", "None, as if it did not run"]], choice.readings ? "with" : "without", (value) => choice.readings = value === "with"));
 
-		const picture = Pictures.make(choice.view, picture_scene(choice.view, choice.readings && live), { light: choice.colors === "light", shown: shows && choice.area === "seen" ? { free: Views.free_area() } : null });
+		const seen = area === "seen";
+		const picture = Pictures.make(choice.view, picture_scene(choice.view, choice.readings && live, area === "inside" ? path : '', seen), { light: choice.colors === "light", shown: seen ? { free: Views.free_area() } : null });
 		const svg = Pictures.svg(picture, name() + ", " + words.toLowerCase());
 		const file = new Blob([svg], { type: "image/svg+xml" });
 		const before = this.#preview;
@@ -234,14 +241,14 @@ class ExportView {
 	// ---- on paper ----
 
 	static #show_print(body) {
-		const { make, button, sheet, state } = this.#page;
+		const { make, button, project, state } = this.#page;
 		if (!this.#print) this.#print = PrintView.usual(this.#paper);
 		const choice = this.#print;
 		const definitions = new Set();
 		for (const { block } of PrintView.insides()) definitions.add(block.id);
 		const inside = definitions.size;
 		const options = [["schematic", "Schematic"]];
-		if (Breadboard.in_use(sheet())) options.push(["breadboard", "Breadboard"]);
+		if (Breadboard.in_use(project())) options.push(["breadboard", "Breadboard"]);
 		if (inside) options.push(["blocks", inside === 1 ? "Inside its block" : "Inside its " + inside + " blocks"]);
 		options.push(["parts", "Parts list"]);
 		body.append(this.#toggles("What to print", options, choice));

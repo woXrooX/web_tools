@@ -245,7 +245,7 @@ class Explanation {
 		else if (compiled.open_parts.includes(id)) target.none = "It has an end that reaches no other part and no ground, so no current can flow through it: it is left out of the equations.";
 		else if (part && Parts.is_logic(part)) target.none = "It adds no equation: it is simulated as logic. When an input changes, its output follows after the part's delay, and between two changes there is nothing to solve.";
 		else if (Circuit.switched(compiled, id)) target.none = "It adds no equation: it runs as switches. Each of its transistors conducts or not, with a resistance, and that is worked out only when one of them changes.";
-		else if (compiled.instances.has(id)) target.none = this.#solved_inside(compiled, id) ? "It is a circuit of its own, whose parts add the equations. Open it, and each of them can be explained." : "It adds no equation: it is a circuit of its own, and all of it is simulated as logic. When an input changes, its outputs follow after its delays, and between two changes there is nothing to solve.";
+		else if (compiled.instances.has(id)) target.none = this.#solved_inside(compiled, id) ? "It is a circuit of its own, whose parts add the equations. Zoom in on it, and each of them can be explained." : "It adds no equation: it is a circuit of its own, and all of it is simulated as logic. When an input changes, its outputs follow after its delays, and between two changes there is nothing to solve.";
 		else target.none = "It adds nothing to the equations.";
 		return target;
 	}

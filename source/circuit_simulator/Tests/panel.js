@@ -480,7 +480,7 @@ function tests(lookup) {
 					inside.push(port);
 				}
 				inside.push(parts.create("resistor", 2, 0, inside));
-				plain.blocks = [{ id: "B1", name: "Load", about: '', parts: inside, wires: [], notes: [], view: null }];
+				plain.blocks = [{ id: "B1", name: "Load", about: '', parts: inside, wires: [], notes: [] }];
 				const { document: read, notes } = circuit.read(JSON.parse(JSON.stringify(plain)));
 				checks.push(same("Reading it", notes.join(' ') || "nothing to say", "nothing to say"));
 				const passive = placed(read, blocks.type_of("B1"));

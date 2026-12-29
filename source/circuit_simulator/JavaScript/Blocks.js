@@ -2,7 +2,7 @@
 	circuit_simulator: blocks, a circuit inside a circuit (roadmap step 6.1), without the DOM. Tests/blocks.js tests it.
 
 	A project (Circuit.js, the format) holds its top circuit and blocks, a list of definitions: { id, name, about, parts, wires,
-	notes, view }, each a circuit of its own, drawn on its own sheet. What else one may have, for an instance to run from in place of
+	notes }, each a circuit of its own, drawn on its own sheet. What else one may have, for an instance to run from in place of
 	its parts (Levels.js): timing, the tables that were measured on it (roadmap step 6.4, GateBlocks.js); behavior, what it does in words
 	(step 6.7, BehaviorBlocks.js); vectors, its test vectors (step 6.8, Vectors.js); checks, how its levels compared; and level, the
 	one that a new instance gets. An instance of one is a part whose type is prefix and
@@ -39,9 +39,11 @@
 	So it is with contents, what an instance's memories hold when the power comes on, and memories, the ones inside that make up one of a
 	definition's own (roadmap step 7.3; Memories.js).
 
-	The sheet that is open. The editor works on one sheet: the top circuit, or a definition reached through the instances
-	named by a path (sheet), whose lists it changes in place. So an edit inside X1 changes every instance of its block,
-	while the readings are those of X1. A gate has a sheet too, its cell of transistors (GateCells.js, roadmap step 7.6): a path can end at one, and
+	The sheet in use, or the open sheet, as it is called elsewhere. The editor works on one sheet at a time: the top circuit, or a
+	definition reached through the instances named by a path (sheet), whose lists it changes in place. So an edit inside X1 changes
+	every instance of its block, while the readings are those of X1; separate gives one instance a block of its own. No sheet has to be
+	opened: all of them are on the board, each in the box of its instance (Insides.js), and the one that is worked on comes into use by
+	itself (Depth.js, App.js). A gate has a sheet too, its cell of transistors (GateCells.js, roadmap step 7.6): a path can end at one, and
 	what is on that sheet is only there to be seen (fixed).
 */
 class Blocks {
@@ -284,6 +286,23 @@ class Blocks {
 		return found;
 	}
 
+	/*
+		Gives the instance that a path names a block of its own, a copy of its definition as it is, where there are others of that (copies): an edit of it then changes no other instance. A block around it that there are others of gets a copy
+		first, as this instance is in each of them. Every path stays what it was.
+	*/
+	static separate(project, path) {
+		for (const { path: around } of this.trail(project, path) || []) {
+			// The one before may have a copy by now, with this part in it.
+			const trail = this.trail(project, around);
+			const { part, block } = trail[trail.length - 1];
+			if (!this.is(part) || this.copies(project, block.id) < 2) continue;
+			const copy = Object.assign(JSON.parse(JSON.stringify(block)), { id: this.next_id(project), name: this.#next_copy(project, block.name) });
+			project.blocks.push(copy);
+			part.type = this.type_of(copy.id);
+		}
+		this.bind(project.blocks);
+	}
+
 	// Whether a definition is, or holds at any depth, another one: an instance of the first inside the second would never end.
 	static holds(project, id, other, seen = new Set()) {
 		if (id === other) return true;
@@ -396,26 +415,41 @@ class Blocks {
 	}
 
 	/*
-		The definition that a path of instances opens, as X1.X2 the one of X2 inside X1's; null when the path names none. An
+		The definition that a path of instances leads to, as X1.X2 the one of X2 inside X1's; null when the path names none. An
 		id may itself hold a dot, so each step takes the longest id that fits. The last step may be a gate's: then it is a copy of its cell's.
 	*/
 	static at(project, path) {
-		const step = this.#walk(project, path);
-		return step ? step.block : null;
+		const trail = path ? this.trail(project, path) : null;
+		if (!trail) return null;
+		const { part, block } = trail[trail.length - 1];
+		return this.is(part) ? block : GateCells.block(part);
 	}
 
-	// The parts drawn on the sheet that a path opens, the top circuit's for ''; null when the path names none.
+	// The parts drawn on the sheet that a path leads to, the top circuit's for ''; null when the path names none.
 	static parts_at(project, path) {
 		if (!path) return this.project_of(project).parts;
 		const block = this.at(project, path);
 		return block ? block.parts : null;
 	}
 
-	// The path's instances, from the top: [{ path, part, block }], each with the path that opens it; [] for the top circuit, null when the path names none.
+	// The path's instances, from the top: [{ path, part, block }], each with the path that leads into it; [] for the top circuit, null when the path names none. A gate's block is its cell's own, for reading alone.
 	static trail(project, path) {
-		if (!path) return [];
-		const step = this.#walk(project, path);
-		return step ? step.trail : null;
+		let { parts } = this.project_of(project);
+		let rest = path;
+		let done = '';
+		const trail = [];
+		while (rest) {
+			let found = null;
+			for (const part of parts)
+				if ((rest === part.id || rest.startsWith(part.id + '.')) && (this.is(part) || GateCells.has(part)) && (!found || part.id.length > found.id.length)) found = part;
+			const block = !found ? null : this.is(found) ? this.of(project, found) : GateCells.of(found).block;
+			if (!block) return null;
+			done += (done ? '.' : '') + found.id;
+			trail.push({ path: done, part: found, block: block });
+			parts = block.parts;
+			rest = rest.slice(found.id.length + 1);
+		}
+		return trail;
 	}
 
 	/*
@@ -447,7 +481,7 @@ class Blocks {
 		if (path && !definition) return null;
 		const id = definition ? definition.id : null;
 		const fixed = Boolean(definition) && !this.is(this.trail(project, path).pop().part);
-		const sheet = path ? { boards: [], jumpers: [], bench_view: null } : {};
+		const sheet = path ? { boards: [], jumpers: [] } : {};
 		const share = (source, keys) => {
 			for (const key of keys)
 				Object.defineProperty(sheet, key, { enumerable: true, get: () => source()[key], set: (value) => {
@@ -455,8 +489,8 @@ class Blocks {
 				} });
 		};
 		share(() => project, ["format", "version", "settings", "sweep", "computer", "script", "lab", "blocks"]);
-		share(() => id === null ? project : fixed ? definition : this.find(project, id), ["parts", "wires", "notes", "view"]);
-		if (!path) share(() => project, ["boards", "jumpers", "bench_view"]);
+		share(() => id === null ? project : fixed ? definition : this.find(project, id), ["parts", "wires", "notes"]);
+		if (!path) share(() => project, ["boards", "jumpers"]);
 		Object.defineProperty(sheet, "probes", { enumerable: true, get: () => {
 			const probes = [];
 			for (const probe of project.probes)
@@ -547,7 +581,7 @@ class Blocks {
 		const id = this.id_of(type);
 		const open = document.block ? this.find(document.project, document.block) : null;
 		if (id === null || !open || !this.holds(document.project, id, open.id)) return null;
-		return id === open.id ? open.name + " is the block that is open, and a block cannot contain itself." : this.find(document.project, id).name + " holds " + open.name + ", the block that is open, and a block cannot contain itself.";
+		return id === open.id ? open.name + " cannot contain itself, and this is inside " + open.name + '.' : this.find(document.project, id).name + " holds " + open.name + ", and this is inside " + open.name + ": a block cannot contain itself.";
 	}
 
 	// The definition whose parts stand for an instance when the circuit is simulated: null for one that runs from its timing tables or its behavior, which is a part of its own then (GateBlocks.js, BehaviorBlocks.js), and for any other part.
@@ -653,18 +687,24 @@ class Blocks {
 			this.settle_ports(block.parts);
 			const type = this.type_of(block.id);
 			if (!Object.hasOwn(Parts.types, type)) continue;
-			const moves = [];
-			for (const [index, pin] of this.pins(block).entries()) {
-				for (const was of Parts.types[type].pin_list)
-					if (was.port === pin.port && (was.at[0] !== pin.at[0] || was.at[1] !== pin.at[1])) moves.push({ index: index, from: was.at, to: pin.at });
+			// Every pin that it has now, as Wiring.plan_pins takes them, where any moves.
+			const pins = [];
+			const then = this.pins(block);
+			let moves = false;
+			for (const [was, { port, at: from }] of Parts.types[type].pin_list.entries()) {
+				const pin = { was: was, index: null, from: from, to: null };
+				for (const [index, { port: other, at: to }] of then.entries())
+					if (other === port) Object.assign(pin, { index: index, to: to });
+				pins.push(pin);
+				if (pin.to && (from[0] !== pin.to[0] || from[1] !== pin.to[1])) moves = true;
 			}
-			if (moves.length) moved.set(type, moves);
+			if (moves) moved.set(type, pins);
 		}
 		const plans = [];
 		for (const sheet of moved.size ? [project].concat(project.blocks) : []) {
 			const pins = [];
 			for (const part of sheet.parts)
-				for (const { index, from, to } of moved.get(part.type) || []) pins.push({ part: part, index: index, from: Parts.place(part, from[0], from[1]), to: Parts.place(part, to[0], to[1]) });
+				for (const { was, index, from, to } of moved.get(part.type) || []) pins.push({ part: part, was: was, index: index, from: Parts.place(part, from[0], from[1]), to: to && Parts.place(part, to[0], to[1]) });
 			if (pins.length) plans.push({ sheet: sheet, plan: Wiring.plan_pins(sheet, pins) });
 		}
 		this.bind(project.blocks);
@@ -702,6 +742,18 @@ class Blocks {
 
 
 	/////////// Helpers
+
+	// The name of a copy: its own with the next number that no block has, "Full adder 2".
+	static #next_copy(project, name) {
+		const [, first, number] = /^(.*?)(?: (\d+))?$/.exec(name);
+		const names = new Set();
+		for (const block of project.blocks) names.add(block.name);
+		for (let count = Number(number || 1) + 1; ; count++) {
+			const end = ' ' + count;
+			const copy = Array.from(first).slice(0, this.name_limit - end.length).join('') + end;
+			if (!names.has(copy)) return copy;
+		}
+	}
 
 	// A type that Parts.types and Packages.types have but do not list (see the header).
 	static #register(type, block) {
@@ -774,6 +826,7 @@ class Blocks {
 			rotation: 0,
 			terminals: terminals,
 			pins: names,
+			names_pins: true,
 			order: order,
 			box: [0, top, size.width, bottom],
 			caption: [1, -0.75],
@@ -789,7 +842,8 @@ class Blocks {
 			checks: (part, reading) => GateBlocks.runs(part) ? GateBlocks.checks(part, reading) : BehaviorBlocks.runs(part) ? BehaviorBlocks.checks(part, reading) : [],
 			limits: (part) => BehaviorBlocks.runs(part) ? BehaviorBlocks.limits(part) : [],
 			leads: () => this.#leads(pins, size),
-			symbol: () => this.#symbol(block, pins, size)
+			symbol: () => this.#symbol(block, pins, size),
+			room: () => [1, 0, size.width - 1, size.height]
 		};
 	}
 
@@ -814,7 +868,7 @@ class Blocks {
 		}
 		const pieces = [];
 		for (const [label, count] of counts) pieces.push(count + " × " + label);
-		lines.push(pieces.length ? "Inside: " + pieces.join(", ") + '.' : "It is empty: open it and draw a circuit, with a port for each pin.");
+		lines.push(pieces.length ? "Inside: " + pieces.join(", ") + '.' : "It is empty: zoom in on it and draw a circuit there, with a port for each pin.");
 		return lines;
 	}
 
@@ -978,26 +1032,6 @@ class Blocks {
 		return values;
 	}
 
-	// The instances along a path, the last of which may be a gate: { block, trail }, or null.
-	static #walk(project, path) {
-		let { parts } = this.project_of(project);
-		let rest = path;
-		let done = '';
-		const trail = [];
-		while (rest) {
-			let found = null;
-			for (const part of parts)
-				if ((this.is(part) || GateCells.has(part)) && (rest === part.id || rest.startsWith(part.id + '.')) && (!found || part.id.length > found.id.length)) found = part;
-			const block = !found ? null : this.is(found) ? this.of(project, found) : GateCells.block(found);
-			if (!block) return null;
-			done += (done ? '.' : '') + found.id;
-			trail.push({ path: done, part: found, block: block });
-			parts = block.parts;
-			rest = rest.slice(found.id.length + 1);
-		}
-		return trail.length ? { block: trail[trail.length - 1].block, trail: trail } : null;
-	}
-
 	/*
 		Lays a sheet's parts and wires in flat (see flatten), then, at each instance's place among the parts, those of its
 		definition. overrides: those that reach this sheet, by paths from the top. A definition inside itself, which no
@@ -1072,7 +1106,7 @@ class Blocks {
 
 	// What a project keeps of a definition (Circuit.js, the format), in the order in which a file is read: so not what only the library's has, its category and its words for the picker (Gates.js).
 	static #plain(block) {
-		const plain = { id: block.id, name: block.name, parts: block.parts, wires: block.wires, notes: block.notes, view: block.view };
+		const plain = { id: block.id, name: block.name, parts: block.parts, wires: block.wires, notes: block.notes };
 		for (const key of ["about", "source", "behavior", "vectors", "level", "package", "checks", "timing", "memories"])
 			if (block[key]) plain[key] = block[key];
 		return plain;
@@ -1084,7 +1118,7 @@ class Blocks {
 		// What was measured of it, and what tests it, is no content.
 		const content = (block, renamed) => JSON.stringify(this.#plain(block), (key, value) => {
 			if (key === "id" && value === block.id) return null;
-			if (key === "view" || this.#measured.includes(key)) return undefined;
+			if (this.#measured.includes(key)) return undefined;
 			if (key === "type" && this.id_of(value) !== null && renamed) return this.type_of(renamed.get(this.id_of(value)) || this.id_of(value));
 			return value;
 		});
@@ -1178,7 +1212,7 @@ class Blocks {
 		found; else by net labels.
 	*/
 	static #made(project, sheet, taken, cuts, wired) {
-		const block = { id: this.next_id(project), name: this.next_name(project), parts: JSON.parse(JSON.stringify(taken.parts)), wires: JSON.parse(JSON.stringify(taken.wires)), notes: JSON.parse(JSON.stringify(taken.notes)), view: null };
+		const block = { id: this.next_id(project), name: this.next_name(project), parts: JSON.parse(JSON.stringify(taken.parts)), wires: JSON.parse(JSON.stringify(taken.wires)), notes: JSON.parse(JSON.stringify(taken.notes)) };
 		const outer = { parts: taken.outer.parts.slice(), wires: JSON.parse(JSON.stringify(taken.outer.wires)), notes: taken.outer.notes };
 		const box = Clipboard.box({ parts: taken.parts, wires: taken.wires, probes: [], notes: [] });
 		// Where the nets outside will be met, which no wire on its way to another may touch.

@@ -316,12 +316,18 @@ class Wiring {
 	/*
 		The pins of parts are about to move, an instance's as its block changes (roadmap step 6.1; Blocks.refresh) or a gate's
 		as it gets more inputs (moved_pins): what goes with them, for apply_pins, which follows once the parts have their new
-		pins. pins: [{ part, index, from, to }], the pin's index among the part's terminals then, and the grid points where it
-		is and will be.
+		pins. pins: every pin of these parts, [{ part, was, index, from, to }]: its index among the part's terminals now and
+		then, and the grid points where it is and will be; index and to are null for one that goes.
 	*/
 	static plan_pins(document, pins) {
 		const terminals = new Map();
-		for (const pin of pins) terminals.set(Circuit.key(pin.from[0], pin.from[1]), pin);
+		// The name of each of them now, and then.
+		const names = new Map();
+		for (const pin of pins) {
+			const { part, was, index, from, to } = pin;
+			names.set(this.#name({ kind: "terminal", part: part.id, index: was }), to ? this.#name({ kind: "terminal", part: part.id, index: index }) : null);
+			if (to && (from[0] !== to[0] || from[1] !== to[1])) terminals.set(Circuit.key(from[0], from[1]), pin);
+		}
 		const moving = (point) => terminals.has(Circuit.key(point[0], point[1]));
 		const followers = [];
 		for (const wire of document.wires) {
@@ -338,24 +344,31 @@ class Wiring {
 			}
 		}
 		for (const entry of followers) changing.add(this.#name({ kind: "wire", id: entry.wire.id }));
-		return { terminals: terminals, followers: followers, contacts: this.#contacts(document, changing, new Set()), stubs: [], route: true };
+		// What touches a pin that goes keeps nothing there.
+		const contacts = [];
+		for (const contact of this.#contacts(document, changing, new Set())) {
+			const [a, b] = [names.has(contact.a) ? names.get(contact.a) : contact.a, names.has(contact.b) ? names.get(contact.b) : contact.b];
+			if (a && b) contacts.push({ a: a, b: b, point: contact.point });
+		}
+		return { terminals: terminals, followers: followers, contacts: contacts, stubs: [], route: true };
 	}
 
-	// The pins that new values of a part move, by their names, as plan_pins takes them: a gate's with another number of inputs (roadmap step 6.3).
+	// The pins of a part where new values of it move any, as plan_pins takes them, told apart by their names: a gate's with another number of inputs (roadmap step 6.3).
 	static moved_pins(part, values) {
-		const pins = [];
-		if (typeof Parts.types[part.type].terminals !== "function") return pins;
+		if (typeof Parts.types[part.type].terminals !== "function") return [];
 		const next = Object.assign({}, part, { values: Object.assign({}, part.values, values) });
 		const names = Parts.pin_names(next);
 		const places = Parts.terminals(next);
 		const before = Parts.pin_names(part);
-		for (const [index, from] of Parts.terminals(part).entries()) {
-			const place = names.indexOf(before[index]);
-			if (place < 0) continue;
-			const to = places[place];
-			if (from[0] !== to[0] || from[1] !== to[1]) pins.push({ part: part, index: place, from: from, to: to });
+		const pins = [];
+		let moves = false;
+		for (const [was, from] of Parts.terminals(part).entries()) {
+			const index = names.indexOf(before[was]);
+			const to = index < 0 ? null : places[index];
+			pins.push({ part: part, was: was, index: to ? index : null, from: from, to: to });
+			if (to && (from[0] !== to[0] || from[1] !== to[1])) moves = true;
 		}
-		return pins;
+		return moves ? pins : [];
 	}
 
 	// The wires follow the pins that plan_pins was told of, each along a path that joins nothing on its way, and what touched a pin directly gets a wire to it.

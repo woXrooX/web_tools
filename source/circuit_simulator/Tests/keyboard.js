@@ -232,7 +232,7 @@ function tests(lookup) {
 					const changes = [];
 					let closest = Infinity;
 					for (let frame = 0; frame < 600; frame++) {
-						arrows.look(compiled, [["s0", current(frame / 60)]], 1 / 60, settings);
+						arrows.look(new Map([[compiled, [["s0", current(frame / 60)]]]]), 1 / 60, settings);
 						const drawn = told(arrows.shown(compiled, true).get("s0").arrow);
 						const last = changes[changes.length - 1];
 						if (last && last[1] === drawn) continue;
@@ -269,10 +269,15 @@ function tests(lookup) {
 				const rectified = watched((time) => Math.max(0, sine(7.3)(time))).changes;
 				checks.push(same("A current that comes in pulses points one way, at its peak's size", rectified[rectified.length - 1][1], "on, 1.00"), check("It stays so", rectified.length <= 3, rectified.length, 3));
 				const [one, other] = [{}, {}];
-				arrows.look(one, [["s0", 5e-3], ["s1", 5e-3]], 1 / 60, settings);
-				arrows.look(other, [["s0", -5e-3]], 1 / 60, settings);
+				arrows.look(new Map([[one, [["s0", 5e-3], ["s1", 5e-3]]]]), 1 / 60, settings);
+				arrows.look(new Map([[other, [["s0", -5e-3]]]]), 1 / 60, settings);
 				checks.push(same("Of another circuit nothing is kept", arrows.shown(other, true).size, 1), same("What a circuit had before is gone", arrows.shown(one, true).size, 0));
 				checks.push(same("Paused, each is drawn as the numbers name it", arrows.shown(other, false).size, 0));
+				// A circuit and what is inside its blocks, which show at once.
+				const sheets = (current) => new Map([[one, [["s0", current]]], [other, [["s0", -current]]]]);
+				arrows.look(sheets(5e-3), 1 / 60, settings);
+				arrows.look(sheets(5e-3), 1 / 60, settings);
+				checks.push(same("Two sheets at once, each with its own", told(arrows.shown(one, true).get("s0").arrow) + "; " + told(arrows.shown(other, true).get("s0").arrow), "on, 1.00; back, 1.00"));
 				// With a duration there, however short, every change of style is a transition, and a canvas takes the size that it had before.
 				const [, less] = /@media \(prefers-reduced-motion: reduce\) \{\s*\* \{([^}]*)\}/.exec(file_system.readFileSync(path.join(__dirname, "../../../styles/core.css"), "utf8"));
 				checks.push(same("How long the site's transitions take there", /transition-duration:\s*(\S+)/.exec(less)[1], "0s"));

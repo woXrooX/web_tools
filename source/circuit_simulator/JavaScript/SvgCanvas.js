@@ -118,6 +118,8 @@ class SvgCanvas {
 	#rises = new Map();
 	#bounds = null;
 	#letters = null;
+	// How many backgrounds it has.
+	#backgrounds = 0;
 
 
 	/////////// APIs
@@ -325,13 +327,17 @@ class SvgCanvas {
 		this.#elements.push({ shape: shape, fill: this.#paint("fill", this.fillStyle), stroke: '', clip: this.#clip, text: SvgCanvas.#escape(text), family: family });
 	}
 
-	// The background of a view (Background.js), as it looks to a camera, { x, y, zoom }.
-	background(settings, camera) {
+	// The background of a view (Background.js), as it looks to a camera, { x, y, zoom }, and with area and alpha that of a plane in it.
+	background(settings, { x, y, zoom, area = null, alpha = 1 }) {
 		const number = SvgCanvas.#number;
 		const { width, height } = this.canvas;
-		// A pixel more on each side, so that rounding leaves no edge open.
-		const box = { x: (-1 - camera.x) / camera.zoom, y: (-1 - camera.y) / camera.zoom, w: (width + 2) / camera.zoom, h: (height + 2) / camera.zoom };
-		this.#elements.push({ markup: `<g transform="matrix(${number(camera.zoom, 5)} 0 0 ${number(camera.zoom, 5)} ${number(camera.x)} ${number(camera.y)})">${Background.svg(settings, box, camera.zoom)}</g>`, clip: null });
+		// All of it a pixel more on each side, so that rounding leaves no edge open.
+		const { left, top, right, bottom } = area || { left: -1, top: -1, right: width + 1, bottom: height + 1 };
+		const box = { x: (left - x) / zoom, y: (top - y) / zoom, w: (right - left) / zoom, h: (bottom - top) / zoom };
+		// Each one's dots are a pattern of its own.
+		const markup = Background.svg(settings, box, zoom).replaceAll("background_dots", this.#prefix + "background_dots" + (this.#backgrounds ? '_' + this.#backgrounds : ''));
+		this.#backgrounds++;
+		this.#elements.push({ markup: `<g transform="matrix(${number(zoom, 5)} 0 0 ${number(zoom, 5)} ${number(x)} ${number(y)})"${alpha < 1 ? ` opacity="${number(alpha, 3)}"` : ''}>${markup}</g>`, clip: null });
 	}
 
 	// ---- the outcome ----

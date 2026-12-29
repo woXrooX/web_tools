@@ -531,7 +531,7 @@ function tests(lookup) {
 				refused("A net of logic alone", logic, { node: -1, group: group }, "Only logic is on this net");
 				const adder = started(circuit.example("half_adder"));
 				const [block] = adder.compiled.instances.keys();
-				refused("A block of parts", adder, { part: block }, "Open it, and each of them can be explained");
+				refused("A block of parts", adder, { part: block }, "Zoom in on it, and each of them can be explained");
 				const logic_blocks = started(circuit.example("adders"));
 				const [ripple] = logic_blocks.compiled.instances.keys();
 				refused("A block of logic alone", logic_blocks, { part: ripple }, "all of it is simulated as logic");

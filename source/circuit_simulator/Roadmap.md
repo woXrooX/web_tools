@@ -365,7 +365,7 @@ Invisible on its own, but every later step is faster and safer because of it.
 | The tab Microcode or Program (step 7.3) | The text and its table, or its words | Footer | Footer | As the scope |
 | Build a computer in ⋯ (step 7.4) | The guided build, step by step | Left, beside the tools | Footer, with a tab | Its close button |
 | The tab Debugger, or the message that a breakpoint shows (step 7.5) | Steps, breakpoints, what everything has now, and the trace | Footer | Footer | As the scope |
-| The tab Levels (step 7.6) | What each part of the open sheet runs as | Footer | Footer | As the scope |
+| The tab Levels (step 7.6) | What each part of the circuit runs as, or of the block that one is in | Footer | Footer | As the scope |
 | The tab Script (step 9.2) | The circuit's script, and what it gives as it runs | Footer | Footer | As the scope |
 | Explain it, in the panel of a part, a wire or a probe (step 9.5) | How the solver finds what is selected: its law, its equations and each iteration | Footer, with a tab from then on | The same | As Measure it |
 | Guided labs in ⋯ or on the empty board, or a lab's own circuit as it opens (step 9.5) | The labs, how far each one came, and the lab of the open circuit, step by step | Left, beside the tools | Footer, with a tab | Its close button, or a circuit that is of no lab |
@@ -704,7 +704,7 @@ The protocol's levels (analog, switch, gate, block) become real here, each teste
 **Build**
 
 - Make a block from a selection. Its pins come from net labels or port parts, and an automatic symbol puts the pins on its sides by direction.
-- Open a block to edit it, with a breadcrumb back. Every instance updates. An instance can override parameters (a resistor's value, for example).
+- Zoom in on a block to see what is in it and edit it there, with the path to where one is (since 2026-12-28; before, a block opened on a sheet of its own, with a breadcrumb back). Every instance updates. An instance can override parameters (a resistor's value, for example).
 - A project (1.2) holds the top circuit and its block definitions. Copying a block to another project carries its definition along.
 - Probes and readings work inside instances (X1.R2).
 

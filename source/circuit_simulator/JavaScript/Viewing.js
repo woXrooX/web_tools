@@ -5,7 +5,7 @@
 	What it has: the circuit's name; Run, Reset, One clock and the time, whose surface sets the speed and the clock; the breadboard's view when the circuit has a breadboard; zoom, Fit, Voltages, Current, the scope when it has
 	probes and the sweep when one is set up; the status pill; and a link that opens the circuit in the tool, as a circuit of one's own.
 	What a press does, on both views (Editor.js, Builder.js): a switch or a logic input changes, a push button is pressed while it is held, and a potentiometer turns by its handle or its knob; a double tap on a block or a gate
-	opens what is inside; a wire, a part's end or a hole shows its net's voltage, and any other part its currents and its power, as with the measure tool; a tap on nothing takes them off. A drag moves the view.
+	goes in until all that is inside it shows; a wire, a part's end or a hole shows its net's voltage, and any other part its currents and its power, as with the measure tool; a tap on nothing takes them off. A drag moves the view.
 	In a frame, one finger and the wheel scroll the page around it, as over a map in a page, so that nobody is held up at the circuit: two fingers move and zoom it, and with Ctrl or ⌘ the wheel zooms. A finger that drags is told so.
 	The view keeps showing all of the circuit when the frame changes its size, until it is moved.
 	Its keys are those that run the circuit, move what is seen and operate it (roadmap step 9.7): Space, N, Shift + N, U, I, B, Shift + 1, + and −, the arrows, Escape; . and , which go from part to part and to the ends
@@ -54,7 +54,7 @@ class Viewing {
 		this.#controls = [views, zoom];
 		circuit.replaceWith(page.make("div", { class: "pill viewing_name" }, [name]));
 		tools.remove();
-		keys.textContent = "Full stop and comma go from part to part and to the ends of each, with Shift only from part to part. Enter works a switch, opens a block or measures, and L says what is there. The arrows move the view, or turn a potentiometer. Space runs and pauses, and F6 goes round the page.";
+		keys.textContent = "Full stop and comma go from part to part and to the ends of each, with Shift only from part to part. Enter works a switch, goes into a block or measures, and L says what is there. The arrows move the view, or turn a potentiometer. Space runs and pauses, and F6 goes round the page.";
 		this.#link = page.make('a', { class: "pill viewing_link", target: "_blank", rel: "noopener", "aria-label": "Open in the circuit simulator", "data-hint": "Open in the circuit simulator, as a circuit of your own" }, []);
 		this.#link.innerHTML = App.icon("open_link");
 		this.#link.append(page.make("span", { class: "label" }, ["Open in the simulator"]));

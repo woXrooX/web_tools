@@ -74,11 +74,11 @@
 	Gate-level parts (roadmap step 6.3, LogicParts.js) are types like any other, so they need no new version. Their value
 	supply is text, the name of the net that supplies them, and a net's name can be a bus's, several nets on one wire,
 	"D[7..0]" (Buses.js).
-	blocks: the block definitions, a list of { id, name, about, source, parts, wires, notes, view, package, memories, timing, behavior, vectors, checks, level } (roadmap step 6.1;
+	blocks: the block definitions, a list of { id, name, about, source, parts, wires, notes, package, memories, timing, behavior, vectors, checks, level } (roadmap step 6.1;
 	Blocks.js says what a block is and how its ports make its pins). id: text, unique; default B and the next free number.
 	name: text of 1 to Blocks.name_limit (40) characters on one line, default "Block" and a number. about, optional: what
-	it is for, its first line shown in the picker; source, optional: where its design comes from. parts, wires, notes and
-	view: as the circuit's own, but no part has a place. A port's values: direction ("input", the default, "output",
+	it is for, its first line shown in the picker; source, optional: where its design comes from. parts, wires and
+	notes: as the circuit's own, but no part has a place (a view, which one had when its sheet opened by itself, is left out). A port's values: direction ("input", the default, "output",
 	"both", "power" or "ground"), side ("auto", the default, "left", "right", "top" or "bottom") and slot, its place on
 	that side from 1, or 0 for the next free one, which read then gives it. A block that would contain itself is left
 	without that instance, with a note. timing, optional: the timing tables measured from the circuit in the block (roadmap
@@ -351,13 +351,13 @@ class Circuit {
 		{ id: "bias_script", name: "A script that picks a resistor", about: "How much current the transistor has at rest is set by R1, here 100 kΩ: 0.3 mA. The script that comes with the circuit, under Script at the bottom, finds the R1 for 1 mA, takes the nearest value that is sold, 51 kΩ, checks the current from 0 °C to 70 °C and the gain, draws the frequency response, and gives the circuit back with that R1.", build: () => Circuit.#bias_script_example() },
 		{ id: "two_views", name: "Schematic and breadboard", about: "One circuit in two views: a 9 V battery, a switch, 470 Ω and a red LED, as a schematic and on a BB400 breadboard. One netlist is behind both, so a part, a value or a tap on S1 in one is the same in the other: closed, D1 carries 16.3 mA. The dashed line on the breadboard is a connection that only the schematic has yet, from R1 to D1. Draw a jumper there with the Wire tool, and it goes; delete a jumper, and another shows. B switches between the views, or shows both on a wide screen.", build: () => Circuit.#two_views_example() },
 		{ id: "flasher", name: "555 flasher on a breadboard", about: "A TLC555 on a BB830 flashes a red LED about once a second: C1 charges through R1 and R2 to 2/3 of 5 V and empties through R2 to 1/3 (P2), and the output (P1) feeds D1 through R3, 9.4 mA while it is high. The resistors' bands are their values by IEC 60062: R1, 10 kΩ ±5 %, is brown, black, orange and gold. Select U1 and run: its panel puts its 0.988 Hz and 53.4 % beside what the datasheet's formulas give.", build: () => Circuit.#flasher_example() },
-		{ id: "blocks", name: "Blocks inside blocks", about: "A 500 Hz square wave through three stages, each one block, Stage, which holds another, Low-pass (1 kΩ and 100 nF), and a follower. In 100 µs, one time constant, P2 rises to 63.2 % of the 5 V, 3.16 V, and P3, behind two stages, to 26.4 %, 1.32 V. The third stage has a capacitor of its own, 220 nF, so P4 is slower. P5 is the current of a resistor two levels down, X3.X1.R1. Double-tap a stage to open it: what you change inside changes in all three.", build: () => Circuit.#blocks_example() },
+		{ id: "blocks", name: "Blocks inside blocks", about: "A 500 Hz square wave through three stages, each one block, Stage, which holds another, Low-pass (1 kΩ and 100 nF), and a follower. In 100 µs, one time constant, P2 rises to 63.2 % of the 5 V, 3.16 V, and P3, behind two stages, to 26.4 %, 1.32 V. The third stage has a capacitor of its own, 220 nF, so P4 is slower. P5 is the current of a resistor two levels down, X3.X1.R1. Zoom in on a stage, or double-tap it, and work on what is in it: what you change there changes in all three.", build: () => Circuit.#blocks_example() },
 		{ id: "half_adder", name: "Half adder of NAND gates", about: "Two switches, A and B, and five CMOS NAND gates, each a block of two BS250 and two BS170: twenty MOSFETs in all, every one simulated. The red LED is the sum, 9.4 mA through it while exactly one switch is closed; the green one is the carry, 6.0 mA while both are. Tap S1 and S2. Select a gate and press Measure it for what a datasheet says of one: X1's thresholds are 1.81 V and 1.83 V, and its delays into 50 pF 13.5 ns falling and 20.4 ns rising.", build: () => Circuit.#half_adder_example() },
 		{ id: "ring", name: "A ring of 513 gates", about: "While RUN is high, the NAND gate X1 and 512 inverters, 1,028 transistors in all, are a ring in which one edge runs round: an odd number of gates never comes to rest. It takes 15 ns a gate, each lamp changes as it passes, and 7.7 µs after it left X1 it is back (P3). Everywhere else nothing moves, so nothing is solved there: Quiet parts, under Simulation, is set to Left at rest. Tap the time: Statistics says that 4 to 5 % of the circuit is solved. Set Quiet parts to Solved too, and the same run is about eight times slower.", build: () => Circuit.#ring_example() },
 		{ id: "counter", name: "Four-bit counter", about: "Four JK flip-flops with J and K at 1, so that each toggles when the one before it falls: a clock of 2 Hz makes Q0 change at 1 Hz, Q1 at 0.5 Hz and so on. Their outputs are the bus Q[3..0], on a hexadecimal and a binary display. The change ripples from one to the next, so between 7 and 8 the bus is 6, 4 and 0, each for 18.4 ns, the delay of one 74HC flip-flop at 5 V: a circuit that reads it then reads a wrong number. Hold IN1 to clear it.", build: () => Circuit.#counter_example() },
 		{ id: "glitches", name: "Logic analyzer: glitches", about: "A ripple counter at 1 MHz. Its probes are all on logic, so the scope's place shows them as a timing diagram. U5 is high while all four bits are 0. A change ripples through the counter at 18.4 ns a bit, so on its way from 1 to 2, from 3 to 4 and from 7 to 8 the counter is at 0 for 18.4 ns, and U5 gives a pulse as long: a glitch, marked over its row. U6 takes U5's output when the clock rises, half a period after the counter's step, and has none. Tap P3's row, then Next glitch, to see one near; ‹ and › go from change to change.", build: () => Circuit.#glitches_example() },
 		{ id: "contention", name: "Two outputs on one wire", about: "U1 and U2, two tri-state buffers, drive BUS, each while its enable is 1. Tap IN4: now both do, U1 to 1 and U2 to 0, so BUS is X, and the tool says which two they are and that up to 66 mA flows from the one into the other, where a 74HC output may have 25 mA at the most. Tap IN2: now U2 is alone, and BUS is 0. Tap IN4 again: nobody drives it, and BUS is Z. On the right a clock lets U3 drive SHARED and, through the inverter U5, U4, so they take turns. But U5 takes 8.2 ns, and as long as that both drive whenever the clock rises: Statistics, under the time at the top, counts it.", build: () => Circuit.#contention_example() },
-		{ id: "adders", name: "Two adders race", about: "Two adders of 16 bits, each made of four blocks of four, add FFFF, 0 and a carry that comes and goes. On the left the carry ripples through every full adder, 16.4 ns a bit, so its carry out follows 262.4 ns after the carry in. On the right each block looks its carry ahead, and only passes it on: 65.6 ns. The timing diagram shows both sums on their way: the left one goes through FFFE, FFFC, FFF8 and so on, a wrong number for each bit. Double-tap a block to see its gates, and one in it to go on.", build: () => Circuit.#adders_example() },
+		{ id: "adders", name: "Two adders race", about: "Two adders of 16 bits, each made of four blocks of four, add FFFF, 0 and a carry that comes and goes. On the left the carry ripples through every full adder, 16.4 ns a bit, so its carry out follows 262.4 ns after the carry in. On the right each block looks its carry ahead, and only passes it on: 65.6 ns. The timing diagram shows both sums on their way: the left one goes through FFFE, FFFC, FFF8 and so on, a wrong number for each bit. Zoom in on a block, or double-tap it, to see what it is made of, down to the transistors of its gates.", build: () => Circuit.#adders_example() },
 		{ id: "clock", name: "Clock module and an adding machine", about: "The clock module X1 drives an accumulator: at each clock the register X3 takes the sum that the adder X2 makes of what it holds and 3. IN2 is 1 at first, which clears it: tap IN2, and it counts 3, 6, 9, C, F, 2 and on. RV1 sets the speed, 2 Hz here and from 0.7 to 480 Hz. Close S2, and the oscillator stops: then each press of S1 gives one clock, however its contact bounces. One clock, at the top, runs to the next clock and pauses after it (N); a tap on the time beside it says how fast the clock is, and runs any number of them.", build: () => Circuit.#clock_example() },
 		{ id: "chips", name: "74-series chips on a breadboard", about: "A TLC555 clocks a 74LS161A counter twice a second, and a 74LS245 bus driver lights the LEDs of its bits, the lowest on the right. The counter starts unknown, X, as a real one does: press S1 to clear it, and it counts. The chips run from their datasheets' function tables, times and currents, the timer from its circuit.", build: () => Circuit.#chips_example() },
 		{ id: "eeprom", name: "Digits in an EEPROM", about: "A 74LS161A counts, and its count is the address of a 28C16 EEPROM, whose words light the segments of a display: at address 3 is 4F, the 3. Select X2 and press Open it, under Memory: a hex grid shows its words, with a frame around the one that it reads. Type another over one, and the display follows.", build: () => Circuit.#eeprom_example() },
@@ -928,7 +928,7 @@ show(lab);
 		for (const item of Array.isArray(source.blocks) ? source.blocks : []) {
 			if (!item || typeof item !== "object" || Array.isArray(item)) continue;
 			const id = keep_id(item, document.blocks, Blocks.next_id(document));
-			const block = { id: id, name: Blocks.clean_name(item.name), parts: [], wires: [], notes: [], view: null };
+			const block = { id: id, name: Blocks.clean_name(item.name), parts: [], wires: [], notes: [] };
 			if (!block.name) {
 				block.name = Blocks.next_name(document);
 				unnamed_blocks.push(block.name);
@@ -955,7 +955,6 @@ show(lab);
 				if (checks) block.checks = checks;
 				else unchecked.push(block.name);
 			}
-			if (this.#is_view(item.view)) block.view = { x: item.view.x, y: item.view.y, zoom: item.view.zoom };
 			document.blocks.push(block);
 			sheets.push({ item: item, block: block });
 		}
@@ -1813,7 +1812,7 @@ show(lab);
 	}
 
 	/*
-		The maps of a gate's sheet where the gate runs as its cell (GateCells.js, roadmap step 7.6), or null. Nothing of it was laid out: here, when it is opened, its transistors get their
+		The maps of a gate's sheet where the gate runs as its cell (GateCells.js, roadmap step 7.6), or null. Nothing of it was laid out: here, when it is looked into, its transistors get their
 		copies and their pins' nets among those of the whole circuit, under the gate's path, and each net inside it a group of its own.
 	*/
 	static #gate_view(whole, path) {
@@ -1881,7 +1880,7 @@ show(lab);
 		const group_of = new Map();
 		for (const key of local.points.keys()) {
 			node_of.set(key, -1);
-			group_of.set(key, "idle:" + local.find(key));
+			group_of.set(key, "idle:" + path + ':' + local.find(key));
 		}
 		return Object.assign({}, whole, {
 			path: path, idle: true, node_of: node_of, group_of: group_of, part_nodes: new Map(), part_elements: new Map(), open_parts: [], segments: local.segments, components: this.#components(local.segments, this.#marker_links(local.terminals), local.terminals, node_of, new Map()),
@@ -3196,7 +3195,7 @@ show(lab);
 	static #with_block(document, id, name, about, parts, wires, notes) {
 		const sheet = this.#laid_out(parts, wires, [], notes);
 		Blocks.settle_ports(sheet.parts);
-		document.blocks.push({ id: id, name: name, parts: sheet.parts, wires: sheet.wires, notes: sheet.notes, view: null, about: about });
+		document.blocks.push({ id: id, name: name, parts: sheet.parts, wires: sheet.wires, notes: sheet.notes, about: about });
 		Blocks.bind(document.blocks);
 	}
 
@@ -3227,7 +3226,7 @@ show(lab);
 				["pulse_voltage", 2, 4, 1, { low: 0, high: 5, period: 2e-3, width: 1e-3, rise: 1e-6, fall: 1e-6, delay: 0 }], ["ground", 2, 8, 0],
 				["block:B2", 8, 2, 0], ["block:B2", 20, 2, 0], ["block:B2", 32, 2, 0], ["resistor", 46, 4, 1, { resistance: 10000 }], ["ground", 46, 8, 0]
 			], [[[2, 4], [8, 4]], [[16, 4], [20, 4]], [[28, 4], [32, 4]], [[40, 4], [46, 4]]], [[5, 4], [18, 4], [30, 4], [43, 4]], [
-				[2, 12, "Each box is a Stage: a low-pass and a follower. Double-tap one, or select it and press Open, to see inside it."],
+				[2, 12, "Each box is a Stage: a low-pass and a follower. Zoom in on one, or double-tap it, to see and change what is in it."],
 				[2, 14, "The third one's capacitor is its own, 220 nF: select X3 and look at Values inside."]
 			]);
 			drawn.parts[4].overrides = { "X1.C1.capacitance": 220e-9 };

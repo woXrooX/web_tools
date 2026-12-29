@@ -9,7 +9,7 @@
 	- behavior: what it runs from when it is placed (Behavior.js). Its logic is the datasheet's function table, its times are the
 	  typical and the maximum ones at 5 V, 25 °C and the datasheet's load, and its currents and voltages are those of its pins. Where a
 	  datasheet leaves a number out, a comment beside it says what stands there instead.
-	- its own circuit: the gates of the datasheet's logic diagram, where it has one, drawn on a sheet that can be opened. The check of
+	- its own circuit: the gates of the datasheet's logic diagram, where it has one, drawn inside it as in every block. The check of
 	  the behavior against them is in LevelChecks.js. A datasheet gives times from pin to pin only, so the gates share those out: the
 	  sheet's note says how, and the check how far they are off on the worst path. The gates are the gate-level parts (LogicParts.js),
 	  whose pins are 74HC's to a voltage.
@@ -930,7 +930,7 @@ class Chips {
 				id: chip.id, name: chip.name, about: chip.about, words: chip.words, source: chip.source, category: this.#categories[chip.family] || "chips", level: "behavior",
 				package: { pins: pins, rows: chip.rows },
 				behavior: "family " + chip.family + '\n' + this.#text(chip.logic) + '\n' + this.#text(chip.times), vectors: this.#text(chip.vectors),
-				parts: sheet.parts, wires: sheet.wires, notes: [], view: null
+				parts: sheet.parts, wires: sheet.wires, notes: []
 			};
 			const note = chip.draw ? chip.note : this.#undrawn;
 			if (note) block.notes.push({ id: "N1", x: 0, y: height + 4, text: note });

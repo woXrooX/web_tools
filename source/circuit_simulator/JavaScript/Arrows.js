@@ -26,45 +26,29 @@ class Arrows {
 	static #smallest = 0.4;
 	static #step = 0.05;
 
-	// The circuit that is looked at, as compiled (App.compiled).
-	static #compiled = null;
-	// Map(a current's key -> { arrow: what is drawn (of), age: seconds that it has stood, least, most: the current in that time, other: whether it did anything meanwhile but what is drawn }).
+	// What is looked at on each sheet that is drawn: Map(the sheet as compiled (App.compiled) -> Map(a current's key -> { arrow: what is drawn (of), age: seconds that it has stood, least, most: the current in that time, other: whether it did anything meanwhile but what is drawn })).
 	static #seen = new Map();
 
 
 	/////////// APIs
 
-	// Takes the currents of one frame, [[key, current]], elapsed seconds after the last one; settings: the circuit's. After an edit or a switch, which make another circuit of it, all are looked at anew.
-	static look(compiled, currents, elapsed, settings) {
-		if (compiled !== this.#compiled) {
-			this.#compiled = compiled;
-			this.#seen = new Map();
-		}
-		for (const [key, current] of currents) {
-			const now = this.of(current, current, settings);
-			const seen = this.#seen.get(key);
-			// The first may still be from before the switch, or from a circuit at its start, so the next change shows at once.
-			if (!seen) {
-				this.#seen.set(key, { arrow: now, age: Infinity, least: current, most: current, other: false });
-				continue;
-			}
-			seen.age += elapsed;
-			seen.least = Math.min(seen.least, current);
-			seen.most = Math.max(seen.most, current);
-			const differs = this.#differ(now, seen.arrow);
-			if (seen.age < this.#hold) {
-				seen.other = seen.other || differs;
-				continue;
-			}
-			// It has stood for long enough: all that the current did in that time, or, where that was nothing else, what it does now.
-			if (seen.other || differs) Object.assign(seen, { arrow: seen.other ? this.of(seen.least, seen.most, settings) : now, age: 0 });
-			Object.assign(seen, { least: current, most: current, other: false });
+	/*
+		Takes the currents of one frame, of each sheet that is drawn: Map(the sheet as compiled -> [[key, current]]), elapsed seconds after the last one; settings: the circuit's. A sheet that was not drawn then is looked at anew, and so is each after an edit or a switch, which make another
+		circuit of it.
+	*/
+	static look(sheets, elapsed, settings) {
+		const before = this.#seen;
+		this.#seen = new Map();
+		for (const [compiled, currents] of sheets) {
+			const all = before.get(compiled) || new Map();
+			this.#seen.set(compiled, all);
+			for (const [key, current] of currents) this.#take(all, key, current, elapsed, settings);
 		}
 	}
 
-	// What is drawn of a circuit, by the currents' keys, each entry with its arrow (of). For a circuit that stands still, or that was not looked at, it is empty, and each current is drawn as it is now.
+	// What is drawn of a sheet, by the currents' keys, each entry with its arrow (of). For a circuit that stands still, or a sheet that was not looked at, it is empty, and each current is drawn as it is now.
 	static shown(compiled, running) {
-		return running && compiled === this.#compiled ? this.#seen : new Map();
+		return (running && this.#seen.get(compiled)) || new Map();
 	}
 
 	// The arrowhead of a current that has been between least and most, { way: 1 for one above 0, -1 for one below, 0 for both ways; size: against the largest }, or null for none.
@@ -78,6 +62,28 @@ class Arrows {
 
 
 	/////////// Helpers
+
+	// Takes one current of a sheet, whose others are in all.
+	static #take(all, key, current, elapsed, settings) {
+		const now = this.of(current, current, settings);
+		const seen = all.get(key);
+		// The first may still be from before the switch, or from a circuit at its start, so the next change shows at once.
+		if (!seen) {
+			all.set(key, { arrow: now, age: Infinity, least: current, most: current, other: false });
+			return;
+		}
+		seen.age += elapsed;
+		seen.least = Math.min(seen.least, current);
+		seen.most = Math.max(seen.most, current);
+		const differs = this.#differ(now, seen.arrow);
+		if (seen.age < this.#hold) {
+			seen.other = seen.other || differs;
+			return;
+		}
+		// It has stood for long enough: all that the current did in that time, or, where that was nothing else, what it does now.
+		if (seen.other || differs) Object.assign(seen, { arrow: seen.other ? this.of(seen.least, seen.most, settings) : now, age: 0 });
+		Object.assign(seen, { least: current, most: current, other: false });
+	}
 
 	static #differ(one, other) {
 		if (!one || !other) return one !== other;

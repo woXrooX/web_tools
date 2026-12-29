@@ -52,7 +52,7 @@ class Narrator {
 
 	/*
 		page: say(kind, words, urgent), Announcer.js's; and functions that give what is there when something is said: sheet(), the open one; breadboard(), whether that is the view in use, both(), whether both show, and focused(), whether a board has the focus; selection(), its ids; rows(), the selected thing's live readings, { label, text, more (whether it is a detail) }; warnings(), its own; place(), where it
-		is; net(net, node), the name of a net and what it has, as at gives it; items(), the status pill's (App.#status_items); name(), the circuit's; trail(), the open block, or null; time(), the circuit's time; state(), whether it runs and how fast;
+		is; net(net, node), the name of a net and what it has, as at gives it; items(), the status pill's (App.#status_items); name(), the circuit's; trail(), the block that the sheet in use is of, or null; time(), the circuit's time; state(), whether it runs and how fast;
 		measured(), what the measure tool has pinned; placing(), the part that is being placed; typing(), whether a text of several lines, or a memory, is being typed; waits(), whether a change waits for the circuit to run.
 	*/
 	static start(page) {
@@ -69,7 +69,7 @@ class Narrator {
 		this.#page.say("cursor", () => text + '.' + (net || node ? ' ' + this.#page.net(net, node) + '.' : ''));
 	}
 
-	// Another circuit is open, or another sheet of it. first: whether the page has only just opened, when the screen reader reads the page itself.
+	// Another circuit is open, or another sheet of it in use. first: whether the page has only just opened, when the screen reader reads the page itself.
 	static opened(first = false) {
 		this.#look();
 		this.#awaits = false;

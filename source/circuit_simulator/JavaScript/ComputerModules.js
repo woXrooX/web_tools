@@ -648,7 +648,7 @@ class ComputerModules {
 		Blocks.settle_ports(sheet.parts);
 		const block = {
 			id: id, name: name, about: about, words: words, source: this.#source, category: "computer",
-			behavior: this.#text(behavior), vectors: this.#text(vectors), parts: sheet.parts, wires: sheet.wires, notes: [], view: null
+			behavior: this.#text(behavior), vectors: this.#text(vectors), parts: sheet.parts, wires: sheet.wires, notes: []
 		};
 		const contents = this.contents(id);
 		for (const part of sheet.parts)

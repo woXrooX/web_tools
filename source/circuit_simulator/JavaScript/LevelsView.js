@@ -62,7 +62,7 @@ class LevelsView {
 		this.#left = '';
 	}
 
-	// The same while it shows, or another sheet opened.
+	// The same while it shows, or another sheet is in use.
 	static refresh() {
 		if (!this.#elements) return;
 		this.#draw();
@@ -87,27 +87,29 @@ class LevelsView {
 
 	static #build() {
 		const page = this.#page;
-		const buttons = page.make("div", { class: "row levels_all", role: "group", "aria-label": "Set everything on this sheet" }, []);
+		const buttons = page.make("div", { class: "row levels_all", role: "group", "aria-labelledby": "levels_all_title" }, []);
 		for (const choice of this.#choices) buttons.append(page.button(choice.label, () => this.#set_all(choice), choice.title));
 		const about = page.info({ key: "levels.all", label: "the levels", text: "The same circuit can run with more or less detail, and each part of it by itself: the ALU as transistors, say, and the rest as gates. As switches, every gate is a circuit of BS170 and BS250, each of which conducts or not. A chip is then the gates in its datasheet's logic diagram, made of those: the same as the chip in what it does, but not the chip's own transistors. A memory chip has no gates drawn in it and stays at its behavior. What comes out is the same at every level; when it comes is not: the last column has the delay of each block that differs the most between as it is drawn and as switches, as its check found it." });
 		const times_about = page.info({ key: "levels.times", label: "these times", text: "The longest so far from an edge of the clock until everything that it set off had come to rest, after a rise and after a fall. A clock whose two halves are shorter lets the next edge come too early, and the computer goes wrong: the last column is the fastest clock, with halves of the same length, at which it still comes to rest between two edges. These are times of what ran, not a worst case: another program may take longer ways. Set other levels and run it again to compare. A change of anything but the levels or the clock's frequency begins the list anew." });
 		const status = page.make('p', { class: "sweep_status", role: "status" }, []);
 		const times = page.make("div", { class: "test_rows levels_times" }, []);
+		const title = page.make("h3", { class: "section_title", id: "levels_all_title" }, []);
 		const setup = page.make("div", { class: "sweep_setup" }, [
-			page.make("div", { class: "section_head" }, [page.make("h3", { class: "section_title" }, ["Set everything on this sheet"]), about.button]), about.box, buttons, status,
+			page.make("div", { class: "section_head" }, [title, about.button]), about.box, buttons, status,
 			page.make("div", { class: "section_head" }, [page.make("h3", { class: "section_title" }, ["At rest after a clock edge"]), times_about.button]), times_about.box, times
 		]);
 		const table = page.make("div", { class: "test_rows levels_table", tabindex: '0', role: "region", "aria-label": "What each part runs as" }, []);
 		const box = page.make("div", { class: "sweep_box levels_box" }, [setup, table]);
-		this.#elements = { box: box, status: status, times: times, table: table };
+		this.#elements = { box: box, title: title, status: status, times: times, table: table };
 	}
 
 	// One row for each instance and each gate of the open sheet.
 	static #draw() {
 		const { make } = this.#page;
-		const { table, status } = this.#elements;
+		const { title, table, status } = this.#elements;
 		const project = this.#page.project();
 		const sheet = this.#page.sheet();
+		title.textContent = "Set everything" + (sheet.path ? " in " + sheet.path : '');
 		const known = new Map();
 		const body = make("tbody", {}, []);
 		for (const part of sheet.fixed ? [] : sheet.parts)
@@ -121,7 +123,7 @@ class LevelsView {
 			for (const [text, look] of [["Part", ''], ["What it is", ''], ["Runs as", ''], ["Transistors", "number"], ["Stays at its behavior", ''], ["The delay that switches change most", '']]) head.append(make("th", { scope: "col", class: look }, [text]));
 			table.append(make("table", {}, [make("thead", {}, [head]), body]));
 		}
-		else table.append(make('p', { class: "sweep_status" }, [sheet.fixed ? "These are the transistors of one gate. Its level is in the panel of the gate." : "There is no block and no gate on this sheet, so nothing here has another level."]));
+		else table.append(make('p', { class: "sweep_status" }, [sheet.fixed ? "These are the transistors of one gate. Its level is in the panel of the gate." : "There is no block and no gate in here, so nothing has another level."]));
 		[table.scrollLeft, table.scrollTop] = [left, top];
 		if (focused !== null)
 			for (const select of table.querySelectorAll("select"))

@@ -285,7 +285,7 @@ class Spec {
 					wires: [{ id: "W1", points: [[4, 4], [6, 4]] }, { id: "W2", points: [[10, 4], [16, 4]] }]
 				}],
 				probes: [{ id: "P1", x: 20, y: 4 }, { id: "P2", x: 20, y: 12 }, { id: "P3", kind: "current", part: "X2.R1" }],
-				notes: [{ id: "N1", x: 4, y: 17, text: "X1 gives 5 V and X2, whose R2 is 3 kΩ, 7.5 V.\nDouble-tap X1 to open its block: a change there changes both." }],
+				notes: [{ id: "N1", x: 4, y: 17, text: "X1 gives 5 V and X2, whose R2 is 3 kΩ, 7.5 V.\nZoom in on X1, or double-tap it, for its circuit: a change there changes both." }],
 				settings: { rate: 0.001 }
 			}
 		},

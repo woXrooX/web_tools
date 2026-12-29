@@ -52,7 +52,7 @@ class Pictures {
 		if (shown) {
 			const { free } = shown;
 			const place = { view: { x: camera.view.x - free.left, y: camera.view.y - free.top, zoom: camera.view.zoom }, width: camera.width - free.left - free.right, height: camera.height - free.top - free.bottom };
-			Object.assign(drawn, { legend: true, free: { left: 0, top: 0, right: 0, bottom: 0 } });
+			Object.assign(drawn, { legend: true, free: { left: 0, top: 0, right: 0, bottom: 0 }, screen: { width: camera.width, height: camera.height } });
 			return { camera: camera, scene: drawn, look: look, place: place, width: Math.round(place.width), height: Math.round(place.height) };
 		}
 		// Drawn once at the origin for how far it reaches.

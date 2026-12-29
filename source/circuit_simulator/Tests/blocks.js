@@ -7,7 +7,7 @@
 	voltage at every instant, bit for bit.
 	- Making a block from a selection keeps every connection: random selections of every example, before and after.
 	- What a selection's cut nets become: names, directions, sides, and what is refused.
-	- Overrides, the names of nets, probes and readings inside an instance, and the currents into its pins.
+	- Overrides, the names of nets, probes and readings inside an instance, and the currents into its pins; and an instance that gets a block of its own.
 	- Pins that keep their places, and wires that follow the ones that move.
 	- Files: a round trip, what is repaired, and copying a block to another project with its definition.
 */
@@ -42,7 +42,7 @@ function tests(lookup) {
 	const port = (sheet, name, direction, x, y) => add(sheet, "port", x, y, { input: 2, output: 0, both: 0, power: 3, ground: 1 }[direction], { name: name, values: { direction: direction } });
 	// A definition in a project, drawn by draw(sheet), and its type.
 	const define = (project, id, name, draw) => {
-		const block = { id: id, name: name, parts: [], wires: [], notes: [], view: null };
+		const block = { id: id, name: name, parts: [], wires: [], notes: [] };
 		project.blocks.push(block);
 		draw(block);
 		blocks.settle_ports(block.parts);
@@ -554,6 +554,56 @@ function tests(lookup) {
 			}
 		},
 		{
+			id: "blocks_separate",
+			group: "Blocks",
+			title: "One instance gets a block of its own",
+			about: "In the example of three stages, each a block that holds another. X2 made separate: it is another block with the same parts, the netlist stays as it was, element for element, and an edit in X2 changes X2 alone, one in the first block the other two. X3.X1 made separate: the stage around it is one of two still, so that gets a block of its own first, and X3's own value for the capacitor stays. Where a block has one instance nothing changes, and the names count on.",
+			run: () => {
+				const checks = [];
+				const project = circuit.read(copy(circuit.example("blocks"))).document;
+				const elements = () => JSON.stringify(circuit.compile(project).netlist.elements);
+				const names = () => {
+					const list = [];
+					for (const id of ["X1", "X1.X1", "X2", "X2.X1", "X3", "X3.X1"]) {
+						const trail = blocks.trail(project, id);
+						list.push(id + ' ' + trail[trail.length - 1].block.name);
+					}
+					return list.join(", ");
+				};
+				const before = elements();
+				blocks.separate(project, "X2");
+				checks.push(same("Its new type is there at once", Boolean(parts.types[circuit.part(project, "X2").type]), true), same("X2 separate", names(), "X1 Stage, X1.X1 Low-pass, X2 Stage 2, X2.X1 Low-pass, X3 Stage, X3.X1 Low-pass"), same("The same netlist", elements() === before, true));
+				const values = (id) => {
+					const compiled = circuit.compile(project);
+					const list = [];
+					for (const part of compiled.whole.parts)
+						if (part.id.endsWith(id)) list.push(part.id + '=' + (part.values.resistance || part.values.capacitance));
+					return list.join(' ');
+				};
+				const op_amp_of = (path) => {
+					for (const part of blocks.parts_at(project, path))
+						if (part.id === "U1") return part;
+					return null;
+				};
+				checks.push(same("The op-amps of X1 and X3 are one part, X2's another", [op_amp_of("X1") === op_amp_of("X3"), op_amp_of("X1") === op_amp_of("X2")].join(), "true,false"));
+				blocks.separate(project, "X3.X1");
+				checks.push(same("X3.X1 separate", names(), "X1 Stage, X1.X1 Low-pass, X2 Stage 2, X2.X1 Low-pass, X3 Stage 3, X3.X1 Low-pass 2"), same("The same netlist again", elements() === before, true));
+				for (const part of blocks.parts_at(project, "X3.X1"))
+					if (part.id === "R1") part.values.resistance = 4700;
+				checks.push(same("R1 of X3.X1 alone is another", values(".X1.R1"), "X1.X1.R1=1000 X2.X1.R1=1000 X3.X1.R1=4700"), same("C1 of X3 is still its own", values(".X1.C1"), "X1.X1.C1=1e-7 X2.X1.C1=1e-7 X3.X1.C1=2.2e-7"));
+				const now = JSON.stringify(project);
+				blocks.separate(project, "X3");
+				blocks.separate(project, "X9");
+				checks.push(same("Of a block with one instance, and of none", JSON.stringify(project) === now, true));
+				const read = circuit.read(JSON.parse(now));
+				const kept = [];
+				for (const { name } of read.document.blocks) kept.push(name);
+				checks.push(same("Notes when it is read", read.notes.join(' ') || "none", "none"), same("Its blocks", kept.join(", "), "Low-pass, Stage, Stage 2, Stage 3, Low-pass 2"));
+				blocks.bind([]);
+				return checks;
+			}
+		},
+		{
 			id: "blocks_readings",
 			group: "Blocks",
 			title: "Probes and readings inside an instance",
@@ -713,6 +763,59 @@ function tests(lookup) {
 				sheet.parts = others;
 				blocks.refresh(board);
 				checks.push(same("Without any", rows(), "Power"));
+				return checks;
+			}
+		},
+		{
+			id: "blocks_pins_go",
+			group: "Blocks",
+			title: "Pins that go",
+			about: "Each port of six blocks of the library is taken away in turn, while every pin of an instance has a wire with a net label at its end, four ways round, or the label itself. The pins that stay may move, as the box gets smaller: each is on its own net then, and on no other's.",
+			run: () => {
+				const checks = [];
+				for (const name of ["CMOS NAND gate", "RTL NOR gate", "74LS00", "74LS138", "74LS161A", "74LS245"]) {
+					const library = blocks.library_named(name);
+					const wrong = [];
+					let tried = 0;
+					for (let gone = 0; ; gone++) {
+						let more = true;
+						for (const length of [6, 0]) {
+							const project = circuit.empty();
+							blocks.bind([]);
+							const type = blocks.import(project, library);
+							blocks.bind(project.blocks);
+							const instance = add(project, type, 40, 40, length ? gone % 4 : 0);
+							const pins = parts.types[type].pin_list;
+							more = gone < pins.length;
+							if (!more) break;
+							const named = new Map();
+							for (const [index, [x, y]] of parts.terminals(instance).entries()) {
+								const [dx, dy] = parts.outward(instance, index);
+								const end = [x + length * dx, y + length * dy];
+								if (length) wire(project, [x, y], end);
+								named.set(pins[index].port, 'N' + index);
+								join(project, 'N' + index, end);
+							}
+							const sheet = blocks.find(project, blocks.id_of(type));
+							const kept = [];
+							for (const part of sheet.parts)
+								if (part.id !== pins[gone].port) kept.push(part);
+							sheet.parts = kept;
+							blocks.refresh(project);
+							tried++;
+							const connections = circuit.connections(project);
+							const net = ([x, y]) => connections.find(circuit.key(x, y));
+							for (const [index, place] of parts.terminals(instance).entries()) {
+								const labels = [];
+								for (const part of project.parts)
+									if (part.type === "net_label" && net(parts.terminals(part)[0]) === net(place)) labels.push(part.name);
+								if (labels.join('+') !== named.get(parts.types[type].pin_list[index].port)) wrong.push(pins[gone].name + " gone: " + parts.types[type].pin_list[index].name + " on " + (labels.join('+') || "nothing"));
+							}
+						}
+						if (!more) break;
+					}
+					checks.push(same(name + ": pins on another net, of " + tried + " times", wrong.join(", ") || "none", "none"));
+				}
 				return checks;
 			}
 		},

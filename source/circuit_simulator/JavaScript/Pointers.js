@@ -8,9 +8,10 @@
 	  edits; and while a pen is down anywhere, a finger does nothing.
 	- mouse: left runs the tool, middle or space + drag pans, wheel pans, Ctrl + wheel zooms.
 	Safari on macOS reports a trackpad's pinch as gesture events, which zoom too.
+	Any of these stops a view that is on its way somewhere (Views.fly), and acts where it is then.
 
 	The owner: an object with action(), the press or drag in progress, { pointer_id, pointer_type, … }, or null; pans(event, point), whether a
-	press there pans; start(event, point), move(point), end(point) and cancel(), for the pointer of an action; hover(point), a mouse or
+	press there pans; start(event, point), move(point), end(point) and cancel(), for the pointer of an action; hover(point, pointer_type), a mouse or
 	a pen that moves with nothing pressed; leave(), when it has left the canvas; cursor(), the tool's cursor. Points are in pixels of the canvas.
 
 	In the page that only shows a circuit (Viewing.js) every press pans, but on what its owner says is held there (holds(pointer_type, point)),
@@ -74,12 +75,15 @@ class Pointers {
 		let gesture_zoom = null;
 		canvas.addEventListener("gesturestart", (event) => {
 			event.preventDefault();
-			if (navigator.maxTouchPoints === 0) gesture_zoom = camera.view.zoom;
+			Views.land();
+			if (navigator.maxTouchPoints === 0) gesture_zoom = 1;
 		});
 		canvas.addEventListener("gesturechange", (event) => {
 			event.preventDefault();
 			if (gesture_zoom === null) return;
-			camera.zoom_at(this.#local(event), gesture_zoom * event.scale / camera.view.zoom);
+			// By how much more than at the last one: the camera may be another sheet's by now (App.use_sheet).
+			camera.zoom_at(this.#local(event), event.scale / gesture_zoom);
+			gesture_zoom = event.scale;
 			App.view_changed();
 		});
 		canvas.addEventListener("gestureend", (event) => {
@@ -135,6 +139,7 @@ class Pointers {
 			Pointers.#pen_seen = true;
 			Pointers.#pens.add(event.pointerId);
 		}
+		Views.land();
 		App.activate(this.#camera);
 		// A press on the canvas gives it the focus, which ends typing in a field: the canvas's touches are prevented, so with a finger or the Pencil no mouse event would do so.
 		this.#canvas.focus({ preventScroll: true });
@@ -195,7 +200,7 @@ class Pointers {
 		}
 		const action = this.#owner.action();
 		if (action && action.pointer_id === event.pointerId) this.#owner.move(point);
-		else if (!action && event.pointerType !== "touch") this.#owner.hover(point);
+		else if (!action && event.pointerType !== "touch") this.#owner.hover(point, event.pointerType);
 	}
 
 	#release(event, cancelled) {
@@ -240,8 +245,10 @@ class Pointers {
 		const middle = this.#middle(touches);
 		const start = this.#gesture.view;
 		let zoom = start.zoom;
-		if (touches.length > 1 && this.#gesture.distance > 0)
-			zoom = Math.max(camera.min_zoom, Math.min(camera.max_zoom, start.zoom * Math.hypot(touches[0].x - touches[1].x, touches[0].y - touches[1].y) / this.#gesture.distance));
+		if (touches.length > 1 && this.#gesture.distance > 0) {
+			const [least, most] = camera.zoom_range(middle);
+			zoom = Math.max(least, Math.min(most, start.zoom * Math.hypot(touches[0].x - touches[1].x, touches[0].y - touches[1].y) / this.#gesture.distance));
+		}
 		const world_x = (this.#gesture.middle.x - start.x) / start.zoom;
 		const world_y = (this.#gesture.middle.y - start.y) / start.zoom;
 		camera.view = { zoom: zoom, x: middle.x - world_x * zoom, y: middle.y - world_y * zoom };
@@ -261,6 +268,7 @@ class Pointers {
 	#wheel(event) {
 		if (Viewing.passes(event)) return;
 		event.preventDefault();
+		Views.land();
 		const camera = this.#camera;
 		const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? camera.height : 1;
 		if (event.ctrlKey || event.metaKey) {

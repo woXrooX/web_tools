@@ -87,13 +87,22 @@
 	The logic analyzer (roadmap step 6.8, Analyzer.js) takes turns with the scope in its place: Traces and Logic in the head change
 	between them, while there are probes on nets of logic. It is fed with every change that a snapshot tells, not with samples.
 
+	What is inside (roadmap step 6.1; without layers since 2026-12-28, as the owner wants it). There is one board, and what a block or a gate is made of is always on it, in its box, so small that it
+	fits there (Insides.js). One of these sheets is in use (path): it is the one that the selection, the keys and the panels are about, and Board.view is its camera, from which those of all others follow
+	(Depth.js). A press takes the sheet that it is on into use at once (use_sheet), and a view that comes to rest the one that it shows (#settle); the board does not move for either. A double tap, Enter, the path over the
+	boards (#render_path), Escape and a jump to something out of sight go to a sheet (open_sheet, close_sheet), and the board moves there (Views.fly). What is asked about another sheet than the one in use, as what the
+	pointer is on, is asked as if that one were in use (within).
+	Every frame has a scene for each inside in sight (#sheet_scene), with its own readings, dots and touched net where it is simulated. Where tables or a text stand for what is drawn, that is dim, and Simulate, beside the
+	path, runs it from its drawing instead (#simulate). An edit changes every instance of a block: those in sight are lit, with what is selected in them, and "Make this one separate" gives one a block of its own (Blocks.separate).
+	The breadboard is the circuit's own, whichever sheet is in use.
+
 	Levels, behaviors and test vectors (roadmap steps 6.7 and 6.8): a block's panel has what it runs as, with Check levels
 	(#render_level), its behavior, a text that is set when the field is left (#render_behavior), and its test vectors, whose surface,
 	in the footer, has the table and what came out for each row (#open_test). A check and a run of vectors are jobs beside the
 	running circuit, one step after the other (Runner.run), and can be stopped. The vectors run again after an edit of the block; a
 	check of a block that was changed meanwhile is dropped, and says so. A gate, a latch and a flip-flop have a level of their own
-	(step 7.6): as switches one runs the transistors of its cell (GateCells.js), which its sheet shows, opened as a block's (open_sheet).
-	LevelsView.js, in the footer, sets the levels of everything on the open sheet at once and compares their delays.
+	(step 7.6): as switches one runs the transistors of its cell (GateCells.js), which are inside it.
+	LevelsView.js, in the footer, sets the levels of everything on the sheet in use at once and compares their delays.
 
 	Memories, microcode and programs (roadmap step 7.3): each has a surface in the footer, also opened from the panel of a part with a
 	memory, and a file of its own that draws it (MemoryView.js, MicrocodeView.js, ProgramView.js); the guided build of the reference
@@ -169,13 +178,13 @@ class App {
 
 	/////////// Variables
 
-	// The open circuit (Circuit.js); the path of the sheet that is open in it (roadmap step 6.1, Blocks.js), '' for the circuit itself or "X1.X2" for the block of X2 inside X1; and that sheet as a document (Blocks.sheet), which the editor changes and the views draw.
+	// The open circuit (Circuit.js); the path of the sheet in use (see "What is inside" above; Blocks.js), '' for the circuit itself or "X1.X2" for the block of X2 inside X1; and that sheet as a document (Blocks.sheet), which the editor changes.
 	static project = null;
 	static path = '';
 	static document = null;
 	// The open circuit's record in Store: { id, name, created, updated, opened, circuit }. Saving writes the project into circuit.
 	static record = null;
-	// The open circuit's netlist and its maps, as the open sheet has them (Circuit.compile, Circuit.at).
+	// The open circuit's netlist and its maps, as the sheet in use has them (Circuit.compile, Circuit.at).
 	static compiled = null;
 	// The latest snapshot of the present circuit (Simulation.js): { now, stats, voltages, measurements }, or null when nothing is solved.
 	static simulation = null;
@@ -191,8 +200,9 @@ class App {
 		line in SVG/SVGs.js first, unless the library has it, and then its name here.
 	*/
 	static #icons = {
-		// The way up from a block's sheet.
+		// The way out of a block, and a block of its own for one instance.
 		back: "arrow_left",
+		separate: "split",
 		select: "cursor",
 		hand: "hand",
 		wire: "cable",
@@ -250,7 +260,6 @@ class App {
 	};
 
 	static #elements = {};
-	static #phases = new Map();
 	static #last_frame = 0;
 	static #needs_draw = true;
 	static #save_timer = 0;
@@ -301,10 +310,28 @@ class App {
 	static #picker = { query: '', tiles: [], active: 0, tapped: null, details: false, elements: null };
 	// The type of the pointer pressed last ("mouse", "touch" or "pen"), for the picker's focus.
 	static #pointer_type = null;
-	// The wires and part ends of the net last shown (#net), kept while the compiled circuit and the net stay the same: { compiled, group, wires, pins }.
-	static #net_members = null;
-	// The junction dots and open ends the board draws (Circuit.junctions): { compiled, marks }, or, while something is dragged, { compiled: null, marks }, until the next change.
-	static #junctions = null;
+	/*
+		What there is of each sheet that is in use or was in sight lately, by its path (see "What is inside" above): { path, document, of, whole, live, phases, junctions, members, drawn, kept }. document: as the field above. live: what it reads, in the
+		results that it was found in (of), of the circuit as it was compiled then (whole). phases: how far the dots of each of its currents have moved. The others stay while nothing on it changes (#renew_sheets): junctions, the dots and open ends that
+		the board draws (Circuit.junctions), { compiled, marks }, compiled null while something is dragged; members, the wires and part ends of the net last shown (#net), { compiled, group, wires, pins }; drawn, its parts as they are drawn (#drawn),
+		{ compiled, document }; and kept, what Board.draw keeps.
+	*/
+	static #sheets = new Map();
+	// The one of these that is in use, or that some work is about (within).
+	static #sheet = null;
+	// What the latest snapshot says of the whole circuit (#read_snapshot), or null.
+	static #results = null;
+	// The paths of the sheets whose currents have moving dots, as last drawn.
+	static #moving = new Set();
+	// The most sheets of which something is kept.
+	static #most_sheets = 200;
+	/*
+		While the board moves (view_changed): since when, and when the sheet in the middle of it comes into use (#settle), both in performance.now() milliseconds, or null. How long it stands still before that, and how long it moves at most.
+	*/
+	static #moved = null;
+	static #rest = { still: 120, most: 400 };
+	// The sheets that were flown into, from the outermost, each with where the board was before: [{ path, from: { path, view, corner, shown } }], corner that of its canvas in the window. The way out of one goes back there (close_sheet).
+	static #ways_back = [];
 	// What is joined on the breadboard while the compiled circuit does not say (wiring), until the next change.
 	static #loose_wiring = null;
 	// The ratings of the breadboard that were passed since the last edit (roadmap step 5.3; Breadboard.overloads): Map(what it is -> { issue, value }), each at its worst.
@@ -313,7 +340,7 @@ class App {
 	static #logic_notes = new Map();
 	// The ratings the simulation watches, as text (Circuit.limits), so that it hears of them only when they change.
 	static #limits_text = '';
-	// What the path of the open sheet was drawn from, so that it is drawn again only when that changes (#render_path).
+	// What the path over the boards was drawn from, so that it is drawn again only when that changes (#render_path).
 	static #path_text = null;
 	// The in-page clipboard: a copy ready to paste (Clipboard.js), or null; and its text as the system clipboard has it.
 	static #clipboard = null;
@@ -360,7 +387,7 @@ class App {
 	static #reveal_pending = false;
 	// The status pill's text as last shown, so a change of its size lays the surfaces out again.
 	static #status_text = '';
-	// What the measure tool pins on the board (measure_at): a and b, each { point: a grid point, key: a point of its net that compile registers } or null, and parts, part ids.
+	// What the measure tool pins on the board (measure_at): a and b, each { path: its sheet's, point: a grid point there, key: a point of its net that compile registers } or null, and parts, [{ path, id }].
 	static #measure = { a: null, b: null, parts: [] };
 	// What the right place showed last: its surface, with the ids of the selection (refresh_panel).
 	static #panel_shows = null;
@@ -406,6 +433,8 @@ class App {
 	*/
 	static #debug = { plan: null, text: "null", id: 0, columns: [], print: '', look: null, trace: null, before: null, stopped: null };
 
+	// What gives one instance a block of its own (separate), in the path and in its panel.
+	static #separate_label = "Make this one separate";
 	// In CSS pixels, how far an arrow moves the view with the pan tool.
 	static #pan_step = 48;
 	/*
@@ -460,10 +489,13 @@ class App {
 		for (const id of ["board", "bench", "board_keys", "viewport", "view_switch", "bench_empty", "bench_empty_text", "bench_empty_button", "bench_empty_more", "scope_box", "scope_canvas", "analyzer_box", "analyzer_canvas", "tool_grid", "add_button", "run_button", "reset_button", "clock_button", "time_button", "time_text", "status_pill", "menu_button", "readout", "empty", "empty_example", "empty_labs", "undo_button", "redo_button", "top_bar", "over_boards", "side_bar", "footer_bar", "footer_edge", "footer_hide", "footer_minimize", "footer_maximize", "footer_tabs", "footer_show", "single_keys", "view_pill", "zoom_out", "zoom_in", "zoom_label", "fit_button", "voltages_button", "dots_button", "scope_button", "sweep_button", "sweep_box", "sweep_setup", "sweep_plot", "sweep_canvas", "sweep_legend", "sweep_readout", "sweep_facts", "file_input", "validation_dialog", "validation_body", "validation_run", "validation_close", "validation_summary", "format_dialog", "format_text", "format_copy", "format_download", "format_close", "format_status", "circuit_button", "circuit_name", "toast", "toast_message", "toast_action", "shortcuts_dialog", "shortcuts_close", "guide_dialog", "guide_close", "import_dialog", "import_close", "share_dialog", "paper", "share_close", "value_editor", "value_label", "value_input", "value_error", "action_bar", "action_rotate", "action_flip_x", "action_flip_y", "action_turn", "action_off", "action_copy", "action_delete", "hint", "place_left", "place_right", "place_bottom", "place_top_left", "place_top_right", "place_under_run", "sheet_path", "action_block", "action_open", "gate_box", "gate_setup", "gate_plot", "gate_canvas", "gate_legend", "gate_readout", "gate_results", "test_box", "test_text", "test_bar", "test_rows"])
 			this.#elements[id] = document.getElementById(id);
 		this.project = Circuit.empty();
-		this.document = Blocks.sheet(this.project, '');
+		this.#open_circuit();
 		this.#recent = this.#read_recent();
 		Board.start(this.#elements.board);
+		// Deeper than a circuit without blocks, where there is something to see.
+		Board.zoom_range = (point) => Depth.zooms(this.project, this.path, Board.view, point, [Camera.min_zoom, Camera.max_zoom]);
 		Bench.start(this.#elements.bench);
+		Views.jumps = this.#less_motion;
 		Views.start(this.#elements.viewport);
 		Scope.start(this.#elements.scope_canvas);
 		Analyzer.start(this.#elements.analyzer_canvas);
@@ -543,11 +575,12 @@ class App {
 		if (kind === "preview") {
 			this.#editing_preview = true;
 			this.#pace = null;
-			this.#junctions = null;
+			this.#renew_sheets(true);
 			this.request_draw();
 			return;
 		}
 		this.#editing_preview = false;
+		if (kind !== "unchanged" && kind !== "view") this.#renew_sheets(false);
 		if (kind === "unchanged") {
 			this.#update_chrome();
 			this.request_draw();
@@ -594,8 +627,10 @@ class App {
 		this.request_draw();
 	}
 
-	// A view moved or zoomed, or another one shows.
-	static view_changed() {
+	// A view moved or zoomed, or another one shows. Once it stands still, what it shows may be another sheet (#settle), but not where it went for the one in use (own).
+	static view_changed(own = false) {
+		const now = performance.now();
+		this.#moved = own ? null : { since: this.#moved ? this.#moved.since : now, until: now + this.#rest.still };
 		Views.store();
 		this.#schedule_save();
 		this.#update_chrome();
@@ -604,21 +639,18 @@ class App {
 
 	/*
 		Shows "schematic", "breadboard" or "both" of them side by side (roadmap step 5.1): a setting of the circuit, saved with it and no undo step.
-		The netlist is the same, so the simulation runs on.
+		The netlist is the same, so the simulation runs on. The breadboard is the circuit's own, so where it shows alone the circuit itself is in use.
 	*/
 	static show_view(shown) {
-		if (this.path && shown !== "schematic") {
-			this.#toast("A block is drawn on the schematic alone. Go up to the circuit to see its breadboard.");
-			return;
-		}
 		Footer.restore();
 		this.#close_value_editor(true);
+		if (shown === "breadboard") this.use_sheet('');
 		const before = Views.shown();
 		this.document.settings.shown = shown;
 		if (shown !== "both") Views.use(shown);
 		if (Editor.tool === "note" && shown === "breadboard") Editor.set_tool("select");
 		// A circuit with nothing on a breadboard has its wiring worked out only once one shows (Circuit.compile).
-		if (shown !== "schematic" && this.compiled && !this.compiled.bench) {
+		if (shown !== "schematic" && this.compiled && !this.compiled.whole.bench) {
 			this.compiled = Circuit.compile(this.project, this.path);
 			this.#update_live();
 		}
@@ -630,55 +662,127 @@ class App {
 	}
 
 	/*
-		Opens the sheet of an instance (roadmap step 6.1; Blocks.js), by its path, or the circuit itself for ''. The simulation
-		runs on, and what shows is that instance's: an edit there changes its block, and so every instance of it. select: the
-		ids to select there. Whether it is open.
+		Does some work as if another sheet were in use: what this class says of the one in use (path, document, compiled, live) is of that one as long as it goes on, with the board's view where that stands and nothing selected. So whatever can be
+		asked of the sheet in use can be asked of any: what is drawn of it, what the pointer is on there. The work changes nothing. Returns what it returns, or null where the path names no sheet. view: the board's there, where that is known.
 	*/
-	static open_sheet(path, select = []) {
-		if (path && !Blocks.at(this.project, path)) return false;
-		if (path !== this.path) {
-			this.#close_value_editor(true);
-			this.#leave_sheet();
-			Views.store();
-			this.#enter(path);
-			this.#update_live();
-			Views.open();
-			this.#schedule_save();
-			Focus.follow();
-			Narrator.opened();
+	static within(path, work, view = null) {
+		if (path === this.path) return work();
+		const sheet = this.#sheet_at(path);
+		const there = sheet ? view || Depth.view(this.project, this.path, Board.view, path) : null;
+		if (!there) return null;
+		const was = { sheet: this.#sheet, document: this.document, compiled: this.compiled, live: this.live, view: Board.view, selection: Editor.selection };
+		this.#take(sheet, there);
+		try {
+			return work();
 		}
-		if (Editor.tool !== "select" && select.length) Editor.set_tool("select");
-		Editor.select(select);
-		this.#render_status();
-		const whole = path && this.compiled && this.compiled.idle ? Levels.whole(this.project, path) : null;
-		// A gate that is one logic part shows how it is made of transistors; as switches it runs them (roadmap step 7.6).
-		const gate = whole && whole.id === path && this.document.fixed ? Blocks.trail(this.project, path).pop().part : null;
-		if (gate) this.#toast("These are its transistors. They do not run: " + whole.id + " runs " + whole.as + '.', "Run them", () => this.#set_level(gate, null, "switch"));
-		else if (whole) this.#toast("Nothing in here is simulated: " + whole.id + " runs " + whole.as + '.');
+		finally {
+			this.#sheet = was.sheet;
+			this.path = was.sheet.path;
+			this.document = was.document;
+			this.compiled = was.compiled;
+			this.live = was.live;
+			Board.view = was.view;
+			Editor.selection = was.selection;
+		}
+	}
+
+	// The path of the sheet that a point of the board is on (Depth.at), by the pointer's type.
+	static sheet_at(point, type) {
+		return Depth.at(this.project, this.path, Board.view, Board, point, type);
+	}
+
+	/*
+		Takes a sheet into use where the board is, as a press or the view has come to it: nothing moves, and nothing is selected there. Whether it was another one. panel: whether what is at the right follows at once; it need not where a press
+		goes on that ends in a selection.
+	*/
+	static use_sheet(path, panel = true) {
+		if (path === this.path || !Blocks.trail(this.project, path)) return false;
+		Views.land(true);
+		// What is unfinished ends on the sheet that it is on.
+		this.#close_value_editor(true);
+		Editor.leave_sheet();
+		this.#take(this.#sheet_at(path), Depth.view(this.project, this.path, Board.view, path));
+		Editor.pointed = path;
+		// The breadboard is the circuit's own.
+		if (path) Views.use("schematic");
+		Editor.point_again();
+		while (this.#ways_back.length && !Depth.holds(this.project, this.#ways_back[this.#ways_back.length - 1].path, path)) this.#ways_back.pop();
+		if (Surfaces.is_open("levels")) LevelsView.refresh();
+		if (panel) this.refresh_panel();
+		this.#update_chrome();
+		this.request_draw();
+		Narrator.opened();
 		return true;
 	}
 
-	// The sheet around the open one: Escape with nothing selected, and the path's first button. Its instance is selected there. Whether there is one.
+	/*
+		Goes to the sheet of an instance or of a gate (roadmap step 6.1; Blocks.js), by its path, or to the circuit itself for '': it comes into use, and the board moves until all of it shows (Views.fly), or until it shows what it did before the
+		sheet inside it was gone to (back). The simulation runs on, and what is there is that instance's: an edit there changes its block, and so every instance of it. select: the ids to select there. Whether there is such a sheet.
+	*/
+	static open_sheet(path, select = [], back = null) {
+		if (path && !Blocks.trail(this.project, path)) return false;
+		Views.land();
+		const from = { path: this.path, view: Object.assign({}, Board.view), corner: Board.corner, shown: Views.shown() };
+		// The inside of a block is on the schematic alone.
+		this.#show_alone("schematic");
+		this.use_sheet(path);
+		if (path !== from.path && Depth.holds(this.project, from.path, path)) this.#ways_back.push({ path: path, from: from });
+		if (Editor.tool !== "select" && select.length) Editor.set_tool("select");
+		Editor.select(select);
+		// The board goes where it is told, and not where the selection would have it.
+		this.#reveal_pending = false;
+		Views.fly(back);
+		return true;
+	}
+
+	// Out of the sheet in use into the one around it: Escape with nothing selected, and the path's first button. Its instance is selected there. Whether there is one.
 	static close_sheet() {
 		if (!this.path) return false;
 		const trail = Blocks.trail(this.project, this.path);
-		return this.open_sheet(Blocks.outside(this.project, this.path), trail ? [trail[trail.length - 1].part.id] : []);
+		const { part } = trail[trail.length - 1];
+		const outside = trail.length > 1 ? trail[trail.length - 2].path : '';
+		const last = this.#ways_back[this.#ways_back.length - 1];
+		const from = last && last.path === this.path && last.from.path === outside ? last.from : null;
+		// Where the board was before, by the window, as another pane may be open beside it now; but not where the instance is out of sight there, as it has been moved.
+		let back = from ? { x: from.view.x + from.corner.x - Board.corner.x, y: from.view.y + from.corner.y - Board.corner.y, zoom: from.view.zoom } : null;
+		if (back) {
+			const [x, y] = Parts.middle(part);
+			const square = Board.grid * back.zoom;
+			if (back.x + x * square < 0 || back.x + x * square > Board.width || back.y + y * square < 0 || back.y + y * square > Board.height) back = null;
+		}
+		this.open_sheet(outside, [part.id], back);
+		// It was gone to from the breadboard.
+		if (from && from.shown === "breadboard") {
+			Views.land(true);
+			this.#show_alone("breadboard");
+		}
+		return true;
 	}
 
-	// After undo or redo (Editor.js): the sheet the edit was made on shows, or the nearest one around it that there is.
-	static restored(path) {
-		let there = path;
-		while (there && !Blocks.at(this.project, there)) there = there.slice(0, Math.max(0, there.lastIndexOf('.')));
-		if (there === this.path && (!there || Blocks.at(this.project, there).id === this.document.block)) return;
-		// The sheet that was open may be gone, and with it its view.
-		if (!this.path || Blocks.find(this.project, this.document.block)) {
-			this.#leave_sheet();
-			Views.store();
+	/*
+		After undo or redo (Editor.js), before the circuit is compiled again: the sheet in use is of the circuit as it is now. It may be gone with the edit, or be another block's: then the circuit itself is in use, which is where it keeps that it is
+		(Views.store). Nothing is read for another sheet until then, as what was compiled may have blocks that are gone.
+	*/
+	static restored() {
+		const { block } = this.document;
+		this.#renew_sheets(false);
+		this.#sheet.document = null;
+		const sheet = this.#sheet_at(this.path);
+		if (sheet && sheet.document.block === block) {
+			this.document = sheet.document;
+			return;
 		}
-		this.#enter(there);
-		Views.open();
-		Focus.follow();
-		Narrator.opened();
+		this.#ways_back = [];
+		this.compiled = null;
+		this.live = null;
+		this.#take(this.#sheet_at(''), Views.kept("schematic"));
+	}
+
+	// And after it: the sheet that the edit was made on comes into use, or the nearest one around it that there is, and into view where it is not.
+	static return_to(path) {
+		let there = path;
+		while (there && !Blocks.trail(this.project, there)) there = there.slice(0, Math.max(0, there.lastIndexOf('.')));
+		this.#go_to(there);
 	}
 
 	// B: the next view, or both (Views.next).
@@ -695,6 +799,7 @@ class App {
 		}
 		Footer.restore();
 		this.#close_value_editor(true);
+		if (other === "breadboard") this.use_sheet('');
 		Views.use(other);
 		// Below 840 px, where there is room for one, it is the one that shows.
 		Views.layout();
@@ -706,6 +811,7 @@ class App {
 
 	// A press on a canvas takes its view into use (Pointers.js).
 	static activate(camera) {
+		if (camera === Bench) this.use_sheet('');
 		if (!Views.use(camera === Board ? "schematic" : "breadboard")) return;
 		this.#update_chrome();
 		this.request_draw();
@@ -716,9 +822,9 @@ class App {
 		anything is compiled, what the document as it is says, with the parts in the tray where they were.
 	*/
 	static wiring() {
-		const bench = this.compiled ? this.compiled.bench : null;
+		const bench = this.compiled ? this.compiled.whole.bench : null;
 		if (bench && !this.#editing_preview) return bench;
-		if (!this.#loose_wiring) this.#loose_wiring = Breadboard.wiring(this.document, Circuit.connections(this.document), bench);
+		if (!this.#loose_wiring) this.#loose_wiring = Breadboard.wiring(this.project, Circuit.connections(this.project), bench);
 		return this.#loose_wiring;
 	}
 
@@ -745,7 +851,7 @@ class App {
 		const add = this.#elements.add_button;
 		const placing = Editor.tool === "place";
 		// An empty circuit's card makes way for the first part, which may go where it is.
-		this.#elements.empty.hidden = Viewing.on || placing || Boolean(this.path) || !Views.shows("schematic") || this.document.parts.length > 0 || this.document.wires.length > 0;
+		this.#elements.empty.hidden = Viewing.on || placing || !Views.shows("schematic") || this.project.parts.length > 0 || this.project.wires.length > 0;
 		add.classList.toggle("on", placing);
 		add.dataset.hint = placing ? "Placing " + Parts.types[Editor.placing].label + " · Esc stops" : "Parts · /";
 		// The picker's tiles of the part being placed: the same type with the same values, and the same name when a result gives one.
@@ -817,7 +923,10 @@ class App {
 	// Shows a part, by its path when it is inside a block (roadmap step 6.1), a breadboard or a jumper: in the middle of the free area of each view that has it, at 100 % or closer, and selected.
 	static jump_to(name) {
 		const place = Blocks.locate(this.project, name);
-		if (!this.open_sheet(place ? place.path : '')) return;
+		const path = place ? place.path : '';
+		if (path) this.#show_alone("schematic");
+		Views.land();
+		this.use_sheet(path);
 		const id = place ? place.part.id : name;
 		let found = false;
 		for (const list of [this.document.parts, this.document.boards, this.document.jumpers])
@@ -828,13 +937,28 @@ class App {
 		Editor.select([id]);
 		Views.show_middle([id]);
 		this.#reveal_pending = false;
-		this.view_changed();
 	}
 
-	// Shows the whole circuit in the free area of each view that shows.
+	// The whole circuit in the free area of each view that shows.
 	static fit() {
+		this.use_sheet('');
 		for (const view of Views.names)
 			if (Views.shows(view)) Views.fit(view);
+		this.view_changed(true);
+	}
+
+	// Fit, and Shift + 1: all of the sheet in use, and once that shows, the whole circuit. The board goes there (Views.fly).
+	static press_fit() {
+		if (Views.shows("breadboard")) Views.fit("breadboard");
+		if (Views.shows("schematic")) {
+			if (this.path && Views.fitted()) {
+				Views.land();
+				this.use_sheet('');
+			}
+			this.#ways_back = [];
+			Views.fly();
+		}
+		this.view_changed(true);
 	}
 
 	// A part was placed: it becomes the newest of the recent parts.
@@ -850,8 +974,9 @@ class App {
 		}
 	}
 
+	// Where the pointer is on the sheet that it is on, in world coordinates of that one.
 	static hover_changed(world) {
-		this.#hover_world = world;
+		this.#hover_world = world ? { path: this.path, x: world.x, y: world.y } : null;
 	}
 
 	// A short message at the bottom of the page, such as why a turn was not made (Editor.turn_selection).
@@ -895,7 +1020,7 @@ class App {
 		if (!field || Editor.refused()) return;
 		// What shows inside an instance that gives this value its own is that one, set from outside (roadmap step 6.1).
 		if (this.#own_value(part, key)) {
-			this.#toast(this.path + " gives " + id + " its own " + Curves.lower(field.label) + ". Set it in " + this.path + "'s panel, one level up.");
+			this.#toast(this.path + " gives " + id + " its own " + Curves.lower(field.label) + ". Set it in " + this.path + "'s panel.");
 			return;
 		}
 		this.#close_value_editor(true);
@@ -1012,7 +1137,7 @@ class App {
 	*/
 	static measure_at(world) {
 		const found = Board.tapped_at(this.document, world);
-		if (!found) this.#measure = { a: null, b: null, parts: [] };
+		if (!found) this.#forget_measure();
 		else if (found.end) this.#measure_point(found.end.point, Circuit.key(found.end.point[0], found.end.point[1]));
 		else if (found.part) this.#toggle_measured(found.part);
 		else this.#measure_point(Wiring.point_on(found.wire.points, found.segment, Board.to_grid(world)), Circuit.key(found.wire.points[0][0], found.wire.points[0][1]));
@@ -1041,13 +1166,13 @@ class App {
 
 	// Whether the measure tool has pinned anything on the board.
 	static measuring() {
-		return Boolean(this.#measure.a || this.#measure.parts.length);
+		return this.#measure_lines() !== null;
 	}
 
 	// Clears every measurement.
 	static clear_measure() {
 		if (this.measuring()) Narrator.measured();
-		this.#measure = { a: null, b: null, parts: [] };
+		this.#forget_measure();
 		this.refresh_panel();
 		this.request_draw();
 	}
@@ -1217,7 +1342,7 @@ class App {
 		this.#schedule_save();
 	}
 
-	// Clears the board, notes and breadboards included; while a block is open, its sheet alone. Undo brings it back. Whether it did.
+	// Clears the board, notes and breadboards included; inside a block, what is in that alone. Undo brings it back. Whether it did.
 	static clear() {
 		if (Editor.refused()) return false;
 		Editor.remember();
@@ -1242,6 +1367,17 @@ class App {
 		this.project.blocks = kept;
 		if (Editor.tool === "place" && Editor.placing === Blocks.type_of(id)) Editor.set_tool("select");
 		this.changed("edit");
+	}
+
+	// Gives the instance at a path a block of its own (Blocks.separate), as it is, so that an edit of it changes no other: one undo step.
+	static separate(path) {
+		if (Editor.refused()) return;
+		Editor.remember();
+		Blocks.separate(this.project, path);
+		this.document = this.#sheet.document = Blocks.sheet(this.project, this.path);
+		this.changed("edit");
+		const trail = Blocks.trail(this.project, path);
+		this.#toast(path + " has a block of its own now, “" + trail[trail.length - 1].block.name + "”. The others stay as they are.");
 	}
 
 	/*
@@ -1289,6 +1425,7 @@ class App {
 			return;
 		}
 		const camera = Views.camera(Views.key_view());
+		Views.land();
 		camera.zoom_at(camera.at(at), factor);
 		this.view_changed();
 	}
@@ -1296,6 +1433,7 @@ class App {
 	// The arrows with the pan tool: the view in use goes that way over the circuit, and with Shift (wide) four times as far.
 	static pan_view([x, y], wide) {
 		const camera = Views.camera(Views.key_view());
+		Views.land();
 		const step = this.#pan_step * (wide ? 4 : 1);
 		camera.view.x -= x * step;
 		camera.view.y -= y * step;
@@ -1456,10 +1594,7 @@ class App {
 		const read = Circuit.read(record.circuit);
 		this.record = record;
 		this.project = read.document;
-		this.path = '';
-		this.document = Blocks.sheet(this.project, '');
-		// The old circuit's compile goes, so nothing reads it for this one (#rebuild compiles this one below); its parts are new ones.
-		this.compiled = null;
+		this.#open_circuit();
 		// A block of the circuit before is no type of this one.
 		if (Editor.tool === "place" && !Object.hasOwn(Parts.types, Editor.placing)) Editor.set_tool("select");
 		this.#loose_wiring = null;
@@ -1501,9 +1636,14 @@ class App {
 		Views.open();
 		// Notes are the schematic's.
 		if (Editor.tool === "note" && !Views.shows("schematic")) Editor.set_tool("select");
-		this.#measure = { a: null, b: null, parts: [] };
+		this.#forget_measure();
 		this.#show_name();
 		this.#rebuild();
+		// It may have been left as one looked into a block.
+		if (Views.shows("schematic") && Views.active === "schematic") {
+			const path = this.#looked_at();
+			this.#take(this.#sheet_at(path), Depth.view(this.project, '', Board.view, path));
+		}
 		if (Surfaces.is_open("sweep")) Surfaces.open("sweep", { behind: true });
 		if (Surfaces.is_open("guide")) GuideView.refresh();
 		this.refresh_panel();
@@ -1570,27 +1710,121 @@ class App {
 		return JSON.parse(JSON.stringify(this.project));
 	}
 
-	// What the open sheet leaves unfinished ends, as another one opens: a wire half drawn, what the pointer was on, and what is measured.
-	static #leave_sheet() {
-		Editor.out_of_sight();
-		Builder.out_of_sight();
+	// ---- the sheets ("What is inside" in Board.js; Depth.js) ----
+
+	// The project is another circuit: that is in use itself, and nothing is known of any sheet. The old circuit's compile goes, so nothing reads it for this one (#rebuild compiles this one); its parts are new ones.
+	static #open_circuit() {
+		Views.land();
+		this.#sheets = new Map();
+		this.#sheet = this.#sheet_at('');
+		this.path = '';
+		this.document = this.#sheet.document;
+		this.compiled = null;
+		this.#moved = null;
+		this.#ways_back = [];
+	}
+
+	// What there is of a sheet (#sheets), by its path; null where the path names none.
+	static #sheet_at(path) {
+		let sheet = this.#sheets.get(path);
+		if (!sheet) {
+			sheet = { path: path, document: null, of: null, whole: null, live: null, phases: new Map(), junctions: null, members: null, drawn: null, kept: {} };
+			this.#sheets.set(path, sheet);
+		}
+		if (!sheet.document) sheet.document = Blocks.sheet(this.project, path);
+		if (sheet.document) return sheet;
+		this.#sheets.delete(path);
+		return null;
+	}
+
+	// Has this class be about a sheet of #sheet_at (see within), whose view on the board is known.
+	static #take(sheet, view) {
+		// What the one before reads stays known.
+		if (this.live) Object.assign(this.#sheet, { of: this.#results, whole: this.compiled.whole, live: this.live });
+		const compiled = this.compiled ? Circuit.at(this.compiled, sheet.path) : null;
+		const live = this.#live_at(sheet);
+		this.#sheet = sheet;
+		this.path = sheet.path;
+		this.document = sheet.document;
+		this.compiled = compiled;
+		this.live = live;
+		Board.view = view;
 		Editor.selection = new Set();
-		this.#measure = { a: null, b: null, parts: [] };
 	}
 
-	// Takes the sheet at a path as the open one, its maps from the last compile (Circuit.at).
-	static #enter(path) {
-		this.path = path;
-		this.document = Blocks.sheet(this.project, path);
-		this.#loose_wiring = null;
-		this.#junctions = null;
-		this.#net_members = null;
-		this.#phases = new Map();
-		if (this.compiled) this.compiled = Circuit.at(this.compiled, path) || this.compiled;
-		if (Surfaces.is_open("levels")) LevelsView.refresh();
+	// Something changed: what was found for the sheets is found anew; dragged: in the middle of a drag, when it is only on the sheet in use, and on every other one of the same block.
+	static #renew_sheets(dragged) {
+		for (const sheet of this.#sheets.values()) {
+			if (dragged && sheet.document && sheet.document.block !== this.document.block) continue;
+			Object.assign(sheet, { junctions: null, members: null, drawn: null, kept: {} });
+			if (!dragged && sheet !== this.#sheet) sheet.document = null;
+		}
+		// While something is dragged the insides stand still in their boxes.
+		if (!dragged) Insides.forget();
 	}
 
-	// Whether the open instance, or one around it, gives a part's value its own (roadmap step 6.1; Blocks.js, overrides).
+	// Those that are out of sight are let go once there are many. drawn: the paths of the others.
+	static #drop_sheets(drawn) {
+		if (this.#sheets.size <= this.#most_sheets) return;
+		for (const [path, sheet] of this.#sheets)
+			if (!drawn.has(path) && sheet !== this.#sheet) this.#sheets.delete(path);
+	}
+
+	/*
+		The board stands still after it was moved or zoomed: the sheet that is looked at (Depth.looked_at) comes into use, so that the path, the keys and Fit are about what one sees. Not while something is unfinished on the one in use, and
+		not while what is selected there can be seen, or the keyboard's cursor: that is what is looked at then, unless it is the very block that one has gone into.
+	*/
+	static #settle() {
+		this.#moved = null;
+		if (Views.active === "breadboard" || !Views.shows("schematic") || this.#value_editing || Editor.drawing()) return;
+		const free = Views.free_area();
+		const path = this.#looked_at();
+		let stays = path === this.path;
+		const cursor = Editor.key_place();
+		const box = cursor || Views.box("schematic", Editor.selection);
+		if (!stays && box && box.right > free.left && box.left < Board.width - free.right && box.bottom > free.top && box.top < Board.height - free.bottom) {
+			const { zoom } = Board.view;
+			const place = Depth.place(this.project, this.path);
+			let into = false;
+			for (const id of cursor ? [] : Editor.selection) into = into || Depth.holds(this.project, Blocks.full(this.path, id), path);
+			stays = !into && (!place || Insides.sight(place, zoom, Board.width, Board.height) === 1) && zoom <= Camera.max_zoom;
+		}
+		if (stays) Editor.point_again();
+		else this.use_sheet(path);
+	}
+
+	static #looked_at() {
+		return Depth.looked_at(this.project, this.path, Board.view, Board, Views.free_area());
+	}
+
+	/*
+		Has a sheet in use and in sight, for what was changed or is wrong there: where it can be worked on as the board is, nothing moves but for what is selected next (Views.reveal); else the board goes there (open_sheet).
+	*/
+	static #go_to(path) {
+		Views.land(true);
+		const { path: outer } = Depth.around(this.project, this.path, Board.view, Board);
+		const view = Depth.view(this.project, this.path, Board.view, path);
+		const place = Depth.place(this.project, path);
+		let shows = Views.shows("schematic") && Depth.holds(this.project, outer, path) && view.zoom <= Camera.max_zoom && (!place || view.zoom >= Insides.hold(place, Board.width, Board.height));
+		if (shows && place) {
+			const { left, top, right, bottom } = this.within(path, () => {
+				const [near, far] = [Board.at([place.area.left, place.area.top]), Board.at([place.area.right, place.area.bottom])];
+				return { left: near.x, top: near.y, right: far.x, bottom: far.y };
+			});
+			shows = right > 0 && left < Board.width && bottom > 0 && top < Board.height;
+		}
+		if (path === this.path || shows || (!path && !Views.shows("schematic"))) this.use_sheet(path);
+		else this.open_sheet(path);
+	}
+
+	// One of the two views shows alone, or in a window that has room for one, in place of the other of both.
+	static #show_alone(view) {
+		if (Views.shows(view)) return;
+		if (this.document.settings.shown === "both") this.other_view();
+		else this.show_view(view);
+	}
+
+	// Whether the instance in use, or one around it, gives a part's value its own (roadmap step 6.1; Blocks.js, overrides).
 	static #own_value(part, key) {
 		const simulated = this.path && this.compiled ? this.compiled.simulated.get(part.id) : null;
 		return Boolean(simulated) && !Object.is(simulated.values[key], part.values[key]);
@@ -1752,7 +1986,7 @@ class App {
 		this.status = this.#status(this.compiled, Topology.check(this.compiled.netlist, { names: Circuit.node_texts(this.compiled.whole) }));
 		this.simulation = null;
 		this.live = null;
-		this.#phases = new Map();
+		for (const sheet of this.#sheets.values()) sheet.phases = new Map();
 		this.#request = null;
 		this.#loaded = null;
 		this.#pending_values = false;
@@ -1844,7 +2078,7 @@ class App {
 		const fresh = Damage.sync(compiled);
 		const simulation = this.simulation;
 		const loaded = this.#loaded;
-		const same_run = Boolean(simulation && simulation.now > 0 && !this.#loading && !this.status.failure && loaded && loaded.options === JSON.stringify(circuit.settings.options));
+		const same_run = Boolean(this.compiled && simulation && simulation.now > 0 && !this.#loading && !this.status.failure && loaded && loaded.options === JSON.stringify(circuit.settings.options));
 		const changes = same_run ? Engine.changes(this.compiled.netlist, compiled.netlist) : null;
 		if (changes === null) {
 			this.#rebuild(compiled);
@@ -2174,7 +2408,7 @@ class App {
 		return true;
 	}
 
-	// A part's I–V curve, from its panel (Panel.js, roadmap step 3.3): the curve tracer for it, in the sweep surface; inside a block, for the one of the instance that is open.
+	// A part's I–V curve, from its panel (Panel.js, roadmap step 3.3): the curve tracer for it, in the sweep surface; inside a block, for the one of the instance in use.
 	static #open_trace(chosen) {
 		const part = this.compiled && this.compiled.simulated.get(chosen.id);
 		if (!part) return;
@@ -2928,7 +3162,7 @@ class App {
 				if (Damage.text(full)) told.push("It is damaged: " + Damage.text(full));
 				for (const { message } of this.live ? this.live.issues.get(id) || [] : []) told.push(message);
 				for (const { elements, message } of this.#overloads.values())
-					if (elements.includes(id)) told.push(message);
+					if (elements.includes(full)) told.push(message);
 				return told;
 			},
 			place: () => {
@@ -2965,7 +3199,7 @@ class App {
 				const told = [];
 				for (const line of [lines.a, lines.b, lines.between])
 					if (line) told.push(line);
-				for (const { text } of lines.parts) told.push(text);
+				for (const { path, part, text } of lines.parts) told.push(Blocks.full(path, part.id) + "  " + text);
 				return told.join(", ") + '.';
 			},
 			placing: () => this.#placing_name(),
@@ -2979,7 +3213,7 @@ class App {
 	static #name_boards() {
 		for (const [canvas, breadboard] of [[this.#elements.board, false], [this.#elements.bench, true]]) {
 			if (canvas === document.activeElement) continue;
-			const name = Speech.view(this.document, breadboard);
+			const name = Speech.view(breadboard ? this.#sheet_at('').document : this.document, breadboard);
 			if (canvas.getAttribute("aria-label") !== name) canvas.setAttribute("aria-label", name);
 		}
 	}
@@ -2988,20 +3222,23 @@ class App {
 	static #listed(breadboard) {
 		if (!this.compiled || !Views.shows(breadboard ? "breadboard" : "schematic")) return [];
 		const net = ([x, y]) => this.#net_name(Circuit.key(x, y));
-		const items = [];
-		for (const { id } of breadboard ? Builder.listed() : Editor.listed()) items.push({ id: id, text: Speech.aloud(Speech.item(this.document, id, breadboard, net)) });
-		return items;
+		// The breadboard is the circuit's own.
+		return this.within(breadboard ? '' : this.path, () => {
+			const items = [];
+			for (const { id } of breadboard ? Builder.listed() : Editor.listed()) items.push({ id: id, text: Speech.aloud(Speech.item(this.document, id, breadboard, net)) });
+			return items;
+		});
 	}
 
 	/*
 		What these views have of the page (MemoryView.js, MicrocodeView.js, ProgramView.js, LevelsView.js): how it makes its elements; the project and the circuit's name; live(), the words of the memory they show, or null;
 		solved(), whether there is a circuit that runs, and started(), whether time has passed in it; watch(), after another memory was picked; write(keys, words, addresses), new words for a
 		memory, one undo step (#write_memory); remember() and noted(), before the first and after the last of the changes to the circuit's texts that are one undo step, with save() after each;
-		and reset(), to begin again and run. For the levels (LevelsView.js): sheet(), the one that is open; select(id), one thing on it; and edit(action), a change that is one undo step. For the debugger (DebuggerView.js): debug(), { look, columns, trace,
+		and reset(), to begin again and run. For the levels (LevelsView.js): sheet(), the one in use; select(id), one thing on it; and edit(action), a change that is one undo step. For the debugger (DebuggerView.js): debug(), { look, columns, trace,
 		stopped }, what #debug has with what the circuit has (Debugger.look), and { simulation, clock, running, goal, energy }, the latest snapshot or null, whether a clock is counted, whether time passes, the goal of a step on its
 		way, and energy(), what the circuit's energy is made of and what its chips draw now (Energy.sources, Energy.drawn); change_debug(change), other breakpoints or watched names; and step(goal), a clock or on to a goal. For the guided build (GuideView.js): open(name, circuit), as a new circuit; build(action), a change to the project that is one undo step, with everything in view after it; and
 		work(work, going), a generator of jobs (Levels.test) that runs where the simulation does, for as long as going(done, total) says so: what it returns, or null. For a script (ScriptView.js): trace_colors(), its plots' colours. For what
-		leaves the tool (ExportView.js, PrintView.js): picture_scene(view, readings) and block_scene(block, parts), what a picture shows of the open sheet and of a block's; state(), { live, running, now }, whether the open sheet has
+		leaves the tool (ExportView.js, PrintView.js): picture_scene(view, readings) and block_scene(block, parts), what a picture shows of the sheet in use and of a block's; state(), { live, running, now }, whether the sheet in use has
 		readings, whether time passes, and the circuit's time; copy(text, holder), to the clipboard; and download(blob, name), with export_name(what, kind). For explanations (ExplainView.js): solving(), { compiled, simulation, running, live }, what is solved now
 		and whether it runs; to_explain(), what the selection has to explain, or null (#to_explain); and explain(plan), what the solver noted for it (SolveNotes.explain). For the guided labs (LessonsView.js): circuit(), the id of the open one; open_circuit(id),
 		another one of this browser's, and whether it is there; put(document), another circuit in place of the open one, one undo step, with everything in view after it; and note_lab(lab), how far its lab came.
@@ -3018,9 +3255,9 @@ class App {
 			export_name: (what, kind) => this.#export_name(what, kind),
 			project: () => this.project,
 			name: () => this.record ? this.record.name : "Circuit",
-			picture_scene: (view, readings) => this.#picture_scene(view, readings),
+			picture_scene: (...given) => this.#picture_scene(...given),
 			block_scene: (block, parts) => this.#block_scene(block, parts),
-			state: () => ({ live: Boolean(this.live && !this.compiled.idle), running: this.running, now: this.simulation ? this.simulation.now : 0 }),
+			state: () => ({ live: Boolean(this.live), running: this.running, now: this.simulation ? this.simulation.now : 0 }),
 			sheet: () => this.document,
 			select: (id) => Editor.select([id]),
 			edit: (action) => {
@@ -3488,30 +3725,60 @@ class App {
 	}
 
 	/*
-		Every part's reading, its rating checks and the wire currents, from the latest snapshot: the readings and issues of the
-		open sheet, by its own ids (#sheet_readings). The breadboard's ratings are watched whatever sheet is open.
+		Every part's reading, its rating checks and the wire currents, from the latest snapshot (#read_snapshot), and what the sheet in use reads of it (#reads); the other sheets in sight are asked when they are drawn (#live_at). The breadboard's
+		ratings are watched whatever is in use.
 	*/
 	static #update_live() {
 		const simulation = this.simulation;
-		if (!simulation) {
-			this.live = null;
-			return;
-		}
+		this.#results = simulation ? this.#read_snapshot(simulation) : null;
+		this.live = this.#reads(this.compiled, this.document);
+		const { bench } = this.compiled.whole;
+		if (!simulation || !bench) return;
+		// The currents in the breadboard's leads and jumpers (roadmap step 5.1), and what they and the voltages ask of it.
+		const top = this.path ? this.#live_at(this.#sheet_at('')) : this.live;
+		top.bench_flows = Breadboard.flows(bench, top.readings, this.#results.measure);
+		if (this.project.boards.length) this.#note_overloads(Breadboard.overloads(this.project, bench, top.bench_flows, top.voltage));
+	}
+
+	/*
+		What a snapshot says of the whole circuit: { simulation, whole (the compiled circuit), measure, readings and issues, by the parts' paths, judging and count (#read_parts), voltage (a node's), signal (a group's bits, from the lowest, or null),
+		floating (the nodes that nothing holds), supplies }.
+	*/
+	static #read_snapshot(simulation) {
+		const { whole } = this.compiled;
 		const measurements = simulation.measurements;
 		const index_of = this.#element_index;
-		// What Parts.reading asks of a result: an element's voltage, current and power, by its id.
+		const judging = this.#to_judge(simulation);
+		const issues = judging ? new Map() : this.#judged.issues;
+		if (judging) this.#judged = { at: performance.now(), issues: issues };
+		// The value of a net of logic or a bus (roadmap step 6.3) by its group; null for any other net.
+		const signals = new Map();
+		const signal = (group) => {
+			if (!whole.signals.has(group)) return null;
+			if (!signals.has(group)) signals.set(group, Circuit.bit_values(whole.signals.get(group).bits, simulation));
+			return signals.get(group);
+		};
 		const results = {
+			simulation: simulation, whole: whole, readings: new Map(), issues: issues, judging: judging, count: 0, signal: signal,
+			// What Parts.reading asks of a result: an element's voltage, current and power, by its id.
 			measure: (id) => {
 				const index = index_of.get(id);
 				if (index === undefined) return null;
 				return { voltage: measurements[index * 3], current: measurements[index * 3 + 1], power: measurements[index * 3 + 2], second: measurements[measurements.length / 4 * 3 + index] };
-			}
+			},
+			voltage: (node) => node > 0 ? simulation.voltages[node] : 0,
+			floating: Circuit.floating_nodes(whole, simulation),
+			supplies: Circuit.supply_currents(whole, simulation)
 		};
-		const { whole } = this.compiled;
-		const readings = new Map();
-		const judging = this.#to_judge(simulation);
-		const issues = judging ? new Map() : this.#judged.issues;
-		for (const part of whole.parts) {
+		this.#read_parts(results);
+		return results;
+	}
+
+	// Goes on with the readings of a snapshot where it stopped: a gate's transistors come among the parts of the circuit once its sheet is asked for (Circuit.at).
+	static #read_parts(results) {
+		const { simulation, whole, readings, issues } = results;
+		for (; results.count < whole.parts.length; results.count++) {
+			const part = whole.parts[results.count];
 			const digital = Boolean(whole.logic) && whole.logic.pins.has(part.id);
 			const elements = whole.part_elements.get(part.id) || [];
 			if (!elements.length && !digital) continue;
@@ -3519,38 +3786,60 @@ class App {
 			for (const node of whole.part_nodes.get(part.id) || []) volts.push(node > 0 ? simulation.voltages[node] : 0);
 			const reading = Parts.reading(part, results, elements, volts, digital ? Circuit.logic_values(whole, part.id, simulation) : null);
 			readings.set(part.id, reading);
-			if (!judging) continue;
+			if (!results.judging) continue;
 			const found = Parts.checks(part, reading);
 			if (found.length) issues.set(part.id, found);
 		}
-		if (judging) this.#judged = { at: performance.now(), issues: issues };
-		const voltage = (node) => node > 0 ? simulation.voltages[node] : 0;
-		// The value of a net of logic or a bus (roadmap step 6.3), its bits' from the lowest, by its group; null for any other net.
-		const signals = new Map();
-		const signal = (group) => {
-			if (!whole.signals.has(group)) return null;
-			if (!signals.has(group)) signals.set(group, Circuit.bit_values(whole.signals.get(group).bits, simulation));
-			return signals.get(group);
+	}
+
+	/*
+		What a sheet reads in the latest snapshot, null before one: { readings, issues, flows, voltage, signal, floating, bench_flows }, the first two by the ids on it (#sheet_readings), flows the currents in its wires
+		(Circuit.flows), bench_flows null here. Each is worked out when it is first asked for: a sheet that is small on the board needs none but the voltages. compiled: its maps; document: the sheet.
+	*/
+	static #reads(compiled, document) {
+		const results = this.#results;
+		if (!results || !compiled) return null;
+		this.#read_parts(results);
+		const found = { sheet: null, flows: null };
+		const sheet = () => {
+			if (!found.sheet) found.sheet = this.#sheet_readings(compiled, document.parts, results);
+			return found.sheet;
 		};
-		const sheet = this.#sheet_readings(this.compiled, this.document.parts, readings, issues, voltage, signal);
-		// The currents in the breadboard's leads and jumpers (roadmap step 5.1), and what they and the voltages ask of it.
-		const bench = whole.bench;
-		const outside = this.path && bench ? this.#sheet_readings(Circuit.at(whole, ''), this.project.parts, readings, issues, voltage, signal) : sheet;
-		const bench_flows = bench ? Breadboard.flows(bench, outside.readings, results.measure) : null;
-		this.live = { readings: sheet.readings, issues: sheet.issues, flows: Circuit.flows(this.compiled, sheet.readings, Circuit.supply_currents(whole, simulation)), bench_flows: this.path ? null : bench_flows, voltage: voltage, signal: signal, floating: Circuit.floating_nodes(whole, simulation) };
-		if (bench && this.project.boards.length) this.#note_overloads(Breadboard.overloads(this.project, bench, bench_flows, voltage));
+		return {
+			voltage: results.voltage, signal: results.signal, floating: results.floating, bench_flows: null,
+			get readings() {
+				return sheet().readings;
+			},
+			get issues() {
+				return sheet().issues;
+			},
+			get flows() {
+				if (!found.flows) found.flows = Circuit.flows(compiled, sheet().readings, results.supplies);
+				return found.flows;
+			}
+		};
+	}
+
+	// The same for a sheet of #sheet_at: that of the one in use as it is, any other's once for each snapshot.
+	static #live_at(sheet) {
+		if (sheet === this.#sheet) return this.live;
+		if (!this.live) return null;
+		const compiled = Circuit.at(this.compiled, sheet.path);
+		if (sheet.of !== this.#results || sheet.whole !== this.compiled.whole) Object.assign(sheet, { of: this.#results, whole: this.compiled.whole, live: this.#reads(compiled, sheet.document) });
+		return sheet.live;
 	}
 
 	/*
 		The readings on a sheet (compiled: Circuit.at's; parts: what is on it), by the ids there (roadmap step 6.1): its parts', from those of every
-		simulated part by their paths; and its instances', { volts, terminals, power, texts }: each pin's voltage, the current into it,
+		simulated part by their paths (results: #read_snapshot's); and its instances', { volts, terminals, power, texts }: each pin's voltage, the current into it,
 		null where it is not determined, the power that the parts inside absorb together, and the value of each pin's net, as text, null where it is
-		none of logic (signal: that of a group; roadmap step 7.4). issues the same way, an instance with those of all that is inside it.
+		none of logic (roadmap step 7.4). issues the same way, an instance with those of all that is inside it.
 	*/
-	static #sheet_readings(compiled, parts, all, all_issues, voltage, signal) {
+	static #sheet_readings(compiled, parts, results) {
+		const { readings: all, issues: all_issues, voltage, signal } = results;
 		// Where no block's inside is simulated the parts have the ids of the circuit's own sheet, which those of a sheet that is not simulated (Circuit.at's idle) can have too.
 		if (!compiled.whole.flat) return compiled.idle ? { readings: new Map(), issues: new Map() } : { readings: all, issues: all_issues };
-		const { voltages, measurements } = this.simulation;
+		const { voltages, measurements } = results.simulation;
 		const readings = new Map();
 		const issues = new Map();
 		for (const [id, part] of compiled.simulated)
@@ -3624,10 +3913,19 @@ class App {
 			this.#advance_dots(elapsed);
 			this.#needs_draw = true;
 		}
+		// Who has the board go somewhere has taken the sheet there into use.
+		if (Views.step(time)) {
+			if (!Views.flying()) Editor.point_again();
+		}
+		else if (this.#moved && !this.#busy() && (time >= this.#moved.until || time >= this.#moved.since + this.#rest.most)) this.#settle();
 		// A selection is brought into the free area once nothing is being dragged (Views.reveal), with room for the action bar over it.
-		if (this.#reveal_pending && !this.#busy()) {
+		if (this.#reveal_pending && !this.#busy() && !Views.flying()) {
 			this.#reveal_pending = false;
-			if (Views.reveal(this.#elements.action_bar.offsetHeight || 44)) this.view_changed();
+			if (Views.reveal(this.#elements.action_bar.offsetHeight || 44)) {
+				// What is selected stays so.
+				this.view_changed(true);
+				Editor.point_again();
+			}
 		}
 		if (this.#needs_draw) {
 			this.#needs_draw = false;
@@ -3662,16 +3960,24 @@ class App {
 	}
 
 	/*
-		Current dots move |I| / current_scale grid squares, or holes, per wall-clock second, while running only. Where the device
+		Current dots move |I| / current_scale grid squares, or holes, per wall-clock second, while running only: on every sheet where they show (#moving). Where the device
 		asks for less motion nothing moves: arrowheads take the same currents (Arrows.js).
 	*/
 	static #advance_dots(elapsed) {
 		if (!this.live || !this.document.settings.dots) return;
+		const looked = new Map();
+		for (const path of this.#moving) this.within(path, () => looked.set(this.compiled, this.#advance_sheet(elapsed)));
+		if (this.#less_motion) Arrows.look(looked, elapsed, this.document.settings);
+	}
+
+	// Moves the dots of the sheet in use on, or where nothing moves gives what the arrowheads take, [[key, current]].
+	static #advance_sheet(elapsed) {
+		const { phases } = this.#sheet;
 		const scale = this.document.settings.current_scale;
 		const currents = [];
 		const take = (key, current) => {
 			if (this.#less_motion) currents.push([key, current]);
-			else this.#phases.set(key, ((this.#phases.get(key) || 0) + current / scale * elapsed) % 1);
+			else phases.set(key, ((phases.get(key) || 0) + current / scale * elapsed) % 1);
 		};
 		for (const [index, flow] of this.live.flows)
 			if (flow.determined) take('s' + index, flow.current);
@@ -3686,7 +3992,7 @@ class App {
 			for (let terminal = 0; terminal < reading.terminals.length; terminal++)
 				if (reading.terminals[terminal] !== null) take('p' + id + '/' + terminal, reading.terminals[terminal]);
 		}
-		if (this.#less_motion) Arrows.look(this.compiled, currents, elapsed, this.document.settings);
+		return currents;
 	}
 
 	static #trace_colors() {
@@ -3696,37 +4002,34 @@ class App {
 	// Draws each view that shows: the same circuit, readings, touched net and selection (Board.draw, Bench.draw).
 	static #draw() {
 		const editing = this.#editing_preview;
-		const scene = this.#scene(editing);
 		const net = editing ? null : this.#net();
-		if (!editing && this.live) this.#follow_shafts();
+		const measured = editing ? null : this.#measure_lines();
 		// On a phone which view shows stands at the lower left of the boards, and under it, while there is no footer to hold them, the view controls reach there too: the legend goes above them.
-		scene.legend_lift = 0;
+		let legend_lift = 0;
 		if (Surfaces.compact)
 			for (const element of [this.#elements.view_switch, Viewing.on || Footer.gone() ? this.#elements.view_pill : null])
-				if (element && element.offsetHeight) scene.legend_lift += element.offsetHeight + 8;
-		scene.selection = Editor.selection;
-		scene.hover = Editor.hover;
-		scene.still = Viewing.on;
-		if (Views.shows("schematic")) {
-			Board.draw(Object.assign(this.#scene_of("schematic", scene, editing), {
-				hover_value: Editor.hover_value,
-				editing_value: this.value_editing("schematic"),
-				net: net ? net.board : null,
-				preview: Editor.preview,
-				free: Views.free_area(),
-				legend: true
-			}));
-		}
+				if (element && element.offsetHeight) legend_lift += element.offsetHeight + 8;
+		this.#moving = new Set();
+		const drawn = new Set(['']);
+		if (Views.shows("schematic")) Board.draw(Object.assign(this.#board_scene(editing, net, measured, drawn), { free: Views.free_area(), legend: true, legend_lift: legend_lift }));
+		this.#drop_sheets(drawn);
+		// The breadboard is the circuit's own, whatever sheet is in use.
 		if (Views.shows("breadboard")) {
-			Bench.draw(Object.assign(this.#scene_of("breadboard", scene, editing), {
+			const selection = this.path ? new Set() : Editor.selection;
+			this.#moving.add('');
+			this.within('', () => Bench.draw(Object.assign(this.#with_between(this.#scene_of("breadboard", this.#scene(editing, measured), editing), measured), {
+				selection: selection,
+				hover: Editor.pointed ? null : Editor.hover,
+				still: Viewing.on,
 				hover_value: Builder.hover_value,
 				editing_value: this.value_editing("breadboard"),
 				net: net ? net.bench : null,
-				strip: this.#selected_strip(),
+				strip: this.#selected_strip(selection),
 				preview: Builder.preview,
 				free: Views.free_area(),
-				legend: !Views.shows("schematic")
-			}));
+				legend: !Views.shows("schematic"),
+				legend_lift: legend_lift
+			})));
 		}
 		if (Surfaces.shown("scope")) this.#draw_scope();
 		this.#place_value_editor();
@@ -3734,14 +4037,65 @@ class App {
 	}
 
 	/*
-		What a picture of a view shows (Pictures.js), as its draw takes it: the open sheet as it is now, without what is selected, under the pointer or being drawn. readings: whether with all that it reads now, or as a circuit that
-		does not run. Nothing in it changes when the circuit runs on.
+		What the schematic draws (Board.draw): the sheets that are in sight, each inside the one around it, from the one that all of the view is in (Depth.around). editing: as #scene has it; net: the touched one (#net), or null; measured: what is
+		measured (#measure_lines), or null. Each sheet's path goes into drawn.
 	*/
-	static #picture_scene(view, readings) {
-		const scene = this.#scene(false);
-		Object.assign(scene, { selection: new Set(), hover: null, still: true, phases: new Map(this.#phases), settings: Object.assign({}, scene.settings) });
+	static #board_scene(editing, net, measured, drawn) {
+		const { path, view, places } = Depth.around(this.project, this.path, Board.view, Board);
+		const shared = {
+			editing: editing, net: net, measured: measured, drawn: drawn,
+			// The sheet in use, with what is selected on it, which its block's other instances show too.
+			used: this.path, block: this.document.fixed ? null : this.document.block, selection: Editor.selection, editing_value: this.value_editing("schematic")
+		};
+		return Object.assign(this.#sheet_scene(path, view, shared), { around: places });
+	}
+
+	// One sheet of these, with those that are inside its parts, and theirs. view: the board's there. stands: where it is in the one around it (Insides.of), or null for the outermost.
+	static #sheet_scene(path, view, shared, stands = null) {
+		const { editing, net, measured, drawn, used, block, selection, editing_value } = shared;
+		drawn.add(path);
+		return this.within(path, () => {
+			const scene = this.#scene_of("schematic", this.#scene(editing, measured), editing);
+			const pointed = path === Editor.pointed;
+			const far = path !== '' && path !== used && view.zoom < Board.clear;
+			Object.assign(scene, {
+				selection: path === used ? selection : new Set(),
+				hover: pointed ? Editor.hover : null,
+				hover_value: pointed ? Editor.hover_value : null,
+				editing_value: path === used ? editing_value : null,
+				preview: pointed ? Editor.preview : {},
+				net: net ? this.#net_on_sheet(net) : null,
+				still: Viewing.on,
+				far: far,
+				idle: Boolean(this.compiled && this.compiled.idle),
+				insides: []
+			});
+			if (path) scene.kept = this.#sheet.kept;
+			if (stands) Object.assign(scene, { used: path === used, held: path === used || view.zoom >= Insides.hold(stands, Board.width, Board.height), twins: path !== used && selection.size && block !== null && this.document.block === block ? selection : null });
+			// Where the line between two measured points begins and ends may be on any of them.
+			else this.#with_between(scene, measured);
+			if (!far) this.#moving.add(path);
+			for (const { part, place, view: inner } of Depth.insides(this.document.parts, view, Board)) scene.insides.push({ part: part, place: place, scene: this.#sheet_scene(Blocks.full(path, part.id), inner, shared, place) });
+			return scene;
+		}, view);
+	}
+
+	/*
+		What a picture of a view shows (Pictures.js), as its draw takes it, without what is selected, under the pointer or being drawn: the sheet at a path as a whole, with the names of its blocks in their boxes; or, with seen, the schematic as it shows
+		now, with all that is in sight in it. readings: whether with all that it reads now, or as a circuit that does not run. Nothing in it changes when the circuit runs on.
+	*/
+	static #picture_scene(view, readings, path = '', seen = false) {
+		const measured = readings ? this.#measure_lines() : null;
+		if (seen && view === "schematic") return this.#still(this.#board_scene(false, null, measured, new Set()), readings);
+		return this.within(path, () => this.#still(this.#with_between(this.#scene_of(view, this.#scene(false, measured), !readings), measured), readings));
+	}
+
+	// A scene, and those of what is inside its parts, as a picture has it.
+	static #still(scene, readings) {
+		Object.assign(scene, { selection: new Set(), hover: null, hover_value: null, editing_value: null, preview: {}, still: true, phases: new Map(scene.phases), settings: Object.assign({}, scene.settings) });
 		if (!readings) Object.assign(scene, { live: null, highlight: null, damaged: new Map(), probe_values: null, measure: null, voltage_scale: null });
-		return this.#scene_of(view, scene, !readings);
+		for (const inside of scene.insides || []) this.#still(Object.assign(inside.scene, { used: false, twins: null }), readings);
+		return scene;
 	}
 
 	// The same of a definition's sheet and nothing that it reads. parts: its parts, as they are in one of its instances.
@@ -3750,8 +4104,8 @@ class App {
 		return Object.assign(this.#picture_scene("schematic", false), { document: document, compiled: null, junctions: Circuit.junctions(document, null), missing: null });
 	}
 
-	// What both views draw of the circuit as it is now. editing: whether something is being drawn or dragged, so that nothing is compiled.
-	static #scene(editing) {
+	// What both views draw of the sheet in use as it is now. editing: whether something is being drawn or dragged, so that nothing is compiled. measured: what is measured (#measure_lines), or null.
+	static #scene(editing, measured) {
 		// Parts and nodes named by a warning, then by an error: an error's colour wins where both name the same thing.
 		const highlight = { parts: new Map(), nodes: new Map() };
 		for (const [list, color] of [[this.status.warnings, "warn"], [this.status.errors, "danger"]]) {
@@ -3765,7 +4119,9 @@ class App {
 		}
 		// Junctions change only with the document: once per compile, and once per step of a drag.
 		const compiled = editing ? null : this.compiled;
-		if (!this.#junctions || this.#junctions.compiled !== compiled) this.#junctions = { compiled: compiled, marks: editing || compiled ? Circuit.junctions(this.document, compiled) : null };
+		const sheet = this.#sheet;
+		if (!sheet.junctions || sheet.junctions.compiled !== compiled) sheet.junctions = { compiled: compiled, marks: editing || compiled ? Circuit.junctions(this.document, compiled) : null };
+		if (!editing && this.live) this.#follow_shafts();
 		for (const name of Damage.left()) {
 			const id = this.compiled ? Circuit.on_sheet(this.compiled, name) : null;
 			if (id !== null) highlight.parts.set(id, "warn");
@@ -3781,45 +4137,48 @@ class App {
 			live: editing ? null : this.live,
 			highlight: editing ? null : highlight,
 			damaged: damaged,
-			phases: this.#phases,
+			phases: sheet.phases,
 			arrows: this.#less_motion ? Arrows.shown(this.compiled, this.running) : null,
 			settings: this.document.settings,
 			trace_colors: this.#trace_colors(),
 			probe_values: editing ? null : this.#probe_values(),
-			measure: editing ? null : this.#measure_scene(),
+			measure: this.#measure_scene(measured),
 			voltage_scale: this.document.settings.voltages ? this.#voltage_scale() : null
 		};
 	}
 
 	// A scene (#scene) with what one of the views has beside it. bare: whether without what the breadboard went past.
 	static #scene_of(view, scene, bare) {
-		if (view === "schematic") return Object.assign({}, scene, { junctions: this.#junctions.marks, missing: this.#drawn_missing() });
+		if (view === "schematic") return Object.assign({}, scene, { junctions: this.#sheet.junctions.marks, missing: this.#drawn_missing() });
 		const overloads = [];
 		if (!bare)
 			for (const issue of this.#overloads.values()) overloads.push(issue);
 		return Object.assign({}, scene, { wiring: this.wiring(), flows: scene.live ? scene.live.bench_flows : null, overloads: overloads });
 	}
 
-	// Where each motor's shaft on the open sheet is drawn (roadmap step 4.9; Shafts.js), in its reading: nowhere while the current dots are switched off, as that switch stops what moves, or where the device asks for less motion.
+	// Where each motor's shaft on the sheet in use is drawn (roadmap step 4.9; Shafts.js), in its reading: nowhere while the current dots are switched off, as that switch stops what moves, or where the device asks for less motion.
 	static #follow_shafts() {
 		const dots = this.document.settings.dots && !this.#less_motion;
 		for (const [id, reading] of this.live.readings)
 			if (reading.angle !== undefined) reading.view = dots ? Shafts.view(this.path + '/' + id, this.simulation.now, reading.angle * Math.PI / 180, this.running) : null;
 	}
 
-	// The open sheet as it is drawn: a part that the open instance gives values of its own shows them, as its readings are with them (roadmap step 6.1).
+	// The sheet in use as it is drawn: a part that its instance gives values of its own shows them, as its readings are with them (roadmap step 6.1).
 	static #drawn() {
-		const sheet = this.document;
-		if (!this.path || !this.compiled) return sheet;
+		const [sheet, { compiled }] = [this.#sheet, this];
+		const { document } = sheet;
+		if (!sheet.path || !compiled) return document;
+		if (sheet.drawn && sheet.drawn.compiled === compiled) return sheet.drawn.document;
 		let parts = null;
-		for (let index = 0; index < sheet.parts.length; index++) {
-			const part = sheet.parts[index];
-			const simulated = this.compiled.simulated.get(part.id);
+		for (let index = 0; index < document.parts.length; index++) {
+			const part = document.parts[index];
+			const simulated = compiled.simulated.get(part.id);
 			if (!simulated || simulated.type !== part.type || JSON.stringify(simulated.values) === JSON.stringify(part.values)) continue;
-			parts = parts || sheet.parts.slice();
+			parts = parts || document.parts.slice();
 			parts[index] = Object.assign({}, part, { values: simulated.values });
 		}
-		return parts ? Object.create(sheet, { parts: { value: parts } }) : sheet;
+		sheet.drawn = { compiled: compiled, document: parts ? Object.create(document, { parts: { value: parts } }) : document };
+		return sheet.drawn.document;
 	}
 
 	// The dashed lines of the schematic, the connections only the breadboard has (roadmap step 5.1), or null: with nothing on a breadboard there are none.
@@ -3829,40 +4188,42 @@ class App {
 	}
 
 	// The one strip of a breadboard that is selected, or null.
-	static #selected_strip() {
-		if (Editor.selection.size !== 1) return null;
-		const [id] = Editor.selection;
+	static #selected_strip(selection) {
+		if (selection.size !== 1) return null;
+		const [id] = selection;
 		return Breadboard.strip_holes(this.document, id).length ? id : null;
 	}
 
 	/*
 		The net a touch shows, in both views (roadmap steps 2.2 and 5.1): the one under the pointer, of either view, else the one selected
-		(Editor.net_touch, Builder.net_touch). Its label, with its name and voltage, is where it is touched. { board, bench }, what each view draws
-		(Board.draw's and Bench.draw's net), or null.
+		(Editor.net_touch, Builder.net_touch). Its label, with its name and voltage, is where it is touched, and it shows on every sheet that it reaches. { group,
+		dashed, text, path, at, bench }: path and at, the sheet and the grid point of its label on the schematic, at null where that has none; bench, what the breadboard draws (Bench.draw's net); or null.
 	*/
 	static #net() {
-		const compiled = this.compiled;
-		if (!compiled) return null;
+		if (!this.compiled) return null;
 		const drawn = Views.shows("schematic") ? Editor.net_touch() : null;
-		const placed = Views.shows("breadboard") && compiled.bench ? Builder.net_touch() : null;
+		const placed = Views.shows("breadboard") && this.compiled.whole.bench ? Builder.net_touch() : null;
 		const on_bench = Boolean(placed) && (!drawn || (placed.hovered && !drawn.hovered));
 		if (!on_bench && (!drawn || !drawn.point)) return null;
-		const key = on_bench ? null : Circuit.key(drawn.point[0], drawn.point[1]);
-		const group = on_bench ? compiled.bench.net(placed.node) : compiled.group_of.get(key);
-		if (group === undefined) return null;
-		const node = on_bench ? compiled.bench.node_of.get(placed.node) : compiled.node_of.get(key);
-		// A touched hole by its name; of a strip that nothing is on, only that.
-		const words = [];
-		if (on_bench && placed.name) words.push(placed.name);
-		if (node !== undefined || !words.length) words.push(this.#group_name(group, node) + this.#net_value(group, node));
-		const text = words.join("  ·  ");
-		// Every ground net is one, as the dashed lines have it.
-		const dashed = node === 0 ? "ground" : group;
-		const members = this.#net_on_board(group);
-		return {
-			board: { wires: members.wires, pins: members.pins, at: on_bench ? null : drawn.at, text: text, dashed: dashed },
-			bench: { group: group, dashed: dashed, strip: on_bench ? placed.strip : null, at: on_bench ? placed.at : null, text: text }
-		};
+		const path = on_bench ? '' : drawn.path;
+		return this.within(path, () => {
+			const { compiled } = this;
+			const key = on_bench ? null : Circuit.key(drawn.point[0], drawn.point[1]);
+			const group = on_bench ? compiled.bench.net(placed.node) : compiled.group_of.get(key);
+			if (group === undefined) return null;
+			const node = on_bench ? compiled.bench.node_of.get(placed.node) : compiled.node_of.get(key);
+			// A touched hole by its name; of a strip that nothing is on, only that.
+			const words = [];
+			if (on_bench && placed.name) words.push(placed.name);
+			if (node !== undefined || !words.length) words.push(this.#group_name(group, node) + this.#net_value(group, node));
+			const text = words.join("  ·  ");
+			// Every ground net is one, as the dashed lines have it.
+			const dashed = node === 0 ? "ground" : group;
+			return {
+				group: group, dashed: dashed, text: text, path: path, at: on_bench ? null : drawn.at,
+				bench: { group: group, dashed: dashed, strip: on_bench ? placed.strip : null, at: on_bench ? placed.at : null, text: text }
+			};
+		});
 	}
 
 	// What a net has, after its name in a label: a node's voltage, the value of a net of logic or a bus (roadmap step 6.3), or nothing.
@@ -3874,92 +4235,117 @@ class App {
 		return node >= 0 ? "  " + Units.readout(this.live.voltage(node), "volt", 4) : '';
 	}
 
-	// What of the schematic is on a net: { wires: Set of wire ids, pins: [[x, y]], the part ends on it }.
-	static #net_on_board(group) {
-		const compiled = this.compiled;
-		let members = this.#net_members;
-		if (!members || members.compiled !== compiled || members.group !== group) {
-			members = { compiled: compiled, group: group, wires: new Set(), pins: [] };
+	// What the sheet in use shows of a net (#net), as Board.draw takes it: the wires on it, by their ids, and the part ends, with its label where that is; null where nothing of it is there.
+	static #net_on_sheet({ group, dashed, text, path, at }) {
+		const [sheet, { compiled }] = [this.#sheet, this];
+		if (!sheet.members || sheet.members.compiled !== compiled || sheet.members.group !== group) {
+			sheet.members = { compiled: compiled, group: group, wires: new Set(), pins: [] };
 			for (const wire of this.document.wires)
-				if (compiled.group_of.get(Circuit.key(wire.points[0][0], wire.points[0][1])) === group) members.wires.add(wire.id);
+				if (compiled.group_of.get(Circuit.key(wire.points[0][0], wire.points[0][1])) === group) sheet.members.wires.add(wire.id);
 			for (const part of this.document.parts)
 				for (const point of Parts.terminals(part))
-					if (compiled.group_of.get(Circuit.key(point[0], point[1])) === group) members.pins.push(point);
-			this.#net_members = members;
+					if (compiled.group_of.get(Circuit.key(point[0], point[1])) === group) sheet.members.pins.push(point);
 		}
-		return members;
+		const { wires, pins } = sheet.members;
+		const here = path === this.path ? at : null;
+		return wires.size || pins.length || here || !this.path ? { wires: wires, pins: pins, at: here, text: text, dashed: dashed } : null;
 	}
 
 	/*
-		The measure tool's marks for the board (roadmap step 2.6; Board.draw's measure), or null when there are none:
-		{ marks: [{ point, label, text }], between: { a, b, text } or null, parts: [{ part, text }] }. Each text is the
-		measure section's (#measure_lines), read from the same live values as the panel's.
+		The measure tool's marks on the sheet in use, for the board (roadmap step 2.6; Board.draw's measure), or null when there are none:
+		{ marks: [{ point, label, text }], between: null, parts: [{ part, text }] }. Each text is the measure section's (measured: #measure_lines),
+		read from the same live values as the panel's. The line between two marks is drawn apart, as they may be on two sheets (#measure_between).
 	*/
-	static #measure_scene() {
-		const lines = this.#measure_lines();
-		if (!lines) return null;
-		const measure = this.#measure;
+	static #measure_scene(measured) {
+		if (!measured) return null;
 		const marks = [];
-		if (measure.a) marks.push({ point: measure.a.point, label: 'A', text: lines.a });
-		if (measure.b) marks.push({ point: measure.b.point, label: 'B', text: lines.b });
-		const between = measure.a && measure.b ? { a: measure.a.point, b: measure.b.point, text: lines.between } : null;
-		return { marks: marks, between: between, parts: lines.parts };
+		for (const [label, mark, text] of [['A', this.#measure.a, measured.a], ['B', this.#measure.b, measured.b]])
+			if (text !== null && mark.path === this.path) marks.push({ point: mark.point, label: label, text: text });
+		const parts = [];
+		for (const { path, part, text } of measured.parts)
+			if (path === this.path) parts.push({ part: part, text: part.id + "  " + text });
+		return marks.length || parts.length ? { marks: marks, between: null, parts: parts } : null;
+	}
+
+	// The line between the measure tool's two marks, { a, b, text }, each end in squares of the sheet in use, on whatever sheet it is; or null.
+	static #measure_between(measured) {
+		if (!measured || measured.between === null) return null;
+		const ends = [];
+		for (const { path, point } of [this.#measure.a, this.#measure.b]) ends.push(path === this.path ? point : this.#point_here(path, point));
+		return { a: ends[0], b: ends[1], text: measured.between };
+	}
+
+	// A point of another sheet, in its squares, in those of the sheet in use.
+	static #point_here(path, point) {
+		const [from, to] = [Depth.view(this.project, this.path, Board.view, path), Board.view];
+		const place = [];
+		for (const [index, axis] of ['x', 'y'].entries()) place.push((from[axis] + point[index] * Board.grid * from.zoom - to[axis]) / (Board.grid * to.zoom));
+		return place;
+	}
+
+	// A scene of the sheet in use with that line, where there is one.
+	static #with_between(scene, measured) {
+		const between = this.#measure_between(measured);
+		if (between) scene.measure = Object.assign({ marks: [], parts: [] }, scene.measure, { between: between });
+		return scene;
 	}
 
 	/*
 		What the measure tool pins, as text (see the header): a and b, "A 4.995 V" with the net's voltage to ground as a
-		net's panel shows it; between, "A − B 2.497 V"; parts, [{ part, text }], each with the part's currents and power
+		net's panel shows it; between, "A − B 2.497 V"; parts, [{ path, part, text }], each part's currents and power
 		as its panel shows them (Circuit.live_rows, measured). null when nothing is pinned. A net with no simulated part
 		reads "not connected", and with no simulation every value reads '–'.
 	*/
 	static #measure_lines() {
-		const measure = this.#measure;
-		const parts = measure.parts.map((id) => this.document.parts.find((part) => part.id === id)).filter(Boolean);
-		if (!measure.a && !parts.length) return null;
-		const node = (mark) => this.compiled ? this.compiled.node_of.get(mark.key) : undefined;
-		const voltage = (mark) => {
-			const found = node(mark);
-			if (found === undefined || found < 0) return null;
-			return this.live ? this.live.voltage(found) : NaN;
-		};
-		// A net of logic has a value and no voltage (roadmap step 6.3).
-		const signal = (mark) => this.live && this.compiled ? this.live.signal(this.compiled.group_of.get(mark.key)) : null;
-		const text = (mark) => {
-			const bits = signal(mark);
-			if (bits) return Buses.format(bits);
-			const value = voltage(mark);
-			return value === null ? "not connected" : Units.readout(value, "volt", 4);
-		};
-		const lines = { a: null, b: null, between: null, parts: [] };
-		if (measure.a) lines.a = "A " + text(measure.a);
-		if (measure.b) {
-			lines.b = "B " + text(measure.b);
-			const a = voltage(measure.a);
-			const b = voltage(measure.b);
-			lines.between = "A − B " + (signal(measure.a) || signal(measure.b) ? "has no voltage" : a === null || b === null ? "not connected" : Units.readout(a - b, "volt", 4));
+		const [a, b] = [this.#read_mark(this.#measure.a), this.#read_mark(this.#measure.b)];
+		const parts = [];
+		for (const { path, id } of this.#measure.parts) {
+			const item = this.within(path, () => {
+				const part = Circuit.part(this.document, id);
+				if (!part) return null;
+				const reading = this.live ? this.live.readings.get(id) : null;
+				const values = [];
+				for (const row of Circuit.live_rows(this.compiled, part))
+					if (row.measured) values.push(row.label + ' ' + (reading ? Parts.live_text(row, reading) : '–'));
+				return { path: path, part: part, text: values.join(", ") };
+			});
+			if (item) parts.push(item);
 		}
-		for (const part of parts) {
-			const reading = this.live ? this.live.readings.get(part.id) : null;
-			const values = [];
-			for (const row of Circuit.live_rows(this.compiled, part))
-				if (row.measured) values.push(row.label + ' ' + (reading ? Parts.live_text(row, reading) : '–'));
-			lines.parts.push({ part: part, text: part.id + "  " + values.join(", ") });
-		}
+		if (!a && !b && !parts.length) return null;
+		const lines = { a: a ? "A " + a.text : null, b: b ? "B " + b.text : null, between: null, parts: parts };
+		if (a && b) lines.between = "A − B " + (a.logic || b.logic ? "has no voltage" : a.voltage === null || b.voltage === null ? "not connected" : Units.readout(a.voltage - b.voltage, "volt", 4));
 		return lines;
 	}
 
-	// Pins a part's currents and power, or takes them off.
-	static #toggle_measured(part) {
-		const parts = this.#measure.parts;
-		const at = parts.indexOf(part.id);
-		if (at < 0) parts.push(part.id);
-		else parts.splice(at, 1);
+	// What one of its marks reads: { text, voltage, logic }: voltage is null where no simulated part is on its net, and NaN before a snapshot; logic, whether that is a net of logic, which has a value and no voltage (roadmap step 6.3). null without a mark, or where its sheet is gone.
+	static #read_mark(mark) {
+		if (!mark) return null;
+		return this.within(mark.path, () => {
+			const node = this.compiled ? this.compiled.node_of.get(mark.key) : undefined;
+			const bits = this.live ? this.live.signal(this.compiled.group_of.get(mark.key)) : null;
+			const voltage = node === undefined || node < 0 ? null : this.live ? this.live.voltage(node) : NaN;
+			return { text: bits ? Buses.format(bits) : voltage === null ? "not connected" : Units.readout(voltage, "volt", 4), voltage: voltage, logic: Boolean(bits) };
+		});
 	}
 
-	// A mark of the measure tool at a grid point of a net (key: a point of the net that compile registers): A, then B; a third starts again; a tap on a mark removes it.
+	static #forget_measure() {
+		this.#measure = { a: null, b: null, parts: [] };
+	}
+
+	// Pins the currents and power of a part on the sheet in use, or takes them off.
+	static #toggle_measured(part) {
+		const kept = [];
+		for (const item of this.#measure.parts)
+			if (item.path !== this.path || item.id !== part.id) kept.push(item);
+		if (kept.length === this.#measure.parts.length) kept.push({ path: this.path, id: part.id });
+		this.#measure.parts = kept;
+	}
+
+	// A mark of the measure tool at a grid point of a net on the sheet in use (key: a point of the net that compile registers): A, then B; a third starts again; a tap on a mark removes it.
 	static #measure_point(point, key) {
 		const measure = this.#measure;
-		const on = (mark) => mark && mark.point[0] === point[0] && mark.point[1] === point[1];
+		const mark = { path: this.path, point: point.slice(), key: key };
+		const on = (other) => other && other.path === this.path && other.point[0] === point[0] && other.point[1] === point[1];
 		if (on(measure.b)) {
 			measure.b = null;
 		}
@@ -3968,10 +4354,10 @@ class App {
 			measure.b = null;
 		}
 		else if (measure.a && !measure.b) {
-			measure.b = { point: point.slice(), key: key };
+			measure.b = mark;
 		}
 		else {
-			measure.a = { point: point.slice(), key: key };
+			measure.a = mark;
 			measure.b = null;
 		}
 	}
@@ -4070,17 +4456,22 @@ class App {
 		const hint = Editor.drawing_hint() || Builder.hint();
 		if (hint) parts.push(hint);
 		else if (Editor.tool === "place") parts.push(this.#placing_text());
-		if (this.#hover_world && this.compiled && this.live) {
-			const grid = Board.to_grid(this.#hover_world);
-			const near = Math.hypot(grid[0] * Board.grid - this.#hover_world.x, grid[1] * Board.grid - this.#hover_world.y) < 8 / Board.view.zoom;
-			const key = Circuit.key(grid[0], grid[1]);
-			const node = near ? this.compiled.node_of.get(key) : undefined;
-			const group = this.compiled.group_of.get(key);
-			const names = Circuit.name_text(this.compiled.names.get(group));
-			const value = node === undefined ? '' : this.#net_value(group, node).trim();
-			if (value) parts.push("pointer: " + (names ? names + ", " : '') + value);
-		}
+		const at = this.#hover_world;
+		const value = at && this.compiled && this.live ? this.within(at.path, () => this.#value_at(at)) : null;
+		if (value) parts.push("pointer: " + value);
 		LiveText.set(this.#elements.readout, parts.join("  ·  "));
+	}
+
+	// What the net at a world point of the sheet in use has, after its names; '' off every net.
+	static #value_at(world) {
+		const grid = Board.to_grid(world);
+		if (Math.hypot(grid[0] * Board.grid - world.x, grid[1] * Board.grid - world.y) >= 8 / Board.view.zoom) return '';
+		const key = Circuit.key(grid[0], grid[1]);
+		const node = this.compiled.node_of.get(key);
+		const group = this.compiled.group_of.get(key);
+		const names = Circuit.name_text(this.compiled.names.get(group));
+		const value = node === undefined ? '' : this.#net_value(group, node).trim();
+		return value && names ? names + ", " + value : value;
 	}
 
 	/*
@@ -4161,8 +4552,8 @@ class App {
 	}
 
 	/*
-		Where the open sheet is (roadmap step 6.1), under the circuit's name while a block is open: a way back up, the circuit, then
-		each instance on the way with its block, each a button but the last, which says how many instances an edit changes. The last may be a gate, whose sheet only shows (step 7.6).
+		Where the sheet in use is (roadmap step 6.1), over the boards while that is a block's or a gate's, which follows what one looks at (#settle): a way out of it, the circuit, then each instance on the way with its block, each a button that
+		goes there but the last, which says how many instances an edit changes, with a button that gives this one a block of its own. The last may be a gate, whose sheet only shows (step 7.6).
 		After it, whether what is on the sheet is not simulated, or runs as switches because of an instance around it or itself.
 	*/
 	static #render_path() {
@@ -4174,43 +4565,95 @@ class App {
 		const steps = [];
 		for (const step of trail) steps.push([step.path, step.block.name]);
 		const idle = Boolean(last && this.compiled && this.compiled.idle);
+		const whole = idle ? Levels.whole(this.project, this.path) : null;
 		const switched = last && !idle ? Levels.switched(this.project, this.path) : null;
 		const bare = Viewing.on && !this.project.boards.length;
-		const text = JSON.stringify([this.record ? this.record.name : '', steps, count, idle, switched, bare]);
+		const text = JSON.stringify([this.record ? this.record.name : '', steps, count, idle, whole, switched, bare]);
 		if (text === this.#path_text) return;
 		this.#path_text = text;
 		bar.replaceChildren();
 		bar.hidden = !last;
-		// No breadboard for a block: the view switch comes back with the circuit. None either for a circuit that is only shown and has none.
-		this.#elements.view_switch.hidden = Boolean(last) || bare;
+		// None for a circuit that is only shown and has no breadboard.
+		this.#elements.view_switch.hidden = bare;
 		if (last) {
-			const up = this.#make("button", { type: "button", class: "icon", "aria-label": "Up one level", "data-hint": "Up one level · Esc" }, []);
-			up.innerHTML = this.#svg("back");
-			up.addEventListener("click", () => this.close_sheet());
-			bar.append(up);
-			const step = (label, path) => {
-				const button = this.#button(label, () => this.open_sheet(path));
+			const out = this.#make("button", { type: "button", class: "icon", "aria-label": "Out of " + last.part.id, "data-hint": "Out of " + last.part.id + " · Esc" }, []);
+			out.innerHTML = this.#svg("back");
+			out.addEventListener("click", () => this.close_sheet());
+			bar.append(out);
+			// Those around: where there is no room for all of it, without their blocks' names (#fit_path).
+			const step = (path, name, block) => {
+				const button = this.#button(name, () => this.open_sheet(path));
+				if (block) button.append(this.#make("span", { class: "of_block" }, ["  ·  " + block]));
 				button.classList.add("around");
 				bar.append(button, this.#make("span", { class: "around", "aria-hidden": "true" }, ['›']));
 			};
-			step(this.record ? this.record.name : "Circuit", '');
-			for (const { path, part, block } of trail.slice(0, -1)) step(part.id + "  ·  " + block.name, path);
-			const about = fixed ? "The tool draws a gate's transistors: they can be probed and copied, not changed" : count === 1 ? "One instance of this block is in the circuit" : count + " instances of this block are in the circuit: an edit here changes each of them";
+			step('', this.record ? this.record.name : "Circuit", null);
+			for (const { path, part, block } of trail.slice(0, -1)) step(path, part.id, block.name);
+			const about = fixed ? "A circuit of BS170 and BS250 that does what the gate does: the tool's own, not the one in a real chip. It can be probed and copied, not changed" : count === 1 ? "One instance of this block is in the circuit" : count + " instances of this block are in the circuit: an edit here changes each of them";
 			bar.append(this.#make("span", { class: "open_sheet", "aria-current": "page", title: about }, [last.part.id + "  ·  " + last.block.name + (count > 1 ? "  ×" + count : '')]));
-			const whole = idle ? Levels.whole(this.project, this.path) : null;
-			if (idle) bar.append(this.#make("span", { class: "idle_sheet", title: whole ? whole.id + " runs " + whole.as + ", in place of these parts" : "These parts are not simulated" }, ["not simulated"]));
+			if (count > 1 && !Viewing.on) {
+				const own = this.#make("button", { type: "button", class: "icon", "aria-label": this.#separate_label, "data-hint": this.#separate_label + ": its own block, so an edit changes no other" }, []);
+				own.innerHTML = this.#svg("separate");
+				own.addEventListener("click", () => this.separate(this.path));
+				bar.append(own);
+			}
+			const way = whole && !Viewing.on ? this.#to_simulate() : null;
+			if (idle) bar.append(this.#make("span", { class: way ? "idle_sheet beside" : "idle_sheet", title: whole ? whole.id + " runs " + whole.as + ", in place of these parts" : "These parts are not simulated" }, ["not simulated"]));
+			if (way) {
+				const instead = !way.switched ? "these parts" : way.switched.block ? "the transistors of all gates in " + way.switched.path : "these transistors";
+				bar.append(this.#button("Simulate", () => this.#simulate(), whole.id + " runs " + whole.as + ". Simulate " + instead + " instead" + (way.switched ? ", as switches" : '')));
+			}
 			if (switched) bar.append(this.#make("span", { class: "idle_sheet", title: switched.id + " runs as switches, " + (switched.cells && !fixed ? "each gate in it as its circuit of transistors" : "each of its transistors one that conducts or not") }, ["as switches"]));
 		}
 		Surfaces.layout();
 	}
 
+	// Leaves the names of the blocks around out of the path where all of it has no room.
+	static #fit_path() {
+		const bar = this.#elements.sheet_path;
+		bar.classList.remove("short");
+		let cut = false;
+		for (const step of bar.querySelectorAll("button.around, .open_sheet")) cut = cut || step.scrollWidth > step.clientWidth;
+		bar.classList.toggle("short", cut);
+	}
+
+	/*
+		How the parts on the sheet in use can run, where something on the way to them runs as one part (Levels.whole): { steps, switched }, or null where one on the way has no drawing of its own, as a memory
+		chip. steps: the instances on the way, [{ path, part, block }], a gate's block null, each to run as it is drawn. switched: the one of them to run as switches where the sheet is a gate's transistors,
+		else null: the block around the gate where that may (Levels.may), as a chip, so its circuit stays as it is for its other copies; else the gate alone.
+	*/
+	static #to_simulate() {
+		const steps = [];
+		for (const { path, part } of Blocks.trail(this.project, this.path)) {
+			const block = Blocks.of(this.project, part);
+			if (block && !Levels.is_drawn(this.project, block)) return null;
+			steps.push({ path: path, part: part, block: block });
+		}
+		const last = steps[steps.length - 1];
+		if (last.block) return { steps: steps, switched: null };
+		const around = steps.length > 1 ? steps[steps.length - 2] : null;
+		return { steps: steps, switched: around && SwitchBlocks.of_gates(this.project, around.block) && Levels.may(this.project, around.block, "switch") ? around : last };
+	}
+
+	// Has the parts on the sheet in use run (#to_simulate): one undo step.
+	static #simulate() {
+		const { steps, switched } = this.#to_simulate();
+		Editor.remember();
+		for (const step of steps) {
+			const whole = Levels.whole(this.project, this.path);
+			if (step === switched) Levels.set(step.part, step.block, "switch");
+			else if (whole && whole.id === step.path) Levels.set(step.part, step.block, Levels.drawn);
+		}
+		this.changed("edit");
+	}
+
 	// The breadboard's card, until there is a board: with parts waiting beside it, what to do with them. Its height, with a gap under it, which fitting keeps what waits out of (Views.fit); 0 when it does not show.
 	static bench_card() {
 		const elements = this.#elements;
-		const hidden = !Views.shows("breadboard") || this.document.boards.length > 0 || Editor.tool === "place";
+		const hidden = !Views.shows("breadboard") || this.project.boards.length > 0 || Editor.tool === "place";
 		if (elements.bench_empty.hidden !== hidden) elements.bench_empty.hidden = hidden;
 		if (hidden) return 0;
-		const text = "Add a breadboard, then " + (this.document.parts.length ? "drag the parts that wait below into its holes. A dashed line is a connection the schematic has and the breadboard has not." : "tap + and a part to place it in its holes, and drag from hole to hole for a jumper.");
+		const text = "Add a breadboard, then " + (this.project.parts.length ? "drag the parts that wait below into its holes. A dashed line is a connection the schematic has and the breadboard has not." : "tap + and a part to place it in its holes, and drag from hole to hole for a jumper.");
 		if (elements.bench_empty_text.textContent !== text) elements.bench_empty_text.textContent = text;
 		return elements.bench_empty.offsetHeight + 12;
 	}
@@ -4310,16 +4753,13 @@ class App {
 		elements.zoom_in.addEventListener("click", () => this.#zoom_center(1.25));
 		elements.zoom_out.addEventListener("click", () => this.#zoom_center(0.8));
 		elements.zoom_label.addEventListener("click", () => this.#zoom_center(1 / Views.camera(Views.active).view.zoom));
-		elements.fit_button.addEventListener("click", () => {
-			this.fit();
-			this.view_changed();
-		});
+		elements.fit_button.addEventListener("click", () => this.press_fit());
 		elements.voltages_button.addEventListener("click", () => {
 			this.document.settings.voltages = !this.document.settings.voltages;
 			this.changed("view");
 		});
 		this.#motion_query.addEventListener("change", (event) => {
-			this.#less_motion = event.matches;
+			this.#less_motion = Views.jumps = event.matches;
 			this.#update_chrome();
 			if (Surfaces.is_open("settings")) Surfaces.open("settings");
 			this.request_draw();
@@ -4358,7 +4798,7 @@ class App {
 		act(elements.action_flip_y, () => Editor.turn_selection("top_bottom"));
 		act(elements.action_turn, () => Builder.turn(2));
 		act(elements.action_off, () => Builder.take_off());
-		// Blocks (roadmap step 6.1): the selection becomes one, or the selected instance's opens.
+		// Blocks (roadmap step 6.1): the selection becomes one, or the view goes into the selected instance.
 		elements.action_block.addEventListener("click", () => Editor.make_block());
 		elements.action_open.addEventListener("click", () => Editor.open_block());
 		elements.action_copy.addEventListener("click", () => {
@@ -4495,6 +4935,7 @@ class App {
 	// After the surfaces were laid out (Surfaces.layout): the boards may have another size, so they are drawn again, and a toast moves above a menu.
 	static #surfaces_changed() {
 		this.#place_toast();
+		this.#fit_path();
 		Views.resize();
 		// The window's width decides whether two views have room (Views.js).
 		if (Views.layout()) this.view_changed();
@@ -4610,13 +5051,14 @@ class App {
 		if (rated) {
 			const issues = this.#make("div", { class: "issues" }, []);
 			element.append(issues);
-			this.#live_fields.push({ element: issues, hold: true, read: () => {
+			const { path } = this;
+			this.#live_fields.push({ element: issues, hold: true, read: () => this.within(path, () => {
 				const messages = [];
 				for (const issue of this.live ? this.live.issues.get(rated.id) || [] : []) messages.push(issue.message);
 				for (const issue of this.#overloads.values())
-					if (issue.elements.includes(rated.id)) messages.push(issue.message);
+					if (issue.elements.includes(Blocks.full(path, rated.id))) messages.push(issue.message);
 				return messages.join(' ');
-			} });
+			}) || '' });
 		}
 		if (box) element.append(box);
 		return element;
@@ -4628,6 +5070,13 @@ class App {
 		instrument's display or mode as it is), a net's name or its voltage.
 	*/
 	static #reading(read) {
+		// The sheet that the selection is on: a press may have taken another one into use before the panel follows.
+		const { path } = this;
+		const text = this.#reading_here(read);
+		return () => this.within(path, text) || '–';
+	}
+
+	static #reading_here(read) {
 		if (read.nets) return () => {
 			if (!this.compiled) return '–';
 			const terminals = Parts.terminals(read.nets);
@@ -4702,7 +5151,7 @@ class App {
 				const names = [];
 				for (const name of Damage.ids())
 					if (name.startsWith(id + '.')) names.push(name);
-				return names.length ? names.join(", ") + ". Open the block to see why." : '';
+				return names.length ? names.join(", ") + ". Zoom into the block to see why." : '';
 			} });
 			return note;
 		}
@@ -4943,8 +5392,13 @@ class App {
 		row("keyboard", "Keys and gestures", () => this.open_shortcuts(), '?');
 		row("code", "Format for AI…", () => this.open_format());
 		rule();
-		row("trash", "Clear the board", () => {
-			if (this.clear()) this.#toast("Cleared the board.", "Undo", () => Editor.undo());
+		// Inside a block it is what is in that alone, and says so.
+		const { path } = this;
+		const inside = path && !this.document.fixed ? Blocks.trail(this.project, path).pop() : null;
+		const cleared = inside ? "the inside of " + inside.block.name : "the board";
+		row("trash", "Clear " + cleared, () => {
+			this.use_sheet(path);
+			if (this.clear()) this.#toast("Cleared " + cleared + '.', "Undo", () => Editor.undo());
 		}).classList.add("danger");
 		rule();
 		const home = this.#make('a', { class: "menu_row", href: "../../index.html" }, []);
@@ -4966,7 +5420,7 @@ class App {
 	static #place_action_bar() {
 		const elements = this.#elements;
 		const bar = elements.action_bar;
-		const shows = Editor.selection.size && Editor.tool === "select" && !this.#busy() && !this.#value_editing && !this.#selected_strip();
+		const shows = Editor.selection.size && Editor.tool === "select" && !this.#busy() && !this.#value_editing && !this.#selected_strip(Editor.selection);
 		const place = shows ? Views.selection_place() : null;
 		if (!place) {
 			bar.hidden = true;
@@ -4985,7 +5439,7 @@ class App {
 		let turns = placed;
 		for (const list of [this.document.boards, this.document.jumpers])
 			for (const item of list) turns = turns || Editor.selection.has(item.id);
-		// Blocks (roadmap step 6.1): of parts, one is made; a single instance opens, and so does a gate (step 7.6), whose sheet only shows.
+		// Blocks (roadmap step 6.1): of parts, one is made; the view goes into a single instance, and into a gate (step 7.6), whose sheet only shows.
 		let single = null;
 		let carries = false;
 		for (const part of parts && !on_bench ? this.document.parts : []) {
@@ -5031,6 +5485,7 @@ class App {
 
 	// The zoom buttons act on the view in use.
 	static #zoom_center(factor) {
+		Views.land();
 		const camera = Views.camera(Views.active);
 		camera.zoom_at({ x: camera.width / 2, y: camera.height / 2 }, factor);
 		this.view_changed();
@@ -5045,7 +5500,7 @@ class App {
 
 	// Adds a breadboard (roadmap step 5.1), selected, with all that is on the breadboards in view.
 	static #add_board(type) {
-		this.open_sheet('');
+		this.use_sheet('');
 		if (!Views.shows("breadboard")) this.show_view("breadboard");
 		Builder.add_board(type);
 		Views.fit("breadboard");
@@ -5171,7 +5626,7 @@ class App {
 		panel.append(list.childElementCount ? list : this.#make('p', { class: "no_problems" }, ["No problems. What is wrong with this circuit, or worth knowing about it, shows here."]));
 	}
 
-	// Selects things by their names, those inside blocks by their paths (roadmap step 6.1): on the sheet the first is on, which opens, those that are on it.
+	// Selects things by their names, those inside blocks by their paths (roadmap step 6.1): on the sheet the first is on, which comes into view, those that are on it.
 	static #show_things(names) {
 		const places = [];
 		for (const name of names) {
@@ -5182,7 +5637,7 @@ class App {
 		const ids = [];
 		for (const place of places)
 			if (place.path === path) ids.push(place.id);
-		this.open_sheet(path);
+		this.#go_to(path);
 		this.#bring_in_sight(ids);
 		Editor.select(ids);
 	}
@@ -5927,7 +6382,11 @@ class App {
 		const lines = this.#make("div", { class: "measure_lines" }, []);
 		const read = () => {
 			const found = this.#measure_lines();
-			return found ? [found.a, found.b, found.between].filter(Boolean).concat(found.parts.map((item) => item.text)).join('\n') : '';
+			const told = [];
+			for (const line of found ? [found.a, found.b, found.between] : [])
+				if (line) told.push(line);
+			for (const { path, part, text } of found ? found.parts : []) told.push(Blocks.full(path, part.id) + "  " + text);
+			return told.join('\n');
 		};
 		// Filled at once, then every frame with the others.
 		lines.textContent = read();
@@ -6000,8 +6459,7 @@ class App {
 	}
 
 	/*
-		An instance's block (roadmap step 6.1; Panel.js): its name, which is the block's, so every instance's, and a button that
-		opens its sheet.
+		An instance's block (roadmap step 6.1; Panel.js): its name, which is the block's, so every instance's, a button that goes to what is inside it, and where there are others of it one that gives this one a block of its own.
 	*/
 	static #render_block(section) {
 		const { part, block } = section;
@@ -6016,7 +6474,10 @@ class App {
 			this.changed("edit");
 			return null;
 		}));
-		element.append(this.#make("div", { class: "row" }, [this.#button("Open", () => this.open_sheet(Blocks.full(this.path, part.id)), "Its circuit, to edit: also a double tap on it, or Enter")]));
+		const path = Blocks.full(this.path, part.id);
+		const row = this.#make("div", { class: "row" }, [this.#button("Zoom in", () => this.open_sheet(path), "To its circuit, to edit it: also a double tap on it, or Enter")]);
+		if (Blocks.copies(this.project, block.id) > 1) row.append(this.#button(this.#separate_label, () => this.separate(path), "Its own block, as this one is now, so an edit changes no other"));
+		element.append(row);
 		if (section.text) element.append(this.#make('p', { class: "about" }, [section.text]));
 		if (box) element.append(box);
 		return element;
@@ -6127,7 +6588,7 @@ class App {
 
 	/*
 		The level an instance, or a gate, is simulated at (roadmap steps 6.7 and 7.6; Panel.js), a button for each, one undo step: one above the drawn circuit works once its check has
-		passed. Then what it is as switches, for a gate with a button that opens its transistors; how each check stands, in full behind its ⓘ; and the button that makes them, which is the one
+		passed. Then what it is as switches, for a gate with a button that goes to its transistors; how each check stands, in full behind its ⓘ; and the button that makes them, which is the one
 		that stops while they are made (#check_levels).
 	*/
 	static #render_level(section) {
@@ -6144,7 +6605,7 @@ class App {
 			row.append(button);
 		}
 		const element = this.#make("section", {}, [head, row]);
-		if (!block) element.append(this.#make("div", { class: "row" }, [this.#button("Open its transistors", () => this.open_sheet(Blocks.full(this.path, part.id)), "Its circuit of transistors, to look at: also a double tap on it, or Enter")]));
+		if (!block) element.append(this.#make("div", { class: "row" }, [this.#button("Zoom in to its transistors", () => this.open_sheet(Blocks.full(this.path, part.id)), "Its circuit of transistors, to look at: also a double tap on it, or Enter")]));
 		for (const line of lines) element.append(this.#make('p', { class: "about" }, [line]));
 		let missing = false;
 		let any = false;

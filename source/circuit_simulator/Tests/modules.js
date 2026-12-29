@@ -453,7 +453,7 @@ function tests(lookup) {
 
 				// A circuit whose own D latch is another thing, and holds nothing.
 				const taken = circuit.empty();
-				taken.blocks.push({ id: "d_latch", name: "My latch", parts: [], wires: [], notes: [], view: null });
+				taken.blocks.push({ id: "d_latch", name: "My latch", parts: [], wires: [], notes: [] });
 				const own = blocks.import(taken, whole("d_flipflop"));
 				const held = new Set();
 				for (const part of blocks.find(taken, blocks.id_of(own)).parts)

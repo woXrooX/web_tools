@@ -60,7 +60,7 @@
 	- vectors: { heading, part, block, text, problem, info }: the button that opens the block's test vectors (roadmap step 6.8, Vectors.js); text, how many rows they have, or why they cannot be read.
 	- line: { text }: a line shown as it is.
 	On a sheet that only shows, the transistors of a gate (Blocks.sheet's fixed, roadmap step 7.6), there are none that change anything but its probes (#shown).
-	- block: { heading, part, block, text, info }: an instance's block (roadmap step 6.1): its name, a button that opens it, and text, how many
+	- block: { heading, part, block, text, info }: an instance's block (roadmap step 6.1): its name, a button that goes into it, and text, how many
 	  instances an edit changes, or null.
 	- memory: { heading, part, memories, info }: what an instance has of memory (roadmap step 7.3, Memories.js), memories [{ key, label, text }]: its key from the instance, what its button says, and its size.
 	- inside: { heading, part, fields, more, info }: the values of the parts inside an instance that does not run from its behavior, fields as values has them, each with
@@ -141,16 +141,16 @@ class Panel {
 		strip: "Five holes over one metal spring: whatever is in them is joined. The channel keeps the two halves of a column apart.",
 		rail: "One metal strip under all the holes of the rail. By custom + is for the supply and − for ground, but it is joined to nothing until something in it is.",
 		board: "The holes of one strip are joined: five in a column on each side of the channel, and a rail along its length. Wires that cross touch nowhere.",
-		block: "A circuit inside this one, drawn on a sheet of its own. It is simulated as the parts inside it, joined at its pins: a port on its sheet is a pin here. The name is the block's, so every instance has it.",
+		block: "A circuit inside this one: zoom in on it, and it is there. It is simulated as the parts inside it, joined at its pins: a port in there is a pin here. The name is the block's, so every instance has it.",
 		memory: "Its words in a hex grid at the bottom, with what is read and written marked while the circuit runs. What is typed or imported there is what the memory holds when the power comes on, and it goes into the running circuit at once. It is this instance's own: others of the same block have theirs.",
-		inside: "The values of the parts inside. One changed here is this instance's own: the block and its other instances keep theirs. To change it for all of them, open the block.",
+		inside: "The values of the parts inside. One changed here is this instance's own: the block and its other instances keep theirs. To change it for all of them, zoom in on the block and change it there.",
 		level: "The same block with more detail or more speed. As drawn, every part inside is simulated. As switches, each MOS transistor conducts or not, with a resistance, and a net keeps its charge while nothing drives it. At the gate level it is one logic part, from the timing tables measured on its transistors. From its behavior it is one logic part too, from a text that says what it does. All of them read and drive voltages, with the block's own thresholds and output currents. Check levels runs the block at each of them and as drawn, on the same changes of its inputs, and compares what comes out. A level can be picked once its check has passed; a change of the block asks for a new check.",
 		level_gates: " This block is made of gates alone. As switches, each gate in it is a circuit of BS170 and BS250, and a chip is the gates in its datasheet's logic diagram, made of those: it does the same as the chip, but they are not the chip's own transistors, and slower. A memory chip has no gates drawn in it and stays at its behavior.",
-		level_gate: "A gate is one logic part that changes its output after a delay. As switches it is its circuit of MOS transistors, BS170 and BS250, each of which conducts or not: P-channels join the output to the supply and N-channels to ground, never both at rest. It gives the same values at other times: these are far larger and slower than the transistors in a logic chip. Opened, it shows which of them conduct.",
+		level_gate: "A gate is one logic part that changes its output after a delay. As switches it is its circuit of MOS transistors, BS170 and BS250, each of which conducts or not: P-channels join the output to the supply and N-channels to ground, never both at rest. It gives the same values at other times: these are far larger and slower than the transistors in a logic chip. Zoom in on it to see which of them conduct.",
 		behavior: "What the block does, in a text: Y = !(A & B), or registers that change on rising CLK:, with the delays, setup times and family of a datasheet. One text for all instances of the block. Check levels then compares it with what is drawn. Format for AI, in ⋯, has the whole language.",
 		vectors: "A table of what goes in and what must come out, a row for each case, as Digital's test cases have it. It runs on a bench of its own at the bottom, at the level you choose, and shows the first output that differs. It belongs to the block, so every instance has it, and Check levels goes through it too.",
 		netlist_probes: "Each adds a trace to the scope: Current, into its first pin, which the probe's panel moves to another; Power, what the parts of its netlist absorb together. Press again to take it off.",
-		block_probes: "Each adds a trace to the scope: Current, into the block at its first pin, which the probe's panel moves to another; Power, what the parts inside absorb together. Press again to take it off. Open the block to probe what is inside this instance.",
+		block_probes: "Each adds a trace to the scope: Current, into the block at its first pin, which the probe's panel moves to another; Power, what the parts inside absorb together. Press again to take it off. Zoom in on it to probe what is inside.",
 		logic_probes: "Each adds a trace of that pin's net to the scope: 0 or 1, halfway while it is X or Z, a bus's as a number. Press again to take it off. With the probe tool (P), a tap on the wire, or on the part near that pin, does the same.",
 		strip_probe: "A voltage probe on this net, from ground, its trace on the scope. It is on the schematic too, at a part of the net. Press again to take it off. With the probe tool (P), a tap on a hole does the same."
 	};
@@ -468,7 +468,7 @@ class Panel {
 			if (stand_in) stand_in.values = Object.assign({}, parameter.part.values, stand_in.values);
 		}
 		// They do nothing while the instance runs from its behavior.
-		if (fields.length && !BehaviorBlocks.runs(part)) sections.push({ kind: "inside", heading: "Values inside", part: part, fields: fields, more: parameters.length > fields.length ? "And " + (parameters.length - fields.length) + " more: open the block for those." : null, info: { key: "inside", label: "values inside", text: this.#texts.inside } });
+		if (fields.length && !BehaviorBlocks.runs(part)) sections.push({ kind: "inside", heading: "Values inside", part: part, fields: fields, more: parameters.length > fields.length ? "And " + (parameters.length - fields.length) + " more: zoom in on the block for those." : null, info: { key: "inside", label: "values inside", text: this.#texts.inside } });
 		return sections;
 	}
 

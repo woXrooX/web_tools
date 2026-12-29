@@ -80,6 +80,9 @@
 	  sentence of the warning for one that is on nothing (Circuit.compile).
 	- symbol(part, live): drawing primitives in the part's frame. live is the latest reading, or null. A motor's has view, its
 	  shaft as a screen can show it (Shafts.js), which App adds.
+	- room(part, shape): for a part with an inside, a block's instance or a gate, the room in its symbol for what it is made of, [left, top, right,
+	  bottom] in its frame (Insides.js); shape is what the inside asks for, its width against its height, for a symbol that has no room of one shape.
+	  names_pins: true for one whose symbol has its pins' names in that room: they go outside once the inside is in sight (Board.js).
 	- checks(part, reading): ratings the reading exceeds, from the part's datasheet or from the rating a person chose.
 	- limits(part) (roadmap step 5.3): the absolute maximum ratings past which the part counts as damaged, as limits
 	  below has them. checks says what one reading passes now; these say what no part comes back from.

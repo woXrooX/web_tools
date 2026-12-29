@@ -38,6 +38,8 @@ class Camera {
 	static view = { x: 120, y: 120, zoom: 1 };
 	static min_zoom = 0.03;
 	static max_zoom = 6;
+	// The least and the most zoom about a point of the canvas, [least, most], for what moves a view by hand: App.js has it follow what is there on the schematic, whose blocks can be looked into (Depth.zooms).
+	static zoom_range = () => [this.min_zoom, this.max_zoom];
 	static canvas = null;
 	static context = null;
 	// The canvas's left edge in the boards' pane and its size, in CSS pixels, and the device's pixels for each of them.
@@ -156,7 +158,8 @@ class Camera {
 	}
 
 	static zoom_at(point, factor) {
-		const zoom = Math.max(this.min_zoom, Math.min(this.max_zoom, this.view.zoom * factor));
+		const [least, most] = this.zoom_range(point);
+		const zoom = Math.max(least, Math.min(most, this.view.zoom * factor));
 		const world = this.to_world(point);
 		this.view.zoom = zoom;
 		this.view.x = point.x - world.x * zoom;
@@ -222,17 +225,17 @@ class Camera {
 		A part's caption (see the header), in pixels of the canvas: { align, x, id: { text, y, left, right }, value: { text, y,
 		left, right, pieces: [{ text, key, left, right }] } or null, display: { y } or null }, x and each y where its text is
 		drawn (its middle, aligned by align). Its view gives the place: point; side, "above" when the lines end there, "beside" when they are
-		around its height and "below" when they begin there; align, "left", "center" or "right"; shows, whether it has a third line, for an instrument's display.
+		around its height and "below" when they begin there; align, "left", "center" or "right"; shows, whether it has a third line, for an instrument's display; name, what the first line says, its id where nothing else is given.
 	*/
-	static lay_caption(part, point, align, side, shows) {
+	static lay_caption(part, point, align, side, shows, name = part.id) {
 		const pieces = Parts.caption_parts(part);
 		const count = (pieces.length ? 2 : 1) + (shows ? 1 : 0);
 		const height = this.caption_line;
 		const first = side === "beside" ? (1 - count) / 2 : side === "below" ? 0 : 1 - count;
 		const line = (index) => point.y + (first + index) * height;
 		const span = (width) => align === "left" ? [point.x, point.x + width] : align === "right" ? [point.x - width, point.x] : [point.x - width / 2, point.x + width / 2];
-		const [id_left, id_right] = span(Camera.#caption_width(this, part.id));
-		const layout = { align: align, x: point.x, id: { text: part.id, y: line(0), left: id_left, right: id_right }, value: null, display: shows ? { y: line(count - 1) } : null };
+		const [id_left, id_right] = span(Camera.#caption_width(this, name));
+		const layout = { align: align, x: point.x, id: { text: name, y: line(0), left: id_left, right: id_right }, value: null, display: shows ? { y: line(count - 1) } : null };
 		if (!pieces.length) return layout;
 		const placed = [];
 		let width = 0;
@@ -272,11 +275,14 @@ class Camera {
 
 	// ---- what every view draws the same way: context in pixels of the canvas, but where it says otherwise ----
 
-	// The first of a frame: the background, and lines with round ends and corners, whatever the frame before left.
-	static paint_background(context) {
+	/*
+		The first of a frame: the background, and lines with round ends and corners, whatever the frame before left. area: only that part of the canvas, { left, top, right, bottom } in its pixels,
+		and alpha, how strongly: for a plane that lies in another one (Board.js).
+	*/
+	static paint_background(context, area = null, alpha = 1) {
 		context.lineCap = "round";
 		context.lineJoin = "round";
-		const camera = { x: this.view.x, y: this.view.y, zoom: this.view.zoom, ratio: this.ratio, width: this.width, height: this.height };
+		const camera = { x: this.view.x, y: this.view.y, zoom: this.view.zoom, ratio: this.ratio, width: this.width, height: this.height, area: area, alpha: alpha };
 		context.setTransform(1, 0, 0, 1, 0, 0);
 		if (context instanceof SvgCanvas) context.background(this.background, camera);
 		else Background.paint(context, this.background, camera);

@@ -17,7 +17,7 @@ function tests(lookup) {
 	// A circuit's file without where its views are, as text.
 	const plain = (name, document) => {
 		const file = JSON.parse(circuit.file(name, document));
-		for (const item of [file, ...file.blocks]) item.view = null;
+		file.view = null;
 		file.bench_view = null;
 		return JSON.stringify(file);
 	};

@@ -12,7 +12,7 @@
 	level (as_gates) has its chips laid the same way, and their gates stay gates. A gate-level part can be set to run as its cell by
 	itself too, wherever it is. The copy of such a gate carries switched as a transistor's does, the path of the instance around it or its own, and is then no
 	part of the gate level. A cell is not laid out: its transistors go straight into the network (SwitchNetwork.#lay_gate), and its sheet is made
-	when somebody opens it (Circuit.at). It takes the supply that its gate would, an ideal one where nothing drives that.
+	when somebody looks into it (Circuit.at). It takes the supply that its gate would, an ideal one where nothing drives that.
 
 	What it can take (problem): MOSFETs, resistors, capacitors from a net to ground or to a supply, gate-level parts, and
 	blocks of these. A bipolar transistor is no switch in Bryant's sense: its base takes current, and stores charge while it is

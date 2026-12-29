@@ -34,7 +34,7 @@ class Links {
 	static async hash(name, project) {
 		if (typeof CompressionStream !== "function") throw new Error("This browser is too old to make a link: it has no CompressionStream. Save makes a file that you can send.");
 		const file = JSON.parse(Circuit.file(name, project));
-		for (const item of [file, ...file.blocks]) item.view = null;
+		file.view = null;
 		file.bench_view = null;
 		const packed = await this.#through(new CompressionStream("deflate"), new TextEncoder().encode(JSON.stringify(file)), Infinity);
 		return "#circuit=" + this.#version + '.' + this.#letters(packed);
