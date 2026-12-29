@@ -372,7 +372,7 @@ class Placing {
 		}
 	}
 
-	// The ids of what lies wholly inside a box of the plane, { left, top, right, bottom }: parts, jumpers and boards.
+	// The ids of what lies wholly inside a box of the plane, { left, top, right, bottom }: parts, jumpers, by their two ends, and boards.
 	static inside(document, spots, box) {
 		const ids = [];
 		const holds = (other) => other.left >= box.left && other.right <= box.right && other.top >= box.top && other.bottom <= box.bottom;

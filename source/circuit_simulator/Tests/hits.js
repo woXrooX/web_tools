@@ -1,5 +1,5 @@
 /*
-	circuit_simulator: tests of what a tap on the schematic is on, and of what a probe there can read (Board.js, Circuit.has_current); and of the dashed line that a tap on the breadboard is on (Bench.line_at), run by run.js in Node.
+	circuit_simulator: tests of what a tap on the schematic is on, and of what a probe there can read (Board.js, Circuit.has_current); and of the dashed line and the jumper that a tap on the breadboard is on (Bench.line_at, jumper_at), run by run.js in Node.
 
 	Zoomed out, a part is smaller than a fingertip, and its ends, its neighbours and the wires at it are all within reach of any tap on it. So every part of every example is tapped in its middle, and pressed on
 	each of its ends, as Fit shows it on a phone, an iPad and a laptop, and as small and as large as the view goes. Rows of parts and wires with known distances say which of them is the nearest.
@@ -263,6 +263,115 @@ function tests(lookup) {
 				}
 				checks.push(check("Middles of lines tapped", pieces > 8000, pieces, "> 8000"), check("Holes that a line ends in tapped", holes > 2000, holes, "> 2000"), check("Points all over tapped", points > 10000, points, "> 10000"), check("Of these within reach of a line", near > 1000 && near < points - 1000, near, "> 1000, not all"));
 				checks.push(same("Not on the line that is nearest", wrong.length ? wrong.length + ", as " + wrong.slice(0, 3).join("; ") : "none", "none"));
+				blocks.bind([]);
+				return checks;
+			}
+		},
+		{
+			id: "hits_jumpers",
+			group: "Taps",
+			title: "A press on a jumper is on that jumper",
+			about: "Every example on breadboards, at 25 and 100 % and as large as Fit shows it on a laptop, pressed with a mouse and with a finger. In the middle of each piece of each jumper's way is that jumper, or one drawn over it that crosses there, also where another one's end is near; at each end is that end. At points all over the boards is the nearest within reach, but only where it is nearer than the middle of the hole there. On a dashed line of the guided build is no jumper that is only near.",
+			run: () => {
+				const checks = [];
+				// Half the width that a jumper is drawn with, in holes, and how far a press reaches, in screen pixels: for an end, and twice as far as beside the middle.
+				const half = 13 / 24 / 2;
+				const pointers = [["mouse", 10, 4], ["finger", 26, 16]];
+				const far = (way, [x, y]) => {
+					let least = Infinity;
+					for (let at = 1; at < way.length; at++) {
+						const [a, b] = [way[at - 1], way[at]];
+						const right = Math.max(Math.min(a[0], b[0]) - x, 0, x - Math.max(a[0], b[0]));
+						const down = Math.max(Math.min(a[1], b[1]) - y, 0, y - Math.max(a[1], b[1]));
+						least = Math.min(least, Math.hypot(right, down));
+					}
+					return least;
+				};
+				let [pieces, crossed, ends, points, near, over] = [0, 0, 0, 0, 0, 0];
+				const wrong = [];
+				for (const { id } of circuit.examples) {
+					const document = opened(id);
+					if (!document.jumpers.length) continue;
+					const wiring = lookup("Breadboard").wiring(document, circuit.connections(document));
+					const ways = Array.from(wiring.ways);
+					const box = bench.box(document, wiring);
+					for (const zoom of [Math.min(1372 / (box.right - box.left), 772 / (box.bottom - box.top)) / bench.grid, 0.25, 1])
+						bench.elsewhere({ context: new Canvas(null), view: { x: 0, y: 0, zoom: zoom }, width: 1440, height: 900, ratio: 1 }, null, () => {
+							const pixel = bench.grid * zoom;
+							const found_at = ([x, y], reach, hole = null) => bench.jumper_at(wiring, { x: x * bench.grid, y: y * bench.grid }, reach, hole);
+							for (const [pointer, end_reach, reach] of pointers) {
+								for (const [index, [name, way]] of ways.entries()) {
+									for (let at = 1; at < way.length; at++) {
+										const middle = [(way[at - 1][0] + way[at][0]) / 2, (way[at - 1][1] + way[at][1]) / 2];
+										// A short last piece may be nearer to its own end.
+										const found = found_at(middle, end_reach);
+										pieces++;
+										if (found && found.jumper.id === name) continue;
+										// One that is drawn later, or whose end is nearer than this one's middle.
+										let later = false;
+										for (let other = index + 1; other < ways.length; other++) later = later || (found && ways[other][0] === found.jumper.id && far(ways[other][1], middle) <= half);
+										if (later) crossed++;
+										else wrong.push(id + ' ' + name + " at " + middle + " with a " + pointer + " → " + (found ? found.jumper.id + " end " + found.end : "nothing"));
+									}
+									for (const [end, place] of [way[0], way[way.length - 1]].entries()) {
+										const found = found_at(place, end_reach);
+										ends++;
+										if (!found || found.jumper.id !== name || found.end !== end) wrong.push(id + ' ' + name + "'s end " + end + " at " + place + " → " + (found ? found.jumper.id + " end " + found.end : "nothing"));
+									}
+								}
+								for (let across = 0; across <= 16; across++)
+									for (let down = 0; down <= 12; down++) {
+										const point = [box.left + (box.right - box.left) * (across + 0.37) / 17.3, box.top + (box.bottom - box.top) * (down + 0.61) / 13.7];
+										const hole = bench.hole_at(document, { x: point[0] * bench.grid, y: point[1] * bench.grid });
+										const away = hole ? Math.hypot(hole.x - point[0], hole.y - point[1]) : Infinity;
+										let [least, last] = [Infinity, null];
+										for (const [name, way] of ways) {
+											const distance = far(way, point);
+											least = Math.min(least, distance);
+											if (distance <= half) last = name;
+										}
+										// The ends have a reach of their own, tried above.
+										const found = found_at(point, reach, hole ? [hole.x, hole.y] : null);
+										if (found && found.end !== null) continue;
+										points++;
+										if (last) over++;
+										const within = last !== null || (least * pixel < reach / 2 && least < away);
+										if (within) near++;
+										if (within !== (found !== null) || (last && found.jumper.id !== last) || (found && !last && Math.abs(far(wiring.ways.get(found.jumper.id), point) - least) > 1e-9)) wrong.push(id + " at " + point + " with a " + pointer);
+									}
+							}
+						});
+				}
+				checks.push(check("Middles of jumpers' pieces pressed", pieces > 10000, pieces, "> 10000"), check("Of these where a later one crosses", crossed > 0 && crossed < pieces / 10, crossed, "some, fewer than one in 10"), check("Ends pressed", ends > 5000, ends, "> 5000"));
+				checks.push(check("Points all over pressed", points > 5000, points, "> 5000"), check("Of these on a jumper, and near one", over > 500 && near > over, over + ", " + near, "> 500, and more"));
+				checks.push(same("Not on the jumper that is meant", wrong.length ? wrong.length + ", as " + wrong.slice(0, 3).join("; ") : "none", "none"));
+
+				// Dashed lines beside jumpers, zoomed out, with a finger.
+				const document = lookup("ComputerBoards").build(4, 3);
+				blocks.bind(document.blocks);
+				const wiring = lookup("Breadboard").wiring(document, circuit.connections(document));
+				let [lines, beside, taken] = [0, 0, 0];
+				bench.elsewhere({ context: new Canvas(null), view: { x: 0, y: 0, zoom: 0.3 }, width: 1440, height: 900, ratio: 1 }, null, () => {
+					for (const line of wiring.lines)
+						for (const path of line.paths)
+							for (let at = 1; at < path.length; at++) {
+								const middle = [(path[at - 1][0] + path[at][0]) / 2, (path[at - 1][1] + path[at][1]) / 2];
+								const point = { x: middle[0] * bench.grid, y: middle[1] * bench.grid };
+								const hole = bench.hole_at(document, point);
+								const place = hole ? [hole.x, hole.y] : null;
+								const found = bench.line_at(wiring, point, 16, place);
+								let least = Infinity;
+								for (const way of wiring.ways.values()) least = Math.min(least, far(way, middle));
+								// An end within reach is taken before a line, as before.
+								if (!found || least <= half) continue;
+								lines++;
+								const alone = bench.jumper_at(wiring, point, 16, place);
+								if (alone && alone.end === null) beside++;
+								const there = bench.jumper_at(wiring, point, 16, place, found);
+								if (there && there.end === null) taken++;
+							}
+				});
+				checks.push(check("Middles of dashed lines pressed, and those with a jumper within reach", lines > 100 && beside > 3, lines + ", " + beside, "> 100, > 3"), same("Of these, on the jumper", taken, 0));
 				blocks.bind([]);
 				return checks;
 			}

@@ -429,9 +429,10 @@ class Breadboard {
 		ground: { node, at }, the one point of the breadboard that is held at 0 V, or null: the first ground flag, or else the first lead that a ground symbol of the schematic is on;
 		missing, drawn_missing: the dashed lines of the breadboard and of the schematic, [{ net, a, b, from, to }], a and b nodes of the
 		breadboard or points of the schematic;
-		lines: how the breadboard's are drawn, [{ net, name, paths, dots, rooms }] as Tray.lay has them, worked out when they are first asked for; tray: the tray, or null when no part waits
+		lines: how the breadboard's are drawn, [{ net, name, paths, dots, rooms }] as Tray.lay has them; ways: the way of each jumper, Map(id -> [[x, y]]) as Ways.jumpers has it; both worked out when they are first asked for;
+		tray: the tray, or null when no part waits
 		}. The breadboard's nodes: "pin:R1:0", a part's terminal; "strip:BB1:u12"; "end:J1:0", a jumper's end in no hole.
-		before: while something is dragged, the wiring there was, or null: what waits stays where it lay, and a line to what is dragged goes straight to it.
+		before: while something is dragged, the wiring there was, or null: what waits and what is laid stays where it lay, and a line or a jumper to what is dragged goes straight to it.
 	*/
 	static wiring(document, drawn, before = null) {
 		const { spots, waiting } = this.#placed(document);
@@ -489,7 +490,9 @@ class Breadboard {
 			grounds.add(nets.find(drawn.find(terminal.key)));
 		}
 		const net = (root) => grounds.has(nets.find(root)) ? "ground" : nets.find(root);
-		const { missing, tray, lay } = this.#lines(document, drawn, { points: points, net: net, piece: (node) => wired.find(node), waiting: waiting, spots: spots, moved: moved, area: this.#area(document, spots), before: before });
+		let ways = null;
+		const ways_of = () => ways ||= before ? this.#kept_ways(document, before) : Ways.jumpers(document, spots);
+		const { missing, tray, lay } = this.#lines(document, drawn, { points: points, net: net, piece: (node) => wired.find(node), waiting: waiting, spots: spots, moved: moved, area: this.#area(document, spots), before: before, ways_of: ways_of });
 		for (const part of waiting) spots.set(part.id, tray.spots.get(part.id));
 		const { leads } = this.contacts(document, spots);
 		const drawn_points = [];
@@ -503,8 +506,10 @@ class Breadboard {
 			spots: spots, leads: leads, jumpers: jumpers, segments: segments, terminals: terminals, ground: this.#ground(leads, drawn, pins), missing: missing, drawn_missing: drawn_missing, tray: tray,
 			// Worked out when the view asks for them first, as nothing else needs them.
 			get lines() {
-				if (!lines) lines = lay();
-				return lines;
+				return lines ||= lay();
+			},
+			get ways() {
+				return ways_of();
 			}
 		};
 	}
@@ -601,7 +606,7 @@ class Breadboard {
 
 	/*
 		The wiring that is longer than a tenth of the shortest wave on it (see the header), the worst of it for its signal first: [{ from, to, length, limit, edge, frequency, elements, digital }]. from: { part, id }, what drives it; to:
-		the id of the part, or of the jumper with an open end, that is farthest from it along strips and jumpers, from hole to hole; length and limit in meters; edge, in seconds, null for a sine; frequency, the highest that matters;
+		the id of the part, or of the jumper with an open end, that is farthest from it along strips and jumpers; length, what the wiring has at least, as it goes level and upright from hole to hole (Ways.js), and limit in meters; edge, in seconds, null for a sine; frequency, the highest that matters;
 		elements, the ids of both and of the jumpers between them; digital, whether a logic chip drives it. One for each piece of a net. wiring: wiring's result.
 	*/
 	static long(document, wiring) {
@@ -630,7 +635,7 @@ class Breadboard {
 		if (!list.length) return null;
 		const [{ from, to, length, edge, frequency, elements }] = list;
 		const waves = " with waves of at most " + Units.format(Physics.speed_of_light / frequency, "meter", 2);
-		let message = "The wiring from " + from.id + " to " + to + " is " + Units.format(length, "meter", 3) + " long. ";
+		let message = "The wiring from " + from.id + " to " + to + " is at least " + Units.format(length, "meter", 3) + " long. ";
 		message += edge ? from.id + "'s edges take " + Units.format(edge, "second", 2) + ": up to " + Units.format(frequency, "hertz", 2) + " matters in them," + waves : from.id + " gives " + Units.format(frequency, "hertz", 3) + ',' + waves;
 		message += ". Wiring of more than a tenth of that is no plain wire: what reaches its end comes back, and it may ring. The simulation takes a net as one point, so it shows none of that.";
 		if (list.length > 1) message += " The same holds for " + (list.length === 2 ? "one more net." : (list.length - 1) + " more nets.");
@@ -944,7 +949,7 @@ class Breadboard {
 			return place;
 		};
 		const join = (piece, from, to, jumper) => {
-			const length = Math.hypot(to.at[0] - from.at[0], to.at[1] - from.at[1]) * Packages.pitch * 1e-3;
+			const length = (Math.abs(to.at[0] - from.at[0]) + Math.abs(to.at[1] - from.at[1])) * Packages.pitch * 1e-3;
 			from.links.push({ to: to, length: length, jumper: jumper });
 			to.links.push({ to: from, length: length, jumper: jumper });
 			lengths.set(piece, (lengths.get(piece) || 0) + length);
@@ -1089,6 +1094,20 @@ class Breadboard {
 		return moved;
 	}
 
+	// The jumpers' ways while something is dragged: each stays as it was in the wiring before, goes along when both of its ends are moved alike, and is straight when only one is.
+	static #kept_ways(document, before) {
+		const ways = new Map();
+		for (const { id, from, to } of document.jumpers) {
+			const way = before.ways.get(id) || [from, to];
+			const [first, last] = [way[0], way[way.length - 1]];
+			const [dx, dy] = [from[0] - first[0], from[1] - first[1]];
+			const path = [];
+			for (const [x, y] of way) path.push([x + dx, y + dy]);
+			ways.set(id, last[0] + dx === to[0] && last[1] + dy === to[1] ? path : [from.slice(), to.slice()]);
+		}
+		return ways;
+	}
+
 	// The area of the boards and everything placed, in whole holes, for the tray to lie under: a BB830's width at least; null when nothing is.
 	static #area(document, spots) {
 		const area = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
@@ -1112,10 +1131,10 @@ class Breadboard {
 
 	/*
 		The dashed lines of the breadboard as wiring has them: { missing, tray, lay }, lay() giving its lines. given: { points; net, piece: what names the net of a node, and its piece on the boards; waiting: the parts in the tray; spots; moved: the
-		ids of what is dragged; area; before }.
+		ids of what is dragged; area; before; ways_of: what gives the jumpers' ways }.
 		The lane that joins what waits of a net is one piece of it, as far from a point on the boards as the tray is under that.
 	*/
-	static #lines(document, drawn, { points, net, piece, waiting, spots, moved, area, before }) {
+	static #lines(document, drawn, { points, net, piece, waiting, spots, moved, area, before, ways_of }) {
 		const names = this.#names(document, drawn, net);
 		const pin = (part, terminal) => "pin:" + part.id + ':' + terminal;
 		// How many pins and points are on each net, and the nets that parts wait on.
@@ -1203,10 +1222,10 @@ class Breadboard {
 		}
 		return { missing: missing, tray: tray, lay: () => {
 			const taken = [];
-			for (const { id, from, to } of document.jumpers)
-				if (!moved.has(id)) taken.push({ net: null, path: [from, to] });
+			for (const [id, path] of ways_of())
+				if (!moved.has(id)) taken.push({ net: "jumper:" + id, path: path, ends: true });
 			for (const { net: name, paths } of tray ? tray.lines : [])
-				for (const path of paths) taken.push({ net: name, path: path });
+				for (const path of paths) taken.push({ net: name, path: path, ends: false });
 			const straight = [];
 			const across = [];
 			for (const { net: name, a, b, from, to } of on_boards) {

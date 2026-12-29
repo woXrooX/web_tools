@@ -196,18 +196,139 @@ function tests(lookup) {
 		document.parts.push(...labels);
 		return document;
 	};
+	// Chips, resistors and up to 40 jumpers at random on up to three boards, which are turned and can lie on each other; one end of a jumper in ten is in no hole.
+	const jumpers_at_random = (random) => {
+		const whole = (count) => Math.floor(random() * count);
+		const document = circuit.empty();
+		const count = 1 + whole(3);
+		for (let index = 0; index < count; index++) document.boards.push({ id: "BB" + (index + 1), type: breadboard.order[whole(breadboard.order.length)], x: 30 * index + whole(20), y: whole(30), rotation: whole(4) });
+		const places = holes_of(document);
+		for (let index = 0; index < 6; index++) {
+			const part = parts.create(index % 2 ? "resistor" : "timer_tlc555", 40 * index, 0, document.parts);
+			const [x, y] = places[whole(places.length)];
+			part.place = index % 2 ? { leads: [[x, y], places[whole(places.length)].slice()] } : { x: x, y: y, rotation: whole(4) };
+			document.parts.push(part);
+		}
+		const end = () => random() < 0.1 ? [whole(120) - 20, whole(80) - 20] : places[whole(places.length)].slice();
+		for (let left = 1 + whole(40); left > 0; left--) document.jumpers.push({ id: 'J' + left, from: end(), to: end(), color: "blue" });
+		return document;
+	};
+	// The smallest board, turned, with ten resistors on six nets by name and 24 jumpers in it at random, and its holes that are free then.
+	const crowded = (random, rotation) => {
+		const document = circuit.empty();
+		document.boards.push({ id: "BB1", type: "bb170", x: 0, y: 0, rotation: rotation });
+		const free = holes_of(document);
+		const take = () => free.splice(Math.floor(random() * free.length), 1)[0];
+		for (let index = 0; index < 10; index++) {
+			const part = parts.create("resistor", 40 * index, 0, document.parts);
+			part.place = { leads: [take(), take()] };
+			document.parts.push(part);
+			for (const [x, y] of parts.terminals(part)) document.parts.push({ id: "LBL" + document.parts.length, type: "net_label", x: x, y: y, rotation: 0, values: {}, name: 'N' + Math.floor(random() * 6) });
+		}
+		for (let index = 1; index <= 24; index++) document.jumpers.push({ id: 'J' + index, from: take(), to: take(), color: "blue" });
+		return { document: document, take: take };
+	};
+	const holes_of = (document) => {
+		const places = [];
+		for (const board of document.boards)
+			for (const hole of breadboard.holes(board.type)) places.push(breadboard.hole_place(board, hole));
+		return places;
+	};
 	const wired = (document) => {
 		blocks.bind(document.blocks);
 		return breadboard.wiring(document, circuit.connections(document));
 	};
 
 	const at = ([x, y]) => x + ',' + y;
+	// The pieces of a path that has a name and a net, [{ name, net, a, b, left, right, top, bottom }], but those without a length.
+	const pieces_of = (name, net, path) => {
+		const list = [];
+		for (let step = 1; step < path.length; step++) {
+			const [a, b] = [path[step - 1], path[step]];
+			if (at(a) !== at(b)) list.push({ name: name, net: net, a: a, b: b, left: Math.min(a[0], b[0]), right: Math.max(a[0], b[0]), top: Math.min(a[1], b[1]), bottom: Math.max(a[1], b[1]) });
+		}
+		return list;
+	};
+	// The pairs of different nets among some pieces that lie on each other, [{ one, other, shared: how many holes long }]. Only level and upright ones are looked at.
+	const on_each_other = (pieces) => {
+		const [upright, level, pairs] = [[], [], []];
+		for (const piece of pieces)
+			if (piece.left === piece.right) upright.push(piece);
+			else if (piece.top === piece.bottom) level.push(piece);
+		for (const [list, along, first, last] of [[upright, "left", "top", "bottom"], [level, "top", "left", "right"]]) {
+			list.sort((one, other) => one[along] - other[along]);
+			for (let one = 0; one < list.length; one++)
+				for (let other = one + 1; other < list.length && list[other][along] - list[one][along] < 0.3; other++) {
+					const shared = Math.min(list[one][last], list[other][last]) - Math.max(list[one][first], list[other][first]);
+					if (list[one].net !== list[other].net && shared > 0.01) pairs.push({ one: list[one], other: list[other], shared: shared });
+				}
+		}
+		return pairs;
+	};
+	// The whole holes' places that a piece goes over.
+	const passed = ({ left, right, top, bottom }) => {
+		const places = [];
+		for (let x = Math.ceil(left - 0.2); x <= right + 0.2; x++)
+			for (let y = Math.ceil(top - 0.2); y <= bottom + 0.2; y++) places.push(at([x, y]));
+		return places;
+	};
+
 	/*
-		What is wrong with how the dashed lines of a breadboard are drawn (wiring.lines), worked out here from the points on their ways: a list of words. Each piece is level or upright; no two of different nets lie on each other; none goes
-		through a hole but where it ends, a pin of another net, a box that waits or another part that waits; each ends in a hole that nothing is in, where there is one, on a pin, or on a line of its own net; and they join what missing joins.
-		dragged: the id of a part that is dragged, whose own lines are straight and may lie on anything, and whose holes and body count as free.
+		How the jumpers of a breadboard are drawn (wiring.ways), worked out here from the points on their ways: { faults: what is wrong, a list of words; length, least: how many holes long they are together, and as level and upright wires at
+		least; corners; over: the free holes that they go over; chips, on: how many holes' length of them lies over a chip and on another }. Each goes from its first end to its second, level and upright, and through no other hole that something
+		is in.
 	*/
-	const line_faults = (document, wiring, dragged = null) => {
+	const jumper_ways = (document, wiring) => {
+		const found = { faults: [], length: 0, least: 0, corners: 0, over: [], chips: 0, on: 0 };
+		const holes = new Set();
+		for (const place of holes_of(document)) holes.add(at(place));
+		const used = new Set();
+		for (const { hole, at: tip } of wiring.leads)
+			if (hole) used.add(at(tip));
+		for (const { from, to } of document.jumpers) used.add(at(from)).add(at(to));
+		const chips = [];
+		for (const part of document.parts) {
+			const spot = wiring.spots.get(part.id);
+			if (spot && spot.placed && packages.of(part).mount === "rigid") chips.push(breadboard.body_box(part, spot));
+		}
+		const pieces = [];
+		if (wiring.ways.size !== document.jumpers.length) found.faults.push(wiring.ways.size + " ways for " + document.jumpers.length + " jumpers");
+		for (const { id, from, to } of document.jumpers) {
+			const way = wiring.ways.get(id);
+			const own = [at(from), at(to)];
+			if (at(way[0]) !== own[0] || at(way[way.length - 1]) !== own[1]) found.faults.push(id + " is drawn from " + at(way[0]) + " to " + at(way[way.length - 1]));
+			found.least += Math.abs(from[0] - to[0]) + Math.abs(from[1] - to[1]);
+			found.corners += Math.max(0, way.length - 2);
+			const over = new Set();
+			for (const piece of pieces_of(id, id, way)) {
+				pieces.push(piece);
+				found.length += piece.right - piece.left + piece.bottom - piece.top;
+				if (piece.left !== piece.right && piece.top !== piece.bottom) {
+					found.faults.push(id + " is aslant from " + at(piece.a) + " to " + at(piece.b));
+					continue;
+				}
+				for (const place of passed(piece))
+					if (holes.has(place) && !own.includes(place)) over.add(place);
+				for (const { left, top, right, bottom } of chips) {
+					const [across, down] = [Math.min(piece.right, right) - Math.max(piece.left, left), Math.min(piece.bottom, bottom) - Math.max(piece.top, top)];
+					if (across >= 0 && down >= 0) found.chips += across + down;
+				}
+			}
+			for (const place of over)
+				if (used.has(place)) found.faults.push(id + " through the hole at " + place + ", which is used");
+				else found.over.push(place);
+		}
+		for (const { shared } of on_each_other(pieces)) found.on += shared;
+		return found;
+	};
+
+	/*
+		What is wrong with how the dashed lines of a breadboard are drawn (wiring.lines), worked out here from the points on their ways: a list of words. Each piece is level or upright; no two of different nets lie on each other, and none on a
+		jumper; none goes through a hole that something is in or that another line ends in, but where it ends, a pin of another net, a box that waits or another part that waits; each ends in a hole that nothing is in, where there is one, on a
+		pin, or on a line of its own net; and they join what missing joins.
+		dragged: the id of a part that is dragged, whose own lines are straight and may lie on anything, and whose holes and body count as free. over: gets the free holes that a line goes over.
+	*/
+	const line_faults = (document, wiring, dragged = null, over = []) => {
 		const faults = [];
 		const holes = new Map();
 		for (const board of document.boards)
@@ -240,43 +361,38 @@ function tests(lookup) {
 				if (spot.placed && x > box.left && x < box.right && y > box.top && y < box.bottom) return false;
 			return true;
 		};
-		const has_free = (strip) => {
+		const has_free = (strip, covered = new Set()) => {
 			for (const hole of breadboard.strip_holes(document, strip))
-				if (is_free(hole)) return true;
+				if (is_free(hole) && !covered.has(at(hole))) return true;
 			return false;
 		};
 
 		const found = sets();
 		const pieces = [];
-		const upright = [];
-		const level = [];
+		const ended = new Set(used);
+		for (const line of wiring.lines)
+			for (const path of is_pulled(line) ? [] : line.paths) ended.add(at(path[0])).add(at(path[path.length - 1]));
 		for (const [index, line] of wiring.lines.entries()) {
 			const { net, paths } = line;
 			for (const [place, path] of is_pulled(line) ? [] : paths.entries()) {
-				const name = "line:" + index + ':' + place;
-				for (let step = 1; step < path.length; step++) {
-					const [a, b] = [path[step - 1], path[step]];
-					if (at(a) === at(b)) continue;
-					const piece = { name: name, net: net, a: a, b: b, left: Math.min(a[0], b[0]), right: Math.max(a[0], b[0]), top: Math.min(a[1], b[1]), bottom: Math.max(a[1], b[1]) };
+				for (const piece of pieces_of("line:" + index + ':' + place, net, path)) {
 					pieces.push(piece);
-					if (piece.left === piece.right) upright.push(piece);
-					else if (piece.top === piece.bottom) level.push(piece);
-					else faults.push("slanted, " + net + " from " + at(a) + " to " + at(b));
-					// Through a hole, but for the two that it ends in.
-					for (let x = Math.ceil(piece.left - 0.2); x <= piece.right + 0.2; x++)
-						for (let y = Math.ceil(piece.top - 0.2); y <= piece.bottom + 0.2; y++)
-							if (holes.has(at([x, y])) && at([x, y]) !== at(path[0]) && at([x, y]) !== at(path[path.length - 1])) faults.push(net + " through the hole at " + at([x, y]));
+					if (piece.left !== piece.right && piece.top !== piece.bottom) faults.push("slanted, " + net + " from " + at(piece.a) + " to " + at(piece.b));
+					for (const hole of passed(piece)) {
+						if (!holes.has(hole) || hole === at(path[0]) || hole === at(path[path.length - 1])) continue;
+						if (ended.has(hole)) faults.push(net + " through the hole at " + hole);
+						else over.push(hole);
+					}
 				}
 			}
 		}
-		for (const [list, along, first, last] of [[upright, "left", "top", "bottom"], [level, "top", "left", "right"]]) {
-			list.sort((one, other) => one[along] - other[along]);
-			for (let one = 0; one < list.length; one++)
-				for (let other = one + 1; other < list.length && list[other][along] - list[one][along] < 0.3; other++) {
-					const shared = Math.min(list[one][last], list[other][last]) - Math.max(list[one][first], list[other][first]);
-					if (list[one].net !== list[other].net && shared > 0.01) faults.push(list[one].net + " and " + list[other].net + " on each other at " + at(list[one].a));
-				}
-		}
+		const laid = [];
+		for (const [id, way] of wiring.ways) laid.push(...pieces_of("jumper:" + id, "jumper", way));
+		// The free holes that jumpers go over. A line ends in one only where its strip has no other.
+		const covered = new Set();
+		for (const piece of laid)
+			for (const hole of passed(piece)) covered.add(hole);
+		for (const { one, other } of on_each_other(pieces.concat(laid))) faults.push(one.net + " and " + other.net + " on each other at " + at(one.a));
 		const touches = ({ left, top, right, bottom }, [x, y], near) => x > left - near && x < right + near && y > top - near && y < bottom + near;
 		for (const { node, at: tip, waits } of pins)
 			for (const piece of pieces)
@@ -302,6 +418,7 @@ function tests(lookup) {
 					if (strip) {
 						ends.push("strip:" + strip);
 						if (!is_free(end) && has_free(strip) && !pulled) faults.push(net + " ends in a hole that is not free, at " + at(end));
+						if (covered.has(at(end)) && has_free(strip, covered) && !pulled) faults.push(net + " ends under a jumper, at " + at(end));
 					}
 					let only = null;
 					for (const { node, at: tip, dragged: there } of pins) {
@@ -828,17 +945,18 @@ function tests(lookup) {
 			id: "breadboard_lines",
 			group: "Breadboard",
 			title: "Where the breadboard's dashed lines run",
-			about: "Every example in the breadboard view as it opens, but the long line; the same half built on breadboards at random; parts of every type on nets at random; and every step of the guided build before its jumpers are in. The lines are level and upright, and no two of different nets lie on each other. None goes through a hole but at its ends, through another net's pin or over a part that waits. Each goes to a hole that nothing is in, where the strip has one, or to a pin; and together they join exactly the missing connections.",
+			about: "Every example in the breadboard view as it opens, but the long line; the same half built on breadboards at random; parts of every type on nets at random; and every step of the guided build before its jumpers are in. The lines are level and upright, no two of different nets lie on each other, and none lies on a jumper. None goes through a hole that something is in but at its ends, through another net's pin or over a part that waits; over a free hole only where the jumpers leave no other way. Each goes to a hole that nothing is in, where the strip has one, or to a pin; and together they join exactly the missing connections. On small boards so full of jumpers that the lanes are taken, none goes through a hole that something is in either.",
 			run: () => {
 				const checks = [];
 				const random = random_from(20281);
+				const over = [];
 				const told = (name, list) => {
 					const faults = [];
 					let lines = 0;
 					for (const document of list) {
 						const wiring = wired(document);
 						for (const { paths } of wiring.lines) lines += paths.length;
-						faults.push(...line_faults(document, wiring));
+						faults.push(...line_faults(document, wiring, null, over));
 					}
 					checks.push(check(name, !faults.length && lines > 0, lines + " lines, " + (faults.length ? faults.length + " faults: " + faults.slice(0, 3).join("; ") : "no fault"), "no fault"));
 				};
@@ -854,6 +972,155 @@ function tests(lookup) {
 				for (let round = 0; round < 60; round++) loose.push(parts_at_random(random));
 				told(loose.length + " circuits of parts at random", loose);
 				for (let step = 1; step <= modules.ids().length; step++) told("The guided build, step " + step, [computer_boards.build(step, step - 1)]);
+				checks.push(check("Free holes that a line goes over, in all of these", over.length <= 3, over.length, "at most 3"));
+				// Full boards, with six more jumpers laid one after another.
+				const full = { boards: 0, lines: 0, under: 0, on: 0, over: [], faults: [] };
+				for (let round = 0; round < 40; round++) {
+					const { document, take } = crowded(random, round % 4);
+					for (let more = 0; more < 6; more++) {
+						const wiring = wired(document);
+						full.boards++;
+						for (const { paths } of wiring.lines) full.lines += paths.length;
+						for (const fault of line_faults(document, wiring, null, full.over))
+							if (fault.includes("under a jumper")) full.under++;
+							else if (fault.includes("jumper on each other")) full.on++;
+							else full.faults.push(fault);
+						document.jumpers.push({ id: 'K' + more, from: take(), to: take(), color: "red" });
+					}
+				}
+				checks.push(check(full.boards + " times a small board full of jumpers", !full.faults.length && full.lines > 1000 && full.over.length > 0, full.lines + " lines, " + full.over.length + " free holes that they go over, " + (full.faults.length ? full.faults.length + " faults: " + full.faults.slice(0, 3).join("; ") : "no fault"), "no fault"));
+				checks.push(check("Of these on a jumper for a part of the way, and to a hole that a jumper goes over", full.on < 0.1 * full.lines && full.under < 0.04 * full.lines, full.on + ", " + full.under, "fewer than 1 in 10, 1 in 25"));
+				blocks.bind([]);
+				return checks;
+			}
+		},
+		{
+			id: "breadboard_jumpers",
+			group: "Breadboard",
+			title: "Where the jumpers run",
+			about: "Every example on breadboards, every step of the guided build, every example rebuilt on breadboards with a jumper for each joint, and jumpers at random on boards that are turned and lie on each other, some with an end in no hole. Each is drawn from its first end to its second, level and upright, through no hole that something is in, around the chips where that is not far, and where the lanes between the holes have room none lies on another. They follow from the circuit alone: nothing is stored, a saved circuit read again has the same, and so has one shown after another. One more jumper leaves the others where they are, unless its hole is one that they go over. While something is dragged the others stay, what goes with it keeps its shape, and what is held at one end is straight.",
+			run: () => {
+				const checks = [];
+				const random = random_from(20283);
+				let stored = 0;
+				const told = (name, list, room = true) => {
+					const all = { jumpers: 0, faults: [], length: 0, least: 0, corners: 0, over: 0, chips: 0, on: 0 };
+					for (const document of list) {
+						const before = JSON.stringify(document);
+						const { faults, length, least, corners, over, chips, on } = jumper_ways(document, wired(document));
+						if (JSON.stringify(document) !== before) stored++;
+						all.jumpers += document.jumpers.length;
+						all.faults.push(...faults);
+						all.length += length;
+						all.least += least;
+						all.corners += corners;
+						all.over += over.length;
+						all.chips += chips;
+						all.on += on;
+					}
+					const words = all.jumpers + " jumpers with " + all.corners + " corners, " + (100 * all.length / all.least - 100).toFixed(1) + " % longer than the least, over " + all.over + " free holes and " + all.chips.toFixed(1) + " holes of chips, on each other " + all.on;
+					const passed = !all.faults.length && all.jumpers > 0 && all.corners < 4 * all.jumpers && all.length < 1.4 * all.least && all.over <= 2 + 0.05 * all.length && all.chips <= (room ? 0.002 : 0.01) * all.length && all.on <= (room ? 0 : 0.005 * all.length);
+					checks.push(check(name, passed, words + (all.faults.length ? ", " + all.faults.length + " faults: " + all.faults.slice(0, 3).join("; ") : ''), "4 corners each, 40 %, 2 and 1 in 20, " + (room ? "1 in 500, 0" : "1 in 100, 1 in 200")));
+				};
+				const boards = [];
+				for (const example of circuit.examples) {
+					const document = circuit.example(example.id);
+					if (!document.jumpers.length) continue;
+					boards.push(document);
+					told(example.name, [document]);
+				}
+				for (let step = 1; step <= modules.ids().length; step++) told("The guided build, step " + step + " done", [computer_boards.build(step, step)]);
+				const twins = [];
+				for (const [, original] of examples())
+					if (original.parts.length < 60) twins.push(rebuilt(original));
+				told(twins.length + " examples rebuilt on breadboards", twins, false);
+				const mixed = [];
+				for (let round = 0; round < 80; round++) mixed.push(jumpers_at_random(random));
+				told(mixed.length + " times boards with jumpers at random", mixed, false);
+
+				// What they follow from.
+				const text_of = (document) => JSON.stringify(Array.from(wired(document).ways));
+				let [again, other] = [0, 0];
+				for (const document of boards.concat(mixed)) {
+					const ways = text_of(document);
+					text_of(boards[0]);
+					if (text_of(document) !== ways) again++;
+					blocks.bind([]);
+					const read = circuit.read(JSON.parse(JSON.stringify(document))).document;
+					// One with both ends in one hole is left out as it is read.
+					if (read.jumpers.length === document.jumpers.length && text_of(read) !== ways) other++;
+				}
+				checks.push(same("Circuits whose jumpers run otherwise after another circuit", again, 0), same("Saved and read again", other, 0), same("Circuits that the ways are stored in", stored, 0));
+				// A chip moved, turned or taken away, a board moved and an end moved, each after the other: as where nothing was shown before it.
+				const edited = circuit.example("chips");
+				const chip = (id) => {
+					for (const part of edited.parts)
+						if (part.id === id) return part;
+					return null;
+				};
+				const edits = [() => { chip("X1").place.x -= 1; }, () => { chip("X2").place.rotation = 2; }, () => { chip("X1").place = null; }, () => { edited.boards[0].x += 1; }, () => { edited.jumpers[3].to[1] += 1; }];
+				const seen = new Set([text_of(edited)]);
+				let late = 0;
+				for (const edit of edits) {
+					edit();
+					const ways = text_of(edited);
+					text_of(boards[0]);
+					if (text_of(edited) !== ways) late++;
+					seen.add(ways);
+				}
+				checks.push(same("Edits after which the jumpers run as before the edit, and not as they do anew", late, 0), check("Edits that changed the way of one", seen.size >= 4, seen.size - 1, "3 or more"));
+
+				// One more, from a free hole to another.
+				const more = { laid: 0, moved: 0, over: 0 };
+				for (const document of boards) {
+					const wiring = wired(document);
+					const { over } = jumper_ways(document, wiring);
+					const used = new Set(over);
+					for (const { hole } of wiring.leads)
+						if (hole) used.add(at([hole.x, hole.y]));
+					for (const { from, to } of document.jumpers) used.add(at(from)).add(at(to));
+					const free = [];
+					for (const place of holes_of(document))
+						if (!used.has(at(place))) free.push(place);
+					for (let round = 0; round < (document.jumpers.length > 100 ? 4 : 30); round++) {
+						document.jumpers.push({ id: "JX", from: free[Math.floor(random() * free.length)], to: free[Math.floor(random() * free.length)], color: "red" });
+						const now = wired(document);
+						document.jumpers.pop();
+						more.laid++;
+						for (const [id, way] of wiring.ways)
+							if (JSON.stringify(now.ways.get(id)) !== JSON.stringify(way)) more.moved++;
+					}
+				}
+				checks.push(same(more.laid + " times one more jumper, others that moved", more.moved, 0));
+
+				// Dragged: a jumper by one end, one with both of its ends, a part, and a board with everything in it.
+				const chips = circuit.example("chips");
+				const before = wired(chips);
+				const dragged = (change, ids, right, down) => {
+					const copy = JSON.parse(JSON.stringify(chips));
+					change(copy);
+					const { ways } = breadboard.wiring(copy, circuit.connections(copy), before);
+					const counts = { stay: 0, keep: 0, straight: 0, other: 0 };
+					for (const { id, from, to } of copy.jumpers) {
+						const [way, was] = [ways.get(id), []];
+						for (const [x, y] of before.ways.get(id)) was.push(ids.includes(id) ? [x + right, y + down] : [x, y]);
+						if (JSON.stringify(way) === JSON.stringify(was)) counts[ids.includes(id) ? "keep" : "stay"]++;
+						else if (JSON.stringify(way) === JSON.stringify([from, to])) counts.straight++;
+						else counts.other++;
+					}
+					return Object.values(counts).join(' ');
+				};
+				const count = chips.jumpers.length;
+				const all = [];
+				for (const { id } of chips.jumpers) all.push(id);
+				checks.push(same("The first jumper held at its end: how many stay, keep their shape, are straight, or otherwise", dragged(({ jumpers: [first] }) => { first.to = [first.to[0] + 2.3, first.to[1] + 1.4]; }, [], 0, 0), count - 1 + " 0 1 0"));
+				checks.push(same("Moved whole", dragged(({ jumpers: [first] }) => { [first.from, first.to] = [[first.from[0] + 3, first.from[1] + 1], [first.to[0] + 3, first.to[1] + 1]]; }, [chips.jumpers[0].id], 3, 1), count - 1 + " 1 0 0"));
+				checks.push(same("A chip moved", dragged(({ parts: list }) => { for (const { id, place } of list) if (id === "X1") place.x += 2; }, [], 0, 0), count + " 0 0 0"));
+				checks.push(same("The board moved", dragged(({ boards: [board], jumpers }) => {
+					board.x += 5;
+					board.y -= 2;
+					for (const jumper of jumpers) [jumper.from, jumper.to] = [[jumper.from[0] + 5, jumper.from[1] - 2], [jumper.to[0] + 5, jumper.to[1] - 2]];
+				}, all, 5, -2), "0 " + count + " 0 0"));
 				blocks.bind([]);
 				return checks;
 			}
@@ -862,7 +1129,7 @@ function tests(lookup) {
 			id: "breadboard_lines_stay",
 			group: "Breadboard",
 			title: "The breadboard's dashed lines stay where they are",
-			about: "Each part of every example picked up from the tray in turn: what else waits stays where it is, and the lines of the nets that the part is not on nearly all do. On the breadboards of the guided build, whose first module is not wired yet, they all do, while a part is dragged and once a jumper lies along any of the dashed lines. A line to what is dragged is straight, and the others are drawn as well as before. The same circuit gives the same lines, whatever was shown before it.",
+			about: "Each part of every example picked up from the tray in turn: what else waits stays where it is, and the lines of the nets that the part is not on nearly all do. On the breadboards of the guided build, whose first module is not wired yet, they all do while a part is dragged, and nearly all once a jumper is laid from end to end of any of the dashed lines: only those move whose way it takes. A line to what is dragged is straight, and the others are drawn as well as before. The same circuit gives the same lines, whatever was shown before it.",
 			run: () => {
 				const checks = [];
 				const random = random_from(20282);
@@ -963,8 +1230,24 @@ function tests(lookup) {
 					if (now.lines.length !== before.lines.length - 1) along.faults.push(now.lines.length + " lines with a jumper from " + at(path[0]));
 					for (const fault of line_faults(copy, now)) along.faults.push(at(path[0]) + ": " + fault);
 				}
-				checks.push(same("A jumper laid along each of its lines, other nets whose lines moved", along.moved + " of " + (along.kept + along.moved), "0 of " + (along.kept + along.moved)));
+				checks.push(check("A jumper laid for each of its lines, other nets whose lines stay", along.kept >= 0.95 * (along.kept + along.moved), along.kept + " of " + (along.kept + along.moved), "at least 95 of 100"));
 				checks.push(same("Faults of the lines then", boards.faults.concat(along.faults).slice(0, 3).join("; ") || "none", "none"));
+				// One laid over the hole that a line ends in, straight from the hole at its left to the one at its right: the line ends in another.
+				const across = { laid: 0, faults: [] };
+				const free = new Set();
+				for (const place of holes_of(document)) free.add(at(place));
+				for (const { at: tip } of shown(document).leads) free.delete(at(tip));
+				for (const { paths: [path] } of shown(document).lines)
+					for (const [end, next] of [[path[0], path[1]], [path[path.length - 1], path[path.length - 2]]]) {
+						const [left, right] = [[end[0] - 1, end[1]], [end[0] + 1, end[1]]];
+						if (end[0] !== next[0] || !free.has(at(left)) || !free.has(at(right))) continue;
+						shown(document);
+						const copy = JSON.parse(JSON.stringify(document));
+						copy.jumpers.push({ id: "J1", from: left, to: right, color: "red" });
+						across.laid++;
+						for (const fault of line_faults(copy, wired(copy))) across.faults.push(at(end) + ": " + fault);
+					}
+				checks.push(check("Times a jumper laid over a hole that a line ends in", across.laid > 10, across.laid, "> 10"), same("Faults of the lines then", across.faults.slice(0, 3).join("; ") || "none", "none"));
 
 				const mixed = [];
 				let pulled = 0;

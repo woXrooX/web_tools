@@ -226,7 +226,7 @@ class Views {
 			for (const board of document.boards)
 				if (ids.has(board.id)) take(Breadboard.board_box(board));
 			for (const jumper of document.jumpers)
-				if (ids.has(jumper.id)) around([jumper.from, jumper.to], 0.4);
+				if (ids.has(jumper.id)) around(wiring.ways.get(jumper.id), 0.4);
 			for (const id of ids) around(Breadboard.strip_holes(document, id), 0.4);
 		}
 		else {

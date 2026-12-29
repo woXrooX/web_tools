@@ -8,8 +8,8 @@
 	terminal does on the schematic. Tap a switch to flip it, hold a push button to press it, drag a knob round. A tap on a hole shows its
 	strip, and the net it is on, in both views; one on a dashed line, between the holes too, shows its net until the next press, as the pointer over it does. A tap on a board's plastic selects the board, and once it is selected a drag from anywhere on it moves it with
 	everything in its holes. A drag from the plastic of any other board, or from beside the boards, selects an area.
-	The wire tool draws jumpers, by a drag from hole to hole or by a tap on each; one let go off the boards is not made. Place, probe and
-	measure do what they do on the schematic: a probe or a measurement on a strip is one on a part's end that is on its net, so it shows in both
+	The wire tool draws jumpers, by a drag from hole to hole or by a tap on each; one let go off the boards is not made. A jumper is straight while it is drawn or one of its ends moves, and then goes its way between the holes (Ways.js).
+	Place, probe and measure do what they do on the schematic: a probe or a measurement on a strip is one on a part's end that is on its net, so it shows in both
 	views. Notes are on the schematic only.
 
 	Precise by touch: a ring shows each hole a lead would go into, with the hole's name, and a cross where there is none. What a
@@ -180,7 +180,7 @@ class Builder {
 		if (Editor.selection.size !== 1) return null;
 		const [id] = Editor.selection;
 		for (const jumper of App.document.jumpers)
-			if (jumper.id === id) return { node: this.#node_of(jumper), strip: null, at: [(jumper.from[0] + jumper.to[0]) / 2, (jumper.from[1] + jumper.to[1]) / 2], name: null, hovered: false };
+			if (jumper.id === id) return { node: this.#node_of(jumper), strip: null, at: Stops.on_wire(App.wiring().ways.get(id)), name: null, hovered: false };
 		const holes = Breadboard.strip_holes(App.document, id);
 		return holes.length ? { node: "strip:" + id, strip: id, at: holes[0], name: null, hovered: false } : null;
 	}
@@ -511,9 +511,9 @@ class Builder {
 		}
 		const probe = probes ? Bench.probe_at(document, this.#compiled(), wiring, world) : null;
 		if (probe) return { kind: "probe", probe: probe };
-		const end = Bench.jumper_at(document, world, near);
+		const end = Bench.jumper_at(wiring, world, near);
 		if (end && end.end !== null) return { kind: "end", jumper: end.jumper, end: end.end };
-		const wire = Bench.jumper_at(document, world, 0);
+		const wire = Bench.jumper_at(wiring, world, 0);
 		if (wire) return { kind: "jumper", jumper: wire.jumper };
 		const knob = Bench.knob_at(document, spots, world);
 		if (knob) return { kind: "knob", part: knob.part, angle: knob.angle };
@@ -525,12 +525,13 @@ class Builder {
 		if (inside) return { kind: "body", part: inside.part };
 		const caption = Bench.caption_at(document, spots, point, pointer_type === "touch" ? 12 : 8);
 		if (caption) return { kind: "caption", part: caption.part, key: caption.key };
-		const beside = Bench.jumper_at(document, world, 2 * margin);
+		const hole = Bench.hole_at(document, world);
+		const middle = hole ? [hole.x, hole.y] : null;
+		const line = Bench.line_at(wiring, world, 2 * margin, middle);
+		const beside = Bench.jumper_at(wiring, world, 2 * margin, middle, line);
 		if (beside) return { kind: "jumper", jumper: beside.jumper };
 		const by = Bench.part_at(document, spots, world, margin);
 		if (by) return { kind: "body", part: by.part };
-		const hole = Bench.hole_at(document, world);
-		const line = Bench.line_at(wiring, world, 2 * margin, hole ? [hole.x, hole.y] : null);
 		if (hole) return { kind: "hole", hole: hole, line: line };
 		if (line) return { kind: "line", line: line };
 		const board = Bench.board_at(document, world);
@@ -1290,7 +1291,7 @@ class Builder {
 		const world = { x: at[0] * Bench.grid, y: at[1] * Bench.grid };
 		const over = Bench.part_at(document, wiring.spots, world, 0);
 		if (over) return over.part.id;
-		const across = Bench.jumper_at(document, world, 0);
+		const across = Bench.jumper_at(wiring, world, 0);
 		if (across) return across.jumper.id;
 		const hole = Breadboard.hole_at(document, at[0], at[1]);
 		if (hole) return hole.strip;

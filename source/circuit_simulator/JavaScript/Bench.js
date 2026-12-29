@@ -4,7 +4,7 @@
 	distance from hole to hole, 2.54 mm (Breadboard.js), so everything on it is to scale.
 
 	What is drawn comes from the netlist and the engine's results only, as on the board: the leads and wires where Breadboard.spots
-	and the document have them, the connections the netlist has and the breadboard has not as dashed lines (Breadboard.wiring), which never lie on each other (Tray.js, Ways.js), current dots along
+	has them, the jumpers and, as dashed lines, the connections the netlist has and the breadboard has not (Breadboard.wiring), each along its way, so that none lies on another (Tray.js, Ways.js), current dots along
 	the jumpers, wires and leads at the current worked out for each (Breadboard.flows), and an LED's glow from its computed current.
 
 	Boards (roadmap step 5.1): white plastic with black print, as the BB830's datasheet describes: rows A to J, columns numbered every five, a red
@@ -112,13 +112,13 @@ class Bench extends Camera {
 			states.push({ part: part, spot: spot, body: Breadboard.body(part, spot), reading: reading, issues: issues, damaged: damaged.has(part.id), outline: color, selected: selection.has(part.id) });
 		}
 		for (const state of states) this.#draw_part(context, state, 1);
-		for (const jumper of document.jumpers) this.#draw_jumper(context, jumper, selection.has(jumper.id) || scene.hover === jumper.id, highlight.parts.get(jumper.id), 1);
+		for (const jumper of document.jumpers) this.#draw_jumper(context, wiring.ways.get(jumper.id), jumper.color, selection.has(jumper.id) || scene.hover === jumper.id, highlight.parts.get(jumper.id), 1);
 		if (live && scene.settings.dots && scene.flows) this.#draw_dots(context, document, wiring, scene.flows, scene);
 		if (preview.ghost) {
 			const spot = Breadboard.spot(preview.ghost);
 			if (Packages.of(preview.ghost).mount !== "flag") this.#draw_part(context, { part: preview.ghost, spot: spot, body: Breadboard.body(preview.ghost, spot), reading: null, issues: [], damaged: false, outline: null, selected: false }, 0.7);
 		}
-		if (preview.jumper) this.#draw_jumper(context, preview.jumper, false, null, 0.85);
+		if (preview.jumper) this.#draw_jumper(context, [preview.jumper.from, preview.jumper.to], preview.jumper.color, false, null, 0.85);
 
 		// The layer in pixels of the canvas: dashed lines, flags, captions and marks.
 		this.use_screen(context);
@@ -333,25 +333,35 @@ class Bench extends Camera {
 		return leads;
 	}
 
-	// The jumper at a world point, the last drawn first: { jumper, end }, end 0 or 1 at one of its ends within reach_pixels, or null along it.
-	static jumper_at(document, world, reach_pixels) {
+	/*
+		The jumper at a world point: { jumper, end }, or null. end: 0 or 1 at the nearest end within reach_pixels, but not where another jumper is that is nearer; else null: the last drawn of those right there, or the nearest within half of
+		reach_pixels. beside, line: the hole, [x, y], and the dashed line that are there too, or null: a jumper that is not right there has to be nearer than both.
+	*/
+	static jumper_at(wiring, world, reach_pixels, beside = null, line = null) {
 		const point = [world.x / this.grid, world.y / this.grid];
-		const scale = this.view.zoom * this.grid;
-		let best = null;
-		for (const jumper of document.jumpers) {
+		const reach = reach_pixels / (this.view.zoom * this.grid);
+		let nearest = null;
+		for (const { jumper } of wiring.jumpers) {
 			const ends = [jumper.from, jumper.to];
-			const length = Math.hypot(jumper.to[0] - jumper.from[0], jumper.to[1] - jumper.from[1]) * scale;
+			const length = Math.hypot(jumper.to[0] - jumper.from[0], jumper.to[1] - jumper.from[1]);
 			for (let end = 0; end < 2; end++) {
-				const distance = Math.hypot(ends[end][0] - point[0], ends[end][1] - point[1]) * scale;
-				if (distance <= Math.min(reach_pixels, length / 2) && (!best || distance < best.distance)) best = { jumper: jumper, end: end, distance: distance };
+				const away = Math.hypot(ends[end][0] - point[0], ends[end][1] - point[1]);
+				if (away <= Math.min(reach, length / 2) && (!nearest || away < nearest.away)) nearest = { jumper: jumper, end: end, away: away };
 			}
 		}
-		if (best) return best;
-		for (let index = document.jumpers.length - 1; index >= 0; index--) {
-			const jumper = document.jumpers[index];
-			if (this.#distance(point, jumper.from, jumper.to) <= Math.max(this.#jumper / 2 / this.grid, reach_pixels / 2 / scale)) return { jumper: jumper, end: null };
+		let best = null;
+		let least = reach / 2;
+		if (beside) least = Math.min(least, Math.hypot(point[0] - beside[0], point[1] - beside[1]));
+		for (const path of line ? line.paths : []) least = Math.min(least, this.#away(point, path));
+		for (let index = wiring.jumpers.length - 1; index >= 0; index--) {
+			const { jumper } = wiring.jumpers[index];
+			const away = this.#away(point, wiring.ways.get(jumper.id));
+			if (away <= this.#jumper / 2 / this.grid) return nearest && (nearest.jumper === jumper || nearest.away <= away) ? nearest : { jumper: jumper, end: null };
+			if (away >= least) continue;
+			least = away;
+			best = { jumper: jumper, end: null };
 		}
-		return null;
+		return nearest || best;
 	}
 
 	// The hole at a world point: the one whose square it is in, as Breadboard.hole_at gives it, or null.
@@ -373,13 +383,12 @@ class Bench extends Camera {
 		}
 		let best = null;
 		for (const line of wiring.lines)
-			for (const path of line.paths)
-				for (let at = 1; at < path.length; at++) {
-					const distance = this.#distance(point, path[at - 1], path[at]);
-					if (distance > least) continue;
-					least = distance;
-					best = line;
-				}
+			for (const path of line.paths) {
+				const away = this.#away(point, path);
+				if (away > least) continue;
+				least = away;
+				best = line;
+			}
 		return best;
 	}
 
@@ -468,6 +477,13 @@ class Bench extends Camera {
 
 	static #distance(point, a, b) {
 		return this.distance_to_segment({ x: point[0], y: point[1] }, { x: a[0], y: a[1] }, { x: b[0], y: b[1] });
+	}
+
+	// How far a point is from a path of points.
+	static #away(point, path) {
+		let least = Infinity;
+		for (let at = 1; at < path.length; at++) least = Math.min(least, this.#distance(point, path[at - 1], path[at]));
+		return least;
 	}
 
 	// How far, in screen pixels, a lead's tip is from the nearest other one of its part.
@@ -776,13 +792,14 @@ class Bench extends Camera {
 		context.stroke();
 	}
 
-	static #draw_jumper(context, jumper, marked, highlight, alpha) {
+	// A jumper along its way (Breadboard.wiring's ways).
+	static #draw_jumper(context, way, color, marked, highlight, alpha) {
 		this.use_world(context);
 		context.globalAlpha = alpha;
-		this.#draw_wire(context, [jumper.from, jumper.to], this.#jumper, jumper.color, marked ? this.colors.ink : highlight ? this.colors[highlight] : null);
+		this.#draw_wire(context, way, this.#jumper, color, marked ? this.colors.ink : highlight ? this.colors[highlight] : null);
 		// The bare metal at its first end too.
 		context.beginPath();
-		context.arc(jumper.from[0] * this.grid, jumper.from[1] * this.grid, this.#lead / 2, 0, 2 * Math.PI);
+		context.arc(way[0][0] * this.grid, way[0][1] * this.grid, this.#lead / 2, 0, 2 * Math.PI);
 		context.fillStyle = "#dfe2e5";
 		context.fill();
 		context.strokeStyle = "rgba(0, 0, 0, 0.5)";
@@ -810,7 +827,7 @@ class Bench extends Camera {
 			if (!flow || !flow.determined) continue;
 			const { arrow } = arrows ? arrows.get('b' + index) || { arrow: Arrows.of(flow.current, flow.current, settings) } : { arrow: null };
 			if (arrows ? !arrow : Math.abs(flow.current) < 1e-15) continue;
-			let path = [segment.from, segment.to];
+			let path = segment.lead === null ? wiring.ways.get(segment.id) : null;
 			if (segment.lead !== null) {
 				const part = this.#part(document, segment.id);
 				path = this.lead_path(part, wiring.spots.get(part.id), segment.lead);

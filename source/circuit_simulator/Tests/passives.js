@@ -514,11 +514,11 @@ function tests(lookup) {
 				const { list, note } = looked(build(pulse(1e-9)));
 				checks.push(same("1 ns: from and to", list.length + ": " + list[0].from.id + " to " + list[0].to + " by " + list[0].elements.join(' '), "1: V1 to R1 by V1 J1 J2 R1"));
 				checks.push(near("1 ns: its length", list[0].length, length, 1e-12, "meter"), near("1 ns: the limit", list[0].limit, light * 1e-9 / 10, 1e-12, "meter"));
-				checks.push(says("What it says", note.message, "The wiring from V1 to R1 is 142 mm long. V1's edges take 1 ns: up to 1 GHz matters in them, with waves of at most 300 mm."), same("A source makes them", note.digital, false));
+				checks.push(says("What it says", note.message, "The wiring from V1 to R1 is at least 142 mm long. V1's edges take 1 ns: up to 1 GHz matters in them, with waves of at most 300 mm."), same("A source makes them", note.digital, false));
 				const critical = 10 * length / light;
 				checks.push(same("Just faster than its limit", looked(build(pulse(0.999 * critical))).list.length, 1), same("Just slower", looked(build(pulse(1.001 * critical))).list.length, 0), same("Just slower: no note", looked(build(pulse(1.001 * critical))).note, null));
 				// Two ways there: around by column 30 and the upper half, or straight on. The straight one's end is in R1's strip, so R1 is where the wiring ends.
-				checks.push(near("A shorter way beside a longer one", looked(build(pulse(1e-9), [["b2", "b30"], ["c30", "i30"], ["j30", "j55"], ["f55", "e55"], ["e2", "c55"]])).list[0].length, (4 + Math.hypot(53, 2) + 1) * pitch, 1e-12, "meter"));
+				checks.push(near("A shorter way beside a longer one", looked(build(pulse(1e-9), [["b2", "b30"], ["c30", "i30"], ["j30", "j55"], ["f55", "e55"], ["e2", "c55"]])).list[0].length, (4 + 53 + 2 + 1) * pitch, 1e-12, "meter"));
 				const open = looked(build(pulse(1e-9), [["b2", "b6"], ["c6", "c50"]])).list[0];
 				checks.push(same("A jumper that ends where no part is", open.to + ' ' + open.elements.join(' '), "J2 V1 J1 J2"), near("As far as its end", open.length, 50 * pitch, 1e-12, "meter"));
 				checks.push(same("A sine of 200 MHz", looked(build(["sine_voltage", { frequency: 200e6 }])).list.length, 0), same("A sine of 215 MHz", looked(build(["sine_voltage", { frequency: 215e6 }])).list.length, 1));
