@@ -24,12 +24,12 @@ class Store {
 	// False while circuits are kept in memory only (see the header).
 	static persistent = true;
 
+	// Circuits, and the examples under them in the same menu, are listed by name, with numbers in names compared as numbers (Circuit 2 before Circuit 10).
+	static name_order = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+
 	static #name = "web_tools.circuit_simulator";
 	static #database = null;
 	static #memory = null;
-
-	// Circuits are listed by name, with numbers in names compared as numbers (Circuit 2 before Circuit 10).
-	static #order = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
 
 	/////////// APIs
@@ -56,7 +56,7 @@ class Store {
 	// Every record, sorted by name.
 	static async list() {
 		const records = this.persistent ? await this.#request("readonly", (store) => store.getAll()) : Array.from(this.#memory.values(), (record) => structuredClone(record));
-		return records.sort((first, second) => this.#order.compare(String(first.name), String(second.name)) || first.created - second.created);
+		return records.sort((first, second) => this.name_order.compare(String(first.name), String(second.name)) || first.created - second.created);
 	}
 
 	// The record with this id, or undefined.

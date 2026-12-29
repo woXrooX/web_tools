@@ -309,7 +309,7 @@ class Circuit {
 	// The most characters in a script (roadmap step 9.2).
 	static script_limit = 100000;
 
-	// Example circuits. Each opens as a new circuit, so an example itself never changes. Tests/run.js opens and simulates every one.
+	// Example circuits. Each opens as a new circuit, so an example itself never changes. Tests/run.js opens and simulates every one. The first is the circuit that a new visitor gets; the page lists them by name (App.js).
 	static examples = [
 		{ id: "led", name: "LED and switch", about: "A 5 V source, a switch, 150 Ω and a red LED: about 20 mA when the switch is closed.", build: () => Circuit.#led_example() },
 		{ id: "junctions", name: "Junctions and crossings", about: "A 5 V rail feeds two branches of 150 Ω and a red LED, about 20.4 mA each. The first leaves the middle of the rail at a T junction, marked with a dot; the second turns down from the rail's end, a corner without one. The wire of a 3.3 V circuit crosses both branches with no dot: crossings never connect, so its LED carries about 20.0 mA from its own source alone. Touch a wire to see its whole net.", build: () => Circuit.#junctions_example() },

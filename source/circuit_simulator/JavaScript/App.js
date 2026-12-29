@@ -5297,7 +5297,7 @@ class App {
 
 	/*
 		The circuits (roadmap step 1.2), from the circuit's name at the top left: rename the open one, switch to another
-		(by name, with when it last changed), New, Duplicate, Delete (with Undo), and the examples.
+		(by name, with when it last changed), New, Duplicate, Delete (with Undo), and the examples, by name too.
 	*/
 	static #render_circuits(panel) {
 		const rename = this.#make("input", { type: "text", autocomplete: "off", spellcheck: "false", enterkeyhint: "done" }, []);
@@ -5345,8 +5345,9 @@ class App {
 			}));
 		}
 		panel.append(actions);
+		const by_name = Circuit.examples.slice().sort((one, other) => Store.name_order.compare(one.name, other.name));
 		const examples = this.#make("div", { class: "circuit_list" }, []);
-		for (const example of Circuit.examples) {
+		for (const example of by_name) {
 			const button = this.#make("button", { type: "button", class: "circuit_row", title: example.about }, [this.#make("span", { class: "label" }, [example.name])]);
 			button.addEventListener("click", () => {
 				Surfaces.close("circuits");
