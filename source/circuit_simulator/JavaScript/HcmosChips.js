@@ -5,7 +5,7 @@
 	74HC is CMOS with CMOS's levels, for 2 to 6 V. 74HCT is the same but for its inputs, which read TTL's levels at 5 V (Families.js), so that a 74LS output can drive them. A chip of either has its pins where the
 	74LS chip of its number has them and does the same, so here it has that one's pins, names, symbol, function and test vectors, and can take its place without another wire: made asks for those. Its own are the times, the outputs, the
 	current it draws and the gates, all from the datasheets of one maker, Philips, whose chips NXP and then Nexperia went on with. They give both families in one sheet, 74HC at three supplies and 74HCT at 4.5 V.
-	For the 00, 02, 32, 157 and 173 their logic diagrams were not at hand: the gates of these five are drawn by what the chip does, with the datasheet's times, and a note beside them says so.
+	For the 173 its logic diagram was not at hand: its gates are drawn by what the chip does, with the datasheet's times, and a note beside them says so.
 	For a 74HC189 or 74HCT189 no datasheet was found, and an EEPROM is of no logic family, so the two memories are not here.
 
 	What a datasheet calls "bus driver" is an output of the stronger kind (Behavior.js). What it calls its pins, where that is not what they are called here, stands with its name.
@@ -39,9 +39,8 @@ class HcmosChips {
 		}
 	};
 
-	// How the note begins beside the gates of a chip that is drawn by what it does, and the whole one for four gates of one kind.
-	static #by_function = "These gates do what the chip does. They are not taken from the\ndatasheet's logic diagram";
-	static #whole_gates = this.#by_function + ". Each has its whole typical time at 4.5 V.";
+	// The note beside four gates of one kind, whose diagram has another kind between inverters.
+	static #four_gates = "The datasheet's logic diagram, its typical time at 4.5 V shared\nout among the gates. With both inputs inverted a NOR gate does\nwhat an AND gate does, and a NAND gate what an OR gate does.";
 
 	// Where the current at rest is from for those whose datasheet refers to its family's for it.
 	static #at_rest = `; "HCMOS family characteristics" (March 1988): current at rest`;
@@ -56,19 +55,19 @@ class HcmosChips {
 	static #list = [
 		{
 			number: "00",
-			source: "Philips Semiconductors, 74HC/HCT00 datasheet (December 1990): function table, pins, times" + this.#at_rest,
+			source: "Philips Semiconductors, 74HC/HCT00 datasheet (December 1990): function table, pins, times; NXP Semiconductors, 74HC00; 74HCT00 datasheet Rev. 7 (25 November 2015): logic diagram" + this.#at_rest,
 			draw: (pen, times) => this.#draw_gates(pen, times),
-			gates: [{ ahead: null, kind: "nand", gate: 9, behind: [] }, { ahead: null, kind: "nand", gate: 12, behind: [] }],
-			note: this.#whole_gates,
+			gates: [{ ahead: 3, kind: "nor", gate: 3, behind: [3] }, { ahead: 4, kind: "nor", gate: 4, behind: [4] }],
+			note: this.#four_gates,
 			times: [["delay 1A, 1B, 2A, 2B, 3A, 3B, 4A, 4B to 1Y, 2Y, 3Y, 4Y", null, [25, 90], [9, 18], [7, 15], [12, 19]]],
 			current: 2
 		},
 		{
 			number: "02",
-			source: "Philips Semiconductors, 74HC/HCT02 datasheet (December 1990): function table, pins, times" + this.#at_rest,
+			source: "Philips Semiconductors, 74HC/HCT02 datasheet (December 1990): function table, pins, times; Nexperia, 74HC02; 74HCT02 datasheet Rev. 5 (26 November 2015): logic diagram" + this.#at_rest,
 			draw: (pen, times) => this.#draw_gates(pen, times),
-			gates: [{ ahead: null, kind: "nor", gate: 9, behind: [] }, { ahead: null, kind: "nor", gate: 11, behind: [] }],
-			note: this.#whole_gates,
+			gates: [{ ahead: 3, kind: "nand", gate: 3, behind: [3] }, { ahead: 4, kind: "nand", gate: 3, behind: [4] }],
+			note: this.#four_gates,
 			times: [["delay 1A, 1B, 2A, 2B, 3A, 3B, 4A, 4B to 1Y, 2Y, 3Y, 4Y", null, [25, 90], [9, 18], [7, 15], [11, 19]]],
 			current: 2
 		},
@@ -99,10 +98,10 @@ class HcmosChips {
 		},
 		{
 			number: "32",
-			source: "Philips Semiconductors, 74HC32; 74HCT32 datasheet (12 December 2003): function table, pins, times, current at rest",
+			source: "Philips Semiconductors, 74HC32; 74HCT32 datasheet (12 December 2003): function table, pins, times, current at rest; NXP Semiconductors, 74HC32; 74HCT32 datasheet Rev. 6 (3 December 2015): logic diagram",
 			draw: (pen, times) => this.#draw_gates(pen, times),
-			gates: [{ ahead: null, kind: "or", gate: 8, behind: [] }, { ahead: null, kind: "or", gate: 11, behind: [] }],
-			note: this.#whole_gates,
+			gates: [{ ahead: 2, kind: "nand", gate: 2, behind: [2, 2] }, { ahead: 3, kind: "nand", gate: 3, behind: [2, 3] }],
+			note: this.#four_gates,
 			times: [["delay 1A, 1B, 2A, 2B, 3A, 3B, 4A, 4B to 1Y, 2Y, 3Y, 4Y", null, [22, 90], [8, 18], [6, 15], [11, 24]]],
 			current: 2
 		},
@@ -137,7 +136,10 @@ class HcmosChips {
 		},
 		{
 			number: "138",
-			source: "Nexperia, 74HC138; 74HCT138 datasheet Rev. 7 (26 March 2018): function table, logic diagram, pins, times, current at rest",
+			source: [
+				"Nexperia, 74HC138; 74HCT138 datasheet Rev. 7 (26 March 2018): function table, logic diagram, pins, times, current at rest; Philips Semiconductors, 74HC/HCT138 datasheet (September 1993, https://xdevs.com/doc/_Datasheets/Logic_74/74hc138.pdf): the 30 ns from the enables",
+				"Nexperia, 74HC138; 74HCT138 datasheet Rev. 7 (26 March 2018): function table, logic diagram, pins, times, current at rest"
+			],
 			names: "A0, A1 and A2 for A, B and C, E1 and E2 for nG2A and nG2B, E3 for G1",
 			draw: (pen, times) => this.#draw_138(pen, times),
 			gates: [{ select: [[3, 3], [2, 2]], low: 4, high: 4, enable: 3, line: 5, last: 5 }, { select: [[5, 5], [2, 2]], low: 3, high: 2, enable: 3, line: 6, last: 7 }],
@@ -147,7 +149,7 @@ class HcmosChips {
 				["delay G1 to Y0, Y1, Y2, Y3, Y4, Y5, Y6, Y7", null, [47, 150], [17, 30], [14, 26], [18, 40]],
 				["delay nG2A, nG2B to Y0, Y1, Y2, Y3, Y4, Y5, Y6, Y7", null, [47, 150], [17, 30], [14, 26], [19, 40]]
 			],
-			remark: ["The datasheet's 20 ns from G1, nG2A and nG2B at 4.5 V is taken for a misprint of 30: at 85 and 125 °C it has 38 and 45 ns, as from A, B and C.", null],
+			remark: ["The datasheet's 20 ns from G1, nG2A and nG2B at 4.5 V is a misprint of 30: that of September 1993 has 30, and the same 38 and 45 ns at 85 and 125 °C.", null],
 			current: 8
 		},
 		{
@@ -166,11 +168,11 @@ class HcmosChips {
 		},
 		{
 			number: "157",
-			source: "Philips Semiconductors, 74HC/HCT157 datasheet (December 1990): function table, pins, times" + this.#at_rest,
+			source: "Philips Semiconductors, 74HC/HCT157 datasheet (December 1990): function table, pins, times; Nexperia, 74HC157; 74HCT157 datasheet Rev. 8 (28 December 2015): logic diagram" + this.#at_rest,
 			names: "1I0 and 1I1 for 1A and 1B, and so for the others, E for nG",
 			draw: (pen, times) => this.#draw_157(pen, times),
-			gates: [{ data: 4, select: [[5, 5], [2, 2]], strobe: 5, both: 4, join: 5 }, { data: 7, select: [[12, 12], [2, 2]], strobe: 6, both: 4, join: 5 }],
-			note: this.#by_function + ". The typical times at 4.5 V are shared\nout among them. From S an output comes 1 ns off its time.",
+			gates: [{ data: 5, select: 3, invert: 2, strobe: 3, choose: 3, both: 2, join: 3, last: 3 }, { data: 8, select: 10, invert: 2, strobe: 4, choose: 3, both: 2, join: 3, last: 3 }],
+			note: "The datasheet's logic diagram, its typical times at 4.5 V shared\nout. From S an output comes 1 ns off its time: what lets B through\nhas one inverter more on its way than what lets A through.",
 			times: [
 				["delay 1A, 1B, 2A, 2B, 3A, 3B, 4A, 4B to 1Y, 2Y, 3Y, 4Y", null, [36, 125], [13, 25], [10, 21], [16, 27]],
 				["delay nG to 1Y, 2Y, 3Y, 4Y", null, [39, 115], [14, 23], [11, 20], [15, 26]],
@@ -213,7 +215,7 @@ class HcmosChips {
 				{ flipflop: { rise: 8, fall: 8, setup: 9, hold: 0, width: 16 }, last: [5, 5], enable: [14, 14], clear: 3, clock: 7 },
 				{ flipflop: { rise: 8, fall: 8, setup: 9, hold: 0, width: 16 }, last: [5, 5], enable: [15, 14], clear: 7, clock: 7 }
 			],
-			note: this.#by_function + ": they are the 74LS173A's and a buffer\nbehind CLK, with this chip's typical times at 4.5 V shared out.",
+			note: "These gates do what the chip does. They are not taken from the\ndatasheet's logic diagram: they are the 74LS173A's and a buffer\nbehind CLK, with this chip's typical times at 4.5 V shared out.",
 			times: [
 				["delay CLK to 1Q, 2Q, 3Q, 4Q", null, [55, 175], [20, 35], [16, 30], [20, 40]],
 				["delay CLR to 1Q, 2Q, 3Q, 4Q", "tPHL", [44, 150], [16, 30], [13, 26], [20, 37]],
@@ -407,7 +409,7 @@ class HcmosChips {
 		return at;
 	}
 
-	// Four gates of two inputs: ahead, an inverter at each input, or null for none; gate, of a kind; behind, the inverters after it, or none.
+	// Four gates of two inputs: ahead, an inverter at each input, or null for none; gate, of a kind; behind, the inverters after it.
 	static #draw_gates(pen, { ahead, kind, gate, behind }) {
 		const x = ahead ? 14 : 4;
 		const apart = ahead ? 3 : 1;
@@ -419,38 +421,46 @@ class HcmosChips {
 				if (ahead) points.push(pen.not(4, height, ahead, ahead));
 			}
 			if (ahead) pen.gather(points, x, y);
-			const at = pen.gate(kind, 2, x, y, gate, gate);
-			if (behind.length) pen.wire(at, [x + 10, y]);
-			pen.output(number + 'Y', x + 10 + 8 * behind.length, y, behind.length ? this.#inverters(pen, [x + 10, y], behind) : at);
+			pen.wire(pen.gate(kind, 2, x, y, gate, gate), [x + 10, y]);
+			pen.output(number + 'Y', x + 10 + 8 * behind.length, y, this.#inverters(pen, [x + 10, y], behind));
 		}
 		pen.supply(x + 18 + 8 * behind.length, 2);
 	}
 
-	// Four times two AND gates and an OR gate, which hear the select or its complement and the strobe; data, the buffers at the other inputs.
-	static #draw_157(pen, { data, select, strobe, both, join }) {
-		const uses = [[], []];
-		const strobes = [66];
+	/*
+		Four times two AND gates, with a NOR gate and an inverter behind them. The select and the strobe meet before them, in two NOR gates: one is high where all of A are to come through, the other where all of B are, and with nG high neither is.
+		Each has a rail, and uses is at which heights something is on it, first the gate itself.
+	*/
+	static #draw_157(pen, { data, select, invert, strobe, choose, both, join, last }) {
+		const uses = [[9], [3]];
 		for (let channel = 1; channel <= 4; channel++) {
-			const y = 14 * channel - 11;
+			const y = 14 * channel + 6;
 			const passed = [];
 			for (const [place, letter] of ['A', 'B'].entries()) {
-				const height = y + 6 * place;
-				pen.input(channel + letter, 0, height - 2, 4);
-				pen.wire(pen.buffer(4, height - 2, data, data), [30, height - 2]);
-				pen.wire([18 + 2 * place, height], [30, height]);
-				pen.wire([22, height + 2], [30, height + 2]);
-				uses[place].push(height);
-				strobes.push(height + 2);
-				passed.push(pen.gate("and", 3, 30, height, both, both));
+				const height = y + 3 - 6 * place;
+				pen.input(channel + letter, 0, height + 1, 4);
+				pen.wire(pen.buffer(4, height + 1, data, data), [36, height + 1]);
+				pen.wire([30 + 2 * place, height - 1], [36, height - 1]);
+				uses[place].push(height - 1);
+				// The datasheet has B's gate above A's.
+				passed.unshift(pen.gate("and", 2, 36, height, both, both));
 			}
-			pen.gather(passed, 42, y + 3);
-			pen.output(channel + 'Y', 56, y + 3, pen.gate("or", 2, 42, y + 3, join, join));
+			pen.gather(passed, 46, y);
+			pen.wire(pen.gate("nor", 2, 46, y, join, join), [56, y]);
+			pen.output(channel + 'Y', 66, y, pen.not(56, y, last, last));
 		}
-		pen.select('S', 58, 18, uses, select);
-		pen.input("nG", 0, 66, 4);
-		pen.wire(pen.not(4, 66, strobe, strobe), [22, 66]);
-		pen.rail(22, ...strobes);
-		pen.supply(66, 4);
+		pen.input('S', 0, 2, 4);
+		pen.wire(pen.buffer(4, 2, select, select), [12, 2]);
+		pen.wire(pen.not(12, 2, invert, invert), [20, 2]);
+		pen.wire([10, 2], [10, 8], [20, 8]);
+		pen.input("nG", 0, 10, 4);
+		pen.wire(pen.buffer(4, 10, strobe, strobe), [20, 10]);
+		pen.wire([18, 10], [18, 4], [20, 4]);
+		for (const [place, heights] of uses.entries()) {
+			pen.wire(pen.gate("nor", 2, 20, heights[0], choose, choose), [30 + 2 * place, heights[0]]);
+			pen.rail(30 + 2 * place, ...heights);
+		}
+		pen.supply(76, 4);
 	}
 
 	// Four exclusive-OR gates: an output is high where one input is and the other is not.

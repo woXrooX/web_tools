@@ -332,9 +332,10 @@ sheets["74hc595"] = {
 	- delays: [from, to, ways, 74HC at 2 V, at 4.5 V, at 6 V, 74HCT at 4.5 V], each time [typical, maximum], the same one for all of the ways.
 	- rules: [rule, pins, edge, [74HC at 2 V, at 4.5 V, at 6 V, 74HCT at 4.5 V], first, move].
 	- gates: [74HC, 74HCT]. current: the most at rest, µA, of 74HC at 6 V and of 74HCT at 5.5 V. outputs: [74HC, 74HCT].
+	- diagram: the gates of its logic diagram from an output #Y back to the inputs, each with what is at its inputs from the top down (gates_behind).
 	Both are tried at 4.5 V, and with fewer steps at their other supplies (others): 74HC at 2 and 6 V, 74HCT at 5.5 V, up to where its times count.
 */
-const hcmos = (number, twin, { pins, delays, rules = [], gates = [0, 0], current, outputs = [], families = ["74hc", "74hct"] }) => {
+const hcmos = (number, twin, { pins, delays, rules = [], gates = [0, 0], diagram, current, outputs = [], families = ["74hc", "74hct"] }) => {
 	const names = pins[pins.length - 1];
 	const numbers = [];
 	for (let pin = 1; pin <= names.split(' ').length; pin++) numbers.push(pin);
@@ -353,18 +354,18 @@ const hcmos = (number, twin, { pins, delays, rules = [], gates = [0, 0], current
 	for (const name of names.split(' ')) if (name !== "GND" && name !== "VCC") inputs.push(name);
 	for (const family of families) {
 		const [place, most, others] = family === "74hc" ? [0, 6, [[2, 0], [6, 2]]] : [1, 5.5, [[5.5, 3]]];
-		const sheet = Object.assign({}, sheets[twin], at(place ? 3 : 1), { pins: [[names, numbers.join(' ')]], silent: undefined, supply: 4.5, gates: gates[place], inputs: [[inputs.join(' '), 0, 0]], current: current * 1e-3 * 4.5 / most, outputs: outputs[place] });
+		const sheet = Object.assign({}, sheets[twin], at(place ? 3 : 1), { pins: [[names, numbers.join(' ')]], silent: undefined, supply: 4.5, gates: gates[place], diagram: diagram, inputs: [[inputs.join(' '), 0, 0]], current: current * 1e-3 * 4.5 / most, outputs: outputs[place] });
 		sheet.others = [];
 		for (const [supply, column] of others) sheet.others.push(Object.assign({}, sheet, at(column), { supply: supply, fewer: sheet.random ? sheet.random / 4 : 800 }));
 		sheets[family + number] = sheet;
 	}
 };
 const gate_pins = "1A 1B 1Y 2A 2B 2Y GND 3Y 3A 3B 4Y 4A 4B VCC";
-hcmos("00", "74ls00", { pins: [gate_pins], delays: [["#A #B", "#Y", "rise fall", [25, 90], [9, 18], [7, 15], [12, 19]]], current: 2 });
-hcmos("02", "74ls02", { pins: ["1Y 1A 1B 2Y 2A 2B GND 3A 3B 3Y 4A 4B 4Y VCC"], delays: [["#A #B", "#Y", "rise fall", [25, 90], [9, 18], [7, 15], [11, 19]]], current: 2 });
+hcmos("00", "74ls00", { pins: [gate_pins], delays: [["#A #B", "#Y", "rise fall", [25, 90], [9, 18], [7, 15], [12, 19]]], diagram: "not(nor(not(#A), not(#B)))", current: 2 });
+hcmos("02", "74ls02", { pins: ["1Y 1A 1B 2Y 2A 2B GND 3A 3B 3Y 4A 4B 4Y VCC"], delays: [["#A #B", "#Y", "rise fall", [25, 90], [9, 18], [7, 15], [11, 19]]], diagram: "not(nand(not(#A), not(#B)))", current: 2 });
 hcmos("04", "74ls04", { pins: ["1A 1Y 2A 2Y 3A 3Y GND 4Y 4A 5Y 5A 6Y 6A VCC"], delays: [["#A", "#Y", "rise fall", [25, 85], [9, 17], [7, 14], [10, 19]]], current: 2 });
 hcmos("08", "74ls08", { pins: [gate_pins], delays: [["#A #B", "#Y", "rise fall", [25, 90], [9, 18], [7, 15], [14, 24]]], current: 2 });
-hcmos("32", "74ls32", { pins: [gate_pins], delays: [["#A #B", "#Y", "rise fall", [22, 90], [8, 18], [6, 15], [11, 24]]], current: 2 });
+hcmos("32", "74ls32", { pins: [gate_pins], delays: [["#A #B", "#Y", "rise fall", [22, 90], [8, 18], [6, 15], [11, 24]]], diagram: "not(not(nand(not(#A), not(#B))))", current: 2 });
 hcmos("86", "74ls86", { pins: [gate_pins], delays: [["#A #B", "#Y", "rise fall", [39, 120], [14, 24], [11, 20], [17, 32]]], gates: [2, 2], current: 2 });
 hcmos("107", "74ls107", {
 	pins: ["1J n1Q 1Q 1K 2Q n2Q GND 2J n2CP n2R 2K n1CP n1R VCC", "1J 1nQ 1Q 1K 2Q 2nQ GND 2J 2CLK 2nCLR 2K 1CLK 1nCLR VCC"],
@@ -379,7 +380,7 @@ hcmos("107", "74ls107", {
 	gates: [0, 1],
 	current: 4
 });
-// At 4.5 V the sheet has 20 ns as the longest from an enable. Here it is 30 ns: at 2 V it is as long as from an address, at 6 V too, and so it is up to 85 °C.
+// At 4.5 V the sheet has 20 ns as the longest from an enable of 74HC, a misprint: that of September 1993 has 30, as from an address.
 hcmos("138", "74ls138", {
 	pins: ["A0 A1 A2 nE1 nE2 E3 nY7 GND nY6 nY5 nY4 nY3 nY2 nY1 nY0 VCC", "A B C nG2A nG2B G1 Y7 GND Y6 Y5 Y4 Y3 Y2 Y1 Y0 VCC"],
 	delays: [
@@ -399,6 +400,7 @@ hcmos("157", "74ls157", {
 	pins: ["S 1I0 1I1 1Y 2I0 2I1 2Y GND 3Y 3I1 3I0 4Y 4I1 4I0 nE VCC", "S 1A 1B 1Y 2A 2B 2Y GND 3Y 3B 3A 4Y 4B 4A nG VCC"],
 	delays: [["#A #B", "#Y", "rise fall", [36, 125], [13, 25], [10, 21], [16, 27]], ["nG", "#Y", "rise fall", [39, 115], [14, 23], [11, 20], [15, 26]], ['S', "#Y", "rise fall", [41, 125], [15, 25], [12, 21], [22, 37]]],
 	gates: [1, 1],
+	diagram: "not(nor(and(nor(not(buffer(S)), buffer(nG)), buffer(#B)), and(nor(buffer(S), buffer(nG)), buffer(#A))))",
 	current: 8
 });
 hcmos("161", "74ls161", {
@@ -732,6 +734,43 @@ function tests(lookup) {
 		}
 		return tally;
 	};
+	// The gates inside a chip from each of its outputs back to its inputs: { "1Y": "not(nor(not(1A), not(1B)))" }.
+	const gates_behind = (id) => {
+		const document = circuit.empty();
+		const own = blocks.import(document, "library:" + id);
+		blocks.bind(document.blocks);
+		const chip = parts.create(own, 0, 0, []);
+		chip.level = "drawn";
+		document.parts.push(chip);
+		const compiled = circuit.compile(document);
+		// What each net comes from: an input of the chip, or [a gate's kind, the nets of its inputs].
+		const sources = new Map();
+		for (const [part, pins] of compiled.whole.logic.pins) {
+			const inputs = [];
+			for (const { role, nets: [net] } of pins) {
+				if (role === "in") inputs.push(net);
+				else sources.set(net, [compiled.whole.simulated.get(part).type.replace("logic_", ''), inputs]);
+			}
+		}
+		const written = (net) => {
+			const source = sources.get(net);
+			if (typeof source === "string") return source;
+			const [kind, inputs] = source;
+			const words = [];
+			for (const input of inputs) words.push(written(input));
+			return kind + '(' + words.join(", ") + ')';
+		};
+		const outputs = {};
+		for (const [index, { name, direction }] of blocks.pins(blocks.library("library:" + id)).entries()) {
+			if (direction === "power" || direction === "ground") continue;
+			const [x, y] = parts.terminals(chip)[index];
+			const [{ net }] = circuit.probe_terms(compiled, { x: x, y: y }).bits;
+			if (direction === "input") sources.set(net, name);
+			else outputs[name] = net;
+		}
+		for (const [name, net] of Object.entries(outputs)) outputs[name] = written(net);
+		return outputs;
+	};
 	const walks = { "74ls245": walk_245, "74hc245": walk_245, "74hct245": walk_245, "74f189": walk_189, "28c16": walk_28c16 };
 
 	/*
@@ -850,7 +889,7 @@ function tests(lookup) {
 			id: "chip_" + id,
 			group: "74-series chips",
 			title: name + " against its datasheet",
-			about: "Its pins by number, what its outputs do" + (sheet.random ? " while its inputs change at random, " + sheet.random + " times," : '') + " and when, the times that its inputs must keep, and its currents, each against numbers typed from the datasheet for this test alone" + (sheet.model || walks[id] === walk_245 ? "; and what its gates do." : '.'),
+			about: "Its pins by number, what its outputs do" + (sheet.random ? " while its inputs change at random, " + sheet.random + " times," : '') + " and when, the times that its inputs must keep, and its currents, each against numbers typed from the datasheet for this test alone" + (sheet.model || walks[id] === walk_245 ? "; and what its gates do" + (sheet.diagram ? ", and that they are those of its logic diagram." : '.') : '.'),
 			run: () => {
 				const checks = [];
 				const { count = 1 } = sheet;
@@ -875,6 +914,10 @@ function tests(lookup) {
 					const { steps, wrong, off } = go(id, null);
 					checks.push(check("On its gates, " + steps + " steps", !wrong, wrong || "as the function table", "as the function table"));
 					checks.push({ label: "Their delays, off the typical ones by at most", value: off * 1e-9, limit: (sheet.gates || 0) * 1e-9 + 5e-12, unit: "second", passed: off <= (sheet.gates || 0) + 5e-3 });
+				}
+				if (sheet.diagram) {
+					const behind = gates_behind(id);
+					for (let n = 1; n <= count; n++) checks.push(same("The gates behind " + n + 'Y', behind[n + 'Y'], sheet.diagram.replaceAll('#', n)));
 				}
 				for (const own of supplies)
 					for (const rule of own.rules || []) {
