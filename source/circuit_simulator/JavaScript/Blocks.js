@@ -88,7 +88,7 @@ class Blocks {
 	static #definitions = [];
 	static #bindings = 0;
 	static #library = [];
-	// The words that the picker finds the library's blocks by, by their names.
+	// The words that the picker finds the library's blocks by, their categories with them, by their names.
 	static #words = new Map();
 
 
@@ -241,7 +241,7 @@ class Blocks {
 		Parts.types[type].category = block.category;
 		Parts.types[type].library = block.id;
 		this.#library.push(type);
-		this.#words.set(block.name, block.words || '');
+		this.#words.set(block.name, (block.words || '') + ' ' + block.category);
 	}
 
 	// The definition in the tool's own library that a type of it names, or null.

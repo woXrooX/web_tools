@@ -10,6 +10,7 @@
 	A query is words and values in any order: "r 4.7k", "c 100 nF", "led red", "sine 5V 1kHz", "R12".
 	- A word matches a part type's terms: the words of its name, its id prefix (R, C, GND), its category, its search
 	  words, and for a vendor part its model's part number, name and kind. Case, accents and punctuation do not matter.
+	  A chip of the 74 series is also called by its number without the letter of its revision, and by that without its family: a 74LS161A is a 74LS161 and a 74161.
 	  A word matches a term it equals or begins; a word of three or more characters also matches inside a term, so
 	  "4148" finds the 1N4148.
 	- A value is a number with an optional SI prefix and unit, or the RKM code of IEC 60062 (roadmap step 2.5), read by
@@ -36,7 +37,7 @@
 	- Breadboards (roadmap step 5.1) are found by the words of their names and "breadboard": "breadboard", "bb830", "breadboard half". A number
 	  alone is a value, never a board: "400" finds 400 Ω, "breadboard 400" the BB400.
 	Results are ranked by how well their words matched (#scores); values add nothing. Of equal ones, one whose whole name was
-	typed comes first ("register" before "register bit"), and the others keep the library's order (Parts.order), breadboards last. A query that is the name of a part on the board (R12, in any case) lists that part first; one that
+	typed comes first ("register" before "register bit"), and the others keep the library's order (Parts.order, then its blocks, also those that the circuit has already), the circuit's own blocks after it and breadboards last. A query that is the name of a part on the board (R12, in any case) lists that part first; one that
 	begins names and has a digit (R1) lists those parts after the library's results.
 */
 class Library {
@@ -129,7 +130,11 @@ class Library {
 			if (result) library.push(result);
 		}
 		const is_whole = (type) => Parts.types[type].label.toLowerCase() === text.toLowerCase();
-		library.sort((a, b) => b.score - a.score || is_whole(b.type) - is_whole(a.type) || all.indexOf(a.type) - all.indexOf(b.type));
+		// A block of the library that the circuit has already is one of the circuit's types, but keeps its place in the library's order: the same query finds the same one again.
+		const order = Parts.order.slice();
+		for (const type of Blocks.library_types()) order.push(Blocks.placeable(type));
+		order.push(...all);
+		library.sort((a, b) => b.score - a.score || is_whole(b.type) - is_whole(a.type) || order.indexOf(a.type) - order.indexOf(b.type));
 		// The sort is stable, so of equal ones the parts come first.
 		const found = library.concat(this.#match_boards(tokens)).sort((a, b) => b.score - a.score);
 		const name = text.toLowerCase();
@@ -321,8 +326,18 @@ class Library {
 			const entry = Models.card(definition.model);
 			other.push(definition.model, entry.name, entry.kind);
 		}
-		const terms = { prefix: this.#normal(definition.prefix), name: this.#split(definition.label), words: this.#split(other.join(' ')) };
+		const terms = { prefix: this.#normal(definition.prefix), name: this.#names_of(definition.label), words: this.#split(other.join(' ')) };
 		this.#terms.set(definition, terms);
+		return terms;
+	}
+
+	// The terms of a type's name: its words, and a 74-series chip's shorter numbers (see the header).
+	static #names_of(label) {
+		const terms = this.#split(label);
+		for (const term of terms.slice()) {
+			const chip = /^74([a-z]+)(\d+)[a-z]?$/.exec(term);
+			if (chip) terms.push("74" + chip[1] + chip[2], "74" + chip[2]);
+		}
 		return terms;
 	}
 

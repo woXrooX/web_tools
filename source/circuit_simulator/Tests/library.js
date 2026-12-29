@@ -96,7 +96,43 @@ function tests(lookup) {
 					const missing = words.filter((word) => place(word, type) === 0);
 					checks.push(check(definition.label + " (" + words.length + " words)", missing.length === 0, missing.length ? "missing for " + missing.join(", ") : "every word", "every word"));
 				}
-				checks.push(found("Vendor", "würth", "led_red"), found("Vendor", "nexperia", "diode_1n4148"), found("Part number inside", "4148", "diode_1n4148"), first("Short name", "cap", "capacitor"), first("Short name", "gnd", "ground"));
+				checks.push(found("Vendor", "würth", "led_red"), found("Vendor", "nexperia", "diode_1n4148"), found("Part number inside", "4148", "diode_1n4148"), first("Short name", "cap", "capacitor"), first("Short name", "gnd", "ground"), first("A part before the blocks that have the word too", "nand", "logic_nand"));
+				return checks;
+			}
+		},
+		{
+			id: "library_numbers",
+			group: "Library",
+			title: "A chip comes first by its number",
+			about: "Each chip by its name and by that without the letter of its revision, as the 74LS161A by 74LS161; and by its number without its family, as 74161, the first one that has it. What only has the number among its search words comes after it: a block that holds the chip, or a single gate of its kind.",
+			run: () => {
+				const checks = [];
+				const blocks = lookup("Blocks");
+				const wrong = [];
+				let asked = 0;
+				let chips = 0;
+				const ask = (query, name) => {
+					asked++;
+					const [result] = library.search(query).results;
+					const label = result && result.kind === "part" ? parts.types[result.type].label : "nothing";
+					if (label !== name) wrong.push("“" + query + "”: " + label);
+					return label;
+				};
+				// For each number the first chip that has it, in the library's order.
+				const numbers = new Map();
+				for (const type of blocks.library_types()) {
+					const { name, package: held } = blocks.library(type);
+					if (!held) continue;
+					chips++;
+					const short = name.endsWith('A') ? name.slice(0, -1) : name;
+					for (const query of [name, short]) ask(query, name);
+					const number = "74" + short.slice(short.search(/\d+$/));
+					if (name.startsWith("74") && !numbers.has(number)) numbers.set(number, name);
+				}
+				for (const [number, name] of numbers) ask(number, name);
+				checks.push(check(chips + " chips, " + asked + " searches", !wrong.length, wrong.slice(0, 5).join(", ") || "each chip first", "each chip first"));
+				for (const [query, name] of [["74LS161", "74LS161A"], ["74161", "74LS161A"], ["74ls161 counter", "74LS161A"], ["74ls173 register", "74LS173A"], ["7400", "74LS00"], ["74189", "74F189"], ["74595", "74HC595"]]) checks.push(same("“" + query + '”', ask(query, name), name));
+				checks.push(found("A block that holds it", "74LS161", "library:computer_counter"), found("A single gate of its kind", "7400", "logic_nand"));
 				return checks;
 			}
 		},
@@ -229,7 +265,7 @@ function tests(lookup) {
 			id: "library_in_circuit",
 			group: "Library",
 			title: "A block of the library that the circuit has already",
-			about: "The picker lists the circuit's own one then and no longer the library's. Every search word of the library's still finds it, as the number 74245 a 74LS245 beside the 74HC245 and the 74HCT245. One that was given another name is found by that one.",
+			about: "The picker lists the circuit's own one then and no longer the library's. Every search word of the library's still finds it, as the number 74245 a 74LS245 beside the 74HC245 and the 74HCT245. One that was given another name is found by that one. By each name, search word and category of the library's blocks, and by chips' numbers, it finds the same in a circuit that has all of them as in an empty one, in the same order; what is the circuit's own comes after it.",
 			run: () => {
 				const checks = [];
 				const blocks = lookup("Blocks");
@@ -257,6 +293,33 @@ function tests(lookup) {
 					project.blocks[0].name = "Eight buffers";
 					blocks.bind(project.blocks);
 					checks.push(same("By “74245” and by “buffers”, once it is called Eight buffers", (place("74245", own) ? "found" : "not found") + ", " + (place("buffers", own) ? "found" : "not found"), "not found, found"));
+					// What each word finds, in order.
+					const asked = new Set(["74LS161", "74161", "74189", "7400"]);
+					for (const type of blocks.library_types()) {
+						const { name, words: known, category } = blocks.library(type);
+						for (const word of [name, category].concat(known.split(' '))) asked.add(word);
+					}
+					const names = (word) => {
+						const list = [];
+						for (const { kind, type } of library.search(word).results) list.push(kind === "part" ? parts.types[type].label : type);
+						return list;
+					};
+					const full = circuit.empty();
+					blocks.bind(full.blocks);
+					const empty = new Map();
+					for (const word of asked) empty.set(word, names(word).join(", "));
+					for (const type of blocks.library_types()) blocks.import(full, type);
+					blocks.bind(full.blocks);
+					const other = [];
+					for (const [word, list] of empty)
+						if (names(word).join(", ") !== list) other.push("“" + word + '”');
+					checks.push(check("By " + asked.size + " words, with every one of them in the circuit", !other.length, other.slice(0, 5).join(", ") || "as in an empty one", "as in an empty one"));
+					// One more counter, the circuit's own and its first block.
+					full.blocks.unshift(Object.assign(structuredClone(blocks.find(full, "counter_bit")), { id: "own", name: "74LS90 counter" }));
+					blocks.bind(full.blocks);
+					const counters = [];
+					for (const name of names("counter")) if (/counter$/i.test(name)) counters.push(name);
+					checks.push(same("“counter”, with a 74LS90 counter of the circuit's own", counters.join(", "), "Counter, Program counter, 74LS90 counter"), first("That one by its number", "7490", "block:own"));
 				});
 				return checks;
 			}

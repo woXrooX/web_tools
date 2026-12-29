@@ -31,7 +31,7 @@ class Chips {
 	/////////// Variables
 
 	/*
-		The chips: { id, name, words, about, source, pins, rows, left, right, draw, note, family, logic, times, vectors, twin }. pins: the ports in the order
+		The chips: { id, name, words, about, source, pins, rows, left, right, draw, note, family, logic, times, vectors, twin }. words: what the picker finds it by beside its name, and so beside its number. pins: the ports in the order
 		of the package's pins, NC for one that is joined to nothing; rows: the distance of its two rows, in holes. left, right: the pins on each side of
 		the symbol from the top, a dot for a place that stays free. draw: draws its gates with a pen (Pen.js), or null for one without a
 		logic diagram; note: what is said beside them. family, logic and times make its behavior: a logic family's name (Families.js), what it does, and its delays, limits, voltages and currents. twin: the id of the chip that has
@@ -39,7 +39,7 @@ class Chips {
 	*/
 	static #list = [
 		{
-			id: "74ls00", name: "74LS00", words: "7400 nand gate quad",
+			id: "74ls00", name: "74LS00", words: "nand gate quad",
 			about: "Four NAND gates with two inputs each.\nAn output Y is low only while its A and its B are both high.",
 			source: "Texas Instruments, SN74LS00 datasheet SDLS025D (May 2017): function table, pins, times at 15 pF and 2 kΩ, currents",
 			pins: "1A 1B 1Y 2A 2B 2Y GND 3Y 3A 3B 4Y 4A 4B VCC", rows: 3,
@@ -69,7 +69,7 @@ class Chips {
 			`
 		},
 		{
-			id: "74ls02", name: "74LS02", words: "7402 nor gate quad",
+			id: "74ls02", name: "74LS02", words: "nor gate quad",
 			about: "Four NOR gates with two inputs each.\nAn output Y is high only while its A and its B are both low. Its outputs are on other pins than those of a 74LS00.",
 			source: "Texas Instruments, SN74LS02 datasheet SDLS027 (December 1983, revised March 1988): function table, pins, times at 15 pF and 2 kΩ, currents",
 			pins: "1Y 1A 1B 2Y 2A 2B GND 3A 3B 3Y 4A 4B 4Y VCC", rows: 3,
@@ -98,7 +98,7 @@ class Chips {
 			`
 		},
 		{
-			id: "74ls04", name: "74LS04", words: "7404 inverter not hex",
+			id: "74ls04", name: "74LS04", words: "inverter not hex",
 			about: "Six inverters.\nAn output Y is the complement of its A.",
 			source: "Texas Instruments, SN74LS04 datasheet SDLS029C (January 2004): function table, pins, times at 15 pF and 2 kΩ, currents",
 			pins: "1A 1Y 2A 2Y 3A 3Y GND 4Y 4A 5Y 5A 6Y 6A VCC", rows: 3,
@@ -137,7 +137,7 @@ class Chips {
 			`
 		},
 		{
-			id: "74ls08", name: "74LS08", words: "7408 and gate quad",
+			id: "74ls08", name: "74LS08", words: "and gate quad",
 			about: "Four AND gates with two inputs each.\nAn output Y is high only while its A and its B are both high.",
 			source: "Texas Instruments, SN74LS08 datasheet SDLS033 (December 1983, revised March 1988): function table, pins, times at 15 pF and 2 kΩ, currents",
 			pins: "1A 1B 1Y 2A 2B 2Y GND 3Y 3A 3B 4Y 4A 4B VCC", rows: 3,
@@ -166,7 +166,7 @@ class Chips {
 			`
 		},
 		{
-			id: "74ls32", name: "74LS32", words: "7432 or gate quad",
+			id: "74ls32", name: "74LS32", words: "or gate quad",
 			about: "Four OR gates with two inputs each.\nAn output Y is low only while its A and its B are both low.",
 			source: "Texas Instruments, SN74LS32 datasheet SDLS100 (December 1983, revised March 1988): function table, pins, times at 15 pF and 2 kΩ, currents",
 			pins: "1A 1B 1Y 2A 2B 2Y GND 3Y 3A 3B 4Y 4A 4B VCC", rows: 3,
@@ -195,7 +195,7 @@ class Chips {
 			`
 		},
 		{
-			id: "74ls86", name: "74LS86", words: "7486 xor exclusive or gate quad",
+			id: "74ls86", name: "74LS86", words: "xor exclusive or gate quad",
 			about: "Four exclusive-OR gates with two inputs each.\nAn output Y is high while its A and its B differ: with B high it is the complement of A, with B low it is A.",
 			source: "Motorola, SN74LS86 datasheet, as in “FAST and LS TTL Data”, 5th edition (1992): function table, pins, times at 15 pF, currents of its inputs; Fairchild, DM74LS86 datasheet DS006380 (https://eater.net/datasheets/74ls86.pdf): supply current",
 			pins: "1A 1B 1Y 2A 2B 2Y GND 3Y 3A 3B 4Y 4A 4B VCC", rows: 3,
@@ -241,7 +241,7 @@ class Chips {
 			`
 		},
 		{
-			id: "74ls107", name: "74LS107A", words: "74107 jk flip-flop dual negative edge clear",
+			id: "74ls107", name: "74LS107A", words: "jk flip-flop dual negative edge clear",
 			about: "Two JK flip-flops, each with its own clock and clear.\nAt the falling edge of its clock a flip-flop keeps its Q (J and K low), sets it (J high), resets it (K high), or turns it over (both high). nCLR low resets it at once, whatever the clock does.",
 			source: "Motorola, SN74LS107A datasheet, as in “FAST and LS TTL Data”, 5th edition (1992): function table, pins, times at 15 pF, currents; Texas Instruments, SN74LS107A datasheet SDLS036: pins, the time from the end of a clear to the clock's edge, all its other times the same",
 			pins: "1J 1nQ 1Q 1K 2Q 2nQ GND 2J 2CLK 2nCLR 2K 1CLK 1nCLR VCC", rows: 3,
@@ -317,7 +317,7 @@ class Chips {
 			`
 		},
 		{
-			id: "74ls138", name: "74LS138", words: "74138 decoder demultiplexer 3 to 8 three eight",
+			id: "74ls138", name: "74LS138", words: "decoder demultiplexer 3 to 8 three eight",
 			about: "A decoder of three bits: one of its eight outputs is low, the one whose number stands at C, B and A.\nOnly while it is enabled, G1 high and nG2A and nG2B low; else all outputs are high. So it picks one of eight chips by an address.",
 			source: "Texas Instruments, SN74LS138 datasheet SDLS014 (December 1972, revised March 1988): function table, logic diagram, pins, times at 15 pF and 2 kΩ, currents",
 			pins: "A B C nG2A nG2B G1 Y7 GND Y6 Y5 Y4 Y3 Y2 Y1 Y0 VCC", rows: 3,
@@ -367,7 +367,7 @@ class Chips {
 			`
 		},
 		{
-			id: "74ls139", name: "74LS139A", words: "74139 decoder demultiplexer dual 2 to 4 two four",
+			id: "74ls139", name: "74LS139A", words: "decoder demultiplexer dual 2 to 4 two four",
 			about: "Two decoders of two bits: of each one's four outputs the one whose number stands at its B and A is low.\nOnly while its nG is low; else all four are high.",
 			source: "Texas Instruments, SN74LS139A datasheet SDLS013A (December 1972, revised March 1988): function table, logic diagram, pins, times at 15 pF and 2 kΩ, currents",
 			pins: "1nG 1A 1B 1Y0 1Y1 1Y2 1Y3 GND 2Y3 2Y2 2Y1 2Y0 2B 2A 2nG VCC", rows: 3,
@@ -413,7 +413,7 @@ class Chips {
 			`
 		},
 		{
-			id: "74ls157", name: "74LS157", words: "74157 multiplexer selector quad 2 to 1 data",
+			id: "74ls157", name: "74LS157", words: "multiplexer selector quad 2 to 1 data",
 			about: "Four switches of two positions: with S low each output Y is its A, with S high its B.\nOnly while nG is low; else all four outputs are low.",
 			source: "Texas Instruments, SN74LS157 datasheet SDLS058 (March 1974, revised March 1988): function table, logic diagram, pins, times at 15 pF and 2 kΩ, currents",
 			pins: "S 1A 1B 1Y 2A 2B 2Y GND 3Y 3B 3A 4Y 4B 4A nG VCC", rows: 3,
@@ -448,7 +448,7 @@ class Chips {
 			`
 		},
 		{
-			id: "74ls161", name: "74LS161A", words: "74161 counter binary 4 bit synchronous load clear",
+			id: "74ls161", name: "74LS161A", words: "counter binary 4 bit synchronous load clear",
 			about: "A counter of four bits. At the rising edge of CLK it loads D, C, B and A while nLOAD is low, else it counts up while ENP and ENT are both high.\nnCLR low clears it at once. RCO is high at 15 while ENT is high: joined to the ENT of the next counter, it makes it count when this one starts again.",
 			source: "Texas Instruments, SN74LS161A datasheet, The TTL Data Book, pages 3-605, 3-612 and 3-613: logic diagram (of the 74LS163A, whose clear waits for the clock), pins, times at 15 pF and 2 kΩ, currents",
 			pins: "nCLR CLK A B C D ENP GND nLOAD ENT QD QC QB QA RCO VCC", rows: 3,
@@ -511,7 +511,7 @@ class Chips {
 			`
 		},
 		{
-			id: "74ls173", name: "74LS173A", words: "74173 register 4 bit d type three-state bus",
+			id: "74ls173", name: "74LS173A", words: "register 4 bit d type three-state bus",
 			about: "A register of four bits for a bus. At the rising edge of CLK it takes in 1D to 4D while nG1 and nG2 are both low, and else keeps what it has.\nCLR high clears it at once. Its outputs drive only while M and N are both low.",
 			source: "Texas Instruments, SN74LS173A datasheet SDLS067A (June 1999): function table, logic diagram, pins, times at 45 pF and 667 Ω, output voltages, currents",
 			pins: "M N 1Q 2Q 3Q 4Q CLK GND nG1 nG2 4D 3D 2D 1D CLR VCC", rows: 3,
@@ -561,7 +561,7 @@ class Chips {
 			`
 		},
 		{
-			id: "74ls245", name: "74LS245", words: "74245 bus transceiver octal three-state bidirectional driver",
+			id: "74ls245", name: "74LS245", words: "bus transceiver octal three-state bidirectional driver",
 			about: "Eight drivers between two buses, each way: with DIR high A1 to A8 drive B1 to B8, with DIR low B drives A.\nOnly while nOE is low; else it lets go of both sides.",
 			source: "Texas Instruments, SN74LS245 datasheet SDLS146B (September 2016): function table, logic diagram, pins, times at 45 pF and 667 Ω, output voltages, currents; its outputs' typical short-circuit current is that of an SN74LS240 (Texas Instruments, “Designing With Logic”, SDYA009)",
 			pins: "DIR A1 A2 A3 A4 A5 A6 A7 A8 GND B8 B7 B6 B5 B4 B3 B2 B1 nOE VCC", rows: 3,
@@ -601,7 +601,7 @@ class Chips {
 			`
 		},
 		{
-			id: "74ls273", name: "74LS273", words: "74273 register octal 8 bit d type flip-flop clear",
+			id: "74ls273", name: "74LS273", words: "register octal 8 bit d type flip-flop clear",
 			about: "A register of eight bits. At the rising edge of CLK it takes in 1D to 8D and shows them at 1Q to 8Q.\nnCLR low clears it at once.",
 			source: "Texas Instruments, SN74LS273 datasheet SDLS090 (October 1976, revised March 1988): function table, logic diagram, pins, times at 15 pF and 2 kΩ, currents",
 			pins: "nCLR 1Q 1D 2D 2Q 3Q 3D 4D 4Q GND CLK 5Q 5D 6D 6Q 7Q 7D 8D 8Q VCC", rows: 3,
@@ -653,7 +653,7 @@ class Chips {
 			`
 		},
 		{
-			id: "74ls283", name: "74LS283", words: "74283 adder 4 bit full carry look-ahead sum",
+			id: "74ls283", name: "74LS283", words: "adder 4 bit full carry look-ahead sum",
 			about: "An adder of two numbers of four bits, A4 to A1 and B4 to B1, and a carry C0. The sum stands at S4 to S1, its fifth bit at C4.\nIts carries are looked ahead, each worked out from the inputs, so C4 is there as soon as the sum.",
 			source: "Texas Instruments, SN74LS283 datasheet (October 1976, revised December 1983), The TTL Data Book, pages 3-917 to 3-921: function table, logic diagram, pins, times at 15 pF and 2 kΩ, currents",
 			pins: "S2 B2 A2 S1 A1 B1 C0 GND C4 S4 B4 A4 S3 A3 B3 VCC", rows: 3,
@@ -695,7 +695,7 @@ class Chips {
 			`
 		},
 		{
-			id: "74f189", name: "74F189", words: "74189 74ls189 ram memory 64 bit 16 words 4 bits static three-state",
+			id: "74f189", name: "74F189", words: "74ls189 ram memory 64 bit 16 words 4 bits static three-state",
 			about: "A memory of 16 words of four bits. While nCS and nWE are both low it writes D4 to D1 into the word at A3 to A0; while nCS is low and nWE high it reads that word.\nIts outputs nO4 to nO1 are the complement of what was written, and they let go while it writes or is not selected.\nIt is the 74189 of the 74F family; a 74LS189 has the same pins and logic, and is about twice as slow.",
 			source: "Fairchild, 74F189 datasheet DS009493 (June 2002, https://eater.net/datasheets/74189.pdf): function table, pins, times at 50 pF, currents. It has a block diagram and no logic diagram",
 			pins: "A0 nCS nWE D1 nO1 D2 nO2 GND nO3 D3 nO4 D4 A3 A2 A1 VCC", rows: 3,
@@ -812,7 +812,7 @@ class Chips {
 			`
 		},
 		{
-			id: "74hc595", name: "74HC595", words: "74595 shift register latch 8 bit serial in parallel out three-state",
+			id: "74hc595", name: "74HC595", words: "shift register latch 8 bit serial in parallel out three-state",
 			about: "A shift register of eight bits with a second register behind it. Each rising edge of SCK shifts SER into QA's place and the others one on; a rising edge of RCK shows all eight at QA to QH.\nWith both clocks joined the outputs are one pulse behind. nSCLR low clears the shift register, not the outputs; they drive only while nG is low. QH' feeds the next chip's SER.",
 			source: "Fairchild, MM74HC595 datasheet DS005342 (July 2004): truth table, logic diagram, pins, times at 50 pF, output voltages, currents, absolute maximum ratings",
 			pins: "QB QC QD QE QF QG QH GND QH' nSCLR SCK RCK nG SER QA VCC", rows: 3,

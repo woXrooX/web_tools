@@ -8,7 +8,7 @@ What we know to be wrong in web_tools and have not fixed yet, for all tools in o
 
 ## Open
 
-- circuit_simulator: the picker puts blocks of the reference computer before a chip whose name is typed without its last letter. 74LS161 finds the Program counter and the Control logic, which hold that chip, before the 74LS161A, and 74LS173 three registers before the 74LS173A. To see it, press / on the board, type 74LS161 and press Enter: a Program counter is placed. A way around it: type 74LS161A or 161.
+Nothing at the moment.
 
 ## Not tested yet
 
