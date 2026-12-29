@@ -142,11 +142,9 @@ class Resting {
 	#row_starts = null;
 	#rows = null;
 
-	// The zones: of each unknown and of each equation; the members of each, zone k's starts[k] to starts[k + 1] - 1; the devices that read an unknown of it, and those that read it or add to it; and of each device the zones that it reads or
+	// The zones: of each unknown and of each equation (zone_of_column and zone_of_row in the tables below); the members of each, zone k's starts[k] to starts[k + 1] - 1; the devices that read an unknown of it, and those that read it or add to it; and of each device the zones that it reads or
 	// adds to.
 	#count = 0;
-	#zone_of_column = null;
-	#zone_of_row = null;
 	#starts = null;
 	#zone_columns = null;
 	#zone_rows = null;
@@ -156,9 +154,8 @@ class Resting {
 	#touchers = null;
 	#touch_starts = null;
 	#touched = null;
-	// The additions by the equations, in the order of zone_rows (Terms.by_rows), and the place of each equation in that order.
+	// The additions by the equations, in the order of zone_rows (Terms.by_rows).
 	#additions = null;
-	#place_of_row = null;
 	// The entries of each zone's equations, but not of the long ones, whose unknown is in another zone: zone k's are outside_starts[k] to outside_starts[k + 1] - 1.
 	#outside_starts = null;
 	// Which of them an addition goes to, or -1.
@@ -168,45 +165,91 @@ class Resting {
 	#outside_columns = null;
 	// How many times the matrix had chosen pivots when the zones were made.
 	#factors = -1;
-	// Of each zone: whether it is always solved; whether it is now, or rests; whether it stands still; for how many time points more it waits; in how many steps more it has to move before its currents are not asked for any more (balanced);
-	// until when it rests; and until when its devices stay as they are.
-	#always = null;
-	#solved = null;
-	#still = null;
-	#wait = null;
-	#fresh = null;
-	#until = null;
-	#steady = null;
+	// What there is of each zone. This and the other tables keep the class under 65 fields: with more of them Safari compiles all this code anew for every circuit (protocol: INVARIANTS, "At most 64 fields").
+	#of_zone = {
+		// Whether it is always solved; whether it is now, or rests; whether it stands still; for how many time points more it waits; in how many steps more it has to move before its currents are not asked for any more (balanced);
+		// until when it rests; and until when its devices stay as they are.
+		always: null,
+		solved: null,
+		still: null,
+		wait: null,
+		fresh: null,
+		until: null,
+		steady: null,
+		// 1 where it amplifies, or how much of a neighbor's movement that does reaches it, and 0 where it may rest (ask).
+		tied: null,
+		// Whether it depends on no other, as a rail that an ideal source holds.
+		alone: null,
+		// For how long none of its unknowns moves by more than it may, at the pace of its last two steps; and since when it rests.
+		spans: null,
+		since_zone: null,
+		// Whether it is in the lists, as relist left them, and whether it is lively, solved and not standing still.
+		listed: null,
+		lively: null
+	};
+	// When the first of those that rest ends its rest.
 	#earliest = Infinity;
-	// Of each zone: 1 where it amplifies, or how much of a neighbor's movement that does reaches it, and 0 where it may rest (ask); for how long none of its unknowns moves by more than it may, at the pace of its last two steps; and since
-	// when it rests. Of each unknown: where it was when its zone was asked last, or went to rest, and at what rate it moves on from there.
-	#tied = null;
-	// Whether a zone depends on no other, as a rail that an ideal source holds.
-	#alone = null;
-	// Whether an unknown is the voltage of a node inside a chip's transistor, and that of the end which such a node is beside (Engine.inside, outside); and of each unknown, by its place in zone_columns, the place of the equation that says
-	// whether it amplifies (pair_nodes).
-	#inside = null;
-	#ends = null;
-	#equation_of = null;
-	#spans = null;
-	#since_zone = null;
-	#asked_at = null;
-	#rates = null;
-	// Of each equation, by its place in zone_rows, how much a current into it may change by so that no unknown of its zone moves by more than it may.
-	#limits = null;
 	// How many zones were at rest until lately, so that their currents are asked for.
 	#fresh_count = 0;
+	#of_unknown = {
+		zone_of_column: null,
+		// Its place in zone_columns.
+		place_of_column: null,
+		// Whether it is the voltage of a node inside a chip's transistor, and that of the end which such a node is beside (Engine.inside, outside).
+		inside: null,
+		ends: null,
+		// Where it was when its zone was asked last, or went to rest, and at what rate it moves on from there.
+		asked_at: null,
+		rates: null,
+		// Whether it is solved now.
+		column_solved: null,
+		// The solution before the last two.
+		earlier: null
+	};
+	// Of each equation, by its number.
+	#of_row = {
+		zone_of_row: null,
+		// Its place in zone_rows.
+		place_of_row: null,
+		// Whether it is solved now.
+		row_solved: null,
+		// How many evaluated devices add to it.
+		busy: null
+	};
+	// Of each equation, by its place in zone_rows, with the unknown of its pivot.
+	#of_place = {
+		// Of the unknown, the place of the equation that says whether it amplifies (pair_nodes).
+		equation_of: null,
+		// How much a current into it may change by so that no unknown of its zone moves by more than it may.
+		limits: null,
+		// Whether it is a long one.
+		is_long: null,
+		// Whether the additions are all that it has: it is not long, and no device that loads itself adds to it.
+		is_whole: null,
+		// Of a long one that is solved, and of one that is watched: which of its additions are of evaluated devices, picked_from to picked_to - 1 of picked, and the sum of the others.
+		picked_from: null,
+		picked_to: null,
+		set_aside: null,
+		// Of one at rest: where it is among those that are watched, or -1; its sum when it went to rest, what that may be off by, and its sum at the present solution.
+		watch_seat: null,
+		base: null,
+		allowed: null,
+		sums: null
+	};
+	#of_device = {
+		// How many of the zones that it reads are solved, and one more where it is evaluated always, so it is evaluated where that is not 0; how many of those that it touches are lively, and by the trapezoidal rule where that is not
+		// 0; and since when it rests.
+		reads: null,
+		stirs: null,
+		since: null,
+		// In which round it was asked last for the zones that could go to rest (list_asked).
+		asked: null
+	};
 
-	// The lists, as relist left them. Of each zone: whether it is in them, and whether it is lively, solved and not standing still. The zones in them, in order.
-	#listed = null;
-	#lively = null;
+	// The zones in the lists, in order.
 	#zones = null;
 	#zone_count = 0;
-	// Of each device: how many of the zones that it reads are solved, and one more where it is evaluated always, so it is evaluated where that is not 0; how many of those that it touches are lively, and by the trapezoidal rule where that is not
-	// 0; and since when it rests. Of each state at what pace its charge goes on from there (pace_charges).
-	#reads = null;
-	#stirs = null;
-	#since = null;
+	// Of each state at what pace its charge goes on from where its device went to rest (pace_charges).
 	#pace = null;
 	// The devices of each bank that are evaluated, by their places in it: [{ bank, devices, list, count, calm, calm_count }], calm those that touch nothing lively, and devices the number of each place's.
 	#lists = [];
@@ -219,40 +262,18 @@ class Resting {
 	// The entries of these equations whose unknown is at rest.
 	#crossing = null;
 	#crossings = 0;
-	// The long equations, by their places in zone_rows, and whether each one is. Of each of these that is solved, and of each that is watched: which of its additions are of evaluated devices, picked_from to picked_to - 1 of picked, and the
-	// sum of the others.
+	// The long equations, by their places in zone_rows.
 	#long = [];
-	#is_long = null;
-	// Whether the additions are all that an equation has: it is not long, and no device that loads itself adds to it.
-	#is_whole = null;
 	#picked = null;
-	#picked_from = null;
-	#picked_to = null;
-	#set_aside = null;
-	// Whether an equation, or an unknown, is solved now.
-	#row_solved = null;
-	#column_solved = null;
-	// How many evaluated devices add to each equation. Those at rest that any adds to, by their places in zone_rows, and where each is among them, or -1.
-	#busy = null;
+	// Those at rest that an evaluated device adds to, by their places in zone_rows.
 	#watched = null;
 	#watched_count = 0;
-	#watch_seat = null;
-	// Of each equation at rest, by its place too: its sum when it went to rest, what that may be off by, and its sum at the present solution.
-	#base = null;
-	#allowed = null;
-	#sums = null;
-	// The solution before the last two.
-	#earlier = null;
-	// The zones that could go to rest now, and in which round each device was asked for them last (list_asked).
+	// The zones that could go to rest now, and the round in which they are asked for.
 	#going = null;
 	#going_count = 0;
-	#asked = null;
 	#rounds = 0;
-	// The place of each unknown in zone_columns.
-	#place_of_column = null;
 	// The solution of the last time point, from which the next one starts (Engine).
 	#saved = null;
-
 
 	/////////// APIs
 
@@ -284,40 +305,40 @@ class Resting {
 			else if (device.steady_until) this.#timed.push(index);
 		}
 		this.states = new Int32Array(state_starts[count]);
-		this.#reads = new Int32Array(count);
-		this.#stirs = new Int32Array(count);
-		this.#since = new Float64Array(count);
+		this.#of_device.reads = new Int32Array(count);
+		this.#of_device.stirs = new Int32Array(count);
+		this.#of_device.since = new Float64Array(count);
 		this.#pace = new Float64Array(state_starts[count]);
-		this.#row_solved = new Uint8Array(size).fill(1);
-		this.#column_solved = new Uint8Array(size).fill(1);
-		this.#busy = new Int32Array(size);
+		this.#of_row.row_solved = new Uint8Array(size).fill(1);
+		this.#of_unknown.column_solved = new Uint8Array(size).fill(1);
+		this.#of_row.busy = new Int32Array(size);
 		this.#watched = new Int32Array(size);
-		this.#watch_seat = new Int32Array(size).fill(-1);
-		this.#base = new Float64Array(size);
-		this.#allowed = new Float64Array(size);
-		this.#limits = new Float64Array(size);
-		this.#asked_at = new Float64Array(size);
-		this.#rates = new Float64Array(size);
-		this.#sums = new Float64Array(size);
-		this.#earlier = engine.solution.slice();
-		this.#asked = new Int32Array(count);
-		this.#inside = new Uint8Array(size);
-		this.#ends = new Int32Array(size);
+		this.#of_place.watch_seat = new Int32Array(size).fill(-1);
+		this.#of_place.base = new Float64Array(size);
+		this.#of_place.allowed = new Float64Array(size);
+		this.#of_place.limits = new Float64Array(size);
+		this.#of_unknown.asked_at = new Float64Array(size);
+		this.#of_unknown.rates = new Float64Array(size);
+		this.#of_place.sums = new Float64Array(size);
+		this.#of_unknown.earlier = engine.solution.slice();
+		this.#of_device.asked = new Int32Array(count);
+		this.#of_unknown.inside = new Uint8Array(size);
+		this.#of_unknown.ends = new Int32Array(size);
 		for (let unknown = 0; unknown < size; unknown++) {
-			this.#inside[unknown] = engine.inside(unknown) ? 1 : 0;
-			this.#ends[unknown] = engine.outside(unknown);
+			this.#of_unknown.inside[unknown] = engine.inside(unknown) ? 1 : 0;
+			this.#of_unknown.ends[unknown] = engine.outside(unknown);
 		}
 		this.#list_rows();
 	}
 
 	// Whether an equation is solved now.
 	solves(row) {
-		return this.#row_solved[row] === 1;
+		return this.#of_row.row_solved[row] === 1;
 	}
 
 	// 1 for each unknown that is solved now.
 	get chosen() {
-		return this.#column_solved;
+		return this.#of_unknown.column_solved;
 	}
 
 	// How many of the unknowns are solved now.
@@ -332,7 +353,7 @@ class Resting {
 	begin(time, states, history, now) {
 		if (!this.part || this.#earliest >= time) return;
 		for (let zone = 0; zone < this.#count; zone++)
-			if (this.#solved[zone] === 0 && this.#until[zone] < time) this.#rouse(zone, now, 1);
+			if (this.#of_zone.solved[zone] === 0 && this.#of_zone.until[zone] < time) this.#rouse(zone, now, 1);
 		this.#relist(states, history, now);
 	}
 
@@ -368,17 +389,17 @@ class Resting {
 		}
 		for (const place of this.#long) {
 			const row = this.#zone_rows[place];
-			if (this.#row_solved[row] === 0) continue;
-			let sum = this.#set_aside[place];
-			for (let index = this.#picked_from[place]; index < this.#picked_to[place]; index++) {
+			if (this.#of_row.row_solved[row] === 0) continue;
+			let sum = this.#of_place.set_aside[place];
+			for (let index = this.#of_place.picked_from[place]; index < this.#of_place.picked_to[place]; index++) {
 				const at = this.#picked[index];
 				const value = signs[at] * values[places[at]];
-				if (columns[at] >= 0 && this.#column_solved[columns[at]] === 0) sum -= value * solution[columns[at]];
+				if (columns[at] >= 0 && this.#of_unknown.column_solved[columns[at]] === 0) sum -= value * solution[columns[at]];
 				else sums[slots[at]] += value;
 			}
 			rhs[row] += sum;
 		}
-		for (let index = 0; index < this.#watched_count; index++) this.#sums[this.#watched[index]] = this.#sum_picked(this.#watched[index]);
+		for (let index = 0; index < this.#watched_count; index++) this.#of_place.sums[this.#watched[index]] = this.#sum_picked(this.#watched[index]);
 		for (const device of this.#loading) device.load(engine);
 	}
 
@@ -387,10 +408,10 @@ class Resting {
 		let any = false;
 		for (let index = 0; index < this.#watched_count; index++) {
 			const at = this.#watched[index];
-			if (Math.abs(this.#sums[at] - this.#base[at]) <= this.#allowed[at]) continue;
-			const zone = this.#zone_of_row[this.#zone_rows[at]];
+			if (Math.abs(this.#of_place.sums[at] - this.#of_place.base[at]) <= this.#of_place.allowed[at]) continue;
+			const zone = this.#of_row.zone_of_row[this.#zone_rows[at]];
 			this.#rouse(zone, now, 1);
-			this.#wait[zone] = Resting.stay;
+			this.#of_zone.wait[zone] = Resting.stay;
 			any = true;
 		}
 		if (any) this.#relist(states, history, now);
@@ -408,9 +429,9 @@ class Resting {
 		const least = Math.min(options.abstol, options.vntol);
 		for (let index = 0; index < zones; index++) {
 			const zone = this.part ? this.#zones[index] : index;
-			if (this.#fresh[zone] === 0) continue;
+			if (this.#of_zone.fresh[zone] === 0) continue;
 			for (let place = this.#starts[zone]; place < this.#starts[zone + 1]; place++) {
-				if (this.#is_whole[place] === 0) continue;
+				if (this.#of_place.is_whole[place] === 0) continue;
 				const sum = Math.abs(this.#sum(place));
 				if (sum > least && sum > this.#tolerance(place, options)) return false;
 			}
@@ -427,11 +448,11 @@ class Resting {
 		let any = false;
 		for (let index = 0; index < this.#zone_count; index++) {
 			const zone = this.#zones[index];
-			if (this.#lively[zone] === 1) continue;
+			if (this.#of_zone.lively[zone] === 1) continue;
 			for (let at = this.#starts[zone]; at < this.#starts[zone + 1]; at++) {
 				const column = this.#zone_columns[at];
 				if (Math.abs(this.#solution[column] - before[column]) <= Resting.stir * this.#allowance(column, engine.options)) continue;
-				this.#still[zone] = 0;
+				this.#of_zone.still[zone] = 0;
 				any = true;
 				break;
 			}
@@ -453,22 +474,22 @@ class Resting {
 		this.#going_count = 0;
 		for (let index = 0; index < zones; index++) {
 			const zone = this.part ? this.#zones[index] : index;
-			if (this.#always[zone] === 1) continue;
-			const span = Math.min(longest, this.#steady[zone] - engine.now, this.#span(zone, engine.options, history, before));
-			if (this.#wait[zone] > 0) this.#wait[zone]--;
-			const still = span < enough || this.#tied[zone] > 0 ? 0 : 1;
-			if (still !== this.#still[zone]) changed = true;
-			this.#still[zone] = still;
-			if (still === 0 || this.#wait[zone] > 0) continue;
+			if (this.#of_zone.always[zone] === 1) continue;
+			const span = Math.min(longest, this.#of_zone.steady[zone] - engine.now, this.#span(zone, engine.options, history, before));
+			if (this.#of_zone.wait[zone] > 0) this.#of_zone.wait[zone]--;
+			const still = span < enough || this.#of_zone.tied[zone] > 0 ? 0 : 1;
+			if (still !== this.#of_zone.still[zone]) changed = true;
+			this.#of_zone.still[zone] = still;
+			if (still === 0 || this.#of_zone.wait[zone] > 0) continue;
 			quiet += this.#starts[zone + 1] - this.#starts[zone];
-			if (!this.part || this.#lively[zone] === 1) continue;
-			this.#spans[zone] = span;
+			if (!this.part || this.#of_zone.lively[zone] === 1) continue;
+			this.#of_zone.spans[zone] = span;
 			this.#going[this.#going_count++] = zone;
 			changed = true;
 		}
 		if (this.#going_count > 0) this.#ask(engine, states, history, before, longest);
-		if (!this.part) this.#earlier.set(before);
-		else for (const column of this.columns) this.#earlier[column] = before[column];
+		if (!this.part) this.#of_unknown.earlier.set(before);
+		else for (const column of this.columns) this.#of_unknown.earlier[column] = before[column];
 		if (this.part ? changed : quiet >= Resting.least * this.#size) this.#relist(states, history, engine.now);
 	}
 
@@ -486,7 +507,7 @@ class Resting {
 		if (!this.part) return;
 		for (let zone = 0; zone < this.#count; zone++) {
 			this.#rouse(zone, now);
-			this.#tied[zone] = 0;
+			this.#of_zone.tied[zone] = 0;
 		}
 		this.#relist(states, history, now);
 	}
@@ -494,7 +515,7 @@ class Resting {
 	// What the charges of the devices at rest have come to by the last time points, for a solve of everything beside the run (Engine.retrace). They stay at rest.
 	catch_up(states, history, now) {
 		for (let device = 0; device < this.#devices.length; device++)
-			if (this.#reads[device] === 0) this.#move_on(device, states, history, now);
+			if (this.#of_device.reads[device] === 0) this.#move_on(device, states, history, now);
 	}
 
 
@@ -530,7 +551,7 @@ class Resting {
 		this.#factors = this.#matrix.factors;
 		if (!first && this.#count === 0) return;
 		let same = !first;
-		for (let row = 0; same && row < this.#size; row++) same = this.#zone_of_row[row] === this.#zone_of_column[column_of_row[row]];
+		for (let row = 0; same && row < this.#size; row++) same = this.#of_row.zone_of_row[row] === this.#of_unknown.zone_of_column[column_of_row[row]];
 		if (same) return;
 		if (!first) this.wake(states, history, now);
 		this.#make_zones(column_of_row);
@@ -553,34 +574,34 @@ class Resting {
 		this.#starts = block_starts;
 		this.#zone_rows = order;
 		this.#zone_columns = new Int32Array(size);
-		this.#zone_of_row = new Int32Array(size);
-		this.#zone_of_column = new Int32Array(size);
-		this.#place_of_row = new Int32Array(size);
-		this.#place_of_column = new Int32Array(size);
+		this.#of_row.zone_of_row = new Int32Array(size);
+		this.#of_unknown.zone_of_column = new Int32Array(size);
+		this.#of_row.place_of_row = new Int32Array(size);
+		this.#of_unknown.place_of_column = new Int32Array(size);
 		this.#going = new Int32Array(count);
-		this.#tied = new Float64Array(count);
-		this.#spans = new Float64Array(count);
-		this.#since_zone = new Float64Array(count);
-		this.#alone = new Uint8Array(count);
+		this.#of_zone.tied = new Float64Array(count);
+		this.#of_zone.spans = new Float64Array(count);
+		this.#of_zone.since_zone = new Float64Array(count);
+		this.#of_zone.alone = new Uint8Array(count);
 		for (let zone = 0; zone < count; zone++)
 			for (let at = block_starts[zone]; at < block_starts[zone + 1]; at++) {
 				const column = column_of_row[order[at]];
 				this.#zone_columns[at] = column;
-				this.#place_of_column[column] = at;
-				this.#zone_of_row[order[at]] = zone;
-				this.#zone_of_column[column] = zone;
-				this.#place_of_row[order[at]] = at;
+				this.#of_unknown.place_of_column[column] = at;
+				this.#of_row.zone_of_row[order[at]] = zone;
+				this.#of_unknown.zone_of_column[column] = zone;
+				this.#of_row.place_of_row[order[at]] = at;
 			}
-		this.#always = new Uint8Array(count);
-		this.#solved = new Uint8Array(count).fill(1);
-		this.#still = new Uint8Array(count);
-		this.#wait = new Int32Array(count);
-		this.#fresh = new Int32Array(count);
+		this.#of_zone.always = new Uint8Array(count);
+		this.#of_zone.solved = new Uint8Array(count).fill(1);
+		this.#of_zone.still = new Uint8Array(count);
+		this.#of_zone.wait = new Int32Array(count);
+		this.#of_zone.fresh = new Int32Array(count);
 		this.#fresh_count = 0;
-		this.#until = new Float64Array(count).fill(Infinity);
-		this.#steady = new Float64Array(count).fill(Infinity);
-		this.#listed = new Uint8Array(count);
-		this.#lively = new Uint8Array(count);
+		this.#of_zone.until = new Float64Array(count).fill(Infinity);
+		this.#of_zone.steady = new Float64Array(count).fill(Infinity);
+		this.#of_zone.listed = new Uint8Array(count);
+		this.#of_zone.lively = new Uint8Array(count);
 		this.#zones = new Int32Array(count);
 		this.#from = new Int32Array(size);
 		this.#to = new Int32Array(size);
@@ -588,10 +609,10 @@ class Resting {
 		this.#part_additions();
 		this.#pair_nodes();
 		for (let zone = 0; zone < count; zone++)
-			if (block_starts[zone + 1] - block_starts[zone] > Resting.most) this.#always[zone] = 1;
+			if (block_starts[zone + 1] - block_starts[zone] > Resting.most) this.#of_zone.always[zone] = 1;
 		let always = 0;
 		for (let zone = 0; zone < count; zone++)
-			if (this.#always[zone] === 1) always += block_starts[zone + 1] - block_starts[zone];
+			if (this.#of_zone.always[zone] === 1) always += block_starts[zone + 1] - block_starts[zone];
 		// Where too little can ever rest there is nothing to count.
 		if (size - always < Resting.least * size) this.#count = 0;
 	}
@@ -637,9 +658,9 @@ class Resting {
 			if (turned[other] === pair) join(Math.floor(pair / size), pair % size);
 		}
 		for (let node = 0; node < size; node++) {
-			if (this.#inside[node] === 0) continue;
+			if (this.#of_unknown.inside[node] === 0) continue;
 			join(node, row_of_column[node]);
-			const end = this.#ends[node];
+			const end = this.#of_unknown.ends[node];
 			if (end < 0 || this.#voltages[row_of_column[end]] === 0 || this.#voltages[column_of_row[end]] === 0) continue;
 			join(node, end);
 			join(node, row_of_column[end]);
@@ -682,10 +703,10 @@ class Resting {
 		for (let device = 0; device < count; device++) {
 			const { rows, columns } = this.#own.get(device) || terms.of(device);
 			for (let index = 0; index < rows.length; index++) {
-				touch(this.#zone_of_row[rows[index]], device);
+				touch(this.#of_row.zone_of_row[rows[index]], device);
 				if (columns[index] < 0) continue;
-				touch(this.#zone_of_column[columns[index]], device);
-				reads_zone(this.#zone_of_column[columns[index]], device);
+				touch(this.#of_unknown.zone_of_column[columns[index]], device);
+				reads_zone(this.#of_unknown.zone_of_column[columns[index]], device);
 			}
 			touch_starts[device + 1] = touched.length;
 			// One that follows the time reads the clock: it is evaluated whenever one of its zones is solved, whether it reads that or only adds to it, as a source of current does.
@@ -693,7 +714,7 @@ class Resting {
 				for (let at = touch_starts[device]; at < touch_starts[device + 1]; at++) reads_zone(touched[at], device);
 		}
 		for (const device of this.#restless)
-			for (let at = touch_starts[device]; at < touch_starts[device + 1]; at++) this.#always[touched[at]] = 1;
+			for (let at = touch_starts[device]; at < touch_starts[device + 1]; at++) this.#of_zone.always[touched[at]] = 1;
 		const touches = [];
 		for (let device = 0; device < count; device++)
 			for (let at = touch_starts[device]; at < touch_starts[device + 1]; at++) touches.push(touched[at], device);
@@ -719,39 +740,39 @@ class Resting {
 		this.#additions = this.#terms.by_rows(this.#zone_rows);
 		const { starts, slots, columns } = this.#additions;
 		this.#long = [];
-		this.#is_long = new Uint8Array(this.#size);
+		this.#of_place.is_long = new Uint8Array(this.#size);
 		for (let place = 0; place < this.#size; place++) {
 			if (starts[place + 1] - starts[place] <= Resting.long) continue;
 			this.#long.push(place);
-			this.#is_long[place] = 1;
+			this.#of_place.is_long[place] = 1;
 		}
-		this.#is_whole = new Uint8Array(this.#size);
-		for (let place = 0; place < this.#size; place++) this.#is_whole[place] = 1 - this.#is_long[place];
+		this.#of_place.is_whole = new Uint8Array(this.#size);
+		for (let place = 0; place < this.#size; place++) this.#of_place.is_whole[place] = 1 - this.#of_place.is_long[place];
 		for (const { rows } of this.#own.values())
-			for (const row of rows) this.#is_whole[this.#place_of_row[row]] = 0;
+			for (const row of rows) this.#of_place.is_whole[this.#of_row.place_of_row[row]] = 0;
 		this.#picked = new Int32Array(starts[this.#size]);
-		this.#picked_from = new Int32Array(this.#size);
-		this.#picked_to = new Int32Array(this.#size);
-		this.#set_aside = new Float64Array(this.#size);
+		this.#of_place.picked_from = new Int32Array(this.#size);
+		this.#of_place.picked_to = new Int32Array(this.#size);
+		this.#of_place.set_aside = new Float64Array(this.#size);
 		const met = new Int32Array(this.#matrix.right).fill(-1);
 		const outside = [];
 		this.#outside_starts = new Int32Array(this.#count + 1);
 		this.#outside_of = new Int32Array(starts[this.#size]).fill(-1);
 		for (let zone = 0; zone < this.#count; zone++) {
-			this.#alone[zone] = 1;
+			this.#of_zone.alone[zone] = 1;
 			for (let place = this.#starts[zone]; place < this.#starts[zone + 1]; place++) {
-				if (this.#is_long[place] === 1) {
-					this.#alone[zone] = 0;
+				if (this.#of_place.is_long[place] === 1) {
+					this.#of_zone.alone[zone] = 0;
 					continue;
 				}
 				for (let at = starts[place]; at < starts[place + 1]; at++) {
-					if (columns[at] < 0 || this.#zone_of_column[columns[at]] === zone) continue;
+					if (columns[at] < 0 || this.#of_unknown.zone_of_column[columns[at]] === zone) continue;
 					if (met[slots[at]] < 0) met[slots[at]] = outside.push(slots[at], this.#zone_rows[place], columns[at]) / 3 - 1;
 					this.#outside_of[at] = met[slots[at]];
 				}
 			}
 			this.#outside_starts[zone + 1] = outside.length / 3;
-			if (this.#outside_starts[zone + 1] > this.#outside_starts[zone]) this.#alone[zone] = 0;
+			if (this.#outside_starts[zone + 1] > this.#outside_starts[zone]) this.#of_zone.alone[zone] = 0;
 		}
 		const count = outside.length / 3;
 		this.#outside_slots = new Int32Array(count);
@@ -770,26 +791,26 @@ class Resting {
 		those of the nodes beside it added (Engine.add_node) and little of its own. There the voltage of each node goes with the node's own equation, unless a source has either.
 	*/
 	#pair_nodes() {
-		this.#equation_of = new Int32Array(this.#size);
+		this.#of_place.equation_of = new Int32Array(this.#size);
 		const unknown_of = new Int32Array(this.#size);
 		for (let place = 0; place < this.#size; place++) {
-			this.#equation_of[place] = place;
+			this.#of_place.equation_of[place] = place;
 			unknown_of[place] = place;
 		}
 		for (let zone = 0; zone < this.#count; zone++) {
 			let nested = false;
-			for (let place = this.#starts[zone]; place < this.#starts[zone + 1]; place++) nested = nested || this.#inside[this.#zone_columns[place]] === 1;
+			for (let place = this.#starts[zone]; place < this.#starts[zone + 1]; place++) nested = nested || this.#of_unknown.inside[this.#zone_columns[place]] === 1;
 			if (!nested) continue;
 			for (let place = this.#starts[zone]; place < this.#starts[zone + 1]; place++) {
 				const node = this.#zone_columns[place];
-				if (this.#voltages[node] === 0 || this.#zone_of_row[node] !== zone) continue;
-				const own = this.#place_of_row[node];
-				const given = this.#equation_of[place];
+				if (this.#voltages[node] === 0 || this.#of_row.zone_of_row[node] !== zone) continue;
+				const own = this.#of_row.place_of_row[node];
+				const given = this.#of_place.equation_of[place];
 				const other = unknown_of[own];
 				if (this.#voltages[this.#zone_rows[given]] === 0 || this.#voltages[this.#zone_columns[other]] === 0) continue;
-				this.#equation_of[place] = own;
+				this.#of_place.equation_of[place] = own;
 				unknown_of[own] = place;
-				this.#equation_of[other] = given;
+				this.#of_place.equation_of[other] = given;
 				unknown_of[given] = other;
 			}
 		}
@@ -798,10 +819,10 @@ class Resting {
 	// Until when the devices of each zone stay as they are.
 	#ask_until(now) {
 		for (const device of this.#timed)
-			for (let at = this.#touch_starts[device]; at < this.#touch_starts[device + 1]; at++) this.#steady[this.#touched[at]] = Infinity;
+			for (let at = this.#touch_starts[device]; at < this.#touch_starts[device + 1]; at++) this.#of_zone.steady[this.#touched[at]] = Infinity;
 		for (const device of this.#timed) {
 			const until = this.#devices[device].steady_until(now);
-			for (let at = this.#touch_starts[device]; at < this.#touch_starts[device + 1]; at++) this.#steady[this.#touched[at]] = Math.min(this.#steady[this.#touched[at]], until);
+			for (let at = this.#touch_starts[device]; at < this.#touch_starts[device + 1]; at++) this.#of_zone.steady[this.#touched[at]] = Math.min(this.#of_zone.steady[this.#touched[at]], until);
 		}
 	}
 
@@ -817,43 +838,43 @@ class Resting {
 			const allowed = Resting.drift * stands;
 			const step = Math.abs(solution[column] - before[column]);
 			left = left || step > stands;
-			if (this.#tied[zone] > 0 && Math.abs(solution[column] - this.#asked_at[column]) > stands) this.#tied[zone] = 0;
+			if (this.#of_zone.tied[zone] > 0 && Math.abs(solution[column] - this.#of_unknown.asked_at[column]) > stands) this.#of_zone.tied[zone] = 0;
 			if (step > allowed) span = 0;
-			if (span === 0 && this.#fresh[zone] === 0 && this.#tied[zone] === 0) break;
-			const moved = Math.abs(solution[column] - this.#earlier[column]);
+			if (span === 0 && this.#of_zone.fresh[zone] === 0 && this.#of_zone.tied[zone] === 0) break;
+			const moved = Math.abs(solution[column] - this.#of_unknown.earlier[column]);
 			if (moved * span > allowed * two) span = allowed * two / moved;
 		}
-		if (left && this.#fresh[zone] > 0 && --this.#fresh[zone] === 0) this.#fresh_count--;
+		if (left && this.#of_zone.fresh[zone] > 0 && --this.#of_zone.fresh[zone] === 0) this.#fresh_count--;
 		return span;
 	}
 
 	// A zone is solved, still: 1 as one that stands still until it moves, 0 as one that moves. If it was at rest, it moved on at its pace until now.
 	#rouse(zone, now, still = 0) {
-		this.#still[zone] = still;
-		if (this.#solved[zone] === 1) return;
-		this.#solved[zone] = 1;
-		if (this.#fresh[zone] === 0) this.#fresh_count++;
-		this.#fresh[zone] = Resting.stay;
+		this.#of_zone.still[zone] = still;
+		if (this.#of_zone.solved[zone] === 1) return;
+		this.#of_zone.solved[zone] = 1;
+		if (this.#of_zone.fresh[zone] === 0) this.#fresh_count++;
+		this.#of_zone.fresh[zone] = Resting.stay;
 		// Its pace is known again after a step between two points at which it was solved.
-		this.#wait[zone] = 2;
+		this.#of_zone.wait[zone] = 2;
 		for (let at = this.#starts[zone]; at < this.#starts[zone + 1]; at++) {
 			const column = this.#zone_columns[at];
-			const place = this.#asked_at[column] + this.#rates[column] * (now - this.#since_zone[zone]);
+			const place = this.#of_unknown.asked_at[column] + this.#of_unknown.rates[column] * (now - this.#of_zone.since_zone[zone]);
 			this.#solution[column] = place;
 			this.#saved[column] = place;
-			this.#earlier[column] = place;
+			this.#of_unknown.earlier[column] = place;
 		}
 	}
 
 	// A zone goes to rest: what each of its equations adds up to, which it keeps while nothing reaches it, and what that may change by.
 	#rest(zone, options, now) {
-		this.#since_zone[zone] = now;
-		if (this.#fresh[zone] > 0) this.#fresh_count--;
-		this.#fresh[zone] = 0;
+		this.#of_zone.since_zone[zone] = now;
+		if (this.#of_zone.fresh[zone] > 0) this.#fresh_count--;
+		this.#of_zone.fresh[zone] = 0;
 		for (let place = this.#starts[zone]; place < this.#starts[zone + 1]; place++) {
-			this.#asked_at[this.#zone_columns[place]] = this.#solution[this.#zone_columns[place]];
-			this.#base[place] = this.#is_long[place] === 1 ? this.#sum_picked(place) : this.#sum(place);
-			this.#allowed[place] = Math.min(Resting.imbalance * this.#tolerance(place, options), this.#limits[place]);
+			this.#of_unknown.asked_at[this.#zone_columns[place]] = this.#solution[this.#zone_columns[place]];
+			this.#of_place.base[place] = this.#of_place.is_long[place] === 1 ? this.#sum_picked(place) : this.#sum(place);
+			this.#of_place.allowed[place] = Math.min(Resting.imbalance * this.#tolerance(place, options), this.#of_place.limits[place]);
 		}
 	}
 
@@ -882,9 +903,9 @@ class Resting {
 		let span = longest;
 		let resting = 0;
 		for (const entry of zones) {
-			if (this.#tied[entry.zone] > 0) continue;
+			if (this.#of_zone.tied[entry.zone] > 0) continue;
 			this.#foresee(entry, engine, history, before, longest);
-			span = Math.min(span, this.#spans[entry.zone]);
+			span = Math.min(span, this.#of_zone.spans[entry.zone]);
 			zones[resting++] = entry;
 		}
 		zones.length = resting;
@@ -906,8 +927,8 @@ class Resting {
 			for (let at = this.#reader_starts[zone]; at < this.#reader_starts[zone + 1]; at++) {
 				const device = this.#readers[at];
 				const { bank, place } = this.#devices[device];
-				if (!bank || this.#asked[device] === this.#rounds) continue;
-				this.#asked[device] = this.#rounds;
+				if (!bank || this.#of_device.asked[device] === this.#rounds) continue;
+				this.#of_device.asked[device] = this.#rounds;
 				const entry = this.#lists[this.#list_of.get(bank)];
 				entry.asked[entry.asked_count++] = place;
 				this.#terms.keep(device, terms);
@@ -922,8 +943,8 @@ class Resting {
 			const zone = this.#going[index];
 			for (let at = this.#reader_starts[zone]; at < this.#reader_starts[zone + 1]; at++) {
 				const device = this.#readers[at];
-				if (this.#asked[device] !== this.#rounds) continue;
-				this.#asked[device] = 0;
+				if (this.#of_device.asked[device] !== this.#rounds) continue;
+				this.#of_device.asked[device] = 0;
 				from = this.#terms.put_back(device, terms, from);
 				for (let slot = 2 * this.#state_starts[device]; slot < 2 * this.#state_starts[device + 1]; slot++) states[0][slot] = states[1][slot];
 			}
@@ -947,7 +968,7 @@ class Resting {
 			for (let at = starts[from + row]; at < starts[from + row + 1]; at++) {
 				if (columns[at] < 0) continue;
 				const value = signs[at] * values[places[at]];
-				if (this.#zone_of_column[columns[at]] === zone) own[row * size + this.#place_of_column[columns[at]] - from] += value;
+				if (this.#of_unknown.zone_of_column[columns[at]] === zone) own[row * size + this.#of_unknown.place_of_column[columns[at]] - from] += value;
 				else if (this.#outside_of[at] >= 0) outside[this.#outside_of[at] - this.#outside_starts[zone]] += value;
 			}
 		return { own: own, outside: outside };
@@ -965,7 +986,7 @@ class Resting {
 		while (more) {
 			more = false;
 			for (const entry of zones) {
-				if (this.#tied[entry.zone] > 0) continue;
+				if (this.#of_zone.tied[entry.zone] > 0) continue;
 				const part = this.#reached_by(entry, steps);
 				if (part < Resting.tied) continue;
 				this.#tie(entry.zone, part, now);
@@ -976,13 +997,13 @@ class Resting {
 
 	// What it moves, and rests, is asked again.
 	#tie(zone, part, now) {
-		this.#tied[zone] = part;
-		this.#still[zone] = 0;
-		for (let place = this.#starts[zone]; place < this.#starts[zone + 1]; place++) this.#asked_at[this.#zone_columns[place]] = this.#solution[this.#zone_columns[place]];
+		this.#of_zone.tied[zone] = part;
+		this.#of_zone.still[zone] = 0;
+		for (let place = this.#starts[zone]; place < this.#starts[zone + 1]; place++) this.#of_unknown.asked_at[this.#zone_columns[place]] = this.#solution[this.#zone_columns[place]];
 		for (let at = this.#toucher_starts[zone]; at < this.#toucher_starts[zone + 1]; at++) {
 			const device = this.#touchers[at];
 			for (let index = this.#touch_starts[device]; index < this.#touch_starts[device + 1]; index++)
-				if (this.#solved[this.#touched[index]] === 0) this.#rouse(this.#touched[index], now, 1);
+				if (this.#of_zone.solved[this.#touched[index]] === 0) this.#rouse(this.#touched[index], now, 1);
 		}
 	}
 
@@ -996,13 +1017,13 @@ class Resting {
 		const answers = new Float64Array(size);
 		for (let index = 0; index < outside.length; index++) {
 			const at = this.#outside_starts[zone] + index;
-			if (this.#alone[this.#zone_of_column[this.#outside_columns[at]]] === 0) answers[this.#place_of_row[this.#outside_rows[at]] - from] += Math.abs(outside[index]);
+			if (this.#of_zone.alone[this.#of_unknown.zone_of_column[this.#outside_columns[at]]] === 0) answers[this.#of_row.place_of_row[this.#outside_rows[at]] - from] += Math.abs(outside[index]);
 		}
 		// Each unknown with its equation.
 		const block = new Float64Array(size * size);
 		const others = new Float64Array(size);
 		for (let row = 0; row < size; row++) {
-			const equation = this.#equation_of[from + row] - from;
+			const equation = this.#of_place.equation_of[from + row] - from;
 			block.set(own.subarray(equation * size, (equation + 1) * size), row * size);
 			others[row] = answers[equation];
 		}
@@ -1014,9 +1035,9 @@ class Resting {
 		};
 		for (let step = 0; step < size; step++) {
 			const unknown = this.#zone_columns[from + step];
-			const of_source = this.#voltages[this.#zone_rows[this.#equation_of[from + step]]] === 0;
+			const of_source = this.#voltages[this.#zone_rows[this.#of_place.equation_of[from + step]]] === 0;
 			if (of_source && most(step)) return true;
-			if (!of_source && this.#voltages[unknown] === 1 && this.#inside[unknown] === 0) continue;
+			if (!of_source && this.#voltages[unknown] === 1 && this.#of_unknown.inside[unknown] === 0) continue;
 			for (let row = 0; row < size; row++) {
 				const factor = block[row * size + step] / block[step * size + step];
 				if (row === step || factor === 0) continue;
@@ -1027,7 +1048,7 @@ class Resting {
 		}
 		for (let row = 0; row < size; row++) {
 			const unknown = this.#zone_columns[from + row];
-			if (this.#voltages[this.#zone_rows[this.#equation_of[from + row]]] === 1 && this.#voltages[unknown] === 1 && this.#inside[unknown] === 0 && most(row)) return true;
+			if (this.#voltages[this.#zone_rows[this.#of_place.equation_of[from + row]]] === 1 && this.#voltages[unknown] === 1 && this.#of_unknown.inside[unknown] === 0 && most(row)) return true;
 		}
 		return false;
 	}
@@ -1039,7 +1060,7 @@ class Resting {
 		const parts = new Float64Array(slow.outside.length);
 		let any = false;
 		for (let index = 0; index < parts.length; index++) {
-			parts[index] = this.#tied[this.#zone_of_column[this.#outside_columns[this.#outside_starts[zone] + index]]];
+			parts[index] = this.#of_zone.tied[this.#of_unknown.zone_of_column[this.#outside_columns[this.#outside_starts[zone] + index]]];
 			any = any || parts[index] > 0;
 		}
 		if (!any) return 0;
@@ -1052,7 +1073,7 @@ class Resting {
 				if (this.#voltages[this.#zone_columns[from + column]] === 0) continue;
 				let sum = 0;
 				for (let index = 0; index < parts.length; index++) {
-					const row = this.#place_of_row[this.#outside_rows[this.#outside_starts[zone] + index]] - from;
+					const row = this.#of_row.place_of_row[this.#outside_rows[this.#outside_starts[zone] + index]] - from;
 					sum += parts[index] * Math.abs(inverse[column * size + row] * (steady.outside[index] + share * (slow.outside[index] - steady.outside[index])));
 				}
 				most = Math.max(most, sum);
@@ -1079,28 +1100,28 @@ class Resting {
 				const unknown = this.#zone_columns[from + column];
 				currents[row] += (slow.own[row * size + column] - steady.own[row * size + column]) * (solution[unknown] - before[unknown]) * longest / history[0];
 			}
-		this.#limits.fill(Infinity, from, from + size);
+		this.#of_place.limits.fill(Infinity, from, from + size);
 		let near = known;
 		for (let column = 0; column < size; column++) {
 			const allowed = known ? Resting.drift * this.#allowance(this.#zone_columns[from + column], options) : 0;
 			let way = 0;
 			for (let row = 0; row < size; row++) {
-				this.#limits[from + row] = Math.min(this.#limits[from + row], allowed / Math.abs(inverse[column * size + row]));
+				this.#of_place.limits[from + row] = Math.min(this.#of_place.limits[from + row], allowed / Math.abs(inverse[column * size + row]));
 				way += inverse[column * size + row] * currents[row];
 			}
-			this.#rates[this.#zone_columns[from + column]] = way / longest;
+			this.#of_unknown.rates[this.#zone_columns[from + column]] = way / longest;
 			near = near && Math.abs(way) <= allowed;
 		}
-		const rest = near ? longest : this.#spans[zone];
-		this.#until[zone] = Math.min(now + rest, this.#steady[zone]);
-		this.#solved[zone] = 0;
+		const rest = near ? longest : this.#of_zone.spans[zone];
+		this.#of_zone.until[zone] = Math.min(now + rest, this.#of_zone.steady[zone]);
+		this.#of_zone.solved[zone] = 0;
 		if (near) return;
 		for (let index = 0; index < inverse.length; index++) inverse[index] = steady.own[index] + (slow.own[index] - steady.own[index]) * longest / rest;
 		if (!Resting.#invert(inverse, size)) inverse.fill(0);
 		for (let column = 0; column < size; column++) {
 			let way = 0;
 			for (let row = 0; row < size; row++) way += inverse[column * size + row] * currents[row];
-			this.#rates[this.#zone_columns[from + column]] = way / rest;
+			this.#of_unknown.rates[this.#zone_columns[from + column]] = way / rest;
 		}
 	}
 
@@ -1115,7 +1136,7 @@ class Resting {
 			for (let at = this.#starts[zone]; at < this.#starts[zone + 1]; at++) {
 				const column = this.#zone_columns[at];
 				moved.push(column, solution[column]);
-				solution[column] += span * (this.#rates[column] - (going ? (solution[column] - before[column]) / history[0] : 0));
+				solution[column] += span * (this.#of_unknown.rates[column] - (going ? (solution[column] - before[column]) / history[0] : 0));
 			}
 		};
 		const met = new Set();
@@ -1128,7 +1149,7 @@ class Resting {
 				const device = devices[asked[index]];
 				for (let at = this.#touch_starts[device]; at < this.#touch_starts[device + 1]; at++) {
 					const zone = this.#touched[at];
-					if (this.#solved[zone] === 1 || met.has(zone)) continue;
+					if (this.#of_zone.solved[zone] === 1 || met.has(zone)) continue;
 					met.add(zone);
 					shift(zone, false);
 				}
@@ -1183,9 +1204,9 @@ class Resting {
 		const { values } = this.#terms;
 		const solution = this.#solution;
 		const picked = this.#picked;
-		const to = this.#picked_to[place];
-		let sum = this.#set_aside[place];
-		for (let index = this.#picked_from[place]; index < to; index++) {
+		const to = this.#of_place.picked_to[place];
+		let sum = this.#of_place.set_aside[place];
+		for (let index = this.#of_place.picked_from[place]; index < to; index++) {
 			const at = picked[index];
 			const value = signs[at] * values[places[at]];
 			sum += columns[at] < 0 ? value : -value * solution[columns[at]];
@@ -1199,12 +1220,12 @@ class Resting {
 		const { values } = this.#terms;
 		const solution = this.#solution;
 		let sum = 0;
-		this.#picked_from[place] = count;
+		this.#of_place.picked_from[place] = count;
 		for (let at = starts[place]; at < starts[place + 1]; at++)
-			if (this.#reads[devices[at]] > 0) this.#picked[count++] = at;
+			if (this.#of_device.reads[devices[at]] > 0) this.#picked[count++] = at;
 			else sum += signs[at] * values[places[at]] * (columns[at] < 0 ? 1 : -solution[columns[at]]);
-		this.#picked_to[place] = count;
-		this.#set_aside[place] = sum;
+		this.#of_place.picked_to[place] = count;
+		this.#of_place.set_aside[place] = sum;
 		return count;
 	}
 
@@ -1214,7 +1235,7 @@ class Resting {
 		const before = this.part;
 		let quiet = 0;
 		for (let zone = 0; zone < count; zone++)
-			if (this.#solved[zone] === 0 || (this.#still[zone] === 1 && this.#wait[zone] === 0 && this.#tied[zone] === 0)) quiet += this.#starts[zone + 1] - this.#starts[zone];
+			if (this.#of_zone.solved[zone] === 0 || (this.#of_zone.still[zone] === 1 && this.#of_zone.wait[zone] === 0 && this.#of_zone.tied[zone] === 0)) quiet += this.#starts[zone + 1] - this.#starts[zone];
 		this.part = quiet >= Resting.least * this.#size;
 		if (!this.part) {
 			for (let zone = 0; zone < count; zone++) this.#rouse(zone, now);
@@ -1227,17 +1248,17 @@ class Resting {
 		this.#runs = 0;
 		this.#crossings = 0;
 		for (let zone = 0; zone < count; zone++) {
-			const solved = this.#solved[zone];
-			const lively = solved === 1 && this.#still[zone] === 0 ? 1 : 0;
-			if (solved !== this.#listed[zone]) this.#list_zone(zone, solved, states, history, now);
-			if (lively !== this.#lively[zone]) this.#enliven(zone, lively);
+			const solved = this.#of_zone.solved[zone];
+			const lively = solved === 1 && this.#of_zone.still[zone] === 0 ? 1 : 0;
+			if (solved !== this.#of_zone.listed[zone]) this.#list_zone(zone, solved, states, history, now);
+			if (lively !== this.#of_zone.lively[zone]) this.#enliven(zone, lively);
 			if (solved === 0) {
-				this.#earliest = Math.min(this.#earliest, this.#until[zone]);
+				this.#earliest = Math.min(this.#earliest, this.#of_zone.until[zone]);
 				continue;
 			}
 			this.#zones[this.#zone_count++] = zone;
 			for (let place = this.#starts[zone]; place < this.#starts[zone + 1]; place++) {
-				if (this.#is_long[place] === 1) continue;
+				if (this.#of_place.is_long[place] === 1) continue;
 				const from = this.#additions.starts[place];
 				if (this.#runs === 0 || this.#to[this.#runs - 1] !== from) this.#from[this.#runs++] = from;
 				this.#to[this.#runs - 1] = this.#additions.starts[place + 1];
@@ -1245,14 +1266,14 @@ class Resting {
 		}
 		let picked = 0;
 		for (const place of this.#long)
-			if (this.#row_solved[this.#zone_rows[place]] === 1) picked = this.#pick(place, picked);
+			if (this.#of_row.row_solved[this.#zone_rows[place]] === 1) picked = this.#pick(place, picked);
 		for (let index = 0; index < this.#watched_count; index++) picked = this.#pick(this.#watched[index], picked);
 		for (let index = 0; index < this.#zone_count; index++) {
 			const zone = this.#zones[index];
 			for (let at = this.#outside_starts[zone]; at < this.#outside_starts[zone + 1]; at++)
-				if (this.#column_solved[this.#outside_columns[at]] === 0) this.#crossing[this.#crossings++] = at;
+				if (this.#of_unknown.column_solved[this.#outside_columns[at]] === 0) this.#crossing[this.#crossings++] = at;
 		}
-		this.columns = this.#matrix.select(this.#column_solved);
+		this.columns = this.#matrix.select(this.#of_unknown.column_solved);
 		this.#list_devices();
 	}
 
@@ -1266,8 +1287,8 @@ class Resting {
 			entry.count = entry.calm_count = 0;
 			for (let place = 0; place < devices.length; place++) {
 				const device = devices[place];
-				if (this.#reads[device] === 0) continue;
-				if (this.#stirs[device] === 0) {
+				if (this.#of_device.reads[device] === 0) continue;
+				if (this.#of_device.stirs[device] === 0) {
 					calm[entry.calm_count++] = place;
 					continue;
 				}
@@ -1283,60 +1304,60 @@ class Resting {
 
 	// The lists where everything is solved and nothing stands still.
 	#list_all() {
-		this.#listed.fill(1);
-		this.#lively.fill(1);
-		this.#reads.fill(0);
-		this.#busy.fill(0);
-		for (const device of this.#readers) this.#reads[device]++;
-		for (const device of this.#restless) this.#reads[device]++;
+		this.#of_zone.listed.fill(1);
+		this.#of_zone.lively.fill(1);
+		this.#of_device.reads.fill(0);
+		this.#of_row.busy.fill(0);
+		for (const device of this.#readers) this.#of_device.reads[device]++;
+		for (const device of this.#restless) this.#of_device.reads[device]++;
 		for (let device = 0; device < this.#devices.length; device++) {
-			this.#stirs[device] = this.#touch_starts[device + 1] - this.#touch_starts[device];
-			if (this.#reads[device] > 0) this.#take_in(device);
+			this.#of_device.stirs[device] = this.#touch_starts[device + 1] - this.#touch_starts[device];
+			if (this.#of_device.reads[device] > 0) this.#take_in(device);
 		}
 	}
 
 	// Everything is solved from now on, by the engine's own lists.
 	#unlist(states, history, now) {
 		this.catch_up(states, history, now);
-		this.#row_solved.fill(1);
-		this.#column_solved.fill(1);
-		for (let index = 0; index < this.#watched_count; index++) this.#watch_seat[this.#watched[index]] = -1;
+		this.#of_row.row_solved.fill(1);
+		this.#of_unknown.column_solved.fill(1);
+		for (let index = 0; index < this.#watched_count; index++) this.#of_place.watch_seat[this.#watched[index]] = -1;
 		this.#watched_count = 0;
 		this.#matrix.select(null);
 	}
 
 	// A zone goes into the lists, or out of them.
 	#list_zone(zone, solved, states, history, now) {
-		this.#listed[zone] = solved;
+		this.#of_zone.listed[zone] = solved;
 		for (let place = this.#starts[zone]; place < this.#starts[zone + 1]; place++) {
 			const row = this.#zone_rows[place];
-			this.#row_solved[row] = solved;
-			this.#column_solved[this.#zone_columns[place]] = solved;
-			if (this.#busy[row] > 0) this.#watch(place, solved === 0);
+			this.#of_row.row_solved[row] = solved;
+			this.#of_unknown.column_solved[this.#zone_columns[place]] = solved;
+			if (this.#of_row.busy[row] > 0) this.#watch(place, solved === 0);
 		}
 		for (let at = this.#reader_starts[zone]; at < this.#reader_starts[zone + 1]; at++) {
 			const device = this.#readers[at];
 			if (solved === 1) {
-				if (this.#reads[device]++ > 0) continue;
+				if (this.#of_device.reads[device]++ > 0) continue;
 				this.#move_on(device, states, history, now);
 				this.#take_in(device);
 			}
-			else if (--this.#reads[device] === 0) this.#let_go(device, now);
+			else if (--this.#of_device.reads[device] === 0) this.#let_go(device, now);
 		}
 	}
 
 	// A zone's devices have one lively zone more, or one less.
 	#enliven(zone, lively) {
-		this.#lively[zone] = lively;
+		this.#of_zone.lively[zone] = lively;
 		const change = lively === 1 ? 1 : -1;
-		for (let at = this.#toucher_starts[zone]; at < this.#toucher_starts[zone + 1]; at++) this.#stirs[this.#touchers[at]] += change;
+		for (let at = this.#toucher_starts[zone]; at < this.#toucher_starts[zone + 1]; at++) this.#of_device.stirs[this.#touchers[at]] += change;
 	}
 
 	// A device is evaluated from now on, and what it adds to is watched where that is at rest.
 	#take_in(device) {
 		for (let at = this.#row_starts[device]; at < this.#row_starts[device + 1]; at++) {
 			const row = this.#rows[at];
-			if (++this.#busy[row] === 1 && this.#row_solved[row] === 0) this.#watch(this.#place_of_row[row], true);
+			if (++this.#of_row.busy[row] === 1 && this.#of_row.row_solved[row] === 0) this.#watch(this.#of_row.place_of_row[row], true);
 		}
 	}
 
@@ -1344,14 +1365,14 @@ class Resting {
 	#let_go(device, now) {
 		for (let at = this.#row_starts[device]; at < this.#row_starts[device + 1]; at++) {
 			const row = this.#rows[at];
-			if (--this.#busy[row] === 0 && this.#row_solved[row] === 0) this.#watch(this.#place_of_row[row], false);
+			if (--this.#of_row.busy[row] === 0 && this.#of_row.row_solved[row] === 0) this.#watch(this.#of_row.place_of_row[row], false);
 		}
-		this.#since[device] = now;
+		this.#of_device.since[device] = now;
 	}
 
 	// The charges of a device at rest have moved at their pace since then: the last three time points have what they had by then, as far as it was at rest at them.
 	#move_on(device, states, history, now) {
-		const since = this.#since[device];
+		const since = this.#of_device.since[device];
 		for (let state = this.#state_starts[device]; state < this.#state_starts[device + 1]; state++) {
 			const slot = 2 * state;
 			const amount = states[1][slot];
@@ -1367,15 +1388,15 @@ class Resting {
 	// An equation is watched from now on, or no more.
 	#watch(place, watched) {
 		if (watched) {
-			this.#watch_seat[place] = this.#watched_count;
+			this.#of_place.watch_seat[place] = this.#watched_count;
 			this.#watched[this.#watched_count++] = place;
 			return;
 		}
-		const seat = this.#watch_seat[place];
+		const seat = this.#of_place.watch_seat[place];
 		if (seat < 0) return;
 		const last = this.#watched[--this.#watched_count];
 		this.#watched[seat] = last;
-		this.#watch_seat[last] = seat;
-		this.#watch_seat[place] = -1;
+		this.#of_place.watch_seat[last] = seat;
+		this.#of_place.watch_seat[place] = -1;
 	}
 }

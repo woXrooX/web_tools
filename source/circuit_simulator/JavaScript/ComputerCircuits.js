@@ -184,31 +184,24 @@ class ComputerCircuits {
 	}
 
 	/*
-		The example programs on the computer, for the validation panel: a generator as Levels.validate is, whose jobs are a test's (Levels.test), and it returns one result as that does. What the display shows after each
-		clock must be the program's numbers, in their order (Computer.wrong).
+		One of the example programs (Computer.programs) on the computer, for the validation panel: a generator as Levels.validate is, whose jobs are a test's (Levels.test), and it returns one result as that does. What the display shows after
+		each clock must be the program's numbers, in their order (Computer.wrong).
 	*/
-	static *validate() {
-		const checks = [];
-		for (const program of Computer.programs) {
-			const clocks = this.#clocks[program.id];
-			const { project, type } = this.machine(program, "0 0 1 0 0 0 0 0 0\n0 0 1 0 0 0 0 1 0\nloop(n, " + clocks + ")\nC 0 1 0 0 0 0 1 X\nend loop");
-			const { result, problem } = yield* Levels.test(project, type, null);
-			const label = program.name + ", " + clocks + " clocks";
-			if (problem) {
-				checks.push({ label: label, value: problem, limit: "a result", unit: "none", passed: false });
-				continue;
-			}
+	static *validate(program) {
+		const clocks = this.#clocks[program.id];
+		const { project, type } = this.machine(program, "0 0 1 0 0 0 0 0 0\n0 0 1 0 0 0 0 1 0\nloop(n, " + clocks + ")\nC 0 1 0 0 0 0 1 X\nend loop");
+		const { result, problem } = yield* Levels.test(project, type, null);
+		let check = { label: clocks + " clocks", value: problem, limit: "a result", unit: "none", passed: false };
+		if (!problem) {
 			const seen = [];
 			for (const { cells } of result.rows) {
 				const number = Number(cells[cells.length - 1].text);
 				if (number !== seen[seen.length - 1]) seen.push(number);
 			}
 			const wrong = Computer.wrong(program, seen) + result.failed;
-			checks.push({ label: label + ": shows " + seen.slice(0, 5).join(", ") + (seen.length > 5 ? " and " + (seen.length - 5) + " more" : ''), value: wrong, limit: 0, unit: "none", passed: wrong === 0 });
+			check = { label: clocks + " clocks: shows " + seen.slice(0, 5).join(", ") + (seen.length > 5 ? " and " + (seen.length - 5) + " more" : ''), value: wrong, limit: 0, unit: "none", passed: wrong === 0 };
 		}
-		let passed = checks.length > 0;
-		for (const check of checks) passed = passed && check.passed;
-		return { id: "computer_programs", group: "Reference computer", title: "Its example programs", about: "Each program runs on the computer made of its nine modules, whose chips run at the gate level, clock by clock from a reset. A check gives how many of the numbers that its display shows are not the program's.", source: "ComputerCircuits.js", checks: checks, passed: passed, error: null };
+		return { id: program.id, group: "Reference computer", title: program.name, about: "The program runs on the computer made of its nine modules, whose chips run at the gate level, clock by clock from a reset. A check gives how many of the numbers that its display shows are not the program's.", passed: check.passed, checks: [check], error: null };
 	}
 
 

@@ -7,13 +7,28 @@
 	doing. Neither may change the answer. These tests copy every command and answer with structuredClone, as
 	postMessage copies them, and check that every accepted time point, every probe voltage, the final state and the
 	engine's counts are the same, bit for bit, however the run is cut into requests. What a person changes while it runs
-	comes at the time that the next request asks for, and not at one where the solver happened to stop.
+	comes at the time that the next request asks for, and not at one where the solver happened to stop. And a validation
+	test between two advances changes nothing.
+
+	Last, a rule of the code that only Safari's engine shows: how many fields a class may have.
 */
+const file_system = require("node:fs");
+const path = require("node:path");
+
+// How many fields an object of a class has from the class itself, given the lines of its text: those that stand in it as every class here has them, one tab in, and are not static.
+function fields_of(lines) {
+	let count = 0;
+	for (const line of lines)
+		if (/^\t#?\w+( =|;)/.test(line)) count++;
+	return count;
+}
 
 // The tests, given lookup (load.js) after the engine and circuit files are loaded.
 function tests(lookup) {
 	const simulation_class = lookup("Simulation");
 	const circuit = lookup("Circuit");
+	const validation = lookup("Validation");
+	const reference = lookup("Reference");
 	const document = circuit.example();
 	const compiled = circuit.compile(document);
 	const switch_id = document.parts.find((part) => part.type === "toggle").id;
@@ -24,9 +39,9 @@ function tests(lookup) {
 	/*
 		The LED example as the page runs it by default (largest step: 1 ms of circuit time per second at 240 points per
 		second): its switch closes at the first time point at or after 1 ms, then it runs to stop. next(now, target)
-		gives { until, budget } of the next advance. Returns every sample, the last snapshot and the number of advances.
+		gives { until, budget } of the next advance. between(simulation, count) is called after each. Returns every sample, the last snapshot and the number of advances.
 	*/
-	const run = (next) => {
+	const run = (next, between = null) => {
 		const simulation = new simulation_class();
 		const send = (command) => {
 			const answer = simulation.handle(structuredClone(Object.assign({ generation: 1 }, command)));
@@ -43,6 +58,7 @@ function tests(lookup) {
 			while (result.last.now < target && !result.last.failure && result.requests < 100000) {
 				keep(send(Object.assign({ type: "advance" }, next(result.last.now, target))));
 				result.requests++;
+				if (between) between(simulation, result.requests);
 			}
 			if (target === 1e-3) send({ type: "switch", id: switch_id, closed: true });
 		}
@@ -166,6 +182,57 @@ function tests(lookup) {
 				}, Infinity);
 				const [first] = rated.passed;
 				checks.push({ label: "A rating set after the press is watched from the press on", value: first, limit: "just after " + moment, unit: "second", passed: rated.passed.length === 1 && first > moment && first < moment + 1e-5 });
+				return checks;
+			}
+		},
+		{
+			id: "simulation_validates",
+			group: "Simulation",
+			title: "Validation tests between the advances of a circuit",
+			about: "The page's Validate asks for one test after another, while the circuit runs on. The LED example with four tests between its advances is the same at every time point, bit for bit, as without them. Each test is answered by the number of its request, with what Validation.js finds, and with what its references are.",
+			run: () => {
+				const next = (now, target) => ({ until: Math.min(target, now + 1e-3), budget: Infinity });
+				const alone = run(next);
+				const checks = [];
+				const ids = ["dc_divider", "tran_rc", "dc_diode_ngspice", "tran_rlc_ngspice"];
+				const beside = run(next, (simulation, count) => {
+					const id = ids[count - 1];
+					if (!id) return;
+					const { message } = structuredClone(simulation.handle(structuredClone({ type: "validate", id: count, generation: 1, plan: { id: id } })));
+					const { references, ...found } = message.result;
+					checks.push({ label: "Answer " + message.id, value: message.type + " of " + found.id, limit: "result of " + id, unit: "none", passed: message.type === "result" && message.id === count && found.id === id });
+					const same = JSON.stringify(found) === JSON.stringify(validation.run(id));
+					checks.push({ label: "What it found, " + found.checks.length + " checks", value: same ? "the same" : "different", limit: "the same", unit: "none", passed: same && found.passed && found.checks.length > 0 });
+					checks.push({ label: "Its references", value: references.simulator, limit: reference.source.simulator, unit: "none", passed: JSON.stringify(references) === JSON.stringify(reference.source) });
+				});
+				checks.push({ label: "Tests between the advances", value: String(checks.length / 3), limit: String(ids.length), unit: "none", passed: checks.length === 3 * ids.length });
+				return checks.concat(cut("With them", beside, alone));
+			}
+		},
+		{
+			id: "simulation_fields",
+			group: "Simulation",
+			title: "No class has more fields than Safari's engine is quick with",
+			about: `Where an object has more than 65 fields and private ones are among the last, Safari's engine compiles its class's code again for every new one, which made circuits run up to thirteen times slower there (protocol: INVARIANTS, "At most 64 fields"). So every class of the tool has 64 or fewer, with those of the class that it extends.`,
+			run: () => {
+				const folder = path.join(__dirname, "..", "JavaScript");
+				// By the name of each class: how many fields it has itself, and which class it extends.
+				const classes = new Map();
+				for (const file of file_system.readdirSync(folder)) {
+					if (!file.endsWith(".js")) continue;
+					for (const [, name, parent, body] of file_system.readFileSync(path.join(folder, file), "utf8").matchAll(/^class (\w+)(?: extends (\w+))? \{$([\s\S]*?)^\}$/gm)) classes.set(name, { own: fields_of(body.split('\n')), parent: parent });
+				}
+				const checks = [];
+				const example = fields_of(["\t// A comment;", "\tstatic #one = 1;", "\t#two = 2;", "\tthree;", "\t#four = {", "\t\tfive: 5", "\t};", "\tsix() {}", "\t#seven(eight = 8) {}"]);
+				checks.push({ label: "Fields of a class with three", value: String(example), limit: '3', unit: "none", passed: example === 3 });
+				let most = 0;
+				for (const [name, { own, parent }] of classes) {
+					let count = own;
+					for (let above = parent; classes.has(above); above = classes.get(above).parent) count += classes.get(above).own;
+					most = Math.max(most, count);
+					if (count > 48) checks.push({ label: name, value: String(count), limit: "at most 64", unit: "none", passed: count <= 64 });
+				}
+				checks.push({ label: "The most that one of " + classes.size + " classes has", value: String(most), limit: "at most 64", unit: "none", passed: classes.size > 100 && most <= 64 });
 				return checks;
 			}
 		}

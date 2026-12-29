@@ -171,89 +171,115 @@ class Switches {
 	#until = [0, 0];
 	#spans = [0, 0];
 
-	// Each signal's voltage, at least and at most, and what the edges it moves have last seen of it; its value and when and how slowly that came.
-	#lo = null;
-	#hi = null;
-	#seen_lo = null;
-	#seen_hi = null;
-	#was_lo = null;
-	#was_hi = null;
-	#value = null;
-	#since = null;
-	#slope = null;
-	// For a node: where it is going, and when it passes the switching point, in ticks; the value last told for it; when its charge may be gone.
-	#next_lo = null;
-	#next_hi = null;
-	#due = null;
-	#told = null;
-	#ends = null;
+	// What there is of each signal, the nodes' among them. This and the other tables keep the class under 65 fields: with more of them Safari compiles all this code anew for every network (protocol: INVARIANTS, "At most 64 fields").
+	#of_node = {
+		// Each signal's voltage, at least and at most, and what the edges it moves have last seen of it; its value and when and how slowly that came.
+		lo: null,
+		hi: null,
+		seen_lo: null,
+		seen_hi: null,
+		was_lo: null,
+		was_hi: null,
+		value: null,
+		since: null,
+		slope: null,
+		// For a node: where it is going, and when it passes the switching point, in ticks; the value last told for it; when its charge may be gone.
+		next_lo: null,
+		next_hi: null,
+		due: null,
+		told: null,
+		ends: null,
+		/*
+			The voltage that its last change was counted from and the one that it went to, what its supply gives for it, in joules, when the transistor that moves it began to conduct, how long that takes until it conducts
+			all it can, and when the node is there, in ticks, and whether that is being counted now (#pay).
+		*/
+		paid_from: null,
+		paid_to: null,
+		paid: null,
+		// The voltage that what it pushes as a gate was last counted for: it does that when it is there, not when it sets out (#arrive).
+		pushed_at: null,
+		paid_since: null,
+		paid_takes: null,
+		paid_until: null,
+		pays: null,
+		// The voltage of the supply that holds a rail or a node, or takes that up, or 0 while none does.
+		supplied: null,
+		/*
+			What the rails beside a node put into it that flows on to another rail, for those that have any (#draw): { watts, from, takes, spent }: from when the last transistor on the way began to carry and how long it
+			takes until it carries all it can, in ticks, and how much of the time since is counted already, or missing until the nodes are where it flows in full, in seconds.
+		*/
+		flows: new Map(),
+		// Whether nothing keeps a node at its voltage now, but its charge; the voltage at which that was last so, and what the gates and nodes around it have pushed into it since, in coulombs (#feel).
+		loose: null,
+		// Whether that was so while the gate of one of its transistors was unknown, which may then have moved it.
+		doubted: null,
+		base_lo: null,
+		base_hi: null,
+		pushed_lo: null,
+		pushed_hi: null,
+		// What it was going to before the last round in which that changed, and which round that was.
+		prior_lo: null,
+		prior_hi: null,
+		prior_round: null,
+		// The place of its mirror among the outputs, or -1, and what was last told for that.
+		mirror: null,
+		mirror_told: null,
+		// Where currents alone left each node when it was last solved, if they hold it from below and from above, else NaN: where the next search begins.
+		rested: [null, null],
+		// What each node came to when its group was last taken apart (#leap), at least and at most, and in which solution that was.
+		parted: [null, null],
+		parted_in: null,
+		// How far below the rails each node can be pushed, at least and at most, and how far above: until a body diode conducts to a rail, or else until its channels would open.
+		floor_lo: null,
+		floor_hi: null,
+		ceiling_lo: null,
+		ceiling_hi: null,
+		// What each node weighs, [below, above] the switching point, without the gates on it; what those weigh whole, and as felt by a transistor that pulls it low or high; the voltage up to which it is 0 and the one from which it is 1; and what may leak from it, in amperes.
+		farads: null,
+		gates: null,
+		felt: null,
+		low: null,
+		high: null,
+		leak: null,
+		// The last group it was in, and its place there.
+		mark: null,
+		place: null
+	};
+	// When the first of those charges may be gone.
 	#alarm = Infinity;
 	// What the supplies have given for its nodes' changes so far, in joules (see the header).
 	#joules = 0;
-	/*
-		By node: the voltage that its last change was counted from and the one that it went to, what its supply gives for it, in joules, when the transistor that moves it began to conduct, how long that takes until it conducts
-		all it can, and when the node is there, in ticks, and whether that is being counted now (#pay).
-	*/
-	#paid_from = null;
-	#paid_to = null;
-	#paid = null;
-	// By node: the voltage that what it pushes as a gate was last counted for: it does that when it is there, not when it sets out (#arrive).
-	#pushed_at = null;
-	#paid_since = null;
-	#paid_takes = null;
-	#paid_until = null;
-	#pays = null;
-	// By place, for the change that is being counted: the charge it takes, in coulombs.
-	#takes = null;
 	// The group whose nodes' changes are being counted, or 0.
 	#counted = 0;
-	// The voltage of the supply that holds a rail or a node, or takes that up, or 0 while none does.
-	#supplied = null;
-	/*
-		What the rails beside a node put into it that flows on to another rail, by node, for those that have any (#draw): { watts, from, takes, spent }: from when the last transistor on the way began to carry and how long it
-		takes until it carries all it can, in ticks, and how much of the time since is counted already, or missing until the nodes are where it flows in full, in seconds.
-	*/
-	#flows = new Map();
-	// Whether nothing keeps a node at its voltage now, but its charge; the voltage at which that was last so, and what the gates and nodes around it have pushed into it since, in coulombs (#feel).
-	#loose = null;
-	// Whether that was so while the gate of one of its transistors was unknown, which may then have moved it.
-	#doubted = null;
-	#base_lo = null;
-	#base_hi = null;
-	#pushed_lo = null;
-	#pushed_hi = null;
-	// For each end of each edge, first its drain, then its source: what its gate and its other end had when their push on it was last counted.
-	#gate_was = [null, null];
-	#other_was = [null, null];
-	// What it was going to before the last round in which that changed, and which round that was.
-	#prior_lo = null;
-	#prior_hi = null;
-	#prior_round = null;
-	// The place of its mirror among the outputs, or -1, and what was last told for that.
-	#mirror = null;
-	#mirror_told = null;
 
-	// Edges: the kind, the two ends (a transistor's drain and source, an outside driver first), the gate, whether it is off (0), may be on (1) or is (2), and its gate's voltage; whether its body diode counts; and when it last went on and off, by how slow an edge.
-	#kind = null;
-	#a = null;
-	#b = null;
-	#gate = null;
-	#state = null;
-	#gate_lo = null;
-	#gate_hi = null;
-	#leaps = null;
-	#on_since = null;
-	#on_slope = null;
-	#off_since = null;
-	#off_slope = null;
-	// Which way its last change went, 1 for on, -1 for off, 0 for neither, and in which round that was.
-	#turned = null;
-	#edge_round = null;
-	// A transistor's numbers (SwitchTiming.js) and the place of its pair, a resistor's or a driver's conductance, and a driver's while its value is a weak one.
-	#cards = [];
-	#pair = null;
-	#strong = null;
-	#weak = null;
+	#of_edge = {
+		// The kind, the two ends (a transistor's drain and source, an outside driver first), the gate, whether it is off (0), may be on (1) or is (2), and its gate's voltage; whether its body diode counts; and when it last went on and off, by how slow an edge.
+		kind: null,
+		a: null,
+		b: null,
+		gate: null,
+		state: null,
+		gate_lo: null,
+		gate_hi: null,
+		leaps: null,
+		on_since: null,
+		on_slope: null,
+		off_since: null,
+		off_slope: null,
+		// Which way its last change went, 1 for on, -1 for off, 0 for neither, and in which round that was.
+		turned: null,
+		edge_round: null,
+		// A transistor's numbers (SwitchTiming.js) and the place of its pair, a resistor's or a driver's conductance, and a driver's while its value is a weak one.
+		cards: [],
+		pair: null,
+		strong: null,
+		weak: null,
+		// Whether its body diode is in how far its nodes can be pushed (floor_lo and the others).
+		steady: null,
+		// For each end of each edge, first its drain, then its source: what its gate and its other end had when their push on it was last counted.
+		gate_was: [null, null],
+		other_was: [null, null]
+	};
 	#pairs = [];
 	// The edges at each node, and those that each signal moves: where a signal's begin in one list.
 	#edges_from = null;
@@ -261,33 +287,14 @@ class Switches {
 	#moves_from = null;
 	#moves = null;
 
-	// Where currents alone left each node when it was last solved, if they hold it from below and from above, else NaN: where the next search begins.
-	#rested = [null, null];
-	// What each node came to when its group was last taken apart (#leap), at least and at most, and in which solution that was.
-	#parted = [null, null];
-	#parted_in = null;
 	#solution = 0;
-
-	// How far below the rails each node can be pushed, at least and at most, and how far above: until a body diode conducts to a rail, or else until its channels would open.
-	#floor_lo = null;
-	#floor_hi = null;
-	#ceiling_lo = null;
-	#ceiling_hi = null;
-	// The lowest and the highest of those, which no node leaves; and which edges' body diodes are in them.
+	// The lowest and the highest voltage that a node can be pushed to (floor_lo and the others), which no node leaves.
 	#bottom = 0;
 	#ceiling = 0;
-	#steady = null;
-	// What each node weighs, [below, above] the switching point, without the gates on it; what those weigh whole, and as felt by a transistor that pulls it low or high; the voltage up to which it is 0 and the one from which it is 1; and what may leak from it, in amperes.
-	#farads = null;
-	#gates = null;
-	#felt = null;
-	// The part of a gate's charge that is felt so, for a fall and for a rise.
+	// The part of a gate's charge that is felt so (felt), for a fall and for a rise.
 	#share_felt = [1, 1];
 	// The time constant of a gate's charge behind its own resistance, in ticks.
 	#gate_time = 0;
-	#low = null;
-	#high = null;
-	#leak = null;
 	// For each pair, falling and rising: the times of every node (#time_nodes).
 	#times = [];
 
@@ -304,9 +311,6 @@ class Switches {
 	#group = 0;
 	// The last group of the round before.
 	#solved = 0;
-	// By node: the last group it was in, and its place there.
-	#mark = null;
-	#place = null;
 	// The group being solved: its nodes, whether a rail or a driver is in it, whether all its channels are sure to be on and no body diode counts, whether their gates' voltages are known too, and the rails' lowest and highest voltage; and whether #reach went through it.
 	#list = null;
 	#count = 0;
@@ -318,71 +322,81 @@ class Switches {
 	#sharp = true;
 	#least = 0;
 	#most = 0;
-	// By place: what the node has, whether only its charge kept it there for sure, and what it will have, at least and at most; whether something drives it, and whether a channel does that stops at its border (2); and its way to a rail: the edge, the next node's place, the ohms up to there and the coulombs through that edge.
-	#old_lo = null;
-	#old_hi = null;
-	#was_kept = null;
-	#new_lo = null;
-	#new_hi = null;
-	// Where currents alone would leave it, where the others push it to, and what brings it back (#loosen).
-	#rests_lo = null;
-	#rests_hi = null;
-	#pulls = null;
-	#driven = null;
-	#way = null;
-	#from = null;
+	#of_place = {
+		// What the node has, whether only its charge kept it there for sure, and what it will have, at least and at most; whether something drives it, and whether a channel does that stops at its border (2); and its way to a rail: the edge, the next node's place, the ohms up to there and the coulombs through that edge.
+		old_lo: null,
+		old_hi: null,
+		was_kept: null,
+		new_lo: null,
+		new_hi: null,
+		// Where currents alone would leave it, where the others push it to, and what brings it back (#loosen).
+		rests_lo: null,
+		rests_hi: null,
+		pulls: null,
+		driven: null,
+		way: null,
+		from: null,
+		ohms: null,
+		flow: null,
+		hidden: null,
+		// Of that edge and those beside it, between the same two ends: the part of their charge that it carries, and when the first and the last of them turned on.
+		share_of: null,
+		first_on: null,
+		last_on: null,
+		// When the node gets there, how slow its edge is, and the last of the edges on its way to have done its part, or -1 (#move).
+		arrivals: null,
+		edge_times: null,
+		triggers: null,
+		// For the change that is being counted: the charge it takes, in coulombs.
+		takes: null,
+		// What keeps the node (#find_links).
+		kept_by: null,
+		// Working space: a stack or a queue of places, which of them are in it, and a solution.
+		stack: null,
+		queued: null,
+		found: null,
+		bounds: [null, null, null],
+		// What the charge of each node starts from.
+		begin: null
+	};
 	// Which group and side these ways are of: twice the group's number and the side.
 	#ways_of = 0;
-	#ohms = null;
-	#flow = null;
-	#hidden = null;
-	// Of that edge and those beside it, between the same two ends: the part of their charge that it carries, and when the first and the last of them turned on.
-	#share_of = null;
-	#first_on = null;
-	#last_on = null;
-	// When the node gets there, how slow its edge is, and the last of the edges on its way to have done its part, or -1 (#move).
-	#arrivals = null;
-	#edge_times = null;
-	#triggers = null;
+	// What the nodes that push others are taken to move from, or null.
+	#pushed_from = null;
 	// Whether a bound takes the currents into and out of a node at their extremes, each on its own, and whether body diodes count (#carry); and the gates of the group that are unknown, each with its edges.
 	#apart = false;
 	#diodes = true;
 	#unknown = [];
 	// Whether the range of another gate is in the currents.
 	#vague = false;
-	// Working space: a stack or a queue of places, which of them are in it, a solution, and the equations for one.
-	#stack = null;
-	#queued = null;
-	#found = null;
-	#bounds = [null, null, null];
-	// What the charge of each node starts from, and what the nodes that push others are taken to move from, or null.
-	#begin = null;
-	#pushed_from = null;
-	#matrix = new Float64Array(0);
-	#right = new Float64Array(0);
-	// For a large group what #plan made: whether it did, how many slots its matrix has, those of each link and push, those of each place's row, and the order its nodes are struck out in, with where each one's part of that begins.
-	#planned = false;
-	#slot_count = 0;
-	#slots = [];
-	#row_slots = [];
-	#strikes = [];
-	#strike_starts = [];
+	#equations = {
+		// Working space: the equations for a solution.
+		matrix: new Float64Array(0),
+		right: new Float64Array(0),
+		// For a large group what #plan made: whether it did, how many slots its matrix has, those of each link and push, those of each place's row, and the order its nodes are struck out in, with where each one's part of that begins.
+		planned: false,
+		slot_count: 0,
+		slots: [],
+		row_slots: [],
+		strikes: [],
+		strike_starts: []
+	};
 	// What #carry found: a current and how much it grows with the voltage of either end; #feel and #shift: the coulombs pushed into a node if everything is at its lowest, and at its highest; #push: how far those take it; and #cause: when, and how slow the edge is.
-	#amperes = 0;
-	#by_own = 0;
-	#by_other = 0;
-	#least_push = 0;
-	#most_push = 0;
-	// What conducts in the group, the nodes that push each other, the pushed one first, with the farads between them, and what keeps each node (#find_links).
+	#answer = {
+		amperes: 0,
+		by_own: 0,
+		by_other: 0,
+		least_push: 0,
+		most_push: 0,
+		to_lo: 0,
+		to_hi: 0,
+		arrival: 0,
+		edge_time: 0
+	};
+	// What conducts in the group, and the nodes that push each other, the pushed one first, with the farads between them (#find_links).
 	#links = [];
 	#pushes = [];
 	#between = [];
-	#kept_by = null;
-	#to_lo = 0;
-	#to_hi = 0;
-	#arrival = 0;
-	#edge_time = 0;
-
 
 	/////////// APIs
 
@@ -396,119 +410,119 @@ class Switches {
 		this.#end = this.#first + nodes;
 		let signals = this.#end;
 		for (const signal of given.reads) signals = Math.max(signals, signal + 1);
-		this.#lo = new Float64Array(signals);
-		this.#hi = new Float64Array(signals);
-		this.#seen_lo = new Float64Array(signals);
-		this.#seen_hi = new Float64Array(signals);
-		this.#was_lo = new Float64Array(signals);
-		this.#was_hi = new Float64Array(signals);
-		this.#value = new Uint8Array(signals);
-		this.#since = new Float64Array(signals);
-		this.#slope = new Float64Array(signals);
-		this.#next_lo = new Float64Array(this.#end);
-		this.#next_hi = new Float64Array(this.#end);
-		this.#due = new Float64Array(this.#end);
-		this.#told = new Uint8Array(this.#end);
-		this.#ends = new Float64Array(this.#end);
-		this.#paid_from = new Float64Array(this.#end);
-		this.#paid_to = new Float64Array(this.#end);
-		this.#paid = new Float64Array(this.#end);
-		this.#paid_since = new Float64Array(this.#end);
-		this.#paid_takes = new Float64Array(this.#end);
-		this.#pushed_at = new Float64Array(this.#end);
-		this.#paid_until = new Float64Array(this.#end);
-		this.#pays = new Uint8Array(this.#end);
-		this.#supplied = new Float64Array(this.#end);
-		this.#loose = new Uint8Array(this.#end);
-		this.#doubted = new Uint8Array(this.#end);
-		this.#base_lo = new Float64Array(this.#end);
-		this.#base_hi = new Float64Array(this.#end);
-		this.#pushed_lo = new Float64Array(this.#end);
-		this.#pushed_hi = new Float64Array(this.#end);
-		this.#prior_lo = new Float64Array(this.#end);
-		this.#prior_hi = new Float64Array(this.#end);
-		this.#prior_round = new Float64Array(this.#end);
-		this.#rested = [new Float64Array(this.#end), new Float64Array(this.#end)];
-		this.#parted = [new Float64Array(this.#end), new Float64Array(this.#end)];
-		this.#parted_in = new Float64Array(this.#end);
-		this.#mirror = new Int32Array(this.#end).fill(-1);
-		this.#mirror_told = new Uint8Array(this.#end);
-		for (const [index, node] of given.mirrors.entries()) this.#mirror[node] = nodes + index;
-		this.#farads = [new Float64Array(this.#end), new Float64Array(this.#end)];
-		this.#floor_lo = new Float64Array(this.#end);
-		this.#floor_hi = new Float64Array(this.#end);
-		this.#ceiling_lo = new Float64Array(this.#end);
-		this.#ceiling_hi = new Float64Array(this.#end);
-		this.#gates = new Float64Array(this.#end);
-		this.#felt = [new Float64Array(this.#end), new Float64Array(this.#end)];
-		this.#low = new Float64Array(this.#end);
-		this.#high = new Float64Array(this.#end);
-		this.#leak = new Float64Array(this.#end);
-		this.#mark = new Float64Array(this.#end);
-		this.#place = new Int32Array(this.#end);
+		this.#of_node.lo = new Float64Array(signals);
+		this.#of_node.hi = new Float64Array(signals);
+		this.#of_node.seen_lo = new Float64Array(signals);
+		this.#of_node.seen_hi = new Float64Array(signals);
+		this.#of_node.was_lo = new Float64Array(signals);
+		this.#of_node.was_hi = new Float64Array(signals);
+		this.#of_node.value = new Uint8Array(signals);
+		this.#of_node.since = new Float64Array(signals);
+		this.#of_node.slope = new Float64Array(signals);
+		this.#of_node.next_lo = new Float64Array(this.#end);
+		this.#of_node.next_hi = new Float64Array(this.#end);
+		this.#of_node.due = new Float64Array(this.#end);
+		this.#of_node.told = new Uint8Array(this.#end);
+		this.#of_node.ends = new Float64Array(this.#end);
+		this.#of_node.paid_from = new Float64Array(this.#end);
+		this.#of_node.paid_to = new Float64Array(this.#end);
+		this.#of_node.paid = new Float64Array(this.#end);
+		this.#of_node.paid_since = new Float64Array(this.#end);
+		this.#of_node.paid_takes = new Float64Array(this.#end);
+		this.#of_node.pushed_at = new Float64Array(this.#end);
+		this.#of_node.paid_until = new Float64Array(this.#end);
+		this.#of_node.pays = new Uint8Array(this.#end);
+		this.#of_node.supplied = new Float64Array(this.#end);
+		this.#of_node.loose = new Uint8Array(this.#end);
+		this.#of_node.doubted = new Uint8Array(this.#end);
+		this.#of_node.base_lo = new Float64Array(this.#end);
+		this.#of_node.base_hi = new Float64Array(this.#end);
+		this.#of_node.pushed_lo = new Float64Array(this.#end);
+		this.#of_node.pushed_hi = new Float64Array(this.#end);
+		this.#of_node.prior_lo = new Float64Array(this.#end);
+		this.#of_node.prior_hi = new Float64Array(this.#end);
+		this.#of_node.prior_round = new Float64Array(this.#end);
+		this.#of_node.rested = [new Float64Array(this.#end), new Float64Array(this.#end)];
+		this.#of_node.parted = [new Float64Array(this.#end), new Float64Array(this.#end)];
+		this.#of_node.parted_in = new Float64Array(this.#end);
+		this.#of_node.mirror = new Int32Array(this.#end).fill(-1);
+		this.#of_node.mirror_told = new Uint8Array(this.#end);
+		for (const [index, node] of given.mirrors.entries()) this.#of_node.mirror[node] = nodes + index;
+		this.#of_node.farads = [new Float64Array(this.#end), new Float64Array(this.#end)];
+		this.#of_node.floor_lo = new Float64Array(this.#end);
+		this.#of_node.floor_hi = new Float64Array(this.#end);
+		this.#of_node.ceiling_lo = new Float64Array(this.#end);
+		this.#of_node.ceiling_hi = new Float64Array(this.#end);
+		this.#of_node.gates = new Float64Array(this.#end);
+		this.#of_node.felt = [new Float64Array(this.#end), new Float64Array(this.#end)];
+		this.#of_node.low = new Float64Array(this.#end);
+		this.#of_node.high = new Float64Array(this.#end);
+		this.#of_node.leak = new Float64Array(this.#end);
+		this.#of_node.mark = new Float64Array(this.#end);
+		this.#of_node.place = new Int32Array(this.#end);
 		this.#list = new Int32Array(nodes);
-		this.#old_lo = new Float64Array(nodes);
-		this.#was_kept = new Uint8Array(nodes);
-		this.#old_hi = new Float64Array(nodes);
-		this.#new_lo = new Float64Array(nodes);
-		this.#new_hi = new Float64Array(nodes);
-		this.#rests_lo = new Float64Array(nodes);
-		this.#rests_hi = new Float64Array(nodes);
-		this.#pulls = new Uint8Array(nodes);
-		this.#driven = new Uint8Array(nodes);
-		this.#way = new Int32Array(nodes);
-		this.#from = new Int32Array(nodes);
-		this.#ohms = new Float64Array(nodes);
-		this.#flow = new Float64Array(nodes);
-		this.#hidden = new Float64Array(nodes);
-		this.#share_of = new Float64Array(nodes);
-		this.#first_on = new Float64Array(nodes);
-		this.#last_on = new Float64Array(nodes);
-		this.#arrivals = new Float64Array(nodes);
-		this.#edge_times = new Float64Array(nodes);
-		this.#triggers = new Int32Array(nodes);
-		this.#takes = new Float64Array(nodes);
-		this.#stack = new Int32Array(nodes);
-		this.#queued = new Uint8Array(nodes);
-		this.#found = new Float64Array(nodes);
-		this.#begin = new Float64Array(nodes);
-		this.#bounds = [new Float64Array(nodes), new Float64Array(nodes), new Float64Array(nodes)];
-		this.#kept_by = new Float64Array(nodes);
+		this.#of_place.old_lo = new Float64Array(nodes);
+		this.#of_place.was_kept = new Uint8Array(nodes);
+		this.#of_place.old_hi = new Float64Array(nodes);
+		this.#of_place.new_lo = new Float64Array(nodes);
+		this.#of_place.new_hi = new Float64Array(nodes);
+		this.#of_place.rests_lo = new Float64Array(nodes);
+		this.#of_place.rests_hi = new Float64Array(nodes);
+		this.#of_place.pulls = new Uint8Array(nodes);
+		this.#of_place.driven = new Uint8Array(nodes);
+		this.#of_place.way = new Int32Array(nodes);
+		this.#of_place.from = new Int32Array(nodes);
+		this.#of_place.ohms = new Float64Array(nodes);
+		this.#of_place.flow = new Float64Array(nodes);
+		this.#of_place.hidden = new Float64Array(nodes);
+		this.#of_place.share_of = new Float64Array(nodes);
+		this.#of_place.first_on = new Float64Array(nodes);
+		this.#of_place.last_on = new Float64Array(nodes);
+		this.#of_place.arrivals = new Float64Array(nodes);
+		this.#of_place.edge_times = new Float64Array(nodes);
+		this.#of_place.triggers = new Int32Array(nodes);
+		this.#of_place.takes = new Float64Array(nodes);
+		this.#of_place.stack = new Int32Array(nodes);
+		this.#of_place.queued = new Uint8Array(nodes);
+		this.#of_place.found = new Float64Array(nodes);
+		this.#of_place.begin = new Float64Array(nodes);
+		this.#of_place.bounds = [new Float64Array(nodes), new Float64Array(nodes), new Float64Array(nodes)];
+		this.#of_place.kept_by = new Float64Array(nodes);
 		this.#lay(signals);
 	}
 
 	// Everything unknown, as before the start, with the transistors' numbers at the supplies as they are now.
 	restart() {
 		this.#prepare();
-		this.#lo.fill(0, this.#first);
-		this.#hi.fill(this.#top, this.#first);
-		this.#seen_lo.set(this.#lo);
-		this.#seen_hi.set(this.#hi);
-		this.#value.fill(Logic.unknown);
-		this.#since.fill(-Infinity);
-		this.#slope.fill(0);
-		this.#next_lo.fill(0);
-		this.#next_hi.fill(this.#top);
-		this.#due.fill(-Infinity);
-		this.#told.fill(Logic.unset);
-		this.#mirror_told.fill(Logic.unset);
-		this.#ends.fill(Infinity);
-		this.#loose.fill(0);
-		for (const list of this.#rested) list.fill(NaN);
+		this.#of_node.lo.fill(0, this.#first);
+		this.#of_node.hi.fill(this.#top, this.#first);
+		this.#of_node.seen_lo.set(this.#of_node.lo);
+		this.#of_node.seen_hi.set(this.#of_node.hi);
+		this.#of_node.value.fill(Logic.unknown);
+		this.#of_node.since.fill(-Infinity);
+		this.#of_node.slope.fill(0);
+		this.#of_node.next_lo.fill(0);
+		this.#of_node.next_hi.fill(this.#top);
+		this.#of_node.due.fill(-Infinity);
+		this.#of_node.told.fill(Logic.unset);
+		this.#of_node.mirror_told.fill(Logic.unset);
+		this.#of_node.ends.fill(Infinity);
+		this.#of_node.loose.fill(0);
+		for (const list of this.#of_node.rested) list.fill(NaN);
 		this.#alarm = Infinity;
-		this.#on_since.fill(-Infinity);
-		this.#off_since.fill(-Infinity);
-		this.#leaps.fill(0);
+		this.#of_edge.on_since.fill(-Infinity);
+		this.#of_edge.off_since.fill(-Infinity);
+		this.#of_edge.leaps.fill(0);
 		this.#touched.length = 0;
 		this.#later.length = 0;
 		this.contested.clear();
 		this.#joules = 0;
-		this.#paid_to.fill(0);
-		this.#pushed_at.fill(0);
-		this.#paid_until.fill(-Infinity);
-		this.#pays.fill(0);
-		this.#flows.clear();
-		this.#supplied.fill(0, this.#first);
+		this.#of_node.paid_to.fill(0);
+		this.#of_node.pushed_at.fill(0);
+		this.#of_node.paid_until.fill(-Infinity);
+		this.#of_node.pays.fill(0);
+		this.#of_node.flows.clear();
+		this.#of_node.supplied.fill(0, this.#first);
 		this.#everything();
 	}
 
@@ -520,14 +534,14 @@ class Switches {
 		let began = false;
 		for (const [place, value] of this.#given.starts || []) {
 			const node = this.#first + place;
-			if (this.#value_of(node, this.#next_lo[node], this.#next_hi[node]) !== Logic.unknown) continue;
+			if (this.#value_of(node, this.#of_node.next_lo[node], this.#of_node.next_hi[node]) !== Logic.unknown) continue;
 			// The rail of a transistor that is on it has the voltage of its 1.
 			let volts = 0;
 			for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1] && value; at++)
-				if (this.#gate[this.#edges[at]] >= 0) volts = Math.max(volts, this.#lo[this.#given.transistors[this.#edges[at]].rail]);
-			for (const list of [this.#lo, this.#hi, this.#next_lo, this.#next_hi]) list[node] = volts;
-			this.#told[node] = value ? Logic.high : Logic.low;
-			this.#tell(place, this.#told[node], -Infinity, 0);
+				if (this.#of_edge.gate[this.#edges[at]] >= 0) volts = Math.max(volts, this.#of_node.lo[this.#given.transistors[this.#edges[at]].rail]);
+			for (const list of [this.#of_node.lo, this.#of_node.hi, this.#of_node.next_lo, this.#of_node.next_hi]) list[node] = volts;
+			this.#of_node.told[node] = value ? Logic.high : Logic.low;
+			this.#tell(place, this.#of_node.told[node], -Infinity, 0);
 			began = true;
 		}
 		return began;
@@ -540,10 +554,10 @@ class Switches {
 
 	// One of the signals it reads has another value: since when, in ticks, and by how slow an edge, 10 % to 90 %, in seconds.
 	touch(signal, value, since, slope) {
-		this.#value[signal] = value;
+		this.#of_node.value[signal] = value;
 		if (signal >= this.#end) {
-			this.#since[signal] = since;
-			this.#slope[signal] = slope;
+			this.#of_node.since[signal] = since;
+			this.#of_node.slope[signal] = slope;
 		}
 		this.#touched.push(signal);
 	}
@@ -553,7 +567,7 @@ class Switches {
 		let moved = false;
 		for (let rail = 0; rail < this.#first; rail++) {
 			const voltage = this.#voltage(rail);
-			if (Math.abs(voltage - this.#lo[rail]) > Switches.#supply_slack * Math.max(voltage, this.#lo[rail])) moved = true;
+			if (Math.abs(voltage - this.#of_node.lo[rail]) > Switches.#supply_slack * Math.max(voltage, this.#of_node.lo[rail])) moved = true;
 		}
 		if (!moved) return false;
 		this.#prepare();
@@ -564,7 +578,7 @@ class Switches {
 	// What its supplies have given by a time, in ticks, in joules (see the header).
 	given(time) {
 		let joules = this.#joules;
-		for (const { watts, from, takes, spent } of this.#flows.values()) joules += watts * Math.max(0, this.#overlapped(time - from, takes) - spent);
+		for (const { watts, from, takes, spent } of this.#of_node.flows.values()) joules += watts * Math.max(0, this.#overlapped(time - from, takes) - spent);
 		return joules;
 	}
 
@@ -589,7 +603,7 @@ class Switches {
 			// A node of a group solved in this round is not solved again.
 			this.#solved = this.#group;
 			for (let index = 0; index < seeds.length; index++) {
-				if (this.#mark[seeds[index]] > this.#solved) continue;
+				if (this.#of_node.mark[seeds[index]] > this.#solved) continue;
 				this.stats.groups++;
 				this.#solve(seeds[index], time);
 				this.#draw(time);
@@ -614,36 +628,36 @@ class Switches {
 	*/
 	strength(output) {
 		const node = this.#given.mirrors[output - this.#given.farads.length];
-		const value = Logic.read(this.#told[node]);
+		const value = Logic.read(this.#of_node.told[node]);
 		const side = value === Logic.high ? 1 : 0;
 		this.#collect(node, this.#now);
 		this.#find_ways(side, true);
-		let [resistance, moving, starting] = [this.#way[0] < 0 ? Infinity : 0, 0, 0];
-		for (let at = this.#way[0] < 0 ? -1 : 0; at >= 0; at = this.#from[at]) {
+		let [resistance, moving, starting] = [this.#of_place.way[0] < 0 ? Infinity : 0, 0, 0];
+		for (let at = this.#of_place.way[0] < 0 ? -1 : 0; at >= 0; at = this.#of_place.from[at]) {
 			const { still, dynamic } = this.#abreast(at, side);
-			const edge = this.#way[at];
+			const edge = this.#of_place.way[at];
 			resistance += 1 / still;
 			moving += 1 / dynamic;
-			starting += (this.#gate[edge] < 0 || this.#state[edge] !== 2 ? 1 : this.#times[2 * this.#pair[edge] + side].starts) / dynamic;
+			starting += (this.#of_edge.gate[edge] < 0 || this.#of_edge.state[edge] !== 2 ? 1 : this.#times[2 * this.#of_edge.pair[edge] + side].starts) / dynamic;
 		}
 		if (resistance === Infinity) {
 			resistance = 0;
 			for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1]; at++) {
 				const edge = this.#edges[at];
-				if (!this.#state[edge]) continue;
-				const { conductances } = this.#gate[edge] < 0 ? { conductances: [this.#strong[edge]] } : this.#cards[edge];
+				if (!this.#of_edge.state[edge]) continue;
+				const { conductances } = this.#of_edge.gate[edge] < 0 ? { conductances: [this.#of_edge.strong[edge]] } : this.#of_edge.cards[edge];
 				resistance = Math.max(resistance, 1 / conductances[conductances.length - 1]);
 			}
 			moving = starting = resistance;
 		}
 		// Where current holds it from one side only, as a channel does at its border, it is let go beyond that.
-		const [below, above] = [this.#rested[0][node], this.#rested[1][node]];
+		const [below, above] = [this.#of_node.rested[0][node], this.#of_node.rested[1][node]];
 		const [lower, upper] = [below === below, above === above];
-		const least = upper && !lower ? above : this.#next_lo[node];
-		const most = lower && !upper ? below : this.#next_hi[node];
+		const least = upper && !lower ? above : this.#of_node.next_lo[node];
+		const most = lower && !upper ? below : this.#of_node.next_hi[node];
 		const { points, levels } = Models.logic;
 		const known = value !== Logic.unknown || (least > this.#top * levels.input_low[1] / points[1] && most < this.#top * levels.input_high[1] / points[1]);
-		return { resistance: resistance, lag: this.#until[side] * starting, most: (side ? this.#level : this.#top - this.#level) / (this.#until[side] * moving), ramp: this.#slope[node] / 0.8, voltage: known ? (least + most) / 2 : this.#level, moves: this.#due[node] > this.#now };
+		return { resistance: resistance, lag: this.#until[side] * starting, most: (side ? this.#level : this.#top - this.#level) / (this.#until[side] * moving), ramp: this.#of_node.slope[node] / 0.8, voltage: known ? (least + most) / 2 : this.#level, moves: this.#of_node.due[node] > this.#now };
 	}
 
 	/*
@@ -655,7 +669,7 @@ class Switches {
 		const holders = [];
 		for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1]; at++) {
 			const edge = this.#edges[at];
-			if (this.#state[edge] !== 2 || !this.#leads(edge, node)) continue;
+			if (this.#of_edge.state[edge] !== 2 || !this.#leads(edge, node)) continue;
 			const holder = this.#driver_of(edge);
 			if (holder) holders.push(holder);
 		}
@@ -669,7 +683,7 @@ class Switches {
 	*/
 	weight(output, voltage) {
 		this.#collect(this.#given.mirrors[output - this.#given.farads.length], this.#now);
-		const [stack, joined] = [this.#stack, this.#queued];
+		const [stack, joined] = [this.#of_place.stack, this.#of_place.queued];
 		joined.fill(0, 0, this.#count);
 		joined[0] = 1;
 		stack[0] = 0;
@@ -677,22 +691,22 @@ class Switches {
 		let farads = 0;
 		while (depth) {
 			const node = this.#list[stack[--depth]];
-			farads += this.#farads[voltage < this.#level ? 0 : 1][node] + this.#gates[node];
+			farads += this.#of_node.farads[voltage < this.#level ? 0 : 1][node] + this.#of_node.gates[node];
 			for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1]; at++) {
 				const edge = this.#edges[at];
-				const other = this.#a[edge] === node ? this.#b[edge] : this.#a[edge];
-				if (!this.#is_node(other) || !this.#loose[other]) continue;
-				const card = this.#gate[edge] < 0 ? null : this.#cards[edge];
-				const inside = this.#mark[other] === this.#group;
-				let along = this.#state[edge] === 2 && this.#passes(edge, voltage);
+				const other = this.#of_edge.a[edge] === node ? this.#of_edge.b[edge] : this.#of_edge.a[edge];
+				if (!this.#is_node(other) || !this.#of_node.loose[other]) continue;
+				const card = this.#of_edge.gate[edge] < 0 ? null : this.#of_edge.cards[edge];
+				const inside = this.#of_node.mark[other] === this.#group;
+				let along = this.#of_edge.state[edge] === 2 && this.#passes(edge, voltage);
 				if (card && !along) {
-					const across = (this.#next_lo[other] + this.#next_hi[other]) / 2 - voltage;
-					along = (card.positive === (this.#b[edge] === node) ? across : -across) > card.diode.least;
+					const across = (this.#of_node.next_lo[other] + this.#of_node.next_hi[other]) / 2 - voltage;
+					along = (card.positive === (this.#of_edge.b[edge] === node) ? across : -across) > card.diode.least;
 				}
 				if (card) farads -= along ? card.joins : card.joins * card.joins / (this.#keeps(other) * Switches.#sharing);
-				if (!along || !inside || joined[this.#place[other]]) continue;
-				joined[this.#place[other]] = 1;
-				stack[depth++] = this.#place[other];
+				if (!along || !inside || joined[this.#of_node.place[other]]) continue;
+				joined[this.#of_node.place[other]] = 1;
+				stack[depth++] = this.#of_node.place[other];
 			}
 		}
 		return Math.max(0, farads);
@@ -716,18 +730,18 @@ class Switches {
 		};
 		for (let at = this.#moves_from[signal]; at < this.#moves_from[signal + 1]; at++) {
 			const edge = this.#moves[at];
-			if (this.#kind[edge] === Switches.#outside) {
-				const node = this.#b[edge];
+			if (this.#of_edge.kind[edge] === Switches.#outside) {
+				const node = this.#of_edge.b[edge];
 				const { points, levels } = Models.logic;
 				reads(this.#top * levels.input_low[1] / points[1]);
 				reads(this.#top * levels.input_high[1] / points[1]);
-				reads(this.#low[node]);
-				reads(this.#high[node]);
-				capacitance += this.#farads[0][node] + this.#gates[node];
+				reads(this.#of_node.low[node]);
+				reads(this.#of_node.high[node]);
+				capacitance += this.#of_node.farads[0][node] + this.#of_node.gates[node];
 			}
-			else if (this.#cards[edge]) {
-				const { positive, threshold, gate } = this.#cards[edge];
-				reads(positive ? this.#lo[this.#given.transistors[edge].rail] - threshold : threshold);
+			else if (this.#of_edge.cards[edge]) {
+				const { positive, threshold, gate } = this.#of_edge.cards[edge];
+				reads(positive ? this.#of_node.lo[this.#given.transistors[edge].rail] - threshold : threshold);
 				capacitance += gate;
 			}
 		}
@@ -740,7 +754,7 @@ class Switches {
 
 	// A signal's voltage at a time in ticks, [least, most].
 	voltage(signal, time) {
-		return signal < this.#end && this.#due[signal] <= time ? [this.#next_lo[signal], this.#next_hi[signal]] : [this.#lo[signal], this.#hi[signal]];
+		return signal < this.#end && this.#of_node.due[signal] <= time ? [this.#of_node.next_lo[signal], this.#of_node.next_hi[signal]] : [this.#of_node.lo[signal], this.#of_node.hi[signal]];
 	}
 
 
@@ -761,54 +775,54 @@ class Switches {
 	#lay(signals) {
 		const { transistors, resistors, outside } = this.#given;
 		const count = transistors.length + resistors.length + outside.length;
-		this.#kind = new Uint8Array(count);
-		this.#a = new Int32Array(count);
-		this.#b = new Int32Array(count);
-		this.#gate = new Int32Array(count).fill(-1);
-		this.#pair = new Int32Array(count).fill(-1);
-		this.#edge_round = new Float64Array(count);
-		this.#turned = new Int8Array(count);
-		this.#state = new Uint8Array(count);
-		this.#leaps = new Uint8Array(count);
-		this.#steady = new Uint8Array(count);
-		this.#gate_lo = new Float64Array(count);
-		this.#gate_hi = new Float64Array(count);
-		this.#gate_was = [new Float64Array(2 * count), new Float64Array(2 * count)];
-		this.#other_was = [new Float64Array(2 * count), new Float64Array(2 * count)];
-		this.#on_since = new Float64Array(count);
-		this.#on_slope = new Float64Array(count);
-		this.#off_since = new Float64Array(count);
-		this.#off_slope = new Float64Array(count);
-		this.#strong = new Float64Array(count);
-		this.#weak = new Float64Array(count);
+		this.#of_edge.kind = new Uint8Array(count);
+		this.#of_edge.a = new Int32Array(count);
+		this.#of_edge.b = new Int32Array(count);
+		this.#of_edge.gate = new Int32Array(count).fill(-1);
+		this.#of_edge.pair = new Int32Array(count).fill(-1);
+		this.#of_edge.edge_round = new Float64Array(count);
+		this.#of_edge.turned = new Int8Array(count);
+		this.#of_edge.state = new Uint8Array(count);
+		this.#of_edge.leaps = new Uint8Array(count);
+		this.#of_edge.steady = new Uint8Array(count);
+		this.#of_edge.gate_lo = new Float64Array(count);
+		this.#of_edge.gate_hi = new Float64Array(count);
+		this.#of_edge.gate_was = [new Float64Array(2 * count), new Float64Array(2 * count)];
+		this.#of_edge.other_was = [new Float64Array(2 * count), new Float64Array(2 * count)];
+		this.#of_edge.on_since = new Float64Array(count);
+		this.#of_edge.on_slope = new Float64Array(count);
+		this.#of_edge.off_since = new Float64Array(count);
+		this.#of_edge.off_slope = new Float64Array(count);
+		this.#of_edge.strong = new Float64Array(count);
+		this.#of_edge.weak = new Float64Array(count);
 		let edge = 0;
 		for (const { card, gate, drain, source } of transistors) {
-			this.#kind[edge] = Models.mosfets[card].channel === "PMOS" ? Switches.#p_channel : Switches.#n_channel;
-			this.#a[edge] = drain;
-			this.#b[edge] = source;
-			this.#gate[edge++] = gate;
+			this.#of_edge.kind[edge] = Models.mosfets[card].channel === "PMOS" ? Switches.#p_channel : Switches.#n_channel;
+			this.#of_edge.a[edge] = drain;
+			this.#of_edge.b[edge] = source;
+			this.#of_edge.gate[edge++] = gate;
 		}
 		for (const { a, b, resistance } of resistors) {
-			this.#kind[edge] = Switches.#resistor;
-			this.#a[edge] = a;
-			this.#b[edge] = b;
-			this.#state[edge] = 2;
-			this.#strong[edge++] = 1 / resistance;
+			this.#of_edge.kind[edge] = Switches.#resistor;
+			this.#of_edge.a[edge] = a;
+			this.#of_edge.b[edge] = b;
+			this.#of_edge.state[edge] = 2;
+			this.#of_edge.strong[edge++] = 1 / resistance;
 		}
 		for (const { input, node, resistance, weak } of outside) {
-			this.#kind[edge] = Switches.#outside;
-			this.#a[edge] = input;
-			this.#b[edge] = node;
-			this.#strong[edge] = 1 / resistance;
-			this.#weak[edge++] = 1 / weak;
+			this.#of_edge.kind[edge] = Switches.#outside;
+			this.#of_edge.a[edge] = input;
+			this.#of_edge.b[edge] = node;
+			this.#of_edge.strong[edge] = 1 / resistance;
+			this.#of_edge.weak[edge++] = 1 / weak;
 		}
 		const ends = [];
 		const movers = [];
 		for (let index = 0; index < count; index++) {
-			for (const signal of [this.#a[index], this.#b[index]])
+			for (const signal of [this.#of_edge.a[index], this.#of_edge.b[index]])
 				if (this.#is_node(signal)) ends.push([signal, index]);
-			if (this.#gate[index] >= 0) movers.push([this.#gate[index], index]);
-			else if (this.#kind[index] === Switches.#outside) movers.push([this.#a[index], index]);
+			if (this.#of_edge.gate[index] >= 0) movers.push([this.#of_edge.gate[index], index]);
+			else if (this.#of_edge.kind[index] === Switches.#outside) movers.push([this.#of_edge.a[index], index]);
 		}
 		// Pairs of a signal and an edge as one list of edges, and where each signal's begin in it.
 		const sorted = (pairs, size) => {
@@ -833,13 +847,13 @@ class Switches {
 		const { transistors, farads, borders, temperature } = this.#given;
 		this.#top = 0;
 		for (let rail = 0; rail < this.#first; rail++) {
-			this.#lo[rail] = this.#voltage(rail);
-			this.#hi[rail] = this.#lo[rail];
-			this.#supplied[rail] = this.#lo[rail];
-			this.#top = Math.max(this.#top, this.#lo[rail]);
+			this.#of_node.lo[rail] = this.#voltage(rail);
+			this.#of_node.hi[rail] = this.#of_node.lo[rail];
+			this.#of_node.supplied[rail] = this.#of_node.lo[rail];
+			this.#top = Math.max(this.#top, this.#of_node.lo[rail]);
 		}
 		this.#pairs = [];
-		this.#cards = [];
+		this.#of_edge.cards = [];
 		const places = new Map();
 		const partners = new Map();
 		for (const { card, rail } of transistors) {
@@ -847,38 +861,38 @@ class Switches {
 			if (SwitchTiming.partners[partner] !== undefined && !partners.has(rail + ' ' + partner)) partners.set(rail + ' ' + partner, card);
 		}
 		for (const [edge, { card, rail }] of transistors.entries()) {
-			const positive = this.#kind[edge] === Switches.#p_channel;
+			const positive = this.#of_edge.kind[edge] === Switches.#p_channel;
 			const other = positive && partners.get(rail + ' ' + card) || SwitchTiming.partners[card];
 			const key = card + ' ' + rail;
 			if (!places.has(key)) {
 				// On a rail without a voltage, as on the highest one: its gate then says whether it is on.
-				const supply = this.#lo[rail] || this.#top;
+				const supply = this.#of_node.lo[rail] || this.#top;
 				const pair = supply > 0 ? positive ? SwitchTiming.card(other, card, supply, temperature) : SwitchTiming.card(card, other, supply, temperature) : null;
 				places.set(key, pair ? this.#pairs.length : -1);
 				if (pair) this.#pairs.push(pair);
 			}
-			this.#pair[edge] = places.get(key);
-			const pair = this.#pair[edge] < 0 ? null : this.#pairs[this.#pair[edge]];
-			this.#cards.push(pair ? positive ? pair.p : pair.n : null);
+			this.#of_edge.pair[edge] = places.get(key);
+			const pair = this.#of_edge.pair[edge] < 0 ? null : this.#pairs[this.#of_edge.pair[edge]];
+			this.#of_edge.cards.push(pair ? positive ? pair.p : pair.n : null);
 		}
 		const [volts, level] = this.#pairs.length ? [this.#pairs[0].supply, this.#pairs[0].level] : [2, 1];
 		this.#level = this.#top * level / volts;
 		this.#until = [Math.log(volts / level), Math.log(volts / (volts - level))];
 		// From the switching point until 80 % of the way left, as a ramp's time from 10 % to 90 % (GateTiming.js).
 		this.#spans = [Math.log(5) * volts / level, Math.log(5) * volts / (volts - level)];
-		const [below, above] = this.#farads;
-		this.#gates.fill(0);
-		this.#leak.fill(0);
-		this.#low.fill(Infinity);
-		this.#high.fill(-Infinity);
+		const [below, above] = this.#of_node.farads;
+		this.#of_node.gates.fill(0);
+		this.#of_node.leak.fill(0);
+		this.#of_node.low.fill(Infinity);
+		this.#of_node.high.fill(-Infinity);
 		let beyond = 0;
 		for (const { n, p } of this.#pairs) beyond = Math.max(beyond, n.threshold, p.threshold);
 		this.#bottom = -beyond;
 		this.#ceiling = this.#top + beyond;
-		this.#floor_lo.fill(this.#bottom);
-		this.#floor_hi.fill(this.#bottom);
-		this.#ceiling_lo.fill(this.#ceiling);
-		this.#ceiling_hi.fill(this.#ceiling);
+		this.#of_node.floor_lo.fill(this.#bottom);
+		this.#of_node.floor_hi.fill(this.#bottom);
+		this.#of_node.ceiling_lo.fill(this.#ceiling);
+		this.#of_node.ceiling_hi.fill(this.#ceiling);
 		for (let node = this.#first; node < this.#end; node++) {
 			below[node] = farads[node - this.#first];
 			above[node] = farads[node - this.#first];
@@ -886,43 +900,43 @@ class Switches {
 		// A transistor that no voltage between the rails turns on, as a P-channel on a supply below its threshold, reads them all alike.
 		const reads = (node, voltage) => {
 			if (voltage <= 0 || voltage >= this.#top) return;
-			this.#low[node] = Math.min(this.#low[node], voltage);
-			this.#high[node] = Math.max(this.#high[node], voltage);
+			this.#of_node.low[node] = Math.min(this.#of_node.low[node], voltage);
+			this.#of_node.high[node] = Math.max(this.#of_node.high[node], voltage);
 		};
 		for (const [edge, { rail, gate, drain, source }] of transistors.entries()) {
-			const card = this.#cards[edge];
+			const card = this.#of_edge.cards[edge];
 			if (!card) continue;
 			for (const [end, weights] of [[drain, card.drain], [source, card.source]]) {
 				if (!this.#is_node(end)) continue;
 				below[end] += weights[0];
 				above[end] += weights[1];
-				this.#leak[end] += card.leak;
+				this.#of_node.leak[end] += card.leak;
 			}
 			// A body diode to a rail that it can only pass current beyond.
-			this.#steady[edge] = card.positive ? source < this.#first && this.#lo[source] === this.#top ? 1 : 0 : source === 0 ? 1 : 0;
-			if (this.#steady[edge] && this.#is_node(drain)) {
+			this.#of_edge.steady[edge] = card.positive ? source < this.#first && this.#of_node.lo[source] === this.#top ? 1 : 0 : source === 0 ? 1 : 0;
+			if (this.#of_edge.steady[edge] && this.#is_node(drain)) {
 				const { least, most } = card.diode;
 				if (card.positive) {
-					this.#ceiling_lo[drain] = Math.min(this.#ceiling_lo[drain], this.#top + least);
-					this.#ceiling_hi[drain] = Math.min(this.#ceiling_hi[drain], this.#top + most);
+					this.#of_node.ceiling_lo[drain] = Math.min(this.#of_node.ceiling_lo[drain], this.#top + least);
+					this.#of_node.ceiling_hi[drain] = Math.min(this.#of_node.ceiling_hi[drain], this.#top + most);
 				}
 				else {
-					this.#floor_lo[drain] = Math.max(this.#floor_lo[drain], -most);
-					this.#floor_hi[drain] = Math.max(this.#floor_hi[drain], -least);
+					this.#of_node.floor_lo[drain] = Math.max(this.#of_node.floor_lo[drain], -most);
+					this.#of_node.floor_hi[drain] = Math.max(this.#of_node.floor_hi[drain], -least);
 				}
 			}
 			if (!this.#is_node(gate)) continue;
-			this.#gates[gate] += card.gate;
-			reads(gate, card.positive ? this.#lo[rail] - card.threshold : card.threshold);
+			this.#of_node.gates[gate] += card.gate;
+			reads(gate, card.positive ? this.#of_node.lo[rail] - card.threshold : card.threshold);
 		}
 		for (const [index, border] of borders.entries())
 			for (const part of border || []) reads(this.#first + index, part * this.#top);
 		for (let node = this.#first; node < this.#end; node++)
-			if (this.#low[node] === Infinity) reads(node, this.#level);
+			if (this.#of_node.low[node] === Infinity) reads(node, this.#level);
 		// Without any supply nothing here has a value.
 		if (!this.#pairs.length) {
-			this.#low.fill(-Infinity);
-			this.#high.fill(Infinity);
+			this.#of_node.low.fill(-Infinity);
+			this.#of_node.high.fill(Infinity);
 		}
 		this.#time_nodes();
 	}
@@ -935,7 +949,7 @@ class Switches {
 		resistance says, since its gate is still on its way.
 	*/
 	#time_nodes() {
-		const [below, above] = this.#farads;
+		const [below, above] = this.#of_node.farads;
 		this.#times = [];
 		for (const [place, pair] of this.#pairs.entries()) {
 			for (const [side, table, weighs, weight, own] of [[0, pair.falls, pair.weighs.fall, above, pair.own[1]], [1, pair.rises, pair.weighs.rise, below, pair.own[0]]]) {
@@ -957,9 +971,9 @@ class Switches {
 				const known = new Map();
 				for (let node = this.#first; node < this.#end; node++) {
 					// The gates on it as so many of this pair's, whatever they are: they weigh alike for each farad.
-					const copies = this.#gates[node] / (pair.n.gate + pair.p.gate);
+					const copies = this.#of_node.gates[node] / (pair.n.gate + pair.p.gate);
 					const farads = weight[node] - own;
-					if (!place) this.#felt[side][node] = copies * usual;
+					if (!place) this.#of_node.felt[side][node] = copies * usual;
 					times.farads[node] = farads + copies * usual;
 					const key = farads.toPrecision(4) + ' ' + copies.toPrecision(4);
 					if (!known.has(key)) known.set(key, GateTiming.resolve(table, "slope", { weigh: (slope) => {
@@ -980,13 +994,13 @@ class Switches {
 
 	// Every edge as its gate or driver has it now, and every node to be solved.
 	#everything() {
-		for (let signal = 0; signal < this.#lo.length; signal++) {
+		for (let signal = 0; signal < this.#of_node.lo.length; signal++) {
 			if (signal >= this.#end) this.#read(signal);
 			else if (signal >= this.#first) continue;
-			this.#seen_lo[signal] = this.#lo[signal];
-			this.#seen_hi[signal] = this.#hi[signal];
+			this.#of_node.seen_lo[signal] = this.#of_node.lo[signal];
+			this.#of_node.seen_hi[signal] = this.#of_node.hi[signal];
 		}
-		for (let edge = 0; edge < this.#kind.length; edge++) this.#conduct(edge);
+		for (let edge = 0; edge < this.#of_edge.kind.length; edge++) this.#conduct(edge);
 		this.#seeds.length = 0;
 		for (let node = this.#first; node < this.#end; node++) this.#seeds.push(node);
 	}
@@ -995,98 +1009,98 @@ class Switches {
 
 	// A node that was on its way is there, and the gates on it.
 	#arrive(node, time) {
-		if (this.#due[node] > time) return;
-		this.#lo[node] = this.#next_lo[node];
-		this.#hi[node] = this.#next_hi[node];
-		const to = this.#paid_to[node];
-		if (!this.#settling && to !== this.#pushed_at[node]) this.#joules += this.#gated(node, this.#pushed_at[node], to);
-		this.#pushed_at[node] = to;
+		if (this.#of_node.due[node] > time) return;
+		this.#of_node.lo[node] = this.#of_node.next_lo[node];
+		this.#of_node.hi[node] = this.#of_node.next_hi[node];
+		const to = this.#of_node.paid_to[node];
+		if (!this.#settling && to !== this.#of_node.pushed_at[node]) this.#joules += this.#gated(node, this.#of_node.pushed_at[node], to);
+		this.#of_node.pushed_at[node] = to;
 	}
 
 	// The voltage of an outside value, on the rail whose voltage its 1 has.
 	#read(signal) {
-		const read = Logic.read(this.#value[signal]);
-		const top = this.#lo[this.#given.highs[signal - this.#end]];
-		this.#lo[signal] = read === Logic.high ? top : 0;
-		this.#hi[signal] = read === Logic.low ? 0 : top;
+		const read = Logic.read(this.#of_node.value[signal]);
+		const top = this.#of_node.lo[this.#given.highs[signal - this.#end]];
+		this.#of_node.lo[signal] = read === Logic.high ? top : 0;
+		this.#of_node.hi[signal] = read === Logic.low ? 0 : top;
 	}
 
 	// A signal changed: the edges it moves, and the nodes at them to be solved. widens: its voltage did not settle, so they see all it has had.
 	#moved(signal, time, widens) {
 		if (signal >= this.#end) {
-			const last = (this.#lo[signal] + this.#hi[signal]) / 2;
+			const last = (this.#of_node.lo[signal] + this.#of_node.hi[signal]) / 2;
 			this.#read(signal);
-			if (!this.#settling) this.#joules += this.#gated(signal, last, (this.#lo[signal] + this.#hi[signal]) / 2);
+			if (!this.#settling) this.#joules += this.#gated(signal, last, (this.#of_node.lo[signal] + this.#of_node.hi[signal]) / 2);
 		}
 		else this.#arrive(signal, time);
-		const [was_lo, was_hi] = [this.#seen_lo[signal], this.#seen_hi[signal]];
-		this.#was_lo[signal] = was_lo;
-		this.#was_hi[signal] = was_hi;
-		this.#seen_lo[signal] = widens ? Math.min(was_lo, this.#lo[signal]) : this.#lo[signal];
-		this.#seen_hi[signal] = widens ? Math.max(was_hi, this.#hi[signal]) : this.#hi[signal];
-		const same = was_lo === this.#seen_lo[signal] && was_hi === this.#seen_hi[signal];
+		const [was_lo, was_hi] = [this.#of_node.seen_lo[signal], this.#of_node.seen_hi[signal]];
+		this.#of_node.was_lo[signal] = was_lo;
+		this.#of_node.was_hi[signal] = was_hi;
+		this.#of_node.seen_lo[signal] = widens ? Math.min(was_lo, this.#of_node.lo[signal]) : this.#of_node.lo[signal];
+		this.#of_node.seen_hi[signal] = widens ? Math.max(was_hi, this.#of_node.hi[signal]) : this.#of_node.hi[signal];
+		const same = was_lo === this.#of_node.seen_lo[signal] && was_hi === this.#of_node.seen_hi[signal];
 		const end = this.#moves_from[signal + 1];
 		for (let at = this.#moves_from[signal]; at < end; at++) {
 			const edge = this.#moves[at];
-			const outside = this.#kind[edge] === Switches.#outside;
+			const outside = this.#of_edge.kind[edge] === Switches.#outside;
 			if (same && !outside) continue;
-			const before = this.#state[edge];
+			const before = this.#of_edge.state[edge];
 			this.#conduct(edge);
-			const after = this.#state[edge];
+			const after = this.#of_edge.state[edge];
 			// A driver outside counts from its last change, a transistor from when it went on or off.
-			this.#turned[edge] = outside ? after ? 1 : -1 : Math.sign(after - before);
-			if (this.#turned[edge] > 0) {
-				this.#on_since[edge] = this.#since[signal];
-				this.#on_slope[edge] = this.#slope[signal];
+			this.#of_edge.turned[edge] = outside ? after ? 1 : -1 : Math.sign(after - before);
+			if (this.#of_edge.turned[edge] > 0) {
+				this.#of_edge.on_since[edge] = this.#of_node.since[signal];
+				this.#of_edge.on_slope[edge] = this.#of_node.slope[signal];
 			}
-			else if (this.#turned[edge] < 0) {
-				this.#off_since[edge] = this.#since[signal];
-				this.#off_slope[edge] = this.#slope[signal];
+			else if (this.#of_edge.turned[edge] < 0) {
+				this.#of_edge.off_since[edge] = this.#of_node.since[signal];
+				this.#of_edge.off_slope[edge] = this.#of_node.slope[signal];
 			}
-			this.#edge_round[edge] = this.#round;
+			this.#of_edge.edge_round[edge] = this.#round;
 			if (!outside && before === after && this.#idle(edge, time)) continue;
-			if (this.#is_node(this.#a[edge])) this.#seeds.push(this.#a[edge]);
-			if (this.#is_node(this.#b[edge])) this.#seeds.push(this.#b[edge]);
+			if (this.#is_node(this.#of_edge.a[edge])) this.#seeds.push(this.#of_edge.a[edge]);
+			if (this.#is_node(this.#of_edge.b[edge])) this.#seeds.push(this.#of_edge.b[edge]);
 		}
 	}
 
 	// Whether another voltage at a gate, with the same state of the channel, changes nothing at its ends: they are at rest and current holds them, and the channel is off, or on between two that have one voltage, which it passes.
 	#idle(edge, time) {
-		if (this.#state[edge] === 1 || this.#leaps[edge]) return false;
-		const [a, b] = [this.#a[edge], this.#b[edge]];
+		if (this.#of_edge.state[edge] === 1 || this.#of_edge.leaps[edge]) return false;
+		const [a, b] = [this.#of_edge.a[edge], this.#of_edge.b[edge]];
 		for (const end of [a, b])
-			if (this.#is_node(end) && (this.#loose[end] || this.#due[end] > time)) return false;
-		if (!this.#state[edge]) return true;
-		const volts = this.#is_node(a) ? this.#next_lo[a] : this.#lo[a];
+			if (this.#is_node(end) && (this.#of_node.loose[end] || this.#of_node.due[end] > time)) return false;
+		if (!this.#of_edge.state[edge]) return true;
+		const volts = this.#is_node(a) ? this.#of_node.next_lo[a] : this.#of_node.lo[a];
 		for (const end of [a, b])
-			if (this.#is_node(end) ? this.#next_lo[end] !== volts || this.#next_hi[end] !== volts : this.#lo[end] !== volts) return false;
+			if (this.#is_node(end) ? this.#of_node.next_lo[end] !== volts || this.#of_node.next_hi[end] !== volts : this.#of_node.lo[end] !== volts) return false;
 		return this.#passes(edge, volts);
 	}
 
 	// Whether an edge conducts, from its gate's voltage or its driver's value.
 	#conduct(edge) {
-		const kind = this.#kind[edge];
+		const kind = this.#of_edge.kind[edge];
 		if (kind === Switches.#resistor) return;
 		if (kind === Switches.#outside) {
-			this.#state[edge] = this.#value[this.#a[edge]] === Logic.open ? 0 : 2;
+			this.#of_edge.state[edge] = this.#of_node.value[this.#of_edge.a[edge]] === Logic.open ? 0 : 2;
 			return;
 		}
-		const gate = this.#gate[edge];
-		const card = this.#cards[edge];
-		let [lo, hi] = [this.#seen_lo[gate], this.#seen_hi[gate]];
+		const gate = this.#of_edge.gate[edge];
+		const card = this.#of_edge.cards[edge];
+		let [lo, hi] = [this.#of_node.seen_lo[gate], this.#of_node.seen_hi[gate]];
 		// Known but for some millivolts is known.
 		if (hi - lo < Switches.#supply_slack * this.#top) lo = hi = (lo + hi) / 2;
-		this.#gate_lo[edge] = lo;
-		this.#gate_hi[edge] = hi;
+		this.#of_edge.gate_lo[edge] = lo;
+		this.#of_edge.gate_hi[edge] = hi;
 		if (!card) {
-			this.#state[edge] = 0;
+			this.#of_edge.state[edge] = 0;
 			return;
 		}
 		// How far its gate can be from its source, at least and at most, with the source on its rail.
-		const supply = kind === Switches.#p_channel ? this.#lo[this.#given.transistors[edge].rail] : 0;
-		const least = kind === Switches.#p_channel ? supply - this.#gate_hi[edge] : this.#gate_lo[edge];
-		const most = kind === Switches.#p_channel ? supply - this.#gate_lo[edge] : this.#gate_hi[edge];
-		this.#state[edge] = least > card.threshold ? 2 : most > card.threshold ? 1 : 0;
+		const supply = kind === Switches.#p_channel ? this.#of_node.lo[this.#given.transistors[edge].rail] : 0;
+		const least = kind === Switches.#p_channel ? supply - this.#of_edge.gate_hi[edge] : this.#of_edge.gate_lo[edge];
+		const most = kind === Switches.#p_channel ? supply - this.#of_edge.gate_lo[edge] : this.#of_edge.gate_hi[edge];
+		this.#of_edge.state[edge] = least > card.threshold ? 2 : most > card.threshold ? 1 : 0;
 	}
 
 	// ---- a group's steady state ----
@@ -1097,7 +1111,7 @@ class Switches {
 		this.#solution++;
 		do {
 			this.#collect(seed, time);
-			this.#pulls.fill(0, 0, this.#count);
+			this.#of_place.pulls.fill(0, 0, this.#count);
 			this.#reached = this.#railed && this.#certain && this.#least === this.#most;
 			if (this.#reached && this.#reach(this.#least) === this.#count) continue;
 			this.#recall();
@@ -1112,8 +1126,8 @@ class Switches {
 	#narrow() {
 		for (let place = 0; place < this.#count; place++) {
 			const node = this.#list[place];
-			this.#new_lo[place] = Math.min(this.#next_hi[node], Math.max(this.#next_lo[node], this.#new_lo[place]));
-			this.#new_hi[place] = Math.max(this.#new_lo[place], Math.min(this.#next_hi[node], this.#new_hi[place]));
+			this.#of_place.new_lo[place] = Math.min(this.#of_node.next_hi[node], Math.max(this.#of_node.next_lo[node], this.#of_place.new_lo[place]));
+			this.#of_place.new_hi[place] = Math.max(this.#of_place.new_lo[place], Math.min(this.#of_node.next_hi[node], this.#of_place.new_hi[place]));
 		}
 	}
 
@@ -1123,8 +1137,8 @@ class Switches {
 		const group = ++this.#group;
 		this.#count = 1;
 		list[0] = seed;
-		this.#mark[seed] = group;
-		this.#place[seed] = 0;
+		this.#of_node.mark[seed] = group;
+		this.#of_node.place[seed] = 0;
 		this.#railed = false;
 		this.#certain = true;
 		this.#exact = true;
@@ -1138,21 +1152,21 @@ class Switches {
 			const until = this.#edges_from[node + 1];
 			for (let at = this.#edges_from[node]; at < until; at++) {
 				const edge = this.#edges[at];
-				const state = this.#state[edge];
-				if (this.#edge_round[edge] === this.#round && this.#turned[edge]) cut = true;
-				if (!state && !this.#leaps[edge]) continue;
-				if (state !== 2 || this.#leaps[edge]) this.#certain = false;
-				if (this.#gate_lo[edge] !== this.#gate_hi[edge]) this.#exact = false;
-				const other = this.#a[edge] === node ? this.#b[edge] : this.#a[edge];
+				const state = this.#of_edge.state[edge];
+				if (this.#of_edge.edge_round[edge] === this.#round && this.#of_edge.turned[edge]) cut = true;
+				if (!state && !this.#of_edge.leaps[edge]) continue;
+				if (state !== 2 || this.#of_edge.leaps[edge]) this.#certain = false;
+				if (this.#of_edge.gate_lo[edge] !== this.#of_edge.gate_hi[edge]) this.#exact = false;
+				const other = this.#of_edge.a[edge] === node ? this.#of_edge.b[edge] : this.#of_edge.a[edge];
 				if (other < first || other >= end) {
 					this.#railed = true;
-					if (this.#lo[other] !== this.#hi[other]) this.#sharp = false;
-					if (this.#lo[other] < this.#least) this.#least = this.#lo[other];
-					if (this.#hi[other] > this.#most) this.#most = this.#hi[other];
+					if (this.#of_node.lo[other] !== this.#of_node.hi[other]) this.#sharp = false;
+					if (this.#of_node.lo[other] < this.#least) this.#least = this.#of_node.lo[other];
+					if (this.#of_node.hi[other] > this.#most) this.#most = this.#of_node.hi[other];
 				}
-				else if (this.#mark[other] !== group) {
-					this.#mark[other] = group;
-					this.#place[other] = this.#count;
+				else if (this.#of_node.mark[other] !== group) {
+					this.#of_node.mark[other] = group;
+					this.#of_node.place[other] = this.#count;
 					list[this.#count++] = other;
 				}
 			}
@@ -1160,25 +1174,25 @@ class Switches {
 		// Such a node is anywhere between. If the group is only solved again it counts as there, as what it takes from the others was taken when it set out.
 		for (let place = 0; place < this.#count; place++) {
 			const node = list[place];
-			const moving = this.#due[node] > time;
+			const moving = this.#of_node.due[node] > time;
 			if (!moving) {
-				this.#lo[node] = this.#next_lo[node];
-				this.#hi[node] = this.#next_hi[node];
+				this.#of_node.lo[node] = this.#of_node.next_lo[node];
+				this.#of_node.hi[node] = this.#of_node.next_hi[node];
 			}
-			this.#was_kept[place] = this.#loose[node] && !this.#doubted[node] ? 1 : 0;
-			this.#old_lo[place] = moving && cut ? Math.min(this.#lo[node], this.#next_lo[node]) : this.#next_lo[node];
-			this.#old_hi[place] = moving && cut ? Math.max(this.#hi[node], this.#next_hi[node]) : this.#next_hi[node];
+			this.#of_place.was_kept[place] = this.#of_node.loose[node] && !this.#of_node.doubted[node] ? 1 : 0;
+			this.#of_place.old_lo[place] = moving && cut ? Math.min(this.#of_node.lo[node], this.#of_node.next_lo[node]) : this.#of_node.next_lo[node];
+			this.#of_place.old_hi[place] = moving && cut ? Math.max(this.#of_node.hi[node], this.#of_node.next_hi[node]) : this.#of_node.next_hi[node];
 		}
 	}
 
 	// The voltage that a transistor's channel passes no further than, at the least that its gate may give it: an N-channel's nodes rise to it, a P-channel's fall to it.
 	#border(edge) {
-		const { threshold } = this.#cards[edge];
-		return this.#kind[edge] === Switches.#n_channel ? this.#gate_lo[edge] - threshold : this.#gate_hi[edge] + threshold;
+		const { threshold } = this.#of_edge.cards[edge];
+		return this.#of_edge.kind[edge] === Switches.#n_channel ? this.#of_edge.gate_lo[edge] - threshold : this.#of_edge.gate_hi[edge] + threshold;
 	}
 
 	#passes(edge, voltage) {
-		const kind = this.#kind[edge];
+		const kind = this.#of_edge.kind[edge];
 		return kind === Switches.#n_channel ? voltage < this.#border(edge) : kind === Switches.#p_channel ? voltage > this.#border(edge) : true;
 	}
 
@@ -1188,15 +1202,15 @@ class Switches {
 	*/
 	#reach(rail) {
 		const [first, end, count] = [this.#first, this.#end, this.#count];
-		const [list, driven, stack] = [this.#list, this.#driven, this.#stack];
+		const [list, driven, stack] = [this.#list, this.#of_place.driven, this.#of_place.stack];
 		let depth = 0;
 		for (let place = 0; place < count; place++) {
 			const node = list[place];
 			driven[place] = 0;
 			for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1]; at++) {
 				const edge = this.#edges[at];
-				if (!this.#state[edge]) continue;
-				const other = this.#a[edge] === node ? this.#b[edge] : this.#a[edge];
+				if (!this.#of_edge.state[edge]) continue;
+				const other = this.#of_edge.a[edge] === node ? this.#of_edge.b[edge] : this.#of_edge.a[edge];
 				if ((other >= first && other < end) || !this.#passes(edge, rail)) continue;
 				driven[place] = 1;
 				stack[depth++] = place;
@@ -1207,15 +1221,15 @@ class Switches {
 		while (depth) {
 			const place = stack[--depth];
 			const node = list[place];
-			this.#new_lo[place] = rail;
-			this.#new_hi[place] = rail;
+			this.#of_place.new_lo[place] = rail;
+			this.#of_place.new_hi[place] = rail;
 			for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1]; at++) {
 				const edge = this.#edges[at];
-				if (!this.#state[edge]) continue;
-				const other = this.#a[edge] === node ? this.#b[edge] : this.#a[edge];
-				if (other < first || other >= end || driven[this.#place[other]] || !this.#passes(edge, rail)) continue;
-				driven[this.#place[other]] = 1;
-				stack[depth++] = this.#place[other];
+				if (!this.#of_edge.state[edge]) continue;
+				const other = this.#of_edge.a[edge] === node ? this.#of_edge.b[edge] : this.#of_edge.a[edge];
+				if (other < first || other >= end || driven[this.#of_node.place[other]] || !this.#passes(edge, rail)) continue;
+				driven[this.#of_node.place[other]] = 1;
+				stack[depth++] = this.#of_node.place[other];
 				reached++;
 			}
 		}
@@ -1227,22 +1241,22 @@ class Switches {
 		is beyond that. The edges of those nodes push it on, and nothing takes that back. Returns whether this says it all.
 	*/
 	#rest() {
-		const driven = this.#driven;
+		const driven = this.#of_place.driven;
 		for (let place = 0; place < this.#count; place++) {
 			if (driven[place] === 1) continue;
 			const node = this.#list[place];
-			if (this.#mirror[node] >= 0) return false;
-			const [lo, hi] = [this.#old_lo[place], this.#old_hi[place]];
+			if (this.#of_node.mirror[node] >= 0) return false;
+			const [lo, hi] = [this.#of_place.old_lo[place], this.#of_place.old_hi[place]];
 			let held = true;
 			let up = false;
 			let border = 0;
 			for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1]; at++) {
 				const edge = this.#edges[at];
-				if (!this.#state[edge]) continue;
-				const other = this.#a[edge] === node ? this.#b[edge] : this.#a[edge];
-				if (this.#is_node(other) && driven[this.#place[other]] !== 1) return false;
+				if (!this.#of_edge.state[edge]) continue;
+				const other = this.#of_edge.a[edge] === node ? this.#of_edge.b[edge] : this.#of_edge.a[edge];
+				if (this.#is_node(other) && driven[this.#of_node.place[other]] !== 1) return false;
 				const found = this.#border(edge);
-				const rises = this.#kind[edge] === Switches.#n_channel;
+				const rises = this.#of_edge.kind[edge] === Switches.#n_channel;
 				if (rises ? lo >= found : hi <= found) continue;
 				if ((rises ? hi > found : lo < found) || (!held && (border !== found || up !== rises))) return false;
 				held = false;
@@ -1251,8 +1265,8 @@ class Switches {
 			}
 			this.#shift(place);
 			this.#push(node, held ? lo : border, held ? hi : border);
-			this.#new_lo[place] = held ? this.#to_lo : up ? border : Math.min(border, this.#to_lo);
-			this.#new_hi[place] = held ? this.#to_hi : up ? Math.max(border, this.#to_hi) : border;
+			this.#of_place.new_lo[place] = held ? this.#answer.to_lo : up ? border : Math.min(border, this.#answer.to_lo);
+			this.#of_place.new_hi[place] = held ? this.#answer.to_hi : up ? Math.max(border, this.#answer.to_hi) : border;
 			driven[place] = held ? 0 : 2;
 		}
 		return true;
@@ -1264,10 +1278,10 @@ class Switches {
 	*/
 	#range(railed) {
 		const [first, end, count] = [this.#first, this.#end, this.#count];
-		const [list, driven, stack] = [this.#list, this.#driven, this.#stack];
+		const [list, driven, stack] = [this.#list, this.#of_place.driven, this.#of_place.stack];
 		this.stats.ranges++;
-		this.#new_lo.fill(Infinity, 0, count);
-		this.#new_hi.fill(-Infinity, 0, count);
+		this.#of_place.new_lo.fill(Infinity, 0, count);
+		this.#of_place.new_hi.fill(-Infinity, 0, count);
 		this.#find_unknown();
 		this.#find_links();
 		const unknown = this.#unknown;
@@ -1279,16 +1293,16 @@ class Switches {
 				for (let index = 0; index < unknown.length; index++) {
 					const { lo, hi, edges } = unknown[index];
 					for (const edge of edges) {
-						this.#gate_lo[edge] = turn >> index & 1 ? hi : lo;
-						this.#gate_hi[edge] = this.#gate_lo[edge];
+						this.#of_edge.gate_lo[edge] = turn >> index & 1 ? hi : lo;
+						this.#of_edge.gate_hi[edge] = this.#of_edge.gate_lo[edge];
 					}
 				}
 				this.#widen();
 			}
 			for (const { lo, hi, edges } of unknown) {
 				for (const edge of edges) {
-					this.#gate_lo[edge] = lo;
-					this.#gate_hi[edge] = hi;
+					this.#of_edge.gate_lo[edge] = lo;
+					this.#of_edge.gate_hi[edge] = hi;
 				}
 			}
 		}
@@ -1300,8 +1314,8 @@ class Switches {
 			const node = list[place];
 			for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1] && !driven[place]; at++) {
 				const edge = this.#edges[at];
-				const other = this.#a[edge] === node ? this.#b[edge] : this.#a[edge];
-				if ((!this.#state[edge] && !this.#leaps[edge]) || (other >= first && other < end)) continue;
+				const other = this.#of_edge.a[edge] === node ? this.#of_edge.b[edge] : this.#of_edge.a[edge];
+				if ((!this.#of_edge.state[edge] && !this.#of_edge.leaps[edge]) || (other >= first && other < end)) continue;
 				driven[place] = 1;
 				stack[depth++] = place;
 			}
@@ -1310,10 +1324,10 @@ class Switches {
 			const node = list[stack[--depth]];
 			for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1]; at++) {
 				const edge = this.#edges[at];
-				const other = this.#a[edge] === node ? this.#b[edge] : this.#a[edge];
-				if ((!this.#state[edge] && !this.#leaps[edge]) || other < first || other >= end || driven[this.#place[other]]) continue;
-				driven[this.#place[other]] = 1;
-				stack[depth++] = this.#place[other];
+				const other = this.#of_edge.a[edge] === node ? this.#of_edge.b[edge] : this.#of_edge.a[edge];
+				if ((!this.#of_edge.state[edge] && !this.#of_edge.leaps[edge]) || other < first || other >= end || driven[this.#of_node.place[other]]) continue;
+				driven[this.#of_node.place[other]] = 1;
+				stack[depth++] = this.#of_node.place[other];
 			}
 		}
 		this.#loosen();
@@ -1328,7 +1342,7 @@ class Switches {
 	*/
 	#widen() {
 		const count = this.#count;
-		const [below, above, crossed] = this.#bounds;
+		const [below, above, crossed] = this.#of_place.bounds;
 		let open = this.#apart || this.#vague || !this.#sharp;
 		for (let place = 0; place < count && !open; place++) open = this.#start(place, true) - this.#start(place, false) > Switches.#close * this.#top;
 		this.#flow_from(false, false, below);
@@ -1352,14 +1366,14 @@ class Switches {
 		where it likes, unseen from here: anywhere from rail to rail.
 	*/
 	#start(place, highest) {
-		if (this.#mirror[this.#list[place]] >= 0) return highest ? this.#top : 0;
-		return highest ? this.#old_hi[place] : this.#old_lo[place];
+		if (this.#of_node.mirror[this.#list[place]] >= 0) return highest ? this.#top : 0;
+		return highest ? this.#of_place.old_hi[place] : this.#of_place.old_lo[place];
 	}
 
 	// A bound (#settle) by currents alone, from the highest voltages that the nodes had, or from the lowest, into a list by places.
 	#flow_from(upper, highest, into) {
-		const [count, found, begin] = [this.#count, this.#found, this.#begin];
-		const rested = this.#rested[upper ? 1 : 0];
+		const [count, found, begin] = [this.#count, this.#of_place.found, this.#of_place.begin];
+		const rested = this.#of_node.rested[upper ? 1 : 0];
 		for (let place = 0; place < count; place++) {
 			const last = rested[this.#list[place]];
 			begin[place] = this.#start(place, highest);
@@ -1373,45 +1387,45 @@ class Switches {
 
 	// The same from there on with what the nodes that moved push into those that nothing brings back, if any does; and widens the new ranges to that.
 	#push_from(upper, highest, rests) {
-		const was = highest ? this.#next_hi : this.#next_lo;
+		const was = highest ? this.#of_node.next_hi : this.#of_node.next_lo;
 		const bit = upper ? 2 : 1;
 		let pushes = false;
 		for (let index = 0; index < this.#pushes.length && !pushes; index += 2) {
 			const [place, beside] = [this.#pushes[index], this.#pushes[index + 1]];
 			const by = rests[beside] - was[this.#list[beside]];
-			pushes = !(this.#pulls[place] & bit) && (upper ? by : -by) > Switches.#close * this.#top;
+			pushes = !(this.#of_place.pulls[place] & bit) && (upper ? by : -by) > Switches.#close * this.#top;
 		}
 		if (!pushes) return;
 		for (let place = 0; place < this.#count; place++) {
-			this.#begin[place] = rests[place];
-			this.#found[place] = rests[place];
+			this.#of_place.begin[place] = rests[place];
+			this.#of_place.found[place] = rests[place];
 		}
 		this.#pushed_from = was;
 		this.#settle(upper);
-		this.#take(this.#found, this.#found);
+		this.#take(this.#of_place.found, this.#of_place.found);
 	}
 
 	// Widens the new ranges.
 	#take(below, above) {
 		for (let place = 0; place < this.#count; place++) {
-			this.#new_lo[place] = Math.min(this.#new_lo[place], below[place]);
-			this.#new_hi[place] = Math.max(this.#new_hi[place], above[place]);
+			this.#of_place.new_lo[place] = Math.min(this.#of_place.new_lo[place], below[place]);
+			this.#of_place.new_hi[place] = Math.max(this.#of_place.new_hi[place], above[place]);
 		}
 	}
 
 	// Whether a node pushes one that nothing brings back by much more, the way of a bound, from the other end of its range than from that bound's own.
 	#crosses(upper) {
-		const [below, above] = this.#bounds;
+		const [below, above] = this.#of_place.bounds;
 		const bit = upper ? 2 : 1;
 		for (let index = 0; index < this.#between.length; index++) {
 			const place = this.#pushes[2 * index];
-			if (this.#pulls[place] & bit) continue;
+			if (this.#of_place.pulls[place] & bit) continue;
 			const beside = this.#pushes[2 * index + 1];
 			const node = this.#list[beside];
-			const least = below[beside] - this.#next_lo[node];
-			const most = above[beside] - this.#next_hi[node];
+			const least = below[beside] - this.#of_node.next_lo[node];
+			const most = above[beside] - this.#of_node.next_hi[node];
 			const more = upper ? least - Math.max(most, 0) : Math.min(least, 0) - most;
-			if (more * this.#between[index] > Switches.#crossed_push * this.#top * this.#kept_by[place] * Switches.#sharing) return true;
+			if (more * this.#between[index] > Switches.#crossed_push * this.#top * this.#of_place.kept_by[place] * Switches.#sharing) return true;
 		}
 		return false;
 	}
@@ -1428,13 +1442,13 @@ class Switches {
 			const node = this.#list[place];
 			for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1]; at++) {
 				const edge = this.#edges[at];
-				const gate = this.#gate[edge];
-				if (gate < 0 || !this.#state[edge] || this.#gate_lo[edge] === this.#gate_hi[edge]) continue;
-				if (this.#state[edge] === 2 && this.#least === this.#most) {
+				const gate = this.#of_edge.gate[edge];
+				if (gate < 0 || !this.#of_edge.state[edge] || this.#of_edge.gate_lo[edge] === this.#of_edge.gate_hi[edge]) continue;
+				if (this.#of_edge.state[edge] === 2 && this.#least === this.#most) {
 					this.#vague = true;
 					continue;
 				}
-				if (!found.has(gate)) found.set(gate, { lo: this.#gate_lo[edge], hi: this.#gate_hi[edge], edges: new Set() });
+				if (!found.has(gate)) found.set(gate, { lo: this.#of_edge.gate_lo[edge], hi: this.#of_edge.gate_hi[edge], edges: new Set() });
 				found.get(gate).edges.add(edge);
 			}
 		}
@@ -1448,21 +1462,21 @@ class Switches {
 		this.#between.length = 0;
 		for (let place = 0; place < this.#count; place++) {
 			const node = this.#list[place];
-			this.#kept_by[place] = this.#keeps(node);
+			this.#of_place.kept_by[place] = this.#keeps(node);
 			for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1]; at++) {
 				const edge = this.#edges[at];
-				const first = this.#a[edge] === node;
-				const other = first ? this.#b[edge] : this.#a[edge];
-				const beside = this.#is_node(other) && this.#mark[other] === this.#group ? this.#place[other] : -1;
+				const first = this.#of_edge.a[edge] === node;
+				const other = first ? this.#of_edge.b[edge] : this.#of_edge.a[edge];
+				const beside = this.#is_node(other) && this.#of_node.mark[other] === this.#group ? this.#of_node.place[other] : -1;
 				// One between two of the group's nodes is met twice.
-				if ((this.#state[edge] || this.#leaps[edge]) && (first || beside < 0)) this.#links.push(edge, first ? place : beside, first ? beside : place);
-				if (beside < 0 || this.#settling || this.#gate[edge] < 0 || !this.#cards[edge]) continue;
+				if ((this.#of_edge.state[edge] || this.#of_edge.leaps[edge]) && (first || beside < 0)) this.#links.push(edge, first ? place : beside, first ? beside : place);
+				if (beside < 0 || this.#settling || this.#of_edge.gate[edge] < 0 || !this.#of_edge.cards[edge]) continue;
 				this.#pushes.push(place, beside);
-				this.#between.push(this.#cards[edge].joins * (1 + Switches.#charge_more));
+				this.#between.push(this.#of_edge.cards[edge].joins * (1 + Switches.#charge_more));
 			}
 		}
-		this.#planned = this.#count > Switches.#most_whole;
-		if (this.#planned) this.#plan();
+		this.#equations.planned = this.#count > Switches.#most_whole;
+		if (this.#equations.planned) this.#plan();
 	}
 
 	/*
@@ -1475,8 +1489,8 @@ class Switches {
 	*/
 	#plan() {
 		const count = this.#count;
-		const [links, pushes, slots, strikes, starts] = [this.#links, this.#pushes, this.#slots, this.#strikes, this.#strike_starts];
-		slots.length = strikes.length = starts.length = this.#row_slots.length = 0;
+		const [links, pushes, slots, strikes, starts] = [this.#links, this.#pushes, this.#equations.slots, this.#equations.strikes, this.#equations.strike_starts];
+		slots.length = strikes.length = starts.length = this.#equations.row_slots.length = 0;
 		// Each place's ties: the slot in its row by the other end.
 		const ties = [];
 		for (let place = 0; place < count; place++) ties.push(new Map());
@@ -1495,7 +1509,7 @@ class Switches {
 			slots.push(inside ? slot(first, second) : -1, inside ? slot(second, first) : -1);
 		}
 		for (let index = 0; index < pushes.length; index += 2) slots.push(slot(pushes[index], pushes[index + 1]));
-		for (const row of ties) this.#row_slots.push([...row.values()]);
+		for (const row of ties) this.#equations.row_slots.push([...row.values()]);
 		// The places by how many ties they have. One whose ties changed is there again, and its old entry is passed over.
 		const waiting = [];
 		let least = 0;
@@ -1523,7 +1537,7 @@ class Switches {
 				for (const another of tied) strikes.push(slot(other, another));
 			for (const other of tied) put(other);
 		}
-		this.#slot_count = next;
+		this.#equations.slot_count = next;
 	}
 
 	/*
@@ -1532,8 +1546,8 @@ class Switches {
 		bring back from both sides keeps what pushes it.
 	*/
 	#loosen() {
-		const [count, driven, new_lo, new_hi] = [this.#count, this.#driven, this.#new_lo, this.#new_hi];
-		const [rests_lo, rests_hi, pulls] = [this.#rests_lo, this.#rests_hi, this.#pulls];
+		const [count, driven, new_lo, new_hi] = [this.#count, this.#of_place.driven, this.#of_place.new_lo, this.#of_place.new_hi];
+		const [rests_lo, rests_hi, pulls] = [this.#of_place.rests_lo, this.#of_place.rests_hi, this.#of_place.pulls];
 		this.#find_pulls(new_lo, new_hi);
 		const between = this.#most - this.#least;
 		const odds = (1 + Switches.#current_spread) / (1 - Switches.#current_spread);
@@ -1551,10 +1565,10 @@ class Switches {
 			let [below, above] = [0, 0];
 			for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1]; at++) {
 				const edge = this.#edges[at];
-				if (!this.#leaps[edge]) continue;
-				const { positive, diode } = this.#cards[edge];
+				if (!this.#of_edge.leaps[edge]) continue;
+				const { positive, diode } = this.#of_edge.cards[edge];
 				const slack = (diode.most - diode.least) / 2;
-				if (positive === (this.#b[edge] === node)) below = pulls[place] & 4 ? 0 : Math.max(below, slack);
+				if (positive === (this.#of_edge.b[edge] === node)) below = pulls[place] & 4 ? 0 : Math.max(below, slack);
 				else above = pulls[place] & 8 ? 0 : Math.max(above, slack);
 			}
 			if (pulls[place] & 1) new_lo[place] = move(new_lo[place], 1 / odds) - below;
@@ -1567,7 +1581,7 @@ class Switches {
 		diodes (4 and 8): the current from a rail or a driver, or from another node that is brought back so. A tenth of a volt off shows it.
 	*/
 	#find_pulls(below, above) {
-		const [count, list, pulls, stack, apart] = [this.#count, this.#list, this.#pulls, this.#stack, this.#apart];
+		const [count, list, pulls, stack, apart] = [this.#count, this.#list, this.#of_place.pulls, this.#of_place.stack, this.#apart];
 		pulls.fill(0, 0, count);
 		this.#apart = true;
 		for (const bit of [1, 2, 4, 8]) {
@@ -1579,8 +1593,8 @@ class Switches {
 				const node = list[place];
 				for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1]; at++) {
 					const edge = this.#edges[at];
-					const other = this.#a[edge] === node ? this.#b[edge] : this.#a[edge];
-					if (this.#is_node(other) || !this.#brings_back(edge, node, volts[place], upper ? this.#hi[other] : this.#lo[other], upper)) continue;
+					const other = this.#of_edge.a[edge] === node ? this.#of_edge.b[edge] : this.#of_edge.a[edge];
+					if (this.#is_node(other) || !this.#brings_back(edge, node, volts[place], upper ? this.#of_node.hi[other] : this.#of_node.lo[other], upper)) continue;
 					pulls[place] |= bit;
 					stack[depth++] = place;
 					break;
@@ -1591,9 +1605,9 @@ class Switches {
 				const node = list[from];
 				for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1]; at++) {
 					const edge = this.#edges[at];
-					const other = this.#a[edge] === node ? this.#b[edge] : this.#a[edge];
-					if (!this.#is_node(other) || (!this.#state[edge] && !this.#leaps[edge])) continue;
-					const place = this.#place[other];
+					const other = this.#of_edge.a[edge] === node ? this.#of_edge.b[edge] : this.#of_edge.a[edge];
+					if (!this.#is_node(other) || (!this.#of_edge.state[edge] && !this.#of_edge.leaps[edge])) continue;
+					const place = this.#of_node.place[other];
 					if (pulls[place] & bit || !this.#brings_back(edge, other, volts[place], volts[from], upper)) continue;
 					pulls[place] |= bit;
 					stack[depth++] = place;
@@ -1605,9 +1619,9 @@ class Switches {
 	}
 
 	#brings_back(edge, node, own, other, upper) {
-		if (!this.#state[edge] && !this.#leaps[edge]) return false;
+		if (!this.#of_edge.state[edge] && !this.#of_edge.leaps[edge]) return false;
 		this.#carry(edge, node, upper ? own + 0.1 : own - 0.1, other, upper);
-		return (upper ? -1 : 1) * this.#amperes > Switches.#little_current;
+		return (upper ? -1 : 1) * this.#answer.amperes > Switches.#little_current;
 	}
 
 	/*
@@ -1617,11 +1631,11 @@ class Switches {
 		has, and if that leads nowhere from outside the range.
 	*/
 	#settle(upper) {
-		const [count, found, begin] = [this.#count, this.#found, this.#begin];
-		const size = this.#planned ? this.#slot_count : count * count;
-		if (this.#matrix.length < size) this.#matrix = new Float64Array(size);
-		if (this.#right.length < count) this.#right = new Float64Array(count);
-		const [floor, ceiling] = upper ? [this.#floor_hi, this.#ceiling_hi] : [this.#floor_lo, this.#ceiling_lo];
+		const [count, found, begin] = [this.#count, this.#of_place.found, this.#of_place.begin];
+		const size = this.#equations.planned ? this.#equations.slot_count : count * count;
+		if (this.#equations.matrix.length < size) this.#equations.matrix = new Float64Array(size);
+		if (this.#equations.right.length < count) this.#equations.right = new Float64Array(count);
+		const [floor, ceiling] = upper ? [this.#of_node.floor_hi, this.#of_node.ceiling_hi] : [this.#of_node.floor_lo, this.#of_node.ceiling_lo];
 		// The highest or the lowest voltage that anything here has is outside, or on it.
 		let start = upper ? this.#most : this.#least;
 		for (let place = 0; place < count; place++) {
@@ -1652,45 +1666,45 @@ class Switches {
 	*/
 	#improve(upper, turn) {
 		const round = Switches.#whole_turns + Switches.#half_turns;
-		const [count, planned, slots] = [this.#count, this.#planned, this.#slots];
-		const [found, matrix, right] = [this.#found, this.#matrix, this.#right];
-		const [floor, ceiling] = upper ? [this.#floor_hi, this.#ceiling_hi] : [this.#floor_lo, this.#ceiling_lo];
-		const [begin, was, links] = [this.#begin, this.#pushed_from, this.#links];
-		const around = upper ? this.#hi : this.#lo;
+		const [count, planned, slots] = [this.#count, this.#equations.planned, this.#equations.slots];
+		const [found, matrix, right] = [this.#of_place.found, this.#equations.matrix, this.#equations.right];
+		const [floor, ceiling] = upper ? [this.#of_node.floor_hi, this.#of_node.ceiling_hi] : [this.#of_node.floor_lo, this.#of_node.ceiling_lo];
+		const [begin, was, links] = [this.#of_place.begin, this.#pushed_from, this.#links];
+		const around = upper ? this.#of_node.hi : this.#of_node.lo;
 		// Where a place's own entry is in the matrix: whole, or as #plan has it.
 		const own = planned ? 1 : count + 1;
-		matrix.fill(0, 0, planned ? this.#slot_count : count * count);
+		matrix.fill(0, 0, planned ? this.#equations.slot_count : count * count);
 		for (let place = 0; place < count; place++) {
-			right[place] = this.#kept_by[place] * (begin[place] - found[place]);
-			matrix[place * own] = this.#kept_by[place];
+			right[place] = this.#of_place.kept_by[place] * (begin[place] - found[place]);
+			matrix[place * own] = this.#of_place.kept_by[place];
 		}
 		let next = 0;
 		for (let index = 0; index < links.length; index += 3) {
 			const edge = links[index];
 			const first = links[index + 1];
 			const second = links[index + 2];
-			const at_a = first < 0 ? around[this.#a[edge]] : found[first];
-			const at_b = second < 0 ? around[this.#b[edge]] : found[second];
+			const at_a = first < 0 ? around[this.#of_edge.a[edge]] : found[first];
+			const at_b = second < 0 ? around[this.#of_edge.b[edge]] : found[second];
 			const first_row = planned ? slots[next++] : first * count + second;
 			const second_row = planned ? slots[next++] : second * count + first;
 			if (first >= 0) {
-				this.#carry(edge, this.#a[edge], at_a, at_b, upper);
-				right[first] += this.#amperes;
-				matrix[first * own] -= this.#by_own;
+				this.#carry(edge, this.#of_edge.a[edge], at_a, at_b, upper);
+				right[first] += this.#answer.amperes;
+				matrix[first * own] -= this.#answer.by_own;
 				if (second < 0) continue;
-				matrix[first_row] -= this.#by_other;
+				matrix[first_row] -= this.#answer.by_other;
 			}
 			// What flows into one end flows out of the other, but where they are taken apart.
 			if (first >= 0 && !this.#apart) {
-				right[second] -= this.#amperes;
-				matrix[second * own] += this.#by_other;
-				matrix[second_row] += this.#by_own;
+				right[second] -= this.#answer.amperes;
+				matrix[second * own] += this.#answer.by_other;
+				matrix[second_row] += this.#answer.by_own;
 				continue;
 			}
-			this.#carry(edge, this.#b[edge], at_b, at_a, upper);
-			right[second] += this.#amperes;
-			matrix[second * own] -= this.#by_own;
-			if (first >= 0) matrix[second_row] -= this.#by_other;
+			this.#carry(edge, this.#of_edge.b[edge], at_b, at_a, upper);
+			right[second] += this.#answer.amperes;
+			matrix[second * own] -= this.#answer.by_own;
+			if (first >= 0) matrix[second_row] -= this.#answer.by_other;
 		}
 		// The charge that the others push into it, if they move the way that is asked for: what goes the other way, current may take up on the way.
 		for (let index = 0; was && index < this.#between.length; index++) {
@@ -1708,12 +1722,12 @@ class Switches {
 			// A body diode to a rail keeps it where it is.
 			if (right[place] > 0 ? found[place] >= ceiling[node] : found[place] <= floor[node]) {
 				if (planned)
-					for (const slot of this.#row_slots[place]) matrix[slot] = 0;
+					for (const slot of this.#equations.row_slots[place]) matrix[slot] = 0;
 				else matrix.fill(0, place * count, (place + 1) * count);
 				matrix[place * own] = 1;
 				right[place] = 0;
 			}
-			else if (Math.abs(right[place]) > this.#kept_by[place] * Switches.#at_rest) rests = false;
+			else if (Math.abs(right[place]) > this.#of_place.kept_by[place] * Switches.#at_rest) rests = false;
 		}
 		if (rests) return -1;
 		if (planned) this.#strike_out();
@@ -1737,8 +1751,8 @@ class Switches {
 	*/
 	#first_border(upper) {
 		const near = Switches.#at_border * this.#top;
-		const [links, found, right] = [this.#links, this.#found, this.#right];
-		const around = upper ? this.#hi : this.#lo;
+		const [links, found, right] = [this.#links, this.#of_place.found, this.#equations.right];
+		const around = upper ? this.#of_node.hi : this.#of_node.lo;
 		let part = 1;
 		// How far something is on the side where it conducts, now and after the whole step.
 		const look = (now, then) => {
@@ -1747,21 +1761,21 @@ class Switches {
 		};
 		for (let index = 0; index < links.length; index += 3) {
 			const edge = links[index];
-			const card = this.#kind[edge] < Switches.#resistor ? this.#cards[edge] : null;
+			const card = this.#of_edge.kind[edge] < Switches.#resistor ? this.#of_edge.cards[edge] : null;
 			if (!card) continue;
 			const [first, second] = [links[index + 1], links[index + 2]];
-			const a = first < 0 ? around[this.#a[edge]] : found[first];
-			const b = second < 0 ? around[this.#b[edge]] : found[second];
+			const a = first < 0 ? around[this.#of_edge.a[edge]] : found[first];
+			const b = second < 0 ? around[this.#of_edge.b[edge]] : found[second];
 			const a_then = first < 0 ? a : a + right[first];
 			const b_then = second < 0 ? b : b + right[second];
 			const sign = card.positive ? 1 : -1;
-			if (this.#leaps[edge]) {
+			if (this.#of_edge.leaps[edge]) {
 				const voltage = (card.diode.least + card.diode.most) / 2;
 				look(sign * (a - b) - voltage, sign * (a_then - b_then) - voltage);
 			}
-			if (!this.#state[edge]) continue;
+			if (!this.#of_edge.state[edge]) continue;
 			// The end that is its source is the one farther to the side of its rail, and that can change on the way: each end that crosses is one.
-			for (const gate of this.#apart ? [this.#gate_lo[edge], this.#gate_hi[edge]] : [upper ? this.#gate_hi[edge] : this.#gate_lo[edge]]) {
+			for (const gate of this.#apart ? [this.#of_edge.gate_lo[edge], this.#of_edge.gate_hi[edge]] : [upper ? this.#of_edge.gate_hi[edge] : this.#of_edge.gate_lo[edge]]) {
 				look(sign * (a - gate) - card.threshold, sign * (a_then - gate) - card.threshold);
 				look(sign * (b - gate) - card.threshold, sign * (b_then - gate) - card.threshold);
 			}
@@ -1771,7 +1785,7 @@ class Switches {
 
 	// What a node's own charge does while it goes to its steady state, as a conductance to the voltage it had.
 	#keeps(node) {
-		return ((this.#farads[0][node] + this.#farads[1][node]) / 2 + this.#gates[node] + 1e-15) / Switches.#sharing;
+		return ((this.#of_node.farads[0][node] + this.#of_node.farads[1][node]) / 2 + this.#of_node.gates[node] + 1e-15) / Switches.#sharing;
 	}
 
 	/*
@@ -1780,27 +1794,27 @@ class Switches {
 		the strongest current that pulls the way asked for, up or down, and the weakest the other way.
 	*/
 	#carry(edge, node, own, other, upper) {
-		this.#amperes = 0;
-		this.#by_own = 0;
-		this.#by_other = 0;
-		const kind = this.#kind[edge];
+		this.#answer.amperes = 0;
+		this.#answer.by_own = 0;
+		this.#answer.by_other = 0;
+		const kind = this.#of_edge.kind[edge];
 		if (kind >= Switches.#resistor) {
-			const conductance = kind === Switches.#outside && this.#value[this.#a[edge]] > Logic.open ? this.#weak[edge] : this.#strong[edge];
-			this.#amperes = conductance * (other - own);
-			this.#by_own = -conductance;
-			this.#by_other = conductance;
+			const conductance = kind === Switches.#outside && this.#of_node.value[this.#of_edge.a[edge]] > Logic.open ? this.#of_edge.weak[edge] : this.#of_edge.strong[edge];
+			this.#answer.amperes = conductance * (other - own);
+			this.#answer.by_own = -conductance;
+			this.#answer.by_other = conductance;
 			return;
 		}
-		const card = this.#cards[edge];
+		const card = this.#of_edge.cards[edge];
 		const into = other > own;
 		const strong = into === upper;
 		const high = into ? other : own;
 		const low = into ? own : other;
 		const across = high - low;
-		if (this.#state[edge]) {
+		if (this.#of_edge.state[edge]) {
 			// The channel: its source is an N-channel's lower end, a P-channel's higher one.
 			const positive = kind === Switches.#p_channel;
-			const gate = (this.#apart ? strong !== positive : upper) ? this.#gate_hi[edge] : this.#gate_lo[edge];
+			const gate = (this.#apart ? strong !== positive : upper) ? this.#of_edge.gate_hi[edge] : this.#of_edge.gate_lo[edge];
 			const drive = positive ? high - gate : gate - low;
 			if (drive > card.threshold) {
 				const { drives, conductances, currents } = card;
@@ -1829,24 +1843,24 @@ class Switches {
 				const by_low = positive ? -by_across : -by_drive - by_across;
 				const spread = this.#apart ? strong ? 1 + Switches.#current_spread : 1 - Switches.#current_spread : 1;
 				const sign = into ? spread : -spread;
-				this.#amperes = sign * amperes;
-				this.#by_own = sign * (into ? by_low : by_high);
-				this.#by_other = sign * (into ? by_high : by_low);
+				this.#answer.amperes = sign * amperes;
+				this.#answer.by_own = sign * (into ? by_low : by_high);
+				this.#answer.by_other = sign * (into ? by_high : by_low);
 			}
 		}
-		if (!this.#leaps[edge] || !this.#diodes) return;
+		if (!this.#of_edge.leaps[edge] || !this.#diodes) return;
 		// The body diode: from an N-channel's source to its drain, from a P-channel's drain to its source.
-		const cathode = card.positive === (this.#b[edge] === node);
+		const cathode = card.positive === (this.#of_edge.b[edge] === node);
 		const voltage = (card.diode.least + card.diode.most) / 2;
 		if (into !== cathode || across <= voltage) return;
-		this.#amperes += (into ? 1 : -1) * (across - voltage) / card.diode.resistance;
-		this.#by_own -= 1 / card.diode.resistance;
-		this.#by_other += 1 / card.diode.resistance;
+		this.#answer.amperes += (into ? 1 : -1) * (across - voltage) / card.diode.resistance;
+		this.#answer.by_own -= 1 / card.diode.resistance;
+		this.#answer.by_other += 1 / card.diode.resistance;
 	}
 
 	// Solves the equations of #improve, the solution into right. No order of the rows is needed: what flows into a node flows out of others, so no column's sum is below 0.
 	#eliminate(count) {
-		const [matrix, right] = [this.#matrix, this.#right];
+		const [matrix, right] = [this.#equations.matrix, this.#equations.right];
 		for (let pivot = 0; pivot < count; pivot++) {
 			for (let row = pivot + 1; row < count; row++) {
 				const factor = matrix[row * count + pivot] / matrix[pivot * count + pivot];
@@ -1864,7 +1878,7 @@ class Switches {
 
 	// The same for a large group, in the order that #plan made.
 	#strike_out() {
-		const [matrix, right, strikes, starts] = [this.#matrix, this.#right, this.#strikes, this.#strike_starts];
+		const [matrix, right, strikes, starts] = [this.#equations.matrix, this.#equations.right, this.#equations.strikes, this.#equations.strike_starts];
 		for (const start of starts) {
 			const place = strikes[start];
 			const tied = strikes[start + 1];
@@ -1900,39 +1914,39 @@ class Switches {
 		let [least, most] = [0, 0];
 		for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1]; at++) {
 			const edge = this.#edges[at];
-			const card = this.#gate[edge] < 0 ? null : this.#cards[edge];
+			const card = this.#of_edge.gate[edge] < 0 ? null : this.#of_edge.cards[edge];
 			if (!card) continue;
-			const drain = this.#a[edge] === node;
-			let [lo, hi] = [this.#gate_lo[edge], this.#gate_hi[edge]];
-			if (!when && this.#edge_round[edge] === this.#round) {
-				const gate = this.#gate[edge];
-				const [was_lo, was_hi] = [this.#was_lo[gate], this.#was_hi[gate]];
-				if (this.#state[edge]) [lo, hi] = [was_lo, was_hi];
+			const drain = this.#of_edge.a[edge] === node;
+			let [lo, hi] = [this.#of_edge.gate_lo[edge], this.#of_edge.gate_hi[edge]];
+			if (!when && this.#of_edge.edge_round[edge] === this.#round) {
+				const gate = this.#of_edge.gate[edge];
+				const [was_lo, was_hi] = [this.#of_node.was_lo[gate], this.#of_node.was_hi[gate]];
+				if (this.#of_edge.state[edge]) [lo, hi] = [was_lo, was_hi];
 				else {
 					const off = card.positive ? -card.threshold : card.threshold;
-					lo = Math.max(Math.min(lo, was_lo), Math.min(Math.max(lo, was_lo), this.#old_lo[place] + off));
-					hi = Math.max(Math.min(hi, was_hi), Math.min(Math.max(hi, was_hi), this.#old_hi[place] + off));
+					lo = Math.max(Math.min(lo, was_lo), Math.min(Math.max(lo, was_lo), this.#of_place.old_lo[place] + off));
+					hi = Math.max(Math.min(hi, was_hi), Math.min(Math.max(hi, was_hi), this.#of_place.old_hi[place] + off));
 				}
 			}
 			const end = 2 * edge + (drain ? 0 : 1);
 			const farads = drain ? card.to_drain : card.gate - card.to_drain;
-			least += farads * (lo - this.#gate_was[0][end]);
-			most += farads * (hi - this.#gate_was[1][end]);
-			this.#gate_was[0][end] = lo;
-			this.#gate_was[1][end] = hi;
-			const other = drain ? this.#b[edge] : this.#a[edge];
-			[lo, hi] = [this.#lo[other], this.#hi[other]];
+			least += farads * (lo - this.#of_edge.gate_was[0][end]);
+			most += farads * (hi - this.#of_edge.gate_was[1][end]);
+			this.#of_edge.gate_was[0][end] = lo;
+			this.#of_edge.gate_was[1][end] = hi;
+			const other = drain ? this.#of_edge.b[edge] : this.#of_edge.a[edge];
+			[lo, hi] = [this.#of_node.lo[other], this.#of_node.hi[other]];
 			if (this.#is_node(other)) {
-				if (when === 2 && this.#mark[other] === this.#group) [lo, hi] = [this.#new_lo[this.#place[other]], this.#new_hi[this.#place[other]]];
-				else [lo, hi] = !when && this.#prior_round[other] === this.#round ? [this.#prior_lo[other], this.#prior_hi[other]] : [this.#next_lo[other], this.#next_hi[other]];
+				if (when === 2 && this.#of_node.mark[other] === this.#group) [lo, hi] = [this.#of_place.new_lo[this.#of_node.place[other]], this.#of_place.new_hi[this.#of_node.place[other]]];
+				else [lo, hi] = !when && this.#of_node.prior_round[other] === this.#round ? [this.#of_node.prior_lo[other], this.#of_node.prior_hi[other]] : [this.#of_node.next_lo[other], this.#of_node.next_hi[other]];
 			}
-			least += card.joins * (lo - this.#other_was[0][end]);
-			most += card.joins * (hi - this.#other_was[1][end]);
-			this.#other_was[0][end] = lo;
-			this.#other_was[1][end] = hi;
+			least += card.joins * (lo - this.#of_edge.other_was[0][end]);
+			most += card.joins * (hi - this.#of_edge.other_was[1][end]);
+			this.#of_edge.other_was[0][end] = lo;
+			this.#of_edge.other_was[1][end] = hi;
 		}
-		this.#least_push = least;
-		this.#most_push = most;
+		this.#answer.least_push = least;
+		this.#answer.most_push = most;
 	}
 
 	// The same of the nodes of its group that #reach did, on their way to the steady state.
@@ -1941,26 +1955,26 @@ class Switches {
 		let [least, most] = [0, 0];
 		for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1]; at++) {
 			const edge = this.#edges[at];
-			const other = this.#a[edge] === node ? this.#b[edge] : this.#a[edge];
-			if (this.#settling || this.#gate[edge] < 0 || !this.#cards[edge] || !this.#is_node(other) || this.#mark[other] !== this.#group) continue;
-			const beside = this.#place[other];
-			if (this.#driven[beside] !== 1) continue;
-			least += this.#cards[edge].joins * (this.#new_lo[beside] - this.#next_lo[other]);
-			most += this.#cards[edge].joins * (this.#new_hi[beside] - this.#next_hi[other]);
+			const other = this.#of_edge.a[edge] === node ? this.#of_edge.b[edge] : this.#of_edge.a[edge];
+			if (this.#settling || this.#of_edge.gate[edge] < 0 || !this.#of_edge.cards[edge] || !this.#is_node(other) || this.#of_node.mark[other] !== this.#group) continue;
+			const beside = this.#of_node.place[other];
+			if (this.#of_place.driven[beside] !== 1) continue;
+			least += this.#of_edge.cards[edge].joins * (this.#of_place.new_lo[beside] - this.#of_node.next_lo[other]);
+			most += this.#of_edge.cards[edge].joins * (this.#of_place.new_hi[beside] - this.#of_node.next_hi[other]);
 		}
-		this.#least_push = least;
-		this.#most_push = most;
+		this.#answer.least_push = least;
+		this.#answer.most_push = most;
 	}
 
 	// Where the coulombs of least_push take a node from its lowest voltage and those of most_push from its highest, with what the capacitances may differ by, and no further beyond the rails than it can be: into to_lo and to_hi.
 	#push(node, lo, hi) {
 		const farads = this.#keeps(node) * Switches.#sharing;
-		const [least, most] = [this.#least_push / farads, this.#most_push / farads];
+		const [least, most] = [this.#answer.least_push / farads, this.#answer.most_push / farads];
 		const [less, more] = [1 - Switches.#charge_less, 1 + Switches.#charge_more];
 		const from = Math.min(lo + least * (least < 0 ? more : less), hi + most * (most < 0 ? more : less));
 		const to = Math.max(lo + least * (least < 0 ? less : more), hi + most * (most < 0 ? less : more));
-		this.#to_lo = Math.max(this.#floor_lo[node], Math.min(this.#ceiling_lo[node], from));
-		this.#to_hi = Math.max(this.#floor_hi[node], Math.min(this.#ceiling_hi[node], to));
+		this.#answer.to_lo = Math.max(this.#of_node.floor_lo[node], Math.min(this.#of_node.ceiling_lo[node], from));
+		this.#answer.to_hi = Math.max(this.#of_node.floor_hi[node], Math.min(this.#of_node.ceiling_hi[node], to));
 	}
 
 	/*
@@ -1969,55 +1983,55 @@ class Switches {
 	*/
 	#recall() {
 		for (let place = 0; place < this.#count; place++) {
-			if (this.#reached && this.#driven[place] === 1) continue;
+			if (this.#reached && this.#of_place.driven[place] === 1) continue;
 			const node = this.#list[place];
-			if (!this.#loose[node]) {
+			if (!this.#of_node.loose[node]) {
 				this.#feel(place, 0);
-				this.#hold(place, this.#old_lo[place], this.#old_hi[place]);
+				this.#hold(place, this.#of_place.old_lo[place], this.#of_place.old_hi[place]);
 			}
 			this.#feel(place, 1);
 			if (this.#settling) continue;
-			this.#pushed_lo[node] += this.#least_push;
-			this.#pushed_hi[node] += this.#most_push;
+			this.#of_node.pushed_lo[node] += this.#answer.least_push;
+			this.#of_node.pushed_hi[node] += this.#answer.most_push;
 		}
 		for (let place = 0; place < this.#count; place++) {
 			const node = this.#list[place];
-			if (!this.#loose[node] || (this.#reached && this.#driven[place] === 1)) continue;
-			[this.#least_push, this.#most_push] = [this.#pushed_lo[node], this.#pushed_hi[node]];
-			this.#push(node, this.#base_lo[node], this.#base_hi[node]);
-			this.#old_lo[place] = this.#to_lo;
-			this.#old_hi[place] = this.#to_hi;
+			if (!this.#of_node.loose[node] || (this.#reached && this.#of_place.driven[place] === 1)) continue;
+			[this.#answer.least_push, this.#answer.most_push] = [this.#of_node.pushed_lo[node], this.#of_node.pushed_hi[node]];
+			this.#push(node, this.#of_node.base_lo[node], this.#of_node.base_hi[node]);
+			this.#of_place.old_lo[place] = this.#answer.to_lo;
+			this.#of_place.old_hi[place] = this.#answer.to_hi;
 		}
 	}
 
 	// From here on a node holds the charge that it has at a voltage.
 	#hold(place, lo, hi) {
 		const node = this.#list[place];
-		this.#loose[node] = 1;
-		this.#base_lo[node] = lo;
-		this.#base_hi[node] = hi;
-		this.#pushed_lo[node] = 0;
-		this.#pushed_hi[node] = 0;
+		this.#of_node.loose[node] = 1;
+		this.#of_node.base_lo[node] = lo;
+		this.#of_node.base_hi[node] = hi;
+		this.#of_node.pushed_lo[node] = 0;
+		this.#of_node.pushed_hi[node] = 0;
 	}
 
 	// What the group's nodes hold from now on: nothing where current brings them back, and their charge anew where it was moved by more than what pushes them.
 	#keep() {
-		const [below, above] = this.#rested;
+		const [below, above] = this.#of_node.rested;
 		for (let place = 0; place < this.#count; place++) {
 			const node = this.#list[place];
-			below[node] = this.#pulls[place] & 1 ? this.#rests_lo[place] : NaN;
-			above[node] = this.#pulls[place] & 2 ? this.#rests_hi[place] : NaN;
-			this.#loose[node] = this.#driven[place] === 1 ? 0 : 1;
-			this.#doubted[node] = this.#loose[node] && this.#in_doubt(node) ? 1 : 0;
-			if (this.#driven[place] === 1 || (!this.#driven[place] && this.#count === 1)) continue;
+			below[node] = this.#of_place.pulls[place] & 1 ? this.#of_place.rests_lo[place] : NaN;
+			above[node] = this.#of_place.pulls[place] & 2 ? this.#of_place.rests_hi[place] : NaN;
+			this.#of_node.loose[node] = this.#of_place.driven[place] === 1 ? 0 : 1;
+			this.#of_node.doubted[node] = this.#of_node.loose[node] && this.#in_doubt(node) ? 1 : 0;
+			if (this.#of_place.driven[place] === 1 || (!this.#of_place.driven[place] && this.#count === 1)) continue;
 			this.#feel(place, 2);
-			this.#hold(place, this.#new_lo[place], this.#new_hi[place]);
+			this.#hold(place, this.#of_place.new_lo[place], this.#of_place.new_hi[place]);
 		}
 	}
 
 	#in_doubt(node) {
 		for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1]; at++)
-			if (this.#state[this.#edges[at]] === 1) return true;
+			if (this.#of_edge.state[this.#edges[at]] === 1) return true;
 		return false;
 	}
 
@@ -2025,9 +2039,9 @@ class Switches {
 	#share() {
 		const count = this.#count;
 		if (count === 1) {
-			this.#driven[0] = 0;
-			this.#new_lo[0] = this.#start(0, false);
-			this.#new_hi[0] = this.#start(0, true);
+			this.#of_place.driven[0] = 0;
+			this.#of_place.new_lo[0] = this.#start(0, false);
+			this.#of_place.new_hi[0] = this.#start(0, true);
 			return;
 		}
 		this.#range(false);
@@ -2051,8 +2065,8 @@ class Switches {
 		}
 		const part = Switches.#charge_less / 2 / weights;
 		for (let place = 0; place < count; place++) {
-			this.#new_lo[place] = Math.max(least, this.#new_lo[place] - part * less);
-			this.#new_hi[place] = Math.min(most, this.#new_hi[place] + part * more);
+			this.#of_place.new_lo[place] = Math.max(least, this.#of_place.new_lo[place] - part * less);
+			this.#of_place.new_hi[place] = Math.min(most, this.#of_place.new_hi[place] + part * more);
 		}
 	}
 
@@ -2066,26 +2080,26 @@ class Switches {
 			const node = this.#list[place];
 			for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1]; at++) {
 				const edge = this.#edges[at];
-				const card = this.#gate[edge] < 0 ? null : this.#cards[edge];
-				if (!card || this.#steady[edge]) continue;
-				const other = this.#a[edge] === node ? this.#b[edge] : this.#a[edge];
-				let [lo, hi] = [this.#lo[other], this.#hi[other]];
+				const card = this.#of_edge.gate[edge] < 0 ? null : this.#of_edge.cards[edge];
+				if (!card || this.#of_edge.steady[edge]) continue;
+				const other = this.#of_edge.a[edge] === node ? this.#of_edge.b[edge] : this.#of_edge.a[edge];
+				let [lo, hi] = [this.#of_node.lo[other], this.#of_node.hi[other]];
 				if (this.#is_node(other)) {
-					const inside = this.#mark[other] === this.#group;
-					const parted = this.#parted_in[other] === this.#solution;
-					lo = inside ? this.#new_lo[this.#place[other]] : parted ? this.#parted[0][other] : this.#next_lo[other];
-					hi = inside ? this.#new_hi[this.#place[other]] : parted ? this.#parted[1][other] : this.#next_hi[other];
+					const inside = this.#of_node.mark[other] === this.#group;
+					const parted = this.#of_node.parted_in[other] === this.#solution;
+					lo = inside ? this.#of_place.new_lo[this.#of_node.place[other]] : parted ? this.#of_node.parted[0][other] : this.#of_node.next_lo[other];
+					hi = inside ? this.#of_place.new_hi[this.#of_node.place[other]] : parted ? this.#of_node.parted[1][other] : this.#of_node.next_hi[other];
 				}
-				const cathode = card.positive === (this.#b[edge] === node);
+				const cathode = card.positive === (this.#of_edge.b[edge] === node);
 				// Up to its most, a node that it holds may stay where it is; below the middle nothing flows (#carry).
 				const { least, most } = card.diode;
-				const across = (cathode ? hi - this.#new_lo[place] : this.#new_hi[place] - lo) - 2 * Switches.#close * this.#top;
-				if (across > most && !this.#leaps[edge]) {
-					this.#leaps[edge] = 1;
+				const across = (cathode ? hi - this.#of_place.new_lo[place] : this.#of_place.new_hi[place] - lo) - 2 * Switches.#close * this.#top;
+				if (across > most && !this.#of_edge.leaps[edge]) {
+					this.#of_edge.leaps[edge] = 1;
 					anew = true;
 				}
-				else if (first && this.#leaps[edge] && across < (least + most) / 2 - 4 * Switches.#close * this.#top) {
-					this.#leaps[edge] = 0;
+				else if (first && this.#of_edge.leaps[edge] && across < (least + most) / 2 - 4 * Switches.#close * this.#top) {
+					this.#of_edge.leaps[edge] = 0;
 					anew = true;
 				}
 			}
@@ -2094,10 +2108,10 @@ class Switches {
 		// Those that are not in the group that is solved next have their own turn. Until then they are where they came to with it, not where they were.
 		for (let place = 0; place < this.#count; place++) {
 			const node = this.#list[place];
-			this.#parted[0][node] = this.#new_lo[place];
-			this.#parted[1][node] = this.#new_hi[place];
-			this.#parted_in[node] = this.#solution;
-			this.#mark[node] = 0;
+			this.#of_node.parted[0][node] = this.#of_place.new_lo[place];
+			this.#of_node.parted[1][node] = this.#of_place.new_hi[place];
+			this.#of_node.parted_in[node] = this.#solution;
+			this.#of_node.mark[node] = 0;
 			this.#seeds.push(node);
 		}
 		return true;
@@ -2107,13 +2121,13 @@ class Switches {
 	#fade(time) {
 		this.#alarm = Infinity;
 		for (let node = this.#first; node < this.#end; node++) {
-			if (this.#ends[node] > time) {
-				this.#alarm = Math.min(this.#alarm, this.#ends[node]);
+			if (this.#of_node.ends[node] > time) {
+				this.#alarm = Math.min(this.#alarm, this.#of_node.ends[node]);
 				continue;
 			}
-			this.#ends[node] = Infinity;
-			for (const list of [this.#lo, this.#next_lo, this.#base_lo, this.#pushed_lo, this.#pushed_hi]) list[node] = 0;
-			for (const list of [this.#hi, this.#next_hi, this.#base_hi]) list[node] = this.#top;
+			this.#of_node.ends[node] = Infinity;
+			for (const list of [this.#of_node.lo, this.#of_node.next_lo, this.#of_node.base_lo, this.#of_node.pushed_lo, this.#of_node.pushed_hi]) list[node] = 0;
+			for (const list of [this.#of_node.hi, this.#of_node.next_hi, this.#of_node.base_hi]) list[node] = this.#top;
 			this.#seeds.push(node);
 		}
 		if (this.#alarm < Infinity) this.#wake();
@@ -2127,79 +2141,79 @@ class Switches {
 	// ---- values and times ----
 
 	#value_of(node, lo, hi) {
-		return lo >= this.#high[node] ? Logic.high : hi <= this.#low[node] ? Logic.low : Logic.unknown;
+		return lo >= this.#of_node.high[node] ? Logic.high : hi <= this.#of_node.low[node] ? Logic.low : Logic.unknown;
 	}
 
 	// The group's new voltages, and the values of its nodes that change, each from when it passes the switching point.
 	#schedule(time) {
 		const [count, settling] = [this.#count, this.#settling];
-		this.#triggers.fill(-1, 0, count);
+		this.#of_place.triggers.fill(-1, 0, count);
 		for (const level of [Logic.low, Logic.high]) {
 			let moves = false;
 			for (let place = 0; place < count && !moves && !settling; place++) {
 				const node = this.#list[place];
 				// One that is on its way there already may arrive sooner now.
-				if (this.#driven[place] && this.#value_of(node, this.#new_lo[place], this.#new_hi[place]) === level && (Logic.read(this.#told[node]) !== level || this.#due[node] > time)) moves = true;
+				if (this.#of_place.driven[place] && this.#value_of(node, this.#of_place.new_lo[place], this.#of_place.new_hi[place]) === level && (Logic.read(this.#of_node.told[node]) !== level || this.#of_node.due[node] > time)) moves = true;
 			}
 			if (moves) this.#move(level === Logic.high ? 1 : 0, level, time);
 		}
 		this.#pay(time);
 		for (let place = 0; place < count; place++) {
 			const node = this.#list[place];
-			const [lo, hi, driven] = [this.#new_lo[place], this.#new_hi[place], this.#driven[place] > 0];
+			const [lo, hi, driven] = [this.#of_place.new_lo[place], this.#of_place.new_hi[place], this.#of_place.driven[place] > 0];
 			const level = this.#value_of(node, lo, hi);
 			const value = driven ? level : level + Logic.weaker;
-			const told = this.#told[node];
+			const told = this.#of_node.told[node];
 			const before = Logic.read(told);
 			// What its mirror says, and for an unknown one, whether that is let go or caught now.
-			const mirrored = this.#mirror[node] < 0 ? Logic.unset : driven && (level !== Logic.unknown || this.#joined(place)) ? level : Logic.open;
-			const unsure = this.#mirror[node] >= 0 && level === Logic.unknown;
-			const turns = unsure && (mirrored === Logic.open) !== (this.#mirror_told[node] === Logic.open);
+			const mirrored = this.#of_node.mirror[node] < 0 ? Logic.unset : driven && (level !== Logic.unknown || this.#joined(place)) ? level : Logic.open;
+			const unsure = this.#of_node.mirror[node] >= 0 && level === Logic.unknown;
+			const turns = unsure && (mirrored === Logic.open) !== (this.#of_node.mirror_told[node] === Logic.open);
 			// Its net keeps the value it has: nothing was on its way, or that is taken back.
-			const stays = !unsure && level === (settling ? before : this.#value_of(node, this.#lo[node], this.#hi[node]));
+			const stays = !unsure && level === (settling ? before : this.#value_of(node, this.#of_node.lo[node], this.#of_node.hi[node]));
 			const known = driven && level !== Logic.unknown;
-			const waits = Math.max(time, this.#due[node]);
+			const waits = Math.max(time, this.#of_node.due[node]);
 			let due = waits;
 			if (settling) {
 				due = -Infinity;
-				this.#slope[node] = 0;
+				this.#of_node.slope[node] = 0;
 			}
 			else if (stays) due = time;
 			else if (level !== before || known || turns) {
 				if (!known) this.#cause(place, level === Logic.unknown, time);
-				const arrives = known ? this.#arrivals[place] : this.#arrival;
+				const arrives = known ? this.#of_place.arrivals[place] : this.#answer.arrival;
 				if (level !== before || turns || arrives < due) {
 					due = arrives;
-					this.#slope[node] = known ? this.#edge_times[place] : this.#edge_time;
+					this.#of_node.slope[node] = known ? this.#of_place.edge_times[place] : this.#answer.edge_time;
 				}
 			}
-			const kept = lo === this.#next_lo[node] && hi === this.#next_hi[node];
-			if (Math.max(Math.abs(lo - this.#next_lo[node]), Math.abs(hi - this.#next_hi[node])) > Switches.#felt_move * this.#top) this.#stir(node);
+			const kept = lo === this.#of_node.next_lo[node] && hi === this.#of_node.next_hi[node];
+			if (Math.max(Math.abs(lo - this.#of_node.next_lo[node]), Math.abs(hi - this.#of_node.next_hi[node])) > Switches.#felt_move * this.#top) this.#stir(node);
 			const retold = value !== told || (!settling && due !== waits);
-			this.#told[node] = value;
-			if (this.#prior_round[node] !== this.#round) {
-				this.#prior_round[node] = this.#round;
-				this.#prior_lo[node] = this.#next_lo[node];
-				this.#prior_hi[node] = this.#next_hi[node];
+			this.#of_node.told[node] = value;
+			if (this.#of_node.prior_round[node] !== this.#round) {
+				this.#of_node.prior_round[node] = this.#round;
+				this.#of_node.prior_lo[node] = this.#of_node.next_lo[node];
+				this.#of_node.prior_hi[node] = this.#of_node.next_hi[node];
 			}
-			this.#next_lo[node] = lo;
-			this.#next_hi[node] = hi;
-			this.#due[node] = due;
-			if (this.#pays[node]) {
-				this.#pays[node] = 0;
-				this.#paid_until[node] = due;
+			this.#of_node.next_lo[node] = lo;
+			this.#of_node.next_hi[node] = hi;
+			this.#of_node.due[node] = due;
+			if (this.#of_node.pays[node]) {
+				this.#of_node.pays[node] = 0;
+				this.#of_node.paid_until[node] = due;
 			}
-			if (level !== before) this.#since[node] = due;
-			if (retold) this.#tell(node - this.#first, value, due, this.#slope[node]);
+			if (level !== before) this.#of_node.since[node] = due;
+			if (retold) this.#tell(node - this.#first, value, due, this.#of_node.slope[node]);
 			if (due <= time) {
-				this.#lo[node] = lo;
-				this.#hi[node] = hi;
+				this.#of_node.lo[node] = lo;
+				this.#of_node.hi[node] = hi;
 				// Its net tells the gates on it nothing of another voltage with the same value.
-				if (stays && this.#moves_from[node] < this.#moves_from[node + 1] && Math.max(Math.abs(lo - this.#seen_lo[node]), Math.abs(hi - this.#seen_hi[node])) > Switches.#supply_slack * this.#top) this.#touched.push(node);
+				if (stays && this.#moves_from[node] < this.#moves_from[node + 1] && Math.max(Math.abs(lo - this.#of_node.seen_lo[node]), Math.abs(hi - this.#of_node.seen_hi[node])) > Switches.#supply_slack * this.#top) this.#touched.push(node);
 			}
-			if (this.#mirror[node] >= 0) this.#reflect(node, mirrored, retold, time);
-			if (driven || level === Logic.unknown || !this.#leak[node]) this.#ends[node] = Infinity;
-			else if (!kept || this.#ends[node] === Infinity) this.#last(node, level, Math.max(time, due));
+			if (this.#of_node.mirror[node] >= 0) this.#reflect(node, mirrored, retold, time);
+			if (driven || level === Logic.unknown || !this.#of_node.leak[node]) this.#of_node.ends[node] = Infinity;
+			else if (!kept || this.#of_node.ends[node] === Infinity) this.#last(node, level, Math.max(time, due));
 		}
 	}
 
@@ -2210,65 +2224,65 @@ class Switches {
 	#pay(time) {
 		const slack = Switches.#felt_move * this.#top;
 		for (let place = 0; place < this.#count; place++)
-			this.#supplied[this.#list[place]] = this.#driven[place] && this.#new_lo[place] + this.#new_hi[place] > 2 * this.#level && !this.#fed(place) ? this.#most : 0;
+			this.#of_node.supplied[this.#list[place]] = this.#of_place.driven[place] && this.#of_place.new_lo[place] + this.#of_place.new_hi[place] > 2 * this.#level && !this.#fed(place) ? this.#most : 0;
 		const fight = this.#railed && this.#least < this.#most;
 		this.#counted = this.#group;
 		let pays = false;
 		for (let place = 0; place < this.#count; place++) {
 			const node = this.#list[place];
-			const [lo, hi, driven] = [this.#new_lo[place], this.#new_hi[place], this.#driven[place]];
+			const [lo, hi, driven] = [this.#of_place.new_lo[place], this.#of_place.new_hi[place], this.#of_place.driven[place]];
 			if (driven && hi - lo > slack && this.#value_of(node, lo, hi) === Logic.unknown && (driven !== 2 || !this.#certain)) continue;
 			const pushed = !this.#settling && this.#railed && driven !== 1;
 			let pushes = 0;
 			if (pushed) {
 				this.#shift(place);
-				pushes = (this.#least_push + this.#most_push) / 2 / (this.#keeps(node) * Switches.#sharing);
+				pushes = (this.#answer.least_push + this.#answer.most_push) / 2 / (this.#keeps(node) * Switches.#sharing);
 				// One behind a channel goes with it to its border, and is pushed on from there. One that no channel reaches is pushed first, and a diode takes it on if that is not far enough.
 				if (!this.#opened(node)) {
 					if (pushes) this.#joules += this.#slide(node, pushes);
 					pushes = 0;
 				}
 			}
-			const last = this.#paid_to[node];
+			const last = this.#of_node.paid_to[node];
 			const to = this.#settling || driven === 1 || (this.#count > 1 && !this.#railed) ? (lo + hi) / 2 : Math.max(lo, Math.min(hi, last));
 			if (Math.abs(to - last) <= slack) {
 				if (pushes) this.#joules += this.#slide(node, Math.max(lo, Math.min(hi, last + pushes)) - last);
 				continue;
 			}
 			// What it was on its way to and will not reach is taken back.
-			if (this.#paid_until[node] > time) {
-				this.#joules -= this.#paid[node];
-				if (Math.abs(to - this.#paid_from[node]) < Math.abs(to - last)) this.#joules += this.#runt(node, last, time);
+			if (this.#of_node.paid_until[node] > time) {
+				this.#joules -= this.#of_node.paid[node];
+				if (Math.abs(to - this.#of_node.paid_from[node]) < Math.abs(to - last)) this.#joules += this.#runt(node, last, time);
 			}
 			else {
-				const trigger = this.#triggers[place];
-				const { before, takes } = trigger < 0 || !this.#cards[trigger] ? { before: 0, takes: 0 } : this.#opens(trigger, this.#cards[trigger].positive ? this.#top : 0, true);
-				this.#paid_from[node] = last;
-				this.#paid_since[node] = time - before;
-				this.#paid_takes[node] = takes;
+				const trigger = this.#of_place.triggers[place];
+				const { before, takes } = trigger < 0 || !this.#of_edge.cards[trigger] ? { before: 0, takes: 0 } : this.#opens(trigger, this.#of_edge.cards[trigger].positive ? this.#top : 0, true);
+				this.#of_node.paid_from[node] = last;
+				this.#of_node.paid_since[node] = time - before;
+				this.#of_node.paid_takes[node] = takes;
 			}
-			this.#pays[node] = 1;
-			this.#paid_to[node] = to;
-			this.#paid[node] = 0;
+			this.#of_node.pays[node] = 1;
+			this.#of_node.paid_to[node] = to;
+			this.#of_node.paid[node] = 0;
 			if (this.#settling) continue;
 			pays = true;
-			const [from, level] = [this.#paid_from[node], this.#level];
-			this.#takes[place] = this.#farads[0][node] * (Math.min(to, level) - Math.min(from, level)) + this.#farads[1][node] * (Math.max(to, level) - Math.max(from, level)) + this.#gates[node] * (to - from);
+			const [from, level] = [this.#of_node.paid_from[node], this.#level];
+			this.#of_place.takes[place] = this.#of_node.farads[0][node] * (Math.min(to, level) - Math.min(from, level)) + this.#of_node.farads[1][node] * (Math.max(to, level) - Math.max(from, level)) + this.#of_node.gates[node] * (to - from);
 			// Between two that hold it against each other, what makes it rise comes from above, and what it loses goes below.
-			const volts = fight && this.#driven[place] ? to > from && !this.#fed(place) ? this.#most : 0 : this.#supplied[node];
-			this.#paid[node] = volts * this.#takes[place];
-			this.#joules += this.#paid[node] + this.#coupled(node, last, to);
+			const volts = fight && this.#of_place.driven[place] ? to > from && !this.#fed(place) ? this.#most : 0 : this.#of_node.supplied[node];
+			this.#of_node.paid[node] = volts * this.#of_place.takes[place];
+			this.#joules += this.#of_node.paid[node] + this.#coupled(node, last, to);
 			if (pushes) this.#joules += this.#slide(node, Math.max(lo, Math.min(hi, to + pushes)) - to);
 		}
 		this.#counted = 0;
-		for (let place = 0; place < this.#count && pays; place++) if (this.#pays[this.#list[place]]) this.#cross(place);
+		for (let place = 0; place < this.#count && pays; place++) if (this.#of_node.pays[this.#list[place]]) this.#cross(place);
 	}
 
 	// What a change takes that is taken back on its way, in joules: the charge up to where it has come on its way to the switching point, while the transistor that moves it opens. Nothing where no supply holds it now.
 	#runt(node, last, time) {
 		if (!this.#railed) return 0;
-		const [from, since, takes] = [this.#paid_from[node], this.#paid_since[node], this.#paid_takes[node]];
-		const part = this.#overlapped(time - since, takes) / this.#overlapped(this.#paid_until[node] - since, takes);
+		const [from, since, takes] = [this.#of_node.paid_from[node], this.#of_node.paid_since[node], this.#of_node.paid_takes[node]];
+		const part = this.#overlapped(time - since, takes) / this.#overlapped(this.#of_node.paid_until[node] - since, takes);
 		return this.#most * this.#keeps(node) * part * Math.min(Math.abs(last - from), Math.abs(this.#level - from));
 	}
 
@@ -2278,18 +2292,18 @@ class Switches {
 	*/
 	#cross(place) {
 		const node = this.#list[place];
-		const trigger = this.#triggers[place];
-		const swing = this.#paid_to[node] - this.#paid_from[node];
+		const trigger = this.#of_place.triggers[place];
+		const swing = this.#of_node.paid_to[node] - this.#of_node.paid_from[node];
 		const side = swing > 0 ? 1 : 0;
-		if (trigger < 0 || this.#gate[trigger] < 0 || this.#cards[trigger].positive !== (side === 1) || Math.abs(swing) <= Switches.#felt_move * this.#top) return;
+		if (trigger < 0 || this.#of_edge.gate[trigger] < 0 || this.#of_edge.cards[trigger].positive !== (side === 1) || Math.abs(swing) <= Switches.#felt_move * this.#top) return;
 		let coulombs = 0;
 		for (let other = 0; other < this.#count; other++) {
-			if (!this.#pays[this.#list[other]] || this.#triggers[other] !== trigger) continue;
+			if (!this.#of_node.pays[this.#list[other]] || this.#of_place.triggers[other] !== trigger) continue;
 			if (other < place) return;
-			coulombs += this.#takes[other];
+			coulombs += this.#of_place.takes[other];
 		}
 		if (!this.#opposed(trigger)) return;
-		const pair = this.#pairs[this.#pair[trigger]];
+		const pair = this.#pairs[this.#of_edge.pair[trigger]];
 		const { supply, own } = pair;
 		const inside = (own[0] * pair.level + own[1] * (supply - pair.level)) / supply;
 		const load = Math.max(0, coulombs / swing - inside);
@@ -2298,19 +2312,19 @@ class Switches {
 		const beside = pair.p.gate - pair.p.to_drain - pair.p.joins;
 		const crossed = (pair.p.to_drain + pair.n.to_drain) * (side ? Math.min(supply, pair.n.threshold) : -Math.max(0, supply - pair.p.threshold));
 		const charge = supply * (side ? supply * (load + inside + beside) + crossed : crossed - supply * beside);
-		const joules = Math.abs(swing) / this.#top * (Logic.read_table(slopes, loads, energies, Math.max(slopes[0], this.#on_slope[trigger]), load) - charge);
-		this.#paid[node] += joules;
+		const joules = Math.abs(swing) / this.#top * (Logic.read_table(slopes, loads, energies, Math.max(slopes[0], this.#of_edge.on_slope[trigger]), load) - charge);
+		this.#of_node.paid[node] += joules;
 		this.#joules += joules;
 	}
 
 	// Whether a transistor's gate moves one of the other kind too that ends in the group just solved. Only nodes are ever marked, so an end on a rail is none.
 	#opposed(trigger) {
-		const gate = this.#gate[trigger];
-		const other = this.#kind[trigger] === Switches.#p_channel ? Switches.#n_channel : Switches.#p_channel;
+		const gate = this.#of_edge.gate[trigger];
+		const other = this.#of_edge.kind[trigger] === Switches.#p_channel ? Switches.#n_channel : Switches.#p_channel;
 		const end = this.#moves_from[gate + 1];
 		for (let at = this.#moves_from[gate]; at < end; at++) {
 			const edge = this.#moves[at];
-			if (this.#kind[edge] === other && (this.#mark[this.#a[edge]] === this.#group || this.#mark[this.#b[edge]] === this.#group)) return true;
+			if (this.#of_edge.kind[edge] === other && (this.#of_node.mark[this.#of_edge.a[edge]] === this.#group || this.#of_node.mark[this.#of_edge.b[edge]] === this.#group)) return true;
 		}
 		return false;
 	}
@@ -2323,11 +2337,11 @@ class Switches {
 		let joules = 0;
 		for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1]; at++) {
 			const edge = this.#edges[at];
-			const card = this.#gate[edge] < 0 ? null : this.#cards[edge];
+			const card = this.#of_edge.gate[edge] < 0 ? null : this.#of_edge.cards[edge];
 			if (!card) continue;
-			const drain = this.#a[edge] === node;
-			joules += this.#pushed_into(this.#gate[edge], (drain ? card.to_drain : card.gate - card.to_drain) * (to - from));
-			joules += this.#pushed_into(drain ? this.#b[edge] : this.#a[edge], card.joins * (to - from));
+			const drain = this.#of_edge.a[edge] === node;
+			joules += this.#pushed_into(this.#of_edge.gate[edge], (drain ? card.to_drain : card.gate - card.to_drain) * (to - from));
+			joules += this.#pushed_into(drain ? this.#of_edge.b[edge] : this.#of_edge.a[edge], card.joins * (to - from));
 		}
 		return joules;
 	}
@@ -2337,12 +2351,12 @@ class Switches {
 		let joules = 0;
 		for (let at = this.#moves_from[gate]; at < this.#moves_from[gate + 1]; at++) {
 			const edge = this.#moves[at];
-			const card = this.#gate[edge] === gate ? this.#cards[edge] : null;
+			const card = this.#of_edge.gate[edge] === gate ? this.#of_edge.cards[edge] : null;
 			if (!card) continue;
 			for (let side = 0; side < 2; side++) {
-				const end = side ? this.#b[edge] : this.#a[edge];
+				const end = side ? this.#of_edge.b[edge] : this.#of_edge.a[edge];
 				const farads = side ? card.gate - card.to_drain : card.to_drain;
-				const until = this.#is_node(end) && !this.#loose[end] ? this.#held_until(end, gate, from, to) : to;
+				const until = this.#is_node(end) && !this.#of_node.loose[end] ? this.#held_until(end, gate, from, to) : to;
 				joules += this.#pushed_into(end, farads * (until - from));
 				if (until !== to) joules += this.#shove(end, farads * (to - until));
 			}
@@ -2352,7 +2366,7 @@ class Switches {
 
 	// Whether a channel at a node is open, or may be.
 	#opened(node) {
-		for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1]; at++) if (this.#state[this.#edges[at]]) return true;
+		for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1]; at++) if (this.#of_edge.state[this.#edges[at]]) return true;
 		return false;
 	}
 
@@ -2361,10 +2375,10 @@ class Switches {
 		let until = from;
 		for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1]; at++) {
 			const edge = this.#edges[at];
-			if (!this.#state[edge] || !this.#passes(edge, this.#paid_to[node])) continue;
-			if (this.#gate[edge] !== gate) return to;
-			const card = this.#cards[edge];
-			const off = this.#paid_to[node] + (card.positive ? -card.threshold : card.threshold);
+			if (!this.#of_edge.state[edge] || !this.#passes(edge, this.#of_node.paid_to[node])) continue;
+			if (this.#of_edge.gate[edge] !== gate) return to;
+			const card = this.#of_edge.cards[edge];
+			const off = this.#of_node.paid_to[node] + (card.positive ? -card.threshold : card.threshold);
 			until = to > from ? Math.max(until, Math.min(to, off)) : Math.min(until, Math.max(to, off));
 		}
 		return until;
@@ -2373,28 +2387,28 @@ class Switches {
 	// The joules that go with so many coulombs pushed into a signal: back into the supply that holds it, or into those around it as it moves along. What a driver from outside takes is not counted.
 	#pushed_into(signal, coulombs) {
 		if (signal >= this.#end) return 0;
-		return this.#is_node(signal) && this.#loose[signal] ? this.#shove(signal, coulombs) : -this.#supplied[signal] * coulombs;
+		return this.#is_node(signal) && this.#of_node.loose[signal] ? this.#shove(signal, coulombs) : -this.#of_node.supplied[signal] * coulombs;
 	}
 
 	// Moves a node that nothing holds by a charge pushed into it, and gives the joules of the supplies that hold what is around it. One of the group being counted has its own turn (#pay).
 	#shove(node, coulombs) {
-		return this.#counted && this.#mark[node] === this.#counted ? 0 : this.#slide(node, coulombs / (this.#keeps(node) * Switches.#sharing));
+		return this.#counted && this.#of_node.mark[node] === this.#counted ? 0 : this.#slide(node, coulombs / (this.#keeps(node) * Switches.#sharing));
 	}
 
 	// The same by some volts, as far as it can go beyond the rails.
 	#slide(node, volts) {
-		const from = this.#paid_to[node];
-		const to = Math.max(this.#floor_lo[node], Math.min(this.#ceiling_hi[node], from + volts));
-		this.#paid_to[node] = to;
+		const from = this.#of_node.paid_to[node];
+		const to = Math.max(this.#of_node.floor_lo[node], Math.min(this.#of_node.ceiling_hi[node], from + volts));
+		this.#of_node.paid_to[node] = to;
 		let supplied = 0;
 		for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1]; at++) {
 			const edge = this.#edges[at];
-			const gate = this.#gate[edge];
-			const card = gate < 0 ? null : this.#cards[edge];
+			const gate = this.#of_edge.gate[edge];
+			const card = gate < 0 ? null : this.#of_edge.cards[edge];
 			if (!card) continue;
-			const drain = this.#a[edge] === node;
-			supplied += this.#supplied[drain ? this.#b[edge] : this.#a[edge]] * card.joins;
-			if (gate < this.#end) supplied += this.#supplied[gate] * (drain ? card.to_drain : card.gate - card.to_drain);
+			const drain = this.#of_edge.a[edge] === node;
+			supplied += this.#of_node.supplied[drain ? this.#of_edge.b[edge] : this.#of_edge.a[edge]] * card.joins;
+			if (gate < this.#end) supplied += this.#of_node.supplied[gate] * (drain ? card.to_drain : card.gate - card.to_drain);
 		}
 		return supplied * (from - to);
 	}
@@ -2405,28 +2419,28 @@ class Switches {
 	*/
 	#draw(time) {
 		const flows = this.#railed && this.#least < this.#most;
-		if (!flows && !this.#flows.size) return;
+		if (!flows && !this.#of_node.flows.size) return;
 		const [starts, ends] = this.#overlap(time);
 		// What is missing until the nodes are where it flows in full, in joules, by the time constant of the resistances that hold each of them there.
 		let missing = 0;
 		for (let place = 0; place < this.#count && flows; place++) {
 			const node = this.#list[place];
-			const volts = (this.#new_lo[place] + this.#new_hi[place]) / 2;
-			missing += this.#keeps(node) * Math.abs(volts - this.#paid_to[node]) * (volts > this.#paid_to[node] ? this.#most - volts : volts);
+			const volts = (this.#of_place.new_lo[place] + this.#of_place.new_hi[place]) / 2;
+			missing += this.#keeps(node) * Math.abs(volts - this.#of_node.paid_to[node]) * (volts > this.#of_node.paid_to[node] ? this.#most - volts : volts);
 		}
 		for (let place = 0; place < this.#count; place++) {
 			const node = this.#list[place];
-			const last = this.#flows.get(node);
+			const last = this.#of_node.flows.get(node);
 			const seconds = last ? this.#overlapped(ends.at - last.from, last.takes + ends.takes) : 0;
 			if (last) {
 				this.#joules += last.watts * Math.max(0, seconds - last.spent);
-				this.#flows.delete(node);
+				this.#of_node.flows.delete(node);
 			}
-			const watts = flows && this.#new_hi[place] - this.#new_lo[place] < Switches.#known_flow * this.#top ? this.#watts(node, (this.#new_lo[place] + this.#new_hi[place]) / 2) : 0;
+			const watts = flows && this.#of_place.new_hi[place] - this.#of_place.new_lo[place] < Switches.#known_flow * this.#top ? this.#watts(node, (this.#of_place.new_lo[place] + this.#of_place.new_hi[place]) / 2) : 0;
 			if (watts <= 0) continue;
 			// One that goes on, with nothing new that lets it through, only changes in what it carries.
-			if (last && !starts.takes) this.#flows.set(node, { watts: watts, from: last.from, takes: last.takes, spent: Math.max(seconds, last.spent) + missing / watts });
-			else this.#flows.set(node, { watts: watts, from: starts.at, takes: starts.takes, spent: missing / watts });
+			if (last && !starts.takes) this.#of_node.flows.set(node, { watts: watts, from: last.from, takes: last.takes, spent: Math.max(seconds, last.spent) + missing / watts });
+			else this.#of_node.flows.set(node, { watts: watts, from: starts.at, takes: starts.takes, spent: missing / watts });
 			missing = 0;
 		}
 	}
@@ -2436,10 +2450,10 @@ class Switches {
 		let watts = 0;
 		for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1]; at++) {
 			const edge = this.#edges[at];
-			const rail = this.#a[edge] === node ? this.#b[edge] : this.#a[edge];
-			if (this.#state[edge] !== 2 || rail >= this.#first || !this.#hi[rail]) continue;
-			this.#carry(edge, node, volts, this.#hi[rail], false);
-			watts += this.#hi[rail] * this.#amperes;
+			const rail = this.#of_edge.a[edge] === node ? this.#of_edge.b[edge] : this.#of_edge.a[edge];
+			if (this.#of_edge.state[edge] !== 2 || rail >= this.#first || !this.#of_node.hi[rail]) continue;
+			this.#carry(edge, node, volts, this.#of_node.hi[rail], false);
+			watts += this.#of_node.hi[rail] * this.#answer.amperes;
 		}
 		return watts;
 	}
@@ -2454,10 +2468,10 @@ class Switches {
 			const node = this.#list[place];
 			for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1]; at++) {
 				const edge = this.#edges[at];
-				const card = this.#gate[edge] < 0 ? null : this.#cards[edge];
-				if (this.#edge_round[edge] !== this.#round || !this.#turned[edge] || !card) continue;
-				const on = this.#turned[edge] > 0;
-				const [a, b] = [this.#volts(this.#a[edge], on), this.#volts(this.#b[edge], on)];
+				const card = this.#of_edge.gate[edge] < 0 ? null : this.#of_edge.cards[edge];
+				if (this.#of_edge.edge_round[edge] !== this.#round || !this.#of_edge.turned[edge] || !card) continue;
+				const on = this.#of_edge.turned[edge] > 0;
+				const [a, b] = [this.#volts(this.#of_edge.a[edge], on), this.#volts(this.#of_edge.b[edge], on)];
 				const { before, takes } = this.#opens(edge, card.positive ? Math.max(a, b) : Math.min(a, b), on);
 				if (takes <= 0) continue;
 				if (on && time - before + takes > starts.at + starts.takes) [starts.at, starts.takes] = [time - before, takes];
@@ -2469,18 +2483,18 @@ class Switches {
 
 	// How long before its gate passes the switching point a transistor with its source at a voltage starts to conduct, or stops, and how long it takes from there until it conducts all it can, in ticks, by the edge at its gate.
 	#opens(edge, source, on) {
-		const card = this.#cards[edge];
-		const supply = this.#lo[this.#given.transistors[edge].rail];
+		const card = this.#of_edge.cards[edge];
+		const supply = this.#of_node.lo[this.#given.transistors[edge].rail];
 		const border = card.positive ? source - card.threshold : source + card.threshold;
-		const per_volt = Logic.ticks * (on ? this.#on_slope[edge] : this.#off_slope[edge]) / (0.8 * supply);
+		const per_volt = Logic.ticks * (on ? this.#of_edge.on_slope[edge] : this.#of_edge.off_slope[edge]) / (0.8 * supply);
 		return { before: (card.positive ? border - this.#level : this.#level - border) * per_volt, takes: Math.max(0, card.positive ? border : supply - border) * per_volt };
 	}
 
 	// Where a rail or a node is held now, in volts: with what the group was just solved for, or as it was before.
 	#volts(signal, solved) {
-		if (!this.#is_node(signal)) return this.#hi[signal];
-		const place = solved && this.#mark[signal] === this.#group ? this.#place[signal] : -1;
-		return place < 0 ? this.#paid_to[signal] : (this.#new_lo[place] + this.#new_hi[place]) / 2;
+		if (!this.#is_node(signal)) return this.#of_node.hi[signal];
+		const place = solved && this.#of_node.mark[signal] === this.#group ? this.#of_node.place[signal] : -1;
+		return place < 0 ? this.#of_node.paid_to[signal] : (this.#of_place.new_lo[place] + this.#of_place.new_hi[place]) / 2;
 	}
 
 	/*
@@ -2497,8 +2511,8 @@ class Switches {
 		if (!this.#given.outside.length) return false;
 		if (this.#ways_of !== 2 * this.#group + 1) this.#find_ways(1, false);
 		let at = place;
-		while (this.#from[at] >= 0) at = this.#from[at];
-		return this.#way[at] >= 0 && this.#kind[this.#way[at]] === Switches.#outside;
+		while (this.#of_place.from[at] >= 0) at = this.#of_place.from[at];
+		return this.#of_place.way[at] >= 0 && this.#of_edge.kind[this.#of_place.way[at]] === Switches.#outside;
 	}
 
 	// Which nodes of the group just solved two drivers hold against each other (see the header).
@@ -2507,10 +2521,10 @@ class Switches {
 		for (let place = 0; place < count && this.contested.size; place++) this.contested.delete(this.#list[place] - first);
 		if (!this.#railed || !this.#certain || this.#least >= this.#most) return;
 		this.#find_ways(0, true);
-		const downs = this.#way.slice(0, count);
+		const downs = this.#of_place.way.slice(0, count);
 		this.#find_ways(1, true);
 		for (let place = 0; place < count; place++) {
-			const [down, up] = [downs[place], this.#way[place]];
+			const [down, up] = [downs[place], this.#of_place.way[place]];
 			if (down < 0 || up < 0) continue;
 			const [low, high] = [this.#driver_of(down), this.#driver_of(up)];
 			if (!low || !high || (low.owner !== undefined && low.owner === high.owner)) continue;
@@ -2521,32 +2535,32 @@ class Switches {
 
 	// Who an edge drives its node for: { owner } or { net }, or null for a load: a resistor, a weak driver, or a transistor that a rail holds on.
 	#driver_of(edge) {
-		if (this.#kind[edge] === Switches.#resistor) return null;
-		if (this.#kind[edge] === Switches.#outside) {
-			const signal = this.#a[edge];
-			return this.#value[signal] === Logic.low || this.#value[signal] === Logic.high ? { net: this.#given.inputs[this.#given.reads.indexOf(signal)] } : null;
+		if (this.#of_edge.kind[edge] === Switches.#resistor) return null;
+		if (this.#of_edge.kind[edge] === Switches.#outside) {
+			const signal = this.#of_edge.a[edge];
+			return this.#of_node.value[signal] === Logic.low || this.#of_node.value[signal] === Logic.high ? { net: this.#given.inputs[this.#given.reads.indexOf(signal)] } : null;
 		}
-		return this.#gate[edge] < this.#first ? null : { owner: this.#given.owners[this.#given.transistors[edge].owner] };
+		return this.#of_edge.gate[edge] < this.#first ? null : { owner: this.#given.owners[this.#given.transistors[edge].owner] };
 	}
 
 	// The current that flows into a node of the group from higher ones, and on to lower ones, in amperes, at the middle of what it may have.
 	#through(place) {
 		const node = this.#list[place];
-		const middle = (at) => this.#is_node(at) ? (this.#new_lo[this.#place[at]] + this.#new_hi[this.#place[at]]) / 2 : (this.#lo[at] + this.#hi[at]) / 2;
+		const middle = (at) => this.#is_node(at) ? (this.#of_place.new_lo[this.#of_node.place[at]] + this.#of_place.new_hi[this.#of_node.place[at]]) / 2 : (this.#of_node.lo[at] + this.#of_node.hi[at]) / 2;
 		let [into, out] = [0, 0];
 		for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1]; at++) {
 			const edge = this.#edges[at];
-			if (this.#state[edge] !== 2) continue;
-			this.#carry(edge, node, middle(node), middle(this.#a[edge] === node ? this.#b[edge] : this.#a[edge]), false);
-			if (this.#amperes > 0) into += this.#amperes;
-			else out -= this.#amperes;
+			if (this.#of_edge.state[edge] !== 2) continue;
+			this.#carry(edge, node, middle(node), middle(this.#of_edge.a[edge] === node ? this.#of_edge.b[edge] : this.#of_edge.a[edge]), false);
+			if (this.#answer.amperes > 0) into += this.#answer.amperes;
+			else out -= this.#answer.amperes;
 		}
 		return (into + out) / 2;
 	}
 
 	// Whether a channel, a resistor or a driver may join a node of the group to a rail: not only body diodes, which may only keep it from going beyond something.
 	#joined(first) {
-		const [stack, queued] = [this.#stack, this.#queued];
+		const [stack, queued] = [this.#of_place.stack, this.#of_place.queued];
 		queued.fill(0, 0, this.#count);
 		queued[first] = 1;
 		stack[0] = first;
@@ -2555,10 +2569,10 @@ class Switches {
 			const node = this.#list[stack[--depth]];
 			for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1]; at++) {
 				const edge = this.#edges[at];
-				if (!this.#state[edge]) continue;
-				const other = this.#a[edge] === node ? this.#b[edge] : this.#a[edge];
+				if (!this.#of_edge.state[edge]) continue;
+				const other = this.#of_edge.a[edge] === node ? this.#of_edge.b[edge] : this.#of_edge.a[edge];
 				if (!this.#is_node(other)) return true;
-				const place = this.#place[other];
+				const place = this.#of_node.place[other];
 				if (queued[place]) continue;
 				queued[place] = 1;
 				stack[depth++] = place;
@@ -2571,32 +2585,32 @@ class Switches {
 	#stir(node) {
 		for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1]; at++) {
 			const edge = this.#edges[at];
-			if (this.#gate[edge] < 0) continue;
-			const other = this.#a[edge] === node ? this.#b[edge] : this.#a[edge];
-			if (!this.#is_node(other) || !this.#loose[other] || this.#mark[other] === this.#group) continue;
-			if (this.#mark[other] > this.#solved) this.#later.push(other);
+			if (this.#of_edge.gate[edge] < 0) continue;
+			const other = this.#of_edge.a[edge] === node ? this.#of_edge.b[edge] : this.#of_edge.a[edge];
+			if (!this.#is_node(other) || !this.#of_node.loose[other] || this.#of_node.mark[other] === this.#group) continue;
+			if (this.#of_node.mark[other] > this.#solved) this.#later.push(other);
 			else this.#seeds.push(other);
 		}
 	}
 
 	// Until when a node that nothing drives surely keeps its value: until all that can leak from it has taken it to the voltage where it no longer reads as that.
 	#last(node, level, from) {
-		const volts = level === Logic.high ? this.#next_lo[node] - this.#high[node] : this.#low[node] - this.#next_hi[node];
+		const volts = level === Logic.high ? this.#of_node.next_lo[node] - this.#of_node.high[node] : this.#of_node.low[node] - this.#of_node.next_hi[node];
 		// What leaked before it was moved again is not known, so it gets no more time than it had.
-		this.#ends[node] = Math.min(this.#ends[node], from + Logic.to_ticks(this.#keeps(node) * Switches.#sharing * volts / this.#leak[node]) + 1);
-		if (this.#ends[node] >= this.#alarm) return;
-		this.#alarm = this.#ends[node];
+		this.#of_node.ends[node] = Math.min(this.#of_node.ends[node], from + Logic.to_ticks(this.#keeps(node) * Switches.#sharing * volts / this.#of_node.leak[node]) + 1);
+		if (this.#of_node.ends[node] >= this.#alarm) return;
+		this.#alarm = this.#of_node.ends[node];
 		this.#wake();
 	}
 
 	// A mirror's value, sooner than its node's by how long the voltage that a bridge makes of it takes to the switching point.
 	#reflect(node, value, retold, time) {
-		if (value === this.#mirror_told[node] && !retold) return;
-		this.#mirror_told[node] = value;
+		if (value === this.#of_node.mirror_told[node] && !retold) return;
+		this.#of_node.mirror_told[node] = value;
 		const way = this.#level / this.#top;
 		const part = value === Logic.high ? way : value === Logic.low ? 1 - way : 0;
-		const due = this.#due[node];
-		this.#tell(this.#mirror[node], value, due === -Infinity ? due : Math.max(time, due - Logic.to_ticks(this.#slope[node] / 0.8 * part)), this.#slope[node]);
+		const due = this.#of_node.due[node];
+		this.#tell(this.#of_node.mirror[node], value, due === -Infinity ? due : Math.max(time, due - Logic.to_ticks(this.#of_node.slope[node] / 0.8 * part)), this.#of_node.slope[node]);
 	}
 
 	// A list over an edge's time, straight between its entries and on beyond them, never below 0. from: where it begins in a longer one.
@@ -2625,7 +2639,7 @@ class Switches {
 
 	// How long after its gate's net has passed the switching point a transistor lets go.
 	#lets_go(edge, slope) {
-		const { off } = this.#cards[edge];
+		const { off } = this.#of_edge.cards[edge];
 		return Bridges.between(off.slopes, off.delays, slope);
 	}
 
@@ -2636,36 +2650,36 @@ class Switches {
 	*/
 	#move(side, level, time) {
 		const count = this.#count;
-		const [list, from, flow] = [this.#list, this.#from, this.#flow];
+		const [list, from, flow] = [this.#list, this.#of_place.from, this.#of_place.flow];
 		this.#find_ways(side, false);
 		flow.fill(0, 0, count);
 		// Whether a resistor or a driver from outside is on any way: only those are so slow that gates show all their charge.
 		let slow = false;
-		for (let place = 0; place < count && !slow; place++) slow = this.#way[place] >= 0 && this.#gate[this.#way[place]] < 0;
-		this.#hidden.fill(0, 0, count);
+		for (let place = 0; place < count && !slow; place++) slow = this.#of_place.way[place] >= 0 && this.#of_edge.gate[this.#of_place.way[place]] < 0;
+		this.#of_place.hidden.fill(0, 0, count);
 		// When the last of what turned off let go, and by when it has at the latest where transistors pull the other way.
 		let [released, overcome] = [-Infinity, -Infinity];
 		for (let place = 0; place < count; place++) {
 			const node = list[place];
 			for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1]; at++) {
 				const edge = this.#edges[at];
-				if (this.#edge_round[edge] !== this.#round || this.#turned[edge] >= 0) continue;
-				const card = this.#gate[edge] < 0 ? null : this.#cards[edge];
-				const until = card ? this.#lets_go(edge, this.#off_slope[edge]) : 0;
-				released = Math.max(released, this.#off_since[edge] + Logic.ticks * until);
+				if (this.#of_edge.edge_round[edge] !== this.#round || this.#of_edge.turned[edge] >= 0) continue;
+				const card = this.#of_edge.gate[edge] < 0 ? null : this.#of_edge.cards[edge];
+				const until = card ? this.#lets_go(edge, this.#of_edge.off_slope[edge]) : 0;
+				released = Math.max(released, this.#of_edge.off_since[edge] + Logic.ticks * until);
 				// In an inverter the other transistor has moved the output by then, whether this one still conducts or not, as it does from some 7 V on.
-				const times = card ? this.#times[2 * this.#pair[edge] + (card.positive ? 0 : 1)] : null;
-				overcome = Math.max(overcome, this.#off_since[edge] + Logic.ticks * (card ? Math.min(until, this.#behind_edge(times.slopes, times.bare, 0, this.#off_slope[edge])) : 0));
+				const times = card ? this.#times[2 * this.#of_edge.pair[edge] + (card.positive ? 0 : 1)] : null;
+				overcome = Math.max(overcome, this.#of_edge.off_since[edge] + Logic.ticks * (card ? Math.min(until, this.#behind_edge(times.slopes, times.bare, 0, this.#of_edge.off_slope[edge])) : 0));
 			}
-			if (this.#way[place] < 0) continue;
+			if (this.#of_place.way[place] < 0) continue;
 			this.#beside(place, side);
 			const coulombs = this.#coulombs(place, side);
 			for (let at = place; at >= 0 && coulombs > 0; at = from[at]) flow[at] += coulombs;
 			const hidden = slow ? this.#unfelt(place, side) : 0;
-			for (let at = place; at >= 0 && hidden > 0; at = from[at]) this.#hidden[at] += hidden;
+			for (let at = place; at >= 0 && hidden > 0; at = from[at]) this.#of_place.hidden[at] += hidden;
 		}
 		for (let place = 0; place < count; place++) {
-			if (!this.#driven[place] || this.#value_of(list[place], this.#new_lo[place], this.#new_hi[place]) !== level) continue;
+			if (!this.#of_place.driven[place] || this.#value_of(list[place], this.#of_place.new_lo[place], this.#of_place.new_hi[place]) !== level) continue;
 			this.#arrive_by(place, side, released, overcome, time);
 		}
 	}
@@ -2673,23 +2687,23 @@ class Switches {
 	// The edges beside a place's way, between the same two ends, that carry a part of its charge: share_of, first_on and last_on.
 	#beside(place, side) {
 		const node = this.#list[place];
-		const way = this.#way[place];
-		const other = this.#a[way] === node ? this.#b[way] : this.#a[way];
+		const way = this.#of_place.way[place];
+		const other = this.#of_edge.a[way] === node ? this.#of_edge.b[way] : this.#of_edge.a[way];
 		const own = 1 / this.#resistance(way, node, side, false);
 		let whole = 0;
 		let [first, last] = [Infinity, -Infinity];
 		for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1]; at++) {
 			const edge = this.#edges[at];
-			if (!this.#sure(edge) || (this.#a[edge] === node ? this.#b[edge] : this.#a[edge]) !== other) continue;
+			if (!this.#sure(edge) || (this.#of_edge.a[edge] === node ? this.#of_edge.b[edge] : this.#of_edge.a[edge]) !== other) continue;
 			const conductance = 1 / this.#resistance(edge, node, side, false);
 			if (!conductance) continue;
 			whole += conductance;
-			first = Math.min(first, this.#on_since[edge]);
-			last = Math.max(last, this.#on_since[edge]);
+			first = Math.min(first, this.#of_edge.on_since[edge]);
+			last = Math.max(last, this.#of_edge.on_since[edge]);
 		}
-		this.#share_of[place] = own / whole;
-		this.#first_on[place] = first;
-		this.#last_on[place] = last;
+		this.#of_place.share_of[place] = own / whole;
+		this.#of_place.first_on[place] = first;
+		this.#of_place.last_on[place] = last;
 	}
 
 	/*
@@ -2700,15 +2714,15 @@ class Switches {
 	#coulombs(place, side) {
 		const node = this.#list[place];
 		const swing = this.#travel(place, side);
-		let coulombs = (this.#farads[side ? 0 : 1][node] + this.#felt[side][node]) * swing;
+		let coulombs = (this.#of_node.farads[side ? 0 : 1][node] + this.#of_node.felt[side][node]) * swing;
 		for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1]; at++) {
 			const edge = this.#edges[at];
-			const card = this.#gate[edge] < 0 ? null : this.#cards[edge];
-			const drain = this.#a[edge] === node;
-			const other = drain ? this.#b[edge] : this.#a[edge];
-			if (!card || !this.#state[edge] || !this.#is_node(other)) continue;
+			const card = this.#of_edge.gate[edge] < 0 ? null : this.#of_edge.cards[edge];
+			const drain = this.#of_edge.a[edge] === node;
+			const other = drain ? this.#of_edge.b[edge] : this.#of_edge.a[edge];
+			if (!card || !this.#of_edge.state[edge] || !this.#is_node(other)) continue;
 			coulombs -= (drain ? card.drain : card.source)[side ? 0 : 1] * swing;
-			coulombs += (drain ? card.to_drain : card.gate - card.to_drain) * this.#share_felt[side] * swing + card.joins * Math.max(0, swing - this.#travel(this.#place[other], side));
+			coulombs += (drain ? card.to_drain : card.gate - card.to_drain) * this.#share_felt[side] * swing + card.joins * Math.max(0, swing - this.#travel(this.#of_node.place[other], side));
 		}
 		return Math.max(0, coulombs);
 	}
@@ -2716,12 +2730,12 @@ class Switches {
 	// The rest of the charge of those gates, which only an edge slower than their own time constant meets, in coulombs.
 	#unfelt(place, side) {
 		const node = this.#list[place];
-		let farads = this.#gates[node] - this.#felt[side][node];
+		let farads = this.#of_node.gates[node] - this.#of_node.felt[side][node];
 		for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1]; at++) {
 			const edge = this.#edges[at];
-			const card = this.#gate[edge] < 0 ? null : this.#cards[edge];
-			const drain = this.#a[edge] === node;
-			if (!card || !this.#state[edge] || !this.#is_node(drain ? this.#b[edge] : this.#a[edge])) continue;
+			const card = this.#of_edge.gate[edge] < 0 ? null : this.#of_edge.cards[edge];
+			const drain = this.#of_edge.a[edge] === node;
+			if (!card || !this.#of_edge.state[edge] || !this.#is_node(drain ? this.#of_edge.b[edge] : this.#of_edge.a[edge])) continue;
 			farads += (drain ? card.to_drain : card.gate - card.to_drain) * (1 - this.#share_felt[side]);
 		}
 		return Math.max(0, farads) * this.#travel(place, side);
@@ -2756,7 +2770,7 @@ class Switches {
 
 	// How far a node has to go, in volts, from the farthest it may be.
 	#swing(place, side) {
-		return Math.max(0, side ? this.#new_lo[place] - this.#old_lo[place] : this.#old_hi[place] - this.#new_hi[place]);
+		return Math.max(0, side ? this.#of_place.new_lo[place] - this.#of_place.old_lo[place] : this.#of_place.old_hi[place] - this.#of_place.new_hi[place]);
 	}
 
 	/*
@@ -2764,14 +2778,14 @@ class Switches {
 		to be in the middle of where it may be; one that something drove, by a gate nobody knew, at its farthest.
 	*/
 	#travel(place, side) {
-		if (!this.#was_kept[place]) return this.#swing(place, side);
-		const from = (this.#old_lo[place] + this.#old_hi[place]) / 2;
-		return Math.max(0, side ? this.#new_lo[place] - from : from - this.#new_hi[place]);
+		if (!this.#of_place.was_kept[place]) return this.#swing(place, side);
+		const from = (this.#of_place.old_lo[place] + this.#of_place.old_hi[place]) / 2;
+		return Math.max(0, side ? this.#of_place.new_lo[place] - from : from - this.#of_place.new_hi[place]);
 	}
 
 	// Whether what conducts leads from a node through one of its edges to a supply or a driver, without coming by the node again.
 	#leads(edge, node) {
-		const next = (one, from) => this.#a[one] === from ? this.#b[one] : this.#a[one];
+		const next = (one, from) => this.#of_edge.a[one] === from ? this.#of_edge.b[one] : this.#of_edge.a[one];
 		const seen = new Set([node]);
 		const waiting = [next(edge, node)];
 		while (waiting.length) {
@@ -2780,14 +2794,14 @@ class Switches {
 			if (seen.has(signal)) continue;
 			seen.add(signal);
 			for (let at = this.#edges_from[signal]; at < this.#edges_from[signal + 1]; at++)
-				if (this.#state[this.#edges[at]] === 2) waiting.push(next(this.#edges[at], signal));
+				if (this.#of_edge.state[this.#edges[at]] === 2) waiting.push(next(this.#edges[at], signal));
 		}
 		return false;
 	}
 
 	// Whether current is sure to flow through an edge: a channel or a driver that is on, or a body diode.
 	#sure(edge) {
-		return this.#state[edge] === 2 || this.#leaps[edge] === 1;
+		return this.#of_edge.state[edge] === 2 || this.#of_edge.leaps[edge] === 1;
 	}
 
 	/*
@@ -2797,7 +2811,7 @@ class Switches {
 	#find_ways(side, still) {
 		const count = this.#count;
 		this.#ways_of = 2 * this.#group + side;
-		const [list, ohms, way, from, queue, queued] = [this.#list, this.#ohms, this.#way, this.#from, this.#stack, this.#queued];
+		const [list, ohms, way, from, queue, queued] = [this.#list, this.#of_place.ohms, this.#of_place.way, this.#of_place.from, this.#of_place.stack, this.#of_place.queued];
 		let [head, waiting] = [0, 0];
 		for (let place = 0; place < count; place++) {
 			const node = list[place];
@@ -2807,8 +2821,8 @@ class Switches {
 			queued[place] = 0;
 			for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1]; at++) {
 				const edge = this.#edges[at];
-				const other = this.#a[edge] === node ? this.#b[edge] : this.#a[edge];
-				if (!this.#sure(edge) || this.#is_node(other) || (side ? this.#lo[other] <= this.#level : this.#hi[other] >= this.#level)) continue;
+				const other = this.#of_edge.a[edge] === node ? this.#of_edge.b[edge] : this.#of_edge.a[edge];
+				if (!this.#sure(edge) || this.#is_node(other) || (side ? this.#of_node.lo[other] <= this.#level : this.#of_node.hi[other] >= this.#level)) continue;
 				const found = this.#resistance(edge, node, side, still);
 				if (found >= ohms[place]) continue;
 				ohms[place] = found;
@@ -2827,9 +2841,9 @@ class Switches {
 			const node = list[place];
 			for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1]; at++) {
 				const edge = this.#edges[at];
-				const other = this.#a[edge] === node ? this.#b[edge] : this.#a[edge];
+				const other = this.#of_edge.a[edge] === node ? this.#of_edge.b[edge] : this.#of_edge.a[edge];
 				if (!this.#sure(edge) || !this.#is_node(other)) continue;
-				const target = this.#place[other];
+				const target = this.#of_node.place[other];
 				const found = ohms[place] + this.#resistance(edge, other, side, still);
 				if (found >= ohms[target]) continue;
 				ohms[target] = found;
@@ -2844,12 +2858,12 @@ class Switches {
 
 	// An edge's resistance while it moves a node to one side: Infinity where it cannot bring it past the switching point.
 	#resistance(edge, node, side, still) {
-		const kind = this.#kind[edge];
-		if (kind === Switches.#resistor) return 1 / this.#strong[edge];
-		if (kind === Switches.#outside) return 1 / (this.#value[this.#a[edge]] > Logic.open ? this.#weak[edge] : this.#strong[edge]);
-		const card = this.#cards[edge];
-		if (this.#state[edge] !== 2) return (card.positive === (this.#b[edge] === node)) === (side === 1) ? card.diode.resistance : Infinity;
-		const border = card.positive ? this.#gate_hi[edge] + card.threshold : this.#gate_lo[edge] - card.threshold;
+		const kind = this.#of_edge.kind[edge];
+		if (kind === Switches.#resistor) return 1 / this.#of_edge.strong[edge];
+		if (kind === Switches.#outside) return 1 / (this.#of_node.value[this.#of_edge.a[edge]] > Logic.open ? this.#of_edge.weak[edge] : this.#of_edge.strong[edge]);
+		const card = this.#of_edge.cards[edge];
+		if (this.#of_edge.state[edge] !== 2) return (card.positive === (this.#of_edge.b[edge] === node)) === (side === 1) ? card.diode.resistance : Infinity;
+		const border = card.positive ? this.#of_edge.gate_hi[edge] + card.threshold : this.#of_edge.gate_lo[edge] - card.threshold;
 		if (card.positive ? !side && border >= this.#level : side && border <= this.#level) return Infinity;
 		const [most, conductance] = [card.conductances[card.conductances.length - 1], this.#conductance(edge)];
 		// On a way with others it has a part of the voltage across it, so it is between the two.
@@ -2859,15 +2873,15 @@ class Switches {
 	// The conductance of a place's way and of all that is sure to conduct beside it, between the same two ends: at rest, and as those that take as long to charge a capacitor.
 	#abreast(place, side) {
 		const node = this.#list[place];
-		const way = this.#way[place];
-		const to = this.#a[way] === node ? this.#b[way] : this.#a[way];
+		const way = this.#of_place.way[place];
+		const to = this.#of_edge.a[way] === node ? this.#of_edge.b[way] : this.#of_edge.a[way];
 		let [still, dynamic] = [0, 0];
 		for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1]; at++) {
 			const edge = this.#edges[at];
-			if (!this.#sure(edge) || (this.#a[edge] === node ? this.#b[edge] : this.#a[edge]) !== to) continue;
+			if (!this.#sure(edge) || (this.#of_edge.a[edge] === node ? this.#of_edge.b[edge] : this.#of_edge.a[edge]) !== to) continue;
 			const conductance = 1 / this.#resistance(edge, node, side, true);
 			if (!conductance) continue;
-			const card = this.#gate[edge] < 0 || this.#state[edge] !== 2 ? null : this.#cards[edge];
+			const card = this.#of_edge.gate[edge] < 0 || this.#of_edge.state[edge] !== 2 ? null : this.#of_edge.cards[edge];
 			still += conductance;
 			dynamic += card && card.dynamic[side] < Infinity ? 1 / card.dynamic[side] * Math.min(1, conductance / card.conductances[card.conductances.length - 1]) : conductance;
 		}
@@ -2876,8 +2890,8 @@ class Switches {
 
 	// A channel's conductance with little across it, its source on its rail, at the least that its gate gives it.
 	#conductance(edge) {
-		const card = this.#cards[edge];
-		const drive = card.positive ? this.#lo[this.#given.transistors[edge].rail] - this.#gate_hi[edge] : this.#gate_lo[edge];
+		const card = this.#of_edge.cards[edge];
+		const drive = card.positive ? this.#of_node.lo[this.#given.transistors[edge].rail] - this.#of_edge.gate_hi[edge] : this.#of_edge.gate_lo[edge];
 		return Bridges.between(card.drives, card.conductances, drive);
 	}
 
@@ -2888,7 +2902,7 @@ class Switches {
 		sooner than what held the node let go: released behind a resistor or a driver from outside, overcome on a way of transistors.
 	*/
 	#arrive_by(place, side, released, overcome, time) {
-		const [from, way, ohms, flow] = [this.#from, this.#way, this.#ohms, this.#flow];
+		const [from, way, ohms, flow] = [this.#of_place.from, this.#of_place.way, this.#of_place.ohms, this.#of_place.flow];
 		const node = this.#list[place];
 		const swing = Math.max(this.#swing(place, side), 0.2 * this.#top);
 		const [until, span] = [this.#until[side], this.#spans[side]];
@@ -2900,11 +2914,11 @@ class Switches {
 		let ramp = 0;
 		let let_go = overcome;
 		for (let at = way[place] < 0 ? -1 : place; at >= 0; at = from[at]) {
-			if (this.#gate[way[at]] < 0) let_go = released;
-			const resistance = this.#share_of[at] * (ohms[at] - (from[at] < 0 ? 0 : ohms[from[at]])) / swing;
+			if (this.#of_edge.gate[way[at]] < 0) let_go = released;
+			const resistance = this.#of_place.share_of[at] * (ohms[at] - (from[at] < 0 ? 0 : ohms[from[at]])) / swing;
 			whole += resistance * flow[at];
-			longer += resistance * this.#hidden[at];
-			if (this.#kind[way[at]] === Switches.#outside) ramp = this.#on_slope[way[at]] / 0.8;
+			longer += resistance * this.#of_place.hidden[at];
+			if (this.#of_edge.kind[way[at]] === Switches.#outside) ramp = this.#of_edge.on_slope[way[at]] / 0.8;
 		}
 		const part = side ? this.#level / this.#top : 1 - this.#level / this.#top;
 		if (longer > 0) {
@@ -2916,46 +2930,46 @@ class Switches {
 		let latest = -Infinity;
 		for (let at = way[place] < 0 ? -1 : place; at >= 0; at = from[at]) {
 			const edge = way[at];
-			const share = this.#share_of[at];
-			const outside = this.#kind[edge] === Switches.#outside;
-			let arrives = this.#last_on[at] + Logic.ticks * (outside ? this.#behind(part, ramp, whole) : until * whole);
+			const share = this.#of_place.share_of[at];
+			const outside = this.#of_edge.kind[edge] === Switches.#outside;
+			let arrives = this.#of_place.last_on[at] + Logic.ticks * (outside ? this.#behind(part, ramp, whole) : until * whole);
 			let slope = outside ? Math.hypot(0.8 * ramp, span * whole) : span * whole;
-			if (this.#gate[edge] >= 0 && this.#state[edge] === 2) {
-				const card = this.#cards[edge];
+			if (this.#of_edge.gate[edge] >= 0 && this.#of_edge.state[edge] === 2) {
+				const card = this.#of_edge.cards[edge];
 				const own = share * (ohms[at] - (from[at] < 0 ? 0 : ohms[from[at]])) * flow[at] / swing;
 				const rest = (whole - own) * (helped ? 0.5 : 1);
-				const pair = 2 * this.#pair[edge];
+				const pair = 2 * this.#of_edge.pair[edge];
 				if (card.positive === (side === 1)) {
 					const times = this.#times[pair + side];
 					const row = node * times.slopes.length;
 					const farads = flow[at] / swing;
-					const more = farads - this.#farads[side ? 0 : 1][node] - this.#felt[side][node];
-					const slow = this.#behind_edge(times.slopes, times.delays, row, this.#on_slope[edge]);
+					const more = farads - this.#of_node.farads[side ? 0 : 1][node] - this.#of_node.felt[side][node];
+					const slow = this.#behind_edge(times.slopes, times.delays, row, this.#of_edge.on_slope[edge]);
 					const alone = Math.max(0, slow + this.#more(times, times.by_load, node, more));
 					// A gate that is not all the way at its rail has it conduct less than the inverter's.
 					const weaker = 1 - Math.min(1, this.#conductance(edge) / card.conductances[card.conductances.length - 1]);
 					// Of several side by side: the first of them alone, or all of them from the last one on.
-					const [one, all] = [this.#first_on[at] + Logic.ticks * alone, this.#last_on[at] + Logic.ticks * (share < 1 ? Math.max(0, slow + this.#more(times, times.by_load, node, more - farads * (1 - share))) : alone)];
+					const [one, all] = [this.#of_place.first_on[at] + Logic.ticks * alone, this.#of_place.last_on[at] + Logic.ticks * (share < 1 ? Math.max(0, slow + this.#more(times, times.by_load, node, more - farads * (1 - share))) : alone)];
 					arrives = Math.min(one, all) + Logic.ticks * until * (rest + own * weaker);
 					if (!helped && (place !== at || from[at] >= 0)) arrives += Logic.ticks * this.#in_series(place, at, side, alone);
-					slope = Math.hypot(Math.max(0, this.#behind_edge(times.slopes, times.edges, row, this.#on_slope[edge]) + this.#more(times, times.edges_by_load, node, more - farads * (1 - share))), span * (rest + own * weaker));
+					slope = Math.hypot(Math.max(0, this.#behind_edge(times.slopes, times.edges, row, this.#of_edge.on_slope[edge]) + this.#more(times, times.edges_by_load, node, more - farads * (1 - share))), span * (rest + own * weaker));
 				}
 				// Against its kind, as an N-channel that pulls a node high: what its inverter takes without a load, then its resistance.
 				else {
 					const times = this.#times[pair + 1 - side];
-					arrives += Logic.ticks * this.#behind_edge(times.slopes, times.bare, 0, this.#on_slope[edge]);
+					arrives += Logic.ticks * this.#behind_edge(times.slopes, times.bare, 0, this.#of_edge.on_slope[edge]);
 				}
 			}
 			if (arrives > latest) {
 				latest = arrives;
-				this.#triggers[place] = edge;
+				this.#of_place.triggers[place] = edge;
 			}
 			if (!(arrives > due)) continue;
 			due = arrives;
 			edge_time = slope;
 		}
-		this.#arrivals[place] = Math.max(time, Math.round(due));
-		this.#edge_times[place] = edge_time;
+		this.#of_place.arrivals[place] = Math.max(time, Math.round(due));
+		this.#of_place.edge_times[place] = edge_time;
 	}
 
 	// Whether a channel of the other kind than a side's leads to a node from one that goes the same way, and not by way of this one.
@@ -2963,14 +2977,14 @@ class Switches {
 		const node = this.#list[place];
 		const comes_from = (other) => {
 			let at = other;
-			while (at >= 0 && at !== place) at = this.#from[at];
+			while (at >= 0 && at !== place) at = this.#of_place.from[at];
 			return at === place;
 		};
 		for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1]; at++) {
 			const edge = this.#edges[at];
-			if (this.#gate[edge] < 0 || this.#state[edge] !== 2 || this.#cards[edge].positive === (side === 1)) continue;
-			const other = this.#a[edge] === node ? this.#b[edge] : this.#a[edge];
-			if (this.#is_node(other) && this.#swing(this.#place[other], side) > 0 && !comes_from(this.#place[other])) return true;
+			if (this.#of_edge.gate[edge] < 0 || this.#of_edge.state[edge] !== 2 || this.#of_edge.cards[edge].positive === (side === 1)) continue;
+			const other = this.#of_edge.a[edge] === node ? this.#of_edge.b[edge] : this.#of_edge.a[edge];
+			if (this.#is_node(other) && this.#swing(this.#of_node.place[other], side) > 0 && !comes_from(this.#of_node.place[other])) return true;
 		}
 		return false;
 	}
@@ -2981,22 +2995,22 @@ class Switches {
 		(SwitchTiming.js, stack). alone: that one's own delay.
 	*/
 	#in_series(place, trigger, side, alone) {
-		const [from, way] = [this.#from, this.#way];
+		const [from, way] = [this.#of_place.from, this.#of_place.way];
 		let longer = 0;
 		for (let at = place; at >= 0; at = from[at]) {
 			const edge = way[at];
-			const card = this.#gate[edge] < 0 || this.#state[edge] !== 2 ? null : this.#cards[edge];
+			const card = this.#of_edge.gate[edge] < 0 || this.#of_edge.state[edge] !== 2 ? null : this.#of_edge.cards[edge];
 			if (at === trigger || !card || card.positive !== (side === 1)) continue;
 			const { time, pulls, together } = card.stack;
-			const drive = side ? this.#lo[this.#given.transistors[edge].rail] - this.#gate_hi[edge] : this.#gate_lo[edge];
+			const drive = side ? this.#of_node.lo[this.#given.transistors[edge].rail] - this.#of_edge.gate_hi[edge] : this.#of_edge.gate_lo[edge];
 			// How far its source was from the rail, if that is the end that goes there first: its gate's charge hangs on that one.
 			let away = 0;
-			if (from[at] >= 0 && this.#b[edge] === this.#list[from[at]]) {
-				const middle = (this.#old_lo[from[at]] + this.#old_hi[from[at]]) / 2;
+			if (from[at] >= 0 && this.#of_edge.b[edge] === this.#list[from[at]]) {
+				const middle = (this.#of_place.old_lo[from[at]] + this.#of_place.old_hi[from[at]]) / 2;
 				away = Math.max(0, side ? this.#top - middle : middle);
 			}
 			// The part of it that is new: one that turned on long before is on.
-			const before = (this.#last_on[trigger] - this.#last_on[at]) / Logic.ticks;
+			const before = (this.#of_place.last_on[trigger] - this.#of_place.last_on[at]) / Logic.ticks;
 			const fresh = Math.max(0, Math.min(1, 1 - before / alone));
 			const behind = drive > pulls && away > drive - pulls ? time * Math.log(away / (drive - pulls)) : 0;
 			longer += fresh * (together + time * Math.log(1 + away / this.#top)) + (1 - fresh) * behind;
@@ -3010,36 +3024,36 @@ class Switches {
 	*/
 	#cause(place, unknown, time) {
 		let found = unknown ? Infinity : time;
-		this.#edge_time = 0;
+		this.#answer.edge_time = 0;
 		const node = this.#list[place];
 		// The charge that takes it from where it is to the switching point. A mirror's node that was let go is at one of the rails mostly, whichever that is.
-		const free = this.#mirror[node] >= 0 && this.#mirror_told[node] === Logic.open;
-		const coulombs = free ? Math.min(this.#farads[0][node] * this.#low[node], this.#farads[1][node] * (this.#top - this.#high[node])) : this.#farads[0][node] * Math.max(0, this.#low[node] - this.#hi[node]) + this.#farads[1][node] * Math.max(0, this.#lo[node] - this.#high[node]);
+		const free = this.#of_node.mirror[node] >= 0 && this.#of_node.mirror_told[node] === Logic.open;
+		const coulombs = free ? Math.min(this.#of_node.farads[0][node] * this.#of_node.low[node], this.#of_node.farads[1][node] * (this.#top - this.#of_node.high[node])) : this.#of_node.farads[0][node] * Math.max(0, this.#of_node.low[node] - this.#of_node.hi[node]) + this.#of_node.farads[1][node] * Math.max(0, this.#of_node.lo[node] - this.#of_node.high[node]);
 		for (let index = 0; index < this.#count; index++) {
 			const other = this.#list[index];
 			for (let at = this.#edges_from[other]; at < this.#edges_from[other + 1]; at++) {
 				const edge = this.#edges[at];
-				if (this.#edge_round[edge] !== this.#round) continue;
-				const [on, card] = [this.#turned[edge] >= 0, this.#gate[edge] < 0 ? null : this.#cards[edge]];
-				const slope = on ? this.#on_slope[edge] : this.#off_slope[edge];
-				let changes = on ? this.#on_since[edge] : this.#off_since[edge];
+				if (this.#of_edge.edge_round[edge] !== this.#round) continue;
+				const [on, card] = [this.#of_edge.turned[edge] >= 0, this.#of_edge.gate[edge] < 0 ? null : this.#of_edge.cards[edge]];
+				const slope = on ? this.#of_edge.on_slope[edge] : this.#of_edge.off_slope[edge];
+				let changes = on ? this.#of_edge.on_since[edge] : this.#of_edge.off_since[edge];
 				// One that a gate hardly opens takes its time.
 				if (card && unknown) changes += Logic.ticks * (this.#lets_go(edge, slope) + (on ? coulombs / this.#most_current(edge) : 0));
 				else if (card && on) {
-					const times = this.#times[2 * this.#pair[edge] + (card.positive ? 1 : 0)];
+					const times = this.#times[2 * this.#of_edge.pair[edge] + (card.positive ? 1 : 0)];
 					changes += Logic.ticks * this.#behind_edge(times.slopes, times.bare, 0, slope);
-					this.#edge_time = this.#behind_edge(times.slopes, times.bare_edges, 0, slope);
+					this.#answer.edge_time = this.#behind_edge(times.slopes, times.bare_edges, 0, slope);
 				}
 				found = unknown ? Math.min(found, changes) : Math.max(found, changes);
 			}
 		}
-		this.#arrival = found === Infinity ? time : Math.max(time, Math.round(found));
+		this.#answer.arrival = found === Infinity ? time : Math.max(time, Math.round(found));
 	}
 
 	// The most current, in amperes, that a transistor carries with its source on its rail, at the voltages that its gate may have; infinite for none at all, which has other reasons.
 	#most_current(edge) {
-		const card = this.#cards[edge];
-		const drive = card.positive ? this.#lo[this.#given.transistors[edge].rail] - this.#gate_lo[edge] : this.#gate_hi[edge];
+		const card = this.#of_edge.cards[edge];
+		const drive = card.positive ? this.#of_node.lo[this.#given.transistors[edge].rail] - this.#of_edge.gate_lo[edge] : this.#of_edge.gate_hi[edge];
 		if (drive <= card.threshold) return Infinity;
 		if (drive >= card.drives[0]) return Bridges.between(card.drives, card.currents, drive);
 		return card.currents[0] * (drive - card.threshold) / (card.drives[0] - card.threshold);

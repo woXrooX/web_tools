@@ -31,7 +31,6 @@ class Runner {
 	static #draining = false;
 	static #pending = 0;
 	static #on_answer = null;
-	static #validation = null;
 	// The ngspice results for the tests, as a promise, once they were asked for.
 	static #references = null;
 	// The jobs that wait for their answer (run), by their ids.
@@ -122,34 +121,22 @@ class Runner {
 		this.#send({ type: "unload", generation: this.generation });
 	}
 
-	/*
-		Runs every validation test where the simulation runs. Resolves to { results, source } (source: Reference.source).
-		While the tests run, asking again gives the same promise.
-	*/
-	static validate() {
-		if (this.#validation) return this.#validation.promise;
-		const validation = {};
-		validation.promise = new Promise((resolve, reject) => {
-			validation.resolve = resolve;
-			validation.reject = reject;
-		});
-		this.#validation = validation;
-		this.#references ||= this.#load_references();
-		this.#references.then(() => this.#send({ type: "validate" }), (error) => {
+	// Resolves once the validation tests (the job "validate") can have the ngspice results that they are held against, or rejects with why they can't.
+	static references() {
+		this.#references ||= this.#load_references().catch((error) => {
 			this.#references = null;
-			this.#receive({ type: "error", command: "validate", message: error.message });
+			throw error;
 		});
-		return validation.promise;
+		return this.#references;
 	}
-
 
 	/*
 		Runs a job with a circuit of its own where the simulation runs, its plan made on the page: "sweep", a DC sweep
 		(roadmap step 3.3, Sweep.run), "measure", a gate's measurements (roadmap step 6.2, GateTest.measure), "timing", one
 		step of making a gate's timing tables (roadmap step 6.4, GateTiming.run), "levels", one run of a check of a block's levels
 		(roadmap step 6.7, LevelTest.run), "vectors", a stretch of its test vectors (roadmap step 6.8, LevelTest.play), "ac", a frequency
-		response (roadmap step 8.1, SmallSignal.run), "noise" (roadmap step 8.4, Noise.run), or "run", one piece of a run in time (roadmap
-		steps 8.2 and 8.3, Recording.js). One job has no circuit of its own and asks the one that runs: "explain", how it found its last time step (roadmap step 9.5, SolveNotes.explain).
+		response (roadmap step 8.1, SmallSignal.run), "noise" (roadmap step 8.4, Noise.run), "validate", one validation test
+		(Validation.run), after references, or "run", one piece of a run in time (roadmap steps 8.2 and 8.3, Recording.js). One job has no circuit of its own and asks the one that runs: "explain", how it found its last time step (roadmap step 9.5, SolveNotes.explain).
 		Resolves to its result, or rejects with an error.
 	*/
 	static run(job, plan) {
@@ -212,7 +199,6 @@ class Runner {
 		for (const command of commands) {
 			let answer = null;
 			try {
-				if (command.type === "validate" && typeof Reference === "undefined") throw new Error("Reference.js is not loaded.");
 				answer = this.#simulation.handle(command);
 			}
 			catch (error) {
@@ -228,14 +214,6 @@ class Runner {
 			this.#jobs.delete(message.id);
 			if (message.type === "result") waiting_job.resolve(message.result);
 			else waiting_job.reject(new Error(message.message));
-			return;
-		}
-		if (message.type === "validation" || (message.type === "error" && message.command === "validate")) {
-			const waiting = this.#validation;
-			this.#validation = null;
-			if (!waiting) return;
-			if (message.type === "validation") waiting.resolve({ results: message.results, source: message.source });
-			else waiting.reject(new Error(message.message));
 			return;
 		}
 		if (message.generation !== this.generation) return;

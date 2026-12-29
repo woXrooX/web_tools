@@ -417,6 +417,11 @@ class App {
 		whether the text's undo step is taken; and the surface's elements.
 	*/
 	static #test = { part: null, levels: new Map(), result: null, problem: null, running: false, done: 0, total: 1, sequence: 0, timer: 0, ran: null, editing: false, surface: null, elements: null };
+	/*
+		The validation panel (#run_validation): whether its tests run, how many are done of how many, and how many of those failed; the title of the one that runs, and which part of it is done; why they could not run, or null;
+		and the sequence number of the latest run (an older one is dropped).
+	*/
+	static #validation = { running: false, done: 0, total: 1, failed: 0, title: '', part: 0, problem: null, sequence: 0 };
 	// The most rows of a test that show at once.
 	static #most_test_rows = 500;
 	/*
@@ -483,7 +488,7 @@ class App {
 	// Builds the page, then opens the circuit that was opened last (#open_first).
 	static async start() {
 		Viewing.start();
-		for (const id of ["board", "bench", "board_keys", "viewport", "view_switch", "bench_empty", "bench_empty_text", "bench_empty_button", "bench_empty_more", "scope_box", "scope_canvas", "analyzer_box", "analyzer_canvas", "tool_grid", "add_button", "run_button", "reset_button", "clock_button", "time_button", "time_text", "status_pill", "menu_button", "readout", "empty", "empty_example", "empty_labs", "undo_button", "redo_button", "top_bar", "over_boards", "side_bar", "footer_bar", "footer_edge", "footer_hide", "footer_minimize", "footer_maximize", "footer_tabs", "footer_show", "single_keys", "view_pill", "zoom_out", "zoom_in", "zoom_label", "fit_button", "voltages_button", "dots_button", "scope_button", "sweep_button", "sweep_box", "sweep_setup", "sweep_plot", "sweep_canvas", "sweep_legend", "sweep_readout", "sweep_facts", "file_input", "validation_dialog", "validation_body", "validation_run", "validation_close", "validation_summary", "format_dialog", "format_text", "format_copy", "format_download", "format_close", "format_status", "circuit_button", "circuit_name", "toast", "toast_message", "toast_action", "shortcuts_dialog", "shortcuts_close", "guide_dialog", "guide_close", "import_dialog", "import_close", "share_dialog", "paper", "share_close", "value_editor", "value_label", "value_input", "value_error", "action_bar", "action_rotate", "action_flip_x", "action_flip_y", "action_turn", "action_off", "action_copy", "action_delete", "hint", "place_left", "place_right", "place_bottom", "place_top_left", "place_top_right", "place_under_run", "sheet_path", "action_block", "action_open", "gate_box", "gate_setup", "gate_plot", "gate_canvas", "gate_legend", "gate_readout", "gate_results", "test_box", "test_text", "test_bar", "test_rows"])
+		for (const id of ["board", "bench", "board_keys", "viewport", "view_switch", "bench_empty", "bench_empty_text", "bench_empty_button", "bench_empty_more", "scope_box", "scope_canvas", "analyzer_box", "analyzer_canvas", "tool_grid", "add_button", "run_button", "reset_button", "clock_button", "time_button", "time_text", "status_pill", "menu_button", "readout", "empty", "empty_example", "empty_labs", "undo_button", "redo_button", "top_bar", "over_boards", "side_bar", "footer_bar", "footer_edge", "footer_hide", "footer_minimize", "footer_maximize", "footer_tabs", "footer_show", "single_keys", "view_pill", "zoom_out", "zoom_in", "zoom_label", "fit_button", "voltages_button", "dots_button", "scope_button", "sweep_button", "sweep_box", "sweep_setup", "sweep_plot", "sweep_canvas", "sweep_legend", "sweep_readout", "sweep_facts", "file_input", "validation_dialog", "validation_body", "validation_run", "validation_close", "validation_summary", "validation_bar", "format_dialog", "format_text", "format_copy", "format_download", "format_close", "format_status", "circuit_button", "circuit_name", "toast", "toast_message", "toast_action", "shortcuts_dialog", "shortcuts_close", "guide_dialog", "guide_close", "import_dialog", "import_close", "share_dialog", "paper", "share_close", "value_editor", "value_label", "value_input", "value_error", "action_bar", "action_rotate", "action_flip_x", "action_flip_y", "action_turn", "action_off", "action_copy", "action_delete", "hint", "place_left", "place_right", "place_bottom", "place_top_left", "place_top_right", "place_under_run", "sheet_path", "action_block", "action_open", "gate_box", "gate_setup", "gate_plot", "gate_canvas", "gate_legend", "gate_readout", "gate_results", "test_box", "test_text", "test_bar", "test_rows"])
 			this.#elements[id] = document.getElementById(id);
 		this.project = Circuit.empty();
 		this.#open_circuit();
@@ -1364,21 +1369,10 @@ class App {
 		this.changed("edit");
 	}
 
-	/*
-		The validation panel: runs every test of Validation.js where the simulation runs (Runner.validate, which loads the
-		ngspice references on first use), and lists each check with its value and its limit.
-	*/
+	// The validation panel: runs every test in this browser, says how far they are, and lists each check with its value and its limit (#run_validation). Closing it stops them.
 	static open_validation() {
-		const dialog = this.#elements.validation_dialog;
-		if (!dialog.open) dialog.showModal();
-		this.#elements.validation_summary.textContent = "Running the tests in this browser, " + this.#place_text() + '…';
-		this.#elements.validation_body.replaceChildren();
-		// Let the dialog paint first: on the page, the tests take the main thread while they run.
-		requestAnimationFrame(() => setTimeout(() => {
-			Runner.validate().then(async (answer) => this.#show_validation(answer.results.concat(await this.#validate_vectors()), answer.source)).catch((error) => {
-				this.#elements.validation_summary.textContent = "The tests could not run: " + error.message;
-			});
-		}, 30));
+		this.#elements.validation_dialog.showModal();
+		this.#run_validation();
 	}
 
 	/*
@@ -4739,8 +4733,12 @@ class App {
 			if (file) this.open_file(file);
 			elements.file_input.value = '';
 		});
-		elements.validation_run.addEventListener("click", () => this.open_validation());
+		elements.validation_run.addEventListener("click", () => {
+			if (this.#validation.running) this.#stop_validation();
+			else this.#run_validation();
+		});
 		elements.validation_close.addEventListener("click", () => elements.validation_dialog.close());
+		elements.validation_dialog.addEventListener("close", () => this.#stop_validation());
 		elements.empty_example.addEventListener("click", () => this.open_example(Circuit.examples[0].id));
 		elements.empty_labs.addEventListener("click", () => this.#open_left("lessons"));
 		elements.bench_empty_button.addEventListener("click", () => this.#add_board("bb830"));
@@ -7418,37 +7416,93 @@ class App {
 		});
 	}
 
-	// The library's test vectors (roadmap step 6.8; Levels.validate) and the reference computer's programs (step 7.4; ComputerCircuits.validate): their plans are made here, and each runs where the simulation runs.
-	static async #validate_vectors() {
-		const results = [];
-		for (const work of [Levels.validate(), ComputerCircuits.validate()]) {
-			let turn = work.next();
-			while (!turn.done) turn = work.next(await Runner.run(turn.value.job, turn.value.plan));
-			results.push(turn.value);
-		}
-		return results;
+	/*
+		What the validation panel runs, one test after another: { title, work }, work a generator whose jobs Runner.run does and that returns the test's result, as Validation.run gives it. First the tests of Validation.js, then the test vectors of
+		the library (roadmap step 6.8) and the reference computer's programs (step 7.4), whose plans are made here.
+	*/
+	static #validation_tests() {
+		const tests = [];
+		for (const { id, title } of Validation.tests) tests.push({ title: title, work: this.#validation_test(id) });
+		for (const type of Levels.with_vectors()) tests.push({ title: Blocks.library(type).name, work: Levels.validate(type) });
+		for (const program of Computer.programs) tests.push({ title: program.name, work: ComputerCircuits.validate(program) });
+		return tests;
 	}
 
-	// source: the references' description (Reference.source), from wherever the tests ran.
-	static #show_validation(results, source) {
-		const body = this.#elements.validation_body;
-		body.replaceChildren();
-		const passed = results.filter((result) => result.passed).length;
-		this.#elements.validation_summary.textContent = passed + " of " + results.length + " tests passed in this browser, " + this.#place_text() + ". Every value must stay within its limit. References: " + source.simulator + '.';
-		for (const result of results) {
-			const block = this.#make("section", { class: "test " + (result.passed ? "passed" : "failed") }, []);
-			block.append(this.#make("h3", {}, [(result.passed ? "Passed" : "Failed") + "  ·  " + result.group + ": " + result.title]));
-			block.append(this.#make('p', { class: "about" }, [result.about]));
-			if (result.error) block.append(this.#make('p', { class: "field_error" }, [result.error]));
-			const table = this.#make("div", { class: "checks" }, []);
-			for (const check of result.checks)
-				table.append(this.#make("span", {}, [check.label]), this.#make("span", { class: check.passed ? '' : "bad" }, [Validation.format(check.value, check.unit)]), this.#make("span", { class: "limit" }, ["limit " + Validation.format(check.limit, check.unit)]));
-			block.append(table);
-			body.append(block);
+	static *#validation_test(id) {
+		return yield { job: "validate", plan: { id: id }, done: 0, total: 1 };
+	}
+
+	// Runs them where the simulation runs, which goes on between them, and lists each as soon as it is done. Only the latest run shows.
+	static async #run_validation() {
+		const state = this.#validation;
+		const sequence = ++state.sequence;
+		const tests = this.#validation_tests();
+		Object.assign(state, { running: true, done: 0, total: tests.length, failed: 0, title: '', part: 0, problem: null });
+		this.#elements.validation_body.replaceChildren();
+		this.#show_validation();
+		let references = null;
+		try {
+			await Runner.references();
+			if (sequence !== state.sequence) return;
+			for (const { title, work } of tests) {
+				let turn = work.next();
+				while (!turn.done) {
+					const { job, plan, done, total } = turn.value;
+					Object.assign(state, { title: title, part: done / total });
+					this.#show_validation();
+					const answer = await Runner.run(job, plan);
+					if (sequence !== state.sequence) return;
+					turn = work.next(answer);
+				}
+				state.done++;
+				if (!turn.value.passed) state.failed++;
+				references ||= turn.value.references;
+				this.#list_test(turn.value);
+			}
+			const about = this.#make("section", { class: "test" }, [this.#make("h3", {}, ["About the references"])]);
+			for (const key of ["build", "constants", "resampling"]) about.append(this.#make('p', { class: "about" }, [references[key]]));
+			this.#elements.validation_body.append(about);
 		}
-		const about = this.#make("section", { class: "test" }, [this.#make("h3", {}, ["About the references"])]);
-		for (const key of ["build", "constants", "resampling"]) about.append(this.#make('p', { class: "about" }, [source[key]]));
-		body.append(about);
+		catch (error) {
+			if (sequence !== state.sequence) return;
+			state.problem = error.message;
+		}
+		state.running = false;
+		this.#show_validation();
+	}
+
+	// Ends the tests, what they found staying. The one that is under way comes to its end where it runs, and nothing is made of it.
+	static #stop_validation() {
+		this.#validation.sequence++;
+		this.#validation.running = false;
+		this.#show_validation();
+	}
+
+	// How far the tests are, or how they came out, with the bar under it and the button beside it.
+	static #show_validation() {
+		const { validation_summary: summary, validation_bar: bar, validation_run: button } = this.#elements;
+		const { running, done, total, failed, title, part, problem } = this.#validation;
+		let text = done - failed + " of " + total + " tests passed in this browser, " + this.#place_text() + '.';
+		if (problem) text = "The tests could not run: " + problem;
+		else if (running) text = "Test " + (done + 1) + " of " + total + (failed ? ", " + failed + " failed so far" : '') + (title ? ": " + title : '') + '…';
+		else if (done < total) text = "Stopped after " + done + " of " + total + " tests" + (failed ? ", " + failed + " failed" : done ? ", all passed" : '') + '.';
+		this.#tell_status(summary, text, running);
+		bar.hidden = !running;
+		bar.style.setProperty("--loaded", String((done + part) / total));
+		button.textContent = running ? "Stop" : "Run again";
+	}
+
+	// A test's result, at the end of the list: each check with its value and its limit.
+	static #list_test({ group, title, about, passed, checks, error }) {
+		const block = this.#make("section", { class: "test " + (passed ? "passed" : "failed") }, []);
+		block.append(this.#make("h3", {}, [(passed ? "Passed" : "Failed") + "  ·  " + group + ": " + title]));
+		block.append(this.#make('p', { class: "about" }, [about]));
+		if (error) block.append(this.#make('p', { class: "field_error" }, [error]));
+		const table = this.#make("div", { class: "checks" }, []);
+		for (const check of checks)
+			table.append(this.#make("span", {}, [check.label]), this.#make("span", { class: check.passed ? '' : "bad" }, [Validation.format(check.value, check.unit)]), this.#make("span", { class: "limit" }, ["limit " + Validation.format(check.limit, check.unit)]));
+		block.append(table);
+		this.#elements.validation_body.append(block);
 	}
 
 	// Whether a dialog is open (validation, keys and gestures, format for AI, the guide to scripts, a netlist's import, sharing and export): what opens a surface or another dialog waits.

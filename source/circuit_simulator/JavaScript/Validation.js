@@ -1751,11 +1751,7 @@ class Validation {
 
 	/////////// APIs
 
-	// Runs every test. Returns a list of { id, group, title, about, passed, checks: [{ label, value, limit, unit, passed }], error }.
-	static run_all() {
-		return this.tests.map((test) => this.run(test.id));
-	}
-
+	// Runs a test, by its id: { id, group, title, about, passed, checks: [{ label, value, limit, unit, passed }], error }.
 	static run(id) {
 		const test = this.tests.find((item) => item.id === id);
 		const result = Object.assign({}, test, { passed: false, checks: [], error: null });

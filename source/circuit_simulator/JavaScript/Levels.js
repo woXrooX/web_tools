@@ -549,36 +549,43 @@ class Levels {
 		return "Line " + first.line + " fails, " + Units.format(first.time, "second", 3) + " after the start: " + first.name + " is " + first.found + " and should be " + first.expected + ". " + failed + " of " + count + (failed === 1 ? " fails" : " fail") + at + '.';
 	}
 
+	// The types of the library's blocks that have test vectors: all but the clock module, as nothing outside sets an oscillator (Modules.js).
+	static with_vectors() {
+		const types = [];
+		for (const type of Blocks.library_types())
+			if (Blocks.library(type).vectors) types.push(type);
+		return types;
+	}
+
 	/*
-		The test vectors of the tool's own library: every block's at every level it has, a generator as test is. It returns one result, as Validation.js gives its own:
-		{ id, group, title, about, source, checks, passed, error }.
+		The test vectors of a block of the tool's own library, by its type, at every level it has, for the validation panel: a generator as test is, whose done and total go over all of its levels. It returns one result, as
+		Validation.run gives its own: { id, group, title, about, passed, checks, error }.
 	*/
-	static *validate() {
+	static *validate(type) {
+		const project = Circuit.empty();
+		project.blocks = Blocks.library_blocks(type);
+		const block = Blocks.library(type);
+		// The page's own definitions stay bound between two steps.
+		const levels = Blocks.aside(() => {
+			Blocks.bind(project.blocks);
+			const list = this.is_drawn(project, block) ? [{ key: null, label: this.drawn_label(project, block) }] : [];
+			for (const level of this.of(project, block))
+				if (!level.problem) list.push(level);
+			return list;
+		});
 		const checks = [];
-		for (const type of Blocks.library_types()) {
-			const project = Circuit.empty();
-			project.blocks = Blocks.library_blocks(type);
-			const block = Blocks.library(type);
-			// The clock module's: nothing outside sets an oscillator (Modules.js).
-			if (!block.vectors) continue;
-			// The page's own definitions stay bound between two steps.
-			const levels = Blocks.aside(() => {
-				Blocks.bind(project.blocks);
-				const list = this.is_drawn(project, block) ? [{ key: null, label: this.drawn_label(project, block) }] : [];
-				for (const level of this.of(project, block))
-					if (!level.problem) list.push(level);
-				return list;
-			});
-			for (const { key, label } of levels) {
-				const { result, problem } = yield* this.test(project, type, key);
-				if (problem) checks.push({ label: block.name + ", " + label.toLowerCase(), value: problem, limit: "a result", unit: "none", passed: false });
-				else checks.push({ label: block.name + ", " + label.toLowerCase() + ", " + result.rows.length + " rows" + (result.first ? ": " + this.summary(result) : ''), value: result.failed, limit: 0, unit: "none", passed: result.failed === 0 && result.rows.length > 0 });
-			}
+		for (const [index, { key, label }] of levels.entries()) {
+			const work = this.test(project, type, key);
+			let turn = work.next();
+			while (!turn.done) turn = work.next(yield Object.assign(turn.value, { done: index + turn.value.done / turn.value.total, total: levels.length }));
+			const { result, problem } = turn.value;
+			if (problem) checks.push({ label: label, value: problem, limit: "a result", unit: "none", passed: false });
+			else checks.push({ label: label + ", " + result.rows.length + " rows" + (result.first ? ": " + this.summary(result) : ''), value: result.failed, limit: 0, unit: "none", passed: result.failed === 0 && result.rows.length > 0 });
 		}
 		let passed = checks.length > 0;
 		for (const check of checks)
 			if (!check.passed) passed = false;
-		return { id: "library_vectors", group: "Test vectors", title: "Every block of the library, at every level it has", about: "Each block's own table of inputs and expected outputs, run on the block as it is drawn, as switches, at the gate level and from its behavior, where it has those. A check gives how many rows fail.", source: "Vectors.js", checks: checks, passed: passed, error: null };
+		return { id: type, group: "Test vectors", title: block.name, about: "Its own table of inputs and expected outputs, at every level it has. A check gives how many rows fail.", passed: passed, checks: checks, error: null };
 	}
 
 	// Runs a check or a test to its end right here, for the tests and in Node.

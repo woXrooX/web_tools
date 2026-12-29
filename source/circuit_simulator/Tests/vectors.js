@@ -43,6 +43,18 @@ function tests(lookup) {
 		for (const { bits, row } of vectors.steps(table)) steps.push(bits.join('') + (row < 0 ? '' : " → " + row));
 		return steps.join(" | ");
 	};
+	// Passes a run's jobs on, and tells where the part of it that is done, as it says itself, does not go from 0 to 1. It may be at 1 before the last job, which then finds that no row is left (LevelTest.play).
+	const followed = function *(work, tell) {
+		let turn = work.next();
+		let last = 0;
+		for (let count = 0; !turn.done; count++) {
+			const part = turn.value.done / turn.value.total;
+			if (!(part >= last && part <= 1) || (count === 0 && part !== 0)) tell();
+			last = part;
+			turn = work.next(yield turn.value);
+		}
+		return turn.value;
+	};
 	// What a copy of a library's block, or a block of a project, says of a table at a level: { result, problem }.
 	const tried = (project, type, text, key) => {
 		blocks.find(project, blocks.id_of(type)).vectors = text;
@@ -223,20 +235,35 @@ function tests(lookup) {
 			id: "vectors_library",
 			group: "Test vectors",
 			title: "Every block of the library",
-			about: "Each has a table, but for the clock module, whose oscillator has no input to set, and passes it at every level it has: as drawn, as switches, at the gate level and from its behavior. The page's Validate runs the same.",
+			about: "Each has a table, but for the clock module, whose oscillator has no input to set, and passes it at every level it has: as drawn, as switches, at the gate level and from its behavior. The page's Validate runs the same, with a bar for how far it is.",
 			run: () => {
 				const checks = [];
+				const types = levels.with_vectors();
 				let without = '';
 				let count = 0;
 				for (const type of blocks.library_types()) {
 					count++;
-					const { name, vectors: text } = blocks.library(type);
-					if (!text) without += name + ' ';
+					if (!types.includes(type)) without += blocks.library(type).name + ' ';
 				}
 				checks.push(same("Blocks without test vectors, of " + count, without, "Clock module "));
-				const result = levels.finish(levels.validate());
-				checks.push(check("Their runs", result.checks.length > count, String(result.checks.length), "more than " + count));
-				return checks.concat(result.checks);
+				const runs = [];
+				let astray = '';
+				for (const type of types) {
+					const { title, checks: found } = levels.finish(followed(levels.validate(type), () => astray += blocks.library(type).name + ' '));
+					for (const run of found) runs.push(Object.assign(run, { label: title + ": " + run.label }));
+				}
+				checks.push(check("Their runs", runs.length > count, String(runs.length), "more than " + count));
+				checks.push(same("Blocks whose bar does not start at 0, goes back or passes its end", astray, ''));
+				// An inverter that should give 0 for 0 as well, for one run.
+				const inverter = blocks.library("library:cmos_inverter");
+				const { vectors: right } = inverter;
+				inverter.vectors = right + "0 0";
+				const wrong = levels.finish(levels.validate("library:cmos_inverter"));
+				inverter.vectors = right;
+				const verdicts = [wrong.passed];
+				for (const { passed } of wrong.checks) verdicts.push(passed);
+				checks.push(same("Whether the CMOS inverter passes with a wrong row, and each of its levels", verdicts.join(' '), "false false false false"));
+				return checks.concat(runs);
 			}
 		},
 		{
