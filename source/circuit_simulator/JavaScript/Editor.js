@@ -726,7 +726,7 @@ class Editor {
 		const box = Clipboard.box(pasted.copy);
 		if (box.left !== Infinity) this.#follow_box(box);
 		Builder.follow(pasted.ids);
-		App.changed(this.#kind(this.selection));
+		if (!App.changed(this.#kind(this.selection))) return null;
 		if (joins.length) App.notify("Pasted. By name, it is on the board's " + joins.join(", ") + '.');
 		else if (placed && !holes) App.notify("The breadboard has no free holes for it, so it waits beside the board.");
 		return pasted.copy;

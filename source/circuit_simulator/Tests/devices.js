@@ -602,7 +602,8 @@ function tests(lookup) {
 				checks.push(check("The largest voltage of a net, and of what is inside the 555", Math.abs(on_nets - 5) < 1e-6 && inside > 1000, units.format(on_nets, "volt", 3) + ", " + units.format(inside, "volt", 3), "5 V, over 1 kV"));
 				const monostable = run("monostable", 0, 6e-3, 5e-6);
 				const pulse = monostable.board.reading("U1");
-				says("The pulse's length", monostable, "1.1 ms", /^1\.(100|101).ms\nformula 1\.100.ms \([+−]0\.0\d %\)$/.test(pulse.high), pulse.high);
+				// The formula's 1.1 is ln 3, 1.0986, rounded.
+				says("The pulse's length", monostable, "1.1 ms", /^1\.099.ms\nformula 1\.100.ms \(−0\.1[0-4] %\)$/.test(pulse.high), pulse.high);
 				// The relay's example: when K1's armature arrives after the pulse of 5 ms to 30 ms, and when it starts back.
 				const document = circuit.example("relay");
 				const relay = solved(document);

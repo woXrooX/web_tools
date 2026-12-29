@@ -981,8 +981,7 @@ class Models {
 
 	/*
 		Chips (roadmap steps 4.7, 4.8 and 4.10): a macromodel written out (circuit), its pins in the order of its type's
-		terminals. start: [an inner node, the place of a pin], what a run's operating point holds it to (Devices.js, Hold).
-		bridged, for a netlist for ngspice alone (Netlist.js, #apart): the end of an element that is either at the one rail or at the other there, { end, high, low }, each [an element, the place of its node].
+		terminals. start: [an inner node, the place of a pin], what a run's operating point holds it to (Devices.js, Hold). ngspice: what is another way there, for the notes of a netlist (Netlist.js).
 
 		No maker publishes a model of the two motor drivers, so theirs are made here from their datasheets' typical values at 25 °C.
 		What is inside the L293D is not published either, so its card has its datasheet's numbers of its pins (driver) in place of a
@@ -1060,8 +1059,8 @@ class Models {
 			licence: "No file is copied: this is its circuit with its numbers",
 			circuit: `.subckt TLC555 GND TRIG OUT RESET CONT THRES DISCH VDD
 				EREF 15 GND VDD GND 0.5
-				GSOURCE VDD OUT VDD 26 12.5E-3
-				GSINK OUT GND 26 GND 67E-3
+				BSOURCE VDD OUT I=MAX(12.5E-3*(V(VDD,GND)-7/3*V(31,GND)),0)
+				BSINK OUT GND I=MAX(67E-3*(7*V(31,GND)-3*V(VDD,GND))/4,0)
 				VHIGH VDD 27 0.8
 				VLOW 28 GND 0.85
 				VRESET 30 GND 1.2
@@ -1081,14 +1080,19 @@ class Models {
 				R10 20 19 1E3
 				R11 16 17 1E3
 				R12 VDD 18 150E3
-				CSET 18 GND 0.1E-12
+				CSET 18 15 0.1E-12
 				R13 VDD 21 150E3
-				CKEEP 21 GND 0.1E-12
+				CKEEP 21 15 0.1E-12
+				RTHRES 21 12 10E6
 				R14 22 23 1E3
 				R15 VDD 26 150E3
+				CGATE 26 15 0.1E-12
+				BDRIVE 32 GND V=MIN(MAX(1000*V(26,15),0),V(VDD,GND))
+				RDRIVE 32 31 107E3
+				CDRIVE OUT 31 0.1E-12
 				R16 24 25 1E3
 				R19 DISCH GND 500E9
-				R20 29 26 1E6
+				R20 29 32 1E6
 				D1 GND 11 DMOD
 				D2 12 11 DMOD
 				D3 12 14 DMOD
@@ -1105,8 +1109,8 @@ class Models {
 				D14 GND 25 DMOD1
 				D15 OUT 27 DMOD
 				D16 28 OUT DMOD
-				E1 10 GND THRES CONT 1000
-				E2 13 GND TRIG 9 1000
+				E1 10 15 THRES CONT 1000
+				E2 13 15 TRIG 9 1000
 				E3 16 GND 15 12 1000
 				E4 22 GND 15 21 1000
 				E5 24 GND 15 18 1000
@@ -1118,13 +1122,16 @@ class Models {
 				.ends`,
 			subcircuit: "TLC555",
 			start: ["18", 0],
-			bridged: { end: ["R20", 1], high: ["R15", 0], low: ["C1", 1] },
+			ngspice: "its latch switches up to one of ngspice's steps in time early or late, at every edge anew. For exact times make the longest step shorter, the last number of .tran.",
 			about: [
 				"Texas Instruments' macromodel, its circuit written out here: the divider of three 75 kΩ, two comparators, a latch, reset, the output and the discharge transistor, as they behave at the pins, not the chip's own circuit.",
-				"Its latch had no memory of its own, only the simulator's last answer, so a fast trigger could be lost, in ngspice too. This tool adds 0.1 pF to each of the latch's two nodes, a delay of 15 ns, and leaves out the 1 µΩ in series with its diodes, less than 3 µV.",
+				"Its latch had no memory of its own, only the simulator's last answer, so a fast trigger could be lost, in ngspice too. This tool adds 0.1 pF to each of its two nodes and to the one behind them, a delay of 15 ns, and leaves out the 1 µΩ in series with its diodes, less than 3 µV.",
+				"Its output and its discharge transistor moved before its latch had closed: a slow oscillator stood still on its threshold, in ngspice too, and one on a battery stopped the run. In its datasheet's block diagram both follow the latch. So here a buffer behind the latch drives them. 107 kΩ and 0.1 pF give the output the edges of its datasheet, 20 ns up and 15 ns down, and 10 MΩ from the latch back to its comparators, which shift a level by less than a millionth, let it close without hesitating.",
+				"Its comparators counted their output from ground, where the latch compares it with half the supply: a supply that gave way held the latch half-way. Here both are counted from half the supply. At 5 V that takes the levels of the trigger and the threshold from 0.04 % of the supply above a third and two thirds of it to 0.01 % below.",
+				"Both transistors of its output conducted at each edge, and a little all the while it was high: 0.67 mA at 5 V, where its datasheet has 0.18 mA, at most 0.35 mA. Here only one of them conducts at a time: 0.09 mA low, 0.17 mA high.",
 				"A run starts with its output low and its discharge transistor on, as before power, where a plain operating point would leave an oscillator balanced and still.",
 				"Its discharge transistor is 5 Ω at any current, less than a real one: the brief peak as it empties a capacitor reads too high, so the tool does not hold that pin to its 150 mA.",
-				"Not modeled: the spike of supply current as it switches, the chip's own noise (the noise analysis has only that of the resistors and transistors in its model), spread from part to part, damage, and the output's dependence on temperature."
+				"Not modeled: the chip's own supply current as it switches, by its datasheet as much as 115 pF more at its output would take at 5 V, its own noise (the noise analysis has only that of the resistors and transistors in its model), spread from part to part, damage, and the output's dependence on temperature."
 			],
 			ratings: {
 				source: "Texas Instruments datasheet TLC555, SLFS043, Rev. K, absolute maximum ratings: supply 18 V; output and discharge sink current 150 mA; output source current 15 mA",

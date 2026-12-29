@@ -465,7 +465,7 @@ function tests(lookup) {
 		},
 		{
 			id: "rest_explained", group: "What is left out", title: "Explanations beside a run that leaves something out",
-			about: "The three hundred gates are asked to explain an inverter that moves and one that rests, again and again while they run. Everything is solved for the answer, and the run goes on as if nobody had asked, to the last bit. In the example Clock module and an adding machine something rests now and then: a step that begins so and is reached ends as a solve of everything. Each of its steps can be explained too, and the explanation says of each whether the run left something out.",
+			about: "The three hundred gates are asked to explain an inverter that moves and one that rests, again and again while they run. Everything is solved for the answer, and the run goes on as if nobody had asked, to the last bit. In the example Clock module and an adding machine something rests between the edges, and a step that begins so and is reached ends as a solve of everything. Each of its steps can be explained too, but for those at whose end the logic switches, and the explanation says of each whether the run left something out.",
 			run: () => {
 				const { netlist, outputs } = inverters(quiet_rows(30));
 				const checks = [];
@@ -488,23 +488,26 @@ function tests(lookup) {
 					checks.push(same("With " + name + ": answers that say why not", refused, 0));
 					checks.push(at_most("With " + name + ": KCL at the nets that are explained", most, 1, "none"));
 				}
-				const told = { refused: 0, own: 0, beside: 0 };
+				const told = { refused: 0, switched: 0, own: 0, beside: 0 };
 				whatever_size(() => {
 					const document = circuit.example("clock");
 					const { netlist: clock } = circuit.compile(document);
 					const engine = new engine_class(clock, Object.assign({}, document.settings.options, { rest: true }));
 					engine.operating_point();
 					engine.start_transient(document.settings.rate / 240);
-					for (let point = 1; point <= 130; point++) {
-						engine.advance(point * document.settings.rate / 200);
+					while (engine.now < 0.65 * document.settings.rate) {
+						// One step.
+						engine.advance(engine.now + 1e-15);
 						const { why, beside } = notes_class.explain(engine, { elements: [clock.elements[0].id] });
-						if (why !== null) told.refused++;
+						if (why === "changed") told.switched++;
+						else if (why !== null) told.refused++;
 						else if (beside) told.beside++;
 						else told.own++;
 					}
 				});
 				checks.push(same("The clock module: answers that say why not", told.refused, 0));
-				checks.push(check("The clock module: answers that are the run's own solve, and others", told.own > 10 && told.beside > 10, told.own + " and " + told.beside, "more than 10 of each"));
+				checks.push(check("The clock module: steps at whose end the logic switches", told.switched > 0 && told.switched < 10, told.switched, "1 to 9"));
+				checks.push(check("The clock module: answers that are the run's own solve, and others", told.own > 100 && told.beside > 100, told.own + " and " + told.beside, "more than 100 of each"));
 				return checks;
 			}
 		},

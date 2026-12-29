@@ -823,37 +823,58 @@ class Blocks {
 	/*
 		After an edit of a definition's sheet, or of its name: each port has its place on its side, the types are the
 		definitions' as they are now, and where a pin moved, as when the box grew, the wires of every instance went along
-		(Wiring.plan_pins). Nothing names a part that is gone (prune). The types must be bound as they were before the edit.
+		(Wiring.plan_pins), its probes too, and its leads on a breadboard (Circuit.keep_pins). Nothing names a part that is gone (prune). The types must be bound as they were before the edit.
+		Returns null, or why there is no room for the pins of an instance (Circuit.no_room): its wires are where they were then, and the edit has to be called off.
 	*/
 	static refresh(project) {
-		const moved = new Map();
+		const changed = new Map();
 		for (const block of project.blocks) {
 			this.settle_ports(block.parts);
 			const type = this.type_of(block.id);
 			if (!Object.hasOwn(Parts.types, type)) continue;
-			// Every pin that it has now, as Wiring.plan_pins takes them, where any moves.
+			// Every pin that it has now, as Wiring.plan_pins takes them, where any moves, goes or has another place in their order.
 			const pins = [];
 			const then = this.pins(block);
-			let moves = false;
+			const left = new Set(then.keys());
+			let same = true;
 			for (const [was, { port, at: from }] of Parts.types[type].pin_list.entries()) {
 				const pin = { was: was, index: null, from: from, to: null };
 				for (const [index, { port: other, at: to }] of then.entries())
 					if (other === port) Object.assign(pin, { index: index, to: to });
+				if (pin.index !== was || from[0] !== pin.to[0] || from[1] !== pin.to[1]) same = false;
 				pins.push(pin);
-				if (pin.to && (from[0] !== pin.to[0] || from[1] !== pin.to[1])) moves = true;
+				left.delete(pin.index);
 			}
-			if (moves) moved.set(type, pins);
+			for (const index of left) pins.push({ was: null, index: index, from: null, to: then[index].at });
+			if (!same || left.size) changed.set(type, pins);
 		}
 		const plans = [];
-		for (const sheet of moved.size ? [project].concat(project.blocks) : []) {
+		for (const sheet of changed.size ? [project].concat(project.blocks) : []) {
+			const parts = [];
+			const leads = new Map();
 			const pins = [];
-			for (const part of sheet.parts)
-				for (const { was, index, from, to } of moved.get(part.type) || []) pins.push({ part: part, was: was, index: index, from: Parts.place(part, from[0], from[1]), to: to && Parts.place(part, to[0], to[1]) });
-			if (pins.length) plans.push({ sheet: sheet, plan: Wiring.plan_pins(sheet, pins) });
+			for (const part of sheet.parts) {
+				if (!changed.has(part.type)) continue;
+				parts.push(part);
+				leads.set(part, Packages.of(part).leads);
+				for (const { was, index, from, to } of changed.get(part.type)) pins.push({ part: part, was: was, index: index, from: from && Parts.place(part, from[0], from[1]), to: to && Parts.place(part, to[0], to[1]) });
+			}
+			if (!parts.length) continue;
+			// Those on it, in every instance that it is in.
+			const probes = [];
+			for (const probe of project.probes)
+				if ((probe.path ? this.at(project, probe.path) : project) === sheet) probes.push(probe);
+			plans.push({ sheet: sheet, parts: parts, leads: leads, probes: probes, plan: Wiring.plan_pins(sheet, pins, probes) });
 		}
 		this.bind(project.blocks);
-		for (const { sheet, plan } of plans) Wiring.apply_pins(sheet, plan);
+		let crowded = null;
+		for (const { sheet, parts, leads, probes, plan } of plans) {
+			const joined = Wiring.apply_pins(sheet, plan);
+			if (joined) crowded = Circuit.no_room(parts, joined);
+			for (const part of parts) Circuit.keep_pins(project, part, changed.get(part.type), leads.get(part), probes);
+		}
 		this.prune(project);
+		return crowded;
 	}
 
 	/*

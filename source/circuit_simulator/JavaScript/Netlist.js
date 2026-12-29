@@ -31,7 +31,9 @@
 	most of a period after 4.5 ns with SPICE's, and with this by as little as the one here.
 
 	What is not the same, and said in the notes where it applies: a bounce of a contact; a motor that stands (there it creeps); ngspice's charge under a MOSFET's gate (Meyer's, where this tool conserves charge);
-	what is unknown (X) in the logic; and an analysis that ngspice does not have.
+	what is unknown (X) in the logic; the moment that a timer's latch switches; and an analysis that ngspice does not have.
+	That moment: a step that is too long ends with the latch switched, and ngspice begins the shorter one with that answer (dctran.c, niiter.c), in which the latch stays as it is. And right after a long
+	step its estimate of a step's error passes a jump in one of a 700th of that at a RELTOL of 1e-4 (cktterr.c), which is long against the latch's 15 ns.
 	Source: ngspice user's manual, version 47, "Circuit elements and models", "Analyses and output control", "Behavioral modeling" and "Mixed-mode and behavioral modeling with XSPICE", and the files named beside the code.
 */
 class Netlist {
@@ -422,6 +424,9 @@ class Netlist {
 			if (element.part !== last) {
 				last = element.part;
 				this.group(this.#part_title(element));
+				const part = this.#part(last);
+				const { ngspice } = (part && Models.chips[Parts.types[part.type].model]) || {};
+				if (ngspice) this.note(last + ": " + ngspice);
 			}
 			this.#element(element);
 		}
@@ -511,33 +516,8 @@ class Netlist {
 	}
 
 	#resistor(element) {
-		const [a, b] = this.#apart(element, this.#pins(element));
+		const [a, b] = this.#pins(element);
 		this.line(this.name('R', element.id), a, b, Netlist.number(element.resistance), element.tc1 ? "tc1=" + Netlist.number(element.tc1) : '', element.tc2 ? "tc2=" + Netlist.number(element.tc2) : '', this.#temperature(element));
-	}
-
-	/*
-		An element of a chip that a digital bridge keeps apart from the rest of it (Models.chips, bridged), its nodes' names as #pins has them. A timer balanced on its threshold, its discharge
-		transistor half on and holding the capacitor where it is, is a solution too for a step that is long against its delays, and ngspice often ends there: of 60 flashers at 1 Hz 44 stood still or
-		chattered. From a bridge the transistor is on or off, a step of ngspice's after the latch at the latest, and all 60 ran.
-	*/
-	#apart(element, names) {
-		const part = this.#part(element.part);
-		const { bridged } = (part && Models.chips[Parts.types[part.type].model]) || {};
-		if (!bridged || element.id !== element.part + '.' + bridged.end[0]) return names;
-		const rail = ([name, place]) => this.node(this.#elements.get(element.part + '.' + name).nodes[place]);
-		const [high, low, place] = [rail(bridged.high), rail(bridged.low), bridged.end[1]];
-		const level = this.inner(element.id, "level");
-		const bit = this.inner(element.id, "bit");
-		const share = this.inner(element.id, "share");
-		const inside = this.inner(element.id, "rail");
-		this.comment("On or off, by a 0 or a 1: with a voltage here ngspice can stand still where the timer is balanced on its threshold.");
-		this.line(this.name('B', element.id, "level"), level, '0', "v=" + this.between(names[place], low) + "/max(" + this.between(high, low) + ", 1m)");
-		this.line(this.name('A', element.id, "read"), '[' + level + "] [" + bit + ']', this.model("half", "adc_bridge", { in_low: 0.5, in_high: 0.5, rise_delay: Netlist.least_delay, fall_delay: Netlist.least_delay }));
-		this.line(this.name('A', element.id, "write"), '[' + bit + "] [" + share + ']', this.model("rail", "dac_bridge", { out_low: 0, out_high: 1, out_undef: 1, t_rise: 1e-9, t_fall: 1e-9 }));
-		this.line(this.name('B', element.id, "rail"), inside, low, "v=v(" + share + ")*" + this.between(high, low));
-		const list = names.slice();
-		list[place] = inside;
-		return list;
 	}
 
 	// A part at its own temperature, in °C.

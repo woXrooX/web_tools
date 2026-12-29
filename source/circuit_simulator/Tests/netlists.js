@@ -64,8 +64,9 @@ const circuits = [
 	// ngspice sets no time points where a line's edge comes back, so it gets steps of 10 ps.
 	{ id: "reflections", to: 3e-7, steps: 30000 },
 	{ id: "monostable" },
-	{ id: "astable" },
-	{ id: "flasher" },
+	// ngspice switches a timer's latch up to a step early or late, at every edge anew, and a netlist with one says so: ten times the steps, and as late as one of those.
+	{ id: "astable", steps: 10000, late: 1e-6 },
+	{ id: "flasher", steps: 10000, late: 1e-3 },
 	{ id: "opamps" },
 	// A battery with a ripple on it: 9 V ± 1 V at 1 kHz.
 	{ id: "regulator", change: (document) => replace(document, "BT1", "sine_voltage", { amplitude: 1, frequency: 1000, offset: 9, phase: 0 }) },
@@ -81,8 +82,8 @@ const circuits = [
 	{ id: "contention", logic: 1e-9 },
 	{ id: "adders", logic: 1e-9 },
 	// Their clocks are timers: an edge comes when a capacitor's slow ramp gets to a level.
-	{ id: "clock", logic: 2e-4, to: 1, late: 2e-4 },
-	{ id: "chips", logic: 2e-5, to: 1 },
+	{ id: "clock", steps: 10000, logic: 1e-4, to: 1, late: 1e-4 },
+	{ id: "chips", steps: 10000, logic: 1e-4, to: 1, late: 1e-4 },
 	{ id: "eeprom", logic: 1e-9 },
 	{ id: "computer", logic: 1e-9, to: 1 },
 	{ id: "sweep" },
@@ -775,8 +776,6 @@ function tests(lookup) {
 					}
 					const options = {};
 					if (name.endsWith("_gear")) options.method = "gear";
-					// What a timer's edge is off by goes on into the next one: at the default RELTOL the sixth can be 0.2 µs early or late, twice what is looked for here, and at 1e-4 it can still be a third too far.
-					if (name.startsWith("timer_")) options.reltol = 1e-5;
 					const block = as_block(data.netlist, nets.length ? nets : [subcircuits.offers(data.netlist).nets[0]], options);
 					if (block.problem) {
 						checks.push(check(name, false, block.problem, "a block"));
@@ -801,12 +800,22 @@ function tests(lookup) {
 							share = Math.max(share, Math.abs(run.values[index][0] - theirs) / (5e-6 * Math.abs(theirs) + 1e-9));
 							continue;
 						}
+						const { times } = run;
+						const ours = run.values[index];
 						const step = data.stop / (data.points - 1);
 						let largest = 0;
 						for (const value of theirs) largest = Math.max(largest, Math.abs(value));
+						let first = 0;
 						for (const [point, value] of theirs.entries()) {
+							const time = point * step;
 							const slope = Math.max(point > 0 ? Math.abs(value - theirs[point - 1]) : 0, point < theirs.length - 1 ? Math.abs(theirs[point + 1] - value) : 0) / step;
-							share = Math.max(share, Math.abs(at(run.times, run.values[index], point * step) - value) / (2e-3 * largest + slope * data.max_step));
+							const off = Math.abs(at(times, ours, time) - value) / (2e-3 * largest + slope * data.max_step);
+							// The slope between two points says nothing of an edge that is far shorter: there it is enough that the run has the value within a step of its moment.
+							const near = [at(times, ours, time - data.max_step), at(times, ours, time + data.max_step)];
+							while (first < times.length && times[first] < time - data.max_step) first++;
+							for (let place = first; place < times.length && times[place] <= time + data.max_step; place++) near.push(ours[place]);
+							const out = Math.max(Math.min(...near) - value, value - Math.max(...near), 0) / (2e-3 * largest);
+							share = Math.max(share, Math.min(off, out));
 						}
 					}
 					checks.push(check(name + ", of its limit", share <= 1, share, 1));
@@ -982,6 +991,7 @@ function tests(lookup) {
 				told("relay", "its contacts bounce here");
 				told("opamps", "an ideal op-amp's gain is infinite");
 				told("motor_speed", "where its friction holds it still, it creeps in ngspice");
+				told("flasher", "U1: its latch switches up to one of ngspice's steps in time early or late");
 				told("levels", "run at the gate level here, from measured times. The netlist has the transistors.");
 				told("flipflop", "as switches here. The netlist has what is drawn: transistors");
 				told("counter", "What is unknown (X) in the logic here can be a 0 or a 1 in ngspice");

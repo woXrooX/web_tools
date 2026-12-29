@@ -394,7 +394,7 @@ class Panel {
 		if (Curves.traceable(part)) sections.push({ kind: "trace", heading: "I–V curve", part: part, info: { key: "trace", label: "the I–V curve", text: this.#texts.trace } });
 		if (Blocks.is(part)) sections.push(...this.#levels(document, part));
 		if (GateCells.has(part)) sections.push({ kind: "level", heading: "Runs as", part: part, block: null, choices: Levels.choices(document, part), checks: [], lines: this.#level_lines(document, part, null), info: { key: "level", label: "what it runs as", text: this.#texts.level_gate } });
-		const types = Library.replacements(part.type);
+		const types = Library.replacements(part);
 		if (types.length) sections.push({ kind: "replace", heading: "Replace", part: part, types: types, info: { key: "replace", label: "replacing", text: this.#texts.replace } });
 		sections.push(this.#fold(part));
 		return sections;

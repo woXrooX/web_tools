@@ -2237,30 +2237,72 @@ show(lab);
 		return currents;
 	}
 
-	// A part's pins and its leads on a breadboard, by name, for keep_pins.
-	static pins_of(part) {
-		return { pins: Parts.pin_names(part) || [], leads: Packages.of(part).names };
+	/*
+		Gives a part of a sheet new values, in place. Where they give it other pins, as another number of inputs does to a gate (roadmap step 6.3), its wires, its probes and its leads on a breadboard go with them (Wiring.plan_pins, keep_pins).
+		Returns null, or why there is no room for them (no_room), and then nothing has changed.
+	*/
+	static revalue(sheet, part, values) {
+		const pins = Wiring.other_pins(part, values);
+		if (!pins) {
+			Object.assign(part.values, values);
+			return null;
+		}
+		const probes = [];
+		// A circuit's list has those in its blocks too, and a definition has none.
+		for (const probe of sheet.probes || [])
+			if ((probe.path || '') === (sheet.path || '')) probes.push(probe);
+		const plan = Wiring.plan_pins(sheet, pins, probes);
+		const { leads } = Packages.of(part);
+		const before = Object.assign({}, part.values);
+		Object.assign(part.values, values);
+		const joined = Wiring.apply_pins(sheet, plan);
+		if (joined) {
+			Object.assign(part.values, before);
+			return this.no_room([part], joined);
+		}
+		this.keep_pins(sheet, part, pins, leads, probes);
+		return null;
+	}
+
+	// Why some parts of a sheet cannot have other pins, in words: what those would join or split, as Wiring.apply_pins says it.
+	static no_room(parts, { kind, names }) {
+		const [first, second] = names;
+		let [{ id }] = parts;
+		for (const part of parts)
+			if (part.id === first) id = first;
+		const what = kind === "split" ? "disconnect " + first + " from " + second : first === second ? "connect two pins of " + first : "connect " + first + " to " + second;
+		return "There is no room for the pins of " + id + ": that would " + what + ". Make room around it first.";
 	}
 
 	/*
-		New values gave a part other pins (roadmap step 6.3): the current probes on it stay with their pins, or go with them, and
-		a lead on a breadboard keeps its hole, a new one waiting for its own. before: what pins_of gave; path: the sheet it is on.
+		A part has other pins, by new values (revalue) or as its block has other ports (Blocks.refresh): the current probes on it stay with their pins, or go with them, and a lead on a breadboard keeps its hole, a new one waiting for its own.
+		document: what has the probes; pins: as Wiring.other_pins gives them; leads: what Packages.of(part).leads was; probes: those on its sheet.
 	*/
-	static keep_pins(project, path, part, before) {
-		const { pins, leads } = this.pins_of(part);
-		const probes = [];
-		for (const probe of project.probes) {
-			if (probe.kind === "current" && probe.part === part.id && (probe.path || '') === path) {
-				const place = pins.indexOf(before.pins[probe.terminal - 1]);
-				if (place < 0) continue;
-				probe.terminal = place + 1;
-			}
-			probes.push(probe);
+	static keep_pins(document, part, pins, leads, probes) {
+		const places = new Map();
+		for (const { was, index } of pins)
+			if (was !== null) places.set(was, index);
+		const gone = new Set();
+		for (const probe of probes) {
+			if (probe.kind !== "current" || probe.part !== part.id) continue;
+			const place = places.get(probe.terminal - 1);
+			if (typeof place === "number") probe.terminal = place + 1;
+			else gone.add(probe);
 		}
-		if (probes.length !== project.probes.length) project.probes = probes;
+		if (gone.size) {
+			const left = [];
+			for (const probe of document.probes)
+				if (!gone.has(probe)) left.push(probe);
+			document.probes = left;
+		}
 		if (!part.place || !part.place.leads) return;
 		const holes = [];
-		for (const name of leads) holes.push(before.leads.includes(name) ? part.place.leads[before.leads.indexOf(name)] : null);
+		for (const terminal of Packages.of(part).leads) {
+			let hole = null;
+			for (const [lead, was] of leads.entries())
+				if (places.get(was) === terminal) hole = part.place.leads[lead];
+			holes.push(hole);
+		}
 		part.place.leads = holes;
 	}
 

@@ -210,9 +210,10 @@ class Library {
 		return part;
 	}
 
-	// The part types that can replace a part of this type and keep its wires: those with the same pins at the same places and of the same level, a marker for a marker. An instance of a block runs at several, so any other block will do.
-	static replacements(type) {
-		const pins = JSON.stringify(Parts.offsets(this.sample(type)));
+	// The part types that can replace a part and keep its wires: those with the same pins at the same places (#with_pins), and of the same level, a marker for a marker. An instance of a block runs at several, so any other block will do.
+	static replacements(part) {
+		const { type } = part;
+		const pins = JSON.stringify(Parts.offsets(part));
 		const level = (one) => Parts.types[one].block ? Parts.levels[0] : Parts.level(one);
 		// A block that is exactly the same is no other one.
 		const id = Blocks.id_of(type);
@@ -220,20 +221,20 @@ class Library {
 		const own = id === null ? type : Blocks.type_of(kinds.get(id));
 		const found = [];
 		for (const other of this.types(kinds))
-			if (other !== own && level(other) === level(type) && JSON.stringify(Parts.offsets(this.sample(other))) === pins) found.push(other);
+			if (other !== own && level(other) === level(type) && JSON.stringify(Parts.offsets(this.#with_pins(this.sample(other), part))) === pins) found.push(other);
 		return found;
 	}
 
 	/*
 		A part of another type in a placed part's place: the same grid point, rotation and flip, so its pins land where the
 		old one's were and its wires stay connected. It keeps the old id when the prefixes match (V1 stays V1), otherwise
-		takes the next free id of its own prefix. Its values are the new type's defaults; a named type keeps the old
+		takes the next free id of its own prefix. Its values are the new type's defaults, but those that decide the pins (#with_pins); a named type keeps the old
 		part's name, when it had one, so the net keeps its name. On a breadboard (roadmap step 5.1) it takes the old one's holes when its
 		leads sit the same way in the same order (Packages.same_leads); else it waits in the tray, as its pins would join other strips. null when the pins differ.
 	*/
 	static replacement(part, type, parts) {
-		if (!this.replacements(part.type).includes(type)) return null;
-		const created = Parts.create(type, part.x, part.y, parts.filter((item) => item !== part));
+		if (!this.replacements(part).includes(type)) return null;
+		const created = this.#with_pins(Parts.create(type, part.x, part.y, parts.filter((item) => item !== part)), part);
 		if (Parts.types[type].prefix === Parts.types[part.type].prefix) created.id = part.id;
 		if (Parts.types[type].named && Parts.net_name(part) !== null) created.name = part.name;
 		Parts.orient(created, { rotation: part.rotation, flip: Boolean(part.flip) });
@@ -250,6 +251,16 @@ class Library {
 
 
 	/////////// Helpers
+
+	// A part with the values of another that decide its pins, as a gate's number of inputs (Wiring.other_pins). All others stay its own.
+	static #with_pins(part, other) {
+		for (const { key } of Parts.types[part.type].values) {
+			if (!Object.hasOwn(other.values, key)) continue;
+			const chosen = { [key]: other.values[key] };
+			if (Wiring.other_pins(part, chosen)) Object.assign(part.values, chosen);
+		}
+		return part;
+	}
 
 	/*
 		The query's words, each { text, normal, value }. Spaces, semicolons and commas part words, but not a comma

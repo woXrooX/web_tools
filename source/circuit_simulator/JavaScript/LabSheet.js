@@ -362,7 +362,13 @@ class LabSheet {
 		}
 		const problem = Parts.problem(part.type, Object.assign({}, part.values, own));
 		if (problem) throw new Error(part.id + ": " + problem);
-		Object.assign(part.values, own);
+		// One that is not on the sheet yet has nothing at its pins.
+		if (!this.sheet.parts.includes(part)) {
+			Object.assign(part.values, own);
+			return;
+		}
+		const crowded = Circuit.revalue(this.sheet, part, own);
+		if (crowded) throw new Error(crowded);
 	}
 
 	#value_names({ values, state }) {
@@ -380,7 +386,9 @@ class LabSheet {
 		const own = named && named.key ? key.slice(0, dot + 1) + named.key : key;
 		const found = Blocks.parameter(this.project, instance, own);
 		if (!found) throw new Error(instance.id + " has no value “" + key + "” inside it: one is named by its part there, as R1.resistance.");
-		Blocks.override(instance, own, LabSheet.value(found.field, given, instance.id + '.' + own));
+		const value = LabSheet.value(found.field, given, instance.id + '.' + own);
+		if (Wiring.other_pins(found.part, { [found.field.key]: value })) throw new Error(instance.id + '.' + own + " gives " + found.part.id + " other pins, so it is the block's, as its wires are: set it on the block's own sheet.");
+		Blocks.override(instance, own, value);
 	}
 
 	// The labels and ground symbols that put a part's pins on their nets, for the part where it is.

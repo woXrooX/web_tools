@@ -565,7 +565,7 @@ class App {
 		stays), "probes" (the scope and the sweep only), "notes" (notes only, or after an undo parts' series only, which are no part of
 		the circuit: it runs on), "preview" (a drag in progress: draw, but do not solve until it ends), "unchanged" (the
 		document is as it was: a drag ended where it began, or a wire drawn by taps started or was dropped, which changes
-		what undo does). Any other kind ("view") saves and draws.
+		what undo does). Any other kind ("view") saves and draws. Returns whether the change stands: an edit may be called off (#update).
 	*/
 	static changed(kind) {
 		this.#loose_wiring = null;
@@ -574,18 +574,18 @@ class App {
 			this.#pace = null;
 			this.#renew_sheets(true);
 			this.request_draw();
-			return;
+			return true;
 		}
 		this.#editing_preview = false;
 		if (kind !== "unchanged" && kind !== "view") this.#renew_sheets(false);
 		if (kind === "unchanged") {
 			this.#update_chrome();
 			this.request_draw();
-			return;
+			return true;
 		}
 		if (kind === "edit" || kind === "values") {
 			LevelsView.changed();
-			this.#update();
+			if (!this.#update()) return false;
 		}
 		if (kind === "probes") this.#reset_scope();
 		// The sweep (roadmap step 3.3) runs again on the changed circuit, and its setup lists what it can step now. One that runs ends here, as what it would step next may be gone.
@@ -622,6 +622,7 @@ class App {
 		else this.refresh_panel();
 		this.#update_chrome();
 		this.request_draw();
+		return true;
 	}
 
 	// A view moved or zoomed, or another one shows. Once it stands still, what it shows may be another sheet (#settle), but not where it went for the one in use (own).
@@ -2046,10 +2047,17 @@ class App {
 		goes on from its present state with the new values, a breakpoint (Runner.set_values); an error the check finds is
 		shown, and the simulation stops. Another speed goes on too, with the largest step that goes with it from the next
 		request on (roadmap step 7.2, #pump). Any other edit loads the circuit again (#rebuild).
+		An edit that gives a block pins that have no room where it stands (Blocks.refresh) is called off, and a toast says why. Returns whether the edit stands.
 	*/
 	static #update() {
 		const circuit = this.document;
-		Blocks.refresh(this.project);
+		const crowded = Blocks.refresh(this.project);
+		if (crowded) {
+			// The circuit comes here again, as it was before the edit.
+			Editor.revert();
+			this.notify("Not done. " + crowded);
+			return false;
+		}
 		const compiled = Circuit.compile(this.project, this.path);
 		const fresh = Damage.sync(compiled);
 		const simulation = this.simulation;
@@ -2058,7 +2066,7 @@ class App {
 		const changes = same_run ? Engine.changes(this.compiled.netlist, compiled.netlist) : null;
 		if (changes === null) {
 			this.#rebuild(compiled);
-			return;
+			return true;
 		}
 		this.compiled = compiled;
 		this.status = this.#status(compiled, Topology.check(compiled.netlist, { transient: true, names: Circuit.node_texts(compiled.whole) }));
@@ -2070,7 +2078,7 @@ class App {
 			this.#loaded = null;
 			this.#forget_memory();
 			Runner.unload();
-			return;
+			return true;
 		}
 		this.#find_clock();
 		this.#plan_debug();
@@ -2088,6 +2096,7 @@ class App {
 		this.#logic_notes = new Map();
 		this.#judged = null;
 		this.#update_live();
+		return true;
 	}
 
 	// The status pill's errors, warnings and notes for a compiled circuit and its structural check (Circuit.problems), and the simulation's failure, null so far.
@@ -6727,18 +6736,23 @@ class App {
 			return keys.join();
 		};
 		let typed = null;
+		// Whether what was typed is in the circuit. What is refused, as where the pins have no room, stays in the field.
 		const leave = () => {
-			if (typed === null) return;
+			if (typed === null) return true;
 			const before = applying();
 			const problem = this.#set_values(new Map([[part, typed.trim()]]), field, null);
+			if (problem) {
+				told.replaceChildren(this.#make('p', { class: "field_error" }, [problem]));
+				return false;
+			}
 			typed = null;
-			if (problem) told.replaceChildren(this.#make('p', { class: "field_error" }, [problem]));
-			else if (applying() !== before) this.refresh_panel();
+			if (applying() !== before) this.refresh_panel();
+			return true;
 		};
 		const key = "netlist." + part.id;
 		const open = this.#open_infos.has(key);
 		const toggle = this.#button(open ? "Close" : "Edit it", () => {
-			leave();
+			if (!leave()) return;
 			if (open) this.#open_infos.delete(key);
 			else this.#open_infos.add(key);
 			this.refresh_panel();
@@ -7158,26 +7172,33 @@ class App {
 		if (Array.from(changes).every(([part, chosen]) => Object.keys(chosen).every((key) => Object.is(part.values[key], chosen[key])))) return null;
 		const [first] = changes.keys();
 		const { path } = Blocks.locate(this.project, first.id, this.path);
+		const crowded = this.#crowded(path, changes);
+		if (crowded) return crowded;
 		if (!session || !session.remembered) Editor.remember(path);
 		if (session) session.remembered = true;
 		const { document: sheet } = this.#sheet_at(path);
-		// The wires of pins that the values move go with them (roadmap step 6.3).
-		const there = new Map();
-		const moved = [];
-		for (const [{ id }, chosen] of changes) {
-			const { part } = Blocks.locate(this.project, id, this.path);
-			there.set(part, chosen);
-			moved.push(...Wiring.moved_pins(part, chosen));
-		}
-		const plan = moved.length ? Wiring.plan_pins(sheet, moved) : null;
-		for (const [part, chosen] of there) {
-			const before = Parts.is_logic(part) ? Circuit.pins_of(part) : null;
-			Object.assign(part.values, chosen);
-			if (before) Circuit.keep_pins(this.project, path, part, before);
-		}
-		if (plan) Wiring.apply_pins(sheet, plan);
+		for (const [{ id }, chosen] of changes) Circuit.revalue(sheet, Blocks.locate(this.project, id, this.path).part, chosen);
 		this.changed("values");
 		return null;
+	}
+
+	// Why there is no room for the other pins that new values give parts of the sheet at a path, Map(part -> values), or, as those of its ports, the block outside; or null. It is found out on a copy, as the undo step comes before the change.
+	static #crowded(path, changes) {
+		let others = false;
+		for (const [part, chosen] of changes)
+			if (part.type === "port" || Wiring.other_pins(part, chosen)) others = true;
+		if (!others) return null;
+		const copy = JSON.parse(JSON.stringify(this.project));
+		return Blocks.aside(() => {
+			Blocks.bind(copy.blocks);
+			Blocks.own(copy, path);
+			const sheet = Blocks.sheet(copy, path);
+			for (const [{ id }, chosen] of changes) {
+				const problem = Circuit.revalue(sheet, Blocks.locate(copy, id, this.path).part, chosen);
+				if (problem) return problem;
+			}
+			return Blocks.refresh(copy);
+		});
 	}
 
 	// Steps each part to the next value of its own series (Series.step), up (1) or down (-1), within the field's range; parts with no series, or at an end of the range, stay. Returns why it was refused, or null.

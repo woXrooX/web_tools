@@ -49,6 +49,18 @@
 	- A turn that would still change the connections (a turned part landing on a conductor it did not touch, such as
 	  a flipped part's end on the ground symbol at its other end, or a path that finds no way through) is not made:
 	  turn says which two conductors it would join, and the editor leaves the board as it was and says why.
+
+	Other pins (plan_pins, then apply_pins), as another number of inputs gives them to a gate (other_pins) and more ports to a block's instance (Blocks.refresh), change no connection either. A gate's pins stand around its middle,
+	so with more or fewer of them each stands elsewhere, some where others were, and the wires of all of them would have to pass one another in the same few rows. So the part goes along with its pins:
+	- It moves so far that one of its pins stays where it was, or not at all: first where the fewest pins move that something is connected to, then the fewest of all, then the shortest way (#ways). So a gate that is wired keeps its
+	  inputs where they are, grows on their far side, and only its output moves.
+	- What hangs on its pins alone, their wires with the net labels, the ground symbols and the other parts of one pin at them, goes along with them as it is (#hanging), so that pins can change places: what is on one pin, and what is on
+	  several that move alike, as long as they still point the same way. Other wires follow the pins that move as those of what turns do, and the voltage probes on them go along. Pins are told apart by their names, and one with another
+	  name in the same place is the same.
+	- A pin that goes leaves its wires where they are, and one that comes back finds them there (#waiting). A pin that comes joins nothing else.
+	- Where that would join or split anything, it is tried with what hangs left where it is, its wires following too, and then the next way. Only the first way finds what waits: the others bring the pins elsewhere. Where every way
+	  would, nothing changes, and apply_pins says what the first one would have joined or split.
+
 	A path (path, A* search on grid points) costs one per grid square and #bend_cost per bend, so it takes the fewest
 	bends first, then the shortest way. It searches a box around its two ends, widened once when nothing is found.
 	A conductor is { kind: "wire", id } or { kind: "terminal", part, index }; its shape is { points, wire }, where a
@@ -314,77 +326,125 @@ class Wiring {
 	}
 
 	/*
-		The pins of parts are about to move, an instance's as its block changes (roadmap step 6.1; Blocks.refresh) or a gate's
-		as it gets more inputs (moved_pins): what goes with them, for apply_pins, which follows once the parts have their new
-		pins. pins: every pin of these parts, [{ part, was, index, from, to }]: its index among the part's terminals now and
-		then, and the grid points where it is and will be; index and to are null for one that goes.
+		The pins that new values give a part (roadmap step 6.3), beside those that it has: [{ part, was, index, from, to }], was and index a pin's place among the part's terminals now and then, from and to the grid points where it is and
+		will be; was and from are null for one that comes, index and to for one that goes. null where they all stay as they are.
 	*/
-	static plan_pins(document, pins) {
-		const terminals = new Map();
-		// The name of each of them now, and then.
-		const names = new Map();
+	static other_pins(part, values) {
+		if (typeof Parts.types[part.type].terminals !== "function") return null;
+		const next = Object.assign({}, part, { values: Object.assign({}, part.values, values) });
+		const [names, places] = [Parts.pin_names(next), Parts.terminals(next)];
+		const [names_before, places_before] = [Parts.pin_names(part), Parts.terminals(part)];
+		const left = new Set(places.keys());
+		const pins = [];
+		let same = places.length === places_before.length;
+		for (const [was, from] of places_before.entries()) {
+			const index = names.indexOf(names_before[was]);
+			pins.push({ part: part, was: was, index: index < 0 ? null : index, from: from, to: index < 0 ? null : places[index] });
+			left.delete(index);
+			if (index !== was || !this.#same_point(from, places[index])) same = false;
+		}
+		if (same) return null;
+		// One with another name in the same place is the same pin.
 		for (const pin of pins) {
-			const { part, was, index, from, to } = pin;
-			names.set(this.#name({ kind: "terminal", part: part.id, index: was }), to ? this.#name({ kind: "terminal", part: part.id, index: index }) : null);
-			if (to && (from[0] !== to[0] || from[1] !== to[1])) terminals.set(Circuit.key(from[0], from[1]), pin);
-		}
-		const moving = (point) => terminals.has(Circuit.key(point[0], point[1]));
-		const followers = [];
-		for (const wire of document.wires) {
-			const first = moving(wire.points[0]);
-			const last = moving(wire.points[wire.points.length - 1]);
-			// A wire between two such pins follows with one end; the other keeps its contact by a stub.
-			if (first || last) followers.push({ wire: wire, points: this.#copy(wire.points), first: first && !last, last: last });
-		}
-		const changing = new Set();
-		for (const part of document.parts) {
-			for (const [index, [x, y]] of Parts.terminals(part).entries()) {
-				const pin = terminals.get(Circuit.key(x, y));
-				if (pin && pin.part.id === part.id) changing.add(this.#name({ kind: "terminal", part: part.id, index: index }));
+			if (pin.to) continue;
+			for (const index of left) {
+				if (!this.#same_point(pin.from, places[index])) continue;
+				Object.assign(pin, { index: index, to: places[index] });
+				left.delete(index);
+				break;
 			}
 		}
-		for (const entry of followers) changing.add(this.#name({ kind: "wire", id: entry.wire.id }));
+		for (const index of left) pins.push({ part: part, was: null, index: index, from: null, to: places[index] });
+		return pins;
+	}
+
+	/*
+		Parts are about to get other pins, by new values (Circuit.revalue) or as their blocks have other ports (roadmap step 6.1; Blocks.refresh): what is at them now, for apply_pins, which follows once they have the new ones (see the header).
+		pins: all of these parts, those that go and those that come too, as other_pins gives them; probes: those on the sheet, of which the voltage probes stay on what they are on.
+	*/
+	static plan_pins(document, pins, probes) {
+		// A part without any, as a netlist whose text could not be read, gets them on what is there, as one that is placed does.
+		const placed = new Set();
+		for (const { part, from } of pins)
+			if (from) placed.add(part);
+		// The name that each has then, and the conductors that may change: these pins and the wires that end at them.
+		const names = new Map();
+		const changing = new Set();
+		const ends = new Set();
+		// What is connected now, by the names that the conductors have then; a pin that comes is alone.
+		const groups = new Map();
+		for (const { part, was, index, from, to } of pins) {
+			const then = to && this.#name({ kind: "terminal", part: part.id, index: index });
+			if (!from) {
+				if (placed.has(part)) groups.set(then, then);
+				continue;
+			}
+			const now = this.#name({ kind: "terminal", part: part.id, index: was });
+			names.set(now, then);
+			if (!to) continue;
+			changing.add(now);
+			ends.add(Circuit.key(from[0], from[1]));
+		}
+		for (const { id, points } of document.wires)
+			for (const [x, y] of [points[0], points[points.length - 1]])
+				if (ends.has(Circuit.key(x, y))) changing.add(this.#name({ kind: "wire", id: id }));
+		const renamed = (name) => names.has(name) ? names.get(name) : name;
+		for (const [name, group] of this.#groups(document))
+			if (renamed(name)) groups.set(renamed(name), group);
 		// What touches a pin that goes keeps nothing there.
 		const contacts = [];
-		for (const contact of this.#contacts(document, changing, new Set())) {
-			const [a, b] = [names.has(contact.a) ? names.get(contact.a) : contact.a, names.has(contact.b) ? names.get(contact.b) : contact.b];
-			if (a && b) contacts.push({ a: a, b: b, point: contact.point });
-		}
-		return { terminals: terminals, followers: followers, contacts: contacts, stubs: [], route: true };
+		for (const { a, b, point } of this.#contacts(document, changing, new Set()))
+			if (renamed(a) && renamed(b)) contacts.push({ a: renamed(a), b: renamed(b), point: point });
+		return { pins: pins, groups: groups, contacts: contacts, held: this.#held(document, probes, renamed), hanging: this.#hanging(document, pins) };
 	}
 
-	// The pins of a part where new values of it move any, as plan_pins takes them, told apart by their names: a gate's with another number of inputs (roadmap step 6.3).
-	static moved_pins(part, values) {
-		if (typeof Parts.types[part.type].terminals !== "function") return [];
-		const next = Object.assign({}, part, { values: Object.assign({}, part.values, values) });
-		const names = Parts.pin_names(next);
-		const places = Parts.terminals(next);
-		const before = Parts.pin_names(part);
-		const pins = [];
-		let moves = false;
-		for (const [was, from] of Parts.terminals(part).entries()) {
-			const index = names.indexOf(before[was]);
-			const to = index < 0 ? null : places[index];
-			pins.push({ part: part, was: was, index: to ? index : null, from: from, to: to });
-			if (to && (from[0] !== to[0] || from[1] !== to[1])) moves = true;
-		}
-		return moves ? pins : [];
-	}
-
-	// The wires follow the pins that plan_pins was told of, each along a path that joins nothing on its way, and what touched a pin directly gets a wire to it.
+	// The parts have the pins that plan_pins was told of: what is at them goes along, and the parts too (see the header). Returns null, or what that would join or split, { kind, names } as turn has it, and then nothing has moved.
 	static apply_pins(document, plan) {
-		const { terminals, followers } = plan;
-		const map = (point) => {
-			const pin = terminals.get(Circuit.key(point[0], point[1]));
-			return pin ? pin.to.slice() : point;
-		};
-		for (const entry of followers) {
-			entry.ordered = entry.last ? entry.points : entry.points.slice().reverse();
-			entry.wire.points = entry.ordered.slice(0, -1);
+		const { pins, groups, contacts, held, hanging } = plan;
+		const ids = new Set();
+		for (const { part } of pins) ids.add(part.id);
+		let refused = null;
+		for (const [turn, ways] of this.#ways(pins, groups, hanging).entries()) {
+			const draft = { parts: [], wires: [] };
+			for (const part of document.parts) {
+				const [dx, dy] = ways.get(part) || [0, 0];
+				draft.parts.push(Object.assign({}, part, { x: part.x + dx, y: part.y + dy }));
+			}
+			// The pins that move, by the point where each was.
+			const terminals = new Map();
+			for (const { part, index, from, to } of pins) {
+				const [dx, dy] = ways.get(part);
+				if (from && to && !this.#same_point(from, [to[0] + dx, to[1] + dy])) terminals.set(Circuit.key(from[0], from[1]), { part: part, index: index, to: [to[0] + dx, to[1] + dy] });
+			}
+			const moving = (point) => terminals.has(Circuit.key(point[0], point[1]));
+			const map = (point) => moving(point) ? terminals.get(Circuit.key(point[0], point[1])).to.slice() : point;
+			const followers = [];
+			for (const wire of document.wires) {
+				const [dx, dy] = ways.get(wire) || [0, 0];
+				const points = [];
+				for (const [x, y] of wire.points) points.push([x + dx, y + dy]);
+				const copy = Object.assign({}, wire, { points: points });
+				draft.wires.push(copy);
+				const last = moving(points[points.length - 1]);
+				// A wire between two such pins follows with one end; the other keeps its contact by a stub.
+				if (!ways.has(wire) && (last || moving(points[0]))) followers.push({ wire: copy, points: points, last: last, ordered: last ? points : points.slice().reverse() });
+			}
+			for (const { wire, ordered } of followers) wire.points = ordered.slice(0, -1);
+			for (const entry of followers) entry.wire.points = this.#follow(draft, entry, map, terminals);
+			const stubs = { followers: followers, contacts: contacts, stubs: [], route: true };
+			this.#keep_contacts(draft, stubs);
+			this.finish(draft, stubs);
+			// The first way is the first two turns.
+			const joined = this.#joined(turn < 2 ? this.#waiting(draft, pins, ways, groups) : groups, this.#groups(draft), ids);
+			if (!joined) {
+				for (const [index, { x, y }] of draft.parts.entries()) Object.assign(document.parts[index], { x: x, y: y });
+				document.wires = draft.wires;
+				this.#keep_probes(document, held);
+				return null;
+			}
+			refused = refused || joined;
 		}
-		for (const entry of followers) entry.wire.points = this.#follow(document, entry, map, terminals);
-		this.#keep_contacts(document, plan);
-		this.finish(document, plan);
+		return refused;
 	}
 
 	/*
@@ -798,6 +858,150 @@ class Wiring {
 		const route = this.path(document, anchor, target, { incoming: incoming, arrive: arrive, end: end });
 		const points = route ? Circuit.simplify(kept.concat(route)) : this.stretch(ordered, false, true, [target[0] - end[0], target[1] - end[1]]);
 		return entry.last ? points : points.reverse();
+	}
+
+	static #same_point(a, b) {
+		return a[0] === b[0] && a[1] === b[1];
+	}
+
+	/*
+		How far everything goes, in the order in which apply_pins tries it (see the header): [Map(part or wire -> [x, y])], each way of the parts twice, first with what hangs on their pins, then without. groups: every conductor's, by the
+		names of plan_pins; hanging: what #hanging found.
+	*/
+	static #ways(pins, groups, hanging) {
+		const sizes = new Map();
+		for (const group of groups.values()) sizes.set(group, (sizes.get(group) || 0) + 1);
+		const shifts = new Map();
+		for (const { part } of pins) shifts.set(part, new Map([["0,0", { way: [0, 0], keeps: 0 }]]));
+		for (const { part, index, from, to } of pins) {
+			if (!from || !to) continue;
+			const way = [from[0] - to[0], from[1] - to[1]];
+			const key = Circuit.key(way[0], way[1]);
+			if (!shifts.get(part).has(key)) shifts.get(part).set(key, { way: way, keeps: 0 });
+			// One with something connected counts for more than all of those with nothing.
+			shifts.get(part).get(key).keeps += sizes.get(groups.get(this.#name({ kind: "terminal", part: part.id, index: index }))) > 1 ? pins.length : 1;
+		}
+		const length = ({ way }) => Math.abs(way[0]) + Math.abs(way[1]);
+		const ways = [];
+		let most = 0;
+		for (const [part, found] of shifts) {
+			const sorted = Array.from(found.values()).sort((a, b) => b.keeps - a.keeps || length(a) - length(b));
+			shifts.set(part, sorted);
+			most = Math.max(most, sorted.length);
+		}
+		for (let turn = 0; turn < most; turn++) {
+			const alone = new Map();
+			for (const [part, sorted] of shifts) alone.set(part, sorted[Math.min(turn, sorted.length - 1)].way);
+			const along = new Map(alone);
+			const way_of = ({ part, from, to }) => [to[0] + alone.get(part)[0] - from[0], to[1] + alone.get(part)[1] - from[1]];
+			for (const { pins: held, outward, things } of hanging) {
+				const way = way_of(held[0]);
+				let alike = true;
+				for (const [place, pin] of held.entries())
+					if (!this.#same_point(way_of(pin), way) || !this.#same_point(Parts.outward(pin.part, pin.index), outward[place])) alike = false;
+				if (alike)
+					for (const thing of things) along.set(thing, way);
+			}
+			ways.push(along, alone);
+		}
+		return ways;
+	}
+
+	// What hangs on pins that stay, and touches nothing else: [{ pins, outward, things }], the way that each of these pins points now, and the wires and the parts of one pin, as net labels, that are on them.
+	static #hanging(document, pins) {
+		const { parts, wires } = this.#lookup(document);
+		const conductors = this.#conductors(document);
+		const names = new Map();
+		for (const pin of pins)
+			if (pin.from && pin.to) names.set(this.#name({ kind: "terminal", part: pin.part.id, index: pin.was }), pin);
+		const found = [];
+		const seen = new Set();
+		for (const [own, first] of names) {
+			if (seen.has(own)) continue;
+			seen.add(own);
+			const hanging = { pins: [first], outward: [Parts.outward(first.part, first.was)], things: [] };
+			const shapes = [{ points: [first.from], wire: false }];
+			let alone = true;
+			// Grows while it is gone through.
+			for (const from of shapes)
+				for (const { name, shape } of conductors) {
+					if (seen.has(name) || !this.#touching(from, shape)) continue;
+					seen.add(name);
+					shapes.push(shape);
+					const { kind, id, part } = this.#conductor(name);
+					if (names.has(name)) {
+						const pin = names.get(name);
+						hanging.pins.push(pin);
+						hanging.outward.push(Parts.outward(pin.part, pin.was));
+						continue;
+					}
+					const thing = kind === "wire" ? wires.get(id) : parts.get(part);
+					hanging.things.push(thing);
+					if (kind === "terminal" && Parts.terminals(thing).length > 1) alone = false;
+				}
+			if (alone && hanging.things.length) found.push(hanging);
+		}
+		return found;
+	}
+
+	/*
+		The groups of plan_pins, each pin that comes in the one of what waits where it comes: wires that end there, or a part's pin with nothing at it. So a pin that goes leaves what was at it. A wire that goes on, or a pin that has a wire, is
+		connected already.
+	*/
+	static #waiting(document, pins, ways, groups) {
+		const known = new Map(groups);
+		const conductors = this.#conductors(document);
+		for (const { part, index, from, to } of pins) {
+			if (from) continue;
+			const own = this.#name({ kind: "terminal", part: part.id, index: index });
+			const point = [to[0] + ways.get(part)[0], to[1] + ways.get(part)[1]];
+			const there = [];
+			for (const conductor of conductors)
+				if (conductor.name !== own && this.#on_shape(point, conductor.shape)) there.push(conductor);
+			let waits = there.length > 0;
+			for (const { shape: { points, wire } } of there) {
+				if (!this.#same_point(points[0], point) && !this.#same_point(points[points.length - 1], point)) waits = false;
+				if (!wire && there.length > 1) waits = false;
+			}
+			if (waits) known.set(own, groups.get(there[0].name));
+		}
+		return known;
+	}
+
+	// The points of the voltage probes among some, and what each is on, for #keep_probes: [{ probe, reference, on }], reference whether it is the probe's second point, on the names of the conductors there, as renamed(name) has them.
+	static #held(document, probes, renamed) {
+		const held = [];
+		const conductors = this.#conductors(document);
+		for (const probe of probes) {
+			if (probe.kind) continue;
+			for (const reference of probe.reference ? [false, true] : [false]) {
+				const point = reference ? probe.reference : [probe.x, probe.y];
+				const on = [];
+				for (const { name, shape } of conductors)
+					if (renamed(name) && this.#on_shape(point, shape)) on.push(renamed(name));
+				held.push({ probe: probe, reference: reference, on: on });
+			}
+		}
+		return held;
+	}
+
+	// A voltage probe stays on what it was on: where none of that is at its point any more, it goes to the nearest point of the first, a pin before a wire.
+	static #keep_probes(document, held) {
+		const lookup = this.#lookup(document);
+		for (const { probe, reference, on } of held) {
+			const point = reference ? probe.reference : [probe.x, probe.y];
+			let nearest = null;
+			let there = false;
+			for (const name of on) {
+				const shape = this.#shape(document, name, lookup);
+				if (!shape) continue;
+				if (this.#on_shape(point, shape)) there = true;
+				else if (!nearest) nearest = this.#nearest(shape, point);
+			}
+			if (there || !nearest) continue;
+			if (reference) probe.reference = nearest;
+			else [probe.x, probe.y] = nearest;
+		}
 	}
 
 	// Every conductor's group of connected conductors (Circuit.connections): Map(name -> the group's key).

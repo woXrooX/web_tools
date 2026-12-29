@@ -103,7 +103,7 @@ function tests(lookup) {
 		for (const field of definition.values)
 			if (field.hint) list.push({ text: field.hint, reach: "info", beside: "field " + field.key });
 		if (definition.state && definition.state.momentary) list.push({ text: definition.state.line || before.momentary, reach: "shown" });
-		if (library.replacements(type).length) list.push({ text: before.replace, reach: "info", beside: "replace" });
+		if (library.replacements(library.sample(type)).length) list.push({ text: before.replace, reach: "info", beside: "replace" });
 		for (const line of parts.model_lines(type)) list.push({ text: parts.line_text(line), reach: "fold" });
 		const level = parts.level(type);
 		if (level) list.push({ text: "Level " + level.number + ": " + level.label + ". " + level.about, reach: "fold" });
@@ -147,7 +147,7 @@ function tests(lookup) {
 					const document = board([type]);
 					const part = document.parts[0];
 					const sections = describe(document, [part.id]);
-					const expected = definition.named ? "live, name, " + (definition.values.length ? "values, " : '') + "explain, replace, fold" : definition.marker ? "explain, replace, fold" : ["damage", "live"].concat(type === "spice_netlist" ? ["netlist"] : [], definition.values.length || definition.state ? ["values"] : [], ["probes", "explain"], definition.terminals.length === 2 && !definition.expression ? ["trace"] : [], cells.has(part) ? ["level"] : [], library.replacements(type).length ? ["replace"] : [], ["fold"]).join(", ");
+					const expected = definition.named ? "live, name, " + (definition.values.length ? "values, " : '') + "explain, replace, fold" : definition.marker ? "explain, replace, fold" : ["damage", "live"].concat(type === "spice_netlist" ? ["netlist"] : [], definition.values.length || definition.state ? ["values"] : [], ["probes", "explain"], definition.terminals.length === 2 && !definition.expression ? ["trace"] : [], cells.has(part) ? ["level"] : [], library.replacements(part).length ? ["replace"] : [], ["fold"]).join(", ");
 					const live = sections.find((section) => section.kind === "live");
 					const rows = live ? live.rows.map((row) => row.label).join(", ") : "none";
 					const expected_rows = definition.named ? "Voltage, Net, Parts on it" : definition.marker ? "none" : parts.live_rows(part).map((row) => row.label).concat(["Nets"]).join(", ");

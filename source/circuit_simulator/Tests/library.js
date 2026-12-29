@@ -186,10 +186,10 @@ function tests(lookup) {
 				const two = [];
 				for (const type of parts.order)
 					if (parts.offsets(parts.create(type, 0, 0, [])).length === 2 && parts.level(type) === parts.level("resistor")) two.push(type);
-				const choices = library.replacements("resistor");
+				const choices = library.replacements(library.sample("resistor"));
 				checks.push(check("Resistor's choices", choices.length === two.length - 1 && !choices.includes("ground") && !choices.includes("resistor"), choices.length + " types", two.length - 1 + " types, not ground"));
 				// The one-pin markers replace each other (roadmap step 2.4); a named one keeps its name.
-				const markers = library.replacements("ground").join(", ");
+				const markers = library.replacements(library.sample("ground")).join(", ");
 				checks.push(check("Ground's choices", markers === "net_label, power, port", markers || "none", "net_label, power, port"));
 				const rail = Object.assign(parts.create("power", 3, 2, []), { name: "+5V", rotation: 2 });
 				const label = library.replacement(rail, "net_label", [rail]);
@@ -280,7 +280,7 @@ function tests(lookup) {
 					const offered = (id) => {
 						const places = library.places(project);
 						const list = [];
-						for (const type of library.replacements(circuit.part(project, id).type)) list.push(places.has(type) ? places.get(type).join('=') : parts.types[type].label);
+						for (const type of library.replacements(circuit.part(project, id))) list.push(places.has(type) ? places.get(type).join('=') : parts.types[type].label);
 						return list.sort().join(", ");
 					};
 					checks.push(same("Three stages, one with another capacitor", told(), "Low-pass X1.X1=X2.X1, Low-pass X3.X1, Stage X1=X2, Stage X3"), same("In place of X1", offered("X1"), "X3"));
@@ -342,7 +342,7 @@ function tests(lookup) {
 						for (let lead = 0; lead < entry.leads.length; lead++) leads.push([20 + 4 * lead, 11]);
 						part.place = entry.mount === "box" ? { x: 0, y: -30, leads: leads } : { leads: leads };
 					}
-					for (const other of library.replacements(type)) {
+					for (const other of library.replacements(part)) {
 						const replaced = library.replacement(part, other, [part]);
 						pairs++;
 						if (replaced.place) {
