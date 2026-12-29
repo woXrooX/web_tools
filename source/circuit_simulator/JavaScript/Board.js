@@ -200,7 +200,7 @@ class Board extends Camera {
 		(Views.free_area).
 		measure: the measure tool's marks (App's #measure_scene), or null.
 		insides: what is in sight inside the parts, [{ part, place, scene }], place where it is there (Insides.of) and scene such a scene, or left out where the parts are boxes with their names alone. Of such a one: used, whether it is the sheet in use; held, whether its parts can be taken hold of; far, whether it is so small
-		(clear) that it is drawn as one path, without texts and dots; idle, whether it is not simulated; twins, the ids of what is selected in another copy of the same block, or null; and kept, an object of its own for as long as nothing on it changes, where what is worked out for it stays. far, idle and
+		(clear) that it is drawn as one path, without texts and dots; idle, whether it is not simulated; and kept, an object of its own for as long as nothing on it changes, where what is worked out for it stays. far, idle and
 		kept are also those of an inner sheet that the drawing begins with.
 		around: the places of the sheets from the one in use, which the camera is of, out to this one, or left out where this is that one. screen: the size of the view on the screen, { width, height }, where a picture shows a part of it, or left out.
 	*/
@@ -382,9 +382,10 @@ class Board extends Camera {
 		power symbols). The id is above the value, or beside the part when it is upright. An instrument with a display
 		(roadmap step 3.2: a meter, a bench supply) has a third line for it, nearest the part, kept while it shows
 		nothing, so that its caption does not move when a simulation starts or stops. A block whose inside has come into sight,
-		over the name in the middle of its box, has the name here, after its id.
+		over the name in the middle of its box, has the name here, after its id. outline: whether it is the outline of a part that is being placed, in which nothing is drawn:
+		one of the library may hold blocks that the circuit gets only with it.
 	*/
-	static caption_layout(part) {
+	static caption_layout(part, outline = false) {
 		const definition = Parts.types[part.type];
 		if (definition.marker) return null;
 		const anchor = typeof definition.caption === "function" ? definition.caption(part) : definition.caption ? definition.caption.slice() : Parts.offsets(part).length === 2 ? [2, -1.45] : [0, -0.8];
@@ -393,7 +394,7 @@ class Board extends Camera {
 		const upright = part.rotation % 2 === 1;
 		const left = definition.aside ? point.x > this.at(Parts.middle(part)).x : part.rotation === 1;
 		if (upright) point.x += left ? 6 : -6;
-		const inside = this.#looked_into && definition.definition ? Insides.of(part) : null;
+		const inside = this.#looked_into && definition.definition && !outline ? Insides.of(part) : null;
 		const named = Boolean(inside) && this.#sight_of(inside) > 0.5;
 		// With the name it begins at the box's corner.
 		const align = upright || definition.aside ? (left ? "left" : "right") : named ? "left" : "center";
@@ -488,7 +489,6 @@ class Board extends Camera {
 		context.globalAlpha = alpha;
 		if (!far) this.#draw_notes(context, circuit, scene);
 		if (net) this.#draw_net_wash(context, circuit, net, Boolean(scene.kept));
-		if (scene.twins) this.#draw_twins(context, circuit, scene.twins);
 		this.#draw_wires(context, scene, seen, far);
 		// Junctions where three or more connections meet, and open terminals (these only once compiled).
 		if (scene.junctions && !far) this.#draw_junctions(context, scene.junctions, scene.idle ? this.colors.ink_faint : this.colors.ink_soft, Boolean(scene.kept));
@@ -642,12 +642,12 @@ class Board extends Camera {
 		this.#draw_links(context, part, place, scene, outside, share);
 		this.view = outer;
 		this.#draw_pin_names(context, part, share);
-		// The outline of the sheet in use, and of the other copies of a block that is being changed.
-		if (framed && (scene.used || scene.twins)) {
+		// The outline of the sheet in use.
+		if (framed && scene.used) {
 			this.use_screen(context);
 			context.globalAlpha = alpha;
-			context.strokeStyle = scene.used ? this.colors.ink : this.colors.accent_wash;
-			context.lineWidth = this.#stroke * finer * outer.zoom * (scene.used ? 1 : 5);
+			context.strokeStyle = this.colors.ink;
+			context.lineWidth = this.#stroke * finer * outer.zoom;
 			context.strokeRect(near.x, near.y, far.x - near.x, far.y - near.y);
 		}
 		this.use_world(context);
@@ -701,25 +701,6 @@ class Board extends Camera {
 			else context.fillText(names[terminal], root.x - gap, root.y + down * size);
 		}
 		context.globalAlpha = 1;
-	}
-
-	// The things of a block that are selected in another copy of it, on a wash.
-	static #draw_twins(context, circuit, twins) {
-		context.strokeStyle = this.colors.accent_wash;
-		context.fillStyle = this.colors.accent_wash;
-		context.lineWidth = this.#wash_width(true);
-		context.lineCap = "round";
-		context.lineJoin = "round";
-		context.beginPath();
-		for (const wire of circuit.wires)
-			if (twins.has(wire.id)) this.#trace(context, wire.points);
-		context.stroke();
-		for (const part of circuit.parts) {
-			if (!twins.has(part.id)) continue;
-			const box = Parts.bounds(part);
-			const pad = 0.3;
-			context.fillRect((box.left - pad) * this.grid, (box.top - pad) * this.grid, (box.right - box.left + 2 * pad) * this.grid, (box.bottom - box.top + 2 * pad) * this.grid);
-		}
 	}
 
 	/*
@@ -1121,10 +1102,10 @@ class Board extends Camera {
 	}
 
 	// A part's caption as it shows: caption_layout's without what has no room (left_out: its sheet's, #leave_out), or null where nothing of it shows.
-	static #caption(part, left_out) {
+	static #caption(part, left_out, outline = false) {
 		const missing = left_out.get(part.id);
 		if (missing === "caption") return null;
-		const layout = this.caption_layout(part);
+		const layout = this.caption_layout(part, outline);
 		if (missing === "value") layout.value = null;
 		return layout;
 	}
@@ -1135,7 +1116,7 @@ class Board extends Camera {
 		tap edits it; the one the value editor edits is left to the editor, which covers it. scene: null for the part that is being placed.
 	*/
 	static #draw_caption(context, part, left_out, scene = null) {
-		const layout = this.#caption(part, left_out);
+		const layout = this.#caption(part, left_out, !scene);
 		if (!layout) return;
 		const reading = scene && scene.live ? scene.live.readings.get(part.id) || null : null;
 		const display = layout.display ? Parts.display(part, reading) : null;

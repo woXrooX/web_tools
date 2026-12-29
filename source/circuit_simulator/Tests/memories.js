@@ -1,7 +1,7 @@
 /*
 	circuit_simulator: the tests of what is in a circuit's memories (roadmap step 7.3). Memories.js: the text of a memory's words, read and written again; who gives a memory its words, the instance, one around
 	it, or the definition; several memories side by side as one; and an edit, which changes the words where they are given. HexFiles.js: files, there and back, against files that GNU objcopy 2.42 wrote and against
-	the rules of Intel's specification. The engine (Behavior.js, Logic.js, Simulation.js): a memory that starts with its contents, new contents and single words while it runs, and the reads and writes that it tells of.
+	the rules of Intel's specification. The engine (Behavior.js, Logic.js, Simulation.js): a memory that starts with its contents, with a supply and without one, new contents and single words while it runs, and the reads and writes that it tells of.
 	Then a circuit's file with all of it (Circuit.js).
 	Each test returns checks in the validation tests' shape, { label, value, limit, unit, passed }.
 */
@@ -95,6 +95,20 @@ function tests(lookup) {
 		const nets = {};
 		for (const [name] of ram_ports(width)) nets[name] = name;
 		return drawn(type, 5, [{ nets: nets, level: level }], {}, more, project);
+	};
+	// A chip of the library that is a memory, with its contents and its pins on nets of their own name: its address from a bus, and more parts. supply: its voltage, or a pulse's values.
+	const chip = (type, address, more, contents, supply = 5) => {
+		const nets = {};
+		for (const { name } of blocks.pins(blocks.library(type))) nets[name] = name;
+		const document = drawn(type, supply, [{ nets: nets }], {}, more.concat([["logic_bus_input", { width: address, value: 0 }, ["A[" + (address - 1) + "..0]"]]]));
+		document.parts[0].contents = contents;
+		return document;
+	};
+	// What the simulation tells of every word, to compare with what it was given.
+	const told = ({ live }) => {
+		const known = new Uint8Array(live.values.length);
+		for (const [word, unknown] of live.unknowns.entries()) known[word] = unknown === 0 ? 1 : 0;
+		return { values: live.values, known: known };
 	};
 	return [
 		{
@@ -295,14 +309,6 @@ function tests(lookup) {
 			run: () => {
 				const checks = [];
 				const random = seeded(5);
-				// A chip, its pins on nets of their own name; its address from a bus.
-				const chip = (type, address, more, contents) => {
-					const nets = {};
-					for (const { name } of blocks.pins(blocks.library(type))) nets[name] = name;
-					const document = drawn(type, 5, [{ nets: nets }], {}, more.concat([["logic_bus_input", { width: address, value: 0 }, ["A[" + (address - 1) + "..0]"]]]));
-					document.parts[0].contents = contents;
-					return document;
-				};
 				for (const [type, address, outputs, more, start, turned] of [
 					["library:74f189", 4, ["nO4", "nO3", "nO2", "nO1"], [["logic_input", { on: false }, ["nCS"]], ["logic_input", { on: true }, ["nWE"]]], null, true],
 					["library:28c16", 11, ["IO7", "IO6", "IO5", "IO4", "IO3", "IO2", "IO1", "IO0"], [["logic_input", { on: false }, ["nCE"]], ["logic_input", { on: false }, ["nOE"]], ["logic_input", { on: true }, ["nWE"]]], 255, false]
@@ -322,9 +328,7 @@ function tests(lookup) {
 						if (letters !== wanted) wrong = "word " + word + " gives " + letters + " and not " + wanted;
 					}
 					checks.push(check(type.slice(8) + ", its outputs", !wrong, wrong || "its words", "its words"));
-					const told = { values: run.live.values, known: new Uint8Array(shape.words) };
-					for (let word = 0; word < shape.words; word++) told.known[word] = run.live.unknowns[word] === 0 ? 1 : 0;
-					checks.push(same(type.slice(8) + ", as the simulation tells it", equal(told, made), "the same"));
+					checks.push(same(type.slice(8) + ", as the simulation tells it", equal(told(run), made), "the same"));
 				}
 				for (const level of ["drawn", "behavior"]) {
 					const { project, box } = nested();
@@ -344,6 +348,44 @@ function tests(lookup) {
 						wanted += ' ' + (made.known[word] ? "0x" + memories.hex(made.values[word], 2) : "0xXX");
 					}
 					checks.push(same("Two of 4 bits, " + level, found, wanted));
+				}
+				return checks;
+			}
+		},
+		{
+			id: "memories_unpowered",
+			group: "Memories",
+			title: "A memory chip without a supply",
+			about: "The 74F189 and the 28C16 of the library, each given words made at random. With nothing on its pins, as a copy is that was just pasted, the simulation tells of those very words, which the grid shows and Keep as it is now saves; new contents go into it, and a word that is changed by hand. With a supply that comes on after 1 µs it tells the same before that and after it.",
+			run: () => {
+				const checks = [];
+				const random = seeded(11);
+				for (const [type, address, width, start, more] of [
+					["library:74f189", 4, 4, null, [["logic_input", { on: false }, ["nCS"]], ["logic_input", { on: true }, ["nWE"]]]],
+					["library:28c16", 11, 8, 255, [["logic_input", { on: false }, ["nCE"]], ["logic_input", { on: false }, ["nOE"]], ["logic_input", { on: true }, ["nWE"]]]]
+				]) {
+					const name = type.slice(8);
+					const shape = { words: 2 ** address, width: width, start: start };
+					const [made, next] = [some(shape, random, start === null ? 0.3 : 0), some(shape, random, 0)];
+					const alone = circuit.empty();
+					const own = blocks.import(alone, type);
+					blocks.bind(alone.blocks);
+					alone.parts.push(Object.assign(parts.create(own, 0, 0, alone.parts), { contents: { M: memories.print(shape, made) } }));
+					const pasted = session(alone, alone.parts[0].id + ".M");
+					checks.push(same(name + ", with nothing on its pins", equal(told(pasted), made), "the same"));
+					pasted.change(() => alone.parts[0].contents = { M: memories.print(shape, next) });
+					pasted.go(1e-6);
+					checks.push(same(name + ", and new contents", equal(told(pasted), next), "the same"));
+					pasted.poke(3, 9);
+					pasted.go(1e-6);
+					[next.values[3], next.known[3]] = [9, 1];
+					checks.push(same(name + ", and a word by hand", equal(told(pasted), next), "the same"));
+					const document = chip(type, address, more, { M: memories.print(shape, made) }, { low: 0, high: 5, delay: 1e-6, rise: 1e-7, fall: 1e-7, width: 1, period: 2 });
+					const run = session(document, document.parts[0].id + ".M");
+					for (const [when, seconds] of [["before its supply comes on", 5e-7], ["after it", 2e-6]]) {
+						run.go(seconds);
+						checks.push(same(name + ", " + when, equal(told(run), made), "the same"));
+					}
 				}
 				return checks;
 			}
@@ -496,6 +538,36 @@ function tests(lookup) {
 				sheet.parts.splice(sheet.parts.indexOf(middle), 1);
 				blocks.prune(document);
 				checks.push(same("After the part is gone", String(outer.contents), "undefined"));
+				return checks;
+			}
+		},
+		{
+			id: "memories_own",
+			group: "Memories",
+			title: "Words for one of two memories that are the same",
+			about: "Two boxes with a memory each, one block. Words that are written into the memory of the first change nothing in the second: from the circuit they are the instance's, and with the box open, or where the words that it has are given in there, they go into the box, which is the first one's alone from then on.",
+			run: () => {
+				const checks = [];
+				const { project, box } = nested();
+				const document = bench(box, project);
+				document.parts.push(parts.create(box, 200, 0, document.parts));
+				const both = () => {
+					const list = [];
+					for (const id of ["X1", "X2"]) list.push(id + ' ' + shown(memories.held(document, id + ".X1.M"), 0, 2));
+					return list.join(", ");
+				};
+				const one = () => blocks.at(document, "X1") === blocks.at(document, "X2");
+				memories.write(document, '', "X1.X1.M", given_words([0x12, 0x34], 16));
+				checks.push(same("Written from the circuit", both(), "X1 12 34, X2 ? ?"), same("The boxes are one block still", one(), true));
+				delete part_of(document, "X1").contents;
+				memories.write(document, "X1", "X1.X1.M", given_words([0x56, 0x78], 16));
+				checks.push(same("With the first box open", both(), "X1 56 78, X2 ? ?"), same("One block", one(), false));
+				// Both as the first one is now.
+				part_of(document, "X2").type = part_of(document, "X1").type;
+				checks.push(same("Both with that", both(), "X1 56 78, X2 56 78"));
+				memories.write(document, '', "X2.X1.M", given_words([0x9A, 0xBC], 16));
+				checks.push(same("Written in the second, from the circuit, where the box gives them", both(), "X1 56 78, X2 9A BC"), same("One block then", one(), false), same("What the instances give", String(part_of(document, "X1").contents) + ", " + part_of(document, "X2").contents, "undefined, undefined"));
+				blocks.bind([]);
 				return checks;
 			}
 		},

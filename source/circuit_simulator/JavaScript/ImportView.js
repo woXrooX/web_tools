@@ -157,7 +157,7 @@ class ImportView {
 		this.#page.edit(() => {
 			block = Subcircuits.make(this.#page.project(), name, values);
 			Blocks.bind(this.#page.project().blocks);
-		});
+		}, null);
 		this.#dialog.close();
 		Editor.set_tool("place", Blocks.type_of(block.id));
 		this.#page.toast("Added the block “" + block.name + "”. Tap the board to place it.");

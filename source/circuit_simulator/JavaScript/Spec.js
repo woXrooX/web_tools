@@ -285,7 +285,7 @@ class Spec {
 					wires: [{ id: "W1", points: [[4, 4], [6, 4]] }, { id: "W2", points: [[10, 4], [16, 4]] }]
 				}],
 				probes: [{ id: "P1", x: 20, y: 4 }, { id: "P2", x: 20, y: 12 }, { id: "P3", kind: "current", part: "X2.R1" }],
-				notes: [{ id: "N1", x: 4, y: 17, text: "X1 gives 5 V and X2, whose R2 is 3 kΩ, 7.5 V.\nZoom in on X1, or double-tap it, for its circuit: a change there changes both." }],
+				notes: [{ id: "N1", x: 4, y: 17, text: "X1 gives 5 V and X2, whose R2 is 3 kΩ, 7.5 V.\nZoom in on X1, or double-tap it, for its circuit: a change there changes X1 alone." }],
 				settings: { rate: 0.001 }
 			}
 		},
@@ -500,7 +500,7 @@ show(lab.set("R1", { resistance: chosen }));`;
 			'',
 			"## Blocks",
 			'',
-			"A block is a circuit drawn once and used as a part, as often as the circuit needs it. Use one where the same few parts repeat, or where the user asks; a small circuit needs none.",
+			"A block is a circuit drawn once and used as a part, as often as the circuit needs it. Use one where the same few parts repeat, or where the user asks; a small circuit needs none. In the app every instance is on its own: what the user changes in one changes no other.",
 			"- `blocks` lists the definitions, each " + code({ id: "B1", name: "Divider", about: "What it is for.", parts: [], wires: [], notes: [] }) + ". A definition has a grid of its own, and its `parts`, `wires` and `notes` are written there as a circuit's. It has no probes, boards or settings. `name`: 1 to " + Blocks.name_limit + " characters.",
 			"- Its pins are the `port` parts on its grid. A port joins the net it touches inside to the net that the pin of the same name is on, at every instance. Its `direction` puts the pin on a side of the symbol: inputs left, outputs and two-way pins right, supplies at the top, grounds at the bottom. Give every port a `slot`, its place on that side: 1, 2 and so on.",
 			"- A definition's id makes a part type: " + code({ id: "X1", type: "block:B1", x: 12, y: 2, rotation: 0 }) + " is an instance of block B1. Its `x`, `y` is the top left corner of its symbol, where no pin is. With n a pin's slot, a pin on the left is at (0, 2n) from there, on the right at (W, 2n), at the top at (2n + 2, -1) and at the bottom at (2n + 2, H + 1). H is 2 more than twice the largest slot on the left and the right; W is 4 more than twice the largest slot at the top and the bottom, and at least 8.",

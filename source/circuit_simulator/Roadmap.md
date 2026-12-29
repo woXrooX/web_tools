@@ -704,7 +704,7 @@ The protocol's levels (analog, switch, gate, block) become real here, each teste
 **Build**
 
 - Make a block from a selection. Its pins come from net labels or port parts, and an automatic symbol puts the pins on its sides by direction.
-- Zoom in on a block to see what is in it and edit it there, with the path to where one is (since 2026-12-28; before, a block opened on a sheet of its own, with a breadcrumb back). Every instance updates. An instance can override parameters (a resistor's value, for example).
+- Zoom in on a block to see what is in it and edit it there, with the path to where one is (since 2026-12-28; before, a block opened on a sheet of its own, with a breadcrumb back). Every instance is on its own: an edit changes the one that it is in and no other, and a copy starts out as its original is (since 2026-12-29; before, an edit changed every instance, and one could override parameters, a resistor's value, for example).
 - A project (1.2) holds the top circuit and its block definitions. Copying a block to another project carries its definition along.
 - Probes and readings work inside instances (X1.R2).
 

@@ -58,7 +58,7 @@
 	part overrides: for an instance of a block only, the values that it gives the parts inside it for itself (roadmap step
 	6.1), { "R1.resistance": 2200, "X2.R1.resistance": 100 }: each key is a part's path from the instance, a dot and the
 	key of one of its values, and each value one that the field takes. One that names no value inside is left out, with a
-	note. Left out when it has none. Since version 7.
+	note. read puts each value where its part is, in a block of that instance's own (Blocks.settle), so the tool writes none. Since version 7.
 	part level: for an instance of a block only, how it is simulated (Levels.js): "switch", its MOS transistors as switches, those of
 	the blocks inside too (roadmap step 6.6, SwitchBlocks.js); "gate", as one gate-level part, from its block's timing tables (roadmap
 	step 6.4, GateBlocks.js), or for a block of gates alone every chip in it as its gates, though it would run from its behavior; "behavior", as one
@@ -347,11 +347,11 @@ class Circuit {
 		{ id: "monostable", name: "555 timer: one pulse", about: "A TLC555 as its datasheet's monostable circuit: each time V2 pulls TRIG (P1) low, C1 charges through R1 (P2) and the output (P3) stays high until it reaches 2/3 of 5 V, then U1 empties it. Select U1 and run: its high time stands beside the datasheet's 1.1 R C, 1.1 ms.", build: () => Circuit.#monostable_example() },
 		{ id: "opamps", name: "Op-amps, ideal and LM741", about: "The same inverting amplifier twice, 1 kΩ and 10 kΩ, a gain of −10, fed 1 V at 20 kHz. The ideal op-amp, P2, gives 10 V each way. The LM741, P3, cannot: its output moves at most about 0.3 V in a microsecond (its slew rate), so it draws a triangle of about 3.9 V. Set V1 to 100 Hz and the two agree within 25 mV.", build: () => Circuit.#opamp_example() },
 		{ id: "sources", name: "Controlled and behavioral sources", about: "B1 squares the voltage of the net IN, by its expression V(IN) * V(IN): a 1 V sine at 1 kHz comes out as 0 to 1 V at 2 kHz. E1 gives −2 times IN. F1 doubles the 5 mA that V2 and R3 send through its control: 10 mA through R4, which drops 1 V. Tap an expression or a gain on the board to change it.", build: () => Circuit.#source_example() },
-		{ id: "spice_amplifier", name: "Amplifier from a SPICE netlist", about: "X1 and X2 are one block, whose circuit is a text: a SPICE subcircuit, as vendors publish them. Both turn the 50 mV of V1 (P1) into 550 mV across 100 Ω (P2 and P3), 11 times as much, 1 + RF/RG. X2 has a parameter of its own, BIAS=0, so its two output transistors are both off for a moment while one hands over to the other. The sweep surface shows what that costs: 0.38 % of harmonics, where X1 has 0.004 %. ⋯, Import a SPICE netlist makes such a block of any other text.", build: () => Circuit.#spice_amplifier_example() },
+		{ id: "spice_amplifier", name: "Amplifier from a SPICE netlist", about: "X1 and X2 are blocks whose circuit is a text: a SPICE subcircuit, as vendors publish them. Both turn the 50 mV of V1 (P1) into 550 mV across 100 Ω (P2 and P3), 11 times as much, 1 + RF/RG. X2 has another parameter, BIAS=0, so its two output transistors are both off for a moment while one hands over to the other. The sweep surface shows what that costs: 0.38 % of harmonics, where X1 has 0.004 %. ⋯, Import a SPICE netlist makes such a block of any other text.", build: () => Circuit.#spice_amplifier_example() },
 		{ id: "bias_script", name: "A script that picks a resistor", about: "How much current the transistor has at rest is set by R1, here 100 kΩ: 0.3 mA. The script that comes with the circuit, under Script at the bottom, finds the R1 for 1 mA, takes the nearest value that is sold, 51 kΩ, checks the current from 0 °C to 70 °C and the gain, draws the frequency response, and gives the circuit back with that R1.", build: () => Circuit.#bias_script_example() },
 		{ id: "two_views", name: "Schematic and breadboard", about: "One circuit in two views: a 9 V battery, a switch, 470 Ω and a red LED, as a schematic and on a BB400 breadboard. One netlist is behind both, so a part, a value or a tap on S1 in one is the same in the other: closed, D1 carries 16.3 mA. The dashed line on the breadboard is a connection that only the schematic has yet, from R1 to D1. Draw a jumper there with the Wire tool, and it goes; delete a jumper, and another shows. B switches between the views, or shows both on a wide screen.", build: () => Circuit.#two_views_example() },
 		{ id: "flasher", name: "555 flasher on a breadboard", about: "A TLC555 on a BB830 flashes a red LED about once a second: C1 charges through R1 and R2 to 2/3 of 5 V and empties through R2 to 1/3 (P2), and the output (P1) feeds D1 through R3, 9.4 mA while it is high. The resistors' bands are their values by IEC 60062: R1, 10 kΩ ±5 %, is brown, black, orange and gold. Select U1 and run: its panel puts its 0.988 Hz and 53.4 % beside what the datasheet's formulas give.", build: () => Circuit.#flasher_example() },
-		{ id: "blocks", name: "Blocks inside blocks", about: "A 500 Hz square wave through three stages, each one block, Stage, which holds another, Low-pass (1 kΩ and 100 nF), and a follower. In 100 µs, one time constant, P2 rises to 63.2 % of the 5 V, 3.16 V, and P3, behind two stages, to 26.4 %, 1.32 V. The third stage has a capacitor of its own, 220 nF, so P4 is slower. P5 is the current of a resistor two levels down, X3.X1.R1. Zoom in on a stage, or double-tap it, and work on what is in it: what you change there changes in all three.", build: () => Circuit.#blocks_example() },
+		{ id: "blocks", name: "Blocks inside blocks", about: "A 500 Hz square wave through three stages, each a block, Stage, which holds another, Low-pass (1 kΩ and 100 nF), and a follower. In 100 µs, one time constant, P2 rises to 63.2 % of the 5 V, 3.16 V, and P3, behind two stages, to 26.4 %, 1.32 V. The third stage's capacitor is 220 nF, so P4 is slower. P5 is the current of a resistor two levels down, X3.X1.R1. Zoom in on a stage, or double-tap it, and work on what is in it: what you change there changes in that stage alone. A copy of it starts out the same.", build: () => Circuit.#blocks_example() },
 		{ id: "half_adder", name: "Half adder of NAND gates", about: "Two switches, A and B, and five CMOS NAND gates, each a block of two BS250 and two BS170: twenty MOSFETs in all, every one simulated. The red LED is the sum, 9.4 mA through it while exactly one switch is closed; the green one is the carry, 6.0 mA while both are. Tap S1 and S2. Select a gate and press Measure it for what a datasheet says of one: X1's thresholds are 1.81 V and 1.83 V, and its delays into 50 pF 13.5 ns falling and 20.4 ns rising.", build: () => Circuit.#half_adder_example() },
 		{ id: "ring", name: "A ring of 513 gates", about: "While RUN is high, the NAND gate X1 and 512 inverters, 1,028 transistors in all, are a ring in which one edge runs round: an odd number of gates never comes to rest. It takes 15 ns a gate, each lamp changes as it passes, and 7.7 µs after it left X1 it is back (P3). Everywhere else nothing moves, so nothing is solved there: Quiet parts, under Simulation, is set to Left at rest. Tap the time: Statistics says that 4 to 5 % of the circuit is solved. Set Quiet parts to Solved too, and the same run is about eight times slower.", build: () => Circuit.#ring_example() },
 		{ id: "counter", name: "Four-bit counter", about: "Four JK flip-flops with J and K at 1, so that each toggles when the one before it falls: a clock of 2 Hz makes Q0 change at 1 Hz, Q1 at 0.5 Hz and so on. Their outputs are the bus Q[3..0], on a hexadecimal and a binary display. The change ripples from one to the next, so between 7 and 8 the bus is 6, 4 and 0, each for 18.4 ns, the delay of one 74HC flip-flop at 5 V: a circuit that reads it then reads a wrong number. Hold IN1 to clear it.", build: () => Circuit.#counter_example() },
@@ -426,8 +426,8 @@ class Circuit {
 
 	// Those of the amplifier that is a SPICE netlist (roadmap step 9.1), and the netlist, both checked by Tests/netlists.js. Its models are nobody's: plain round numbers for small transistors.
 	static #spice_amplifier_notes = [
-		"X1 and X2 are the same block. Double-tap one: its circuit is the text of a SPICE subcircuit, under Netlist in the panel\nof the part inside. ⋯, Import a SPICE netlist makes such a block of any other text, as a vendor's model of a chip.",
-		"X2 has BIAS=0, a parameter of its own (Values inside): its two output transistors are both off for a moment while one\nhands over to the other. Sweep shows what that costs: 0.38 % of harmonics at P3, and 0.004 % at P2. With RF=22k the\ngain is 23 in place of 11."
+		"X1 and X2 are the same but for one parameter. Double-tap one: its circuit is the text of a SPICE subcircuit, under Netlist in the panel\nof the part inside. ⋯, Import a SPICE netlist makes such a block of any other text, as a vendor's model of a chip.",
+		"X2 has the parameter BIAS=0 (Values inside): its two output transistors are both off for a moment while one\nhands over to the other. Sweep shows what that costs: 0.38 % of harmonics at P3, and 0.004 % at P2. With RF=22k the\ngain is 23 in place of 11."
 	];
 	static #spice_amplifier_text = `* A small push-pull amplifier for +9 V and -9 V. Its gain is 1 + RF/RG.
 * BIAS=1: D1 and D2 keep both output transistors a little on. BIAS=0: they do not.
@@ -1029,6 +1029,7 @@ show(lab);
 			for (const key of unread) unfilled.push(own + ' ' + key);
 			for (const key of forms) chosen.push(own + " contents " + key + ", a list of numbers, as words from address 0");
 		}
+		Blocks.settle(document);
 		for (const item of Array.isArray(source.jumpers) ? source.jumpers : []) {
 			const label = item && typeof item === "object" && typeof item.id === "string" && item.id ? item.id : "a jumper";
 			const from = item && typeof item === "object" ? hole(item.from, label) : null;
@@ -1244,12 +1245,16 @@ show(lab);
 		if (Blocks.find(document, wanted)) return { type: Blocks.type_of(wanted) };
 		const found = [];
 		for (const block of document.blocks)
-			if (Parts.alias_key(block.name) === Parts.alias_key(wanted)) found.push(Blocks.type_of(block.id));
+			if (Parts.alias_key(block.name) === Parts.alias_key(wanted)) found.push(block.id);
 		if (!found.length) {
 			const own = Blocks.library_named(wanted);
 			return own ? brought(own) : null;
 		}
-		return found.length === 1 ? { type: found[0] } : { candidates: found };
+		// Those that are exactly the same are one.
+		const kinds = found.length > 1 ? Blocks.kinds(document) : null;
+		const types = new Set();
+		for (const id of found) types.add(Blocks.type_of(kinds ? kinds.get(id) : id));
+		return types.size === 1 ? { type: Array.from(types)[0] } : { candidates: Array.from(types) };
 	}
 
 	// A note's text as it is kept: lines split by \n, without blank space at its start or end; null when it is no text.
@@ -1526,16 +1531,6 @@ show(lab);
 		for (const instance of compiled.instances.keys())
 			if (full.startsWith(prefix + instance + '.')) return instance;
 		return null;
-	}
-
-	// The ids that a part of the open sheet is simulated under: its own, or one for each instance of the block it is in.
-	static copies(compiled, part) {
-		const { flat } = compiled.whole;
-		if (!flat) return [part.id];
-		const ids = [];
-		for (const { parts, copies } of flat.sheets.values())
-			if (parts.includes(part)) ids.push(copies.get(part.id).id);
-		return ids;
 	}
 
 	// compile's netlist, and its maps for the circuit as a whole. flat: Blocks.flatten's, or null for a circuit without blocks.
@@ -3209,7 +3204,7 @@ show(lab);
 	/*
 		Blocks inside a block (roadmap step 6.1): a low-pass of 1 kΩ and 100 nF, a stage of one with an ideal op-amp as its
 		follower, and three stages in a row behind a square wave. The follower keeps the next stage from loading the low-pass, so
-		each output is its input through one time constant. The last stage has a capacitor of its own.
+		each output is its input through one time constant. The last stage has another capacitor, so it is a block of its own.
 	*/
 	static #blocks_example() {
 		return Blocks.aside(() => {
@@ -3227,10 +3222,11 @@ show(lab);
 				["block:B2", 8, 2, 0], ["block:B2", 20, 2, 0], ["block:B2", 32, 2, 0], ["resistor", 46, 4, 1, { resistance: 10000 }], ["ground", 46, 8, 0]
 			], [[[2, 4], [8, 4]], [[16, 4], [20, 4]], [[28, 4], [32, 4]], [[40, 4], [46, 4]]], [[5, 4], [18, 4], [30, 4], [43, 4]], [
 				[2, 12, "Each box is a Stage: a low-pass and a follower. Zoom in on one, or double-tap it, to see and change what is in it."],
-				[2, 14, "The third one's capacitor is its own, 220 nF: select X3 and look at Values inside."]
+				[2, 14, "A change in one changes no other: the third one's capacitor is 220 nF, and the others' are 100 nF."]
 			]);
-			drawn.parts[4].overrides = { "X1.C1.capacitance": 220e-9 };
 			for (const key of ["parts", "wires", "probes", "notes"]) document[key] = drawn[key];
+			Blocks.own(document, "X3.X1");
+			Blocks.locate(document, "X3.X1.C1").part.values.capacitance = 220e-9;
 			document.probes.push({ id: "P5", kind: "current", part: "R1", path: "X3.X1", terminal: 1 });
 			return document;
 		});
@@ -3260,7 +3256,7 @@ show(lab);
 	}
 
 	/*
-		One block whose circuit is a SPICE netlist (roadmap step 9.1), twice: an amplifier with a push-pull output, the second one without the bias of its output transistors. The sweep has the spectrum of both.
+		A block whose circuit is a SPICE netlist (roadmap step 9.1), twice: an amplifier with a push-pull output, the second one without the bias of its output transistors. The sweep has the spectrum of both.
 	*/
 	static #spice_amplifier_example() {
 		return Blocks.aside(() => {
@@ -3279,9 +3275,9 @@ show(lab);
 			const drawn = this.#laid_out(parts, [[[2, 6], [14, 6]], [[11, 6], [11, 20], [14, 20]], [[22, 6], [28, 6]], [[22, 20], [28, 20]]], [[6, 6], [25, 6], [25, 20]], [
 				[1, 28, this.#spice_amplifier_notes[0]], [1, 31, this.#spice_amplifier_notes[1]]
 			]);
-			for (const part of drawn.parts)
-				if (part.id === "X2") part.overrides = { "X1.parameters": "BIAS=0" };
 			for (const key of ["parts", "wires", "probes", "notes"]) document[key] = drawn[key];
+			Blocks.own(document, "X2");
+			Blocks.locate(document, "X2.X1").part.values.parameters = "BIAS=0";
 			document.sweep = { analysis: "spectrum", fundamental: { part: "V1" }, settle: 5e-3, periods: 10, harmonics: 10, window: "none", steps: 1000, scale: "log", outer: null };
 			return document;
 		});

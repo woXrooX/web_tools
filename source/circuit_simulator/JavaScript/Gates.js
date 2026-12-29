@@ -240,12 +240,12 @@ class Gates {
 		return { input: inputs[0], output: outputs[0], supply: supply, slope: slope, load: load };
 	}
 
-	// conditions as they are for a block: a chip's where transistors of one are in it, and the supply that those, or one of the tool's own gates, are made for.
+	// conditions as they are for a block: a chip's where transistors of one are in it, and the supply that those, or one of the tool's own gates, are made for. Those are known by their names, as one that was changed has another id (Blocks.own).
 	static conditions_of(blocks, block) {
 		const chip = ChipParts.supply({ blocks: blocks }, block);
 		if (chip !== null) return Object.assign({ supply: chip }, this.chip_conditions);
-		for (const { id, supply } of this.#list)
-			if (id === block.id) return Object.assign({}, this.conditions, { supply: supply });
+		for (const { name, supply } of this.#list)
+			if (name === block.name) return Object.assign({}, this.conditions, { supply: supply });
 		return this.conditions;
 	}
 

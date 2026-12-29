@@ -228,7 +228,7 @@ class Memories {
 
 	/*
 		Gives a memory new words, { values, known }, by a key from the top circuit, the sheet at path being the open one: in the contents of whoever gives it what it has now, else in those of
-		the part on the open sheet, as every edit there changes that sheet. One that is on another sheet gets them from the instance on the top circuit.
+		the part on the open sheet. One that is on another sheet gets them from the instance on the top circuit. The block that they are written in is its instance's alone from then on (Blocks.own).
 	*/
 	static write(project, path, key, words) {
 		const { path: owner, name } = this.split(key);
@@ -236,6 +236,7 @@ class Memories {
 		const by = this.#giver(project, owner, name);
 		if (!shape) return;
 		if (by) {
+			Blocks.own(project, by.path);
 			const whole = this.shape(project, [by.part], by.part.id + '.' + by.key);
 			const { values, known } = this.read(by.part.contents[by.key], whole);
 			const all = { values: values.slice(), known: known.slice() };
@@ -249,8 +250,9 @@ class Memories {
 			this.#put(project, by.part, by.key, this.print(whole, all));
 			return;
 		}
-		const parts = path && key.startsWith(path + '.') ? Blocks.parts_at(project, path) : Blocks.project_of(project).parts;
-		const step = this.#into(parts, path && key.startsWith(path + '.') ? key.slice(path.length + 1) : key);
+		const inside = path && key.startsWith(path + '.') ? path : '';
+		Blocks.own(project, inside);
+		const step = this.#into(Blocks.parts_at(project, inside), inside ? key.slice(inside.length + 1) : key);
 		if (step) this.#put(project, step.part, step.key, this.print(shape, words));
 	}
 

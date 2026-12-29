@@ -60,13 +60,11 @@
 	- vectors: { heading, part, block, text, problem, info }: the button that opens the block's test vectors (roadmap step 6.8, Vectors.js); text, how many rows they have, or why they cannot be read.
 	- line: { text }: a line shown as it is.
 	On a sheet that only shows, the transistors of a gate (Blocks.sheet's fixed, roadmap step 7.6), there are none that change anything but its probes (#shown).
-	- block: { heading, part, block, text, info }: an instance's block (roadmap step 6.1): its name, a button that goes into it, and text, how many
-	  instances an edit changes, or null.
+	- block: { heading, part, block, info }: an instance's block (roadmap step 6.1): its name, and a button that goes into it.
 	- memory: { heading, part, memories, info }: what an instance has of memory (roadmap step 7.3, Memories.js), memories [{ key, label, text }]: its key from the instance, what its button says, and its size.
 	- inside: { heading, part, fields, more, info }: the values of the parts inside an instance that does not run from its behavior, fields as values has them, each with
-	  { label, part, key, own, main, block_text }: part, a stand-in for the part inside, { id: its path, type, values: the instance's, instance,
-	  prefix }, whose values are set as the instance's own (App's #set_values); key, Blocks.parameters'; own, whether the instance gives it;
-	  main, whether it shows before the rest is asked for; block_text, the block's value; more, a line on those left out, or null.
+	  { label, part, main }: part, a stand-in for the part inside, { id: its path from the sheet, type, values: that part's }, whose values are set where it is (App's #set_values);
+	  main, whether it shows before the rest is asked for; more, a line on those left out, or null.
 	- fold: { key, summary, model, level, ranges, ratings, sources, drawn }: texts, and rows of { label, text }. drawn: what its body on the breadboard is
 	  drawn from (Packages.about, roadmap step 5.2).
 */
@@ -141,14 +139,14 @@ class Panel {
 		strip: "Five holes over one metal spring: whatever is in them is joined. The channel keeps the two halves of a column apart.",
 		rail: "One metal strip under all the holes of the rail. By custom + is for the supply and − for ground, but it is joined to nothing until something in it is.",
 		board: "The holes of one strip are joined: five in a column on each side of the channel, and a rail along its length. Wires that cross touch nowhere.",
-		block: "A circuit inside this one: zoom in on it, and it is there. It is simulated as the parts inside it, joined at its pins: a port in there is a pin here. The name is the block's, so every instance has it.",
-		memory: "Its words in a hex grid at the bottom, with what is read and written marked while the circuit runs. What is typed or imported there is what the memory holds when the power comes on, and it goes into the running circuit at once. It is this instance's own: others of the same block have theirs.",
-		inside: "The values of the parts inside. One changed here is this instance's own: the block and its other instances keep theirs. To change it for all of them, zoom in on the block and change it there.",
+		block: "A circuit inside this one: zoom in on it, and it is there. It is simulated as the parts inside it, joined at its pins: a port in there is a pin here. What is changed in it, its name too, is changed in this one alone, though others may have been the same. A copy starts out as this one is, and is on its own from then on.",
+		memory: "Its words in a hex grid at the bottom, with what is read and written marked while the circuit runs. What is typed or imported there is what the memory holds when the power comes on, and it goes into the running circuit at once.",
+		inside: "The values of the parts inside, by their names in there: the same as zooming in and changing them there.",
 		level: "The same block with more detail or more speed. As drawn, every part inside is simulated. As switches, each MOS transistor conducts or not, with a resistance, and a net keeps its charge while nothing drives it. At the gate level it is one logic part, from the timing tables measured on its transistors. From its behavior it is one logic part too, from a text that says what it does. All of them read and drive voltages, with the block's own thresholds and output currents. Check levels runs the block at each of them and as drawn, on the same changes of its inputs, and compares what comes out. A level can be picked once its check has passed; a change of the block asks for a new check.",
 		level_gates: " This block is made of gates alone. As switches, each gate in it is a circuit of BS170 and BS250, and a chip is the gates in its datasheet's logic diagram, made of those: it does the same as the chip, but they are not the chip's own transistors, and slower. A memory chip has no gates drawn in it and stays at its behavior.",
 		level_gate: "A gate is one logic part that changes its output after a delay. As switches it is its circuit of MOS transistors, BS170 and BS250, each of which conducts or not: P-channels join the output to the supply and N-channels to ground, never both at rest. It gives the same values at other times: these are far larger and slower than the transistors in a logic chip. Zoom in on it to see which of them conduct.",
-		behavior: "What the block does, in a text: Y = !(A & B), or registers that change on rising CLK:, with the delays, setup times and family of a datasheet. One text for all instances of the block. Check levels then compares it with what is drawn. Format for AI, in ⋯, has the whole language.",
-		vectors: "A table of what goes in and what must come out, a row for each case, as Digital's test cases have it. It runs on a bench of its own at the bottom, at the level you choose, and shows the first output that differs. It belongs to the block, so every instance has it, and Check levels goes through it too.",
+		behavior: "What the block does, in a text: Y = !(A & B), or registers that change on rising CLK:, with the delays, setup times and family of a datasheet. Check levels then compares it with what is drawn. Format for AI, in ⋯, has the whole language.",
+		vectors: "A table of what goes in and what must come out, a row for each case, as Digital's test cases have it. It runs on a bench of its own at the bottom, at the level you choose, and shows the first output that differs. It is saved with the block, a copy of it has it too, and Check levels goes through it.",
 		netlist_probes: "Each adds a trace to the scope: Current, into its first pin, which the probe's panel moves to another; Power, what the parts of its netlist absorb together. Press again to take it off.",
 		block_probes: "Each adds a trace to the scope: Current, into the block at its first pin, which the probe's panel moves to another; Power, what the parts inside absorb together. Press again to take it off. Zoom in on it to probe what is inside.",
 		logic_probes: "Each adds a trace of that pin's net to the scope: 0 or 1, halfway while it is X or Z, a bus's as a number. Press again to take it off. With the probe tool (P), a tap on the wire, or on the part near that pin, does the same.",
@@ -391,8 +389,6 @@ class Panel {
 			if (field.lines) sections.push({ kind: "netlist", heading: field.label, part: part, field: field, info: { key: "netlist", label: "its " + Curves.lower(field.label), text: field.hint } });
 		const values = this.#values([part]);
 		if (values.fields.length || values.state) sections.push(values);
-		const given = this.#given(document, part, compiled);
-		if (given) sections.push(given);
 		if (Breadboard.in_use(document)) sections.push(this.#holes(document, compiled, part));
 		if (!definition.marker) sections.push((Blocks.is(part) && !Parts.is_logic(part)) || part.type === Subcircuits.type ? this.#block_probes(part) : compiled && Circuit.switched(compiled, part.id) ? this.#logic_probes(part) : this.#part_probes(part));
 		if (Curves.traceable(part)) sections.push({ kind: "trace", heading: "I–V curve", part: part, info: { key: "trace", label: "the I–V curve", text: this.#texts.trace } });
@@ -442,44 +438,22 @@ class Panel {
 	// An instance of a block (roadmap step 6.1; see the header): its block, then the values inside it.
 	static #block(document, part) {
 		const project = Blocks.project_of(document);
-		const block = Blocks.of(project, part);
-		const count = Blocks.copies(project, block.id);
-		const sections = [{ kind: "block", heading: "Block", part: part, block: block, text: count > 1 ? "It has " + count + " instances in this circuit: what is changed inside changes in each of them." : null, info: { key: "block", label: "blocks", text: this.#texts.block } }];
+		const sections = [{ kind: "block", heading: "Block", part: part, block: Blocks.of(project, part), info: { key: "block", label: "blocks", text: this.#texts.block } }];
 		const memories = [];
 		for (const { key, words, width } of Memories.of(project, part)) memories.push({ key: key, label: key, text: Memories.size_text({ words: words, width: width }) + '.' });
 		if (memories.length === 1) memories[0].label = "Open it";
 		if (memories.length) sections.push({ kind: "memory", heading: memories.length === 1 ? "Memory" : "Memories", part: part, memories: memories, info: { key: "memory", label: "its memory", text: this.#texts.memory } });
-		// One stand-in for each part inside, whose values are the instance's.
+		// One stand-in for each part inside.
 		const inner = new Map();
 		const fields = [];
 		const parameters = Blocks.parameters(project, part);
-		// The block's own, without the instance's.
-		const plain = new Map();
-		for (const parameter of Blocks.parameters(project, Object.assign({}, part, { overrides: undefined }))) plain.set(parameter.key, parameter.value);
-		for (const { key, id, part: given, field, value, own, main } of parameters.slice(0, this.inside_limit)) {
-			if (!inner.has(id)) inner.set(id, { id: part.id + '.' + id, type: given.type, values: {}, instance: part, prefix: id + '.' });
-			const stand_in = inner.get(id);
-			stand_in.values[field.key] = value;
-			fields.push({ field: field, info: null, series: null, label: id + ' ' + Curves.lower(field.label), part: stand_in, key: key, own: own, main: main, block_text: Parts.shown(field, plain.get(key)) });
-		}
-		// Every value of a part, as setting one is checked with the others (Parts.problem).
-		for (const parameter of parameters) {
-			const stand_in = inner.get(parameter.id);
-			if (stand_in) stand_in.values = Object.assign({}, parameter.part.values, stand_in.values);
+		for (const { id, part: { type, values }, field, main } of parameters.slice(0, this.inside_limit)) {
+			if (!inner.has(id)) inner.set(id, { id: part.id + '.' + id, type: type, values: values });
+			fields.push({ field: field, info: null, series: null, label: id + ' ' + Curves.lower(field.label), part: inner.get(id), main: main });
 		}
 		// They do nothing while the instance runs from its behavior.
 		if (fields.length && !BehaviorBlocks.runs(part)) sections.push({ kind: "inside", heading: "Values inside", part: part, fields: fields, more: parameters.length > fields.length ? "And " + (parameters.length - fields.length) + " more: zoom in on the block for those." : null, info: { key: "inside", label: "values inside", text: this.#texts.inside } });
 		return sections;
-	}
-
-	// Inside an instance that gives this part values of its own: which, as its readings are with those; or null.
-	static #given(document, part, compiled) {
-		const simulated = document.path && compiled ? compiled.simulated.get(part.id) : null;
-		if (!simulated || simulated.type !== part.type) return null;
-		const values = [];
-		for (const field of Parts.types[part.type].values)
-			if (!Object.is(simulated.values[field.key], part.values[field.key])) values.push(Curves.lower(field.label) + ' ' + Parts.shown(field, simulated.values[field.key]));
-		return values.length ? { kind: "line", text: document.path + " has its own: " + values.join(", ") + ". Its readings are with that; the values above are the block's, for its other instances." } : null;
 	}
 
 	// An instance's probes, and a SPICE netlist's: the current into a pin, and its power.

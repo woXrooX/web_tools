@@ -41,7 +41,7 @@ class Insides {
 	// In squares of the inside: how far from what is drawn there the edge of its room may be to be shown with it (frame).
 	static #beside = 8;
 
-	// The fits so far: by the type of a block's instances, or a cell's block, Map(how the part is turned -> its fit). forget() empties it.
+	// The fits so far: by the definition that is inside, a block's or a cell's, Map(how the part is turned -> its fit). forget() empties it.
 	static #fits = new WeakMap();
 
 
@@ -52,9 +52,8 @@ class Insides {
 		const type = Parts.types[part.type];
 		if (!type.room) return null;
 		const sheet = type.definition || GateCells.of(part).block;
-		const owner = type.definition ? type : sheet;
-		if (!this.#fits.has(owner)) this.#fits.set(owner, new Map());
-		const known = this.#fits.get(owner);
+		if (!this.#fits.has(sheet)) this.#fits.set(sheet, new Map());
+		const known = this.#fits.get(sheet);
 		const turn = part.rotation % 4 + (part.flip ? " flipped" : '');
 		if (!known.has(turn)) known.set(turn, this.#fit(part, type, sheet));
 		const fit = known.get(turn);

@@ -75,7 +75,8 @@
 	has closed any open menu or the parts. busy() tells App when a drag or a gesture is in progress, so it waits to
 	bring a selection into view and hides the action bar until it ends.
 
-	Every edit goes through remember() first, so undo restores the circuit exactly, on the board and on the breadboard. Flipping a
+	Every edit goes through remember() first, so undo restores the circuit exactly, on the board and on the breadboard, and a block that the edit is in
+	is that instance's alone from then on (Blocks.own): no other changes, though it was the same up to then. Flipping a
 	switch is operating the circuit, not editing it, so it is not an undo step. Nor is running it: Space runs or pauses, N runs one
 	clock, and Shift + N as many as the settings say (roadmap step 7.2, App.run_clocks); U runs on to the next step of the microcode and I to the next instruction (step 7.5, App.step_to).
 
@@ -306,18 +307,15 @@ class Editor {
 		const circuit = App.document;
 		const index = circuit.parts.indexOf(part);
 		const replacement = index < 0 ? null : Library.replacement(part, type, circuit.parts);
-		const refusal = Blocks.refusal(circuit, type);
-		if (refusal) App.notify("Not replaced: " + refusal);
-		if (!replacement || refusal) return;
-		this.remember();
+		if (!replacement) return;
+		this.remember(null);
 		replacement.type = this.#imported(type);
+		Blocks.own(App.project, App.path, [replacement]);
 		circuit.parts[index] = replacement;
-		// Its current and power probes follow it: the new part has the same pins. Those in the other instances of the block around it too. A motor's of its shaft go with it (Blocks.prune).
-		for (const probe of App.project.probes) {
-			if (probe.part !== part.id) continue;
-			const block = probe.path ? Blocks.at(App.project, probe.path) : null;
-			if ((block ? block.id : null) === circuit.block) probe.part = replacement.id;
-		}
+		// Its current and power probes follow it: the new part has the same pins. A motor's of its shaft go with it (Blocks.prune).
+		for (const probe of circuit.probes)
+			if (probe.part === part.id) probe.part = replacement.id;
+		this.drop_blocks([part]);
 		this.selection = new Set([replacement.id]);
 		App.part_placed(type);
 		App.changed("edit");
@@ -398,9 +396,23 @@ class Editor {
 		if (this.placing !== null) this.placing = part.type;
 	}
 
-	// Snapshot of what undo restores, taken before every edit.
-	static remember() {
+	/*
+		Parts are gone from the circuit: the blocks that were theirs alone go with them (Blocks.drop_unused). What is being placed may be one of those, or one that an undone edit made: a block of the tool's own is there
+		again to be placed then, and of any other nothing is.
+	*/
+	static drop_blocks(parts) {
+		Blocks.drop_unused(App.project, parts);
+		const id = this.tool === "place" ? Blocks.id_of(this.placing) : null;
+		if (id === null || Blocks.find(App.project, id)) return;
+		const library = Blocks.library_prefix + id;
+		if (Object.hasOwn(Parts.types, library)) this.placing = library;
+		else this.set_tool("select");
+	}
+
+	// Before every edit: a snapshot of what undo restores. path: the sheet that the edit is on, whose block is its instance's alone from then on (Blocks.own); null for an edit of no block, as of a probe, or where the caller sees to that itself.
+	static remember(path = App.path) {
 		this.#keep(this.#snapshot());
+		if (path !== null) Blocks.own(App.project, path);
 	}
 
 	// Drops the last snapshot: what it was taken for has changed nothing.
@@ -449,7 +461,9 @@ class Editor {
 	// Puts another circuit in place of the open one, as one undo step (roadmap step 9.5): all that undo restores (#restored). Its settings and what its views show stay.
 	static put(document) {
 		this.#call_off();
-		this.remember();
+		this.remember(null);
+		// A lab may have given an instance values of its own.
+		Blocks.aside(() => Blocks.settle(document));
 		this.#restore({ path: '', text: JSON.stringify(document) });
 	}
 
@@ -584,7 +598,7 @@ class Editor {
 	static toggle_probe(fields, same = null) {
 		const circuit = App.document;
 		if (!same) same = circuit.probes.filter((probe) => Circuit.same_probe(probe, fields));
-		this.remember();
+		this.remember(null);
 		if (same.length) {
 			circuit.probes = circuit.probes.filter((probe) => !same.includes(probe));
 			for (const probe of same) this.selection.delete(probe.id);
@@ -692,7 +706,6 @@ class Editor {
 			App.notify(message);
 			return null;
 		};
-		if (adopted.problem) return refuse(adopted.problem);
 		const copy = adopted.fragment;
 		if (!Clipboard.ids(copy).length) return refuse("A block is drawn on the schematic alone, so nothing was pasted.");
 		const holes = Placing.landing(circuit, copy);
@@ -705,8 +718,9 @@ class Editor {
 		const joins = Clipboard.named_joins(circuit, copy);
 		let placed = false;
 		for (const part of copy.parts) placed = placed || part.place !== undefined;
-		this.remember();
+		this.remember(null);
 		App.project.blocks = adopted.blocks;
+		Blocks.own(App.project, App.path, copy.parts);
 		const pasted = Clipboard.place(circuit, copy, shift, holes);
 		this.selection = new Set(pasted.ids);
 		const box = Clipboard.box(pasted.copy);
@@ -727,6 +741,7 @@ class Editor {
 	static set_state(part, on) {
 		const { key } = Parts.types[part.type].state;
 		if (Boolean(part.values[key]) === on) return;
+		Blocks.own(App.project, App.path);
 		part.values[key] = on;
 		App.switch_changed(part);
 	}
@@ -1870,12 +1885,12 @@ class Editor {
 		return [part.x + offset[0], part.y + offset[1]];
 	}
 
-	// The outline follows the pointer, which takes over from the keyboard, on the sheet that it is on there. There is none where it can't go: among a gate's transistors, and inside a block that it is or holds.
+	// The outline follows the pointer, which takes over from the keyboard, on the sheet that it is on there. There is none where it can't go: among a gate's transistors.
 	static #update_ghost(point, type = "mouse") {
 		if (!this.placing) return;
 		this.#key_ghost = null;
 		this.#point_at(App.sheet_at(point, type));
-		this.preview.ghost = App.within(this.pointed, () => App.document.fixed || Blocks.refusal(App.document, this.placing) ? null : this.#ghost(point));
+		this.preview.ghost = App.within(this.pointed, () => App.document.fixed ? null : this.#ghost(point));
 		this.#canvas.style.cursor = this.preview.ghost ? this.cursor() : "not-allowed";
 	}
 
@@ -1899,14 +1914,10 @@ class Editor {
 	// Adds a placed part: one undo step. It is not selected, so no panel opens over the board.
 	static #add_part(part) {
 		if (this.refused()) return;
-		const refusal = Blocks.refusal(App.document, part.type);
-		if (refusal) {
-			App.notify("Not placed: " + refusal);
-			return;
-		}
-		this.remember();
+		this.remember(null);
 		App.part_placed(part.type);
 		this.adopt(part);
+		Blocks.own(App.project, App.path, [part]);
 		App.document.parts.push(part);
 		App.changed("edit");
 	}
@@ -2021,7 +2032,7 @@ class Editor {
 		const circuit = App.document;
 		const existing = Board.probe_at(circuit, world);
 		if (existing) {
-			this.remember();
+			this.remember(null);
 			circuit.probes = circuit.probes.filter((probe) => probe !== existing);
 			this.selection.delete(existing.id);
 			App.changed("probes");
@@ -2101,15 +2112,11 @@ class Editor {
 		// Where the board is belongs to no edit, and is known from the circuit itself where the sheet in use is gone with this one (App.restored).
 		Views.land(true);
 		Views.store();
+		const { block } = App.document;
 		for (const key of this.#restored) project[key] = data[key];
 		Blocks.bind(project.blocks);
-		App.restored();
-		// A block that is gone cannot be placed; one of the tool's own is there again to be.
-		if (this.tool === "place" && !Object.hasOwn(Parts.types, this.placing)) {
-			const library = Blocks.library_prefix + Blocks.id_of(this.placing);
-			if (Object.hasOwn(Parts.types, library)) this.placing = library;
-			else this.set_tool("select");
-		}
+		App.restored(snapshot.path, block);
+		this.drop_blocks([]);
 		const circuit = App.document;
 		const ids = new Set();
 		for (const key of this.#lists)
@@ -2145,6 +2152,9 @@ class Editor {
 	// Takes the things with these ids off the circuit: a part's current and power probes go with it (roadmap step 3.1).
 	static #remove(ids) {
 		const circuit = App.document;
+		const parts = [];
+		for (const part of circuit.parts)
+			if (ids.has(part.id)) parts.push(part);
 		Placing.remove_boards(circuit, ids);
 		for (const key of this.#lists) {
 			const kept = [];
@@ -2152,6 +2162,7 @@ class Editor {
 				if (!ids.has(item.id) && !(item.part && ids.has(item.part))) kept.push(item);
 			circuit[key] = kept;
 		}
+		this.drop_blocks(parts);
 	}
 
 	// The change kind for removing these ids: "notes" when they are all notes, which leaves the circuit as it was, else "edit".

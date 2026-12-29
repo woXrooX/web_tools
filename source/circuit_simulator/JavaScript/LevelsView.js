@@ -5,7 +5,7 @@
 
 	The times are those that the simulation measures as it counts the clock (Simulation.js, clock.settled): the longest so far from an edge to the last change that came of it, of the clock's rises and of its
 	falls. They are of what ran, no worst case: another program may take longer ways. They belong to a circuit as it is drawn and what is in its memories, so any other change than of a level, or of a
-	clock's frequency, begins them anew (#print). They are kept as long as the page is open, and not in the circuit.
+	clock's frequency, begins them anew (#text). They are kept as long as the page is open, and not in the circuit.
 */
 class LevelsView {
 	/////////////////////////// Static
@@ -15,12 +15,14 @@ class LevelsView {
 	static #page = null;
 	// Its elements, made once (#build).
 	static #elements = null;
-	// What ran so far: of which circuit (#print), and { key, words, high, low } for each set of levels, by its key; the key of the levels as they are, null after a change until it is asked for; and what the table of times shows, as text.
+	// What ran so far: of which circuit (#text), and { key, words, high, low } for each set of levels, by its key; the key of the levels as they are, null after a change until it is asked for; and what the table of times shows, as text.
 	static #ran = { print: null, list: new Map() };
 	static #key = null;
 	static #shown = '';
 	// What the last press of a button could not set, a sentence, or ''.
 	static #left = '';
+	// What the times do not hang on: a clock's frequency, and what is no part of the circuit.
+	static #aside = ["frequency", "view", "notes", "checks", "vectors", "probes", "settings", "sweep", "computer", "bench_view"];
 
 	// The buttons that set everything: what Levels.all takes, and what each says.
 	static #choices = [
@@ -173,6 +175,7 @@ class LevelsView {
 		const { changes, left } = Levels.all(project, this.#page.sheet(), wanted);
 		if (changes.size)
 			this.#page.edit(() => {
+				Blocks.own_all(project, this.#page.sheet().path, changes);
 				for (const [part, key] of changes) Levels.set(part, Blocks.of(project, part), key);
 			});
 		this.#left = left.length ? Levels.words(project) + ". Not at the level “" + label + "”: " + left.join(", ") + (left.length > 1 ? ", whose panels say why." : ", whose panel says why.") : '';
@@ -182,21 +185,25 @@ class LevelsView {
 	// Which levels are the present ones: the first time they run, they get a line of their own.
 	static #find() {
 		const project = this.#page.project();
-		const levels = [];
-		for (const sheet of [project].concat(project.blocks))
-			for (const { id, level } of sheet.parts)
-				if (level) levels.push([sheet.id || '', id, level]);
-		this.#key = JSON.stringify(levels);
-		const print = this.#print(project) + ' ' + project.settings.temperature;
+		this.#key = this.#text(project, project, this.#aside);
+		const print = this.#text(project, project, this.#aside.concat("level")) + ' ' + project.settings.temperature;
 		if (print !== this.#ran.print) this.#ran = { print: print, list: new Map() };
 		const { list } = this.#ran;
 		if (!list.has(this.#key)) list.set(this.#key, { words: Levels.words(project), high: null, low: null });
 	}
 
-	// The circuit without its levels, its clock's frequency and what is no part of it, as text.
-	static #print(project) {
-		const left_out = new Set(["level", "frequency", "view", "notes", "checks", "vectors", "probes", "settings", "sweep", "computer", "bench_view"]);
-		return GateBlocks.hash(JSON.stringify(project, (key, value) => left_out.has(key) ? undefined : value));
+	/*
+		A sheet as a short text, without what has one of the keys in left_out. An instance on it has what is in it in place of its block's id, which is another one once the block has been changed and is as it was again (Blocks.own). known: Map(a
+		definition's id -> its text).
+	*/
+	static #text(project, sheet, left_out, known = new Map()) {
+		return GateBlocks.hash(JSON.stringify(Object.assign({}, sheet, { id: undefined, blocks: undefined }), (key, value) => {
+			if (left_out.includes(key)) return undefined;
+			const id = key === "type" ? Blocks.id_of(value) : null;
+			if (id === null) return value;
+			if (!known.has(id)) known.set(id, this.#text(project, Blocks.find(project, id), left_out, known));
+			return known.get(id);
+		}));
 	}
 
 	// The times of each set of levels that ran, the present one marked; made again only when one of them changed.

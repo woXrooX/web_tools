@@ -69,9 +69,30 @@ class Library {
 
 	/////////// APIs
 
-	// Every type there is to place, in order: the part types, then the library's blocks and the open circuit's (Blocks.listed).
-	static types() {
-		return Parts.order.concat(Blocks.listed());
+	// Every type there is to place, in order: the part types, then the library's blocks and the open circuit's (Blocks.listed). kinds: Blocks.kinds of these, where they are known already.
+	static types(kinds) {
+		return Parts.order.concat(Blocks.listed(kinds));
+	}
+
+	/*
+		Where several of these have one name, as after one of two blocks that were the same was changed, which instances each of the circuit's own is: Map(its type -> their paths), none for a block that the circuit has without an instance of it.
+	*/
+	static places(project) {
+		const places = new Map();
+		const named = new Map();
+		const kinds = Blocks.kinds(project);
+		for (const type of this.types(kinds)) {
+			const { label } = Parts.types[type];
+			for (const one of named.has(label) ? [named.get(label), type] : [])
+				if (Blocks.id_of(one) !== null) places.set(one, []);
+			named.set(label, type);
+		}
+		if (!places.size) return places;
+		for (const { id, block } of Blocks.inside(project, () => false)) {
+			const type = block ? Blocks.type_of(kinds.get(block.id)) : null;
+			if (places.has(type)) places.get(type).push(id);
+		}
+		return places;
 	}
 
 	// The categories that have parts, in order, each with its part types in the library's order.
@@ -193,9 +214,13 @@ class Library {
 	static replacements(type) {
 		const pins = JSON.stringify(Parts.offsets(this.sample(type)));
 		const level = (one) => Parts.types[one].block ? Parts.levels[0] : Parts.level(one);
+		// A block that is exactly the same is no other one.
+		const id = Blocks.id_of(type);
+		const kinds = Blocks.kinds(Blocks.bound());
+		const own = id === null ? type : Blocks.type_of(kinds.get(id));
 		const found = [];
-		for (const other of this.types())
-			if (other !== type && level(other) === level(type) && JSON.stringify(Parts.offsets(this.sample(other))) === pins) found.push(other);
+		for (const other of this.types(kinds))
+			if (other !== own && level(other) === level(type) && JSON.stringify(Parts.offsets(this.sample(other))) === pins) found.push(other);
 		return found;
 	}
 

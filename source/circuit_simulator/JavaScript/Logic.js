@@ -461,6 +461,8 @@ class Logic {
 		this.#settling = true;
 		for (const part of this.#parts) {
 			part.state = this.#memory(part);
+			// A block that has no power yet, or never gets any, is not worked out (#evaluate): its memories hold what they start with all the same, for who looks into them.
+			if (part.behaving) part.behaving.machine.start(part.element.contents);
 			if (part.kind < 6 || part.kind > 9) continue;
 			for (let output = 0; output < part.count; output++) this.#force(part.first + output, this.#given(part, output, outside));
 		}
@@ -598,14 +600,14 @@ class Logic {
 			if (!part) continue;
 			const { contents } = part.element;
 			if (values.poke) {
-				if (part.behaving) this.#refilled(part, (machine) => machine.poke(values.poke));
+				if (part.behaving) this.#refilled(part).poke(values.poke);
 				continue;
 			}
 			part.element = Object.assign({}, part.element, values);
 			part.stamp = 0;
 			if (part.kind === 7 && values.values) this.set_input(id, values.values);
 			if (part.kind === 6) this.#next_edge(part, this.now);
-			if (part.behaving && Object.hasOwn(values, "contents")) this.#refilled(part, (machine) => machine.refill(values.contents, contents));
+			if (part.behaving && Object.hasOwn(values, "contents")) this.#refilled(part).refill(values.contents, contents);
 		}
 		if (this.#active.length) this.#evaluate_active(this.now);
 	}
@@ -626,7 +628,7 @@ class Logic {
 		part.behaving.read.clear();
 		if (machine.watched < 0) return null;
 		// Which words it reads now, it finds out by working out its outputs once more, as they are.
-		this.#refilled(part, () => machine.poke([]));
+		this.#refilled(part);
 		this.#evaluate_active(this.now);
 		const { width, words } = program.memories[machine.watched];
 		return { width: width, words: words };
@@ -1410,11 +1412,11 @@ class Logic {
 		return { program: program, machine: new BehaviorMachine(program), levels: new Uint8Array(inputs.length), moments: new Float64Array(inputs.length), given: new Uint8Array(outputs.length), fresh: false, refilled: false, read: new Set(), access: { words: [], since: 0, wait: 0 }, warn: (rule, input, value, limit, clock) => this.#warn(part, rule, input, value, limit, this.now, clock) };
 	}
 
-	// Words of a block's memories change by hand: change does it to its machine, and what depends on them follows in this same moment.
-	#refilled(part, change) {
-		change(part.behaving.machine);
+	// Words of a block's memories change by hand, in its machine, which this gives: what depends on them follows in this same moment, where the block has power (#behave).
+	#refilled(part) {
 		part.behaving.refilled = true;
 		this.#activate(part);
+		return part.behaving.machine;
 	}
 
 	// The reads of a watched memory (take_memory): which words it reads from this moment on, and those that it read until now, where they stood long enough.
@@ -1471,7 +1473,10 @@ class Logic {
 			machine.stirred.length = 0;
 			part.behaving.fresh = false;
 		}
-		else if (!machine.run(levels, moments, times.limits, warn) && !part.behaving.refilled) return;
+		else {
+			if (part.behaving.refilled) machine.reread();
+			if (!machine.run(levels, moments, times.limits, warn) && !part.behaving.refilled) return;
+		}
 		part.behaving.refilled = false;
 		if (machine.watched >= 0) this.#note_reads(part, time);
 		for (let output = 0; output < part.count; output++) {

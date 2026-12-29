@@ -282,7 +282,7 @@ class Levels {
 	/*
 		What to set for all that is on a sheet to run at one level: { changes, left }. changes: Map(a gate or an instance -> its level's key, as set takes it), those that are at another one now;
 		left: the ids of the instances on the sheet that cannot run so, or whose check has not passed. wanted: "made", each block as its instances start and each gate as itself, or one of list's keys.
-		An instance that cannot run so as a whole, and runs as drawn, keeps to its circuit, and what is in it is set instead, for every instance of its block. One of gates alone is at the gate level
+		An instance that cannot run so as a whole, and runs as drawn, keeps to its circuit, and what is in it is set instead, once for all that are the same (Blocks.own_all). One of gates alone is at the gate level
 		as it is drawn, unless some of them are in chips that run from their behavior.
 	*/
 	static all(project, sheet, wanted) {

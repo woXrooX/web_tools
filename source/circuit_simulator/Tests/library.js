@@ -6,6 +6,7 @@
 	take, and never guess one it cannot read. A name on the board must find that part, and a replacement must keep a
 	part's pins, and so its wires, where they were. A part's details, shown before it is placed (roadmap step 2.8), must
 	take every number from its definition, never typed a second time. Breadboards (roadmap step 5.1) are found among the parts.
+	Blocks of the circuit that have one name are told apart by their places in it.
 	Each test returns checks in the validation tests' shape, { label, value, limit, unit, passed }, so run.js prints
 	them alike.
 */
@@ -256,6 +257,49 @@ function tests(lookup) {
 					project.blocks[0].name = "Eight buffers";
 					blocks.bind(project.blocks);
 					checks.push(same("By “74245” and by “buffers”, once it is called Eight buffers", (place("74245", own) ? "found" : "not found") + ", " + (place("buffers", own) ? "found" : "not found"), "not found, found"));
+				});
+				return checks;
+			}
+		},
+		{
+			id: "library_same_name",
+			group: "Library",
+			title: "Blocks of the circuit that have one name",
+			about: "Once something was changed in one of two blocks that were the same, the picker has both under their name and says which is which by the instances that each one is, at any depth. Instances that are exactly the same are one entry, and in another's place such a one is not offered, but every other of the name is. A name that is there once needs nothing said, and of the tool's own blocks none has.",
+			run: () => {
+				const checks = [];
+				const blocks = lookup("Blocks");
+				blocks.aside(() => {
+					const project = circuit.read(JSON.parse(JSON.stringify(circuit.example("blocks")))).document;
+					const told = () => {
+						const list = [];
+						for (const [type, paths] of library.places(project)) list.push(parts.types[type].label + ' ' + (paths.join('=') || "nowhere"));
+						return list.sort().join(", ");
+					};
+					// What can stand in an instance's place, by what each is.
+					const offered = (id) => {
+						const places = library.places(project);
+						const list = [];
+						for (const type of library.replacements(circuit.part(project, id).type)) list.push(places.has(type) ? places.get(type).join('=') : parts.types[type].label);
+						return list.sort().join(", ");
+					};
+					checks.push(same("Three stages, one with another capacitor", told(), "Low-pass X1.X1=X2.X1, Low-pass X3.X1, Stage X1=X2, Stage X3"), same("In place of X1", offered("X1"), "X3"));
+					blocks.own(project, "X2");
+					checks.push(same("Before the edit of X2", told(), "Low-pass X1.X1=X2.X1, Low-pass X3.X1, Stage X1=X2, Stage X3"), same("In place of X2", offered("X2"), "X3"));
+					circuit.part({ parts: blocks.parts_at(project, "X2") }, "U1").y += 2;
+					checks.push(same("After it", told(), "Low-pass X1.X1=X2.X1, Low-pass X3.X1, Stage X1, Stage X2, Stage X3"), same("In place of X1 then", offered("X1"), "X2, X3"));
+					const adder = blocks.import(project, "library:full_adder");
+					blocks.bind(project.blocks);
+					project.parts.push(parts.create(adder, 0, 60, project.parts));
+					checks.push(same("With a full adder", told(), "Low-pass X1.X1=X2.X1, Low-pass X3.X1, Stage X1, Stage X2, Stage X3"));
+					blocks.own(project, "X4");
+					circuit.part({ parts: blocks.parts_at(project, "X4") }, "U1").x += 1;
+					checks.push(same("Once that was changed", told(), "Full adder X4, Low-pass X1.X1=X2.X1, Low-pass X3.X1, Stage X1, Stage X2, Stage X3"));
+					const left = [];
+					for (const part of project.parts)
+						if (part.id !== "X3") left.push(part);
+					project.parts = left;
+					checks.push(same("Without X3", told(), "Full adder X4, Low-pass X1.X1=X2.X1, Low-pass nowhere, Stage X1, Stage X2, Stage nowhere"));
 				});
 				return checks;
 			}

@@ -93,7 +93,7 @@
 	boards (#render_path), Escape and a jump to something out of sight go to a sheet (open_sheet, close_sheet), and the board moves there (Views.fly). What is asked about another sheet than the one in use, as what the
 	pointer is on, is asked as if that one were in use (within).
 	Every frame has a scene for each inside in sight (#sheet_scene), with its own readings, dots and touched net where it is simulated. Where tables or a text stand for what is drawn, that is dim, and Simulate, beside the
-	path, runs it from its drawing instead (#simulate). An edit changes every instance of a block: those in sight are lit, with what is selected in them, and "Make this one separate" gives one a block of its own (Blocks.separate).
+	path, runs it from its drawing instead (#simulate). Every block on the board is one of its own: an edit changes the one that it is in (Editor.remember), and a copy is on its own from the start.
 	The breadboard is the circuit's own, whichever sheet is in use.
 
 	Levels, behaviors and test vectors (roadmap steps 6.7 and 6.8): a block's panel has what it runs as, with Check levels
@@ -200,9 +200,8 @@ class App {
 		line in SVG/SVGs.js first, unless the library has it, and then its name here.
 	*/
 	static #icons = {
-		// The way out of a block, and a block of its own for one instance.
+		// The way out of a block.
 		back: "arrow_left",
-		separate: "split",
 		select: "cursor",
 		hand: "hand",
 		wire: "cable",
@@ -306,15 +305,15 @@ class App {
 	// The part types placed last, newest first (Library.recent), kept under #recent_key.
 	static #recent = [];
 	static #recent_key = "web_tools.circuit_simulator.recent_parts";
-	// The hardware picker (#render_picker): its search, its tiles as drawn ({ result, element }, in order), the chosen one, the one tapped last (a second tap picks it), whether its details are open in place of the tiles (below 840 px), and its elements.
-	static #picker = { query: '', tiles: [], active: 0, tapped: null, details: false, elements: null };
+	// The hardware picker (#render_picker): its search, its tiles as drawn ({ result, element }, in order), which instances each block is whose name others have too (Library.places), the chosen tile, the one tapped last (a second tap picks it), whether its details are open in place of the tiles (below 840 px), and its elements.
+	static #picker = { query: '', tiles: [], places: new Map(), active: 0, tapped: null, details: false, elements: null };
 	// The type of the pointer pressed last ("mouse", "touch" or "pen"), for the picker's focus.
 	static #pointer_type = null;
 	/*
-		What there is of each sheet that is in use or was in sight lately, by its path (see "What is inside" above): { path, document, of, whole, live, phases, junctions, members, drawn, kept }. document: as the field above. live: what it reads, in the
+		What there is of each sheet that is in use or was in sight lately, by its path (see "What is inside" above): { path, document, of, whole, live, phases, junctions, members, kept }. document: as the field above. live: what it reads, in the
 		results that it was found in (of), of the circuit as it was compiled then (whole). phases: how far the dots of each of its currents have moved. The others stay while nothing on it changes (#renew_sheets): junctions, the dots and open ends that
-		the board draws (Circuit.junctions), { compiled, marks }, compiled null while something is dragged; members, the wires and part ends of the net last shown (#net), { compiled, group, wires, pins }; drawn, its parts as they are drawn (#drawn),
-		{ compiled, document }; and kept, what Board.draw keeps.
+		the board draws (Circuit.junctions), { compiled, marks }, compiled null while something is dragged; members, the wires and part ends of the net last shown (#net), { compiled, group, wires, pins }; and kept,
+		what Board.draw keeps.
 	*/
 	static #sheets = new Map();
 	// The one of these that is in use, or that some work is about (within).
@@ -399,21 +398,21 @@ class App {
 	static #sweep = { outcome: null, problem: null, running: false, done: 0, total: 1, sequence: 0, timer: 0, aside: new Map(), surface: null, status: null, again: null, told: null };
 	static #sweep_plot = null;
 	/*
-		The gate measurements (roadmap step 6.2; Gates.js): the instance measured, by its path; the setups used, by their
-		blocks' ids, for as long as the page is open; the plan and the result of the last measurement, or its problem;
+		The gate measurements (roadmap step 6.2; Gates.js): the instance measured, by its path; the setups used, by the paths of
+		the instances, for as long as the page is open; the plan and the result of the last measurement, or its problem;
 		whether one runs, its sequence number (an older answer is dropped) and its timer; and what the plot shows. making:
-		while a block's timing tables are made (roadmap step 6.4), { block, about, done, total }, else null; unmade: why the
+		while a block's timing tables are made (roadmap step 6.4), { about, done, total }, else null; unmade: why the
 		last could not be; tables: the lines about them under the setup.
 	*/
 	static #gate = { part: null, setups: new Map(), plan: null, result: null, problem: null, running: false, sequence: 0, timer: 0, show: "curve", surface: null, making: null, unmade: null, tables: null };
 	static #gate_plot = null;
 	/*
-		Check levels (roadmap step 6.7; Levels.js): the one that runs, { block, about, done, total, stopped }, or null; what the last ones could not check, by their blocks' ids; and the
-		line and the button that the panel shows of it, with the block they are of.
+		Check levels (roadmap step 6.7; Levels.js): the one that runs, { path, about, done, total, stopped }, path that of the instance, or null; what the last ones could not check, by those paths; and the
+		line and the button that the panel shows of it, with the instance they are of.
 	*/
 	static #checking = { work: null, problems: new Map(), shown: null };
 	/*
-		The test vectors (roadmap step 6.8; Vectors.js, Levels.js): the instance tested, by its path; the levels picked, by their blocks' ids, for as long as the page is open; the last
+		The test vectors (roadmap step 6.8; Vectors.js, Levels.js): the instance tested, by its path; the levels picked, by the paths of the instances, for as long as the page is open; the last
 		result, or why there is none; whether one runs, how far it is, its sequence number (an older one is dropped) and its timer; ran, what the last was run on; editing,
 		whether the text's undo step is taken; and the surface's elements.
 	*/
@@ -433,8 +432,6 @@ class App {
 	*/
 	static #debug = { plan: null, text: "null", id: 0, columns: [], print: '', look: null, trace: null, before: null, stopped: null };
 
-	// What gives one instance a block of its own (separate), in the path and in its panel.
-	static #separate_label = "Make this one separate";
 	// In CSS pixels, how far an arrow moves the view with the pan tool.
 	static #pan_step = 48;
 	/*
@@ -717,7 +714,7 @@ class App {
 
 	/*
 		Goes to the sheet of an instance or of a gate (roadmap step 6.1; Blocks.js), by its path, or to the circuit itself for '': it comes into use, and the board moves until all of it shows (Views.fly), or until it shows what it did before the
-		sheet inside it was gone to (back). The simulation runs on, and what is there is that instance's: an edit there changes its block, and so every instance of it. select: the ids to select there. Whether there is such a sheet.
+		sheet inside it was gone to (back). The simulation runs on, and what is there is that instance's, as an edit there is. select: the ids to select there. Whether there is such a sheet.
 	*/
 	static open_sheet(path, select = [], back = null) {
 		if (path && !Blocks.trail(this.project, path)) return false;
@@ -760,15 +757,15 @@ class App {
 	}
 
 	/*
-		After undo or redo (Editor.js), before the circuit is compiled again: the sheet in use is of the circuit as it is now. It may be gone with the edit, or be another block's: then the circuit itself is in use, which is where it keeps that it is
-		(Views.store). Nothing is read for another sheet until then, as what was compiled may have blocks that are gone.
+		After undo or redo (Editor.js), before the circuit is compiled again: the sheet in use is of the circuit as it is now. It may be gone with the edit, or be another block's, which was put there by an edit around it: then the circuit itself is
+		in use, which is where it keeps that it is (Views.store). Nothing is read for another sheet until then, as what was compiled may have blocks that are gone. edited: the path of the sheet that the edit was on; block: the id of the definition in use before.
 	*/
-	static restored() {
-		const { block } = this.document;
+	static restored(edited, block) {
 		this.#renew_sheets(false);
 		this.#sheet.document = null;
 		const sheet = this.#sheet_at(this.path);
-		if (sheet && sheet.document.block === block) {
+		// An edit in it, at any depth, or its undoing, may only have given it another id (Blocks.own).
+		if (sheet && (sheet.document.block === block || Depth.holds(this.project, this.path, edited))) {
 			this.document = sheet.document;
 			return;
 		}
@@ -1018,11 +1015,6 @@ class App {
 		const part = this.document.parts.find((item) => item.id === id);
 		const field = part ? Parts.types[part.type].values.find((item) => item.key === key) : null;
 		if (!field || Editor.refused()) return;
-		// What shows inside an instance that gives this value its own is that one, set from outside (roadmap step 6.1).
-		if (this.#own_value(part, key)) {
-			this.#toast(this.path + " gives " + id + " its own " + Curves.lower(field.label) + ". Set it in " + this.path + "'s panel.");
-			return;
-		}
 		this.#close_value_editor(true);
 		const elements = this.#elements;
 		this.#value_editing = { part: part, field: field, view: view, shown: this.#value_text([part], field), session: { remembered: false } };
@@ -1108,9 +1100,10 @@ class App {
 			Runner.unload();
 		}
 		else {
-			// A switch in a block is one in each of its instances (roadmap step 6.1); a logic input is a value of the logic (roadmap step 6.3).
+			// A logic input is a value of the logic (roadmap step 6.3). One in a block that does not run from its drawing is in no netlist.
+			const { id = null } = compiled.simulated.get(part.id) || {};
 			if (Parts.is_logic(part)) Runner.set_values(Engine.changes(this.compiled.netlist, compiled.netlist) || [], this.running);
-			else for (const id of Circuit.copies(compiled, part)) Runner.set_switch(id, Boolean(part.values.closed), this.running);
+			else if (id !== null) Runner.set_switch(id, Boolean(part.values.closed), this.running);
 			if (!this.running) this.#mark_pending();
 			// The netlist the simulation now runs, for the next edit's changes (#update): only the switch differs.
 			this.compiled = compiled;
@@ -1346,38 +1339,28 @@ class App {
 	static clear() {
 		if (Editor.refused()) return false;
 		Editor.remember();
+		const { parts } = this.document;
 		this.document.parts = [];
 		this.document.wires = [];
 		this.document.probes = [];
 		this.document.notes = [];
 		this.document.boards = [];
 		this.document.jumpers = [];
+		Editor.drop_blocks(parts);
 		Editor.selection = new Set();
 		this.changed("edit");
 		return true;
 	}
 
-	// Takes a block no instance uses out of the circuit (roadmap step 6.1), from the picker: one undo step.
-	static delete_block(id) {
-		if (Blocks.count(this.project, id)) return;
-		Editor.remember();
+	// Takes blocks that no instance uses out of the circuit (roadmap step 6.1), from the picker, by their ids: one undo step.
+	static delete_blocks(ids) {
+		Editor.remember(null);
 		const kept = [];
 		for (const block of this.project.blocks)
-			if (block.id !== id) kept.push(block);
+			if (!ids.includes(block.id)) kept.push(block);
 		this.project.blocks = kept;
-		if (Editor.tool === "place" && Editor.placing === Blocks.type_of(id)) Editor.set_tool("select");
+		Editor.drop_blocks([]);
 		this.changed("edit");
-	}
-
-	// Gives the instance at a path a block of its own (Blocks.separate), as it is, so that an edit of it changes no other: one undo step.
-	static separate(path) {
-		if (Editor.refused()) return;
-		Editor.remember();
-		Blocks.separate(this.project, path);
-		this.document = this.#sheet.document = Blocks.sheet(this.project, this.path);
-		this.changed("edit");
-		const trail = Blocks.trail(this.project, path);
-		this.#toast(path + " has a block of its own now, “" + trail[trail.length - 1].block.name + "”. The others stay as they are.");
 	}
 
 	/*
@@ -1728,7 +1711,7 @@ class App {
 	static #sheet_at(path) {
 		let sheet = this.#sheets.get(path);
 		if (!sheet) {
-			sheet = { path: path, document: null, of: null, whole: null, live: null, phases: new Map(), junctions: null, members: null, drawn: null, kept: {} };
+			sheet = { path: path, document: null, of: null, whole: null, live: null, phases: new Map(), junctions: null, members: null, kept: {} };
 			this.#sheets.set(path, sheet);
 		}
 		if (!sheet.document) sheet.document = Blocks.sheet(this.project, path);
@@ -1752,11 +1735,10 @@ class App {
 		Editor.selection = new Set();
 	}
 
-	// Something changed: what was found for the sheets is found anew; dragged: in the middle of a drag, when it is only on the sheet in use, and on every other one of the same block.
+	// Something changed: what was found for the sheets is found anew; dragged: in the middle of a drag, when it is only on the sheet in use.
 	static #renew_sheets(dragged) {
-		for (const sheet of this.#sheets.values()) {
-			if (dragged && sheet.document && sheet.document.block !== this.document.block) continue;
-			Object.assign(sheet, { junctions: null, members: null, drawn: null, kept: {} });
+		for (const sheet of dragged ? [this.#sheet] : this.#sheets.values()) {
+			Object.assign(sheet, { junctions: null, members: null, kept: {} });
 			if (!dragged && sheet !== this.#sheet) sheet.document = null;
 		}
 		// While something is dragged the insides stand still in their boxes.
@@ -1822,12 +1804,6 @@ class App {
 		if (Views.shows(view)) return;
 		if (this.document.settings.shown === "both") this.other_view();
 		else this.show_view(view);
-	}
-
-	// Whether the instance in use, or one around it, gives a part's value its own (roadmap step 6.1; Blocks.js, overrides).
-	static #own_value(part, key) {
-		const simulated = this.path && this.compiled ? this.compiled.simulated.get(part.id) : null;
-		return Boolean(simulated) && !Object.is(simulated.values[key], part.values[key]);
 	}
 
 	/*
@@ -2607,22 +2583,22 @@ class App {
 		return found ? found.block.name + ", " + this.#gate.part : "Gate measurements";
 	}
 
-	// The instance measured, as it is now: { block, type, overrides }, the values it is given from around it too, or null once it is gone or is no gate any more.
+	// The instance measured, as it is now: { block, type }, or null once it is gone or is no gate any more.
 	static #gate_instance() {
 		const place = this.#gate.part ? Blocks.locate(this.project, this.#gate.part) : null;
 		const block = place && Blocks.is(place.part) ? Blocks.of(this.project, place.part) : null;
 		if (!block || Gates.problem(this.project.blocks, block)) return null;
-		return { block: block, type: place.part.type, overrides: Blocks.overrides(this.project, this.#gate.part) };
+		return { block: block, type: place.part.type };
 	}
 
-	// The setup of the instance's block, as left before or as Gates.setup gives it, its pins those the block still has. One object for each block, which the setup's fields change.
+	// The setup of the instance measured, whose block is given, as left before or as Gates.setup gives it, its pins those the block still has. One object for each instance, which the setup's fields change.
 	static #gate_conditions(block) {
-		const { setups } = this.#gate;
-		const setup = setups.get(block.id) || Gates.setup(this.project.blocks, block);
+		const { setups, part } = this.#gate;
+		const setup = setups.get(part) || Gates.setup(this.project.blocks, block);
 		const { inputs, outputs } = Gates.roles(this.project.blocks, block);
 		if (!inputs.includes(setup.input)) setup.input = inputs[0];
 		if (!outputs.includes(setup.output)) setup.output = outputs[0];
-		setups.set(block.id, setup);
+		setups.set(part, setup);
 		return setup;
 	}
 
@@ -2814,13 +2790,16 @@ class App {
 		this.#show_tables();
 	}
 
-	// Makes the timing tables of the block that is measured (Gates.characterize), each step where the simulation runs, which goes on between them; then the block has them, one undo step, unless it was stopped, the block has changed or another circuit is open by then.
+	/*
+		Makes the timing tables of the block that is measured (Gates.characterize), each step where the simulation runs, which goes on between them; then the block has them, one undo step, unless it was stopped, the block has changed or another
+		circuit is open by then. What was measured of a circuit is so of every instance that is exactly the same, so the block stays one with those.
+	*/
 	static async #make_tables() {
 		const state = this.#gate;
+		const { part } = state;
 		const found = this.#gate_instance();
 		if (!found) return;
-		const { id } = found.block;
-		const making = { block: id, about: "The first step", done: 0, total: 1 };
+		const making = { about: "The first step", done: 0, total: 1 };
 		Object.assign(state, { making: making, unmade: null });
 		this.#show_tables();
 		const work = Gates.characterize(this.project, found.type, this.#gate_conditions(found.block).supply);
@@ -2844,11 +2823,11 @@ class App {
 		if (state.making !== making) return;
 		state.making = null;
 		const { timing, problem } = turn.value;
-		const block = Blocks.find(this.project, id);
+		const block = Blocks.at(this.project, part);
 		if (problem) state.unmade = "No tables. " + problem;
 		else if (!block || GateBlocks.print(this.project, block) !== timing.print) state.unmade = "The circuit in the block was changed while its tables were made: make them again.";
 		else {
-			Editor.remember();
+			Editor.remember(null);
 			block.timing = timing;
 			this.changed("edit");
 		}
@@ -2914,10 +2893,10 @@ class App {
 		return levels;
 	}
 
-	// The level picked for a block, at first the one that the instance runs at; null where there is none it can run at.
+	// The level picked for the instance tested, at first the one that it runs at; null where there is none it can run at.
 	static #test_level({ block, part }) {
 		const levels = this.#test_levels(block);
-		for (const wanted of [this.#test.levels.get(block.id), Levels.running(part) || Levels.drawn])
+		for (const wanted of [this.#test.levels.get(this.#test.part), Levels.running(part) || Levels.drawn])
 			for (const [key] of levels)
 				if (key === wanted) return key;
 		return levels.length ? levels[0][0] : null;
@@ -2930,7 +2909,7 @@ class App {
 			const found = this.#test_instance();
 			if (!found) return;
 			if (!state.editing) {
-				Editor.remember();
+				Editor.remember(state.part);
 				state.editing = true;
 				this.#update_chrome();
 			}
@@ -2947,7 +2926,7 @@ class App {
 		const level = this.#make("select", { "aria-label": "Runs as" }, []);
 		level.addEventListener("change", () => {
 			const found = this.#test_instance();
-			if (found) state.levels.set(found.block.id, level.value);
+			if (found) state.levels.set(state.part, level.value);
 			this.#schedule_test(0);
 		});
 		const explained = this.#info({ key: "test.table", label: "the table", text: "The first line names the block's pins, inputs and outputs; every other line is a row. 0 and 1, or a number for a bus: 12, 0x0C, 0b1100. C at an input is a clock pulse, after which the outputs are compared. X at an output: anything will do; at an input: the row holds for 0 and for 1. Z at an output: nothing drives it. A pin that works both ways has two columns, A for what drives it, or Z, and A_out for what is on it. repeat(16) before a row runs it 16 times, bits(4, n) writes its number n into four columns, and rows between loop(a, 4) and end loop run 4 times, with (a) in them. # starts a comment. The test cases of Digital, a logic simulator, have the same form." });
@@ -2959,7 +2938,7 @@ class App {
 		const start = this.#button("Start a table", () => {
 			const found = this.#test_instance();
 			if (!found) return;
-			Editor.remember();
+			Editor.remember(state.part);
 			found.block.vectors = Vectors.sample(Blocks.pins(found.block));
 			this.changed("edit");
 			area.focus({ preventScroll: true });
@@ -2996,7 +2975,7 @@ class App {
 	// What a test runs on, as a text that changes with it.
 	static #test_print(found) {
 		const key = this.#test_level(found);
-		return JSON.stringify([found.block.id, key, found.block.vectors || '', Levels.print(this.project, found.block, key === Levels.drawn ? null : key), this.project.settings.temperature]);
+		return JSON.stringify([this.#test.part, key, found.block.vectors || '', Levels.print(this.project, found.block, key === Levels.drawn ? null : key), this.project.settings.temperature]);
 	}
 
 	// again: also when nothing changed since the last one.
@@ -3234,11 +3213,11 @@ class App {
 		What these views have of the page (MemoryView.js, MicrocodeView.js, ProgramView.js, LevelsView.js): how it makes its elements; the project and the circuit's name; live(), the words of the memory they show, or null;
 		solved(), whether there is a circuit that runs, and started(), whether time has passed in it; watch(), after another memory was picked; write(keys, words, addresses), new words for a
 		memory, one undo step (#write_memory); remember() and noted(), before the first and after the last of the changes to the circuit's texts that are one undo step, with save() after each;
-		and reset(), to begin again and run. For the levels (LevelsView.js): sheet(), the one in use; select(id), one thing on it; and edit(action), a change that is one undo step. For the debugger (DebuggerView.js): debug(), { look, columns, trace,
+		and reset(), to begin again and run. For the levels (LevelsView.js): sheet(), the one in use; select(id), one thing on it; and edit(action, path), a change that is one undo step, on that sheet or on the one at another path, null for one of no block (Editor.remember). For the debugger (DebuggerView.js): debug(), { look, columns, trace,
 		stopped }, what #debug has with what the circuit has (Debugger.look), and { simulation, clock, running, goal, energy }, the latest snapshot or null, whether a clock is counted, whether time passes, the goal of a step on its
 		way, and energy(), what the circuit's energy is made of and what its chips draw now (Energy.sources, Energy.drawn); change_debug(change), other breakpoints or watched names; and step(goal), a clock or on to a goal. For the guided build (GuideView.js): open(name, circuit), as a new circuit; build(action), a change to the project that is one undo step, with everything in view after it; and
 		work(work, going), a generator of jobs (Levels.test) that runs where the simulation does, for as long as going(done, total) says so: what it returns, or null. For a script (ScriptView.js): trace_colors(), its plots' colours. For what
-		leaves the tool (ExportView.js, PrintView.js): picture_scene(view, readings) and block_scene(block, parts), what a picture shows of the sheet in use and of a block's; state(), { live, running, now }, whether the sheet in use has
+		leaves the tool (ExportView.js, PrintView.js): picture_scene(view, readings) and block_scene(block), what a picture shows of the sheet in use and of a block's; state(), { live, running, now }, whether the sheet in use has
 		readings, whether time passes, and the circuit's time; copy(text, holder), to the clipboard; and download(blob, name), with export_name(what, kind). For explanations (ExplainView.js): solving(), { compiled, simulation, running, live }, what is solved now
 		and whether it runs; to_explain(), what the selection has to explain, or null (#to_explain); and explain(plan), what the solver noted for it (SolveNotes.explain). For the guided labs (LessonsView.js): circuit(), the id of the open one; open_circuit(id),
 		another one of this browser's, and whether it is there; put(document), another circuit in place of the open one, one undo step, with everything in view after it; and note_lab(lab), how far its lab came.
@@ -3256,12 +3235,12 @@ class App {
 			project: () => this.project,
 			name: () => this.record ? this.record.name : "Circuit",
 			picture_scene: (...given) => this.#picture_scene(...given),
-			block_scene: (block, parts) => this.#block_scene(block, parts),
+			block_scene: (block) => this.#block_scene(block),
 			state: () => ({ live: Boolean(this.live), running: this.running, now: this.simulation ? this.simulation.now : 0 }),
 			sheet: () => this.document,
 			select: (id) => Editor.select([id]),
-			edit: (action) => {
-				Editor.remember();
+			edit: (action, path = this.path) => {
+				Editor.remember(path);
 				action();
 				this.changed("edit");
 			},
@@ -3284,7 +3263,7 @@ class App {
 			},
 			write: (keys, words, addresses) => this.#write_memory(keys, words, addresses),
 			remember: () => {
-				Editor.remember();
+				Editor.remember(null);
 				this.#update_chrome();
 			},
 			noted: () => this.changed("notes"),
@@ -3319,7 +3298,7 @@ class App {
 			trace_colors: () => this.#trace_colors(),
 			copy: (text, holder) => this.#copy_text(text, holder),
 			build: (action) => {
-				Editor.remember();
+				Editor.remember(null);
 				action(this.project);
 				this.changed("edit");
 				this.fit();
@@ -3447,7 +3426,7 @@ class App {
 		New words for several memories side by side, { values, known }, the upper bits first: what they hold when the power comes on, and at these addresses also now, where the circuit runs. One undo step.
 	*/
 	static #write_memory(keys, words, addresses) {
-		Editor.remember();
+		Editor.remember(null);
 		Memories.write_together(this.project, this.path, keys, words);
 		this.changed("edit");
 		// Before any time has passed, or without a circuit that runs, it was loaded with them.
@@ -4044,15 +4023,15 @@ class App {
 		const { path, view, places } = Depth.around(this.project, this.path, Board.view, Board);
 		const shared = {
 			editing: editing, net: net, measured: measured, drawn: drawn,
-			// The sheet in use, with what is selected on it, which its block's other instances show too.
-			used: this.path, block: this.document.fixed ? null : this.document.block, selection: Editor.selection, editing_value: this.value_editing("schematic")
+			// The sheet in use, with what is selected on it.
+			used: this.path, selection: Editor.selection, editing_value: this.value_editing("schematic")
 		};
 		return Object.assign(this.#sheet_scene(path, view, shared), { around: places });
 	}
 
 	// One sheet of these, with those that are inside its parts, and theirs. view: the board's there. stands: where it is in the one around it (Insides.of), or null for the outermost.
 	static #sheet_scene(path, view, shared, stands = null) {
-		const { editing, net, measured, drawn, used, block, selection, editing_value } = shared;
+		const { editing, net, measured, drawn, used, selection, editing_value } = shared;
 		drawn.add(path);
 		return this.within(path, () => {
 			const scene = this.#scene_of("schematic", this.#scene(editing, measured), editing);
@@ -4071,7 +4050,7 @@ class App {
 				insides: []
 			});
 			if (path) scene.kept = this.#sheet.kept;
-			if (stands) Object.assign(scene, { used: path === used, held: path === used || view.zoom >= Insides.hold(stands, Board.width, Board.height), twins: path !== used && selection.size && block !== null && this.document.block === block ? selection : null });
+			if (stands) Object.assign(scene, { used: path === used, held: path === used || view.zoom >= Insides.hold(stands, Board.width, Board.height) });
 			// Where the line between two measured points begins and ends may be on any of them.
 			else this.#with_between(scene, measured);
 			if (!far) this.#moving.add(path);
@@ -4094,13 +4073,13 @@ class App {
 	static #still(scene, readings) {
 		Object.assign(scene, { selection: new Set(), hover: null, hover_value: null, editing_value: null, preview: {}, still: true, phases: new Map(scene.phases), settings: Object.assign({}, scene.settings) });
 		if (!readings) Object.assign(scene, { live: null, highlight: null, damaged: new Map(), probe_values: null, measure: null, voltage_scale: null });
-		for (const inside of scene.insides || []) this.#still(Object.assign(inside.scene, { used: false, twins: null }), readings);
+		for (const inside of scene.insides || []) this.#still(Object.assign(inside.scene, { used: false }), readings);
 		return scene;
 	}
 
-	// The same of a definition's sheet and nothing that it reads. parts: its parts, as they are in one of its instances.
-	static #block_scene(block, parts) {
-		const document = Object.assign(Circuit.empty(), { parts: parts, wires: block.wires, notes: block.notes || [] });
+	// The same of a definition's sheet and nothing that it reads.
+	static #block_scene(block) {
+		const document = Object.assign(Circuit.empty(), { parts: block.parts, wires: block.wires, notes: block.notes || [] });
 		return Object.assign(this.#picture_scene("schematic", false), { document: document, compiled: null, junctions: Circuit.junctions(document, null), missing: null });
 	}
 
@@ -4132,7 +4111,7 @@ class App {
 			if (id !== null) damaged.set(id, true);
 		}
 		return {
-			document: this.#drawn(),
+			document: this.document,
 			compiled: compiled,
 			live: editing ? null : this.live,
 			highlight: editing ? null : highlight,
@@ -4161,24 +4140,6 @@ class App {
 		const dots = this.document.settings.dots && !this.#less_motion;
 		for (const [id, reading] of this.live.readings)
 			if (reading.angle !== undefined) reading.view = dots ? Shafts.view(this.path + '/' + id, this.simulation.now, reading.angle * Math.PI / 180, this.running) : null;
-	}
-
-	// The sheet in use as it is drawn: a part that its instance gives values of its own shows them, as its readings are with them (roadmap step 6.1).
-	static #drawn() {
-		const [sheet, { compiled }] = [this.#sheet, this];
-		const { document } = sheet;
-		if (!sheet.path || !compiled) return document;
-		if (sheet.drawn && sheet.drawn.compiled === compiled) return sheet.drawn.document;
-		let parts = null;
-		for (let index = 0; index < document.parts.length; index++) {
-			const part = document.parts[index];
-			const simulated = compiled.simulated.get(part.id);
-			if (!simulated || simulated.type !== part.type || JSON.stringify(simulated.values) === JSON.stringify(part.values)) continue;
-			parts = parts || document.parts.slice();
-			parts[index] = Object.assign({}, part, { values: simulated.values });
-		}
-		sheet.drawn = { compiled: compiled, document: parts ? Object.create(document, { parts: { value: parts } }) : document };
-		return sheet.drawn.document;
 	}
 
 	// The dashed lines of the schematic, the connections only the breadboard has (roadmap step 5.1), or null: with nothing on a breadboard there are none.
@@ -4553,7 +4514,7 @@ class App {
 
 	/*
 		Where the sheet in use is (roadmap step 6.1), over the boards while that is a block's or a gate's, which follows what one looks at (#settle): a way out of it, the circuit, then each instance on the way with its block, each a button that
-		goes there but the last, which says how many instances an edit changes, with a button that gives this one a block of its own. The last may be a gate, whose sheet only shows (step 7.6).
+		goes there but the last. The last may be a gate, whose sheet only shows (step 7.6).
 		After it, whether what is on the sheet is not simulated, or runs as switches because of an instance around it or itself.
 	*/
 	static #render_path() {
@@ -4561,14 +4522,13 @@ class App {
 		const trail = this.path ? Blocks.trail(this.project, this.path) || [] : [];
 		const last = trail.length ? trail[trail.length - 1] : null;
 		const { fixed } = this.document;
-		const count = !last ? 0 : fixed ? 1 : Blocks.copies(this.project, last.block.id);
 		const steps = [];
 		for (const step of trail) steps.push([step.path, step.block.name]);
 		const idle = Boolean(last && this.compiled && this.compiled.idle);
 		const whole = idle ? Levels.whole(this.project, this.path) : null;
 		const switched = last && !idle ? Levels.switched(this.project, this.path) : null;
 		const bare = Viewing.on && !this.project.boards.length;
-		const text = JSON.stringify([this.record ? this.record.name : '', steps, count, idle, whole, switched, bare]);
+		const text = JSON.stringify([this.record ? this.record.name : '', steps, idle, whole, switched, bare]);
 		if (text === this.#path_text) return;
 		this.#path_text = text;
 		bar.replaceChildren();
@@ -4589,14 +4549,9 @@ class App {
 			};
 			step('', this.record ? this.record.name : "Circuit", null);
 			for (const { path, part, block } of trail.slice(0, -1)) step(path, part.id, block.name);
-			const about = fixed ? "A circuit of BS170 and BS250 that does what the gate does: the tool's own, not the one in a real chip. It can be probed and copied, not changed" : count === 1 ? "One instance of this block is in the circuit" : count + " instances of this block are in the circuit: an edit here changes each of them";
-			bar.append(this.#make("span", { class: "open_sheet", "aria-current": "page", title: about }, [last.part.id + "  ·  " + last.block.name + (count > 1 ? "  ×" + count : '')]));
-			if (count > 1 && !Viewing.on) {
-				const own = this.#make("button", { type: "button", class: "icon", "aria-label": this.#separate_label, "data-hint": this.#separate_label + ": its own block, so an edit changes no other" }, []);
-				own.innerHTML = this.#svg("separate");
-				own.addEventListener("click", () => this.separate(this.path));
-				bar.append(own);
-			}
+			const shown = { class: "open_sheet", "aria-current": "page" };
+			if (fixed) shown.title = "A circuit of BS170 and BS250 that does what the gate does: the tool's own, not the one in a real chip. It can be probed and copied, not changed";
+			bar.append(this.#make("span", shown, [last.part.id + "  ·  " + last.block.name]));
 			const way = whole && !Viewing.on ? this.#to_simulate() : null;
 			if (idle) bar.append(this.#make("span", { class: way ? "idle_sheet beside" : "idle_sheet", title: whole ? whole.id + " runs " + whole.as + ", in place of these parts" : "These parts are not simulated" }, ["not simulated"]));
 			if (way) {
@@ -4620,7 +4575,7 @@ class App {
 	/*
 		How the parts on the sheet in use can run, where something on the way to them runs as one part (Levels.whole): { steps, switched }, or null where one on the way has no drawing of its own, as a memory
 		chip. steps: the instances on the way, [{ path, part, block }], a gate's block null, each to run as it is drawn. switched: the one of them to run as switches where the sheet is a gate's transistors,
-		else null: the block around the gate where that may (Levels.may), as a chip, so its circuit stays as it is for its other copies; else the gate alone.
+		else null: the block around the gate where that may (Levels.may), as a chip, so that its circuit stays the one that it is; else the gate alone.
 	*/
 	static #to_simulate() {
 		const steps = [];
@@ -4638,11 +4593,13 @@ class App {
 	// Has the parts on the sheet in use run (#to_simulate): one undo step.
 	static #simulate() {
 		const { steps, switched } = this.#to_simulate();
-		Editor.remember();
+		Editor.remember(null);
 		for (const step of steps) {
 			const whole = Levels.whole(this.project, this.path);
-			if (step === switched) Levels.set(step.part, step.block, "switch");
-			else if (whole && whole.id === step.path) Levels.set(step.part, step.block, Levels.drawn);
+			const level = step === switched ? "switch" : whole && whole.id === step.path ? Levels.drawn : null;
+			if (level === null) continue;
+			Blocks.own(this.project, Blocks.outside(this.project, step.path));
+			Levels.set(step.part, step.block, level);
 		}
 		this.changed("edit");
 	}
@@ -5714,16 +5671,12 @@ class App {
 		const list = picker.elements.list;
 		list.replaceChildren();
 		picker.tiles = [];
-		// A block cannot go inside itself (roadmap step 6.1).
-		const checked = (result) => {
-			const refusal = result.kind === "part" ? Blocks.refusal(this.document, result.type) : null;
-			return refusal ? Object.assign({}, result, { problem: refusal }) : result;
-		};
+		picker.places = Library.places(this.project);
 		const group = (label, key, results) => {
 			// The group's name, no heading of its own: a list of options has nothing else in it (WAI-ARIA 1.2, listbox).
 			const heading = this.#make("h3", { id: "picker_group_" + key, role: "presentation" }, [label]);
 			const tiles = this.#make("div", { class: "picker_tiles" }, []);
-			for (const result of results) tiles.append(this.#picker_tile(checked(result)));
+			for (const result of results) tiles.append(this.#picker_tile(result));
 			list.append(this.#make("div", { class: "picker_group", role: "group", "aria-labelledby": heading.id, "data-category": key }, [heading, tiles]));
 		};
 		const query = picker.query.trim();
@@ -5787,12 +5740,18 @@ class App {
 			if (result.problem) detail = "Cannot be placed";
 			else if (Object.keys(result.values).length) detail = Parts.caption(Library.sample(result.type, result.values));
 			else if (definition.named && picker.query.trim()) detail = result.name;
+			else if (picker.places.has(result.type)) detail = this.#which_text(picker.places.get(result.type), 2);
 		}
 		tile.append(this.#make("span", { class: "name" }, [name]));
 		if (detail) tile.append(this.#make("span", { class: "detail" + (result.problem ? " problem" : '') }, [detail]));
 		tile.addEventListener("click", () => this.#tap_tile(index));
 		picker.tiles.push({ result: result, element: tile });
 		return tile;
+	}
+
+	// Which one a block is whose name others have too, by its instances' paths (Library.places). most: how many of them the text has at most.
+	static #which_text(ids, most) {
+		return ids.length ? "As " + PartsList.names(ids, most) : "Not in the circuit";
 	}
 
 	/*
@@ -5859,6 +5818,7 @@ class App {
 		const title = result.kind === "board" ? result.id + "  ·  " + definition.label : definition.label;
 		head.append(this.#make("div", {}, [this.#make("h3", {}, [title]), this.#make('p', { class: "details_kind" }, [definition.prefix + "  ·  " + Parts.categories.find((category) => category.key === definition.category).label])]));
 		box.append(head, this.#make('p', { class: "details_summary" }, [definition.summary]));
+		if (picker.places.has(result.type)) box.append(this.#make('p', { class: "details_summary" }, [this.#which_text(picker.places.get(result.type), 12) + '.']));
 		if (result.kind === "board") {
 			const part = this.document.parts.find((item) => item.id === result.id);
 			const caption = part && (definition.values.length || definition.named) ? Parts.caption(part) : '';
@@ -5879,10 +5839,13 @@ class App {
 			box.append(place);
 		}
 		// A block of this circuit that nothing uses can go (roadmap step 6.1).
-		const block = Blocks.id_of(result.type);
-		if (block !== null && !Blocks.count(this.project, block)) {
+		const id = Blocks.id_of(result.type);
+		const alike = id === null ? [] : Blocks.alike(this.project, id);
+		let used = 0;
+		for (const one of alike) used += Blocks.count(this.project, one);
+		if (alike.length && !used) {
 			const remove = this.#button("Delete this block", () => {
-				this.delete_block(block);
+				this.delete_blocks(alike);
 				this.#toast("Deleted the block “" + definition.label + "”.", "Undo", () => Editor.undo());
 				this.#render_picker_tiles();
 			}, "Nothing in the circuit uses it");
@@ -6445,11 +6408,12 @@ class App {
 	static #render_replace(section) {
 		const part = section.part;
 		const select = this.#make("select", { "aria-label": "Replace " + part.id + " with" }, [this.#make("option", { value: '' }, ["Replace with…"])]);
+		const places = Library.places(this.project);
 		for (const category of Library.categories()) {
 			const types = category.types.filter((type) => section.types.includes(type));
 			if (!types.length) continue;
 			const group = this.#make("optgroup", { label: category.label }, []);
-			for (const type of types) group.append(this.#make("option", { value: type }, [Parts.types[type].label]));
+			for (const type of types) group.append(this.#make("option", { value: type }, [Parts.types[type].label + (places.has(type) ? ": " + Curves.lower(this.#which_text(places.get(type), 4)) : '')]));
 			select.append(group);
 		}
 		select.addEventListener("change", () => {
@@ -6460,34 +6424,29 @@ class App {
 	}
 
 	/*
-		An instance's block (roadmap step 6.1; Panel.js): its name, which is the block's, so every instance's, a button that goes to what is inside it, and where there are others of it one that gives this one a block of its own.
+		An instance's block (roadmap step 6.1; Panel.js): its name, and a button that goes to what is inside it.
 	*/
 	static #render_block(section) {
 		const { part, block } = section;
+		const path = Blocks.full(this.path, part.id);
 		const { head, box } = this.#section_head(section.heading, section.info);
 		const element = this.#make("section", {}, [head]);
 		element.append(this.#text_field("Name", block.name, (value) => {
 			const name = Blocks.clean_name(value);
 			if (!name) return "Type a name.";
 			if (name === block.name) return null;
-			Editor.remember();
+			Editor.remember(path);
 			block.name = name;
 			this.changed("edit");
 			return null;
 		}));
-		const path = Blocks.full(this.path, part.id);
-		const row = this.#make("div", { class: "row" }, [this.#button("Zoom in", () => this.open_sheet(path), "To its circuit, to edit it: also a double tap on it, or Enter")]);
-		if (Blocks.copies(this.project, block.id) > 1) row.append(this.#button(this.#separate_label, () => this.separate(path), "Its own block, as this one is now, so an edit changes no other"));
-		element.append(row);
-		if (section.text) element.append(this.#make('p', { class: "about" }, [section.text]));
-		if (box) element.append(box);
+		element.append(this.#make("div", { class: "row" }, [this.#button("Zoom in", () => this.open_sheet(path), "To its circuit, to edit it: also a double tap on it, or Enter")]), box);
 		return element;
 	}
 
 	/*
-		The values inside an instance (roadmap step 6.1; Panel.js): a field for each, as the part's own panel has it (#value_field),
-		which gives this instance a value of its own (#set_values, Blocks.override), and a way back to the block's for one that
-		has it. The first ones, those its parts are picked by, until the rest is asked for.
+		The values inside an instance (roadmap step 6.1; Panel.js): a field for each, as the part's own panel has it (#value_field).
+		The first ones, those its parts are picked by, until the rest is asked for.
 	*/
 	static #render_inside(section) {
 		const { head, box } = this.#section_head(section.heading, section.info);
@@ -6496,19 +6455,8 @@ class App {
 		const key = "inside." + Blocks.full(this.path, part.id);
 		const fields = [];
 		for (const item of section.fields)
-			if (item.main || item.own || this.#open_infos.has(key)) fields.push(item);
-		for (const item of fields) {
-			const field = this.#value_field([item.part], item);
-			element.append(field);
-			if (!item.own) continue;
-			const back = this.#button("Use the block's: " + item.block_text, () => {
-				Editor.remember();
-				Blocks.override(part, item.key, null);
-				this.changed("edit");
-			}, "This instance's own value goes");
-			back.classList.add("link");
-			field.append(back);
-		}
+			if (item.main || this.#open_infos.has(key)) fields.push(item);
+		for (const item of fields) element.append(this.#value_field([item.part], item));
 		if (fields.length < section.fields.length || this.#open_infos.has(key)) {
 			const all = this.#open_infos.has(key);
 			const more = this.#button(all ? "Fewer values" : "All " + section.fields.length + " values", () => {
@@ -6620,8 +6568,9 @@ class App {
 		}
 		if (any) {
 			const status = this.#make('p', { class: "about", role: "status" }, []);
-			const button = this.#button('', () => this.#press_check(part.type, block.id));
-			this.#checking.shown = { block: block.id, status: status, button: button, again: !missing };
+			const path = Blocks.full(this.path, part.id);
+			const button = this.#button('', () => this.#press_check(path));
+			this.#checking.shown = { path: path, status: status, button: button, again: !missing };
 			this.#show_check();
 			element.append(this.#make("div", { class: "row" }, [button]), status);
 		}
@@ -6633,11 +6582,12 @@ class App {
 	static #show_check() {
 		const { work, problems, shown } = this.#checking;
 		if (!shown) return;
-		const own = work && work.block === shown.block;
+		// One that is exactly the same is checked with it.
+		const own = Boolean(work) && Blocks.at(this.project, work.path) === Blocks.at(this.project, shown.path);
 		let text = '';
 		if (own) text = work.about + ", run " + (work.done + 1) + " of " + work.total + '.';
 		else if (work) text = "Another block's levels are being checked.";
-		else if (problems.has(shown.block)) text = problems.get(shown.block);
+		else if (problems.has(shown.path)) text = problems.get(shown.path);
 		this.#tell_status(shown.status, text, work);
 		shown.status.hidden = !text;
 		shown.status.classList.toggle("field_error", Boolean(!work && text));
@@ -6645,21 +6595,23 @@ class App {
 		shown.button.disabled = Boolean(work && !own);
 	}
 
-	static #press_check(type, id) {
+	static #press_check(path) {
 		const { work } = this.#checking;
 		if (work) work.stopped = true;
-		else this.#check_levels(type, id);
+		else this.#check_levels(path);
 	}
 
 	/*
-		Checks the levels of a block (Levels.check) that have no passing check yet, or all of them again when each has one: one run after the other where the simulation runs, which goes on
-		between them, on a copy of the block as it is now. Then the block has them, one undo step, unless it was changed or another circuit is open by then. Stopped, it keeps those that are done.
+		Checks the levels of an instance's block (Levels.check) that have no passing check yet, or all of them again when each has one: one run after the other where the simulation runs, which goes on
+		between them, on a copy of the block as it is now. Then the block has them, one undo step, unless it was changed or another circuit is open by then. Stopped, it keeps those that are done. As a timing table does, a check holds for
+		every instance that is exactly the same, so the block stays one with those.
 	*/
-	static async #check_levels(type, id) {
+	static async #check_levels(path) {
 		const state = this.#checking;
-		const work = { block: id, about: "The first run", done: 0, total: 1, stopped: false };
+		const { part: { type }, block: { id } } = Blocks.trail(this.project, path).pop();
+		const work = { path: path, about: "The first run", done: 0, total: 1, stopped: false };
 		state.work = work;
-		state.problems.delete(id);
+		state.problems.delete(path);
 		this.#show_check();
 		const project = JSON.parse(JSON.stringify({ settings: this.project.settings, blocks: this.project.blocks }));
 		const levels = { missing: [], checked: [] };
@@ -6695,18 +6647,18 @@ class App {
 		while (this.#busy()) await new Promise((resolve) => setTimeout(resolve, 100));
 		if (state.work !== work) return;
 		state.work = null;
-		const block = Blocks.find(this.project, id);
+		const block = Blocks.at(this.project, path);
 		let kept = false;
 		for (const [key, check] of block ? Object.entries(made) : []) {
 			if (Levels.print(this.project, block, key) !== check.print) {
 				problems.push("The block was changed while it was checked: check it again.");
 				break;
 			}
-			if (!kept) Editor.remember();
+			if (!kept) Editor.remember(null);
 			kept = true;
 			block.checks = Object.assign({}, block.checks, { [key]: check });
 		}
-		if (problems.length) state.problems.set(id, problems.join(' '));
+		if (problems.length) state.problems.set(path, problems.join(' '));
 		if (kept) this.changed("edit");
 		else this.#show_check();
 	}
@@ -6716,10 +6668,11 @@ class App {
 		editing takes the undo step, and the circuit runs from the text once the field is left. Emptied, the text goes.
 	*/
 	static #render_behavior(section) {
-		const { block, text, problem } = section;
+		const { part, block, text, problem } = section;
 		const { head, box } = this.#section_head(section.heading, section.info);
 		const element = this.#make("section", {}, [head]);
-		const key = "behavior." + block.id;
+		const path = Blocks.full(this.path, part.id);
+		const key = "behavior." + path;
 		const open = this.#open_infos.has(key);
 		const toggle = this.#button(open ? "Close" : text ? "Edit it" : "Write it", () => {
 			if (open) this.#open_infos.delete(key);
@@ -6734,7 +6687,7 @@ class App {
 			let editing = false;
 			const area = this.#code_area("Behavior of " + block.name, text, Behavior.text_limit, "Y = !(A & B)\ndelay A, B to Y: 10 ns 15 ns", (value) => {
 				if (!editing) {
-					Editor.remember();
+					Editor.remember(path);
 					editing = true;
 					this.#update_chrome();
 				}
@@ -6877,7 +6830,7 @@ class App {
 			button.classList.toggle("on", on);
 			button.addEventListener("click", () => {
 				if (probe.terminal === choice.terminal) return;
-				Editor.remember();
+				Editor.remember(null);
 				probe.terminal = choice.terminal;
 				this.changed("probes");
 			});
@@ -6966,10 +6919,7 @@ class App {
 		});
 		input.addEventListener("blur", () => {
 			commit();
-			const set = session && session.remembered;
 			session = null;
-			// An instance's own value (roadmap step 6.1) is then listed with its way back, once the focus has moved on.
-			if (set && parts[0].instance) setTimeout(() => this.refresh_panel(), 0);
 		});
 		input.addEventListener("input", () => show_error(null));
 		input.addEventListener("keydown", (event) => {
@@ -7195,8 +7145,7 @@ class App {
 		generator's load setting, the amplitude and offset it shows). The first change of a session (a field's focus, the
 		value editor's opening, a drag of the slider) takes the undo step; with no session, each change is its own (a tap
 		of − or +). The circuit restarts and the panel stays (changed("values")). Returns why a value was refused, or null.
-		A part inside an instance, as that instance's panel lists it (Panel.js, inside; roadmap step 6.1), has instance and
-		prefix: its values become the instance's own (Blocks.override).
+		All of them are on the sheet in use, or it is one part inside an instance, as that instance's panel lists it (Panel.js, inside; roadmap step 6.1).
 	*/
 	static #set_values(values, field, session) {
 		const changes = new Map();
@@ -7207,28 +7156,27 @@ class App {
 			changes.set(part, chosen);
 		}
 		if (Array.from(changes).every(([part, chosen]) => Object.keys(chosen).every((key) => Object.is(part.values[key], chosen[key])))) return null;
-		if (!session || !session.remembered) Editor.remember();
+		const [first] = changes.keys();
+		const { path } = Blocks.locate(this.project, first.id, this.path);
+		if (!session || !session.remembered) Editor.remember(path);
 		if (session) session.remembered = true;
-		let given = false;
+		const { document: sheet } = this.#sheet_at(path);
 		// The wires of pins that the values move go with them (roadmap step 6.3).
+		const there = new Map();
 		const moved = [];
-		for (const [part, chosen] of changes)
-			if (!part.instance) moved.push(...Wiring.moved_pins(part, chosen));
-		const plan = moved.length ? Wiring.plan_pins(this.document, moved) : null;
-		for (const [part, chosen] of changes) {
-			const before = Parts.is_logic(part) && !part.instance ? Circuit.pins_of(part) : null;
-			for (const [key, value] of Object.entries(part.instance ? chosen : {})) {
-				if (Object.is(part.values[key], value)) continue;
-				Blocks.override(part.instance, part.prefix + key, value);
-				given = true;
-			}
-			Object.assign(part.values, chosen);
-			if (before) Circuit.keep_pins(this.project, this.path, part, before);
+		for (const [{ id }, chosen] of changes) {
+			const { part } = Blocks.locate(this.project, id, this.path);
+			there.set(part, chosen);
+			moved.push(...Wiring.moved_pins(part, chosen));
 		}
-		if (plan) Wiring.apply_pins(this.document, plan);
+		const plan = moved.length ? Wiring.plan_pins(sheet, moved) : null;
+		for (const [part, chosen] of there) {
+			const before = Parts.is_logic(part) ? Circuit.pins_of(part) : null;
+			Object.assign(part.values, chosen);
+			if (before) Circuit.keep_pins(this.project, path, part, before);
+		}
+		if (plan) Wiring.apply_pins(sheet, plan);
 		this.changed("values");
-		// What an instance has of its own is listed with its way back, once nobody types in it.
-		if (given && !session) this.refresh_panel();
 		return null;
 	}
 

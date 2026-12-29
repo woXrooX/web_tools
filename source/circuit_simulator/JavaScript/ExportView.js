@@ -244,9 +244,7 @@ class ExportView {
 		const { make, button, project, state } = this.#page;
 		if (!this.#print) this.#print = PrintView.usual(this.#paper);
 		const choice = this.#print;
-		const definitions = new Set();
-		for (const { block } of PrintView.insides()) definitions.add(block.id);
-		const inside = definitions.size;
+		const inside = PrintView.insides().length;
 		const options = [["schematic", "Schematic"]];
 		if (Breadboard.in_use(project())) options.push(["breadboard", "Breadboard"]);
 		if (inside) options.push(["blocks", inside === 1 ? "Inside its block" : "Inside its " + inside + " blocks"]);

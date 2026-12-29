@@ -14,7 +14,7 @@
 	bands; and the panels of a jumper, a breadboard and one of its strips.
 	What Explain it is about (roadmap step 9.5): a part, or the net of anything that lies on one.
 	An instance of a block (roadmap steps 6.7 to 6.9): the levels it can run at and how each stands, its behavior, its test vectors, and a chip's
-	pins by number; since step 7.3 its memories, as it runs them now.
+	pins by number; since step 7.3 its memories, as it runs them now; and the values inside it, which are those of the parts in there.
 	Where the readings sit on the screen, at 1280 × 720 and 390 × 844, is a browser's to measure (MANUAL TESTS).
 	Each test returns checks in the validation tests' shape, { label, value, limit, unit, passed }.
 */
@@ -537,7 +537,45 @@ function tests(lookup) {
 				const { document, part } = placed("28c16");
 				const { sections, section } = shown(document, part);
 				checks.push(check("Where it stands", ordered(sections), kinds(sections), "after the readings"));
-				checks.push(check("Its explanation", section.info.key === "memory" && section.info.text.includes("when the power comes on") && section.info.text.includes("others of the same block have theirs"), section.info.text, "what is typed there, and whose it is"));
+				checks.push(check("Its explanation", section.info.key === "memory" && section.info.text.includes("when the power comes on") && section.info.text.includes("into the running circuit at once"), section.info.text, "what is typed there, and when the circuit has it"));
+				return checks;
+			}
+		},
+		{
+			id: "panel_inside",
+			group: "Panel",
+			title: "The values inside a block",
+			about: "A field for each value inside a stage of the example, at any depth, by the part's name in there. Each is about the values of the very part that is in there, and names it from the sheet that is open, so what is typed is set where the part is. Its block has a name and nothing to say of other instances. A stage whose capacitor is another one shows that. Of a block that runs from its behavior the values do nothing, and are not shown.",
+			run: () => {
+				const checks = [];
+				const document = circuit.read(JSON.parse(JSON.stringify(circuit.example("blocks")))).document;
+				const section_of = (sections, kind) => {
+					for (const section of sections)
+						if (section.kind === kind) return section;
+					return null;
+				};
+				for (const [path, id, prefix, farads] of [['', "X1", "X1.", 1e-7], ['', "X3", "X1.", 2.2e-7], ["X3", "X1", '', 2.2e-7]]) {
+					const sections = panel.describe(blocks.sheet(document, path), new Set([id]), circuit.compile(document, path));
+					const { fields, more } = section_of(sections, "inside");
+					const label = (path ? path + '.' : '') + id;
+					const labels = [];
+					const wrong = [];
+					for (const field of fields) {
+						if (field.main) labels.push(field.label);
+						const { part } = blocks.locate(document, field.part.id, path);
+						if (part.type !== field.part.type || part.values !== field.part.values) wrong.push(field.part.id);
+						if (field.field.key === "capacitance") checks.push(same(label + ": the capacitance", field.part.values.capacitance, farads));
+					}
+					checks.push(same(label + ": what shows before the rest is asked for", labels.join(", "), prefix + "R1 resistance, " + prefix + "C1 capacitance"), same(label + ": values that are not those of the part inside", wrong.join(", ") || "none", "none"), same(label + ": what is left out", String(more), "null"));
+				}
+				const sections = describe(document, ["X1"]);
+				checks.push(same("What the panel has", kinds(sections), "damage, live, block, inside, probes, explain, gate, level, behavior, vectors, replace, fold"), same("What is said of the block", Object.keys(section_of(sections, "block")).join(", "), "kind, heading, part, block, info"));
+				const behaving = blocks.of(document, circuit.part(document, "X1"));
+				behaving.behavior = "OUT = IN";
+				blocks.bind(document.blocks);
+				circuit.part(document, "X1").level = "behavior";
+				checks.push(same("From a behavior", String(section_of(panel.describe(document, new Set(["X1"]), null), "inside")), "null"));
+				blocks.bind([]);
 				return checks;
 			}
 		},

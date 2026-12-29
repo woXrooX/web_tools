@@ -78,7 +78,7 @@ function tests(lookup) {
 	};
 	const views_of = (document) => breadboard.in_use(document) ? ["schematic", "breadboard"] : ["schematic"];
 	// A definition's own sheet as a circuit.
-	const inside_of = (block, parts = block.parts) => Object.assign(circuit.empty(), { parts: parts, wires: block.wires, notes: block.notes || [] });
+	const inside_of = (block) => Object.assign(circuit.empty(), { parts: block.parts, wires: block.wires, notes: block.notes || [] });
 
 	/*
 		A picture's PNG against its SVG: { count, wrong, text, notes }, how many things are drawn, the first that differs or that reaches out of the picture, in words, or null, the file, and what is in it. The PNG has as many pixels for
@@ -528,11 +528,12 @@ function tests(lookup) {
 			const wrong = [];
 			const wide_ones = [];
 			let drawings = 0;
+			const start = (document, compiled) => print_view.start({
+				project: () => document, picture_scene: (view) => scene_of(view, document, compiled), block_scene: (block) => scene_of("schematic", inside_of(block), null), state: () => ({ live: null, now: 0 })
+			}, null);
 			for (const id of ["led", "two_views", "transistors", "blocks", "adders", "computer", "computer_boards"]) {
 				const { document, compiled } = opened(id);
-				print_view.start({
-					project: () => document, picture_scene: (view) => scene_of(view, document, compiled), block_scene: (block, parts) => scene_of("schematic", inside_of(block, parts), null), state: () => ({ live: null, now: 0 })
-				}, null);
+				start(document, compiled);
 				for (const [paper, , short, long] of print_view.papers)
 					for (const wide of [false, true]) {
 						const [width, height] = wide ? [long, short] : [short, long];
@@ -548,17 +549,6 @@ function tests(lookup) {
 							if (!fits || !large || Math.abs(down / picture.height - scale) > 1e-9) wrong.push(id + ", " + heading + " on " + paper + (wide ? ", wide" : ''));
 						}
 					}
-				// X3 gives the capacitor of the low-pass in it 220 nF, where the other two have its definition's 100 nF: one drawing of each.
-				if (id === "blocks") {
-					const seen = [];
-					for (const { heading, picture } of print_view.plan({ schematic: false, breadboard: false, blocks: true, parts: false, readings: false, paper: "a4", wide: false }).figures) {
-						let capacitors = '';
-						for (const { text } of read(pictures.svg(picture)).notes)
-							if (text && text.endsWith("nF")) capacitors += ' ' + text.replace(/\s/g, '');
-						seen.push(heading + ':' + capacitors);
-					}
-					check.equal("The insides of the blocks", seen, ["Stage: X1–X3:", "Low-pass: X1.X1, X2.X1: 100nF", "Low-pass with values of its own: X3.X1: 220nF"]);
-				}
 				const choice = print_view.usual("a4");
 				if (choice.wide) wide_ones.push(id);
 				// A capital letter is 0.72 of its font's size.
@@ -573,6 +563,28 @@ function tests(lookup) {
 					if (line.includes("too small to read with ease: print it on A3, or take the SVG")) told = line.slice(0, 40);
 				check.equal("What is said of them", told, least < 0.76 ? "Its smallest letters will be " + least.toFixed(1) + " mm high" : "nothing");
 			}
+			// The low-pass in X3 has 220 nF, where the other two have 100 nF: one drawing of each.
+			const { document, compiled } = opened("blocks");
+			start(document, compiled);
+			const insides = () => {
+				const seen = [];
+				for (const { heading, picture } of print_view.plan({ schematic: false, breadboard: false, blocks: true, parts: false, readings: false, paper: "a4", wide: false }).figures) {
+					let capacitors = '';
+					for (const { text } of read(pictures.svg(picture)).notes)
+						if (text && text.endsWith("nF")) capacitors += ' ' + text.replace(/\s/g, '');
+					seen.push(heading + ':' + capacitors);
+				}
+				return seen;
+			};
+			const once = ["Stage: X1–X3:", "Low-pass: X1.X1, X2.X1: 100nF", "Low-pass: X3.X1: 220nF"];
+			check.equal("The insides of the blocks", insides(), once);
+			// What a part runs from is not in the drawing, and a name is.
+			blocks.own(document, "X1");
+			circuit.part({ parts: blocks.parts_at(document, "X1") }, "X1").level = "switch";
+			check.equal("With a level in X1", insides(), once);
+			blocks.own(document, "X2.X1");
+			blocks.at(document, "X2.X1").name = "Filter";
+			check.equal("With another name for the one in X2", insides(), ["Stage: X1, X3:", "Low-pass: X1.X1: 100nF", "Stage: X2:", "Filter: X2.X1: 100nF", "Low-pass: X3.X1: 220nF"]);
 			check.equal("What does not fit, or is smaller than it has to be", wrong.slice(0, 5), []);
 			check.above("Drawings", drawings, 100);
 			check.equal("On their long side", wide_ones, ["transistors", "blocks", "adders", "computer", "computer_boards"]);

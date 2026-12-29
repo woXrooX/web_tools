@@ -7,7 +7,8 @@
 	voltage at every instant, bit for bit.
 	- Making a block from a selection keeps every connection: random selections of every example, before and after.
 	- What a selection's cut nets become: names, directions, sides, and what is refused.
-	- Overrides, the names of nets, probes and readings inside an instance, and the currents into its pins; and an instance that gets a block of its own.
+	- Overrides, the names of nets, probes and readings inside an instance, and the currents into its pins.
+	- Each instance's own: an edit in one changes no other, which definitions are the same, what goes with a part that is deleted, and where the values go that a file has an instance give.
 	- Pins that keep their places, and wires that follow the ones that move.
 	- Files: a round trip, what is repaired, and copying a block to another project with its definition.
 */
@@ -500,8 +501,8 @@ function tests(lookup) {
 		{
 			id: "blocks_overrides",
 			group: "Blocks",
-			title: "An instance has values of its own",
-			about: "A divider of 1 kΩ and 2 kΩ in a block, two of them in another block, and that one twice. A value set on the outermost instance wins over what the instance inside it says, which wins over the block's: each output is the closed form of its own resistors. Setting a value back to the block's removes it. An override of a part or a value that is no longer there goes when the block changes (prune), and one that a file gives wrongly is left out, and said.",
+			title: "An instance gives values",
+			about: "As a file, a script or a sweep has it. A divider of 1 kΩ and 2 kΩ in a block, two of them in another block, and that one twice. A value set on the outermost instance wins over what the instance inside it says, which wins over the block's: each output is the closed form of its own resistors. Setting a value back to the block's removes it. An override of a part or a value that is no longer there goes when the block changes (prune), and one that a file gives wrongly is left out, and said.",
 			run: () => {
 				const checks = [];
 				const project = circuit.empty();
@@ -554,51 +555,348 @@ function tests(lookup) {
 			}
 		},
 		{
-			id: "blocks_separate",
+			id: "blocks_own",
 			group: "Blocks",
-			title: "One instance gets a block of its own",
-			about: "In the example of three stages, each a block that holds another. X2 made separate: it is another block with the same parts, the netlist stays as it was, element for element, and an edit in X2 changes X2 alone, one in the first block the other two. X3.X1 made separate: the stage around it is one of two still, so that gets a block of its own first, and X3's own value for the capacitor stays. Where a block has one instance nothing changes, and the names count on.",
+			title: "An edit in a block changes that one alone",
+			about: "In the example of three stages, each a block that holds another. Before what is in X2 is edited, X2 gets its block for itself: the netlist stays as it was, element for element, and a part of X2 that was in hand stays X2's. What is changed in it then, and further in, changes there alone. Where an instance has its block for itself already nothing changes, nor for a path that leads nowhere. One of the tool's own blocks gets another id even then, so that the picker's is as it was, and in a gate nothing can be edited.",
 			run: () => {
 				const checks = [];
 				const project = circuit.read(copy(circuit.example("blocks"))).document;
 				const elements = () => JSON.stringify(circuit.compile(project).netlist.elements);
-				const names = () => {
-					const list = [];
-					for (const id of ["X1", "X1.X1", "X2", "X2.X1", "X3", "X3.X1"]) {
-						const trail = blocks.trail(project, id);
-						list.push(id + ' ' + trail[trail.length - 1].block.name);
+				// Which instances have one definition.
+				const shared = () => {
+					const found = new Map();
+					for (const path of ["X1", "X2", "X3", "X1.X1", "X2.X1", "X3.X1"]) {
+						const { id } = blocks.at(project, path);
+						found.set(id, (found.has(id) ? found.get(id) + '=' : '') + path);
 					}
-					return list.join(", ");
+					return Array.from(found.values()).join(", ");
 				};
-				const before = elements();
-				blocks.separate(project, "X2");
-				checks.push(same("Its new type is there at once", Boolean(parts.types[circuit.part(project, "X2").type]), true), same("X2 separate", names(), "X1 Stage, X1.X1 Low-pass, X2 Stage 2, X2.X1 Low-pass, X3 Stage, X3.X1 Low-pass"), same("The same netlist", elements() === before, true));
+				const part_of = (path, id) => circuit.part({ parts: blocks.parts_at(project, path) }, id);
 				const values = (id) => {
-					const compiled = circuit.compile(project);
 					const list = [];
-					for (const part of compiled.whole.parts)
+					for (const part of circuit.compile(project).whole.parts)
 						if (part.id.endsWith(id)) list.push(part.id + '=' + (part.values.resistance || part.values.capacitance));
 					return list.join(' ');
 				};
-				const op_amp_of = (path) => {
-					for (const part of blocks.parts_at(project, path))
-						if (part.id === "U1") return part;
-					return null;
-				};
-				checks.push(same("The op-amps of X1 and X3 are one part, X2's another", [op_amp_of("X1") === op_amp_of("X3"), op_amp_of("X1") === op_amp_of("X2")].join(), "true,false"));
-				blocks.separate(project, "X3.X1");
-				checks.push(same("X3.X1 separate", names(), "X1 Stage, X1.X1 Low-pass, X2 Stage 2, X2.X1 Low-pass, X3 Stage 3, X3.X1 Low-pass 2"), same("The same netlist again", elements() === before, true));
-				for (const part of blocks.parts_at(project, "X3.X1"))
-					if (part.id === "R1") part.values.resistance = 4700;
-				checks.push(same("R1 of X3.X1 alone is another", values(".X1.R1"), "X1.X1.R1=1000 X2.X1.R1=1000 X3.X1.R1=4700"), same("C1 of X3 is still its own", values(".X1.C1"), "X1.X1.C1=1e-7 X2.X1.C1=1e-7 X3.X1.C1=2.2e-7"));
+				const before = elements();
+				const held = part_of("X2", "U1");
+				const sheet = blocks.sheet(project, "X2");
+				checks.push(same("Which are the same as it is read", shared(), "X1=X2, X3, X1.X1=X2.X1, X3.X1"));
+				blocks.own(project, "X2");
+				checks.push(same("Before an edit in X2", shared(), "X1, X2, X3, X1.X1=X2.X1, X3.X1"), same("The same netlist", elements() === before, true), same("Its new type is there at once", Boolean(parts.types[circuit.part(project, "X2").type]), true));
+				checks.push(same("The op-amp that was in hand is still X2's, and X1's another", [part_of("X2", "U1") === held, part_of("X1", "U1") === held].join(), "true,false"), same("So are the lists of its sheet", sheet.parts === blocks.parts_at(project, "X2") && sheet.block === blocks.at(project, "X2").id, true));
+				held.y += 10;
+				checks.push(same("Moved in X2, how much farther down it is than in X1", part_of("X2", "U1").y - part_of("X1", "U1").y, 10));
+				blocks.own(project, "X1.X1");
+				checks.push(same("Before one in X1.X1", shared(), "X1, X2, X3, X1.X1, X2.X1, X3.X1"));
+				part_of("X1.X1", "R1").values.resistance = 4700;
+				checks.push(same("R1 of X1.X1 alone is another", values(".X1.R1"), "X1.X1.R1=4700 X2.X1.R1=1000 X3.X1.R1=1000"), same("C1 of X3 is still its own", values(".X1.C1"), "X1.X1.C1=1e-7 X2.X1.C1=1e-7 X3.X1.C1=2.2e-7"));
 				const now = JSON.stringify(project);
-				blocks.separate(project, "X3");
-				blocks.separate(project, "X9");
-				checks.push(same("Of a block with one instance, and of none", JSON.stringify(project) === now, true));
+				for (const path of ['', "X3.X1", "X3", "X9", "X1.U1"]) blocks.own(project, path);
+				checks.push(same("Where each is its own already, and nowhere", JSON.stringify(project) === now, true));
 				const read = circuit.read(JSON.parse(now));
-				const kept = [];
-				for (const { name } of read.document.blocks) kept.push(name);
-				checks.push(same("Notes when it is read", read.notes.join(' ') || "none", "none"), same("Its blocks", kept.join(", "), "Low-pass, Stage, Stage 2, Stage 3, Low-pass 2"));
+				const names = [];
+				for (const path of ["X1", "X2", "X3", "X1.X1", "X2.X1", "X3.X1"]) names.push(blocks.at(read.document, path).name);
+				checks.push(same("Notes when it is read", read.notes.join(' ') || "none", "none"), same("The same circuit", JSON.stringify(read.document) === now, true), same("Their names", names.join(", "), "Stage, Stage, Stage, Low-pass, Low-pass, Low-pass"));
+
+				// One of the tool's own, and the gates in it.
+				const tools = circuit.empty();
+				const adder = blocks.import(tools, "library:full_adder");
+				blocks.bind(tools.blocks);
+				add(tools, adder, 0, 0);
+				blocks.own(tools, "X1.X1.U1");
+				const [first] = tools.parts;
+				checks.push(same("The tool's own, the only one", [blocks.of(tools, first).name, blocks.at(tools, "X1.X1").name, first.type === "block:full_adder", tools.blocks.length].join(", "), "Full adder, Half adder, false, 3"));
+				circuit.part({ parts: blocks.parts_at(tools, "X1") }, "U1").x += 1;
+				const again = blocks.import(tools, "library:full_adder");
+				blocks.bind(tools.blocks);
+				checks.push(same("The picker's is as it was", [again, blocks.kinds(tools).get("full_adder") === blocks.kinds(tools).get(blocks.id_of(first.type))].join(", "), "block:full_adder, false"));
+				blocks.bind([]);
+				return checks;
+			}
+		},
+		{
+			id: "blocks_own_sheets",
+			group: "Blocks",
+			title: "What is put into a block, and made in it",
+			about: "The example of three stages again. A copy of X3 that goes into X3 itself has in it what X3 had before, and no more than that. A block that is made of the parts in X2 is in X2 alone, and X1, which was the same, stays as it was. An undo puts other lists in the place of the circuit's, and the sheet of a block has those then.",
+			run: () => {
+				const checks = [];
+				const open = () => circuit.read(copy(circuit.example("blocks"))).document;
+				// The parts that are simulated for an instance, by what follows its path.
+				const inside = (project, path) => {
+					const list = [];
+					for (const part of circuit.compile(project).whole.parts)
+						if (part.id.startsWith(path + '.') && !["port", "ground"].includes(part.type)) list.push(part.id.slice(path.length + 1));
+					return list.sort().join(' ');
+				};
+				const project = open();
+				const coming = Object.assign(copy(circuit.part(project, "X3")), { id: "X9" });
+				blocks.own(project, "X3", [coming]);
+				checks.push(same("Before a copy of X3 goes into it, X3 is another block than the copy", blocks.at(project, "X3") === blocks.of(project, coming), false));
+				blocks.parts_at(project, "X3").push(coming);
+				blocks.bind(project.blocks);
+				checks.push(same("What is in X3 then", inside(project, "X3"), "U1 X1.C1 X1.R1 X9.U1 X9.X1.C1 X9.X1.R1"));
+
+				const making = open();
+				const { part, problem } = blocks.make(making, blocks.sheet(making, "X2"), "X2", new Set(["X1", "U1"]));
+				checks.push(same("A block made in X2", problem || "made", "made"));
+				const ids = new Set();
+				for (const { id } of making.blocks) ids.add(id);
+				checks.push(same("Blocks with one id", making.blocks.length - ids.size, 0), same("What is in X1", inside(making, "X1"), "U1 X1.C1 X1.R1"), same("What is in X2", inside(making, "X2"), part.id + ".U1 " + part.id + ".X1.C1 " + part.id + ".X1.R1"));
+
+				const undone = open();
+				const sheet = blocks.sheet(undone, "X2");
+				Object.assign(undone, copy({ parts: undone.parts, blocks: undone.blocks }));
+				blocks.bind(undone.blocks);
+				checks.push(same("The lists of the sheet of X2 after an undo", sheet.parts === blocks.parts_at(undone, "X2"), true));
+				blocks.bind([]);
+				return checks;
+			}
+		},
+		{
+			id: "blocks_own_all",
+			group: "Blocks",
+			title: "An edit of all that is in a block",
+			about: "Two pairs of two dividers each, one more divider beside them, and all are the same: a change of every divider's R1 in the first pair, as its level is set for all of a kind. The first pair gets a block for itself, and its two dividers one together, so they stay the same and are written down once; the others keep theirs. For the whole circuit nothing is told apart.",
+			run: () => {
+				const checks = [];
+				const make = () => {
+					const project = circuit.empty();
+					const divider = define(project, "B1", "Divider", (sheet) => {
+						port(sheet, "IN", "input", 0, 0);
+						add(sheet, "resistor", 0, 0);
+						port(sheet, "OUT", "output", 4, 0);
+					});
+					const pair = define(project, "B2", "Pair", (sheet) => {
+						for (let index = 0; index < 2; index++) add(sheet, divider, 10, 10 * index);
+					});
+					for (let index = 0; index < 2; index++) add(project, pair, 0, 20 * index);
+					add(project, divider, 0, 40);
+					return project;
+				};
+				const paths = ["X1", "X2", "X1.X1", "X1.X2", "X2.X1", "X2.X2", "X3"];
+				const shared = (project) => {
+					const found = new Map();
+					for (const path of paths) {
+						const { id } = blocks.at(project, path);
+						found.set(id, (found.has(id) ? found.get(id) + '=' : '') + path);
+					}
+					return Array.from(found.values()).join(", ");
+				};
+				// Every divider's R1 becomes 2 kΩ in what a path leads to.
+				const change = (project, path, where = paths) => {
+					const chosen = new Set();
+					for (const block of project.blocks)
+						for (const part of block.parts)
+							if (part.type === "resistor") chosen.add(part);
+					blocks.own_all(project, path, chosen);
+					for (const part of chosen) part.values.resistance = 2000;
+					const list = [];
+					for (const inside of where)
+						if (blocks.at(project, inside).name === "Divider") list.push(inside + '=' + circuit.part({ parts: blocks.parts_at(project, inside) }, "R1").values.resistance);
+					return list.join(' ');
+				};
+				const first = make();
+				checks.push(same("As it is", shared(first), "X1=X2, X1.X1=X1.X2=X2.X1=X2.X2=X3"));
+				checks.push(same("Changed in X1", change(first, "X1"), "X1.X1=2000 X1.X2=2000 X2.X1=1000 X2.X2=1000 X3=1000"), same("Which are the same now", shared(first), "X1, X2, X1.X1=X1.X2, X2.X1=X2.X2=X3"));
+				const whole = make();
+				checks.push(same("Changed in the whole circuit", change(whole, ''), "X1.X1=2000 X1.X2=2000 X2.X1=2000 X2.X2=2000 X3=2000"), same("Which are the same then", shared(whole), "X1=X2, X1.X1=X1.X2=X2.X1=X2.X2=X3"));
+				const one = make();
+				checks.push(same("Changed in X1.X2 alone", change(one, "X1.X2"), "X1.X1=1000 X1.X2=2000 X2.X1=1000 X2.X2=1000 X3=1000"));
+				// One level more: two that hold two pairs each.
+				const deep = make();
+				const pairs = define(deep, "B3", "Two pairs", (sheet) => {
+					for (let index = 0; index < 2; index++) add(sheet, "block:B2", 30, 10 * index);
+				});
+				for (let index = 0; index < 2; index++) add(deep, pairs, 0, 60 + 20 * index);
+				checks.push(same("Changed in X4, which holds two pairs", change(deep, "X4", ["X4.X1.X1", "X4.X1.X2", "X4.X2.X1", "X5.X1.X1", "X5.X2.X2", "X1.X1", "X3"]), "X4.X1.X1=2000 X4.X1.X2=2000 X4.X2.X1=2000 X5.X1.X1=1000 X5.X2.X2=1000 X1.X1=1000 X3=1000"));
+				checks.push(same("Its pairs are still the same, and so are their dividers", [blocks.at(deep, "X4.X1") === blocks.at(deep, "X4.X2"), blocks.at(deep, "X4.X1.X1") === blocks.at(deep, "X4.X2.X2")].join(), "true,true"));
+				// The tool's own stay the picker's under their ids.
+				const tools = circuit.empty();
+				const adder = blocks.import(tools, "library:full_adder");
+				blocks.bind(tools.blocks);
+				add(tools, adder, 0, 0);
+				blocks.own_all(tools, '', new Set(blocks.parts_at(tools, "X1.X1")));
+				const own_ids = [];
+				for (const path of ["X1", "X1.X1"]) own_ids.push(["full_adder", "half_adder"].includes(blocks.at(tools, path).id));
+				checks.push(same("A full adder with its half adders: under the ids of the tool's own", own_ids.join(), "false,false"), same("Its half adders are still the same", blocks.at(tools, "X1.X1") === blocks.at(tools, "X1.X2"), true));
+				blocks.bind([]);
+				return checks;
+			}
+		},
+		{
+			id: "blocks_kinds",
+			group: "Blocks",
+			title: "Which blocks are exactly the same",
+			about: "Definitions with the same name and the same in them are one kind, whatever their ids and those of the blocks inside, and whatever was measured of them. Another name, another place of a part, another value further in, or other test vectors make another. The picker has one of each kind, the tool's own first.",
+			run: () => {
+				const checks = [];
+				const project = circuit.empty();
+				const divider = (value) => (sheet) => {
+					port(sheet, "IN", "input", 0, 0);
+					add(sheet, "resistor", 0, 0, 0, { values: { resistance: value } });
+					port(sheet, "OUT", "output", 4, 0);
+				};
+				const holder = (type) => (sheet) => {
+					add(sheet, type, 10, 0);
+				};
+				const inner = [define(project, 'A', "Divider", divider(1000)), define(project, 'B', "Divider", divider(1000)), define(project, 'C', "Divider", divider(2000)), define(project, 'D', "Other", divider(1000))];
+				for (const [index, type] of inner.entries()) define(project, 'H' + index, "Holder", holder(type));
+				const groups = () => {
+					const found = new Map();
+					for (const [id, kind] of blocks.kinds(project)) found.set(kind, (found.has(kind) ? found.get(kind) + '=' : '') + id);
+					return Array.from(found.values()).join(", ");
+				};
+				checks.push(same("Four blocks, and four that hold one of them", groups(), "A=B, C, D, H0=H1, H2, H3"), same("Those that are as B is", blocks.alike(project, 'B').join(), "A,B"));
+				// The definition of one kind stands for the others in the order that they are in.
+				const types = [];
+				for (const type of blocks.listed())
+					if (!type.startsWith(blocks.library_prefix)) types.push(blocks.id_of(type));
+				checks.push(same("What the picker has of them", types.join(), "A,C,D,H0,H2,H3"));
+				project.blocks.reverse();
+				checks.push(same("With those that hold others before them", groups(), "H3, D, H2, C, H1=H0, B=A"));
+				project.blocks.reverse();
+				blocks.find(project, 'B').checks = { gate: { print: 'x', passed: true } };
+				checks.push(same("With a check of B", groups(), "A=B, C, D, H0=H1, H2, H3"));
+				blocks.find(project, 'B').vectors = "IN | OUT\n0 | 0\n";
+				checks.push(same("With test vectors of B", groups(), "A, B, C, D, H0, H1, H2, H3"));
+				delete blocks.find(project, 'B').vectors;
+				blocks.find(project, 'B').parts[1].y += 1;
+				checks.push(same("With a part of B moved", groups(), "A, B, C, D, H0, H1, H2, H3"));
+				blocks.bind([]);
+				return checks;
+			}
+		},
+		{
+			id: "blocks_unused",
+			group: "Blocks",
+			title: "What goes with a block that is deleted",
+			about: "Blocks that were a deleted part's alone, with what is in them. Where the picker has another of the same name, one that an edit made this part's own goes with it. The last one of a name stays, to be placed again, and with it what it holds. One of the tool's own goes, as the picker has that anyway. What other parts use stays.",
+			run: () => {
+				const checks = [];
+				const divider = (value) => (sheet) => {
+					port(sheet, "IN", "input", 0, 0);
+					add(sheet, "resistor", 0, 0, 0, { values: { resistance: value } });
+					port(sheet, "OUT", "output", 4, 0);
+				};
+				const left = (project, ...ids) => {
+					const gone = [];
+					const kept = [];
+					for (const part of project.parts) (ids.includes(part.id) ? gone : kept).push(part);
+					project.parts = kept;
+					blocks.drop_unused(project, gone);
+					blocks.bind(project.blocks);
+					const list = [];
+					for (const { id } of project.blocks) list.push(id);
+					return list.join() || "none";
+				};
+				const project = circuit.empty();
+				const types = [define(project, 'A', "Divider", divider(1000)), define(project, 'B', "Divider", divider(2000))];
+				for (const [index, type] of types.slice().entries())
+					types.push(define(project, 'H' + index, "Holder", (sheet) => {
+						add(sheet, type, 10, 0);
+					}));
+				for (const type of types) add(project, type, 0, 0);
+				checks.push(same("X2, whose block is also in X4", left(project, "X2"), "A,B,H0,H1"), same("X4, one of two holders, with the divider in it", left(project, "X4"), "A,H0"), same("X1, whose block is also in X3", left(project, "X1"), "A,H0"), same("X3, the last holder", left(project, "X3"), "A,H0"));
+				const tools = circuit.empty();
+				const adder = blocks.import(tools, "library:full_adder");
+				blocks.bind(tools.blocks);
+				for (let index = 0; index < 2; index++) add(tools, adder, 0, 0);
+				blocks.own(tools, "X1");
+				checks.push(same("Of two full adders the one that was changed", left(tools, "X1"), "half_adder,full_adder"), same("And the other", left(tools, "X2"), "none"));
+				blocks.bind([]);
+				return checks;
+			}
+		},
+		{
+			id: "blocks_settle",
+			group: "Blocks",
+			title: "Values that a file has an instance give",
+			about: "In a file an instance may give the parts inside it values. Once it is read they are where those parts are, in a definition of that instance: the netlist is the same, element for element, instances that give the same values have one definition, and what is in it can be edited like any other. What was checked of a block that holds such an instance still counts, as its circuit is the same, and no longer of one whose values are others now.",
+			run: () => {
+				const checks = [];
+				for (const [label, project] of [["Nested low-passes", nested()], ["Op-amps and potentiometers", chips()]]) {
+					const before = JSON.stringify(circuit.compile(project).netlist);
+					const read = circuit.read(copy(project)).document;
+					const giving = [];
+					for (const sheet of [read].concat(read.blocks))
+						for (const part of sheet.parts)
+							if (part.overrides) giving.push(part.id);
+					checks.push(same(label + ": the same netlist", JSON.stringify(circuit.compile(read).netlist) === before, true), same(label + ": instances that give values, after reading", giving.join() || "none", "none"));
+				}
+				const project = circuit.empty();
+				const divider = define(project, "B1", "Divider", (sheet) => {
+					port(sheet, "IN", "input", 0, 0);
+					add(sheet, "resistor", 0, 0);
+					add(sheet, "resistor", 0, 4);
+					port(sheet, "OUT", "output", 4, 0);
+				});
+				const pair = define(project, "B2", "Pair", (sheet) => {
+					add(sheet, divider, 10, 0);
+					add(sheet, divider, 10, 10, 0, { overrides: { "R1.resistance": 3000 } });
+				});
+				for (const overrides of [null, { "X1.R1.resistance": 5000, "X2.R1.resistance": 6000 }, { "X2.R1.resistance": 6000, "X1.R1.resistance": 5000 }, { "X2.R2.resistance": 7000 }]) add(project, pair, 0, 0, 0, overrides ? { overrides: overrides } : {});
+				blocks.settle(project);
+				const list = [];
+				for (const outer of ["X1", "X2", "X3", "X4"])
+					for (const inner of ["X1", "X2"]) {
+						const { parts: inside } = blocks.at(project, outer + '.' + inner);
+						list.push(circuit.part({ parts: inside }, "R1").values.resistance / 1000 + '/' + circuit.part({ parts: inside }, "R2").values.resistance / 1000);
+					}
+				checks.push(same("R1 and R2 of eight dividers, in kΩ", list.join(' '), "1/1 3/1 5/1 6/1 5/1 6/1 1/1 3/7"));
+				checks.push(same("Two that give the same, in another order, have one definition", [project.parts[1].type === project.parts[2].type, project.parts[1].type === project.parts[0].type].join(), "true,false"));
+				const dotted = circuit.empty();
+				const single = define(dotted, "B1", "Divider", (sheet) => {
+					add(sheet, "resistor", 0, 0);
+				});
+				const couple = define(dotted, "B2", "Pair", (sheet) => {
+					add(sheet, single, 10, 0).id = "X1";
+					add(sheet, single, 10, 10).id = "X1.X2";
+				});
+				add(dotted, couple, 0, 0, 0, { overrides: { "X1.X2.R1.resistance": 8000 } });
+				blocks.settle(dotted);
+				const resistances = [];
+				for (const holder of blocks.at(dotted, "X1").parts) resistances.push(blocks.of(dotted, holder).parts[0].values.resistance);
+				checks.push(same("Of X1 and X1.X2 in one block, a value for the second", resistances.join(), "1000,8000"));
+
+				// Checks. A holder of a full adder whose chip's times it gives, and a full adder that gives its own.
+				const levels = lookup("Levels");
+				const checked = circuit.empty();
+				const adder = blocks.import(checked, "library:full_adder");
+				blocks.bind(checked.blocks);
+				const holder = define(checked, "B1", "Holder", (sheet) => {
+					add(sheet, adder, 0, 0, 0, { overrides: { "U1.timing": "maximum" } });
+				});
+				const plain = add(checked, adder, 0, 0);
+				const own = add(checked, adder, 0, 20, 0, { overrides: { "U1.timing": "maximum" } });
+				add(checked, holder, 0, 40);
+				const block = blocks.find(checked, "B1");
+				block.checks = { switch: { print: levels.print(checked, block, "switch"), passed: true } };
+				const states = () => {
+					const told = [];
+					for (const one of [block, blocks.of(checked, plain), blocks.of(checked, own)]) told.push(levels.state(checked, one, "switch").state);
+					return told.join(", ");
+				};
+				checks.push(same("Checks of the holder, a full adder, and that of the one that gives values", states(), "passed, passed, passed"));
+				blocks.settle(checked);
+				checks.push(same("The same once the values are in their places", states(), "passed, passed, old"));
+
+				// Timing tables: a gate that is another one with a resistor of its own, and has tables as that one's are.
+				const tables = lookup("GateBlocks");
+				const timed = circuit.empty();
+				const nor = blocks.import(timed, "library:rtl_nor");
+				blocks.bind(timed.blocks);
+				define(timed, "B1", "Holder", (sheet) => {
+					for (const [index, { name, direction }] of blocks.pins(blocks.find(timed, "rtl_nor")).entries()) port(sheet, name, direction, 40, 10 * index);
+					add(sheet, nor, 0, 0, 0, { overrides: { "R1.resistance": 1000 } });
+				});
+				const around = blocks.find(timed, "B1");
+				around.timing = Object.assign(copy(blocks.find(timed, "rtl_nor").timing), { print: tables.print(timed, around) });
+				add(timed, "block:B1", 0, 0);
+				blocks.settle(timed);
+				checks.push(same("Its tables are still of its circuit", around.timing.print === tables.print(timed, around), true), same("And that has its value", circuit.part({ parts: blocks.at(timed, "X1.X1").parts }, "R1").values.resistance, 1000));
 				blocks.bind([]);
 				return checks;
 			}
@@ -823,14 +1121,15 @@ function tests(lookup) {
 			id: "blocks_files",
 			group: "Blocks",
 			title: "Files with blocks",
-			about: "A circuit with blocks inside blocks comes back from its file as it was written. What a file gives wrongly is repaired and said: a block that holds itself, by way of another too, loses the instance; an instance of a block that is not there is left out; two blocks with one id are told apart; a port on the circuit itself and a part on a breadboard inside a block are put right. A file from before version 7 opens with no blocks.",
+			about: "A circuit with blocks inside blocks comes back from its file as it was written, once the values that instances give are in their places. What a file gives wrongly is repaired and said: a block that holds itself, by way of another too, loses the instance; an instance of a block that is not there is left out; two blocks with one id are told apart; a port on the circuit itself and a part on a breadboard inside a block are put right. A file from before version 7 opens with no blocks.",
 			run: () => {
 				const checks = [];
-				for (const [label, project] of [["Nested low-passes", nested()], ["CMOS inverters", gates()], ["Op-amps and potentiometers", chips()]]) {
-					const text = JSON.stringify(project);
-					const again = circuit.read(JSON.parse(text));
-					checks.push(same(label + ": repairs", again.notes.join(' ') || "none", "none"));
-					checks.push(same(label + ": the same file", JSON.stringify(again.document) === text, true));
+				for (const [label, project, giving] of [["Nested low-passes", nested(), true], ["CMOS inverters", gates(), false], ["Op-amps and potentiometers", chips(), true]]) {
+					const read = circuit.read(copy(project));
+					// The values that instances give are in their places from then on (blocks_settle).
+					const text = JSON.stringify(giving ? read.document : project);
+					checks.push(same(label + ": repairs", read.notes.join(' ') || "none", "none"));
+					checks.push(same(label + ": the same file", JSON.stringify(circuit.read(JSON.parse(text)).document) === text, true));
 				}
 				const loop = nested();
 				blocks.find(loop, "B1").parts.push(Object.assign(parts.create("resistor", 100, 100, []), { id: "X1", type: "block:B2", values: {} }));
@@ -851,9 +1150,25 @@ function tests(lookup) {
 				second.name = "Another";
 				twice.blocks.push(second);
 				const told = circuit.read(copy(twice));
-				const ids = [];
-				for (const block of told.document.blocks) ids.push(block.id);
-				checks.push(same("Blocks with one id", new Set(ids).size, 3));
+				const ids = new Set();
+				const names = new Set();
+				for (const block of told.document.blocks) {
+					ids.add(block.id);
+					names.add(block.name);
+				}
+				checks.push(same("Blocks with one id, each with its own", ids.size, told.document.blocks.length), same("Their names", Array.from(names).sort().join(", "), "Another, Low-pass, Two low-passes"));
+				// A name that two blocks have means one where they are exactly the same.
+				for (const [label, resistance, wanted] of [["are the same", 1000, "R1=1000"], ["differ", 2000, "none"]]) {
+					const named = circuit.empty();
+					for (const [index, value] of [1000, resistance].entries())
+						define(named, 'B' + (index + 1), "Divider", (sheet) => {
+							add(sheet, "resistor", 0, 0, 0, { values: { resistance: value } });
+						});
+					add(named, "block:B1", 0, 0).type = "Divider";
+					const list = [];
+					for (const { id, values } of circuit.read(copy(named)).document.parts.length ? blocks.parts_at(circuit.read(copy(named)).document, "X1") : []) list.push(id + '=' + values.resistance);
+					checks.push(same("An instance of Divider, where two blocks of that name " + label, list.join() || "none", wanted));
+				}
 				// A chip has its times by its pins, which are known once its own block is read, so the block that holds it may stand first in the file.
 				const chip = circuit.empty();
 				const gate = blocks.import(chip, "library:74ls00");
@@ -882,7 +1197,7 @@ function tests(lookup) {
 			id: "blocks_copy",
 			group: "Blocks",
 			title: "A copied block carries its definition along",
-			about: "X1 of the nested low-passes, copied as text and pasted into an empty project: both definitions come along, and it is simulated as in the first. Pasted again, it uses the definitions that are there. Into a project where another block has the id B1, that one stays and the new one gets an id of its own, in the blocks that hold it too. Into the sheet of its own block it is refused. A block of the tool's library becomes a definition of the project once, however often it is placed.",
+			about: "X1 of the nested low-passes, copied as text and pasted into an empty project: both definitions come along, and it is simulated as in the first. Pasted again, it uses the definitions that are there. Into a project where another block has the id B1, that one stays and the new one gets an id of its own, in the blocks that hold it too. Into the very block that it is a copy of it goes as well, as that was then, and what is changed in there afterwards changes nothing in the copy that is at hand for the next paste. A block of the tool's library becomes a definition of the project once, however often it is placed.",
 			run: () => {
 				const checks = [];
 				const source = nested();
@@ -890,7 +1205,6 @@ function tests(lookup) {
 				const into = (project) => {
 					const fragment = clipboard.read(taken).fragment;
 					const adopted = clipboard.adopt(project, fragment);
-					if (adopted.problem) return adopted;
 					project.blocks = adopted.blocks;
 					clipboard.place(project, adopted.fragment, [0, 40 * project.parts.length]);
 					blocks.bind(project.blocks);
@@ -903,9 +1217,9 @@ function tests(lookup) {
 				};
 				const empty = circuit.empty();
 				into(empty);
-				checks.push(same("Definitions in an empty project", names(empty), "B1 Low-pass, B2 Two low-passes"));
+				checks.push(same("Definitions in an empty project", names(empty), "B1 Low-pass, B3 Low-pass, B2 Two low-passes"));
 				into(empty);
-				checks.push(same("After a second paste", names(empty) + "; " + empty.parts.length + " instances", "B1 Low-pass, B2 Two low-passes; 2 instances"));
+				checks.push(same("After a second paste", names(empty) + "; " + empty.parts.length + " instances", "B1 Low-pass, B3 Low-pass, B2 Two low-passes; 2 instances"));
 				const other = circuit.empty();
 				define(other, "B1", "Divider", (sheet) => {
 					port(sheet, "IN", "input", 0, 0);
@@ -913,16 +1227,39 @@ function tests(lookup) {
 					port(sheet, "OUT", "output", 4, 0);
 				});
 				into(other);
-				checks.push(same("Where another block has the id B1", names(other), "B1 Divider, B1_2 Low-pass, B2 Two low-passes"));
+				checks.push(same("Where another block has the id B1", names(other), "B1 Divider, B1_2 Low-pass, B3 Low-pass, B2 Two low-passes"));
 				const compiled = circuit.compile(circuit.read(copy(other)).document);
 				const values = [];
 				for (const part of compiled.whole.parts)
 					if (part.type === "resistor") values.push(part.id + '=' + part.values.resistance);
 				checks.push(same("Its resistors", values.join(' '), "X1.X1.R1=1000 X1.X2.R1=1000"));
 				checks.push(same("The project it came from", names(source), "B1 Low-pass, B2 Two low-passes"));
-				blocks.bind(source.blocks);
-				const inside = clipboard.adopt(blocks.sheet(source, "X1"), clipboard.read(taken).fragment);
-				checks.push(says("Into its own block", inside.problem || "taken", "cannot contain itself"));
+				// As it is once it was read, X1's block is the one that the copy is of.
+				const home = circuit.read(copy(source)).document;
+				const drawn = (path) => {
+					const list = [];
+					for (const part of blocks.parts_at(home, path)) list.push(part.id + ' ' + part.x + ' ' + part.y + (blocks.is(part) ? ' ' + blocks.of(home, part).name : ''));
+					return list.join(", ");
+				};
+				const before = drawn("X1");
+				const sheet = blocks.sheet(home, "X1");
+				const inside = clipboard.adopt(sheet, clipboard.read(taken).fragment);
+				checks.push(same("Blocks that come with it into where it is from", inside.blocks.length - home.blocks.length, 0));
+				home.blocks = inside.blocks;
+				blocks.own(home, "X1", inside.fragment.parts);
+				const { ids: [pasted], copy: held } = clipboard.place(sheet, inside.fragment, [0, 60]);
+				blocks.refresh(home);
+				checks.push(same("Into the block that it is a copy of", pasted, "X3"), same("What is in it there", drawn("X1.X3") === before, true), same("And in X1 now", drawn("X1") === before + ", X3 10 60 Two low-passes", true), same("In X2", drawn("X2") === before, true));
+				checks.push(same("The parts that are simulated: five in each of the three, and two outside", circuit.compile(home).whole.parts.length, 3 * 5 + 2));
+				const kept = JSON.stringify(held);
+				blocks.own(home, "X1.X3.X1");
+				circuit.part({ parts: blocks.parts_at(home, "X1.X3.X1") }, "R1").values.resistance = 1;
+				const needed = [];
+				for (const { type } of held.parts)
+					for (const { id, name } of held.blocks)
+						if (type === blocks.type_of(id)) needed.push(name);
+				checks.push(same("The copy at hand, after an edit in what was pasted", JSON.stringify(held) === kept, true), same("The block that it needs is in it", needed.join(), "Two low-passes"));
+				blocks.bind([]);
 				return checks;
 			}
 		},

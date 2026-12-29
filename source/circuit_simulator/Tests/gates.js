@@ -214,6 +214,13 @@ function tests(lookup) {
 					const { result } = measure(circuit.empty(), instance);
 					checks.push(near("RTL NOR, " + label + ": power at rest, output low", result.levels.p_low, 3.6 * (3.6 - result.levels.v_min) / resistance, 1e-9, "watt"));
 				}
+				// One that something is changed in is a block of another id (Blocks.own), and is made for the same supply.
+				const changed = circuit.empty();
+				const nor = blocks.import(changed, "library:rtl_nor");
+				blocks.bind(changed.blocks);
+				changed.parts.push(parts.create(nor, 0, 0, []));
+				blocks.own(changed, "X1");
+				checks.push(same("RTL NOR, one that is an instance's own: another id, and its supply", (changed.parts[0].type !== nor) + ", " + gates.setup(changed.blocks, blocks.at(changed, "X1")).supply, "true, 3.6"));
 				return checks;
 			})
 		},

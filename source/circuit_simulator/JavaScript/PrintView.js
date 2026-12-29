@@ -80,27 +80,20 @@ class PrintView {
 	}
 
 	/*
-		What is inside the circuit's blocks, at any depth, but not in its chips, a sheet for each that can go on paper: [{ block, parts, own, ids }]. parts: as they are there. ids: the paths of the instances whose sheet is so. A definition with
-		instances that give parts in it values of their own (Blocks.override) comes once for each set of such values; own: whether it has any.
+		What is inside the circuit's blocks, at any depth, but not in its chips, a sheet for each that can go on paper: [{ block, ids }]. ids: the paths of the instances whose sheet looks exactly like this one's (#look), as that goes on paper once.
 	*/
 	static insides() {
+		const project = this.#page.project();
+		const looks = new Map();
 		const sheets = new Map();
-		for (const { id, part, values, block, opened } of Blocks.inside(this.#page.project(), (definition) => Boolean(definition.package))) {
-			const around = sheets.get(id.slice(0, Math.max(0, id.length - part.id.length - 1)));
-			if (around) {
-				const own = values !== part.values && JSON.stringify(values) !== JSON.stringify(part.values);
-				around.parts.push(own ? Object.assign({}, part, { values: values }) : part);
-				if (own) around.own.push([part.id, values]);
-			}
-			if (opened) sheets.set(id, { block: block, parts: [], own: [] });
+		for (const { id, block, opened } of Blocks.inside(project, (definition) => Boolean(definition.package))) {
+			if (!opened) continue;
+			if (!looks.has(block)) looks.set(block, this.#look(project, block));
+			const look = looks.get(block);
+			if (!sheets.has(look)) sheets.set(look, { block: block, ids: [] });
+			sheets.get(look).ids.push(id);
 		}
-		const kinds = new Map();
-		for (const [id, { block, parts, own }] of sheets) {
-			const key = JSON.stringify([block.id, own]);
-			if (!kinds.has(key)) kinds.set(key, { block: block, parts: parts, own: own.length > 0, ids: [] });
-			kinds.get(key).ids.push(id);
-		}
-		return Array.from(kinds.values());
+		return Array.from(sheets.values());
 	}
 
 	/*
@@ -124,10 +117,7 @@ class PrintView {
 		if (choice.schematic) add("schematic", "Schematic", picture_scene("schematic", readings));
 		if (choice.breadboard && Breadboard.in_use(project())) add("breadboard", "Breadboard", picture_scene("breadboard", readings));
 		if (choice.blocks)
-			for (const { block, parts, own, ids } of this.insides()) {
-				const values = own ? " with values of " + (ids.length === 1 ? "its" : "their") + " own" : '';
-				add("schematic", block.name + values + ": " + PartsList.names(ids, 12), block_scene(block, parts));
-			}
+			for (const { block, ids } of this.insides()) add("schematic", block.name + ": " + PartsList.names(ids, 12), block_scene(block));
 		return { width: width, height: height, figures: figures, lists: choice.parts ? PartsList.of(project()) : null, share: share, letters: letters };
 	}
 
@@ -217,6 +207,19 @@ class PrintView {
 
 
 	/////////// Helpers
+
+	// What a block's sheet looks like, as text. An instance on it has the name and the pins of its block in place of that, as what is further in is on another sheet, and what a part runs from and what is in its memory cannot be seen.
+	static #look(project, { name, parts, wires, notes }) {
+		const drawn = [];
+		for (const part of parts) {
+			const shown = Object.assign({}, part);
+			for (const key of ["level", "contents"]) delete shown[key];
+			const block = Blocks.of(project, part);
+			if (block) shown.type = [block.name, Blocks.pins(block)];
+			drawn.push(shown);
+		}
+		return JSON.stringify([name, drawn, wires, notes]);
+	}
 
 	static #paper_size({ paper, wide }) {
 		for (const [id, , width, height] of this.papers)

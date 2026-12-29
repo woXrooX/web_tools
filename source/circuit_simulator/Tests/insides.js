@@ -6,7 +6,8 @@
 	- The pins fall on grid points of the inside. A link goes from the end of a pin's lead to the port that is that pin, over nothing that is drawn there, and beside the other links.
 	- The fit follows an edit of the block.
 	- The board draws an inside in its room and nowhere else, fainter the smaller it is and not at all once it is out of sight, and the same whether it begins with the circuit or with the block that all of the view is in.
-	- A small one has no letters, dots or notes, the one in use has an outline, and what is selected in it is lit in the other copies of its block.
+	- A small one has no letters, dots or notes, and the one in use has an outline.
+	- The outline of a block that is being placed, one of the library whose own blocks the circuit has not got yet among them, has nothing in it.
 	How it looks, and how it is worked on, was tried in a browser (protocol: MANUAL TESTS).
 */
 const path = require("node:path");
@@ -171,7 +172,7 @@ function tests(lookup) {
 			voltage_scale: null, still: true, junctions: circuit.junctions(document, compiled), missing: null, idle: Boolean(compiled.idle), insides: []
 		};
 		if (path) Object.assign(scene, { far: path !== used && view.zoom < board.clear, kept: {} });
-		if (place) Object.assign(scene, { used: path === used, held: path === used || view.zoom >= insides.hold(place, size.width, size.height), twins: null });
+		if (place) Object.assign(scene, { used: path === used, held: path === used || view.zoom >= insides.hold(place, size.width, size.height) });
 		for (const { part, place: inside, view: inner } of depth.insides(document.parts, view, size)) scene.insides.push({ part: part, place: inside, scene: scene_of({ project: project, whole: whole }, blocks.full(path, part.id), inner, size, used, inside) });
 		return scene;
 	};
@@ -358,11 +359,12 @@ function tests(lookup) {
 				check("Pins with one, of parts that stand as they are placed", linked_upright > 0.75 * pins, linked_upright + " of " + pins, "more than three quarters")
 			];
 		}),
-		test("insides_follow", "The fit follows an edit", "A resistor is put far to the right of what is in a stage of three. The box of the block stays, so all that is in it gets smaller, and all of it is in the room still, with the pins on its grid points. Until App says that something changed, it stands as it did. A block whose inside was emptied has room for a small drawing.", () => {
+		test("insides_follow", "The fit follows an edit", "A resistor is put far to the right of what is in a stage of three. The box of the block stays, so all that is in it gets smaller, and all of it is in the room still, with the pins on its grid points. Until App says that something changed, it stands as it did, though the edit gave the stage its block for itself. The stage beside it stays as it is. A block whose inside was emptied has room for a small drawing.", () => {
 			const { project } = opened("blocks");
-			const stage = project.blocks[1];
 			const part = circuit.part(project, "X1");
 			const before = insides.of(part);
+			blocks.own(project, "X1");
+			const stage = blocks.at(project, "X1");
 			stage.parts.push(parts.create("resistor", 80, 6, stage.parts));
 			const during = insides.of(part);
 			insides.forget();
@@ -374,7 +376,7 @@ function tests(lookup) {
 					if (Math.abs(value - Math.round(value)) > 1e-9) on_grid = false;
 			const checks = [
 				same("Squares in one of the board, before", 1 / before.scale, 6.5), same("While it is not told", 1 / during.scale, 6.5), check("Afterwards", 1 / after.scale > 13, 1 / after.scale, "more than twice as many"), same("In its room", holds(after.area, insides.content(stage), 2.5), true),
-				same("Pins at its grid points", on_grid, true), same("The same in another one", other.scale, after.scale)
+				same("Pins at its grid points", on_grid, true), same("In the one beside it", 1 / other.scale, 6.5)
 			];
 			[stage.parts, stage.wires, stage.notes] = [[], [], []];
 			blocks.bind(project.blocks);
@@ -536,41 +538,54 @@ function tests(lookup) {
 			checks.push(same("The long one at 31 % and at 120 %", after.has(long) + ", " + close.has(long), "false, true"));
 			return checks;
 		}),
-		test("insides_in_use", "Which inside is in use, and what is selected there", "The first of three stages in use, its amplifier selected. The box of that stage has an outline in ink, and the other two one in the accent's wash, with a wash behind their amplifiers. Without a selection the others are as they were.", () => {
+		test("insides_in_use", "Which inside is in use", "The first of three stages in use, with its amplifier selected and without. The box of that stage has an outline in ink, and the others, which are the same block, have none. What is drawn in those is the same in both cases, dot for dot.", () => {
 			const checks = [];
 			const example = opened("blocks");
 			const size = { width: 1400, height: 700 };
 			const zoom = 2.2;
 			const view = { x: 700 - 24 * board.grid * zoom, y: 350 - 5 * board.grid * zoom, zoom: zoom };
-			const [ink, wash] = [color_of(tokens.ink, 1).join(), color_of(tokens.accent_wash, 1).join()];
+			const ink = color_of(tokens.ink, 1).join();
+			const drawn = new Map();
 			for (const selected of [true, false]) {
 				const scene = scene_of(example, '', view, size, "X1");
-				for (const { part, scene: inner } of scene.insides) {
+				for (const { part, scene: inner } of scene.insides)
 					if (part.id === "X1" && selected) inner.selection.add("U1");
-					if (part.id !== "X1" && selected) inner.twins = new Set(["U1"]);
-				}
 				const notes = notes_of(scene, view, size);
-				for (const { part, place, scene: inner } of scene.insides) {
+				for (const { part, place } of scene.insides) {
 					const room = on_canvas(view, place);
-					const own = insides.view(place, view);
-					const box = parts.bounds(circuit.part(inner.document, "U1"));
-					const square = board.grid * own.zoom;
-					const around = { left: own.x + box.left * square, top: own.y + box.top * square, right: own.x + box.right * square, bottom: own.y + box.bottom * square };
-					const outlines = [];
-					let lit = 0;
+					const inside = [];
+					let outlines = 0;
 					for (const note of notes) {
 						if (note.kind === "text" || note.ground) continue;
 						const stands = box_of(note.outline);
-						const color = note.paint.color.join();
-						if (note.kind === "stroke" && note.outline.length === 4 && holds(stands, room, -1) && holds(room, stands, -1) && (color === ink || color === wash)) outlines.push(color === ink ? "ink" : "wash");
-						if (note.kind === "fill" && color === wash && holds(stands, around, -1) && holds(room, stands)) lit++;
+						if (note.kind === "stroke" && note.outline.length === 4 && holds(stands, room, -1) && holds(room, stands, -1) && note.paint.color.join() === ink) outlines++;
+						if (holds(room, stands)) inside.push(note);
 					}
-					const first = part.id === "X1";
-					const name = part.id + (selected ? ", with the amplifier of X1 selected" : ", with nothing selected");
-					checks.push(same(name + ", around it", outlines.join(' ') || "nothing", first ? "ink" : selected ? "wash" : "nothing"), same(name + ", lit", lit, !first && selected ? 1 : 0));
+					const text = JSON.stringify(inside);
+					checks.push(same(part.id + (selected ? ", with the amplifier of X1 selected" : ", with nothing selected") + ": outlines around it", outlines, part.id === "X1" ? 1 : 0));
+					if (selected) drawn.set(part.id, text);
+					else checks.push(same("What is drawn in " + part.id + " is the same in both cases", drawn.get(part.id) === text, part.id !== "X1"));
 				}
 			}
 			return checks;
+		}),
+		test("insides_outline", "A block that is being placed", "The outline of each block of the library on an empty circuit, which has none of the blocks in it yet, at 100 % and at 600 %, where the inside of a placed one is in sight. The outline has nothing in it, so its name stays in its middle, and beside it is only what it will be called, X1.", () => {
+			const size = { width: 1400, height: 900 };
+			const project = circuit.empty();
+			const wrong = [];
+			let count = 0;
+			for (const type of blocks.library_types())
+				for (const zoom of [1, 6]) {
+					const view = { x: size.width / 2, y: size.height / 2, zoom: zoom };
+					const scene = scene_of({ project: project, whole: circuit.compile(project) }, '', view, size, '');
+					scene.preview.ghost = parts.create(type, 0, 0, []);
+					const captions = [];
+					for (const { kind, text } of notes_of(scene, view, size))
+						if (kind === "text" && text.includes("X1")) captions.push(text);
+					count++;
+					if (captions.join() !== "X1") wrong.push(blocks.library(type).name + " at " + zoom * 100 + " %: " + captions.join(", "));
+				}
+			return [check("Outlines drawn", count > 150, count, "over 150"), same("Those with another caption", listed(wrong), "none")];
 		}),
 		test("insides_same", "The same from the circuit as from the block that all of the view is in", "Deep in a block nothing of the circuit around it can be seen, so the board draws from that block on. Where it changes over nothing on the canvas may: each line, dot and letter is as wide and as strong and at the same place as when the drawing begins with the circuit. In a stage, in a full adder of an adder, in the transistors of a gate in that and in those of a flip-flop.", () => {
 			const checks = [];

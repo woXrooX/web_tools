@@ -1269,7 +1269,7 @@ class BehaviorMachine {
 		for (let index = 0; index < this.#kept.length; index++) this.#kept[index] = { registers: this.#registers(), given: levels[this.#clock[index]] < 2 ? this.#edge(index, levels, [], true) : null };
 	}
 
-	// Its memories get other contents while it runs, those before being before: the words where the two differ, and what reads them is worked out again. Every other word keeps what it has.
+	// Its memories get other contents while it runs, those before being before: the words where the two differ. Every other word keeps what it has, and what reads them follows with reread.
 	refill(contents, before) {
 		for (const [index, { values, unknowns }] of this.#memories.entries()) {
 			const count = values.length;
@@ -1284,10 +1284,9 @@ class BehaviorMachine {
 				this.#note_written(index, word);
 			}
 		}
-		this.#hold();
 	}
 
-	// Single words get a value by hand while it runs, whatever is in them: [[a memory's name, address, value]], null for what the text starts them with; and what reads them is worked out again.
+	// Single words get a value by hand while it runs, whatever is in them: [[a memory's name, address, value]], null for what the text starts them with. What reads them follows with reread.
 	poke(words) {
 		for (const [name, word, value] of words) {
 			const index = this.place(name);
@@ -1298,6 +1297,10 @@ class BehaviorMachine {
 			this.#memories[index].unknowns[word] = given === null ? Behavior.mask(width) : 0;
 			this.#note_written(index, word);
 		}
+	}
+
+	// What reads its memories is worked out again, with the pins as they are.
+	reread() {
 		this.#hold();
 	}
 

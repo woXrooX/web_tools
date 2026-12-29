@@ -34,14 +34,20 @@
 	the netlist is the one of the same circuit drawn flat, element for element and node for node (Tests/blocks.js compares
 	every number). A part in it is named by its path: R2 inside X1 is X1.R2, and inside X2 inside that, X1.X2.R2.
 
+	Each instance's own. To whoever uses the tool a block on the board is one thing of its own, as a chip is: what is changed in it changes in no other,
+	and a copy of it is as it was when it was copied, and on its own from then on. Instances that are exactly the same share one definition, so that each kind of chip
+	is in a file once, however many there are of it. So an edit of what is in an instance comes after own, which gives that instance the
+	definition for itself, and every one around it in the same way; the others keep one as it was. Several definitions may have one name, and even be exactly the same again: kinds
+	says which are.
+
 	Overrides. An instance may give values of the parts inside it its own: overrides, { "R1.resistance": 2200 }, with a
-	path for a part further in, "X2.R1.resistance". What an instance says wins over what the instances inside it say.
+	path for a part further in, "X2.R1.resistance". What an instance says wins over what the instances inside it say. A file has them, a script and a sweep; in a circuit that
+	has been read a value is where its part is (settle).
 	So it is with contents, what an instance's memories hold when the power comes on, and memories, the ones inside that make up one of a
-	definition's own (roadmap step 7.3; Memories.js).
+	definition's own (roadmap step 7.3; Memories.js): these stay with the instance.
 
 	The sheet in use, or the open sheet, as it is called elsewhere. The editor works on one sheet at a time: the top circuit, or a
-	definition reached through the instances named by a path (sheet), whose lists it changes in place. So an edit inside X1 changes
-	every instance of its block, while the readings are those of X1; separate gives one instance a block of its own. No sheet has to be
+	definition reached through the instances named by a path (sheet), whose lists it changes in place. No sheet has to be
 	opened: all of them are on the board, each in the box of its instance (Insides.js), and the one that is worked on comes into use by
 	itself (Depth.js, App.js). A gate has a sheet too, its cell of transistors (GateCells.js, roadmap step 7.6): a path can end at one, and
 	what is on that sheet is only there to be seen (fixed).
@@ -68,16 +74,19 @@ class Blocks {
 	static #number_size = 7;
 	static #advance = 0.58;
 
-	// What a definition has that is measured of the circuit in it, or tests it: no part of what the block is (#merged).
-	static #measured = ["timing", "checks", "vectors"];
+	// What a definition has that is measured of the circuit in it: no part of what the block is (#content).
+	static #measured = ["timing", "checks"];
 
 	// The sides that directions put a pin on (see the header).
 	static #sides = { input: "left", output: "right", both: "right", power: "top", ground: "bottom" };
 
-	// The types bind has put in Parts.types for the open project, in its order, the definitions it was given, and the types of the library.
+	// The types bind has put in Parts.types for the open project, in its order, the definitions it was given, how often it was called, and the types of the library.
 	static #bound = [];
 	static #definitions = [];
+	static #bindings = 0;
 	static #library = [];
+	// The words that the picker finds the library's blocks by, by their names.
+	static #words = new Map();
 
 
 	/////////// APIs
@@ -140,6 +149,7 @@ class Blocks {
 			delete Packages.types[type];
 		}
 		this.#definitions = blocks || [];
+		this.#bindings++;
 		for (const block of this.#definitions) {
 			const type = this.type_of(block.id);
 			this.#register(type, block);
@@ -198,6 +208,7 @@ class Blocks {
 		Parts.types[type].category = block.category;
 		Parts.types[type].library = block.id;
 		this.#library.push(type);
+		this.#words.set(block.name, block.words || '');
 	}
 
 	// The definition in the tool's own library that a type of it names, or null.
@@ -239,18 +250,51 @@ class Blocks {
 		return this.#library.slice();
 	}
 
-	// Every block type the picker can place: the library's that the project has not got yet, then the project's own.
-	static listed() {
+	// Every block type the picker can place: the library's that the project has not got yet, then the project's own, one for each kind (kinds).
+	static listed(kinds = this.kinds(this.bound())) {
 		const types = [];
 		for (const type of this.#library)
 			if (!this.#bound.includes(this.type_of(Parts.types[type].library))) types.push(type);
-		return types.concat(this.#bound);
+		for (const [id, kind] of kinds)
+			if (id === kind) types.push(this.type_of(id));
+		return types;
+	}
+
+	/*
+		Which definitions are exactly the same (see the header): Map(the id of each -> the id of one that stands for all with its name and with what is in it). Those inside it count by the same rule, and
+		what was measured of it (timing tables, checks) does not.
+	*/
+	static kinds(project) {
+		const kinds = new Map();
+		const known = new Map();
+		const look = (block) => {
+			if (kinds.has(block.id)) return;
+			kinds.set(block.id, block.id);
+			for (const part of block.parts) {
+				const inner = this.of(project, part);
+				if (inner) look(inner);
+			}
+			const text = this.#content(block, kinds);
+			if (!known.has(text)) known.set(text, block.id);
+			kinds.set(block.id, known.get(text));
+		};
+		for (const block of project.blocks) look(block);
+		return kinds;
+	}
+
+	// The ids of the definitions that are exactly the same as one, its own with them (kinds).
+	static alike(project, id) {
+		const kinds = this.kinds(project);
+		const ids = [];
+		for (const [one, kind] of kinds)
+			if (kind === kinds.get(id)) ids.push(one);
+		return ids;
 	}
 
 	/*
 		The type to place for one of the library (see offer): that of a definition in the project, added when it is not there, with
-		those that it holds. One the project has changed since is another block: the library's comes in beside it, under an id of its
-		own. Any other type is returned as it is. The definitions must be bound again after it.
+		those that it holds. Where its id is another block's, as in a file from before an edit gave a block an id of its own, the library's comes in beside that, under
+		another id. Any other type is returned as it is. The definitions must be bound again after it.
 	*/
 	static import(project, type) {
 		const block = this.library(type);
@@ -287,20 +331,130 @@ class Blocks {
 	}
 
 	/*
-		Gives the instance that a path names a block of its own, a copy of its definition as it is, where there are others of that (copies): an edit of it then changes no other instance. A block around it that there are others of gets a copy
-		first, as this instance is in each of them. Every path stays what it was.
+		Gives the instance that a path names its definition for itself, before what is in it is edited (see the header), and in the same way every instance around it, as each of those can be one of several too. An
+		instance that has it for itself keeps it; but one of the tool's own library stays as it is under its id. The definition itself goes to the instance, so that whoever has a part or a list of it goes on with that,
+		and what the others get is a copy. coming: parts that the edit will put on a sheet, which stay what they are now, even inside a block that they are of. Every path stays what it was.
 	*/
-	static separate(project, path) {
-		for (const { path: around } of this.trail(project, path) || []) {
-			// The one before may have a copy by now, with this part in it.
-			const trail = this.trail(project, around);
-			const { part, block } = trail[trail.length - 1];
-			if (!this.is(part) || this.copies(project, block.id) < 2) continue;
-			const copy = Object.assign(JSON.parse(JSON.stringify(block)), { id: this.next_id(project), name: this.#next_copy(project, block.name) });
-			project.blocks.push(copy);
-			part.type = this.type_of(copy.id);
+	static own(project, path, coming = []) {
+		let changed = false;
+		for (const { part } of this.trail(project, path) || []) {
+			// The last one may be a gate, whose cell nobody edits.
+			if (!this.is(part)) break;
+			const block = this.of(project, part);
+			let others = this.count(project, block.id) - 1;
+			for (const { type } of coming)
+				if (type === part.type) others++;
+			if (!others && !this.library(this.library_prefix + block.id)) continue;
+			this.#take(project, block, [part], others > 0);
+			changed = true;
+		}
+		if (changed) this.bind(project.blocks);
+	}
+
+	/*
+		The same before an edit of parts at any depth in an instance, or in the whole circuit for the path '': the definitions that hold one of them, or another such definition, are for what is in there alone from now on, once each, so that instances
+		in there which are exactly the same stay so. parts: a Set of the parts, or a Map by them.
+	*/
+	static own_all(project, path, parts) {
+		this.own(project, path);
+		const inner = this.needed(project, this.parts_at(project, path));
+		const holding = new Set();
+		for (let found = true; found;) {
+			found = false;
+			for (const block of inner) {
+				if (holding.has(block)) continue;
+				for (const part of block.parts) {
+					if (!parts.has(part) && !holding.has(this.of(project, part))) continue;
+					holding.add(block);
+					found = true;
+					break;
+				}
+			}
+		}
+		const inside = new Set(inner).add(path ? this.at(project, path) : project);
+		// The copy that those elsewhere get holds others, which are elsewhere too by then.
+		for (let found = true; found;) {
+			found = false;
+			for (const block of holding) {
+				const type = this.type_of(block.id);
+				const own = [];
+				let others = 0;
+				for (const sheet of [project].concat(project.blocks))
+					for (const part of sheet.parts) {
+						if (part.type !== type) continue;
+						if (inside.has(sheet)) own.push(part);
+						else others++;
+					}
+				if (!others && !this.library(this.library_prefix + block.id)) continue;
+				this.#take(project, block, own, others > 0);
+				found = true;
+			}
 		}
 		this.bind(project.blocks);
+	}
+
+	/*
+		Takes out the definitions that these parts, which are gone, were the last instances of, at any depth, where the picker has another block of the same name: what an edit made one part's own goes with that part. The last one of a name stays, to be placed again. The definitions must be bound again after it.
+	*/
+	static drop_unused(project, parts) {
+		const left = this.needed(project, parts);
+		for (let found = true; found;) {
+			found = false;
+			for (const [index, block] of left.entries()) {
+				if (this.count(project, block.id)) continue;
+				let named = this.#words.has(block.name);
+				for (const other of project.blocks)
+					if (other !== block && other.name === block.name) named = true;
+				if (!named) continue;
+				project.blocks.splice(project.blocks.indexOf(block), 1);
+				left.splice(index, 1);
+				found = true;
+				break;
+			}
+		}
+	}
+
+	/*
+		Puts the values that instances give the parts inside them (see the header, overrides) where those parts are: such an instance gets a definition with its values in it, one with the others that give the same.
+		What the circuit does stays the same, and so does what was measured of it.
+	*/
+	static settle(project) {
+		const sheets = [project].concat(project.blocks);
+		let given = false;
+		for (const { parts } of sheets)
+			for (const { overrides } of parts)
+				if (overrides) given = true;
+		if (!given) return;
+		// Tables and checks say by a text which circuit they are of, and that is another one once a value has moved.
+		const measured = [];
+		for (const block of project.blocks) {
+			const checks = [];
+			for (const [key, check] of Object.entries(block.checks || {}))
+				if (Levels.print(project, block, key) === check.print) checks.push(key);
+			measured.push({ block: block, timed: Boolean(block.timing) && GateBlocks.print(project, block) === block.timing.print, checks: checks });
+		}
+		const made = new Map();
+		// A definition that is made here comes to the end of the list, and has its turn too.
+		for (const { parts } of sheets)
+			for (const part of parts) {
+				if (!part.overrides) continue;
+				const key = JSON.stringify([part.type, Object.entries(part.overrides).sort()]);
+				if (!made.has(key)) {
+					const own = JSON.parse(JSON.stringify(this.of(project, part)));
+					own.id = this.next_id(project);
+					for (const [name, value] of Object.entries(part.overrides)) this.#settle_value(own, name, value);
+					project.blocks.push(own);
+					sheets.push(own);
+					made.set(key, this.type_of(own.id));
+				}
+				part.type = made.get(key);
+				delete part.overrides;
+			}
+		this.bind(project.blocks);
+		for (const { block, timed, checks } of measured) {
+			if (timed) block.timing = Object.assign({}, block.timing, { print: GateBlocks.print(project, block) });
+			for (const key of checks) block.checks[key].print = Levels.print(project, block, key);
+		}
 	}
 
 	// Whether a definition is, or holds at any depth, another one: an instance of the first inside the second would never end.
@@ -314,24 +468,6 @@ class Blocks {
 			if (inner !== null && this.holds(project, inner, other, seen)) return true;
 		}
 		return false;
-	}
-
-	// How many times a definition is in the circuit: each instance as often as the block it is in. An edit to it changes all of them.
-	static copies(project, id, known = new Map()) {
-		if (known.has(id)) return known.get(id);
-		known.set(id, 0);
-		const type = this.type_of(id);
-		let total = 0;
-		for (const part of project.parts)
-			if (part.type === type) total++;
-		for (const block of project.blocks) {
-			let inside = 0;
-			for (const part of block.parts)
-				if (part.type === type) inside++;
-			if (inside) total += inside * this.copies(project, block.id, known);
-		}
-		known.set(id, total);
-		return total;
 	}
 
 	// How many instances of a definition there are, on the top circuit and inside the other definitions.
@@ -472,15 +608,23 @@ class Blocks {
 		project, which every function that takes a document reads as one. What is set on it goes to where it is: parts, wires,
 		notes and view to the definition, or to the project for the circuit itself; settings, sweep and blocks to the
 		project. probes are those on this sheet: a list set there takes their place among the project's, which keep their
-		order, and those new to it come last. A definition's sheet has no breadboard. project: the project; path: the path;
-		block: the definition's id, by which its lists are found each time, as undo puts others in their place; null for the
-		circuit itself; fixed: whether it is a gate's cell, whose lists are a copy that is no part of the project. null when the path names no instance.
+		order, and those new to it come last. A definition's sheet has no breadboard. project: the project; path: the path,
+		by which its lists are found again once the definitions are bound anew, as an edit gives the instance one of its own (own) and undo puts others in their
+		place; block: the definition's id, null for the circuit itself; fixed: whether it is a gate's cell, whose lists are a copy that is no part of the project. null when the path names no instance.
 	*/
 	static sheet(project, path) {
-		const definition = path ? this.at(project, path) : null;
+		let definition = path ? this.at(project, path) : null;
 		if (path && !definition) return null;
-		const id = definition ? definition.id : null;
 		const fixed = Boolean(definition) && !this.is(this.trail(project, path).pop().part);
+		let bindings = this.#bindings;
+		const own = () => {
+			if (!path) return project;
+			if (!fixed && bindings !== this.#bindings) {
+				bindings = this.#bindings;
+				definition = this.at(project, path);
+			}
+			return definition;
+		};
 		const sheet = path ? { boards: [], jumpers: [] } : {};
 		const share = (source, keys) => {
 			for (const key of keys)
@@ -489,7 +633,7 @@ class Blocks {
 				} });
 		};
 		share(() => project, ["format", "version", "settings", "sweep", "computer", "script", "lab", "blocks"]);
-		share(() => id === null ? project : fixed ? definition : this.find(project, id), ["parts", "wires", "notes"]);
+		share(own, ["parts", "wires", "notes"]);
 		if (!path) share(() => project, ["boards", "jumpers"]);
 		Object.defineProperty(sheet, "probes", { enumerable: true, get: () => {
 			const probes = [];
@@ -514,7 +658,7 @@ class Blocks {
 		} });
 		Object.defineProperty(sheet, "project", { value: project });
 		Object.defineProperty(sheet, "path", { value: path });
-		Object.defineProperty(sheet, "block", { value: id });
+		Object.defineProperty(sheet, "block", { get: () => path ? own().id : null });
 		Object.defineProperty(sheet, "fixed", { value: fixed });
 		return sheet;
 	}
@@ -576,7 +720,7 @@ class Blocks {
 		return id && Object.hasOwn(Parts.types, this.type_of(id)) ? this.type_of(id) : type;
 	}
 
-	// Why a type cannot go on a sheet, or null: a block inside itself would never end. document: the sheet (sheet).
+	// Why a type cannot go on the sheet of a definition, or null: a block inside itself would never end. document: the sheet (sheet). It is for a script, which draws on the definition itself; what the editor puts in a block goes into the definition of that instance alone (own).
 	static refusal(document, type) {
 		const id = this.id_of(type);
 		const open = document.block ? this.find(document.project, document.block) : null;
@@ -728,6 +872,10 @@ class Blocks {
 		for (const wired of [true, false]) {
 			const made = this.#made(project, sheet, taken, cuts, wired);
 			if (!made) continue;
+			// The sheet is its instance's alone from now on (own), which may take the id that the new block was to have.
+			this.own(project, path);
+			made.block.id = this.next_id(project);
+			made.part.type = this.type_of(made.block.id);
 			sheet.parts = made.parts;
 			sheet.wires = made.wires;
 			sheet.notes = made.notes;
@@ -743,16 +891,33 @@ class Blocks {
 
 	/////////// Helpers
 
-	// The name of a copy: its own with the next number that no block has, "Full adder 2".
-	static #next_copy(project, name) {
-		const [, first, number] = /^(.*?)(?: (\d+))?$/.exec(name);
-		const names = new Set();
-		for (const block of project.blocks) names.add(block.name);
-		for (let count = Number(number || 1) + 1; ; count++) {
-			const end = ' ' + count;
-			const copy = Array.from(first).slice(0, this.name_limit - end.length).join('') + end;
-			if (!names.has(copy)) return copy;
+	// Gives some of a definition's instances that for themselves, under a fresh id (own). others: whether there are more, which get a copy of it as it is, under the id that it had.
+	static #take(project, block, instances, others) {
+		const place = project.blocks.indexOf(block);
+		if (others) project.blocks[place] = JSON.parse(JSON.stringify(block));
+		else project.blocks.splice(place, 1);
+		block.id = this.next_id(project);
+		project.blocks.push(block);
+		for (const part of instances) part.type = this.type_of(block.id);
+	}
+
+	// Puts a value that an instance gives, by its key there, into its definition: at its part, or, for one further in, at the instance around that.
+	static #settle_value(block, key, value) {
+		let around = null;
+		for (const part of block.parts) {
+			if (!key.startsWith(part.id + '.')) continue;
+			const rest = key.slice(part.id.length + 1);
+			if (!this.is(part)) {
+				for (const field of Parts.types[part.type].values)
+					if (field.key === rest) {
+						part.values[rest] = value;
+						return;
+					}
+			}
+			else if (!around || part.id.length > around.id.length) around = part;
 		}
+		// What is given from outside wins over what the instance itself says.
+		if (around) around.overrides = Object.assign({}, around.overrides, { [key.slice(around.id.length + 1)]: value });
 	}
 
 	// A type that Parts.types and Packages.types have but do not list (see the header).
@@ -817,7 +982,8 @@ class Blocks {
 			label: block.name,
 			prefix: 'X',
 			category: "blocks",
-			words: "block subcircuit hierarchy module " + this.#words(block),
+			// A circuit keeps none of them (#plain), so one from the library is found by the library's as long as it has that name.
+			words: "block subcircuit hierarchy module " + (block.words || this.#words.get(block.name) || ''),
 			summary: block.about ? block.about.split('\n')[0] : "A block of this circuit.",
 			source: block.source || "The circuit inside it, each part by its own model: a block is simulated as the same parts drawn without it",
 			block: block.id,
@@ -845,12 +1011,6 @@ class Blocks {
 			symbol: () => this.#symbol(block, pins, size),
 			room: () => [1, 0, size.width - 1, size.height]
 		};
-	}
-
-	// The words that the picker finds a block by, besides its name. A circuit keeps none of them (#plain), so one that it has from the library is found by the library's, as long as it has that name.
-	static #words(block) {
-		const own = this.library(this.library_prefix + block.id);
-		return block.words || (own && own.name === block.name ? own.words : '') || '';
 	}
 
 	// What a block is, for the picker's details and its panel: its own words, then what is in it.
@@ -1112,16 +1272,20 @@ class Blocks {
 		return plain;
 	}
 
+	// What a definition is, as text: all that a project keeps of it but its id and what was measured of it. ids: Map(the id of one inside it -> the id to call that by).
+	static #content(block, ids) {
+		const plain = Object.assign(this.#plain(block), { parts: [] });
+		for (const part of block.parts) {
+			const id = this.id_of(part.type);
+			plain.parts.push(id === null ? part : Object.assign({}, part, { type: this.type_of(ids.get(id) || id) }));
+		}
+		for (const key of ["id"].concat(this.#measured)) delete plain[key];
+		return JSON.stringify(plain);
+	}
+
 	// Adds definitions to a project (see merge).
 	static #merged(project, blocks) {
 		const ids = new Map();
-		// What was measured of it, and what tests it, is no content.
-		const content = (block, renamed) => JSON.stringify(this.#plain(block), (key, value) => {
-			if (key === "id" && value === block.id) return null;
-			if (this.#measured.includes(key)) return undefined;
-			if (key === "type" && this.id_of(value) !== null && renamed) return this.type_of(renamed.get(this.id_of(value)) || this.id_of(value));
-			return value;
-		});
 		// Those that others need come first, so that what they are called is known.
 		const add = (block) => {
 			if (ids.has(block.id)) return;
@@ -1131,7 +1295,7 @@ class Blocks {
 				for (const other of inner === null ? [] : blocks)
 					if (other.id === inner) add(other);
 			}
-			const text = content(block, ids);
+			const text = this.#content(block, ids);
 			const there = this.find(project, block.id);
 			// The same block is there already: it only takes those along, where it has none.
 			const is_there = (other) => {
@@ -1139,10 +1303,10 @@ class Blocks {
 				for (const key of this.#measured)
 					if (block[key] && !other[key]) other[key] = JSON.parse(JSON.stringify(block[key]));
 			};
-			if (there && content(there, null) === text) return is_there(there);
+			if (there && this.#content(there, new Map()) === text) return is_there(there);
 			if (there) {
 				for (const other of project.blocks)
-					if (other.name === block.name && content(other, null) === text) return is_there(other);
+					if (other.name === block.name && this.#content(other, new Map()) === text) return is_there(other);
 			}
 			const copy = JSON.parse(JSON.stringify(this.#plain(block)));
 			let id = block.id;

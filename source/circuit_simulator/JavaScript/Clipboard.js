@@ -232,8 +232,7 @@ class Clipboard {
 	/*
 		What a paste of a fragment brings with it (roadmap step 6.1; Blocks.merge): { fragment, blocks }, the fragment with
 		its instances named as in this project, for landing and place, and the project's definitions with those that it
-		needs, which are the types there are from now on; or { problem } when the document is a sheet of one of those
-		blocks, which cannot contain itself. The project is left as it is.
+		needs, which are the types there are from now on. The project is left as it is, and no edit in it changes the fragment.
 	*/
 	static adopt(document, fragment) {
 		const project = Blocks.project_of(document);
@@ -247,13 +246,11 @@ class Clipboard {
 				parts.push(part);
 				continue;
 			}
-			const own = document.path ? Blocks.at(project, document.path) : null;
-			if (own && Blocks.holds(draft, ids.get(id), own.id)) return { problem: "Not pasted: it holds " + own.name + ", and this is inside " + own.name + ": a block cannot contain itself." };
 			parts.push(Object.assign({}, part, { type: Blocks.type_of(ids.get(id)) }));
 		}
 		const blocks = project.blocks.concat(draft.blocks.slice(project.blocks.length));
 		Blocks.bind(blocks);
-		return { fragment: Object.assign({}, fragment, { parts: parts, blocks: Blocks.needed({ blocks: blocks }, parts) }), blocks: blocks };
+		return { fragment: this.#copy_of(Object.assign({}, fragment, { parts: parts, blocks: Blocks.needed({ blocks: blocks }, parts) })), blocks: blocks };
 	}
 
 	/*
