@@ -365,6 +365,7 @@ class LabSheet {
 		// One that is not on the sheet yet has nothing at its pins.
 		if (!this.sheet.parts.includes(part)) {
 			Object.assign(part.values, own);
+			Parts.follow(part, new Set(Object.keys(own)));
 			return;
 		}
 		const crowded = Circuit.revalue(this.sheet, part, own);

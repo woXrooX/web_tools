@@ -203,7 +203,7 @@ class GateBlocks {
 				joined.push(nets.get(root));
 			}
 			// A port is a pin of the block, whatever it is called; a power symbol's name is its net.
-			const one = [inner ? this.print(project, inner, known) : part.type, part.type === "port" ? part.values.direction : part.values, part.type === "power" ? part.name : null, part.overrides || null, part.level || null, joined];
+			const one = [inner ? this.print(project, inner, known) : part.type, part.type === "port" ? part.values.direction : inner ? part.values : this.#counted(part), part.type === "power" ? part.name : null, part.overrides || null, part.level || null, joined];
 			if (part.contents) one.push(part.contents);
 			list.push(one);
 		}
@@ -366,6 +366,17 @@ class GateBlocks {
 
 
 	/////////// Helpers
+
+	// A part's values as print has them: one that follows another (Parts.js) only where it differs from that, so a text that was made before it was there still holds.
+	static #counted(part) {
+		let { values } = part;
+		for (const { key, follows } of Parts.types[part.type].values) {
+			if (!follows || values[key] !== values[follows]) continue;
+			if (values === part.values) values = Object.assign({}, values);
+			delete values[key];
+		}
+		return values;
+	}
 
 	static #listed(map, key) {
 		if (!map.has(key)) map.set(key, []);

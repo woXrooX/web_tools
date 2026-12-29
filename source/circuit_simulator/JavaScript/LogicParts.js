@@ -102,7 +102,7 @@ class LogicParts {
 			else delays[key] = Array.isArray(delay) ? { rise: delay, fall: delay } : delay;
 		}
 		const limits = {};
-		for (const [key, limit] of Object.entries(card.limits || {})) limits[key] = own ? [key === "removal" ? values.setup : values[key]] : limit;
+		for (const [key, limit] of Object.entries(card.limits || {})) limits[key] = own ? [values[key]] : limit;
 		return { points: own ? null : Models.logic.points, range: Models.logic.range, delays: delays, limits: limits, slope: own ? [card.transition.typical[1]] : card.transition[values.timing] };
 	}
 
@@ -504,9 +504,9 @@ class LogicParts {
 	// ---- value fields ----
 
 	/*
-		The fields of a part with times: storage, whether it has setup, hold and pulse limits.
+		The fields of a part with times: storage, whether it has setup, hold and pulse limits; controls, whether it may have set and reset, which have limits of their own.
 	*/
-	static #timing_fields(storage = false) {
+	static #timing_fields(storage = false, controls = false) {
 		const own = (values) => values.timing === "own";
 		const fields = [
 			{ key: "timing", label: "Timing", unit: "none", initial: "typical", dc: false, choices: [{ value: "typical", label: "Typical", aliases: "typ" }, { value: "maximum", label: "Slowest", aliases: "max maximum worst" }, { value: "own", label: "Its own", aliases: "custom" }], hint: "Typical: the datasheet's typical delays at 25 °C. Slowest: the longest it guarantees at 25 °C, for a circuit that must work with any chip. Its own: the delays you give, the same at every supply voltage." },
@@ -515,9 +515,16 @@ class LogicParts {
 		];
 		if (storage) {
 			fields.push(
-				{ key: "setup", label: "Setup time", unit: "second", initial: 0, min: 0, max: 1, dc: false, when: own, hint: "How long before the clock's edge the data must have been steady, and set and reset let go. Data that changes later gives X and a warning." },
+				{ key: "setup", label: "Setup time", unit: "second", initial: 0, min: 0, max: 1, dc: false, when: own, hint: "How long before the clock's edge the data must have been steady. Data that changes later gives X and a warning." },
 				{ key: "hold", label: "Hold time", unit: "second", initial: 0, min: 0, max: 1, dc: false, when: own, hint: "How long after the clock's edge the data must stay." },
-				{ key: "width", label: "Shortest pulse", unit: "second", initial: 0, min: 0, max: 1, dc: false, when: own, hint: "The shortest pulse of the clock, enable, set or reset that it takes. A shorter one gives X and a warning." }
+				{ key: "width", label: "Shortest pulse", unit: "second", initial: 0, min: 0, max: 1, dc: false, when: own, hint: "The shortest pulse of the clock or enable that it takes. A shorter one gives X and a warning." }
+			);
+		}
+		if (controls) {
+			const shown = (values) => own(values) && values.controls !== "none";
+			fields.push(
+				{ key: "removal", label: "Removal time", unit: "second", initial: 0, min: 0, max: 1, dc: false, when: shown, follows: "setup", aliases: "recovery_time", hint: "How long before the clock's edge set and reset must have been let go. Later gives X and a warning." },
+				{ key: "control_width", label: "Shortest set or reset", unit: "second", initial: 0, min: 0, max: 1, dc: false, when: shown, follows: "width", hint: "The shortest pulse of set or reset that it takes. A shorter one gives X and a warning." }
 			);
 		}
 		fields.push({ key: "pulses", label: "Short pulses", unit: "none", initial: "stopped", dc: false, choices: [{ value: "stopped", label: "Stopped", aliases: "inertial" }, { value: "passed", label: "Passed", aliases: "transport" }], hint: "Stopped: a pulse shorter than the delay does not get through, as in a real gate (inertial delay). Passed: every change comes out later, as down a wire (transport delay)." });
@@ -809,7 +816,7 @@ class LogicParts {
 				for (const name of ["S̅", "R̅"]) pins.push(shown.includes(name) ? nets[inputs + 2 + shown.indexOf(name)][0] : -1);
 				return [this.#element(part, kind, pins, [nets[inputs][0], nets[inputs + 1][0]], { initial: initial(part) })];
 			};
-			return Object.assign({ card: kind, source: this.#source(kind), values: [controls, start].concat(this.#timing_fields(true)), logic: { roles: roles, parts: parts } }, base, more);
+			return Object.assign({ card: kind, source: this.#source(kind), values: [controls, start].concat(this.#timing_fields(true, true)), logic: { roles: roles, parts: parts } }, base, more);
 		};
 		this.types.logic_d_flipflop = flipflop("flipflop_d", 1, Object.assign({
 			label: "D flip-flop",

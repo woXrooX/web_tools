@@ -243,13 +243,13 @@ class Chips {
 		{
 			id: "74ls107", name: "74LS107A", words: "74107 jk flip-flop dual negative edge clear",
 			about: "Two JK flip-flops, each with its own clock and clear.\nAt the falling edge of its clock a flip-flop keeps its Q (J and K low), sets it (J high), resets it (K high), or turns it over (both high). nCLR low resets it at once, whatever the clock does.",
-			source: "Motorola, SN74LS107A datasheet, as in “FAST and LS TTL Data”, 5th edition (1992): function table, pins, times at 15 pF, currents; Texas Instruments, SN74LS107A datasheet SDLS036: pins",
+			source: "Motorola, SN74LS107A datasheet, as in “FAST and LS TTL Data”, 5th edition (1992): function table, pins, times at 15 pF, currents; Texas Instruments, SN74LS107A datasheet SDLS036: pins, the time from the end of a clear to the clock's edge, all its other times the same",
 			pins: "1J 1nQ 1Q 1K 2Q 2nQ GND 2J 2CLK 2nCLR 2K 1CLK 1nCLR VCC", rows: 3,
 			left: "1J 1CLK 1K 1nCLR 2J 2CLK 2K 2nCLR", right: "1Q . 1nQ . 2Q . 2nQ",
 			draw: (pen) => {
 				for (const [index, y] of [2, 16].entries()) {
 					const number = index + 1;
-					const { q, nq } = pen.jk_flipflop(8, y, { rise: 15, fall: 15, setup: 20, width: 20 });
+					const { q, nq } = pen.jk_flipflop(8, y, { rise: 15, fall: 15, setup: 20, width: 20, removal: 25, control_width: 25 });
 					pen.input(number + 'J', 0, y, 8);
 					pen.input(number + "CLK", 0, y + 2, 8);
 					pen.input(number + 'K', 0, y + 4, 8);
@@ -288,6 +288,8 @@ class Chips {
 				delay 2CLK, 2nCLR to 2Q, 2nQ: tPLH 15 ns 20 ns, tPHL 15 ns 20 ns
 				setup 1J, 1K before falling 1CLK: 20 ns
 				setup 2J, 2K before falling 2CLK: 20 ns
+				removal 1nCLR high before falling 1CLK: 25 ns
+				removal 2nCLR high before falling 2CLK: 25 ns
 				width 1CLK, 2CLK high: 20 ns
 				width 1nCLR, 2nCLR low: 25 ns
 
@@ -608,7 +610,7 @@ class Chips {
 				for (let bit = 1; bit <= 8; bit++) {
 					const y = 10 * bit - 8;
 					pen.input(bit + 'D', 4, y, 16);
-					const { q } = pen.d_flipflop(16, y, "CLK", "nCLR", { rise: 17, fall: 18, setup: 20, hold: 5, width: 20 });
+					const { q } = pen.d_flipflop(16, y, "CLK", "nCLR", { rise: 17, fall: 18, setup: 20, hold: 5, width: 20, removal: 25, control_width: 20 });
 					pen.output(bit + 'Q', 30, y, q);
 				}
 				pen.input("CLK", 4, 82);
@@ -1087,7 +1089,7 @@ class Chips {
 			const loaded = pen.gate("and", 2, 30, y + 18, 4, 4);
 			pen.gather([kept, turned, loaded], 42, y + 10);
 			pen.wire(pen.gate("or", 3, 42, y + 10, 4, 4), [54, y + 10]);
-			const { q, nq } = pen.d_flipflop(54, y + 10, "CLK", "nCLR", { rise: 13, fall: 18, setup: 4, hold: 0, width: 25 });
+			const { q, nq } = pen.d_flipflop(54, y + 10, "CLK", "nCLR", { rise: 13, fall: 18, setup: 4, hold: 0, width: 25, removal: 25, control_width: 20 });
 			pen.output('Q' + letter, 76, y + 10, q);
 			pen.wire(nq, [66, nq[1]]);
 			pen.label("nQ" + letter, 63, nq[1], 1);
@@ -1107,7 +1109,7 @@ class Chips {
 		pen.supply(88, 14);
 	}
 
-	// Four slices of a register: a bit's flip-flop gets what it has or, while both data enables are low, the bus's bit, and a buffer shows it.
+	// Four slices of a register: a bit's flip-flop gets what it has or, while both data enables are low, the bus's bit, and a buffer shows it. The clear's end comes to it at once, as the clock's edge does, so that it needs between the two what the datasheet asks for.
 	static #draw_173(pen) {
 		for (let bit = 1; bit <= 4; bit++) {
 			const y = 16 * bit - 12;
@@ -1117,7 +1119,7 @@ class Chips {
 			pen.label("load", 24, y + 7);
 			pen.gather([pen.gate("and", 2, 24, y, 4, 4), pen.gate("and", 2, 24, y + 6, 4, 4)], 34, y + 3);
 			pen.wire(pen.gate("or", 2, 34, y + 3, 4, 4), [48, y + 3]);
-			const { q } = pen.d_flipflop(48, y + 3, "CLK", "nCLR", { rise: 9, fall: 12, setup: 9, hold: 0, width: 25 });
+			const { q } = pen.d_flipflop(48, y + 3, "CLK", "nCLR", { rise: 9, fall: 12, setup: 9, hold: 0, width: 25, removal: 10, control_width: 21 });
 			pen.wire(q, [60, y + 3]);
 			pen.label('Q' + bit, 57, y + 3, 1);
 			pen.output(bit + 'Q', 72, y + 3, pen.tristate(60, y + 3, "enable", 8, 10));
@@ -1131,7 +1133,7 @@ class Chips {
 		pen.input('N', 0, 81, 4);
 		pen.label("enable", ...pen.gate("nor", 2, 4, 80, 7, 3), 0);
 		pen.input("CLR", 0, 87, 4);
-		pen.label("nCLR", ...pen.not(4, 87, 4, 4), 0);
+		pen.label("nCLR", ...pen.not(4, 87, 0, 4), 0);
 		pen.input("CLK", 0, 91);
 		pen.supply(84, 7);
 	}
@@ -1238,9 +1240,9 @@ class Chips {
 
 	/*
 		Eight stages of a shift register, and beside each the flip-flop that shows it and its buffer. How long they take, in ns: shift and show, the flip-flops of the two registers; drive and last, the buffers of QA to QH and of QH'; enable, the inverter
-		behind nG, to 1 and to 0. buffers: { serial, shift, clear, show }, those that some chips have at these inputs, or null.
+		behind nG, to 1 and to 0. buffers: { serial, shift, clear, show }, those that some chips have at these inputs, all but the first [to 1, to 0], or null.
 	*/
-	static #draw_595(pen, { buffers, shift, show, drive, last, enable } = { buffers: null, shift: { rise: 8, fall: 8, setup: 20, hold: 5, width: 16 }, show: { rise: 12, fall: 12, setup: 12, hold: 0, width: 16 }, drive: 9, last: 6, enable: [6, 6] }) {
+	static #draw_595(pen, { buffers, shift, show, drive, last, enable } = { buffers: null, shift: { rise: 8, fall: 8, setup: 20, hold: 5, width: 16, removal: 10, control_width: 16 }, show: { rise: 12, fall: 12, setup: 12, hold: 0, width: 16 }, drive: 9, last: 6, enable: [6, 6] }) {
 		const letters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
 		const [shifts, clears, shows] = buffers ? ["shift", "nclear", "show"] : ["SCK", "nSCLR", "RCK"];
 		pen.input("SER", 0, 2, buffers ? 4 : 16);
@@ -1260,7 +1262,7 @@ class Chips {
 		for (const [index, [name, inner, key]] of shared.entries()) {
 			const y = 100 + (buffers ? 6 : 4) * index;
 			pen.input(name, 0, y, buffers ? 6 : null);
-			if (buffers) pen.label(inner, ...pen.buffer(6, y, buffers[key], buffers[key]), 0);
+			if (buffers) pen.label(inner, ...pen.buffer(6, y, ...buffers[key]), 0);
 		}
 		const y = buffers ? 118 : 112;
 		pen.input("nG", 0, y, 6);

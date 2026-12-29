@@ -1269,8 +1269,8 @@ class Models {
 		by what the output follows: data; enable and disable, a tri-state buffer's; clock, a latch's enable or a
 		flip-flop's clock; control, its set and reset. Where rising and falling outputs differ, { rise, fall }, and
 		where the inverted output does, a list of its own, named with _not. transition: how long an output's edge takes,
-		10 % to 90 %. limits: what an input must keep to, always the guaranteed least: setup, hold, width (a pulse), and
-		removal, from set or reset let go to the clock's edge.
+		10 % to 90 %. limits: what an input must keep to, always the guaranteed least: setup, hold, width (a pulse of the clock or enable),
+		removal, from set or reset let go to the clock's edge, and control_width, a pulse of these.
 		levels: what an input takes for 0 and 1, and an output's voltage at a current (roadmap step 6.5).
 	*/
 	static logic = {
@@ -1457,7 +1457,7 @@ class Models {
 				typical: { clock: [34e-9, 12e-9, 10e-9], control: [66e-9, 20e-9, 16e-9] },
 				maximum: { clock: [110e-9, 22e-9, 19e-9], control: [150e-9, 30e-9, 26e-9] },
 				transition: { typical: [25e-9, 7e-9, 6e-9], maximum: [75e-9, 15e-9, 13e-9] },
-				limits: { setup: [80e-9, 16e-9, 14e-9], hold: [0, 0, 0], width: [80e-9, 16e-9, 14e-9], removal: [50e-9, 10e-9, 9e-9] }
+				limits: { setup: [80e-9, 16e-9, 14e-9], hold: [0, 0, 0], width: [80e-9, 16e-9, 14e-9], removal: [50e-9, 10e-9, 9e-9], control_width: [80e-9, 16e-9, 14e-9] }
 			},
 			flipflop_jk: {
 				name: "74HC112",
@@ -1465,7 +1465,7 @@ class Models {
 				typical: { clock: [55e-9, 20e-9, 16e-9], control: { rise: [50e-9, 18e-9, 14e-9], fall: [58e-9, 21e-9, 17e-9] }, control_not: { rise: [58e-9, 21e-9, 17e-9], fall: [50e-9, 18e-9, 14e-9] } },
 				maximum: { clock: [175e-9, 35e-9, 30e-9], control: { rise: [155e-9, 31e-9, 26e-9], fall: [180e-9, 36e-9, 31e-9] }, control_not: { rise: [180e-9, 36e-9, 31e-9], fall: [155e-9, 31e-9, 26e-9] } },
 				transition: { typical: [19e-9, 7e-9, 6e-9], maximum: [75e-9, 15e-9, 13e-9] },
-				limits: { setup: [80e-9, 16e-9, 14e-9], hold: [0, 0, 0], width: [80e-9, 16e-9, 14e-9], removal: [80e-9, 16e-9, 14e-9] }
+				limits: { setup: [80e-9, 16e-9, 14e-9], hold: [0, 0, 0], width: [80e-9, 16e-9, 14e-9], removal: [80e-9, 16e-9, 14e-9], control_width: [80e-9, 16e-9, 14e-9] }
 			}
 		},
 		// The chips whose gates have more than two inputs, [inputs, key of parts], by the kind of gate, from the fewest inputs.

@@ -81,7 +81,7 @@
 	Each but the last seven has timing: { points, range, delays, limits, slope }. points: the supply voltages its numbers are for, or
 	null when they hold at any; range: the least and most supply. delays: { data, enable, disable, clock, control },
 	each { rise, fall }, a list with one time in seconds for each point, and with _not after its name the one of a
-	complement where it differs; limits: { setup, hold, width, removal }, the same way; slope: how long its output's change
+	complement where it differs; limits: { setup, hold, width, removal, control_width }, the same way, the last two those of set and reset; slope: how long its output's change
 	takes, 10 % to 90 %, the same way, or none for 0. transport: true for transport delay. initial: what a latch or
 	flip-flop starts as, "U", "0" or "1". leads: for each output on a bridge { points, rise, fall }, else null.
 	Between two points a time is taken straight in 1/V, since a CMOS gate's delay goes about as 1/V.
@@ -1190,7 +1190,7 @@ class Logic {
 
 	/*
 		A part's times at its supply's voltage, in ticks: { data: [rise, fall], enable, disable, clock, control, setup, hold,
-		width, removal }, made again when the voltage or its card changed; its outputs' leads, [rise, fall] or null each, and
+		width, removal, control_width }, made again when the voltage or its card changed; its outputs' leads, [rise, fall] or null each, and
 		slope; and powered, whether the voltage is in its range.
 	*/
 	#timed(part) {
@@ -1754,8 +1754,8 @@ class Logic {
 		if (level !== 3) return false;
 		state.freed[control] = at;
 		const until = before < 2 ? state.gone[control] : at;
-		if (!(until - state.held[control] < times.width)) return false;
-		this.#warn(part, "width", part.inputs.length - 2 + control, until - state.held[control], times.width, before < 2 ? until : time);
+		if (!(until - state.held[control] < times.control_width)) return false;
+		this.#warn(part, "width", part.inputs.length - 2 + control, until - state.held[control], times.control_width, before < 2 ? until : time);
 		return true;
 	}
 

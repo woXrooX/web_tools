@@ -83,7 +83,7 @@ function tests(lookup) {
 	};
 	// The section Logic of the spec, where the values that several gate-level types share are.
 	const logic_section = (text) => text.slice(text.indexOf("\n## Logic\n"), text.indexOf("\n## Blocks\n"));
-	// A value's line in its type's section, read back: its range and default as the numbers JSON reads.
+	// A value's line in its type's section, read back: its range and default as the numbers JSON reads. One that follows another says so in place of a number.
 	const field_line = (text, field) => {
 		let line = null;
 		for (const other of text.split('\n')) {
@@ -92,8 +92,8 @@ function tests(lookup) {
 			break;
 		}
 		if (!line) return null;
-		const found = /, (\S+) to (\S+), default (\S+)\./.exec(line);
-		return found ? { line: line, min: Number(found[1]), max: Number(found[2]), initial: Number(found[3]) } : { line: line };
+		const found = /, (\S+) to (\S+), default (?:that of `(\S+)`|(\S+))\./.exec(line);
+		return found ? { line: line, min: Number(found[1]), max: Number(found[2]), follows: found[3], initial: found[3] ? field.initial : Number(found[4]) } : { line: line };
 	};
 
 	// Simulates a document: its compiled netlist, the engine at its operating point, and the probes' nodes.
@@ -267,7 +267,7 @@ function tests(lookup) {
 							if (!line || !field.choices.every((choice) => line.line.includes('`' + JSON.stringify(choice.value) + '`')) || !line.line.includes("default `" + JSON.stringify(field.initial) + '`')) problems.push(field.key);
 							continue;
 						}
-						if (!line || line.min !== field.min || line.max !== field.max || line.initial !== field.initial) problems.push(field.key);
+						if (!line || line.min !== field.min || line.max !== field.max || line.initial !== field.initial || line.follows !== field.follows) problems.push(field.key);
 						else if (field.unit !== "none" && !line.line.includes(units.name(field.unit) ? units.name(field.unit) + " (" + units.symbols[field.unit] + ')' : ": a number, ")) problems.push(field.key + " unit");
 					}
 					if (definition.state && !body.includes(definition.state.momentary ? "keeps no state" : '`' + definition.state.key + "` in `values`: true or false, default " + definition.state.initial)) problems.push("state");

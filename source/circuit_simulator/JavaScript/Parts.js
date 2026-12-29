@@ -58,6 +58,8 @@
 	  chip transistor's length goes with its kind: a sweep of it stays in there (Curves.js), and a value that is refused is told it.
 	  Since roadmap step 8.2 a field with tolerance names the field that says, in percent, how far a real part's can be from it (Tolerances.js).
 	  One with deviation(values), roadmap step 9.9, is a value that each part has another one of by chance, one standard deviation in its unit: a chip transistor's threshold.
+	  One with follows, the key of another field, was a part of that one before it became a value of its own, as a flip-flop's removal time was its setup time. So a file
+	  or a script that gives a new part the other one alone means it for both (follow).
 	- state: for a switch, { key, initial, momentary, aliases }: whether it is closed, kept in values under key. A
 	  momentary one (a push button) starts released: read takes no state for it. aliases as a field's. Since roadmap
 	  step 6.3 an input of logic has one too, 0 or 1 in place of open or closed: meaning says so for the format for AI,
@@ -1893,6 +1895,12 @@ class Parts {
 	// Whether a field applies to a part with these values: one with when, as a meter's current range, only while it holds (roadmap step 3.2).
 	static applies(field, values) {
 		return !field.when || field.when(values);
+	}
+
+	// Gives those of a new part's values that follow another one (values above) what that one has, but for those in given, a Map or a Set of the keys that a file or a script gives.
+	static follow(part, given) {
+		for (const { key, follows } of this.types[part.type].values)
+			if (follows && !given.has(key)) part.values[key] = part.values[follows];
 	}
 
 	/*

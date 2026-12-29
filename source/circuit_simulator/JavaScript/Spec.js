@@ -494,7 +494,7 @@ show(lab.set("R1", { resistance: chosen }));`;
 			"- A voltage probe on a net without a voltage draws its value, and on a bus its number. The scope's other view, Logic, shows the same probes as a timing diagram, a row for each, with the time between edges and glitches marked. A current or power probe on a gate-level part reads something only where a pin of it is on a net with a voltage.",
 			"- Values that several of the types have, their meanings and defaults the same in each:",
 			...shared.fields,
-			"- `rise`, `fall`, `setup`, `hold` and the shortest pulse count only while `timing` is " + code("own") + "; leave them out otherwise.",
+			"- `rise`, `fall`, `setup`, `hold`, `removal` and the shortest pulses count only while `timing` is " + code("own") + "; leave them out otherwise.",
 			"- What several of the types share:",
 			...shared.words,
 			'',
@@ -1054,7 +1054,7 @@ show(lab.set("R1", { resistance: chosen }));`;
 		}
 		const called = Units.name(field.unit);
 		const unit = called ? "in " + called + " (" + Units.symbols[field.unit] + ')' : field.suffix === '°' ? "in degrees (°)" : "a number";
-		let text = '`' + field.key + '`' + (field.label.toLowerCase() === field.key ? '' : " (" + Curves.lower(field.label) + ')') + ": " + unit + ", " + this.#number(field.min) + " to " + this.#number(field.max) + ", default " + this.#number(field.initial) + '.';
+		let text = '`' + field.key + '`' + (field.label.toLowerCase() === field.key ? '' : " (" + Curves.lower(field.label) + ')') + ": " + unit + ", " + this.#number(field.min) + " to " + this.#number(field.max) + ", default " + (field.follows ? "that of `" + field.follows + '`' : this.#number(field.initial)) + '.';
 		if (field.series) text += " It may step through an E series: see `series` under Values.";
 		if (field.hint) text += ' ' + field.hint;
 		return text;

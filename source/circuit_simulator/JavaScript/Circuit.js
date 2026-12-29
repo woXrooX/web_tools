@@ -25,7 +25,7 @@
 	degrees, and any other number outside them is brought within one turn, each with a note (roadmap step 2.10).
 	part flip: true when the part is mirrored left to right in its own frame, before its rotation (Parts.place); left
 	out when it is not. Default false. Since version 2.
-	part values: one number per field of the type (Parts.types[type].values), in that field's SI unit and range. A field that is missing, unreadable or out of its range takes its default (initial). A switch also has closed, true or false, default false. A push button's state is not saved: it starts released.
+	part values: one number per field of the type (Parts.types[type].values), in that field's SI unit and range. A field that is missing, unreadable or out of its range takes its default (initial), and a missing one that follows another that one's value (Parts.follow). A switch also has closed, true or false, default false. A push button's state is not saved: it starts released.
 	A field with choices (roadmap step 3.2: a multimeter's function and range, a function generator's shape) holds one
 	of its choices' values, a string or a number, as listed there; read takes a choice's label or alias too, or a
 	range's number written as text ("100 mA"), each with a note (Parts.choice). A function generator's amplitude and
@@ -820,6 +820,7 @@ show(lab);
 					if (Number.isFinite(value) && value >= field.min && value <= field.max) part.values[key] = value;
 					else reset.push(own + ' ' + what);
 				}
+				Parts.follow(part, taken);
 				const unfit = definition.valid ? definition.valid(part.values) : null;
 				if (unfit) {
 					reset.push(own + ": " + unfit.replace(/\.$/, ''));

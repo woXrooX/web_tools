@@ -18,7 +18,7 @@ const { tools } = require(path.join(__dirname, "draw.js"));
 	- delays: [from, to, { rise, fall, on_high, on_low, off_high, off_low }, when], ns, typical and maximum, by what the output does, the last four from Z and to Z; when: the inputs for which
 	  the line holds. silent: [from, to], what the datasheet has no time for.
 	- rules: [rule, pins, [clock, the level it goes to], ns, first, move]: setup, hold and removal, and width, whose move says the level that must last that long. first: changes of the inputs, one after
-	  the other, that lead to where the pin matters. move: [from, to], where only one way of the pin counts.
+	  the other, that lead to where the pin matters. move: [from, to], where only one way of the pin counts. They are tried on its gates too. loose: the rules, by their first two words, whose times are longer than what its gates need.
 	- gates: how far off the gates' delays may be, ns.
 	- inputs: [names, the current out of one at 0.4 V in mA, the one into it at 2.7 V in µA], for those that differ from the 0.4 mA and 20 µA of 74LS; low: another voltage than those 0.4 V. current: from the
 	  supply, mA, typical.
@@ -87,6 +87,7 @@ sheets["74ls107"] = {
 	rules: [
 		["setup", "#J", ["#CLK", 0], 20, [{ "#nCLR": 0 }, { "#nCLR": 1 }]],
 		["setup", "#K", ["#CLK", 0], 20, [{ "#nCLR": 0 }, { "#nCLR": 1, "#J": 1 }, { "#CLK": 1 }, { "#CLK": 0 }, { "#J": 0 }]],
+		["removal", "#nCLR", ["#CLK", 0], 25, [{ "#J": 1 }], [0, 1]],
 		["width", "#CLK", null, 20, [{ "#nCLR": 0 }, { "#nCLR": 1, "#J": 1 }], [0, 1]],
 		["width", "#nCLR", null, 25, [{ "#nCLR": 0 }, { "#nCLR": 1, "#J": 1 }, { "#CLK": 1 }, { "#CLK": 0 }], [1, 0]]
 	],
@@ -167,6 +168,7 @@ sheets["74ls161"] = {
 		["removal", "nCLR", ["CLK", 1], 25, [{ nLOAD: 1, ENP: 1, ENT: 1 }], [0, 1]],
 		["width", "CLK", null, 25, [{ nCLR: 0 }, { nCLR: 1, nLOAD: 1, ENP: 1, ENT: 1 }], [0, 1]], ["width", "nCLR", null, 20, [{ nCLR: 1, A: 1, B: 1, C: 1, D: 1 }, { CLK: 1 }, { CLK: 0 }], [1, 0]]
 	],
+	loose: ["setup A B C D", "hold A B C D", "setup ENP ENT nLOAD", "hold ENP ENT nLOAD"],
 	gates: 7,
 	inputs: [["nLOAD CLK ENT", 0.8, 40]],
 	current: 18.5
@@ -196,6 +198,7 @@ sheets["74ls173"] = {
 		["removal", "CLR", ["CLK", 1], 10, [{ CLR: 1, "1D": 1 }], [1, 0]],
 		["width", "CLK", null, 25, [{ CLR: 1 }, { CLR: 0, "1D": 1 }], [0, 1]], ["width", "CLR", null, 25, [{ "1D": 1 }, { CLK: 1 }, { CLK: 0 }], [0, 1]]
 	],
+	loose: ["setup nG1 nG2", "hold 1D 2D 3D 4D"],
 	gates: 1,
 	current: 19,
 	outputs: [["1Q", [{ "1D": 1 }, { CLK: 1 }], 1, 3.1, 2.6], ["1Q", [{ "1D": 0 }, { CLK: 1 }], 0, 0.25, 12], ["1Q", [{ "1D": 0 }, { CLK: 1 }], 0, 0.35, 24]]
@@ -332,7 +335,7 @@ sheets["74hc595"] = {
 	- delays: [from, to, ways, 74HC at 2 V, at 4.5 V, at 6 V, 74HCT at 4.5 V], each time [typical, maximum], the same one for all of the ways.
 	- rules: [rule, pins, edge, [74HC at 2 V, at 4.5 V, at 6 V, 74HCT at 4.5 V], first, move].
 	- gates: [74HC, 74HCT]. current: the most at rest, µA, of 74HC at 6 V and of 74HCT at 5.5 V. outputs: [74HC, 74HCT].
-	- diagram: [an output, the gates of its logic diagram from there back to the inputs], each gate with what is at its inputs from the top down (gates_behind). With it the rules are tried on the gates too.
+	- diagram: [an output, the gates of its logic diagram from there back to the inputs], each gate with what is at its inputs from the top down (gates_behind).
 	Both are tried at 4.5 V, and with fewer steps at their other supplies (others): 74HC at 2 and 6 V, 74HCT at 5.5 V, up to where its times count.
 */
 const hcmos = (number, twin, { pins, delays, rules = [], gates = [0, 0], diagram, current, outputs = [], families = ["74hc", "74hct"] }) => {
@@ -354,7 +357,7 @@ const hcmos = (number, twin, { pins, delays, rules = [], gates = [0, 0], diagram
 	for (const name of names.split(' ')) if (name !== "GND" && name !== "VCC") inputs.push(name);
 	for (const family of families) {
 		const [place, most, others] = family === "74hc" ? [0, 6, [[2, 0], [6, 2]]] : [1, 5.5, [[5.5, 3]]];
-		const sheet = Object.assign({}, sheets[twin], at(place ? 3 : 1), { pins: [[names, numbers.join(' ')]], silent: undefined, supply: 4.5, gates: gates[place], diagram: diagram, inputs: [[inputs.join(' '), 0, 0]], current: current * 1e-3 * 4.5 / most, outputs: outputs[place] });
+		const sheet = Object.assign({}, sheets[twin], at(place ? 3 : 1), { pins: [[names, numbers.join(' ')]], silent: undefined, loose: undefined, supply: 4.5, gates: gates[place], diagram: diagram, inputs: [[inputs.join(' '), 0, 0]], current: current * 1e-3 * 4.5 / most, outputs: outputs[place] });
 		sheet.others = [];
 		for (const [supply, column] of others) sheet.others.push(Object.assign({}, sheet, at(column), { supply: supply, fewer: sheet.random ? sheet.random / 4 : 800 }));
 		sheets[family + number] = sheet;
@@ -777,9 +780,9 @@ function tests(lookup) {
 	const walks = { "74ls245": walk_245, "74hc245": walk_245, "74hct245": walk_245, "74f189": walk_189, "28c16": walk_28c16 };
 
 	/*
-		Whether a rule is broken when a pin moves so long before or after the clock, or lasts so long, ns, as its chip says it, or on its gates one of its flip-flops: a line of rules, for the part n of the chip.
+		What a chip says when a pin moves so long before or after the clock, or lasts so long, ns, or on its gates one of its flip-flops: a line of rules, for the part n of the chip. A time below 0 is one after the clock where the rule's are before it.
 	*/
-	const breaks = (id, [rule, , edge, , first], n, pin, [from, to], time, { supply = 5 }, level) => {
+	const said = (id, [rule, , edge, , first], n, pin, [from, to], time, { supply = 5 }, level) => {
 		const chip = stand("library:" + id, { level: level, supply: supply });
 		const clock = edge ? edge[0].replace('#', n) : null;
 		chip.run(1e-6);
@@ -791,12 +794,16 @@ function tests(lookup) {
 		chip.run(1e-6);
 		chip.warnings();
 		const moves = [{ [pin]: to }, edge ? { [clock]: edge[1] } : { [pin]: from }];
-		if (rule === "hold") moves.reverse();
+		if (rule === "hold" || time < 0) moves.reverse();
 		chip.set(moves[0]);
-		chip.run(time * 1e-9);
+		chip.run(Math.abs(time) * 1e-9);
 		chip.set(moves[1]);
 		chip.run(1e-6);
-		for (const sentence of chip.warnings())
+		return chip.warnings();
+	};
+	// Whether one of these sentences is about a rule, and as its chip says it about a pin.
+	const about_rule = (sentences, rule, pin, level) => {
+		for (const sentence of sentences)
 			if (sentence.includes({ setup: "(setup time)", hold: "(hold time)", removal: "(removal time)", width: "a pulse of" }[rule]) && (level === "drawn" || sentence.includes(' ' + pin))) return true;
 		return false;
 	};
@@ -913,10 +920,18 @@ function tests(lookup) {
 						checks.push(check(at(own) + "With its " + words + " times, " + steps + " steps: " + compared + " values", !wrong, wrong || "as the function table", "as the function table"));
 						checks.push(check(at(own) + delays + " delays, for " + listed.size + " numbers of the datasheet", !late && seen.size === listed.size, late || seen.size + " seen, all equal", listed.size + " seen, all equal"));
 					}
-				if (block.parts.length > pins.length + 2) {
+				const inside = block.parts.length > pins.length;
+				if (inside) {
 					const { steps, wrong, off } = go(id, null);
 					checks.push(check("On its gates, " + steps + " steps", !wrong, wrong || "as the function table", "as the function table"));
 					checks.push({ label: "Their delays, off the typical ones by at most", value: off * 1e-9, limit: (sheet.gates || 0) * 1e-9 + 5e-12, unit: "second", passed: off <= (sheet.gates || 0) + 5e-3 });
+					// All its pins on something, the page has nothing to say of them, as of two names inside that differ only in case.
+					const alone = circuit.empty();
+					stand("library:" + id, { level: "drawn" }, alone);
+					const compiled = circuit.compile(alone);
+					const { errors, warnings } = circuit.problems(alone, compiled, topology.check(compiled.netlist));
+					const [first] = errors.concat(warnings);
+					checks.push(same("What the page warns of there", first ? first.message : "nothing", "nothing"));
 				}
 				if (sheet.diagram) {
 					const behind = gates_behind(id);
@@ -926,20 +941,25 @@ function tests(lookup) {
 						checks.push(same("The gates behind " + name, behind[name], gates.replaceAll('#', n)));
 					}
 				}
-				// The gates of its logic diagram need the same setup and hold times, and no longer pulses and removal times.
+				// A time that is a little too short is told, by the chip and on its gates, and nothing is said once it is kept. A clear must be let go so long before the clock's edge or after it, so its time is tried at both ends.
 				for (const own of supplies)
 					for (const rule of own.rules || [])
-						for (const level of own === sheet && sheet.diagram ? ["behavior", "drawn"] : ["behavior"]) {
+						for (const level of own === sheet && inside ? ["behavior", "drawn"] : ["behavior"]) {
 							const [kind, text, , time, , move] = rule;
-							const right = level === "behavior" || kind === "setup" || kind === "hold" ? "told below it alone" : "enough";
+							const right = level === "drawn" && (sheet.loose || []).includes(kind + ' ' + text) ? "enough" : "told below it alone";
+							let short = right === "enough" || !time ? [] : [time - 0.01];
+							let kept = [time];
+							if (kind === "removal") [short, kept] = [short.concat(0.01), kept.concat(-0.01)];
 							const wrong = [];
 							let tried = 0;
 							for (let n = 1; n <= (text.includes('#') ? count : 1); n++)
 								for (const pin of names_in(text, count, n))
 									for (const way of move ? [move] : [[0, 1], [1, 0]]) {
 										tried++;
-										if (time && right !== "enough" && !breaks(id, rule, n, pin, way, time - 0.01, own, level)) wrong.push(pin + " to " + way[1] + ": nothing is said at " + (time - 0.01) + " ns");
-										if (breaks(id, rule, n, pin, way, time, own, level)) wrong.push(pin + " to " + way[1] + ": still wrong at " + time + " ns");
+										for (const ns of short)
+											if (!about_rule(said(id, rule, n, pin, way, ns, own, level), kind, pin, level)) wrong.push(pin + " to " + way[1] + ": nothing is said at " + ns + " ns");
+										for (const ns of kept)
+											for (const sentence of said(id, rule, n, pin, way, ns, own, level)) wrong.push(pin + " to " + way[1] + " at " + ns + " ns: " + sentence);
 									}
 							checks.push(check(at(own) + kind + ", " + text + (level === "drawn" ? ", on its gates: " : ": ") + time + " ns, " + tried + " edges", !wrong.length, wrong[0] || right, right));
 						}

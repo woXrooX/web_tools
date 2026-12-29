@@ -46,7 +46,7 @@ class HcmosChips {
 
 	/*
 		The chips, [{ number, source, names, draw, gates, note, times, remark, bus, current }]: number, what stands behind the family's name; source, the datasheet, or [that of 74HC, that of 74HCT]; names, what it calls its pins and what they are called here, or null.
-		draw: draws its gates with a pen (Pen.js), the datasheet's logic diagram but where the note says otherwise; null for one that is drawn as the chip its pins are from. gates: [how long they take in 74HC at 4.5 V, in 74HCT], in ns, by names that draw knows; note, what is said beside them, or [in 74HC, in 74HCT].
+		draw: draws its gates with a pen (Pen.js), the datasheet's logic diagram but where the note says otherwise; null for one that is drawn as the chip its pins are from. gates: [how long they take in 74HC at 4.5 V, in 74HCT], in ns, by names that draw knows, [to 1, to 0] where the two differ; the end of a clear takes as long to the flip-flops as the clock's edge, so that their removal time is the chip's. note, what is said beside them, or [in 74HC, in 74HCT].
 		times: the datasheet's rows, [what, symbols, 74HC at 2 V, at 4.5 V, at 6 V, 74HCT at 4.5 V], in ns: for a delay [typical, maximum], for what the inputs must keep to the least; symbols, those that it is for, or null for all. # in what
 		stands for the number of each of equal parts, as many as parts. remark: more to say above the times, or [for 74HC, for 74HCT], null for nothing. bus: the outputs that are bus drivers, or null; levels: their voltages, where the datasheet has others than for the rest of them, or null. current: the most that the chip draws at rest, in µA.
 		only: the one family that the chip is here in, or null.
@@ -118,7 +118,10 @@ class HcmosChips {
 			source: "Philips Semiconductors, 74HC/HCT107 datasheet (December 1990): function table, logic diagram, pins, times" + this.#at_rest,
 			names: "1CP and 2CP for 1CLK and 2CLK, 1R and 2R for 1nCLR and 2nCLR",
 			draw: (pen, times) => this.#draw_107(pen, times),
-			gates: [{ input: 3, clock: 2, clear: 4, data: 3, flipflop: 4, kept: 2, q: [3, 3], nq: [6], hold: 5 }, { input: 3, clock: 2, clear: 4, data: 3, flipflop: 4, kept: 2, q: [3, 3], nq: [8], hold: 7 }],
+			gates: [
+				{ input: 3, clock: [5, 2], clear: [[5, 1], [8, 4]], data: 3, flipflop: { rise: 3, fall: 3, setup: 20, hold: 3, width: 16, removal: 12, control_width: 16 }, kept: 2, q: [3, 2], nq: [5] },
+				{ input: 3, clock: [3, 2], clear: [[3, 1], [6, 4]], data: 3, flipflop: { rise: 4, fall: 4, setup: 18, hold: 7, width: 16, removal: 14, control_width: 20 }, kept: 2, q: [3, 3], nq: [8] }
+			],
 			note: ["The datasheet's logic diagram, its two latches drawn as one\nflip-flop. Its typical times at 4.5 V are shared out.", "The datasheet's logic diagram, its two latches drawn as one\nflip-flop. Its typical times at 4.5 V are shared out. From nCLR\nan output comes 1 ns sooner than it has it."],
 			parts: 2,
 			times: [
@@ -185,8 +188,8 @@ class HcmosChips {
 			names: "D0 to D3 for A to D, Q0 to Q3 for QA to QD, CP for CLK, MR for nCLR, PE for nLOAD, CEP for ENP, CET for ENT, TC for RCO",
 			draw: (pen, times) => this.#draw_161(pen, times),
 			gates: [
-				{ clock: 4, clear: 4, flipflop: 12, last: 6, data: 2, load: 3, enable: 3, count: 5, lower: 6, turn: 3, pick: 3, all: 4, carry: 5 },
-				{ clock: 4, clear: 8, flipflop: 12, last: 7, data: 4, load: 8, enable: 5, count: 7, lower: 8, turn: 3, pick: 3, all: 6, carry: 6 }
+				{ clock: [4, 4], clear: [4, 4], flipflop: { rise: 12, fall: 12, setup: 12, hold: 0, width: 16, removal: 20, control_width: 16 }, last: 6, data: 2, load: 3, enable: 3, count: 5, lower: 6, turn: 3, pick: 3, all: 4, carry: 5 },
+				{ clock: [4, 4], clear: [4, 8], flipflop: { rise: 12, fall: 12, setup: 12, hold: 0, width: 16, removal: 20, control_width: 16 }, last: 7, data: 4, load: 8, enable: 5, count: 7, lower: 8, turn: 3, pick: 3, all: 6, carry: 6 }
 			],
 			note: "The datasheet's logic diagram, its typical times at 4.5 V shared out.\nThe gates before the flip-flops take so long that the inputs need\nthe time before the clock that it asks for. From nCLR an output\ncomes up to 2 ns off its time. A circle at a flip-flop's input is\ndrawn into the gate before it: OR for NOR, a buffer for an inverter.",
 			times: [
@@ -211,8 +214,8 @@ class HcmosChips {
 			names: "D0 to D3 for 1D to 4D, Q0 to Q3 for 1Q to 4Q, CP for CLK, MR for CLR, E1 and E2 for nG1 and nG2, OE1 and OE2 for M and N",
 			draw: (pen, times) => this.#draw_173(pen, times),
 			gates: [
-				{ data: 2, enable: 3, load: 4, keep: 3, choose: 3, join: 3, clock: 4, clear: 2, flipflop: { rise: 6, fall: 6, setup: 12, hold: 1, width: 16 }, turn: 2, last: 4, open: 7, drive: [8, 8] },
-				{ data: 2, enable: 4, load: 4, keep: 4, choose: 3, join: 3, clock: 4, clear: 4, flipflop: { rise: 6, fall: 6, setup: 12, hold: 0, width: 15 }, turn: 2, last: 4, open: 7, drive: [9, 8] }
+				{ data: 2, enable: 3, load: 4, keep: 3, choose: 3, join: 3, clock: 4, clear: [[2, 4], [4, 2]], flipflop: { rise: 6, fall: 6, setup: 12, hold: 1, width: 16, removal: 12, control_width: 20 }, turn: 2, last: 4, open: 7, drive: [8, 8] },
+				{ data: 3, enable: 5, load: 4, keep: 4, choose: 3, join: 3, clock: 4, clear: [[4, 4], [4, 4]], flipflop: { rise: 6, fall: 6, setup: 11, hold: 0, width: 16, removal: 12, control_width: 15 }, turn: 2, last: 4, open: 7, drive: [9, 8] }
 			],
 			note: "The datasheet's logic diagram, its typical times at 4.5 V shared out.\nThe gates before the flip-flops take so long that the inputs need\nthe time before the clock that it asks for. A circle at an input is\ndrawn into what is before it: an inverter for a buffer, a buffer for\nan inverter. Before the last buffers it is an inverter of its own.",
 			times: [
@@ -253,7 +256,10 @@ class HcmosChips {
 			source: "Philips Semiconductors, 74HC/HCT273 datasheet (September 1993): function table, logic diagram, pins, times" + this.#at_rest,
 			names: "D0 to D7 for 1D to 8D, Q0 to Q7 for 1Q to 8Q, CP for CLK, MR for nCLR",
 			draw: (pen, times) => this.#draw_273(pen, times),
-			gates: [{ data: 3, clock: 4, clear: 5, flipflop: 7, last: 4 }, { data: 3, clock: 4, clear: 11, flipflop: 8, last: 4 }],
+			gates: [
+				{ data: 3, clock: [4, 4], clear: [4, 5], flipflop: { rise: 7, fall: 7, setup: 13, hold: 2, width: 16, removal: 10, control_width: 11 }, last: 4 },
+				{ data: 3, clock: [4, 4], clear: [4, 11], flipflop: { rise: 8, fall: 8, setup: 13, hold: 2, width: 16, removal: 10, control_width: 9 }, last: 4 }
+			],
 			note: "The datasheet's logic diagram, with its typical times\nat 4.5 V shared out among the gates. Two circles in\na row, as on the way of CLK, are drawn as none.",
 			times: [
 				["delay CLK to 1Q, 2Q, 3Q, 4Q, 5Q, 6Q, 7Q, 8Q", null, [41, 150], [15, 30], [13, 26], [16, 30]],
@@ -297,7 +303,7 @@ class HcmosChips {
 			source: "NXP Semiconductors, 74HC595; 74HCT595 datasheet Rev. 6 (12 December 2011): function table, logic diagram, pins, times, output voltages, limiting values" + this.#at_rest,
 			names: "DS for SER, SHCP for SCK, STCP for RCK, MR for nSCLR, OE for nG, Q0 to Q7 for QA to QH, Q7S for QH'",
 			draw: null,
-			gates: [null, { buffers: { serial: 3, shift: 5, clear: 3, show: 5 }, shift: { rise: 12, fall: 12, setup: 18, hold: 0, width: 16 }, show: { rise: 11, fall: 11, setup: 4, hold: 0, width: 16 }, drive: 8, last: 8, enable: [13, 10] }],
+			gates: [null, { buffers: { serial: 3, shift: [5, 5], clear: [5, 3], show: [5, 5] }, shift: { rise: 12, fall: 12, setup: 18, hold: 1, width: 16, removal: 10, control_width: 22 }, show: { rise: 11, fall: 11, setup: 4, hold: 0, width: 16 }, drive: 8, last: 8, enable: [13, 10] }],
 			note: "The datasheet's logic diagram, with its typical times\nat 4.5 V shared out among flip-flops and buffers.",
 			times: [
 				["delay SCK to QH'", null, null, null, null, [25, 42]],
@@ -481,9 +487,9 @@ class HcmosChips {
 
 	/*
 		Two JK flip-flops. What one gets next is made of J, K and the complement of what it has; its clock, the falling edge of CLK or the clear, comes through a gate that the clear is on too, and behind it are the inverters
-		of its two outputs.
+		of its two outputs. So where CLK is high, a pulse of that clock begins as the clear is let go. The clear's end comes to the gate sooner than CLK's edge does, or that pulse would be too short at the time that the datasheet gives between the two.
 	*/
-	static #draw_107(pen, { input, clock, clear, data, flipflop, kept, q, nq, hold }) {
+	static #draw_107(pen, { input, clock, clear, data, flipflop, kept, q, nq }) {
 		for (const number of [1, 2]) {
 			const y = 32 * number - 28;
 			pen.input(number + 'J', 0, y + 8, 4);
@@ -497,7 +503,7 @@ class HcmosChips {
 			pen.wire([12, y + 2], [16, y + 2]);
 			pen.gather([pen.gate("nor", 2, 16, y + 1, data, data), pen.gate("and", 2, 16, y + 7, data, data)], 28, y + 4);
 			pen.wire(pen.gate("nor", 2, 28, y + 4, data, data), [40, y + 4]);
-			const { nq: back } = pen.d_flipflop(40, y + 4, number + "clock", number + "nR", { rise: flipflop, fall: flipflop, setup: 18, hold: hold, width: 16 });
+			const { nq: back } = pen.d_flipflop(40, y + 4, number + "clock", number + "nR", flipflop);
 			// The outputs, both from the flip-flop's complement.
 			pen.wire(back, [54, y + 6]);
 			pen.wire(pen.not(54, y + 6, kept, kept), [64, y + 6]);
@@ -505,12 +511,12 @@ class HcmosChips {
 			pen.output(number + 'Q', 80, y + 12, this.#inverters(pen, [64, y + 12], q));
 			pen.output(number + "nQ", 80, y + 6, this.#inverters(pen, [64, y + 6], nq));
 			// The clear and the clock.
-			pen.wire(pen.not(4, y + 16, input, input), [14, y + 16]);
-			pen.label(number + "nR", ...pen.not(14, y + 16, clear, clear), 0);
+			pen.wire(pen.not(4, y + 16, ...clear[0]), [14, y + 16]);
+			pen.label(number + "nR", ...pen.not(14, y + 16, ...clear[1]), 0);
 			pen.wire([10, y + 16], [10, y + 20], [14, y + 20]);
-			pen.wire(pen.not(4, y + 22, input, input), [14, y + 22]);
-			pen.wire(pen.gate("nor", 2, 14, y + 21, clock, clock), [24, y + 21]);
-			pen.label(number + "clock", ...pen.not(24, y + 21, clock, clock), 0);
+			pen.wire(pen.not(4, y + 22, clock[0], clock[0]), [14, y + 22]);
+			pen.wire(pen.gate("nor", 2, 14, y + 21, clock[1], clock[1]), [24, y + 21]);
+			pen.label(number + "clock", ...pen.not(24, y + 21, clock[1], clock[1]), 0);
 		}
 		pen.supply(90, 4);
 	}
@@ -568,7 +574,7 @@ class HcmosChips {
 	}
 
 	/*
-		Four slices of a counter. A bit's flip-flop gets the word's bit while load is high, else what it has, turned over where the enables and all lower bits are high: count is low for a bit that turns over, where the lower bits' complements
+		Four slices of a counter. A bit's flip-flop gets the word's bit while loads is high, else what it has, turned over where the enables and all lower bits are high: count is low for a bit that turns over, where the lower bits' complements
 		and the enables' let it. IA to ID are the bits as RCO hears them; the outputs are the inverted complements.
 	*/
 	static #draw_161(pen, { clock, clear, flipflop, last, data, load, enable, count, lower, turn, pick, all, carry }) {
@@ -578,8 +584,8 @@ class HcmosChips {
 			const y = 24 * bit + 8;
 			pen.input(letter, 0, y - 4, 4);
 			pen.wire(pen.buffer(4, y - 4, data, data), [46, y - 4]);
-			pen.label("load", 46, y - 2);
-			pen.label("nload", 46, y + 4);
+			pen.label("loads", 46, y - 2);
+			pen.label("nloads", 46, y + 4);
 			// Whether the bit turns over, and what it is then.
 			const names = ["ncount"].concat(complements);
 			if (bit < 3) {
@@ -599,7 +605,7 @@ class HcmosChips {
 			}
 			pen.gather([pen.gate("and", 2, 46, y - 3, pick, pick), pen.gate("and", 2, 46, y + 3, pick, pick)], 57, y);
 			pen.wire(pen.gate("or", 2, 57, y, pick, pick), [71, y]);
-			const { q, nq } = pen.d_flipflop(71, y, "clock", "nclear", { rise: flipflop, fall: flipflop, setup: 12, hold: 0, width: 16 });
+			const { q, nq } = pen.d_flipflop(71, y, "clock", "nclear", flipflop);
 			pen.label('I' + letter, ...q, 0);
 			pen.wire(nq, [84, y + 2]);
 			pen.label("nQ" + letter, 80, y + 2, 1);
@@ -609,12 +615,12 @@ class HcmosChips {
 		// What all of them share.
 		for (const [index, [name, inner, time]] of [["CLK", "clock", clock], ["nCLR", "nclear", clear]].entries()) {
 			pen.input(name, 0, 104 + 6 * index, 4);
-			pen.label(inner, ...pen.buffer(4, 104 + 6 * index, time, time), 0);
+			pen.label(inner, ...pen.buffer(4, 104 + 6 * index, ...time), 0);
 		}
 		pen.input("nLOAD", 0, 116, 4);
 		pen.wire(pen.not(4, 116, load, load), [18, 116]);
-		pen.label("load", 13, 116, 1);
-		pen.label("nload", ...pen.not(18, 116, load, load), 0);
+		pen.label("loads", 13, 116, 1);
+		pen.label("nloads", ...pen.not(18, 116, load, load), 0);
 		pen.input("ENP", 0, 123, 4);
 		pen.input("ENT", 0, 129, 4);
 		pen.gather([pen.buffer(4, 123, enable, enable), pen.buffer(4, 129, enable, enable)], 18, 126);
@@ -661,8 +667,8 @@ class HcmosChips {
 		pen.gather([pen.not(4, 86, open, open), pen.not(4, 92, open, open)], 14, 89);
 		pen.label("drive", ...pen.gate("and", 2, 14, 89, ...drive), 0);
 		pen.input("CLR", 0, 80, 4);
-		pen.wire(pen.buffer(4, 80, clear, clear), [12, 80]);
-		pen.label("nclear", ...pen.not(12, 80, clear, clear), 0);
+		pen.wire(pen.buffer(4, 80, ...clear[0]), [12, 80]);
+		pen.label("nclear", ...pen.not(12, 80, ...clear[1]), 0);
 		pen.input("CLK", 0, 74, 4);
 		pen.wire(pen.buffer(4, 74, clock, clock), [12, 74]);
 		pen.label("clock", ...pen.buffer(12, 74, clock, clock), 0);
@@ -675,13 +681,13 @@ class HcmosChips {
 			const y = 10 * bit - 8;
 			pen.input(bit + 'D', 0, y, 4);
 			pen.wire(pen.buffer(4, y, data, data), [22, y]);
-			const { q } = pen.d_flipflop(22, y, "clock", "nclear", { rise: flipflop, fall: flipflop, setup: 13, hold: 2, width: 16 });
+			const { q } = pen.d_flipflop(22, y, "clock", "nclear", flipflop);
 			pen.wire(q, [36, y]);
 			pen.output(bit + 'Q', 48, y, pen.buffer(36, y, last, last));
 		}
 		for (const [name, inner, y, time] of [["CLK", "clock", 84, clock], ["nCLR", "nclear", 90, clear]]) {
 			pen.input(name, 0, y, 4);
-			pen.label(inner, ...pen.buffer(4, y, time, time), 0);
+			pen.label(inner, ...pen.buffer(4, y, ...time), 0);
 		}
 		pen.supply(58, 4);
 	}

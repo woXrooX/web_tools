@@ -27,6 +27,8 @@ function tests(lookup) {
 	const blocks = lookup("Blocks");
 	const models = lookup("Models");
 	const packages = lookup("Packages");
+	const gate_blocks = lookup("GateBlocks");
+	const lab_class = lookup("Lab");
 	const letters = "UX01ZWLH-";
 	const gates = ["logic_and", "logic_nand", "logic_or", "logic_nor", "logic_xor", "logic_xnor"];
 
@@ -416,7 +418,7 @@ function tests(lookup) {
 			id: "logic_rules",
 			group: "Gate level",
 			title: "Setup, hold, pulse width and removal times",
-			about: "The guaranteed times of the 74HC74, 74HC112 and 74HC75 at 4.5 V, each just kept (to the picosecond) and just broken. Kept, the output is what the function table says and nothing is reported. Broken, it is X and the warning names the rule, the pin, the time there was and the time it needs. Set and reset let go together leave a latch unknown.",
+			about: "The guaranteed times of the 74HC74, 74HC112 and 74HC75 at 4.5 V, each just kept (to the picosecond) and just broken, and those of flip-flops with times of their own, each another. Kept, the output is what the function table says and nothing is reported. Broken, it is X and the warning names the rule, the pin, the time there was and the time it needs. Set and reset let go together leave a latch unknown.",
 			run: () => {
 				const checks = [];
 				const volts = 4.5;
@@ -455,7 +457,8 @@ function tests(lookup) {
 				const removal = limit("flipflop_d", "removal");
 				const ready = { D: 1, Clock: 0, "S̅": 1, "R̅": 0 };
 				rule("74HC74's removal time", "removal", removal, () => play(d, controls, ready, [[0, { "R̅": 1 }], [removal, { Clock: 1 }]]), () => play(d, controls, ready, [[0, { "R̅": 1 }], [removal - 1, { Clock: 1 }]]), '1', "removal time");
-				rule("74HC74's reset pulse", "width", width, () => play(d, controls, { D: 1, Clock: 0, "S̅": 1, "R̅": 1 }, [[0, { "R̅": 0 }], [width, { "R̅": 1 }]]), () => play(d, controls, { D: 1, Clock: 0, "S̅": 1, "R̅": 1 }, [[0, { "R̅": 0 }], [width - 1, { "R̅": 1 }]]), '0', "R̅");
+				const reset = limit("flipflop_d", "control_width");
+				rule("74HC74's reset pulse", "width", reset, () => play(d, controls, { D: 1, Clock: 0, "S̅": 1, "R̅": 1 }, [[0, { "R̅": 0 }], [reset, { "R̅": 1 }]]), () => play(d, controls, { D: 1, Clock: 0, "S̅": 1, "R̅": 1 }, [[0, { "R̅": 0 }], [reset - 1, { "R̅": 1 }]]), '0', "R̅");
 				const jk = "logic_jk_flipflop";
 				const jk_setup = limit("flipflop_jk", "setup");
 				rule("74HC112's setup time", "setup", jk_setup, () => play(jk, { start: '0' }, { J: 0, K: 0, Clock: 1 }, [[0, { J: 1 }], [jk_setup, { Clock: 0 }]]), () => play(jk, { start: '0' }, { J: 0, K: 0, Clock: 1 }, [[0, { J: 1 }], [jk_setup - 1, { Clock: 0 }]]), '1', "J changed");
@@ -465,11 +468,72 @@ function tests(lookup) {
 				// Hold: a part of its own times has 5 ns.
 				const own = { timing: "own", setup: 0, hold: 5e-9, width: 0, start: '0' };
 				rule("A flip-flop's own hold time", "hold", 5000, () => play(d, own, { D: 1, Clock: 0 }, [[0, { Clock: 1 }], [5000, { D: 0 }]]), () => play(d, own, { D: 1, Clock: 0 }, [[0, { Clock: 1 }], [4999, { D: 0 }]]), '1', "hold time");
+				// The others with set and reset beside: what is asked of these is their own, and not the data's or the clock's.
+				const apart_times = { timing: "own", controls: "pins", start: '0', setup: 20e-9, hold: 0, width: 16e-9, removal: 7e-9, control_width: 9e-9 };
+				for (const [type, name, data, before, after] of [[d, "A D flip-flop", 'D', 0, 1], [jk, "A JK flip-flop", 'J', 1, 0]]) {
+					const still = { [data]: 1, Clock: before, "S̅": 1, "R̅": 1 };
+					if (type === jk) still.K = 0;
+					for (const [title, key, needed, first, begin, end, expected, words] of [
+						["setup time", "setup", 20000, { [data]: 0 }, { [data]: 1 }, { Clock: after }, '1', data + " changed"],
+						["clock pulse", "width", 16000, {}, { Clock: after }, { Clock: before }, '1', "its clock"],
+						["removal time", "removal", 7000, { "R̅": 0 }, { "R̅": 1 }, { Clock: after }, '1', "R̅ was let go"],
+						["set pulse", "width", 9000, { [data]: 0 }, { "S̅": 0 }, { "S̅": 1 }, '1', "its S̅"],
+						["reset pulse", "width", 9000, {}, { "R̅": 0 }, { "R̅": 1 }, '0', "its R̅"]
+					]) {
+						const moves = (ticks) => play(type, apart_times, Object.assign({}, still, first), [[0, begin], [ticks, end]]);
+						rule(name + "'s own " + title, key, needed, () => moves(needed), () => moves(needed - 1), expected, words);
+					}
+				}
 				// Set and reset let go together: nobody knows; one after the other: the last one low decides.
 				const together = play("logic_sr_latch", {}, { "S̅": 0, "R̅": 0 }, [[0, { "S̅": 1, "R̅": 1 }]]);
 				checks.push(check("SR latch, both let go at once", together.q === 'X' && together.warnings.length === 1 && together.warnings[0].rule === "release", together.q + ", " + (together.warnings.length ? together.warnings[0].rule : "no warning"), "X, release"));
 				const apart = play("logic_sr_latch", {}, { "S̅": 0, "R̅": 0 }, [[0, { "S̅": 1 }], [1, { "R̅": 1 }]]);
 				checks.push(check("SR latch, set let go first", apart.q === '0' && apart.warnings.length === 0, apart.q, '0'));
+				return checks;
+			}
+		},
+		{
+			id: "logic_own_times",
+			group: "Gate level",
+			title: "A flip-flop's own times, and circuits that do not have them all",
+			about: "With set or reset, a flip-flop with times of its own has one before the clock for its data and one for these, and a shortest pulse of its clock and one of these. A file from before the second one of each was there gives it the first one's, as it was then, and so does a script that says nothing of it. What a file or a script does say holds, 0 too. A block's print has the two only where they are others, so that what was checked before still is. The values are in the panel with the pins that they are about.",
+			run: () => {
+				const checks = [];
+				const shown = ({ removal, control_width }) => removal * 1e9 + " and " + control_width * 1e9 + " ns";
+				const first = { timing: "own", controls: "reset", setup: 2e-8, hold: 5e-9, width: 1.6e-8 };
+				for (const type of ["logic_d_flipflop", "logic_jk_flipflop"]) {
+					const { label: name } = parts.types[type];
+					for (const [what, given, expected, notes] of [
+						["that says neither", {}, "20 and 16 ns", 0],
+						["that gives one", { removal: 7e-9 }, "7 and 16 ns", 0],
+						["that gives the other", { control_width: 9e-9 }, "20 and 9 ns", 0],
+						["that gives 0", { removal: 0, control_width: 0 }, "0 and 0 ns", 0],
+						["with one that can't be read", { removal: "soon" }, "0 and 16 ns", 1]
+					]) {
+						const read = circuit.read({ format: circuit.format, version: circuit.version, parts: [{ id: "U1", type: type, x: 0, y: 0, rotation: 0, values: Object.assign({}, first, given) }] });
+						checks.push(same(name + ", from a file " + what, shown(read.document.parts[0].values) + ", notes " + read.notes.length, expected + ", notes " + notes));
+						if (notes) continue;
+						const lab = new lab_class(name);
+						lab.add(type, "U1", null, Object.assign({}, first, given));
+						checks.push(same("from a script " + what, shown(lab.project.parts[0].values), expected));
+						// What the simulation takes of it, and what a check of the circuit it is in was of.
+						const [part] = read.document.parts;
+						const { limits } = logic_parts.timing(part);
+						checks.push(same("its limits", limits.setup[0] * 1e9 + ' ' + limits.width[0] * 1e9 + ' ' + limits.removal[0] * 1e9 + ' ' + limits.control_width[0] * 1e9, "20 16 " + expected.replace(" and", '').replace(" ns", '')));
+						const print = gate_blocks.print({ blocks: [] }, { id: "B1", parts: [part], wires: [] });
+						const older = Object.assign({}, part, { values: Object.assign({}, part.values) });
+						delete older.values.removal;
+						delete older.values.control_width;
+						checks.push(same("its block's print is the one from before", print === gate_blocks.print({ blocks: [] }, { id: "B1", parts: [older], wires: [] }), what === "that says neither"));
+						checks.push(same("and it still has them", shown(part.values), expected));
+					}
+					const seen = [];
+					for (const timing of ["typical", "maximum", "own"])
+						for (const controls of ["none", "reset", "pins"])
+							for (const field of parts.types[type].values)
+								if (field.follows && parts.applies(field, Object.assign(parts.create(type, 0, 0, []).values, { timing: timing, controls: controls }))) seen.push(timing + ' ' + controls + ' ' + field.key);
+					checks.push(same(name + ", in the panel", seen.join(", "), "own reset removal, own reset control_width, own pins removal, own pins control_width"));
+				}
 				return checks;
 			}
 		},
