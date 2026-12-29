@@ -707,7 +707,7 @@ function tests(lookup) {
 			id: "spec_blocks",
 			group: "Format for AI",
 			title: "Blocks are as the spec's words have them",
-			about: "The rule for the places of a block's pins, as the spec states it, gives the places the tool does (Blocks.pins) for symbols of several sizes. The tool's own gates made of transistors open by the types that the spec lists, with no definition and no note, each pin where it says; one of them, wired by those places, inverts, and is the same from its timing tables.",
+			about: "The rule for the places of a block's pins, as the spec states it, gives the places the tool does (Blocks.pins) for symbols of several sizes. A border's color as the spec writes one is kept, with no note, and one that is none is left out, with a note. The tool's own gates made of transistors open by the types that the spec lists, with no definition and no note, each pin where it says; one of them, wired by those places, inverts, and is the same from its timing tables.",
 			run: () => {
 				const checks = [];
 				const text = spec.text();
@@ -737,6 +737,12 @@ function tests(lookup) {
 					}
 				}
 				checks.push(same("Pins where the rule puts them", right + " of " + pins, pins + " of " + pins));
+				// The color of a border.
+				const [, color] = /^- `color`, on a definition: [^`]*`"([^"]*)"`/m.exec(text) || [null, "not in it"];
+				for (const [given, wanted] of [[color, color + ", none"], ["orange", "undefined, The colors of these blocks' borders were not written as #rrggbb and were left out: Colored."]]) {
+					const read = reopen({ format: circuit.format, version: circuit.version, parts: [{ id: "X1", type: "block:B1", x: 0, y: 0 }], blocks: [{ id: "B1", name: "Colored", color: given, parts: [{ id: "PORT1", type: "port", x: 0, y: 2, name: 'A', values: { slot: 1 } }], wires: [] }] });
+					checks.push(same("A border's color, “" + given + "”: what is kept, and what is said", read.document.blocks[0].color + ", " + (read.notes.join(' ') || "none"), wanted));
+				}
 				// The gates by the types and the places in the text.
 				const listed = [];
 				for (const line of text.split('\n')) {

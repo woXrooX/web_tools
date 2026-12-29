@@ -5,7 +5,7 @@
 	notes }, each a circuit of its own, drawn on its own sheet. What else one may have, for an instance to run from in place of
 	its parts (Levels.js): timing, the tables that were measured on it (roadmap step 6.4, GateBlocks.js); behavior, what it does in words
 	(step 6.7, BehaviorBlocks.js); vectors, its test vectors (step 6.8, Vectors.js); checks, how its levels compared; and level, the
-	one that a new instance gets. An instance of one is a part whose type is prefix and
+	one that a new instance gets. And color, that of its border. An instance of one is a part whose type is prefix and
 	the definition's id, "block:B1", so it is placed, wired, turned, copied and read as any other part. Definitions may hold
 	instances of other ones, never of themselves (holds).
 
@@ -18,6 +18,9 @@
 	A package, optional, { pins, rows } (roadmap step 6.9): the ports' names by the numbers of a chip's pins, and how many holes its two
 	rows are apart. Such a block is that DIP on a breadboard (Packages.chip), and its symbol has the numbers; any other is a box with a wire
 	for each pin there. A chip of the tool's own library has one (Chips.js), and a file can give any block one.
+
+	A color, optional, "#rrggbb" (2026-12-29): what somebody picked for the border of its box, to tell the block from others at a glance. It is what the block is, as its name is, so a copy has it, and two blocks that differ in it alone are
+	two. It says nothing of the circuit: no result, no check and no timing table goes by it. Without one the border has the ink of every other symbol.
 
 	Names. A net label inside a block names a net of that block alone, one for each instance: MID inside X1 is the net
 	X1.MID, as SPICE names the nodes of a subcircuit, and that name reaches it from outside. Ground is ground everywhere,
@@ -135,6 +138,36 @@ class Blocks {
 	static clean_name(name) {
 		const clean = Parts.clean_name(name);
 		return clean ? Array.from(clean).slice(0, this.name_limit).join('').trim() : null;
+	}
+
+	// The color of a border as it is kept, "#rrggbb" in small letters, also from the three digits that a style sheet may have; null when it is none.
+	static clean_color(color) {
+		const digits = typeof color === "string" ? /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color.trim()) : null;
+		if (!digits) return null;
+		let clean = '#';
+		for (const digit of digits[1].toLowerCase()) clean += digits[1].length === 3 ? digit + digit : digit;
+		return clean;
+	}
+
+	// The color of the border of a part, or null for one that is no instance of a block, or of one without a color.
+	static color_of(part) {
+		const { definition } = Parts.types[part.type];
+		return definition && definition.color ? definition.color : null;
+	}
+
+	/*
+		The colors that the borders of the blocks in a project have, at any depth, but for the instance at a path: [{ color, ids }], ids the paths of the instances that have it. The color of most comes first, and of as many the one that is met first.
+	*/
+	static colors(project, path) {
+		const colors = new Map();
+		for (const { id, block } of this.inside(project, () => false)) {
+			if (!block || !block.color || id === path) continue;
+			if (!colors.has(block.color)) colors.set(block.color, []);
+			colors.get(block.color).push(id);
+		}
+		const list = [];
+		for (const [color, ids] of colors) list.push({ color: color, ids: ids });
+		return list.sort((one, other) => other.ids.length - one.ids.length);
 	}
 
 	/*
@@ -333,7 +366,7 @@ class Blocks {
 	/*
 		Gives the instance that a path names its definition for itself, before what is in it is edited (see the header), and in the same way every instance around it, as each of those can be one of several too. An
 		instance that has it for itself keeps it; but one of the tool's own library stays as it is under its id. The definition itself goes to the instance, so that whoever has a part or a list of it goes on with that,
-		and what the others get is a copy. coming: parts that the edit will put on a sheet, which stay what they are now, even inside a block that they are of. Every path stays what it was.
+		and what the others get is a copy. coming: parts that the edit will put on a sheet, which stay what they are now, even inside a block that they are of. Every path stays what it was. Returns whether one of them did not have its definition for itself.
 	*/
 	static own(project, path, coming = []) {
 		let changed = false;
@@ -349,6 +382,7 @@ class Blocks {
 			changed = true;
 		}
 		if (changed) this.bind(project.blocks);
+		return changed;
 	}
 
 	/*
@@ -1117,11 +1151,12 @@ class Blocks {
 		return Array.from(text).length * size * this.#advance / 24;
 	}
 
-	// The box, a lead and a name for each pin, and the block's name in the middle, as large as it fits. One with a package has each pin's number there beside its lead.
+	// The box, a lead and a name for each pin, and the block's name in the middle, as large as it fits. The box has the block's color, if it has one. One with a package has each pin's number there beside its lead.
 	static #symbol(block, pins, size) {
 		const left = 1;
 		const right = size.width - 1;
 		const shapes = [{ line: [[left, 0], [right, 0], [right, size.height], [left, size.height], [left, 0]] }];
+		if (block.color) shapes[0].color = block.color;
 		const middle = size.height / 2;
 		let room = right - left - 0.4;
 		for (const pin of pins) {
@@ -1288,7 +1323,7 @@ class Blocks {
 	// What a project keeps of a definition (Circuit.js, the format), in the order in which a file is read: so not what only the library's has, its category and its words for the picker (Gates.js).
 	static #plain(block) {
 		const plain = { id: block.id, name: block.name, parts: block.parts, wires: block.wires, notes: block.notes };
-		for (const key of ["about", "source", "behavior", "vectors", "level", "package", "checks", "timing", "memories"])
+		for (const key of ["color", "about", "source", "behavior", "vectors", "level", "package", "checks", "timing", "memories"])
 			if (block[key]) plain[key] = block[key];
 		return plain;
 	}

@@ -569,7 +569,16 @@ function tests(lookup) {
 					checks.push(same(label + ": what shows before the rest is asked for", labels.join(", "), prefix + "R1 resistance, " + prefix + "C1 capacitance"), same(label + ": values that are not those of the part inside", wrong.join(", ") || "none", "none"), same(label + ": what is left out", String(more), "null"));
 				}
 				const sections = describe(document, ["X1"]);
-				checks.push(same("What the panel has", kinds(sections), "damage, live, block, inside, probes, explain, gate, level, behavior, vectors, replace, fold"), same("What is said of the block", Object.keys(section_of(sections, "block")).join(", "), "kind, heading, part, block, info"));
+				checks.push(same("What the panel has", kinds(sections), "damage, live, block, inside, probes, explain, gate, level, behavior, vectors, replace, fold"), same("What is said of the block", Object.keys(section_of(sections, "block")).join(", "), "kind, heading, part, block, colors, info"));
+				blocks.at(document, "X3").color = "#e2a04a";
+				blocks.at(document, "X3.X1").color = "#74abe0";
+				const offered = [];
+				for (const [path, id] of [['', "X1"], ['', "X3"], ["X3", "X1"]]) {
+					const list = [];
+					for (const { color, ids } of section_of(panel.describe(blocks.sheet(document, path), new Set([id]), circuit.compile(document, path)), "block").colors) list.push(ids.join() + ' ' + color);
+					offered.push(list.join(" and "));
+				}
+				checks.push(same("The border colors of the others, for X1, X3 and X3.X1", offered.join("; "), "X3 #e2a04a and X3.X1 #74abe0; X3.X1 #74abe0; X3 #e2a04a"));
 				const behaving = blocks.of(document, circuit.part(document, "X1"));
 				behaving.behavior = "OUT = IN";
 				blocks.bind(document.blocks);

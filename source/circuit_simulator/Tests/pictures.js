@@ -6,7 +6,7 @@
 	- Every example's schematic and breadboard, and the insides of its blocks: the SVG has what the PNG has, on dark and on white.
 	- Circuits that run, with voltage colours, dots, readings, probes and what is past its rating.
 	- What shows now against the view's own drawing on the screen, with the edges that controls cover.
-	- The colours on the screen's ground and on white, by the contrast that WCAG 2 defines (contrast.js).
+	- The colours on the screen's ground and on white, by the contrast that WCAG 2 defines (contrast.js), and that of a block's border, which can be any.
 	- The parts list against the parts of the compiled circuit, and that each drawing fits its paper.
 */
 const path = require("node:path");
@@ -317,6 +317,80 @@ function tests(lookup) {
 			check.that("The faintest, " + faintest + ", " + least.toFixed(2) + " to 1", least >= 4.5);
 		}),
 
+		test("pictures_borders", "The border of a block in any color", "A stage's, in light colors, dark ones and ones without a hue: on the screen's ground it is the one that somebody picked, and on white it stands out by 4.5 to 1 at least, with the hue it had. On a breadboard it is the edge of the block's box, or of a chip, 0.6 mm wide just inside the line around that, and stays as it was picked on white too, as every real thing's does. The file has what the image has.", async (check) => {
+			const paper = channels_of("#ffffff");
+			// Where a colour is on the wheel of hues, in degrees, or null for a grey.
+			const hue_of = ([red, green, blue]) => {
+				const [most, least] = [Math.max(red, green, blue), Math.min(red, green, blue)];
+				if (most - least < 12) return null;
+				const sixth = most === red ? (green - blue) / (most - least) : most === green ? 2 + (blue - red) / (most - least) : 4 + (red - green) / (most - least);
+				return (60 * sixth + 360) % 360;
+			};
+			const hex_of = ([red, green, blue]) => {
+				let text = '#';
+				for (const channel of [red, green, blue]) text += Math.round(channel).toString(16).padStart(2, '0');
+				return text;
+			};
+			for (const color of ["#e2a04a", "#ffe600", "#74abe0", "#10204a", "#7a0000", "#ffffff", "#8a8a8a", "#000000"]) {
+				const { document } = opened("blocks");
+				blocks.own(document, "X1");
+				blocks.at(document, "X1").color = color;
+				const compiled = circuit.compile(document);
+				for (const light of [false, true]) {
+					const { wrong, notes } = await compared(pictures.make("schematic", scene_of("schematic", document, compiled), { light: light }));
+					const drawn = [];
+					// A symbol's line is 1.6 pixels wide, and this one half as wide again.
+					for (const { kind, outline, width, paint } of notes)
+						if (kind === "stroke" && outline.length === 4 && Math.abs(width - 2.4) < 1e-3) drawn.push(paint.color);
+					const name = color + (light ? " on white" : '');
+					check.equal(name + ": lines, and what differs in the image", [drawn.length, wrong], [1, null]);
+					if (!light) {
+						check.equal(name, hex_of(drawn[0]), color);
+						continue;
+					}
+					const [ratio, own] = [contrast(drawn[0], paper), hue_of(channels_of(color))];
+					check.that(name + ", " + hex_of(drawn[0]) + ", " + ratio.toFixed(2) + " to 1", ratio >= 4.5 && (own === null || ratio < 4.65));
+					const now = hue_of(drawn[0]);
+					const turned = own === null || now === null ? own === now ? 0 : Infinity : Math.abs((now - own + 540) % 360 - 180);
+					check.that("Its hue is turned by " + turned.toFixed(1) + '°', turned < 3);
+				}
+			}
+			check.equal("The screen's colors are as they were", camera.picked("#e2a04a"), "#e2a04a");
+
+			// A box and a chip on a breadboard.
+			const source = { format: circuit.format, version: circuit.version, blocks: [{ id: "B1", name: "Divider", color: "#e2a04a", parts: [
+				{ id: "IN", type: "port", x: 0, y: 0 }, { id: "R1", type: "resistor", x: 0, y: 0 }, { id: "OUT", type: "port", x: 4, y: 0, rotation: 2, values: { direction: "output" } }, { id: "R2", type: "resistor", x: 4, y: 0, rotation: 1 }, { id: "GND", type: "port", x: 4, y: 4, rotation: 3, values: { direction: "ground" } }
+			], wires: [], notes: [] }], boards: [{ id: "BB1", type: "bb830", x: 0, y: 0 }], parts: [{ id: "X1", type: "block:B1", x: 10, y: 0, place: { x: 20, y: 24, leads: ["a5", "a10", "a15"] } }] };
+			const chips = opened("chips").document;
+			let chip = null;
+			for (const part of chips.parts)
+				if (!chip && blocks.of(chips, part) && part.place) chip = part;
+			blocks.own(chips, chip.id);
+			blocks.of(chips, chip).color = "#74abe0";
+			for (const [name, document, color] of [["A box", circuit.read(source).document, "#e2a04a"], ["A chip", chips, "#74abe0"]]) {
+				blocks.bind(document.blocks);
+				const compiled = circuit.compile(document);
+				for (const light of [false, true]) {
+					const picture = pictures.make("breadboard", scene_of("breadboard", document, compiled), { light: light });
+					const { wrong, notes } = await compared(picture);
+					const [edges, others] = [[], []];
+					for (const note of notes) {
+						if (note.kind !== "stroke") continue;
+						if (hex_of(note.paint.color) === color) edges.push(note);
+						else others.push(box_of(note.outline));
+					}
+					const wide = 0.6 * picture.place.view.zoom * bench.grid / packages.pitch;
+					let around = 0;
+					for (const { outline, width } of edges) {
+						const { left, top, right, bottom } = box_of(outline);
+						for (const other of others)
+							if (Math.max(Math.abs(width - wide), Math.abs(left - other.left - wide / 2), Math.abs(top - other.top - wide / 2), Math.abs(other.right - right - wide / 2), Math.abs(other.bottom - bottom - wide / 2)) < 0.02) around++;
+					}
+					check.equal(name + (light ? " on white" : '') + ": edges, lines just around them, and what differs in the image", [edges.length, around, wrong], [1, 1, null]);
+				}
+			}
+		}),
+
 		test("pictures_dark", "The colours on the screen", "Every letter of every example as the screen shows it, on the schematic and on the breadboard, where an IC's name is on its black package and a hole's number on white plastic: 4.5 to 1 at least from what is behind it, as WCAG 2.2 asks of text. What a display of logic shows in place of a value, before there is one, tells what kind it is, as the rest of its symbol does: 3 to 1.", async (check) => {
 			const signs = ['1', "0x…", "123…", "0b…"];
 			const faint = channels_of(tokens.ink_faint).join();
@@ -585,6 +659,15 @@ function tests(lookup) {
 			blocks.own(document, "X2.X1");
 			blocks.at(document, "X2.X1").name = "Filter";
 			check.equal("With another name for the one in X2", insides(), ["Stage: X1, X3:", "Low-pass: X1.X1: 100nF", "Stage: X2:", "Filter: X2.X1: 100nF", "Low-pass: X3.X1: 220nF"]);
+			// So is the color of a border, of a block in the drawing. That of the block itself is in the drawing around it.
+			blocks.own(document, "X3.X1");
+			blocks.at(document, "X3.X1").color = "#e2a04a";
+			check.equal("With a color for the one in X3", insides(), ["Stage: X1:", "Low-pass: X1.X1: 100nF", "Stage: X2:", "Filter: X2.X1: 100nF", "Stage: X3:", "Low-pass: X3.X1: 220nF"]);
+			blocks.own(document, "X1");
+			blocks.at(document, "X1.X1").color = "#e2a04a";
+			check.equal("And for the one in X1", insides(), ["Stage: X1, X3:", "Low-pass: X1.X1: 100nF", "Stage: X2:", "Filter: X2.X1: 100nF", "Low-pass: X3.X1: 220nF"]);
+			blocks.at(document, "X1").color = "#74abe0";
+			check.equal("And for X1 itself", insides(), ["Stage: X1, X3:", "Low-pass: X1.X1: 100nF", "Stage: X2:", "Filter: X2.X1: 100nF", "Low-pass: X3.X1: 220nF"]);
 			check.equal("What does not fit, or is smaller than it has to be", wrong.slice(0, 5), []);
 			check.above("Drawings", drawings, 100);
 			check.equal("On their long side", wide_ones, ["transistors", "blocks", "adders", "computer", "computer_boards"]);

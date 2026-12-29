@@ -193,11 +193,11 @@ class LevelsView {
 	}
 
 	/*
-		A sheet as a short text, without what has one of the keys in left_out. An instance on it has what is in it in place of its block's id, which is another one once the block has been changed and is as it was again (Blocks.own). known: Map(a
+		A sheet as a short text, without what has one of the keys in left_out, and without its color, as a block's is no part of the circuit. An instance on it has what is in it in place of its block's id, which is another one once the block has been changed and is as it was again (Blocks.own). known: Map(a
 		definition's id -> its text).
 	*/
 	static #text(project, sheet, left_out, known = new Map()) {
-		return GateBlocks.hash(JSON.stringify(Object.assign({}, sheet, { id: undefined, blocks: undefined }), (key, value) => {
+		return GateBlocks.hash(JSON.stringify(Object.assign({}, sheet, { id: undefined, color: undefined, blocks: undefined }), (key, value) => {
 			if (left_out.includes(key)) return undefined;
 			const id = key === "type" ? Blocks.id_of(value) : null;
 			if (id === null) return value;

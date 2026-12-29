@@ -115,7 +115,7 @@ function tests(lookup) {
 			id: "contrast_style",
 			group: "Contrast",
 			title: "The page's own style",
-			about: "Read rule by rule: every colour in it is one of the site's, and a text is in none that is too faint. What is pressed, picked or open is told by the shade of its ground and has no white line, as the owner wants it. That shade is 1.4 to 1 at most, so where the device asks for more contrast each has a line.",
+			about: "Read rule by rule: every colour in it is one of the site's, but for the ring of all hues that stands for any color a block's border can have, and a text is in none that is too faint. What is pressed, picked or open is told by the shade of its ground and has no white line, as the owner wants it. That shade is 1.4 to 1 at most, so where the device asks for more contrast each has a line.",
 			run: () => {
 				const checks = [];
 				const rules = read_rules();
@@ -124,6 +124,8 @@ function tests(lookup) {
 				// On white paper it is 5.96 to 1.
 				const paper = ["#paper th"];
 				const known = new Set(words.concat(["accent", "page", "well", "trace"]));
+				// What shows colors to pick from.
+				const hues = [".panel .border_color.any::before"];
 				const [strange, faint, filled, unlined, white] = [[], [], [], [], []];
 				let texts = 0;
 				// What has a white line, or a ring, where more contrast is asked for (its selector without a :not), and what has one elsewhere, which only these may, as they have no shade: the word that a memory gives, and the number that is picked among the equations.
@@ -153,7 +155,7 @@ function tests(lookup) {
 						}
 					}
 					for (const [name, value] of values)
-						if (/^(border|background|fill|stroke|outline|box-shadow)/.test(name) && /#[0-9a-f]{3,8}\b/i.test(value)) strange.push(selectors[0] + ": " + name + ' ' + value);
+						if (/^(border|background|fill|stroke|outline|box-shadow)/.test(name) && /#[0-9a-f]{3,8}\b/i.test(value) && !hues.includes(selectors.join())) strange.push(selectors[0] + ": " + name + ' ' + value);
 					if (token_of(values.get("background")) !== "accent_wash") continue;
 					for (const selector of selectors) {
 						// A row is lined at its first cell; the step of a microcode's row is filled with white, and the memory's button has the rule of every button in a panel.

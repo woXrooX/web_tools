@@ -8,7 +8,7 @@
 	exception). What a source gives: a resistor's bands (Bands.js, IEC 60062); an electrolytic capacitor's black sleeve with its light
 	stripe at the − lead (Nichicon UVR); the black epoxy of a ceramic one (Vishay K); a diode's band at its cathode; an LED's clear or diffused
 	lens, and its light by its wavelength or chromaticity (Spectrum.js); the slide switch's grey frame and red actuator (Würth WS-SLTV).
-	Every other colour is only the usual one of such a part.
+	Every other colour is only the usual one of such a part. A block's box or chip has its edge in the color that somebody gave its border (Blocks.js), as a line of paint around it (#edge).
 
 	What moves: a push button's plunger, down while it is held; the slide switch's actuator, which travels 1.6 mm (WS-SLTV) and is
 	drawn on the side of the pin that its middle one is connected to; and the knob, which turns 280° from end to end (Bourns 3386, nominal), clockwise toward end 3.
@@ -408,6 +408,7 @@ class Bodies {
 		context.fillStyle = this.#paint.plastic;
 		context.fill();
 		context.stroke();
+		this.#edge(context, form, part, 0.35);
 		context.beginPath();
 		context.arc(-form.width / 2, 0, 0.9, -Math.PI / 2, Math.PI / 2);
 		context.fillStyle = this.#paint.plastic_light;
@@ -675,6 +676,7 @@ class Bodies {
 		context.strokeStyle = this.#paint.panel_edge;
 		context.lineWidth = 0.3;
 		context.stroke();
+		this.#edge(context, form, part, 1.2);
 		const definition = Parts.types[part.type];
 		this.#print(context, definition.label, 0, -down + 2.6, 2.1, state, this.#paint.print, form.width - 3);
 		this.#rounded(context, -half + 2, -down + 4.6, form.width - 4, form.height - 6.8, 0.5);
@@ -685,6 +687,19 @@ class Bodies {
 	}
 
 	// ---- shared ----
+
+	// The edge of a block's body in the color of its border, if it has one, inside the body's own edge. radius: that of the body's corners.
+	static #edge(context, form, part, radius) {
+		const color = Blocks.color_of(part);
+		if (!color) return;
+		const half = 0.3;
+		context.save();
+		this.#rounded(context, half - form.width / 2, half - form.height / 2, form.width - 2 * half, form.height - 2 * half, Math.max(0, radius - half));
+		context.strokeStyle = color;
+		context.lineWidth = 2 * half;
+		context.stroke();
+		context.restore();
+	}
 
 	// What is printed on a chip or a transistor: the name of its type, from its label, a block's in full.
 	static #marking(part) {

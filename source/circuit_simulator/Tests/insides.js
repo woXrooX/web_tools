@@ -7,6 +7,7 @@
 	- The fit follows an edit of the block.
 	- The board draws an inside in its room and nowhere else, fainter the smaller it is and not at all once it is out of sight, and the same whether it begins with the circuit or with the block that all of the view is in.
 	- A small one has no letters, dots or notes, and the one in use has an outline.
+	- The border that somebody gave a color is the one thing that looks different with it: how wide it is from far and from near, what takes its place, and where it is on a block that is turned.
 	- The outline of a block that is being placed, one of the library whose own blocks the circuit has not got yet among them, has nothing in it.
 	How it looks, and how it is worked on, was tried in a browser (protocol: MANUAL TESTS).
 */
@@ -567,6 +568,169 @@ function tests(lookup) {
 					else checks.push(same("What is drawn in " + part.id + " is the same in both cases", drawn.get(part.id) === text, part.id !== "X1"));
 				}
 			}
+			return checks;
+		}),
+		test("insides_borders", "A border in a color that somebody picked", "The first of three stages has one, and the low-pass in the second another. Nothing else on the canvas is drawn in another way. It is half as wide again as a symbol's line, but from far two pixels, or the twelfth part of the box's shorter side where that is less, and a third wider still while the block is selected or what is in it is in use, which has no outline in ink then. What is wrong with the block is told in its place, but for one that is selected, under the pointer or in use. A stage and an adder that are turned in all eight ways have it around their boxes, and the names of the adder's pins are as much further out as it is wider than the usual line. On a sheet that is not simulated it is fainter, and so is that of a block that is being placed.", () => {
+			const checks = [];
+			const size = { width: 1400, height: 700 };
+			const [color, second] = ["#e2a04a", "#74abe0"];
+			const names = new Map([[color, "its own"], [second, "the other's"], [tokens.ink, "ink"], [tokens.ink_soft, "usual"], [tokens.ink_faint, "faint"], [tokens.warn, "warning"], [tokens.danger, "danger"]]);
+			// An example twice, without and with the colors that some of its blocks get: Map(whether it has them -> the circuit).
+			const twice = (id, colors, change = null) => {
+				const pair = new Map();
+				for (const picked of [false, true])
+					pair.set(picked, opened(id, (project) => {
+						if (change) change(project);
+						if (!picked) return;
+						for (const [path, wanted] of colors) {
+							blocks.own(project, path);
+							blocks.at(project, path).color = wanted;
+						}
+					}));
+				return pair;
+			};
+			// A part's box on the canvas, by the camera of its sheet.
+			const box_at = (part, view) => {
+				const [left, top, right, bottom] = parts.types[part.type].room(part);
+				const [one, other] = [parts.place(part, left, top), parts.place(part, right, bottom)];
+				const square = board.grid * view.zoom;
+				return { left: view.x + Math.min(one[0], other[0]) * square, top: view.y + Math.min(one[1], other[1]) * square, right: view.x + Math.max(one[0], other[0]) * square, bottom: view.y + Math.max(one[1], other[1]) * square };
+			};
+			// A circuit with one of its blocks in the middle, at a zoom. change: what is done to the scene before it is drawn; used: the path of the sheet in use.
+			const drawn = (example, id, zoom, change = null, used = '') => {
+				blocks.bind(example.project.blocks);
+				const part = circuit.part(example.project, id);
+				const [across, down] = parts.middle(part);
+				const view = { x: size.width / 2 - across * board.grid * zoom, y: size.height / 2 - down * board.grid * zoom, zoom: zoom };
+				const scene = scene_of(example, '', view, size, used);
+				if (change) change(scene);
+				return { scene: scene, view: view, box: box_at(part, view), notes: notes_of(scene, view, size) };
+			};
+			// The lines around a box, those further down first: { color, width, alpha }.
+			const around = (notes, box) => {
+				const lines = [];
+				for (const { kind, outline, paint, width } of notes) {
+					if (kind !== "stroke" || outline.length !== 4) continue;
+					const stands = box_of(outline);
+					if (!holds(box, stands, -1e-3) || !holds(stands, box, -1e-3)) continue;
+					for (const [one, name] of names)
+						if (channels_of(one).slice(0, 3).join() === paint.color.slice(0, 3).join()) lines.push({ color: name, width: width, alpha: paint.color[3] });
+				}
+				return lines;
+			};
+			const told = (lines) => {
+				const list = [];
+				for (const { color: name, width, alpha } of lines) list.push(name + ' ' + width.toFixed(2) + (alpha < 1 ? " at " + alpha.toFixed(2) : ''));
+				return list.join(", ") || "none";
+			};
+			const last = (lines) => lines[lines.length - 1];
+
+			// Nothing else is drawn in another way.
+			const stages = twice("blocks", [["X1", color], ["X2.X1", second]]);
+			const [plain, picked] = [stages.get(false), stages.get(true)];
+			const [before, after] = [drawn(plain, "X1", 0.3), drawn(picked, "X1", 0.3)];
+			const [gone, come] = [without(before.notes, after.notes), without(after.notes, before.notes)];
+			checks.push(same("At 30 %, insides in sight", after.scene.insides.length, 0), same("Not drawn any more", gone.length + ": " + told(around(gone, before.box)), "1: usual 0.48"), same("Drawn in its place", come.length + ": " + told(around(come, after.box)), "1: its own 2.00"));
+
+			// How wide it is: a square of the grid has 24 pixels at 100 %, and the box is 4 high.
+			for (const [zoom, wanted] of [[0.02, 0.16], [0.1, 0.8], [0.2, 1.6], [0.3, 2], [0.8, 2], [1, 2.4], [2, 4.8]]) {
+				const { notes, box } = drawn(picked, "X1", zoom);
+				checks.push(same("Pixels at " + zoom * 100 + " %", last(around(notes, box)).width.toFixed(2), wanted.toFixed(2)));
+			}
+			for (const zoom of [1, 2, 6]) {
+				const [usual, own] = [drawn(plain, "X1", zoom), drawn(picked, "X1", zoom)];
+				checks.push(same("Times the usual line at " + zoom * 100 + " %", (last(around(own.notes, own.box)).width / around(usual.notes, usual.box)[0].width).toFixed(3), "1.500"));
+			}
+
+			// What takes its place, and what does not.
+			const select = (scene) => scene.selection.add("X1");
+			const hover = (scene) => Object.assign(scene, { hover: "X1" });
+			const warn = (scene) => Object.assign(scene, { highlight: { parts: new Map([["X1", "warn"]]), nodes: new Map() } });
+			const damage = (scene) => Object.assign(scene, { damaged: new Map([["X1", {}]]) });
+			const issue = (scene) => Object.assign(scene, { live: { flows: new Map(), readings: new Map(), issues: new Map([["X1", [{}]]]), floating: new Set() } });
+			const both = (one, other) => (scene) => {
+				one(scene);
+				other(scene);
+			};
+			for (const [name, change, used, wanted] of [
+				["selected", select, '', "its own 3.20"], ["under the pointer", hover, '', "its own 2.40"], ["in use, over that of its symbol", null, "X1", "its own 2.40, its own 3.20"], ["with a warning", warn, '', "warning 2.40"], ["damaged", damage, '', "danger 2.40"], ["with a problem", issue, '', "danger 2.40"],
+				["damaged and selected", both(damage, select), '', "its own 3.20"], ["damaged and under the pointer", both(damage, hover), '', "its own 2.40"], ["damaged and in use", damage, "X1", "danger 2.40, its own 3.20"]
+			]) {
+				const { notes, box } = drawn(picked, "X1", 1, (scene) => {
+					// Without what is in it, which would draw it once more, but for one in use.
+					if (!used) scene.insides = [];
+					if (change) change(scene);
+				}, used);
+				checks.push(same("At 100 %, " + name, told(around(notes, box)), wanted));
+			}
+
+			// One in another block: from the zoom of the circuit where it comes into sight to one where it is as large as the circuit's.
+			for (const zoom of [1, 2, 8]) {
+				const { scene, view, notes } = drawn(picked, "X2", zoom);
+				for (const { part, place, scene: { document: sheet } } of scene.insides) {
+					if (part.id !== "X2") continue;
+					const inner = insides.view(place, view);
+					const box = box_at(circuit.part(sheet, "X1"), inner);
+					const line = last(around(notes, box));
+					checks.push(same("In X2 at " + zoom * 100 + " %, whose inside is at " + Math.round(inner.zoom * 100) + " %", line.color + ' ' + line.width.toFixed(2), "the other's " + Math.max(Math.min(2, (box.bottom - box.top) / 12), 2.4 * inner.zoom).toFixed(2)));
+				}
+			}
+
+			// Turned in every way: a stage, whose box is wider than it is high, and an adder, which has pins on all four sides, with what is in it.
+			const adders = twice("adders", [["X1", color], ["X1.X2", second], ["X2.X2", second]], (project) => {
+				circuit.part(project, "X1").level = "behavior";
+			});
+			const pins = new Set();
+			for (const { name } of parts.types[circuit.part(adders.get(true).project, "X1").type].pin_list) pins.add(name);
+			const wrong = [];
+			let captions = 0;
+			for (let way = 0; way < 8; way++) {
+				for (const { project } of [picked, ...adders.values()]) Object.assign(circuit.part(project, "X1"), { rotation: way % 4, flip: way > 3 });
+				const stage = drawn(picked, "X1", 0.3);
+				if (told(around(stage.notes, stage.box)) !== "its own 2.00") wrong.push("way " + way + ": not around a stage's box");
+				const [usual, own] = [drawn(adders.get(false), "X1", 2), drawn(adders.get(true), "X1", 2)];
+				const [line, wide] = [around(usual.notes, usual.box)[0], last(around(own.notes, own.box))];
+				if (!line || !wide || line.color !== "usual" || wide.color !== "its own") {
+					wrong.push("way " + way + ": not around the same box");
+					continue;
+				}
+				// The names near the box, outside of it: Map(a pin's name -> where).
+				const places = [];
+				const { left, top, right, bottom } = own.box;
+				for (const { notes } of [usual, own]) {
+					const found = new Map();
+					for (const note of notes)
+						if (note.kind === "text" && pins.has(note.text) && holds({ left: left - 40, top: top - 40, right: right + 40, bottom: bottom + 40 }, place_of(note)) && !holds(own.box, place_of(note))) found.set(note.text, note.at);
+					places.push(found);
+				}
+				const further = (wide.width - line.width) / 2;
+				for (const [name, [x, y]] of places[0]) {
+					captions++;
+					const [now_x, now_y] = places[1].get(name) || [Infinity, Infinity];
+					const [across, down] = y < top || y > bottom ? [0, y < top ? -further : further] : [x < left ? -further : further, 0];
+					if (Math.hypot(now_x - x - across, now_y - y - down) > 1e-6) wrong.push("way " + way + ", " + name + " by " + (now_x - x).toFixed(2) + ' ' + (now_y - y).toFixed(2));
+				}
+			}
+			checks.push(same("Names of an adder's pins, in the eight ways that it can be turned", captions, 8 * pins.size), same("Those that do not keep clear of its border, or not around its box", listed(wrong), "none"));
+			for (const { project } of [picked, ...adders.values()]) Object.assign(circuit.part(project, "X1"), { rotation: 0, flip: false });
+
+			// The full adders in the first adder, which runs from its behavior, and in the second one, which runs as it is drawn.
+			for (const [id, marked, wanted] of [["X1", false, "the other's at 0.45"], ["X2", false, "the other's"], ["X1", true, "the other's"]]) {
+				const { scene, view, notes } = drawn(adders.get(true), id, 6, (scene) => {
+					for (const { part, scene: inner } of scene.insides)
+						if (part.id === id && marked) inner.selection.add("X2");
+				});
+				for (const { part, place, scene: { document: sheet } } of scene.insides) {
+					if (part.id !== id) continue;
+					const { color: name, alpha } = last(around(notes, box_at(circuit.part(sheet, "X2"), insides.view(place, view))));
+					checks.push(same("In adder " + id + (marked ? ", selected there" : ''), name + (alpha < 1 ? " at " + alpha.toFixed(2) : ''), wanted));
+				}
+			}
+
+			const placing = drawn(picked, "X1", 1, (scene) => {
+				Object.assign(scene, { insides: [], document: Object.assign({}, scene.document, { parts: [] }), preview: { ghost: circuit.part(picked.project, "X1") } });
+			});
+			checks.push(same("Being placed", told(around(placing.notes, placing.box)), "its own 2.40 at 0.55"));
 			return checks;
 		}),
 		test("insides_outline", "A block that is being placed", "The outline of each block of the library on an empty circuit, which has none of the blocks in it yet, at 100 % and at 600 %, where the inside of a placed one is in sight. The outline has nothing in it, so its name stays in its middle, and beside it is only what it will be called, X1.", () => {

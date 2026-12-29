@@ -332,7 +332,7 @@ sheets["74hc595"] = {
 	- delays: [from, to, ways, 74HC at 2 V, at 4.5 V, at 6 V, 74HCT at 4.5 V], each time [typical, maximum], the same one for all of the ways.
 	- rules: [rule, pins, edge, [74HC at 2 V, at 4.5 V, at 6 V, 74HCT at 4.5 V], first, move].
 	- gates: [74HC, 74HCT]. current: the most at rest, µA, of 74HC at 6 V and of 74HCT at 5.5 V. outputs: [74HC, 74HCT].
-	- diagram: the gates of its logic diagram from an output #Y back to the inputs, each with what is at its inputs from the top down (gates_behind).
+	- diagram: [an output, the gates of its logic diagram from there back to the inputs], each gate with what is at its inputs from the top down (gates_behind). With it the rules are tried on the gates too.
 	Both are tried at 4.5 V, and with fewer steps at their other supplies (others): 74HC at 2 and 6 V, 74HCT at 5.5 V, up to where its times count.
 */
 const hcmos = (number, twin, { pins, delays, rules = [], gates = [0, 0], diagram, current, outputs = [], families = ["74hc", "74hct"] }) => {
@@ -361,11 +361,11 @@ const hcmos = (number, twin, { pins, delays, rules = [], gates = [0, 0], diagram
 	}
 };
 const gate_pins = "1A 1B 1Y 2A 2B 2Y GND 3Y 3A 3B 4Y 4A 4B VCC";
-hcmos("00", "74ls00", { pins: [gate_pins], delays: [["#A #B", "#Y", "rise fall", [25, 90], [9, 18], [7, 15], [12, 19]]], diagram: "not(nor(not(#A), not(#B)))", current: 2 });
-hcmos("02", "74ls02", { pins: ["1Y 1A 1B 2Y 2A 2B GND 3A 3B 3Y 4A 4B 4Y VCC"], delays: [["#A #B", "#Y", "rise fall", [25, 90], [9, 18], [7, 15], [11, 19]]], diagram: "not(nand(not(#A), not(#B)))", current: 2 });
+hcmos("00", "74ls00", { pins: [gate_pins], delays: [["#A #B", "#Y", "rise fall", [25, 90], [9, 18], [7, 15], [12, 19]]], diagram: ["#Y", "not(nor(not(#A), not(#B)))"], current: 2 });
+hcmos("02", "74ls02", { pins: ["1Y 1A 1B 2Y 2A 2B GND 3A 3B 3Y 4A 4B 4Y VCC"], delays: [["#A #B", "#Y", "rise fall", [25, 90], [9, 18], [7, 15], [11, 19]]], diagram: ["#Y", "not(nand(not(#A), not(#B)))"], current: 2 });
 hcmos("04", "74ls04", { pins: ["1A 1Y 2A 2Y 3A 3Y GND 4Y 4A 5Y 5A 6Y 6A VCC"], delays: [["#A", "#Y", "rise fall", [25, 85], [9, 17], [7, 14], [10, 19]]], current: 2 });
 hcmos("08", "74ls08", { pins: [gate_pins], delays: [["#A #B", "#Y", "rise fall", [25, 90], [9, 18], [7, 15], [14, 24]]], current: 2 });
-hcmos("32", "74ls32", { pins: [gate_pins], delays: [["#A #B", "#Y", "rise fall", [22, 90], [8, 18], [6, 15], [11, 24]]], diagram: "not(not(nand(not(#A), not(#B))))", current: 2 });
+hcmos("32", "74ls32", { pins: [gate_pins], delays: [["#A #B", "#Y", "rise fall", [22, 90], [8, 18], [6, 15], [11, 24]]], diagram: ["#Y", "not(not(nand(not(#A), not(#B))))"], current: 2 });
 hcmos("86", "74ls86", { pins: [gate_pins], delays: [["#A #B", "#Y", "rise fall", [39, 120], [14, 24], [11, 20], [17, 32]]], gates: [2, 2], current: 2 });
 hcmos("107", "74ls107", {
 	pins: ["1J n1Q 1Q 1K 2Q n2Q GND 2J n2CP n2R 2K n1CP n1R VCC", "1J 1nQ 1Q 1K 2Q 2nQ GND 2J 2CLK 2nCLR 2K 1CLK 1nCLR VCC"],
@@ -400,7 +400,7 @@ hcmos("157", "74ls157", {
 	pins: ["S 1I0 1I1 1Y 2I0 2I1 2Y GND 3Y 3I1 3I0 4Y 4I1 4I0 nE VCC", "S 1A 1B 1Y 2A 2B 2Y GND 3Y 3B 3A 4Y 4B 4A nG VCC"],
 	delays: [["#A #B", "#Y", "rise fall", [36, 125], [13, 25], [10, 21], [16, 27]], ["nG", "#Y", "rise fall", [39, 115], [14, 23], [11, 20], [15, 26]], ['S', "#Y", "rise fall", [41, 125], [15, 25], [12, 21], [22, 37]]],
 	gates: [1, 1],
-	diagram: "not(nor(and(nor(not(buffer(S)), buffer(nG)), buffer(#B)), and(nor(buffer(S), buffer(nG)), buffer(#A))))",
+	diagram: ["#Y", "not(nor(and(nor(not(buffer(S)), buffer(nG)), buffer(#B)), and(nor(buffer(S), buffer(nG)), buffer(#A))))"],
 	current: 8
 });
 hcmos("161", "74ls161", {
@@ -426,12 +426,13 @@ hcmos("173", "74ls173", {
 		["M N", "#Q", "on_high on_low", [52, 150], [19, 30], [15, 26], [20, 35]], ["M N", "#Q", "off_high off_low", [52, 150], [19, 30], [15, 26], [19, 30]]
 	],
 	rules: [
-		["setup", "nG1 nG2", ["CLK", 1], [100, 20, 17, 22], [{ CLR: 1 }, { CLR: 0, "1D": 1 }]], ["setup", "1D 2D 3D 4D", ["CLK", 1], [60, 12, 10, 12], [{ CLR: 1 }, { CLR: 0 }]],
+		["setup", "nG1 nG2", ["CLK", 1], [100, 20, 17, 22], [{ "1D": 1 }, { CLK: 1 }, { CLK: 0, "1D": 0 }]], ["setup", "1D 2D 3D 4D", ["CLK", 1], [60, 12, 10, 12], [{ CLR: 1 }, { CLR: 0 }]],
 		["hold", "nG1 nG2", ["CLK", 1], [0, 0, 0, 0], [{ CLR: 1 }, { CLR: 0, "1D": 1 }]], ["hold", "1D 2D 3D 4D", ["CLK", 1], [1, 1, 1, 0], [{ CLR: 1 }, { CLR: 0 }]],
 		["removal", "CLR", ["CLK", 1], [60, 12, 10, 12], [{ CLR: 1, "1D": 1 }], [1, 0]],
 		["width", "CLK", null, [80, 16, 14, 16], [{ CLR: 1 }, { CLR: 0, "1D": 1 }], [0, 1]], ["width", "CLK", null, [80, 16, 14, 16], [{ CLR: 1 }, { CLR: 0, CLK: 1 }, { "1D": 1 }], [1, 0]],
 		["width", "CLR", null, [80, 16, 14, 15], [{ "1D": 1 }, { CLK: 1 }, { CLK: 0 }], [0, 1]]
 	],
+	diagram: ["#Q", "tristate(not(nQ(or(and(Q, not(and(not(nG1), not(nG2)))), and(buffer(#D), and(not(nG1), not(nG2)))), buffer(buffer(CLK)), not(buffer(CLR)))), and(not(M), not(N)))"],
 	current: 8,
 	outputs: [[["1Q", [{ "1D": 1 }, { CLK: 1 }], 1, 4.32, 6], ["1Q", [{ "1D": 0 }, { CLK: 1 }], 0, 0.15, 6]], [["1Q", [{ "1D": 1 }, { CLK: 1 }], 1, 4.32, 6], ["1Q", [{ "1D": 0 }, { CLK: 1 }], 0, 0.15, 6]]]
 });
@@ -734,7 +735,7 @@ function tests(lookup) {
 		}
 		return tally;
 	};
-	// The gates inside a chip from each of its outputs back to its inputs: { "1Y": "not(nor(not(1A), not(1B)))" }.
+	// The gates inside a chip from each of its outputs back to its inputs: { "1Y": "not(nor(not(1A), not(1B)))" }. A flip-flop is named by its output that the way comes to, Q or nQ, and has its data, its clock and its reset at its inputs.
 	const gates_behind = (id) => {
 		const document = circuit.empty();
 		const own = blocks.import(document, "library:" + id);
@@ -743,22 +744,24 @@ function tests(lookup) {
 		chip.level = "drawn";
 		document.parts.push(chip);
 		const compiled = circuit.compile(document);
-		// What each net comes from: an input of the chip, or [a gate's kind, the nets of its inputs].
+		// What each net comes from: an input of the chip, or a part, by its kind or its output's name, and the nets of its inputs.
 		const sources = new Map();
 		for (const [part, pins] of compiled.whole.logic.pins) {
 			const inputs = [];
-			for (const { role, nets: [net] } of pins) {
-				if (role === "in") inputs.push(net);
-				else sources.set(net, [compiled.whole.simulated.get(part).type.replace("logic_", ''), inputs]);
-			}
+			const outputs = [];
+			for (const { role, nets: [net] } of pins) (role === "in" ? inputs : outputs).push(net);
+			const names = outputs.length === 2 ? ['Q', "nQ"] : [compiled.whole.simulated.get(part).type.replace("logic_", '')];
+			for (const [index, net] of outputs.entries()) sources.set(net, { part: part, name: names[index], inputs: inputs });
 		}
-		const written = (net) => {
+		// Where the way comes round to a part it has been through, that one's name ends it.
+		const written = (net, through = []) => {
 			const source = sources.get(net);
 			if (typeof source === "string") return source;
-			const [kind, inputs] = source;
+			const { part, name, inputs } = source;
+			if (through.includes(part)) return name;
 			const words = [];
-			for (const input of inputs) words.push(written(input));
-			return kind + '(' + words.join(", ") + ')';
+			for (const input of inputs) words.push(written(input, [...through, part]));
+			return name + '(' + words.join(", ") + ')';
 		};
 		const outputs = {};
 		for (const [index, { name, direction }] of blocks.pins(blocks.library("library:" + id)).entries()) {
@@ -774,10 +777,10 @@ function tests(lookup) {
 	const walks = { "74ls245": walk_245, "74hc245": walk_245, "74hct245": walk_245, "74f189": walk_189, "28c16": walk_28c16 };
 
 	/*
-		Whether a rule is broken when a pin moves so long before or after the clock, or lasts so long, ns, as its chip says it: a line of rules, for the part n of the chip.
+		Whether a rule is broken when a pin moves so long before or after the clock, or lasts so long, ns, as its chip says it, or on its gates one of its flip-flops: a line of rules, for the part n of the chip.
 	*/
-	const breaks = (id, [rule, , edge, , first], n, pin, [from, to], time, { supply = 5 }) => {
-		const chip = stand("library:" + id, { level: "behavior", supply: supply });
+	const breaks = (id, [rule, , edge, , first], n, pin, [from, to], time, { supply = 5 }, level) => {
+		const chip = stand("library:" + id, { level: level, supply: supply });
 		const clock = edge ? edge[0].replace('#', n) : null;
 		chip.run(1e-6);
 		for (const changes of first) {
@@ -794,7 +797,7 @@ function tests(lookup) {
 		chip.set(moves[1]);
 		chip.run(1e-6);
 		for (const sentence of chip.warnings())
-			if (sentence.includes({ setup: "(setup time)", hold: "(hold time)", removal: "(removal time)", width: "a pulse of" }[rule]) && sentence.includes(' ' + pin)) return true;
+			if (sentence.includes({ setup: "(setup time)", hold: "(hold time)", removal: "(removal time)", width: "a pulse of" }[rule]) && (level === "drawn" || sentence.includes(' ' + pin))) return true;
 		return false;
 	};
 
@@ -917,22 +920,29 @@ function tests(lookup) {
 				}
 				if (sheet.diagram) {
 					const behind = gates_behind(id);
-					for (let n = 1; n <= count; n++) checks.push(same("The gates behind " + n + 'Y', behind[n + 'Y'], sheet.diagram.replaceAll('#', n)));
-				}
-				for (const own of supplies)
-					for (const rule of own.rules || []) {
-						const [kind, text, , time, , move] = rule;
-						const wrong = [];
-						let tried = 0;
-						for (let n = 1; n <= (text.includes('#') ? count : 1); n++)
-							for (const pin of names_in(text, count, n))
-								for (const way of move ? [move] : [[0, 1], [1, 0]]) {
-									tried++;
-									if (time && !breaks(id, rule, n, pin, way, time - 0.01, own)) wrong.push(pin + " to " + way[1] + ": nothing is said at " + (time - 0.01) + " ns");
-									if (breaks(id, rule, n, pin, way, time, own)) wrong.push(pin + " to " + way[1] + ": still wrong at " + time + " ns");
-								}
-						checks.push(check(at(own) + kind + ", " + text + ": " + time + " ns, " + tried + " edges", !wrong.length, wrong[0] || "told below it alone", "told below it alone"));
+					const [output, gates] = sheet.diagram;
+					for (let n = 1; n <= count; n++) {
+						const name = output.replace('#', n);
+						checks.push(same("The gates behind " + name, behind[name], gates.replaceAll('#', n)));
 					}
+				}
+				// The gates of its logic diagram need the same setup and hold times, and no longer pulses and removal times.
+				for (const own of supplies)
+					for (const rule of own.rules || [])
+						for (const level of own === sheet && sheet.diagram ? ["behavior", "drawn"] : ["behavior"]) {
+							const [kind, text, , time, , move] = rule;
+							const right = level === "behavior" || kind === "setup" || kind === "hold" ? "told below it alone" : "enough";
+							const wrong = [];
+							let tried = 0;
+							for (let n = 1; n <= (text.includes('#') ? count : 1); n++)
+								for (const pin of names_in(text, count, n))
+									for (const way of move ? [move] : [[0, 1], [1, 0]]) {
+										tried++;
+										if (time && right !== "enough" && !breaks(id, rule, n, pin, way, time - 0.01, own, level)) wrong.push(pin + " to " + way[1] + ": nothing is said at " + (time - 0.01) + " ns");
+										if (breaks(id, rule, n, pin, way, time, own, level)) wrong.push(pin + " to " + way[1] + ": still wrong at " + time + " ns");
+									}
+							checks.push(check(at(own) + kind + ", " + text + (level === "drawn" ? ", on its gates: " : ": ") + time + " ns, " + tried + " edges", !wrong.length, wrong[0] || right, right));
+						}
 				checks.push(...current_checks(id));
 				for (const output of sheet.outputs || []) checks.push(output_check(id, output));
 				return checks;

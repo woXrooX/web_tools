@@ -63,6 +63,8 @@ class Camera {
 	static #tokens = ["ink", "ink_soft", "ink_faint", "line", "line_strong", "danger", "warn", "ok", "accent_wash", "well", "surface", "raised", "page", "voltage_positive", "voltage_negative"];
 	// The voltage scale's tokens as [r, g, b], read with the colours (voltage_color).
 	static #scale_colors = null;
+	// How a picture with colours of its own draws a color that is none of the tokens (picked), or null, as on the screen, where it stays as it is.
+	static #repaint = null;
 	// The measured width of each caption text, cleared when the fonts are read again.
 	static #caption_widths = new Map();
 	// Screen pixels: the voltage legend's bar, and what follow_box keeps between a box and the edge of the free area.
@@ -97,16 +99,17 @@ class Camera {
 
 	/*
 		Runs draw, which draws this view, with another place for the screen's: { context, view, width, height, ratio }, the camera and the size as this class has them. look: the colours to draw with,
-		{ colors, background }, or null for the screen's. Then everything is as it was. Returns what draw returns.
+		{ colors, background, repaint }, or null for the screen's. repaint(color): how a color is drawn that is none of the tokens. Then everything is as it was. Returns what draw returns.
 	*/
 	static elsewhere(place, look, draw) {
 		const kept = { context: this.context, view: this.view, width: this.width, height: this.height, ratio: this.ratio };
-		const shown = { colors: Camera.colors, background: Camera.background, scale: Camera.#scale_colors };
+		const shown = { colors: Camera.colors, background: Camera.background, scale: Camera.#scale_colors, repaint: Camera.#repaint };
 		Object.assign(this, place);
 		if (look) {
 			Camera.colors = look.colors;
 			Camera.background = look.background;
 			Camera.#scale_colors = Camera.#scale(look.colors);
+			Camera.#repaint = look.repaint;
 		}
 		try {
 			return draw();
@@ -116,7 +119,13 @@ class Camera {
 			Camera.colors = shown.colors;
 			Camera.background = shown.background;
 			Camera.#scale_colors = shown.scale;
+			Camera.#repaint = shown.repaint;
 		}
+	}
+
+	// A color that somebody picked for something in a view (Blocks.js), as it is drawn here: as it was picked, or as a picture with colours of its own has it (elsewhere).
+	static picked(color) {
+		return Camera.#repaint ? Camera.#repaint(color) : color;
 	}
 
 	// The canvas has another size or place. still: what it shows stays where it is in the window, as when a pane opens beside it, and not at its distance from the canvas's corner, as when the window has another size.

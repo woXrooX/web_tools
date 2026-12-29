@@ -9,6 +9,7 @@
 	- What a selection's cut nets become: names, directions, sides, and what is refused.
 	- Overrides, the names of nets, probes and readings inside an instance, and the currents into its pins.
 	- Each instance's own: an edit in one changes no other, which definitions are the same, what goes with a part that is deleted, and where the values go that a file has an instance give.
+	- The color of a block's border: how it is written, whose it is, what goes along with it, and that nothing in the circuit goes by it.
 	- Pins that keep their places, and wires that follow the ones that move.
 	- Files: a round trip, what is repaired, and copying a block to another project with its definition.
 */
@@ -765,6 +766,75 @@ function tests(lookup) {
 				delete blocks.find(project, 'B').vectors;
 				blocks.find(project, 'B').parts[1].y += 1;
 				checks.push(same("With a part of B moved", groups(), "A, B, C, D, H0, H1, H2, H3"));
+				blocks.bind([]);
+				return checks;
+			}
+		},
+		{
+			id: "blocks_colors",
+			group: "Blocks",
+			title: "The color of a block's border",
+			about: "Six digits, or three as a style sheet may have them; anything else in a file is left out, with a note. It is one block's own, as its name is: a copy has it, in the circuit and by the clipboard, blocks that differ in it alone are two for the picker, whose picture of each shows it, and undo's text has it. The panel offers those that the other blocks have, at any depth. The netlist, and what timing tables and the checks of levels are of, are the same with it.",
+			run: () => {
+				const checks = [];
+				const cleaned = [];
+				for (const color of ["#e2a04a", "#E2A04A", " #abc ", "#e2a04", "#e2a04a80", "e2a04a", "orange", '', 5, null, {}]) cleaned.push(blocks.clean_color(color));
+				checks.push(same("How it is kept", cleaned.join(' '), "#e2a04a #e2a04a #aabbcc        "));
+
+				const file = copy(circuit.example("blocks"));
+				const [low_pass, stage] = file.blocks;
+				stage.color = "#74ABE0";
+				low_pass.color = "blue";
+				file.blocks[2].color = null;
+				const { document: project, notes } = circuit.read(file);
+				checks.push(same("Read", [blocks.at(project, "X1").color, blocks.at(project, "X1.X1").color, blocks.at(project, "X3").color].join(), "#74abe0,,"));
+				checks.push(same("The note", notes.join(' '), "The colors of these blocks' borders were not written as #rrggbb and were left out: Low-pass."));
+				const again = circuit.read(JSON.parse(circuit.file("Again", project)));
+				checks.push(same("Saved and read again", JSON.stringify(again.document) === JSON.stringify(project) && !again.notes.length, true));
+
+				// Nothing in the circuit goes by it.
+				const plain = circuit.read(copy(circuit.example("blocks"))).document;
+				const of_it = (document) => JSON.stringify([circuit.compile(document).netlist, lookup("GateBlocks").print(document, blocks.at(document, "X1")), lookup("Levels").print(document, blocks.at(document, "X1"), "gate")]);
+				const [with_it, without_it] = [of_it(project), of_it(plain)];
+				checks.push(same("The same netlist, and the same for what is measured of it", with_it === without_it && with_it.length > 1000, true));
+
+				// One of two that are the same.
+				blocks.bind(plain.blocks);
+				const alike = () => blocks.kinds(plain).get(blocks.at(plain, "X1").id) === blocks.kinds(plain).get(blocks.at(plain, "X2").id);
+				const before = alike();
+				const parted = [blocks.own(plain, "X2"), blocks.own(plain, "X2")];
+				blocks.at(plain, "X2").color = "#e2a04a";
+				checks.push(same("X2 gets its block for itself once", parted.join(), "true,false"), same("X1 has no color from it", String(blocks.at(plain, "X1").color), "undefined"), same("The same as X2 before, and with its color", [before, alike()].join(), "true,false"));
+				const colors = [];
+				for (const type of blocks.listed())
+					if (!type.startsWith(blocks.library_prefix) && parts.types[type].label === "Stage") colors.push(/stroke="(#[0-9a-f]{6})"/.exec(parts.icon(type)) ? "colored" : "plain");
+				checks.push(same("Stage in the picker, X1's, X3's and X2's", colors.join(), "plain,plain,colored"));
+				const x2 = circuit.part(plain, "X2");
+				checks.push(same("Of a part", [blocks.color_of(x2), blocks.color_of(circuit.part(plain, "X1")), blocks.color_of(circuit.part(plain, "R1"))].join(), "#e2a04a,,"));
+
+				// A copy, in the circuit and in another one.
+				const text = clipboard.text(clipboard.take(plain, new Set(["X2"])), "A circuit");
+				const { document: target } = circuit.read({ format: circuit.format, version: circuit.version, parts: [{ id: "X7", type: "resistor", x: 0, y: 0 }] });
+				const brought = clipboard.adopt(target, clipboard.read(text).fragment);
+				const copied = [];
+				for (const { name, color } of brought.blocks) copied.push(name + ' ' + color);
+				checks.push(same("Pasted into another circuit", copied.join(), "Low-pass undefined,Stage #e2a04a"));
+				blocks.bind(plain.blocks);
+				const here = clipboard.adopt(plain, clipboard.read(text).fragment);
+				checks.push(same("Pasted beside it, the same block", [here.blocks.length, here.fragment.parts[0].type === x2.type].join(), plain.blocks.length + ",true"));
+
+				// Those that the other blocks have.
+				blocks.bind(plain.blocks);
+				for (const [path, color] of [["X3", "#86c39a"], ["X3.X1", "#e2a04a"], ["X1.X1", "#ad9ae0"]]) {
+					blocks.own(plain, path);
+					blocks.at(plain, path).color = color;
+				}
+				const offered = (path) => {
+					const list = [];
+					for (const { color, ids } of blocks.colors(plain, path)) list.push(color + ": " + ids.join('+'));
+					return list.join(", ");
+				};
+				checks.push(same("Offered to X1", offered("X1"), "#e2a04a: X2+X3.X1, #ad9ae0: X1.X1, #86c39a: X3"), same("Offered to X2", offered("X2"), "#ad9ae0: X1.X1, #86c39a: X3, #e2a04a: X3.X1"));
 				blocks.bind([]);
 				return checks;
 			}

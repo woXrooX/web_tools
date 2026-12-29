@@ -5,7 +5,6 @@
 	74HC is CMOS with CMOS's levels, for 2 to 6 V. 74HCT is the same but for its inputs, which read TTL's levels at 5 V (Families.js), so that a 74LS output can drive them. A chip of either has its pins where the
 	74LS chip of its number has them and does the same, so here it has that one's pins, names, symbol, function and test vectors, and can take its place without another wire: made asks for those. Its own are the times, the outputs, the
 	current it draws and the gates, all from the datasheets of one maker, Philips, whose chips NXP and then Nexperia went on with. They give both families in one sheet, 74HC at three supplies and 74HCT at 4.5 V.
-	For the 173 its logic diagram was not at hand: its gates are drawn by what the chip does, with the datasheet's times, and a note beside them says so.
 	For a 74HC189 or 74HCT189 no datasheet was found, and an EEPROM is of no logic family, so the two memories are not here.
 
 	What a datasheet calls "bus driver" is an output of the stronger kind (Behavior.js). What it calls its pins, where that is not what they are called here, stands with its name.
@@ -208,14 +207,14 @@ class HcmosChips {
 		},
 		{
 			number: "173",
-			source: "Philips Semiconductors, 74HC/HCT173 datasheet (December 1990): function table, pins, times" + this.#at_rest,
+			source: "Nexperia, 74HC173; 74HCT173 datasheet Rev. 5 (15 January 2024): function table, logic diagram, pins, times, current at rest",
 			names: "D0 to D3 for 1D to 4D, Q0 to Q3 for 1Q to 4Q, CP for CLK, MR for CLR, E1 and E2 for nG1 and nG2, OE1 and OE2 for M and N",
-			draw: null,
+			draw: (pen, times) => this.#draw_173(pen, times),
 			gates: [
-				{ flipflop: { rise: 8, fall: 8, setup: 9, hold: 0, width: 16 }, last: [5, 5], enable: [14, 14], clear: 3, clock: 7 },
-				{ flipflop: { rise: 8, fall: 8, setup: 9, hold: 0, width: 16 }, last: [5, 5], enable: [15, 14], clear: 7, clock: 7 }
+				{ data: 2, enable: 3, load: 4, keep: 3, choose: 3, join: 3, clock: 4, clear: 2, flipflop: { rise: 6, fall: 6, setup: 12, hold: 1, width: 16 }, turn: 2, last: 4, open: 7, drive: [8, 8] },
+				{ data: 2, enable: 4, load: 4, keep: 4, choose: 3, join: 3, clock: 4, clear: 4, flipflop: { rise: 6, fall: 6, setup: 12, hold: 0, width: 15 }, turn: 2, last: 4, open: 7, drive: [9, 8] }
 			],
-			note: "These gates do what the chip does. They are not taken from the\ndatasheet's logic diagram: they are the 74LS173A's and a buffer\nbehind CLK, with this chip's typical times at 4.5 V shared out.",
+			note: "The datasheet's logic diagram, its typical times at 4.5 V shared out.\nThe gates before the flip-flops take so long that the inputs need\nthe time before the clock that it asks for. A circle at an input is\ndrawn into what is before it: an inverter for a buffer, a buffer for\nan inverter. Before the last buffers it is an inverter of its own.",
 			times: [
 				["delay CLK to 1Q, 2Q, 3Q, 4Q", null, [55, 175], [20, 35], [16, 30], [20, 40]],
 				["delay CLR to 1Q, 2Q, 3Q, 4Q", "tPHL", [44, 150], [16, 30], [13, 26], [20, 37]],
@@ -625,6 +624,49 @@ class HcmosChips {
 		pen.wire(pen.gate("nand", 5, 60, 112, all, all), [84, 112]);
 		pen.output("RCO", 96, 112, pen.not(84, 112, carry, carry));
 		pen.supply(106, 8);
+	}
+
+	/*
+		Four slices of a register. A bit's flip-flop gets the bus's bit while load is high, which is while both data enables are low, else what it has: load and its complement have a rail each, down past all four.
+		The outputs come from the flip-flops' complements, turned over again, and drive while both output enables are low.
+	*/
+	static #draw_173(pen, { data, enable, load, keep, choose, join, clock, clear, flipflop, turn, last, open, drive }) {
+		const loads = [5];
+		const keeps = [5];
+		for (let bit = 1; bit <= 4; bit++) {
+			const y = 16 * bit - 2;
+			pen.input(bit + 'D', 0, y + 2, 4);
+			pen.wire(pen.buffer(4, y + 2, data, data), [34, y + 2]);
+			pen.wire([28, y - 2], [34, y - 2]);
+			pen.wire([22, y + 4], [34, y + 4]);
+			keeps.push(y - 2);
+			loads.push(y + 4);
+			pen.gather([pen.gate("and", 2, 34, y - 3, choose, choose), pen.gate("and", 2, 34, y + 3, choose, choose)], 46, y);
+			pen.wire(pen.gate("or", 2, 46, y, join, join), [60, y]);
+			const { q, nq } = pen.d_flipflop(60, y, "clock", "nclear", flipflop);
+			pen.wire(q, [70, y], [70, y - 7], [31, y - 7], [31, y - 4], [34, y - 4]);
+			pen.wire(nq, [76, y + 2]);
+			pen.wire(pen.not(76, y + 2, turn, turn), [84, y + 2]);
+			pen.output(bit + 'Q', 98, y + 2, pen.tristate(84, y + 2, "drive", last, last));
+		}
+		pen.input("nG1", 0, 2, 4);
+		pen.input("nG2", 0, 8, 4);
+		pen.gather([pen.not(4, 2, enable, enable), pen.not(4, 8, enable, enable)], 14, 5);
+		pen.wire(pen.gate("and", 2, 14, 5, load, load), [24, 5]);
+		pen.not(24, 5, keep, keep);
+		pen.rail(22, ...loads);
+		pen.rail(28, ...keeps);
+		pen.input('M', 0, 86, 4);
+		pen.input('N', 0, 92, 4);
+		pen.gather([pen.not(4, 86, open, open), pen.not(4, 92, open, open)], 14, 89);
+		pen.label("drive", ...pen.gate("and", 2, 14, 89, ...drive), 0);
+		pen.input("CLR", 0, 80, 4);
+		pen.wire(pen.buffer(4, 80, clear, clear), [12, 80]);
+		pen.label("nclear", ...pen.not(12, 80, clear, clear), 0);
+		pen.input("CLK", 0, 74, 4);
+		pen.wire(pen.buffer(4, 74, clock, clock), [12, 74]);
+		pen.label("clock", ...pen.buffer(12, 74, clock, clock), 0);
+		pen.supply(108, 8);
 	}
 
 	// Eight flip-flops, a buffer before and behind each, and one for the clock and the clear.

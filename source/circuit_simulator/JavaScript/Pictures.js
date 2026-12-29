@@ -6,8 +6,8 @@
 	around everything that is drawn: captions, readings and lights reach further than the parts, so the sheet is drawn once without being kept to find out how far (SvgCanvas.bounds). With Voltages on, the scale's legend is under it.
 
 	Its colours are the screen's, or dark on white, for paper. Those are worked out from the site's tokens (light) and are no new ones: each is mixed with black, or with white, until it stands out from white as much as it does from
-	the board's own ground; what is drawn or written in it at least as WCAG asks of small letters, 4.5 to 1, and one that has a hue at exactly that, as darker ones cannot be told apart. The
-	parts' own colours on the breadboard (Bodies.js) are those of real things and stay.
+	the board's own ground; what is drawn or written in it at least as WCAG asks of small letters, 4.5 to 1, and one that has a hue at exactly that, as darker ones cannot be told apart. So is
+	the color that somebody gave a block's border (Blocks.js). The parts' own colours on the breadboard (Bodies.js) are those of real things and stay.
 
 	A PNG has two pixels for each of the picture's, or as many as the screen has, but no more than a canvas can hold on an iPad: a picture that is larger has fewer.
 */
@@ -103,7 +103,7 @@ class Pictures {
 		for (const name in colors)
 			if (name === "page" || !/^#[0-9a-f]{3,6}$/i.test(colors[name])) light[name] = colors[name];
 			else light[name] = name === "well" ? "#ffffff" : this.#on_white(colors[name], colors.well, !this.#frames.has(name));
-		return { colors: light, background: Background.complete({ color: "#ffffff", line_color: "#000000", pattern: "none", rulers: false, guides: false }) };
+		return { colors: light, background: Background.complete({ color: "#ffffff", line_color: "#000000", pattern: "none", rulers: false, guides: false }), repaint: (color) => this.#on_white(color, colors.well, true) };
 	}
 
 

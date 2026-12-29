@@ -351,9 +351,12 @@ class App {
 	static #paste_notes = [];
 	// The keys of the panel's explanations that are open (Panel.js: an ⓘ's info, and the fold), kept while the page lasts, so they stay as they were when the panel is drawn again or another item is selected.
 	static #open_infos = new Set();
-	// The value fields shown now (#value_field, #series_rows), each { sync } that shows its parts' values again; and the value editor on the board while it is open: { part, field, shown (its text when nobody types), session }.
+	// The value fields shown now (#value_field, #series_rows) and the colors of a block's border (#border_row), each { sync } that shows its parts' values again; and the value editor on the board while it is open: { part, field, shown (its text when nobody types), session }.
 	static #value_views = [];
 	static #value_editing = null;
+	// How many colors of other blocks are offered for a border (#border_row), and what the browser's picker begins at for a block without one: light and with a hue, as white would show none.
+	static #most_colors = 8;
+	static #first_color = "#e2a04a";
 	// What the simulation was loaded with (roadmap step 2.6), its engine options as text, so an edit that does not change them goes on at a breakpoint (#update), and its speed since; null when nothing is loaded.
 	static #loaded = null;
 	// True from values or a switch's move sent while paused until a stretch of circuit time asked for after it is solved: the readout says the change acts when it runs.
@@ -566,8 +569,8 @@ class App {
 		After any change. kind: "edit" (parts, wires or values: compile again, then restart from the new operating point,
 		or go on at a breakpoint when only values changed while it runs: #update), "values" (values set from a value
 		field or a wiper, which keeps the focus: the same as edit, but the panel stays, and the fields that show values
-		catch up), "series" (parts' series only, from their fields: no part of the circuit, so it runs on, and the panel
-		stays), "probes" (the scope and the sweep only), "notes" (notes only, or after an undo parts' series only, which are no part of
+		catch up), "series" (parts' series or a block's color only, from their fields: no part of the circuit, so it runs on, and the panel
+		stays), "probes" (the scope and the sweep only), "notes" (notes only, or after an undo parts' series or blocks' colors only, which are no part of
 		the circuit: it runs on), "preview" (a drag in progress: draw, but do not solve until it ends), "unchanged" (the
 		document is as it was: a drag ended where it began, or a wire drawn by taps started or was dropped, which changes
 		what undo does). Any other kind ("view") saves and draws. Returns whether the change stands: an edit may be called off (#update).
@@ -1928,9 +1931,9 @@ class App {
 		this.#paste_text(text);
 	}
 
-	// Whether a clipboard event belongs to a field or a dialog, where text is copied and pasted as usual.
+	// Whether a clipboard event belongs to a field or a dialog, where text is copied and pasted as usual. What opens the browser's color picker has no text.
 	static #editable(target) {
-		return Boolean(target && target.closest && target.closest("input, textarea, select, dialog, [contenteditable]"));
+		return Boolean(target && target.closest && target.closest(`input:not([type="color"]), textarea, select, dialog, [contenteditable]`));
 	}
 
 	// Whether text is selected on the page (a note in its panel, say), which Ctrl + C then copies as text.
@@ -6431,7 +6434,7 @@ class App {
 	}
 
 	/*
-		An instance's block (roadmap step 6.1; Panel.js): its name, and a button that goes to what is inside it.
+		An instance's block (roadmap step 6.1; Panel.js): its name, the color of its border, and a button that goes to what is inside it.
 	*/
 	static #render_block(section) {
 		const { part, block } = section;
@@ -6446,9 +6449,71 @@ class App {
 			block.name = name;
 			this.changed("edit");
 			return null;
-		}));
+		}), this.#field_line(this.#border_row(section), null));
 		element.append(this.#make("div", { class: "row" }, [this.#button("Zoom in", () => this.open_sheet(path), "To its circuit, to edit it: also a double tap on it, or Enter")]), box);
 		return element;
+	}
+
+	/*
+		The color of a block's border (Blocks.js): the usual one; any, in the browser's own picker; and those that other blocks have, so that blocks that belong together can look it. What the block has is the one that is pressed, and the picker's own shows it in its
+		middle. All that is picked before the picker is opened again is one undo step. The panel stays as it is, since a picker goes with what opened it; Safari's says at every move that it is done, so nothing waits for that. In Chrome's, Escape gives back the color that the
+		picker was opened with: for a block that had none then, that is none again.
+	*/
+	static #border_row({ part, block, colors }) {
+		const path = Blocks.full(this.path, part.id);
+		const row = this.#make("div", { class: "border_colors" }, []);
+		const swatches = [];
+		const add = (color, name) => {
+			const button = this.#make("button", { type: "button", class: "border_color", "aria-label": name, "data-hint": name }, []);
+			if (color) button.style.setProperty("--picked", color);
+			else button.classList.add("usual");
+			button.addEventListener("click", () => this.#set_border(path, block, color));
+			swatches.push({ color: color, button: button });
+			row.append(button);
+		};
+		add(null, "Usual color");
+		const input = this.#make("input", { type: "color", "aria-label": "Any color", "data-hint": "Any color" }, []);
+		const any = this.#make("span", { class: "border_color any" }, [input]);
+		row.append(any);
+		for (const { color, ids } of colors.slice(0, this.#most_colors)) add(color, this.#which_text(ids, 4));
+		const show = () => {
+			const picked = block.color || null;
+			let listed = false;
+			for (const { color, button } of swatches) {
+				button.setAttribute("aria-pressed", String(color === picked));
+				button.classList.toggle("on", color === picked);
+				listed = listed || color === picked;
+			}
+			any.classList.toggle("on", !listed);
+			any.classList.toggle("shows", picked !== null);
+			if (picked) any.style.setProperty("--picked", picked);
+			input.value = picked || this.#first_color;
+		};
+		show();
+		this.#value_views.push({ sync: show });
+		const opened = () => ({ value: input.value, color: block.color || null, remembered: false });
+		let session = opened();
+		input.addEventListener("click", () => {
+			session = opened();
+		});
+		input.addEventListener("input", () => {
+			// An undo drew the panel again while the picker was open.
+			if (input.isConnected) this.#set_border(path, block, input.value === session.value ? session.color : input.value, session);
+		});
+		return this.#make("div", { class: "field", role: "group", "aria-label": "Border color of " + part.id }, [this.#make("span", {}, ["Border color"]), row]);
+	}
+
+	// Gives an instance's block a color for its border, or with null the usual one: nothing in the circuit, so it runs on, and it is compiled again only where the block was not the instance's alone yet. session: what is picked in one go, { color, remembered }, the color before it and whether its undo step was taken, which there is none of once that color is back; null for a change of its own.
+	static #set_border(path, block, color, session = null) {
+		if (color === (block.color || null)) return;
+		const parted = (!session || !session.remembered) && Editor.remember(path);
+		if (color) block.color = color;
+		else delete block.color;
+		if (session) {
+			session.remembered = color !== session.color;
+			if (!session.remembered) Editor.forget();
+		}
+		this.changed(parted ? "values" : "series");
 	}
 
 	/*

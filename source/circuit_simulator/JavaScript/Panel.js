@@ -60,7 +60,7 @@
 	- vectors: { heading, part, block, text, problem, info }: the button that opens the block's test vectors (roadmap step 6.8, Vectors.js); text, how many rows they have, or why they cannot be read.
 	- line: { text }: a line shown as it is.
 	On a sheet that only shows, the transistors of a gate (Blocks.sheet's fixed, roadmap step 7.6), there are none that change anything but its probes (#shown).
-	- block: { heading, part, block, info }: an instance's block (roadmap step 6.1): its name, and a button that goes into it.
+	- block: { heading, part, block, colors, info }: an instance's block (roadmap step 6.1): its name, the color of its border, and a button that goes into it. colors: those that other blocks have (Blocks.colors).
 	- memory: { heading, part, memories, info }: what an instance has of memory (roadmap step 7.3, Memories.js), memories [{ key, label, text }]: its key from the instance, what its button says, and its size.
 	- inside: { heading, part, fields, more, info }: the values of the parts inside an instance that does not run from its behavior, fields as values has them, each with
 	  { label, part, main }: part, a stand-in for the part inside, { id: its path from the sheet, type, values: that part's }, whose values are set where it is (App's #set_values);
@@ -139,7 +139,7 @@ class Panel {
 		strip: "Five holes over one metal spring: whatever is in them is joined. The channel keeps the two halves of a column apart.",
 		rail: "One metal strip under all the holes of the rail. By custom + is for the supply and − for ground, but it is joined to nothing until something in it is.",
 		board: "The holes of one strip are joined: five in a column on each side of the channel, and a rail along its length. Wires that cross touch nowhere.",
-		block: "A circuit inside this one: zoom in on it, and it is there. It is simulated as the parts inside it, joined at its pins: a port in there is a pin here. What is changed in it, its name too, is changed in this one alone, though others may have been the same. A copy starts out as this one is, and is on its own from then on.",
+		block: "A circuit inside this one: zoom in on it, and it is there. It is simulated as the parts inside it, joined at its pins: a port in there is a pin here. What is changed in it, its name and its border's color too, is changed in this one alone, though others may have been the same. A copy starts out as this one is, and is on its own from then on. The color is there to find it by, and changes nothing in the simulation.",
 		memory: "Its words in a hex grid at the bottom, with what is read and written marked while the circuit runs. What is typed or imported there is what the memory holds when the power comes on, and it goes into the running circuit at once.",
 		inside: "The values of the parts inside, by their names in there: the same as zooming in and changing them there.",
 		level: "The same block with more detail or more speed. As drawn, every part inside is simulated. As switches, each MOS transistor conducts or not, with a resistance, and a net keeps its charge while nothing drives it. At the gate level it is one logic part, from the timing tables measured on its transistors. From its behavior it is one logic part too, from a text that says what it does. All of them read and drive voltages, with the block's own thresholds and output currents. Check levels runs the block at each of them and as drawn, on the same changes of its inputs, and compares what comes out. A level can be picked once its check has passed; a change of the block asks for a new check.",
@@ -438,7 +438,8 @@ class Panel {
 	// An instance of a block (roadmap step 6.1; see the header): its block, then the values inside it.
 	static #block(document, part) {
 		const project = Blocks.project_of(document);
-		const sections = [{ kind: "block", heading: "Block", part: part, block: Blocks.of(project, part), info: { key: "block", label: "blocks", text: this.#texts.block } }];
+		const colors = Blocks.colors(project, Blocks.full(document.path || '', part.id));
+		const sections = [{ kind: "block", heading: "Block", part: part, block: Blocks.of(project, part), colors: colors, info: { key: "block", label: "blocks", text: this.#texts.block } }];
 		const memories = [];
 		for (const { key, words, width } of Memories.of(project, part)) memories.push({ key: key, label: key, text: Memories.size_text({ words: words, width: width }) + '.' });
 		if (memories.length === 1) memories[0].label = "Open it";

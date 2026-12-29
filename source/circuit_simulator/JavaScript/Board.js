@@ -54,6 +54,9 @@
 	in the middle of its box, is then with its id above it, and the names of its pins go outside, beside their leads. The lines from the pins to the ports are Insides.js's links, in their nets' colours. A sheet that is not
 	simulated is drawn in the faintest ink and says so. Lines, dots and the texts in symbols grow slower than what they are on past a zoom of 200 % (#finer): a block that fills the screen has no beams for its outline.
 	Only what is in view is drawn (#in_view), and an inside that is still small as one path (#draw_outlines).
+
+	A block's border can have a color that somebody picked (Blocks.js; 2026-12-29), so that it is found at a glance: it is drawn over the ends of its leads, heavier than a symbol's lines and from far no thinner than the eye can find (#border).
+	It keeps the color while the block is selected or in use, as that may be the one that is being picked, and is heavier still then; only what is wrong with the block takes its place.
 */
 class Board extends Camera {
 	/////////////////////////// Static
@@ -93,6 +96,8 @@ class Board extends Camera {
 	static #dashes = { unknown: [7, 5], open: [0.1, 5] };
 	static #dots = [0.01, 0.2];
 	static #bridge = 0.2;
+	// The border of a block in a color of its own: how much heavier it is than a symbol's line; its least width in screen pixels, and the most that this may be of the box's shorter side; how much heavier it is still while the block is selected or in use; and how much of it shows on a sheet that is not simulated.
+	static #border_look = { weight: 1.5, screen: 2, share: 1 / 12, heavier: 4 / 3, idle: 0.45 };
 	// The wires that are buses, by their sheet's path: { compiled, wires: Set of ids }, compiled the circuit that they were found in.
 	static #buses = new Map();
 	// World units: the space around a note's text, in its outline and its hit box.
@@ -507,7 +512,7 @@ class Board extends Camera {
 			context.stroke();
 			context.setLineDash([]);
 		}
-		if (preview.ghost) this.#draw_part(context, preview.ghost, null, this.colors.ink, 0.55 * alpha);
+		if (preview.ghost) this.#draw_part(context, preview.ghost, null, this.colors.ink, 0.55 * alpha, this.#border(preview.ghost, scene));
 		context.globalAlpha = 1;
 	}
 
@@ -571,35 +576,38 @@ class Board extends Camera {
 	// The parts' symbols. far: all but those that are marked in one path, without their texts.
 	static #draw_parts(context, scene, seen, far, alpha) {
 		const { document: circuit, compiled, live } = scene;
-		const highlight = scene.highlight || { parts: new Map(), nodes: new Map() };
-		const damaged = scene.damaged || new Map();
-		const plain = scene.idle ? this.colors.ink_faint : this.colors.ink_soft;
-		if (far) this.#draw_outlines(context, scene, plain);
+		if (far) this.#draw_outlines(context, scene, alpha);
 		for (const part of circuit.parts) {
-			const issues = live ? live.issues.get(part.id) || [] : [];
-			const marked = highlight.parts.has(part.id) || issues.length > 0 || damaged.has(part.id);
-			if ((far && !marked) || !this.#in_view(Parts.bounds(part), seen)) continue;
+			const { color, mark } = this.#look_of(part, scene);
+			if ((far && !mark) || !this.#in_view(Parts.bounds(part), seen)) continue;
 			const reading = live ? live.readings.get(part.id) || null : null;
-			let color = plain;
-			if (highlight.parts.has(part.id)) color = this.colors[highlight.parts.get(part.id)];
-			if (issues.length || damaged.has(part.id)) color = this.colors.danger;
-			if (scene.hover === part.id) color = this.colors.ink;
-			if (scene.selection.has(part.id)) color = this.colors.ink;
-			this.#draw_part(context, part, reading, color, alpha);
+			this.#draw_part(context, part, reading, color, alpha, this.#border(part, scene));
 			if (compiled && compiled.logic) this.#draw_bridges(context, part, compiled, color);
 		}
 	}
 
-	// The lines of every symbol on a sheet, as one path: what is left of them where they are a few pixels large.
-	static #draw_outlines(context, { document: circuit, kept }, color) {
+	// How a part of a sheet is drawn: { color, mark, touched, selected }. color: its symbol's; mark: the token of the color that says what is wrong with it, or null; touched: whether it is selected or under the pointer, which its color tells before anything else.
+	static #look_of({ id }, { live, highlight, damaged, selection, hover, idle }) {
+		const issues = live ? live.issues.get(id) || [] : [];
+		let mark = highlight ? highlight.parts.get(id) || null : null;
+		if (issues.length || (damaged && damaged.has(id))) mark = "danger";
+		const selected = selection.has(id);
+		const touched = selected || hover === id;
+		return { color: this.colors[touched ? "ink" : mark || (idle ? "ink_faint" : "ink_soft")], mark: mark, touched: touched, selected: selected };
+	}
+
+	// The lines of every symbol on a sheet, as one path: what is left of them where they are a few pixels large. The borders with a color of their own lie over it.
+	static #draw_outlines(context, scene, alpha) {
+		const { document: circuit, kept, idle } = scene;
 		if (!kept.outlines) kept.outlines = this.#outlines(circuit.parts);
-		context.strokeStyle = color;
+		context.strokeStyle = idle ? this.colors.ink_faint : this.colors.ink_soft;
 		context.lineWidth = this.#stroke;
 		context.lineCap = "round";
 		context.lineJoin = "round";
 		context.beginPath();
 		for (const points of kept.outlines) this.#trace(context, points);
 		context.stroke();
+		for (const part of circuit.parts) this.#draw_border(context, part, this.#border(part, scene), alpha);
 	}
 
 	// Those lines, each a list of grid points; a circle and an arc in short straight pieces.
@@ -623,6 +631,36 @@ class Board extends Camera {
 	}
 
 	/*
+		How the border of a block is drawn that has a color of its own (see the header), on the sheet that this.view is of: { color, width, share }, the width in world units, and how much of it shows; null for any other part. used: whether what is inside the block is in use.
+	*/
+	static #border(part, scene, used = false) {
+		const own = Blocks.color_of(part);
+		if (!own) return null;
+		const { weight, screen, share, heavier, idle } = this.#border_look;
+		const { mark, touched, selected } = this.#look_of(part, scene);
+		const [left, top, right, bottom] = Parts.types[part.type].room(part);
+		const least = Math.min(screen / this.view.zoom, share * this.grid * Math.min(right - left, bottom - top));
+		const width = Math.max(least, weight * this.#stroke * this.#finer());
+		const plain = !touched && !used;
+		return { color: mark && plain ? this.colors[mark] : this.picked(own), width: selected || used ? heavier * width : width, share: scene.idle && plain ? idle : 1 };
+	}
+
+	// Such a border, or nothing for null. The context is in world units.
+	static #draw_border(context, part, border, alpha) {
+		if (!border) return;
+		const [left, top, right, bottom] = Parts.types[part.type].room(part);
+		const [x, y] = Parts.place(part, left, top);
+		const [across, down] = Parts.place(part, right, bottom);
+		context.save();
+		context.globalAlpha = alpha * border.share;
+		context.strokeStyle = border.color;
+		context.lineWidth = border.width;
+		context.lineJoin = "round";
+		context.strokeRect(Math.min(x, across) * this.grid, Math.min(y, down) * this.grid, Math.abs(across - x) * this.grid, Math.abs(down - y) * this.grid);
+		context.restore();
+	}
+
+	/*
 		What is inside a part of the sheet that this.view is of, as far as its zoom lets it be seen (Insides.sight): its ground, in the room that the part's symbol has for it, its plane, the links from the pins, and
 		the names that its box has no place for any more. outside: the scene around it.
 	*/
@@ -633,24 +671,27 @@ class Board extends Camera {
 		if (share <= 0) return;
 		const finer = this.#finer();
 		const framed = Boolean(Parts.types[part.type].definition);
+		const border = this.#border(part, outside, scene.used);
 		this.view = inner;
 		const [near, far] = [this.at([place.area.left, place.area.top]), this.at([place.area.right, place.area.bottom])];
 		// Off the middle of the outline around it, which stays whole.
-		const off = framed ? this.#stroke * finer * outer.zoom / 2 : 0;
+		const outline = (border ? border.width : this.#stroke * finer) * outer.zoom;
+		const off = framed ? outline / 2 : 0;
 		this.paint_background(context, { left: near.x + off, top: near.y + off, right: far.x - off, bottom: far.y - off }, share);
 		this.#draw_plane(context, scene, share);
 		this.#draw_links(context, part, place, scene, outside, share);
 		this.view = outer;
-		this.#draw_pin_names(context, part, share);
+		this.#draw_pin_names(context, part, share, border ? (outline - this.#stroke * finer * outer.zoom) / 2 : 0);
 		// The outline of the sheet in use.
-		if (framed && scene.used) {
+		if (framed && scene.used && !border) {
 			this.use_screen(context);
 			context.globalAlpha = alpha;
 			context.strokeStyle = this.colors.ink;
-			context.lineWidth = this.#stroke * finer * outer.zoom;
+			context.lineWidth = outline;
 			context.strokeRect(near.x, near.y, far.x - near.x, far.y - near.y);
 		}
 		this.use_world(context);
+		this.#draw_border(context, part, border, alpha);
 	}
 
 	// The lines from the ends of a part's leads to the ports of its inside, in their nets' looks, with the dots of what flows into the pins. this.view is the inside's.
@@ -680,8 +721,8 @@ class Board extends Camera {
 		context.globalAlpha = 1;
 	}
 
-	// The names of a part's pins outside of its box, each beside its lead, where they leave the inside its room: of a part whose symbol has names at them. this.view is that of the sheet that the part is on.
-	static #draw_pin_names(context, part, alpha) {
+	// The names of a part's pins outside of its box, each beside its lead, where they leave the inside its room: of a part whose symbol has names at them. further: how many pixels its border reaches out further than a symbol's line. this.view is that of the sheet that the part is on.
+	static #draw_pin_names(context, part, alpha, further) {
 		const type = Parts.types[part.type];
 		if (!type.names_pins) return;
 		const size = Math.min(this.#pin_size, 10 * this.view.zoom);
@@ -697,8 +738,8 @@ class Board extends Camera {
 			const [across, down] = Parts.outward(part, terminal);
 			// Under a level lead, on the left of one that stands: a chip has the pin's number on the other side.
 			context.textAlign = across > 0 ? "left" : "right";
-			if (across) context.fillText(names[terminal], root.x + across * gap, root.y + size * 0.9);
-			else context.fillText(names[terminal], root.x - gap, root.y + down * size);
+			if (across) context.fillText(names[terminal], root.x + across * (gap + further), root.y + size * 0.9);
+			else context.fillText(names[terminal], root.x - gap, root.y + down * (size + further));
 		}
 		context.globalAlpha = 1;
 	}
@@ -772,7 +813,8 @@ class Board extends Camera {
 		context.setTransform(scale * cos * mirror, scale * sin * mirror, -scale * sin, scale * cos, this.ratio * (this.view.x + this.view.zoom * this.grid * part.x), this.ratio * (this.view.y + this.view.zoom * this.grid * part.y));
 	}
 
-	static #draw_part(context, part, reading, color, alpha) {
+	// One part's symbol. border: what #border says of it.
+	static #draw_part(context, part, reading, color, alpha, border = null) {
 		const definition = Parts.types[part.type];
 		const finer = this.#finer();
 		const stroke = this.#stroke * finer / this.grid;
@@ -803,6 +845,8 @@ class Board extends Camera {
 				context.restore();
 				continue;
 			}
+			// A border in a color of its own comes over the rest.
+			if (border && shape.color) continue;
 			context.strokeStyle = shape.tone ? this.colors[shape.tone] : color;
 			context.lineWidth = stroke * (shape.weight || 1);
 			context.setLineDash(shape.dotted ? this.#dots : []);
@@ -887,6 +931,7 @@ class Board extends Camera {
 			context.stroke();
 		}
 		context.restore();
+		this.#draw_border(context, part, border, alpha);
 	}
 
 	// The ids of a sheet's wires that are buses, kept through a drag, when nothing is compiled.

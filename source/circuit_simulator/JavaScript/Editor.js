@@ -409,10 +409,10 @@ class Editor {
 		else this.set_tool("select");
 	}
 
-	// Before every edit: a snapshot of what undo restores. path: the sheet that the edit is on, whose block is its instance's alone from then on (Blocks.own); null for an edit of no block, as of a probe, or where the caller sees to that itself.
+	// Before every edit: a snapshot of what undo restores. path: the sheet that the edit is on, whose block is its instance's alone from then on (Blocks.own); null for an edit of no block, as of a probe, or where the caller sees to that itself. Returns whether that block, or one around it, was not its instance's alone.
 	static remember(path = App.path) {
 		this.#keep(this.#snapshot());
-		if (path !== null) Blocks.own(App.project, path);
+		return path !== null && Blocks.own(App.project, path);
 	}
 
 	// Drops the last snapshot: what it was taken for has changed nothing.
@@ -2202,8 +2202,8 @@ class Editor {
 			Focus.next(event.shiftKey ? -1 : 1);
 			return;
 		}
-		// Keys in a field are the field's. A slider or a choice has no text of its own to undo, so undo and redo there undo the board, as after a slider's drag.
-		const field = target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable);
+		// Keys in a field are the field's. A slider or a choice has no text of its own to undo, so undo and redo there undo the board, as after a slider's drag. What opens the browser's color picker is no field but a button.
+		const field = target && ((target.tagName === "INPUT" && target.type !== "color") || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable);
 		const textless = field && (target.tagName === "SELECT" || (target.tagName === "INPUT" && target.type === "range"));
 		if (field && !(textless && command && (key === 'z' || key === 'y'))) return;
 		// An open dialog (validation, keys and gestures) keeps its keys: Delete there must not delete parts.
@@ -2259,7 +2259,7 @@ class Editor {
 		if (!Keys.allowed(key, target === this.#canvas || target === Bench.canvas)) return;
 		// A surface's button or the fold's summary that the keyboard reached takes Space as its own key, as Enter (roadmap step 2.9: an ⓘ is a disclosure's button); elsewhere Space runs or pauses. The footer's tabs take it too. In a surface that the keyboard went into, the arrows scroll it.
 		const inside = target.closest && target.closest(".place, .footer_bar") && target.matches(":focus-visible");
-		if (inside && ((key === ' ' && target.matches("button, summary")) || Keys.arrow(key))) return;
+		if (inside && ((key === ' ' && target.matches("button, summary, input")) || Keys.arrow(key))) return;
 		if (key === ' ') {
 			event.preventDefault();
 			if (!event.repeat) Object.assign(Pointers.space, { down: true, used: false });

@@ -208,14 +208,14 @@ class PrintView {
 
 	/////////// Helpers
 
-	// What a block's sheet looks like, as text. An instance on it has the name and the pins of its block in place of that, as what is further in is on another sheet, and what a part runs from and what is in its memory cannot be seen.
+	// What a block's sheet looks like, as text. An instance on it has the name, the color and the pins of its block in place of that, as what is further in is on another sheet, and what a part runs from and what is in its memory cannot be seen.
 	static #look(project, { name, parts, wires, notes }) {
 		const drawn = [];
 		for (const part of parts) {
 			const shown = Object.assign({}, part);
 			for (const key of ["level", "contents"]) delete shown[key];
 			const block = Blocks.of(project, part);
-			if (block) shown.type = [block.name, Blocks.pins(block)];
+			if (block) shown.type = [block.name, block.color || null, Blocks.pins(block)];
 			drawn.push(shown);
 		}
 		return JSON.stringify([name, drawn, wires, notes]);

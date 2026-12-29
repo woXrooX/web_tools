@@ -8,7 +8,7 @@ What we know to be wrong in web_tools and have not fixed yet, for all tools in o
 
 ## Open
 
-Nothing at the moment.
+- circuit_simulator: a chip that is set to its gates can ask for more time around its clear than its datasheet does. It then warns of a broken rule where none was broken, and its outputs are unknown. Between the end of a clear and the clock's edge it is 3 to 10 ns more for the 74LS173A and, in 74HC and 74HCT, the 107, the 273 and the 595; for the length of a clear 4 or 5 ns more for the 74LS161A and the 74HC273. The reason: a flip-flop at the gate level has one time that its data and its clear need before the clock, and one for a pulse of its clock and of its clear. To see it, connect one logic input to nCLR of a 74HCT273 and, through two inverters, to its CLK, set the chip to Gates and switch the input from 0 to 1. A way around it: leave the chip at Behavior, where every chip starts, which has the datasheet's times.
 
 ## Not tested yet
 

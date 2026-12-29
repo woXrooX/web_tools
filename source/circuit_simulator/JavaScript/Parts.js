@@ -137,6 +137,7 @@
 	board's monospace font at name_size grid squares, whose characters are name_advance wide), glow (center, radius: a light
 	of strength 0 to 1 in the color it names, a token of core.css). A line or a circle may have a weight, as a multiple of
 	the usual line's, a tone, the token of another color, and dotted; a text a tone, and mono for the board's monospace font.
+	The line that is a block's border may have a color, "#rrggbb", that somebody picked for it (Blocks.js).
 */
 class Parts {
 	/////////////////////////// Static
@@ -3698,8 +3699,8 @@ class Parts {
 
 	static #svg_shape(shape) {
 		const n = (value) => Number(value.toFixed(3));
-		// A line's or a circle's own weight, and a fainter tone (a display's unlit segments), as opacity.
-		const own = (shape.weight ? ` stroke-width="${n(0.16 * shape.weight)}"` : '') + (shape.tone && shape.tone !== "voltage_positive" ? ` opacity="0.4"` : '');
+		// A line's or a circle's own weight, a fainter tone (a display's unlit segments), as opacity, and the color of a block's border.
+		const own = (shape.weight ? ` stroke-width="${n(0.16 * shape.weight)}"` : '') + (shape.tone && shape.tone !== "voltage_positive" ? ` opacity="0.4"` : '') + (shape.color ? ` stroke="${shape.color}"` : '');
 		if (shape.line) {
 			const points = [];
 			for (const [x, y] of shape.line) points.push(n(x) + ',' + n(y));

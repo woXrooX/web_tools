@@ -514,7 +514,7 @@ class Chips {
 			source: "Texas Instruments, SN74LS173A datasheet SDLS067A (June 1999): function table, logic diagram, pins, times at 45 pF and 667 Ω, output voltages, currents",
 			pins: "M N 1Q 2Q 3Q 4Q CLK GND nG1 nG2 4D 3D 2D 1D CLR VCC", rows: 3,
 			left: "1D 2D 3D 4D . nG1 nG2 CLK CLR M N", right: "1Q 2Q 3Q 4Q",
-			draw: (pen, times) => this.#draw_173(pen, times),
+			draw: (pen) => this.#draw_173(pen),
 			note: "The datasheet's logic diagram, with its typical times\nshared out: a flip-flop takes 9 and 12 ns, the\nbuffer after it 8 and 10.",
 			family: "74LS",
 			logic: `
@@ -1107,11 +1107,8 @@ class Chips {
 		pen.supply(88, 14);
 	}
 
-	/*
-		Four slices of a register: a bit's flip-flop gets what it has or, while both data enables are low, the bus's bit, and a buffer shows it.
-		How long they take, in ns, to 1 and to 0 where that differs: flipflop, as Pen.d_flipflop has it; last, a buffer; enable, the gate behind M and N; clear, the inverter behind CLR; clock, a buffer behind CLK, or null for none. The others take 4.
-	*/
-	static #draw_173(pen, { flipflop, last, enable, clear, clock } = { flipflop: { rise: 9, fall: 12, setup: 9, hold: 0, width: 25 }, last: [8, 10], enable: [7, 3], clear: 4, clock: null }) {
+	// Four slices of a register: a bit's flip-flop gets what it has or, while both data enables are low, the bus's bit, and a buffer shows it.
+	static #draw_173(pen) {
 		for (let bit = 1; bit <= 4; bit++) {
 			const y = 16 * bit - 12;
 			pen.label('Q' + bit, 24, y - 1);
@@ -1120,10 +1117,10 @@ class Chips {
 			pen.label("load", 24, y + 7);
 			pen.gather([pen.gate("and", 2, 24, y, 4, 4), pen.gate("and", 2, 24, y + 6, 4, 4)], 34, y + 3);
 			pen.wire(pen.gate("or", 2, 34, y + 3, 4, 4), [48, y + 3]);
-			const { q } = pen.d_flipflop(48, y + 3, clock === null ? "CLK" : "clock", "nCLR", flipflop);
+			const { q } = pen.d_flipflop(48, y + 3, "CLK", "nCLR", { rise: 9, fall: 12, setup: 9, hold: 0, width: 25 });
 			pen.wire(q, [60, y + 3]);
 			pen.label('Q' + bit, 57, y + 3, 1);
-			pen.output(bit + 'Q', 72, y + 3, pen.tristate(60, y + 3, "enable", ...last));
+			pen.output(bit + 'Q', 72, y + 3, pen.tristate(60, y + 3, "enable", 8, 10));
 		}
 		pen.input("nG1", 0, 71, 4);
 		pen.input("nG2", 0, 73, 4);
@@ -1132,14 +1129,10 @@ class Chips {
 		pen.label("nload", ...pen.not(16, 72, 4, 4), 0);
 		pen.input('M', 0, 79, 4);
 		pen.input('N', 0, 81, 4);
-		pen.label("enable", ...pen.gate("nor", 2, 4, 80, ...enable), 0);
+		pen.label("enable", ...pen.gate("nor", 2, 4, 80, 7, 3), 0);
 		pen.input("CLR", 0, 87, 4);
-		pen.label("nCLR", ...pen.not(4, 87, clear, clear), 0);
-		if (clock === null) pen.input("CLK", 0, 91);
-		else {
-			pen.input("CLK", 0, 91, 4);
-			pen.label("clock", ...pen.buffer(4, 91, clock, clock), 0);
-		}
+		pen.label("nCLR", ...pen.not(4, 87, 4, 4), 0);
+		pen.input("CLK", 0, 91);
 		pen.supply(84, 7);
 	}
 

@@ -74,9 +74,11 @@
 	Gate-level parts (roadmap step 6.3, LogicParts.js) are types like any other, so they need no new version. Their value
 	supply is text, the name of the net that supplies them, and a net's name can be a bus's, several nets on one wire,
 	"D[7..0]" (Buses.js).
-	blocks: the block definitions, a list of { id, name, about, source, parts, wires, notes, package, memories, timing, behavior, vectors, checks, level } (roadmap step 6.1;
+	blocks: the block definitions, a list of { id, name, color, about, source, parts, wires, notes, package, memories, timing, behavior, vectors, checks, level } (roadmap step 6.1;
 	Blocks.js says what a block is and how its ports make its pins). id: text, unique; default B and the next free number.
-	name: text of 1 to Blocks.name_limit (40) characters on one line, default "Block" and a number. about, optional: what
+	name: text of 1 to Blocks.name_limit (40) characters on one line, default "Block" and a number. color, optional: that of its box's border, "#rrggbb"
+	(2026-12-29), left out for the usual ink. It changes nothing in the circuit, and is an addition of version 8 that an older reader leaves out. read also takes
+	"#rgb"; one that it cannot read is left out, with a note. about, optional: what
 	it is for, its first line shown in the picker; source, optional: where its design comes from. parts, wires and
 	notes: as the circuit's own, but no part has a place (a view, which one had when its sheet opened by itself, is left out). A port's values: direction ("input", the default, "output",
 	"both", "power" or "ground"), side ("auto", the default, "left", "right", "top" or "bottom") and slot, its place on
@@ -923,6 +925,8 @@ show(lab);
 		// Those whose package is damaged, and the pins of one that no port has the name of (roadmap step 6.9).
 		const unpacked = [];
 		const strange_pins = [];
+		// Those whose border has a color that is none.
+		const uncolored = [];
 		// The memories that they make up of those inside (roadmap step 7.3): { block, given }, the inner blocks' first.
 		const joining = [];
 		for (const item of Array.isArray(source.blocks) ? source.blocks : []) {
@@ -932,6 +936,11 @@ show(lab);
 			if (!block.name) {
 				block.name = Blocks.next_name(document);
 				unnamed_blocks.push(block.name);
+			}
+			if (item.color !== undefined && item.color !== null) {
+				const color = Blocks.clean_color(item.color);
+				if (color) block.color = color;
+				else uncolored.push(block.name);
 			}
 			for (const key of ["about", "source"]) {
 				const text = this.clean_note(item[key]);
@@ -1221,6 +1230,7 @@ show(lab);
 		if (unfilled.length) notes.push("Some words of these memories could not be read and were left out: " + unfilled.join("; ") + '.');
 		notes.push(...unwritten);
 		if (unnamed_blocks.length) notes.push("These blocks had no name, so each was given one: " + unnamed_blocks.join(", ") + '.');
+		if (uncolored.length) notes.push("The colors of these blocks' borders were not written as #rrggbb and were left out: " + uncolored.join(", ") + '.');
 		if (endless.length) notes.push("A block cannot contain itself, so these were left out: " + endless.join(", ") + '.');
 		if (recolored.length) notes.push("These jumpers' colors were not one of " + Breadboard.jumper_colors.join(", ") + ", so they are " + Breadboard.jumper_colors[0] + ": " + recolored.join(", ") + '.');
 		return { document: document, name: name, notes: notes };
