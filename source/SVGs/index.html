@@ -797,6 +797,7 @@
 		Copy code, Copy SVG and Download, for an icon and for the logo.
 		A window made narrow and wide again, with a drawing open. A phone: a tap opens the sheet; its button, Escape and a press beside it close it.
 		Add: a Material Symbols download, one that is already here, a drawing with several colors, one with a style block, a file that is not an SVG; by dropping, choosing and pasting. Put the result in the repo and reload.
+		Paste in Add, in its field and beside it: a drawing copied out of a page, without namespaces and with xlink:href or &nbsp; in it; a text that is no SVG.
 		A file taken away or broken, a label used twice, a comma left out in SVGs.js: the warning on top says so.
 		The page opened from disk says why nothing shows.
 
@@ -1004,9 +1005,7 @@
 
 		// Takes out what a library file must not have. Returns the root, the text of the original, and one_color: whether the drawing can follow the color of the text. Throws an Error with a text for people.
 		static clean(text) {
-			// Code copied out of a page often lacks the namespace, without which nothing draws.
-			if (!/<svg[^>]*\sxmlns\s*=/.test(text)) text = text.replace(/<svg\b/, `<svg xmlns="${this.#namespace}"`);
-			const svg = this.parse(text);
+			const svg = this.parse(text) || this.#parse_copied(text);
 			if (!svg) throw new Error("This is not an SVG file, or it is broken.");
 			this.#set_view(svg);
 			const original = new XMLSerializer().serializeToString(svg);
@@ -1148,6 +1147,22 @@
 
 
 		/////////// Helpers
+
+		/*
+			Copied out of a page, a drawing is HTML: it may lack the namespaces, without which nothing draws, and have names such as &nbsp;, which XML doesn't know.
+			A text without the closing tag is cut off, and stays unread.
+		*/
+		static #parse_copied(text) {
+			const svg = new DOMParser().parseFromString(text, "text/html").querySelector("svg");
+			if (!svg || !/<\/svg\s*>/i.test(text)) return null;
+
+			// XML has no place for names such as @click, or inkscape:label without its namespace.
+			for (const element of [svg, ...svg.querySelectorAll('*')])
+				for (const attribute of [...element.attributes])
+					if (!attribute.namespaceURI && !/^[a-z_][\w.-]*$/i.test(attribute.name)) element.removeAttributeNode(attribute);
+
+			return this.parse(new XMLSerializer().serializeToString(svg));
+		}
 
 		static #set_view(svg) {
 			const view = (svg.getAttribute("viewBox") || '').trim().replace(/[\s,]+/g, ' ');
@@ -1690,7 +1705,8 @@
 				document.getElementById("file").click();
 			});
 			this.#on("pasted", "input", (event) => {
-				if (event.target.value.includes("</svg>")) this.#take(event.target.value);
+				// Typed code is not whole before its last tag. What is pasted or dropped is, and gets an answer.
+				if (event.target.value.includes("</svg>") || event.inputType?.startsWith("insertFrom")) this.#take(event.target.value);
 			});
 			this.#on("another", "click", () => this.#restart());
 			this.#on("new_name", "input", () => this.#name_changed());
@@ -1719,6 +1735,11 @@
 				App.hold_page();
 			}
 			if (source) this.#take(source);
+		}
+
+		// Whether the dialog is open and waits for a drawing.
+		static is_asking() {
+			return this.#dialog.open && !document.getElementById("adding_start").hidden;
 		}
 
 
@@ -1997,24 +2018,32 @@
 			if (Details.is_beside()) Details.show(Object.keys(SVGs.list)[0]);
 		}
 
-		// A file dropped anywhere, or an SVG pasted outside a field, goes to the Add dialog.
+		// A file dropped anywhere, or an SVG pasted outside a field, goes to the Add dialog. While that asks for one, so does any text.
 		static #take_files() {
-			window.addEventListener("dragover", (event) => {
+			// The element that a dragged file is over. Leaving that one is leaving the page.
+			let drag_target = null;
+			const take_drag = (event) => {
 				if (!event.dataTransfer.types.includes("Files")) return;
 				event.preventDefault();
+				drag_target = event.target;
 				document.getElementById("drop").classList.add("over");
+			};
+			// Safari sends only dragenter for a file that is let go as soon as it is over an element.
+			window.addEventListener("dragenter", take_drag);
+			window.addEventListener("dragover", take_drag);
+			window.addEventListener("dragleave", (event) => {
+				if (event.target === drag_target) document.getElementById("drop").classList.remove("over");
 			});
-			window.addEventListener("dragleave", () => document.getElementById("drop").classList.remove("over"));
 			window.addEventListener("drop", (event) => {
 				document.getElementById("drop").classList.remove("over");
-				if (!event.dataTransfer.files.length) return;
+				if (!event.dataTransfer.types.includes("Files")) return;
 				event.preventDefault();
 				Adding.open(event.dataTransfer.files[0]);
 			});
 			document.addEventListener("paste", (event) => {
 				if (event.target.closest("input, textarea")) return;
 				const source = event.clipboardData.files[0] || event.clipboardData.getData("text/plain");
-				if (source instanceof File || source.includes("</svg>")) Adding.open(source);
+				if (source instanceof File || source.includes("</svg>") || Adding.is_asking()) Adding.open(source);
 			});
 		}
 

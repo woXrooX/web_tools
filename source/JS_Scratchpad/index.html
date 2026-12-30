@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>JS Scratchpad</title>
+<meta name="description" content="Write a piece of JavaScript and run it in your browser, apart from the page, with its console beside it.">
 
 <link rel="icon" href="../../images/Favicon/logo.ico" sizes="32x32">
 <link rel="icon" href="../../images/Favicon/logo_96x96.png" type="image/png" sizes="96x96">
@@ -73,7 +74,7 @@
 		cursor: pointer;
 	}
 
-	button:hover { border-color: var(--accent); }
+	button:hover:not(:disabled) { border-color: var(--accent); }
 
 	button:focus-visible {
 		outline: 2px solid var(--accent);
@@ -91,7 +92,7 @@
 
 	main {
 		display: grid;
-		grid-template-columns: 1fr 6px 1fr;
+		grid-template-columns: var(--split, 1fr) 6px 1fr;
 		min-height: 0;
 	}
 
@@ -104,6 +105,9 @@
 	}
 
 	.pane_head {
+		display: flex;
+		justify-content: space-between;
+		gap: 12px;
 		font-family: var(--mono);
 		font-size: 11px;
 		color: var(--ink_soft);
@@ -138,6 +142,7 @@
 		position: relative;
 		flex: 1;
 		min-width: 0;
+		overflow: hidden;
 	}
 
 	#highlight, #code {
@@ -152,9 +157,8 @@
 	}
 
 	#highlight {
-		overflow: hidden;
+		inset: 0 auto auto 0;
 		color: var(--ink);
-		background: var(--surface);
 		pointer-events: none;
 	}
 
@@ -183,11 +187,18 @@
 	.t_operator { color: var(--syntax_punct); }
 
 	#resizer {
+		position: relative;
 		background: var(--line);
 		cursor: col-resize;
+		touch-action: none;
 	}
 
 	#resizer:hover { background: var(--line_strong); }
+
+	#resizer:focus-visible {
+		outline: 0;
+		background: var(--accent);
+	}
 
 	#output {
 		flex: 1;
@@ -213,6 +224,23 @@
 	.error { border-left-color: var(--danger); color: var(--danger); background: rgba(217, 126, 110, 0.08); }
 	.trace { color: var(--ink_soft); }
 
+	.entry:has(> table) { overflow-x: auto; }
+
+	.entry table {
+		margin: 3px 0;
+		border-collapse: collapse;
+	}
+
+	.entry th, .entry td {
+		padding: 1px 10px;
+		border: 1px solid var(--line_strong);
+		text-align: left;
+		font-weight: 400;
+		white-space: pre;
+	}
+
+	.entry th { color: var(--ink_soft); }
+
 	.empty {
 		color: var(--ink_soft);
 		padding: 12px;
@@ -231,11 +259,40 @@
 		gap: 18px;
 	}
 
-	#sandbox { display: none; }
+	#keys_hint { margin-left: auto; }
+
+	/* Out of sight, but as large as the page: a script that puts something in there can measure it, and Chrome gives it its animation frames. */
+	#sandbox {
+		position: fixed;
+		inset: 0;
+		z-index: -1;
+		width: 100%;
+		height: 100%;
+		border: 0;
+		opacity: 0;
+	}
+
+	/* Text below 16px in a field makes an iPhone zoom in on it. */
+	@media (pointer: coarse) {
+		.editor_wrap {
+			font-size: 16px;
+			line-height: 24px;
+		}
+
+		/* Room for a fingertip beside the line. */
+		#resizer::before {
+			content: '';
+			position: absolute;
+			inset: 0 -14px;
+		}
+	}
 
 	@media (max-width: 760px) {
-		main { grid-template-columns: 1fr; grid-template-rows: 1fr 6px 1fr; }
+		header { flex-wrap: wrap; }
+		.brand span, .hint, #keys_hint { display: none; }
+		main { grid-template-columns: 1fr; grid-template-rows: var(--split, 1fr) 6px 1fr; }
 		#resizer { cursor: row-resize; }
+		#resizer::before { inset: -14px 0; }
 	}
 </style>
 </head>
@@ -253,23 +310,24 @@
 	<div class="actions">
 		<span class="hint" id="shortcut_hint">Ctrl+Enter</span>
 		<button id="clear_button" type="button">Clear output</button>
+		<button id="stop_button" type="button" disabled>Stop</button>
 		<button id="run_button" type="button">Run</button>
 	</div>
 </header>
 
 <main>
 	<section class="pane">
-		<div class="pane_head">script.js</div>
+		<div class="pane_head">script.js <span id="kept_note"></span></div>
 		<div class="editor_wrap">
-			<div id="gutter">1</div>
+			<div id="gutter"><div id="line_numbers">1</div></div>
 			<div class="code_area">
 				<pre id="highlight" aria-hidden="true"></pre>
-				<textarea id="code" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off"></textarea>
+				<textarea id="code" aria-label="Script" aria-describedby="keys_hint" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off"></textarea>
 			</div>
 		</div>
 	</section>
 
-	<div id="resizer"></div>
+	<div id="resizer" role="separator" tabindex="0" aria-label="Room for the script" aria-valuemin="15" aria-valuemax="85" aria-valuenow="50"></div>
 
 	<section class="pane">
 		<div class="pane_head">console</div>
@@ -280,118 +338,396 @@
 <footer>
 	<span id="status">Ready</span>
 	<span id="cursor_position">Ln 1, Col 1</span>
+	<span id="keys_hint">Tab indents. Esc, then Tab leaves the editor.</span>
 </footer>
-
-<iframe id="sandbox" sandbox="allow-scripts"></iframe>
 
 <script>
 (function () {
 	"use strict";
 
-	var code_input = document.getElementById("code");
-	var gutter = document.getElementById("gutter");
-	var output = document.getElementById("output");
-	var status_line = document.getElementById("status");
-	var cursor_position = document.getElementById("cursor_position");
-	var run_button = document.getElementById("run_button");
-	var clear_button = document.getElementById("clear_button");
-	var resizer = document.getElementById("resizer");
-	var main_element = document.querySelector("main");
+	/*
+		PROTOCOL: JS_Scratchpad
+		Read /AGENTS.md first. This block adds the rules specific to this tool.
+		Update it in the same change whenever any of it stops being true.
 
-	var is_mac = /Mac|iPhone|iPad/.test(navigator.platform);
-	document.getElementById("shortcut_hint").textContent = is_mac ? "Cmd+Enter" : "Ctrl+Enter";
+		MAP (this script, in order)
+		Sandbox: runs a script, in a hidden frame or in a worker inside of it, and turns what it prints into text
+		syntax highlighting: the colors of the editor
+		Keeper: the script as the browser stores it
+		Editor: the text field with its colors, line numbers and keys
+		Output: the lines of the console
+		Runner: Run and Stop, with a new frame for each run
+		Divider: the line between the script and the console
 
-	code_input.value = "";
+		INVARIANTS
+		A script never runs in this page, only in a frame with sandbox="allow-scripts". From there it can't reach the page or what the browser stores for the site.
+		A script runs in the worker as long as it can. Safari runs the frame on the page's own thread, so an endless loop in it stops the tab, while a worker can be ended. The frame is for a script that names the document, reads something else that only a page has, or goes deeper into calls within calls than Chrome lets a worker go.
+		The text of the class Sandbox is what the frame and the worker run. It can't name anything outside of itself, and program() lists every built-in object that it uses while a script runs.
+		The script runs as a file of its own, as it stands in the editor. With anything in front of it the lines in errors would be wrong.
+		A printed line must not ask for the height of the console. Many lines would take a time that grows with the square of their number.
+		The editor's text changes only the way typing changes it (Editor.#type). A new value set by script empties what Ctrl+Z goes back to, and in Safari Ctrl+Z then breaks the text.
+		Stored under web_tools.JS_Scratchpad, in sessionStorage and in localStorage: { code }.
 
-	/* ---------- the code that runs inside the sandboxed frame ---------- */
+		MANUAL TESTS before finishing, in Chrome and in Safari
+		while (true) {}: the page stays usable, Stop ends it, and Run works after it. The same with a console.log inside.
+		console.log 5,000 times, and 100,000 times: no wait worth the name, and a note on top counts the lines left out.
+		A mistake in the syntax, an error in a function, in setTimeout and in a promise: each says its line.
+		console.table, group, assert, count, time, trace, "%s is %d"; an object with 300 keys; new Date(NaN); alert, confirm and prompt.
+		document.title, localStorage and a sum of the numbers to 10,000 by calls within calls: they run in the frame, where offsetWidth and requestAnimationFrame work too.
+		Tab and Shift+Tab with some lines selected and with none, then Ctrl+Z. Escape and Tab leaves the editor.
+		Reload the page; two tabs with different scripts, each reloaded.
+		The line between the panes with a mouse, a finger and the arrow keys, then a window made narrower than 760px.
 
-	var sandbox_source = "" +
-		"<!DOCTYPE html><html><head><meta charset='utf-8'></head><body><script>" +
-		"(function () {" +
-		"	var MAX_DEPTH = 4;" +
-		"	var MAX_ITEMS = 200;" +
-		"	function type_of(value) {" +
-		"		return Object.prototype.toString.call(value).slice(8, -1);" +
-		"	}" +
-		"	function format(value, depth, seen) {" +
-		"		if (value === null) { return 'null'; }" +
-		"		if (value === undefined) { return 'undefined'; }" +
-		"		var kind = typeof value;" +
-		"		if (kind === 'string') { return depth === 0 ? value : JSON.stringify(value); }" +
-		"		if (kind === 'number' || kind === 'boolean') { return String(value); }" +
-		"		if (kind === 'bigint') { return String(value) + 'n'; }" +
-		"		if (kind === 'symbol') { return value.toString(); }" +
-		"		if (kind === 'function') { return 'function ' + (value.name || '(anonymous)') + '()'; }" +
-		"		if (value instanceof Error) { return value.name + ': ' + value.message; }" +
-		"		if (seen.indexOf(value) !== -1) { return '[Circular]'; }" +
-		"		if (depth >= MAX_DEPTH) { return Array.isArray(value) ? '[...]' : '{...}'; }" +
-		"		seen = seen.concat([value]);" +
-		"		var tag = type_of(value);" +
-		"		var parts = [];" +
-		"		var index;" +
-		"		if (Array.isArray(value)) {" +
-		"			for (index = 0; index < value.length && index < MAX_ITEMS; index += 1) {" +
-		"				parts.push(format(value[index], depth + 1, seen));" +
-		"			}" +
-		"			if (value.length > MAX_ITEMS) { parts.push('... ' + (value.length - MAX_ITEMS) + ' more'); }" +
-		"			return '[' + parts.join(', ') + ']';" +
-		"		}" +
-		"		if (tag === 'Map') {" +
-		"			value.forEach(function (v, k) { parts.push(format(k, depth + 1, seen) + ' => ' + format(v, depth + 1, seen)); });" +
-		"			return 'Map(' + value.size + ') {' + parts.join(', ') + '}';" +
-		"		}" +
-		"		if (tag === 'Set') {" +
-		"			value.forEach(function (v) { parts.push(format(v, depth + 1, seen)); });" +
-		"			return 'Set(' + value.size + ') {' + parts.join(', ') + '}';" +
-		"		}" +
-		"		if (tag === 'Date') { return value.toISOString(); }" +
-		"		if (tag === 'RegExp') { return value.toString(); }" +
-		"		if (tag === 'Promise') { return 'Promise {...}'; }" +
-		"		var keys = Object.keys(value);" +
-		"		for (index = 0; index < keys.length && index < MAX_ITEMS; index += 1) {" +
-		"			parts.push(keys[index] + ': ' + format(value[keys[index]], depth + 1, seen));" +
-		"		}" +
-		"		var prefix = (value.constructor && value.constructor.name && value.constructor.name !== 'Object') ? value.constructor.name + ' ' : '';" +
-		"		return prefix + '{' + (parts.length ? ' ' + parts.join(', ') + ' ' : '') + '}';" +
-		"	}" +
-		"	function send(level, args) {" +
-		"		var pieces = [];" +
-		"		for (var index = 0; index < args.length; index += 1) {" +
-		"			pieces.push(format(args[index], 0, []));" +
-		"		}" +
-		"		parent.postMessage({ channel: 'scratchpad', kind: 'entry', level: level, text: pieces.join(' ') }, '*');" +
-		"	}" +
-		"	['log', 'info', 'warn', 'error', 'debug'].forEach(function (level) {" +
-		"		console[level] = function () { send(level === 'debug' ? 'log' : level, arguments); };" +
-		"	});" +
-		"	console.clear = function () { parent.postMessage({ channel: 'scratchpad', kind: 'clear' }, '*'); };" +
-		"	console.table = console.log;" +
-		"	window.onerror = function (message, source, line, column, error) {" +
-		"		send('error', [error || message]);" +
-		"		return true;" +
-		"	};" +
-		"	window.addEventListener('unhandledrejection', function (event) {" +
-		"		send('error', ['Uncaught (in promise) ' + format(event.reason, 0, [])]);" +
-		"	});" +
-		"	window.addEventListener('message', function (event) {" +
-		"		if (!event.data || event.data.kind !== 'run') { return; }" +
-		"		var started = performance.now();" +
-		"		var failed = false;" +
-		"		try {" +
-		"			(0, eval)(event.data.code);" +
-		"		} catch (error) {" +
-		"			failed = true;" +
-		"			send('error', [error]);" +
-		"		}" +
-		"		parent.postMessage({ channel: 'scratchpad', kind: 'done', ms: performance.now() - started, failed: failed }, '*');" +
-		"	});" +
-		"	parent.postMessage({ channel: 'scratchpad', kind: 'ready' }, '*');" +
-		"}());" +
-		"<\/script></body></html>";
+		DECISIONS
+		Limit: in Safari an endless loop still stops the tab when the script uses the page. The script itself is stored before it runs.
+		Limit: a script in the worker has no address of its own, so fetch needs a whole one.
+		Not built: real windows for alert, confirm and prompt. Safari shows none from such a frame, and a worker can't wait for an answer. The console shows their text instead.
+	*/
+
+	/*
+		Runs a script and tells the page what it prints. The text of this class goes into the sandboxed frame and from there into a worker, so nothing in it can name anything of this file outside of it.
+	*/
+	class Sandbox {
+		/////////////////////////// Static
+
+		/////////// Variables
+
+		// Names that a page and a worker both have, each with its own meaning.
+		static #other_in_a_page = ["close", "crypto", "isSecureContext", "location", "navigator", "onmessage", "postMessage"];
+		static #max_depth = 4;
+		static #max_items = 200;
+		static #max_waiting = 10000;
+
+		static #port = null;
+		static #address = '';
+		static #began = 0;
+		static #ended = false;
+		static #indent = 0;
+		static #counts = new Map();
+		static #timers = new Map();
+
+		// What the page has not been sent yet, and when it will be done with what it was sent.
+		static #entries = [];
+		static #cleared = false;
+		static #left_out = 0;
+		static #sends_soon = false;
+		static #page_is_busy_until = 0;
+
+
+		/////////// APIs
+
+		// The text that starts this class in another place. A script may give these names to things of its own, such as a class Map, so they are kept from before it runs.
+		static program(start) {
+			return "{ const { Array, ArrayBuffer, Date, Error, JSON, Map, Number, Object, Promise, RangeError, RegExp, Set, String, importScripts, performance, setTimeout } = self; (" + Sandbox + ")." + start + "(); }";
+		}
+
+		// Safari runs the frame on the page's own thread, where nothing can stop an endless loop. A worker can be ended at any time, so the script runs in one, unless it needs the page.
+		static start_in_frame() {
+			addEventListener("message", ({ data: { code, in_page, port } }) => {
+				if (!in_page) {
+					const worker = new Worker(URL.createObjectURL(new Blob([Sandbox.program("start_in_worker")], { type: "text/javascript" })));
+					worker.postMessage({ code, port, page_names: Sandbox.#names() }, [port]);
+					return;
+				}
+				Sandbox.#prepare(code, port);
+				const script = document.createElement("script");
+				script.src = Sandbox.#address;
+				script.addEventListener("load", () => Sandbox.#end(false));
+				document.head.append(script);
+			}, { once: true });
+		}
+
+		static start_in_worker() {
+			addEventListener("message", ({ data: { code, port, page_names } }) => {
+				// Chrome gives a worker less room for calls within calls than a page: adding up the numbers to 10,000 that way works only there.
+				addEventListener("error", ({ error }) => {
+					if (!Sandbox.#ended && error instanceof RangeError && error.message.includes("call stack")) Sandbox.#wait_for_page();
+				});
+				Sandbox.#prepare(code, port);
+				Sandbox.#look_like_a_page(page_names);
+				importScripts(Sandbox.#address);
+				Sandbox.#end(false);
+			}, { once: true });
+		}
+
+
+		/////////// Helpers
+
+		// The script becomes a file of its own, so that the lines in its errors are those of the editor.
+		static #prepare(code, port) {
+			Sandbox.#port = port;
+			Sandbox.#address = URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
+			Sandbox.#set_console();
+			Sandbox.#set_dialogs();
+			addEventListener("error", (event) => {
+				event.preventDefault();
+				Sandbox.#add("error", Sandbox.#uncaught(event));
+				Sandbox.#end(true);
+			});
+			addEventListener("unhandledrejection", (event) => Sandbox.#add("error", "Uncaught (in promise) " + Sandbox.#show(event.reason)));
+			Sandbox.#began = performance.now();
+		}
+
+		static #end(failed) {
+			if (Sandbox.#ended) return;
+			Sandbox.#ended = true;
+			Sandbox.#send({ failed, time: performance.now() - Sandbox.#began });
+		}
+
+		// Every name that the global object knows here.
+		static #names() {
+			const names = new Set();
+			for (let owner = self; owner !== null; owner = Object.getPrototypeOf(owner))
+				for (const name of Object.getOwnPropertyNames(owner)) names.add(name);
+			return names;
+		}
+
+		// In the worker: hides what a page doesn't have, and watches for the script to read what only a page has.
+		static #look_like_a_page(page_names) {
+			const page = self;
+			for (const name of Sandbox.#names())
+				if (!page_names.has(name)) Object.defineProperty(page, name, { value: undefined, configurable: true, writable: true });
+			page.window = page;
+			for (const name of page_names) {
+				if (name in page && !Sandbox.#other_in_a_page.includes(name)) continue;
+				Object.defineProperty(page, name, {
+					configurable: true,
+					get: Sandbox.#wait_for_page,
+					// The script gives the name to something of its own.
+					set(value) { Object.defineProperty(page, name, { value, configurable: true, enumerable: true, writable: true }); }
+				});
+			}
+		}
+
+		// The page starts the script anew in the frame and ends this worker. Until then the script stands still here.
+		static #wait_for_page() {
+			Sandbox.#port.postMessage({ needs_page: true });
+			while (true);
+		}
+
+		static #add(level, text, table) {
+			Sandbox.#entries.push({ level, text, table, indent: Sandbox.#indent });
+			if (Sandbox.#entries.length === 2 * Sandbox.#max_waiting) {
+				Sandbox.#entries.splice(0, Sandbox.#max_waiting);
+				Sandbox.#left_out += Sandbox.#max_waiting;
+			}
+			Sandbox.#send_when_possible();
+		}
+
+		// Each line goes to the page at once, so that it shows even if the script gets stuck right behind it. A script that prints more than the page can show gets half a second ahead of it, and from there on its lines go in bundles.
+		static #send_when_possible() {
+			if (performance.now() > Sandbox.#page_is_busy_until - 500) {
+				Sandbox.#send();
+				return;
+			}
+			if (Sandbox.#sends_soon) return;
+			Sandbox.#sends_soon = true;
+			setTimeout(() => {
+				Sandbox.#sends_soon = false;
+				Sandbox.#send();
+			}, 50);
+		}
+
+		static #send(end) {
+			Sandbox.#port.postMessage({ cleared: Sandbox.#cleared, left_out: Sandbox.#left_out, entries: Sandbox.#entries, end });
+			// The page needs up to 0.05 ms for a line.
+			Sandbox.#page_is_busy_until = Math.max(performance.now(), Sandbox.#page_is_busy_until) + 0.05 * Sandbox.#entries.length;
+			Sandbox.#entries = [];
+			Sandbox.#cleared = false;
+			Sandbox.#left_out = 0;
+		}
+
+		static #set_console() {
+			for (const level of ["log", "info", "warn", "error"]) console[level] = (...values) => Sandbox.#add(level, Sandbox.#sentence(values));
+			console.debug = console.dirxml = console.log;
+			console.dir = (value) => Sandbox.#add("log", Sandbox.#show(value));
+			console.table = (data, columns) => {
+				const table = Sandbox.#table(data, columns);
+				Sandbox.#add("log", table === null ? Sandbox.#show(data) : '', table);
+			};
+			console.assert = (holds, ...values) => {
+				if (!holds) Sandbox.#add("error", values.length === 0 ? "Assertion failed" : "Assertion failed: " + Sandbox.#sentence(values));
+			};
+			console.trace = (...values) => {
+				const lines = [Sandbox.#sentence(values) || "Trace"];
+				for (const { name, line } of Sandbox.#places(new Error())) lines.push("    " + (name === '' ? '' : name + ", ") + "line " + line);
+				Sandbox.#add("trace", lines.join('\n'));
+			};
+			console.group = console.groupCollapsed = (...values) => {
+				if (values.length > 0) Sandbox.#add("log", Sandbox.#sentence(values));
+				Sandbox.#indent++;
+			};
+			console.groupEnd = () => { Sandbox.#indent = Math.max(0, Sandbox.#indent - 1); };
+			console.count = (label = "default") => {
+				const count = (Sandbox.#counts.get(label) || 0) + 1;
+				Sandbox.#counts.set(label, count);
+				Sandbox.#add("log", label + ": " + count);
+			};
+			console.countReset = (label = "default") => { Sandbox.#counts.delete(label); };
+			console.time = (label = "default") => { Sandbox.#timers.set(label, performance.now()); };
+			console.timeLog = (label = "default", ...values) => {
+				const time = performance.now() - Sandbox.#timers.get(label);
+				if (Sandbox.#timers.has(label)) Sandbox.#add("log", Sandbox.#sentence(["%s: %s ms", label, Number(time.toFixed(3)), ...values]));
+				else Sandbox.#add("warn", "There is no timer " + label);
+			};
+			console.timeEnd = (label = "default") => {
+				console.timeLog(label);
+				Sandbox.#timers.delete(label);
+			};
+			console.clear = () => {
+				Sandbox.#entries = [];
+				Sandbox.#left_out = 0;
+				Sandbox.#cleared = true;
+				Sandbox.#indent = 0;
+				Sandbox.#send_when_possible();
+			};
+		}
+
+		// The frame may not open windows, so the text of a dialog goes to the console, with the answer that the script gets.
+		static #set_dialogs() {
+			self.alert = (text = '') => Sandbox.#add("info", "alert: " + text);
+			self.confirm = (text = '') => {
+				Sandbox.#add("warn", "confirm: " + text + "\nNo window can open here. The script gets the answer false, as for Cancel.");
+				return false;
+			};
+			self.prompt = (text = '') => {
+				Sandbox.#add("warn", "prompt: " + text + "\nNo window can open here. The script gets the answer null, as for Cancel.");
+				return null;
+			};
+		}
+
+		// What a console method got, as one text. The first value may hold places for the next ones: %s, %d, %i, %f, %o and %O, and %c for a style, which is left out.
+		static #sentence(values) {
+			const parts = [];
+			let next = 0;
+			if (typeof values[0] === "string" && values.length > 1) {
+				next = 1;
+				parts.push(values[0].replace(/%[%sdifoOc]/g, (place) => {
+					if (place === "%%") return '%';
+					if (next === values.length) return place;
+					const text = Sandbox.#show(values[next++]);
+					if (place === "%c") return '';
+					if (place === "%d" || place === "%i") return Number.parseInt(text, 10);
+					if (place === "%f") return Number.parseFloat(text);
+					return text;
+				}));
+			}
+			for (const value of values.slice(next)) parts.push(Sandbox.#show(value));
+			return parts.join(' ');
+		}
+
+		// A value can do anything while it is read, such as throw an error. That must not end the script.
+		static #show(value, depth = 0) {
+			try {
+				return Sandbox.#text(value, depth, []);
+			} catch (error) {
+				return "[can't be shown: " + error + ']';
+			}
+		}
+
+		static #text(value, depth, parents) {
+			if (typeof value === "string") return depth === 0 ? value : JSON.stringify(value);
+			if (typeof value === "bigint") return value + 'n';
+			if (typeof value === "function") return "function " + (value.name || "(anonymous)") + "()";
+			if (typeof value !== "object" || value === null) return Object.is(value, -0) ? "-0" : String(value);
+			if (value instanceof Error) {
+				const [place] = Sandbox.#places(value);
+				return String(value) + (place === undefined ? '' : " (line " + place.line + ')');
+			}
+			if (value instanceof Date) return Number.isNaN(value.getTime()) ? "Invalid Date" : value.toISOString();
+			if (value instanceof RegExp) return String(value);
+			if (value instanceof Promise) return "Promise {...}";
+			if (parents.includes(value)) return "[Circular]";
+
+			const is_list = Array.isArray(value) || ArrayBuffer.isView(value) && value.length !== undefined;
+			if (depth === Sandbox.#max_depth) return is_list ? "[...]" : "{...}";
+
+			const name = Object.getPrototypeOf(value)?.constructor?.name || "Object";
+			const inside = (item) => Sandbox.#text(item, depth + 1, [...parents, value]);
+			const parts = [];
+			if (is_list) {
+				for (let index = 0; index < value.length && index < Sandbox.#max_items; index++) parts.push(inside(value[index]));
+				return (name === "Array" ? '' : name + ' ') + '[' + Sandbox.#list(parts, value.length) + ']';
+			}
+			if (value instanceof Map || value instanceof Set) {
+				for (const [key, item] of value.entries()) {
+					if (parts.length === Sandbox.#max_items) break;
+					parts.push(value instanceof Map ? inside(key) + " => " + inside(item) : inside(item));
+				}
+				return name + '(' + value.size + ") {" + Sandbox.#list(parts, value.size) + '}';
+			}
+			const keys = Object.keys(value);
+			for (const key of keys.slice(0, Sandbox.#max_items)) parts.push(key + ": " + Sandbox.#property(value, key, inside));
+			return (name === "Object" ? '' : name + ' ') + (keys.length === 0 ? "{}" : "{ " + Sandbox.#list(parts, keys.length) + " }");
+		}
+
+		static #list(parts, total) {
+			if (total > parts.length) parts.push("... " + (total - parts.length) + " more");
+			return parts.join(", ");
+		}
+
+		// A getter is not run: it could change something.
+		static #property(owner, key, as_text) {
+			const property = Object.getOwnPropertyDescriptor(owner, key);
+			return "value" in property ? as_text(property.value) : "[Getter]";
+		}
+
+		// What console.table shows: the names of its columns and its rows, all as text, and how many rows are left out. null for what has no rows.
+		static #table(data, chosen = null) {
+			let owner = data;
+			if (data instanceof Set) owner = [...data];
+			if (data instanceof Map) {
+				owner = [];
+				for (const [key, value] of data) owner.push({ key, value });
+			}
+			const keys = typeof owner === "object" && owner !== null ? Object.keys(owner) : [];
+			if (keys.length === 0) return null;
+
+			const as_text = (value) => Sandbox.#show(value, Sandbox.#max_depth - 1);
+			const columns = new Set(["(index)"].concat(chosen || []));
+			const rows = [];
+			for (const key of keys.slice(0, Sandbox.#max_items)) {
+				const cells = new Map([["(index)", key]]);
+				const row = owner[key];
+				const names = typeof row === "object" && row !== null ? Object.keys(row) : [];
+				if (names.length === 0) cells.set("value", as_text(row));
+				for (const name of names.slice(0, Sandbox.#max_items)) cells.set(name, Sandbox.#property(row, name, as_text));
+				if (names.length > Sandbox.#max_items) cells.set("...", (names.length - Sandbox.#max_items) + " more");
+				if (chosen === null) for (const name of cells.keys()) columns.add(name);
+				rows.push(cells);
+			}
+			const texts = [];
+			for (const cells of rows) {
+				const row = [];
+				for (const name of columns) row.push(cells.get(name) || '');
+				texts.push(row);
+			}
+			return { columns: [...columns], rows: texts, more: keys.length - rows.length };
+		}
+
+		// A mistake in the syntax and a thrown value that is no Error don't hold their line, but the event does.
+		static #uncaught({ error, message, filename, lineno }) {
+			const text = (error === null ? message : Sandbox.#show(error)).replace("Failed to execute 'importScripts' on 'WorkerGlobalScope': ", '');
+			const has_line = error instanceof Error && Sandbox.#places(error).length > 0;
+			return has_line || filename !== Sandbox.#address ? text : text + " (line " + lineno + ')';
+		}
+
+		// Where in the script an error was made, from the innermost call to the outermost. Only the browser's own text about the error, its stack, tells: a line for each call, written in one way by Chrome and in another by Safari.
+		static #places(error) {
+			const places = [];
+			for (const call of String(error.stack).split('\n')) {
+				const end = call.indexOf(Sandbox.#address + ':');
+				if (end === -1) continue;
+				places.push({
+					name: call.slice(0, end).replace(/^\s*at |[@(]|global code/g, '').trim(),
+					line: Number.parseInt(call.slice(end + Sandbox.#address.length + 1), 10)
+				});
+			}
+			return places;
+		}
+	}
 
 	/* ---------- syntax highlighting ---------- */
-
-	var highlight_element = document.getElementById("highlight");
 
 	var keyword_words = ("break case catch class const continue debugger default delete do else export extends " +
 		"finally for function if import in instanceof let new of return static super switch this throw try " +
@@ -514,173 +850,397 @@
 		return pieces.join("");
 	}
 
-	function update_highlight() {
-		var source = code_input.value;
-		if (source.length > 200000) {
-			highlight_element.textContent = source + "\n";
-			return;
+	/*
+		Keeps the script in two places: in the tab, so that a reload brings back the tab's own, and in the browser, so that a new tab starts with the one that was edited or run last.
+	*/
+	class Keeper {
+		/////////////////////////// Static
+
+		/////////// Variables
+
+		static #key = "web_tools.JS_Scratchpad";
+		static #note = document.getElementById("kept_note");
+
+
+		/////////// APIs
+
+		static keep(code) {
+			const text = JSON.stringify({ code });
+			try {
+				sessionStorage.setItem(Keeper.#key, text);
+				localStorage.setItem(Keeper.#key, text);
+				Keeper.#note.textContent = "Kept in this browser";
+			} catch {
+				// The browser's storage is full or turned off.
+				Keeper.#note.textContent = "Not kept, so copy it before you close the tab";
+			}
 		}
-		highlight_element.innerHTML = highlight_javascript(source) + "\n";
-	}
 
-	/* ---------- output panel ---------- */
-
-	var entry_count = 0;
-	var error_count = 0;
-
-	function clear_output() {
-		output.innerHTML = "<div class=\"empty\">Output appears here. Print values with console.log.</div>";
-		entry_count = 0;
-		error_count = 0;
-	}
-
-	function append_entry(level, text) {
-		if (entry_count === 0) { output.innerHTML = ""; }
-		var element = document.createElement("div");
-		element.className = "entry " + level;
-		element.textContent = text;
-		output.appendChild(element);
-		output.scrollTop = output.scrollHeight;
-		entry_count += 1;
-		if (level === "error") { error_count += 1; }
-	}
-
-	/* ---------- running ---------- */
-
-	var frame = null;
-	var pending_code = null;
-
-	function run_code() {
-		clear_output();
-		status_line.textContent = "Running...";
-		pending_code = code_input.value;
-
-		if (frame) { frame.remove(); }
-		frame = document.createElement("iframe");
-		frame.id = "sandbox";
-		frame.setAttribute("sandbox", "allow-scripts");
-		frame.srcdoc = sandbox_source;
-		document.body.appendChild(frame);
-	}
-
-	window.addEventListener("message", function (event) {
-		var data = event.data;
-		if (!data || data.channel !== "scratchpad") { return; }
-
-		if (data.kind === "ready" && pending_code !== null) {
-			frame.contentWindow.postMessage({ kind: "run", code: pending_code }, "*");
-			pending_code = null;
-			return;
+		static kept() {
+			try {
+				const text = sessionStorage.getItem(Keeper.#key) || localStorage.getItem(Keeper.#key);
+				return text === null ? '' : JSON.parse(text).code;
+			} catch {
+				return '';
+			}
 		}
-		if (data.kind === "entry") {
-			append_entry(data.level, data.text);
-			return;
-		}
-		if (data.kind === "clear") {
-			clear_output();
-			return;
-		}
-		if (data.kind === "done") {
-			var duration = data.ms < 1 ? "<1" : Math.round(data.ms);
-			status_line.textContent = (data.failed ? "Failed after " : "Finished in ") + duration + " ms";
-		}
-	});
-
-	/* ---------- editor chrome ---------- */
-
-	function update_gutter() {
-		var total = code_input.value.split("\n").length;
-		var numbers = [];
-		for (var index = 1; index <= total; index += 1) { numbers.push(index); }
-		gutter.textContent = numbers.join("\n");
-		gutter.scrollTop = code_input.scrollTop;
 	}
 
-	function update_cursor_position() {
-		var before = code_input.value.slice(0, code_input.selectionStart);
-		var lines = before.split("\n");
-		cursor_position.textContent = "Ln " + lines.length + ", Col " + (lines[lines.length - 1].length + 1);
-	}
+	/*
+		The text field with the script: its colors, line numbers and keys.
+	*/
+	class Editor {
+		/////////////////////////// Static
 
-	code_input.addEventListener("input", function () {
-		update_highlight();
-		update_gutter();
-		update_cursor_position();
-	});
+		/////////// Variables
 
-	code_input.addEventListener("scroll", function () {
-		gutter.scrollTop = code_input.scrollTop;
-		highlight_element.scrollTop = code_input.scrollTop;
-		highlight_element.scrollLeft = code_input.scrollLeft;
-	});
+		static #field = document.getElementById("code");
+		static #colors = document.getElementById("highlight");
+		static #numbers = document.getElementById("line_numbers");
+		static #position = document.getElementById("cursor_position");
+		static #tab_leaves = false;
 
-	code_input.addEventListener("keyup", update_cursor_position);
-	code_input.addEventListener("click", update_cursor_position);
 
-	code_input.addEventListener("keydown", function (event) {
-		if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+		/////////// APIs
+
+		static start() {
+			const field = Editor.#field;
+			field.value = Keeper.kept();
+			field.setSelectionRange(0, 0);
+			field.addEventListener("input", () => {
+				Editor.#show();
+				Keeper.keep(field.value);
+			});
+			// Moved and not scrolled: where scrollbars take up room, the field scrolls further than what lies behind it could.
+			field.addEventListener("scroll", () => {
+				Editor.#colors.style.transform = "translate(" + -field.scrollLeft + "px, " + -field.scrollTop + "px)";
+				Editor.#numbers.style.transform = "translateY(" + -field.scrollTop + "px)";
+			});
+			field.addEventListener("keyup", Editor.#show_position);
+			field.addEventListener("click", Editor.#show_position);
+			field.addEventListener("keydown", Editor.#take_key);
+			field.addEventListener("blur", () => { Editor.#tab_leaves = false; });
+			Editor.#show();
+			field.focus();
+		}
+
+		static code() {
+			return Editor.#field.value;
+		}
+
+
+		/////////// Helpers
+
+		static #show() {
+			const code = Editor.#field.value;
+			if (code.length > 200000) Editor.#colors.textContent = code + '\n';
+			else Editor.#colors.innerHTML = highlight_javascript(code) + '\n';
+
+			const total = code.split('\n').length;
+			const numbers = [];
+			for (let number = 1; number <= total; number++) numbers.push(number);
+			Editor.#numbers.textContent = numbers.join('\n');
+			Editor.#show_position();
+		}
+
+		static #show_position() {
+			const lines = Editor.#field.value.slice(0, Editor.#field.selectionStart).split('\n');
+			Editor.#position.textContent = "Ln " + lines.length + ", Col " + (lines[lines.length - 1].length + 1);
+		}
+
+		// Tab indents. After Escape, Tab and Shift+Tab lead out of the field as anywhere else.
+		static #take_key(event) {
+			if (event.isComposing || event.key === "Shift") return;
+			// Safari's engine on Linux has no name for the key of Shift+Tab, only its code.
+			if (event.key !== "Tab" && event.code !== "Tab") {
+				Editor.#tab_leaves = event.key === "Escape";
+				return;
+			}
+			if (Editor.#tab_leaves || event.ctrlKey || event.altKey || event.metaKey) return;
 			event.preventDefault();
-			run_code();
-			return;
+			Editor.#indent(event.shiftKey);
 		}
-		if (event.key === "Tab") {
-			event.preventDefault();
-			var start = code_input.selectionStart;
-			var end = code_input.selectionEnd;
-			code_input.value = code_input.value.slice(0, start) + "\t" + code_input.value.slice(end);
-			code_input.selectionStart = start + 1;
-			code_input.selectionEnd = start + 1;
-			update_highlight();
-			update_gutter();
-			update_cursor_position();
+
+		// Without a selection Tab puts in a tab. With one it moves the lines to the right, and Shift+Tab always moves lines to the left.
+		static #indent(to_left) {
+			const field = Editor.#field;
+			const { value, selectionStart: start, selectionEnd: end, selectionDirection: direction, scrollLeft: left, scrollTop: top } = field;
+			if (start === end && !to_left) {
+				Editor.#type('\t');
+				return;
+			}
+
+			// From the start of the first line that has something selected in it to the end of the last one, without the empty lines at the end, as there is nothing to move in them.
+			const first = value.slice(0, start).lastIndexOf('\n') + 1;
+			const next_break = value.indexOf('\n', value[end - 1] === '\n' && end > start ? end - 1 : end);
+			let last = next_break === -1 ? value.length : next_break;
+			while (last > first && value[last - 1] === '\n') last--;
+
+			const lines = value.slice(first, last).split('\n');
+			let new_start = start;
+			let new_end = end;
+			let line_start = first;
+			for (let index = 0; index < lines.length; index++) {
+				const line = lines[index];
+				const put = to_left || line === '' ? '' : '\t';
+				const cut = to_left ? line.match(/^(?:\t| {0,4})/)[0].length : 0;
+				lines[index] = put + line.slice(cut);
+				if (start > line_start) new_start += put.length - Math.min(cut, start - line_start);
+				if (end > line_start) new_end += put.length - Math.min(cut, end - line_start);
+				line_start += line.length + 1;
+			}
+			const text = lines.join('\n');
+			if (text === value.slice(first, last)) return;
+			field.setSelectionRange(first, last);
+			Editor.#type(text);
+			field.setSelectionRange(new_start, new_end, direction);
+			field.scrollTo(left, top);
 		}
-	});
 
-	document.addEventListener("keydown", function (event) {
-		if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
-			event.preventDefault();
-			run_code();
+		// Puts text in the place of the selection the way typing does, so that Ctrl+Z takes it back. insertText takes a step for each line, seconds for a hundred of them in a long script, so several lines go in by insertHTML, the way a paste does. That one loses a line break at the end in Safari, and Firefox doesn't know it here.
+		static #type(text) {
+			if (text === '') document.execCommand("delete");
+			else if (!text.includes('\n') || text.endsWith('\n') || !document.execCommand("insertHTML", false, escape_html(text))) document.execCommand("insertText", false, text);
 		}
-	});
+	}
 
-	run_button.addEventListener("click", run_code);
-	clear_button.addEventListener("click", function () {
-		clear_output();
-		status_line.textContent = "Ready";
-	});
+	/*
+		The console: the newest lines of what the script printed.
+	*/
+	class Output {
+		/////////////////////////// Static
 
-	/* ---------- split resizing ---------- */
+		/////////// Variables
 
-	var dragging = false;
+		static #max_lines = 10000;
+		static #box = document.getElementById("output");
+		static #hint = Output.#box.firstElementChild;
+		static #note = document.createElement("div");
+		static #lines = [];
+		static #left_out = 0;
+		static #waiting = [];
+		static #shows_soon = false;
 
-	resizer.addEventListener("mousedown", function () {
-		dragging = true;
-		document.body.style.userSelect = "none";
-	});
 
-	document.addEventListener("mousemove", function (event) {
-		if (!dragging) { return; }
-		var is_stacked = window.matchMedia("(max-width: 760px)").matches;
-		if (is_stacked) {
-			var top_height = event.clientY - main_element.getBoundingClientRect().top;
-			var height_ratio = Math.min(Math.max(top_height, 80), main_element.clientHeight - 80);
-			main_element.style.gridTemplateRows = height_ratio + "px 6px 1fr";
-		} else {
-			var left_width = event.clientX - main_element.getBoundingClientRect().left;
-			var width_ratio = Math.min(Math.max(left_width, 160), main_element.clientWidth - 160);
-			main_element.style.gridTemplateColumns = width_ratio + "px 6px 1fr";
+		//// Static initialization blocks
+
+		static {
+			Output.#note.className = "empty";
 		}
-	});
 
-	document.addEventListener("mouseup", function () {
-		dragging = false;
-		document.body.style.userSelect = "";
-	});
 
-	update_highlight();
-	update_gutter();
-	update_cursor_position();
-	code_input.focus();
+		/////////// APIs
+
+		static clear() {
+			Output.#box.replaceChildren(Output.#hint);
+			Output.#lines = [];
+			Output.#left_out = 0;
+			Output.#waiting = [];
+		}
+
+		// Takes what the sandbox sends, a line or many. They show together a moment later, as the browser has to work out the height of the whole console each time.
+		static add({ cleared, left_out, entries }) {
+			if (cleared) Output.clear();
+			Output.#left_out += left_out;
+			Output.#waiting.push(...entries);
+			if (Output.#shows_soon) return;
+			Output.#shows_soon = true;
+			setTimeout(Output.#show, 30);
+		}
+
+
+		/////////// Helpers
+
+		static #show() {
+			Output.#shows_soon = false;
+			if (Output.#waiting.length === 0) return;
+			const box = Output.#box;
+			const is_at_end = box.scrollHeight - box.scrollTop - box.clientHeight < 2;
+
+			const newest = Output.#waiting.slice(-Output.#max_lines);
+			const fragment = document.createDocumentFragment();
+			for (const entry of newest) {
+				const line = Output.#line(entry);
+				Output.#lines.push(line);
+				fragment.append(line);
+			}
+			const oldest = Output.#lines.splice(0, Math.max(0, Output.#lines.length - Output.#max_lines));
+			for (const line of oldest) line.remove();
+			Output.#left_out += Output.#waiting.length - newest.length + oldest.length;
+			Output.#waiting = [];
+
+			Output.#hint.remove();
+			box.append(fragment);
+			if (Output.#left_out > 0) {
+				Output.#note.textContent = "Earlier lines that are left out: " + Output.#left_out.toLocaleString("en");
+				box.prepend(Output.#note);
+			}
+			if (is_at_end) box.scrollTop = box.scrollHeight;
+		}
+
+		static #line({ level, text, table, indent }) {
+			const line = document.createElement("div");
+			line.className = "entry " + level;
+			if (indent > 0) line.style.marginLeft = 16 * indent + "px";
+			if (table) line.append(Output.#table(table), table.more > 0 ? "... " + table.more + " more" : '');
+			else line.textContent = text;
+			return line;
+		}
+
+		static #table({ columns, rows }) {
+			const table = document.createElement("table");
+			const head = table.createTHead().insertRow();
+			for (const name of columns) {
+				const cell = document.createElement("th");
+				cell.textContent = name;
+				head.append(cell);
+			}
+			const body = table.createTBody();
+			for (const row of rows) {
+				const line = body.insertRow();
+				for (const text of row) line.insertCell().textContent = text;
+			}
+			return table;
+		}
+	}
+
+	/*
+		Runs the script in a sandbox: a hidden frame, a new one for each run, that answers over a port of its own.
+	*/
+	class Runner {
+		/////////////////////////// Static
+
+		/////////// Variables
+
+		static #frame = null;
+		static #status = document.getElementById("status");
+		static #stop_button = document.getElementById("stop_button");
+
+
+		/////////// APIs
+
+		static start() {
+			const is_mac = /Mac|iPhone|iPad/.test(navigator.platform);
+			document.getElementById("shortcut_hint").textContent = is_mac ? "Cmd+Enter" : "Ctrl+Enter";
+			document.getElementById("run_button").addEventListener("click", Runner.#run);
+			document.getElementById("clear_button").addEventListener("click", Output.clear);
+			Runner.#stop_button.addEventListener("click", Runner.#stop);
+			document.addEventListener("keydown", (event) => {
+				if (event.key !== "Enter" || !event.ctrlKey && !event.metaKey) return;
+				event.preventDefault();
+				Runner.#run();
+			});
+		}
+
+
+		/////////// Helpers
+
+		static #run() {
+			const code = Editor.code();
+			Keeper.keep(code);
+			Runner.#status.textContent = "Running...";
+			Runner.#stop_button.disabled = false;
+			// A script that starts in a worker and then needs the page starts anew there. One that names the document starts there at once, so that nothing it does happens twice.
+			Runner.#open(code, /\bdocument\b/.test(code));
+		}
+
+		static #open(code, in_page) {
+			Output.clear();
+			Runner.#frame?.remove();
+			const { port1, port2 } = new MessageChannel();
+			const frame = document.createElement("iframe");
+			frame.id = "sandbox";
+			frame.inert = true;
+			frame.setAttribute("sandbox", "allow-scripts");
+			frame.srcdoc = `<!DOCTYPE html><meta charset="utf-8"><script>${Sandbox.program("start_in_frame")}<\/script>`;
+			frame.addEventListener("load", () => frame.contentWindow.postMessage({ code, in_page, port: port2 }, '*', [port2]), { once: true });
+			port1.onmessage = ({ data }) => {
+				// What an earlier run still had to say
+				if (frame !== Runner.#frame) return;
+				if (data.needs_page) {
+					Runner.#open(code, true);
+					return;
+				}
+				Output.add(data);
+				if (data.end) Runner.#show_end(data.end);
+			};
+			Runner.#frame = frame;
+			document.body.append(frame);
+		}
+
+		static #show_end({ failed, time }) {
+			Runner.#status.textContent = (failed ? "Failed after " : "Finished in ") + (time < 1 ? "<1" : Math.round(time)) + " ms";
+		}
+
+		// The frame takes its worker, its timers and all else that the script started with it.
+		static #stop() {
+			Runner.#frame.remove();
+			Runner.#frame = null;
+			Runner.#stop_button.disabled = true;
+			Runner.#status.textContent = "Stopped";
+		}
+	}
+
+	/*
+		The line between the script and the console, moved with a mouse, a finger, a pencil or the arrow keys. It keeps its share of the room, so that it also fits a window that changes or has one below the other.
+	*/
+	class Divider {
+		/////////////////////////// Static
+
+		/////////// Variables
+
+		static #line = document.getElementById("resizer");
+		static #panes = document.querySelector("main");
+		static #is_stacked = matchMedia("(max-width: 760px)");
+		static #share = 0.5;
+		static #grabbed_at = 0;
+
+
+		/////////// APIs
+
+		static start() {
+			const line = Divider.#line;
+			line.addEventListener("pointerdown", (event) => {
+				event.preventDefault();
+				line.setPointerCapture(event.pointerId);
+				Divider.#grabbed_at = Divider.#place(event) - Divider.#share;
+			});
+			line.addEventListener("pointermove", (event) => {
+				if (line.hasPointerCapture(event.pointerId)) Divider.#move(Divider.#place(event) - Divider.#grabbed_at);
+			});
+			line.addEventListener("keydown", (event) => {
+				const steps = { ArrowLeft: -0.02, ArrowUp: -0.02, ArrowRight: 0.02, ArrowDown: 0.02, Home: -1, End: 1 };
+				if (!(event.key in steps) || event.ctrlKey || event.altKey || event.metaKey) return;
+				event.preventDefault();
+				Divider.#move(Divider.#share + steps[event.key]);
+			});
+			Divider.#is_stacked.addEventListener("change", Divider.#show_direction);
+			Divider.#show_direction();
+		}
+
+
+		/////////// Helpers
+
+		// Where in the room a pointer is, from 0 to 1.
+		static #place(event) {
+			const room = Divider.#panes.getBoundingClientRect();
+			return Divider.#is_stacked.matches ? (event.clientY - room.top) / room.height : (event.clientX - room.left) / room.width;
+		}
+
+		static #move(share) {
+			Divider.#share = Math.min(Math.max(share, 0.15), 0.85);
+			Divider.#panes.style.setProperty("--split", Divider.#share / (1 - Divider.#share) + "fr");
+			Divider.#line.setAttribute("aria-valuenow", Math.round(100 * Divider.#share));
+		}
+
+		static #show_direction() {
+			Divider.#line.setAttribute("aria-orientation", Divider.#is_stacked.matches ? "horizontal" : "vertical");
+		}
+	}
+
+	Editor.start();
+	Runner.start();
+	Divider.start();
 }());
 </script>
 

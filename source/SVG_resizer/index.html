@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SVG resizer</title>
+<meta name="description" content="Resize an SVG and save it as SVG or PNG, or rewrite its coordinates to a new viewBox. Nothing leaves your browser.">
 
 <link rel="icon" href="../../images/Favicon/logo.ico" sizes="32x32">
 <link rel="icon" href="../../images/Favicon/logo_96x96.png" type="image/png" sizes="96x96">
@@ -362,6 +363,15 @@ select {
 	.layout { grid-template-columns: minmax(0, 1fr); }
 }
 
+/* Phones zoom into a field with text under 16px, and fingers need more room */
+@media (pointer: coarse) {
+	input[type="number"],
+	input[type="text"],
+	select { font-size: 16px; }
+
+	.check_row { min-height: 40px; }
+}
+
 @media (prefers-reduced-motion: no-preference) {
 	.btn, .presets button { transition: border-color 120ms, color 120ms, background 120ms; }
 }
@@ -411,17 +421,17 @@ select {
 			<div class="field_row">
 				<div>
 					<label for="width_input">Width (px)</label>
-					<input type="number" id="width_input" min="1" step="1" disabled>
+					<input type="number" id="width_input" min="1" step="any" disabled>
 				</div>
 				<button class="link_toggle" id="lock_button" aria-pressed="true" title="Keep the original proportions">⛓</button>
 				<div>
 					<label for="height_input">Height (px)</label>
-					<input type="number" id="height_input" min="1" step="1" disabled>
+					<input type="number" id="height_input" min="1" step="any" disabled>
 				</div>
 			</div>
 			<div style="margin-top: 10px">
 				<label for="scale_input">Scale (%)</label>
-				<input type="number" id="scale_input" min="1" step="1" disabled>
+				<input type="number" id="scale_input" min="1" step="any" disabled>
 			</div>
 			<div class="presets">
 				<button data-scale="25" disabled>25%</button>
@@ -515,40 +525,50 @@ function round_px(value) {
 	return Math.max(1, Math.round(value * 100) / 100);
 }
 
+// In px, as browsers take it. 0 for a length that says nothing by itself: none, or one in %.
 function parse_length(raw) {
-	if (!raw) {
-		return 0;
-	}
-	if (raw.indexOf("%") !== -1) {
-		return 0;
-	}
-	var number = parseFloat(raw);
-	return isFinite(number) && number > 0 ? number : 0;
+	const match = length_pattern.exec(raw || '');
+	const length = match ? parseFloat(match[1]) * unit_sizes[match[2].toLowerCase()] : 0;
+	return length > 0 && isFinite(length) ? length : 0;
+}
+
+function parse_xml(text) {
+	const root = new DOMParser().parseFromString(text, "image/svg+xml").documentElement;
+	return root.localName === "svg" && root.namespaceURI === svg_namespace && !root.querySelector("parsererror") ? root : null;
+}
+
+/*
+	Copied out of a page, a drawing is HTML: it may lack the namespaces, without which nothing draws, and have names such as &nbsp;, which XML doesn't know.
+	A text without the closing tag is cut off, and stays unread.
+*/
+function parse_html(text) {
+	const root = new DOMParser().parseFromString(text, "text/html").querySelector("svg");
+	if (!root || !/<\/svg\s*>/i.test(text)) return null;
+
+	// XML has no place for names such as @click, or inkscape:label without its namespace.
+	for (const element of [root, ...root.querySelectorAll("*")])
+		for (const attribute of [...element.attributes])
+			if (!attribute.namespaceURI && !/^[a-z_][\w.-]*$/i.test(attribute.name)) element.removeAttributeNode(attribute);
+
+	return parse_xml(new XMLSerializer().serializeToString(root));
 }
 
 function read_markup(markup, name) {
-	var parsed = new DOMParser().parseFromString(markup, "image/svg+xml");
-	if (parsed.querySelector("parsererror")) {
-		set_status("That file isn't valid SVG markup.", true);
+	const root = parse_xml(markup.trim()) || parse_html(markup);
+	if (!root) {
+		set_status("That isn't valid SVG markup.", true);
 		return;
 	}
 
-	var root = parsed.documentElement;
-	if (!root || root.nodeName.toLowerCase() !== "svg") {
-		set_status("No <svg> element found in that file.", true);
-		return;
-	}
-
-	var view_box = root.getAttribute("viewBox");
-	var width = parse_length(root.getAttribute("width"));
-	var height = parse_length(root.getAttribute("height"));
-
-	if ((!width || !height) && view_box) {
-		var parts = view_box.trim().split(/[\s,]+/).map(parseFloat);
-		if (parts.length === 4 && parts[2] > 0 && parts[3] > 0) {
-			width = parts[2];
-			height = parts[3];
-		}
+	const view_box = read_view_box(root);
+	// A size in the style wins over the attribute.
+	let width = parse_length(root.style.width) || parse_length(root.getAttribute("width"));
+	let height = parse_length(root.style.height) || parse_length(root.getAttribute("height"));
+	if (view_box) {
+		// One that is left out follows from the other. Without either, the viewBox gives both.
+		if (!width && !height) width = view_box.width;
+		if (!width) width = height * view_box.width / view_box.height;
+		if (!height) height = width * view_box.height / view_box.width;
 	}
 
 	if (!width || !height) {
@@ -559,10 +579,7 @@ function read_markup(markup, name) {
 		set_status("");
 	}
 
-	if (!view_box) {
-		root.setAttribute("viewBox", "0 0 " + width + " " + height);
-	}
-	root.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+	if (!view_box) root.setAttribute("viewBox", "0 0 " + format_number(width, transform_places) + ' ' + format_number(height, transform_places));
 
 	source_svg = root;
 	source_width = width;
@@ -592,10 +609,11 @@ function enable_controls(on) {
 	});
 }
 
-function sync_inputs() {
-	width_input.value = target_width;
-	height_input.value = target_height;
-	scale_input.value = Math.round((target_width / source_width) * 10000) / 100;
+// The field that is being typed in keeps what was typed. It gets the clean number when it is left.
+function sync_inputs(typed_input) {
+	if (typed_input !== width_input) width_input.value = target_width;
+	if (typed_input !== height_input) height_input.value = target_height;
+	if (typed_input !== scale_input) scale_input.value = Math.round((target_width / source_width) * 10000) / 100;
 	dim_h.textContent = target_width + " px";
 	dim_v.textContent = target_height + " px";
 	refresh_download_name(target_width, target_height);
@@ -605,7 +623,9 @@ function sync_inputs() {
 Maps the drawing from its old viewBox onto a new "0 0 width height" one.
 Simple drawings get their numbers rewritten ("baked"). Anything this code
 can't rewrite safely gets wrapped in a scaling <g> instead, which renders
-the same but keeps the old numbers inside. */
+the same but keeps the old numbers inside. Lengths in % would follow the
+new viewBox even in there, so a drawing with any gets an inner <svg> that
+keeps the old viewBox. So does one whose style rules would see the <g>. */
 
 var svg_namespace = "http://www.w3.org/2000/svg";
 var xlink_namespace = "http://www.w3.org/1999/xlink";
@@ -615,9 +635,20 @@ var number_source = "[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?";
 var number_pattern = new RegExp(number_source, "y");
 var number_pattern_all = new RegExp(number_source, "g");
 var plain_length_pattern = new RegExp("^\\s*(" + number_source + ")(px)?\\s*$");
+const length_pattern = new RegExp("^\\s*(" + number_source + ")([a-z]*)\\s*$", "i");
+// px in one of each unit. A drawing in a file of its own has text of 16 px.
+const unit_sizes = { '': 1, px: 1, in: 96, cm: 96 / 2.54, mm: 96 / 25.4, q: 96 / 101.6, pt: 96 / 72, pc: 16, em: 16, rem: 16 };
 var stroke_length_names = ["stroke-width", "stroke-dasharray", "stroke-dashoffset"];
-var ignored_elements = ["title", "desc", "metadata"];
-var container_elements = ["g", "defs", "a"];
+// Styles that move a shape or draw it in other units, and the functions of CSS that take lengths.
+const unsupported_styles = ["transform", "translate", "rotate", "scale", "vector-effect"];
+const length_functions = /\b(?:blur|drop-shadow|inset|circle|ellipse|polygon|path|rect|xywh|shape)\(/;
+// Elements where a length that is left out means a share of the viewBox.
+const gradients_with_shares = 'linearGradient[gradientUnits="userSpaceOnUse"]:not([x2]), radialGradient[gradientUnits="userSpaceOnUse"]:not([cx][cy][r])';
+const elements_with_shares = 'svg, symbol, [maskUnits="userSpaceOnUse"]:not([x][y][width][height]), [filterUnits="userSpaceOnUse"]:not([x][y][width][height]), ' + gradients_with_shares;
+// Style rules for g, or for what lies right inside something, such as svg > rect.
+const rules_about_groups = /(?:^|[\s,}>+~])g(?![\w-])|>/;
+var ignored_elements = ["title", "desc", "metadata", "stop"];
+var container_elements = ["g", "defs", "a", "clipPath"];
 var last_normalize = null;
 
 function unsupported(reason) {
@@ -677,6 +708,11 @@ function point_text(mapping, x, y) {
 
 function length_text(mapping, value) {
 	return format_number(value * mapping.sx, geometry_places);
+}
+
+// Six digits, however small the number is.
+function fine_text(value) {
+	return String(Number(value.toPrecision(6)));
 }
 
 function transform_text(mapping) {
@@ -819,9 +855,11 @@ function parse_path(text) {
 			var rotation = read_number(reader);
 			var large_arc = read_flag(reader);
 			var sweep = read_flag(reader);
+			const from_x = x;
+			const from_y = y;
 			x = base_x + read_number(reader);
 			y = base_y + read_number(reader);
-			segments.push({ type: "A", values: [radius_x, radius_y, rotation, large_arc, sweep, x, y] });
+			segments.push({ type: "A", values: [radius_x, radius_y, rotation, large_arc, sweep, x, y], gap: [x - from_x, y - from_y] });
 		} else if (type === "Z") {
 			x = start_x;
 			y = start_y;
@@ -846,13 +884,15 @@ function serialize_path(segments, mapping) {
 			return "Z";
 		}
 		if (segment.type === "A") {
-			return "A" + [
+			// The ends of a nearly full circle are so close that rounding could join them, and then nothing is drawn.
+			const are_ends_close = Math.hypot(...segment.gap) < values[0] / 100;
+			return (are_ends_close ? 'a' : 'A') + [
 				length_text(mapping, values[0]),
 				length_text(mapping, values[1]),
 				format_number(values[2], geometry_places),
 				values[3],
 				values[4],
-				point_text(mapping, values[5], values[6])
+				are_ends_close ? fine_text(segment.gap[0] * mapping.sx) + ' ' + fine_text(segment.gap[1] * mapping.sy) : point_text(mapping, values[5], values[6])
 			].join(" ");
 		}
 		var points = [];
@@ -866,6 +906,7 @@ function serialize_path(segments, mapping) {
 /* shape attributes */
 
 function read_length(element, name, fallback) {
+	if (element.style.getPropertyValue(name)) throw unsupported("a style attribute sets " + name);
 	var raw = element.getAttribute(name);
 	if (raw === null || raw.trim() === "") {
 		return fallback;
@@ -913,6 +954,7 @@ function bake_gradient(element, mapping) {
 	if (element.getAttribute("gradientUnits") !== "userSpaceOnUse") {
 		return;
 	}
+	if (element.matches(gradients_with_shares) || has_percentage(element)) throw unsupported("a gradient has lengths that follow the viewBox");
 	var existing = element.getAttribute("gradientTransform");
 	element.setAttribute("gradientTransform", transform_text(mapping) + (existing ? " " + existing : ""));
 }
@@ -950,9 +992,7 @@ function bake_stroke(element, mapping) {
 			return declaration;
 		}
 		var name = declaration.slice(0, colon).trim().toLowerCase();
-		if (name === "transform" || name === "vector-effect") {
-			throw unsupported("a style attribute sets " + name);
-		}
+		if (unsupported_styles.includes(name)) throw unsupported("a style attribute sets " + name);
 		if (stroke_length_names.indexOf(name) === -1) {
 			return declaration;
 		}
@@ -997,11 +1037,13 @@ function bake_element(element, mapping) {
 	if (element.hasAttribute("vector-effect")) {
 		throw unsupported("a <" + name + "> uses vector-effect");
 	}
+	// The dashes of such a shape are counted in units of its own.
+	if (element.hasAttribute("pathLength")) throw unsupported("a <" + name + "> has a pathLength");
+	for (const attribute_name of ["style", "filter", "clip-path"])
+		if (length_functions.test(element.getAttribute(attribute_name) || '')) throw unsupported("a <" + name + "> has a CSS function with lengths");
 	bake_stroke(element, mapping);
 
-	if (container_elements.indexOf(name) !== -1) {
-		bake_children(element, mapping);
-	} else if (name === "path") {
+	if (name === "path") {
 		if (element.hasAttribute("d")) {
 			element.setAttribute("d", serialize_path(parse_path(element.getAttribute("d")), mapping));
 		}
@@ -1021,17 +1063,17 @@ function bake_element(element, mapping) {
 		bake_points(element, mapping);
 	} else if (name === "linearGradient" || name === "radialGradient") {
 		bake_gradient(element, mapping);
-	} else if (name === "clipPath") {
-		// Bounding-box clip paths are already relative to the shape they clip.
-		if (element.getAttribute("clipPathUnits") !== "objectBoundingBox") {
-			bake_children(element, mapping);
-		}
-	} else {
+	} else if (container_elements.indexOf(name) === -1) {
 		throw unsupported("it contains a <" + name + "> element");
 	}
+
+	// Of shapes too, as an animation has numbers of its own. Bounding-box clip paths are already relative to the shape they clip.
+	if (element.getAttribute("clipPathUnits") !== "objectBoundingBox") bake_children(element, mapping);
 }
 
 function bake_tree(svg, mapping) {
+	// Browsers clip the root itself in pixels, not in units of the viewBox.
+	if (svg.hasAttribute("clip-path") || svg.style.clipPath) throw unsupported("the <svg> itself has a clip-path");
 	bake_stroke(svg, mapping);
 	bake_children(svg, mapping);
 	// An unset stroke-width means 1 old unit; pin it so strokes keep their look.
@@ -1040,9 +1082,46 @@ function bake_tree(svg, mapping) {
 	}
 }
 
+function has_percentage(element) {
+	for (const attribute of element.attributes)
+		if (attribute.value.includes('%')) return true;
+
+	return element.localName === "style" && element.textContent.includes('%');
+}
+
+/*
+	Whether the drawing needs an <svg> of its own around it, not a <g>.
+	A length may be a share of the viewBox, which the browser takes from the nearest <svg>. And one <g> more would change what a style rule for g or svg > rect means.
+*/
+function needs_own_svg(svg) {
+	if (svg.querySelector(elements_with_shares)) return true;
+
+	for (const element of [svg, ...svg.querySelectorAll("*")])
+		if (has_percentage(element)) return true;
+
+	for (const style of svg.querySelectorAll("style"))
+		if (rules_about_groups.test(style.textContent)) return true;
+
+	return false;
+}
+
+function create_wrapper(svg, mapping) {
+	if (!needs_own_svg(svg)) {
+		const group = svg.ownerDocument.createElementNS(svg_namespace, 'g');
+		group.setAttribute("transform", transform_text(mapping));
+		return group;
+	}
+
+	const inner_svg = svg.ownerDocument.createElementNS(svg_namespace, "svg");
+	for (const name of ["width", "height", "viewBox", "preserveAspectRatio"])
+		if (svg.hasAttribute(name)) inner_svg.setAttribute(name, svg.getAttribute(name));
+	// What reaches over the edge is left to the root, as before.
+	inner_svg.setAttribute("overflow", "visible");
+	return inner_svg;
+}
+
 function wrap_children(svg, mapping) {
-	var group = svg.ownerDocument.createElementNS(svg_namespace, "g");
-	group.setAttribute("transform", transform_text(mapping));
+	var group = create_wrapper(svg, mapping);
 	Array.prototype.slice.call(svg.childNodes).forEach(function (node) {
 		var stays_on_root = node.nodeType === 1 && (node.localName === "title" || node.localName === "desc");
 		if (!stays_on_root) {
@@ -1053,12 +1132,7 @@ function wrap_children(svg, mapping) {
 }
 
 function normalize_svg(svg, width, height) {
-	var view_box = read_view_box(svg);
-	if (!view_box) {
-		return { svg: svg, method: "skipped", reason: "its viewBox couldn't be read" };
-	}
-
-	var mapping = compute_mapping(view_box, width, height, svg.getAttribute("preserveAspectRatio"));
+	var mapping = compute_mapping(read_view_box(svg), width, height, svg.getAttribute("preserveAspectRatio"));
 	var result = { svg: svg, method: "baked", reason: "" };
 
 	if (!is_uniform(mapping)) {
@@ -1092,23 +1166,24 @@ function describe_normalize() {
 	if (last_normalize.method === "baked") {
 		return "Coordinates rewritten to a viewBox of " + view_box + ".";
 	}
-	if (last_normalize.method === "wrapped") {
-		return "The viewBox is now " + view_box + ", but the drawing was wrapped in a scaling group instead of rewritten, because " + last_normalize.reason + ".";
-	}
-	return "Coordinates left as they are, because " + last_normalize.reason + ".";
+	return "The viewBox is now " + view_box + ", but the drawing was scaled as a whole instead of rewritten, because " + last_normalize.reason + ".";
 }
 
 /* ---------- output ---------- */
 
 function build_markup() {
 	var clone = source_svg.cloneNode(true);
+	// A size in the style would win over the new one.
+	for (const name of ["width", "height", "min-width", "min-height", "max-width", "max-height"])
+		clone.style.removeProperty(name);
+	if (clone.getAttribute("style") === '') clone.removeAttribute("style");
+	clone.setAttribute("width", String(target_width));
+	clone.setAttribute("height", String(target_height));
 	last_normalize = null;
 	if (normalize_input.checked) {
 		last_normalize = normalize_svg(clone, target_width, target_height);
 		clone = last_normalize.svg;
 	}
-	clone.setAttribute("width", String(target_width));
-	clone.setAttribute("height", String(target_height));
 	return new XMLSerializer().serializeToString(clone);
 }
 
@@ -1143,7 +1218,7 @@ function fit_preview(image) {
 	image.title = factor < 1 ? "Shown at " + Math.round(factor * 100) + "% to fit" : "Shown at actual size";
 }
 
-function apply_width(value) {
+function apply_width(value, typed_input) {
 	if (!value || value <= 0) {
 		return;
 	}
@@ -1151,11 +1226,11 @@ function apply_width(value) {
 	if (lock_ratio) {
 		target_height = round_px(target_width * (source_height / source_width));
 	}
-	sync_inputs();
+	sync_inputs(typed_input);
 	render_preview();
 }
 
-function apply_height(value) {
+function apply_height(value, typed_input) {
 	if (!value || value <= 0) {
 		return;
 	}
@@ -1163,17 +1238,17 @@ function apply_height(value) {
 	if (lock_ratio) {
 		target_width = round_px(target_height * (source_width / source_height));
 	}
-	sync_inputs();
+	sync_inputs(typed_input);
 	render_preview();
 }
 
-function apply_scale(percent) {
+function apply_scale(percent, typed_input) {
 	if (!percent || percent <= 0) {
 		return;
 	}
 	target_width = round_px(source_width * percent / 100);
 	target_height = round_px(source_height * percent / 100);
-	sync_inputs();
+	sync_inputs(typed_input);
 	render_preview();
 }
 
@@ -1222,13 +1297,20 @@ function save_svg() {
 	set_status(("Saved SVG at " + target_width + " × " + target_height + ". " + describe_normalize()).trim());
 }
 
+/*
+	Browsers load nothing for an SVG that is shown as a picture, so what it takes from other addresses is missing there.
+	A link is only an address to go to.
+*/
+function loads_from_elsewhere(markup) {
+	return /href="(?!#|data:)|url\((?!\s*(?:"|'|&quot;)?(?:#|data:))/.test(markup.replace(/<a\s[^>]*>/g, ''));
+}
+
 function save_png() {
 	var density = parseInt(png_density.value, 10) || 1;
 	var out_width = Math.round(target_width * density);
 	var out_height = Math.round(target_height * density);
 	var name = download_name("png", out_width, out_height);
-	var blob = new Blob([build_markup()], { type: "image/svg+xml;charset=utf-8" });
-	var url = URL.createObjectURL(blob);
+	const markup = build_markup();
 	var image = new Image();
 
 	image.onload = function () {
@@ -1236,23 +1318,22 @@ function save_png() {
 		sheet.width = out_width;
 		sheet.height = out_height;
 		sheet.getContext("2d").drawImage(image, 0, 0, out_width, out_height);
-		URL.revokeObjectURL(url);
 		sheet.toBlob(function (png) {
 			if (!png) {
 				set_status("The PNG couldn't be created from this file.", true);
 				return;
 			}
 			save_blob(png, name);
-			set_status("Saved PNG at " + out_width + " × " + out_height + ".");
+			set_status("Saved PNG at " + out_width + " × " + out_height + '.' + (loads_from_elsewhere(markup) ? " What the drawing loads from other addresses, such as pictures and fonts, is missing in it." : ''));
 		}, "image/png");
 	};
 
 	image.onerror = function () {
-		URL.revokeObjectURL(url);
-		set_status("This SVG can't be drawn to a PNG, usually because it loads an external image or font.", true);
+		set_status("The PNG couldn't be created from this file.", true);
 	};
 
-	image.src = url;
+	// The text itself as the address: from a blob: address, a browser doesn't give out a picture with a foreignObject.
+	image.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(markup);
 }
 
 function copy_markup() {
@@ -1295,16 +1376,27 @@ file_input.addEventListener("change", function () {
 	file_input.value = "";
 });
 
-stage.addEventListener("dragover", function (event) {
+// The element that a dragged file is over. Leaving that one is leaving the page.
+var drag_target = null;
+
+// The whole page takes a file, so that one dropped beside the stage isn't opened in a tab.
+function take_drag(event) {
+	if (!event.dataTransfer.types.includes("Files")) return;
 	event.preventDefault();
+	drag_target = event.target;
 	stage.classList.add("is_dragging");
+}
+
+// Safari sends only dragenter for a file that is let go as soon as it is over an element.
+window.addEventListener("dragenter", take_drag);
+window.addEventListener("dragover", take_drag);
+
+window.addEventListener("dragleave", function (event) {
+	if (event.target === drag_target) stage.classList.remove("is_dragging");
 });
 
-stage.addEventListener("dragleave", function () {
-	stage.classList.remove("is_dragging");
-});
-
-stage.addEventListener("drop", function (event) {
+window.addEventListener("drop", function (event) {
+	if (!event.dataTransfer.types.includes("Files")) return;
 	event.preventDefault();
 	stage.classList.remove("is_dragging");
 	load_file(event.dataTransfer.files[0]);
@@ -1318,16 +1410,19 @@ document.addEventListener("paste", function (event) {
 });
 
 width_input.addEventListener("input", function () {
-	apply_width(parseFloat(width_input.value));
+	apply_width(parseFloat(width_input.value), width_input);
 });
 
 height_input.addEventListener("input", function () {
-	apply_height(parseFloat(height_input.value));
+	apply_height(parseFloat(height_input.value), height_input);
 });
 
 scale_input.addEventListener("input", function () {
-	apply_scale(parseFloat(scale_input.value));
+	apply_scale(parseFloat(scale_input.value), scale_input);
 });
+
+for (const size_input of [width_input, height_input, scale_input])
+	size_input.addEventListener("change", () => sync_inputs());
 
 lock_button.addEventListener("click", function () {
 	lock_ratio = !lock_ratio;

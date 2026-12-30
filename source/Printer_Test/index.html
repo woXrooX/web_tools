@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Printer status</title>
+<meta name="description" content="Read the live status of an ESC/POS receipt printer over USB: cover, paper, cutter and errors. Runs in your browser.">
 
 <link rel="icon" href="../../images/Favicon/logo.ico" sizes="32x32">
 <link rel="icon" href="../../images/Favicon/logo_96x96.png" type="image/png" sizes="96x96">
@@ -30,7 +31,13 @@
 		display: flex;
 		flex-wrap: wrap;
 		gap: 8px;
-		margin: 22px 0 14px;
+		margin: 22px 0 12px;
+	}
+
+	#connection {
+		margin: 0 0 12px;
+		color: var(--ink_soft);
+		font-size: 13px;
 	}
 
 	#log {
@@ -45,11 +52,6 @@
 		line-height: 1.6;
 		min-height: 280px;
 		overflow-x: auto;
-	}
-
-	#log:empty::after {
-		content: "Not connected. Choose Connect to pick a printer.";
-		color: var(--ink_faint);
 	}
 </style>
 </head>
@@ -71,10 +73,12 @@
 
 	<div class="toolbar">
 		<button id="connect_button" class="primary" type="button">Connect</button>
-		<button id="status_button" type="button">Read all status</button>
-		<button id="cut_button" type="button">Cut only</button>
+		<button id="status_button" type="button" disabled>Read all status</button>
+		<button id="cut_button" type="button" disabled>Cut only</button>
 		<button id="clear_button" type="button">Clear log</button>
 	</div>
+
+	<p id="connection" role="status">Not connected. Choose Connect to pick a printer.</p>
 
 	<div id="log"></div>
 
@@ -85,10 +89,32 @@
 	let endpoint_out = null;
 	let endpoint_in = null;
 
+	// How many questions have no answer yet, and the read that waits for the next answer. Each printer has its own.
+	let unanswered = null;
+
+	let last_job = Promise.resolve();
+
+	const connect_button = document.querySelector("#connect_button");
+	const status_button = document.querySelector("#status_button");
+	const cut_button = document.querySelector("#cut_button");
+	const connection = document.querySelector("#connection");
 	const log_element = document.querySelector("#log");
 
 	function log(text) {
 		log_element.textContent += text + "\n";
+	}
+
+	// Jobs run one after the other. At the same time, two of them would take each other's answers.
+	function run(label, job) {
+		last_job = last_job.then(job).catch((error) => log(label + " error: " + error.message));
+	}
+
+	function show_connected(connected) {
+		if (connected) connection.textContent = "Connected to " + (device.productName || "the printer") + '.';
+		else connection.textContent = "Not connected. Choose Connect to pick a printer.";
+
+		status_button.disabled = !connected;
+		cut_button.disabled = !connected;
 	}
 
 	function find_endpoints(usb_device) {
@@ -110,8 +136,15 @@
 		return null;
 	}
 
-	async function connect() {
-		device = await navigator.usb.requestDevice({ filters: [] });
+	async function connect(picked) {
+		if (device !== picked) {
+			// The printer before is free for other programs again.
+			if (device?.opened) await device.close();
+
+			show_connected(false);
+			device = picked;
+			unanswered = { questions: 0, read: null };
+		}
 
 		await device.open();
 
@@ -131,6 +164,8 @@
 		log("interface " + found.interface_number + "  bulk OUT " + found.out + "  bulk IN " + (found.in === null ? "NONE" : found.in));
 
 		if (found.in === null) log("\nNo bulk IN endpoint. Status cannot be read on this device.");
+
+		show_connected(true);
 	}
 
 	async function send(bytes) {
@@ -141,28 +176,49 @@
 		return result.bytesWritten;
 	}
 
-	// WebUSB has no transfer timeout, so an unanswered read would hang forever.
-	// The race abandons the wait; the transfer itself stays pending, so reconnect
-	// rather than reusing the port after a timeout.
-	async function receive(length, timeout_ms) {
-		if (endpoint_in === null) throw new Error("no bulk IN endpoint");
+	async function read_answer(own) {
+		try {
+			const result = await device.transferIn(endpoint_in, 1);
 
-		const transfer = device.transferIn(endpoint_in, length);
-		const timeout = new Promise((resolve, reject) => setTimeout(() => reject(new Error("timed out")), timeout_ms));
-		const result = await Promise.race([ transfer, timeout ]);
+			if (result.status !== "ok") throw new Error("receive failed: " + result.status);
 
-		if (result.status !== "ok") throw new Error("receive failed: " + result.status);
+			own.questions--;
 
-		return new Uint8Array(result.data.buffer);
+			return new Uint8Array(result.data.buffer)[0];
+		}
+
+		finally { own.read = null; }
 	}
 
-	// DLE EOT n — real-time status. The firmware answers these even while in an error state.
+	/*
+		WebUSB has no transfer timeout, so an unanswered read would hang forever.
+		The race abandons the wait, but the read stays pending and takes the next answer whoever asks.
+		So the next question waits with it, not with a new one.
+	*/
+	async function receive(timeout_ms) {
+		if (endpoint_in === null) throw new Error("no bulk IN endpoint");
+
+		if (unanswered.read === null) unanswered.read = read_answer(unanswered);
+
+		const timeout = new Promise((resolve, reject) => setTimeout(() => reject(new Error("timed out")), timeout_ms));
+
+		return Promise.race([ unanswered.read, timeout ]);
+	}
+
+	/*
+		DLE EOT n — real-time status. The firmware answers these even while in an error state.
+		An answer doesn't say which question it belongs to, and one that didn't come in time may still come, or never.
+		So n is asked once more for each of those: answers come in the order of the questions, so the last one belongs to n either way.
+	*/
 	async function query(n) {
-		await send([ 0x10, 0x04, n ]);
+		for (let older = unanswered.questions; ; older--) {
+			await send([ 0x10, 0x04, n ]);
+			unanswered.questions++;
 
-		const bytes = await receive(1, 2000);
+			const answer = await receive(2000);
 
-		return bytes[0];
+			if (older === 0) return answer;
+		}
 	}
 
 	function bits(value) {
@@ -207,29 +263,39 @@
 		log("");
 	}
 
-	document.querySelector("#connect_button").addEventListener("click", async () => {
-		try { await connect(); }
+	connect_button.addEventListener("click", async () => {
+		try {
+			// Asked for right at the click, as the browser demands, and not after the jobs before it.
+			const picked = await navigator.usb.requestDevice({ filters: [] });
+
+			run("connect", () => connect(picked));
+		}
+
 		catch (error) { log("connect error: " + error.message); }
 	});
 
-	document.querySelector("#status_button").addEventListener("click", async () => {
-		try { await read_all_status(); }
-		catch (error) { log("status error: " + error.message); }
-	});
+	status_button.addEventListener("click", () => run("status", read_all_status));
 
 	// Init, feed, cut — no raster, so nothing here can be blamed on the bitmap.
-	document.querySelector("#cut_button").addEventListener("click", async () => {
-		try {
-			await send([ 0x1B, 0x40, 0x1B, 0x64, 0x08, 0x1D, 0x56, 0x42, 0x00 ]);
-			log("cut sent");
-		}
-
-		catch (error) { log("cut error: " + error.message); }
-	});
+	cut_button.addEventListener("click", () => run("cut", async () => {
+		await send([ 0x1B, 0x40, 0x1B, 0x64, 0x08, 0x1D, 0x56, 0x42, 0x00 ]);
+		log("cut sent");
+	}));
 
 	document.querySelector("#clear_button").addEventListener("click", () => {
 		log_element.textContent = '';
 	});
+
+	if (navigator.usb) {
+		navigator.usb.addEventListener("disconnect", (event) => {
+			if (event.device === device) show_connected(false);
+		});
+	}
+
+	else {
+		connect_button.disabled = true;
+		connection.textContent = "WebUSB isn't available here. Open this page over https in Chrome or Edge, on a computer or Android.";
+	}
 </script>
 
 </body>

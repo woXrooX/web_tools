@@ -57,6 +57,8 @@ Language.add("uz", {
 		title: "Hifz kuzatuvchisi",
 		intro: "Qurʼonning qancha qismini yodlaganingizni koʻring va uni pora, sahifa, sura yoki oyat boʻyicha belgilang. Natijalar faqat shu brauzerda saqlanadi, hech qayerga yuborilmaydi.",
 		storage_banner: "Bu brauzer natijalaringizni saqlamayapti: sahifani yopsangiz, ular yoʻqoladi. Saqlab qolish uchun zaxira nusxasini oling.",
+		unreadable_banner: "Shu brauzerda saqlangan natijalarni oʻqib boʻlmadi, shuning uchun sahifa boʻsh ochildi. Saqlangan maʼlumotlar yuklab olmaguningizcha shu yerda turadi. Zaxira nusxangiz boʻlsa, undan tiklang.",
+		unreadable_download: "Saqlangan maʼlumotlarni yuklab olish",
 		footnote: "Sahifalar 604 sahifali Madina mushafiga koʻra. Pora — shu mushafdagi sahifalar bloki: 1-pora — {first}, 30-pora — {last}, qolgan har bir pora esa 20 sahifa.",
 
 		// Summary

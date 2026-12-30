@@ -83,6 +83,10 @@
 		font-size: 13px;
 	}
 
+	.banner p {
+		margin: 0 0 8px;
+	}
+
 	.glyph {
 		flex: none;
 		width: 20px;
@@ -279,6 +283,7 @@
 
 	.toolbar button,
 	.sheet_controls button,
+	.banner button,
 	.data_actions button {
 		min-height: 40px;
 		padding: 0 14px;
@@ -1166,6 +1171,11 @@
 
 	<p class="banner" id="storage_banner" data-text="storage_banner" hidden>This browser is not saving your progress, so it will be lost when you close the page. Export a backup to keep it.</p>
 
+	<div class="banner" id="unreadable_banner" hidden>
+		<p data-text="unreadable_banner">The progress saved in this browser can't be read, so this page starts empty. What was saved is kept here until you download it. If you have a backup, import it.</p>
+		<button type="button" id="unreadable_download" data-text="unreadable_download">Download what was saved</button>
+	</div>
+
 	<section class="panel summary" aria-label="Progress" data-text-aria-label="summary_label">
 		<div class="summary_top">
 			<div>
@@ -1338,11 +1348,14 @@
 		Juz are the page blocks of the Madani mushaf (juz 1 is pages 1 to 21, juz 30 is 582 to 604, the rest 20 pages each). The classical starts of juz 4, 7, 11 and 26 fall mid-page; the page block wins.
 		Quran.page_starts keeps 604 entries. It was checked against two independent datasets (quran-meta and fawazahmed0/quran-api); do not edit it by hand.
 		Storage key "web_tools.hifz_tracker". The ayahs field is a 6236-character string of 0, 1 and 2. Never change what a stored field means; new fields are optional and have a default.
-		A backup file is the stored object plus exported_at. Import accepts any file with a valid ayahs field; log and baseline are optional. Backups from the earlier standalone file import unchanged.
+		Progress that can't be read is never lost: before the page saves over it, the text moves to "web_tools.hifz_tracker.unreadable", and a banner offers it as a file until it is downloaded.
+		Several tabs: progress follows the tab that saved last. The brush, view and order belong to the tab: they are read when the page opens and never from another tab, or the buttons would show something else than what a tap does.
+		A backup file is the stored object plus exported_at. Import accepts any file with a valid ayahs field; log and baseline are optional, and a baseline that is no date counts as missing. Backups from the earlier standalone file import unchanged.
 		The weekly log stores net memorized pages per local day. Changes made on the baseline day are not logged.
 		Color: the interface uses core.css tokens only. The two progress states are data colors, defined once at the top of the style block: --memorized (green) and --learning (blue), a pair checked for color-blind separation on the dark surface. Learning is also drawn outlined (tint and ring) so the states differ by shape too. Not yet is the plain surface. Text never takes a state color.
 		Touch: a finger marks by swiping sideways and scrolls by swiping up or down (touch-action: pan-y); mouse and Apple Pencil mark in any direction. Starting on a cell that already has the brush's state erases instead.
-		A press that dismisses a popover does nothing else. A click that follows a swipe or a long press is ignored.
+		A press that dismisses a popover does nothing else: it marks nothing, starts no swipe, and its click is ignored. A click that follows a swipe or a long press is ignored too.
+		A popover that closes gives the focus back to the button that opened it, if it had it.
 		The toast moves into an open dialog, because a modal dialog sits in the top layer above it.
 		Layout: the tool is as wide as the screen, up to 160rem, not the site's --shell. Grids take the room; text keeps its measure (max-width in ch). The page map follows its own width (container map): a juz takes 4, 2 or 1 lines; from 1000px a cell's height and numbers follow its line (cqi, with .juz_pages as the container); from 2200px .juz_list puts two juz on a line, in reading order. Painter finds cells by data-index under the pointer, so layout changes need no script changes.
 		Text: no interface text is written in this script. Each one is a key in the hifz_tracker section of /Scripts/Languages/EN.js, UZ.js and RU.js (App.init calls Language.start("hifz_tracker")): markup asks for it with data-text attributes, the script with Language.text. A sentence is never put together from pieces, because word order differs between languages; the whole sentence gets a key with {placeholders}, and a text that changes with a number lists its plural forms.
@@ -1376,8 +1389,11 @@
 		Apple Pencil or mouse: drag across rows; right-click a page for details.
 		The same in a surah sheet, including a long range that scrolls the sheet.
 		Juz actions, surah check circles, search in English and Arabic, filters, order.
-		Undo button, Ctrl or Cmd + Z, and the toast's Undo.
+		With a juz's menu open, swipe beside it: it closes, and no page is marked. By keyboard: Enter on a juz, Escape, and Tab goes on from that juz.
+		Undo button, Ctrl or Cmd + Z, also with a Russian keyboard, and the toast's Undo.
 		Reload: progress, view and brush are kept. Export, import, clear, and undo each of them.
+		Two tabs: a page marked in one shows in the other, which keeps its own brush and view.
+		Change a letter in the storage entry and reload: the banner offers the old text as a file, also after another reload, and marking goes on.
 		A phone, iPad portrait (about 820px) and landscape (about 1180px), a laptop (about 1440px) and wide monitors (1920px and 2560px): cells grow with the line, two juz share a line from a 2200px map, and a drag from one column to the other marks every page in between.
 		Languages: switch between English, Uzbek and Russian in the site bar; every text changes, with no reload, and the choice is kept after one. Russian plurals for 1, 3, 5 and 21 ayahs and for a fraction of a page; search in Russian and in Uzbek with and without ʻ; no console warnings.
 
@@ -1696,30 +1712,55 @@
 		static last_backup = 0;
 		static settings = { brush: 2, order: "asc", view: "pages" };
 		static saving_works = true;
+		// A saved text that can't be read, kept until it is downloaded. Empty when there is none.
+		static unreadable = '';
+		static #unreadable_key = `${this.key}.unreadable`;
 		static #history = [];
 		static #persistence_asked = false;
 
 
 		/////////// APIs
 
-		// Read saved progress. Returns false when nothing usable was stored.
+		// Read what was saved, when the page opens.
 		static load() {
-			let saved = null;
+			let text = null;
 			try {
-				saved = JSON.parse(localStorage.getItem(this.key));
+				text = localStorage.getItem(this.key);
+				this.unreadable = localStorage.getItem(this.#unreadable_key) || '';
 			} catch {
-				// Blocked storage or damaged data: start from an empty state.
+				// Blocked storage: start from an empty state.
 			}
-			if (!saved || !this.#valid_ayahs(saved.ayahs)) {
-				if (!this.baseline) this.baseline = this.today();
-				return false;
+			this.baseline = this.today();
+			if (!text) return;
+
+			const saved = this.#parse(text);
+			if (!saved) {
+				this.#set_aside(text);
+				return;
 			}
-			this.#decode(saved.ayahs);
-			this.log = this.#valid_log(saved.log) ? saved.log : {};
-			this.baseline = typeof saved.baseline === "string" ? saved.baseline : this.today();
-			this.last_backup = Number(saved.last_backup) || 0;
+
+			this.#take(saved);
+			this.last_backup = this.#valid_time(saved.last_backup);
 			this.#read_settings(saved.settings);
-			return true;
+		}
+
+		// Another tab saved: take over its progress, and drop undo steps that would overwrite it. The brush, view and order stay this tab's own, as its buttons show them.
+		static follow() {
+			const saved = this.#parse(localStorage.getItem(this.key));
+			if (!saved) return;
+
+			this.last_backup = this.#valid_time(saved.last_backup);
+			// A brush or view that was chosen there leaves the progress as it is, and the undo steps with it.
+			const own = this.#state();
+			if (saved.ayahs === own.ayahs && saved.baseline === own.baseline && JSON.stringify(saved.log) === JSON.stringify(own.log)) return;
+
+			this.#take(saved);
+			this.#history.length = 0;
+		}
+
+		static forget_unreadable() {
+			this.unreadable = '';
+			localStorage.removeItem(this.#unreadable_key);
 		}
 
 		static check_storage() {
@@ -1776,10 +1817,6 @@
 			return this.#history.length > 0;
 		}
 
-		static clear_history() {
-			this.#history.length = 0;
-		}
-
 		static reset_all() {
 			this.#remember();
 			this.ayahs.fill(0);
@@ -1802,9 +1839,7 @@
 		static import_backup(data) {
 			if (!data || !this.#valid_ayahs(data.ayahs)) return false;
 			this.#remember();
-			this.#decode(data.ayahs);
-			this.log = this.#valid_log(data.log) ? data.log : {};
-			this.baseline = typeof data.baseline === "string" ? data.baseline : this.today();
+			this.#take(data);
 			this.persist();
 			return true;
 		}
@@ -1860,10 +1895,32 @@
 			}
 		}
 
-		static #decode(text) {
-			for (let index = 0; index < Quran.total_ayahs; index++) {
-				this.ayahs[index] = text.charCodeAt(index) - 48;
+		// The object that was saved, or null for a text that holds no progress.
+		static #parse(text) {
+			try {
+				const saved = JSON.parse(text);
+				return this.#valid_ayahs(saved?.ayahs) ? saved : null;
+			} catch {
+				return null;
 			}
+		}
+
+		// The page saves over the text it could not read, so that moves to a place of its own first.
+		static #set_aside(text) {
+			this.unreadable = text;
+			try {
+				localStorage.setItem(this.#unreadable_key, text);
+			} catch {
+				// Full storage: it can be downloaded while this page is open.
+			}
+		}
+
+		static #take(saved) {
+			for (let index = 0; index < Quran.total_ayahs; index++)
+				this.ayahs[index] = saved.ayahs.charCodeAt(index) - 48;
+
+			this.log = this.#valid_log(saved.log) ? saved.log : {};
+			this.baseline = this.#valid_day(saved.baseline) ? saved.baseline : this.today();
 		}
 
 		static #valid_ayahs(text) {
@@ -1873,6 +1930,15 @@
 		static #valid_log(log) {
 			if (!log || typeof log !== "object") return false;
 			return Object.values(log).every((value) => typeof value === "number" && Number.isFinite(value));
+		}
+
+		static #valid_day(day) {
+			return /^\d{4}-\d\d-\d\d$/.test(day) && !Number.isNaN(Date.parse(`${day}T00:00:00`));
+		}
+
+		// 0, which means never, for what is no time.
+		static #valid_time(time) {
+			return new Date(time).getTime() || 0;
 		}
 
 		static #read_settings(saved) {
@@ -2081,7 +2147,8 @@
 
 		static #element = null;
 		static #anchor = null;
-		static #swallow_click_until = 0;
+		// Whether the last press closed the popover. The click it ends in must do nothing either.
+		static #swallows_click = false;
 
 
 		/////////// APIs
@@ -2090,17 +2157,20 @@
 			this.#element = document.getElementById("popover");
 			// Like iPadOS popovers, a press outside only dismisses: it must not also mark the page underneath.
 			document.addEventListener("pointerdown", (event) => {
-				if (!this.#anchor || this.#element.contains(event.target)) return;
+				this.#swallows_click = this.#anchor !== null && !this.#element.contains(event.target);
+				if (!this.#swallows_click) return;
 				this.close();
-				this.#swallow_click_until = Date.now() + 700;
+				event.stopPropagation();
 			}, true);
 			document.addEventListener("click", (event) => {
-				if (Date.now() > this.#swallow_click_until) return;
-				this.#swallow_click_until = 0;
+				if (!this.#swallows_click) return;
+				this.#swallows_click = false;
 				event.stopPropagation();
 				event.preventDefault();
 			}, true);
 			document.addEventListener("keydown", (event) => {
+				// A swipe ends in no click. The next one can be a key's, on a button.
+				this.#swallows_click = false;
 				if (event.key === "Escape") this.close();
 			});
 			window.addEventListener("resize", () => this.close());
@@ -2117,10 +2187,14 @@
 			if (first) first.focus({ preventScroll: true });
 		}
 
+		// The keyboard goes on from the button that opened it: the popover itself is last on the page, so the next Tab would leave it.
 		static close() {
 			if (!this.#anchor) return;
+			const anchor = this.#anchor;
+			const had_focus = this.#element.contains(document.activeElement);
 			this.#anchor = null;
 			this.#element.hidden = true;
+			if (had_focus) anchor.focus({ preventScroll: true });
 		}
 
 
@@ -2980,6 +3054,11 @@
 				App.changed(1, Language.text("week_counts_today"));
 			});
 			document.getElementById("clear_button").addEventListener("click", (event) => this.#clear(event.currentTarget));
+			document.getElementById("unreadable_download").addEventListener("click", () => {
+				this.#download(Store.unreadable, `hifz-unreadable-${Store.today()}.txt`, "text/plain");
+				Store.forget_unreadable();
+				App.render();
+			});
 		}
 
 		static render() {
@@ -2996,15 +3075,7 @@
 
 		// Download everything as a JSON file the user keeps (Files on iPad, Downloads elsewhere).
 		static export_backup() {
-			const blob = new Blob([JSON.stringify(Store.backup(), null, '\t')], { type: "application/json" });
-			const url = URL.createObjectURL(blob);
-			const link = Dom.make('a');
-			link.href = url;
-			link.download = `hifz-backup-${Store.today()}.json`;
-			document.body.append(link);
-			link.click();
-			link.remove();
-			setTimeout(() => URL.revokeObjectURL(url), 60000);
+			this.#download(JSON.stringify(Store.backup(), null, '\t'), `hifz-backup-${Store.today()}.json`, "application/json");
 			Store.last_backup = Date.now();
 			Store.persist();
 			App.render();
@@ -3013,6 +3084,17 @@
 
 
 		/////////// Helpers
+
+		static #download(text, name, type) {
+			const url = URL.createObjectURL(new Blob([text], { type }));
+			const link = Dom.make('a');
+			link.href = url;
+			link.download = name;
+			document.body.append(link);
+			link.click();
+			link.remove();
+			setTimeout(() => URL.revokeObjectURL(url), 60000);
+		}
 
 		static async #import(input) {
 			const file = input.files && input.files[0];
@@ -3091,6 +3173,7 @@
 			Data.render();
 			document.getElementById("undo_button").disabled = !Store.can_undo();
 			document.getElementById("storage_banner").hidden = Store.saving_works;
+			document.getElementById("unreadable_banner").hidden = !Store.unreadable;
 		}
 
 		// Text the script builds once, rather than marked-up text. Runs at start and after each change of language.
@@ -3200,16 +3283,16 @@
 			document.addEventListener("keydown", (event) => {
 				const typing = event.target.closest && event.target.closest("input, textarea");
 				const key = (event.key || '').toLowerCase();
-				if ((event.metaKey || event.ctrlKey) && !event.shiftKey && key === 'z' && !typing) {
+				// On a keyboard of another alphabet, such as Russian, the key at that place types another letter.
+				const is_z = key === 'z' || (event.code === "KeyZ" && key > '\u007f');
+				if ((event.metaKey || event.ctrlKey) && !event.shiftKey && is_z && !typing) {
 					event.preventDefault();
 					this.undo();
 				}
 			});
-			// Another tab changed the data: show it, and drop undo steps that would overwrite it.
 			window.addEventListener("storage", (event) => {
 				if (event.key !== Store.key) return;
-				Store.load();
-				Store.clear_history();
+				Store.follow();
 				this.render();
 			});
 			Language.on_change(() => {

@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>JSON beautifier</title>
+<meta name="description" content="Lay out, fold, sort, search and minify JSON in your browser. It says where a text goes wrong, and reads what Python prints.">
 
 <link rel="icon" href="../../images/Favicon/logo.ico" sizes="32x32">
 <link rel="icon" href="../../images/Favicon/logo_96x96.png" type="image/png" sizes="96x96">
@@ -171,12 +172,6 @@
 		fill: currentColor;
 	}
 
-	/* 16px text keeps iOS from zooming in on the field, and the arrows grow to a fingertip. */
-	@media (pointer: coarse) {
-		.search_box input { font-size: 16px; }
-		.icon_button { padding: 7px 8px; }
-	}
-
 	main {
 		flex: 1;
 		min-height: 0;
@@ -196,12 +191,13 @@
 
 	.pane_head {
 		flex: none;
-		height: var(--head);
+		min-height: var(--head);
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		justify-content: space-between;
-		gap: 10px;
-		padding: 0 14px;
+		gap: 2px 10px;
+		padding: 3px 14px;
 		font-size: 12px;
 		color: var(--ink_soft);
 		border-bottom: 1px solid var(--line);
@@ -221,7 +217,13 @@
 	.pane_head button {
 		font-size: 12px;
 		padding: 3px 8px;
+		white-space: nowrap;
 	}
+
+	/* How the keyboard gets out of the input, said while it is in there. */
+	.keys_hint { visibility: hidden; }
+
+	.pane:focus-within .keys_hint { visibility: visible; }
 
 	.head_title {
 		flex: none;
@@ -321,7 +323,6 @@
 	.tree_root {
 		position: relative;
 		padding-left: var(--numbers);
-		counter-reset: line_number;
 	}
 
 	.line {
@@ -330,8 +331,7 @@
 	}
 
 	.line::before {
-		counter-increment: line_number;
-		content: counter(line_number);
+		content: attr(data-number);
 		position: absolute;
 		left: 0;
 		width: calc(var(--numbers) - 1.5ch);
@@ -393,12 +393,49 @@
 
 	.empty { color: var(--ink_faint); }
 
-	#output_area.error_box { color: var(--danger); white-space: pre-wrap; }
-	.error_box .caret { color: var(--danger); }
+	#output_area.error_box { color: var(--ink_soft); }
+
+	.error_box .reason { color: var(--danger); }
+
+	.excerpt {
+		margin: 14px 0;
+		color: var(--ink);
+	}
+
+	.excerpt .fault {
+		padding: 2px 1px;
+		border-radius: 2px;
+		background: var(--danger);
+		color: var(--page);
+	}
 
 	.drop_active { background: #1c2530; }
 
+	/* 16px text keeps iOS from zooming in on a field, and what can be tapped grows to a fingertip. */
+	@media (pointer: coarse) {
+		:root {
+			--gutter: 36px;
+			--head: 44px;
+		}
+
+		.search_box input, select, textarea, .input_marks { font-size: 16px; }
+		.icon_button { padding: 7px 8px; }
+		.tree_root { line-height: 32px; }
+		.pane_head button { padding: 8px; }
+		label.field { min-height: 36px; }
+
+		label.field input {
+			width: 20px;
+			height: 20px;
+		}
+	}
+
+	@media (max-width: 900px) {
+		.keys_hint { display: none; }
+	}
+
 	@media (max-width: 760px) {
+		header { padding: 14px; }
 		main { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
 	}
 </style>
@@ -430,7 +467,7 @@
 				<option value="tab" selected>Tab</option>
 			</select>
 		</label>
-		<label class="field" title="Repair Python-style output: single quotes, True/False/None, datetime and other object reprs, tuples, trailing commas."><input type="checkbox" id="python_repair"> Python dict</label>
+		<label class="field" title="Also read what Python prints: single quotes, True/False/None, tuples, sets, dates and other objects, numbers such as 1_000, comments, trailing commas."><input type="checkbox" id="python_repair"> Python dict</label>
 		<button id="sort_button" type="button">Sort keys</button>
 		<button id="minify_button" type="button">Minify</button>
 		<button id="sample_button">Load sample</button>
@@ -443,11 +480,12 @@
 	<section class="pane" id="input_pane">
 		<div class="pane_head">
 			<span class="head_title"><strong>Input</strong><span class="match_count" id="input_count"></span></span>
+			<span class="keys_hint" id="keys_hint">Esc, then Tab leaves the input</span>
 			<span id="input_stats"></span>
 		</div>
 		<div class="input_box">
 			<div class="input_marks" id="input_marks" aria-hidden="true"></div>
-			<textarea id="input_area" spellcheck="false" placeholder="Paste JSON or a Python dict here, or drop a .json file."></textarea>
+			<textarea id="input_area" aria-label="Input" aria-describedby="keys_hint" spellcheck="false" placeholder="Paste JSON or a Python dict here, or drop a .json file."></textarea>
 		</div>
 	</section>
 
@@ -465,6 +503,43 @@
 </main>
 
 <script>
+	/*
+		PROTOCOL: JSON_beautifier
+		Read /AGENTS.md first. This block adds the rules specific to this tool.
+		Update it in the same change whenever any of it stops being true.
+
+		MAP (this script, in order)
+		Fault, Reader: read JSON, or what Python prints, into values that keep all that the text holds
+		line_count to json_text: the lines, the color, the order and the text of such values
+		show_fault: why a text can't be read, and where
+		skip_string to iso_from_call: the calls in Python's texts, such as datetime.date(2026, 1, 5)
+		build_node to minified_html: the tree with its folding, and the output in one line
+		render: from the input to the output
+		type_text to indent_input: what puts text into the input
+		search: one query for both panes, with a comment of its own
+
+		INVARIANTS
+		The output holds the numbers, the keys and their order as they are written. So no value may become a number or an object of JavaScript on its way: 12345678901234567890, 1.0, "10" after "b", a key that is there twice and "__proto__" would not come out as they went in.
+		The input's text changes only the way typing changes it (type_text). A new value set by script empties what Ctrl+Z goes back to, and in Safari Ctrl+Z then breaks the text.
+		A line of the tree has the number of its line in the copied output, below a folded block too.
+		A fault names its place from the text as it was put in, also when Python's notation is read.
+
+		MANUAL TESTS before finishing, in Chrome and in Safari
+		[12345678901234567890, 1.0, 1e400, -0], {"b": 1, "10": 2, "b": 3, "__proto__": 4}, also with Sort keys and Minify.
+		[1, 2, } and one line of a thousand characters without one of its commas: the place is marked, and it shows without scrolling.
+		With Python dict: {'a': (1,), 2: {1, 2}, None: r'\d' "x", 'b': 0x1f}  # and a date: datetime.date(2026, 1, 5)
+		Fold a block: the lines below it keep their numbers. Search for something in a folded block.
+		Tab and Shift+Tab with some lines selected and with none, Load sample, Clear and a dropped file, each with Ctrl+Z after it. Escape and Tab leaves the input.
+		Drop a file on the top bar, and drag marked text into the input.
+		A finger on the arrows of the tree, on an iPad and on a phone.
+
+		DECISIONS
+		An escape stays only where JSON needs one, so "\u0441" becomes "с". NaN and inf from Python become null, as JSON has neither.
+		Sort keys puts whole numbers first, by their size, and then the other keys by their characters.
+		Limit: 500 levels. Chrome gives up the tab when some 800 of them are unfolded.
+		Limit: when several lines came into an empty input at once and all of it is deleted later, Chrome's Ctrl+Z brings them back but doesn't take them away again. It is the same after a paste.
+	*/
+
 	const input_area = document.getElementById("input_area");
 	const output_area = document.getElementById("output_area");
 	const output_status = document.getElementById("output_status");
@@ -492,24 +567,364 @@
 	let view_minified = false;
 	let sort_active = false;
 
-	// The value the formatted pane shows, after sorting. undefined while the input is empty or invalid.
+	// The value the formatted pane shows, after sorting, in the form that Reader gives. undefined while the input is empty or invalid.
 	let output_value;
+
+	// Set by Escape in the input: the next Tab leads out of it.
+	let tab_leaves = false;
 
 	function escape_html(text) {
 		return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 	}
 
-	function token_class(value) {
-		if (value === null) {
-			return "tok_null";
+	// Why a text can't be read, and at which character.
+	class Fault extends Error {
+		/////////////////////////// Object
+
+		/////////// Variables
+
+		index = 0;
+		status = '';
+
+
+		/////////// APIs
+
+		constructor(message, index, status = "Invalid JSON") {
+			super(message);
+			this.index = index;
+			this.status = status;
 		}
-		if (typeof value === "string") {
-			return "tok_string";
+	}
+
+	/*
+		Reads JSON and keeps all that it holds. JSON.parse makes 12345678901234567000 of 12345678901234567890 and 1 of 1.0, puts keys such as "10" first, and drops all but the last of equal keys.
+		A value is the text that it has in JSON, such as "\"name\"", "1.0", "null" or "[]". A list or an object that holds something is { keys, items, lines }: its keys as such texts, null for a list, its values, and how many lines it takes in the output.
+		With is_python it also reads what Python prints, and gives what json.dumps would write for it.
+	*/
+	class Reader {
+		/////////////////////////// Static
+
+		/////////// Variables
+
+		static #max_depth = 500; // With 800 levels unfolded Chrome gives up the tab.
+		static #word = /(?:true|false|null)(?![\w$])/y;
+		static #number = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?(?![\w.+-])/y;
+		static #escape = /\\(?:["\\/bfnrt]|u[\da-fA-F]{4})/y;
+
+		static #python_space = /\s*(?:#[^\n]*\s*)*/y;
+		static #python_name = /[A-Za-z_]\w*(?:\s*\.\s*[A-Za-z_]\w*)*/y;
+		static #python_words = { True: "true", False: "false", None: "null", true: "true", false: "false", null: "null" };
+		static #python_not_finite = /[+-]?(?:Infinity|inf|NaN|nan)(?!\w)/y;
+		static #python_number = /[+-]?(?:0[xX][\da-fA-F_]*[\da-fA-F]|0[oO][0-7_]*[0-7]|0[bB][01_]*[01]|(?:(?:0|[1-9][\d_]*)(?:\.[\d_]*)?|\.\d[\d_]*)(?:[eE][+-]?\d+)?)[lL]?(?![\w.])/y;
+		static #python_quote = /(?:[bB][rR]|[rR][bB]|[uUbBrR])?(?:"""|'''|"|')/y;
+		static #python_plain = /[^\\'"\n]+/y;
+		static #python_escape = /\\(?:x[\da-fA-F]{2}|u[\da-fA-F]{4}|U00(?:0[\da-fA-F]|10)[\da-fA-F]{4}|[0-7]{1,3}|[^]?)/y;
+		static #python_escapes = { a: '\x07', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v', '\n': '', '\\': '\\', '/': '/', '\'': '\'', '"': '"' };
+
+
+		/////////// APIs
+
+		// { value }, or { fault } for a text that can't be read.
+		static read(source, is_python) {
+			const reader = new Reader(source, is_python);
+			try {
+				const value = reader.#read_value();
+				reader.#skip_space();
+				if (reader.#index < source.length) reader.#fail("The value has ended, but there is more text");
+				return { value };
+			} catch (fault) {
+				if (fault instanceof Fault) return { fault };
+				throw fault;
+			}
 		}
-		if (typeof value === "number") {
-			return "tok_number";
+
+
+		/////////// Helpers
+
+		static #unescape(escape) {
+			if (/^\\[xuU]./.test(escape)) return String.fromCodePoint(Number.parseInt(escape.slice(2), 16));
+			if (/^\\[0-7]/.test(escape)) return String.fromCodePoint(Number.parseInt(escape.slice(1), 8));
+			// Python keeps the backslash of what is no escape, as in '\d'.
+			return Reader.#python_escapes[escape[1]] ?? escape;
 		}
-		return "tok_bool";
+
+		// 0x1f, 1_000, .5, 5. and +5 the way JSON writes them.
+		static #as_number(text) {
+			const sign = text[0] === '-' ? '-' : '';
+			const digits = text.replace(/^[+-]|_|[lL]$/g, '');
+			if (/^0[xob]/i.test(digits)) return sign + BigInt(digits);
+			return sign + (digits[0] === '.' ? '0' : '') + digits.replace(/\.(?!\d)/, ".0");
+		}
+
+
+		/////////////////////////// Object
+
+		/////////// Variables
+
+		#source = '';
+		#is_python = false;
+		#index = 0;
+		#open = []; // the places of the brackets around this one
+
+
+		/////////// APIs
+
+		constructor(source, is_python) {
+			this.#source = source;
+			this.#is_python = is_python;
+		}
+
+
+		/////////// Helpers
+
+		#fail(message, index = this.#index) {
+			if (index < this.#source.length || this.#open.length === 0) throw new Fault(message, index);
+			const open = this.#open[this.#open.length - 1];
+			throw new Fault("The text ends here, but the " + this.#source[open] + " of line " + this.#source.slice(0, open).split('\n').length + " is not closed", index);
+		}
+
+		// Goes past what the pattern finds right here and gives it, or '' for nothing.
+		#take(pattern) {
+			pattern.lastIndex = this.#index;
+			const found = pattern.exec(this.#source);
+			if (found === null) return '';
+			this.#index = pattern.lastIndex;
+			return found[0];
+		}
+
+		#skip_space() {
+			if (this.#is_python) {
+				this.#take(Reader.#python_space);
+				return;
+			}
+			let code = this.#source.charCodeAt(this.#index);
+			while (code === 32 || code === 10 || code === 9 || code === 13) code = this.#source.charCodeAt(++this.#index);
+		}
+
+		#read_value() {
+			this.#skip_space();
+			const character = this.#source[this.#index];
+			if (character === '{') return this.#read_brackets('}');
+			if (character === '[') return this.#read_brackets(']');
+			if (this.#is_python) return this.#read_python(character);
+			if (character === '"') return this.#read_string();
+			return this.#take(Reader.#number) || this.#take(Reader.#word) || this.#fail_at_value(character);
+		}
+
+		#fail_at_value(character) {
+			if (character === undefined || ",:]})".includes(character)) this.#fail("A value is missing here");
+			if (/[\d.+-]/.test(character)) this.#fail(this.#is_python ? "This is not a number" : "JSON has no numbers like this");
+			this.#fail("This is not a value");
+		}
+
+		// A list or an object, and in Python also a tuple or a set.
+		#read_brackets(close) {
+			if (this.#open.push(this.#index) > Reader.#max_depth) throw new Fault("No more than " + Reader.#max_depth + " levels can be shown here", this.#index, "Too deep");
+			this.#index++;
+			const items = [];
+			let keys = close === '}' ? [] : null;
+			let lines = 2;
+			let has_comma = true;
+			for (this.#skip_space(); this.#source[this.#index] !== close; this.#skip_space()) {
+				if (!has_comma) this.#fail("A comma or " + close + " is missing here");
+				const start = this.#index;
+				let item = keys === null || this.#is_python ? this.#read_value() : this.#read_key();
+				if (keys !== null) {
+					this.#skip_space();
+					if (this.#source[this.#index] === ':') {
+						keys.push(this.#as_key(item, start));
+						this.#index++;
+						item = this.#read_value();
+					} else {
+						if (!this.#is_python || items.length > 0) this.#fail("A colon is missing here");
+						keys = null; // a set
+					}
+				}
+				items.push(item);
+				lines += line_count(item);
+				this.#skip_space();
+				has_comma = this.#source[this.#index] === ',';
+				if (has_comma) this.#index++;
+			}
+			if (has_comma && items.length > 0 && !this.#is_python) this.#fail("The comma before this " + close + " is one too many");
+			this.#index++;
+			this.#open.pop();
+			if (close === ')' && items.length === 1 && !has_comma) return items[0];
+			if (items.length === 0) return close === '}' ? "{}" : "[]";
+			return { keys, items, lines };
+		}
+
+		#read_key() {
+			const character = this.#source[this.#index];
+			if (character === '"') return this.#read_string();
+			this.#fail(character === undefined || ",:])".includes(character) ? "A key is missing here" : "A key has to be in double quotes");
+		}
+
+		// Python takes nearly anything for a key, JSON only a string. A number, True or None becomes one as json.dumps does it, a tuple stays as it is written.
+		#as_key(item, start) {
+			if (item[0] === '"') return item;
+			const is_tuple = typeof item !== "string" || item === "[]";
+			return JSON.stringify(is_tuple ? this.#source.slice(start, this.#index).trim().replace(/\s+/g, ' ') : item);
+		}
+
+		// An escape stays only where JSON needs one: \u0441 becomes с.
+		#read_string() {
+			const source = this.#source;
+			const start = this.#index;
+			let is_plain = true;
+			let index = start + 1;
+			for (let code = source.charCodeAt(index); code !== 34; code = source.charCodeAt(index)) {
+				if (code >= 32 && code !== 92) {
+					// Half of a pair, which JSON.stringify writes as an escape if the other half is missing
+					if (code >= 0xd800 && code < 0xe000) is_plain = false;
+					index++;
+					continue;
+				}
+				this.#index = index;
+				if (this.#take(Reader.#escape) === '') this.#fail_in_string(start);
+				is_plain = false;
+				index = this.#index;
+			}
+			this.#index = index + 1;
+			const text = source.slice(start, this.#index);
+			return is_plain ? text : JSON.stringify(JSON.parse(text));
+		}
+
+		#fail_in_string(start) {
+			const [character, next] = this.#source.slice(this.#index, this.#index + 3);
+			if (character === undefined || character === '\n' || character === '\\' && (next === undefined || next === '\n')) this.#fail("This string is not closed in its line", start);
+			if (character !== '\\') this.#fail("In a string this character has to be written as " + JSON.stringify(character).slice(1, -1));
+			this.#fail(next === 'u' ? "\\u needs four digits, 0 to 9 or a to f" : "JSON has no \\" + next + " in strings");
+		}
+
+		#read_python(character) {
+			if (character === '(') return this.#read_brackets(')');
+			const quote = this.#take(Reader.#python_quote);
+			if (quote !== '') return this.#read_python_string(quote);
+			const number = this.#take(Reader.#python_number);
+			if (number !== '') return Reader.#as_number(number);
+			if (this.#take(Reader.#python_not_finite) !== '') return "null";
+			if (this.#take(/\.\.\./y) !== '') return "\"...\"";
+			if (character === '<') return this.#read_python_repr();
+			return this.#read_python_name() || this.#fail_at_value(character);
+		}
+
+		// Strings that stand next to each other are one.
+		#read_python_string(quote) {
+			let text = '';
+			for (; quote !== ''; quote = this.#take(Reader.#python_quote)) {
+				const start = this.#index - quote.length;
+				const [end] = /["']+$/.exec(quote);
+				const is_raw = /r/i.test(quote);
+				while (!this.#source.startsWith(end, this.#index)) {
+					const character = this.#source[this.#index];
+					if (character === undefined) this.#fail("This string is not closed", start);
+					if (character === '\n' && end.length === 1) this.#fail("This string is not closed in its line", start);
+					if (character !== '\\') {
+						text += this.#take(Reader.#python_plain) || this.#source[this.#index++];
+						continue;
+					}
+					const escape = this.#take(Reader.#python_escape);
+					text += is_raw ? escape : Reader.#unescape(escape);
+				}
+				this.#index += end.length;
+				this.#skip_space();
+			}
+			return JSON.stringify(text);
+		}
+
+		// <Color.RED: 1> and the like, which stand for things that Python has no other text for.
+		#read_python_repr() {
+			const start = this.#index;
+			let depth = 0;
+			do {
+				const character = this.#source[this.#index];
+				if (character === undefined || character === '\n') this.#fail("This < is not closed in its line", start);
+				if (character === '<') depth++;
+				if (character === '>') depth--;
+				this.#index++;
+			} while (depth > 0);
+			return JSON.stringify(this.#source.slice(start, this.#index));
+		}
+
+		// True, Color.RED or a call, or '' for what is no value.
+		#read_python_name() {
+			const start = this.#index;
+			const name = this.#take(Reader.#python_name).replace(/\s+/g, '');
+			const end = this.#index;
+			this.#skip_space();
+			if (name !== '' && this.#source[this.#index] === '(') return this.#read_python_call(name, start);
+			this.#index = end;
+			if (Object.hasOwn(Reader.#python_words, name)) return Reader.#python_words[name];
+			if (name.includes('.')) return JSON.stringify(name);
+			this.#index = start;
+			return '';
+		}
+
+		// A date becomes its ISO text, set([1]) and Decimal('1.5') become what they hold, and any other call stays as it is, as a text.
+		#read_python_call(name, start) {
+			const call = read_call(this.#source, this.#index);
+			if (call === null) this.#fail("This ( is not closed");
+			const held = this.#source.slice(this.#index + 1, call.end - 1).trim();
+			if (name === "set" || name === "frozenset" || /^['"]/.test(held) && skip_string(held, 0) === held.length) return this.#read_brackets(')');
+			this.#index = call.end;
+			return JSON.stringify(iso_from_call(name, call.args) ?? this.#source.slice(start, call.end).replace(/\s+/g, ' '));
+		}
+	}
+
+	// How many lines a value takes in the output.
+	function line_count(value) {
+		return typeof value === "string" ? 1 : value.lines;
+	}
+
+	// The class for the color of a value that takes one line.
+	function token_class(text) {
+		if (text[0] === '"') return "tok_string";
+		if (text === "[]" || text === "{}") return "punct";
+		if (text === "null") return "tok_null";
+		return text === "true" || text === "false" ? "tok_bool" : "tok_number";
+	}
+
+	// Whole numbers come first, by size, and then all other keys by their characters. Equal keys keep their order.
+	function compare_keys(first, second) {
+		if (first.is_whole !== second.is_whole) return first.is_whole ? -1 : 1;
+		if (first.is_whole && first.name.length !== second.name.length) return first.name.length - second.name.length;
+		if (first.name === second.name) return 0;
+		return first.name < second.name ? -1 : 1;
+	}
+
+	function sort_value(value) {
+		if (typeof value === "string") return value;
+		const sorted = { keys: null, items: [], lines: value.lines };
+		if (value.keys === null) {
+			for (const item of value.items) sorted.items.push(sort_value(item));
+			return sorted;
+		}
+		const entries = [];
+		for (let index = 0; index < value.keys.length; index++) {
+			const name = JSON.parse(value.keys[index]);
+			entries.push({ name, is_whole: /^(?:0|[1-9]\d*)$/.test(name), key: value.keys[index], item: value.items[index] });
+		}
+		sorted.keys = [];
+		for (const { key, item } of entries.sort(compare_keys)) {
+			sorted.keys.push(key);
+			sorted.items.push(sort_value(item));
+		}
+		return sorted;
+	}
+
+	// The text of a value, laid out as JSON.stringify does it. line_break holds the indentation of the lines around the value.
+	function json_text(value, indent, line_break = '\n') {
+		if (typeof value === "string") return value;
+		const { keys, items } = value;
+		const inner_break = indent === '' ? '' : line_break + indent;
+		let text = keys === null ? '[' : '{';
+		for (let index = 0; index < items.length; index++) {
+			text += (index === 0 ? '' : ',') + inner_break;
+			if (keys !== null) text += keys[index] + (indent === '' ? ':' : ": ");
+			text += json_text(items[index], indent, inner_break);
+		}
+		return text + (indent === '' ? '' : line_break) + (keys === null ? ']' : '}');
 	}
 
 	function span(class_name, text) {
@@ -523,22 +938,8 @@
 		return span("gutter", "");
 	}
 
-	function sort_value(value) {
-		if (Array.isArray(value)) {
-			return value.map(sort_value);
-		}
-		if (value !== null && typeof value === "object") {
-			const sorted = {};
-			Object.keys(value).sort().forEach(function (key) {
-				sorted[key] = sort_value(value[key]);
-			});
-			return sorted;
-		}
-		return value;
-	}
-
 	function current_indent() {
-		return indent_select.value === "tab" ? "\t" : Number(indent_select.value);
+		return indent_select.value === "tab" ? '\t' : ' '.repeat(Number(indent_select.value));
 	}
 
 	function apply_indent_width() {
@@ -560,51 +961,44 @@
 		return (bytes / (1024 * 1024)).toFixed(1) + " MB";
 	}
 
-	function error_position(message) {
-		const match = /position (\d+)/.exec(message);
-		return match ? Number(match[1]) : -1;
+	function plural(count, word) {
+		return count + ' ' + word + (count === 1 ? '' : 's');
 	}
 
-	function error_report(source, message) {
-		const position = error_position(message);
-		if (position < 0) {
-			return escape_html(message);
-		}
-		const before = source.slice(0, position);
-		const line_number = before.split("\n").length;
-		const line_start = before.lastIndexOf("\n") + 1;
-		const column = position - line_start + 1;
-		let line_end = source.indexOf("\n", line_start);
-		if (line_end === -1) {
-			line_end = source.length;
-		}
-		const line_text = source.slice(line_start, line_end);
-		const caret = " ".repeat(Math.max(column - 1, 0)) + "^";
-		return escape_html(message.replace(/\s*in JSON at position.*/, "")) +
-			"\nLine " + line_number + ", column " + column + "\n\n" +
-			escape_html(line_text) + "\n" + '<span class="caret">' + caret + "</span>";
+	/*
+		Says why the text can't be read, and shows the place: the line around it, with the character itself marked. A long line, such as a whole text without line breaks, is cut to what stands near.
+	*/
+	function show_fault(source, { message, index, status }, is_python_text) {
+		const reach = 60;
+		const lines = source.slice(0, index).split('\n');
+		const before = lines[lines.length - 1];
+		const [line] = source.slice(index - before.length).split('\n', 1);
+		// One or two units long. At the end of a line it is the line break, shown as a space.
+		const character = String.fromCodePoint(line.codePointAt(before.length) ?? 32);
+		const after = line.slice(before.length + character.length);
+
+		let place = "Line " + lines.length + ", column " + (before.length + 1);
+		// One that can't be seen, or that looks like a space and is none
+		if (character !== ' ' && character !== '\t' && /[\p{C}\p{Z}]/u.test(character)) place += ", character U+" + character.codePointAt(0).toString(16).toUpperCase().padStart(4, '0');
+
+		// Half of a pair is left out where the line is cut.
+		const excerpt = document.createElement("div");
+		excerpt.className = "excerpt";
+		excerpt.append(
+			(before.length > reach ? '…' : '') + before.slice(-reach).replace(/^[\udc00-\udfff]/, ''),
+			span("fault", character),
+			after.slice(0, reach).replace(/[\ud800-\udbff]$/, '') + (after.length > reach ? '…' : '')
+		);
+
+		output_area.className = "error_box";
+		output_area.replaceChildren(span("reason", message), '\n' + place, excerpt);
+		// Python takes two strings in a row for one. In JSON the comma between them is missing, and joining them would hide that.
+		if (is_python_text && character !== '"') output_area.append("Turn on Python dict, above, to read this text.");
+		output_area.scrollTop = 0;
+		output_status.className = "status bad";
+		output_status.textContent = status;
 	}
 
-	const python_words = {
-		True: "true",
-		False: "false",
-		None: "null",
-		NaN: "null",
-		Infinity: "null",
-		nan: "null",
-		inf: "null"
-	};
-
-	const passthrough_words = {
-		true: true,
-		false: true,
-		null: true
-	};
-
-	const word_pattern = /[A-Za-z_][A-Za-z0-9_]*(?:\s*\.\s*[A-Za-z_][A-Za-z0-9_]*)*/y;
-	const prefix_pattern = /^(?:u|b|r|rb|br)$/i;
-	const negative_infinity_pattern = /\s*(?:Infinity|inf)\b/y;
-	const trailing_comma_pattern = /\s*[}\]]/y;
 	const keyword_number_pattern = /^(?:[A-Za-z_][A-Za-z0-9_]*\s*=\s*)?(\d+)$/;
 	const tzinfo_pattern = /^tzinfo\s*=/;
 	const utc_pattern = /timezone\s*\.\s*utc$/;
@@ -710,257 +1104,72 @@
 		return date + "T" + time_text(numbers, 3) + (is_utc ? "Z" : "");
 	}
 
-	function convert_call(name, args, raw) {
-		const iso = iso_from_call(name, args);
-		if (iso !== null) {
-			return JSON.stringify(iso);
-		}
-		if (args.length === 1 && (args[0][0] === "'" || args[0][0] === '"') && skip_string(args[0], 0) === args[0].length) {
-			return repair_python_literal(args[0]);
-		}
-		return JSON.stringify(raw.replace(/\s+/g, " "));
+	function key_spans(key) {
+		return key === null ? [] : [span("tok_key", key), span("punct", ": ")];
 	}
 
-	function repair_python_literal(source) {
-		let out = "";
-		let index = 0;
-
-		while (index < source.length) {
-			const character = source[index];
-
-			if (character === '"') {
-				out += character;
-				index += 1;
-				while (index < source.length) {
-					const current = source[index];
-					if (current === "\\") {
-						out += source.slice(index, index + 2);
-						index += 2;
-						continue;
-					}
-					out += current;
-					index += 1;
-					if (current === '"') {
-						break;
-					}
-				}
-				continue;
-			}
-
-			if (character === "'") {
-				out += '"';
-				index += 1;
-				while (index < source.length) {
-					const current = source[index];
-					if (current === "\\") {
-						const next = source[index + 1];
-						if (next === "'") {
-							out += "'";
-						} else {
-							out += current + (next === undefined ? "" : next);
-						}
-						index += 2;
-						continue;
-					}
-					if (current === "'") {
-						out += '"';
-						index += 1;
-						break;
-					}
-					out += current === '"' ? '\\"' : current;
-					index += 1;
-				}
-				continue;
-			}
-
-			word_pattern.lastIndex = index;
-			const word = word_pattern.exec(source);
-			if (word) {
-				const text = word[0];
-				const after_index = index + text.length;
-				const after = source[after_index];
-				if (prefix_pattern.test(text) && (after === "'" || after === '"')) {
-					index = after_index;
-					continue;
-				}
-				if (Object.prototype.hasOwnProperty.call(python_words, text)) {
-					out += python_words[text];
-					index = after_index;
-					continue;
-				}
-				if (Object.prototype.hasOwnProperty.call(passthrough_words, text)) {
-					out += text;
-					index = after_index;
-					continue;
-				}
-				let probe = after_index;
-				while (probe < source.length && /\s/.test(source[probe])) {
-					probe += 1;
-				}
-				if (source[probe] === "(") {
-					const call = read_call(source, probe);
-					if (call) {
-						out += convert_call(text.replace(/\s+/g, ""), call.args, source.slice(index, call.end));
-						index = call.end;
-						continue;
-					}
-				}
-				if (text.indexOf(".") !== -1) {
-					out += JSON.stringify(text.replace(/\s+/g, ""));
-					index = after_index;
-					continue;
-				}
-				out += text;
-				index = after_index;
-				continue;
-			}
-
-			if (character === "-") {
-				negative_infinity_pattern.lastIndex = index + 1;
-				if (negative_infinity_pattern.exec(source)) {
-					out += "null";
-					index = negative_infinity_pattern.lastIndex;
-					continue;
-				}
-			}
-
-			if (character === "(" || character === ")") {
-				out += character === "(" ? "[" : "]";
-				index += 1;
-				continue;
-			}
-
-			if (character === ",") {
-				trailing_comma_pattern.lastIndex = index + 1;
-				if (trailing_comma_pattern.exec(source)) {
-					index += 1;
-					continue;
-				}
-			}
-
-			out += character;
-			index += 1;
-		}
-
-		return out;
-	}
-
-	function build_leaf(key, value, is_last) {
+	function build_line(number, spans) {
 		const line = document.createElement("div");
 		line.className = "line";
-		line.appendChild(gutter());
-		if (key !== null) {
-			line.appendChild(span("tok_key", JSON.stringify(key)));
-			line.appendChild(span("punct", ": "));
-		}
-		line.appendChild(span(token_class(value), JSON.stringify(value)));
-		if (!is_last) {
-			line.appendChild(span("punct", ","));
-		}
+		line.dataset.number = number;
+		line.append(...spans);
 		paint_line(line);
 		return line;
 	}
 
-	function build_empty(key, is_array, is_last) {
-		const line = document.createElement("div");
-		line.className = "line";
-		line.appendChild(gutter());
-		if (key !== null) {
-			line.appendChild(span("tok_key", JSON.stringify(key)));
-			line.appendChild(span("punct", ": "));
-		}
-		line.appendChild(span("punct", (is_array ? "[]" : "{}") + (is_last ? "" : ",")));
-		paint_line(line);
-		return line;
-	}
+	// The lines of a value. number is what the first of them has in the copied output, so that it stays right below a folded block.
+	function build_node(key, value, is_last, depth, number) {
+		const comma = is_last ? '' : ',';
+		if (typeof value === "string") return build_line(number, [gutter(), ...key_spans(key), span(token_class(value), value), span("punct", comma)]);
 
-	function build_node(key, value, is_last, depth) {
-		if (value === null || typeof value !== "object") {
-			return build_leaf(key, value, is_last);
-		}
-
-		const is_array = Array.isArray(value);
-		const entries = is_array
-			? value.map(function (item, index) { return [index, item]; })
-			: Object.keys(value).map(function (name) { return [name, value[name]]; });
-
-		if (!entries.length) {
-			return build_empty(key, is_array, is_last);
-		}
-
-		const open_bracket = is_array ? "[" : "{";
-		const close_bracket = is_array ? "]" : "}";
-		const comma = is_last ? "" : ",";
-
-		const node = document.createElement("div");
-		node.className = "node";
-		node.node_entries = entries;
-		node.node_is_array = is_array;
-		node.node_depth = depth;
-		node.node_built = false;
-
-		const head = document.createElement("div");
-		head.className = "line";
+		const { keys, items, lines } = value;
+		const close = (keys === null ? ']' : '}') + comma;
 
 		const toggle = document.createElement("button");
 		toggle.type = "button";
 		toggle.className = "fold";
 		toggle.setAttribute("aria-expanded", "true");
 		toggle.setAttribute("aria-label", "Fold or unfold this block");
-		head.appendChild(toggle);
-
-		if (key !== null) {
-			head.appendChild(span("tok_key", JSON.stringify(key)));
-			head.appendChild(span("punct", ": "));
-		}
-		head.appendChild(span("punct", open_bracket));
 
 		const tail = document.createElement("span");
 		tail.className = "tail";
-		tail.appendChild(span("count", " " + entries.length + " " + (is_array ? "items" : "keys") + " "));
-		tail.appendChild(span("punct", close_bracket + comma));
-		head.appendChild(tail);
+		tail.append(span("count", ' ' + plural(items.length, keys === null ? "item" : "key") + ' '), span("punct", close));
 
+		const head = build_line(number, [toggle, ...key_spans(key), span("punct", keys === null ? '[' : '{'), tail]);
 		const children = document.createElement("div");
 		children.className = "children";
+		const foot = build_line(number + lines - 1, [gutter(), span("punct", close)]);
+		foot.classList.add("close");
 
-		const foot = document.createElement("div");
-		foot.className = "line close";
-		foot.appendChild(gutter());
-		foot.appendChild(span("punct", close_bracket + comma));
+		const node = document.createElement("div");
+		node.className = "node";
+		node.node_value = value;
+		node.node_depth = depth;
+		node.node_number = number;
+		node.node_built = false;
+		node.append(head, children, foot);
 
-		paint_line(head);
-		paint_line(foot);
-
-		node.appendChild(head);
-		node.appendChild(children);
-		node.appendChild(foot);
-
-		const expand_now = depth < eager_depth && entries.length <= eager_width && build_credit > 0;
-		if (expand_now) {
-			build_credit -= entries.length;
+		if (depth < eager_depth && items.length <= eager_width && build_credit > 0) {
+			build_credit -= items.length;
 			build_children(node);
 		} else {
 			node.classList.add("collapsed");
 			toggle.setAttribute("aria-expanded", "false");
 		}
-
 		return node;
 	}
 
 	function build_children(node) {
-		if (node.node_built) {
-			return;
-		}
+		if (node.node_built) return;
 		node.node_built = true;
-		const container = node.querySelector(":scope > .children");
-		const entries = node.node_entries;
+		const { keys, items } = node.node_value;
 		const fragment = document.createDocumentFragment();
-		entries.forEach(function (entry, index) {
-			const child_key = node.node_is_array ? null : entry[0];
-			fragment.appendChild(build_node(child_key, entry[1], index === entries.length - 1, node.node_depth + 1));
-		});
-		container.appendChild(fragment);
+		let number = node.node_number + 1;
+		for (let index = 0; index < items.length; index++) {
+			fragment.append(build_node(keys === null ? null : keys[index], items[index], index === items.length - 1, node.node_depth + 1, number));
+			number += line_count(items[index]);
+		}
+		node.querySelector(":scope > .children").append(fragment);
 	}
 
 	function toggle_node(node, collapse) {
@@ -976,13 +1185,11 @@
 	}
 
 	function expand_all() {
-		let rounds = 0;
 		let pending = output_area.querySelectorAll(".node.collapsed");
-		while (pending.length && rounds < 100) {
+		while (pending.length) {
 			pending.forEach(function (node) {
 				toggle_node(node, false);
 			});
-			rounds += 1;
 			pending = output_area.querySelectorAll(".node.collapsed");
 		}
 	}
@@ -994,22 +1201,18 @@
 	}
 
 	function minified_html(value) {
-		if (Array.isArray(value)) {
-			const items = value.map(minified_html);
-			return '<span class="punct">[</span>' + items.join('<span class="punct">,</span>') + '<span class="punct">]</span>';
+		if (typeof value === "string") return `<span class="${token_class(value)}">${escape_html(value)}</span>`;
+		const { keys, items } = value;
+		let html = `<span class="punct">${keys === null ? '[' : '{'}</span>`;
+		for (let index = 0; index < items.length; index++) {
+			if (index > 0) html += `<span class="punct">,</span>`;
+			if (keys !== null) html += `<span class="tok_key">${escape_html(keys[index])}</span><span class="punct">:</span>`;
+			html += minified_html(items[index]);
 		}
-		if (value !== null && typeof value === "object") {
-			const pairs = Object.keys(value).map(function (key) {
-				return '<span class="tok_key">' + escape_html(JSON.stringify(key)) + '</span>' +
-					'<span class="punct">:</span>' + minified_html(value[key]);
-			});
-			return '<span class="punct">{</span>' + pairs.join('<span class="punct">,</span>') + '<span class="punct">}</span>';
-		}
-		return '<span class="' + token_class(value) + '">' + escape_html(JSON.stringify(value)) + "</span>";
+		return html + `<span class="punct">${keys === null ? ']' : '}'}</span>`;
 	}
 
 	function render_empty() {
-		last_output = "";
 		output_area.className = "";
 		output_area.innerHTML = '<span class="empty">Output appears here as you type.</span>';
 		output_status.className = "status";
@@ -1026,70 +1229,45 @@
 	function render_output() {
 		sync_view_controls();
 		output_value = undefined;
+		last_output = '';
 
-		const source = input_area.value;
-		const characters = source.length;
-		const lines = source ? source.split("\n").length : 0;
-		input_stats.textContent = characters ? lines + " lines · " + format_size(byte_size(source)) : "";
+		const typed = input_area.value;
+		input_stats.textContent = typed === '' ? '' : plural(typed.split('\n').length, "line") + " · " + format_size(byte_size(typed));
 
-		if (!source.trim()) {
+		if (typed.trim() === '') {
 			render_empty();
 			return;
 		}
 
-		let parsed;
-		let repaired = false;
-		try {
-			parsed = JSON.parse(source);
-		} catch (error) {
-			let recovered = false;
-			if (python_repair.checked) {
-				const fixed = repair_python_literal(source);
-				if (fixed !== source) {
-					try {
-						parsed = JSON.parse(fixed);
-						recovered = true;
-						repaired = true;
-					} catch (repair_error) {
-						recovered = false;
-					}
-				}
-			}
-			if (!recovered) {
-				last_output = "";
-				output_area.className = "error_box";
-				output_area.innerHTML = error_report(source, error.message);
-				output_status.className = "status bad";
-				output_status.textContent = "Invalid JSON";
-				return;
-			}
+		// The byte order mark that some programs put in front of a text is not a part of it.
+		const source = typed.replace(/^\ufeff/, '');
+		const as_json = Reader.read(source, false);
+		const as_python = as_json.fault ? Reader.read(source, true) : null;
+		const { value, fault } = as_python !== null && python_repair.checked ? as_python : as_json;
+		if (fault) {
+			show_fault(source, fault, !as_python.fault);
+			return;
 		}
 
-		if (sort_active) {
-			parsed = sort_value(parsed);
-		}
-		output_value = parsed;
-
+		output_value = sort_active ? sort_value(value) : value;
+		const lines = view_minified ? 1 : line_count(output_value);
+		output_area.className = '';
 		if (view_minified) {
-			last_output = JSON.stringify(parsed);
-			output_area.className = "";
-			output_area.innerHTML = minified_html(parsed);
+			last_output = json_text(output_value, '');
+			output_area.innerHTML = minified_html(output_value);
 			paint_line(output_area);
 		} else {
-			last_output = JSON.stringify(parsed, null, current_indent());
+			last_output = json_text(output_value, current_indent());
 			build_credit = eager_budget;
-			output_area.className = "";
-			output_area.innerHTML = "";
 			const tree_root = document.createElement("div");
 			tree_root.className = "tree_root";
-			const digits = String(last_output.split("\n").length).length;
-			tree_root.style.setProperty("--numbers", (digits + 2) + "ch");
-			tree_root.appendChild(build_node(null, parsed, true, 0));
-			output_area.appendChild(tree_root);
+			tree_root.style.setProperty("--numbers", (String(lines).length + 2) + "ch");
+			tree_root.append(build_node(null, output_value, true, 0, 1));
+			output_area.replaceChildren(tree_root);
 		}
 
 		output_status.className = "status ok";
-		output_status.textContent = (repaired ? "Repaired · " : "Valid · ") + last_output.split("\n").length + " lines · " + format_size(byte_size(last_output));
+		output_status.textContent = (as_python === null ? "Valid · " : "Repaired · ") + plural(lines, "line") + " · " + format_size(byte_size(last_output));
 	}
 
 	function copy_output() {
@@ -1122,6 +1300,65 @@
 	function render() {
 		render_output();
 		refresh_search();
+	}
+
+	/*
+		Puts text in the place of what is selected in the input, the way typing does, so that Ctrl+Z takes it back. A value that a script sets empties the browser's history.
+		insertText takes a step for each line, seconds for a hundred of them in a long text, so several lines go in by insertHTML, the way a paste does. That one loses a line break at the end in Safari, and Firefox doesn't know it here.
+	*/
+	function type_text(text) {
+		if (text === '') document.execCommand("delete");
+		else if (!text.includes('\n') || text.endsWith('\n') || !document.execCommand("insertHTML", false, escape_html(text))) document.execCommand("insertText", false, text);
+	}
+
+	// Puts a new text in the place of all that the input holds.
+	function replace_input(text) {
+		input_area.focus({ preventScroll: true });
+		input_area.select();
+		type_text(text);
+		input_area.setSelectionRange(0, 0);
+		input_area.scrollTo(0, 0);
+	}
+
+	// The focus stays in the input, where Ctrl+Z brings back what it held. On a touch screen it would open the keyboard.
+	function load_text(text) {
+		replace_input(text);
+		if (matchMedia("(pointer: coarse)").matches) input_area.blur();
+	}
+
+	// Without a selection Tab puts in a tab. With one it moves the lines to the right, and Shift+Tab always moves lines to the left.
+	function indent_input(to_left) {
+		const { value, selectionStart: start, selectionEnd: end, selectionDirection: direction, scrollLeft: left, scrollTop: top } = input_area;
+		if (start === end && !to_left) {
+			type_text('\t');
+			return;
+		}
+
+		// From the start of the first line that has something selected in it to the end of the last one, without the empty lines at the end, as there is nothing to move in them.
+		const first = value.slice(0, start).lastIndexOf('\n') + 1;
+		const next_break = value.indexOf('\n', value[end - 1] === '\n' && end > start ? end - 1 : end);
+		let last = next_break === -1 ? value.length : next_break;
+		while (last > first && value[last - 1] === '\n') last--;
+
+		const lines = value.slice(first, last).split('\n');
+		let new_start = start;
+		let new_end = end;
+		let line_start = first;
+		for (let index = 0; index < lines.length; index++) {
+			const line = lines[index];
+			const put = to_left || line === '' ? '' : '\t';
+			const cut = to_left ? line.match(/^(?:\t| {0,4})/)[0].length : 0;
+			lines[index] = put + line.slice(cut);
+			if (start > line_start) new_start += put.length - Math.min(cut, start - line_start);
+			if (end > line_start) new_end += put.length - Math.min(cut, end - line_start);
+			line_start += line.length + 1;
+		}
+		const text = lines.join('\n');
+		if (text === value.slice(first, last)) return;
+		input_area.setSelectionRange(first, last);
+		type_text(text);
+		input_area.setSelectionRange(new_start, new_end, direction);
+		input_area.scrollTo(left, top);
 	}
 
 	/*
@@ -1358,26 +1595,20 @@
 		so matches come in order. line is "line" for one-line entries, or "head" and "close" for a node's two lines.
 	*/
 	function collect_matches(key, value, path, is_last) {
-		const prefix = key === null ? '' : JSON.stringify(key) + ": ";
+		const prefix = key === null ? '' : key + ": ";
 		const comma = is_last ? '' : ',';
-		if (value === null || typeof value !== "object") {
-			add_matches(prefix + JSON.stringify(value) + comma, path, "line");
+		if (typeof value === "string") {
+			add_matches(prefix + value + comma, path, "line");
 			return;
 		}
-		const names = Array.isArray(value) ? null : Object.keys(value);
-		const length = names ? names.length : value.length;
-		if (!length) {
-			add_matches(prefix + (names ? "{}" : "[]") + comma, path, "line");
-			return;
-		}
-		add_matches(prefix + (names ? '{' : '['), path, "head");
-		for (let index = 0; index < length; index += 1) {
+		const { keys, items } = value;
+		add_matches(prefix + (keys === null ? '[' : '{'), path, "head");
+		for (let index = 0; index < items.length; index++) {
 			path.push(index);
-			if (names) collect_matches(names[index], value[names[index]], path, index === length - 1);
-			else collect_matches(null, value[index], path, index === length - 1);
+			collect_matches(keys === null ? null : keys[index], items[index], path, index === items.length - 1);
 			path.pop();
 		}
-		add_matches((names ? '}' : ']') + comma, path, "close");
+		add_matches((keys === null ? ']' : '}') + comma, path, "close");
 	}
 
 	function add_matches(text, path, line) {
@@ -1524,7 +1755,9 @@
 	// A second press, from the search field, opens the browser's own find.
 	document.addEventListener("keydown", function (event) {
 		const command = apple_keys ? event.metaKey : event.ctrlKey;
-		if (!command || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'f') return;
+		// A key that types a letter of another alphabet counts as the Latin one at its place.
+		const key = event.key > '\u007f' && event.code === "KeyF" ? 'f' : event.key.toLowerCase();
+		if (!command || event.altKey || event.shiftKey || key !== 'f') return;
 		if (document.activeElement === search_field) return;
 		event.preventDefault();
 		search_field.focus();
@@ -1560,59 +1793,67 @@
 	document.getElementById("copy_button").addEventListener("click", copy_output);
 
 	document.getElementById("clear_button").addEventListener("click", function () {
-		input_area.value = "";
-		input_area.focus();
 		view_minified = false;
+		replace_input('');
 		render();
 	});
 
 	document.getElementById("sample_button").addEventListener("click", function () {
-		input_area.value = '{"name":"orders","count":2,"active":true,"owner":null,"items":[{"sku":"A-19","qty":3,"price":12.5,"tags":["new","sale"]},{"sku":"B-04","qty":1,"price":249.99,"tags":[]}]}';
-		render();
+		load_text('{"name":"orders","count":2,"active":true,"owner":null,"items":[{"sku":"A-19","qty":3,"price":12.5,"tags":["new","sale"]},{"sku":"B-04","qty":1,"price":249.99,"tags":[]}]}');
 	});
 
+	// Tab indents. After Escape, Tab and Shift+Tab lead out of the input as anywhere else.
 	input_area.addEventListener("keydown", function (event) {
-		if (event.key === "Tab") {
-			event.preventDefault();
-			const start = input_area.selectionStart;
-			const end = input_area.selectionEnd;
-			input_area.value = input_area.value.slice(0, start) + "\t" + input_area.value.slice(end);
-			input_area.selectionStart = start + 1;
-			input_area.selectionEnd = start + 1;
-			render();
-		}
-	});
-
-	["dragenter", "dragover"].forEach(function (name) {
-		input_pane.addEventListener(name, function (event) {
-			event.preventDefault();
-			input_pane.classList.add("drop_active");
-		});
-	});
-
-	["dragleave", "drop"].forEach(function (name) {
-		input_pane.addEventListener(name, function () {
-			input_pane.classList.remove("drop_active");
-		});
-	});
-
-	input_pane.addEventListener("drop", function (event) {
-		event.preventDefault();
-		const file = event.dataTransfer.files[0];
-		if (!file) {
+		if (event.isComposing || event.key === "Shift") return;
+		// Safari's engine on Linux has no name for the key of Shift+Tab, only its code.
+		if (event.key !== "Tab" && event.code !== "Tab") {
+			tab_leaves = event.key === "Escape";
 			return;
 		}
+		if (tab_leaves || event.ctrlKey || event.altKey || event.metaKey) return;
+		event.preventDefault();
+		indent_input(event.shiftKey);
+	});
+
+	input_area.addEventListener("blur", function () {
+		tab_leaves = false;
+	});
+
+	// A file may be dropped anywhere: beside a field for it the browser would open it. Dragged text is left to the browser, which puts it into the input.
+	function take_drag(event) {
+		if (!event.dataTransfer.types.includes("Files")) return;
+		event.preventDefault();
+		input_pane.classList.add("drop_active");
+	}
+
+	// A quick drop comes after dragenter alone.
+	window.addEventListener("dragenter", take_drag);
+	window.addEventListener("dragover", take_drag);
+
+	window.addEventListener("dragleave", function () {
+		input_pane.classList.remove("drop_active");
+	});
+
+	window.addEventListener("drop", function (event) {
+		if (!event.dataTransfer.types.includes("Files")) return;
+		event.preventDefault();
+		input_pane.classList.remove("drop_active");
+		const file = event.dataTransfer.files[0];
+		if (!file) return;
 		const reader = new FileReader();
 		reader.onload = function () {
-			input_area.value = reader.result;
-			render();
+			load_text(reader.result.replace(/\r\n?/g, '\n').replace(/\n+$/, ''));
 		};
 		reader.readAsText(file);
 	});
 
-	apply_indent_width();
 	mirror_input_style();
-	render();
+
+	// Not before: after going back to this page Chrome puts back what the fields held, and it may do so only right before this event.
+	window.addEventListener("pageshow", function () {
+		apply_indent_width();
+		render();
+	}, { once: true });
 </script>
 
 </body>

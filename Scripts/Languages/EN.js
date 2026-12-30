@@ -54,6 +54,8 @@ Language.add("en", {
 		title: "Hifz tracker",
 		intro: "See how much of the Qur'an you have memorized, and mark it by juz, page, surah or ayah. Progress stays in this browser. Nothing is uploaded.",
 		storage_banner: "This browser is not saving your progress, so it will be lost when you close the page. Export a backup to keep it.",
+		unreadable_banner: "The progress saved in this browser can't be read, so this page starts empty. What was saved is kept here until you download it. If you have a backup, import it.",
+		unreadable_download: "Download what was saved",
 		footnote: "Pages follow the 604-page Madani mushaf. A juz is its block of pages there: juz 1 is {first}, juz 30 is {last}, and every other juz is 20 pages.",
 
 		// Summary

@@ -1310,6 +1310,22 @@ input:disabled {
 	}
 }
 
+/* Rows and sliders grow to a fingertip. 16px text keeps iOS from zooming in on a field that is tapped. */
+@media (pointer: coarse) {
+	.check_row,
+	.file_group_title label {
+		min-height: 40px;
+	}
+
+	input[type="range"] {
+		height: 40px;
+	}
+
+	.color_control input[type="text"] {
+		font-size: 16px;
+	}
+}
+
 @media (prefers-reduced-motion: reduce) {
 	.drop_zone {
 		transition: none;
@@ -1364,25 +1380,25 @@ input:disabled {
 
 		<details class="panel" open data-tab="icons">
 			<summary class="panel_title">Icons</summary>
-			<div class="field field_first">
+			<div class="field field_first" data-tab="">
 				<label for="short_name_input">Short name</label>
 				<input type="text" id="short_name_input" placeholder="Same as site name" autocomplete="off">
 				<p class="field_note">Shown under the icon on phone home screens.</p>
 			</div>
 
-			<div class="field">
+			<div class="field" data-tab="files">
 				<label for="folder_input">Folder</label>
 				<input type="text" id="folder_input" value="/images/Favicon" spellcheck="false" autocomplete="off">
 				<p class="field_note">Where the icons live on your site.</p>
 			</div>
 
-			<div class="field">
+			<div class="field" data-tab="files">
 				<label for="file_prefix_input">File name</label>
 				<input type="text" id="file_prefix_input" value="logo" spellcheck="false" autocomplete="off">
 				<p class="field_note" id="file_prefix_note"></p>
 			</div>
 
-			<div class="field">
+			<div class="field" data-tab="files">
 				<label class="check_row">
 					<input type="checkbox" id="ico_at_root_input" checked>
 					Keep the ICO as /favicon.ico
@@ -1859,7 +1875,7 @@ const output_groups = [
 			png_file('icon_192', '_192x192.png', 192, 'favicon', 'Home screen'),
 			png_file('icon_512', '_512x512.png', 512, 'favicon', 'Install prompts and splash screens'),
 			png_file('icon_512_maskable', '_512x512_maskable.png', 512, 'maskable', 'Launchers that crop icons into circles or other shapes'),
-			{ id: 'manifest', type: 'manifest', fixed_name: 'site.webmanifest', note: 'Name, colors and the icon list' }
+			{ id: 'manifest', type: 'manifest', fixed_name: 'site.webmanifest', note: "Name, colors, the icon list and how the app opens" }
 		]
 	},
 	{
@@ -2133,7 +2149,7 @@ function render_icon(width, height, style) {
 	const short_side = Math.min(width, height);
 
 	if (style.background) {
-		trace_rounded_rect(context, width, height, short_side / 2 * style.radius / 100);
+		trace_rounded_rect(context, width, height, short_side * style.radius / 100);
 		context.fillStyle = style.background;
 		context.fill();
 		context.clip();
@@ -2332,38 +2348,63 @@ function get_ink_colors(hex) {
 	return { strong: '#ffffff', soft: 'rgba(255, 255, 255, 0.72)' };
 }
 
-// Shortens a line until it fits with an ellipsis. Also handles single words wider than the line.
+// Shortens a line until it fits with an ellipsis.
 function add_ellipsis(context, line, max_width) {
 	let text = line;
 	while (text.length > 0 && context.measureText(text + '…').width > max_width) {
-		text = text.slice(0, -1);
+		// A whole character, not half of an emoji.
+		text = text.replace(/.$/su, '');
 	}
 	return text.trimEnd() + '…';
 }
 
-// Word wraps text into at most max_lines lines. The last line gets an ellipsis if text is left over.
-function wrap_lines(context, text, max_width, max_lines) {
-	const words = text.split(' ').filter((word) => word !== '');
-	const lines = [];
-	let line = '';
-	for (const word of words) {
-		const candidate = line === '' ? word : line + ' ' + word;
-		if (line !== '' && context.measureText(candidate).width > max_width) {
-			lines.push(line);
-			line = word;
-		} else {
-			line = candidate;
-		}
-	}
-	if (line !== '') {
-		lines.push(line);
-	}
+/*
+	Breaks text into lines the way the browser does.
+	It knows where each language may break, also without spaces, and it breaks a word that is wider than a line anywhere.
+*/
+function break_lines(context, text, max_width) {
+	const box = document.createElement("div");
+	box.style.cssText = "position: fixed; visibility: hidden; overflow-wrap: anywhere; hyphens: none;";
+	box.style.width = max_width + "px";
+	box.style.font = context.font;
+	// Korean breaks at its spaces. Browsers would break inside its words too.
+	if (/\p{Script=Hangul}/u.test(text)) box.style.wordBreak = "keep-all";
+	box.textContent = text;
+	document.body.append(box);
 
-	const kept = lines.slice(0, max_lines).map((kept_line) => {
-		return context.measureText(kept_line).width > max_width ? add_ellipsis(context, kept_line, max_width) : kept_line;
-	});
-	if (lines.length > max_lines && !kept[max_lines - 1].endsWith('…')) {
-		kept[max_lines - 1] = add_ellipsis(context, kept[max_lines - 1] + ' ' + lines[max_lines], max_width);
+	const range = document.createRange();
+	const lines = [];
+	let line_start = 0;
+	let line_top = null;
+	for (let index = 0; index < text.length; index++) {
+		range.setStart(box.firstChild, index);
+		range.setEnd(box.firstChild, index + 1);
+		// Next to a break there can be two, the first at the end of the line before, or none for a space.
+		const rects = range.getClientRects();
+		if (rects.length === 0) continue;
+
+		const top = rects[rects.length - 1].top;
+		if (line_top !== null && top !== line_top) {
+			lines.push(text.slice(line_start, index));
+			line_start = index;
+		}
+		line_top = top;
+	}
+	lines.push(text.slice(line_start));
+
+	box.remove();
+	return lines;
+}
+
+// Wraps text into at most max_lines lines. The last line gets an ellipsis if text is left over.
+function wrap_lines(context, text, max_width, max_lines) {
+	const lines = break_lines(context, text.replace(/ +/g, ' '), max_width);
+	const kept = [];
+	for (let index = 0; index < lines.length && index < max_lines; index++) {
+		const is_cut = index === max_lines - 1 && index < lines.length - 1;
+		// The first line that is left over fills the last one up to the ellipsis.
+		if (is_cut) kept.push(add_ellipsis(context, (lines[index] + lines[index + 1]).trim(), max_width));
+		else kept.push(lines[index].trim());
 	}
 	return kept;
 }
@@ -2562,10 +2603,21 @@ function format_kb(bytes) {
 	return Math.max(1, Math.round(bytes / 1024)) + ' KB';
 }
 
+/*
+	Decodes the escapes of a path, run by run.
+	A % that begins no escape, as in "50%-off", and bytes that are no text stay as they were typed: decodeURIComponent throws an error for a text with either of them.
+*/
+function decode_escapes(text) {
+	return text.replace(/(%[0-9a-f]{2})+/gi, (run) => {
+		try { return decodeURIComponent(run); }
+		catch { return run; }
+	});
+}
+
 // "https://example.com/blog/post" becomes "https://example.com › blog › post", like Google shows it.
 function get_display_url(page_url) {
 	const segments = page_url.url.pathname.split('/').filter((segment) => segment !== '');
-	return [page_url.origin].concat(segments.map((segment) => decodeURIComponent(segment))).join(' › ');
+	return [page_url.origin].concat(segments.map((segment) => decode_escapes(segment))).join(' › ');
 }
 
 function get_preview_values(settings) {
@@ -2919,8 +2971,10 @@ function handle_tab_keys(event) {
 	}
 }
 
-// Editing a sidebar section shows its result: the Icons section opens the Icons view,
-// the Link previews section opens the Link previews view. Source is shared, so it changes nothing.
+/*
+	Editing a sidebar field shows its result: data-tab on the field, or else on its section, names the view to open.
+	Source is shared and has none. An empty one is for a field that no view shows. Neither changes the view.
+*/
 function follow_sidebar_focus(event) {
 	const section = event.target.closest('[data-tab]');
 	if (!section || section.dataset.tab === active_tab) {
@@ -2950,6 +3004,9 @@ function build_manifest(settings) {
 	const manifest = {
 		name: settings.site_name,
 		short_name: settings.short_name,
+		// Without these two, browsers don't offer to install the app.
+		start_url: '/',
+		display: "standalone",
 		icons: icons,
 		theme_color: settings.theme_color,
 		background_color: settings.background_color
@@ -3055,7 +3112,7 @@ function build_svg_favicon(style) {
 	let body = inner_markup;
 
 	if (style.background) {
-		const radius = Number((view_size / 2 * style.radius / 100).toFixed(2));
+		const radius = Number((view_size * style.radius / 100).toFixed(2));
 		body = '<defs><clipPath id="favicon_generator_clip"><rect width="512" height="512" rx="' + radius + '"/></clipPath></defs>'
 			+ '<rect width="512" height="512" rx="' + radius + '" fill="' + style.background + '"/>'
 			+ '<g clip-path="url(#favicon_generator_clip)">' + inner_markup + '</g>';
@@ -3325,10 +3382,13 @@ window.addEventListener('dragleave', (event) => {
 });
 
 window.addEventListener('drop', (event) => {
+	if (!has_files(event)) {
+		return;
+	}
 	event.preventDefault();
 	drag_depth = 0;
 	drop_zone.classList.remove('is_dragging');
-	const file = event.dataTransfer && event.dataTransfer.files[0];
+	const file = event.dataTransfer.files[0];
 	if (!file) {
 		return;
 	}
@@ -3385,6 +3445,7 @@ function connect_color(picker, hex_input, error_element) {
 
 	show_picker_value();
 	picker.addEventListener('input', show_picker_value);
+	window.addEventListener("pageshow", show_picker_value);
 
 	hex_input.addEventListener('input', () => {
 		const hex = normalize_hex(hex_input.value);
@@ -3479,6 +3540,8 @@ copy_button.addEventListener('click', async () => {
 build_ladder();
 build_file_groups();
 render_previews();
+// Going back to the page, Chrome puts old values into its fields after this script, without an input event.
+window.addEventListener("pageshow", schedule_render);
 </script>
 </body>
 </html>
