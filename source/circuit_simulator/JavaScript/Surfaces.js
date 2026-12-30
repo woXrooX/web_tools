@@ -231,12 +231,12 @@ class Surfaces {
 		element.classList.toggle("more_after", whole - before > 1);
 	}
 
-	// The open surfaces in the order of the page, { id, element (its place), footer (whether it is in the footer) }: the menus, then left, right and bottom.
+	// The open surfaces in the order of the page, { id, element (its place), menu, footer (whether it is one, and whether it is in the footer) }: the menus, then left, right and bottom.
 	static listed() {
 		const listed = [];
 		for (const place of this.#order)
 			for (const { id, definition, element } of this.#open)
-				if (definition.place === place && !element.hidden) listed.push({ id: id, element: element, footer: this.#in_footer(place) });
+				if (definition.place === place && !element.hidden) listed.push({ id: id, element: element, menu: this.#menus.has(place), footer: this.#in_footer(place) });
 		return listed;
 	}
 
@@ -255,10 +255,10 @@ class Surfaces {
 		entry.body.focus({ preventScroll: true });
 	}
 
-	// Closes every transient surface (a new circuit opened, say).
-	static close_transient() {
+	// Closes every transient surface (a new circuit opened, say). keep: the id of one that stays, or null.
+	static close_transient(keep = null) {
 		for (const entry of [...this.#open]) {
-			if (!entry.definition.escape) continue;
+			if (!entry.definition.escape || entry.id === keep) continue;
 			this.#remove(entry);
 			this.#give_back(entry);
 		}
@@ -509,7 +509,7 @@ class Surfaces {
 		});
 	}
 
-	// The bubble beside a control: right of the tools, else below a control in the top half of the window or above one in the bottom half.
+	// The bubble beside a control: right of the tools, and of a line of the circuits, whose neighbours are pressed next; else below a control in the top half of the window or above one in the bottom half.
 	static #show_hint(target) {
 		const hint = this.#elements.hint;
 		hint.textContent = target.dataset.hint;
@@ -520,8 +520,9 @@ class Surfaces {
 		const height = window.innerHeight;
 		let x = rect.left + rect.width / 2 - box.width / 2;
 		let y = rect.top + rect.height / 2 < height / 2 ? rect.bottom + 8 : rect.top - box.height - 8;
-		if (target.closest(".side_bar")) {
-			x = rect.right + 8;
+		const line = this.narrow ? null : target.closest(".circuit_line");
+		if (line || target.closest(".side_bar")) {
+			x = (line || target).getBoundingClientRect().right + 8;
 			y = rect.top + rect.height / 2 - box.height / 2;
 		}
 		hint.style.left = Math.max(6, Math.min(width - box.width - 6, x)) + "px";

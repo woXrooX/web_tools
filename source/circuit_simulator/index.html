@@ -28,7 +28,7 @@
 
 	/*
 		Each pane is a card with a gap around it. The header; under it the tools and what opens beside them (left), the boards (main) and what is selected (right); then the footer, a row with the tabs and, under it, the tool that is open.
-		A pane that is not there takes no room: each has the gap to the next as its own margin. --edge is around all of them, --bar how high the footer's row is, and --tool how high what is open under it is, one height for all of it.
+		A pane that is not there takes no room: each has the gap to the next as its own margin. --edge is around all of them, --bar how high the footer's row is, and --tool how high what is open under it is, one height for all of it. --circuits is how wide the menu of the circuits is.
 		--share, how much of the page's height the row and that tool have, is set once a person drags the footer's top edge (Footer.js). The tool keeps 106px at least, and leaves the boards 120px.
 	*/
 	body {
@@ -36,6 +36,7 @@
 		--pane_gap: 8px;
 		--bar: 44px;
 		--usual: clamp(min(240px, 50%), 36%, 420px);
+		--circuits: 360px;
 		--tool: clamp(106px, var(--share, var(--usual)) - 44px, max(106px, 100% - 44px - var(--bar) - 2 * var(--pane_gap) - 120px));
 		position: fixed;
 		inset: 0;
@@ -604,7 +605,7 @@
 
 	#place_top_left {
 		left: var(--edge);
-		width: 300px;
+		width: var(--circuits);
 	}
 
 	#place_top_right {
@@ -1312,6 +1313,42 @@
 		color: var(--ink_soft);
 		font-family: var(--mono);
 		font-size: 11px;
+	}
+
+	/* A circuit's line: its row, then Duplicate and Delete. The pointer on one of these shows whose it is. */
+	.circuit_line {
+		display: flex;
+		gap: 1px;
+	}
+
+	.circuit_line .circuit_row {
+		flex: 1 1 0;
+	}
+
+	.circuit_line:hover .circuit_row:not(.on) {
+		background: var(--raised);
+		color: var(--ink);
+	}
+
+	.panel button.circuit_action {
+		flex: none;
+		width: 36px;
+		height: 36px;
+		color: var(--ink_faint);
+		touch-action: manipulation;
+	}
+
+	.circuit_action .glyph {
+		width: 18px;
+		height: 18px;
+	}
+
+	.panel button.circuit_action:hover {
+		color: var(--ink);
+	}
+
+	.panel button.circuit_action.danger:hover {
+		color: var(--danger);
 	}
 
 	/* ⋯: each action an icon with its name. */
@@ -4386,6 +4423,13 @@
 		margin-bottom: 60px;
 	}
 
+	/* Beside the circuits while they are open: a delete there leaves a message, and the next Delete stays free. */
+	body:not(.narrow) #place_top_left:not([hidden]) ~ .toast {
+		--beside: max(0px, var(--edge) + var(--circuits) + var(--pane_gap) - var(--main_left, 0px));
+		max-width: calc(100% - 16px - var(--beside));
+		margin-left: var(--beside);
+	}
+
 	/* With the boards covered, over the footer's lower edge. */
 	body.footer_maximized .toast {
 		grid-area: 2 / 1 / -1 / -1;
@@ -5481,7 +5525,7 @@
 	<div class="top_end">
 		<div class="pill view_switch" id="view_switch" role="group" aria-label="Views of the circuit"></div>
 		<div class="pill menu_pill">
-			<button type="button" class="icon" id="menu_button" aria-label="Menu" aria-expanded="false" aria-controls="place_top_right" data-hint="Open, save, paste, validate, keys"></button>
+			<button type="button" class="icon" id="menu_button" aria-label="Menu" aria-expanded="false" aria-controls="place_top_right" data-hint="New, open, save, paste, validate, keys"></button>
 		</div>
 	</div>
 </header>
@@ -6667,11 +6711,11 @@
 		JavaScript/Pictures.js: pictures of the two views, PNG, SVG and for paper (roadmap step 9.4): how large one is (make), its two files (png, svg), and the colours for white paper, worked out from the site's tokens and, for a block's border, from what somebody picked (light).
 		JavaScript/Analyzer.js: the logic analyzer (roadmap step 6.8), in the scope's place: a timing diagram with a row for each probed net or bus, the view, picking a signal, cursors that snap to changes, glitches, the measurements, and PNG. What it keeps and measures is Signals.js's.
 		JavaScript/Footer.js: the footer (the owner's layout, 2026-12-28), which is used as a window is: hiding, minimizing and maximizing it, the ways back, and the top edge that drags its height; what of that this browser keeps; the tabs, one for each tool of the circuit, always there, at the end those of what is selected (Explain it, Measure it, Test it), and below 840 px at the start those of what opens left and right; how many problems there are; and the row's keys.
-		JavaScript/Surfaces.js: what opens in which pane (roadmap step 2.7; in panes since 2026-12-28): the places for each window width (left, right and the footer from 840 px, all in the footer below it, compact below 600 px, and the menus over the panes), one surface per place, opening, closing and the focus (which may depend on what opened it), a surface's own width and taller footer (the picker, step 2.8), what lies over the boards (insets), where two boards meet (middle), and the hints of controls whose icon stands alone. Roadmap step 7.3: a surface that is drawn again behind the tab that shows (open's behind). Roadmap step 9.5: the surface that stays, under a transient one, comes back as that closes. Roadmap step 9.7: the open surfaces as F6 goes through them (listed), the keyboard into one (focus), and each surface's name on its region, its tab and its body.
+		JavaScript/Surfaces.js: what opens in which pane (roadmap step 2.7; in panes since 2026-12-28): the places for each window width (left, right and the footer from 840 px, all in the footer below it, compact below 600 px, and the menus over the panes), one surface per place, opening, closing and the focus (which may depend on what opened it), a surface's own width and taller footer (the picker, step 2.8), what lies over the boards (insets), where two boards meet (middle), and the hints of controls whose icon stands alone. Roadmap step 7.3: a surface that is drawn again behind the tab that shows (open's behind). Roadmap step 9.5: the surface that stays, under a transient one, comes back as that closes. Roadmap step 9.7: the open surfaces as F6 goes through them (listed), the keyboard into one (focus), and each surface's name on its region, its tab and its body. 2026-12-29: the circuits, which stay while another circuit opens from them (close_transient).
 		JavaScript/Announcer.js: the page's voice (roadmap step 9.7): the two live regions that nobody sees, how messages wait and follow each other, and where the regions are while a dialog is open.
 		JavaScript/LiveText.js: the texts that run with the circuit (roadmap step 9.7): five times a second, all in one frame, in place, and at once where something else than time changed them.
 		JavaScript/BoardList.js: what a board shows as a list inside its canvas (roadmap step 9.7), for a screen reader on a device without a keyboard: a button for each thing, which does what a tap on it does.
-		JavaScript/Focus.js: where the keyboard's focus is and where it goes (roadmap step 9.7): each board as a stop of Tab, F6 round the parts of the page (the footer's tabs before the tool under them), into a panel and back, the ring, and the switch for the keys that type a character.
+		JavaScript/Focus.js: where the keyboard's focus is and where it goes (roadmap step 9.7): each board as a stop of Tab, F6 round the parts of the page (the footer's tabs before the tool under them), into a panel and back, the ring, and the switch for the keys that type a character. 2026-12-29: a message with a button is one stop back from an open menu too.
 		JavaScript/Views.js: which view shows, the schematic, the breadboard or both side by side from 840 px (roadmap step 5.1), which one is in use for the keys and the controls, each one's free area, and bringing things into view. What they show stays where it is in the window as a pane opens or closes (resize, 2026-12-28), and a circuit keeps where that is (open, store). Roadmap step 6.1: what is inside a block shows on the schematic alone. Roadmap step 9.4: what was fitted is fitted again as a frame changes its size (refit). 2026-12-28: the schematic goes to a place in a moment (fly, step, land), and the circuit keeps one view, however deep one looks (store, kept).
 		JavaScript/Pointers.js: mouse, touch and Pencil on one canvas, for Editor.js and Builder.js: panning, pinching, the wheel, and the rule that once a pen was seen, on either canvas, fingers only navigate. Roadmap step 9.4: in the page that only shows a circuit every press pans but on what is held, a short one is a tap, and in a frame one finger is the page's around it. 2026-12-28: each of them stops a view that is on its way.
 		JavaScript/Editor.js: input, tools, moving (through Wiring.js, also by the arrow keys), wiring by drag, by taps and from the keyboard, dragging segments, the net a touch shows, placing (armed until Escape; from the keyboard on free spots), replacing a part, turning (R, F, Shift + F, through Wiring.turn; while placing, the outline), copy, cut, paste and duplicate (through Clipboard.js), undo (while a wire is drawn, of its last corner), a tap on a caption's value or Enter opening the value editor; dragging a wiper's handle (with select and measure) and the measure tool (M), by tap and from the keyboard (roadmap step 2.6); Space on a surface's button the keyboard reached presses it (roadmap step 2.9); the probe tool (roadmap step 3.1): a tap for a voltage or a current clip, a drag between two points, Alt for power, a tap again to take one off (toggle_probe), the same from the keyboard, and a part's current and power probes going with it. Its tool, selection and undo are both views' (roadmap step 5.1). Roadmap steps 6.1 and 6.3: a block made of the selection (make_block) and gone into by a double tap or Enter (open_block), Escape out of it, undo that goes back to the sheet its edit was made on, a logic input flipped by a tap and a logic button held. Roadmap step 6.9: a part of the library that is placed, in either view, brings its definition (adopt). Roadmap step 7.2: N, one clock, and Shift + N, as many as the settings say. Roadmap step 7.3: undo takes the microcode and the program back too, and where they go. Roadmap step 7.5: U and I, on to the next microstep and the next instruction. Roadmap step 7.6: one goes into a gate as into a block (opens), and what is in there refuses every edit (refused). Roadmap step 9.2: undo takes the script back too. Roadmap step 9.4: what a tap and a held press do in the page that only shows a circuit (#held_at, #operate). Roadmap step 9.5: another circuit in place of the open one as one undo step (put), for the guided labs. Roadmap step 9.7: the keyboard's cursor for every tool but the one that pans, . and , from thing to thing, Enter as each thing's own use, areas, adding, one leg of a wire, and what of it is said; its header has them all. 2026-12-28: a press is about the sheet that it is on, which it takes into use, and so is what the pointer is on (pointed). 2026-12-29: an edit says which sheet it is on, so that it changes that instance alone (remember).
@@ -6726,6 +6770,7 @@
 		A missing stored value means its default, or where it was a part of another value once, as a flip-flop's removal time was of its setup time, that one's (follows, Parts.js); an unreadable or out-of-range one takes its default and gets a note (Circuit.read), which the status pill lists. Old files must keep opening: a change that makes an older reader misread a file bumps Circuit.version and adds its migration.
 		A circuit in the browser and a saved file hold the same document, read by the same Circuit.read. Storage failures are shown in the status pill until storage works again, never swallowed.
 		Opening a file or an example adds a new circuit; it never replaces one, except a pristine circuit (made by New, untouched), which has nothing to lose. Undo history starts fresh on every switch. What builds or reads a circuit other than the open one runs in Blocks.aside: the open one, whose blocks are part types, is drawn at any time meanwhile.
+		The open circuit is deleted from the browser only once another one is open, as a save of it would put it back. Duplicate, Delete and its Undo go one after the other, however fast the presses come, each by what is stored by then (App.js, #in_turn; 2026-12-29).
 		Engine options left at their defaults are not stored, so a change of default reaches old circuits.
 		Library.js has no DOM, like Parts.js and Circuit.js: Tests/load.js loads it with them. Every part type has a category, search words, a one-line summary and its model's source, and Tests/library.js finds each by its name, its value and every search word, so a part that cannot be found fails a test.
 		The picker's search reads values as the value fields read them (Units.read, the RKM code included) and never guesses: a value a part cannot take is refused with the reason, and a word that is no value gets a note saying why. A comma between digits stays in its word, which is refused: never two values.
@@ -7146,12 +7191,13 @@
 		Replace: in the LED example, R1 becomes an inductor on the same wires and the circuit still runs; undo brings R1 back. ? shows the keys and gestures, and Delete or Space there changes nothing on the board.
 		Wires, in the example Junctions and crossings: touch each wire (the pointer, a tap, a hovering Pencil): the rail's net is node 1 at 5.000 V, its three wires and three part ends; the crossing wire has only its own net, at 3.300 V; the only dot is at the T. With the wire tool, by mouse, finger and Pencil: drag (the bend flips as the pointer crosses the start's row or column), tap corners and end on a part's end or a wire (a T gets a dot), a tap on the last corner or Esc stops, Backspace takes back a corner; the same from the keyboard (W, arrows, Enter). Move a part by mouse, finger, Pencil and the arrow keys: only the segments next to it change, and a stub keeps a contact the move broke. Drag a segment sideways: collinear segments merge. Undo after each.
 		Turning, in the LED example, with the mouse, a finger, the Pencil (the action bar's Rotate, Flip ↔, Flip ↕) and the keys (R, F, Shift + F): R1 turns about its middle and its wires go around it to its new ends; F on R1 crosses its wires over, around it; Shift + F on D1 is not made, and a toast names GND2; with GND2 selected too, they flip together. A marquee selection turns as a group. While placing, F flips the outline. Undo after each: one step.
-		Copy and paste: select R1, Ctrl + C, Ctrl + V: R2 lands one step away (or the nearest spot clear of everything), selected; again: R3 steps on. Ctrl + X, then Ctrl + D: one undo each. Paste in a new circuit (the circuits, from the circuit's name) and in another tab (Ctrl + V and Paste in ⋯); Copy (the action bar) and Paste with a finger and the Pencil. Copy text that is no circuit elsewhere, then paste: nothing, and a toast says so.
+		Copy and paste: select R1, Ctrl + C, Ctrl + V: R2 lands one step away (or the nearest spot clear of everything), selected; again: R3 steps on. Ctrl + X, then Ctrl + D: one undo each. Paste in a new circuit (New in ⋯) and in another tab (Ctrl + V and Paste in ⋯); Copy (the action bar) and Paste with a finger and the Pencil. Copy text that is no circuit elsewhere, then paste: nothing, and a toast says so.
 		Errors: remove the ground, leave a capacitor alone on a node, short a source with a switch: the status pill and the tab Problems count each, their list names it, and Show selects what it names.
 		Names and notes, in the example Net names and notes: it opens clean and fits above the scope; tap S1: the LED reads about 20.4 mA, P1 shows MID charge to 2.5 V, and the scope's legend reads P1 · MID and P2 · +5V; touch a +5V wire: all three +5V pieces light. With the mouse, a finger and the Pencil, place two net labels from the library: both named NET1, with open rings and notes until they touch something; rename one in its panel (a blank name is refused). Quick add vdd and label clk. A power symbol on a resistor with no source: the warning names its net, and Show selects it. The note tool (T) with every input: tap, type, tap away; Enter with T from the keyboard; drag a note, nudge it with the arrows, delete it, undo; the simulation runs on through all of it. Copy a label and paste it: it keeps its name and a toast names the net it joined.
 		Values, in the example E-series values, with the mouse, a finger and the Pencil: tap R1's 150 Ω: the value editor opens over it, 150 Ω selected (a hovering pointer or Pencil underlines it first); type 4k7, Enter: 4.7 kΩ, and one undo brings 150 Ω back; ↑ ↑ there: 180 Ω, 220 Ω, the LED dims as it goes; 4,7k is refused with the reason, and a tap elsewhere leaves 150 Ω with a toast. A tap on R1's name selects it; a drag from its value moves it. Enter with R2 selected opens its value; on a pulse source Tab goes through low, high and period. In R3's panel: 330 Ω exactly, E12 with ±10 %, and behind the series' ⓘ what E12 means; − and +, ↑ ↓ in the field (the focus stays), and a drag of the slider, one undo step each. Select R1, R2, R3 and the wire: one section, Mixed; + steps each; 1k sets all three. Series None, then undo: the simulation runs on through both.
 		Reload: the circuit, its switch positions, its flipped parts, its names and notes, its parts' series, and the view come back. Save, then open the .json: it opens as a new circuit named after the saved one, its flipped parts flipped, its names, notes and series kept.
-		Circuits (the circuit's name): New, rename, switch, Duplicate, Delete and Undo, an example; reload after each. The circuits go by name, and so do the examples. A .json dropped on the board opens as a new circuit.
+		Circuits (the circuit's name): rename, switch, an example, and New in ⋯; reload after each. The circuits go by name, and so do the examples. A .json dropped on the board opens as a new circuit.
+		Many circuits (2026-12-29), at 1440 × 900 with the mouse and with the keyboard, and at 390 × 844 with a finger. With ten circuits, Delete at one that is not open, then at three as fast as you can, then at the open one: each line goes at once, the menu stays open, and in place of the open one the one opened last before it opens. Undo in the message brings back the last one, then the one before, until all are there, and the one that was open is open. Duplicate at the open one and at another: each time the copy is open, with its name in the field. Delete at all of them: an empty circuit is there, Delete does nothing to it, and Undo puts the last one in its place. Reload: the menu shows the same. By keys, Enter at a Delete goes on to the next line's, and Shift + F6 to Undo.
 		Storage: a private window or blocked storage shows the warning "Not saved" in the status pill and still works for the page's life; iPad portrait width.
 		Validate (2026-12-29), at the five sizes, with the mouse, a finger and the keyboard, while the example LED and switch runs: the head says which test runs and of how many, a bar goes along on its edge, and each result comes under the last one, while the window, the head and the list keep their places. No line stands for longer than some seconds, with ALU the longest, and there the bar goes on. Stop says after how many tests, and all of them that are done stay; Run again starts anew. ✕ and Escape end the tests too, and the time of the circuit has gone on all the while. At the end every test passed, and About the references comes last. With the network off once the page has loaded: The tests could not run, and why; with it on again, Run again runs them.
 		Worker: Statistics says "a background worker" and Validate says "in a background worker". Opened from a file (Chromium refuses it a worker), the status pill's list says "Runs on this page" and why, Dismiss hides it, and everything still works.
@@ -7940,6 +7986,18 @@
 		Asked for by the owner (2026-12-29): the examples are listed by name, as the circuits above them in the same menu are, and by the same rule (Store.name_order): capitals make no difference, and a number counts as a number, so 74-series comes before 555. Until now they stood in the order in which they were made.
 		Kept: Circuit.examples itself stays in that order, as its first, LED and switch, is the circuit that a new visitor gets and the one that Open the LED example opens.
 		Tried for it (headless Chrome for Testing 159, a finger emulated): each of the 60 rows opens the example that it names, at 1440 × 900 with the mouse and at 390 × 844 with a finger, with no console error.
+		Asked for by the owner (2026-12-29), as deleting many circuits was a hassle: Delete beside each circuit's name in the list, as an icon, not only for the open one, and a menu that stays open; Duplicate beside it; and New in ⋯, beside Open and Save. Until now the three were buttons under the list, for the open circuit alone, and each closed the menu.
+		Decided: Undo brings back the circuit that was deleted last, then the one before, and so on, as long as its message shows. Where each press deletes a circuit, one too many is easily made, and a question before each delete would be the same hassle.
+		Decided: a circuit's line goes as it is pressed, and what is pressed meanwhile waits for its turn. In place of the open circuit another one opens first, which takes a moment where it is large.
+		Decided: a copy opens, as before, and the menu stays, so that its name can be typed at once. A second copy of a circuit is called copy 2, where both had one name before.
+		Decided: once all are deleted there is an empty circuit, as before. Delete does nothing to it, as another one like it would take its place.
+		Decided: the two icons are in the faint grey, as they stand in every line, and have no words beside them. The pointer, the focus from the keyboard and a finger's long press name them. From 840 px the message with Undo stands beside the menu, where it covers none of them.
+		Removed: New, Duplicate and Delete under the list.
+		Limit: ⋯ has one row more, so on a phone of 390 × 844 it scrolls by 2 px, where it just fitted.
+		Measured for it (Node 22.24.0): 844 of 844 tests, one of them new, footer_another_circuit.
+		Measured for it (headless Chrome for Testing 159, the development container): of twelve circuits of 250 kB each, one that is not open is gone from the list 6 to 31 ms after the press and from the browser after 30 to 40 ms. The open one is gone from both after 270 ms at most, as another one opens first.
+		Tried for it (headless Chrome for Testing 159, a finger emulated): the manual test Many circuits at the five sizes, with no console error; 400 presses at random, held against a model of what has to be stored, a part of them on a page slowed down to a third; a store that fails, and one in memory; circuits that the version before keeps in the browser, deleted and brought back here, and read by that one again. Each of 10 faults put into the code on purpose makes one of these fail. axe-core 4.14.1 finds nothing in the two menus but what it found before. A real iPad was not tried.
+		Tried for it (WebKitGTK 2.52.6, which has Safari's engine, with a mouse and keys): the same steps at 1280 × 800 and 820 × 1100, with no console error.
 		Asked for by the owner (2026-12-29), who had tried to edit in the zoomed board: every block on the board is one of its own. One makes a block right first and then copies it. Until now an edit in one changed every instance of its block at once, and Make this one separate was the way out of that.
 		Decided: an edit changes the one block that it is in, at any depth: in X2.X1 it changes the low-pass of X2 and no other. A pasted copy is as its original was when it was copied, and nothing ties the two from then on.
 		Decided: in a file, instances that are exactly the same still share one definition, and an edit gives the one that it is in a definition of its own first (Blocks.own). With one for each instance the reference computer's file would be twice as large, and that of the adders six times. Nobody has to know of it.

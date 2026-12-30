@@ -119,8 +119,8 @@ function tests(lookup) {
 			run: () => {
 				const checks = [];
 				const rules = read_rules();
-				// What may be in the faint grey, as it is no text: icons that stand beside a text, which says what they do.
-				const icons = [".menu_row .glyph", ".panel button.info", ".fold summary .glyph", ".scope_box button.info", ".sweep_facts button.info", ".gate_box button.info"];
+				// What may be in the faint grey, as it is no text: icons that stand beside the text that they are for.
+				const icons = [".menu_row .glyph", ".panel button.info", ".panel button.circuit_action", ".fold summary .glyph", ".scope_box button.info", ".sweep_facts button.info", ".gate_box button.info"];
 				// On white paper it is 5.96 to 1.
 				const paper = ["#paper th"];
 				const known = new Set(words.concat(["accent", "page", "well", "trace"]));

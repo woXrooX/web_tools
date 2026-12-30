@@ -7,7 +7,7 @@
 	run or pause, reset, one clock where the circuit has a clock, the time and the speed, which view shows, and ⋯. Over the boards lies the status pill, while
 	there is something to report. Everything else is a surface (Surfaces.js) that
 	opens from what it belongs to: + or / the parts (left), the selection the selection's panel and the measure tool
-	its readings (right), the circuit's name the circuits and examples, the time the speed and the simulation's settings, ⋯ Open, Save,
+	its readings (right), the circuit's name the circuits and examples, the time the speed and the simulation's settings, ⋯ New, Open, Save,
 	Paste, the import of a SPICE netlist, Share and export, the guided labs and the guided build, Validate, Keys, the format for AI, Clear and the way back to web_tools.
 	The tools of the circuit have a tab each in the footer (Footer.js; open_tool): the scope, which a probe opens too, the sweep, the debugger, the memories, the program,
 	the microcode, the levels, the script, and the errors, warnings and notes, which the status pill opens too. At the end of their row are zoom, Fit, Voltages and Current,
@@ -40,7 +40,7 @@
 
 	Circuits: the browser keeps many (Store.js), one open at a time. An edit saves the open one at once; panning, zooming
 	and typing a name save 300 ms after they stop; switching away, hiding the page or closing it saves at once. The circuit menu (its name, top left) renames, switches,
-	makes new ones, duplicates, deletes (with undo) and opens examples. An opened file or example becomes a new circuit:
+	duplicates and deletes (with undo), for which it stays open, and opens examples; New is in ⋯. An opened file or example becomes a new circuit:
 	nothing open is replaced, except a circuit just made by New and left untouched (pristine), which has nothing to lose.
 	Undo history belongs to the open circuit and starts fresh on every switch.
 	Failures are shown, never swallowed: storage problems stay in the status pill's list until storage works again, and
@@ -223,9 +223,11 @@ class App {
 		keyboard: "keyboard",
 		// Roadmap step 2.7: ⋯ and its actions.
 		more: "more",
+		new_file: "new_file",
 		open_folder: "open_folder",
 		save: "save",
 		paste: "paste",
+		copy: "copy",
 		trash: "trash",
 		home: "home",
 		// Roadmap step 5.1: the views; the breadboard's is a grid of dots, as its holes.
@@ -269,6 +271,10 @@ class App {
 	static #load_notes = [];
 	static #toast_timer = 0;
 	static #toast_action = null;
+	// The circuits that Undo in the message now shown brings back, the one deleted last at the end: { record, open (whether it was the open one) }.
+	static #deleted = [];
+	// Settles when the last of what the circuits menu does to the stored circuits is done (#in_turn).
+	static #turn = Promise.resolve();
 	static #editing_preview = false;
 	static #page_note_dismissed = false;
 	// Why the link in the address did not open, until it is dismissed or another one opens; or null.
@@ -1291,38 +1297,71 @@ class App {
 	}
 
 	static async new_circuit() {
-		const names = await this.#names();
-		if (names === null) return;
+		const records = await this.#circuits();
+		if (!records) return;
+		const names = [];
+		// A pristine circuit is about to be replaced, so its name is free again.
+		for (const { id, name } of records)
+			if (!this.#pristine || id !== this.record.id) names.push(name);
 		if (await this.#add(Store.make(this.#next_name(names), Circuit.empty()), true)) this.#pristine = true;
 	}
 
-	static async duplicate_circuit() {
-		await this.#save();
-		await this.#add(Store.make(this.record.name + " copy", this.#snapshot()), false);
+	// Copies a circuit and opens the copy. The circuits menu stays open, with the copy's name in its field.
+	static duplicate_circuit(id) {
+		return this.#in_turn(async () => {
+			const records = await this.#circuits();
+			if (!records) return;
+			const names = [];
+			let copied = null;
+			for (const record of records) {
+				names.push(record.name);
+				if (record.id === id) copied = record;
+			}
+			if (!copied) return;
+			const name = copied.name + " copy";
+			let free = name;
+			for (let number = 2; names.includes(free); number++) free = name + ' ' + number;
+			await this.#add(Store.make(free, id === this.record.id ? this.#snapshot() : copied.circuit), false, { stay: true });
+		});
 	}
 
-	// Deletes the open circuit at once, then opens the one opened last before it, with Undo in a toast for a few seconds.
-	static async delete_circuit() {
-		await this.#save();
-		this.record.circuit = this.#snapshot();
-		const removed = structuredClone(this.record);
-		try {
-			await Store.remove(removed.id);
-			const rest = await Store.list();
-			let next = rest.reduce((latest, record) => !latest || record.opened > latest.opened ? record : latest, null);
-			if (!next) {
-				next = Store.make(this.#next_name([]), Circuit.empty());
-				await Store.put(next);
+	// Deletes a circuit at once, with Undo in a message for a few seconds. The circuits menu stays open, for the next one. In place of the open circuit the one opened last before it opens, or an empty one when none is left.
+	static delete_circuit(id) {
+		return this.#in_turn(async () => {
+			const records = await this.#circuits();
+			if (!records) return;
+			let removed = null;
+			let next = null;
+			for (const record of records)
+				if (record.id === id) removed = record;
+				else if (!next || record.opened > next.opened) next = record;
+			const open = id === this.record.id;
+			// It is gone already, by a second press or in another tab; or it is the empty one that was made because none was left, and would be again.
+			if (!removed || (open && !next && this.#pristine)) return;
+			try {
+				if (open) {
+					removed.circuit = this.#snapshot();
+					const empty = !next;
+					if (empty) {
+						next = Store.make(this.#next_name([]), Circuit.empty());
+						await Store.put(next);
+					}
+					// First, as a save of the open circuit would put it back into the store.
+					this.#show(next, [], true);
+					// An empty one has nothing to lose: Undo replaces it.
+					this.#pristine = empty;
+				}
+				await Store.remove(id);
 			}
-			this.#show(next);
-			// A circuit made only because none was left has nothing to lose: Undo replaces it.
-			if (!rest.length) this.#pristine = true;
-		}
-		catch (error) {
-			this.#storage_failed("failed", "The circuit could not be deleted from browser storage.", error);
-			return;
-		}
-		this.#toast("Deleted “" + removed.name + "”.", "Undo", () => this.#add(removed, true));
+			catch (error) {
+				this.#storage_failed("failed", "The circuit could not be deleted from browser storage.", error);
+				return;
+			}
+			// Undo goes on to those deleted just before, as long as its message shows: where one press deletes a circuit, one press too many deletes the next.
+			if (this.#toast_action !== this.#undelete) this.#deleted = [];
+			this.#deleted.push({ record: removed, open: open });
+			this.#toast("Deleted “" + removed.name + "”.", "Undo", this.#undelete);
+		});
 	}
 
 	static async switch_to(id) {
@@ -1426,7 +1465,7 @@ class App {
 		const { toast, toast_action } = this.#elements;
 		if (toast.hidden || toast_action.hidden) return false;
 		const focused = toast.contains(document.activeElement);
-		toast.hidden = true;
+		this.#end_toast();
 		if (focused) Focus.board();
 		return focused;
 	}
@@ -1561,8 +1600,8 @@ class App {
 		return { record: record, notes: notes };
 	}
 
-	// Opens a record: reads its document (migrations and repairs), with a fresh undo history and the record's view.
-	static #show(record, notes = []) {
+	// Opens a record: reads its document (migrations and repairs), with a fresh undo history and the record's view. The menus close; with stay, the circuits' stays.
+	static #show(record, notes = [], stay = false) {
 		// While the circuit before is still there, with its blocks (Circuit.read puts the new one's in their place): what closes may read it once more, and nothing typed for it goes into this one.
 		MemoryView.forget();
 		GuideView.forget();
@@ -1589,7 +1628,7 @@ class App {
 		Editor.selection = new Set();
 		Editor.set_tool(Editor.tool, Editor.placing, Editor.placing_values, Editor.placing_name);
 		// Menus and the parts close; the sweep shows when the circuit has one set up, else the scope when it has probes, else its program when it has one, unless its breadboards show, which need the room, else its script; before Fit, which leaves it room.
-		Surfaces.close_transient();
+		Surfaces.close_transient(stay ? "circuits" : null);
 		this.#probe_count = this.project.probes.length;
 		this.#scope_mode = null;
 		clearTimeout(this.#sweep.timer);
@@ -1639,9 +1678,10 @@ class App {
 
 	/*
 		Stores a new record and opens it. With replace_pristine, a pristine open circuit is deleted first, so New, an
-		example or an opened file does not leave an empty, untouched circuit behind. Resolves to true when it worked.
+		example or an opened file does not leave an empty, untouched circuit behind. options: { stay (true: the circuits menu
+		stays open), open (false: it is only stored) }. Resolves to true when it worked.
 	*/
-	static async #add(record, replace_pristine) {
+	static async #add(record, replace_pristine, { stay = false, open = true } = {}) {
 		try {
 			await this.#save();
 			if (replace_pristine && this.#pristine && this.record) await Store.remove(this.record.id);
@@ -1651,22 +1691,42 @@ class App {
 			this.#storage_failed("failed", "The circuit could not be stored in browser storage. Use Save to keep a copy.", error);
 			return false;
 		}
-		this.#show(record);
+		if (open) this.#show(record, [], stay);
 		return true;
 	}
 
-	// The names of every stored circuit, or null when the store cannot be read (the failure is shown).
-	static async #names() {
+	// Every stored circuit, by name, or null when the store cannot be read (the failure is shown).
+	static async #circuits() {
 		try {
 			await this.#save();
-			const names = (await Store.list()).map((record) => record.name);
-			// A pristine circuit is about to be replaced, so its name is free again.
-			return this.#pristine && this.record ? names.filter((name) => name !== this.record.name) : names;
+			return await Store.list();
 		}
 		catch (error) {
 			this.#storage_failed("failed", "Your circuits could not be read from browser storage.", error);
 			return null;
 		}
+	}
+
+	// What the circuits menu does to the stored circuits, each once the one before is done, however fast the presses come. After the last of them its list shows what is stored.
+	static #in_turn(work) {
+		const turn = this.#turn.then(work, work).then(() => turn === this.#turn ? this.#list_circuits() : null);
+		this.#turn = turn;
+		return turn;
+	}
+
+	// Undo in the message of a delete: the circuit deleted last is back, open if it was, and the message goes on to the one before.
+	static #undelete() {
+		return this.#in_turn(async () => {
+			const { record, open } = this.#deleted[this.#deleted.length - 1];
+			const said = [];
+			if (await this.#add(record, open, { stay: true, open: open })) {
+				this.#deleted.pop();
+				said.push("“" + record.name + "” is back.");
+			}
+			const left = this.#deleted[this.#deleted.length - 1];
+			if (left) said.push("“" + left.record.name + "” is still deleted.");
+			this.#toast(said.join(' '), "Undo", left ? this.#undelete : null);
+		});
 	}
 
 	// Circuit 1, Circuit 2, ...: the lowest number not taken.
@@ -1862,9 +1922,13 @@ class App {
 		clearTimeout(this.#toast_timer);
 		Narrator.say(message + (action ? " Shift and F6 goes to its button, " + label + '.' : ''), "toast");
 		if (action && Focus.by_keys()) return;
-		this.#toast_timer = setTimeout(() => {
-			elements.toast.hidden = true;
-		}, action ? 6000 : 3000);
+		this.#toast_timer = setTimeout(() => this.#end_toast(), action ? 6000 : 3000);
+	}
+
+	// The message goes, and with it what its button does.
+	static #end_toast() {
+		this.#elements.toast.hidden = true;
+		this.#toast_action = null;
 	}
 
 	// A toast below 840 px goes above an open menu, which comes from the lower edge; elsewhere its style places it, over the boards (index.html).
@@ -4755,7 +4819,9 @@ class App {
 		elements.toast.addEventListener("focusin", () => clearTimeout(this.#toast_timer));
 		elements.toast_action.addEventListener("click", (event) => {
 			elements.toast.hidden = true;
-			if (event.detail === 0) Focus.board();
+			// Pressed with a key, it gives the focus to the circuits while they are open, else to the board.
+			if (event.detail === 0 && Surfaces.is_open("circuits")) Surfaces.focus("circuits");
+			else if (event.detail === 0) Focus.board();
 			if (this.#toast_action) this.#toast_action();
 		});
 
@@ -5280,12 +5346,11 @@ class App {
 	}
 
 	/*
-		The circuits (roadmap step 1.2), from the circuit's name at the top left: rename the open one, switch to another
-		(by name, with when it last changed), New, Duplicate, Delete (with Undo), and the examples, by name too.
+		The circuits (roadmap step 1.2), from the circuit's name at the top left: rename the open one, the list of all of
+		them (#fill_circuits), and the examples, by name too.
 	*/
 	static #render_circuits(panel) {
 		const rename = this.#make("input", { type: "text", autocomplete: "off", spellcheck: "false", enterkeyhint: "done" }, []);
-		rename.value = this.record ? this.record.name : '';
 		rename.addEventListener("input", () => this.rename(rename.value));
 		rename.addEventListener("keydown", (event) => {
 			if (event.key !== "Enter") return;
@@ -5294,41 +5359,13 @@ class App {
 		});
 		panel.append(this.#make("label", { class: "menu_field" }, [this.#make("span", {}, ["Circuit name"]), rename]));
 		const list = this.#make("div", { class: "circuit_list" }, []);
-		const fill = (records) => {
-			list.replaceChildren();
-			for (const record of records) {
-				const open = record.id === this.record.id;
-				const row = this.#make("button", { type: "button", class: "circuit_row" + (open ? " on" : '') }, [this.#make("span", { class: "label" }, [open ? this.record.name : record.name]), this.#make("span", { class: "time" }, [open ? "open" : this.#relative_time(record.updated)])]);
-				row.addEventListener("click", () => {
-					Surfaces.close("circuits");
-					this.switch_to(record.id);
-				});
-				list.append(row);
-			}
-		};
-		if (this.record) fill([this.record]);
+		// After a delete the next circuit's Delete has the focus: a key held down stops at the first.
+		list.addEventListener("keydown", (event) => {
+			if (event.repeat && event.key === "Enter") event.preventDefault();
+		});
 		panel.append(this.#make("div", { class: "menu_field" }, [this.#make("span", {}, ["Circuits in this browser"]), list]));
-		(async () => {
-			try {
-				await this.#save();
-				const records = await Store.list();
-				if (!list.isConnected) return;
-				fill(records);
-				// The list grew: a toast above this menu's sheet goes higher.
-				this.#place_toast();
-			}
-			catch (error) {
-				this.#storage_failed("failed", "Your circuits could not be read from browser storage.", error);
-			}
-		})();
-		const actions = this.#make("div", { class: "row" }, []);
-		for (const [label, action] of [["New", () => this.new_circuit()], ["Duplicate", () => this.duplicate_circuit()], ["Delete", () => this.delete_circuit()]]) {
-			actions.append(this.#button(label, () => {
-				Surfaces.close("circuits");
-				action();
-			}));
-		}
-		panel.append(actions);
+		if (this.record) this.#fill_circuits(panel, [this.record]);
+		this.#list_circuits();
 		const by_name = Circuit.examples.slice().sort((one, other) => Store.name_order.compare(one.name, other.name));
 		const examples = this.#make("div", { class: "circuit_list" }, []);
 		for (const example of by_name) {
@@ -5342,8 +5379,79 @@ class App {
 		panel.append(this.#make("div", { class: "menu_field" }, [this.#make("span", {}, ["Examples (each opens as a new circuit)"]), examples]));
 	}
 
+	// Brings the circuits menu, while it is open, to what is stored.
+	static async #list_circuits() {
+		const turn = this.#turn;
+		const records = await this.#circuits();
+		const panel = Surfaces.body("circuits");
+		// What was pressed meanwhile brings it there once it is done.
+		if (!records || !panel || turn !== this.#turn) return;
+		this.#fill_circuits(panel, records);
+		// The list has another height: a toast above this menu's sheet goes with it.
+		this.#place_toast();
+	}
+
 	/*
-		⋯ at the top right (roadmap step 2.7): Open, Save, Paste, Import a SPICE netlist (step 9.1), Share and export (step 9.4),
+		Fills the circuits menu's list, a line for each circuit. A line that is there stays, and only says what is new: made again, it would be without its icons for a
+		frame, and without the focus. The name field gets another name only with another circuit, as somebody may be typing in it.
+	*/
+	static #fill_circuits(panel, records) {
+		const field = panel.querySelector("input");
+		if (field.dataset.circuit !== this.record.id) {
+			field.dataset.circuit = this.record.id;
+			field.value = this.record.name;
+		}
+		const list = panel.querySelector(".circuit_list");
+		const focused = list.contains(document.activeElement);
+		const before = new Map();
+		for (const line of list.children) before.set(line.dataset.circuit, line);
+		const lines = [];
+		for (const record of records) {
+			const line = before.get(record.id) || this.#circuit_line(record.id);
+			before.delete(record.id);
+			const open = record.id === this.record.id;
+			const name = open ? this.record.name : record.name;
+			const [row, copy, remove] = line.children;
+			row.classList.toggle("on", open);
+			row.firstChild.textContent = name;
+			row.lastChild.textContent = open ? "open" : this.#relative_time(record.updated);
+			copy.setAttribute("aria-label", "Duplicate “" + name + '”');
+			remove.setAttribute("aria-label", "Delete “" + name + '”');
+			lines.push(line);
+		}
+		for (const line of before.values()) line.remove();
+		for (let index = 0; index < lines.length; index++)
+			if (list.children[index] !== lines[index]) list.insertBefore(lines[index], list.children[index] || null);
+		if (focused && !list.contains(document.activeElement)) panel.focus({ preventScroll: true });
+	}
+
+	// A circuit's line in that list: its name, which opens it, with when it last changed, then Duplicate and Delete.
+	static #circuit_line(id) {
+		const row = this.#make("button", { type: "button", class: "circuit_row" }, [this.#make("span", { class: "label" }, []), this.#make("span", { class: "time" }, [])]);
+		row.addEventListener("click", () => {
+			Surfaces.close("circuits");
+			this.switch_to(id);
+		});
+		const copy = this.#make("button", { type: "button", class: "circuit_action", "data-hint": "Duplicate" }, []);
+		copy.innerHTML = this.#svg("copy");
+		copy.addEventListener("click", () => this.duplicate_circuit(id));
+		const remove = this.#make("button", { type: "button", class: "circuit_action danger", "data-hint": "Delete" }, []);
+		remove.innerHTML = this.#svg("trash");
+		const line = this.#make("div", { class: "circuit_line", "data-circuit": id }, [row, copy, remove]);
+		remove.addEventListener("click", () => {
+			// The line goes at once, and the next press is for the next one: the delete itself takes a moment where another large circuit opens. The only line stays until the empty circuit has one.
+			const next = line.nextElementSibling || line.previousElementSibling;
+			if (next) {
+				if (document.activeElement === remove) next.lastElementChild.focus();
+				line.remove();
+			}
+			this.delete_circuit(id);
+		});
+		return line;
+	}
+
+	/*
+		⋯ at the top right (roadmap step 2.7): New, Open, Save, Paste, Import a SPICE netlist (step 9.1), Share and export (step 9.4),
 		the views at the bottom that are the circuit's own (from step 7.3 on), Script among them (step 9.2), Validate, Keys,
 		Format for AI (step 2.10), Clear (with Undo in a toast) and the way back to web_tools, each an icon with its name. A
 		choice closes it first.
@@ -5363,6 +5471,7 @@ class App {
 			return button;
 		};
 		const rule = () => list.append(this.#make("div", { class: "menu_rule" }, []));
+		row("new_file", "New", () => this.new_circuit());
 		row("open_folder", "Open…", () => this.#elements.file_input.click());
 		row("save", "Save", () => this.save_file(), "Ctrl S");
 		// A browser that can read the system clipboard may find a copy from another tab.

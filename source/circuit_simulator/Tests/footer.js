@@ -1,7 +1,7 @@
 /*
 	circuit_simulator: tests of the footer as a window (Footer.js, with Surfaces.js; the owner's wish, 2026-12-28), run by run.js in Node.
 
-	Both classes run as they stand, on a page that only has what they ask for and lays its panes out as index.html's styles do: what shows after each press, what the page's styles are told, what the browser keeps, and where a drag of the top edge leaves it. Then the page and its styles are read: the row's parts in their order,
+	Both classes run as they stand, on a page that only has what they ask for and lays its panes out as index.html's styles do: what shows after each press, what the page's styles are told, what the browser keeps, where a drag of the top edge leaves it, and what of all that is open closes as another circuit opens. Then the page and its styles are read: the row's parts in their order,
 	and the names that the scripts and the page have in common. How it looks, and that a finger, the Pencil and the keyboard get to it, was tried in browsers (protocol: MANUAL TESTS).
 */
 const file_system = require("node:fs");
@@ -196,7 +196,7 @@ class FakePage {
 		};
 		const [surfaces, footer] = vm.runInNewContext(read("JavaScript", "Surfaces.js") + read("JavaScript", "Footer.js") + "\n[Surfaces, Footer];", globals);
 		[this.surfaces, this.footer] = [surfaces, footer];
-		for (const [id, place, escape] of [["scope", "bottom"], ["sweep", "bottom"], ["debugger", "bottom"], ["memory", "bottom"], ["program", "bottom"], ["microcode", "bottom"], ["levels", "bottom"], ["script", "bottom"], ["status", "bottom"], ["explain", "bottom"], ["picker", "left", true], ["lessons", "left"], ["selection", "right"], ["menu", "top_right", true]])
+		for (const [id, place, escape] of [["scope", "bottom"], ["sweep", "bottom"], ["debugger", "bottom"], ["memory", "bottom"], ["program", "bottom"], ["microcode", "bottom"], ["levels", "bottom"], ["script", "bottom"], ["status", "bottom"], ["explain", "bottom"], ["picker", "left", true], ["lessons", "left"], ["selection", "right"], ["circuits", "top_left", true], ["menu", "top_right", true]])
 			surfaces.define(id, { place: place, label: id, escape: escape, render: () => {} });
 		const { bar, edge, hide, minimize, maximize, tabs, show, left, right, bottom, top_left, top_right, under_run, hint, over, tools, board } = elements;
 		footer.start({ bar: bar, edge: edge, hide: hide, minimize: minimize, maximize: maximize, tabs: tabs, show: show }, () => '', (id) => surfaces.open(id));
@@ -436,6 +436,25 @@ function tests(lookup) {
 					passed = false;
 				} });
 				checks.push(same("Another key goes on to the boards", passed, true));
+				return checks;
+			}
+		},
+		{
+			id: "footer_another_circuit",
+			group: "Footer",
+			title: "What closes as another circuit opens",
+			about: "What is open for a moment: the parts and the menus. Only the circuits stay, where one is deleted or duplicated in them, so that the next one can follow (the owner's wish, 2026-12-29). What is open until somebody closes it stays too.",
+			run: () => {
+				const checks = [];
+				for (const width of [1440, 390])
+					for (const [words, keep, wanted] of [["open then", null, "selection, scope"], ["open then, from the circuits", "circuits", "circuits (menu), selection, scope"]]) {
+						const { surfaces } = new FakePage({ width: width });
+						for (const id of ["scope", "selection", "picker", "circuits"]) surfaces.open(id);
+						surfaces.close_transient(keep);
+						const open = [];
+						for (const { id, menu } of surfaces.listed()) open.push(id + (menu ? " (menu)" : ''));
+						checks.push(same(width + " px: " + words, open.join(", "), wanted));
+					}
 				return checks;
 			}
 		},

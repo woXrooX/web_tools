@@ -3,7 +3,7 @@
 
 	Each board is one stop of Tab, a canvas that takes the keys itself (role application, WAI-ARIA 1.2): the focus takes its view into use, and goes along when another view takes its place. While nothing has the focus the keys work on the view in use too (Editor.js),
 	but a screen reader hands its keys on only from where the focus is.
-	F6 and Shift + F6 go round what is on the page, a stop for each part of it: the boards, the header and the other bars, the open surfaces, the footer's tabs before the tool that is open under them, and a message with a button. That is quicker than Tab, which goes through every control, and it works from a field too.
+	F6 and Shift + F6 go round what is on the page, a stop for each part of it: the boards, the header and the other bars, the open surfaces, the footer's tabs before the tool that is open under them, and a message with a button, which is one stop back from the boards and from an open menu. That is quicker than Tab, which goes through every control, and it works from a field too.
 	Into a panel: E, or Enter on what has nothing else to do (App.enter_panel). Back out of it, and from the footer's row: Escape. A field that is done, with Enter or Escape, gives the focus back to the board when it came from there, so the board's keys work on.
 	A ring shows on a board only when Tab or F6 brought the focus there: after a press nobody needs to be told where it is. The first time, what the boards' keys are is said too (Narrator.js). As the board's description (aria-describedby) Orca 46 would leave it out, as it does for every application.
 
@@ -109,7 +109,9 @@ class Focus {
 		for (const bar of this.#bars) this.#add(stops, bar, bar);
 		// Of what is open in the footer only the one that shows is a stop: the tabs, before it, lead to the others.
 		let under = null;
-		for (const { id, element, footer } of Surfaces.listed()) {
+		for (const { id, element, menu, footer } of Surfaces.listed()) {
+			// From a menu, one stop back is the message, which undoes what was done there.
+			if (menu) this.#add(stops, this.#toast, this.#toast);
 			const stop = { holds: element, go: () => Surfaces.focus(id) };
 			if (!footer) stops.push(stop);
 			else if (Surfaces.shown(id)) under = stop;
