@@ -6,6 +6,7 @@
 	- What people build first: an LED on an output, a push button with and without its pull-up resistor, two outputs on one
 	  wire, a bus line that holds its charge, a supply that comes up slowly.
 	- An output past its datasheet's absolute maximum is said, and is damaged after a while.
+	- No chip is a battery: at any supply, without one, and while an output changes, a chip gives no more power than it takes.
 	- A ring of three inverters loaded as the datasheet loads them has the period its delays add up to.
 	- The points of a run are the same bit for bit however it is cut into commands.
 	- A net with nothing but transistors' gates on it comes to rest where the curve of the output that drives it is flat too.
@@ -24,6 +25,7 @@ function tests(lookup) {
 	const bridges = lookup("Bridges");
 	const blocks = lookup("Blocks");
 	const engine_class = lookup("Engine");
+	const lab_class = lookup("Lab");
 	const models = lookup("Models");
 
 	// A source of a voltage from VCC to ground, away from the rest.
@@ -202,6 +204,188 @@ function tests(lookup) {
 				checks.push(check("Its damage", high.passed.length > 0 && high.passed[0].part === "U1", high.passed.length ? high.passed[0].part : "none", "U1"));
 				const wrong = simulate(board(supply(-5).concat(rest), wires), [], [{ run: 1e-3 }], 1e-5);
 				checks.push(check("The wrong way round, damaged", wrong.passed.length > 0 && wrong.passed[0].part === "U1", wrong.passed.length ? wrong.passed[0].part : "none", "U1"));
+				return checks;
+			}
+		},
+		{
+			id: "bridge_passive",
+			group: "Analog meets digital",
+			title: "A chip of logic gives no more power than it takes",
+			about: "No chip here is a battery. Gates of eight kinds in circuits at random, each pin behind a wire or a resistor of 10 Ω to 1 MΩ on a source of its own from -4 to 8 V, and what supplies them the same way: at 0 V, on nothing but 1 GΩ, too low, or a little the wrong way round. Each comes to rest, gives no more than it takes, and has no pin that is further from 0 V than the sources around it. In the version before none of the eight did: a 74LS00 gave up to 0.37 W, and a rail that nothing else held rose past everything around it, a 74HC00's by up to 7.8 V.",
+			run: () => {
+				const checks = [];
+				for (const [name, level] of [["74LS00"], ["74HC00"], ["74HCT00"], ["logic_nand"], ["DTL NAND gate", "gate"], ["RTL NOR gate", "gate"], ["CMOS NAND gate", "gate"], ["CMOS NAND gate", "switch"]]) {
+					const lab = new lab_class(name);
+					const nets = {};
+					const driven = ["VCC"];
+					for (const [place, pin] of lab_class.describe(name).pins.entries()) {
+						nets[pin] = pin === "GND" ? '0' : pin === "VCC" || pin === "VDD" ? "VCC" : 'N' + place;
+						if (nets[pin] === 'N' + place) driven.push(nets[pin]);
+					}
+					lab.add(name, "U1", nets, {}, level ? { level: level } : {});
+					for (const [place, net] of driven.entries()) lab.add("dc_voltage", 'V' + place, ['S' + place, '0'], { voltage: 0 }).add("resistor", 'R' + place, ['S' + place, net], { resistance: 1 });
+					lab.bind();
+					const { netlist, part_nodes } = circuit.compile(lab.project).whole;
+					const elements = {};
+					for (const element of netlist.elements) elements[element.id] = element;
+					const random = xorshift(20261230);
+					let [solved, least, furthest] = [0, 0, 0];
+					const states = 100;
+					for (let index = 0; index < states; index++) {
+						const rail = [[0, 0.01], [0, 1e9], [4.4 * random(), 0.01], [-0.45 * random(), 0.01]][index % 4];
+						if (index % 4 !== 1 && random() < 0.7) rail[1] = 10 ** (1 + 5 * random());
+						const drives = [rail];
+						while (drives.length < driven.length) drives.push([random() < 0.3 ? 0 : 12 * random() - 4, random() < 0.1 ? 0.01 : 10 ** (1 + 5 * random())]);
+						let [lowest, highest] = [0, 0];
+						for (const [place, [volts, ohms]] of drives.entries()) {
+							elements['V' + place].waveform.value = volts;
+							elements['R' + place].resistance = ohms;
+							[lowest, highest] = [Math.min(lowest, volts), Math.max(highest, volts)];
+						}
+						const engine = new engine_class(structuredClone(netlist));
+						if (!engine.operating_point().ok) continue;
+						solved++;
+						let power = 0;
+						for (const [place, [volts, ohms]] of drives.entries()) {
+							const at = engine.voltage(part_nodes.get('R' + place)[1]);
+							power += at * (volts - at) / ohms;
+							furthest = Math.max(furthest, at - highest, lowest - at);
+						}
+						least = Math.min(least, power);
+					}
+					const label = name + (level ? " at " + level + " level" : '');
+					checks.push(same(label + ": states that come to rest", solved, states));
+					checks.push({ label: label + ": the most power it gives", value: -least, limit: 1e-9, unit: "watt", passed: -least <= 1e-9 });
+					checks.push({ label: label + ": the furthest that a pin is beyond the sources", value: furthest, limit: 1e-3, unit: "volt", passed: furthest <= 1e-3 });
+				}
+				return checks;
+			}
+		},
+		{
+			id: "bridge_dead_rail",
+			group: "Analog meets digital",
+			title: "On a dead rail chips of logic give nothing, and what they say is not known",
+			about: "The example of 74-series chips without its power supply: nothing on its breadboard has a voltage. In the version before the LEDs had current, and U1 gave 56 mA. A chip that is on reads X from one that is off, with nothing on the wire between them, with 10 kΩ to ground and with 10 kΩ to 5 V. An input of a 74LS04 held at 0 V gives 0.63 mA by its curve, and no more than its supply gives through 1.75 kΩ; from the least supply of a family on, each input has its curve alone. A supply that comes up and goes down again while others hold the inputs and the outputs gets no current from a chip while it is below the chip's range. And of two chips on a rail that nothing else is on, one output is held at 3 V: the rail stays below that.",
+			run: () => {
+				const checks = [];
+				// A chip on a rail, with some of its pins on nets, by their names, and nothing on the others.
+				const put = (lab, name, id, rail, wired, level = null) => {
+					const nets = {};
+					for (const [place, pin] of lab_class.describe(name).pins.entries()) nets[pin] = wired[pin] || (pin === "GND" ? '0' : pin === "VCC" || pin === "VDD" ? rail : id + place);
+					lab.add(name, id, nets, {}, level ? { level: level } : {});
+				};
+
+				const { document } = example("chips");
+				for (const [index, { id }] of document.parts.entries())
+					if (id === "PS1") document.parts.splice(index, 1);
+				const { whole } = circuit.compile(document);
+				const board_engine = new engine_class(whole.netlist);
+				const started = board_engine.operating_point();
+				let most = 0;
+				for (const nodes of whole.part_nodes.values())
+					for (const node of nodes)
+						if (node > 0) most = Math.max(most, Math.abs(board_engine.voltage(node)));
+				checks.push(check("The example without its supply", started.ok, started.ok ? "solved" : started.message, "solved"), same("What of it is left out", whole.left_out.size, 0));
+				checks.push({ label: "Its highest voltage", value: most, limit: 1e-6, unit: "volt", passed: most <= 1e-6 });
+
+				const seen = [];
+				for (const dead of ["74HC04", "74HCT04", "74LS04"])
+					for (const live of ["74HC04", "74HCT04", "74LS04"])
+						for (const load of [null, '0', "VCC"]) {
+							const lab = new lab_class("Off and on");
+							lab.add("dc_voltage", "V1", ["VCC", '0'], { voltage: 5 }).add("resistor", "R1", ["OFF", '0'], { resistance: 1000 });
+							put(lab, dead, "U1", "OFF", { "1A": '0', "1Y": "BETWEEN" });
+							put(lab, live, "U2", "VCC", { "1A": "BETWEEN", "1Y": "OUT" });
+							if (load) lab.add("resistor", "R2", ["BETWEEN", load], { resistance: 1e4 });
+							else lab.add("capacitor", "C1", ["BETWEEN", '0'], { capacitance: 1e-11 });
+							seen.push(lab.operating_point().bits("OUT"));
+						}
+				checks.push(same("What a chip that is on gives behind one that is off, 27 times", seen.join(''), 'X'.repeat(27)));
+
+				let away = 0;
+				for (const volts of [0, 0.2, 0.5, 1, 1.2, 2, 3, 4.5, 5.25]) {
+					const lab = new lab_class("Held at 0 V");
+					lab.add("dc_voltage", "V1", ["VCC", '0'], { voltage: volts }).add("dc_voltage", "V2", ["IN", '0'], { voltage: 0 });
+					put(lab, "74LS04", "U1", "VCC", { "1A": "IN" });
+					const run = lab.operating_point();
+					for (const current of [run.value("I(V2)"), -run.value("I(U1, 1A)")]) away = Math.max(away, Math.abs(current - Math.min(volts, 1.1) / 1750));
+				}
+				checks.push(near("What a 74LS04's input at 0 V gives and says, at supplies from 0 to 5.25 V, off 1.75 kΩ and its curve", away, 0, 1e-9, "ampere"));
+				// One whose first line says nothing of it: of its points below 4.5 V, the one at 3 V needs the most.
+				checks.push(near("The way out of a curve with -0.1 mA at 2 V, -0.2 mA at 3 V and -0.1 mA at 5 V, for a supply of 4.5 V", bridges.way_out({ volts: [0, 2, 3, 5], currents: [1e-4, -1e-4, -2e-4, -1e-4] }, 4.5), 2e-4 / 1.5, 1e-12, "siemens"));
+				for (const [name, input, level] of [["74LS04", "1A", null], ["DTL NAND gate", 'A', "gate"], ["RTL NOR gate", 'A', "gate"]]) {
+					const lab = new lab_class("The least supply");
+					lab.add("dc_voltage", "V1", ["VCC", '0'], { voltage: 0 }).add("dc_voltage", "V2", ["IN", '0'], { voltage: 0 });
+					put(lab, name, "U1", "VCC", { [input]: "IN" }, level);
+					lab.bind();
+					const { netlist } = circuit.compile(lab.project).whole;
+					const elements = {};
+					for (const element of netlist.elements) elements[element.id] = element;
+					const { curve, levels } = elements["U1." + input];
+					elements.V1.waveform.value = levels.range[0];
+					let off = 0;
+					for (const volts of [-2, -0.5].concat(curve.volts)) {
+						elements.V2.waveform.value = volts;
+						const engine = new engine_class(structuredClone(netlist));
+						engine.operating_point();
+						off = Math.max(off, Math.abs(engine.measure("V2").current + bridges.along(curve, volts).current));
+					}
+					checks.push(near("The input of a " + name + " at " + levels.range[0] + " V, off its curve", off, 0, 1e-10, "ampere"));
+				}
+
+				for (const [name, input, output, least, level] of [["74LS04", "1A", "1Y", 4.75, null], ["74HC04", "1A", "1Y", 2, null], ["DTL NAND gate", 'A', 'Y', 4.5, "gate"]]) {
+					const lab = new lab_class("Up and down");
+					lab.add("pulse_voltage", "V1", ["VCC", '0'], { low: 0, high: 5, delay: 0, rise: 1e-3, fall: 1e-3, width: 1e-3, period: 1 }).add("dc_voltage", "V2", ["OTHER", '0'], { voltage: 5 });
+					lab.add("pulse_voltage", "V3", ["DRIVE", '0'], { low: 0, high: 3, delay: 0, rise: 1e-6, fall: 1e-6, width: 49e-6, period: 1e-4 }).add("resistor", "R1", ["DRIVE", "IN"], { resistance: 1000 }).add("resistor", "R2", ["OTHER", "OUT"], { resistance: 1000 });
+					put(lab, name, "U1", "VCC", { [input]: "IN", [output]: "OUT" }, level);
+					const run = lab.start({ watch: ["I(V1)", "VCC"], step: 1e-5 });
+					run.advance(3.2e-3);
+					let taken = 0;
+					// On its way down an output has its value for a delay more.
+					for (const [index, volts] of run.curve("VCC").y.entries())
+						if (volts < least - 0.01) taken = Math.max(taken, run.curve("I(V1)").y[index]);
+					checks.push(near("The most that the supply of a " + name + " takes back while it comes and goes, below " + least + " V", taken, 0, 1e-9, "ampere"));
+				}
+
+				for (const name of ["74HC04", "74LS04"]) {
+					const lab = new lab_class("Alone");
+					put(lab, name, "U1", "RAIL", { "1Y": "OUT" });
+					put(lab, name, "U2", "RAIL", {});
+					lab.add("dc_voltage", "V1", ["OTHER", '0'], { voltage: 3 }).add("resistor", "R1", ["OTHER", "OUT"], { resistance: 1000 });
+					const rail = lab.operating_point().value("U1.VCC");
+					checks.push(check("The rail of two " + name + "s, one output at 3 V", rail >= 0 && rail <= 3, rail.toFixed(3) + " V", "0 to 3 V"));
+				}
+				return checks;
+			}
+		},
+		{
+			id: "bridge_edges",
+			group: "Analog meets digital",
+			title: "While an output changes it gives no more power than it takes",
+			about: "An inverter whose supply comes over 650 Ω, without a capacitor, and whose output something else holds over 100 Ω, in the middle or at ground. While the output goes up, what flows into it goes to ground, and while it goes down, what comes out of it comes from its supply. In the version before it was the other way round for those nanoseconds: the supply's net rose to 16.9 V.",
+			run: () => {
+				const checks = [];
+				for (const [name, input, output] of [["logic_not", 'A', 'Y'], ["74HC04", "1A", "1Y"], ["74HCT04", "1A", "1Y"]])
+					for (const held of [2.5, 0]) {
+						const lab = new lab_class("Edges");
+						lab.add("dc_voltage", "V1", ["PLUS", '0'], { voltage: 5 }).add("resistor", "R1", ["PLUS", "VCC"], { resistance: 650 });
+						lab.add("dc_voltage", "V2", ["HELD", '0'], { voltage: held }).add("resistor", "R2", ["HELD", "OUT"], { resistance: 100 });
+						lab.add("pulse_voltage", "V3", ["IN", '0'], { low: 0, high: 5, delay: 1e-7, rise: 6e-9, fall: 6e-9, width: 4.94e-7, period: 1e-6 });
+						const nets = {};
+						for (const [place, pin] of lab_class.describe(name).pins.entries()) nets[pin] = pin === "VCC" ? "VCC" : pin === input ? "IN" : pin === output ? "OUT" : pin === "GND" || pin.endsWith('A') ? '0' : 'N' + place;
+						lab.add(name, "U1", nets);
+						const run = lab.start({ watch: ["VCC", "OUT"], step: 1e-9 });
+						run.advance(2.2e-6);
+						let [highest, least] = [0, Infinity];
+						const outputs = run.curve("OUT").y;
+						for (const [index, supply] of run.curve("VCC").y.entries()) {
+							highest = Math.max(highest, supply);
+							least = Math.min(least, supply * (5 - supply) / 650 + outputs[index] * (held - outputs[index]) / 100);
+						}
+						const label = name + ", its output held at " + held + " V: ";
+						checks.push({ label: label + "the highest voltage of its supply's net", value: highest, limit: 5, unit: "volt", passed: highest <= 5 });
+						checks.push({ label: label + "the most power it gives", value: Math.max(0, -least), limit: 1e-9, unit: "watt", passed: least >= -1e-9 });
+					}
 				return checks;
 			}
 		},
@@ -430,6 +614,17 @@ function tests(lookup) {
 			}
 		}
 	];
+}
+
+// Marsaglia's xorshift32: a seeded generator of numbers in [0, 1), so a run repeats exactly.
+function xorshift(seed) {
+	let state = seed;
+	return () => {
+		state ^= state << 13;
+		state ^= state >>> 17;
+		state ^= state << 5;
+		return (state >>> 0) / 4294967296;
+	};
 }
 
 module.exports = { tests: tests };

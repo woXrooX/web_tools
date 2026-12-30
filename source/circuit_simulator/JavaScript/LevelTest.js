@@ -363,7 +363,7 @@ class LevelTest {
 					const volts = engine.voltage(node);
 					let value = open && volts > open[0] && volts < open[1] ? 'Z' : volts <= low ? '0' : volts >= high ? '1' : '-';
 					for (const output of bridges[index])
-						if (output.leaves_unknown(engine, Logic.unknown)) value = 'X';
+						if (output.leaves_unknown(engine, Logic.unknown, supply)) value = 'X';
 					values.push(value);
 				}
 				return values;

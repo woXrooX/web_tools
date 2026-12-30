@@ -16,7 +16,7 @@
 	end, and what is left for each pin, a delay on its way into the table; where the ways to 1 and to 0 differ by different amounts, two tables, one for each, are joined by an AND or an OR.
 	The first letters of a supply's times (tPZH, tPLZ …) are the enable's, one path for a 1 and one for a 0 where they differ.
 
-	Bridges. An input is its capacitance, its current and an adc_bridge that switches at the voltage from which a datasheet's delay counts, the middle of the supply or the family's own: the band
+	Bridges. An input is its capacitance, its current, which too low a supply holds back as here, and an adc_bridge that switches at the voltage from which a datasheet's delay counts, the middle of the supply or the family's own: the band
 	between the guaranteed levels, where an input here reads unknown, is left out. An output is what LogicOutput solves: a ramp from a dac_bridge behind the output's resistance, or its two curves,
 	and a second bridge that says which of the two carries the current: the one from the supply or the one to ground.
 	The thresholds, resistances, ramps and delays are those at the voltage of its supply at the operating point: they do not follow a supply that changes.
@@ -115,7 +115,9 @@ class DigitalNetlist {
 		netlist.line(netlist.name('R', id, "down"), pin, ground, Netlist.number(2 / gmin));
 		if (curve) {
 			const current = this.#along(curve, netlist.between(pin, ground));
-			this.#current(id, "low", supply, pin, "max(-(" + current + "), 0)");
+			// Too low a supply gives less than the curve has (LogicInput).
+			const through = Netlist.number(Bridges.way_out(curve, levels.range[0])) + '*' + netlist.between(supply, pin);
+			this.#current(id, "low", supply, pin, "min(max(-(" + current + "), 0), max(" + through + ", 0))");
 			this.#current(id, "high", pin, ground, "max(" + current + ", 0)");
 		}
 		const middle = levels.middle ? Bridges.between(levels.points, levels.middle, voltage) : voltage / 2;

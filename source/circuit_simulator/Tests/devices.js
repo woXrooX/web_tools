@@ -9,6 +9,8 @@
 	words when it names what is not there. Files: an expression saved and read back as it is, and one that cannot be
 	read replaced by the default with a note. Ratings: each absolute maximum named when it is passed, and only then.
 	What is a value while it runs, and what is structure. The examples do what their words say.
+	Chips and their supply: none gives more power than it takes, whatever is at its pins; on a dead rail nothing has a voltage, and with its supply each starts; the TLC555's output and supply current against its datasheet's typical
+	values; and the LM741 from 4 V of supply on against National's file.
 	The physics of the same devices, against closed forms and ngspice, is in the validation tests (Validation.js).
 	Each test returns checks in the validation tests' shape, { label, value, limit, unit, passed }.
 */
@@ -22,6 +24,8 @@ function tests(lookup) {
 	const engine_class = lookup("Engine");
 	const simulation_class = lookup("Simulation");
 	const topology = lookup("Topology");
+	const spice = lookup("Spice");
+	const lab_class = lookup("Lab");
 	const check = (label, passed, value, limit) => ({ label: label, value: value, limit: limit, unit: "none", passed: passed });
 	const same = (label, value, expected) => check(label, value === expected, String(value), String(expected));
 	const near = (label, value, expected, allowed, unit) => {
@@ -77,6 +81,8 @@ function tests(lookup) {
 		A netlist with a part of a type alone, each pin fed from its own voltage through its own 1 kΩ and a 0 V source
 		that measures the current into it. An op-amp's output and a voltage output need the resistance; an op-amp's inputs
 		are both fed from one voltage, as feedback would hold them. The ideal op-amp is fed back from its output instead.
+		Solved to a RELTOL of 1e-6: at the default of 1e-3 the currents inside a 7805 may miss each other by 12 µA, and
+		with them those at its pins.
 	*/
 	const drives = {
 		npn_2n3904: [2, 5, 0], npn_2n2222a: [2, 5, 0], pnp_2n3906: [-2, -5, 0],
@@ -108,7 +114,7 @@ function tests(lookup) {
 		if (type === "opamp_ideal") elements.push({ id: "feedback", kind: "resistor", nodes: [3 + 3 * 2, 3 + 3 * 1], resistance: 1000 });
 		const own = definition.elements(part, pins);
 		const netlist = lookup("Spice").numbered(3 * count + 1, elements.concat(own));
-		const engine = new engine_class(Object.assign({ temperature: lookup("Physics").spice_temperature }, netlist));
+		const engine = new engine_class(Object.assign({ temperature: lookup("Physics").spice_temperature }, netlist), { reltol: 1e-6 });
 		const operating = engine.operating_point();
 		const volts = [];
 		for (const pin of pins) volts.push(engine.voltage(pin));
@@ -116,6 +122,25 @@ function tests(lookup) {
 		for (const element of own) present.add(element.id);
 		const reading = operating.ok ? parts.reading(part, { measure: (id) => present.has(id) ? engine.measure(id) : null }, own, volts) : null;
 		return { part: part, operating: operating, engine: engine, own: own, reading: reading, count: count, volts: volts };
+	};
+
+	// A direct voltage from a node to ground, and a resistor, as elements.
+	const source = (id, node, value) => ({ id: id, kind: "source", type: "voltage", nodes: [node, 0], waveform: { shape: "dc", value: value } });
+	const resistor = (id, a, b, resistance) => ({ id: id, kind: "resistor", nodes: [a, b], resistance: resistance });
+	// Elements and a chip's, nodes those at its pins, as an engine at 25 °C; count: how many nodes the elements have.
+	const engine_of = (count, elements, options) => new engine_class(Object.assign({ temperature: 298.15 }, spice.numbered(count, elements)), options);
+
+	/*
+		The TLC555 at supply volts, set by its trigger or reset by its threshold, and then left alone: { output, supply }, its output's voltage and what the chip takes from its supply. amperes: what its output gives while it is high, or takes while it is low.
+	*/
+	const timer_at = (supply, high, amperes) => {
+		const trigger = { id: "V2", kind: "source", type: "voltage", nodes: [2, 0], waveform: { shape: "pulse", v1: supply, v2: high ? 0 : supply, delay: 1e-6, rise: 1e-8, fall: 1e-8, width: 1, period: 2 } };
+		const load = { id: "I1", kind: "source", type: "current", nodes: high ? [4, 0] : [0, 4], waveform: { shape: "dc", value: amperes } };
+		const engine = engine_of(7, [source("V1", 1, supply), trigger, source("V3", 3, high ? 0 : supply), load, ...spice.part(models.chips.TLC555, "U1", [0, 2, 4, 1, 5, 3, 6, 1]).elements]);
+		engine.operating_point();
+		engine.start_transient(1e-6);
+		engine.advance(20e-6);
+		return { output: engine.voltage(4), supply: -engine.measure("V1").current };
 	};
 
 	// What a document's behavioral source B1 is told is wrong with an expression, or "none".
@@ -407,6 +432,209 @@ function tests(lookup) {
 			}
 		},
 		{
+			id: "devices_passive",
+			group: "Devices",
+			title: "A chip gives no more power than it takes",
+			about: "No chip here is a battery. Each of the five stands in circuits at random, each pin behind a wire or a resistor of 10 Ω to 1 MΩ on a source of its own: without a supply, with too low a one, with a good one, and with any, the wrong way round too. At rest, what flows through its pins brings at least as much power as it takes away, and no pin has a higher or a lower voltage than all of these sources, but for what an input's own current makes across 1 MΩ. In the version before, sources inside the TLC555 and the LM741 gave up to 26 mW there, a 7805 with something else at its output had 92 V more at its dead input than there was around it, and 17 of its 100 circuits had no answer, most of them with its ground pin on a resistor.",
+			run: () => {
+				const checks = [];
+				// The LM741's first state, which random ones seldom meet: no supply, and its output pulled below ground, so that its supply pins are the wrong way round.
+				const pulled = [[0, 81e3], [0, 120e3], [0, 1700], [0, 55], [-2.77, 490]];
+				for (const type of ["timer_tlc555", "opamp_lm741", "regulator_7805", "driver_l293d", "driver_uln2003a"]) {
+					const { supply_pins, pins, label } = parts.types[type];
+					const part = parts.create(type, 0, 0, []);
+					const random = xorshift(20261230);
+					let [solved_ones, least, where] = [0, 0, "none"];
+					let [furthest, at_pin] = [0, "none"];
+					const states = 100;
+					for (let index = 0; index < states; index++) {
+						const mode = ["no supply", "a low supply", "a good supply", "any supply"][index % 4];
+						const high = mode === "no supply" ? 0 : mode === "a low supply" ? 4 * random() : mode === "a good supply" ? 6 + 9 * random() : 20 * random() - 5;
+						const elements = [];
+						const drives = [];
+						for (const place of pins.keys()) {
+							const is_supply = supply_pins.power.includes(place);
+							const is_ground = supply_pins.ground.includes(place);
+							let volts = random() < 0.3 ? 0 : 20 * random() - 5;
+							let ohms = random() < 0.1 ? 0.01 : 10 ** (1 + 5 * random());
+							// The two rails of an op-amp are both its supply: the second one is the lower.
+							if (is_ground || is_supply && place !== supply_pins.power[0] && type === "opamp_lm741") volts = 0;
+							else if (is_supply) volts = high;
+							if ((is_supply || is_ground) && mode === "a good supply") ohms = 0.01;
+							if (type === "opamp_lm741" && index === 0) [volts, ohms] = pulled[place];
+							drives.push([volts, ohms]);
+							elements.push(source("V" + place, 1 + 2 * place, volts), resistor('R' + place, 1 + 2 * place, 2 + 2 * place, ohms));
+						}
+						const nodes = [];
+						for (const place of pins.keys()) nodes.push(2 + 2 * place);
+						const engine = engine_of(1 + 2 * pins.length, elements.concat(parts.types[type].elements(part, nodes)));
+						if (!engine.operating_point().ok) continue;
+						solved_ones++;
+						let power = 0;
+						let [lowest, highest] = [0, 0];
+						for (const [volts] of drives) [lowest, highest] = [Math.min(lowest, volts), Math.max(highest, volts)];
+						for (const [place, [volts, ohms]] of drives.entries()) {
+							const at = engine.voltage(nodes[place]);
+							power += at * (volts - at) / ohms;
+							const beyond = Math.max(at - highest, lowest - at);
+							if (beyond > furthest) [furthest, at_pin] = [beyond, pins[place] + " in state " + index + ", " + mode];
+						}
+						if (power < least) [least, where] = [power, index + ", " + mode];
+					}
+					checks.push(check(label + ": states that solve", solved_ones === states, solved_ones + " of " + states, "all"), { label: label + ": the most power it gives" + (least < -1e-9 ? ", state " + where : ''), value: -least, limit: 1e-9, unit: "watt", passed: least >= -1e-9 });
+					checks.push({ label: label + ": the furthest a pin is beyond them" + (furthest > 0.1 ? ", " + at_pin : ''), value: furthest, limit: 0.1, unit: "volt", passed: furthest <= 0.1 });
+				}
+				return checks;
+			}
+		},
+		{
+			id: "devices_dead_rail",
+			group: "Devices",
+			title: "On a dead rail nothing has a voltage, and with its supply a chip starts",
+			about: "The boards on which it showed: behind an open power switch a timer, with a pull-up resistor and a button on its rail, and an LED; and an LM741 with both of its rails switched, that follows half of its supply. Nothing there has a voltage. In the version before, the timer held its rail at 0.39 V and the op-amp one of its own at 1.2 V. Then the switches close: the timer blinks at its period, until its switch opens again and its panel has none, and the op-amp follows to 1 mV. A dead LM741 has a state whatever its output is pulled to. And a 7805 with its input off, whose output another supply feeds: some of that comes back through it to its input, as through a real one, but no higher than 5 V, where it was 22 V.",
+			run: () => {
+				const checks = [];
+				const boards = {
+					"The timer": (lab) => {
+						lab.add("resistor", "R1", ["RAIL", "DISCH"], { resistance: "1k" }).add("resistor", "R2", ["DISCH", "TIMING"], { resistance: "10k" }).add("capacitor", "C1", ["TIMING", '0'], { capacitance: "100n" });
+						lab.add("timer_tlc555", "U1", { Ground: '0', Trigger: "TIMING", Output: "OUT", Reset: "RAIL", Threshold: "TIMING", Discharge: "DISCH", Supply: "RAIL" });
+						lab.add("resistor", "R3", ["RAIL", "PULLED"], { resistance: "10k" }).add("push_button", "S2", ["PULLED", '0']).add("resistor", "R4", ["OUT", "LED"], { resistance: "1k" }).add("led_red", "D1", ["LED", '0']);
+					},
+					"The LM741": (lab) => {
+						lab.add("dc_voltage", "V2", ['0', "MINUS"], { voltage: 12 }).add("toggle", "S3", ["MINUS", "LOW"], { closed: false });
+						lab.add("resistor", "R1", ["RAIL", "IN"], { resistance: "10k" }).add("resistor", "R2", ["IN", '0'], { resistance: "10k" }).add("resistor", "R3", ["RAIL", "PULLED"], { resistance: "10k" }).add("push_button", "S2", ["PULLED", "LOW"]);
+						lab.add("opamp_lm741", "U1", { [parts.types.opamp_lm741.pins[0]]: "IN", [parts.types.opamp_lm741.pins[1]]: "OUT", [parts.types.opamp_lm741.pins[2]]: "RAIL", [parts.types.opamp_lm741.pins[3]]: "LOW", Output: "OUT" }).add("resistor", "R4", ["OUT", '0'], { resistance: "10k" });
+					}
+				};
+				for (const [name, build] of Object.entries(boards)) {
+					const lab = new lab_class("Dead rail");
+					lab.add("dc_voltage", "V1", ["PLUS", '0'], { voltage: 12 }).add("toggle", "S1", ["PLUS", "RAIL"], { closed: false });
+					build(lab);
+					lab.bind();
+					const { whole } = circuit.compile(lab.project);
+					const engine = new engine_class(whole.netlist);
+					const started = engine.operating_point();
+					const net = (id, place) => engine.voltage(whole.part_nodes.get(id)[place]);
+					let most = 0;
+					for (const [id, nodes] of whole.part_nodes)
+						if (!["V1", "V2", "S1", "S3"].includes(id))
+							for (const node of nodes) most = Math.max(most, Math.abs(engine.voltage(node)));
+					checks.push(same(name + ": what is left out", whole.left_out.size, 0), check(name + ": solved", started.ok, started.ok ? "yes" : started.message, "yes"), { label: name + ": the highest voltage on its board", value: most, limit: 1e-6, unit: "volt", passed: most <= 1e-6 });
+					engine.start_transient(2e-6);
+					engine.advance(1e-4);
+					engine.set_switch("S1", true);
+					if (whole.part_nodes.has("S3")) engine.set_switch("S3", true);
+					const edges = [];
+					let high = false;
+					engine.on_sample = () => {
+						const now = net("R4", 0) > 6;
+						if (now && !high) edges.push(engine.now);
+						high = now;
+					};
+					engine.advance(1e-2);
+					if (name !== "The timer") {
+						checks.push(near("The op-amp's output", net("R4", 0), 6, 1e-3, "volt"));
+						continue;
+					}
+					const period = Math.LN2 * 21e3 * 100e-9;
+					checks.push(near("The timer's period, over " + (edges.length - 2), (edges[edges.length - 1] - edges[1]) / (edges.length - 2), period, 0.01 * period, "second"), near("The last one, by its panel", engine.measure("U1.TIME").voltage, period, 0.01 * period, "second"));
+					engine.set_switch("S1", false);
+					engine.advance(0.05);
+					checks.push(near("Its panel's once the switch is open again: none", engine.measure("U1.TIME").voltage, 0, 0, "second"));
+				}
+				// Dead LM741s, each pin at a voltage behind a resistor, and at the output 21 voltages one after the other. Most found no start with a second stage that keeps its whole gain while its bias fades: microvolts of supply swing it from limit to limit.
+				for (const [others, from, to, ohms] of [
+					[[[0, 20], [0.62, 780], [0, 260e3], [0, 910]], 2.19, 2.23, 21e3],
+					[[[2.62, 984], [0, 0.018], [0, 53.8e3], [0, 22.4]], -4, -3.6, 605],
+					[[[1.21, 15.3], [-4.44, 19], [0, 2220], [0, 176]], -2.4, -2, 3.95]
+				]) {
+					let started = 0;
+					for (let index = 0; index <= 20; index++) {
+						const elements = [];
+						const nodes = [];
+						for (const [place, [volts, resistance]] of others.concat([[from + (to - from) * index / 20, ohms]]).entries()) {
+							nodes.push(2 + 2 * place);
+							elements.push(source("V" + place, 1 + 2 * place, volts), resistor('R' + place, 1 + 2 * place, 2 + 2 * place, resistance));
+						}
+						if (engine_of(11, elements.concat(spice.part(models.opamps.LM741, "U1", nodes).elements)).operating_point().ok) started++;
+					}
+					checks.push(same("Dead LM741s that start, " + from + " V to " + to + " V over " + ohms + " Ω at the output", started, 21));
+				}
+				// The last four are where no start was found with a driver that takes current back out of the output and sends it to ground: then the output falls, and with it the input, just where the reference turns on.
+				for (const [load, volts, ohms, least, most] of [["1M", 5, 0.001, 3.5, 5.001], ["10k", 5, 0.001, 3.5, 4.5], ["1M", 5.645, 278.5, 3.5, 4.5], ["1M", 6.402, 395.2, 3.5, 4.7], ["3M", 4.502, 134, 3.5, 4.1], ["10M", 6.254, 403, 3.5, 4.6]]) {
+					const lab = new lab_class("Fed from its output");
+					lab.add("dc_voltage", "V1", ["PLUS", '0'], { voltage: 12 }).add("toggle", "S1", ["PLUS", "RAIL"], { closed: false }).add("resistor", "R1", ["RAIL", '0'], { resistance: load });
+					lab.add("dc_voltage", "V2", ["OTHER", '0'], { voltage: volts }).add("resistor", "R2", ["OTHER", "OUT"], { resistance: ohms }).add("regulator_7805", "U1", ["RAIL", '0', "OUT"]);
+					lab.bind();
+					const { whole } = circuit.compile(lab.project);
+					const engine = new engine_class(whole.netlist);
+					const { ok } = engine.operating_point();
+					const input = engine.voltage(whole.part_nodes.get("U1")[0]);
+					checks.push(check("The 7805's dead input, " + load + "Ω on it, while " + volts + " V over " + ohms + " Ω feeds its output", ok && input >= least && input <= most, ok ? units.format(input, "volt", 4) : "no start", least + " V to " + most + " V"));
+				}
+				return checks;
+			}
+		},
+		{
+			id: "devices_timer_output",
+			group: "Devices",
+			title: "The 555's output under load, by its datasheet",
+			about: "The TLC555's output at every typical value that its datasheet gives at 25 °C (Texas Instruments SLFS043, Rev. K, tables 5.5 to 5.7), from 2 V to 15 V and up to 100 mA, within 0.1 V, and on the right side of its limits; and what it takes from its supply, within 5 %. In the version before it lost 0.02 V at 100 mA, for 1.28 V, and took a third of its current.",
+			run: () => {
+				const checks = [];
+				for (const [supply, high, milliamperes, typical, limit] of [[2, false, 1, 0.07, 0.3], [2, true, 0.3, 1.9, 1.5], [3, false, 1, 0.07, 0.3], [3, true, 0.3, 2.85, 2.5], [5, false, 3.2, 0.08, 0.3], [5, false, 5, 0.13, 0.3], [5, false, 8, 0.21, 0.4], [5, true, 1, 4.8, 4.1], [15, false, 10, 0.12, 0.3], [15, false, 50, 0.63, 1], [15, false, 100, 1.28, 3.2], [15, true, 1, 14.9, 14.2], [15, true, 5, 14.6, 13.5], [15, true, 10, 14.2, 12.5]]) {
+					const { output } = timer_at(supply, high, milliamperes / 1000);
+					const name = supply + " V, " + (high ? "high, giving " : "low, taking ") + milliamperes + " mA";
+					checks.push(near(name, output, typical, 0.1, "volt"), check(name + ": its limit", high ? output >= limit : output <= limit, units.format(output, "volt", 4), (high ? "at least " : "at most ") + limit + " V"));
+				}
+				for (const [supply, typical] of [[5, 180e-6], [15, 235e-6]]) checks.push(near("Supply current at " + supply + " V", timer_at(supply, false, 0).supply, typical, 0.05 * typical, "ampere"));
+				return checks;
+			}
+		},
+		{
+			id: "devices_opamp_supply",
+			group: "Devices",
+			title: "The LM741 is National's from 4 V of supply on",
+			about: "What this tool changes in National's file shows only at supplies that no LM741 is made for: an amplifier with a gain of −10 into 2 kΩ, at supplies of 4 V to 44 V and inputs that take its output from one limit to the other, has the output and takes the current of the file itself, with the resistor across its common-mode zero, to a millionth of what they are. Below, its supply current falls with the supply, to nothing. The panel says what was changed.",
+			run: () => {
+				const checks = [];
+				const card = models.opamps.LM741;
+				const file = lookup("Vendor").files[card.file];
+				const theirs = spice.parse(file.text.replace("\n.ENDS", "\nRCM 98 16 {1/3.1623E-8}\n.ENDS"), { dialect: file.dialect });
+				const amplifier = (elements, supply, input) => {
+					const engine = engine_of(7, [source("V1", 1, supply / 2), source("V2", 2, -supply / 2), source("V3", 3, input), resistor("R1", 3, 5, 1000), resistor("R2", 5, 6, 10000), resistor("R3", 4, 0, 910), resistor("R4", 6, 0, 2000), ...elements], { reltol: 1e-6 });
+					const { ok } = engine.operating_point();
+					return ok ? [engine.voltage(6), engine.voltage(5), engine.measure("V1").current, engine.measure("V2").current] : null;
+				};
+				let [worst, compared] = [0, 0];
+				for (const supply of [4, 4.5, 6, 10, 18, 30, 44])
+					for (const share of [-0.09, -0.03, 0, 0.01, 0.04, 0.09]) {
+						const nodes = [4, 5, 1, 2, 6];
+						const ours = amplifier(spice.part(card, "U1", nodes).elements, supply, share * supply);
+						const original = amplifier(spice.flatten(theirs, card.subcircuit, { id: "U1", nodes: nodes }).elements, supply, share * supply);
+						if (!ours || !original) continue;
+						compared++;
+						for (const [index, value] of original.entries()) worst = Math.max(worst, Math.abs(ours[index] - value) / Math.max(Math.abs(value), index < 2 ? 1e-3 : 1e-6));
+					}
+				checks.push(same("Amplifiers compared", compared, 42), { label: "The furthest from National's file, by its size", value: worst, limit: 1e-6, unit: "none", passed: worst <= 1e-6 });
+				const taken = (supply) => {
+					const engine = engine_of(3, [source("V1", 1, supply), resistor("R1", 2, 0, 1e4), ...spice.part(card, "U1", [0, 2, 1, 0, 2]).elements]);
+					engine.operating_point();
+					return -engine.measure("V1").current;
+				};
+				const whole = taken(4);
+				for (const supply of [3, 2, 1]) checks.push(near("Supply current at " + supply + " V, of that at 4 V", taken(supply) / whole, supply / 4, 0.05, "none"));
+				checks.push({ label: "Supply current at 0 V", value: Math.abs(taken(0)), limit: 1e-12, unit: "ampere", passed: Math.abs(taken(0)) <= 1e-12 });
+				let told = '';
+				for (const line of parts.model_lines("opamp_lm741")) told += parts.line_text(line) + '\n';
+				let missing = 0;
+				for (const line of card.changes.about)
+					if (!told.includes(line)) missing++;
+				checks.push(check("Changes to the file that the panel tells", card.changes.about.length === 2 && missing === 0, (card.changes.about.length - missing) + " of " + card.changes.about.length, "both"));
+				return checks;
+			}
+		},
+		{
 			id: "devices_contacts",
 			group: "Devices",
 			title: "A push button and a relay on the board",
@@ -628,6 +856,17 @@ function tests(lookup) {
 			}
 		}
 	];
+}
+
+// Marsaglia's xorshift32: a seeded generator of numbers in [0, 1), so a run repeats exactly.
+function xorshift(seed) {
+	let state = seed;
+	return () => {
+		state ^= state << 13;
+		state ^= state >>> 17;
+		state ^= state << 5;
+		return (state >>> 0) / 4294967296;
+	};
 }
 
 module.exports = { tests: tests };

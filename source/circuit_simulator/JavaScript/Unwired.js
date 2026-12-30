@@ -13,7 +13,7 @@
 	Any other group is wired, and wrong, as the net between two capacitors, or a gate behind an open switch: it stays the error that it was (Topology.check). So does a circuit that has no ground at all, but for the blocks on that board that nothing is wired to.
 
 	Chips. The model of an op-amp, a regulator, a timer or a motor driver holds between the supply voltages of its datasheet. So such a chip is not wired yet either where one of its supply pins, its ground among them (supply_pins, Parts.js), has no path
-	to ground, and no source of current, but through itself or through others without a supply. It would feed a load from nowhere, as a TLC555 with its ground alone 0.1 mA into 1 kΩ, and its equations may have no solution, which stops the run.
+	to ground, and no source of current, but through itself or through others without a supply: what it did there no datasheet says.
 	Nor is an ideal op-amp wired with nothing else at its output, which has the voltage that makes its inputs equal and sets none by itself: there the equations have no unique solution.
 
 	What is left out. Every part on such a group. One that is on it with an end or an input, and has others on two nets or more elsewhere, is in no state that one could know: what it does there depends on the voltage that is

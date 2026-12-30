@@ -166,7 +166,7 @@ function tests(lookup) {
 			id: "steps_weak_supply",
 			group: "Long steps",
 			title: "A timer on a battery",
-			about: "Timers on batteries, on bench supplies that limit their current and on supplies behind 1.7 Ω to 1 kΩ, most with nothing across them, with an LED, a resistor or nothing at the output. As the output rises, its current lowers such a supply, and with it the level that the trigger is compared with. In the version before, that undid the trigger at an instant when nothing in the chip held it, and the run stopped, for most of these at the first edge. The chip's own current can do that too where a capacitor is slow: it stays so close to a level that some microamperes hold the latch half-way. The output changes six times, each within 1 % of a cycle of where the TLC555's data sheet has it.",
+			about: "Timers on batteries, on bench supplies that limit their current and on supplies behind 1.7 Ω to 1 kΩ, most with nothing across them, with an LED, a resistor or nothing at the output. As the output rises, its current lowers such a supply, and with it the level that the trigger is compared with. In the version before, that undid the trigger at an instant when nothing in the chip held it, and the run stopped, for most of these at the first edge. Where a capacitor is slow, it stays so close to a level that some microamperes of the latch's own did that too; they no longer come from the supply. The output changes six times, each within 1 % of a cycle of where the TLC555's data sheet has it, or where the chip's own current lowers the supply by a twentieth, of where that puts it by hand.",
 			run: () => {
 				const checks = [];
 				const battery = (type) => [[type, {}, ["VDD", "ground"]]];
@@ -176,19 +176,22 @@ function tests(lookup) {
 				const across = (supply, capacitance) => supply.concat([["capacitor", { capacitance: capacitance }, ["VDD", "ground"]]]);
 				const led = [["resistor", { resistance: 1000 }, ["OUT", "LED"]], ["led_red", {}, ["LED", "ground"]]];
 				const to = (net, resistance) => [["resistor", { resistance: resistance }, ["OUT", net]]];
-				for (const [name, supply, r1, r2, c1, load, steps, options, control] of [
+				for (const [name, supply, r1, r2, c1, load, steps, options, control, by_hand] of [
 					["9 V battery, LED", battery("battery_9v"), 10e3, 68e3, 10e-6, led, 960, {}], ["9 V battery, LED", battery("battery_9v"), 24e3, 580e3, 6e-6, led, 220, { method: "gear" }], ["9 V battery", battery("battery_9v"), 13e3, 140e3, 0.6e-6, to("ground", 11e3), 170, {}],
 					["9 V battery", battery("battery_9v"), 7.5e3, 640e3, 2.2e-6, to("VDD", 17e3), 250, { rest: true, bypass: true }], ["Two AA cells, LED", cells, 140e3, 73e3, 0.9e-6, led, 370, {}], ["Two AA cells", cells, 18e3, 62e3, 4.9e-6, [], 1500, { method: "gear" }],
 					["CR2032", battery("battery_cr2032"), 24e3, 300e3, 0.3e-6, to("ground", 77e3), 320, { reltol: 1e-4 }], ["CR2032", battery("battery_cr2032"), 11e3, 51e3, 16e-6, [], 490, {}],
 					["5 V, 20 mA at most", limited(5, 0.02), 35e3, 320e3, 1.8e-6, [], 1700, {}], ["9 V, 50 mA at most", limited(9, 0.05), 160e3, 770e3, 67e-9, to("ground", 2.5e3), 810, { method: "gear" }], ["9 V, 20 mA at most", limited(9, 0.02), 39e3, 43e3, 45e-6, [], 220, { rest: true, bypass: true }],
 					["12 V behind 1.7 Ω", behind(12, 1.7), 150e3, 850e3, 87e-9, to("ground", 20e3), 200, { reltol: 1e-4 }], ["15 V behind 4.7 Ω", behind(15, 4.7), 120e3, 180e3, 99e-6, to("ground", 5.5e3), 450, {}], ["3 V behind 13 Ω", behind(3, 13), 55e3, 340e3, 12e-6, [], 900, {}],
-					["12 V, 2 mA at most", limited(12, 0.002), 180e3, 390e3, 2.2e-6, [], 600, {}], ["5 V behind 1 kΩ", behind(5, 1000), 220e3, 330e3, 1e-6, [], 700, {}],
+					["12 V, 2 mA at most", limited(12, 0.002), 180e3, 390e3, 2.2e-6, [], 600, {}],
+					// The chip takes 0.18 mA while its output is low and 0.23 mA while it is high, its levels are a third and two thirds of what that leaves of the supply: the edges, in periods.
+					["5 V behind 1 kΩ", behind(5, 1000), 220e3, 330e3, 1e-6, [], 700, {}, {}, [0.9913, 1.3631, 1.9857, 2.3575, 2.9801, 3.3518]],
 					["12 V behind 200 Ω", behind(12, 200), 120e3, 320e3, 72e-6, [], 1701, {}], ["15 V behind 290 Ω", behind(15, 290), 580e3, 850e3, 31e-3, [], 575, {}],
 					["12 V behind 320 Ω, nothing at its control pin", behind(12, 320), 690e3, 9.7e6, 0.76e-6, [], 153, { method: "gear" }, null], ["12 V behind 240 Ω, nothing at its control pin", behind(12, 240), 160e3, 1.2e6, 13e-3, [], 237, {}, null],
 					["CR2032, 100 nF across it, nothing at its control pin", across(battery("battery_cr2032"), 1e-7), 100e3, 220e3, 1e-6, [], 800, {}, null], ["3 V behind 1.7 Ω, 800 nF across it, nothing at its control pin", across(behind(3, 1.7), 8e-7), 980e3, 320e3, 4.1e-6, [], 711, { method: "gear" }, null],
 					["9 V behind 6.1 Ω, 120 nF across it, nothing at its control pin", across(behind(9, 6.1), 1.2e-7), 120e3, 6.2e6, 0.74e-6, [], 127, {}, null]
 				]) {
 					const one = oscillator(supply, r1, r2, c1, load, options, control);
+					for (const [index, edge] of (by_hand || []).entries()) one.expected[index] = edge * one.period;
 					const { words, off } = judged(watched(one, 1, 4 * one.period / steps), one);
 					checks.push(same(described(name + ", period", one, 4 * one.period / steps, options), words + ", " + (off <= 0.01 ? "in time" : "not in time"), "6 edges, in time"));
 				}
@@ -340,7 +343,7 @@ function tests(lookup) {
 			id: "steps_opamp",
 			group: "Long steps",
 			title: "An LM741 runs in the circuits it is used in",
-			about: "A follower, a difference amplifier, amplifiers of −10 and 11 times and a Schmitt trigger with resistors from 1 kΩ to 1 MΩ, driven by a square wave with edges of 1 ns, by both methods, at RELTOL 1e-3 and 1e-4, and with edges of 1 µs at 1e-6. The run comes to its end, where the output is what the operating point gives for the voltage at the input then. And an integrator with capacitors from 0.1 to 1 µF. In the version before, 31 of the 140 runs stopped a nanosecond after an edge: the common-mode error of National's model grows with the frequency without end, so it ran away (Models.js, added).",
+			about: "A follower, a difference amplifier, amplifiers of −10 and 11 times and a Schmitt trigger with resistors from 1 kΩ to 1 MΩ, driven by a square wave with edges of 1 ns, by both methods, at RELTOL 1e-3 and 1e-4, and with edges of 1 µs at 1e-6. The run comes to its end, where the output is what the operating point gives for the voltage at the input then. And an integrator with capacitors from 0.1 to 1 µF. In the version before, 31 of the 140 runs stopped a nanosecond after an edge: the common-mode error of National's model grows with the frequency without end, so it ran away (Models.js, changes).",
 			run: () => {
 				const checks = [];
 				const shapes = [

@@ -28,7 +28,12 @@
 	Z: nothing but GMIN's halves, and for an output of switches the capacitance of its node. X, unknown: a voltage between the two, as
 	ngspice's dac_bridge has it (its out_undef): half the supply's, or, for an output of transistors, the one where an inverter of them switches.
 	It only stands for not knowing, so an input there reads X, even where its thresholds are so close together that a small load
-	takes the net past one of them (LogicOutput.leaves_unknown). What a 1 delivers comes from the supply's net, what a 0 takes in goes to ground.
+	takes the net past one of them (LogicOutput.leaves_unknown). What a 1 delivers comes from the supply's net, what a 0 takes in goes to ground. An X does the one or the other, and so does an output while its edge lasts: what
+	comes out of the pin is the supply's, what goes into it is ground's.
+
+	A supply that is too low, or off. No datasheet says what a pin does then, but one thing is sure: a chip is no battery, and nothing comes out of it that has not gone in. Its outputs are unknown, and the voltage of an X goes down with
+	the supply. The current out of an input was measured at a good supply, so here it comes through a conductance from there, the least one that lets all of it through at the least supply that the chip is made for (way_out): from that supply on
+	the curve alone counts, below it less comes through, and none from a supply that is below the pin.
 
 	Not modeled: the output transistors' saturation far beyond the rated current (a shorted output's current is an upper
 	bound, and is flagged long before), the protection diodes, and the chip's own supply current (its C_PD).
@@ -68,6 +73,14 @@ class Bridges {
 		const index = this.piece(volts, voltage);
 		const conductance = (currents[index] - currents[index - 1]) / (volts[index] - volts[index - 1]);
 		return { current: currents[index] + conductance * (voltage - volts[index]), conductance: conductance };
+	}
+
+	// The least conductance between a supply and an input that lets all through which comes out of that by its curve (see the header), in siemens: what the curve's first line needs, which goes on below ground, and each of its points.
+	static way_out({ volts, currents }, supply) {
+		let way = Math.max(0, (currents[1] - currents[0]) / (volts[1] - volts[0]));
+		for (const [index, volt] of volts.entries())
+			if (volt < supply) way = Math.max(way, -currents[index] / (supply - volt));
+		return way;
 	}
 
 	// Which of a curve's lines a voltage is on, by the point that it ends at.
@@ -220,13 +233,13 @@ class LogicInput {
 
 	/////////// Variables
 
-	// pin and supply: its nodes (Engine.place_of); term: GMIN's conductances, then, of one with a curve, that one's conductance to the supply and to ground and its current to each, and last its capacitance's conductance and current. Its card is the curve, or null.
-	static columns = { numbers: ["capacitance"], wholes: ["pin", "supply", "state", "term"] };
+	// pin and supply: its nodes (Engine.place_of); term: GMIN's conductances, then, of one with a curve, that one's conductance to the supply and to ground and its current to each, and last its capacitance's conductance and current. Its card is the curve, or null, and way what the current out of it comes through (Bridges.way_out).
+	static columns = { numbers: ["capacitance", "way"], wholes: ["pin", "supply", "state", "term"] };
 
 
 	/////////// APIs
 
-	static evaluate(engine, { cards, devices, numbers: { capacitance: capacitances }, wholes: { pin, supply, state, term } }, list, count) {
+	static evaluate(engine, { cards, devices, numbers: { capacitance: capacitances, way }, wholes: { pin, supply, state, term } }, list, count) {
 		const { potentials, state0, terms, notes } = engine;
 		const steady = engine.mode === "dc";
 		const half = engine.options.gmin / 2;
@@ -243,13 +256,19 @@ class LogicInput {
 			if (curve !== null) {
 				const { volts, currents } = curve;
 				const end = Bridges.piece(volts, voltage);
-				const conductance = (currents[end] - currents[end - 1]) / (volts[end] - volts[end - 1]);
-				const current = currents[end] + conductance * (voltage - volts[end]);
+				let conductance = (currents[end] - currents[end - 1]) / (volts[end] - volts[end - 1]);
+				let current = currents[end] + conductance * (voltage - volts[end]);
 				// What comes out of it comes from the supply, what goes in goes to ground.
 				const used = current < 0 ? next : next + 1;
 				const unused = current < 0 ? next + 1 : next;
+				const across = voltage - (current < 0 ? potentials[supply[place]] : 0);
+				// Too low a supply gives less than the curve has, and one below the pin nothing.
+				if (current < 0 && current < way[place] * across) {
+					conductance = across < 0 ? way[place] : 0;
+					current = conductance * across;
+				}
 				terms[used] = conductance;
-				terms[used + 2] = current - conductance * (voltage - (current < 0 ? potentials[supply[place]] : 0));
+				terms[used + 2] = current - conductance * across;
 				terms[unused] = 0;
 				terms[unused + 2] = 0;
 				if (gone !== null) gone.push(unused, unused + 2);
@@ -317,7 +336,7 @@ class LogicInput {
 		this.bank = engine.bank(LogicInput);
 		this.place = this.bank.add(this);
 		this.state = engine.add_state([engine.row(pin), -1]);
-		this.bank.cards[this.place] = this.#element.curve || null;
+		const { curve } = this.#element;
 		const { numbers, wholes } = this.bank;
 		numbers.capacitance[this.place] = this.#element.capacitance || 0;
 		wholes.pin[this.place] = engine.place_of(pin);
@@ -326,7 +345,9 @@ class LogicInput {
 		const smallest = engine.add_conductance(pin, supply);
 		wholes.term[this.place] = smallest;
 		engine.enter_conductance(smallest, pin, ground);
-		if (this.#element.curve) {
+		if (curve) {
+			this.bank.cards[this.place] = curve;
+			numbers.way[this.place] = Bridges.way_out(curve, this.#levels.range[0]);
 			engine.add_conductance(pin, supply);
 			engine.add_conductance(pin, ground);
 			engine.add_current(pin, supply);
@@ -364,9 +385,10 @@ class LogicInput {
 	// What it reads at the present solution: its voltage, or nothing that is known where an unknown output sets that.
 	reads(engine) {
 		if (this.floating) return Logic.unknown;
-		const level = Bridges.read(engine.voltage(this.nodes[0]), engine.voltage(this.nodes[1]), this.#levels);
+		const supply = engine.voltage(this.nodes[1]);
+		const level = Bridges.read(engine.voltage(this.nodes[0]), supply, this.#levels);
 		for (const output of this.beside)
-			if (output.leaves_unknown(engine, level)) return Logic.unknown;
+			if (output.leaves_unknown(engine, level, supply)) return Logic.unknown;
 		return level;
 	}
 
@@ -452,8 +474,7 @@ class LogicInput {
 		const voltage = engine.voltage(this.nodes[0]);
 		const supply = engine.voltage(this.nodes[1]);
 		const half = engine.options.gmin / 2;
-		const curve = this.bank.cards[this.place];
-		const curved = curve !== null ? Bridges.along(curve, voltage).current : 0;
+		const curved = this.bank.cards[this.place] !== null ? this.#curved(voltage, supply) : 0;
 		const current = half * (2 * voltage - supply) + curved + (engine.mode === "tran" ? engine.accepted[this.state + 1] : 0);
 		const second = half * (supply - voltage) - Math.min(0, curved);
 		return { voltage: voltage, current: current, power: voltage * current + supply * second, second: second, currents: [current, second, -current - second] };
@@ -462,13 +483,18 @@ class LogicInput {
 
 	/////////// Helpers
 
+	// The current into it by its curve, at a voltage and a supply's (evaluate).
+	#curved(voltage, supply) {
+		const { current } = Bridges.along(this.bank.cards[this.place], voltage);
+		return Math.max(current, Math.min(0, this.bank.numbers.way[this.place] * (voltage - supply)));
+	}
+
 	// What it works with, for an explanation (SolveNotes.tell).
 	#told(engine, voltage) {
 		const supply = engine.voltage(this.nodes[1]);
-		const curve = this.bank.cards[this.place];
 		// A network's has none before it was asked for them (adapt).
 		const between = (key) => this.#levels ? Bridges.between(this.#levels.points, this.#levels[key], supply) : null;
-		return { state: Logic.values[this.level], voltage: voltage, supply: supply, low: between("low"), high: between("high"), curve: curve !== null ? Bridges.along(curve, voltage).current : null, capacitance: this.bank.numbers.capacitance[this.place], gmin: engine.options.gmin };
+		return { state: Logic.values[this.level], voltage: voltage, supply: supply, low: between("low"), high: between("high"), curve: this.bank.cards[this.place] !== null ? this.#curved(voltage, supply) : null, capacitance: this.bank.numbers.capacitance[this.place], gmin: engine.options.gmin };
 	}
 }
 
@@ -494,7 +520,7 @@ class LogicOutput {
 	static #unmeasured = { still: 1e-3, moving: 1e-3, most: Infinity, ramp: 0 };
 	// The capacitance, in farads, whose charge stands for that of a network's node, whatever that weighs.
 	static #reference = 1e-10;
-	// How far a load may take the net of an unknown output from where that puts it, as a part of the supply: further off, something stronger sets it.
+	// How far a load may take the net of an unknown output from where that puts it, as a part of the supply of an input there: further off, something stronger sets it.
 	static #loaded = 0.1;
 
 
@@ -592,15 +618,14 @@ class LogicOutput {
 
 	/*
 		Whether it leaves its net unknown to an input there, whatever voltage that has: while it is unknown itself, as its voltage stands for a 0
-		or a 1, and a gate may well take it for one of them; and then until its edge has brought the net to its new value. level: what the input reads.
+		or a 1, and a gate may well take it for one of them; and then until its edge has brought the net to its new value. level: what the input reads; supply: that input's, as this output's own may be off.
 		Not where something stronger than a load sets the net, as a switch to a supply does.
 	*/
-	leaves_unknown(engine, level) {
+	leaves_unknown(engine, level, supply) {
 		if (!this.driving) return false;
 		if (this.value !== Logic.unknown) return this.#came_from_unknown && engine.now < this.#until && level !== this.value;
-		const supply = engine.voltage(this.nodes[1]);
-		const middle = this.#output && this.#output.curves ? this.#output.middle : this.#to * supply;
-		return Math.abs(engine.voltage(this.nodes[0]) - middle) < LogicOutput.#loaded * supply;
+		const middle = this.#output && this.#output.curves ? this.#output.middle / this.#output.supply : this.#to;
+		return Math.abs(engine.voltage(this.nodes[0]) - middle * engine.voltage(this.nodes[1])) < LogicOutput.#loaded * supply;
 	}
 
 	/*
@@ -808,9 +833,9 @@ class LogicOutput {
 		const pin = engine.voltage(this.nodes[0]);
 		const supply = engine.voltage(this.nodes[1]);
 		if (this.#network !== null) return this.#switched(pin, supply, engine);
-		if (this.#output.curves) return this.#curved(pin, supply, engine.mode === "tran" ? this.#parts(engine.time) : this.#rest, engine.options.gmin);
+		if (this.#output.curves) return this.#curved(pin, supply, engine.mode === "tran" ? this.#parts(engine.time) : this.#rest, engine);
 		const place = engine.mode === "tran" ? this.#behind(engine.time) : this.#to;
-		// g (a V_supply - V_pin), a the ramp's place; g follows the supply's voltage, straight between the datasheet's. The supply gives all of it for a 1, none for a 0, half while unknown.
+		// g (a V_supply - V_pin), a the ramp's place; g follows the supply's voltage, straight between the datasheet's.
 		const { points, high, low } = this.#output;
 		const conductance = (voltage) => {
 			const one = Bridges.between(points, this.#inverse(high), voltage);
@@ -821,9 +846,7 @@ class LogicOutput {
 		const present = conductance(supply);
 		const change = supply > points[0] && supply < points[points.length - 1] ? (conductance(supply + small) - present) / small : 0;
 		const open = place * supply - pin;
-		const out = { current: present * open, by_pin: -present, by_supply: present * place + change * open };
-		const share = this.value === Logic.high ? 1 : this.value === Logic.low ? 0 : 0.5;
-		return { pin: pin, supply: supply, out: out, taken: { current: share * out.current, by_pin: share * out.by_pin, by_supply: share * out.by_supply } };
+		return this.#parted(pin, supply, { current: present * open, by_pin: -present, by_supply: present * place + change * open }, engine);
 	}
 
 	/*
@@ -845,26 +868,39 @@ class LogicOutput {
 		this.#across = across;
 		const conductance = moves ? moving : still * Math.max(1 - part, 1e-6);
 		const current = moves ? moving * across : part < 1 ? still * across * (1 - part / 2) : Math.sign(across) * most;
-		const out = { current: current, by_pin: -conductance, by_supply: conductance * place };
-		const share = this.value === Logic.high ? 1 : this.value === Logic.low ? 0 : 0.5;
-		return { pin: pin, supply: supply, out: out, taken: { current: share * out.current, by_pin: share * out.by_pin, by_supply: share * out.by_supply } };
+		return this.#parted(pin, supply, { current: current, by_pin: -conductance, by_supply: conductance * place }, engine);
+	}
+
+	/*
+		At the present solution, as #at returns it: what the supply gives of the current out of the pin. All of a 1's and nothing of a 0's, at rest. While the output is on its way or an X, it gives what comes out of the pin, up to what
+		that is at 0 V, and what goes in goes to ground: else a chip would hand what others drive into its output on to its supply, or give what comes out of it from nowhere.
+	*/
+	#parted(pin, supply, out, engine) {
+		const none = { current: 0, by_pin: 0, by_supply: 0 };
+		let taken = this.value === Logic.high ? out : none;
+		if (this.value === Logic.unknown || (engine.mode === "tran" && engine.time < this.#until)) {
+			const most = out.current - out.by_pin * pin;
+			taken = pin <= 0 || most <= 0 ? { current: most, by_pin: 0, by_supply: out.by_supply } : out.current > 0 ? out : none;
+		}
+		return { pin: pin, supply: supply, out: out, taken: taken };
 	}
 
 	/*
 		The same from two measured curves (roadmap step 6.4): so much of what the output delivers while it is high, which goes with
 		the voltage below the supply, and so much of what it delivers while it is low. Unknown, it is the switching point behind
-		the weaker of the two resistances at rest (or weakest, where a curve ends without current, Families.js), half of the current from the supply: an input like it reads X there.
+		the weaker of the two resistances at rest (or weakest, where a curve ends without current, Families.js): an input like it reads X there. That point goes with the supply.
 		A curve can be flat: a transistor that is saturated takes the same current at any voltage, and a 74LS output gives none above its 1. Where only gates and capacitors are on its net, GMIN to ground alone gives that a slope
 		then. Half of it to the supply, as at Z, would take a 1 that ends below half the supply up to there.
 	*/
-	#curved(pin, supply, parts, gmin) {
+	#curved(pin, supply, parts, engine) {
 		const { curves, middle } = this.#output;
 		const { high, low } = curves;
 		if (this.value === Logic.unknown) {
 			const conductance = this.#output.weakest || Math.min(-Bridges.along(high, high.volts[high.volts.length - 1]).conductance, -Bridges.along(low, low.volts[0]).conductance);
-			const out = { current: conductance * (middle - pin), by_pin: -conductance, by_supply: 0 };
-			return { pin: pin, supply: supply, out: out, taken: { current: out.current / 2, by_pin: out.by_pin / 2, by_supply: 0 } };
+			const place = middle / this.#output.supply;
+			return this.#parted(pin, supply, { current: conductance * (place * supply - pin), by_pin: -conductance, by_supply: conductance * place }, engine);
 		}
+		const { gmin } = engine.options;
 		const up = Bridges.along(high, pin + this.#output.supply - supply);
 		const down = Bridges.along(low, pin);
 		const taken = { current: parts.high * up.current, by_pin: parts.high * up.conductance, by_supply: -parts.high * up.conductance };

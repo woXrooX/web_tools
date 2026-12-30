@@ -8,9 +8,6 @@ What we know to be wrong in web_tools and have not fixed yet, for all tools in o
 
 ## Open
 
-- circuit_simulator: a 555, an op-amp or a motor driver without a supply can still give current, where something else on its supply rail leads to ground, as a pull-up resistor with a button does. The warning that it has no supply comes all the same. To see it, open the example 74-series chips on a breadboard and delete PS1: U1 gives 56 mA out of its supply pin. An LM741 that follows 1 V lifts such a rail to 1.8 V. The reason: the models of these chips hold only with a supply, so a chip without one is left out of the simulation, but that asks only for a path to ground at its supply pins, not for a source (Unwired.js, #lacking). A way around it: give the rail its supply.
-- circuit_simulator: Make block can give the pins of the new block the wrong direction, so that they are on the wrong side: an output of a block or a gate inside it can become an input at the left, and an input an output at the right. The circuit runs the same. Of 493 pins of blocks that were made of two neighbours in the examples, 180 came out so. In a block that is made inside another one the supply and the ground come from ports, and these pins become inputs or outputs too, so nothing warns when a block of transistors that is made there has no supply. To see it, select X1 and X2 in the example Half adder of NAND gates and press Make block: PIN2, on which X1 has its output, is an input. The reason: power symbols, sources, grounds and the pins of transistors, op-amps and timers are asked which way a net goes, and ports and the pins of blocks and gates are not, so the side decides at which the net leaves the selection (Blocks.js, #describe_cut). A way around it: set the direction of the port in the new block.
-
 ### The most serious ones
 
 They lose work, stop the page or give a wrong result, and most of them say nothing.
@@ -39,6 +36,7 @@ They lose work, stop the page or give a wrong result, and most of them say nothi
 - The import's note on a pulse without a rise time has a number that is not rounded: "Here it is 9.999999999999999e-10 s." To see it, paste a title, `V1 1 0 PULSE(0 5 0 0 0 1u 2u)`, `R1 1 0 1k` and `.end`, each on a line of its own. (Spice.js, #pulse)
 - A SPICE netlist leaves out a probe on a stepper's "Angle asked for" and does not say so in its notes. To see it, open the example Stepper motor and its sequence, choose Share and export… in ⋯ and then SPICE netlist: P1 is not there. (Netlist.js, #find_vectors)
 - The interface says "Colour" and "Colours" in some places (the title of Voltages, a jumper's insulation, a picture for paper) and "Border color" in another.
+- A chip of logic whose own load pulls its supply right to the edge of its range changes between a value and X all the time, and the run crawls. To see it, give a 74LS04 its 5 V over 80 Ω, with 1A at ground and a red LED over 330 Ω at 1Y: only about 60 µs go by in a second, and 1Y says X. The reason: below its least supply, 4.75 V here, an output is unknown at once, an unknown one gives less current than a 1, and so the supply comes back over the edge (Bridges.js, LogicOutput). A real one only gets weaker. A way around it: less resistance on the way to the supply, as 40 Ω here.
 
 ### color_picker
 

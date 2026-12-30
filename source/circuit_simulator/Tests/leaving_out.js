@@ -495,7 +495,7 @@ function tests(lookup) {
 					const engine = new engine_class(clock, Object.assign({}, document.settings.options, { rest: true }));
 					engine.operating_point();
 					engine.start_transient(document.settings.rate / 240);
-					while (engine.now < 0.65 * document.settings.rate) {
+					while (engine.now < document.settings.rate) {
 						// One step.
 						engine.advance(engine.now + 1e-15);
 						const { why, beside } = notes_class.explain(engine, { elements: [clock.elements[0].id] });

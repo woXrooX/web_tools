@@ -159,9 +159,9 @@ class SwitchTiming {
 		return this.#known.get(key);
 	}
 
-	// Two cards of a pair, number by number: a part of the way from the first to the second.
+	// Two cards of a pair, number by number: a part of the way from the first to the second. A resistance without end at one of the two, of a transistor that does not get a node to the switching point there, is one between them too.
 	static #mix(first, second, part) {
-		if (typeof first === "number") return first === second ? first : first + part * (second - first);
+		if (typeof first === "number") return first === second || first === Infinity ? first : first + part * (second - first);
 		if (first === null || typeof first !== "object") return first;
 		const mixed = Array.isArray(first) ? [] : {};
 		for (const key of Object.keys(first)) mixed[key] = this.#mix(first[key], second[key], part);

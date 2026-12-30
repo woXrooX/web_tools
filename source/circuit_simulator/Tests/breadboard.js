@@ -592,7 +592,7 @@ function tests(lookup) {
 				const ran = flasher.engine.advance(4);
 				if (!ran.ok) throw new Error(ran.message);
 				const clock = flasher.engine.measure(timing.id);
-				says("D1 while the output is high", flasher, "9.4 mA while it is high", lit, 9.4e-3, 0.05e-3, "ampere");
+				says("D1 while the output is high", flasher, "5.8 mA while it is high", lit, 5.8e-3, 0.05e-3, "ampere");
 				says("The flasher's frequency", flasher, "0.988 Hz", 1 / clock.voltage, 0.988, 1e-3, "none");
 				says("Its duty cycle, in percent", flasher, "53.4 %", 100 * clock.second / clock.voltage, 53.4, 0.1, "none");
 				says("The datasheet's frequency for it", flasher, "beside what the datasheet's formulas give", timing.design.frequency, 1 / (0.693 * (10e3 + 2 * 68e3) * 10e-6), 1e-12, "none");

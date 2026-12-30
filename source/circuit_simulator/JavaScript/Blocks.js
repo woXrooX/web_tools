@@ -1580,14 +1580,15 @@ class Blocks {
 		const shared = this.#power_names([{ parts: parts }].concat(blocks));
 		for (const name of outside)
 			if (read_inside.has(name.toLowerCase()) && !labels.has(name.toLowerCase()) && !shared.has(name)) cuts.push({ points: [], targets: [{ name: name }], name: name, direction: "input", port: null });
-		for (const entry of this.#merged_cuts(groups, outer)) this.#describe_cut(entry, cuts, { sheet: sheet, taken: taken, inner: inner, outer: outer, box: box });
+		for (const entry of this.#merged_cuts(groups, outer)) this.#describe_cut(entry, cuts, { taken: taken, inner: inner, outer: outer, box: box });
 		// Top to bottom, then left to right, so that the pins stand as the nets did; last those that only an expression reads.
 		cuts.sort((a, b) => b.points.length && a.points.length ? a.points[0][1] - b.points[0][1] || a.points[0][0] - b.points[0][0] : b.points.length - a.points.length);
 		const used = new Set();
 		let number = 1;
 		for (const cut of cuts) {
 			let name = cut.name;
-			while (name === null || used.has(name)) name = "PIN" + number++;
+			// Not a name that a net inside has already: a port joins what has its name.
+			while (name === null || used.has(name) || (name !== cut.name && inner.has("name:" + name))) name = "PIN" + number++;
 			used.add(name);
 			cut.name = name;
 		}
@@ -1626,46 +1627,94 @@ class Blocks {
 		return list;
 	}
 
-	// The name and the direction of a cut net (see #cuts), from what is on it, inside first: a label's or a supply's name; a gate or a base alone is an input, a drain, a collector or an output makes it an output; else the side it leaves by.
-	static #describe_cut(entry, cuts, { sheet, taken, inner, outer, box }) {
-		let label = null;
-		let supply = null;
-		let fed = false;
-		let grounded = false;
-		let input = false;
-		let output = false;
-		const look = (connections, holds, inside) => {
-			for (const terminal of connections.terminals) {
-				if (!holds(connections.find(terminal.key))) continue;
-				const { part, index } = terminal;
-				if (part.type === "ground") grounded = true;
-				else if (part.type === "power") supply = supply || part.name;
-				else if (part.type === "net_label" || part.type === "port") label = label || part.name;
-				else if (inside) {
-					const pins = Parts.pin_names(part);
-					const pin = pins ? String(pins[index]).toLowerCase() : '';
-					if (["gate", "base", "+ input", "− input", "trigger", "reset", "threshold"].includes(pin)) input = true;
-					else if (["drain", "collector", "output"].includes(pin)) output = true;
-				}
-				else if (index === 0 && this.#feeds(part)) fed = true;
-			}
-		};
-		look(inner, (root) => entry.roots.has(root), true);
-		look(outer, (root) => entry.pieces.has(root), false);
-		if (fed && supply === null) supply = "VCC";
+	/*
+		The name and the direction of a cut net (see #cuts), from what is on it (#on).
+		Direction. A ground symbol makes it a ground. Else the pins inside say it, as the new block's pin stands for them: a two-way pin makes it two-way, and so does an output beside an input where something outside drives the net
+		as well; else an output makes it an output, also one that supplies others, a supply pin a supply, and a ground pin a ground. Else a power symbol makes it a supply, or a source outside, unless the net is only read inside. Else
+		inputs alone make it an input, and a drain or a collector alone an output. What that leaves open the pins outside say: a net that is driven there is an input, one that is only used there an output. And where they say nothing,
+		it is the side that the net leaves by.
+		Name. That of a label, a port or a power symbol; a supply or a ground without one has a usual name, and any other gets a number (#cuts).
+	*/
+	static #describe_cut(entry, cuts, { taken, inner, outer, box }) {
+		const outside = this.#on(outer, entry.pieces);
+		// What a power symbol names outside is one net with what has that name inside, though no wire leads there.
+		const roots = new Set(entry.roots);
+		if (outside.rail && inner.has("name:" + outside.rail)) roots.add(inner.find("name:" + outside.rail));
+		const inside = this.#on(inner, roots);
+		const [pins, others] = [inside.ways, outside.ways];
+		const reads = pins.has("input");
+		const drives = pins.has("output") || pins.has("source");
+		const driven = others.has("output") || others.has("both");
 		const [x] = entry.points[0];
 		let direction = x <= (box.left + box.right) / 2 ? "input" : "output";
-		if (input !== output) direction = output ? "output" : "input";
-		if (supply !== null && !input) direction = "power";
-		if (grounded) direction = "ground";
-		cuts.push({ points: entry.points, targets: entry.targets, name: label || (grounded ? "GND" : direction === "power" ? supply : null), direction: direction, port: null });
+		if (pins.has("ground symbol") || others.has("ground symbol")) direction = "ground";
+		else if ((pins.has("both") && !pins.has("power")) || (drives && reads && driven)) direction = "both";
+		else if (drives) direction = "output";
+		else if (pins.has("power")) direction = "power";
+		else if (pins.has("ground")) direction = "ground";
+		else if (inside.rail || (outside.rail && (!reads || pins.has("free") || pins.has("drain"))) || (others.has("source") && !reads)) direction = "power";
+		else if (reads !== pins.has("drain")) direction = reads ? "input" : "output";
+		else if (driven) direction = "input";
+		else if (others.has("input") || others.has("power")) direction = "output";
+		const rail = inside.rail || outside.rail;
+		const names = { power: rail || this.#free_name(taken, inside.pin || "VCC"), ground: rail || this.#free_name(taken, "GND"), output: rail };
+		cuts.push({ points: entry.points, targets: entry.targets, name: inside.label || outside.label || names[direction] || null, direction: direction, port: null });
 	}
 
-	// Whether a part is a source of a steady voltage, so that a net at its first terminal is a supply.
-	static #feeds(part) {
-		for (const element of Parts.elements(part, new Array(Parts.offsets(part).length).fill(0)))
-			if (element.kind === "source" && element.waveform && element.waveform.shape === "dc" && !element.meter) return true;
-		return false;
+	/*
+		What is on some nets of a sheet, by its connections and the nets' roots: { ways, label, rail, pin }. ways: a Set of what each terminal there says (#way), and of what a pin on some bit of theirs reads or drives over a bus, by a splitter or by
+		the bit's name. label, rail and pin: the name of the first label or port, of the first power symbol and of the first supply pin, or null.
+	*/
+	static #on(connections, roots) {
+		const { buses, find } = connections;
+		const found = { ways: new Set(), label: null, rail: null, pin: null };
+		const bits = new Set();
+		for (const root of roots)
+			for (const bit of buses.bits(root)) bits.add(find(bit));
+		for (const { part, index, key } of connections.terminals) {
+			const root = find(key);
+			const way = this.#way(part, index);
+			if (roots.has(root)) {
+				found.ways.add(way);
+				if (part.type === "net_label" || part.type === "port") found.label = found.label || part.name;
+				if (way === "power symbol") found.rail = found.rail || part.name;
+				if (way === "power") found.pin = found.pin || Parts.pin_names(part)[index];
+			}
+			else if (["input", "output", "both"].includes(way))
+				for (const bit of buses.bits(root))
+					if (bits.has(find(bit))) found.ways.add(way);
+		}
+		return found;
+	}
+
+	/*
+		What a terminal says of the net that it is on. A pin of a block, a gate or a chip has a port's direction: "input", "output", "both", "power" or "ground", by its port, its logic, its supply_pins (Parts.js) or its name. The + of a source is an "output", or a
+		"source" where its voltage is steady. A port of the sheet around is seen from inside: what comes in by it is driven here, so an input there is an "output". A power symbol and a port that is a supply are a "power symbol", a ground and a port that is one a
+		"ground symbol". "drain": a drain or a collector. "free": what says nothing, as a resistor's end. null: what only joins or names nets.
+	*/
+	static #way(part, index) {
+		const definition = Parts.types[part.type];
+		if (definition.block) return definition.pin_list[index].direction;
+		if (part.type === "port") return { input: "output", output: "input", both: "both", power: "power symbol", ground: "ground symbol" }[part.values.direction];
+		if (part.type === "power" || part.type === "ground") return part.type + " symbol";
+		if (part.type === "net_label" || definition.joins) return null;
+		if (definition.logic) return { in: "input", out: "output", both: "both" }[definition.logic.roles(part)[index]] || "free";
+		const { power, ground } = definition.supply_pins || { power: [], ground: [] };
+		if (power.includes(index)) return "power";
+		if (ground.includes(index)) return "ground";
+		const names = Parts.pin_names(part);
+		if (names) {
+			// Op-amps, transistors, controlled sources, the timer and the motor drivers.
+			if (/^([+−] input|gate|base|control [+−]|trigger|reset|threshold|\d[ab]|\d,\den)$/i.test(names[index])) return "input";
+			if (/^(output.*|\d[cy])$/i.test(names[index])) return "output";
+			return /^(drain|collector|discharge)$/i.test(names[index]) ? "drain" : "free";
+		}
+		for (const { kind, type, output, waveform, test } of index === 0 ? Parts.elements(part, new Array(Parts.offsets(part).length).fill(0)) : []) {
+			// A bench supply is one, but not a meter's test current in ohms.
+			if ((kind === "supply" && !test) || (type === "voltage" && waveform.shape === "dc")) return "source";
+			if (type === "voltage" || output === "voltage") return "output";
+		}
+		return "free";
 	}
 
 	// The nets that the expressions of some parts read, in lower case (Circuit.#bind).

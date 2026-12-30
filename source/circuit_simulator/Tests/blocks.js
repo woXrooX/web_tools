@@ -6,7 +6,7 @@
 	two net labels of one name. The two netlists must be the same, element for element and node for node, and so every
 	voltage at every instant, bit for bit.
 	- Making a block from a selection keeps every connection: random selections of every example, before and after.
-	- What a selection's cut nets become: names, directions, sides, and what is refused.
+	- What a selection's cut nets become: names, directions, sides, and what is refused; which way each kind of pin makes them go, wherever it is drawn.
 	- Overrides, the names of nets, probes and readings inside an instance, and the currents into its pins.
 	- Each instance's own: an edit in one changes no other, which definitions are the same, what goes with a part that is deleted, and where the values go that a file has an instance give.
 	- The color of a block's border: how it is written, whose it is, what goes along with it, and that nothing in the circuit goes by it.
@@ -310,7 +310,7 @@ function tests(lookup) {
 			id: "blocks_make_examples",
 			group: "Blocks",
 			title: "Making a block of a selection changes no connection",
-			about: "Every example but the two largest, eight random boxes of parts from each, always the same ones: the parts inside a box become a block (Blocks.make), the circuit is written and read again, and solved at rest, the H-bridge with two switches closed. Each part that carries current is still there once, on the circuit or in the block, with the voltages it had, within 5 µV: a changed connection would show as volts. The simulation adds the parts in another order, so its rounding differs: a transistor's 1 Ω at a collector that only an LED's 0.6 nS hold, as in the example Transistor amplifier and switch with Q2 off, has a last digit that is worth 1 µV there. A box over most of a large circuit can ask for more pins than a block may have; that one is refused, and no other.",
+			about: "Every example but the two largest, eight random boxes of parts from each, always the same ones: the parts inside a box become a block (Blocks.make), the circuit is written and read again, and solved at rest, the H-bridge with two switches closed. Each part that carries current is still there once, on the circuit or in the block, with the voltages it had, within 5 µV: a changed connection would show as volts. The simulation adds the parts in another order, so its rounding differs: a transistor's 1 Ω at a collector that only an LED's 0.6 nS hold, as in the example Transistor amplifier and switch with Q2 off, has a last digit that is worth 1 µV there. A box over most of a large circuit can ask for more pins than a block may have; that one is refused, and no other. And the pins: none that a gate or a block inside drives is an input, a supply or a ground, and none that they only read is an output.",
 			run: () => {
 				let seed = 7;
 				const random = () => {
@@ -324,6 +324,8 @@ function tests(lookup) {
 				let repaired = 0;
 				let worst = 0;
 				let where = "none";
+				let pins = 0;
+				let turned = 0;
 				for (const example of circuit.examples) {
 					if (example.id === "rc_line" || example.id === "ring") continue;
 					// Each example has its own boxes, whatever other examples there are.
@@ -364,6 +366,18 @@ function tests(lookup) {
 							continue;
 						}
 						made++;
+						const inner = circuit.connections(result.block);
+						for (const { part, key } of inner.terminals) {
+							if (part.type !== "port") continue;
+							const ways = new Set();
+							for (const other of inner.terminals) {
+								if (inner.find(other.key) !== inner.find(key)) continue;
+								const { block, pin_list, logic } = parts.types[other.part.type];
+								if (block || logic) ways.add(block ? pin_list[other.index].direction : { in: "input", out: "output" }[logic.roles(other.part)[other.index]]);
+							}
+							if (ways.has("output") || (ways.has("input") && ways.size === 1)) pins++;
+							if (ways.has("output") ? !["output", "both"].includes(part.values.direction) : ways.has("input") && ways.size === 1 && part.values.direction === "output") turned++;
+						}
 						const again = circuit.read(copy(document));
 						repaired += again.notes.length;
 						const after = solve(again.document);
@@ -395,7 +409,8 @@ function tests(lookup) {
 					check("Blocks made", made >= 50 && refused === 0 && wide < 4, made + " made, " + wide + " with too many pins, " + refused + " refused for another reason" + (refused ? ", as " + where : ''), "at least 50, at most 3, none"),
 					check("Parts lost, or circuits with an error", lost === 0, lost ? lost + ", as " + where : "none", "none"),
 					same("Repairs when read again", repaired, 0),
-					at_most("Largest change of a voltage at rest", worst, 5e-6, "volt")
+					at_most("Largest change of a voltage at rest", worst, 5e-6, "volt"),
+					check("Pins on gates and blocks that go the other way", pins > 100 && turned === 0, turned + " of " + pins, "0 of more than 100")
 				];
 			}
 		},
@@ -473,6 +488,244 @@ function tests(lookup) {
 				refused("A source without the part whose current it reads", reader, ["B1", "R1"], "Select both, or neither");
 				const board = circuit.example("two_views");
 				refused("A part on the breadboard", board, ["R1", "D1"], "is on the breadboard");
+				return checks;
+			}
+		},
+		{
+			id: "blocks_make_directions",
+			group: "Blocks",
+			title: "The pins of a new block go the way that the pins inside it do",
+			about: "Small boards, a part or two of each made into a block, most of them drawn so that the side at which a net leaves would say the contrary. A gate's pins, those of a block, of all five directions, and those of the op-amps, the regulator, the timer, the motor drivers, a transistor and a controlled source keep theirs. A supply: what a power symbol names or a source outside feeds, but not a gate alone that is tied to it, nor what the block itself gives. Two-way: a net that is driven and read inside, and driven outside too. A bus: by what is on its bits. Where a resistor's ends say nothing, the pins outside do, and only then the side. In a block inside another the supply and the ground come from ports. A pin gets no name that another net inside has.",
+			run: () => {
+				const checks = [];
+				const said = (label, result, limit) => {
+					const list = [];
+					for (const { name, direction } of result.block ? blocks.pins(result.block) : []) list.push(name + ' ' + direction);
+					checks.push(same(label, result.problem || list.sort().join(", "), limit));
+				};
+				// A block of the parts that draw(board) returns, and the pins it gets.
+				const made = (label, draw, limit) => {
+					const board = circuit.empty();
+					const ids = new Set();
+					for (const part of draw(board)) ids.add(part.id);
+					said(label, blocks.make(board, blocks.sheet(board, ''), '', ids), limit);
+				};
+				// A part with a net label on each of its pins, by the pin's name; nets: other names for some, or null for none; rails: power symbols for some.
+				const named = (board, type, x, y, { turns = 0, nets = {}, rails = {} } = {}) => {
+					const part = add(board, type, x, y, turns);
+					for (const name of parts.pin_names(part)) {
+						if (rails[name]) add(board, "power", ...pin(part, name), 0, { name: rails[name] });
+						else if (nets[name] !== null) join(board, nets[name] || name, pin(part, name));
+					}
+					return part;
+				};
+				const five = (board) => define(board, "B1", "All five", (sheet) => {
+					for (const [index, direction] of ["input", "output", "both", "power", "ground"].entries()) {
+						port(sheet, direction, direction, 0, 4 * index);
+						add(sheet, "resistor", 0, 4 * index);
+					}
+				});
+
+				// Turned by half a turn: what reads is at the right.
+				for (const [type, limit] of [
+					["logic_nand", "A input, B input, Y output"],
+					["logic_d_flipflop", "Clock input, D input, Q output, Q̅ output"],
+					["npn_2n3904", "Base input, Collector output, Emitter input"],
+					["vcvs", "Control + input, Control − input, Output + output, Output − output"],
+					["opamp_ideal", "+ input input, Output output, − input input"],
+					["opamp_lm741", "+ input input, Output output, V+ power, V− power, − input input"],
+					["regulator_7805", "Ground ground, Input power, Output output"],
+					["timer_tlc555", "Control input, Discharge output, Ground ground, Output output, Reset input, Supply power, Threshold input, Trigger input"],
+					["driver_l293d", "1,2EN input, 1A input, 1Y output, 2A input, 2Y output, 3,4EN input, 3A input, 3Y output, 4A input, 4Y output, Ground ground, VCC1 power, VCC2 power"],
+					["driver_uln2003a", "1B input, 1C output, 2B input, 2C output, 3B input, 3C output, 4B input, 4C output, 5B input, 5C output, 6B input, 6C output, 7B input, 7C output, COM input, E ground"]
+				])
+					made(parts.types[type].label + ", turned", (board) => [named(board, type, 0, 0, { turns: 2 })], limit);
+				made("A block's pins, turned", (board) => [named(board, five(board), 0, 0, { turns: 2 })], "both both, ground ground, input input, output output, power power");
+				made("A two-way pin on the supply", (board) => [named(board, five(board), 0, 0, { nets: { both: "power" } })], "ground ground, input input, output output, power power");
+
+				for (const [label, type, rails, limit] of [
+					["A timer's supply and reset on +5V", "timer_tlc555", { Reset: "+5V", Supply: "+5V" }, "+5V power, Control output, Discharge output, Ground ground, Output output, Threshold input, Trigger input"],
+					["A timer from -5V to +5V", "timer_tlc555", { Ground: "-5V", Supply: "+5V" }, "+5V power, -5V ground, Control output, Discharge output, Output output, Reset input, Threshold input, Trigger input"],
+					["A regulator that gives +5V", "regulator_7805", { Output: "+5V" }, "+5V output, Ground ground, Input power"],
+					["A gate tied to +5V", "pmos_bs250", { Gate: "+5V" }, "Drain output, PIN1 input, Source output"],
+					["A gate and a source on +5V", "pmos_bs250", { Gate: "+5V", Source: "+5V" }, "+5V power, Drain output"],
+					["A gate and a drain on +5V", "nmos_2n7000", { Gate: "+5V", Drain: "+5V" }, "+5V power, Source output"],
+					["A collector on +5V", "npn_2n3904", { Collector: "+5V" }, "+5V power, Base input, Emitter output"]
+				])
+					made(label, (board) => [named(board, type, 0, 0, { rails: rails })], limit);
+				made("A gate on +5V, with the symbol", (board) => {
+					const transistor = named(board, "pmos_bs250", 0, 0, { rails: { Gate: "+5V" } });
+					const [, symbol] = board.parts;
+					const [x, y] = pin(transistor, "Gate");
+					wire(board, [x, y], [x, y + 10]);
+					add(board, "resistor", x, y + 10);
+					return [transistor, symbol];
+				}, "+5V power, Drain output, Source output");
+				made("A regulator that feeds a timer inside, and others", (board) => [named(board, "regulator_7805", 0, 0, { nets: { Output: "RAIL" } }), named(board, "timer_tlc555", 20, 0, { nets: { Supply: "RAIL", Reset: "RAIL" } })], "Control output, Discharge output, Ground ground, Input power, Output output, RAIL output, Threshold input, Trigger input");
+				made("A source of +5V, and a resistor on +5V", (board) => {
+					const source = add(board, "dc_voltage", 0, 0, 1);
+					add(board, "ground", 0, 4);
+					const load = add(board, "resistor", 20, 0);
+					add(board, "power", 20, 0, 0, { name: "+5V" });
+					join(board, "OUT", [24, 0]);
+					return [source, load, add(board, "power", 0, 0, 0, { name: "+5V" })];
+				}, "+5V output, GND ground, OUT output");
+
+				// A resistor from the net OUT to an end of a source, whose other end is on ground, and the source itself.
+				const supplied = (type, end, values = {}) => (board) => {
+					const source = add(board, type, 20, 0, 1, { values: values });
+					const load = add(board, "resistor", 0, 0);
+					const ends = parts.terminals(source);
+					wire(board, [4, 0], [16, 0], [16, ends[end][1]], ends[end]);
+					add(board, "ground", ...ends[1 - end]);
+					join(board, "OUT", [0, 0]);
+					return [load, source];
+				};
+				for (const type of ["dc_voltage", "battery_9v", "bench_supply"]) {
+					made(parts.types[type].label + " outside", (board) => supplied(type, 0)(board).slice(0, 1), "OUT input, VCC power");
+					made(parts.types[type].label + " inside", (board) => supplied(type, 0)(board).slice(1), "GND ground, PIN1 output");
+				}
+				for (const [label, type, end, values, limit] of [
+					["The − of a battery outside", "battery_9v", 1, {}, "OUT input, PIN1 output"],
+					["A pulse source outside", "pulse_voltage", 0, {}, "OUT input, PIN1 input"],
+					["A behavioral source outside", "behavioral", 0, {}, "OUT input, PIN1 input"],
+					["A current source outside", "dc_current", 0, {}, "OUT input, PIN1 output"],
+					["An ohmmeter outside", "multimeter", 0, { function: "resistance" }, "OUT input, PIN1 output"]
+				])
+					made(label, (board) => supplied(type, end, values)(board).slice(0, 1), limit);
+
+				// A net of two gates inside, and one of a gate outside.
+				for (const [label, inside, outside, limit] of [
+					["A net driven and read inside", ["logic_tristate", "logic_not"], null, "A input, EN input, NET output, Y output"],
+					["The same, driven outside as well", ["logic_tristate", "logic_not"], "logic_tristate", "A input, EN input, NET both, Y output"],
+					["A net driven inside and outside, and read by neither", ["logic_tristate"], "logic_tristate", "A input, EN input, NET output"]
+				])
+					made(label, (board) => {
+						const taken = [];
+						for (const type of inside) taken.push(named(board, type, 0, 10 * taken.length, { nets: type === "logic_not" ? { A: "NET" } : { Y: "NET" } }));
+						if (outside) named(board, outside, 0, 20, { nets: { A: "OTHER", Y: "NET", EN: "OTHER_EN" } });
+						return taken;
+					}, limit);
+
+				/*
+					A bus of four bits to the right of its splitter, which leads to four gates' inputs or outputs, or to four two-way pins. ground: whether another splitter outside has the bus's last bit on ground.
+				*/
+				const bus = (board, reads, ground) => {
+					const splitter = add(board, "bus_splitter", 30, 0, 0, { values: { width: 4, each: 1 } });
+					splitter.flip = true;
+					const [end, ...branches] = parts.terminals(splitter);
+					const taken = [splitter];
+					for (const [bit, branch] of branches.entries()) {
+						const gate = add(board, "logic_not", 10, 10 * bit, reads ? 2 : 0);
+						taken.push(gate);
+						wire(board, branch, pin(gate, reads ? 'A' : 'Y'));
+						join(board, "BIT" + bit, pin(gate, reads ? 'Y' : 'A'));
+					}
+					join(board, "BUS[3..0]", end);
+					if (!ground) return taken;
+					const other = add(board, "bus_splitter", 40, 0, 0, { values: { width: 4, each: 1 } });
+					join(board, "BUS[3..0]", parts.terminals(other)[0]);
+					add(board, "ground", ...parts.terminals(other)[4]);
+					return taken;
+				};
+				made("A bus that four gates read", (board) => bus(board, true, false), "BIT0 output, BIT1 output, BIT2 output, BIT3 output, BUS[3..0] input");
+				made("The same, a bit of it on ground outside", (board) => bus(board, true, true), "BIT0 output, BIT1 output, BIT2 output, BIT3 output, BUS[3..0] input");
+				made("A bus that four gates drive", (board) => bus(board, false, false), "BIT0 input, BIT1 input, BIT2 input, BIT3 input, BUS[3..0] output");
+				made("A bus with a two-way pin on a bit", (board) => {
+					const splitter = add(board, "bus_splitter", 0, 0, 0, { values: { width: 4, each: 1 } });
+					const block = named(board, five(board), 20, 0, { nets: { both: null } });
+					wire(board, parts.terminals(splitter)[1], pin(block, "both"));
+					join(board, "BUS[3..0]", parts.terminals(splitter)[0]);
+					return [splitter, block];
+				}, "BUS[3..0] both, ground ground, input input, output output, power power");
+				made("A display's bus, its last bit on +5V", (board) => {
+					const splitter = add(board, "bus_splitter", 0, 0, 0, { values: { width: 4, each: 1 } });
+					const display = add(board, "logic_hex_display", -20, 0);
+					const [end, ...branches] = parts.terminals(splitter);
+					wire(board, end, [-2, 0], [-2, -10], [-24, -10], [-24, pin(display, 'D')[1]], pin(display, 'D'));
+					for (const [bit, branch] of branches.entries())
+						if (bit < 3) join(board, "BIT" + bit, branch);
+						else add(board, "power", ...branch, 0, { name: "+5V" });
+					return [splitter, display];
+				}, "BIT0 input, BIT1 input, BIT2 input, PIN1 input");
+
+				// A resistor whose ends lead to a pin at its left and one at its right.
+				for (const [label, left, right, limit] of [
+					["A resistor from a gate's output back to one's input", ["logic_not", 'A'], ["logic_not", 'Y'], "LEFT output, RIGHT input"],
+					["A resistor that feeds a timer at its left", ["timer_tlc555", "Supply"], ["resistor", null], "LEFT output, RIGHT output"],
+					["A two-way pin at a resistor's right", ["resistor", null], ["block", "both"], "LEFT input, RIGHT input"],
+					["A resistor between two others", ["resistor", null], ["resistor", null], "LEFT input, RIGHT output"]
+				])
+					made(label, (board) => {
+						const middle = add(board, "resistor", 0, 0);
+						for (const [[type, name], at, net] of [[left, 0, "LEFT"], [right, 4, "RIGHT"]]) {
+							const part = add(board, type === "block" ? five(board) : type, at ? 30 : -30, 10);
+							join(board, net, [at, 0], name === null ? parts.terminals(part)[0] : pin(part, name));
+						}
+						return [middle];
+					}, limit);
+				made("A gate and a drain on one net, read outside at the left", (board) => {
+					named(board, "logic_not", -30, 0, { nets: { A: "NET" } });
+					return [named(board, "nmos_2n7000", 0, 0, { nets: { Gate: "NET", Drain: "NET" } })];
+				}, "NET output, Source output");
+				// The LM741's model has sources of its own, which supply nothing outside it.
+				made("A filter before an LM741, with the ground of the two", (board) => {
+					const upper = add(board, "resistor", 0, 0);
+					const lower = add(board, "capacitor", 4, 0, 1);
+					join(board, "IN", [0, 0]);
+					named(board, "opamp_lm741", 20, 0, { nets: { "+ input": "FILTERED" } });
+					join(board, "FILTERED", [4, 0]);
+					wire(board, [4, 4], [4, 10]);
+					add(board, "resistor", 4, 10);
+					return [upper, lower, add(board, "ground", 4, 4)];
+				}, "FILTERED output, GND ground, IN input");
+
+				made("A timer's supply without a name", (board) => {
+					const chip = named(board, "timer_tlc555", 0, 0, { nets: { Supply: null } });
+					const [x, y] = pin(chip, "Supply");
+					wire(board, [x, y], [x, y - 10]);
+					add(board, "resistor", x, y - 10);
+					return [chip];
+				}, "Control output, Discharge output, Ground ground, Output output, Reset input, Supply power, Threshold input, Trigger input");
+				made("Nets named PIN1, VCC and GND inside", (board) => {
+					const taken = [];
+					// A pair of resistors for each, with the name between them.
+					for (const [index, name] of ["PIN1", "VCC", "GND"].entries()) {
+						const y = 10 * index;
+						taken.push(add(board, "resistor", 0, y), add(board, "resistor", 4, y), add(board, "net_label", 4, y, 0, { name: name }));
+						for (const x of [-10, 8]) {
+							wire(board, x < 0 ? [-6, y] : [8, y], x < 0 ? [0, y] : [12, y]);
+							if (index) add(board, "resistor", x < 0 ? x : 12, y);
+						}
+					}
+					add(board, "dc_voltage", -6, 0, 1);
+					add(board, "ground", 12, 0);
+					return taken;
+				}, "GND_2 ground, PIN2 input, PIN3 output, PIN4 input, PIN5 output, VCC_2 power");
+				made("A net with one name inside and another outside", (board) => {
+					const middle = add(board, "resistor", 0, 0);
+					join(board, "OUTSIDE", [-4, 0]);
+					wire(board, [-4, 0], [0, 0]);
+					join(board, "FAR", [4, 0]);
+					return [middle, add(board, "net_label", 0, 0, 0, { name: "INSIDE" })];
+				}, "FAR output, INSIDE input");
+
+				// Inside a block: all of its parts but the ports; and a resistor whose ports are drawn the wrong way round.
+				const inner = (project, path, ids) => {
+					blocks.bind(project.blocks);
+					const sheet = blocks.sheet(project, path);
+					const chosen = new Set(ids);
+					for (const part of ids ? [] : sheet.parts) chosen.add(part.id);
+					return blocks.make(project, sheet, path, chosen);
+				};
+				said("All of a NAND gate in the example Half adder", inner(circuit.example("half_adder"), "X5", null), "A input, B input, GND ground, VDD power, Y output");
+				const wrong = circuit.empty();
+				add(wrong, define(wrong, "B1", "Wrong way round", (sheet) => {
+					add(sheet, "resistor", 0, 0);
+					port(sheet, "OUT", "output", 0, 0);
+					port(sheet, "IN", "input", 4, 0);
+				}), 0, 0);
+				said("A resistor whose input is at its right", inner(wrong, "X1", ["R1"]), "IN input, OUT output");
 				return checks;
 			}
 		},

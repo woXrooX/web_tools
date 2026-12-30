@@ -1314,9 +1314,18 @@ class Hold {
 	What a timer's output does (roadmap step 4.8): nothing electrical; it takes no current. It notes when the voltage of
 	its first node from its second crosses half the supply, its third node's from the second, straight between the
 	points before and after. Its reading: voltage, the time between its last two rises, its period, in seconds, and
-	second, how long it was last high; 0 until each is known.
+	second, how long it was last high; 0 until each is known, and from the start again once the supply was off: what is left
+	of the voltages then changes its sign by rounding and by the integration.
 */
 class Timing {
+	/////////////////////////// Static
+
+	/////////// Variables
+
+	// The least supply that has a half to cross, in volts: below it neither transistor of the output conducts.
+	static #least_supply = 0.5;
+
+
 	/////////////////////////// Object
 
 	/////////// Variables
@@ -1348,7 +1357,12 @@ class Timing {
 
 	accept(engine) {
 		const low = engine.voltage(this.nodes[1]);
-		const over = engine.voltage(this.nodes[0]) - low - (engine.voltage(this.nodes[2]) - low) / 2;
+		const supply = engine.voltage(this.nodes[2]) - low;
+		if (supply < Timing.#least_supply) {
+			this.restart();
+			return false;
+		}
+		const over = engine.voltage(this.nodes[0]) - low - supply / 2;
 		const before = this.#before;
 		this.#before = { time: engine.now, over: over };
 		if (!before || (before.over > 0) === (over > 0)) return false;

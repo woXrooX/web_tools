@@ -140,6 +140,8 @@ class Switches {
 	// How far a supply moves before the network is solved anew, as a part of it; and how far a node, before the held ones beside it are.
 	static #supply_slack = 0.005;
 	static #felt_move = 0.01;
+	// What a supply that is off counts as, in volts: next to nothing. Its transistors are still there, with the charge on their gates and with their body diodes.
+	static #least_supply = 1e-9;
 	// From how much more of a push on both ends of the ranges are looked at (#crosses), as a part of the highest voltage.
 	static #crossed_push = 0.1;
 	// How well a node's voltage is known, as a part of the highest one, where what flows through it is counted.
@@ -762,7 +764,7 @@ class Switches {
 
 	#voltage(rail) {
 		const supply = this.#given.rails[rail];
-		return supply < 0 ? 0 : Math.max(0, this.#supplies[supply].voltage);
+		return supply < 0 ? 0 : Math.max(Switches.#least_supply, this.#supplies[supply].voltage);
 	}
 
 	#is_node(signal) {

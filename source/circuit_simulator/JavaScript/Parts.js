@@ -101,7 +101,7 @@
 	- pins, across (roadmap steps 4.2 to 4.4), for a transistor, an op-amp, a controlled source, a motor or a motor driver: the
 	  name of each terminal, in order, and the two pins, { pins, label, text }, between which its voltage is read. Its reading gives
 	  the current into each pin (#pin_reading), and its leads run straight from each terminal.
-	- supply_pins: for a chip with voltages, the places of the pins that it takes its supply from, { power, ground }, ground those that are to be on ground. Its model holds only with a supply, so one that has none at one of them is not wired up yet (Unwired.js).
+	- supply_pins: for a chip with voltages, the places of the pins that it takes its supply from, { power, ground }, ground those that are to be on ground. Its model holds only with a supply, so one that has none at one of them is not wired up yet (Unwired.js), and a new block's pin at one of them is a Supply or a Ground (Blocks.js).
 	- motor (roadmap step 4.9): for a motor, what of its shaft a probe can read, in the order its panel offers it: keys of shaft.
 	- text, for a value field: it holds text, an expression (text_problem), not a number. expression: true for the
 	  behavioral source, whose elements carry it to Circuit.compile, which finds the nets and parts it names.
@@ -1001,7 +1001,7 @@ class Parts {
 				{ label: "Into supply", key: "terminals", index: 7, unit: "ampere", measured: true },
 				{ label: "Power", key: "power", unit: "watt", measured: true }
 			],
-			readings: "Output: its voltage from the ground pin. Supply: its supply pin's. Frequency and Duty cycle: of the output's last whole cycle, between rises through half the supply; High time: its last pulse. After each, where the parts around it are wired as the datasheet's astable or monostable circuit, what the datasheet's formula gives and how far the simulation is from it. The formulas leave out the chip's delays and the discharge transistor's resistance. Into output, discharge and supply: the current into each. Nets: of pins 1 to 8.",
+			readings: "Output: its voltage from the ground pin. Supply: its supply pin's. Frequency and Duty cycle: of the output's last whole cycle, between rises through half the supply; High time: its last pulse. They start again once the supply was off. After each, where the parts around it are wired as the datasheet's astable or monostable circuit, what the datasheet's formula gives and how far the simulation is from it. The formulas leave out the chip's delays and the discharge transistor's resistance. Into output, discharge and supply: the current into each. Nets: of pins 1 to 8.",
 			about: null,
 			elements: (part, nodes) => Parts.#vendor_subcircuit(part, nodes).concat([{ id: part.id + ".TIME", kind: "timing", nodes: [nodes[2], nodes[0], nodes[7]], pins: nodes }]),
 			reading: (part, measure, volts, elements) => Parts.#timer_reading(part, measure, volts, elements),
@@ -3101,7 +3101,8 @@ class Parts {
 		else if (entry.file) {
 			lines.push([entry.kind, ". The manufacturer's SPICE macromodel, ", entry.file, ": a small circuit of transistors, diodes and controlled sources that behaves as the part does at its pins, not the part's own circuit. All of it is simulated."]);
 			lines.push(["It models gain and bandwidth, slew rate, offset voltage and current, bias current, common-mode error, supply current, and the output's voltage and current limits. Not modeled: its own noise (the noise analysis has only that of the resistors and junctions in its model), spread from part to part, and what a damaged one does."]);
-			if (entry.added) lines.push([entry.added.about]);
+			if (entry.changes)
+				for (const line of entry.changes.about) lines.push([line]);
 		}
 		else {
 			lines.push([entry.kind, ". The Gummel-Poon model, as ngspice computes it, with the manufacturer's parameters: gain that falls at low and high current, the Early effect, saturation, junction and diffusion charge, series resistances."]);

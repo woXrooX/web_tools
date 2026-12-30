@@ -12,8 +12,8 @@
 	its datasheet's test temperature and the range of temperatures it allows (temperature).
 
 	Transistors (roadmap step 4.3) follow the SPICE Gummel-Poon model's names the same way (bjt_defaults). An op-amp's card
-	(roadmap step 4.2) names its file in Vendor.js and the subcircuit in it, which Spice.js reads; no number of it is here. added: a resistor between two nodes inside
-	the subcircuit that this tool adds to it, with where its value is from and, in about, what the tool says of it.
+	(roadmap step 4.2) names its file in Vendor.js and the subcircuit in it, which Spice.js reads; no number of it is here. changes: what this tool changes in that
+	subcircuit, lines by the name of the file's line that each stands in place of, and in about what the tool says of them; the file stays as its maker wrote it.
 	Each vendor part states its model's licence (roadmap step 4.1): a file is copied here only when its terms allow it.
 	A card's ratings are its datasheet's absolute maximum ratings; a part past one is damaged (roadmap step 5.3, Parts.limits). A rating of pulses
 	names the period it holds over, peak_period in seconds, as its peak_condition says.
@@ -603,13 +603,29 @@ class Models {
 			file: "LM741.MOD",
 			subcircuit: "LM741/NS",
 			pins: ["plus", "minus", "supply_plus", "supply_minus", "out"],
-			// Across L2 and R13, into which G4 sends 3.1623e-8 A for each volt of the common-mode voltage.
-			added: {
-				id: "RCM",
-				nodes: ["98", "16"],
-				resistance: 1 / 3.1623e-8,
-				source: "1 / G4 of the same file, at which the common-mode error, as an input voltage, is as large as the common-mode voltage",
-				about: "In its file the common-mode error grows with the frequency without end, by an inductor alone. This tool adds a resistor of 31.6 MΩ across it, which ends that at 9.5 MHz, where the error is as large as the common-mode voltage itself. Without it, whatever moved the inputs within picoseconds, the last digit of a number too, was amplified until the run stopped, in ngspice as well. Analog Devices' macromodels, which are built alike, end it too."
+			/*
+				Each line stands in place of the file's line of that name, in SPICE's words, and what is before .ENDS is new. V(40,50) says how much of its fixed sources the supply carries: all of them from 4 V on, from where
+				the circuit is the file's but for RCM. Below 2 × 1.63 V the sources of its output's limits would conduct into each other. BG1: the second stage's gain falls with its bias, or a few microvolts of supply would swing its output from
+				limit to limit; and its input transistors can steer I1 × R3 × 2.1 mS, 108 µA, not more: only an input above the supply would, through a junction. GF6: the current of V6 is that through R16, 25 Ω. RCM: 1 / G4, across L2 and
+				R13, at which the common-mode error, as an input voltage, is as large as the common-mode voltage.
+			*/
+			changes: {
+				lines: {
+					IOS: "GOS 2 1 40 50 20N",
+					I1: "GI1 4 50 40 50 100U",
+					I2: "GI2 99 50 40 50 1.6MA",
+					V2: "EV2 99 8 40 50 1.63",
+					V3: "EV3 10 50 40 50 1.63",
+					G1: "BG1 98 9 I=V(40,50)*MAX(MIN(2.1E-3*V(5,6),1.1E-4*V(40,50)),-1.1E-4*V(40,50))",
+					F6: "GF6 50 99 23 24 0.04\nGQ6 50 99 40 50 450U",
+					V6: "EV6 26 22 40 50 0.65",
+					V7: "EV7 22 27 40 50 0.65",
+					".ENDS": "BFULL 40 50 V=MIN(1,MAX(0,V(99,50)/4))\nRCM 98 16 {1/3.1623E-8}\n.ENDS"
+				},
+				about: [
+					"In its file the common-mode error grows with the frequency without end, by an inductor alone. This tool adds a resistor of 31.6 MΩ across it, which ends that at 9.5 MHz, where the error is as large as the common-mode voltage itself. Without it, whatever moved the inputs within picoseconds, the last digit of a number too, was amplified until the run stopped, in ngspice as well. Analog Devices' macromodels, which are built alike, end it too.",
+					"In its file fixed sources give its bias, its supply current and its limits, without a supply too: a chip on a dead supply fed its surroundings. Here they are whole from 4 V of supply on, where the circuit is the file's, and below that they fall with the supply to nothing, and the gain of its second stage with them. Its datasheet has no values below ±5 V."
+				]
 			},
 			ratings: {
 				source: "National Semiconductor datasheet DS009341, LM741, August 2000: absolute maximum ratings; the input voltage is limited to the supply voltage where the supply is under ±15 V",
@@ -983,6 +999,9 @@ class Models {
 		Chips (roadmap steps 4.7, 4.8 and 4.10): a macromodel written out (circuit), its pins in the order of its type's
 		terminals. start: [an inner node, the place of a pin], what a run's operating point holds it to (Devices.js, Hold). ngspice: what is another way there, for the notes of a netlist (Netlist.js).
 
+		In the LM7805, BDRIVE has the base current come out of the input, through RB, and never go back into it, and BLOW has the amplifier's lower limit, 1 V, never lie above the upper one, which is 1 V below the input. In the
+		library the driver was two sources in series between the input and the base, through which a current went either way, and the lower limit was a source of 1 V.
+
 		No maker publishes a model of the two motor drivers, so theirs are made here from their datasheets' typical values at 25 °C.
 		What is inside the L293D is not published either, so its card has its datasheet's numbers of its pins (driver) in place of a
 		circuit, and Drivers.js the equations that go through them.
@@ -1011,12 +1030,11 @@ class Models {
 				D1 6 7 DLIM
 				D2 8 6 DLIM
 				VHIGH 3 7 1
-				VLOW 8 GND 1
+				BLOW 8 GND V=MIN(1,V(7,GND))
 				GQ IN GND IN OUT1 2E-5
 				RQ OUT1 GND 1020 TC=0.001
-				EIN IN 16 IN GND 1
-				EDRIVE 16 9 GND 6 1
-				RB 9 10 1k TC=0.003
+				RB IN 9 1k TC=0.003
+				BDRIVE 9 10 V=V(IN,10)-MAX(0,V(6,10))
 				Q1 IN 10 11 QN
 				Q2 IN 11 12 QN 10
 				RE 11 12 2k
@@ -1034,7 +1052,7 @@ class Models {
 			subcircuit: "LM7805",
 			about: [
 				"PSpice's library model, its circuit written out here: a reference that starts once the input passes 3 to 3.7 V, an amplifier, two output transistors, a current limit that folds back at a high input voltage, and the current of its ground pin. It is the simulator maker's, not a chip maker's.",
-				"It holds 4.99 V from about 7 V in, as the datasheet's 2 V of dropout says; below that its output follows its input. Its library returns two inner currents to the simulator's ground; here they return through the ground pin, so its pins' currents add up.",
+				"It holds 4.99 V from about 7 V in, as the datasheet's 2 V of dropout says; below that its output follows its input. Its library returns two inner currents to the simulator's ground; here they return through the ground pin, so its pins' currents add up. Two things are changed where its input is off or low. Its driver also took current back out of the output and gave it to the input, so another supply at the output lifted a dead input to four times its own voltage: here it only gives. And of its amplifier's two limits the lower one lay above the upper one below 2 V of input, so that both drove current into each other, and with a ground pin that was not on ground no answer was left: here it goes along with the other.",
 				["Not modeled: heat. A real one shuts itself down once its junction is too hot. The tool warns past ", { value: 1.92, unit: "watt" }, ", where a TO-220 with no heat sink reaches 150 °C in 25 °C air. Nor are the oscillation of one without its capacitors and the chip's own noise: the noise analysis has only that of the resistors and junctions in its model."]
 			],
 			ratings: {
@@ -1059,10 +1077,10 @@ class Models {
 			licence: "No file is copied: this is its circuit with its numbers",
 			circuit: `.subckt TLC555 GND TRIG OUT RESET CONT THRES DISCH VDD
 				EREF 15 GND VDD GND 0.5
-				BSOURCE VDD OUT I=MAX(12.5E-3*(V(VDD,GND)-7/3*V(31,GND)),0)
-				BSINK OUT GND I=MAX(67E-3*(7*V(31,GND)-3*V(VDD,GND))/4,0)
-				VHIGH VDD 27 0.8
-				VLOW 28 GND 0.85
+				EHIGH 40 GND VDD GND 1
+				BSUPPLY VDD GND I=165E-6*TANH(V(VDD,GND)/2.5)
+				EPULL 27 VDD 31 15 2
+				ESINK 28 GND 31 15 2
 				VRESET 30 GND 1.2
 				C1 29 GND 700E-15
 				RREF2 30 GND 100E3
@@ -1075,21 +1093,22 @@ class Models {
 				R5 9 GND 75E3
 				R6 10 11 1E3
 				R7 13 14 1E3
-				R8 VDD 12 150E3
+				R8 40 12 150E3
 				R9 RESET VDD 500E9
 				R10 20 19 1E3
 				R11 16 17 1E3
-				R12 VDD 18 150E3
+				R12 40 18 150E3
 				CSET 18 15 0.1E-12
-				R13 VDD 21 150E3
+				R13 40 21 150E3
 				CKEEP 21 15 0.1E-12
 				RTHRES 21 12 10E6
 				R14 22 23 1E3
-				R15 VDD 26 150E3
+				R15 40 26 150E3
 				CGATE 26 15 0.1E-12
 				BDRIVE 32 GND V=MIN(MAX(1000*V(26,15),0),V(VDD,GND))
-				RDRIVE 32 31 107E3
+				RDRIVE 32 31 63E3
 				CDRIVE OUT 31 0.1E-12
+				CGATES 31 15 0.1E-12
 				R16 24 25 1E3
 				R19 DISCH GND 500E9
 				R20 29 32 1E6
@@ -1107,8 +1126,6 @@ class Models {
 				D12 18 23 DMOD
 				D13 26 25 DMOD
 				D14 GND 25 DMOD1
-				D15 OUT 27 DMOD
-				D16 28 OUT DMOD
 				E1 10 15 THRES CONT 1000
 				E2 13 15 TRIG 9 1000
 				E3 16 GND 15 12 1000
@@ -1116,7 +1133,11 @@ class Models {
 				E5 24 GND 15 18 1000
 				E7 20 GND RESET 30 1000
 				M1 DISCH 29 GND GND MOSMOD
+				MPULL OUT 27 VDD VDD PULL
+				MSINK OUT 28 GND GND SINK
 				.model MOSMOD NMOS(LEVEL=1 KP=1 VTO=1 RD=5)
+				.model PULL PMOS(LEVEL=1 KP=1.3E-3 VTO=-0.5 RD=26)
+				.model SINK NMOS(LEVEL=1 KP=12.4E-3 VTO=0.7 RD=6.85)
 				.model DMOD D(IS=1E-14)
 				.model DMOD1 D(IS=1E-9)
 				.ends`,
@@ -1126,12 +1147,13 @@ class Models {
 			about: [
 				"Texas Instruments' macromodel, its circuit written out here: the divider of three 75 kΩ, two comparators, a latch, reset, the output and the discharge transistor, as they behave at the pins, not the chip's own circuit.",
 				"Its latch had no memory of its own, only the simulator's last answer, so a fast trigger could be lost, in ngspice too. This tool adds 0.1 pF to each of its two nodes and to the one behind them, a delay of 15 ns, and leaves out the 1 µΩ in series with its diodes, less than 3 µV.",
-				"Its output and its discharge transistor moved before its latch had closed: a slow oscillator stood still on its threshold, in ngspice too, and one on a battery stopped the run. In its datasheet's block diagram both follow the latch. So here a buffer behind the latch drives them. 107 kΩ and 0.1 pF give the output the edges of its datasheet, 20 ns up and 15 ns down, and 10 MΩ from the latch back to its comparators, which shift a level by less than a millionth, let it close without hesitating.",
+				"Its output and its discharge transistor moved before its latch had closed: a slow oscillator stood still on its threshold, in ngspice too, and one on a battery stopped the run. In its datasheet's block diagram both follow the latch. So here a buffer behind the latch drives them. 63 kΩ and 0.1 pF give the output the edges of its datasheet, 20 ns up and 15 ns down, and 10 MΩ from the latch back to its comparators, which shift a level by less than a millionth, let it close without hesitating.",
 				"Its comparators counted their output from ground, where the latch compares it with half the supply: a supply that gave way held the latch half-way. Here both are counted from half the supply. At 5 V that takes the levels of the trigger and the threshold from 0.04 % of the supply above a third and two thirds of it to 0.01 % below.",
-				"Both transistors of its output conducted at each edge, and a little all the while it was high: 0.67 mA at 5 V, where its datasheet has 0.18 mA, at most 0.35 mA. Here only one of them conducts at a time: 0.09 mA low, 0.17 mA high.",
+				"Its output was two current sources between two fixed voltages. They gave current without a supply too, 1.4 A into a wire from its low output to its own ground, and lost 0.02 V under a load that takes 1.3 V from a real one. Here it is two transistors, of which only one conducts at a time, fitted to the voltages that its datasheet gives, from 2 V to 15 V and up to 100 mA: they are within 0.1 V of them.",
+				"Its comparators and its latch took their current from the supply pin, more or less of it by their state, and where a supply gave way, that held them half-way at a slow edge. Here no pin feeds them. The supply current is its datasheet's, 0.18 mA at 5 V and 0.23 mA at 15 V; while its output is high, 100 kΩ take 0.05 mA more at 5 V.",
 				"A run starts with its output low and its discharge transistor on, as before power, where a plain operating point would leave an oscillator balanced and still.",
 				"Its discharge transistor is 5 Ω at any current, less than a real one: the brief peak as it empties a capacitor reads too high, so the tool does not hold that pin to its 150 mA.",
-				"Not modeled: the chip's own supply current as it switches, by its datasheet as much as 115 pF more at its output would take at 5 V, its own noise (the noise analysis has only that of the resistors and transistors in its model), spread from part to part, damage, and the output's dependence on temperature."
+				"Not modeled: the chip's own supply current as it switches, by its datasheet as much as 115 pF more at its output would take at 5 V, its own noise (the noise analysis has only that of the resistors and transistors in its model), spread from part to part, and damage."
 			],
 			ratings: {
 				source: "Texas Instruments datasheet TLC555, SLFS043, Rev. K, absolute maximum ratings: supply 18 V; output and discharge sink current 150 mA; output source current 15 mA",

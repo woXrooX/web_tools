@@ -22,6 +22,7 @@ function tests(lookup) {
 	const tables = lookup("SwitchTables");
 	const bridges = lookup("Bridges");
 	const engine_class = lookup("Engine");
+	const lab_class = lookup("Lab");
 	const models = lookup("Models");
 	const spice = lookup("Spice");
 	const curve_options = lookup("GateTest").curve_options;
@@ -324,7 +325,7 @@ function tests(lookup) {
 			id: "switches_supply",
 			group: "Switch level",
 			title: "Low supplies, and one that moves",
-			about: "Two inverters with 100 pF each at 3.7, 3.5, 3.3, 3 and 2 V: a value that is a 0 or a 1 is that of the transistors, and one that they do not make is unknown. A supply that goes from 5 to 9, 12, 5, 4, 3 and 0 V and back under a network that stands still: a net that is a 1 goes along, up to where the P-channels no longer conduct. What a drawn block says of a supply that is too low.",
+			about: "Two inverters with 100 pF each at 3.7, 3.5, 3.3, 3 and 2 V: a value that is a 0 or a 1 is that of the transistors, and one that they do not make is unknown. A supply that goes from 5 to 9, 12, 5, 4, 3 and 0 V and back under a network that stands still: a net that is a 1 goes along, up to where the P-channels no longer conduct. What a drawn block says of a supply that is too low. A drawn NAND gate whose supply goes to 0 V, and a little below, and comes back, while others hold its pins: no wire leaves their range. In the version before the run stopped with an error, and in other circuits the charge of a gate went out onto its wire at once: one had 9.9 kV on it.",
 			run: () => {
 				const checks = [];
 				const chain = [['C', 'B', 1e-10], ['C', 'Y', 1e-10]].concat(cells.inverter('A', 'B'), cells.inverter('B', 'Y'));
@@ -343,8 +344,8 @@ function tests(lookup) {
 					network.run(1e-5);
 					const [least, most] = network.range('Y');
 					// At 3 V nothing charges it, and it keeps what the P-channel left when it let go.
-					const right = supply === 3 ? least > 2.9 && most < 4 : supply ? least > supply - 0.01 && most < supply + 0.01 : most < 0.7;
-					checks.push(check("A 1 while the supply is at " + units.readout(supply, "volt", 2), right, network.value('Y') + ", " + least.toFixed(2) + " to " + most.toFixed(2) + " V", supply === 3 ? "what it kept, 2.9 to 4 V" : supply ? "the supply's" : "0 V"));
+					const right = supply === 3 ? least > 2.9 && most < 4 : supply ? least > supply - 0.01 && most < supply + 0.01 : most < 0.8;
+					checks.push(check("A 1 while the supply is at " + units.readout(supply, "volt", 2), right, network.value('Y') + ", " + least.toFixed(2) + " to " + most.toFixed(2) + " V", supply === 3 ? "what it kept, 2.9 to 4 V" : supply ? "the supply's" : "what the P-channel's body diode leaves, up to 0.8 V"));
 					if (supply > 3) checks.push(same("The 0 before it", network.value('B'), '0'));
 				}
 
@@ -361,6 +362,20 @@ function tests(lookup) {
 				};
 				checks.push(same("A drawn inverter at 5 V: notes", notes(5).join(' '), ''));
 				checks.push(same("At 3.3 V, the P-channel alone", notes(3.3).join(' '), "note: Its supply is 3.3 V. Gates of these transistors switch from about 3.6 V on, and as switches they have the delays of there: real ones are slower, or do not switch at all."));
+
+				for (const low of [0, -0.07]) {
+					const lab = new lab_class("Off and on");
+					lab.add("pulse_voltage", "V1", ["VCC", '0'], { low: low, high: 5, delay: 0, rise: 1e-4, fall: 1e-4, width: 1e-4, period: 5e-4 }).add("dc_voltage", "V2", ["OTHER", '0'], { voltage: 5 });
+					lab.add("pulse_voltage", "V3", ["DRIVE", '0'], { low: 0, high: 3, delay: 0, rise: 1e-6, fall: 1e-6, width: 2e-5, period: 4e-5 });
+					lab.add("resistor", "R1", ["DRIVE", 'A'], { resistance: 1000 }).add("resistor", "R2", ["OTHER", 'B'], { resistance: 1e6 }).add("resistor", "R3", ["OTHER", 'Y'], { resistance: 1000 });
+					lab.add("CMOS NAND gate", "U1", { A: 'A', B: 'B', Y: 'Y', VDD: "VCC", GND: '0' }, {}, { level: "switch" });
+					const run = lab.start({ watch: ['A', 'B', 'Y'], step: 1e-5 });
+					run.advance(1e-3);
+					let [lowest, highest] = [0, 0];
+					for (const name of ['A', 'B', 'Y'])
+						for (const volts of run.curve(name).y) [lowest, highest] = [Math.min(lowest, volts), Math.max(highest, volts)];
+					checks.push(check("A supply that goes from 5 V to " + low + " V and back, twice: the wires", lowest >= -0.01 && highest <= 5.01, units.format(lowest, "volt", 4) + " to " + units.format(highest, "volt", 4), "0 to 5 V"));
+				}
 				return checks;
 			}
 		},
@@ -426,6 +441,16 @@ function tests(lookup) {
 					["rising", (card) => card.rises.delays[1][1], 0.03]
 				]) checks.push(check("At 4.7 V, between two of the table: " + label, apart(take(straight), take(measured)) <= limit, (100 * apart(take(straight), take(measured))).toFixed(2) + " %", "at most " + 100 * limit + " %"));
 				checks.push(same("The usual numbers of the BS250 are those at 5 V", apart(timing.usual("BS250"), timing.card("BS170", "BS250", 5, temperature).p), 0));
+				// Near the lowest supply a transistor alone does not get a node to the switching point: its resistance on the way there has no end, and at the next supply of the table it has one.
+				let none = 0;
+				const count = (value) => {
+					if (Number.isNaN(value)) none++;
+					if (value === null || typeof value !== "object") return;
+					for (const inner of Object.values(value)) count(inner);
+				};
+				for (const name of ["BS170", "2N7000"])
+					for (let supply = 3.5; supply < 6; supply += 0.1) count(timing.card(name, "BS250", supply, temperature));
+				checks.push(same("Numbers that are none, at supplies from 3.5 V to 6 V", none, 0));
 				checks.push(near("The lowest supply of a BS170 and a BS250", timing.lowest("BS170", "BS250"), 3.559, 1e-3, "volt"));
 				checks.push(near("Of a 2N7000 and a BS250", timing.lowest("2N7000", "BS250"), 3.559, 1e-3, "volt"));
 				return checks;

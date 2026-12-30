@@ -264,7 +264,14 @@ function tests(lookup) {
 				const parsed = spice.parse(vendor.files[opamp.file].text, { dialect: "pspice" });
 				const part = spice.part(opamp, "U1", [1, 2, 3, 4, 5]);
 				checks.push(same("LM741: pins", parsed.subcircuits["lm741/ns"].pins.length, opamp.pins.length));
-				checks.push(same("LM741: parts, with the resistor that this tool adds", part.elements.length, 42));
+				checks.push(same("LM741: parts, with the three that this tool adds", part.elements.length, 44));
+				const rows = vendor.files[opamp.file].text.split('\n');
+				for (const name of Object.keys(opamp.changes.lines)) {
+					let found = 0;
+					for (const row of rows)
+						if (row.split(/\s/)[0] === name) found++;
+					checks.push(same("LM741: lines of its file that " + name + " changes", found, 1));
+				}
 				checks.push(same("LM741: notes", part.notes.length, 0));
 				return checks;
 			}

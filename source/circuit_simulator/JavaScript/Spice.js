@@ -331,14 +331,9 @@ class Spice {
 		const text = card.file || card.circuit;
 		if (!this.#libraries.has(text)) {
 			const file = card.file ? Vendor.files[card.file] : { text: card.circuit, dialect: card.dialect };
-			this.#libraries.set(text, this.parse(file.text, { dialect: file.dialect }));
+			this.#libraries.set(text, this.parse(card.changes ? this.#changed(file.text, card.changes.lines) : file.text, { dialect: file.dialect }));
 		}
 		const part = this.flatten(this.#libraries.get(text), card.subcircuit, { id: id, nodes: nodes });
-		// What this tool adds to the vendor's file, between two nodes inside it.
-		if (card.added) {
-			const [a, b] = card.added.nodes;
-			part.elements.push({ id: id + '.' + card.added.id, kind: "resistor", nodes: [id + '.' + a, id + '.' + b], resistance: card.added.resistance });
-		}
 		// Where a part with a memory starts (roadmap step 4.8): an inner node held to one of its pins at the operating point.
 		if (card.start) part.elements.push({ id: id + ".START", kind: "hold", nodes: [id + '.' + card.start[0], nodes[card.start[1]]] });
 		return part;
@@ -383,6 +378,16 @@ class Spice {
 		if (typeof text !== "string" || text.includes('\0')) throw new Error("This is no text file: a SPICE model file is plain text.");
 		for (const pattern of this.#encrypted)
 			if (pattern.test(text)) throw new Error("This model is encrypted. Only the simulator it was made for can read it, so the tool cannot simulate it or show what it is.");
+	}
+
+	// A vendor's text with what this tool changes in it (a card's changes, Models.js): lines, { first word of a line: what stands in its place }.
+	static #changed(text, lines) {
+		const rows = text.split('\n');
+		for (const [index, row] of rows.entries()) {
+			const word = row.trim().split(/\s/)[0];
+			if (Object.hasOwn(lines, word)) rows[index] = lines[word];
+		}
+		return rows.join('\n');
 	}
 
 	/*
