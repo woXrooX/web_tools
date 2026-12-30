@@ -248,17 +248,17 @@ class BehaviorBlocks {
 	}
 
 	/*
-		What to say about the instances that run from a text, for the circuit's warnings: [{ message, nodes, elements }]. blocks: [{ part, supply, grounded }]:
+		What to say about the instances that run from a text, for the circuit's warnings: [{ message, nodes, elements, lacks }], lacks "power" or "ground" where it is that this is missing, else null (Unwired.js). blocks: [{ part, supply, grounded }]:
 		the instance, its supply (LogicParts.netlist) and whether its ground pin is on ground.
 	*/
 	static problems(blocks) {
 		const found = [];
-		const say = (part, message) => found.push({ message: message, nodes: [], elements: [part.id] });
+		const say = (part, message, lacks = null) => found.push({ message: message, nodes: [], elements: [part.id], lacks: lacks });
 		for (const { part, supply, grounded } of blocks) {
 			const { family, supply: pin } = Parts.types[part.type].behaving;
 			if (part.overrides) say(part, part.id + " has values of its own inside, which its block's behavior does not know: it does what the behavior says.");
-			if (supply.dead) say(part, part.id + " has no supply, so its outputs are unknown (X): put " + Units.format(Families.supply(family), "volt") + " on " + (pin < 0 ? "the net " + supply.name : "its supply pin") + '.');
-			if (!grounded) say(part, part.id + "'s ground pin is not on ground. A block that runs from its behavior counts its voltages from ground.");
+			if (supply.dead) say(part, part.id + " has no supply, so its outputs are unknown (X): put " + Units.format(Families.supply(family), "volt") + " on " + (pin < 0 ? "the net " + supply.name : "its supply pin") + '.', "power");
+			if (!grounded) say(part, part.id + "'s ground pin is not on ground. A block that runs from its behavior counts its voltages from ground.", "ground");
 		}
 		return found;
 	}

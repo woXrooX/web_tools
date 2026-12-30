@@ -282,7 +282,7 @@ class GateBlocks {
 	}
 
 	/*
-		What to say about the instances that run from tables, for the circuit's warnings: [{ message, nodes, elements }]. blocks: as
+		What to say about the instances that run from tables, for the circuit's warnings: [{ message, nodes, elements, lacks }], lacks as in BehaviorBlocks.problems. blocks: as
 		connect takes them, with supply, that of LogicParts.netlist, and grounded, whether its ground pin is on ground; project:
 		for the definitions; card: as there.
 	*/
@@ -290,10 +290,10 @@ class GateBlocks {
 		const found = [];
 		const prints = new Map();
 		const said = new Set();
-		const say = (part, key, message) => {
+		const say = (part, key, message, lacks = null) => {
 			if (said.has(key)) return;
 			said.add(key);
-			found.push({ message: message, nodes: [], elements: [part.id] });
+			found.push({ message: message, nodes: [], elements: [part.id], lacks: lacks });
 		};
 		const kinds = new Map();
 		for (const { part, element } of blocks)
@@ -304,8 +304,8 @@ class GateBlocks {
 			if (this.print(project, block, prints) !== timing.print) say(part, "print " + block.id, "The circuit in " + block.name + " was changed after its timing tables were made, and at the gate level it still runs from them. Make them again.");
 			if (Math.abs(project.settings.temperature - timing.temperature) > 1) say(part, "temperature " + block.id, block.name + "'s timing tables were made at " + Units.format(timing.temperature, "celsius") + " and the circuit is at " + Units.format(project.settings.temperature, "celsius") + ": at the gate level its times are still those.");
 			if (part.overrides) say(part, "values " + part.id, part.id + " has values of its own inside, which its block's timing tables do not know: it runs from the tables as they are.");
-			if (supply.dead) say(part, "supply " + part.id, part.id + " has no supply, so its outputs are unknown (X): put " + Units.format(timing.supply, "volt") + " on " + (logic.inner === null ? "it" : logic.inner + ", the net of the power symbol inside it") + '.');
-			if (!grounded) say(part, "ground " + part.id, part.id + "'s ground pin is not on ground. At the gate level a block counts its voltages from ground.");
+			if (supply.dead) say(part, "supply " + part.id, part.id + " has no supply, so its outputs are unknown (X): put " + Units.format(timing.supply, "volt") + " on " + (logic.inner === null ? "it" : logic.inner + ", the net of the power symbol inside it") + '.', "power");
+			if (!grounded) say(part, "ground " + part.id, part.id + "'s ground pin is not on ground. At the gate level a block counts its voltages from ground.", "ground");
 			// A gate whose output other inputs than its own kind's hang on, where each input's current matters.
 			for (const net of timing.by === "copies" ? element.outputs : [])
 				if (card.has(net) || (kinds.get(net) || []).includes("slope")) say(part, "kinds " + block.id, block.name + "'s times are measured with gates like it on its output, and " + part.id + " drives others too: their capacitance is left out of its delay.");

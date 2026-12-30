@@ -1481,8 +1481,8 @@ show(lab);
 		step 2.4): names, Map(group -> its names, in the parts' order); node_names, Map(node -> its names); lone, the ids
 		of the markers that touch nothing (see "Connections"); name_warnings, [{ message, nodes, elements }] in Topology's
 		shape, with the ids of the markers in elements: power nets no source drives, names that differ only in case or
-		spaces, and ground's names on a net that is not ground (see #names). The netlist's temperature is the circuit's,
-		in kelvin (roadmap step 3.4), and temperature_warnings, in the same shape, names each part whose temperature is
+		spaces, and ground's names on a net that is not ground (see #names), the first and the last with their net (net;
+		Unwired.js). The netlist's temperature is the circuit's, in kelvin (roadmap step 3.4), and temperature_warnings, in the same shape, names each part whose temperature is
 		outside its datasheet's range (Parts.temperature_issue); part_warnings, each part with an end that is on nothing and should not be (needs in Parts.js), and each with a chip transistor at whose size the kit's numbers jump (ChipParts.jumping).
 		Breadboards (roadmap step 5.1): the netlist joins what the schematic joins and what the breadboard does. missing is
 		the schematic's dashed lines, the connections only the breadboard has ([{ a, b, from, to }], Breadboard.wiring), and
@@ -1497,8 +1497,8 @@ show(lab);
 		-> the part as it is simulated, one of parts, with its overrides); instances, Map(an instance's id on this sheet ->
 		{ pins, power }), each a sum as probe_terms gives one, pins one for each pin, null where it is not determined (#instance_terms).
 		Of the whole circuit left_out is Map(a part's id -> [the groups of nets for which it is], as Unwired.find has them), and left_blocks Set(the
-		blocks of which nothing is simulated); of a sheet it is Set(the ids of its own parts, and of the blocks on it, that are). idle: whether the sheet is
-		inside such a block, so that nothing on it is simulated.
+		blocks of which nothing is simulated); of a sheet it is Set(the ids of its own parts, and of the blocks on it, that are). full: where something is left out, the whole circuit as
+		it is with that in it (Unwired.js). idle: whether the sheet is inside such a block, so that nothing on it is simulated.
 		Logic (roadmap steps 6.3 and 6.5): bus_problems, [{ message, elements }], the wires whose pins want different widths,
 		which are errors; signals, Map(group -> { width, bits: [{ net, node, supply }] }) for every net that is a bus or that
 		only logic is on: for each bit its net of the logic, or its node, with the node of a supply to read it by, where
@@ -1512,8 +1512,10 @@ show(lab);
 		const drawn = this.connections(flat || document);
 		// What is not wired yet is found in the netlist with everything in it (Unwired.js).
 		const left_out = new Map();
-		let whole = this.#compile(document, flat, drawn, left_out);
+		const full = this.#compile(document, flat, drawn, left_out);
+		let whole = full;
 		while (Unwired.find(whole, drawn, left_out)) whole = this.#compile(document, flat, drawn, left_out);
+		if (whole !== full) whole.full = full;
 		return this.at(whole, path) || this.at(whole, '');
 	}
 
@@ -2445,7 +2447,9 @@ show(lab);
 			const name = Parts.net_name(whole.simulated.get(id));
 			notices.push({ message: id + (name === null ? '' : " (" + name + ')') + " touches no wire and no part's end, so it connects nothing there.", parts: [id] });
 		}
-		const found = { errors: check.errors.concat(whole.bus_problems), warnings: unwired.warnings.concat(check.warnings, whole.name_warnings, whole.temperature_warnings, whole.part_warnings, whole.block_warnings), notices: notices };
+		const found = { errors: check.errors.concat(whole.bus_problems), warnings: unwired.warnings.slice(), notices: notices };
+		for (const warning of check.warnings.concat(whole.name_warnings, whole.temperature_warnings, whole.part_warnings, whole.block_warnings))
+			if (!unwired.covered.has(warning)) found.warnings.push(warning);
 		for (const waiting of [true, false]) {
 			const undriven = this.undriven_warning(whole, waiting);
 			if (undriven) found.warnings.push(undriven);
@@ -4595,7 +4599,7 @@ show(lab);
 	/*
 		What compile adds for names (see compile): names, node_names, lone and name_warnings. A name's group is the group
 		of its key in connections ("name:" and the name).
-		A power net is driven when an independent source (a part with an element of kind source) reaches it through the
+		A power net is driven when a source (a part with an element of kind source, supply or behavioral) reaches it through the
 		parts, any of them, also those left out as open and switches open or closed, but never through ground: a power
 		symbol only names a net and never creates a voltage, so a net it names with no source on that way is reported.
 		It is checked on the board's groups rather than on the netlist, so that a power symbol on a part left out (VCC on
@@ -4708,7 +4712,7 @@ show(lab);
 			}
 			if (!on_a_net || !first("ground", parts[0].id, find("name:" + name))) continue;
 			const node = node_of_name(name);
-			name_warnings.push({ message: '“' + name + "” is a name for ground, but its net is not ground: a name never connects to ground, so it is not held at 0 V. Wire it to a ground symbol, or use ground symbols instead.", nodes: node > 0 ? [node] : [], elements: parts.map((part) => part.id) });
+			name_warnings.push({ message: '“' + name + "” is a name for ground, but its net is not ground: a name never connects to ground, so it is not held at 0 V. Wire it to a ground symbol, or use ground symbols instead.", nodes: node > 0 ? [node] : [], elements: parts.map((part) => part.id), net: find("name:" + name) });
 		}
 
 		// Power nets that no source drives. What supplies logic has an ideal source then.
@@ -4729,7 +4733,7 @@ show(lab);
 			if (supply && supply.implied && supply.drawn && first("supply", parts[0].id, group)) name_warnings.unshift({ message: "No source drives " + name + ", so an ideal supply of " + Units.format(LogicParts.supply_voltage, "volt") + " does: the logic on this board takes its power from the net of that name. For another voltage, or a real supply's limits, add a source from " + name + " to ground.", nodes: supply.node > 0 ? [supply.node] : [], elements: ids });
 			if (supply || !on_a_net || ground_roots.has(group) || driven(group)) continue;
 			const node = node_of_name(name);
-			name_warnings.unshift({ message: "No source drives " + name + ": no voltage or current source reaches it, except through ground. A power symbol only names a net; it creates no voltage. Add a source, as DC voltage, from " + name + " to ground.", nodes: node > 0 ? [node] : [], elements: symbols });
+			name_warnings.unshift({ message: "No source drives " + name + ": no voltage or current source reaches it, except through ground. A power symbol only names a net; it creates no voltage. Add a source, as DC voltage, from " + name + " to ground.", nodes: node > 0 ? [node] : [], elements: symbols, net: group });
 		}
 		return { names: names, node_names: node_names, lone: lone, name_warnings: name_warnings, name_sheets: name_sheets, node_of_root: node_of_root };
 	}
@@ -4762,7 +4766,7 @@ show(lab);
 				// A source or a supply drives a net; an ideal voltmeter's 0 A source (roadmap step 3.2) does not.
 				let drives = false;
 				for (const element of Parts.types[part.type].elements(part, nodes))
-					if ((element.kind === "source" || element.kind === "supply") && !element.meter) drives = true;
+					if (["source", "supply", "behavioral"].includes(element.kind) && !element.meter) drives = true;
 				if (groups.length && drives) sources.push(groups[0]);
 			}
 			driven = new Set();

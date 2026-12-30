@@ -192,7 +192,7 @@ class Lab extends LabSheet {
 		return Circuit.file(this.name, this.project);
 	}
 
-	// What is wrong with it, or worth knowing, as the page says it: { errors, warnings, notices }, each a list of sentences. One with an error does not run, nor does one that is wired in part (Unwired.fault), a warning on the page.
+	// What is wrong with it, or worth knowing, as the page says it: { errors, warnings, notices }, each a list of sentences. One with an error does not run, nor does one that is wired in part (Unwired.fault), a warning on the page; one in which a block lacks its supply or its ground does.
 	problems() {
 		this.bind();
 		const compiled = Circuit.compile(this.project);

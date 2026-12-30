@@ -24,6 +24,18 @@
 	what is on it, so a block can be wired to a bus while the bus is in use. The little that leaks through a logic input (GMIN; Bridges.js), and what a gate takes from its supply, set no voltage: here they count for nothing, and they
 	supply no chip. A net that never had more than such a leak runs on as it did.
 
+	A block without its supply or its ground. Where only that wire is missing, each net of a block of transistors has a path to ground all the same, through its transistors and what is wired to its other pins, and its gates have theirs from other
+	pins. So it runs as it is drawn, wrong or not at all, and nothing is left out for it: it gets a warning that names the pin, and the pin a ring. The pins are those with the directions Supply and Ground, and a chip's supply_pins. A supply's current comes
+	in at one of them and goes back to its source from another, so
+	- a supply pin has none while nothing that can give a current reaches the block's supply pins, but over ground or over its ground pins: a rail that is not connected has none, though pull-up resistors and capacitors lead from it to the rest;
+	- a ground pin has none while it leads nowhere but to what supplies the block, as over a pull-down resistor and a switch. Nor is a source a way to ground that leads from the pin back to the pin, as a signal source with its minus on a ground rail that is
+	  not connected and only gates, or a pull-down resistor to that rail, at its other end: no current flows through it.
+	A voltage or current source can give a current, a chip's output, that of a controlled source, and an inductor that is coupled to another; what a controlled source or a voltmeter reads, a Zener diode and a transistor cannot. A supply may come through a
+	capacitor, as in a charge pump, but only through one that is a part: a dead rail stays dead beside the gate of a MOSFET that switches an LED on it, and beside a live strip of a breadboard.
+	What gets its current only through others that lack theirs has none either. A block that is in series with another has what comes through that, and one with a source in it needs none. What comes through something that is left out is not missing, as
+	from a power switch before the first block on a board, whose input has no wire yet: it is there once that is wired. Of a block in a block it is said of the outermost one at whose pin the net comes out, as the wire is missing there, and of what is in a
+	block that lacks the same itself only once that one has it.
+
 	Switches. What is left out is the same however the switches stand, since moving one compiles the circuit again and must not start the run anew (App.switch_changed). So what has lost a path is judged with every switch
 	open, and what only a switch joins to it goes along.
 
@@ -39,6 +51,10 @@ class Unwired {
 
 	// X2 before X10.
 	static #order = new Intl.Collator("en", { numeric: true });
+
+	// The kinds of elements that give no current by themselves (#ways), but for an inductor that is coupled to another, and the categories of parts that give none whatever is in their model, as the source of a Zener diode's voltage.
+	static #passive = ["resistor", "track", "capacitor", "inductor", "coil", "contact", "switch", "diode", "bjt", "mosfet", "bsim4", "logic_input"];
+	static #passive_parts = ["diodes", "transistors"];
 
 
 	/////////// APIs
@@ -97,72 +113,21 @@ class Unwired {
 	}
 
 	/*
-		What there is to say of it (Circuit.problems), and to show: { warnings, notices, said, texts, nets, needed, halves }, worked out once for each compile. warnings: [{ message, fault, nodes, elements }], fault what is wrong
-		without what was done about it, for one who does not go on without the parts (fault below). notices: [{ message, parts }]. said: Set(the parts with an open end that one of these is about). texts: Map(what each is to the
-		board, unit, and each block of which only the analog parts are left out -> the same of it alone, about). nets: Map(a net that parts are on which are left out -> Set(what those are to the board)). needed: Set(the nets
-		that need a wire): those of the groups that are not wired themselves, those at the open ends in the blocks of which nothing is simulated, and all those of what is not wired up yet. halves: Set(the blocks that are not
-		wired up yet and have gates in them, which run all the same).
+		What there is to say of it (Circuit.problems), and to show: { warnings, notices, said, covered, texts, lacks, nets, needed, loose, halves }, worked out once for each compile. warnings: [{ message, fault, nodes, elements }], fault what is wrong
+		without what was done about it, for one who does not go on without the parts (fault below), or null where nothing is left out for it. notices: [{ message, parts }]. said: Set(the parts with an open end that one of these is about). covered: Set(the
+		warnings of names and of blocks that one of these says better). texts: Map(what each is to the board, unit, and each block of which only the analog parts are left out -> the same of it alone, about). lacks: Map(a block or a chip -> which supply or
+		ground it has none of, in words). nets: Map(a net that parts are on which are left out -> Set(what those are to the board)). needed: Set(the nets that need a wire): those of the groups that are not wired themselves, those at the open ends in the
+		blocks of which nothing is simulated, all those of what is not wired up yet, and those at which a block has no supply or no ground. loose: Set(what is not wired up yet, to the board). halves: Set(the blocks that are not wired up yet and have gates
+		in them, which run all the same).
 		What meets the rest at one net or at none changes nothing there (see the header), so it is a notice: it is not wired up yet. With a source in it, it is a circuit of its own, which needs a ground. Where it meets the rest
 		at two nets or more the rest would run otherwise with it, so that is a warning. What is so in every instance of a block is said of the first.
 	*/
 	static problems({ whole: compiled }) {
 		if (compiled.unwired) return compiled.unwired;
-		const { left_out, open_parts, flat, simulated, group_of } = compiled;
-		const found = { warnings: [], notices: [], said: new Set(), texts: new Map(), nets: new Map(), needed: new Set(), halves: new Set() };
+		const found = { warnings: [], notices: [], said: new Set(), covered: new Set(), texts: new Map(), lacks: new Map(), nets: new Map(), needed: new Set(), loose: new Set(), halves: new Set() };
 		compiled.unwired = found;
-		if (!left_out.size && !open_parts.length) return found;
-		for (const [id, groups] of left_out) {
-			for (const { first, nets } of groups)
-				for (const net of first ? nets : []) found.needed.add(net);
-			for (const [x, y] of Parts.terminals(simulated.get(id))) {
-				const net = group_of.get(Circuit.key(x, y));
-				if (!found.nets.has(net)) found.nets.set(net, new Set());
-				found.nets.get(net).add(this.unit(compiled, id));
-			}
-		}
-		const on_nets = this.#on_nets(compiled);
-		for (const id of open_parts)
-			for (const [x, y] of Parts.terminals(simulated.get(id))) {
-				const net = group_of.get(Circuit.key(x, y));
-				if (on_nets.get(net).length < 2 && !compiled.node_of_root.has(net)) found.needed.add(net);
-			}
-		// The blocks of which only the analog parts are left out.
-		const mixed = this.blocks(compiled, true);
-		const half = [];
-		// What is not wired up yet and left out as a whole.
-		const loose = new Set();
-		for (const cluster of this.#clusters(compiled)) {
-			const { parts, units, nets, meets, sourced } = cluster;
-			// What is in a block that is left out as a whole goes with that.
-			for (const id of parts)
-				if (meets.size < 2 || !units.has(id)) found.said.add(id);
-			if (meets.size > 1) {
-				half.push(cluster);
-				continue;
-			}
-			if (sourced && units.size > 1) {
-				for (const unit of units) found.texts.set(unit, unit + " has no ground: nothing sets its voltages, so it is left out of the simulation.");
-				const names = this.#first(units, flat);
-				const what = this.#listed(names) + " have no ground: nothing sets their voltages";
-				if (names.length) found.warnings.push({ message: what + ", so they are left out of the simulation. Place a ground on one of their nets.", fault: what + ". Place a ground on one of their nets.", nodes: [], elements: names });
-				continue;
-			}
-			for (const net of nets) found.needed.add(net);
-			for (const unit of units) {
-				const block = this.#to_wire(compiled, unit, nets, on_nets, mixed);
-				(block === null ? loose : found.halves).add(block || unit);
-				if (block !== null) found.texts.set(block, block + " is not wired up yet, so its analog parts are left out of the simulation.");
-				found.texts.set(unit, (block || unit) + " is not wired up yet, so " + (block === null ? "it" : unit) + " is left out of the simulation.");
-			}
-		}
-		if (half.length) found.warnings.unshift(...this.#half_wired(compiled, half, on_nets, mixed, found.texts));
-		for (const units of [loose, found.halves]) {
-			const names = this.#first(units, flat);
-			if (!names.length) continue;
-			const one = names.length === 1;
-			const what = units === loose ? (one ? "it is" : "they are") : (one ? "its" : "their") + " analog parts are";
-			found.notices.push({ message: this.#listed(names) + (one ? " is" : " are") + " not wired up yet, so " + what + " left out of the simulation.", parts: names });
-		}
+		if (compiled.left_out.size || compiled.open_parts.length) this.#waiting(compiled, found);
+		this.#unsupplied(compiled, found);
 		return found;
 	}
 
@@ -201,45 +166,249 @@ class Unwired {
 		return "Nothing in " + id + " is simulated: what is in it is not wired up yet.";
 	}
 
-	// What keeps a circuit from running as it is drawn, in words, or null: what is wired in part (problems). For what measures a circuit that nobody watches, as a script or a block's tables do.
+	// At which of its supply and ground pins a block or a chip that is simulated has no supply or no ground, in words, or null where it has both. What the block around a part lacks goes for that too. id: its path.
+	static lacks(compiled, id) {
+		const { flat } = compiled.whole;
+		const { lacks } = this.problems(compiled);
+		for (let at = lacks.size ? id : ''; at; at = flat ? flat.paths.get(at) : '')
+			if (lacks.has(at)) return lacks.get(at);
+		return null;
+	}
+
+	// What keeps a circuit from running as it is drawn, in words, or null: what is wired in part, and left out for it (problems). For what measures a circuit that nobody watches, as a script or a block's tables do.
 	static fault(compiled) {
-		const [first] = this.problems(compiled).warnings;
-		return first ? first.fault : null;
+		for (const { fault } of this.problems(compiled).warnings)
+			if (fault !== null) return fault;
+		return null;
 	}
 
 
 	/////////// Helpers
+
+	// What problems finds of what is left out, or has an open end, into found.
+	static #waiting(compiled, found) {
+		const { left_out, open_parts, flat, simulated, group_of } = compiled;
+		for (const [id, groups] of left_out) {
+			for (const { first, nets } of groups)
+				for (const net of first ? nets : []) found.needed.add(net);
+			for (const [x, y] of Parts.terminals(simulated.get(id))) {
+				const net = group_of.get(Circuit.key(x, y));
+				if (!found.nets.has(net)) found.nets.set(net, new Set());
+				found.nets.get(net).add(this.unit(compiled, id));
+			}
+		}
+		const on_nets = this.#on_nets(compiled);
+		for (const id of open_parts)
+			for (const [x, y] of Parts.terminals(simulated.get(id))) {
+				const net = group_of.get(Circuit.key(x, y));
+				if (on_nets.get(net).length < 2 && !compiled.node_of_root.has(net)) found.needed.add(net);
+			}
+		// The blocks of which only the analog parts are left out.
+		const mixed = this.blocks(compiled, true);
+		const half = [];
+		for (const cluster of this.#clusters(compiled)) {
+			const { parts, units, nets, meets, sourced } = cluster;
+			// What is in a block that is left out as a whole goes with that.
+			for (const id of parts)
+				if (meets.size < 2 || !units.has(id)) found.said.add(id);
+			if (meets.size > 1) {
+				half.push(cluster);
+				continue;
+			}
+			if (sourced && units.size > 1) {
+				for (const unit of units) found.texts.set(unit, unit + " has no ground: nothing sets its voltages, so it is left out of the simulation.");
+				const names = this.#first(units, flat);
+				const what = this.#listed(names) + " have no ground: nothing sets their voltages";
+				if (names.length) found.warnings.push({ message: what + ", so they are left out of the simulation. Place a ground on one of their nets.", fault: what + ". Place a ground on one of their nets.", nodes: [], elements: names });
+				continue;
+			}
+			for (const net of nets) found.needed.add(net);
+			for (const unit of units) {
+				const block = this.#to_wire(compiled, unit, nets, on_nets, mixed);
+				(block === null ? found.loose : found.halves).add(block || unit);
+				if (block !== null) found.texts.set(block, block + " is not wired up yet, so its analog parts are left out of the simulation.");
+				found.texts.set(unit, (block || unit) + " is not wired up yet, so " + (block === null ? "it" : unit) + " is left out of the simulation.");
+			}
+		}
+		if (half.length) found.warnings.unshift(...this.#half_wired(compiled, half, on_nets, mixed, found.texts));
+		for (const units of [found.loose, found.halves]) {
+			const names = this.#first(units, flat);
+			if (!names.length) continue;
+			const one = names.length === 1;
+			const what = units === found.loose ? (one ? "it is" : "they are") : (one ? "its" : "their") + " analog parts are";
+			found.notices.push({ message: this.#listed(names) + (one ? " is" : " are") + " not wired up yet, so " + what + " left out of the simulation.", parts: names });
+		}
+	}
+
+	/*
+		What problems finds of what is simulated without its supply or its ground (#wires_missing), into found: a warning for all that lack the same pins. It leaves to others what they say better: to a name on such a net, but for one of a block's own, that nothing
+		drives it or that it is no ground (net, in the names' warnings), and to a chip what it does without a supply (lacks, in those of the blocks). What is said of a block here goes for what is in it (covered).
+	*/
+	static #unsupplied(compiled, found) {
+		const { flat, simulated, open_parts, group_of, name_warnings, block_warnings } = compiled;
+		const tell = (id, text) => found.lacks.set(id, found.lacks.has(id) ? found.lacks.get(id) + ' ' + text : text);
+		const own = new Map();
+		for (const warning of block_warnings)
+			if (warning.lacks) own.set(warning.lacks + ' ' + warning.elements[0], warning);
+		const wires = this.#wires_missing(compiled, found);
+		const units = new Set();
+		for (const { unit } of wires) units.add(unit);
+		const named = new Set();
+		for (const { net, elements } of name_warnings)
+			for (const id of net === undefined ? [] : elements)
+				if (simulated.get(id).type === "power" || !this.#within(id, units, flat)) named.add(net);
+		const [told, nets] = [new Set(), new Set()];
+		const lacking = new Map();
+		for (const { unit, kind, pin, net, of, at, runs } of wires) {
+			if (named.has(net)) continue;
+			told.add(net);
+			for (const one of at) {
+				nets.add(one);
+				found.needed.add(one);
+			}
+			for (const id of of)
+				if (id !== unit && own.has(kind + ' ' + id)) found.covered.add(own.get(kind + ' ' + id));
+			if (own.has(kind + ' ' + unit)) continue;
+			if (!lacking.has(unit)) lacking.set(unit, { power: [], ground: [], runs: runs });
+			lacking.get(unit)[kind].push(pin);
+		}
+		for (const warning of name_warnings)
+			if (told.has(warning.net)) found.covered.add(warning);
+		for (const id of open_parts)
+			for (const [x, y] of this.#within(id, units, flat) ? Parts.terminals(simulated.get(id)) : [])
+				if (nets.has(group_of.get(Circuit.key(x, y)))) found.said.add(id);
+		const alike = new Map();
+		for (const [unit, { power, ground, runs }] of lacking) {
+			const called = Parts.pin_names(simulated.get(unit));
+			const names = { power: [], ground: [] };
+			for (const pin of power.sort((a, b) => a - b)) names.power.push(called[pin]);
+			for (const pin of ground.sort((a, b) => a - b)) names.ground.push(called[pin]);
+			tell(unit, this.#lacks_text([unit], names, runs));
+			const key = JSON.stringify([names, runs]);
+			if (!alike.has(key)) alike.set(key, { names: names, runs: runs, units: [] });
+			alike.get(key).units.push(unit);
+		}
+		for (const { names, runs, units: all } of alike.values()) {
+			const first = this.#first(all, flat);
+			found.warnings.push({ message: this.#lacks_text(first, names, runs), fault: null, nodes: [], elements: first });
+		}
+		for (const warning of own.values())
+			if (!found.covered.has(warning)) tell(warning.elements[0], warning.message);
+	}
+
+	// What some blocks have no supply or no ground at, in words. names: { power, ground }, the names of these pins; runs: whether they are simulated as they are.
+	static #lacks_text(units, { power, ground }, runs) {
+		const one = units.length === 1;
+		const texts = [];
+		for (const [what, pins] of [["supply", power], ["ground", ground]])
+			if (pins.length) texts.push("no " + what + " on " + (one ? "its" : "their") + " pin" + (pins.length === 1 ? ' ' : "s ") + this.#listed(pins));
+		const stands = one ? " It runs as it stands, so it may" : " They run as they stand, so they may";
+		return this.#listed(units) + (one ? " has " : " have ") + texts.join(" and ") + '.' + (runs ? stands + " work in part or not at all." : '');
+	}
+
+	/*
+		The wires that are missing where something has no supply or no ground (#without_supply): [{ unit, kind, pin, net, of, at, runs }]. unit: the outermost block at whose pin the net comes out, as the wire is missing there, and pin the place of
+		its pin. kind: "power" or "ground". of: Set(the ids of what needs it there), at: Set(the nets at their pins). runs: whether all of the unit is simulated.
+		There is none where another message says why: for a chip that is left out, for a net that something in the unit is left out for, for a unit that is not wired up yet (loose and halves, as in problems), and where the net is the output of
+		another one without a supply. Nor is there one in a block that lacks the same kind itself, said of it or not: with that wire it may have what it needs, and until then it counts among what needs that.
+	*/
+	static #wires_missing(compiled, { loose, halves }) {
+		const { flat, simulated, left_out, part_nodes, group_of } = compiled;
+		// With what is left out in it, as a supply may come through that.
+		const full = compiled.full || compiled;
+		const without = Topology.grounded(full.netlist.elements) ? this.#without_supply(full) : new Map();
+		if (!without.size) return [];
+		// The net at each pin of a block or a chip, and which way it goes.
+		const pins_of = (id) => {
+			const pins = [];
+			const part = simulated.get(id);
+			const list = Parts.types[part.type].pin_list;
+			for (const [pin, [x, y]] of Parts.terminals(part).entries()) pins.push({ net: group_of.get(Circuit.key(x, y)), direction: list ? list[pin].direction : Parts.pin_names(part)[pin].toLowerCase() });
+			return pins;
+		};
+		const outputs = new Map();
+		for (const id of without.keys())
+			for (const { net, direction } of pins_of(id)) {
+				if (direction !== "output" && direction !== "both") continue;
+				if (!outputs.has(net)) outputs.set(net, new Set());
+				outputs.get(net).add(id);
+			}
+		// What in each block is left out, or is itself, by the nets that it waits for.
+		const waiting = new Map();
+		for (const [id, groups] of left_out)
+			for (let at = id; at; at = flat ? flat.paths.get(at) : '') {
+				if (!waiting.has(at)) waiting.set(at, new Set());
+				for (const { nets } of groups)
+					for (const net of nets) waiting.get(at).add(net);
+			}
+		const wires = new Map();
+		for (const [id, lacks] of without) {
+			const itself = new Set([id]);
+			for (const kind of Blocks.is(simulated.get(id)) || part_nodes.has(id) ? ["power", "ground"] : [])
+				for (const { pin, net } of lacks[kind]) {
+					let behind = false;
+					for (const giver of outputs.get(net) || [])
+						if (!this.#within(giver, itself, flat)) behind = true;
+					if (behind) continue;
+					let [unit, place] = [id, pin];
+					for (let block = flat ? flat.paths.get(id) : ''; block; block = flat.paths.get(block)) {
+						// Of several pins on the net one of the same kind.
+						let [at, same] = [-1, -1];
+						for (const [index, one] of pins_of(block).entries()) {
+							if (one.net !== net) continue;
+							if (at < 0 && one.direction !== "output") at = index;
+							if (same < 0 && one.direction === kind) same = index;
+						}
+						if (at < 0) break;
+						[unit, place] = [block, same < 0 ? at : same];
+					}
+					if (this.#within(unit, loose, flat) || this.#within(unit, halves, flat) || (waiting.has(unit) && waiting.get(unit).has(net))) continue;
+					const key = kind + ' ' + place + ' ' + unit;
+					if (!wires.has(key)) wires.set(key, { unit: unit, kind: kind, pin: place, net: net, of: new Set(), at: new Set([net]), runs: !waiting.has(unit) });
+					wires.get(key).of.add(id);
+				}
+		}
+		const around = new Map();
+		for (const wire of wires.values())
+			if (!around.has(wire.kind + ' ' + wire.unit)) around.set(wire.kind + ' ' + wire.unit, wire);
+		const found = [];
+		for (const wire of wires.values()) {
+			let [outer, waits] = [null, false];
+			for (let block = flat ? flat.paths.get(wire.unit) : ''; block; block = flat.paths.get(block)) {
+				outer = around.get(wire.kind + ' ' + block) || outer;
+				waits = waits || (without.has(block) && without.get(block)[wire.kind].length > 0);
+			}
+			if (outer === null && !waits) found.push(wire);
+			if (outer === null) continue;
+			for (const id of wire.of) outer.of.add(id);
+			for (const net of wire.at) outer.at.add(net);
+		}
+		return found;
+	}
 
 	/*
 		What cannot work yet though each of its nets has a path to ground, Map(the id of each -> { pins, why, first }), pins the places of the pins that lack something and why a key of Topology.no_path: the chips without a supply, by those of
 		their supply pins (Parts.js, supply_pins) that have no path, with every switch closed, but through the chip itself or another such one; first is false for one that would have a supply if the others had theirs, as a timer behind
 		a regulator without its input. And the ideal op-amps with nothing else at their output.
 	*/
-	static #lacking({ netlist: { elements, node_count }, part_nodes, simulated }) {
-		// Those of some chips that are without one, the others taken as they are. All of them are at first, and then each is not that has a path at every supply pin through what is left, until no more are found.
-		const without = (ids) => {
-			const found = new Map();
-			for (const id of ids) found.set(id, null);
-			for (let before = 0; found.size !== before;) {
-				before = found.size;
-				const others = [];
-				for (const element of elements)
-					if (!found.has(element.part)) others.push(element);
-				const { sets } = Topology.joined(others, node_count, { closed: true, leaks: false, currents: true });
-				for (const id of found.keys()) {
-					const pins = [];
-					for (const pin of Parts.types[simulated.get(id).type].supply_pins)
-						if (Topology.root(sets, part_nodes.get(id)[pin]) !== Topology.root(sets, 0)) pins.push(pin);
-					if (pins.length) found.set(id, { pins: pins, why: "supply", first: true });
-					else found.delete(id);
-				}
-			}
-			return found;
-		};
+	static #lacking(compiled) {
+		const { netlist: { elements, node_count }, part_nodes, simulated } = compiled;
+		// Those of some chips that are without one, the others taken as they are.
+		const without = (ids) => this.#in_need(compiled, ids, (others) => {
+			const { sets } = Topology.joined(others, node_count, { closed: true, leaks: false, currents: true });
+			return (id) => {
+				const lacks = { power: [], ground: [] };
+				for (const [kind, pins] of Object.entries(this.#supply_pins(simulated.get(id))))
+					for (const pin of pins)
+						if (Topology.root(sets, part_nodes.get(id)[pin]) !== Topology.root(sets, 0)) lacks[kind].push(pin);
+				return lacks;
+			};
+		});
 		const chips = [];
 		for (const id of part_nodes.keys())
 			if (Parts.types[simulated.get(id).type].supply_pins) chips.push(id);
-		const found = without(chips);
+		const found = new Map();
+		for (const [id, { power, ground }] of without(chips)) found.set(id, { pins: power.concat(ground), why: "supply", first: true });
 		const behind = [];
 		for (const id of found.keys())
 			if (!without([id]).size) behind.push(id);
@@ -256,6 +425,280 @@ class Unwired {
 		for (const [part, node] of outputs)
 			if (ends.get(node) === 1) found.set(part, { pins: [part_nodes.get(part).indexOf(node)], why: "output", first: true });
 		return found;
+	}
+
+	/*
+		Which of some chips and blocks (ids) do not get their supply from around them: Map(id -> { power, ground }), lists of the pins at which each lacks it. None of them has it at first, and in each round those get it that the rest gives it to:
+		so what one gives itself, or gets from others that lack it too, does not count. Each round leaves fewer of them without a supply, or as many and fewer without a ground, else it is the last. asks: a function of the elements of the rest and
+		of that Map, null for each at first, which gives a function of an id: these lists for it.
+	*/
+	static #in_need({ netlist: { elements }, flat }, ids, asks) {
+		const found = new Map();
+		for (const id of ids) found.set(id, null);
+		for (let before = { power: Infinity, ground: Infinity }; found.size;) {
+			const others = [];
+			for (const element of elements)
+				if (!this.#within(element.part, found, flat)) others.push(element);
+			const lacks = asks(others, found);
+			const now = { power: 0, ground: 0 };
+			for (const id of found.keys()) {
+				const answer = lacks(id);
+				for (const kind of ["power", "ground"])
+					if (answer[kind].length) now[kind]++;
+				if (answer.power.length || answer.ground.length) found.set(id, answer);
+				else found.delete(id);
+			}
+			if (now.power > before.power || (now.power === before.power && now.ground >= before.ground)) break;
+			before = now;
+		}
+		return found;
+	}
+
+	// Whether a part or a block is one of some (some, a Map or a Set by their ids), or inside one.
+	static #within(id, some, flat) {
+		for (let at = id; at; at = flat ? flat.paths.get(at) : '')
+			if (some.has(at)) return true;
+		return false;
+	}
+
+	// The places of the pins that a chip or a block takes its supply from: { power, ground }.
+	static #supply_pins(part) {
+		if (!Blocks.is(part)) return Parts.types[part.type].supply_pins || { power: [], ground: [] };
+		const pins = { power: [], ground: [] };
+		for (const [pin, { direction }] of Parts.types[part.type].pin_list.entries())
+			if (pins[direction]) pins[direction].push(pin);
+		return pins;
+	}
+
+	/*
+		The chips and the blocks that have no supply or no ground: Map(id -> { power, ground }), each [{ pin, net, node }] of those of its supply pins that have none (#lacks_supply): the pin's place, its net, and the node of that, undefined for
+		none. A block that has none gives nothing to what is around it, so all that is in it is left out where they are judged. What is in it may have its own from the rest of that block, as from a source there or behind a diode, so for that only
+		the insides of those are left out that have none and no others in them.
+	*/
+	static #without_supply(compiled) {
+		const { flat, simulated, group_of, node_of_root, netlist: { elements, node_count } } = compiled;
+		const takers = new Map();
+		// The blocks with others of them inside.
+		const around = new Set();
+		for (const [id, part] of simulated) {
+			const places = this.#supply_pins(part);
+			if (!places.power.length && !places.ground.length) continue;
+			const ends = Parts.terminals(part);
+			const pins = { power: [], ground: [] };
+			for (const kind of ["power", "ground"])
+				for (const pin of places[kind]) {
+					const net = group_of.get(Circuit.key(ends[pin][0], ends[pin][1]));
+					pins[kind].push({ pin: pin, net: net, node: node_of_root.get(net) });
+				}
+			takers.set(id, pins);
+			for (let block = flat ? flat.paths.get(id) : ''; block; block = flat.paths.get(block)) around.add(block);
+		}
+		let on_nets = null;
+		const ends_on = (net) => {
+			if (on_nets === null) on_nets = this.#on_nets(compiled);
+			return on_nets.get(net) || [];
+		};
+		// What the sources in each give at its pins, where it was asked for (#lacks_supply).
+		const owns = new Map();
+		return this.#in_need(compiled, takers.keys(), (others, found) => {
+			// Two can be in series: what comes in at the supply of one goes on at its ground pins, and what comes to the supply pins of one that has a ground gets there.
+			const through = { power: [], ground: [] };
+			for (const [id, { power, ground }] of takers) {
+				const lacks = found.has(id) ? found.get(id) : { power: [], ground: [] };
+				for (const { node } of lacks && power.length && !lacks.power.length ? ground : []) through.power.push(node);
+				for (const { node } of lacks && ground.length && !lacks.ground.length ? power : []) through.ground.push(node);
+			}
+			// What a source in one brings to its pins is there for others too.
+			for (const own of owns.values())
+				for (const net of own.keys())
+					for (const nodes of [through.power, through.ground]) nodes.push(node_of_root.get(net));
+			const ways = (list) => ({ reach: this.#ways(compiled, list, node_count, through), direct: this.#ways(compiled, list, node_count), owns: owns, ends_on: ends_on });
+			const outside = ways(others);
+			const [without, innermost] = [new Set(found.keys()), new Set()];
+			for (const id of without)
+				if (!around.has(id)) innermost.add(id);
+			let inside = null;
+			return (id) => {
+				const block = flat ? flat.paths.get(id) : '';
+				const within = this.#within(block, without, flat);
+				if (within && inside === null) {
+					const rest = [];
+					for (const element of elements)
+						if (!this.#within(element.part, innermost, flat)) rest.push(element);
+					inside = ways(rest);
+				}
+				// Where a block has none, what is in it has none on the same net.
+				const short = { power: new Set(), ground: new Set() };
+				for (let at = block; at; at = flat.paths.get(at))
+					for (const kind of found.has(at) ? ["power", "ground"] : [])
+						for (const { node } of (found.get(at) || takers.get(at))[kind]) short[kind].add(node);
+				return this.#lacks_supply(compiled, id, takers.get(id), short, within ? inside : outside);
+			};
+		});
+	}
+
+	/*
+		Which of its supply pins a chip or a block has no supply or no ground at: { power, ground }, of those lists of its pins (as #without_supply has them). The header says when; a pin on ground itself always has what it needs. With a ground, one
+		supply is enough: which of several others are supplies, and which a block of transistors gives, as a regulator does, its pins do not tell. What has no ground, as an op-amp, needs all of its supplies. What nothing in a block is on needs
+		nothing. A supply pin that a source in the block is on needs nothing either, and such a ground pin only that something else is on it too, or a ground in the block that the source leads back to.
+		short: { power, ground }, Set(the nodes at which a block around it has none). reach: #ways' answer for what is around it; direct: the same without what others in series with it bring. owns: Map(an id -> #own_supply's answer), of those that
+		it was asked for. ends_on: a function of a net, the ids of the parts with an end there.
+	*/
+	static #lacks_supply(compiled, id, { power, ground }, short, { reach, direct, owns, ends_on }) {
+		const laid = compiled.flat !== null && compiled.flat.instances.has(id);
+		const rails = [];
+		for (const node of this.#supplied(reach, power, ground))
+			if (!short.power.has(node)) rails.push(node);
+		// What a source in it gives at a ground pin is no ground that it gets there.
+		const given = owns.get(id);
+		const low = [];
+		for (const pin of ground)
+			if (rails.includes(pin.node) || short.ground.has(pin.node) || (given && given.has(pin.net)) || !reach(pin.node, rails, true)) low.push(pin);
+		if (laid && !given && (rails.length < power.length || low.length)) owns.set(id, this.#own_supply(compiled, id, { power: power, ground: ground }));
+		const own = owns.get(id) || new Map();
+		let fed = rails.length > 0;
+		// A negative supply comes to the ground pins, and its current from ground to the others.
+		if (!fed && this.#supplied(reach, ground, power, true).length) {
+			const opposite = [];
+			for (const { node } of ground) opposite.push(node);
+			for (const { node } of power) fed = fed || direct(node, opposite);
+		}
+		// Where nothing in a block is on ground, each of its supplies needs a way to a source or to ground, as over a shunt.
+		const alone = [];
+		for (const pin of power.length > 1 && !ground.length && !this.#has_ground(compiled, id) ? power : [])
+			if (!rails.includes(pin.node) && !reach(pin.node, [])) alone.push(pin);
+		const lacks = { power: [], ground: [] };
+		for (const [kind, pins] of [["power", alone.length || fed ? alone : power], ["ground", low]])
+			for (const pin of pins) {
+				if (pin.node === 0) continue;
+				let [inside, outside] = [!laid, false];
+				for (const other of laid ? ends_on(pin.net) : []) {
+					if (other.startsWith(id + '.')) inside = true;
+					else outside = true;
+				}
+				if (inside && !(own.has(pin.net) && (kind === "power" || outside || own.get(pin.net)))) lacks[kind].push(pin);
+			}
+		return lacks;
+	}
+
+	// The nodes of some supply pins of a block, but ground, that what gives a current reaches (reach, as #ways has it, with back) without leading over ground or over its pins of the other kind (opposite).
+	static #supplied(reach, pins, opposite, back = false) {
+		const cut = [0];
+		for (const { node } of opposite) cut.push(node);
+		const nodes = [];
+		for (const { node } of pins)
+			if (node && reach(node, cut, back)) nodes.push(node);
+		return nodes;
+	}
+
+	/*
+		What a node gets current from: a function of a node, undefined for none, and of some others (cut), whether a way leads from it to what may give a current, or to ground, over none of those. A way conducts at DC, with every switch closed.
+		Where it may not lead over ground it is asked for a supply, and may lead through a capacitor, as from the mains in a supply without a transformer. back: whether what gives the current has to lead back to ground or to one of those others,
+		not over the node: a signal source on a ground rail that is not connected, with gates at its other end, grounds nothing. through: more nodes that a supply comes to, power, and more that lead to ground, ground, as #without_supply has them.
+	*/
+	static #ways({ simulated }, elements, node_count, through = { power: [], ground: [] }) {
+		const coupled = new Set();
+		for (const { inductors } of elements)
+			for (const id of inductors || []) coupled.add(id);
+		// With the contacts of a breadboard (Breadboard.parasitic) each lead on a net has a node of its own: what cuts the net cuts them all.
+		const contacts = [];
+		for (const element of elements)
+			if (element.parasitic) contacts.push(element);
+		const { sets: met } = Topology.joined(contacts, node_count);
+		const net_of = (node) => Topology.root(met, node);
+		const gives = ({ kind, id, part, meter }) => coupled.has(id) || !(meter || this.#passive.includes(kind) || Topology.apart.includes(kind) || (part && this.#passive_parts.includes(Parts.types[simulated.get(part).type].category)));
+		// The nodes as all joins them, but what is on some nets (apart, a Set), where each end is a node of its own: { sets, given }, given Map(a set that something gives a current to -> the other ends of that).
+		const known = new Map();
+		const joined = (apart, transient) => {
+			const key = transient + ' ' + Array.from(apart).sort((a, b) => a - b).join(' ');
+			if (known.has(key)) return known.get(key);
+			let count = node_count;
+			const list = [];
+			const ends = [];
+			for (const element of elements) {
+				// Only a capacitor that is a part supplies something: not the capacitance between a breadboard's strips, nor one in a part, as from the gate of a MOSFET.
+				if (element.kind === "capacitor" && element.id !== element.part) continue;
+				const nodes = [];
+				for (const node of element.nodes) nodes.push(apart.has(net_of(node)) ? count++ : node);
+				const there = Object.assign({}, element, { nodes: nodes });
+				list.push(there);
+				if (!gives(element)) continue;
+				const pairs = Topology.pairs(element);
+				for (const [index, [a, b]] of Topology.pairs(there).entries()) ends.push([a, pairs[index][1]], [b, pairs[index][0]]);
+			}
+			const { sets } = Topology.joined(list, count, { transient: transient, closed: true, leaks: false });
+			const given = new Map();
+			for (const [node, other] of ends) {
+				const root = Topology.root(sets, node);
+				if (!given.has(root)) given.set(root, new Set());
+				given.get(root).add(other);
+			}
+			known.set(key, { sets: sets, given: given });
+			return known.get(key);
+		};
+		return (from, cut, back = false) => {
+			if (from === undefined) return false;
+			const [own, ground] = [net_of(from), net_of(0)];
+			const apart = new Set();
+			for (const node of cut)
+				if (node !== undefined && net_of(node) !== own) apart.add(net_of(node));
+			const transient = apart.has(ground);
+			const { sets, given } = joined(apart, transient);
+			const root = Topology.root(sets, from);
+			for (const node of transient ? through.power : [0].concat(through.ground))
+				if (node !== undefined && Topology.root(sets, node) === root) return true;
+			const others = given.get(root);
+			if (!others || !back) return Boolean(others);
+			const { sets: around } = joined(new Set([own]), transient);
+			for (const other of others)
+				for (const node of apart.add(ground))
+					if (Topology.root(around, node) === Topology.root(around, other)) return true;
+			return false;
+		};
+	}
+
+	/*
+		The nets of a block's supply pins that a source in it supplies, whatever is wired to them: Map(each -> whether the source leads back to a ground in it). A chip in it gives one at its output, as a regulator does, whether it has its own or
+		not, as that is said of the chip; a gate gives none.
+	*/
+	static #own_supply(compiled, id, { power, ground }) {
+		const { flat, group_of, node_of_root } = compiled;
+		const nodes = new Map();
+		const node_of = (net) => {
+			if (!nodes.has(net)) nodes.set(net, node_of_root.get(net) === 0 ? 0 : nodes.size + 1);
+			return nodes.get(net);
+		};
+		const { first, last } = flat.instances.get(id);
+		const elements = [];
+		for (let place = first; place < last; place++) {
+			const part = flat.parts[place];
+			if (!Parts.carries(part)) continue;
+			const ends = [];
+			for (const [x, y] of Parts.terminals(part)) ends.push(node_of(group_of.get(Circuit.key(x, y))));
+			const output = Parts.types[part.type].supply_pins ? Parts.pin_names(part).indexOf("Output") : -1;
+			if (!Parts.types[part.type].supply_pins) elements.push(...Parts.elements(part, ends));
+			else if (output >= 0) elements.push({ kind: "source", nodes: [ends[output], 0] });
+		}
+		const pins = { power: [], ground: [] };
+		for (const [kind, list] of [["power", power], ["ground", ground]])
+			for (const { net } of list) pins[kind].push({ net: net, node: node_of(net) });
+		// Some models have nodes of their own.
+		const { elements: numbered, node_count } = Spice.numbered(nodes.size + 1, elements);
+		const reach = this.#ways(compiled, numbered, node_count);
+		const own = new Map();
+		for (const [list, opposite] of [[pins.power, pins.ground], [pins.ground, pins.power]])
+			for (const { net, node } of list)
+				if (this.#supplied(reach, [{ node: node }], opposite, true).length) own.set(net, this.#supplied(reach, [{ node: node }], [], true).length > 0);
+		return own;
+	}
+
+	// Whether a block counts its voltages from ground by itself: with a ground symbol in it, or as logic.
+	static #has_ground({ flat, simulated }, id) {
+		if (!flat || !flat.instances.has(id)) return Parts.is_logic(simulated.get(id));
+		const { first, last } = flat.instances.get(id);
+		for (let place = first; place < last; place++)
+			if (flat.parts[place].type === "ground") return true;
+		return false;
 	}
 
 	/*

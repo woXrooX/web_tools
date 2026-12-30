@@ -101,7 +101,7 @@
 	- pins, across (roadmap steps 4.2 to 4.4), for a transistor, an op-amp, a controlled source, a motor or a motor driver: the
 	  name of each terminal, in order, and the two pins, { pins, label, text }, between which its voltage is read. Its reading gives
 	  the current into each pin (#pin_reading), and its leads run straight from each terminal.
-	- supply_pins: for a chip with voltages, the places of the pins that it takes its supply from, its ground among them. Its model holds only with a supply, so one that has none at one of them is not wired up yet (Unwired.js).
+	- supply_pins: for a chip with voltages, the places of the pins that it takes its supply from, { power, ground }, ground those that are to be on ground. Its model holds only with a supply, so one that has none at one of them is not wired up yet (Unwired.js).
 	- motor (roadmap step 4.9): for a motor, what of its shaft a probe can read, in the order its panel offers it: keys of shaft.
 	- text, for a value field: it holds text, an expression (text_problem), not a number. expression: true for the
 	  behavioral source, whose elements carry it to Circuit.compile, which finds the nets and parts it names.
@@ -909,7 +909,7 @@ class Parts {
 			source: null,
 			model: "LM741",
 			pins: ["+ input", "− input", "V+", "V−", "Output"],
-			supply_pins: [2, 3],
+			supply_pins: { power: [2, 3], ground: [] },
 			across: { pins: [0, 1], label: "Inputs", text: "the + input minus the − input" },
 			terminals: [[0, 0], [0, -2], [3, -4], [3, 2], [6, -1]],
 			box: [0, -4, 6, 2],
@@ -937,7 +937,7 @@ class Parts {
 			source: null,
 			model: "LM7805",
 			pins: ["Input", "Ground", "Output"],
-			supply_pins: [0, 1],
+			supply_pins: { power: [0], ground: [1] },
 			across: { pins: [0, 2], label: "In to out", text: "its input minus its output" },
 			terminals: [[0, 0], [3, 2], [6, 0]],
 			box: [0, -1, 6, 2],
@@ -976,7 +976,7 @@ class Parts {
 			source: null,
 			model: "TLC555",
 			pins: ["Ground", "Trigger", "Output", "Reset", "Control", "Threshold", "Discharge", "Supply"],
-			supply_pins: [0, 7],
+			supply_pins: { power: [7], ground: [0] },
 			across: { pins: [7, 0], label: "Supply", text: "its supply pin minus its ground pin" },
 			clock: (part, elements) => {
 				// Only as an oscillator, which its formulas tell (Circuit.js): as a one-shot it gives a pulse when something else asks for one.
@@ -1026,7 +1026,7 @@ class Parts {
 			source: null,
 			model: "L293D",
 			pins: ["1,2EN", "1A", "1Y", "Ground", "2Y", "2A", "VCC2", "3,4EN", "3A", "3Y", "4Y", "4A", "VCC1"],
-			supply_pins: [3, 6, 12],
+			supply_pins: { power: [6, 12], ground: [3] },
 			across: { pins: [6, 3], label: "VCC2", text: "its output supply, VCC2, minus its ground pins" },
 			terminals: [[0, 2], [0, 4], [10, 4], [5, 15], [10, 6], [0, 6], [7, -1], [0, 8], [0, 10], [10, 10], [10, 12], [0, 12], [3, -1]],
 			box: [0, -1, 10, 15],
@@ -1053,7 +1053,7 @@ class Parts {
 			source: null,
 			model: "ULN2003A",
 			pins: ["1B", "2B", "3B", "4B", "5B", "6B", "7B", 'E', "COM", "7C", "6C", "5C", "4C", "3C", "2C", "1C"],
-			supply_pins: [7],
+			supply_pins: { power: [], ground: [7] },
 			across: { pins: [8, 7], label: "COM", text: "its COM pin minus its ground pin, E" },
 			terminals: [[0, 2], [0, 4], [0, 6], [0, 8], [0, 10], [0, 12], [0, 14], [5, 17], [5, -1], [10, 14], [10, 12], [10, 10], [10, 8], [10, 6], [10, 4], [10, 2]],
 			box: [0, -1, 10, 17],
@@ -1247,7 +1247,7 @@ class Parts {
 			terminals: [[0, 0]],
 			box: (part) => [0, -0.55, Parts.#port_end(part), 0.55],
 			values: [
-				{ key: "direction", label: "Direction", unit: "none", initial: "input", choices: [{ value: "input", label: "Input", aliases: "in" }, { value: "output", label: "Output", aliases: "out" }, { value: "both", label: "Two-way", aliases: "inout io bidirectional bidir" }, { value: "power", label: "Supply", aliases: "supply vcc vdd" }, { value: "ground", label: "Ground", aliases: "gnd vss" }], hint: "Which way its signal goes. The block's symbol puts inputs on its left, outputs and two-way pins on its right, supplies at its top and grounds at its bottom, and the gate measurements read what each pin is from it. It changes nothing in the simulation." },
+				{ key: "direction", label: "Direction", unit: "none", initial: "input", choices: [{ value: "input", label: "Input", aliases: "in" }, { value: "output", label: "Output", aliases: "out" }, { value: "both", label: "Two-way", aliases: "inout io bidirectional bidir" }, { value: "power", label: "Supply", aliases: "supply vcc vdd" }, { value: "ground", label: "Ground", aliases: "gnd vss" }], hint: "Which way its signal goes. The block's symbol puts inputs on its left, outputs and two-way pins on its right, supplies at its top and grounds at its bottom, and the gate measurements read what each pin is from it. Supply and Ground are the pins the block takes its power from, and a warning names one that has none; a pin that gives power to others is an Output. It changes nothing in the simulation." },
 				{ key: "side", label: "Side", unit: "none", initial: "auto", choices: [{ value: "auto", label: "By its direction", aliases: "automatic" }, { value: "left", label: "Left" }, { value: "right", label: "Right" }, { value: "top", label: "Top" }, { value: "bottom", label: "Bottom" }], hint: "The side of the block's symbol its pin is on." },
 				{ key: "slot", label: "Place on its side", unit: "none", initial: 0, min: 0, max: 99, step: 1, aliases: "place order", hint: "From 1, the first from the top or the left. The pins that are there already keep their places when a pin is added or removed, so the wires of the block's instances stay on them. 0: the next free one." }
 			],

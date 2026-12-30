@@ -8,7 +8,8 @@ What we know to be wrong in web_tools and have not fixed yet, for all tools in o
 
 ## Open
 
-Nothing at the moment.
+- circuit_simulator: a 555, an op-amp or a motor driver without a supply can still give current, where something else on its supply rail leads to ground, as a pull-up resistor with a button does. The warning that it has no supply comes all the same. To see it, open the example 74-series chips on a breadboard and delete PS1: U1 gives 56 mA out of its supply pin. An LM741 that follows 1 V lifts such a rail to 1.8 V. The reason: the models of these chips hold only with a supply, so a chip without one is left out of the simulation, but that asks only for a path to ground at its supply pins, not for a source (Unwired.js, #lacking). A way around it: give the rail its supply.
+- circuit_simulator: Make block can give the pins of the new block the wrong direction, so that they are on the wrong side: an output of a block or a gate inside it can become an input at the left, and an input an output at the right. The circuit runs the same. Of 493 pins of blocks that were made of two neighbours in the examples, 180 came out so. In a block that is made inside another one the supply and the ground come from ports, and these pins become inputs or outputs too, so nothing warns when a block of transistors that is made there has no supply. To see it, select X1 and X2 in the example Half adder of NAND gates and press Make block: PIN2, on which X1 has its output, is an input. The reason: power symbols, sources, grounds and the pins of transistors, op-amps and timers are asked which way a net goes, and ports and the pins of blocks and gates are not, so the side decides at which the net leaves the selection (Blocks.js, #describe_cut). A way around it: set the direction of the port in the new block.
 
 ## Not tested yet
 

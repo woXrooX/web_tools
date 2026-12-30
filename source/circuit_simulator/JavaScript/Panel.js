@@ -5,7 +5,7 @@
 	One order for everything that can be selected:
 	1. its name and type: the surface's title (title), "R1  ·  Resistor", "W3  ·  Wire"; for several items, how many,
 	   and a section that names them (selected); above all else, once a part is damaged, why (damage, roadmap step 5.3), and while
-	   it is not wired yet, that it is not simulated (unwired);
+	   it is not wired yet, that it is not simulated, or runs without its supply (unwired);
 	2. its live readings (live), first, so they show without scrolling: its live numbers first, then the nets they are
 	   of, whose names can run over several lines;
 	3. its values (values; a net label's or power symbol's name, name; a note's text, text; a block's name, its memories and the values inside it, block,
@@ -34,7 +34,7 @@
 	  For a jumper or a strip of a breadboard, { node }, a node of the breadboard (Breadboard.wiring): its voltage; { node_net }: its net's
 	  name; { jumper }, a jumper's id: its current. jumper: the jumper whose contacts' warnings follow the rows.
 	- damage: { part }: why the part is damaged (Damage.text), and a button that puts a new one in its place. It shows only then.
-	- unwired: { part }: why the part is left out of the simulation, as it or what it needs is not wired yet (Unwired.about). It shows only then too.
+	- unwired: { part }: why the part is left out of the simulation, as it or what it needs is not wired yet (Unwired.about), and that a block has no supply or no ground (Unwired.lacks). It shows only then too.
 	- holes: { heading, part, jumper, fields, color, rows, lines, info }: where a part's leads or a jumper's ends are on the breadboard.
 	  fields: [{ label, end, text }], a field for each end that has a place of its own, text the name of its hole (Breadboard.hole_label), or '' for one
 	  in none; color: a jumper's, a choice; rows: [{ label, text }], the pins that go with the first one, and a resistor's bands; lines: its mistakes there.

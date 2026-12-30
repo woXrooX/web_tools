@@ -5,6 +5,9 @@
 	what runs already stays the same to the last bit, and a pin that is said to need a wire is one without. Then the states in which one finds a block while one builds, and a chip without its supply or its ground, word by word: what is left out, what goes
 	with it as it needs it, and what stays the error that it was. How a run goes on while a block is wired, however the switches stand. That what is left out changes nothing for the rest, by Kirchhoff's current law: a block that is tied to one net through
 	resistors of 1 GΩ, and circuits wired at random with and without what is left out of them. Blocks in blocks; what the board draws; what the panel, the probes, the explanation and a screen reader say; and what a script and a block's own measurements refuse.
+
+	And what runs without its supply or its ground: every block of the library without these wires and with them; rails, and supplies and grounds of every sort, word by word; blocks in blocks; and who says it, where a name or a chip says it better. On circuits
+	wired at random the engine has the last word: with a load in the place of each block, no current flows at any pin that is said to have no supply or no ground, and once each of these has its wire nothing is said of them any more.
 	How it looks and feels while one builds was tried in a browser (protocol: MANUAL TESTS).
 */
 const path = require("node:path");
@@ -82,6 +85,15 @@ function tests(lookup) {
 	const inputs_take = " The inputs of an ideal op-amp or a controlled source take no current, so they give no path.";
 	// And of one that a chip is on with a supply pin.
 	const chip_gives = " What goes through a chip is no path for its own supply and ground pins.";
+	// And of one block, or several, that run without their supply or their ground.
+	const [stands, stand] = [" It runs as it stands, so it may work in part or not at all.", " They run as they stand, so they may work in part or not at all."];
+	// What the status says, by lines that are whole, as "Notice: …", or begin what it says of such a block.
+	const told_of = (lines) => {
+		const told = [];
+		for (const line of lines) told.push(/^(Warning|Notice): /.test(line) ? line : "Warning: " + line + '.' + (line.includes(" have no ") ? stand : stands));
+		return told.join(" | ") || "nothing";
+	};
+	const open_end = (id) => "Notice: " + id + " has an end that reaches no other part and no ground, so no current flows through it. It is left out of the simulation.";
 	// The names of an inverter's or a NAND's transistors, as state has them.
 	const inside = (count, ...ids) => {
 		const names = [];
@@ -285,7 +297,7 @@ function tests(lookup) {
 				["The same with a capacitor to the rest", (lab) => lab.add("dc_voltage", "V9", ['P', 'N']).add("resistor", "R9", ['P', 'N']).add("capacitor", "C9", ['P', "OUT"]), "C9 R9 V9", "Warning: C9, R9 and V9 have no ground: nothing sets their voltages, so they are left out of the simulation. Place a ground on one of their nets."],
 				// What is wired in part.
 				["An inverter with its supply and its ground", (lab) => lab.add(inverter, "X1", supplied({})), inside(2, "X1"), "Warning: Nothing sets the voltage at X1's pin A: it has no DC path to ground. X1 is left out of the simulation until it has one." + gate_takes],
-				["With its input and its supply, which is enough for its voltages", (lab) => lab.add(inverter, "X1", { A: "SIG", VDD: "VCC" }), '', "nothing"],
+				["With its input and its supply, which is enough for its voltages", (lab) => lab.add(inverter, "X1", { A: "SIG", VDD: "VCC" }), '', "Warning: X1 has no ground on its pin GND." + stands],
 				["A NAND without one of its inputs", (lab) => lab.add(nand, "X1", supplied({ A: "SIG" })), inside(4, "X1"), "Warning: Nothing sets the voltage at X1's pin B: it has no DC path to ground. X1 is left out of the simulation until it has one." + gate_takes],
 				["A NAND without its supply and its ground", (lab) => lab.add(nand, "X1", { A: "SIG", B: "OUT" }), inside(4, "X1"), "Warning: Nothing sets the voltage at X1's pins VDD and GND: they have no DC path to ground. X1 is left out of the simulation until they have one."],
 				["Two inverters whose inputs only a wire joins", (lab) => lab.add(inverter, "X1", supplied({ A: 'N' })).add(inverter, "X2", supplied({ A: 'N' })), inside(2, "X1", "X2"), "Warning: Nothing sets the voltage at X1's pin A and at X2's pin A: they have no DC path to ground. They are left out of the simulation until they have one." + gate_takes],
@@ -455,7 +467,7 @@ function tests(lookup) {
 			for (const [title, make, nets, output, telling] of [
 				["A resistor and a capacitor to ground", (lab) => filter(lab, "Own"), { A: "SIG", G: '0' }, 'B', 6],
 				["A gate at a transistor", (lab) => lab.define("Own", { A: "input", VCC: "power", GND: "ground", Y: "output" }).add("not", "U1", ['A', 'M']).add("nmos_2n7000", "Q1", { Gate: 'M', Drain: 'Y', Source: "GND" }).add("resistor", "R1", ["VCC", 'Y'], {}), usual, 'Y', 14],
-				["A gate between two inverters", (lab) => lab.define("Own", { A: "input", VCC: "power", GND: "ground", Y: "output" }).add(inverter, "X1", { A: 'A', Y: 'M', VDD: "VCC", GND: "GND" }).add("not", "U1", ['M', 'N']).add(inverter, "X2", { A: 'N', Y: 'Y', VDD: "VCC", GND: "GND" }), usual, 'Y', 12],
+				["A gate between two inverters", (lab) => lab.define("Own", { A: "input", VCC: "power", GND: "ground", Y: "output" }).add(inverter, "X1", { A: 'A', Y: 'M', VDD: "VCC", GND: "GND" }).add("not", "U1", ['M', 'N']).add(inverter, "X2", { A: 'N', Y: 'Y', VDD: "VCC", GND: "GND" }), usual, 'Y', 14],
 				["A timer", (lab) => blinker(lab.define("Own", { VCC: "power", GND: "ground", Y: "output" }), "U1", ["VCC", "GND", 'Y', "VCC"]), { VCC: "VCC", GND: '0' }, 'Y', 6],
 				["A transistor of a chip and its well", (lab) => lab.define("Own", { A: "input", GND: "ground", W: "ground", Y: "output" }).add("nmos_sky130", "Q1", { Gate: 'A', Drain: 'Y', Source: "GND", Body: 'W' }), { A: "SIG", GND: '0', W: '0' }, 'Y', 14],
 				["Two 74HC gates behind each other", (lab) => lab.define("Own", { A: "input", VCC: "power", GND: "ground", Y: "output" }).add("74HC04", "U1", { "1A": 'A', "1Y": '2', "2A": '2', "2Y": 'Y', VCC: "VCC", GND: "GND", "3A": '0', "4A": '0', "5A": '0', "6A": '0' }), usual, 'Y', 14]
@@ -483,12 +495,11 @@ function tests(lookup) {
 			}
 
 			// Two copies, each with a pin without a wire, and what is so in the block itself.
-			const open_end = (id) => "Notice: " + id + " has an end that reaches no other part and no ground, so no current flows through it. It is left out of the simulation.";
 			const two = beside((lab) => {
 				filter(lab);
 				for (const [id, nets] of [["X1", { A: "SIG", B: "OUT", G: '0' }], ["X2", { A: "SIG", B: "OUT" }], ["X3", { A: "SIG", B: "OUT" }]]) lab.add("Filter", id, nets);
 			});
-			checks.push(same("Two copies without a ground", all_said(state(two)), open_end("X2.C1") + " | " + open_end("X3.C1")), same("On the board", shown_on(two, ''), "rings X2 G, X3 G"));
+			checks.push(same("Two copies without a ground", all_said(state(two)), "Warning: X2 and X3 have no ground on their pin G." + stand), same("On the board", shown_on(two, ''), "marked X2, X3; rings X2 G, X3 G"));
 			const unused = { "3A": '0', "4A": '0', "5A": '0', "6A": '0' };
 			const all = beside((lab) => {
 				const block = lab.define("Own", { A: "input", VCC: "power", GND: "ground", W: "ground", Y: "output" });
@@ -499,7 +510,7 @@ function tests(lookup) {
 			});
 			const kinds = [];
 			for (const text of all_said(state(all)).split(" | ")) kinds.push(text.split(' ').slice(1, text.includes("74LS") ? 14 : 6).join(' '));
-			checks.push(same("Two copies with one wire, at an output of another family", kinds.join(", "), "No source drives X3.VCC, so, No source drives X2.VCC, so, “X2.GND” is a name for, “X3.GND” is a name for, X2.Q1: Its body is on, X3.Q1: Its body is on, X2.U1's inputs 1A and 2A and X3.U1's inputs 1A and 2A (74HC) are"));
+			checks.push(same("Two copies with one wire, at an output of another family", kinds.join(", "), "X2 and X3 have no, No source drives X3.VCC, so, No source drives X2.VCC, so, X2.Q1: Its body is on, X3.Q1: Its body is on, X2.U1's inputs 1A and 2A and X3.U1's inputs 1A and 2A (74HC) are"));
 
 			const own = beside((lab) => {
 				filter(lab);
@@ -511,7 +522,361 @@ function tests(lookup) {
 			});
 			const once = [];
 			for (const text of all_said(state(own)).split(" | ")) once.push(text.split(' ').slice(1, 6).join(' '));
-			checks.push(same("What is so in the block itself, and where the third one has no ground", once.join(", "), "No source drives X1.VDD, so, The names “X1.Mid” and “X1.MID”, The names “X1.AGND” and “X1.AGnd”, “X1.AGND” is a name for, “X1.AGnd” is a name for, X1.Q1: Its body is on, X1.X4's input 1A (74HC) is, X1.X2.C1 has an end that, X1.R1 has an end that, X1.R2 has an end that, X1.R3 has an end that, X1.R4 has an end that, X3.X1.C1 has an end that"));
+			checks.push(same("What is so in the block itself, and where the third one has no ground", once.join(", "), "X1.X2 and X3 have no, No source drives X1.VDD, so, The names “X1.Mid” and “X1.MID”, The names “X1.AGND” and “X1.AGnd”, “X1.AGND” is a name for, “X1.AGnd” is a name for, X1.Q1: Its body is on, X1.X4's input 1A (74HC) is, X1.R1 has an end that, X1.R2 has an end that, X1.R3 has an end that, X1.R4 has an end that"));
+			return checks;
+		}),
+
+		test("unwired_supplies", "Every block without its supply or its ground", "Each block of the library that has pins for both, beside a circuit that runs, with the square wave at its inputs and a load at each other pin. Without a wire at its supply, at its ground or at both it says so, in the status and in its panel, with a ring at these pins and at no other, and the engine finds a state of rest of it as it stands. A block that runs from its behavior says it in words of its own. With all of its pins wired nothing is said. Only of the Clock module, whose timers need their ground, something is left out.", () => {
+			const wrong = { said: [], panel: [], rings: [], rest: [] };
+			const left = new Set();
+			const tally = { drawn: 0, behaving: 0 };
+			for (const type of types) {
+				const { pin_list } = parts.types[circuit.part(new lab_class("Probe").add(type, "X9").project, "X9").type];
+				const rails = { power: [], ground: [] };
+				for (const { name, direction } of pin_list || [])
+					if (rails[direction]) rails[direction].push(name);
+				if (!rails.power.length || !rails.ground.length) continue;
+				for (const [power, ground] of [[[], []], [rails.power, []], [[], rails.ground], [rails.power, rails.ground]]) {
+					const open = power.concat(ground);
+					const lab = beside((one) => {
+						const nets = {};
+						for (const [index, { name, direction }] of pin_list.entries()) {
+							if (open.includes(name)) continue;
+							nets[name] = { input: "SIG", power: "VCC", ground: '0' }[direction] || 'P' + index;
+							if (nets[name] === 'P' + index) one.add("resistor", "RP" + index, ['P' + index, '0'], { resistance: "100k" });
+						}
+						one.add(type, "X9", nets);
+					});
+					const found = state(lab);
+					if (found.out) {
+						left.add(type);
+						continue;
+					}
+					const behaves = parts.is_logic(found.whole.simulated.get("X9"));
+					if (!open.length) tally[behaves ? "behaving" : "drawn"]++;
+					const words = [];
+					if (behaves && power.length) words.push("X9 has no supply, so its outputs are unknown (X): put 5 V on its supply pin.");
+					if (behaves && ground.length) words.push("X9's ground pin is not on ground. A block that runs from its behavior counts its voltages from ground.");
+					const lacks = [];
+					if (power.length) lacks.push("no supply on its pin " + power.join());
+					if (ground.length) lacks.push("no ground on its pin " + ground.join());
+					if (!behaves && lacks.length) words.push("X9 has " + lacks.join(" and ") + '.' + stands);
+					const name = type + " without " + (open.join(" and ") || "nothing");
+					if (all_said(found) !== (words.length ? "Warning: " + words.join(" | Warning: ") : "nothing")) wrong.said.push(name + ": " + all_said(found));
+					if ((unwired.lacks(found.compiled, "X9") || '') !== words.join(' ')) wrong.panel.push(name + ": " + unwired.lacks(found.compiled, "X9"));
+					const rings = [];
+					for (const [index, [x, y]] of parts.terminals(circuit.part(lab.project, "X9")).entries())
+						if (unwired.needs(found.compiled, x, y)) rings.push(pin_list[index].name);
+					if (rings.sort().join() !== open.sort().join()) wrong.rings.push(name + ": " + rings.join());
+					if (!at_rest(found.whole.netlist, lab.project)) wrong.rest.push(name);
+				}
+			}
+			return [
+				check("Blocks of parts", tally.drawn >= 13, tally.drawn, "13 or more"), check("Blocks that run from their behavior", tally.behaving >= 40, tally.behaving, "40 or more"), same("Those of which something is left out", Array.from(left).join(), "Clock module"),
+				same("Those that say something else", listed(wrong.said), "none"), same("Those whose panel says something else", listed(wrong.panel), "none"), same("Those with a ring elsewhere, or none", listed(wrong.rings), "none"), same("Those without a state of rest", listed(wrong.rest), "none")
+			];
+		}),
+
+		test("unwired_rails", "Where a supply and a ground come from", "Inverters, and blocks of the circuit's own, on rails and supplies of every sort, and what the status says then, word by word. A rail that is not connected has no supply and no ground, though pull-up resistors, LEDs, capacitors, a button, a Zener diode, a voltmeter, inputs and the blocks themselves lead from it to the rest, and a signal source with its minus on such a ground rail grounds it only where its plus leads to ground. A supply may come over a switch, a diode, an inductor, a transistor, a transformer or a capacitor in the mains, from a chip, a source of current, another block or a battery in one, and a ground over a shunt or a transistor; it may be negative, and blocks may be in series. What comes through a part that is left out, as a wire is missing there, is not missing itself. A block of transistors that has a ground needs one supply, as a regulator's output is no supply that it needs; one without a ground, as an op-amp, needs each of them.", () => {
+			const checks = [];
+			const [no_supply, no_ground] = ["X1 and X2 have no supply on their pin VDD", "X1 and X2 have no ground on their pin GND"];
+			const waits = (id, pin, also = '') => "Warning: Nothing sets the voltage at " + id + "'s pin " + pin + ": it has no DC path to ground. " + id + " is left out of the simulation until it has one" + also + '.' + gate_takes;
+			// One inverter at the square wave, and two of them.
+			const one = (lab, nets, id = "X1") => lab.add(inverter, id, Object.assign({ A: "SIG", Y: 'Y' + id }, nets));
+			const two = (lab, nets) => one(one(lab, nets), nets, "X2");
+			const amplifier = (lab, nets, id = "X1") => {
+				if (!lab.project.blocks.length) lab.define("Amplifier", { P: "input", N: "input", VCC: "power", VEE: "power", Y: "output" }).add("npn_2n3904", "Q1", ['C', 'P', 'E']).add("npn_2n3904", "Q2", ['Y', 'N', 'E']).add("resistor", "R1", ['E', "VEE"]).add("resistor", "R2", ["VCC", 'C']).add("resistor", "R3", ["VCC", 'Y']);
+				return lab.add("Amplifier", id, Object.assign({ P: "OUT", N: '0', Y: 'Y' + id }, nets));
+			};
+			// A regulator of transistors and LEDs with an inverter on it. out: the direction of its output.
+			const regulated = (lab, out, nets) => {
+				lab.define("Regulator", { VIN: "power", GND: "ground", VOUT: out }).add("resistor", "R1", ["VIN", 'B']).add("led_red", "D1", ['B', 'C']).add("led_red", "D2", ['C', "GND"]).add("npn_2n2222a", "Q1", ["VIN", 'B', "VOUT"]);
+				return one(lab.add("Regulator", "X9", Object.assign({ VOUT: "RAIL" }, nets)), { VDD: "RAIL", GND: '0' });
+			};
+			// A battery with its internal resistance in a block, and one with a load beside it. pins: the directions of its two pins.
+			const battery = (lab, nets, id = "X9", load = false, pins = { PLUS: "power", MINUS: "ground" }) => {
+				if (!lab.project.blocks.length) {
+					const sheet = lab.define("Battery", pins).add("dc_voltage", "V1", ["PLUS", 'M'], { voltage: 5 }).add("resistor", "R1", ['M', "MINUS"], { resistance: 1 });
+					if (load) sheet.add("resistor", "R2", ["PLUS", "MINUS"]);
+				}
+				return lab.add("Battery", id, nets);
+			};
+			for (const [title, add, lines] of [
+				// Rails that are not connected.
+				["A ground rail with a pull-down and a switch to the supply", (lab) => two(lab.add("toggle", "S1", ["VCC", 'A']).add("resistor", "R9", ['A', "RAIL"]), { A: 'A', VDD: "VCC", GND: "RAIL" }), [no_ground]],
+				["One with LEDs from their outputs and from the supply, and capacitors to both sides", (lab) => {
+					two(lab, { VDD: "VCC", GND: "RAIL" }).add("capacitor", "C8", ["VCC", "RAIL"]).add("capacitor", "C9", ["RAIL", '0']);
+					for (const net of ["YX1", "YX2", "VCC"]) lab.add("resistor", 'R' + net, [net, 'L' + net], { resistance: 330 }).add("led_red", 'D' + net, ['L' + net, "RAIL"]);
+				}, [no_ground]],
+				["A supply rail with a pull-up and a button to ground", (lab) => two(lab.add("button", "S1", ['A', '0']).add("resistor", "R9", ['A', "RAIL"]), { A: 'A', VDD: "RAIL", GND: '0' }), [no_supply]],
+				["One with an LED, a potentiometer and a capacitor to ground", (lab) => two(lab.add("resistor", "R9", ["RAIL", 'L']).add("led_red", "D9", ['L', '0']).add("potentiometer", "RV1", ["RAIL", 'W', '0']).add("capacitor", "C9", ["RAIL", '0']), { VDD: "RAIL", GND: '0' }), [no_supply]],
+				["One with an input of it over a divider at the square wave's own supply", (lab) => two(lab.add("resistor", "R8", ["RAIL", 'A']).add("resistor", "R9", ['A', '0']), { A: 'A', VDD: "RAIL", GND: '0' }), [no_supply]],
+				["One with an LED and a pull-up on it that MOSFETs switch", (lab) => two(lab.add("resistor", "R8", ["RAIL", 'L']).add("led_red", "D9", ['L', 'D']).add("nmos_2n7000", "Q1", ["SIG", 'D', '0']).add("resistor", "R9", ["RAIL", 'A']).add("nmos_2n7000", "Q2", ["SIG", 'A', '0']), { A: 'A', VDD: "RAIL", GND: '0' }), [no_supply]],
+				["One with a Zener diode, an ideal voltmeter and the inputs of an op-amp and of a controlled source on it", (lab) => two(lab.add("zener_1n4733a", "D9", ['0', "RAIL"]).add("multimeter", "M1", ["VCC", "RAIL"], { meter: "ideal" }).add("opamp_ideal", "U1", ["RAIL", 'F', 'F']).add("vcvs", "E1", ["RAIL", '0', 'E', '0']).add("resistor", "R9", ['E', '0']), { VDD: "RAIL", GND: '0' }), [no_supply]],
+				["A ground rail with the minus of a signal source on it, and a resistor from its plus to the rail", (lab) => two(lab.add("dc_voltage", "V9", ['A', "RAIL"]).add("resistor", "R9", ['A', "RAIL"]), { A: 'A', VDD: "VCC", GND: "RAIL" }), [no_ground]],
+				["The same with the resistor from its plus to ground, which is a way there", (lab) => two(lab.add("dc_voltage", "V9", ['A', "RAIL"]).add("resistor", "R9", ['A', '0']), { A: 'A', VDD: "VCC", GND: "RAIL" }), []],
+				["Two rails with that source between a signal and the ground rail, and a resistor from the supply rail to ground", (lab) => two(lab.add("dc_voltage", "V9", ['A', "LOW"]).add("resistor", "R9", ["RAIL", '0']), { A: 'A', VDD: "RAIL", GND: "LOW" }), ["X1 and X2 have no supply on their pin VDD and no ground on their pin GND"]],
+				["A supply rail with a part from a netlist on it that starts at 5 V", (lab) => two(lab.add("spice_netlist", "U1", ["RAIL", '0'], { netlist: ".subckt CHARGED A B\nC1 A B 1u\n.ic V(A)=5\n.ends" }), { VDD: "RAIL", GND: '0' }), [no_supply]],
+				["A ground rail with the input of a logic gate on it", (lab) => two(lab.add("not", "U1", ["RAIL", null]), { VDD: "VCC", GND: "RAIL" }), [no_ground]],
+				["One with a chip of transistors on it as well", (lab) => one(lab.add("74HC04", "X2", { "1A": "SIG", "2A": '0', "3A": '0', "4A": '0', "5A": '0', "6A": '0', VCC: "RAIL", GND: '0' }), { VDD: "RAIL", GND: '0' }), ["X2 has no supply on its pin VCC", "X1 has no supply on its pin VDD"]],
+				["A supply rail and a ground rail that nothing is on but the two", (lab) => two(lab, { A: '0', VDD: "RAIL", GND: "LOW" }), ["Notice: X1 and X2 are not wired up yet, so they are left out of the simulation."]],
+				["The same with a resistor from the supply rail to ground, and a block with a resistor to its ground pin alone on the ground rail", (lab) => {
+					lab.define("Load", { A: "input", GND: "ground" }).add("resistor", "R1", ['A', "GND"]);
+					one(lab.add("resistor", "R9", ["RAIL", '0']).add("Load", "X9", { A: "SIG", GND: "LOW" }), { VDD: "RAIL", GND: "LOW" });
+				}, ["X9 has no ground on its pin GND", "X1 has no supply on its pin VDD and no ground on its pin GND"]],
+				["The same with a resistor from the supply rail to a net that a source reaches, which counts as a supply", (lab) => two(lab.add("resistor", "R9", ["RAIL", "OUT"]), { VDD: "RAIL", GND: "LOW" }), [no_ground]],
+				["One on a rail that only the output of the other, without a ground, is on", (lab) => one(one(lab, { VDD: "VCC", Y: "RAIL" }, "X2"), { VDD: "RAIL", GND: '0' }), ["X2 has no ground on its pin GND"]],
+				["One on a rail at a pin that goes both ways, of a block without its supply", (lab) => {
+					lab.define("Driver", { A: "input", VCC: "power", GND: "ground", D: "both" }).add("pmos_bs250", "Q1", ['A', 'D', "VCC"]).add("nmos_2n7000", "Q2", ['A', 'D', "GND"]);
+					one(lab.add("Driver", "X9", { A: "SIG", GND: '0', D: "RAIL" }), { VDD: "RAIL", GND: '0' });
+				}, ["X9 has no supply on its pin VCC"]],
+				["Six without a ground, and one without both", (lab) => {
+					for (const id of ["X10", "X1", "X2", "X3", "X4", "X5"]) one(lab, { VDD: "VCC" }, id);
+					one(lab, { Y: "OUT" }, "X6");
+				}, ["X1, X2, X3, X4 and 2 more have no ground on their pin GND", "X6 has no supply on its pin VDD and no ground on its pin GND"]],
+				// The wrong way round.
+				["The ground pin at the supply, and nothing at the supply pin", (lab) => one(lab, { GND: "VCC" }), ["X1 has no supply on its pin VDD"]],
+				["Both pins at the supply", (lab) => one(lab, { VDD: "VCC", GND: "VCC" }), ["X1 has no ground on its pin GND"]],
+				["Both pins on ground", (lab) => one(lab, { VDD: '0', GND: '0' }), []],
+				// Supplies that are not at a source, and grounds that are not on ground.
+				["Over an open switch and a diode", (lab) => one(lab.add("toggle", "S1", ["VCC", 'M'], { closed: false }).add("diode_1n4148", "D1", ['M', "RAIL"]), { VDD: "RAIL", GND: '0' }), []],
+				["Over a transistor and an inductor", (lab) => one(lab.add("pmos_bs250", "Q1", { Gate: "SIG", Drain: 'M', Source: "VCC" }).add("inductor", "L1", ['M', "RAIL"]), { VDD: "RAIL", GND: '0' }), []],
+				["From a regulator", (lab) => one(lab.add("regulator_7805", "U1", ["VCC", '0', "RAIL"]), { VDD: "RAIL", GND: '0' }), []],
+				["From one of which only the output is wired", (lab) => one(lab.add("regulator_7805", "U1", { Output: "RAIL" }), { VDD: "RAIL", GND: '0' }), [open_end("U1")]],
+				["From a timer's output", (lab) => one(blinker(lab, "U1", ["VCC", '0', "RAIL", "VCC"]), { VDD: "RAIL", GND: '0' }), []],
+				["From an ideal op-amp", (lab) => one(lab.add("opamp_ideal", "U1", ["VCC", "RAIL", "RAIL"]), { VDD: "RAIL", GND: '0' }), []],
+				["From a source of current", (lab) => one(lab.add("dc_current", "I1", ['0', "RAIL"]).add("resistor", "R9", ["RAIL", '0']), { VDD: "RAIL", GND: '0' }), []],
+				["From a behavioral source", (lab) => one(lab.add("behavioral", "B1", ["RAIL", '0'], { expression: '5' }), { VDD: "RAIL", GND: '0' }), []],
+				["From a transformer and a rectifier", (lab) => one(lab.add("coupled_inductors", "T1", ["SIG", '0', 'S', '0']).add("diode_1n4001", "D1", ['S', "RAIL"]).add("capacitor", "C9", ["RAIL", '0']), { VDD: "RAIL", GND: '0' }), []],
+				["From the square wave over a capacitor and two diodes", (lab) => one(lab.add("capacitor", "C8", ["SIG", 'M']).add("diode_1n4001", "D1", ['M', "RAIL"]).add("diode_1n4001", "D2", ['0', 'M']).add("capacitor", "C9", ["RAIL", '0']), { VDD: "RAIL", GND: '0' }), []],
+				["From a logic gate", (lab) => one(lab.add("not", "U1", ["SIG", "RAIL"]), { VDD: "RAIL", GND: '0' }), []],
+				["From another inverter's output", (lab) => one(one(lab, { VDD: "VCC", GND: '0', Y: "RAIL" }, "X2"), { VDD: "RAIL", GND: '0' }), []],
+				["With a shunt at the ground pin", (lab) => one(lab.add("resistor", "RS", ["LOW", '0'], { resistance: 1 }), { VDD: "VCC", GND: "LOW" }), []],
+				["With a shunt, a transistor and an open switch there", (lab) => one(lab.add("toggle", "S1", ["LOW", 'M'], { closed: false }).add("resistor", "RS", ['M', 'N'], { resistance: 1 }).add("nmos_2n7000", "Q1", { Gate: "SIG", Drain: 'N', Source: '0' }), { VDD: "VCC", GND: "LOW" }), []],
+				["On a negative supply", (lab) => one(lab.add("dc_voltage", "V9", ['0', "LOW"]), { VDD: '0', GND: "LOW" }), []],
+				["On one, with a shunt at its supply pin", (lab) => one(lab.add("dc_voltage", "V9", ['0', "LOW"]).add("resistor", "RS", ["HIGH", '0'], { resistance: 1 }), { VDD: "HIGH", GND: "LOW" }), []],
+				["On one, with nothing at its supply pin", (lab) => one(lab.add("dc_voltage", "V9", ['0', "LOW"]), { GND: "LOW" }), ["X1 has no supply on its pin VDD"]],
+				["On one, with only a resistor to that there", (lab) => one(lab.add("dc_voltage", "V9", ['0', "LOW"]).add("resistor", "R9", ["HIGH", "LOW"]), { VDD: "HIGH", GND: "LOW" }), ["X1 has no supply on its pin VDD"]],
+				["With a source of current from its ground pin to ground, and nothing at its supply pin", (lab) => one(lab.add("dc_current", "I1", ["LOW", '0']), { GND: "LOW", Y: "OUT" }), ["X1 has no supply on its pin VDD"]],
+				["Two in series", (lab) => one(one(lab, { VDD: "VCC", GND: 'M' }), { VDD: 'M', GND: '0' }, "X2"), []],
+				["The lower one without its ground", (lab) => one(one(lab, { VDD: "VCC", GND: 'M' }), { VDD: 'M' }, "X2"), [no_ground]],
+				["Three in series, the upper one without its supply", (lab) => one(one(one(lab, { GND: 'M' }), { VDD: 'M', GND: 'N' }, "X2"), { VDD: 'N', GND: '0' }, "X3"), ["X1, X2 and X3 have no supply on their pin VDD"]],
+				["Two in series on a negative supply", (lab) => one(one(lab.add("dc_voltage", "V9", ['0', "LOW"]), { VDD: '0', GND: 'M' }), { VDD: 'M', GND: "LOW" }, "X2"), []],
+				["On a battery that a large resistor joins to ground", (lab) => one(lab.add("dc_voltage", "V9", ['P', "LOW"]).add("resistor", "R9", ['P', '0'], { resistance: "1M" }), { VDD: 'P', GND: "LOW" }), []],
+				// What comes through something that is left out, as its input or its gate has no wire yet.
+				["The first on a board, behind an open switch and without its input", (lab) => lab.add("toggle", "S1", ["VCC", "RAIL"], { closed: false }).add(inverter, "X1", { VDD: "RAIL", GND: '0' }), [waits("X1", 'A', ", and so is S1, which needs it")]],
+				["Behind a transistor without its gate", (lab) => one(lab.add("pmos_bs250", "Q1", { Drain: "RAIL", Source: "VCC" }), { VDD: "RAIL", GND: '0' }), [waits("Q1", "Gate")]],
+				["From an inverter without its input", (lab) => one(lab.add(inverter, "X2", { VDD: "VCC", GND: '0', Y: "RAIL" }), { VDD: "RAIL", GND: '0' }), [waits("X2", 'A')]],
+				// Blocks of the circuit's own that give a supply, or need two.
+				["On a battery in a block", (lab) => one(battery(lab, { PLUS: "RAIL", MINUS: '0' }), { VDD: "RAIL", GND: '0' }), []],
+				["On one the other way round, for a negative supply", (lab) => one(battery(lab, { PLUS: '0', MINUS: "LOW" }), { VDD: "VCC", GND: "LOW" }), []],
+				["On two of them, one above the other", (lab) => one(battery(battery(lab, { PLUS: 'M', MINUS: '0' }, "X8"), { PLUS: "RAIL", MINUS: 'M' }), { VDD: "RAIL", GND: '0' }), []],
+				["On one with a load in it, without its ground", (lab) => one(battery(lab, { PLUS: "RAIL" }, "X9", true), { VDD: "RAIL", GND: '0' }), ["X9 has no ground on its pin MINUS"]],
+				["A battery with a load in it, with nothing at its plus and a shunt at its minus", (lab) => battery(lab.add("resistor", "RS", ['S', '0'], { resistance: 1 }), { MINUS: 'S' }, "X9", true), []],
+				["One whose two pins are both supplies, with nothing at the second", (lab) => battery(lab, { PLUS: '0' }, "X9", false, { PLUS: "power", MINUS: "power" }), [open_end("X9.R1")]],
+				["On a ground rail that a block without its supply makes from a source to ground in it", (lab) => {
+					lab.define("Below", { A: "input", VCC: "power", VEE: "ground", Y: "output" }).add("dc_voltage", "V1", ['0', "VEE"], { voltage: 5 }).add(inverter, "X1", { A: 'A', Y: 'Y', VDD: "VCC", GND: "VEE" });
+					one(lab.add("Below", "X9", { A: "SIG", VEE: "LOW", Y: "Y9" }), { VDD: "VCC", GND: "LOW" });
+				}, ["X9 has no supply on its pin VCC"]],
+				["On a regulator of transistors", (lab) => regulated(lab, "power", { VIN: "VCC", GND: '0' }), []],
+				["On one without its ground", (lab) => regulated(lab, "power", { VIN: "VCC" }), ["X9 has no ground on its pin GND", "X1 has no supply on its pin VDD"]],
+				["On one without its ground, whose pin is an output", (lab) => regulated(lab, "output", { VIN: "VCC" }), ["X9 has no ground on its pin GND"]],
+				["An amplifier of transistors on ground and a supply", (lab) => amplifier(lab, { VCC: "VCC", VEE: '0' }), []],
+				["One above an inverter and another amplifier, in series with both", (lab) => amplifier(one(amplifier(lab, { VCC: "VCC", VEE: 'M' }), { VDD: 'M', GND: '0' }, "X2"), { VCC: 'M', VEE: 'N' }, "X3").add("resistor", "RS", ['N', '0'], { resistance: 1 }), []],
+				["One below an inverter, in series with it on a negative supply", (lab) => one(amplifier(lab.add("dc_voltage", "V9", ['0', "LOW"]), { VCC: 'M', VEE: "LOW" }), { VDD: "VCC", GND: 'M' }, "X2"), []],
+				["Without its negative supply", (lab) => amplifier(lab, { VCC: "VCC" }), ["X1 has no supply on its pin VEE"]],
+				["Two whose negative supplies only a wire joins", (lab) => amplifier(amplifier(lab, { VCC: "VCC", VEE: "LOW" }), { VCC: "VCC", VEE: "LOW" }, "X2"), ["X1 and X2 have no supply on their pin VEE"]],
+				["One without both", (lab) => amplifier(lab, {}), ["X1 has no supply on its pins VCC and VEE"]],
+				["One without its positive supply, the other over a shunt on ground", (lab) => amplifier(lab.add("resistor", "RS", ["LOW", '0'], { resistance: 1 }), { VEE: "LOW" }), ["X1 has no supply on its pin VCC"]],
+				["An inverter at each of two supplies of a block, without the second", (lab) => {
+					lab.define("Shifter", { A: "input", VCC: "power", VIO: "power", GND: "ground", Y: "output" }).add(inverter, "X1", { A: 'A', Y: 'M', VDD: "VCC", GND: "GND" }).add(inverter, "X2", { A: 'M', Y: 'Y', VDD: "VIO", GND: "GND" });
+					lab.add("Shifter", "X1", { A: "SIG", VCC: "VCC", GND: '0' });
+				}, ["X1 has no supply on its pin VIO"]],
+				["The same of transistors alone, of which it is not said", (lab) => {
+					lab.define("Shifter", { A: "input", VCC: "power", VIO: "power", GND: "ground", Y: "output" }).add("resistor", "R1", ["VCC", 'M']).add("nmos_2n7000", "Q1", ['A', 'M', "GND"]).add("resistor", "R2", ["VIO", 'Y']).add("nmos_2n7000", "Q2", ['M', 'Y', "GND"]);
+					lab.add("Shifter", "X1", { A: "SIG", VCC: "VCC", GND: '0', Y: "OUT" });
+				}, [open_end("X1.R2")]],
+				["A block with two supplies and a ground symbol in it, on one of them", (lab) => {
+					lab.define("Follower", { A: "input", VCC: "power", VB: "power", Y: "output" }).add("npn_2n3904", "Q1", ["VCC", 'A', 'Y']).add("resistor", "R1", ['Y', '0']).add("resistor", "R2", ["VB", 'A']).add("resistor", "R3", ["VB", '0']);
+					lab.add("Follower", "X1", { A: "SIG", VCC: "VCC", Y: 'Y' });
+				}, []],
+				["A divider in a block, with a ground pin that nothing in it is on", (lab) => {
+					lab.define("Divider", { A: "input", VCC: "power", GND: "ground", Y: "output" }).add("resistor", "R1", ['A', 'Y']).add("resistor", "R2", ["VCC", 'Y']);
+					lab.add("Divider", "X1", { A: "SIG", VCC: "VCC", Y: "OUT" });
+				}, ["Notice: X1.PORT3 (X1.GND) touches no wire and no part's end, so it connects nothing there."]]
+			]) {
+				const lab = beside(add);
+				const found = state(lab);
+				checks.push(same(title, all_said(found), told_of(lines)));
+				if (!at_rest(found.whole.netlist, lab.project)) checks.push(same(title + ": a state of rest", "none", "found"));
+			}
+			return checks;
+		}),
+
+		test("unwired_deep", "Blocks in blocks without a supply or a ground", "A block of the circuit's own that lacks its supply or its ground, with a source, a battery in a block, a diode, a shunt, a pull-up, a timer or a regulator in it before its gates; and one whose gates have no ground as it is drawn. It is said of the outermost block at whose pin the wire is missing, and of what is in it only what it lacks besides, once for all copies. What each sheet shows of it, and what the panel says of each part: what a block lacks, all that is in it lacks too. For many copies no more is asked of each than for few.", () => {
+			const checks = [];
+			// Each with this block as X1, but for some of its pins.
+			const usual = { A: "input", VCC: "power", GND: "ground", Y: "output" };
+			const nets = { A: "SIG", VCC: "VCC", GND: '0', Y: 'Y' };
+			const own = (build, open, ports = usual) => (lab) => {
+				build(lab.define("Own", ports));
+				return lab.add("Own", "X1", Object.assign({}, nets, open));
+			};
+			const [no_supply, no_ground] = [{ VCC: null }, { GND: null }];
+			const gate = (sheet, id, nets) => sheet.add(inverter, id, nets);
+			const behind_diode = (sheet) => gate(sheet.add("diode_1n5817", "D1", ["VCC", 'P']), "X1", { A: 'A', Y: 'Y', VDD: 'P', GND: "GND" });
+			const on_shunt = (sheet) => gate(sheet.add("resistor", "R1", ['S', "GND"], { resistance: 1 }), "X1", { A: 'A', Y: 'Y', VDD: "VCC", GND: 'S' });
+			const with_source = (sheet) => gate(gate(sheet.add("dc_voltage", "V1", ['P', '0'], { voltage: 5 }), "X1", { A: 'A', Y: 'M', VDD: 'P', GND: '0' }), "X2", { A: 'M', Y: 'Y', VDD: "VCC", GND: "GND" });
+			const pulled_up = (sheet) => gate(sheet.add("resistor", "R1", ["VCC", 'A']), "X1", { A: 'A', Y: 'Y', VDD: "VCC", GND: "GND" });
+			const timer = (sheet) => sheet.add("resistor", "R1", ["VCC", 'A']).add("timer_tlc555", "U1", { Supply: "VCC", Ground: "GND", Output: 'Y', Reset: "VCC", Trigger: 'A', Threshold: 'A' });
+			// Its pin VCC is where it gives its supply to others.
+			const regulated = (sheet) => gate(sheet.add("diode_1n5817", "D1", ["VIN", 'P']).add("regulator_7805", "U1", ['P', "GND", "VCC"]), "X1", { A: 'A', Y: 'Y', VDD: "VCC", GND: "GND" });
+			const giving = { VIN: "input", GND: "ground", VCC: "power", A: "input", Y: "output" };
+			const plain = (sheet) => gate(sheet, "X1", { A: 'A', Y: 'Y', VDD: "VCC", GND: "GND" });
+			// Transistors that two sources in it hold in their range, one from each of its pins.
+			const biased = (sheet) => sheet.add("dc_voltage", "V1", ["VCC", 'P'], { voltage: 2.5 }).add("dc_voltage", "V2", ['N', "GND"], { voltage: 2.5 }).add("pmos_bs250", "Q1", ['P', 'Y', "VCC"]).add("nmos_2n7000", "Q2", ['N', 'Y', 'S']).add("nmos_2n7000", "Q3", ['A', 'S', "GND"]);
+			// Its supply, or one below ground, comes from a source in it that is on a ground symbol there.
+			const powered = (sheet) => plain(sheet.add("dc_voltage", "V1", ["VCC", '0'], { voltage: 5 }));
+			const below = (sheet) => gate(sheet.add("dc_voltage", "V1", ['0', "VEE"], { voltage: 5 }), "X1", { A: 'A', Y: 'Y', VDD: "VCC", GND: "VEE" });
+			// One whose supply is a battery in a block in it, or whose ground is one below ground.
+			const cell = (lab) => lab.define("Cell", { PLUS: "power", MINUS: "ground" }).add("dc_voltage", "V1", ["PLUS", 'M'], { voltage: 5 }).add("resistor", "R1", ['M', "MINUS"], { resistance: 1 });
+			const with_cell = (sheet) => plain(sheet.add("Cell", "X2", { PLUS: "VCC", MINUS: "GND" }));
+			// The first of its gates waits for a wire to its input.
+			const waits = (sheet) => gate(gate(sheet, "X1", { Y: 'M', VDD: "VCC", GND: "GND" }), "X2", { A: 'A', Y: 'Y', VDD: "VCC", GND: "GND" });
+			const waiting = "Warning: Nothing sets the voltage at X1.X1's pin A: it has no DC path to ground. X1.X1 is left out of the simulation until it has one." + gate_takes;
+			// The second gate's ground is on nothing, as the block is drawn.
+			const half = (sheet) => gate(gate(sheet, "X1", { A: 'A', Y: 'M', VDD: "VCC", GND: "GND" }), "X2", { A: 'M', Y: 'Y', VDD: "VCC" });
+			const [supply_words, ground_words] = ["X1 has no supply on its pin VCC", "X1 has no ground on its pin GND"];
+			for (const [title, add, lines, sheets = {}, texts = {}] of [
+				["Gates behind a diode, without the supply", own(behind_diode, no_supply), [supply_words], { '': "marked X1; rings X1 VCC", X1: "nothing" }, { X1: supply_words, "X1.D1": supply_words, "X1.X1": supply_words, "X1.X1.Q1": supply_words, V1: null }],
+				["Without the ground", own(behind_diode, no_ground), [ground_words], { '': "marked X1; rings X1 GND", X1: "nothing" }, { "X1.X1.Q2": ground_words }],
+				["Without both", own(behind_diode, { VCC: null, GND: null, Y: "OUT" }), ["X1 has no supply on its pin VCC and no ground on its pin GND"], { '': "marked X1; rings X1 VCC, X1 GND" }],
+				["With all of its wires", own(behind_diode, {}), [], { '': "nothing" }, { X1: null, "X1.X1": null }],
+				["Gates over a shunt, without the supply", own(on_shunt, no_supply), [supply_words]],
+				["Without the ground", own(on_shunt, no_ground), [ground_words]],
+				["Gates on a source in it, and others on its pins, without the ground", own(with_source, no_ground), [ground_words]],
+				["Without the supply", own(with_source, no_supply), [supply_words]],
+				["A gate with a pull-up at the square wave, without the supply", own(pulled_up, no_supply), [supply_words]],
+				["A gate in a block whose pin for the supply is an input", own(plain, no_supply, Object.assign({}, usual, { VCC: "input" })), [supply_words], { '': "marked X1; rings X1 VCC" }],
+				["One whose supply is at an output alone", (lab) => {
+					gate(lab.define("Own", { A: "input", GND: "ground", Y: "output" }), "X1", { A: 'A', VDD: 'Y', GND: "GND" });
+					lab.add("Own", "X1", { A: "SIG", GND: '0', Y: 'Y' });
+				}, ["X1.X1 has no supply on its pin VDD"]],
+				["With its input on the rail that is not connected", own(plain, { A: "RAIL", VCC: "RAIL" }), [supply_words]],
+				["With its output on it", own(plain, { VCC: "RAIL", Y: "RAIL" }), [supply_words]],
+				["Without its ground, and with a gate in it that waits for a wire, beside an inverter without its ground", (lab) => own(waits, no_ground)(lab).add(inverter, "X2", { A: "SIG", VDD: "VCC", Y: "Y2" }), [waiting, "Warning: X1 has no ground on its pin GND.", "X2 has no ground on its pin GND"]],
+				["On a battery in a block in it, with neither of its own wires", (lab) => {
+					cell(lab);
+					own(with_cell, { VCC: null, GND: null, Y: "OUT" })(lab);
+				}, [ground_words]],
+				["Below ground on one, with a shunt at its supply pin", (lab) => {
+					cell(lab);
+					gate(lab.define("Own", { A: "input", VCC: "power", VEE: "ground", Y: "output" }), "X1", { A: 'A', Y: 'Y', VDD: "VCC", GND: "VEE" }).add("Cell", "X2", { PLUS: '0', MINUS: "VEE" });
+					lab.add("Own", "X1", { A: "SIG", VCC: 'S', Y: 'Y' }).add("resistor", "RS", ['S', '0'], { resistance: 1 });
+				}, []],
+				["Transistors with sources from both pins to their gates, without the supply", own(biased, no_supply), [supply_words]],
+				["Without the ground", own(biased, no_ground), [ground_words]],
+				["A gate with a source from its supply pin to ground in it, without that wire", own(powered, no_supply), []],
+				["Without the ground either", own(powered, { VCC: null, GND: null }), [ground_words]],
+				["One with a source from ground to its ground pin, without that wire", (lab) => {
+					below(lab.define("Own", { A: "input", VCC: "power", VEE: "ground", Y: "output" }));
+					lab.add("Own", "X1", { A: "SIG", VCC: "VCC", Y: 'Y' });
+				}, []],
+				["Without the supply either", (lab) => {
+					below(lab.define("Own", { A: "input", VCC: "power", VEE: "ground", Y: "output" }));
+					lab.add("Own", "X1", { A: "SIG", Y: 'Y' });
+				}, [supply_words]],
+				["A timer with one, without the supply", own(timer, no_supply), [supply_words]],
+				["A regulator behind a diode, whose output is at a pin for a supply", own(regulated, { VCC: null, VIN: "VCC" }, giving), []],
+				["The same with an inverter on it", (lab) => own(regulated, { VCC: "RAIL", VIN: "VCC" }, giving)(lab).add(inverter, "X2", { A: "SIG", VDD: "RAIL", GND: '0' }), []],
+				["The same without the regulator's supply", own(regulated, { VCC: null, VIN: null }, giving), ["Warning: Nothing sets the voltage at X1.U1's pin Input: it has no DC path to ground. X1.U1 is left out of the simulation until it has one." + chip_gives, open_end("X1.D1")]],
+				["A gate whose ground is on nothing, as it is drawn, in two copies", (lab) => own(half, {})(lab).add("Own", "X2", nets), ["X1.X2 has no ground on its pin GND"], { '': "marked X1", X1: "marked X2; rings X2 GND", X2: "rings X2 GND" }, { X1: null, "X1.X1": null, "X1.X2": "X1.X2 has no ground on its pin GND", "X2.X2.Q1": "X2.X2 has no ground on its pin GND" }],
+				["The same without the supply of the first", (lab) => own(half, no_supply)(lab).add("Own", "X2", nets), [supply_words, "X1.X2 has no ground on its pin GND"], {}, { "X1.X1": supply_words, "X1.X2": "X1.X2 has no ground on its pin GND" }],
+				["Without the ground of the first", (lab) => own(half, no_ground)(lab).add("Own", "X2", nets), ["X1 and X2.X2 have no ground on their pin GND"], { X1: "rings X2 GND", X2: "marked X2; rings X2 GND" }],
+				["Two in a block that has two of them in it, without its ground", (lab) => {
+					own(behind_diode, {})(lab);
+					lab.define("Outer", usual).add("Own", "X1", { A: 'A', VCC: "VCC", GND: "GND", Y: 'M' }).add("Own", "X2", { A: 'M', VCC: "VCC", GND: "GND", Y: 'Y' });
+					lab.add("Outer", "X7", Object.assign({}, nets, no_ground, { Y: "Y7" })).add("Outer", "X8", Object.assign({}, nets, no_ground, { Y: "Y8" }));
+				}, ["X7 and X8 have no ground on their pin GND"], { '': "marked X7, X8; rings X7 GND, X8 GND", X7: "nothing", "X7.X2": "nothing" }, { "X8.X2.X1.Q1": "X8 has no ground on its pin GND" }]
+			]) {
+				const lab = beside(add);
+				const found = state(lab);
+				checks.push(same(title, all_said(found), told_of(lines)));
+				for (const [path, shown] of Object.entries(sheets)) checks.push(same(title + ": on " + (path ? "the sheet of " + path : "the board"), shown_on(lab, path), shown));
+				for (const [id, text] of Object.entries(texts)) checks.push(same(title + ": the panel of " + id, unwired.lacks(found.compiled, id), text === null ? null : text + '.' + stands));
+				if (!at_rest(found.whole.netlist, lab.project)) checks.push(same(title + ": a state of rest", "none", "found"));
+			}
+
+			// Many copies without the supply, each with a pull-up from the output before: how much is asked for each of them does not grow with their number.
+			const { compiled } = state(beside((lab) => {
+				pulled_up(lab.define("Own", usual));
+				for (let index = 1; index <= 25; index++) lab.add("Own", 'X' + index, { A: index === 1 ? "SIG" : 'N' + index, GND: '0', Y: 'N' + (index + 1) });
+			}));
+			const joined = topology.joined;
+			let asked = 0;
+			topology.joined = (...given) => {
+				asked++;
+				return joined.apply(topology, given);
+			};
+			try {
+				compiled.whole.unwired = null;
+				checks.push(same("25 copies in a row without the supply", unwired.problems(compiled).warnings[0].message, "X1, X2, X3, X4 and 21 more have no supply on their pin VCC." + stand));
+			}
+			finally {
+				topology.joined = joined;
+			}
+			checks.push(check("What is joined to find that", asked < 250, asked, "less than 250"));
+			return checks;
+		}),
+
+		test("unwired_named", "Where another message says it better", "Inverters on rails that have names, chips and gates that say themselves that they have no supply or no ground, and blocks with either in them. Of a name that nothing drives, and of one that only looks like ground, the message about the name tells what to do, so it stays the only one; but where the name is a block's own, and its pin has no wire, that wire is what is missing. A chip that runs from its behavior, and a gate as switches, say in words of their own what they do with no wire at their supply, but not where the block around them has none. The ring and the panel go with each of these.", () => {
+			const checks = [];
+			const [quiet, shown] = [{ A: '0', GND: '0' }, "No source drives +5V: no voltage or current source reaches it, except through ground. A power symbol only names a net; it creates no voltage. Add a source, as DC voltage, from +5V to ground."];
+			const not_ground = (name) => '“' + name + "” is a name for ground, but its net is not ground: a name never connects to ground, so it is not held at 0 V. Wire it to a ground symbol, or use ground symbols instead.";
+			const two = (lab, nets) => lab.add(inverter, "X1", Object.assign({ Y: "Y1" }, nets)).add(inverter, "X2", Object.assign({ Y: "Y2" }, nets));
+			const unused = { "2A": '0', "3A": '0', "4A": '0', "5A": '0', "6A": '0' };
+			const own = (lab, build, nets) => {
+				build(lab.define("Own", { A: "input", VCC: "power", GND: "ground", Y: "output" }));
+				return lab.add("Own", "X1", Object.assign({ A: "SIG", Y: "OUT" }, nets));
+			};
+			const chip = (sheet) => sheet.add("74LS04", "U1", Object.assign({ "1A": 'A', "1Y": 'Y', VCC: "VCC", GND: "GND" }, unused));
+			const gate = (sheet) => sheet.add(inverter, "X1", { A: 'A', Y: 'Y', VDD: "VCC", GND: "GND" });
+			const powered = (sheet) => sheet.add("power", null, ["VCC"], {}, { name: "+5V" });
+			const chip_behind = (sheet) => sheet.add("diode_1n5817", "D1", ["VCC", 'P']).add("74LS04", "U1", Object.assign({ "1A": 'A', "1Y": 'Y', VCC: 'P', GND: "GND" }, unused));
+			const by_tables = (sheet) => sheet.add(nand, "X1", { A: 'A', B: 'A', Y: 'Y', VDD: "VCC", GND: "GND" }, {}, { level: "gate" });
+			// names: Map(a net -> the marks in the place of its labels, [type, name]).
+			for (const [title, add, names, words, sheet, texts] of [
+				["A supply rail with a power symbol", (lab) => two(lab, Object.assign({ VDD: "RAIL" }, quiet)), { RAIL: ["power", "+5V"] }, [shown], "nothing", { X1: null, X2: null }],
+				["The same, and nothing at their ground pins", (lab) => two(lab.add("resistor", "R9", ["RAIL", '0']), { A: '0', VDD: "RAIL" }), { RAIL: ["power", "+5V"] }, ["X1 and X2 have no ground on their pin GND." + stand, shown], "marked X1, X2; rings X1 GND, X2 GND", { X1: "X1 has no ground on its pin GND." + stands }],
+				["A power symbol at one, and nothing at the other's supply pin", (lab) => lab.add(inverter, "X1", Object.assign({ VDD: "RAIL", Y: "Y1" }, quiet)).add(inverter, "X2", { A: "SIG", GND: '0', Y: "Y2" }), { RAIL: ["power", "+5V"] }, ["X2 has no supply on its pin VDD." + stands, shown], "marked X2; rings X2 VDD", { X1: null }],
+				["A ground rail with labels GND", (lab) => two(lab, { A: "SIG", VDD: "VCC", GND: "LOW" }), { LOW: ["net_label", "GND"] }, [not_ground("GND")], "nothing", { X1: null }],
+				["A block's own name for its ground, with no wire at the pin", (lab) => own(lab, gate, { VCC: "VCC" }), {}, ["X1 has no ground on its pin GND." + stands], "marked X1; rings X1 GND", {}],
+				["The same with a shunt at the pin", (lab) => own(lab, gate, { VCC: "VCC", GND: 'S' }).add("resistor", "RS", ['S', '0'], { resistance: 1 }), {}, [not_ground("X1.GND")], "nothing", { X1: null }],
+				["A chip without its supply", (lab) => lab.add("74LS04", "X1", Object.assign({ "1A": "SIG", GND: '0' }, unused)), {}, ["X1 has no supply, so its outputs are unknown (X): put 5 V on its supply pin."], "rings X1 VCC", { X1: "X1 has no supply, so its outputs are unknown (X): put 5 V on its supply pin." }],
+				["A chip and an inverter on a rail that is not connected", (lab) => lab.add("74LS04", "X1", Object.assign({ "1A": "SIG", VCC: "RAIL", GND: '0' }, unused)).add(inverter, "X2", { A: "SIG", VDD: "RAIL", GND: '0', Y: "Y2" }), {}, ["X1 has no supply on its pin VCC." + stands, "X2 has no supply on its pin VDD." + stands], "marked X1, X2", {}],
+				["A chip in a block without its supply", (lab) => own(lab, chip, { GND: '0' }), {}, ["X1 has no supply on its pin VCC." + stands], "marked X1; rings X1 VCC", { "X1.U1": "X1 has no supply on its pin VCC." + stands }],
+				["In one without its ground", (lab) => own(lab, chip, { VCC: "VCC" }), {}, ["X1 has no ground on its pin GND." + stands], "marked X1; rings X1 GND", { "X1.U1": "X1 has no ground on its pin GND." + stands }],
+				["The same with two resistors in it from there to its output, which leads to ground", (lab) => own(lab, (sheet) => chip(sheet).add("resistor", "R1", ["GND", 'Y']).add("resistor", "R2", ["GND", 'Y']), { VCC: "VCC" }), {}, ["X1 has no ground on its pin GND." + stands], "marked X1; rings X1 GND", {}],
+				["A chip behind a diode in a block without its supply", (lab) => own(lab, chip_behind, { GND: '0' }), {}, ["X1 has no supply on its pin VCC." + stands], "marked X1; rings X1 VCC", { "X1.U1": "X1 has no supply on its pin VCC." + stands }],
+				["The same block with its supply from an inverter without one", (lab) => own(lab.add(inverter, "X2", { A: "SIG", Y: 'P', GND: '0' }), chip_behind, { VCC: 'P', GND: '0' }), {}, ["X2 has no supply on its pin VDD." + stands], "marked X2; rings X2 VDD", { X1: null, "X1.U1": null }],
+				["A power symbol in a block, at its supply pin", (lab) => own(lab, (sheet) => gate(powered(sheet)), Object.assign({ Y: "Y1" }, quiet)), {}, [shown], "nothing", { X1: null }],
+				["The same with a signal at its input", (lab) => own(lab, (sheet) => gate(powered(sheet)), { GND: '0' }), {}, ["X1 has no supply on its pin VCC." + stands], "marked X1; rings X1 VCC", {}],
+				["One of the same name at the source", (lab) => own(powered(lab), (sheet) => gate(powered(sheet)), { GND: '0' }), {}, [], "nothing", { X1: null }],
+				["A gate that runs from its tables, without its supply", (lab) => lab.add(nand, "X1", { A: "SIG", B: "VCC", GND: '0', Y: "Y1" }, {}, { level: "gate" }), {}, ["X1 has no supply, so its outputs are unknown (X): put 5 V on it."], "rings X1 VDD", {}],
+				["Without its ground", (lab) => lab.add(nand, "X1", { A: "SIG", B: "VCC", VDD: "VCC", Y: "Y1" }, {}, { level: "gate" }), {}, ["X1's ground pin is not on ground. At the gate level a block counts its voltages from ground."], "rings X1 GND", {}],
+				["One in a block without its supply and its ground", (lab) => own(lab, by_tables, {}), {}, ["X1 has no supply on its pin VCC and no ground on its pin GND." + stands], "marked X1; rings X1 VCC, X1 GND", {}],
+				["A gate as switches without its supply", (lab) => lab.add(nand, "X1", { A: "SIG", B: "VCC", GND: '0', Y: "Y1" }, {}, { level: "switch" }), {}, ["X1 has no supply, so its switches pull nothing up: put one on its supply pin."], "rings X1 VDD", { X1: "X1 has no supply, so its switches pull nothing up: put one on its supply pin." }],
+				["Without its ground", (lab) => lab.add(nand, "X1", { A: "SIG", B: "VCC", VDD: "VCC", Y: "Y1" }, {}, { level: "switch" }), {}, ["X1 has no ground on its pin GND." + stands], "marked X1; rings X1 GND", {}]
+			]) {
+				const lab = beside(add);
+				lab.bind();
+				for (const part of lab.project.parts)
+					if (part.type === "net_label" && names[part.name]) [part.type, part.name] = names[part.name];
+				const found = state(lab);
+				checks.push(same(title, all_said(found), words.length ? "Warning: " + words.join(" | Warning: ") : "nothing"));
+				checks.push(same(title + ": on the board", shown_on(lab, ''), sheet));
+				for (const [id, text] of Object.entries(texts)) checks.push(same(title + ": the panel of " + id, unwired.lacks(found.compiled, id), text));
+			}
 			return checks;
 		}),
 
@@ -680,7 +1045,7 @@ function tests(lookup) {
 				["Without its supply and its ground", (lab) => {
 					pair(lab, 'A');
 					lab.add("Pair", "X1", { A: "SIG", Y: 'N' }).add("resistor", "R9", ['N', '0']);
-				}, { '': "nothing", X1: "nothing" }, { X1: null }],
+				}, { '': "marked X1; rings X1 VCC, X1 GND", X1: "nothing" }, { X1: null }],
 				["With the first inverter's input open inside", (lab) => {
 					pair(lab, null);
 					lab.add("Pair", "X1", all).add("resistor", "R9", ['N', '0']);
@@ -839,7 +1204,7 @@ function tests(lookup) {
 			return checks;
 		}),
 
-		test("unwired_scripts", "What a script and a block's own measurements refuse", "Nobody watches these, so a circuit that is wired in part does not run there without what is left out: a script's run, its operating point and its sweep end with an error that says which pin needs a wire, and a block with such a fault inside is neither measured nor checked. With a block beside it that nothing is wired to, a script runs, and says of that one why it reads nothing. The netlist for ngspice says what is not in it.", () => {
+		test("unwired_scripts", "What a script and a block's own measurements refuse", "Nobody watches these, so a circuit that is wired in part does not run there without what is left out: a script's run, its operating point and its sweep end with an error that says which pin needs a wire, and a block with such a fault inside is neither measured nor checked. With a block beside it that nothing is wired to, a script runs, and says of that one why it reads nothing. It runs with one that only its ground is missing at too, which works as far as it can. The netlist for ngspice says what is not in it, and what lacks its ground.", () => {
 			const checks = [];
 			const refused = (work) => {
 				try {
@@ -859,9 +1224,17 @@ function tests(lookup) {
 			run.advance(1e-6);
 			checks.push(near("Beside one with nothing wired, the voltage after 1 µs", run.value("OUT"), beside(() => {}).start({ watch: ["OUT"] }).advance(1e-6).value("OUT"), 0, "volt"), same("Of that one, a script reads", refused(() => run.reading("X1")), "X1 is not wired up yet, so it is left out of the simulation."));
 			checks.push(same("Its problems", JSON.stringify(loose.problems()), JSON.stringify({ errors: [], warnings: [], notices: ["X1 is not wired up yet, so it is left out of the simulation."] })));
-			for (const [title, lab, note] of [["The inverter without its input", half, "* Note: Nothing sets the voltage at X1's pin A"], ["The one with nothing wired", loose, "* Note: X1 is not wired up yet"]]) {
+			// Without its ground one still pulls its output up to the supply, and the load pulls that down.
+			const bare = beside((lab) => lab.add(inverter, "X1", { VDD: "VCC", A: "SIG", Y: "LOUD" }).add("resistor", "RL", ["LOUD", '0'], { resistance: "1k" }));
+			const going = bare.start({ watch: ["LOUD"] });
+			for (const [title, time, wanted] of [["high", 0.9e-6, 0], ["low", 1.9e-6, 5]]) {
+				going.advance(time - going.time);
+				checks.push(near("The output of one without its ground, with 1 kΩ to ground, its input " + title, going.value("LOUD"), wanted, 0.05, "volt"));
+			}
+			checks.push(same("Its problems", JSON.stringify(bare.problems()), JSON.stringify({ errors: [], warnings: ["X1 has no ground on its pin GND." + stands], notices: [] })));
+			for (const [title, lab, note, has] of [["The inverter without its input", half, "* Note: Nothing sets the voltage at X1's pin A", "without"], ["The one with nothing wired", loose, "* Note: X1 is not wired up yet", "without"], ["The one without its ground", bare, "* Note: X1 has no ground on its pin GND.", "with"]]) {
 				const file = lab.netlist();
-				checks.push(check(title + ", for ngspice", file.includes(note) && !/^M/m.test(file), file.includes(note) ? "told, " + (/^M/m.test(file) ? "with" : "without") + " its transistors" : "not told", "told, without its transistors"));
+				checks.push(same(title + ", for ngspice", file.includes(note) ? "told, " + (/^M/m.test(file) ? "with" : "without") + " its transistors" : "not told", "told, " + has + " its transistors"));
 			}
 
 			// An inverter with a transistor at its output whose gate is on nothing, inside.
@@ -877,7 +1250,7 @@ function tests(lookup) {
 			return checks;
 		}),
 
-		test("unwired_breadboard", "On a breadboard", "A 2N7000 whose gate is alone in its strip, with resistors at its other leads, on ideal strips and on ones with their stray capacitances. It is left out in both. With the capacitances a resistor with a lead alone in a strip is simulated where its other lead has a DC path to ground; where that led through the transistor alone, the resistor goes with it.", () => {
+		test("unwired_breadboard", "On a breadboard", "A 2N7000 whose gate is alone in its strip, with resistors at its other leads, on ideal strips and on ones with their stray capacitances. It is left out in both. With the capacitances a resistor with a lead alone in a strip is simulated where its other lead has a DC path to ground; where that led through the transistor alone, the resistor goes with it. And the example of a blinking counter without the supply at its rails, and with another source whose plus is in a strip beside one that is on them: its three chips are told of on both, as these capacitances bring a rail no supply.", () => {
 			const checks = [];
 			const on_board = (list, parasitics) => {
 				const placed = [{ id: "GND1", type: "ground", x: 100, y: 0, place: { leads: ["top- 3"] } }, { id: "V1", type: "dc_voltage", x: 0, y: 40, values: { voltage: 5 }, place: { leads: ["top+ 4", "top- 4"] } }];
@@ -894,6 +1267,19 @@ function tests(lookup) {
 				["The same, and one from the drain to ground", [away, down], "left out Q1, open R3", "left out Q1, open nothing"],
 				["The first with a resistor at the gate", [away, gate], "left out nothing, open R3", "left out nothing, open nothing"]
 			]) checks.push(same(title + ", ideal strips", on_board(list, false), ideal), same(title + ", with their capacitances", on_board(list, true), real));
+			for (const [title, parasitics] of [["ideal strips", false], ["with their capacitances", true]]) {
+				const chips = circuit.example("chips");
+				chips.settings.parasitics = parasitics;
+				// Without the supply, and with another source whose plus is in a strip beside one of the rail.
+				const parts_left = [{ id: "V1", type: "dc_voltage", x: 0, y: 60, rotation: 0, values: { voltage: 5 }, place: { leads: [[35, 4], [36, 0]] } }];
+				for (const part of chips.parts)
+					if (part.id !== "PS1") parts_left.push(part);
+				const whole_said = state(new lab_class("With its supply", chips));
+				chips.parts = parts_left;
+				const { errors, warnings } = state(new lab_class("Without its supply", chips));
+				checks.push(same("The example with its supply, " + title, all_said(whole_said), "nothing"));
+				checks.push(same("Without it, " + title, errors.concat(warnings).join(" | "), "U1 has no supply on its pin Supply." + stands + " | X1 and X2 have no supply on their pin VCC." + stand));
+			}
 			return checks;
 		}),
 
@@ -973,6 +1359,104 @@ function tests(lookup) {
 			return [
 				check("Circuits of which something is left out", tally.some >= 100, tally.some, "100 or more"), same("Those where that depends on a switch", listed(found.switches), "none"), same("Those where it depends on the order of the parts", listed(found.order), "none"), same("What is left out without a word", listed(found.silent), "none"), same("What is said is another thing the second time", listed(found.twice), "none"),
 				check("Those solved with and without it", tally.solved >= 40, tally.solved + ", at " + tally.compared + " ends of parts", "40 or more"), same("Those with another voltage then", listed(found.voltages), "none"), check("Those wired as they are said to need it", tally.wired >= 50, tally.wired, "50 or more"), same("Those where something is left out then", listed(found.still), "none")
+			];
+		}),
+
+		test("unwired_random_rails", "Supplies and grounds wired at random", "300 circuits like those of the test before. What is said of a missing supply or ground is the same in every position of the switches, and with the parts in the opposite order. It is so, by the engine: with loads in the place of all blocks and chips, a resistor of 1 kΩ and a diode from the supply to the ground pins of each and, where it lacks nothing, to its outputs, no current flows in one at a pin that is named. And wired as it says, with a source at each supply pin that it names and a ground at each ground pin, nothing of it is said any more.", () => {
+			const found = { switches: [], order: [], flows: [], again: [] };
+			const tally = { some: 0, solved: 0, pins: 0, wired: 0 };
+			// What is said of each part and block, and the pins that it names on the board, by what they lack.
+			const lacking = (compiled) => {
+				const texts = [];
+				const pins = [];
+				let deep = false;
+				for (const [id, part] of compiled.whole.simulated) {
+					const text = unwired.lacks(compiled, id);
+					if (!text) continue;
+					texts.push(id + ": " + text);
+					if (id.includes('.')) deep = deep || !text.startsWith(id.split('.')[0] + ' ');
+					else for (const kind of ["supply", "ground"]) {
+						const match = new RegExp("no " + kind + " on its pins? (.+?)(?: and no ground|\\.)").exec(text);
+						for (const name of match ? match[1].split(/, | and /) : []) pins.push({ id: id, kind: kind, name: name, type: part.type });
+					}
+				}
+				return { text: texts.sort().join(" | "), pins: pins, deep: deep };
+			};
+			const random = xorshift(11);
+			for (let number = 1; number <= 300; number++) {
+				const lab = at_random(random, lab_class);
+				const { compiled } = state(lab);
+				const { text, pins, deep } = lacking(compiled);
+				if (text) tally.some++;
+
+				const switches = [];
+				for (const part of lab.project.parts)
+					if (part.type === "toggle") switches.push(part);
+				for (let way = 0; way < Math.min(8, 1 << switches.length) && switches.length; way++) {
+					const other = lab.copy();
+					for (const [index, { id }] of switches.entries()) circuit.part(other.project, id).values.closed = Boolean(way >> index & 1);
+					if (lacking(state(other).compiled).text !== text) found.switches.push(number);
+				}
+				const turned = lab.copy();
+				turned.project.parts.reverse();
+				if (lacking(state(turned).compiled).text !== text) found.order.push(number);
+				if (!pins.length || deep) continue;
+
+				// Loads in the place of all blocks and chips, from their supply pins to their ground pins and their outputs, and every switch closed.
+				const less = lab.copy();
+				const loads = [];
+				const lacks = new Set();
+				for (const { id } of pins) lacks.add(id);
+				for (const part of less.project.parts.slice()) {
+					if (part.type === "toggle") part.values.closed = true;
+					const { supply_pins, pin_list } = parts.types[part.type];
+					const names = parts.pin_names(part) || [];
+					const pins_of = { power: [], ground: [], output: [] };
+					for (const [index, name] of names.entries()) {
+						const direction = pin_list ? pin_list[index].direction : !supply_pins ? null : supply_pins.power.includes(index) ? "power" : supply_pins.ground.includes(index) ? "ground" : name.toLowerCase();
+						if (pins_of[direction]) pins_of[direction].push(name);
+					}
+					const [first, ...others] = pins_of.power;
+					if (first === undefined) continue;
+					for (const to of others.concat(pins_of.ground, lacks.has(part.id) ? [] : pins_of.output)) loads.push({ id: part.id, from: first, to: to });
+					for (const name of [first].concat(others, pins_of.ground, pins_of.output)) wire(less.project, part.id, { [name]: part.id + ' ' + name });
+					less.project.parts.splice(less.project.parts.indexOf(part), 1);
+				}
+				for (const [index, { id, from, to }] of loads.entries()) less.add("resistor", "RL" + index, [id + ' ' + from, "Load " + index], { resistance: "1k" }).add("diode_1n4148", "DL" + index, ["Load " + index, id + ' ' + to]);
+				const { whole, errors } = state(less);
+				let engine = errors.length ? null : at_rest(whole.netlist, less.project);
+				// A source of current with no other way out drives a voltage at which the diodes break down.
+				for (let node = 1; engine && node < whole.netlist.node_count; node++)
+					if (Math.abs(engine.voltage(node)) > 50) engine = null;
+				if (engine) tally.solved++;
+				for (const [index, { id, from, to }] of engine ? loads.entries() : []) {
+					let named = false;
+					for (const pin of pins)
+						if (pin.id === id && (pin.name === from || pin.name === to)) named = true;
+					const nodes = whole.part_nodes.get("RL" + index);
+					const current = named && nodes && !whole.left_out.has("RL" + index) ? Math.abs(engine.voltage(nodes[0]) - engine.voltage(nodes[1])) / 1000 : 0;
+					if (named) tally.pins++;
+					if (current > 1e-7) found.flows.push(number + ' ' + id + " from " + from + " to " + to + ": " + current.toExponential(1) + " A");
+				}
+
+				// Wired as it says, until nothing is said.
+				const wired = lab.copy();
+				wired.add("dc_voltage", "VS", ["SUPPLY", '0'], { voltage: 5 });
+				let left = pins;
+				let count = 0;
+				while (left.length && count < 40) {
+					const { id, kind, name } = left[0];
+					count++;
+					wire(wired.project, id, { [name]: kind === "ground" ? '0' : "WIRE" + count });
+					if (kind === "supply") wired.add("resistor", "RS" + count, ["SUPPLY", "WIRE" + count], { resistance: 1 });
+					left = lacking(state(wired).compiled).pins;
+				}
+				tally.wired++;
+				if (left.length) found.again.push(number);
+			}
+			return [
+				check("Circuits with a part that lacks one", tally.some >= 100, tally.some, "100 or more"), same("Those where that depends on a switch", listed(found.switches), "none"), same("Those where it depends on the order of the parts", listed(found.order), "none"),
+				check("Those solved with loads in the place of blocks", tally.solved >= 60, tally.solved + ", with " + tally.pins + " loads at the pins that are named", "60 or more"), same("Those of the loads in which a current flows", listed(found.flows), "none"), check("Those wired as it says", tally.wired >= 80, tally.wired, "80 or more"), same("Those of which something is said then", listed(found.again), "none")
 			];
 		})
 	];

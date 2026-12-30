@@ -175,13 +175,13 @@ class SwitchBlocks {
 		}
 	}
 
-	// What to say about the instances set to run as switches, for the circuit's warnings: [{ message, nodes, elements }]. switched: flat's (settle); unsupplied: Set(the paths of those without a supply).
+	// What to say about the instances set to run as switches, for the circuit's warnings: [{ message, nodes, elements, lacks }], lacks as in BehaviorBlocks.problems. switched: flat's (settle); unsupplied: Set(the paths of those without a supply).
 	static problems(switched, unsupplied) {
 		const found = [];
-		const say = (id, message) => found.push({ message: message, nodes: [], elements: [id] });
+		const say = (id, message, lacks = null) => found.push({ message: message, nodes: [], elements: [id], lacks: lacks });
 		for (const [id, { reason }] of switched) {
 			if (reason) say(id, id + " is set to run as switches, and runs as its drawn circuit: " + reason);
-			else if (unsupplied.has(id)) say(id, id + " has no supply, so its switches pull nothing up: put one on its supply pin.");
+			else if (unsupplied.has(id)) say(id, id + " has no supply, so its switches pull nothing up: put one on its supply pin.", "power");
 		}
 		return found;
 	}

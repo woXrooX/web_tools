@@ -139,7 +139,7 @@ function tests(lookup) {
 			id: "names_power",
 			group: "Names",
 			title: "A power symbol that no source drives is reported",
-			about: "A power symbol only names its net. When no voltage or current source reaches the net, through any parts but not through ground, a warning names the net and marks its power symbols: also when the only source reaches it through ground. A source on the net, one reaching it through a resistor or an open switch, or a current source, drives it; a power symbol on ground needs none.",
+			about: "A power symbol only names its net. When no voltage or current source reaches the net, through any parts but not through ground, a warning names the net and marks its power symbols: also when the only source reaches it through ground. A source on the net, one reaching it through a resistor or an open switch, a current source, or a behavioral source of either kind, drives it; a power symbol on ground needs none.",
 			run: () => {
 				const warning = (items) => {
 					const found = checked(board(items)).warnings.filter((item) => item.message.startsWith("No source drives"));
@@ -152,6 +152,7 @@ function tests(lookup) {
 					{ id: "GND1", type: "ground", x: 4, y: 4 }
 				];
 				const source = (x, extra = []) => [{ id: "V1", type: "dc_voltage", x: x, y: 0, rotation: 1 }, { id: "GND2", type: "ground", x: x, y: 4 }].concat(extra);
+				const behavioral = (output) => warning(load.concat([{ id: "B1", type: "behavioral", x: 10, y: 0, rotation: 1, values: { output: output, expression: "0.005" } }, { id: "GND2", type: "ground", x: 10, y: 4 }, { id: "PWR2", type: "power", x: 10, y: 0, name: "VCC" }]));
 				const undriven = warning(load);
 				const message = checked(board(load)).warnings.map((item) => item.message).join(' ');
 				return [
@@ -161,6 +162,8 @@ function tests(lookup) {
 					same("V1 through R2 to VCC", warning(load.concat(source(10, [{ id: "R2", type: "resistor", x: 6, y: 0 }, { id: "W1", points: [[4, 0], [6, 0]] }]))), "none"),
 					same("V1 through an open switch", warning(load.concat(source(10, [{ id: "S1", type: "toggle", x: 6, y: 0 }, { id: "W1", points: [[4, 0], [6, 0]] }]))), "none"),
 					same("A current source on VCC", warning(load.concat([{ id: "I1", type: "dc_current", x: 10, y: 4, rotation: 3, values: { current: 1e-3 } }, { id: "GND2", type: "ground", x: 10, y: 4 }, { id: "PWR2", type: "power", x: 10, y: 0, name: "VCC" }])), "none"),
+					same("A behavioral source of voltage on VCC", behavioral("voltage"), "none"),
+					same("A behavioral source of current on VCC", behavioral("current"), "none"),
 					same("V1 reaching VCC only through ground", warning(load.concat(source(10, [{ id: "R2", type: "resistor", x: 10, y: 0 }]))), "No source drives VCC [PWR1]"),
 					same("Two symbols, one net: both marked", warning(load.concat([{ id: "R3", type: "resistor", x: 12, y: 0, rotation: 1 }, { id: "GND3", type: "ground", x: 12, y: 4 }, { id: "PWR3", type: "power", x: 12, y: 0, name: "VCC" }])), "No source drives VCC [PWR1 PWR3]"),
 					same("A power symbol on ground", warning(source(10, [{ id: "R1", type: "resistor", x: 10, y: 0, rotation: 1 }, { id: "PWR1", type: "power", x: 10, y: 4, rotation: 2, name: "GND" }])), "none"),

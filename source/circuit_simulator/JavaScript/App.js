@@ -3209,8 +3209,8 @@ class App {
 				const [id] = Editor.selection;
 				const full = Blocks.full(this.path, id);
 				if (Damage.text(full)) told.push("It is damaged: " + Damage.text(full));
-				const why = this.compiled ? Unwired.about(this.compiled, full) : null;
-				if (why) told.push(why);
+				for (const why of this.compiled ? [Unwired.about(this.compiled, full), Unwired.lacks(this.compiled, full)] : [])
+					if (why) told.push(why);
 				for (const { message } of this.live ? this.live.issues.get(id) || [] : []) told.push(message);
 				for (const { elements, message } of this.#overloads.values())
 					if (elements.includes(full)) told.push(message);
@@ -5210,7 +5210,7 @@ class App {
 		return element;
 	}
 
-	// Why a part or a block is left out of the simulation, or a block's analog parts are (Unwired.js), above its readings too, and there from the start as well.
+	// Why a part or a block is left out of the simulation, or a block's analog parts are, and which supply or ground a block runs without (Unwired.js), above its readings too, and there from the start as well.
 	static #render_unwired({ part }) {
 		const id = Blocks.full(this.path, part.id);
 		const [title, why] = [this.#make("strong", {}, []), this.#make('p', {}, [])];
@@ -5218,7 +5218,11 @@ class App {
 		element.hidden = true;
 		this.#live_fields.push({ element: title, read: () => this.compiled && !this.compiled.idle && !this.compiled.left_out.has(part.id) ? "Simulated in part" : "Not simulated" });
 		this.#live_fields.push({ element: why, holder: element, read: () => this.compiled ? Unwired.about(this.compiled, id) || '' : '' });
-		return element;
+		const lacks = this.#make('p', {}, []);
+		const unpowered = this.#make("section", { class: "status warning" }, [this.#make("strong", {}, ["Not powered"]), lacks]);
+		unpowered.hidden = true;
+		this.#live_fields.push({ element: lacks, holder: unpowered, read: () => this.compiled ? Unwired.lacks(this.compiled, id) || '' : '' });
+		return this.#make("div", {}, [element, unpowered]);
 	}
 
 	static #replace_button(id) {

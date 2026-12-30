@@ -143,6 +143,11 @@ class Topology {
 		return this.#dc_path(element) ? this.#pairs(element) : [];
 	}
 
+	// The pairs of nodes that an element stands between, whether it conducts there or not (Unwired.js).
+	static pairs(element) {
+		return this.#pairs(element);
+	}
+
 	/*
 		Which nodes a DC path joins (see the header): { sets, lines }, sets a union-find that root reads, and lines the transmission lines, which join only what is joined at their other end. all: a netlist's elements; count: its nodes.
 		transient: as check takes it. closed: true or false for every switch, however it stands (Unwired.js); null for each as it is. leaks: false where what sets no voltage is no path: the little that leaks through a logic input (GMIN;

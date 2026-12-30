@@ -62,7 +62,7 @@ What else a circuit can do:
 | `lab.probe("OUT")` | Puts a probe there, for the scope of the page. `start` and the analyses read the probes when they are given no names. |
 | `lab.level("X1", "behavior")` | How a block is simulated: `"drawn"`, `"switch"`, `"gate"` or `"behavior"`. |
 | `lab.fill("X1", { M: [1, 2, 3] })` | What a memory in a block holds when the power comes on. `add` takes the same as `contents`. |
-| `lab.problems()` | What is wrong with it, or worth knowing: `{ errors, warnings, notices }`, each a list of sentences. A circuit with an error does not run, nor does one with a part or a block that is wired only in part. On the page the rest runs without that, but nobody watches a script. One that nothing is wired to is left out, as on the page. |
+| `lab.problems()` | What is wrong with it, or worth knowing: `{ errors, warnings, notices }`, each a list of sentences. A circuit with an error does not run, nor does one with a part or a block that is wired only in part. On the page the rest runs without that, but nobody watches a script. One that nothing is wired to is left out, as on the page. A block that lacks only its supply or its ground runs as it stands, with a warning. |
 | `lab.parts()`, `lab.nets()` | Its parts, `[{ id, type, values }]`, and the names of its nets. |
 | `lab.copy()` | Another one like it. |
 | `lab.save()`, `Lab.read(text)` | The file that the page saves and opens, as text, and a circuit from one. What the reading repaired is in `lab.notes`. |
@@ -73,7 +73,7 @@ What else a circuit can do:
 
 ### A block of your own
 
-`lab.define(name, ports)` makes a block and returns its sheet, which has `add`, `set` and the rest like the circuit. Its nets are its own; those named like a port are that pin of the block. A direction is `"input"`, `"output"`, `"both"`, `"power"` or `"ground"`.
+`lab.define(name, ports)` makes a block and returns its sheet, which has `add`, `set` and the rest like the circuit. Its nets are its own; those named like a port are that pin of the block. A direction is `"input"`, `"output"`, `"both"`, `"power"` or `"ground"`; at a pin with one of the last two the block warns where it has no supply, or no ground.
 
 ```js
 const lab = new Lab("Two stages");
