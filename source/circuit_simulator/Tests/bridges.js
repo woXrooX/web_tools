@@ -6,6 +6,7 @@
 	- What people build first: an LED on an output, a push button with and without its pull-up resistor, two outputs on one
 	  wire, a bus line that holds its charge, a supply that comes up slowly.
 	- An output past its datasheet's absolute maximum is said, and is damaged after a while.
+	- A chip whose own load pulls its supply to the least that it is made for works on there, and the run goes on.
 	- No chip is a battery: at any supply, without one, and while an output changes, a chip gives no more power than it takes.
 	- A ring of three inverters loaded as the datasheet loads them has the period its delays add up to.
 	- The points of a run are the same bit for bit however it is cut into commands.
@@ -180,7 +181,7 @@ function tests(lookup) {
 			id: "bridge_supply",
 			group: "Analog meets digital",
 			title: "A supply that comes up slowly, and one that is wrong",
-			about: "VCC rises from 0 to 5 V in 1 ms. Below 2 V, where 74HC is not specified, an inverter's output is half its supply, neither 0 nor 1; above it follows its supply as a 1. At 7.5 V the gate says that its supply is out of its range, and it is damaged past 7 V; so is one whose supply is the wrong way round.",
+			about: "VCC rises from 0 to 5 V in 1 ms. 74HC is specified from 2 V on. More than 1 % below that an inverter's output is half its supply, neither 0 nor 1; above it follows its supply as a 1. In between, at 1.985 V, the gate says that it can give less and less. At 7.5 V it says that its supply is out of its range, and it is damaged past 7 V; so is one whose supply is the wrong way round.",
 			run: () => {
 				const checks = [];
 				const rise = (peak) => [["pulse_voltage", -20, 0, { low: 0, high: peak, delay: 0, rise: 1e-3, fall: 1e-3, width: 1e-3, period: 1 }, 1], ["ground", -20, 4], ["power", -20, 0, {}, 0, "VCC"]];
@@ -192,18 +193,97 @@ function tests(lookup) {
 				let first = Infinity;
 				for (const [, output, volts] of rows) {
 					// Where the output is a 1 already: past the first point above 2 V and the inverter's 25 ns there.
-					if (volts < 1.99) below = Math.max(below, Math.abs(output - volts / 2));
+					if (volts < 1.975) below = Math.max(below, Math.abs(output - volts / 2));
 					if (volts > 2.05) above = Math.max(above, Math.abs(output - volts));
 					if (output > 0.9 * volts && volts > 0.1) first = Math.min(first, volts);
 				}
-				checks.push({ label: "Below 2 V: from half the supply, at most", value: below, limit: 1e-3, unit: "volt", passed: below <= 1e-3 });
-				checks.push({ label: "Above it: from the supply, at most", value: above, limit: 1e-3, unit: "volt", passed: above <= 1e-3 });
-				checks.push(near("The supply at which it becomes a 1", first, 2, 0.01, "volt"));
+				checks.push({ label: "More than 1 % below 2 V: from half the supply, at most", value: below, limit: 1e-3, unit: "volt", passed: below <= 1e-3 });
+				checks.push({ label: "Above 2 V: from the supply, at most", value: above, limit: 1e-3, unit: "volt", passed: above <= 1e-3 });
+				checks.push(near("The supply at which it becomes a 1, off 1.98 V", first, 1.98, 0.01, "volt"));
+				const just_below = simulate(board(supply(1.985).concat(rest), wires), [], [{ run: 1e-6 }], 1e-7);
+				checks.push(says("At 1.985 V", said(just_below.reading("U1")), "specified from 2 V to 6 V: just below 2 V its outputs can give less and less current, and below 1.98 V they are unknown (X)."));
 				const high = simulate(board(supply(7.5).concat(rest), wires), [], [{ run: 1e-3 }], 1e-5);
 				checks.push(says("At 7.5 V", said(high.reading("U1")), "74HC is specified from 2 V to 6 V"));
 				checks.push(check("Its damage", high.passed.length > 0 && high.passed[0].part === "U1", high.passed.length ? high.passed[0].part : "none", "U1"));
 				const wrong = simulate(board(supply(-5).concat(rest), wires), [], [{ run: 1e-3 }], 1e-5);
 				checks.push(check("The wrong way round, damaged", wrong.passed.length > 0 && wrong.passed[0].part === "U1", wrong.passed.length ? wrong.passed[0].part : "none", "U1"));
+				return checks;
+			}
+		},
+		{
+			id: "bridge_weak_supply",
+			group: "Analog meets digital",
+			title: "A chip whose own load pulls its supply to the least that it is made for",
+			about: "Each of six chips has a 1 at its output and a load there, and its supply comes over a resistor. With what the load takes, the supply is below the least voltage that the chip is made for; without it, above. In the version before the output went between 1 and X for ever: with the first one, a red LED on a 74LS04, a run took 290,000 time points for 0.1 ms. Now each gives as much as leaves its supply within about 1 % of the least, the 1 stays, and the run takes the longest steps that it may. A 74HC04 on 6.5 V over 220 Ω keeps its 0, which takes nothing, but whoever reads it reads X. And 100 boards of up to three chips on one weak supply, their loads and inputs at random, get through 100 µs in at most 5,000 time points each; in the version before 15 of them did not.",
+			run: () => {
+				const checks = [];
+				const letters = lookup("Logic").values;
+				// A chip on the net VCC, with some of its pins on nets, by their names, and nothing on the others.
+				const put = (lab, name, id, level, wired) => {
+					const nets = {};
+					for (const [place, pin] of lab_class.describe(name).pins.entries()) nets[pin] = wired[pin] || (pin === "GND" ? '0' : pin === "VCC" || pin === "VDD" ? "VCC" : id + '_' + place);
+					lab.add(name, id, nets, {}, level ? { level: level } : {});
+				};
+				// A circuit after so many seconds: what its outputs with a voltage are, a letter each; its time points, Infinity where 5,000 were too few or one had no solution; and the voltage behind R1.
+				const run_through = (lab, seconds, step) => {
+					lab.bind();
+					const { netlist, part_nodes } = circuit.compile(lab.project).whole;
+					const engine = new engine_class(netlist);
+					let points = 0;
+					if (engine.operating_point().ok) {
+						engine.start_transient(step);
+						while (engine.now < seconds && points < 5000 && engine.advance(engine.now + 1e-16).ok) points++;
+					}
+					let values = '';
+					for (const output of engine.coupling.outputs) values += letters[output.value];
+					return { values: values, points: engine.now < seconds ? Infinity : points, supply: engine.voltage(part_nodes.get("R1")[1]) };
+				};
+
+				for (const [name, input, output, level, least, volts, series, load] of [
+					["74LS04", "1A", "1Y", null, 4.75, 5, 80, "led_red"],
+					["74HC04", "1A", "1Y", null, 2, 3, 220, 150],
+					["74HCT04", "1A", "1Y", null, 4.5, 5, 82, 470],
+					["logic_not", 'A', 'Y', null, 2, 3, 220, 150],
+					["CMOS inverter", 'A', 'Y', "gate", 4.5, 5, 100, 330],
+					["DTL NAND gate", 'A', 'Y', "gate", 4.5, 5, 820, 1000]
+				]) {
+					const lab = new lab_class("Weak supply");
+					lab.add("dc_voltage", "V1", ["PLUS", '0'], { voltage: volts }).add("resistor", "R1", ["PLUS", "VCC"], { resistance: series });
+					put(lab, name, "U1", level, { [input]: '0', [output]: "OUT" });
+					if (load === "led_red") lab.add("resistor", "R2", ["OUT", "LED"], { resistance: 330 }).add("led_red", "D1", ["LED", '0']);
+					else lab.add("resistor", "R2", ["OUT", '0'], { resistance: load });
+					const { values, points, supply } = run_through(lab, 1e-3, 1e-5);
+					checks.push(same(name + ": its output", values, '1'));
+					checks.push(check(name + ": its supply", supply > 0.989 * least && supply < least, supply.toFixed(3) + " V", (0.989 * least).toFixed(3) + " to " + least + " V"));
+					checks.push(check(name + ": time points for 1 ms", points <= 120, String(points), "120"));
+				}
+
+				const above = new lab_class("Too much");
+				above.add("dc_voltage", "V1", ["PLUS", '0'], { voltage: 6.5 }).add("resistor", "R1", ["PLUS", "VCC"], { resistance: 220 }).add("resistor", "R2", ["OUT", '0'], { resistance: 150 });
+				put(above, "74HC04", "U1", null, { "1A": "VCC", "1Y": "OUT" });
+				above.add("dc_voltage", "V2", ["GOOD", '0'], { voltage: 5 }).add("resistor", "R3", ["READ", '0'], { resistance: 1e6 });
+				put(above, "74HC04", "U2", null, { "1A": "OUT", "1Y": "READ", VCC: "GOOD" });
+				const high = run_through(above, 1e-3, 1e-5);
+				checks.push(near("The supply of a 74HC04 with a 0 on 6.5 V over 220 Ω, off 6.5 V", high.supply, 6.5, 1e-3, "volt"));
+				checks.push(same("Its output, and that of an inverter behind it", high.values, "0X"));
+				checks.push(check("Its time points for 1 ms", high.points <= 120, String(high.points), "120"));
+
+				const kinds = [["74LS04", "1A", "1Y"], ["74HC04", "1A", "1Y"], ["74HCT04", "1A", "1Y"], ["logic_not", 'A', 'Y'], ["DTL NAND gate", 'A', 'Y', "gate"], ["CMOS inverter", 'A', 'Y', "gate"], ["CMOS NAND gate", 'A', 'Y', "gate"]];
+				const random = xorshift(2);
+				let through = 0;
+				for (let index = 0; index < 100; index++) {
+					const lab = new lab_class("Weak supply " + index);
+					lab.add("dc_voltage", "V1", ["PLUS", '0'], { voltage: random() < 0.7 ? 5 : 3 + 4 * random() }).add("resistor", "R1", ["PLUS", "VCC"], { resistance: 10 ** (1 + 2 * random()) });
+					lab.add("pulse_voltage", "V2", ["CLOCK", '0'], { low: 0, high: 5, delay: 1e-6, rise: 1e-8, fall: 1e-8, width: 2e-5, period: 4e-5 });
+					const chips = 1 + Math.floor(3 * random());
+					for (let chip = 1; chip <= chips; chip++) {
+						const [name, input, output, level] = kinds[Math.floor(kinds.length * random())];
+						put(lab, name, 'U' + chip, level, { [input]: ['0', "VCC", "CLOCK"][Math.floor(3 * random())], [output]: "OUT" + chip });
+						lab.add("resistor", "RL" + chip, ["OUT" + chip, random() < 0.7 ? '0' : "VCC"], { resistance: 10 ** (2 + 1.5 * random()) });
+					}
+					if (run_through(lab, 1e-4, 1e-6).points < Infinity) through++;
+				}
+				checks.push(same("Boards at random that get through 100 µs", through, 100));
 				return checks;
 			}
 		},
@@ -341,10 +421,10 @@ function tests(lookup) {
 					const run = lab.start({ watch: ["I(V1)", "VCC"], step: 1e-5 });
 					run.advance(3.2e-3);
 					let taken = 0;
-					// On its way down an output has its value for a delay more.
+					// It works to 1 % below that, and on its way down an output has its value for a delay more.
 					for (const [index, volts] of run.curve("VCC").y.entries())
-						if (volts < least - 0.01) taken = Math.max(taken, run.curve("I(V1)").y[index]);
-					checks.push(near("The most that the supply of a " + name + " takes back while it comes and goes, below " + least + " V", taken, 0, 1e-9, "ampere"));
+						if (volts < 0.985 * least) taken = Math.max(taken, run.curve("I(V1)").y[index]);
+					checks.push(near("The most that the supply of a " + name + " takes back while it comes and goes, more than 1.5 % below " + least + " V", taken, 0, 1e-9, "ampere"));
 				}
 
 				for (const name of ["74HC04", "74LS04"]) {
@@ -362,7 +442,7 @@ function tests(lookup) {
 			id: "bridge_edges",
 			group: "Analog meets digital",
 			title: "While an output changes it gives no more power than it takes",
-			about: "An inverter whose supply comes over 650 Ω, without a capacitor, and whose output something else holds over 100 Ω, in the middle or at ground. While the output goes up, what flows into it goes to ground, and while it goes down, what comes out of it comes from its supply. In the version before it was the other way round for those nanoseconds: the supply's net rose to 16.9 V.",
+			about: "An inverter whose supply comes over 650 Ω, without a capacitor, and whose output something else holds over 100 Ω, in the middle or at ground. While the output goes up, what flows into it goes to ground, and while it goes down, what comes out of it comes from its supply. In the version before it was the other way round for those nanoseconds: the supply's net rose to 16.9 V. The same with gates whose edges come from tables, on 5 V over 47 and 100 Ω: a DTL NAND gate at gate level pushed its supply up to 5.12 V in the version before.",
 			run: () => {
 				const checks = [];
 				for (const [name, input, output] of [["logic_not", 'A', 'Y'], ["74HC04", "1A", "1Y"], ["74HCT04", "1A", "1Y"]])
@@ -385,6 +465,21 @@ function tests(lookup) {
 						const label = name + ", its output held at " + held + " V: ";
 						checks.push({ label: label + "the highest voltage of its supply's net", value: highest, limit: 5, unit: "volt", passed: highest <= 5 });
 						checks.push({ label: label + "the most power it gives", value: Math.max(0, -least), limit: 1e-9, unit: "watt", passed: least >= -1e-9 });
+					}
+				for (const name of ["DTL NAND gate", "RTL NOR gate", "CMOS inverter"])
+					for (const series of [47, 100]) {
+						const lab = new lab_class("Edges from tables");
+						lab.add("dc_voltage", "V1", ["PLUS", '0'], { voltage: 5 }).add("resistor", "R1", ["PLUS", "VCC"], { resistance: series }).add("resistor", "R2", ["OUT", '0'], { resistance: 470 });
+						lab.add("pulse_voltage", "V3", ["IN", '0'], { low: 0, high: 5, delay: 1e-7, rise: 6e-9, fall: 6e-9, width: 4.94e-7, period: 1e-6 });
+						const nets = { VDD: "VCC", VCC: "VCC", GND: '0', A: "IN", B: name.includes("NAND") ? "VCC" : '0', Y: "OUT" };
+						const wired = {};
+						for (const pin of lab_class.describe(name).pins) wired[pin] = nets[pin];
+						lab.add(name, "U1", wired, {}, { level: "gate" });
+						const run = lab.start({ watch: ["VCC"], step: 1e-9 });
+						run.advance(2.2e-6);
+						let highest = 0;
+						for (const supply of run.curve("VCC").y) highest = Math.max(highest, supply);
+						checks.push({ label: name + " at gate level on 5 V over " + series + " Ω: the highest voltage of its supply's net", value: highest, limit: 5.001, unit: "volt", passed: highest <= 5.001 });
 					}
 				return checks;
 			}

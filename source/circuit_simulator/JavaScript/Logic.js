@@ -52,7 +52,7 @@
 	A netlist, plain data: { nets, supplies, parts }.
 	nets: how many there are, each one bit wide; a bus is several (Buses.js).
 	supplies: [{ voltage }], what the parts are supplied with, in volts; the analog engine's voltage takes its place
-	while a circuit has both (set_supply). A part whose supply is outside its range has X at its outputs.
+	while a circuit has both (set_supply). A part whose supply is outside its range has X at its outputs, but for a little below it (fading).
 	parts: [{ id, kind, inputs, outputs, ... }], inputs and outputs the nets of its pins, -1 for a pin on none:
 	- gate { op: "and", "or" or "xor", invert }: one input or more; of one input, a buffer or an inverter.
 	- tristate { active, invert }: data and enable; the output is Z while the enable is not active ('0' or '1').
@@ -110,6 +110,8 @@ class Logic {
 
 	// How far past an end of its range, as a part of it, a supply still counts as inside: a solved voltage is never exact.
 	static margin = 5e-4;
+	// How much further below the least supply, as a part of it, a part still works, while its outputs can give less and less (Bridges.js).
+	static fading = 0.01;
 
 	// The standard's resolution table, a row for each value of the first driver.
 	static resolution_rows = [
@@ -180,9 +182,20 @@ class Logic {
 		return Math.round(seconds * this.ticks);
 	}
 
-	// Whether a supply's voltage is in the range a part works in, [least, most] in volts, or within margin of it.
+	// The least and the most supply at which a part with a range, [least, most] in volts, works (see margin and fading).
+	static ends([least, most]) {
+		return [least * (1 - this.margin - this.fading), most * (1 + this.margin)];
+	}
+
+	// Whether a supply is below the range of a part that still works on it.
+	static fades([least, most], voltage) {
+		return voltage < least * (1 - this.margin) && this.within([least, most], voltage);
+	}
+
+	// Whether a part with a range works at a supply's voltage.
 	static within(range, voltage) {
-		return voltage >= range[0] * (1 - this.margin) && voltage <= range[1] * (1 + this.margin);
+		const [from, most] = this.ends(range);
+		return voltage >= from && voltage <= most;
 	}
 
 	/*
@@ -679,6 +692,12 @@ class Logic {
 		this.#watched.fill(0);
 		for (const net of nets)
 			if (net >= 0) this.#watched[net] = 1;
+	}
+
+	// The range of the supply that what drives a net works in, or null for one that works at any.
+	range(net) {
+		const { timing } = this.#parts[this.#driver_part[this.#net_drivers[net][0]]].element;
+		return timing && timing.range || null;
 	}
 
 	// The nets that bridges read: advance stops right after a cycle in which one changed.

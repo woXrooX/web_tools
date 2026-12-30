@@ -110,7 +110,7 @@ class ProgramView {
 				if (id !== examples.value) continue;
 				const before = this.#text.text.trim();
 				this.#text.replace(text);
-				if (before) page.toast('“' + name + "” is in place of the program before.", "Undo", () => page.undo());
+				if (before) page.toast('“' + name + "” is in place of the program before.", "Undo", page.undo);
 			}
 			examples.value = '';
 		});

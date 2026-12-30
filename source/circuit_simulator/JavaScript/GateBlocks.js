@@ -318,7 +318,8 @@ class GateBlocks {
 		const { timing } = Parts.types[part.type].logic;
 		if (supply === null || !(supply > 0)) return [];
 		const made = Units.format(timing.supply, "volt");
-		if (!Logic.within(this.range(timing), supply)) return [{ level: "rating", message: "Its supply is " + Units.format(supply, "volt", 3) + ", and its timing tables were made at " + made + ". This far from it they do not hold, so its outputs are unknown (X)." }];
+		const wrong = LogicParts.wrong_supply(this.range(timing), supply, ". This far from it they do not hold, so its outputs are unknown (X).");
+		if (wrong !== null) return [{ level: "rating", message: "Its supply is " + Units.format(supply, "volt", 3) + ", and its timing tables were made at " + made + wrong }];
 		if (Math.abs(supply - timing.supply) > GateTiming.supply_slack * timing.supply) return [{ level: "note", message: "Its supply is " + Units.format(supply, "volt", 3) + ", and its timing tables were made at " + made + ": its real times differ a little." }];
 		return [];
 	}

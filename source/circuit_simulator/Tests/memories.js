@@ -302,6 +302,45 @@ function tests(lookup) {
 			}
 		},
 		{
+			id: "memories_lane_gone",
+			group: "Memories",
+			title: "One of the memories side by side is taken out",
+			about: "The block of 8 bits made of two chips of 4 bits has its words from its instance. Without the lower chip nobody knows any more which of the bits the upper one has, so it starts with nothing known, and not with the lower chip's bits. Without one of the block's ports besides, its behavior cannot be read, and so it has no memory of 8 bits at all: the circuit is compiled all the same, and once chip and port are back everything is as before.",
+			run: () => {
+				const checks = [];
+				const { project, wide } = nested();
+				const document = bench(wide, project);
+				const block = blocks.find(document, "wide");
+				part_of(document, "X1").contents = { M: "0: 12 34" };
+				const whole = block.parts;
+				const chips = [];
+				for (const part of whole)
+					if (blocks.is(part)) chips.push(part);
+				const without = (...gone) => {
+					block.parts = [];
+					for (const part of whole)
+						if (!gone.includes(part)) block.parts.push(part);
+					blocks.bind(document.blocks);
+				};
+				const state = (key) => {
+					const held = memories.held(document, key);
+					return held ? shown(held, 0, 3) : "none";
+				};
+				const compiled = () => circuit.compile(document).netlist.logic !== null;
+				const upper = () => state("X1." + chips[0].id + ".M");
+				checks.push(same("Both chips", state("X1.M") + " / " + upper(), "12 34 ? / 1 3 ?"));
+				without(chips[1]);
+				checks.push(same("Without the lower chip", state("X1.M") + " / " + upper(), "12 34 ? / ? ? ?"), same("It is compiled", compiled(), true));
+				without(chips[1], whole[0]);
+				checks.push(same("Without " + whole[0].type + ' ' + whole[0].name + " too", state("X1.M") + " / " + upper(), "none / ? ? ?"), same("It is compiled", compiled(), true));
+				without(chips[0], whole[0]);
+				checks.push(same("Without the upper chip in its place", state("X1.M") + " / " + state("X1." + chips[1].id + ".M"), "none / ? ? ?"), same("It is compiled", compiled(), true));
+				without();
+				checks.push(same("Both chips again", state("X1.M") + " / " + upper(), "12 34 ? / 1 3 ?"));
+				return checks;
+			}
+		},
+		{
 			id: "memories_power_on",
 			group: "Memories",
 			title: "A memory starts with its contents",

@@ -2,7 +2,7 @@
 	circuit_simulator: reads SPICE netlists (roadmap steps 4.1 and 9.1): the model cards and subcircuits that vendors publish, and a whole circuit as ngspice runs one.
 
 	parse(text, options) reads a file: { models, subcircuits, parameters, notes }. models and subcircuits are keyed by
-	their names in lower case, as SPICE ignores case. options.dialect: "ngspice" (the default), "pspice" or "ltspice".
+	their names in lower case, as SPICE ignores case. options.dialect: "ngspice" (the default), "pspice" or "ltspice"; options.first: the number of the text's first line, 1 where it is left out.
 	card(model) gives the parameters of a .model line as Devices.js takes them, refusing any that would change its
 	behavior and is not modeled. flatten(library, name, options) turns a subcircuit into netlist elements (Engine.js).
 	outline(text) says what is in a netlist that a person has, for the import (Subcircuits.js), and excerpt and wrapped give the text of what is taken from it.
@@ -32,6 +32,7 @@
 	- POLY(1) with one coefficient: the constant term in some SPICEs, the gain in others. Refused.
 	- ^ in a netlist that a person brings: a power, with a note, as its text does not say which SPICE it is for (Subcircuits.js).
 	- IBV left out where BV is given: 1 mA in ngspice, 1e-10 A in PSpice and LTspice. ngspice's is taken, with a note.
+	- A + before a time in a PWL: the time counts from the one before in LTspice, and from 0 in ngspice, which takes no notice of the +. LTspice's is taken, with a note, as nobody writes one for any other reason.
 	- GND: ground in ngspice and LTspice, a net like any other in PSpice. In a whole circuit, and where .global names it, it is ground here, unless it is made a pin.
 	- A subcircuit's pin that .global names too: here the pin; ngspice takes the common net inside, and leaves the pin on nothing.
 	- TABLE, LAPLACE, AKO models, DEV or LOT tolerances and a core's model after a K: PSpice's own. Refused.
@@ -104,7 +105,7 @@ class Spice {
 		sin: (name, values) => Spice.#sine(name, values),
 		sine: (name, values) => Spice.#sine(name, values),
 		exp: (name, values) => Spice.#exponential(name, values),
-		pwl: (name, values) => Spice.#straight(name, values)
+		pwl: (name, values, note, signed) => Spice.#straight(name, values, note, signed)
 	};
 	static #endless = 1e12;
 
@@ -121,13 +122,14 @@ class Spice {
 		// lines: those of the file itself, a subcircuit's as one, each with the entry it made, or null for parameters (excerpt).
 		const root = { name: null, parent: null, models: {}, subcircuits: {}, parameters: [], globals: new Set(), unit: null, notes: [], dialect: dialect, lines: [] };
 		let scope = root;
-		for (const line of this.#lines(text)) {
+		for (const line of this.#lines(text, options.first)) {
 			const word = line.text.split(/[\s(]/)[0].toLowerCase();
+			let model = null;
 			if (word === ".end") break;
 			this.#at(line, () => {
 				if (this.#brings_kit(line.text)) this.#take_unit(root, this.#kit_unit, true);
 				else if (this.#scale(line.text) !== null) this.#take_unit(root, this.#value(this.#scale(line.text), null, "The option SCALE"));
-				else if (word === ".model") this.#model(scope, line);
+				else if (word === ".model") model = this.#model(scope, line);
 				else if (word === ".subckt") scope = this.#open(scope, line);
 				else if (word === ".ends") scope = this.#close(scope, line);
 				else if (word === ".param" || word === ".params") scope.parameters.push(...this.#assignments(line.text.slice(word.length)));
@@ -140,7 +142,7 @@ class Spice {
 			});
 			if (word === ".ends" && scope === root) root.lines[root.lines.length - 1].last = line.last;
 			else if (word === ".subckt" && scope.parent === root) root.lines.push({ number: line.number, last: line.last, what: scope });
-			else if (scope === root) root.lines.push({ number: line.number, last: line.last, what: word === ".model" ? this.#last(root.models) : null });
+			else if (scope === root) root.lines.push({ number: line.number, last: line.last, what: model });
 		}
 		if (scope !== root) throw new Error("The subcircuit " + scope.name + " has no .ends.");
 		return root;
@@ -176,7 +178,7 @@ class Spice {
 		try {
 			// A pin that no net of the circuit has, as a subcircuit needs one.
 			const pin = "pin" + this.#endless;
-			found.nets = this.flatten(this.parse(this.wrapped(text, "circuit", [pin])), "circuit", { id: 'X', nodes: [0] }).own;
+			found.nets = this.flatten(this.parse(this.wrapped(text, "circuit", [pin]), { first: sorted.free ? 1 : 0 }), "circuit", { id: 'X', nodes: [0] }).own;
 		}
 		catch (error) {
 			found.problem = found.problem || error.message;
@@ -185,13 +187,12 @@ class Spice {
 	}
 
 	/*
-		A whole circuit's text as a subcircuit of that name with those nets as its pins. Each line keeps its number: .subckt takes the place of the title, which goes behind it as a comment, and what is no part of
-		the circuit, as its analyses, becomes comments.
+		A whole circuit's text as a subcircuit of that name with those nets as its pins. Each line keeps its number, as .subckt takes the place of the title, which goes behind it as a comment; without a title or another line that
+		is free for it, .subckt comes before the first one. What is no part of the circuit, as its analyses, becomes comments.
 	*/
 	static wrapped(text, name, pins) {
-		const { rows, aside, title } = this.#sorted(text);
+		const { rows, aside, free } = this.#sorted(text);
 		const first = rows.length ? rows[0].replace(/^\s*\*+\s*/, '').trim() : '';
-		const free = title !== null || !rows.length || !rows[0].trim() || rows[0].trim()[0] === '*';
 		const lines = [".subckt " + name + ' ' + pins.join(' ') + (free && first ? " ; " + first : '')];
 		for (const [index, row] of rows.entries())
 			if (index > 0 || !free) lines.push(aside.has(index) ? "* " + row : row);
@@ -305,7 +306,7 @@ class Spice {
 		// The pins stand for themselves while the parts are read, so that what is made of a part never depends on what a pin is wired to.
 		const pins = [];
 		for (let index = 0; index < options.nodes.length; index++) pins.push({ pin: index });
-		const result = { elements: [], notes: library.notes.slice(), nodes: [], own: [], corner: options.corner || Sky130.typical, unit: library.unit, cards: new Map() };
+		const result = { elements: [], taken: new Set(), notes: library.notes.slice(), nodes: [], own: [], corner: options.corner || Sky130.typical, unit: library.unit, cards: new Map() };
 		this.#instance(entry, options.id, pins, options.parameters || {}, result, 0);
 		const placed = (node) => {
 			while (typeof node === "object" && node !== null) {
@@ -391,8 +392,8 @@ class Spice {
 	}
 
 	/*
-		A text's rows by what they are: { rows, title, doubtful, parts, aside, left_out, library }. rows: up to its .end; title: the first one, where parts stand outside a subcircuit and it is neither a comment nor a line with a
-		dot, else null; doubtful: whether that title reads as a part; parts: the lines of the parts outside; aside: the rows, as indices, that are no part of a circuit; left_out: a Set of their first words; library:
+		A text's rows by what they are: { rows, title, doubtful, free, parts, aside, left_out, library }. rows: up to its .end; title: the first one, where it is neither a comment nor a line with a dot, and parts stand outside a subcircuit behind it or it
+		is none itself, else null; doubtful: whether that title reads as a part; free: whether the first one says nothing of the circuit, as a title, a comment or an empty one; parts: the lines of the parts outside; aside: the rows, as indices, that are no part of a circuit; left_out: a Set of their first words; library:
 		the text with the parts outside as comments, and those rows.
 	*/
 	static #sorted(text) {
@@ -436,7 +437,8 @@ class Spice {
 		}
 		const whole = parts.length > 1 || (parts.length === 1 && parts[0].number > 1) || (parts.length === 1 && rows.length === 1);
 		let title = null;
-		if (whole && parts[0].number === 1 && /^[^.]/.test(parts[0].text)) title = parts.shift();
+		// A file of models and subcircuits may have one too.
+		if (parts.length && parts[0].number === 1 && /^[^.]/.test(parts[0].text) && (whole || !this.#is_part(parts[0].text))) title = parts.shift();
 		const outside = new Set();
 		for (const line of title ? [title].concat(parts) : parts)
 			for (let row = line.number - 1; row < line.last; row++) outside.add(row);
@@ -446,6 +448,7 @@ class Spice {
 			rows: rows,
 			title: title ? title.text : null,
 			doubtful: Boolean(title) && this.#is_part(title.text),
+			free: title !== null || !rows.length || !rows[0].trim() || rows[0].trim()[0] === '*',
 			parts: parts,
 			aside: aside,
 			outside: outside,
@@ -480,8 +483,8 @@ class Spice {
 		}
 	}
 
-	// The file's statements, each with the number of its first line: comments taken out and continuation lines joined.
-	static #lines(text) {
+	// The file's statements, each with the number of its first line: comments taken out and continuation lines joined. first: the number of the text's first line.
+	static #lines(text, first = 1) {
 		const lines = [];
 		const rows = text.replace(/^\uFEFF/, '').split(/\r\n|\r|\n/);
 		for (let index = 0; index < rows.length; index++) {
@@ -490,18 +493,18 @@ class Spice {
 			const bare = row.replace(/;.*$/, '').replace(/(^|\s)\$(\s.*)?$/, '').replace(/(^|\s)\/\/.*$/, '').trim();
 			if (!bare) continue;
 			if (bare[0] !== '+') {
-				lines.push({ text: bare, number: index + 1, last: index + 1 });
+				lines.push({ text: bare, number: index + first, last: index + first });
 				continue;
 			}
-			if (!lines.length) throw new Error("Line " + (index + 1) + ": + continues a line, and there is none before it.");
+			if (!lines.length) throw new Error("Line " + (index + first) + ": + continues a line, and there is none before it.");
 			const line = lines[lines.length - 1];
 			line.text += ' ' + bare.slice(1).trim();
-			line.last = index + 1;
+			line.last = index + first;
 		}
 		return lines;
 	}
 
-	// Words split at spaces and commas outside brackets, with name = value joined to name=value.
+	// Words split at spaces and commas outside brackets, and between a bracket that closes and the next one, with name = value joined to name=value.
 	static #words(text) {
 		const words = [];
 		let word = '';
@@ -509,6 +512,10 @@ class Spice {
 		let quoted = false;
 		for (const character of text.replace(/\s*=\s*/g, '=')) {
 			if (character === '\'') quoted = !quoted;
+			if (!quoted && depth === 0 && character === '(' && word.endsWith(')')) {
+				words.push(word);
+				word = '';
+			}
 			if (!quoted && (character === '{' || character === '(')) depth++;
 			if (!quoted && (character === '}' || character === ')')) depth--;
 			if (depth < 0) throw new Error("A bracket closes that was not opened.");
@@ -553,11 +560,6 @@ class Spice {
 		return found;
 	}
 
-	static #last(entries) {
-		const list = Object.values(entries);
-		return list[list.length - 1];
-	}
-
 	// name=value pairs, as [[name in lower case, text]].
 	static #assignments(text) {
 		const pairs = [];
@@ -569,6 +571,7 @@ class Spice {
 		return pairs;
 	}
 
+	// Takes a .model line in. Returns what it made of it.
 	static #model(scope, line) {
 		const match = line.text.match(/^\.model\s+(\S+)\s+([a-zA-Z]\w*)\s*:?\s*([\s\S]*)$/i);
 		if (/^\.model\s+\S+\s+ako\s*:/i.test(line.text)) throw new Error("AKO, a model that starts from another, is PSpice's own and is not read.");
@@ -585,6 +588,7 @@ class Spice {
 		// One of a type that is not read is known as such, for the others of its file (card).
 		const kind = Object.hasOwn(this.#model_types, type) ? this.#model_types[type] : null;
 		scope.models[key] = { name: match[1], type: match[2].toUpperCase(), kind: kind, parameters: kind ? this.#assignments(body) : [], line: line.number };
+		return scope.models[key];
 	}
 
 	static #open(scope, line) {
@@ -746,8 +750,7 @@ class Spice {
 		if (/^\.ic$/i.test(name)) return this.#start(context, words.slice(1));
 		const letter = name[0].toLowerCase();
 		const id = context.id + '.' + name;
-		for (const element of context.result.elements)
-			if (element.id.toLowerCase() === id.toLowerCase()) throw new Error(name + " is given twice.");
+		if (context.result.taken.has(id.toLowerCase())) throw new Error(name + " is given twice.");
 		if (letter === 'r' || letter === 'c' || letter === 'l') return this.#passive(context, id, letter, words);
 		if (letter === 'v' || letter === 'i') return this.#source(context, id, letter, words);
 		if (letter === 'd') return this.#diode(context, id, words);
@@ -771,7 +774,7 @@ class Spice {
 			if (!given) throw new Error("A .ic line gives voltages, as .ic V(OUT)=2.5, not " + word + '.');
 			const node = context.node(given[1].trim());
 			if (node === 0) throw new Error("A .ic line cannot set ground.");
-			context.result.elements.push({ id: context.id + ".IC." + given[1].trim(), kind: "hold", nodes: [node, 0], voltage: this.#value(given[2], context.scope, "The start of " + given[1]), conductance: this.#hold });
+			this.#push(context, { id: context.id + ".IC." + given[1].trim(), kind: "hold", nodes: [node, 0], voltage: this.#value(given[2], context.scope, "The start of " + given[1]), conductance: this.#hold });
 		}
 	}
 
@@ -793,9 +796,11 @@ class Spice {
 		return { values: values, temperature: values.temp === undefined ? null : Physics.kelvin(values.temp) };
 	}
 
+	// Adds an element, and its id in small letters to those that are taken.
 	static #push(context, element, temperature = null) {
 		if (temperature !== null) element.temperature = temperature;
 		context.result.elements.push(element);
+		context.result.taken.add(element.id.toLowerCase());
 	}
 
 	static #note(context, text) {
@@ -844,7 +849,7 @@ class Spice {
 			for (let second = first + 1; second < inductors.length; second++) {
 				for (const element of context.result.elements)
 					if (element.kind === "mutual" && element.inductors.includes(inductors[first]) && element.inductors.includes(inductors[second])) throw new Error(name + " couples two inductors that " + element.id.slice(context.id.length + 1) + " already couples.");
-				context.result.elements.push({ id: inductors.length === 2 ? id : id + '_' + (first + 1) + '_' + (second + 1), kind: "mutual", nodes: [], inductors: [inductors[first], inductors[second]], coupling: coupling });
+				this.#push(context, { id: inductors.length === 2 ? id : id + '_' + (first + 1) + '_' + (second + 1), kind: "mutual", nodes: [], inductors: [inductors[first], inductors[second]], coupling: coupling });
 			}
 	}
 
@@ -866,7 +871,7 @@ class Spice {
 		}
 		if (given.z0 === undefined) throw new Error(name + " has no Z0.");
 		if (given.td === undefined && given.f === undefined) throw new Error(name + " needs TD, or F.");
-		context.result.elements.push({ id: id, kind: "line", nodes: nodes, impedance: given.z0, delay: given.td === undefined ? (given.nl === undefined ? 0.25 : given.nl) / given.f : given.td });
+		this.#push(context, { id: id, kind: "line", nodes: nodes, impedance: given.z0, delay: given.td === undefined ? (given.nl === undefined ? 0.25 : given.nl) / given.f : given.td });
 	}
 
 	/*
@@ -883,35 +888,39 @@ class Spice {
 		let waveform = null;
 		for (let at = 0; at < list.length;) {
 			const key = list[at++].toLowerCase();
-			const values = [];
+			const [values, signed] = [[], []];
 			if (key === "dc" || key === "ac" || Object.hasOwn(this.#shapes, key))
-				while (at < list.length && !this.#is_shape(list[at]) && !(key === "dc" && values.length)) values.push(value(list[at++]));
+				while (at < list.length && !this.#is_shape(list[at]) && !(key === "dc" && values.length)) {
+					const word = list[at++];
+					signed.push(word[0] === '+');
+					values.push(value(word.replace(/^\+/, '')));
+				}
 			if (key === "ac") {
 				if (values.length > 2) throw new Error(name + "'s AC has a size and a phase, and no more.");
 				if (values[0] !== 0) this.#note(context, name + ": its AC value is left out. For a frequency response, pick the source that is driven.");
 			}
 			else if (Object.hasOwn(this.#shapes, key)) {
 				if (waveform) throw new Error(name + " has two waveforms.");
-				waveform = this.#shapes[key](name, values, (text) => this.#note(context, text));
+				waveform = this.#shapes[key](name, values, (text) => this.#note(context, text), signed);
 			}
 			else if (key === "dc" && values.length !== 1) throw new Error(name + "'s DC needs a value.");
 			else if (steady !== null || (key !== "dc" && this.#is_shape(key))) throw new Error(name + `'s "` + list[at - 1] + `" is not read: a source is DC, PULSE, SIN, EXP or PWL.`);
 			else steady = key === "dc" ? values[0] : value(list[at - 1]);
 		}
+		const told = (level) => Units.format(level, letter === 'v' ? "volt" : "ampere", 12);
 		if (!waveform) waveform = { shape: "dc", value: steady === null ? 0 : steady };
-		else if (steady !== null && Math.abs(steady - Source.value(waveform, 0)) > 1e-9 * Math.abs(steady)) this.#note(context, name + ": an operating point takes what its waveform is at 0 s, " + Source.value(waveform, 0) + ", as a run does, not its DC value, " + steady + '.');
-		context.result.elements.push({ id: id, kind: "source", type: letter === 'v' ? "voltage" : "current", nodes: nodes, waveform: waveform });
+		else if (steady !== null && Math.abs(steady - Source.value(waveform, 0)) > 1e-9 * Math.abs(steady)) this.#note(context, name + ": an operating point takes what its waveform is at 0 s, " + told(Source.value(waveform, 0)) + ", as a run does, not its DC value, " + told(steady) + '.');
+		this.#push(context, { id: id, kind: "source", type: letter === 'v' ? "voltage" : "current", nodes: nodes, waveform: waveform });
 	}
 
-	// A source's words with those in a waveform's brackets on their own: PULSE(0 5) and PULSE (0 5) as PULSE 0 5; and DC=5 as DC 5.
+	// A source's words without the brackets around its values: PULSE(0 5) and PULSE (0 5) as PULSE 0 5, and PWL (0,0) (1m,5), as PSpice's manual has it, as PWL 0 0 1m 5; and DC=5 as DC 5.
 	static #spread(words) {
 		const list = [];
-		for (const word of words) {
+		for (const word of this.#unbracketed(words)) {
 			const called = /^([a-z]+)\(([\s\S]*)\)$/i.exec(word);
 			const given = /^(dc|ac)=([\s\S]+)$/i.exec(word);
-			if (called) list.push(called[1], ...this.#words(called[2]));
+			if (called) list.push(called[1], ...this.#unbracketed(this.#words(called[2])));
 			else if (given) list.push(given[1], given[2]);
-			else if (word[0] === '(' && list.length && this.#is_shape(list[list.length - 1])) list.push(...this.#words(word.slice(1, -1)));
 			else list.push(word);
 		}
 		return list;
@@ -929,7 +938,7 @@ class Spice {
 		for (const time of values.slice(2))
 			if (time < 0) throw new Error(name + "'s PULSE has a time below 0.");
 		const edge = (width || period || 1e-6) / 1000;
-		if (!(rise > 0 && fall > 0)) note(name + ": its pulse has no " + (rise > 0 ? "fall" : fall > 0 ? "rise" : "rise and fall") + " time, for which SPICE takes the time step of its analysis. Here it is " + edge + " s.");
+		if (!(rise > 0 && fall > 0)) note(name + ": its pulse has no " + (rise > 0 ? "fall" : fall > 0 ? "rise" : "rise and fall") + " time, for which SPICE takes the time step of its analysis. Here it is " + Units.format(edge, "second") + '.');
 		const waveform = { shape: "pulse", v1: v1, v2: v2, delay: delay, rise: rise || edge, fall: fall || edge, width: width || this.#endless, period: period };
 		if (period > 0 && waveform.rise + waveform.fall + width > period * (1 + 1e-9)) throw new Error(name + "'s PULSE has a period that is shorter than its pulse.");
 		return waveform;
@@ -952,15 +961,20 @@ class Spice {
 		return { shape: "exponential", v1: v1, v2: v2, first: first, rise: rise, second: second, fall: fall };
 	}
 
-	// PWL(T1 V1 T2 V2 …).
-	static #straight(name, values) {
+	// PWL(T1 V1 T2 V2 …). signed: which of the values have a plus before them: such a time counts from the one before, as LTspice has it.
+	static #straight(name, values, note, signed) {
 		if (values.length < 2 || values.length % 2) throw new Error(name + "'s PWL needs pairs of a time and a value.");
 		const [times, levels] = [[], []];
+		let onward = false;
 		for (let index = 0; index < values.length; index += 2) {
-			if (times.length && !(values[index] > times[times.length - 1])) throw new Error(name + "'s PWL has times that do not rise.");
-			times.push(values[index]);
+			const last = times.length ? times[times.length - 1] : 0;
+			const time = values[index] + (signed[index] ? last : 0);
+			if (times.length && !(time > last)) throw new Error(name + "'s PWL has times that do not rise.");
+			times.push(time);
 			levels.push(values[index + 1]);
+			onward = onward || (signed[index] && last !== 0);
 		}
+		if (onward) note(name + ": a time with a + in its PWL counts from the one before it, as LTspice has it. ngspice counts it from 0 s.");
 		return { shape: "straight", times: times, values: levels };
 	}
 
@@ -1072,7 +1086,7 @@ class Spice {
 		for (const [place, what] of nodes[2] === nodes[3] ? [] : [[2, 'S'], [3, 'B']]) {
 			if (typeof nodes[place] !== "object") continue;
 			const inside = id + '.' + what;
-			context.result.elements.push({ id: inside, kind: "source", type: "voltage", nodes: [nodes[place], inside], waveform: { shape: "dc", value: 0 }, meter: true });
+			this.#push(context, { id: inside, kind: "source", type: "voltage", nodes: [nodes[place], inside], waveform: { shape: "dc", value: 0 }, meter: true });
 			nodes[place] = inside;
 		}
 		this.#push(context, { id: id, kind: "mosfet", nodes: nodes, model: this.#wider(model, this.#in_metres(context, values)) }, temperature);
@@ -1128,7 +1142,7 @@ class Spice {
 		if (values.m !== undefined && !(values.m > 0)) throw new Error(name + "'s M must be above 0, not " + values.m + '.');
 		this.#push(context, Object.assign({ id: id, kind: "bsim4", nodes: nodes }, values), temperature);
 		const [, , source, body] = nodes;
-		if (source !== body && (typeof source === "object" || typeof body === "object")) context.result.elements.push({ id: id + ".B", kind: "body", nodes: [body, source], of: id });
+		if (source !== body && (typeof source === "object" || typeof body === "object")) this.#push(context, { id: id + ".B", kind: "body", nodes: [body, source], of: id });
 	}
 
 	// A MOSFET's model with its width and length, and m of them side by side (mos1load.c, mos1temp.c; its flicker noise, mos1noi.c, that of each one's share of the current).
@@ -1174,7 +1188,7 @@ class Spice {
 		this.#expression(context, id, "current", [name, a, b], text);
 	}
 
-	// Words with a pair of nodes in brackets, (16,49), taken apart, as PSpice lets one stand.
+	// Words with those in brackets, as a pair of nodes, (16,49), taken apart, as PSpice lets one stand.
 	static #unbracketed(words) {
 		const plain = [];
 		for (const word of words) plain.push(...(word[0] === '(' ? this.#words(word.slice(1, -1)) : [word]));
@@ -1202,7 +1216,7 @@ class Spice {
 		}
 		words = [name].concat(this.#unbracketed(words.slice(1)));
 		if (words.length !== 6) throw new Error(name + " is read as its two nodes, two nodes that control it, and a gain.");
-		context.result.elements.push({ id: id, kind: "controlled", output: output, input: "voltage", nodes: nodes.concat([context.node(words[3]), context.node(words[4])]), gain: this.#value(words[5], context.scope, name + "'s gain") });
+		this.#push(context, { id: id, kind: "controlled", output: output, input: "voltage", nodes: nodes.concat([context.node(words[3]), context.node(words[4])]), gain: this.#value(words[5], context.scope, name + "'s gain") });
 	}
 
 	// F and H: a current or a voltage set by the current through a voltage source.
@@ -1218,7 +1232,7 @@ class Spice {
 			return this.#polynomial(context, id, output, nodes, readings, poly.rest, name);
 		}
 		if (words.length !== 5) throw new Error(name + " is read as its two nodes, the voltage source whose current controls it, and a gain.");
-		context.result.elements.push({ id: id, kind: "controlled", output: output, input: "current", nodes: nodes, sense: this.#sensed(context, words[3]), gain: this.#value(words[4], context.scope, name + "'s gain") });
+		this.#push(context, { id: id, kind: "controlled", output: output, input: "current", nodes: nodes, sense: this.#sensed(context, words[3]), gain: this.#value(words[4], context.scope, name + "'s gain") });
 	}
 
 	// The id of the voltage source, inductor or voltage-setting source whose current a part reads.
@@ -1295,7 +1309,7 @@ class Spice {
 			node: node,
 			element: (name) => this.#sensed(context, name.startsWith(context.id + '.') ? name.slice(context.id.length + 1) : name)
 		});
-		context.result.elements.push({ id: id, kind: "behavioral", output: output, nodes: nodes, program: bound });
+		this.#push(context, { id: id, kind: "behavioral", output: output, nodes: nodes, program: bound });
 	}
 
 	static #nested(context, id, words) {

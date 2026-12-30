@@ -268,7 +268,8 @@ class BehaviorBlocks {
 		const { family, program, inputs, outputs } = Parts.types[part.type].behaving;
 		const range = Families.range(family);
 		const found = [];
-		if (reading.supply !== null && reading.supply > 0 && !Logic.within(range, reading.supply)) found.push({ level: "rating", message: "Its supply is " + Units.format(reading.supply, "volt", 3) + ". " + family + " is specified from " + Units.format(range[0], "volt") + " to " + Units.format(range[1], "volt") + ", so what it does here is unknown (X)." });
+		const wrong = reading.supply !== null && reading.supply > 0 ? LogicParts.wrong_supply(range, reading.supply, ", so what it does here is unknown (X).") : null;
+		if (wrong !== null) found.push({ level: "rating", message: "Its supply is " + Units.format(reading.supply, "volt", 3) + ". " + family + " is specified from " + Units.format(range[0], "volt") + " to " + Units.format(range[1], "volt") + wrong });
 		const names = Parts.pin_names(part);
 		if (Families.is_cmos(family) && reading.supply !== null)
 			for (const [pin, places] of inputs.entries())

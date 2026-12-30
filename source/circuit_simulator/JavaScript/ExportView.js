@@ -194,7 +194,7 @@ class ExportView {
 		const words = choice.view === "schematic" ? "Schematic" : "Breadboard";
 		if (boards) body.append(this.#choice("View", [["schematic", "Schematic"], ["breadboard", "Breadboard"]], choice.view, (value) => choice.view = value));
 		if (areas.length > 1) body.append(this.#choice("Shows", areas, area, (value) => choice.area = value));
-		body.append(this.#choice("Colours", [["screen", "As on the screen"], ["light", "Dark on white, for paper"]], choice.colors, (value) => choice.colors = value));
+		body.append(this.#choice("Colors", [["screen", "As on the screen"], ["light", "Dark on white, for paper"]], choice.colors, (value) => choice.colors = value));
 		if (live) body.append(this.#choice("Readings", [["with", "What it reads now"], ["without", "None, as if it did not run"]], choice.readings ? "with" : "without", (value) => choice.readings = value === "with"));
 
 		const seen = area === "seen";

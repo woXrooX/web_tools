@@ -43,6 +43,7 @@
 	duplicates and deletes (with undo), for which it stays open, and opens examples; New is in ⋯. An opened file or example becomes a new circuit:
 	nothing open is replaced, except a circuit just made by New and left untouched (pristine), which has nothing to lose.
 	Undo history belongs to the open circuit and starts fresh on every switch.
+	A circuit that is open in several tabs is one circuit (2026-12-30): what another tab stores of it comes in here as one undo step (#look_again, #take_over), and each tab keeps its own views.
 	Failures are shown, never swallowed: storage problems stay in the status pill's list until storage works again, and
 	what Circuit.read repaired in the open circuit stays there until dismissed.
 
@@ -265,6 +266,9 @@ class App {
 	static #needs_draw = true;
 	static #save_timer = 0;
 	static #dirty = false;
+	// What was last written of the open circuit, without its views, as text (#content), or null before it is written for the first time after it was opened or came from another tab; and the times of change that it had as this tab read and stored it (Store.put).
+	static #written = null;
+	static #versions = new Set();
 	static #pristine = false;
 	// { kind: "unavailable" (memory only) or "failed" (a write failed), message }, or null.
 	static #storage_problem = null;
@@ -435,11 +439,11 @@ class App {
 	static #most_test_rows = 500;
 	/*
 		The memories, the microcode and the program (roadmap step 7.3), the levels (step 7.6), and what came after them in the same place: their views, by the ids of their surfaces, one place for all of them; and the memory that the open one shows, which the simulation
-		watches: its lanes (Memories.js), as text, too; live, its words now (LiveMemory), or null while nobody tells them; how many answers are on their way that say which it is, before which a snapshot
+		watches: its lanes (Memories.js) and how many words it has, as text, too; live, its words now (LiveMemory), or null while nobody tells them; how many answers are on their way that say which it is, before which a snapshot
 		tells of another one; and how many runs there were, so that a run's marks go when the next begins.
 	*/
 	static #computer_views = { memory: MemoryView, microcode: MicrocodeView, program: ProgramView, levels: LevelsView, debugger: DebuggerView, script: ScriptView, explain: ExplainView };
-	static #memory = { lanes: [], text: "[]", live: null, waiting: 0, runs: 0 };
+	static #memory = { lanes: [], words: 0, text: '', live: null, waiting: 0, runs: 0 };
 	/*
 		The debugger (roadmap step 7.5; Debugger.js): what the simulation notes and stops at, the plan, or null for nothing, as text, too, and its columns, with what tells them from others and what the circuit has for them,
 		look; trace, what it noted (Trace.js), or null; before, { id, trace } of an earlier plan that the request on its way still runs under, or null; and stopped, while the circuit stands where a breakpoint or a goal stopped it, { ids, words }, the breakpoints and the sentence that says so, else null.
@@ -1262,8 +1266,7 @@ class App {
 	// Downloads the open circuit as .json, with its name, named after it and the date.
 	static save_file() {
 		const text = Circuit.file(this.record.name, this.#snapshot());
-		const slug = this.record.name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '_').replace(/^_+|_+$/g, '') || "circuit";
-		this.#download(new Blob([text], { type: "application/json" }), slug + '_' + new Date().toISOString().slice(0, 10) + ".json");
+		this.#download(new Blob([text], { type: "application/json" }), this.#export_name('', "json"));
 	}
 
 	// Opens a saved .json as a new circuit, named after its name field or the file. What the loader repaired shows in the status pill. A SPICE netlist opens the import of one (roadmap step 9.1).
@@ -1470,6 +1473,11 @@ class App {
 		return focused;
 	}
 
+	// Undo would take back another step now than before (Editor.js): a message whose Undo takes back the last one said what the one before did.
+	static steps_changed() {
+		if (this.#toast_action === this.#take_back) this.close_toast();
+	}
+
 
 	/////////// Helpers
 
@@ -1478,7 +1486,7 @@ class App {
 		example), and opens the circuit that was opened last; or, when there is one in the address (roadmap step 9.4), that one, as a new circuit.
 	*/
 	static async #open_first() {
-		const failure = await Store.start();
+		const failure = await Store.start((id) => this.#look_again(id));
 		if (failure) this.#storage_failed("unavailable", "Browser storage is unavailable here, so circuits last only until this page closes. Use Save to keep a copy.", failure);
 		const { record: linked, problem } = await this.#linked();
 		let records = [];
@@ -1613,6 +1621,8 @@ class App {
 		ExplainView.forget();
 		const read = Circuit.read(record.circuit);
 		this.record = record;
+		this.#written = null;
+		this.#versions = new Set([record.updated]);
 		this.project = read.document;
 		this.#open_circuit();
 		// A block of the circuit before is no type of this one.
@@ -1673,7 +1683,27 @@ class App {
 		Narrator.opened(!this.#shown_once);
 		this.#shown_once = true;
 		record.opened = Date.now();
-		this.#write(false);
+		this.#write();
+	}
+
+	/*
+		Another tab has changed the open circuit: it is here now as that one has stored it, as one undo step, and each tab keeps its own views. lost: whether something was changed here too that could not be stored any more. Undo
+		goes back to that.
+	*/
+	static #take_over(stored, lost) {
+		this.#close_value_editor(false);
+		Editor.leave_sheet();
+		Surfaces.close_transient();
+		const { document: circuit } = Blocks.aside(() => Circuit.read(stored.circuit));
+		const { settings, sweep, lab } = circuit;
+		settings.shown = this.project.settings.shown;
+		Object.assign(this.project, { settings: settings, sweep: sweep, lab: lab });
+		Object.assign(this.record, { name: stored.name, updated: stored.updated });
+		this.#written = null;
+		this.#versions = new Set([stored.updated]);
+		this.#show_name();
+		Editor.put(circuit, this.path);
+		if (lost) this.#toast("Another tab changed this circuit first, so your last change is not in it. Undo goes back to yours.");
 	}
 
 	/*
@@ -1882,18 +1912,40 @@ class App {
 		clearTimeout(this.#save_timer);
 		if (!this.#dirty || !this.record) return Promise.resolve();
 		this.#dirty = false;
-		return this.#write(true);
+		return this.#write();
 	}
 
-	// Writes the record with the present document; changed says whether its updated time moves.
-	static #write(changed) {
-		if (Viewing.on) return Promise.resolve();
-		this.record.circuit = this.#snapshot();
-		if (changed) this.record.updated = Date.now();
-		return Store.put(this.record).then(() => this.#storage_ok(), (error) => {
+	// Writes the open circuit. Its time of change moves only when more than its views is another than it was. One that another tab has changed since is not written over (Store.put): it comes here (#take_over).
+	static async #write() {
+		if (Viewing.on) return;
+		const { record } = this;
+		record.circuit = this.#snapshot();
+		const content = this.#content();
+		const changed = this.#written !== null && content !== this.#written;
+		if (changed) record.updated = Math.max(Date.now(), record.updated + 1);
+		this.#written = content;
+		let other = null;
+		try {
+			other = await Store.put(record, this.#versions);
+		}
+		catch (error) {
 			this.#dirty = true;
 			this.#storage_failed("failed", "Autosave failed: browser storage is full or unavailable. Use Save to keep a copy.", error);
-		});
+			return;
+		}
+		this.#storage_ok();
+		if (other && record === this.record && !this.#versions.has(other.updated)) this.#take_over(other, changed);
+	}
+
+	// The open circuit's record as text without what belongs to a tab: which views it shows, and where they are.
+	static #content() {
+		const { name, circuit } = this.record;
+		return JSON.stringify([name, Object.assign({}, circuit, { view: null, bench_view: null, settings: Object.assign({}, circuit.settings, { shown: null }) })]);
+	}
+
+	// Another tab has stored a circuit changed (id), or had the time to while this one was hidden (null): writing the open one finds out whether it was that. A hidden tab waits until it shows again.
+	static #look_again(id = null) {
+		if (this.record && !document.hidden && (id === null || id === this.record.id)) this.#write();
 	}
 
 	// kind: "unavailable" (memory only, for good) or "failed" (a write or read failed; cleared by the next good write).
@@ -1923,6 +1975,11 @@ class App {
 		Narrator.say(message + (action ? " Shift and F6 goes to its button, " + label + '.' : ''), "toast");
 		if (action && Focus.by_keys()) return;
 		this.#toast_timer = setTimeout(() => this.#end_toast(), action ? 6000 : 3000);
+	}
+
+	// Undo in a message that says what the last undo step did. Once another step is the last one, that message goes (steps_changed).
+	static #take_back() {
+		return Editor.undo();
 	}
 
 	// The message goes, and with it what its button does.
@@ -2300,10 +2357,12 @@ class App {
 		});
 	}
 
-	// An exported file's name: the circuit's, what it holds (scope, logic, sweep) and the date, as circuit_name_scope_2026-12-21.csv.
+	// A file's name: the circuit's, what it holds (scope, logic, sweep; '' for the circuit itself) and the date, as circuit_name_scope_2026-12-21.csv. The date is the one here: toISOString gives Greenwich's, so it gets a time moved by the hours between.
 	static #export_name(what, kind) {
 		const slug = (this.record ? this.record.name : "circuit").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '_').replace(/^_+|_+$/g, '') || "circuit";
-		return slug + '_' + what + '_' + new Date().toISOString().slice(0, 10) + '.' + kind;
+		const now = new Date();
+		const date = new Date(now - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+		return slug + (what === '' ? '' : '_' + what) + '_' + date + '.' + kind;
 	}
 
 	// The scope's data or plot as a file (Scope.js: CSV, PNG or SVG), named after the circuit.
@@ -3340,7 +3399,7 @@ class App {
 			},
 			noted: () => this.changed("notes"),
 			save: () => this.#schedule_save(),
-			undo: () => Editor.undo(),
+			undo: this.#take_back,
 			redo: () => Editor.redo(),
 			reset: () => {
 				this.reset();
@@ -3458,15 +3517,17 @@ class App {
 
 	/*
 		Has the simulation watch the memory that the open view shows, when it is another one than before; or again, which it answers with every word there is: after a load, and after a change by hand
-		while the circuit is paused, when no snapshot would tell of it.
+		while the circuit is paused, when no snapshot would tell of it. One that has another number of words now is another one: what was kept of it has room for as many as it had.
 	*/
 	static #watch_memory(again = false) {
 		const state = this.#memory;
 		const view = this.#computer_view();
-		const lanes = view ? this.#lanes(view.keys()) : [];
-		const text = JSON.stringify(lanes);
+		const keys = view ? view.keys() : [];
+		const lanes = this.#lanes(keys);
+		const words = lanes.length ? Memories.together(this.project, this.project.parts, keys).words : 0;
+		const text = JSON.stringify([lanes, words]);
 		if (text === state.text && !again) return;
-		if (text !== state.text) Object.assign(state, { lanes: lanes, text: text, live: null });
+		if (text !== state.text) Object.assign(state, { lanes: lanes, words: words, text: text, live: null });
 		if (!this.#loaded || (!lanes.length && again)) return;
 		const watched = [];
 		for (const { id, name } of lanes) watched.push({ id: id, name: name });
@@ -3476,7 +3537,7 @@ class App {
 
 	// Nothing runs any more, so nobody tells what is in it.
 	static #forget_memory() {
-		Object.assign(this.#memory, { lanes: [], text: "[]", live: null, waiting: 0 });
+		Object.assign(this.#memory, { lanes: [], words: 0, text: '', live: null, waiting: 0 });
 	}
 
 	// What the simulation tells of the watched memory: with a snapshot, or as the answer to which one it is, which has every word.
@@ -3490,7 +3551,7 @@ class App {
 			return;
 		}
 		if (!state.live && !answer) return;
-		if (!state.live) state.live = new LiveMemory(state.lanes, Memories.together(this.project, this.project.parts, view.keys()).words);
+		if (!state.live) state.live = new LiveMemory(state.lanes, state.words);
 		view.take(state.live.take(memory), state.runs);
 	}
 
@@ -4893,14 +4954,18 @@ class App {
 		elements.format_copy.addEventListener("click", () => this.#copy_format());
 		elements.format_download.addEventListener("click", () => this.#download(new Blob([Spec.skill()], { type: "text/markdown" }), Spec.file_name));
 
-		// A .json dropped on the board opens as a new circuit, one after another.
-		elements.viewport.addEventListener("dragover", (event) => {
-			if (Viewing.on || !event.dataTransfer || !Array.from(event.dataTransfer.types).includes("Files")) return;
+		// A .json dropped anywhere on the page opens as a new circuit, one after another: what the page does not take, the browser opens itself. An open dialog is in front of the circuits, so nothing is dropped then.
+		const brings_files = (event) => !Viewing.on && event.dataTransfer && event.dataTransfer.types.includes("Files");
+		const take_drag = (event) => {
+			if (!brings_files(event)) return;
 			event.preventDefault();
-			event.dataTransfer.dropEffect = "copy";
-		});
-		elements.viewport.addEventListener("drop", async (event) => {
-			if (Viewing.on || !event.dataTransfer || !event.dataTransfer.files.length) return;
+			event.dataTransfer.dropEffect = this.#dialog_open() ? "none" : "copy";
+		};
+		// Safari sends only dragenter for a file that is let go as soon as it is over an element.
+		window.addEventListener("dragenter", take_drag);
+		window.addEventListener("dragover", take_drag);
+		window.addEventListener("drop", async (event) => {
+			if (!brings_files(event)) return;
 			event.preventDefault();
 			for (const file of Array.from(event.dataTransfer.files)) await this.open_file(file);
 		});
@@ -4911,7 +4976,10 @@ class App {
 		window.addEventListener("pagehide", () => this.#save());
 		document.addEventListener("visibilitychange", () => {
 			if (document.visibilityState === "hidden") this.#save();
-			else this.#pace = null;
+			else {
+				this.#pace = null;
+				this.#look_again();
+			}
 		});
 	}
 
@@ -5249,7 +5317,7 @@ class App {
 		element.append(head);
 		for (const field of section.fields) element.append(this.#text_field(field.label, field.text, (value) => this.#set_hole(section, field.end, value)));
 		if (section.color) {
-			const select = this.#make("select", { "aria-label": "Colour of its insulation" }, []);
+			const select = this.#make("select", { "aria-label": "Color of its insulation" }, []);
 			for (const color of Breadboard.jumper_colors) select.append(this.#make("option", { value: color }, [color[0].toUpperCase() + color.slice(1)]));
 			select.value = section.color;
 			select.addEventListener("change", () => {
@@ -5257,7 +5325,7 @@ class App {
 				section.jumper.color = select.value;
 				this.changed("notes");
 			});
-			element.append(this.#field_line(this.#make("label", { class: "field" }, [this.#make("span", {}, ["Colour"]), select]), null));
+			element.append(this.#field_line(this.#make("label", { class: "field" }, [this.#make("span", {}, ["Color"]), select]), null));
 		}
 		if (section.rows.length) element.append(this.#detail_rows(section.rows));
 		for (const line of section.lines) element.append(this.#make("div", { class: "issues" }, [line]));
@@ -5496,7 +5564,7 @@ class App {
 		const cleared = inside ? "the inside of " + inside.block.name : "the board";
 		row("trash", "Clear " + cleared, () => {
 			this.use_sheet(path);
-			if (this.clear()) this.#toast("Cleared " + cleared + '.', "Undo", () => Editor.undo());
+			if (this.clear()) this.#toast("Cleared " + cleared + '.', "Undo", this.#take_back);
 		}).classList.add("danger");
 		rule();
 		const home = this.#make('a', { class: "menu_row", href: "../../index.html" }, []);
@@ -5986,7 +6054,7 @@ class App {
 		if (alike.length && !used) {
 			const remove = this.#button("Delete this block", () => {
 				this.delete_blocks(alike);
-				this.#toast("Deleted the block “" + definition.label + "”.", "Undo", () => Editor.undo());
+				this.#toast("Deleted the block “" + definition.label + "”.", "Undo", this.#take_back);
 				this.#render_picker_tiles();
 			}, "Nothing in the circuit uses it");
 			remove.classList.add("link");

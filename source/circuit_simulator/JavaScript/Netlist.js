@@ -4,7 +4,7 @@
 	write(document, options) compiles the circuit (Circuit.compile) and writes every element of its netlist (Engine.js) as ngspice has it, so that ngspice solves the same
 	equations with the same numbers. It returns { text, notes, vectors, nets, problem }: notes, what is another way there or is left out, each also a comment in the text; vectors, what each probe
 	reads as ngspice writes it, [{ id, label, unit, text }], or { id, label, unit: "logic", bits } for one on logic, the text of each bit, the lowest first; nets, the names of the logic's nets in their
-	order; problem, why there is no netlist, or null. text is null for a probe that an analysis cannot read.
+	order; problem, why there is no netlist, or null. text is null for a probe that nothing in the netlist gives, or that an analysis cannot read.
 	options: { title, setup }: title, the first line; setup, the analysis to write (Analyses.js, a document's sweep), or "op" for the operating point alone, left out: the document's own, or a run in time.
 
 	What each kind of element becomes:
@@ -413,7 +413,7 @@ class Netlist {
 			for (const term of Circuit.probe_terms(this.compiled, probe).terms) {
 				if (term.element === undefined || term.sign === 0) continue;
 				const element = elements[term.element];
-				if (term.quantity === "current" || term.quantity === "power" || element.kind === "rotor") this.#metered.set(element.id, null);
+				this.#metered.set(element.id, null);
 				if (element.kind === "rotor")
 					for (const other of elements)
 						if (other.kind === "winding" && other.rotor === element.id) this.#metered.set(other.id, null);
@@ -484,18 +484,21 @@ class Netlist {
 
 	/*
 		The names of an element's nodes. Where something reads its current, that current goes through a V at 0 V before the element's first node, from outside to
-		inside, so that i() of it is the current into the element, as measure() has it; a transistor's second current, its base's or gate's, the same way. That of a chip transistor's body is what
-		another element, its Body, measures (Bsim4.js), and it is a part of the transistor's power.
+		inside, so that i() of it is the current into the element, as measure() has it; a second current, as a base's, a gate's, a chip's from its supply or one into a cable's far end, the same way
+		(SmallSignal.terminal). That of a chip transistor's body is what another element, its Body, measures (Bsim4.js), and it is a part of the transistor's power, as that of a MOSFET's bulk is
+		where it has a net of its own.
 	*/
 	#pins(element) {
 		const { id, kind, nodes } = element;
 		const names = [];
 		for (const node of nodes) names.push(this.node(node));
 		const body = id + ".B";
-		if (kind === "bsim4" && (this.#metered.has(id) || this.#metered.has(body))) names[3] = this.#ammeter(body, "current", names[3]);
+		const fourth = kind === "bsim4" || (kind === "mosfet" && nodes[3] !== nodes[2]);
+		if (fourth && (this.#metered.has(id) || this.#metered.has(body))) names[3] = this.#ammeter(body, "current", names[3]);
 		if (!this.#metered.has(id)) return names;
 		names[0] = this.#ammeter(id, "current", names[0]);
-		if (kind === "bjt" || kind === "mosfet" || kind === "bsim4") names[1] = this.#ammeter(id, "second", names[1]);
+		const second = SmallSignal.terminal(kind, "second");
+		if (second > 0) names[second] = this.#ammeter(id, "second", names[second]);
 		return names;
 	}
 
@@ -873,28 +876,30 @@ class Netlist {
 
 	// ---- what a probe reads ----
 
-	// The current, the power or the second reading of an element, as an expression of ngspice's.
+	/*
+		The current, the power or the second reading of an element, as an expression of ngspice's: '0' for what takes none. Power is what goes in at each of its ends: from its first node to its second, or,
+		with a second current, from each of the two to its third, and into both ends of a cable.
+	*/
 	#reading(element, quantity) {
-		const meters = this.#metered.get(element.id) || {};
-		const current = meters.current === undefined ? null : meters.current === null ? '0' : "i(" + meters.current + ')';
-		const { kind, nodes } = element;
-		if (kind === "rotor") {
-			if (quantity === "voltage") return "v(" + this.inner(element.id, "angle") + ')';
-			if (quantity === "second") return "v(" + this.inner(element.id, 'u') + ")/" + Netlist.number(element.constant);
+		const { id, kind, nodes } = element;
+		if (kind === "rotor" && quantity !== "power") {
+			if (quantity === "voltage") return "v(" + this.inner(id, "angle") + ')';
+			if (quantity === "second") return "v(" + this.inner(id, 'u') + ")/" + Netlist.number(element.constant);
 			const pieces = [];
 			for (const other of this.compiled.netlist.elements)
-				if (other.kind === "winding" && other.rotor === element.id) pieces.push(this.#share(other) + "i(" + this.name('V', other.id, 'i') + ')');
+				if (other.kind === "winding" && other.rotor === id) pieces.push(this.#share(other) + "i(" + this.name('V', other.id, 'i') + ')');
 			return '(' + pieces.join(" + ") + ")*" + Netlist.number(element.constant);
 		}
-		const voltage = this.between(this.node(nodes[0]), this.node(nodes[1]));
-		if (quantity === "voltage") return voltage;
+		if (quantity === "power" ? Topology.apart.includes(kind) : SmallSignal.terminal(kind, quantity) < 0) return '0';
+		const meters = this.#metered.get(id);
+		const current = meters.current === null ? '0' : "i(" + meters.current + ')';
 		if (quantity === "current") return current;
-		if (quantity === "second") return meters.second ? "i(" + meters.second + ')' : null;
-		if (kind === "body") return '0';
-		const from_source = (place) => this.between(this.node(nodes[place]), this.node(nodes[2]));
-		const body = kind === "bsim4" ? " + " + from_source(3) + "*i(" + this.#metered.get(element.id + ".B").current + ')' : '';
-		if (kind === "bjt" || kind === "mosfet" || kind === "bsim4") return '(' + from_source(0) + '*' + current + " + " + from_source(1) + "*i(" + meters.second + ')' + body + ')';
-		return voltage + '*' + current;
+		if (quantity === "second") return "i(" + meters.second + ')';
+		const into = (from, to, meter) => this.between(this.node(nodes[from]), this.node(nodes[to])) + '*' + meter;
+		if (!meters.second) return into(0, 1, current);
+		if (kind === "line") return '(' + into(0, 1, current) + " + " + into(2, 3, "i(" + meters.second + ')') + ')';
+		const body = this.#metered.get(id + ".B");
+		return '(' + into(0, 2, current) + " + " + into(1, 2, "i(" + meters.second + ')') + (body ? " + " + into(3, 2, "i(" + body.current + ')') : '') + ')';
 	}
 
 	#find_vectors() {
@@ -910,10 +915,15 @@ class Netlist {
 				continue;
 			}
 			if (!terms.length) continue;
+			if (probe.kind === "asked_angle") {
+				this.note(label + " is left out: it is worked out from the currents of the windings, step by step, and nothing in the netlist does that.");
+				this.#vectors.push({ id: probe.id, label: label, unit: unit, text: null });
+				continue;
+			}
 			let text = '';
 			for (const term of terms) {
 				const piece = term.node === undefined ? this.#reading(elements[term.element], term.quantity) : term.node === 0 ? '0' : "v(" + this.node(term.node) + ')';
-				if (piece === null || piece === '0' || term.sign === 0) continue;
+				if (piece === '0') continue;
 				const size = Math.abs(term.sign);
 				text += (term.sign < 0 ? '-' : text ? '+' : '') + (size === 1 ? '' : Netlist.number(size) + '*') + piece;
 			}
@@ -963,8 +973,8 @@ class Netlist {
 		}
 		this.#run({ from: settle, to: settle + periods / frequency, steps: periods * steps });
 		const texts = [];
-		for (const { text, bits } of this.#vectors)
-			if (!bits && text !== '0') texts.push(text);
+		for (const { text } of this.#vectors)
+			if (text && text !== '0') texts.push(text);
 		if (!texts.length) return null;
 		this.#commands.before.push("set nfreqs=" + (harmonics + 1), "set fourgridsize=" + steps);
 		this.#commands.after.push(["fourier", Netlist.number(frequency), ...texts].join(' '));
@@ -1013,12 +1023,14 @@ class Netlist {
 		const range = [Netlist.#spreads[scale], points, Netlist.number(from), Netlist.number(to)];
 		const { elements } = this.compiled.netlist;
 		const linear = [];
-		for (const vector of this.#vectors)
-			if (!vector.bits && vector.text !== '0' && SmallSignal.linear(elements, vector.terms)) linear.push(vector);
-			else if (!vector.bits) {
+		for (const vector of this.#vectors) {
+			if (!vector.text) continue;
+			if (vector.text !== '0' && SmallSignal.linear(elements, vector.terms)) linear.push(vector);
+			else {
 				vector.text = null;
 				this.note(vector.label + " is left out: only voltages, currents and speeds follow a small signal.");
 			}
+		}
 		if (analysis === "noise") return this.#noise(linear, range, refer);
 		const [sizes, phases] = [[], []];
 		for (const { text } of linear) {
@@ -1093,7 +1105,7 @@ class Netlist {
 			shown.get(key).push(name);
 		};
 		for (const { unit, text, bits } of this.#vectors) {
-			if (text !== undefined && text !== '0') add(unit, text);
+			if (text && text !== '0') add(unit, text);
 			for (const bit of bits || []) add(bit.includes('(') ? "volt" : "digital", bit);
 		}
 		if (!shown.size)

@@ -544,7 +544,7 @@ class MemoryView {
 		}
 		this.#leave();
 		this.#page.write(keys, read, this.#addresses());
-		this.#page.toast((read.form === "hex" ? "Took the Intel HEX file “" : "Took “") + file.name + "” into " + this.#name(keys) + '.', "Undo", () => this.#page.undo());
+		this.#page.toast((read.form === "hex" ? "Took the Intel HEX file “" : "Took “") + file.name + "” into " + this.#name(keys) + '.', "Undo", this.#page.undo);
 	}
 
 	static #export(form) {
@@ -572,7 +572,7 @@ class MemoryView {
 	static #clear() {
 		this.#leave();
 		this.#page.write(this.#keys, { values: new Uint32Array(this.#shape.words), known: new Uint8Array(this.#shape.words) }, this.#addresses());
-		this.#page.toast("Cleared " + this.#name(this.#keys) + '.', "Undo", () => this.#page.undo());
+		this.#page.toast("Cleared " + this.#name(this.#keys) + '.', "Undo", this.#page.undo);
 	}
 
 	// ---- what there is to say ----

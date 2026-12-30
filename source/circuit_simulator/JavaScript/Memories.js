@@ -175,7 +175,7 @@ class Memories {
 	/*
 		What a memory holds when the power comes on, by a key from the top circuit: { values, known, given, by }. given: 1 for each word that something gives it. by: who gives it, the outermost
 		one that does: { path, part, key, low }, the sheet that the instance is on, the instance, the key in its contents and the memory's lowest bit there; or null for none, and then for a memory made up of
-		others inside, what they have together.
+		others inside, what they have together. Where one of those is gone, what is given to the whole says nothing about the others.
 	*/
 	static held(project, key) {
 		const { path, name } = this.split(key);
@@ -476,11 +476,12 @@ class Memories {
 			const { path, part, block } = trail[step];
 			for (const { key, low } of names.slice())
 				for (const [whole, keys] of Object.entries(step < trail.length - 1 && block.memories || {})) {
+					// Once one of them is gone nobody knows which bits the others have.
+					if (!this.together(project, block.parts, keys)) continue;
 					let below = 0;
 					for (let lane = keys.length - 1; lane >= 0; lane--) {
 						if (keys[lane] === key) names.push({ key: whole, low: low + below });
-						const shape = this.shape(project, block.parts, keys[lane]);
-						below += shape ? shape.width : 0;
+						below += this.shape(project, block.parts, keys[lane]).width;
 					}
 				}
 			for (const { key, low } of names)

@@ -7,7 +7,7 @@
 	read, and for a net label or a power symbol the name: placing_name).
 	With select: drag a part to move it (its wires stay attached, Wiring.js), drag from a terminal to draw a wire, drag
 	a wire to move its segment sideways, tap a switch to flip it, hold a push button to press it, drag on empty board
-	to select an area. The arrow keys move the selection the same way, one grid square at a time. A tap on a probe
+	to select an area. The arrow keys move the selection the same way, one grid square at a time, held down in one undo step. A tap on a probe
 	selects it, also on a terminal (roadmap step 3.1), where a drag still draws a wire. A tap on a part's end is a tap on the part:
 	only a drag tells a wire from it, so a part whose ends are a fingertip apart can be tapped anywhere (Board.pressed_at, end_at).
 	Keys (roadmap step 9.7; Keys.js says what each means on any keyboard). Every tool but place and pan has a cursor on the board,
@@ -75,7 +75,7 @@
 	has closed any open menu or the parts. busy() tells App when a drag or a gesture is in progress, so it waits to
 	bring a selection into view and hides the action bar until it ends.
 
-	Every edit goes through remember() first, so undo restores the circuit exactly, on the board and on the breadboard, and a block that the edit is in
+	Every edit goes through remember() first (an arrow key's through remember_held), so undo restores the circuit exactly, on the board and on the breadboard, and a block that the edit is in
 	is that instance's alone from then on (Blocks.own): no other changes, though it was the same up to then. Flipping a
 	switch is operating the circuit, not editing it, so it is not an undo step. Nor is running it: Space runs or pauses, N runs one
 	clock, and Shift + N as many as the settings say (roadmap step 7.2, App.run_clocks); U runs on to the next step of the microcode and I to the next instruction (step 7.5, App.step_to).
@@ -160,6 +160,8 @@ class Editor {
 	// How far from a wiper's handle a press still takes it, in screen pixels.
 	static #wiper_reach = { mouse: 8, pen: 10, touch: 16 };
 	static #history_limit = 200;
+	// The step that an arrow key made last, which goes on while the key is held down (remember_held).
+	static #held_step = null;
 	// The lists of the circuit that undo restores; and those of a sheet, which a removal takes things off.
 	static #restored = ["parts", "wires", "probes", "notes", "boards", "jumpers", "blocks", "computer", "script"];
 	static #lists = ["parts", "wires", "probes", "notes", "boards", "jumpers"];
@@ -415,6 +417,13 @@ class Editor {
 		return path !== null && Blocks.own(App.project, path);
 	}
 
+	// As remember, for a move by an arrow key, which is one undo step as long as the key is held down, as a drag is: again, whether the key repeats itself.
+	static remember_held(again) {
+		if (again && this.#undo.length && this.#undo[this.#undo.length - 1] === this.#held_step) return;
+		this.remember();
+		this.#held_step = this.#undo[this.#undo.length - 1];
+	}
+
 	// Drops the last snapshot: what it was taken for has changed nothing.
 	static forget() {
 		this.#undo.pop();
@@ -438,6 +447,7 @@ class Editor {
 			if (step) {
 				this.#redo.push(this.#snapshot(step.path));
 				this.#restore(step);
+				App.steps_changed();
 				return true;
 			}
 			Narrator.say("Nothing to undo.");
@@ -455,16 +465,17 @@ class Editor {
 		this.#call_off();
 		this.#undo.push(this.#snapshot(step.path));
 		this.#restore(step);
+		App.steps_changed();
 		return true;
 	}
 
-	// Puts another circuit in place of the open one, as one undo step (roadmap step 9.5): all that undo restores (#restored). Its settings and what its views show stay.
-	static put(document) {
+	// Puts another circuit in place of the open one, as one undo step (roadmap step 9.5): all that undo restores (#restored). Its settings and what its views show stay. path: the sheet to come into view with it.
+	static put(document, path = '') {
 		this.#call_off();
 		this.remember(null);
 		// A lab may have given an instance values of its own.
 		Blocks.aside(() => Blocks.settle(document));
-		this.#restore({ path: '', text: JSON.stringify(document) });
+		this.#restore({ path: path, text: JSON.stringify(document) }, true);
 	}
 
 	static can_undo() {
@@ -1300,14 +1311,14 @@ class Editor {
 		App.changed(notes_only ? "notes" : "edit");
 	}
 
-	// The arrow keys move the selection by grid squares, its wires following as in a drag, or the leg of a wire that Enter picked. One undo step each.
-	static #nudge(delta) {
+	// The arrow keys move the selection by grid squares, its wires following as in a drag, or the leg of a wire that Enter picked. One undo step each, however long it is held down (again: it repeats itself).
+	static #nudge(delta, again) {
 		if (this.refused(this.selection)) return;
 		if (this.#leg !== null) {
-			this.#nudge_leg(delta);
+			this.#nudge_leg(delta, again);
 			return;
 		}
-		this.remember();
+		this.remember_held(again);
 		const plan = Wiring.plan_move(App.document, this.selection);
 		Wiring.apply_move(App.document, plan, delta);
 		// The cursor goes along, for when nothing is selected any more.
@@ -1316,7 +1327,7 @@ class Editor {
 	}
 
 	// Moves one leg of the selected wire sideways, as a drag of it does, and keeps it picked.
-	static #nudge_leg(delta) {
+	static #nudge_leg(delta, again) {
 		const circuit = App.document;
 		const wire = this.#picked_wire();
 		const [a, b] = [wire.points[this.#leg], wire.points[this.#leg + 1]];
@@ -1327,7 +1338,7 @@ class Editor {
 			return;
 		}
 		const middle = [(a[0] + b[0]) / 2 + (upright ? delta[0] : 0), (a[1] + b[1]) / 2 + (level ? delta[1] : 0)];
-		this.remember();
+		this.remember_held(again);
 		const plan = Wiring.plan_segment(circuit, wire, this.#leg);
 		Wiring.apply_segment(circuit, plan, delta);
 		this.#finish_edit(plan);
@@ -2093,8 +2104,8 @@ class Editor {
 		return [clamp(grid[0], a[0], b[0]), clamp(grid[1], a[1], b[1])];
 	}
 
-	// The circuit as a snapshot took it, on the sheet it was taken for; only notes or parts' series changing leaves the circuit running (App.changed("notes")).
-	static #restore(snapshot) {
+	// The circuit as a snapshot took it, on the sheet it was taken for; only notes or parts' series changing leaves the circuit running (App.changed("notes")). whole: another circuit, which may have come with other settings.
+	static #restore(snapshot, whole = false) {
 		const data = JSON.parse(snapshot.text);
 		const { project } = App;
 		// The circuit as the simulation sees it, as text: the parts without their series (roadmap step 2.5), all else but the notes.
@@ -2108,7 +2119,7 @@ class Editor {
 			for (const block of board.blocks) blocks.push([block.id, block.name, sheet(block), block.behavior, block.level, block.timing, block.memories]);
 			return JSON.stringify([sheet(board), board.probes, board.boards, board.jumpers, blocks]);
 		};
-		const same = simulated(project) === simulated(data);
+		const same = !whole && simulated(project) === simulated(data);
 		// Where the board is belongs to no edit, and is known from the circuit itself where the sheet in use is gone with this one (App.restored).
 		Views.land(true);
 		Views.store();
@@ -2139,6 +2150,7 @@ class Editor {
 		this.#undo.push(snapshot);
 		if (this.#undo.length > this.#history_limit) this.#undo.shift();
 		this.#redo = [];
+		App.steps_changed();
 	}
 
 	// Of these ids, those of things that can be edited: not a strip's (see the header).
@@ -2299,9 +2311,9 @@ class Editor {
 			if (on_bench && this.tool !== "pan") App.use_sheet('');
 			if (this.tool === "pan") App.pan_view(arrow, event.shiftKey);
 			else if (Viewing.on) this.turn_or_pan(on_bench ? Builder.stop() : this.#stop, arrow, event.shiftKey);
-			else if (on_bench) Builder.key_move(delta);
+			else if (on_bench) Builder.key_move(delta, event.repeat);
 			else if (this.tool === "place") this.#move_key_ghost(delta);
-			else if (this.tool === "select" && this.selection.size && !this.#area_from && !this.#adding) this.#nudge(delta);
+			else if (this.tool === "select" && this.selection.size && !this.#area_from && !this.#adding) this.#nudge(delta, event.repeat);
 			else this.#move_key_cursor(delta);
 			return;
 		}

@@ -84,9 +84,18 @@ class SmallSignal {
 		for (const term of terms) {
 			if (term.node !== undefined || term.sign === 0) continue;
 			const { kind } = elements[term.element];
-			if (kind === "rotor" ? term.quantity !== "second" : this.#terminal(kind, term.quantity) < 0) return false;
+			if (kind === "rotor" ? term.quantity !== "second" : this.terminal(kind, term.quantity) < 0) return false;
 		}
 		return true;
+	}
+
+	// The terminal into which a measured quantity of an element is the current, or -1 for one that is no current. Of a Body (Bsim4.js) it is one of its transistor's.
+	static terminal(kind, quantity) {
+		if (kind === "body") return quantity === "current" ? 3 : -1;
+		if (Topology.apart.includes(kind)) return -1;
+		if (quantity === "current") return 0;
+		if (quantity === "second" && kind === "line") return 2;
+		return quantity === "second" && this.#seconds.includes(kind) ? 1 : -1;
 	}
 
 	static run(plan) {
@@ -135,15 +144,6 @@ class SmallSignal {
 		}
 		answer.frequencies = merged;
 		answer.responses = joined;
-	}
-
-	// The terminal into which a measured quantity of an element is the current, or -1 for one that is no current. Of a Body (Bsim4.js) it is one of its transistor's.
-	static #terminal(kind, quantity) {
-		if (kind === "body") return quantity === "current" ? 3 : -1;
-		if (Topology.apart.includes(kind)) return -1;
-		if (quantity === "current") return 0;
-		if (quantity === "second" && kind === "line") return 2;
-		return quantity === "second" && this.#seconds.includes(kind) ? 1 : -1;
 	}
 
 
@@ -315,7 +315,7 @@ class SmallSignal {
 					continue;
 				}
 				const element = own.kind === "body" ? ids.get(own.of) : own;
-				const terminal = SmallSignal.#terminal(own.kind, term.quantity);
+				const terminal = SmallSignal.terminal(own.kind, term.quantity);
 				if (terminal === 0 && Engine.has_branch(element)) {
 					found.push({ branch: element.id, sign: term.sign });
 					continue;

@@ -14,6 +14,8 @@
 	device convergence test, ngspice-47 dioconv.c), and no supply moved its mode (roadmap step 3.2: a bench supply's
 	constant voltage and constant current, solved as an active set, Devices.js). Linear devices satisfy their
 	equations exactly. A supply whose mode leaves the matrix singular takes another mode, and the solve goes on.
+	With logic an iteration may have to stop on its way, where what its equations say no longer holds (Coupling.stride, Bridges.js): then all unknowns
+	go only that part of it, and at least one more iteration follows.
 	In a step of femtoseconds (3) can ask for more than the numbers hold: 5 V on 60 pF is 0.3 nC, whose last digit over 10 fs
 	is 3 pA, more than ABSTOL. So where only currents still move or do not match, and every ITL4 iterations, the solve looks at
 	the equations themselves, and is done too where each is off by no more than 1e-14 of its own terms (#exact), which no
@@ -1416,6 +1418,8 @@ class Engine {
 		// How often it did not end although it moved little, as the currents did not add up.
 		let doubts = 0;
 		this.#partly = this.#in_part;
+		// What is at rest stays where it is.
+		if (this.#in_part) this.#next.set(this.solution);
 		let relaxed = 0;
 		// The most unknowns that moved in an iteration of the present stretch of ITL2, the least that this was in a stretch before it, how many stretches ago, and how many unknowns a change has reached since the first stretch.
 		let most = 0;
@@ -1483,8 +1487,12 @@ class Engine {
 			}
 			if (singular !== null) return { ok: false, singular: iteration === 0, unknown: singular };
 			if (this.notes !== null) this.notes.solved(this, this.#next);
+			// With logic it may have to stop on its way there (Coupling.stride).
+			const part = this.coupling === null ? 1 : this.coupling.stride(this, this.#next);
+			if (part < 1)
+				for (const [row, after] of this.#next.entries()) this.#next[row] = this.solution[row] + part * (after - this.solution[row]);
 			// Found from voltages that a device limited, it is not yet the circuit's solution, however little it moved: of a current under ABSTOL nothing else would tell.
-			const moved = this.matrix.held || (this.limited && this.matrix.faint) ? 2 : this.#moved();
+			const moved = part < 1 || this.matrix.held || (this.limited && this.matrix.faint) ? 2 : this.#moved();
 			moved_little = moved === 0;
 			still = moved < 2;
 			// Whether it may be rounding that moves a voltage by more than the tolerances allow. Asked once in ITL4 iterations, just before the look at the equations, as it takes a solve more.

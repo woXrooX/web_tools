@@ -39,9 +39,9 @@ function set(document, id, values) {
 }
 
 /*
-	The examples, by id; what is not given is the example's own. change(document) is what is done to it first; to and steps, how long it runs in time and in how many steps at least; reltol, on both
-	sides; late, how far apart in time two curves may be, in seconds, a twentieth of a step of the run where it is left out; logic, that the nets of its logic are compared, and by how many seconds
-	an edge may be another there.
+	The examples, by id; what is not given is the example's own. change(document) is what is done to it first; probes, what is read beside the example's own probes, each a kind, a part and, for a
+	current, which end; to and steps, how long it runs in time and in how many steps at least; reltol, on both sides; late, how far apart in time two curves may be, in seconds, a twentieth of a step
+	of the run where it is left out; logic, that the nets of its logic are compared, and by how many seconds an edge may be another there.
 */
 const circuits = [
 	{ id: "scope" },
@@ -50,7 +50,7 @@ const circuits = [
 	{ id: "sources" },
 	// The charge that a rectifier has to give back as it turns off: at 1e-4 the two are 0.3 % apart there, at 1e-6 0.01 %.
 	{ id: "diodes", reltol: 1e-5 },
-	{ id: "transistors" },
+	{ id: "transistors", probes: [["current", "Q2", 1], ["power", "Q1"]] },
 	{ id: "cmos" },
 	// SKY130's transistors, whose models the netlist has with it: ngspice needs no kit for them. A ring has no input that keeps its time, so a picosecond that one side's steps cost it stays.
 	{ id: "chip_inverter", reltol: 1e-5 },
@@ -62,8 +62,8 @@ const circuits = [
 	{ id: "crystal" },
 	{ id: "converter", late: 2e-9 },
 	// ngspice sets no time points where a line's edge comes back, so it gets steps of 10 ps.
-	{ id: "reflections", to: 3e-7, steps: 30000 },
-	{ id: "monostable" },
+	{ id: "reflections", to: 3e-7, steps: 30000, probes: [["current", "TL3", 3], ["power", "TL3"]] },
+	{ id: "monostable", probes: [["power", "U1"]] },
 	// ngspice switches a timer's latch up to a step early or late, at every edge anew, and a netlist with one says so: ten times the steps, and as late as one of those.
 	{ id: "astable", steps: 10000, late: 1e-6 },
 	{ id: "flasher", steps: 10000, late: 1e-3 },
@@ -71,12 +71,12 @@ const circuits = [
 	// A battery with a ripple on it: 9 V ± 1 V at 1 kHz.
 	{ id: "regulator", change: (document) => replace(document, "BT1", "sine_voltage", { amplitude: 1, frequency: 1000, offset: 9, phase: 0 }) },
 	{ id: "relay", to: 0.03 },
-	{ id: "motor", change: (document) => close_at(document, "S1", 6, 0.002) },
+	{ id: "motor", change: (document) => close_at(document, "S1", 6, 0.002), probes: [["torque", "M1"], ["power", "M1"]] },
 	{ id: "h_bridge", change: (document) => { close_at(document, "S1", 6, 0.002); close_at(document, "S4", 6, 0.002); } },
-	{ id: "motor_speed" },
+	{ id: "motor_speed", probes: [["power", "U1"]] },
 	// Its 74LS86 is some nanoseconds slower where its other input is 1, and ngspice has the longer time for both. S2 holds the counter at 0; here it lets go after 2 ms, and the motor makes its steps.
-	{ id: "stepper", logic: 1e-8, change: (document) => { set(document, "S1", { closed: false }); replace(document, "S2", "pulse_voltage", { low: 0, high: 5, period: 1000, width: 900, rise: 1e-9, fall: 1e-9, delay: 0.002 }); } },
-	{ id: "mixed_signal", logic: 1e-9 },
+	{ id: "stepper", logic: 1e-8, change: (document) => { set(document, "S1", { closed: false }); replace(document, "S2", "pulse_voltage", { low: 0, high: 5, period: 1000, width: 900, rise: 1e-9, fall: 1e-9, delay: 0.002 }); }, probes: [["power", "M1"]] },
+	{ id: "mixed_signal", logic: 1e-9, probes: [["power", "U2"], ["power", "U3"]] },
 	{ id: "counter", logic: 1e-9 },
 	{ id: "glitches", logic: 1e-9 },
 	{ id: "contention", logic: 1e-9 },
@@ -282,6 +282,7 @@ function prepare(lookup, entry) {
 	const [circuit, netlist, runs] = [lookup("Circuit"), lookup("Netlist"), lookup("Runs")];
 	const document = circuit.example(entry.id);
 	if (entry.change) entry.change(document);
+	for (const [kind, part, terminal] of entry.probes || []) document.probes.push(Object.assign({ id: 'P' + (document.probes.length + 1), kind: kind, part: part }, terminal ? { terminal: terminal } : {}));
 	document.settings.options.reltol = entry.reltol || 1e-4;
 	const compiled = circuit.compile(document);
 	const setup = document.sweep || runs.initial(document, compiled);
@@ -997,6 +998,7 @@ function tests(lookup) {
 				told("counter", "What is unknown (X) in the logic here can be a 0 or a 1 in ngspice");
 				told("eeprom", "of 2048 words, is only read");
 				told("tolerances", "what it is repeated for is left out");
+				told("stepper", "P1 · M1 angle asked for is left out");
 				// What .dc has no way to step, and what it has no way to step like that.
 				told("sweep", "ngspice", (document) => {
 					document.sweep.inner.scale = "decade";
@@ -1082,6 +1084,83 @@ run
 				for (const [text, name] of [['', "a.cir"], ['', "A.LIB"], [".subckt A 1\n", "x.txt"], [" .MODEL x D", ''], ["{}", "a.json"], ["hello", "a.txt"]]) names.push(subcircuits.recognized(text, name));
 				checks.push(same("Known by its name or by what it says", names.join(' '), "true true true true false false"));
 				checks.push(says("A whole circuit without pins", subcircuits.values(file, found.offers[1], []).problem, "Say which nets are its pins."), says("A pin that is no net", subcircuits.values(file, found.offers[1], ["NOWHERE"]).problem, "NOWHERE"));
+				// What is wrong with a whole circuit is said before anything of its pins, with the line that has it, wherever its .subckt goes.
+				for (const [label, text, words] of [
+					["A first line that is a part", "V1 IN 0 5\nR1 IN OUT 1k\nR2 OUT 0 1k\n.end", `The first line of a circuit is its title in SPICE, so "V1 IN 0 5" would be no part of it.`],
+					["A line that cannot be read, behind a title", "a title\nV1 IN 0 5\nR1 IN 0\n.end", "Line 3: R1 needs two nodes and a value."],
+					["Behind a comment", "* mine\nV1 IN 0 5\nR1 IN 0\n.end", "Line 3: R1 needs two nodes and a value."],
+					["Behind an empty line", "\nV1 IN 0 5\nR1 IN 0\n.end", "Line 3: R1 needs two nodes and a value."],
+					["Behind a line with a dot", ".param R=1k\nV1 IN 0 5\nR1 IN 0\n.end", "Line 3: R1 needs two nodes and a value."]
+				]) {
+					const circuit = subcircuits.offers(text).offers[0];
+					checks.push(says(label, subcircuits.values(text, circuit, ["IN", "OUT"]).problem, words), says(label + ", without pins", subcircuits.values(text, circuit, []).problem, words));
+				}
+				checks.push(same("A title before models alone", list(subcircuits.offers("My models\n.model DX D(IS=1n)\n.end")), "model DX, the model of a diode"), same("Before subcircuits alone", list(subcircuits.offers("D models of a maker\n.subckt A 1 2\nR1 1 2 1k\n.ends")), "subcircuit A, 2 pins"));
+				return checks;
+			}
+		},
+		{
+			id: "netlists_big", group: "Netlists", title: "A big file is read in the time that its length takes",
+			about: "20,000 models, and a circuit of 20,000 parts. Reading either took the square of that, minutes for each of these; the limit is far from what it takes, so that a slow machine passes too.",
+			run: () => {
+				const checks = [];
+				const models = ["* a big file"];
+				const parts = ["a big circuit"];
+				for (let index = 0; index < 20000; index++) {
+					models.push(".model m" + index + " D(IS=1e-14)");
+					parts.push('R' + index + " n" + index + " n" + (index + 1) + " 1k");
+				}
+				for (const [label, lines, count] of [["Models", models, 20000], ["Parts", parts, 1]]) {
+					const started = performance.now();
+					const found = subcircuits.offers(lines.join('\n') + "\n.end\n");
+					const seconds = (performance.now() - started) / 1000;
+					checks.push(same(label + ": what is offered", found.offers.length + ' ' + found.problem, count + " null"), { label: label + ": how long it takes", value: seconds, limit: 8, unit: "second", passed: seconds <= 8 });
+				}
+				return checks;
+			}
+		},
+		{
+			id: "netlists_sources", group: "Netlists", title: "A source's values in brackets, and what a note says of it",
+			about: "A waveform's values stand in one pair of brackets, in none, or in one for each point, as PSpice's manual has PWL, with and without spaces and over several lines: the same waveform. A time with a plus counts from the one before, as in LTspice, and a note says so. The numbers in a note are rounded.",
+			run: () => {
+				const checks = [];
+				const source = (words) => {
+					const values = { netlist: ".subckt A IN GND\nV1 IN GND " + words + "\n.ends", subcircuit: '', parameters: '' };
+					const read = subcircuits.read(values);
+					if (read.problem) return { wave: read.problem, notes: '' };
+					const [{ waveform }] = lookup("Spice").flatten(read.library, 'A', { id: 'X', nodes: ['1', '2'] }).elements;
+					return { wave: JSON.stringify(waveform), notes: read.notes.join(' ') };
+				};
+				const straight = JSON.stringify({ shape: "straight", times: [0, 1e-3, 2e-3], values: [0, 5, 4] });
+				for (const words of ["PWL(0 0 1m 5 2m 4)", "PWL 0 0 1m 5 2m 4", "PWL (0,0) (1m,5) (2m,4)", "PWL(0,0)(1m,5)(2m,4)", "PWL((0,0) (1m,5) (2m,4))", "PWL\n+ (0 0)\n+ (1m 5) (2m {2*(1+1)})"]) checks.push(same(words.replace(/\n/g, ' '), source(words).wave, straight));
+				for (const words of ["PWL(0 0 +1m 5 +1m 4)", "PWL (0,0) (1m,5) (+1m,4)", "PWL(0 0 +{1m} 5\n++1m 4)"]) checks.push(same(words.replace(/\n/g, ' '), source(words).wave, straight), says(words.replace(/\n/g, ' ') + ", its note", source(words).notes, "counts from the one before it, as LTspice has it. ngspice counts it from 0 s."));
+				checks.push(same("Only its first time has a plus, which is the same in both", JSON.stringify(source("PWL(+1m 5 2m 4)")), JSON.stringify(source("PWL(1m 5 2m 4)"))));
+				checks.push(says("One number in a pair of brackets", source("PWL (0,0) (1m)").wave, "V1's PWL needs pairs of a time and a value."));
+				checks.push(same("SIN with and without a space", source("SIN (0 1 1k)").wave, source("SIN(0 1 1k)").wave));
+				checks.push(says("A pulse without a rise and a fall time", source("PULSE(0 5 0 0 0 1u 2u)").notes, "Here it is 1 ns."));
+				checks.push(says("A DC value beside a waveform", source("1 SIN({0.1+0.2} 1 1k)").notes, "what its waveform is at 0 s, 300 mV, as a run does, not its DC value, 1 V."));
+				return checks;
+			}
+		},
+		{
+			id: "netlists_probes", group: "Netlists", title: "What a probe reads, as ngspice writes it",
+			about: "A current has a meter of its own, also where nothing else of its part is read: a base's, and one into a cable's far end. Power is what goes in at every end, a MOSFET's bulk with a net of its own among them. A circuit of logic alone has a netlist too, and its blocks take no power.",
+			run: () => {
+				const checks = [];
+				const read = (label, document, fields, wanted) => {
+					document.probes = [Object.assign({ id: "P1" }, fields)];
+					const { text, vectors: [vector] } = netlist.write(document, {});
+					checks.push(same(label, vector.text, wanted));
+					for (const [name] of wanted.matchAll(/V\.[\w.]+/g))
+						if (!text.includes('\n' + name + ' ')) checks.push(check(label + ": " + name, false, "not in the text", "a line of its own"));
+				};
+				read("The base of a transistor", circuit.example("transistors"), { kind: "current", part: "Q2", terminal: 1 }, "i(V.Q2.i2)");
+				read("The far end of a cable", circuit.example("reflections"), { kind: "current", part: "TL3", terminal: 3 }, "i(V.TL3.i2)");
+				read("The power of a cable, its shield on ground", circuit.example("reflections"), { kind: "power", part: "TL3" }, "(v(n6)*i(V.TL3.i)+v(n7)*i(V.TL3.i2))");
+				read("A buffer's, its supply's with it", circuit.example("mixed_signal"), { kind: "power", part: "U2" }, "(v(n5)*i(V.U2.Y.i)+v(VCC)*i(V.U2.Y.i2))");
+				const lifted = joined([["spice_netlist", { netlist: ".subckt LIFTED D G S B\nM1 D G S B NX\n.model NX NMOS(VTO=1)\n.ends" }, ['D', 'G', 'S', "ground"]], ["dc_voltage", { voltage: 5 }, ['D', "ground"]], ["dc_voltage", { voltage: 3 }, ['G', "ground"]], ["resistor", {}, ['S', "ground"]]]);
+				read("A MOSFET's whose bulk is on ground and its source is not", lifted, { kind: "power", part: "X1" }, "v(S,n4)*i(V.X1.M1.S)+(-v(n5))*i(V.X1.M1.B.i)+(v(D,n4)*i(V.X1.M1.i)+v(G,n4)*i(V.X1.M1.i2)+v(n5,n4)*i(V.X1.M1.B.i))");
+				read("A block's in a circuit of logic alone", circuit.example("adders"), { kind: "power", part: "X1" }, '0');
 				return checks;
 			}
 		},

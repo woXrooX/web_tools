@@ -34,6 +34,10 @@
 	A supply that is too low, or off. No datasheet says what a pin does then, but one thing is sure: a chip is no battery, and nothing comes out of it that has not gone in. Its outputs are unknown, and the voltage of an X goes down with
 	the supply. The current out of an input was measured at a good supply, so here it comes through a conductance from there, the least one that lets all of it through at the least supply that the chip is made for (way_out): from that supply on
 	the curve alone counts, below it less comes through, and none from a supply that is below the pin.
+	A chip's own load can pull its supply down to the least that it is made for. If its outputs were unknown from there on, the circuit would have no solution: with a value the chip takes the supply out of its range, and unknown, with
+	another current, it lets it back in. So from that voltage down each current of an output is limited to a part of what it is in a short circuit, a part that goes straight from all to nothing within Logic.fading of that
+	voltage. Down to there the chip works on, and its supply stays where that lets as much flow as there is. Further down its outputs are unknown.
+	A supply above the most that the chip is made for has the same difficulty. There an output goes on as it was, with all of its current, but nobody can count on it: whoever reads it reads X, as from an unknown one (doubted).
 
 	Not modeled: the output transistors' saturation far beyond the rated current (a shorted output's current is an upper
 	bound, and is flagged long before), the protection diodes, and the chip's own supply current (its C_PD).
@@ -522,6 +526,8 @@ class LogicOutput {
 	static #reference = 1e-10;
 	// How far a load may take the net of an unknown output from where that puts it, as a part of the supply of an input there: further off, something stronger sets it.
 	static #loaded = 0.1;
+	// How far past an end of the stretch in which its currents are limited an iteration goes, as a part of that voltage: more than rounding takes away.
+	static #past = 1e-9;
 
 
 	/////////////////////////// Object
@@ -564,6 +570,12 @@ class LogicOutput {
 	#solved = null;
 	// A network's: how far its pin was below the voltage behind its resistance where the last iteration of this solve looked at it (#switched).
 	#across = 0;
+	// The voltages of its supply between which its currents are limited, from, where nothing is left of them, and to, and the most that it is made for (see the header); null for one that works at any.
+	#limits = null;
+	// Which of its two currents was at its limit where the last iteration of this solve looked at it: 1 the one from the supply, -1 the one to ground, 0 none (#look).
+	#held = 0;
+	// Whether its supply is too high, so that nobody can count on its value.
+	#doubted = false;
 
 
 	/////////// APIs
@@ -587,16 +599,34 @@ class LogicOutput {
 	// A solve starts from the present solution.
 	sync() {
 		this.#across = 0;
+		this.#held = 0;
+	}
+
+	// How much of its way to the next solution an iteration goes: until its supply is just past the first end of the stretch in which its currents are limited (Coupling.stride).
+	stride(engine, next) {
+		if (this.#limits === null || !this.driving || this.value === Logic.unknown) return 1;
+		const row = engine.row(this.nodes[1]);
+		if (row < 0) return 1;
+		const [before, after] = [engine.solution[row], next[row]];
+		let part = 1;
+		for (const end of [this.#limits.from, this.#limits.to])
+			if ((before - end) * (after - end) < 0) part = Math.min(part, (end + Math.sign(after - before) * LogicOutput.#past * end - before) / (after - before));
+		return part;
 	}
 
 	link(engine) {
 		if (!engine.coupling) return;
 		engine.coupling.outputs.push(this);
 		this.#logic = engine.coupling.logic;
+		const range = this.#logic.range(this.net);
+		if (range === null) return;
+		const [from, most] = Logic.ends(range);
+		this.#limits = { from: from, to: range[0] * (1 - Logic.margin), most: most };
 	}
 
 	restart() {
 		this.value = Logic.unknown;
+		this.#doubted = false;
 		this.#across = 0;
 		this.#from = 0.5;
 		this.#to = 0.5;
@@ -623,6 +653,7 @@ class LogicOutput {
 	*/
 	leaves_unknown(engine, level, supply) {
 		if (!this.driving) return false;
+		if (this.#doubted) return true;
 		if (this.value !== Logic.unknown) return this.#came_from_unknown && engine.now < this.#until && level !== this.value;
 		const middle = this.#output && this.#output.curves ? this.#output.middle / this.#output.supply : this.#to;
 		return Math.abs(engine.voltage(this.nodes[0]) - middle * engine.voltage(this.nodes[1])) < LogicOutput.#loaded * supply;
@@ -637,10 +668,12 @@ class LogicOutput {
 	drive(value, engine, at_once) {
 		const read = value === Logic.open ? value : Logic.read(value);
 		const known = read === Logic.unset ? Logic.unknown : read;
-		if (known === this.value && (this.#network === null || this.#asked)) return false;
-		this.#asked = true;
-		this.#came_from_unknown = this.value === Logic.unknown;
 		const supply = engine.voltage(this.nodes[1]);
+		const before = this.#doubted;
+		this.#doubted = known === Logic.unknown && this.value !== Logic.unknown && this.#limits !== null && supply > this.#limits.most;
+		if (this.#doubted || (known === this.value && (this.#network === null || this.#asked))) return this.#doubted !== before;
+		this.#asked = true;
+		this.#came_from_unknown = before || this.value === Logic.unknown;
 		const pin = supply > 0 ? Math.max(0, Math.min(1, engine.voltage(this.nodes[0]) / supply)) : 0.5;
 		if (this.#network !== null) return this.#drive_way(known, pin, engine, at_once);
 		if (this.#output.curves) {
@@ -658,9 +691,10 @@ class LogicOutput {
 		return true;
 	}
 
-	// Another way may drive the same value now, as when a second transistor turns on beside the first: its resistance and its voltage count from here on. And more or less may hang on one that is let go. Returns whether that changed it.
+	// Another way may drive the same value now, as when a second transistor turns on beside the first: its resistance and its voltage count from here on. And more or less may hang on one that is let go. And a supply that was too high may be too low now. Returns whether that changed it.
 	refresh(engine) {
-		if (this.#network === null || (this.driving && engine.now < this.#until)) return false;
+		if (this.#network === null) return this.#doubted && this.drive(Logic.unknown, engine, true);
+		if (this.driving && engine.now < this.#until) return false;
 		if (!this.driving) {
 			const weight = this.#weight;
 			this.#weigh(engine);
@@ -690,7 +724,7 @@ class LogicOutput {
 		const [pin, supply, ground] = this.nodes;
 		const at = this.driving ? this.#at(engine) : null;
 		this.#solved = at;
-		if (engine.notes !== null) engine.notes.tell({ state: Logic.values[this.value], measured: Boolean(this.#output && this.#output.curves), network: this.#network !== null, voltage: engine.voltage(pin), supply: engine.voltage(supply), current: at ? at.out.current : 0, conductance: at ? -at.out.by_pin : 0, moves: engine.mode === "tran" && this.driving && engine.time < this.#until });
+		if (engine.notes !== null) engine.notes.tell({ state: this.#doubted ? 'X' : Logic.values[this.value], measured: Boolean(this.#output && this.#output.curves), network: this.#network !== null, voltage: engine.voltage(pin), supply: engine.voltage(supply), current: at ? at.out.current : 0, conductance: at ? -at.out.by_pin : 0, moves: engine.mode === "tran" && this.driving && engine.time < this.#until });
 		if (this.#network !== null) this.#load_weight(engine, pin, ground);
 		else if (this.state >= 0) {
 			const { capacitance } = this.#output;
@@ -729,11 +763,10 @@ class LogicOutput {
 		const supply = engine.voltage(this.nodes[1]);
 		const at = this.#solved;
 		const half = engine.options.gmin / 2;
-		// As the last solve had it, at the voltages it gave.
-		const now = ({ current, by_pin, by_supply }) => current + by_pin * (pin - at.pin) + by_supply * (supply - at.supply);
 		const charging = this.state >= 0 && engine.mode === "tran" ? engine.accepted[this.state + 1] * (this.#network === null ? 1 : this.#weight) : 0;
-		const current = (at ? -now(at.out) : half * (2 * pin - supply)) + charging;
-		const second = at ? now(at.taken) : half * (supply - pin);
+		// As the last solve had it, at the voltages it gave.
+		const current = (at ? -this.#onward(at, at.out, pin, supply) : half * (2 * pin - supply)) + charging;
+		const second = at ? this.#onward(at, at.taken, pin, supply) : half * (supply - pin);
 		return { voltage: pin, current: current, power: pin * current + supply * second, second: second, currents: [current, second, -current - second] };
 	}
 
@@ -827,12 +860,78 @@ class LogicOutput {
 
 	/*
 		At the present solution: { pin, supply, out, taken }: the two voltages, the current out of the pin and the current it takes
-		from the supply, each { current, by_pin, by_supply }, the last two how it changes with each voltage.
+		from the supply, each { current, by_pin, by_supply }, the last two how it changes with each voltage. Or null where it gives nothing.
 	*/
 	#at(engine) {
 		const pin = engine.voltage(this.nodes[0]);
 		const supply = engine.voltage(this.nodes[1]);
 		if (this.#network !== null) return this.#switched(pin, supply, engine);
+		if (this.#limits === null || this.value === Logic.unknown || supply >= this.#limits.to) return this.#whole(pin, supply, engine);
+		if (supply <= this.#limits.from) {
+			this.#held = 0;
+			return null;
+		}
+		const at = this.#limited(pin, supply, engine);
+		// The voltages are taken for solved from some millivolts on, and in so few this current can go from nothing to all.
+		const said = this.#solved === null ? 0 : this.#onward(this.#solved, this.#solved.out, pin, supply);
+		const { current } = at.out;
+		const { reltol, abstol } = engine.options;
+		if (Math.abs(said - current) > reltol * Math.max(Math.abs(said), Math.abs(current)) + abstol) engine.unconverged = true;
+		return at;
+	}
+
+	/*
+		The same just below the least supply (see the header). A current at its limit says nothing of the pin's voltage, so an iteration can take that anywhere, far past the place at which the current leaves its limit, and the
+		next one back, for ever. So where it has passed that place, it is looked at there first.
+	*/
+	#limited(pin, supply, engine) {
+		const before = this.#held;
+		let place = pin;
+		if (before !== 0 && this.#look(pin, supply, engine).held !== before && this.#look(this.#solved.pin, supply, engine).held === before) {
+			let held = this.#solved.pin;
+			for (let turn = 0; turn < 60; turn++) {
+				const middle = (held + place) / 2;
+				if (this.#look(middle, supply, engine).held === before) held = middle;
+				else place = middle;
+			}
+			engine.limited = true;
+		}
+		const { at, held } = this.#look(place, supply, engine);
+		this.#held = held;
+		return at;
+	}
+
+	/*
+		Its two currents there, the one from the supply and the one to ground: each as on a good supply, but at most a part, share, of what it is where the pin is shorted to the other one's side.
+		{ at, held }: at as #at returns it; held: which of them is at its limit, 1 the one from the supply, -1 the one to ground, 0 none.
+	*/
+	#look(pin, supply, engine) {
+		const { from, to } = this.#limits;
+		const [share, slope] = [(supply - from) / (to - from), 1 / (to - from)];
+		const to_ground = ({ out, taken }) => ({ current: out.current - taken.current, by_pin: out.by_pin - taken.by_pin, by_supply: out.by_supply - taken.by_supply });
+		const whole = this.#whole(pin, supply, engine);
+		const [up, down] = [whole.taken, to_ground(whole)];
+		// Shorted to ground, or to the supply, with which that place moves; or where the pin is, if that is further.
+		const shorted_down = this.#whole(Math.min(pin, 0), supply, engine).taken;
+		const shorted_up = to_ground(this.#whole(Math.max(pin, supply), supply, engine));
+		const most_up = { current: share * shorted_down.current, by_pin: pin < 0 ? share * shorted_down.by_pin : 0, by_supply: share * shorted_down.by_supply + slope * shorted_down.current };
+		const most_down = { current: share * shorted_up.current, by_pin: pin > supply ? share * shorted_up.by_pin : 0, by_supply: share * (shorted_up.by_supply + (pin > supply ? 0 : shorted_up.by_pin)) + slope * shorted_up.current };
+		const held = up.current > most_up.current ? 1 : down.current < most_down.current ? -1 : 0;
+		const taken = up.current > most_up.current ? most_up : up;
+		const sunk = down.current < most_down.current ? most_down : down;
+		// GMIN to ground, for a pin that nothing else holds.
+		const { gmin } = engine.options;
+		const out = { current: taken.current + sunk.current - gmin * pin, by_pin: taken.by_pin + sunk.by_pin - gmin, by_supply: taken.by_supply + sunk.by_supply };
+		return { at: { pin: pin, supply: supply, out: out, taken: taken }, held: held };
+	}
+
+	// A current as an iteration had it (at), on its tangent there, at other voltages.
+	#onward(at, { current, by_pin, by_supply }, pin, supply) {
+		return current + by_pin * (pin - at.pin) + by_supply * (supply - at.supply);
+	}
+
+	// The same as #at on a supply that is good, or of an unknown output.
+	#whole(pin, supply, engine) {
 		if (this.#output.curves) return this.#curved(pin, supply, engine.mode === "tran" ? this.#parts(engine.time) : this.#rest, engine);
 		const place = engine.mode === "tran" ? this.#behind(engine.time) : this.#to;
 		// g (a V_supply - V_pin), a the ramp's place; g follows the supply's voltage, straight between the datasheet's.
@@ -903,9 +1002,10 @@ class LogicOutput {
 		const { gmin } = engine.options;
 		const up = Bridges.along(high, pin + this.#output.supply - supply);
 		const down = Bridges.along(low, pin);
-		const taken = { current: parts.high * up.current, by_pin: parts.high * up.conductance, by_supply: -parts.high * up.conductance };
-		const out = { current: taken.current + parts.low * down.current - gmin * pin, by_pin: taken.by_pin + parts.low * down.conductance - gmin, by_supply: taken.by_supply };
-		return { pin: pin, supply: supply, out: out, taken: taken };
+		const upper = { current: parts.high * up.current, by_pin: parts.high * up.conductance, by_supply: -parts.high * up.conductance };
+		const out = { current: upper.current + parts.low * down.current - gmin * pin, by_pin: upper.by_pin + parts.low * down.conductance - gmin, by_supply: upper.by_supply };
+		// During an edge the upper curve's part can be less than nothing: then the pin takes a current that goes on through the transistors' capacitances, not into the supply.
+		return { pin: pin, supply: supply, out: out, taken: parts.high > 0 ? upper : { current: 0, by_pin: 0, by_supply: 0 } };
 	}
 
 	#inverse(resistances) {
@@ -960,7 +1060,7 @@ class Coupling {
 		for (const { node, voltage } of netlist.logic.supplies) this.#supplies.push({ node: node, voltage: voltage, borders: new Set() });
 		for (const part of netlist.logic.parts)
 			if (part.timing && part.timing.range && this.#supplies[part.supply])
-				for (const border of part.timing.range) this.#supplies[part.supply].borders.add(border);
+				for (const border of Logic.ends(part.timing.range)) this.#supplies[part.supply].borders.add(border);
 	}
 
 	get failure() {
@@ -1053,6 +1153,16 @@ class Coupling {
 		this.breaks = logic.crossed.length > 0 || logic.held;
 		if (logic.failure || (!this.breaks && logic.now >= until)) return Infinity;
 		return Math.max(logic.now / Logic.ticks, engine.now + 2 * engine.min_break);
+	}
+
+	/*
+		How much of its way to the next solution an iteration goes (Engine.js): until a supply is just past the first voltage at which the currents of a chip on it take another course (LogicOutput). What its equations say does not hold
+		beyond that, and with chips of two families on one supply they could lead from one such voltage to another for ever.
+	*/
+	stride(engine, next) {
+		let part = 1;
+		for (const output of this.outputs) part = Math.min(part, output.stride(engine, next));
+		return part;
 	}
 
 	// When an output on a bridge changes that the logic has already come to, if that is after a time.

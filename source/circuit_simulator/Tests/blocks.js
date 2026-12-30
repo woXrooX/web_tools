@@ -1288,6 +1288,7 @@ function tests(lookup) {
 				let adders = null;
 				for (const example of circuit.examples)
 					if (example.id === "adders") adders = example.build();
+				checks.push(near("Power of an adder in a circuit of logic alone, which has no elements to read", probed(solve(adders), { id: "P1", kind: "power", part: "X1" }), 0, 0, "watt"));
 				const summing = circuit.compile(adders);
 				checks.push(same("What it lists of an adder, its pins on buses and nets of logic", rows(summing, adders.parts, "X1"), "A[3..0] texts, B[3..0] texts, S[3..0] texts, CIN texts, COUT texts, Power power"));
 				checks.push(same("And of an adder inside that one, on its sheet", rows(circuit.at(summing, "X1"), blocks.sheet(adders, "X1").parts, "X1"), "A texts, B texts, CIN texts, S texts, COUT texts, Power power"));

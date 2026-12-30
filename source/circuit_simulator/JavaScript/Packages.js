@@ -125,7 +125,7 @@ class Packages {
 		diode_1n5817: { mount: "bent", kind: "plastic_diode", leads: [0, 1], names: ["anode", "cathode"], source: Packages.#sources.do_41, form: () => ({ length: 5.21, diameter: 2.72, lead: [0.71, 0.864], reach: 54.8 }) },
 		zener_1n4733a: { mount: "bent", kind: "glass_diode", leads: [0, 1], names: ["anode", "cathode"], source: "Diodes Incorporated, DS18007 (1N4733A), DO-41 glass: body at most 4.10 mm by 2.60 mm, leads at most 0.86 mm thick and at least 26 mm long, cathode band", form: () => ({ length: 4.1, diameter: 2.6, lead: [0.86, 0.86], reach: 56.1 }) },
 		led_red: Packages.#led_type(5, 5.8, "clear", Packages.#sources.led_5),
-		led_red_3mm: Packages.#led_type(3, 3.95, "diffused", "Würth Elektronik, WL-TMRC 151031SS04000 datasheet: lens of 3.0 mm on a flange of 3.95 mm, colour diffused, leads 0.5 mm square, 2.54 mm apart, the flange flat at the cathode"),
+		led_red_3mm: Packages.#led_type(3, 3.95, "diffused", "Würth Elektronik, WL-TMRC 151031SS04000 datasheet: lens of 3.0 mm on a flange of 3.95 mm, color diffused, leads 0.5 mm square, 2.54 mm apart, the flange flat at the cathode"),
 		led_yellow: Packages.#led_type(5, 5.8, "clear", Packages.#sources.led_5),
 		led_green: Packages.#led_type(5, 5.8, "clear", Packages.#sources.led_5),
 		led_blue: Packages.#led_type(5, 5.8, "clear", Packages.#sources.led_5),

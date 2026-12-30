@@ -503,16 +503,18 @@ class DebuggerView {
 			const [written = -1] = Array.from(this.#fresh.keys()).slice(-1);
 			const about = reading >= 0 ? reading : written;
 			const kept = JSON.parse(this.#window || "[]");
-			first = kept[0] === memory.key ? kept[1] : 0;
+			first = kept[0] === memory.key ? Math.min(kept[1], whole - this.#lines) : 0;
 			const line = Math.floor(about / this.#columns);
 			if (about >= 0 && (line < first || line >= first + this.#lines)) first = Math.max(0, Math.min(whole - this.#lines, line - Math.floor(this.#lines / 2)));
 		}
-		const print = JSON.stringify([memory.key, first, look.memories.length]);
+		const listed = [];
+		for (const { key, name, words: count, width } of look.memories) listed.push([key, name + ", " + Memories.size_text({ words: count, width: width })]);
+		const print = JSON.stringify([memory.key, first, listed]);
 		if (print !== this.#window) {
 			this.#window = print;
 			this.#cells.clear();
 			memories.replaceChildren();
-			for (const { key, name, words: count, width } of look.memories) memories.append(make("option", { value: key }, [name + ", " + Memories.size_text({ words: count, width: width })]));
+			for (const [key, label] of listed) memories.append(make("option", { value: key }, [label]));
 			memories.value = memory.key;
 			const body = make("tbody", {}, []);
 			const digits = Memories.address_digits(memory.words);

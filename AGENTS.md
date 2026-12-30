@@ -104,6 +104,8 @@ Tools that have a protocol block:
 - `source/circuit_simulator/index.html` (scientific accuracy is its first rule: read the whole block before any change; also publishes a spec for AI: "Format for AI" in ⋯, built by `Spec.text()` in `JavaScript/Spec.js`)
 - `source/hifz_tracker/index.html`
 - `source/infinite_canvas/index.html` (also publishes a spec for AI: "Format for AI" in the sidebar, built by `format_spec()`)
+- `source/JS_Scratchpad/index.html`
+- `source/JSON_beautifier/index.html`
 - `source/SVGs/index.html`
 
 ## Decisions (repo-wide)

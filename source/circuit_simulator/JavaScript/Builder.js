@@ -260,15 +260,15 @@ class Builder {
 		App.request_draw();
 	}
 
-	// The arrow keys (see the header), by whole holes.
-	static key_move(delta) {
+	// The arrow keys (see the header), by whole holes. again: the key is held down and repeats itself.
+	static key_move(delta, again) {
 		const tool = Editor.tool;
 		if (this.#action || tool === "note") return;
 		if (tool === "place") {
 			this.#show_key_ghost(this.#moved_ghost(delta));
 			App.request_draw();
 		}
-		else if (tool === "select" && Editor.selection.size && !this.#area_from && !Editor.adding()) this.#nudge(delta);
+		else if (tool === "select" && Editor.selection.size && !this.#area_from && !Editor.adding()) this.#nudge(delta, again);
 		else this.#move_cursor(delta);
 	}
 
@@ -894,7 +894,7 @@ class Builder {
 	}
 
 	// The arrow keys: the selection goes to the next place that way where as many leads are in holes as now, one at least.
-	static #nudge(delta) {
+	static #nudge(delta, again) {
 		const document = App.document;
 		const plan = Placing.plan(document, Editor.selection, App.wiring().spots);
 		if (!plan.parts.length && !plan.jumpers.length && !plan.boards.length) {
@@ -906,7 +906,7 @@ class Builder {
 			Narrator.say("No place for it that way.");
 			return;
 		}
-		Editor.remember();
+		Editor.remember_held(again);
 		Placing.apply(plan, delta[0] * steps, delta[1] * steps);
 		Placing.finish(document, plan);
 		// The cursor goes along, for when nothing is selected any more.

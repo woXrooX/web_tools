@@ -322,7 +322,7 @@ class Circuit {
 		{ id: "rc_line", name: "RC line, 500 sections", about: "A 5 V square wave into 500 sections of 1 kΩ and 4 pF, like a long wire with resistance and capacitance in 500 lumped steps: each section delays and rounds the edges more. The scope shows the input and the line a quarter, half and three quarters along, and at its end. 502 unknowns, solved by the sparse LU with no fill-in.", build: () => Circuit.#rc_line_example() },
 		{ id: "names", name: "Net names and notes", about: "A 5 V source feeds the net +5V through switch S1. Power symbols only name that net: the LED branch and a divider of two 10 kΩ get it from symbols of the same name, with no wire, and V1 still drives it. Net labels named MID join a 100 nF capacitor to the divider's middle. Tap S1: the LED carries about 20.4 mA, and P1 shows MID charge to 2.5 V with a time constant of 0.5 ms. Notes on the board say the same.", build: () => Circuit.#names_example() },
 		{ id: "series", name: "E-series values", about: "Three red LEDs from 5 V through 150 Ω, 220 Ω and 330 Ω, values of the E12 series (IEC 60063, for ±10 % parts): about 20.4, 14.1 and 9.5 mA. Select a resistor and step it through E12 with − and +, its slider, or ↑ ↓ in its value; select all three to set or step them together. Tap a value on the board to type one: SI prefixes and the RKM code of IEC 60062 both work, as 4.7k or 4k7.", build: () => Circuit.#series_example() },
-		{ id: "adjust", name: "Adjust while it runs", about: "A 10 kΩ potentiometer, RV1, divides 5 V; its wiper feeds 10 µF through 10 kΩ, so P2 follows P1 with a time constant of 125 ms at the middle. A 1 kΩ variable resistor, RV2, sets a red LED's current through 150 Ω: about 4.9 mA at the middle, 20.4 mA at 0 %. Drag a wiper while it runs, and the circuit goes on from where it was; Measure (M) pins voltages and currents on the board, and Voltages colours the wires by their voltage.", build: () => Circuit.#adjust_example() },
+		{ id: "adjust", name: "Adjust while it runs", about: "A 10 kΩ potentiometer, RV1, divides 5 V; its wiper feeds 10 µF through 10 kΩ, so P2 follows P1 with a time constant of 125 ms at the middle. A 1 kΩ variable resistor, RV2, sets a red LED's current through 150 Ω: about 4.9 mA at the middle, 20.4 mA at 0 %. Drag a wiper while it runs, and the circuit goes on from where it was; Measure (M) pins voltages and currents on the board, and Voltages colors the wires by their voltage.", build: () => Circuit.#adjust_example() },
 		{ id: "scope", name: "Scope: probes and measurements", about: "A 1 kHz pulse through 1 kΩ into 100 nF with a 1 kΩ load, and a 1 V sine into 1 kΩ, probed every way the scope can: IN and OUT from ground (P1 and P2, on wires between their ends), the voltage across R1 (P3, IN − OUT), the current into C1 (P4, a clip on its lead), R1's power (P5) and the sine (P6). Pick a trace in the scope's list for its measurements, each defined behind its ⓘ: P1's duty cycle is 26 % and its rise time 8 µs; P6's RMS is 707 mV over whole periods. Zoom and pan the plot in time and value, with a pinch on iPad; Cursors, Trigger and Export are above it.", build: () => Circuit.#scope_example() },
 		{ id: "instruments", name: "Bench instruments", about: "A 10 V bench supply across two dividers of 10 MΩ and 10 MΩ: the Keysight 34461A, whose 10 MΩ input loads the middle, reads 3.33333 V, where the ideal meter reads 5.00000 V. A 5 V supply limited to 100 mA feeds a 100 Ω variable resistor through the 34461A on its 100 mA range: 58.8235 mA in constant voltage (CV); drag the wiper below 45 % and the supply holds 100 mA instead (CC). On its 10 kΩ range the 34461A reads 4.7 kΩ as 4.70000 kΩ. Two Keysight 33500B generators set to 1 Vpp for a 50 Ω load: into 50 Ω the scope shows 1 Vpp (P1), into 1 MΩ twice that (P2).", build: () => Circuit.#instruments_example() },
 		{ id: "sweep", name: "DC sweep and I–V curve", about: "A 5 V source through R1 into a red LED, its current (P1) and voltage (P2) probed. Sweep, at the bottom, steps V1 from 0 to 5 V, a curve for R1 = 200, 300 and 400 Ω: below 1.4 V the LED carries less than 0.1 mA, and at 5 V 15.4, 10.4 and 7.9 mA, at 1.91, 1.87 and 1.84 V. Select D1 and press Show its I–V curve in its panel: the curve tracer draws its current against its voltage, the LED alone.", build: () => Circuit.#sweep_example() },
@@ -2119,7 +2119,8 @@ show(lab);
 		gives it (Parts.reading_signs). A power probe: the part's power, the same way. A speed, torque or angle probe: what its motor's
 		rotor measures, in the probe's unit (Parts.shaft; sign is then the unit's factor). A probe inside an instance of a block
 		(roadmap step 6.1) reads that sheet, whichever is open; on an instance, a pin's current is what its inner parts
-		take from the net there, and reads nothing where that is not determined. The gate level has no currents, so a
+		take from the net there, and reads nothing where that is not determined. What reads 0 has a term of ground, as a circuit of
+		logic alone has no element. The gate level has no currents, so a
 		current probe reads nothing at a pin that is on a net of logic or on a bus, and at one of a gate or a chip that only
 		ground is on.
 		A voltage probe on a net that only logic is on, or on a bus, reads its value (roadmap step 6.3): unit "logic", and
@@ -2149,7 +2150,7 @@ show(lab);
 		if (instance) {
 			const terms = kind === "current" ? instance.pins[probe.terminal - 1] : instance.power;
 			result.terms = terms || [];
-			if (terms && !terms.length && (kind === "power" || view.part_nodes.get(probe.part)[probe.terminal - 1] >= 0)) result.terms = [{ element: 0, quantity: "current", sign: 0 }];
+			if (terms && !terms.length && (kind === "power" || view.part_nodes.get(probe.part)[probe.terminal - 1] >= 0)) result.terms = [{ node: 0, sign: 0 }];
 			return result;
 		}
 		const part = view.simulated.get(probe.part);
@@ -2158,7 +2159,7 @@ show(lab);
 		const signs = Parts.reading_signs(part, elements, kind, kind === "current" ? probe.terminal - 1 : 0);
 		result.terms = signs.map((entry) => ({ element: compiled.netlist.elements.indexOf(entry.element), quantity: entry.quantity, sign: entry.sign }));
 		// A pin that carries no current, as an ideal op-amp's input, reads 0, not nothing (roadmap step 4.2). At a pin of a gate or a chip that no wire with a voltage reaches nothing works out the current, so it reads nothing.
-		if (!result.terms.length && !(view.logic && view.logic.pins.has(probe.part))) result.terms.push({ element: compiled.netlist.elements.indexOf(elements[0]), quantity: "current", sign: 0 });
+		if (!result.terms.length && !(view.logic && view.logic.pins.has(probe.part))) result.terms.push({ node: 0, sign: 0 });
 		return result;
 	}
 
@@ -2956,7 +2957,7 @@ show(lab);
 		document.probes = [{ id: "P1", x: 15, y: 8 }, { id: "P2", x: 23, y: 8 }];
 		document.notes = [
 			{ id: "N1", x: 3, y: 21, text: "Drag a wiper's arrow, even while it runs: RV1 sets the voltage C1 follows,\nRV2 dims the LED. Each drag is one undo step." },
-			{ id: "N2", x: 3, y: 24, text: "Measure (M): tap a wire for its voltage, a second wire for the voltage between them,\na part for its current and power. Voltages colours every wire by its voltage." }
+			{ id: "N2", x: 3, y: 24, text: "Measure (M): tap a wire for its voltage, a second wire for the voltage between them,\na part for its current and power. Voltages colors every wire by its voltage." }
 		];
 		document.settings.rate = 0.1;
 		return document;

@@ -354,6 +354,13 @@ class LogicParts {
 		reading.ground = 0;
 	}
 
+	// How a message about a supply outside a chip's range, [least, most] in volts, ends (Parts.checks): as unknown says, or just below the least, where the chip still works, with what that means. null on a good supply.
+	static wrong_supply(range, supply, unknown) {
+		if (!Logic.within(range, supply)) return unknown;
+		if (!Logic.fades(range, supply)) return null;
+		return ": just below " + Units.format(range[0], "volt") + " its outputs can give less and less current, and below " + Units.format(Logic.ends(range)[0], "volt", 3) + " they are unknown (X).";
+	}
+
 	// Whether a pin of CMOS with a voltage is beyond its supply, as a reading has both, where one of its diodes conducts; and what is said of it then (Parts.checks).
 	static is_beyond({ terminals, volts, supply }, index) {
 		return terminals[index] !== 0 && (volts[index] > supply + 0.5 || volts[index] < -0.5);
@@ -472,7 +479,8 @@ class LogicParts {
 		const names = Parts.pin_names(part);
 		const found = [];
 		const { supply } = reading;
-		if (supply !== null && !Logic.within(range, supply)) found.push({ level: "rating", message: "Its supply is " + Units.format(supply, "volt", 3) + ". 74HC is specified from " + Units.format(range[0], "volt") + " to " + Units.format(range[1], "volt") + ", so what it does here is unknown (X)." });
+		const wrong = supply === null ? null : this.wrong_supply(range, supply, ", so what it does here is unknown (X).");
+		if (wrong !== null) found.push({ level: "rating", message: "Its supply is " + Units.format(supply, "volt", 3) + ". 74HC is specified from " + Units.format(range[0], "volt") + " to " + Units.format(range[1], "volt") + wrong });
 		for (let index = 0; index < roles.length; index++) {
 			const current = Math.abs(reading.terminals[index]);
 			if (roles[index] === "out" && current > ratings.output_current) found.push({ level: "rating", message: "Its output " + names[index] + " carries " + Units.format(current, "ampere", 3) + ", past 74HC's absolute maximum of " + Units.format(ratings.output_current, "ampere") + ". Put a resistor in series with the load." });

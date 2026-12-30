@@ -14,7 +14,9 @@
 
 	Milestone 1 kept one circuit in localStorage under the same name. legacy() returns it, and the app calls
 	forget_legacy() only after that circuit is stored here.
-	Two tabs that edit the same circuit both save it; the last save wins.
+
+	One circuit open in several tabs. Each has the whole of it and saves the whole of it, so what one has stored must never be written over by one that knows only an older version. updated tells the versions apart: a tab
+	gives put() the times at which it read or stored the circuit itself, and a stored one with another time stays and comes back to it (App.#take_over). start() tells a tab when another one has stored a circuit changed.
 */
 class Store {
 	/////////////////////////// Static
@@ -30,21 +32,25 @@ class Store {
 	static #name = "web_tools.circuit_simulator";
 	static #database = null;
 	static #memory = null;
+	// Between the tabs: the id of each circuit that one of them has stored changed.
+	static #channel = null;
 
 
 	/////////// APIs
 
-	// Opens the database. Resolves to null, or to the error that made the store fall back to memory.
-	static async start() {
+	// Opens the database. changed(id) is called whenever another tab has stored a circuit changed. Resolves to null, or to the error that made the store fall back to memory.
+	static async start(changed) {
 		try {
 			this.#database = await this.#open();
-			return null;
 		}
 		catch (error) {
 			this.persistent = false;
 			this.#memory = new Map();
 			return error;
 		}
+		this.#channel = new BroadcastChannel(this.#name);
+		this.#channel.addEventListener("message", (event) => changed(event.data));
+		return null;
 	}
 
 	// A new record, not stored yet.
@@ -65,12 +71,31 @@ class Store {
 		return this.#request("readonly", (store) => store.get(id));
 	}
 
-	static async put(record) {
+	/*
+		Stores a record. versions: for a circuit that was stored before, a Set of the times of change (updated) that it had when this tab read or stored it; this one's joins them. Where the stored one has another time, another
+		tab has changed it since: that one stays and is returned, else null. Where it is gone, as another tab has deleted it, it comes back only if it was changed here, so with a time that is not among them.
+		Without versions it is stored whatever is there.
+	*/
+	static async put(record, versions = null) {
 		if (!this.persistent) {
 			this.#memory.set(record.id, structuredClone(record));
-			return;
+			return null;
 		}
-		await this.#request("readwrite", (store) => store.put(record));
+		// As it is now: the stored one is there to look at only later.
+		const copy = Object.assign({}, record);
+		let written = false;
+		const stored = await this.#request("readwrite", (store) => {
+			const request = store.get(copy.id);
+			request.onsuccess = () => {
+				written = !versions || (request.result ? versions.has(request.result.updated) : !versions.has(copy.updated));
+				if (written) store.put(copy);
+			};
+			return request;
+		});
+		if (!written) return stored || null;
+		if (versions) versions.add(copy.updated);
+		if (!stored || stored.updated !== copy.updated) this.#channel.postMessage(copy.id);
+		return null;
 	}
 
 	static async remove(id) {
@@ -118,7 +143,7 @@ class Store {
 		});
 	}
 
-	// One transaction on "circuits". A full disk aborts the transaction instead of failing the request, so both reject.
+	// One transaction on "circuits", which resolves to the result of the request that work returns. A full disk aborts the transaction instead of failing the request, so both reject.
 	static #request(mode, work) {
 		return new Promise((resolve, reject) => {
 			const transaction = this.#database.transaction("circuits", mode);

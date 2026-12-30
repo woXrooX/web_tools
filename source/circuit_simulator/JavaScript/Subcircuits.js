@@ -130,15 +130,17 @@ class Subcircuits {
 	}
 
 	/*
-		The values of the part for one of the offers of a text: { values, name, problem }. pins: for a whole circuit, the nets that become its pins.
+		The values of the part for one of the offers of a text: { values, name, problem }. pins: for a whole circuit, the nets that become its pins. What is wrong with the circuit is said before what is wrong with those.
 	*/
 	static values(text, { kind, name }, pins = []) {
 		const made = { values: null, name: name, problem: null };
 		try {
 			if (kind === "circuit") {
+				const outline = Spice.outline(text);
+				if (outline.problem) throw new Error(outline.problem);
 				if (!pins.length) throw new Error("Say which nets are its pins.");
 				const nets = new Set();
-				for (const net of Spice.outline(text).nets) nets.add(net.toLowerCase());
+				for (const net of outline.nets) nets.add(net.toLowerCase());
 				for (const pin of pins)
 					if (!nets.has(pin.toLowerCase())) throw new Error("There is no net " + pin + " in the circuit.");
 				const plain = this.#spice_name(name);
