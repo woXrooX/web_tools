@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hash bench</title>
+<meta name="description" content="Hash text or a file with MD5, SHA-1, SHA-256, SHA-384, SHA-512 and CRC32 at once, also with an HMAC key, and compare it with a known checksum. Nothing is uploaded.">
 
 <link rel="icon" href="../../images/Favicon/logo.ico" sizes="32x32">
 <link rel="icon" href="../../images/Favicon/logo_96x96.png" type="image/png" sizes="96x96">
@@ -31,6 +32,11 @@
 		background: var(--surface);
 		border-radius: var(--radius);
 		overflow: hidden;
+	}
+
+	.source.over {
+		outline: 2px dashed var(--ink);
+		outline-offset: -6px;
 	}
 
 	.bar {
@@ -67,6 +73,10 @@
 		line-height: 1.6;
 	}
 
+	textarea[hidden] {
+		display: none;
+	}
+
 	.drop {
 		display: none;
 		flex-direction: column;
@@ -81,11 +91,6 @@
 
 	.drop.active {
 		display: flex;
-	}
-
-	.drop.over {
-		outline: 2px dashed var(--ink);
-		outline-offset: -10px;
 	}
 
 	.drop .headline {
@@ -241,6 +246,14 @@
 			gap: 8px;
 		}
 	}
+
+	/* 16px keeps iOS from zooming in on a field that is tapped. */
+	@media (pointer: coarse) {
+		textarea,
+		input {
+			font-size: 16px;
+		}
+	}
 </style>
 </head>
 <body>
@@ -258,7 +271,7 @@
 		<p>Hash text or a file with every common algorithm at once. Paste a checksum to compare against and the matching row is marked. Nothing is uploaded.</p>
 	</header>
 
-	<section class="source">
+	<section class="source" id="source">
 		<div class="bar">
 			<span class="stats" id="stats">0 bytes</span>
 			<button class="tab on" id="tab_text" type="button">Text</button>
@@ -305,23 +318,11 @@
 
 </main>
 
-<script>
-	const text_box = document.getElementById("text");
-	const drop_zone = document.getElementById("drop");
-	const file_input = document.getElementById("file_input");
-	const file_detail = document.getElementById("file_detail");
-	const stats_box = document.getElementById("stats");
-	const hmac_key_box = document.getElementById("hmac_key");
-	const compare_box = document.getElementById("compare");
-	const verdict_box = document.getElementById("verdict");
-	const digest_list = document.getElementById("digests");
-	const format_group = document.getElementById("format_group");
-
-	let mode = "text";
-	let file_bytes = null;
-	let file_name = "";
-	let output_format = "hex_lower";
-	let run_token = 0;
+<script id="hashing">
+	/*
+		Hashing runs in a worker, so that a big file does not hold the page up. The worker is made from the text of this script (see recompute), so nothing in here can use the page.
+		The page itself takes only the list of algorithms from here.
+	*/
 
 	/* ---------- MD5, which Web Crypto does not provide ---------- */
 
@@ -346,84 +347,80 @@
 		return (value << count) | (value >>> (32 - count));
 	}
 
+	/*
+		Takes one block of 64 bytes into the state. It is a function of its own, because browsers speed up what is called often:
+		inside md5, which is called once, it took 4 times as long in Chrome and more than 10 times in Safari.
+	*/
+	function md5_block(state, view, offset) {
+		let a = state[0];
+		let b = state[1];
+		let c = state[2];
+		let d = state[3];
+
+		for (let index = 0; index < 64; index++) {
+			let mixed;
+			let word_index;
+
+			if (index < 16) {
+				mixed = (b & c) | (~b & d);
+				word_index = index;
+			}
+
+			else if (index < 32) {
+				mixed = (d & b) | (~d & c);
+				word_index = (5 * index + 1) % 16;
+			}
+
+			else if (index < 48) {
+				mixed = b ^ c ^ d;
+				word_index = (3 * index + 5) % 16;
+			}
+
+			else {
+				mixed = c ^ (b | ~d);
+				word_index = (7 * index) % 16;
+			}
+
+			const temp = d;
+
+			d = c;
+			c = b;
+
+			const sum = (a + mixed + md5_sines[index] + view.getUint32(offset + word_index * 4, true)) >>> 0;
+
+			b = (b + rotate_left(sum, md5_shifts[index])) >>> 0;
+			a = temp;
+		}
+
+		state[0] += a;
+		state[1] += b;
+		state[2] += c;
+		state[3] += d;
+	}
+
 	function md5(bytes) {
-		const bit_length = bytes.length * 8;
-		const padded_length = (((bytes.length + 8) >> 6) << 6) + 64;
-		const buffer = new Uint8Array(padded_length);
+		// The end: the bytes after the last whole block, 0x80, and the length in bits in the last 8 bytes.
+		const rest = bytes.length % 64;
+		const end = new Uint8Array(rest < 56 ? 64 : 128);
 
-		buffer.set(bytes);
-		buffer[bytes.length] = 0x80;
+		end.set(bytes.subarray(bytes.length - rest));
+		end[rest] = 0x80;
+		new DataView(end.buffer).setBigUint64(end.length - 8, BigInt(bytes.length) * 8n, true);
 
-		const view = new DataView(buffer.buffer);
+		const state = new Uint32Array([0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476]);
 
-		view.setUint32(padded_length - 8, bit_length >>> 0, true);
-		view.setUint32(padded_length - 4, Math.floor(bit_length / 4294967296), true);
-
-		let a0 = 0x67452301;
-		let b0 = 0xefcdab89;
-		let c0 = 0x98badcfe;
-		let d0 = 0x10325476;
-
-		const words = new Uint32Array(16);
-
-		for (let offset = 0; offset < padded_length; offset += 64) {
-			for (let index = 0; index < 16; index++) {
-				words[index] = view.getUint32(offset + index * 4, true);
-			}
-
-			let a = a0;
-			let b = b0;
-			let c = c0;
-			let d = d0;
-
-			for (let index = 0; index < 64; index++) {
-				let mixed;
-				let word_index;
-
-				if (index < 16) {
-					mixed = (b & c) | (~b & d);
-					word_index = index;
-				}
-
-				else if (index < 32) {
-					mixed = (d & b) | (~d & c);
-					word_index = (5 * index + 1) % 16;
-				}
-
-				else if (index < 48) {
-					mixed = b ^ c ^ d;
-					word_index = (3 * index + 5) % 16;
-				}
-
-				else {
-					mixed = c ^ (b | ~d);
-					word_index = (7 * index) % 16;
-				}
-
-				const temp = d;
-
-				d = c;
-				c = b;
-
-				const sum = (a + mixed + md5_sines[index] + words[word_index]) >>> 0;
-
-				b = (b + rotate_left(sum, md5_shifts[index])) >>> 0;
-				a = temp;
-			}
-
-			a0 = (a0 + a) >>> 0;
-			b0 = (b0 + b) >>> 0;
-			c0 = (c0 + c) >>> 0;
-			d0 = (d0 + d) >>> 0;
+		for (const part of [bytes.subarray(0, bytes.length - rest), end]) {
+			const view = new DataView(part.buffer, part.byteOffset, part.length);
+			for (let offset = 0; offset < part.length; offset += 64) md5_block(state, view, offset);
 		}
 
 		const digest = new Uint8Array(16);
 		const digest_view = new DataView(digest.buffer);
 
-		digest_view.setUint32(0, a0, true);
-		digest_view.setUint32(4, b0, true);
-		digest_view.setUint32(8, c0, true);
-		digest_view.setUint32(12, d0, true);
+		digest_view.setUint32(0, state[0], true);
+		digest_view.setUint32(4, state[1], true);
+		digest_view.setUint32(8, state[2], true);
+		digest_view.setUint32(12, state[3], true);
 
 		return digest;
 	}
@@ -470,6 +467,71 @@
 		{ id: "sha512", label: "SHA-512", engine: "subtle", subtle_name: "SHA-512", note: "" },
 		{ id: "crc32", label: "CRC32", engine: "local", run: crc32, note: "corruption check" }
 	];
+
+	async function digest_for(algorithm, bytes, key_bytes) {
+		if (key_bytes !== null) {
+			if (algorithm.engine !== "subtle") {
+				return null;
+			}
+
+			const key = await crypto.subtle.importKey(
+				"raw",
+				key_bytes,
+				{ name: "HMAC", hash: algorithm.subtle_name },
+				false,
+				["sign"]
+			);
+
+			return new Uint8Array(await crypto.subtle.sign("HMAC", key, bytes));
+		}
+
+		if (algorithm.engine === "local") {
+			return algorithm.run(bytes);
+		}
+
+		return new Uint8Array(await crypto.subtle.digest(algorithm.subtle_name, bytes));
+	}
+
+	// What the worker does with a message: it answers for each algorithm as soon as its hash is there. Web Crypto goes first, as it is the fastest.
+	async function hash_bytes(event) {
+		const bytes = new Uint8Array(event.data.buffer);
+
+		for (const engine of ["subtle", "local"]) {
+			for (const algorithm of algorithms) {
+				if (algorithm.engine !== engine) continue;
+
+				try {
+					postMessage({ id: algorithm.id, digest: await digest_for(algorithm, bytes, event.data.key_bytes), message: "not available with an HMAC key" });
+				}
+
+				catch (error) {
+					postMessage({ id: algorithm.id, digest: null, message: "failed: " + error.message });
+				}
+			}
+		}
+	}
+</script>
+
+<script>
+	const source_box = document.getElementById("source");
+	const text_box = document.getElementById("text");
+	const drop_zone = document.getElementById("drop");
+	const file_input = document.getElementById("file_input");
+	const file_detail = document.getElementById("file_detail");
+	const stats_box = document.getElementById("stats");
+	const hmac_key_box = document.getElementById("hmac_key");
+	const compare_box = document.getElementById("compare");
+	const verdict_box = document.getElementById("verdict");
+	const digest_list = document.getElementById("digests");
+	const format_group = document.getElementById("format_group");
+
+	let mode = "text";
+	let chosen_file = null;
+	let output_format = "hex_lower";
+
+	// The worker that hashes what is in the field now, and how many rows still wait for its answer.
+	let worker = null;
+	let missing = 0;
 
 	/* ---------- formatting ---------- */
 
@@ -545,6 +607,7 @@
 			const copy = document.createElement("button");
 			copy.type = "button";
 			copy.textContent = "Copy";
+			copy.disabled = true;
 			copy.addEventListener("click", function () { copy_value(algorithm.id, copy); });
 
 			row.appendChild(algo_cell);
@@ -552,31 +615,26 @@
 			row.appendChild(copy);
 			digest_list.appendChild(row);
 
-			rows[algorithm.id] = { row: row, value: value, copy: copy, hex: "", text: "" };
+			rows[algorithm.id] = { row: row, value: value, copy: copy, digest: null };
 		}
 	}
 
 	function copy_value(id, button) {
-		const entry = rows[id];
-
-		if (entry.text === "") {
-			return;
-		}
-
-		const original = button.textContent;
+		const text = rows[id].value.textContent;
 
 		function done(label) {
 			button.textContent = label;
-			setTimeout(function () { button.textContent = original; }, 1100);
+			clearTimeout(button.reset_timer);
+			button.reset_timer = setTimeout(function () { button.textContent = "Copy"; }, 1100);
 		}
 
 		if (navigator.clipboard && window.isSecureContext) {
-			navigator.clipboard.writeText(entry.text).then(function () { done("Copied"); }, function () { done("Failed"); });
+			navigator.clipboard.writeText(text).then(function () { done("Copied"); }, function () { done("Failed"); });
 			return;
 		}
 
 		const helper = document.createElement("textarea");
-		helper.value = entry.text;
+		helper.value = text;
 		document.body.appendChild(helper);
 		helper.select();
 		document.execCommand("copy");
@@ -586,125 +644,110 @@
 
 	/* ---------- hashing ---------- */
 
-	function current_bytes() {
-		if (mode === "file") {
-			return file_bytes;
-		}
-
-		return new TextEncoder().encode(text_box.value);
-	}
-
-	async function digest_for(algorithm, bytes, key_bytes) {
-		if (key_bytes !== null) {
-			if (algorithm.engine !== "subtle") {
-				return null;
-			}
-
-			const key = await crypto.subtle.importKey(
-				"raw",
-				key_bytes,
-				{ name: "HMAC", hash: algorithm.subtle_name },
-				false,
-				["sign"]
-			);
-
-			return new Uint8Array(await crypto.subtle.sign("HMAC", key, bytes));
-		}
-
-		if (algorithm.engine === "local") {
-			return algorithm.run(bytes);
-		}
-
-		return new Uint8Array(await crypto.subtle.digest(algorithm.subtle_name, bytes));
-	}
+	const worker_address = URL.createObjectURL(new Blob([document.getElementById("hashing").textContent, "onmessage = hash_bytes;"], { type: "text/javascript" }));
 
 	async function recompute() {
-		run_token++;
+		const source = mode === "file" ? chosen_file : new Blob([text_box.value]);
+		const key_text = hmac_key_box.value;
 
-		const token = run_token;
-		const bytes = current_bytes();
+		update_stats(source);
 
-		if (bytes === null) {
-			for (const algorithm of algorithms) {
-				set_row(algorithm.id, "", "\u2014", true);
-			}
+		// What is still being hashed is for something older.
+		if (worker !== null) worker.terminate();
+		worker = null;
+		missing = algorithms.length;
 
-			update_stats(null);
-			update_verdict();
+		if (source === null) {
+			clear_rows("\u2014");
 			return;
 		}
 
-		update_stats(bytes);
+		// No old hashes while so much is hashed that it takes a moment.
+		if (source.size > 1000000) clear_rows("hashing\u2026");
 
-		const key_text = hmac_key_box.value;
-		const key_bytes = key_text === "" ? null : new TextEncoder().encode(key_text);
+		const own_worker = new Worker(worker_address);
+		own_worker.addEventListener("message", take_answer);
+		worker = own_worker;
 
-		for (const algorithm of algorithms) {
-			try {
-				const digest = await digest_for(algorithm, bytes, key_bytes);
+		// Read here, because Safari lets no worker read a file when the page was opened from the disk.
+		const buffer = await source.arrayBuffer().catch(function () { return null; });
 
-				if (token !== run_token) {
-					return;
-				}
+		// Something else was chosen or typed meanwhile.
+		if (worker !== own_worker) return;
 
-				if (digest === null) {
-					set_row(algorithm.id, "", "not available with an HMAC key", true);
-					continue;
-				}
-
-				set_row(algorithm.id, to_hex(digest), format_digest(digest), false);
-			}
-
-			catch (error) {
-				if (token !== run_token) {
-					return;
-				}
-
-				set_row(algorithm.id, "", "failed: " + error.message, true);
-			}
+		if (buffer === null) {
+			clear_rows("\u2014");
+			file_detail.textContent = source.size < 2e9 ? "Could not read that file." : "This browser can't read a file this big.";
+			return;
 		}
 
-		update_verdict();
+		// Handed over, not copied.
+		worker.postMessage({ buffer: buffer, key_bytes: key_text === "" ? null : new TextEncoder().encode(key_text) }, [buffer]);
 	}
 
-	function set_row(id, hex, text, muted) {
+	function take_answer(event) {
+		const { id, digest, message } = event.data;
+
+		missing--;
+		set_row(id, digest, message);
+
+		// With the worker goes the memory that a big file took.
+		if (missing === 0) worker.terminate();
+
+		// A match is certain at once, but that there is none only at the end.
+		if (missing === 0 || digest !== null && holds_digest(compare_box.value, digest)) update_verdict();
+	}
+
+	function clear_rows(message) {
+		for (const algorithm of algorithms) {
+			set_row(algorithm.id, null, message);
+			rows[algorithm.id].row.classList.remove("hit");
+		}
+
+		verdict_box.hidden = true;
+	}
+
+	// Shows a digest, or the message where there is none.
+	function set_row(id, digest, message) {
 		const entry = rows[id];
 
-		entry.hex = hex;
-		entry.text = muted ? "" : text;
-		entry.value.textContent = text;
-		entry.value.className = muted ? "value muted" : "value";
-		entry.copy.disabled = muted;
+		entry.digest = digest;
+		entry.value.textContent = digest === null ? message : format_digest(digest);
+		entry.value.className = digest === null ? "value muted" : "value";
+		entry.copy.disabled = digest === null;
 	}
 
-	function update_stats(bytes) {
+	function update_stats(source) {
 		if (mode === "file") {
-			stats_box.textContent = file_name === "" ? "no file chosen" : file_name + " \u00b7 " + format_size(bytes === null ? 0 : bytes.length);
+			const name_and_size = source === null ? '' : source.name + " \u00b7 " + format_size(source.size);
+			stats_box.textContent = name_and_size || "no file chosen";
+			file_detail.textContent = name_and_size || "Or choose one. The file is read in this page only.";
 			return;
 		}
 
-		const count = bytes === null ? 0 : bytes.length;
 		const characters = Array.from(text_box.value).length;
 
-		stats_box.textContent = characters + (characters === 1 ? " character \u00b7 " : " characters \u00b7 ") + format_size(count);
+		stats_box.textContent = characters + (characters === 1 ? " character \u00b7 " : " characters \u00b7 ") + format_size(source.size);
 	}
 
 	/* ---------- compare ---------- */
 
-	function normalize_expected(value) {
-		return value.trim().replace(/[\s:]/g, "").toLowerCase();
+	/*
+		Whether a text has this digest anywhere in it, as hex or as base64. Checksums come with more around them: the name of the file, as sha256sum writes it, or sha256: before them.
+		Hex may be parted by spaces, colons or dashes, and base64 may have - and _ for + and /, and no = at its end.
+	*/
+	function holds_digest(text, digest) {
+		const as_hex = text.replace(/[\s:-]/g, '').toLowerCase();
+		const as_base64 = text.replace(/\s/g, '').replaceAll('-', '+').replaceAll('_', '/');
+
+		return as_hex.includes(to_hex(digest)) || as_base64.includes(to_base64(digest).replaceAll('=', ''));
 	}
 
 	function update_verdict() {
-		const expected = normalize_expected(compare_box.value);
+		const expected = compare_box.value;
 
 		for (const algorithm of algorithms) {
 			rows[algorithm.id].row.classList.remove("hit");
-		}
-
-		if (expected === "") {
-			verdict_box.hidden = true;
-			return;
 		}
 
 		let matched = null;
@@ -712,11 +755,17 @@
 		for (const algorithm of algorithms) {
 			const entry = rows[algorithm.id];
 
-			if (entry.hex !== "" && entry.hex === expected) {
+			if (entry.digest !== null && holds_digest(expected, entry.digest)) {
 				matched = algorithm.label;
 				entry.row.classList.add("hit");
 				break;
 			}
+		}
+
+		// While a hash is still missing, only a match is certain.
+		if (matched === null && (expected.trim() === '' || missing > 0)) {
+			verdict_box.hidden = true;
+			return;
 		}
 
 		verdict_box.hidden = false;
@@ -742,6 +791,7 @@
 		text_box.hidden = next !== "text";
 		drop_zone.classList.toggle("active", next === "file");
 
+		clear_rows("hashing\u2026");
 		recompute();
 	}
 
@@ -750,24 +800,8 @@
 			return;
 		}
 
-		file_name = file.name;
-		file_detail.textContent = "Reading " + file.name + "\u2026";
-
-		const reader = new FileReader();
-
-		reader.onload = function () {
-			file_bytes = new Uint8Array(reader.result);
-			file_detail.textContent = file.name + " \u00b7 " + format_size(file_bytes.length);
-			recompute();
-		};
-
-		reader.onerror = function () {
-			file_bytes = null;
-			file_detail.textContent = "Could not read that file.";
-			recompute();
-		};
-
-		reader.readAsArrayBuffer(file);
+		chosen_file = file;
+		set_mode("file");
 	}
 
 	let debounce_timer = null;
@@ -786,10 +820,7 @@
 
 	document.getElementById("clear_button").addEventListener("click", function () {
 		if (mode === "file") {
-			file_bytes = null;
-			file_name = "";
-			file_input.value = "";
-			file_detail.textContent = "Or choose one. The file is read in this page only.";
+			chosen_file = null;
 		}
 
 		else {
@@ -801,18 +832,38 @@
 	});
 
 	document.getElementById("choose_button").addEventListener("click", function () { file_input.click(); });
-	file_input.addEventListener("change", function () { load_file(file_input.files[0]); });
-
-	drop_zone.addEventListener("dragover", function (event) {
-		event.preventDefault();
-		drop_zone.classList.add("over");
+	file_input.addEventListener("change", function () {
+		load_file(file_input.files[0]);
+		// So that the same file can be chosen again, such as after it was changed.
+		file_input.value = '';
 	});
 
-	drop_zone.addEventListener("dragleave", function () { drop_zone.classList.remove("over"); });
+	// The element that a dragged file is over. Leaving that one is leaving the page.
+	let drag_target = null;
 
-	drop_zone.addEventListener("drop", function (event) {
+	// A file may be dropped anywhere on the page, under Text too. Text that is dragged is left to the browser.
+	function carries_files(event) {
+		return event.dataTransfer.types.includes("Files");
+	}
+
+	function drag_over(event) {
+		if (!carries_files(event)) return;
 		event.preventDefault();
-		drop_zone.classList.remove("over");
+		drag_target = event.target;
+		source_box.classList.add("over");
+	}
+
+	window.addEventListener("dragenter", drag_over);
+	window.addEventListener("dragover", drag_over);
+
+	window.addEventListener("dragleave", function (event) {
+		if (event.target === drag_target) source_box.classList.remove("over");
+	});
+
+	window.addEventListener("drop", function (event) {
+		if (!carries_files(event)) return;
+		event.preventDefault();
+		source_box.classList.remove("over");
 		load_file(event.dataTransfer.files[0]);
 	});
 
@@ -829,11 +880,19 @@
 			other.classList.toggle("on", other === button);
 		}
 
-		recompute();
+		// Only the form changes, so nothing is hashed again.
+		for (const id in rows) set_row(id, rows[id].digest, rows[id].value.textContent);
 	});
 
 	build_rows();
-	recompute();
+
+	/*
+		A browser puts back what the field held, as after going back to this page. Chrome does so only just before this event, and sends no input event.
+		If the browser kept the whole page, the hashes are there already.
+	*/
+	window.addEventListener("pageshow", function (event) {
+		if (!event.persisted) recompute();
+	});
 </script>
 
 </body>

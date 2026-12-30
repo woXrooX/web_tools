@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Text bench</title>
+<meta name="description" content="Change the case, spacing, lines, characters or encoding of a text, one change after another. Runs in your browser. Nothing is uploaded.">
 
 <link rel="icon" href="../../images/Favicon/logo.ico" sizes="32x32">
 <link rel="icon" href="../../images/Favicon/logo_96x96.png" type="image/png" sizes="96x96">
@@ -16,15 +17,15 @@
 <style>
 	body {
 		margin: 0;
-		padding: 28px 20px 64px;
 		background: var(--page);
 		color: var(--ink);
 		font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
 	}
 
 	.page {
-		max-width: 880px;
+		max-width: 920px;
 		margin: 0 auto;
+		padding: 28px 20px 64px;
 	}
 
 	h1 {
@@ -112,7 +113,13 @@
 	.group.plain .grid button { font-family: inherit; }
 
 	@media (max-width: 520px) {
-		.grid button { flex: 1 1 auto; }
+		.stats { width: 100%; }
+		.bar button, .grid button { flex: 1 1 auto; }
+	}
+
+	/* 16px keeps iOS from zooming in on a field that is tapped. */
+	@media (pointer: coarse) {
+		textarea { font-size: 16px; }
 	}
 </style>
 </head>
@@ -132,6 +139,7 @@
 		<div class="bar">
 			<span class="stats" id="stats">0 characters · 0 words · 1 line</span>
 			<button id="undo" type="button" disabled>Undo</button>
+			<button id="redo" type="button" disabled>Redo</button>
 			<button id="clear" type="button">Clear</button>
 			<button id="copy" type="button">Copy</button>
 		</div>
@@ -145,7 +153,16 @@
 	var text_box = document.getElementById("text");
 	var stats_box = document.getElementById("stats");
 	var undo_button = document.getElementById("undo");
-	var undo_stack = [];
+	var redo_button = document.getElementById("redo");
+
+	/*
+		What is no letter, digit or space, with the marks that stand on it. The marks on a letter belong to the letter, such as the vowel signs of Arabic and Hindi,
+		and so do the two characters that nobody sees, which join letters or keep them apart.
+	*/
+	const symbols = /[^\p{L}\p{Mn}\p{Mc}\p{N}\s\u200c\u200d][\p{M}\u200c\u200d]*|\ufe0f/gu;
+
+	// Parts a text into what people take for one character: a letter with its accents, or an emoji with its skin tone.
+	const characters = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
 	function split_words(text) {
 		var trimmed = text.trim();
@@ -156,23 +173,111 @@
 		return text.split(/\r?\n/);
 	}
 
-	function to_words(text) {
-		return text
-			.replace(/[_\-]+/g, " ")
-			.replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-			.replace(/[^A-Za-z0-9 ]+/g, " ")
-			.trim()
-			.split(/\s+/)
-			.filter(function (word) { return word !== ""; })
-			.map(function (word) { return word.toLowerCase(); });
+	// The words of a line in small letters. They are parted by everything that is no letter or digit, but not by an apostrophe: don't is dont.
+	function to_words(line) {
+		return split_words(line.replace(/['’]/g, '').replace(symbols, ' ').toLowerCase());
 	}
 
+	// Georgian has capitals for whole texts only, not for the first letter of a word. The one letter that ﬁ is in a text from a PDF becomes two, of which one is a capital.
 	function capitalize(word) {
-		return word.charAt(0).toUpperCase() + word.slice(1);
+		return word.replace(/^(?!\p{Script=Georgian})\p{L}/u, function (letter) {
+			const capital = letter.toUpperCase();
+			return capital[0] + capital.slice(1).toLowerCase();
+		});
 	}
 
+	/*
+		One name for each line, with separator between its words. A capital begins a new word, also after an acronym: parseHTTPResponse is parse, HTTP and Response.
+		In the name, the words from the place capitals_from on begin with a capital.
+	*/
+	function to_names(text, separator, capitals_from) {
+		const names = [];
+		for (const line of split_lines(text)) {
+			const words = to_words(line.replace(/[\p{Ll}\p{N}]\p{M}*(?=\p{Lu})|\p{Lu}\p{M}*(?=\p{Lu}\p{M}*\p{Ll})/gu, "$& "));
+			for (let index = capitals_from; index < words.length; index++) words[index] = capitalize(words[index]);
+			names.push(words.join(separator));
+		}
+		return names.join('\n');
+	}
+
+	function to_slugs(text) {
+		const slugs = [];
+		for (const line of split_lines(strip_accents(text))) slugs.push(to_words(line).join('-'));
+		return slugs.join('\n');
+	}
+
+	// What follows an apostrophe goes on with the word, as in don't. Only after o', d' and l' a name begins: O'Neill, D'Artagnan, L'École.
+	function title_case(text) {
+		const words = /([odl]['’](?=\p{L}[\p{L}\p{M}]))?([\p{L}\p{M}\p{N}_]+(?:['’][\p{L}\p{M}\p{N}_]+)*)/gu;
+		return text.toLowerCase().replace(words, function (match, article, word) { return capitalize(article || '') + capitalize(word); });
+	}
+
+	/*
+		Takes the accents off the letters of Latin and Greek, and off others where an accent is a character of its own, such as the stress in Russian.
+		й, ї and the letters of Korean are letters without an accent. ё becomes е, as in PostgreSQL's unaccent.
+	*/
 	function strip_accents(text) {
-		return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+		return text
+			.replace(/\p{L}[\u0300-\u036f]+/gu, function (letter) { return letter.normalize("NFC"); })
+			.replace(/[\p{Script=Latin}\p{Script=Greek}Ёё]+/gu, function (letters) { return letters.normalize("NFD"); })
+			.replace(/[\u0300-\u036f]/g, '');
+	}
+
+	function count_characters(text) {
+		// Below U+0300 nothing joins, so a long text in English needs no parting.
+		if (!/[^\0-\u02ff]/.test(text)) return text.length;
+		let count = 0;
+		for (const character of characters.segment(text)) count++;
+		return count;
+	}
+
+	function reverse_text(text) {
+		const parts = [];
+		for (const character of characters.segment(text)) parts.push(character.segment);
+		return parts.reverse().join('');
+	}
+
+	/*
+		How many spaces one level of indent has in these lines: the step, in or out, that most of them take from the line before, and the smaller one of two that are as frequent. 4 if there is none.
+		The first line steps in from the edge, but if it stands far in, that may be several levels at once and says nothing.
+	*/
+	function indent_width(lines) {
+		const counts = { 2: 0, 3: 0, 4: 0, 8: 0 };
+		let before = null;
+		for (const line of lines) {
+			if (line.trim() === '') continue;
+			const indent = /^ */.exec(line)[0].length;
+			if (before === null) before = indent < 4 ? 0 : indent;
+			const step = Math.abs(indent - before);
+			if (step in counts) counts[step]++;
+			before = indent;
+		}
+
+		let width = 4;
+		let most = 0;
+		for (const step of [2, 3, 4, 8]) {
+			if (counts[step] <= most) continue;
+			width = step;
+			most = counts[step];
+		}
+		return width;
+	}
+
+	// Spaces that make no whole level stay, as in text that is lined up with something.
+	function indent_with_tabs(text) {
+		const lines = split_lines(text);
+		const level = ' '.repeat(indent_width(lines));
+		for (let index = 0; index < lines.length; index++) lines[index] = lines[index].replace(/^ +/, function (spaces) { return spaces.replaceAll(level, '\t'); });
+		return lines.join('\n');
+	}
+
+	// The browser knows every name that HTML has for a character. In a textarea it reads them, and takes everything else for text.
+	function unescape_html(text) {
+		const reader = document.createElement("textarea");
+		return text.replace(/&(?:#\d+|#x[\da-f]+|[a-z][\da-z]*);/gi, function (reference) {
+			reader.innerHTML = reference;
+			return reader.value;
+		});
 	}
 
 	function encode_base64(text) {
@@ -194,26 +299,20 @@
 			items: [
 				{ label: "UPPERCASE", run: function (t) { return t.toUpperCase(); } },
 				{ label: "lowercase", run: function (t) { return t.toLowerCase(); } },
-				{ label: "Title Case", run: function (t) {
-					return t.toLowerCase().replace(/\b\p{L}/gu, function (character) { return character.toUpperCase(); });
-				} },
+				{ label: "Title Case", run: title_case },
 				{ label: "Sentence case", run: function (t) {
-					return t.toLowerCase().replace(/(^\s*\p{L})|([.!?]\s+\p{L})/gu, function (match) { return match.toUpperCase(); });
+					return t.toLowerCase().replace(/(^\s*|[.!?]\s+)(\p{L})/gu, function (match, before, letter) { return before + capitalize(letter); });
 				} },
 				{ label: "tOGGLE cASE", run: function (t) {
 					return t.replace(/\p{L}/gu, function (character) {
 						return character === character.toLowerCase() ? character.toUpperCase() : character.toLowerCase();
 					});
 				} },
-				{ label: "camelCase", run: function (t) {
-					return to_words(t).map(function (word, index) { return index === 0 ? word : capitalize(word); }).join("");
-				} },
-				{ label: "PascalCase", run: function (t) {
-					return to_words(t).map(capitalize).join("");
-				} },
-				{ label: "snake_case", run: function (t) { return to_words(t).join("_"); } },
-				{ label: "kebab-case", run: function (t) { return to_words(t).join("-"); } },
-				{ label: "CONSTANT_CASE", run: function (t) { return to_words(t).join("_").toUpperCase(); } }
+				{ label: "camelCase", run: function (t) { return to_names(t, '', 1); } },
+				{ label: "PascalCase", run: function (t) { return to_names(t, '', 0); } },
+				{ label: "snake_case", run: function (t) { return to_names(t, '_', Infinity); } },
+				{ label: "kebab-case", run: function (t) { return to_names(t, '-', Infinity); } },
+				{ label: "CONSTANT_CASE", run: function (t) { return to_names(t, '_', Infinity).toUpperCase(); } }
 			]
 		},
 		{
@@ -229,11 +328,7 @@
 					return split_lines(t).filter(function (line) { return line.trim() !== ""; }).join("\n");
 				} },
 				{ label: "Tabs to spaces", run: function (t) { return t.replace(/\t/g, "    "); } },
-				{ label: "Leading spaces to tabs", run: function (t) {
-					return split_lines(t).map(function (line) {
-						return line.replace(/^ +/, function (spaces) { return "\t".repeat(Math.floor(spaces.length / 4)); });
-					}).join("\n");
-				} }
+				{ label: "Leading spaces to tabs", run: indent_with_tabs }
 			]
 		},
 		{
@@ -248,10 +343,10 @@
 				} },
 				{ label: "Reverse order", run: function (t) { return split_lines(t).reverse().join("\n"); } },
 				{ label: "Remove duplicates", run: function (t) {
-					var seen = {};
+					const seen = new Set();
 					return split_lines(t).filter(function (line) {
-						if (seen[line] === true) { return false; }
-						seen[line] = true;
+						if (seen.has(line)) { return false; }
+						seen.add(line);
 						return true;
 					}).join("\n");
 				} },
@@ -270,14 +365,12 @@
 			name: "Characters",
 			plain: true,
 			items: [
-				{ label: "Reverse text", run: function (t) { return Array.from(t).reverse().join(""); } },
-				{ label: "Remove punctuation", run: function (t) { return t.replace(/[^\p{L}\p{N}\s]/gu, ""); } },
+				{ label: "Reverse text", run: reverse_text },
+				{ label: "Remove punctuation", run: function (t) { return t.replace(symbols, ''); } },
 				{ label: "Remove accents", run: strip_accents },
-				{ label: "Make a url slug", run: function (t) {
-					return strip_accents(t).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-				} },
+				{ label: "Make a url slug", run: to_slugs },
 				{ label: "Straighten quotes", run: function (t) {
-					return t.replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[\u2013\u2014]/g, "-");
+					return t.replace(/[\u2018-\u201b]/g, "'").replace(/[\u201c-\u201f]/g, '"').replace(/[\u2013\u2014]/g, "-");
 				} }
 			]
 		},
@@ -292,44 +385,123 @@
 				{ label: "Escape html", run: function (t) {
 					return t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 				} },
-				{ label: "Unescape html", run: function (t) {
-					return t.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
-				} },
+				{ label: "Unescape html", run: unescape_html },
 				{ label: "Quote as a json string", run: function (t) { return JSON.stringify(t); } }
 			]
 		}
 	];
 
-	function update_stats() {
+	/*
+		Undo and Redo go through these texts: every one that there was, whether typed or made by a button, and place is the one that shows.
+		The browser has a history of its own for what is typed, but it breaks when a script sets the text.
+	*/
+	const texts = [text_box.value];
+	let place = 0;
+
+	// All of them together have at most this many characters, some 100 MB. The oldest go first.
+	const history_limit = 100000000;
+
+	// What the browser says of a change, and with which others it joins into one step if they come within a second: typed letters, deleted letters, and the two halves of dragging a word.
+	const step_kinds = {
+		insertText: "typed",
+		insertCompositionText: "typed",
+		deleteCompositionText: "typed",
+		insertFromComposition: "typed",
+		deleteContentBackward: "deleted",
+		deleteContentForward: "deleted",
+		deleteByDrag: "dragged",
+		insertFromDrop: "dragged"
+	};
+	let last_kind;
+	let last_time = 0;
+
+	// Takes the text as it is now into the history, unless it is there. What was undone before can't be redone after it.
+	function remember(kind, time) {
+		const text = text_box.value;
+		if (text === texts[place]) return;
+
+		texts.length = place + 1;
+		if (kind !== undefined && kind === last_kind && time - last_time < 1000) texts.pop();
+		last_kind = undefined;
+		if (text !== texts[texts.length - 1]) {
+			texts.push(text);
+			last_kind = kind;
+			last_time = time;
+		}
+
+		let size = 0;
+		for (const one of texts) size += one.length;
+		while (size > history_limit && texts.length > 2) size -= texts.shift().length;
+		place = texts.length - 1;
+	}
+
+	// The end of what differs between two texts, as a place in the second one.
+	function end_of_change(before, after) {
+		const shorter = Math.min(before.length, after.length);
+		let start = 0;
+		while (start < shorter && before.charCodeAt(start) === after.charCodeAt(start)) start++;
+		let rest = 0;
+		while (rest < shorter - start && before.charCodeAt(before.length - 1 - rest) === after.charCodeAt(after.length - 1 - rest)) rest++;
+
+		const end = after.length - rest;
+		// Not between the two halves of an emoji.
+		return after.codePointAt(end - 1) > 0xffff ? end + 1 : end;
+	}
+
+	// One step through the history: -1 for Undo, 1 for Redo. While one types, the cursor goes to what changed. After a button the box stays as one looks at it.
+	function travel(step) {
+		remember();
+		const before = texts[place];
+		const after = texts[place + step];
+		if (after === undefined) return;
+
+		const typing = document.activeElement === text_box;
+		place += step;
+		last_kind = undefined;
+		text_box.value = after;
+		update_bar();
+		if (!typing) return;
+
+		// A browser scrolls to the cursor when the box gets the focus, not when a script moves the cursor.
+		const cursor = end_of_change(before, after);
+		text_box.blur();
+		text_box.setSelectionRange(cursor, cursor);
+		text_box.focus();
+	}
+
+	function update_bar() {
 		var value = text_box.value;
+		const character_count = count_characters(value);
 		var word_count = split_words(value).length;
 		var line_count = split_lines(value).length;
-		stats_box.textContent = value.length + (value.length === 1 ? " character · " : " characters · ")
+		stats_box.textContent = character_count + (character_count === 1 ? " character · " : " characters · ")
 			+ word_count + (word_count === 1 ? " word · " : " words · ")
 			+ line_count + (line_count === 1 ? " line" : " lines");
+		undo_button.disabled = place === 0;
+		redo_button.disabled = place === texts.length - 1;
 	}
 
 	function set_text(new_value) {
 		if (new_value === text_box.value) { return; }
-		undo_stack.push(text_box.value);
-		if (undo_stack.length > 50) { undo_stack.shift(); }
-		undo_button.disabled = false;
+		remember();
 		text_box.value = new_value;
-		update_stats();
+		remember();
+		update_bar();
 	}
 
 	function apply(transform, button) {
 		try {
 			set_text(transform.run(text_box.value));
 		} catch (error) {
-			flash(button, "Did not work");
+			flash(button, transform.label, "Did not work");
 		}
 	}
 
-	function flash(button, message) {
-		var original = button.textContent;
+	// Shows a message on a button for a moment, and then the button's own label again.
+	function flash(button, label, message) {
 		button.textContent = message;
-		setTimeout(function () { button.textContent = original; }, 1200);
+		clearTimeout(button.reset_timer);
+		button.reset_timer = setTimeout(function () { button.textContent = label; }, 1200);
 	}
 
 	function build_groups() {
@@ -357,12 +529,28 @@
 		});
 	}
 
-	document.getElementById("undo").addEventListener("click", function () {
-		if (undo_stack.length === 0) { return; }
-		text_box.value = undo_stack.pop();
-		undo_button.disabled = undo_stack.length === 0;
-		update_stats();
-		text_box.focus();
+	undo_button.addEventListener("click", function () { travel(-1); });
+	redo_button.addEventListener("click", function () { travel(1); });
+
+	/*
+		Ctrl+Z or ⌘Z, the same with Shift, and Ctrl+Y, wherever the focus is: a button has it once it was pressed.
+		A key that types a letter of another alphabet counts as the one that a US keyboard has at its place, so they work with a Russian keyboard too.
+		Without anything to redo, Ctrl+Y is left to the browser: on a Mac it puts back what Ctrl+K took.
+	*/
+	document.addEventListener("keydown", function (event) {
+		if (!(event.ctrlKey || event.metaKey) || event.altKey || event.isComposing) return;
+		const key = (event.key > '\u007f' ? event.code.replace("Key", '') : event.key).toLowerCase();
+		const redo = key === 'z' && event.shiftKey || key === 'y' && event.ctrlKey && !event.shiftKey && !redo_button.disabled;
+		if (key !== 'z' && !redo) return;
+		event.preventDefault();
+		travel(redo ? 1 : -1);
+	});
+
+	// Undo and Redo in the browser's own menus, or by shaking an iPhone.
+	text_box.addEventListener("beforeinput", function (event) {
+		if (event.inputType !== "historyUndo" && event.inputType !== "historyRedo") return;
+		event.preventDefault();
+		travel(event.inputType === "historyRedo" ? 1 : -1);
 	});
 
 	document.getElementById("clear").addEventListener("click", function () {
@@ -374,17 +562,25 @@
 		var button = event.currentTarget;
 		text_box.select();
 		if (navigator.clipboard && window.isSecureContext) {
-			navigator.clipboard.writeText(text_box.value).then(function () { flash(button, "Copied"); });
+			navigator.clipboard.writeText(text_box.value).then(function () { flash(button, "Copy", "Copied"); }, function () { flash(button, "Copy", "Did not work"); });
 		} else {
 			document.execCommand("copy");
-			flash(button, "Copied");
+			flash(button, "Copy", "Copied");
 		}
 	});
 
-	text_box.addEventListener("input", update_stats);
+	text_box.addEventListener("input", function (event) {
+		remember(step_kinds[event.inputType], event.timeStamp);
+		update_bar();
+	});
+
+	// A browser puts back what the box held, as after going back to this page. Chrome does so only just before this event, and sends no input event.
+	window.addEventListener("pageshow", function () {
+		if (texts.length === 1) texts[0] = text_box.value;
+		update_bar();
+	});
 
 	build_groups();
-	update_stats();
 </script>
 </body>
 </html>

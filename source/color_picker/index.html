@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Color picker</title>
+<meta name="description" content="Convert a color between hex, rgb, hsl, hwb, lab, lch, oklab, oklch and Display P3. Paste any CSS format, change it with sliders, and share it by its address. Runs in your browser.">
 
 <link rel="icon" href="../../images/Favicon/logo.ico" sizes="32x32">
 <link rel="icon" href="../../images/Favicon/logo_96x96.png" type="image/png" sizes="96x96">
@@ -120,11 +121,12 @@
 	}
 
 	.track {
+		--track_height: 22px;
 		-webkit-appearance: none;
 		appearance: none;
 		display: block;
 		width: 100%;
-		height: 22px;
+		height: var(--track_height);
 		margin: 0;
 		border-radius: var(--radius);
 		background-color: var(--well);
@@ -145,12 +147,12 @@
 	}
 
 	.track::-webkit-slider-runnable-track {
-		height: 22px;
+		height: var(--track_height);
 		background: transparent;
 	}
 
 	.track::-moz-range-track {
-		height: 22px;
+		height: var(--track_height);
 		background: transparent;
 	}
 
@@ -158,7 +160,7 @@
 		-webkit-appearance: none;
 		appearance: none;
 		width: 10px;
-		height: 28px;
+		height: calc(var(--track_height) + 6px);
 		margin-top: -3px;
 		border: 2px solid #ffffff;
 		border-radius: 3px;
@@ -169,7 +171,7 @@
 	.track::-moz-range-thumb {
 		box-sizing: border-box;
 		width: 10px;
-		height: 28px;
+		height: calc(var(--track_height) + 6px);
 		border: 2px solid #ffffff;
 		border-radius: 3px;
 		background: transparent;
@@ -251,6 +253,7 @@
 		font-size: 13px;
 	}
 
+	.slider_value.invalid,
 	.format_input.invalid {
 		outline: 2px solid var(--danger);
 		outline-offset: -2px;
@@ -291,16 +294,54 @@
 			gap: 8px;
 		}
 
+		.formats {
+			gap: 12px;
+		}
+
 		.format_row {
 			grid-template-columns: minmax(0, 1fr) 64px;
 			gap: 4px 8px;
 		}
 
 		.format_name {
-			grid-column: 1 / -1;
 			flex-direction: row;
 			gap: 8px;
 			align-items: baseline;
+		}
+
+		.format_input {
+			grid-row: 2;
+			grid-column: 1 / -1;
+		}
+	}
+
+	@media (pointer: coarse) {
+		.track {
+			--track_height: 44px;
+		}
+
+		/*
+			An iPhone or iPad moves a slider only by its thumb, so the thumb is as wide as a fingertip. It looks the same, because its sides are not seen,
+			and it stands at the same places, because the track goes on as far at both ends.
+		*/
+		.track::-webkit-slider-runnable-track {
+			margin: 0 -17px;
+		}
+
+		.track::-webkit-slider-thumb {
+			width: 44px;
+			height: calc(var(--track_height) + 8px);
+			margin-top: -4px;
+			border: solid transparent;
+			border-width: 0 16px;
+			border-radius: 20px / 4px;
+			box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.7), inset 0 0 0 3px #ffffff, inset 0 0 0 4px rgba(0, 0, 0, 0.7);
+		}
+
+		/* 16px keeps iOS from zooming in on a field that is tapped. */
+		.format_input,
+		.slider_value {
+			font-size: 16px;
 		}
 	}
 </style>
@@ -409,6 +450,24 @@
 		[11844 / 330415, -50337 / 660830, 316169 / 330415]
 	];
 
+	const matrix_linear_a98_to_xyz = [
+		[573536 / 994567, 263643 / 1420810, 187206 / 994567],
+		[591459 / 1989134, 6239551 / 9945670, 374412 / 4972835],
+		[53769 / 1989134, 351524 / 4972835, 4929758 / 4972835]
+	];
+
+	const matrix_linear_rec2020_to_xyz = [
+		[63426534 / 99577255, 20160776 / 139408157, 47086771 / 278816314],
+		[26158966 / 99577255, 472592308 / 697040785, 8267143 / 139408157],
+		[0, 19567812 / 697040785, 295819943 / 278816314]
+	];
+
+	const matrix_linear_prophoto_to_xyz_d50 = [
+		[0.7977666449006423, 0.13518129740053308, 0.0313477341283922],
+		[0.2880748288194013, 0.711835234241873, 0.00008993693872564],
+		[0, 0, 0.8251046025104602]
+	];
+
 	const matrix_d65_to_d50 = [
 		[1.0479297925449969, 0.022946870601609652, -0.05019226628920524],
 		[0.02962780877005599, 0.9904344267538799, -0.017073799063418826],
@@ -450,6 +509,8 @@
 	const lab_kappa = 24389 / 27;
 	const achromatic_epsilon = 1e-7;
 	const gamut_epsilon = 0.000075;
+	// Calculating loses less than this. Rounding adds it, so that color(display-p3 0.5 0.5 0.5) is a gray as hex too, and the contrast of lab(100 0 0) is the 21 of white.
+	const rounding_epsilon = 1e-9;
 
 	function multiply(matrix, vector) {
 		return matrix.map(function (row) {
@@ -495,6 +556,33 @@
 
 	function xyz_to_p3(xyz) {
 		return gamma_encode(multiply(matrix_xyz_to_linear_p3, xyz));
+	}
+
+	// The curve of a space without a straight part near black. Sign preserving too.
+	function raise(channels, exponent) {
+		const raised = [];
+		for (const value of channels) raised.push(Math.sign(value) * Math.pow(Math.abs(value), exponent));
+		return raised;
+	}
+
+	function prophoto_to_xyz(rgb) {
+		const linear = raise(rgb, 1.8);
+		for (let index = 0; index < linear.length; index++)
+			if (Math.abs(rgb[index]) <= 16 / 512) linear[index] = rgb[index] / 16;
+		return multiply(matrix_d50_to_d65, multiply(matrix_linear_prophoto_to_xyz_d50, linear));
+	}
+
+	// The spaces of color() other than srgb and srgb-linear.
+	function space_to_xyz(space, values) {
+		if (space === "display-p3") return p3_to_xyz(values);
+		if (space === "display-p3-linear") return multiply(matrix_linear_p3_to_xyz, values);
+		if (space === "a98-rgb") return multiply(matrix_linear_a98_to_xyz, raise(values, 563 / 256));
+		if (space === "prophoto-rgb") return prophoto_to_xyz(values);
+		// The curve that the specification has now. Chrome 159 and Safari 26 still paint an older one, where the middle is lighter.
+		if (space === "rec2020") return multiply(matrix_linear_rec2020_to_xyz, raise(values, 2.4));
+		if (space === "xyz" || space === "xyz-d65") return values;
+		if (space === "xyz-d50") return multiply(matrix_d50_to_d65, values);
+		throw new Error("Unsupported color space");
 	}
 
 	function xyz_to_lab(xyz) {
@@ -832,8 +920,8 @@
 				return read_channel(token, 1);
 			});
 			if (space === "srgb") return { rgb: values, alpha: alpha };
-			if (space === "display-p3") return { rgb: xyz_to_srgb(p3_to_xyz(values)), alpha: alpha };
-			throw new Error("Unsupported color space");
+			if (space === "srgb-linear") return { rgb: gamma_encode(values), alpha: alpha };
+			return { rgb: xyz_to_srgb(space_to_xyz(space, values)), alpha: alpha };
 		}
 
 		throw new Error("Unsupported function");
@@ -859,7 +947,7 @@
 	}
 
 	function to_byte(value) {
-		return Math.round(clamp(value, 0, 1) * 255);
+		return Math.round(clamp(value, 0, 1) * 255 + rounding_epsilon);
 	}
 
 	function alpha_text(alpha) {
@@ -1140,8 +1228,11 @@
 		});
 
 		slider.number.addEventListener("input", function () {
-			const text = slider.number.value.trim().replace(/%$/, "");
-			const value = Number(text);
+			// Where one writes 0,5 the number keys of a phone have a comma and no point.
+			const typed = slider.number.value.trim().replace(',', '.');
+			const text = typed.replace(/%$/, "");
+			// Alpha goes from 0 to 1, so 50% of it is 0.5.
+			const value = channel === "alpha" && typed !== text ? Number(text) / 100 : Number(text);
 
 			if (text === "" || !Number.isFinite(value)) {
 				slider.number.classList.add("invalid");
@@ -1209,7 +1300,7 @@
 		const first = relative_luminance(mixed);
 		const second = relative_luminance(background);
 		const ratio = (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
-		return (Math.floor(ratio * 100) / 100).toFixed(2) + ":1";
+		return (Math.floor(ratio * 100 + rounding_epsilon) / 100).toFixed(2) + ":1";
 	}
 
 	/* the hash holds hex when hex is exact, otherwise full precision color(srgb) */
@@ -1222,6 +1313,14 @@
 			return format_number(value, 6);
 		});
 		return encodeURIComponent(modern("color", ["srgb"].concat(values), state.alpha));
+	}
+
+	let address_timer = null;
+
+	// Writes the address once the color rests. In ten seconds Safari lets a page do that 100 times and Chrome 200 times, and a slider moves far more often.
+	function write_address() {
+		clearTimeout(address_timer);
+		address_timer = setTimeout(function () { history.replaceState(null, '', '#' + hash_text()); }, 300);
 	}
 
 	function render(source) {
@@ -1272,7 +1371,7 @@
 		contrast_white.textContent = contrast_ratio([1, 1, 1]);
 		contrast_black.textContent = contrast_ratio([0, 0, 0]);
 
-		history.replaceState(null, "", "#" + hash_text());
+		write_address();
 	}
 
 	/* ---------- toolbar ---------- */
@@ -1303,9 +1402,9 @@
 	/* ---------- start ---------- */
 
 	function load_from_hash() {
-		const text = decodeURIComponent(location.hash.slice(1));
-
 		try {
+			// A % that stands for itself stays, as in #hsl(211 64% 52%) typed by hand.
+			const text = location.hash.slice(1).replace(/%[0-9a-f]{2}/gi, decodeURIComponent);
 			if (text !== "") {
 				set_color(parse_color(text), null);
 				return;
