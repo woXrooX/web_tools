@@ -163,9 +163,17 @@ class Background {
 		reader.fillStyle = value;
 		if (reader.fillStyle !== first) return null;
 		if (first.startsWith('#')) return first;
-		const parts = first.match(/[\d.]+/g);
-		if (!parts || parts.length < 3) return null;
-		return this.#hex_of({ r: Number(parts[0]), g: Number(parts[1]), b: Number(parts[2]), a: parts.length > 3 ? Number(parts[3]) : 1 });
+		/*
+			The rest comes back as "rgba(r, g, b, a)", or in a newer form as it
+			was written, such as "oklch(0.7 0.1 200 / 0.5)". Mixed with itself,
+			that one becomes "color(srgb r g b / a)", with r, g and b up to 1.
+		*/
+		const newer = !first.startsWith("rgba");
+		if (newer) reader.fillStyle = `color-mix(in srgb, ${first}, ${first})`;
+		if (newer && !reader.fillStyle.startsWith("color(srgb")) return null;
+		const [r, g, b, a = 1] = reader.fillStyle.replaceAll("none", '0').match(/-?[\d.]+(?:e-?\d+)?/g);
+		const scale = newer ? 255 : 1;
+		return this.#hex_of({ r: r * scale, g: g * scale, b: b * scale, a: Number(a) });
 	}
 
 	// Paints the background over the canvas of a 2D context, all of it or the camera's area, for the camera.
