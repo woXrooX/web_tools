@@ -5,7 +5,7 @@
 	- Charge: shared, kept in memory cells, pushed along by an edge beside it, and gone after a while.
 	- Random networks. With 240 of them (seeds 1 to 60, 101 to 160 and 181 to 240 of the first kind, 1 to 60 of the second), 9 of 26,856 values
 	  were a 0 for a 1 or the other way round at 5 V, and 16 % were unknown; with 120 more at 4 V, 9 V and 12 V it was 8 of 16,000.
-	- Low supplies and one that moves, loops, the numbers that stand for a transistor, outputs that meet voltages, and what a circuit says of a block that cannot run so.
+	- Low supplies and one that moves, supplies that the gates' own loads pull down, several in one circuit, loops, the numbers that stand for a transistor, outputs that meet voltages, and what a circuit says of a block that cannot run so.
 	Each test returns checks in the validation tests' shape, { label, value, limit, unit, passed }.
 */
 const path = require("node:path");
@@ -23,6 +23,7 @@ function tests(lookup) {
 	const bridges = lookup("Bridges");
 	const engine_class = lookup("Engine");
 	const lab_class = lookup("Lab");
+	const logic_values = lookup("Logic").values;
 	const models = lookup("Models");
 	const spice = lookup("Spice");
 	const curve_options = lookup("GateTest").curve_options;
@@ -42,6 +43,32 @@ function tests(lookup) {
 		for (const number of numbers) steps.push({ [first]: number & 1, [second]: number >> 1 });
 		return steps;
 	};
+	/*
+		A circuit at rest, and after so many seconds more: { rest, end, points, letters }. rest and end: the voltages at the first end of each part named. points: its time points until then, Infinity where 5,000 were too few or one
+		had no solution. letters: what its outputs on nets with a voltage are at the end, a letter each.
+	*/
+	const run_circuit = (document, names, seconds, step) => {
+		const { netlist, part_nodes } = circuit.compile(document).whole;
+		const engine = new engine_class(netlist);
+		const at = () => {
+			const volts = [];
+			for (const name of names) volts.push(engine.voltage(part_nodes.get(name)[0]));
+			return volts;
+		};
+		let points = engine.operating_point().ok ? 0 : Infinity;
+		const rest = at();
+		if (points === 0) engine.start_transient(step);
+		while (engine.now < seconds && points < 5000) points = engine.advance(engine.now + 1e-16).ok ? points + 1 : Infinity;
+		let letters = '';
+		for (const output of engine.coupling ? engine.coupling.outputs : []) letters += logic_values[output.value];
+		return { rest: rest, end: at(), points: engine.now < seconds ? Infinity : points, letters: letters };
+	};
+	// The same of a lab's.
+	const run_through = (lab, names, seconds, step) => {
+		lab.bind();
+		return run_circuit(lab.project, names, seconds, step);
+	};
+
 	// Every ordered pair of four states, those where both inputs change at once too; and those where one does.
 	const every_change = [0, 1, 0, 2, 0, 3, 1, 2, 1, 3, 2, 3, 0];
 	const single_changes = [2, 3, 1, 0, 2, 0, 1, 3, 2];
@@ -149,6 +176,47 @@ function tests(lookup) {
 			steps.push({ [name]: state[name] });
 		}
 		return { circuit: { parts: parts, inputs: inputs }, steps: steps };
+	};
+
+	/*
+		Up to four gates as switches at random, on a weak supply or two: each input on the clock, an output, ground or its supply, each output with up to two loads, resistors or LEDs, to ground, a supply or another output, and now and then a
+		capacitor at the supply.
+	*/
+	const weak_board = (seed) => {
+		const next = random_from(seed);
+		const pick = (list) => list[Math.floor(next() * list.length)];
+		const ohms = (least, decades) => ({ resistance: Math.round(10 ** (least + decades * next())) });
+		const lab = new lab_class("Weak board " + seed);
+		const rails = ["VCC"];
+		const volts = pick([5, 5, 6, 9, 3 + 9 * next()]);
+		lab.add("dc_voltage", "V1", ["PLUS", '0'], { voltage: volts }).add("resistor", "RS", ["VCC", "PLUS"], ohms(1, 3));
+		if (next() < 0.2) {
+			rails.push("OTHER");
+			lab.add("dc_voltage", "V3", ["PLUS2", '0'], { voltage: 3 + 9 * next() }).add("resistor", "RS2", ["OTHER", "PLUS2"], ohms(1, 3));
+		}
+		const farads = pick([0, 0, 0, 1e-9, 1e-7]);
+		if (farads) lab.add("capacitor", "CS", ["VCC", '0'], { capacitance: farads });
+		lab.add("pulse_voltage", "V2", ["CLOCK", '0'], { low: 0, high: pick([volts, 5]), delay: 1e-6, rise: 1e-8, fall: 1e-8, width: 2e-5, period: 4e-5 });
+		const nets = ["CLOCK"];
+		const gates = 1 + Math.floor(4 * next());
+		let loads = 0;
+		for (let gate = 1; gate <= gates; gate++) {
+			const [name, pins] = pick([["CMOS inverter", ['A']], ["CMOS NAND gate", ['A', 'B']], ["CMOS NOR gate", ['A', 'B']]]);
+			const rail = pick(rails);
+			const output = 'O' + gate;
+			const wired = { VDD: rail, GND: '0', Y: output };
+			for (const pin of pins) wired[pin] = next() < 0.5 ? pick(nets) : next() < 0.5 ? '0' : rail;
+			nets.push(output);
+			for (let count = pick([0, 1, 1, 1, 2]); count; count--) {
+				const [id, middle] = ['R' + ++loads, 'L' + loads];
+				const kind = next();
+				if (kind < 0.3) lab.add("resistor", id, [output, middle], ohms(1.5, 2.5)).add("led_red", 'D' + loads, [middle, '0']);
+				else if (kind < 0.5) lab.add("resistor", id, [output, middle], ohms(1.5, 2.5)).add("led_red", 'D' + loads, [rail, middle]);
+				else lab.add("resistor", id, [output, kind < 0.7 ? '0' : kind < 0.9 ? pick(rails) : pick(nets)], ohms(1.5, 2.5));
+			}
+			lab.add(name, 'U' + gate, wired, {}, { level: "switch" });
+		}
+		return lab;
 	};
 
 	// The largest difference between two sets of a transistor's numbers, as a part of the first's: Infinity where one has something that the other has not.
@@ -554,6 +622,240 @@ function tests(lookup) {
 				const unknown = simulate(row, nets, [{ run: 1e-6 }], 1e-7).rows;
 				for (const [index, name] of names.entries())
 					checks.push(near("Nothing known: the " + name + " net", unknown[unknown.length - 1][1 + index], 1.824, 0.03, "volt"));
+				return checks;
+			}
+		},
+		{
+			id: "switches_weak_supply",
+			group: "Switch level",
+			title: "A supply that the gates' own loads pull down",
+			about: "An inverter, a NAND gate and a NOR gate as switches on 5 V and 9 V over 47 Ω to 4.7 kΩ, each with a load to ground, one to the supply and an LED both ways, beside the same gates as transistors: the current from the supply, at rest and after 0.1 ms, and how many time points that takes. With some of them the supply comes down to where the gate's upper transistors let go, at 3.2 V: there the version before went between a 1 and nothing for ever, 100,000 time points for the first 0.012 ms of an inverter on 5 V over 220 Ω with an LED over 150 Ω. Then an inverter on 2.5 V to 3.5 V with its input at 0 V and 1 kΩ on its output: what it gives around that voltage; before, such an input counted as unknown below it. Then an inverter on 9 to 12 V over 220 Ω to 1 kΩ with 5 V at its input, which its own load would take to where that input turns its upper transistor off: before, it went to and fro there as well. And boards of up to four gates at random, with a clock of 5 V or as high as the supply, loads to every side, now and then a second supply and a capacitor: whether each gets through 0.1 ms with 5,000 time points. Before, 19 of the 60 did not.",
+			run: () => {
+				const checks = [];
+				let [largest, moved, most] = [0, 0, 0];
+				const gates = [["CMOS inverter", ['A']], ["CMOS NAND gate", ['A', 'B']], ["CMOS NOR gate", ['A', 'B']]];
+				// A gate with its inputs on one net and a load, to the supply where that net is the supply, else to ground; on a voltage behind a resistor.
+				const loaded = (name, pins, level, input, volts, series, load, ohms) => {
+					const lab = new lab_class("Weak supply");
+					lab.add("dc_voltage", "V1", ["PLUS", '0'], { voltage: volts }).add("resistor", "R1", ["VCC", "PLUS"], { resistance: series });
+					const nets = { VDD: "VCC", GND: '0', Y: "OUT" };
+					for (const pin of pins) nets[pin] = input;
+					lab.add(name, "U1", nets, {}, level ? { level: level } : {});
+					const down = input !== "VCC";
+					if (load === "led_red") lab.add("resistor", "R2", ["OUT", "LED"], { resistance: ohms }).add("led_red", "D1", down ? ["LED", '0'] : ["VCC", "LED"]);
+					else lab.add("resistor", "R2", ["OUT", down ? '0' : "VCC"], { resistance: ohms });
+					return lab;
+				};
+				let count = 0;
+				for (const [name, pins] of gates) for (const input of ['0', "VCC"]) for (const volts of [5, 9]) for (const series of [47, 220, 1000, 4700]) for (const [load, ohms] of [["led_red", 150], ["resistor", 1000]]) {
+					const mine = run_through(loaded(name, pins, "switch", input, volts, series, load, ohms), ["R1", "R2"], 1e-4, 1e-6);
+					const real = run_through(loaded(name, pins, null, input, volts, series, load, ohms), ["R1", "R2"], 1e-6, 1e-6);
+					largest = Math.max(largest, Math.abs((volts - mine.end[0]) / (volts - real.end[0]) - 1));
+					moved = Math.max(moved, Math.abs(mine.end[0] - mine.rest[0]), Math.abs(mine.end[1] - mine.rest[1]));
+					most = Math.max(most, mine.points);
+					count++;
+				}
+				checks.push(check("The current from " + count + " supplies against the transistors', largest error", largest <= 0.05, (100 * largest).toFixed(1) + " %", "at most 5 %"));
+				checks.push(near("Voltages after 0.1 ms against those at rest", moved, 0, 2e-3, "volt"));
+				checks.push(check("Time points for that, at most", most <= 120, String(most), "120"));
+
+				const listed = run_through(loaded("CMOS inverter", ['A'], "switch", '0', 5, 220, "led_red", 150), ["R1", "R2"], 1e-3, 1e-5);
+				const drawn_one = run_through(loaded("CMOS inverter", ['A'], null, '0', 5, 220, "led_red", 150), ["R1", "R2"], 1e-6, 1e-6);
+				checks.push(same("5 V over 220 Ω, and an LED over 150 Ω: the inverter's output", listed.letters, '1'));
+				checks.push(near("Its supply, against the transistors'", listed.end[0], drawn_one.end[0], 0.02, "volt"));
+				checks.push(check("Its time points for 1 ms", listed.points <= 120, String(listed.points), "120"));
+
+				let [low_values, low_error] = ['', 0];
+				for (const volts of [2.5, 3, 3.25, 3.3, 3.5]) {
+					const ends = [];
+					for (const level of ["switch", null]) {
+						const lab = new lab_class("Low supply");
+						lab.add("dc_voltage", "V1", ["VCC", '0'], { voltage: volts }).add("resistor", "R1", ["IN", '0'], { resistance: 1000 }).add("resistor", "R2", ["OUT", '0'], { resistance: 1000 });
+						lab.add("CMOS inverter", "U1", { A: "IN", Y: "OUT", VDD: "VCC", GND: '0' }, {}, level ? { level: level } : {});
+						const { end, letters } = run_through(lab, ["R2"], 1e-6, 1e-6);
+						ends.push(end[0]);
+						low_values += letters;
+					}
+					low_error = Math.max(low_error, Math.abs(ends[0] - ends[1]));
+				}
+				checks.push(same("An input at 0 V, supplies of 2.5, 3, 3.25, 3.3 and 3.5 V: the output", low_values, "ZZ111"));
+				checks.push(near("Its voltage with 1 kΩ to ground, against the transistors'", low_error, 0, 0.03, "volt"));
+
+				let [between, longest] = [0, 0];
+				for (const [volts, series, ohms] of [[9, 220, 150], [9, 1000, 1000], [11.2, 347, 53], [12, 1000, 330]]) {
+					const ends = [];
+					for (const level of ["switch", null]) {
+						const lab = loaded("CMOS inverter", ['A'], level, "IN", volts, series, "resistor", ohms);
+						const { end, points } = run_through(lab.add("dc_voltage", "V2", ["IN", '0'], { voltage: 5 }), ["R1"], 1e-4, 1e-6);
+						ends.push(end[0]);
+						longest = Math.max(longest, points);
+					}
+					between = Math.max(between, Math.abs(ends[0] - ends[1]));
+				}
+				checks.push(near("5 V at an inverter on 9 V to 12 V over a resistor: its supply, against the transistors'", between, 0, 0.3, "volt"));
+				checks.push(check("Time points for 0.1 ms, at most", longest <= 120, String(longest), "120"));
+
+				let through = 0;
+				for (let seed = 1; seed <= 60; seed++) if (run_through(weak_board(seed), [], 1e-4, 1e-6).points < Infinity) through++;
+				checks.push(same("Boards at random that get through 0.1 ms, of 60", through, 60));
+				return checks;
+			}
+		},
+		{
+			id: "switches_supplies",
+			group: "Switch level",
+			title: "Several supplies in one circuit",
+			about: "One network has the switches of the whole circuit in it, and each supply its own switching point. An inverter on one supply has a 1 with 1 kΩ to ground, drives another one on the same supply, and stands beside an inverter on a higher one: what each output is, and the current from the lower supply against the transistors'. In the version before, the switching point of the highest supply was taken for all, so on 4 V beside 9 V the inverter's own 1 counted as a 0. Then a gate on 5 V that drives one on 9 V: its 1 turns both transistors there on, so the output is unknown. And one on 9 V that drives one on 5 V.",
+			run: () => {
+				const checks = [];
+				for (const [low, high] of [[5, 5], [5, 9], [4, 9], [3.6, 12], [5, 15]]) {
+					const board = (level) => {
+						const lab = new lab_class("Two supplies");
+						lab.add("dc_voltage", "V1", ["RAW", '0'], { voltage: low }).add("resistor", "R1", ["VCC", "RAW"], { resistance: 1 }).add("dc_voltage", "V2", ["HIGH", '0'], { voltage: high });
+						for (const [id, input, output, rail] of [["U1", '0', "O1", "VCC"], ["U2", '0', "O2", "HIGH"], ["U3", "O1", "O3", "VCC"]])
+							lab.add("CMOS inverter", id, { A: input, Y: output, VDD: rail, GND: '0' }, {}, level ? { level: level } : {}).add("resistor", 'L' + id, [output, '0'], { resistance: 1000 });
+						return run_through(lab, ["R1", "LU1", "LU2", "LU3"], 1e-5, 1e-6);
+					};
+					const [mine, real] = [board("switch"), board(null)];
+					let apart_by = 0;
+					for (const [place, volts] of mine.end.entries()) apart_by = Math.max(apart_by, Math.abs(volts - real.end[place]));
+					checks.push(same(low + " V beside " + high + " V: the outputs", mine.letters, "110"));
+					checks.push(near("Their voltages and the lower supply's, against the transistors'", apart_by, 0, 0.03, "volt"));
+				}
+				for (const [from, to, wanted] of [[5, 9, "1X"], [9, 5, "10"]]) {
+					const lab = new lab_class("From one to the other");
+					lab.add("dc_voltage", "V1", ["VCC", '0'], { voltage: from }).add("dc_voltage", "V2", ["OTHER", '0'], { voltage: to });
+					lab.add("CMOS inverter", "U1", { A: '0', Y: "O1", VDD: "VCC", GND: '0' }, {}, { level: "switch" }).add("resistor", "R1", ["O1", '0'], { resistance: 1e5 });
+					lab.add("CMOS inverter", "U2", { A: "O1", Y: "O2", VDD: "OTHER", GND: '0' }, {}, { level: "switch" }).add("resistor", "R2", ["O2", '0'], { resistance: 1e5 });
+					checks.push(same("A gate on " + from + " V, and one on " + to + " V behind it", run_through(lab, [], 1e-5, 1e-6).letters, wanted));
+				}
+				return checks;
+			}
+		},
+		{
+			id: "switches_series",
+			group: "Switch level",
+			title: "A resistor inside a block, on the way to its output",
+			about: "An inverter with a resistor of 100 Ω to 10 kΩ behind it, all in one block, as switches beside its transistors: the current through loads of 1 Ω to 10 kΩ, to ground from its 1 and to the supply into its 0. Only the transistors have a most current, and in the version before the resistor counted as one of them, so into a load as low as itself it gave 10 to 14 % too little and into a lower one up to 41 %.",
+			run: () => {
+				const checks = [];
+				for (const inside of [100, 330, 1000, 10000]) {
+					let worst = 0;
+					for (const input of [0, 5]) for (const load of [1, 10, 100, 1000, 10000]) {
+						const amperes = [];
+						for (const level of [null, "switch"]) {
+							const document = circuit.empty();
+							const type = define(document, "SERIES", "Inverter and a resistor", [['A', "input"], ['Y', "output"], ["VDD", "power"], ["GND", "ground"]], [pmos('A', 'M', "VDD"), nmos('A', 'M', "GND"), ["resistor", ['M', 'Y'], { resistance: inside }]]);
+							const run = simulate(drawn(type, 5, [{ nets: { A: 'a', Y: 'y' }, level: level }], { a: input }, [["resistor", { resistance: load }, ['y', input ? "supply" : "ground"]]], document), [], [{ run: 1e-6 }], 1e-7);
+							amperes.push(Math.abs(run.reading("R1").reading.current));
+						}
+						worst = Math.max(worst, Math.abs(amperes[1] / amperes[0] - 1));
+					}
+					checks.push(check(units.readout(inside, "ohm", 3) + " inside: largest error of the current", worst <= 0.005, (100 * worst).toFixed(2) + " %", "at most 0.5 %"));
+				}
+				return checks;
+			}
+		},
+		{
+			id: "switches_edge_start",
+			group: "Switch level",
+			title: "The start of an edge under a load",
+			about: "An inverter of one N-channel transistor and a pull-up resistor of 1 kΩ, as switches beside its transistor. With 1 kΩ to ground its 1 is half the supply; with 100 pF its input comes back before its output is up. How high the output gets once the input goes up, and when it is down at 1 V. The transistor is far stronger than the resistor, and in the version before its falling edge began at the supply's voltage, so the output jumped up first, to 4.7 V with the resistor, where the transistor's gets to 2.7 V.",
+			run: () => {
+				const checks = [];
+				for (const [label, load, first, again] of [["1 kΩ to ground", ["resistor", { resistance: 1000 }], 2e-7, 0], ["100 pF, and the input back after 50 ns", ["capacitor", { capacitance: 1e-10 }], 1e-7, 5.5e-8]]) {
+					const [highest, down] = [[], []];
+					for (const level of [null, "switch"]) {
+						const document = circuit.empty();
+						const type = define(document, "PULLED", "Inverter with a pull-up", [['A', "input"], ['Y', "output"], ["VDD", "power"], ["GND", "ground"]], [["resistor", ["VDD", 'Y'], { resistance: 1000 }], nmos('A', 'Y', "GND")]);
+						// Up at the start for the second, so that its output is at 0 V; and the edge that counts, up after so long.
+						const input = again ? { low: 5, high: 0, delay: first, rise: 5e-9, fall: 5e-9, width: again - 5e-9, period: 1 } : { low: 0, high: 5, delay: first, rise: 5e-9, fall: 5e-9, width: 0.5, period: 1 };
+						const board = drawn(type, 5, [{ nets: { A: 'a', Y: 'y' }, level: level }], { a: input }, [[load[0], load[1], ['y', "ground"]]], document);
+						const points = [];
+						for (const part of board.parts) if (part.type === "net_label" && part.name === 'y') points.push([part.x, part.y]);
+						const run = simulate(board, points, [{ run: 5e-7 }], 1e-9);
+						const edge = first + again;
+						let [most, time] = [0, 0];
+						for (const [at, volts] of run.rows) {
+							if (at < edge) continue;
+							most = Math.max(most, volts);
+							if (volts > 1) time = at;
+						}
+						highest.push(most);
+						down.push(time - edge);
+					}
+					checks.push(check(label + ": highest voltage after the input's edge", highest[1] <= highest[0] + 0.02, highest[1].toFixed(2) + " V", "the transistor's " + highest[0].toFixed(2) + " V"));
+					checks.push(near(label + ": down at 1 V after the input's edge, against the transistor", down[1], down[0], 3e-9, "second"));
+				}
+				return checks;
+			}
+		},
+		{
+			id: "switches_low_supplies",
+			group: "Switch level",
+			title: "Supplies below 3.6 V, and an input above its gate's supply",
+			about: "The lowest supply that these transistors were measured on is 3.56 V. An inverter as switches on 2 V to 3.5 V, beside its transistors: the current of its 0, with 1 Ω, 100 Ω and 1 kΩ to the supply, and that of its 1 to ground from 3.22 V on, 24 mV above the P-channel transistor's threshold. The version before went by the most current at 3.56 V there: into 1 Ω it had 11.4 mA on 2 V, where the transistors have 1.8, and 1.1 mA for 0.1 on 3.22 V. Then an inverter whose output goes over 42 Ω to its own supply, which gets 5 V over 4.5 kΩ: with its input at 5 V the supply comes down to 48 mV, and the N-channel transistor stays on, as its gate has 5 V all the same.",
+			run: () => {
+				const checks = [];
+				const inverter = (lab, level, input, rail) => lab.add("CMOS inverter", "U1", { A: input, Y: "OUT", VDD: rail, GND: '0' }, {}, level ? { level: level } : {});
+				for (const [value, rail, supplies] of [['0', "VCC", [2, 2.2, 2.5, 3, 3.3, 3.5]], ['1', '0', [3.22, 3.25, 3.3, 3.4, 3.5]]]) {
+					let worst = 0;
+					for (const volts of supplies) for (const load of [1, 100, 1000]) {
+						const amperes = [];
+						for (const level of ["switch", null]) {
+							const lab = new lab_class("Low supply");
+							lab.add("dc_voltage", "V1", ["VCC", '0'], { voltage: volts }).add("resistor", "R1", ["OUT", rail], { resistance: load });
+							const { end } = run_through(inverter(lab, level, value === '0' ? "VCC" : '0', "VCC"), ["R1"], 1e-6, 1e-6);
+							amperes.push(Math.abs(end[0] - (value === '0' ? volts : 0)) / load);
+						}
+						worst = Math.max(worst, Math.abs(amperes[0] / amperes[1] - 1));
+					}
+					checks.push(check("A " + value + " on " + supplies[0] + " V to 3.5 V: largest error of its current", worst <= 0.08, (100 * worst).toFixed(1) + " %", "at most 8 %"));
+				}
+
+				// The same with a clock at the input, which then stands above the supply for a while.
+				for (const [label, input] of [["5 V at the input", { low: 5, high: 5 }], ["A clock of 5 V at the input", { low: 0, high: 5 }]]) {
+					const [ends, points] = [[], []];
+					for (const level of ["switch", null]) {
+						const lab = new lab_class("Input above the supply");
+						lab.add("dc_voltage", "V1", ["RAW", '0'], { voltage: 5 }).add("resistor", "RS", ["VCC", "RAW"], { resistance: 4513 }).add("resistor", "R1", ["OUT", "VCC"], { resistance: 42 });
+						lab.add("pulse_voltage", "V2", ["IN", '0'], { ...input, delay: 1e-6, rise: 1e-8, fall: 1e-8, width: 2e-5, period: 4e-5 });
+						const run = run_through(inverter(lab, level, "IN", "VCC"), ["RS"], 5.5e-5, 1e-6);
+						ends.push(run.end[0]);
+						points.push(run.points);
+						if (level) checks.push(same(label + ": the output of an inverter with 42 Ω to its own weak supply", run.letters, '0'));
+					}
+					checks.push(near("Its supply, against the transistors'", ends[0], ends[1], 0.002, "volt"));
+					checks.push(check("Its time points for 55 µs", points[0] <= 250, String(points[0]), "250"));
+				}
+				return checks;
+			}
+		},
+		{
+			id: "switches_start",
+			group: "Switch level",
+			title: "A start that takes many solutions",
+			about: "At the start the circuit is solved again whenever an output of the logic takes another value, and the network settles from nothing known each time. Three gates as switches on 5 V over 1 Ω to 1.4 kΩ, the last one with an LED that pulls the supply down: its output 9 µs after an input went up. And the example Reference computer turns a stepper with the computer as switches: what it puts out after 0.6 s. In the version before, all of these starts counted as one that does not settle, so from the 50th round on everything was taken for anything: known outputs started as an X, those of the computer for good.",
+			run: () => {
+				const checks = [];
+				let last = '';
+				for (const [series, own] of [[1433, 290], [100, 290], [1433, 0], [1, 0]]) {
+					const lab = new lab_class("Start");
+					lab.add("dc_voltage", "V1", ["RAW", '0'], { voltage: 5 }).add("resistor", "RS", ["RAW", "VCC"], { resistance: series }).add("pulse_voltage", "V2", ["CLOCK", '0'], { low: 0, high: 5, delay: 1e-6, rise: 1e-8, fall: 1e-8, width: 2e-5, period: 4e-5 });
+					if (own) lab.add("resistor", "R1", ["O1", "VCC"], { resistance: own });
+					lab.add("CMOS NOR gate", "U1", { A: '0', B: '0', Y: "O1", VDD: "VCC", GND: '0' }, {}, { level: "switch" }).add("CMOS NAND gate", "U2", { A: "CLOCK", B: "O1", Y: "O2", VDD: "VCC", GND: '0' }, {}, { level: "switch" });
+					lab.add("CMOS NAND gate", "U3", { A: "VCC", B: "O2", Y: "O3", VDD: "VCC", GND: '0' }, {}, { level: "switch" }).add("resistor", "R2", ["O3", "L2"], { resistance: 46 }).add("led_red", "D2", ["VCC", "L2"]);
+					last += run_through(lab, [], 1e-5, 1e-6).letters.slice(-1);
+				}
+				checks.push(same("The last of three gates on 5 V over 1433, 100, 1433 and 1 Ω", last, "1111"));
+				const puts_out = [];
+				for (const level of [null, "switch"]) {
+					const { document } = example("computer_stepper");
+					for (const part of document.parts) if (level && part.type.startsWith("block:")) part.level = level;
+					puts_out.push(run_circuit(document, [], 0.6, document.settings.rate / 240).letters.slice(-4));
+				}
+				checks.push(same("Reference computer turns a stepper: its four outputs after 0.6 s", puts_out[0], "0101"));
+				checks.push(same("The same with the computer as switches", puts_out[1], puts_out[0]));
 				return checks;
 			}
 		},

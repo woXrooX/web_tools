@@ -108,9 +108,19 @@ a:hover {
 	font-size: 12px;
 }
 
+/* The bar's corner up to the slash can be tapped, not only the words. */
 .site_bar a {
+	display: flex;
+	align-items: center;
+	align-self: stretch;
+	margin: 0 -8px 0 calc(-1 * var(--padding));
+	padding: 0 8px 0 var(--padding);
 	color: var(--ink_faint);
 	text-decoration: none;
+}
+
+.site_bar a:focus-visible {
+	outline-offset: -2px;
 }
 
 .site_bar a:hover {

@@ -164,7 +164,7 @@ function tests(lookup) {
 			id: "levels_unknown",
 			group: "Levels",
 			title: "An output that a level does not know is an X, wherever its voltage lies",
-			about: "A multiplexer of two transmission gates whose transistors have body diodes: with its two inputs different the switch level does not know its output, and puts it where an inverter of those transistors switches, at 1.82 V. A gate of several stages has thresholds closer together than that is known, so this voltage lies below both or above both: it is an X all the same, and no 0 or 1 by chance. So is the output of a latch that nothing has set yet, at half the supply, where a resistor would pull one that is let go.",
+			about: "A multiplexer of two transmission gates whose transistors have body diodes: with its two inputs different the switch level does not know its output, and puts it where an inverter of those transistors switches, at 1.82 V. A gate of several stages has thresholds closer together than that is known, so this voltage lies below both or above both: it is an X all the same, and no 0 or 1 by chance. A resistor to ground makes it a 0, as with the transistors, since nothing there may lead to the supply. So is the output of a latch that nothing has set yet, at half the supply, where a resistor would pull one that is let go.",
 			run: () => {
 				const checks = [];
 				const project = circuit.empty();
@@ -175,9 +175,12 @@ function tests(lookup) {
 				for (const thresholds of [[1.5, 3.5], [1.82, 1.82], [1.83, 1.83]]) {
 					const own = structuredClone(plan);
 					for (const bench of own.benches) [bench.low, bench.high] = thresholds;
+					// The resistor on the output, to the supply.
+					for (const bits of own.steps) bits[own.inputs] = 1;
 					const { mismatch, problem } = level_test.run(own);
 					checks.push(same("Up to " + thresholds[0] + " V a 0 and from " + thresholds[1] + " V on a 1", problem || (mismatch ? "Y is " + mismatch.found + ", should be " + mismatch.expected : "the same"), "Y is X, should be 0"));
 				}
+				checks.push(same("With the resistor to ground", level_test.run(plan).mismatch, null));
 				const latch = circuit.empty();
 				const held = define(latch, "latch", "Latch and a resistor", [['D', "input"], ['E', "input"], ['Q', "output"], ["VCC", "power"], ["GND", "ground"]], [["logic_d_latch", ['D', 'E', 'Q']], ["resistor", ['Q', "GND"], { resistance: 1e6 }]]);
 				blocks.find(latch, "latch").vectors = "D E Q\n0 0 Z\n1 1 1\n1 0 1";

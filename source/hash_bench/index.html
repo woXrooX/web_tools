@@ -320,9 +320,20 @@
 
 <script id="hashing">
 	/*
-		Hashing runs in a worker, so that a big file does not hold the page up. The worker is made from the text of this script (see recompute), so nothing in here can use the page.
+		Hashing runs in workers, so that a big file does not hold the page up. They are made from the text of this script (see feed), so nothing in here can use the page.
 		The page itself takes only the list of algorithms from here.
+
+		Web Crypto has SHA too and is up to ten times as fast. But it wants all bytes at once, and Chrome reads no file of 2 GB or more into memory. So SHA is written out here as well, for big files, which come in parts, and for an HMAC.
+		Each function with block in its name takes one block of bytes into the state of a hash. It is a function of its own, because browsers speed up what is called often: with MD5 in one long loop, Chrome took 4 times as long and Safari more than 10 times.
 	*/
+
+	function rotate_left(value, count) {
+		return value << count | value >>> 32 - count;
+	}
+
+	function rotate_right(value, count) {
+		return value >>> count | value << 32 - count;
+	}
 
 	/* ---------- MD5, which Web Crypto does not provide ---------- */
 
@@ -334,7 +345,7 @@
 	];
 
 	const md5_sines = (function () {
-		const table = new Uint32Array(64);
+		const table = new Int32Array(64);
 
 		for (let index = 0; index < 64; index++) {
 			table[index] = Math.floor(Math.abs(Math.sin(index + 1)) * 4294967296);
@@ -343,14 +354,6 @@
 		return table;
 	})();
 
-	function rotate_left(value, count) {
-		return (value << count) | (value >>> (32 - count));
-	}
-
-	/*
-		Takes one block of 64 bytes into the state. It is a function of its own, because browsers speed up what is called often:
-		inside md5, which is called once, it took 4 times as long in Chrome and more than 10 times in Safari.
-	*/
 	function md5_block(state, view, offset) {
 		let a = state[0];
 		let b = state[1];
@@ -386,9 +389,9 @@
 			d = c;
 			c = b;
 
-			const sum = (a + mixed + md5_sines[index] + view.getUint32(offset + word_index * 4, true)) >>> 0;
+			const sum = a + mixed + md5_sines[index] + view.getInt32(offset + word_index * 4, true) | 0;
 
-			b = (b + rotate_left(sum, md5_shifts[index])) >>> 0;
+			b = b + rotate_left(sum, md5_shifts[index]) | 0;
 			a = temp;
 		}
 
@@ -398,37 +401,184 @@
 		state[3] += d;
 	}
 
-	function md5(bytes) {
-		// The end: the bytes after the last whole block, 0x80, and the length in bits in the last 8 bytes.
-		const rest = bytes.length % 64;
-		const end = new Uint8Array(rest < 56 ? 64 : 128);
+	/* ---------- SHA, as in FIPS 180-4 ---------- */
 
-		end.set(bytes.subarray(bytes.length - rest));
-		end[rest] = 0x80;
-		new DataView(end.buffer).setBigUint64(end.length - 8, BigInt(bytes.length) * 8n, true);
+	// The words that a block is stretched to. SHA-384 and SHA-512 have 80 words of 64 bits, and each takes two places here, the high half first.
+	const words = new Int32Array(160);
 
-		const state = new Uint32Array([0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476]);
+	/*
+		In each round of SHA the numbers a, b, c and so on all move on by one, and a new a comes in front.
+		In this row they stay where they are, and the place of a moves instead, from the end of the row to its start. A variable for each of them would be up to a fifth faster, but takes twice as many lines.
+	*/
+	const row = new Int32Array(176);
 
-		for (const part of [bytes.subarray(0, bytes.length - rest), end]) {
-			const view = new DataView(part.buffer, part.byteOffset, part.length);
-			for (let offset = 0; offset < part.length; offset += 64) md5_block(state, view, offset);
+	function sha1_block(state, view, offset) {
+		for (let index = 0; index < 16; index++) words[index] = view.getInt32(offset + index * 4);
+		for (let index = 16; index < 80; index++) words[index] = rotate_left(words[index - 3] ^ words[index - 8] ^ words[index - 14] ^ words[index - 16], 1);
+		for (let index = 0; index < 5; index++) row[80 + index] = state[index];
+
+		for (let index = 0; index < 80; index++) {
+			const place = 80 - index;
+			const b = row[place + 1];
+			const c = row[place + 2];
+			const d = row[place + 3];
+			let mixed;
+
+			if (index < 20) mixed = (b & c | ~b & d) + 0x5a827999 | 0;
+			else if (index < 40) mixed = (b ^ c ^ d) + 0x6ed9eba1 | 0;
+			else if (index < 60) mixed = (b & c | b & d | c & d) + 0x8f1bbcdc | 0;
+			else mixed = (b ^ c ^ d) + 0xca62c1d6 | 0;
+
+			row[place + 1] = rotate_left(b, 30);
+			row[place - 1] = rotate_left(row[place], 5) + mixed + row[place + 4] + words[index];
 		}
 
-		const digest = new Uint8Array(16);
-		const digest_view = new DataView(digest.buffer);
+		for (let index = 0; index < 5; index++) state[index] += row[index];
+	}
 
-		digest_view.setUint32(0, state[0], true);
-		digest_view.setUint32(4, state[1], true);
-		digest_view.setUint32(8, state[2], true);
-		digest_view.setUint32(12, state[3], true);
+	// The first 64 bits after the point of a square root (power 2) or a cube root (power 3), as two halves of 32, the high one first.
+	function root_bits(number, power) {
+		let root = 0n;
 
-		return digest;
+		for (let bit = 1n << 66n; bit > 0n; bit >>= 1n) {
+			if ((root + bit) ** BigInt(power) <= BigInt(number) << BigInt(64 * power)) root += bit;
+		}
+
+		return [Number(root >> 32n & 0xffffffffn), Number(root & 0xffffffffn)];
+	}
+
+	// SHA-2 has its numbers from the roots of the first 80 primes. SHA-256 takes only the high halves.
+	const sha2_constants = new Int32Array(160);
+	const sha384_start = [];
+	const sha512_start = [];
+
+	for (let number = 2, count = 0; count < 80; number++) {
+		let is_prime = true;
+		for (let divisor = 2; divisor < number; divisor++) if (number % divisor === 0) is_prime = false;
+		if (!is_prime) continue;
+
+		sha2_constants.set(root_bits(number, 3), count * 2);
+
+		if (count < 8) sha512_start.push(...root_bits(number, 2));
+		else if (count < 16) sha384_start.push(...root_bits(number, 2));
+
+		count++;
+	}
+
+	function sha256_block(state, view, offset) {
+		for (let index = 0; index < 16; index++) words[index] = view.getInt32(offset + index * 4);
+
+		for (let index = 16; index < 64; index++) {
+			const far = words[index - 15];
+			const near = words[index - 2];
+
+			words[index] = words[index - 16] + words[index - 7]
+				+ (rotate_right(far, 7) ^ rotate_right(far, 18) ^ far >>> 3)
+				+ (rotate_right(near, 17) ^ rotate_right(near, 19) ^ near >>> 10);
+		}
+
+		for (let index = 0; index < 8; index++) row[64 + index] = state[index];
+
+		for (let index = 0; index < 64; index++) {
+			const place = 64 - index;
+			const a = row[place];
+			const b = row[place + 1];
+			const c = row[place + 2];
+			const e = row[place + 4];
+
+			const sum = row[place + 7]
+				+ (rotate_right(e, 6) ^ rotate_right(e, 11) ^ rotate_right(e, 25))
+				+ (e & row[place + 5] ^ ~e & row[place + 6])
+				+ sha2_constants[index * 2] + words[index] | 0;
+
+			row[place + 3] += sum;
+			row[place - 1] = sum
+				+ (rotate_right(a, 2) ^ rotate_right(a, 13) ^ rotate_right(a, 22))
+				+ (a & b ^ a & c ^ b & c);
+		}
+
+		for (let index = 0; index < 8; index++) state[index] += row[index];
+	}
+
+	// One half of a number of 64 bits that is moved to the right by up to 31 places: `one` is that half, and `other` gives what moves in.
+	function slide(one, other, count) {
+		return one >>> count | other << 32 - count;
+	}
+
+	/*
+		SHA-512, and SHA-384, which starts from other numbers and is cut. Both count in 64 bits and JavaScript in 32, so each number is in two halves. BigInt has 64 bits, but would be far too slow.
+		The low halves are added as positive numbers (>>> 0), and what goes over 32 bits is carried to the high ones.
+	*/
+	function sha512_block(state, view, offset) {
+		for (let index = 0; index < 32; index++) words[index] = view.getInt32(offset + index * 4);
+
+		for (let index = 32; index < 160; index += 2) {
+			const far_high = words[index - 30];
+			const far_low = words[index - 29];
+			const near_high = words[index - 4];
+			const near_low = words[index - 3];
+
+			const low = (words[index - 31] >>> 0) + (words[index - 13] >>> 0)
+				+ ((slide(far_low, far_high, 1) ^ slide(far_low, far_high, 8) ^ slide(far_low, far_high, 7)) >>> 0)
+				+ ((slide(near_low, near_high, 19) ^ slide(near_high, near_low, 29) ^ slide(near_low, near_high, 6)) >>> 0);
+
+			words[index] = words[index - 32] + words[index - 14]
+				+ (slide(far_high, far_low, 1) ^ slide(far_high, far_low, 8) ^ far_high >>> 7)
+				+ (slide(near_high, near_low, 19) ^ slide(near_low, near_high, 29) ^ near_high >>> 6)
+				+ (low / 4294967296 | 0);
+			words[index + 1] = low;
+		}
+
+		for (let index = 0; index < 16; index++) row[160 + index] = state[index];
+
+		for (let index = 0; index < 160; index += 2) {
+			const place = 160 - index;
+			const a_high = row[place];
+			const a_low = row[place + 1];
+			const b_high = row[place + 2];
+			const b_low = row[place + 3];
+			const c_high = row[place + 4];
+			const c_low = row[place + 5];
+			const e_high = row[place + 8];
+			const e_low = row[place + 9];
+
+			const sum_low = (row[place + 15] >>> 0)
+				+ ((slide(e_low, e_high, 14) ^ slide(e_low, e_high, 18) ^ slide(e_high, e_low, 9)) >>> 0)
+				+ ((e_low & row[place + 11] ^ ~e_low & row[place + 13]) >>> 0)
+				+ (sha2_constants[index + 1] >>> 0) + (words[index + 1] >>> 0);
+			const sum_high = row[place + 14]
+				+ (slide(e_high, e_low, 14) ^ slide(e_high, e_low, 18) ^ slide(e_low, e_high, 9))
+				+ (e_high & row[place + 10] ^ ~e_high & row[place + 12])
+				+ sha2_constants[index] + words[index] + (sum_low / 4294967296 | 0) | 0;
+
+			add_64(row, place + 6, sum_high, sum_low);
+
+			const next_low = (sum_low >>> 0)
+				+ ((slide(a_low, a_high, 28) ^ slide(a_high, a_low, 2) ^ slide(a_high, a_low, 7)) >>> 0)
+				+ ((a_low & b_low ^ a_low & c_low ^ b_low & c_low) >>> 0);
+
+			row[place - 2] = sum_high
+				+ (slide(a_high, a_low, 28) ^ slide(a_low, a_high, 2) ^ slide(a_low, a_high, 7))
+				+ (a_high & b_high ^ a_high & c_high ^ b_high & c_high)
+				+ (next_low / 4294967296 | 0);
+			row[place - 1] = next_low;
+		}
+
+		for (let index = 0; index < 16; index += 2) add_64(state, index, row[index], row[index + 1]);
+	}
+
+	// Adds to a number of 64 bits that takes two places of a list.
+	function add_64(list, index, high, low) {
+		const sum = (list[index + 1] >>> 0) + (low >>> 0);
+
+		list[index] += high + (sum / 4294967296 | 0);
+		list[index + 1] = sum;
 	}
 
 	/* ---------- CRC32, a checksum rather than a hash ---------- */
 
 	const crc32_table = (function () {
-		const table = new Uint32Array(256);
+		const table = new Int32Array(256);
 
 		for (let index = 0; index < 256; index++) {
 			let value = index;
@@ -437,71 +587,156 @@
 				value = (value & 1) !== 0 ? (0xedb88320 ^ (value >>> 1)) : (value >>> 1);
 			}
 
-			table[index] = value >>> 0;
+			table[index] = value;
 		}
 
 		return table;
 	})();
 
-	function crc32(bytes) {
-		let crc = 0xffffffff;
+	// Goes on from the checksum of the bytes before these, which is 0 at the start.
+	function crc32(before, bytes) {
+		let crc = ~before;
 
 		for (let index = 0; index < bytes.length; index++) {
 			crc = crc32_table[(crc ^ bytes[index]) & 0xff] ^ (crc >>> 8);
 		}
 
-		const digest = new Uint8Array(4);
-
-		new DataView(digest.buffer).setUint32(0, (crc ^ 0xffffffff) >>> 0, false);
-
-		return digest;
+		return ~crc;
 	}
 
 	/* ---------- algorithms ---------- */
 
 	const algorithms = [
-		{ id: "md5", label: "MD5", engine: "local", run: md5, note: "checksums only" },
-		{ id: "sha1", label: "SHA-1", engine: "subtle", subtle_name: "SHA-1", note: "git objects, legacy" },
-		{ id: "sha256", label: "SHA-256", engine: "subtle", subtle_name: "SHA-256", note: "" },
-		{ id: "sha384", label: "SHA-384", engine: "subtle", subtle_name: "SHA-384", note: "" },
-		{ id: "sha512", label: "SHA-512", engine: "subtle", subtle_name: "SHA-512", note: "" },
-		{ id: "crc32", label: "CRC32", engine: "local", run: crc32, note: "corruption check" }
+		{
+			id: "md5", label: "MD5", engine: "local", note: "checksums only",
+			start: [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476], block: md5_block, block_size: 64, little_endian: true
+		},
+		{
+			id: "sha1", label: "SHA-1", engine: "subtle", subtle_name: "SHA-1", note: "git objects, legacy",
+			start: [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0], block: sha1_block, block_size: 64
+		},
+		{
+			id: "sha256", label: "SHA-256", engine: "subtle", subtle_name: "SHA-256", note: '',
+			start: [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19], block: sha256_block, block_size: 64
+		},
+		{
+			id: "sha384", label: "SHA-384", engine: "subtle", subtle_name: "SHA-384", note: '',
+			start: sha384_start, block: sha512_block, block_size: 128, cut_to: 48
+		},
+		{
+			id: "sha512", label: "SHA-512", engine: "subtle", subtle_name: "SHA-512", note: '',
+			start: sha512_start, block: sha512_block, block_size: 128
+		},
+		{ id: "crc32", label: "CRC32", engine: "local", note: "corruption check", start: [0] }
 	];
 
-	async function digest_for(algorithm, bytes, key_bytes) {
-		if (key_bytes !== null) {
-			if (algorithm.engine !== "subtle") {
-				return null;
-			}
+	/* ---------- a hash, part by part ---------- */
 
-			const key = await crypto.subtle.importKey(
-				"raw",
-				key_bytes,
-				{ name: "HMAC", hash: algorithm.subtle_name },
-				false,
-				["sign"]
-			);
+	// With a key it is an HMAC (RFC 2104): a hash of the key and all bytes, and then a hash of the key and that hash.
+	function begin(algorithm, key_bytes) {
+		const hash = { algorithm: algorithm, key_bytes: key_bytes, state: new Int32Array(algorithm.start), length: 0, rest: null };
 
-			return new Uint8Array(await crypto.subtle.sign("HMAC", key, bytes));
-		}
+		if (key_bytes !== null) take(hash, key_block(algorithm, key_bytes, 0x36));
 
-		if (algorithm.engine === "local") {
-			return algorithm.run(bytes);
-		}
-
-		return new Uint8Array(await crypto.subtle.digest(algorithm.subtle_name, bytes));
+		return hash;
 	}
 
-	// What the worker does with a message: it answers for each algorithm as soon as its hash is there. Web Crypto goes first, as it is the fastest.
+	// Every part but the last has to be whole blocks. What the last one has beyond them is kept for the end.
+	function take(hash, bytes) {
+		const { algorithm, state } = hash;
+
+		hash.length += bytes.length;
+
+		if (algorithm.id === "crc32") {
+			state[0] = crc32(state[0], bytes);
+			return;
+		}
+
+		const { block, block_size } = algorithm;
+		const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
+		const whole = bytes.length - bytes.length % block_size;
+
+		for (let offset = 0; offset < whole; offset += block_size) block(state, view, offset);
+
+		hash.rest = bytes.subarray(whole);
+	}
+
+	function finish(hash) {
+		const { algorithm, key_bytes, state, length, rest } = hash;
+		const { block_size, little_endian, cut_to } = algorithm;
+
+		// After the last bytes come 0x80, zeros and, where a block ends, the length in bits.
+		if (algorithm.id !== "crc32") {
+			const end = new Uint8Array(rest.length < block_size - block_size / 8 ? block_size : block_size * 2);
+
+			end.set(rest);
+			end[rest.length] = 0x80;
+			new DataView(end.buffer).setBigUint64(end.length - 8, BigInt(length) * 8n, little_endian);
+			take(hash, end);
+		}
+
+		const view = new DataView(new ArrayBuffer(state.length * 4));
+
+		for (let index = 0; index < state.length; index++) view.setInt32(index * 4, state[index], little_endian);
+
+		const digest = new Uint8Array(view.buffer, 0, cut_to);
+
+		return key_bytes === null ? digest : digest_of(algorithm, [key_block(algorithm, key_bytes, 0x5c), digest]);
+	}
+
+	function digest_of(algorithm, parts) {
+		const hash = begin(algorithm, null);
+
+		for (const part of parts) take(hash, part);
+
+		return finish(hash);
+	}
+
+	// The key as an HMAC takes it: as long as a block, hashed first if it is longer, and each byte of it mixed with a number.
+	function key_block(algorithm, key_bytes, number) {
+		const block = new Uint8Array(algorithm.block_size);
+
+		block.set(key_bytes.length > block.length ? digest_of(algorithm, [key_bytes]) : key_bytes);
+
+		for (let index = 0; index < block.length; index++) block[index] ^= number;
+
+		return block;
+	}
+
+	/* ---------- what a worker does ---------- */
+
+	// The hashes of a file that comes in parts, as far as they are, by the ids of their algorithms.
+	const begun = {};
+
+	// Takes the next part, which can be everything there is, and gives the digest after the last one.
+	async function digest_for(algorithm, bytes, last, key_bytes) {
+		const id = algorithm.id;
+
+		// Web Crypto takes only everything at once, and a page that came over http from another computer has none.
+		if (algorithm.engine === "subtle" && last && begun[id] === undefined && key_bytes === null && crypto.subtle !== undefined) {
+			return new Uint8Array(await crypto.subtle.digest(algorithm.subtle_name, bytes));
+		}
+
+		if (begun[id] === undefined) begun[id] = begin(algorithm, key_bytes);
+
+		take(begun[id], bytes);
+
+		return last ? finish(begun[id]) : null;
+	}
+
+	// What the worker does with a message: it answers for each algorithm as soon as its hash is there, and with null when it wants the next part. Web Crypto goes first, as it is the fastest.
 	async function hash_bytes(event) {
-		const bytes = new Uint8Array(event.data.buffer);
+		const { ids, buffer, last, key_bytes } = event.data;
+		const bytes = new Uint8Array(buffer);
 
 		for (const engine of ["subtle", "local"]) {
 			for (const algorithm of algorithms) {
-				if (algorithm.engine !== engine) continue;
+				if (algorithm.engine !== engine || !ids.includes(algorithm.id)) continue;
 
 				try {
-					postMessage({ id: algorithm.id, digest: await digest_for(algorithm, bytes, event.data.key_bytes), message: "not available with an HMAC key" });
+					const digest = await digest_for(algorithm, bytes, last, key_bytes);
+
+					if (last) postMessage({ id: algorithm.id, digest: digest });
 				}
 
 				catch (error) {
@@ -509,6 +744,8 @@
 				}
 			}
 		}
+
+		if (!last) postMessage(null);
 	}
 </script>
 
@@ -529,8 +766,8 @@
 	let chosen_file = null;
 	let output_format = "hex_lower";
 
-	// The worker that hashes what is in the field now, and how many rows still wait for its answer.
-	let worker = null;
+	// The workers that hash what is in the field now, and how many rows still wait for an answer.
+	let workers = [];
 	let missing = 0;
 
 	/* ---------- formatting ---------- */
@@ -646,15 +883,22 @@
 
 	const worker_address = URL.createObjectURL(new Blob([document.getElementById("hashing").textContent, "onmessage = hash_bytes;"], { type: "text/javascript" }));
 
-	async function recompute() {
+	/*
+		A file up to the first size is hashed in one piece, a bigger one in parts of the second.
+		In one piece Web Crypto gives the SHA hashes much sooner, but it takes over twice the size of the file in memory, as it makes a copy. Where Web Crypto has nothing to do, as with a key, parts are quicker.
+	*/
+	const whole_size = 5e8;
+	const part_size = 2 ** 24;
+
+	function recompute() {
 		const source = mode === "file" ? chosen_file : new Blob([text_box.value]);
 		const key_text = hmac_key_box.value;
+		const key_bytes = key_text === '' ? null : new TextEncoder().encode(key_text);
 
 		update_stats(source);
 
 		// What is still being hashed is for something older.
-		if (worker !== null) worker.terminate();
-		worker = null;
+		stop_workers();
 		missing = algorithms.length;
 
 		if (source === null) {
@@ -665,34 +909,74 @@
 		// No old hashes while so much is hashed that it takes a moment.
 		if (source.size > 1000000) clear_rows("hashing\u2026");
 
-		const own_worker = new Worker(worker_address);
-		own_worker.addEventListener("message", take_answer);
-		worker = own_worker;
+		const ids = [];
 
-		// Read here, because Safari lets no worker read a file when the page was opened from the disk.
-		const buffer = await source.arrayBuffer().catch(function () { return null; });
-
-		// Something else was chosen or typed meanwhile.
-		if (worker !== own_worker) return;
-
-		if (buffer === null) {
-			clear_rows("\u2014");
-			file_detail.textContent = source.size < 2e9 ? "Could not read that file." : "This browser can't read a file this big.";
-			return;
+		for (const algorithm of algorithms) {
+			if (key_bytes === null || algorithm.engine === "subtle") ids.push(algorithm.id);
+			else {
+				set_row(algorithm.id, null, "not available with an HMAC key");
+				missing--;
+			}
 		}
 
-		// Handed over, not copied.
-		worker.postMessage({ buffer: buffer, key_bytes: key_text === "" ? null : new TextEncoder().encode(key_text) }, [buffer]);
+		/*
+			One piece goes to one worker for all algorithms, so that it is in memory only once.
+			Parts are small. So each algorithm gets a worker of its own and reads at its own pace: they all work at once, and a quick one is done first.
+		*/
+		const by_web_crypto = key_bytes === null && crypto.subtle !== undefined;
+
+		if (source.size <= (by_web_crypto ? whole_size : part_size)) feed(source, source.size, ids, key_bytes);
+		else for (const id of ids) feed(source, part_size, [id], key_bytes);
+	}
+
+	// Starts a worker and gives it the source, part by part. It is read here, because Safari lets no worker read a file when the page was opened from the disk.
+	async function feed(source, size, ids, key_bytes) {
+		const worker = new Worker(worker_address);
+
+		worker.addEventListener("message", take_answer);
+		workers.push(worker);
+
+		for (let at = 0; ; at += size) {
+			const buffer = await source.slice(at, at + size).arrayBuffer().catch(function () { return null; });
+
+			// Something else was chosen or typed meanwhile.
+			if (!workers.includes(worker)) return;
+
+			if (buffer === null) {
+				stop_workers();
+				clear_rows("\u2014");
+				file_detail.textContent = "Could not read that file.";
+				return;
+			}
+
+			if (at > 0) set_row(ids[0], null, "hashing\u2026 " + Math.floor(at / source.size * 100) + '%');
+
+			// Handed over, not copied.
+			worker.postMessage({ ids: ids, buffer: buffer, last: at + size >= source.size, key_bytes: key_bytes }, [buffer]);
+
+			const answer = await new Promise(function (resolve) { worker.addEventListener("message", resolve, { once: true }); });
+
+			if (answer.data !== null) return;
+		}
+	}
+
+	function stop_workers() {
+		for (const worker of workers) worker.terminate();
+
+		workers = [];
 	}
 
 	function take_answer(event) {
+		// The worker wants the next part.
+		if (event.data === null) return;
+
 		const { id, digest, message } = event.data;
 
 		missing--;
 		set_row(id, digest, message);
 
-		// With the worker goes the memory that a big file took.
-		if (missing === 0) worker.terminate();
+		// With the workers goes the memory that a big file took.
+		if (missing === 0) stop_workers();
 
 		// A match is certain at once, but that there is none only at the end.
 		if (missing === 0 || digest !== null && holds_digest(compare_box.value, digest)) update_verdict();

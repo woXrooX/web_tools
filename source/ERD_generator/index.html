@@ -987,7 +987,10 @@
 			const word = word_pattern.exec(text);
 
 			if (word !== null) {
-				const token = { type: "word", value: word[0], lower: word[0].toLowerCase(), start: index, end: index + word[0].length };
+				const lower = word[0].toLowerCase();
+
+				// PostgreSQL makes the letters of a name small when it is not in quotes, and MySQL does not.
+				const token = { type: "word", value: word[0], lower: lower, name: mysql ? word[0] : lower, start: index, end: index + word[0].length, code: do_tag !== '' };
 
 				if (!mysql && token.lower === "auto_increment") return tokenize(text, true);
 
@@ -1037,7 +1040,7 @@
 			if (again.problems.length === 0) return again;
 		}
 
-		return { tokens: tokens, problems: problems };
+		return { tokens: tokens, problems: problems, mysql: mysql };
 	}
 
 	// Privileges, queries and the bodies of routines can hold the words that begin a statement.
@@ -1055,6 +1058,11 @@
 		let index = 1;
 		while (is_one_of(tokens[index], kind_modifiers)) index++;
 		return is_one_of(tokens[index], holding_kinds);
+	}
+
+	// CREATE PROCEDURE ... BEGIN: code that is not quoted is cut at its semicolons, and where it ends is not known.
+	function opens_code(tokens) {
+		return is_word(tokens[0], "create") && may_hold_statements(tokens) && holds_word(tokens, "begin");
 	}
 
 	// Words that begin a statement wherever they stand, because no name can be written so.
@@ -1133,7 +1141,7 @@
 	}
 
 	function identifier_name(token) {
-		return token.type === "ident" ? token.value : token.value.toLowerCase();
+		return token.type === "ident" ? token.value : token.name;
 	}
 
 	function accept_word(cursor, word) {
@@ -1250,16 +1258,14 @@
 		fail("Missing closing parenthesis for the group that opens here.", open);
 	}
 
-	/* Moves forward until one of the stop symbols appears outside any parentheses. */
+	/* Moves forward until one of the stop symbols or words appears outside any parentheses. */
 	function skip_to_top_level(cursor, stops) {
 		let depth = 0;
 
 		while (!at_end(cursor)) {
 			const token = peek(cursor);
 
-			if (depth === 0 && token.type === "symbol" && stops.indexOf(token.value) !== -1) {
-				return;
-			}
+			if (depth === 0 && (token.type === "symbol" || token.type === "word") && stops.includes(token.lower || token.value)) return;
 
 			if (is_symbol(token, "(") || is_symbol(token, "[")) {
 				depth++;
@@ -1373,6 +1379,11 @@
 		return schema_name === "public" ? name : schema_name + "." + name;
 	}
 
+	// MySQL makes no difference between capitals and small letters in the names of columns and keys, and seldom in those of tables.
+	function same_name(mysql, one, other) {
+		return one === other || (mysql && one.toLowerCase() === other.toLowerCase());
+	}
+
 	/*
 		Exact match first. An unqualified name that is not in the default schema falls back to a table, or a type, of that
 		name in any schema, if there is only one.
@@ -1388,7 +1399,7 @@
 		let count = 0;
 
 		for (const item of items.values()) {
-			if (item.name === ref.name) {
+			if (same_name(item.mysql, item.name, ref.name)) {
 				found = item;
 				count++;
 			}
@@ -1415,13 +1426,20 @@
 	}
 
 	function find_column(table, name) {
-		for (const column of table.columns) {
-			if (column.name === name) {
-				return column;
-			}
+		for (const column of table.columns) if (same_name(table.mysql, column.name, name)) return column;
+		return undefined;
+	}
+
+	// The columns with the capitals that the table gives them
+	function spelled(table, names) {
+		const list = [];
+
+		for (const name of names) {
+			const column = find_column(table, name);
+			list.push(column === undefined ? name : column.name);
 		}
 
-		return undefined;
+		return list;
 	}
 
 	function add_issue(context, level, message, offset) {
@@ -1436,11 +1454,13 @@
 			columns: [],
 			primary_key: null,
 			uniques: [],
+			indexes: [],
 			foreign_keys: [],
 			comment: "",
 			partition_of: null,
 			partitions: [],
 			columns_known: true,
+			mysql: context.mysql,
 			source_id: context.source.id,
 			offset: offset
 		};
@@ -1451,11 +1471,11 @@
 		statement can drop it. It has at most 63 characters, cut from the longer of its two parts, and gets a number when
 		it is taken. The key keeps it when its table or columns are renamed.
 	*/
-	function default_key_name(table, columns, label) {
+	function postgres_key_name(table, columns, label) {
 		const second = label === "pkey" ? '' : '_' + columns.join('_');
 		const taken = new Set();
 
-		for (const key of all_keys(table)) taken.add(key_name(key));
+		for (const key of indexes_of(table).concat(table.foreign_keys)) taken.add(key.postgres_name);
 
 		for (let number = 0; ; number++) {
 			const ending = '_' + label + (number === 0 ? '' : number);
@@ -1472,16 +1492,53 @@
 		}
 	}
 
+	/*
+		MySQL's own name: that of the first column for an index, and then email_2, email_3, or orders_ibfk_1 for a foreign
+		key, one more than the highest number there is.
+	*/
+	function mysql_key_name(table, columns, label) {
+		if (label === "fkey") {
+			let highest = 0;
+			for (const key of table.foreign_keys) highest = Math.max(highest, foreign_key_number(table, key));
+			return table.name + "_ibfk_" + (highest + 1);
+		}
+
+		const taken = new Set(["primary"]);
+		for (const key of indexes_of(table)) taken.add(key.mysql_name.toLowerCase());
+
+		const first = columns.length === 0 ? "functional_index" : columns[0];
+		let name = first;
+		for (let number = 2; taken.has(name.toLowerCase()); number++) name = first + '_' + number;
+		return name;
+	}
+
+	// The number in a name that MySQL gave, or could have given
+	function foreign_key_number(table, key) {
+		const start = table.name + "_ibfk_";
+		const number = key.mysql_name.slice(start.length);
+		return key.mysql_name.startsWith(start) && /^[1-9]\d*$/.test(number) ? Number(number) : 0;
+	}
+
+	// A file does not always show which of the two databases it is for, so a key has the name that each of them knows.
 	function make_key(table, name, columns, label) {
-		return { name: name, default_name: name === '' ? default_key_name(table, columns, label) : '', columns: columns };
+		return {
+			name: name,
+			postgres_name: name || postgres_key_name(table, columns, label),
+			mysql_name: label === "pkey" ? "PRIMARY" : name || mysql_key_name(table, columns, label),
+			index_name: '',
+			label: label,
+			columns: columns
+		};
 	}
 
-	function key_name(key) {
-		return key.name || key.default_name;
+	// MariaDB, and MySQL before 8.0.16, name a foreign key by its index: FOREIGN KEY index_name (user_id)
+	function is_key_named(key, name, mysql) {
+		return same_name(mysql, mysql ? key.mysql_name : key.postgres_name, name) || (mysql && same_name(true, key.index_name, name));
 	}
 
-	function all_keys(table) {
-		return table.uniques.concat(table.foreign_keys, table.primary_key === null ? [] : [table.primary_key]);
+	// The keys that are indexes too. Those that are not unique are not drawn, but their names are taken.
+	function indexes_of(table) {
+		return table.uniques.concat(table.indexes, table.primary_key === null ? [] : [table.primary_key]);
 	}
 
 	/* ---------- statements ---------- */
@@ -1494,10 +1551,19 @@
 		"initially", "on", "using", "first", "after"
 	]);
 
-	const serial_types = ["serial", "serial4", "bigserial", "serial8", "smallserial", "serial2"];
+	// A serial is a number with a default that counts.
+	const serial_types = new Map([
+		["serial", "integer"], ["serial4", "integer"], ["bigserial", "bigint"],
+		["serial8", "bigint"], ["smallserial", "smallint"], ["serial2", "smallint"]
+	]);
 
 	function parse_statement(context) {
 		const cursor = { tokens: context.statement, index: 0 };
+
+		if (is_one_of(peek(cursor), ["select", "with"]) && !context.mysql && !context.code) {
+			parse_select_into(context, cursor);
+			return;
+		}
 
 		if (accept_word(cursor, "create")) {
 			accept_words(cursor, "or", "replace");
@@ -1541,6 +1607,24 @@
 
 		if (accept_words(cursor, "alter", "type")) {
 			parse_alter_type(context, cursor);
+			return;
+		}
+
+		// MySQL's RENAME TABLE old TO new, other TO another
+		if (accept_word(cursor, "rename") && accept_one_of(cursor, ["table", "tables"])) {
+			accept_words(cursor, "if", "exists");
+
+			do {
+				parse_rename_table(context, cursor);
+			} while (accept_symbol(cursor, ','));
+
+			return;
+		}
+
+		if (accept_words(cursor, "alter", "index")) {
+			accept_words(cursor, "if", "exists");
+			const ref = make_table_ref(read_qualified_name(cursor, "an index name after ALTER INDEX"), context.model.default_schema);
+			if (accept_words(cursor, "rename", "to")) rename_index(context.model, ref, read_identifier(cursor, "a new index name"));
 			return;
 		}
 
@@ -1595,7 +1679,7 @@
 			if (statements.length > 0) statements[statements.length - 1].push(token);
 		}
 
-		for (const statement of statements) parse_statement({ model: model, source: context.source, statement: statement });
+		for (const statement of statements) parse_statement(Object.assign({}, context, { model: model, statement: statement }));
 	}
 
 	function parse_drop(context, cursor) {
@@ -1620,7 +1704,7 @@
 		// MySQL names the table too, because its indexes belong to their table: DROP INDEX name ON table
 		if (kind.lower === "index" && accept_word(cursor, "on")) {
 			const table = find_table(model, make_table_ref(read_qualified_name(cursor, "a table name after ON"), model.default_schema));
-			if (table !== undefined) drop_unique(table, dropped[0].ref.name);
+			if (table !== undefined) drop_index_of(table, dropped[0].ref.name, true);
 			return;
 		}
 
@@ -1637,6 +1721,14 @@
 			// A dump made with --clean drops what it makes further down, so only a table that is nowhere is told.
 			else if (!if_exists) with_table(context, ref, token, "DROP TABLE", function () {});
 		}
+	}
+
+	function parse_rename_table(context, cursor) {
+		const name_token = peek(cursor);
+		const ref = make_table_ref(read_qualified_name(cursor, "a table name after RENAME TABLE"), context.model.default_schema);
+		accept_word(cursor, "to");
+		const new_ref = make_table_ref(read_qualified_name(cursor, "a new table name"), context.model.default_schema);
+		with_table(context, ref, name_token, "RENAME TABLE", function (table) { move_table(context.model, table, new_ref.schema, new_ref.name); });
 	}
 
 	function parse_create_table(context, cursor) {
@@ -1702,7 +1794,7 @@
 				const parent = find_table(context.model, make_table_ref(parent_tokens.filter(is_identifier).map(identifier_name), context.model.default_schema));
 
 				if (parent !== undefined) {
-					copy_columns(parent, table);
+					copy_columns(parent, table, inherited_extras);
 				}
 			}
 		}
@@ -1721,8 +1813,10 @@
 
 	// The columns of a primary key are NOT NULL, and stay so when the key is dropped.
 	function require_key_columns(table) {
-		for (const column of table.columns)
-			if (table.primary_key !== null && table.primary_key.columns.includes(column.name)) column.nullable = false;
+		for (const name of table.primary_key === null ? [] : table.primary_key.columns) {
+			const column = find_column(table, name);
+			if (column !== undefined) column.nullable = false;
+		}
 	}
 
 	// Partitions, copies, typed tables and CREATE TABLE ... AS have no list of columns of their own.
@@ -1741,7 +1835,7 @@
 			const original = read_original(context, cursor);
 
 			if (original !== undefined) {
-				copy_columns(original, table);
+				copy_columns(original, table, column_extras);
 				copy_keys(original, table);
 			}
 
@@ -1761,17 +1855,45 @@
 
 		cursor.index = query;
 		accept_word(cursor, "as");
+		copy_result(context, cursor, table, token);
+		return true;
+	}
+
+	/*
+		SELECT ... INTO copy FROM users is another way to write CREATE TABLE copy AS SELECT ... FROM users. With a comma or
+		a sign after the name it fills variables, as it does in the code of routines.
+	*/
+	function parse_select_into(context, cursor) {
+		const start = cursor.index;
+		skip_to_top_level(cursor, ["into", "from"]);
+		if (!is_word(peek(cursor), "into") || is_one_of(peek(cursor, -1), ["insert", "merge"])) return;
+
+		const selected = cursor.tokens.slice(start, cursor.index);
+		cursor.index++;
+		while (accept_one_of(cursor, ["temporary", "temp", "unlogged", "table"])) continue;
+
+		const name_token = peek(cursor);
+		if (!is_identifier(name_token)) return;
+
+		const ref = make_table_ref(read_qualified_name(cursor, "a table name after INTO"), context.model.default_schema);
+		if (!at_end(cursor) && peek(cursor).type !== "word") return;
+
+		const table = new_table(ref, context, name_token.start);
+		copy_result(context, { tokens: selected.concat(cursor.tokens.slice(cursor.index)), index: 0 }, table, name_token);
+		add_table(context, table, false);
+	}
+
+	// The values that a query gives are copied, and with them names and types, but no rule about them.
+	function copy_result(context, cursor, table, token) {
 		const original = copied_whole(context, cursor);
 
 		if (original === undefined || !original.columns_known) {
 			table.columns_known = false;
 			add_issue(context, "warn", "The columns of table " + table.name + " come from a query, which is not read here.", token.start);
-			return true;
+			return;
 		}
 
-		// The values are copied, and with them names and types, but no rule about them
-		for (const column of original.columns) table.columns.push(make_column(column.name, column.type));
-		return true;
+		for (const column of original.columns) table.columns.push(make_column(column.name, serial_types.get(column.type) || column.type));
 	}
 
 	// The table that a query copies as it is: TABLE a, or SELECT * FROM a with nothing joined to it.
@@ -1800,19 +1922,39 @@
 		return original;
 	}
 
-	function copy_columns(from_table, to_table) {
+	/*
+		What a copy of a column can have beside its name, its type and NOT NULL, in PostgreSQL's words after INCLUDING.
+		With its default a copied serial goes on with the numbers of the first one. That it loses them when the first one is
+		dropped with CASCADE is not followed here.
+	*/
+	const column_extras = ["comments", "defaults", "generated", "identity"];
+	const inherited_extras = ["defaults", "generated"];
+
+	function copy_columns(from_table, to_table, extras) {
 		if (!from_table.columns_known) to_table.columns_known = false;
 
 		for (const column of from_table.columns) {
-			if (find_column(to_table, column.name) === undefined) {
-				to_table.columns.push(Object.assign({}, column));
-			}
+			if (find_column(to_table, column.name) !== undefined) continue;
+
+			const copy = Object.assign({}, column);
+			if (!extras.includes("comments")) copy.comment = '';
+			if (!extras.includes("defaults")) copy.default_value = '';
+			if (!extras.includes("generated")) copy.generated = false;
+			if (!extras.includes(serial_types.has(column.type) ? "defaults" : "identity")) copy.identity = false;
+			if (!copy.identity) copy.type = serial_types.get(column.type) || column.type;
+			to_table.columns.push(copy);
 		}
 	}
 
+	// PostgreSQL gives the keys of a copy new names, and MySQL leaves the old ones.
 	function copy_keys(from_table, to_table) {
-		if (from_table.primary_key !== null) to_table.primary_key = make_key(to_table, '', from_table.primary_key.columns.slice(), "pkey");
-		for (const unique of from_table.uniques) to_table.uniques.push(make_key(to_table, '', unique.columns.slice(), "key"));
+		function copy(key) {
+			return Object.assign(make_key(to_table, '', key.columns.slice(), key.label), { mysql_name: key.mysql_name });
+		}
+
+		if (from_table.primary_key !== null) to_table.primary_key = copy(from_table.primary_key);
+		for (const unique of from_table.uniques) to_table.uniques.push(copy(unique));
+		for (const index of from_table.indexes) to_table.indexes.push(copy(index));
 	}
 
 	function parse_table_element(context, cursor, table) {
@@ -1827,24 +1969,27 @@
 			return;
 		}
 
-		if (accept_index_line(cursor)) {
+		if (accept_index_line(cursor, table)) {
 			skip_to_top_level(cursor, [",", ")"]);
 			return;
 		}
 
 		if (accept_word(cursor, "like")) {
 			const original = read_original(context, cursor);
-			let keys = false;
+			const all_extras = column_extras.concat("indexes");
+			let extras = context.mysql ? all_extras : [];
 
 			// INCLUDING DEFAULTS INCLUDING INDEXES, or INCLUDING ALL EXCLUDING INDEXES
 			while (is_one_of(peek(cursor), ["including", "excluding"])) {
 				const included = take(cursor).lower === "including";
-				if (accept_one_of(cursor, ["all", "indexes"])) keys = included;
-				else take(cursor);
+				const named = accept_word(cursor, "all") ? all_extras : [read_identifier(cursor, "what to copy after INCLUDING")];
+				const kept = [];
+				for (const extra of extras) if (!named.includes(extra)) kept.push(extra);
+				extras = included ? kept.concat(named) : kept;
 			}
 
-			if (original !== undefined) copy_columns(original, table);
-			if (original !== undefined && keys) copy_keys(original, table);
+			if (original !== undefined) copy_columns(original, table, extras);
+			if (original !== undefined && extras.includes("indexes")) copy_keys(original, table);
 
 			skip_to_top_level(cursor, [",", ")"]);
 			return;
@@ -1861,14 +2006,19 @@
 		MySQL's index lines, which change nothing on the diagram: KEY name (col), INDEX (col), FULLTEXT KEY name (col).
 		A column can be named key or index too, but its type has no column in parentheses.
 	*/
-	function accept_index_line(cursor) {
+	function accept_index_line(cursor, table) {
 		const start = cursor.index;
 		const special = accept_one_of(cursor, ["fulltext", "spatial"]);
 
 		if (accept_one_of(cursor, ["key", "index"]) || special) {
-			if (is_identifier(peek(cursor)) && !is_word(peek(cursor), "using")) cursor.index++;
-			if (accept_word(cursor, "using")) cursor.index++;
-			if (is_symbol(peek(cursor), '(') && (is_identifier(peek(cursor, 1)) || is_symbol(peek(cursor, 1), '('))) return true;
+			accept_words(cursor, "if", "not", "exists");
+			const name = is_identifier(peek(cursor)) && !is_word(peek(cursor), "using") ? identifier_name(take(cursor)) : '';
+			if (accept_word(cursor, "using")) take(cursor);
+
+			if (is_symbol(peek(cursor), '(') && (is_identifier(peek(cursor, 1)) || is_symbol(peek(cursor, 1), '('))) {
+				table.indexes.push(make_key(table, name, read_column_list(cursor), "idx"));
+				return true;
+			}
 		}
 
 		cursor.index = start;
@@ -1930,12 +2080,14 @@
 		const name = identifier_name(take(cursor));
 		const column = make_column(name, normalize_type(format_tokens(read_type_tokens(cursor), false)));
 
-		if (serial_types.indexOf(column.type) !== -1) {
+		if (serial_types.has(column.type)) {
 			column.identity = true;
 			column.nullable = false;
 		}
 
 		let constraint_name = "";
+		let first = false;
+		let after = '';
 
 		while (!at_end(cursor)) {
 			const token = peek(cursor);
@@ -2028,9 +2180,8 @@
 			}
 
 			else if (accept_word(cursor, "comment")) {
-				if (peek(cursor) !== undefined && peek(cursor).type === "string") {
-					column.comment = take(cursor).value;
-				}
+				// MySQL's strings can stand in double quotes too.
+				if (!at_end(cursor) && ["string", "ident"].includes(peek(cursor).type)) column.comment = take(cursor).value;
 			}
 
 			else if (accept_word(cursor, "initially")) {
@@ -2041,6 +2192,10 @@
 				take_group(cursor);
 			}
 
+			// MySQL's places: FIRST, AFTER id
+			else if (accept_word(cursor, "first")) first = true;
+			else if (accept_word(cursor, "after")) after = read_identifier(cursor, "a column name after AFTER");
+
 			else {
 				cursor.index++;
 			}
@@ -2049,14 +2204,18 @@
 		}
 
 		const existing = find_column(table, column.name);
+		let place = table.columns.length;
 
+		// One that is written anew keeps its place, and the capitals that it had.
 		if (existing !== undefined) {
-			table.columns[table.columns.indexOf(existing)] = column;
+			column.name = existing.name;
+			place = table.columns.indexOf(existing);
+			table.columns.splice(place, 1);
 		}
 
-		else {
-			table.columns.push(column);
-		}
+		if (first) place = 0;
+		else if (find_column(table, after) !== undefined) place = table.columns.indexOf(find_column(table, after)) + 1;
+		table.columns.splice(place, 0, column);
 	}
 
 	function read_action(cursor) {
@@ -2088,7 +2247,10 @@
 				continue;
 			}
 
-			if (!is_identifier(element[0]) || is_symbol(element[1], "(") || is_symbol(element[1], ".")) {
+			// In MySQL a key can hold only the start of a text: email(20)
+			const start_only = element.length > 3 && element[2].type === "number" && is_symbol(element[3], ')');
+
+			if (!is_identifier(element[0]) || (is_symbol(element[1], '(') && !start_only) || is_symbol(element[1], '.')) {
 				simple = false;
 				continue;
 			}
@@ -2152,7 +2314,7 @@
 	*/
 	function read_key(cursor, table, name, label) {
 		if (!accept_words(cursor, "using", "index")) {
-			if (accept_word(cursor, "using")) cursor.index++;
+			if (accept_word(cursor, "using")) take(cursor);
 			return make_key(table, name, read_column_list(cursor), label);
 		}
 
@@ -2160,8 +2322,8 @@
 		const index_name = read_identifier(cursor, "an index name");
 
 		for (const unique of table.uniques) {
-			if (key_name(unique) !== index_name) continue;
-			drop_unique(table, index_name);
+			if (!is_key_named(unique, index_name, false)) continue;
+			drop_index_of(table, index_name, false);
 			return make_key(table, name || index_name, unique.columns, label);
 		}
 
@@ -2187,6 +2349,7 @@
 			}
 
 			accept_one_of(cursor, ["key", "index"]);
+			accept_words(cursor, "if", "not", "exists");
 
 			// MySQL's name of the index, by which it is dropped
 			if (is_identifier(peek(cursor)) && !is_word(peek(cursor), "using")) name = identifier_name(take(cursor));
@@ -2196,10 +2359,9 @@
 		}
 
 		else if (accept_words(cursor, "foreign", "key")) {
-			if (is_identifier(peek(cursor))) {
-				cursor.index++;
-			}
+			accept_words(cursor, "if", "not", "exists");
 
+			const index_name = is_identifier(peek(cursor)) ? identifier_name(take(cursor)) : '';
 			const columns = read_column_list(cursor);
 
 			if (!accept_word(cursor, "references")) {
@@ -2207,7 +2369,8 @@
 			}
 
 			const reference = parse_reference(context, cursor);
-			table.foreign_keys.push(Object.assign(make_key(table, name, columns, "fkey"), { source_id: context.source.id, offset: start.start }, reference));
+			const extra = { index_name: name === '' ? index_name : '', source_id: context.source.id, offset: start.start };
+			table.foreign_keys.push(Object.assign(make_key(table, name, columns, "fkey"), extra, reference));
 		}
 
 		skip_to_top_level(cursor, [",", ")"]);
@@ -2225,6 +2388,9 @@
 
 		const index_name = is_word(peek(cursor), "on") ? '' : read_qualified_name(cursor, "an index name").pop();
 
+		// MySQL can name the kind of index here already.
+		if (accept_word(cursor, "using")) take(cursor);
+
 		if (!accept_word(cursor, "on")) {
 			return;
 		}
@@ -2238,19 +2404,18 @@
 			take(cursor);
 		}
 
-		if (!unique || !is_symbol(peek(cursor), "(")) {
+		if (!is_symbol(peek(cursor), '(')) {
 			return;
 		}
 
 		const elements = read_column_names(take_group(cursor));
-		const partial = cursor.tokens.slice(cursor.index).some(function (token) { return is_word(token, "where"); });
+		const drawn = unique && elements.simple && !holds_word(cursor.tokens.slice(cursor.index), "where");
 
-		if (!elements.simple || partial || elements.names.length === 0) {
-			return;
-		}
+		// How PostgreSQL names an index on an expression is not known here.
+		if (!elements.simple && index_name === '') return;
 
-		with_table(context, ref, name_token, "CREATE UNIQUE INDEX", function (table) {
-			table.uniques.push(make_key(table, index_name, elements.names, "idx"));
+		with_table(context, ref, name_token, drawn ? "CREATE UNIQUE INDEX" : '', function (table) {
+			(drawn ? table.uniques : table.indexes).push(make_key(table, index_name, elements.names, "idx"));
 		});
 	}
 
@@ -2408,6 +2573,9 @@
 			// The table is made further down in the same file: a dump made with --clean first takes an older one apart.
 			const older = table.source_id === context.source.id && table.offset > name_token.start;
 
+			// What shows that a table is MySQL's can stand in any of the files.
+			if (context.mysql) table.mysql = true;
+
 			for (const action of actions) {
 				if (older && (if_exists || holds_word(action, "drop"))) continue;
 
@@ -2438,7 +2606,7 @@
 				return;
 			}
 
-			if (accept_index_line(cursor)) return;
+			if (accept_index_line(cursor, table)) return;
 
 			accept_word(cursor, "column");
 
@@ -2462,17 +2630,26 @@
 				return;
 			}
 
-			if (accept_words(cursor, "foreign", "key") || accept_word(cursor, "constraint")) {
+			if (accept_words(cursor, "foreign", "key")) {
+				accept_words(cursor, "if", "exists");
+				table.foreign_keys = keys_without(table.foreign_keys, read_identifier(cursor, "a foreign key's name"), true);
+				return;
+			}
+
+			if (accept_word(cursor, "constraint")) {
 				accept_words(cursor, "if", "exists");
 				const name = read_identifier(cursor, "a constraint name");
-				drop_constraint(model, table, name, accept_word(cursor, "cascade"));
+
+				// MySQL knows these words too, and only MySQL gives a name such as orders_ibfk_1.
+				drop_constraint(model, table, name, accept_word(cursor, "cascade"), table.mysql || /_ibfk_\d+$/.test(name));
 				return;
 			}
 
 			// MySQL's DROP INDEX name. A column can be named index or key too, but no name follows it.
 			if (is_one_of(peek(cursor), ["index", "key"]) && is_identifier(peek(cursor, 1)) && !is_one_of(peek(cursor, 1), ["cascade", "restrict"])) {
 				cursor.index++;
-				drop_unique(table, read_identifier(cursor, "an index name"));
+				accept_words(cursor, "if", "exists");
+				drop_index_of(table, read_identifier(cursor, "an index name"), true);
 				return;
 			}
 
@@ -2550,7 +2727,7 @@
 
 				// One that was made with PARTITION OF has had the columns and keys of its table until now
 				if (partition.columns.length > 0) return;
-				copy_columns(table, partition);
+				copy_columns(table, partition, inherited_extras);
 				copy_keys(table, partition);
 				for (const foreign_key of table.foreign_keys) partition.foreign_keys.push(structuredClone(foreign_key));
 			});
@@ -2584,9 +2761,18 @@
 				const old_name = read_identifier(cursor, "a constraint name");
 
 				if (accept_word(cursor, "to")) {
-					rename_constraint(table, old_name, read_identifier(cursor, "a new constraint name"));
+					rename_key(indexes_of(table).concat(table.foreign_keys), old_name, read_identifier(cursor, "a new constraint name"), false);
 				}
 
+				return;
+			}
+
+			// MySQL's RENAME INDEX old TO new. A column that is named index has TO right after it.
+			if (is_one_of(peek(cursor), ["index", "key"]) && is_word(peek(cursor, 2), "to")) {
+				cursor.index++;
+				const old_name = read_identifier(cursor, "an index name");
+				accept_word(cursor, "to");
+				rename_key(indexes_of(table), old_name, read_identifier(cursor, "a new index name"), true);
 				return;
 			}
 
@@ -2606,7 +2792,7 @@
 
 	// A foreign key that names no columns leads to the primary key.
 	function target_columns(table, foreign_key) {
-		if (foreign_key.target_columns.length > 0) return foreign_key.target_columns;
+		if (foreign_key.target_columns.length > 0) return spelled(table, foreign_key.target_columns);
 		return table.primary_key === null ? [] : table.primary_key.columns.slice();
 	}
 
@@ -2618,28 +2804,35 @@
 		}
 	}
 
-	function drop_constraint(model, table, name, cascade) {
-		for (const key of all_keys(table))
-			if (cascade && key_name(key) === name && !table.foreign_keys.includes(key)) drop_references(model, table, key.columns);
+	// Of two keys on the same columns, a foreign key leans on only one. Which one is not known here, so it goes with either.
+	function drop_constraint(model, table, name, cascade, mysql) {
+		for (const key of indexes_of(table))
+			if (cascade && is_key_named(key, name, mysql)) drop_references(model, table, key.columns);
 
-		if (table.primary_key !== null && key_name(table.primary_key) === name) table.primary_key = null;
-
-		drop_unique(table, name);
-		table.foreign_keys = keys_without(table.foreign_keys, name);
+		drop_index_of(table, name, mysql);
+		table.foreign_keys = keys_without(table.foreign_keys, name, mysql);
 	}
 
-	function drop_unique(table, name) {
-		table.uniques = keys_without(table.uniques, name);
+	function drop_index_of(table, name, mysql) {
+		if (table.primary_key !== null && is_key_named(table.primary_key, name, mysql)) table.primary_key = null;
+		table.uniques = keys_without(table.uniques, name, mysql);
+		table.indexes = keys_without(table.indexes, name, mysql);
 	}
 
+	// PostgreSQL's indexes belong to a schema, so their table is not named.
 	function drop_index(model, ref) {
 		for (const table of model.tables.values())
-			if (table.schema === ref.schema) drop_unique(table, ref.name);
+			if (table.schema === ref.schema) drop_index_of(table, ref.name, false);
 	}
 
-	function keys_without(keys, name) {
+	function rename_index(model, ref, new_name) {
+		for (const table of model.tables.values())
+			if (table.schema === ref.schema) rename_key(indexes_of(table), ref.name, new_name, false);
+	}
+
+	function keys_without(keys, name, mysql) {
 		const kept = [];
-		for (const key of keys) if (key_name(key) !== name) kept.push(key);
+		for (const key of keys) if (!is_key_named(key, name, mysql)) kept.push(key);
 		return kept;
 	}
 
@@ -2680,14 +2873,28 @@
 		model.enums.delete(ref_key(ref));
 	}
 
-	function rename_constraint(table, old_name, new_name) {
-		for (const key of all_keys(table))
-			if (key_name(key) === old_name) key.name = new_name;
+	function rename_key(keys, old_name, new_name, mysql) {
+		for (const key of keys)
+			if (is_key_named(key, old_name, mysql)) key.name = key.postgres_name = key.mysql_name = new_name;
+	}
+
+	// PostgreSQL drops a key with any of its columns. MySQL takes the column out of it, and drops the key with its last one.
+	function keys_without_column(keys, name, mysql) {
+		const kept = [];
+
+		for (const key of keys) {
+			const columns = [];
+			for (const column of key.columns) if (!same_name(mysql, column, name)) columns.push(column);
+			if (columns.length === key.columns.length || (mysql && columns.length > 0)) kept.push(Object.assign({}, key, { columns: columns }));
+		}
+
+		return kept;
 	}
 
 	function drop_column(model, table, name) {
 		function keeps(list) {
-			return list.indexOf(name) === -1;
+			for (const other of list) if (same_name(table.mysql, other, name)) return false;
+			return true;
 		}
 
 		/*
@@ -2700,22 +2907,19 @@
 			}
 		});
 
-		table.columns = table.columns.filter(function (column) { return column.name !== name; });
+		const column = find_column(table, name);
+		if (column !== undefined) table.columns.splice(table.columns.indexOf(column), 1);
 
-		if (table.primary_key !== null && !keeps(table.primary_key.columns)) {
-			table.primary_key = null;
-		}
-
-		table.uniques = table.uniques.filter(function (unique) { return keeps(unique.columns); });
+		if (table.primary_key !== null) table.primary_key = keys_without_column([table.primary_key], name, table.mysql)[0] || null;
+		table.uniques = keys_without_column(table.uniques, name, table.mysql);
+		table.indexes = keys_without_column(table.indexes, name, table.mysql);
 		table.foreign_keys = table.foreign_keys.filter(function (foreign_key) { return keeps(foreign_key.columns); });
 	}
 
 	function rename_column(model, table, old_name, new_name) {
 		function swap(list) {
 			for (let index = 0; index < list.length; index++) {
-				if (list[index] === old_name) {
-					list[index] = new_name;
-				}
+				if (same_name(table.mysql, list[index], old_name)) list[index] = new_name;
 			}
 		}
 
@@ -2729,9 +2933,7 @@
 			swap(table.primary_key.columns);
 		}
 
-		for (const unique of table.uniques) {
-			swap(unique.columns);
-		}
+		for (const index of table.uniques.concat(table.indexes)) swap(index.columns);
 
 		for (const foreign_key of table.foreign_keys) {
 			swap(foreign_key.columns);
@@ -2752,6 +2954,12 @@
 				referencing.push(foreign_key);
 			}
 		});
+
+		// The names that MySQL gave follow the table.
+		for (const key of table.foreign_keys) {
+			const number = foreign_key_number(table, key);
+			if (number > 0) key.mysql_name = new_name + "_ibfk_" + number;
+		}
 
 		const renamed = new Map();
 
@@ -2796,6 +3004,8 @@
 			const scan = tokenize(source.text, false);
 			const statements = split_statements(scan.tokens, scan.problems);
 
+			let code = false;
+
 			model.default_schema = "public";
 
 			for (const problem of scan.problems) {
@@ -2803,7 +3013,8 @@
 			}
 
 			for (const statement of statements) {
-				const context = { model: model, source: source, statement: statement };
+				code = code || opens_code(statement);
+				const context = { model: model, source: source, statement: statement, mysql: scan.mysql, code: code || statement[0].code === true };
 
 				try {
 					parse_statement(context);
@@ -2831,6 +3042,7 @@
 		const partitions = [];
 
 		for (const table of model.tables.values()) {
+			for (const key of indexes_of(table).concat(table.foreign_keys)) key.columns = spelled(table, key.columns);
 			const whole = whole_table(table);
 
 			if (whole === table) tables.push(table);

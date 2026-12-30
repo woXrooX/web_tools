@@ -30,7 +30,8 @@
 	are more than four, every current that raises a node is taken at its largest and every one that lowers it at its smallest,
 	and the other way round, which can only make the ranges wider. A net is 1 when its whole range is above the thresholds of
 	the transistors on it, 0 when it is below them all, else X; a threshold that no voltage between the rails reaches, as a
-	P-channel's at a supply too low for it, does not count.
+	P-channel's at a supply too low for it, does not count. A net without a gate on it goes by the voltage at which gates on its
+	own supply switch (#find_rails): one network has every supply of the circuit in it, and half of a high one is all of a low one.
 
 	Most groups need none of that: when all gates are known and all that the group can reach has one voltage, each node goes
 	to it (#reach), or to the border of the last channel on the way (#rest).
@@ -57,6 +58,8 @@
 	of the circuit around it, which takes it where it likes, unseen from here. So its range is then from rail to rail, and
 	the bridge puts on its net what the node weighs (weight). What moves beside it pushes it along in the network, and not
 	the net outside: an output that lets go while its gate's input moves came out 46 % late in one of the cases measured.
+	A gate on such a net is a 0, a 1 or unknown here, but how strong an output is goes by that net's voltage (stand, strength).
+	A 1 on such a net can stand above the supply of the gates that read it, as where a load pulls that one down. It counts as high as its net is (#high_of), as it holds an N-channel on there too.
 
 	Two gates that drive one node against each other (roadmap step 7.5): from the node one channel after the other leads to ground and others lead to the supply, all of them sure to conduct, and the two ways begin at transistors
 	of different owners, a gate that runs as its cell or an instance, or at a driver from outside (#contend). The node is then where the two currents are the same, as everywhere here, and that current is told (contested).
@@ -84,15 +87,15 @@
 	Signals are numbered: first the rails, then the nodes, then the inputs from outside the network.
 	rails: for each the index of its supply (Logic's supplies), -1 for ground, the first.
 	outputs: the net of each node, then that of each mirror, and last -1, for the time at which a held charge may be gone. inputs: the nets it is told of,
-	reads: the signal of each: the inputs, and the nodes that are some transistor's gate. highs: for each input the rail whose voltage its 1 has.
+	reads: the signal of each: the inputs, and the nodes that are some transistor's gate. highs: for each input the rail whose voltage its 1 has, or its net's, where that is higher.
 	transistors: [{ card, gate, drain, source, rail, owner }]: card, a key of Models.mosfets; the signals of its pins; the rail of its supply; and the place among owners of the gate or the instance that it is of,
 	owners a list of paths (Blocks.js), or without both in a network that is not asked for contested nodes.
 	resistors: [{ a, b, resistance }].
 	outside: [{ input, node, rail, resistance, weak }]: a driver outside, on a net of its own, whose signal is input: behind resistance, or
 	behind weak while its value is a weak one, with the voltage of a rail for its 1.
 	farads: what else each node weighs. borders: [low, high] for each node, as parts of the supply, where gate-level inputs read it; null for others.
-	mirrors: the signals of the nodes that have a second net, for a bridge: Z while nothing drives the node, else its value, sooner than the node's own by what
-	the bridge's edge takes to the switching point.
+	mirrors: the nodes that have a second net, for a bridge: Z while nothing drives the node, else its value, sooner than the node's own by what
+	the bridge's edge takes to the switching point. [{ node, rail }]: the node's signal, and the rail that is the bridge's supply.
 	starts: where some nodes have one, [[node, value]]: 0 or 1, what a node has at the start where nothing decides that, node its place among the nodes.
 */
 class Switches {
@@ -142,6 +145,8 @@ class Switches {
 	static #felt_move = 0.01;
 	// What a supply that is off counts as, in volts: next to nothing. Its transistors are still there, with the charge on their gates and with their body diodes.
 	static #least_supply = 1e-9;
+	// How far the voltage of a signal from outside moves before the outputs are asked anew how strong they are (stand), in volts.
+	static #stands_slack = 1e-5;
 	// From how much more of a push on both ends of the ranges are looked at (#crosses), as a part of the highest voltage.
 	static #crossed_push = 0.1;
 	// How well a node's voltage is known, as a part of the highest one, where what flows through it is counted.
@@ -167,11 +172,10 @@ class Switches {
 	// The first node's signal, and the first one after the nodes.
 	#first = 0;
 	#end = 0;
-	// The highest voltage there is, the switching point that times count from, and for a fall and a rise the time constants until the switching point and the edge of a node behind a resistance, in time constants.
+	// The highest voltage there is. And for each rail, in ground's place for the highest one: the voltage of a 1 there, the switching point that times count from, and for a fall and a rise the time constants until
+	// the switching point, the edge of a node behind a resistance, in time constants, and the way to the switching point in volts at the supply that the tables have for it: { top, level, until, spans, swings }.
 	#top = 0;
-	#level = 0;
-	#until = [0, 0];
-	#spans = [0, 0];
+	#levels = [];
 
 	// What there is of each signal, the nodes' among them. This and the other tables keep the class under 65 fields: with more of them Safari compiles all this code anew for every network (protocol: INVARIANTS, "At most 64 fields").
 	#of_node = {
@@ -236,6 +240,10 @@ class Switches {
 		floor_hi: null,
 		ceiling_lo: null,
 		ceiling_hi: null,
+		// The rail whose levels are a node's (#find_rails), 0 for those of the highest one.
+		rail: null,
+		// The voltage that a signal from outside has on its net, NaN where it has none that says what it is (stand).
+		stands: null,
 		// What each node weighs, [below, above] the switching point, without the gates on it; what those weigh whole, and as felt by a transistor that pulls it low or high; the voltage up to which it is 0 and the one from which it is 1; and what may leak from it, in amperes.
 		farads: null,
 		gates: null,
@@ -363,6 +371,11 @@ class Switches {
 	};
 	// Which group and side these ways are of: twice the group's number and the side.
 	#ways_of = 0;
+	// Whether a gate counts with the voltage that it has on its net (strength).
+	#stood = false;
+	// How many times anything here has changed; and what strength said of each output, and after how many of them.
+	#changes = 0;
+	#said = [];
 	// What the nodes that push others are taken to move from, or null.
 	#pushed_from = null;
 	// Whether a bound takes the currents into and out of a node at their extremes, each on its own, and whether body diodes count (#carry); and the gates of the group that are unknown, each with its edges.
@@ -449,7 +462,9 @@ class Switches {
 		this.#of_node.parted_in = new Float64Array(this.#end);
 		this.#of_node.mirror = new Int32Array(this.#end).fill(-1);
 		this.#of_node.mirror_told = new Uint8Array(this.#end);
-		for (const [index, node] of given.mirrors.entries()) this.#of_node.mirror[node] = nodes + index;
+		for (const [index, { node }] of given.mirrors.entries()) this.#of_node.mirror[node] = nodes + index;
+		this.#of_node.rail = new Int32Array(this.#end);
+		this.#of_node.stands = new Float64Array(signals).fill(NaN);
 		this.#of_node.farads = [new Float64Array(this.#end), new Float64Array(this.#end)];
 		this.#of_node.floor_lo = new Float64Array(this.#end);
 		this.#of_node.floor_hi = new Float64Array(this.#end);
@@ -495,6 +510,7 @@ class Switches {
 
 	// Everything unknown, as before the start, with the transistors' numbers at the supplies as they are now.
 	restart() {
+		this.#changes++;
 		this.#prepare();
 		this.#of_node.lo.fill(0, this.#first);
 		this.#of_node.hi.fill(this.#top, this.#first);
@@ -517,6 +533,8 @@ class Switches {
 		this.#of_edge.leaps.fill(0);
 		this.#touched.length = 0;
 		this.#later.length = 0;
+		// An operating point starts it anew for each solution, and all of them are at time 0.
+		this.#rounds = 0;
 		this.contested.clear();
 		this.#joules = 0;
 		this.#of_node.paid_to.fill(0);
@@ -533,6 +551,7 @@ class Switches {
 		Whether there was one: then what depends on them settles from there, within what they were given, and look says afterwards which of them hold.
 	*/
 	begin() {
+		this.#changes++;
 		let began = false;
 		for (const [place, value] of this.#given.starts || []) {
 			const node = this.#first + place;
@@ -572,6 +591,7 @@ class Switches {
 			if (Math.abs(voltage - this.#of_node.lo[rail]) > Switches.#supply_slack * Math.max(voltage, this.#of_node.lo[rail])) moved = true;
 		}
 		if (!moved) return false;
+		this.#changes++;
 		this.#prepare();
 		this.#everything();
 		return true;
@@ -591,6 +611,7 @@ class Switches {
 
 	// What the changes it was told of do, at a time in ticks. settling: at the start, where everything takes its value at once.
 	evaluate(time, settling) {
+		this.#changes++;
 		if (time !== this.#now) this.#rounds = 0;
 		this.#now = time;
 		this.#settling = settling;
@@ -620,46 +641,85 @@ class Switches {
 	}
 
 	/*
-		How a mirror's node is driven now, for its bridge (LogicOutput): { resistance, lag, most, ramp, voltage, moves }. resistance: that of its
-		way at rest, in ohms, Infinity where nothing is sure to drive it. lag: how much later every farad on the net outside makes it pass the
-		switching point while its edge lasts, in seconds: the gates of its transistors are still on their way then, so it is more than what their
-		dynamic resistances (SwitchTiming.js) make of a farad, by as much as in the inverter's tables. most: the current, in amperes, that those bring
-		a net to the switching point with after that. ramp: the seconds its edge takes from one end to the other. voltage: where it goes, in volts:
-		for one that may be a 0 or a 1 the switching point, behind the weakest of what may drive it, as a measured gate's unknown output has it
-		(LogicOutput). moves: whether it is still on its way.
+		How a mirror's node is driven now, for its bridge (LogicOutput): { ways, series, most, ramp, voltage, moves, at, channels }.
+		ways: how a current gets into it and how one gets out of it, each { resistance, lag, spare }. resistance: that of the channels on its way at rest, in ohms, or of all there where it has none. lag: how much later every farad on the
+		net outside makes it pass the switching point while its edge lasts, in seconds: the gates of its transistors are still on their way then, so it is more than what their dynamic resistances (SwitchTiming.js) make of a farad, by as
+		much as in the inverter's tables. spare: how much less of the supply ends the current, in volts, as then the first channel on the way that has none beside it is off; Infinity where nothing there goes with this supply.
+		Both are one, but for a node that is unknown or that nothing is sure to drive: there each is what may lead to that side (#left).
+		series: the resistance of what is no channel on the way, as a resistor's, in ohms. most: the current, in amperes, that those of the channels bring a net to the switching point with once the edge is over, Infinity without any.
+		ramp: the seconds its edge takes from one end to the other. voltage: where it goes, in volts: for one that may be a 0 or a 1 the switching point, as a measured gate's unknown output has it (LogicOutput). moves: whether it is still
+		on its way.
+		All that is so at the supply that the network was solved for, at, in volts. channels: the part of the channels' resistance that goes with the supply, as far as each of them is open. As long as nothing has changed it is the same
+		object.
 	*/
-	strength(output) {
-		const node = this.#given.mirrors[output - this.#given.farads.length];
+	strength(output, time) {
+		const place = output - this.#given.farads.length;
+		const { node, rail } = this.#given.mirrors[place];
+		const moves = this.#of_node.due[node] > time;
+		const said = this.#said[place];
+		if (said && said.changes === this.#changes && said.way.moves === moves) return said.way;
 		const value = Logic.read(this.#of_node.told[node]);
 		const side = value === Logic.high ? 1 : 0;
-		this.#collect(node, this.#now);
+		const { top, level, until, swings } = this.#levels_of(node);
+		// While it is on its way to a rail its gates may be so too.
+		this.#stood = !moves || value === Logic.unknown;
+		this.#collect(node, time);
 		this.#find_ways(side, true);
-		let [resistance, moving, starting] = [this.#of_place.way[0] < 0 ? Infinity : 0, 0, 0];
-		for (let at = this.#of_place.way[0] < 0 ? -1 : 0; at >= 0; at = this.#of_place.from[at]) {
-			const { still, dynamic } = this.#abreast(at, side);
-			const edge = this.#of_place.way[at];
-			resistance += 1 / still;
-			moving += 1 / dynamic;
-			starting += (this.#of_edge.gate[edge] < 0 || this.#of_edge.state[edge] !== 2 ? 1 : this.#times[2 * this.#of_edge.pair[edge] + side].starts) / dynamic;
-		}
-		if (resistance === Infinity) {
-			resistance = 0;
-			for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1]; at++) {
-				const edge = this.#edges[at];
-				if (!this.#of_edge.state[edge]) continue;
-				const { conductances } = this.#of_edge.gate[edge] < 0 ? { conductances: [this.#of_edge.strong[edge]] } : this.#of_edge.cards[edge];
-				resistance = Math.max(resistance, 1 / conductances[conductances.length - 1]);
+		let [ways, series, most, channels] = [null, 0, Infinity, 1];
+		if (value === Logic.unknown || this.#of_place.way[0] < 0) ways = [this.#left(0, rail, until[side]), this.#left(1, rail, until[side])];
+		else {
+			let [resistance, moving, starting] = [0, 0, 0];
+			// How much the resistance falls with each volt more of the supply, and how much less of it ends the way.
+			let [falls, spare] = [0, Infinity];
+			for (let at = 0; at >= 0; at = this.#of_place.from[at]) {
+				const { still, dynamic, grows, spare: left } = this.#abreast(at, side, rail);
+				const edge = this.#of_place.way[at];
+				falls += grows / (still * still);
+				spare = Math.min(spare, left);
+				if (this.#of_edge.gate[edge] < 0) series += 1 / still;
+				else {
+					resistance += 1 / still;
+					moving += 1 / dynamic;
+				}
+				starting += (this.#of_edge.gate[edge] < 0 || this.#of_edge.state[edge] !== 2 ? 1 : this.#times[2 * this.#of_edge.pair[edge] + side].starts) / dynamic;
 			}
-			moving = starting = resistance;
+			if (!resistance) [resistance, series] = [series, 0];
+			channels = spare < Infinity ? Math.min(1, falls * spare / resistance) : 0;
+			if (moving) most = swings[side] / (until[side] * moving);
+			const way = { resistance: resistance, lag: until[side] * starting, spare: spare };
+			ways = [way, way];
 		}
+		this.#stood = false;
 		// Where current holds it from one side only, as a channel does at its border, it is let go beyond that.
 		const [below, above] = [this.#of_node.rested[0][node], this.#of_node.rested[1][node]];
 		const [lower, upper] = [below === below, above === above];
 		const least = upper && !lower ? above : this.#of_node.next_lo[node];
-		const most = lower && !upper ? below : this.#of_node.next_hi[node];
+		const greatest = lower && !upper ? below : this.#of_node.next_hi[node];
 		const { points, levels } = Models.logic;
-		const known = value !== Logic.unknown || (least > this.#top * levels.input_low[1] / points[1] && most < this.#top * levels.input_high[1] / points[1]);
-		return { resistance: resistance, lag: this.#until[side] * starting, most: (side ? this.#level : this.#top - this.#level) / (this.#until[side] * moving), ramp: this.#of_node.slope[node] / 0.8, voltage: known ? (least + most) / 2 : this.#level, moves: this.#of_node.due[node] > this.#now };
+		const known = value !== Logic.unknown || (least > top * levels.input_low[1] / points[1] && greatest < top * levels.input_high[1] / points[1]);
+		const way = { ways: ways, series: series, most: most, ramp: this.#of_node.slope[node] / 0.8, voltage: known ? (least + greatest) / 2 : level, moves: moves, at: this.#of_node.lo[rail], channels: channels };
+		this.#said[place] = { changes: this.#changes, way: way };
+		return way;
+	}
+
+	/*
+		The voltage of a signal from outside on its net, where that says what the signal is, or NaN. The network goes by the signal's value, and what it is on or off by that is as sure as before. But a transistor lets as much
+		through as its gate's voltage makes it, next to nothing just past its threshold, and so does an output to its net (strength): with all or nothing there, a circuit in which that changes the voltage has no solution.
+	*/
+	stand(signal, voltage) {
+		const before = this.#of_node.stands[signal];
+		if (voltage === voltage ? Math.abs(voltage - before) <= Switches.#stands_slack : before !== before) return;
+		this.#of_node.stands[signal] = voltage;
+		this.#changes++;
+	}
+
+	// Whether a signal from outside that may be a 1 is above its supply now, or was, and by so much more or less than the network last took it for that it has to be evaluated anew.
+	rises(signal) {
+		if (Logic.read(this.#of_node.value[signal]) === Logic.low) return false;
+		const top = this.#high_of(signal);
+		if (Math.abs(top - this.#of_node.seen_hi[signal]) <= Switches.#supply_slack * top) return false;
+		this.#touched.push(signal);
+		return true;
 	}
 
 	/*
@@ -684,7 +744,7 @@ class Switches {
 		together is no load, and one that is pushed along takes a part of it off.
 	*/
 	weight(output, voltage) {
-		this.#collect(this.#given.mirrors[output - this.#given.farads.length], this.#now);
+		this.#collect(this.#given.mirrors[output - this.#given.farads.length].node, this.#now);
 		const [stack, joined] = [this.#of_place.stack, this.#of_place.queued];
 		joined.fill(0, 0, this.#count);
 		joined[0] = 1;
@@ -693,7 +753,7 @@ class Switches {
 		let farads = 0;
 		while (depth) {
 			const node = this.#list[stack[--depth]];
-			farads += this.#of_node.farads[voltage < this.#level ? 0 : 1][node] + this.#of_node.gates[node];
+			farads += this.#of_node.farads[voltage < this.#levels_of(node).level ? 0 : 1][node] + this.#of_node.gates[node];
 			for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1]; at++) {
 				const edge = this.#edges[at];
 				const other = this.#of_edge.a[edge] === node ? this.#of_edge.b[edge] : this.#of_edge.a[edge];
@@ -726,7 +786,11 @@ class Switches {
 		let [low, high] = [Infinity, -Infinity];
 		let capacitance = 0;
 		let unsure = 0;
+		// The lowest of the supplies that it is for.
+		let rail = 0;
+		// As for its own nets (#prepare).
 		const reads = (voltage) => {
+			if (voltage <= 0 || voltage >= this.#top) return;
 			low = Math.min(low, voltage);
 			high = Math.max(high, voltage);
 		};
@@ -735,23 +799,29 @@ class Switches {
 			if (this.#of_edge.kind[edge] === Switches.#outside) {
 				const node = this.#of_edge.b[edge];
 				const { points, levels } = Models.logic;
-				reads(this.#top * levels.input_low[1] / points[1]);
-				reads(this.#top * levels.input_high[1] / points[1]);
+				const { top } = this.#levels_of(node);
+				reads(top * levels.input_low[1] / points[1]);
+				reads(top * levels.input_high[1] / points[1]);
+				rail = this.#lower(rail, this.#of_node.rail[node]);
 				reads(this.#of_node.low[node]);
 				reads(this.#of_node.high[node]);
 				capacitance += this.#of_node.farads[0][node] + this.#of_node.gates[node];
 			}
 			else if (this.#of_edge.cards[edge]) {
 				const { positive, threshold, gate } = this.#of_edge.cards[edge];
-				reads(positive ? this.#of_node.lo[this.#given.transistors[edge].rail] - threshold : threshold);
+				const own = this.#given.transistors[edge].rail;
+				reads(positive ? this.#of_node.lo[own] - threshold : threshold);
+				rail = this.#lower(rail, own);
 				capacitance += gate;
 			}
 		}
 		for (const { falls, rises } of this.#pairs)
 			for (const { transitions } of [falls, rises])
 				for (const row of transitions) unsure = Math.max(unsure, ...row);
-		const known = this.#pairs.length > 0 && high > low - 1;
-		return { levels: { points: [this.#top], range: known ? [0, Infinity] : [Infinity, Infinity], low: [low], high: [high], middle: [this.#level], unsure: [unsure] }, capacitance: capacitance };
+		const { top, level } = this.#levels[rail];
+		if (low === Infinity) reads(level);
+		const known = this.#pairs.length > 0 && high >= low;
+		return { levels: { points: [top], range: known ? [0, Infinity] : [Infinity, Infinity], low: [low], high: [high], middle: [level], unsure: [unsure] }, capacitance: capacitance };
 	}
 
 	// A signal's voltage at a time in ticks, [least, most].
@@ -856,6 +926,8 @@ class Switches {
 		}
 		this.#pairs = [];
 		this.#of_edge.cards = [];
+		// Each pair's rail.
+		const rails = [];
 		const places = new Map();
 		const partners = new Map();
 		for (const { card, rail } of transistors) {
@@ -871,17 +943,24 @@ class Switches {
 				const supply = this.#of_node.lo[rail] || this.#top;
 				const pair = supply > 0 ? positive ? SwitchTiming.card(other, card, supply, temperature) : SwitchTiming.card(card, other, supply, temperature) : null;
 				places.set(key, pair ? this.#pairs.length : -1);
-				if (pair) this.#pairs.push(pair);
+				if (pair) {
+					this.#pairs.push(pair);
+					rails.push(rail);
+				}
 			}
 			this.#of_edge.pair[edge] = places.get(key);
 			const pair = this.#of_edge.pair[edge] < 0 ? null : this.#pairs[this.#of_edge.pair[edge]];
 			this.#of_edge.cards.push(pair ? positive ? pair.p : pair.n : null);
 		}
-		const [volts, level] = this.#pairs.length ? [this.#pairs[0].supply, this.#pairs[0].level] : [2, 1];
-		this.#level = this.#top * level / volts;
-		this.#until = [Math.log(volts / level), Math.log(volts / (volts - level))];
-		// From the switching point until 80 % of the way left, as a ramp's time from 10 % to 90 % (GateTiming.js).
-		this.#spans = [Math.log(5) * volts / level, Math.log(5) * volts / (volts - level)];
+		this.#levels = [];
+		for (let rail = 0; rail < this.#first; rail++) {
+			const top = rail ? this.#of_node.lo[rail] : this.#top;
+			// The first pair there says where a gate on it switches.
+			const { supply, level } = this.#pairs[Math.max(0, rails.indexOf(rail || this.#of_node.lo.indexOf(this.#top)))] || { supply: 2, level: 1 };
+			// spans: from the switching point until 80 % of the way left, as a ramp's time from 10 % to 90 % (GateTiming.js). swings: from either end to the switching point where the pair was measured, which is no lower than where both of it work.
+			this.#levels.push({ top: top, level: top * level / supply, until: [Math.log(supply / level), Math.log(supply / (supply - level))], spans: [Math.log(5) * supply / level, Math.log(5) * supply / (supply - level)], swings: [supply - level, level] });
+		}
+		this.#find_rails();
 		const [below, above] = this.#of_node.farads;
 		this.#of_node.gates.fill(0);
 		this.#of_node.leak.fill(0);
@@ -932,15 +1011,48 @@ class Switches {
 			reads(gate, card.positive ? this.#of_node.lo[rail] - card.threshold : card.threshold);
 		}
 		for (const [index, border] of borders.entries())
-			for (const part of border || []) reads(this.#first + index, part * this.#top);
+			for (const part of border || []) reads(this.#first + index, part * this.#levels_of(this.#first + index).top);
 		for (let node = this.#first; node < this.#end; node++)
-			if (this.#of_node.low[node] === Infinity) reads(node, this.#level);
+			if (this.#of_node.low[node] === Infinity) reads(node, this.#levels_of(node).level);
 		// Without any supply nothing here has a value.
 		if (!this.#pairs.length) {
 			this.#of_node.low.fill(-Infinity);
 			this.#of_node.high.fill(Infinity);
 		}
-		this.#time_nodes();
+		this.#time_nodes(rails);
+	}
+
+	// The levels that a node goes by.
+	#levels_of(node) {
+		return this.#levels[this.#of_node.rail[node]];
+	}
+
+	// Of two rails the one with the lower voltage, but for one without any and for ground, 0.
+	#lower(rail, other) {
+		if (!other || this.#of_node.lo[other] <= Switches.#least_supply) return rail;
+		return !rail || this.#of_node.lo[other] < this.#of_node.lo[rail] ? other : rail;
+	}
+
+	// Whose levels each node goes by: the lowest supply's of the transistors that end on it, as its 1 has to be one for all that is there; or without any, those of what is behind its resistors.
+	#find_rails() {
+		const { transistors, resistors } = this.#given;
+		const rail_of = this.#of_node.rail;
+		rail_of.fill(0);
+		for (const { drain, source, rail } of transistors)
+			for (const end of [drain, source])
+				if (this.#is_node(end)) rail_of[end] = this.#lower(rail_of[end], rail);
+		const own = rail_of.slice();
+		for (let more = resistors.length > 0; more;) {
+			more = false;
+			for (const { a, b } of resistors)
+				for (const [end, other] of [[a, b], [b, a]]) {
+					if (!this.#is_node(end) || !this.#is_node(other) || own[end]) continue;
+					const found = this.#lower(rail_of[end], rail_of[other]);
+					if (found === rail_of[end]) continue;
+					rail_of[end] = found;
+					more = true;
+				}
+		}
 	}
 
 	/*
@@ -950,7 +1062,7 @@ class Switches {
 		another charge than that, the table's middle row, over the load (#more); starts: how much longer a small load takes there than its dynamic
 		resistance says, since its gate is still on its way.
 	*/
-	#time_nodes() {
+	#time_nodes(rails) {
 		const [below, above] = this.#of_node.farads;
 		this.#times = [];
 		for (const [place, pair] of this.#pairs.entries()) {
@@ -960,7 +1072,7 @@ class Switches {
 				const middle = count >> 1;
 				const times = { slopes: slopes, delays: new Float64Array(this.#end * count), edges: new Float64Array(this.#end * count), bare: new Float64Array(count), bare_edges: new Float64Array(count), farads: new Float64Array(this.#end), loads: loads, by_load: delays[middle], edges_by_load: transitions[middle] };
 				const { dynamic } = side ? pair.p : pair.n;
-				times.starts = Math.max(1, (delays[middle][1] - delays[middle][0]) / loads[1] / (this.#until[side] * dynamic[side]));
+				times.starts = Math.max(1, (delays[middle][1] - delays[middle][0]) / loads[1] / (this.#levels[rails[place]].until[side] * dynamic[side]));
 				for (let row = 0; row < count; row++) {
 					times.bare[row] = delays[row][0];
 					times.bare_edges[row] = transitions[row][0];
@@ -1019,12 +1131,18 @@ class Switches {
 		this.#of_node.pushed_at[node] = to;
 	}
 
-	// The voltage of an outside value, on the rail whose voltage its 1 has.
+	// The voltage of an outside value.
 	#read(signal) {
 		const read = Logic.read(this.#of_node.value[signal]);
-		const top = this.#of_node.lo[this.#given.highs[signal - this.#end]];
+		const top = this.#high_of(signal);
 		this.#of_node.lo[signal] = read === Logic.high ? top : 0;
 		this.#of_node.hi[signal] = read === Logic.low ? 0 : top;
+	}
+
+	// What a 1 from outside has: its rail's voltage, or its net's where that is higher; without a supply nothing, as nothing is known there.
+	#high_of(signal) {
+		const [rail, stands] = [this.#of_node.lo[this.#given.highs[signal - this.#end]], this.#of_node.stands[signal]];
+		return rail > Switches.#least_supply && stands > rail ? stands : rail;
 	}
 
 	// A signal changed: the edges it moves, and the nodes at them to be solved. widens: its voltage did not settle, so they see all it has had.
@@ -2226,7 +2344,7 @@ class Switches {
 	#pay(time) {
 		const slack = Switches.#felt_move * this.#top;
 		for (let place = 0; place < this.#count; place++)
-			this.#of_node.supplied[this.#list[place]] = this.#of_place.driven[place] && this.#of_place.new_lo[place] + this.#of_place.new_hi[place] > 2 * this.#level && !this.#fed(place) ? this.#most : 0;
+			this.#of_node.supplied[this.#list[place]] = this.#of_place.driven[place] && this.#of_place.new_lo[place] + this.#of_place.new_hi[place] > 2 * this.#levels_of(this.#list[place]).level && !this.#fed(place) ? this.#most : 0;
 		const fight = this.#railed && this.#least < this.#most;
 		this.#counted = this.#group;
 		let pays = false;
@@ -2258,7 +2376,7 @@ class Switches {
 			}
 			else {
 				const trigger = this.#of_place.triggers[place];
-				const { before, takes } = trigger < 0 || !this.#of_edge.cards[trigger] ? { before: 0, takes: 0 } : this.#opens(trigger, this.#of_edge.cards[trigger].positive ? this.#top : 0, true);
+				const { before, takes } = trigger < 0 || !this.#of_edge.cards[trigger] ? { before: 0, takes: 0 } : this.#opens(trigger, this.#of_edge.cards[trigger].positive ? this.#of_node.lo[this.#given.transistors[trigger].rail] : 0, true);
 				this.#of_node.paid_from[node] = last;
 				this.#of_node.paid_since[node] = time - before;
 				this.#of_node.paid_takes[node] = takes;
@@ -2268,7 +2386,7 @@ class Switches {
 			this.#of_node.paid[node] = 0;
 			if (this.#settling) continue;
 			pays = true;
-			const [from, level] = [this.#of_node.paid_from[node], this.#level];
+			const [from, { level }] = [this.#of_node.paid_from[node], this.#levels_of(node)];
 			this.#of_place.takes[place] = this.#of_node.farads[0][node] * (Math.min(to, level) - Math.min(from, level)) + this.#of_node.farads[1][node] * (Math.max(to, level) - Math.max(from, level)) + this.#of_node.gates[node] * (to - from);
 			// Between two that hold it against each other, what makes it rise comes from above, and what it loses goes below.
 			const volts = fight && this.#of_place.driven[place] ? to > from && !this.#fed(place) ? this.#most : 0 : this.#of_node.supplied[node];
@@ -2285,7 +2403,7 @@ class Switches {
 		if (!this.#railed) return 0;
 		const [from, since, takes] = [this.#of_node.paid_from[node], this.#of_node.paid_since[node], this.#of_node.paid_takes[node]];
 		const part = this.#overlapped(time - since, takes) / this.#overlapped(this.#of_node.paid_until[node] - since, takes);
-		return this.#most * this.#keeps(node) * part * Math.min(Math.abs(last - from), Math.abs(this.#level - from));
+		return this.#most * this.#keeps(node) * part * Math.min(Math.abs(last - from), Math.abs(this.#levels_of(node).level - from));
 	}
 
 	/*
@@ -2314,7 +2432,7 @@ class Switches {
 		const beside = pair.p.gate - pair.p.to_drain - pair.p.joins;
 		const crossed = (pair.p.to_drain + pair.n.to_drain) * (side ? Math.min(supply, pair.n.threshold) : -Math.max(0, supply - pair.p.threshold));
 		const charge = supply * (side ? supply * (load + inside + beside) + crossed : crossed - supply * beside);
-		const joules = Math.abs(swing) / this.#top * (Logic.read_table(slopes, loads, energies, Math.max(slopes[0], this.#of_edge.on_slope[trigger]), load) - charge);
+		const joules = Math.abs(swing) / this.#levels_of(node).top * (Logic.read_table(slopes, loads, energies, Math.max(slopes[0], this.#of_edge.on_slope[trigger]), load) - charge);
 		this.#of_node.paid[node] += joules;
 		this.#joules += joules;
 	}
@@ -2486,10 +2604,10 @@ class Switches {
 	// How long before its gate passes the switching point a transistor with its source at a voltage starts to conduct, or stops, and how long it takes from there until it conducts all it can, in ticks, by the edge at its gate.
 	#opens(edge, source, on) {
 		const card = this.#of_edge.cards[edge];
-		const supply = this.#of_node.lo[this.#given.transistors[edge].rail];
+		const { top, level } = this.#levels[this.#given.transistors[edge].rail];
 		const border = card.positive ? source - card.threshold : source + card.threshold;
-		const per_volt = Logic.ticks * (on ? this.#of_edge.on_slope[edge] : this.#of_edge.off_slope[edge]) / (0.8 * supply);
-		return { before: (card.positive ? border - this.#level : this.#level - border) * per_volt, takes: Math.max(0, card.positive ? border : supply - border) * per_volt };
+		const per_volt = Logic.ticks * (on ? this.#of_edge.on_slope[edge] : this.#of_edge.off_slope[edge]) / (0.8 * top);
+		return { before: (card.positive ? border - level : level - border) * per_volt, takes: Math.max(0, card.positive ? border : top - border) * per_volt };
 	}
 
 	// Where a rail or a node is held now, in volts: with what the group was just solved for, or as it was before.
@@ -2609,7 +2727,8 @@ class Switches {
 	#reflect(node, value, retold, time) {
 		if (value === this.#of_node.mirror_told[node] && !retold) return;
 		this.#of_node.mirror_told[node] = value;
-		const way = this.#level / this.#top;
+		const { top, level } = this.#levels_of(node);
+		const way = level / top;
 		const part = value === Logic.high ? way : value === Logic.low ? 1 - way : 0;
 		const due = this.#of_node.due[node];
 		this.#tell(this.#of_node.mirror[node], value, due === -Infinity ? due : Math.max(time, due - Logic.to_ticks(this.#of_node.slope[node] / 0.8 * part)), this.#of_node.slope[node]);
@@ -2817,6 +2936,7 @@ class Switches {
 		let [head, waiting] = [0, 0];
 		for (let place = 0; place < count; place++) {
 			const node = list[place];
+			const { level } = this.#levels_of(node);
 			ohms[place] = Infinity;
 			way[place] = -1;
 			from[place] = -1;
@@ -2824,7 +2944,7 @@ class Switches {
 			for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1]; at++) {
 				const edge = this.#edges[at];
 				const other = this.#of_edge.a[edge] === node ? this.#of_edge.b[edge] : this.#of_edge.a[edge];
-				if (!this.#sure(edge) || this.#is_node(other) || (side ? this.#of_node.lo[other] <= this.#level : this.#of_node.hi[other] >= this.#level)) continue;
+				if (!this.#sure(edge) || this.#is_node(other) || (side ? this.#of_node.lo[other] <= level : this.#of_node.hi[other] >= level)) continue;
 				const found = this.#resistance(edge, node, side, still);
 				if (found >= ohms[place]) continue;
 				ohms[place] = found;
@@ -2866,35 +2986,92 @@ class Switches {
 		const card = this.#of_edge.cards[edge];
 		if (this.#of_edge.state[edge] !== 2) return (card.positive === (this.#of_edge.b[edge] === node)) === (side === 1) ? card.diode.resistance : Infinity;
 		const border = card.positive ? this.#of_edge.gate_hi[edge] + card.threshold : this.#of_edge.gate_lo[edge] - card.threshold;
-		if (card.positive ? !side && border >= this.#level : side && border <= this.#level) return Infinity;
+		const { level } = this.#levels_of(node);
+		if (card.positive ? !side && border >= level : side && border <= level) return Infinity;
+		if (still) return 1 / this.#at_gate(edge, "conductances");
 		const [most, conductance] = [card.conductances[card.conductances.length - 1], this.#conductance(edge)];
 		// On a way with others it has a part of the voltage across it, so it is between the two.
-		return still || card.dynamic[side] === Infinity ? 1 / conductance : (card.dynamic[side] * Math.max(1, most / conductance) + 1 / conductance) / 2;
+		return card.dynamic[side] === Infinity ? 1 / conductance : (card.dynamic[side] * Math.max(1, most / conductance) + 1 / conductance) / 2;
 	}
 
-	// The conductance of a place's way and of all that is sure to conduct beside it, between the same two ends: at rest, and as those that take as long to charge a capacitor.
-	#abreast(place, side) {
+	/*
+		A place's way and all that is sure to conduct beside it, between the same two ends: { still, dynamic, grows, spare }: their conductance at rest, and as those that take as long to charge a capacitor; how much more of the first
+		each volt more on a rail makes, and how much less there ends it.
+	*/
+	#abreast(place, side, rail) {
 		const node = this.#list[place];
 		const way = this.#of_place.way[place];
 		const to = this.#of_edge.a[way] === node ? this.#of_edge.b[way] : this.#of_edge.a[way];
-		let [still, dynamic] = [0, 0];
+		let [still, dynamic, grows, spare] = [0, 0, 0, 0];
 		for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1]; at++) {
 			const edge = this.#edges[at];
 			if (!this.#sure(edge) || (this.#of_edge.a[edge] === node ? this.#of_edge.b[edge] : this.#of_edge.a[edge]) !== to) continue;
 			const conductance = 1 / this.#resistance(edge, node, side, true);
 			if (!conductance) continue;
 			const card = this.#of_edge.gate[edge] < 0 || this.#of_edge.state[edge] !== 2 ? null : this.#of_edge.cards[edge];
+			const left = card ? this.#spare(edge, rail) : Infinity;
+			spare = Math.max(spare, left);
+			if (left < Infinity) grows += left < card.drives[0] - card.threshold ? conductance / left : Bridges.along({ volts: card.drives, currents: card.conductances }, this.#drive(edge)).conductance;
 			still += conductance;
-			dynamic += card && card.dynamic[side] < Infinity ? 1 / card.dynamic[side] * Math.min(1, conductance / card.conductances[card.conductances.length - 1]) : conductance;
+			dynamic += card && card.dynamic[side] < Infinity ? 1 / card.dynamic[side] * this.#at_gate(edge, "currents") / card.currents[card.currents.length - 1] : conductance;
 		}
-		return { still: still, dynamic: dynamic };
+		return { still: still, dynamic: dynamic, grows: grows, spare: spare };
+	}
+
+	/*
+		The way that may lead from the first node of a group to one side (1: up), as strength has it: the one that lasts longest while the voltage on a rail goes down, each as long as the first of its channels, all as far open as their
+		gates may let them be. Its spare is 0 where nothing leads there. until: the time constants until the switching point.
+	*/
+	#left(side, rail, until) {
+		const [left, ohms] = [this.#of_place.ohms, this.#of_place.found];
+		this.#ways_of = -1;
+		left.fill(0, 0, this.#count);
+		ohms.fill(Infinity, 0, this.#count);
+		for (let more = true; more;) {
+			more = false;
+			for (let place = 0; place < this.#count; place++) {
+				const node = this.#list[place];
+				const { level } = this.#levels_of(node);
+				for (let at = this.#edges_from[node]; at < this.#edges_from[node + 1]; at++) {
+					const edge = this.#edges[at];
+					if (!this.#of_edge.state[edge]) continue;
+					const other = this.#of_edge.a[edge] === node ? this.#of_edge.b[edge] : this.#of_edge.a[edge];
+					const inside = this.#is_node(other) ? this.#of_node.place[other] : -1;
+					const there = inside >= 0 ? left[inside] : (side ? this.#of_node.hi[other] > level : this.#of_node.lo[other] < level) ? Infinity : 0;
+					const found = Math.min(there, this.#spare(edge, rail, true));
+					if (found <= left[place]) continue;
+					left[place] = found;
+					ohms[place] = (inside >= 0 ? ohms[inside] : 0) + 1 / (this.#of_edge.gate[edge] < 0 ? this.#of_edge.strong[edge] : this.#at_gate(edge, "conductances", true));
+					more = true;
+				}
+			}
+		}
+		return { resistance: ohms[0], lag: until * ohms[0], spare: left[0] };
+	}
+
+	// How far a transistor's gate is from its source, which is on its rail, at the least; or at the most (best). One that is on a net with a voltage is no further than that says, where strength asks.
+	#drive(edge, best = false) {
+		const { positive } = this.#of_edge.cards[edge];
+		const from_source = (gate) => positive ? this.#of_node.lo[this.#given.transistors[edge].rail] - gate : gate;
+		const drive = from_source(positive === best ? this.#of_edge.gate_lo[edge] : this.#of_edge.gate_hi[edge]);
+		const stands = this.#stood ? this.#of_node.stands[this.#of_edge.gate[edge]] : NaN;
+		return stands === stands ? Math.min(drive, from_source(stands)) : drive;
 	}
 
 	// A channel's conductance with little across it, its source on its rail, at the least that its gate gives it.
 	#conductance(edge) {
 		const card = this.#of_edge.cards[edge];
-		const drive = card.positive ? this.#of_node.lo[this.#given.transistors[edge].rail] - this.#of_edge.gate_hi[edge] : this.#of_edge.gate_lo[edge];
-		return Bridges.between(card.drives, card.conductances, drive);
+		return Bridges.between(card.drives, card.conductances, this.#drive(edge));
+	}
+
+	// How much less voltage on a rail, its own or that of the gates before it, turns a transistor off, 0 or less for one that is off; best: at the best that its gate may give it. Infinity for one of another rail, for one whose gate is
+	// above its own, which something else holds there, and for what is none.
+	#spare(edge, rail, best = false) {
+		const gate = this.#of_edge.gate[edge];
+		if (gate < 0) return Infinity;
+		const left = this.#drive(edge, best) - this.#of_edge.cards[edge].threshold;
+		const own = this.#given.transistors[edge].rail;
+		return left > 0 && (own !== rail || (gate >= this.#end && this.#of_node.stands[gate] > this.#of_node.lo[own])) ? Infinity : left;
 	}
 
 	/*
@@ -2906,8 +3083,9 @@ class Switches {
 	#arrive_by(place, side, released, overcome, time) {
 		const [from, way, ohms, flow] = [this.#of_place.from, this.#of_place.way, this.#of_place.ohms, this.#of_place.flow];
 		const node = this.#list[place];
-		const swing = Math.max(this.#swing(place, side), 0.2 * this.#top);
-		const [until, span] = [this.#until[side], this.#spans[side]];
+		const { top, level, until: untils, spans } = this.#levels_of(node);
+		const swing = Math.max(this.#swing(place, side), 0.2 * top);
+		const [until, span] = [untils[side], spans[side]];
 		// Beside an N-channel's way one of P-channels does the first part of a fall, and the other way round, as in a transmission gate.
 		const helped = this.#helped(place, side);
 		// The time constants of the whole way, in seconds, and how much longer they are with all the charge of the gates on it; and how long the driver at its end takes from one rail to the other.
@@ -2922,7 +3100,7 @@ class Switches {
 			longer += resistance * this.#of_place.hidden[at];
 			if (this.#of_edge.kind[way[at]] === Switches.#outside) ramp = this.#of_edge.on_slope[way[at]] / 0.8;
 		}
-		const part = side ? this.#level / this.#top : 1 - this.#level / this.#top;
+		const part = side ? level / top : 1 - level / top;
 		if (longer > 0) {
 			const least = whole;
 			for (let turn = 0; turn < 4; turn++) whole = least + longer * this.#uncovered(side, Logic.ticks * (this.#behind(part, ramp, whole) + part * ramp));
@@ -3004,18 +3182,19 @@ class Switches {
 			const card = this.#of_edge.gate[edge] < 0 || this.#of_edge.state[edge] !== 2 ? null : this.#of_edge.cards[edge];
 			if (at === trigger || !card || card.positive !== (side === 1)) continue;
 			const { time, pulls, together } = card.stack;
-			const drive = side ? this.#of_node.lo[this.#given.transistors[edge].rail] - this.#of_edge.gate_hi[edge] : this.#of_edge.gate_lo[edge];
+			const top = this.#of_node.lo[this.#given.transistors[edge].rail];
+			const drive = side ? top - this.#of_edge.gate_hi[edge] : this.#of_edge.gate_lo[edge];
 			// How far its source was from the rail, if that is the end that goes there first: its gate's charge hangs on that one.
 			let away = 0;
 			if (from[at] >= 0 && this.#of_edge.b[edge] === this.#list[from[at]]) {
 				const middle = (this.#of_place.old_lo[from[at]] + this.#of_place.old_hi[from[at]]) / 2;
-				away = Math.max(0, side ? this.#top - middle : middle);
+				away = Math.max(0, side ? top - middle : middle);
 			}
 			// The part of it that is new: one that turned on long before is on.
 			const before = (this.#of_place.last_on[trigger] - this.#of_place.last_on[at]) / Logic.ticks;
 			const fresh = Math.max(0, Math.min(1, 1 - before / alone));
 			const behind = drive > pulls && away > drive - pulls ? time * Math.log(away / (drive - pulls)) : 0;
-			longer += fresh * (together + time * Math.log(1 + away / this.#top)) + (1 - fresh) * behind;
+			longer += fresh * (together + time * Math.log(1 + away / top)) + (1 - fresh) * behind;
 		}
 		return longer;
 	}
@@ -3030,7 +3209,7 @@ class Switches {
 		const node = this.#list[place];
 		// The charge that takes it from where it is to the switching point. A mirror's node that was let go is at one of the rails mostly, whichever that is.
 		const free = this.#of_node.mirror[node] >= 0 && this.#of_node.mirror_told[node] === Logic.open;
-		const coulombs = free ? Math.min(this.#of_node.farads[0][node] * this.#of_node.low[node], this.#of_node.farads[1][node] * (this.#top - this.#of_node.high[node])) : this.#of_node.farads[0][node] * Math.max(0, this.#of_node.low[node] - this.#of_node.hi[node]) + this.#of_node.farads[1][node] * Math.max(0, this.#of_node.lo[node] - this.#of_node.high[node]);
+		const coulombs = free ? Math.min(this.#of_node.farads[0][node] * this.#of_node.low[node], this.#of_node.farads[1][node] * (this.#levels_of(node).top - this.#of_node.high[node])) : this.#of_node.farads[0][node] * Math.max(0, this.#of_node.low[node] - this.#of_node.hi[node]) + this.#of_node.farads[1][node] * Math.max(0, this.#of_node.lo[node] - this.#of_node.high[node]);
 		for (let index = 0; index < this.#count; index++) {
 			const other = this.#list[index];
 			for (let at = this.#edges_from[other]; at < this.#edges_from[other + 1]; at++) {
@@ -3054,10 +3233,24 @@ class Switches {
 
 	// The most current, in amperes, that a transistor carries with its source on its rail, at the voltages that its gate may have; infinite for none at all, which has other reasons.
 	#most_current(edge) {
-		const card = this.#of_edge.cards[edge];
-		const drive = card.positive ? this.#of_node.lo[this.#given.transistors[edge].rail] - this.#of_edge.gate_lo[edge] : this.#of_edge.gate_hi[edge];
-		if (drive <= card.threshold) return Infinity;
-		if (drive >= card.drives[0]) return Bridges.between(card.drives, card.currents, drive);
-		return card.currents[0] * (drive - card.threshold) / (card.drives[0] - card.threshold);
+		return this.#drive(edge, true) <= this.#of_edge.cards[edge].threshold ? Infinity : this.#at_gate(edge, "currents", true);
 	}
+
+	/*
+		What a transistor's card has of a channel (SwitchTiming.js, currents or conductances) that is as far open as its gate makes it at the least, or at the best, its source on its rail. Its conductance goes straight from nothing at the
+		threshold to the first drive there, from one to the next, and on beyond the last, where only a gate above the supply comes; its most current goes with the square of that.
+	*/
+	#at_gate(edge, name, best = false) {
+		const { drives, threshold, [name]: list } = this.#of_edge.cards[edge];
+		const drive = this.#drive(edge, best);
+		if (drive <= threshold) return 0;
+		let place = 0;
+		while (place < drives.length - 1 && drives[place] < drive) place++;
+		const from = place ? drives[place - 1] : threshold;
+		const [first, last] = [place ? list[place - 1] : 0, list[place]];
+		const part = (drive - from) / (drives[place] - from);
+		if (name !== "currents") return first + part * (last - first);
+		return (Math.sqrt(first) + part * (Math.sqrt(last) - Math.sqrt(first))) ** 2;
+	}
+
 }

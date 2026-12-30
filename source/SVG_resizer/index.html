@@ -645,8 +645,8 @@ const length_functions = /\b(?:blur|drop-shadow|inset|circle|ellipse|polygon|pat
 // Elements where a length that is left out means a share of the viewBox.
 const gradients_with_shares = 'linearGradient[gradientUnits="userSpaceOnUse"]:not([x2]), radialGradient[gradientUnits="userSpaceOnUse"]:not([cx][cy][r])';
 const elements_with_shares = 'svg, symbol, [maskUnits="userSpaceOnUse"]:not([x][y][width][height]), [filterUnits="userSpaceOnUse"]:not([x][y][width][height]), ' + gradients_with_shares;
-// Style rules for g, or for what lies right inside something, such as svg > rect.
-const rules_about_groups = /(?:^|[\s,}>+~])g(?![\w-])|>/;
+// Style rules for g or for everything, or for what lies right inside something, such as svg > rect.
+const rules_about_groups = /(?:^|[\s,}>+~])(?:g(?![\w-])|\*(?!\/))|>/;
 var ignored_elements = ["title", "desc", "metadata", "stop"];
 var container_elements = ["g", "defs", "a", "clipPath"];
 var last_normalize = null;
@@ -1092,6 +1092,7 @@ function has_percentage(element) {
 /*
 	Whether the drawing needs an <svg> of its own around it, not a <g>.
 	A length may be a share of the viewBox, which the browser takes from the nearest <svg>. And one <g> more would change what a style rule for g or svg > rect means.
+	Only rules for the parts right inside an <svg> with an attribute, such as svg[role=img] > rect, are lost in there, and title + rect.
 */
 function needs_own_svg(svg) {
 	if (svg.querySelector(elements_with_shares)) return true;
@@ -1099,8 +1100,12 @@ function needs_own_svg(svg) {
 	for (const element of [svg, ...svg.querySelectorAll("*")])
 		if (has_percentage(element)) return true;
 
+	return has_rule(svg, rules_about_groups);
+}
+
+function has_rule(svg, pattern) {
 	for (const style of svg.querySelectorAll("style"))
-		if (rules_about_groups.test(style.textContent)) return true;
+		if (pattern.test(style.textContent)) return true;
 
 	return false;
 }
@@ -1113,20 +1118,48 @@ function create_wrapper(svg, mapping) {
 	}
 
 	const inner_svg = svg.ownerDocument.createElementNS(svg_namespace, "svg");
-	for (const name of ["width", "height", "viewBox", "preserveAspectRatio"])
+	const names = ["class", "width", "height", "viewBox", "preserveAspectRatio"];
+	// What was right inside the <svg> is right inside this one now, so rules such as #icon > rect and :root > rect have to look here.
+	if (has_rule(svg, /#[\w-]+\s*>/)) names.push("id");
+	for (const style of svg.querySelectorAll("style"))
+		if (/:root\s*>/.test(style.textContent)) style.textContent = style.textContent.replace(/:root\s*>/g, ":root > * >");
+	for (const name of names)
 		if (svg.hasAttribute(name)) inner_svg.setAttribute(name, svg.getAttribute(name));
 	// What reaches over the edge is left to the root, as before.
 	inner_svg.setAttribute("overflow", "visible");
+	// A style rule for svg means both, and would count twice. So this one only inherits.
+	inner_svg.setAttribute("style", "all: unset !important");
 	return inner_svg;
 }
 
+/*
+	Whether this browser counts a filter of the outer <svg> in units of its viewBox, as Safari does, and not in pixels, as the standard says. In this sample such a filter moves a dot by 1 unit, which is 10 pixels.
+	Safari also draws a mask of the outer <svg> wrong, but in pixels it is right, so there is nothing to do about that.
+*/
+let root_counts_units = false;
+const sample = new Image();
+sample.onload = function () {
+	const context = document.createElement("canvas").getContext("2d");
+	context.drawImage(sample, 0, 0);
+	root_counts_units = context.getImageData(15, 5, 1, 1).data[3] > 0;
+};
+sample.src = "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="${svg_namespace}" width="20" height="10" viewBox="0 0 2 1" filter="url(#a)"><filter id="a" filterUnits="userSpaceOnUse" x="0" y="0" width="2" height="1"><feOffset dx="1"/></filter><path d="M0 0h1v1H0z"/></svg>`);
+
 function wrap_children(svg, mapping) {
 	var group = create_wrapper(svg, mapping);
+	// Those units change with the viewBox, so the filter goes to what keeps the old ones. One that a style rule gives to the <svg> is not looked for.
+	const filter = svg.style.filter || svg.getAttribute("filter") || '';
+	if (root_counts_units && filter.includes("url(")) {
+		group.style.setProperty("filter", filter, "important");
+		svg.style.removeProperty("filter");
+		svg.removeAttribute("filter");
+	}
+	const counts_children = has_rule(svg, /:(?:nth|first|last|only)-/);
 	Array.prototype.slice.call(svg.childNodes).forEach(function (node) {
 		var stays_on_root = node.nodeType === 1 && (node.localName === "title" || node.localName === "desc");
-		if (!stays_on_root) {
-			group.appendChild(node);
-		}
+		if (!stays_on_root) group.appendChild(node);
+		// Something has to keep its place, or :nth-child(2) means another one.
+		else if (counts_children) group.appendChild(svg.ownerDocument.createElementNS(svg_namespace, "desc"));
 	});
 	svg.appendChild(group);
 }

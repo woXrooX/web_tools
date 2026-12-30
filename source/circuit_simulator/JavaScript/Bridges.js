@@ -24,7 +24,13 @@
 	(Families.js): for a family of TTL an output is two such curves, drawn through the datasheet's points, and a straight ramp from one to the other; for 74HC and 74HCT it is a resistance and a ramp as above.
 	Transistors as switches (roadmap step 6.6, Switches.js) have them too, with the numbers that the network works out while it runs:
 	an input's thresholds and capacitance are those of the gates on it at the present supply, and an output is the
-	resistance of its way to what drives it now, behind the voltage that gives it, which is no rail's where a channel stops at its threshold.
+	resistance of its way to what drives it now, behind the voltage that gives it, which is no rail's where a channel stops at its threshold. A resistor on that way has its own part of the voltage.
+	The network is solved for the supply of the last time point, and an output's own current may pull that down. A transistor conducts less the less voltage is left for its gate, and nothing from its threshold on. So what an output
+	gives goes with the supply within each solve (LogicOutput, #open). With the numbers of the last time point it would take the supply to where the network lets go of it, and let go it would let the supply come back: a circuit
+	without a solution, in which a run turns round and round at one place.
+	The same goes for a gate on a net with a voltage. To the network that is a 0, a 1 or an X, and at a threshold it becomes another one at once. But how much its transistor lets through goes with the voltage itself, next to nothing
+	there, so an output is as strong as that makes it (Switches.stand).
+	An edge of such an output begins with the current that it gave until then. Behind another resistance that is not where the voltage was: a pin that a load holds far below a 1 would be driven up first when it falls (LogicOutput, #begins).
 	Z: nothing but GMIN's halves, and for an output of switches the capacitance of its node. X, unknown: a voltage between the two, as
 	ngspice's dac_bridge has it (its out_undef): half the supply's, or, for an output of transistors, the one where an inverter of them switches.
 	It only stands for not knowing, so an input there reads X, even where its thresholds are so close together that a small load
@@ -386,14 +392,15 @@ class LogicInput {
 		return capacitances[this.place] !== before;
 	}
 
-	// What it reads at the present solution: its voltage, or nothing that is known where an unknown output sets that.
-	reads(engine) {
-		if (this.floating) return Logic.unknown;
-		const supply = engine.voltage(this.nodes[1]);
-		const level = Bridges.read(engine.voltage(this.nodes[0]), supply, this.#levels);
+	// What it reads at the present solution: its voltage, or nothing that is known where an unknown output sets that. A network is told that voltage, or NaN: its transistors are as far open as that makes them (Switches.stand).
+	reads(engine, accepted = false) {
+		const [voltage, supply] = [engine.voltage(this.nodes[0]), engine.voltage(this.nodes[1])];
+		const level = Bridges.read(voltage, supply, this.#levels);
+		let known = !this.floating;
 		for (const output of this.beside)
-			if (output.leaves_unknown(engine, level, supply)) return Logic.unknown;
-		return level;
+			if (output.leaves_unknown(engine, level, supply)) known = false;
+		if (this.#network !== null) engine.coupling.logic.stand(this.#network, this.#signal, known ? voltage : NaN, accepted);
+		return known ? level : Logic.unknown;
 	}
 
 	// A run starts from the present solution (Coupling.begin).
@@ -450,7 +457,7 @@ class LogicInput {
 		if ((this.#voltage - middle) * (voltage - middle) <= 0 && rate !== 0) this.#middle = this.#time + (middle - this.#voltage) / rate;
 		this.#voltage = voltage;
 		this.#time = engine.now;
-		const level = this.reads(engine);
+		const level = this.reads(engine, true);
 		if (level === this.level) return null;
 		const { points, unsure } = this.#levels;
 		let since = engine.now;
@@ -510,9 +517,10 @@ class LogicInput {
 	drive gives it a value at the present time.
 
 	A network's output. While its edge lasts it is a resistance that makes a load on its net as much later as it makes an inverter of the
-	same transistors, whose gates are still on their way then. After that it is the resistance of its way at rest, as far as the current
-	lasts that their dynamic resistances charge a load with, on a parabola from the one to the other as a MOSFET's own. Unknown, it has the resistance of
-	the weakest transistor that may drive it, without that limit. Z: the capacitance of its node and of those that go
+	same transistors, whose gates are still on their way then; at its start it gives what it gave before. After that it is the resistance of its way at rest, as far as the current
+	lasts that their dynamic resistances charge a load with, on a parabola from the one to the other as a MOSFET's own, and what is no transistor there in series with it. Unknown, it has a resistance for each side, that of the
+	transistors that may lead its current there, without that limit, and no current goes to a side to which none may lead. All of it goes with the supply: the conductance of its channels straight with what that has more than
+	their threshold, and their most current with the square of it. Z: the capacitance of its node and of those that go
 	along with it, from the voltage that its net has at that moment.
 */
 class LogicOutput {
@@ -521,13 +529,19 @@ class LogicOutput {
 	/////////// Variables
 
 	// A network's output before the network was asked: 1 kΩ, so that the first solution has something to solve.
-	static #unmeasured = { still: 1e-3, moving: 1e-3, most: Infinity, ramp: 0 };
+	static #unmeasured = { still: [1e-3, 1e-3], moving: [1e-3, 1e-3], spares: [Infinity, Infinity], series: 0, most: Infinity, ramp: 0, at: 0, channels: 0 };
 	// The capacitance, in farads, whose charge stands for that of a network's node, whatever that weighs.
 	static #reference = 1e-10;
 	// How far a load may take the net of an unknown output from where that puts it, as a part of the supply of an input there: further off, something stronger sets it.
 	static #loaded = 0.1;
 	// How far past an end of the stretch in which its currents are limited an iteration goes, as a part of that voltage: more than rounding takes away.
 	static #past = 1e-9;
+	// How many times as far open an iteration takes a network's channels at most, or how small a part of it is the least, and what they count as before one at the least (#open): further off what its equations say has little to do
+	// with them. Once less than that is left they may close.
+	static #further = 4;
+	static #ajar = 1 / 64;
+	// How far along its parabola an iteration may come to from the other side of its middle (#switched), as a part of it: from there the next one goes back half as far.
+	static #half = 0.5;
 
 
 	/////////////////////////// Object
@@ -550,8 +564,11 @@ class LogicOutput {
 	#network = null;
 	#place = 0;
 	#logic = null;
-	// How the network drives it (#take_way): the conductance at rest and that while its edge lasts, in siemens, the most current, in amperes, and an edge's time from one end to the other, in seconds.
+	// How the network drives it (#take_way), for a current into it and for one out of it: the conductance of its channels at rest and that of all while its edge lasts, in siemens, and how much less of the supply ends them, in volts. And
+	// what is in series with them, in ohms; the most current of the channels, in amperes; an edge's time from one end to the other, in seconds; and at and channels (Switches.strength).
 	#way = LogicOutput.#unmeasured;
+	// The network's answer that this is from.
+	#said = null;
 	// While the network lets it go: what its node weighs, in reference capacitances, and the voltage its charge counts from; while it does not, the charge it had then.
 	#weight = 0;
 	#zero = 0;
@@ -602,11 +619,15 @@ class LogicOutput {
 		this.#held = 0;
 	}
 
-	// How much of its way to the next solution an iteration goes: until its supply is just past the first end of the stretch in which its currents are limited (Coupling.stride).
+	/*
+		How much of its way to the next solution an iteration goes (Coupling.stride): until its supply is just past the first end of the stretch in which its currents are limited, or for a network's as far as its channels may open or
+		close at once.
+	*/
 	stride(engine, next) {
-		if (this.#limits === null || !this.driving || this.value === Logic.unknown) return 1;
+		if (!this.driving) return 1;
 		const row = engine.row(this.nodes[1]);
-		if (row < 0) return 1;
+		if (this.#network !== null) return this.#channels_stride(engine, next);
+		if (this.#limits === null || this.value === Logic.unknown || row < 0) return 1;
 		const [before, after] = [engine.solution[row], next[row]];
 		let part = 1;
 		for (const end of [this.#limits.from, this.#limits.to])
@@ -634,6 +655,7 @@ class LogicOutput {
 		this.#until = 0;
 		this.#rest = { high: 0.5, low: 0.5 };
 		this.#way = LogicOutput.#unmeasured;
+		this.#said = null;
 		this.#came_from_unknown = false;
 		this.#asked = false;
 		this.#weight = 0;
@@ -671,7 +693,7 @@ class LogicOutput {
 		const supply = engine.voltage(this.nodes[1]);
 		const before = this.#doubted;
 		this.#doubted = known === Logic.unknown && this.value !== Logic.unknown && this.#limits !== null && supply > this.#limits.most;
-		if (this.#doubted || (known === this.value && (this.#network === null || this.#asked))) return this.#doubted !== before;
+		if (this.#doubted || (known === this.value && (this.#network === null || this.#asked))) return this.#doubted !== before || (at_once && this.#ask_again(engine));
 		this.#asked = true;
 		this.#came_from_unknown = before || this.value === Logic.unknown;
 		const pin = supply > 0 ? Math.max(0, Math.min(1, engine.voltage(this.nodes[0]) / supply)) : 0.5;
@@ -701,11 +723,11 @@ class LogicOutput {
 			return this.#weight !== weight;
 		}
 		const way = this.#logic.strength(this.#network, this.#place);
-		if (way.moves) return false;
-		const before = [this.#way.still, this.#way.moving, this.#way.most, this.#way.ramp, this.#to, this.#from];
-		this.#take_way(way, engine.voltage(this.nodes[1]));
+		if (way.moves || way === this.#said) return false;
+		const before = [...Object.values(this.#way).flat(), this.#to, this.#from];
+		this.#take_way(way);
 		this.#from = this.#to;
-		const now = [this.#way.still, this.#way.moving, this.#way.most, this.#way.ramp, this.#to, this.#from];
+		const now = [...Object.values(this.#way).flat(), this.#to, this.#from];
 		for (const [place, value] of before.entries())
 			if (value !== now[place]) return true;
 		return false;
@@ -717,8 +739,8 @@ class LogicOutput {
 
 	/*
 		The current out of the pin and what it takes of it from the supply (#at), each with how it changes with the pin's and
-		the supply's voltage, for Newton-Raphson. Both are so close to straight that the solve's own test of the voltages is
-		enough.
+		the supply's voltage, for Newton-Raphson. Close to a solution both are so straight that the solve's own test of the voltages is
+		enough, but for a chip's just below its least supply (#at).
 	*/
 	load(engine) {
 		const [pin, supply, ground] = this.nodes;
@@ -783,7 +805,8 @@ class LogicOutput {
 	// A network's output takes a value: drives, or lets go.
 	#drive_way(value, pin, engine, at_once) {
 		const present = this.driving ? this.#behind(engine.now) : pin;
-		const voltage = engine.voltage(this.nodes[0]);
+		const [voltage, supply] = [engine.voltage(this.nodes[0]), engine.voltage(this.nodes[1])];
+		const current = this.#solved === null ? 0 : this.#onward(this.#solved, this.#solved.out, voltage, supply);
 		if (this.driving && value === Logic.open) this.#zero = voltage - this.#kept / LogicOutput.#reference;
 		else if (!this.driving) this.#kept = LogicOutput.#reference * (voltage - this.#zero);
 		this.value = value;
@@ -793,15 +816,37 @@ class LogicOutput {
 		}
 		this.#weight = 0;
 		this.#to = value === Logic.high ? 1 : value === Logic.low ? 0 : 0.5;
-		this.#take_way(this.#logic.strength(this.#network, this.#place), engine.voltage(this.nodes[1]));
-		this.#ramp(present, this.#way.ramp, engine.now, at_once);
+		this.#take_way(this.#logic.strength(this.#network, this.#place));
+		this.#ramp(this.#begins(present, current, voltage, supply), this.#way.ramp, engine.now, at_once);
 		return true;
 	}
 
+	/*
+		Where an edge begins, as a part of the supply's voltage: where the voltage behind its resistance was until now (present), or nearer to the edge's end, where the new channels would give more current from there than the old ones
+		did. Else a pin that a load holds far from there, as an output that is too weak for it lets it, would be driven back first.
+	*/
+	#begins(present, current, pin, supply) {
+		if (supply <= 0) return present;
+		const conductance = this.#way.moving[current > 0 ? 1 : 0];
+		const same = (conductance > 0 ? pin + current / conductance : pin) / supply;
+		return Math.max(Math.min(present, this.#to), Math.min(Math.max(present, this.#to), same));
+	}
+
+	// The same value at a DC solution that may have another supply than the one before: whether the network drives it by so much more or less there that the circuit has to be solved again.
+	#ask_again(engine) {
+		if (this.#network === null || !this.driving) return false;
+		const said = this.#solved;
+		this.#take_way(this.#logic.strength(this.#network, this.#place));
+		this.#from = this.#to;
+		return !this.#agrees(said, this.#at(engine), engine);
+	}
+
 	// How the network drives it now (Switches.strength), and where that ends, as a part of the supply's voltage.
-	#take_way({ resistance, lag, most, ramp, voltage }, supply) {
-		if (resistance > 0 && resistance < Infinity) this.#way = { still: 1 / resistance, moving: 1 / lag, most: this.value === Logic.unknown ? Infinity : most, ramp: ramp };
-		if (supply > 0) this.#to = Math.max(0, Math.min(1, voltage / supply));
+	#take_way(said) {
+		this.#said = said;
+		const { ways: [into, out], series, most, ramp, voltage, at, channels } = said;
+		this.#way = { still: [1 / into.resistance, 1 / out.resistance], moving: [1 / into.lag, 1 / out.lag], spares: [into.spare, out.spare], series: series, most: most, ramp: ramp, at: at, channels: channels };
+		if (at > 0) this.#to = Math.max(0, Math.min(1, voltage / at));
 	}
 
 	#weigh(engine) {
@@ -873,11 +918,16 @@ class LogicOutput {
 		}
 		const at = this.#limited(pin, supply, engine);
 		// The voltages are taken for solved from some millivolts on, and in so few this current can go from nothing to all.
-		const said = this.#solved === null ? 0 : this.#onward(this.#solved, this.#solved.out, pin, supply);
-		const { current } = at.out;
-		const { reltol, abstol } = engine.options;
-		if (Math.abs(said - current) > reltol * Math.max(Math.abs(said), Math.abs(current)) + abstol) engine.unconverged = true;
+		if (!this.#agrees(this.#solved, at, engine)) engine.unconverged = true;
 		return at;
+	}
+
+	// Whether the current out of the pin is what the last iteration's equations made of it, within what the solver lets stand: said is that iteration's (#at), at the present one's; null for one that gives nothing.
+	#agrees(said, at, engine) {
+		const before = said === null ? 0 : this.#onward(said, said.out, engine.voltage(this.nodes[0]), engine.voltage(this.nodes[1]));
+		const now = at === null ? 0 : at.out.current;
+		const { reltol, abstol } = engine.options;
+		return Math.abs(before - now) <= reltol * Math.max(Math.abs(before), Math.abs(now)) + abstol;
 	}
 
 	/*
@@ -949,25 +999,88 @@ class LogicOutput {
 	}
 
 	/*
-		The same of a network's output (see the header above). Past the end of its parabola the current has next to no slope, so with a light load an iteration of Newton-Raphson can go from there to beyond the other end, and the next
-		one back, for ever. Then it is looked at in the middle, where it is steepest: from there each iteration comes closer.
+		The same of a network's output (see the class's header), or null where its channels are off. Towards the end of its parabola the current has less and less slope, so with a light load an iteration of Newton-Raphson can go from
+		there to as far on the other side, and the next one back, for ever. Then it is looked at in the middle, where it is steepest: from there each iteration comes closer.
 	*/
 	#switched(pin, supply, engine) {
 		const moves = engine.mode === "tran" && engine.time < this.#until;
-		const place = engine.mode === "tran" ? this.#behind(engine.time) : this.#to;
+		const { series, most, channels } = this.#way;
+		const { side, open, spare, beyond, place } = this.#open(pin, supply, engine);
+		if (open <= 0) return null;
+		const [still, moving] = [this.#way.still[side], this.#way.moving[side]];
 		let across = place * supply - pin;
-		const { still, moving, most } = this.#way;
-		// The parabola that starts at its conductance and ends at its most current: where, and how much of that way it is on.
-		let part = Math.min(1, Math.abs(across) * still / (2 * most));
-		if (!moves && part === 1 && across * this.#across < 0) {
-			across = part = 0;
+		// What that leaves of its conductance, and of its most current.
+		const goes = moves ? channels / (1 + series * still) : channels;
+		const rest = open + goes * (1 - open);
+		const small = (moves ? moving : still) * open / rest;
+		const large = most * open * open;
+		// Of the voltage the channels have what those ohms leave, inside: where their parabola gives as much current as flows through the ohms. During an edge one conductance is for all.
+		const ohms = moves ? 0 : series;
+		const root = 1 + small * ohms;
+		let inside = 2 * across / (root + Math.sqrt(Math.max(0, root * root - small * small * ohms * Math.abs(across) / large)));
+		// The parabola starts at their conductance and ends at their most current: how much of that way they are on. An edge has none.
+		let part = moves ? 0 : Math.min(1, Math.abs(inside) * small / (2 * large));
+		if (part > LogicOutput.#half && across * this.#across < 0) {
+			across = inside = part = 0;
 			pin = place * supply;
 			engine.limited = true;
 		}
 		this.#across = across;
-		const conductance = moves ? moving : still * Math.max(1 - part, 1e-6);
-		const current = moves ? moving * across : part < 1 ? still * across * (1 - part / 2) : Math.sign(across) * most;
-		return this.#parted(pin, supply, { current: current, by_pin: -conductance, by_supply: conductance * place }, engine);
+		const slope = small * Math.max(1 - part, 1e-6);
+		const conductance = slope / (1 + slope * ohms);
+		const current = part < 1 ? small * inside * (1 - part / 2) : Math.sign(across) * large;
+		// How that grows with each volt that opens the channels further: the supply's, or the pin's beyond a rail.
+		const grows = (inside * (1 - part) * (moves ? moving : still) * goes / (rest * rest) + (part ? Math.sign(across) * part * part * 2 * most * open : 0)) / (spare * (1 + slope * ohms));
+		const high = this.value === Logic.high;
+		return this.#parted(pin, supply, { current: current, by_pin: -conductance + (beyond ? high ? grows : -grows : 0), by_supply: conductance * place + (beyond && high ? 0 : grows) }, engine);
+	}
+
+	/*
+		How far a network's channels are open, { side, open, spare, beyond, place }. side: which way its current goes, 1 out of the pin. open: 1 as at the supply that its numbers are for, 0 or less where they are off. spare: the volts of
+		the supply between those two, on that side. beyond: how far the pin is beyond the rail that they lead to; the source of a channel is its end that is further from its gate, so that far they open further. place: the voltage behind
+		them, as a part of the supply's.
+	*/
+	#open(pin, supply, engine) {
+		const place = engine.mode === "tran" ? this.#behind(engine.time) : this.#to;
+		const side = place * supply > pin ? 1 : 0;
+		const spare = this.#way.spares[side];
+		const beyond = this.#beyond(pin, supply);
+		return { side: side, open: spare ? 1 + (supply + beyond - this.#way.at) / spare : 0, spare: spare, beyond: beyond, place: place };
+	}
+
+	#beyond(pin, supply) {
+		return this.value === Logic.high ? Math.max(0, pin - supply) : this.value === Logic.low ? Math.max(0, -pin) : 0;
+	}
+
+	/*
+		How much of its way to the next solution an iteration goes with these channels (stride). They open with the supply, and with the pin once that is beyond the rail, whichever is more: each of the two goes on a straight line, so the
+		first of them to come to the most that they may open to counts, and the last to come to the least.
+	*/
+	#channels_stride(engine, next) {
+		const [pin, supply] = [engine.voltage(this.nodes[0]), engine.voltage(this.nodes[1])];
+		const [pin_row, supply_row] = [engine.row(this.nodes[0]), engine.row(this.nodes[1])];
+		const next_pin = pin_row < 0 ? 0 : next[pin_row];
+		const next_supply = supply_row < 0 ? 0 : next[supply_row];
+		// By the numbers of the side that its current goes to there.
+		const { spare } = this.#open(next_pin, next_supply, engine);
+		if (!spare || spare === Infinity) return 1;
+		// The voltage at which they are off, how far the present one is from that, and between which two they stay.
+		const off = this.#way.at - spare;
+		const now = supply + this.#beyond(pin, supply) - off;
+		const ajar = LogicOutput.#ajar * spare;
+		const further = LogicOutput.#further;
+		if (now > ajar && Math.abs(next_pin - pin) + Math.abs(next_supply - supply) < now * (1 - 1 / further)) return 1;
+		const most = off + further * Math.max(now, ajar);
+		const least = off + (now > ajar ? now / further : -LogicOutput.#past * spare);
+		let [opens, closes] = [1, now > 0 ? 0 : 1];
+		const along = (from, to) => {
+			if (to > most) opens = Math.min(opens, (most - from) / (to - from));
+			closes = Math.max(closes, to >= least ? 1 : from > least ? (from - least) / (from - to) : 0);
+		};
+		along(supply, next_supply);
+		if (this.value === Logic.high) along(pin, next_pin);
+		else if (this.value === Logic.low) along(supply - pin, next_supply - next_pin);
+		return Math.min(opens, closes);
 	}
 
 	/*

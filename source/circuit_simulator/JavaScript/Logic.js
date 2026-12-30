@@ -805,7 +805,7 @@ class Logic {
 
 	// How a network of switches drives one of its outputs now (Switches.strength), what one that it lets go weighs (Switches.weight), and what one of its signals is to a bridge (Switches.load).
 	strength(id, output) {
-		return this.#by_id.get(id).network.strength(output);
+		return this.#by_id.get(id).network.strength(output, this.now);
 	}
 
 	weight(id, output, voltage) {
@@ -814,6 +814,15 @@ class Logic {
 
 	load(id, signal) {
 		return this.#by_id.get(id).network.load(signal);
+	}
+
+	// The voltage that such a signal has on its net (Switches.stand), at a time point that was accepted or in a step that is tried.
+	stand(id, signal, voltage, accepted) {
+		const part = this.#by_id.get(id);
+		part.network.stand(signal, voltage);
+		if (!accepted || !this.#running || !part.network.rises(signal)) return;
+		this.#activate(part);
+		this.#evaluate_active(this.now);
 	}
 
 	// The voltage of one of its signals now, [least, most].

@@ -486,7 +486,7 @@ class SwitchNetwork {
 			if (node.pin === null) continue;
 			node.mirror = { net: new_net(), place: outputs.length, supply: this.#rails[this.#own_rail.get(node.instance) || first] };
 			outputs.push(node.mirror.net);
-			mirrors.push(this.#signal({ node: node }));
+			mirrors.push({ node: this.#signal({ node: node }), rail: this.#rails.indexOf(node.mirror.supply) });
 			node.mirror.supply.used = true;
 		}
 		const highs = [];
