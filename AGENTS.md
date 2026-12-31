@@ -103,7 +103,7 @@ Tools that have a protocol block:
 - `source/calendar/index.html`
 - `source/circuit_simulator/index.html` (scientific accuracy is its first rule: read the whole block before any change; also publishes a spec for AI: "Format for AI" in ⋯, built by `Spec.text()` in `JavaScript/Spec.js`)
 - `source/hifz_tracker/index.html`
-- `source/infinite_canvas/index.html` (also publishes a spec for AI: "Format for AI" in the sidebar, built by `format_spec()`)
+- `source/infinite_canvas/index.html` (also publishes a spec for AI: "Format for AI" in the footer, built by `format_spec()`)
 - `source/JS_Scratchpad/index.html`
 - `source/JSON_beautifier/index.html`
 - `source/SVGs/index.html`
@@ -112,6 +112,6 @@ Tools that have a protocol block:
 
 - `favicon_generator` was renamed to `favicon_and_OGP`. This is the one allowed exception to the no-rename rule; the old URL is handled by the owner.
 - `circuit_simulator` may be split into several files, such as `source/circuit_simulator/JavaScript/Engine.js`. Every file of the tool stays inside `source/circuit_simulator/`; shared repo files (`core.css`, `Scripts/Backgrounds/Background.js`, `SVG/`) stay shared. This is the one allowed exception to the one-file rule.
-- `circuit_simulator` has no site bar, so its panes have the whole window (its roadmap step 2.7); its ⋯ menu links back to web_tools.
+- `circuit_simulator` and `infinite_canvas` have no site bar, so their panes have the whole window (the simulator's roadmap step 2.7; the canvas since 2026-12-31); their ⋯ menus link back to web_tools.
 - `circuit_simulator` draws the physical objects on its breadboard in their real colors: resistor bands, wire insulation, boards and part bodies (its roadmap step 5.2, decided 2026-12-22). They show a thing as it is, like an LED's glow, and are not the interface: buttons, panels and text keep the `core.css` tokens and the single accent.
 - All SVGs moved out of the tools into `SVG/` on 2026-12-26, so that each drawing exists once and every tool can use it. The price is that pages opened from disk have no icons.
