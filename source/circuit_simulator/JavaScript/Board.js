@@ -1084,9 +1084,8 @@ class Board extends Camera {
 	}
 
 	/*
-		Dots one grid square apart, moving at |I| / current_scale grid squares per second of wall-clock time, in the
-		direction of conventional current. A segment whose current is not determined shows no dots. Where the device asks for
-		less motion (the scene's arrows) arrowheads that stand still take their place (Arrows.js).
+		Dots one grid square apart, moving the way of the conventional current (Dots.js). A segment whose current is not determined
+		shows no dots. Where the device asks for less motion (the scene's arrows) arrowheads that stand still take their place (Arrows.js).
 	*/
 	static #draw_dots(context, circuit, compiled, live, scene, seen) {
 		context.fillStyle = this.colors.ink;

@@ -817,9 +817,8 @@ class Bench extends Camera {
 	}
 
 	/*
-		Dots along every jumper, wire and lead that shows, one hole apart, moving at |I| / current_scale holes per second of
-		wall-clock time in the direction of conventional current, or arrowheads that stand still, as on the board. A current that
-		is not determined, as in two jumpers side by side, shows none.
+		Dots along every jumper, wire and lead that shows, one hole apart, moving as on the board, or arrowheads that stand still, as
+		there. A current that is not determined, as in two jumpers side by side, shows none.
 	*/
 	static #draw_dots(context, document, wiring, flows, { phases, arrows, settings }) {
 		this.use_world(context);

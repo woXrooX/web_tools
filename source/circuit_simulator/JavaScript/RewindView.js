@@ -146,7 +146,7 @@ class RewindView {
 	// What the row shows: the slider's value; whether a clock is counted; what the field has, and what stands after it; the slider's place in words; and whether that is an earlier moment. past: App.past()'s.
 	static #shown(past) {
 		if (!past) return { value: this.#steps, clocks: false, place: '', end: '', words: "Nothing runs yet", gone: false };
-		const { first, last, now, count, back, asked } = past;
+		const { first, last, now, count, back, asked, found } = past;
 		const gone = back || asked !== null;
 		const clocks = count !== null;
 		const time = (seconds) => Units.readout(seconds, "second", 4);
@@ -154,8 +154,9 @@ class RewindView {
 		const [at, number] = asked === null ? [now, count] : [asked.time === undefined ? now : asked.time, asked.clock === undefined ? count : asked.clock];
 		const place = clocks ? String(number) : time(at);
 		const end = "of " + (clocks ? last.count.toLocaleString("en-US") : time(last.now));
-		// The end itself is now.
-		const value = gone && last.now > first.now ? Math.min(this.#steps - 1, Math.round((at - first.now) / (last.now - first.now) * this.#steps)) : this.#steps;
+		// It stays where it was put, as the first moment from there on may be a little later: else its arrow keys would come back to that again and again. The end itself is now.
+		const { time: put = at } = asked || found || {};
+		const value = gone && last.now > first.now ? Math.min(this.#steps - 1, Math.round((put - first.now) / (last.now - first.now) * this.#steps)) : this.#steps;
 		const named = clocks ? "clock " + place : place;
 		// While the run goes on its place is no news, and a screen reader would say each.
 		const words = gone ? named + ' ' + end : this.#page.state().running ? "Now" : "Now, " + named;

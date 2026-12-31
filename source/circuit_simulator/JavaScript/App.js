@@ -380,7 +380,7 @@ class App {
 	static #asked_before = null;
 	/*
 		Going back in time (Past.js where the circuit is simulated): past, what the last snapshot says of the run's past (Simulation.js), or null while there is none; view, the place in it that shows, as that has it, or null for the run as it is now; present, what was so when that
-		was left, { simulation, failure, stopped }, or null; and values, what the parts' values were at each moment (Rewind.js), or null without a run. wanted: the place that was asked for last and that nobody looks for yet, looks: the one that is looked for, each as Runner.look takes it, or null; held: an answer that came in the middle of a drag, or null.
+		was left, { simulation, failure, stopped }, or null; and values, what the parts' values were at each moment (Rewind.js), or null without a run. wanted: the place that was asked for last and that nobody looks for yet, looks: the one that is looked for, and found: the one that what shows was found for, each as Runner.look takes it, or null; held: an answer that came in the middle of a drag, or null.
 	*/
 	static #back = null;
 	// The compiled circuit that the last answer was of, and how many answers of it there were.
@@ -1305,14 +1305,14 @@ class App {
 	}
 
 	/*
-		Where the run has got to and which moment of it shows, or null before it has a past: { first, last, now, count, back, asked }: first and last, { now, count }, its start and its end (past in Simulation.js); now and count, the circuit time that shows and the clocks so far, null where none is counted; back, whether that is an earlier
-		moment; and asked, the place that is looked for, as look has it, or null.
+		Where the run has got to and which moment of it shows, or null before it has a past: { first, last, now, count, back, asked, found }: first and last, { now, count }, its start and its end (past in Simulation.js); now and count, the circuit time that shows and the clocks so far, null where none is counted; back, whether that is an earlier
+		moment; asked, the place that is looked for, as look has it, or null; and found, the same of the one that what shows was found for.
 	*/
 	static past() {
-		const { past, view, wanted, looks } = this.#back;
+		const { past, view, wanted, looks, found } = this.#back;
 		if (!past || !this.simulation) return null;
 		const { now, clock } = this.simulation;
-		return { first: past.first, last: past.last, now: now, count: clock ? clock.count : null, back: view !== null, asked: wanted || looks };
+		return { first: past.first, last: past.last, now: now, count: clock ? clock.count : null, back: view !== null, asked: wanted || looks, found: found };
 	}
 
 	// Back to the run as it is now, at once: also before the circuit's parts come from elsewhere, as undo has them do (Editor.js). What only the simulation has, as the words of a memory, comes with its answer.
@@ -3769,6 +3769,7 @@ class App {
 		const advanced = message.command === "advance" || (message.command === "look" && request !== null);
 		if (advanced) this.#request = null;
 		const was_back = Boolean(back.view);
+		const shown = this.simulation ? this.simulation.now : 0;
 		const revalued = Boolean(past) && this.#take_past(past);
 		// The scope gets every accepted point, and the logic analyzer every change, also those before a failure. Of the past they have them.
 		let current = true;
@@ -3823,6 +3824,7 @@ class App {
 		}
 		this.#update_live();
 		if (was_back || back.view) this.#follow_past(revalued);
+		if (message.command === "look" || this.#clock_run) this.#follow_dots(shown);
 		if (message.command === "look") {
 			this.#pace = null;
 			LiveText.touch();
@@ -3853,7 +3855,7 @@ class App {
 
 	// Nothing is known of a run's past yet. values: the Rewind of the run that begins, or null for none.
 	static #new_past(values) {
-		this.#back = { past: null, view: null, present: null, values: values, wanted: null, looks: null, held: null };
+		this.#back = { past: null, view: null, present: null, values: values, wanted: null, looks: null, found: null, held: null };
 	}
 
 	// Has the simulation look for the place that was asked for last, or go on with what it has not reached yet, once nothing else is on its way and nothing is dragged.
@@ -3878,7 +3880,7 @@ class App {
 		const back = this.#back;
 		const { looks } = back;
 		const was_back = Boolean(back.view);
-		Object.assign(back, { past: past, looks: past.arrived ? null : looks });
+		Object.assign(back, { past: past, looks: past.arrived ? null : looks, found: past.arrived ? looks : null });
 		if (past.missed && looks) this.#toast(this.#no_goals[looks.goal]);
 		return (was_back || Boolean(past.view)) && this.#show_place(past.view, past.acts);
 	}
@@ -3909,7 +3911,9 @@ class App {
 		back.looks = back.held = null;
 		if (this.#clock_run) this.pause();
 		if (view) {
+			const { now } = this.simulation;
 			this.#show_place(null, Infinity);
+			this.#follow_dots(now);
 			this.#debug.stopped = back.present.stopped;
 			this.#update_live();
 			this.#follow_past(true);
@@ -3919,6 +3923,12 @@ class App {
 		Narrator.ran("look");
 		this.request_draw();
 		return true;
+	}
+
+	// Another moment of the run shows than the one at a circuit time: the dots of the currents go along (Dots.js).
+	static #follow_dots(then) {
+		const { first, last, now } = this.past();
+		Dots.follow((now - then) / (last.now - first.now));
 	}
 
 	// The parts get the values that they had after so many changes by hand, or after all of them for Infinity. Whether these are others.
@@ -4273,8 +4283,9 @@ class App {
 		this.#pump(time);
 		const runs = this.running && this.live && !this.status.failure && !this.#editing_preview;
 		LiveText.beat(time, runs);
-		if (runs && elapsed > 0) {
-			this.#advance_dots(elapsed);
+		const seconds = Dots.next(elapsed, runs, Runner.busy && !this.#needs_draw);
+		if (seconds && (runs || (this.document.settings.dots && !this.#less_motion))) {
+			this.#advance_dots(seconds);
 			this.#needs_draw = true;
 		}
 		// Who has the board go somewhere has taken the sheet there into use.
@@ -4326,25 +4337,22 @@ class App {
 		return Editor.busy() || Builder.busy();
 	}
 
-	/*
-		Current dots move |I| / current_scale grid squares, or holes, per wall-clock second, while running only: on every sheet where they show (#moving). Where the device
-		asks for less motion nothing moves: arrowheads take the same currents (Arrows.js).
-	*/
-	static #advance_dots(elapsed) {
+	// The dots of the currents go on by so many seconds of the run, below 0 for backward (Dots.js), on every sheet where they show (#moving). Where the device asks for less motion nothing moves: arrowheads take the same currents (Arrows.js).
+	static #advance_dots(seconds) {
 		if (!this.live || !this.document.settings.dots) return;
 		const looked = new Map();
-		for (const path of this.#moving) this.within(path, () => looked.set(this.compiled, this.#advance_sheet(elapsed)));
-		if (this.#less_motion) Arrows.look(looked, elapsed, this.document.settings);
+		for (const path of this.#moving) this.within(path, () => looked.set(this.compiled, this.#advance_sheet(seconds)));
+		if (this.#less_motion) Arrows.look(looked, seconds, this.document.settings);
 	}
 
 	// Moves the dots of the sheet in use on, or where nothing moves gives what the arrowheads take, [[key, current]].
-	static #advance_sheet(elapsed) {
+	static #advance_sheet(seconds) {
 		const { phases } = this.#sheet;
 		const scale = this.document.settings.current_scale;
 		const currents = [];
 		const take = (key, current) => {
 			if (this.#less_motion) currents.push([key, current]);
-			else phases.set(key, ((phases.get(key) || 0) + current / scale * elapsed) % 1);
+			else phases.set(key, Dots.moved(phases.get(key) || 0, current / scale * seconds));
 		};
 		for (const [index, flow] of this.live.flows)
 			if (flow.determined) take('s' + index, flow.current);
@@ -6671,7 +6679,7 @@ class App {
 			this.#settings_again(reset);
 		}, "Trapezoidal, nothing left out, RELTOL 1e-3, VNTOL 1 µV, ABSTOL 1 pA, CHGTOL 1e-14 C, GMIN 1e-12 S, TRTOL 7");
 		section.append(this.#make("div", { class: "row" }, [reset]));
-		const dots_hint = this.#less_motion ? "This device asks for less motion, so arrowheads stand still in place of the dots: full size from this current on, smaller for less, and both ways for one that alternates. No motor's shaft turns." : "Dots move one grid square per second at this current; speed is proportional to the computed current.";
+		const dots_hint = this.#less_motion ? "This device asks for less motion, so arrowheads stand still in place of the dots: full size from this current on, smaller for less, and both ways for one that alternates. No motor's shaft turns." : "Dots move one grid square per second at this current; speed is proportional to the computed current, up to what a screen can show.";
 		section.append(this.#number_field("Current dots", settings.current_scale, "ampere", (value) => value > 0, (value) => {
 			settings.current_scale = value;
 			this.changed("view");

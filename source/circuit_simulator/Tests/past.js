@@ -1,7 +1,7 @@
 /*
 	circuit_simulator: the tests of going back in time: what a copy of a run has (Past.js), and that no class of the engine leaves a field of its own out of it; that to look back into a run changes nothing of it, and that a change made in its past gives the run to which the same was done in the first place, to the last bit, with each
 	example; where the simulation goes for a time, a number of clocks, a breakpoint or an instruction (look in Simulation.js); a run that had stopped; the room that the past takes; and what the page keeps of it without the DOM: the values of the parts (Rewind.js), what was damaged and which outputs were against each other
-	when, the changes of a signal and the words of a memory.
+	when, the changes of a signal and the words of a memory; and which way the dots of the currents go (Dots.js).
 	What the page does with it is for the manual tests (protocol: MANUAL TESTS).
 	Each test returns checks in the validation tests' shape, { label, value, limit, unit, passed }.
 */
@@ -25,6 +25,7 @@ function tests(lookup) {
 	const rewind_class = lookup("Rewind");
 	const damage = lookup("Damage");
 	const contention = lookup("Contention");
+	const dots = lookup("Dots");
 	const signals = lookup("Signals");
 	const logic = lookup("Logic");
 	const computers = lookup("ComputerCircuits");
@@ -1296,6 +1297,94 @@ function tests(lookup) {
 				const marks = [];
 				for (const [values, moved] of [[[1, 2, 3, 4], false], [[1, 5, 3, 0], true], [[1, 5, 3, 0], true], [[9, 9, 9, 9], false]]) marks.push(Array.from(live.take(lane(values), moved).written).join('+') || "none");
 				checks.push(same("Words marked: opened there, at another moment, once more there, back at the end", marks.join(", "), "none, 1+3, none, none"));
+				return checks;
+			}
+		},
+		{
+			id: "past_dots",
+			group: "Going back in time",
+			title: "The dots of the currents",
+			about: "The eye takes each dot to have gone to the nearest place, so it is held against that in every picture, for currents from a hundredth to 10,000 times the one of a grid square a second, at 10 to 120 pictures a second: they go the way of the current, as far as it says and never farther than a fifth of a grid square. Then the circuit stands still and other moments of it show: the dots go the way that time went, as fast as the hand goes, whether many moments show on its way or few, turn round at once with it, and stand still soon after the last one. And where a picture takes long, there is none for them alone while a moment is looked for: with what was found they go all the way since.",
+			run: () => {
+				const checks = [];
+				const [quick, slow] = [1 / 60, 0.04];
+				let [wrong, off, most] = [0, 0, 0];
+				for (const elapsed of [1 / 120, quick, slow, 0.1])
+					for (const size of [0.01, 0.3, 1, 7, 30, 48, 60, 90, 1e4])
+						for (const current of [size, -size]) {
+							let place = 0;
+							for (let picture = 0; picture < 100; picture++) {
+								const next = dots.moved(place, current * elapsed);
+								const seen = next - place - Math.round(next - place);
+								if (Math.sign(seen) !== Math.sign(current)) wrong++;
+								off = Math.max(off, Math.abs(Math.abs(seen) - Math.min(0.2, size * elapsed)));
+								most = Math.max(most, Math.abs(next));
+								place = next;
+							}
+						}
+				checks.push(same("Pictures in which they seem to go the wrong way, of 7,200", wrong, 0), check("How far they go is off by at most", off < 1e-12, off, 1e-12), check("Where they are, as a part of a grid square", most < 1, most, "below 1"));
+
+				// So many frames of a drag, over so much of the run in a second (hand), below 0 for back, with another moment before every one of them, or every so many (each): how fast they go in each, against the run.
+				const drag = (hand, frames, each = 1) => {
+					const speeds = [];
+					for (let frame = 0; frame < frames; frame++) {
+						if (frame % each === 0) dots.follow(hand * each * quick);
+						speeds.push(dots.next(quick, false, false) / quick);
+					}
+					return speeds;
+				};
+				// The same as a mean, once they go as fast as they do by it.
+				const mean = (hand, each) => {
+					let sum = 0;
+					for (const speed of drag(hand, 120, each).slice(60)) sum += speed;
+					return sum / 60;
+				};
+				// Until they stand still: for how many seconds, and how far they go in that time, in seconds of the run.
+				const rest = () => {
+					let [seconds, far] = [0, 0];
+					for (let step = dots.next(quick, false, false); step && seconds < 10; step = dots.next(quick, false, false)) {
+						seconds += quick;
+						far += step;
+					}
+					return { seconds: seconds, far: far };
+				};
+				const within = (label, value, least, most) => check(label, value >= least && value <= most, value, least + " to " + most);
+				checks.push(same("As it runs, by the time of yours, in long frames too", dots.next(slow, true, true), slow), same("As it stands still, and nothing else shows", dots.next(quick, false, false), 0));
+				dots.follow(-0.001);
+				const one = rest();
+				checks.push(within("One moment back, a thousandth of the run: how far", one.far, -0.15, -0.14), within("And for how long", one.seconds, 0.4, 0.5));
+				checks.push(within("Back over a twentieth of the run in a second", mean(-0.05, 1), -1, -0.9));
+				checks.push(within("Over a quarter of it, with 60 moments on the way", mean(-0.25, 1), -1.65, -1.35), within("The same with 10", mean(-0.25, 6), -1.65, -1.35));
+				checks.push(within("Over all of it: the fastest", Math.min(...drag(-1, 60)), -3, -2.8));
+				dots.follow(0.001);
+				checks.push(within("Then one moment forward: at once forward", dots.next(quick, false, false) / quick, 0.9, 1));
+				drag(-1, 60);
+				checks.push(within("After the last one: for how long", rest().seconds, 0.5, 0.7));
+				dots.follow(0);
+				checks.push(same("The same moment once more", dots.next(quick, false, false), 0));
+				dots.follow(0 / 0);
+				checks.push(same("The only one of a run that has not begun", dots.next(quick, false, false), 0));
+				drag(-1, 60);
+				dots.follow(0);
+				checks.push(within("The same on the way: they go on", dots.next(quick, false, false) / quick, -3, -2));
+				checks.push(same("As it runs again", dots.next(quick, true, false), quick), same("And as it pauses after that", dots.next(quick, false, false), 0));
+
+				// A moment is looked for, and nothing else is to be drawn; then one is found.
+				drag(-1, 60);
+				checks.push(check("Where pictures are quick they go on meanwhile", dots.next(quick, false, true) < 0, "on", "on"));
+				const go = (waits) => {
+					rest();
+					drag(-1, 60);
+					const steps = [];
+					for (const elapsed of [slow, quick, quick, quick]) steps.push(dots.next(elapsed, false, waits));
+					steps.push(dots.next(quick, false, false));
+					return steps;
+				};
+				let far = 0;
+				for (const step of go(false)) far += step;
+				const waited = go(true);
+				checks.push(same("Where the last one took 40 ms they wait", waited.slice(0, 4).join(", "), "0, 0, 0, 0"), check("With what was found they go all the way since: off by", Math.abs(waited[4] - far) < 1e-12, waited[4] - far, 1e-12));
+				rest();
 				return checks;
 			}
 		},
