@@ -46,9 +46,10 @@
 			}
 
 			.tools a {
-				display: flex;
+				display: grid;
+				grid-template-columns: auto 1fr;
 				align-items: center;
-				gap: 12px;
+				column-gap: 12px;
 				padding: 10px;
 				color: var(--ink);
 				text-decoration: none;
@@ -61,7 +62,7 @@
 			}
 
 			.tools .glyph {
-				flex: none;
+				grid-row: span 2;
 				width: 20px;
 				height: 20px;
 				fill: currentColor;
@@ -73,9 +74,14 @@
 				color: var(--ink);
 			}
 
-			.tools a {
+			.tools .name {
 				font-family: var(--mono);
 				font-size: 14px;
+			}
+
+			.tools .about {
+				color: var(--ink_soft);
+				font-size: 13px;
 			}
 
 			.colophon {
@@ -100,90 +106,105 @@
 
 			<h1 class="wordmark">web_tools</h1>
 			<p class="lede">Small tools for everyday engineering work.</p>
+			<p class="lede">Everything runs in your browser. Nothing&nbsp;is&nbsp;uploaded.</p>
 
 			<ul class="tools">
 				<li>
 					<a href="source/calendar/index.html">
 						<svg class="glyph" aria-hidden="true"><use href="SVG/calendar.svg#svg"></use></svg>
-						calendar
+						<span class="name">calendar</span>
+						<span class="about">See a whole year on one page.</span>
 					</a>
 				</li>
 				<li>
 					<a href="source/circuit_simulator/index.html">
 						<svg class="glyph" aria-hidden="true"><use href="SVG/cpu.svg#svg"></use></svg>
-						circuit_simulator
+						<span class="name">circuit_simulator</span>
+						<span class="about">Build and run circuits, from transistors to a whole computer.</span>
 					</a>
 				</li>
 				<li>
 					<a href="source/color_picker/index.html">
 						<svg class="glyph" aria-hidden="true"><use href="SVG/eyedropper.svg#svg"></use></svg>
-						color_picker
+						<span class="name">color_picker</span>
+						<span class="about">Convert a color to hex, RGB, HSL and more.</span>
 					</a>
 				</li>
 				<li>
 					<a href="source/ERD_generator/index.html">
 						<svg class="glyph" aria-hidden="true"><use href="SVG/schema.svg#svg"></use></svg>
-						ERD_generator
+						<span class="name">ERD_generator</span>
+						<span class="about">Turn SQL into a diagram of your tables.</span>
 					</a>
 				</li>
 				<li>
 					<a href="source/favicon_and_OGP/index.html">
 						<svg class="glyph" aria-hidden="true"><use href="SVG/share.svg#svg"></use></svg>
-						favicon_and_OGP
+						<span class="name">favicon_and_OGP</span>
+						<span class="about">Turn a logo into site icons and link previews.</span>
 					</a>
 				</li>
 				<li>
 					<a href="source/hash_bench/index.html">
 						<svg class="glyph" aria-hidden="true"><use href="SVG/biometrics.svg#svg"></use></svg>
-						hash_bench
+						<span class="name">hash_bench</span>
+						<span class="about">Hash text and files of any size.</span>
 					</a>
 				</li>
 				<li>
 					<a href="source/hifz_tracker/index.html">
 						<svg class="glyph" aria-hidden="true"><use href="SVG/docs.svg#svg"></use></svg>
-						hifz_tracker
+						<span class="name">hifz_tracker</span>
+						<span class="about">Track your memorization of the Qur'an.</span>
 					</a>
 				</li>
 				<li>
 					<a href="source/infinite_canvas/index.html">
 						<svg class="glyph" aria-hidden="true"><use href="SVG/draw.svg#svg"></use></svg>
-						infinite_canvas
+						<span class="name">infinite_canvas</span>
+						<span class="about">Sketch and diagram on an endless whiteboard.</span>
 					</a>
 				</li>
 				<li>
 					<a href="source/JS_Scratchpad/index.html">
 						<svg class="glyph" aria-hidden="true"><use href="SVG/terminal.svg#svg"></use></svg>
-						JS_Scratchpad
+						<span class="name">JS_Scratchpad</span>
+						<span class="about">Write JavaScript, run it and see what it prints.</span>
 					</a>
 				</li>
 				<li>
 					<a href="source/JSON_beautifier/index.html">
 						<svg class="glyph" aria-hidden="true"><use href="SVG/api.svg#svg"></use></svg>
-						JSON_beautifier
+						<span class="name">JSON_beautifier</span>
+						<span class="about">Format, search and check JSON.</span>
 					</a>
 				</li>
 				<li>
 					<a href="source/Printer_Test/index.html">
 						<svg class="glyph" aria-hidden="true"><use href="SVG/printer.svg#svg"></use></svg>
-						Printer_Test
+						<span class="name">Printer_Test</span>
+						<span class="about">Read a receipt printer's status over USB.</span>
 					</a>
 				</li>
 				<li>
 					<a href="source/SVG_resizer/index.html">
 						<svg class="glyph" aria-hidden="true"><use href="SVG/resize_image.svg#svg"></use></svg>
-						SVG_resizer
+						<span class="name">SVG_resizer</span>
+						<span class="about">Resize an SVG and save it as SVG or PNG.</span>
 					</a>
 				</li>
 				<li>
 					<a href="source/SVGs/index.html">
 						<svg class="glyph" aria-hidden="true"><use href="SVG/shapes.svg#svg"></use></svg>
-						SVGs
+						<span class="name">SVGs</span>
+						<span class="about">Find an SVG icon, then copy or download it.</span>
 					</a>
 				</li>
 				<li>
 					<a href="source/text_bench/index.html">
 						<svg class="glyph" aria-hidden="true"><use href="SVG/match_case.svg#svg"></use></svg>
-						text_bench
+						<span class="name">text_bench</span>
+						<span class="about">Change case, sort lines and encode text.</span>
 					</a>
 				</li>
 			</ul>
