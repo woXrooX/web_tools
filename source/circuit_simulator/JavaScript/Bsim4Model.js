@@ -59,6 +59,7 @@ class Bsim4Model {
 		size, another card or another temperature changes. shape: w and l in m, w that of all nf fingers together; ad and
 		as, the areas of drain and source in m², pd and ps their perimeters in m; nrd and nrs, how many squares their
 		resistance has, and rsh, that of one square in Ω; delvto, what is added to the threshold in V.
+		ends: the temperature in kelvin at which vsat, the top speed of the carriers, is 0. From there on it has no equations, and b4v5check.c refuses it (Bsim4.ended).
 	*/
 	static prepare(card, shape, kelvin) {
 		const vacuum = Bsim4Model.#vacuum;
@@ -200,6 +201,7 @@ class Bsim4Model {
 			ud: p.ud,
 			u0: u0,
 			vsat: vsat,
+			ends: nominal * (1 + p.vsat / p.at),
 			a1: p.a1,
 			a2: p.a2,
 			delta: p.delta,

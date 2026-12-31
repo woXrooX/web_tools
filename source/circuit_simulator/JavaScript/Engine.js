@@ -963,6 +963,8 @@ class Engine {
 		this.source_factor = 1;
 		this.#gshunt = 0;
 		this.#taken = null;
+		const ended = this.#ended();
+		if (ended !== null) return this.#fail(ended);
 		for (const device of this.devices)
 			if (device.restart) device.restart();
 		this.solution.fill(0);
@@ -1113,6 +1115,8 @@ class Engine {
 	advance(until, deadline = Infinity, exact = false) {
 		if (this.failure) return this.failure;
 		if (!this.#steps.ready) return this.#fail("No operating point yet.");
+		const ended = this.#ended();
+		if (ended !== null) return this.#fail(ended);
 		if (this.options.rest && this.#resting === null && this.options.solver === "sparse" && this.unknowns >= Resting.smallest) this.#resting = this.#make_resting();
 		this.mode = "tran";
 		this.starting = false;
@@ -1426,6 +1430,18 @@ class Engine {
 	// What a failed solve adds when a behavioral source's expression had no finite value (roadmap step 4.2).
 	#undefined() {
 		return this.undefined_source === null ? '' : ' ' + this.undefined_source + "'s expression has no finite value there: it divides by 0, or takes a root or a logarithm of a number that has none.";
+	}
+
+	/*
+		Why nothing can be solved as the circuit is, in words, or null: a device whose model has no equations at its temperature and size (Bsim4.ended). Both may change between two points of a sweep, where one that finds nothing comes to
+		operating_point, and the size while it runs too.
+	*/
+	#ended() {
+		for (const bank of this.#banks.values()) {
+			const found = bank.kind.ended ? bank.kind.ended(bank) : null;
+			if (found !== null) return found;
+		}
+		return null;
 	}
 
 	// The device whose own equations end where the run cannot go on, by the last accepted solution: { device, words } (Bsim4.strained), or null where no device says so.

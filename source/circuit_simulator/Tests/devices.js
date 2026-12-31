@@ -8,7 +8,7 @@
 	the wires that carry it. A behavioral source's expression bound to the board's net names and parts, and refused in
 	words when it names what is not there. Files: an expression saved and read back as it is, and one that cannot be
 	read replaced by the default with a note. Ratings: each absolute maximum named when it is passed, and only then.
-	What is a value while it runs, and what is structure. The examples do what their words say.
+	What is a value while it runs, and what is structure. The examples do what their words say. Every part and every example up to 400 °C.
 	Chips and their supply: none gives more power than it takes, whatever is at its pins; on a dead rail nothing has a voltage, and with its supply each starts; the TLC555's output and supply current against its datasheet's typical
 	values; and the LM741 from 4 V of supply on against National's file.
 	The physics of the same devices, against closed forms and ngspice, is in the validation tests (Validation.js).
@@ -734,6 +734,105 @@ function tests(lookup) {
 					})), "[]"),
 					same("Q1 replaced", engine_class.changes(circuit.compile(amplifier).netlist, circuit.compile(replaced).netlist), null)
 				];
+			}
+		},
+		{
+			id: "devices_hot",
+			group: "Devices",
+			title: "Every part and every example up to 400 °C",
+			about: "Each type of part, its pins fed from voltages of their own through 1 kΩ, starts and runs at −200 °C, 300 °C and 400 °C as it does at 27 °C, and so does each example at 400 °C: no reading is without a number. Only an ideal op-amp without feedback and three parts with buses need other wires. The transistors inside a chip are left out: their model ends in the heat, by their size (chip_hot).",
+			run: () => {
+				const checks = [];
+				// What an experiment says at a temperature: '' when it starts, runs for a twentieth of a second of the reader's and has a number for each reading.
+				const trouble = (lab, celsius) => {
+					lab.settings({ temperature: celsius });
+					try {
+						const going = lab.start({ watch: [] });
+						going.advance(lab.project.settings.rate / 20);
+						for (const part of lab.project.parts)
+							if (going.compiled.part_elements.has(part.id))
+								for (const row of going.rows(part.id))
+									if (typeof row.value === "number" && !Number.isFinite(row.value)) return part.id + "'s " + row.label + " is no number";
+					}
+					catch (error) {
+						return error.message;
+					}
+					return '';
+				};
+				const inside_chips = new Set(["nmos_sky130", "pmos_sky130"]);
+				const stopped = [];
+				const unfit = [];
+				for (const type of parts.order) {
+					if (inside_chips.has(type)) continue;
+					const lab = new lab_class();
+					const nets = [];
+					for (let pin = 0; pin < lab_class.describe(type).pins.length; pin++) nets.push('n' + pin);
+					lab.add(type, "U1", nets);
+					for (let pin = 0; pin < nets.length; pin++) {
+						lab.add("resistor", 'R' + (pin + 1), ['s' + pin, nets[pin]], { resistance: 1000 });
+						lab.add("voltage_source", 'V' + (pin + 1), ['s' + pin, '0'], { voltage: [5, 2.5, 0, 3.3, -1, 1.2, 4, 0.5][pin % 8] });
+					}
+					if (trouble(lab.copy(), 27)) {
+						unfit.push(type);
+						continue;
+					}
+					for (const celsius of [-200, 300, 400]) {
+						const says = trouble(lab.copy(), celsius);
+						if (says) stopped.push(type + " at " + celsius + " °C: " + says);
+					}
+				}
+				checks.push(same("Types that need other wires", unfit.join(", "), "opamp_ideal, logic_bus_input, bus_splitter, logic_hex_display"));
+				checks.push(same("Other types that do not run at another temperature", stopped.join(' ') || "none", "none"));
+				const silent = [];
+				for (const { id } of lab_class.examples()) {
+					const lab = lab_class.example(id);
+					let left_out = false;
+					for (const part of lab.project.parts) left_out = left_out || inside_chips.has(part.type);
+					const says = left_out ? '' : trouble(lab, 400);
+					if (says) silent.push(id + ": " + says);
+				}
+				checks.push(same("Examples that do not run at 400 °C", silent.join(' ') || "none", "none"));
+				return checks;
+			}
+		},
+		{
+			id: "devices_hot_chips",
+			group: "Devices",
+			title: "A timer and a motor driver that are hot",
+			about: "The logic in TI's model of the TLC555 is made of diodes, which at 282 °C would leak as much as its 150 kΩ give them, and it would stand still. They stay at 27 °C, in a hot circuit and in a hot chip: the example of an oscillator keeps its period to 2 % up to 300 °C, and still runs at 380 °C, slower as its transistors leak. The L293D's transistors have saturation currents of thousands of amperes at 399 °C, beside which a current near 0 keeps few digits: the example of its motor starts at each hundredth of a degree around that.",
+			run: () => {
+				const checks = [];
+				// The time from one rise of the oscillator's output to the next, the last of 8 ms.
+				const period = (settings, values = {}) => {
+					const lab = lab_class.example("astable");
+					lab.settings(settings);
+					for (const part of lab.project.parts)
+						if (part.id === "U1") Object.assign(part.values, values);
+					const going = lab.start();
+					going.advance(8e-3);
+					const { x, y } = going.curve("P1");
+					const rises = [];
+					for (let index = 1; index < x.length; index++)
+						if (y[index - 1] < 2.5 && y[index] >= 2.5) rises.push(x[index]);
+					return rises.length > 2 ? rises[rises.length - 1] - rises[rises.length - 2] : NaN;
+				};
+				const usual = period({ temperature: 27 });
+				checks.push(near("The oscillator's period at 27 °C", usual, 1.4658e-3, 1e-5, "second"));
+				for (const [celsius, slower, within] of [[150, 1, 0.02], [282, 1, 0.02], [283, 1, 0.02], [284, 1, 0.02], [285, 1, 0.02], [300, 1, 0.02], [354, 1.138, 0.01], [380, 1.64, 0.02]]) checks.push(near("At " + celsius + " °C, times that", period({ temperature: celsius }) / usual, slower, within, "none"));
+				checks.push(near("The timer alone at 300 °C, times that", period({ temperature: 27 }, { temperature: "own", own_temperature: 300 }) / usual, 1, 0.02, "none"));
+				const failed = [];
+				for (let hundredth = 39850; hundredth <= 39950; hundredth++) {
+					const lab = lab_class.example("motor_speed");
+					lab.settings({ temperature: hundredth / 100 });
+					try {
+						lab.start({ watch: [] });
+					}
+					catch (error) {
+						failed.push(hundredth / 100);
+					}
+				}
+				checks.push(same("Temperatures from 398.5 °C to 399.5 °C at which the motor's example does not start, of 101", failed.join(' ') || "none", "none"));
+				return checks;
 			}
 		},
 		{

@@ -1,0 +1,41 @@
+* BS170 and BS250 at 150 to 400 C: 5 V and -5 V at their drains, their gates from 0 to 6 V and from 0 to -6 V
+* SPICE takes PHI, 0.6 V in both models, below 0 from 277.6 C on, and ngspice finds no answer there. Without GAMMA all that PHI does is
+* move the threshold, by half of its own change: so here it is 0.9 V, which stays above 0 up to 613 C, and B1 gives the gates what is too much then.
+* Below -3 V_T ngspice has 5 % more leak through a MOSFET's own junctions than the diode equation, which shows at 400 C: so theirs have an IS of 1E-18 here, not 1E-15.
+V1 1 0 5
+V2 2 0 0
+V3 4 0 -5
+B1 3 2 V=0.5*(0.9-0.6)*((TEMPER+273.15)/300.15-1)
+E1 5 0 0 3 1
+X1 1 3 0 PBS170
+X2 4 5 0 PBS250
+* Diodes Incorporated, BS170P Spice Model v1.1, 3/5/00 (JavaScript/Models.js), but for PHI and M1's IS
+.subckt PBS170 D G S
+M1 D 2 S S N3306M
+RG G 2 270
+RL D S 1.2E8
+C1 2 S 28E-12
+C2 D 2 3E-12
+D1 S D N3306D
+.model N3306M NMOS(VTO=1.824 RS=1.572 RD=1.436 IS=1E-18 KP=.1233 CBD=35E-12 PB=1 PHI=0.9)
+.model N3306D D(IS=5E-12 RS=.768)
+.ends
+* Diodes Incorporated, BS250P Spice Model v1.0, 19/3/03 (JavaScript/Models.js), but for PHI and M1's IS
+.subckt PBS250 D G S
+M1 D 2 S S MBS250
+RG G 2 160
+RL D S 1.2E8
+C1 2 S 47E-12
+C2 D 2 10E-12
+D1 D S DBS250
+.model MBS250 PMOS(VTO=-3.193 RS=2.041 RD=0.697 IS=1E-18 KP=0.277 CBD=105E-12 PB=1 LAMBDA=1.2E-2 PHI=0.9)
+.model DBS250 D(IS=2E-13 RS=0.309)
+.ends
+.options reltol=1e-9 vntol=1e-12 abstol=1e-15 chgtol=1e-14 gmin=1e-12 trtol=7 temp=27 tnom=27
+.dc V2 0 6 0.25 temp 150 400 50
+.control
+set numdgt=12
+run
+wrdata out.txt i(V1) i(V3)
+.endc
+.end

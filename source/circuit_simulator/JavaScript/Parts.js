@@ -3351,8 +3351,9 @@ class Parts {
 		return elements;
 	}
 
-	// Whether the temperature changes an element of a chip's circuit: a transistor, a diode, a resistor with a temperature coefficient, and a source whose expression reads it (Expression.js, temper).
-	static #follows_temperature({ kind, tc1, tc2, program }) {
+	// Whether the temperature changes an element of a chip's circuit: a transistor, a diode, a resistor with a temperature coefficient, and a source whose expression reads it (Expression.js, temper); none that its circuit gives one of its own (TEMP).
+	static #follows_temperature({ kind, temperature: given, tc1, tc2, program }) {
+		if (given !== undefined) return false;
 		if (kind === "resistor") return Boolean(tc1 || tc2);
 		for (const { temperature } of program ? program.inputs : [])
 			if (temperature) return true;

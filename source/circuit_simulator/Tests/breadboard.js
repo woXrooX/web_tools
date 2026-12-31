@@ -228,6 +228,61 @@ function tests(lookup) {
 		for (let index = 1; index <= 24; index++) document.jumpers.push({ id: 'J' + index, from: take(), to: take(), color: "blue" });
 		return { document: document, take: take };
 	};
+	// A TLC555 with its pin 1 in e13 of a BB830, a capacitor beside the board with one end on the timer's control pin, and a jumper from g13 to c17, which comes down beside that pin.
+	const timer_and_jumper = () => {
+		const document = circuit.empty();
+		document.settings.shown = "breadboard";
+		document.boards.push({ id: "BB1", type: "bb830", x: 0, y: 0, rotation: 0 });
+		const hole = (name) => breadboard.read_hole(document, name);
+		const timer = parts.create("timer_tlc555", 0, 0, document.parts);
+		const [x, y] = hole("e13");
+		timer.place = { x: x, y: y, rotation: 0 };
+		document.parts.push(timer);
+		const capacitor = parts.create("capacitor", 40, 0, document.parts);
+		document.parts.push(capacitor);
+		for (const [index, point] of [parts.terminals(timer)[4], parts.terminals(capacitor)[0]].entries()) document.parts.push({ id: "LBL" + index, type: "net_label", x: point[0], y: point[1], rotation: 0, values: {}, name: "CONT" });
+		document.jumpers.push({ id: "J1", from: hole("g13"), to: hole("c17"), color: "green" });
+		return document;
+	};
+	// One or two boards with up to five chips in them, most of whose pins are on nets by name, a part beside the boards on most of these nets, and up to 24 jumpers at random.
+	const chips_and_more = (random) => {
+		const whole = (count) => Math.floor(random() * count);
+		const document = circuit.empty();
+		document.settings.shown = "breadboard";
+		const labels = [];
+		const label = ([x, y], net) => labels.push({ id: "LBL" + labels.length, type: "net_label", x: x, y: y, rotation: 0, values: {}, name: 'N' + net });
+		const add = (type) => {
+			const part = parts.create(type, 60 * document.parts.length, 0, document.parts);
+			document.parts.push(part);
+			return part;
+		};
+		const used = new Set();
+		let nets = 0;
+		for (let index = whole(2); index >= 0; index--) {
+			const [type, columns] = [["bb830", 63], ["bb400", 30]][whole(2)];
+			document.boards.push({ id: "BB" + index, type: type, x: 80 * index, y: 0, rotation: 0 });
+			for (let column = whole(6); column + 9 <= columns && document.parts.length < 5; column += 9 + whole(8)) {
+				const part = add(["timer_tlc555", "opamp_lm741", "driver_l293d", "driver_uln2003a"][whole(4)]);
+				part.place = { x: 80 * index + column, y: 11, rotation: 0 };
+				for (const pin of packages.pins(part, part.place.x, part.place.y, 0)) used.add(at(pin));
+				for (const point of parts.terminals(part))
+					if (random() < 0.85) label(point, nets && random() < 0.2 ? whole(nets) : nets++);
+			}
+		}
+		for (let net = 0; net < nets; net++) {
+			if (random() < 0.3) continue;
+			const [one, other] = parts.terminals(add(["resistor", "capacitor", "led_red"][whole(3)]));
+			label(one, net);
+			if (random() < 0.6) label(other, whole(nets));
+		}
+		document.parts.push(...labels);
+		const free = [];
+		for (const place of holes_of(document))
+			if (!used.has(at(place))) free.push(place);
+		const take = () => free.splice(whole(free.length), 1)[0];
+		for (let left = whole(25); left > 0; left--) document.jumpers.push({ id: 'J' + left, from: take(), to: take(), color: "blue" });
+		return document;
+	};
 	const holes_of = (document) => {
 		const places = [];
 		for (const board of document.boards)
@@ -324,8 +379,8 @@ function tests(lookup) {
 
 	/*
 		What is wrong with how the dashed lines of a breadboard are drawn (wiring.lines), worked out here from the points on their ways: a list of words. Each piece is level or upright; no two of different nets lie on each other, and none on a
-		jumper; none goes through a hole that something is in or that another line ends in, but where it ends, a pin of another net, a box that waits or another part that waits; each ends in a hole that nothing is in, where there is one, on a
-		pin, or on a line of its own net; and they join what missing joins.
+		jumper, nor does one turn where it meets another or a jumper; none goes through a hole that something is in or that another line ends in, but where it ends, a pin of another net, a box that waits or another part that waits; each ends in a
+		hole that nothing is in, where there is one, with a dot, on a pin, or on a line of its own net; and they join what missing joins.
 		dragged: the id of a part that is dragged, whose own lines are straight and may lie on anything, and whose holes and body count as free. over: gets the free holes that a line goes over.
 	*/
 	const line_faults = (document, wiring, dragged = null, over = []) => {
@@ -368,15 +423,18 @@ function tests(lookup) {
 		};
 
 		const found = sets();
-		const pieces = [];
+		const [pieces, corners] = [[], []];
 		const ended = new Set(used);
 		for (const line of wiring.lines)
 			for (const path of is_pulled(line) ? [] : line.paths) ended.add(at(path[0])).add(at(path[path.length - 1]));
 		for (const [index, line] of wiring.lines.entries()) {
 			const { net, paths } = line;
 			for (const [place, path] of is_pulled(line) ? [] : paths.entries()) {
+				let last = null;
 				for (const piece of pieces_of("line:" + index + ':' + place, net, path)) {
 					pieces.push(piece);
+					if (last && (last.left === last.right) !== (piece.left === piece.right)) corners.push({ net: net, at: piece.a });
+					last = piece;
 					if (piece.left !== piece.right && piece.top !== piece.bottom) faults.push("slanted, " + net + " from " + at(piece.a) + " to " + at(piece.b));
 					for (const hole of passed(piece)) {
 						if (!holes.has(hole) || hole === at(path[0]) || hole === at(path[path.length - 1])) continue;
@@ -394,6 +452,9 @@ function tests(lookup) {
 			for (const hole of passed(piece)) covered.add(hole);
 		for (const { one, other } of on_each_other(pieces.concat(laid))) faults.push(one.net + " and " + other.net + " on each other at " + at(one.a));
 		const touches = ({ left, top, right, bottom }, [x, y], near) => x > left - near && x < right + near && y > top - near && y < bottom + near;
+		for (const { net, at: corner } of corners)
+			for (const piece of pieces.concat(laid))
+				if (piece.net !== net && touches(piece, corner, 1e-6)) faults.push(net + " and " + piece.net + " on each other at " + at(corner));
 		for (const { node, at: tip, waits } of pins)
 			for (const piece of pieces)
 				if (waits && net_of.get(node) !== piece.net && touches(piece, tip, 0.2)) faults.push(piece.net + " through " + node);
@@ -410,6 +471,8 @@ function tests(lookup) {
 		for (const [index, line] of wiring.lines.entries()) {
 			const { net, paths } = line;
 			const pulled = is_pulled(line);
+			const dotted = new Set();
+			for (const dot of line.dots) dotted.add(at(dot));
 			for (const [place, path] of paths.entries()) {
 				const name = "line:" + index + ':' + place;
 				for (const end of [path[0], path[path.length - 1]]) {
@@ -419,6 +482,7 @@ function tests(lookup) {
 						ends.push("strip:" + strip);
 						if (!is_free(end) && has_free(strip) && !pulled) faults.push(net + " ends in a hole that is not free, at " + at(end));
 						if (covered.has(at(end)) && has_free(strip, covered) && !pulled) faults.push(net + " ends under a jumper, at " + at(end));
+						if (!dotted.has(at(end)) && !pulled) faults.push(net + " ends without a dot, at " + at(end));
 					}
 					let only = null;
 					for (const { node, at: tip, dragged: there } of pins) {
@@ -945,12 +1009,12 @@ function tests(lookup) {
 			id: "breadboard_lines",
 			group: "Breadboard",
 			title: "Where the breadboard's dashed lines run",
-			about: "Every example in the breadboard view as it opens, but the long line; the same half built on breadboards at random; parts of every type on nets at random; and every step of the guided build before its jumpers are in. The lines are level and upright, no two of different nets lie on each other, and none lies on a jumper. None goes through a hole that something is in but at its ends, through another net's pin or over a part that waits; over a free hole only where the jumpers leave no other way. Each goes to a hole that nothing is in, where the strip has one, or to a pin; and together they join exactly the missing connections. On small boards so full of jumpers that the lanes are taken, none goes through a hole that something is in either.",
+			about: "Every example in the breadboard view as it opens, but the long line; the same half built on breadboards at random; parts of every type on nets at random; every step of the guided build before its jumpers are in; and chips and jumpers at random whose other parts wait beside the boards, down to the known issue of 2026-12-31, a capacitor for a TLC555 with a jumper beside the pin. The lines are level and upright, no two of different nets lie on each other, and none lies on a jumper. None goes through a hole that something is in but at its ends, through another net's pin or over a part that waits; over a free hole only where the jumpers leave no other way. Each goes to a hole that nothing is in, where the strip has one, or to a pin; and together they join exactly the missing connections. On small boards so full of jumpers that the lanes are taken, none goes through a hole that something is in either.",
 			run: () => {
 				const checks = [];
 				const random = random_from(20281);
 				const over = [];
-				const told = (name, list) => {
+				const told = (name, list, over) => {
 					const faults = [];
 					let lines = 0;
 					for (const document of list) {
@@ -962,19 +1026,45 @@ function tests(lookup) {
 				};
 				for (const example of circuit.examples) {
 					const document = circuit.example(example.id);
-					if (example.id !== "rc_line" && !breadboard.in_use(document)) told(example.name, [document]);
+					if (example.id !== "rc_line" && !breadboard.in_use(document)) told(example.name, [document], over);
 				}
 				const built = [];
 				for (const [, original] of examples())
 					if (original.parts.length < 200) built.push(half_built(original, random), half_built(original, random));
-				told(built.length + " circuits half built at random", built);
+				told(built.length + " circuits half built at random", built, over);
 				// These circuits and the full boards have random numbers of their own, so one more example changes none of them.
 				const loose = [];
 				const loose_random = random_from(2033727663);
 				for (let round = 0; round < 60; round++) loose.push(parts_at_random(loose_random));
-				told(loose.length + " circuits of parts at random", loose);
-				for (let step = 1; step <= modules.ids().length; step++) told("The guided build, step " + step, [computer_boards.build(step, step - 1)]);
+				told(loose.length + " circuits of parts at random", loose, over);
+				for (let step = 1; step <= modules.ids().length; step++) told("The guided build, step " + step, [computer_boards.build(step, step - 1)], over);
 				checks.push(check("Free holes that a line goes over, in all of these", over.length <= 3, over.length, "at most 3"));
+				// Lines from beside the boards to these, which found no jumper in their way before 2026-12-31.
+				const beside = [];
+				const timer = timer_and_jumper();
+				told("A TLC555's capacitor with a jumper beside the pin", [timer], beside);
+				const corners = [];
+				for (const { paths } of wired(timer).lines)
+					for (const path of paths) corners.push(path.length - 2);
+				checks.push(same("Its line's corners: at the capacitor, under the hole and beside it", corners.join(", "), '3'));
+				const chips = [];
+				const chips_random = random_from(1386104029);
+				for (let round = 0; round < 60; round++) chips.push(chips_and_more(chips_random));
+				told(chips.length + " times chips and jumpers at random, the other parts beside the boards", chips, beside);
+				const computer = circuit.example("computer_boards");
+				let off = 0;
+				for (const part of computer.parts)
+					if (part.place && ++off % 20 === 0) part.place = null;
+				told("The computer on breadboards with " + Math.floor(off / 20) + " of its parts taken off", [computer], beside);
+				checks.push(check("Free holes that these go over", beside.length <= 12, beside.length, "at most 12"));
+				// Boards that lie too far apart for a search.
+				const far = timer_and_jumper();
+				far.boards.push({ id: "BB2", type: "bb830", x: 20000, y: 0, rotation: 0 });
+				far.jumpers = [];
+				told("The same capacitor, with another board 50 m away and no jumper", [far], beside);
+				far.parts[1].place = { leads: [[20010, 13], [20014, 13]] };
+				const [{ paths: [across] }] = wired(far).lines;
+				checks.push(same("On that board, its line", across.length === 2 && across[0][0] === 15 && across[1][0] === 20010, true));
 				// Full boards, with six more jumpers laid one after another.
 				const full = { boards: 0, lines: 0, under: 0, on: 0, over: [], faults: [] };
 				const full_random = random_from(1546026079);
@@ -1132,7 +1222,7 @@ function tests(lookup) {
 			id: "breadboard_lines_stay",
 			group: "Breadboard",
 			title: "The breadboard's dashed lines stay where they are",
-			about: "Each part of every example picked up from the tray in turn: what else waits stays where it is, and the lines of the nets that the part is not on nearly all do. On the breadboards of the guided build, whose first module is not wired yet, they all do while a part is dragged, and nearly all once a jumper is laid from end to end of any of the dashed lines: only those move whose way it takes. A line to what is dragged is straight, and the others are drawn as well as before. The same circuit gives the same lines, whatever was shown before it.",
+			about: "Each part of every example picked up from the tray in turn: what else waits stays where it is, and the lines of the nets that the part is not on nearly all do. On the breadboards of the guided build, whose first module is not wired yet, they all do while a part is dragged, and nearly all once a jumper is laid from end to end of any of the dashed lines: only those move whose way it takes. Nearly all do too while a part is dragged from beside chips and jumpers at random. A line to what is dragged is straight, and the others are drawn as well as before. The same circuit gives the same lines, whatever was shown before it.",
 			run: () => {
 				const checks = [];
 				const random = random_from(20282);
@@ -1281,6 +1371,22 @@ function tests(lookup) {
 					}
 				}
 				checks.push(same(lifted + " parts dragged on circuits of parts at random, faults of the lines", loose.length ? loose.length + ", as " + loose.slice(0, 3).join("; ") : "none", "none"));
+				// Up onto the boards and beside them, past chips and jumpers.
+				const beside = { held: 0, kept: 0, moved: 0, faults: [] };
+				const beside_random = random_from(904613377);
+				for (let round = 0; round < 30; round++) {
+					const own = chips_and_more(beside_random);
+					const start = shown(own);
+					for (const part of own.parts) {
+						if (!start || !start.spots.has(part.id) || start.spots.get(part.id).placed || beside_random() < 0.7) continue;
+						const { copy, now } = held(own, start, part.id, beside_random() < 0.5 ? [1, -3] : [2, -40]);
+						beside.held++;
+						compare(start, now, touched(start, now, part.id), beside);
+						for (const fault of line_faults(copy, now, part.id)) beside.faults.push(round + ", " + part.id + ": " + fault);
+					}
+				}
+				checks.push(same(beside.held + " parts dragged from beside chips and jumpers at random, faults of the lines", beside.faults.length ? beside.faults.length + ", as " + beside.faults.slice(0, 3).join("; ") : "none", "none"));
+				checks.push(check("Nets that such a part is not on, whose lines stay", beside.kept >= 0.99 * (beside.kept + beside.moved), beside.kept + " of " + (beside.kept + beside.moved), "at least 99 of 100"));
 
 				const lines_of = (own) => JSON.stringify(wired(own).lines);
 				const other = computer_boards.build(3, 2);
@@ -1296,7 +1402,7 @@ function tests(lookup) {
 			id: "breadboard_tray",
 			group: "Breadboard",
 			title: "Where the parts lie that wait for a place",
-			about: "Every example in the breadboard view, and circuits half built at random. What waits lies under the breadboards and what is on them, in whole holes and in one box with its lines; no part lies over another. A net's name is on a level line of that net, where no other line crosses it. The flip-flop of MOSFETs, whose lines all lay on each other before 2026-12-28: one row in the order of the schematic, and the names of its nets.",
+			about: "Every example in the breadboard view, circuits half built at random, and parts beside chips and jumpers at random. What waits lies under the breadboards and what is on them, in whole holes and in one box with its lines, as far as these don't lead up to the boards; no part lies over another. A net's name is on a level line of that net, where no other line crosses it. The flip-flop of MOSFETs, whose lines all lay on each other before 2026-12-28: one row in the order of the schematic, and the names of its nets.",
 			run: () => {
 				const checks = [];
 				const random = random_from(20283);
@@ -1307,7 +1413,7 @@ function tests(lookup) {
 					for (const [id, document] of list) {
 						const wiring = wired(document);
 						if (!wiring.tray) continue;
-						const { box, lines } = wiring.tray;
+						const { lines, tray: { box } } = wiring;
 						// As far down as anything on the boards reaches.
 						let lowest = -Infinity;
 						const boxes = [];
@@ -1334,8 +1440,11 @@ function tests(lookup) {
 						for (const line of lines)
 							for (const path of line.paths)
 								for (let step = 1; step < path.length; step++) pieces.push({ line: line, left: Math.min(path[step - 1][0], path[step][0]), right: Math.max(path[step - 1][0], path[step][0]), top: Math.min(path[step - 1][1], path[step][1]), bottom: Math.max(path[step - 1][1], path[step][1]) });
-						for (const { left, right } of pieces)
-							if (left < box.left || right > box.right) faults.push(id + ": a line outside the tray");
+						for (const { left, right, top, bottom } of pieces) {
+							if (bottom > box.top && (left < box.left || right > box.right || bottom > box.bottom)) faults.push(id + ": a line outside the tray");
+							// The first lane is a hole under the top.
+							if (top === bottom && top > box.top && top < box.top + 1) faults.push(id + ": a line over the boards goes into the tray");
+						}
 						for (const line of lines) {
 							if (line.rooms.length && line.name) names++;
 							for (const [from, to, y] of line.rooms) {
@@ -1360,6 +1469,10 @@ function tests(lookup) {
 				for (const [, original] of examples())
 					if (original.parts.length < 200) built.push([original.name, half_built(original, random)]);
 				told(built.length + " circuits half built at random", built);
+				const chips = [];
+				const chips_random = random_from(77230129);
+				for (let round = 0; round < 40; round++) chips.push(["Chips " + round, chips_and_more(chips_random)]);
+				told(chips.length + " times chips and jumpers at random", chips);
 
 				const flipflop = circuit.example("flipflop");
 				const wiring = wired(flipflop);

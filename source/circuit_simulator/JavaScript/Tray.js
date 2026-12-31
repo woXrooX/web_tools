@@ -10,7 +10,7 @@
 	way round that its nets are, and neighbours whose pins face each other on one net are joined straight.
 	The channels: one over each row and one under the last. A net takes the fewest that reach all of its pins, and goes on from one to the next at the end of a part with bent leads or through a gap
 	between two parts, which is as wide as what goes through it. In a channel the nets are put in the order in which their lines cross least, and as many share a height as fit beside each other.
-	The breadboards lie over the first channel: a line to one of them goes up from the lane, between the columns of holes.
+	The breadboards lie over the first channel: a line to one of them goes up from the lane to the top of the tray, between two columns of holes, and from there on Ways.js finds its way, as it knows what lies on the boards.
 
 	This is how channels of a chip are wired (A. Hashimoto and J. Stevens, Wire routing by optimizing channel assignment within large apertures, Proceedings of the 8th Design Automation Workshop,
 	1971), but for the order of the lanes, which is by crossings here, as people read them. It is worked out from the circuit each time and never stored, as the dashed lines are.
@@ -48,13 +48,11 @@ class Tray {
 			document;
 			area: that box, { left, top, right, bottom } in whole holes, or null;
 			net(part, terminal): the name of the net of a terminal, or null when nothing else is on it;
-			ends: Map(net -> [[[x, y]]]), for each line from the tray to a piece of the net on the boards, the points where it can end;
-			names: Map(net -> the name its lanes show)
+			ends: Map(net -> [[[x, y]]]), for each line from the tray to a piece of the net on the boards, the points where it can end
 		}. The tray: {
 			spots: Map(part id -> spot), as Breadboard.spots has them, each with the side its name is on (name: "above", "below", "beside" or null for a box);
-			lines: [{ net, name, paths, dots, rooms }], each net's dashed lines, [[[x, y]]], the points where they branch or end on a board, and where its name has room on them, [from x, to x, y] each;
-			joins: [{ net, pins: [{ part, terminal, at }], ends: [[x, y]] }], what the lines of each net join: tips of waiting parts, and points on the boards;
-			box: around it all; rows, channels: how it is laid out, for keep
+			joins: [{ net, pins: [{ part, terminal, at }], ends: [{ at, x }] }], what the lines of each net join: tips of waiting parts, and points on the boards, with where the line to each leaves the tray;
+			box: around it all; rows, channels: how it is laid out, for keep and lines
 		}.
 	*/
 	static lay(parts, given) {
@@ -73,12 +71,14 @@ class Tray {
 
 	/*
 		The same while something is dragged: the parts that still wait stay where they are in a tray, and the lines of a net where they were as far as it is the same. null when one of them is not in it.
-		before, of a row or a channel: where the lines of its gaps, [Map(net -> x)], and its lanes, Map(net -> track), were.
+		before, of a row, a channel or the tray: where the lines of its gaps, [Map(net -> x)], its lanes, Map(net -> track), and its lines to the boards, Map(the hole's key -> x), were.
 	*/
 	static keep(before, parts, given) {
 		const waiting = new Map();
 		for (const part of parts) waiting.set(part.id, part);
-		const tray = { rows: [], channels: [], spots: new Map(), lines: [], joins: [], box: before.box };
+		const tray = { rows: [], channels: [], spots: new Map(), joins: [], box: null, before: new Map() };
+		for (const { ends } of before.joins)
+			for (const { at, x } of ends) tray.before.set(Circuit.key(at[0], at[1]), x);
 		for (const row of before.rows) {
 			const cells = [];
 			for (const cell of row.cells) {
@@ -103,10 +103,70 @@ class Tray {
 			const more = top < bottom ? 0 : this.#apart;
 			tray.channels.push({ lanes: [], tracks: tracks, top: index ? top : top - more, bottom: index ? bottom + more : bottom, before: heights });
 		}
+		tray.box = Object.assign({}, before.box, { top: tray.channels[0].top });
 		this.#route(tray, given, () => this.#thread(tray));
 		for (const { id } of parts) tray.spots.set(id, before.spots.get(id));
-		this.#trace(tray, given);
+		this.#place(tray);
 		return tray;
+	}
+
+	/*
+		The dashed lines of a tray as they are drawn: [{ net, name, paths, dots, rooms }], each net's lines, [[[x, y]]], the points where they branch or end on a board, and where its name has room on them, [from x, to x, y] each. names: Map(net ->
+		the name its lanes show). over: Map(one of the ends in joins -> [[x, y]]), the way of the line to it from the top of the tray on; one that has none goes straight up and into its place from the side.
+	*/
+	static lines(tray, names, over) {
+		const lines = new Map();
+		const line = (net) => {
+			if (!lines.has(net)) lines.set(net, { net: net, name: names.get(net) || null, paths: [], dots: [], rooms: [] });
+			return lines.get(net);
+		};
+		for (const { links } of tray.rows)
+			for (const { from, to } of links) line(from.pin.net).paths.push([this.#tip(from.pin, from.tip), this.#tip(to.pin, to.tip)]);
+		// The height of each net's lane in each channel, for the lines that go on from one to the next.
+		const heights = [];
+		for (const { lanes, tracks, top, bottom } of tray.channels) {
+			const own = new Map();
+			for (const lane of lanes) {
+				lane.y = top + (lane.track + 1) * (bottom - top) / (tracks + 1);
+				own.set(lane.net, lane.y);
+			}
+			heights.push(own);
+		}
+		for (const [index, channel] of tray.channels.entries())
+			for (const lane of channel.lanes) {
+				const { net, stops, from, to, y } = lane;
+				const drawn = line(net.name);
+				// Each upright line from the lane on; one through a gap is drawn with the upper of its two lanes.
+				const ways = [];
+				for (const stop of stops) {
+					const x = stop.aside === null ? stop.x : stop.aside;
+					const way = [[x, y]];
+					if (stop.aside !== null) way.push([x, channel.bottom - 0.4], [stop.x, channel.bottom - 0.4]);
+					if (stop.pin) way.push(this.#tip(stop.pin, stop.tip));
+					else if (stop.end) {
+						const { at } = stop.end;
+						const rest = over.get(stop.end) || [[x, channel.top], [x, at[1]], at];
+						// Where it goes on upward there is no corner at the top.
+						way.push(...rest.slice(rest[1][0] === x ? 1 : 0));
+						drawn.dots.push(rest[rest.length - 1]);
+					} else if (!stop.up) way.push([stop.x, heights[index + 1].get(net)]);
+					ways.push(way);
+				}
+				ways.sort((a, b) => a[0][0] - b[0][0]);
+				// The first, the lane and the last are one line, so that its corners close.
+				const path = ways[0].slice().reverse();
+				if (ways.length > 1) path.push(...ways[ways.length - 1]);
+				drawn.paths.push(path);
+				const arms = new Map();
+				for (const [place, way] of ways.entries()) {
+					if (place && place < ways.length - 1 && way.length > 1) drawn.paths.push(way);
+					arms.set(way[0][0], (arms.get(way[0][0]) || 0) + 1);
+				}
+				for (const [x, count] of arms)
+					if (count + Number(x > from) + Number(x < to) > 2) drawn.dots.push([x, y]);
+				if (drawn.name && lane.level) drawn.rooms.push(...this.#rooms(channel, lane));
+			}
+		return Array.from(lines.values());
 	}
 
 
@@ -243,7 +303,7 @@ class Tray {
 
 	// A tray with these rows (see lay).
 	static #laid(rows, given) {
-		const tray = { rows: [], channels: [], spots: new Map(), lines: [], joins: [], box: null };
+		const tray = { rows: [], channels: [], spots: new Map(), joins: [], box: null, before: new Map() };
 		for (const { cells, up } of rows) {
 			const own = [];
 			for (const cell of cells) own.push(Object.assign({}, cell, { pins: [] }));
@@ -257,7 +317,7 @@ class Tray {
 		this.#turn(tray, given);
 		this.#route(tray, given, () => this.#stand(tray, left));
 		this.#levels(tray, given);
-		this.#trace(tray, given);
+		this.#place(tray);
 		return tray;
 	}
 
@@ -356,9 +416,8 @@ class Tray {
 			this.#sidestep(channel);
 		}
 		for (const { name, groups, ends } of nets) {
-			const join = { net: name, pins: [], ends: [] };
+			const join = { net: name, pins: [], ends: ends };
 			for (const { pins } of groups) join.pins.push(...pins);
-			for (const { at } of ends) join.ends.push(at);
 			tray.joins.push(join);
 		}
 	}
@@ -387,7 +446,7 @@ class Tray {
 
 	/*
 		What the lines of each net join: [{ name, groups, ends, first, last, gaps, left, right }]. A group, the pins that links join already: { row, pins, up, down, both, ways }: the number of its row; where a line can leave it upward and
-		downward, [{ pin, tip }], and both, where it can do both; and the channels it is joined in. ends: [{ points, at }]. The rest is #ways's.
+		downward, [{ pin, tip }], and both, where it can do both; and the channels it is joined in. ends: [{ points, at, x }], at and x worked out by #lanes. The rest is #ways's.
 	*/
 	static #nets(tray, given) {
 		const nets = new Map();
@@ -415,7 +474,7 @@ class Tray {
 			}
 		}
 		for (const [name, net] of nets)
-			for (const points of given.ends.get(name) || []) net.ends.push({ points: points, at: points[0] });
+			for (const points of given.ends.get(name) || []) net.ends.push({ points: points, at: points[0], x: 0 });
 		return Array.from(nets.values());
 	}
 
@@ -498,8 +557,8 @@ class Tray {
 		{ x, up: whether that comes from above, pin, tip, gap, end, aside }: to a pin's tip, through a gap into the next channel, or to a net's end on the boards, and where it goes beside its place (#sidestep), or null.
 	*/
 	static #lanes(tray, nets) {
-		// Where lines come down from the boards.
-		const used = [];
+		// Where lines go up to the boards.
+		const used = new Set(tray.before.values());
 		for (const net of nets) {
 			if (net.groups.length + net.ends.length < 2) continue;
 			for (let index = net.first; index <= net.last; index++) {
@@ -533,23 +592,21 @@ class Tray {
 					for (const end of net.ends) {
 						for (const point of end.points)
 							if (far(point[0]) < far(end.at[0])) end.at = point;
-						const x = this.#between(end.at[0], used);
-						used.push(x);
-						add(x, true, { end: end });
+						const key = Circuit.key(end.at[0], end.at[1]);
+						end.x = tray.before.has(key) ? tray.before.get(key) : this.#between(end.at[0], end.at[0] > lane.to ? -1 : 1, used);
+						used.add(end.x);
+						add(end.x, true, { end: end });
 					}
 				tray.channels[index].lanes.push(lane);
 			}
 		}
 	}
 
-	// Where a line comes down beside a hole at x: between two columns, where no other one does.
-	static #between(x, used) {
-		for (const aside of [0.5, -0.5, 0.25, -0.25, 0.75, -0.75, 1.5, -1.5]) {
-			let free = true;
-			for (const other of used) free = free && Math.abs(other - x - aside) > 0.2;
-			if (free) return x + aside;
-		}
-		return x;
+	// Where a line to a hole at x leaves the tray: between the two columns nearest to that where no other one does, on that side of it first, -1 or 1.
+	static #between(x, side, used) {
+		let place = side < 0 ? Math.ceil(x) - 0.5 : Math.floor(x) + 0.5;
+		for (let step = 1; used.has(place); step++) place += step % 2 ? -side * step : side * step;
+		return place;
 	}
 
 	// Whether two lanes are at one place of their channel, or less than a hole apart, so that they can't share a height.
@@ -729,61 +786,16 @@ class Tray {
 		return sides;
 	}
 
-	// The lines of every net as they are drawn (tray.lines), and where the pins that they join are.
-	static #trace(tray, given) {
-		const lines = new Map();
-		const line = (net) => {
-			if (!lines.has(net)) lines.set(net, { net: net, name: given.names.get(net) || null, paths: [], dots: [], rooms: [] });
-			return lines.get(net);
-		};
-		const tip = (pin, at) => [pin.cell.x + at[0], pin.cell.y + at[1]];
-		for (const { links } of tray.rows)
-			for (const { from, to } of links) line(from.pin.net).paths.push([tip(from.pin, from.tip), tip(to.pin, to.tip)]);
-		// The height of each net's lane in each channel, for the lines that go on from one to the next.
-		const heights = [];
-		for (const { lanes, tracks, top, bottom } of tray.channels) {
-			const own = new Map();
-			for (const lane of lanes) {
-				lane.y = top + (lane.track + 1) * (bottom - top) / (tracks + 1);
-				own.set(lane.net, lane.y);
-			}
-			heights.push(own);
-		}
-		for (const [index, channel] of tray.channels.entries())
-			for (const lane of channel.lanes) {
-				const { net, stops, from, to, y } = lane;
-				const drawn = line(net.name);
-				// Each upright line from the lane on; one through a gap is drawn with the upper of its two lanes.
-				const ways = [];
-				for (const stop of stops) {
-					const x = stop.aside === null ? stop.x : stop.aside;
-					const way = [[x, y]];
-					if (stop.aside !== null) way.push([x, channel.bottom - 0.4], [stop.x, channel.bottom - 0.4]);
-					if (stop.pin) way.push(tip(stop.pin, stop.tip));
-					else if (stop.end) {
-						way.push([x, stop.end.at[1]], stop.end.at);
-						drawn.dots.push(stop.end.at);
-					} else if (!stop.up) way.push([stop.x, heights[index + 1].get(net)]);
-					ways.push(way);
-				}
-				ways.sort((a, b) => a[0][0] - b[0][0]);
-				// The first, the lane and the last are one line, so that its corners close.
-				const path = ways[0].slice().reverse();
-				if (ways.length > 1) path.push(...ways[ways.length - 1]);
-				drawn.paths.push(path);
-				const arms = new Map();
-				for (const [place, way] of ways.entries()) {
-					if (place && place < ways.length - 1 && way.length > 1) drawn.paths.push(way);
-					arms.set(way[0][0], (arms.get(way[0][0]) || 0) + 1);
-				}
-				for (const [x, count] of arms)
-					if (count + Number(x > from) + Number(x < to) > 2) drawn.dots.push([x, y]);
-				if (drawn.name && lane.level) drawn.rooms.push(...this.#rooms(channel, lane));
-			}
-		for (const own of lines.values()) tray.lines.push(own);
+	// Where a pin's tip is, given as its cell has it.
+	static #tip({ cell }, [x, y]) {
+		return [cell.x + x, cell.y + y];
+	}
+
+	// Says of the pins that the lines join where they are.
+	static #place(tray) {
 		for (const join of tray.joins) {
 			const pins = [];
-			for (const pin of join.pins) pins.push({ part: pin.cell.part, terminal: pin.terminal, at: tip(pin, pin.at) });
+			for (const pin of join.pins) pins.push({ part: pin.cell.part, terminal: pin.terminal, at: this.#tip(pin, pin.at) });
 			join.pins = pins;
 		}
 	}

@@ -338,12 +338,13 @@ class Bench extends Camera {
 	/*
 		The jumper at a world point: { jumper, end }, or null. end: 0 or 1 at the nearest end within reach_pixels, but not where another jumper is that is nearer; else null: the last drawn of those right there, or the nearest within half of
 		reach_pixels. beside, line: the hole, [x, y], and the dashed line that are there too, or null: a jumper that is not right there has to be nearer than both.
+		jumper: the document's own, as a drag changes it. That of the wiring may be from before an undo, one of a note alone, after which nothing is compiled.
 	*/
-	static jumper_at(wiring, world, reach_pixels, beside = null, line = null) {
+	static jumper_at({ jumpers }, { ways }, world, reach_pixels, beside = null, line = null) {
 		const point = [world.x / this.grid, world.y / this.grid];
 		const reach = reach_pixels / (this.view.zoom * this.grid);
 		let nearest = null;
-		for (const { jumper } of wiring.jumpers) {
+		for (const jumper of jumpers) {
 			const ends = [jumper.from, jumper.to];
 			const length = Math.hypot(jumper.to[0] - jumper.from[0], jumper.to[1] - jumper.from[1]);
 			for (let end = 0; end < 2; end++) {
@@ -355,9 +356,9 @@ class Bench extends Camera {
 		let least = reach / 2;
 		if (beside) least = Math.min(least, Math.hypot(point[0] - beside[0], point[1] - beside[1]));
 		for (const path of line ? line.paths : []) least = Math.min(least, this.#away(point, path));
-		for (let index = wiring.jumpers.length - 1; index >= 0; index--) {
-			const { jumper } = wiring.jumpers[index];
-			const away = this.#away(point, wiring.ways.get(jumper.id));
+		for (let index = jumpers.length - 1; index >= 0; index--) {
+			const jumper = jumpers[index];
+			const away = this.#away(point, ways.get(jumper.id));
 			if (away <= this.#jumper / 2 / this.grid) return nearest && (nearest.jumper === jumper || nearest.away <= away) ? nearest : { jumper: jumper, end: null };
 			if (away >= least) continue;
 			least = away;

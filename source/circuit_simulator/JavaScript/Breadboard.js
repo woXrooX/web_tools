@@ -20,8 +20,8 @@
 	worked out from the netlist each time and never stored, so the views cannot disagree. A name joins in the schematic,
 	and so do ground symbols; on the breadboard only metal does, so two strips with a ground flag each still need a wire.
 	A part without a place lies in the tray, in rows under the boards that are worked out too (Tray.js). There the pins of one net are joined by a lane between the rows, and the lane with each piece of
-	the net on the boards that is nearest to it: missing has these lines too. lines is how all of them are drawn, so that none lies on another net's: the tray's in lanes, those from strip to strip on
-	ways between the holes (Ways.js).
+	the net on the boards that is nearest to it: missing has these lines too. lines is how all of them are drawn, so that none lies on another net's or on a jumper: in the tray in lanes, and over the
+	boards on ways between the holes (Ways.js).
 
 	Mistakes (mistakes, roadmap step 5.3): a lead in no hole, two leads in one hole, a part whose leads one strip joins, the
 	two halves of a split rail used as if they were one, leads that do not reach. Each is reported, and what it does to the circuit is simulated as it is.
@@ -429,7 +429,7 @@ class Breadboard {
 		ground: { node, at }, the one point of the breadboard that is held at 0 V, or null: the first ground flag, or else the first lead that a ground symbol of the schematic is on;
 		missing, drawn_missing: the dashed lines of the breadboard and of the schematic, [{ net, a, b, from, to }], a and b nodes of the
 		breadboard or points of the schematic;
-		lines: how the breadboard's are drawn, [{ net, name, paths, dots, rooms }] as Tray.lay has them; ways: the way of each jumper, Map(id -> [[x, y]]) as Ways.jumpers has it; both worked out when they are first asked for;
+		lines: how the breadboard's are drawn, [{ net, name, paths, dots, rooms }] as Tray.lines has them; ways: the way of each jumper, Map(id -> [[x, y]]) as Ways.jumpers has it; both worked out when they are first asked for;
 		tray: the tray, or null when no part waits
 		}. The breadboard's nodes: "pin:R1:0", a part's terminal; "strip:BB1:u12"; "end:J1:0", a jumper's end in no hole.
 		before: while something is dragged, the wiring there was, or null: what waits and what is laid stays where it lay, and a line or a jumper to what is dragged goes straight to it.
@@ -1172,11 +1172,13 @@ class Breadboard {
 			if (!free.has(node)) free.set(node, free_of(node.slice(6)));
 			return free.get(node).length ? free.get(node) : [at];
 		};
-		// A line from the tray to a piece on the boards ends where that is lowest. begins: for each of those places, the point of the piece on its strip.
+		// A line from the tray to a piece on the boards goes to the strip where that is lowest. begins: for each of its lowest places, the point of the piece on its strip.
 		const ends = new Map();
 		const begins = new Map();
 		const pulled = [];
-		for (const line of this.#dashed(points, (point) => net(point.node), (point) => piece(point.node), { nets: tray_nets, top: Tray.top(area) })) {
+		// While something is dragged, the tray is where it was.
+		const top = before && before.tray ? before.tray.box.top : Tray.top(area);
+		for (const line of this.#dashed(points, (point) => net(point.node), (point) => piece(point.node), { nets: tray_nets, top: top })) {
 			if (!line.piece) {
 				missing.push(line);
 				continue;
@@ -1194,7 +1196,7 @@ class Breadboard {
 			else ends.set(line.net, [lowest]);
 		}
 		const on_boards = missing.slice();
-		const given = { document: document, area: area, ends: ends, names: names, net: (part, terminal) => {
+		const given = { document: document, area: area, ends: ends, net: (part, terminal) => {
 			const name = net(pin(part, terminal));
 			return counts.get(name) > 1 ? name : null;
 		} };
@@ -1208,7 +1210,7 @@ class Breadboard {
 				missing.push({ net: join.net, a: pin(last.part, last.terminal), b: pin(part, terminal), from: last.at, to: at });
 			}
 			const [{ part, terminal, at }] = join.pins;
-			for (const end of join.ends) missing.push({ net: join.net, a: nodes.get(begins.get(end)), b: pin(part, terminal), from: begins.get(end), to: at });
+			for (const end of join.ends) missing.push({ net: join.net, a: nodes.get(begins.get(end.at)), b: pin(part, terminal), from: begins.get(end.at), to: at });
 		}
 		for (const { net: name, at } of pulled) {
 			let nearest = null;
@@ -1221,27 +1223,31 @@ class Breadboard {
 			on_boards.push(line);
 		}
 		return { missing: missing, tray: tray, lay: () => {
-			const taken = [];
-			for (const [id, path] of ways_of())
-				if (!moved.has(id)) taken.push({ net: "jumper:" + id, path: path, ends: true });
-			for (const { net: name, paths } of tray ? tray.lines : [])
-				for (const path of paths) taken.push({ net: name, path: path, ends: false });
+			const jumpers = new Map();
+			for (const [id, way] of ways_of())
+				if (!moved.has(id)) jumpers.set(id, way);
+			// A strip's name stays as the circuit changes; where a line ends that ends in none is a part of what it is.
+			const name_of = (at) => nodes.get(at).startsWith("strip:") ? nodes.get(at) : nodes.get(at) + ' ' + Circuit.key(at[0], at[1]);
 			const straight = [];
 			const across = [];
-			for (const { net: name, a, b, from, to } of on_boards) {
-				if (dragged.has(from) || dragged.has(to)) {
-					straight.push({ net: name, path: [from, to] });
-					continue;
-				}
-				// A strip's name stays as the circuit changes; where a line ends that ends in none is a part of what it is.
-				const key = [];
-				for (const [node, at] of [[a, from], [b, to]]) key.push(node.startsWith("strip:") ? node : node + ' ' + Circuit.key(at[0], at[1]));
-				across.push({ key: key.sort().join(' '), net: name, starts: places_of(from), ends: places_of(to) });
+			for (const { net: name, from, to } of on_boards) {
+				if (dragged.has(from) || dragged.has(to)) straight.push({ net: name, path: [from, to] });
+				else across.push({ key: [name_of(from), name_of(to)].sort().join(' '), net: name, starts: places_of(from), ends: places_of(to) });
 			}
-			const lines = tray ? tray.lines.slice() : [];
+			// The lines from the tray, each from where it leaves that. A strip has one at most.
+			const up = [];
+			for (const { net: name, ends: own } of tray ? tray.joins : [])
+				for (const end of own) up.push({ key: "tray " + name_of(begins.get(end.at)), net: name, starts: [[end.x, tray.box.top]], ends: places_of(begins.get(end.at)), end: end });
+			const ways = Ways.lay(document, across.concat(up), jumpers, still, tray ? tray.box.top : Infinity);
+			const over = new Map();
+			for (const { key, end } of up) over.set(end, ways.get(key));
+			const lines = tray ? Tray.lines(tray, names, over) : [];
 			const add = (name, path, dots) => lines.push({ net: name, name: names.get(name) || null, paths: [path], dots: dots, rooms: [] });
 			for (const { net: name, path } of straight) add(name, path, []);
-			for (const [index, path] of Ways.lay(document, across, taken, still).entries()) add(across[index].net, path, [path[0], path[path.length - 1]]);
+			for (const { key, net: name, starts, ends: own } of across) {
+				const path = ways.get(key) || [starts[0], own[0]];
+				add(name, path, [path[0], path[path.length - 1]]);
+			}
 			return lines;
 		} };
 	}

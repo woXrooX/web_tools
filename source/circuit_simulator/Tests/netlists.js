@@ -1005,6 +1005,25 @@ function tests(lookup) {
 				told("eeprom", "of 2048 words, is only read");
 				told("tolerances", "what it is repeated for is left out");
 				told("stepper", "P1 · M1 angle asked for is left out");
+				// Too hot for ngspice: the circuit, a part, and only where a sweep of the temperature gets to. A potential of 0.6 V at 27 °C, a MOSFET's PHI, falls to 10 mV at 273.6 °C, and 0.7 V, those of the LM7805's transistors, at 355.8 °C.
+				const heated = (id, change) => {
+					const document = circuit.example(id);
+					change(document);
+					for (const note of netlist.write(document, {}).notes)
+						if (note.startsWith("SPICE's formula")) return note;
+					return "none";
+				};
+				const at = (celsius) => (document) => document.settings.temperature = celsius;
+				const hot = (names) => "SPICE's formula takes a potential in the model of a part this hot below 10 mV: " + names + `. Here it stays at that. In ngspice it goes on, and once it is below 0 V a run in time can stop with "Timestep too small".`;
+				checks.push(same("CMOS at 273 °C", heated("cmos", at(273)), "none"), same("At 274 °C", heated("cmos", at(274)), hot("Q1, Q2, Q3 and 3 more")));
+				const alone = heated("cmos", (document) => {
+					for (const part of document.parts)
+						if (part.id === "Q5") Object.assign(part.values, { temperature: "own", own_temperature: 300 });
+				});
+				checks.push(same("Its Q5 alone at 300 °C", alone, hot("Q5")));
+				checks.push(same("The LM7805 at 355 °C", heated("regulator", at(355)), "none"), same("At 356 °C", heated("regulator", at(356)), hot("U1 and U2")));
+				const warmed = (to) => (document) => document.sweep = { inner: { value: "temperature", from: 27, to: to, points: 11, scale: "linear" }, outer: null };
+				checks.push(same("CMOS, the temperature from 27 °C to 127 °C", heated("cmos", warmed(127)), "none"), same("To 327 °C", heated("cmos", warmed(327)), hot("Q1, Q2, Q3 and 3 more")));
 				// What .dc has no way to step, and what it has no way to step like that.
 				told("sweep", "ngspice", (document) => {
 					document.sweep.inner.scale = "decade";

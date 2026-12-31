@@ -521,6 +521,10 @@ function tests(lookup) {
 				checks.push(same("Numbers that are none, at supplies from 3.5 V to 6 V", none, 0));
 				checks.push(near("The lowest supply of a BS170 and a BS250", timing.lowest("BS170", "BS250"), 3.559, 1e-3, "volt"));
 				checks.push(near("Of a 2N7000 and a BS250", timing.lowest("2N7000", "BS250"), 3.559, 1e-3, "volt"));
+				// The hotter it is, the more a transistor that is off lets through: an inverter of the two has a switching point at 327 °C and none at 352 °C, the next temperature that is measured. In between it has none either.
+				const hot = [];
+				for (const celsius of [327, 328, 340, 351, 352]) hot.push(celsius + " °C " + (timing.card("BS170", "BS250", 5, 273.15 + celsius) === null ? "none" : "some"));
+				checks.push(same("BS170 and BS250 at 5 V when hot: numbers", hot.join(", "), "327 °C some, 328 °C none, 340 °C none, 351 °C none, 352 °C none"));
 				return checks;
 			}
 		},

@@ -1227,20 +1227,20 @@ class Models {
 				R16 24 25 1E3
 				R19 DISCH GND 500E9
 				R20 29 32 1E6
-				D1 GND 11 DMOD
-				D2 12 11 DMOD
-				D3 12 14 DMOD
-				D4 GND 14 DMOD
-				D5 18 17 DMOD
-				D6 GND 17 DMOD
-				D7 18 19 DMOD
-				D8 GND 19 DMOD
-				D9 21 14 DMOD
-				D10 21 25 DMOD
-				D11 GND 23 DMOD
-				D12 18 23 DMOD
-				D13 26 25 DMOD
-				D14 GND 25 DMOD1
+				D1 GND 11 DMOD TEMP=27
+				D2 12 11 DMOD TEMP=27
+				D3 12 14 DMOD TEMP=27
+				D4 GND 14 DMOD TEMP=27
+				D5 18 17 DMOD TEMP=27
+				D6 GND 17 DMOD TEMP=27
+				D7 18 19 DMOD TEMP=27
+				D8 GND 19 DMOD TEMP=27
+				D9 21 14 DMOD TEMP=27
+				D10 21 25 DMOD TEMP=27
+				D11 GND 23 DMOD TEMP=27
+				D12 18 23 DMOD TEMP=27
+				D13 26 25 DMOD TEMP=27
+				D14 GND 25 DMOD1 TEMP=27
 				E1 10 15 THRES CONT 1000
 				E2 13 15 TRIG 9 1000
 				E3 16 GND 15 12 1000
@@ -1267,6 +1267,7 @@ class Models {
 				"Its output was two current sources between two fixed voltages. They gave current without a supply too, 1.4 A into a wire from its low output to its own ground, and lost 0.02 V under a load that takes 1.3 V from a real one. Here it is two transistors, of which only one conducts at a time, fitted to the voltages that its datasheet gives, from 2 V to 15 V and up to 100 mA: they are within 0.1 V of them.",
 				"Its comparators and its latch took their current from the supply pin, more or less of it by their state, and where a supply gave way, that held them half-way at a slow edge. Here no pin feeds them. The supply current is its datasheet's, 0.18 mA at 5 V and 0.23 mA at 15 V; while its output is high, 100 kΩ take 0.05 mA more at 5 V.",
 				"A run starts with its output low and its discharge transistor on, as before power, where a plain operating point would leave an oscillator balanced and still.",
+				"The diodes that its logic is made of leaked as much at 282 °C as its 150 kΩ gave them, and it stood still. Here they stay at 27 °C, whatever the temperature is. The transistors of its output and its discharge pin follow it.",
 				"Its discharge transistor is 5 Ω at any current, less than a real one: the brief peak as it empties a capacitor reads too high, so the tool does not hold that pin to its 150 mA.",
 				"Not modeled: the chip's own supply current as it switches, by its datasheet as much as 115 pF more at its output would take at 5 V, its own noise (the noise analysis has only that of the resistors and transistors in its model), spread from part to part, and damage."
 			],

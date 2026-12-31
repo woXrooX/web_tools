@@ -298,7 +298,7 @@ function tests(lookup) {
 					for (const zoom of [Math.min(1372 / (box.right - box.left), 772 / (box.bottom - box.top)) / bench.grid, 0.25, 1])
 						bench.elsewhere({ context: new Canvas(null), view: { x: 0, y: 0, zoom: zoom }, width: 1440, height: 900, ratio: 1 }, null, () => {
 							const pixel = bench.grid * zoom;
-							const found_at = ([x, y], reach, hole = null) => bench.jumper_at(wiring, { x: x * bench.grid, y: y * bench.grid }, reach, hole);
+							const found_at = ([x, y], reach, hole = null) => bench.jumper_at(document, wiring, { x: x * bench.grid, y: y * bench.grid }, reach, hole);
 							for (const [pointer, end_reach, reach] of pointers) {
 								for (const [index, [name, way]] of ways.entries()) {
 									for (let at = 1; at < way.length; at++) {
@@ -351,7 +351,12 @@ function tests(lookup) {
 				blocks.bind(document.blocks);
 				const wiring = lookup("Breadboard").wiring(document, circuit.connections(document));
 				let [lines, beside, taken] = [0, 0, 0];
+				// What a drag of its end would change after an undo that has changed nothing for the simulation: the document is another then, and the wiring the one that there was.
+				const undone = JSON.parse(JSON.stringify(document));
+				const [moved] = undone.jumpers;
+				let own = false;
 				bench.elsewhere({ context: new Canvas(null), view: { x: 0, y: 0, zoom: 0.3 }, width: 1440, height: 900, ratio: 1 }, null, () => {
+					own = bench.jumper_at(undone, wiring, { x: moved.from[0] * bench.grid, y: moved.from[1] * bench.grid }, 4).jumper === moved;
 					for (const line of wiring.lines)
 						for (const path of line.paths)
 							for (let at = 1; at < path.length; at++) {
@@ -365,13 +370,13 @@ function tests(lookup) {
 								// An end within reach is taken before a line, as before.
 								if (!found || least <= half) continue;
 								lines++;
-								const alone = bench.jumper_at(wiring, point, 16, place);
+								const alone = bench.jumper_at(document, wiring, point, 16, place);
 								if (alone && alone.end === null) beside++;
-								const there = bench.jumper_at(wiring, point, 16, place, found);
+								const there = bench.jumper_at(document, wiring, point, 16, place, found);
 								if (there && there.end === null) taken++;
 							}
 				});
-				checks.push(check("Middles of dashed lines pressed, and those with a jumper within reach", lines > 100 && beside > 3, lines + ", " + beside, "> 100, > 3"), same("Of these, on the jumper", taken, 0));
+				checks.push(check("Middles of dashed lines pressed, and those with a jumper within reach", lines > 100 && beside > 3, lines + ", " + beside, "> 100, > 3"), same("Of these, on the jumper", taken, 0), same("After an undone note, the jumper of the document as it is then", own, true));
 				blocks.bind([]);
 				return checks;
 			}

@@ -424,6 +424,12 @@ class Editor {
 		this.#held_step = this.#undo[this.#undo.length - 1];
 	}
 
+	// Whether the circuit is as it was at the last snapshot.
+	static unchanged() {
+		const last = this.#undo[this.#undo.length - 1];
+		return Boolean(last) && last.text === this.#snapshot().text;
+	}
+
 	// Drops the last snapshot: what it was taken for has changed nothing.
 	static forget() {
 		this.#undo.pop();

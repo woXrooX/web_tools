@@ -30,6 +30,7 @@ function tests(lookup) {
 	const blocks = lookup("Blocks");
 	const gates = lookup("Gates");
 	const topology = lookup("Topology");
+	const units = lookup("Units");
 	const engine_class = lookup("Engine");
 	const analyses = lookup("Analyses");
 	const curves = lookup("Curves");
@@ -735,6 +736,51 @@ function tests(lookup) {
 
 				const loose = { node_count: 3, elements: [{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: 1 } }, { id: "C1", kind: "capacitor", nodes: [1, 2], capacitance: 1e-12 }] };
 				checks.push(says("A node on a capacitor alone, with GMIN at 1 fS", new engine_class(loose, { gmin: chip_parts.gmin }).operating_point().message, "not defined by anything connected to it. GMIN is lower here than SPICE's 1 pS"));
+				return checks;
+			}
+		},
+		{
+			id: "chip_hot",
+			group: "Chip transistors",
+			title: "Where the heat ends a model",
+			about: "BSIM4 lets the top speed of a transistor's carriers fall as it gets warmer, for about half of all sizes to 0 below the 400 °C that a circuit can have here. From there on it has no equations, and ngspice refuses the transistor. An NMOS of 5 µm by 5 µm is there at 203.2 °C: its current up to 203 °C is ngspice's, and at 204 °C the tool names it and both temperatures. Of several the first to end is named. A sweep keeps what it has up to there, of the temperature and, at 210 °C, of the length, and a transistor that gets such a length while it runs stops the run.",
+			source: `ngspice-47 with the netlist that the tool writes: .op at the three temperatures; at 204 °C it says "Fatal: Vsat at current temperature = -356.259 is not positive."`,
+			run: () => {
+				const checks = [];
+				const ends = (name, last, now) => name + "'s model ends at " + units.format(last, "celsius") + ", and it is at " + units.format(now, "celsius") + ": the top speed of its carriers there, VSAT - AT (T / TNOM - 1) in BSIM4, is 0 or less.";
+				const square = (celsius, length = 5e-6) => {
+					const document = held("nmos_sky130", { width: 5e-6, length: length }, [1.8, 1.8, 0, 0]);
+					document.settings.temperature = celsius;
+					document.probes.push({ id: "P1", kind: "current", part: "M1", terminal: 2 });
+					return document;
+				};
+				const made = (document) => new engine_class(structuredClone(circuit.compile(document).netlist), document.settings.options);
+				for (const [celsius, theirs] of [[27, 1.58877117219e-4], [150, 1.03008150835e-4], [203, 2.5997580885e-6]]) checks.push(near("5 µm by 5 µm, fully on, at " + celsius + " °C", solved(square(celsius)).engine.measure("V2").current / -theirs, 1, 1e-6, "none"));
+				checks.push(same("At 204 °C", made(square(204)).operating_point().message, ends("M1", 203.2, 204)));
+				const both = joined([["nmos_sky130", { width: 5e-6, length: 3.4e-6 }, ['g', 'd', "ground", "ground"]], ["nmos_sky130", { width: 5e-6, length: 5e-6 }, ['g', 'd', "ground", "ground"]], source(1.8, 'g'), source(1.8, 'd')]);
+				both.settings.temperature = 210;
+				checks.push(same("One of 3.4 µm and one of 5 µm at 210 °C", made(both).operating_point().message, ends("M2", 203.2, 210)));
+				const { document: amplifier } = example("chip_offset");
+				amplifier.settings.temperature = 378;
+				checks.push(same("The example chip_offset at 378 °C", made(amplifier).operating_point().ok, true));
+				amplifier.settings.temperature = 379;
+				checks.push(same("At 379 °C, where M3 and M4 have ended", made(amplifier).operating_point().message, ends("M3", 378.2, 379)));
+
+				const sweep = (document, inner) => {
+					const { problem, curve } = work.finish(lookup, analyses.work(document, circuit.compile(document), { analysis: "dc", inner: Object.assign({ scale: "linear" }, inner), outer: null })).steps[0];
+					let whole = 0;
+					while (Number.isFinite(curve.ys[0][whole])) whole++;
+					return problem + " Before it: " + whole;
+				};
+				checks.push(same("Swept from 27 °C to 400 °C in steps of 1 °C", sweep(square(27), { value: "temperature", from: 27, to: 400, points: 374 }), ends("M1", 203.2, 204) + " Before it: 177"));
+				checks.push(same("Its length at 210 °C from 0.2 µm to 5 µm in steps of 0.2 µm", sweep(square(210, 1e-6), { part: "M1", value: "length", from: 0.2e-6, to: 5e-6, points: 25 }), ends("M1", 208.6, 210) + " Before it: 16"));
+
+				const engine = made(square(210, 0.15e-6));
+				checks.push(same("0.15 µm long at 210 °C", engine.operating_point().ok, true));
+				engine.start_transient(1e-9);
+				checks.push(same("It runs", engine.advance(1e-8).ok, true));
+				engine.set_values([{ id: "M1", values: { l: 5e-6 } }]);
+				checks.push(same("5 µm long from then on", engine.advance(2e-8).message, ends("M1", 203.2, 210)));
 				return checks;
 			}
 		},

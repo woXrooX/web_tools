@@ -519,9 +519,9 @@ class Builder {
 		}
 		const probe = probes ? Bench.probe_at(document, this.#compiled(), wiring, world) : null;
 		if (probe) return { kind: "probe", probe: probe };
-		const end = Bench.jumper_at(wiring, world, near);
+		const end = Bench.jumper_at(document, wiring, world, near);
 		if (end && end.end !== null) return { kind: "end", jumper: end.jumper, end: end.end };
-		const wire = Bench.jumper_at(wiring, world, 0);
+		const wire = Bench.jumper_at(document, wiring, world, 0);
 		if (wire) return { kind: "jumper", jumper: wire.jumper };
 		const knob = Bench.knob_at(document, spots, world);
 		if (knob) return { kind: "knob", part: knob.part, angle: knob.angle };
@@ -536,7 +536,7 @@ class Builder {
 		const hole = Bench.hole_at(document, world);
 		const middle = hole ? [hole.x, hole.y] : null;
 		const line = Bench.line_at(wiring, world, 2 * margin, middle);
-		const beside = Bench.jumper_at(wiring, world, 2 * margin, middle, line);
+		const beside = Bench.jumper_at(document, wiring, world, 2 * margin, middle, line);
 		if (beside) return { kind: "jumper", jumper: beside.jumper };
 		const by = Bench.part_at(document, spots, world, margin);
 		if (by) return { kind: "body", part: by.part };
@@ -777,15 +777,10 @@ class Builder {
 		}
 		if (action.kind === "move") {
 			this.preview = {};
-			if (action.shift[0] === 0 && action.shift[1] === 0) {
-				// Back where it began: the circuit is as it was.
-				Placing.restore(action.plan);
-				Editor.forget();
-				App.changed("unchanged");
-				return;
-			}
-			Placing.finish(document, action.plan);
-			App.changed("edit");
+			// Back where it began, what came from the tray waits there again, a box too.
+			if (action.shift[0] === 0 && action.shift[1] === 0) Placing.restore(action.plan);
+			else Placing.finish(document, action.plan);
+			this.#end_drag();
 			return;
 		}
 		if (action.kind !== "marquee") return;
@@ -823,12 +818,8 @@ class Builder {
 		if (action.moved && action.kind !== "press") {
 			this.preview = {};
 			if (action.kind === "knob") return;
-			if (!action.changed) {
-				Editor.revert();
-				return;
-			}
 			if (part) Placing.finish(App.document, { parts: [{ part: part }] });
-			App.changed("edit");
+			this.#end_drag();
 			return;
 		}
 		// A tap on a lead selects its part, so it is one on the part, and a second one goes into an instance of a block.
@@ -843,6 +834,15 @@ class Builder {
 			if (Parts.toggles(part)) Editor.flip(part);
 		}
 		Editor.select([action.item]);
+	}
+
+	// What a drag has done to the circuit, once all of it is where it stays. Where that is nothing, as with a part that waited and is let go beside the boards, there is nothing to undo.
+	static #end_drag() {
+		if (Editor.unchanged()) {
+			Editor.forget();
+			App.changed("unchanged");
+		}
+		else App.changed("edit");
 	}
 
 	static #cancel() {
@@ -927,7 +927,7 @@ class Builder {
 
 	// A press on the tip of a part's lead. Its part as it was is kept, since each step of the drag starts from there.
 	static #take_lead(action, part, lead) {
-		Object.assign(action, { kind: "lead", part: part, lead: lead, item: part.id, place: part.place ? JSON.stringify(part.place) : null, spot: App.wiring().spots.get(part.id), to: null, changed: false });
+		Object.assign(action, { kind: "lead", part: part, lead: lead, item: part.id, place: part.place ? JSON.stringify(part.place) : null, spot: App.wiring().spots.get(part.id), to: null });
 	}
 
 	static #update_lead(action, aim) {
@@ -942,7 +942,6 @@ class Builder {
 		if (action.place) part.place = JSON.parse(action.place);
 		else delete part.place;
 		Placing.set_lead(App.document, part, lead, to, spot);
-		action.changed = JSON.stringify(part.place) !== action.place;
 		App.changed("preview");
 		this.preview.targets = [this.#target(to, part.id, true)];
 	}
@@ -952,7 +951,6 @@ class Builder {
 		if (!action.to) {
 			Editor.select([jumper.id]);
 			Editor.remember();
-			action.was = JSON.stringify([jumper.from, jumper.to]);
 		}
 		const to = this.#snap(aim, action.to);
 		action.to = to;
@@ -962,7 +960,6 @@ class Builder {
 		if (to.at[0] === other[0] && to.at[1] === other[1]) return;
 		if (end === 0) jumper.from = to.at.slice();
 		else jumper.to = to.at.slice();
-		action.changed = JSON.stringify([jumper.from, jumper.to]) !== action.was;
 		App.changed("preview");
 	}
 
@@ -1299,7 +1296,7 @@ class Builder {
 		const world = { x: at[0] * Bench.grid, y: at[1] * Bench.grid };
 		const over = Bench.part_at(document, wiring.spots, world, 0);
 		if (over) return over.part.id;
-		const across = Bench.jumper_at(wiring, world, 0);
+		const across = Bench.jumper_at(document, wiring, world, 0);
 		if (across) return across.jumper.id;
 		const hole = Breadboard.hole_at(document, at[0], at[1]);
 		if (hole) return hole.strip;

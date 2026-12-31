@@ -312,6 +312,8 @@ class HalfBridge {
 	/*
 		The current through a way at the voltage over it, and its slope: with w = (I + I_S) R / (n V_T), the header's equation is
 		w + ln w = ln(I_S R / (n V_T)) + (V + I_S R) / (n V_T), solved for w by Newton's method.
+		That gives I as the difference (I + I_S) - I_S, which for a current near 0 has few digits left: it is a few picoamperes off where the I_S of a hot chip is thousands of amperes, too much for the solution to converge. There one more step of
+		the method, on the header's equation as it stands, gives it all of them.
 	*/
 	static #through({ emission, saturation, resistance }, voltage) {
 		const sum = Math.log(saturation * resistance / emission) + (voltage + saturation * resistance) / emission;
@@ -324,7 +326,10 @@ class HalfBridge {
 			if (moved <= 1e-15 * part) break;
 		}
 		const total = part * emission / resistance;
-		return { current: total - saturation, conductance: total > 0 ? 1 / (resistance + emission / total) : 0 };
+		const conductance = total > 0 ? 1 / (resistance + emission / total) : 0;
+		let current = total - saturation;
+		if (Math.abs(current) < 1e-3 * saturation) current -= conductance * (emission * Math.log1p(current / saturation) + resistance * current - voltage);
+		return { current: current, conductance: conductance };
 	}
 
 	// A way's current at a voltage, by its tangent.

@@ -119,7 +119,8 @@ class SwitchTiming {
 		};
 		const cold = across(kelvin.step);
 		if (!kelvin.part || !cold) return cold;
-		return this.#mix(cold, across(kelvin.step + 1), kelvin.part);
+		const hot = across(kelvin.step + 1);
+		return hot && this.#mix(cold, hot, kelvin.part);
 	}
 
 	// The lowest supply that SwitchTables.js has a pair's numbers for, in volts: about where an inverter of the two begins to switch.

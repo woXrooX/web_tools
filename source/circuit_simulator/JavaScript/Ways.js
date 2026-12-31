@@ -1,6 +1,6 @@
 /*
 	circuit_simulator: the ways between the holes of breadboards, without the DOM: those of the jumpers, and those of the dashed lines for what is missing. Breadboard.js works out what is joined and asks for them, Bench.js draws them.
-	The lines of the tray: Tray.js.
+	The lines under the boards, between the parts that wait: Tray.js. One from there to a hole is laid here from the top of the tray on, as only one search that knows of all that lies on the boards keeps two of them apart.
 
 	Straight from hole to hole they lie on each other, as the pins of all chips stand in two rows, and run through other holes and pins. So a way goes level and upright between the holes, and only at its two ends into one. No two ways lie on each
 	other, they only cross, at a right angle. Where the lanes between the holes are taken one goes over free holes, and only where those leave none either along another.
@@ -12,7 +12,7 @@
 	The jumpers come first. Their ways follow from where the boards, the parts and the jumpers are and from nothing else, so nothing of them is stored and they are the same after a reload. They are laid in the document's order: one more moves none
 	that is there, unless it needs a hole that one goes over. They go around the chips, so that one can read what those are.
 
-	A dashed line begins and ends in a free hole of a strip, as a jumper would, whichever is best. The short ones are laid first, as they have the fewest ways. One that was there the last time keeps its way as long as that is free, so that the
+	A dashed line ends in a free hole of a strip, as a jumper would, whichever is best. The short ones are laid first, as they have the fewest ways. One that was there the last time keeps its way as long as that is free, so that the
 	others stay where they are when a jumper takes the place of one.
 */
 class Ways {
@@ -59,48 +59,47 @@ class Ways {
 	}
 
 	/*
-		The way of each of some dashed lines, [[x, y]] in holes with its corners, in their order. lines: [{ key, net, starts, ends }]: key, what stays the same as long as the line is there; starts and ends, the places [x, y] where it can begin and
-		end, the first of them for a straight one. taken: [{ net, path, ends }], what lies there already; ends, whether nothing else can go into the holes at its two ends. spots: Breadboard.spots of the document. What is dragged is in neither, as no
-		line makes way for it.
+		The way of each of some dashed lines, Map(key -> [[x, y]]) in holes with its corners; one that has none is not in it, as on boards that lie too far apart. lines: [{ key, net, starts, ends }]: key, what stays the same as long as the line is
+		there; starts and ends, the places [x, y] where it can begin and end. jumpers: the ways of those, as above. spots: Breadboard.spots of the document. What is dragged is in neither, as no line makes way for it. floor: the height that no way goes
+		under, where the tray begins, or Infinity.
 	*/
-	static lay(document, lines, taken, spots) {
+	static lay(document, lines, jumpers, spots, floor) {
 		const places = [];
 		for (const { starts, ends } of lines) places.push(starts[0], ends[0]);
-		const plane = lines.length ? this.#plane(document, places, this.#bodies(document, spots), this.#line) : null;
-		for (const { net, path, ends } of plane ? taken : []) {
-			this.#take(plane, net, path);
-			if (!ends) continue;
+		const plane = lines.length ? this.#plane(document, places, this.#bodies(document, spots), this.#line, floor) : null;
+		for (const [id, path] of plane ? jumpers : []) {
+			this.#take(plane, "jumper:" + id, path);
 			this.#shut(plane, path[0]);
 			this.#shut(plane, path[path.length - 1]);
 		}
-		const ways = [];
+		// Where a line can only begin at one place, no other goes through that.
+		for (const { starts } of plane ? lines : [])
+			if (starts.length === 1) this.#shut(plane, starts[0]);
+		const ways = new Map();
 		const waiting = [];
-		const now = new Map();
-		const take = (index, way) => {
-			ways[index] = way;
-			this.#take(plane, lines[index].net, way);
+		const take = ({ key, net }, way) => {
+			this.#take(plane, net, way);
 			this.#shut(plane, way[0]);
 			this.#shut(plane, way[way.length - 1]);
-			now.set(lines[index].key, way);
+			ways.set(key, way);
 		};
-		for (const [index, { key, net, starts, ends }] of lines.entries()) {
-			ways.push([starts[0], ends[0]]);
-			if (!plane) continue;
+		for (const line of plane ? lines : []) {
+			const { key, net, starts, ends } = line;
 			const last = this.#last.get(key);
-			if (last && this.#is_free(plane, net, last, starts, ends)) take(index, last);
-			else waiting.push({ index: index, length: Math.abs(starts[0][0] - ends[0][0]) + Math.abs(starts[0][1] - ends[0][1]) });
+			if (last && this.#is_free(plane, net, last, starts, ends)) take(line, last);
+			else waiting.push({ line: line, length: Math.abs(starts[0][0] - ends[0][0]) + Math.abs(starts[0][1] - ends[0][1]) });
 		}
 		waiting.sort((a, b) => a.length - b.length);
-		for (const { index } of waiting) {
-			const { net, starts, ends } = lines[index];
+		for (const { line } of waiting) {
+			const { net, starts, ends } = line;
 			const way = this.#way(plane, this.#number(plane, net), starts, ends);
 			if (!way) continue;
 			// A lead's end in no hole can be beside the lattice.
 			if (!this.#includes(starts, way[0])) way.unshift(starts[0]);
 			if (!this.#includes(ends, way[way.length - 1])) way.push(ends[0]);
-			take(index, way);
+			take(line, way);
 		}
-		this.#last = now;
+		this.#last = ways;
 		return ways;
 	}
 
@@ -122,9 +121,9 @@ class Ways {
 	/*
 		The lattice: { costs, left, top, width, height }, the last four in half holes, and for each of its points: level, upright, the number of the net whose way goes through it so, or 0; shut, whether no way goes through it, as a lead's end; over, what
 		a step to it costs more. nets: Map(net -> its number). For #way: cost and from, of each point as it is reached level (twice its number) and upright (one more), in the search whose number is in search; goal, the search that it is an end for;
-		across and down, how far each column and row is from the ends. null when it would have too many points. ends: where the ways can end.
+		across and down, how far each column and row is from the ends. null when it would have too many points. ends: where the ways can end. floor: the height that none goes under.
 	*/
-	static #plane(document, ends, bodies, costs) {
+	static #plane(document, ends, bodies, costs, floor = Infinity) {
 		const box = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
 		const take = ({ left, top, right, bottom }) => {
 			box.left = Math.min(box.left, left);
@@ -138,7 +137,7 @@ class Ways {
 		const left = 2 * (Math.floor(box.left) - costs.around);
 		const top = 2 * (Math.floor(box.top) - costs.around);
 		const width = 2 * (Math.ceil(box.right) + costs.around) - left + 1;
-		const height = 2 * (Math.ceil(box.bottom) + costs.around) - top + 1;
+		const height = Math.min(2 * (Math.ceil(box.bottom) + costs.around), 2 * floor + 1) - top + 1;
 		const size = width * height;
 		if (size > this.#most) return null;
 		const plane = {

@@ -1488,7 +1488,8 @@ class Timing {
 	them (diotemp.c, TLEV 0 and TLEVC 0, area and multiplier 1): the saturation current through EG and XTI, the junction
 	potential and capacitance through silicon's energy gap, the critical voltage, and the breakdown voltage through
 	TCV, matched again to IBV. TT, RS and M keep their values: their temperature coefficients (TTT1, TTT2, TRS1, TRS2,
-	TM1, TM2) are zero, as no card here sets them. At TNOM every scaled value is the model's own.
+	TM1, TM2) are zero, as no card here sets them. At TNOM every scaled value is the model's own. SPICE's junction
+	potential goes through 0 on a diode that is hot enough, and the one here ends above that (least_potential).
 	DC sweeps (roadmap step 3.3): from the third point of a curve on, the first iteration of a point starts the
 	junction where its last two points point (sweep_accept, the engine's predicting), as ngspice's MODEINITPRED does.
 */
@@ -1506,15 +1507,27 @@ class Diode {
 	/*
 		SPICE's energy gap of silicon against temperature, in eV (L. W. Nagel, SPICE2; ngspice-47 diotemp.c, TLEV 0):
 		E_g(T) = 1.16 - 7.02e-4 T^2 / (T + 1108), with T in kelvin, and its value at REFTEMP (300.15 K) as ngspice
-		writes it, 1.1150877.
+		writes it, 1.1150877. bjttemp.c and mos1temp.c write the same numbers.
 	*/
 	static #gap = { zero: 1.16, alpha: 7.02e-4, beta: 1108, reference: 1.1150877 };
+
+	/*
+		The least that a potential falls to as it gets hot, in volts (potential). SPICE's formula goes through 0, for 0.6 V at 27 °C at 277.6 °C, and the equations have roots and powers of it: below 0 those are no numbers, and the circuit has no
+		solution. Berkeley's BSIM3 and BSIM4 end it at 0.01 V (b3temp.c, b4v5temp.c: "clamped to 0.01"; Bsim4Model.js), and here the older models do too.
+	*/
+	static least_potential = 0.01;
 
 	// How the junction capacitance's grading term follows temperature, per kelvin (diotemp.c, TLEVC 0: 400e-6).
 	static #capacitance_slope = 400e-6;
 
 	// A series resistance below this, in ohms, has its current as an unknown of its own, v = RS i. As a conductance, 1 MS for the 1 µΩ of a vendor's model, it would round what adds up at its nodes to a nanoampere, and a smaller current than that would never settle.
 	static #least_series = 1e-3;
+
+	/*
+		Up to this voltage, in parts of V_T, limiting lets a junction go where it wants to: it carries no more than 30 times its saturation current there. SPICE holds it back from its critical voltage on, which falls the more it leaks, for
+		a hot one below 0. The step V_T ln(V / V_T) is no number there, and up to 3.375 V_T the two steps of limit can lead round in circles.
+	*/
+	static #least_held = 3.4;
 
 	// Of a device that no point of a DC sweep was accepted for.
 	static #none = [];
@@ -1525,17 +1538,34 @@ class Diode {
 
 	/////////// APIs
 
+	// Silicon's energy gap at a temperature in kelvin, in eV (#gap).
+	static energy_gap(kelvin) {
+		const { zero, alpha, beta } = Diode.#gap;
+		return zero - (alpha * kelvin * kelvin) / (kelvin + beta);
+	}
+
 	/*
-		Junction voltage limiting between Newton iterations: ngspice-47 DEVpnjlim, word for word, in two questions: limits, whether it holds a junction back that goes from previous to voltage, and limit, where it lets it go then.
+		A potential in volts, from the one at the model's own temperature, nominal: a junction's, here and in Bjt and Mosfet, or the one under a MOSFET's channel (PHI). Temperatures in kelvin. As in diotemp.c, bjttemp.c and mos1temp.c:
+		reference: the one at REFTEMP (pbo). straight: the one at kelvin. now: the same, but never less than least_potential, for what takes a root or a power of it.
+	*/
+	static potential(volts, nominal, kelvin) {
+		const cold = Physics.spice_temperature;
+		const reference = (volts - Diode.#shift(nominal)) / (nominal / cold);
+		const straight = kelvin / cold * reference + Diode.#shift(kelvin);
+		return { reference: reference, straight: straight, now: Math.max(Diode.least_potential, straight) };
+	}
+
+	/*
+		Junction voltage limiting between Newton iterations: ngspice-47 DEVpnjlim, word for word but for #least_held, in two questions: limits, whether it holds a junction back that goes from previous to voltage, and limit, where it lets it go then.
 		Limiting changes only the path of the iteration, never its solution.
 	*/
 	static limits(voltage, previous, thermal, critical) {
-		if (voltage > critical && Math.abs(voltage - previous) > thermal + thermal) return true;
+		if (voltage > Math.max(critical, Diode.#least_held * thermal) && Math.abs(voltage - previous) > thermal + thermal) return true;
 		return voltage < 0 && voltage < (previous > 0 ? -previous - 1 : 2 * previous - 1);
 	}
 
 	static limit(voltage, previous, thermal, critical) {
-		if (voltage > critical && Math.abs(voltage - previous) > thermal + thermal) {
+		if (voltage > Math.max(critical, Diode.#least_held * thermal) && Math.abs(voltage - previous) > thermal + thermal) {
 			if (!(previous > 0)) return thermal * Math.log(voltage / thermal);
 			const steps = (voltage - previous) / thermal;
 			return steps > 0 ? previous + thermal * (2 + Math.log(steps - 2)) : previous - thermal * (2 + Math.log(2 - steps));
@@ -1697,6 +1727,16 @@ class Diode {
 	}
 
 
+	/////////// Helpers
+
+	// What the energy gap and the carriers of silicon move a potential by at a temperature in kelvin, in volts (pbfact).
+	static #shift(kelvin) {
+		const { boltzmann, spice_temperature: cold } = Physics;
+		const share = -Diode.energy_gap(kelvin) / (2 * boltzmann * kelvin) + Diode.#gap.reference / (boltzmann * (cold + cold));
+		return -2 * Physics.thermal_voltage(kelvin) * (1.5 * Math.log(kelvin / cold) + Physics.elementary_charge * share);
+	}
+
+
 	/////////////////////////// Object
 
 	/////////// Variables
@@ -1752,8 +1792,8 @@ class Diode {
 
 	/*
 		The model at the diode's temperature, as ngspice-47's DIOtempUpdate computes it (diotemp.c, TLEV 0, TLEVC 0),
-		step for step: the junction potential and capacitance through the energy gap at the temperature and at TNOM
-		(pbfact, pbo, gmaold, gmanew), the saturation current IS (T / TNOM)^(XTI / N) exp((T / TNOM - 1) EG / (N V_T)),
+		step for step but for the lower end of the junction potential (potential): that and the capacitance through the energy
+		gap at the temperature and at TNOM (pbo, gmaold, gmanew), the saturation current IS (T / TNOM)^(XTI / N) exp((T / TNOM - 1) EG / (N V_T)),
 		the critical voltage, and the breakdown voltage BV - TCV (T - TNOM), matched to IBV at that temperature.
 		The engine calls it when the circuit's temperature changes (set_temperature).
 	*/
@@ -1814,25 +1854,12 @@ class Diode {
 	// The model's numbers at a temperature in kelvin, as evaluate reads them (temperature_update). A breakdown voltage of Infinity is none. tolerance: how closely that is matched to IBV, as a part of it.
 	#card(engine, kelvin, tolerance) {
 		const model = this.model;
-		const gap = Diode.#gap;
 		const nominal = model.tnom === null ? engine.nominal_temperature : Physics.kelvin(model.tnom);
 		const reference = Physics.spice_temperature;
-		const boltzmann = Physics.boltzmann;
-		const charge = Physics.elementary_charge;
 		const thermal = Physics.thermal_voltage(kelvin);
-		const thermal_nominal = Physics.thermal_voltage(nominal);
-		const gap_now = gap.zero - (gap.alpha * kelvin * kelvin) / (kelvin + gap.beta);
-		const gap_nominal = gap.zero - (gap.alpha * nominal * nominal) / (nominal + gap.beta);
-		const ratio = kelvin / reference;
-		const arg = -gap_now / (2 * boltzmann * kelvin) + gap.reference / (boltzmann * (reference + reference));
-		const pbfact = -2 * thermal * (1.5 * Math.log(ratio) + charge * arg);
-		const arg_nominal = -gap_nominal / (boltzmann * 2 * nominal) + gap.reference / (2 * boltzmann * reference);
-		const ratio_nominal = nominal / reference;
-		const pbfact_nominal = -2 * thermal_nominal * (1.5 * Math.log(ratio_nominal) + charge * arg_nominal);
-		const pbo = (model.vj - pbfact_nominal) / ratio_nominal;
+		const { reference: pbo, now: potential } = Diode.potential(model.vj, nominal, kelvin);
 		const gmaold = (model.vj - pbo) / pbo;
 		let capacitance = model.cjo / (1 + model.m * (Diode.#capacitance_slope * (nominal - reference) - gmaold));
-		const potential = pbfact + ratio * pbo;
 		const gmanew = (potential - pbo) / pbo;
 		capacitance *= 1 + model.m * (Diode.#capacitance_slope * (kelvin - reference) - gmanew);
 		const emission = model.n * thermal;
@@ -2181,8 +2208,9 @@ class Behavioral {
 	Sources: H. K. Gummel, H. C. Poon, Bell System Technical Journal 49(5), 1970; L. W. Nagel, SPICE2, ERL M520, 1975.
 	Not modeled, and refused in a card (Spice.card): excess phase (PTF), the substrate's junction and capacitance (ISS,
 	CJS), and quasi-saturation (RCO). SPICE's model has no breakdown: the ratings warn instead.
-	Both junctions are limited between iterations as the diode's is (Diode.limit). As in ngspice, it has converged when
-	its collector and base currents match what the last solve assumed.
+	Both junctions are limited between iterations as the diode's is (Diode.limit), and their potentials end where its does
+	when it is hot (Diode.potential). As in ngspice, it has converged when its collector and base currents match what the
+	last solve assumed.
 	currents (measure): into the collector, the base and the emitter, charging currents included; they add up to zero.
 */
 class Bjt {
@@ -2203,8 +2231,6 @@ class Bjt {
 	// The first of them, as Diode has it.
 	static limited = 2;
 
-	// SPICE's energy gap of silicon, as Diode's: bjttemp.c writes the same numbers.
-	static #gap = { zero: 1.16, alpha: 7.02e-4, beta: 1108, reference: 1.1150877 };
 	static #capacitance_slope = 4e-4;
 
 	// How many numbers each keeps of its last full evaluation, for the option bypass: the voltages of its junctions and of the base outside RB, its three currents, the slopes gpi, gmu, go and gm, gx, and each charge with its capacitances.
@@ -2678,27 +2704,17 @@ class Bjt {
 	// The model's numbers at a temperature in kelvin, as evaluate reads them (temperature_update).
 	#card(engine, kelvin) {
 		const model = this.model;
-		const gap = Bjt.#gap;
 		const nominal = model.tnom === null ? engine.nominal_temperature : Physics.kelvin(model.tnom);
 		const reference = Physics.spice_temperature;
-		const boltzmann = Physics.boltzmann;
-		const charge = Physics.elementary_charge;
 		const thermal = Physics.thermal_voltage(kelvin);
-		const fact2 = kelvin / reference;
-		const fact1 = nominal / reference;
-		const gap_now = gap.zero - (gap.alpha * kelvin * kelvin) / (kelvin + gap.beta);
-		const gap_nominal = gap.zero - (gap.alpha * nominal * nominal) / (nominal + gap.beta);
-		const pbfact = -2 * thermal * (1.5 * Math.log(fact2) + charge * (-gap_now / (2 * boltzmann * kelvin) + gap.reference / (boltzmann * (reference + reference))));
-		const pbfact1 = -2 * Physics.thermal_voltage(nominal) * (1.5 * Math.log(fact1) + charge * (-gap_nominal / (2 * boltzmann * nominal) + gap.reference / (boltzmann * (reference + reference))));
 		const ratlog = Math.log(kelvin / nominal);
 		const factlog = (kelvin / nominal - 1) * model.eg / thermal + model.xti * ratlog;
 		const beta_factor = Math.exp(ratlog * model.xtb);
 		const saturation = model.is * Math.exp(factlog);
 		// share: what part of its area the junction has.
 		const junction = (capacitance, potential, grading, share) => {
-			const pbo = (potential - pbfact1) / fact1;
+			const { reference: pbo, now } = Diode.potential(potential, nominal, kelvin);
 			const gmaold = (potential - pbo) / pbo;
-			const now = fact2 * pbo + pbfact;
 			const gmanew = (now - pbo) / pbo;
 			const log_fc = Math.log(1 - model.fc);
 			return {
@@ -2747,8 +2763,9 @@ class Bjt {
 
 /*
 	A MOSFET, SPICE's level 1, Shichman-Hodges (roadmap step 4.4): the drain current, junctions and temperature are
-	ngspice-47's mos1load.c and mos1temp.c, step for step. Nodes are the drain, gate, source and bulk; inside, RD and RS
-	each add a node. A PMOS is an NMOS with its voltages and currents negated.
+	ngspice-47's mos1load.c and mos1temp.c, step for step but for what stops a hot one: the lower end of PHI and PB
+	(Diode.potential), and a jump in what its junctions leak (#junction). Nodes are the drain, gate, source and bulk;
+	inside, RD and RS each add a node. A PMOS is an NMOS with its voltages and currents negated.
 
 	Its gate's charge is where it departs from ngspice, by the owner's choice (index.html, DECISIONS): ngspice's level 1
 	uses Meyer's capacitances (J. E. Meyer, MOS models and circuit simulation, RCA Review 32, 1971), three capacitors
@@ -2781,8 +2798,6 @@ class Mosfet {
 	// The first of them, as Diode has it.
 	static limited = 3;
 
-	// SPICE's energy gap of silicon, as Diode's: mos1temp.c writes the same numbers.
-	static #gap = { zero: 1.16, alpha: 7.02e-4, beta: 1108, reference: 1.1150877 };
 	static #capacitance_slope = 4e-4;
 
 	// The permittivity of silicon dioxide in F/m, as mos1temp.c writes it: 3.9 times that of free space.
@@ -3228,14 +3243,12 @@ class Mosfet {
 		return Bank.near(channel + change, channel, reltol, abstol);
 	}
 
-	// A bulk junction's current and slope, with GMIN (mos1load.c), into #found: the exponential, and below -3 V_T minus the saturation current.
+	/*
+		A bulk junction's current and slope, with GMIN, into #found: the exponential, all the way down. mos1load.c takes minus the saturation current below -3 V_T, 5 % more than the exponential has there. A hot transistor leaks so much that a
+		circuit can come to rest inside that jump, and Newton's method goes round it for ever.
+	*/
 	static #junction(voltage, { saturation, thermal }, gmin) {
 		const found = Mosfet.#found;
-		if (voltage <= -3 * thermal) {
-			found[0] = gmin * voltage - saturation;
-			found[1] = gmin;
-			return;
-		}
 		const grown = Math.expm1(Math.min(709, voltage / thermal));
 		found[0] = saturation * grown + gmin * voltage;
 		found[1] = saturation * (1 + grown) / thermal + gmin;
@@ -3423,27 +3436,19 @@ class Mosfet {
 	// The model's numbers at a temperature in kelvin, as evaluate reads them (temperature_update).
 	#card(engine, kelvin) {
 		const model = this.model;
-		const gap = Mosfet.#gap;
 		const sign = this.#sign;
 		const nominal = model.tnom === null ? engine.nominal_temperature : Physics.kelvin(model.tnom);
 		const reference = Physics.spice_temperature;
-		const boltzmann = Physics.boltzmann;
-		const charge = Physics.elementary_charge;
 		const thermal = Physics.thermal_voltage(kelvin);
-		const thermal_nominal = Physics.thermal_voltage(nominal);
-		const fact1 = nominal / reference;
-		const fact2 = kelvin / reference;
-		const gap_now = gap.zero - (gap.alpha * kelvin * kelvin) / (kelvin + gap.beta);
-		const gap_nominal = gap.zero - (gap.alpha * nominal * nominal) / (nominal + gap.beta);
-		const pbfact = -2 * thermal * (1.5 * Math.log(fact2) + charge * (-gap_now / (2 * boltzmann * kelvin) + gap.reference / (boltzmann * (reference + reference))));
-		const pbfact1 = -2 * thermal_nominal * (1.5 * Math.log(fact1) + charge * (-gap_nominal / (2 * boltzmann * nominal) + gap.reference / (boltzmann * (reference + reference))));
+		const gap_now = Diode.energy_gap(kelvin);
+		const gap_nominal = Diode.energy_gap(nominal);
 		const ratio = kelvin / nominal;
 		const transconductance = model.kp !== null ? model.kp : model.tox ? model.uo * 1e-4 * Mosfet.#oxide_permittivity / model.tox : 2e-5;
-		const phi = fact2 * (model.phi - pbfact1) / fact1 + pbfact;
-		const built_in = model.vto - sign * model.gamma * Math.sqrt(model.phi) + 0.5 * (gap_nominal - gap_now) + sign * 0.5 * (phi - model.phi);
-		const saturation = model.is * Math.exp(-gap_now / thermal + gap_nominal / thermal_nominal);
-		const pbo = (model.pb - pbfact1) / fact1;
-		const potential = fact2 * pbo + pbfact;
+		// The threshold follows SPICE's formula all the way (straight). Only the charge under the channel, a root of PHI, needs one that is left (now).
+		const { straight, now: phi } = Diode.potential(model.phi, nominal, kelvin);
+		const built_in = model.vto - sign * model.gamma * Math.sqrt(model.phi) + 0.5 * (gap_nominal - gap_now) + sign * 0.5 * (straight - model.phi);
+		const saturation = model.is * Math.exp(-gap_now / thermal + gap_nominal / Physics.thermal_voltage(nominal));
+		const { reference: pbo, now: potential } = Diode.potential(model.pb, nominal, kelvin);
 		const scale = (1 + model.mj * (Mosfet.#capacitance_slope * (kelvin - reference) - (potential - pbo) / pbo)) / (1 + model.mj * (Mosfet.#capacitance_slope * (nominal - reference) - (model.pb - pbo) / pbo));
 		const log_fc = Math.log(1 - model.fc);
 		return {

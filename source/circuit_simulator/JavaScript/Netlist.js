@@ -32,7 +32,7 @@
 	most of a period after 4.5 ns with SPICE's, and with this by as little as the one here.
 
 	What is not the same, and said in the notes where it applies: a bounce of a contact; a motor that stands (there it creeps); a part that warms up (there it is as warm as at the start); ngspice's charge under a MOSFET's gate (Meyer's, where this tool conserves charge);
-	what is unknown (X) in the logic; the moment that a timer's latch switches; and an analysis that ngspice does not have.
+	a part so hot that a potential in its model has come to its end here (Diode.potential), and falls below 0 there, or whose MOSFET leaks up to 5 % more there (Mosfet, #junction); what is unknown (X) in the logic; the moment that a timer's latch switches; and an analysis that ngspice does not have.
 	That moment: a step that is too long ends with the latch switched, and ngspice begins the shorter one with that answer (dctran.c, niiter.c), in which the latch stays as it is. And right after a long
 	step its estimate of a step's error passes a jump in one of a 700th of that at a RELTOL of 1e-4 (cktterr.c), which is long against the latch's 15 ns.
 	Source: ngspice user's manual, version 47, "Circuit elements and models", "Analyses and output control", "Behavioral modeling" and "Mixed-mode and behavioral modeling with XSPICE", and the files named beside the code.
@@ -208,6 +208,8 @@ class Netlist {
 	#rest = null;
 	// How much warmer than the circuit the power of its part has each element that follows the temperature, in kelvin, by its id (#find_rises).
 	#rises = new Map();
+	// The parts too hot for ngspice (#watch_heat).
+	#hot = new Set();
 
 
 	/////////// APIs
@@ -454,6 +456,7 @@ class Netlist {
 			}
 			this.#element(element);
 		}
+		if (this.#hot.size) this.note("SPICE's formula takes a potential in the model of a part this hot below " + Units.format(Diode.least_potential, "volt", 2) + ": " + Netlist.#listed([...this.#hot]) + `. Here it stays at that. In ngspice it goes on, and once it is below 0 V a run in time can stop with "Timestep too small".`);
 	}
 
 	// What a part is, in a comment: "R1: Resistor, 1 kΩ".
@@ -669,14 +672,29 @@ class Netlist {
 
 	// ---- semiconductors ----
 
+	// Keeps in mind a part in which, at its hottest, one of these potentials of its model, each a parameter's name, falls so low that it ends here and goes on in ngspice.
+	#watch_heat({ id, part, temperature, model }, defaults, potentials) {
+		const { inner, outer } = this.#setup;
+		let celsius = this.document.settings.temperature;
+		for (const axis of [inner, outer])
+			if (axis && axis.value === "temperature") celsius = Math.max(axis.from, axis.to);
+		const kelvin = typeof temperature === "number" ? temperature : Physics.kelvin(celsius) + (this.#rises.get(id) || 0);
+		const values = Object.assign({}, defaults, model);
+		for (const name of potentials)
+			if (Diode.potential(values[name], values.tnom === null ? Physics.spice_temperature : Physics.kelvin(values.tnom), kelvin).straight < Diode.least_potential) this.#hot.add(part);
+	}
+
 	#diode(element) {
 		const [a, b] = this.#pins(element);
+		this.#watch_heat(element, Models.diode_defaults, ["vj"]);
 		this.line(this.name('D', element.id), a, b, this.model(this.#model_name(element), 'D', this.#parameters(element.model)), this.#temperature(element));
 	}
 
 	#transistor(letter, element) {
 		const pins = this.#pins(element);
 		const { type, w, l } = Object.assign({ type: letter === 'Q' ? "NPN" : "NMOS" }, element.model);
+		if (letter === 'Q') this.#watch_heat(element, Models.bjt_defaults, ["vje", "vjc"]);
+		else this.#watch_heat(element, Models.mos_defaults, ["phi", "pb"]);
 		if (letter === 'M' && (element.model.tox || element.model.cgso || element.model.cgdo || element.model.cgbo)) this.note(element.id + ": the charge under its gate is Meyer's model in ngspice, and one that conserves charge (Ward and Dutton's) here, so its switching differs a little.");
 		this.line(this.name(letter, element.id), ...pins, this.model(this.#model_name(element), type, this.#parameters(element.model)), w === undefined ? '' : "w=" + Netlist.number(w), l === undefined ? '' : "l=" + Netlist.number(l), this.#temperature(element));
 	}

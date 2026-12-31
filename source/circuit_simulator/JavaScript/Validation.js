@@ -119,12 +119,15 @@ class Validation {
 		{ id: "dc_mos_bs170_ngspice", group: "ngspice", title: "BS170 transfer curves", about: "Gate voltage from 0 to 6 V with 0.1, 5.1 and 10.1 V at the drain, 363 points." },
 		{ id: "dc_mos_bs250_ngspice", group: "ngspice", title: "BS250 output curves", about: "The P-channel's, mirrored: from 1 V to −10 V at gate voltages of −4 to −6 V, 555 points." },
 		{ id: "dc_mos_temperatures_ngspice", group: "ngspice", title: "BS170 transfer curves at five temperatures", about: "Gate voltage from 0 to 6 V with 5 V at the drain, from −55 to 145 °C: 305 points." },
+		{ id: "dc_mos_hot_ngspice", group: "ngspice", title: "BS170 and BS250 up to 400 °C", about: "Transfer curves with 5 V at the drain, from 150 to 400 °C. ngspice finds no answer for them above 277.6 °C, where SPICE's formula has taken PHI below 0. Without a body effect PHI only moves the threshold, so ngspice ran them with a PHI that stays above 0 and a gate voltage that makes up for it: 300 points. The MOSFETs' own junctions leak next to nothing here, as ngspice has 5 % too much for them (What a hot MOSFET leaks)." },
 		{ id: "dc_mos_every_parameter_ngspice", group: "ngspice", title: "MOSFET with every DC parameter set", about: "No real part: body effect, channel-length modulation, both resistances and the junctions, its bulk at −1.5 V, its drain from −2 V to 6 V, so its channel conducts both ways: 405 points." },
 		{ id: "dc_cmos_inverter_ngspice", group: "ngspice", title: "CMOS inverter transfer curve", about: "A BS250 and a BS170 from 10 V: the output voltage and the supply current for inputs from 0 to 10 V, 201 points." },
 		{ id: "tran_mos_switch_ngspice", group: "ngspice", title: "2N7000 as a switch", about: "5 V through 100 Ω, its gate driven through 1 kΩ: its drain and its gate against ngspice's, and the four switching times read off the drain's curve, each within two of ngspice's longest steps." },
 		{ id: "tran_cmos_switch_ngspice", group: "ngspice", gear: "reference", title: "CMOS inverter switching", about: "The inverter above into 100 pF: its output and its supply current." },
 		{ id: "tran_mos_every_parameter_ngspice", group: "ngspice", title: "Switched MOSFET with junction charge", about: "The model above, switched through 10 kΩ with its bulk at −1.5 V." },
 		{ id: "mos_charge_slopes", group: "Closed form", title: "MOSFET gate charge and its slopes", about: "Ward and Dutton's charges, which ngspice does not use for level 1: every slope against a central difference, the gate's two thirds in saturation and one half at each end of an even channel, and no jump between the regions." },
+		{ id: "hot_potentials", group: "Closed form", gear: "closed_form", title: "Junctions and channels up to 400 °C", about: "SPICE's formula takes a junction's potential, and PHI under a MOSFET's channel, through 0 as the temperature rises: 0.6 V at 27 °C by 277.6 °C. They stay at 0.01 V, as in Berkeley's BSIM4. The charge that −5 V moves into the junctions of a diode, a transistor and a MOSFET, and the current of a MOSFET with body effect, from 27 to 400 °C against the equations." },
+		{ id: "hot_leakage", group: "Closed form", title: "What a hot MOSFET leaks", about: "A MOSFET that is off, at 350 °C, its drain through 22 kΩ on 0 to 3 V. All that conducts is its drain's junction, whose saturation current of 1 fA has grown to 41 µA. SPICE takes it as constant below −3 V_T, 5 % more than the diode equation has there, and in the gap between the two there is no solution: ngspice finds none from 1.03 to 1.06 V. Here the equation holds all the way down, at each of 601 voltages, and the drain's voltage before and after the gap is ngspice's." },
 		{ id: "tran_charge_sharing", group: "Closed form", gear: "closed_form", title: "Charge sharing through a MOSFET", about: "A MOSFET with an oxide and a gate charge of its own joins and parts two capacitors 20 times: C1 V1 + C2 V2 must end where it began, less only what GMIN leaks. ngspice, whose level 1 has Meyer's gate capacitances, ends the same circuit with 2.48 pC of the 3 pC." },
 		{ id: "contact_bounce", group: "Closed form", title: "A push button's bounce", about: "The B3F-1000's generated bounces for 20 000 seeds: every one within its datasheet's 5 ms, and the same seed the same bounces. Then pressed and let go in a circuit, for 60 seeds: 5 V through 1 kΩ, its two levels against Ohm's law, and the last time it was unsettled." },
 		{ id: "relay_coil", group: "Closed form", gear: "closed_form", title: "A relay's coil current and times", about: "5 V on the G5V-2's coil: its current against the RL circuit's, with the inductance at rest until the armature arrives and the operated one after, its flux kept. Its contacts at the datasheet's 3.5 ms after the coil is switched on, and 0.8 ms after it is cut." },
@@ -184,6 +187,7 @@ class Validation {
 		{ id: "long_rows", group: "Solver", title: "Hundreds of gates in a row", about: "The operating point of 1,000 inverters, each fed by the one before it. Where they all stand at their thresholds each amplifies the one before, and the numbers of the solution grow too large to be written: they are held at a size that can be, and the next iteration goes on from there. 400 inverters of a BS170 and a BS250 turn over one after the other, one in each iteration, more than any step of ngspice's methods may take: the solver goes on while ever fewer of them move. Every output must be at 5 V or at 0 V but for what leaks there. So it must be with 300 behind a comparator that flips late, when all of them have come to rest: the change runs down the row, one inverter in each iteration, and the solver goes on while it gets anywhere (roadmap step 9.9). 200 linear amplifiers of gain 100 have a true solution of 1e400 V, and no operating point." },
 		{ id: "long_rings", group: "Solver", title: "Long rings of amplifiers", about: "5 to 301 amplifiers in a ring, each a current source with 1 kΩ to 5 V, have one operating point: 5 V / (1 + gain) at every output. With pivots a thousandth as large as their column's largest candidate, as SPICE's PIVREL allows, the numbers of the factors grow by the gain from each amplifier to the next, and the rounding errors with them: 25 of gain 30 would come out at voltages that have nothing to do with the circuit. The solver sees them grow and takes the largest pivots there. The same while it runs, where a gain that grows from 0.05 to 30 meets pivots that were good before (roadmap step 9.9)." },
 		{ id: "femtoamperes", group: "Solver", title: "Nets that femtoamperes hold", about: "2 to 40 nets joined by resistors of 3 Ω to 10 kΩ, one of them a current source that follows the voltage across it, with 500 TΩ to 5 V at one end and 1 PΩ to ground at the other: a divider, so all of them are at 3.33 V. Only 3 fS hold them there, and the last digit of a 3 Ω resistor's conductance is 2 % of that. With GMIN set to 1 fS, as in a chip's circuits, the sums of the equations keep what rounding takes from them, and the solution is refined with twice the digits, so every net comes out to its last digit, with the sparse and with the dense LU; without that they are up to 3 mV off (roadmap step 9.9)." },
+		{ id: "hot_limiting", group: "Solver", title: "A hot junction between iterations", about: "SPICE holds a junction's voltage back from one iteration to the next, by a logarithm above its critical voltage. The more a junction leaks, the lower that is: below 0 from some 20 mA on, where there is no logarithm. For saturation currents up to 10 A, from 27 to 400 °C, voltages from −2 V to 2 V are asked for from others up to 2 V away." },
 		{ id: "breakpoints", group: "Solver", title: "Edges that meet but for rounding", about: "Two pulse sources of periods 10 µs and 20 µs, whose edges fall together at 30.01 µs but for the last bit of their sums: the solver takes them as one breakpoint, and runs on." },
 		{ id: "close_moments", group: "Solver", gear: "closed_form", title: "Moments femtoseconds apart", about: "3 V to 12 V across 10 kΩ and a 1N4001 that blocks, and two moments 20 fs, 3 fs or 1 fs apart that the solver must land on, as where two outputs change almost at once. In steps that short the last digit of the diode's charge is more current than ABSTOL, so the current never agrees with the one before. The solver sees that every equation holds to its last digits, and goes on. Nothing happens in this circuit, so every voltage stays as it was." },
 		{ id: "ringing", group: "Solver", gear: "closed_form", title: "An edge that no breakpoint ends", about: "1 mA charges 5 pF until a diode to 3 V takes it over. No breakpoint marks that moment, and after it the steps grow far past the circuit's time constants, where the trapezoidal rule would keep a false current of a quarter of a milliampere in the capacitor, of the other sign with every step. The solver sees it and takes a backward Euler step: from 1 µs on the diode has all of the current that the 1 MΩ leaves. The same beside an inductor with 1 V across it." },
@@ -672,6 +676,7 @@ class Validation {
 		dc_mos_bs170_ngspice: () => this.#sweep_reference("dc_mos_bs170", this.#netlists.mos_curve("BS170", 0)),
 		dc_mos_bs250_ngspice: () => this.#sweep_reference("dc_mos_bs250", this.#netlists.mos_curve("BS250", 0)),
 		dc_mos_temperatures_ngspice: () => this.#sweep_reference("dc_mos_temperatures", this.#netlists.mos_curve("BS170", 5)),
+		dc_mos_hot_ngspice: () => this.#sweep_reference("dc_mos_hot", this.#netlists.mos_hot()),
 		dc_mos_every_parameter_ngspice: () => this.#sweep_reference("dc_mos_every_parameter", this.#netlists.mos_bulk()),
 		dc_cmos_inverter_ngspice: () => this.#sweep_reference("dc_cmos_inverter", this.#netlists.cmos_inverter()),
 		tran_mos_switch_ngspice: () => this.#switching_test("tran_mos_switch_ngspice", { "v(3)": (engine) => engine.voltage(3), "v(4)": (engine) => engine.voltage(4) }, [100e-9, 1105e-9]),
@@ -700,6 +705,8 @@ class Validation {
 		timer_astable_ngspice: () => this.#timer_test("timer_astable_ngspice", { "v(3)": (engine) => engine.voltage(3), "v(5)": (engine) => engine.voltage(5) }),
 		timer_monostable_ngspice: () => this.#timer_test("timer_monostable_ngspice", { "v(2)": (engine) => engine.voltage(2), "v(5)": (engine) => engine.voltage(5) }),
 		mos_charge_slopes: () => this.#charge_slopes(),
+		hot_potentials: () => this.#hot_potentials(),
+		hot_leakage: () => this.#hot_leakage(),
 		tran_charge_sharing: () => {
 			const cycles = 20;
 			const period = 1e-6;
@@ -972,6 +979,7 @@ class Validation {
 		stepper_pull_out: () => this.#stepper_pull_out(),
 		stepper_energy: () => this.#stepper_energy(),
 		stepper_run_ngspice: () => this.#stepper_run(),
+		hot_limiting: () => this.#hot_limiting(),
 		breakpoints: () => {
 			const first = 3 * 10e-6 + 10e-9;
 			const second = 20e-6 + (10e-9 + 10e-6);
@@ -1511,6 +1519,51 @@ class Validation {
 			{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: drain } },
 			{ id: "V2", kind: "source", type: "voltage", nodes: [2, 0], waveform: { shape: "dc", value: 0 } }
 		], [[Models.mosfets[model], "X1", [1, 2, 0]]]),
+		// A BS170 from V1 and a BS250 from V3, their gates on V2 and on its opposite, and next to no leak through the MOSFETs' own junctions (Reference/dc_mos_hot.cir).
+		mos_hot: () => {
+			const netlist = this.#with_parts(5, [
+				{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: 5 } },
+				{ id: "V2", kind: "source", type: "voltage", nodes: [2, 0], waveform: { shape: "dc", value: 0 } },
+				{ id: "V3", kind: "source", type: "voltage", nodes: [3, 0], waveform: { shape: "dc", value: -5 } },
+				{ id: "E1", kind: "controlled", output: "voltage", input: "voltage", nodes: [4, 0, 2, 0], gain: -1 }
+			], [[Models.mosfets.BS170, "X1", [1, 2, 0]], [Models.mosfets.BS250, "X2", [3, 4, 0]]]);
+			for (const element of netlist.elements)
+				if (element.kind === "mosfet") element.model = Object.assign({}, element.model, { is: 1e-18 });
+			return netlist;
+		},
+		// V1 takes the junctions of a diode, a transistor and a MOSFET to -5 V. Each part's current runs through a source of 0 V, and once more into 1 nF, which 1 TΩ keeps at 0 V before (hot_potentials). An IS this low leaks next to nothing at 400 °C.
+		hot_junctions: () => {
+			const elements = [
+				{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: this.#pulse(0, 5, 0, 1e-6, 1e-6, 1, 2) },
+				{ id: "D1", kind: "diode", nodes: [0, 2], model: Object.assign({}, Models.diode_defaults, { is: 1e-30, cjo: 100e-12, vj: 0.4, m: 0.45 }) },
+				{ id: "Q1", kind: "bjt", nodes: [3, 0, 3], model: Object.assign({}, Models.bjt_defaults, { is: 1e-30, cje: 100e-12, vje: 0.6, mje: 0.35, cjc: 50e-12, vjc: 0.5, mjc: 0.4 }) },
+				{ id: "M1", kind: "mosfet", nodes: [4, 4, 4, 0], model: { type: "NMOS", vto: 1, is: 1e-30, cbd: 100e-12, cbs: 60e-12, pb: 0.55, mj: 0.5 } }
+			];
+			for (let part = 1; part <= 3; part++)
+				elements.push(
+					{ id: "VS" + part, kind: "source", type: "voltage", nodes: [1, 1 + part], waveform: { shape: "dc", value: 0 } },
+					{ id: 'F' + part, kind: "controlled", output: "current", input: "current", nodes: [0, 4 + part], sense: "VS" + part, gain: 1 },
+					{ id: 'C' + part, kind: "capacitor", nodes: [4 + part, 0], capacitance: 1e-9 },
+					{ id: 'R' + part, kind: "resistor", nodes: [4 + part, 0], resistance: 1e12 }
+				);
+			return { node_count: 8, elements: elements };
+		},
+		// A MOSFET that is off, its drain through 22 kΩ on V1 (hot_leakage).
+		hot_leak: () => ({ node_count: 3, elements: [
+			{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: 0 } },
+			{ id: "R1", kind: "resistor", nodes: [1, 2], resistance: 22e3 },
+			{ id: "M1", kind: "mosfet", nodes: [2, 0, 0, 0], model: { type: "NMOS", vto: 1, is: 1e-15 } }
+		] }),
+		// A MOSFET with body effect, saturated: 3 V at its gate, 5 V at its drain and 2 V the other way at its bulk (hot_potentials).
+		hot_channel: (type) => {
+			const sign = type === "NMOS" ? 1 : -1;
+			return { node_count: 4, elements: [
+				{ id: "VD", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: 5 * sign } },
+				{ id: "VG", kind: "source", type: "voltage", nodes: [2, 0], waveform: { shape: "dc", value: 3 * sign } },
+				{ id: "VB", kind: "source", type: "voltage", nodes: [3, 0], waveform: { shape: "dc", value: -2 * sign } },
+				{ id: "M1", kind: "mosfet", nodes: [1, 2, 0, 3], model: { type: type, vto: sign, kp: 1e-4, gamma: 0.5, phi: 0.6, lambda: 0.02, is: 1e-30 } }
+			] };
+		},
 		mos_bulk: () => ({ node_count: 4, elements: [
 			{ id: "V1", kind: "source", type: "voltage", nodes: [1, 0], waveform: { shape: "dc", value: 0 } },
 			{ id: "V2", kind: "source", type: "voltage", nodes: [2, 0], waveform: { shape: "dc", value: 0 } },
@@ -2487,6 +2540,113 @@ class Validation {
 			if (time > start + 1e-7) worst = Math.max(worst, Math.abs(v - supply * -Math.expm1(-(time - start - 1.2e-8) / constant)));
 		checks.push({ label: "The curve against the closed form, at most", value: worst, limit: Engine.defaults.reltol * supply, unit: "volt", passed: worst <= Engine.defaults.reltol * supply });
 		return checks.concat(this.#conservation_checks(run));
+	}
+
+	// Silicon's energy gap at a temperature in kelvin, in eV (L. W. Nagel, SPICE2).
+	static #gap(kelvin) {
+		return 1.16 - 7.02e-4 * kelvin * kelvin / (kelvin + 1108);
+	}
+
+	/*
+		Junctions and a MOSFET's channel from 27 to 400 °C (hot_potentials). A potential at a temperature is what the doping leaves of silicon's energy gap there (#gap), and no less
+		than 0.01 V. MOSFET, level 1, saturated: I = KP / 2 (V_GS - V_TH)^2 (1 + LAMBDA V_DS), KP falling with T^1.5. Its gate is n-type silicon in SPICE for both types, so the gap moves the threshold of the one down and of the other up.
+	*/
+	static #hot_potentials() {
+		const celsius = [27, 100, 200, 250, 277, 278, 300, 350, 400];
+		const cold = Physics.spice_temperature;
+		const gap = Validation.#gap;
+		const potential = (volts, kelvin) => kelvin / cold * (volts - gap(cold)) + gap(kelvin) - 3 * Physics.thermal_voltage(kelvin) * Math.log(kelvin / cold);
+		const least = 0.01;
+		// The charge that a junction of so many farads at 0 V and 27 °C takes on its way to -5 V.
+		const charge = (farads, volts, grading, kelvin) => {
+			const now = Math.max(least, potential(volts, kelvin));
+			return farads * (1 + grading * (4e-4 * (kelvin - cold) - (now - volts) / volts)) * now / (1 - grading) * (Math.pow(1 + 5 / now, 1 - grading) - 1);
+		};
+		const checks = [];
+		const parts = [
+			["A diode, VJ 0.4 V", 1, (kelvin) => charge(100e-12, 0.4, 0.45, kelvin)],
+			["A transistor, VJE 0.6 V and VJC 0.5 V", 2, (kelvin) => charge(100e-12, 0.6, 0.35, kelvin) + charge(50e-12, 0.5, 0.4, kelvin)],
+			["A MOSFET's drain and source, PB 0.55 V", 3, (kelvin) => charge(100e-12, 0.55, 0.5, kelvin) + charge(60e-12, 0.55, 0.5, kelvin)]
+		];
+		const errors = [0, 0, 0];
+		const stop = 2e-6;
+		for (const degrees of celsius) {
+			const kelvin = Physics.kelvin(degrees);
+			const run = this.#transient(Object.assign({ temperature: kelvin }, this.#netlists.hot_junctions()), stop, 20e-9, {});
+			for (let place = 0; place < parts.length; place++) {
+				const [label, number, expected] = parts[place];
+				// Its 1 nF have taken as much as the junctions.
+				const taken = 1e-9 * run.engine.voltage(4 + number);
+				errors[place] = Math.max(errors[place], Math.abs(taken / expected(kelvin) - 1));
+				if (degrees === 400) checks.push(this.#dc_check(label + ": charge to −5 V at 400 °C", taken, expected(kelvin), 1e-5, 0, "coulomb"));
+			}
+		}
+		for (let place = 0; place < parts.length; place++) checks.push(this.#at_most(parts[place][0] + ": worst error from 27 °C on", errors[place], 1e-5, "none"));
+		for (const [type, sign] of [["NMOS", 1], ["PMOS", -1]]) {
+			let worst = 0;
+			for (const degrees of celsius) {
+				const kelvin = Physics.kelvin(degrees);
+				const engine = this.#operating_point(Object.assign({ temperature: kelvin }, this.#netlists.hot_channel(type)));
+				const threshold = 1 - 0.5 * Math.sqrt(0.6) + sign * (gap(cold) - gap(kelvin)) / 2 + (potential(0.6, kelvin) - 0.6) / 2 + 0.5 * Math.sqrt(Math.max(least, potential(0.6, kelvin)) + 2);
+				const expected = 1e-4 / 2 * Math.pow(kelvin / cold, -1.5) * (3 - threshold) * (3 - threshold) * (1 + 0.02 * 5);
+				const current = -sign * engine.measure("VD").current;
+				worst = Math.max(worst, Math.abs(current / expected - 1));
+				if (degrees === 400) checks.push(this.#dc_check(type + ", GAMMA 0.5, 2 V behind its source: current at 400 °C", current, expected, 1e-5, 0, "ampere"));
+			}
+			checks.push(this.#at_most(type + ": worst error from 27 °C on", worst, 1e-5, "none"));
+		}
+		return checks;
+	}
+
+	/*
+		The drain's junction of a MOSFET that is off (hot_leakage): (V - V_DS) / R = I_S (1 - exp(-V_DS / V_T)) + GMIN V_DS, and I_S grows with exp(-E_g / V_T). ngspice-47 ran the same circuit with a PHI of 0.9 V, which stays above 0 there and changes
+		nothing of a MOSFET that is off.
+	*/
+	static #hot_leakage() {
+		const kelvin = Physics.kelvin(350);
+		const thermal = Physics.thermal_voltage(kelvin);
+		const cold = Physics.spice_temperature;
+		const saturation = 1e-15 * Math.exp(Validation.#gap(cold) / Physics.thermal_voltage(cold) - Validation.#gap(kelvin) / thermal);
+		const values = Sweep.steps(0, 3, 601, "linear");
+		const steps = [];
+		for (const value of values) steps.push({ changes: [{ id: "V1", values: { waveform: { shape: "dc", value: value } } }] });
+		const result = Sweep.run({ netlist: Object.assign({ temperature: kelvin }, this.#netlists.hot_leak()), options: { reltol: 1e-9, vntol: 1e-12, abstol: 1e-15 }, inner: { values: values, steps: steps }, outer: null, probes: [{ id: "drain", terms: [{ node: 2, sign: 1 }] }] });
+		const [drain] = result.curves[0].readings;
+		const found = [];
+		const expected = [];
+		for (let point = 0; point < values.length; point++) {
+			found.push((values[point] - drain[point]) / 22e3);
+			expected.push(saturation * -Math.expm1(-drain[point] / thermal) + 1e-12 * drain[point]);
+		}
+		return [this.#sweep_failure(result), this.#sweep_check("Its current at each voltage", found, expected, 1e-6, 1e-13, "ampere"), this.#dc_check("Its drain at 1.02 V, ngspice", drain[204], 0.1594776038575, 0, 1e-5, "volt"), this.#dc_check("Its drain at 3 V, ngspice", drain[600], 2.092935101938, 0, 1e-5, "volt")];
+	}
+
+	// The limiting of a junction's voltage between iterations (Diode.limits, Diode.limit), asked for the same voltage again and again until it lets it pass (hot_limiting).
+	static #hot_limiting() {
+		const most = 100;
+		let tried = 0;
+		let lost = 0;
+		let longest = 0;
+		for (const celsius of [27, 150, 250, 300, 350, 400]) {
+			const thermal = Physics.thermal_voltage(Physics.kelvin(celsius));
+			for (let decade = -16; decade <= 1; decade++) {
+				const critical = thermal * Math.log(thermal / (Math.SQRT2 * Math.pow(10, decade)));
+				for (let start = -10; start <= 10; start++)
+					for (let end = -1000; end <= 1000; end++) {
+						const asked = end / 500;
+						let reached = start / 5;
+						let steps = 0;
+						while (steps < most && Diode.limits(asked, reached, thermal, critical)) {
+							reached = Diode.limit(asked, reached, thermal, critical);
+							steps++;
+						}
+						tried++;
+						if (steps === most || !Number.isFinite(reached)) lost++;
+						else longest = Math.max(longest, steps);
+					}
+			}
+		}
+		return [this.#at_most("Voltages that were never reached, of " + tried, lost, 0, "none"), this.#at_most("Most iterations for one", longest, most, "none")];
 	}
 
 	/*

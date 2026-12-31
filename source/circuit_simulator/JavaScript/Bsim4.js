@@ -97,6 +97,20 @@ class Bsim4 {
 	}
 
 	/*
+		Which of these is past the end of its model, in words, or null: the one that ends first. In BSIM4 the top speed of the carriers falls as it gets warmer, VSAT - AT (T / TNOM - 1), and once it is 0 there are no equations left (Bsim4Model.prepare).
+	*/
+	static ended(bank) {
+		let first = -1;
+		for (let place = 0; place < bank.count; place++) {
+			const { vsat, ends } = bank.cards[place];
+			if (!(vsat > 0) && (first < 0 || ends < bank.cards[first].ends)) first = place;
+		}
+		if (first < 0) return null;
+		const { kelvin, ends } = bank.cards[first];
+		return bank.devices[first].id + "'s model ends at " + Units.format(Physics.celsius(ends), "celsius") + ", and it is at " + Units.format(Physics.celsius(kelvin), "celsius") + ": the top speed of its carriers there, VSAT - AT (T / TNOM - 1) in BSIM4, is 0 or less.";
+	}
+
+	/*
 		Whether one of these is why a run finds no way on, at the voltages that they were given (sync): { device, words }, or null. It is the one whose body has the most negative capacitance. BSIM4's charge of a body falls while its voltage rises
 		where the body, under the channel, is some tenths of a volt above the source or the drain of a channel that conducts (for a PMOS below), and with a gate past the voltages that SkyWater states already below them. The equations of such a node
 		can end at a voltage: before it there are two solutions, past it none. The resistances of a body let a steep edge lift the middle of a large transistor there while its outer end is on ground.
