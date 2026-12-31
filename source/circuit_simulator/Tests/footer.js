@@ -196,7 +196,7 @@ class FakePage {
 		};
 		const [surfaces, footer] = vm.runInNewContext(read("JavaScript", "Surfaces.js") + read("JavaScript", "Footer.js") + "\n[Surfaces, Footer];", globals);
 		[this.surfaces, this.footer] = [surfaces, footer];
-		for (const [id, place, escape] of [["scope", "bottom"], ["sweep", "bottom"], ["debugger", "bottom"], ["memory", "bottom"], ["program", "bottom"], ["microcode", "bottom"], ["levels", "bottom"], ["script", "bottom"], ["status", "bottom"], ["explain", "bottom"], ["picker", "left", true], ["lessons", "left"], ["selection", "right"], ["circuits", "top_left", true], ["menu", "top_right", true]])
+		for (const [id, place, escape] of [["scope", "bottom"], ["sweep", "bottom"], ["debugger", "bottom"], ["memory", "bottom"], ["program", "bottom"], ["microcode", "bottom"], ["levels", "bottom"], ["speed", "bottom"], ["script", "bottom"], ["status", "bottom"], ["explain", "bottom"], ["picker", "left", true], ["lessons", "left"], ["selection", "right"], ["circuits", "top_left", true], ["menu", "top_right", true]])
 			surfaces.define(id, { place: place, label: id, escape: escape, render: () => {} });
 		const { bar, edge, hide, minimize, maximize, tabs, show, left, right, bottom, top_left, top_right, under_run, hint, over, tools, board } = elements;
 		footer.start({ bar: bar, edge: edge, hide: hide, minimize: minimize, maximize: maximize, tabs: tabs, show: show }, () => '', (id) => surfaces.open(id));

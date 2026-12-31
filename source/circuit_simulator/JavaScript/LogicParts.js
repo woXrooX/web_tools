@@ -140,6 +140,30 @@ class LogicParts {
 	}
 
 	/*
+		Which pin each input and output of a part of the logic's netlist is: { inputs, outputs }, by their places there, each { pin, bit, name }, or null for one that is not drawn, as a flip-flop's set. pins: the part's in the netlist (netlist). The part itself is asked,
+		with a number for each bit in place of its net.
+	*/
+	static places(part, pins) {
+		const names = Parts.pin_names(part);
+		const program = BehaviorBlocks.runs(part) ? Parts.types[part.type].behaving.program : null;
+		const bits = [];
+		const marks = [];
+		for (const [pin, { nets }] of pins.entries()) {
+			const own = [];
+			for (const bit of nets.keys()) {
+				own.push(bits.length);
+				bits.push({ pin: pin, bit: bit, name: names[pin] + (nets.length > 1 ? bit : '') });
+			}
+			marks.push(own);
+		}
+		const places = { inputs: [], outputs: [] };
+		const [made] = Parts.logic_of(part).parts(part, marks, marks);
+		for (const way of ["inputs", "outputs"])
+			for (const [place, mark] of made[way].entries()) places[way].push(mark < 0 ? null : Object.assign({}, bits[mark], program ? { name: program[way][place].name } : {}));
+		return places;
+	}
+
+	/*
 		The logic of a compiled circuit (Circuit.compile), as Logic.js takes it, and the bridges between it and the voltages.
 		given: { parts, the gate-level ones; pins: Map(part id -> for each pin the nets of its bits, by their roots);
 		node(part, pin, root): the node at that pin, or -1 where the net has no voltage; ground: Set(roots); supply(part): { root,
@@ -209,10 +233,10 @@ class LogicParts {
 			for (let index = 0; index < roles.length; index++) {
 				const role = roles[index];
 				const both = role === "both";
-				const pin = { role: role, nets: [], nodes: [], bridges: [], levels: weighs ? weighs.levels : null };
+				const pin = { role: role, nets: [], nodes: [], bridges: [], roots: given.pins.get(part.id)[index], levels: weighs ? weighs.levels : null };
 				const own = [];
 				const reads = [];
-				const roots = given.pins.get(part.id)[index];
+				const { roots } = pin;
 				for (let bit = 0; bit < roots.length; bit++) {
 					const root = roots[bit];
 					const ground = given.ground.has(root);

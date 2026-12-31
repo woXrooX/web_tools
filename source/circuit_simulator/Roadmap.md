@@ -128,6 +128,7 @@ Phase 7 · A computer
 - [x] 7.5 Debugger · 2026-12-27
 - [x] 7.6 All the way down to transistors · 2026-12-27
 - [x] 7.7 Going back in time · 2026-12-30
+- [x] 7.8 The highest clock speed · 2026-12-31
 
 Phase 8 · Analog in depth
 
@@ -337,7 +338,7 @@ Invisible on its own, but every later step is faster and safer because of it.
 - Some controls are always there, each in a fixed place:
   - the header: the circuit's name, which opens circuits and examples, with undo and redo; run or pause, reset, the time and the speed; which view shows (step 5.1); and ⋯, with New, Open, Save, Paste, Validate, Clear, Keys and web_tools;
   - left: the tools (Select, Pan, Wire, Probe, Measure, Note), and + to add parts;
-  - the footer's row, from the left: ✕ − +, which hide, minimize and maximize the footer; a tab for each tool of the circuit: Scope, Sweep, Debugger, Memory, Program, Microcode, Levels, Script, and Problems with how many there are; and zoom, Fit, Voltages and Current. While the footer is hidden those last are over the boards, at their lower right, with Tools, which brings it back.
+  - the footer's row, from the left: ✕ − +, which hide, minimize and maximize the footer; a tab for each tool of the circuit: Scope, Sweep, Debugger, Memory, Program, Microcode, Levels, Clock speed, Script, and Problems with how many there are; and zoom, Fit, Voltages and Current. While the footer is hidden those last are over the boards, at their lower right, with Tools, which brings it back.
 - Everything else is a surface that opens from what it belongs to, in one fixed pane for each window size (table below). Surfaces are never dragged. One surface per place: opening another in the same place replaces it, and no surface opens from another, as Apple's guidelines ask of popovers (https://developer.apple.com/design/human-interface-guidelines/popovers).
 - Transient surfaces (the library, the menus, the selection's panel) close with Escape, with a tap on empty board, or when the next surface takes their place. Sticky ones (the scope, the measurements) stay until closed, because they are watched while working. The status pill stays while there is something to report.
 - A pane that opens takes its room from the boards, and what they show stays where it is in the window. The footer has one height for every tool, which its top edge drags and the browser keeps. Maximized, it takes all the room under the header, over the boards, until it is restored or something is to be seen on the boards.
@@ -368,6 +369,7 @@ Invisible on its own, but every later step is faster and safer because of it.
 | Build a computer in ⋯ (step 7.4) | The guided build, step by step | Left, beside the tools | Footer, with a tab | Its close button |
 | The tab Debugger, or the message that a breakpoint shows (step 7.5) | Steps, breakpoints, what everything has now, and the trace | Footer | Footer | As the scope |
 | The tab Levels (step 7.6) | What each part of the circuit runs as, or of the block that one is in | Footer | Footer | As the scope |
+| The tab Clock speed (step 7.8) | How fast the clock can run, what that holds for, and the slowest way, which both boards draw | Footer | Footer | As the scope; the way goes from the boards when another tool opens |
 | The tab Script (step 9.2) | The circuit's script, and what it gives as it runs | Footer | Footer | As the scope |
 | Explain it, in the panel of a part, a wire or a probe (step 9.5) | How the solver finds what is selected: its law, its equations and each iteration | Footer, with a tab from then on | The same | As Measure it |
 | Guided labs in ⋯ or on the empty board, or a lab's own circuit as it opens (step 9.5) | The labs, how far each one came, and the lab of the open circuit, step by step | Left, beside the tools | Footer, with a tab | Its close button, or a circuit that is of no lab |
@@ -894,6 +896,21 @@ The owner's choice of 2026-12-30: "Drag a slider back through a digital run to t
 
 - Looking back changes nothing: each example that is looked back into is the same to the last bit as one that is not, and one that is changed at an earlier moment is the same as one to which that was done at first (tests).
 - In the example Going back in time: a wrong count, the pulse of 18.4 ns that is to blame is found from the wrong number alone, and from the clock before it the run goes on with the right one.
+
+### 7.8 The highest clock speed
+
+The owner's choice of 2026-12-30: "Find the slowest path between two clock edges, show it on the board, and give the highest clock speed that still works."
+
+**Build**
+
+- The highest clock speed of any circuit whose logic runs as gates or from a text, worked out from the delays on every way from one edge of the clock to the next, with the chips as they are set and with the slowest that their datasheets allow.
+- The slowest way, step by step, and drawn on both boards, through the blocks and over the breadboards' contacts and jumpers.
+- Beside it what the number does not cover: what is set by hand, what no way leads through, and where two things race and a slower clock does not help.
+
+**Done when**
+
+- At the speed that it gives, circuits do what they do with a slow clock: the reference computer with its six programs, the counters and random circuits, those with loads on their wires too (tests).
+- In the example Reference computer it names the way from the control ROM through the ALU to the zero flag, 564 ns, and the line is on both boards.
 
 ## Phase 8 · Analog in depth
 

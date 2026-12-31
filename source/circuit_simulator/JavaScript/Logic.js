@@ -253,6 +253,13 @@ class Logic {
 
 	/////////// Helpers
 
+	// How long an output takes to a value by a delay, [rise, fall], or null for none.
+	static #wait_for(value, delay) {
+		if (!delay) return 0;
+		if (value === 3 || value === 7) return delay[0];
+		return value === 2 || value === 6 ? delay[1] : Math.min(delay[0], delay[1]);
+	}
+
 	// How long an output takes from one value to another by a pin's times (Behavior.js), or null where they say nothing of such a change.
 	static #wait(times, from, to) {
 		const first = (...keys) => {
@@ -1260,17 +1267,8 @@ class Logic {
 	// An output of a part takes a value after one of its delays, [rise, fall], from when its input passed the middle.
 	#output(part, output, value, delay, time) {
 		const driver = part.first + output;
-		if (this.#settling) {
-			this.#force(driver, value);
-			return;
-		}
-		let wait = 0;
-		if (delay) {
-			if (value === 3 || value === 7) wait = delay[0];
-			else if (value === 2 || value === 6) wait = delay[1];
-			else wait = Math.min(delay[0], delay[1]);
-		}
-		this.#post(driver, value, this.#due(part, output, value, part.since, wait, time), part.slope);
+		if (this.#settling) this.#force(driver, value);
+		else this.#post(driver, value, this.#due(part, output, value, part.since, Logic.#wait_for(value, delay), time), part.slope);
 	}
 
 	// When an output changes that waits from a moment on, in ticks: to 0 or 1 sooner by its lead when it is on a bridge, since its voltage passes the middle that much later, and never before now.
@@ -1358,7 +1356,7 @@ class Logic {
 		return part.invert ? Logic.#not[value] : value;
 	}
 
-	// Data while the enable is active, Z while it is not, X while nobody knows. Its delay is the enable's where the output leaves Z or goes to it.
+	// Data while the enable is active, Z while it is not, X while nobody knows. Z comes by what the enable did last alone; every other value is there once both have come through: that, and what the data did last.
 	#tristate(part, times, time) {
 		const enable = this.#reads(part, 1);
 		const active = part.element.active === '0' ? 2 : 3;
@@ -1369,11 +1367,18 @@ class Logic {
 		}
 		else if (enable === 0) value = Logic.unset;
 		else if (enable !== Logic.unknown) value = Logic.open;
-		const driver = part.first;
-		const waiting = this.#pending_value[driver];
-		const before = waiting === Logic.#none ? this.#driver_value[driver] : waiting;
-		if (value === Logic.open) this.#output(part, 0, value, times.disable, time);
-		else this.#output(part, 0, value, before === Logic.open || this.#driver_value[driver] === Logic.open ? times.enable : times.data, time);
+		const off = value === Logic.open;
+		if (this.#settling || part.since === -Infinity) this.#output(part, 0, value, off ? times.disable : times.data, time);
+		else {
+			const enabled = this.#came(part, 1, value, off ? times.disable : times.enable, time);
+			this.#post(part.first, value, off ? enabled : Math.max(enabled, this.#came(part, 0, value, times.data, time)), part.slope);
+		}
+	}
+
+	// When what an input did last has come through to a part's first output: now for one that never moved.
+	#came(part, input, value, delay, time) {
+		const since = part.inputs[input] < 0 ? -Infinity : this.#since[part.inputs[input]];
+		return since === -Infinity ? time : this.#due(part, 0, value, since, Logic.#wait_for(value, delay), time);
 	}
 
 	// Q and its complement, each after its own delay: name, one of the part's times, or null for none.

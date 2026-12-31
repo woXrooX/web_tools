@@ -450,7 +450,7 @@ class App {
 		watches: its lanes (Memories.js) and how many words it has, as text, too; live, its words now (LiveMemory), or null while nobody tells them; how many answers are on their way that say which it is, before which a snapshot
 		tells of another one; and how many runs there were, so that a run's marks go when the next begins.
 	*/
-	static #computer_views = { memory: MemoryView, microcode: MicrocodeView, program: ProgramView, levels: LevelsView, debugger: DebuggerView, script: ScriptView, explain: ExplainView };
+	static #computer_views = { memory: MemoryView, microcode: MicrocodeView, program: ProgramView, levels: LevelsView, speed: SpeedView, debugger: DebuggerView, script: ScriptView, explain: ExplainView };
 	static #memory = { lanes: [], words: 0, text: '', live: null, waiting: 0, runs: 0 };
 	/*
 		The debugger (roadmap step 7.5; Debugger.js): what the simulation notes and stops at, the plan, or null for nothing, as text, too, and its columns, with what tells them from others and what the circuit has for them,
@@ -1685,6 +1685,7 @@ class App {
 		LessonsView.forget();
 		for (const id of Object.keys(this.#computer_views)) Surfaces.close(id);
 		LevelsView.changed();
+		SpeedView.forget();
 		DebuggerView.forget();
 		ScriptView.forget();
 		ExplainView.forget();
@@ -3435,7 +3436,7 @@ class App {
 		leaves the tool (ExportView.js, PrintView.js): picture_scene(view, readings) and block_scene(block), what a picture shows of the sheet in use and of a block's; state(), { live, running, now }, whether the sheet in use has
 		readings, whether time passes, and the circuit's time; copy(text, holder), to the clipboard; and download(blob, name), with export_name(what, kind). For explanations (ExplainView.js): solving(), { compiled, simulation, running, live }, what is solved now
 		and whether it runs; to_explain(), what the selection has to explain, or null (#to_explain); and explain(plan), what the solver noted for it (SolveNotes.explain). For the guided labs (LessonsView.js): circuit(), the id of the open one; open_circuit(id),
-		another one of this browser's, and whether it is there; put(document), another circuit in place of the open one, one undo step, with everything in view after it; and note_lab(lab), how far its lab came.
+		another one of this browser's, and whether it is there; put(document), another circuit in place of the open one, one undo step, with everything in view after it; and note_lab(lab), how far its lab came. For the clock speed (SpeedView.js): show_things(names), selects those things by their names in the whole circuit; and redraw(), for the way that both boards draw.
 	*/
 	static #page() {
 		return {
@@ -3455,6 +3456,8 @@ class App {
 			state: () => ({ live: Boolean(this.live), running: this.running, now: this.simulation ? this.simulation.now : 0 }),
 			sheet: () => this.document,
 			select: (id) => Editor.select([id]),
+			show_things: (names) => this.#show_things(names),
+			redraw: () => this.request_draw(),
 			edit: (action, path = this.path) => {
 				Editor.remember(path);
 				action();
@@ -4388,6 +4391,7 @@ class App {
 				hover_value: Builder.hover_value,
 				editing_value: this.value_editing("breadboard"),
 				net: net ? net.bench : null,
+				trail: editing ? null : this.#trail_on(null),
 				strip: this.#selected_strip(selection),
 				preview: Builder.preview,
 				free: Views.free_area(),
@@ -4429,6 +4433,7 @@ class App {
 				editing_value: path === used ? editing_value : null,
 				preview: pointed ? Editor.preview : {},
 				net: net ? this.#net_on_sheet(net) : null,
+				trail: editing ? null : this.#trail_on(path),
 				still: Viewing.on,
 				far: far,
 				idle: Boolean(this.compiled && this.compiled.idle),
@@ -4596,6 +4601,13 @@ class App {
 		const { wires, pins } = sheet.members;
 		const here = path === this.path ? at : null;
 		return wires.size || pins.length || here || !this.path ? { wires: wires, pins: pins, at: here, text: text, dashed: dashed } : null;
+	}
+
+	// What the sheet at a path shows of the slowest way of the clock (SpeedView.js, Trail.of), or for null the breadboard; null while that was not asked for last in the footer, or where it does not go.
+	static #trail_on(path) {
+		const trail = this.compiled && Footer.last() === "speed" ? SpeedView.trail(this.compiled.whole) : null;
+		if (!trail) return null;
+		return path === null ? trail.bench : trail.sheets.get(path) || null;
 	}
 
 	/*
@@ -5282,6 +5294,7 @@ class App {
 			}, closed: () => {
 				this.#watch_memory();
 				if (id === "debugger") this.#plan_debug();
+				if (id === "speed") this.request_draw();
 				this.#update_chrome();
 				this.#mark_memory_buttons();
 				this.#mark_explain_button();

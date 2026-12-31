@@ -69,7 +69,7 @@
 	runs of words, each at its first address; the others are as the text has them. New contents while it runs (refill) are written into the words where they differ from those before,
 	as if a programmer had them for a moment. One memory of a machine can be watched: then it lists the words that are read and written.
 
-	A program (read): { slots, inputs, outputs, registers, memories, edges, level, delays, conditions, limits, supplies, family, loads,
+	A program (read): { slots, inputs, outputs, registers, memories, edges, level, flows, delays, conditions, limits, supplies, family, loads,
 	drives, current, names }, closures and plain data, the same for all instances. slots: [{ name, kind, width, high, start }], kind "in", "out", "register" or "name"; a
 	pin that works both ways has two. inputs and outputs: [{ slot, bit, pin, name }], one for each bit of the pins, in the pins' order, the
 	lowest bit first. edges: the pins that some on waits for, [{ slot, rising, body, writes }], writes: Map(a register's slot -> the bits of it that the on can give a value). delays: [{ from, to, when, list }], the places of inputs and
@@ -77,6 +77,8 @@
 	on_high, on_low, off_high, off_low }, those that are given, each [typical, maximum]. limits: [{ rule, pins, at, level, list, alone }], alone: those of a hold time's pins that have no setup time before that edge. loads: [{ pins, points }], the current into those inputs at some voltages,
 	[[volts, amperes]]; drives: [{ pins, high, low, short, bus, supply, line }], the current out of those outputs while they are high, and into them while they are low, and whether they are bus drivers;
 	current: { typical, maximum, supply }; supply: the voltage it is for, or null. names: whether an on uses a name of its own.
+	flows: what gets a value from what, for BehaviorWays.js: [{ edge, whens, slot, low, width, index, memory, address, right, shift }], one for each target of each statement: the edge of the on that it is under, one of edges, or null;
+	the conditions of the ifs around it, [{ condition, so }], so: whether it has to be true; the bits of a slot that get a value, or with index, an expression, one of them; or a memory's word at an address, slot null; and from which bit of the right side on.
 */
 class Behavior {
 	/////////////////////////// Static
@@ -141,6 +143,34 @@ class Behavior {
 		return width >= 32 ? -1 : (1 << width) - 1;
 	}
 
+	// The place of a slot's bit among all bits of a program, and that of a bit of a memory, of all its words together.
+	static slot_bit(slot, bit) {
+		return slot * this.most_bits + bit;
+	}
+
+	static memory_bit(memory, bit) {
+		return -1 - memory * this.most_bits - bit;
+	}
+
+	/*
+		What each bit of an expression is worked out from, the lowest first: [Map(the place of a bit -> which way it goes with that one: 1 the same way, 2 the other way, 3 either)]. machine: what is known, so what a pin that is tied to a
+		supply decides is left out: a bit that is known is worked out from none.
+	*/
+	static needs(node, machine) {
+		const bits = node.needs(machine);
+		node.run(machine);
+		const { unknown } = machine;
+		for (const [bit, from] of bits.entries())
+			if (!(unknown >>> bit & 1)) from.clear();
+		return bits;
+	}
+
+	// Adds what one bit is worked out from to what another one is that goes with it this way.
+	static join(into, from, way = 1) {
+		for (const [place, goes] of from || []) into.set(place, (into.get(place) || 0) | (way === 3 ? 3 : way === 1 ? goes : goes >> 1 | (goes & 1) << 1));
+		return into;
+	}
+
 
 	/////////// Helpers
 
@@ -150,7 +180,7 @@ class Behavior {
 
 	static #program(text, pins) {
 		if (text.length > this.text_limit) this.#wrong(0, "It has more than " + this.text_limit + " characters.");
-		const program = { slots: [], inputs: [], outputs: [], registers: [], memories: [], edges: [], level: [], delays: [], conditions: [], limits: [], supplies: [], family: null, loads: [], drives: [], current: null, names: false };
+		const program = { slots: [], inputs: [], outputs: [], registers: [], memories: [], edges: [], level: [], flows: [], delays: [], conditions: [], limits: [], supplies: [], family: null, loads: [], drives: [], current: null, names: false };
 		// What each name means: { read, write, width, high, kind, memory }, slots.
 		const scope = new Map();
 		for (const [pin, { name, width, direction }] of pins.entries()) {
@@ -166,7 +196,7 @@ class Behavior {
 			scope.set(name, entry);
 		}
 		const lines = this.#lines(text);
-		const state = { program: program, scope: scope, lines: lines, at: 0, supply: null, under: null };
+		const state = { program: program, scope: scope, lines: lines, at: 0, supply: null, under: null, whens: [] };
 		while (state.at < lines.length) {
 			if (lines[state.at].indent > lines[0].indent) this.#wrong(lines[state.at].number, "It is further to the right than the lines around it.");
 			const statement = this.#statement(state, lines[0].indent);
@@ -325,7 +355,10 @@ class Behavior {
 	static #if(state, reader, indent) {
 		reader.word();
 		const condition = this.#expression(state, reader);
+		const { whens } = state;
+		state.whens = whens.concat({ condition: condition, so: true });
 		const then = this.#body(state, reader, indent);
+		state.whens = whens.concat({ condition: condition, so: false });
 		let other = null;
 		const next = state.lines[state.at];
 		if (next && next.indent === indent && /^else(?![\p{L}\p{N}_])/u.test(next.text)) {
@@ -334,6 +367,7 @@ class Behavior {
 			rest.word();
 			other = rest.is_word("if") ? this.#if(state, rest, indent) : this.#body(state, rest, indent);
 		}
+		state.whens = whens;
 		return (machine) => {
 			condition.run(machine);
 			if (machine.value) then(machine);
@@ -363,6 +397,13 @@ class Behavior {
 		if (targets.length === 1 && targets[0].fresh) targets[0].declare(right.width);
 		for (const { fresh, name } of targets)
 			if (fresh && targets.length > 1) this.#wrong(reader.line, name + " is no pin and no register. Give a name of its own a line of its own.");
+		// The last one gets the lowest bits.
+		targets.reverse();
+		let from = 0;
+		for (const { gets, width } of targets) {
+			state.program.flows.push(Object.assign({ edge: state.under, whens: state.whens, slot: null, low: 0, width: width, index: null, memory: null, address: null, right: right, shift: from }, gets));
+			from += width;
+		}
 		if (targets.length === 1) {
 			const [{ store }] = targets;
 			return (machine) => {
@@ -370,8 +411,6 @@ class Behavior {
 				store(machine, machine.value, machine.unknown, machine.open);
 			};
 		}
-		// The last one gets the lowest bits.
-		targets.reverse();
 		return (machine) => {
 			right.run(machine);
 			const { value, unknown, open } = machine;
@@ -384,8 +423,8 @@ class Behavior {
 	}
 
 	/*
-		What can get a value: { name, drives, width, store(machine, value, unknown, open) }, for a register, an output (drives), some of their bits or
-		a word of a memory; or, for a name that is new here, { fresh, name, declare(width) }, which makes store.
+		What can get a value: { name, drives, width, gets, store(machine, value, unknown, open) }, for a register, an output (drives), some of their bits or
+		a word of a memory, gets: which of them, as a flow has it (see the header of this file); or, for a name that is new here, { fresh, name, declare(width) }, which makes both.
 	*/
 	static #target(state, reader) {
 		const name = reader.name();
@@ -400,6 +439,7 @@ class Behavior {
 				program.slots.push({ name: name, kind: "name", width: width, start: null });
 				scope.set(name, { kind: "name", width: width, read: slot, write: slot });
 				target.width = width;
+				target.gets = { slot: slot };
 				target.store = (machine, value, unknown) => {
 					machine.values[slot] = value & ~unknown;
 					machine.unknowns[slot] = unknown;
@@ -418,12 +458,12 @@ class Behavior {
 		};
 		if (!reader.is('[')) {
 			writes(0, found.width);
-			return { name: name, drives: drives, width: found.width, store: this.#store(slot, 0, found.width, !drives, Boolean(under)) };
+			return { name: name, drives: drives, width: found.width, gets: { slot: slot }, store: this.#store(slot, 0, found.width, !drives, Boolean(under)) };
 		}
 		const { low, width, index } = this.#bits(state, reader, found.width, name);
 		if (!index) {
 			writes(low, width);
-			return { name: name, drives: drives, width: width, store: this.#store(slot, low, width, !drives, Boolean(under)) };
+			return { name: name, drives: drives, width: width, gets: { slot: slot, low: low }, store: this.#store(slot, low, width, !drives, Boolean(under)) };
 		}
 		// One bit whose place is worked out: every one it can mean may be it.
 		writes(0, found.width);
@@ -433,6 +473,7 @@ class Behavior {
 			name: name,
 			drives: drives,
 			width: 1,
+			gets: { slot: slot, width: found.width, index: index },
 			store: (machine, value, unknown, open) => {
 				index.run(machine);
 				const { value: at, unknown: doubt } = machine;
@@ -482,6 +523,7 @@ class Behavior {
 			name: name,
 			drives: false,
 			width: width,
+			gets: { memory: memory, address: address },
 			store: (machine, value, unknown, open) => {
 				address.run(machine);
 				machine.write(memory, machine.value, machine.unknown, value, unknown | open, under);
@@ -507,7 +549,17 @@ class Behavior {
 		return { low: first.constant, width: 1, index: null };
 	}
 
-	// ---- expressions: { width, constant, open, run }, constant its number or null, open whether it is Z; run leaves its bits in the machine ----
+	/*
+		---- expressions: { width, constant, open, run, needs }, constant its number or null, open whether it is Z; run leaves its bits in the machine; needs(machine) says what they are worked out from, as the API of that name does, but for
+		what is known (see there) ----
+	*/
+
+	// All that several bits are worked out from, as one.
+	static #any(bits, way) {
+		const all = new Map();
+		for (const from of bits) this.join(all, from, way);
+		return all;
+	}
 
 	static #expression(state, reader, drives = false) {
 		const node = this.#choice(state, reader, drives);
@@ -545,6 +597,18 @@ class Behavior {
 				machine.value &= ~differs;
 				machine.unknown = differs;
 				machine.open &= ~differs;
+			},
+			needs: (machine) => {
+				condition.run(machine);
+				if (machine.value || !machine.unknown) return this.needs(machine.value ? one : other, machine);
+				const all = this.#any(this.needs(condition, machine), 3);
+				const sides = [this.needs(one, machine), this.needs(other, machine)];
+				const bits = [];
+				for (let bit = 0; bit < width; bit++) {
+					bits.push(new Map(all));
+					for (const side of sides) this.join(bits[bit], side[bit]);
+				}
+				return bits;
 			}
 		};
 	}
@@ -687,8 +751,53 @@ class Behavior {
 				right.run(machine);
 				work(machine, value, unknown);
 				machine.open = 0;
-			}
+			},
+			needs: (machine) => this.#needs_of_two(operator, left, right, width, machine)
 		};
+	}
+
+	static #needs_of_two(operator, left, right, width, machine) {
+		const [one, other] = [this.needs(left, machine), this.needs(right, machine)];
+		const bits = [];
+		for (let bit = 0; bit < width; bit++) bits.push(new Map());
+		const every = (from, way) => {
+			for (const into of bits) this.join(into, from, way);
+		};
+		if (operator === '&' || operator === '|') {
+			for (const [bit, into] of bits.entries()) this.join(this.join(into, one[bit]), other[bit]);
+			return bits;
+		}
+		if (operator === '^') {
+			// Beside a bit that is known, it goes one way.
+			for (const [side, beside] of [[one, right], [other, left]]) {
+				beside.run(machine);
+				const { value, unknown } = machine;
+				for (const [bit, into] of bits.entries()) this.join(into, side[bit], unknown >>> bit & 1 ? 3 : value >>> bit & 1 ? 2 : 1);
+			}
+			return bits;
+		}
+		if (operator === '+' || operator === '-') {
+			// Each bit from those below it too; and the one above them all, a carry or a borrow, goes one way with each.
+			const top = Math.max(left.width, right.width);
+			const [first, second] = operator === '+' ? [1, 1] : [2, 1];
+			for (const [bit, into] of bits.entries())
+				for (let lower = 0; lower <= bit; lower++) this.join(this.join(into, one[lower], bit < top ? 3 : first), other[lower], bit < top ? 3 : second);
+			return bits;
+		}
+		if (operator === "<<" || operator === ">>") {
+			right.run(machine);
+			const { value: by, unknown } = machine;
+			if (unknown) {
+				every(this.#any(one, 1), 1);
+				every(this.#any(other, 3), 1);
+			}
+			else for (const [bit, into] of bits.entries()) this.join(into, one[operator === "<<" ? bit - by : bit + by]);
+			return bits;
+		}
+		const [first, second] = operator === "&&" || operator === "||" ? [1, 1] : operator[0] === '<' ? [2, 1] : operator[0] === '>' ? [1, 2] : [3, 3];
+		every(this.#any(one, first), 1);
+		every(this.#any(other, second), 1);
+		return bits;
 	}
 
 	static #unary(state, reader) {
@@ -727,6 +836,12 @@ class Behavior {
 				run: (machine) => {
 					inner.run(machine);
 					work(machine);
+				},
+				needs: (machine) => {
+					const bits = this.needs(inner, machine);
+					if (operator !== '~') return [this.#any(bits, operator === '!' ? 2 : operator === '^' ? 3 : 1)];
+					for (const [bit, from] of bits.entries()) bits[bit] = this.join(new Map(), from, 2);
+					return bits;
 				}
 			};
 		}
@@ -756,7 +871,8 @@ class Behavior {
 					machine.value = 0;
 					machine.unknown = 0;
 					machine.open = -1;
-				}
+				},
+				needs: () => []
 			};
 		}
 		else {
@@ -776,7 +892,8 @@ class Behavior {
 				machine.value = value | 0;
 				machine.unknown = 0;
 				machine.open = 0;
-			}
+			},
+			needs: () => []
 		};
 	}
 
@@ -798,11 +915,22 @@ class Behavior {
 					address.run(machine);
 					machine.recall(memory, machine.value, machine.unknown);
 					machine.open = 0;
+				},
+				needs: (machine) => {
+					const all = this.#any(this.needs(address, machine), 3);
+					const bits = [];
+					for (let bit = 0; bit < width; bit++) bits.push(new Map(all).set(this.memory_bit(memory, bit), 1));
+					return bits;
 				}
 			};
 		}
 		if (found.kind === "name" && state.under) program.names = true;
 		const slot = found.read < 0 ? found.write : found.read;
+		const needs = () => {
+			const bits = [];
+			for (let bit = 0; bit < found.width; bit++) bits.push(new Map([[this.slot_bit(slot, bit), 1]]));
+			return bits;
+		};
 		if (found.kind === "output") {
 			if (!program.slots[slot].given || state.under) this.#wrong(reader.line, name + " is an output" + (state.under ? ": under on, read the register that it comes from." : " that has no value yet: give it one on a line above."));
 			return {
@@ -813,7 +941,8 @@ class Behavior {
 					machine.value = machine.values[slot];
 					machine.unknown = machine.unknowns[slot] | machine.opens[slot];
 					machine.open = 0;
-				}
+				},
+				needs: needs
 			};
 		}
 		return {
@@ -824,7 +953,8 @@ class Behavior {
 				machine.value = machine.values[slot];
 				machine.unknown = machine.unknowns[slot];
 				machine.open = 0;
-			}
+			},
+			needs: needs
 		};
 	}
 
@@ -855,6 +985,13 @@ class Behavior {
 				const [ones, zeros] = [value & bits, ~(value | unknown) & all & bits];
 				machine.unknown = outside || unknown & bits || (ones && zeros) ? 1 : 0;
 				machine.value = machine.unknown || !ones ? 0 : 1;
+			},
+			needs: (machine) => {
+				const bits = this.needs(node, machine);
+				if (!index) return bits.slice(low, low + width);
+				const all = this.#any(this.needs(index, machine), 3);
+				index.run(machine);
+				return [machine.unknown ? this.join(all, this.#any(bits, 1)) : bits[machine.value] || new Map()];
 			}
 		};
 	}
@@ -885,6 +1022,14 @@ class Behavior {
 				}
 				machine.value = value;
 				machine.unknown = unknown;
+			},
+			needs: (machine) => {
+				const bits = [];
+				for (const part of parts.toReversed()) {
+					const own = this.needs(part, machine);
+					for (let bit = 0; bit < part.width; bit++) bits.push(own[bit] || new Map());
+				}
+				return bits;
 			}
 		};
 	}

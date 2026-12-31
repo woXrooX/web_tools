@@ -54,8 +54,9 @@ class Camera {
 	static background = Background.complete("dot_grid");
 	// Whether marks have a dark edge (see the header).
 	static cased = false;
-	// Screen pixels: the rings that mark a part's end, and the size and line height of the captions' font.
+	// Screen pixels: the rings that mark a part's end, how wide a signal's trail is, and the size and line height of the captions' font.
 	static ring = 6;
+	static trail_width = 2.5;
 	static caption_size = 11;
 	static caption_line = 13;
 
@@ -506,6 +507,31 @@ class Camera {
 		context.textAlign = "left";
 		context.textBaseline = "bottom";
 		this.pill(context, text, point.x + 10, point.y - 8, this.colors.ink);
+	}
+
+	// Lines of a signal's trail (Trail.js), [{ points, dashed }], width pixels wide, each with an arrowhead at its end.
+	static draw_trail(context, lines, width) {
+		context.lineCap = "round";
+		context.lineJoin = "round";
+		for (const { points, dashed } of lines) {
+			const places = [];
+			for (const point of points) places.push(this.at(point));
+			context.beginPath();
+			context.moveTo(places[0].x, places[0].y);
+			for (const { x, y } of places.slice(1)) context.lineTo(x, y);
+			this.stroke(context, this.colors.ink, width, dashed ? [2.5 * width, 2.5 * width] : []);
+			const [from, tip] = places.slice(-2);
+			const length = Math.hypot(tip.x - from.x, tip.y - from.y);
+			if (!length) continue;
+			const [across, down] = [(tip.x - from.x) / length * width, (tip.y - from.y) / length * width];
+			context.beginPath();
+			context.moveTo(tip.x, tip.y);
+			context.lineTo(tip.x - 4 * across - 2 * down, tip.y - 4 * down + 2 * across);
+			context.lineTo(tip.x - 4 * across + 2 * down, tip.y - 4 * down - 2 * across);
+			context.closePath();
+			context.fillStyle = this.colors.ink;
+			context.fill();
+		}
 	}
 
 	/*

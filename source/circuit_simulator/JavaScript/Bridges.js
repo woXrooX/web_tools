@@ -318,7 +318,7 @@ class LogicInput {
 	#levels = null;
 	#network = null;
 	#signal = -1;
-	// The voltage and the time of the last accepted point; when the voltage last passed the middle of the supply; when the level last changed, at which voltage, and what it was before.
+	// The voltage and the time of the last accepted point; when the voltage last passed the middle since the level was last known, or -Infinity, which may be in the very step in which it left that one; when the level last changed, at which voltage, and what it was before.
 	#voltage = 0;
 	#time = 0;
 	#middle = -Infinity;
@@ -467,7 +467,7 @@ class LogicInput {
 			if (ahead > 0 && ahead <= Bridges.between(points, unsure, supply) / 2) since += ahead;
 		}
 		else {
-			if (this.#middle >= this.#changed) since = this.#middle;
+			if (this.#middle > -Infinity) since = this.#middle;
 			// How long an edge takes from one threshold to the other says how long it takes from 10 % to 90 %; one that passed both in a step, by its speed.
 			if (this.level !== Logic.unknown && rate !== 0) slope = 0.8 * supply / Math.abs(rate);
 			else if (this.level === Logic.unknown && this.#before !== level && this.#before !== Logic.unknown && voltage !== this.#entered) slope = 0.8 * supply * (engine.now - this.#changed) / Math.abs(voltage - this.#entered);

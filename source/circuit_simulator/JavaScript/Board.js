@@ -76,6 +76,8 @@ class Board extends Camera {
 	static #net_wash = 9;
 	// How wide a wash is at most on an inside, in its squares: small as it is, one wire's would else cover its neighbours.
 	static #wash_inside = 1.2;
+	// How wide a signal's trail is at most, in grid squares.
+	static #trail_share = 0.3;
 	// The zoom below which a caption shows only where it has room; the captions that have none, by their sheet's path and their part's id: "caption", or "value" when only that is left out; and the boxes on the screen that texts have taken (#take_room).
 	static #crowded_zoom = 0.5;
 	static #left_out = new Map();
@@ -500,7 +502,10 @@ class Board extends Camera {
 		this.#draw_parts(context, scene, seen, far, alpha);
 		// Current dots, from the computed currents.
 		if (live && scene.settings.dots && !far) this.#draw_dots(context, circuit, compiled, live, scene, seen);
+		// A signal's trail goes under what is inside the parts, which has its own, and through a part over that.
+		if (scene.trail) this.#draw_trail(context, scene.trail.lines, false);
 		for (const inside of scene.insides || []) this.#draw_inside(context, inside, scene, alpha);
+		if (scene.trail) this.#draw_trail(context, scene.trail.lines, true);
 
 		// What is being drawn.
 		if (preview.wire) {
@@ -514,6 +519,16 @@ class Board extends Camera {
 		}
 		if (preview.ghost) this.#draw_part(context, preview.ghost, null, this.colors.ink, 0.55 * alpha, this.#border(preview.ghost, scene));
 		context.globalAlpha = 1;
+	}
+
+	// Those lines of a signal's trail (Trail.js) that go through parts, or the others, on the sheet that this.view is of, thinner where that is small.
+	static #draw_trail(context, lines, through) {
+		const wanted = [];
+		for (const line of lines)
+			if (line.through === through) wanted.push(line);
+		this.use_screen(context);
+		this.draw_trail(context, wanted, Math.min(this.trail_width, this.#trail_share * this.grid * this.view.zoom));
+		this.use_world(context);
 	}
 
 	// How a net is drawn that a grid point (key) is on, by what it carries: { color, state }, state 'X' for one of logic that is unknown, 'Z' for one that nothing drives, else another text or null.
@@ -579,7 +594,7 @@ class Board extends Camera {
 		if (far) this.#draw_outlines(context, scene, alpha);
 		for (const part of circuit.parts) {
 			const { color, mark } = this.#look_of(part, scene);
-			if ((far && !mark) || !this.#in_view(Parts.bounds(part), seen)) continue;
+			if ((far && !mark && !(scene.trail && scene.trail.parts.has(part.id))) || !this.#in_view(Parts.bounds(part), seen)) continue;
 			const reading = live ? live.readings.get(part.id) || null : null;
 			this.#draw_part(context, part, reading, color, alpha, this.#border(part, scene));
 			if (compiled && compiled.logic) this.#draw_bridges(context, part, compiled, color);
@@ -587,14 +602,14 @@ class Board extends Camera {
 	}
 
 	// How a part of a sheet is drawn: { color, mark, faint, touched, selected }. color: its symbol's; mark: the token of the color that says what is wrong with it, or null; faint: whether it is not simulated, and no mark says so; touched: whether it is selected or under the pointer, which its color tells before anything else.
-	static #look_of({ id }, { live, highlight, damaged, selection, hover, idle, unwired }) {
+	static #look_of({ id }, { live, highlight, damaged, selection, hover, idle, unwired, trail }) {
 		const issues = live ? live.issues.get(id) || [] : [];
 		let mark = highlight ? highlight.parts.get(id) || null : null;
 		if (issues.length || (damaged && damaged.has(id))) mark = "danger";
 		const faint = idle || (!mark && Boolean(unwired && unwired.has(id)));
 		const selected = selection.has(id);
 		const touched = selected || hover === id;
-		return { color: this.colors[touched ? "ink" : mark || this.#plain_ink(faint)], mark: mark, faint: faint, touched: touched, selected: selected };
+		return { color: this.colors[touched || (!mark && trail && trail.parts.has(id)) ? "ink" : mark || this.#plain_ink(faint)], mark: mark, faint: faint, touched: touched, selected: selected };
 	}
 
 	// The token of the color of what nothing is said of. faint: whether it is not simulated.
@@ -694,6 +709,12 @@ class Board extends Camera {
 		this.paint_background(context, { left: near.x + off, top: near.y + off, right: far.x - off, bottom: far.y - off }, share);
 		this.#draw_plane(context, scene, share);
 		this.#draw_links(context, part, place, scene, outside, share);
+		if (scene.trail) {
+			const lines = [];
+			for (const { port, points } of place.links)
+				if (scene.trail.ports.has(port)) lines.push({ points: scene.trail.ports.get(port) ? points : points.toReversed(), dashed: false, through: false });
+			this.#draw_trail(context, lines, false);
+		}
 		this.view = outer;
 		this.#draw_pin_names(context, part, share, border ? (outline - this.#stroke * finer * outer.zoom) / 2 : 0, this.#look_of(part, outside).faint);
 		// The outline of the sheet in use.

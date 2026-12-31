@@ -415,6 +415,51 @@ function tests(lookup) {
 			}
 		},
 		{
+			id: "logic_tristate",
+			group: "Gate level",
+			title: "A tri-state buffer that both of its inputs move",
+			about: "Its data takes 20 ns to a 1 and 22 ns to a 0, its enable 5 and 6 ns to let the data out, and 8 ns to take it away. What comes out has to wait for both: data that moved just before the enable is not out any sooner because of it. An enable that was unknown takes its own time too, not the data's. And what takes it away is the enable alone, also where the data is on a slow edge that passes the middle before the enable does, and is over only after it.",
+			run: () => {
+				// The changes of the output, in nanoseconds from the first move on. from: what data and enable are at first; moves: [nanoseconds, input, value, since], since: when its voltage passed the middle, on a slow edge.
+				const changes = (from, moves) => {
+					const both = (rise, fall) => ({ rise: [rise * 1e-9], fall: [fall * 1e-9] });
+					const logic = new logic_class({ nets: 3, supplies: [{ voltage: 5 }], parts: [
+						{ id: 'A', kind: "outside", inputs: [], outputs: [0] },
+						{ id: "EN", kind: "outside", inputs: [], outputs: [1] },
+						{ id: "U1", kind: "tristate", active: '1', invert: false, inputs: [0, 1], outputs: [2], supply: 0, timing: { points: null, range: null, delays: { data: both(20, 22), enable: both(5, 6), disable: both(8, 8) }, limits: {}, slope: 0 } }
+					] });
+					logic.start(new Map([['A', logic_class.code(from[0])], ["EN", logic_class.code(from[1])]]));
+					logic.watch([2]);
+					const seen = [];
+					let last = letters[logic.nets[2]];
+					logic.on_change = (time, before) => {
+						const now = letters[logic.nets[2]];
+						if (before || now === last) return;
+						last = now;
+						seen.push((time / 1000 - 100) + ' ' + now);
+					};
+					for (const [time, input, value, since = time] of moves) {
+						logic.advance((100 + time) * 1000);
+						logic.drive(input, logic_class.code(value), (100 + since) * 1000, 0);
+					}
+					logic.advance(1e6);
+					return seen.join(", ");
+				};
+				return [
+					same("Data up, the enable 2 ns later", changes("00", [[0, 'A', '1'], [2, "EN", '1']]), "20 1"),
+					same("Data down, the enable 2 ns later", changes("10", [[0, 'A', '0'], [2, "EN", '1']]), "22 0"),
+					same("Data up, the enable 18 ns later", changes("00", [[0, 'A', '1'], [18, "EN", '1']]), "23 1"),
+					same("The enable, data up 2 ns later", changes("00", [[0, "EN", '1'], [2, 'A', '1']]), "22 1"),
+					same("The enable, and data up long after", changes("00", [[0, "EN", '1'], [100, 'A', '1']]), "6 0, 120 1"),
+					same("The enable from unknown to on", changes("1X", [[0, "EN", '1']]), "5 1"),
+					same("From unknown to off", changes("1X", [[0, "EN", '0']]), "8 Z"),
+					same("Off, and on again before it is off", changes("11", [[0, "EN", '0'], [3, "EN", '1']]), ''),
+					same("Off", changes("11", [[0, "EN", '0']]), "8 Z"),
+					same("Off, and data that passed the middle 1 ns before that", changes("01", [[0, 'A', 'X'], [2, "EN", '0'], [4, 'A', '1', 1]]), "10 Z")
+				];
+			}
+		},
+		{
 			id: "logic_rules",
 			group: "Gate level",
 			title: "Setup, hold, pulse width and removal times",

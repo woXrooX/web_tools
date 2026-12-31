@@ -1,6 +1,6 @@
 /*
 	circuit_simulator: the footer, the pane under the boards that is as wide as the page (the owner's layout, 2026-12-28; Roadmap.md, step 2.7). Its row has, from the left, the buttons of a window, a tab for each tool of the
-	circuit (the scope, the sweep, the debugger, the memory, the program, the microcode, the levels, the script and the problems), and the view controls. The tool whose tab was pressed shows under the row.
+	circuit (the scope, the sweep, the debugger, the memory, the program, the microcode, the levels, the clock speed, the script and the problems), and the view controls. The tool whose tab was pressed shows under the row.
 
 	A press on a tab opens its tool, on the one that shows it closes the footer down to its row. Every tool has the same height, so the boards keep theirs from one to the next.
 	What belongs to something that is selected (Explain it, Measure it and Test it in its panel) has a tab at the end from when it opens until its ✕ is pressed or another circuit opens.
@@ -34,7 +34,7 @@ class Footer {
 	static #svg = null;
 	static #open = null;
 	// The tools of every circuit in their order, and what belongs to something that is selected: each one's surface, and the name on its tab.
-	static #tools = [["scope", "Scope"], ["sweep", "Sweep"], ["debugger", "Debugger"], ["memory", "Memory"], ["program", "Program"], ["microcode", "Microcode"], ["levels", "Levels"], ["script", "Script"], ["status", "Problems"]];
+	static #tools = [["scope", "Scope"], ["sweep", "Sweep"], ["debugger", "Debugger"], ["memory", "Memory"], ["program", "Program"], ["microcode", "Microcode"], ["levels", "Levels"], ["speed", "Clock speed"], ["script", "Script"], ["status", "Problems"]];
 	static #extras = new Map([["explain", "Explain"], ["gate", "Gate"], ["test", "Tests"]]);
 	// Those of the extras that have a tab, in the order in which they opened.
 	static #kept = [];
@@ -117,6 +117,11 @@ class Footer {
 	static toggle() {
 		if (Surfaces.front()) this.#minimize();
 		else this.#bring_back(this.#before.maximized);
+	}
+
+	// The tool that opened last, whether or not it still shows.
+	static last() {
+		return this.#last;
 	}
 
 	// Whether there is none: a person has hidden it, and nothing shows in it.

@@ -106,6 +106,7 @@ class Bench extends Camera {
 			const reading = live ? live.readings.get(part.id) || null : null;
 			const issues = live ? live.issues.get(part.id) || [] : [];
 			let color = null;
+			if (scene.trail && scene.trail.parts.has(part.id)) color = this.colors.ink;
 			if (highlight.parts.has(part.id)) color = this.colors[highlight.parts.get(part.id)];
 			if (issues.length || damaged.has(part.id)) color = this.colors.danger;
 			if (scene.hover === part.id || selection.has(part.id)) color = this.colors.ink;
@@ -123,6 +124,7 @@ class Bench extends Camera {
 		// The layer in pixels of the canvas: dashed lines, flags, captions and marks.
 		this.use_screen(context);
 		this.#draw_missing(context, wiring, net);
+		if (scene.trail) this.draw_trail(context, scene.trail.lines, this.trail_width);
 		for (const part of document.parts)
 			if (spots.has(part.id) && Packages.of(part).mount === "flag") this.#draw_flag(context, part, spots.get(part.id), selection.has(part.id) || scene.hover === part.id, 1);
 		if (preview.ghost && Packages.of(preview.ghost).mount === "flag") this.#draw_flag(context, preview.ghost, Breadboard.spot(preview.ghost), true, 0.8);

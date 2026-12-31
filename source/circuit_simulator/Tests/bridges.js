@@ -8,6 +8,7 @@
 	- An output past its datasheet's absolute maximum is said, and is damaged after a while.
 	- A chip whose own load pulls its supply to the least that it is made for works on there, and the run goes on.
 	- No chip is a battery: at any supply, without one, and while an output changes, a chip gives no more power than it takes.
+	- A part's delay counts from the middle of the edge at its input, however few time points of the run lie on that.
 	- A ring of three inverters loaded as the datasheet loads them has the period its delays add up to.
 	- The points of a run are the same bit for bit however it is cut into commands.
 	- A net with nothing but transistors' gates on it comes to rest where the curve of the output that drives it is flat too.
@@ -481,6 +482,35 @@ function tests(lookup) {
 						for (const supply of run.curve("VCC").y) highest = Math.max(highest, supply);
 						checks.push({ label: name + " at gate level on 5 V over " + series + " Ω: the highest voltage of its supply's net", value: highest, limit: 5.001, unit: "volt", passed: highest <= 5.001 });
 					}
+				return checks;
+			}
+		},
+		{
+			id: "bridge_middle",
+			group: "Analog meets digital",
+			title: "A delay counts from the middle of the edge",
+			about: "A pin of a 74LS chip reads 0 up to 0.8 V and 1 from 2 V on, and its part's delay counts from when the voltage passes 1.3 V, as in a datasheet. That holds however few time points of the run lie on the edge: also where the voltage goes past 0.8 V and 1.3 V in one step. A voltage that turns back before the middle counts from when the pin reads its old level again.",
+			run: () => {
+				const input_class = lookup("LogicInput");
+				const logic = lookup("Logic");
+				const checks = [];
+				// The voltages at some times, in ns, and what the pin says at the last of them: its level, and since when.
+				for (const [label, points, level, since] of [
+					["Up, past both in one step", [[0, 0.2], [1, 0.79], [1.1, 1.4], [1.2, 2.1]], '1', 1 + 0.1 * (1.3 - 0.79) / (1.4 - 0.79)],
+					["Down, past both in one step", [[0, 3], [1, 2.01], [1.1, 1.2], [1.2, 0.7]], '0', 1 + 0.1 * (2.01 - 1.3) / (2.01 - 1.2)],
+					["Up, in two steps", [[0, 0.2], [1, 0.81], [1.1, 1.2], [1.2, 1.4], [1.3, 2.1]], '1', 1.15],
+					["Up and back before the middle", [[0, 0.2], [1, 0.79], [1.1, 1.2], [1.2, 0.7]], '0', 1.2]
+				]) {
+					const engine = { now: 0, pin: 0, voltage: (node) => node === 1 ? engine.pin : node === 2 ? 5 : 0 };
+					const input = new input_class({ id: 'A', nodes: [1, 2, 0], levels: { points: [5], range: [4.75, 5.25], low: [0.8], middle: [1.3], high: [2], unsure: [4e-8] } });
+					let change = null;
+					for (const [index, [time, voltage]] of points.entries()) {
+						Object.assign(engine, { now: time * 1e-9, pin: voltage });
+						if (index) change = input.notice(engine) || change;
+						else input.begin(engine);
+					}
+					checks.push(same(label + ": the level", logic.values[change.value], level), near(label + ": since when", change.since * 1e-12, since * 1e-9, 1e-12, "second"));
+				}
 				return checks;
 			}
 		},
