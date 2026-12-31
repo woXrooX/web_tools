@@ -62,7 +62,8 @@ class FakePage {
 	requests = [];
 	reloads = 0;
 	starts = 0;
-	style = null;
+	// The shared styles by the page's version, in the order of the page.
+	styles = [];
 	loading = null;
 	classes = new FakeClasses();
 	card = { hidden: true, text: { textContent: '' }, button: { onclick: null } };
@@ -81,7 +82,7 @@ class FakePage {
 	/*
 		protocol, "https:" and the like; now, the clock's time in milliseconds; date, when the page is from; server, the date that the server says of it, or null where it does not answer; search, what is after the page's address; storage, what the browser keeps for the page, by its keys, or null where it keeps nothing.
 	*/
-	constructor({ protocol = "https:", now = 1000, date = "12/28/2026 13:05:00", server = null, search = '', state = null, storage = {}, width = 1440, files = ["JavaScript/First.js", "JavaScript/Second.js", "JavaScript/Third.js"] } = {}) {
+	constructor({ protocol = "https:", now = 1000, date = "12/28/2026 13:05:00", server = null, search = '', state = null, storage = {}, width = 1440, height = 900, files = ["JavaScript/First.js", "JavaScript/Second.js", "JavaScript/Third.js"] } = {}) {
 		this.#date = date;
 		this.server = server;
 		this.history.state = state;
@@ -100,23 +101,28 @@ class FakePage {
 			loading_card: this.card
 		};
 		this.card.querySelector = (name) => name === 'p' ? this.card.text : this.card.button;
-		const kept = { getAttribute: () => "../../styles/core.css", remove: () => {}, after: () => {} };
-		kept.cloneNode = () => {
-			this.style = { remove: () => {} };
-			return this.style;
-		};
+		const kept = [];
+		for (const file of ["core.css", "panes.css"])
+			kept.push({ getAttribute: () => "../../styles/" + file, remove: () => {}, after: () => {}, cloneNode: () => {
+				this.styles.push({ remove: () => {} });
+				return this.styles.at(-1);
+			} });
 		const page = this;
 		const globals = {
 			document: {
 				lastModified: date,
 				body: { classList: this.classes, append: (script) => this.scripts.push(script) },
 				getElementById: (id) => elements[id],
-				querySelector: () => kept,
-				querySelectorAll: () => [],
+				querySelectorAll: (names) => names === `link[rel="stylesheet"]` ? kept : [],
 				createElement: () => ({})
 			},
+			// "(max-width: 839px)" and the like.
+			matchMedia: (query) => {
+				const [, limit, side, pixels] = /(max|min)-(width|height): (\d+)px/.exec(query);
+				const size = side === "width" ? width : height;
+				return { matches: limit === "max" ? size <= pixels : size >= pixels };
+			},
 			window: {
-				innerWidth: width,
 				addEventListener: (type, listener) => this.#listeners.add(listener),
 				removeEventListener: (type, listener) => this.#listeners.delete(listener)
 			},
@@ -169,7 +175,7 @@ class FakePage {
 	// All files come, the last one first.
 	async bring() {
 		for (let index = this.scripts.length - 1; index >= 0; index--) this.scripts[index].onload();
-		this.style.onload();
+		for (const style of this.styles) style.onload();
 		await this.settle();
 	}
 
@@ -266,7 +272,7 @@ function tests(lookup) {
 				page.classes.add("loading");
 				page.open();
 				checks.push(same("The addresses", page.addresses().join(' '), "JavaScript/First.js?v=12282026130500 JavaScript/Second.js?v=12282026130500 JavaScript/Third.js?v=12282026130500"));
-				checks.push(same("The shared style", page.style.href, "../../styles/core.css?v=12282026130500"));
+				checks.push(same("The shared styles", page.styles[0].href + ' ' + page.styles[1].href, "../../styles/core.css?v=12282026130500 ../../styles/panes.css?v=12282026130500"));
 				let ordered = true;
 				for (const script of page.scripts)
 					if (script.async !== false) ordered = false;
@@ -274,9 +280,9 @@ function tests(lookup) {
 				page.scripts[2].onload();
 				page.scripts[0].onload();
 				await page.settle();
-				checks.push(same("Two of four are there: the bar", page.sign.part + ", " + page.sign.now, "0.5, 50"), same("Two of four are there: starts", page.starts, 0));
+				checks.push(same("Two of five are there: the bar", page.sign.part + ", " + page.sign.now, "0.4, 40"), same("Two of five are there: starts", page.starts, 0));
 				page.scripts[1].onload();
-				page.style.onload();
+				for (const style of page.styles) style.onload();
 				checks.push(same("The bar at the end", page.sign.now, 100));
 				await page.settle();
 				await page.pass(0);
@@ -297,17 +303,18 @@ function tests(lookup) {
 				const hidden = { "web_tools.circuit_simulator.footer": "hidden" };
 				for (const [words, given, wanted] of [
 					["1440 px", { width: 1440 }, ''],
-					["820 px", { width: 820 }, "narrow"],
-					["390 px", { width: 390 }, "narrow compact"],
-					["In a frame", { search: "?embed" }, "viewing"],
+					["820 px", { width: 820 }, "narrow tabs_under"],
+					["390 px", { width: 390 }, "narrow compact tabs_under"],
+					["390 px, and 400 px high", { width: 390, height: 400 }, "narrow compact"],
+					["In a frame", { search: "?embed" }, "viewing footer_hidden"],
+					["In a frame, 390 px", { search: "?embed", width: 390 }, "narrow compact viewing footer_hidden"],
 					["Its footer was hidden", { storage: hidden }, "footer_hidden"],
-					["Its footer was hidden, in a frame", { search: "?embed", storage: hidden }, "viewing"],
 					["Nothing may be kept", { storage: null }, '']
 				]) {
 					const sized = new FakePage(given);
 					sized.loading.begin();
 					const found = [];
-					for (const name of ["narrow", "compact", "viewing", "footer_hidden"])
+					for (const name of ["narrow", "compact", "tabs_under", "viewing", "footer_hidden"])
 						if (sized.classes.contains(name)) found.push(name);
 					checks.push(same(words, found.join(' ') || "wide", wanted || "wide"));
 				}
@@ -335,7 +342,7 @@ function tests(lookup) {
 				let anew = 0;
 				for (const [address, { cache = null }] of missing.requests)
 					if (address.endsWith("?v=12282026130500") && cache === "reload") anew++;
-				checks.push(same("Load again: files asked of the server", anew, 4), same("Load again: the page", missing.reloads, 1));
+				checks.push(same("Load again: files asked of the server", anew, 5), same("Load again: the page", missing.reloads, 1));
 
 				const broken = new FakePage({ date: first, server: told(first) });
 				broken.open();

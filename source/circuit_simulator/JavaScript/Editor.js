@@ -2280,7 +2280,7 @@ class Editor {
 		// The keys that type a character may be set to work only while a board has the focus (Keys.js).
 		if (!Keys.allowed(key, target === this.#canvas || target === Bench.canvas)) return;
 		// A surface's button or the fold's summary that the keyboard reached takes Space as its own key, as Enter (roadmap step 2.9: an ⓘ is a disclosure's button); elsewhere Space runs or pauses. The footer's tabs take it too. In a surface that the keyboard went into, the arrows scroll it.
-		const inside = target.closest && target.closest(".place, .footer_bar") && target.matches(":focus-visible");
+		const inside = target.closest && target.closest(".place, .footer_row") && target.matches(":focus-visible");
 		if (inside && ((key === ' ' && target.matches("button, summary, input")) || Keys.arrow(key))) return;
 		if (key === ' ') {
 			event.preventDefault();

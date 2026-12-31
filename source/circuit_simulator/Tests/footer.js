@@ -1,8 +1,9 @@
 /*
-	circuit_simulator: tests of the footer as a window (Footer.js, with Surfaces.js; the owner's wish, 2026-12-28), run by run.js in Node.
+	circuit_simulator: tests of the footer as a window (the shared Scripts/Panes/Footer.js, with Tabs.js and Surfaces.js; the owner's wish, 2026-12-28), run by run.js in Node.
 
-	Both classes run as they stand, on a page that only has what they ask for and lays its panes out as index.html's styles do: what shows after each press, what the page's styles are told, what the browser keeps, where a drag of the top edge leaves it, and what of all that is open closes as another circuit opens. Then the page and its styles are read: the row's parts in their order,
-	and the names that the scripts and the page have in common. How it looks, and that a finger, the Pencil and the keyboard get to it, was tried in browsers (protocol: MANUAL TESTS).
+	The three classes run as they stand, on a page that only has what they ask for and lays its panes out as the shared styles/panes.css does: what shows after each press, what the page's styles are told, what the browser keeps, where a drag of the top edge leaves it, and what of all that is open closes as another circuit opens. Then the page and its styles are read: the row's parts in
+	their order, and the names that the scripts and the page have in common. How it looks, and that a finger, the Pencil and the keyboard get to it, was tried in browsers (protocol: MANUAL TESTS).
+	Every tool with a canvas has this footer: a change of it for another one is tried here too.
 */
 const file_system = require("node:fs");
 const path = require("node:path");
@@ -12,6 +13,8 @@ const draw = require(path.join(__dirname, "draw.js"));
 const tool_folder = path.join(__dirname, "..");
 const read = (...place) => file_system.readFileSync(path.join(tool_folder, ...place), "utf8");
 const html = read("index.html");
+const footer_source = read("..", "..", "Scripts", "Panes", "Footer.js");
+const surfaces_source = read("JavaScript", "Surfaces.js");
 
 // An element that keeps what is asked of it. Its size and place are the page's, where it has one.
 class FakeElement {
@@ -20,7 +23,6 @@ class FakeElement {
 	/////////// Variables
 
 	id = '';
-	className = '';
 	textContent = '';
 	hidden = false;
 	tabIndex = -1;
@@ -60,8 +62,20 @@ class FakeElement {
 		this.id = id;
 	}
 
-	get firstChild() {
+	get className() {
+		return Array.from(this.classes).join(' ');
+	}
+
+	set className(names) {
+		this.classes = new Set(names.split(' '));
+	}
+
+	get firstElementChild() {
 		return this.children[0] || null;
+	}
+
+	get lastElementChild() {
+		return this.children.at(-1) || null;
 	}
 
 	get isConnected() {
@@ -72,11 +86,19 @@ class FakeElement {
 		this.markup = text;
 	}
 
+	insertAdjacentHTML() {}
+
 	append(...children) {
 		for (const child of children) {
 			child.parent = this;
 			this.children.push(child);
 		}
+	}
+
+	prepend(...children) {
+		const others = this.children;
+		this.children = [];
+		this.append(...children, ...others);
 	}
 
 	replaceChildren(...children) {
@@ -108,7 +130,7 @@ class FakeElement {
 	// By a class's name alone, or by the tab that is picked.
 	querySelector(selector) {
 		for (const child of this.children) {
-			if (selector.startsWith('.') ? child.className.split(' ').includes(selector.slice(1)) : child.getAttribute("aria-selected") === "true") return child;
+			if (selector.startsWith('.') ? child.classes.has(selector.slice(1)) : child.getAttribute("aria-selected") === "true") return child;
 			const inside = child.querySelector(selector);
 			if (inside) return inside;
 		}
@@ -117,6 +139,11 @@ class FakeElement {
 
 	closest() {
 		return null;
+	}
+
+	// Whether it has the focus from the keyboard: nothing else is asked.
+	matches() {
+		return this.#page.by_keys && this.#page.focused === this;
 	}
 
 	focus() {
@@ -134,7 +161,7 @@ class FakeElement {
 }
 
 /*
-	A page with the footer, its places and nothing else, in a window of a size. Its panes: the header and the footer's row are 44 px high, with 8 px between two panes and 12 px around them; the boards keep 120 px, and the open tool 106 px, whatever --share asks for; without one it has 36 % of the page.
+	A page with the footer, its places and nothing else, in a window of a size. Its panes: the header and the footer's row are 44 px high, with 8 px between two panes and 12 px around them; the boards keep 120 px, and the open tool 106 px, whatever --open asks for; without one it has with the row 36 % of the page.
 */
 class FakePage {
 	/////////////////////////// Object
@@ -148,7 +175,10 @@ class FakePage {
 	// What the browser keeps, which another page can be given.
 	kept;
 	footer = null;
+	tabs = null;
 	surfaces = null;
+	// What gives each surface another name while it is open, by its id.
+	titles = new Map();
 	body = null;
 	elements = {};
 
@@ -158,9 +188,11 @@ class FakePage {
 	constructor({ width = 1440, height = 900, kept = new Map(), viewing = false } = {}) {
 		[this.width, this.height, this.kept] = [width, height, kept];
 		this.body = new FakeElement(this, "body");
-		for (const id of ["bar", "edge", "hide", "minimize", "maximize", "tabs", "show", "left", "right", "bottom", "top_left", "top_right", "under_run", "hint", "over", "tools", "board"]) this.elements[id] = new FakeElement(this, id);
+		this.body.clientHeight = height;
+		for (const id of ["row", "controls", "left", "right", "bottom", "top_left", "top_right", "under_run", "hint", "over", "tools", "board"]) this.elements[id] = new FakeElement(this, id);
 		const { elements } = this;
-		for (const id of ["edge", "hide", "minimize", "maximize", "tabs", "show"]) elements[id].parent = elements.bar;
+		elements.controls.className = "view_controls";
+		elements.row.append(elements.controls);
 		elements.board.clientWidth = 1000;
 		const page = this;
 		const globals = {
@@ -169,6 +201,7 @@ class FakePage {
 					return page.focused || page.body;
 				},
 				body: this.body,
+				currentScript: { src: "https://site/Scripts/Panes/Footer.js" },
 				documentElement: new FakeElement(this, "html"),
 				addEventListener: () => {},
 				createElement: () => new FakeElement(this)
@@ -182,6 +215,13 @@ class FakePage {
 				},
 				addEventListener: () => {}
 			},
+			// "(max-width: 839px)" and the like.
+			matchMedia: (query) => {
+				const [, limit, side, pixels] = /(max|min)-(width|height): (\d+)px/.exec(query);
+				return { get matches() {
+					return limit === "max" ? page[side] <= pixels : page[side] >= pixels;
+				} };
+			},
 			getComputedStyle: () => ({ paddingTop: "12px", paddingBottom: "12px", marginLeft: "8px", marginRight: "8px" }),
 			requestAnimationFrame: (work) => work(),
 			localStorage: {
@@ -192,16 +232,20 @@ class FakePage {
 			Viewing: { on: viewing },
 			Focus: { by_keys: () => this.by_keys, follow: () => {} },
 			Element: FakeElement,
-			Node: FakeElement
+			Node: FakeElement,
+			URL: URL
 		};
-		const [surfaces, footer] = vm.runInNewContext(read("JavaScript", "Surfaces.js") + read("JavaScript", "Footer.js") + "\n[Surfaces, Footer];", globals);
-		[this.surfaces, this.footer] = [surfaces, footer];
+		const [surfaces, tabs, footer] = vm.runInNewContext(footer_source + surfaces_source + read("JavaScript", "Tabs.js") + "\n[Surfaces, Tabs, Footer];", globals);
+		[this.surfaces, this.tabs, this.footer] = [surfaces, tabs, footer];
 		for (const [id, place, escape] of [["scope", "bottom"], ["sweep", "bottom"], ["debugger", "bottom"], ["memory", "bottom"], ["program", "bottom"], ["microcode", "bottom"], ["levels", "bottom"], ["speed", "bottom"], ["script", "bottom"], ["status", "bottom"], ["explain", "bottom"], ["picker", "left", true], ["lessons", "left"], ["selection", "right"], ["circuits", "top_left", true], ["menu", "top_right", true]])
-			surfaces.define(id, { place: place, label: id, escape: escape, render: () => {} });
-		const { bar, edge, hide, minimize, maximize, tabs, show, left, right, bottom, top_left, top_right, under_run, hint, over, tools, board } = elements;
-		footer.start({ bar: bar, edge: edge, hide: hide, minimize: minimize, maximize: maximize, tabs: tabs, show: show }, () => '', (id) => surfaces.open(id));
+			surfaces.define(id, { place: place, label: id, escape: escape, render: (body, { title }) => this.titles.set(id, title) });
+		const { row, left, right, bottom, top_left, top_right, under_run, hint, over, tools, board } = elements;
+		if (!viewing) {
+			tabs.start(row, (id) => surfaces.open(id));
+			const [hide, minimize, maximize] = row.querySelector(".footer_window").children;
+			Object.assign(elements, { edge: row.querySelector(".footer_edge"), hide: hide, minimize: minimize, maximize: maximize, tabs: row.querySelector(".footer_tabs"), show: row.querySelector(".footer_show") });
+		}
 		surfaces.start({ places: { left: left, right: right, bottom: bottom, top_left: top_left, top_right: top_right, under_run: under_run }, hint: hint, over: over, tools: tools, board: board }, null, () => '');
-		this.body.clientHeight = height;
 	}
 
 	has(element) {
@@ -212,9 +256,14 @@ class FakePage {
 		this.elements[name].tell("click");
 	}
 
-	press_tab(id) {
+	tab(id) {
 		for (const tab of this.elements.tabs.children)
-			if (tab.id === "footer_tab_" + id) tab.tell("click");
+			if (tab.id === "footer_tab_" + id) return tab;
+		return null;
+	}
+
+	press_tab(id) {
+		this.tab(id).tell("click");
 	}
 
 	// What shows in the footer, and what it is besides: "scope", "scope maximized", "none", "none hidden".
@@ -235,13 +284,13 @@ class FakePage {
 	tool() {
 		if (!this.surfaces.front()) return 0;
 		const room = this.height - 24;
-		const share = parseFloat(this.body.style.values.get("--share") || "36") / 100;
-		return Math.min(room - 44 - 8 - 120 - 8 - 44, Math.max(106, share * room - 44));
+		const [, percent, row] = /^calc\((.+)% - (\d+)px\)$/.exec(this.body.style.values.get("--open") || "calc(36% - 44px)");
+		return Math.min(room - 44 - 8 - 120 - 8 - 44, Math.max(106, percent / 100 * room - row));
 	}
 
 	place_of(element) {
 		const bottom = this.height - 12 - this.tool();
-		if (element === this.elements.bar) return { left: 12, right: this.width - 12, top: bottom - 44, bottom: bottom };
+		if (element === this.elements.row) return { left: 12, right: this.width - 12, top: bottom - 44, bottom: bottom };
 		if (element === this.elements.board) return { left: 68, right: this.width - 12, top: 64, bottom: bottom - 52 };
 		return { left: 0, right: 0, top: 0, bottom: 0 };
 	}
@@ -260,7 +309,7 @@ function tests(lookup) {
 			run: () => {
 				const checks = [];
 				const page = new FakePage();
-				const { footer, surfaces } = page;
+				const { footer, surfaces, tabs } = page;
 				const now = (words, wanted) => checks.push(same(words, page.state(), wanted));
 				now("At the start", "none");
 				page.press_tab("scope");
@@ -291,7 +340,7 @@ function tests(lookup) {
 				page.press("hide");
 				now("Hide", "none hidden");
 				checks.push(same("Hide: the page's styles", page.told(), "hidden"), same("Hide: what the browser keeps", page.kept.get(hidden_key), "hidden"));
-				footer.offer("sweep");
+				tabs.offer("sweep");
 				now("A circuit with a sweep opens", "none hidden");
 				page.press("show");
 				now("Tools", "sweep");
@@ -299,10 +348,14 @@ function tests(lookup) {
 				page.press("hide");
 				footer.toggle();
 				now("Hide, then J", "sweep");
+				page.press("minimize");
+				page.press("hide");
+				page.press("show");
+				now("Hidden while it was minimized, and back", "none");
 				page.press("hide");
 				surfaces.open("debugger");
 				now("Hide, then a person opens the debugger", "debugger");
-				footer.offer("scope");
+				tabs.offer("scope");
 				now("A circuit with a scope opens", "scope");
 				page.press("maximize");
 				page.press("hide");
@@ -317,7 +370,7 @@ function tests(lookup) {
 				page.press("maximize");
 				surfaces.open("lessons", { behind: true });
 				now("And is drawn again behind it", "scope maximized");
-				footer.forget();
+				tabs.forget();
 				now("Another circuit", "scope");
 				page.press("maximize");
 				surfaces.close("scope");
@@ -325,18 +378,22 @@ function tests(lookup) {
 				page.press_tab("levels");
 				now("The next tool", "levels");
 
-				// What belongs to a selection has a tab for as long as its circuit is there.
-				const tabs = () => page.elements.tabs.children.length;
-				const before = tabs();
+				// What belongs to a selection has a tab for as long as its circuit is there, with the name that it had last.
+				const count = () => page.elements.tabs.children.length;
+				const before = count();
 				page.press("hide");
 				surfaces.open("explain");
 				now("Hidden, then Explain it", "explain");
-				checks.push(same("Its tab, and the line before it", tabs() - before, 2));
-				footer.forget();
+				checks.push(same("Its tab, and the line before it", count() - before, 2));
+				page.titles.get("explain")("Explained: R1");
+				page.press_tab("levels");
+				checks.push(same("Another tool, and its tab says", page.tab("explain").querySelector(".name").textContent, "Explained: R1"));
+				tabs.forget();
 				surfaces.close("explain");
 				page.press("minimize");
-				now("In another circuit, Minimize brings back", "scope");
-				checks.push(same("Its tab in another circuit", tabs() - before, 0));
+				page.press("minimize");
+				now("In another circuit, Minimize brings back", "levels");
+				checks.push(same("Its tab in another circuit", count() - before, 0));
 
 				// Below 840 px what opens beside the boards elsewhere is in the footer.
 				const narrow = new FakePage({ width: 820, height: 1180 });
@@ -354,6 +411,15 @@ function tests(lookup) {
 				narrow.surfaces.open("picker");
 				checks.push(same("820 px, the parts take its place", narrow.state(), "picker maximized"));
 
+				// The tabs, 500 px of them, have a line of their own where the row has no room for all of them, in a window that is narrow. In one that is low too, only where the row has room for no more than one.
+				for (const [words, size, room, wanted] of [["820 px, room for all", { width: 820 }, 700, false], ["820 px, too little", { width: 820 }, 600, true], ["820 px, too little, 400 px high", { width: 820, height: 400 }, 300, false], ["820 px, hardly any, 400 px high", { width: 820, height: 400 }, 200, true], ["840 px, too little", { width: 840 }, 200, false]]) {
+					const sized = new FakePage(size);
+					sized.elements.row.clientWidth = room;
+					sized.elements.tabs.lastElementChild.offsetLeft = 440;
+					sized.surfaces.layout();
+					checks.push(same(words + ": the tabs are under the row", sized.body.classes.has("tabs_under"), wanted));
+				}
+
 				// As the page opens again, and in the page that only shows a circuit.
 				const again = new FakePage({ kept: new Map([[hidden_key, "hidden"]]) });
 				checks.push(same("Hidden, and the page opens again", again.state() + ", " + again.told(), "none hidden, hidden"));
@@ -367,7 +433,7 @@ function tests(lookup) {
 				keys.press_tab("scope");
 				keys.elements.hide.focus();
 				keys.press("hide");
-				checks.push(same("By the keyboard, hidden: the focus", keys.focused.id, "show"));
+				checks.push(same("By the keyboard, hidden: the focus is on the way back", keys.focused === keys.elements.show, true));
 				keys.press("show");
 				checks.push(same("By the keyboard, and back: the focus", keys.focused.id, "footer_tab_scope"));
 				return checks;
@@ -381,8 +447,8 @@ function tests(lookup) {
 			run: () => {
 				const checks = [];
 				const page = new FakePage();
-				const { edge, bar } = page.elements;
-				const top = () => bar.getBoundingClientRect().top;
+				const { edge, row } = page.elements;
+				const top = () => row.getBoundingClientRect().top;
 				page.press_tab("scope");
 				const first = top();
 				checks.push(near("Before: the open tool, of 876 px", page.tool() + 44, 0.36 * 876, 1e-9, "none"));
@@ -421,7 +487,7 @@ function tests(lookup) {
 				}
 				for (const odd of ["0", "1", "-0.4", "NaN", "much"]) {
 					const other = new FakePage({ kept: new Map([[height_key, odd]]) });
-					checks.push(same("“" + odd + "” in the browser", other.body.style.values.has("--share"), false));
+					checks.push(same("“" + odd + "” in the browser", other.body.style.values.has("--open"), false));
 				}
 
 				const from = page.tool();
@@ -462,25 +528,32 @@ function tests(lookup) {
 			id: "footer_page",
 			group: "Footer",
 			title: "The row in the page",
-			about: "From the left: the buttons of a window, ✕ − +, the tabs and the view controls, with the way back to a hidden footer at their end. The page hides the footer before its scripts are there, by what Footer.js keeps, so that it does not show for a moment. Every name that a script gives the page's styles is used there, and none that nobody gives.",
+			about: "The page has the view controls in it, and the shared footer puts the rest around them: from the left the buttons of a window, ✕ − +, and the tabs, and at the end the way back to a hidden footer. The page hides the footer before its scripts are there, by what that keeps, so that it does not show for a moment. Every name that a script gives the page's styles is used there, and none that nobody gives.",
 			run: () => {
 				const checks = [];
-				const markup = html.slice(html.indexOf(`<section class="footer_bar"`), html.indexOf(`<section class="place" id="place_bottom"`));
+				const markup = html.slice(html.indexOf(`<section class="pane bar footer_row"`), html.indexOf(`<section class="pane footer_pane place" id="place_bottom"`));
 				const ids = [];
 				for (const [, id] of markup.matchAll(/ id="([^"]+)"/g)) ids.push(id);
-				checks.push(same("The row", ids.join(' '), "footer_bar footer_edge footer_hide footer_minimize footer_maximize footer_tabs view_pill zoom_out zoom_label zoom_in fit_button voltages_button dots_button scope_button sweep_button footer_show"));
-				const [edge] = /<div class="footer_edge"[^>]*>/.exec(markup);
-				for (const part of [`role="separator"`, `tabindex="0"`, `aria-orientation="horizontal"`, `aria-controls="place_bottom"`, "aria-label="]) checks.push(check("The edge has " + part, edge.includes(part), edge.includes(part) ? "there" : edge, "there"));
+				checks.push(same("The row in the page", ids.join(' '), "footer_row view_controls zoom_out zoom_label zoom_in fit_button voltages_button dots_button scope_button sweep_button"));
+				const page = new FakePage();
+				const { row, edge, controls, hide, minimize, maximize, show } = page.elements;
+				const parts = [];
+				for (const child of row.children) parts.push(child.className);
+				checks.push(same("The row with the footer's own", parts.join(' '), "footer_edge footer_window footer_tabs view_controls"), same("The way back is the last of the view controls", controls.lastElementChild === show, true));
+				const names = [];
+				for (const button of [hide, minimize, maximize, show]) names.push(button.getAttribute("aria-label"));
+				checks.push(same("Its buttons", names.join(", "), "Hide, Minimize, Maximize, Show the tools of the circuit"));
+				page.press_tab("scope");
+				for (const [name, wanted] of [["role", "separator"], ["tabindex", '0'], ["aria-orientation", "horizontal"], ["aria-label", "Height of the footer"], ["aria-controls", page.surfaces.body_id("scope")]]) checks.push(same("The edge: " + name, edge.getAttribute(name), wanted));
 
-				const footer = read("JavaScript", "Footer.js");
+				page.press("hide");
 				const loading = /\tclass Loading \{[\s\S]*?\n\t\}\n/.exec(html)[0];
-				const [, key] = /static #hidden_key = "([^"]+)";/.exec(footer);
-				checks.push(check("The page looks for what Footer.js keeps", loading.includes(`localStorage.getItem("` + key + `") === "hidden"`), key, "asked by Loading, for “hidden”"), check("Footer.js keeps", footer.includes(`this.#keep(this.#hidden_key, hidden ? "hidden" : null);`), "looked for", "“hidden”, or nothing"));
+				checks.push(same("Hidden, the browser keeps", Array.from(page.kept).join(' '), hidden_key + ",hidden"), check("The page looks for that", loading.includes(`localStorage.getItem("` + hidden_key + `") === "hidden"`), "looked for", "asked by Loading"));
 
-				const styles = /<style>([\s\S]*?)<\/style>/.exec(html)[1];
+				const styles = read("..", "..", "styles", "panes.css") + /<style>([\s\S]*?)<\/style>/.exec(html)[1];
 				const [given, used] = [new Set(), new Set()];
-				for (const text of [footer, read("JavaScript", "Surfaces.js"), loading])
-					for (const [, name] of text.matchAll(/(?:toggle|classList\.add)\("(footer_[a-z]+)"/g)) given.add(name);
+				for (const text of [footer_source, surfaces_source, loading])
+					for (const [, name] of text.matchAll(/(?<!element\.classList\.)(?:toggle|classList\.add)\("(footer_[a-z]+)"/g)) given.add(name);
 				for (const [, name] of styles.matchAll(/body[^\s{,]*?\.(footer_[a-z]+)/g)) used.add(name);
 				for (const [, list] of styles.matchAll(/body[^\s{]*?:not\(([^)]*)\)/g))
 					for (const [, name] of list.matchAll(/\.(footer_[a-z]+)/g)) used.add(name);

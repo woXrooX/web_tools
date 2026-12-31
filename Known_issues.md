@@ -8,7 +8,7 @@ What we know to be wrong in web_tools and have not fixed yet, for all tools in o
 
 ## Open
 
-Nothing that we know of.
+- circuit_simulator and infinite_canvas in Safari: a tool that is left within about 0.3 s after a change can go on loading for good when it is opened again in the same tab, also after a reload. To see it, type the address of another page into the address bar, scroll the board with the mouse, press Enter at once, and then open the tool again. The reason: a save is under way as the page goes, and Safari's engine then never answers the next page's request for the database (`save_board` in infinite_canvas/index.html; `App.#save` and Store.js). In a try with infinite_canvas it no longer happened once the page that goes aborted its transactions and closed the database: 0 times of 60, and 11 times without that. A way around it: open another page in that tab, and then the tool. Seen in Safari's engine on Linux, not tried in Safari itself.
 
 ## Not tested yet
 

@@ -14,105 +14,13 @@
 <meta name="theme-color" content="#0e0f12">
 
 <link rel="stylesheet" href="../../styles/core.css">
+<link rel="stylesheet" href="../../styles/panes.css?v=1">
 <style>
-	html,
-	body {
-		height: 100%;
-	}
+	/* The page is split into panes, as that of every tool with a canvas (AGENTS.md, Design): styles/panes.css lays them out. This is what is in them. */
 
-	[hidden] {
-		display: none !important;
-	}
+	/* ---------- the board ---------- */
 
-	/* ---------- the panes ---------- */
-
-	/*
-		The page is split into panes, as circuit_simulator's is (the owner's
-		wish, 2026-12-31): the header; under it the tools, the board and its
-		style; then the footer, a row with tabs, and under it what the open tab
-		shows. lay_out() says by the body's classes which of them are there.
-		Each is a card with a gap around it. One that is not there takes no
-		room, as each has the gap to the next as its own margin.
-		--open is how much of the page's height goes to what is open in the
-		footer; a drag of the footer's edge sets it. It keeps 106px at least,
-		and leaves the board 120px, or a fifth of a page that is lower.
-	*/
-	body {
-		--edge: 12px;
-		--pane_gap: 8px;
-		--head: 44px;
-		position: fixed;
-		inset: 0;
-		display: grid;
-		grid-template-areas:
-			"header header header"
-			"notice notice notice"
-			"tools board style"
-			"row row row"
-			"open open open";
-		grid-template-columns: auto minmax(0, 1fr) auto;
-		grid-template-rows: auto auto minmax(min(120px, 20%), 1fr) auto auto;
-		padding: var(--edge);
-		overflow: hidden;
-		overscroll-behavior: none;
-	}
-
-	body.footer_open {
-		grid-template-rows: auto auto minmax(min(120px, 20%), 1fr) auto minmax(106px, var(--open, clamp(min(200px, 45%), 30%, 380px)));
-	}
-
-	/* A phone, held either way, has its room for what is in the panes. */
-	@media (max-width: 559px), (max-height: 520px) {
-		body {
-			--edge: 6px;
-			--pane_gap: 6px;
-		}
-	}
-
-	.pane {
-		min-width: 0;
-		min-height: 0;
-		border-radius: var(--radius);
-		background: var(--surface);
-		box-shadow: var(--shadow);
-	}
-
-	/* Stays while a board cannot be saved, so it has a place of its own and covers nothing. */
-	.save_notice {
-		grid-area: notice;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		gap: 10px;
-		margin-bottom: var(--pane_gap);
-		padding: 6px 12px;
-		border-radius: var(--radius);
-		background: var(--raised);
-		box-shadow: inset 0 0 0 1px var(--danger);
-		font-size: 13px;
-	}
-
-	.save_notice button {
-		flex: 0 0 auto;
-	}
-
-	/* The background itself is painted on the scene canvas (Background.js); this color only shows before the first paint. */
-	.viewport {
-		grid-area: board;
-		position: relative;
-		z-index: 0;
-		min-width: 0;
-		min-height: 0;
-		overflow: hidden;
-		border-radius: var(--radius);
-		background-color: var(--well);
-		box-shadow: var(--shadow);
-		touch-action: none;
-		-webkit-user-select: none;
-		user-select: none;
-		-webkit-touch-callout: none;
-	}
-
+	/* Its background is painted on the scene canvas too (Background.js). */
 	.viewport canvas {
 		position: absolute;
 		inset: 0;
@@ -126,65 +34,7 @@
 		pointer-events: none;
 	}
 
-	/* ---------- the header, the tools and the footer's row ---------- */
-
-	.bar {
-		display: flex;
-		align-items: center;
-		gap: 2px;
-		padding: 4px;
-		-webkit-user-select: none;
-		user-select: none;
-		-webkit-touch-callout: none;
-	}
-
-	.bar button {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		flex: none;
-		min-width: 36px;
-		height: 36px;
-		padding: 0 10px;
-		background: transparent;
-		white-space: nowrap;
-		touch-action: manipulation;
-	}
-
-	.bar button:hover {
-		background: var(--raised);
-	}
-
-	.bar button.on {
-		background: var(--accent_wash);
-		color: var(--ink);
-	}
-
-	.bar button:disabled {
-		background: transparent;
-	}
-
-	.bar button:focus-visible {
-		outline-offset: -2px;
-	}
-
-	.bar button.icon {
-		padding: 0;
-	}
-
-	/* Every icon is a filled Material Symbol (Rounded) or a filled shape in the same weight. */
-	.glyph {
-		flex: none;
-		width: 22px;
-		height: 22px;
-		fill: currentColor;
-	}
-
-	.top_bar {
-		grid-area: header;
-		height: var(--head);
-		margin-bottom: var(--pane_gap);
-	}
+	/* ---------- the header, the tools and what moves the view ---------- */
 
 	.bar .board_button {
 		flex: 0 1 auto;
@@ -206,218 +56,13 @@
 		height: 20px;
 	}
 
-	.space {
-		flex: 1 1 auto;
-	}
-
-	.file_actions {
-		display: flex;
-		gap: 2px;
-	}
-
-	/* Down the left edge. Where the footer leaves too little height for all the tools, they get a little lower, and then scroll. */
-	.tool_rail {
-		grid-area: tools;
-		display: grid;
-		grid-template-columns: 40px;
-		grid-auto-rows: minmax(34px, 40px);
-		align-content: start;
-		margin-right: var(--pane_gap);
-		overflow: hidden auto;
-		scrollbar-width: none;
-	}
-
-	.tool_rail button {
-		position: relative;
-		height: 100%;
-		padding: 0;
-	}
-
-	.tool_rail .glyph {
-		width: 24px;
-		height: 24px;
-	}
-
-	.tool_rail kbd {
+	.tools kbd {
 		position: absolute;
 		right: 3px;
 		bottom: 1px;
 		color: var(--ink_faint);
 		font-family: var(--mono);
 		font-size: 9px;
-	}
-
-	/* A phone on its side is low but wide. */
-	@media (max-height: 520px) {
-		.tool_rail {
-			grid-template-columns: 40px 40px;
-		}
-	}
-
-	/* ---------- the footer: its row, with the buttons of a window, the tabs and what moves the view ---------- */
-
-	.footer_row {
-		grid-area: row;
-		position: relative;
-		gap: 4px 8px;
-		min-height: auto;
-		margin-top: var(--pane_gap);
-	}
-
-	/* Hide, minimize and maximize, as at the corner of a window: a small round button each, in a larger place for a finger. */
-	.footer_window,
-	.footer_tabs,
-	.view_controls {
-		display: flex;
-		flex: none;
-	}
-
-	.bar .footer_window button {
-		min-width: 28px;
-		padding: 0;
-	}
-
-	.bar .footer_window button:hover {
-		background: transparent;
-	}
-
-	.bar .footer_window button[aria-pressed="true"] {
-		background: var(--accent_wash);
-	}
-
-	.footer_window .glyph {
-		width: 18px;
-		height: 18px;
-		padding: 2px;
-		border-radius: 50%;
-		background: var(--line_strong);
-		color: var(--ink);
-	}
-
-	.footer_window button[aria-pressed="true"] .glyph {
-		background: none;
-	}
-
-	.footer_window button:hover .glyph {
-		background: var(--ink_soft);
-		color: var(--page);
-	}
-
-	@media (any-pointer: coarse) {
-		.bar .footer_window button {
-			min-width: 36px;
-		}
-	}
-
-	.footer_tabs {
-		flex: 0 1 auto;
-		gap: 2px;
-		min-width: 0;
-		overflow-x: auto;
-		scrollbar-width: none;
-	}
-
-	.view_controls {
-		gap: 2px;
-		margin-left: auto;
-	}
-
-	.bar #zoom_label {
-		min-width: 52px;
-		padding: 0 6px;
-		font-family: var(--mono);
-		font-size: 12px;
-	}
-
-	/* The row's top edge, in the gap above it: what drags the height of what is open, unless that is maximized. */
-	.footer_edge {
-		position: absolute;
-		right: 0;
-		bottom: calc(100% - 4px);
-		left: 0;
-		display: none;
-		height: calc(var(--pane_gap) + 4px);
-		cursor: ns-resize;
-		touch-action: none;
-	}
-
-	body.footer_open:not(.footer_maximized) .footer_edge {
-		display: block;
-	}
-
-	.footer_edge::after {
-		position: absolute;
-		bottom: calc(4px + var(--pane_gap) / 2 - 2px);
-		left: 50%;
-		width: 40px;
-		height: 4px;
-		margin-left: -20px;
-		border-radius: 2px;
-		background: var(--ink_faint);
-		content: '';
-	}
-
-	.footer_edge:hover::after {
-		background: var(--ink_soft);
-	}
-
-	.footer_edge:focus-visible {
-		outline: none;
-	}
-
-	.footer_edge:focus-visible::after,
-	body.footer_dragged .footer_edge::after {
-		background: var(--ink);
-	}
-
-	.footer_edge:focus-visible::after {
-		outline: 2px solid var(--ink);
-		outline-offset: 2px;
-	}
-
-	/* A finger needs more than the gap, but not over the tools and the style beside the board. */
-	@media (any-pointer: coarse) {
-		.footer_edge::before {
-			position: absolute;
-			right: 35%;
-			bottom: 0;
-			left: 35%;
-			height: 24px;
-			content: '';
-		}
-	}
-
-	body.footer_dragged * {
-		cursor: ns-resize !important;
-	}
-
-	/* The row and what its tabs show are panes of the page, as the others are. */
-	.footer {
-		display: contents;
-	}
-
-	/* What a tab shows is under the row, and the two are one card. */
-	.footer_pane {
-		grid-area: open;
-		z-index: 1;
-		border-radius: 0 0 var(--radius) var(--radius);
-	}
-
-	body.footer_open .footer_row {
-		border-bottom: 1px solid var(--line);
-		border-radius: var(--radius) var(--radius) 0 0;
-	}
-
-	/* Where one line has no room for all of the row, the tabs go under the rest. A phone on its side has no height for that. */
-	@media (max-width: 719px) and (min-height: 521px) {
-		body:not(.footer_maximized) .footer_row {
-			flex-wrap: wrap;
-		}
-
-		body:not(.footer_maximized) .footer_tabs {
-			flex-basis: 100%;
-			order: 1;
-		}
 	}
 
 	@media (max-width: 389px), (max-width: 719px) and (max-height: 520px) {
@@ -431,126 +76,25 @@
 		}
 	}
 
-	/* Maximized, the footer lies over all that is under the header. */
-	body.footer_maximized .footer_row {
-		grid-area: 3 / 1 / 4 / -1;
-		align-self: start;
-		z-index: 6;
-		height: 44px;
-		margin-top: 0;
-	}
-
-	body.footer_maximized .footer_pane {
-		grid-area: 3 / 1 / -1 / -1;
-		z-index: 6;
-		margin-top: 44px;
-	}
-
-	body.footer_maximized .view_controls {
-		display: none;
-	}
-
-	body.footer_maximized .tool_rail,
-	body.footer_maximized .viewport,
-	body.footer_maximized .style_pane:not(.footer_pane) {
-		visibility: hidden;
-	}
-
-	/* Hidden, only what moves the view is left of it, over the board, and with it the way back. */
-	body.footer_hidden .footer_row {
-		display: contents;
-	}
-
-	body.footer_hidden .footer_edge,
-	body.footer_hidden .footer_window,
-	body.footer_hidden .footer_tabs,
-	body:not(.footer_hidden) #footer_show {
-		display: none;
-	}
-
-	body.footer_hidden .view_controls {
-		grid-area: board;
-		place-self: end;
-		z-index: 4;
-		margin: 8px;
-		padding: 4px;
-		border-radius: var(--radius);
-		background: var(--surface);
-		box-shadow: var(--shadow);
-	}
-
 	/* ---------- the style: what is selected, or what the tool makes next ---------- */
 
-	/*
-		Beside the board, or a tab of the footer where the window has no room for
-		it there (lay_out() gives it .footer_pane then). It stays while nothing is
-		selected, so that the board keeps its size and what is selected is never
-		under it.
-	*/
-	.style_pane {
-		display: flex;
-		flex-direction: column;
-		overflow: hidden;
-	}
-
-	.style_pane:not(.footer_pane) {
-		grid-area: style;
+	/* Beside the board, or below 840px a tab of the footer. It stays while nothing is selected, so that the board keeps its size and what is selected is never under it. */
+	.right_pane {
 		width: 232px;
-		margin-left: var(--pane_gap);
 	}
 
-	.pane_head {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 4px;
-		flex: none;
-		min-height: 44px;
-		padding: 4px 4px 4px 12px;
-		border-bottom: 1px solid var(--line);
-	}
-
-	.pane_head h2 {
-		overflow: hidden;
-		font-size: 13px;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-
-	.panel .pane_head button {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		flex: none;
-		width: 36px;
-		height: 36px;
-		padding: 0;
-		background: transparent;
-	}
-
-	.style_body {
-		display: flex;
-		flex: 1 1 auto;
-		flex-direction: column;
-		gap: 18px;
-		min-height: 0;
-		padding: 12px;
-		overflow-y: auto;
-	}
-
-	/* In the footer it is wide and low, so its fields stand beside each other. The footer's own buttons put it away. */
+	/* In the footer it is wide and low, so its fields stand beside each other. */
 	.style_pane.footer_pane .pane_head {
 		min-height: 0;
 		padding: 10px 12px 0;
 		border: 0;
 	}
 
-	.style_pane.footer_pane .pane_head button,
-	.style_pane.footer_pane .pane_head:has(+ .style_body > .context_empty:not([hidden])) {
+	.style_pane.footer_pane .pane_head:has(+ .pane_body > .context_empty:not([hidden])) {
 		display: none;
 	}
 
-	.style_pane.footer_pane .style_body,
+	.style_pane.footer_pane .pane_body,
 	.style_pane.footer_pane section {
 		display: grid;
 		grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
@@ -799,72 +343,9 @@
 
 	/* ---------- menus ---------- */
 
-	/* Each opens under its button, over the panes (open_menu()). */
-	.menu {
-		position: fixed;
-		top: calc(var(--edge) + var(--head) + var(--pane_gap));
-		z-index: 9;
-		display: flex;
-		flex-direction: column;
-		gap: 2px;
-		width: 208px;
-		max-height: calc(100% - var(--head) - var(--pane_gap) - 2 * var(--edge));
-		padding: 8px;
-		overflow-y: auto;
-		border-radius: var(--radius);
-		background: var(--surface);
-		box-shadow: var(--shadow_deep);
-	}
-
-	.menu .menu_row,
-	.menu .file_actions button {
-		display: flex;
-		align-items: center;
-		justify-content: flex-start;
-		flex: none;
-		gap: 12px;
-		height: 40px;
-		padding: 0 10px;
-		border-radius: var(--radius);
-		color: var(--ink_soft);
-		font-size: 13px;
-		text-decoration: none;
-	}
-
-	.menu .menu_row:hover,
-	.menu .file_actions button:hover {
-		background: var(--raised);
-		color: var(--ink);
-	}
-
-	.menu .glyph {
-		width: 20px;
-		height: 20px;
-		color: var(--ink_faint);
-	}
-
 	/* Red only for what destroys. */
-	.menu .danger,
-	.menu .danger .glyph,
 	.menu #board_delete:hover {
 		color: var(--danger);
-	}
-
-	.menu_rule {
-		flex: none;
-		height: 1px;
-		margin: 4px 0;
-		background: var(--line);
-	}
-
-	/* A phone's header has no room for what is done with files, so ⋯ has it there (place_parts()), and nothing is above the line elsewhere. */
-	.menu .file_actions {
-		flex-direction: column;
-	}
-
-	.bar .file_actions .glyph,
-	.menu_rule:first-child {
-		display: none;
 	}
 
 	.board_menu {
@@ -944,7 +425,7 @@
 	.icons_pane,
 	.background_pane,
 	.format_pane {
-		display: flex;
+		flex-direction: row;
 		gap: 12px 24px;
 		padding: 12px;
 	}
@@ -1090,49 +571,6 @@
 		resize: none;
 	}
 
-	/* ---------- while the page loads ---------- */
-
-	/* The panes are in their places from the first moment, with nothing in them but a light that goes over them. What they hold shows when all of it works. */
-	body.loading .pane > *,
-	body.loading .viewport > * {
-		visibility: hidden;
-	}
-
-	body.loading .pane {
-		position: relative;
-		overflow: hidden;
-	}
-
-	body.loading .pane::after {
-		position: absolute;
-		inset: 0;
-		background: linear-gradient(100deg, transparent 20%, var(--accent_soft) 50%, transparent 80%);
-		content: '';
-		animation: loading_light 1.6s ease-in-out infinite;
-	}
-
-	@keyframes loading_light {
-		from {
-			transform: translateX(-100%);
-		}
-
-		to {
-			transform: translateX(100%);
-		}
-	}
-
-	@media (max-width: 839px) {
-		body.loading .style_pane {
-			display: none;
-		}
-	}
-
-	@media (prefers-reduced-motion: reduce) {
-		body.loading .pane::after {
-			display: none;
-		}
-	}
-
 	/* ---------- text editor ---------- */
 
 	/* --least_size: no smaller text is written here; position_editor() shows it smaller instead. */
@@ -1155,7 +593,7 @@
 		transform-origin: 0 0;
 	}
 
-	/* ---------- empty state and toast ---------- */
+	/* ---------- empty state ---------- */
 
 	.empty {
 		position: absolute;
@@ -1173,32 +611,6 @@
 		margin: 0;
 		color: var(--ground_label, var(--ink_faint));
 		text-align: center;
-	}
-
-	/* Over the board's lower edge, where it covers no button. */
-	.toast {
-		grid-area: board;
-		place-self: end center;
-		z-index: 10;
-		display: flex;
-		align-items: center;
-		gap: 10px;
-		max-width: calc(100% - 16px);
-		margin-bottom: 12px;
-		padding: 6px 6px 6px 12px;
-		border-radius: var(--radius);
-		background: var(--raised);
-		box-shadow: var(--shadow_deep);
-		color: var(--ink_soft);
-		font-size: 13px;
-	}
-
-	body.footer_hidden .toast {
-		margin-bottom: 60px;
-	}
-
-	body.footer_maximized .toast {
-		grid-area: 3 / 1 / -1 / -1;
 	}
 
 	/* ---------- color picker ---------- */
@@ -1390,7 +802,7 @@
 </head>
 <body class="loading">
 
-<!-- The panes: the header; the tools, the board and its style; the footer. There is no site bar (AGENTS.md, Decisions): ⋯ links back to web_tools. -->
+<!-- The panes (Scripts/Panes/Panes.js): the header; the tools, the board and its style; the footer. There is no site bar (AGENTS.md, Decisions): ⋯ links back to web_tools. -->
 <header class="pane bar top_bar" aria-label="Board and file">
 	<button type="button" class="board_button" id="board_button" aria-expanded="false" aria-controls="board_menu" title="Boards">
 		<span class="board_name" id="board_name">Board</span>
@@ -1401,22 +813,24 @@
 	<button type="button" class="icon" id="copy_button" aria-label="Copy" title="Copy the selection (Ctrl + C)"><svg class="glyph" aria-hidden="true"><use href="../../SVG/copy.svg#svg"></use></svg></button>
 	<button type="button" class="icon" id="paste_button" aria-label="Paste" title="Paste (Ctrl + V)"><svg class="glyph" aria-hidden="true"><use href="../../SVG/paste.svg#svg"></use></svg></button>
 	<span class="space"></span>
-	<div class="file_actions" id="file_actions">
-		<button type="button" id="open_button" title="Open a saved .json canvas"><svg class="glyph" aria-hidden="true"><use href="../../SVG/open_folder.svg#svg"></use></svg>Open</button>
-		<button type="button" id="save_button" title="Save as .json (Ctrl + S)"><svg class="glyph" aria-hidden="true"><use href="../../SVG/save.svg#svg"></use></svg>Save</button>
-		<button type="button" id="png_button" aria-expanded="false" aria-controls="export_menu" title="Export the selection, or the whole board"><svg class="glyph" aria-hidden="true"><use href="../../SVG/export.svg#svg"></use></svg>Export</button>
+	<div class="header_actions">
+		<button type="button" class="menu_row" id="open_button" title="Open a saved .json canvas"><svg class="glyph" aria-hidden="true"><use href="../../SVG/open_folder.svg#svg"></use></svg>Open</button>
+		<button type="button" class="menu_row" id="save_button" title="Save as .json (Ctrl + S)"><svg class="glyph" aria-hidden="true"><use href="../../SVG/save.svg#svg"></use></svg>Save</button>
+		<button type="button" class="menu_row" id="png_button" aria-expanded="false" aria-controls="export_menu" title="Export the selection, or the whole board"><svg class="glyph" aria-hidden="true"><use href="../../SVG/export.svg#svg"></use></svg>Export</button>
 	</div>
 	<button type="button" id="style_button" aria-pressed="true" title="Show the style beside the board">Style</button>
 	<button type="button" class="icon" id="menu_button" aria-label="More" aria-expanded="false" aria-controls="main_menu" title="More"><svg class="glyph" aria-hidden="true"><use href="../../SVG/more.svg#svg"></use></svg></button>
 </header>
 <input type="file" id="file_input" accept=".json,application/json" hidden>
 
-<div class="save_notice" id="save_notice" role="alert" hidden>
+<div class="notice" id="save_notice" role="alert" hidden>
 	<span id="save_notice_text"></span>
 	<button type="button" id="save_notice_button">Save to a file</button>
 </div>
 
-<section class="pane bar tool_rail" id="tool_rail" aria-label="Tools"></section>
+<section class="pane tool_rail" aria-label="Tools">
+	<div class="bar tools" id="tool_bar"></div>
+</section>
 
 <main class="viewport" id="viewport" aria-label="Infinite canvas">
 	<canvas id="scene"></canvas>
@@ -1429,12 +843,12 @@
 	<textarea class="text_editor" id="text_editor" spellcheck="false" autocomplete="off" hidden></textarea>
 </main>
 
-<section class="pane panel style_pane" id="style_pane" aria-label="Style">
+<section class="pane right_pane style_pane" id="style_pane" aria-label="Style">
 	<div class="pane_head">
 		<h2 id="context_label"></h2>
-		<button type="button" id="style_hide" aria-label="Hide the style" title="Hide"><svg class="glyph" aria-hidden="true"><use href="../../SVG/close.svg#svg"></use></svg></button>
+		<button type="button" class="pane_hide" aria-label="Hide the style" title="Hide"><svg class="glyph" aria-hidden="true"><use href="../../SVG/close.svg#svg"></use></svg></button>
 	</div>
-	<div class="style_body" id="style_body">
+	<div class="pane_body panel">
 		<p class="context_empty" id="context_empty">Select something on the canvas to edit it, or pick a tool to set its style.</p>
 		<section>
 			<h3>Image</h3>
@@ -1522,39 +936,25 @@
 	</div>
 </section>
 
-<section class="footer" aria-label="Footer">
-<div class="pane bar footer_row" id="footer_row">
-	<div class="footer_edge" id="footer_edge" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="Height of the footer"></div>
-	<div class="footer_window" role="group" aria-label="This footer">
-		<button type="button" id="footer_hide" aria-label="Hide" title="Hide"><svg class="glyph" aria-hidden="true"><use href="../../SVG/close.svg#svg"></use></svg></button>
-		<button type="button" id="footer_minimize" aria-label="Minimize" aria-keyshortcuts="J"><svg class="glyph" aria-hidden="true"><use href="../../SVG/minus.svg#svg"></use></svg></button>
-		<button type="button" id="footer_maximize" aria-label="Maximize"><svg class="glyph" aria-hidden="true"><use href="../../SVG/add.svg#svg"></use></svg></button>
-	</div>
-	<div class="footer_tabs" id="footer_tabs" role="tablist" aria-label="Footer">
-		<button type="button" id="style_tab" role="tab" aria-controls="style_body">Style</button>
-		<button type="button" id="icons_tab" role="tab" aria-controls="icons_pane">Icons</button>
-		<button type="button" id="background_tab" role="tab" aria-controls="background_pane">Background</button>
-		<button type="button" id="format_tab" role="tab" aria-controls="format_pane">Format for AI</button>
-	</div>
+<section class="pane bar footer_row" aria-label="Footer">
 	<div class="view_controls" role="group" aria-label="View">
 		<button type="button" class="icon" id="zoom_out" aria-label="Zoom out" title="Zoom out (-)"><svg class="glyph" aria-hidden="true"><use href="../../SVG/minus.svg#svg"></use></svg></button>
-		<button type="button" id="zoom_label" title="Reset to 100% (Ctrl + 0)">100%</button>
+		<button type="button" class="number" id="zoom_label" title="Reset to 100% (Ctrl + 0)">100%</button>
 		<button type="button" class="icon" id="zoom_in" aria-label="Zoom in" title="Zoom in (+)"><svg class="glyph" aria-hidden="true"><use href="../../SVG/add.svg#svg"></use></svg></button>
 		<button type="button" id="fit_button" title="Fit everything (Shift + 1)">Fit</button>
 		<button type="button" id="snap_button" title="Snap surfaces and icons to the grid (G)">Snap</button>
-		<button type="button" class="icon" id="footer_show" aria-label="Show the footer" aria-keyshortcuts="J" title="Show the footer (J)"><svg class="glyph" aria-hidden="true"><use href="../../SVG/bottom_panel.svg#svg"></use></svg></button>
 	</div>
-</div>
+</section>
 
-<div class="pane footer_pane icons_pane" id="icons_pane" role="tabpanel" aria-labelledby="icons_tab" hidden>
+<section class="pane footer_pane icons_pane" id="icons_pane" aria-label="Icons" hidden>
 	<div class="pane_side">
 		<input type="search" id="picker_search" placeholder="Find an icon" autocomplete="off" spellcheck="false" aria-label="Find an icon">
 		<p>Pick one, then tap the board to place it, or drag to give it a size.</p>
 	</div>
 	<div class="picker_grid" id="picker_grid"></div>
-</div>
+</section>
 
-<div class="pane footer_pane panel background_pane" id="background_pane" role="tabpanel" aria-labelledby="background_tab" hidden>
+<section class="pane footer_pane panel background_pane" id="background_pane" aria-label="Background" hidden>
 	<div class="background_presets" id="background_presets" role="group" aria-label="Presets"></div>
 	<div class="background_fields">
 		<div class="field stacked">
@@ -1574,9 +974,9 @@
 			<div class="row" id="background_details"></div>
 		</div>
 	</div>
-</div>
+</section>
 
-<div class="pane footer_pane format_pane" id="format_pane" role="tabpanel" aria-labelledby="format_tab" hidden>
+<section class="pane footer_pane format_pane" id="format_pane" aria-label="Format for AI" hidden>
 	<div class="pane_side panel">
 		<p>Give this to an AI, then ask it to explain something as a board. Save its reply as a .json file and use Open.</p>
 		<div class="row">
@@ -1585,7 +985,6 @@
 		</div>
 	</div>
 	<textarea id="format_text" readonly spellcheck="false" aria-label="File format"></textarea>
-</div>
 </section>
 
 <section class="menu panel board_menu" id="board_menu" aria-label="Boards" hidden>
@@ -1612,10 +1011,10 @@
 	<button type="button" class="menu_row" id="export_copy">Copy as PNG</button>
 </section>
 
-<section class="menu panel" id="main_menu" aria-label="More" hidden>
-	<div class="menu_rule"></div>
+<section class="menu more_menu panel" id="main_menu" aria-label="More" hidden>
+	<div class="rule"></div>
 	<button type="button" class="menu_row danger" id="clear_button"><svg class="glyph" aria-hidden="true"><use href="../../SVG/trash.svg#svg"></use></svg>Clear the board</button>
-	<div class="menu_rule"></div>
+	<div class="rule"></div>
 	<a class="menu_row" href="../../index.html"><svg class="glyph" aria-hidden="true"><use href="../../SVG/home.svg#svg"></use></svg>web_tools</a>
 </section>
 
@@ -1656,12 +1055,14 @@
 
 <script src="../../Scripts/Backgrounds/Background.js"></script>
 <script src="../../SVG/SVGs.js"></script>
+<script src="../../Scripts/Panes/Footer.js?v=1"></script>
+<script src="../../Scripts/Panes/Panes.js?v=1"></script>
 <script>
 	/*
 		PROTOCOL: infinite_canvas
 		Read /AGENTS.md first. This block adds the rules specific to this tool.
 		Update it in the same change whenever any of it stops being true.
-		Outside this script: /Scripts/Backgrounds/Background.js, the canvas backgrounds shared by the site (presets, settings, painting, SVG); /SVG, the site's SVG library, whose list (SVGs.js) gives the icons for boards and whose files the buttons show. Their headers explain them.
+		Outside this script: /Scripts/Backgrounds/Background.js, the canvas backgrounds shared by the site (presets, settings, painting, SVG); /SVG, the site's SVG library, whose list (SVGs.js) gives the icons for boards and whose files the buttons show; /styles/panes.css with /Scripts/Panes, the layout in panes of every tool with a canvas (the panes, the footer that is used like a window, the menus). Their headers explain them. What is improved there is improved in the other tools too.
 
 		THE AI FORMAT SPEC COMES FIRST
 		"Format for AI" (format_spec() in "file format for AI") is the protocol other AIs read to write boards for this app.
@@ -1688,7 +1089,7 @@
 		text: in-place editor
 		commands, keyboard: delete, copy (what a copy takes), paste (where it lands), duplicate, nudge, shortcuts
 		chrome: the tools, the icon library, the style of the selection or the tool, color picker, size sliders, surface name, toast
-		panes: which panes show and where (lay_out, place_parts), the footer that is used like a window (open_tab, minimize_footer, hide_footer, toggle_maximized, show_board), its height, the menus under the header (open_menu)
+		panes: what is in the panes, which /Scripts/Panes shows and lays out, with what fills each before it opens (Panes.start)
 		images: IndexedDB asset store, paste, drop, picker
 		clipboard and drop: the system clipboard, the Copy and Paste buttons, files dropped anywhere on the page
 		boards: one IndexedDB record per board; saving, boards that could not be saved (kept), what a page left as it went (save_and_leave, take_left), other tabs (take_over, joiner), opening, the menu
@@ -1719,8 +1120,8 @@
 		Marks drawn straight on the background take its colors, never --well or --ink_faint directly: ground in draw_scene() and its helpers, screen_colors in the overlay, the cursor and DOM over the viewport. knockout fills behind labels and inside handles; label is for quiet text and lines.
 		The background belongs to the board: its IndexedDB record and its .json. It is not an undo step, like the board's name and camera.
 		Sizes in world units scale with zoom; on-screen chrome (titles, handles, shadows) is sized in screen pixels.
-		lay_out() and place_parts() alone say which panes show and where they stand. The board's pane gets another place and size with them: measure_viewport() then keeps what it shows where it is in the window, and draws it at once.
-		Nobody sees the board while the footer is maximized. What shows something on it calls show_board() first, and a key that acts on what is there does nothing (covered_keys, covered_commands).
+		Panes alone says which panes show and where they stand. The board's pane gets another place and size with them: measure_viewport() then keeps what it shows where it is in the window, and draws it at once.
+		Nobody sees the board while the footer is maximized. What shows something on it calls Footer.restore() first, and a key that acts on what is there does nothing (covered_keys, covered_commands).
 		Pencil draws; once a pen is seen, fingers only pan and pinch. Keep this palm-rejection model.
 		An icon's drawing is a file that loads after the page. Code that needs it asks board_icon() and either waits for entry.ready (exports) or draws without it until it is there (the board).
 		Colors are stored as lowercase hex, #rrggbb or #rrggbbaa. complete_element normalizes them on load; SVG export writes them through paint(), which splits alpha into an opacity attribute.
@@ -1754,7 +1155,7 @@
 		tools list (icon: a drawing of the shared SVG library, key, label); activate_tool if it is an action rather than a mode; sticky_tools if it stays active after use; tool_contexts for what the style pane sets while it is picked.
 
 		CHECKLIST: adding a tab to the footer
-		In the markup its button (role="tab") and its pane (role="tabpanel", the class footer_pane); in the script its entry in footer_tabs, with what fills it before it opens. It is opened, closed, maximized and kept in order like the others.
+		In the markup its pane: a section with the classes pane and footer_pane, an id, and an aria-label, which is the name on its tab. In the script its entry in Panes.start(), at its place among the others, with what fills it before it opens. Its tab and all the rest come from /Scripts/Panes.
 
 		CHECKLIST: adding a background preset, pattern or detail
 		The work is in /Scripts/Backgrounds/Background.js; its header lists the steps. The Background tab and the spec's preset and pattern lists build themselves from Background.presets, patterns and details. A new detail also needs its line under `background` in format_spec().
@@ -1786,7 +1187,7 @@
 		Decided with it: the icon library, the background and the format for AI are tabs of the footer. The library was a card over the board that closed with each pick; now it stays, so that several icons are placed one after the other. The background was a menu, and the format a dialog. Nothing is open after a reload, so that the board has the room.
 		Decided with it: zoom, Fit and Snap are in the footer's row at the right, and over the board while the footer is hidden. Clear is in ⋯, where a finger that wants Export does not meet it.
 		Decided with it: no site bar, as in circuit_simulator; ⋯ links back to web_tools.
-		Decided with it: the styles and the script of the panes are in this file. Those of circuit_simulator are made for its surfaces, whose places and names differ. In core.css they would also be missing for up to ten minutes after an update, as browsers keep the old file that long, and the page would show unstyled. A third tool with panes is the reason to share them.
+		Changed (the owner's wish, 2026-12-31): the styles and the script of the panes, which were in this file for a day, are shared by all tools with a canvas, so that what is improved in one is improved in the others. They are asked for with ?v= and a number, since a browser keeps a file for ten minutes and longer, and an old one would leave a new page unstyled (the header of Panes.js).
 		Kept: the board menu as it was. That each circuit has its own Duplicate and Delete is for circuit_simulator only (the owner, 2026-12-30).
 		Changed: the labels of fields are in --ink_soft, as in circuit_simulator. In --ink_faint their contrast was 3:1.
 		Changed: Escape closes a menu first, and only the next one clears the selection.
@@ -2670,7 +2071,7 @@
 	}
 
 	function after_history() {
-		show_board();
+		Footer.restore();
 		reindex();
 		prune_selection();
 		refresh_panel();
@@ -4609,7 +4010,7 @@
 
 	function clear_canvas() {
 		if (!elements.length) return;
-		show_board();
+		Footer.restore();
 		finish_everything();
 		begin_change();
 		elements = [];
@@ -4669,7 +4070,7 @@
 		const command = event.ctrlKey || event.metaKey;
 		const key = shortcut_key(event);
 		if (control_key(event.target, key)) return;
-		if (board_covered() && !(command ? covered_commands : covered_keys).has(key)) {
+		if (Footer.maximized && !(command ? covered_commands : covered_keys).has(key)) {
 			// Nor what the browser does with it: a bookmark.
 			if (command && key === 'd') event.preventDefault();
 			return;
@@ -4732,7 +4133,7 @@
 			delete_selection();
 		}
 		else if (key === "escape") {
-			if (close_menu() || show_board()) return;
+			if (Panes.close_menu() || Footer.restore()) return;
 			if (action) abort_action();
 			close_color_picker();
 			selection.clear();
@@ -4758,7 +4159,7 @@
 		else if (key === "]") reorder(true);
 		else if (key === "[") reorder(false);
 		else if (key === "g") toggle_snap();
-		else if (key === 'j') toggle_footer();
+		else if (key === 'j') Footer.toggle();
 		else if (key.startsWith("arrow")) {
 			event.preventDefault();
 			const step = snap_on ? snap_size : event.shiftKey ? 10 : 1;
@@ -4787,7 +4188,7 @@
 
 	// ---------- chrome ----------
 
-	const tool_rail = document.getElementById("tool_rail");
+	const tool_bar = document.getElementById("tool_bar");
 	const picker_grid = document.getElementById("picker_grid");
 	const picker_search = document.getElementById("picker_search");
 	const zoom_label = document.getElementById("zoom_label");
@@ -4806,7 +4207,7 @@
 		button.setAttribute("aria-label", item.label);
 		button.innerHTML = icon_svg(item.icon) + "<kbd>" + item.key.toUpperCase() + "</kbd>";
 		button.addEventListener("click", function () { activate_tool(item.id); });
-		tool_rail.append(button);
+		tool_bar.append(button);
 		tool_buttons.set(item.id, button);
 	}
 
@@ -4819,7 +4220,7 @@
 	}
 
 	function set_tool(id, keep_selection) {
-		show_board();
+		Footer.restore();
 		if (editing) commit_editor();
 		tool = id;
 		if (!keep_selection && id !== "select") selection.clear();
@@ -4908,11 +4309,11 @@
 
 	// It stays open while icons are placed, one after the other.
 	function toggle_icons() {
-		if (shown_tab() === "icons") {
-			minimize_footer();
+		if (Panes.shown("icons_pane")) {
+			Footer.toggle();
 			return;
 		}
-		open_tab("icons");
+		Panes.open("icons_pane");
 		if (!matchMedia("(pointer: coarse)").matches) picker_search.select();
 	}
 
@@ -4923,7 +4324,7 @@
 
 	picker_search.addEventListener("input", build_picker);
 	picker_search.addEventListener("keydown", function (event) {
-		if (event.key === "Escape") minimize_footer();
+		if (event.key === "Escape") Footer.toggle();
 		if (event.key !== "Enter") return;
 		const first = picker_grid.querySelector("button");
 		if (!first) return;
@@ -5776,42 +5177,14 @@
 	// ---------- panes ----------
 
 	/*
-		Which panes show, and where; the styles lay them out by the classes that
-		lay_out() gives the body. The style stands beside the board. Below 840px
-		there is no room for it there, and it is a tab of the footer, as the
-		icons, the background and the format for AI are at any width.
-		The footer is used like a window, as circuit_simulator's is. Hide takes
-		it away, but for what moves the view, which is over the board then with
-		a button that brings the footer back as it was. Minimize leaves its row,
-		and pressed again opens what was open; J does both. Maximize gives it
-		all the room under the header, until it is pressed again or something is
-		to show on the board (show_board()). A tab opens its pane, and pressed
-		again closes it. In between, the row's top edge drags the height.
-		Whether the style and the footer are hidden, and that height, are kept
-		in this browser.
+		/Scripts/Panes shows them and lays them out, as in every tool with a
+		canvas: Panes knows which are open, and Footer is the window at the
+		bottom. The style stands beside the board, or below 840px in the footer.
+		The icons, the background and the format for AI are always there. This
+		has what is this tool's own about them.
 	*/
-	const narrow_window = matchMedia("(max-width: 839px)");
-	const phone_window = matchMedia("(max-width: 559px)");
 	const style_pane = document.getElementById("style_pane");
 	const style_button = document.getElementById("style_button");
-	const footer_row = document.getElementById("footer_row");
-	const footer_edge = document.getElementById("footer_edge");
-	const footer_hide = document.getElementById("footer_hide");
-	const footer_show = document.getElementById("footer_show");
-	const footer_minimize = document.getElementById("footer_minimize");
-	const footer_maximize = document.getElementById("footer_maximize");
-
-	// Each tab of the footer: its button, its pane, and what fills the pane before it opens.
-	const footer_tabs = {
-		style: { button: document.getElementById("style_tab"), pane: style_pane, fill: refresh_panel },
-		icons: { button: document.getElementById("icons_tab"), pane: document.getElementById("icons_pane"), fill: fill_icons },
-		background: { button: document.getElementById("background_tab"), pane: document.getElementById("background_pane"), fill: fill_background },
-		format: { button: document.getElementById("format_tab"), pane: document.getElementById("format_pane"), fill: fill_format }
-	};
-
-	// open: the tab whose pane is open, or null; last: the one that opened last. Both stay as they are while the footer is hidden, and maximized while it is minimized.
-	const footer = { open: null, last: "style", maximized: false, hidden: read_setting("footer") === "hidden" };
-	let style_hidden = read_setting("style") === "hidden";
 
 	// Small settings of this browser. Without localStorage they last as long as the page.
 	function read_setting(name) {
@@ -5822,266 +5195,26 @@
 		try { localStorage.setItem(storage_key + '.' + name, value); } catch (error) {}
 	}
 
-	// The tab whose pane shows, or null.
-	function shown_tab() {
-		return footer.hidden ? null : footer.open;
-	}
-
-	function lay_out() {
-		const narrow = narrow_window.matches;
-		if (!narrow && footer.open === "style") footer.open = null;
-		const shown = shown_tab();
-		const { classList } = document.body;
-		classList.toggle("footer_open", shown !== null);
-		classList.toggle("footer_maximized", shown !== null && footer.maximized);
-		classList.toggle("footer_hidden", footer.hidden);
-
-		footer_tabs.style.button.hidden = !narrow;
-		for (const id in footer_tabs) {
-			const { button, pane } = footer_tabs[id];
-			const on = id === shown;
-			button.classList.toggle("on", on);
-			button.setAttribute("aria-selected", String(on));
-			// Tab stops once at the tabs: at the open one, or else at the first.
-			button.tabIndex = on || (!shown && id === (narrow ? "style" : "icons")) ? 0 : -1;
-			pane.hidden = !on;
-			// On a phone the tabs may scroll.
-			if (on) button.scrollIntoView({ block: "nearest", inline: "nearest" });
-		}
-
-		style_pane.classList.toggle("footer_pane", narrow);
-		const style_body = document.getElementById("style_body");
-		style_body.setAttribute("role", narrow ? "tabpanel" : "group");
-		style_body.setAttribute("aria-labelledby", narrow ? "style_tab" : "context_label");
-		if (!narrow) style_pane.hidden = style_hidden;
-		style_button.hidden = narrow;
-		style_button.classList.toggle("on", !style_hidden);
-		style_button.setAttribute("aria-pressed", String(!style_hidden));
-
-		footer_minimize.setAttribute("aria-pressed", String(!footer.open));
-		footer_minimize.title = (footer.open ? "Minimize" : "Restore") + " (J)";
-		footer_maximize.setAttribute("aria-pressed", String(Boolean(footer.open) && footer.maximized));
-		footer_maximize.title = footer.open && footer.maximized ? "Restore" : "Maximize";
-		say_footer_height();
+	Panes.start({
+		key: storage_key,
+		panes: [
+			{
+				pane: style_pane,
+				button: style_button,
+				hidden: read_setting("style") === "hidden",
+				keep: function (hidden) { keep_setting("style", hidden ? "hidden" : ''); },
+				fill: refresh_panel
+			},
+			{ pane: document.getElementById("icons_pane"), fill: fill_icons },
+			{ pane: document.getElementById("background_pane"), fill: fill_background },
+			{ pane: document.getElementById("format_pane"), fill: fill_format }
+		],
+		opening: finish_everything,
 		// It stands beside what opened it, which may be elsewhere now, or gone.
-		close_color_picker();
-	}
-
-	function hide_style(hidden) {
-		style_hidden = hidden;
-		keep_setting("style", hidden ? "hidden" : '');
-		const had_focus = style_pane.contains(document.activeElement);
-		lay_out();
-		if (had_focus) style_button.focus();
-	}
-
-	style_button.addEventListener("click", function () { hide_style(!style_hidden); });
-	document.getElementById("style_hide").addEventListener("click", function () { hide_style(true); });
-
-	// the footer
-
-	function open_tab(id) {
-		finish_everything();
-		footer_tabs[id].fill();
-		footer.open = id;
-		footer.last = id;
-		if (footer.hidden) hide_footer(false);
-		else lay_out();
-	}
-
-	function minimize_footer() {
-		footer.open = null;
-		lay_out();
-	}
-
-	// What was open last is open again, or the first tab: the style, or the icons where the style stands beside the board.
-	function reopen_footer() {
-		open_tab(footer.last === "style" && !narrow_window.matches ? "icons" : footer.last);
-	}
-
-	function hide_footer(hidden) {
-		// The button that was pressed goes. The keyboard goes on from the one that takes it back.
-		const had_focus = footer_row.contains(document.activeElement);
-		footer.hidden = hidden;
-		keep_setting("footer", hidden ? "hidden" : '');
-		lay_out();
-		if (had_focus) (hidden ? footer_show : footer_hide).focus();
-	}
-
-	// J: what is hidden shows, what is open closes, and what is closed opens.
-	function toggle_footer() {
-		if (footer.hidden) hide_footer(false);
-		else if (footer.open) minimize_footer();
-		else reopen_footer();
-	}
-
-	function toggle_maximized() {
-		footer.maximized = !footer.open || !footer.maximized;
-		if (footer.open) lay_out();
-		else reopen_footer();
-	}
-
-	function board_covered() {
-		return shown_tab() !== null && footer.maximized;
-	}
-
-	// Something is to show on the board: a footer that lies over it goes back to its usual height. Whether there was one.
-	function show_board() {
-		if (!board_covered()) return false;
-		footer.maximized = false;
-		lay_out();
-		return true;
-	}
-
-	for (const id in footer_tabs)
-		footer_tabs[id].button.addEventListener("click", function () {
-			if (footer.open === id) minimize_footer();
-			else open_tab(id);
-		});
-	footer_hide.addEventListener("click", function () { hide_footer(true); });
-	footer_show.addEventListener("click", function () { hide_footer(false); });
-	footer_minimize.addEventListener("click", toggle_footer);
-	footer_maximize.addEventListener("click", toggle_maximized);
-
-	// The arrows, Home and End go from tab to tab. Enter opens one.
-	document.getElementById("footer_tabs").addEventListener("keydown", function (event) {
-		const buttons = [];
-		for (const id in footer_tabs)
-			if (!footer_tabs[id].button.hidden) buttons.push(footer_tabs[id].button);
-		const at = buttons.indexOf(event.target);
-		const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: buttons.length - 1 }[event.key];
-		if (to === undefined) return;
-		event.preventDefault();
-		event.stopPropagation();
-		buttons[(to + buttons.length) % buttons.length].focus();
+		changed: close_color_picker
 	});
 
-	/*
-		The height of what is open in the footer: a drag of the row's top edge
-		sets it, and so do the arrows, Home and End on it. It is kept as a part
-		of the page's height, so that it fits another window too. The styles
-		hold it within limits, and what they made of it is what is kept.
-	*/
-	let edge_drag = null;
-
-	// The height that all panes share, and that of what is open in the footer.
-	function footer_heights() {
-		const { paddingTop, paddingBottom } = getComputedStyle(document.body);
-		return { page: document.body.clientHeight - parseFloat(paddingTop) - parseFloat(paddingBottom), open: footer_tabs[shown_tab()].pane.offsetHeight };
-	}
-
-	function set_footer_height(height) {
-		document.body.style.setProperty("--open", 100 * height / footer_heights().page + '%');
-		say_footer_height();
-	}
-
-	function keep_footer_height() {
-		const { page, open } = footer_heights();
-		keep_setting("footer_height", (open / page).toFixed(4));
-	}
-
-	function say_footer_height() {
-		if (!shown_tab()) return;
-		const { page, open } = footer_heights();
-		footer_edge.setAttribute("aria-valuenow", String(Math.round(100 * open / page)));
-	}
-
-	footer_edge.addEventListener("pointerdown", function (event) {
-		if (event.button || edge_drag) return;
-		// Neither the focus nor a selection of text.
-		event.preventDefault();
-		footer_edge.setPointerCapture(event.pointerId);
-		edge_drag = { pointer_id: event.pointerId, from: event.clientY + footer_heights().open };
-		document.body.classList.add("footer_dragged");
-	});
-
-	// A key may close it while it is dragged.
-	footer_edge.addEventListener("pointermove", function (event) {
-		if (edge_drag && edge_drag.pointer_id === event.pointerId && shown_tab()) set_footer_height(edge_drag.from - event.clientY);
-	});
-
-	footer_edge.addEventListener("lostpointercapture", function () {
-		edge_drag = null;
-		document.body.classList.remove("footer_dragged");
-		if (shown_tab()) keep_footer_height();
-	});
-
-	footer_edge.addEventListener("keydown", function (event) {
-		const { page, open } = footer_heights();
-		const to = { ArrowUp: open + 24, ArrowDown: open - 24, Home: 0, End: page }[event.key];
-		if (to === undefined) return;
-		event.preventDefault();
-		event.stopPropagation();
-		set_footer_height(to);
-		keep_footer_height();
-	});
-
-	const kept_height = parseFloat(read_setting("footer_height"));
-	if (kept_height > 0 && kept_height < 1) document.body.style.setProperty("--open", 100 * kept_height + '%');
-
-	// menus
-
-	/*
-		A menu opens under its button, over the panes. A press outside it,
-		Escape, another menu and most of what is chosen in it close it. While it
-		is open, one that was opened with a key has the focus, and its button
-		gets it back.
-	*/
-	const main_menu = document.getElementById("main_menu");
-	const menu_button = document.getElementById("menu_button");
-	let opened_menu = null;
-
-	function open_menu(menu, button) {
-		const by_key = document.activeElement === button;
-		const { left } = button.getBoundingClientRect();
-		close_menu();
-		menu.hidden = false;
-		const edge = parseFloat(getComputedStyle(document.body).paddingLeft);
-		menu.style.left = Math.max(edge, Math.min(left, window.innerWidth - menu.offsetWidth - edge)) + "px";
-		button.setAttribute("aria-expanded", "true");
-		opened_menu = { menu: menu, button: button, by_key: by_key };
-		if (by_key) menu.querySelector("button, input").focus();
-	}
-
-	// Whether one was open.
-	function close_menu() {
-		if (!opened_menu) return false;
-		const { menu, button, by_key } = opened_menu;
-		opened_menu = null;
-		button.setAttribute("aria-expanded", "false");
-		// Export may be in ⋯, which closed as its menu opened.
-		if (by_key && menu.contains(document.activeElement)) (main_menu.contains(button) ? menu_button : button).focus();
-		menu.hidden = true;
-		return true;
-	}
-
-	document.addEventListener("pointerdown", function (event) {
-		if (opened_menu && !opened_menu.menu.contains(event.target) && !opened_menu.button.contains(event.target)) close_menu();
-	}, true);
-
-	menu_button.addEventListener("click", function () {
-		if (main_menu.hidden) open_menu(main_menu, menu_button);
-		else close_menu();
-	});
-
-	// What is chosen in ⋯ closes it, but for Export, whose own menu is in its place then.
-	main_menu.addEventListener("click", function () {
-		if (!main_menu.hidden) close_menu();
-	});
-
-	// What a small window has no room for stands elsewhere: the style in the footer, and on a phone Open, Save and Export in ⋯.
-	function place_parts() {
-		const file_actions = document.getElementById("file_actions");
-		close_menu();
-		if (narrow_window.matches) footer_row.after(style_pane);
-		else viewport.after(style_pane);
-		if (phone_window.matches) main_menu.prepend(file_actions);
-		else style_button.before(file_actions);
-		lay_out();
-	}
-
-	narrow_window.addEventListener("change", place_parts);
-	phone_window.addEventListener("change", place_parts);
+	Panes.add_menu(document.getElementById("main_menu"), document.getElementById("menu_button"));
 
 	// ---------- images ----------
 
@@ -6438,7 +5571,7 @@
 	});
 
 	document.addEventListener("cut", function (event) {
-		if (editable_target(event.target) || board_covered() || !copy_selection()) return;
+		if (editable_target(event.target) || Footer.maximized || !copy_selection()) return;
 		event.preventDefault();
 		event.clipboardData.setData("text/plain", clipboard_payload());
 		remove_copied();
@@ -6924,7 +6057,7 @@
 
 	// Opens a record of the store or of the list, or a new one. What the board that was open has not saved yet stays in kept.
 	function load_board(record) {
-		show_board();
+		Footer.restore();
 		finish_everything();
 		if (board && content_changed()) kept.set(board.id, { record: board_record(), saved: saved });
 		const left = kept.get(record.id) || take_left(record);
@@ -7040,19 +6173,19 @@
 			time.textContent = record.id === board.id ? "open" : kept.has(record.id) ? "not saved" : relative_time(record.updated);
 			row.append(name, time);
 			row.addEventListener("click", function () {
-				close_menu();
+				Panes.close_menu();
 				switch_board(record.id);
 			});
 			rows.push(row);
 		}
 		document.getElementById("board_list").replaceChildren(...rows);
 		board_rename.value = board.name;
-		open_menu(board_menu, board_button);
+		Panes.open_menu(board_menu, board_button);
 	}
 
 	board_button.addEventListener("click", function () {
 		if (board_menu.hidden) open_board_menu();
-		else close_menu();
+		else Panes.close_menu();
 	});
 
 	board_rename.addEventListener("input", function () {
@@ -7062,21 +6195,21 @@
 	});
 
 	board_rename.addEventListener("keydown", function (event) {
-		if (event.key === "Enter" || event.key === "Escape") close_menu();
+		if (event.key === "Enter" || event.key === "Escape") Panes.close_menu();
 	});
 
 	document.getElementById("board_new").addEventListener("click", function () {
-		close_menu();
+		Panes.close_menu();
 		new_board();
 	});
 
 	document.getElementById("board_duplicate").addEventListener("click", function () {
-		close_menu();
+		Panes.close_menu();
 		duplicate_board();
 	});
 
 	document.getElementById("board_delete").addEventListener("click", function () {
-		close_menu();
+		Panes.close_menu();
 		delete_board();
 	});
 
@@ -7462,36 +6595,14 @@
 		download(new Blob([markup], { type: "image/svg+xml" }), board_slug() + ".svg");
 	}
 
-	// The export menu
-
-	const export_menu = document.getElementById("export_menu");
-	const export_button = document.getElementById("png_button");
-
-	function open_export_menu() {
+	Panes.add_menu(document.getElementById("export_menu"), document.getElementById("png_button"), function () {
 		finish_everything();
 		document.getElementById("export_scope").textContent = selection.size ? "Exports the selection" : "Exports the whole board";
-		open_menu(export_menu, export_button);
-	}
-
-	export_button.addEventListener("click", function () {
-		if (export_menu.hidden) open_export_menu();
-		else close_menu();
 	});
 
-	document.getElementById("export_png").addEventListener("click", function () {
-		close_menu();
-		export_png();
-	});
-
-	document.getElementById("export_svg").addEventListener("click", function () {
-		close_menu();
-		export_svg();
-	});
-
-	document.getElementById("export_copy").addEventListener("click", function () {
-		close_menu();
-		copy_png();
-	});
+	document.getElementById("export_png").addEventListener("click", export_png);
+	document.getElementById("export_svg").addEventListener("click", export_svg);
+	document.getElementById("export_copy").addEventListener("click", copy_png);
 
 	// ---------- files and storage ----------
 
@@ -8241,7 +7352,6 @@
 		render();
 	}
 
-	place_parts();
 	measure_viewport();
 	new ResizeObserver(measure_viewport).observe(viewport);
 	window.addEventListener("resize", measure_viewport);

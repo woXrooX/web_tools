@@ -9,7 +9,7 @@
 	opens from what it belongs to: + or / the parts (left), the selection the selection's panel and the measure tool
 	its readings (right), the circuit's name the circuits and examples, the time the speed and the simulation's settings, ⋯ New, Open, Save,
 	Paste, the import of a SPICE netlist, Share and export, the guided labs and the guided build, Validate, Keys, the format for AI, Clear and the way back to web_tools.
-	The tools of the circuit have a tab each in the footer (Footer.js; open_tool): the scope, which a probe opens too, the sweep, the debugger, the memories, the program,
+	The tools of the circuit have a tab each in the footer (Tabs.js; open_tool): the scope, which a probe opens too, the sweep, the debugger, the memories, the program,
 	the microcode, the levels, the script, and the errors, warnings and notes, which the status pill opens too. At the end of their row are zoom, Fit, Voltages and Current,
 	which lie over the boards while the footer is hidden. A pane that opens takes its room from the boards, and
 	what they show stays where it is (Views.resize). The boards' free area (Views.free_area) is where Fit fits, where a part shown by a jump or a selection
@@ -257,11 +257,7 @@ class App {
 		share: "share",
 		open_link: "open_link",
 		// Roadmap step 2.9: ⓘ, beside what an explanation explains.
-		info: "info",
-		// The buttons of a window at the left of the footer's row, beside close; and the way back to a footer that is hidden (Footer.js).
-		minimize: "minus",
-		maximize: "add",
-		footer: "bottom_panel"
+		info: "info"
 	};
 
 	static #elements = {};
@@ -515,7 +511,7 @@ class App {
 	// Builds the page, then opens the circuit that was opened last (#open_first).
 	static async start() {
 		Viewing.start();
-		for (const id of ["board", "bench", "board_keys", "viewport", "view_switch", "bench_empty", "bench_empty_text", "bench_empty_button", "bench_empty_more", "scope_box", "scope_canvas", "analyzer_box", "analyzer_canvas", "tool_grid", "add_button", "run_button", "reset_button", "clock_button", "past_button", "past_bar", "time_button", "time_text", "status_pill", "menu_button", "readout", "empty", "empty_example", "empty_labs", "undo_button", "redo_button", "top_bar", "over_boards", "side_bar", "footer_bar", "footer_edge", "footer_hide", "footer_minimize", "footer_maximize", "footer_tabs", "footer_show", "single_keys", "view_pill", "zoom_out", "zoom_in", "zoom_label", "fit_button", "voltages_button", "dots_button", "scope_button", "sweep_button", "sweep_box", "sweep_setup", "sweep_plot", "sweep_canvas", "sweep_legend", "sweep_readout", "sweep_facts", "file_input", "validation_dialog", "validation_body", "validation_run", "validation_close", "validation_summary", "validation_bar", "format_dialog", "format_text", "format_copy", "format_download", "format_close", "format_status", "circuit_button", "circuit_name", "toast", "toast_message", "toast_action", "shortcuts_dialog", "shortcuts_close", "guide_dialog", "guide_close", "import_dialog", "import_close", "share_dialog", "paper", "share_close", "value_editor", "value_label", "value_input", "value_error", "action_bar", "action_rotate", "action_flip_x", "action_flip_y", "action_turn", "action_off", "action_copy", "action_delete", "hint", "place_left", "place_right", "place_bottom", "place_top_left", "place_top_right", "place_under_run", "sheet_path", "action_block", "action_open", "gate_box", "gate_setup", "gate_plot", "gate_canvas", "gate_legend", "gate_readout", "gate_results", "test_box", "test_text", "test_bar", "test_rows"])
+		for (const id of ["board", "bench", "board_keys", "viewport", "view_switch", "bench_empty", "bench_empty_text", "bench_empty_button", "bench_empty_more", "scope_box", "scope_canvas", "analyzer_box", "analyzer_canvas", "tools", "add_button", "run_button", "reset_button", "clock_button", "past_button", "past_bar", "time_button", "time_text", "status_pill", "menu_button", "readout", "empty", "empty_example", "empty_labs", "undo_button", "redo_button", "top_bar", "over_boards", "tool_rail", "footer_row", "single_keys", "view_controls", "zoom_out", "zoom_in", "zoom_label", "fit_button", "voltages_button", "dots_button", "scope_button", "sweep_button", "sweep_box", "sweep_setup", "sweep_plot", "sweep_canvas", "sweep_legend", "sweep_readout", "sweep_facts", "file_input", "validation_dialog", "validation_body", "validation_run", "validation_close", "validation_summary", "validation_bar", "format_dialog", "format_text", "format_copy", "format_download", "format_close", "format_status", "circuit_button", "circuit_name", "toast", "toast_message", "toast_action", "shortcuts_dialog", "shortcuts_close", "guide_dialog", "guide_close", "import_dialog", "import_close", "share_dialog", "paper", "share_close", "value_editor", "value_label", "value_input", "value_error", "action_bar", "action_rotate", "action_flip_x", "action_flip_y", "action_turn", "action_off", "action_copy", "action_delete", "hint", "place_left", "place_right", "place_bottom", "place_top_left", "place_top_right", "place_under_run", "sheet_path", "action_block", "action_open", "gate_box", "gate_setup", "gate_plot", "gate_canvas", "gate_legend", "gate_readout", "gate_results", "test_box", "test_text", "test_bar", "test_rows"])
 			this.#elements[id] = document.getElementById(id);
 		this.project = Circuit.empty();
 		this.#open_circuit();
@@ -550,13 +546,13 @@ class App {
 		if (!Viewing.framed) PrintView.start(page, this.#elements.paper);
 		const elements = this.#elements;
 		if (Viewing.on) {
-			Viewing.build(page, { circuit: elements.circuit_button.parentElement, name: elements.circuit_name, menu: elements.menu_button.parentElement, tools: elements.tool_grid.parentElement, views: elements.view_switch, zoom: elements.view_pill, board: elements.viewport, keys: elements.board_keys });
+			Viewing.build(page, { circuit: elements.circuit_button.parentElement, name: elements.circuit_name, menu: elements.menu_button.parentElement, tools: elements.tools, views: elements.view_switch, zoom: elements.view_controls, board: elements.viewport, keys: elements.board_keys });
 			Editor.set_tool("measure");
 		}
-		// The tools have their tabs in the footer (Footer.js), which the page that only shows a circuit has not got: there the scope and the sweep have a button each.
+		// The tools have their tabs in the footer (Tabs.js), which the page that only shows a circuit has not got: there the scope and the sweep have a button each.
 		elements.scope_button.hidden = elements.sweep_button.hidden = !Viewing.on;
-		Footer.start({ bar: elements.footer_bar, edge: elements.footer_edge, hide: elements.footer_hide, minimize: elements.footer_minimize, maximize: elements.footer_maximize, tabs: elements.footer_tabs, show: elements.footer_show }, (name) => this.#svg(name), (id) => this.open_tool(id));
-		Surfaces.start({ places: { left: elements.place_left, right: elements.place_right, bottom: elements.place_bottom, top_left: elements.place_top_left, top_right: elements.place_top_right, under_run: elements.place_under_run }, hint: elements.hint, over: elements.over_boards, tools: elements.tool_grid.parentElement, board: elements.viewport }, () => this.#surfaces_changed(), (name) => this.#svg(name));
+		if (!Viewing.on) Tabs.start(elements.footer_row, (id) => this.open_tool(id));
+		Surfaces.start({ places: { left: elements.place_left, right: elements.place_right, bottom: elements.place_bottom, top_left: elements.place_top_left, top_right: elements.place_top_right, under_run: elements.place_under_run }, hint: elements.hint, over: elements.over_boards, tools: elements.tools, board: elements.viewport }, () => this.#surfaces_changed(), (name) => this.#svg(name));
 		this.#bind();
 		new ResizeObserver(() => {
 			Views.resize();
@@ -872,8 +868,8 @@ class App {
 	}
 
 	static tool_changed() {
-		if (!this.#elements.tool_grid) return;
-		for (const button of this.#elements.tool_grid.querySelectorAll("button")) {
+		if (!this.#elements.tools) return;
+		for (const button of this.#elements.tools.querySelectorAll("[data-tool]")) {
 			const on = button.dataset.tool === Editor.tool;
 			button.classList.toggle("on", on);
 			button.setAttribute("aria-pressed", String(on));
@@ -912,7 +908,7 @@ class App {
 		Surfaces.open("picker", { opener: elements.add_button, focus: true, keyboard: true });
 	}
 
-	// A tool of the footer, from its tab (Footer.js), J or the status pill.
+	// A tool of the footer, from its tab (Tabs.js), J or the status pill.
 	static open_tool(id) {
 		Surfaces.open(id);
 		this.#update_chrome();
@@ -1715,7 +1711,7 @@ class App {
 		// Into the same object, as for the gate and the test below: a sweep of the circuit before that still goes on finds another sequence in it, and ends (#run_sweep).
 		Object.assign(this.#sweep, { outcome: null, problem: null, running: false, done: 0, total: 1, sequence: this.#sweep.sequence + 1, timer: 0, aside: new Map(), status: null, again: null, told: null });
 		this.#sweep_plot.cursor = null;
-		Footer.forget();
+		Tabs.forget();
 		Surfaces.close("gate");
 		clearTimeout(this.#gate.timer);
 		Object.assign(this.#gate, { part: null, setups: new Map(), plan: null, result: null, problem: null, running: false, sequence: this.#gate.sequence + 1, making: null, unmade: null });
@@ -1725,7 +1721,7 @@ class App {
 		Object.assign(this.#checking, { work: null, problems: new Map() });
 		const program = Computer.given(this.project, "program").text.trim() && this.document.settings.shown !== "breadboard";
 		const shows = this.document.sweep ? "sweep" : this.#probe_count ? "scope" : Viewing.on ? null : this.document.settings.debug ? "debugger" : program ? "program" : this.project.script ? "script" : null;
-		if (shows) Footer.offer(shows);
+		if (shows) Tabs.offer(shows);
 		else {
 			Surfaces.close("scope");
 			Surfaces.close("sweep");
@@ -4382,7 +4378,7 @@ class App {
 		// On a phone which view shows stands at the lower left of the boards, and under it, while there is no footer to hold them, the view controls reach there too: the legend goes above them.
 		let legend_lift = 0;
 		if (Surfaces.compact)
-			for (const element of [this.#elements.view_switch, Viewing.on || Footer.gone() ? this.#elements.view_pill : null])
+			for (const element of [this.#elements.view_switch, Viewing.on || Footer.gone() ? this.#elements.view_controls : null])
 				if (element && element.offsetHeight) legend_lift += element.offsetHeight + 8;
 		this.#moving = new Set();
 		const drawn = new Set(['']);
@@ -4613,7 +4609,7 @@ class App {
 
 	// What the sheet at a path shows of the slowest way of the clock (SpeedView.js, Trail.of), or for null the breadboard; null while that was not asked for last in the footer, or where it does not go.
 	static #trail_on(path) {
-		const trail = this.compiled && Footer.last() === "speed" ? SpeedView.trail(this.compiled.whole) : null;
+		const trail = this.compiled && Footer.last === "speed" ? SpeedView.trail(this.compiled.whole) : null;
 		if (!trail) return null;
 		return path === null ? trail.bench : trail.sheets.get(path) || null;
 	}
@@ -5045,7 +5041,7 @@ class App {
 				// From the keyboard (a click with no pointer, detail 0): the tool works on the board.
 				if (event.detail === 0) Focus.board();
 			});
-			elements.tool_grid.append(button);
+			elements.tools.append(button);
 		}
 		// Which view of the circuit shows (roadmap step 5.1).
 		for (const [shown, label, icon, hint] of [["schematic", "Schematic", "schematic", "Schematic · B"], ["breadboard", "Breadboard", "breadboard", "Breadboard · B"], ["both", "Both, side by side", "both", "Both, side by side · B"]]) {
@@ -5215,7 +5211,7 @@ class App {
 			{ canvas: elements.board, read: () => this.#listed(false), press: (id) => press(Board, id) },
 			{ canvas: elements.bench, read: () => this.#listed(true), press: (id) => press(Bench, id) }
 		]);
-		Focus.start({ boards: [elements.board, elements.bench], bars: [elements.top_bar, elements.over_boards, elements.side_bar, elements.action_bar, elements.view_pill], footer: elements.footer_bar, tabs: elements.footer_tabs, toast: elements.toast, keys: elements.board_keys, anywhere: elements.single_keys });
+		Focus.start({ boards: [elements.board, elements.bench], bars: [elements.top_bar, elements.over_boards, elements.tool_rail, elements.action_bar, elements.view_controls], footer: elements.footer_row, toast: elements.toast, keys: elements.board_keys, anywhere: elements.single_keys });
 		elements.shortcuts_close.addEventListener("click", () => elements.shortcuts_dialog.close());
 		elements.format_close.addEventListener("click", () => elements.format_dialog.close());
 		elements.guide_close.addEventListener("click", () => elements.guide_dialog.close());
@@ -5833,7 +5829,7 @@ class App {
 			list.append(button);
 			return button;
 		};
-		const rule = () => list.append(this.#make("div", { class: "menu_rule" }, []));
+		const rule = () => list.append(this.#make("div", { class: "rule" }, []));
 		row("new_file", "New", () => this.new_circuit());
 		row("open_folder", "Open…", () => this.#elements.file_input.click());
 		row("save", "Save", () => this.save_file(), "Ctrl S");
@@ -5926,7 +5922,7 @@ class App {
 		// It covers none of the controls at the boards' lower edge.
 		const highest = free.top + 4;
 		let lowest = camera.height - free.bottom - height - 4;
-		for (const controls of [elements.view_pill, elements.view_switch]) {
+		for (const controls of [elements.view_controls, elements.view_switch]) {
 			const at = controls.getBoundingClientRect();
 			if (at.top > pane.top && at.left < pane.left + middle + width / 2 + gap && at.right > pane.left + middle - width / 2 - gap) lowest = Math.min(lowest, at.top - pane.top - gap - height);
 		}
@@ -5990,7 +5986,7 @@ class App {
 		pill.textContent = text;
 		pill.className = "status_pill" + (count("error") || count("damage") ? " error" : count("warning") ? " warning" : '');
 		pill.hidden = !text;
-		Footer.set_problems(items.length, count("error") || count("damage") ? "error" : count("warning") ? "warning" : '');
+		Footer.count("status", items.length, count("error") || count("damage") ? "error" : count("warning") ? "warning" : '');
 		// The pill lies over the top of the boards.
 		if (text !== this.#status_text) {
 			this.#status_text = text;
@@ -6787,7 +6783,7 @@ class App {
 
 	// The settings once more, after a choice there that changes what else they show: other fields' values, or the statistics' rows. Where the control had the focus, the one in its place has it.
 	static #settings_again(control) {
-		const body = control.closest(".surface_body");
+		const body = control.closest(".pane_body");
 		const controls = () => Array.from(body.querySelectorAll("button, input, select"));
 		const place = document.activeElement === control ? controls().indexOf(control) : -1;
 		Surfaces.open("settings");

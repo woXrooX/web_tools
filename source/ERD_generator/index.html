@@ -14,148 +14,170 @@
 <meta name="theme-color" content="#0e0f12">
 
 <link rel="stylesheet" href="../../styles/core.css">
+<link rel="stylesheet" href="../../styles/panes.css?v=1">
 <style>
-	html,
-	body {
-		height: 100%;
+	/* The page is split into panes, as that of every tool with a canvas (AGENTS.md, Design): styles/panes.css lays them out. This is what is in them. */
+
+	/* ---------- the header, and what moves the view ---------- */
+
+	#find_table {
+		flex: 0 1 180px;
+		min-width: 0;
+		height: 36px;
+		margin: 0 4px;
+		font-family: var(--mono);
+		font-size: 12px;
 	}
 
-	body {
-		display: flex;
-		flex-direction: column;
-		overflow: hidden;
+	@media (max-width: 559px) {
+		#find_table {
+			flex-grow: 100;
+			margin-left: 0;
+		}
 	}
 
-	.workspace {
-		flex: 1 1 auto;
-		display: grid;
-		grid-template-columns: var(--editor_width, 380px) 7px minmax(0, 1fr);
-		min-height: 0;
+	/* There, two fingers zoom. */
+	@media (max-width: 419px) {
+		.bar #zoom_out,
+		.bar #zoom_in {
+			display: none;
+		}
 	}
 
-	.workspace.collapsed {
-		grid-template-columns: minmax(0, 1fr);
+	/* ---------- the SQL: its files, the text of the open one, and what was found in them ---------- */
+
+	/* A person drags its width. The diagram keeps 320px. */
+	.left_pane {
+		width: clamp(260px, var(--editor_width, 380px), calc(100vw - 2 * var(--edge) - var(--pane_gap) - 320px));
 	}
 
-	.workspace.collapsed .editor_pane,
-	.workspace.collapsed .splitter {
-		display: none;
-	}
-
-	/* ---------- splitter ---------- */
-
+	/* What drags it is the gap at its right, as the gap above the footer drags that one's height. */
 	.splitter {
+		grid-area: left;
+		justify-self: end;
 		position: relative;
-		background: var(--page);
-		cursor: col-resize;
+		z-index: 1;
+		display: none;
+		width: var(--pane_gap);
+		cursor: ew-resize;
 		touch-action: none;
 	}
 
-	.splitter::before {
-		content: "";
-		position: absolute;
-		top: 0;
-		bottom: 0;
-		left: 3px;
-		width: 1px;
-		background: var(--line);
+	.left_pane:not([hidden]) + .splitter {
+		display: block;
 	}
 
-	.splitter:hover::before,
-	.splitter:focus-visible::before,
-	.workspace.resizing .splitter::before {
-		left: 2px;
-		width: 3px;
+	.splitter::after {
+		position: absolute;
+		top: calc(50% - 20px);
+		left: calc(50% - 2px);
+		width: 4px;
+		height: 40px;
+		border-radius: 2px;
 		background: var(--ink_faint);
+		content: '';
+	}
+
+	.splitter:hover::after {
+		background: var(--ink_soft);
 	}
 
 	.splitter:focus-visible {
-		outline: 0;
+		outline: none;
 	}
 
-	.workspace.resizing,
-	.workspace.resizing .viewport {
-		cursor: col-resize;
-		-webkit-user-select: none;
-		user-select: none;
+	.splitter:focus-visible::after,
+	body.resizing .splitter::after {
+		background: var(--ink);
 	}
 
-	/* ---------- editor pane ---------- */
-
-	.editor_pane {
-		display: flex;
-		flex-direction: column;
-		min-width: 0;
-		min-height: 0;
+	.splitter:focus-visible::after {
+		outline: 2px solid var(--ink);
+		outline-offset: 2px;
 	}
 
-	.masthead {
-		padding: 18px 16px 12px;
+	body.resizing * {
+		cursor: ew-resize !important;
 	}
 
-	.masthead h1 {
-		font-size: 20px;
+	body.footer_maximized .splitter,
+	body.loading .splitter {
+		visibility: hidden;
 	}
 
-	.masthead p {
-		margin: 4px 0 0;
-		color: var(--ink_soft);
-		font-size: 13px;
+	/* The files are in one line with what makes a new one. */
+	.sql_pane h2 {
+		display: none;
 	}
 
 	.sources {
 		display: flex;
-		flex-wrap: wrap;
+		flex: 1 1 0;
 		gap: 4px;
-		padding: 0 16px 8px;
+		min-width: 0;
+		overflow: auto;
+		scrollbar-width: none;
+	}
+
+	/* Beside the diagram there is room for more of them, under the name. */
+	@media (min-height: 521px) {
+		.left_pane h2 {
+			display: block;
+		}
+
+		.left_pane .pane_head {
+			flex-wrap: wrap;
+		}
+
+		.left_pane .sources {
+			flex-basis: 100%;
+			order: 1;
+			flex-wrap: wrap;
+			max-height: 25vh;
+			padding-bottom: 4px;
+			scrollbar-width: thin;
+		}
 	}
 
 	.source_tab {
 		display: inline-flex;
-		align-items: center;
+		flex: none;
+		max-width: 100%;
 		border-radius: var(--radius);
-		background: var(--surface);
 	}
 
 	.source_tab:hover {
 		background: var(--raised);
 	}
 
-	.source_tab button,
+	.source_tab.on {
+		background: var(--accent_wash);
+	}
+
+	.source_tab button {
+		height: 30px;
+		font-family: var(--mono);
+	}
+
 	.source_tab button:hover {
 		background: transparent;
-		font-family: var(--mono);
-		font-size: 12px;
 	}
 
 	.source_tab .source_name {
-		padding: 5px 4px 5px 9px;
-	}
-
-	.source_tab .source_close {
-		padding: 5px 8px 5px 5px;
-		color: var(--ink_faint);
-	}
-
-	.source_tab .source_close:hover {
-		color: var(--ink);
-	}
-
-	.source_tab.on {
-		background: var(--ink);
+		display: block;
+		flex: 0 1 auto;
+		padding: 0 4px 0 10px;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 
 	.source_tab.on .source_name {
-		color: var(--page);
-		font-weight: 600;
+		color: var(--ink);
 	}
 
-	.source_tab.on .source_close {
-		color: var(--ink_faint);
-	}
-
-	.source_tab.on .source_close:hover {
-		color: var(--page);
+	.source_tab .source_close {
+		padding: 0 10px 0 6px;
 	}
 
 	.source_tab .source_rename {
@@ -166,16 +188,14 @@
 		font-size: 12px;
 	}
 
-	.editor {
-		flex: 1 1 auto;
-		min-height: 0;
-		margin: 0 16px;
+	.sql_pane .pane_body {
+		gap: 8px;
+		padding: 8px;
 	}
 
-	.editor textarea {
-		display: block;
-		width: 100%;
-		height: 100%;
+	#sql {
+		flex: 1 1 auto;
+		min-height: 0;
 		padding: 12px;
 		resize: none;
 		font-family: var(--mono);
@@ -183,136 +203,76 @@
 		line-height: 1.6;
 		tab-size: 4;
 		white-space: pre;
-		overflow: auto;
-	}
-
-	.workspace.dropping .editor textarea {
-		outline: 2px dashed var(--ink);
-		outline-offset: -8px;
-	}
-
-	.pane_actions {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 6px;
-		padding: 10px 16px 0;
-	}
-
-	.report {
-		padding: 10px 16px 16px;
 	}
 
 	.summary {
 		margin: 0;
+		padding: 0 4px;
 		color: var(--ink_soft);
 		font-family: var(--mono);
 		font-size: 12px;
 	}
 
-	.unsaved {
-		margin: 6px 0 0;
-		color: var(--warn);
-		font-size: 12.5px;
+	/* A phone on its side has little more than two lines for the text. */
+	@media (max-height: 520px) {
+		#sql {
+			padding: 6px 12px;
+		}
+
+		.summary {
+			display: none;
+		}
 	}
 
+	/* ---------- the problems ---------- */
+
 	.issues {
-		max-height: 168px;
-		margin: 6px 0 0;
-		padding: 0;
+		margin: 0;
+		padding: 8px;
+		overflow-y: auto;
 		list-style: none;
-		overflow: auto;
 	}
 
 	.issues button {
-		display: block;
 		width: 100%;
-		padding: 5px 6px;
+		min-height: 36px;
 		background: transparent;
 		text-align: left;
-		font-size: 12.5px;
 	}
 
 	.issues button:hover {
-		background: var(--surface);
+		background: var(--raised);
 	}
 
 	.issues .where {
-		margin-right: 8px;
+		margin-right: 12px;
 		color: var(--warn);
 		font-family: var(--mono);
-		font-size: 11.5px;
+		font-size: 12px;
 	}
 
 	.issues .error .where {
 		color: var(--danger);
 	}
 
-	/* ---------- diagram pane ---------- */
-
-	.diagram_pane {
-		display: flex;
-		flex-direction: column;
-		min-width: 0;
-		min-height: 0;
+	.no_problems {
+		margin: 0;
+		padding: 12px;
+		color: var(--ink_soft);
+		font-size: 13px;
 	}
 
-	.toolbar {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 6px;
-		align-items: center;
-		padding: 8px 10px;
-		background: var(--surface);
+	.issues:not(:empty) + .no_problems,
+	.issues:empty {
+		display: none;
 	}
 
-	.toolbar .spacer {
-		flex: 1 1 auto;
-	}
-
-	.toolbar .group {
-		display: flex;
-		gap: 2px;
-	}
-
-	.toolbar button {
-		background: var(--page);
-	}
-
-	.toolbar button:hover {
-		background: var(--raised);
-	}
-
-	.toolbar button.on {
-		background: var(--ink);
-		color: var(--page);
-		font-weight: 600;
-	}
-
-	#zoom_label {
-		min-width: 58px;
-		font-family: var(--mono);
-		font-size: 12px;
-	}
-
-	#find_table {
-		width: 170px;
-		background: var(--page);
-		font-family: var(--mono);
-		font-size: 12px;
-	}
+	/* ---------- the diagram ---------- */
 
 	.viewport {
-		position: relative;
-		flex: 1 1 auto;
-		min-height: 0;
-		overflow: hidden;
-		background-color: var(--well);
 		background-image: radial-gradient(circle, var(--line_strong) 1px, transparent 1.3px);
 		background-size: 22px 22px;
 		cursor: grab;
-		touch-action: none;
-		-webkit-user-select: none;
-		user-select: none;
 	}
 
 	.viewport:focus-visible {
@@ -321,6 +281,13 @@
 
 	.viewport.panning {
 		cursor: grabbing;
+	}
+
+	/* Files can be dropped anywhere on the page. */
+	body.dropping .viewport,
+	body.dropping #sql {
+		outline: 2px dashed var(--ink);
+		outline-offset: -8px;
 	}
 
 	.world {
@@ -478,11 +445,6 @@
 		pointer-events: none;
 	}
 
-	.tooltip[hidden],
-	.empty[hidden] {
-		display: none;
-	}
-
 	.empty {
 		position: absolute;
 		inset: 0;
@@ -496,22 +458,29 @@
 		pointer-events: none;
 	}
 
+	.empty h1 {
+		font-size: 20px;
+	}
+
 	.empty p {
-		max-width: 44ch;
+		max-width: 48ch;
 		margin: 0;
-		color: var(--ink_faint);
+		color: var(--ink_soft);
 	}
 
 	.empty .actions {
 		display: flex;
+		flex-wrap: wrap;
+		justify-content: center;
 		gap: 6px;
 		pointer-events: auto;
 	}
 
 	.hint {
 		position: absolute;
-		left: 10px;
+		right: 10px;
 		bottom: 8px;
+		left: 10px;
 		margin: 0;
 		color: var(--ink_faint);
 		font-family: var(--mono);
@@ -519,102 +488,45 @@
 		pointer-events: none;
 	}
 
-	/* ---------- toast ---------- */
-
-	.toast {
-		position: fixed;
-		left: 50%;
-		bottom: 18px;
-		z-index: 20;
-		display: flex;
-		align-items: center;
-		gap: 14px;
-		width: max-content;
-		max-width: calc(100vw - 32px);
-		padding: 8px 14px;
-		border-radius: var(--radius);
-		background: var(--raised);
-		box-shadow: var(--shadow_deep);
-		color: var(--ink_soft);
-		font-size: 13px;
-		transform: translateX(-50%);
-		transition: opacity 160ms ease, transform 160ms ease;
-	}
-
-	.toast[hidden] {
+	/* What moves the view is there while the footer is hidden, and a narrow window has no room for it. */
+	body.footer_hidden .hint {
 		display: none;
 	}
 
-	.toast.leaving {
-		opacity: 0;
-		transform: translate(-50%, 6px);
-	}
-
-	/* a long file name must not push the button out */
-	.toast span {
-		overflow-wrap: anywhere;
-	}
-
-	.toast button {
-		margin-right: -6px;
-		background: var(--ink);
-		color: var(--page);
-		font-weight: 600;
-	}
-
-	.toast button:hover {
-		background: var(--ink);
-		color: var(--page);
-	}
-
-	@media (max-width: 820px) {
-		html,
-		body {
-			height: auto;
-		}
-
-		body {
-			overflow: auto;
-		}
-
-		.workspace {
-			display: flex;
-			flex-direction: column;
-		}
-
-		.splitter {
-			display: none;
-		}
-
-		/* stacked layout: drag the corner of the editor to change its height */
-		.editor {
-			flex: none;
-			height: 240px;
-			min-height: 120px;
-			overflow: hidden;
-			resize: vertical;
-		}
-
-		.diagram_pane {
-			height: 78vh;
-		}
-
+	@media (max-width: 839px) {
 		.hint {
 			display: none;
 		}
 	}
 
+	/* ---------- messages ---------- */
+
+	.toast {
+		transition: opacity 160ms ease, transform 160ms ease;
+	}
+
+	.toast.leaving {
+		opacity: 0;
+		transform: translateY(6px);
+	}
+
+	/* Where the device asks for more contrast, the open file has a line too, as what is pressed or open in a bar has (panes.css). */
+	@media (prefers-contrast: more) {
+		.source_tab.on {
+			box-shadow: inset 0 -2px 0 var(--accent);
+		}
+	}
+
 	/* 16px text keeps iOS from zooming in on a field that is tapped. The rest grows to a fingertip. */
 	@media (pointer: coarse) {
-		.editor textarea,
+		#sql,
 		.source_tab .source_rename,
 		#find_table {
 			font-size: 16px;
 		}
 
-		.source_tab button,
-		#find_table {
-			min-height: 40px;
+		.source_tab button {
+			height: 40px;
 		}
 
 		.source_tab .source_close {
@@ -622,106 +534,155 @@
 		}
 
 		.source_tab .source_rename {
-			min-height: 36px;
+			height: 36px;
 		}
 
-		.splitter {
-			z-index: 1;
+		.issues button {
+			min-height: 44px;
 		}
 
-		.splitter::after {
-			content: "";
+		/* A finger needs more than the gap. */
+		.splitter::before {
 			position: absolute;
-			inset: 0 -14px;
+			inset: 35% -10px;
+			content: '';
 		}
 	}
 </style>
 </head>
-<body>
+<body class="loading">
 
-<nav class="site_bar">
-	<a href="../../index.html">web_tools</a>
-	<span>/</span>
-	<strong>ERD_generator</strong>
-</nav>
+<!-- The panes (Scripts/Panes/Panes.js): the header; the SQL and the diagram; the footer. There is no site bar (AGENTS.md, Decisions): ⋯ links back to web_tools. -->
+<header class="pane bar top_bar" aria-label="Diagram and files">
+	<button type="button" id="editor_toggle" aria-pressed="true" title="Show the SQL beside the diagram">SQL</button>
+	<input type="search" id="find_table" list="table_names" placeholder="Find a table" autocomplete="off" spellcheck="false" aria-label="Find a table">
+	<datalist id="table_names"></datalist>
+	<span class="space"></span>
+	<div class="header_actions">
+		<button type="button" class="menu_row" id="open_button" title="Open .sql files"><svg class="glyph" aria-hidden="true"><use href="../../SVG/open_folder.svg#svg"></use></svg>Open</button>
+		<button type="button" class="menu_row" id="layout_button" title="Discard manual positions and arrange every table again"><svg class="glyph" aria-hidden="true"><use href="../../SVG/flowchart.svg#svg"></use></svg>Auto layout</button>
+		<button type="button" class="menu_row" id="export_button" aria-expanded="false" aria-controls="export_menu" title="Export the whole diagram"><svg class="glyph" aria-hidden="true"><use href="../../SVG/export.svg#svg"></use></svg>Export</button>
+	</div>
+	<button type="button" class="icon" id="menu_button" aria-label="More" aria-expanded="false" aria-controls="main_menu" title="More"><svg class="glyph" aria-hidden="true"><use href="../../SVG/more.svg#svg"></use></svg></button>
+</header>
+<input type="file" id="file_input" accept=".sql,.txt,.ddl,.psql,text/plain,application/sql" multiple hidden>
 
-<div class="workspace" id="workspace">
+<div class="notice" id="unsaved_note" role="alert" hidden>Not saved. The browser's storage is full or blocked, so these files are gone once this page is closed.</div>
 
-	<section class="editor_pane" aria-label="SQL sources">
-		<header class="masthead">
-			<h1>ERD generator</h1>
-			<p>Paste or drop .sql files. Tables and foreign keys are drawn as you type. Nothing is uploaded.</p>
-		</header>
-
+<section class="pane left_pane sql_pane" id="sql_pane" aria-label="SQL">
+	<div class="pane_head">
+		<h2>SQL</h2>
 		<div class="sources" id="source_tabs"></div>
+		<button type="button" id="new_button">New file</button>
+		<button type="button" class="pane_hide" aria-label="Hide the SQL" title="Hide"><svg class="glyph" aria-hidden="true"><use href="../../SVG/close.svg#svg"></use></svg></button>
+	</div>
+	<div class="pane_body">
+		<textarea id="sql" spellcheck="false" autocomplete="off" aria-label="SQL for the selected file" placeholder="CREATE TABLE &quot;users&quot; (&#10;&#9;id bigint PRIMARY KEY,&#10;&#9;email text NOT NULL UNIQUE&#10;);"></textarea>
+		<p class="summary" id="summary">No tables yet.</p>
+	</div>
+</section>
 
-		<div class="editor">
-			<textarea id="sql" spellcheck="false" autocomplete="off" aria-label="SQL for the selected file" placeholder="CREATE TABLE &quot;users&quot; (&#10;&#9;id bigint PRIMARY KEY,&#10;&#9;email text NOT NULL UNIQUE&#10;);"></textarea>
+<div class="splitter" id="splitter" role="separator" aria-orientation="vertical" aria-label="Width of the SQL" aria-controls="sql_pane" tabindex="0" title="Drag to resize. Double-click to reset."></div>
+
+<main class="viewport" id="viewport" tabindex="0" aria-label="Diagram canvas. Arrow keys pan, plus and minus zoom, 0 fits.">
+	<div class="world" id="world">
+		<svg class="links" id="links" xmlns="http://www.w3.org/2000/svg"></svg>
+		<div id="entities"></div>
+	</div>
+
+	<div class="empty" id="empty">
+		<h1>ERD generator</h1>
+		<p>Paste CREATE TABLE statements under SQL, or drop .sql files anywhere on this page. Tables and foreign keys are drawn as you type, and those from ALTER TABLE in other files are picked up too. Nothing is uploaded.</p>
+		<div class="actions">
+			<button type="button" class="primary" id="empty_example_button">Load example</button>
+			<button type="button" id="empty_write_button">Write SQL</button>
+			<button type="button" id="empty_open_button">Open .sql files</button>
 		</div>
+	</div>
 
-		<div class="pane_actions">
-			<button type="button" id="open_button">Open .sql files</button>
-			<button type="button" id="new_button">New file</button>
-			<button type="button" id="example_button">Load example</button>
-			<input type="file" id="file_input" accept=".sql,.txt,.ddl,.psql,text/plain,application/sql" multiple hidden>
-		</div>
+	<p class="hint">Drag to pan. Ctrl + scroll to zoom. Double-click a table to open its SQL.</p>
+	<div class="tooltip" id="tooltip" hidden></div>
+</main>
 
-		<div class="report">
-			<p class="summary" id="summary">No tables yet.</p>
-			<p class="unsaved" id="unsaved_note" role="status" hidden>Not saved. The browser's storage is full or blocked, so these files are gone once this page is closed.</p>
-			<ul class="issues" id="issues"></ul>
-		</div>
-	</section>
+<section class="pane bar footer_row" aria-label="Footer">
+	<div class="view_controls" role="group" aria-label="View">
+		<button type="button" class="icon" id="zoom_out" aria-label="Zoom out" title="Zoom out (-)"><svg class="glyph" aria-hidden="true"><use href="../../SVG/minus.svg#svg"></use></svg></button>
+		<button type="button" class="number" id="zoom_label" title="Reset to 100%">100%</button>
+		<button type="button" class="icon" id="zoom_in" aria-label="Zoom in" title="Zoom in (+)"><svg class="glyph" aria-hidden="true"><use href="../../SVG/add.svg#svg"></use></svg></button>
+		<button type="button" id="fit_button" title="Fit the whole diagram (0)">Fit</button>
+		<button type="button" id="keys_button" title="Show only primary key, foreign key and referenced columns">Keys only</button>
+	</div>
+</section>
 
-	<div class="splitter" id="splitter" role="separator" aria-orientation="vertical" aria-label="Resize the editor" tabindex="0" title="Drag to resize. Double-click to reset."></div>
+<section class="pane footer_pane" id="problems_pane" aria-label="Problems" hidden>
+	<ul class="issues" id="issues"></ul>
+	<p class="no_problems">No problems. What is wrong with the SQL, or worth knowing about it, shows here.</p>
+</section>
 
-	<section class="diagram_pane" aria-label="Diagram">
-		<div class="toolbar">
-			<button type="button" id="editor_toggle">Hide editor</button>
-			<input type="search" id="find_table" list="table_names" placeholder="Find a table" autocomplete="off" spellcheck="false" aria-label="Find a table">
-			<datalist id="table_names"></datalist>
-			<span class="spacer"></span>
-			<button type="button" id="keys_button" title="Show only primary key, foreign key and referenced columns">Keys only</button>
-			<button type="button" id="layout_button" title="Discard manual positions and arrange every table again">Auto layout</button>
-			<div class="group">
-				<button type="button" id="zoom_out" aria-label="Zoom out">&minus;</button>
-				<button type="button" id="zoom_label" title="Reset to 100%">100%</button>
-				<button type="button" id="zoom_in" aria-label="Zoom in">+</button>
-			</div>
-			<button type="button" id="fit_button">Fit</button>
-			<div class="group">
-				<button type="button" id="svg_button">Export SVG</button>
-				<button type="button" id="png_button">Export PNG</button>
-			</div>
-		</div>
+<section class="menu" id="export_menu" aria-label="Export" hidden>
+	<button type="button" class="menu_row" id="export_png">Export PNG</button>
+	<button type="button" class="menu_row" id="export_svg">Export SVG</button>
+</section>
 
-		<div class="viewport" id="viewport" tabindex="0" aria-label="Diagram canvas. Arrow keys pan, plus and minus zoom, 0 fits.">
-			<div class="world" id="world">
-				<svg class="links" id="links" xmlns="http://www.w3.org/2000/svg"></svg>
-				<div id="entities"></div>
-			</div>
-
-			<div class="empty" id="empty">
-				<p>Paste CREATE TABLE statements on the left, or drop .sql files anywhere on this page. Foreign keys from ALTER TABLE in other files are picked up too.</p>
-				<div class="actions">
-					<button type="button" class="primary" id="empty_example_button">Load example</button>
-					<button type="button" id="empty_open_button">Open .sql files</button>
-				</div>
-			</div>
-
-			<p class="hint">Drag to pan. Ctrl + scroll to zoom. Double-click a table to open its SQL.</p>
-			<div class="tooltip" id="tooltip" hidden></div>
-		</div>
-	</section>
-
-</div>
+<section class="menu more_menu" id="main_menu" aria-label="More" hidden>
+	<div class="rule"></div>
+	<button type="button" class="menu_row" id="example_button"><svg class="glyph" aria-hidden="true"><use href="../../SVG/idea.svg#svg"></use></svg>Load example</button>
+	<div class="rule"></div>
+	<a class="menu_row" href="../../index.html"><svg class="glyph" aria-hidden="true"><use href="../../SVG/home.svg#svg"></use></svg>web_tools</a>
+</section>
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden>
 	<span id="toast_message"></span>
 	<button type="button" id="toast_undo">Undo</button>
 </div>
 
+<script src="../../Scripts/Panes/Footer.js?v=1"></script>
+<script src="../../Scripts/Panes/Panes.js?v=1"></script>
 <script>
+	/*
+		PROTOCOL: ERD_generator
+		Read /AGENTS.md first. This block adds the rules specific to this tool.
+		Update it in the same change whenever any of it stops being true.
+		Outside this script: /styles/panes.css with /Scripts/Panes, the layout in panes of every tool with a canvas (the panes, the footer that is used like a window, the menus); /SVG, the site's SVG library. What is improved there is improved in the other tools too.
+
+		MAP (this script, in order)
+		tokenizer to schema model: SQL as words with their places; what a table, a key and a problem are
+		statements: what each statement does to the model
+		whole schema: parse_sources() reads all files in their order; what needs a table of a later file waits for it
+		layout: where tables go by themselves
+		elements and state, storage: what is saved, and what another tab saved (hear_other_tab)
+		sources, undo: the files, their tabs, and the message with Undo
+		report: the summary, the problems with their number on the footer's tab, and the way to a line of the SQL (jump_to)
+		diagram rendering, links, focus and hover: tables are elements, the lines between them SVG
+		view, pointer gestures: where the diagram is and how large, by the mouse, fingers and its own keys
+		export: an SVG from the rendered tables, and a PNG from that
+		example, the width of the SQL, wiring, start: what the buttons do, and what is in the panes (Panes.start)
+
+		INVARIANTS
+		What was saved before opens, and its key stays (storage_key). The footer keeps its own settings under names that begin with that key.
+		The files, and where their tables are, belong to every tab of the browser that has this page open: a tab takes over what another one saved. Which file is open, Keys only, and whether the SQL shows and how wide it is, are each tab's own.
+		A text is read as PostgreSQL's. Once something in it can only be MySQL's, it is read again as MySQL's (tokenize).
+		Places in a text are counted with plain line ends, as the text field has them. What comes from a file or the storage goes through clean_text().
+		An undo takes back its own action, and nothing that was typed since.
+		An export reads places and sizes from the rendered tables. A change to the styles of what is in .entity changes it.
+		The diagram stays where it is in the window when a pane comes, goes or gets another size (measure_viewport). Nobody sees it while the footer is maximized: what shows something on it calls Footer.restore() first.
+
+		MANUAL TESTS before finishing
+		The panes, at 1440 × 900, 1180 × 820, 820 × 1180, 390 × 844 and 667 × 375: the SQL hidden and back; Problems; the footer minimized, maximized and hidden, by its buttons, J and Escape; its edge and the SQL's dragged with the mouse, a finger and the arrows. The diagram never moves in the window. The window made narrower and wider while something is typed. A reload keeps what is hidden and how large the panes are.
+		A press on a problem, and two on a table, open its line in the SQL: with the SQL hidden, in a narrow window, and from a maximized footer.
+		Files: dropped anywhere on the page, two of one name, some twenty; renamed and removed, with Undo. A reload. Two tabs with this page, typing in both by turns.
+		The example, a table moved by hand, and Keys only, each as SVG and PNG: the same as on the screen.
+		A phone, or Chrome's device toolbar: an iPhone must not zoom in on a field.
+
+		DECISIONS
+		Changed (the owner's wish, 2026-12-31): the page is split into panes, as every tool with a canvas is, with the code that they share: the header; the SQL at the left and the diagram; and a footer that is used like a window. Until then a column at the left had the SQL, its buttons and the problems, and below 820 px that was above the diagram on a page that scrolled. The diagram has 61 % of a window of 1440 × 900 (84 % without the SQL; before 66 % and 90 %), 87 % at 820 × 1180 (before 51 %) and 79 % at 390 × 844 (before 63 %).
+		Decided with it: the SQL keeps the width that a person drags; no other pane of these tools has that. Below 840 px it is the footer's first tab. Nothing is open there after a reload; Write SQL, in the empty diagram, opens it.
+		Decided with it: the problems are a tab of the footer, with how many there are, in the color of the worst.
+		Decided with it: Open, Auto layout and Export are in the header, and on a phone in ⋯, where Load example always is. Zoom, Fit and Keys only are in the footer's row.
+		Decided with it: no site bar, as in the other two; ⋯ links back to web_tools. The tool's name, and that nothing is uploaded, are in the diagram while it is empty.
+		Limit: a window that crosses 840 px, such as an iPad that is turned, moves the text field in the page, and what Ctrl + Z goes back to is lost with that. The text, the caret and the scrolling stay.
+	*/
+
 	/* ---------- tokenizer ---------- */
 
 	/* Turns SQL text into words, quoted identifiers, strings, numbers and symbols.
@@ -3461,7 +3422,7 @@
 
 	/* ---------- elements and state ---------- */
 
-	const workspace = document.getElementById("workspace");
+	const sql_pane = document.getElementById("sql_pane");
 	const source_tabs = document.getElementById("source_tabs");
 	const sql_box = document.getElementById("sql");
 	const summary_box = document.getElementById("summary");
@@ -3475,7 +3436,6 @@
 	const tooltip_box = document.getElementById("tooltip");
 	const zoom_label = document.getElementById("zoom_label");
 	const keys_button = document.getElementById("keys_button");
-	const editor_toggle = document.getElementById("editor_toggle");
 	const find_box = document.getElementById("find_table");
 	const table_names = document.getElementById("table_names");
 	const splitter = document.getElementById("splitter");
@@ -3493,10 +3453,6 @@
 	let editor_width = 380;
 	let known_state = '';
 
-	const editor_default_width = 380;
-	const editor_min_width = 260;
-	const diagram_min_width = 320;
-
 	let schema = { tables: [], table_map: new Map(), enums: new Map(), relations: [], issues: [], dropped: 0 };
 	let positions = {};
 	let sizes = {};
@@ -3506,6 +3462,8 @@
 	let lit_rows = [];
 
 	let view = { x: 40, y: 40, scale: 1 };
+	// Where the viewport is in the window
+	let viewport_place = null;
 	let selected_key = "";
 	let hover = null;
 	let fit_pending = true;
@@ -3693,7 +3651,13 @@
 			tab.classList.toggle("on", tab.dataset.id === id);
 		}
 
+		show_active_tab();
 		save_state();
+	}
+
+	// Many files do not all fit, and scroll. Before the first ones show, and while the SQL is hidden, there is nothing to do.
+	function show_active_tab() {
+		source_tabs.querySelector(".on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
 	}
 
 	// Files came, went or changed: the tabs, the text field and the diagram follow.
@@ -3707,6 +3671,7 @@
 		}
 
 		render_tabs();
+		show_active_tab();
 		refresh();
 	}
 
@@ -3948,6 +3913,7 @@
 		}
 
 		issue_list.textContent = "";
+		let worst = "warning";
 
 		for (const issue of schema.issues) {
 			const source = source_by_id(issue.source_id);
@@ -3955,6 +3921,8 @@
 			if (source === undefined) {
 				continue;
 			}
+
+			if (issue.level === "error") worst = "error";
 
 			const item = document.createElement("li");
 			item.className = issue.level;
@@ -3973,12 +3941,12 @@
 			item.appendChild(button);
 			issue_list.appendChild(item);
 		}
+
+		Footer.count("problems_pane", issue_list.childElementCount, worst);
 	}
 
 	function jump_to(source_id, offset) {
-		if (editor_hidden) {
-			set_editor_hidden(false);
-		}
+		Panes.open("sql_pane");
 
 		if (active_source_id !== source_id) {
 			activate_source(source_id);
@@ -3995,7 +3963,8 @@
 
 		sql_box.focus({ preventScroll: true });
 		sql_box.setSelectionRange(offset, end);
-		sql_box.scrollTop = Math.max(0, (line_of(text, offset) - 4) * line_height);
+		// With three lines above it, or fewer where the field is low
+		sql_box.scrollTop = (line_of(text, offset) - 1) * line_height - Math.min(3 * line_height, sql_box.clientHeight / 4);
 	}
 
 	/* ---------- diagram rendering ---------- */
@@ -4771,6 +4740,29 @@
 		zoom_label.textContent = Math.round(view.scale * 100) + "%";
 	}
 
+	/*
+		The panes around the diagram come and go, and get other sizes. What is drawn stays where it is in the window then,
+		also under a pointer that is just moving it.
+	*/
+	function measure_viewport() {
+		const place = viewport.getBoundingClientRect();
+		const shift_x = viewport_place.left - place.left;
+		const shift_y = viewport_place.top - place.top;
+
+		viewport_place = place;
+		view.x += shift_x;
+		view.y += shift_y;
+
+		if (gesture !== null && gesture.type === "pan") {
+			gesture.view_x += shift_x;
+			gesture.view_y += shift_y;
+		}
+
+		apply_view();
+		hide_tooltip();
+		tell_editor_width();
+	}
+
 	function clamp_scale(scale) {
 		return Math.min(3, Math.max(0.1, scale));
 	}
@@ -4882,6 +4874,7 @@
 			return;
 		}
 
+		Footer.restore();
 		select_table(table.key);
 		center_on(table.key);
 	}
@@ -5150,10 +5143,6 @@
 			apply_view();
 		}
 
-		else if (event.key === "Escape") {
-			select_table("");
-		}
-
 		else {
 			handled = false;
 		}
@@ -5286,17 +5275,11 @@
 		setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
 	}
 
-	function flash(button, label) {
-		const original = button.textContent;
-		button.textContent = label;
-		setTimeout(function () { button.textContent = original; }, 1400);
-	}
-
 	function export_svg() {
 		const built = build_export_svg();
 
 		if (built === null) {
-			flash(document.getElementById("svg_button"), "Nothing to export");
+			show_toast("Nothing to export yet.");
 			return;
 		}
 
@@ -5304,11 +5287,10 @@
 	}
 
 	function export_png() {
-		const button = document.getElementById("png_button");
 		const built = build_export_svg();
 
 		if (built === null) {
-			flash(button, "Nothing to export");
+			show_toast("Nothing to export yet.");
 			return;
 		}
 
@@ -5328,7 +5310,7 @@
 
 			canvas.toBlob(function (blob) {
 				if (blob === null) {
-					flash(button, "Too large");
+					show_toast("This diagram is too large for a PNG. Use Export SVG instead.");
 					return;
 				}
 
@@ -5338,7 +5320,7 @@
 
 		image.onerror = function () {
 			URL.revokeObjectURL(url);
-			flash(button, "Export failed");
+			show_toast("This browser cannot make that PNG. Use Export SVG instead.");
 		};
 
 		image.src = url;
@@ -5421,6 +5403,7 @@ ALTER TABLE "post_tags"
 		saved_positions = {};
 		selected_key = "";
 		fit_pending = true;
+		Footer.restore();
 		show_files();
 		save_state();
 
@@ -5443,120 +5426,62 @@ ALTER TABLE "post_tags"
 		});
 	}
 
-	/* ---------- resizable editor ---------- */
+	/* ---------- the width of the SQL ---------- */
 
-	/* The editor width is a CSS variable on the workspace grid, so the diagram
-	   pane simply takes whatever is left. The world keeps its own coordinates,
-	   which is why the diagram does not move while the split changes. */
+	/*
+		The gap between the SQL and the diagram drags it, as the one above the footer drags that one's height. The styles
+		hold it within limits, and what they made of it is what counts from then on.
+	*/
 
-	function clamp_editor_width(width) {
-		const available = workspace.clientWidth - splitter.offsetWidth;
-		const max = Math.max(editor_min_width, available - diagram_min_width);
-
-		return Math.round(Math.min(max, Math.max(editor_min_width, width)));
+	function set_editor_width(width) {
+		sql_pane.style.setProperty("--editor_width", width + "px");
+		editor_width = sql_pane.offsetWidth;
 	}
 
-	function apply_editor_width(width) {
-		editor_width = clamp_editor_width(width);
-		workspace.style.setProperty("--editor_width", editor_width + "px");
-		splitter.setAttribute("aria-valuenow", String(editor_width));
-		splitter.setAttribute("aria-valuemin", String(editor_min_width));
-		splitter.setAttribute("aria-valuemax", String(clamp_editor_width(Infinity)));
+	// The width, and what it can be, for a screen reader. The diagram keeps 320px.
+	function tell_editor_width() {
+		splitter.setAttribute("aria-valuenow", sql_pane.offsetWidth);
+		splitter.setAttribute("aria-valuemin", 260);
+		splitter.setAttribute("aria-valuemax", sql_pane.offsetWidth + viewport.offsetWidth - 320);
 	}
 
 	let resize_gesture = null;
 
 	splitter.addEventListener("pointerdown", function (event) {
-		if (event.pointerType === "mouse" && event.button !== 0) {
-			return;
-		}
+		if (event.button !== 0 || resize_gesture !== null) return;
 
 		event.preventDefault();
 		splitter.setPointerCapture(event.pointerId);
-		resize_gesture = { start_x: event.clientX, start_width: editor_width };
-		workspace.classList.add("resizing");
+		resize_gesture = { pointer: event.pointerId, from: event.clientX - sql_pane.offsetWidth };
+		document.body.classList.add("resizing");
 	});
 
 	splitter.addEventListener("pointermove", function (event) {
-		if (resize_gesture === null) {
-			return;
-		}
-
-		apply_editor_width(resize_gesture.start_width + event.clientX - resize_gesture.start_x);
+		if (resize_gesture !== null && event.pointerId === resize_gesture.pointer) set_editor_width(event.clientX - resize_gesture.from);
 	});
 
-	function end_resize() {
-		if (resize_gesture === null) {
-			return;
-		}
-
+	splitter.addEventListener("lostpointercapture", function () {
 		resize_gesture = null;
-		workspace.classList.remove("resizing");
+		document.body.classList.remove("resizing");
 		save_state();
-	}
-
-	splitter.addEventListener("pointerup", end_resize);
-	splitter.addEventListener("pointercancel", end_resize);
+	});
 
 	splitter.addEventListener("dblclick", function () {
-		apply_editor_width(editor_default_width);
+		set_editor_width(380);
 		save_state();
 	});
 
 	splitter.addEventListener("keydown", function (event) {
 		const step = event.shiftKey ? 80 : 20;
-		let handled = true;
+		const width = { ArrowLeft: sql_pane.offsetWidth - step, ArrowRight: sql_pane.offsetWidth + step, Home: 0, End: window.innerWidth, Enter: 380 }[event.key];
+		if (width === undefined) return;
 
-		if (event.key === "ArrowLeft") {
-			apply_editor_width(editor_width - step);
-		}
-
-		else if (event.key === "ArrowRight") {
-			apply_editor_width(editor_width + step);
-		}
-
-		else if (event.key === "Home") {
-			apply_editor_width(editor_min_width);
-		}
-
-		else if (event.key === "End") {
-			apply_editor_width(Infinity);
-		}
-
-		else if (event.key === "Enter") {
-			apply_editor_width(editor_default_width);
-		}
-
-		else {
-			handled = false;
-		}
-
-		if (handled) {
-			event.preventDefault();
-			save_state();
-		}
-	});
-
-	/* a narrower window must never squeeze the diagram below its minimum */
-	window.addEventListener("resize", function () {
-		if (!editor_hidden) {
-			apply_editor_width(editor_width);
-		}
+		event.preventDefault();
+		set_editor_width(width);
+		save_state();
 	});
 
 	/* ---------- wiring ---------- */
-
-	function set_editor_hidden(hidden) {
-		editor_hidden = hidden;
-		workspace.classList.toggle("collapsed", hidden);
-		editor_toggle.textContent = hidden ? "Show editor" : "Hide editor";
-
-		if (!hidden) {
-			apply_editor_width(editor_width);
-		}
-
-		save_state();
-	}
 
 	function set_keys_only(enabled) {
 		keys_only = enabled;
@@ -5573,6 +5498,11 @@ ALTER TABLE "post_tags"
 	document.getElementById("empty_open_button").addEventListener("click", function () { file_input.click(); });
 	document.getElementById("example_button").addEventListener("click", load_example);
 	document.getElementById("empty_example_button").addEventListener("click", load_example);
+
+	document.getElementById("empty_write_button").addEventListener("click", function () {
+		Panes.open("sql_pane");
+		sql_box.focus();
+	});
 
 	document.getElementById("new_button").addEventListener("click", function () {
 		const source = add_source("untitled.sql", "");
@@ -5599,7 +5529,7 @@ ALTER TABLE "post_tags"
 		// Or Safari opens a file that is dropped just when the pointer has come to another element
 		event.preventDefault();
 		drag_depth++;
-		workspace.classList.add("dropping");
+		document.body.classList.add("dropping");
 	});
 
 	document.addEventListener("dragleave", function (event) {
@@ -5610,7 +5540,7 @@ ALTER TABLE "post_tags"
 		drag_depth = Math.max(0, drag_depth - 1);
 
 		if (drag_depth === 0) {
-			workspace.classList.remove("dropping");
+			document.body.classList.remove("dropping");
 		}
 	});
 
@@ -5627,11 +5557,9 @@ ALTER TABLE "post_tags"
 
 		event.preventDefault();
 		drag_depth = 0;
-		workspace.classList.remove("dropping");
+		document.body.classList.remove("dropping");
 		add_files(event.dataTransfer.files);
 	});
-
-	editor_toggle.addEventListener("click", function () { set_editor_hidden(!editor_hidden); });
 
 	keys_button.addEventListener("click", function () {
 		set_keys_only(!keys_only);
@@ -5640,6 +5568,7 @@ ALTER TABLE "post_tags"
 	});
 
 	function arrange(places) {
+		Footer.restore();
 		saved_positions = places;
 		render_diagram();
 		fit_view();
@@ -5656,8 +5585,19 @@ ALTER TABLE "post_tags"
 	document.getElementById("zoom_out").addEventListener("click", function () { zoom_center(1 / 1.2); });
 	zoom_label.addEventListener("click", function () { zoom_center(1 / view.scale); });
 	document.getElementById("fit_button").addEventListener("click", fit_view);
-	document.getElementById("svg_button").addEventListener("click", export_svg);
-	document.getElementById("png_button").addEventListener("click", export_png);
+	document.getElementById("export_svg").addEventListener("click", export_svg);
+	document.getElementById("export_png").addEventListener("click", export_png);
+
+	// The keys that every tool with a canvas has. The diagram's own are in "pointer gestures".
+	document.addEventListener("keydown", function (event) {
+		if (event.ctrlKey || event.metaKey || event.altKey || event.target.closest("input, textarea") !== null) return;
+
+		if (event.key === "Escape") {
+			if (!Panes.close_menu() && !Footer.restore()) select_table('');
+		}
+		// On a keyboard of another alphabet, the key at the place of J
+		else if (event.key.toLowerCase() === 'j' || (event.code === "KeyJ" && event.key > '\u007f')) Footer.toggle();
+	});
 
 	let searched = '';
 
@@ -5700,11 +5640,35 @@ ALTER TABLE "post_tags"
 	}
 
 	set_keys_only(keys_only);
-	workspace.classList.toggle("collapsed", editor_hidden);
-	editor_toggle.textContent = editor_hidden ? "Show editor" : "Hide editor";
-	apply_editor_width(editor_width);
+	sql_pane.style.setProperty("--editor_width", editor_width + "px");
+
+	Panes.start({
+		key: storage_key,
+		panes: [
+			{
+				pane: sql_pane,
+				button: document.getElementById("editor_toggle"),
+				hidden: editor_hidden,
+				keep: function (hidden) {
+					editor_hidden = hidden;
+					save_state();
+				}
+			},
+			{ pane: document.getElementById("problems_pane") }
+		],
+		changed: show_active_tab
+	});
+	Panes.add_menu(document.getElementById("export_menu"), document.getElementById("export_button"));
+	Panes.add_menu(document.getElementById("main_menu"), document.getElementById("menu_button"));
+
+	viewport_place = viewport.getBoundingClientRect();
+	const viewport_observer = new ResizeObserver(measure_viewport);
+	viewport_observer.observe(viewport);
+	// At its least width the diagram keeps its size, and only the SQL gets another one
+	viewport_observer.observe(sql_pane);
 	apply_view();
 	show_files();
+	document.body.classList.remove("loading");
 </script>
 
 </body>

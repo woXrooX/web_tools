@@ -16,10 +16,9 @@ class Focus {
 
 	// The canvases of the schematic and of the breadboard.
 	static #boards = [];
-	// The bars that are always there, the footer's row, its tabs, and the message with its button.
+	// The bars that are always there, the footer's row, and the message with its button.
 	static #bars = [];
 	static #footer = null;
-	static #tabs = null;
 	static #toast = null;
 	// Whether the focus came to where it is by way of a board, or by Tab or F6; whether Tab or F6 moved it last; and whether a key was what was pressed last at all.
 	static #came = false;
@@ -34,12 +33,11 @@ class Focus {
 
 	/////////// APIs
 
-	// boards: [the schematic's canvas, the breadboard's]; bars: elements, in the order in which F6 goes through them; footer: the footer's row, and tabs: the tabs in it; toast: the message; keys: the element that has what the boards' keys are; anywhere: the switch for the single keys, a checkbox, or null where there is none.
-	static start({ boards, bars, footer, tabs, toast, keys, anywhere }) {
+	// boards: [the schematic's canvas, the breadboard's]; bars: elements, in the order in which F6 goes through them; footer: the footer's row; toast: the message; keys: the element that has what the boards' keys are; anywhere: the switch for the single keys, a checkbox, or null where there is none.
+	static start({ boards, bars, footer, toast, keys, anywhere }) {
 		this.#boards = boards;
 		this.#bars = bars;
 		this.#footer = footer;
-		this.#tabs = tabs;
 		this.#toast = toast;
 		for (const board of boards) {
 			board.addEventListener("focus", () => {
@@ -116,7 +114,7 @@ class Focus {
 			if (!footer) stops.push(stop);
 			else if (Surfaces.shown(id)) under = stop;
 		}
-		this.#add(stops, this.#footer, this.#tabs);
+		this.#add(stops, this.#footer, this.#footer.querySelector(".footer_tabs"));
 		if (under) stops.push(under);
 		this.#add(stops, this.#toast, this.#toast);
 		// The view controls, a stop of their own, are in the footer's row, another: the inner one is where the focus is.
@@ -155,9 +153,9 @@ class Focus {
 		return element.getClientRects().length > 0 && getComputedStyle(element).visibility !== "hidden";
 	}
 
-	// A bar as one of F6's stops, when what it is entered by has a control that can take the focus.
+	// A bar as one of F6's stops, when what it is entered by is there and has a control that can take the focus.
 	static #add(stops, bar, entry) {
-		const control = this.#shows(entry) ? this.#first(entry) : null;
+		const control = entry && this.#shows(entry) ? this.#first(entry) : null;
 		if (control) stops.push({ holds: bar, go: () => control.focus({ preventScroll: true }) });
 	}
 

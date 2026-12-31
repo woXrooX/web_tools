@@ -12,9 +12,9 @@ Read this file before making any change. It is the single place for repo-wide ru
 ## Repository
 
 - Static site served by GitHub Pages at https://woxroox.github.io/web_tools/. No build step, no package manager, no framework.
-- Layout: `index.html` (tool list), `styles/core.css` (shared design layer), `SVG/` (every SVG of the tools, see "SVGs"), `images/Favicon/` (the site's own icon), `source/<tool>/index.html` (one folder per tool).
+- Layout: `index.html` (tool list), `styles/core.css` (shared design layer), `styles/panes.css` with `Scripts/Panes/` (shared layout of the tools with a canvas, see "Design"), `SVG/` (every SVG of the tools, see "SVGs"), `images/Favicon/` (the site's own icon), `source/<tool>/index.html` (one folder per tool).
 - Never rename a tool folder. Its URL is public and people link to it.
-- Each tool is one self-contained `index.html`: its own `<style>` and `<script>` inline, plus the shared `core.css` and `SVG/`. The one exception is `circuit_simulator` (see Decisions).
+- Each tool is one self-contained `index.html`: its own `<style>` and `<script>` inline, plus the shared `core.css`, `SVG/` and, in a tool with a canvas, the panes. The one exception is `circuit_simulator` (see Decisions).
 - Tools work offline and stay private: no CDNs, no external fonts, no analytics, no requests to third parties at runtime. Third-party assets are copied into the repo with a license credit in a comment: SVGs into `SVG/`, anything else into the tool's file.
 - Use relative paths such as `../../styles/core.css`. The site is served under `/web_tools/`, so root-relative paths (`/styles/...`) break on GitHub Pages.
 
@@ -22,8 +22,8 @@ Read this file before making any change. It is the single place for repo-wide ru
 
 1. Create `source/<tool_name>/index.html`.
 2. Copy the `<head>` pattern from an existing tool: favicon links, `theme-color`, a `title` and a `meta description`, and `../../styles/core.css`.
-3. Start the body with the shared `site_bar` navigation, unless the owner has decided otherwise for the tool (see Decisions).
-4. Add the tool to the list in the root `index.html`, alphabetically and ignoring case.
+3. Start the body with the shared `site_bar` navigation, unless the owner has decided otherwise for the tool (see Decisions). A tool with a canvas has the panes instead (see "Design"), and its ⋯ menu links back to web_tools.
+4. Add the tool to the list in the root `index.html`, alphabetically and ignoring case, with a line under its name that says what it does: one sentence in plain words that starts with a verb, about 45 characters at most, so that it stays on one line on a phone.
 
 ## SVGs
 
@@ -44,6 +44,8 @@ Every SVG lives in `SVG/`, one `.svg` file per drawing. `SVG/SVGs.js` is the lis
 - The palette follows the owner's Portfolio repo. There is one accent for the whole site, and it is monochrome. Red is reserved for errors and destructive actions.
 - Use the radius, shadow and spacing tokens rather than new values.
 - Tool-specific layout lives in the tool's own `<style>` block. Move anything that becomes shared into `core.css`.
+- Give every tool with a canvas, such as a board or a diagram, the shared layout in panes: a header; under it left, main and right; and a footer. It is in `styles/panes.css`, `Scripts/Panes/Footer.js` and `Scripts/Panes/Panes.js`, whose header says what markup a page needs.
+- Improve that layout in the shared files, not in one tool, so that every tool with a canvas gets better with it. Try all of them after a change: `circuit_simulator`, `ERD_generator` and `infinite_canvas`.
 - A tool may have its own UI and UX, and depart from a shared pattern such as the site bar or another tool's layout, when the owner decides so. Record the exception and its reason in the tool's protocol block, and under Decisions below when it departs from a rule in this file. The tokens, the icons and the rules on input and text still apply.
 - Interface text is sentence case, in plain words.
 - Every tool must work with mouse, keyboard, touch, and Apple Pencil on iPad. Keep touch targets large enough for a fingertip.
@@ -102,6 +104,7 @@ Tools that have a protocol block:
 
 - `source/calendar/index.html`
 - `source/circuit_simulator/index.html` (scientific accuracy is its first rule: read the whole block before any change; also publishes a spec for AI: "Format for AI" in ⋯, built by `Spec.text()` in `JavaScript/Spec.js`)
+- `source/ERD_generator/index.html`
 - `source/hifz_tracker/index.html`
 - `source/infinite_canvas/index.html` (also publishes a spec for AI: "Format for AI" in the footer, built by `format_spec()`)
 - `source/JS_Scratchpad/index.html`
@@ -111,7 +114,8 @@ Tools that have a protocol block:
 ## Decisions (repo-wide)
 
 - `favicon_generator` was renamed to `favicon_and_OGP`. This is the one allowed exception to the no-rename rule; the old URL is handled by the owner.
-- `circuit_simulator` may be split into several files, such as `source/circuit_simulator/JavaScript/Engine.js`. Every file of the tool stays inside `source/circuit_simulator/`; shared repo files (`core.css`, `Scripts/Backgrounds/Background.js`, `SVG/`) stay shared. This is the one allowed exception to the one-file rule.
-- `circuit_simulator` and `infinite_canvas` have no site bar, so their panes have the whole window (the simulator's roadmap step 2.7; the canvas since 2026-12-31); their ⋯ menus link back to web_tools.
+- `circuit_simulator` may be split into several files, such as `source/circuit_simulator/JavaScript/Engine.js`. Every file of the tool stays inside `source/circuit_simulator/`; shared repo files (`core.css`, `panes.css`, `Scripts/Panes/Footer.js`, `Scripts/Backgrounds/Background.js`, `SVG/`) stay shared. This is the one allowed exception to the one-file rule.
+- The layout in panes is the UI of every tool with a canvas, and shared by them, since 2026-12-31. `circuit_simulator` has the styles and the footer of it, but its own `Surfaces.js` in place of `Panes.js`, because what opens there is made anew each time.
+- `circuit_simulator`, `ERD_generator` and `infinite_canvas` have no site bar, so their panes have the whole window; their ⋯ menus link back to web_tools.
 - `circuit_simulator` draws the physical objects on its breadboard in their real colors: resistor bands, wire insulation, boards and part bodies (its roadmap step 5.2, decided 2026-12-22). They show a thing as it is, like an LED's glow, and are not the interface: buttons, panels and text keep the `core.css` tokens and the single accent.
 - All SVGs moved out of the tools into `SVG/` on 2026-12-26, so that each drawing exists once and every tool can use it. The price is that pages opened from disk have no icons.

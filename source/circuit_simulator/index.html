@@ -14,44 +14,18 @@
 <meta name="theme-color" content="#0e0f12">
 
 <link rel="stylesheet" href="../../styles/core.css">
+<link rel="stylesheet" href="../../styles/panes.css">
 <style>
-	html,
+	/* ---------- the panes: header, left, main, right and footer (the owner's layout, 2026-12-28) ---------- */
+
+	/* styles/panes.css lays them out, as in every tool with a canvas; Surfaces.js says what is in them. --circuits is how wide the menu of the circuits is. What is open in the footer has, together with the footer's row, 36% of the page's height until a person drags its edge. */
 	body {
-		height: 100%;
-	}
-
-	[hidden] {
-		display: none !important;
-	}
-
-	/* ---------- the panes: header, left, main, right and footer (the owner's layout, 2026-12-28; Surfaces.js, Footer.js) ---------- */
-
-	/*
-		Each pane is a card with a gap around it. The header, --head high; under it the tools and what opens beside them (left), the boards (main) and what is selected (right); then the footer, a row with the tabs and, under it, the tool that is open.
-		A pane that is not there takes no room: each has the gap to the next as its own margin. --edge is around all of them, --bar how high the footer's row is, and --tool how high what is open under it is, one height for all of it. --circuits is how wide the menu of the circuits is.
-		--share, how much of the page's height the row and that tool have, is set once a person drags the footer's top edge (Footer.js). The tool keeps 106px at least, and leaves the boards 120px.
-	*/
-	body {
-		--edge: 12px;
-		--pane_gap: 8px;
-		--head: 44px;
-		--bar: 44px;
-		--usual: clamp(min(240px, 50%), 36%, 420px);
 		--circuits: 360px;
-		--tool: clamp(106px, var(--share, var(--usual)) - 44px, max(106px, 100% - var(--head) - var(--bar) - 2 * var(--pane_gap) - 120px));
-		position: fixed;
-		inset: 0;
-		display: grid;
-		grid-template-areas:
-			"header header header header"
-			"tools left main right"
-			"tabs tabs tabs tabs"
-			"tool tool tool tool";
-		grid-template-columns: auto auto minmax(0, 1fr) auto;
-		grid-template-rows: auto minmax(0, 1fr) auto auto;
-		padding: var(--edge);
-		overflow: hidden;
-		overscroll-behavior: none;
+		--usual: calc(clamp(min(240px, 50%), 36%, 420px) - 44px);
+	}
+
+	body.narrow {
+		--usual: calc(clamp(min(260px, 50%), 36%, 420px) - 44px);
 	}
 
 	/* The header has a second row while the slider over the run's past shows. */
@@ -59,59 +33,13 @@
 		--head: 88px;
 	}
 
-	/* Below 840 px the tabs have a row for themselves. */
-	body.narrow {
-		--bar: 84px;
-		--usual: clamp(min(260px, 50%), 36%, 420px);
-	}
-
-	body.footer_open {
-		grid-template-rows: auto minmax(0, 1fr) auto var(--tool);
-	}
-
 	/* The parts, in the footer of a narrow window. */
 	body.footer_tall {
 		--tool: calc(72% - 44px);
 	}
 
-	/* Maximized, the footer lies over all that is under the header. What it covers keeps its place and size, so that nothing has moved when it shows again. */
-	body.footer_maximized {
-		grid-template-rows: auto minmax(0, 1fr) calc(var(--bar) + var(--pane_gap)) var(--tool);
-	}
-
-	/* A small window has its room for what is in the panes. */
-	body.compact {
-		--edge: 6px;
-		--pane_gap: 6px;
-	}
-
-	@media (max-height: 520px) {
-		body {
-			--edge: 6px;
-			--pane_gap: 6px;
-		}
-
-		/* One row again, as height is what is short. */
-		body.narrow:not(.compact) {
-			--bar: 44px;
-		}
-	}
-
-	/* The boards. Their background is painted on the canvas (Background.js); this color only shows before the first paint. */
-	.viewport {
-		grid-area: main;
-		position: relative;
-		z-index: 0;
-		min-width: 0;
-		min-height: 0;
-		overflow: hidden;
-		border-radius: var(--radius);
-		background-color: var(--well);
-		box-shadow: var(--shadow);
-		touch-action: none;
-		-webkit-user-select: none;
-		user-select: none;
-		-webkit-touch-callout: none;
+	body.footer_open.footer_tall .footer_edge {
+		display: none;
 	}
 
 	#board,
@@ -207,82 +135,16 @@
 		width: calc(100% - var(--middle));
 	}
 
-	/* Every interface icon is a filled Material Symbol (Rounded). */
-	.glyph {
-		flex: none;
-		width: 22px;
-		height: 22px;
-		fill: currentColor;
-	}
-
 	/* ---------- controls that are always there, each in a fixed place ---------- */
-
-	.pill {
-		display: flex;
-		align-items: center;
-		gap: 2px;
-		min-width: 0;
-		height: 44px;
-		padding: 4px;
-		border-radius: var(--radius);
-		background: var(--surface);
-		box-shadow: var(--shadow);
-		pointer-events: auto;
-		-webkit-user-select: none;
-		user-select: none;
-		-webkit-touch-callout: none;
-	}
-
-	.pill button {
-		display: inline-flex;
-		flex: none;
-		align-items: center;
-		justify-content: center;
-		gap: 6px;
-		min-width: 36px;
-		height: 36px;
-		padding: 0 10px;
-		background: transparent;
-		color: var(--ink_soft);
-		font-size: 13px;
-		white-space: nowrap;
-		touch-action: manipulation;
-	}
-
-	.pill button:hover {
-		background: var(--raised);
-		color: var(--ink);
-	}
-
-	.pill button.on {
-		background: var(--accent_wash);
-		color: var(--ink);
-	}
-
-	.pill button.icon {
-		width: 36px;
-		padding: 0;
-	}
-
-	.pill button.primary {
-		background: var(--ink);
-		color: var(--page);
-		font-weight: 600;
-	}
-
-	.pill button:disabled {
-		background: transparent;
-	}
 
 	/* The header: the circuit (left), the run controls (middle), which view shows and the menu (right). */
 	.top_bar {
-		grid-area: header;
 		z-index: 6;
-		min-width: 0;
-		margin-bottom: var(--pane_gap);
-		border-radius: var(--radius);
-		background: var(--surface);
-		box-shadow: var(--shadow);
+	}
+
+	.top_bar .bar,
+	.sheet_path {
+		height: 44px;
 	}
 
 	.top_row {
@@ -296,7 +158,6 @@
 	.past_bar {
 		gap: 10px;
 		border-top: 1px solid var(--line);
-		border-radius: 0;
 		color: var(--ink_soft);
 		font-size: 12.5px;
 		white-space: nowrap;
@@ -355,13 +216,6 @@
 		.past_hint {
 			display: none;
 		}
-	}
-
-	/* What stands in a pane has the pane's ground. */
-	.top_bar .pill,
-	.side_bar .pill {
-		background: none;
-		box-shadow: none;
 	}
 
 	.circuit_pill {
@@ -534,43 +388,17 @@
 		display: none;
 	}
 
-	/* Down the left edge: the tools, icons alone: hover, focus or a long press names them (Surfaces.js). Where the footer leaves too little height for all of them they scroll. */
-	.side_bar {
-		grid-area: tools;
-		z-index: 5;
-		width: 48px;
-		min-height: 0;
-		margin-right: var(--pane_gap);
-		border-radius: var(--radius);
-		background: var(--surface);
-		box-shadow: var(--shadow);
+	/* The tools, icons alone: hover, focus or a long press names them (Surfaces.js). The parts are over them, with a line between where the window is high enough. */
+	@media (min-height: 521px) {
+		.tools {
+			grid-template-rows: minmax(34px, 40px) auto;
+		}
 	}
 
-	.tool_bar {
-		flex-direction: column;
-		height: 100%;
-		overflow: hidden auto;
-		scrollbar-width: none;
-	}
-
-	.tool_bar > * {
-		flex: none;
-	}
-
-	.tool_bar::-webkit-scrollbar,
-	.footer_tabs::-webkit-scrollbar {
-		display: none;
-	}
-
-	.side_bar button {
-		width: 40px;
-		height: 40px;
-		padding: 0;
-	}
-
-	.side_bar .glyph {
-		width: 24px;
-		height: 24px;
+	@media (max-height: 520px) {
+		.tools .rule {
+			display: none;
+		}
 	}
 
 	/* Side by side needs 840 px. */
@@ -583,55 +411,13 @@
 		position: fixed;
 		bottom: calc(var(--main_bottom, 0px) + 8px);
 		left: calc(var(--main_left, 0px) + 8px);
-		background: var(--surface);
-		box-shadow: var(--shadow);
-	}
-
-	body.compact.footer_hidden .view_switch,
-	body.compact.viewing .view_switch {
-		bottom: calc(var(--main_bottom, 0px) + 60px);
-	}
-
-	.tool_grid {
-		display: flex;
-		flex-direction: column;
-		gap: 2px;
-		padding-top: 4px;
-		border-top: 1px solid var(--line);
-	}
-
-	.tool_bar .add_button {
-		margin-bottom: 4px;
-	}
-
-	/* Zoom, Fit, Voltages and Current: in the footer's row, at its right. Where there is no footer they are over the boards, at their lower right. */
-	.view_pill {
-		flex: none;
-		height: 36px;
-		padding: 0;
-		border-radius: 0;
-		background: none;
-		box-shadow: none;
-	}
-
-	body.footer_hidden .view_pill,
-	body.viewing .view_pill {
-		grid-area: main;
-		place-self: end;
-		z-index: 4;
-		height: 44px;
-		margin: 8px;
-		padding: 4px;
 		border-radius: var(--radius);
 		background: var(--surface);
 		box-shadow: var(--shadow);
 	}
 
-	#zoom_label {
-		min-width: 52px;
-		padding: 0 6px;
-		font-family: var(--mono);
-		font-size: 12px;
+	body.compact.footer_hidden .view_switch {
+		bottom: calc(var(--main_bottom, 0px) + 60px);
 	}
 
 	/* The name of a control whose icon stands alone. */
@@ -650,40 +436,11 @@
 
 	/* ---------- surfaces: everything else, opened from what it belongs to (Surfaces.js) ---------- */
 
-	.place {
-		display: flex;
-		flex-direction: column;
-		min-width: 0;
-		min-height: 0;
-		overflow: hidden;
-		border-radius: var(--radius);
-		background: var(--surface);
-		box-shadow: var(--shadow);
-	}
-
-	#place_left {
-		grid-area: left;
-		margin-right: var(--pane_gap);
-	}
-
-	#place_right {
-		grid-area: right;
-		margin-left: var(--pane_gap);
-	}
-
-	#place_bottom {
-		grid-area: tool;
-	}
-
 	/* Menus come and go over the panes, under what they open from. */
-	#place_top_left,
-	#place_top_right,
-	#place_under_run {
-		position: fixed;
-		top: calc(var(--edge) + var(--head) + var(--pane_gap));
-		z-index: 9;
-		max-height: calc(100% - var(--head) - var(--pane_gap) - 2 * var(--edge));
-		box-shadow: var(--shadow_deep);
+	.place.menu {
+		gap: 0;
+		padding: 0;
+		overflow: hidden;
 	}
 
 	#place_top_left {
@@ -703,66 +460,21 @@
 		margin: 0 auto;
 	}
 
-	.surface_head {
-		display: flex;
-		flex: none;
-		align-items: center;
-		gap: 4px;
-		min-height: 44px;
-		padding: 4px 4px 4px 14px;
-		border-bottom: 1px solid var(--line);
+	.pane_head {
+		padding-left: 14px;
 	}
 
-	.surface_head h2 {
-		flex: 1 1 auto;
-		min-width: 0;
-		overflow: hidden;
-		color: var(--ink);
-		font-size: 13px;
-		font-weight: 600;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-
-	.surface_head button {
-		display: inline-flex;
-		flex: none;
-		align-items: center;
-		justify-content: center;
-		height: 36px;
-		padding: 0 10px;
-		background: transparent;
-		font-size: 12px;
-	}
-
-	.surface_head .surface_close {
-		width: 36px;
-		padding: 0;
-	}
-
-	.surface_body {
-		display: flex;
-		flex: 1 1 auto;
-		flex-direction: column;
-		gap: 18px;
-		min-height: 0;
+	.pane_body {
 		padding: 12px 14px 14px;
-		overflow-y: auto;
 	}
 
-	.surface_body:focus {
+	.pane_body:focus {
 		outline: none;
 	}
 
 	/* Below 840 px there are no panes beside the boards: what opens there is in the footer too, one at a time, and the menus open over it, from the lower edge. */
-	body.narrow .place.behind {
+	.place.behind {
 		display: none;
-	}
-
-	body.narrow #place_left,
-	body.narrow #place_right {
-		grid-area: tool;
-		margin: 0;
 	}
 
 	body.narrow #place_top_left,
@@ -776,352 +488,21 @@
 		max-height: 75%;
 	}
 
-	/* ---------- the footer: its row, with the buttons of a window, the tabs and the view controls (Footer.js) ---------- */
+	/* ---------- the footer: the tools of the circuit, each behind its tab (Tabs.js) ---------- */
 
-	.footer_bar {
-		grid-area: tabs;
-		position: relative;
-		display: flex;
-		align-items: center;
-		gap: 4px 8px;
-		min-width: 0;
-		height: var(--bar);
-		margin-top: var(--pane_gap);
-		padding: 4px;
-		border-radius: var(--radius);
-		background: var(--surface);
-		box-shadow: var(--shadow);
-		-webkit-user-select: none;
-		user-select: none;
-		-webkit-touch-callout: none;
-	}
-
-	.footer_tabs {
-		display: flex;
-		flex: 1 1 auto;
-		align-items: center;
-		gap: 2px;
-		min-width: 0;
-		overflow-x: auto;
-		scrollbar-width: none;
-	}
-
-	.footer_bar button {
-		display: inline-flex;
-		flex: none;
-		align-items: center;
-		justify-content: center;
-		gap: 6px;
-		height: 36px;
-		padding: 0 10px;
-		background: transparent;
-		color: var(--ink_soft);
-		font-size: 13px;
-		white-space: nowrap;
-		touch-action: manipulation;
-	}
-
-	.footer_bar button:hover {
-		background: var(--raised);
-		color: var(--ink);
-	}
-
-	.footer_bar button:focus-visible {
-		outline-offset: -2px;
-	}
-
-	.footer_tabs button[aria-selected="true"] {
-		background: var(--accent_wash);
-		color: var(--ink);
-	}
-
-	.footer_bar button.icon {
-		width: 36px;
-		padding: 0;
-	}
-
-	.footer_tabs .name {
-		max-width: 200px;
-		overflow: hidden;
-		text-overflow: ellipsis;
-	}
-
-	/* How many problems there are, in the colour of the worst. */
-	.footer_tabs .count {
-		min-width: 18px;
-		padding: 0 5px;
-		border-radius: 9px;
-		background: var(--raised);
-		color: var(--ink);
-		font-size: 11px;
-		line-height: 18px;
-		text-align: center;
-	}
-
-	.footer_tabs .count.warning {
-		color: var(--warn);
-	}
-
-	.footer_tabs .count.error {
-		color: var(--danger);
-	}
-
-	/* What is there only for a while has a ✕ in its tab. */
-	.footer_tabs .away {
-		display: inline-flex;
-		margin: 0 -8px 0 -4px;
-		padding: 8px 6px;
-		color: var(--ink_soft);
-	}
-
-	.footer_tabs .away .glyph {
-		width: 14px;
-		height: 14px;
-	}
-
-	.footer_tabs .away:hover {
-		color: var(--ink);
-	}
-
-	.footer_rule {
-		flex: none;
-		width: 1px;
-		height: 20px;
-		margin: 0 4px;
-		background: var(--line_strong);
-	}
-
-	/* Hide, minimize and maximize, as at the corner of a window: a small round button each, in a larger place for a finger. */
-	.footer_window {
-		display: flex;
-		flex: none;
-	}
-
-	.footer_bar .footer_window button {
-		width: 28px;
-		padding: 0;
-	}
-
-	.footer_window button:hover {
-		background: transparent;
-	}
-
-	.footer_window .dot {
-		display: grid;
-		place-items: center;
-		width: 18px;
-		height: 18px;
-		border-radius: 50%;
-		background: var(--line_strong);
-		color: var(--ink);
-	}
-
-	.footer_window button[aria-pressed="true"] {
-		background: var(--accent_wash);
-	}
-
-	.footer_window button[aria-pressed="true"] .dot {
-		background: none;
-	}
-
-	.footer_window button:hover .dot {
-		background: var(--ink_soft);
-		color: var(--page);
-	}
-
-	.footer_window .glyph {
-		width: 14px;
-		height: 14px;
-	}
-
-	@media (any-pointer: coarse) {
-		.footer_bar .footer_window button {
-			width: 36px;
-		}
-	}
-
-	/* The footer's top edge, in the gap above it: what drags its height, while a tool is open and not maximized. */
-	.footer_edge {
-		position: absolute;
-		right: 0;
-		bottom: calc(100% - 4px);
-		left: 0;
-		display: none;
-		height: calc(var(--pane_gap) + 4px);
-		cursor: ns-resize;
-		touch-action: none;
-	}
-
-	body.footer_open:not(.footer_maximized, .footer_tall) .footer_edge {
-		display: block;
-	}
-
-	.footer_edge::after {
-		position: absolute;
-		bottom: calc(4px + var(--pane_gap) / 2 - 2px);
-		left: 50%;
-		width: 40px;
-		height: 4px;
-		margin-left: -20px;
-		border-radius: 2px;
-		background: var(--ink_faint);
-		content: '';
-	}
-
-	.footer_edge:hover::after {
-		background: var(--ink_soft);
-	}
-
-	.footer_edge:focus-visible {
-		outline: none;
-	}
-
-	.footer_edge:focus-visible::after,
-	body.footer_dragged .footer_edge::after {
-		background: var(--ink);
-	}
-
-	.footer_edge:focus-visible::after {
-		outline: 2px solid var(--ink);
-		outline-offset: 2px;
-	}
-
-	/* A finger needs more than the gap. */
-	@media (any-pointer: coarse) {
-		.footer_edge {
-			height: 24px;
-		}
-	}
-
-	body.footer_dragged * {
-		cursor: ns-resize !important;
-	}
-
-	/* Below 840 px the tabs go under the rest, all across. */
-	body.narrow .footer_bar {
-		flex-wrap: wrap;
-		justify-content: space-between;
-		align-content: space-between;
-	}
-
-	body.narrow .footer_tabs {
-		flex-basis: 100%;
-		order: 1;
-	}
-
-	@media (max-height: 520px) {
-		body.narrow:not(.compact) .footer_bar {
-			flex-wrap: nowrap;
-		}
-
-		body.narrow:not(.compact) .footer_tabs {
-			flex-basis: 0;
-			order: 0;
-		}
-	}
-
-	/* Maximized: over the panes, and in one row, as the view controls go with the boards that they are for. */
-	body.footer_maximized .footer_bar {
-		grid-area: 2 / 1 / 3 / -1;
-		align-self: start;
-		z-index: 6;
-		flex-wrap: nowrap;
-		height: 44px;
-		margin-top: 0;
-	}
-
-	body.footer_maximized .footer_tabs {
-		flex-basis: 0;
-		order: 0;
-	}
-
-	body.footer_maximized #place_bottom,
-	body.narrow.footer_maximized #place_left,
-	body.narrow.footer_maximized #place_right {
-		grid-area: 2 / 1 / -1 / -1;
-		z-index: 6;
-		margin-top: 44px;
-	}
-
-	body.footer_maximized .view_pill {
-		display: none;
-	}
-
-	body.footer_maximized .viewport,
+	/* Maximized it covers what lies over the boards too. */
 	body.footer_maximized .over_boards,
-	body.footer_maximized .side_bar,
 	body.footer_maximized .action_bar,
-	body.footer_maximized:not(.narrow) #place_left,
-	body.footer_maximized:not(.narrow) #place_right,
 	body.compact.footer_maximized .view_switch {
 		visibility: hidden;
 	}
 
-	/* Hidden, or in the page that only shows a circuit, which has no footer: the view controls alone are there, over the boards. */
-	body.footer_hidden .footer_bar,
-	body.viewing .footer_bar {
-		display: contents;
-	}
-
-	body.footer_hidden .footer_edge,
-	body.footer_hidden .footer_window,
-	body.footer_hidden .footer_tabs,
-	body.viewing .footer_edge,
-	body.viewing .footer_window,
-	body.viewing .footer_tabs,
-	body:not(.footer_hidden) #footer_show {
-		display: none;
-	}
-
-	/* The way back to it, set apart. */
-	#footer_show {
-		margin-left: 4px;
-	}
-
-	/* What scrolls and does not all fit fades at the side where there is more of it (Surfaces.fade). */
-	.footer_tabs.more_after {
-		mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
-	}
-
-	.footer_tabs.more_before {
-		mask-image: linear-gradient(to left, #000 calc(100% - 32px), transparent);
-	}
-
-	.footer_tabs.more_before.more_after {
-		mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent);
-	}
-
-	.tool_bar.more_after {
-		mask-image: linear-gradient(to bottom, #000 calc(100% - 32px), transparent);
-	}
-
-	.tool_bar.more_before {
-		mask-image: linear-gradient(to top, #000 calc(100% - 32px), transparent);
-	}
-
-	.tool_bar.more_before.more_after {
-		mask-image: linear-gradient(to bottom, transparent, #000 32px, #000 calc(100% - 32px), transparent);
-	}
-
-	/* Open, the row and the tool under it are one card. */
-	body.footer_open:not(.viewing) .footer_bar {
-		border-bottom: 1px solid var(--line);
-		border-radius: var(--radius) var(--radius) 0 0;
-	}
-
-	body:not(.viewing) #place_bottom,
-	body.narrow:not(.viewing) #place_left,
-	body.narrow:not(.viewing) #place_right {
-		z-index: 1;
-		border-radius: 0 0 var(--radius) var(--radius);
-	}
-
 	/* A surface there has its name in its tab, and its title for a screen reader alone (Surfaces.js). */
-	.surface_head.unseen button {
+	.pane_head.unseen button {
 		display: none;
 	}
 
-	body:not(.viewing) #place_bottom .surface_body {
+	body:not(.viewing) #place_bottom .pane_body {
 		padding-top: 8px;
 	}
 
@@ -1255,18 +636,15 @@
 	body.tight.footer_hidden #zoom_out,
 	body.tight.footer_hidden #zoom_label,
 	body.tight.footer_hidden #zoom_in,
-	body.tight.footer_hidden #footer_show .label,
-	body.tight.viewing #zoom_out,
-	body.tight.viewing #zoom_label,
-	body.tight.viewing #zoom_in {
+	body.tight.footer_hidden .footer_show .label {
 		display: none;
 	}
 
 	/* So they do where they share one row with all the tabs, and it is too short for both. */
 	@media (min-width: 840px) and (max-width: 1099px) {
-		body:not(.footer_hidden, .viewing) #zoom_out,
-		body:not(.footer_hidden, .viewing) #zoom_label,
-		body:not(.footer_hidden, .viewing) #zoom_in {
+		body:not(.footer_hidden) #zoom_out,
+		body:not(.footer_hidden) #zoom_label,
+		body:not(.footer_hidden) #zoom_in {
 			display: none;
 		}
 	}
@@ -1285,7 +663,7 @@
 		padding: 0 4px;
 	}
 
-	body.compact .top_row > .pill {
+	body.compact .top_row > .bar {
 		flex: none;
 	}
 
@@ -1295,11 +673,11 @@
 	}
 
 	/*
-		Below 360 px, as on an iPhone that shows everything larger: the pills have no ground of their own here, so they do without the room around them, and the time does without its arrow. Beside a clock's button there
-		is room for the arrow alone: the time is the first line of the surface that it opens.
+		Below 360 px, as on an iPhone that shows everything larger: the groups in the header do without the room around them, and the time does without its arrow. Beside a clock's button there is room for the arrow alone: the time
+		is the first line of the surface that it opens.
 	*/
 	@media (max-width: 359px) {
-		body:not(.viewing) .top_row .pill {
+		body:not(.viewing) .top_row .bar {
 			padding: 4px 1px;
 		}
 
@@ -1330,7 +708,7 @@
 		gap: 8px;
 	}
 
-	.surface_body .section_title {
+	.pane_body .section_title {
 		margin: 0;
 		color: var(--ink);
 		font-size: 12px;
@@ -1486,39 +864,6 @@
 		margin: -4px -6px;
 	}
 
-	.panel .menu_row,
-	a.menu_row {
-		display: flex;
-		flex: none;
-		align-items: center;
-		justify-content: flex-start;
-		gap: 12px;
-		height: 40px;
-		padding: 0 10px;
-		border-radius: var(--radius);
-		color: var(--ink_soft);
-		font-size: 13px;
-		text-align: left;
-		text-decoration: none;
-	}
-
-	a.menu_row:hover {
-		background: var(--raised);
-		color: var(--ink);
-	}
-
-	.menu_row .glyph {
-		width: 20px;
-		height: 20px;
-		color: var(--ink_faint);
-	}
-
-	/* Red only for what destroys: Clear the board. */
-	.panel .menu_row.danger,
-	.panel .menu_row.danger .glyph {
-		color: var(--danger);
-	}
-
 	.menu_row kbd {
 		margin-left: auto;
 		color: var(--ink_soft);
@@ -1526,16 +871,10 @@
 		font-size: 11px;
 	}
 
-	.menu_rule {
-		height: 1px;
-		margin: 4px 0;
-		background: var(--line);
-	}
-
 	/* ---------- the hardware picker (roadmap step 2.8) ---------- */
 
 	/* Its body does not scroll: the categories, the tiles and the details scroll each on their own. */
-	.surface_body.picker_body {
+	.pane_body.picker_body {
 		gap: 10px;
 		padding: 12px 12px 0;
 		overflow: hidden;
@@ -2213,7 +1552,7 @@
 
 	/* ---------- the scope, in the bottom place ---------- */
 
-	.surface_body.scope_body {
+	.pane_body.scope_body {
 		gap: 0;
 		padding: 0 8px 8px;
 		overflow: hidden;
@@ -2590,7 +1929,7 @@
 
 	/* ---------- the sweep, in the bottom place (roadmap steps 3.3 and 3.4) ---------- */
 
-	.surface_body.sweep_body {
+	.pane_body.sweep_body {
 		gap: 0;
 		padding: 0 8px 8px;
 		overflow: hidden;
@@ -4663,27 +4002,8 @@
 
 	/* ---------- toast: a short message over the boards, sometimes with Undo ---------- */
 
-	/* Over the boards' lower edge, and above what stands there (App.#place_toast lifts it over a menu that opens from the window's). */
-	.toast {
-		grid-area: main;
-		place-self: end center;
-		z-index: 10;
-		display: flex;
-		align-items: center;
-		gap: 10px;
-		max-width: calc(100% - 16px);
-		margin-bottom: 12px;
-		padding: 6px 6px 6px 12px;
-		border-radius: var(--radius);
-		background: var(--raised);
-		box-shadow: var(--shadow_deep);
-		color: var(--ink_soft);
-		font-size: 13px;
-	}
-
-	body.compact .toast,
-	body.footer_hidden .toast,
-	body.viewing .toast {
+	/* On a phone the views' buttons are at the boards' lower edge, and it is above them. App.#place_toast lifts it over a menu that opens from the window's. */
+	body.compact .toast {
 		margin-bottom: 60px;
 	}
 
@@ -4694,52 +4014,22 @@
 		margin-left: var(--beside);
 	}
 
-	/* With the boards covered, over the footer's lower edge. */
 	body.footer_maximized .toast {
-		grid-area: 2 / 1 / -1 / -1;
 		margin-bottom: 12px;
 	}
 
 	/* ---------- while the page loads (the owner's wish, 2026-12-28; Loading, at the top of the body) ---------- */
 
-	/* The panes are in their places from the first moment, with nothing in them but a light that goes over them. What they hold comes when all of it works. */
-	body.loading .top_bar > *,
-	body.loading .side_bar > *,
-	body.loading .footer_bar > *,
-	body.loading .place > *,
-	body.loading .viewport > :not(.loading_sign, .loading_card),
+	/* What the panes hold comes when all of it works (styles/panes.css), and so does what lies over the boards, but for how far it is, or what is wrong. */
 	body.loading .over_boards,
-	body.loading .view_pill,
 	body.loading .action_bar,
 	body.loading .toast {
 		visibility: hidden;
 	}
 
-	body.loading .top_bar,
-	body.loading .side_bar,
-	body.loading .footer_bar {
-		position: relative;
-		overflow: hidden;
-	}
-
-	body.loading .top_bar::after,
-	body.loading .side_bar::after,
-	body.loading .footer_bar::after {
-		position: absolute;
-		inset: 0;
-		background: linear-gradient(100deg, transparent 20%, var(--accent_soft) 50%, transparent 80%);
-		content: '';
-		animation: loading_light 1.6s ease-in-out infinite;
-	}
-
-	@keyframes loading_light {
-		from {
-			transform: translateX(-100%);
-		}
-
-		to {
-			transform: translateX(100%);
-		}
+	body.loading .loading_sign,
+	body.loading .loading_card {
+		visibility: visible;
 	}
 
 	/* How far it is, in the middle of the boards' pane. It waits a moment, so that a page that is there at once shows none. */
@@ -4790,40 +4080,20 @@
 	}
 
 	/* The tool is there. */
-	body.loaded .top_bar > *,
-	body.loaded .side_bar > *,
-	body.loaded .footer_bar > *,
-	body.loaded .place > *,
+	body.loaded .pane > *,
 	body.loaded .viewport > *,
-	body.loaded .over_boards,
-	body.loaded .view_pill {
+	body.loaded .over_boards {
 		animation: loading_in 0.2s;
 	}
 
 	/* Something is wrong, and nothing is on its way. */
-	body.stopped .loading_sign {
+	body.stopped .loading_sign,
+	body.stopped .pane::after {
 		display: none;
-	}
-
-	body.stopped .top_bar::after,
-	body.stopped .side_bar::after,
-	body.stopped .footer_bar::after {
-		display: none;
-	}
-
-	@media (prefers-reduced-motion: reduce) {
-		body.loading .top_bar::after,
-		body.loading .side_bar::after,
-		body.loading .footer_bar::after {
-			display: none;
-		}
 	}
 
 	@media (scripting: none) {
-		body.loading .loading_sign,
-		body.loading .top_bar::after,
-		body.loading .side_bar::after,
-		body.loading .footer_bar::after {
+		body.loading .loading_sign {
 			display: none;
 		}
 	}
@@ -4873,6 +4143,7 @@
 		justify-self: end;
 		gap: 6px;
 		padding: 0 14px 0 10px;
+		border-radius: var(--radius);
 		color: var(--ink_soft);
 		font-size: 13px;
 		text-decoration: none;
@@ -4930,22 +4201,24 @@
 	}
 
 	/* With the scope and the sweep beside them, the view controls just fit into a frame of 320 px. */
-	body.viewing.tight .view_pill button {
+	body.viewing.tight .view_controls button {
 		padding: 0 8px;
 	}
 
-	body.viewing .side_bar {
+	body.viewing .tool_rail {
 		display: none;
 	}
 
-	body.viewing #place_bottom {
+	body.viewing .footer_pane {
 		margin-top: var(--pane_gap);
+		border-top: 0;
+		border-radius: var(--radius);
 	}
 
 	/* No circuit: the card alone, with its way to the tool. */
 	body.viewing.nothing .top_bar,
-	body.viewing.nothing .side_bar,
-	body.viewing.nothing .view_pill,
+	body.viewing.nothing .tool_rail,
+	body.viewing.nothing .view_controls,
 	body.viewing.nothing .place,
 	body.viewing.nothing .sheet_path,
 	body.viewing.nothing canvas {
@@ -5348,9 +4621,6 @@
 
 	/* What is pressed, picked or open is told by the shade of its ground alone, as the owner wants it: 1.3 to 1.4 to 1 from the ground of the others, where WCAG 2.2 asks for 3 to 1 (1.4.11). So here it has a white line too: at its lower edge, down its left edge where it is a row of a list or of a table, or all round it. These rules stand after all those that they add to. */
 	@media (prefers-contrast: more) {
-		.pill button.on,
-		.footer_tabs button[aria-selected="true"],
-		.footer_window button[aria-pressed="true"],
 		.panel button.on,
 		.panel .border_color.on,
 		.scope_box button[aria-pressed="true"],
@@ -5548,15 +4818,18 @@
 
 		/////////// APIs
 
-		// Before the first paint: the version, and the panes that this page has at this size. Surfaces.js and Viewing.js decide on them once they are there.
+		// Before the first paint: the version, and the panes that this page has at this size. Surfaces.js, Viewing.js and the shared Footer.js decide on them once they are there.
 		static begin() {
 			if (location.protocol === "https:") this.#version = document.lastModified.replace(/\D/g, '');
 			else if (location.protocol !== "file:") this.#version = String(Date.now());
 			const panes = document.body.classList;
-			panes.toggle("narrow", window.innerWidth < 840);
-			panes.toggle("compact", window.innerWidth < 600);
-			panes.toggle("viewing", new URLSearchParams(location.search).has("embed"));
-			panes.toggle("footer_hidden", !panes.contains("viewing") && this.#without_footer());
+			const narrow = matchMedia("(max-width: 839px)").matches;
+			const viewing = new URLSearchParams(location.search).has("embed");
+			panes.toggle("narrow", narrow);
+			panes.toggle("compact", matchMedia("(max-width: 599px)").matches);
+			panes.toggle("tabs_under", narrow && !viewing && matchMedia("(min-height: 521px)").matches);
+			panes.toggle("viewing", viewing);
+			panes.toggle("footer_hidden", viewing || this.#without_footer());
 		}
 
 		// Where a file of the tool is, in the version of this page.
@@ -5570,10 +4843,11 @@
 			return !date || Date.parse(date) === Date.parse(document.lastModified);
 		}
 
-		// Loads the files of the list, and the shared style once more by this page's version.
+		// Loads the files of the list, and the shared styles once more by this page's version.
 		static load() {
 			this.#wait();
-			const wanted = [this.#style()];
+			const wanted = [];
+			for (const style of document.querySelectorAll(`link[rel="stylesheet"]`)) wanted.push(this.#style(style));
 			for (const script of document.getElementById("scripts").content.children) wanted.push(this.#script(script.getAttribute("src")));
 			this.#files = Promise.all(wanted);
 			// What is wrong with one is told by finish, which may come later.
@@ -5605,7 +4879,7 @@
 
 		/////////// Helpers
 
-		// Whether a person has hidden the footer, as this browser keeps it (Footer.js).
+		// Whether a person has hidden the footer, as this browser keeps it (the shared Footer.js).
 		static #without_footer() {
 			try {
 				return localStorage.getItem("web_tools.circuit_simulator.footer") === "hidden";
@@ -5638,8 +4912,7 @@
 		}
 
 		// The page began with the style that the browser had. It keeps that one where the new one does not come.
-		static #style() {
-			const kept = document.querySelector(`link[rel="stylesheet"]`);
+		static #style(kept) {
 			const style = kept.cloneNode();
 			style.href = this.address(kept.getAttribute("href"));
 			this.#addresses.push(style.href);
@@ -5775,14 +5048,14 @@
 </main>
 
 <!-- The header. Tab goes through the page in this order: the boards, the header, the tools, what is over the boards, then the open surfaces, and the footer. -->
-<header class="top_bar" id="top_bar">
+<header class="pane top_bar" id="top_bar">
 	<div class="top_row">
-		<div class="pill circuit_pill">
+		<div class="bar circuit_pill">
 			<button type="button" class="circuit_button" id="circuit_button" aria-expanded="false" aria-controls="place_top_left" title="Circuits and examples"><span class="circuit_name" id="circuit_name">Circuit</span></button>
 			<button type="button" class="icon" id="undo_button" aria-label="Undo" data-hint="Undo · Ctrl Z"></button>
 			<button type="button" class="icon" id="redo_button" aria-label="Redo" data-hint="Redo · Ctrl Shift Z"></button>
 		</div>
-		<div class="pill run_pill">
+		<div class="bar run_pill">
 			<button type="button" class="primary" id="run_button"></button>
 			<button type="button" id="reset_button"></button>
 			<button type="button" id="clock_button" aria-keyshortcuts="N" hidden></button>
@@ -5790,26 +5063,26 @@
 			<button type="button" class="time_button" id="time_button" aria-expanded="false" aria-controls="place_under_run" aria-label="Speed and simulation settings"><span id="time_text" aria-hidden="true"></span></button>
 		</div>
 		<div class="top_end">
-			<div class="pill view_switch" id="view_switch" role="group" aria-label="Views of the circuit"></div>
-			<div class="pill menu_pill">
+			<div class="bar view_switch" id="view_switch" role="group" aria-label="Views of the circuit"></div>
+			<div class="bar menu_pill">
 				<button type="button" class="icon" id="menu_button" aria-label="Menu" aria-expanded="false" aria-controls="place_top_right" data-hint="New, open, save, paste, validate, keys"></button>
 			</div>
 		</div>
 	</div>
 	<!-- The slider over the run so far (RewindView.js). -->
-	<div class="pill past_bar" id="past_bar" role="group" aria-label="Go back in time" hidden></div>
+	<div class="bar past_bar" id="past_bar" role="group" aria-label="Go back in time" hidden></div>
 </header>
 
 <!-- Over the boards at their top: what there is to report, and where one is, inside a block (roadmap step 6.1): App.js fills it. -->
 <div class="over_boards" id="over_boards">
 	<button type="button" class="status_pill" id="status_pill" aria-expanded="false" aria-controls="place_bottom" hidden></button>
-	<nav class="pill sheet_path" id="sheet_path" aria-label="Where you are" hidden></nav>
+	<nav class="pane bar sheet_path" id="sheet_path" aria-label="Where you are" hidden></nav>
 </div>
 
-<section class="side_bar" id="side_bar" aria-label="Tools">
-	<div class="pill tool_bar" role="group" aria-label="Tools">
-		<button type="button" class="icon add_button" id="add_button" aria-label="Parts" aria-expanded="false" aria-controls="place_left" data-hint="Parts · /"></button>
-		<div class="tool_grid" id="tool_grid"></div>
+<section class="pane tool_rail" id="tool_rail" aria-label="Tools">
+	<div class="bar tools" id="tools" role="group" aria-label="Tools">
+		<button type="button" class="icon" id="add_button" aria-label="Parts" aria-expanded="false" aria-controls="place_left" data-hint="Parts · /"></button>
+		<span class="rule"></span>
 	</div>
 </section>
 
@@ -5827,33 +5100,25 @@
 </section>
 
 <!-- Surfaces (Surfaces.js): one fixed place each. Below 840 px left and right are in the footer, with bottom. -->
-<section class="place" id="place_top_left" hidden></section>
-<section class="place" id="place_under_run" hidden></section>
-<section class="place" id="place_top_right" hidden></section>
-<section class="place" id="place_left" hidden></section>
-<section class="place" id="place_right" hidden></section>
-<!-- The footer's row (Footer.js): the edge that drags its height, the buttons of a window, the tabs, and the view controls, which are over the boards while there is no footer. -->
-<section class="footer_bar" id="footer_bar" aria-label="Tools of the circuit">
-	<div class="footer_edge" id="footer_edge" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="Height of the open tool" aria-controls="place_bottom"></div>
-	<div class="footer_window" role="group" aria-label="This footer">
-		<button type="button" id="footer_hide" aria-label="Hide" data-hint="Hide"></button>
-		<button type="button" id="footer_minimize" aria-label="Minimize" aria-keyshortcuts="J"></button>
-		<button type="button" id="footer_maximize" aria-label="Maximize"></button>
-	</div>
-	<div class="footer_tabs" id="footer_tabs" role="tablist" aria-label="Tools of the circuit"></div>
-	<div class="pill view_pill" id="view_pill" role="group" aria-label="What shows">
+<section class="menu place" id="place_top_left" hidden></section>
+<section class="menu place" id="place_under_run" hidden></section>
+<section class="menu place" id="place_top_right" hidden></section>
+<section class="pane left_pane place" id="place_left" hidden></section>
+<section class="pane right_pane place" id="place_right" hidden></section>
+<!-- The footer's row: the view controls, which are over the boards while there is no footer. The buttons of a window, the tabs and the edge that drags its height come from the shared Footer.js (Tabs.js). -->
+<section class="pane bar footer_row" id="footer_row" aria-label="Tools of the circuit">
+	<div class="view_controls" id="view_controls" role="group" aria-label="What shows">
 		<button type="button" class="icon" id="zoom_out" aria-label="Zoom out" data-hint="Zoom out"></button>
-		<button type="button" id="zoom_label" title="Reset to 100%">100%</button>
+		<button type="button" class="number" id="zoom_label" title="Reset to 100%">100%</button>
 		<button type="button" class="icon" id="zoom_in" aria-label="Zoom in" data-hint="Zoom in"></button>
 		<button type="button" id="fit_button" title="Fit everything (Shift + 1)">Fit</button>
 		<button type="button" id="voltages_button" aria-pressed="false" title="Color every wire by its voltage, with a scale, and show every node's voltage">Voltages</button>
 		<button type="button" id="dots_button" aria-pressed="false" title="Show current as moving dots">Current</button>
 		<button type="button" id="scope_button" aria-pressed="false" aria-controls="place_bottom" title="The scope: what the probes read over time">Scope</button>
 		<button type="button" id="sweep_button" aria-pressed="false" aria-controls="place_bottom" title="DC sweeps, frequency responses, noise, runs in time, spectra and I–V curves">Sweep</button>
-		<button type="button" id="footer_show" aria-keyshortcuts="J" title="Show the tools of the circuit again: the scope, the debugger and the others (J)"></button>
 	</div>
 </section>
-<section class="place" id="place_bottom" hidden></section>
+<section class="pane footer_pane place" id="place_bottom" hidden></section>
 
 <div class="hint_bubble" id="hint" role="tooltip" hidden></div>
 
@@ -6353,6 +5618,7 @@
 <!-- The tool's scripts, in the order in which they run. Loading (above) takes them from here: a tag outside of this template would load a file that the browser may have kept from before an update. -->
 <template id="scripts">
 <script src="../../Scripts/Backgrounds/Background.js"></script>
+<script src="../../Scripts/Panes/Footer.js"></script>
 <script src="JavaScript/Physics.js"></script>
 <script src="JavaScript/Units.js"></script>
 <script src="JavaScript/Expression.js"></script>
@@ -6508,7 +5774,7 @@
 <script src="JavaScript/Scope.js"></script>
 <script src="JavaScript/Analyzer.js"></script>
 <script src="JavaScript/Plot.js"></script>
-<script src="JavaScript/Footer.js"></script>
+<script src="JavaScript/Tabs.js"></script>
 <script src="JavaScript/Surfaces.js"></script>
 <script src="JavaScript/Announcer.js"></script>
 <script src="JavaScript/LiveText.js"></script>
@@ -6551,7 +5817,7 @@
 
 		WHAT THIS TOOL IS
 		A circuit simulator: build electronic circuits from parts, on a schematic or on a breadboard, and simulate them, from a single transistor up to a whole computer.
-		The page is split into panes (roadmap step 2.7; the owner's layout, 2026-12-28), each a card with a gap around it: a header; the tools at the left, the boards in the middle, what is selected at the right; and a footer as wide as the page, whose tabs open the scope, the debugger and the other tools of a circuit. The boards get all the room that the others leave: endless ones that pan and zoom, for mouse, keyboard, touch and Apple Pencil. Everything else opens from what it belongs to, in a fixed pane for each window width (Surfaces.js). It has no site bar, so the boards get that room too, the owner's exception in /AGENTS.md; ⋯ leads back to web_tools.
+		The page is split into panes (roadmap step 2.7; the owner's layout, 2026-12-28), each a card with a gap around it: a header; the tools at the left, the boards in the middle, what is selected at the right; and a footer as wide as the page, whose tabs open the scope, the debugger and the other tools of a circuit. The boards get all the room that the others leave: endless ones that pan and zoom, for mouse, keyboard, touch and Apple Pencil. Everything else opens from what it belongs to, in a fixed pane for each window width (Surfaces.js). The layout and the footer are those of every tool with a canvas (/styles/panes.css, /Scripts/Panes/Footer.js; /AGENTS.md, Design). It has no site bar, so the boards get that room too, the owner's exception in /AGENTS.md; ⋯ leads back to web_tools.
 		Big designs are built from subcircuits: a block made once (a gate, an adder, a register) and placed many times.
 		A run can be gone back in (roadmap step 7.7): a slider over all of it brings any earlier moment onto the board, with every voltage, temperature, bit, switch and word of memory as it was then, to find where something went wrong. From there the run can go on in another way.
 		It tells how fast a circuit's clock can run (roadmap step 7.8): it adds up what every way from one edge of the clock to the next takes, by the delays of the chips, gates and wires on it, names the slowest one and draws it on the board.
@@ -6885,6 +6151,7 @@
 		Mission.md: what the tool is for, in short. Its goal, its first rule, and what it should be.
 		Roadmap.md: the plan, one step at a time. Tick a step there in the same change that finishes it.
 		Shared: /Scripts/Backgrounds/Background.js (the dot grid), /SVG (the icons: App's #icons names the file of each). Roadmap step 9.4: Background's svg draws the grid for a picture as it looks at the picture's own zoom. 2026-12-28: a camera may have an area, the part of the canvas to paint, and alpha, how strongly, for a plane that lies in another one.
+		Shared since 2026-12-31: /styles/panes.css, how the panes lie and look, the light that goes over them while the page loads, and the bars, the menus and the message; and /Scripts/Panes/Footer.js, the footer, which is used as a window is: hiding, minimizing and maximizing it, the ways back, the top edge that drags its height, what of that this browser keeps, and its keys. Every tool with a canvas has them, so a change there is one of each: try the others too. /Scripts/Panes/Panes.js, which opens the panes of the others, is not loaded here: Surfaces.js does that.
 		Engine (no DOM, also runs in Node for checks):
 		JavaScript/Physics.js: exact SI constants, thermal voltage; SPICE's nominal temperature, 27 °C, in °C and in kelvin (spice_celsius, spice_temperature).
 		JavaScript/Units.js: SI values as text and back (prefixes; M is mega, unlike SPICE): read takes SI prefixes and the RKM code of IEC 60062, as one decimal number, and says why it refuses what it cannot read; exact writes a value that reads back bit for bit; format and readout round, for showing; fixed, a number in a given prefix with given decimals (an instrument's display, roadmap step 3.2); percent, a unit with no prefix (a wiper's place); name, a unit in words. Roadmap step 3.4: temperatures in °C and a resistor's coefficients in ppm/K and ppm/K², with no prefix, as percent; a Unicode minus reads as the hyphen-minus. Roadmap steps 4.9 and 4.11: torques in N·m and inertias in g·cm², with prefixes, speeds in rpm and angles in degrees, without. Roadmap phase 8: decibels, a count and a ratio, with no prefix; volts times seconds; the densities of noise in V/√Hz, A/√Hz and rpm/√Hz, which are only written (density, whole); and how many digits tell a value from its neighbours (digits). Roadmap steps 9.5 and 9.7: a text in which each number stays on one line with its unit (unbroken), and one with its values as they are read aloud, their units in full (words).
@@ -7033,7 +6300,7 @@
 		JavaScript/Pictures.js: pictures of the two views, PNG, SVG and for paper (roadmap step 9.4): how large one is (make), its two files (png, svg), and the colours for white paper, worked out from the site's tokens and, for a block's border, from what somebody picked (light).
 		JavaScript/Scope.js: the scope (roadmap step 3.1): the traces of the probes over time, the view, each trace's range, the trigger, two cursors, the measurements, and the traces as CSV and PNG. What it reads off a trace is Waveform.js's. Roadmap step 7.7: an earlier moment of the run in the view (shown), and what goes where the run goes on in another way (cut).
 		JavaScript/Analyzer.js: the logic analyzer (roadmap step 6.8), in the scope's place: a timing diagram with a row for each probed net or bus, the view, picking a signal, cursors that snap to changes, glitches, the measurements, and PNG. What it keeps and measures is Signals.js's. Roadmap step 7.7: shown and cut, as the scope has them.
-		JavaScript/Footer.js: the footer (the owner's layout, 2026-12-28), which is used as a window is: hiding, minimizing and maximizing it, the ways back, and the top edge that drags its height; what of that this browser keeps; the tabs, one for each tool of the circuit, always there, at the end those of what is selected (Explain it, Measure it, Test it), and below 840 px at the start those of what opens left and right; how many problems there are; and the row's keys. Roadmap step 7.8: which tool opened last, though it may be put down since (last).
+		JavaScript/Tabs.js: which tabs the footer has, and what they open (the owner's layout, 2026-12-28): one for each tool of the circuit, always there, at the end those of what is selected (Explain it, Measure it, Test it), and below 840 px at the start those of what opens left and right; and the tool that a circuit brings by itself as it opens (offer). The footer itself is shared (see above); it knows how many problems there are (count) and, since roadmap step 7.8, which tool opened last, though it may be put down since (last).
 		JavaScript/Surfaces.js: what opens in which pane (roadmap step 2.7; in panes since 2026-12-28): the places for each window width (left, right and the footer from 840 px, all in the footer below it, compact below 600 px, and the menus over the panes), one surface per place, opening, closing and the focus (which may depend on what opened it), a surface's own width and taller footer (the picker, step 2.8), what lies over the boards (insets), where two boards meet (middle), and the hints of controls whose icon stands alone. Roadmap step 7.3: a surface that is drawn again behind the tab that shows (open's behind). Roadmap step 9.5: the surface that stays, under a transient one, comes back as that closes. Roadmap step 9.7: the open surfaces as F6 goes through them (listed), the keyboard into one (focus), and each surface's name on its region, its tab and its body. 2026-12-29: the circuits, which stay while another circuit opens from them (close_transient).
 		JavaScript/Announcer.js: the page's voice (roadmap step 9.7): the two live regions that nobody sees, how messages wait and follow each other, and where the regions are while a dialog is open.
 		JavaScript/LiveText.js: the texts that run with the circuit (roadmap step 9.7): five times a second, all in one frame, in place, and at once where something else than time changed them.
@@ -7131,8 +6398,8 @@
 		An arrow key that is held down moves in one undo step, as a drag does, on both boards (2026-12-30; Editor.remember_held). At most 200 steps are kept, so one for each repeat pushed all that came before out of Undo.
 		A message's Undo takes back what the message says, or it is gone: once another step is the last one, the message goes (2026-12-30; App.steps_changed).
 		The page is split into panes (roadmap step 2.7; the owner, 2026-12-28), and the boards get all the room that the others leave. Every surface opens in its pane from the roadmap's table (Surfaces.js), one surface per place, and opening a menu, which lies over the panes, closes any other menu. What the boards show stays where it is in the window as a pane opens or closes (Views.resize), and a circuit keeps its views by the window too, not by the pane (Views.#corner), so it opens where it was, whatever is open beside the boards and in the version before the panes. A transient surface closes with Escape, when another takes its place, and with a press outside it: anywhere for a menu, on the board for the picker, so a control pressed beside the picker is never moved from under the finger (roadmap step 2.8). Of the panes only the footer's height is dragged, and nothing slides, fades or bounces: only the physics moves.
-		The footer's tabs are the same for every circuit, in the same order and with the same names (Footer.js): only what belongs to something selected comes and goes, at their end, and below 840 px what opens left and right, at their start. All tools have one height, so the boards keep theirs from one to the next. A person drags it, for all of them, and this browser keeps it as a part of the page's height; index.html's styles keep the boards at 120 px and the tool at 106 px at least.
-		A footer that a person has hidden comes back by what a person does, never by itself: a tool that a circuit brings as it opens goes through Footer.offer. While it is maximized nobody sees the boards, so what shows something on them gives them their room back first (Footer.restore), and a key that acts on what is there does nothing (Keys.covered).
+		The footer's tabs are the same for every circuit, in the same order and with the same names (Tabs.js): only what belongs to something selected comes and goes, at their end, and below 840 px what opens left and right, at their start. All tools have one height, so the boards keep theirs from one to the next. A person drags it, for all of them, and this browser keeps it as a part of the page's height; the shared styles keep the boards at 120 px, or a fifth of a page that is lower, and the tool at 106 px at least.
+		A footer that a person has hidden comes back by what a person does, never by itself: a tool that a circuit brings as it opens goes through Tabs.offer. While it is maximized nobody sees the boards, so what shows something on them gives them their room back first (Footer.restore), and a key that acts on what is there does nothing (Keys.covered).
 		A board's free area (Views.free_area, Surfaces.insets) is its canvas less what lies over it at the top, the status pill and the path to the block in use (menus and the view controls do not count). Fit, auto-pan, the board's own labels and legend, the value editor and the action bar use it, never the whole canvas, so nothing covers what they show.
 		Every surface is a region of the page by its title, which in the footer, where its tab has its name, is there for a screen reader alone; and the control it opens from says whether it is open (aria-expanded). Escape closes a menu first, then the newest transient surface, before it reaches the board; the focus goes back to where it was. A surface that opens because of the board, as the selection's panel, never takes the focus, so the board's keys keep working; E and F6 go into it (step 9.7).
 		The action bar shows with the select tool only, over the selection and inside the free area: the other tools take taps on the board where it would sit. No pane covers a part of it, and it covers no control of the boards: it wraps where one row has no room, and is away where the boards are too low for it.
@@ -7480,7 +6747,7 @@
 
 		CHECKLIST: adding a surface
 		1. Give it a row in the roadmap's table of step 2.7: what opens it, its place from 840 px and below, and what closes it.
-		2. Define it in App.#define_surfaces (Surfaces.define): its place, its label, escape (true for a transient one), render, and focus when a control opens it (which may depend on the pointer that opened it). Open it from that control (opener), so aria-expanded follows and the focus comes back. A tool of the circuit goes into the bottom place and has a tab in Footer.js instead (#tools; its name in one or two words), and what belongs to something selected one that comes with it (#extras); one that a circuit opens by itself goes through Footer.offer. Only a surface whose content needs it asks for its own width from 840 px or the taller footer below (width, tall), as the picker does.
+		2. Define it in App.#define_surfaces (Surfaces.define): its place, its label, escape (true for a transient one), render, and focus when a control opens it (which may depend on the pointer that opened it). Open it from that control (opener), so aria-expanded follows and the focus comes back. A tool of the circuit goes into the bottom place and has a tab in Tabs.js instead (#tools; its name in one or two words), and what belongs to something selected one that comes with it (#extras); one that a circuit opens by itself goes through Tabs.offer. Only a surface whose content needs it asks for its own width from 840 px or the taller footer below (width, tall), as the picker does.
 		3. The boards make room for it: nothing on them moves as it opens and closes; check Fit and auto-pan with it open.
 		4. By hand, at the five sizes of the layout test (MANUAL TESTS): in its place, inside the window, alone in its place, closing as its row says, with the mouse, a finger, the Pencil and the keyboard. The keyboard goes into it with F6 and out with Escape, and a screen reader names it by its title (roadmap step 9.7).
 
@@ -7569,7 +6836,7 @@
 		Bench instruments (roadmap step 3.2), in the example Bench instruments, at the five sizes of the layout test (on a phone, zoomed in on what is tapped): it opens with MM1 3.33333 V (the 34461A loads the divider), MM2 5.00000 V (ideal), PS2 5.000 V 58.82 mA CV, MM3 58.8235 mA, MM4 4.70000 kΩ, and P1 1 Vpp and P2 2 Vpp on the scope. With the mouse, a finger and the Pencil: drag RV1's wiper below 45 %: PS2 says CC and holds 100.0 mA, MM3 100.0000 mA, time runs on, and one undo puts it back in CV. Tap MM1: its panel lists Display first, then Meter and Measures; DC current adds Current range, and Overload or a reading in amps shows on the board; undo. FG2's Load setting to High Z, also by ↓ from the keyboard: it shows 2 Vpp, P2 does not change, and the list keeps the focus. Type 3 into PS2's Voltage while it runs: 3.000 V 35.29 mA CV, time goes on. /, dmm, Enter, Enter places a multimeter. Reload, Save (version 4) and Open: the settings as they were, nothing repaired.
 		Loading (2026-12-28), at the five sizes of the layout test, with the network slowed down in the browser's tools (10 Mbit/s, 40 ms) and its cache off: the panes are where they will be from the first moment, a light goes over them, and in the middle a bar fills. Then all that they hold comes at once, with its icons, and no pane has moved but the footer, where the circuit opens a tool. With less motion only the bar moves. The page that only shows a circuit does the same. Give a script in JavaScript/ another name for a moment, reload: the page says which file did not load, and with the name put right Load again starts the tool. Put a mistake into one: it says the file and the line. An update, with python3 -m http.server, whose files a browser keeps for days: open the version before, put this one in its place, reload: the new one, with no error in the console. The same once more with a page that stays open: Validate and Run the script ask for a reload, and a lab's check still answers.
 		Layout (roadmap step 2.7; in panes since 2026-12-28), at 1440 × 900, 1280 × 720, an iPad in landscape (1180 × 820) and portrait (820 × 1180), and a 390 × 844 phone: every surface of the roadmap's table opens from its trigger, in its pane (below 840 px in the footer, with a tab for each open one), alone in it, and closes as the table says; nothing on the boards moves in the window as a pane opens or closes, but a part tapped where its panel opens is brought into view with its action bar. Each tab of the footer opens its tool, all at one height; a press on the tab that shows closes it, and J closes and opens it again; where the tabs do not all fit, they scroll sideways. Explain it, in the panel of a part, adds a tab at the end, which stays until its ✕ is pressed or another circuit opens. On the phone, with several parts selected, every action of the bar over them can be tapped, and is, at 360 px, in two rows. A circuit that was moved and zoomed, with the guide open beside it, is where it was after a reload; so is one that the version before the panes keeps in the browser. F6 goes round the panes, Shift + F6 back; a long press on a tool shows its name and key and picks nothing; the time and the controls fit, with no words cut except the time's line, which its surface shows whole. At 320, 340 and 360 × 640, in the examples LED and switch and Reference computer, running, paused and with an error: every button of the header is inside the window, none lies over another, and ⋯ opens (2026-12-30). On an iPhone nothing zooms in as a field is tapped, in any surface or dialog.
-		The footer as a window (2026-12-28), at the five sizes of the layout test and at 844 × 390, in the example 555 timer: an oscillator, with the mouse, a finger, the Pencil and the keyboard. Its row has ✕ − + at the left, then the tabs, and Fit, Voltages and Current at the right, before them the zoom at 600 px and more, but for 840 to 1099 px; below 840 px the tabs have a row for themselves. − leaves the row alone; pressed again, or J, and the scope is back. + gives the scope all the room under the header, with the circuit running on; pressed again, or Escape, and the boards are as they were. While it is so: Delete, R and the arrows change nothing on them; W, / and B, and Show beside a problem, give them their room back; − and then J bring the scope back as large as it was. The edge above the row follows the pointer, the scope is never empty meanwhile, and it stops where the boards have 120 px and where the tool has 106. After a reload it has the same height, and in a window of another height the same part of it. By the keyboard: Shift + Tab from the tabs to the edge, then ↑ and ↓, Home and End. ✕: the row goes too, and zoom, Fit, Voltages and Current lie over the boards at their lower right, with Tools at their end, which brings the scope back; so do J, a new probe and the status pill. Hidden, and a reload: no row, not for a moment; nor with another example that has a probe. Below 840 px, hidden: a part's panel shows in the footer for as long as the part is selected. A circuit that the version before keeps in the browser opens where it was.
+		The footer as a window (2026-12-28), at the five sizes of the layout test and at 844 × 390, in the example 555 timer: an oscillator, with the mouse, a finger, the Pencil and the keyboard. Its row has ✕ − + at the left, then the tabs, and Fit, Voltages and Current at the right, before them the zoom at 600 px and more, but for 840 to 1099 px; below 840 px the tabs have a row for themselves. − leaves the row alone; pressed again, or J, and the scope is back. + gives the scope all the room under the header, with the circuit running on; pressed again, or Escape, and the boards are as they were. While it is so: Delete, R and the arrows change nothing on them; W, / and B, and Show beside a problem, give them their room back; − and then J bring the scope back as large as it was. The edge above the row follows the pointer, the scope is never empty meanwhile, and it stops where the boards have 120 px (at 844 × 390 a fifth of the page) and where the tool has 106. After a reload it has the same height, and in a window of another height the same part of it. By the keyboard: Shift + Tab from the tabs to the edge, then ↑ and ↓, Home and End. ✕: the row goes too, and zoom, Fit, Voltages and Current lie over the boards at their lower right, with Tools at their end, which brings the scope back; so do J, a new probe and the status pill. Hidden, and a reload: no row, not for a moment; nor with another example that has a probe. Below 840 px, hidden: a part's panel shows in the footer for as long as the part is selected. A circuit that the version before keeps in the browser opens where it was.
 		The selection's panel (roadmap step 2.9), at the five sizes of the layout test, with the scope closed, open and maximized: select every part type (the examples, and Replace for the others), a wire, a probe, a note and several items. The readings show at the top without scrolling, numbers first, then the values, Replace, and last the fold. With the mouse, a finger, the Pencil and the keyboard (Tab, Enter, Space): each ⓘ shows its explanation under what it explains and hides it again, and Space there leaves the circuit running; a long press names it and opens nothing; the fold opens and closes. Opened ones stay open after R and for the next part. In Adjust while it runs, drag RV1's wiper: its readings change and nothing in the panel moves. A pulse through a resistor rated below its peak power: the warning comes and goes, and after it first comes nothing below it moves.
 		The RC line example (the circuits): it opens at 100 % on the start of the line and runs at 1 ms per second without falling behind; the scope shows five traces, each later and rounder than the one before; Statistics shows 502 unknowns, 1503 nonzeros, 0 fill-ins and 3 blocks (largest 500); Fit shows the whole line; drawing, panning, zooming and editing stay smooth. When a circuit needs more steps than the device can solve in real time, the time says the rate it reached.
 
@@ -8259,7 +7526,7 @@
 		Tried for it (WebKitGTK 2.52.6, which has Safari's engine, with a mouse): the same manual test at 1440 × 900, with no console error. Validate: 190 of 190 in 133 s beside the version before, which takes 81 s, as it runs the test vectors of 31 more chips at each of their levels.
 		Decided by the owner (2026-12-28): the page is split into panes: a header, a left, a main and a right one, and a footer as wide as the page, where the debugger, the memory, the scope and the like open as in the panel at the bottom of VS Code. The footer's height is not dragged, at least for now. The look of floating surfaces stays, so each pane is a card with a gap around it. This takes the place of the board that fills the window (roadmap step 2.7) and of the scope that floats over it (2026-12-17); Roadmap.md has it in both steps.
 		Decided: what is in which pane. The header has the circuits with undo and redo, the run controls, the views and ⋯. The left pane has the tools, and beside them the parts, a guided lab or the guide while one is open. The right one is there only while something is selected or measured. The footer has the tools that show or run the circuit as a whole. The boards get all the room that is left, and over them lie only the status pill, the way up from an open block, the view controls, the bar over the selection and, on a phone, whose header has no room for them, the views' buttons. Below 840 px there is no room beside them, so what opens left and right is a tab of the footer.
-		Decided: the footer's tabs are on top of it and always there (Footer.js): Scope, Sweep, Debugger, Memory, Program, Microcode, Levels, Script and Problems, the last with how many there are. Six of them were rows of ⋯, two were buttons of the view controls, and the problems were a menu under the status pill, which opens their tab now, where what can be done about each is beside its words, 35 px high for a finger. A press on the tab that shows, the ✕ at the row's end and J close the footer down to its tabs. What belongs to something selected (Explain it, Measure it, Test it) gets a tab at the end, until its ✕ is pressed.
+		Decided: the footer's tabs are on top of it and always there (Tabs.js): Scope, Sweep, Debugger, Memory, Program, Microcode, Levels, Script and Problems, the last with how many there are. Six of them were rows of ⋯, two were buttons of the view controls, and the problems were a menu under the status pill, which opens their tab now, where what can be done about each is beside its words, 35 px high for a finger. A press on the tab that shows, the ✕ at the row's end and J close the footer down to its tabs. What belongs to something selected (Explain it, Measure it, Test it) gets a tab at the end, until its ✕ is pressed.
 		Decided: every tool has the same height, 36 % of the window's with its tabs, so the boards keep theirs from tab to tab, and an arrow makes it taller for all of them. From 840 px on the taller one leaves the boards 260 px. With the 72 % that it has on a phone they had 135 px at 1280 × 720, and so had the pane at the right, where a selected part showed none of its numbers.
 		Decided: what the boards show stays where it is in the window as a pane opens or closes (Views.resize): the pane covers a part of it, as a surface did, and nothing jumps.
 		Decided: a circuit keeps its views by the window, as before, and not by the boards' pane (Views.#corner). Kept by the pane, every circuit of the version before opened 68 px further right and 64 px lower, with a part of it under the footer.
@@ -8598,6 +7865,13 @@
 		Limits: where the jumpers wall in every free hole of a strip, the line to it lies on one of them, for two holes at the most. In the Reference computer on breadboards that is so for 7 of the 106 parts, each taken off alone, 15 of 234 lines, and no other way is left there: with lines on jumpers made 80 times as dear the search finds as many. Boards so far apart that it would have more than a million points get straight lines, as before. The example 555 timer: an oscillator stands still from 389.5 °C on, since its discharge transistor leaks the 1.67 mA there that its 1 kΩ can give at two thirds of 5 V. No datasheet backs a part that is this hot, and the tool says so of each.
 		Measured for it (Node 22.24.0, the development container, Xeon at 2.10 GHz): 949 of 949 tests, seven new: dc_mos_hot_ngspice, hot_potentials, hot_leakage, hot_limiting, devices_hot, devices_hot_chips and chip_hot. Of 35 faults put into the code on purpose 32 make a test fail; the other three change nothing that shows. All 83 types of part and all examples at 19 temperatures from -200 to 400 °C: none that ran before stops. Of 12,000 random circuits none that ran before stops, and 5,843 run that did not. On 300 boards with chips, with 8,801 lines from parts that wait, 533 pieces of them lay on a jumper and 1,498 on each other, and none does now. The lines of the largest example take 24 ms with one of its parts off, 40 ms with five and 0.2 s with twenty, where they took less than 1 ms; one move of a drag takes up to 35 ms. The benchmarks count and take the same as before.
 		Tried for it (headless Chrome for Testing 159, a finger emulated at the iPad's and the phone's sizes): both faults in the version before, and in this one the new steps of the two manual tests, at 1440 × 900 with the mouse, and at 820 × 1180 and 390 × 844 with a finger. Every piece of the lines of seven boards pressed, with the mouse and with a finger: it shows its own net, but where it goes over a chip, where the chip is taken, as before. 19 kinds of drags, each with what it leaves in Undo. In WebKitGTK 2.52.6, which has Safari's engine, with the mouse at 1440 × 900: both entries, the part let go beside the board, and a reload. Validate, 299 of 299, in both. No console error anywhere. A real iPad, iPhone or Mac was not tried.
+
+		Asked for by the owner (2026-12-31): this layout is that of every tool with a canvas, and what is improved in one is improved in all. So what it shares with infinite_canvas and ERD_generator moved out of this tool: how the panes, the bars, the tabs, the menus, the message and the loading page look into /styles/panes.css, and the footer that is used like a window into /Scripts/Panes/Footer.js.
+		Decided: what stays here. Which tabs there are and what they open (Tabs.js, which was a part of Footer.js), and what opens beside the boards and in the footer (Surfaces.js): here it is made anew each time, several can be open in one place, and what belongs to something that is selected comes and goes, where the other tools move a few panes that are always there (/Scripts/Panes/Panes.js). The hints with their keys, the menus' places below 840 px, how high a tool opens before anybody drags it, and the page that only shows a circuit are this tool's own too.
+		Changed by it, where infinite_canvas had the better way, or neither had: the tools are 40 px wide, where they were 36, get down to 34 px high before they scroll, and stand in two columns in a window that is at most 520 px high. There the open tool can be dragged higher, as the boards keep a fifth of the page and not 120 px. The footer's edge is higher for a finger in its middle alone, where it lay over the ends of what stands beside the boards. The ring of the focus is inside of a bar's buttons, and a pane's ✕ has a ground under the pointer. Below 840 px the tabs are under the rest of the row only where they don't fit beside it. And a footer that was hidden while only its row was there comes back as its row.
+		Fixed with it: with the footer hidden, the light of the loading page went over all of the window and not over each pane, as the row that it belongs to had no place of its own then.
+		Tried for it (headless Chrome for Testing 159): the version before and this one side by side, through 24 states at eight sizes of the window and 301 presses of keys. They differ in nothing but what is said here. The page that only shows a circuit looks the same, alone and in a frame. In WebKitGTK 2.52.6, which has Safari's engine, every pane is where Chrome has it, at five sizes. No console error anywhere. A real iPad, iPhone or Mac was not tried.
+		Measured for it (Node 22.24.0): 950 of 950 tests, those of the footer brought up to it.
 	*/
 
 	Loading.finish(() => App.start());

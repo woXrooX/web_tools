@@ -3,8 +3,8 @@
 
 	WCAG 2.2 asks for 4.5 to 1 between a text and what it is on (success criterion 1.4.3), and for 3 to 1 of an icon, of what tells a control or its state, and of the parts of a drawing that say something (1.4.11).
 	What tells a state has its 3 to 1 only where the device asks for more contrast (prefers-contrast: more): there, what is pressed, picked or open has a white line. Elsewhere it has the shade of its ground alone, as the owner wants it.
-	The colours are read from the site's style sheet, which every tool shares, and the rules from the page's own style, so a change of either is measured here again. What the boards draw is measured in pictures.js, which has a
-	canvas for that, on every example.
+	The colours are read from the site's style sheet, which every tool shares, and the rules from the styles of the panes, which every tool with a canvas shares, and from the page's own, so a change of any of them is measured here again. What the boards draw is measured in pictures.js,
+	which has a canvas for that, on every example.
 */
 const file_system = require("node:fs");
 const path = require("node:path");
@@ -39,17 +39,19 @@ function mixed(color, ground, share) {
 
 // ---- style sheets ----
 
+const read = (...place) => file_system.readFileSync(path.join(__dirname, "..", ...place), "utf8");
+
 // The colours and fonts of the site by their names, from styles/core.css.
 function read_tokens() {
 	const tokens = {};
-	for (const [, name, value] of file_system.readFileSync(path.join(__dirname, "..", "..", "..", "styles", "core.css"), "utf8").matchAll(/^\s*--(\w+):\s*([^;]+);/gm)) tokens[name] = value;
+	for (const [, name, value] of read("..", "..", "styles", "core.css").matchAll(/^\s*--(\w+):\s*([^;]+);/gm)) tokens[name] = value;
 	return tokens;
 }
 
-// The rules of the page's own style: [{ media: the media query that a rule is in, or '', selectors, values: Map(property -> value) }].
+// The rules of the panes' styles and of the page's own, in the order in which they apply: [{ media: the media query that a rule is in, or '', selectors, values: Map(property -> value) }].
 function read_rules() {
-	const page = file_system.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
-	const style = page.slice(page.indexOf("<style>") + 7, page.indexOf("</style>")).replace(/\/\*[^]*?\*\//g, '');
+	const page = read("index.html");
+	const style = (read("..", "..", "styles", "panes.css") + page.slice(page.indexOf("<style>") + 7, page.indexOf("</style>"))).replace(/\/\*[^]*?\*\//g, '');
 	const rules = [];
 	let media = '';
 	for (const [, query, names, body] of style.matchAll(/@media ([^{}]*)\{|([^{}]*)\{([^{}]*)\}|\}/g)) {
@@ -114,13 +116,13 @@ function tests(lookup) {
 		{
 			id: "contrast_style",
 			group: "Contrast",
-			title: "The page's own style",
+			title: "The styles of the panes and of the page",
 			about: "Read rule by rule: every colour in it is one of the site's, but for the ring of all hues that stands for any color a block's border can have, and a text is in none that is too faint. What is pressed, picked or open is told by the shade of its ground and has no white line, as the owner wants it. That shade is 1.4 to 1 at most, so where the device asks for more contrast each has a line.",
 			run: () => {
 				const checks = [];
 				const rules = read_rules();
 				// What may be in the faint grey, as it is no text: icons that stand beside the text that they are for.
-				const icons = [".menu_row .glyph", ".panel button.info", ".panel button.circuit_action", ".fold summary .glyph", ".scope_box button.info", ".sweep_facts button.info", ".gate_box button.info"];
+				const icons = [".menu .menu_row .glyph", ".panel button.info", ".panel button.circuit_action", ".fold summary .glyph", ".scope_box button.info", ".sweep_facts button.info", ".gate_box button.info"];
 				// On white paper it is 5.96 to 1.
 				const paper = ["#paper th"];
 				const known = new Set(words.concat(["accent", "page", "well", "trace"]));

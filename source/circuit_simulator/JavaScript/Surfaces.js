@@ -1,7 +1,7 @@
 /*
 	circuit_simulator: what opens, and in which pane (roadmap step 2.7; its layout since 2026-12-28 is the owner's). The page is split into panes, each a card with a gap around it: the header; under it the tools and what
-	opens beside them (left), the boards (main) and what is selected (right); and the footer across the page, a row of tabs with the tool that is open under it (Footer.js). index.html's styles lay them out: this opens and closes
-	surfaces in them and says which are there (the body's classes). Nothing is dragged but the footer's height (Footer.js).
+	opens beside them (left), the boards (main) and what is selected (right); and the footer across the page, a row of tabs with the tool that is open under it (Tabs.js). The shared styles/panes.css lays them out: this opens
+	and closes surfaces in them and says which are there (the body's classes). Nothing is dragged but the footer's height (the shared Footer.js).
 
 	Places. From 840 px wide (wide): left, beside the tools; right; bottom, in the footer; and three for menus, over the panes: top_left, under the circuit's name; top_right, under ⋯; under_run, under the run controls.
 	Below 840 px (narrow: iPad portrait, phones) there is no room beside the boards: left and right open in the footer too, each behind a tab of its own, and the menus over it. 840 px is the line between medium and expanded in
@@ -27,10 +27,12 @@ class Surfaces {
 
 	/////////// Variables
 
+	// Whether the window is so narrow that the panes beside the boards open in the footer, and so small that the controls drop their words, both by the widths that styles/panes.css has; and in the page that only shows a circuit, whether what is open at the bottom has its taller height.
 	static narrow = false;
 	static compact = false;
 	static tall = false;
 
+	static #small = matchMedia("(max-width: 599px)");
 	static #definitions = new Map();
 	// The open surfaces, oldest first: { id, definition, label (its name now), element (its place), head, title, body, opener, back (where the focus was when it took it), under (the one that stays whose place it took: { id, top }, or null) }.
 	static #open = [];
@@ -42,10 +44,7 @@ class Surfaces {
 	static #svg = null;
 	static #hint = { target: null, timer: 0, press: null };
 
-	// Window widths, in CSS pixels, below which the panes beside the boards open in the footer, and below which the controls drop their words.
-	static #wide_from = 840;
-	static #compact_below = 600;
-	// Widths of the boards' pane: less than the first beside the parts, and the right pane is away; less than these, and the view controls, where they are over the boards, leave out what they can: in the page that only shows a circuit, and in the tool while its footer is hidden, below 600 px and from there on.
+	// Widths of the boards' pane, in CSS pixels: less than the first beside the parts, and the right pane is away; less than these, and the view controls, where they are over the boards, leave out what they can: in the page that only shows a circuit, and in the tool while its footer is hidden, below 600 px and from there on.
 	static #least = 240;
 	static #tight_below = { viewing: 340, compact: 300, wide: 440 };
 	static #widths = { left: 340, right: 320 };
@@ -76,7 +75,7 @@ class Surfaces {
 		document.addEventListener("keydown", (event) => this.#escape(event));
 		document.addEventListener("pointerdown", (event) => this.#press(event), true);
 		window.addEventListener("resize", () => this.layout());
-		elements.tools.addEventListener("scroll", () => this.fade(elements.tools), { passive: true });
+		elements.tools.addEventListener("scroll", () => Footer.fade(elements.tools), { passive: true });
 		this.#bind_hints();
 		this.layout();
 	}
@@ -117,7 +116,7 @@ class Surfaces {
 			this.#open.push(entry);
 		}
 		if (options.opener) entry.opener = options.opener;
-		if (definition.place === "bottom") Footer.opened(id);
+		if (definition.place === "bottom") Tabs.opened(id);
 		else if (!behind && !this.#menus.has(definition.place) && !this.#in_footer(definition.place)) Footer.maximized = false;
 		this.#render(entry);
 		if (this.#sheet_places.has(definition.place) && !behind) {
@@ -223,14 +222,6 @@ class Surfaces {
 		this.layout();
 	}
 
-	// What scrolls and does not all fit fades at the side where there is more of it (index.html's styles). It scrolls one way only, down or sideways.
-	static fade(element) {
-		const before = element.scrollTop + element.scrollLeft;
-		const whole = element.scrollHeight - element.clientHeight + element.scrollWidth - element.clientWidth;
-		element.classList.toggle("more_before", before > 1);
-		element.classList.toggle("more_after", whole - before > 1);
-	}
-
 	// The open surfaces in the order of the page, { id, element (its place), menu, footer (whether it is one, and whether it is in the footer) }: the menus, then left, right and bottom.
 	static listed() {
 		const listed = [];
@@ -280,9 +271,8 @@ class Surfaces {
 
 	// Shows every open surface in its pane for the window's width now, and the footer's tabs; then App gives the boards their size.
 	static layout() {
-		const width = window.innerWidth;
-		this.narrow = width < this.#wide_from;
-		this.compact = width < this.#compact_below;
+		this.narrow = Footer.narrow.matches;
+		this.compact = this.#small.matches;
 		const { places, board, tools } = this.#elements;
 		const page = document.body.classList;
 		page.toggle("narrow", this.narrow);
@@ -299,11 +289,7 @@ class Surfaces {
 		if (this.narrow && this.#away) this.#active = null;
 		else if (!there) this.#active = newest;
 		const front = this.#entry(this.front());
-		if (!front) Footer.maximized = false;
-		page.toggle("footer_open", Boolean(front));
 		page.toggle("footer_tall", Boolean(front) && (this.tall || (this.narrow && Boolean(front.definition.tall))));
-		page.toggle("footer_maximized", Footer.maximized);
-		page.toggle("footer_hidden", Footer.gone());
 		for (const element of Object.values(places)) element.hidden = true;
 		const tabs = [];
 		for (const entry of this.#open) {
@@ -312,6 +298,10 @@ class Surfaces {
 			const in_footer = this.#in_footer(place);
 			element.hidden = false;
 			element.classList.toggle("behind", in_footer && entry !== front);
+			if (this.#sheet_places.has(place)) {
+				element.classList.toggle("footer_pane", in_footer);
+				element.classList.toggle(place + "_pane", !in_footer);
+			}
 			element.style.width = !in_footer && this.#sheet_places.has(place) ? (definition.width || this.#widths[place]) + "px" : '';
 			// Every surface is a region of the page by its own title. In the footer it has its name in its tab, whose panel its body is, and the title is there for a screen reader alone.
 			const tabbed = in_footer && !Viewing.on;
@@ -322,12 +312,13 @@ class Surfaces {
 			if (in_footer) tabs.push({ id: entry.id, label: entry.label, place: place });
 			this.#update_head(entry);
 		}
-		if (!Viewing.on) Footer.layout(tabs, front ? front.id : null);
+		if (Viewing.on) page.toggle("footer_open", Boolean(front));
+		else Tabs.layout(tabs, front ? front.id : null);
 		// The parts are chosen in a moment: until then what is selected may make room (see the header).
 		const left = this.#entry(this.in_place("left"));
 		if (!this.narrow && left && left.definition.escape && this.in_place("right") && board.clientWidth < this.#least) places.right.hidden = true;
 		page.toggle("tight", board.clientWidth < this.#tight_below[Viewing.on ? "viewing" : this.compact ? "compact" : "wide"]);
-		this.fade(tools);
+		Footer.fade(tools);
 		const box = board.getBoundingClientRect();
 		const root = document.documentElement.style;
 		root.setProperty("--main_left", box.left + "px");
@@ -373,7 +364,7 @@ class Surfaces {
 		const definition = entry.definition;
 		if (!entry.body) {
 			const head = document.createElement("header");
-			head.className = "surface_head";
+			head.className = "pane_head";
 			const title = document.createElement("h2");
 			title.id = "surface_title_" + definition.place;
 			const tall = document.createElement("button");
@@ -382,12 +373,12 @@ class Surfaces {
 			tall.addEventListener("click", () => this.#set_tall(!this.tall));
 			const close = document.createElement("button");
 			close.type = "button";
-			close.className = "surface_close";
+			close.className = "pane_hide";
 			close.innerHTML = this.#svg("close");
 			close.addEventListener("click", () => this.dismiss(entry.id));
 			head.append(title, tall, close);
 			const body = document.createElement("div");
-			body.className = "surface_body panel";
+			body.className = "pane_body panel";
 			body.id = this.body_id(entry.id);
 			// It takes the focus when the keyboard goes into the surface. Without a role and a name of its own (layout) a screen reader would read all that is in it at once.
 			body.tabIndex = -1;
@@ -407,9 +398,9 @@ class Surfaces {
 
 	static #name(entry, text) {
 		entry.title.textContent = text;
-		entry.head.querySelector(".surface_close").setAttribute("aria-label", "Close " + text);
+		entry.head.querySelector(".pane_hide").setAttribute("aria-label", "Close " + text);
 		entry.label = text;
-		Footer.rename(entry.id, text);
+		Tabs.rename(entry.id, text);
 	}
 
 	// The height switch of the page that only shows a circuit, which has no footer: in the head of what is open at the bottom.
@@ -521,7 +512,7 @@ class Surfaces {
 		let x = rect.left + rect.width / 2 - box.width / 2;
 		let y = rect.top + rect.height / 2 < height / 2 ? rect.bottom + 8 : rect.top - box.height - 8;
 		const line = this.narrow ? null : target.closest(".circuit_line");
-		if (line || target.closest(".side_bar")) {
+		if (line || target.closest(".tools")) {
 			x = (line || target).getBoundingClientRect().right + 8;
 			y = rect.top + rect.height / 2 - box.height / 2;
 		}

@@ -45,17 +45,17 @@ class Viewing {
 	}
 
 	/*
-		Makes the tool's controls those of this page. page: what App gives its views (App.js, #page). elements: { circuit, name, menu, tools, views, zoom, board }: the pill with the circuit's name, that name, the pill of ⋯,
-		the tools, the views' buttons, the zoom buttons' pill, and what holds the board; keys, the text that tells a screen reader the boards' keys.
+		Makes the tool's controls those of this page. page: what App gives its views (App.js, #page). elements: { circuit, name, menu, tools, views, zoom, board }: what holds the circuit's name and what is beside it, that name, what holds ⋯,
+		the tools, the views' buttons, the zoom buttons with those beside them, and what holds the board; keys, the text that tells a screen reader the boards' keys.
 	*/
 	static build(page, { circuit, name, menu, tools, views, zoom, board, keys }) {
 		this.#page = page;
 		this.#board = board;
 		this.#controls = [views, zoom];
-		circuit.replaceWith(page.make("div", { class: "pill viewing_name" }, [name]));
+		circuit.replaceWith(page.make("div", { class: "bar viewing_name" }, [name]));
 		tools.remove();
 		keys.textContent = "Full stop and comma go from part to part and to the ends of each, with Shift only from part to part. Enter works a switch, goes into a block or measures, and L says what is there. The arrows move the view, or turn a potentiometer. Space runs and pauses, and F6 goes round the page.";
-		this.#link = page.make('a', { class: "pill viewing_link", target: "_blank", rel: "noopener", "aria-label": "Open in the circuit simulator", "data-hint": "Open in the circuit simulator, as a circuit of your own" }, []);
+		this.#link = page.make('a', { class: "bar viewing_link", target: "_blank", rel: "noopener", "aria-label": "Open in the circuit simulator", "data-hint": "Open in the circuit simulator, as a circuit of your own" }, []);
 		this.#link.innerHTML = App.icon("open_link");
 		this.#link.append(page.make("span", { class: "label" }, ["Open in the simulator"]));
 		menu.replaceWith(this.#link);
